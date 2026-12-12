@@ -258,7 +258,7 @@ fn main(io: Io) {
 - **証明済みの性質**: パーサは任意の入力で停止し、受理したメソッドはトークン、ヘッダは RFC 9110 の文字だけ、本文は上限以内であることを証明しています。レスポンスのシリアライズは不正なヘッダ（CR/LF の注入）を出力しません。
 - **事故の起きにくい API**: 静的ファイルは正規化済みのパスを表す篩型 `SafePath` を通じてしか配信できず、`/../` や `%2e%2e` によるディレクトリトラバーサルは書けません。`query_get` は `Found`・`Missing`・`Malformed` を、`route_match`（`/users/:id` など）は `Matched`・`NoMatch` を返すため、`match` の網羅性により、欠落や不正な入力、不一致の見落としを防げます。
 - **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。失敗時は `FetchFailed(理由)` を返します（平文の `http://` のみ。呼び出し元のプロセスをブロックします）。
-- **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（厳格な `parse_int` は `Result` を返し、`quote` は制御文字を必ずエスケープしてログ注入を防ぐ）、`std/fmt`（桁揃え）。書式文字列はあえて持ちません。
+- **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
 - **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
