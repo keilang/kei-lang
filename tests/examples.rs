@@ -244,6 +244,8 @@ fn reference_counting_frees_everything() {
         ("tests/rc/inout.kei", ""),
         ("tests/rc/inout.kei", "--no-verify"),
         ("tests/rc/shared_push.kei", ""),
+        ("tests/rc/append_chain.kei", ""),
+        ("tests/rc/append_chain.kei", "--no-verify"),
         ("examples/strings.kei", ""),
         ("examples/ledger.kei", ""),
         ("examples/search.kei", ""),
@@ -276,6 +278,16 @@ fn push_and_append_are_verified_and_correct() {
     let (code, out, err) = kei(&["run", "tests/rc/shared_push.kei"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "800\n");
+    // `s = s + a + b` appends in place; operands that mention s see its old value
+    for mode in ["", "--no-verify"] {
+        let mut args = vec!["run", "tests/rc/append_chain.kei"];
+        if !mode.is_empty() {
+            args.push(mode);
+        }
+        let (code, out, err) = kei(&args);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "60001\n80000\nab-<2>\nq-<1>1\nkei!kei\n");
+    }
 }
 
 #[test]

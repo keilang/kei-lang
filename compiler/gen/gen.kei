@@ -1321,10 +1321,105 @@ fn append_kind(g: Cg, name: Str, value: Int) -> Int {
     if v.kind == "call" && v.text == "push" && len(v.kids) == 2 && self_ref {
         return 1
     }
-    if v.kind == "bin" && v.text == "+" && self_ref && base(g.prog, lookup(g, name)) == "Str" {
+    if base(g.prog, lookup(g, name)) == "Str" && len(append_ops(g, value, name, "")) > 0 {
         return 2
     }
     return 0
+}
+
+// Node k is the append target: variable `name`, or `name.field` if field != "".
+fn is_target(g: Cg, k: Int, name: Str, field: Str) -> Bool {
+    let n = nd(g, k)
+    if field == "" {
+        return n.kind == "var" && n.text == name
+    }
+    let b = nd(g, kid(n, 0))
+    return n.kind == "field" && n.text == field && b.kind == "var" && b.text == name
+}
+
+// Whether the expression at k reads variable `name` (or, with a field,
+// `name.field` or `name` as a whole; `name.other` does not count).
+fn reads_target(g: Cg, k: Int, name: Str, field: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 {
+        return false
+    }
+    let n = nd(g, k)
+    if field != "" && n.kind == "field" {
+        let b = nd(g, kid(n, 0))
+        if b.kind == "var" && b.text == name {
+            return n.text == field
+        }
+    }
+    if (n.kind == "var" || n.kind == "inout") && n.text == name {
+        return true
+    }
+    if n.kind == "pat" || n.kind == "bind" || n.kind == "wild" {
+        return false
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if reads_target(g, n.kids[i], name, field, fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The operands [a, b, ...] of `target + a + b + ...`, or [] if value is not
+// such a chain (or has two or more operands and one reads the target).
+fn append_ops(g: Cg, value: Int, name: Str, field: Str) -> [Int] {
+    var rev = array(0, 0)
+    var k = value
+    var fuel = small(len(cur_p(g).nodes)) + 1
+    var found = false
+    while !found && fuel > 0
+        invariant fuel >= 0
+        decreases fuel
+    {
+        fuel = fuel - 1
+        let n = nd(g, k)
+        if !(n.kind == "bin" && n.text == "+") {
+            return array(0, 0)
+        }
+        rev = push(rev, kid(n, 1))
+        if is_target(g, kid(n, 0), name, field) {
+            found = true
+        } else {
+            k = kid(n, 0)
+        }
+    }
+    if !found {
+        return array(0, 0)
+    }
+    var ops = array(0, 0)
+    var i = len(rev) - 1
+    while i >= 0
+        invariant i < len(rev)
+        decreases i + 1
+    {
+        ops = push(ops, rev[i])
+        i = i - 1
+    }
+    if len(ops) > 1 {
+        var j = 0
+        while j < len(ops)
+            invariant 0 <= j
+            decreases len(ops) - j
+        {
+            if reads_target(g, ops[j], name, field, fuel_of(g)) {
+                return array(0, 0)
+            }
+            j = j + 1
+        }
+    }
+    return ops
 }
 
 // `name.field = push(name.field, v)` / `name.field = name.field + t`.
@@ -1356,7 +1451,7 @@ fn field_append_kind(g: Cg, name: Str, field: Str, value: Int) -> Int {
     if v.kind == "call" && v.text == "push" && len(v.kids) == 2 && self_ref {
         return 1
     }
-    if v.kind == "bin" && v.text == "+" && self_ref && base(g.prog, ft) == "Str" {
+    if base(g.prog, ft) == "Str" && len(append_ops(g, value, name, field)) > 0 {
         return 2
     }
     return 0
@@ -1465,9 +1560,17 @@ fn stmt_assign(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         return
     }
     if ak == 2 {
-        let a1398_0 = kid(nd(g, x), 1)
-        let v = borrow(&g, a1398_0, false, f)
-        emit(&g, ind, "kei_str_append(&v_" + name + ", " + v.c + ", " + to_str(ln) + ");")
+        // `s = s + a + b` appends a, then b: no copy of s
+        let ops = append_ops(g, x, name, "")
+        var i = 0
+        while i < len(ops)
+            invariant 0 <= i
+            decreases len(ops) - i
+        {
+            let v = borrow(&g, ops[i], false, f)
+            emit(&g, ind, "kei_str_append(&v_" + name + ", " + v.c + ", " + to_str(ln) + ");")
+            i = i + 1
+        }
         type_checks(&g, ind, t, "v_" + name, "`" + name + "` satisfies its type", ln)
         return
     }
@@ -1534,9 +1637,16 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         return
     }
     if fk == 2 {
-        let a1452_0 = kid(nd(g, x), 1)
-        let v = borrow(&g, a1452_0, false, f)
-        emit(&g, ind, "kei_str_append(&" + place + ", " + v.c + ", " + to_str(ln) + ");")
+        let ops = append_ops(g, x, name, field)
+        var i = 0
+        while i < len(ops)
+            invariant 0 <= i
+            decreases len(ops) - i
+        {
+            let v = borrow(&g, ops[i], false, f)
+            emit(&g, ind, "kei_str_append(&" + place + ", " + v.c + ", " + to_str(ln) + ");")
+            i = i + 1
+        }
         type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
         return
     }
