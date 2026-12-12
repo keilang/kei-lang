@@ -70,6 +70,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 🔌 **Capabilities** | Only functions that receive `Io` can perform I/O; side effects are visible in signatures |
 | 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), `match`, refinement types. Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
 | 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors |
+| 🌐 **Web server** | `std/net` and `std/http` give you a server with a proved HTTP/1.1 parser, limits and timeouts, and prefork workers |
 | 📦 **Single binary** | No GC, no VM. Cross-compiles to Linux / macOS / Windows / arm64 via `zig cc` |
 
 ## How it works
@@ -214,6 +215,43 @@ fn main(io: Io) {
 
 More examples are in [`examples/`](examples) (`search.kei` binary search, `ledger.kei` structs and enums, `bank.kei` nested updates, `recursion.kei` recursion and termination, `modules/` package layout).
 See the [language reference](docs/03-language.md) (Japanese) for details.
+
+## Web server
+
+`std/net` (non-blocking TCP, epoll/kqueue, worker processes) and `std/http` (HTTP/1.1) let you write a robust web server. The request parser and the server's state machine are written in Kei and every function is proved (all of std/http and std/net verify in about 1.2 seconds). Your application is a pure function from request to response, so you can prove and property-test it like any other code.
+
+```kei
+import "std/http"
+
+fn route(req: http.Request) -> http.Response {
+    if req.path == "/health" {
+        return http.json(200, "{\"ok\":true}")
+    }
+    return http.text(404, "not found\n")
+}
+
+fn main(io: Io) {
+    var cfg = http.defaults("0.0.0.0", 8080)
+    cfg.workers = 4                       // number of prefork workers
+    var srv = http.serve(io, cfg)
+    while http.running(srv)
+        decreases *                       // a loop that need not terminate (Io functions only)
+    {
+        let ev = http.next(io, &srv)
+        match ev {
+            http.Incoming(t, req) => { http.reply(io, &srv, t, route(req)) },
+            http.Idle => {},
+        }
+    }
+}
+```
+
+- **Robustness**: limits on head and body size, header count and open connections; header-read, idle and write timeouts; keep-alive, chunked bodies, `Expect: 100-continue` and `HEAD`. Inputs that enable request smuggling, such as conflicting Content-Length and Transfer-Encoding, are rejected with 400.
+- **Proved properties**: the parser terminates on every input; an accepted method is a token, headers contain only RFC 9110 characters, and the body is within the limit. Serialization never emits an invalid header (no CR/LF injection).
+- **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
+- **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
+
+See [`examples/webserver`](examples/webserver/main.kei) for a full example and [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS, an HTTP client and structured concurrency are planned.
 
 ## Self-hosting
 
