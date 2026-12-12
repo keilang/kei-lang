@@ -76,6 +76,23 @@ fn main() {
             println!("kei {VERSION}");
             return;
         }
+        "tokens" => {
+            // Developer tool: the token stream of a file (compared with the
+            // self-hosted lexer in compiler/).
+            let path = args.get(1).cloned().unwrap_or_default();
+            let src = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+                eprintln!("cannot read {path}: {e}");
+                exit(2)
+            });
+            match lexer::lex(&src, 0) {
+                Ok(t) => print!("{}", lexer::dump(&t)),
+                Err(d) => {
+                    println!("error {} {}:{}", d.code, d.line, d.col);
+                    exit(1)
+                }
+            }
+            return;
+        }
         "explain" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
             match diag::explain(code) {

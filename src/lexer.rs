@@ -72,6 +72,36 @@ pub struct Token {
     pub span: Span,
 }
 
+/// One token per line, `line:col kind`, for comparing lexers (`kei tokens`).
+pub fn dump(toks: &[Token]) -> String {
+    let mut o = String::new();
+    for t in toks {
+        let k = match &t.tok {
+            Tok::Ident(s) => format!("ident {s}"),
+            Tok::Int(v) => format!("int {v}"),
+            Tok::Str(s) => {
+                let mut e = String::from("str \"");
+                for b in s.bytes() {
+                    match b {
+                        b'"' | b'\\' => {
+                            e.push('\\');
+                            e.push(b as char)
+                        }
+                        32..=126 => e.push(b as char),
+                        _ => e.push_str(&format!("\\x{b:02x}")),
+                    }
+                }
+                e.push('"');
+                e
+            }
+            Tok::Eof => "eof".into(),
+            other => format!("sym {}", crate::parser::tok_text(other)),
+        };
+        o.push_str(&format!("{}:{} {k}\n", t.span.line, t.span.col));
+    }
+    o
+}
+
 pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
     let chars: Vec<char> = src.chars().collect();
     let mut i = 0;
@@ -91,7 +121,7 @@ pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
     }
     while i < chars.len() {
         let c = chars[i];
-        if c.is_whitespace() {
+        if matches!(c, ' ' | '\t' | '\n' | '\r') {
             adv!();
             continue;
         }

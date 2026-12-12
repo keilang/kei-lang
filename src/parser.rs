@@ -757,7 +757,7 @@ fn describe(t: &Tok) -> String {
     }
 }
 
-fn tok_text(t: &Tok) -> &'static str {
+pub fn tok_text(t: &Tok) -> &'static str {
     match t {
         Tok::Fn => "fn",
         Tok::Let => "let",

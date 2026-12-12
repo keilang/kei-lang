@@ -1,0 +1,43 @@
+// keilex: print the token stream of a Kei file, like `kei tokens FILE`.
+import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/lex"
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 {
+        os.eprint(io, "usage: keilex FILE\n")
+        os.exit(io, 2)
+        return
+    }
+    match os.read_file(io, argv[0]) {
+        os.Content(src) => {
+            if len(src) > 4611686018427387904 {
+                os.eprint(io, "keilex: file too large\n")
+                os.exit(io, 2)
+                return
+            }
+            match lex.lex(src) {
+                lex.Tokens(toks) => {
+                    var out = ""
+                    var i = 0
+                    while i < len(toks)
+                        invariant 0 <= i && i <= len(toks)
+                        decreases len(toks) - i
+                    {
+                        out = out + lex.show(toks[i]) + "\n"
+                        i = i + 1
+                    }
+                    os.print(io, out)
+                }
+                lex.LexError(code, line, col) => {
+                    os.print(io, "error " + code + " " + to_str(line) + ":" + to_str(col) + "\n")
+                    os.exit(io, 1)
+                }
+            }
+        }
+        os.ReadError(msg) => {
+            os.eprint(io, "keilex: " + argv[0] + ": " + msg + "\n")
+            os.exit(io, 2)
+        }
+    }
+}

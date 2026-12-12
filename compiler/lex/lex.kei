@@ -1,0 +1,336 @@
+// Package lex: the Kei lexer, written in Kei.
+//
+// It produces the same token stream as the Rust lexer in src/lexer.rs
+// (compare with `kei tokens FILE`). Every function is proved free of
+// out-of-bounds accesses and overflow, and every loop terminates.
+
+pub enum Tok {
+    Ident(Str),
+    IntLit(Int),
+    StrLit(Str),
+    // a keyword or a symbol, by its text
+    Sym(Str),
+    Eof,
+}
+
+pub struct Token { tok: Tok, line: Int, col: Int }
+
+pub enum LexResult {
+    Tokens([Token]),
+    // error code, line, column
+    LexError(Str, Int, Int),
+}
+
+// A position in the source: byte offset, line and column (columns count
+// characters, not bytes).
+struct Pos { i: Int, line: Int, col: Int }
+
+// Sources are at most 2^62 bytes, so positions never overflow.
+pub spec fn small(s: Str) -> Bool {
+    return len(s) <= 4611686018427387904
+}
+
+spec fn valid(s: Str, p: Pos) -> Bool {
+    return small(s) && 0 <= p.i && p.i <= len(s) && 1 <= p.line && p.line <= p.i + 1 && 1 <= p.col && p.col <= p.i + 1
+}
+
+// The byte at i, or -1 past either end.
+fn at(s: Str, i: Int) -> Int
+    ensures -1 <= result && result <= 255
+    ensures (0 <= i && i < len(s)) == (result >= 0)
+{
+    if 0 <= i && i < len(s) {
+        return s[i]
+    }
+    return -1
+}
+
+// Step over one byte.
+fn adv(s: Str, p: Pos) -> Pos
+    requires valid(s, p) && p.i < len(s)
+    ensures valid(s, result) && result.i == p.i + 1
+{
+    let c = s[p.i]
+    if c == '\n' {
+        return Pos { i: p.i + 1, line: p.line + 1, col: 1 }
+    }
+    // UTF-8 continuation bytes (0b10xxxxxx) do not start a character
+    if 128 <= c && c < 192 {
+        return Pos { i: p.i + 1, line: p.line, col: p.col }
+    }
+    return Pos { i: p.i + 1, line: p.line, col: p.col + 1 }
+}
+
+fn is_alpha(c: Int) -> Bool {
+    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || c == '_'
+}
+
+fn is_digit(c: Int) -> Bool {
+    return '0' <= c && c <= '9'
+}
+
+fn is_keyword(w: Str) -> Bool {
+    let kws = ["fn", "let", "var", "if", "else", "while", "return", "requires", "ensures", "invariant", "decreases", "assert",
+        "true", "false", "forall", "exists", "in", "type", "where", "property", "struct", "enum", "match", "spec", "is",
+        "pub", "import", "extern"]
+    var k = 0
+    while k < len(kws)
+        invariant 0 <= k && k <= len(kws)
+        decreases len(kws) - k
+    {
+        if kws[k] == w {
+            return true
+        }
+        k = k + 1
+    }
+    return false
+}
+
+// Length in bytes of the symbol starting at i (0 if none).
+fn symbol_len(s: Str, i: Int) -> Int
+    requires small(s) && 0 <= i && i <= len(s)
+    ensures 0 <= result && result <= 3
+    ensures result == 0 || i + result <= len(s)
+{
+    let c = at(s, i)
+    let d = at(s, i + 1)
+    let e = at(s, i + 2)
+    if c == '=' && d == '=' && e == '>' {
+        return 3
+    }
+    if (c == '-' && d == '>') || (c == '=' && d == '>') || (c == '=' && d == '=') || (c == '!' && d == '=') {
+        return 2
+    }
+    if (c == '<' && d == '=') || (c == '>' && d == '=') || (c == '&' && d == '&') || (c == '|' && d == '|') || (c == '.' && d == '.') {
+        return 2
+    }
+    let singles = ".[](){},:=<>+-*/%!"
+    var k = 0
+    while k < len(singles)
+        invariant 0 <= k && k <= len(singles)
+        decreases len(singles) - k
+    {
+        if singles[k] == c {
+            return 1
+        }
+        k = k + 1
+    }
+    return 0
+}
+
+// The value of an escape character in a character literal, or -1.
+fn char_escape(e: Int) -> Int
+    ensures -1 <= result && result <= 127
+{
+    if e == 'n' { return 10 }
+    if e == 't' { return 9 }
+    if e == 'r' { return 13 }
+    if e == '0' { return 0 }
+    if e == '\\' { return 92 }
+    if e == '\'' { return 39 }
+    if e == '"' { return 34 }
+    return -1
+}
+
+// The byte an escape in a string literal stands for.
+fn str_escape(e: Int) -> Int
+    requires 0 <= e && e <= 255
+    ensures 0 <= result && result <= 255
+{
+    if e == 'n' { return 10 }
+    if e == 't' { return 9 }
+    if e == 'r' { return 13 }
+    if e == '0' { return 0 }
+    return e
+}
+
+pub fn lex(s: Str) -> LexResult
+    requires small(s)
+{
+    var toks = array(0, Token { tok: Eof, line: 1, col: 1 })
+    var p = Pos { i: 0, line: 1, col: 1 }
+    while p.i < len(s)
+        invariant valid(s, p)
+        decreases len(s) - p.i
+    {
+        let c = s[p.i]
+        let line = p.line
+        let col = p.col
+        let i0 = p.i
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            p = adv(s, p)
+        } else if c == '/' && at(s, p.i + 1) == '/' {
+            p = adv(s, p)
+            while p.i < len(s) && s[p.i] != '\n'
+                invariant valid(s, p) && p.i > i0
+                decreases len(s) - p.i
+            {
+                p = adv(s, p)
+            }
+        } else if is_alpha(c) {
+            let start = p.i
+            p = adv(s, p)
+            while p.i < len(s) && (is_alpha(s[p.i]) || is_digit(s[p.i]))
+                invariant valid(s, p) && start <= p.i && p.i > i0
+                decreases len(s) - p.i
+            {
+                p = adv(s, p)
+            }
+            let w = substr(s, start, p.i)
+            if is_keyword(w) {
+                toks = push(toks, Token { tok: Sym(w), line: line, col: col })
+            } else {
+                toks = push(toks, Token { tok: Ident(w), line: line, col: col })
+            }
+        } else if is_digit(c) {
+            // the magnitude 9223372036854775808 is allowed: it is Int's minimum
+            // once negated, and the parser accepts it only after `-`
+            var v = c - '0'
+            var at_min = false
+            var too_big = false
+            p = adv(s, p)
+            while p.i < len(s) && (is_digit(s[p.i]) || s[p.i] == '_')
+                invariant valid(s, p) && p.i > i0
+                invariant 0 <= v
+                decreases len(s) - p.i
+            {
+                let ch = s[p.i]
+                if ch != '_' && !too_big {
+                    let d = ch - '0'
+                    if at_min {
+                        too_big = true
+                    } else if v < 922337203685477580 || (v == 922337203685477580 && d <= 7) {
+                        v = v * 10 + d
+                    } else if v == 922337203685477580 && d == 8 {
+                        at_min = true
+                    } else {
+                        too_big = true
+                    }
+                }
+                p = adv(s, p)
+            }
+            if too_big {
+                return LexError("K0102", line, col)
+            }
+            if at_min {
+                toks = push(toks, Token { tok: IntLit(-9223372036854775807 - 1), line: line, col: col })
+            } else {
+                toks = push(toks, Token { tok: IntLit(v), line: line, col: col })
+            }
+        } else if c == '\'' {
+            let a = at(s, p.i + 1)
+            let b = at(s, p.i + 2)
+            var val = -1
+            var n = 0
+            if a == '\\' && at(s, p.i + 3) == '\'' {
+                val = char_escape(b)
+                if val < 0 {
+                    return LexError("K0101", line, col)
+                }
+                n = 4
+            } else if 0 <= a && a < 128 && a != '\\' && b == '\'' {
+                val = a
+                n = 3
+            } else {
+                return LexError("K0101", line, col)
+            }
+            let start = p.i
+            var k = 0
+            while k < n
+                invariant valid(s, p) && 0 <= k && k <= n && p.i == start + k && start + n <= len(s)
+                decreases n - k
+            {
+                p = adv(s, p)
+                k = k + 1
+            }
+            toks = push(toks, Token { tok: IntLit(val), line: line, col: col })
+        } else if c == '"' {
+            p = adv(s, p)
+            var text = ""
+            var closed = false
+            while p.i < len(s) && !closed
+                invariant valid(s, p) && p.i > i0
+                decreases len(s) - p.i
+            {
+                let ch = s[p.i]
+                if ch == '"' {
+                    closed = true
+                    p = adv(s, p)
+                } else if ch == '\\' && p.i + 1 < len(s) {
+                    p = adv(s, p)
+                    text = text + from_byte(str_escape(s[p.i]))
+                    p = adv(s, p)
+                } else {
+                    text = text + from_byte(ch)
+                    p = adv(s, p)
+                }
+            }
+            if !closed {
+                return LexError("K0103", line, col)
+            }
+            toks = push(toks, Token { tok: StrLit(text), line: line, col: col })
+        } else {
+            let n = symbol_len(s, p.i)
+            if n == 0 {
+                return LexError("K0101", line, col)
+            }
+            let sym = substr(s, p.i, p.i + n)
+            let start = p.i
+            var k = 0
+            while k < n
+                invariant valid(s, p) && 0 <= k && k <= n && p.i == start + k && start + n <= len(s)
+                decreases n - k
+            {
+                p = adv(s, p)
+                k = k + 1
+            }
+            toks = push(toks, Token { tok: Sym(sym), line: line, col: col })
+        }
+    }
+    toks = push(toks, Token { tok: Eof, line: p.line, col: p.col })
+    return Tokens(toks)
+}
+
+// The token in the format of `kei tokens`: `line:col kind`.
+pub fn show(t: Token) -> Str {
+    var k = ""
+    match t.tok {
+        Ident(w) => { k = "ident " + w }
+        IntLit(v) => { k = "int " + to_str(v) }
+        StrLit(text) => { k = "str " + quote(text) }
+        Sym(w) => { k = "sym " + w }
+        Eof => { k = "eof" }
+    }
+    return to_str(t.line) + ":" + to_str(t.col) + " " + k
+}
+
+fn hex(d: Int) -> Int
+    requires 0 <= d && d < 16
+    ensures 0 <= result && result <= 255
+{
+    if d < 10 {
+        return '0' + d
+    }
+    return 'a' + d - 10
+}
+
+// A string literal with `"` and `\` escaped and other non-printable bytes as \xNN.
+fn quote(text: Str) -> Str {
+    var o = "\""
+    var i = 0
+    while i < len(text)
+        invariant 0 <= i && i <= len(text)
+        decreases len(text) - i
+    {
+        let b = text[i]
+        if b == '"' || b == '\\' {
+            o = o + from_byte('\\') + from_byte(b)
+        } else if 32 <= b && b <= 126 {
+            o = o + from_byte(b)
+        } else {
+            o = o + "\\x" + from_byte(hex(b / 16)) + from_byte(hex(b % 16))
+        }
+        i = i + 1
+    }
+    return o + "\""
+}
