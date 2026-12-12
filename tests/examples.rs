@@ -329,6 +329,17 @@ fn encoding_properties_hold() {
 }
 
 #[test]
+fn strings_properties_hold() {
+    let (code, out, err) = kei(&["test", "tests/strings/props.kei", "-n", "300"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+    for p in ["std/strings/strings.kei", "std/strconv/strconv.kei", "std/fmt/fmt.kei"] {
+        let (code, out, err) = kei(&["verify", p]);
+        assert_eq!(code, 0, "{p}: {out}{err}");
+    }
+}
+
+#[test]
 fn webserver_example_is_fully_verified() {
     let (code, out, err) = kei(&["verify", "examples/webserver", "--json"]);
     assert_eq!(code, 0, "{out}{err}");
