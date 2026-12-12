@@ -163,6 +163,16 @@ static kei_arr *kei_str_lit(const char *s, int64_t n) {
     memcpy(a->data, s, (size_t)n);
     return a;
 }
+/* A string literal: allocated once, on first use, and never freed (its count
+   starts high, so copy-on-write always copies it before a change). */
+static kei_arr *kei_str_pin(const char *s, int64_t n) {
+    kei_arr *a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)(n ? n : 1));
+    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    a->rc = INT64_MAX / 4; a->len = n; a->cap = n; a->esz = 1;
+    memcpy(a->data, s, (size_t)n);
+    return a;
+}
+#define KEI_LIT(s, n) ({ static kei_arr *k_lit_; if (!k_lit_) k_lit_ = kei_str_pin(s, n); k_lit_; })
 static kei_arr *kei_str_cat(kei_arr *a, kei_arr *b, int line) {
     if (a->len > INT64_MAX / 4 - b->len) kei_fail("string length overflow", line);
     kei_arr *r = kei_arr_alloc(a->len + b->len, 1, line);
@@ -208,8 +218,11 @@ static bool kei_str_eq(kei_arr *a, kei_arr *b) {
 }
 static kei_arr *kei_str_of_int(int64_t v) {
     char buf[24];
-    int n = snprintf(buf, sizeof buf, "%lld", (long long)v);
-    return kei_str_lit(buf, n);
+    char *e = buf + sizeof buf, *p = e;
+    uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+    if (v < 0) *--p = '-';
+    return kei_str_lit(p, (int64_t)(e - p));
 }
 static kei_arr *kei_str_byte(int64_t b, int line) {
     if (b < 0 || b > 255) kei_fail("byte out of range", line);
@@ -537,7 +550,7 @@ impl<'a> Cg<'a> {
         match &e.kind {
             ExprKind::Int(v) => (if *v == i64::MIN { "INT64_MIN".into() } else { format!("INT64_C({v})") }, TypeRef::Int),
             ExprKind::Bool(b) => (b.to_string(), TypeRef::Bool),
-            ExprKind::Str(s) => (format!("kei_str_lit({}, {})", c_str(s), s.len()), TypeRef::Str),
+            ExprKind::Str(s) => (format!("KEI_LIT({}, {})", c_str(s), s.len()), TypeRef::Str),
             ExprKind::Var(n) => match n.as_str() {
                 "result" => ("k_result".into(), self.lookup("result")),
                 "self" => ("k_self".into(), self.lookup("self")),
