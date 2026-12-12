@@ -595,8 +595,8 @@ fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
                         }
                     }
                 }
-                lex.LexError(code, line, col) => {
-                    add_diag(&l, diag(code, s.path, line, col, ""))
+                lex.LexError(code, line, col, msg) => {
+                    add_diag(&l, diag(code, s.path, line, col, msg))
                 }
             }
         }

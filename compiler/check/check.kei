@@ -1,0 +1,2434 @@
+// Package check: the Kei type checker, written in Kei.
+//
+// It checks a loaded program (compiler/load) with the rules of
+// src/typeck.rs and reports the same diagnostics, in the same order.
+// Types are written as strings: "Int", "Bool", "Str", "Io", "()", "[T]"
+// or a (qualified) declared name; "" stands for "unknown" (an error has
+// already been reported, or the expression has no type).
+//
+// Expression modes: 0 executable code, 1 specification (contracts,
+// invariants, refinement predicates, spec fn bodies), 2 `assert`.
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+// ---- the program, indexed by name
+
+struct Field { name: Str, ty: Str }
+struct SDecl { name: Str, unit: Int, node: Int, fields: [Field] }
+struct VDecl { name: Str, fields: [Str] }
+struct EDecl { name: Str, unit: Int, node: Int, variants: [VDecl] }
+struct TDecl { name: Str, unit: Int, node: Int, base: Str, pred: Int }
+struct Param { name: Str, ty: Str, byref: Bool, node: Int }
+struct FDecl {
+    name: Str,
+    kind: Str,
+    unit: Int,
+    node: Int,
+    params: [Param],
+    ret: Str,
+    pres: [Int],
+    posts: [Int],
+    dec: Int,
+    body: Int,
+    // the expression of a body `{ return <expr> }`, or -1
+    ebody: Int,
+}
+
+struct Prog {
+    units: [load.Unit],
+    types: [TDecl],
+    structs: [SDecl],
+    enums: [EDecl],
+    fns: [FDecl],
+}
+
+// One scope: names with their types and whether they can be assigned.
+struct Frame { names: [Str], tys: [Str], muts: [Bool] }
+
+// A variable found by `lookup`.
+struct Var { ty: Str, can_set: Bool, found: Bool }
+
+// Edges of one node of a graph (by node index).
+struct Adj { to: [Int] }
+
+struct Ck {
+    prog: Prog,
+    diags: [load.Diag],
+    vars: [Frame],
+    // type of `result` inside `ensures`, of `self` inside a refinement predicate
+    result_ty: Str,
+    self_ty: Str,
+    // `inout` parameters of the function being checked
+    inouts: [Str],
+    // the call being checked is a statement of its own, where `&x` is allowed
+    inout_ok: Bool,
+    in_ensures: Bool,
+    // the unit whose nodes are being checked
+    cur: Int,
+}
+
+fn kid(n: parse.Node, i: Int) -> Int {
+    if 0 <= i && i < len(n.kids) {
+        return n.kids[i]
+    }
+    return -1
+}
+
+fn ty_str(p: parse.P, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if n.kind == "tarr" && fuel > 0 && len(n.kids) > 0 {
+        return "[" + ty_str(p, n.kids[0], fuel - 1) + "]"
+    }
+    return n.text
+}
+
+fn tstr(p: parse.P, k: Int) -> Str {
+    return ty_str(p, k, len(p.nodes))
+}
+
+// The expression of a body that is exactly `{ return <expr> }`, or -1.
+fn expr_body(p: parse.P, body: Int) -> Int {
+    let b = parse.node(p, body)
+    if len(b.kids) != 1 {
+        return -1
+    }
+    let s = parse.node(p, b.kids[0])
+    if s.kind != "return" {
+        return -1
+    }
+    return kid(s, 0)
+}
+
+fn struct_of(p: parse.P, ui: Int, k: Int) -> SDecl {
+    let n = parse.node(p, k)
+    var fs = array(0, Field { name: "", ty: "" })
+    var j = 0
+    while j < len(n.kids)
+        invariant 0 <= j && j <= len(n.kids)
+        decreases len(n.kids) - j
+    {
+        let fd = parse.node(p, n.kids[j])
+        fs = push(fs, Field { name: fd.text, ty: tstr(p, kid(fd, 0)) })
+        j = j + 1
+    }
+    return SDecl { name: n.text, unit: ui, node: k, fields: fs }
+}
+
+fn enum_of(p: parse.P, ui: Int, k: Int) -> EDecl {
+    let n = parse.node(p, k)
+    var vs = array(0, VDecl { name: "", fields: array(0, "") })
+    var j = 0
+    while j < len(n.kids)
+        invariant 0 <= j && j <= len(n.kids)
+        decreases len(n.kids) - j
+    {
+        let vd = parse.node(p, n.kids[j])
+        var fts = array(0, "")
+        var m = 0
+        while m < len(vd.kids)
+            invariant 0 <= m && m <= len(vd.kids)
+            decreases len(vd.kids) - m
+        {
+            fts = push(fts, tstr(p, vd.kids[m]))
+            m = m + 1
+        }
+        vs = push(vs, VDecl { name: vd.text, fields: fts })
+        j = j + 1
+    }
+    return EDecl { name: n.text, unit: ui, node: k, variants: vs }
+}
+
+fn fn_of(p: parse.P, ui: Int, k: Int) -> FDecl {
+    let n = parse.node(p, k)
+    let pl = parse.node(p, kid(n, 0))
+    var ps = array(0, Param { name: "", ty: "", byref: false, node: -1 })
+    var j = 0
+    while j < len(pl.kids)
+        invariant 0 <= j && j <= len(pl.kids)
+        decreases len(pl.kids) - j
+    {
+        let pn = parse.node(p, pl.kids[j])
+        ps = push(ps, Param { name: pn.text, ty: tstr(p, kid(pn, 0)), byref: pn.num == 1, node: pl.kids[j] })
+        j = j + 1
+    }
+    let body = kid(n, 5)
+    return FDecl { name: n.text, kind: n.aux, unit: ui, node: k, params: ps, ret: tstr(p, kid(n, 1)),
+        pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, dec: kid(n, 4), body: body,
+        ebody: expr_body(p, body) }
+}
+
+fn program_of(units: [load.Unit]) -> Prog {
+    var g = Prog { units: units, types: array(0, TDecl { name: "", unit: 0, node: -1, base: "", pred: -1 }),
+        structs: array(0, SDecl { name: "", unit: 0, node: -1, fields: array(0, Field { name: "", ty: "" }) }),
+        enums: array(0, EDecl { name: "", unit: 0, node: -1, variants: array(0, VDecl { name: "", fields: array(0, "") }) }),
+        fns: array(0, empty_fn()) }
+    var ui = 0
+    while ui < len(units)
+        invariant 0 <= ui && ui <= len(units)
+        decreases len(units) - ui
+    {
+        let p = units[ui].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let k = p.decls[i]
+            let n = parse.node(p, k)
+            if n.kind == "type" {
+                g.types = push(g.types, TDecl { name: n.text, unit: ui, node: k, base: tstr(p, kid(n, 0)), pred: kid(n, 1) })
+            } else if n.kind == "struct" {
+                g.structs = push(g.structs, struct_of(p, ui, k))
+            } else if n.kind == "enum" {
+                g.enums = push(g.enums, enum_of(p, ui, k))
+            } else if n.kind == "fn" {
+                g.fns = push(g.fns, fn_of(p, ui, k))
+            }
+            i = i + 1
+        }
+        ui = ui + 1
+    }
+    return g
+}
+
+fn empty_fn() -> FDecl {
+    return FDecl { name: "", kind: "", unit: 0, node: -1, params: array(0, Param { name: "", ty: "", byref: false, node: -1 }),
+        ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1, ebody: -1 }
+}
+
+fn find_type(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.types)
+{
+    var i = 0
+    while i < len(g.types)
+        invariant 0 <= i && i <= len(g.types)
+        decreases len(g.types) - i
+    {
+        if g.types[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_struct(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.structs)
+{
+    var i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        if g.structs[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_enum(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.enums)
+{
+    var i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        if g.enums[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_fn(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.fns)
+{
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i && i <= len(g.fns)
+        decreases len(g.fns) - i
+    {
+        if g.fns[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The last function named n (the one a name-keyed table keeps), or -1.
+fn last_fn(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.fns)
+{
+    var i = len(g.fns)
+    while i > 0
+        invariant 0 <= i && i <= len(g.fns)
+        decreases i
+    {
+        i = i - 1
+        if g.fns[i].name == n {
+            return i
+        }
+    }
+    return -1
+}
+
+// The last function named n whose body is `{ return <expr> }`, or -1.
+fn last_expr_fn(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.fns)
+{
+    var i = len(g.fns)
+    while i > 0
+        invariant 0 <= i && i <= len(g.fns)
+        decreases i
+    {
+        i = i - 1
+        if g.fns[i].name == n && g.fns[i].ebody >= 0 {
+            return i
+        }
+    }
+    return -1
+}
+
+// The enum declaring a variant, or -1.
+fn variant_enum(g: Prog, v: Str) -> Int
+    ensures -1 <= result && result < len(g.enums)
+{
+    var i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        if variant_index(g.enums[i], v) >= 0 {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn variant_index(e: EDecl, v: Str) -> Int
+    ensures -1 <= result && result < len(e.variants)
+{
+    var i = 0
+    while i < len(e.variants)
+        invariant 0 <= i && i <= len(e.variants)
+        decreases len(e.variants) - i
+    {
+        if e.variants[i].name == v {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn enum_at(g: Prog, i: Int) -> EDecl {
+    if 0 <= i && i < len(g.enums) {
+        return g.enums[i]
+    }
+    return EDecl { name: "", unit: 0, node: -1, variants: array(0, VDecl { name: "", fields: array(0, "") }) }
+}
+
+// ---- types
+
+fn is_array(t: Str) -> Bool {
+    return len(t) >= 2 && t[0] == '[' && t[len(t) - 1] == ']'
+}
+
+fn elem(t: Str) -> Str
+    ensures !is_array(t) || len(result) < len(t)
+{
+    if is_array(t) {
+        return substr(t, 1, len(t) - 1)
+    }
+    return "Int"
+}
+
+fn builtin_type(t: Str) -> Bool {
+    return t == "Int" || t == "Bool" || t == "Io" || t == "Str"
+}
+
+fn builtin_fn(n: Str) -> Bool {
+    return n == "println" || n == "len" || n == "array" || n == "to_str" || n == "from_byte" || n == "substr" || n == "push"
+        || n == "old"
+}
+
+// A declared (named) type, as opposed to a builtin or an array type.
+fn is_named(t: Str) -> Bool {
+    return t != "" && t != "()" && !builtin_type(t) && !is_array(t)
+}
+
+// Resolve refinement aliases (structurally).
+fn base_f(g: Prog, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return t
+    }
+    if is_array(t) {
+        return "[" + base_f(g, elem(t), fuel - 1) + "]"
+    }
+    if is_named(t) {
+        let i = find_type(g, t)
+        if i >= 0 {
+            return base_f(g, g.types[i].base, fuel - 1)
+        }
+    }
+    return t
+}
+
+fn small(n: Int) -> Int
+    ensures 0 <= result && result <= 1000000000
+{
+    if n < 0 {
+        return 0
+    }
+    if n > 1000000000 {
+        return 1000000000
+    }
+    return n
+}
+
+fn base(g: Prog, t: Str) -> Str {
+    return base_f(g, t, small(len(g.types)) + small(len(t)) + 1)
+}
+
+fn compatible(c: Ck, want: Str, got: Str) -> Bool {
+    return base(c.prog, want) == base(c.prog, got)
+}
+
+// ---- strings
+
+fn starts_with(s: Str, prefix: Str) -> Bool {
+    return len(prefix) <= len(s) && substr(s, 0, len(prefix)) == prefix
+}
+
+// Index of the first `ch` at or after `from`, or -1.
+fn find_from(s: Str, ch: Int, from: Int) -> Int
+    requires 0 <= from
+    ensures result == -1 || (from <= result && result < len(s))
+{
+    var i = from
+    while i < len(s)
+        invariant from <= i
+        decreases len(s) - i
+    {
+        if s[i] == ch {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn contains(xs: [Str], w: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == w {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn q(s: Str) -> Str {
+    return "`" + s + "`"
+}
+
+// ---- diagnostics
+
+fn unit_file(c: Ck) -> Str {
+    if 0 <= c.cur && c.cur < len(c.prog.units) {
+        return c.prog.units[c.cur].file
+    }
+    return ""
+}
+
+fn cur_p(c: Ck) -> parse.P {
+    if 0 <= c.cur && c.cur < len(c.prog.units) {
+        return c.prog.units[c.cur].p
+    }
+    return empty_p()
+}
+
+fn empty_p() -> parse.P {
+    return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
+        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "" }
+}
+
+fn nd(c: Ck, k: Int) -> parse.Node {
+    if 0 <= c.cur && c.cur < len(c.prog.units) {
+        return parse.node(c.prog.units[c.cur].p, k)
+    }
+    return parse.node(empty_p(), -1)
+}
+
+// Node fuel for the current unit: enough to walk any nesting of its tree.
+fn fuel_of(c: Ck) -> Int
+    ensures result >= 1
+{
+    if 0 <= c.cur && c.cur < len(c.prog.units) {
+        return small(len(c.prog.units[c.cur].p.nodes)) + 1
+    }
+    return 1
+}
+
+// The hint for `unknown ... alias.name` that the loader could not resolve.
+fn auto_hint(msg: Str) -> Str {
+    if !starts_with(msg, "unknown") {
+        return ""
+    }
+    let a = find_from(msg, '`', 0)
+    if a < 0 {
+        return ""
+    }
+    var b = find_from(msg, '`', a + 1)
+    if b < 0 {
+        b = len(msg)
+    }
+    let quoted = substr(msg, a + 1, b)
+    let dot = find_from(quoted, '.', 0)
+    if dot < 0 {
+        return ""
+    }
+    let pkg = substr(quoted, 0, dot)
+    if find_from(pkg, '/', 0) >= 0 {
+        return ""
+    }
+    return "package " + q(pkg) + " has no exported " + q(substr(quoted, dot + 1, len(quoted))) + "; only `pub` declarations are visible to importers"
+}
+
+// An error at node k of the current unit, with an explicit hint ("" for none).
+fn errh(inout c: Ck, code: Str, k: Int, msg: Str, hint: Str) {
+    let n = nd(c, k)
+    let file = unit_file(c)
+    c.diags = push(c.diags, load.Diag { code: code, file: file, line: n.line, col: n.col, msg: msg, hint: hint })
+}
+
+fn err(inout c: Ck, code: Str, k: Int, msg: Str) {
+    let h = auto_hint(msg)
+    errh(&c, code, k, msg, h)
+}
+
+pub fn render(d: load.Diag) -> Str {
+    var s = d.file + ":" + to_str(d.line) + ":" + to_str(d.col) + ": error[" + d.code + "]: " + d.msg
+    if d.hint != "" {
+        s = s + "\n  hint: " + d.hint
+    }
+    return s
+}
+
+// ---- scopes
+
+fn frame() -> Frame {
+    return Frame { names: array(0, ""), tys: array(0, ""), muts: array(0, false) }
+}
+
+fn push_frame(inout c: Ck) {
+    c.vars = push(c.vars, frame())
+}
+
+fn pop_frame(inout c: Ck) {
+    var out = array(0, frame())
+    var i = 0
+    while i < len(c.vars) - 1
+        invariant 0 <= i
+        decreases len(c.vars) - i
+    {
+        out = push(out, c.vars[i])
+        i = i + 1
+    }
+    c.vars = out
+}
+
+// The frame with n bound to (t, m), replacing an earlier binding of n.
+fn frame_set(f: Frame, n: Str, t: Str, m: Bool) -> Frame {
+    var r = f
+    var i = 0
+    while i < len(r.names)
+        invariant 0 <= i && i <= len(r.names)
+        decreases len(r.names) - i
+    {
+        if r.names[i] == n && i < len(r.tys) && i < len(r.muts) {
+            var tys = r.tys
+            tys[i] = t
+            r.tys = tys
+            var ms = r.muts
+            ms[i] = m
+            r.muts = ms
+            return r
+        }
+        i = i + 1
+    }
+    r.names = push(r.names, n)
+    r.tys = push(r.tys, t)
+    r.muts = push(r.muts, m)
+    return r
+}
+
+fn frame_has(f: Frame, n: Str) -> Bool {
+    return contains(f.names, n)
+}
+
+fn set_var(inout c: Ck, n: Str, t: Str, m: Bool) {
+    if len(c.vars) == 0 {
+        c.vars = [frame()]
+    }
+    let last = len(c.vars) - 1
+    var vars = c.vars
+    c.vars = array(0, frame())
+    vars[last] = frame_set(vars[last], n, t, m)
+    c.vars = vars
+}
+
+fn lookup(c: Ck, n: Str) -> Var {
+    var s = len(c.vars)
+    while s > 0
+        invariant 0 <= s && s <= len(c.vars)
+        decreases s
+    {
+        s = s - 1
+        let f = c.vars[s]
+        var i = 0
+        while i < len(f.names)
+            invariant 0 <= i && i <= len(f.names)
+            decreases len(f.names) - i
+        {
+            if f.names[i] == n && i < len(f.tys) && i < len(f.muts) {
+                return Var { ty: f.tys[i], can_set: f.muts[i], found: true }
+            }
+            i = i + 1
+        }
+    }
+    return Var { ty: "", can_set: false, found: false }
+}
+
+// Bind a new name in the innermost scope; names never shadow.
+fn declare(inout c: Ck, n: Str, t: Str, m: Bool, k: Int) {
+    let v = lookup(c, n)
+    if v.found {
+        err(&c, "K0205", k, q(n) + " shadows an existing binding; choose a new name")
+    }
+    set_var(&c, n, t, m)
+}
+
+// ---- graphs
+
+// Is s reachable from itself along at least one edge?
+fn cyclic(adj: [Adj], s: Int) -> Bool {
+    let n = len(adj)
+    if s < 0 || s >= n {
+        return false
+    }
+    var seen = array(n, false)
+    var queue = [s]
+    var i = 0
+    while i < len(queue) && i <= n
+        invariant 0 <= i && len(seen) == n
+        decreases n + 1 - i
+    {
+        let v = queue[i]
+        if 0 <= v && v < n {
+            let to = adj[v].to
+            var j = 0
+            while j < len(to)
+                invariant 0 <= j && j <= len(to) && len(seen) == n
+                decreases len(to) - j
+            {
+                let w = to[j]
+                if w == s {
+                    return true
+                }
+                if 0 <= w && w < n && !seen[w] {
+                    seen[w] = true
+                    queue = push(queue, w)
+                }
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The names of all calls in the subtree at k.
+fn calls_in(p: parse.P, k: Int, fuel: Int, inout acc: [Str])
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return
+    }
+    let n = parse.node(p, k)
+    if n.kind == "call" {
+        acc = push(acc, n.text)
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        calls_in(p, n.kids[i], fuel - 1, &acc)
+        i = i + 1
+    }
+}
+
+// Does the subtree at k read variable `v`?
+fn mentions(p: parse.P, k: Int, v: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    if (n.kind == "var" || n.kind == "inout") && n.text == v {
+        return true
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        if mentions(p, n.kids[i], v, fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn unit_of(g: Prog, u: Int) -> parse.P {
+    if 0 <= u && u < len(g.units) {
+        return g.units[u].p
+    }
+    return empty_p()
+}
+
+fn calls_of(g: Prog, roots: [Int], u: Int) -> [Str] {
+    let p = unit_of(g, u)
+    let fuel = small(len(p.nodes)) + 1
+    var acc = array(0, "")
+    var i = 0
+    while i < len(roots)
+        invariant 0 <= i && i <= len(roots)
+        decreases len(roots) - i
+    {
+        calls_in(p, roots[i], fuel, &acc)
+        i = i + 1
+    }
+    return acc
+}
+
+// The call graph between functions: an edge from the last function of each
+// name (the one a name-keyed table keeps) to the last function of each
+// callee name, from calls in bodies, contracts and `decreases`.
+fn call_graph(g: Prog) -> [Adj] {
+    var adj = array(0, Adj { to: array(0, 0) })
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i && i <= len(g.fns)
+        decreases len(g.fns) - i
+    {
+        let f = g.fns[i]
+        var roots = [f.body, f.dec]
+        var r = 0
+        while r < len(f.pres)
+            invariant 0 <= r && r <= len(f.pres)
+            decreases len(f.pres) - r
+        {
+            roots = push(roots, f.pres[r])
+            r = r + 1
+        }
+        r = 0
+        while r < len(f.posts)
+            invariant 0 <= r && r <= len(f.posts)
+            decreases len(f.posts) - r
+        {
+            roots = push(roots, f.posts[r])
+            r = r + 1
+        }
+        let names = calls_of(g, roots, f.unit)
+        var to = array(0, 0)
+        var j = 0
+        while j < len(names)
+            invariant 0 <= j && j <= len(names)
+            decreases len(names) - j
+        {
+            let t = last_fn(g, names[j])
+            if t >= 0 {
+                to = push(to, t)
+            }
+            j = j + 1
+        }
+        adj = push(adj, Adj { to: to })
+        i = i + 1
+    }
+    return adj
+}
+
+// Calls between functions whose body is `{ return <expr> }`.
+fn spec_graph(g: Prog) -> [Adj] {
+    var adj = array(0, Adj { to: array(0, 0) })
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i && i <= len(g.fns)
+        decreases len(g.fns) - i
+    {
+        let f = g.fns[i]
+        var to = array(0, 0)
+        if f.ebody >= 0 {
+            let names = calls_of(g, [f.ebody], f.unit)
+            var j = 0
+            while j < len(names)
+                invariant 0 <= j && j <= len(names)
+                decreases len(names) - j
+            {
+                let t = last_expr_fn(g, names[j])
+                if t >= 0 {
+                    to = push(to, t)
+                }
+                j = j + 1
+            }
+        }
+        adj = push(adj, Adj { to: to })
+        i = i + 1
+    }
+    return adj
+}
+
+// ---- declarations
+
+fn check_type_names(inout c: Ck) {
+    let g = c.prog
+    var seen = array(0, "")
+    var i = 0
+    while i < len(g.types)
+        invariant 0 <= i && i <= len(g.types)
+        decreases len(g.types) - i
+    {
+        let t = g.types[i]
+        let dup = contains(seen, t.name)
+        if !dup {
+            seen = push(seen, t.name)
+        }
+        if dup || builtin_type(t.name) {
+            c.cur = t.unit
+            err(&c, "K0205", t.node, "duplicate type " + q(t.name))
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        let s = g.structs[i]
+        let dup = contains(seen, s.name)
+        if !dup {
+            seen = push(seen, s.name)
+        }
+        if dup || builtin_type(s.name) {
+            c.cur = s.unit
+            err(&c, "K0205", s.node, "duplicate type " + q(s.name))
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        let e = g.enums[i]
+        let dup = contains(seen, e.name)
+        if !dup {
+            seen = push(seen, e.name)
+        }
+        if dup || builtin_type(e.name) {
+            c.cur = e.unit
+            err(&c, "K0205", e.node, "duplicate type " + q(e.name))
+        }
+        i = i + 1
+    }
+}
+
+fn check_aliases(inout c: Ck) {
+    let g = c.prog
+    var i = 0
+    while i < len(g.types)
+        invariant 0 <= i && i <= len(g.types)
+        decreases len(g.types) - i
+    {
+        let t = g.types[i]
+        c.cur = t.unit
+        let b = base(g, t.base)
+        if !(b == "Int" || b == "Bool" || b == "Str") {
+            err(&c, "K0202", t.node, "refinement types must refine Int, Bool, Str, or another refinement")
+        }
+        c.self_ty = b
+        push_frame(&c)
+        let fuel = fuel_of(c)
+        let pt = expr(&c, t.pred, 1, fuel)
+        pop_frame(&c)
+        c.self_ty = ""
+        if pt != "" && !compatible(c, "Bool", pt) {
+            err(&c, "K0202", t.pred, "refinement predicate must be Bool")
+        }
+        i = i + 1
+    }
+}
+
+// Types usable as data: fields, array elements, parameters.
+fn check_value_type(inout c: Ck, t0: Str, k: Int) {
+    var t = t0
+    while is_array(t)
+        decreases len(t)
+    {
+        let e = elem(t)
+        if is_array(e) {
+            err(&c, "K0202", k, "nested arrays are not supported yet; wrap the inner array in a struct")
+        }
+        t = e
+    }
+    if t == "Io" || t == "()" {
+        err(&c, "K0202", k, q(t) + " cannot be stored in data")
+    } else if is_named(t) {
+        if find_type(c.prog, t) < 0 && find_struct(c.prog, t) < 0 && find_enum(c.prog, t) < 0 {
+            err(&c, "K0201", k, "unknown type " + q(t))
+        }
+    }
+}
+
+fn check_structs(inout c: Ck) {
+    let g = c.prog
+    var i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        let s = g.structs[i]
+        c.cur = s.unit
+        var fs = array(0, "")
+        var j = 0
+        while j < len(s.fields)
+            invariant 0 <= j && j <= len(s.fields)
+            decreases len(s.fields) - j
+        {
+            let f = s.fields[j]
+            if contains(fs, f.name) {
+                err(&c, "K0205", s.node, "duplicate field " + q(f.name) + " in " + q(s.name))
+            } else {
+                fs = push(fs, f.name)
+            }
+            check_value_type(&c, f.ty, s.node)
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+fn check_enums(inout c: Ck) {
+    let g = c.prog
+    var seen = array(0, "")
+    var i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        let e = g.enums[i]
+        c.cur = e.unit
+        if len(e.variants) == 0 {
+            err(&c, "K0202", e.node, "enum " + q(e.name) + " needs at least one variant")
+        }
+        var j = 0
+        while j < len(e.variants)
+            invariant 0 <= j && j <= len(e.variants)
+            decreases len(e.variants) - j
+        {
+            let v = e.variants[j]
+            let dup = contains(seen, v.name)
+            if !dup {
+                seen = push(seen, v.name)
+            }
+            if dup || find_fn(g, v.name) >= 0 || builtin_fn(v.name) {
+                err(&c, "K0205", e.node, "variant name " + q(v.name) + " is already used (variant names are global)")
+            }
+            var m = 0
+            while m < len(v.fields)
+                invariant 0 <= m && m <= len(v.fields)
+                decreases len(v.fields) - m
+            {
+                check_value_type(&c, v.fields[m], e.node)
+                m = m + 1
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+// The named types a field type depends on directly.
+fn dep_name(t0: Str) -> Str {
+    var t = t0
+    while is_array(t)
+        decreases len(t)
+    {
+        t = elem(t)
+    }
+    if is_named(t) {
+        return t
+    }
+    return ""
+}
+
+fn check_recursive_types(inout c: Ck) {
+    let g = c.prog
+    // the nodes: structs, then enums
+    var names = array(0, "")
+    var units = array(0, 0)
+    var nodes = array(0, 0)
+    var i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        let s = g.structs[i]
+        names = push(names, s.name)
+        units = push(units, s.unit)
+        nodes = push(nodes, s.node)
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        let e = g.enums[i]
+        names = push(names, e.name)
+        units = push(units, e.unit)
+        nodes = push(nodes, e.node)
+        i = i + 1
+    }
+    let adj = type_graph(names, units, g)
+    var done = array(0, "")
+    i = 0
+    while i < len(names)
+        invariant 0 <= i && i <= len(names)
+        decreases len(names) - i
+    {
+        let n = names[i]
+        if !contains(done, n) {
+            done = push(done, n)
+            let s = last_index(names, n)
+            if cyclic(adj, s) && 0 <= s && s < len(units) && s < len(nodes) {
+                c.cur = units[s]
+                err(&c, "K0212", nodes[s], "type " + q(n) + " is recursive; recursive types are not supported yet")
+            }
+        }
+        i = i + 1
+    }
+}
+
+fn last_index(xs: [Str], w: Str) -> Int
+    ensures -1 <= result && result < len(xs)
+{
+    var i = len(xs)
+    while i > 0
+        invariant 0 <= i && i <= len(xs)
+        decreases i
+    {
+        i = i - 1
+        if xs[i] == w {
+            return i
+        }
+    }
+    return -1
+}
+
+// Edges between struct/enum nodes (structs first, then enums): from the
+// last declaration of each name to the last declaration of each named
+// field type, as a name-keyed table keeps them.
+fn type_graph(names: [Str], units: [Int], g: Prog) -> [Adj] {
+    var adj = array(0, Adj { to: array(0, 0) })
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i && i <= len(names)
+        decreases len(names) - i
+    {
+        var to = array(0, 0)
+        var fts = array(0, "")
+        if i < len(g.structs) {
+            let s = g.structs[i]
+            var j = 0
+            while j < len(s.fields)
+                invariant 0 <= j && j <= len(s.fields)
+                decreases len(s.fields) - j
+            {
+                fts = push(fts, s.fields[j].ty)
+                j = j + 1
+            }
+        } else {
+            let e = enum_at(g, i - len(g.structs))
+            var j = 0
+            while j < len(e.variants)
+                invariant 0 <= j && j <= len(e.variants)
+                decreases len(e.variants) - j
+            {
+                let v = e.variants[j]
+                var m = 0
+                while m < len(v.fields)
+                    invariant 0 <= m && m <= len(v.fields)
+                    decreases len(v.fields) - m
+                {
+                    fts = push(fts, v.fields[m])
+                    m = m + 1
+                }
+                j = j + 1
+            }
+        }
+        var j2 = 0
+        while j2 < len(fts)
+            invariant 0 <= j2 && j2 <= len(fts)
+            decreases len(fts) - j2
+        {
+            let d = dep_name(fts[j2])
+            if d != "" {
+                let t = last_index(names, d)
+                if t >= 0 {
+                    to = push(to, t)
+                }
+            }
+            j2 = j2 + 1
+        }
+        adj = push(adj, Adj { to: to })
+        i = i + 1
+    }
+    return adj
+}
+
+fn check_fn_names(inout c: Ck) {
+    let g = c.prog
+    var seen = array(0, "")
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i && i <= len(g.fns)
+        decreases len(g.fns) - i
+    {
+        let f = g.fns[i]
+        let dup = contains(seen, f.name)
+        if !dup {
+            seen = push(seen, f.name)
+        }
+        if dup || builtin_fn(f.name) {
+            c.cur = f.unit
+            err(&c, "K0205", f.node, "duplicate function " + q(f.name))
+        }
+        i = i + 1
+    }
+}
+
+fn check_spec_recursion(inout c: Ck) {
+    let g = c.prog
+    let adj = spec_graph(g)
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i && i <= len(g.fns)
+        decreases len(g.fns) - i
+    {
+        let f = g.fns[i]
+        if f.kind == "spec" {
+            let r = last_expr_fn(g, f.name)
+            if r >= 0 && cyclic(adj, r) {
+                c.cur = f.unit
+                err(&c, "K0212", f.node, "spec fn " + q(f.name) + " is recursive; recursive specifications are not supported yet")
+            }
+        }
+        i = i + 1
+    }
+}
+
+// ---- functions
+
+fn check_params(inout c: Ck, f: FDecl) -> Frame {
+    var scope = frame()
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        let p = f.params[i]
+        if p.ty == "Io" {
+            if !(f.kind == "function" || f.kind == "extern") {
+                err(&c, "K0209", p.node, "properties and spec functions must be pure and cannot take capabilities")
+            }
+        } else {
+            check_value_type(&c, p.ty, p.node)
+        }
+        if p.byref && (f.kind != "function" || p.ty == "Io" || f.name == "main") {
+            err(&c, "K0217", p.node, "only ordinary functions can take `inout` value parameters")
+        }
+        if frame_has(scope, p.name) {
+            err(&c, "K0205", p.node, "duplicate parameter " + q(p.name))
+        }
+        scope = frame_set(scope, p.name, p.ty, p.byref)
+        i = i + 1
+    }
+    return scope
+}
+
+fn check_signature(inout c: Ck, f: FDecl) {
+    if f.ret != "()" {
+        check_value_type(&c, f.ret, f.node)
+    }
+    if f.name == "main" {
+        let io_only = len(f.params) == 1 && f.params[0].ty == "Io"
+        let ok = f.kind == "function" && f.ret == "()" && (len(f.params) == 0 || io_only) && len(f.pres) == 0
+        if !ok {
+            err(&c, "K0211", f.node, "`main` must be `fn main()` or `fn main(io: Io)` without contracts")
+        }
+    }
+    if f.kind == "spec" && (f.ret == "()" || f.ebody < 0 || len(f.pres) > 0 || len(f.posts) > 0) {
+        errh(&c, "K0213", f.node, "spec fn " + q(f.name) + " must have a return type and a body of the form `{ return <expr> }`, without contracts",
+            "spec fns are definitions used inside contracts, e.g. `spec fn sorted(xs: [Int]) -> Bool { return forall i in 0..len(xs) - 1: xs[i] <= xs[i + 1] }`")
+    }
+}
+
+fn inout_names(f: FDecl) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if f.params[i].byref {
+            out = push(out, f.params[i].name)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
+    requires fuel >= 0
+{
+    var i = 0
+    while i < len(f.pres)
+        invariant 0 <= i && i <= len(f.pres)
+        decreases len(f.pres) - i
+    {
+        bool_expr(&c, f.pres[i], 1, fuel)
+        i = i + 1
+    }
+    if f.dec >= 0 {
+        expect_ty(&c, f.dec, "Int", 1, fuel)
+    } else if f.kind == "function" && recursive {
+        errh(&c, "K0215", f.node, "recursive function " + q(f.name) + " needs a `decreases` clause",
+            "add `decreases <Int expression>` after the contracts; it must be non-negative and smaller at every recursive call")
+    }
+    if f.ret != "()" {
+        c.result_ty = f.ret
+    }
+    c.in_ensures = true
+    i = 0
+    while i < len(f.posts)
+        invariant 0 <= i && i <= len(f.posts)
+        decreases len(f.posts) - i
+    {
+        bool_expr(&c, f.posts[i], 1, fuel)
+        i = i + 1
+    }
+    c.in_ensures = false
+    c.result_ty = ""
+}
+
+fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
+    c.cur = f.unit
+    let scope = check_params(&c, f)
+    check_signature(&c, f)
+    c.vars = [scope]
+    c.inouts = inout_names(f)
+    let fuel = fuel_of(c)
+    check_contracts(&c, f, recursive, fuel)
+    push_frame(&c)
+    if f.kind == "spec" {
+        if f.ebody >= 0 {
+            let t = expr(&c, f.ebody, 1, fuel)
+            if t != "" && !compatible(c, f.ret, t) {
+                err(&c, "K0202", f.ebody, "expected " + f.ret + ", found " + t)
+            }
+        }
+    } else if f.kind == "extern" {
+        if !starts_with(f.name, "std/") {
+            errh(&c, "K0216", f.node, "`extern fn " + f.name + "` is only allowed in the standard library",
+                "extern functions are implemented by the Kei runtime; write the function in Kei instead")
+        }
+    } else {
+        block(&c, f.body, f.ret, fuel)
+        let p = cur_p(c)
+        if f.ret != "()" && !returns(p, f.body, fuel) {
+            err(&c, "K0206", f.node, "function " + q(f.name) + " may reach its end without returning a value")
+        }
+    }
+    c.vars = array(0, frame())
+    c.inouts = array(0, "")
+}
+
+// Does every path through the block end in `return`?
+fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    let bn = parse.node(p, b)
+    if len(bn.kids) == 0 || fuel == 0 {
+        return false
+    }
+    let s = parse.node(p, bn.kids[len(bn.kids) - 1])
+    if s.kind == "return" {
+        return true
+    }
+    if s.kind == "if" {
+        return returns(p, kid(s, 1), fuel - 1) && returns(p, kid(s, 2), fuel - 1)
+    }
+    if s.kind == "smatch" {
+        if len(s.kids) < 2 {
+            return false
+        }
+        var i = 1
+        while i < len(s.kids)
+            invariant 1 <= i
+            decreases len(s.kids) - i
+        {
+            let arm = parse.node(p, s.kids[i])
+            if !returns(p, kid(arm, 1), fuel - 1) {
+                return false
+            }
+            i = i + 1
+        }
+        return true
+    }
+    return false
+}
+
+// ---- statements
+//
+// Measures: expr 8f+7 < expect_ty, bool_expr, scrut_enum 8g+8 < the
+// expression helpers 8g+9 < call_fn 8g+10 < call 8g+11 < expr_var 8g+12,
+// where expr(f) only calls helpers at g = f - 1. Statement helpers (h)
+// call expressions at fuel h and blocks at h - 1: block 8h+11 > stmt 8h+10
+// > statement helpers 8h+9.
+
+fn block(inout c: Ck, b: Int, ret: Str, h: Int)
+    requires h >= 0
+    decreases h * 8 + 11
+{
+    push_frame(&c)
+    let bn = nd(c, b)
+    var i = 0
+    while i < len(bn.kids)
+        invariant 0 <= i
+        decreases len(bn.kids) - i
+    {
+        stmt(&c, bn.kids[i], ret, h)
+        i = i + 1
+    }
+    pop_frame(&c)
+}
+
+fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
+    requires h >= 0
+    decreases h * 8 + 10
+{
+    if h == 0 {
+        return
+    }
+    let s = nd(c, k)
+    if s.kind == "let" || s.kind == "var" {
+        stmt_let(&c, k, s, h)
+    } else if s.kind == "assign" {
+        stmt_assign(&c, k, s, h)
+    } else if s.kind == "assign-index" {
+        stmt_assign_index(&c, k, s, h)
+    } else if s.kind == "assign-field" {
+        stmt_assign_field(&c, k, s, h)
+    } else if s.kind == "if" {
+        stmt_if(&c, s, ret, h)
+    } else if s.kind == "while" {
+        stmt_while(&c, k, s, ret, h)
+    } else if s.kind == "smatch" {
+        stmt_match(&c, k, s, ret, h)
+    } else if s.kind == "return" {
+        stmt_return(&c, k, s, ret, h)
+    } else if s.kind == "assert" {
+        bool_expr(&c, kid(s, 0), 2, h)
+    } else if s.kind == "expr" {
+        let e = kid(s, 0)
+        if nd(c, e).kind != "call" {
+            err(&c, "K0202", e, "only calls can be used as statements")
+        }
+        let t = stmt_call(&c, e, h)
+    }
+}
+
+// An expression in statement position: a direct call may pass `&x`.
+fn stmt_call(inout c: Ck, k: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    c.inout_ok = nd(c, k).kind == "call"
+    let t = expr(&c, k, 0, g)
+    c.inout_ok = false
+    return t
+}
+
+fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    let init = kid(s, 1)
+    let it = stmt_call(&c, init, h)
+    var ty = ""
+    if kid(s, 0) >= 0 {
+        ty = tstr(cur_p(c), kid(s, 0))
+        check_value_type(&c, ty, k)
+    }
+    if it != "" {
+        if it == "Io" || it == "()" {
+            err(&c, "K0209", k, "cannot bind a value of type " + it + " to a variable")
+        }
+        if ty != "" && !compatible(c, ty, it) {
+            err(&c, "K0202", init, "expected " + ty + ", found " + it)
+        }
+    }
+    var t = ty
+    if t == "" {
+        t = it
+    }
+    if t == "" {
+        t = "Int"
+    }
+    declare(&c, s.text, t, s.kind == "var", k)
+}
+
+// Is `&name` one of the arguments of the call node?
+fn passes(c: Ck, call: parse.Node, name: Str) -> Bool {
+    var i = 0
+    while i < len(call.kids)
+        invariant 0 <= i && i <= len(call.kids)
+        decreases len(call.kids) - i
+    {
+        let a = nd(c, call.kids[i])
+        if a.kind == "inout" && a.text == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The type of an assignable variable, or "" (an error is reported).
+fn assignable(inout c: Ck, name: Str, k: Int) -> Str {
+    let v = lookup(c, name)
+    if !v.found {
+        err(&c, "K0201", k, "unknown variable " + q(name))
+        return ""
+    }
+    if !v.can_set {
+        errh(&c, "K0203", k, "cannot assign to immutable " + q(name), "declare it with `var " + name + " = ...`")
+    }
+    return v.ty
+}
+
+fn stmt_assign(inout c: Ck, k: Int, s: parse.Node, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    let v = kid(s, 0)
+    let vn = nd(c, v)
+    if vn.kind == "call" && passes(c, vn, s.text) {
+        err(&c, "K0217", v, q(s.text) + " is both passed as " + q("&" + s.text) + " and assigned the result")
+    }
+    let vt = stmt_call(&c, v, h)
+    let t = assignable(&c, s.text, k)
+    if t != "" && vt != "" && !compatible(c, t, vt) {
+        err(&c, "K0202", v, "expected " + t + ", found " + vt)
+    }
+}
+
+fn stmt_assign_index(inout c: Ck, k: Int, s: parse.Node, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    expect_ty(&c, kid(s, 0), "Int", 0, h)
+    let t = assignable(&c, s.text, k)
+    if t != "" {
+        let b = base(c.prog, t)
+        if is_array(b) {
+            expect_ty(&c, kid(s, 1), elem(b), 0, h)
+        } else {
+            err(&c, "K0202", k, q(s.text) + " is " + b + ", not an array")
+        }
+    }
+}
+
+fn stmt_assign_field(inout c: Ck, k: Int, s: parse.Node, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    let t = assignable(&c, s.text, k)
+    if t != "" {
+        let ft = field_type(&c, t, s.aux, k)
+        if ft != "" {
+            expect_ty(&c, kid(s, 0), ft, 0, h)
+        } else {
+            let ignored = expr(&c, kid(s, 0), 0, h)
+        }
+    }
+}
+
+fn stmt_if(inout c: Ck, s: parse.Node, ret: Str, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    bool_expr(&c, kid(s, 0), 0, h)
+    block(&c, kid(s, 1), ret, h - 1)
+    block(&c, kid(s, 2), ret, h - 1)
+}
+
+fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    bool_expr(&c, kid(s, 0), 0, h)
+    let inv = nd(c, kid(s, 1))
+    var i = 0
+    while i < len(inv.kids)
+        invariant 0 <= i && i <= len(inv.kids)
+        decreases len(inv.kids) - i
+    {
+        bool_expr(&c, inv.kids[i], 1, h)
+        i = i + 1
+    }
+    let d = kid(s, 2)
+    if d < 0 {
+        errh(&c, "K0210", k, "`while` loop needs a `decreases` clause", "add e.g. `decreases n - i` that is >= 0 and shrinks every iteration")
+    } else {
+        expect_ty(&c, d, "Int", 1, h)
+    }
+    block(&c, kid(s, 3), ret, h - 1)
+}
+
+fn arms_of(n: parse.Node) -> [Int] {
+    var out = array(0, 0)
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        out = push(out, n.kids[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn stmt_match(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    let en = scrut_enum(&c, kid(s, 0), 0, h)
+    if en == "" {
+        return
+    }
+    let arms = arms_of(s)
+    check_exhaustive(&c, en, arms, k)
+    var i = 0
+    while i < len(arms)
+        invariant 0 <= i && i <= len(arms)
+        decreases len(arms) - i
+    {
+        let arm = nd(c, arms[i])
+        let binds = pattern(&c, en, kid(arm, 0), k)
+        push_frame(&c)
+        declare_all(&c, binds, k)
+        block(&c, kid(arm, 1), ret, h - 1)
+        pop_frame(&c)
+        i = i + 1
+    }
+}
+
+fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    let v = kid(s, 0)
+    if v < 0 {
+        if ret != "()" {
+            err(&c, "K0202", k, "expected a return value of type " + ret)
+        }
+    } else if ret == "()" {
+        let ignored = expr(&c, v, 0, h)
+        err(&c, "K0202", k, "function has no return type but returns a value")
+    } else {
+        expect_ty(&c, v, ret, 0, h)
+    }
+}
+
+// ---- patterns
+
+fn declare_all(inout c: Ck, binds: Frame, k: Int) {
+    var i = 0
+    while i < len(binds.names)
+        invariant 0 <= i && i <= len(binds.names)
+        decreases len(binds.names) - i
+    {
+        if i < len(binds.tys) {
+            declare(&c, binds.names[i], binds.tys[i], false, k)
+        }
+        i = i + 1
+    }
+}
+
+// Validate a pattern against an enum; returns the bindings and their types.
+fn pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
+    let pn = nd(c, pk)
+    if pn.kind == "wild" {
+        return frame()
+    }
+    let e = enum_at(c.prog, find_enum(c.prog, en))
+    let vi = variant_index(e, pn.text)
+    if vi < 0 {
+        err(&c, "K0201", k, q(pn.text) + " is not a variant of " + q(en))
+        return frame()
+    }
+    let v = e.variants[vi]
+    if len(v.fields) != len(pn.kids) {
+        err(&c, "K0204", k, "variant " + q(pn.text) + " has " + to_str(len(v.fields)) + " fields, pattern binds " + to_str(len(pn.kids)))
+    }
+    var out = frame()
+    var i = 0
+    while i < len(pn.kids) && i < len(v.fields)
+        invariant 0 <= i
+        decreases len(pn.kids) - i
+    {
+        out.names = push(out.names, nd(c, pn.kids[i]).text)
+        out.tys = push(out.tys, v.fields[i])
+        out.muts = push(out.muts, false)
+        i = i + 1
+    }
+    return out
+}
+
+fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
+    var covered = array(0, "")
+    var wildcard = false
+    var i = 0
+    while i < len(arms)
+        invariant 0 <= i && i <= len(arms)
+        decreases len(arms) - i
+    {
+        let pn = nd(c, kid(nd(c, arms[i]), 0))
+        if pn.kind == "wild" {
+            wildcard = true
+        } else if contains(covered, pn.text) {
+            err(&c, "K0214", k, "variant " + q(pn.text) + " is matched more than once")
+        } else {
+            covered = push(covered, pn.text)
+        }
+        i = i + 1
+    }
+    if wildcard {
+        return
+    }
+    let e = enum_at(c.prog, find_enum(c.prog, en))
+    var missing = ""
+    var j = 0
+    while j < len(e.variants)
+        invariant 0 <= j && j <= len(e.variants)
+        decreases len(e.variants) - j
+    {
+        let v = e.variants[j].name
+        if !contains(covered, v) {
+            if missing != "" {
+                missing = missing + ", "
+            }
+            missing = missing + v
+        }
+        j = j + 1
+    }
+    if missing != "" {
+        errh(&c, "K0214", k, "non-exhaustive match: missing " + missing, "add an arm for each missing variant, or `_ => ...`")
+    }
+}
+
+// ---- expressions
+
+fn bool_expr(inout c: Ck, k: Int, md: Int, g: Int)
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    let t = expr(&c, k, md, g)
+    if t != "" && !compatible(c, "Bool", t) {
+        err(&c, "K0202", k, "expected Bool, found " + t)
+    }
+}
+
+fn expect_ty(inout c: Ck, k: Int, want: Str, md: Int, g: Int)
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    let t = expr(&c, k, md, g)
+    if t != "" && !compatible(c, want, t) {
+        err(&c, "K0202", k, "expected " + want + ", found " + t)
+    }
+}
+
+// The enum that the scrutinee's type names, or "" (an error is reported).
+fn scrut_enum(inout c: Ck, k: Int, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    let t = expr(&c, k, md, g)
+    if t == "" {
+        return ""
+    }
+    let b = base(c.prog, t)
+    if is_named(b) && find_enum(c.prog, b) >= 0 {
+        return b
+    }
+    err(&c, "K0202", k, "can only match on an enum, found " + b)
+    return ""
+}
+
+fn field_type(inout c: Ck, t: Str, field: Str, k: Int) -> Str {
+    let b = base(c.prog, t)
+    if !is_named(b) {
+        err(&c, "K0202", k, "cannot access field " + q(field) + " of " + b)
+        return ""
+    }
+    let si = find_struct(c.prog, b)
+    if si < 0 {
+        err(&c, "K0202", k, q(b) + " is not a struct")
+        return ""
+    }
+    let s = c.prog.structs[si]
+    var i = 0
+    while i < len(s.fields)
+        invariant 0 <= i && i <= len(s.fields)
+        decreases len(s.fields) - i
+    {
+        if s.fields[i].name == field {
+            return s.fields[i].ty
+        }
+        i = i + 1
+    }
+    err(&c, "K0201", k, "struct " + q(b) + " has no field " + q(field))
+    return ""
+}
+
+fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel * 8 + 7
+{
+    if fuel == 0 {
+        return ""
+    }
+    let f = fuel - 1
+    let n = nd(c, k)
+    if n.kind == "int" {
+        return "Int"
+    }
+    if n.kind == "bool" {
+        return "Bool"
+    }
+    if n.kind == "str" {
+        return "Str"
+    }
+    if n.kind == "var" {
+        let t = expr_var(&c, k, n.text, md, f)
+        return t
+    }
+    if n.kind == "neg" || n.kind == "not" {
+        var want = "Bool"
+        if n.kind == "neg" {
+            want = "Int"
+        }
+        expect_ty(&c, kid(n, 0), want, md, f)
+        return want
+    }
+    if n.kind == "bin" {
+        let t = expr_bin(&c, k, n, md, f)
+        return t
+    }
+    if n.kind == "forall" || n.kind == "exists" {
+        let t = expr_quant(&c, k, n, md, f)
+        return t
+    }
+    if n.kind == "array" {
+        let t = expr_array(&c, k, n, md, f)
+        return t
+    }
+    if n.kind == "index" {
+        let t = expr_index(&c, n, md, f)
+        return t
+    }
+    if n.kind == "field" {
+        let t = expr(&c, kid(n, 0), md, f)
+        if t == "" {
+            return ""
+        }
+        let ft = field_type(&c, t, n.text, k)
+        return ft
+    }
+    if n.kind == "lit" {
+        let t = expr_lit(&c, k, n, md, f)
+        return t
+    }
+    if n.kind == "is" {
+        let en = scrut_enum(&c, kid(n, 0), md, f)
+        if en != "" {
+            let e = enum_at(c.prog, find_enum(c.prog, en))
+            if variant_index(e, n.text) < 0 {
+                err(&c, "K0201", k, q(n.text) + " is not a variant of " + q(en))
+            }
+        }
+        return "Bool"
+    }
+    if n.kind == "match" {
+        let t = expr_match(&c, k, n, md, f)
+        return t
+    }
+    if n.kind == "call" {
+        let t = call(&c, k, n.text, n.kids, md, f)
+        return t
+    }
+    if n.kind == "inout" {
+        err(&c, "K0217", k, q("&" + n.text) + " can only be passed to an `inout` parameter")
+    }
+    return ""
+}
+
+fn expr_var(inout c: Ck, k: Int, name: Str, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 12
+{
+    if name == "result" && !lookup(c, name).found {
+        if c.result_ty != "" && md == 1 {
+            return c.result_ty
+        }
+        err(&c, "K0207", k, "`result` can only be used in `ensures`")
+        return ""
+    }
+    if name == "self" {
+        if c.self_ty != "" {
+            return c.self_ty
+        }
+        err(&c, "K0201", k, "`self` is only valid in a refinement type predicate")
+        return ""
+    }
+    let v = lookup(c, name)
+    if v.found {
+        if v.ty == "Io" && md != 0 {
+            err(&c, "K0209", k, "capabilities cannot appear in specifications")
+        }
+        return v.ty
+    }
+    if variant_enum(c.prog, name) >= 0 {
+        // a constructor without fields, written without parentheses
+        let t = call(&c, k, name, array(0, 0), md, g)
+        return t
+    }
+    err(&c, "K0201", k, "unknown variable " + q(name))
+    return ""
+}
+
+fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    let op = n.text
+    let a = kid(n, 0)
+    let b = kid(n, 1)
+    if op == "==>" && md == 0 {
+        err(&c, "K0207", k, "`==>` is only allowed in specifications")
+    }
+    let ta = expr(&c, a, md, g)
+    let tb = expr(&c, b, md, g)
+    // `+` on strings is concatenation
+    if op == "+" && ta != "" && tb != "" {
+        let ba = base(c.prog, ta)
+        let bb = base(c.prog, tb)
+        if ba == "Str" || bb == "Str" {
+            if ba != "Str" {
+                errh(&c, "K0202", a, "cannot concatenate Str with " + ta, "convert numbers with `to_str(n)`")
+            }
+            if bb != "Str" {
+                errh(&c, "K0202", b, "cannot concatenate Str with " + tb, "convert numbers with `to_str(n)`")
+            }
+            return "Str"
+        }
+    }
+    var operand = ""
+    var out = "Bool"
+    if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
+        operand = "Int"
+        out = "Int"
+    } else if op == "<" || op == "<=" || op == ">" || op == ">=" {
+        operand = "Int"
+    } else if op == "&&" || op == "||" || op == "==>" {
+        operand = "Bool"
+    }
+    if ta == "" || tb == "" {
+        return ""
+    }
+    if operand != "" {
+        if !compatible(c, operand, ta) {
+            err(&c, "K0202", a, "expected " + operand + ", found " + ta)
+        }
+        if !compatible(c, operand, tb) {
+            err(&c, "K0202", b, "expected " + operand + ", found " + tb)
+        }
+    } else {
+        let ba2 = base(c.prog, ta)
+        if !compatible(c, ta, tb) || !(ba2 == "Int" || ba2 == "Bool" || ba2 == "Str") {
+            errh(&c, "K0202", k, "cannot compare " + ta + " with " + tb,
+                "`==` works on Int, Bool and Str; compare arrays element-wise with `forall`, enums with `is`")
+        }
+    }
+    return out
+}
+
+fn expr_quant(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if md == 0 {
+        err(&c, "K0207", k, "quantifiers are only allowed in specifications")
+    }
+    expect_ty(&c, kid(n, 0), "Int", md, g)
+    expect_ty(&c, kid(n, 1), "Int", md, g)
+    c.vars = push(c.vars, frame_set(frame(), n.text, "Int", false))
+    bool_expr(&c, kid(n, 2), md, g)
+    pop_frame(&c)
+    return "Bool"
+}
+
+fn expr_array(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if len(n.kids) == 0 {
+        errh(&c, "K0202", k, "empty array literal has no element type", "use `array(0, <default>)`, e.g. `array(0, 0)` for an empty [Int]")
+        return ""
+    }
+    let t0 = expr(&c, n.kids[0], md, g)
+    if t0 == "" {
+        return ""
+    }
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        expect_ty(&c, n.kids[i], t0, md, g)
+        i = i + 1
+    }
+    let t = "[" + t0 + "]"
+    check_value_type(&c, t, k)
+    return t
+}
+
+fn expr_index(inout c: Ck, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let a = kid(n, 0)
+    let ta = expr(&c, a, md, g)
+    expect_ty(&c, kid(n, 1), "Int", md, g)
+    if ta == "" {
+        return ""
+    }
+    let b = base(c.prog, ta)
+    if is_array(b) {
+        return elem(b)
+    }
+    if b == "Str" {
+        // the byte at i
+        return "Int"
+    }
+    err(&c, "K0202", a, "cannot index into " + b)
+    return ""
+}
+
+fn field_of(s: SDecl, f: Str) -> Str {
+    var i = 0
+    while i < len(s.fields)
+        invariant 0 <= i && i <= len(s.fields)
+        decreases len(s.fields) - i
+    {
+        if s.fields[i].name == f {
+            return s.fields[i].ty
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn expr_lit(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let name = n.text
+    let si = find_struct(c.prog, name)
+    if si < 0 {
+        err(&c, "K0201", k, "unknown struct " + q(name))
+        return ""
+    }
+    let s = c.prog.structs[si]
+    var given = array(0, "")
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        let fnode = nd(c, n.kids[i])
+        let v = kid(fnode, 0)
+        let fty = field_of(s, fnode.text)
+        if fty != "" {
+            expect_ty(&c, v, fty, md, g)
+        } else {
+            err(&c, "K0201", v, "struct " + q(name) + " has no field " + q(fnode.text))
+        }
+        if contains(given, fnode.text) {
+            err(&c, "K0205", v, "field " + q(fnode.text) + " given twice")
+        } else {
+            given = push(given, fnode.text)
+        }
+        i = i + 1
+    }
+    var j = 0
+    while j < len(s.fields)
+        invariant 0 <= j && j <= len(s.fields)
+        decreases len(s.fields) - j
+    {
+        if !contains(given, s.fields[j].name) {
+            err(&c, "K0204", k, "missing field " + q(s.fields[j].name) + " in " + q(name) + " literal")
+        }
+        j = j + 1
+    }
+    return name
+}
+
+fn expr_match(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let en = scrut_enum(&c, kid(n, 0), md, g)
+    if en == "" {
+        return ""
+    }
+    let arms = arms_of(n)
+    check_exhaustive(&c, en, arms, k)
+    var out = ""
+    var i = 0
+    while i < len(arms)
+        invariant 0 <= i && i <= len(arms)
+        decreases len(arms) - i
+    {
+        let arm = nd(c, arms[i])
+        let binds = pattern(&c, en, kid(arm, 0), k)
+        push_frame(&c)
+        declare_all(&c, binds, k)
+        let body = kid(arm, 1)
+        let t = expr(&c, body, md, g)
+        pop_frame(&c)
+        if t != "" {
+            if out == "" {
+                out = t
+            } else if !compatible(c, out, t) {
+                err(&c, "K0202", body, "match arms have different types: " + out + " and " + t)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- calls
+
+fn arg(args: [Int], i: Int) -> Int {
+    if 0 <= i && i < len(args) {
+        return args[i]
+    }
+    return -1
+}
+
+fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 11
+{
+    // `&x` is only valid as a direct argument of a call in statement position
+    let ok_inout = c.inout_ok
+    c.inout_ok = false
+    if name == "old" {
+        let t = call_old(&c, k, args)
+        return t
+    }
+    if name == "println" {
+        let t = call_println(&c, k, args, md, g)
+        return t
+    }
+    if name == "len" {
+        let t = call_len(&c, k, args, md, g)
+        return t
+    }
+    if name == "push" {
+        let t = call_push(&c, k, args, md, g)
+        return t
+    }
+    if name == "to_str" || name == "from_byte" || name == "substr" {
+        let t = call_str(&c, k, name, args, md, g)
+        return t
+    }
+    if name == "array" {
+        let t = call_array(&c, k, args, md, g)
+        return t
+    }
+    let ei = variant_enum(c.prog, name)
+    if ei >= 0 {
+        let e = c.prog.enums[ei]
+        let t = call_variant(&c, k, name, e, args, md, g)
+        return t
+    }
+    let fi = find_fn(c.prog, name)
+    if fi < 0 {
+        err(&c, "K0201", k, "unknown function " + q(name))
+        return ""
+    }
+    let f = c.prog.fns[fi]
+    call_fn(&c, k, f, args, md, ok_inout, g)
+    return f.ret
+}
+
+fn call_old(inout c: Ck, k: Int, args: [Int]) -> Str {
+    var p = ""
+    if len(args) == 1 {
+        let an = nd(c, args[0])
+        if an.kind == "var" && contains(c.inouts, an.text) {
+            p = an.text
+        }
+    }
+    if p == "" {
+        err(&c, "K0217", k, "`old(p)` takes the name of an `inout` parameter")
+        return ""
+    }
+    if !c.in_ensures {
+        err(&c, "K0207", k, "`old(p)` can only be used in `ensures`")
+    }
+    let v = lookup(c, p)
+    return v.ty
+}
+
+fn call_println(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if md != 0 {
+        err(&c, "K0208", k, "`println` cannot be used in specifications")
+        return ""
+    }
+    if len(args) != 2 {
+        err(&c, "K0204", k, "println expects 2 arguments: (io, value)")
+        return "()"
+    }
+    let t0 = expr(&c, args[0], md, g)
+    if t0 != "" && t0 != "Io" {
+        errh(&c, "K0209", args[0], "println needs the `Io` capability as its first argument", "take `io: Io` as a parameter and pass it down from `main`")
+    }
+    let t1 = expr(&c, args[1], md, g)
+    if t1 != "" {
+        let b = base(c.prog, t1)
+        if !(b == "Int" || b == "Bool" || b == "Str" || b == "[Int]" || b == "[Bool]") {
+            err(&c, "K0202", args[1], "cannot print a value of type " + t1)
+        }
+    }
+    return "()"
+}
+
+fn call_len(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if len(args) != 1 {
+        err(&c, "K0204", k, "len expects 1 argument")
+        return "Int"
+    }
+    let t = expr(&c, args[0], md, g)
+    if t != "" {
+        let b = base(c.prog, t)
+        if !(is_array(b) || b == "Str") {
+            err(&c, "K0202", args[0], "len expects an array or a Str, found " + t)
+        }
+    }
+    return "Int"
+}
+
+fn call_push(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if len(args) != 2 {
+        err(&c, "K0204", k, "push expects 2 arguments: (array, element)")
+        return ""
+    }
+    let at = expr(&c, args[0], md, g)
+    if at == "" {
+        return ""
+    }
+    let b = base(c.prog, at)
+    if is_array(b) {
+        expect_ty(&c, args[1], elem(b), md, g)
+        return at
+    }
+    err(&c, "K0202", args[0], "push expects an array, found " + b)
+    return ""
+}
+
+fn call_str(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    var params = ["Int"]
+    if name == "substr" {
+        params = ["Str", "Int", "Int"]
+    }
+    if len(args) != len(params) {
+        err(&c, "K0204", k, q(name) + " expects " + to_str(len(params)) + " argument(s)")
+        return "Str"
+    }
+    var i = 0
+    while i < len(args) && i < len(params)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        expect_ty(&c, args[i], params[i], md, g)
+        i = i + 1
+    }
+    return "Str"
+}
+
+fn call_array(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if len(args) != 2 {
+        err(&c, "K0204", k, "array expects 2 arguments: (length, initial value)")
+        return ""
+    }
+    expect_ty(&c, args[0], "Int", md, g)
+    let t = expr(&c, args[1], md, g)
+    if t == "" {
+        return ""
+    }
+    let at = "[" + t + "]"
+    check_value_type(&c, at, k)
+    return at
+}
+
+fn call_variant(inout c: Ck, k: Int, name: Str, e: EDecl, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let vi = variant_index(e, name)
+    if vi < 0 {
+        return e.name
+    }
+    let v = e.variants[vi]
+    if len(v.fields) != len(args) {
+        err(&c, "K0204", k, q(name) + " expects " + to_str(len(v.fields)) + " arguments, got " + to_str(len(args)))
+    }
+    var i = 0
+    while i < len(v.fields) && i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        expect_ty(&c, args[i], v.fields[i], md, g)
+        i = i + 1
+    }
+    return e.name
+}
+
+fn is_pure(f: FDecl) -> Bool {
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if f.params[i].ty == "Io" {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn has_inout(f: FDecl) -> Bool {
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if f.params[i].byref {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Checks of a call to a declared function that do not look at the arguments.
+fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
+    let name = f.name
+    if f.kind == "property" || name == "main" {
+        err(&c, "K0202", k, q(name) + " cannot be called")
+    }
+    let pure = is_pure(f)
+    if md == 0 {
+        if f.kind == "spec" {
+            err(&c, "K0208", k, "spec fn " + q(name) + " can only be used in specifications")
+        }
+    } else if md == 1 {
+        if (f.kind == "extern" && !pure) || (f.kind == "function" && (f.ebody < 0 || !pure)) {
+            errh(&c, "K0208", k, q(name) + " cannot be used in a specification",
+                "only `spec fn`s and pure functions whose body is `{ return <expr> }` can appear in contracts")
+        }
+    } else if !pure {
+        err(&c, "K0209", k, "assertions may only call pure functions")
+    }
+    if len(f.params) != nargs {
+        err(&c, "K0204", k, q(name) + " expects " + to_str(len(f.params)) + " arguments, got " + to_str(nargs))
+    }
+    if has_inout(f) && md != 0 {
+        err(&c, "K0208", k, q(name) + " changes its `inout` arguments and cannot be used in a specification")
+    }
+}
+
+fn call_fn(inout c: Ck, k: Int, f: FDecl, args: [Int], md: Int, ok_inout: Bool, g: Int)
+    requires g >= 0
+    decreases g * 8 + 10
+{
+    call_rules(&c, k, f, len(args), md)
+    var i = 0
+    while i < len(f.params) && i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        call_arg(&c, f, i, args, md, ok_inout, g)
+        i = i + 1
+    }
+}
+
+// An `&n` argument for parameter p of f.
+fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Bool) {
+    let a = arg(args, i)
+    let n = nd(c, a).text
+    let name = f.name
+    if !p.byref {
+        err(&c, "K0217", a, "parameter " + q(p.name) + " of " + q(name) + " is not `inout`; pass " + q(n) + " without `&`")
+        return
+    }
+    if !ok_inout {
+        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " must be a statement of its own",
+            "write " + q(name + "(&" + n + ", ...)") + " or " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line")
+    }
+    let v = lookup(c, n)
+    if !v.found {
+        err(&c, "K0201", a, "unknown variable " + q(n))
+    } else {
+        if !v.can_set {
+            errh(&c, "K0203", a, "cannot pass immutable " + q(n) + " as " + q("&" + n), "declare it with `var " + n + " = ...`")
+        }
+        if v.ty != p.ty {
+            err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + p.ty + ", found " + v.ty)
+        }
+    }
+    // no other argument may observe the variable while it is being changed
+    let up = cur_p(c)
+    let fuel = small(len(up.nodes)) + 1
+    var j = 0
+    while j < len(args)
+        invariant 0 <= j && j <= len(args)
+        decreases len(args) - j
+    {
+        if j != i && mentions(up, args[j], n, fuel) {
+            err(&c, "K0217", args[j], q(n) + " is passed as " + q("&" + n) + " and cannot appear in another argument of the same call")
+        }
+        j = j + 1
+    }
+}
+
+fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool, g: Int)
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if i < 0 || i >= len(f.params) {
+        return
+    }
+    let p = f.params[i]
+    let a = arg(args, i)
+    if nd(c, a).kind == "inout" {
+        inout_arg(&c, f, p, i, args, ok_inout)
+        return
+    }
+    if p.byref {
+        errh(&c, "K0217", a, "parameter " + q(p.name) + " of " + q(f.name) + " is `inout`", "pass a mutable variable as `&name`")
+    }
+    let t = expr(&c, a, md, g)
+    if t != "" && !compatible(c, p.ty, t) {
+        err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + p.ty + ", found " + t)
+    }
+}
+
+// ---- the checker
+
+// Type-check a loaded program. The diagnostics are in the order in which
+// `kei check` reports them; an empty list means the program is well-typed.
+pub fn check(units: [load.Unit]) -> [load.Diag] {
+    let g = program_of(units)
+    var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }), vars: array(0, frame()),
+        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0 }
+    check_type_names(&c)
+    check_aliases(&c)
+    check_structs(&c)
+    check_enums(&c)
+    check_recursive_types(&c)
+    check_fn_names(&c)
+    check_spec_recursion(&c)
+    let adj = call_graph(g)
+    let fns = g.fns
+    var i = 0
+    while i < len(fns)
+        invariant 0 <= i && i <= len(fns)
+        decreases len(fns) - i
+    {
+        let f = fns[i]
+        var recursive = false
+        if f.kind == "function" && f.dec < 0 {
+            recursive = cyclic(adj, last_fn(g, f.name))
+        }
+        check_fn(&c, f, recursive)
+        i = i + 1
+    }
+    return c.diags
+}

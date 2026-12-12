@@ -24,6 +24,8 @@ struct Ck<'a> {
     /// the call being checked sits in a statement position where `&x` is allowed
     inout_ok: bool,
     in_ensures: bool,
+    /// functions that take part in recursion (computed on first use)
+    recursive: Option<HashMap<String, usize>>,
 }
 
 pub fn check(prog: &Program) -> Vec<Diag> {
@@ -36,6 +38,7 @@ pub fn check(prog: &Program) -> Vec<Diag> {
         inout_params: Vec::new(),
         inout_ok: false,
         in_ensures: false,
+        recursive: None,
     };
     ck.run();
     ck.diags
@@ -196,7 +199,11 @@ impl<'a> Ck<'a> {
             while let Some(n) = stack.pop() {
                 for d in graph.get(&n).cloned().unwrap_or_default() {
                     if &d == start {
-                        self.err("K0212", spans[start.as_str()], format!("type `{start}` is recursive; recursive types are not supported yet"));
+                        self.err(
+                            "K0212",
+                            spans[start.as_str()],
+                            format!("type `{start}` is recursive; recursive types are not supported yet"),
+                        );
                         stack.clear();
                         break;
                     }
@@ -311,7 +318,9 @@ impl<'a> Ck<'a> {
         }
         if let Some(d) = &f.decreases {
             self.expect_ty(d, &TypeRef::Int, Mode::Spec);
-        } else if f.kind == FnKind::Function && crate::ast::recursion_groups(self.prog).contains_key(&f.name) {
+        } else if f.kind == FnKind::Function
+            && self.recursive.get_or_insert_with(|| crate::ast::recursion_groups(self.prog)).contains_key(&f.name)
+        {
             self.diags.push(Diag::error("K0215", f.span, format!("recursive function `{}` needs a `decreases` clause", f.name)).with_hint(
                 "add `decreases <Int expression>` after the contracts; it must be non-negative and smaller at every recursive call",
             ));

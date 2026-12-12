@@ -1,15 +1,15 @@
-// keic: the Kei compiler written in Kei. Loads a program, generates C and
-// compiles it with a C compiler into a native executable.
+// keic: the Kei compiler written in Kei. Loads and type-checks a program,
+// generates C and compiles it with a C compiler into a native executable.
 //
 //   keic [--trusted] [-o OUT] PATH
 //
-// It does not type-check or verify: build only programs that `kei check`
-// accepts. Without --trusted every contract is checked at run time (like
-// `kei build --no-verify`); --trusted erases the checks and is only sound for
+// It does not verify contracts (that needs Z3; use `kei verify`). Without
+// --trusted every contract is checked at run time (like `kei build --no-verify`); --trusted erases the checks and is only sound for
 // programs proved by `kei verify`. The C file is kept next to OUT as OUT.c.
 // The C compiler is $KEI_CC (split at spaces), else `cc -static`, else `cc`.
 import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/check"
 import "github.com/kunihiko-t/kei-lang/compiler/gen"
 
 fn usage(io: Io) {
@@ -81,6 +81,19 @@ fn concat(a: [Str], b: [Str]) -> [Str] {
     return out
 }
 
+fn print_diags(io: Io, ds: [load.Diag]) {
+    var o = ""
+    var k = 0
+    while k < len(ds)
+        invariant 0 <= k && k <= len(ds)
+        decreases len(ds) - k
+    {
+        o = o + check.render(ds[k]) + "\n"
+        k = k + 1
+    }
+    os.eprint(io, o)
+}
+
 fn main(io: Io) {
     let argv = os.args(io)
     var checked = true
@@ -114,6 +127,12 @@ fn main(io: Io) {
     }
     match load.load(io, path) {
         load.Loaded(units) => {
+            let ds = check.check(units)
+            if len(ds) > 0 {
+                print_diags(io, ds)
+                os.exit(io, 1)
+                return
+            }
             let c_path = out + ".c"
             if !os.write_file(io, c_path, gen.generate(units, checked)) {
                 os.eprint(io, "keic: cannot write " + c_path + "\n")
@@ -139,17 +158,7 @@ fn main(io: Io) {
             os.eprint(io, "built " + out + "\n")
         }
         load.LoadFailed(ds) => {
-            var o = ""
-            var k = 0
-            while k < len(ds)
-                invariant 0 <= k && k <= len(ds)
-                decreases len(ds) - k
-            {
-                let d = ds[k]
-                o = o + d.file + ":" + to_str(d.line) + ":" + to_str(d.col) + ": error[" + d.code + "]: " + d.msg + "\n"
-                k = k + 1
-            }
-            os.eprint(io, o)
+            print_diags(io, ds)
             os.exit(io, 1)
         }
     }
