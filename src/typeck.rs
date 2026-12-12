@@ -15,6 +15,12 @@ enum Mode {
 
 struct Ck<'a> {
     prog: &'a Program,
+    fns: HashMap<&'a str, &'a FnDecl>,
+    types: HashMap<&'a str, &'a TypeAlias>,
+    structs: HashMap<&'a str, &'a StructDecl>,
+    enums: HashMap<&'a str, &'a EnumDecl>,
+    variants: HashMap<&'a str, (&'a EnumDecl, usize)>,
+    rec_groups: HashMap<String, usize>,
     diags: Vec<Diag>,
     scopes: Vec<HashMap<String, (TypeRef, bool)>>,
     result_ty: Option<TypeRef>,
@@ -27,8 +33,25 @@ struct Ck<'a> {
 }
 
 pub fn check(prog: &Program) -> Vec<Diag> {
+    let fns = prog.fns.iter().map(|f| (f.name.as_str(), f)).collect();
+    let types = prog.types.iter().map(|t| (t.name.as_str(), t)).collect();
+    let structs = prog.structs.iter().map(|s| (s.name.as_str(), s)).collect();
+    let enums = prog.enums.iter().map(|e| (e.name.as_str(), e)).collect();
+    let mut variants = HashMap::new();
+    for e in &prog.enums {
+        for (i, v) in e.variants.iter().enumerate() {
+            variants.insert(v.name.as_str(), (e, i));
+        }
+    }
+    let rec_groups = crate::ast::recursion_groups(prog);
     let mut ck = Ck {
         prog,
+        fns,
+        types,
+        structs,
+        enums,
+        variants,
+        rec_groups,
         diags: Vec::new(),
         scopes: Vec::new(),
         result_ty: None,
@@ -63,8 +86,22 @@ impl<'a> Ck<'a> {
         self.diags.push(d);
     }
 
+    fn base(&self, t: &TypeRef) -> TypeRef {
+        match t {
+            TypeRef::Named(n) => match self.types.get(n.as_str()) {
+                Some(a) => self.base(&a.base),
+                None => t.clone(),
+            },
+            TypeRef::Array(e) => TypeRef::Array(Box::new(self.base(e))),
+            other => other.clone(),
+        }
+    }
+
     fn compatible(&self, want: &TypeRef, got: &TypeRef) -> bool {
-        self.prog.base(want) == self.prog.base(got)
+        if want == got && self.types.is_empty() {
+            return true;
+        }
+        self.base(want) == self.base(got)
     }
 
     fn run(&mut self) {
@@ -113,7 +150,7 @@ impl<'a> Ck<'a> {
                 self.err("K0202", e.span, format!("enum `{}` needs at least one variant", e.name));
             }
             for v in &e.variants {
-                if !variants.insert(v.name.clone()) || prog.find_fn(&v.name).is_some() || BUILTIN_FNS.contains(&v.name.as_str()) {
+                if !variants.insert(v.name.clone()) || self.fns.contains_key(v.name.as_str()) || BUILTIN_FNS.contains(&v.name.as_str()) {
                     self.err("K0205", e.span, format!("variant name `{}` is already used (variant names are global)", v.name));
                 }
                 for ft in &v.fields {
@@ -140,7 +177,7 @@ impl<'a> Ck<'a> {
         match t {
             TypeRef::Io | TypeRef::Unit => self.err("K0202", span, format!("`{}` cannot be stored in data", type_name(t))),
             TypeRef::Named(n) => {
-                if self.prog.find_type(n).is_none() && self.prog.find_struct(n).is_none() && self.prog.find_enum(n).is_none() {
+                if !self.types.contains_key(n.as_str()) && !self.structs.contains_key(n.as_str()) && !self.enums.contains_key(n.as_str()) {
                     self.err("K0201", span, format!("unknown type `{n}`"));
                 }
             }
@@ -196,7 +233,11 @@ impl<'a> Ck<'a> {
             while let Some(n) = stack.pop() {
                 for d in graph.get(&n).cloned().unwrap_or_default() {
                     if &d == start {
-                        self.err("K0212", spans[start.as_str()], format!("type `{start}` is recursive; recursive types are not supported yet"));
+                        self.err(
+                            "K0212",
+                            spans[start.as_str()],
+                            format!("type `{start}` is recursive; recursive types are not supported yet"),
+                        );
                         stack.clear();
                         break;
                     }
@@ -311,7 +352,7 @@ impl<'a> Ck<'a> {
         }
         if let Some(d) = &f.decreases {
             self.expect_ty(d, &TypeRef::Int, Mode::Spec);
-        } else if f.kind == FnKind::Function && crate::ast::recursion_groups(self.prog).contains_key(&f.name) {
+        } else if f.kind == FnKind::Function && self.rec_groups.contains_key(&f.name) {
             self.diags.push(Diag::error("K0215", f.span, format!("recursive function `{}` needs a `decreases` clause", f.name)).with_hint(
                 "add `decreases <Int expression>` after the contracts; it must be non-negative and smaller at every recursive call",
             ));
@@ -404,7 +445,7 @@ impl<'a> Ck<'a> {
         match pat {
             Pattern::Wildcard => Vec::new(),
             Pattern::Variant { name, binds } => {
-                let e = self.prog.find_enum(enum_name).unwrap();
+                let e = self.enums[enum_name];
                 match e.variants.iter().find(|v| &v.name == name) {
                     None => {
                         self.err("K0201", span, format!("`{name}` is not a variant of `{enum_name}`"));
@@ -426,7 +467,7 @@ impl<'a> Ck<'a> {
     }
 
     fn check_exhaustive(&mut self, enum_name: &str, pats: &[&Pattern], span: Span) {
-        let e = self.prog.find_enum(enum_name).unwrap();
+        let e = self.enums[enum_name];
         let mut covered = HashSet::new();
         let mut wildcard = false;
         for p in pats {
@@ -452,8 +493,8 @@ impl<'a> Ck<'a> {
 
     fn scrut_enum(&mut self, scrut: &Expr, mode: Mode) -> Option<String> {
         let t = self.expr(scrut, mode)?;
-        match self.prog.base(&t) {
-            TypeRef::Named(n) if self.prog.find_enum(&n).is_some() => Some(n),
+        match self.base(&t) {
+            TypeRef::Named(n) if self.enums.contains_key(n.as_str()) => Some(n),
             other => {
                 self.err("K0202", scrut.span, format!("can only match on an enum, found {}", type_name(&other)));
                 None
@@ -499,7 +540,7 @@ impl<'a> Ck<'a> {
             StmtKind::AssignIndex { name, index, value } => {
                 self.expect_ty(index, &TypeRef::Int, Mode::Exec);
                 if let Some(t) = self.assignable(name, s.span) {
-                    match self.prog.base(&t) {
+                    match self.base(&t) {
                         TypeRef::Array(elem) => self.expect_ty(value, &elem, Mode::Exec),
                         other => self.err("K0202", s.span, format!("`{name}` is {}, not an array", type_name(&other))),
                     }
@@ -587,8 +628,8 @@ impl<'a> Ck<'a> {
     }
 
     fn field_type(&mut self, t: &TypeRef, field: &str, span: Span) -> Option<TypeRef> {
-        match self.prog.base(t) {
-            TypeRef::Named(n) => match self.prog.find_struct(&n) {
+        match self.base(t) {
+            TypeRef::Named(n) => match self.structs.get(n.as_str()) {
                 Some(s) => match s.fields.iter().find(|(f, _)| f == field) {
                     Some((_, ft)) => Some(ft.clone()),
                     None => {
@@ -640,7 +681,7 @@ impl<'a> Ck<'a> {
                         Some(t)
                     }
                     None => {
-                        if self.prog.find_variant(n).is_some() {
+                        if self.variants.contains_key(n.as_str()) {
                             // nullary constructor written without parentheses
                             return self.expr(&Expr { kind: ExprKind::Call(n.clone(), vec![]), span: e.span }, mode);
                         }
@@ -663,9 +704,9 @@ impl<'a> Ck<'a> {
                 // `+` on strings is concatenation
                 if *op == BinOp::Add {
                     if let (Some(x), Some(y)) = (&ta, &tb) {
-                        if self.prog.base(x) == TypeRef::Str || self.prog.base(y) == TypeRef::Str {
+                        if self.base(x) == TypeRef::Str || self.base(y) == TypeRef::Str {
                             for (t, sub) in [(x, a), (y, b)] {
-                                if self.prog.base(t) != TypeRef::Str {
+                                if self.base(t) != TypeRef::Str {
                                     self.diags.push(
                                         Diag::error("K0202", sub.span, format!("cannot concatenate Str with {}", type_name(t)))
                                             .with_hint("convert numbers with `to_str(n)`"),
@@ -692,7 +733,7 @@ impl<'a> Ck<'a> {
                         }
                     }
                     None => {
-                        if !self.compatible(&ta, &tb) || !matches!(self.prog.base(&ta), TypeRef::Int | TypeRef::Bool | TypeRef::Str) {
+                        if !self.compatible(&ta, &tb) || !matches!(self.base(&ta), TypeRef::Int | TypeRef::Bool | TypeRef::Str) {
                             self.diags.push(
                                 Diag::error("K0202", e.span, format!("cannot compare {} with {}", type_name(&ta), type_name(&tb)))
                                     .with_hint(
@@ -736,7 +777,7 @@ impl<'a> Ck<'a> {
             ExprKind::Index(a, i) => {
                 let ta = self.expr(a, mode);
                 self.expect_ty(i, &TypeRef::Int, mode);
-                match ta.map(|t| self.prog.base(&t)) {
+                match ta.map(|t| self.base(&t)) {
                     Some(TypeRef::Array(elem)) => Some(*elem),
                     Some(TypeRef::Str) => Some(TypeRef::Int), // the byte at i
                     Some(other) => {
@@ -751,25 +792,25 @@ impl<'a> Ck<'a> {
                 self.field_type(&t, f, e.span)
             }
             ExprKind::StructLit(name, fields) => {
-                let s = match self.prog.find_struct(name) {
-                    Some(s) => s.clone(),
+                let s = match self.structs.get(name.as_str()) {
+                    Some(&s) => s,
                     None => {
                         self.err("K0201", e.span, format!("unknown struct `{name}`"));
                         return None;
                     }
                 };
-                let mut given = HashSet::new();
+                let mut given: HashSet<&str> = HashSet::with_capacity(fields.len());
                 for (f, v) in fields {
                     match s.fields.iter().find(|(n, _)| n == f) {
                         Some((_, ft)) => self.expect_ty(v, ft, mode),
                         None => self.err("K0201", v.span, format!("struct `{name}` has no field `{f}`")),
                     }
-                    if !given.insert(f.clone()) {
+                    if !given.insert(f.as_str()) {
                         self.err("K0205", v.span, format!("field `{f}` given twice"));
                     }
                 }
                 for (f, _) in &s.fields {
-                    if !given.contains(f) {
+                    if !given.contains(f.as_str()) {
                         self.err("K0204", e.span, format!("missing field `{f}` in `{name}` literal"));
                     }
                 }
@@ -777,7 +818,7 @@ impl<'a> Ck<'a> {
             }
             ExprKind::Is(x, v) => {
                 if let Some(en) = self.scrut_enum(x, mode) {
-                    let ok = self.prog.find_enum(&en).unwrap().variants.iter().any(|vv| &vv.name == v);
+                    let ok = self.enums[en.as_str()].variants.iter().any(|vv| &vv.name == v);
                     if !ok {
                         self.err("K0201", e.span, format!("`{v}` is not a variant of `{en}`"));
                     }
@@ -857,7 +898,7 @@ impl<'a> Ck<'a> {
                     }
                 }
                 if let Some(t) = self.expr(&args[1], mode) {
-                    let b = self.prog.base(&t);
+                    let b = self.base(&t);
                     let ok = matches!(b, TypeRef::Int | TypeRef::Bool | TypeRef::Str)
                         || b == TypeRef::Array(Box::new(TypeRef::Int))
                         || b == TypeRef::Array(Box::new(TypeRef::Bool));
@@ -873,7 +914,7 @@ impl<'a> Ck<'a> {
                     return Some(TypeRef::Int);
                 }
                 if let Some(t) = self.expr(&args[0], mode) {
-                    if !matches!(self.prog.base(&t), TypeRef::Array(_) | TypeRef::Str) {
+                    if !matches!(self.base(&t), TypeRef::Array(_) | TypeRef::Str) {
                         self.err("K0202", args[0].span, format!("len expects an array or a Str, found {}", type_name(&t)));
                     }
                 }
@@ -885,7 +926,7 @@ impl<'a> Ck<'a> {
                     return None;
                 }
                 let at = self.expr(&args[0], mode)?;
-                match self.prog.base(&at) {
+                match self.base(&at) {
                     TypeRef::Array(elem) => {
                         self.expect_ty(&args[1], &elem, mode);
                         return Some(at);
@@ -923,8 +964,8 @@ impl<'a> Ck<'a> {
             }
             _ => {}
         }
-        if let Some((en, vi)) = self.prog.find_variant(name) {
-            let v = en.variants[vi].clone();
+        if let Some(&(en, vi)) = self.variants.get(name) {
+            let v = &en.variants[vi];
             let ename = en.name.clone();
             if v.fields.len() != args.len() {
                 self.err("K0204", e.span, format!("`{name}` expects {} arguments, got {}", v.fields.len(), args.len()));
@@ -934,8 +975,8 @@ impl<'a> Ck<'a> {
             }
             return Some(TypeRef::Named(ename));
         }
-        let f = match self.prog.find_fn(name) {
-            Some(f) => f.clone(),
+        let f = match self.fns.get(name) {
+            Some(&f) => f,
             None => {
                 self.err("K0201", e.span, format!("unknown function `{name}`"));
                 return None;
