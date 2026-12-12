@@ -117,7 +117,7 @@ kei explain K0301                  # エラーコードの説明
 | `kei build` | 証明できなければビルド拒否。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
 | `kei run` | ビルドして実行 |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
-| `kei fmt` | 空白とインデントだけを整える整形（コメントと改行位置は保持）。`--check` は整形が必要なファイルを列挙するだけ |
+| `kei fmt` | 空白とインデントだけを整形（コメントと改行位置は保持）。`--check` は整形が必要なファイルを列挙するのみ |
 | `kei new` / `kei mod init` | モジュールの作成 |
 | `kei get <module>[@version]` | 依存の追加・アップグレード/ダウングレード |
 | `kei mod tidy` / `download` / `verify` / `graph` | 依存の整理・取得・チェックサム検証・グラフ表示 |

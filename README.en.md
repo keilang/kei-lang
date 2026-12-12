@@ -105,7 +105,7 @@ kei verify examples/verified.kei   # prove
 kei test   examples/verified.kei   # property-based tests generated from contracts
 kei build  examples/verified.kei   # static binary, only if everything is proved
 kei cert   examples/tested.kei     # verification certificate (JSON)
-kei fmt                            # lay out source in the one style (--check only reports)
+kei fmt                            # format source in the one style (--check only reports)
 kei explain K0301                  # explain an error code
 ```
 
@@ -117,7 +117,7 @@ kei explain K0301                  # explain an error code
 | `kei build` | refuses unproved code; `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
-| `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need it |
+| `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |
 | `kei new` / `kei mod init` | create a module |
 | `kei get <module>[@version]` | add, upgrade or downgrade a dependency |
 | `kei mod tidy` / `download` / `verify` / `graph` | tidy, download, verify checksums, print the graph |
