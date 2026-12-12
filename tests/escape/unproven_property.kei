@@ -1,0 +1,14 @@
+// A property that only passes testing: accepted normally, refused by --strict (K0602).
+fn double(x: Int) -> Int
+    requires -1000000 <= x && x <= 1000000
+    ensures result - x == x || result >= 0
+{
+    let y = x + x
+    return y
+}
+
+property double_is_twice(x: Int)
+    requires -1000000 <= x && x <= 1000000
+{
+    assert double(x) == 2 * x
+}

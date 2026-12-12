@@ -40,6 +40,8 @@ build and check:
                                               verify, then compile to a static native binary
   kei run    [path] [build flags]             build and run
   kei cert   [path]                           verification certificate (proof + tests) as JSON
+  kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;
+                                              fails when a level drops or a new escape appears
   kei explain <CODE>                          explain a diagnostic code
   kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
                                               test, cert, build, explain; paths stay inside the cwd)
@@ -52,6 +54,9 @@ modules and packages:
   kei mod download                            download all requirements into the cache
   kei mod verify                              check cached modules against kei.sum
   kei mod graph                               print the module requirement graph
+
+strict mode: --strict (or KEI_STRICT=1) refuses --no-verify, --allow-tested, a raised --timeout,
+             and unproven properties
 
 environment: KEI_Z3 (solver), KEI_CC (C compiler), KEI_HOME (module cache, default ~/.kei),
              KEI_GIT_BASE (URL prefix for fetching modules, default https://)";
@@ -66,7 +71,12 @@ struct Opts {
     emit_c: bool,
     n: u64,
     seed: u64,
+    strict: bool,
 }
+
+/// Default per-obligation solver timeout (ms). Raising it is an escape hatch:
+/// it is recorded in the certificate and refused by `--strict`.
+const DEFAULT_TIMEOUT: u64 = 10000;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -148,6 +158,15 @@ fn main() {
             return;
         }
         "mcp" => exit(mcp::serve()),
+        "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
+            // flags such as --json and --strict are accepted; the rest are the files
+            let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
+            if files.len() != 2 {
+                eprintln!("usage: kei cert --diff OLD.json NEW.json [--json]");
+                exit(2);
+            }
+            exit(cert_diff(files[0], files[1], args.iter().any(|a| a == "--json")));
+        }
         "new" => exit(cmd_new(args.get(1).map(|s| s.as_str()))),
         "get" => exit(cmd_get(&args[1..])),
         "mod" => exit(cmd_mod(&args[1..])),
@@ -156,7 +175,7 @@ fn main() {
     let mut path = None;
     let mut o = Opts {
         json: false,
-        timeout: 10000,
+        timeout: DEFAULT_TIMEOUT,
         out: None,
         no_verify: false,
         allow_tested: false,
@@ -164,6 +183,7 @@ fn main() {
         emit_c: false,
         n: 1000,
         seed: 42,
+        strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
     };
     let mut i = 1;
     while i < args.len() {
@@ -177,7 +197,8 @@ fn main() {
         };
         match a {
             "--json" => o.json = true,
-            "--timeout" => o.timeout = val().parse().unwrap_or(10000),
+            "--timeout" => o.timeout = val().parse().unwrap_or(DEFAULT_TIMEOUT),
+            "--strict" => o.strict = true,
             "-o" => o.out = Some(val()),
             "--no-verify" => o.no_verify = true,
             "--allow-tested" => o.allow_tested = true,
@@ -194,6 +215,24 @@ fn main() {
         i += 1;
     }
     let path = path.unwrap_or_else(|| ".".to_string());
+    if o.strict {
+        let mut refused = vec![];
+        if o.no_verify {
+            refused.push("--no-verify");
+        }
+        if o.allow_tested {
+            refused.push("--allow-tested");
+        }
+        if o.timeout > DEFAULT_TIMEOUT {
+            refused.push("--timeout above the default");
+        }
+        if !refused.is_empty() {
+            let mut d = [Diag::error("K0601", Default::default(), format!("strict mode refuses {}", refused.join(", ")))
+                .with_hint("prove the code instead; escape hatches lower the guarantee and are not accepted under --strict")];
+            emit(&mut d, &[], o.json, json!({"ok": false}));
+            exit(1);
+        }
+    }
     // `dir/...` runs check/verify/test/cert on every package under dir (like Go).
     if let Some(root) = path.strip_suffix("/...").or(if path == "..." { Some(".") } else { None }) {
         if !matches!(cmd, "check" | "verify" | "test" | "cert") {
@@ -326,7 +365,17 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
         Err(code) => return code,
     };
     let mut out = verify::verify(&c.prog, o.timeout);
-    let ok = functions_proved(&out) && !out.diags.iter().any(|d| d.code == "K0303");
+    let mut ok = functions_proved(&out) && !out.diags.iter().any(|d| d.code == "K0303");
+    if o.strict {
+        for r in out.reports.iter().filter(|r| r.kind == "property" && r.status != verify::Status::Proved) {
+            let span = c.prog.find_fn(&r.name).map(|f| f.span).unwrap_or_default();
+            out.diags.push(
+                Diag::error("K0602", span, format!("property `{}` is not proved (strict mode)", r.name))
+                    .with_hint("strengthen the contracts it relies on so the property follows from them"),
+            );
+            ok = false;
+        }
+    }
     let reports = out.reports.clone();
     emit(&mut out.diags, &c.files, o.json, json!({ "functions": reports, "ok": ok }));
     if !o.json {
@@ -614,6 +663,10 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     }
     let tests = run_tests(&c.prog, o).unwrap_or_default();
     let mut entries = Vec::new();
+    let mut escapes = Vec::new();
+    if o.timeout > DEFAULT_TIMEOUT {
+        escapes.push(json!({"kind": "timeout_raised", "name": format!("{} ms", o.timeout)}));
+    }
     let mut ok = true;
     for f in c.prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) && !f.name.contains('.')) {
         let rep = out.reports.iter().find(|r| r.name == f.name);
@@ -630,6 +683,13 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         if level == "failed" || level == "unverified" {
             ok = false;
         }
+        let diverges = has_diverging_loop(&f.body);
+        if diverges {
+            escapes.push(json!({"kind": "diverging_loop", "name": f.name}));
+        }
+        if f.kind == FnKind::Property && !proved {
+            escapes.push(json!({"kind": "unproven_property", "name": f.name}));
+        }
         entries.push(json!({
             "name": f.name,
             "kind": if f.kind == FnKind::Property { "property" } else { "function" },
@@ -637,7 +697,8 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             "level": level,
             "proof": rep,
             "test": t,
-            "contract": { "requires": f.requires.len(), "ensures": f.ensures.len() },
+            "contract": { "requires": f.requires.len(), "ensures": f.ensures.len(), "hash": contract_hash(f) },
+            "diverges": diverges,
         }));
     }
     let cert = json!({
@@ -652,12 +713,180 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "trusted_base": ["kei compiler (this version)", "SMT solver", "C compiler", "kei runtime (arrays, strings, println)"],
         "trusted_externs": c.prog.fns.iter().filter(|f| f.kind == FnKind::Extern).map(|f| &f.name).collect::<Vec<_>>(),
         "assumed": [],
+        "escapes": escapes,
         "functions": entries,
         "diagnostics": out.diags,
         "ok": ok,
     });
     println!("{}", serde_json::to_string_pretty(&cert).unwrap());
     if ok {
+        0
+    } else {
+        1
+    }
+}
+
+/// Whether a function body contains a `decreases *` loop.
+fn has_diverging_loop(body: &[ast::Stmt]) -> bool {
+    body.iter().any(|s| match &s.kind {
+        ast::StmtKind::While { decreases, body, .. } => decreases.as_ref().is_some_and(ast::is_diverging) || has_diverging_loop(body),
+        ast::StmtKind::If { then_b, else_b, .. } => has_diverging_loop(then_b) || has_diverging_loop(else_b),
+        ast::StmtKind::Match { arms, .. } => arms.iter().any(|(_, b)| has_diverging_loop(b)),
+        _ => false,
+    })
+}
+
+/// Hash of what callers rely on: parameter and result types, `requires`,
+/// `ensures` and `decreases`, independent of source positions and layout.
+fn contract_hash(f: &ast::FnDecl) -> String {
+    use sha2::{Digest, Sha256};
+    let mut t = String::new();
+    for p in &f.params {
+        t.push_str(&astdump::ty(&p.ty));
+        t.push(',');
+    }
+    t.push_str("->");
+    t.push_str(&astdump::ty(&f.ret));
+    for (tag, es) in [("R", &f.requires), ("E", &f.ensures)] {
+        for e in es.iter() {
+            t.push_str(tag);
+            t.push_str(&astdump::expr(e));
+        }
+    }
+    if let Some(d) = &f.decreases {
+        t.push('D');
+        t.push_str(&astdump::expr(d));
+    }
+    let t = strip_positions(&t);
+    let h = Sha256::digest(t.as_bytes());
+    h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Remove the `@line:col` markers that astdump puts on every node.
+fn strip_positions(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut o = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'@' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
+            i += 1;
+            while i < b.len() && (b[i].is_ascii_digit() || b[i] == b':') {
+                i += 1;
+            }
+            if o.ends_with(' ') {
+                o.pop();
+            }
+            continue;
+        }
+        o.push(b[i] as char);
+        i += 1;
+    }
+    o
+}
+
+/// Every certificate in a file (`kei cert dir/...` writes one per package).
+fn read_certs(file: &str) -> Result<Vec<serde_json::Value>, String> {
+    let s = std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+    serde_json::Deserializer::from_str(&s)
+        .into_iter::<serde_json::Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("{file}: not a certificate stream: {e}"))
+}
+
+fn level_rank(l: &str) -> u8 {
+    match l {
+        "proved+tested" => 4,
+        "proved" => 3,
+        "tested" => 2,
+        "unverified" => 1,
+        _ => 0, // failed
+    }
+}
+
+/// `kei cert --diff OLD NEW`: what changed in assurance between two
+/// certificate streams. Lowered levels, removed functions, new escapes and new
+/// trusted externs fail (K0603); contract changes are listed for review.
+fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
+    let (old, new) = match (read_certs(old), read_certs(new)) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => return fail(e),
+    };
+    type Index = HashMap<String, serde_json::Value>;
+    fn index(certs: &[serde_json::Value]) -> (Index, Vec<String>, Vec<String>) {
+        let mut fns = HashMap::new();
+        let mut escapes = vec![];
+        let mut externs = vec![];
+        for c in certs {
+            let path = c["path"].as_str().unwrap_or("");
+            for f in c["functions"].as_array().into_iter().flatten() {
+                fns.insert(format!("{path}::{}", f["name"].as_str().unwrap_or("")), f.clone());
+            }
+            for e in c["escapes"].as_array().into_iter().flatten() {
+                escapes.push(format!("{path}::{}:{}", e["kind"].as_str().unwrap_or(""), e["name"].as_str().unwrap_or("")));
+            }
+            for e in c["trusted_externs"].as_array().into_iter().flatten() {
+                externs.push(format!("{path}::{}", e.as_str().unwrap_or("")));
+            }
+        }
+        (fns, escapes, externs)
+    }
+    let (ofns, oesc, oext) = index(&old);
+    let (nfns, nesc, next) = index(&new);
+    let mut changes = vec![];
+    let mut keys: Vec<&String> = ofns.keys().chain(nfns.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    for k in keys {
+        match (ofns.get(k), nfns.get(k)) {
+            (Some(a), Some(b)) => {
+                let (la, lb) = (a["level"].as_str().unwrap_or(""), b["level"].as_str().unwrap_or(""));
+                if level_rank(lb) < level_rank(la) {
+                    changes.push(json!({"kind": "level_lowered", "name": k, "from": la, "to": lb, "fails": true}));
+                } else if level_rank(lb) > level_rank(la) {
+                    changes.push(json!({"kind": "level_raised", "name": k, "from": la, "to": lb, "fails": false}));
+                }
+                // certificates older than V10 carry no contract hash
+                if !a["contract"]["hash"].is_null() && a["contract"]["hash"] != b["contract"]["hash"] {
+                    changes.push(json!({"kind": "contract_changed", "name": k, "fails": false, "note": "review the new contract"}));
+                }
+            }
+            (Some(a), None) => {
+                changes.push(json!({"kind": "removed", "name": k, "from": a["level"], "fails": true}));
+            }
+            (None, Some(b)) => {
+                changes.push(json!({"kind": "added", "name": k, "to": b["level"], "fails": false}));
+            }
+            (None, None) => {}
+        }
+    }
+    // certificates older than V10 do not list escapes: nothing to compare with
+    let old_lists_escapes = old.iter().all(|c| c.get("escapes").is_some());
+    for e in nesc.iter().filter(|e| old_lists_escapes && !oesc.contains(e)) {
+        changes.push(json!({"kind": "escape_added", "name": e, "fails": true}));
+    }
+    for e in next.iter().filter(|e| !oext.contains(e)) {
+        changes.push(json!({"kind": "trusted_extern_added", "name": e, "fails": true}));
+    }
+    let failing = changes.iter().filter(|c| c["fails"] == true).count();
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&json!({"ok": failing == 0, "changes": changes})).unwrap());
+    } else {
+        for c in &changes {
+            let mark = if c["fails"] == true { "error[K0603]" } else { "note" };
+            let detail = match (c.get("from"), c.get("to")) {
+                (Some(f), Some(t)) => format!(" ({} -> {})", f.as_str().unwrap_or(""), t.as_str().unwrap_or("")),
+                (Some(f), None) => format!(" (was {})", f.as_str().unwrap_or("")),
+                (None, Some(t)) => format!(" ({})", t.as_str().unwrap_or("")),
+                _ => String::new(),
+            };
+            eprintln!("{mark}: {} {}{detail}", c["kind"].as_str().unwrap_or(""), c["name"].as_str().unwrap_or(""));
+        }
+        eprintln!(
+            "{}",
+            if failing == 0 { "assurance kept".to_string() } else { format!("assurance lowered: {failing} change(s) need review") }
+        );
+    }
+    if failing == 0 {
         0
     } else {
         1

@@ -4,22 +4,26 @@ Kei proves your code correct with an SMT solver. You write the contract (what th
 
 ## The loop
 
-1. Write the signature and the contract first: `requires` (what callers must guarantee) and `ensures` (what you promise; `result` is the return value).
-2. Write the body.
-3. `kei check <path> --json` until there are no diagnostics.
-4. `kei verify <path> --json`. Every failed obligation carries a **counterexample**: concrete values of the arguments and locals. Read it, find the input that breaks the code, and fix the code (or add a missing loop invariant).
-5. `kei test <path> --json` runs property-based tests generated from the same contracts against the compiled binary.
-6. `kei build <path>` only succeeds when every function is proved.
+1. If modifying existing code, save a baseline certificate first: `kei cert <path> > old.json`.
+2. Write the function signature and contract first: `requires` (what callers must guarantee) and `ensures` (what the function promises; `result` refers to the return value).
+3. Write the function body.
+4. Run `kei check <path> --json` and fix errors until there are no diagnostics.
+5. Run `kei verify <path> --strict --json` (or set `KEI_STRICT=1`). Every failed obligation carries a **counterexample** (concrete values of arguments and local variables). Read it, find the failing input, and fix the code—or strengthen a loop invariant.
+6. Run `kei test <path> --strict --json` to execute property-based tests generated from the contracts against the compiled binary.
+7. Run `kei build <path> --strict` (succeeds only when every function is proved).
+8. Before handing work back, generate a new certificate and compare it with the baseline: `kei cert <path> > new.json` and `kei cert --diff old.json new.json`.
 
-With the MCP server (`kei mcp`), these are the tools `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain`.
+When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain` instead. Every MCP tool runs in strict mode (`--strict`) with `--json` output, and paths must stay inside the server's startup directory.
 
 ## Rules that prevent accidents
 
 - **Never weaken a contract to make a proof pass.** A contract is the specification someone reviewed. If you believe the contract is wrong, say so and stop; do not edit it silently.
-- **Do not reach for escape hatches.** `--no-verify`, `--allow-tested`, longer `--timeout`, and `extern fn` all lower the guarantee and show up in `kei cert`. The MCP build tool does not offer them.
-- If a proof fails and the counterexample looks impossible, the loop invariant is usually too weak: the prover only knows what the invariant says about the variables after each iteration. Add what is true (bounds, what has been seen so far).
-- When a proof gets stuck, **simplify the implementation** before adding proof text. Straight-line code with small helper functions proves faster and more reliably than one large function.
-- Keep contracts closed and local: each function's `ensures` should say what callers need, in terms of its own arguments and result.
+- **Do not use escape hatches.** `--no-verify`, `--allow-tested`, raising `--timeout` above the default (10000 ms), and `extern fn` all lower the guarantee and are recorded in `kei cert`. `kei_build` in `kei mcp` does not expose them.
+- **Always run in strict mode** (`KEI_STRICT=1`, or `--strict` on `check`, `verify`, `test`, `build` and `cert <path>`): it refuses `--no-verify`, `--allow-tested` and raised `--timeout` (`K0601`), and requires every `property` declaration to be proved (`K0602`).
+- **Compare certificates before finishing:** capture `old.json` before editing, then run `kei cert <path> > new.json` and `kei cert --diff old.json new.json` afterward. A lowered assurance level, a removed function, a new escape or a new trusted `extern` fails (`K0603`); contract changes are listed for human review.
+- **If a counterexample looks impossible, strengthen the loop invariant.** After a loop, the prover knows only what the loop `invariant` states about modified variables. Add the missing facts (bounds, prefix properties, what has been seen so far).
+- **When a proof gets stuck, simplify the implementation** before adding more proof annotations. Straight-line code with small helper functions proves faster and more reliably than one large function.
+- **Keep contracts closed and local:** each function's `ensures` should state what callers need solely in terms of its own arguments and `result`.
 
 ## Language in one screen
 
@@ -59,10 +63,17 @@ fn main(io: Io) {                                   // I/O needs the Io capabili
 }
 ```
 
-Things the prover always checks, without you asking: integer overflow (64-bit `Int`), division by zero, array and string bounds, `match` exhaustiveness, refinement types, callee `requires`, termination (`decreases`) of loops and recursion.
+Things the prover always checks automatically: integer overflow (64-bit `Int`), division by zero, array and string bounds, `match` exhaustiveness, refinement types, callee `requires`, and termination (`decreases`) of loops and recursion.
 
-Things that do not exist, on purpose: null, exceptions, implicit conversions, overloading, macros, global mutable state, shadowing. There is one way to write each thing.
+Things that do not exist, on purpose: null, exceptions, implicit conversions, overloading, macros, global mutable state and shadowing. There is one way to write each thing.
 
 ## Reading diagnostics
 
-Every diagnostic has a stable code. `kei explain K0301` (or the `kei_explain` tool) explains it. Ranges: `K01xx` syntax, `K02xx` names/types/capabilities/imports, `K03xx` proofs (`K0301` counterexample found, `K0302` solver timeout), `K04xx` property tests, `K05xx` C compilation.
+Every diagnostic has a stable code. Run `kei explain <CODE>` (or call `kei_explain`), for example `kei explain K0301`.
+
+- `K01xx`: syntax
+- `K02xx`: names, types, capabilities, imports
+- `K03xx`: proofs (`K0301` counterexample found, `K0302` solver timeout, `K0303` solver not found)
+- `K04xx`: property-based tests
+- `K05xx`: C compilation
+- `K06xx`: assurance policy (`K0601` escape refused by `--strict`, `K0602` unproven `property` under `--strict`, `K0603` assurance lowered in `kei cert --diff`)

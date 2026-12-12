@@ -8,8 +8,9 @@
 //!
 //! Safety defaults (the server is meant to be driven by agents):
 //! - paths must stay inside the directory the server was started in;
-//! - `kei_build` never skips verification: `--no-verify` and `--allow-tested`
-//!   are not offered, so an agent cannot weaken the guarantee by itself.
+//! - every tool runs in strict mode (`--strict`): no escape hatches, and
+//!   `property` declarations must be proved, so an agent cannot weaken the
+//!   guarantee by itself.
 
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -122,10 +123,10 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "kei_verify",
-            "description": "Prove every contract with the SMT solver (array bounds, overflow, division by zero, match exhaustiveness, requires/ensures, invariants, termination). Returns {ok, functions, diagnostics}; a failed obligation carries a counterexample with the values of arguments and locals.",
+            "description": "Prove every contract with the SMT solver, in strict mode (array bounds, overflow, division by zero, match exhaustiveness, requires/ensures, invariants, termination). Returns {ok, functions, diagnostics}; a failed obligation carries a counterexample with the values of arguments and locals.",
             "inputSchema": {"type": "object", "properties": {
                 "path": path_schema(),
-                "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "Per-obligation solver timeout (default 10000)."}
+                "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Per-obligation solver timeout in ms (default and maximum 10000; strict mode refuses more)."}
             }},
             "annotations": {"readOnlyHint": true}
         }),
@@ -185,16 +186,16 @@ fn inside(root: &Path, p: &str) -> Result<String, String> {
 fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
     let path = || inside(root, args["path"].as_str().unwrap_or("."));
     let mut argv: Vec<String> = match name {
-        "kei_check" => vec!["check".into(), path()?, "--json".into()],
+        "kei_check" => vec!["check".into(), path()?, "--json".into(), "--strict".into()],
         "kei_verify" => {
-            let mut v = vec!["verify".into(), path()?, "--json".into()];
+            let mut v = vec!["verify".into(), path()?, "--json".into(), "--strict".into()];
             if let Some(t) = args["timeout_ms"].as_u64() {
-                v.extend(["--timeout".into(), t.clamp(1, 60000).to_string()]);
+                v.extend(["--timeout".into(), t.clamp(1, 10000).to_string()]);
             }
             v
         }
         "kei_test" => {
-            let mut v = vec!["test".into(), path()?, "--json".into()];
+            let mut v = vec!["test".into(), path()?, "--json".into(), "--strict".into()];
             if let Some(n) = args["cases"].as_u64() {
                 v.extend(["-n".into(), n.clamp(1, 100000).to_string()]);
             }
@@ -203,9 +204,9 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
             }
             v
         }
-        "kei_cert" => vec!["cert".into(), path()?],
+        "kei_cert" => vec!["cert".into(), path()?, "--strict".into()],
         "kei_build" => {
-            let mut v = vec!["build".into(), path()?, "--json".into()];
+            let mut v = vec!["build".into(), path()?, "--json".into(), "--strict".into()];
             if let Some(o) = args["output"].as_str() {
                 v.extend(["-o".into(), inside(root, o)?]);
             }

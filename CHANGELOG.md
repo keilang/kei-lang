@@ -5,7 +5,10 @@
 ## [Unreleased]
 
 ### 追加
-- `kei mcp`: AI エージェント向けの MCP サーバー（check・verify・test・cert・build・explain、言語資料をリソースとして提供。パスは起動ディレクトリ内に限定し、build から検証は省略できない）と、エージェント向けの手引き `AGENTS.md`
+- 厳格モード `--strict`（または `KEI_STRICT=1`）: `--no-verify`・`--allow-tested`・既定（10000 ms）を超える `--timeout` を拒否し（K0601）、証明されていない `property` をエラーにする（K0602）
+- `kei cert` に逃げ道の一覧 `escapes`（証明されていない `property`・`decreases *`・延長したタイムアウト）と、関数ごとの契約ハッシュ `contract.hash` を追加
+- `kei cert --diff OLD NEW`: 2 つの証明書を比較し、保証レベルの低下・関数の削除・逃げ道や信頼する `extern` の追加をエラー（K0603）とし、契約の変更をレビュー対象として列挙。CI に厳格検証と base ブランチとの証明書差分を取る `assurance` ジョブを追加
+- `kei mcp`: AI エージェント向けの MCP サーバー（ツール `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_explain` と言語資料リソースを提供。パスは起動ディレクトリ内に限定し、全ツールが `--strict` で動作して検証を弱められない）と、エージェント向けの手引き `AGENTS.md`
 - 文字列型 `Str`（連結・比較・添字・`substr`・`to_str`・`from_byte`）と文字リテラル `'a'`
 - `std/os`: ファイルの読み書き、標準入出力、コマンドライン引数、終了コード
 - 標準ライブラリ専用の `extern fn`（`kei cert` の `trusted_externs` に列挙）

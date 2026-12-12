@@ -47,7 +47,11 @@ impl Diag {
         self
     }
     pub fn render(&self) -> String {
-        let mut s = format!("{}:{}:{}: {}[{}]: {}", self.file, self.line, self.col, self.severity, self.code, self.message);
+        let mut s = if self.file.is_empty() && self.line == 0 {
+            format!("{}[{}]: {}", self.severity, self.code, self.message)
+        } else {
+            format!("{}:{}:{}: {}[{}]: {}", self.file, self.line, self.col, self.severity, self.code, self.message)
+        };
         if let Some(cex) = &self.counterexample {
             if !cex.is_empty() {
                 let parts: Vec<String> = cex.iter().map(|(k, v)| format!("{k} = {v}")).collect();
@@ -95,6 +99,9 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0303" => "SMT solver not found. Install z3 or set KEI_Z3.",
         "K0401" => "Property-based test failed: a generated input violated the contract of the compiled program.",
         "K0501" => "C compiler failed.",
+        "K0601" => "Escape hatch refused by --strict (or KEI_STRICT=1): --no-verify, --allow-tested and a solver timeout above the default lower the guarantee, so strict mode does not accept them. Prove the code instead, or drop --strict where weaker evidence is acceptable.",
+        "K0602" => "Unproven property under --strict: a `property` that is only tested is accepted normally, but strict mode requires every property to be proved. Strengthen the contracts of the functions it calls, or turn the property into a test elsewhere.",
+        "K0603" => "Assurance lowered (`kei cert --diff`): a function's level dropped (for example proved -> tested), a function disappeared, or a new escape (unproven property, `decreases *`, raised timeout) or trusted extern appeared. Such a change needs human review.",
         _ => return None,
     })
 }
