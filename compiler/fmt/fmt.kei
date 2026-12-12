@@ -459,12 +459,14 @@ fn space_before(ts: [RTok], cs: [Int], k: Int) -> Bool
     return true
 }
 
+// n levels of indentation (levels are at most 1000; see lv)
 fn indent(n: Int) -> Str {
+    let m = lv(n)
     var o = ""
     var i = 0
-    while i < n
+    while i < m
         invariant 0 <= i
-        decreases n - i
+        decreases m - i
     {
         o = o + "    "
         i = i + 1
