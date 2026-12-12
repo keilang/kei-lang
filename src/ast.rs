@@ -421,3 +421,24 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
     }
     out
 }
+
+/// Index items by name. A repeated name resolves to its first declaration, like
+/// `Program::find_*` (duplicates are reported by the type checker).
+pub fn index_by_name<'a, T>(items: &'a [T], name: impl Fn(&'a T) -> &'a str) -> std::collections::HashMap<&'a str, &'a T> {
+    let mut m = std::collections::HashMap::new();
+    for x in items {
+        m.entry(name(x)).or_insert(x);
+    }
+    m
+}
+
+/// Constructor name -> (enum, variant index), first declaration wins.
+pub fn index_variants(enums: &[EnumDecl]) -> std::collections::HashMap<&str, (&EnumDecl, usize)> {
+    let mut m = std::collections::HashMap::new();
+    for e in enums {
+        for (i, v) in e.variants.iter().enumerate() {
+            m.entry(v.name.as_str()).or_insert((e, i));
+        }
+    }
+    m
+}

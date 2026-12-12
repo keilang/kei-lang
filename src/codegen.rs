@@ -497,16 +497,11 @@ fn ordered_types(prog: &Program) -> Vec<String> {
 
 impl<'a> Cg<'a> {
     pub fn new(prog: &'a Program, mode: Mode) -> Self {
-        let fns = prog.fns.iter().map(|f| (f.name.as_str(), f)).collect();
-        let types = prog.types.iter().map(|t| (t.name.as_str(), t)).collect();
-        let structs = prog.structs.iter().map(|s| (s.name.as_str(), s)).collect();
-        let enums = prog.enums.iter().map(|e| (e.name.as_str(), e)).collect();
-        let mut variants = HashMap::new();
-        for e in &prog.enums {
-            for (i, v) in e.variants.iter().enumerate() {
-                variants.insert(v.name.as_str(), (e, i));
-            }
-        }
+        let fns = crate::ast::index_by_name(&prog.fns, |f| f.name.as_str());
+        let types = crate::ast::index_by_name(&prog.types, |t| t.name.as_str());
+        let structs = crate::ast::index_by_name(&prog.structs, |s| s.name.as_str());
+        let enums = crate::ast::index_by_name(&prog.enums, |e| e.name.as_str());
+        let variants = crate::ast::index_variants(&prog.enums);
         let mut rc_cache = HashMap::new();
         for s in &prog.structs {
             rc_cache.insert(s.name.as_str(), prog.has_rc(&TypeRef::Named(s.name.clone())));

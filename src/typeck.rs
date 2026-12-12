@@ -33,16 +33,11 @@ struct Ck<'a> {
 }
 
 pub fn check(prog: &Program) -> Vec<Diag> {
-    let fns = prog.fns.iter().map(|f| (f.name.as_str(), f)).collect();
-    let types = prog.types.iter().map(|t| (t.name.as_str(), t)).collect();
-    let structs = prog.structs.iter().map(|s| (s.name.as_str(), s)).collect();
-    let enums = prog.enums.iter().map(|e| (e.name.as_str(), e)).collect();
-    let mut variants = HashMap::new();
-    for e in &prog.enums {
-        for (i, v) in e.variants.iter().enumerate() {
-            variants.insert(v.name.as_str(), (e, i));
-        }
-    }
+    let fns = crate::ast::index_by_name(&prog.fns, |f| f.name.as_str());
+    let types = crate::ast::index_by_name(&prog.types, |t| t.name.as_str());
+    let structs = crate::ast::index_by_name(&prog.structs, |s| s.name.as_str());
+    let enums = crate::ast::index_by_name(&prog.enums, |e| e.name.as_str());
+    let variants = crate::ast::index_variants(&prog.enums);
     let rec_groups = crate::ast::recursion_groups(prog);
     let mut ck = Ck {
         prog,
