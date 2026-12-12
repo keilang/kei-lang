@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。関連: `std/encoding`・`std/http`（ロードマップ S7・S8・S9）、[ADR 0005](0005-ai-friendly-accident-resistant.md)
+採用。関連: `std/encoding`・`std/http`（ロードマップ S7・S8・S9）、[ADR 0005](0005-ai-friendly-accident-resistant.md)、[ADR 0008](0008-option-result-and-question-mark.md)
 
 ## 背景
 
@@ -12,7 +12,7 @@ Kei のコードは AI エージェントが書くことを想定している。
 
 標準ライブラリの API は次の原則に従う。
 
-1. **失敗は値で返す**。番兵値（`""` や `-1`）を返したり、不正な入力を黙って修復したりしない。成功か失敗かの 2 択は `Result<T, E>`・`Option<T>` で表し（例: 復号器の `Result<Str, DecodeError>`、`fetch` の `Result<ClientResponse, Str>`）、3 つ以上の状態がある場合だけ専用の列挙型を作る（例: `Param { Found(Str), Missing, Malformed }`）。呼び出し側は `match` の網羅性検査により、失敗の扱いを見落とせない。
+1. **失敗は値で返す**。番兵値（`""` や `-1`）を返したり、不正な入力を黙って修復したりしない。成功・失敗や有無の 2 択は `Result<T, E>`・`Option<T>` で表し（例: 復号器の `Result<Str, DecodeError>`、`fetch` の `Result<ClientResponse, Str>`）、3 つ以上の状態がある場合だけ専用の列挙型を作る（例: `Param { Found(Str), Missing, Malformed }`）。呼び出し側は `match` の網羅性検査により、失敗の扱いを見落とせない。
 2. **復号器は厳格にする**。非正規形（base64 の非ゼロの未使用ビット、非最短の UTF-8 など）や曖昧な入力は受け付けず、最初の不正バイトの位置を返す。異なる表現が同じ値に復号されることはない。
 3. **危険な操作は、安全性を表す篩型の値しか受け取らない**。例: `serve_file` は `SafePath`（正規化済みで `..` を含まないことが証明されたパス）しか受け取らない。`with_header` は `Name`・`Value` しか受け取らない。危険な呼び出しは型検査か証明で弾かれる。
 4. **便利関数は安全な部品を組み合わせて作る**。`static_file` はパス全体をパーセント復号・正規化して**から** URL の `prefix` と照合する。

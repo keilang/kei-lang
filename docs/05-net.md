@@ -81,7 +81,7 @@ fn main(io: Io) {
 
 | 関数・型 | 内容 |
 |---|---|
-| `path_clean(p) -> Result<SafePath, PathError>` | パーセント復号済みのパスを正規化します（パーセント復号自体は行いません）。`.`・`..`（ルートより上には出ない）・連続する `/` を解決し、末尾の `/` は 1 つだけ残します。結果は `Ok(SafePath)`、または最初に見つかった NUL・バックスラッシュ（`\`）のバイト位置を `at` に持つ `Err(PathError)` です |
+| `path_clean(p) -> Result<SafePath, PathError>` | パーセント復号済みのパスを正規化します（パーセント復号自体は行いません）。`.`・`..`（ルートより上には出ない）・連続する `/` を解決し、末尾の `/` は 1 つだけ残します。成功時は `Ok(SafePath)`、失敗時は最初に見つかった NUL・バックスラッシュ（`\`）のバイト位置を `at` フィールドに持つ `Err(PathError)` を返します |
 | `SafePath` | 篩型 `Str where safe_path(self)`。`/` で始まり、空・`.`・`..` のセグメント（末尾の単一の `/` は可）および NUL・バックスラッシュ（`\`）を含まないことが型で保証されます |
 | `serve_file(io, root, path: SafePath)` | `root` ディレクトリ配下のファイルを返します。`SafePath` しか受け取らないため、ディレクトリトラバーサルを起こすコードは型検査・証明を通りません。末尾が `/` のときは `index.html` を補い、Content-Type を拡張子から推定して `x-content-type-options: nosniff` を付与します。ファイルが存在しない・読めない場合は 404 を返します |
 | `static_file(io, prefix, root, req)` | URL パスの `prefix`（例: `"/static/"`）配下を `root` ディレクトリから配信します。パス全体をパーセント復号・正規化して**から** `prefix` と照合するため、`/static/../secret` は `/secret` になり一致せず 404 を返します。GET・HEAD 以外は 405、パーセント復号できないパスや安全にできないパス（NUL・`\` を含むなど）は 400 を返します |
@@ -126,10 +126,10 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 
 ### クライアント
 
-`get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、新しい接続を使って 1 つのリクエストを送信し、レスポンス全体を読み込みます（`Connection: close`）。結果は `Result<ClientResponse, Str>` で、失敗時は理由の文字列を持つ `Err` です。
+`get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、新しい接続を使って 1 つのリクエストを送信し、レスポンス全体を読み込みます（`Connection: close`）。いずれも `Result<ClientResponse, Str>` を返し、失敗時は理由の文字列を持つ `Err` になります。
 
-- URL は `http://host[:port][/path][?query]` だけを受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。`https://`、ユーザー情報（`user@`）、フラグメント（`#...`）は `Err(理由)` を返します。
-- メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ何も送信せず `Err(理由)` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
+- URL は `http://host[:port][/path][?query]` だけを受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。`https://`、ユーザー情報（`user@`）、フラグメント（`#...`）を含む場合は `Err(理由)` を返します。
+- メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ、何も送信せず `Err(理由)` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
 - レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばし、Content-Length の重複や Transfer-Encoding との矛盾は `Err` として拒否します。
 - `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `Err(理由)` を返します。
 - 呼び出し元のプロセスをブロックします。サーバーのハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります（ロードマップ C3 で解消予定）。
