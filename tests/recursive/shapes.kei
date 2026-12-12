@@ -1,0 +1,58 @@
+struct Node { v: Int, next: Option<Node> }
+
+spec fn count(n: Node) -> Int decreases n {
+    return match n.next { Some(m) => 1 + count(m), None => 1 }
+}
+
+fn length(n: Node) -> Int
+    ensures result >= 1
+    decreases n
+{
+    match n.next {
+        Some(m) => {
+            let k = length(m)
+            if k < 1000000 {
+                return k + 1
+            }
+            return k
+        }
+        None => { return 1 }
+    }
+}
+
+enum Expr { Num(Int), Add(Pair), Neg(Expr) }
+struct Pair { a: Expr, b: Expr }
+
+fn depth(e: Expr) -> Int
+    ensures result >= 0
+    decreases e
+{
+    match e {
+        Num(x) => { return 0 }
+        Add(p) => {
+            let x = depth(p.a)
+            let y = depth(p.b)
+            if x > y && x < 1000000 {
+                return x + 1
+            }
+            if y < 1000000 {
+                return y + 1
+            }
+            return y
+        }
+        Neg(f) => {
+            let d = depth(f)
+            if d < 1000000 {
+                return d + 1
+            }
+            return d
+        }
+    }
+}
+
+fn main(io: Io) {
+    let l = Node { v: 1, next: Some(Node { v: 2, next: None }) }
+    println(io, length(l))
+    let e = Add(Pair { a: Num(1), b: Neg(Num(2)) })
+    println(io, depth(e))
+}

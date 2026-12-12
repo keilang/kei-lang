@@ -13,6 +13,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0007](0007-generics-by-monomorphization.md) | ジェネリクスは単相化し、インスタンスごとに検証する | 採用 |
 | [0008](0008-option-result-and-question-mark.md) | `Option`・`Result` は `std/core` に置いて import なしで使えるようにし、`?` は文の値に限定する | 採用 |
 | [0009](0009-kei-fmt-token-layout.md) | `kei fmt` はトークン列の空白だけを整え、改行は書き手に任せる | 採用 |
+| [0010](0010-recursive-types-by-boxing.md) | 再帰型は箱に包んで実装し、検証では再帰定義と大きさで扱う | 採用 |
 
 ## 書き方
 

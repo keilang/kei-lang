@@ -1,0 +1,26 @@
+enum List<T> { Nil, Cons(T, List<T>) }
+
+spec fn size<T>(l: List<T>) -> Int decreases l {
+    return match l { Nil => 0, Cons(x, r) => 1 + size(r) }
+}
+
+fn count<T>(l: List<T>) -> Int
+    requires size(l) <= 1000000
+    ensures result == size(l)
+    decreases l
+{
+    match l {
+        Nil => { return 0 }
+        Cons(x, r) => {
+            let n = count(r)
+            return n + 1
+        }
+    }
+}
+
+fn main(io: Io) {
+    let l: List<Int> = Cons(1, Cons(2, Nil))
+    println(io, count(l))
+    let s: List<Str> = Cons("a", Nil)
+    println(io, count(s))
+}

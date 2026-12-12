@@ -1,0 +1,4 @@
+// An empty array does not end the recursion: Z3 and the checker both need
+// a value that can be built without another Dir.
+struct Dir { name: Str, kids: [Dir] }
+fn main() {}

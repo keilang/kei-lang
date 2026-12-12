@@ -76,7 +76,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | V3 | 仕様品質チェック | V | — | v0.3 | ⬜ |
 | X2 | 反例 → 回帰テスト | X | — | v0.3 | ⬜ |
 | D2 | 診断の改善と `kei fix` | D | — | v0.3 | ⬜ |
-| L3 | 再帰型と再帰 spec fn | L | L1 | v0.3 | ⬜ |
+| L3 | 再帰型と再帰 spec fn | L | L1 | v0.3 | ✅ |
 | L4 | std/collections（Map・Set） | L | L1, L3 | v0.3 | ⬜ |
 | L5 | 固定幅整数・`Byte`・`F64` | L | — | v0.3 | ⬜ |
 | L6 | クロージャ（値捕捉） | L | L1 | v0.3 | ⬜ |
@@ -188,6 +188,7 @@ graph LR
 **L3 再帰型と再帰 spec fn**
 - 内容: `enum List<T> { Nil, Cons(T, List<T>) }` のような再帰型（値セマンティクスのまま RC で実装）。SMT では代数的データ型として表現。再帰 `spec fn` は `decreases` 付きで許可。
 - 完了条件: 二分探索木の挿入・探索を書き、「挿入後も探索木の性質を保つ」「挿入した値が見つかる」を proved。
+- 実装: 再帰するペイロードを長さ 1 の配列に包み、検証器は `define-funs-rec` で型の事実・大きさ・再帰 `spec fn` を定義する。`decreases` に再帰型の値を指定でき、有限の値を作れない型は K0212 で拒否する（[ADR 0010](adr/0010-recursive-types-by-boxing.md)、`tests/recursive.rs`）。
 
 **L4 std/collections（Map・Set）**
 - 内容: 値セマンティクスの `Map<K, V>`・`Set<T>`（実装はハッシュ表または B 木、RC + COW）。検証用のモデルは SMT の配列（`K -> Option<V>`）で、各操作の契約をモデルで書く。

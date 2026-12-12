@@ -1,0 +1,80 @@
+// A binary search tree of distinct Ints.
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+// Every key of t is strictly between lo and hi.
+spec fn within(t: Tree, lo: Int, hi: Int) -> Bool decreases t {
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => lo < v && v < hi && within(l, lo, v) && within(r, v, hi),
+    }
+}
+
+spec fn has(t: Tree, x: Int) -> Bool decreases t {
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+// Lemma: a key outside (lo, hi) is not in a tree within (lo, hi).
+fn outside(t: Tree, lo: Int, hi: Int, x: Int)
+    requires within(t, lo, hi) && (x <= lo || x >= hi)
+    ensures !has(t, x)
+    decreases t
+{
+    match t {
+        Leaf => {}
+        Node(l, v, r) => {
+            outside(l, lo, v, x)
+            outside(r, v, hi, x)
+        }
+    }
+}
+
+fn insert(t: Tree, x: Int, lo: Int, hi: Int) -> Tree
+    requires within(t, lo, hi) && lo < x && x < hi
+    ensures within(result, lo, hi)
+    ensures has(result, x)
+    decreases t
+{
+    match t {
+        Leaf => { return Node(Leaf, x, Leaf) }
+        Node(l, v, r) => {
+            if x < v {
+                return Node(insert(l, x, lo, v), v, r)
+            } else if x > v {
+                return Node(l, v, insert(r, x, v, hi))
+            }
+            return t
+        }
+    }
+}
+
+fn contains(t: Tree, x: Int, lo: Int, hi: Int) -> Bool
+    requires within(t, lo, hi)
+    ensures result == has(t, x)
+    decreases t
+{
+    match t {
+        Leaf => { return false }
+        Node(l, v, r) => {
+            if x == v {
+                return true
+            } else if x < v {
+                outside(r, v, hi, x)
+                return contains(l, x, lo, v)
+            }
+            outside(l, lo, v, x)
+            return contains(r, x, v, hi)
+        }
+    }
+}
+
+fn main(io: Io) {
+    var t = Leaf
+    t = insert(t, 5, -100, 100)
+    t = insert(t, 2, -100, 100)
+    t = insert(t, 8, -100, 100)
+    println(io, contains(t, 8, -100, 100))
+    println(io, contains(t, 3, -100, 100))
+}

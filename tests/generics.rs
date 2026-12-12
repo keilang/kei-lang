@@ -36,7 +36,7 @@ fn generic_mistakes_are_reported() {
         ("err1.kei", "K0219", "cannot infer type parameter T of `None`"),
         ("err2.kei", "K0219", "`Option` is generic and needs type arguments"),
         ("err3.kei", "K0219", "`Option` expects 1 type arguments, got 2"),
-        ("err4.kei", "K0212", "type `N` is recursive"),
+        ("err4.kei", "K0212", "type `N` has no finite value"),
         ("err5.kei", "K0202", "cannot compare T with T"),
         ("err6.kei", "K0202", "nested arrays"),
         ("err7.kei", "K0202", "`deep` makes arrays of T"),

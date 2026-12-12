@@ -1,0 +1,2 @@
+enum Loop { More(Loop) }
+fn main() {}
