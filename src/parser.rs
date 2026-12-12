@@ -416,6 +416,10 @@ impl Parser {
         };
         steps.reverse();
         let mk = |kind: StmtKind| Stmt { kind, span };
+        if steps.is_empty() {
+            // `(x) = v`
+            return Ok(mk(StmtKind::Assign { name: root, value }));
+        }
         let var = |n: &str| Expr { kind: ExprKind::Var(n.to_string()), span };
         // evaluate every index once, in order
         let mut fixed = Vec::new();

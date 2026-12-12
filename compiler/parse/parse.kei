@@ -1,0 +1,2215 @@
+// Package parse: the Kei parser, written in Kei.
+//
+// It turns the token stream of compiler/lex into an arena AST: every node
+// lives in one array and refers to its children by index. The result, and
+// the desugaring of nested assignments, is the same as the Rust parser in
+// src/parser.rs (compare `dump` with `kei ast FILE`).
+//
+// Every function is proved free of out-of-bounds accesses and overflow,
+// and every loop and every recursive call terminates: the recursive-descent
+// functions decrease `(len(toks) - pos) * 16 + level`, where a function
+// only calls functions of a lower level unless it has consumed a token.
+import "github.com/kunihiko-t/kei-lang/compiler/lex"
+
+// One AST node. `kind` names the node (see `dump` for the full list);
+// `text` and `aux` hold names, operators and literals; `num` holds integer
+// literals and flags; `kids` are child node indices, -1 for an absent child.
+pub struct Node {
+    kind: Str,
+    text: Str,
+    aux: Str,
+    num: Int,
+    line: Int,
+    col: Int,
+    kids: [Int],
+}
+
+// Parser state.
+pub struct P {
+    pos: Int,
+    nodes: [Node],
+    // top-level declarations, in source order
+    decls: [Int],
+    // statements produced by desugaring the current statement; they run before it
+    pre: [Int],
+    temps: Int,
+    aliases: [Str],
+    failed: Bool,
+    ecode: Str,
+    eline: Int,
+    ecol: Int,
+    emsg: Str,
+}
+
+pub enum ParseResult {
+    Parsed(P),
+    // error code, line, column, message
+    ParseError(Str, Int, Int, Str),
+}
+
+// Token streams end with Eof and are small enough that positions never overflow.
+spec fn wf(toks: [lex.Token]) -> Bool {
+    return 1 <= len(toks) && len(toks) <= 4611686018427387904 && toks[len(toks) - 1].tok is lex.Eof
+}
+
+spec fn good(toks: [lex.Token], p: P) -> Bool {
+    return wf(toks) && 0 <= p.pos && p.pos < len(toks)
+}
+
+// ---- tokens
+
+fn is_sym(toks: [lex.Token], pos: Int, s: Str) -> Bool
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+    ensures result ==> pos + 1 < len(toks)
+{
+    match toks[pos].tok {
+        lex.Sym(w) => {
+            return w == s
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+fn is_eof(toks: [lex.Token], pos: Int) -> Bool
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+    ensures !result ==> pos + 1 < len(toks)
+{
+    return toks[pos].tok is lex.Eof
+}
+
+// The identifier at pos, or "" (identifiers are never empty).
+fn ident_at(toks: [lex.Token], pos: Int) -> Str
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+    ensures result != "" ==> pos + 1 < len(toks)
+{
+    match toks[pos].tok {
+        lex.Ident(w) => {
+            return w
+        }
+        _ => {
+            return ""
+        }
+    }
+}
+
+// The position n tokens ahead, stopping at the final Eof.
+fn ahead(toks: [lex.Token], pos: Int, n: Int) -> Int
+    requires wf(toks) && 0 <= pos && pos < len(toks) && 0 <= n && n <= 3
+    ensures 0 <= result && result < len(toks)
+{
+    if pos + n < len(toks) {
+        return pos + n
+    }
+    return len(toks) - 1
+}
+
+fn sym_ahead(toks: [lex.Token], pos: Int, n: Int, s: Str) -> Bool
+    requires wf(toks) && 0 <= pos && pos < len(toks) && 0 <= n && n <= 3
+{
+    let q = ahead(toks, pos, n)
+    return is_sym(toks, q, s)
+}
+
+fn describe(t: lex.Tok) -> Str {
+    match t {
+        lex.Ident(w) => {
+            return "identifier `" + w + "`"
+        }
+        lex.IntLit(v) => {
+            return "integer `" + to_str(v) + "`"
+        }
+        lex.StrLit(_) => {
+            return "string literal"
+        }
+        lex.Sym(w) => {
+            return "`" + w + "`"
+        }
+        lex.Eof => {
+            return "end of file"
+        }
+    }
+}
+
+// Step over the current token (the final Eof is never left).
+fn bump(toks: [lex.Token], inout p: P)
+    requires good(toks, p)
+    ensures good(toks, p) && p.failed == old(p).failed && old(p).pos <= p.pos
+    ensures old(p).pos + 1 < len(toks) ==> p.pos == old(p).pos + 1
+{
+    if p.pos + 1 < len(toks) {
+        p.pos = p.pos + 1
+    }
+}
+
+fn fail_at(inout p: P, code: Str, line: Int, col: Int, msg: Str)
+    ensures p.failed && p.pos == old(p).pos
+{
+    p.failed = true
+    p.ecode = code
+    p.eline = line
+    p.ecol = col
+    p.emsg = msg
+}
+
+// Report an error at the current token.
+fn fail(toks: [lex.Token], inout p: P, msg: Str)
+    requires good(toks, p)
+    ensures p.failed && p.pos == old(p).pos
+{
+    let t = toks[p.pos]
+    fail_at(&p, "K0110", t.line, t.col, msg)
+}
+
+fn eat(toks: [lex.Token], inout p: P, s: Str) -> Bool
+    requires good(toks, p)
+    ensures good(toks, p) && p.failed == old(p).failed
+    ensures result ==> p.pos == old(p).pos + 1
+    ensures !result ==> p.pos == old(p).pos
+{
+    if is_sym(toks, p.pos, s) {
+        bump(toks, &p)
+        return true
+    }
+    return false
+}
+
+fn expect(toks: [lex.Token], inout p: P, s: Str, what: Str)
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p)
+    ensures p.failed || p.pos == old(p).pos + 1
+    ensures p.failed ==> p.pos == old(p).pos
+{
+    if is_sym(toks, p.pos, s) {
+        bump(toks, &p)
+        return
+    }
+    let found = describe(toks[p.pos].tok)
+    fail(toks, &p, "expected " + what + ", found " + found)
+}
+
+fn ident(toks: [lex.Token], inout p: P, what: Str) -> Str
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p)
+    ensures p.failed || p.pos == old(p).pos + 1
+    ensures p.failed ==> p.pos == old(p).pos
+{
+    let w = ident_at(toks, p.pos)
+    if w != "" {
+        bump(toks, &p)
+        return w
+    }
+    let found = describe(toks[p.pos].tok)
+    fail(toks, &p, "expected " + what + ", found " + found)
+    return ""
+}
+
+fn contains(xs: [Str], w: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == w {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_dot(s: Str) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '.' {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The part after the last `sep`, with `-` replaced by `_` when `dash` is set.
+fn last_part(s: Str, sep: Int, dash: Bool) -> Str {
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == sep {
+            start = i + 1
+        }
+        i = i + 1
+    }
+    var o = ""
+    var k = start
+    while k < len(s)
+        invariant start <= k && k <= len(s)
+        decreases len(s) - k
+    {
+        if dash && s[k] == '-' {
+            o = o + "_"
+        } else {
+            o = o + substr(s, k, k + 1)
+        }
+        k = k + 1
+    }
+    return o
+}
+
+// A name that may be qualified by an imported package: `pkg.name`.
+fn qident(toks: [lex.Token], inout p: P, what: Str) -> Str
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+{
+    let n = ident(toks, &p, what)
+    if p.failed {
+        return ""
+    }
+    if contains(p.aliases, n) && is_sym(toks, p.pos, ".") {
+        let m = ident_at(toks, p.pos + 1)
+        if m != "" {
+            bump(toks, &p)
+            bump(toks, &p)
+            return n + "." + m
+        }
+    }
+    return n
+}
+
+// ---- nodes
+
+fn add(inout p: P, n: Node) -> Int
+    ensures p.pos == old(p).pos && p.failed == old(p).failed
+{
+    p.nodes = push(p.nodes, n)
+    return len(p.nodes) - 1
+}
+
+fn none() -> [Int] {
+    return array(0, 0)
+}
+
+fn mk(kind: Str, text: Str, line: Int, col: Int, kids: [Int]) -> Node {
+    return Node { kind: kind, text: text, aux: "", num: 0, line: line, col: col, kids: kids }
+}
+
+// The node at k, or an empty node.
+pub fn node(p: P, k: Int) -> Node {
+    if 0 <= k && k < len(p.nodes) {
+        return p.nodes[k]
+    }
+    return mk("", "", 0, 0, none())
+}
+
+fn kid(n: Node, i: Int) -> Int {
+    if 0 <= i && i < len(n.kids) {
+        return n.kids[i]
+    }
+    return -1
+}
+
+fn next_temp(inout p: P) -> Int
+    ensures p.pos == old(p).pos && p.failed == old(p).failed
+{
+    if p.temps < 4611686018427387904 {
+        p.temps = p.temps + 1
+    }
+    return p.temps
+}
+
+// ---- types
+
+fn type_ref(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases len(toks) - p.pos
+{
+    let t = toks[p.pos]
+    if is_sym(toks, p.pos, "[") {
+        bump(toks, &p)
+        let inner = type_ref(toks, &p)
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, "]", "`]`")
+        if p.failed {
+            return -1
+        }
+        let k = add(&p, mk("tarr", "", t.line, t.col, [inner]))
+        return k
+    }
+    let n = qident(toks, &p, "type")
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("ty", n, t.line, t.col, none()))
+    return k
+}
+
+// ---- expressions (precedence climbing)
+
+pub fn expr(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 10
+{
+    let k = implies(toks, &p)
+    return k
+}
+
+fn binary(inout p: P, op: Str, t: lex.Token, a: Int, b: Int) -> Int
+    ensures p.pos == old(p).pos && p.failed == old(p).failed
+{
+    let k = add(&p, mk("bin", op, t.line, t.col, [a, b]))
+    return k
+}
+
+fn implies(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 9
+{
+    let lhs = or(toks, &p)
+    if p.failed {
+        return -1
+    }
+    if is_sym(toks, p.pos, "==>") {
+        let t = toks[p.pos]
+        bump(toks, &p)
+        let rhs = implies(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = binary(&p, "==>", t, lhs, rhs)
+        return k
+    }
+    return lhs
+}
+
+fn or(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 8
+{
+    let start = p.pos
+    var lhs = and(toks, &p)
+    if p.failed {
+        return -1
+    }
+    while is_sym(toks, p.pos, "||")
+        invariant good(toks, p) && !p.failed && start < p.pos
+        decreases len(toks) - p.pos
+    {
+        let t = toks[p.pos]
+        bump(toks, &p)
+        let rhs = and(toks, &p)
+        if p.failed {
+            return -1
+        }
+        lhs = binary(&p, "||", t, lhs, rhs)
+    }
+    return lhs
+}
+
+fn and(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 7
+{
+    let start = p.pos
+    var lhs = cmp(toks, &p)
+    if p.failed {
+        return -1
+    }
+    while is_sym(toks, p.pos, "&&")
+        invariant good(toks, p) && !p.failed && start < p.pos
+        decreases len(toks) - p.pos
+    {
+        let t = toks[p.pos]
+        bump(toks, &p)
+        let rhs = cmp(toks, &p)
+        if p.failed {
+            return -1
+        }
+        lhs = binary(&p, "&&", t, lhs, rhs)
+    }
+    return lhs
+}
+
+fn cmp_op(toks: [lex.Token], pos: Int) -> Str
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+    ensures result != "" ==> pos + 1 < len(toks)
+{
+    match toks[pos].tok {
+        lex.Sym(w) => {
+            if w == "<" || w == "<=" || w == ">" || w == ">=" || w == "==" || w == "!=" {
+                return w
+            }
+            return ""
+        }
+        _ => {
+            return ""
+        }
+    }
+}
+
+fn cmp(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 6
+{
+    let lhs = add_expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    if is_sym(toks, p.pos, "is") {
+        let t = toks[p.pos]
+        bump(toks, &p)
+        let v = qident(toks, &p, "variant name")
+        if p.failed {
+            return -1
+        }
+        let k = add(&p, mk("is", v, t.line, t.col, [lhs]))
+        return k
+    }
+    let op = cmp_op(toks, p.pos)
+    if op == "" {
+        return lhs
+    }
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let rhs = add_expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    if cmp_op(toks, p.pos) != "" {
+        fail(toks, &p, "comparison operators cannot be chained; use `&&`")
+        return -1
+    }
+    let k = binary(&p, op, t, lhs, rhs)
+    return k
+}
+
+fn add_expr(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 5
+{
+    let start = p.pos
+    var lhs = mul(toks, &p)
+    if p.failed {
+        return -1
+    }
+    while is_sym(toks, p.pos, "+") || is_sym(toks, p.pos, "-")
+        invariant good(toks, p) && !p.failed && start < p.pos
+        decreases len(toks) - p.pos
+    {
+        let t = toks[p.pos]
+        var op = "-"
+        if is_sym(toks, p.pos, "+") {
+            op = "+"
+        }
+        bump(toks, &p)
+        let rhs = mul(toks, &p)
+        if p.failed {
+            return -1
+        }
+        lhs = binary(&p, op, t, lhs, rhs)
+    }
+    return lhs
+}
+
+fn mul_op(toks: [lex.Token], pos: Int) -> Str
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+    ensures result != "" ==> pos + 1 < len(toks)
+{
+    match toks[pos].tok {
+        lex.Sym(w) => {
+            if w == "*" || w == "/" || w == "%" {
+                return w
+            }
+            return ""
+        }
+        _ => {
+            return ""
+        }
+    }
+}
+
+fn mul(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 4
+{
+    let start = p.pos
+    var lhs = unary(toks, &p)
+    if p.failed {
+        return -1
+    }
+    while mul_op(toks, p.pos) != ""
+        invariant good(toks, p) && !p.failed && start < p.pos
+        decreases len(toks) - p.pos
+    {
+        let t = toks[p.pos]
+        let op = mul_op(toks, p.pos)
+        bump(toks, &p)
+        let rhs = unary(toks, &p)
+        if p.failed {
+            return -1
+        }
+        lhs = binary(&p, op, t, lhs, rhs)
+    }
+    return lhs
+}
+
+fn is_min_lit(toks: [lex.Token], pos: Int) -> Bool
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+    ensures result ==> pos + 1 < len(toks)
+{
+    match toks[pos].tok {
+        lex.IntLit(v) => {
+            return v == -9223372036854775808
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+fn unary(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 3
+{
+    let t = toks[p.pos]
+    if is_sym(toks, p.pos, "-") {
+        bump(toks, &p)
+        if is_min_lit(toks, p.pos) {
+            bump(toks, &p)
+            var n = mk("int", "", t.line, t.col, none())
+            n.num = -9223372036854775808
+            let k = add(&p, n)
+            return k
+        }
+        let e = unary(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = add(&p, mk("neg", "", t.line, t.col, [e]))
+        return k
+    }
+    if is_sym(toks, p.pos, "!") {
+        bump(toks, &p)
+        let e = unary(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = add(&p, mk("not", "", t.line, t.col, [e]))
+        return k
+    }
+    let k = postfix(toks, &p)
+    return k
+}
+
+fn postfix(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 2
+{
+    let start = p.pos
+    var e = primary(toks, &p)
+    if p.failed {
+        return -1
+    }
+    while is_sym(toks, p.pos, "[") || is_sym(toks, p.pos, ".")
+        invariant good(toks, p) && !p.failed && start < p.pos
+        decreases len(toks) - p.pos
+    {
+        let t = toks[p.pos]
+        if is_sym(toks, p.pos, "[") {
+            bump(toks, &p)
+            let idx = expr(toks, &p)
+            if p.failed {
+                return -1
+            }
+            expect(toks, &p, "]", "`]`")
+            if p.failed {
+                return -1
+            }
+            e = add(&p, mk("index", "", t.line, t.col, [e, idx]))
+        } else {
+            bump(toks, &p)
+            let f = ident(toks, &p, "field name")
+            if p.failed {
+                return -1
+            }
+            e = add(&p, mk("field", f, t.line, t.col, [e]))
+        }
+    }
+    return e
+}
+
+fn pattern(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+{
+    let t = toks[p.pos]
+    let n = qident(toks, &p, "pattern")
+    if p.failed {
+        return -1
+    }
+    if n == "_" {
+        let k = add(&p, mk("wild", "_", t.line, t.col, none()))
+        return k
+    }
+    var binds = none()
+    let open = eat(toks, &p, "(")
+    if open {
+        if !is_sym(toks, p.pos, ")") {
+            let start = p.pos
+            var more = true
+            while more
+                invariant good(toks, p) && !p.failed && start <= p.pos
+                decreases len(toks) - p.pos
+            {
+                let bt = toks[p.pos]
+                let b = ident(toks, &p, "binding name")
+                if p.failed {
+                    return -1
+                }
+                let bk = add(&p, mk("bind", b, bt.line, bt.col, none()))
+                binds = push(binds, bk)
+                more = eat(toks, &p, ",")
+            }
+        }
+        expect(toks, &p, ")", "`)`")
+        if p.failed {
+            return -1
+        }
+    }
+    let k = add(&p, mk("pat", n, t.line, t.col, binds))
+    return k
+}
+
+// Arguments of a call after `(`, up to and including `)`.
+fn call_args(toks: [lex.Token], inout p: P) -> [Int]
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 15
+{
+    var args = none()
+    let start = p.pos
+    if !is_sym(toks, p.pos, ")") {
+        var more = true
+        while more
+            invariant good(toks, p) && !p.failed && start <= p.pos
+            decreases len(toks) - p.pos
+        {
+            let t = toks[p.pos]
+            if is_sym(toks, p.pos, "&") {
+                bump(toks, &p)
+                let v = ident(toks, &p, "variable name after `&`")
+                if p.failed {
+                    return args
+                }
+                let k = add(&p, mk("inout", v, t.line, t.col, none()))
+                args = push(args, k)
+            } else {
+                let a = expr(toks, &p)
+                if p.failed {
+                    return args
+                }
+                args = push(args, a)
+            }
+            more = eat(toks, &p, ",")
+        }
+    }
+    expect(toks, &p, ")", "`)`")
+    return args
+}
+
+fn is_upper_start(s: Str) -> Bool {
+    return len(s) > 0 && 'A' <= s[0] && s[0] <= 'Z'
+}
+
+fn primary(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 1
+{
+    let t = toks[p.pos]
+    match t.tok {
+        lex.IntLit(v) => {
+            bump(toks, &p)
+            if v == -9223372036854775808 {
+                fail_at(&p, "K0102", t.line, t.col, "integer literal does not fit in Int (64-bit)")
+                return -1
+            }
+            var n = mk("int", "", t.line, t.col, none())
+            n.num = v
+            let k = add(&p, n)
+            return k
+        }
+        lex.StrLit(s) => {
+            bump(toks, &p)
+            let k = add(&p, mk("str", s, t.line, t.col, none()))
+            return k
+        }
+        lex.Ident(_) => {
+            let k = name_expr(toks, &p)
+            return k
+        }
+        lex.Eof => {
+            fail(toks, &p, "expected an expression, found end of file")
+            return -1
+        }
+        lex.Sym(w) => {
+            if w == "true" || w == "false" {
+                bump(toks, &p)
+                let k = add(&p, mk("bool", w, t.line, t.col, none()))
+                return k
+            }
+            if w == "(" {
+                bump(toks, &p)
+                let e = expr(toks, &p)
+                if p.failed {
+                    return -1
+                }
+                expect(toks, &p, ")", "`)`")
+                return e
+            }
+            if w == "[" {
+                bump(toks, &p)
+                var elems = none()
+                if !is_sym(toks, p.pos, "]") {
+                    let start = p.pos
+                    var more = true
+                    while more
+                        invariant good(toks, p) && !p.failed && start <= p.pos
+                        decreases len(toks) - p.pos
+                    {
+                        let e = expr(toks, &p)
+                        if p.failed {
+                            return -1
+                        }
+                        elems = push(elems, e)
+                        more = eat(toks, &p, ",")
+                    }
+                }
+                expect(toks, &p, "]", "`]`")
+                if p.failed {
+                    return -1
+                }
+                let k = add(&p, mk("array", "", t.line, t.col, elems))
+                return k
+            }
+            if w == "match" {
+                bump(toks, &p)
+                let k = match_expr(toks, &p, t)
+                return k
+            }
+            if w == "forall" || w == "exists" {
+                bump(toks, &p)
+                let v = ident(toks, &p, "bound variable")
+                if p.failed {
+                    return -1
+                }
+                expect(toks, &p, "in", "`in`")
+                if p.failed {
+                    return -1
+                }
+                let lo = add_expr(toks, &p)
+                if p.failed {
+                    return -1
+                }
+                expect(toks, &p, "..", "`..`")
+                if p.failed {
+                    return -1
+                }
+                let hi = add_expr(toks, &p)
+                if p.failed {
+                    return -1
+                }
+                expect(toks, &p, ":", "`:`")
+                if p.failed {
+                    return -1
+                }
+                let body = expr(toks, &p)
+                if p.failed {
+                    return -1
+                }
+                let k = add(&p, mk(w, v, t.line, t.col, [lo, hi, body]))
+                return k
+            }
+            fail(toks, &p, "expected an expression, found `" + w + "`")
+            return -1
+        }
+    }
+}
+
+// After `match`: the scrutinee and the arms.
+fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    decreases (len(toks) - p.pos) * 16 + 11
+{
+    let scrut = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    var kids = [scrut]
+    let start = p.pos
+    var more = true
+    while more && !is_sym(toks, p.pos, "}")
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let pat = pattern(toks, &p)
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, "=>", "`=>`")
+        if p.failed {
+            return -1
+        }
+        let body = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let arm = add(&p, mk("arm", "", t.line, t.col, [pat, body]))
+        kids = push(kids, arm)
+        more = eat(toks, &p, ",")
+    }
+    expect(toks, &p, "}", "`}`")
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("match", "", t.line, t.col, kids))
+    return k
+}
+
+// A name: variable, call, or struct literal.
+fn name_expr(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 16 + 0
+{
+    let t = toks[p.pos]
+    let name = qident(toks, &p, "name")
+    if p.failed {
+        return -1
+    }
+    if is_sym(toks, p.pos, "(") {
+        bump(toks, &p)
+        let args = call_args(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = add(&p, mk("call", name, t.line, t.col, args))
+        return k
+    }
+    let last = last_part(name, '.', false)
+    let lit = is_sym(toks, p.pos, "{") && is_upper_start(last)
+        && (sym_ahead(toks, p.pos, 1, "}") || (ident_at(toks, ahead(toks, p.pos, 1)) != "" && sym_ahead(toks, p.pos, 2, ":")))
+    if !lit {
+        let k = add(&p, mk("var", name, t.line, t.col, none()))
+        return k
+    }
+    bump(toks, &p)
+    var fields = none()
+    let start = p.pos
+    var more = true
+    while more && !is_sym(toks, p.pos, "}")
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let ft = toks[p.pos]
+        let f = ident(toks, &p, "field name")
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, ":", "`:`")
+        if p.failed {
+            return -1
+        }
+        let v = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let fk = add(&p, mk("finit", f, ft.line, ft.col, [v]))
+        fields = push(fields, fk)
+        more = eat(toks, &p, ",")
+    }
+    expect(toks, &p, "}", "`}`")
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("lit", name, t.line, t.col, fields))
+    return k
+}
+
+// ---- statements
+
+fn stmt_node(inout p: P, kind: Str, text: Str, aux: Str, line: Int, col: Int, kids: [Int]) -> Int
+    ensures p.pos == old(p).pos && p.failed == old(p).failed
+{
+    var n = mk(kind, text, line, col, kids)
+    n.aux = aux
+    let k = add(&p, n)
+    return k
+}
+
+fn block(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 4 + 0
+{
+    let t = toks[p.pos]
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    let start = p.pos
+    var stmts = none()
+    while !is_sym(toks, p.pos, "}")
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        if is_eof(toks, p.pos) {
+            fail(toks, &p, "unexpected end of file, expected `}`")
+            return -1
+        }
+        let s = stmt(toks, &p)
+        if p.failed {
+            return -1
+        }
+        var i = 0
+        while i < len(p.pre)
+            invariant 0 <= i && i <= len(p.pre)
+            decreases len(p.pre) - i
+        {
+            stmts = push(stmts, p.pre[i])
+            i = i + 1
+        }
+        p.pre = none()
+        stmts = push(stmts, s)
+    }
+    bump(toks, &p)
+    let k = add(&p, mk("block", "", t.line, t.col, stmts))
+    return k
+}
+
+// Is the upcoming `name[ ... ]` followed by `=`?
+fn index_assign_ahead(toks: [lex.Token], pos: Int) -> Bool
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+{
+    var depth = 0
+    var i = pos + 1
+    while i < len(toks)
+        invariant pos + 1 <= i && i <= len(toks) && -i <= depth && depth <= i
+        decreases len(toks) - i
+    {
+        if is_sym(toks, i, "[") {
+            depth = depth + 1
+        } else if is_sym(toks, i, "]") {
+            depth = depth - 1
+            if depth == 0 {
+                return is_sym(toks, i + 1, "=")
+            }
+        } else if is_eof(toks, i) || is_sym(toks, i, "{") || is_sym(toks, i, "}") {
+            return false
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn if_stmt(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 4 + 1
+{
+    let t = toks[p.pos]
+    expect(toks, &p, "if", "`if`")
+    if p.failed {
+        return -1
+    }
+    let cond = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let then_b = block(toks, &p)
+    if p.failed {
+        return -1
+    }
+    var else_b = -1
+    let has_else = eat(toks, &p, "else")
+    if has_else {
+        if is_sym(toks, p.pos, "if") {
+            let et = toks[p.pos]
+            let k = if_stmt(toks, &p)
+            if p.failed {
+                return -1
+            }
+            else_b = add(&p, mk("block", "", et.line, et.col, [k]))
+        } else {
+            else_b = block(toks, &p)
+            if p.failed {
+                return -1
+            }
+        }
+    } else {
+        else_b = add(&p, mk("block", "", t.line, t.col, none()))
+    }
+    let k = add(&p, mk("if", "", t.line, t.col, [cond, then_b, else_b]))
+    return k
+}
+
+fn stmt(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 4 + 2
+{
+    let t = toks[p.pos]
+    if is_sym(toks, p.pos, "let") || is_sym(toks, p.pos, "var") {
+        let kind = if_var(toks, p.pos)
+        bump(toks, &p)
+        let name = ident(toks, &p, "variable name")
+        if p.failed {
+            return -1
+        }
+        var ty = -1
+        let typed = eat(toks, &p, ":")
+        if typed {
+            ty = type_ref(toks, &p)
+            if p.failed {
+                return -1
+            }
+        }
+        expect(toks, &p, "=", "`=`")
+        if p.failed {
+            return -1
+        }
+        let init = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = stmt_node(&p, kind, name, "", t.line, t.col, [ty, init])
+        return k
+    }
+    if is_sym(toks, p.pos, "if") {
+        let k = if_stmt(toks, &p)
+        return k
+    }
+    if is_sym(toks, p.pos, "while") {
+        let k = while_stmt(toks, &p)
+        return k
+    }
+    if is_sym(toks, p.pos, "match") {
+        let k = match_stmt(toks, &p)
+        return k
+    }
+    if is_sym(toks, p.pos, "return") {
+        bump(toks, &p)
+        if is_sym(toks, p.pos, "}") {
+            let k = stmt_node(&p, "return", "", "", t.line, t.col, [-1])
+            return k
+        }
+        let e = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = stmt_node(&p, "return", "", "", t.line, t.col, [e])
+        return k
+    }
+    if is_sym(toks, p.pos, "assert") {
+        bump(toks, &p)
+        let e = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = stmt_node(&p, "assert", "", "", t.line, t.col, [e])
+        return k
+    }
+    let name = ident_at(toks, p.pos)
+    if name != "" && sym_ahead(toks, p.pos, 1, "=") {
+        bump(toks, &p)
+        bump(toks, &p)
+        let v = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = stmt_node(&p, "assign", name, "", t.line, t.col, [v])
+        return k
+    }
+    if name != "" && sym_ahead(toks, p.pos, 1, ".") && ident_at(toks, ahead(toks, p.pos, 2)) != "" && sym_ahead(toks, p.pos, 3, "=") {
+        bump(toks, &p)
+        bump(toks, &p)
+        let field = ident(toks, &p, "field")
+        if p.failed {
+            return -1
+        }
+        bump(toks, &p)
+        let v = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = stmt_node(&p, "assign-field", name, field, t.line, t.col, [v])
+        return k
+    }
+    if name != "" && sym_ahead(toks, p.pos, 1, "[") && index_assign_ahead(toks, p.pos) {
+        bump(toks, &p)
+        bump(toks, &p)
+        let idx = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, "]", "`]`")
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, "=", "`=`")
+        if p.failed {
+            return -1
+        }
+        let v = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = stmt_node(&p, "assign-index", name, "", t.line, t.col, [idx, v])
+        return k
+    }
+    let e = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    if is_sym(toks, p.pos, "=") {
+        bump(toks, &p)
+        let v = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = assign_path(&p, e, v, t.line, t.col)
+        return k
+    }
+    let k = stmt_node(&p, "expr", "", "", t.line, t.col, [e])
+    return k
+}
+
+fn if_var(toks: [lex.Token], pos: Int) -> Str
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+{
+    if is_sym(toks, pos, "var") {
+        return "var"
+    }
+    return "let"
+}
+
+fn while_stmt(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 4 + 1
+{
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let cond = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    var invs = none()
+    var dec = -1
+    let start = p.pos
+    while is_sym(toks, p.pos, "invariant") || is_sym(toks, p.pos, "decreases")
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let is_inv = is_sym(toks, p.pos, "invariant")
+        bump(toks, &p)
+        let e = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        if is_inv {
+            invs = push(invs, e)
+        } else {
+            dec = e
+        }
+    }
+    let inv = add(&p, mk("inv", "", t.line, t.col, invs))
+    let body = block(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("while", "", t.line, t.col, [cond, inv, dec, body]))
+    return k
+}
+
+fn match_stmt(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    decreases (len(toks) - p.pos) * 4 + 1
+{
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let scrut = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    var kids = [scrut]
+    let start = p.pos
+    while !is_sym(toks, p.pos, "}")
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let pat = pattern(toks, &p)
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, "=>", "`=>`")
+        if p.failed {
+            return -1
+        }
+        let body = block(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let arm = add(&p, mk("arm", "", t.line, t.col, [pat, body]))
+        kids = push(kids, arm)
+        let _ = eat(toks, &p, ",")
+    }
+    bump(toks, &p)
+    let k = add(&p, mk("smatch", "", t.line, t.col, kids))
+    return k
+}
+
+// Desugar an assignment to a nested place such as `a.items[i] = v` or
+// `xs[i].balance = v` into single-step assignments through temporaries:
+// read the outer values, update the innermost one, write back outwards.
+fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
+    ensures p.pos == old(p).pos
+{
+    // steps from the target inwards: kind 0 = field (name), 1 = index (node)
+    var kinds = none()
+    var names = array(0, "")
+    var idxs = none()
+    var cur = target
+    var root = ""
+    var fuel = len(p.nodes)
+    let p0 = p.pos
+    while root == ""
+        invariant 0 <= fuel && len(kinds) == len(names) && len(kinds) == len(idxs) && p.pos == p0
+        decreases fuel
+    {
+        let n = node(p, cur)
+        if fuel == 0 {
+            fail_at(&p, "K0110", n.line, n.col, "the left side of `=` must be a variable, a field or an array element")
+            return -1
+        }
+        fuel = fuel - 1
+        if n.kind == "var" && !has_dot(n.text) && n.text != "" {
+            root = n.text
+        } else if n.kind == "field" {
+            kinds = push(kinds, 0)
+            names = push(names, n.text)
+            idxs = push(idxs, -1)
+            cur = kid(n, 0)
+        } else if n.kind == "index" {
+            kinds = push(kinds, 1)
+            names = push(names, "")
+            idxs = push(idxs, kid(n, 1))
+            cur = kid(n, 0)
+        } else {
+            fail_at(&p, "K0110", n.line, n.col, "the left side of `=` must be a variable, a field or an array element")
+            return -1
+        }
+    }
+    let m = len(kinds)
+    if m == 0 {
+        let k = stmt_node(&p, "assign", root, "", line, col, [value])
+        return k
+    }
+    // in source order, every index evaluated once
+    var fk = none()
+    var fname = array(0, "")
+    var fidx = none()
+    var j = m - 1
+    while j >= 0
+        invariant -1 <= j && j < m && len(fk) == len(fname) && len(fk) == len(fidx) && len(fk) == m - 1 - j && p.pos == p0
+        decreases j + 1
+    {
+        var ix = idxs[j]
+        if kinds[j] == 1 {
+            let n = node(p, ix)
+            if n.kind != "int" && n.kind != "var" {
+                let tn = next_temp(&p)
+                let t = "__idx" + to_str(tn)
+                let s = stmt_node(&p, "let", t, "", line, col, [-1, ix])
+                p.pre = push(p.pre, s)
+                ix = add(&p, mk("var", t, line, col, none()))
+            }
+        }
+        fk = push(fk, kinds[j])
+        fname = push(fname, names[j])
+        fidx = push(fidx, ix)
+        j = j - 1
+    }
+    // holders[k] names the value reached after k steps
+    var holders = [root]
+    var h = 0
+    while h < m - 1
+        invariant 0 <= h && h <= m - 1 && len(holders) == h + 1 && p.pos == p0
+        decreases m - 1 - h
+    {
+        let tn = next_temp(&p)
+        let t = "__place" + to_str(tn)
+        let base = add(&p, mk("var", holders[h], line, col, none()))
+        var init = -1
+        if fk[h] == 0 {
+            init = add(&p, mk("field", fname[h], line, col, [base]))
+        } else {
+            init = add(&p, mk("index", "", line, col, [base, fidx[h]]))
+        }
+        let s = stmt_node(&p, "var", t, "", line, col, [-1, init])
+        p.pre = push(p.pre, s)
+        holders = push(holders, t)
+        h = h + 1
+    }
+    // innermost write, then write back outwards; the last one is the statement itself
+    var v = value
+    var k = m - 1
+    while k >= 1
+        invariant 0 <= k && k <= m - 1 && p.pos == p0
+        decreases k
+    {
+        let s = assign_step(&p, holders[k], fk[k], fname[k], fidx[k], v, line, col)
+        p.pre = push(p.pre, s)
+        v = add(&p, mk("var", holders[k], line, col, none()))
+        k = k - 1
+    }
+    let s = assign_step(&p, holders[0], fk[0], fname[0], fidx[0], v, line, col)
+    return s
+}
+
+fn assign_step(inout p: P, holder: Str, kind: Int, field: Str, idx: Int, value: Int, line: Int, col: Int) -> Int
+    ensures p.pos == old(p).pos && p.failed == old(p).failed
+{
+    if kind == 0 {
+        let k = stmt_node(&p, "assign-field", holder, field, line, col, [value])
+        return k
+    }
+    let k = stmt_node(&p, "assign-index", holder, "", line, col, [idx, value])
+    return k
+}
+
+// ---- declarations
+
+fn type_alias(toks: [lex.Token], inout p: P, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+{
+    let t = toks[p.pos]
+    expect(toks, &p, "type", "`type`")
+    if p.failed {
+        return -1
+    }
+    let name = ident(toks, &p, "type name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "=", "`=`")
+    if p.failed {
+        return -1
+    }
+    let base = type_ref(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "where", "`where`")
+    if p.failed {
+        return -1
+    }
+    let pred = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    var n = mk("type", name, t.line, t.col, [base, pred])
+    n.num = public
+    let k = add(&p, n)
+    return k
+}
+
+fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+{
+    let t = toks[p.pos]
+    expect(toks, &p, "struct", "`struct`")
+    if p.failed {
+        return -1
+    }
+    let name = ident(toks, &p, "struct name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    var fields = none()
+    let start = p.pos
+    var more = true
+    while more && !is_sym(toks, p.pos, "}")
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let ft = toks[p.pos]
+        let f = ident(toks, &p, "field name")
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, ":", "`:`")
+        if p.failed {
+            return -1
+        }
+        let ty = type_ref(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let fk = add(&p, mk("fdecl", f, ft.line, ft.col, [ty]))
+        fields = push(fields, fk)
+        more = eat(toks, &p, ",")
+    }
+    expect(toks, &p, "}", "`}`")
+    if p.failed {
+        return -1
+    }
+    var n = mk("struct", name, t.line, t.col, fields)
+    n.num = public
+    let k = add(&p, n)
+    return k
+}
+
+fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+{
+    let t = toks[p.pos]
+    expect(toks, &p, "enum", "`enum`")
+    if p.failed {
+        return -1
+    }
+    let name = ident(toks, &p, "enum name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    var variants = none()
+    let start = p.pos
+    var more = true
+    while more && !is_sym(toks, p.pos, "}")
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let vt = toks[p.pos]
+        let v = ident(toks, &p, "variant name")
+        if p.failed {
+            return -1
+        }
+        var tys = none()
+        let open = eat(toks, &p, "(")
+        if open {
+            if !is_sym(toks, p.pos, ")") {
+                let s2 = p.pos
+                var more2 = true
+                while more2
+                    invariant good(toks, p) && !p.failed && s2 <= p.pos
+                    decreases len(toks) - p.pos
+                {
+                    let ty = type_ref(toks, &p)
+                    if p.failed {
+                        return -1
+                    }
+                    tys = push(tys, ty)
+                    more2 = eat(toks, &p, ",")
+                }
+            }
+            expect(toks, &p, ")", "`)`")
+            if p.failed {
+                return -1
+            }
+        }
+        let vk = add(&p, mk("variant", v, vt.line, vt.col, tys))
+        variants = push(variants, vk)
+        more = eat(toks, &p, ",")
+    }
+    expect(toks, &p, "}", "`}`")
+    if p.failed {
+        return -1
+    }
+    var n = mk("enum", name, t.line, t.col, variants)
+    n.num = public
+    let k = add(&p, n)
+    return k
+}
+
+// `kind` is function, property, spec or extern; p.pos is at `fn` or `property`.
+fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+{
+    let t = toks[p.pos]
+    if is_eof(toks, p.pos) {
+        fail(toks, &p, "expected a declaration")
+        return -1
+    }
+    bump(toks, &p)
+    let name = ident(toks, &p, "function name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "(", "`(`")
+    if p.failed {
+        return -1
+    }
+    var params = none()
+    if !is_sym(toks, p.pos, ")") {
+        let start = p.pos
+        var more = true
+        while more
+            invariant good(toks, p) && !p.failed && start <= p.pos
+            decreases len(toks) - p.pos
+        {
+            let inout_kw = eat(toks, &p, "inout")
+            let pt = toks[p.pos]
+            let pname = ident(toks, &p, "parameter name")
+            if p.failed {
+                return -1
+            }
+            expect(toks, &p, ":", "`:`")
+            if p.failed {
+                return -1
+            }
+            let ty = type_ref(toks, &p)
+            if p.failed {
+                return -1
+            }
+            var pn = mk("param", pname, pt.line, pt.col, [ty])
+            if inout_kw {
+                pn.num = 1
+            }
+            let pk = add(&p, pn)
+            params = push(params, pk)
+            more = eat(toks, &p, ",")
+        }
+    }
+    expect(toks, &p, ")", "`)`")
+    if p.failed {
+        return -1
+    }
+    var ret = -1
+    let arrow = eat(toks, &p, "->")
+    if arrow {
+        ret = type_ref(toks, &p)
+        if p.failed {
+            return -1
+        }
+    } else {
+        ret = add(&p, mk("ty", "()", t.line, t.col, none()))
+    }
+    var reqs = none()
+    var enss = none()
+    var dec = -1
+    let s2 = p.pos
+    while is_sym(toks, p.pos, "requires") || is_sym(toks, p.pos, "ensures") || is_sym(toks, p.pos, "decreases")
+        invariant good(toks, p) && !p.failed && s2 <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let which = contract_word(toks, p.pos)
+        bump(toks, &p)
+        let e = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        if which == 0 {
+            reqs = push(reqs, e)
+        } else if which == 1 {
+            enss = push(enss, e)
+        } else {
+            dec = e
+        }
+    }
+    var body = -1
+    if kind == "extern" {
+        body = add(&p, mk("block", "", t.line, t.col, none()))
+    } else {
+        body = block(toks, &p)
+        if p.failed {
+            return -1
+        }
+    }
+    let pl = add(&p, mk("params", "", t.line, t.col, params))
+    let rl = add(&p, mk("requires", "", t.line, t.col, reqs))
+    let el = add(&p, mk("ensures", "", t.line, t.col, enss))
+    var n = mk("fn", name, t.line, t.col, [pl, ret, rl, el, dec, body])
+    n.aux = kind
+    n.num = public
+    let k = add(&p, n)
+    return k
+}
+
+fn contract_word(toks: [lex.Token], pos: Int) -> Int
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+{
+    if is_sym(toks, pos, "requires") {
+        return 0
+    }
+    if is_sym(toks, pos, "ensures") {
+        return 1
+    }
+    return 2
+}
+
+fn import_decl(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+{
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let alias = ident_at(toks, p.pos)
+    if alias != "" {
+        bump(toks, &p)
+    }
+    let pt = toks[p.pos]
+    match pt.tok {
+        lex.StrLit(path) => {
+            bump(toks, &p)
+            var a = alias
+            if a == "" {
+                a = last_part(path, '/', true)
+            }
+            p.aliases = push(p.aliases, a)
+            var n = mk("import", path, t.line, t.col, none())
+            n.aux = a
+            let k = add(&p, n)
+            return k
+        }
+        _ => {
+            fail(toks, &p, "expected an import path string, found " + describe(pt.tok))
+            return -1
+        }
+    }
+}
+
+fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+{
+    if is_sym(toks, p.pos, "fn") {
+        let k = fn_decl(toks, &p, "function", public)
+        return k
+    }
+    if is_sym(toks, p.pos, "property") {
+        let k = fn_decl(toks, &p, "property", public)
+        return k
+    }
+    if is_sym(toks, p.pos, "spec") || is_sym(toks, p.pos, "extern") {
+        var kind = "spec"
+        if is_sym(toks, p.pos, "extern") {
+            kind = "extern"
+        }
+        bump(toks, &p)
+        if !is_sym(toks, p.pos, "fn") {
+            fail(toks, &p, "expected `fn` after `" + kind + "`")
+            return -1
+        }
+        let k = fn_decl(toks, &p, kind, public)
+        return k
+    }
+    if is_sym(toks, p.pos, "type") {
+        let k = type_alias(toks, &p, public)
+        return k
+    }
+    if is_sym(toks, p.pos, "struct") {
+        let k = struct_decl(toks, &p, public)
+        return k
+    }
+    if is_sym(toks, p.pos, "enum") {
+        let k = enum_decl(toks, &p, public)
+        return k
+    }
+    let found = describe(toks[p.pos].tok)
+    fail(toks, &p, "expected `fn`, `spec fn`, `property`, `type`, `struct` or `enum` at top level, found " + found)
+    return -1
+}
+
+fn program(toks: [lex.Token], inout p: P)
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p)
+{
+    let s0 = p.pos
+    while is_sym(toks, p.pos, "import")
+        invariant good(toks, p) && !p.failed && s0 <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let k = import_decl(toks, &p)
+        if p.failed {
+            return
+        }
+        p.decls = push(p.decls, k)
+    }
+    let s1 = p.pos
+    while !is_eof(toks, p.pos)
+        invariant good(toks, p) && !p.failed && s1 <= p.pos
+        decreases len(toks) - p.pos
+    {
+        var public = 0
+        let is_pub = eat(toks, &p, "pub")
+        if is_pub {
+            public = 1
+            if is_eof(toks, p.pos) {
+                fail(toks, &p, "expected a declaration after `pub`")
+                return
+            }
+        }
+        if is_sym(toks, p.pos, "import") {
+            fail(toks, &p, "imports must come before all declarations")
+            return
+        }
+        let k = decl(toks, &p, public)
+        if p.failed {
+            return
+        }
+        p.decls = push(p.decls, k)
+    }
+}
+
+// Parse a token stream from lex.lex.
+pub fn parse(toks: [lex.Token]) -> ParseResult {
+    var p = P { pos: 0, nodes: array(0, mk("", "", 0, 0, none())), decls: none(), pre: none(), temps: 0,
+        aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "" }
+    if len(toks) == 0 || len(toks) > 4611686018427387904 {
+        return ParseError("K0110", 0, 0, "bad token stream")
+    }
+    if !(toks[len(toks) - 1].tok is lex.Eof) {
+        return ParseError("K0110", 0, 0, "bad token stream")
+    }
+    program(toks, &p)
+    if p.failed {
+        return ParseError(p.ecode, p.eline, p.ecol, p.emsg)
+    }
+    return Parsed(p)
+}
+
+// ---- canonical text form, the same as `kei ast FILE`
+
+fn at(n: Node) -> Str {
+    return "@" + to_str(n.line) + ":" + to_str(n.col)
+}
+
+fn quote(text: Str) -> Str {
+    var o = "\""
+    var i = 0
+    while i < len(text)
+        invariant 0 <= i && i <= len(text)
+        decreases len(text) - i
+    {
+        let b = text[i]
+        if b == '"' || b == '\\' {
+            o = o + from_byte('\\') + from_byte(b)
+        } else if 32 <= b && b <= 126 {
+            o = o + from_byte(b)
+        } else {
+            o = o + "\\x" + from_byte(hex(b / 16)) + from_byte(hex(b % 16))
+        }
+        i = i + 1
+    }
+    return o + "\""
+}
+
+fn hex(d: Int) -> Int
+    requires 0 <= d && d < 16
+    ensures 0 <= result && result <= 255
+{
+    if d < 10 {
+        return '0' + d
+    }
+    return 'a' + d - 10
+}
+
+fn show_ty(p: P, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = node(p, k)
+    if n.kind == "tarr" && fuel > 0 {
+        return "[" + show_ty(p, kid(n, 0), fuel - 1) + "]"
+    }
+    return n.text
+}
+
+// The children from index `from` on, each preceded by a space.
+fn show_kids(p: P, n: Node, from: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel * 2 + 1
+{
+    var o = ""
+    var i = from
+    if i < 0 {
+        i = 0
+    }
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        o = o + " " + show_expr(p, n.kids[i], fuel)
+        i = i + 1
+    }
+    return o
+}
+
+fn show_pat(p: P, k: Int) -> Str {
+    let n = node(p, k)
+    if n.kind == "wild" {
+        return "_"
+    }
+    var o = "(" + n.text
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        o = o + " " + node(p, n.kids[i]).text
+        i = i + 1
+    }
+    return o + ")"
+}
+
+fn show_opt(p: P, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel * 2 + 1
+{
+    if k < 0 {
+        return "_"
+    }
+    return show_expr(p, k, fuel)
+}
+
+pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel * 2
+{
+    let n = node(p, k)
+    if fuel == 0 {
+        return "?"
+    }
+    let f = fuel - 1
+    let a = at(n)
+    let x = kid(n, 0)
+    if n.kind == "int" {
+        return "(int " + to_str(n.num) + " " + a + ")"
+    }
+    if n.kind == "bool" || n.kind == "var" || n.kind == "inout" {
+        return "(" + n.kind + " " + n.text + " " + a + ")"
+    }
+    if n.kind == "str" {
+        return "(str " + quote(n.text) + " " + a + ")"
+    }
+    if n.kind == "neg" || n.kind == "not" {
+        return "(" + n.kind + " " + show_expr(p, x, f) + " " + a + ")"
+    }
+    if n.kind == "bin" {
+        return "(bin " + n.text + " " + show_expr(p, x, f) + " " + show_expr(p, kid(n, 1), f) + " " + a + ")"
+    }
+    if n.kind == "call" {
+        return "(call " + n.text + show_kids(p, n, 0, f) + " " + a + ")"
+    }
+    if n.kind == "forall" || n.kind == "exists" {
+        return "(" + n.kind + " " + n.text + show_kids(p, n, 0, f) + " " + a + ")"
+    }
+    if n.kind == "array" {
+        return "(array" + show_kids(p, n, 0, f) + " " + a + ")"
+    }
+    if n.kind == "index" {
+        return "(index " + show_expr(p, x, f) + " " + show_expr(p, kid(n, 1), f) + " " + a + ")"
+    }
+    if n.kind == "field" {
+        return "(field " + show_expr(p, x, f) + " " + n.text + " " + a + ")"
+    }
+    if n.kind == "is" {
+        return "(is " + show_expr(p, x, f) + " " + n.text + " " + a + ")"
+    }
+    if n.kind == "lit" {
+        var o = "(lit " + n.text
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            let fi = node(p, n.kids[i])
+            o = o + " (" + fi.text + " " + show_expr(p, kid(fi, 0), f) + ")"
+            i = i + 1
+        }
+        return o + " " + a + ")"
+    }
+    if n.kind == "match" {
+        var o = "(match " + show_expr(p, x, f)
+        var i = 1
+        while i < len(n.kids)
+            invariant 1 <= i
+            decreases len(n.kids) - i
+        {
+            let arm = node(p, n.kids[i])
+            o = o + " (arm " + show_pat(p, kid(arm, 0)) + " " + show_expr(p, kid(arm, 1), f) + ")"
+            i = i + 1
+        }
+        return o + " " + a + ")"
+    }
+    return "(? " + n.kind + ")"
+}
+
+fn pad(ind: Int) -> Str
+    requires 0 <= ind
+{
+    var o = ""
+    var i = 0
+    while i < ind
+        invariant 0 <= i && i <= ind
+        decreases ind - i
+    {
+        o = o + "  "
+        i = i + 1
+    }
+    return o
+}
+
+fn show_block(p: P, k: Int, ind: Int, fuel: Int) -> Str
+    requires fuel >= 0 && 0 <= ind && ind + 2 * fuel <= 4611686018427387904
+    decreases fuel * 2 + 1
+{
+    let n = node(p, k)
+    var o = ""
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        o = o + show_stmt(p, n.kids[i], ind, fuel)
+        i = i + 1
+    }
+    return o
+}
+
+fn show_stmt(p: P, k: Int, ind: Int, fuel: Int) -> Str
+    requires fuel >= 0 && 0 <= ind && ind + 2 * fuel <= 4611686018427387904
+    decreases fuel * 2
+{
+    let n = node(p, k)
+    if fuel == 0 {
+        return "?\n"
+    }
+    let f = fuel - 1
+    let sp = pad(ind)
+    let a = at(n)
+    let x = kid(n, 0)
+    if n.kind == "let" || n.kind == "var" {
+        var t = "_"
+        if x >= 0 {
+            t = show_ty(p, x, f)
+        }
+        return sp + "(" + n.kind + " " + n.text + " " + t + " " + show_expr(p, kid(n, 1), f) + " " + a + ")\n"
+    }
+    if n.kind == "assign" {
+        return sp + "(assign " + n.text + " " + show_expr(p, x, f) + " " + a + ")\n"
+    }
+    if n.kind == "assign-index" {
+        return sp + "(assign-index " + n.text + " " + show_expr(p, x, f) + " " + show_expr(p, kid(n, 1), f) + " " + a + ")\n"
+    }
+    if n.kind == "assign-field" {
+        return sp + "(assign-field " + n.text + " " + n.aux + " " + show_expr(p, x, f) + " " + a + ")\n"
+    }
+    if n.kind == "return" {
+        return sp + "(return " + show_opt(p, x, f) + " " + a + ")\n"
+    }
+    if n.kind == "assert" || n.kind == "expr" {
+        return sp + "(" + n.kind + " " + show_expr(p, x, f) + " " + a + ")\n"
+    }
+    if n.kind == "if" {
+        let then_b = show_block(p, kid(n, 1), ind + 1, f)
+        let else_b = show_block(p, kid(n, 2), ind + 1, f)
+        return sp + "(if " + show_expr(p, x, f) + " " + a + "\n" + then_b + sp + "else\n" + else_b + sp + ")\n"
+    }
+    if n.kind == "while" {
+        let inv = node(p, kid(n, 1))
+        let head = sp + "(while " + show_expr(p, x, f) + " (inv" + show_kids(p, inv, 0, f) + ") " + show_opt(p, kid(n, 2), f)
+        return head + " " + a + "\n" + show_block(p, kid(n, 3), ind + 1, f) + sp + ")\n"
+    }
+    if n.kind == "smatch" {
+        var o = sp + "(match " + show_expr(p, x, f) + " " + a + "\n"
+        var i = 1
+        while i < len(n.kids)
+            invariant 1 <= i
+            decreases len(n.kids) - i
+        {
+            let arm = node(p, n.kids[i])
+            o = o + sp + "  (arm " + show_pat(p, kid(arm, 0)) + "\n" + show_block(p, kid(arm, 1), ind + 2, f) + sp + "  )\n"
+            i = i + 1
+        }
+        return o + sp + ")\n"
+    }
+    return sp + "(? " + n.kind + ")\n"
+}
+
+fn public_word(n: Node) -> Str {
+    if n.num == 1 {
+        return "pub"
+    }
+    return "-"
+}
+
+fn show_list(p: P, head: Str, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+{
+    let n = node(p, k)
+    return "(" + head + show_kids(p, n, 0, fuel) + ")"
+}
+
+fn show_decl(p: P, n: Node, fuel: Int) -> Str
+    requires fuel >= 0 && fuel <= 2305843009213693951
+{
+    let a = at(n)
+    let pw = public_word(n)
+    if n.kind == "import" {
+        return "(import " + quote(n.text) + " " + n.aux + " " + a + ")\n"
+    }
+    if n.kind == "type" {
+        return "(type " + pw + " " + n.text + " " + show_ty(p, kid(n, 0), fuel) + " " + show_expr(p, kid(n, 1), fuel) + " " + a + ")\n"
+    }
+    if n.kind == "struct" {
+        var o = "(struct " + pw + " " + n.text + " (fields"
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            let fd = node(p, n.kids[i])
+            o = o + " (" + fd.text + " " + show_ty(p, kid(fd, 0), fuel) + ")"
+            i = i + 1
+        }
+        return o + ") " + a + ")\n"
+    }
+    if n.kind == "enum" {
+        var o = "(enum " + pw + " " + n.text + " (variants"
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            let v = node(p, n.kids[i])
+            o = o + " (" + v.text
+            var j = 0
+            while j < len(v.kids)
+                invariant 0 <= j && j <= len(v.kids)
+                decreases len(v.kids) - j
+            {
+                o = o + " " + show_ty(p, v.kids[j], fuel)
+                j = j + 1
+            }
+            o = o + ")"
+            i = i + 1
+        }
+        return o + ") " + a + ")\n"
+    }
+    // fn
+    let params = node(p, kid(n, 0))
+    var ps = "(params"
+    var i = 0
+    while i < len(params.kids)
+        invariant 0 <= i && i <= len(params.kids)
+        decreases len(params.kids) - i
+    {
+        let pn = node(p, params.kids[i])
+        var io = ""
+        if pn.num == 1 {
+            io = " inout"
+        }
+        ps = ps + " (" + pn.text + " " + show_ty(p, kid(pn, 0), fuel) + io + " " + at(pn) + ")"
+        i = i + 1
+    }
+    ps = ps + ")"
+    let head = "(fn " + pw + " " + n.aux + " " + n.text + " " + ps + " " + show_ty(p, kid(n, 1), fuel) + " "
+    let contracts = show_list(p, "requires", kid(n, 2), fuel) + " " + show_list(p, "ensures", kid(n, 3), fuel)
+    return head + contracts + " " + show_opt(p, kid(n, 4), fuel) + " " + a + "\n" + show_block(p, kid(n, 5), 1, fuel) + ")\n"
+}
+
+// The program in the format of `kei ast FILE`: declarations grouped as
+// imports, types, structs, enums, functions.
+pub fn dump(p: P) -> Str {
+    if len(p.nodes) >= 2305843009213693951 {
+        return ""
+    }
+    let fuel = len(p.nodes) + 1
+    let order = ["import", "type", "struct", "enum", "fn"]
+    var o = ""
+    var g = 0
+    while g < len(order)
+        invariant 0 <= g && g <= len(order)
+        decreases len(order) - g
+    {
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = node(p, p.decls[i])
+            if n.kind == order[g] {
+                o = o + show_decl(p, n, fuel)
+            }
+            i = i + 1
+        }
+        g = g + 1
+    }
+    return o
+}

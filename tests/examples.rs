@@ -243,6 +243,7 @@ fn reference_counting_frees_everything() {
         ("tests/rc/push.kei", "--no-verify"),
         ("tests/rc/inout.kei", ""),
         ("tests/rc/inout.kei", "--no-verify"),
+        ("tests/rc/shared_push.kei", ""),
         ("examples/strings.kei", ""),
         ("examples/ledger.kei", ""),
         ("examples/search.kei", ""),
@@ -271,6 +272,10 @@ fn push_and_append_are_verified_and_correct() {
     let (code, out, err) = kei(&["run", "tests/rc/push.kei"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "[0, 1, 4, 9, 16, 25, 36, 49, 64, 81]\n10\n11\n20001\n19998\na, b, c\n100000\nabab\n");
+    // pushes onto shared buffers copy without inflating the capacity
+    let (code, out, err) = kei(&["run", "tests/rc/shared_push.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "800\n");
 }
 
 #[test]

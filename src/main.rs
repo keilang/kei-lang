@@ -4,6 +4,7 @@
 #![allow(clippy::result_large_err)]
 
 mod ast;
+mod astdump;
 mod codegen;
 mod diag;
 mod lexer;
@@ -88,6 +89,27 @@ fn main() {
                 Ok(t) => print!("{}", lexer::dump(&t)),
                 Err(d) => {
                     println!("error {} {}:{}", d.code, d.line, d.col);
+                    exit(1)
+                }
+            }
+            return;
+        }
+        "ast" => {
+            // Developer tool: the parsed and desugared program (compared with
+            // the self-hosted parser in compiler/).
+            let path = args.get(1).cloned().unwrap_or_default();
+            let src = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+                eprintln!("cannot read {path}: {e}");
+                exit(2)
+            });
+            let toks = lexer::lex(&src, 0).unwrap_or_else(|d| {
+                println!("error {} {}:{}", d.code, d.line, d.col);
+                exit(1)
+            });
+            match parser::Parser::new(toks).program() {
+                Ok(p) => print!("{}", astdump::program(&p)),
+                Err(d) => {
+                    println!("error {} {}:{} {}", d.code, d.line, d.col, d.message);
                     exit(1)
                 }
             }

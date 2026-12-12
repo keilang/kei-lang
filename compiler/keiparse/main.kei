@@ -1,0 +1,43 @@
+// keiparse: print the parsed program, like `kei ast FILE`.
+import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/lex"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 {
+        os.eprint(io, "usage: keiparse FILE\n")
+        os.exit(io, 2)
+        return
+    }
+    match os.read_file(io, argv[0]) {
+        os.Content(src) => {
+            if len(src) > 4611686018427387904 {
+                os.eprint(io, "keiparse: file too large\n")
+                os.exit(io, 2)
+                return
+            }
+            match lex.lex(src) {
+                lex.Tokens(toks) => {
+                    match parse.parse(toks) {
+                        parse.Parsed(p) => {
+                            os.print(io, parse.dump(p))
+                        }
+                        parse.ParseError(code, line, col, msg) => {
+                            os.print(io, "error " + code + " " + to_str(line) + ":" + to_str(col) + " " + msg + "\n")
+                            os.exit(io, 1)
+                        }
+                    }
+                }
+                lex.LexError(code, line, col) => {
+                    os.print(io, "error " + code + " " + to_str(line) + ":" + to_str(col) + "\n")
+                    os.exit(io, 1)
+                }
+            }
+        }
+        os.ReadError(msg) => {
+            os.eprint(io, "keiparse: " + argv[0] + ": " + msg + "\n")
+            os.exit(io, 2)
+        }
+    }
+}

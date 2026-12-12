@@ -74,6 +74,23 @@ pub struct Token {
     pub span: Span,
 }
 
+/// A string literal with `"` and `\` escaped and other non-printable bytes as `\xNN`.
+pub fn quote(s: &str) -> String {
+    let mut e = String::from("\"");
+    for b in s.bytes() {
+        match b {
+            b'"' | b'\\' => {
+                e.push('\\');
+                e.push(b as char)
+            }
+            32..=126 => e.push(b as char),
+            _ => e.push_str(&format!("\\x{b:02x}")),
+        }
+    }
+    e.push('"');
+    e
+}
+
 /// One token per line, `line:col kind`, for comparing lexers (`kei tokens`).
 pub fn dump(toks: &[Token]) -> String {
     let mut o = String::new();
@@ -81,21 +98,7 @@ pub fn dump(toks: &[Token]) -> String {
         let k = match &t.tok {
             Tok::Ident(s) => format!("ident {s}"),
             Tok::Int(v) => format!("int {v}"),
-            Tok::Str(s) => {
-                let mut e = String::from("str \"");
-                for b in s.bytes() {
-                    match b {
-                        b'"' | b'\\' => {
-                            e.push('\\');
-                            e.push(b as char)
-                        }
-                        32..=126 => e.push(b as char),
-                        _ => e.push_str(&format!("\\x{b:02x}")),
-                    }
-                }
-                e.push('"');
-                e
-            }
+            Tok::Str(s) => format!("str {}", quote(s)),
             Tok::Eof => "eof".into(),
             other => format!("sym {}", crate::parser::tok_text(other)),
         };

@@ -1,0 +1,22 @@
+// Pushing onto a shared buffer copies it; the copy's capacity must follow
+// the length, not keep doubling (regression: 64 shared pushes used to abort).
+struct S { xs: [Int], s: Str }
+
+fn main(io: Io) {
+    var xs = array(0, 0)
+    var p = S { xs: array(0, 0), s: "" }
+    var i = 0
+    while i < 200
+        invariant 0 <= i && i <= 200 && len(xs) == i && len(p.xs) == i && len(p.s) == 2 * i
+        decreases 200 - i
+    {
+        let keep = xs
+        let q = p
+        xs = push(xs, i)
+        p.xs = push(p.xs, i)
+        p.s = p.s + "ab"
+        assert len(keep) == i && len(q.xs) == i
+        i = i + 1
+    }
+    println(io, len(xs) + len(p.xs) + len(p.s))
+}

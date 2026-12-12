@@ -114,7 +114,8 @@ static void kei_release(kei_arr *a, void (*release_elem)(void *)) {
 static void kei_push(kei_arr **pa, const void *elem, void (*share_elem)(void *), int line) {
     kei_arr *a = *pa;
     if (a->rc > 1 || a->len == a->cap) {
-        int64_t cap = a->cap < 4 ? 4 : a->cap * 2;
+        /* from the length, not the old capacity: copies of shared buffers must not keep doubling */
+        int64_t cap = a->len < 4 ? 4 : a->len * 2;
         if (cap < a->len + 1) cap = a->len + 1;
         if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_fail("array too large", line);
         if (a->rc > 1) {
@@ -172,7 +173,7 @@ static void kei_str_append(kei_arr **ps, kei_arr *t, int line) {
     if (a->len > INT64_MAX / 4 - t->len) kei_fail("string length overflow", line);
     int64_t need = a->len + t->len;
     if (a->rc > 1 || need > a->cap) {
-        int64_t cap = a->cap * 2 > need ? a->cap * 2 : need;
+        int64_t cap = a->len * 2 > need ? a->len * 2 : need;
         if (cap < 16) cap = 16;
         if (a->rc > 1) {
             kei_arr *b = kei_arr_alloc(cap, 1, line);
@@ -738,6 +739,23 @@ impl<'a> Cg<'a> {
         }
     }
 
+    /// `name.field = push(name.field, v)` or `name.field = name.field + t`.
+    fn field_append(&self, name: &str, field: &str, value: &Expr) -> Option<(&'static str, Expr, TypeRef)> {
+        let is_self = |e: &Expr| match &e.kind {
+            ExprKind::Field(b, f) => f == field && matches!(&b.kind, ExprKind::Var(n) if n == name),
+            _ => false,
+        };
+        let ft = match self.prog.base(&self.lookup(name)) {
+            TypeRef::Named(sn) => self.prog.find_struct(&sn)?.fields.iter().find(|(k, _)| k == field)?.1.clone(),
+            _ => return None,
+        };
+        match &value.kind {
+            ExprKind::Call(f, args) if f == "push" && args.len() == 2 && is_self(&args[0]) => Some(("push", args[1].clone(), ft)),
+            ExprKind::Binary(BinOp::Add, a, b) if is_self(a) && self.prog.base(&ft) == TypeRef::Str => Some(("append", (**b).clone(), ft)),
+            _ => None,
+        }
+    }
+
     fn line(&mut self, indent: usize, s: &str) {
         for _ in 0..indent {
             self.out.push_str("    ");
@@ -856,6 +874,32 @@ impl<'a> Cg<'a> {
                     self.line(ind + 1, &r);
                 }
                 self.line(ind + 1, &format!("{place} = {tv}; }}"));
+            }
+            StmtKind::AssignField { name, field, value } if self.field_append(name, field, value).is_some() => {
+                // `p.xs = push(p.xs, v)` and `p.s = p.s + t` update the field's buffer in place
+                let (kind, arg, ft) = self.field_append(name, field, value).unwrap();
+                let place = format!("v_{name}.{field}");
+                if kind == "push" {
+                    let elem = match self.prog.base(&ft) {
+                        TypeRef::Array(e) => *e,
+                        _ => TypeRef::Int,
+                    };
+                    let (v, _) = self.owned(&arg, false);
+                    let tv = self.fresh("k_v");
+                    let se = if self.prog.has_rc(&elem) { format!("kse_{}", tid(self.prog, &elem)) } else { "0".into() };
+                    let chk = match self.refinement_check(&elem) {
+                        Some(f) if self.mode == Mode::Checked => {
+                            format!("if (!{f}({tv})) kei_fail(\"pushed element satisfies its type\", {line}); ")
+                        }
+                        _ => String::new(),
+                    };
+                    let s = format!("{{ {} {tv} = {v}; {chk}kei_push(&{place}, &{tv}, {se}, {line}); }}", cty(self.prog, &elem));
+                    self.emit(ind, &s);
+                } else {
+                    let (v, _) = self.borrow(&arg, false);
+                    self.emit(ind, &format!("kei_str_append(&{place}, {v}, {line});"));
+                }
+                self.type_checks(ind, &ft, &place, &format!("field `{field}` satisfies its type"), line);
             }
             StmtKind::AssignField { name, field, value } => {
                 let (v, _) = self.owned(value, false);
