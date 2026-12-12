@@ -276,7 +276,12 @@ fn c_str(s: &str) -> String {
 }
 
 fn is_place(e: &Expr) -> bool {
-    matches!(e.kind, ExprKind::Var(_) | ExprKind::Field(..) | ExprKind::Index(..))
+    match &e.kind {
+        ExprKind::Var(_) | ExprKind::Field(..) | ExprKind::Index(..) => true,
+        // `old(p)` names the saved entry value of an `inout` parameter
+        ExprKind::Call(n, _) => n == "old",
+        _ => false,
+    }
 }
 
 /// Struct and enum declarations in dependency order (by-value fields first).
@@ -368,7 +373,7 @@ impl<'a> Cg<'a> {
     /// that it is released once the statement is done.
     fn borrow(&mut self, e: &Expr, spec: bool) -> (String, TypeRef) {
         let (c, t) = self.expr(e, spec);
-        if self.no_hoist > 0 || is_place(e) || !self.prog.has_rc(&t) || matches!(e.kind, ExprKind::Var(_)) {
+        if self.no_hoist > 0 || is_place(e) || !self.prog.has_rc(&t) || matches!(e.kind, ExprKind::Var(_) | ExprKind::Inout(_)) {
             return (c, t);
         }
         let name = self.fresh("k_t");
@@ -620,6 +625,7 @@ impl<'a> Cg<'a> {
                 (s, out_ty)
             }
             ExprKind::Call(name, args) => self.call(e, name, args, spec),
+            ExprKind::Inout(n) => (format!("(&v_{n})"), self.lookup(n)),
         }
     }
 
@@ -640,6 +646,13 @@ impl<'a> Cg<'a> {
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], spec: bool) -> (String, TypeRef) {
         let line = e.span.line;
         match name {
+            // only compiled in checked-mode postconditions
+            "old" => {
+                let (_, t) = self.expr(&args[0], spec);
+                if let ExprKind::Var(p) = &args[0].kind {
+                    return (format!("k_old_{p}"), t);
+                }
+            }
             "println" => {
                 if let ExprKind::Str(s) = &args[1].kind {
                     return (format!("puts({})", c_str(s)), TypeRef::Unit);
@@ -955,6 +968,7 @@ impl<'a> Cg<'a> {
                 match v {
                     None => {
                         self.release_list(ind, &all);
+                        self.inout_writeback(f, ind);
                         self.line(ind, "return;");
                     }
                     Some(e) => {
@@ -963,6 +977,7 @@ impl<'a> Cg<'a> {
                         let decl = format!("{} {r} = {x};", cty(self.prog, &t));
                         self.emit(ind, &decl);
                         self.release_list(ind, &all);
+                        self.inout_writeback(f, ind);
                         self.line(ind, &format!("return {r};"));
                     }
                 }
@@ -984,11 +999,48 @@ impl<'a> Cg<'a> {
         if f.params.is_empty() {
             return "void".into();
         }
-        f.params.iter().map(|p| format!("{} v_{}", cty(self.prog, &p.ty), p.name)).collect::<Vec<_>>().join(", ")
+        f.params
+            .iter()
+            .map(|p| {
+                if p.inout {
+                    format!("{} *pp_{}", cty(self.prog, &p.ty), p.name)
+                } else {
+                    format!("{} v_{}", cty(self.prog, &p.ty), p.name)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     fn args_c(f: &FnDecl) -> String {
-        f.params.iter().map(|p| format!("v_{}", p.name)).collect::<Vec<_>>().join(", ")
+        f.params.iter().map(|p| if p.inout { format!("pp_{}", p.name) } else { format!("v_{}", p.name) }).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Precondition arguments: `inout` parameters are read through their pointer.
+    fn pre_args_c(f: &FnDecl) -> String {
+        f.params.iter().map(|p| if p.inout { format!("*pp_{}", p.name) } else { format!("v_{}", p.name) }).collect::<Vec<_>>().join(", ")
+    }
+
+    /// `inout` parameters are worked on in a local and written back on exit.
+    fn inout_entry(&mut self, f: &FnDecl) {
+        for p in f.params.iter().filter(|p| p.inout) {
+            let s = format!("{} v_{n} = *pp_{n};", cty(self.prog, &p.ty), n = p.name);
+            self.line(1, &s);
+        }
+    }
+
+    fn inout_writeback(&mut self, f: &FnDecl, indent: usize) {
+        for p in f.params.iter().filter(|p| p.inout) {
+            self.line(indent, &format!("*pp_{n} = v_{n};", n = p.name));
+        }
+    }
+
+    /// Value-parameter list of the checked-mode precondition function.
+    fn pre_params_c(&self, f: &FnDecl) -> String {
+        if f.params.is_empty() {
+            return "void".into();
+        }
+        f.params.iter().map(|p| format!("{} v_{}", cty(self.prog, &p.ty), p.name)).collect::<Vec<_>>().join(", ")
     }
 
     fn include_fn(&self, f: &FnDecl) -> bool {
@@ -1145,18 +1197,27 @@ impl<'a> Cg<'a> {
             self.no_hoist -= 1;
             self.vars.pop();
             let body = if conds.is_empty() { "true".to_string() } else { conds.join(" && ") };
-            let s = format!("static bool k_{}__pre({params}) {{ return {body}; }}\n", f.name);
+            let s = format!("static bool k_{}__pre({}) {{ return {body}; }}\n", f.name, self.pre_params_c(f));
             self.out.push_str(&s);
             let s = format!("static {ret} k_{}__body({params}) {{\n", f.name);
             self.out.push_str(&s);
+            self.inout_entry(f);
             self.vars.push(sc.clone());
             self.stmts(f, &f.body, 1);
             self.vars.pop();
+            self.inout_writeback(f, 1);
             self.out.push_str("}\n");
             let s = format!("static {ret} k_{}({params}) {{\n", f.name);
             self.out.push_str(&s);
-            let pre = format!("k_{}__pre({})", f.name, Self::args_c(f));
+            let pre = format!("k_{}__pre({})", f.name, Self::pre_args_c(f));
             self.check(1, &pre, &format!("precondition of `{}`", f.name), f.span.line);
+            let mut olds = Vec::new();
+            for p in f.params.iter().filter(|p| p.inout) {
+                let o = format!("k_old_{}", p.name);
+                let d = format!("{} {o} = {};", cty(self.prog, &p.ty), self.share(format!("*pp_{}", p.name), &p.ty));
+                self.line(1, &d);
+                olds.push((o, p.ty.clone()));
+            }
             let call = format!("k_{}__body({})", f.name, Self::args_c(f));
             let mut sc2 = sc;
             sc2.insert("result".into(), f.ret.clone());
@@ -1167,10 +1228,15 @@ impl<'a> Cg<'a> {
                 self.line(1, &format!("{ret} k_result = {call};"));
                 self.type_checks(1, &f.ret, "k_result", "return value satisfies its type", f.span.line);
             }
+            for p in f.params.iter().filter(|p| p.inout) {
+                let s = format!("{} v_{n} = *pp_{n}; (void)v_{n};", cty(self.prog, &p.ty), n = p.name);
+                self.line(1, &s);
+            }
             for en in &f.ensures {
                 let c = self.expr(en, true).0;
                 self.check(1, &c, &format!("postcondition of `{}`", f.name), en.span.line);
             }
+            self.release_list(1, &olds);
             self.vars.pop();
             if f.ret != TypeRef::Unit {
                 self.line(1, "return k_result;");
@@ -1179,9 +1245,11 @@ impl<'a> Cg<'a> {
         } else {
             let s = format!("static {ret} k_{}({params}) {{\n", f.name);
             self.out.push_str(&s);
+            self.inout_entry(f);
             self.vars.push(sc);
             self.stmts(f, &f.body, 1);
             self.vars.pop();
+            self.inout_writeback(f, 1);
             self.out.push_str("}\n\n");
         }
     }
@@ -1238,7 +1306,7 @@ pub fn testable(prog: &Program) -> Vec<&FnDecl> {
         .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern))
         // Imported packages are tested in their own module, not by importers.
         .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
-        .filter(|f| f.params.iter().all(|p| p.ty != TypeRef::Io))
+        .filter(|f| f.params.iter().all(|p| p.ty != TypeRef::Io && !p.inout))
         .collect()
 }
 

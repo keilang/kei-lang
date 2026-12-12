@@ -1,0 +1,65 @@
+struct Counter {
+    n: Int,
+    log: [Int],
+}
+
+fn bump(inout c: Counter, by: Int)
+    requires 0 <= by && by <= 100 && 0 <= c.n && c.n <= 1000000
+    ensures c.n == old(c).n + by
+    ensures len(c.log) == len(old(c).log) + 1
+{
+    c.n = c.n + by
+    c.log = push(c.log, by)
+}
+
+fn swap(inout a: Int, inout b: Int)
+    ensures a == old(b) && b == old(a)
+{
+    let t = a
+    a = b
+    b = t
+}
+
+fn take(inout xs: [Int]) -> Int
+    requires len(xs) > 0
+    ensures result == old(xs)[len(old(xs)) - 1]
+    ensures len(xs) == len(old(xs)) - 1
+{
+    let last = xs[len(xs) - 1]
+    var ys = array(0, 0)
+    var i = 0
+    while i < len(xs) - 1
+        invariant 0 <= i && i <= len(xs) - 1 && len(ys) == i
+        decreases len(xs) - i
+    {
+        ys = push(ys, xs[i])
+        i = i + 1
+    }
+    xs = ys
+    return last
+}
+
+fn main(io: Io) {
+    var c = Counter { n: 0, log: array(0, 0) }
+    var k = 0
+    while k < 10
+        invariant 0 <= k && k <= 10 && c.n == k * 3 && len(c.log) == k
+        decreases 10 - k
+    {
+        bump(&c, 3)
+        k = k + 1
+    }
+    assert c.n == 30
+    println(io, c.n)
+    println(io, c.log)
+    var a = 1
+    var b = 2
+    swap(&a, &b)
+    assert a == 2 && b == 1
+    println(io, a * 10 + b)
+    var xs = [5, 6, 7]
+    let t = take(&xs)
+    assert t == 7
+    println(io, t)
+    println(io, xs)
+}

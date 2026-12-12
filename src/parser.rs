@@ -230,10 +230,11 @@ impl Parser {
         let mut params = Vec::new();
         if *self.peek() != Tok::RParen {
             loop {
+                let inout = self.eat(&Tok::Inout);
                 let (pname, psp) = self.ident("parameter name")?;
                 self.expect(Tok::Colon, "`:`")?;
                 let ty = self.type_ref()?;
-                params.push(Param { name: pname, ty, span: psp });
+                params.push(Param { name: pname, ty, inout, span: psp });
                 if !self.eat(&Tok::Comma) {
                     break;
                 }
@@ -711,7 +712,13 @@ impl Parser {
                     let mut args = Vec::new();
                     if *self.peek() != Tok::RParen {
                         loop {
-                            args.push(self.expr()?);
+                            if *self.peek() == Tok::Amp {
+                                let asp = self.bump().span;
+                                let (v, _) = self.ident("variable name after `&`")?;
+                                args.push(Expr { kind: ExprKind::Inout(v), span: asp });
+                            } else {
+                                args.push(self.expr()?);
+                            }
                             if !self.eat(&Tok::Comma) {
                                 break;
                             }
@@ -784,6 +791,8 @@ pub fn tok_text(t: &Tok) -> &'static str {
         Tok::Match => "match",
         Tok::Spec => "spec",
         Tok::Extern => "extern",
+        Tok::Inout => "inout",
+        Tok::Amp => "&",
         Tok::Is => "is",
         Tok::Pub => "pub",
         Tok::Import => "import",

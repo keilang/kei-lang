@@ -110,6 +110,7 @@ fn ui_errors() {
     ui("tests/ui/spec_in_exec.kei", "K0207");
     ui("tests/ui/recursion_no_decreases.kei", "K0215");
     ui("tests/ui/user_extern.kei", "K0216");
+    ui("tests/ui/inout_alias.kei", "K0217");
 }
 
 #[test]
@@ -240,6 +241,8 @@ fn reference_counting_frees_everything() {
         ("tests/rc/stress.kei", "--no-verify"),
         ("tests/rc/push.kei", ""),
         ("tests/rc/push.kei", "--no-verify"),
+        ("tests/rc/inout.kei", ""),
+        ("tests/rc/inout.kei", "--no-verify"),
         ("examples/strings.kei", ""),
         ("examples/ledger.kei", ""),
         ("examples/search.kei", ""),
@@ -268,4 +271,25 @@ fn push_and_append_are_verified_and_correct() {
     let (code, out, err) = kei(&["run", "tests/rc/push.kei"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "[0, 1, 4, 9, 16, 25, 36, 49, 64, 81]\n10\n11\n20001\n19998\na, b, c\n100000\nabab\n");
+}
+
+#[test]
+fn inout_parameters_are_verified_and_write_back() {
+    let (code, out, err) = kei(&["verify", "tests/rc/inout.kei"]);
+    assert_eq!(code, 0, "{out}{err}");
+    for mode in ["", "--no-verify"] {
+        let mut args = vec!["run", "tests/rc/inout.kei"];
+        if !mode.is_empty() {
+            args.push(mode);
+        }
+        let (code, out, err) = kei(&args);
+        assert_eq!(code, 0, "{mode}: {err}");
+        assert_eq!(out, "30\n[3, 3, 3, 3, 3, 3, 3, 3, 3, 3]\n21\n7\n[5, 6]\n", "{mode}");
+    }
+    // the caller's variable really changes, also inside loops
+    for f in ["tests/sound/inout_changes_caller.kei", "tests/sound/inout_loop_havoc.kei"] {
+        let (code, out, err) = kei(&["verify", f]);
+        assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
+        assert!(err.contains("cannot prove assertion"), "{f}: {err}");
+    }
 }

@@ -19,16 +19,30 @@ struct Ck<'a> {
     scopes: Vec<HashMap<String, (TypeRef, bool)>>,
     result_ty: Option<TypeRef>,
     self_ty: Option<TypeRef>,
+    /// `inout` parameters of the function being checked (for `old(p)`)
+    inout_params: Vec<String>,
+    /// the call being checked sits in a statement position where `&x` is allowed
+    inout_ok: bool,
+    in_ensures: bool,
 }
 
 pub fn check(prog: &Program) -> Vec<Diag> {
-    let mut ck = Ck { prog, diags: Vec::new(), scopes: Vec::new(), result_ty: None, self_ty: None };
+    let mut ck = Ck {
+        prog,
+        diags: Vec::new(),
+        scopes: Vec::new(),
+        result_ty: None,
+        self_ty: None,
+        inout_params: Vec::new(),
+        inout_ok: false,
+        in_ensures: false,
+    };
     ck.run();
     ck.diags
 }
 
 const BUILTIN_TYPES: [&str; 4] = ["Int", "Bool", "Io", "Str"];
-const BUILTIN_FNS: [&str; 7] = ["println", "len", "array", "to_str", "from_byte", "substr", "push"];
+const BUILTIN_FNS: [&str; 8] = ["println", "len", "array", "to_str", "from_byte", "substr", "push", "old"];
 
 impl<'a> Ck<'a> {
     fn err(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
@@ -257,7 +271,10 @@ impl<'a> Ck<'a> {
             } else {
                 self.check_value_type(&p.ty, p.span);
             }
-            if scope.insert(p.name.clone(), (p.ty.clone(), false)).is_some() {
+            if p.inout && (f.kind != FnKind::Function || p.ty == TypeRef::Io || f.name == "main") {
+                self.err("K0217", p.span, "only ordinary functions can take `inout` value parameters");
+            }
+            if scope.insert(p.name.clone(), (p.ty.clone(), p.inout)).is_some() {
                 self.err("K0205", p.span, format!("duplicate parameter `{}`", p.name));
             }
         }
@@ -281,6 +298,7 @@ impl<'a> Ck<'a> {
             );
         }
         self.scopes = vec![scope];
+        self.inout_params = f.params.iter().filter(|p| p.inout).map(|p| p.name.clone()).collect();
         for r in &f.requires {
             self.bool_expr(r, Mode::Spec);
         }
@@ -294,9 +312,11 @@ impl<'a> Ck<'a> {
         if f.ret != TypeRef::Unit {
             self.result_ty = Some(f.ret.clone());
         }
+        self.in_ensures = true;
         for e in &f.ensures {
             self.bool_expr(e, Mode::Spec);
         }
+        self.in_ensures = false;
         self.result_ty = None;
         self.scopes.push(HashMap::new());
         if f.kind == FnKind::Spec {
@@ -321,6 +341,15 @@ impl<'a> Ck<'a> {
             }
         }
         self.scopes.clear();
+        self.inout_params.clear();
+    }
+
+    /// Check an expression in statement position: a direct call may pass `&x`.
+    fn stmt_call(&mut self, e: &Expr) -> Option<TypeRef> {
+        self.inout_ok = matches!(e.kind, ExprKind::Call(..));
+        let t = self.expr(e, Mode::Exec);
+        self.inout_ok = false;
+        t
     }
 
     fn lookup(&self, n: &str) -> Option<(TypeRef, bool)> {
@@ -428,7 +457,7 @@ impl<'a> Ck<'a> {
     fn stmt(&mut self, s: &Stmt, ret: &TypeRef) {
         match &s.kind {
             StmtKind::Let { name, mutable, ty, init } => {
-                let it = self.expr(init, Mode::Exec);
+                let it = self.stmt_call(init);
                 if let Some(t) = ty {
                     self.check_value_type(t, s.span);
                 }
@@ -446,7 +475,12 @@ impl<'a> Ck<'a> {
                 self.declare(name, t, *mutable, s.span);
             }
             StmtKind::Assign { name, value } => {
-                let vt = self.expr(value, Mode::Exec);
+                if let ExprKind::Call(_, args) = &value.kind {
+                    if args.iter().any(|a| matches!(&a.kind, ExprKind::Inout(n) if n == name)) {
+                        self.err("K0217", value.span, format!("`{name}` is both passed as `&{name}` and assigned the result"));
+                    }
+                }
+                let vt = self.stmt_call(value);
                 if let Some(t) = self.assignable(name, s.span) {
                     if let Some(vt) = vt {
                         if !self.compatible(&t, &vt) {
@@ -522,7 +556,7 @@ impl<'a> Ck<'a> {
                 if !matches!(e.kind, ExprKind::Call(..)) {
                     self.err("K0202", e.span, "only calls can be used as statements");
                 }
-                self.expr(e, Mode::Exec);
+                self.stmt_call(e);
             }
         }
     }
@@ -774,11 +808,30 @@ impl<'a> Ck<'a> {
                 out
             }
             ExprKind::Call(name, args) => self.call(e, name, args, mode),
+            ExprKind::Inout(n) => {
+                self.err("K0217", e.span, format!("`&{n}` can only be passed to an `inout` parameter"));
+                None
+            }
         }
     }
 
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], mode: Mode) -> Option<TypeRef> {
+        // `&x` is only valid as a direct argument of a call in statement position
+        let inout_ok = std::mem::replace(&mut self.inout_ok, false);
         match name {
+            "old" => {
+                let p = match args {
+                    [Expr { kind: ExprKind::Var(p), .. }] if self.inout_params.contains(p) => p.clone(),
+                    _ => {
+                        self.err("K0217", e.span, "`old(p)` takes the name of an `inout` parameter");
+                        return None;
+                    }
+                };
+                if !self.in_ensures {
+                    self.err("K0207", e.span, "`old(p)` can only be used in `ensures`");
+                }
+                return self.lookup(&p).map(|x| x.0);
+            }
             "println" => {
                 if mode != Mode::Exec {
                     self.err("K0208", e.span, "`println` cannot be used in specifications");
@@ -908,7 +961,58 @@ impl<'a> Ck<'a> {
         if f.params.len() != args.len() {
             self.err("K0204", e.span, format!("`{name}` expects {} arguments, got {}", f.params.len(), args.len()));
         }
-        for (p, a) in f.params.iter().zip(args) {
+        let has_inout = f.params.iter().any(|p| p.inout);
+        if has_inout && mode != Mode::Exec {
+            self.err("K0208", e.span, format!("`{name}` changes its `inout` arguments and cannot be used in a specification"));
+        }
+        for (i, (p, a)) in f.params.iter().zip(args).enumerate() {
+            if let ExprKind::Inout(n) = &a.kind {
+                if !p.inout {
+                    self.err("K0217", a.span, format!("parameter `{}` of `{name}` is not `inout`; pass `{n}` without `&`", p.name));
+                    continue;
+                }
+                if !inout_ok {
+                    self.diags.push(
+                        Diag::error("K0217", a.span, format!("a call that passes `&{n}` must be a statement of its own"))
+                            .with_hint(format!("write `{name}(&{n}, ...)` or `let r = {name}(&{n}, ...)` on its own line")),
+                    );
+                }
+                match self.lookup(n) {
+                    None => self.err("K0201", a.span, format!("unknown variable `{n}`")),
+                    Some((t, m)) => {
+                        if !m {
+                            self.diags.push(
+                                Diag::error("K0203", a.span, format!("cannot pass immutable `{n}` as `&{n}`"))
+                                    .with_hint(format!("declare it with `var {n} = ...`")),
+                            );
+                        }
+                        if t != p.ty {
+                            self.err(
+                                "K0202",
+                                a.span,
+                                format!("argument `{}`: expected {}, found {}", p.name, type_name(&p.ty), type_name(&t)),
+                            );
+                        }
+                    }
+                }
+                // no other argument may observe the variable while it is being changed
+                for (j, b) in args.iter().enumerate() {
+                    if j != i && mentions(b, n) {
+                        self.err(
+                            "K0217",
+                            b.span,
+                            format!("`{n}` is passed as `&{n}` and cannot appear in another argument of the same call"),
+                        );
+                    }
+                }
+                continue;
+            }
+            if p.inout {
+                self.diags.push(
+                    Diag::error("K0217", a.span, format!("parameter `{}` of `{name}` is `inout`", p.name))
+                        .with_hint("pass a mutable variable as `&name`"),
+                );
+            }
             if let Some(t) = self.expr(a, mode) {
                 if !self.compatible(&p.ty, &t) {
                     self.err("K0202", a.span, format!("argument `{}`: expected {}, found {}", p.name, type_name(&p.ty), type_name(&t)));
@@ -916,6 +1020,20 @@ impl<'a> Ck<'a> {
             }
         }
         Some(f.ret.clone())
+    }
+}
+
+/// Does the expression read variable `n`?
+fn mentions(e: &Expr, n: &str) -> bool {
+    match &e.kind {
+        ExprKind::Var(v) | ExprKind::Inout(v) => v == n,
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => mentions(x, n),
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => mentions(a, n) || mentions(b, n),
+        ExprKind::Quant(_, _, a, b, c) => mentions(a, n) || mentions(b, n) || mentions(c, n),
+        ExprKind::ArrayLit(xs) | ExprKind::Call(_, xs) => xs.iter().any(|x| mentions(x, n)),
+        ExprKind::StructLit(_, fs) => fs.iter().any(|(_, x)| mentions(x, n)),
+        ExprKind::Match(s, arms) => mentions(s, n) || arms.iter().any(|(_, x)| mentions(x, n)),
+        _ => false,
     }
 }
 

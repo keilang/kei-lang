@@ -72,7 +72,7 @@ fn is_digit(c: Int) -> Bool {
 fn is_keyword(w: Str) -> Bool {
     let kws = ["fn", "let", "var", "if", "else", "while", "return", "requires", "ensures", "invariant", "decreases", "assert",
         "true", "false", "forall", "exists", "in", "type", "where", "property", "struct", "enum", "match", "spec", "is",
-        "pub", "import", "extern"]
+        "pub", "import", "extern", "inout"]
     var k = 0
     while k < len(kws)
         invariant 0 <= k && k <= len(kws)
@@ -104,7 +104,7 @@ fn symbol_len(s: Str, i: Int) -> Int
     if (c == '<' && d == '=') || (c == '>' && d == '=') || (c == '&' && d == '&') || (c == '|' && d == '|') || (c == '.' && d == '.') {
         return 2
     }
-    let singles = ".[](){},:=<>+-*/%!"
+    let singles = ".[](){},:=<>+-*/%!&"
     var k = 0
     while k < len(singles)
         invariant 0 <= k && k <= len(singles)

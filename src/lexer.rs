@@ -7,6 +7,7 @@ pub enum Tok {
     Str(String),
     // keywords
     Extern,
+    Inout,
     Fn,
     Let,
     Var,
@@ -63,6 +64,7 @@ pub enum Tok {
     LBracket,
     RBracket,
     FatArrow,
+    Amp,
     Eof,
 }
 
@@ -167,6 +169,7 @@ pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
                 "pub" => Tok::Pub,
                 "import" => Tok::Import,
                 "extern" => Tok::Extern,
+                "inout" => Tok::Inout,
                 _ => Tok::Ident(s),
             };
             out.push(Token { tok, span });
@@ -279,6 +282,7 @@ pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
             ('/', _, _) => (Tok::Slash, 1),
             ('%', _, _) => (Tok::Percent, 1),
             ('!', _, _) => (Tok::Bang, 1),
+            ('&', _, _) => (Tok::Amp, 1),
             _ => return Err(Diag::error("K0101", span, format!("unexpected character '{c}'"))),
         };
         for _ in 0..n {

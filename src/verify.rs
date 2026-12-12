@@ -156,6 +156,8 @@ struct Gen<'a> {
     groups: std::collections::HashMap<String, usize>,
     /// group and termination measure of the function being verified
     cur_measure: Option<(usize, String)>,
+    /// new values of `&x` arguments, applied once the statement is evaluated
+    pending: Vec<(String, String)>,
 }
 
 impl<'a> Gen<'a> {
@@ -169,6 +171,7 @@ impl<'a> Gen<'a> {
             in_assert: false,
             groups: crate::ast::recursion_groups(prog),
             cur_measure: None,
+            pending: Vec::new(),
         }
     }
 
@@ -459,6 +462,8 @@ impl<'a> Gen<'a> {
                 (t, out_ty)
             }
             ExprKind::Call(name, args) => self.call(e, name, args, env, assume, spec),
+            // the value the callee starts from; the update is applied by the statement
+            ExprKind::Inout(n) => env.get(n).cloned().unwrap_or(("0".into(), TypeRef::Int)),
         }
     }
 
@@ -495,6 +500,14 @@ impl<'a> Gen<'a> {
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], env: &Env, assume: &mut Vec<String>, spec: bool) -> (String, TypeRef) {
         let targs: Vec<(String, TypeRef)> = args.iter().map(|a| self.eval(a, env, assume, spec)).collect();
         match name {
+            "old" => {
+                if let ExprKind::Var(p) = &args[0].kind {
+                    if let Some(x) = env.get(&old_key(p)) {
+                        return x.clone();
+                    }
+                }
+                return targs[0].clone();
+            }
             "println" => return ("0".into(), TypeRef::Unit),
             "len" if self.prog.base(&targs[0].1) == TypeRef::Str => return (format!("(ln_Str {})", targs[0].0), TypeRef::Int),
             "push" => {
@@ -625,13 +638,28 @@ impl<'a> Gen<'a> {
                 }
             }
         }
-        if f.ret == TypeRef::Unit {
-            return ("0".into(), TypeRef::Unit);
+        // `inout` arguments: the callee leaves an unknown value of the
+        // parameter's type, described only by the postcondition.
+        for (p, a) in f.params.iter().zip(args) {
+            if let (true, ExprKind::Inout(x)) = (p.inout, &a.kind) {
+                let entry = cenv.get(&p.name).cloned().unwrap();
+                let c = self.fresh_const(x, &p.ty);
+                let facts = self.type_facts(&p.ty, &c);
+                assume.extend(facts);
+                cenv.insert(old_key(&p.name), entry);
+                cenv.insert(p.name.clone(), (c.clone(), p.ty.clone()));
+                self.pending.push((x.clone(), c));
+            }
         }
-        let r = self.fresh_const(&format!("{name}_result"), &f.ret);
-        let facts = self.type_facts(&f.ret, &r);
-        assume.extend(facts);
-        cenv.insert("result".into(), (r.clone(), f.ret.clone()));
+        let r = if f.ret == TypeRef::Unit {
+            "0".to_string()
+        } else {
+            let r = self.fresh_const(&format!("{name}_result"), &f.ret);
+            let facts = self.type_facts(&f.ret, &r);
+            assume.extend(facts);
+            cenv.insert("result".into(), (r.clone(), f.ret.clone()));
+            r
+        };
         // In specifications the precondition was not checked, so the
         // postcondition is only assumed where the precondition holds.
         let pre = if spec && !f.requires.is_empty() {
@@ -651,6 +679,9 @@ impl<'a> Gen<'a> {
                 None => assume.push(fact),
             }
         }
+        if f.ret == TypeRef::Unit {
+            return (r, TypeRef::Unit);
+        }
         // a call to an expression function also yields its definition
         if let Some(body) = f.expr_body().filter(|_| !recursive) {
             let mut scratch = Vec::new();
@@ -659,6 +690,14 @@ impl<'a> Gen<'a> {
             assume.push(format!("(= {r} {t})"));
         }
         (r, f.ret.clone())
+    }
+
+    fn apply_pending(&mut self, st: &mut State) {
+        for (x, c) in std::mem::take(&mut self.pending) {
+            if let Some(slot) = st.env.get_mut(&x) {
+                slot.0 = c;
+            }
+        }
     }
 
     fn bind(&mut self, st: &mut State, name: &str, ty: &TypeRef, term: String) {
@@ -706,7 +745,7 @@ impl<'a> Gen<'a> {
         let mut locals: Vec<(String, String, TypeRef)> = st
             .env
             .iter()
-            .filter(|(k, _)| !f.params.iter().any(|p| &p.name == *k))
+            .filter(|(k, _)| !f.params.iter().any(|p| &p.name == *k) && !k.starts_with('\''))
             .map(|(k, (c, t))| (k.clone(), c.clone(), t.clone()))
             .collect();
         locals.sort();
@@ -720,6 +759,7 @@ impl<'a> Gen<'a> {
             StmtKind::Let { name, ty, init, .. } => {
                 let env = st.env.clone();
                 let (t, ity) = self.eval(init, &env, &mut st.assume, false);
+                self.apply_pending(&mut st);
                 let ty = ty.clone().unwrap_or(ity);
                 self.check_refinement(&ty, &t, format!("`{name}` satisfies its type"), s.span, &st.assume.clone());
                 self.bind(&mut st, name, &ty, t);
@@ -728,6 +768,7 @@ impl<'a> Gen<'a> {
             StmtKind::Assign { name, value } => {
                 let env = st.env.clone();
                 let (t, _) = self.eval(value, &env, &mut st.assume, false);
+                self.apply_pending(&mut st);
                 let ty = st.env.get(name).map(|x| x.1.clone()).unwrap_or(TypeRef::Int);
                 self.check_refinement(&ty, &t, format!("`{name}` satisfies its type"), s.span, &st.assume.clone());
                 self.bind(&mut st, name, &ty, t);
@@ -881,6 +922,7 @@ impl<'a> Gen<'a> {
             StmtKind::Expr(e) => {
                 let env = st.env.clone();
                 self.eval(e, &env, &mut st.assume, false);
+                self.apply_pending(&mut st);
                 vec![st]
             }
         }
@@ -909,7 +951,13 @@ fn refines(prog: &Program, t: &TypeRef) -> bool {
 fn assigned_vars(stmts: &[Stmt], out: &mut Vec<String>) {
     for s in stmts {
         match &s.kind {
-            StmtKind::Assign { name, .. } | StmtKind::AssignIndex { name, .. } | StmtKind::AssignField { name, .. } => {
+            StmtKind::Assign { name, value } => {
+                if !out.contains(name) {
+                    out.push(name.clone())
+                }
+                inout_args(value, out);
+            }
+            StmtKind::AssignIndex { name, .. } | StmtKind::AssignField { name, .. } => {
                 if !out.contains(name) {
                     out.push(name.clone())
                 }
@@ -919,10 +967,29 @@ fn assigned_vars(stmts: &[Stmt], out: &mut Vec<String>) {
                 assigned_vars(else_b, out);
             }
             StmtKind::While { body, .. } => assigned_vars(body, out),
+            StmtKind::Let { init: e, .. } | StmtKind::Expr(e) => inout_args(e, out),
             StmtKind::Match { arms, .. } => arms.iter().for_each(|(_, b)| assigned_vars(b, out)),
             _ => {}
         }
     }
+}
+
+/// Variables a statement-level call changes through `&x`.
+fn inout_args(e: &Expr, out: &mut Vec<String>) {
+    if let ExprKind::Call(_, args) = &e.kind {
+        for a in args {
+            if let ExprKind::Inout(n) = &a.kind {
+                if !out.contains(n) {
+                    out.push(n.clone())
+                }
+            }
+        }
+    }
+}
+
+/// Environment key of the entry value of an `inout` parameter, for `old(p)`.
+fn old_key(p: &str) -> String {
+    format!("'old {p}")
 }
 
 /// Initial state for a function: parameters are fresh constants constrained by
@@ -938,6 +1005,9 @@ fn entry_state(g: &mut Gen, f: &FnDecl) -> (State, Vec<(String, String, TypeRef)
         let facts = g.type_facts(&p.ty, &c);
         st.assume.extend(facts);
         st.env.insert(p.name.clone(), (c.clone(), p.ty.clone()));
+        if p.inout {
+            st.env.insert(old_key(&p.name), (c.clone(), p.ty.clone()));
+        }
         params.push((p.name.clone(), c, p.ty.clone()));
     }
     for r in &f.requires {

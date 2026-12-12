@@ -65,6 +65,8 @@ pub enum ExprKind {
     Quant(Quant, String, Box<Expr>, Box<Expr>, Box<Expr>),
     ArrayLit(Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
+    /// `&x`: a variable passed to an `inout` parameter
+    Inout(String),
     Field(Box<Expr>, String),
     StructLit(String, Vec<(String, Expr)>),
     /// `e is Variant`
@@ -102,6 +104,8 @@ pub struct Stmt {
 pub struct Param {
     pub name: String,
     pub ty: TypeRef,
+    /// `inout`: the callee may change the caller's variable in place
+    pub inout: bool,
     pub span: Span,
 }
 

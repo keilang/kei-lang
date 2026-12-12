@@ -64,7 +64,7 @@ pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
                 public: d.public,
                 name: f(Kind::Fn, &d.name),
                 kind: d.kind,
-                params: d.params.iter().map(|x| Param { name: x.name.clone(), ty: ty(&x.ty), span: x.span }).collect(),
+                params: d.params.iter().map(|x| Param { name: x.name.clone(), ty: ty(&x.ty), inout: x.inout, span: x.span }).collect(),
                 ret: ty(&d.ret),
                 requires: d.requires.iter().map(|e| map_expr(e, f)).collect(),
                 ensures: d.ensures.iter().map(|e| map_expr(e, f)).collect(),
@@ -104,6 +104,7 @@ pub fn map_expr(e: &Expr, f: &dyn Fn(Kind, &str) -> String) -> Expr {
         ExprKind::Field(x, n) => ExprKind::Field(b(x), n.clone()),
         ExprKind::StructLit(n, fs) => ExprKind::StructLit(f(Kind::Type, n), fs.iter().map(|(k, v)| (k.clone(), map_expr(v, f))).collect()),
         ExprKind::Is(x, v) => ExprKind::Is(b(x), f(Kind::Variant, v)),
+        ExprKind::Inout(n) => ExprKind::Inout(f(Kind::Var, n)),
         ExprKind::Match(s, arms) => ExprKind::Match(b(s), arms.iter().map(|(p, x)| (map_pat(p, f), map_expr(x, f))).collect()),
         other => other.clone(),
     };
