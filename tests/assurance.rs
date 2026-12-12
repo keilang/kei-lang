@@ -99,3 +99,55 @@ fn cert_diff_reports_lowered_assurance() {
     assert!(v["changes"].as_array().unwrap().iter().any(|c| c["kind"] == "level_raised"), "{v}");
     std::fs::remove_dir_all(&tmp).ok();
 }
+
+#[test]
+fn verify_cache_is_sound_and_recovers_from_corruption() {
+    let tmp = std::env::temp_dir().join(format!("kei-vcache-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let home = tmp.join("home");
+    let home_s = home.display().to_string();
+
+    // 1. Cold vs warm `kei verify --json` must match byte-for-byte.
+    let (c1, o1, e1) = kei_in(root(), &["verify", "examples/verified.kei", "--json"], &[("KEI_HOME", &home_s)]);
+    assert_eq!(c1, 0, "{e1}");
+    let (c2, o2, e2) = kei_in(root(), &["verify", "examples/verified.kei", "--json"], &[("KEI_HOME", &home_s)]);
+    assert_eq!(c2, 0, "{e2}");
+    assert_eq!(o1, o2, "warm cached JSON differs from cold JSON");
+
+    // 2. Corrupt every cached entry and verify that `kei` refuses to trust it,
+    //    re-verifies cleanly, and produces identical output.
+    let vdir = home.join("cache").join("verify");
+    let mut corrupted = 0;
+    for shard in std::fs::read_dir(&vdir).unwrap().flatten() {
+        if shard.path().is_dir() {
+            for ent in std::fs::read_dir(shard.path()).unwrap().flatten() {
+                std::fs::write(ent.path(), "kei-verify-cache-v1\ncorrupted\n").unwrap();
+                corrupted += 1;
+            }
+        }
+    }
+    assert!(corrupted > 0, "expected verification cache entries in {}", vdir.display());
+    let (c3, o3, e3) = kei_in(root(), &["verify", "examples/verified.kei", "--json"], &[("KEI_HOME", &home_s)]);
+    assert_eq!(c3, 0, "{e3}");
+    assert_eq!(o1, o3, "output after cache corruption differs");
+
+    // 3. Failing functions are never cached and keep exact diagnostics/counterexamples.
+    let (bc1, bo1, _) = kei_in(root(), &["verify", "examples/bugs.kei", "--json"], &[("KEI_HOME", &home_s)]);
+    let (bc2, bo2, _) = kei_in(root(), &["verify", "examples/bugs.kei", "--json"], &[("KEI_HOME", &home_s)]);
+    assert_eq!(bc1, 1);
+    assert_eq!(bc2, 1);
+    assert_eq!(bo1, bo2);
+
+    // 4. Editing a proved function to introduce a bug immediately invalidates the cache.
+    let src = tmp.join("mod.kei");
+    std::fs::write(&src, "fn inc(x: Int) -> Int\n    requires x < 100\n    ensures result > x\n{\n    return x + 1\n}\n").unwrap();
+    let (mc1, _, me1) = kei_in(root(), &["verify", src.to_str().unwrap(), "--json"], &[("KEI_HOME", &home_s)]);
+    assert_eq!(mc1, 0, "{me1}");
+    std::fs::write(&src, "fn inc(x: Int) -> Int\n    requires x < 100\n    ensures result > x\n{\n    return x\n}\n").unwrap();
+    let (mc2, mo2, _) = kei_in(root(), &["verify", src.to_str().unwrap(), "--json"], &[("KEI_HOME", &home_s)]);
+    assert_eq!(mc2, 1, "broken function must fail verification: {mo2}");
+    assert!(mo2.contains("K0301"), "{mo2}");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

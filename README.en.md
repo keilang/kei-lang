@@ -319,7 +319,8 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 ```bash
 cargo test --release      # proofs, PBT, builds, error codes, and the self-hosted compiler against the Rust one
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # show the generated SMT scripts
-KEI_TRACE=1 kei verify compiler/gen               # proof time per function
+KEI_TRACE=1 kei verify compiler/gen               # show proof time per function and verification cache hits
+KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratch without the verification cache
 ```
 
 ```
