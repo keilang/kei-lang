@@ -335,7 +335,6 @@ fn last_fn(g: Prog, n: Str) -> Int
     return -1
 }
 
-
 // The enum declaring a variant, or -1.
 fn variant_enum(g: Prog, v: Str) -> Int
     ensures -1 <= result && result < len(g.enums)
@@ -955,7 +954,6 @@ fn call_graph(g: Prog) -> [Adj] {
     return adj
 }
 
-
 // ---- declarations
 
 fn check_type_names(inout c: Ck) {
@@ -1524,7 +1522,6 @@ fn check_recursive_types(inout c: Ck) {
     }
 }
 
-
 fn last_index(xs: [Str], w: Str) -> Int
     ensures -1 <= result && result < len(xs)
 {
@@ -1540,7 +1537,6 @@ fn last_index(xs: [Str], w: Str) -> Int
     }
     return -1
 }
-
 
 fn check_fn_names(inout c: Ck) {
     let g = c.prog
@@ -1562,7 +1558,6 @@ fn check_fn_names(inout c: Ck) {
         i = i + 1
     }
 }
-
 
 // ---- functions
 
