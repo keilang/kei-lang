@@ -105,6 +105,7 @@ kei verify examples/verified.kei   # prove
 kei test   examples/verified.kei   # property-based tests generated from contracts
 kei build  examples/verified.kei   # static binary, only if everything is proved
 kei cert   examples/tested.kei     # verification certificate (JSON)
+kei fmt                            # format source in the one style (--check only reports)
 kei explain K0301                  # explain an error code
 ```
 
@@ -116,6 +117,7 @@ kei explain K0301                  # explain an error code
 | `kei build` | refuses unproved code; `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
+| `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |
 | `kei new` / `kei mod init` | create a module |
 | `kei get <module>[@version]` | add, upgrade or downgrade a dependency |
 | `kei mod tidy` / `download` / `verify` / `graph` | tidy, download, verify checksums, print the graph |
@@ -124,7 +126,7 @@ kei explain K0301                  # explain an error code
 
 ## Using Kei from AI agents (MCP)
 
-`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. See [AGENTS.md](AGENTS.md) for the agent guide.
+`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. See [AGENTS.md](AGENTS.md) for the agent guide.
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
@@ -282,7 +284,7 @@ The Kei type checker reports the same diagnostics (code, position, message, hint
 
 Kei 0.1 is a **research prototype**, not ready for production.
 
-- No constrained generics (type parameters that support `==` and the like), maps, directly nested arrays (`[[T]]`) or recursive types yet.
+- No constrained generics (type parameters that support `==` and the like), maps or directly nested arrays (`[[T]]`) yet.
 - Concurrency, effect rows and `protocol` are on the roadmap.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`).
 
@@ -308,6 +310,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **M2d** `push` and `inout` parameters; a compiler written in Kei (lexer, parser, loader, C backend, every function proved) that builds itself ([compiler/](compiler))
 - [x] **N1–N4** networking: `std/net` (TCP, epoll/kqueue, worker processes), `std/http` (a proved HTTP/1.1 parser and server with limits, timeouts and graceful shutdown), `decreases *` ([docs/05-net.md](docs/05-net.md), Japanese)
 - [x] **M2e** the type checker ported to Kei, generics (monomorphized and verified per instance)
+- [x] **L3** recursive types (`enum Tree { Leaf, Node(Tree, Int, Tree) }`) and recursive `spec fn`s, with termination proved by value size
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
@@ -317,7 +320,8 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 ```bash
 cargo test --release      # proofs, PBT, builds, error codes, and the self-hosted compiler against the Rust one
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # show the generated SMT scripts
-KEI_TRACE=1 kei verify compiler/gen               # proof time per function
+KEI_TRACE=1 kei verify compiler/gen               # show proof time per function and verification cache hits
+KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratch without the verification cache
 ```
 
 ```

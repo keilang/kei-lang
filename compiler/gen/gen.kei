@@ -2719,31 +2719,180 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
     return head + " { (void)v_io; " + body + " }\n"
 }
 
+// ---- reachability
+
+fn mark_calls(prog: Prog, p: parse.P, ni: Int, checked: Bool, inout reach: [Bool], fuel: Int)
+    requires fuel >= 0 && len(reach) == len(prog.fns)
+    ensures len(reach) == len(prog.fns)
+    decreases fuel
+{
+    if ni < 0 || fuel == 0 {
+        return
+    }
+    let n = parse.node(p, ni)
+    if n.kind == "assert" {
+        if checked {
+            mark_calls(prog, p, kid(n, 0), checked, &reach, fuel - 1)
+        }
+        return
+    }
+    if n.kind == "while" {
+        mark_calls(prog, p, kid(n, 0), checked, &reach, fuel - 1)
+        if checked {
+            mark_calls(prog, p, kid(n, 1), checked, &reach, fuel - 1)
+        }
+        mark_calls(prog, p, kid(n, 3), checked, &reach, fuel - 1)
+        return
+    }
+    if n.kind == "call" {
+        let fi = find_fn(prog, n.text)
+        if fi >= 0 {
+            reach[fi] = true
+        }
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        invariant len(reach) == len(prog.fns)
+        decreases len(n.kids) - i
+    {
+        mark_calls(prog, p, n.kids[i], checked, &reach, fuel - 1)
+        i = i + 1
+    }
+}
+
+fn reachable_fns(prog: Prog, checked: Bool) -> [Bool]
+    ensures len(result) == len(prog.fns)
+{
+    let mi = find_fn(prog, "main")
+    if mi < 0 {
+        return array(len(prog.fns), true)
+    }
+    var reach = array(len(prog.fns), false)
+    var done = array(len(prog.fns), false)
+    reach[mi] = true
+    if checked {
+        var ti = 0
+        while ti < len(prog.types)
+            invariant 0 <= ti && ti <= len(prog.types)
+            invariant len(reach) == len(prog.fns)
+            decreases len(prog.types) - ti
+        {
+            let t = prog.types[ti]
+            if 0 <= t.unit && t.unit < len(prog.units) {
+                let tp = prog.units[t.unit].p
+                mark_calls(prog, tp, t.pred, checked, &reach, small(len(tp.nodes)) + 1)
+            }
+            ti = ti + 1
+        }
+    }
+    var steps = 0
+    while steps < len(prog.fns)
+        invariant 0 <= steps && steps <= len(prog.fns)
+        invariant len(reach) == len(prog.fns) && len(done) == len(prog.fns)
+        decreases len(prog.fns) - steps
+    {
+        var pick = -1
+        var j = 0
+        while j < len(prog.fns)
+            invariant 0 <= j && j <= len(prog.fns)
+            invariant -1 <= pick && pick < len(prog.fns)
+            decreases len(prog.fns) - j
+        {
+            if reach[j] && !done[j] && pick < 0 {
+                pick = j
+            }
+            j = j + 1
+        }
+        if pick < 0 {
+            return reach
+        }
+        done[pick] = true
+        let f = prog.fns[pick]
+        if f.kind != "extern" && 0 <= f.unit && f.unit < len(prog.units) {
+            let p = prog.units[f.unit].p
+            let fuel = small(len(p.nodes)) + 1
+            if checked && f.kind != "spec" && f.name != "main" {
+                var pi = 0
+                while pi < len(f.pres)
+                    invariant 0 <= pi && pi <= len(f.pres)
+                    invariant len(reach) == len(prog.fns)
+                    decreases len(f.pres) - pi
+                {
+                    mark_calls(prog, p, f.pres[pi], checked, &reach, fuel)
+                    pi = pi + 1
+                }
+                var qi = 0
+                while qi < len(f.posts)
+                    invariant 0 <= qi && qi <= len(f.posts)
+                    invariant len(reach) == len(prog.fns)
+                    decreases len(f.posts) - qi
+                {
+                    mark_calls(prog, p, f.posts[qi], checked, &reach, fuel)
+                    qi = qi + 1
+                }
+            }
+            mark_calls(prog, p, f.body, checked, &reach, fuel)
+        }
+        steps = steps + 1
+    }
+    return reach
+}
+
 // ---- the program
 
 // C source for a linked program; `checked` selects run-time checks.
 pub fn generate(units: [load.Unit], checked: Bool) -> Str {
     let prog = program_of(units)
+    let reach = reachable_fns(prog, checked)
+    var need_os = false
+    var need_net = false
+    var ri = 0
+    while ri < len(prog.fns)
+        invariant 0 <= ri && ri <= len(prog.fns)
+        decreases len(prog.fns) - ri
+    {
+        if prog.fns[ri].kind == "extern" && reach[ri] {
+            let short = after_last(prog.fns[ri].name, "_x2e_")
+            if short == "print" || short == "eprint" || short == "args" || short == "exit" {
+            } else if short == "read_file" || short == "write_file" || short == "read_stdin"
+                || short == "list_dir" || short == "real_path" || short == "run" || short == "env"
+            {
+                need_os = true
+            } else {
+                need_os = true
+                need_net = true
+            }
+        }
+        ri = ri + 1
+    }
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, cur: 0, unique_vars: array(0, "") }
-    g.out = genrt.runtime() + "\n"
+    g.out = genrt.runtime()
+    if need_os {
+        g.out = g.out + genrt.runtime_os()
+    }
+    if need_net {
+        g.out = g.out + genrt.runtime_net()
+    }
+    g.out = g.out + "\n"
     type_decls(&g)
     var e = 0
-    while e < len(g.prog.fns)
+    while e < len(g.prog.fns) && e < len(reach)
         invariant 0 <= e
         decreases len(g.prog.fns) - e
     {
-        if g.prog.fns[e].kind == "extern" {
+        if g.prog.fns[e].kind == "extern" && reach[e] {
             g.out = g.out + extern_impl(g, g.prog.fns[e])
         }
         e = e + 1
     }
     var j = 0
-    while j < len(g.prog.fns)
+    while j < len(g.prog.fns) && j < len(reach)
         invariant 0 <= j
         decreases len(g.prog.fns) - j
     {
         let f = g.prog.fns[j]
-        if include_fn(g, f) {
+        if include_fn(g, f) && reach[j] {
             g.out = g.out + "static " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ");\n"
         }
         j = j + 1
@@ -2776,11 +2925,11 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
     g.out = g.out + "\n"
     let fns = g.prog.fns
     var k = 0
-    while k < len(fns)
+    while k < len(fns) && k < len(reach)
         invariant 0 <= k
         decreases len(fns) - k
     {
-        if include_fn(g, fns[k]) {
+        if include_fn(g, fns[k]) && reach[k] {
             function(&g, k)
         }
         k = k + 1

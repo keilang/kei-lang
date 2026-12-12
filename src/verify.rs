@@ -130,6 +130,26 @@ fn sort(prog: &Program, t: &TypeRef) -> String {
     }
 }
 
+fn sum(k: i64, parts: Vec<String>) -> String {
+    if parts.is_empty() {
+        k.to_string()
+    } else {
+        format!("(+ {k} {})", parts.join(" "))
+    }
+}
+
+fn wf_name(n: &str) -> String {
+    format!("|wf_{n}|")
+}
+
+fn ks_name(n: &str) -> String {
+    format!("|ks_{n}|")
+}
+
+fn sf_name(n: &str) -> String {
+    format!("|sf_{n}|")
+}
+
 fn in_range(t: &str) -> String {
     format!("(and (<= {MIN} {t}) (<= {t} {MAX}))")
 }
@@ -143,28 +163,47 @@ fn int_lit(v: i64) -> String {
 }
 
 /// Precomputed read-only index over `Program`, shared across all verification workers.
-struct ProgCtx<'a> {
-    prog: &'a Program,
-    fns: HashMap<&'a str, &'a FnDecl>,
-    types: HashMap<&'a str, &'a TypeAlias>,
-    structs: HashMap<&'a str, &'a StructDecl>,
-    enums: HashMap<&'a str, &'a EnumDecl>,
-    variants: HashMap<&'a str, (&'a EnumDecl, usize)>,
-    groups: HashMap<String, usize>,
+pub(crate) struct ProgCtx<'a> {
+    pub(crate) prog: &'a Program,
+    pub(crate) fns: HashMap<&'a str, &'a FnDecl>,
+    pub(crate) types: HashMap<&'a str, &'a TypeAlias>,
+    pub(crate) structs: HashMap<&'a str, &'a StructDecl>,
+    pub(crate) enums: HashMap<&'a str, &'a EnumDecl>,
+    pub(crate) variants: HashMap<&'a str, (&'a EnumDecl, usize)>,
+    pub(crate) groups: HashMap<String, usize>,
     refines_cache: HashMap<&'a str, bool>,
-    datatypes_full: String,
+    datatypes_full: std::sync::OnceLock<String>,
+    /// named types that contain themselves (roadmap L3): their type facts are
+    /// the recursive predicate `wf_T`, and `decreases` on them uses `ks_T`
+    rec_types: Vec<String>,
+    /// recursive `spec fn`s: defined with `define-funs-rec`
+    rec_specs: HashSet<String>,
 }
 
 impl<'a> ProgCtx<'a> {
-    fn new(prog: &'a Program) -> Self {
+    pub(crate) fn new(prog: &'a Program) -> Self {
         let fns = crate::ast::index_by_name(&prog.fns, |f| f.name.as_str());
         let types = crate::ast::index_by_name(&prog.types, |t| t.name.as_str());
         let structs = crate::ast::index_by_name(&prog.structs, |s| s.name.as_str());
         let enums = crate::ast::index_by_name(&prog.enums, |e| e.name.as_str());
         let variants = crate::ast::index_variants(&prog.enums);
         let groups = crate::ast::recursion_groups(prog);
-        let datatypes_full = datatypes_all(prog);
-        let mut ctx = ProgCtx { prog, fns, types, structs, enums, variants, groups, refines_cache: HashMap::new(), datatypes_full };
+        let rec_types = recursive_types(prog);
+        let rec_specs =
+            prog.fns.iter().filter(|f| f.kind == FnKind::Spec && groups.contains_key(&f.name)).map(|f| f.name.clone()).collect();
+        let mut ctx = ProgCtx {
+            prog,
+            fns,
+            types,
+            structs,
+            enums,
+            variants,
+            groups,
+            refines_cache: HashMap::new(),
+            datatypes_full: std::sync::OnceLock::new(),
+            rec_types,
+            rec_specs,
+        };
         let mut rc = HashMap::new();
         for t in &prog.types {
             rc.insert(t.name.as_str(), true);
@@ -177,6 +216,10 @@ impl<'a> ProgCtx<'a> {
         }
         ctx.refines_cache = rc;
         ctx
+    }
+
+    fn datatypes_full(&self) -> &str {
+        self.datatypes_full.get_or_init(|| datatypes_all(self.prog))
     }
 
     fn base(&self, t: &TypeRef) -> TypeRef {
@@ -212,10 +255,14 @@ impl<'a> ProgCtx<'a> {
         }
     }
 
+    fn is_rec(&self, n: &str) -> bool {
+        self.rec_types.iter().any(|r| r == n)
+    }
+
     fn compute_refines(&self, t: &TypeRef) -> bool {
         match t {
             TypeRef::Named(n) => {
-                if self.types.contains_key(n.as_str()) {
+                if self.types.contains_key(n.as_str()) || self.is_rec(n) {
                     true
                 } else if let Some(s) = self.structs.get(n.as_str()) {
                     s.fields.iter().any(|(_, ft)| self.compute_refines(ft))
@@ -393,6 +440,61 @@ impl<'a> ProgCtx<'a> {
         }
         format!("(declare-datatypes ({}) ({}))\n", names.join(" "), bodies.join(" "))
     }
+}
+
+/// The struct and enum names that contain themselves through fields,
+/// payloads, aliases or arrays (roadmap L3).
+fn recursive_types(prog: &Program) -> Vec<String> {
+    fn names(t: &TypeRef, out: &mut Vec<String>) {
+        match t {
+            TypeRef::Named(n) => out.push(n.clone()),
+            TypeRef::Array(e) => names(e, out),
+            _ => {}
+        }
+    }
+    let mut edges: HashMap<String, Vec<String>> = HashMap::new();
+    for s in &prog.structs {
+        let mut v = vec![];
+        for (_, t) in &s.fields {
+            names(t, &mut v);
+        }
+        edges.insert(s.name.clone(), v);
+    }
+    for e in &prog.enums {
+        let mut v = vec![];
+        for var in &e.variants {
+            for t in &var.fields {
+                names(t, &mut v);
+            }
+        }
+        edges.insert(e.name.clone(), v);
+    }
+    for a in &prog.types {
+        let mut v = vec![];
+        names(&a.base, &mut v);
+        edges.insert(a.name.clone(), v);
+    }
+    let mut out = vec![];
+    for n in prog.structs.iter().map(|s| &s.name).chain(prog.enums.iter().map(|e| &e.name)) {
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut stack: Vec<&str> = edges.get(n).map(|v| v.iter().map(|x| x.as_str()).collect()).unwrap_or_default();
+        let mut found = false;
+        while let Some(x) = stack.pop() {
+            if x == n {
+                found = true;
+                break;
+            }
+            if seen.insert(x) {
+                if let Some(v) = edges.get(x) {
+                    stack.extend(v.iter().map(|y| y.as_str()));
+                }
+            }
+        }
+        if found {
+            out.push(n.clone());
+        }
+    }
+    out
 }
 
 /// `declare-datatypes` for every struct, enum, and array-of-T used by the program.
@@ -645,6 +747,14 @@ struct Gen<'a> {
     cur_measure: Option<(usize, String)>,
     /// new values of `&x` arguments, applied once the statement is evaluated
     pending: Vec<(String, String)>,
+    /// unfold one level of a recursive type's facts (building `wf_T`)
+    unfold: bool,
+    /// building a `wf_T` body: no quantifier over elements of recursive
+    /// type (Z3's recursive functions do not mix with quantifiers); array
+    /// reads state those facts instead
+    wf_body: bool,
+    /// `define-funs-rec` for recursive types and specs (empty if none)
+    rec_defs: String,
 }
 
 impl<'a> Gen<'a> {
@@ -664,6 +774,103 @@ impl<'a> Gen<'a> {
             in_assert: false,
             cur_measure: None,
             pending: Vec::new(),
+            unfold: false,
+            wf_body: false,
+            rec_defs: String::new(),
+        }
+    }
+
+    /// Definitions for recursive types and `spec fn`s (roadmap L3): `wf_T`
+    /// (the type facts of a recursive type T, unfolded one level at a time),
+    /// `ks_T` (the size of a T value, the measure of `decreases` on a T) and
+    /// each recursive spec as an SMT function.
+    fn prepare_rec(&mut self) {
+        if self.ctx.rec_types.is_empty() && self.ctx.rec_specs.is_empty() {
+            return;
+        }
+        let mut decls = vec![];
+        let mut bodies = vec![];
+        let mut axioms = String::new();
+        let rec_types = self.ctx.rec_types.clone();
+        for n in &rec_types {
+            let ty = TypeRef::Named(n.clone());
+            let so = self.ctx.sort(&ty);
+            self.unfold = true;
+            self.wf_body = true;
+            let facts = self.type_facts_strings(&ty, "x$");
+            self.unfold = false;
+            self.wf_body = false;
+            decls.push(format!("({} ((x$ {so})) Bool)", wf_name(n)));
+            bodies.push(if facts.is_empty() { "true".to_string() } else { format!("(and true {})", facts.join(" ")) });
+            decls.push(format!("({} ((x$ {so})) Int)", ks_name(n)));
+            bodies.push(self.size_body(n, "x$"));
+            let ks = ks_name(n);
+            let _ = writeln!(axioms, "(assert (forall ((x$ {so})) (! (<= 0 ({ks} x$)) :pattern (({ks} x$)))))");
+        }
+        let mut specs: Vec<&String> = self.ctx.rec_specs.iter().collect();
+        specs.sort();
+        for name in specs {
+            let f = self.ctx.fns[name.as_str()];
+            let mut env = Env::new();
+            let mut ps = vec![];
+            for (i, p) in f.params.iter().enumerate() {
+                let v = format!("a${i}");
+                ps.push(format!("({v} {})", self.ctx.sort(&p.ty)));
+                env.insert(p.name.clone(), (v, p.ty.clone()));
+            }
+            let body = match f.expr_body() {
+                Some(b) => {
+                    let mut scratch = Vec::new();
+                    self.eval(b, &env, &mut scratch, true).0
+                }
+                None => continue,
+            };
+            decls.push(format!("({} ({}) {})", sf_name(name), ps.join(" "), self.ctx.sort(&f.ret)));
+            bodies.push(body);
+        }
+        self.rec_defs = format!("(define-funs-rec ({}) ({}))\n{axioms}", decls.join(" "), bodies.join(" "));
+    }
+
+    /// The size of a value of recursive type n: 1 per enum value, plus the
+    /// sizes of the recursive values it holds directly or in a box.
+    fn size_body(&self, n: &str, x: &str) -> String {
+        let child = |ft: &TypeRef, sel: String| -> Option<String> {
+            match ft {
+                TypeRef::Named(m) if self.ctx.is_rec(m) => Some(format!("({} {sel})", ks_name(m))),
+                TypeRef::Named(a) if a.contains("__box<") => match self.ctx.types.get(a.as_str()).map(|t| &t.base) {
+                    Some(TypeRef::Array(e)) => match e.as_ref() {
+                        TypeRef::Named(m) if self.ctx.is_rec(m) => {
+                            Some(format!("({} (select (dat_{} {sel}) 0))", ks_name(m), self.arr_name(e)))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        if let Some(st) = self.ctx.structs.get(n) {
+            let parts: Vec<String> = st.fields.iter().filter_map(|(f, ft)| child(ft, format!("({}__{} {x})", st.name, f))).collect();
+            return sum(0, parts);
+        }
+        if let Some(en) = self.ctx.enums.get(n) {
+            let mut out = "1".to_string();
+            for v in en.variants.iter().rev() {
+                let parts: Vec<String> =
+                    v.fields.iter().enumerate().filter_map(|(i, ft)| child(ft, format!("(V_{}__{} {x})", v.name, i))).collect();
+                out = format!("(ite ((_ is V_{}) {x}) {} {out})", v.name, sum(1, parts));
+            }
+            return out;
+        }
+        "0".into()
+    }
+
+    /// A `decreases` value as an Int: values of a recursive type by their size.
+    fn measure(&self, t: String, ty: &TypeRef) -> String {
+        match self.ctx.base(ty) {
+            TypeRef::Named(n) if self.ctx.is_rec(&n) => format!("({} {t})", ks_name(&n)),
+            TypeRef::Named(_) => "0".into(),
+            _ => t,
         }
     }
 
@@ -792,6 +999,9 @@ impl<'a> Gen<'a> {
             TypeRef::Int => out.push(in_range(t)),
             TypeRef::Str => {
                 out.push(format!("(and (<= 0 (ln_Str {t})) (<= (ln_Str {t}) {MAX}))"));
+                if self.wf_body {
+                    return out;
+                }
                 let k = format!("k${}", self.qdepth);
                 self.qdepth += 1;
                 out.push(format!("(forall (({k} Int)) (and (<= 0 (select (dat_Str {t}) {k})) (<= (select (dat_Str {t}) {k}) 255)))"));
@@ -800,6 +1010,9 @@ impl<'a> Gen<'a> {
             TypeRef::Array(e) => {
                 let a = self.arr_name(e);
                 out.push(format!("(and (<= 0 (ln_{a} {t})) (<= (ln_{a} {t}) {MAX}))"));
+                if self.wf_body {
+                    return out;
+                }
                 let k = format!("k${}", self.qdepth);
                 self.qdepth += 1;
                 let inner = self.type_facts_strings(e, &format!("(select (dat_{a} {t}) {k})"));
@@ -808,7 +1021,16 @@ impl<'a> Gen<'a> {
                     out.push(format!("(forall (({k} Int)) {c})"));
                 }
             }
+            TypeRef::Named(n) if self.ctx.is_rec(n) && !self.unfold => out.push(format!("({} {t})", wf_name(n))),
             TypeRef::Named(n) => {
+                self.unfold = false;
+                // a box (roadmap L3): exactly one element
+                if let (true, Some(TypeRef::Array(e))) = (n.contains("__box<"), self.ctx.types.get(n.as_str()).map(|a| &a.base)) {
+                    let a = self.arr_name(e);
+                    out.push(format!("(= (ln_{a} {t}) 1)"));
+                    out.extend(self.type_facts_strings(e, &format!("(select (dat_{a} {t}) 0)")));
+                    return out;
+                }
                 if let Some(&alias) = self.ctx.types.get(n.as_str()) {
                     out.extend(self.type_facts_strings(&alias.base, t));
                     let mut env = Env::new();
@@ -863,6 +1085,7 @@ impl<'a> Gen<'a> {
                     self.push_forall_fact(assume, format!("(forall (({k} Int)) {c})"));
                 }
             }
+            TypeRef::Named(n) if self.ctx.is_rec(n) => self.push_type_fact(assume, format!("({} {t})", wf_name(n))),
             TypeRef::Named(n) => {
                 if let Some(&alias) = self.ctx.types.get(n.as_str()) {
                     self.push_type_facts(assume, &alias.base, t);
@@ -1084,7 +1307,15 @@ impl<'a> Gen<'a> {
                 if !spec {
                     self.vc("array index in bounds", e.span, assume, format!("(and (<= 0 {ti}) (< {ti} (ln_{a} {ta})))"));
                 }
-                (format!("(select (dat_{a} {ta}) {ti})"), elem)
+                let t = format!("(select (dat_{a} {ta}) {ti})");
+                // an element of a recursive type: its facts are not under the
+                // array's quantifier (see `wf_body`), so state them here
+                if let TypeRef::Named(n) = self.ctx.base(&elem) {
+                    if self.ctx.is_rec(&n) {
+                        self.push_type_fact(assume, format!("({} {t})", wf_name(&n)));
+                    }
+                }
+                (t, elem)
             }
             ExprKind::Field(x, f) => {
                 let (tx, ty) = self.eval(x, env, assume, spec);
@@ -1312,7 +1543,8 @@ impl<'a> Gen<'a> {
             if let (Some((grp, m)), Some(d)) = (self.cur_measure.clone(), f.decreases.as_ref()) {
                 if self.ctx.groups.get(name) == Some(&grp) {
                     let mut scratch = Vec::new();
-                    let callee = self.eval(d, &cenv, &mut scratch, true).0;
+                    let (callee, mty) = self.eval(d, &cenv, &mut scratch, true);
+                    let callee = self.measure(callee, &mty);
                     let mut a = assume.clone();
                     a.extend(scratch);
                     self.vc(
@@ -1323,6 +1555,28 @@ impl<'a> Gen<'a> {
                     );
                 }
             }
+        }
+        // a recursive spec is an SMT function (defined in `rec_defs`); while
+        // verifying its group, each call must decrease the measure
+        if f.kind == FnKind::Spec && self.ctx.rec_specs.contains(name) {
+            if let (true, Some((grp, m)), Some(d)) = (spec, self.cur_measure.clone(), f.decreases.as_ref()) {
+                if self.ctx.groups.get(name) == Some(&grp) {
+                    let mut scratch = Vec::new();
+                    let (callee, mty) = self.eval(d, &cenv, &mut scratch, true);
+                    let callee = self.measure(callee, &mty);
+                    let mut a = assume.clone();
+                    a.extend(scratch);
+                    self.vc(
+                        format!("termination: `decreases` of `{name}` gets smaller"),
+                        e.span,
+                        &a,
+                        format!("(and (<= 0 {m}) (< {callee} {m}))"),
+                    );
+                }
+            }
+            let args: Vec<&str> = targs.iter().map(|x| x.0.as_str()).collect();
+            let t = if args.is_empty() { sf_name(name) } else { format!("({} {})", sf_name(name), args.join(" ")) };
+            return (t, f.ret.clone());
         }
         // `inout` arguments: the callee leaves an unknown value of the
         // parameter's type, described only by the postcondition.
@@ -2339,6 +2593,19 @@ fn prune_vc(g: &Gen, vc: &Vc, goal: &str) -> (Vec<FactId>, Vec<u32>) {
 }
 
 pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
+    verify_with(prog, timeout_ms, true)
+}
+
+/// Like [`verify`], but never reads or writes the verification cache: every
+/// function is proved by Z3 in this run. `kei cert` uses this so a certificate
+/// never rests on files outside the build.
+pub fn verify_fresh(prog: &Program, timeout_ms: u64) -> Outcome {
+    verify_with(prog, timeout_ms, false)
+}
+
+fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
+    let t_start = std::time::Instant::now();
+    let trace = std::env::var("KEI_TRACE").is_ok();
     let ctx = ProgCtx::new(prog);
     // Functions are independent: prove them on all cores, report in order.
     // KEI_ONLY=a,b proves only the functions whose names end with one of these (a development aid)
@@ -2346,32 +2613,67 @@ pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
     let fns: Vec<&FnDecl> = prog
         .fns
         .iter()
-        .filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern))
+        .filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name))
         .filter(|f| only.is_empty() || only.iter().any(|o| f.name == *o || f.name.ends_with(&format!(".{o}"))))
         .collect();
-    // LPT order: schedule heaviest functions first to avoid tail latency on multicore.
-    let mut order: Vec<usize> = (0..fns.len()).collect();
-    order.sort_by(|&a, &b| fn_weight(fns[b]).cmp(&fn_weight(fns[a])).then_with(|| a.cmp(&b)));
 
-    let next = std::sync::atomic::AtomicUsize::new(0);
+    // Consult the verification cache only when caching is enabled and Z3 is
+    // actually runnable (so a missing solver still reports K0303).
+    let cache_info = if fns.is_empty() || !use_cache { None } else { crate::vcache::cache_dir().zip(crate::vcache::z3_version()) };
+
     let results: Vec<std::sync::Mutex<Option<OneResult>>> = fns.iter().map(|_| std::sync::Mutex::new(None)).collect();
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(fns.len().max(1));
-    std::thread::scope(|sc| {
-        for _ in 0..workers {
-            sc.spawn(|| {
-                let mut z3: Option<Z3Worker> = None;
-                loop {
-                    let pos = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if pos >= order.len() {
-                        break;
-                    }
-                    let i = order[pos];
-                    let r = verify_one(&ctx, fns[i], timeout_ms, &mut z3);
-                    *results[i].lock().unwrap() = Some(r);
-                }
-            });
+    let mut todo: Vec<(usize, Option<String>)> = Vec::with_capacity(fns.len());
+    let mut cache_hits = 0usize;
+    for (i, f) in fns.iter().enumerate() {
+        let kind = if f.kind == FnKind::Property { "property" } else { "function" };
+        if let Some((ref dir, ref z3_ver)) = cache_info {
+            let key = crate::vcache::fn_cache_key(&ctx, f, z3_ver, timeout_ms);
+            if let Some(obligations) = crate::vcache::lookup(dir, &key, kind) {
+                cache_hits += 1;
+                *results[i].lock().unwrap() = Some(Ok((
+                    FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations, proved: obligations },
+                    Vec::new(),
+                )));
+                continue;
+            }
+            todo.push((i, Some(key)));
+        } else {
+            todo.push((i, None));
         }
-    });
+    }
+
+    if !todo.is_empty() {
+        // LPT order: schedule heaviest functions first to avoid tail latency on multicore.
+        todo.sort_by(|&(a, _), &(b, _)| fn_weight(fns[b]).cmp(&fn_weight(fns[a])).then_with(|| a.cmp(&b)));
+
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(todo.len());
+        let cache_dir = cache_info.as_ref().map(|(d, _)| d.as_path());
+        std::thread::scope(|sc| {
+            for _ in 0..workers {
+                sc.spawn(|| {
+                    let mut z3: Option<Z3Worker> = None;
+                    loop {
+                        let pos = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if pos >= todo.len() {
+                            break;
+                        }
+                        let (i, ref key) = todo[pos];
+                        let r = verify_one(&ctx, fns[i], timeout_ms, &mut z3);
+                        if let (Some(dir), Some(k), Ok((ref rep, ref ds))) = (cache_dir, key.as_deref(), &r) {
+                            if rep.status == Status::Proved && ds.is_empty() {
+                                crate::vcache::store(dir, k, rep.kind, rep.obligations);
+                            }
+                        }
+                        *results[i].lock().unwrap() = Some(r);
+                    }
+                });
+            }
+        });
+    }
+    if trace {
+        eprintln!("trace verify: {}/{} cached, {} solved in {:?}", cache_hits, fns.len(), todo.len(), t_start.elapsed());
+    }
     let mut reports = Vec::new();
     let mut diags = Vec::new();
     let mut solver_error = false;
@@ -2413,13 +2715,24 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
     let dump_smt = std::env::var("KEI_DUMP_SMT").is_ok();
     let t0 = std::time::Instant::now();
     let mut g = Gen::new(ctx);
+    g.prepare_rec();
     let (st, params) = entry_state(&mut g, f);
     if let (Some(grp), Some(d)) = (ctx.groups.get(&f.name).copied(), f.decreases.as_ref()) {
         let mut scratch = Vec::new();
-        let m = g.eval(d, &st.env, &mut scratch, true).0;
-        g.cur_measure = Some((grp, m));
+        let (m, mty) = g.eval(d, &st.env, &mut scratch, true);
+        g.cur_measure = Some((grp, g.measure(m, &mty)));
     }
-    let ends = g.exec(f, &f.body, vec![st]);
+    // a recursive spec is only checked to terminate: its body is mathematics
+    // (no overflow or bounds obligations), but the definition must be well founded
+    let ends = if f.kind == FnKind::Spec {
+        if let Some(b) = f.expr_body() {
+            let mut a = st.assume.clone();
+            g.eval(b, &st.env, &mut a, true);
+        }
+        vec![]
+    } else {
+        g.exec(f, &f.body, vec![st])
+    };
     if f.ret == TypeRef::Unit {
         for end in ends.iter().filter(|s| !s.returned) {
             let end = end.clone();
@@ -2503,13 +2816,20 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
         hdr.push_str("(set-option :produce-models false)\n");
         let fast_timeout = timeout_ms.min(2000);
         let _ = writeln!(hdr, "(set-option :timeout {fast_timeout})");
-        hdr.push_str(&ctx.datatypes_subset(&used_types, &scan_texts, need_str_prelude));
+        if g.rec_defs.is_empty() {
+            hdr.push_str(&ctx.datatypes_subset(&used_types, &scan_texts, need_str_prelude));
+        } else {
+            hdr.push_str(ctx.datatypes_full());
+            need_prelude = true;
+            need_str_prelude = true;
+        }
         if need_prelude {
             hdr.push_str(PRELUDE);
         }
         if need_str_prelude {
             hdr.push_str(STR_PRELUDE);
         }
+        hdr.push_str(&g.rec_defs);
         hdr.push_str(&decl_buf);
 
         // Emit VCs in chunks (keeps pipe buffers bounded with zero deadlock risk)
@@ -2671,9 +2991,10 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
         base_hdr.push_str("(reset)\n");
         base_hdr.push_str("(set-option :produce-models true)\n");
         let _ = writeln!(base_hdr, "(set-option :timeout {timeout_ms})");
-        base_hdr.push_str(&ctx.datatypes_full);
+        base_hdr.push_str(ctx.datatypes_full());
         base_hdr.push_str(PRELUDE);
         base_hdr.push_str(STR_PRELUDE);
+        base_hdr.push_str(&g.rec_defs);
         for (_, name, so, _) in &g.decls {
             let _ = writeln!(base_hdr, "(declare-const {name} {so})");
         }
@@ -2842,9 +3163,11 @@ pub fn smt_seeds(prog: &Program, f: &FnDecl, targets: &[Vec<i64>]) -> Vec<Vec<i6
     let mut script = String::new();
     script.push_str("(set-option :produce-models true)\n");
     script.push_str("(set-option :timeout 1500)\n");
-    script.push_str(&ctx.datatypes_full);
+    script.push_str(ctx.datatypes_full());
     script.push_str(PRELUDE);
     script.push_str(STR_PRELUDE);
+    g.prepare_rec();
+    script.push_str(&g.rec_defs);
     for (_, n, so, _) in &g.decls {
         let _ = writeln!(script, "(declare-const {n} {so})");
     }

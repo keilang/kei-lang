@@ -105,6 +105,7 @@ kei verify examples/verified.kei   # 証明
 kei test   examples/verified.kei   # 契約から生成したプロパティテスト
 kei build  examples/verified.kei   # 証明できたら静的バイナリを生成
 kei cert   examples/tested.kei     # 検証証明書（JSON）
+kei fmt                            # ソースを唯一のスタイルに整形（--check で確認のみ）
 kei explain K0301                  # エラーコードの説明
 ```
 
@@ -116,6 +117,7 @@ kei explain K0301                  # エラーコードの説明
 | `kei build` | 証明できなければビルド拒否。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
 | `kei run` | ビルドして実行 |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
+| `kei fmt` | 空白とインデントだけを整形（コメントと改行位置は保持）。`--check` は整形が必要なファイルを列挙するのみ |
 | `kei new` / `kei mod init` | モジュールの作成 |
 | `kei get <module>[@version]` | 依存の追加・アップグレード/ダウングレード |
 | `kei mod tidy` / `download` / `verify` / `graph` | 依存の整理・取得・チェックサム検証・グラフ表示 |
@@ -124,7 +126,7 @@ kei explain K0301                  # エラーコードの説明
 
 ## AI エージェントから使う（MCP）
 
-`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_explain` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
+`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_fmt`・`kei_explain` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトのディレクトリで実行
@@ -282,7 +284,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 
 Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
 
-- 制約付きジェネリクス（`==` などが使える型パラメータ）、マップ型、直接の入れ子配列（`[[T]]`）、再帰的な型は未対応です
+- 制約付きジェネリクス（`==` などが使える型パラメータ）、マップ型、直接の入れ子配列（`[[T]]`）は未対応です
 - 並行処理・エフェクト行・`protocol` はロードマップ上の機能です
 - 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）
 
@@ -310,6 +312,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **M2d** `push`・`inout` 引数、Kei で書いたコンパイラ（字句解析・構文解析・ローダ・C 生成、全関数を証明済み）によるセルフビルド（[compiler/](compiler)）
 - [x] **N1–N4** ネットワーク: `std/net`（TCP・epoll/kqueue・ワーカープロセス）、`std/http`（証明済みの HTTP/1.1 パーサとサーバー、制限・タイムアウト・グレースフルシャットダウン）、`decreases *`（[docs/05-net.md](docs/05-net.md)）
 - [x] **M2e** 型検査の Kei への移植、ジェネリクス（単相化してインスタンスごとに検証）
+- [x] **L3** 再帰型（`enum Tree { Leaf, Node(Tree, Int, Tree) }`）と再帰 `spec fn`、値の大きさによる停止性の証明
 - [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
@@ -319,7 +322,8 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 ```bash
 cargo test --release      # 例題の証明・PBT・ビルド・エラーコード、セルフホストコンパイラと Rust 版の比較テスト
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スクリプトを見る
-KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間
+KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
+KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す
 ```
 
 ```

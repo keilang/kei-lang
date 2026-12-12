@@ -1,0 +1,37 @@
+// header comment
+
+import "std/os"
+struct Pair<A, B> { a: A, b: B }
+enum Shape { Circle(Int), Rect(Int, Int) }
+fn id<T>(x: T) -> T { return x }
+
+fn f(xs: [Int], n: Int) -> Option<Int>
+    requires n >= 0 && len(xs) > 0
+    ensures match result {
+        Some(v) => v >= -1,
+        None => true,
+    }
+{
+    // leading comment
+
+    var i = 0
+    while i < len(xs) && xs[i] != -n
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        i = i + 1 // trailing
+    }
+    let p = Pair { a: 1, b: -2 }
+    let q = !(i > 0) || p.a < p.b
+    if i == len(xs)
+        || q {
+        return None
+    } else if xs[i] < 0 {
+        return Some(-xs[i])
+    }
+    let s = "a  b\n" + to_str(xs[0])
+    let ys = [1, 2,
+        3]
+    match Circle(1) { Circle(r) => {} Rect(w, h) => {} }
+    return Some(xs[i])
+}

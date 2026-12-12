@@ -47,6 +47,9 @@ pub struct Cg<'a> {
     no_hoist: usize,
     /// Array variables hoisted to unique (`rc == 1`) for an enclosing `while` loop
     unique_vars: Vec<String>,
+    /// When true (executable builds with `main`), emit only functions reachable
+    /// from `main` (and refinement predicates in Checked mode).
+    prune_dead: bool,
 }
 
 const RUNTIME: &str = r#"#if defined(__linux__) && !defined(_GNU_SOURCE)
@@ -58,16 +61,6 @@ const RUNTIME: &str = r#"#if defined(__linux__) && !defined(_GNU_SOURCE)
 #include <stdlib.h>
 #include <string.h>
 #include <setjmp.h>
-#include <errno.h>
-#include <dirent.h>
-#include <sys/stat.h>
-#include <limits.h>
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#include <sys/wait.h>
-#endif
 
 typedef struct { int _unused; } kei_io;
 static int kei_argc = 0;
@@ -78,9 +71,31 @@ static int kei_testing = 0;
 static const char *kei_fail_msg = 0;
 static int kei_fail_line = 0;
 
-static void kei_fail(const char *msg, int line) {
+#if defined(__GNUC__) || defined(__clang__)
+#define KEI_NOINLINE __attribute__((noinline))
+#define KEI_LIKELY(x) __builtin_expect(!!(x), 1)
+#define KEI_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define KEI_NOINLINE
+#define KEI_LIKELY(x) (x)
+#define KEI_UNLIKELY(x) (x)
+#endif
+
+static void kei_write_i64(FILE *fp, int64_t v) {
+    char b[24]; char *e = b + sizeof b, *p = e;
+    uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+    if (v < 0) *--p = '-';
+    fwrite(p, 1, (size_t)(e - p), fp);
+}
+
+static KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
     if (kei_testing) { kei_fail_msg = msg; kei_fail_line = line; longjmp(kei_jb, 1); }
-    fprintf(stderr, "kei: runtime check failed at line %d: %s\n", line, msg);
+    fputs("kei: runtime check failed at line ", stderr);
+    kei_write_i64(stderr, (int64_t)line);
+    fputs(": ", stderr);
+    fputs(msg, stderr);
+    fputc('\n', stderr);
     exit(101);
 }
 
@@ -99,16 +114,11 @@ typedef struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap;
 #define KEI_IMMORTAL_RC (INT64_C(1) << 60)
 static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
 #define KEI_EMPTY_ARR(esz_) ({ static kei_static_str kei_ea_ = { { KEI_IMMORTAL_RC }, 0, 0, (int64_t)(esz_), {0} }; (kei_arr *)&kei_ea_; })
-#define K_B1(x) { { KEI_IMMORTAL_RC }, 1, 1, 1, {(unsigned char)(x)} }
-#define K_B4(x) K_B1(x), K_B1((x)+1), K_B1((x)+2), K_B1((x)+3)
-#define K_B16(x) K_B4(x), K_B4((x)+4), K_B4((x)+8), K_B4((x)+12)
-#define K_B64(x) K_B16(x), K_B16((x)+16), K_B16((x)+32), K_B16((x)+48)
-static kei_static_str kei_byte_strs[256] = { K_B64(0), K_B64(64), K_B64(128), K_B64(192) };
 
 #ifdef KEI_TRACK_ALLOC
 /* Debug aid: count live buffers and report them at exit (used by the test suite). */
 static int64_t kei_live = 0;
-static void kei_report_live(void) { fprintf(stderr, "kei-alloc: live=%lld\n", (long long)kei_live); }
+static void kei_report_live(void) { fputs("kei-alloc: live=", stderr); kei_write_i64(stderr, kei_live); fputc('\n', stderr); }
 static int kei_live_reg = 0;
 #define KEI_ALLOCATED() do { if (!kei_live_reg) { kei_live_reg = 1; atexit(kei_report_live); } kei_live++; } while (0)
 #define KEI_FREED() (kei_live--)
@@ -116,15 +126,17 @@ static int kei_live_reg = 0;
 #define KEI_ALLOCATED() ((void)0)
 #define KEI_FREED() ((void)0)
 #endif
-#if defined(__GNUC__) || defined(__clang__)
-#define KEI_NOINLINE __attribute__((noinline))
-#define KEI_LIKELY(x) __builtin_expect(!!(x), 1)
-#define KEI_UNLIKELY(x) __builtin_expect(!!(x), 0)
-#else
-#define KEI_NOINLINE
-#define KEI_LIKELY(x) (x)
-#define KEI_UNLIKELY(x) (x)
-#endif
+static _Alignas(16) unsigned char kei_byte_strs[256][sizeof(kei_static_str)];
+static KEI_NOINLINE kei_arr *kei_byte_str_init(unsigned char b) {
+    kei_arr *a = (kei_arr *)kei_byte_strs[b];
+    a->rc = KEI_IMMORTAL_RC; a->len = 1; a->cap = 1; a->esz = 1; a->data[0] = b;
+    return a;
+}
+static inline kei_arr *kei_byte_str(unsigned char b) {
+    kei_arr *a = (kei_arr *)kei_byte_strs[b];
+    if (KEI_UNLIKELY(!a->len)) return kei_byte_str_init(b);
+    return a;
+}
 /* Power-of-2 LIFO free lists for 32..4096-byte payloads (8 size classes). */
 #define KEI_POOL_CLASSES 8
 static kei_arr *kei_pool[KEI_POOL_CLASSES] = {0};
@@ -284,10 +296,10 @@ static KEI_NOINLINE kei_arr *kei_str_lit_alloc(const char *s, int64_t n) {
     return a;
 }
 /* A string literal: immortal static buffer (no heap allocation or init branch). */
-#define KEI_LIT(s, n) ((n) == 0 ? (kei_arr *)&kei_empty_str : (n) == 1 ? (kei_arr *)&kei_byte_strs[(unsigned char)(s)[0]] : ({ static struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[(n) + 1]; } k_lit_ = { { KEI_IMMORTAL_RC }, (n), (n), 1, s }; (kei_arr *)&k_lit_; }))
+#define KEI_LIT(s, n) ((n) == 0 ? (kei_arr *)&kei_empty_str : (n) == 1 ? kei_byte_str((unsigned char)(s)[0]) : ({ static struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[(n) + 1]; } k_lit_ = { { KEI_IMMORTAL_RC }, (n), (n), 1, s }; (kei_arr *)&k_lit_; }))
 static inline kei_arr *kei_str_lit(const char *s, int64_t n) {
     if (n == 0) return (kei_arr *)&kei_empty_str;
-    if (n == 1) return (kei_arr *)&kei_byte_strs[(unsigned char)s[0]];
+    if (n == 1) return kei_byte_str((unsigned char)s[0]);
     return kei_str_lit_alloc(s, n);
 }
 static KEI_NOINLINE kei_arr *kei_str_cat(kei_arr *a, kei_arr *b, int line) {
@@ -446,12 +458,46 @@ static kei_arr *kei_str_of_int(int64_t v) {
 }
 static kei_arr *kei_str_byte(int64_t b, int line) {
     if (b < 0 || b > 255) kei_fail("byte out of range", line);
-    return (kei_arr *)&kei_byte_strs[(unsigned char)b];
+    return kei_byte_str((unsigned char)b);
 }
 static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
     if (i < 0 || i >= s->len) kei_fail("string index out of bounds", line);
     return s->data[i];
 }
+static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
+static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
+static void kei_println_s(kei_arr *s) { fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); }
+
+static void kei_println_int(int64_t v) { kei_write_i64(stdout, v); putchar('\n'); }
+static void kei_println_bool(bool v) { puts(v ? "true" : "false"); }
+static void kei_println_arr_int(kei_arr *a) {
+    putchar('[');
+    for (int64_t i = 0; i < a->len; i++) {
+        if (i) fputs(", ", stdout);
+        kei_write_i64(stdout, ((int64_t *)a->data)[i]);
+    }
+    puts("]");
+}
+static void kei_println_arr_bool(kei_arr *a) {
+    putchar('[');
+    for (int64_t i = 0; i < a->len; i++) {
+        if (i) fputs(", ", stdout);
+        fputs(((bool *)a->data)[i] ? "true" : "false", stdout);
+    }
+    puts("]");
+}
+"#;
+
+const RUNTIME_OS: &str = r#"#include <errno.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <limits.h>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#include <sys/wait.h>
+#endif
 static char *kei_cstr(kei_arr *s) {
     char *p = (char *)malloc((size_t)s->len + 1);
     if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
@@ -550,7 +596,9 @@ static kei_arr *kei_getenv(kei_arr *name) {
     if (!e) return kei_str_lit("", 0);
     return kei_str_lit(e, (int64_t)strlen(e));
 }
-/* ---- std/net: TCP sockets, a readiness poller (epoll / kqueue), clocks and
+"#;
+
+const RUNTIME_NET: &str = r#"/* ---- std/net: TCP sockets, a readiness poller (epoll / kqueue), clocks and
    worker processes. A handle is (generation << 32) | fd: a handle used after
    its socket was closed (even if the fd number was reused) is rejected. */
 #ifndef _WIN32
@@ -614,10 +662,17 @@ static void kei_net_init(void) {
     done = 1;
     signal(SIGPIPE, SIG_IGN);
 }
+static void kei_fmt_u32(char *out, int v) {
+    char b[16]; int n = 0;
+    unsigned u = v < 0 ? 0 : (unsigned)v;
+    do { b[n++] = (char)('0' + u % 10); u /= 10; } while (u);
+    for (int i = 0; i < n; i++) out[i] = b[n - 1 - i];
+    out[n] = 0;
+}
 static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bool reuseport) {
     kei_net_init();
     char *h = kei_cstr(host), ps[16];
-    snprintf(ps, sizeof ps, "%d", (int)port);
+    kei_fmt_u32(ps, (int)port);
     struct addrinfo hints, *res = 0;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM; hints.ai_flags = AI_PASSIVE;
@@ -824,7 +879,7 @@ static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
 static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms) {
     kei_net_init();
     char *h = kei_cstr(host), ps[16];
-    snprintf(ps, sizeof ps, "%d", (int)port);
+    kei_fmt_u32(ps, (int)port);
     struct addrinfo hints, *res = 0;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;
@@ -936,7 +991,11 @@ static int64_t kei_x_sys_workers(int64_t n) {
             kids[i] = 0;
             live--;
             if (!kei_net_stop) {
-                fprintf(stderr, "kei: worker %d exited (status %d); restarting\n", (int)i, st);
+                fputs("kei: worker ", stderr);
+                kei_write_i64(stderr, i);
+                fputs(" exited (status ", stderr);
+                kei_write_i64(stderr, (int64_t)st);
+                fputs("); restarting\n", stderr);
                 struct timespec d = { 0, 100000000L };
                 nanosleep(&d, NULL);
                 fflush(stdout); fflush(stderr);
@@ -969,22 +1028,6 @@ static kei_arr *kei_x_sys_peer(int64_t h) { (void)h; return kei_str_lit("", 0); 
 static bool kei_x_sys_stopping(void) { return false; }
 static int64_t kei_x_sys_workers(int64_t n) { (void)n; return 0; }
 #endif
-static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
-static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
-static void kei_println_s(kei_arr *s) { fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); }
-
-static void kei_println_int(int64_t v) { printf("%lld\n", (long long)v); }
-static void kei_println_bool(bool v) { puts(v ? "true" : "false"); }
-static void kei_println_arr_int(kei_arr *a) {
-    putchar('[');
-    for (int64_t i = 0; i < a->len; i++) printf(i ? ", %lld" : "%lld", (long long)((int64_t *)a->data)[i]);
-    puts("]");
-}
-static void kei_println_arr_bool(kei_arr *a) {
-    putchar('[');
-    for (int64_t i = 0; i < a->len; i++) printf("%s%s", i ? ", " : "", ((bool *)a->data)[i] ? "true" : "false");
-    puts("]");
-}
 "#;
 
 pub fn cty(prog: &Program, t: &TypeRef) -> String {
@@ -1092,7 +1135,12 @@ impl<'a> Cg<'a> {
             owned_frames: Vec::new(),
             no_hoist: 0,
             unique_vars: Vec::new(),
+            prune_dead: false,
         }
+    }
+
+    pub fn set_prune_dead(&mut self, prune: bool) {
+        self.prune_dead = prune;
     }
 
     fn base(&self, t: &TypeRef) -> TypeRef {
@@ -2037,19 +2085,184 @@ impl<'a> Cg<'a> {
         }
     }
 
+    /// Functions reachable from `main` (and refinement predicates in Checked
+    /// mode), matching `compiler/gen/gen.kei`.
+    fn reachable_fns(&self) -> Option<std::collections::HashSet<&'a str>> {
+        if !self.prune_dead || !self.fns.contains_key("main") {
+            return None;
+        }
+        let checked = self.mode == Mode::Checked;
+        let mut seen: std::collections::HashSet<&'a str> = std::collections::HashSet::new();
+        let mut stack: Vec<&'a str> = Vec::new();
+        let mark = |name: &str, seen: &mut std::collections::HashSet<&'a str>, stack: &mut Vec<&'a str>| {
+            if let Some(&f) = self.fns.get(name) {
+                if seen.insert(f.name.as_str()) {
+                    stack.push(f.name.as_str());
+                }
+            }
+        };
+        fn walk_expr<'a>(
+            e: &'a Expr,
+            fns: &HashMap<&'a str, &'a FnDecl>,
+            seen: &mut std::collections::HashSet<&'a str>,
+            stack: &mut Vec<&'a str>,
+        ) {
+            match &e.kind {
+                ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => walk_expr(x, fns, seen, stack),
+                ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
+                    walk_expr(a, fns, seen, stack);
+                    walk_expr(b, fns, seen, stack);
+                }
+                ExprKind::Call(name, args) => {
+                    if let Some(&f) = fns.get(name.as_str()) {
+                        if seen.insert(f.name.as_str()) {
+                            stack.push(f.name.as_str());
+                        }
+                    }
+                    for a in args {
+                        walk_expr(a, fns, seen, stack);
+                    }
+                }
+                ExprKind::Quant(_, _, lo, hi, body) => {
+                    walk_expr(lo, fns, seen, stack);
+                    walk_expr(hi, fns, seen, stack);
+                    walk_expr(body, fns, seen, stack);
+                }
+                ExprKind::ArrayLit(es) => {
+                    for x in es {
+                        walk_expr(x, fns, seen, stack);
+                    }
+                }
+                ExprKind::StructLit(_, fs) => {
+                    for (_, x) in fs {
+                        walk_expr(x, fns, seen, stack);
+                    }
+                }
+                ExprKind::Match(scrut, arms) => {
+                    walk_expr(scrut, fns, seen, stack);
+                    for (_, body) in arms {
+                        walk_expr(body, fns, seen, stack);
+                    }
+                }
+                ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) => {}
+            }
+        }
+        fn walk_stmts<'a>(
+            ss: &'a [Stmt],
+            checked: bool,
+            fns: &HashMap<&'a str, &'a FnDecl>,
+            seen: &mut std::collections::HashSet<&'a str>,
+            stack: &mut Vec<&'a str>,
+        ) {
+            for s in ss {
+                match &s.kind {
+                    StmtKind::Let { init: e, .. }
+                    | StmtKind::Assign { value: e, .. }
+                    | StmtKind::AssignField { value: e, .. }
+                    | StmtKind::Expr(e) => walk_expr(e, fns, seen, stack),
+                    StmtKind::AssignIndex { index, value, .. } => {
+                        walk_expr(index, fns, seen, stack);
+                        walk_expr(value, fns, seen, stack);
+                    }
+                    StmtKind::If { cond, then_b, else_b } => {
+                        walk_expr(cond, fns, seen, stack);
+                        walk_stmts(then_b, checked, fns, seen, stack);
+                        walk_stmts(else_b, checked, fns, seen, stack);
+                    }
+                    StmtKind::While { cond, invariants, body, .. } => {
+                        walk_expr(cond, fns, seen, stack);
+                        if checked {
+                            for inv in invariants {
+                                walk_expr(inv, fns, seen, stack);
+                            }
+                        }
+                        walk_stmts(body, checked, fns, seen, stack);
+                    }
+                    StmtKind::Match { scrut, arms } => {
+                        walk_expr(scrut, fns, seen, stack);
+                        for (_, body) in arms {
+                            walk_stmts(body, checked, fns, seen, stack);
+                        }
+                    }
+                    StmtKind::Return(Some(e)) => walk_expr(e, fns, seen, stack),
+                    StmtKind::Return(None) => {}
+                    StmtKind::Assert(e) => {
+                        if checked {
+                            walk_expr(e, fns, seen, stack);
+                        }
+                    }
+                }
+            }
+        }
+
+        mark("main", &mut seen, &mut stack);
+        if checked {
+            for t in &self.prog.types {
+                walk_expr(&t.pred, &self.fns, &mut seen, &mut stack);
+            }
+        }
+        while let Some(name) = stack.pop() {
+            let Some(&f) = self.fns.get(name) else { continue };
+            match f.kind {
+                FnKind::Extern => {}
+                FnKind::Spec => {
+                    if let Some(eb) = f.expr_body() {
+                        walk_expr(eb, &self.fns, &mut seen, &mut stack);
+                    }
+                }
+                FnKind::Function | FnKind::Property => {
+                    if checked && f.name != "main" {
+                        for r in &f.requires {
+                            walk_expr(r, &self.fns, &mut seen, &mut stack);
+                        }
+                        for en in &f.ensures {
+                            walk_expr(en, &self.fns, &mut seen, &mut stack);
+                        }
+                    }
+                    walk_stmts(&f.body, checked, &self.fns, &mut seen, &mut stack);
+                }
+            }
+        }
+        Some(seen)
+    }
+
     /// Emit the program (without a C `main`).
     pub fn program(&mut self) {
+        let reach = self.reachable_fns();
+        let is_reach = |f: &FnDecl| reach.as_ref().is_none_or(|r| r.contains(f.name.as_str()));
+        let (mut need_os, mut need_net) = (false, false);
+        for f in &self.prog.fns {
+            if f.kind == FnKind::Extern && is_reach(f) {
+                let short = f.name.rsplit("_x2e_").next().unwrap_or(&f.name);
+                match short {
+                    "print" | "eprint" | "args" | "exit" => {}
+                    "read_file" | "write_file" | "read_stdin" | "list_dir" | "real_path" | "run" | "env" => {
+                        need_os = true;
+                    }
+                    _ => {
+                        need_os = true;
+                        need_net = true;
+                    }
+                }
+            }
+        }
         self.out.push_str(RUNTIME);
+        if need_os {
+            self.out.push_str(RUNTIME_OS);
+        }
+        if need_net {
+            self.out.push_str(RUNTIME_NET);
+        }
         self.out.push('\n');
         self.type_decls();
         for f in &self.prog.fns {
-            if f.kind == FnKind::Extern {
+            if f.kind == FnKind::Extern && is_reach(f) {
                 let s = self.extern_impl(f);
                 self.out.push_str(&s);
             }
         }
         for f in &self.prog.fns {
-            if self.include_fn(f) {
+            if self.include_fn(f) && is_reach(f) {
                 let _ = writeln!(self.out, "static {} k_{}({});", self.cty(&f.ret), f.name, self.params_c(f));
             }
         }
@@ -2074,7 +2287,7 @@ impl<'a> Cg<'a> {
         }
         self.out.push('\n');
         for f in &self.prog.fns {
-            if self.include_fn(f) {
+            if self.include_fn(f) && is_reach(f) {
                 self.function(f);
             }
         }
@@ -2258,7 +2471,9 @@ fn harness_types(prog: &Program) -> String {
     }
     let mut elems = types.clone();
     elems.retain(|t| !matches!(t, TypeRef::Named(n) if prog.find_type(n).is_some()));
-    let mut o = String::new();
+    // recursive types (roadmap L3): generators past this depth pick the
+    // variant with the fewest fields and empty arrays, so values stay finite
+    let mut o = String::from("static int kr_depth;\n#define KR_MAX_DEPTH 6\n");
     // forward declarations
     let mut all = types.clone();
     all.extend(elems.iter().map(|e| TypeRef::Array(Box::new(e.clone()))));
@@ -2324,6 +2539,17 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
         let bid = tid(prog, &base);
         let ct = cty(prog, &base);
         let n = &t.name;
+        // a box of a recursive type: always exactly one element
+        if let (true, TypeRef::Array(e)) = (n.contains("__box"), &base) {
+            let (eid, ect, es) = (tid(prog, e), cty(prog, e), alias_suffix(prog, e));
+            let _ = write!(
+                o,
+                "static {ct} kg_{bid}_{n}(void) {{ kei_arr *a = kei_arr_alloc(1, sizeof({ect}), 0); (({ect} *)a->data)[0] = kg_{eid}_{es}(); return a; }}\n\
+                 static void kp_{bid}_{n}({ct} v) {{ kp_{eid}_{es}((({ect} *)v->data)[0]); }}\n\
+                 static int ks_{bid}_{n}({ct} v, int k, {ct} *out) {{ (void)v; (void)k; (void)out; return 0; }}\n"
+            );
+            continue;
+        }
         let _ = write!(
             o,
             "static {ct} kg_{bid}_{n}(void) {{ for (int i = 0; i < 1000; i++) {{ {ct} x = kg_{bid}_(); if (kt_{n}(x)) return x; }} return kg_{bid}_(); }}\n\
@@ -2335,7 +2561,7 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
     for n in ordered_types(prog) {
         let ct = format!("k_{n}");
         if let Some(sd) = prog.find_struct(&n) {
-            let mut g = format!("static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); ");
+            let mut g = format!("static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); kr_depth++; ");
             let mut p = format!("static void kp_{n}_({ct} v) {{ printf(\"{{\"); ");
             for (i, (f, ft)) in sd.fields.iter().enumerate() {
                 let _ = write!(g, "v.{f} = kg_{}_{}(); ", tid(prog, ft), alias_suffix(prog, ft));
@@ -2347,13 +2573,16 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
                     alias_suffix(prog, ft)
                 );
             }
-            g.push_str("return v; }\n");
+            g.push_str("kr_depth--; return v; }\n");
             p.push_str("printf(\"}\"); }\n");
             o.push_str(&g);
             o.push_str(&p);
         } else if let Some(ed) = prog.find_enum(&n) {
-            let mut g =
-                format!("static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); switch (kr_next() % {}) {{ ", ed.variants.len());
+            let leaf = ed.variants.iter().enumerate().min_by_key(|(_, v)| v.fields.len()).map(|(i, _)| i).unwrap_or(0);
+            let mut g = format!(
+                "static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); kr_depth++; switch (kr_depth > KR_MAX_DEPTH ? {leaf} : kr_next() % {}) {{ ",
+                ed.variants.len()
+            );
             let mut p = format!("static void kp_{n}_({ct} v) {{ switch (v.tag) {{ ");
             for (vi, v) in ed.variants.iter().enumerate() {
                 let _ = write!(g, "case {vi}: v.tag = {vi}; ");
@@ -2376,7 +2605,7 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
                 }
                 g.push_str("break; ");
             }
-            g.push_str("} return v; }\n");
+            g.push_str("} kr_depth--; return v; }\n");
             p.push_str("} }\n");
             o.push_str(&g);
             o.push_str(&p);
@@ -2392,7 +2621,7 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
         let _ = write!(
             o,
             r#"static kei_arr *kg_{id}_(void) {{
-    uint64_t c = kr_next() % 10; int64_t n = c == 0 ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24));
+    uint64_t c = kr_next() % 10; int64_t n = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24));
     kei_arr *a = kei_arr_alloc(n, sizeof({ect}), 0);
     for (int64_t i = 0; i < n; i++) (({ect} *)a->data)[i] = kg_{eid}_();
     return a;

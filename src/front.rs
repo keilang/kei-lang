@@ -22,6 +22,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("load/load.kei", include_str!("../compiler/load/load.kei")),
     ("mono/mono.kei", include_str!("../compiler/mono/mono.kei")),
     ("check/check.kei", include_str!("../compiler/check/check.kei")),
+    ("fmt/fmt.kei", include_str!("../compiler/fmt/fmt.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -141,6 +142,7 @@ fn build_trusted(pkg: &Path, out: &Path) -> Result<PathBuf, String> {
     })?;
     names::rename_program(&mut prog, &mut |_, s| names::c_ident_in_place(s));
     let mut cg = codegen::Cg::new(&prog, codegen::Mode::Trusted);
+    cg.set_prune_dead(true);
     cg.program();
     cg.c_main();
     let c = out.with_extension("c");

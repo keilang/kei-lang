@@ -335,23 +335,6 @@ fn last_fn(g: Prog, n: Str) -> Int
     return -1
 }
 
-// The last function named n whose body is `{ return <expr> }`, or -1.
-fn last_expr_fn(g: Prog, n: Str) -> Int
-    ensures -1 <= result && result < len(g.fns)
-{
-    var i = len(g.fns)
-    while i > 0
-        invariant 0 <= i && i <= len(g.fns)
-        decreases i
-    {
-        i = i - 1
-        if g.fns[i].name == n && g.fns[i].ebody >= 0 {
-            return i
-        }
-    }
-    return -1
-}
-
 // The enum declaring a variant, or -1.
 fn variant_enum(g: Prog, v: Str) -> Int
     ensures -1 <= result && result < len(g.enums)
@@ -971,36 +954,6 @@ fn call_graph(g: Prog) -> [Adj] {
     return adj
 }
 
-// Calls between functions whose body is `{ return <expr> }`.
-fn spec_graph(g: Prog) -> [Adj] {
-    var adj = array(0, Adj { to: array(0, 0) })
-    var i = 0
-    while i < len(g.fns)
-        invariant 0 <= i && i <= len(g.fns)
-        decreases len(g.fns) - i
-    {
-        let f = g.fns[i]
-        var to = array(0, 0)
-        if f.ebody >= 0 {
-            let names = calls_of(g, [f.ebody], f.unit)
-            var j = 0
-            while j < len(names)
-                invariant 0 <= j && j <= len(names)
-                decreases len(names) - j
-            {
-                let t = last_expr_fn(g, names[j])
-                if t >= 0 {
-                    to = push(to, t)
-                }
-                j = j + 1
-            }
-        }
-        adj = push(adj, Adj { to: to })
-        i = i + 1
-    }
-    return adj
-}
-
 // ---- declarations
 
 fn check_type_names(inout c: Ck) {
@@ -1438,35 +1391,166 @@ fn check_generics(inout c: Ck) {
     }
 }
 
-// The named types a field type depends on directly.
-fn dep_name(t0: Str) -> Str {
+// A value of type t can be built from types already known to have values.
+// Arrays count only if their element type has values (the verifier's
+// datatypes need it); unknown names (type parameters) count.
+fn inhabited(g: Prog, have: [Str], t0: Str, fuel: Int) -> Bool
+    decreases fuel
+{
     var t = t0
     while is_array(t)
         decreases len(t)
     {
         t = elem(t)
     }
-    if is_named(t) {
-        return t
+    if !is_named(t) {
+        return true
     }
-    return ""
+    let h = mono.head(t)
+    if find_struct(g, h) < 0 && find_enum(g, h) < 0 {
+        return true
+    }
+    if !mono.has_args(t) {
+        return contains(have, h)
+    }
+    // A generic instance: look at its fields with the type arguments filled in.
+    if fuel <= 0 {
+        return true
+    }
+    if find_struct(g, h) >= 0 {
+        let fs = struct_inst(g, t).fields
+        var i = 0
+        while i < len(fs)
+            invariant 0 <= i && i <= len(fs)
+            decreases len(fs) - i
+        {
+            if !inhabited(g, have, fs[i].ty, fuel - 1) {
+                return false
+            }
+            i = i + 1
+        }
+        return true
+    }
+    let vs = enum_inst(g, t).variants
+    var j = 0
+    while j < len(vs)
+        invariant 0 <= j && j <= len(vs)
+        decreases len(vs) - j
+    {
+        let fs = vs[j].fields
+        var ok = true
+        var k = 0
+        while k < len(fs)
+            invariant 0 <= k && k <= len(fs)
+            decreases len(fs) - k
+        {
+            if !inhabited(g, have, fs[k], fuel - 1) {
+                ok = false
+            }
+            k = k + 1
+        }
+        if ok {
+            return true
+        }
+        j = j + 1
+    }
+    return false
 }
 
+fn all_inhabited(g: Prog, have: [Str], ts: [Str]) -> Bool {
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i && i <= len(ts)
+        decreases len(ts) - i
+    {
+        if !inhabited(g, have, ts[i], 16) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn field_types(s: SDecl) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(s.fields)
+        invariant 0 <= i && i <= len(s.fields)
+        decreases len(s.fields) - i
+    {
+        out = push(out, s.fields[i].ty)
+        i = i + 1
+    }
+    return out
+}
+
+// The structs and enums that have a finite value, by fixpoint.
+fn inhabited_types(g: Prog) -> [Str] {
+    var have = array(0, "")
+    var changed = true
+    var rounds = 0
+    let bound = small(len(g.structs)) + small(len(g.enums)) + 1
+    while changed && rounds < bound
+        invariant 0 <= rounds && rounds <= bound
+        decreases bound - rounds
+    {
+        changed = false
+        rounds = rounds + 1
+        var i = 0
+        while i < len(g.structs)
+            invariant 0 <= i && i <= len(g.structs)
+            decreases len(g.structs) - i
+        {
+            let s = g.structs[i]
+            if !contains(have, s.name) && all_inhabited(g, have, field_types(s)) {
+                have = push(have, s.name)
+                changed = true
+            }
+            i = i + 1
+        }
+        i = 0
+        while i < len(g.enums)
+            invariant 0 <= i && i <= len(g.enums)
+            decreases len(g.enums) - i
+        {
+            let e = g.enums[i]
+            if !contains(have, e.name) {
+                var j = 0
+                var ok = false
+                while j < len(e.variants) && !ok
+                    invariant 0 <= j && j <= len(e.variants)
+                    decreases len(e.variants) - j
+                {
+                    ok = all_inhabited(g, have, e.variants[j].fields)
+                    j = j + 1
+                }
+                if ok {
+                    have = push(have, e.name)
+                    changed = true
+                }
+            }
+            i = i + 1
+        }
+    }
+    return have
+}
+
+// A recursive type needs a way out: some value of it that does not contain
+// another one (an enum variant without the recursion, such as None).
 fn check_recursive_types(inout c: Ck) {
     let g = c.prog
-    // the nodes: structs, then enums
-    var names = array(0, "")
-    var units = array(0, 0)
-    var nodes = array(0, 0)
+    let have = inhabited_types(g)
     var i = 0
     while i < len(g.structs)
         invariant 0 <= i && i <= len(g.structs)
         decreases len(g.structs) - i
     {
         let s = g.structs[i]
-        names = push(names, s.name)
-        units = push(units, s.unit)
-        nodes = push(nodes, s.node)
+        if !contains(have, s.name) {
+            c.cur = s.unit
+            errh(&c, "K0212", s.node, "type " + q(s.name) + " has no finite value: every way to build it needs another value of a type that contains it",
+                "make the recursion go through an enum with a variant that does not recurse, such as Option (an empty array does not count)")
+        }
         i = i + 1
     }
     i = 0
@@ -1475,26 +1559,10 @@ fn check_recursive_types(inout c: Ck) {
         decreases len(g.enums) - i
     {
         let e = g.enums[i]
-        names = push(names, e.name)
-        units = push(units, e.unit)
-        nodes = push(nodes, e.node)
-        i = i + 1
-    }
-    let adj = type_graph(names, units, g)
-    var done = array(0, "")
-    i = 0
-    while i < len(names)
-        invariant 0 <= i && i <= len(names)
-        decreases len(names) - i
-    {
-        let n = names[i]
-        if !contains(done, n) {
-            done = push(done, n)
-            let s = last_index(names, n)
-            if cyclic(adj, s) && 0 <= s && s < len(units) && s < len(nodes) {
-                c.cur = units[s]
-                err(&c, "K0212", nodes[s], "type " + q(n) + " is recursive; recursive types are not supported yet")
-            }
+        if !contains(have, e.name) {
+            c.cur = e.unit
+            errh(&c, "K0212", e.node, "type " + q(e.name) + " has no finite value: every variant needs another value of a type that contains it",
+                "add a variant that does not recurse, or make the recursion go through Option")
         }
         i = i + 1
     }
@@ -1516,72 +1584,6 @@ fn last_index(xs: [Str], w: Str) -> Int
     return -1
 }
 
-// Edges between struct/enum nodes (structs first, then enums): from the
-// last declaration of each name to the last declaration of each named
-// field type, as a name-keyed table keeps them.
-fn type_graph(names: [Str], units: [Int], g: Prog) -> [Adj] {
-    var adj = array(0, Adj { to: array(0, 0) })
-    var i = 0
-    while i < len(names)
-        invariant 0 <= i && i <= len(names)
-        decreases len(names) - i
-    {
-        var to = array(0, 0)
-        var fts = array(0, "")
-        if i < len(g.structs) {
-            let s = g.structs[i]
-            var j = 0
-            while j < len(s.fields)
-                invariant 0 <= j && j <= len(s.fields)
-                decreases len(s.fields) - j
-            {
-                fts = push(fts, s.fields[j].ty)
-                j = j + 1
-            }
-        } else {
-            let e = enum_at(g, i - len(g.structs))
-            var j = 0
-            while j < len(e.variants)
-                invariant 0 <= j && j <= len(e.variants)
-                decreases len(e.variants) - j
-            {
-                let v = e.variants[j]
-                var m = 0
-                while m < len(v.fields)
-                    invariant 0 <= m && m <= len(v.fields)
-                    decreases len(v.fields) - m
-                {
-                    fts = push(fts, v.fields[m])
-                    m = m + 1
-                }
-                j = j + 1
-            }
-        }
-        var j2 = 0
-        while j2 < len(fts)
-            invariant 0 <= j2 && j2 <= len(fts)
-            decreases len(fts) - j2
-        {
-            let ds = mono.names(fts[j2])
-            var m2 = 0
-            while m2 < len(ds)
-                invariant 0 <= m2 && m2 <= len(ds)
-                decreases len(ds) - m2
-            {
-                let t = last_index(names, ds[m2])
-                if t >= 0 {
-                    to = push(to, t)
-                }
-                m2 = m2 + 1
-            }
-            j2 = j2 + 1
-        }
-        adj = push(adj, Adj { to: to })
-        i = i + 1
-    }
-    return adj
-}
-
 fn check_fn_names(inout c: Ck) {
     let g = c.prog
     var seen = array(0, "")
@@ -1598,26 +1600,6 @@ fn check_fn_names(inout c: Ck) {
         if dup || builtin_fn(f.name) {
             c.cur = f.unit
             err(&c, "K0205", f.node, "duplicate function " + q(f.name))
-        }
-        i = i + 1
-    }
-}
-
-fn check_spec_recursion(inout c: Ck) {
-    let g = c.prog
-    let adj = spec_graph(g)
-    var i = 0
-    while i < len(g.fns)
-        invariant 0 <= i && i <= len(g.fns)
-        decreases len(g.fns) - i
-    {
-        let f = g.fns[i]
-        if f.kind == "spec" {
-            let r = last_expr_fn(g, f.name)
-            if r >= 0 && cyclic(adj, r) {
-                c.cur = f.unit
-                err(&c, "K0212", f.node, "spec fn " + q(f.name) + " is recursive; recursive specifications are not supported yet")
-            }
         }
         i = i + 1
     }
@@ -1686,6 +1668,23 @@ fn inout_names(f: FDecl) -> [Str] {
     return out
 }
 
+// A `decreases` measure: an Int, or a struct or enum value (its size: the
+// verifier checks that each recursive call gets a strictly smaller part).
+fn check_measure(inout c: Ck, k: Int, fuel: Int)
+    requires fuel >= 0
+{
+    c.want = "Int"
+    let t = expr(&c, k, 1, fuel)
+    if t == "" || compatible(c, "Int", t) {
+        return
+    }
+    let b = base(c.prog, t)
+    if is_named(b) && (enum_inst(c.prog, b).name != "" || struct_inst(c.prog, b).name != "") {
+        return
+    }
+    err(&c, "K0202", k, "`decreases` needs an Int or a struct or enum value, found " + t)
+}
+
 fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
     requires fuel >= 0
 {
@@ -1698,10 +1697,10 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
         i = i + 1
     }
     if f.dec >= 0 {
-        expect_ty(&c, f.dec, "Int", 1, fuel)
-    } else if f.kind == "function" && recursive {
+        check_measure(&c, f.dec, fuel)
+    } else if (f.kind == "function" || f.kind == "spec") && recursive {
         errh(&c, "K0215", f.node, "recursive function " + q(f.name) + " needs a `decreases` clause",
-            "add `decreases <Int expression>` after the contracts; it must be non-negative and smaller at every recursive call")
+            "add `decreases <expression>` after the contracts: an Int that is non-negative and smaller at every recursive call, or a value of a recursive type that is a part of the parameter at every recursive call")
     }
     if f.ret != "()" {
         c.result_ty = f.ret
@@ -3238,7 +3237,6 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     check_enums(&c)
     check_recursive_types(&c)
     check_fn_names(&c)
-    check_spec_recursion(&c)
     let adj = call_graph(g)
     let fns = g.fns
     var i = 0
@@ -3248,7 +3246,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     {
         let f = fns[i]
         var recursive = false
-        if f.kind == "function" && f.dec < 0 {
+        if (f.kind == "function" || f.kind == "spec") && f.dec < 0 {
             recursive = cyclic(adj, last_fn(g, f.name))
         }
         check_fn(&c, f, recursive)

@@ -72,6 +72,8 @@ jobs:
           chmod +x "$HOME/.local/bin/zig"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: cargo build --release
+      - name: Formatting
+        run: ./target/release/kei fmt --check .
       - name: Strict verification
         run: |
           for p in std/arrays std/math std/encoding std/http compiler/...; do

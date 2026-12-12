@@ -11,9 +11,10 @@ Kei proves your code correct with an SMT solver. You write the contract (what th
 5. Run `kei verify <path> --strict --json` (or set `KEI_STRICT=1`). Every failed obligation carries a **counterexample** (concrete values of arguments and local variables). Read it, find the failing input, and fix the code—or strengthen a loop invariant.
 6. Run `kei test <path> --strict --json` to execute property-based tests generated from the contracts against the compiled binary.
 7. Run `kei build <path> --strict` (succeeds only when every function is proved).
-8. Before handing work back, generate a new certificate and compare it with the baseline: `kei cert <path> > new.json` and `kei cert --diff old.json new.json`.
+8. Run `kei fmt <path>` to format files in place into the single standard layout (only white space changes; tokens and comments stay intact; CI enforces `kei fmt --check .`).
+9. Before handing work back, generate a new certificate and compare it with the baseline: `kei cert <path> > new.json` and `kei cert --diff old.json new.json`.
 
-When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain` instead. Every MCP tool runs in strict mode (`--strict`) with `--json` output, and paths must stay inside the server's startup directory.
+When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt` and `kei_explain` instead. Every MCP tool runs in strict mode (`--strict`) with `--json` output, and paths must stay inside the server's startup directory.
 
 ## Rules that prevent accidents
 
@@ -67,6 +68,8 @@ fn main(io: Io) {                                   // I/O needs the Io capabili
 ```
 
 Things the prover always checks automatically: integer overflow (64-bit `Int`), division by zero, array and string bounds, `match` exhaustiveness, refinement types, callee `requires`, and termination (`decreases`) of loops and recursion.
+
+Recursion over data: recursive enums (`enum Tree { Leaf, Node(Tree, Int, Tree) }`) and recursive `spec fn`s are supported. Annotate a recursive function with `decreases t` on the value and recurse only on subvalues extracted by `match`. Prove inductive properties with a lemma—a function with the same `decreases` whose `ensures` states the property—and call it where the property is needed (see `tests/recursive/bst.kei`).
 
 Things that do not exist, on purpose: null, exceptions, implicit conversions, overloading, macros, global mutable state and shadowing. There is one way to write each thing.
 

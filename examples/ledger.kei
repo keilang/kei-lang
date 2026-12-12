@@ -20,7 +20,7 @@ fn apply(a: Account, t: Tx) -> Account
         Withdraw(x) => {
             if x <= a.balance { b.balance = a.balance - x }
         }
-        Freeze => { }
+        Freeze => {}
     }
     return b
 }

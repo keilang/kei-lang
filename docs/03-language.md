@@ -28,7 +28,15 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 | `type T = <型> where <式>` | 篩型（`Int` / `Bool` / `Str` または別の篩型を制約）。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
 | `Io` | I/O ケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
 
-再帰的な型は未対応です（K0212）。
+再帰的な型も書けます。再帰は列挙型のバリアントを経由する必要があり、有限の値を作れない型（`struct Dir { kids: [Dir] }`、`enum Loop { More(Loop) }`）は K0212 になります。空の配列は再帰の終端とはみなされないため、`Option` や再帰しないバリアントで終端させます。
+
+```kei
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+struct Node { v: Int, next: Option<Node> }
+enum List<T> { Nil, Cons(T, List<T>) }
+```
+
+再帰するペイロードは、コンパイラが長さ 1 の配列（参照カウント + コピーオンライト）に包みます。値セマンティクスはそのままです（[ADR 0010](adr/0010-recursive-types-by-boxing.md)）。
 
 ### 文字列
 
@@ -157,6 +165,34 @@ fn digit_sum(n: Int) -> Int
 }
 ```
 
+`decreases` には再帰型の値も書けます。再帰呼び出しでは引数の値の一部（`match` で取り出した子）を渡す必要があり、検証器は値の大きさで減少を確かめます。`spec fn` も `decreases` を付ければ再帰できます。帰納法が必要な性質は、`requires`/`ensures` と `decreases` を持つ関数（補題）として書き、呼び出して使います。
+
+```kei
+spec fn has(t: Tree, x: Int) -> Bool decreases t {
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+// 補題: (lo, hi) の範囲に収まる木に、範囲外の値はない
+fn outside(t: Tree, lo: Int, hi: Int, x: Int)
+    requires within(t, lo, hi) && (x <= lo || x >= hi)
+    ensures !has(t, x)
+    decreases t
+{
+    match t {
+        Leaf => {}
+        Node(l, v, r) => {
+            outside(l, lo, v, x)
+            outside(r, v, hi, x)
+        }
+    }
+}
+```
+
+全体は `tests/recursive/bst.kei`（挿入後も探索木であること、挿入した値が見つかること、`contains` が `has` と一致することを証明）にあります。PBT は再帰型の値を深さ 6 まで生成します。
+
 ### inout 引数
 
 `inout` を付けた引数は、呼び出し側の変数をその場で書き換えます。呼び出し側は `&x` で可変な変数（`var` か、自分の `inout` 引数）を渡します。大きな配列や構造体をコピーせずに更新できるので、`xs = f(xs)` の形で毎回作り直すより速くなります。
@@ -219,7 +255,7 @@ while cond
 
 ## 既知の制限（v0.1）
 
-- 直接の入れ子配列（`[[T]]`、構造体で包めば可）、再帰的な型、再帰的な `spec fn`、制約付きジェネリクス（`==` などが使える型パラメータ）、マップ型などのコレクションは未対応です（配列への末尾追記は組み込み `push` で行えます）。
+- 直接の入れ子配列（`[[T]]`、構造体で包めば可）、再帰型の値どうしの `==`、制約付きジェネリクス（`==` などが使える型パラメータ）、マップ型などのコレクションは未対応です（配列への末尾追記は組み込み `push` で行えます）。
 - `std/os` の関数の契約は検証されず、信頼基盤に含まれます（`kei cert` の `trusted_externs`）。
 - 並行処理（M3）、エフェクト行、`protocol`（M4）はまだありません。ネットワークは `std/net` のイベントループとワーカープロセスで扱います。
 - パフォーマンス上の挙動: `s = s + t`（文字列）と `xs = push(xs, v)`（構造体フィールドへの同様の代入を含む）は、バッファが共有されていなければその場で追記します。`s = s + a + b + c` も a, b, c を順に追記します（ただし a〜c のどれかが s を読むときは、普通に連結してから代入します）。一方、入れ子の代入（`x.items[i] = v` など）は一時変数を経由するため、内側の配列がコピーされます（O(n)）。ループ内で多用する場合は配列をローカル変数に取り出して更新してください。
@@ -288,5 +324,6 @@ while cond
 ## 実装メモ
 
 - コンパイラ: Rust（`src/`）。lexer → parser → loader（パッケージと import の解決）→ typeck → verify（記号実行で検証条件を生成し SMT-LIB2 で Z3 へ）→ codegen（C）→ `zig cc`（Linux では静的 musl、クロスコンパイル）または `cc`。
-- 環境変数: `KEI_Z3`（ソルバのパス）、`KEI_CC`（C コンパイラ）、`KEI_DUMP_SMT`（SMT スクリプトを表示）、`KEI_TRACE`（関数ごとの証明時間を表示）、`KEI_HOME`（モジュールとフロントエンドのキャッシュ、既定 `~/.kei`）、`KEI_GIT_BASE`（取得先 URL プレフィックス、既定 `https://`）、`KEI_REGEN`（`cargo test --test selfhost` 時に `compiler/stdlib`・`compiler/genrt` を再生成）、`KEI_STAGE0`（`1` で Rust 版フロントエンドを使う）、`KEI_FRONT`（Kei 製フロントエンド `keifront` の実行ファイルを指定）。
+- 環境変数: `KEI_Z3`（ソルバのパス）、`KEI_CC`（C コンパイラ）、`KEI_DUMP_SMT`（SMT スクリプトを表示）、`KEI_TRACE`（関数ごとの証明時間・検証キャッシュのヒット数・ビルド各段階の所要時間を表示）、`KEI_HOME`（モジュール・フロントエンド・検証結果・生成 C のキャッシュ、既定 `~/.kei`）、`KEI_NO_CACHE`（`1` で検証結果と生成 C のキャッシュを使わない）、`KEI_GIT_BASE`（取得先 URL プレフィックス、既定 `https://`）、`KEI_REGEN`（`cargo test --test selfhost` 時に `compiler/stdlib`・`compiler/genrt` を再生成）、`KEI_STAGE0`（`1` で Rust 版フロントエンドを使う）、`KEI_FRONT`（Kei 製フロントエンド `keifront` の実行ファイルを指定）。
 - フロントエンド: `kei` は既定では読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行い、その出力（`kei core` 形式）を検証器と C 生成に渡します。`keifront` のソースは `kei` に埋め込まれており、初回実行時に `$KEI_HOME/front/` へビルドしてキャッシュされます（数秒かかります）。
+- 検証キャッシュ: `kei verify`・`kei build` は、証明できた関数の結果だけを `$KEI_HOME/cache/verify/` に保存し、次回は Z3 を呼ばずに再利用します。キーは、その関数の本体と契約、呼び出す関数の契約（`spec fn` と展開される式関数は本体も含む）、参照する型・構造体・列挙型、タイムアウト、`z3 --version` の出力、`kei` 実行ファイル自体のハッシュから計算します。どれか 1 つでも変われば再検証します。失敗やタイムアウトになった関数は保存しないため、反例と診断は毎回 Z3 から新しく得られます。壊れたキャッシュエントリは信用せず、再検証します。`kei cert` の実行時と `KEI_DUMP_SMT` の指定時はキャッシュを使わず、常にすべての関数を証明し直します。

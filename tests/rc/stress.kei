@@ -49,7 +49,7 @@ fn main(io: Io) {
         let s = describe(n)
         match Leaf(s) {
             Leaf(t) => { if len(t) > 0 { total = total + len(substr(t, 0, 1)) } }
-            _ => { }
+            _ => {}
         }
         if find(d.tags, to_str(i)) == 1 {
             keep = d

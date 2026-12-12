@@ -5,6 +5,13 @@
 ## [Unreleased]
 
 ### 追加
+- 再帰型と再帰 `spec fn`: `enum Tree { Leaf, Node(Tree, Int, Tree) }`・`struct Node { v: Int, next: Option<Node> }`・`enum List<T> { Nil, Cons(T, List<T>) }` のような型が書ける。再帰するペイロードは `compiler/mono` が長さ 1 の配列に包む。`decreases` に再帰型の値を指定でき、検証器は値の大きさで停止性を証明する。再帰 `spec fn` と型の事実は `define-funs-rec` で Z3 に渡す。有限の値を作れない型は K0212、`decreases` のない再帰 `spec fn` は K0215 で拒否。PBT は再帰型の値を深さ 6 まで生成する（ADR 0010、`tests/recursive/bst.kei` で二分探索木の挿入・探索を証明）
+- テストハーネスが異常終了したとき、`kei test` が空の「全件合格」にせずエラーとして扱うようになった
+- 増分検証キャッシュ（ロードマップ V2）: 証明できた関数の結果だけを `$KEI_HOME/cache/verify/` に保存して再利用する。キーは関数の本体・契約、依存する関数の契約と型、タイムアウト、Z3 のバージョン、`kei` 実行ファイルのハッシュから計算し、いずれかが変われば再検証する。失敗した関数は保存しないため、反例と診断は毎回 Z3 から新しく得る。`kei cert` はキャッシュを使わず、`KEI_NO_CACHE=1` で無効化できる。無変更の `kei verify compiler/...` は 24 秒から 0.7 秒に
+- 生成バイナリの縮小: 使われない関数やランタイム（OS・ネットワーク部分）を C に出力せず、リンカで未使用セクションを除去し、アンワインドテーブルを省くようにした。ベンチのバイナリが 64〜70% 小さくなった（例: `sieve` 29.7 KB → 8.8 KB）
+- 生成 C のキャッシュ（`$KEI_HOME/cache/cc/`）: 生成した C が前回と変わらないときは同一のパスで C コンパイラに渡し、`zig cc` のキャッシュが効くようにした
+- `KEI_TRACE=1` で `kei build` の各段階の所要時間（読み込み・検証・C 生成・C コンパイル）と、検証キャッシュのヒット数を表示
+- `kei fmt [--check] [--json] [PATH...]`（および `--stdout FILE`）: Kei ソースを唯一のレイアウトに整える。トークンとコメントはそのままに、空白とインデントだけを変え、改行位置は書き手のものを残す。構文解析できないファイルには触れず、整形後のトークン列が元と一致しなければ書き換えない（K0120）。Kei 製の `compiler/fmt`（全関数を証明済み）で実装し、MCP ツール `kei_fmt` と CI の `kei fmt --check .` を追加（ADR 0009）
 - Web サーバーの高速化: リクエストヘッダを 1 パスで解析してメタ情報も同時に取り出し、サーバーループの状態をその場で更新するようにした。また、ランタイムのバッファプールを 32〜4096 バイトの 2 の冪サイズに拡張（1 ワーカーで req/s +24〜28%、p50 レイテンシ -28〜-32%、Neon による macOS での計測）
 - `std/strings`（`index`・`split`・`cut`・`join`・`trim_space`・`fields`・`replace_all`・`to_lower`・`equal_fold` など）、`std/strconv`（厳格な `parse_int`・`parse_bool`、`format_int`、制御文字を必ずエスケープする `quote`、`unquote`）、`std/fmt`（`pad_left`・`zero_pad`・`columns`）。全関数を証明済みで、往復性は PBT で確認
 - `Option<T>` と `Result<T, E>`（`std/core`）: 型とバリアント（`Some`・`None`・`Ok`・`Err`）は import なしで使える。`e?` で `Err`/`None` を早期 return でき（`let`・代入・`return` の値全体と呼び出し文に限る）、コンパイラが `match` に展開する（ADR 0008）。診断 K0225（`?` の誤用）を追加
