@@ -1,0 +1,74 @@
+// Expressions.
+struct S { a: Int, b: [Int] }
+enum E { X, Y(Int, Bool) }
+type Small = Int where self < 10
+fn pure1(x: Int) -> Int { return x + 1 }
+fn impure(x: Int) -> Int { let y = x return y }
+fn withio(io: Io, x: Int) -> Int { return x }
+spec fn sp(x: Int) -> Bool { return x > 0 }
+property pr(x: Int) { }
+fn mut1(inout x: Int) -> Int { return 0 }
+fn k(io: Io, s: Small) -> Int
+    requires sp(s) && pure1(s) > 0 && impure(s) > 0 && withio(io, s) > 0
+    requires io == io
+    requires mut1(s) == 0
+    ensures result > 0
+{
+    let a = -true
+    let b = !1
+    let c = 1 + true
+    let d = "x" + 1
+    let e = 2 + "y"
+    let f = "a" + "b"
+    let g = true < 1
+    let h = 1 && true
+    let i = [1] == [1]
+    let j = X == X
+    let l = 1 == true
+    let m = 1 ==> 2
+    let n = forall i2 in 0..3: i2 > 0
+    let o = []
+    let p = [1, true]
+    let q = [[1]]
+    let r = a[0]
+    let s2 = "abc"[true]
+    let t = S { a: 1 }
+    let u = S { a: 1, b: [1], a: 2, c: 3 }
+    let v = T { a: 1 }
+    let w = t.zz
+    let x = a.b
+    let y = (X is Y)
+    let z = (X is Q)
+    let aa = (1 is X)
+    let bb = match Y(1, true) { X => 1, Y(p1, q1) => q1 }
+    let cc = match Y(1, true) { X => 1 }
+    let dd = Y(1)
+    let ee = Y(true, 1)
+    let ff = nope(1)
+    let gg = pr(1)
+    let hh = sp(1)
+    let ii = pure1(true)
+    let jj = pure1(1, 2)
+    let kk = math.pi
+    let ll = zz
+    assert withio(io, 1) > 0
+    assert sp(1)
+    println(io)
+    println(1, 2)
+    println(io, [[1]])
+    println(io, S { a: 1, b: [1] })
+    let nn = len(1)
+    let oo = len(1, 2)
+    let pp = push(1, 2)
+    let qq = push([1], true)
+    let rr = push([1])
+    let ss = to_str(true)
+    let tt = substr("a", 1)
+    let uu = from_byte("x")
+    let vv = array(1)
+    let ww = array(true, io)
+    let xx = old(a)
+    let yy = main()
+    return s
+}
+fn main() {}

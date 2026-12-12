@@ -18,7 +18,8 @@ pub struct Token { tok: Tok, line: Int, col: Int }
 pub enum LexResult {
     Tokens([Token]),
     // error code, line, column
-    LexError(Str, Int, Int),
+    // code, line, column, message
+    LexError(Str, Int, Int, Str),
 }
 
 // A position in the source: byte offset, line and column (columns count
@@ -170,11 +171,30 @@ fn str_escape(e: Int) -> Int
     return e
 }
 
+// The UTF-8 encoded character starting at byte i (for messages).
+fn utf8_char(s: Str, i: Int) -> Str
+    requires 0 <= i && i < len(s)
+{
+    let c = s[i]
+    var n = 1
+    if c >= 240 {
+        n = 4
+    } else if c >= 224 {
+        n = 3
+    } else if c >= 192 {
+        n = 2
+    }
+    if n > len(s) - i {
+        n = len(s) - i
+    }
+    return substr(s, i, i + n)
+}
+
 pub fn lex(s: Str) -> LexResult
     requires small(s)
     ensures match result {
         Tokens(ts) => well_formed(ts),
-        LexError(c, l, k) => true,
+        LexError(c, l, k, m) => true,
     }
 {
     var toks = array(0, Token { tok: Eof, line: 1, col: 1 })
@@ -240,7 +260,7 @@ pub fn lex(s: Str) -> LexResult
                 p = adv(s, p)
             }
             if too_big {
-                return LexError("K0102", line, col)
+                return LexError("K0102", line, col, "integer literal does not fit in Int (64-bit)")
             }
             if at_min {
                 toks = push(toks, Token { tok: IntLit(-9223372036854775807 - 1), line: line, col: col })
@@ -255,14 +275,14 @@ pub fn lex(s: Str) -> LexResult
             if a == '\\' && at(s, p.i + 3) == '\'' {
                 val = char_escape(b)
                 if val < 0 {
-                    return LexError("K0101", line, col)
+                    return LexError("K0101", line, col, "unknown escape `\\" + from_byte(b) + "` in character literal")
                 }
                 n = 4
             } else if 0 <= a && a < 128 && a != '\\' && b == '\'' {
                 val = a
                 n = 3
             } else {
-                return LexError("K0101", line, col)
+                return LexError("K0101", line, col, "a character literal must be one ASCII character, e.g. 'a' or '\\n'")
             }
             let start = p.i
             var k = 0
@@ -296,13 +316,13 @@ pub fn lex(s: Str) -> LexResult
                 }
             }
             if !closed {
-                return LexError("K0103", line, col)
+                return LexError("K0103", line, col, "unterminated string literal")
             }
             toks = push(toks, Token { tok: StrLit(text), line: line, col: col })
         } else {
             let n = symbol_len(s, p.i)
             if n == 0 {
-                return LexError("K0101", line, col)
+                return LexError("K0101", line, col, "unexpected character '" + utf8_char(s, p.i) + "'")
             }
             let sym = substr(s, p.i, p.i + n)
             let start = p.i

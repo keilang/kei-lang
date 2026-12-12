@@ -1,0 +1,10 @@
+// Specification contexts.
+fn pure1(x: Int) -> Int { return x + 1 }
+fn p(io: Io, xs: [Int]) -> Int
+    requires len(xs) > 0 && println(io, 1) == 1
+    requires forall i in 0..len(xs): xs[i] > io
+    ensures result == pure1(result) && old(xs) == xs
+{
+    return 1
+}
+fn main() {}

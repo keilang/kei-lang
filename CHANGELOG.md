@@ -26,6 +26,9 @@
 - 検証器: 33 バイトを超える文字列リテラルを定数として一度だけ定義し、各仮定に展開しない（`compiler/gen` の証明が 65 秒 → 25 秒）
 - `compiler/lex` の機能的性質を証明: 字句解析に成功した結果はトークン位置が後戻りせず、最後の 1 つだけが Eof
 - `compiler/gen` の `c_ident` が C の識別子に使える文字しか出さないことを証明
+- Kei で書いた型検査器 `compiler/check`（全関数を証明済み）と `compiler/keicheck`。リポジトリ全体とエラー集（`tests/check`）で `kei check` と同じ診断を同じ順で出す。keic も型検査を行うようになった
+- `kei check` の再帰判定を一度だけ計算するようにし、大きなパッケージで約 19 倍速く（keic 全体で 0.78 秒 → 0.04 秒）
+- 字句エラーにも Rust 版と同じメッセージを付ける（`compiler/lex`）
 - `KEI_ONLY=f,g kei verify` で指定した関数だけを証明（開発用）
 - `kei verify` は関数ごとに全コアで並列に証明する。`KEI_TRACE=1` で関数ごとの証明時間を表示
 - `std/net`: ノンブロッキング TCP（世代付きハンドル）、epoll / kqueue のポーラー、単調時計、ワーカープロセスの起動と監視、SIGTERM / SIGINT の検出

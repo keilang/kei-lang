@@ -12,8 +12,8 @@ implementation by `cargo test` (`tests/selfhost.rs`).
 | `load` | done: finds kei.mod, loads imported packages (module-local and std), qualifies names, links; same diagnostics for cycles, missing and unused imports. Proved like the others | `kei ast --linked PATH` on every package plus error cases |
 | `genrt` | generated: the C runtime from `src/codegen.rs` embedded as a string | `src/codegen.rs` (regenerated like `stdlib`) |
 | `gen` | done: the C backend (checked and trusted modes), byte-identical C. Proved like the others, plus `c_ident` only produces bytes valid in C identifiers. Compiles itself to a fixed point | `kei build --emit-c [--no-verify]` on every program in the repository |
-| `keic` | done: the compiler driver: load → gen → C compiler. Built by the Rust compiler, it rebuilds itself, and stage 1 and stage 2 are byte-identical (C and binary) | `kei build --emit-c`, and the programs it builds behave like Rust-built ones |
-| `check` | later: name resolution and type checking over the arena AST | `kei check --json` |
+| `check` | done: name resolution and type checking over the arena AST, with the same diagnostics (code, position, message, hint) in the same order. Proved like the others | `kei check PATH` on every package and file plus an error corpus (`tests/check`, `tests/ui`) |
+| `keic` | done: the compiler driver: load → check → gen → C compiler. Built by the Rust compiler, it rebuilds itself, and stage 1 and stage 2 are byte-identical (C and binary) | `kei build --emit-c`, and the programs it builds behave like Rust-built ones |
 
 ```bash
 kei verify compiler/lex
@@ -22,6 +22,7 @@ kei verify compiler/parse
 kei build compiler/keiparse -o keiparse && ./keiparse examples/strings.kei   # same output as `kei ast`
 kei build compiler/keiload -o keiload && ./keiload examples/wc                  # same output as `kei ast --linked`
 kei build compiler/keigen -o keigen && ./keigen examples/wc > wc.c               # same C as `kei build --no-verify --emit-c`
+kei build compiler/keicheck -o keicheck && ./keicheck tests/check/stmts.kei     # same diagnostics as `kei check`
 
 # bootstrap: the Kei compiler builds itself
 kei build compiler/keic -o keic0
@@ -35,6 +36,9 @@ place (amortized O(1) per node). Recursive descent terminates because each
 function decreases `(len(toks) - pos) * 16 + level`: a function only calls a
 lower level unless it has consumed a token.
 
-The SMT verifier stays in Rust. Type checking is still done by the Rust
-compiler: keic assumes a program that `kei check` accepts, and `--trusted`
-is only sound for programs proved by `kei verify` (keic itself is).
+The checker walks expressions and statements with explicit fuel (the node
+count of the unit), so termination is proved without relying on the tree
+shape; the measures are documented in `compiler/check/check.kei`.
+
+The SMT verifier stays in Rust: keic type-checks but does not verify, so
+`--trusted` is only sound for programs proved by `kei verify` (keic itself is).

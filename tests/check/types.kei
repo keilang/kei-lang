@@ -1,0 +1,25 @@
+// Declarations: duplicates, refinements, value types, recursion.
+type Pos = Int where self > 0
+type Pos = Int where self > 1
+type Bad = Io where true
+type Odd = Int where self + 1
+struct Int { x: Int }
+struct P { x: Int, x: Bool, io: Io, u: Nope, m: [[Int]], n: [[[Bool]]] }
+struct A { b: B }
+struct B { a: [A] }
+struct C { c: C }
+enum E {}
+enum F { G(Int), H, G(Bool) }
+enum L { len, Node(L), Leaf(Q) }
+enum M { Fn1(M2) }
+struct M2 { m: M }
+fn H() {}
+fn f() {}
+fn f() {}
+fn push() {}
+spec fn s1(x: Int) -> Int { return s2(x) }
+spec fn s2(x: Int) -> Int { return s1(x) + 1 }
+spec fn s3(x: Int) -> Int { return s3(x) }
+spec fn s4(x: Int) -> Bool requires x > 0 { return true }
+spec fn s5(x: Int) { }
+fn main() {}

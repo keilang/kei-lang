@@ -1,0 +1,10 @@
+// Names that an imported package does not export.
+import "std/math"
+
+fn main() {
+    let a = math.abs(1)
+    let b = math.nope(1)
+    let c = math.Nope { x: 1 }
+    let d = math.zz
+    let e: math.T = 1
+}

@@ -26,6 +26,8 @@ struct Ck<'a> {
     in_ensures: bool,
     /// the function being checked takes `Io` (and may loop forever)
     io_fn: bool,
+    /// functions that take part in recursion (computed on first use)
+    recursive: Option<HashMap<String, usize>>,
 }
 
 pub fn check(prog: &Program) -> Vec<Diag> {
@@ -39,6 +41,7 @@ pub fn check(prog: &Program) -> Vec<Diag> {
         inout_ok: false,
         in_ensures: false,
         io_fn: false,
+        recursive: None,
     };
     ck.run();
     ck.diags
@@ -319,7 +322,9 @@ impl<'a> Ck<'a> {
         }
         if let Some(d) = &f.decreases {
             self.expect_ty(d, &TypeRef::Int, Mode::Spec);
-        } else if f.kind == FnKind::Function && crate::ast::recursion_groups(self.prog).contains_key(&f.name) {
+        } else if f.kind == FnKind::Function
+            && self.recursive.get_or_insert_with(|| crate::ast::recursion_groups(self.prog)).contains_key(&f.name)
+        {
             self.diags.push(Diag::error("K0215", f.span, format!("recursive function `{}` needs a `decreases` clause", f.name)).with_hint(
                 "add `decreases <Int expression>` after the contracts; it must be non-negative and smaller at every recursive call",
             ));
