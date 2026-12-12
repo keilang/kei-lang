@@ -1199,9 +1199,9 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         if r != "" {
             drop = "if (" + nn + " == 0) { " + r + " } "
         }
-        let s = "({ int64_t " + nn + " = " + nn0.c + "; " + ct + " " + vv + " = " + v.c + "; kei_arr *" + t + " = kei_arr_alloc(" + nn + ", sizeof(" + ct
-            + "), " + ln + "); for (int64_t " + i + " = 0; " + i + " < " + nn + "; " + i + "++) ((" + ct + " *)" + t + "->data)[" + i + "] = " + i + " ? "
-            + shared + " : " + vv + "; " + drop + t + "; })"
+        let s = "({ int64_t " + nn + " = " + nn0.c + "; " + ct + " " + vv + " = " + v.c + "; kei_arr *" + t + " = " + nn + " == 0 ? KEI_EMPTY_ARR(sizeof("
+            + ct + ")) : kei_arr_alloc(" + nn + ", sizeof(" + ct + "), " + ln + "); for (int64_t " + i + " = 0; " + i + " < " + nn + "; " + i + "++) ((" + ct
+            + " *)" + t + "->data)[" + i + "] = " + i + " ? " + shared + " : " + vv + "; " + drop + t + "; })"
         return ce(s, "[" + v.t + "]")
     }
     let ei = variant_enum(g.prog, name)
@@ -1735,6 +1735,9 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     line(&g, ind, a1492_1)
     release_list(&g, deeper(ind, 1), temps)
     let owns = !is_place(nd(g, x)) && has_rc(g.prog, sc.t)
+    if owns {
+        g.owned = push(g.owned, add(frame(), m, sc.t))
+    }
     let narms = len(s.kids) - 1
     var i = 1
     while i < len(s.kids)
@@ -1779,6 +1782,7 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     }
     line(&g, deeper(ind, 1), "}")
     if owns {
+        let mfr = pop_owned(&g)
         let r = release(g.prog, m, sc.t)
         if r != "" {
             line(&g, deeper(ind, 1), r)

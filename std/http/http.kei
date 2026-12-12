@@ -173,13 +173,20 @@ pub fn head_end(buf: Str, from: Int) -> Int
 {
     var i = from
     while i + 3 < len(buf)
-        invariant from <= i && i <= len(buf)
-        decreases len(buf) - i
+        invariant from <= i && i <= len(buf) + 3
+        decreases len(buf) + 3 - i
     {
-        if buf[i + 3] == 10 && buf[i + 2] == 13 && buf[i + 1] == 10 && buf[i] == 13 {
-            return i + 4
+        let c = buf[i + 3]
+        if c != 10 && c != 13 {
+            i = i + 4
+        } else if c == 10 {
+            if buf[i + 2] == 13 && buf[i + 1] == 10 && buf[i] == 13 {
+                return i + 4
+            }
+            i = i + 2
+        } else {
+            i = i + 1
         }
-        i = i + 1
     }
     return -1
 }
@@ -319,52 +326,135 @@ spec fn line_ok(l: Line, i: Int, end: Int) -> Bool {
         && (l.status == 0 ==> i < l.next && l.next <= end && target_text(l.target) && len(l.target) <= 8192 && token(l.method) && (l.minor == 0 || l.minor == 1))
 }
 
+// Exact slice comparison: s[lo..hi] == word.
+fn eq_at(s: Str, lo: Int, hi: Int, word: Str) -> Bool
+    requires 0 <= lo && lo <= hi && hi <= len(s)
+    ensures result ==> (hi - lo == len(word) && (forall k in 0..len(word): s[lo + k] == word[k]))
+{
+    if hi - lo != len(word) {
+        return false
+    }
+    var k = 0
+    while k < len(word)
+        invariant 0 <= k && k <= len(word) && lo + len(word) == hi
+        invariant forall m in 0..k: s[lo + m] == word[m]
+        decreases len(word) - k
+    {
+        if s[lo + k] != word[k] {
+            return false
+        }
+        k = k + 1
+    }
+    return true
+}
+
+fn intern_method(buf: Str, lo: Int, hi: Int) -> Str
+    requires 0 <= lo && lo < hi && hi <= len(buf) && (forall k in lo..hi: is_tchar(buf[k]))
+    ensures token(result) && len(result) == hi - lo
+{
+    let n = hi - lo
+    if n == 3 {
+        if eq_at(buf, lo, hi, "GET") {
+            return "GET"
+        }
+        if eq_at(buf, lo, hi, "PUT") {
+            return "PUT"
+        }
+    } else if n == 4 {
+        if eq_at(buf, lo, hi, "POST") {
+            return "POST"
+        }
+        if eq_at(buf, lo, hi, "HEAD") {
+            return "HEAD"
+        }
+    }
+    return substr(buf, lo, hi)
+}
+
+fn intern_header_name(buf: Str, lo: Int, hi: Int) -> Str
+    requires 0 <= lo && lo < hi && hi <= len(buf) && (forall k in lo..hi: is_tchar(buf[k]))
+    ensures token(result) && len(result) == hi - lo
+{
+    let n = hi - lo
+    if n == 4 {
+        if eq_at(buf, lo, hi, "Host") {
+            return "Host"
+        }
+        if eq_at(buf, lo, hi, "host") {
+            return "host"
+        }
+    } else if n == 6 {
+        if eq_at(buf, lo, hi, "Accept") {
+            return "Accept"
+        }
+    } else if n == 10 {
+        if eq_at(buf, lo, hi, "Connection") {
+            return "Connection"
+        }
+        if eq_at(buf, lo, hi, "User-Agent") {
+            return "User-Agent"
+        }
+    } else if n == 12 {
+        if eq_at(buf, lo, hi, "Content-Type") {
+            return "Content-Type"
+        }
+    } else if n == 14 {
+        if eq_at(buf, lo, hi, "Content-Length") {
+            return "Content-Length"
+        }
+    }
+    return substr(buf, lo, hi)
+}
+
 // method SP request-target SP HTTP-version CRLF, starting at i.
 fn request_line(buf: Str, i: Int, end: Int) -> Line
     requires head(buf, end) && 0 <= i && i <= end - 2
     ensures line_ok(result, i, end)
 {
-    let cr = line_end(buf, i, end)
-    if cr == -1 {
-        return bad_line(400)
-    }
     var j = i
-    while j < cr && is_tchar(buf[j])
-        invariant i <= j && j <= cr
+    while j < end - 2 && is_tchar(buf[j])
+        invariant i <= j && j <= end - 2
         invariant forall k in i..j: is_tchar(buf[k])
-        decreases cr - j
+        decreases end - j
     {
         j = j + 1
     }
-    if j == i || j == cr || buf[j] != 32 {
+    if j == i || j >= end - 2 || buf[j] != 32 {
         return bad_line(400)
     }
-    let method = substr(buf, i, j)
+    let method = intern_method(buf, i, j)
     let t0 = j + 1
     var t = t0
-    while t < cr && is_target_byte(buf[t])
-        invariant t0 <= t && t <= cr
+    while t < end - 2 && is_target_byte(buf[t])
+        invariant t0 <= t && t <= end - 2
         invariant forall k in t0..t: is_target_byte(buf[k])
-        decreases cr - t
+        decreases end - t
     {
         t = t + 1
     }
-    if t == t0 || t == cr || buf[t] != 32 {
+    if t == t0 || t >= end - 2 || buf[t] != 32 {
         return bad_line(400)
     }
     if t - t0 > 8192 {
+        if line_end(buf, t, end) == -1 {
+            return bad_line(400)
+        }
         return bad_line(414)
     }
-    let target = substr(buf, t0, t)
     let v = t + 1
-    if cr - v != 8 || buf[v] != 'H' || buf[v + 1] != 'T' || buf[v + 2] != 'T' || buf[v + 3] != 'P' || buf[v + 4] != '/'
-        || buf[v + 6] != '.' || !('0' <= buf[v + 5] && buf[v + 5] <= '9') || !('0' <= buf[v + 7] && buf[v + 7] <= '9') {
+    if v + 9 >= end || buf[v] != 'H' || buf[v + 1] != 'T' || buf[v + 2] != 'T' || buf[v + 3] != 'P' || buf[v + 4] != '/'
+        || buf[v + 6] != '.' || !('0' <= buf[v + 5] && buf[v + 5] <= '9') || !('0' <= buf[v + 7] && buf[v + 7] <= '9')
+        || buf[v + 8] != 13 || buf[v + 9] != 10 {
         return bad_line(400)
     }
     if buf[v + 5] != '1' || (buf[v + 7] != '0' && buf[v + 7] != '1') {
         return bad_line(505)
     }
-    return Line { status: 0, method: method, target: target, minor: buf[v + 7] - '0', next: cr + 2 }
+    var target = "/"
+    if !(t - t0 == 1 && buf[t0] == '/') {
+        target = substr(buf, t0, t)
+    }
+    return Line { status: 0, method: method, target: target, minor: buf[v + 7] - '0', next: v + 10 }
 }
 
 // ---- header fields
@@ -389,27 +479,34 @@ fn fields(buf: Str, i: Int, end: Int, max_headers: Int) -> Fields
         invariant len(hs) <= max_headers && headers_ok(hs)
         decreases end - p
     {
-        let e = line_end(buf, p, end)
-        if e == -1 {
-            return Fields { status: 400, headers: hs }
-        }
         var j = p
-        while j < e && is_tchar(buf[j])
-            invariant p <= j && j <= e
+        while j < end - 2 && is_tchar(buf[j])
+            invariant p <= j && j <= end - 2
             invariant forall k in p..j: is_tchar(buf[k])
-            decreases e - j
+            decreases end - j
         {
             j = j + 1
         }
-        if j == p || j == e || buf[j] != ':' {
+        if j == p || j >= end - 2 || buf[j] != ':' {
             return Fields { status: 400, headers: hs }
         }
         var a = j + 1
-        while a < e && is_ows(buf[a])
-            invariant j + 1 <= a && a <= e
-            decreases e - a
+        while a < end - 2 && is_ows(buf[a])
+            invariant j + 1 <= a && a <= end - 2
+            decreases end - a
         {
             a = a + 1
+        }
+        var e = a
+        while e < end - 2 && is_field_byte(buf[e])
+            invariant a <= e && e <= end - 2
+            invariant forall m in a..e: is_field_byte(buf[m])
+            decreases end - e
+        {
+            e = e + 1
+        }
+        if buf[e] != 13 || buf[e + 1] != 10 {
+            return Fields { status: 400, headers: hs }
         }
         var b = e
         while b > a && is_ows(buf[b - 1])
@@ -418,21 +515,10 @@ fn fields(buf: Str, i: Int, end: Int, max_headers: Int) -> Fields
         {
             b = b - 1
         }
-        var k = a
-        while k < b && is_field_byte(buf[k])
-            invariant a <= k && k <= b
-            invariant forall m in a..k: is_field_byte(buf[m])
-            decreases b - k
-        {
-            k = k + 1
-        }
-        if k != b {
-            return Fields { status: 400, headers: hs }
-        }
         if len(hs) == max_headers {
             return Fields { status: 431, headers: hs }
         }
-        hs = push(hs, Header { name: substr(buf, p, j), value: substr(buf, a, b) })
+        hs = push(hs, Header { name: intern_header_name(buf, p, j), value: substr(buf, a, b) })
         p = e + 2
     }
     return Fields { status: 0, headers: hs }
@@ -475,6 +561,31 @@ pub fn decimal(s: Str) -> Int
     return n
 }
 
+fn decimal_at(s: Str, lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(s)
+    ensures -1 <= result && result < 1000000000000000000
+{
+    let nlen = hi - lo
+    if nlen == 0 || nlen > 18 {
+        return -1
+    }
+    var n = 0
+    var k = lo
+    while k < hi
+        invariant lo <= k && k <= hi && hi - lo <= 18
+        invariant 0 <= n && n < 1000000000000000000
+        decreases hi - k
+    {
+        let c = s[k]
+        if c < '0' || c > '9' || n > 99999999999999999 {
+            return -1
+        }
+        n = n * 10 + (c - '0')
+        k = k + 1
+    }
+    return n
+}
+
 fn meta(hs: [Header], max_body: Int) -> Meta
     requires 0 <= max_body && headers_ok(hs)
     ensures result.status == 0 || status_code(result.status)
@@ -491,16 +602,16 @@ fn meta(hs: [Header], max_body: Int) -> Meta
         invariant -1 <= m.content_length && m.content_length <= max_body && field_value(m.host)
         decreases len(hs) - k
     {
-        let h = hs[k]
-        if eq_ci(h.name, "host") {
-            m.host = h.value
+        let nlen = len(hs[k].name)
+        if nlen == 4 && eq_ci(hs[k].name, "host") {
+            m.host = hs[k].value
             m.hosts = m.hosts + 1
-        } else if eq_ci(h.name, "content-length") {
+        } else if nlen == 14 && eq_ci(hs[k].name, "content-length") {
             if m.content_length != -1 {
                 return Meta { status: 400, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
                     keep_alive: false, expect_continue: false }
             }
-            let n = decimal(h.value)
+            let n = decimal(hs[k].value)
             if n == -1 {
                 return Meta { status: 400, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
                     keep_alive: false, expect_continue: false }
@@ -510,26 +621,32 @@ fn meta(hs: [Header], max_body: Int) -> Meta
                     keep_alive: false, expect_continue: false }
             }
             m.content_length = n
-        } else if eq_ci(h.name, "transfer-encoding") {
+        } else if nlen == 17 && eq_ci(hs[k].name, "transfer-encoding") {
             if te {
                 return Meta { status: 400, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
                     keep_alive: false, expect_continue: false }
             }
             te = true
-            if !eq_ci(h.value, "chunked") {
+            if !eq_ci(hs[k].value, "chunked") {
                 return Meta { status: 501, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
                     keep_alive: false, expect_continue: false }
             }
             m.chunked = true
-        } else if eq_ci(h.name, "connection") {
-            if has_token(h.value, "close") {
-                m.close = true
-            }
-            if has_token(h.value, "keep-alive") {
+        } else if nlen == 10 && eq_ci(hs[k].name, "connection") {
+            if eq_ci(hs[k].value, "keep-alive") {
                 m.keep_alive = true
+            } else if eq_ci(hs[k].value, "close") {
+                m.close = true
+            } else {
+                if has_token(hs[k].value, "close") {
+                    m.close = true
+                }
+                if has_token(hs[k].value, "keep-alive") {
+                    m.keep_alive = true
+                }
             }
-        } else if eq_ci(h.name, "expect") {
-            if !eq_ci(h.value, "100-continue") {
+        } else if nlen == 6 && eq_ci(hs[k].name, "expect") {
+            if !eq_ci(hs[k].value, "100-continue") {
                 return Meta { status: 417, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
                     keep_alive: false, expect_continue: false }
             }
@@ -542,6 +659,179 @@ fn meta(hs: [Header], max_body: Int) -> Meta
             expect_continue: false }
     }
     return m
+}
+
+struct FieldsMeta {
+    status: Int,
+    headers: [Header],
+    host: Str,
+    hosts: Int,
+    content_length: Int,
+    chunked: Bool,
+    close: Bool,
+    keep_alive: Bool,
+    expect_continue: Bool,
+}
+
+fn bad_fields_meta(status: Int) -> FieldsMeta
+    requires status_code(status)
+    ensures result.status == status && len(result.headers) == 0 && headers_ok(result.headers) && field_value(result.host)
+{
+    return FieldsMeta { status: status, headers: array(0, Header { name: "x", value: "" }), host: "", hosts: 0,
+        content_length: -1, chunked: false, close: false, keep_alive: false, expect_continue: false }
+}
+
+struct MetaAcc {
+    sem_err: Int,
+    host: Str,
+    hosts: Int,
+    cl: Int,
+    te: Bool,
+    chunked: Bool,
+    close: Bool,
+    keep_alive: Bool,
+    expect_continue: Bool,
+}
+
+spec fn meta_acc_ok(m: MetaAcc, max_body: Int) -> Bool {
+    return (m.sem_err == 0 || status_code(m.sem_err)) && field_value(m.host) && -1 <= m.cl && m.cl <= max_body
+}
+
+fn apply_header_meta(inout m: MetaAcc, buf: Str, p: Int, j: Int, a: Int, b: Int, val: Str, max_body: Int)
+    requires 0 <= p && p <= j && j <= len(buf) && 0 <= a && a <= b && b <= len(buf)
+    requires field_value(val) && 0 <= max_body && meta_acc_ok(m, max_body)
+    ensures meta_acc_ok(m, max_body)
+{
+    let nlen = j - p
+    if nlen == 4 && eq_ci_at(buf, p, j, "host") {
+        m.host = val
+        if m.hosts < 2 {
+            m.hosts = m.hosts + 1
+        }
+    } else if nlen == 10 && eq_ci_at(buf, p, j, "connection") {
+        if eq_ci_at(buf, a, b, "keep-alive") {
+            m.keep_alive = true
+        } else if eq_ci_at(buf, a, b, "close") {
+            m.close = true
+        } else {
+            if has_token(val, "close") {
+                m.close = true
+            }
+            if has_token(val, "keep-alive") {
+                m.keep_alive = true
+            }
+        }
+    } else if nlen == 14 && eq_ci_at(buf, p, j, "content-length") {
+        if m.sem_err == 0 {
+            if m.cl != -1 {
+                m.sem_err = 400
+            } else {
+                let n = decimal_at(buf, a, b)
+                if n == -1 {
+                    m.sem_err = 400
+                } else if n > max_body {
+                    m.sem_err = 413
+                } else {
+                    m.cl = n
+                }
+            }
+        }
+    } else if nlen == 17 && eq_ci_at(buf, p, j, "transfer-encoding") {
+        if m.sem_err == 0 {
+            if m.te {
+                m.sem_err = 400
+            } else {
+                m.te = true
+                if !eq_ci_at(buf, a, b, "chunked") {
+                    m.sem_err = 501
+                } else {
+                    m.chunked = true
+                }
+            }
+        }
+    } else if nlen == 6 && eq_ci_at(buf, p, j, "expect") {
+        if m.sem_err == 0 {
+            if !eq_ci_at(buf, a, b, "100-continue") {
+                m.sem_err = 417
+            } else {
+                m.expect_continue = true
+            }
+        }
+    }
+}
+
+// Single-pass header parsing and metadata extraction for requests.
+// Syntax errors (400, 431) take precedence over semantic errors (413, 501, 417),
+// matching fields() followed by meta().
+fn fields_meta(buf: Str, i: Int, end: Int, max_headers: Int, max_body: Int) -> FieldsMeta
+    requires head(buf, end) && 0 <= i && i <= end && 1 <= max_headers && 0 <= max_body
+    ensures result.status == 0 || status_code(result.status)
+    ensures len(result.headers) <= max_headers && headers_ok(result.headers)
+    ensures field_value(result.host)
+    ensures result.status == 0 ==> -1 <= result.content_length && result.content_length <= max_body
+    ensures result.status == 0 ==> !(result.chunked && result.content_length >= 0)
+{
+    var hs = array(0, Header { name: "x", value: "" })
+    var m = MetaAcc { sem_err: 0, host: "", hosts: 0, cl: -1, te: false, chunked: false, close: false, keep_alive: false,
+        expect_continue: false }
+    var p = i
+    while p < end - 2
+        invariant i <= p && p <= end
+        invariant len(hs) <= max_headers && headers_ok(hs) && meta_acc_ok(m, max_body)
+        decreases end - p
+    {
+        var j = p
+        while j < end - 2 && is_tchar(buf[j])
+            invariant p <= j && j <= end - 2
+            invariant forall k in p..j: is_tchar(buf[k])
+            decreases end - j
+        {
+            j = j + 1
+        }
+        if j == p || j >= end - 2 || buf[j] != ':' {
+            return bad_fields_meta(400)
+        }
+        var a = j + 1
+        while a < end - 2 && is_ows(buf[a])
+            invariant j + 1 <= a && a <= end - 2
+            decreases end - a
+        {
+            a = a + 1
+        }
+        var e = a
+        while e < end - 2 && is_field_byte(buf[e])
+            invariant a <= e && e <= end - 2
+            invariant forall k in a..e: is_field_byte(buf[k])
+            decreases end - e
+        {
+            e = e + 1
+        }
+        if buf[e] != 13 || buf[e + 1] != 10 {
+            return bad_fields_meta(400)
+        }
+        var b = e
+        while b > a && is_ows(buf[b - 1])
+            invariant a <= b && b <= e
+            decreases b - a
+        {
+            b = b - 1
+        }
+        if len(hs) == max_headers {
+            return bad_fields_meta(431)
+        }
+        let val = substr(buf, a, b)
+        apply_header_meta(&m, buf, p, j, a, b, val, max_body)
+        hs = push(hs, Header { name: intern_header_name(buf, p, j), value: val })
+        p = e + 2
+    }
+    if m.sem_err != 0 {
+        return bad_fields_meta(m.sem_err)
+    }
+    if m.chunked && m.cl >= 0 {
+        return bad_fields_meta(400)
+    }
+    return FieldsMeta { status: 0, headers: hs, host: m.host, hosts: m.hosts, content_length: m.cl, chunked: m.chunked,
+        close: m.close, keep_alive: m.keep_alive, expect_continue: m.expect_continue }
 }
 
 // ---- the request target
@@ -559,54 +849,66 @@ fn split_target(method: Str, t: Str) -> Target
     ensures result.status == 0 || result.status == 400
     ensures result.status == 0 ==> 1 <= len(result.path)
 {
+    if t[0] == '/' {
+        if len(t) == 1 {
+            return Target { status: 0, path: "/", query: "" }
+        }
+        var q = 1
+        while q < len(t) && t[q] != '?'
+            invariant 1 <= q && q <= len(t)
+            decreases len(t) - q
+        {
+            q = q + 1
+        }
+        if q == len(t) {
+            return Target { status: 0, path: t, query: "" }
+        }
+        return Target { status: 0, path: substr(t, 0, q), query: substr(t, q + 1, len(t)) }
+    }
     if t[0] == '*' {
         if len(t) == 1 && method == "OPTIONS" {
             return Target { status: 0, path: "*", query: "" }
         }
         return Target { status: 400, path: "", query: "" }
     }
-    var start = 0
-    if t[0] != '/' {
-        var s = 0
-        if len(t) >= 7 && eq_ci_at(t, 0, 7, "http://") {
-            s = 7
-        } else if len(t) >= 8 && eq_ci_at(t, 0, 8, "https://") {
-            s = 8
-        } else {
-            return Target { status: 400, path: "", query: "" }
-        }
-        var a = s
-        while a < len(t) && t[a] != '/' && t[a] != '?'
-            invariant s <= a && a <= len(t)
-            decreases len(t) - a
-        {
-            a = a + 1
-        }
-        if a == s {
-            return Target { status: 400, path: "", query: "" }
-        }
-        if a == len(t) {
-            return Target { status: 0, path: "/", query: "" }
-        }
-        if t[a] == '?' {
-            return Target { status: 0, path: "/", query: substr(t, a + 1, len(t)) }
-        }
-        start = a
+    var s = 0
+    if len(t) >= 7 && eq_ci_at(t, 0, 7, "http://") {
+        s = 7
+    } else if len(t) >= 8 && eq_ci_at(t, 0, 8, "https://") {
+        s = 8
+    } else {
+        return Target { status: 400, path: "", query: "" }
     }
-    var q = start
+    var a = s
+    while a < len(t) && t[a] != '/' && t[a] != '?'
+        invariant s <= a && a <= len(t)
+        decreases len(t) - a
+    {
+        a = a + 1
+    }
+    if a == s {
+        return Target { status: 400, path: "", query: "" }
+    }
+    if a == len(t) {
+        return Target { status: 0, path: "/", query: "" }
+    }
+    if t[a] == '?' {
+        return Target { status: 0, path: "/", query: substr(t, a + 1, len(t)) }
+    }
+    var q = a
     while q < len(t) && t[q] != '?'
-        invariant start <= q && q <= len(t)
+        invariant a <= q && q <= len(t)
         decreases len(t) - q
     {
         q = q + 1
     }
-    if q == start {
+    if q == a {
         return Target { status: 0, path: "/", query: substr(t, q + 1, len(t)) }
     }
     if q == len(t) {
-        return Target { status: 0, path: substr(t, start, q), query: "" }
+        return Target { status: 0, path: substr(t, a, q), query: "" }
     }
-    return Target { status: 0, path: substr(t, start, q), query: substr(t, q + 1, len(t)) }
+    return Target { status: 0, path: substr(t, a, q), query: substr(t, q + 1, len(t)) }
 }
 
 // ---- the whole head
@@ -630,6 +932,46 @@ fn skip_blank_lines(buf: Str) -> Int
         i = i + 2
     }
     return i
+}
+
+fn parse_head_at(buf: Str, i: Int, end: Int, lim: Limits) -> Head
+    requires limits_ok(lim) && head(buf, end) && 0 <= i && i <= end - 4 && end <= lim.max_head
+    ensures match result {
+        Parsed(r, n) => 0 < n && n <= len(buf) && n <= lim.max_head && token(r.method) && target_text(r.target)
+            && (r.minor == 0 || r.minor == 1) && len(r.headers) <= lim.max_headers && headers_ok(r.headers)
+            && field_value(r.host)
+            && -1 <= r.content_length && r.content_length <= lim.max_body && !(r.chunked && r.content_length >= 0)
+            && len(r.body) == 0 && 1 <= len(r.path),
+        Rejected(s) => status_code(s),
+        Incomplete => len(buf) < lim.max_head,
+    }
+{
+    if end - i == 4 {
+        return rejected(400)
+    }
+    let l = request_line(buf, i, end)
+    if l.status != 0 {
+        return rejected(l.status)
+    }
+    let fm = fields_meta(buf, l.next, end, lim.max_headers, lim.max_body)
+    if fm.status != 0 {
+        return rejected(fm.status)
+    }
+    if (l.minor == 1 && fm.hosts != 1) || fm.hosts > 1 || (l.minor == 0 && fm.chunked) {
+        return rejected(400)
+    }
+    let t = split_target(l.method, l.target)
+    if t.status != 0 {
+        return rejected(t.status)
+    }
+    var keep = !fm.close
+    if l.minor == 0 {
+        keep = fm.keep_alive && !fm.close
+    }
+    let r = Request { method: l.method, target: l.target, path: t.path, query: t.query, minor: l.minor, headers: fm.headers,
+        host: fm.host, content_length: fm.content_length, chunked: fm.chunked, keep_alive: keep,
+        expect_continue: fm.expect_continue && l.minor == 1, body: "" }
+    return Parsed(r, end)
 }
 
 // Parses the request line and header fields at the start of `buf`.
@@ -659,36 +1001,7 @@ pub fn parse_head(buf: Str, lim: Limits) -> Head
     if end > lim.max_head {
         return rejected(431)
     }
-    if end - i == 4 {
-        return rejected(400)
-    }
-    let l = request_line(buf, i, end)
-    if l.status != 0 {
-        return rejected(l.status)
-    }
-    let f = fields(buf, l.next, end, lim.max_headers)
-    if f.status != 0 {
-        return rejected(f.status)
-    }
-    let m = meta(f.headers, lim.max_body)
-    if m.status != 0 {
-        return rejected(m.status)
-    }
-    if (l.minor == 1 && m.hosts != 1) || m.hosts > 1 || (l.minor == 0 && m.chunked) {
-        return rejected(400)
-    }
-    let t = split_target(l.method, l.target)
-    if t.status != 0 {
-        return rejected(t.status)
-    }
-    var keep = !m.close
-    if l.minor == 0 {
-        keep = m.keep_alive && !m.close
-    }
-    let r = Request { method: l.method, target: l.target, path: t.path, query: t.query, minor: l.minor, headers: f.headers,
-        host: m.host, content_length: m.content_length, chunked: m.chunked, keep_alive: keep,
-        expect_continue: m.expect_continue && l.minor == 1, body: "" }
-    return Parsed(r, end)
+    return parse_head_at(buf, i, end, lim)
 }
 
 // ---- chunked bodies (RFC 9112 section 7.1)
@@ -852,25 +1165,57 @@ pub struct Response {
 
 // The reason phrase for a status code ("" for unknown codes, which is allowed).
 pub fn reason(s: Int) -> Str {
-    let codes = [100, 101, 200, 201, 202, 204, 206, 301, 302, 303, 304, 307, 308, 400, 401, 403, 404, 405, 406, 408, 409,
-        410, 411, 412, 413, 414, 415, 416, 417, 422, 426, 428, 429, 431, 500, 501, 502, 503, 504, 505]
-    let names = ["Continue", "Switching Protocols", "OK", "Created", "Accepted", "No Content", "Partial Content",
-        "Moved Permanently", "Found", "See Other", "Not Modified", "Temporary Redirect", "Permanent Redirect", "Bad Request",
-        "Unauthorized", "Forbidden", "Not Found", "Method Not Allowed", "Not Acceptable", "Request Timeout", "Conflict",
-        "Gone", "Length Required", "Precondition Failed", "Content Too Large", "URI Too Long", "Unsupported Media Type",
-        "Range Not Satisfiable", "Expectation Failed", "Unprocessable Content", "Upgrade Required", "Precondition Required",
-        "Too Many Requests", "Request Header Fields Too Large", "Internal Server Error", "Not Implemented", "Bad Gateway",
-        "Service Unavailable", "Gateway Timeout", "HTTP Version Not Supported"]
-    var k = 0
-    while k < len(codes) && k < len(names)
-        invariant 0 <= k
-        decreases len(codes) - k
-    {
-        if codes[k] == s {
-            return names[k]
-        }
-        k = k + 1
+    if s == 200 {
+        return "OK"
     }
+    if s < 300 {
+        if s == 204 { return "No Content" }
+        if s == 201 { return "Created" }
+        if s == 202 { return "Accepted" }
+        if s == 206 { return "Partial Content" }
+        if s == 100 { return "Continue" }
+        if s == 101 { return "Switching Protocols" }
+        return ""
+    }
+    if s < 400 {
+        if s == 304 { return "Not Modified" }
+        if s == 301 { return "Moved Permanently" }
+        if s == 302 { return "Found" }
+        if s == 303 { return "See Other" }
+        if s == 307 { return "Temporary Redirect" }
+        if s == 308 { return "Permanent Redirect" }
+        return ""
+    }
+    if s < 500 {
+        if s == 404 { return "Not Found" }
+        if s == 400 { return "Bad Request" }
+        if s == 401 { return "Unauthorized" }
+        if s == 403 { return "Forbidden" }
+        if s == 405 { return "Method Not Allowed" }
+        if s == 406 { return "Not Acceptable" }
+        if s == 408 { return "Request Timeout" }
+        if s == 409 { return "Conflict" }
+        if s == 410 { return "Gone" }
+        if s == 411 { return "Length Required" }
+        if s == 412 { return "Precondition Failed" }
+        if s == 413 { return "Content Too Large" }
+        if s == 414 { return "URI Too Long" }
+        if s == 415 { return "Unsupported Media Type" }
+        if s == 416 { return "Range Not Satisfiable" }
+        if s == 417 { return "Expectation Failed" }
+        if s == 422 { return "Unprocessable Content" }
+        if s == 426 { return "Upgrade Required" }
+        if s == 428 { return "Precondition Required" }
+        if s == 429 { return "Too Many Requests" }
+        if s == 431 { return "Request Header Fields Too Large" }
+        return ""
+    }
+    if s == 500 { return "Internal Server Error" }
+    if s == 501 { return "Not Implemented" }
+    if s == 502 { return "Bad Gateway" }
+    if s == 503 { return "Service Unavailable" }
+    if s == 504 { return "Gateway Timeout" }
+    if s == 505 { return "HTTP Version Not Supported" }
     return ""
 }
 
@@ -910,36 +1255,76 @@ pub fn bodiless(s: Int) -> Bool {
 
 // Fields the server sets itself, so a handler cannot break message framing.
 fn framing(name: Str) -> Bool {
-    return eq_ci(name, "content-length") || eq_ci(name, "transfer-encoding") || eq_ci(name, "connection")
+    let n = len(name)
+    if n == 14 {
+        return eq_ci(name, "content-length")
+    }
+    if n == 17 {
+        return eq_ci(name, "transfer-encoding")
+    }
+    if n == 10 {
+        return eq_ci(name, "connection")
+    }
+    return false
 }
 
 // The bytes of `r` on the wire, after `HTTP/1.1 <status> <reason>`. The body
 // is omitted for HEAD requests and bodiless statuses. `extra` is added as is
 // (the server's Date line, already terminated by CR LF).
 pub fn serialize(r: Response, head_only: Bool, keep_alive: Bool, extra: Str) -> Str {
-    var o = "HTTP/1.1 " + to_str(r.status) + " " + reason(r.status) + "\r\n"
     let hs = r.headers
+    var o = ""
     var k = 0
+    if r.status == 200 {
+        if len(hs) == 1 && hs[0].name == "content-type" {
+            if hs[0].value == "application/json" {
+                o = o + "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n"
+                k = 1
+            } else if hs[0].value == "text/html; charset=utf-8" {
+                o = o + "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\n"
+                k = 1
+            } else if hs[0].value == "text/plain; charset=utf-8" {
+                o = o + "HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\n"
+                k = 1
+            } else {
+                o = o + "HTTP/1.1 200 OK\r\n"
+            }
+        } else {
+            o = o + "HTTP/1.1 200 OK\r\n"
+        }
+    } else if r.status == 404 {
+        o = o + "HTTP/1.1 404 Not Found\r\n"
+    } else {
+        o = o + "HTTP/1.1 " + to_str(r.status) + " " + reason(r.status) + "\r\n"
+    }
     while k < len(hs)
         invariant 0 <= k && k <= len(hs)
         decreases len(hs) - k
     {
-        let h = hs[k]
-        if !framing(h.name) && is_token(h.name) && is_field_value(h.value) {
-            o = o + h.name + ": " + h.value + "\r\n"
+        if hs[k].name == "content-type"
+            && (hs[k].value == "application/json" || hs[k].value == "text/html; charset=utf-8"
+                || hs[k].value == "text/plain; charset=utf-8") {
+            o = o + "content-type: " + hs[k].value + "\r\n"
+        } else if !framing(hs[k].name) && is_token(hs[k].name) && is_field_value(hs[k].value) {
+            o = o + hs[k].name + ": " + hs[k].value + "\r\n"
         }
         k = k + 1
     }
     o = o + extra
-    if !bodiless(r.status) {
-        o = o + "content-length: " + to_str(len(r.body)) + "\r\n"
-    }
-    if !keep_alive {
-        o = o + "connection: close\r\n"
-    }
-    o = o + "\r\n"
-    if !head_only && !bodiless(r.status) {
-        o = o + r.body
+    let has_body = !bodiless(r.status)
+    if has_body {
+        if keep_alive {
+            o = o + "content-length: " + to_str(len(r.body)) + "\r\n\r\n"
+        } else {
+            o = o + "content-length: " + to_str(len(r.body)) + "\r\nconnection: close\r\n\r\n"
+        }
+        if !head_only {
+            o = o + r.body
+        }
+    } else if !keep_alive {
+        o = o + "connection: close\r\n\r\n"
+    } else {
+        o = o + "\r\n"
     }
     return o
 }
@@ -981,6 +1366,31 @@ fn two(n: Int) -> Str
     return from_byte('0' + n / 10) + from_byte('0' + n % 10)
 }
 
+fn weekday(d: Int) -> Str {
+    if d == 0 { return "Thu" }
+    if d == 1 { return "Fri" }
+    if d == 2 { return "Sat" }
+    if d == 3 { return "Sun" }
+    if d == 4 { return "Mon" }
+    if d == 5 { return "Tue" }
+    return "Wed"
+}
+
+fn month_name(m: Int) -> Str {
+    if m == 1 { return "Jan" }
+    if m == 2 { return "Feb" }
+    if m == 3 { return "Mar" }
+    if m == 4 { return "Apr" }
+    if m == 5 { return "May" }
+    if m == 6 { return "Jun" }
+    if m == 7 { return "Jul" }
+    if m == 8 { return "Aug" }
+    if m == 9 { return "Sep" }
+    if m == 10 { return "Oct" }
+    if m == 11 { return "Nov" }
+    return "Dec"
+}
+
 // `Date: Sun, 06 Nov 1994 08:49:37 GMT` and CR LF, for a Unix time.
 pub fn date_line(t: Int) -> Str {
     if t < 0 || t > 253402300799 {
@@ -989,10 +1399,15 @@ pub fn date_line(t: Int) -> Str {
     let days = t / 86400
     let secs = t % 86400
     let c = civil(days)
-    let wd = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
-    let mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    return "date: " + wd[days % 7] + ", " + two(c.d) + " " + mon[c.m - 1] + " " + to_str(c.y) + " " + two(secs / 3600) + ":"
-        + two(secs / 60 % 60) + ":" + two(secs % 60) + " GMT\r\n"
+    let hh = secs / 3600
+    let mm = secs / 60 % 60
+    let ss = secs % 60
+    var o = ""
+    o = o + "date: " + weekday(days % 7) + ", " + from_byte('0' + c.d / 10) + from_byte('0' + c.d % 10) + " "
+        + month_name(c.m) + " " + to_str(c.y) + " " + from_byte('0' + hh / 10) + from_byte('0' + hh % 10) + ":"
+        + from_byte('0' + mm / 10) + from_byte('0' + mm % 10) + ":" + from_byte('0' + ss / 10) + from_byte('0' + ss % 10)
+        + " GMT\r\n"
+    return o
 }
 
 // ---- the server
@@ -1201,6 +1616,10 @@ fn queue_out(inout s: Slot, bytes: Str)
     if len(s.out) > 1125899906842624 || len(bytes) > 1125899906842624 {
         return
     }
+    if len(s.out) == 0 {
+        s.out = bytes
+        return
+    }
     s.out = s.out + bytes
 }
 
@@ -1240,11 +1659,17 @@ fn read_head(inout s: Slot, cfg: Config, now: Int, date: Str)
     if s.scanned > 3 {
         from = s.scanned - 3
     }
-    if head_end(s.inbuf, from) == -1 && len(s.inbuf) < lim.max_head {
+    let end = head_end(s.inbuf, from)
+    if end == -1 && len(s.inbuf) < lim.max_head {
         s.scanned = len(s.inbuf)
         return
     }
-    let h = parse_head(s.inbuf, lim)
+    var h = Incomplete
+    if end != -1 && end <= lim.max_head && s.inbuf[0] != 13 {
+        h = parse_head_at(s.inbuf, 0, end, lim)
+    } else {
+        h = parse_head(s.inbuf, lim)
+    }
     if h is Incomplete {
         s.scanned = len(s.inbuf)
         return
@@ -1256,6 +1681,7 @@ fn read_head(inout s: Slot, cfg: Config, now: Int, date: Str)
         Parsed(r, n) => {
             let cont = r.expect_continue && (r.chunked || r.content_length > 0) && len(s.inbuf) == n
             s.head_only = r.method == "HEAD"
+            s.keep = r.keep_alive
             s.req = r
             s.hlen = n
             s.used = n
@@ -1272,6 +1698,11 @@ fn read_body(inout s: Slot, cfg: Config, now: Int, date: Str)
     requires slot_ok(s) && config_ok(cfg) && now_ok(now)
     ensures slot_ok(s)
 {
+    if !s.req.chunked && s.req.content_length <= 0 {
+        s.used = s.hlen
+        s.st = 3
+        return
+    }
     let lim = cfg.limits
     var req = s.req
     if req.chunked {
@@ -1352,11 +1783,14 @@ fn flush(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
     }
     if s.st == 5 {
         // the response is out: drop the request and look at what follows it
-        s.inbuf = substr(s.inbuf, s.used, len(s.inbuf))
+        if s.used == len(s.inbuf) {
+            s.inbuf = ""
+        } else {
+            s.inbuf = substr(s.inbuf, s.used, len(s.inbuf))
+        }
         s.used = 0
         s.hlen = 0
         s.scanned = 0
-        s.req = blank_request()
         s.st = 1
         if len(s.inbuf) == 0 {
             s.deadline = after(now, cfg.idle_timeout_ms)
@@ -1451,17 +1885,137 @@ fn expire(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
 // The bookkeeping of one event loop step.
 struct Books { active: Int, ready: [Int], sweep_at: Int }
 
+fn books_mut(inout b: Books, delta: Int, k: Int)
+    requires 0 <= b.active && b.active <= 1000000 && -1 <= delta && delta <= 1
+    ensures 0 <= b.active && b.active <= old(b).active && len(b.ready) >= len(old(b).ready)
+{
+    if delta == -1 && b.active > 0 {
+        b.active = b.active - 1
+    } else if delta == 1 {
+        b.ready = push(b.ready, k)
+    }
+}
+
+fn take_ready(inout srv: Server) -> [Int]
+    requires server_ok(srv)
+    ensures server_ok(srv) && len(result) == len(old(srv).ready)
+{
+    let r = srv.ready
+    srv.ready = array(0, 0)
+    srv.head = 0
+    return r
+}
+
+fn accept_all_mut(io: Io, inout slots: [Slot], inout o: Books, lst: net.Listener, cfg: Config, now: Int)
+    requires config_ok(cfg) && now_ok(now) && 0 <= o.active && o.active <= cfg.max_conns && len(slots) <= 16777216
+    ensures 0 <= o.active && o.active <= cfg.max_conns && len(slots) <= 16777216
+    ensures len(o.ready) == len(old(o).ready)
+{
+    let r0 = len(o.ready)
+    var n = 0
+    while n < 256 && o.active < cfg.max_conns
+        invariant 0 <= n && n <= 256 && 0 <= o.active && o.active <= cfg.max_conns && len(slots) <= 16777216
+        invariant len(o.ready) == r0
+        decreases 256 - n
+    {
+        n = n + 1
+        match net.accept(io, lst) {
+            net.Accepted(c) => {
+                let id = net.conn_id(c)
+                let k = slot_of(id)
+                if k >= 16777216 {
+                    net.close(io, c)
+                } else {
+                    while len(slots) <= k
+                        invariant len(slots) <= 16777216
+                        decreases 16777216 - len(slots)
+                    {
+                        slots = push(slots, blank_slot())
+                    }
+                    var s = blank_slot()
+                    s.st = 1
+                    s.conn = c
+                    s.id = id
+                    s.deadline = after(now, cfg.read_timeout_ms)
+                    rewatch(io, &s)
+                    slots[k] = s
+                    o.active = o.active + 1
+                }
+            },
+            _ => {
+                n = 256
+            },
+        }
+    }
+}
+
+fn sweep_mut(io: Io, inout slots: [Slot], inout o: Books, cfg: Config, now: Int, date: Str, draining: Bool)
+    requires config_ok(cfg) && now_ok(now) && 0 <= o.active && o.active <= cfg.max_conns
+    ensures 0 <= o.active && o.active <= cfg.max_conns && len(slots) == len(old(slots))
+    ensures len(o.ready) >= len(old(o).ready)
+{
+    let n0 = len(slots)
+    let r0 = len(o.ready)
+    var k = 0
+    while k < len(slots)
+        invariant 0 <= k && k <= len(slots) && len(slots) == n0 && 0 <= o.active && o.active <= cfg.max_conns
+        invariant len(o.ready) >= r0
+        decreases len(slots) - k
+    {
+        let st = slots[k].st
+        let idle = st == 1 && len(slots[k].inbuf) == 0
+        if (st != 0 && st != 3 && st != 4 && slots[k].deadline < now) || (draining && idle) {
+            var s = slots[k]
+            slots[k] = blank_slot()
+            let alive = expire(io, &s, cfg, now, date)
+            let d = finish(io, &s, alive)
+            books_mut(&o, d, k)
+            slots[k] = s
+        }
+        k = k + 1
+    }
+}
+
+fn dispatch_mut(io: Io, inout slots: [Slot], inout o: Books, evs: [net.Event], lst: net.Listener, accepting: Bool, cfg: Config,
+    now: Int, date: Str)
+    requires config_ok(cfg) && now_ok(now) && 0 <= o.active && o.active <= cfg.max_conns
+    ensures 0 <= o.active && o.active <= cfg.max_conns && len(o.ready) >= len(old(o).ready)
+{
+    let lid = net.listener_id(lst)
+    let r0 = len(o.ready)
+    var i = 0
+    while i < len(evs)
+        invariant 0 <= i && i <= len(evs) && 0 <= o.active && o.active <= cfg.max_conns && len(o.ready) >= r0
+        decreases len(evs) - i
+    {
+        let ev = evs[i]
+        if ev.id == lid {
+            if accepting && len(slots) <= 16777216 {
+                accept_all_mut(io, &slots, &o, lst, cfg, now)
+            }
+        } else {
+            let k = slot_of(ev.id)
+            if k < len(slots) && slots[k].id == ev.id && slots[k].st != 0 {
+                var s = slots[k]
+                if len(s.inbuf) > 0 || len(s.out) > 0 {
+                    slots[k] = blank_slot()
+                }
+                let alive = on_event(io, &s, ev, cfg, now, date)
+                let d = finish(io, &s, alive)
+                books_mut(&o, d, k)
+                slots[k] = s
+            }
+        }
+        i = i + 1
+    }
+}
+
 fn books(b: Books, delta: Int, k: Int) -> Books
     requires 0 <= b.active && b.active <= 1000000 && -1 <= delta && delta <= 1
     ensures 0 <= result.active && result.active <= b.active && len(result.ready) >= len(b.ready)
 {
     var o = b
-    if delta == -1 && o.active > 0 {
-        o.active = o.active - 1
-    }
-    if delta == 1 {
-        o.ready = push(o.ready, k)
-    }
+    books_mut(&o, delta, k)
     return o
 }
 
@@ -1575,10 +2129,10 @@ fn pop_ready(inout srv: Server) -> Next
         if 0 <= k && k < len(srv.slots) && srv.slots[k].st == 3 {
             var slots = take_slots(&srv)
             var s = slots[k]
-            slots[k] = blank_slot()
             s.st = 4
             let r = s.req
             let t = s.id
+            s.req = blank_request()
             slots[k] = s
             srv.slots = slots
             return Incoming(t, r)
@@ -1681,21 +2235,27 @@ fn pump(io: Io, inout srv: Server)
     let evs = net.wait(io, 1000)
     tick(io, &srv)
     var slots = take_slots(&srv)
+    let old_head = srv.head
+    let r0 = take_ready(&srv)
     let cfg = srv.cfg
-    let b0 = Books { active: srv.active, ready: srv.ready, sweep_at: srv.sweep_at }
-    let b1 = dispatch(io, &slots, b0, evs, srv.lst, srv.watching && !srv.draining, cfg, srv.now, srv.date)
-    var b2 = sweep_if_due(io, &slots, b1, cfg, srv.now, srv.date, srv.draining)
+    var b = Books { active: srv.active, ready: r0, sweep_at: srv.sweep_at }
+    dispatch_mut(io, &slots, &b, evs, srv.lst, srv.watching && !srv.draining, cfg, srv.now, srv.date)
+    if srv.now >= b.sweep_at || srv.draining {
+        sweep_mut(io, &slots, &b, cfg, srv.now, srv.date, srv.draining)
+        b.sweep_at = after(srv.now, 1000)
+    }
     let c = control(io, srv.lst, Ctl { accepting: srv.watching && !srv.draining, draining: srv.draining,
-        drain_until: srv.drain_until, stop: false }, b2.active, cfg, srv.now)
+        drain_until: srv.drain_until, stop: false }, b.active, cfg, srv.now)
     if c.stop {
         close_all(io, &slots)
-        b2.active = 0
+        b.active = 0
         srv.ok = false
     }
     srv.slots = slots
-    srv.ready = b2.ready
-    srv.active = b2.active
-    srv.sweep_at = b2.sweep_at
+    srv.ready = b.ready
+    srv.head = old_head
+    srv.active = b.active
+    srv.sweep_at = b.sweep_at
     srv.watching = c.accepting
     srv.draining = c.draining
     srv.drain_until = c.drain_until
@@ -1738,14 +2298,18 @@ pub fn reply(io: Io, inout srv: Server, ticket: Int, resp: Response) {
     let draining = srv.draining
     var slots = take_slots(&srv)
     var s = slots[k]
-    slots[k] = blank_slot()
+    if len(s.out) > 0 {
+        slots[k] = blank_slot()
+    }
     let alive = send_response(io, &s, resp, draining, cfg, now, date)
     let d = finish(io, &s, alive)
     slots[k] = s
-    let b = books(Books { active: srv.active, ready: srv.ready, sweep_at: srv.sweep_at }, d, k)
     srv.slots = slots
-    srv.ready = b.ready
-    srv.active = b.active
+    if d == -1 && srv.active > 0 {
+        srv.active = srv.active - 1
+    } else if d == 1 {
+        srv.ready = push(srv.ready, k)
+    }
 }
 
 fn send_response(io: Io, inout s: Slot, resp: Response, draining: Bool, cfg: Config, now: Int, date: Str) -> Bool
@@ -1754,7 +2318,7 @@ fn send_response(io: Io, inout s: Slot, resp: Response, draining: Bool, cfg: Con
     if !slot_ok(s) {
         return false
     }
-    let keep = s.req.keep_alive && !draining
+    let keep = s.keep && !draining
     let bytes = serialize(resp, s.head_only, keep, date)
     s.keep = keep
     queue_out(&s, bytes)
@@ -1945,24 +2509,37 @@ pub fn query_get(q: Str, key: Str) -> Param {
             j = j + 1
         }
         var e = i
+        var plain_k = true
         while e < j && q[e] != '='
             invariant i <= e && e <= j
             decreases j - e
         {
+            if q[e] == '+' || q[e] == '%' {
+                plain_k = false
+            }
             e = e + 1
         }
-        let k = form_decode(substr(q, i, e))
-        match k {
-            encoding.Valid(name) => {
-                if name == key {
-                    var v = ""
-                    if e < j {
-                        v = substr(q, e + 1, j)
-                    }
-                    return param_of(form_decode(v))
+        if plain_k {
+            if eq_at(q, i, e, key) {
+                if e >= j {
+                    return Found("")
                 }
-            },
-            encoding.Invalid(_) => {},
+                return param_of(form_decode(substr(q, e + 1, j)))
+            }
+        } else {
+            let k = form_decode(substr(q, i, e))
+            match k {
+                encoding.Valid(name) => {
+                    if name == key {
+                        var v = ""
+                        if e < j {
+                            v = substr(q, e + 1, j)
+                        }
+                        return param_of(form_decode(v))
+                    }
+                },
+                encoding.Invalid(_) => {},
+            }
         }
         i = next_from(j, len(q))
     }
@@ -1995,6 +2572,20 @@ pub fn query_or(q: Str, key: Str, default: Str) -> Str {
 
 // Form decoding: `+` is a space, then percent-decoding.
 fn form_decode(s: Str) -> encoding.Decoded {
+    var plain = true
+    var k = 0
+    while k < len(s) && plain
+        invariant 0 <= k && k <= len(s)
+        decreases len(s) - k
+    {
+        if s[k] == '+' || s[k] == '%' {
+            plain = false
+        }
+        k = k + 1
+    }
+    if plain {
+        return encoding.Valid(s)
+    }
     var o = ""
     var i = 0
     while i < len(s)
