@@ -1,56 +1,186 @@
-# Kei（仮称・契）
+<div align="center">
 
-AI が実装を書き、機械が証明し、人間は仕様だけを読むための、検証可能なシステムプログラミング言語（試作）。
+# Kei（契）
 
-- 契約（requires / ensures / invariant）と篩型を **SMT ソルバ（Z3）で静的証明**
-- 契約から**プロパティベーステストを自動生成**（証明と並ぶもう一本の柱）
-- GC なし・VM なしの**静的リンク単一バイナリ**（約 20KB〜、`zig cc` でクロスコンパイル）
-- I/O はケイパビリティ（`Io`）を受け取った関数だけが行える
-- AI エージェント向けの JSON 診断・反例・検証証明書
+**AI が書き、機械が証明し、人間は仕様だけを読む。**<br>
+*A verifiable, single-binary systems language for the AI era.*
 
-## 例
+`status: prototype (M1)` · `compiler: Rust` · `prover: Z3` · `backend: C → zig cc`
+
+</div>
+
+---
+
+AI がコードを書く時代、ボトルネックは「書くこと」から「正しいと信じること」に移りました。
+Kei は、コードレビューを **仕様レビュー** に置き換えるための言語です。
+
+- 関数の契約（`requires` / `ensures`）とループ不変条件を **SMT ソルバで静的に証明** する
+- 同じ契約から **プロパティベーステストを自動生成** し、実際のバイナリも叩く
+- 証明済みなら実行時チェックを消して、**GC も VM もない静的単一バイナリ** を出す
+
+人間が読むのは、関数のシグネチャと契約、そして証明書に残った「証明できなかった部分」だけです。
+
+## 30 秒で分かる Kei
+
 ```kei
 fn midpoint(lo: Int, hi: Int) -> Int
     requires 0 <= lo && lo <= hi
-    ensures lo <= result && result <= hi
+    ensures  lo <= result && result <= hi
 {
     return lo + (hi - lo) / 2
 }
 ```
-`(lo + hi) / 2` と書くとビルドが拒否され、反例 `lo = 1, hi = 9223372036854775807` が返る。
 
-```
+よくある `(lo + hi) / 2` と書くと、**ビルドが通りません**。
+
+```console
 $ kei verify examples/bugs.kei
 examples/bugs.kei:16:16: error[K0301]: in `midpoint`: cannot prove integer overflow
   counterexample: lo = 1, hi = 9223372036854775807
   hint: add a `requires` bounding the inputs, or restructure the arithmetic (e.g. `lo + (hi - lo) / 2`)
+```
+
+テストを一行も書かなくても、契約からテストが生成されます。
+
+```console
 $ kei test examples/bugs.kei
 examples/bugs.kei:20: error[K0401]: property-based test failed for `average`: division by zero
   minimal input: {"total":0,"count":0}
-$ kei build examples/verified.kei && ./verified
+  reproduce: kei test examples/bugs.kei --seed 42
+```
+
+全部証明できれば、実行時チェックを消した小さな静的バイナリになります。
+
+```console
+$ kei build examples/verified.kei
 built verified (19624 bytes, fully verified: runtime checks erased)
+$ kei build examples/verified.kei --target aarch64-macos
 ```
 
-## 使い方
-必要なもの: Rust、Z3、C コンパイラ（推奨は Zig: `pip install z3-solver ziglang`）。
+## 特徴
+
+| | |
+|---|---|
+| 🔒 **証明が既定** | オーバーフロー・ゼロ除算・篩型・事前/事後条件・ループ不変条件・停止性を、書かなくても自動で証明義務にする |
+| 🧪 **証明とテストの二本柱** | 証明はソースの意味を、PBT はコンパイル後のバイナリを検査する。PBT の入力は境界値＋SMT が解いた値＋乱数で、失敗すると最小の入力まで縮める |
+| 📜 **検証証明書** | `kei cert` で関数ごとに `proved+tested` / `proved` / `tested` / `failed` を JSON で出す。人間がレビューすべき場所が一目で分かる |
+| 🤖 **AI ファーストの診断** | 安定したエラーコード、反例（引数とローカル変数の値）、修正ヒントを `--json` で返す。エージェントがそのまま修正ループを回せる |
+| 🔌 **ケイパビリティ** | I/O は `Io` を受け取った関数だけが行える。シグネチャを見れば副作用の有無が分かる |
+| 📦 **単一バイナリ** | GC なし・VM なし。`zig cc` で Linux / macOS / Windows / arm64 へクロスコンパイル |
+
+## しくみ
+
+```mermaid
+flowchart LR
+    src[".kei"] --> parse["構文解析・型検査"]
+    parse --> vcgen["検証条件の生成<br/>(記号実行)"]
+    vcgen --> z3["Z3<br/>(SMT-LIB2)"]
+    z3 -- "反例" --> diag["JSON 診断"]
+    parse --> pbt["PBT 生成<br/>(契約 → ジェネレータ/オラクル)"]
+    z3 -- "シード入力" --> pbt
+    z3 -- "全部 unsat" --> cg["C 生成<br/>(実行時チェック消去)"]
+    cg --> cc["zig cc / cc -static"] --> bin["静的単一バイナリ"]
+    pbt --> cert["検証証明書"]
+    z3 --> cert
 ```
+
+## インストールと使い方
+
+必要なもの: Rust、Z3、C コンパイラ（Zig 推奨）。
+
+```bash
+pip install z3-solver ziglang      # z3 と zig を用意（zig は `python -m ziglang` でも可）
 cargo build --release
-./target/release/kei verify examples/verified.kei
-./target/release/kei test   examples/verified.kei
-./target/release/kei build  examples/verified.kei --target aarch64-linux-musl
-./target/release/kei cert   examples/tested.kei
-cargo test --release
+export PATH="$PWD/target/release:$PATH"
+
+kei verify examples/verified.kei   # 証明
+kei test   examples/verified.kei   # 契約から生成したプロパティテスト
+kei build  examples/verified.kei   # 証明できたら静的バイナリを生成
+kei cert   examples/tested.kei     # 検証証明書（JSON）
+kei explain K0301                  # エラーコードの説明
 ```
 
-## ドキュメント
-- [01. 現状リサーチ](docs/01-research.md)
-- [02. 言語コンセプト](docs/02-concept.md)
-- [03. 言語リファレンス（M1 実装範囲）](docs/03-language-m1.md)
+| コマンド | 内容 |
+|---|---|
+| `kei check` | 構文・型検査 |
+| `kei verify` | SMT で証明。失敗時は反例とヒント |
+| `kei test` | PBT（`-n` 件数、`--seed` で再現） |
+| `kei build` | 証明できなければビルド拒否。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
+| `kei run` | ビルドして実行 |
+| `kei cert` | 関数ごとの保証レベルを JSON で出力 |
 
-## ステータス
-- [x] M0: 構文解析・型検査・C 生成・静的単一バイナリ
-- [x] M1: SMT による契約証明、反例付き診断、契約からの PBT 自動生成、検証証明書
-- [ ] M2: 構造体・列挙型・配列、エフェクト行、可変値セマンティクス＋参照カウント
-- [ ] M3: 構造化並行ランタイム
-- [ ] M4: protocol（状態機械）とモデル検査
-- [ ] M5: MCP サーバ、AI による「仕様→実装→検証」ループのデモ
+すべてのコマンドが `--json` に対応しています。
+
+## 言語の雰囲気
+
+```kei
+type Percent = Int where 0 <= self && self <= 100
+
+fn triangle(n: Int) -> Int
+    requires 0 <= n && n <= 1000000
+    ensures  result == n * (n - 1) / 2
+{
+    var i = 0
+    var s = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant s == i * (i - 1) / 2
+        decreases n - i
+    {
+        s = s + i
+        i = i + 1
+    }
+    return s
+}
+
+property abs_idempotent(x: Int)
+    requires x != -9223372036854775808
+{
+    assert abs(abs(x)) == abs(x)
+}
+
+fn main(io: Io) {
+    println(io, triangle(100))
+}
+```
+
+詳しくは [言語リファレンス](docs/03-language-m1.md) を参照してください。
+
+## なぜ新しい言語なのか
+
+既存の言語を調べた結果は [リサーチ](docs/01-research.md) にまとめています。要点は次の 3 つです。
+
+- AI が自力で証明を通せる率は、SMT 方式（Dafny 82%）のほうが対話型証明（Lean 27%）よりずっと高い。だから SMT を主軸にし、Lean は難所の逃げ道にする。
+- Quint や TLA+ の状態機械検査は強力だが、仕様と実装が別物になる。Kei では両者を同じソースに置く（M4）。
+- 「契約の静的証明 + 単一ネイティブバイナリ + ケイパビリティ + 構造化並行 + AI 向け診断」を全部持つ言語は、まだない。
+
+設計の全体像は [言語コンセプト](docs/02-concept.md) にあります。
+
+## ロードマップ
+
+- [x] **M0** 構文解析・型検査・C 生成・静的単一バイナリ
+- [x] **M1** SMT による契約証明、反例付き診断、契約からの PBT 自動生成、検証証明書
+- [ ] **M2** 構造体・列挙型・配列、エフェクト行、可変値セマンティクス + 参照カウント
+- [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）
+- [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
+- [ ] **M5** MCP サーバ、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
+
+## 開発
+
+```bash
+cargo test --release      # 例題の証明・PBT・ビルド・エラーコードの回帰テスト
+KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スクリプトを見る
+```
+
+```
+src/
+  lexer.rs  parser.rs  ast.rs   フロントエンド
+  typeck.rs                     型検査とケイパビリティ規則
+  verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
+  codegen.rs                    C 生成と PBT ハーネス
+  main.rs                       CLI
+```
+
+## ライセンス
+
+未定（現在は private リポジトリ）。
