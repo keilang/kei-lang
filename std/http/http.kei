@@ -1534,11 +1534,11 @@ pub fn serve(io: Io, cfg: Config) -> Server
         slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
         now: net.now_ms(io), date_t: -1, date: "", sweep_at: 0 }
     match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
-        net.ListenFailed(m) => {
+        Err(m) => {
             srv.err = "listen on " + cfg.host + ":" + to_str(cfg.port) + ": " + m
             return srv
         },
-        net.Listening(l) => {
+        Ok(l) => {
             srv.lst = l
         },
     }
@@ -2382,10 +2382,10 @@ pub fn is_safe_path(p: Str) -> Bool
     return true
 }
 
-pub enum Clean {
-    Cleaned(SafePath),
-    // the offset of a NUL or backslash, which a path may not contain
-    Unsafe(Int),
+// Why `path_clean` rejected a path: the offset of a NUL or backslash, which
+// a path may not contain.
+pub struct PathError {
+    at: Int,
 }
 
 // The segments of p between slashes, without empty, `.` and `..` segments;
@@ -2395,7 +2395,7 @@ fn resolve(p: Str) -> [Str] {
     var n = 0
     var i = 0
     while i < len(p)
-        invariant 0 <= i && i <= len(p) && 0 <= n && n <= len(segs)
+        invariant 0 <= i && i <= len(p) && 0 <= n && n <= len(segs) && n <= i
         decreases len(p) - i
     {
         var j = i
@@ -2434,15 +2434,15 @@ fn resolve(p: Str) -> [Str] {
 
 // Normalizes a decoded URL path the way a file server must: resolves `.` and
 // `..` (never above the root), collapses repeated slashes and keeps one
-// trailing slash. A NUL or backslash anywhere is reported as `Unsafe`.
-pub fn path_clean(p: Str) -> Clean {
+// trailing slash. A NUL or backslash anywhere is reported as `Err(PathError)`.
+pub fn path_clean(p: Str) -> Result<SafePath, PathError> {
     var i = 0
     while i < len(p)
         invariant 0 <= i && i <= len(p)
         decreases len(p) - i
     {
         if is_path_poison(p[i]) {
-            return Unsafe(i)
+            return Err(PathError { at: i })
         }
         i = i + 1
     }
@@ -2461,10 +2461,10 @@ pub fn path_clean(p: Str) -> Clean {
         r = r + "/"
     }
     if is_safe_path(r) {
-        return Cleaned(r)
+        return Ok(r)
     }
     // unreachable for inputs without NUL or backslash; fail closed anyway
-    return Cleaned("/")
+    return Ok("/")
 }
 
 // p ends with a `.` or `..` segment.
@@ -2529,7 +2529,7 @@ pub fn query_get(q: Str, key: Str) -> Param {
         } else {
             let k = form_decode(substr(q, i, e))
             match k {
-                encoding.Valid(name) => {
+                Ok(name) => {
                     if name == key {
                         var v = ""
                         if e < j {
@@ -2538,7 +2538,7 @@ pub fn query_get(q: Str, key: Str) -> Param {
                         return param_of(form_decode(v))
                     }
                 },
-                encoding.Invalid(_) => {},
+                Err(_) => {},
             }
         }
         i = next_from(j, len(q))
@@ -2546,12 +2546,12 @@ pub fn query_get(q: Str, key: Str) -> Param {
     return Missing
 }
 
-fn param_of(d: encoding.Decoded) -> Param {
+fn param_of(d: Result<Str, encoding.DecodeError>) -> Param {
     match d {
-        encoding.Valid(v) => {
+        Ok(v) => {
             return Found(v)
         },
-        encoding.Invalid(_) => {
+        Err(_) => {
             return Malformed
         },
     }
@@ -2571,7 +2571,7 @@ pub fn query_or(q: Str, key: Str, default: Str) -> Str {
 }
 
 // Form decoding: `+` is a space, then percent-decoding.
-fn form_decode(s: Str) -> encoding.Decoded {
+fn form_decode(s: Str) -> Result<Str, encoding.DecodeError> {
     var plain = true
     var k = 0
     while k < len(s) && plain
@@ -2584,7 +2584,7 @@ fn form_decode(s: Str) -> encoding.Decoded {
         k = k + 1
     }
     if plain {
-        return encoding.Valid(s)
+        return Ok(s)
     }
     var o = ""
     var i = 0
@@ -2625,17 +2625,12 @@ fn split_path(p: Str) -> [Str] {
     return out
 }
 
-pub enum Route {
-    // the captured parameters, in order, percent-decoded
-    Matched([Str]),
-    NoMatch,
-}
-
 // Matches a path against a pattern like `/users/:id/files/*`: `:name`
 // captures one segment and a final `*` captures the rest (which may be
 // empty). Captures are percent-decoded; a capture with a broken escape, or
-// one that decodes to a string containing `/`, does not match.
-pub fn route_match(pattern: Str, path: Str) -> Route {
+// one that decodes to a string containing `/`, does not match. Returns the
+// captures in order, or `None` when the path does not match.
+pub fn route_match(pattern: Str, path: Str) -> Option<[Str]> {
     let ps = split_path(pattern)
     let xs = split_path(path)
     var caps = array(0, "")
@@ -2660,39 +2655,39 @@ pub fn route_match(pattern: Str, path: Str) -> Route {
             }
             let d = encoding.percent_decode(rest)
             match d {
-                encoding.Valid(v) => {
-                    return Matched(push(caps, v))
+                Ok(v) => {
+                    return Some(push(caps, v))
                 },
-                encoding.Invalid(_) => {
-                    return NoMatch
+                Err(_) => {
+                    return None
                 },
             }
         }
         if k >= len(xs) {
-            return NoMatch
+            return None
         }
         if len(p) >= 1 && p[0] == ':' {
             let d = encoding.percent_decode(xs[k])
             match d {
-                encoding.Valid(v) => {
+                Ok(v) => {
                     if has_slash(v) {
-                        return NoMatch
+                        return None
                     }
                     caps = push(caps, v)
                 },
-                encoding.Invalid(_) => {
-                    return NoMatch
+                Err(_) => {
+                    return None
                 },
             }
         } else if p != xs[k] {
-            return NoMatch
+            return None
         }
         k = k + 1
     }
     if len(xs) != len(ps) {
-        return NoMatch
+        return None
     }
-    return Matched(caps)
+    return Some(caps)
 }
 
 fn has_slash(s: Str) -> Bool {
@@ -2770,33 +2765,33 @@ pub fn static_file(io: Io, prefix: Str, root: Str, req: Request) -> Response {
     }
     let d = encoding.percent_decode(req.path)
     match d {
-        encoding.Valid(raw) => {
+        Ok(raw) => {
             return serve_under(io, prefix, root, path_clean(raw))
         },
-        encoding.Invalid(_) => {
+        Err(_) => {
             return text(400, "bad request\n")
         },
     }
 }
 
-fn serve_under(io: Io, prefix: Str, root: Str, c: Clean) -> Response {
+fn serve_under(io: Io, prefix: Str, root: Str, c: Result<SafePath, PathError>) -> Response {
     match c {
-        Cleaned(p) => {
+        Ok(p) => {
             let rest = strip_prefix(p, prefix)
             if rest == "" {
                 return text(404, "not found\n")
             }
             let r = path_clean(rest)
             match r {
-                Cleaned(q) => {
+                Ok(q) => {
                     return serve_file(io, root, q)
                 },
-                Unsafe(_) => {
+                Err(_) => {
                     return text(400, "bad request\n")
                 },
             }
         },
-        Unsafe(_) => {
+        Err(_) => {
             return text(400, "bad request\n")
         },
     }
@@ -2835,11 +2830,6 @@ pub struct Url {
     target: Str,
 }
 
-pub enum ParsedUrl {
-    UrlOk(Url),
-    UrlBad(Str),
-}
-
 fn is_host_byte(c: Int) -> Bool {
     return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '-' || c == '.' || c == ':'
         || c == '[' || c == ']' || c == '_'
@@ -2848,15 +2838,15 @@ fn is_host_byte(c: Int) -> Bool {
 // Splits `http://host[:port][/path][?query]`. The host is a name or an IP
 // address (IPv6 in brackets); user info, fragments and other schemes are
 // rejected.
-pub fn parse_url(s: Str) -> ParsedUrl {
+pub fn parse_url(s: Str) -> Result<Url, Str> {
     if !small(s) {
-        return UrlBad("URL too long")
+        return Err("URL too long")
     }
     if len(s) >= 8 && eq_ci(substr(s, 0, 8), "https://") {
-        return UrlBad("https is not supported yet")
+        return Err("https is not supported yet")
     }
     if len(s) < 7 || !eq_ci(substr(s, 0, 7), "http://") {
-        return UrlBad("only http:// URLs are supported")
+        return Err("only http:// URLs are supported")
     }
     var i = 7
     while i < len(s) && s[i] != '/' && s[i] != '?'
@@ -2874,7 +2864,7 @@ pub fn parse_url(s: Str) -> ParsedUrl {
         }
     }
     if !is_target(target) || has_byte(target, '#') {
-        return UrlBad("invalid path")
+        return Err("invalid path")
     }
     return url_of(auth, target)
 }
@@ -2910,9 +2900,9 @@ fn has_byte(s: Str, b: Int) -> Bool {
 }
 
 // host[:port] (IPv6 literals in brackets).
-fn url_of(auth: Str, target: Str) -> ParsedUrl {
+fn url_of(auth: Str, target: Str) -> Result<Url, Str> {
     if len(auth) == 0 || len(auth) > 255 {
-        return UrlBad("invalid host")
+        return Err("invalid host")
     }
     var k = 0
     var colon = -1
@@ -2923,7 +2913,7 @@ fn url_of(auth: Str, target: Str) -> ParsedUrl {
     {
         let c = auth[k]
         if !is_host_byte(c) {
-            return UrlBad("invalid host")
+            return Err("invalid host")
         }
         if c == '[' {
             bracket = true
@@ -2940,7 +2930,7 @@ fn url_of(auth: Str, target: Str) -> ParsedUrl {
         host = substr(auth, 0, colon)
         let p = decimal(substr(auth, colon + 1, len(auth)))
         if p < 1 || p > 65535 {
-            return UrlBad("invalid port")
+            return Err("invalid port")
         }
         port = p
     }
@@ -2948,22 +2938,15 @@ fn url_of(auth: Str, target: Str) -> ParsedUrl {
         host = substr(host, 1, len(host) - 1)
     }
     if len(host) == 0 {
-        return UrlBad("invalid host")
+        return Err("invalid host")
     }
-    return UrlOk(Url { host: host, port: port, target: target })
+    return Ok(Url { host: host, port: port, target: target })
 }
 
 pub struct ClientResponse {
     status: Int,
     headers: [Header],
     body: Str,
-}
-
-pub enum Fetch {
-    Fetched(ClientResponse),
-    // why there is no response: a bad URL or header, a connection error,
-    // a timeout, or a response that is malformed or over the limits
-    FetchFailed(Str),
 }
 
 pub struct ClientOptions {
@@ -2978,7 +2961,7 @@ pub fn client_defaults() -> ClientOptions {
 }
 
 // GET with the default options.
-pub fn get(io: Io, url: Str) -> Fetch {
+pub fn get(io: Io, url: Str) -> Result<ClientResponse, Str> {
     return fetch(io, "GET", url, array(0, Header { name: "x", value: "" }), "", client_defaults())
 }
 
@@ -3011,10 +2994,12 @@ fn request_bytes(method: Str, u: Url, headers: [Header], body: Str) -> Str {
 }
 
 // Sends one request and reads the response. The method must be a token and
-// every header a valid field; otherwise nothing is sent.
-pub fn fetch(io: Io, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Fetch {
+// every header a valid field; otherwise nothing is sent. `Err(why)` explains
+// why there is no response: a bad URL or header, a connection error, a
+// timeout, or a response that is malformed or over the limits.
+pub fn fetch(io: Io, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<ClientResponse, Str> {
     if !is_token(method) {
-        return FetchFailed("invalid method")
+        return Err("invalid method")
     }
     var k = 0
     while k < len(headers)
@@ -3022,44 +3007,45 @@ pub fn fetch(io: Io, method: Str, url: Str, headers: [Header], body: Str, opt: C
         decreases len(headers) - k
     {
         if !is_token(headers[k].name) || !is_field_value(headers[k].value) {
-            return FetchFailed("invalid header field")
+            return Err("invalid header field")
         }
         k = k + 1
     }
     if opt.timeout_ms < 1 || opt.timeout_ms > 86400000 || !limits_ok(opt.limits) {
-        return FetchFailed("invalid options")
+        return Err("invalid options")
     }
     let p = parse_url(url)
     match p {
-        UrlOk(u) => {
+        Ok(u) => {
             return exchange(io, u, request_bytes(method, u, headers, body), method == "HEAD", opt)
         },
-        UrlBad(why) => {
-            return FetchFailed(why)
+        Err(why) => {
+            return Err(why)
         },
     }
 }
 
-fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Fetch
+fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
     requires 1 <= opt.timeout_ms && opt.timeout_ms <= 86400000 && limits_ok(opt.limits)
 {
     if u.port < 0 || u.port > 65535 {
-        return FetchFailed("invalid port")
+        return Err("invalid port")
     }
     let deadline = net.now_ms(io) + opt.timeout_ms
     let d = net.dial(io, u.host, u.port, opt.timeout_ms)
     match d {
-        net.Dialed(c) => {
+        Ok(c) => {
             let sent = send_all(io, c, req, deadline)
-            var r = FetchFailed(sent)
-            if sent == "" {
-                r = receive(io, c, head_only, opt.limits, deadline)
+            if sent != "" {
+                net.close(io, c)
+                return Err(sent)
             }
+            let r = receive(io, c, head_only, opt.limits, deadline)
             net.close(io, c)
             return r
         },
-        net.DialFailed(why) => {
-            return FetchFailed(why)
+        Err(why) => {
+            return Err(why)
         },
     }
 }
@@ -3099,7 +3085,7 @@ fn send_all(io: Io, c: net.Conn, data: Str, deadline: Int) -> Str {
 
 // Reads until the response is complete (or the peer closes, or a limit or
 // the deadline is hit) and parses it.
-fn receive(io: Io, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Fetch
+fn receive(io: Io, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
     requires limits_ok(lim)
 {
     var buf = ""
@@ -3110,7 +3096,7 @@ fn receive(io: Io, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> 
     {
         let t = left(io, deadline)
         if t == 0 || net.ready(io, c, false, t) != 1 {
-            return FetchFailed("timed out while receiving")
+            return Err("timed out while receiving")
         }
         let r = net.recv(io, c, 65536)
         match r {
@@ -3122,7 +3108,7 @@ fn receive(io: Io, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> 
                 closed = true
             },
             net.RecvFailed => {
-                return FetchFailed("connection failed while receiving")
+                return Err("connection failed while receiving")
             },
         }
         st = response_state(buf, closed, head_only, lim)
@@ -3139,10 +3125,10 @@ fn response_state(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Int
     }
     let r = parse_response(buf, false, head_only, lim)
     match r {
-        Fetched(_) => {
+        Ok(_) => {
             return 1
         },
-        FetchFailed(why) => {
+        Err(why) => {
             if why == "incomplete" {
                 return 0
             }
@@ -3175,12 +3161,12 @@ fn status_line(buf: Str, end: Int) -> StatusLine
 
 // The response in buf (after any 1xx interim responses). With `closed`, a
 // body without Content-Length or chunked framing ends at the end of buf.
-// FetchFailed("incomplete") means more bytes are needed.
-fn parse_response(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Fetch
+// Err("incomplete") means more bytes are needed.
+fn parse_response(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Result<ClientResponse, Str>
     requires limits_ok(lim)
 {
     if !small(buf) {
-        return FetchFailed("response too large")
+        return Err("response too large")
     }
     var from = 0
     while from < len(buf)
@@ -3191,16 +3177,16 @@ fn parse_response(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Fetch
         let end = head_end(rest, 0)
         if end == -1 {
             if len(rest) >= lim.max_head {
-                return FetchFailed("response head too large")
+                return Err("response head too large")
             }
             return incomplete(closed)
         }
         if end > lim.max_head {
-            return FetchFailed("response head too large")
+            return Err("response head too large")
         }
         let sl = status_line(rest, end)
         if sl.status == 0 {
-            return FetchFailed("malformed status line")
+            return Err("malformed status line")
         }
         if sl.status >= 200 || sl.status == 101 {
             return response_body(rest, end, sl, closed, head_only, lim)
@@ -3210,38 +3196,38 @@ fn parse_response(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Fetch
     return incomplete(closed)
 }
 
-fn incomplete(closed: Bool) -> Fetch {
+fn incomplete(closed: Bool) -> Result<ClientResponse, Str> {
     if closed {
-        return FetchFailed("connection closed before the response was complete")
+        return Err("connection closed before the response was complete")
     }
-    return FetchFailed("incomplete")
+    return Err("incomplete")
 }
 
-fn response_body(buf: Str, end: Int, sl: StatusLine, closed: Bool, head_only: Bool, lim: Limits) -> Fetch
+fn response_body(buf: Str, end: Int, sl: StatusLine, closed: Bool, head_only: Bool, lim: Limits) -> Result<ClientResponse, Str>
     requires limits_ok(lim) && head(buf, end) && 100 <= sl.status && sl.status <= 599 && 0 < sl.next && sl.next <= end
 {
     let f = fields(buf, sl.next, end, lim.max_headers)
     if f.status != 0 {
-        return FetchFailed("malformed or too many header fields")
+        return Err("malformed or too many header fields")
     }
     let m = meta(f.headers, lim.max_body)
     if m.status != 0 {
-        return FetchFailed("invalid or too large body framing")
+        return Err("invalid or too large body framing")
     }
     if head_only || bodiless(sl.status) {
-        return Fetched(ClientResponse { status: sl.status, headers: f.headers, body: "" })
+        return Ok(ClientResponse { status: sl.status, headers: f.headers, body: "" })
     }
     if m.chunked {
         let b = chunked_body(buf, end, lim)
         match b {
             BodyDone(body, _) => {
-                return Fetched(ClientResponse { status: sl.status, headers: f.headers, body: body })
+                return Ok(ClientResponse { status: sl.status, headers: f.headers, body: body })
             },
             BodyIncomplete => {
                 return incomplete(closed)
             },
             BodyRejected(_) => {
-                return FetchFailed("malformed or too large chunked body")
+                return Err("malformed or too large chunked body")
             },
         }
     }
@@ -3249,15 +3235,15 @@ fn response_body(buf: Str, end: Int, sl: StatusLine, closed: Bool, head_only: Bo
         if len(buf) - end < m.content_length {
             return incomplete(closed)
         }
-        return Fetched(ClientResponse { status: sl.status, headers: f.headers, body: substr(buf, end, end + m.content_length) })
+        return Ok(ClientResponse { status: sl.status, headers: f.headers, body: substr(buf, end, end + m.content_length) })
     }
     if len(buf) - end > lim.max_body {
-        return FetchFailed("response body too large")
+        return Err("response body too large")
     }
     if !closed {
-        return FetchFailed("incomplete")
+        return Err("incomplete")
     }
-    return Fetched(ClientResponse { status: sl.status, headers: f.headers, body: substr(buf, end, len(buf)) })
+    return Ok(ClientResponse { status: sl.status, headers: f.headers, body: substr(buf, end, len(buf)) })
 }
 
 // The value of the first header field called `name` (any case), or "".

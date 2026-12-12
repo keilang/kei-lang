@@ -1970,7 +1970,7 @@ impl Z3Worker {
 
     fn send_and_read_until(&mut self, script: &str, sentinel: &str) -> Result<String, String> {
         let stdin = self.stdin.as_mut().ok_or_else(|| "z3 stdin closed".to_string())?;
-        stdin.write_all(script.as_bytes()).map_err(|e| e.to_string())?;
+        stdin.write_all(to_smt_symbols(script).as_bytes()).map_err(|e| e.to_string())?;
         stdin.write_all(b"(echo \"").map_err(|e| e.to_string())?;
         stdin.write_all(sentinel.as_bytes()).map_err(|e| e.to_string())?;
         stdin.write_all(b"\")\n").map_err(|e| e.to_string())?;
@@ -1989,8 +1989,28 @@ impl Z3Worker {
             }
             out.push_str(&line);
         }
-        Ok(out)
+        Ok(from_smt_symbols(&out))
     }
+}
+
+/// Names of generic instances (`std/core.Option<[Int]>`,
+/// `Result<Str,E>`) contain `[`, `]` and `,`, which SMT-LIB does not allow
+/// in a simple symbol: z3 rejects the declaration and every obligation that
+/// mentions the type fails. They are spelled `$L`, `$R` and `$C` on the way
+/// to the solver and restored in its answers (elsewhere `$` is only
+/// followed by digits, as in `k$0`).
+fn to_smt_symbols(script: &str) -> std::borrow::Cow<'_, str> {
+    if !script.contains(['[', ']', ',']) {
+        return std::borrow::Cow::Borrowed(script);
+    }
+    std::borrow::Cow::Owned(script.replace('[', "$L").replace(']', "$R").replace(',', "$C"))
+}
+
+fn from_smt_symbols(out: &str) -> String {
+    if !out.contains('$') {
+        return out.to_string();
+    }
+    out.replace("$L", "[").replace("$R", "]").replace("$C", ",")
 }
 
 impl Drop for Z3Worker {
@@ -2009,9 +2029,9 @@ fn run_solver(script: &str) -> Result<String, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot run z3 ({}): {e}", z3_path()))?;
-    child.stdin.take().unwrap().write_all(script.as_bytes()).map_err(|e| e.to_string())?;
+    child.stdin.take().unwrap().write_all(to_smt_symbols(script).as_bytes()).map_err(|e| e.to_string())?;
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(from_smt_symbols(&String::from_utf8_lossy(&out.stdout)))
 }
 
 #[derive(Debug, Clone)]

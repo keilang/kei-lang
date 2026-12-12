@@ -8,29 +8,29 @@ fn route(io: Io, req: http.Request) -> http.Response {
     }
     let f = http.route_match("/files/*", req.path)
     match f {
-        http.Matched(caps) => {
+        Some(caps) => {
             if len(caps) == 1 {
                 let c = http.path_clean("/" + caps[0])
                 match c {
-                    http.Cleaned(p) => {
+                    Ok(p) => {
                         return http.serve_file(io, "tests/http/pub", p)
                     },
-                    http.Unsafe(_) => {
+                    Err(_) => {
                         return http.text(400, "unsafe\n")
                     },
                 }
             }
         },
-        http.NoMatch => {},
+        None => {},
     }
     let u = http.route_match("/users/:id", req.path)
     match u {
-        http.Matched(caps) => {
+        Some(caps) => {
             if len(caps) == 1 {
                 return http.text(200, "user " + caps[0])
             }
         },
-        http.NoMatch => {},
+        None => {},
     }
     if req.path == "/q" {
         let p = http.query_get(req.query, "name")
