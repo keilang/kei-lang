@@ -181,7 +181,7 @@ More in [`examples/`](examples) and the [language reference](docs/03-language.md
 
 Kei 0.1 is a **research prototype**, not ready for production.
 
-- No generics, growable collections, nested arrays or recursive types yet (in progress, towards self-hosting).
+- No generics, maps, directly nested arrays (`[[T]]`) or recursive types yet.
 - Concurrency, effect rows and `protocol` are on the roadmap.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`).
 
@@ -200,7 +200,8 @@ The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short
 - [x] **M2a** arrays, structs, enums, `match`, `spec fn`, recursion with termination proofs, PBT for compound types
 - [x] **M2b** package management (`kei.mod` / `kei.sum` / MVS / git), `pub` and imports, standard library
 - [x] **M2c** `Str`, `std/os` (files, args, exit codes), memory freed by reference counting
-- [ ] **M2d** growable arrays and generics, a lexer and parser written in Kei (first steps to self-hosting)
+- [x] **M2d** `push` and `inout` parameters; a compiler written in Kei (lexer, parser, loader, C backend, every function proved) that builds itself ([compiler/](compiler))
+- [ ] **M2e** the type checker ported to Kei, generics
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server, Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
