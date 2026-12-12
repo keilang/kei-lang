@@ -702,15 +702,19 @@ static int64_t kei_x_sys_now_ms(void) {
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
-/* Starts a non-blocking TCP connection to host:port (resolved with
-   getaddrinfo, which may block). The handle, or a negative errno. */
-static int64_t kei_x_sys_connect(kei_arr *host, int64_t port) {
+/* Connects to host:port (resolved with getaddrinfo, which may block),
+   trying each address in turn and waiting at most timeout_ms in total.
+   The handle of a connected non-blocking socket, -ETIMEDOUT, or another
+   negative errno. */
+static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms) {
     kei_net_init();
     char *h = kei_cstr(host), ps[16];
     snprintf(ps, sizeof ps, "%d", (int)port);
     struct addrinfo hints, *res = 0;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;
+    struct timespec t0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     int rc = getaddrinfo(h, ps, &hints, &res);
     free(h);
     if (rc != 0) return -EHOSTUNREACH;
@@ -722,7 +726,23 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port) {
         fcntl(fd, F_SETFD, FD_CLOEXEC);
         int r;
         do { r = connect(fd, a->ai_addr, a->ai_addrlen); } while (r < 0 && errno == EINTR);
-        if (r == 0 || errno == EINPROGRESS) break;
+        if (r < 0 && errno == EINPROGRESS) {
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            int64_t left = timeout_ms - ((int64_t)(now.tv_sec - t0.tv_sec) * 1000 + (now.tv_nsec - t0.tv_nsec) / 1000000);
+            struct pollfd p;
+            p.fd = fd; p.events = POLLOUT; p.revents = 0;
+            int pr;
+            do { pr = poll(&p, 1, left < 0 ? 0 : left > 2147483647 ? 2147483647 : (int)left); } while (pr < 0 && errno == EINTR);
+            if (pr == 0) { close(fd); fd = -1; err = ETIMEDOUT; break; }
+            int e = 0;
+            socklen_t l = sizeof e;
+            if (pr < 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &l) < 0) e = errno;
+            if (e == 0) break;
+            errno = e;
+        } else if (r == 0) {
+            break;
+        }
         err = errno; close(fd); fd = -1;
     }
     freeaddrinfo(res);
@@ -749,15 +769,6 @@ static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
         if (r == 0) return 0;
         return (p.revents & POLLNVAL) ? -1 : 1;
     }
-}
-/* The pending socket error of h (0 if none), negated. */
-static int64_t kei_x_sys_sock_error(int64_t h) {
-    int fd = kei_net_fd(h);
-    if (fd < 0) return -EBADF;
-    int e = 0;
-    socklen_t l = sizeof e;
-    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &l) < 0) return -(int64_t)errno;
-    return -(int64_t)e;
 }
 static kei_arr *kei_x_sys_strerror(int64_t code) {
     const char *m = strerror((int)(code < 0 ? -code : code));
@@ -836,9 +847,8 @@ static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) { (void)h; (void)rd; (v
 static kei_arr *kei_x_sys_wait(int64_t timeout_ms) { (void)timeout_ms; return kei_arr_alloc(0, sizeof(int64_t), 0); }
 static int64_t kei_x_sys_now_ms(void) { return (int64_t)clock() * 1000 / CLOCKS_PER_SEC; }
 static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
-static int64_t kei_x_sys_connect(kei_arr *host, int64_t port) { (void)host; (void)port; return -ENOSYS; }
+static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms) { (void)host; (void)port; (void)timeout_ms; return -ENOSYS; }
 static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) { (void)h; (void)wr; (void)timeout_ms; return -1; }
-static int64_t kei_x_sys_sock_error(int64_t h) { (void)h; return -ENOSYS; }
 static kei_arr *kei_x_sys_strerror(int64_t code) { (void)code; return kei_str_lit("networking is not supported on this platform", 44); }
 static kei_arr *kei_x_sys_peer(int64_t h) { (void)h; return kei_str_lit("", 0); }
 static bool kei_x_sys_stopping(void) { return false; }

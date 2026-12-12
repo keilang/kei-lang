@@ -340,10 +340,10 @@ fn http_client_end_to_end() {
 
     // against the Kei server, and errors that never reach the network
     let srv_bin = build("kei-http-client-srv");
-    let srv = Server::start(&srv_bin, "1", 18200);
-    let (c, o) = client(&bin, &["POST", "http://localhost:18200/echo", "hello"]);
+    let srv = Server::start(&srv_bin, "3", 18202);
+    let (c, o) = client(&bin, &["POST", "http://localhost:18202/echo", "hello"]);
     assert_eq!((c, o.as_str()), (0, "200\ntext/plain; charset=utf-8\nPOST /echo 5:hello"));
-    let (c, o) = client(&bin, &["GET", "http://127.0.0.1:18200/big"]);
+    let (c, o) = client(&bin, &["GET", "http://127.0.0.1:18202/big"]);
     assert!(c == 0 && o.len() == 1_000_000 + "200\ntext/plain; charset=utf-8\n".len(), "{}", o.len());
     assert_eq!(srv.stop(), 0);
     assert!(client(&bin, &["GET", "https://example.com/"]).1.contains("https is not supported"));
