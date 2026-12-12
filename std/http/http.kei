@@ -2227,3 +2227,459 @@ fn strip_prefix(p: Str, prefix: Str) -> Str {
     }
     return ""
 }
+
+// ---- client (HTTP/1.1 over plain TCP)
+//
+// `fetch` sends one request on a new connection and reads the whole
+// response, waiting at most `timeout_ms` in total. It blocks the calling
+// process, so inside a server's event loop it stalls that worker; use it in
+// tools, tests and start-up code until structured concurrency lands (C3).
+// Responses are parsed with the same proved code as requests and the same
+// limits apply. `https://` is not supported yet (S5).
+
+pub struct Url {
+    host: Str,
+    port: Int,
+    // origin-form: path and query, starting with "/"
+    target: Str,
+}
+
+pub enum ParsedUrl {
+    UrlOk(Url),
+    UrlBad(Str),
+}
+
+fn is_host_byte(c: Int) -> Bool {
+    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '-' || c == '.' || c == ':'
+        || c == '[' || c == ']' || c == '_'
+}
+
+// Splits `http://host[:port][/path][?query]`. The host is a name or an IP
+// address (IPv6 in brackets); user info, fragments and other schemes are
+// rejected.
+pub fn parse_url(s: Str) -> ParsedUrl {
+    if !small(s) {
+        return UrlBad("URL too long")
+    }
+    if len(s) >= 8 && eq_ci(substr(s, 0, 8), "https://") {
+        return UrlBad("https is not supported yet")
+    }
+    if len(s) < 7 || !eq_ci(substr(s, 0, 7), "http://") {
+        return UrlBad("only http:// URLs are supported")
+    }
+    var i = 7
+    while i < len(s) && s[i] != '/' && s[i] != '?'
+        invariant 7 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    let auth = substr(s, 7, i)
+    var target = "/"
+    if i < len(s) {
+        target = substr(s, i, len(s))
+        if s[i] == '?' {
+            target = "/" + target
+        }
+    }
+    if !is_target(target) || has_byte(target, '#') {
+        return UrlBad("invalid path")
+    }
+    return url_of(auth, target)
+}
+
+fn is_target(s: Str) -> Bool
+    ensures result == target_text(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && (forall k in 0..i: is_target_byte(s[k]))
+        decreases len(s) - i
+    {
+        if !is_target_byte(s[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return len(s) >= 1
+}
+
+fn has_byte(s: Str, b: Int) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == b {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// host[:port] (IPv6 literals in brackets).
+fn url_of(auth: Str, target: Str) -> ParsedUrl {
+    if len(auth) == 0 || len(auth) > 255 {
+        return UrlBad("invalid host")
+    }
+    var k = 0
+    var colon = -1
+    var bracket = false
+    while k < len(auth)
+        invariant 0 <= k && k <= len(auth) && -1 <= colon && colon < k
+        decreases len(auth) - k
+    {
+        let c = auth[k]
+        if !is_host_byte(c) {
+            return UrlBad("invalid host")
+        }
+        if c == '[' {
+            bracket = true
+        } else if c == ']' {
+            bracket = false
+        } else if c == ':' && !bracket {
+            colon = k
+        }
+        k = k + 1
+    }
+    var host = auth
+    var port = 80
+    if colon >= 0 {
+        host = substr(auth, 0, colon)
+        let p = decimal(substr(auth, colon + 1, len(auth)))
+        if p < 1 || p > 65535 {
+            return UrlBad("invalid port")
+        }
+        port = p
+    }
+    if len(host) >= 2 && host[0] == '[' && host[len(host) - 1] == ']' {
+        host = substr(host, 1, len(host) - 1)
+    }
+    if len(host) == 0 {
+        return UrlBad("invalid host")
+    }
+    return UrlOk(Url { host: host, port: port, target: target })
+}
+
+pub struct ClientResponse {
+    status: Int,
+    headers: [Header],
+    body: Str,
+}
+
+pub enum Fetch {
+    Fetched(ClientResponse),
+    // why there is no response: a bad URL or header, a connection error,
+    // a timeout, or a response that is malformed or over the limits
+    FetchFailed(Str),
+}
+
+pub struct ClientOptions {
+    timeout_ms: Int,
+    limits: Limits,
+}
+
+// 30 seconds in total; responses up to 64 KiB of head, 100 header fields
+// and 16 MiB of body.
+pub fn client_defaults() -> ClientOptions {
+    return ClientOptions { timeout_ms: 30000, limits: Limits { max_head: 65536, max_headers: 100, max_body: 16777216 } }
+}
+
+// GET with the default options.
+pub fn get(io: Io, url: Str) -> Fetch {
+    return fetch(io, "GET", url, array(0, Header { name: "x", value: "" }), "", client_defaults())
+}
+
+// The request head and body. Host, Content-Length and `Connection: close`
+// are set here; the same fields in `headers` are dropped.
+fn request_bytes(method: Str, u: Url, headers: [Header], body: Str) -> Str {
+    var host = u.host
+    if has_byte(host, ':') {
+        host = "[" + host + "]"
+    }
+    if u.port != 80 {
+        host = host + ":" + to_str(u.port)
+    }
+    var o = method + " " + u.target + " HTTP/1.1\r\nhost: " + host + "\r\n"
+    var k = 0
+    while k < len(headers)
+        invariant 0 <= k && k <= len(headers)
+        decreases len(headers) - k
+    {
+        let h = headers[k]
+        if !eq_ci(h.name, "host") && !framing(h.name) {
+            o = o + h.name + ": " + h.value + "\r\n"
+        }
+        k = k + 1
+    }
+    if len(body) > 0 || method == "POST" || method == "PUT" || method == "PATCH" {
+        o = o + "content-length: " + to_str(len(body)) + "\r\n"
+    }
+    return o + "connection: close\r\n\r\n" + body
+}
+
+// Sends one request and reads the response. The method must be a token and
+// every header a valid field; otherwise nothing is sent.
+pub fn fetch(io: Io, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Fetch {
+    if !is_token(method) {
+        return FetchFailed("invalid method")
+    }
+    var k = 0
+    while k < len(headers)
+        invariant 0 <= k && k <= len(headers)
+        decreases len(headers) - k
+    {
+        if !is_token(headers[k].name) || !is_field_value(headers[k].value) {
+            return FetchFailed("invalid header field")
+        }
+        k = k + 1
+    }
+    if opt.timeout_ms < 1 || opt.timeout_ms > 86400000 || !limits_ok(opt.limits) {
+        return FetchFailed("invalid options")
+    }
+    let p = parse_url(url)
+    match p {
+        UrlOk(u) => {
+            return exchange(io, u, request_bytes(method, u, headers, body), method == "HEAD", opt)
+        },
+        UrlBad(why) => {
+            return FetchFailed(why)
+        },
+    }
+}
+
+fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Fetch
+    requires 1 <= opt.timeout_ms && opt.timeout_ms <= 86400000 && limits_ok(opt.limits)
+{
+    if u.port < 0 || u.port > 65535 {
+        return FetchFailed("invalid port")
+    }
+    let deadline = net.now_ms(io) + opt.timeout_ms
+    let d = net.dial(io, u.host, u.port, opt.timeout_ms)
+    match d {
+        net.Dialed(c) => {
+            let sent = send_all(io, c, req, deadline)
+            var r = FetchFailed(sent)
+            if sent == "" {
+                r = receive(io, c, head_only, opt.limits, deadline)
+            }
+            net.close(io, c)
+            return r
+        },
+        net.DialFailed(why) => {
+            return FetchFailed(why)
+        },
+    }
+}
+
+// Milliseconds left before the deadline (0 when it has passed).
+fn left(io: Io, deadline: Int) -> Int
+    ensures 0 <= result
+{
+    let now = net.now_ms(io)
+    if deadline <= now {
+        return 0
+    }
+    return deadline - now
+}
+
+// "" when all of data was sent, else why not.
+fn send_all(io: Io, c: net.Conn, data: Str, deadline: Int) -> Str {
+    var sent = 0
+    while sent < len(data)
+        invariant 0 <= sent && sent <= len(data)
+        decreases *
+    {
+        let n = net.send(io, c, data, sent)
+        if n < 0 {
+            return "connection failed while sending"
+        }
+        if n == 0 {
+            let t = left(io, deadline)
+            if t == 0 || net.ready(io, c, true, t) != 1 {
+                return "timed out while sending"
+            }
+        }
+        sent = sent + n
+    }
+    return ""
+}
+
+// Reads until the response is complete (or the peer closes, or a limit or
+// the deadline is hit) and parses it.
+fn receive(io: Io, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Fetch
+    requires limits_ok(lim)
+{
+    var buf = ""
+    var closed = false
+    var st = response_state(buf, closed, head_only, lim)
+    while st == 0
+        decreases *
+    {
+        let t = left(io, deadline)
+        if t == 0 || net.ready(io, c, false, t) != 1 {
+            return FetchFailed("timed out while receiving")
+        }
+        let r = net.recv(io, c, 65536)
+        match r {
+            net.Data(s) => {
+                buf = buf + s
+            },
+            net.Pending => {},
+            net.Closed => {
+                closed = true
+            },
+            net.RecvFailed => {
+                return FetchFailed("connection failed while receiving")
+            },
+        }
+        st = response_state(buf, closed, head_only, lim)
+    }
+    return parse_response(buf, closed, head_only, lim)
+}
+
+// 0 while more bytes are needed, 1 when parse_response can decide.
+fn response_state(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Int
+    requires limits_ok(lim)
+{
+    if closed || !small(buf) || len(buf) > lim.max_head + lim.max_body {
+        return 1
+    }
+    let r = parse_response(buf, false, head_only, lim)
+    match r {
+        Fetched(_) => {
+            return 1
+        },
+        FetchFailed(why) => {
+            if why == "incomplete" {
+                return 0
+            }
+            return 1
+        },
+    }
+}
+
+struct StatusLine {
+    // 0 when malformed
+    status: Int,
+    next: Int,
+}
+
+// "HTTP/1.x SSS[ reason]" CR LF, starting at 0, inside a head ending at end.
+fn status_line(buf: Str, end: Int) -> StatusLine
+    requires head(buf, end)
+    ensures result.status == 0 || (100 <= result.status && result.status <= 599 && 0 < result.next && result.next <= end)
+{
+    let e = line_end(buf, 0, end)
+    if e < 12 || substr(buf, 0, 7) != "HTTP/1." || buf[8] != ' ' || (e > 12 && buf[12] != ' ') {
+        return StatusLine { status: 0, next: 0 }
+    }
+    let s = decimal(substr(buf, 9, 12))
+    if s < 100 || s > 599 {
+        return StatusLine { status: 0, next: 0 }
+    }
+    return StatusLine { status: s, next: e + 2 }
+}
+
+// The response in buf (after any 1xx interim responses). With `closed`, a
+// body without Content-Length or chunked framing ends at the end of buf.
+// FetchFailed("incomplete") means more bytes are needed.
+fn parse_response(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Fetch
+    requires limits_ok(lim)
+{
+    if !small(buf) {
+        return FetchFailed("response too large")
+    }
+    var from = 0
+    while from < len(buf)
+        invariant 0 <= from && from <= len(buf)
+        decreases len(buf) - from
+    {
+        let rest = substr(buf, from, len(buf))
+        let end = head_end(rest, 0)
+        if end == -1 {
+            if len(rest) >= lim.max_head {
+                return FetchFailed("response head too large")
+            }
+            return incomplete(closed)
+        }
+        if end > lim.max_head {
+            return FetchFailed("response head too large")
+        }
+        let sl = status_line(rest, end)
+        if sl.status == 0 {
+            return FetchFailed("malformed status line")
+        }
+        if sl.status >= 200 || sl.status == 101 {
+            return response_body(rest, end, sl, closed, head_only, lim)
+        }
+        from = from + end
+    }
+    return incomplete(closed)
+}
+
+fn incomplete(closed: Bool) -> Fetch {
+    if closed {
+        return FetchFailed("connection closed before the response was complete")
+    }
+    return FetchFailed("incomplete")
+}
+
+fn response_body(buf: Str, end: Int, sl: StatusLine, closed: Bool, head_only: Bool, lim: Limits) -> Fetch
+    requires limits_ok(lim) && head(buf, end) && 100 <= sl.status && sl.status <= 599 && 0 < sl.next && sl.next <= end
+{
+    let f = fields(buf, sl.next, end, lim.max_headers)
+    if f.status != 0 {
+        return FetchFailed("malformed or too many header fields")
+    }
+    let m = meta(f.headers, lim.max_body)
+    if m.status != 0 {
+        return FetchFailed("invalid or too large body framing")
+    }
+    if head_only || bodiless(sl.status) {
+        return Fetched(ClientResponse { status: sl.status, headers: f.headers, body: "" })
+    }
+    if m.chunked {
+        let b = chunked_body(buf, end, lim)
+        match b {
+            BodyDone(body, _) => {
+                return Fetched(ClientResponse { status: sl.status, headers: f.headers, body: body })
+            },
+            BodyIncomplete => {
+                return incomplete(closed)
+            },
+            BodyRejected(_) => {
+                return FetchFailed("malformed or too large chunked body")
+            },
+        }
+    }
+    if m.content_length >= 0 {
+        if len(buf) - end < m.content_length {
+            return incomplete(closed)
+        }
+        return Fetched(ClientResponse { status: sl.status, headers: f.headers, body: substr(buf, end, end + m.content_length) })
+    }
+    if len(buf) - end > lim.max_body {
+        return FetchFailed("response body too large")
+    }
+    if !closed {
+        return FetchFailed("incomplete")
+    }
+    return Fetched(ClientResponse { status: sl.status, headers: f.headers, body: substr(buf, end, len(buf)) })
+}
+
+// The value of the first header field called `name` (any case), or "".
+pub fn header_value(hs: [Header], name: Str) -> Str {
+    var k = 0
+    while k < len(hs)
+        invariant 0 <= k && k <= len(hs)
+        decreases len(hs) - k
+    {
+        if eq_ci(hs[k].name, name) {
+            return hs[k].value
+        }
+        k = k + 1
+    }
+    return ""
+}

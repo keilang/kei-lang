@@ -9,9 +9,13 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 fn build(name: &str) -> std::path::PathBuf {
+    build_pkg("tests/http/server", name)
+}
+
+fn build_pkg(pkg: &str, name: &str) -> std::path::PathBuf {
     let bin = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
     let out = Command::new(env!("CARGO_BIN_EXE_kei"))
-        .args(["build", "tests/http/server", "-o", bin.to_str().unwrap()])
+        .args(["build", pkg, "-o", bin.to_str().unwrap()])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .expect("run kei");
@@ -262,4 +266,89 @@ fn http_server_with_worker_processes() {
         assert!(r.ends_with(&format!("/echo?{i} 0:")), "{r}");
     }
     assert_eq!(srv.stop(), 0);
+}
+
+/// Runs the Kei client (tests/http/client) and returns (exit code, output).
+fn client(bin: &std::path::Path, args: &[&str]) -> (i32, String) {
+    let out = Command::new(bin).args(args).output().expect("run client");
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// A one-shot server: answers each connection with the next canned response
+/// (then closes), and records the requests it received.
+fn canned(responses: Vec<&'static [u8]>) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let h = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for r in responses {
+            let (mut s, _) = l.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut buf = Vec::new();
+            let mut b = [0u8; 4096];
+            while find(&buf, b"\r\n\r\n").is_none() {
+                let n = s.read(&mut b).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&b[..n]);
+            }
+            seen.push(String::from_utf8_lossy(&buf).into_owned());
+            if !r.is_empty() {
+                s.write_all(r).unwrap();
+            } else {
+                std::thread::sleep(Duration::from_millis(3500));
+            }
+        }
+        seen
+    });
+    (port, h)
+}
+
+#[test]
+fn http_client_end_to_end() {
+    let bin = build_pkg("tests/http/client", "kei-http-client");
+    let (port, h) = canned(vec![
+        b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n",
+        b"HTTP/1.0 200 OK\r\nContent-Type: a/b\r\n\r\nuntil close",
+        b"HTTP/1.1 204 No Content\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\nabcd",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort",
+        b"HTX/1.1 200 OK\r\n\r\n",
+        b"",
+    ]);
+    let url = format!("http://127.0.0.1:{port}/p?q=1");
+    let (c, o) = client(&bin, &["GET", &url]);
+    assert_eq!((c, o.as_str()), (0, "200\ntext/plain\nWikipedia"));
+    let (c, o) = client(&bin, &["GET", &url]);
+    assert_eq!((c, o.as_str()), (0, "200\na/b\nuntil close"));
+    let (c, o) = client(&bin, &["POST", &url, "data"]);
+    assert_eq!((c, o.as_str()), (0, "204\n\n"));
+    let (c, o) = client(&bin, &["GET", &url]);
+    assert!(c == 1 && o.contains("framing"), "{o}");
+    let (c, o) = client(&bin, &["GET", &url]);
+    assert!(c == 1 && o.contains("closed before"), "{o}");
+    let (c, o) = client(&bin, &["GET", &url]);
+    assert!(c == 1 && o.contains("status line"), "{o}");
+    let t = Instant::now();
+    let (c, o) = client(&bin, &["GET", &url]);
+    assert!(c == 1 && o.contains("timed out") && t.elapsed() < Duration::from_secs(5), "{o}");
+    let seen = h.join().unwrap();
+    assert!(seen[0].starts_with("GET /p?q=1 HTTP/1.1\r\nhost: 127.0.0.1:"), "{}", seen[0]);
+    assert!(seen[0].contains("\r\nx-from: kei\r\n") && seen[0].contains("\r\nconnection: close\r\n"), "{}", seen[0]);
+    assert!(seen[2].starts_with("POST /p?q=1 ") && seen[2].contains("content-length: 4\r\n"), "{}", seen[2]);
+
+    // against the Kei server, and errors that never reach the network
+    let srv_bin = build("kei-http-client-srv");
+    let srv = Server::start(&srv_bin, "1", 18200);
+    let (c, o) = client(&bin, &["POST", "http://localhost:18200/echo", "hello"]);
+    assert_eq!((c, o.as_str()), (0, "200\ntext/plain; charset=utf-8\nPOST /echo 5:hello"));
+    let (c, o) = client(&bin, &["GET", "http://127.0.0.1:18200/big"]);
+    assert!(c == 0 && o.len() == 1_000_000 + "200\ntext/plain; charset=utf-8\n".len(), "{}", o.len());
+    assert_eq!(srv.stop(), 0);
+    assert!(client(&bin, &["GET", "https://example.com/"]).1.contains("https is not supported"));
+    assert!(client(&bin, &["GET", "ftp://x/"]).1.contains("only http://"));
+    assert!(client(&bin, &["GET", "http://a b/"]).1.contains("invalid host"));
+    assert!(client(&bin, &["GET", "http://x:99999/"]).1.contains("invalid port"));
+    assert!(client(&bin, &["BAD METHOD", "http://x/"]).1.contains("invalid method"));
 }

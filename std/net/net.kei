@@ -26,6 +26,11 @@ extern fn sys_unix_time(io: Io) -> Int
 extern fn sys_strerror(io: Io, code: Int) -> Str
 extern fn sys_peer(io: Io, h: Int) -> Str
 extern fn sys_stopping(io: Io) -> Bool
+extern fn sys_connect(io: Io, host: Str, port: Int) -> Int
+extern fn sys_poll_one(io: Io, h: Int, writable: Bool, timeout_ms: Int) -> Int
+    ensures -1 <= result && result <= 1
+extern fn sys_sock_error(io: Io, h: Int) -> Int
+    ensures result <= 0
 extern fn sys_workers(io: Io, n: Int) -> Int
     ensures 0 <= result && (n <= 1 ==> result == 0) && (n > 1 ==> result < n)
 
@@ -134,6 +139,48 @@ pub fn close_listener(io: Io, l: Listener) {
 // The peer's IP address, or "" if unknown.
 pub fn peer(io: Io, c: Conn) -> Str {
     return sys_peer(io, c.h)
+}
+
+pub enum Dial {
+    Dialed(Conn),
+    // why the connection could not be made
+    DialFailed(Str),
+}
+
+// Connects to host:port, waiting at most `timeout_ms` milliseconds. The
+// host name is resolved with the system resolver, which may block for
+// longer. The connection is non-blocking, like an accepted one.
+pub fn dial(io: Io, host: Str, port: Int, timeout_ms: Int) -> Dial
+    requires 0 <= port && port <= 65535 && 0 <= timeout_ms
+{
+    let h = sys_connect(io, host, port)
+    if h < 0 {
+        return DialFailed(sys_strerror(io, h))
+    }
+    let r = sys_poll_one(io, h, true, timeout_ms)
+    if r == 0 {
+        sys_close(io, h)
+        return DialFailed("connection timed out")
+    }
+    let e = sys_sock_error(io, h)
+    if r < 0 || e != 0 {
+        sys_close(io, h)
+        if e == 0 {
+            return DialFailed("connection failed")
+        }
+        return DialFailed(sys_strerror(io, e))
+    }
+    return Dialed(Conn { h: h })
+}
+
+// Waits until c can be read (or written, with `writable`), at most
+// `timeout_ms` milliseconds, without using the poller of `wait`: 1 when
+// ready, 0 on timeout, -1 on error. For clients; a server should use `wait`.
+pub fn ready(io: Io, c: Conn, writable: Bool, timeout_ms: Int) -> Int
+    requires 0 <= timeout_ms
+    ensures -1 <= result && result <= 1
+{
+    return sys_poll_one(io, c.h, writable, timeout_ms)
 }
 
 // ---- the poller

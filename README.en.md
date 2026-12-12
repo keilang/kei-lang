@@ -226,7 +226,7 @@ See the [language reference](docs/03-language.md) (Japanese) for details.
 
 ## Web server
 
-`std/net` (non-blocking TCP, epoll/kqueue, worker processes) and `std/http` (HTTP/1.1) let you write a robust web server. The request parser and the server's state machine are written in Kei and every function is proved (all of std/http and std/net verify in about 1.2 seconds). Your application is a pure function from request to response, so you can prove and property-test it like any other code.
+`std/net` (non-blocking TCP, epoll/kqueue, worker processes) and `std/http` (HTTP/1.1) let you write a robust web server. The request parser and the server's state machine are written in Kei and every function is proved (all of std/http and std/net verify in about 1.4 seconds). Your application is a pure function from request to response, so you can prove and property-test it like any other code.
 
 ```kei
 import "std/http"
@@ -257,10 +257,12 @@ fn main(io: Io) {
 - **Robustness**: limits on head and body size, header count and open connections; header-read, idle and write timeouts; keep-alive, chunked bodies, `Expect: 100-continue` and `HEAD`. Inputs that enable request smuggling, such as conflicting Content-Length and Transfer-Encoding, are rejected with 400.
 - **Proved properties**: the parser terminates on every input; an accepted method is a token, headers contain only RFC 9110 characters, and the body is within the limit. Serialization never emits an invalid header (no CR/LF injection).
 - **APIs that prevent accidents**: static files are served only through a `SafePath` (a refinement type for normalized paths), so directory traversal via `/../` or `%2e%2e` cannot be written. `query_get` returns `Found`, `Missing` or `Malformed`, and `route_match` (such as `/users/:id`) returns `Matched` or `NoMatch`, so exhaustive `match` prevents missing, malformed or unmatched input from slipping through.
+- **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are read by the same proved parser as requests, within limits and an overall timeout, and failures come back as `FetchFailed(reason)` (plain `http://` only; the call blocks the calling process).
+- **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders reject non-canonical input and report the offset of the first bad byte.
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
 
-See [`examples/webserver`](examples/webserver/main.kei) for a full example and [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS, an HTTP client and structured concurrency are planned.
+See [`examples/webserver`](examples/webserver/main.kei) for a full example and [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS (`https://`) and structured concurrency are planned. TLS will support only TLS 1.3 with AEAD ciphers, with the post-quantum hybrid X25519MLKEM768 as the default key exchange ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese).
 
 ## Self-hosting
 
@@ -328,7 +330,7 @@ src/
   codegen.rs                    C generation and the PBT harness
   diag.rs                       diagnostics and error codes
   main.rs                       CLI
-std/                            bundled standard library (Kei; std/math and std/arrays are proved, std/os is trusted extern)
+std/                            bundled standard library (Kei; std/math, std/arrays, std/encoding and std/http are proved; std/os and std/net include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
 ```
 
