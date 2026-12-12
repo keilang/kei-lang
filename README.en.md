@@ -5,7 +5,7 @@
 **AI writes the code, the machine proves it, humans read only the specification.**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (v0.1)` · `compiler: Kei (self-hosted) + Rust stage0` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
+`status: prototype (v0.1)` · `compiler: Kei (self-hosted; Rust stage0)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
 English · [日本語](README.md)
 
