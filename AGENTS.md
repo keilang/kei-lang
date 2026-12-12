@@ -69,6 +69,8 @@ fn main(io: Io) {                                   // I/O needs the Io capabili
 
 Things the prover always checks automatically: integer overflow (64-bit `Int`), division by zero, array and string bounds, `match` exhaustiveness, refinement types, callee `requires`, and termination (`decreases`) of loops and recursion.
 
+Recursion over data: recursive enums (`enum Tree { Leaf, Node(Tree, Int, Tree) }`) and recursive `spec fn`s work. Give a recursive function `decreases t` on the value and recurse only on the parts that `match` takes out of it. Prove inductive facts with a lemma: a function whose `ensures` states the fact, with the same `decreases`, that you call where the fact is needed (see `tests/recursive/bst.kei`).
+
 Things that do not exist, on purpose: null, exceptions, implicit conversions, overloading, macros, global mutable state and shadowing. There is one way to write each thing.
 
 ## Reading diagnostics

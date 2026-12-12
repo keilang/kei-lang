@@ -385,6 +385,9 @@ fn keic_compiles_itself_to_a_fixed_point() {
         "tests/generics/ok.kei",
         "tests/generics/modular",
         "tests/try/ok.kei",
+        "tests/recursive/bst.kei",
+        "tests/recursive/shapes.kei",
+        "tests/recursive/list.kei",
     ] {
         let o = Command::new(p("keic2")).args(["-o", &p("prog"), f]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
