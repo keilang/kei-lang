@@ -217,7 +217,7 @@ See the [language reference](docs/03-language.md) (Japanese) for details.
 
 ## Self-hosting
 
-[`compiler/`](compiler) holds a Kei compiler written in Kei: lexer, parser, package loader and C backend. Every function in it is proved by `kei verify`, and `cargo test` checks that each piece produces exactly the same output as the Rust implementation. The compiler driver `keic` is built by the Rust compiler and then rebuilds itself; stage 1 and stage 2 generate byte-identical C.
+[`compiler/`](compiler) holds a Kei compiler written in Kei: lexer, parser, package loader, type checker and C backend. Every function in it is proved by `kei verify`, and `cargo test` checks that each piece produces exactly the same output as the Rust implementation. The compiler driver `keic` is built by the Rust compiler and then rebuilds itself; stage 1 and stage 2 generate byte-identical C.
 
 ```console
 $ kei build compiler/keic -o keic0           # Rust compiler builds keic (fully verified)
@@ -226,7 +226,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c and keic2.c are identical
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-Type checking and SMT verification are still done by the Rust compiler. Porting the type checker is next.
+The Kei type checker reports the same diagnostics (code, position, message, hint) in the same order as the Rust one. SMT verification (the Z3 bridge) stays in the Rust compiler.
 
 ## Current limitations
 

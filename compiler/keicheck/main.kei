@@ -1,0 +1,40 @@
+// keicheck: type-check a package, like `kei check PATH`.
+import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/check"
+
+fn print_all(io: Io, ds: [load.Diag]) {
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i && i <= len(ds)
+        decreases len(ds) - i
+    {
+        os.eprint(io, check.render(ds[i]) + "\n")
+        i = i + 1
+    }
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 {
+        os.eprint(io, "usage: keicheck PATH\n")
+        os.exit(io, 2)
+        return
+    }
+    let path = argv[0]
+    match load.load(io, path) {
+        load.Loaded(units) => {
+            let ds = check.check(units)
+            if len(ds) > 0 {
+                print_all(io, ds)
+                os.exit(io, 1)
+                return
+            }
+            os.eprint(io, path + ": ok\n")
+        }
+        load.LoadFailed(ds) => {
+            print_all(io, ds)
+            os.exit(io, 1)
+        }
+    }
+}

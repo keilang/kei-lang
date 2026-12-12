@@ -1,0 +1,55 @@
+// Statements.
+struct S { a: Int, b: [Int] }
+enum E { X, Y(Int, Bool), Z(S) }
+fn unit() { }
+fn two(inout a: Int, b: Int) { a = b }
+fn three(inout a: Int, inout b: Int) -> Int { a = b return 0 }
+fn g(io: Io) {
+    let a = 1
+    a = 2
+    var b = true
+    b = 3
+    c = 4
+    let d: Int = "s"
+    let e: Bool = unit()
+    let f = io
+    let a = 5
+    var arr = [1, 2]
+    arr[true] = 1
+    arr[0] = false
+    b[0] = 1
+    var s = S { a: 1, b: [1] }
+    s.a = true
+    s.zz = 1
+    b.a = 2
+    if 1 { }
+    while true { }
+    while b invariant 3 decreases false { }
+    var i = 0
+    i = two(&i, 1)
+    two(&a, 1)
+    two(&b, 1)
+    two(i, 1)
+    two(&zz, 1)
+    let t = three(&i, &i)
+    two(&i, i + 1)
+    let w = 1 + two(&i, 2)
+    unit(&i)
+    1 + 2
+    return 3
+}
+fn h(e: E) -> Int {
+    match e {
+        X => { return 1 }
+        X => { return 2 }
+        Q => { return 3 }
+        Y(p) => { return p }
+    }
+    match e {
+        Y(p, q) => { let p = 1 }
+        _ => { }
+    }
+    match 3 { _ => { } }
+    return
+}
+fn main() {}

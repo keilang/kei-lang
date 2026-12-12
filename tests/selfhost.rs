@@ -282,6 +282,39 @@ fn kei_code_generator_is_verified_and_matches_the_rust_code_generator() {
 }
 
 #[test]
+fn kei_type_checker_is_verified_and_matches_the_rust_type_checker() {
+    let o = kei(&["verify", "compiler/check"]);
+    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let bin = std::env::temp_dir().join(format!("keicheck-{}", std::process::id()));
+    let o = kei(&["build", "compiler/keicheck", "-o", bin.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
+
+    // every package directory and file of the repository, including the
+    // error corpus in tests/check and tests/ui, and files that do not lex
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    kei_files(root, &mut files);
+    let mut inputs: Vec<PathBuf> = files.iter().map(|f| f.parent().unwrap().to_path_buf()).collect();
+    inputs.sort();
+    inputs.dedup();
+    inputs.extend(files);
+    inputs.push(root.join("compiler/README.md"));
+    let mut failing = 0;
+    for p in &inputs {
+        let want = kei(&["check", p.to_str().unwrap()]);
+        let got = Command::new(&bin).arg(p).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&want.stderr), String::from_utf8_lossy(&got.stderr), "diagnostics differ for {}", p.display());
+        assert_eq!(want.status.code(), got.status.code(), "{}", p.display());
+        if !want.status.success() {
+            failing += 1;
+        }
+    }
+    assert!(failing >= 14, "{failing}");
+    let _ = std::fs::remove_file(&bin);
+}
+
+#[test]
 fn keic_compiles_itself_to_a_fixed_point() {
     let tmp = std::env::temp_dir().join(format!("keic-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
@@ -321,5 +354,13 @@ fn keic_compiles_itself_to_a_fixed_point() {
         assert_eq!(a.stdout, b.stdout, "{f}");
         assert_eq!(a.status.code(), b.status.code(), "{f}");
     }
+    // ... and type-checks like `kei check`
+    let o = Command::new(p("keic2"))
+        .args(["-o", &p("bad"), "tests/ui/immutable.kei"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("error[K0203]"), "{}", String::from_utf8_lossy(&o.stderr));
     let _ = std::fs::remove_dir_all(&tmp);
 }

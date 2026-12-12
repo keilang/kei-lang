@@ -29,7 +29,7 @@ fn main(io: Io) {
                     }
                     os.print(io, out)
                 }
-                lex.LexError(code, line, col) => {
+                lex.LexError(code, line, col, lmsg) => {
                     os.print(io, "error " + code + " " + to_str(line) + ":" + to_str(col) + "\n")
                     os.exit(io, 1)
                 }

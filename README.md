@@ -217,7 +217,7 @@ fn main(io: Io) {
 
 ## セルフホスト
 
-[`compiler/`](compiler) には Kei で書いた Kei のコンパイラ（字句解析・構文解析・パッケージローダ・C 生成）があります。全関数が `kei verify` で証明済みで、どの部品も Rust 実装とまったく同じ出力を出すことを `cargo test` で確認しています。コンパイラドライバ `keic` は Rust 版でビルドしたあと自分自身をビルドでき、1 段目と 2 段目で生成される C コードは完全に一致します。
+[`compiler/`](compiler) には Kei で書いた Kei のコンパイラ（字句解析・構文解析・パッケージローダ・型検査・C 生成）があります。全関数が `kei verify` で証明済みで、どの部品も Rust 実装とまったく同じ出力を出すことを `cargo test` で確認しています。コンパイラドライバ `keic` は Rust 版でビルドしたあと自分自身をビルドでき、1 段目と 2 段目で生成される C コードは完全に一致します。
 
 ```console
 $ kei build compiler/keic -o keic0           # Rust 版が keic をビルド（全証明済み）
@@ -226,7 +226,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c と keic2.c は同一
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-型検査と SMT 検証はまだ Rust 版が担当しています。次は型検査の移植です。
+型検査も Kei 版が Rust 版と同じ診断（コード・位置・メッセージ・ヒント）を同じ順で出します。SMT 検証（Z3 連携）は Rust 版が担当します。
 
 ## 現時点の制限
 
