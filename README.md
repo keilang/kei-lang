@@ -319,8 +319,8 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 ```bash
 cargo test --release      # 例題の証明・PBT・ビルド・エラーコード、セルフホストコンパイラと Rust 版の比較テスト
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スクリプトを見る
-KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数
-KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずに証明し直す
+KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
+KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す
 ```
 
 ```

@@ -25,10 +25,10 @@ commit, builds every benchmark with both, and runs the binaries interleaved on
 the same runner so the comparison does not depend on runner speed. If the base
 compiler cannot build a newly added benchmark (or verify `compiler/...`), base
 comparison is skipped for that item rather than failing the job. All compared
-timings run with `KEI_NO_CACHE=1`, so the verification and C caches cannot hide
-a slower verifier or compiler; the warm-cache time of `kei verify` is reported
-separately for information only. The job fails
-when the new compiler regresses against the base by more than:
+timings are measured with `KEI_NO_CACHE=1`, so the verification and C caches
+cannot hide a slower verifier or compiler; the warm-cache `kei verify` time is
+reported separately for reference only. The job fails when the new compiler
+regresses against the base by more than:
 
 | metric | threshold |
 |---|---|
@@ -50,5 +50,5 @@ On a 4-core x86-64 Linux container (median of 3 runs):
 | records | 0.22 s | — | 0.33 s | 0.21 s | 0.21 s | 11776 |
 | strings | 0.22 s | — | 1.39 s | 0.68 s | 0.77 s | 11440 |
 
-`kei verify compiler/...` takes 24 s on the same machine without the
+On the same machine, `kei verify compiler/...` takes 24 s without the
 verification cache, and 0.6 s when nothing has changed since the last run.
