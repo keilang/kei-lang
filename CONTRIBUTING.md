@@ -28,9 +28,9 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
   - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。
 - 標準ライブラリ（`std/`）のうち Kei で実装された関数（`std/math`・`std/arrays`）は契約付きで、`kei verify` と `kei test` が通る状態に保ちます（`std/os` はランタイム実装の `extern fn` であり、信頼基盤 `trusted_externs` に含まれます）。
 
-## コンパイラの二重実装について（2026-12-12 決定）
+## コンパイラの二重実装について
 
-新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版の `src/` のフロントエンド（`parser.rs`・`typeck.rs`・`codegen.rs`）は、`compiler/` をビルドするための stage0 として凍結します。直すのは stage0 としてのバグだけです。検証器（`src/verify.rs`）は、Kei への移植（ロードマップ R2）が終わるまで Rust に残ります。詳細は [docs/06-roadmap.md](docs/06-roadmap.md) の R1 を参照してください。
+新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版の `src/` のフロントエンド（`parser.rs`・`typeck.rs`・`codegen.rs`）は、`compiler/` をビルドするための stage0 として凍結します。直すのは stage0 としてのバグだけです。検証器（`src/verify.rs`）は、Kei への移植（ロードマップ R2）が終わるまで Rust に残ります。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) を参照してください。
 
 ## コードの地図
 
