@@ -244,6 +244,9 @@ while cond
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill` |
 | `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`）。[05-net.md](05-net.md) |
+| `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
+| `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |
+| `std/fmt` | `pad_left`、`pad_right`、`zero_pad`、`columns`。書式文字列は持たない（書式と引数の食い違いを型で防げないため） |
 | `std/encoding` | `hex_encode`/`hex_decode`、`base64_encode`/`base64_decode`（`=` パディング必須）、`base64url_encode`/`base64url_decode`（パディングなし、`=` は拒否）、`utf8_error`/`is_utf8`（UTF-8 検証）、`percent_encode`/`percent_decode`。復号関数は `Decoded`（`Valid(Str)` または最初の不正バイト位置を持つ `Invalid(Int)`）を返し、非正規形は拒否 |
 | `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`env`（環境変数）。すべて `Io` が必要 |
 
@@ -255,7 +258,7 @@ while cond
 |---|---|
 | `kei check [path]` | 構文・型検査 |
 | `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント |
-| `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小 |
+| `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小。1 ケースが 2 秒を超えた関数はそこで打ち切り、`timeout` として警告（証明書では `tested` にならない） |
 | `kei build [path] [-o out] [--target T]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否 |
 | `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
