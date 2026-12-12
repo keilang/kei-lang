@@ -100,6 +100,7 @@ README の M0〜M5 は v0.1 までの大きな段階です。この文書はそ�
 | S6 | 耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド TLS | S | S5 | v0.5 | ⬜ |
 | S7 | std/encoding 先行分（hex・base64・utf8・percent） | S | — | v0.2 | ✅ |
 | S8 | std/http の実用化（URL・クエリ・安全なパス・静的ファイル） | S | S7, N1 | v0.2 | ✅ |
+| S9 | HTTP クライアント（平文 HTTP/1.1） | S | N1 | v0.2 | ✅ |
 | V5 | モジュラ検証（opaque/reveal・lemma・トリガ） | V | V1 | v0.4 | ⬜ |
 | X3 | `kei spec`（LLM 用言語仕様）と skills | X | L2 | v0.4 | ⬜ |
 | C4 | 決定的シミュレーションテスト | C | C2 | v0.5 | ⬜ |
@@ -300,8 +301,8 @@ graph LR
 - 完了条件: h1spec 等の HTTP/1.1 準拠テストに合格。スローロリス等の負荷試験でワーカーが枯渇しない。JSON API の例題（CRUD）が std だけで書ける。
 
 **S5 std/crypto と TLS**
-- 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。
-- 完了条件: 既知ベクタ（NIST）で全一致。`https://` クライアントとサーバーが動く。信頼基盤の一覧に出自（検証済みか否か）を明記。
+- 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、P-256・RSA PKCS#1 v1.5・SHA-1 は既定で拒否）。
+- 完了条件: 既知ベクタ（NIST）で全一致。`https://` クライアントとサーバーが動く。TLS 1.2 以下や CBC スイートしか提示しない相手との接続が失敗することをテストで確認する。信頼基盤の一覧に出自（検証済みか否か）を明記。
 
 **S6 耐量子暗号（PQC）とハイブリッド TLS**
 - 内容: `std/crypto/mlkem`（FIPS 203、ML-KEM-768/1024）、`std/crypto/mldsa`（FIPS 204）、`std/crypto/slhdsa`（FIPS 205）。実装は形式検証済みのもの（ML-KEM は libcrux、ML-DSA は検証済み実装の有無を最初に調査）を C で同梱して `extern` にし、API 側の契約（鍵・暗号文・署名の長さ、`decaps(encaps(pk)) の共有鍵一致` など）を Kei で書いて PBT で裏付ける。TLS は X25519MLKEM768 のハイブリッド鍵交換を既定で有効にする。秘密データを扱う関数は定数時間であることを要件にし、分岐・添字に秘密値を使うと警告する検査（秘密値の型 `Secret<T>` 案）を本項で設計する。
@@ -314,6 +315,10 @@ graph LR
 **S8 std/http の実用化**
 - 内容: リクエストターゲットのパーセント復号、クエリのキー検索（`query_get`）、パスの正規化（`.`・`..`・重複 `/` の除去。ルートの外へ出ないことを証明）、静的ファイル配信（`file_response(root, path)`。正規化済みパスしか受け取らない API にして、ディレクトリトラバーサルを書けなくする。Content-Type の推定、HEAD、`index.html`）、パスのセグメント照合によるルータ補助。
 - 完了条件: パス正規化の結果が `..` セグメントを含まず冪等であることを proved。トラバーサル（`/../etc/passwd`、`%2e%2e`、`%2f`、NUL）が tests/net.rs の E2E で全て 400/404。examples/webserver に静的ファイル配信を追加。
+
+**S9 HTTP クライアント（平文 HTTP/1.1）**
+- 内容: `std/net` の `dial`（タイムアウト付き接続）と、`std/http` の `parse_url`・`fetch`・`get`。1 接続 1 リクエスト（`Connection: close`）で、サイズ上限と全体のタイムアウトを守る。レスポンスはサーバーと同じ証明済みパーサで読む。並行との統合は C3、`https://` は S5。
+- 完了条件: `std/http` 全体が proved のまま。`tests/net.rs` の E2E で、chunked・close 区切り・1xx 中間応答・204・Content-Length の重複・途中切断・不正なステータス行・タイムアウト・不正な URL・不正なメソッドを確認。
 
 ### D 開発体験
 

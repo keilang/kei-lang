@@ -40,6 +40,8 @@
 - `examples/webserver` と、実ソケットでの結合テスト `tests/net.rs`
 - `std/encoding`: hex・base64（標準 / URL セーフ）・UTF-8 検証・パーセントエンコーディング。全関数を証明済みで、復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返す（ロードマップ S7）
 - `std/http`: `path_clean`（正規化結果を篩型 `SafePath` で返し、`..` で外に出ないことを証明）、`serve_file`（`SafePath` のみを受け取りディレクトリトラバーサルを書けない）、`static_file`（パス全体をパーセント復号・正規化してから prefix と照合して配信）、`query_get`（`Found`・`Missing`・`Malformed`）、`route_match`（`:name`・`*`）、`content_type`（ロードマップ S8）
+- `std/http` の HTTP クライアント: `get`・`fetch`・`parse_url`・`header_value`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守る（平文 `http://` のみ）。`std/net` に `dial`・`ready` を追加（ロードマップ S9）
+- 設計判断の記録 `docs/adr/` を追加（0002: ネットワークの並行モデル、0003: 失敗は値で返し危険な入力は型で防ぐ、0006: TLS 1.3・AEAD のみ採用し耐量子ハイブリッド鍵交換を既定）
 
 ### 修正
 - Windows 向けクロスコンパイルで `realpath` が未定義になっていた

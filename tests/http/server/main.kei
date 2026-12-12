@@ -70,6 +70,9 @@ fn main(io: Io) {
     if len(a) >= 1 && a[0] == "2" {
         port = 18201
     }
+    if len(a) >= 1 && a[0] == "3" {
+        port = 18202
+    }
     var cfg = http.defaults("127.0.0.1", port)
     cfg.limits = http.Limits { max_head: 1024, max_headers: 10, max_body: 4096 }
     cfg.read_timeout_ms = 400

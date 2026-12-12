@@ -226,7 +226,7 @@ fn main(io: Io) {
 
 ## Web サーバー
 
-`std/net`（ノンブロッキング TCP、epoll/kqueue、ワーカープロセス）と `std/http`（HTTP/1.1）で、堅牢な Web サーバーを書けます。リクエストパーサとサーバーの状態遷移は Kei で書かれ、全関数が証明済みです（std/http と std/net 全体の証明は約 1.2 秒）。アプリケーションは「リクエストを受け取りレスポンスを返す純粋関数」なので、ほかのコードと同じように証明やプロパティテストができます。
+`std/net`（ノンブロッキング TCP、epoll/kqueue、ワーカープロセス）と `std/http`（HTTP/1.1）で、堅牢な Web サーバーを書けます。リクエストパーサとサーバーの状態遷移は Kei で書かれ、全関数が証明済みです（std/http と std/net 全体の証明は約 1.4 秒）。アプリケーションは「リクエストを受け取りレスポンスを返す純粋関数」なので、ほかのコードと同じように証明やプロパティテストができます。
 
 ```kei
 import "std/http"
@@ -257,10 +257,12 @@ fn main(io: Io) {
 - **堅牢性**: ヘッダ・本文サイズ、ヘッダ数、同時接続数の上限、ヘッダ読み取り・アイドル・書き込みのタイムアウト、keep-alive、chunked、`Expect: 100-continue`、`HEAD` に対応。Content-Length と Transfer-Encoding の矛盾などリクエストスマグリングにつながる入力は 400 で拒否します。
 - **証明済みの性質**: パーサは任意の入力で停止し、受理したメソッドはトークン、ヘッダは RFC 9110 の文字だけ、本文は上限以内であることを証明しています。レスポンスのシリアライズは不正なヘッダ（CR/LF の注入）を出力しません。
 - **事故の起きにくい API**: 静的ファイルは正規化済みのパスを表す篩型 `SafePath` を通じてしか配信できず、`/../` や `%2e%2e` によるディレクトリトラバーサルは書けません。`query_get` は `Found`・`Missing`・`Malformed` を、`route_match`（`/users/:id` など）は `Matched`・`NoMatch` を返すため、`match` の網羅性により、欠落や不正な入力、不一致の見落としを防げます。
+- **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。失敗時は `FetchFailed(理由)` を返します（平文の `http://` のみ。呼び出し元のプロセスをブロックします）。
+- **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
 
-完全な例は [`examples/webserver`](examples/webserver/main.kei)、設計は [docs/05-net.md](docs/05-net.md) にあります。TLS、HTTP クライアント、構造化並行は今後の予定です。
+完全な例は [`examples/webserver`](examples/webserver/main.kei)、設計は [docs/05-net.md](docs/05-net.md) にあります。TLS（`https://`）と構造化並行は今後の予定です。TLS は TLS 1.3 と AEAD 暗号スイートのみを実装し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](docs/adr/0006-tls-and-crypto-policy.md)）。
 
 ## セルフホスト
 
@@ -330,7 +332,7 @@ src/
   codegen.rs                    C 生成と PBT ハーネス
   diag.rs                       診断とエラーコード
   main.rs                       CLI
-std/                            同梱の標準ライブラリ（Kei 製。std/math・std/arrays は証明済み、std/os は信頼基盤の extern）
+std/                            同梱の標準ライブラリ（Kei 製。std/math・std/arrays・std/encoding・std/http は証明済み、std/os・std/net は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 ```
 

@@ -1,0 +1,31 @@
+// A command-line HTTP client for tests/net.rs: `client METHOD URL [BODY]`
+// prints the status, the Content-Type and the body, or `error: ...`.
+import "std/http"
+import "std/os"
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) < 2 {
+        os.eprint(io, "usage: client METHOD URL [BODY]\n")
+        os.exit(io, 2)
+        return
+    }
+    var body = ""
+    if len(a) >= 3 {
+        body = a[2]
+    }
+    var opt = http.client_defaults()
+    opt.timeout_ms = 3000
+    opt.limits.max_body = 2000000
+    let hs = [http.Header { name: "x-from", value: "kei" }]
+    let r = http.fetch(io, a[0], a[1], hs, body, opt)
+    match r {
+        http.Fetched(resp) => {
+            os.print(io, to_str(resp.status) + "\n" + http.header_value(resp.headers, "content-type") + "\n" + resp.body)
+        },
+        http.FetchFailed(why) => {
+            os.print(io, "error: " + why)
+            os.exit(io, 1)
+        },
+    }
+}
