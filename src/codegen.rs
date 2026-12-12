@@ -45,6 +45,8 @@ pub struct Cg<'a> {
     /// Nonzero while emitting code that cannot host statement temporaries
     /// (quantifier loops, single-expression helper functions)
     no_hoist: usize,
+    /// Array variables hoisted to unique (`rc == 1`) for an enclosing `while` loop
+    unique_vars: Vec<String>,
 }
 
 const RUNTIME: &str = r#"#include <stdint.h>
@@ -112,8 +114,12 @@ static int kei_live_reg = 0;
 #endif
 #if defined(__GNUC__) || defined(__clang__)
 #define KEI_NOINLINE __attribute__((noinline))
+#define KEI_LIKELY(x) __builtin_expect(!!(x), 1)
+#define KEI_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #else
 #define KEI_NOINLINE
+#define KEI_LIKELY(x) (x)
+#define KEI_UNLIKELY(x) (x)
 #endif
 /* Small-buffer LIFO free lists for 32-, 64-, and 128-byte payloads. */
 static kei_arr *kei_pool[3] = {0, 0, 0};
@@ -149,13 +155,16 @@ static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     return a;
 }
 static inline kei_arr *kei_share(kei_arr *a) { a->rc++; return a; }
-static KEI_NOINLINE kei_arr *kei_unique(kei_arr *a, void (*share_elem)(void *), int line) {
-    if (a->rc == 1) return a;
+static KEI_NOINLINE kei_arr *kei_unique_slow(kei_arr *a, void (*share_elem)(void *), int line) {
     kei_arr *b = kei_arr_alloc(a->len, a->esz, line);
     memcpy(b->data, a->data, (size_t)(a->len * a->esz));
     a->rc--;
     if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
     return b;
+}
+static inline kei_arr *kei_unique(kei_arr *a, void (*share_elem)(void *), int line) {
+    if (KEI_LIKELY(a->rc == 1)) return a;
+    return kei_unique_slow(a, share_elem, line);
 }
 static KEI_NOINLINE void kei_release_slow(kei_arr *a, void (*release_elem)(void *)) {
     if (release_elem) for (int64_t i = 0; i < a->len; i++) release_elem(a->data + i * a->esz);
@@ -172,31 +181,38 @@ static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
 }
 /* Append one element (esz bytes at elem, already owned) to the array in *pa.
    In place when the buffer is unique, amortized O(1); copies when shared. */
-static KEI_NOINLINE void kei_push(kei_arr **pa, const void *elem, void (*share_elem)(void *), int line) {
+static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*share_elem)(void *), int line) {
     kei_arr *a = *pa;
-    if (a->rc > 1 || a->len == a->cap) {
-        /* from the length, not the old capacity: copies of shared buffers must not keep doubling */
-        int64_t cap = a->len < 4 ? 4 : a->len * 2;
-        if (cap < a->len + 1) cap = a->len + 1;
-        if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_fail("array too large", line);
-        if (a->rc > 1) {
-            kei_arr *b = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)cap * (size_t)a->esz);
-            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
-            memcpy(b, a, sizeof(kei_arr) + (size_t)(a->len * a->esz));
-            b->rc = 1; b->cap = cap;
-            KEI_ALLOCATED();
-            a->rc--;
-            if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
-            a = b;
-        } else {
-            kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap * (size_t)a->esz);
-            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
-            a = b; a->cap = cap;
-        }
+    /* from the length, not the old capacity: copies of shared buffers must not keep doubling */
+    int64_t cap = a->len < 4 ? 4 : a->len * 2;
+    if (cap < a->len + 1) cap = a->len + 1;
+    if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_fail("array too large", line);
+    if (a->rc > 1) {
+        kei_arr *b = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)cap * (size_t)a->esz);
+        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+        memcpy(b, a, sizeof(kei_arr) + (size_t)(a->len * a->esz));
+        b->rc = 1; b->cap = cap;
+        KEI_ALLOCATED();
+        a->rc--;
+        if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
+        a = b;
+    } else {
+        kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap * (size_t)a->esz);
+        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+        a = b; a->cap = cap;
     }
     memcpy(a->data + a->len * a->esz, elem, (size_t)a->esz);
     a->len++;
     *pa = a;
+}
+static inline void kei_push(kei_arr **pa, const void *elem, void (*share_elem)(void *), int line) {
+    kei_arr *a = *pa;
+    if (KEI_LIKELY(a->rc == 1 && a->len < a->cap)) {
+        memcpy(a->data + a->len * a->esz, elem, (size_t)a->esz);
+        a->len++;
+        return;
+    }
+    kei_push_slow(pa, elem, share_elem, line);
 }
 /* push(xs, v) as a value: a new array, xs unchanged. */
 static kei_arr *kei_pushed(kei_arr *a, const void *elem, void (*share_elem)(void *), int line) {
@@ -222,16 +238,8 @@ static KEI_NOINLINE kei_arr *kei_str_lit_alloc(const char *s, int64_t n) {
     memcpy(a->data, s, (size_t)n);
     return a;
 }
-/* A string literal: allocated once, on first use, and never freed (its count
-   starts high, so copy-on-write always copies it before a change). */
-static kei_arr *kei_str_pin(const char *s, int64_t n) {
-    kei_arr *a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)(n ? n : 1));
-    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
-    a->rc = INT64_MAX / 4; a->len = n; a->cap = n; a->esz = 1;
-    memcpy(a->data, s, (size_t)n);
-    return a;
-}
-#define KEI_LIT(s, n) ({ static kei_arr *k_lit_; if (!k_lit_) k_lit_ = kei_str_pin(s, n); k_lit_; })
+/* A string literal: immortal static buffer (no heap allocation or init branch). */
+#define KEI_LIT(s, n) ((n) == 0 ? (kei_arr *)&kei_empty_str : (n) == 1 ? (kei_arr *)&kei_byte_strs[(unsigned char)(s)[0]] : ({ static struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[(n) + 1]; } k_lit_ = { { KEI_IMMORTAL_RC }, (n), (n), 1, s }; (kei_arr *)&k_lit_; }))
 static inline kei_arr *kei_str_lit(const char *s, int64_t n) {
     if (n == 0) return (kei_arr *)&kei_empty_str;
     if (n == 1) return (kei_arr *)&kei_byte_strs[(unsigned char)s[0]];
@@ -246,9 +254,28 @@ static KEI_NOINLINE kei_arr *kei_str_cat(kei_arr *a, kei_arr *b, int line) {
     memcpy(r->data + a->len, b->data, (size_t)b->len);
     return r;
 }
+/* Ensure *ps is unique with room for at least `add` more bytes. */
+static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line) {
+    kei_arr *a = *ps;
+    if (a->len > INT64_MAX / 4 - add) kei_fail("string length overflow", line);
+    int64_t need = a->len + add;
+    int64_t cap = a->len * 2 > need ? a->len * 2 : need;
+    if (cap < 32) cap = 32;
+    if (a->rc > 1) {
+        kei_arr *b = kei_arr_alloc(cap, 1, line);
+        memcpy(b->data, a->data, (size_t)a->len); b->len = a->len;
+        a->rc--;
+        a = b;
+    } else {
+        kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap);
+        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+        a = b; a->cap = cap;
+    }
+    *ps = a;
+    return a;
+}
 /* s = s + t, in place when s is unique (amortized O(len t)). */
-static KEI_NOINLINE void kei_str_append(kei_arr **ps, kei_arr *t, int line) {
-    if (t->len == 0) return;
+static KEI_NOINLINE void kei_str_append_slow(kei_arr **ps, kei_arr *t, int line) {
     kei_arr *a = *ps;
     if (a->len == 0) {
         *ps = kei_share(t);
@@ -261,25 +288,70 @@ static KEI_NOINLINE void kei_str_append(kei_arr **ps, kei_arr *t, int line) {
         *ps = r;
         return;
     }
-    if (a->len > INT64_MAX / 4 - t->len) kei_fail("string length overflow", line);
-    int64_t need = a->len + t->len;
-    if (a->rc > 1 || need > a->cap) {
-        int64_t cap = a->len * 2 > need ? a->len * 2 : need;
-        if (cap < 32) cap = 32;
-        if (a->rc > 1) {
-            kei_arr *b = kei_arr_alloc(cap, 1, line);
-            memcpy(b->data, a->data, (size_t)a->len); b->len = a->len;
-            a->rc--;
-            a = b;
-        } else {
-            kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap);
-            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
-            a = b; a->cap = cap;
-        }
-    }
+    a = kei_str_ensure(ps, t->len, line);
     memcpy(a->data + a->len, t->data, (size_t)t->len);
-    a->len = need;
-    *ps = a;
+    a->len += t->len;
+}
+static inline void kei_str_append(kei_arr **ps, kei_arr *t, int line) {
+    int64_t n = t->len;
+    if (n == 0) return;
+    kei_arr *a = *ps;
+    if (KEI_LIKELY(a->rc == 1 && a->len <= a->cap - n && t != a)) {
+        memcpy(a->data + a->len, t->data, (size_t)n);
+        a->len += n;
+        return;
+    }
+    kei_str_append_slow(ps, t, line);
+}
+static inline void kei_str_append_bytes(kei_arr **ps, const char *p, int64_t n, int line) {
+    if (n == 0) return;
+    kei_arr *a = *ps;
+    if (KEI_UNLIKELY(a->rc > 1 || a->len > a->cap - n)) a = kei_str_ensure(ps, n, line);
+    memcpy(a->data + a->len, p, (size_t)n);
+    a->len += n;
+}
+static inline void kei_str_append_byte(kei_arr **ps, int64_t b, int line) {
+    if (b < 0 || b > 255) kei_fail("byte out of range", line);
+    kei_arr *a = *ps;
+    if (KEI_UNLIKELY(a->rc > 1 || a->len >= a->cap)) a = kei_str_ensure(ps, 1, line);
+    a->data[a->len++] = (unsigned char)b;
+}
+static void kei_str_append_int(kei_arr **ps, int64_t v, int line) {
+    static const char d2[201] =
+        "0001020304050607080910111213141516171819"
+        "2021222324252627282930313233343536373839"
+        "4041424344454647484950515253545556575859"
+        "6061626364656667686970717273747576777879"
+        "8081828384858687888990919293949596979899";
+    uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    uint64_t t = u;
+    int64_t n = (v < 0) + 1;
+    if (t >= 100000000ULL) {
+        if (t >= 10000000000000000ULL) { n += 16; t /= 10000000000000000ULL; }
+        if (t >= 100000000ULL) { n += 8; t /= 100000000ULL; }
+    }
+    if (t >= 10000ULL) { n += 4; t /= 10000ULL; }
+    if (t >= 100ULL) { n += 2; t /= 100ULL; }
+    if (t >= 10ULL) n += 1;
+    kei_arr *a = *ps;
+    if (KEI_UNLIKELY(a->rc > 1 || a->len > a->cap - n)) a = kei_str_ensure(ps, n, line);
+    unsigned char *p = a->data + a->len + n;
+    a->len += n;
+    while (u >= 100) {
+        uint64_t q = u / 100;
+        unsigned r = (unsigned)(u - q * 100) * 2;
+        u = q;
+        *--p = (unsigned char)d2[r + 1];
+        *--p = (unsigned char)d2[r];
+    }
+    if (u < 10) {
+        *--p = (unsigned char)('0' + u);
+    } else {
+        unsigned r = (unsigned)u * 2;
+        *--p = (unsigned char)d2[r + 1];
+        *--p = (unsigned char)d2[r];
+    }
+    if (v < 0) *--p = '-';
 }
 static kei_arr *kei_str_sub(kei_arr *s, int64_t lo, int64_t hi, int line) {
     if (lo < 0 || lo > hi || hi > s->len) kei_fail("substring out of bounds", line);
@@ -287,15 +359,34 @@ static kei_arr *kei_str_sub(kei_arr *s, int64_t lo, int64_t hi, int line) {
     if (lo == 0 && hi == s->len) return kei_share(s);
     return kei_str_lit((const char *)s->data + lo, hi - lo);
 }
-static bool kei_str_eq(kei_arr *a, kei_arr *b) {
+static inline bool kei_str_eq(kei_arr *a, kei_arr *b) {
     if (a == b) return true;
     return a->len == b->len && memcmp(a->data, b->data, (size_t)a->len) == 0;
 }
 static kei_arr *kei_str_of_int(int64_t v) {
+    static const char d2[201] =
+        "0001020304050607080910111213141516171819"
+        "2021222324252627282930313233343536373839"
+        "4041424344454647484950515253545556575859"
+        "6061626364656667686970717273747576777879"
+        "8081828384858687888990919293949596979899";
     char buf[24];
     char *e = buf + sizeof buf, *p = e;
     uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
-    do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+    while (u >= 100) {
+        uint64_t q = u / 100;
+        unsigned r = (unsigned)(u - q * 100) * 2;
+        u = q;
+        *--p = d2[r + 1];
+        *--p = d2[r];
+    }
+    if (u < 10) {
+        *--p = (char)('0' + u);
+    } else {
+        unsigned r = (unsigned)u * 2;
+        *--p = d2[r + 1];
+        *--p = d2[r];
+    }
     if (v < 0) *--p = '-';
     return kei_str_lit(p, (int64_t)(e - p));
 }
@@ -814,6 +905,7 @@ impl<'a> Cg<'a> {
             temps: Vec::new(),
             owned_frames: Vec::new(),
             no_hoist: 0,
+            unique_vars: Vec::new(),
         }
     }
 
@@ -907,7 +999,11 @@ impl<'a> Cg<'a> {
     /// that it is released once the statement is done.
     fn borrow(&mut self, e: &Expr, spec: bool) -> (String, TypeRef) {
         let (c, t) = self.expr(e, spec);
-        if self.no_hoist > 0 || is_place(e) || !self.has_rc(&t) || matches!(e.kind, ExprKind::Var(_) | ExprKind::Inout(_)) {
+        if self.no_hoist > 0
+            || is_place(e)
+            || !self.has_rc(&t)
+            || matches!(e.kind, ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Str(_))
+        {
             return (c, t);
         }
         let name = self.fresh("k_t");
@@ -927,6 +1023,29 @@ impl<'a> Cg<'a> {
         for (n, t) in &temps {
             if let Some(r) = self.release(n, t) {
                 self.line(indent, &r);
+            }
+        }
+    }
+
+    fn emit_str_append(&mut self, ind: usize, place: &str, arg: &Expr, line: u32) {
+        match &arg.kind {
+            ExprKind::Str(s) => {
+                if !s.is_empty() {
+                    self.emit(ind, &format!("kei_str_append_bytes(&{place}, {}, {}, {line});", c_str(s), s.len()));
+                }
+            }
+            ExprKind::Call(fname, cargs) if fname == "to_str" && cargs.len() == 1 => {
+                let (v, _) = self.borrow(&cargs[0], false);
+                self.emit(ind, &format!("kei_str_append_int(&{place}, {v}, {line});"));
+            }
+            ExprKind::Call(fname, cargs) if fname == "from_byte" && cargs.len() == 1 => {
+                let (v, _) = self.borrow(&cargs[0], false);
+                let bline = arg.span.line;
+                self.emit(ind, &format!("kei_str_append_byte(&{place}, {v}, {bline});"));
+            }
+            _ => {
+                let (v, _) = self.borrow(arg, false);
+                self.emit(ind, &format!("kei_str_append(&{place}, {v}, {line});"));
             }
         }
     }
@@ -1369,11 +1488,11 @@ impl<'a> Cg<'a> {
                     self.emit(ind, &s);
                 } else {
                     // `s = s + a + b` appends a, then b: no copy of s
+                    let place = format!("v_{name}");
                     for arg in &args {
-                        let (v, _) = self.borrow(arg, false);
-                        self.emit(ind, &format!("kei_str_append(&v_{name}, {v}, {line});"));
+                        self.emit_str_append(ind, &place, arg, line);
                     }
-                    self.type_checks(ind, &t, &format!("v_{name}"), &format!("`{name}` satisfies its type"), line);
+                    self.type_checks(ind, &t, &place, &format!("`{name}` satisfies its type"), line);
                 }
             }
             StmtKind::Assign { name, value } => {
@@ -1404,7 +1523,9 @@ impl<'a> Cg<'a> {
                 self.release_list(ind + 1, &temps);
                 self.type_checks(ind + 1, &elem, &tv, &format!("element of `{name}` satisfies its type"), line);
                 let se = if self.has_rc(&elem) { format!("kse_{}", self.tid(&elem)) } else { "0".into() };
-                self.line(ind + 1, &format!("v_{name} = kei_unique(v_{name}, {se}, {line});"));
+                if !self.unique_vars.iter().any(|u| u == name) {
+                    self.line(ind + 1, &format!("v_{name} = kei_unique(v_{name}, {se}, {line});"));
+                }
                 let place = self.elem_ptr(&format!("v_{name}"), &ti, &elem, line, self.mode == Mode::Checked);
                 if let Some(r) = self.release(&place, &elem) {
                     self.line(ind + 1, &r);
@@ -1434,8 +1555,7 @@ impl<'a> Cg<'a> {
                     self.emit(ind, &s);
                 } else {
                     for arg in &args {
-                        let (v, _) = self.borrow(arg, false);
-                        self.emit(ind, &format!("kei_str_append(&{place}, {v}, {line});"));
+                        self.emit_str_append(ind, &place, arg, line);
                     }
                 }
                 self.type_checks(ind, &ft, &place, &format!("field `{field}` satisfies its type"), line);
@@ -1529,7 +1649,32 @@ impl<'a> Cg<'a> {
                 }
                 self.line(ind, "}");
             }
-            StmtKind::While { cond, invariants, body, .. } => {
+            StmtKind::While { cond, invariants, decreases, body } => {
+                let mut cands: Vec<(String, u32)> = Vec::new();
+                collect_assign_index_targets(body, &mut cands);
+                let prev_unique = self.unique_vars.len();
+                for (name, assign_line) in &cands {
+                    if self.unique_vars.iter().any(|u| u == name) {
+                        continue;
+                    }
+                    if !self.vars.iter().any(|s| s.contains_key(name)) {
+                        continue;
+                    }
+                    let ty = self.lookup(name);
+                    let elem = match self.base(&ty) {
+                        TypeRef::Array(e) => *e,
+                        _ => continue,
+                    };
+                    if expr_unique_safe(cond, name)
+                        && invariants.iter().all(|inv| expr_unique_safe(inv, name))
+                        && decreases.as_ref().is_none_or(|d| expr_unique_safe(d, name))
+                        && stmts_unique_safe(body, name)
+                    {
+                        let se = if self.has_rc(&elem) { format!("kse_{}", self.tid(&elem)) } else { "0".into() };
+                        self.line(ind, &format!("v_{name} = kei_unique(v_{name}, {se}, {assign_line});"));
+                        self.unique_vars.push(name.clone());
+                    }
+                }
                 self.line(ind, "for (;;) {");
                 if self.mode == Mode::Checked {
                     for inv in invariants {
@@ -1545,6 +1690,7 @@ impl<'a> Cg<'a> {
                 self.line(ind + 1, &format!("if (!{k}) break;"));
                 self.stmts(f, body, ind + 1);
                 self.line(ind, "}");
+                self.unique_vars.truncate(prev_unique);
             }
             StmtKind::Return(v) => {
                 let all: Vec<(String, TypeRef)> = self.owned_frames.iter().flatten().cloned().collect();
@@ -1651,7 +1797,7 @@ impl<'a> Cg<'a> {
             if self.rc_cache.get(n.as_str()).copied().unwrap_or(false) {
                 let _ = writeln!(
                     self.out,
-                    "static k_{n} ks_{n}(k_{n} v); static void kse_{n}(void *p); static void kr_{n}(k_{n} v); static void kre_{n}(void *p);"
+                    "static KEI_NOINLINE k_{n} ks_{n}(k_{n} v); static void kse_{n}(void *p); static KEI_NOINLINE void kr_{n}(k_{n} v); static void kre_{n}(void *p);"
                 );
             }
         }
@@ -1659,7 +1805,7 @@ impl<'a> Cg<'a> {
             if !self.rc_cache.get(n.as_str()).copied().unwrap_or(false) {
                 continue;
             }
-            let mut s = format!("static k_{n} ks_{n}(k_{n} v) {{ ");
+            let mut s = format!("static KEI_NOINLINE k_{n} ks_{n}(k_{n} v) {{ ");
             if let Some(&sd) = self.structs.get(n.as_str()) {
                 for (f, ft) in &sd.fields {
                     if self.has_rc(ft) {
@@ -1679,7 +1825,7 @@ impl<'a> Cg<'a> {
             s.push_str("return v; }\n");
             let _ = writeln!(s, "static void kse_{n}(void *p) {{ *(k_{n} *)p = ks_{n}(*(k_{n} *)p); }}");
             // release helpers
-            let _ = write!(s, "static void kr_{n}(k_{n} v) {{ ");
+            let _ = write!(s, "static KEI_NOINLINE void kr_{n}(k_{n} v) {{ ");
             if let Some(&sd) = self.structs.get(n.as_str()) {
                 for (f, ft) in &sd.fields {
                     if let Some(r) = self.release(&format!("v.{f}"), ft) {
@@ -2276,4 +2422,80 @@ fn reads_target(e: &Expr, name: &str, field: Option<&str>) -> bool {
         ExprKind::Match(s, arms) => r(s) || arms.iter().any(|(_, x)| r(x)),
         _ => false,
     }
+}
+
+fn collect_assign_index_targets(stmts: &[Stmt], out: &mut Vec<(String, u32)>) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::AssignIndex { name, .. } => {
+                if !out.iter().any(|(n, _)| n == name) {
+                    out.push((name.clone(), s.span.line));
+                }
+            }
+            StmtKind::If { then_b, else_b, .. } => {
+                collect_assign_index_targets(then_b, out);
+                collect_assign_index_targets(else_b, out);
+            }
+            StmtKind::Match { arms, .. } => {
+                for (_, body) in arms {
+                    collect_assign_index_targets(body, out);
+                }
+            }
+            StmtKind::While { body, .. } => collect_assign_index_targets(body, out),
+            _ => {}
+        }
+    }
+}
+
+fn pat_binds(p: &Pattern, name: &str) -> bool {
+    match p {
+        Pattern::Wildcard => false,
+        Pattern::Variant { binds, .. } => binds.iter().any(|b| b == name),
+    }
+}
+
+fn expr_unique_safe(e: &Expr, name: &str) -> bool {
+    let ok = |x: &Expr| expr_unique_safe(x, name);
+    match &e.kind {
+        ExprKind::Call(f, xs) if f == "len" && xs.len() == 1 && matches!(&xs[0].kind, ExprKind::Var(v) if v == name) => true,
+        ExprKind::Index(a, b) if matches!(&a.kind, ExprKind::Var(v) if v == name) => ok(b),
+        ExprKind::Var(v) | ExprKind::Inout(v) => v != name,
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => ok(x),
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => ok(a) && ok(b),
+        ExprKind::Quant(_, v, a, b, c) => v != name && ok(a) && ok(b) && ok(c),
+        ExprKind::ArrayLit(xs) | ExprKind::Call(_, xs) => xs.iter().all(ok),
+        ExprKind::StructLit(_, fs) => fs.iter().all(|(_, x)| ok(x)),
+        ExprKind::Match(s, arms) => ok(s) && arms.iter().all(|(p, x)| !pat_binds(p, name) && ok(x)),
+        _ => true,
+    }
+}
+
+fn stmts_unique_safe(stmts: &[Stmt], name: &str) -> bool {
+    for s in stmts {
+        let ok = match &s.kind {
+            StmtKind::Let { name: n, init, .. } => n != name && expr_unique_safe(init, name),
+            StmtKind::Assign { name: n, value } | StmtKind::AssignField { name: n, value, .. } => {
+                n != name && expr_unique_safe(value, name)
+            }
+            StmtKind::AssignIndex { index, value, .. } => expr_unique_safe(index, name) && expr_unique_safe(value, name),
+            StmtKind::If { cond, then_b, else_b } => {
+                expr_unique_safe(cond, name) && stmts_unique_safe(then_b, name) && stmts_unique_safe(else_b, name)
+            }
+            StmtKind::Match { scrut, arms } => {
+                expr_unique_safe(scrut, name) && arms.iter().all(|(p, body)| !pat_binds(p, name) && stmts_unique_safe(body, name))
+            }
+            StmtKind::While { cond, invariants, decreases, body } => {
+                expr_unique_safe(cond, name)
+                    && invariants.iter().all(|inv| expr_unique_safe(inv, name))
+                    && decreases.as_ref().is_none_or(|d| expr_unique_safe(d, name))
+                    && stmts_unique_safe(body, name)
+            }
+            StmtKind::Return(v) => v.as_ref().is_none_or(|x| expr_unique_safe(x, name)),
+            StmtKind::Assert(e) | StmtKind::Expr(e) => expr_unique_safe(e, name),
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
 }
