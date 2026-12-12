@@ -1,0 +1,86 @@
+//! Diagnostics: every message has a stable code, a position, and optionally
+//! a counterexample and a repair hint. Rendered as human text or JSON.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+pub struct Span {
+    pub line: u32,
+    pub col: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Diag {
+    pub code: &'static str,
+    pub severity: &'static str,
+    pub message: String,
+    pub file: String,
+    pub line: u32,
+    pub col: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counterexample: Option<Vec<(String, String)>>,
+}
+
+impl Diag {
+    pub fn error(code: &'static str, span: Span, message: impl Into<String>) -> Diag {
+        Diag {
+            code,
+            severity: "error",
+            message: message.into(),
+            file: String::new(),
+            line: span.line,
+            col: span.col,
+            hint: None,
+            counterexample: None,
+        }
+    }
+    pub fn with_hint(mut self, h: impl Into<String>) -> Diag {
+        self.hint = Some(h.into());
+        self
+    }
+    pub fn render(&self) -> String {
+        let mut s = format!(
+            "{}:{}:{}: {}[{}]: {}",
+            self.file, self.line, self.col, self.severity, self.code, self.message
+        );
+        if let Some(cex) = &self.counterexample {
+            if !cex.is_empty() {
+                let parts: Vec<String> = cex.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+                s.push_str(&format!("\n  counterexample: {}", parts.join(", ")));
+            }
+        }
+        if let Some(h) = &self.hint {
+            s.push_str(&format!("\n  hint: {h}"));
+        }
+        s
+    }
+}
+
+/// Explanations for `kei explain <code>`.
+pub fn explain(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "K0101" => "Unexpected character in source.",
+        "K0102" => "Integer literal does not fit in a 64-bit signed integer.",
+        "K0103" => "Unterminated string literal.",
+        "K0110" => "Syntax error: the parser expected a different token here.",
+        "K0201" => "Unknown name: the variable, function or type is not defined.",
+        "K0202" => "Type mismatch.",
+        "K0203" => "Assignment to an immutable binding. Declare it with `var` to allow mutation.",
+        "K0204" => "Wrong number of arguments in a call.",
+        "K0205" => "Duplicate definition.",
+        "K0206" => "Not all paths return a value. Every path of a function with a return type must end in `return`.",
+        "K0207" => "Specification-only construct (forall/exists/==>/result) used in executable code.",
+        "K0208" => "User function calls are not allowed inside specifications yet. Restate the property with arithmetic/logic.",
+        "K0209" => "Capability misuse: capability values (like Io) can only be received as parameters and passed on; they cannot be created or stored.",
+        "K0210" => "`while` loops must declare `decreases` so termination can be proved.",
+        "K0211" => "Invalid `main` signature. Use `fn main()` or `fn main(io: Io)`.",
+        "K0301" => "Verification failed: the SMT solver found a counterexample to a proof obligation.",
+        "K0302" => "Verification inconclusive: the SMT solver timed out or returned unknown. Strengthen invariants or split the function.",
+        "K0303" => "SMT solver not found. Install z3 or set KEI_Z3.",
+        "K0401" => "Property-based test failed: a generated input violated the contract of the compiled program.",
+        "K0501" => "C compiler failed.",
+        _ => return None,
+    })
+}

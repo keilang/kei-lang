@@ -1,0 +1,107 @@
+// Every function here is proved by the SMT solver: no overflow, no division
+// by zero, contracts hold. The binary is built with runtime checks erased.
+
+type Percent = Int where 0 <= self && self <= 100
+
+fn abs(x: Int) -> Int
+    requires x != -9223372036854775808
+    ensures result >= 0
+    ensures result == x || result == -x
+{
+    if x < 0 {
+        return -x
+    }
+    return x
+}
+
+fn max(a: Int, b: Int) -> Int
+    ensures result >= a && result >= b
+    ensures result == a || result == b
+{
+    if a >= b {
+        return a
+    }
+    return b
+}
+
+// Overflow-free midpoint for indices (the classic `(lo + hi) / 2` bug cannot compile).
+// Note: without `0 <= lo`, even `hi - lo` overflows; the verifier found that.
+fn midpoint(lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi
+    ensures lo <= result && result <= hi
+{
+    return lo + (hi - lo) / 2
+}
+
+fn clamp_percent(x: Int) -> Percent {
+    if x < 0 {
+        return 0
+    }
+    if x > 100 {
+        return 100
+    }
+    return x
+}
+
+fn percent_of(total: Int, p: Percent) -> Int
+    requires 0 <= total && total <= 1000000000000
+    ensures 0 <= result && result <= total
+{
+    return total * p / 100
+}
+
+// Sum of 0..n-1 with a loop invariant and a termination measure.
+fn triangle(n: Int) -> Int
+    requires 0 <= n && n <= 1000000
+    ensures result == n * (n - 1) / 2
+{
+    var i = 0
+    var s = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant s == i * (i - 1) / 2
+        decreases n - i
+    {
+        s = s + i
+        i = i + 1
+    }
+    return s
+}
+
+fn gcd(a: Int, b: Int) -> Int
+    requires a >= 0 && b >= 0
+    ensures result >= 0
+{
+    var x = a
+    var y = b
+    while y != 0
+        invariant x >= 0 && y >= 0
+        decreases y
+    {
+        let t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+// Properties are proved when possible and always property-tested.
+property abs_idempotent(x: Int)
+    requires x != -9223372036854775808
+{
+    assert abs(abs(x)) == abs(x)
+}
+
+property max_commutative(a: Int, b: Int) {
+    assert max(a, b) == max(b, a)
+}
+
+fn main(io: Io) {
+    println(io, abs(-42))
+    println(io, max(3, 7))
+    println(io, midpoint(9223372036854775800, 9223372036854775806))
+    println(io, clamp_percent(150))
+    println(io, percent_of(2000, 15))
+    println(io, triangle(100))
+    println(io, gcd(84, 36))
+}

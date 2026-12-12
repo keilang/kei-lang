@@ -1,0 +1,39 @@
+// Each function has a classic bug. `kei verify` finds a counterexample for each.
+
+fn abs(x: Int) -> Int
+    ensures result >= 0
+{
+    if x < 0 {
+        return -x          // overflows for MIN
+    }
+    return x
+}
+
+fn midpoint(lo: Int, hi: Int) -> Int
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+{
+    return (lo + hi) / 2   // overflows for large lo, hi
+}
+
+fn average(total: Int, count: Int) -> Int {
+    return total / count   // count may be zero
+}
+
+fn countdown(n: Int) -> Int
+    requires n >= 0
+    ensures result == 0
+{
+    var i = n
+    while i > 0
+        invariant i >= 0
+        decreases i
+    {
+        i = i - 2          // can skip past zero: invariant breaks
+    }
+    return i
+}
+
+fn main(io: Io) {
+    println(io, abs(-1))
+}

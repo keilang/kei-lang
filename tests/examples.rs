@@ -1,0 +1,119 @@
+//! End-to-end tests: run the `kei` binary on the example programs.
+//! Requires `z3` and a C compiler (`zig` or `cc`) on PATH.
+
+use std::process::Command;
+
+fn kei(args: &[&str]) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_kei"))
+        .args(args)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("run kei");
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+fn json(s: &str) -> serde_json::Value {
+    serde_json::from_str(s).unwrap_or_else(|e| panic!("bad json ({e}): {s}"))
+}
+
+#[test]
+fn hello_runs() {
+    let (code, out, _) = kei(&["run", "examples/hello.kei"]);
+    assert_eq!(code, 0);
+    assert_eq!(out, "hello, kei\n");
+}
+
+#[test]
+fn verified_example_proves_and_runs() {
+    let (code, out, err) = kei(&["verify", "examples/verified.kei", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = json(&out);
+    assert_eq!(v["ok"], true);
+    for f in v["functions"].as_array().unwrap() {
+        assert_eq!(f["status"], "proved", "{f}");
+    }
+    let (code, out, err) = kei(&["run", "examples/verified.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "42\n7\n9223372036854775803\n100\n300\n4950\n12\n");
+}
+
+#[test]
+fn bugs_are_found_by_the_prover_with_counterexamples() {
+    let (code, out, _) = kei(&["verify", "examples/bugs.kei", "--json"]);
+    assert_eq!(code, 1);
+    let v = json(&out);
+    let diags = v["diagnostics"].as_array().unwrap();
+    let find = |needle: &str| {
+        diags
+            .iter()
+            .find(|d| d["message"].as_str().unwrap().contains(needle))
+            .unwrap_or_else(|| panic!("no diagnostic containing {needle}: {out}"))
+            .clone()
+    };
+    let abs = find("in `abs`");
+    assert_eq!(abs["code"], "K0301");
+    assert_eq!(abs["counterexample"][0], serde_json::json!(["x", "-9223372036854775808"]));
+    let avg = find("in `average`: cannot prove division by zero");
+    assert_eq!(avg["counterexample"][1], serde_json::json!(["count", "0"]));
+    find("in `midpoint`: cannot prove integer overflow");
+    find("in `countdown`: cannot prove loop invariant preserved");
+}
+
+#[test]
+fn bugs_are_found_by_property_tests() {
+    let (code, out, _) = kei(&["test", "examples/bugs.kei", "--json"]);
+    assert_eq!(code, 1);
+    let v = json(&out);
+    let res = v["results"].as_array().unwrap();
+    let get = |name: &str| res.iter().find(|r| r["fn"] == name).unwrap().clone();
+    assert_eq!(get("abs")["status"], "fail");
+    assert_eq!(get("abs")["input"]["x"], serde_json::json!(i64::MIN));
+    assert_eq!(get("average")["status"], "fail");
+    assert_eq!(get("average")["input"]["count"], 0);
+    assert_eq!(get("countdown")["input"]["n"], 1);
+    assert_eq!(get("midpoint")["message"], "integer overflow");
+}
+
+#[test]
+fn verified_example_passes_property_tests() {
+    let (code, out, err) = kei(&["test", "examples/verified.kei", "-n", "300"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn build_refuses_unverified_code() {
+    let (code, _, err) = kei(&["build", "examples/bugs.kei", "-o", "target/bugs-should-not-exist"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("build refused"), "{err}");
+}
+
+#[test]
+fn certificate_distinguishes_proved_and_tested() {
+    let (code, out, err) = kei(&["cert", "examples/tested.kei"]);
+    assert_eq!(code, 0, "{err}");
+    let v = json(&out);
+    let lvl = |n: &str| v["functions"].as_array().unwrap().iter().find(|f| f["name"] == n).unwrap()["level"].clone();
+    assert_eq!(lvl("double"), "proved+tested");
+    assert_eq!(lvl("double_is_twice"), "tested");
+}
+
+fn ui(file: &str, code: &str) {
+    let (status, out, _) = kei(&["check", file, "--json"]);
+    assert_eq!(status, 1, "{file} should fail");
+    let v = json(&out);
+    let codes: Vec<String> = v["diagnostics"].as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap().to_string()).collect();
+    assert!(codes.iter().any(|c| c == code), "{file}: expected {code}, got {codes:?}");
+}
+
+#[test]
+fn ui_errors() {
+    ui("tests/ui/no_io.kei", "K0209");
+    ui("tests/ui/no_decreases.kei", "K0210");
+    ui("tests/ui/immutable.kei", "K0203");
+    ui("tests/ui/missing_return.kei", "K0206");
+    ui("tests/ui/spec_in_exec.kei", "K0207");
+}

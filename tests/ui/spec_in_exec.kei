@@ -1,0 +1,3 @@
+fn f(x: Int) -> Bool {
+    return forall i in 0..x: i >= 0
+}

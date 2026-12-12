@@ -1,0 +1,210 @@
+use crate::diag::{Diag, Span};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tok {
+    Ident(String),
+    Int(i64),
+    Str(String),
+    // keywords
+    Fn,
+    Let,
+    Var,
+    If,
+    Else,
+    While,
+    Return,
+    Requires,
+    Ensures,
+    Invariant,
+    Decreases,
+    Assert,
+    True,
+    False,
+    Forall,
+    Exists,
+    In,
+    Type,
+    Where,
+    Property,
+    // symbols
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    Comma,
+    Colon,
+    Arrow,
+    Assign,
+    EqEq,
+    NotEq,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Bang,
+    AndAnd,
+    OrOr,
+    Implies,
+    DotDot,
+    Eof,
+}
+
+#[derive(Debug, Clone)]
+pub struct Token {
+    pub tok: Tok,
+    pub span: Span,
+}
+
+pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
+    let chars: Vec<char> = src.chars().collect();
+    let mut i = 0;
+    let mut line = 1u32;
+    let mut col = 1u32;
+    let mut out = Vec::new();
+    macro_rules! adv {
+        () => {{
+            if chars[i] == '\n' {
+                line += 1;
+                col = 1;
+            } else {
+                col += 1;
+            }
+            i += 1;
+        }};
+    }
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() {
+            adv!();
+            continue;
+        }
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            while i < chars.len() && chars[i] != '\n' {
+                adv!();
+            }
+            continue;
+        }
+        let span = Span { line, col };
+        if c.is_ascii_alphabetic() || c == '_' {
+            let mut s = String::new();
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                s.push(chars[i]);
+                adv!();
+            }
+            let tok = match s.as_str() {
+                "fn" => Tok::Fn,
+                "let" => Tok::Let,
+                "var" => Tok::Var,
+                "if" => Tok::If,
+                "else" => Tok::Else,
+                "while" => Tok::While,
+                "return" => Tok::Return,
+                "requires" => Tok::Requires,
+                "ensures" => Tok::Ensures,
+                "invariant" => Tok::Invariant,
+                "decreases" => Tok::Decreases,
+                "assert" => Tok::Assert,
+                "true" => Tok::True,
+                "false" => Tok::False,
+                "forall" => Tok::Forall,
+                "exists" => Tok::Exists,
+                "in" => Tok::In,
+                "type" => Tok::Type,
+                "where" => Tok::Where,
+                "property" => Tok::Property,
+                _ => Tok::Ident(s),
+            };
+            out.push(Token { tok, span });
+            continue;
+        }
+        if c.is_ascii_digit() {
+            let mut s = String::new();
+            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '_') {
+                if chars[i] != '_' {
+                    s.push(chars[i]);
+                }
+                adv!();
+            }
+            // Allow 9223372036854775808 only as operand of unary minus: parse as i128 and check later.
+            let v: i128 = s.parse().map_err(|_| Diag::error("K0102", span, "integer literal too large"))?;
+            if v > i64::MAX as i128 + 1 {
+                return Err(Diag::error("K0102", span, "integer literal does not fit in Int (64-bit)"));
+            }
+            // Encode MIN magnitude specially: parser handles `-9223372036854775808`.
+            let v = if v == i64::MAX as i128 + 1 { i64::MIN } else { v as i64 };
+            out.push(Token { tok: Tok::Int(v), span });
+            continue;
+        }
+        if c == '"' {
+            adv!();
+            let mut s = String::new();
+            loop {
+                if i >= chars.len() {
+                    return Err(Diag::error("K0103", span, "unterminated string literal"));
+                }
+                let ch = chars[i];
+                if ch == '"' {
+                    adv!();
+                    break;
+                }
+                if ch == '\\' && i + 1 < chars.len() {
+                    adv!();
+                    let e = chars[i];
+                    s.push(match e {
+                        'n' => '\n',
+                        't' => '\t',
+                        '"' => '"',
+                        '\\' => '\\',
+                        other => other,
+                    });
+                    adv!();
+                    continue;
+                }
+                s.push(ch);
+                adv!();
+            }
+            out.push(Token { tok: Tok::Str(s), span });
+            continue;
+        }
+        let two = if i + 1 < chars.len() { Some(chars[i + 1]) } else { None };
+        let three = if i + 2 < chars.len() { Some(chars[i + 2]) } else { None };
+        let (tok, n) = match (c, two, three) {
+            ('=', Some('='), Some('>')) => (Tok::Implies, 3),
+            ('-', Some('>'), _) => (Tok::Arrow, 2),
+            ('=', Some('='), _) => (Tok::EqEq, 2),
+            ('!', Some('='), _) => (Tok::NotEq, 2),
+            ('<', Some('='), _) => (Tok::Le, 2),
+            ('>', Some('='), _) => (Tok::Ge, 2),
+            ('&', Some('&'), _) => (Tok::AndAnd, 2),
+            ('|', Some('|'), _) => (Tok::OrOr, 2),
+            ('.', Some('.'), _) => (Tok::DotDot, 2),
+            ('(', _, _) => (Tok::LParen, 1),
+            (')', _, _) => (Tok::RParen, 1),
+            ('{', _, _) => (Tok::LBrace, 1),
+            ('}', _, _) => (Tok::RBrace, 1),
+            (',', _, _) => (Tok::Comma, 1),
+            (':', _, _) => (Tok::Colon, 1),
+            ('=', _, _) => (Tok::Assign, 1),
+            ('<', _, _) => (Tok::Lt, 1),
+            ('>', _, _) => (Tok::Gt, 1),
+            ('+', _, _) => (Tok::Plus, 1),
+            ('-', _, _) => (Tok::Minus, 1),
+            ('*', _, _) => (Tok::Star, 1),
+            ('/', _, _) => (Tok::Slash, 1),
+            ('%', _, _) => (Tok::Percent, 1),
+            ('!', _, _) => (Tok::Bang, 1),
+            _ => return Err(Diag::error("K0101", span, format!("unexpected character '{c}'"))),
+        };
+        for _ in 0..n {
+            adv!();
+        }
+        out.push(Token { tok, span });
+    }
+    out.push(Token { tok: Tok::Eof, span: Span { line, col } });
+    Ok(out)
+}

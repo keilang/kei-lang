@@ -1,0 +1,4 @@
+// The only way to do I/O is to receive the `Io` capability from `main`.
+fn main(io: Io) {
+    println(io, "hello, kei")
+}

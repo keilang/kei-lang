@@ -1,0 +1,20 @@
+// `double`'s contract is deliberately weak, so the property below cannot be
+// proved from the contract alone. It still passes property-based testing,
+// so the certificate records it as `tested` rather than `proved`.
+
+fn double(x: Int) -> Int
+    requires -1000000 <= x && x <= 1000000
+    ensures result - x == x || result >= 0
+{
+    return x + x
+}
+
+property double_is_twice(x: Int)
+    requires -1000000 <= x && x <= 1000000
+{
+    assert double(x) == 2 * x
+}
+
+fn main(io: Io) {
+    println(io, double(21))
+}

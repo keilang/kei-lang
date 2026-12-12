@@ -1,0 +1,7 @@
+fn f(n: Int) -> Int requires n >= 0 {
+    var i = n
+    while i > 0 {
+        i = i - 1
+    }
+    return i
+}
