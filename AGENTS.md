@@ -11,9 +11,10 @@ Kei proves your code correct with an SMT solver. You write the contract (what th
 5. Run `kei verify <path> --strict --json` (or set `KEI_STRICT=1`). Every failed obligation carries a **counterexample** (concrete values of arguments and local variables). Read it, find the failing input, and fix the code—or strengthen a loop invariant.
 6. Run `kei test <path> --strict --json` to execute property-based tests generated from the contracts against the compiled binary.
 7. Run `kei build <path> --strict` (succeeds only when every function is proved).
-8. Before handing work back, generate a new certificate and compare it with the baseline: `kei cert <path> > new.json` and `kei cert --diff old.json new.json`.
+8. Run `kei fmt <path>` so the code is in the one standard layout (only white space changes; CI runs `kei fmt --check .`).
+9. Before handing work back, generate a new certificate and compare it with the baseline: `kei cert <path> > new.json` and `kei cert --diff old.json new.json`.
 
-When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain` instead. Every MCP tool runs in strict mode (`--strict`) with `--json` output, and paths must stay inside the server's startup directory.
+When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt` and `kei_explain` instead. Every MCP tool runs in strict mode (`--strict`) with `--json` output, and paths must stay inside the server's startup directory.
 
 ## Rules that prevent accidents
 

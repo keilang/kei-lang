@@ -494,26 +494,40 @@ pub struct FrontDiag {
 }
 
 pub fn diags(src: &str) -> R<Vec<FrontDiag>> {
+    tokenize(src)?.iter().map(diag).collect()
+}
+
+fn diag(x: &Sx) -> R<FrontDiag> {
     let s = |x: &Sx| match x {
         Sx::Str(s) => Ok(s.clone()),
         o => Err(format!("expected a string, found {o:?}")),
     };
     let n = |x: &Sx| -> R<u32> { atom(x)?.parse().map_err(|_| "bad number".to_string()) };
-    tokenize(src)?
-        .iter()
-        .map(|x| {
-            let (h, r) = form(x)?;
-            if h != "diag" {
-                return Err(format!("expected `diag`, found `{h}`"));
-            }
-            Ok(FrontDiag {
-                code: atom(get(r, 0)?)?.into(),
-                line: n(get(r, 1)?)?,
-                col: n(get(r, 2)?)?,
-                file: s(get(r, 3)?)?,
-                msg: s(get(r, 4)?)?,
-                hint: s(get(r, 5)?)?,
-            })
-        })
-        .collect()
+    let (h, r) = form(x)?;
+    if h != "diag" {
+        return Err(format!("expected `diag`, found `{h}`"));
+    }
+    Ok(FrontDiag {
+        code: atom(get(r, 0)?)?.into(),
+        line: n(get(r, 1)?)?,
+        col: n(get(r, 2)?)?,
+        file: s(get(r, 3)?)?,
+        msg: s(get(r, 4)?)?,
+        hint: s(get(r, 5)?)?,
+    })
+}
+
+/// The report of `keifront --fmt`: the files whose layout changes
+/// (`(changed "file")`) and the diagnostics.
+pub fn fmt_report(src: &str) -> R<(Vec<String>, Vec<FrontDiag>)> {
+    let mut changed = vec![];
+    let mut ds = vec![];
+    for x in tokenize(src)? {
+        match form(&x)? {
+            ("changed", [Sx::Str(s)]) => changed.push(s.clone()),
+            ("diag", _) => ds.push(diag(&x)?),
+            (h, _) => return Err(format!("unexpected `{h}` in the formatter's report")),
+        }
+    }
+    Ok((changed, ds))
 }

@@ -72,6 +72,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0102" => "Integer literal does not fit in a 64-bit signed integer.",
         "K0103" => "Unterminated string literal.",
         "K0110" => "Syntax error: the parser expected a different token here.",
+        "K0120" => "`kei fmt` could not format the file: it could not be read or written, or (an internal error) the new layout would have changed its tokens. The file is left as it is.",
         "K0201" => "Unknown name: the variable, function or type is not defined.",
         "K0202" => "Type mismatch.",
         "K0203" => "Assignment to an immutable binding. Declare it with `var` to allow mutation.",

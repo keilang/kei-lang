@@ -1,5 +1,5 @@
 // Functions: parameters, main, contracts, recursion, extern.
-property p1(io: Io, inout x: Int) { }
+property p1(io: Io, inout x: Int) {}
 spec fn s1(io: Io) -> Bool { return true }
 fn d(x: Int, x: Bool) -> Int { return 1 }
 fn r(n: Int) -> Int requires n >= 0 { if n == 0 { return 0 } return q(n - 1) }
@@ -7,14 +7,14 @@ fn q(n: Int) -> Int requires n >= 0 { return r(n) }
 fn ok(n: Int) -> Int requires n >= 0 decreases n { if n == 0 { return 0 } return ok(n - 1) }
 fn bad_dec(n: Int) -> Int decreases true { return 0 }
 fn bad_req(n: Int) -> Int requires n ensures result + 1 { return n }
-fn no_ret(n: Int) -> Int { if n > 0 { return 1 } else { } }
+fn no_ret(n: Int) -> Int { if n > 0 { return 1 } else {} }
 fn match_ret(o: O) -> Int { match o { A => { return 1 } B(x) => { return x } } }
-fn match_noret(o: O) -> Int { match o { A => { return 1 } B(x) => { } } }
+fn match_noret(o: O) -> Int { match o { A => { return 1 } B(x) => {} } }
 enum O { A, B(Int) }
 fn res() -> Int { let x = result return 1 }
 fn sf(x: Int) -> Bool { return self }
 fn old_bad(inout x: Int, y: Int) ensures old(y) == 1 ensures old(x) >= 0 { x = old(x) }
 fn io_ret(io: Io) -> Io { return io }
-fn unit_param(u: [Io]) { }
-fn main(io: Io, x: Int) requires true { }
+fn unit_param(u: [Io]) {}
+fn main(io: Io, x: Int) requires true {}
 extern fn ext(io: Io)

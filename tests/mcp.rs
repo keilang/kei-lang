@@ -47,7 +47,7 @@ fn mcp_handshake_tools_and_verify() {
     assert!(r[0]["result"]["capabilities"]["tools"].is_object());
 
     let names: Vec<&str> = r[1]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    for n in ["kei_check", "kei_verify", "kei_test", "kei_cert", "kei_build", "kei_explain"] {
+    for n in ["kei_check", "kei_verify", "kei_test", "kei_cert", "kei_build", "kei_fmt", "kei_explain"] {
         assert!(names.contains(&n), "{names:?}");
     }
 
@@ -82,4 +82,16 @@ fn mcp_refuses_paths_outside_the_directory_and_unsafe_arguments() {
     let build = tools[0]["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "kei_build").unwrap().clone();
     let props = build["inputSchema"]["properties"].as_object().unwrap();
     assert!(!props.contains_key("no_verify") && !props.contains_key("allow_tested"), "{build}");
+}
+
+#[test]
+fn mcp_fmt_checks_without_changing_files() {
+    let r = session(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}}),
+        call(2, "kei_fmt", json!({"path": "examples/...", "check": true})),
+    ]);
+    let res = &r[1]["result"];
+    assert_eq!(res["isError"], false, "{res}");
+    assert_eq!(res["structuredContent"]["unformatted"], json!([]));
+    assert!(res["structuredContent"]["files"].as_u64().unwrap() > 5, "{res}");
 }

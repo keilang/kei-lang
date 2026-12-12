@@ -9,7 +9,15 @@
 // with status 1:
 //
 //   (diag CODE LINE COL "file" "message" "hint")
+//
+//   keifront --fmt (check|write|stdout) FILE...
+//
+// formats files (package compiler/fmt). check and write print
+// `(changed "file")` for each file whose layout differs (write also rewrites
+// it); stdout prints the formatted text of one file. Files that do not
+// parse are reported as diagnostics and exit with status 1.
 import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/fmt"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
 import "github.com/kunihiko-t/kei-lang/compiler/mono"
@@ -30,8 +38,72 @@ fn print_all(io: Io, ds: [load.Diag]) {
     os.print(io, o)
 }
 
+fn diag_line(code: Str, line: Int, col: Int, file: Str, msg: Str) -> Str {
+    return "(diag " + code + " " + to_str(line) + " " + to_str(col) + " " + parse.quote(file) + " " + parse.quote(msg) + " \"\")\n"
+}
+
+// Format one file; returns false on error.
+fn fmt_file(io: Io, mode: Str, path: Str) -> Bool {
+    match os.read_file(io, path) {
+        os.Content(src) => {
+            if len(src) > 4611686018427387904 {
+                os.print(io, diag_line("K0120", 1, 1, path, "file too large"))
+                return false
+            }
+            match fmt.format(src) {
+                fmt.Formatted(out) => {
+                    if mode == "stdout" {
+                        os.print(io, out)
+                    } else if out != src {
+                        if mode == "write" && !os.write_file(io, path, out) {
+                            os.print(io, diag_line("K0120", 1, 1, path, "cannot write the file"))
+                            return false
+                        }
+                        os.print(io, "(changed " + parse.quote(path) + ")\n")
+                    }
+                    return true
+                }
+                fmt.FmtError(code, line, col, msg) => {
+                    os.print(io, diag_line(code, line, col, path, msg))
+                    return false
+                }
+            }
+        }
+        os.ReadError(msg) => {
+            os.print(io, diag_line("K0120", 1, 1, path, "cannot read the file: " + msg))
+            return false
+        }
+    }
+}
+
+fn fmt_main(io: Io, argv: [Str]) {
+    if len(argv) < 3 || !(argv[1] == "check" || argv[1] == "write" || argv[1] == "stdout") || (argv[1] == "stdout" && len(argv) != 3) {
+        os.eprint(io, "usage: keifront --fmt (check|write|stdout) FILE...\n")
+        os.exit(io, 2)
+        return
+    }
+    var ok = true
+    var i = 2
+    while i < len(argv)
+        invariant 2 <= i
+        decreases len(argv) - i
+    {
+        if !fmt_file(io, argv[1], argv[i]) {
+            ok = false
+        }
+        i = i + 1
+    }
+    if !ok {
+        os.exit(io, 1)
+    }
+}
+
 fn main(io: Io) {
     let argv = os.args(io)
+    if len(argv) > 0 && argv[0] == "--fmt" {
+        fmt_main(io, argv)
+        return
+    }
     if len(argv) == 0 || len(argv) > 1000000 {
         os.eprint(io, "usage: keifront [--resolved] [--dep MODULE DIR]... PATH\n")
         os.exit(io, 2)

@@ -11,7 +11,7 @@ fn kei(args: &[&str]) -> std::process::Output {
 /// Test programs for language features added after the Rust front end was
 /// frozen (ADR 0001): only the Kei front end accepts them, so they are not
 /// compared with the Rust parser, loader or code generator.
-const POST_STAGE0: &[&str] = &["tests/generics", "tests/try", "std/core"];
+const POST_STAGE0: &[&str] = &["tests/generics", "tests/try", "tests/fmt", "std/core"];
 
 fn kei_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {

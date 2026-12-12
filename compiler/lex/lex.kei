@@ -61,7 +61,7 @@ spec fn last_before(ts: [Token], p: Pos) -> Bool {
     return len(ts) == 0 || before(ts[len(ts) - 1].line, ts[len(ts) - 1].col, p.line, p.col)
 }
 
-fn at(s: Str, i: Int) -> Int
+pub fn at(s: Str, i: Int) -> Int
     ensures -1 <= result && result <= 255
     ensures (0 <= i && i < len(s)) == (result >= 0)
 {
@@ -88,15 +88,15 @@ fn adv(s: Str, p: Pos) -> Pos
     return Pos { i: p.i + 1, line: p.line, col: p.col + 1 }
 }
 
-fn is_alpha(c: Int) -> Bool {
+pub fn is_alpha(c: Int) -> Bool {
     return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || c == '_'
 }
 
-fn is_digit(c: Int) -> Bool {
+pub fn is_digit(c: Int) -> Bool {
     return '0' <= c && c <= '9'
 }
 
-fn is_keyword(w: Str) -> Bool {
+pub fn is_keyword(w: Str) -> Bool {
     let kws = ["fn", "let", "var", "if", "else", "while", "return", "requires", "ensures", "invariant", "decreases", "assert",
         "true", "false", "forall", "exists", "in", "type", "where", "property", "struct", "enum", "match", "spec", "is",
         "pub", "import", "extern", "inout"]
@@ -114,7 +114,7 @@ fn is_keyword(w: Str) -> Bool {
 }
 
 // Length in bytes of the symbol starting at i (0 if none).
-fn symbol_len(s: Str, i: Int) -> Int
+pub fn symbol_len(s: Str, i: Int) -> Int
     requires small(s) && 0 <= i && i <= len(s)
     ensures 0 <= result && result <= 3
     ensures result == 0 || i + result <= len(s)

@@ -1,7 +1,7 @@
 //! `kei mcp`: a Model Context Protocol server over stdio.
 //!
 //! AI agents call the compiler through tools (`kei_check`, `kei_verify`,
-//! `kei_test`, `kei_cert`, `kei_build`, `kei_explain`) and read the language
+//! `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_explain`) and read the language
 //! documents as resources. Each tool runs this same executable as a child
 //! process with `--json`, so a tool gives exactly the answer the command line
 //! gives, and a crash in one call cannot take the server down.
@@ -156,6 +156,15 @@ fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": false, "destructiveHint": false}
         }),
         json!({
+            "name": "kei_fmt",
+            "description": "Lay out Kei source in the one standard style (only white space changes; comments are kept). A directory is formatted recursively. Returns {formatted|unformatted, files, diagnostics}; source that does not parse is reported and left untouched.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": path_schema(),
+                "check": {"type": "boolean", "description": "Only list the files that need formatting; change nothing (default false)."}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true}
+        }),
+        json!({
             "name": "kei_explain",
             "description": "Explain a diagnostic code such as K0301, with typical fixes.",
             "inputSchema": {"type": "object", "properties": {"code": {"type": "string", "pattern": "^K[0-9]{4}$"}}, "required": ["code"]},
@@ -209,6 +218,13 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
             let mut v = vec!["build".into(), path()?, "--json".into(), "--strict".into()];
             if let Some(o) = args["output"].as_str() {
                 v.extend(["-o".into(), inside(root, o)?]);
+            }
+            v
+        }
+        "kei_fmt" => {
+            let mut v = vec!["fmt".into(), path()?, "--json".into()];
+            if args["check"].as_bool().unwrap_or(false) {
+                v.push("--check".into());
             }
             v
         }

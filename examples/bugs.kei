@@ -4,7 +4,7 @@ fn abs(x: Int) -> Int
     ensures result >= 0
 {
     if x < 0 {
-        return -x          // overflows for MIN
+        return -x // overflows for MIN
     }
     return x
 }
@@ -13,11 +13,11 @@ fn midpoint(lo: Int, hi: Int) -> Int
     requires lo <= hi
     ensures lo <= result && result <= hi
 {
-    return (lo + hi) / 2   // overflows for large lo, hi
+    return (lo + hi) / 2 // overflows for large lo, hi
 }
 
 fn average(total: Int, count: Int) -> Int {
-    return total / count   // count may be zero
+    return total / count // count may be zero
 }
 
 fn countdown(n: Int) -> Int
@@ -29,7 +29,7 @@ fn countdown(n: Int) -> Int
         invariant i >= 0
         decreases i
     {
-        i = i - 2          // can skip past zero: invariant breaks
+        i = i - 2 // can skip past zero: invariant breaks
     }
     return i
 }

@@ -8,6 +8,7 @@ mod astdump;
 mod astparse;
 mod codegen;
 mod diag;
+mod fmt;
 mod front;
 mod lexer;
 mod loader;
@@ -44,9 +45,11 @@ build and check:
   kei cert   [path]                           verification certificate (proof + tests) as JSON
   kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;
                                               fails when a level drops or a new escape appears
+  kei fmt    [PATH...] [--check] [--json]     lay out source files in the one Kei style
+                                              (--check lists files that need it; --stdout FILE prints)
   kei explain <CODE>                          explain a diagnostic code
   kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
-                                              test, cert, build, explain; paths stay inside the cwd)
+                                              test, cert, build, fmt, explain; paths stay inside the cwd)
 
 modules and packages:
   kei new <dir>                               create a new module with a hello-world program
@@ -231,6 +234,7 @@ fn main() {
             return;
         }
         "mcp" => exit(mcp::serve()),
+        "fmt" => exit(fmt::cmd(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
