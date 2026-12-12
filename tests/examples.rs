@@ -320,6 +320,15 @@ fn http_parser_properties_hold() {
 }
 
 #[test]
+fn encoding_properties_hold() {
+    let (code, out, err) = kei(&["test", "tests/encoding/props.kei", "-n", "300"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+    let (code, out, err) = kei(&["verify", "std/encoding/encoding.kei"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
 fn webserver_example_is_fully_verified() {
     let (code, out, err) = kei(&["verify", "examples/webserver", "--json"]);
     assert_eq!(code, 0, "{out}{err}");
