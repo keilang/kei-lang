@@ -143,28 +143,37 @@ fn int_lit(v: i64) -> String {
 }
 
 /// Precomputed read-only index over `Program`, shared across all verification workers.
-struct ProgCtx<'a> {
-    prog: &'a Program,
-    fns: HashMap<&'a str, &'a FnDecl>,
-    types: HashMap<&'a str, &'a TypeAlias>,
-    structs: HashMap<&'a str, &'a StructDecl>,
-    enums: HashMap<&'a str, &'a EnumDecl>,
-    variants: HashMap<&'a str, (&'a EnumDecl, usize)>,
-    groups: HashMap<String, usize>,
+pub(crate) struct ProgCtx<'a> {
+    pub(crate) prog: &'a Program,
+    pub(crate) fns: HashMap<&'a str, &'a FnDecl>,
+    pub(crate) types: HashMap<&'a str, &'a TypeAlias>,
+    pub(crate) structs: HashMap<&'a str, &'a StructDecl>,
+    pub(crate) enums: HashMap<&'a str, &'a EnumDecl>,
+    pub(crate) variants: HashMap<&'a str, (&'a EnumDecl, usize)>,
+    pub(crate) groups: HashMap<String, usize>,
     refines_cache: HashMap<&'a str, bool>,
-    datatypes_full: String,
+    datatypes_full: std::sync::OnceLock<String>,
 }
 
 impl<'a> ProgCtx<'a> {
-    fn new(prog: &'a Program) -> Self {
+    pub(crate) fn new(prog: &'a Program) -> Self {
         let fns = crate::ast::index_by_name(&prog.fns, |f| f.name.as_str());
         let types = crate::ast::index_by_name(&prog.types, |t| t.name.as_str());
         let structs = crate::ast::index_by_name(&prog.structs, |s| s.name.as_str());
         let enums = crate::ast::index_by_name(&prog.enums, |e| e.name.as_str());
         let variants = crate::ast::index_variants(&prog.enums);
         let groups = crate::ast::recursion_groups(prog);
-        let datatypes_full = datatypes_all(prog);
-        let mut ctx = ProgCtx { prog, fns, types, structs, enums, variants, groups, refines_cache: HashMap::new(), datatypes_full };
+        let mut ctx = ProgCtx {
+            prog,
+            fns,
+            types,
+            structs,
+            enums,
+            variants,
+            groups,
+            refines_cache: HashMap::new(),
+            datatypes_full: std::sync::OnceLock::new(),
+        };
         let mut rc = HashMap::new();
         for t in &prog.types {
             rc.insert(t.name.as_str(), true);
@@ -177,6 +186,10 @@ impl<'a> ProgCtx<'a> {
         }
         ctx.refines_cache = rc;
         ctx
+    }
+
+    fn datatypes_full(&self) -> &str {
+        self.datatypes_full.get_or_init(|| datatypes_all(self.prog))
     }
 
     fn base(&self, t: &TypeRef) -> TypeRef {
@@ -2319,6 +2332,19 @@ fn prune_vc(g: &Gen, vc: &Vc, goal: &str) -> (Vec<FactId>, Vec<u32>) {
 }
 
 pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
+    verify_with(prog, timeout_ms, true)
+}
+
+/// Like [`verify`], but never reads or writes the verification cache: every
+/// function is proved by Z3 in this run. `kei cert` uses this so a certificate
+/// never rests on files outside the build.
+pub fn verify_fresh(prog: &Program, timeout_ms: u64) -> Outcome {
+    verify_with(prog, timeout_ms, false)
+}
+
+fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
+    let t_start = std::time::Instant::now();
+    let trace = std::env::var("KEI_TRACE").is_ok();
     let ctx = ProgCtx::new(prog);
     // Functions are independent: prove them on all cores, report in order.
     // KEI_ONLY=a,b proves only the functions whose names end with one of these (a development aid)
@@ -2329,29 +2355,64 @@ pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
         .filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern))
         .filter(|f| only.is_empty() || only.iter().any(|o| f.name == *o || f.name.ends_with(&format!(".{o}"))))
         .collect();
-    // LPT order: schedule heaviest functions first to avoid tail latency on multicore.
-    let mut order: Vec<usize> = (0..fns.len()).collect();
-    order.sort_by(|&a, &b| fn_weight(fns[b]).cmp(&fn_weight(fns[a])).then_with(|| a.cmp(&b)));
 
-    let next = std::sync::atomic::AtomicUsize::new(0);
+    // Consult the verification cache only when caching is enabled and Z3 is
+    // actually runnable (so a missing solver still reports K0303).
+    let cache_info = if fns.is_empty() || !use_cache { None } else { crate::vcache::cache_dir().zip(crate::vcache::z3_version()) };
+
     let results: Vec<std::sync::Mutex<Option<OneResult>>> = fns.iter().map(|_| std::sync::Mutex::new(None)).collect();
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(fns.len().max(1));
-    std::thread::scope(|sc| {
-        for _ in 0..workers {
-            sc.spawn(|| {
-                let mut z3: Option<Z3Worker> = None;
-                loop {
-                    let pos = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if pos >= order.len() {
-                        break;
-                    }
-                    let i = order[pos];
-                    let r = verify_one(&ctx, fns[i], timeout_ms, &mut z3);
-                    *results[i].lock().unwrap() = Some(r);
-                }
-            });
+    let mut todo: Vec<(usize, Option<String>)> = Vec::with_capacity(fns.len());
+    let mut cache_hits = 0usize;
+    for (i, f) in fns.iter().enumerate() {
+        let kind = if f.kind == FnKind::Property { "property" } else { "function" };
+        if let Some((ref dir, ref z3_ver)) = cache_info {
+            let key = crate::vcache::fn_cache_key(&ctx, f, z3_ver, timeout_ms);
+            if let Some(obligations) = crate::vcache::lookup(dir, &key, kind) {
+                cache_hits += 1;
+                *results[i].lock().unwrap() = Some(Ok((
+                    FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations, proved: obligations },
+                    Vec::new(),
+                )));
+                continue;
+            }
+            todo.push((i, Some(key)));
+        } else {
+            todo.push((i, None));
         }
-    });
+    }
+
+    if !todo.is_empty() {
+        // LPT order: schedule heaviest functions first to avoid tail latency on multicore.
+        todo.sort_by(|&(a, _), &(b, _)| fn_weight(fns[b]).cmp(&fn_weight(fns[a])).then_with(|| a.cmp(&b)));
+
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(todo.len());
+        let cache_dir = cache_info.as_ref().map(|(d, _)| d.as_path());
+        std::thread::scope(|sc| {
+            for _ in 0..workers {
+                sc.spawn(|| {
+                    let mut z3: Option<Z3Worker> = None;
+                    loop {
+                        let pos = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if pos >= todo.len() {
+                            break;
+                        }
+                        let (i, ref key) = todo[pos];
+                        let r = verify_one(&ctx, fns[i], timeout_ms, &mut z3);
+                        if let (Some(dir), Some(k), Ok((ref rep, ref ds))) = (cache_dir, key.as_deref(), &r) {
+                            if rep.status == Status::Proved && ds.is_empty() {
+                                crate::vcache::store(dir, k, rep.kind, rep.obligations);
+                            }
+                        }
+                        *results[i].lock().unwrap() = Some(r);
+                    }
+                });
+            }
+        });
+    }
+    if trace {
+        eprintln!("trace verify: {}/{} cached, {} solved in {:?}", cache_hits, fns.len(), todo.len(), t_start.elapsed());
+    }
     let mut reports = Vec::new();
     let mut diags = Vec::new();
     let mut solver_error = false;
@@ -2651,7 +2712,7 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
         base_hdr.push_str("(reset)\n");
         base_hdr.push_str("(set-option :produce-models true)\n");
         let _ = writeln!(base_hdr, "(set-option :timeout {timeout_ms})");
-        base_hdr.push_str(&ctx.datatypes_full);
+        base_hdr.push_str(ctx.datatypes_full());
         base_hdr.push_str(PRELUDE);
         base_hdr.push_str(STR_PRELUDE);
         for (_, name, so, _) in &g.decls {
@@ -2822,7 +2883,7 @@ pub fn smt_seeds(prog: &Program, f: &FnDecl, targets: &[Vec<i64>]) -> Vec<Vec<i6
     let mut script = String::new();
     script.push_str("(set-option :produce-models true)\n");
     script.push_str("(set-option :timeout 1500)\n");
-    script.push_str(&ctx.datatypes_full);
+    script.push_str(ctx.datatypes_full());
     script.push_str(PRELUDE);
     script.push_str(STR_PRELUDE);
     for (_, n, so, _) in &g.decls {

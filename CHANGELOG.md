@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### 追加
+- 増分検証キャッシュ（ロードマップ V2）: 証明できた関数の結果を `$KEI_HOME/cache/verify/` に保存して再利用する。キーは関数の本体・契約・依存する契約と型・タイムアウト・Z3 のバージョン・`kei` 実行ファイルのハッシュで、どれかが変われば再検証する。失敗した関数は保存しないので、反例と診断は常に新しい。`kei cert` はキャッシュを使わない。`KEI_NO_CACHE=1` で無効化できる。無変更の `kei verify compiler/...` は 24 秒から 0.7 秒に
+- 生成バイナリの縮小: 使われない関数とランタイム（OS・ネットワーク部分）を C に出さず、未使用セクションをリンカで除去し、アンウィンド表を省く。ベンチのバイナリが 64〜70% 小さくなった（例: `sieve` 29.7 KB → 8.8 KB）
+- 生成 C が前回と同じなら同じパスで C コンパイラに渡し、`zig cc` のキャッシュを効かせる（`$KEI_HOME/cache/cc/`）
+- `KEI_TRACE=1` で `kei build` の段階ごとの時間（読み込み・検証・C 生成・C コンパイル）と、検証キャッシュのヒット数を表示
 - Web サーバーの高速化: リクエストヘッダを 1 パスで解析してメタ情報も同時に取り出し、サーバーループの状態をその場で更新するようにした。また、ランタイムのバッファプールを 32〜4096 バイトの 2 の冪サイズに拡張（1 ワーカーで req/s +24〜28%、p50 レイテンシ -28〜-32%、Neon による macOS での計測）
 - `std/strings`（`index`・`split`・`cut`・`join`・`trim_space`・`fields`・`replace_all`・`to_lower`・`equal_fold` など）、`std/strconv`（厳格な `parse_int`・`parse_bool`、`format_int`、制御文字を必ずエスケープする `quote`、`unquote`）、`std/fmt`（`pad_left`・`zero_pad`・`columns`）。全関数を証明済みで、往復性は PBT で確認
 - `Option<T>` と `Result<T, E>`（`std/core`）: 型とバリアント（`Some`・`None`・`Ok`・`Err`）は import なしで使える。`e?` で `Err`/`None` を早期 return でき（`let`・代入・`return` の値全体と呼び出し文に限る）、コンパイラが `match` に展開する（ADR 0008）。診断 K0225（`?` の誤用）を追加
