@@ -70,7 +70,19 @@ fn frame() -> Frame {
 
 // ---- names
 
-fn hex_digit(d: Int) -> Str {
+// A byte that may appear in a C identifier.
+spec fn ident_byte(c: Int) -> Bool {
+    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '_'
+}
+
+// Every byte of s may appear in a C identifier.
+pub spec fn c_safe(s: Str) -> Bool {
+    return forall i in 0..len(s): ident_byte(s[i])
+}
+
+fn hex_digit(d: Int) -> Str
+    ensures len(result) == 1 && c_safe(result)
+{
     if 0 <= d && d < 10 {
         return from_byte('0' + d)
     }
@@ -81,14 +93,16 @@ fn hex_digit(d: Int) -> Str {
 }
 
 // The hex digits of a non-negative number, without leading zeros.
-fn hex(v: Int) -> Str {
+fn hex(v: Int) -> Str
+    ensures c_safe(result)
+{
     if v <= 0 {
         return "0"
     }
     var o = ""
     var x = v
     while x > 0
-        invariant x >= 0
+        invariant x >= 0 && c_safe(o)
         decreases x
     {
         o = hex_digit(x % 16) + o
@@ -99,11 +113,13 @@ fn hex(v: Int) -> Str {
 
 // A (possibly package-qualified) name as a C identifier fragment, like
 // names::c_ident: other characters become `_x<hex code point>_`.
-pub fn c_ident(s: Str) -> Str {
+pub fn c_ident(s: Str) -> Str
+    ensures c_safe(result)
+{
     var o = ""
     var i = 0
     while i < len(s)
-        invariant 0 <= i && i <= len(s)
+        invariant 0 <= i && i <= len(s) && c_safe(o)
         decreases len(s) - i
     {
         let b = s[i]
