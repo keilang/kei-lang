@@ -1,0 +1,8 @@
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+fn walk(t: Tree) -> Int decreases t {
+    match t {
+        Leaf => { return 0 }
+        Node(l, v, r) => { return walk(Node(l, v, r)) }
+    }
+}
+fn main() {}

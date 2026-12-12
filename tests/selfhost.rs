@@ -12,7 +12,7 @@ fn kei(args: &[&str]) -> std::process::Output {
 /// frozen (ADR 0001): only the Kei front end accepts them, so they are not
 /// compared with the Rust parser, loader or code generator.
 const POST_STAGE0: &[&str] =
-    &["tests/generics", "tests/try", "tests/strings", "tests/fmt", "std/core", "std/strings", "std/strconv", "std/fmt"];
+    &["tests/generics", "tests/try", "tests/strings", "tests/fmt", "tests/recursive", "std/core", "std/strings", "std/strconv", "std/fmt"];
 
 fn kei_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {

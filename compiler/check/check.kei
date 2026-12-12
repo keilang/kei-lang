@@ -1394,7 +1394,9 @@ fn check_generics(inout c: Ck) {
 // A value of type t can be built from types already known to have values.
 // Arrays count only if their element type has values (the verifier's
 // datatypes need it); unknown names (type parameters) count.
-fn inhabited(g: Prog, have: [Str], t0: Str) -> Bool {
+fn inhabited(g: Prog, have: [Str], t0: Str, fuel: Int) -> Bool
+    decreases fuel
+{
     var t = t0
     while is_array(t)
         decreases len(t)
@@ -1408,7 +1410,51 @@ fn inhabited(g: Prog, have: [Str], t0: Str) -> Bool {
     if find_struct(g, h) < 0 && find_enum(g, h) < 0 {
         return true
     }
-    return contains(have, h)
+    if !mono.has_args(t) {
+        return contains(have, h)
+    }
+    // A generic instance: look at its fields with the type arguments filled in.
+    if fuel <= 0 {
+        return true
+    }
+    if find_struct(g, h) >= 0 {
+        let fs = struct_inst(g, t).fields
+        var i = 0
+        while i < len(fs)
+            invariant 0 <= i && i <= len(fs)
+            decreases len(fs) - i
+        {
+            if !inhabited(g, have, fs[i].ty, fuel - 1) {
+                return false
+            }
+            i = i + 1
+        }
+        return true
+    }
+    let vs = enum_inst(g, t).variants
+    var j = 0
+    while j < len(vs)
+        invariant 0 <= j && j <= len(vs)
+        decreases len(vs) - j
+    {
+        let fs = vs[j].fields
+        var ok = true
+        var k = 0
+        while k < len(fs)
+            invariant 0 <= k && k <= len(fs)
+            decreases len(fs) - k
+        {
+            if !inhabited(g, have, fs[k], fuel - 1) {
+                ok = false
+            }
+            k = k + 1
+        }
+        if ok {
+            return true
+        }
+        j = j + 1
+    }
+    return false
 }
 
 fn all_inhabited(g: Prog, have: [Str], ts: [Str]) -> Bool {
@@ -1417,7 +1463,7 @@ fn all_inhabited(g: Prog, have: [Str], ts: [Str]) -> Bool {
         invariant 0 <= i && i <= len(ts)
         decreases len(ts) - i
     {
-        if !inhabited(g, have, ts[i]) {
+        if !inhabited(g, have, ts[i], 16) {
             return false
         }
         i = i + 1

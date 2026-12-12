@@ -190,7 +190,8 @@ impl<'a> ProgCtx<'a> {
         let groups = crate::ast::recursion_groups(prog);
         let datatypes_full = datatypes_all(prog);
         let rec_types = recursive_types(prog);
-        let rec_specs = prog.fns.iter().filter(|f| f.kind == FnKind::Spec && groups.contains_key(&f.name)).map(|f| f.name.clone()).collect();
+        let rec_specs =
+            prog.fns.iter().filter(|f| f.kind == FnKind::Spec && groups.contains_key(&f.name)).map(|f| f.name.clone()).collect();
         let mut ctx = ProgCtx {
             prog,
             fns,

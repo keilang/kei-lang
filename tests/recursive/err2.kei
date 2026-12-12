@@ -1,0 +1,5 @@
+enum List { Nil, Cons(Int, List) }
+spec fn len_of(l: List) -> Int {
+    return match l { Nil => 0, Cons(x, r) => 1 + len_of(r) }
+}
+fn main() {}
