@@ -1,0 +1,29 @@
+// User names that once collided with C runtime helpers (k_add, k_neg, k_old_x).
+fn add(a: Int, b: Int) -> Int
+    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000
+{
+    return a + b
+}
+
+fn neg(a: Int) -> Int
+    requires 0 <= a && a <= 1000
+{
+    return -a
+}
+
+fn old_x(x: Int) -> Int {
+    return x
+}
+
+fn bump(inout x: Int)
+    requires 0 <= x && x <= 1000
+    ensures x == old(x) + 1
+{
+    x = old_x(x) + 1
+}
+
+fn main(io: Io) {
+    var v = add(1, 2)
+    bump(&v)
+    println(io, neg(v))
+}

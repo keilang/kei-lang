@@ -639,12 +639,21 @@ fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String>
     let exe = dir.join("harness");
     std::fs::write(&c_path, c).map_err(|e| e.to_string())?;
     compile_c(&c_path, &exe, None, "-O1")?;
-    let out = Command::new(&exe).output().map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut res = Vec::new();
-    for line in text.lines() {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
-            res.push(v);
+    // A case that runs too long ends the harness with 124 after reporting
+    // "timeout" for its function; run it again without the functions that
+    // already have a result (each round finishes at least one function).
+    let mut res: Vec<serde_json::Value> = Vec::new();
+    loop {
+        let done: Vec<String> = res.iter().filter_map(|v| v["fn"].as_str().map(str::to_string)).collect();
+        let out = Command::new(&exe).args(&done).output().map_err(|e| e.to_string())?;
+        let before = res.len();
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
+                res.push(v);
+            }
+        }
+        if out.status.code() != Some(124) || res.len() == before {
+            break;
         }
     }
     // the harness reports C identifiers; generic instances (`id<Int>`) need
@@ -699,6 +708,12 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
                     v["tests"],
                     v["discarded"]
                 ),
+                "timeout" => eprintln!(
+                    "  warning {kind} `{name}`: testing stopped after {} cases: the next input ran longer than {} s (reproduce: kei test {path} --seed {})\n    hint: bound the inputs with `requires` (e.g. a fuel or size limit) so every case finishes quickly",
+                    v["tests"],
+                    v["seconds"],
+                    o.seed
+                ),
                 "gave_up" => eprintln!(
                     "  warning {kind} `{name}`: not tested, only {} random inputs satisfied the precondition ({} discarded)\n    hint: add a property with simpler inputs, or loosen the precondition",
                     v["tests"],
@@ -740,7 +755,14 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     for d in out.diags.iter_mut() {
         d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
     }
-    let tests = run_tests(&c.prog, o).unwrap_or_default();
+    // A harness that cannot be built must not look like "no tests to run".
+    let tests = match run_tests(&c.prog, o) {
+        Ok(t) => t,
+        Err(e) => {
+            out.diags.push(Diag::error("K0501", Default::default(), format!("property-based tests could not be built:\n{e}")));
+            Vec::new()
+        }
+    };
     let mut entries = Vec::new();
     let mut escapes = Vec::new();
     if o.timeout > DEFAULT_TIMEOUT {
@@ -794,8 +816,8 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "assumed": [],
         "escapes": escapes,
         "functions": entries,
+        "ok": ok && !out.diags.iter().any(|d| d.severity == "error"),
         "diagnostics": out.diags,
-        "ok": ok,
     });
     println!("{}", serde_json::to_string_pretty(&cert).unwrap());
     if ok {
