@@ -20,7 +20,7 @@ fn question_mark_passes_errors_on() {
     // the std/core helpers, with an explicit import
     let (code, out, err) = kei(&["run", "tests/try/core.kei", "--strict"]);
     assert_eq!(code, 0, "{err}");
-    assert_eq!(out, "7\nnot a digit: x\n42\n");
+    assert_eq!(out, "7\nnot a digit: x\n42\n3\n");
 }
 
 #[test]

@@ -76,7 +76,17 @@ fn main(io: Io) {
                 os.exit(io, 1)
                 return
             }
-            os.print(io, load.dump_core(path, m.units))
+            // generic functions without instances are not verified: say so
+            var notes = ""
+            var j = 0
+            while j < len(m.unused)
+                invariant 0 <= j
+                decreases len(m.unused) - j
+            {
+                notes = notes + "(note " + parse.quote("generic function `" + m.unused[j] + "` is not verified: nothing instantiates it") + ")\n"
+                j = j + 1
+            }
+            os.print(io, load.dump_core(path, m.units) + notes)
         }
         load.LoadFailed(ds) => {
             print_all(io, ds)

@@ -245,6 +245,8 @@ struct Gen {
 pub struct Mono {
     units: [load.Unit],
     diags: [load.Diag],
+    // generic functions that nothing instantiates, and so are not verified
+    unused: [Str],
 }
 
 // Instances beyond this many are reported (polymorphic recursion such as
@@ -866,6 +868,43 @@ fn step(inout units: [load.Unit], gs: [Gen], inst: Str, inout seen: [Str], inout
     }
 }
 
+// The generic functions without an instance.
+fn unused_fns(units: [load.Unit], gs: [Gen], seen: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(gs)
+        invariant 0 <= i && i <= len(gs)
+        decreases len(gs) - i
+    {
+        let g = gs[i]
+        // only the program's own functions: the standard library's generic
+        // functions are verified through tests of their own
+        var is_fn = false
+        if 0 <= g.unit && g.unit < len(units) {
+            let u = units[g.unit]
+            is_fn = parse.node(u.p, g.node).kind == "fn" && !(len(u.file) > 0 && u.file[0] == '<')
+        }
+        if is_fn {
+            var used = false
+            var j = 0
+            while j < len(seen) && !used
+                invariant 0 <= j
+                decreases len(seen) - j
+            {
+                if head(seen[j]) == g.name {
+                    used = true
+                }
+                j = j + 1
+            }
+            if !used {
+                out = push(out, g.name)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
 // Monomorphize a checked program. `ann_u`, `ann_k` and `ann_t` are the
 // instance names the checker chose for nodes (unit, node, name).
 pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mono {
@@ -897,7 +936,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         u = u + 1
     }
     if len(gs) == 0 {
-        return Mono { units: units, diags: ds }
+        return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     // instances used outside generic declarations
     var seen = array(0, "")
@@ -934,8 +973,8 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
     if qi < len(work) {
         ds = push(ds, load.Diag { code: "K0220", file: "", line: 0, col: 0,
             msg: "more than " + to_str(max_instances()) + " generic instances (does a generic function call itself with a larger type argument?)", hint: "" })
-        return Mono { units: units, diags: ds }
+        return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     drop_generics(&units)
-    return Mono { units: units, diags: ds }
+    return Mono { units: units, diags: ds, unused: unused_fns(units0, gs, seen) }
 }

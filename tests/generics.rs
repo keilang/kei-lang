@@ -24,6 +24,10 @@ fn generic_programs_are_verified_run_and_tested() {
     let (code, out, err) = kei(&["run", "tests/generics/modular", "--strict"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "8\n4\nkei\n");
+    // a generic function that nothing instantiates is not verified, and kei says so
+    let (code, _, err) = kei(&["verify", "tests/generics/unused.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("note: generic function `id` is not verified: nothing instantiates it"), "{err}");
 }
 
 #[test]
