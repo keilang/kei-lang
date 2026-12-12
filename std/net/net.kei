@@ -197,14 +197,15 @@ pub fn wait(io: Io, timeout_ms: Int) -> [Event]
     requires -1 <= timeout_ms
 {
     let raw = sys_wait(io, timeout_ms)
-    var evs = array(0, Event { id: 0, readable: false, writable: false })
+    let n = len(raw)
+    var evs = array(n, Event { id: 0, readable: false, writable: false })
     var i = 0
-    while i < len(raw)
-        invariant 0 <= i && i <= len(raw)
-        decreases len(raw) - i
+    while i < n
+        invariant 0 <= i && i <= n && len(evs) == n
+        decreases n - i
     {
         let r = raw[i]
-        evs = push(evs, Event { id: r / 4, readable: r % 2 == 1, writable: r / 2 % 2 == 1 })
+        evs[i] = Event { id: r / 4, readable: r % 2 == 1, writable: r / 2 % 2 == 1 }
         i = i + 1
     }
     return evs
