@@ -183,13 +183,20 @@ impl<'a> Ck<'a> {
             graph.insert(e.name.clone(), d);
             spans.insert(e.name.clone(), e.span);
         }
-        for start in graph.keys() {
+        // declaration order (structs, then enums), so diagnostics are deterministic
+        let mut order: Vec<String> = Vec::new();
+        for n in prog.structs.iter().map(|s| &s.name).chain(prog.enums.iter().map(|e| &e.name)) {
+            if !order.contains(n) {
+                order.push(n.clone());
+            }
+        }
+        for start in &order {
             let mut stack = vec![start.clone()];
             let mut visited = HashSet::new();
             while let Some(n) = stack.pop() {
                 for d in graph.get(&n).cloned().unwrap_or_default() {
                     if &d == start {
-                        self.err("K0212", spans[start], format!("type `{start}` is recursive; recursive types are not supported yet"));
+                        self.err("K0212", spans[start.as_str()], format!("type `{start}` is recursive; recursive types are not supported yet"));
                         stack.clear();
                         break;
                     }
