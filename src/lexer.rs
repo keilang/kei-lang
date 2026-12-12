@@ -93,57 +93,77 @@ pub fn quote(s: &str) -> String {
 
 /// One token per line, `line:col kind`, for comparing lexers (`kei tokens`).
 pub fn dump(toks: &[Token]) -> String {
-    let mut o = String::new();
+    use std::fmt::Write;
+    let mut o = String::with_capacity(toks.len() * 16);
     for t in toks {
-        let k = match &t.tok {
-            Tok::Ident(s) => format!("ident {s}"),
-            Tok::Int(v) => format!("int {v}"),
-            Tok::Str(s) => format!("str {}", quote(s)),
-            Tok::Eof => "eof".into(),
-            other => format!("sym {}", crate::parser::tok_text(other)),
-        };
-        o.push_str(&format!("{}:{} {k}\n", t.span.line, t.span.col));
+        let _ = write!(o, "{}:{} ", t.span.line, t.span.col);
+        match &t.tok {
+            Tok::Ident(s) => {
+                o.push_str("ident ");
+                o.push_str(s);
+            }
+            Tok::Int(v) => {
+                let _ = write!(o, "int {v}");
+            }
+            Tok::Str(s) => {
+                o.push_str("str ");
+                o.push_str(&quote(s));
+            }
+            Tok::Eof => o.push_str("eof"),
+            other => {
+                o.push_str("sym ");
+                o.push_str(crate::parser::tok_text(other));
+            }
+        }
+        o.push('\n');
     }
     o
 }
 
 pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
-    let chars: Vec<char> = src.chars().collect();
-    let mut i = 0;
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
     let mut line = 1u32;
     let mut col = 1u32;
-    let mut out = Vec::new();
-    macro_rules! adv {
-        () => {{
-            if chars[i] == '\n' {
+    let mut out = Vec::with_capacity(len / 4 + 8);
+    while i < len {
+        let b = bytes[i];
+        if matches!(b, b' ' | b'\t' | b'\n' | b'\r') {
+            if b == b'\n' {
                 line += 1;
                 col = 1;
             } else {
                 col += 1;
             }
             i += 1;
-        }};
-    }
-    while i < chars.len() {
-        let c = chars[i];
-        if matches!(c, ' ' | '\t' | '\n' | '\r') {
-            adv!();
             continue;
         }
-        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
-            while i < chars.len() && chars[i] != '\n' {
-                adv!();
+        if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            i += 2;
+            col += 2;
+            while i < len && bytes[i] != b'\n' {
+                if bytes[i] < 0x80 {
+                    i += 1;
+                    col += 1;
+                } else {
+                    let ch = src[i..].chars().next().unwrap();
+                    i += ch.len_utf8();
+                    col += 1;
+                }
             }
             continue;
         }
         let span = Span { line, col, file };
-        if c.is_ascii_alphabetic() || c == '_' {
-            let mut s = String::new();
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
-                s.push(chars[i]);
-                adv!();
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            i += 1;
+            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
             }
-            let tok = match s.as_str() {
+            col += (i - start) as u32;
+            let s = &src[start..i];
+            let tok = match s {
                 "fn" => Tok::Fn,
                 "let" => Tok::Let,
                 "var" => Tok::Var,
@@ -173,21 +193,31 @@ pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
                 "import" => Tok::Import,
                 "extern" => Tok::Extern,
                 "inout" => Tok::Inout,
-                _ => Tok::Ident(s),
+                _ => Tok::Ident(s.to_string()),
             };
             out.push(Token { tok, span });
             continue;
         }
-        if c.is_ascii_digit() {
-            let mut s = String::new();
-            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '_') {
-                if chars[i] != '_' {
-                    s.push(chars[i]);
+        if b.is_ascii_digit() {
+            let start = i;
+            let mut v: i128 = 0;
+            let mut overflow = false;
+            while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+                if bytes[i] != b'_' {
+                    let d = (bytes[i] - b'0') as i128;
+                    if let Some(nv) = v.checked_mul(10).and_then(|x| x.checked_add(d)) {
+                        v = nv;
+                    } else {
+                        overflow = true;
+                    }
                 }
-                adv!();
+                i += 1;
+            }
+            col += (i - start) as u32;
+            if overflow {
+                return Err(Diag::error("K0102", span, "integer literal too large"));
             }
             // Allow 9223372036854775808 only as operand of unary minus: parse as i128 and check later.
-            let v: i128 = s.parse().map_err(|_| Diag::error("K0102", span, "integer literal too large"))?;
             if v > i64::MAX as i128 + 1 {
                 return Err(Diag::error("K0102", span, "integer literal does not fit in Int (64-bit)"));
             }
@@ -197,100 +227,142 @@ pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
             continue;
         }
         // character literal: an ASCII byte as an Int, e.g. 'a' == 97
-        if c == '\'' {
-            let (val, n) = match (chars.get(i + 1), chars.get(i + 2), chars.get(i + 3)) {
-                (Some('\\'), Some(e), Some('\'')) => {
+        if b == b'\'' {
+            let (val, n) = match (bytes.get(i + 1), bytes.get(i + 2), bytes.get(i + 3)) {
+                (Some(b'\\'), Some(&e), Some(b'\'')) => {
                     let v = match e {
-                        'n' => 10,
-                        't' => 9,
-                        'r' => 13,
-                        '0' => 0,
-                        '\\' => 92,
-                        '\'' => 39,
-                        '"' => 34,
-                        _ => return Err(Diag::error("K0101", span, format!("unknown escape `\\{e}` in character literal"))),
+                        b'n' => 10,
+                        b't' => 9,
+                        b'r' => 13,
+                        b'0' => 0,
+                        b'\\' => 92,
+                        b'\'' => 39,
+                        b'"' => 34,
+                        _ => {
+                            let ch = src[i + 2..].chars().next().unwrap_or(e as char);
+                            return Err(Diag::error("K0101", span, format!("unknown escape `\\{ch}` in character literal")));
+                        }
                     };
                     (v, 4)
                 }
-                (Some(ch), Some('\''), _) if ch.is_ascii() && *ch != '\\' => (*ch as i64, 3),
+                (Some(&ch), Some(b'\''), _) if ch < 0x80 && ch != b'\\' => (ch as i64, 3),
                 _ => return Err(Diag::error("K0101", span, "a character literal must be one ASCII character, e.g. 'a' or '\\n'")),
             };
             for _ in 0..n {
-                adv!();
+                if bytes[i] == b'\n' {
+                    line += 1;
+                    col = 1;
+                } else {
+                    col += 1;
+                }
+                i += 1;
             }
             out.push(Token { tok: Tok::Int(val), span });
             continue;
         }
-        if c == '"' {
-            adv!();
+        if b == b'"' {
+            i += 1;
+            col += 1;
             let mut s = String::new();
+            let mut seg_start = i;
             loop {
-                if i >= chars.len() {
+                if i >= len {
                     return Err(Diag::error("K0103", span, "unterminated string literal"));
                 }
-                let ch = chars[i];
-                if ch == '"' {
-                    adv!();
+                let chb = bytes[i];
+                if chb == b'"' {
+                    s.push_str(&src[seg_start..i]);
+                    i += 1;
+                    col += 1;
                     break;
                 }
-                if ch == '\\' && i + 1 < chars.len() {
-                    adv!();
-                    let e = chars[i];
-                    s.push(match e {
-                        'n' => '\n',
-                        't' => '\t',
-                        'r' => '\r',
-                        '0' => '\0',
-                        '"' => '"',
-                        '\\' => '\\',
-                        other => other,
-                    });
-                    adv!();
+                if chb == b'\\' && i + 1 < len {
+                    s.push_str(&src[seg_start..i]);
+                    i += 1;
+                    col += 1;
+                    let eb = bytes[i];
+                    if eb < 0x80 {
+                        s.push(match eb {
+                            b'n' => '\n',
+                            b't' => '\t',
+                            b'r' => '\r',
+                            b'0' => '\0',
+                            b'"' => '"',
+                            b'\\' => '\\',
+                            other => other as char,
+                        });
+                        if eb == b'\n' {
+                            line += 1;
+                            col = 1;
+                        } else {
+                            col += 1;
+                        }
+                        i += 1;
+                    } else {
+                        let ech = src[i..].chars().next().unwrap();
+                        s.push(ech);
+                        i += ech.len_utf8();
+                        col += 1;
+                    }
+                    seg_start = i;
                     continue;
                 }
-                s.push(ch);
-                adv!();
+                if chb < 0x80 {
+                    if chb == b'\n' {
+                        line += 1;
+                        col = 1;
+                    } else {
+                        col += 1;
+                    }
+                    i += 1;
+                } else {
+                    let ch = src[i..].chars().next().unwrap();
+                    i += ch.len_utf8();
+                    col += 1;
+                }
             }
             out.push(Token { tok: Tok::Str(s), span });
             continue;
         }
-        let two = if i + 1 < chars.len() { Some(chars[i + 1]) } else { None };
-        let three = if i + 2 < chars.len() { Some(chars[i + 2]) } else { None };
-        let (tok, n) = match (c, two, three) {
-            ('=', Some('='), Some('>')) => (Tok::Implies, 3),
-            ('-', Some('>'), _) => (Tok::Arrow, 2),
-            ('=', Some('>'), _) => (Tok::FatArrow, 2),
-            ('=', Some('='), _) => (Tok::EqEq, 2),
-            ('!', Some('='), _) => (Tok::NotEq, 2),
-            ('<', Some('='), _) => (Tok::Le, 2),
-            ('>', Some('='), _) => (Tok::Ge, 2),
-            ('&', Some('&'), _) => (Tok::AndAnd, 2),
-            ('|', Some('|'), _) => (Tok::OrOr, 2),
-            ('.', Some('.'), _) => (Tok::DotDot, 2),
-            ('.', _, _) => (Tok::Dot, 1),
-            ('[', _, _) => (Tok::LBracket, 1),
-            (']', _, _) => (Tok::RBracket, 1),
-            ('(', _, _) => (Tok::LParen, 1),
-            (')', _, _) => (Tok::RParen, 1),
-            ('{', _, _) => (Tok::LBrace, 1),
-            ('}', _, _) => (Tok::RBrace, 1),
-            (',', _, _) => (Tok::Comma, 1),
-            (':', _, _) => (Tok::Colon, 1),
-            ('=', _, _) => (Tok::Assign, 1),
-            ('<', _, _) => (Tok::Lt, 1),
-            ('>', _, _) => (Tok::Gt, 1),
-            ('+', _, _) => (Tok::Plus, 1),
-            ('-', _, _) => (Tok::Minus, 1),
-            ('*', _, _) => (Tok::Star, 1),
-            ('/', _, _) => (Tok::Slash, 1),
-            ('%', _, _) => (Tok::Percent, 1),
-            ('!', _, _) => (Tok::Bang, 1),
-            ('&', _, _) => (Tok::Amp, 1),
-            _ => return Err(Diag::error("K0101", span, format!("unexpected character '{c}'"))),
+        let two = bytes.get(i + 1).copied();
+        let three = bytes.get(i + 2).copied();
+        let (tok, n) = match (b, two, three) {
+            (b'=', Some(b'='), Some(b'>')) => (Tok::Implies, 3),
+            (b'-', Some(b'>'), _) => (Tok::Arrow, 2),
+            (b'=', Some(b'>'), _) => (Tok::FatArrow, 2),
+            (b'=', Some(b'='), _) => (Tok::EqEq, 2),
+            (b'!', Some(b'='), _) => (Tok::NotEq, 2),
+            (b'<', Some(b'='), _) => (Tok::Le, 2),
+            (b'>', Some(b'='), _) => (Tok::Ge, 2),
+            (b'&', Some(b'&'), _) => (Tok::AndAnd, 2),
+            (b'|', Some(b'|'), _) => (Tok::OrOr, 2),
+            (b'.', Some(b'.'), _) => (Tok::DotDot, 2),
+            (b'.', _, _) => (Tok::Dot, 1),
+            (b'[', _, _) => (Tok::LBracket, 1),
+            (b']', _, _) => (Tok::RBracket, 1),
+            (b'(', _, _) => (Tok::LParen, 1),
+            (b')', _, _) => (Tok::RParen, 1),
+            (b'{', _, _) => (Tok::LBrace, 1),
+            (b'}', _, _) => (Tok::RBrace, 1),
+            (b',', _, _) => (Tok::Comma, 1),
+            (b':', _, _) => (Tok::Colon, 1),
+            (b'=', _, _) => (Tok::Assign, 1),
+            (b'<', _, _) => (Tok::Lt, 1),
+            (b'>', _, _) => (Tok::Gt, 1),
+            (b'+', _, _) => (Tok::Plus, 1),
+            (b'-', _, _) => (Tok::Minus, 1),
+            (b'*', _, _) => (Tok::Star, 1),
+            (b'/', _, _) => (Tok::Slash, 1),
+            (b'%', _, _) => (Tok::Percent, 1),
+            (b'!', _, _) => (Tok::Bang, 1),
+            (b'&', _, _) => (Tok::Amp, 1),
+            _ => {
+                let c = src[i..].chars().next().unwrap();
+                return Err(Diag::error("K0101", span, format!("unexpected character '{c}'")));
+            }
         };
-        for _ in 0..n {
-            adv!();
-        }
+        i += n;
+        col += n as u32;
         out.push(Token { tok, span });
     }
     out.push(Token { tok: Tok::Eof, span: Span { line, col, file } });

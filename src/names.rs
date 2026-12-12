@@ -150,17 +150,174 @@ pub fn map_stmts(ss: &[Stmt], f: &dyn Fn(Kind, &str) -> String) -> Vec<Stmt> {
         .collect()
 }
 
+pub fn rename_program(p: &mut Program, f: &mut dyn FnMut(Kind, &mut String)) {
+    for t in &mut p.types {
+        f(Kind::Type, &mut t.name);
+        rename_type(&mut t.base, f);
+        rename_expr(&mut t.pred, f);
+    }
+    for s in &mut p.structs {
+        f(Kind::Type, &mut s.name);
+        for (_, t) in &mut s.fields {
+            rename_type(t, f);
+        }
+    }
+    for e in &mut p.enums {
+        f(Kind::Type, &mut e.name);
+        for v in &mut e.variants {
+            f(Kind::Variant, &mut v.name);
+            for t in &mut v.fields {
+                rename_type(t, f);
+            }
+        }
+    }
+    for d in &mut p.fns {
+        f(Kind::Fn, &mut d.name);
+        for x in &mut d.params {
+            rename_type(&mut x.ty, f);
+        }
+        rename_type(&mut d.ret, f);
+        for e in &mut d.requires {
+            rename_expr(e, f);
+        }
+        for e in &mut d.ensures {
+            rename_expr(e, f);
+        }
+        if let Some(e) = &mut d.decreases {
+            rename_expr(e, f);
+        }
+        rename_stmts(&mut d.body, f);
+    }
+}
+
+fn rename_type(t: &mut TypeRef, f: &mut dyn FnMut(Kind, &mut String)) {
+    match t {
+        TypeRef::Named(n) => f(Kind::Type, n),
+        TypeRef::Array(e) => rename_type(e, f),
+        _ => {}
+    }
+}
+
+fn rename_pat(p: &mut Pattern, f: &mut dyn FnMut(Kind, &mut String)) {
+    if let Pattern::Variant { name, .. } = p {
+        f(Kind::Variant, name);
+    }
+}
+
+fn rename_expr(e: &mut Expr, f: &mut dyn FnMut(Kind, &mut String)) {
+    match &mut e.kind {
+        ExprKind::Var(n) => f(Kind::Var, n),
+        ExprKind::Unary(_, x) => rename_expr(x, f),
+        ExprKind::Binary(_, x, y) => {
+            rename_expr(x, f);
+            rename_expr(y, f);
+        }
+        ExprKind::Call(n, args) => {
+            f(Kind::Callee, n);
+            for a in args {
+                rename_expr(a, f);
+            }
+        }
+        ExprKind::Quant(_, _, lo, hi, body) => {
+            rename_expr(lo, f);
+            rename_expr(hi, f);
+            rename_expr(body, f);
+        }
+        ExprKind::ArrayLit(xs) => {
+            for a in xs {
+                rename_expr(a, f);
+            }
+        }
+        ExprKind::Index(x, i) => {
+            rename_expr(x, f);
+            rename_expr(i, f);
+        }
+        ExprKind::Field(x, _) => rename_expr(x, f),
+        ExprKind::StructLit(n, fs) => {
+            f(Kind::Type, n);
+            for (_, v) in fs {
+                rename_expr(v, f);
+            }
+        }
+        ExprKind::Is(x, v) => {
+            rename_expr(x, f);
+            f(Kind::Variant, v);
+        }
+        ExprKind::Inout(n) => f(Kind::Var, n),
+        ExprKind::Match(s, arms) => {
+            rename_expr(s, f);
+            for (p, x) in arms {
+                rename_pat(p, f);
+                rename_expr(x, f);
+            }
+        }
+        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) => {}
+    }
+}
+
+fn rename_stmts(ss: &mut [Stmt], f: &mut dyn FnMut(Kind, &mut String)) {
+    for s in ss {
+        match &mut s.kind {
+            StmtKind::Let { ty, init, .. } => {
+                if let Some(t) = ty {
+                    rename_type(t, f);
+                }
+                rename_expr(init, f);
+            }
+            StmtKind::Assign { value, .. } | StmtKind::AssignField { value, .. } => rename_expr(value, f),
+            StmtKind::AssignIndex { index, value, .. } => {
+                rename_expr(index, f);
+                rename_expr(value, f);
+            }
+            StmtKind::If { cond, then_b, else_b } => {
+                rename_expr(cond, f);
+                rename_stmts(then_b, f);
+                rename_stmts(else_b, f);
+            }
+            StmtKind::While { cond, invariants, decreases, body } => {
+                rename_expr(cond, f);
+                for e in invariants {
+                    rename_expr(e, f);
+                }
+                if let Some(e) = decreases {
+                    rename_expr(e, f);
+                }
+                rename_stmts(body, f);
+            }
+            StmtKind::Match { scrut, arms } => {
+                rename_expr(scrut, f);
+                for (p, b) in arms {
+                    rename_pat(p, f);
+                    rename_stmts(b, f);
+                }
+            }
+            StmtKind::Return(Some(e)) | StmtKind::Assert(e) | StmtKind::Expr(e) => rename_expr(e, f),
+            StmtKind::Return(None) => {}
+        }
+    }
+}
+
 /// Turn a (possibly package-qualified) name into a C identifier fragment.
 pub fn c_ident(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
+    if s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return s.to_string();
+    }
+    use std::fmt::Write;
+    let mut o = String::with_capacity(s.len() + 8);
     for ch in s.chars() {
         if ch.is_ascii_alphanumeric() || ch == '_' {
             o.push(ch);
         } else {
-            o.push_str("_x");
-            o.push_str(&format!("{:x}", ch as u32));
-            o.push('_');
+            let _ = write!(o, "_x{:x}_", ch as u32);
         }
     }
     o
+}
+
+/// In-place version of `c_ident`: no allocation when `s` is already a valid C identifier.
+pub fn c_ident_in_place(s: &mut String) {
+    if s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return;
+    }
+    *s = c_ident(s);
 }

@@ -1,7 +1,6 @@
 # 03. 言語リファレンス
 
-Kei 0.1（プロトタイプ）で実装済みの範囲をまとめます。設計全体は [02-concept.md](02-concept.md)、
-パッケージとモジュールは [04-packages.md](04-packages.md) を参照してください。
+Kei 0.1（プロトタイプ）で実装済みの範囲をまとめます。設計全体は [02-concept.md](02-concept.md)、パッケージとモジュールは [04-packages.md](04-packages.md) を参照してください。
 
 ## ソースファイルとパッケージ
 
@@ -20,20 +19,20 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 
 | 型 | 意味 |
 |---|---|
-| `Int` | 64bit 符号付き整数。実行コードの算術はオーバーフローしないことが**証明義務** |
+| `Int` | 64 ビット符号付き整数。実行コードの算術はオーバーフローしないことが**証明義務** |
 | `Bool` | 真偽値 |
 | `Str` | 不変のバイト列 |
-| `[T]` | 配列（値セマンティクス。参照カウント＋コピーオンライト）。要素は `Int` / `Bool` / 構造体 / 列挙型。入れ子の配列は未対応 |
+| `[T]` | 配列（値セマンティクス。参照カウント + コピーオンライト）。要素は `Int` / `Bool` / `Str` / 構造体 / 列挙型（篩型も含む）。直接の入れ子配列（`[[T]]`）は未対応（構造体で包めば可） |
 | `struct S { f: T, ... }` | 構造体（値型） |
 | `enum E { A(T, ...), B }` | 列挙型（代数的データ型） |
-| `type T = Int where <式>` | 篩型。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
+| `type T = <型> where <式>` | 篩型（`Int` / `Bool` / `Str` または別の篩型を制約）。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
 | `Io` | I/O ケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
 
 再帰的な型は未対応です（K0212）。
 
 ### 文字列
 
-`Str` は不変のバイト列です。`s[i]` は i バイト目（`Int`）、`'a'` は文字リテラル（`Int` の 97）です。
+`Str` は不変のバイト列です。`s[i]` は `i` バイト目（`Int`）、`'a'` は文字リテラル（`Int` の 97）です。
 
 ```kei
 let s = "hello, " + name          // 連結
@@ -74,7 +73,7 @@ if t is Freeze { ... }
 ```
 
 `match` は網羅的でなければなりません（K0214）。`_` で残りをまとめて受けられます。
-`==` は `Int` と `Bool` だけに使えます。
+`==` と `!=` は `Int`・`Bool`・`Str` に使えます（構造体・列挙型・配列の直接比較は未対応です）。
 
 ## 関数と契約
 
@@ -85,9 +84,9 @@ fn name(a: Int, b: Bool) -> Int
 { ... }
 ```
 
-- 仕様式（requires / ensures / invariant / assert）では `==>`、`forall i in lo..hi: e`、`exists`、`match` 式が使えます。仕様の算術は数学的整数（上限なし）です。
+- 仕様式（`requires` / `ensures` / `invariant` / `assert`）では `==>`、`forall i in lo..hi: e`、`exists`、`match` 式が使えます。仕様の算術は数学的整数（上限なし）です。
 - 仕様から呼べるのは `spec fn` と、本体が `{ return <式> }` だけの純粋関数です。後者は仕様の中で定義が展開されます。
-- 実行コードからの呼び出しはモジュラーに検証されます（呼び出し先の requires を証明し、ensures を仮定する）。
+- 実行コードからの呼び出しはモジュラーに検証されます（呼び出し先の `requires` を証明し、`ensures` を仮定します）。
 
 ### 再帰と停止性
 
@@ -144,7 +143,7 @@ spec fn sorted(xs: [Int]) -> Bool {
 property name(x: Int) requires <式> { assert <式> }
 ```
 
-SMT で証明を試み、同時に `kei test` で PBT されます。証明できなくてもビルドエラーにはならず、証明書では `tested` になります。
+SMT で証明を試み、同時に `kei test` でプロパティベーステストが実行されます。証明できなくてもビルドエラーにはならず、証明書では `tested` になります。
 
 ## 文
 
@@ -161,35 +160,35 @@ while cond
 
 ## 自動で付く証明義務
 
-整数オーバーフロー（`+ - *`、単項 `-`）、ゼロ除算、`MIN / -1`、配列の添字範囲と長さ、篩型、呼び出し先の requires、ensures、ループ不変条件（入口・保存）、ループと再帰の decreases（非負・減少）、assert。
+整数オーバーフロー（`+ - *`、単項 `-`）、ゼロ除算、`MIN / -1`、配列の添字範囲と長さ、文字列の添字範囲、`substr` の範囲、`from_byte` の値域（`0..256`）、篩型、呼び出し先の `requires`、`ensures`、ループ不変条件（入口・保存）、ループと再帰の `decreases`（非負・減少）、`assert`。
 
 ## 既知の制限（v0.1）
 
-- 入れ子の配列、再帰的な型、ジェネリクス、可変長コレクションは未対応です。
+- 直接の入れ子配列（`[[T]]`、構造体で包めば可）、再帰的な型、再帰的な `spec fn`、ジェネリクス、マップ型などのコレクションは未対応です（配列への末尾追記は組み込み `push` で行えます）。
 - `std/os` の関数の契約は検証されず、信頼基盤に含まれます（`kei cert` の `trusted_externs`）。
-- `s = s + t`（文字列）と `xs = push(xs, v)` は、バッファが共有されていなければその場で追記します。`s = s + a + b + c` も a, b, c を順に追記します（ただし a〜c のどれかが s を読むときは、普通に連結してから代入します）。構造体のフィールド `p.s = p.s + ...` も同じです。
-- 入れ子の代入（`x.items[i] = v` など）は一時変数を経由するため、内側の配列がコピーされます（O(n)）。ループ内で多用する場合は配列をローカル変数に取り出して更新してください。
 - 並行処理（M3）、エフェクト行、`protocol`（M4）はまだありません。
+- パフォーマンス上の挙動: `s = s + t`（文字列）と `xs = push(xs, v)`（構造体フィールドへの同様の代入を含む）は、バッファが共有されていなければその場で追記します。`s = s + a + b + c` も a, b, c を順に追記します（ただし a〜c のどれかが s を読むときは、普通に連結してから代入します）。一方、入れ子の代入（`x.items[i] = v` など）は一時変数を経由するため、内側の配列がコピーされます（O(n)）。ループ内で多用する場合は配列をローカル変数に取り出して更新してください。
 
 ## 組み込み
 
 | 名前 | 内容 |
 |---|---|
 | `println(io, x)` | `Int` / `Bool` / `Str` / `[Int]` / `[Bool]` を出力 |
-| `to_str(n)` / `from_byte(b)` / `substr(s, lo, hi)` | 文字列の生成 |
-| `len(xs)` | 配列の長さ |
+| `to_str(n)` / `from_byte(b)` / `substr(s, lo, hi)` | 文字列の生成（`from_byte` は `0 <= b <= 255`、`substr` は `0 <= lo <= hi <= len(s)` が証明義務） |
+| `len(xs)` | 配列の要素数または文字列（`Str`）のバイト数 |
 | `array(n, v)` | 長さ `n`、全要素 `v` の配列（`n >= 0` が証明義務） |
 | `push(xs, v)` | 末尾に `v` を足した配列。`xs = push(xs, v)` と書くとその場で追記（償却 O(1)） |
+| `old(p)` | `inout` 引数 `p` の呼び出し時の値（`ensures` 専用） |
 
 ## 標準ライブラリ（コンパイラに同梱）
 
 | パッケージ | 内容 |
 |---|---|
-| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `gcd` |
-| `std/arrays` | `sorted`, `contains_spec`（spec fn）、`contains`, `index_of`, `fill` |
-| `std/os` | `read_file`（`ReadResult`）, `write_file`, `read_stdin`, `print`, `eprint`, `args`, `exit`, `list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）, `real_path`, `run`（外部プログラムを実行し終了コードを返す）, `env`（環境変数）。すべて `Io` が必要 |
+| `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
+| `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill` |
+| `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`env`（環境変数）。すべて `Io` が必要 |
 
-すべて契約付きで、コンパイラのテストで証明されています。
+`std/math` と `std/arrays` は契約付きで、コンパイラのテストで証明および PBT 検証されています。`std/os` はランタイム提供の `extern fn` であり、証明対象外（信頼基盤 `trusted_externs`）です。
 
 ## コマンド
 
@@ -197,30 +196,30 @@ while cond
 |---|---|
 | `kei check [path]` | 構文・型検査 |
 | `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント |
-| `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値＋SMT が解いた入力＋乱数、失敗時は縮小 |
+| `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小 |
 | `kei build [path] [-o out] [--target T]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否 |
 | `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
 | `kei run [path]` | ビルドして実行 |
-| `kei cert [path]` | 関数ごとの保証レベル（proved+tested / proved / tested / failed）を JSON で出力 |
+| `kei cert [path]` | 関数ごとの保証レベル（`proved+tested` / `proved` / `tested` / `failed` / `unverified`）を JSON で出力 |
 | `kei explain K0301` | エラーコードの説明 |
 
-`path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（check / verify / test / cert）。
+`path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（`check` / `verify` / `test` / `cert`）。
 すべてのコマンドが `--json` に対応しています。パッケージ管理のコマンドは [04-packages.md](04-packages.md) を参照してください。
 
 ## エラーコード
 
 | 範囲 | 種類 |
 |---|---|
-| K01xx | 字句・構文 |
-| K02xx | 名前・型・ケイパビリティ・import（K0217 inout の誤用、K0221 循環 import、K0222 パッケージなし、K0223 未使用 import、K0224 モジュール／チェックサム） |
-| K03xx | 証明（K0301 反例あり、K0302 タイムアウト、K0303 ソルバなし） |
-| K04xx | プロパティベーステスト |
-| K05xx | C コンパイル |
+| `K01xx` | 字句・構文 |
+| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム） |
+| `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし） |
+| `K04xx` | プロパティベーステスト |
+| `K05xx` | C コンパイル |
 
 `kei explain <CODE>` で説明を表示します。
 
 ## 実装メモ
 
 - コンパイラ: Rust（`src/`）。lexer → parser → loader（パッケージと import の解決）→ typeck → verify（記号実行で検証条件を生成し SMT-LIB2 で Z3 へ）→ codegen（C）→ `zig cc`（Linux では静的 musl、クロスコンパイル）または `cc`。
-- 環境変数: `KEI_Z3`（ソルバのパス）、`KEI_CC`（C コンパイラ）、`KEI_DUMP_SMT`（SMT スクリプトを表示）、`KEI_HOME`、`KEI_GIT_BASE`。
+- 環境変数: `KEI_Z3`（ソルバのパス）、`KEI_CC`（C コンパイラ）、`KEI_DUMP_SMT`（SMT スクリプトを表示）、`KEI_TRACE`（関数ごとの証明時間を表示）、`KEI_HOME`（モジュールキャッシュ、既定 `~/.kei`）、`KEI_GIT_BASE`（取得先 URL プレフィックス、既定 `https://`）、`KEI_REGEN`（`cargo test --test selfhost` 時に `compiler/stdlib`・`compiler/genrt` を再生成）。

@@ -177,15 +177,15 @@ impl Loader {
         if !self.diags.is_empty() {
             return;
         }
-        // qualify names and link
-        for p in &parsed {
+        // qualify names and link (in place to avoid cloning every AST)
+        for mut p in parsed {
             let aliases: HashMap<String, String> = p.imports.iter().map(|i| (i.alias.clone(), i.path.clone())).collect();
             let pkgs = &self.pkgs;
-            let used = std::cell::RefCell::new(HashSet::new());
-            let resolve = |kind: Kind, n: &str| -> String {
+            let mut used: HashSet<String> = HashSet::new();
+            let mut resolve = |kind: Kind, n: &mut String| {
                 if let Some((alias, member)) = n.split_once('.') {
                     if let Some(path) = aliases.get(alias) {
-                        used.borrow_mut().insert(alias.to_string());
+                        used.insert(alias.to_string());
                         if let Some(pi) = pkgs.get(path) {
                             let public = match kind {
                                 Kind::Variant => pi.variants.get(member).copied(),
@@ -193,37 +193,36 @@ impl Loader {
                                 _ => pi.decls.get(member).copied(),
                             };
                             if public == Some(true) {
-                                return format!("{path}.{member}");
+                                *n = format!("{path}.{member}");
                             }
                         }
                     }
-                    return n.to_string(); // unresolved: reported by the type checker
+                    return; // unresolved: reported by the type checker
                 }
-                let local = match kind {
-                    Kind::Var => info.variants.contains_key(n),
-                    Kind::Variant => info.variants.contains_key(n),
-                    Kind::Callee => info.decls.contains_key(n) || info.variants.contains_key(n),
-                    Kind::Fn | Kind::Type => info.decls.contains_key(n),
-                };
-                if local && !is_main {
-                    format!("{key}.{n}")
-                } else {
-                    n.to_string()
+                if !is_main {
+                    let local = match kind {
+                        Kind::Var | Kind::Variant => info.variants.contains_key(n.as_str()),
+                        Kind::Callee => info.decls.contains_key(n.as_str()) || info.variants.contains_key(n.as_str()),
+                        Kind::Fn | Kind::Type => info.decls.contains_key(n.as_str()),
+                    };
+                    if local {
+                        *n = format!("{key}.{n}");
+                    }
                 }
             };
-            let q = names::map_program(p, &resolve);
+            names::rename_program(&mut p, &mut resolve);
             for imp in &p.imports {
-                if !used.borrow().contains(&imp.alias) {
+                if !used.contains(&imp.alias) {
                     self.diags.push(
                         Diag::error("K0223", imp.span, format!("package \"{}\" is imported but not used", imp.path))
                             .with_hint("remove the import; unused imports are errors so every dependency is intentional"),
                     );
                 }
             }
-            self.out.types.extend(q.types);
-            self.out.structs.extend(q.structs);
-            self.out.enums.extend(q.enums);
-            self.out.fns.extend(q.fns);
+            self.out.types.extend(p.types);
+            self.out.structs.extend(p.structs);
+            self.out.enums.extend(p.enums);
+            self.out.fns.extend(p.fns);
         }
         self.pkgs.insert(key.to_string(), info);
     }
