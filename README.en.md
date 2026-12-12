@@ -124,7 +124,7 @@ kei explain K0301                  # explain an error code
 
 ## Use from AI agents (MCP)
 
-`kei mcp` is an MCP server on stdio. Agents call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain` as tools and get the same structured results as `--json`, counterexamples included. To prevent accidents, paths must stay inside the directory the server was started in, and `kei_build` cannot skip verification. The guide for agents is [AGENTS.md](AGENTS.md).
+`kei mcp` is an MCP server on stdio. Agents call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain` as tools and get the same structured results as `--json`, counterexamples included. To prevent accidents, paths must stay inside the directory the server was started in, and every tool runs in strict mode (`--strict`), so verification cannot be weakened. The guide for agents is [AGENTS.md](AGENTS.md).
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory

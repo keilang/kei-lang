@@ -206,10 +206,12 @@ while cond
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
 | `kei run [path]` | ビルドして実行 |
 | `kei cert [path]` | 関数ごとの保証レベル（`proved+tested` / `proved` / `tested` / `failed` / `unverified`）を JSON で出力 |
+| `kei cert --diff OLD NEW` | 2 つの証明書を比べ、保証レベルの低下・関数の削除・逃げ道の追加をエラー（K0603）、契約の変更をレビュー対象として列挙 |
 | `kei explain K0301` | エラーコードの説明 |
 | `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。ツールは check / verify / test / cert / build / explain。パスは起動ディレクトリ内に限定 |
 
 `path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（`check` / `verify` / `test` / `cert`）。
+`--strict`（または環境変数 `KEI_STRICT=1`）を付けると、検証を弱める指定（`--no-verify`・`--allow-tested`・既定 10000 ms を超える `--timeout`）を拒否し（K0601）、`kei verify` は証明されていない `property` もエラーにします（K0602）。CI やエージェントに任せる作業では常に付けることを推奨します。
 すべてのコマンドが `--json` に対応しています。パッケージ管理のコマンドは [04-packages.md](04-packages.md) を参照してください。
 
 ## エラーコード
@@ -221,6 +223,7 @@ while cond
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |
+| `K06xx` | 保証の方針（`K0601` 厳格モードが拒否した逃げ道、`K0602` 厳格モードで証明されていない property、`K0603` 証明書の差分で保証が下がった） |
 
 `kei explain <CODE>` で説明を表示します。
 

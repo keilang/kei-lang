@@ -1,0 +1,16 @@
+// Version 1: `clamp` is proved.
+fn clamp(x: Int, lo: Int, hi: Int) -> Int
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+{
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
+fn twice(x: Int) -> Int
+    requires -1000 <= x && x <= 1000
+    ensures result == 2 * x
+{
+    return x + x
+}

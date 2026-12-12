@@ -17,6 +17,8 @@ With the MCP server (`kei mcp`), these are the tools `kei_check`, `kei_verify`, 
 
 - **Never weaken a contract to make a proof pass.** A contract is the specification someone reviewed. If you believe the contract is wrong, say so and stop; do not edit it silently.
 - **Do not reach for escape hatches.** `--no-verify`, `--allow-tested`, longer `--timeout`, and `extern fn` all lower the guarantee and show up in `kei cert`. The MCP build tool does not offer them.
+- Run everything with `--strict` (or `KEI_STRICT=1`): it refuses the escape hatches above and also requires `property` declarations to be proved.
+- Before handing work back, compare certificates: `kei cert <path> > new.json` and `kei cert --diff old.json new.json`. A lowered level, a removed function or a new escape fails; a changed contract is listed so a human can review it.
 - If a proof fails and the counterexample looks impossible, the loop invariant is usually too weak: the prover only knows what the invariant says about the variables after each iteration. Add what is true (bounds, what has been seen so far).
 - When a proof gets stuck, **simplify the implementation** before adding proof text. Straight-line code with small helper functions proves faster and more reliably than one large function.
 - Keep contracts closed and local: each function's `ensures` should say what callers need, in terms of its own arguments and result.

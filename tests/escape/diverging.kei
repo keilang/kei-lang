@@ -1,0 +1,13 @@
+// `decreases *` (a loop that may run forever) is recorded as an escape in the certificate.
+fn serve(io: Io) {
+    var n = 0
+    while true
+        decreases *
+    {
+        n = 0
+    }
+}
+
+fn main(io: Io) {
+    serve(io)
+}
