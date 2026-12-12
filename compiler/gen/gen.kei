@@ -1,0 +1,2479 @@
+// Package gen: the C backend, written in Kei.
+//
+// It emits the same C as src/codegen.rs (compare with `kei build --emit-c`).
+// Two modes: checked (arithmetic traps on overflow, indexing is
+// bounds-checked, contracts are checked at run time) and trusted (the
+// program was verified, so all of that is erased).
+//
+// Memory: arrays and strings are reference-counted, copy-on-write buffers.
+// Every local owns one reference and releases it when its block ends or the
+// function returns; parameters are borrowed; fresh values used in borrowing
+// positions live in statement temporaries released after the statement.
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/genrt"
+
+// ---- the program, indexed by name
+
+struct Field { name: Str, ty: Str }
+struct SDecl { name: Str, fields: [Field] }
+struct VDecl { name: Str, fields: [Str] }
+struct EDecl { name: Str, variants: [VDecl] }
+struct TDecl { name: Str, base: Str, unit: Int, pred: Int }
+struct Param { name: Str, ty: Str, byref: Bool }
+struct FDecl {
+    name: Str,
+    kind: Str,
+    unit: Int,
+    params: [Param],
+    ret: Str,
+    pres: [Int],
+    posts: [Int],
+    body: Int,
+}
+
+pub struct Prog {
+    units: [load.Unit],
+    types: [TDecl],
+    structs: [SDecl],
+    enums: [EDecl],
+    fns: [FDecl],
+}
+
+// A list of (name, type) pairs: a scope, the owned locals of a block, or the
+// temporaries of a statement.
+struct Frame { names: [Str], tys: [Str] }
+
+pub struct Cg {
+    prog: Prog,
+    checked: Bool,
+    out: Str,
+    vars: [Frame],
+    tmp: Int,
+    temps: Frame,
+    owned: [Frame],
+    no_hoist: Int,
+    // the unit whose nodes are being emitted
+    cur: Int,
+}
+
+// An emitted expression: C source and Kei type.
+struct CE { c: Str, t: Str }
+
+fn ce(c: Str, t: Str) -> CE {
+    return CE { c: c, t: t }
+}
+
+fn frame() -> Frame {
+    return Frame { names: array(0, ""), tys: array(0, "") }
+}
+
+// ---- names
+
+fn hex_digit(d: Int) -> Str {
+    if 0 <= d && d < 10 {
+        return from_byte('0' + d)
+    }
+    if 10 <= d && d < 16 {
+        return from_byte('a' + d - 10)
+    }
+    return "0"
+}
+
+// The hex digits of a non-negative number, without leading zeros.
+fn hex(v: Int) -> Str {
+    if v <= 0 {
+        return "0"
+    }
+    var o = ""
+    var x = v
+    while x > 0
+        invariant x >= 0
+        decreases x
+    {
+        o = hex_digit(x % 16) + o
+        x = x / 16
+    }
+    return o
+}
+
+// A (possibly package-qualified) name as a C identifier fragment, like
+// names::c_ident: other characters become `_x<hex code point>_`.
+pub fn c_ident(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let b = s[i]
+        if ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9') || b == '_' {
+            o = o + from_byte(b)
+            i = i + 1
+        } else {
+            // decode one UTF-8 character
+            var cp = b
+            var n = 1
+            if b >= 240 {
+                cp = b - 240
+                n = 4
+            } else if b >= 224 {
+                cp = b - 224
+                n = 3
+            } else if b >= 192 {
+                cp = b - 192
+                n = 2
+            }
+            var k = 1
+            while k < n && i + k < len(s)
+                invariant 1 <= k && k <= 4 && i + k <= len(s) && cp >= 0 && cp < 1073741824
+                decreases n - k
+            {
+                if cp < 1000000 {
+                    cp = cp * 64 + s[i + k] % 64
+                }
+                k = k + 1
+            }
+            o = o + "_x" + hex(cp) + "_"
+            i = i + k
+        }
+    }
+    return o
+}
+
+// Rename every global name to its C identifier fragment, like c_program.
+fn c_names(p: parse.P) -> parse.P {
+    var q = p
+    var nodes = q.nodes
+    q.nodes = array(0, parse.node(p, -1))
+    var k = 0
+    while k < len(nodes)
+        invariant 0 <= k
+        decreases len(nodes) - k
+    {
+        let n = nodes[k]
+        if global_name(n.kind, n.text) {
+            let c = c_ident(n.text)
+            if c != n.text {
+                var m = n
+                m.text = c
+                nodes[k] = m
+            }
+        }
+        k = k + 1
+    }
+    q.nodes = nodes
+    return q
+}
+
+fn global_name(kind: Str, text: Str) -> Bool {
+    if kind == "ty" {
+        return !(text == "Int" || text == "Bool" || text == "Io" || text == "Str" || text == "()")
+    }
+    return kind == "fn" || kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "variant" || kind == "is"
+        || kind == "pat" || kind == "var" || kind == "inout" || kind == "call"
+}
+
+// ---- building the program
+
+fn ty_str(p: parse.P, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if n.kind == "tarr" && fuel > 0 && len(n.kids) > 0 {
+        return "[" + ty_str(p, n.kids[0], fuel - 1) + "]"
+    }
+    return n.text
+}
+
+fn kid(n: parse.Node, i: Int) -> Int {
+    if 0 <= i && i < len(n.kids) {
+        return n.kids[i]
+    }
+    return -1
+}
+
+fn tstr(p: parse.P, k: Int) -> Str {
+    return ty_str(p, k, len(p.nodes))
+}
+
+pub fn program_of(units0: [load.Unit]) -> Prog {
+    var units = array(0, load.Unit { file: "", p: empty_p() })
+    var u = 0
+    while u < len(units0)
+        invariant 0 <= u && u <= len(units0)
+        decreases len(units0) - u
+    {
+        units = push(units, load.Unit { file: units0[u].file, p: c_names(units0[u].p) })
+        u = u + 1
+    }
+    var g = Prog { units: units, types: array(0, TDecl { name: "", base: "", unit: 0, pred: 0 }), structs: array(0, SDecl { name: "", fields: array(0, Field { name: "", ty: "" }) }),
+        enums: array(0, EDecl { name: "", variants: array(0, VDecl { name: "", fields: array(0, "") }) }), fns: array(0, empty_fn()) }
+    var ui = 0
+    while ui < len(units)
+        invariant 0 <= ui && ui <= len(units)
+        decreases len(units) - ui
+    {
+        let p = units[ui].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "type" {
+                g.types = push(g.types, TDecl { name: n.text, base: tstr(p, kid(n, 0)), unit: ui, pred: kid(n, 1) })
+            } else if n.kind == "struct" {
+                var fs = array(0, Field { name: "", ty: "" })
+                var j = 0
+                while j < len(n.kids)
+                    invariant 0 <= j && j <= len(n.kids)
+                    decreases len(n.kids) - j
+                {
+                    let fd = parse.node(p, n.kids[j])
+                    fs = push(fs, Field { name: fd.text, ty: tstr(p, kid(fd, 0)) })
+                    j = j + 1
+                }
+                g.structs = push(g.structs, SDecl { name: n.text, fields: fs })
+            } else if n.kind == "enum" {
+                var vs = array(0, VDecl { name: "", fields: array(0, "") })
+                var j = 0
+                while j < len(n.kids)
+                    invariant 0 <= j && j <= len(n.kids)
+                    decreases len(n.kids) - j
+                {
+                    let vd = parse.node(p, n.kids[j])
+                    var fts = array(0, "")
+                    var m = 0
+                    while m < len(vd.kids)
+                        invariant 0 <= m && m <= len(vd.kids)
+                        decreases len(vd.kids) - m
+                    {
+                        fts = push(fts, tstr(p, vd.kids[m]))
+                        m = m + 1
+                    }
+                    vs = push(vs, VDecl { name: vd.text, fields: fts })
+                    j = j + 1
+                }
+                g.enums = push(g.enums, EDecl { name: n.text, variants: vs })
+            } else if n.kind == "fn" {
+                let pl = parse.node(p, kid(n, 0))
+                var ps = array(0, Param { name: "", ty: "", byref: false })
+                var j = 0
+                while j < len(pl.kids)
+                    invariant 0 <= j && j <= len(pl.kids)
+                    decreases len(pl.kids) - j
+                {
+                    let pn = parse.node(p, pl.kids[j])
+                    ps = push(ps, Param { name: pn.text, ty: tstr(p, kid(pn, 0)), byref: pn.num == 1 })
+                    j = j + 1
+                }
+                g.fns = push(g.fns, FDecl { name: n.text, kind: n.aux, unit: ui, params: ps, ret: tstr(p, kid(n, 1)),
+                    pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, body: kid(n, 5) })
+            }
+            i = i + 1
+        }
+        ui = ui + 1
+    }
+    return g
+}
+
+fn empty_fn() -> FDecl {
+    return FDecl { name: "", kind: "", unit: 0, params: array(0, Param { name: "", ty: "", byref: false }), ret: "()",
+        pres: array(0, 0), posts: array(0, 0), body: -1 }
+}
+
+fn find_type(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.types)
+{
+    var i = 0
+    while i < len(g.types)
+        invariant 0 <= i && i <= len(g.types)
+        decreases len(g.types) - i
+    {
+        if g.types[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_struct(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.structs)
+{
+    var i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        if g.structs[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_enum(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.enums)
+{
+    var i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        if g.enums[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_fn(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.fns)
+{
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i && i <= len(g.fns)
+        decreases len(g.fns) - i
+    {
+        if g.fns[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The enum declaring a variant, or -1.
+fn variant_enum(g: Prog, v: Str) -> Int
+    ensures -1 <= result && result < len(g.enums)
+{
+    var i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        if variant_index(g.enums[i], v) >= 0 {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn variant_index(e: EDecl, v: Str) -> Int
+    ensures -1 <= result && result < len(e.variants)
+{
+    var i = 0
+    while i < len(e.variants)
+        invariant 0 <= i && i <= len(e.variants)
+        decreases len(e.variants) - i
+    {
+        if e.variants[i].name == v {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn is_array(t: Str) -> Bool {
+    return len(t) >= 2 && t[0] == '[' && t[len(t) - 1] == ']'
+}
+
+fn elem(t: Str) -> Str {
+    if is_array(t) {
+        return substr(t, 1, len(t) - 1)
+    }
+    return "Int"
+}
+
+// Resolve refinement aliases (structurally).
+fn base_f(g: Prog, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return t
+    }
+    if is_array(t) {
+        return "[" + base_f(g, elem(t), fuel - 1) + "]"
+    }
+    let i = find_type(g, t)
+    if i >= 0 {
+        return base_f(g, g.types[i].base, fuel - 1)
+    }
+    return t
+}
+
+fn base(g: Prog, t: Str) -> Str {
+    return base_f(g, t, small(len(g.types)) + 64)
+}
+
+fn has_rc_f(g: Prog, t: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    let b = base(g, t)
+    if is_array(b) || b == "Str" {
+        return true
+    }
+    if fuel == 0 {
+        return false
+    }
+    let s = find_struct(g, b)
+    if s >= 0 {
+        let fs = g.structs[s].fields
+        var i = 0
+        while i < len(fs)
+            invariant 0 <= i && i <= len(fs)
+            decreases len(fs) - i
+        {
+            if has_rc_f(g, fs[i].ty, fuel - 1) {
+                return true
+            }
+            i = i + 1
+        }
+        return false
+    }
+    let e = find_enum(g, b)
+    if e >= 0 {
+        let vs = g.enums[e].variants
+        var i = 0
+        while i < len(vs)
+            invariant 0 <= i && i <= len(vs)
+            decreases len(vs) - i
+        {
+            var j = 0
+            while j < len(vs[i].fields)
+                invariant 0 <= j
+                decreases len(vs[i].fields) - j
+            {
+                if has_rc_f(g, vs[i].fields[j], fuel - 1) {
+                    return true
+                }
+                j = j + 1
+            }
+            i = i + 1
+        }
+    }
+    return false
+}
+
+fn has_rc(g: Prog, t: Str) -> Bool {
+    return has_rc_f(g, t, small(len(g.structs)) + small(len(g.enums)) + 2)
+}
+
+fn tid_f(g: Prog, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    let b = base(g, t)
+    if b == "Int" {
+        return "int"
+    }
+    if b == "Bool" {
+        return "bool"
+    }
+    if b == "Str" {
+        return "str"
+    }
+    if b == "Io" || b == "()" {
+        return "unit"
+    }
+    if is_array(b) {
+        if fuel == 0 {
+            return "arr_"
+        }
+        return "arr_" + tid_f(g, elem(b), fuel - 1)
+    }
+    return b
+}
+
+fn tid(g: Prog, t: Str) -> Str {
+    return tid_f(g, t, len(t))
+}
+
+pub fn cty(g: Prog, t: Str) -> Str {
+    let b = base(g, t)
+    if b == "Int" {
+        return "int64_t"
+    }
+    if b == "Bool" {
+        return "bool"
+    }
+    if b == "Io" {
+        return "kei_io"
+    }
+    if b == "Str" || is_array(b) {
+        return "kei_arr *"
+    }
+    if b == "()" {
+        return "void"
+    }
+    return "k_" + b
+}
+
+fn field_type(g: Prog, t: Str, f: Str) -> Str {
+    let s = find_struct(g, base(g, t))
+    if s >= 0 {
+        let fs = g.structs[s].fields
+        var i = 0
+        while i < len(fs)
+            invariant 0 <= i && i <= len(fs)
+            decreases len(fs) - i
+        {
+            if fs[i].name == f {
+                return fs[i].ty
+            }
+            i = i + 1
+        }
+    }
+    return "Int"
+}
+
+fn c_str(s: Str) -> Str {
+    var o = "\""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let b = s[i]
+        if b == '"' {
+            o = o + "\\\""
+        } else if b == '\\' {
+            o = o + "\\\\"
+        } else if b == '\n' {
+            o = o + "\\n"
+        } else if b == '\t' {
+            o = o + "\\t"
+        } else {
+            o = o + from_byte(b)
+        }
+        i = i + 1
+    }
+    return o + "\""
+}
+
+// ---- emitter state
+
+fn nd(g: Cg, k: Int) -> parse.Node {
+    if 0 <= g.cur && g.cur < len(g.prog.units) {
+        return parse.node(g.prog.units[g.cur].p, k)
+    }
+    return parse.node(empty_p(), -1)
+}
+
+fn lookup(g: Cg, n: Str) -> Str {
+    var s = len(g.vars)
+    while s > 0
+        invariant 0 <= s && s <= len(g.vars)
+        decreases s
+    {
+        s = s - 1
+        let f = g.vars[s]
+        var i = len(f.names)
+        while i > 0
+            invariant 0 <= i && i <= len(f.names)
+            decreases i
+        {
+            i = i - 1
+            if f.names[i] == n && i < len(f.tys) {
+                return f.tys[i]
+            }
+        }
+    }
+    return "Int"
+}
+
+fn in_scope(g: Cg, n: Str) -> Bool {
+    var s = 0
+    while s < len(g.vars)
+        invariant 0 <= s && s <= len(g.vars)
+        decreases len(g.vars) - s
+    {
+        let f = g.vars[s]
+        var i = 0
+        while i < len(f.names)
+            invariant 0 <= i && i <= len(f.names)
+            decreases len(f.names) - i
+        {
+            if f.names[i] == n {
+                return true
+            }
+            i = i + 1
+        }
+        s = s + 1
+    }
+    return false
+}
+
+fn push_scope(inout g: Cg, f: Frame) {
+    g.vars = push(g.vars, f)
+}
+
+fn pop_scope(inout g: Cg) {
+    var out = array(0, frame())
+    var i = 0
+    while i < len(g.vars) - 1
+        invariant 0 <= i
+        decreases len(g.vars) - i
+    {
+        out = push(out, g.vars[i])
+        i = i + 1
+    }
+    g.vars = out
+}
+
+// Add a name to the innermost scope.
+fn bind(inout g: Cg, n: Str, t: Str) {
+    if len(g.vars) == 0 {
+        g.vars = [frame()]
+    }
+    let last = len(g.vars) - 1
+    var vars = g.vars
+    g.vars = array(0, frame())
+    var f = vars[last]
+    f.names = push(f.names, n)
+    f.tys = push(f.tys, t)
+    vars[last] = f
+    g.vars = vars
+}
+
+fn add(f: Frame, n: Str, t: Str) -> Frame {
+    var r = f
+    r.names = push(r.names, n)
+    r.tys = push(r.tys, t)
+    return r
+}
+
+fn fresh(inout g: Cg, prefix: Str) -> Str {
+    if g.tmp < 4611686018427387904 {
+        g.tmp = g.tmp + 1
+    }
+    return prefix + to_str(g.tmp)
+}
+
+fn indent(n: Int) -> Str {
+    var o = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i
+        decreases n - i
+    {
+        o = o + "    "
+        i = i + 1
+    }
+    return o
+}
+
+fn line(inout g: Cg, ind: Int, s: Str) {
+    g.out = g.out + indent(ind)
+    g.out = g.out + s
+    g.out = g.out + "\n"
+}
+
+fn share(g: Prog, code: Str, t: Str) -> Str {
+    if !has_rc(g, t) {
+        return code
+    }
+    let b = base(g, t)
+    if is_array(b) || b == "Str" {
+        return "kei_share(" + code + ")"
+    }
+    if b == "Int" || b == "Bool" || b == "Io" || b == "()" {
+        return code
+    }
+    return "ks_" + b + "(" + code + ")"
+}
+
+// The C statement that drops one reference held by `code`, or "".
+fn release(g: Prog, code: Str, t: Str) -> Str {
+    if !has_rc(g, t) {
+        return ""
+    }
+    let b = base(g, t)
+    if b == "Str" {
+        return "kei_release(" + code + ", 0);"
+    }
+    if is_array(b) {
+        let e = elem(b)
+        var re = "0"
+        if has_rc(g, e) {
+            re = "kre_" + tid(g, e)
+        }
+        return "kei_release(" + code + ", " + re + ");"
+    }
+    if b == "Int" || b == "Bool" || b == "Io" || b == "()" {
+        return ""
+    }
+    return "kr_" + b + "(" + code + ");"
+}
+
+fn is_place(n: parse.Node) -> Bool {
+    return n.kind == "var" || n.kind == "field" || n.kind == "index" || (n.kind == "call" && n.text == "old")
+}
+
+// Emit a line, with the declarations of its temporaries before it and their
+// releases after it.
+fn emit(inout g: Cg, ind: Int, s: Str) {
+    let temps = g.temps
+    g.temps = frame()
+    var i = 0
+    while i < len(temps.names) && i < len(temps.tys)
+        invariant 0 <= i
+        decreases len(temps.names) - i
+    {
+        let d = cty(g.prog, temps.tys[i]) + " " + temps.names[i] + " = {0};"
+        line(&g, ind, d)
+        i = i + 1
+    }
+    line(&g, ind, s)
+    release_list(&g, ind, temps)
+}
+
+fn declare_temps(inout g: Cg, ind: Int) -> Frame {
+    let temps = g.temps
+    g.temps = frame()
+    var i = 0
+    while i < len(temps.names) && i < len(temps.tys)
+        invariant 0 <= i
+        decreases len(temps.names) - i
+    {
+        let d = cty(g.prog, temps.tys[i]) + " " + temps.names[i] + " = {0};"
+        line(&g, ind, d)
+        i = i + 1
+    }
+    return temps
+}
+
+fn release_list(inout g: Cg, ind: Int, f: Frame) {
+    var i = 0
+    while i < len(f.names) && i < len(f.tys)
+        invariant 0 <= i
+        decreases len(f.names) - i
+    {
+        let r = release(g.prog, f.names[i], f.tys[i])
+        if r != "" {
+            line(&g, ind, r)
+        }
+        i = i + 1
+    }
+}
+
+fn own_local(inout g: Cg, name: Str, t: Str) {
+    if has_rc(g.prog, t) && len(g.owned) > 0 {
+        let last = len(g.owned) - 1
+        var owned = g.owned
+        g.owned = array(0, frame())
+        owned[last] = add(owned[last], "v_" + name, t)
+        g.owned = owned
+    }
+}
+
+fn elem_ptr(g: Prog, arr: Str, idx: Str, e: Str, ln: Int, checked: Bool) -> Str {
+    let ct = cty(g, e)
+    if checked {
+        return "(*(" + ct + " *)kei_at(" + arr + ", " + idx + ", " + to_str(ln) + "))"
+    }
+    return "(((" + ct + " *)(" + arr + ")->data)[" + idx + "])"
+}
+
+// ---- expressions
+
+// Expression in a borrowing position (operand, argument, scrutinee).
+fn borrow(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
+    requires fuel >= 0
+    decreases fuel * 4 + 2
+{
+    let r = expr(&g, k, inspec, fuel)
+    let n = nd(g, k)
+    if g.no_hoist > 0 || is_place(n) || !has_rc(g.prog, r.t) || n.kind == "var" || n.kind == "inout" {
+        return r
+    }
+    let name = fresh(&g, "k_t")
+    g.temps = add(g.temps, name, r.t)
+    return ce("(" + name + " = " + r.c + ")", r.t)
+}
+
+// Expression in a copy context (binding, storing, returning).
+fn owned(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
+    requires fuel >= 0
+    decreases fuel * 4 + 2
+{
+    let r = expr(&g, k, inspec, fuel)
+    if is_place(nd(g, k)) {
+        return ce(share(g.prog, r.c, r.t), r.t)
+    }
+    return r
+}
+
+fn binop_c(op: Str, a: Str, b: Str, checked: Bool, ln: Int) -> Str {
+    let l = to_str(ln)
+    if checked {
+        if op == "+" {
+            return "k_add(" + a + ", " + b + ", " + l + ")"
+        }
+        if op == "-" {
+            return "k_sub(" + a + ", " + b + ", " + l + ")"
+        }
+        if op == "*" {
+            return "k_mul(" + a + ", " + b + ", " + l + ")"
+        }
+        if op == "/" {
+            return "k_div(" + a + ", " + b + ", " + l + ")"
+        }
+        if op == "%" {
+            return "k_mod(" + a + ", " + b + ", " + l + ")"
+        }
+    }
+    if op == "==>" {
+        return "(!" + a + " || " + b + ")"
+    }
+    return "(" + a + " " + op + " " + b + ")"
+}
+
+fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
+    requires fuel >= 0
+    decreases fuel * 4 + 1
+{
+    let n = nd(g, k)
+    if fuel == 0 {
+        return ce("0", "Int")
+    }
+    let f = fuel - 1
+    let ln = n.line
+    let x = kid(n, 0)
+    if n.kind == "int" {
+        if n.num == -9223372036854775808 {
+            return ce("INT64_MIN", "Int")
+        }
+        return ce("INT64_C(" + to_str(n.num) + ")", "Int")
+    }
+    if n.kind == "bool" {
+        return ce(n.text, "Bool")
+    }
+    if n.kind == "str" {
+        return ce("kei_str_lit(" + c_str(n.text) + ", " + to_str(len(n.text)) + ")", "Str")
+    }
+    if n.kind == "var" {
+        if n.text == "result" {
+            return ce("k_result", lookup(g, "result"))
+        }
+        if n.text == "self" {
+            return ce("k_self", lookup(g, "self"))
+        }
+        if !in_scope(g, n.text) && variant_enum(g.prog, n.text) >= 0 {
+            let r = call(&g, k, n.text, array(0, 0), inspec, fuel)
+            return r
+        }
+        return ce("v_" + n.text, lookup(g, n.text))
+    }
+    if n.kind == "not" {
+        let a = borrow(&g, x, inspec, f)
+        return ce("(!" + a.c + ")", "Bool")
+    }
+    if n.kind == "neg" {
+        let a = borrow(&g, x, inspec, f)
+        if inspec || !g.checked {
+            return ce("(-" + a.c + ")", "Int")
+        }
+        return ce("k_neg(" + a.c + ", " + to_str(ln) + ")", "Int")
+    }
+    if n.kind == "bin" {
+        let a = borrow(&g, x, inspec, f)
+        let b = borrow(&g, kid(n, 1), inspec, f)
+        let op = n.text
+        if base(g.prog, a.t) == "Str" {
+            if op == "+" {
+                return ce("kei_str_cat(" + a.c + ", " + b.c + ", " + to_str(ln) + ")", "Str")
+            }
+            if op == "==" {
+                return ce("kei_str_eq(" + a.c + ", " + b.c + ")", "Bool")
+            }
+            if op == "!=" {
+                return ce("(!kei_str_eq(" + a.c + ", " + b.c + "))", "Bool")
+            }
+        }
+        var t = "Bool"
+        if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
+            t = "Int"
+        }
+        return ce(binop_c(op, a.c, b.c, !inspec && g.checked, ln), t)
+    }
+    if n.kind == "forall" || n.kind == "exists" {
+        let ok = fresh(&g, "k_q")
+        let lo = expr(&g, x, true, f)
+        let hi = expr(&g, kid(n, 1), true, f)
+        let v = n.text
+        push_scope(&g, add(frame(), v, "Int"))
+        g.no_hoist = deeper(g.no_hoist, 1)
+        let body = expr(&g, kid(n, 2), true, f)
+        g.no_hoist = shallower(g.no_hoist)
+        pop_scope(&g)
+        if n.kind == "forall" {
+            return ce("({ bool " + ok + " = true; for (int64_t v_" + v + " = " + lo.c + "; " + ok + " && v_" + v + " < " + hi.c + "; v_" + v
+                + "++) { if (!" + body.c + ") " + ok + " = false; } " + ok + "; })", "Bool")
+        }
+        return ce("({ bool " + ok + " = false; for (int64_t v_" + v + " = " + lo.c + "; !" + ok + " && v_" + v + " < " + hi.c + "; v_" + v
+            + "++) { if (" + body.c + ") " + ok + " = true; } " + ok + "; })", "Bool")
+    }
+    if n.kind == "array" {
+        let t = fresh(&g, "k_a")
+        var parts = array(0, "")
+        var et = "Int"
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i
+            decreases len(n.kids) - i
+        {
+            let r = owned(&g, n.kids[i], inspec, f)
+            et = r.t
+            parts = push(parts, r.c)
+            i = i + 1
+        }
+        let ct = cty(g.prog, et)
+        var s = "({ kei_arr *" + t + " = kei_arr_alloc(" + to_str(len(parts)) + ", sizeof(" + ct + "), " + to_str(ln) + "); "
+        var j = 0
+        while j < len(parts)
+            invariant 0 <= j
+            decreases len(parts) - j
+        {
+            s = s + "((" + ct + " *)" + t + "->data)[" + to_str(j) + "] = " + parts[j] + "; "
+            j = j + 1
+        }
+        s = s + t + "; })"
+        return ce(s, "[" + et + "]")
+    }
+    if n.kind == "index" {
+        let a = borrow(&g, x, inspec, f)
+        let i = borrow(&g, kid(n, 1), inspec, f)
+        if base(g.prog, a.t) == "Str" {
+            if g.checked {
+                return ce("kei_str_at(" + a.c + ", " + i.c + ", " + to_str(ln) + ")", "Int")
+            }
+            return ce("((int64_t)(" + a.c + ")->data[" + i.c + "])", "Int")
+        }
+        let e = elem(base(g.prog, a.t))
+        return ce(elem_ptr(g.prog, a.c, i.c, e, ln, g.checked), e)
+    }
+    if n.kind == "field" {
+        let a = borrow(&g, x, inspec, f)
+        return ce("(" + a.c + ")." + n.text, field_type(g.prog, a.t, n.text))
+    }
+    if n.kind == "lit" {
+        let si = find_struct(g.prog, n.text)
+        var parts = ""
+        if si >= 0 {
+            let fs = g.prog.structs[si].fields
+            var i = 0
+            while i < len(fs)
+                invariant 0 <= i
+                decreases len(fs) - i
+            {
+                var v = -1
+                var j = 0
+                while j < len(n.kids)
+                    invariant 0 <= j
+                    decreases len(n.kids) - j
+                {
+                    let fi = nd(g, n.kids[j])
+                    if fi.text == fs[i].name {
+                        v = kid(fi, 0)
+                    }
+                    j = j + 1
+                }
+                let r = owned(&g, v, inspec, f)
+                if parts != "" {
+                    parts = parts + ", "
+                }
+                parts = parts + "." + fs[i].name + " = " + r.c
+                i = i + 1
+            }
+        }
+        if parts == "" {
+            parts = "._dummy = 0"
+        }
+        return ce("((k_" + n.text + "){ " + parts + " })", n.text)
+    }
+    if n.kind == "is" {
+        let a = borrow(&g, x, inspec, f)
+        let ei = variant_enum(g.prog, n.text)
+        var vi = 0
+        if ei >= 0 {
+            vi = variant_index(g.prog.enums[ei], n.text)
+        }
+        return ce("((" + a.c + ").tag == " + to_str(vi) + ")", "Bool")
+    }
+    if n.kind == "match" {
+        let s = borrow(&g, x, inspec, f)
+        let ei = find_enum(g.prog, base(g.prog, s.t))
+        let m = fresh(&g, "k_m")
+        let r = fresh(&g, "k_r")
+        var conds = array(0, "")
+        var bodies = array(0, "")
+        var out_t = "Int"
+        var i = 1
+        while i < len(n.kids)
+            invariant 1 <= i
+            decreases len(n.kids) - i
+        {
+            let arm = nd(g, n.kids[i])
+            let pat = pattern(g, ei, kid(arm, 0), m)
+            push_scope(&g, pat.binds)
+            let b = owned(&g, kid(arm, 1), inspec, f)
+            pop_scope(&g)
+            out_t = b.t
+            var decls = ""
+            var j = 0
+            while j < len(pat.binds.names) && j < len(pat.binds.tys) && j < len(pat.srcs)
+                invariant 0 <= j
+                decreases len(pat.binds.names) - j
+            {
+                decls = decls + cty(g.prog, pat.binds.tys[j]) + " v_" + pat.binds.names[j] + " = " + pat.srcs[j] + "; "
+                j = j + 1
+            }
+            conds = push(conds, pat.cond)
+            bodies = push(bodies, "{ " + decls + r + " = " + b.c + "; }")
+            i = i + 1
+        }
+        var o = "({ " + cty(g.prog, s.t) + " " + m + " = " + s.c + "; " + cty(g.prog, out_t) + " " + r + "; "
+        var j = 0
+        while j < len(conds) && j < len(bodies)
+            invariant 0 <= j
+            decreases len(conds) - j
+        {
+            if j == 0 {
+                o = o + "if (" + conds[j] + ") " + bodies[j] + " "
+            } else if j == len(bodies) - 1 {
+                o = o + "else " + bodies[j] + " "
+            } else {
+                o = o + "else if (" + conds[j] + ") " + bodies[j] + " "
+            }
+            j = j + 1
+        }
+        return ce(o + r + "; })", out_t)
+    }
+    if n.kind == "call" {
+        let r = call(&g, k, n.text, n.kids, inspec, fuel)
+        return r
+    }
+    if n.kind == "inout" {
+        return ce("(&v_" + n.text + ")", lookup(g, n.text))
+    }
+    return ce("0", "Int")
+}
+
+// Condition and bindings (name, type, C source) of a pattern over `m`.
+struct Pat { cond: Str, binds: Frame, srcs: [Str] }
+
+fn pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
+    let p = nd(g, pk)
+    var out = Pat { cond: "1", binds: frame(), srcs: array(0, "") }
+    if p.kind != "pat" || ei < 0 || ei >= len(g.prog.enums) {
+        return out
+    }
+    let e = g.prog.enums[ei]
+    let vi = variant_index(e, p.text)
+    if vi < 0 {
+        return out
+    }
+    let v = e.variants[vi]
+    out.cond = m + ".tag == " + to_str(vi)
+    var i = 0
+    while i < len(p.kids) && i < len(v.fields)
+        invariant 0 <= i
+        decreases len(p.kids) - i
+    {
+        out.binds = add(out.binds, nd(g, p.kids[i]).text, v.fields[i])
+        out.srcs = push(out.srcs, m + "." + p.text + "__" + to_str(i))
+        i = i + 1
+    }
+    return out
+}
+
+fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) -> CE
+    requires fuel >= 0
+    decreases fuel * 4
+{
+    if fuel == 0 {
+        return ce("0", "Int")
+    }
+    let f = fuel - 1
+    let ln = to_str(nd(g, k).line)
+    let a0 = kid_of(args, 0)
+    let a1 = kid_of(args, 1)
+    if name == "old" {
+        let r = expr(&g, a0, inspec, f)
+        let an = nd(g, a0)
+        if an.kind == "var" {
+            return ce("k_old_" + an.text, r.t)
+        }
+    }
+    if name == "println" {
+        let an = nd(g, a1)
+        if an.kind == "str" {
+            return ce("puts(" + c_str(an.text) + ")", "()")
+        }
+        let v = borrow(&g, a1, inspec, f)
+        let b = base(g.prog, v.t)
+        var fname = "kei_println_int"
+        if b == "Bool" {
+            fname = "kei_println_bool"
+        } else if b == "Str" {
+            fname = "kei_println_s"
+        } else if b == "[Bool]" {
+            fname = "kei_println_arr_bool"
+        } else if is_array(b) {
+            fname = "kei_println_arr_int"
+        }
+        return ce(fname + "(" + v.c + ")", "()")
+    }
+    if name == "push" {
+        let a = borrow(&g, a0, inspec, f)
+        let v = owned(&g, a1, inspec, f)
+        let tv = fresh(&g, "k_v")
+        var se = "0"
+        if has_rc(g.prog, v.t) {
+            se = "kse_" + tid(g.prog, v.t)
+        }
+        return ce("({ " + cty(g.prog, v.t) + " " + tv + " = " + v.c + "; kei_pushed(" + a.c + ", &" + tv + ", " + se + ", " + ln + "); })", a.t)
+    }
+    if name == "to_str" {
+        let a = borrow(&g, a0, inspec, f)
+        return ce("kei_str_of_int(" + a.c + ")", "Str")
+    }
+    if name == "from_byte" {
+        let a = borrow(&g, a0, inspec, f)
+        return ce("kei_str_byte(" + a.c + ", " + ln + ")", "Str")
+    }
+    if name == "substr" {
+        let s = borrow(&g, a0, inspec, f)
+        let lo = borrow(&g, a1, inspec, f)
+        let hi = borrow(&g, kid_of(args, 2), inspec, f)
+        return ce("kei_str_sub(" + s.c + ", " + lo.c + ", " + hi.c + ", " + ln + ")", "Str")
+    }
+    if name == "len" {
+        let a = borrow(&g, a0, inspec, f)
+        return ce("((" + a.c + ")->len)", "Int")
+    }
+    if name == "array" {
+        let nn0 = borrow(&g, a0, inspec, f)
+        let v = owned(&g, a1, inspec, f)
+        let ct = cty(g.prog, v.t)
+        let t = fresh(&g, "k_a")
+        let nn = fresh(&g, "k_n")
+        let vv = fresh(&g, "k_v")
+        let i = fresh(&g, "k_i")
+        let shared = share(g.prog, vv, v.t)
+        var drop = ""
+        let r = release(g.prog, vv, v.t)
+        if r != "" {
+            drop = "if (" + nn + " == 0) { " + r + " } "
+        }
+        let s = "({ int64_t " + nn + " = " + nn0.c + "; " + ct + " " + vv + " = " + v.c + "; kei_arr *" + t + " = kei_arr_alloc(" + nn + ", sizeof(" + ct
+            + "), " + ln + "); for (int64_t " + i + " = 0; " + i + " < " + nn + "; " + i + "++) ((" + ct + " *)" + t + "->data)[" + i + "] = " + i + " ? "
+            + shared + " : " + vv + "; " + drop + t + "; })"
+        return ce(s, "[" + v.t + "]")
+    }
+    let ei = variant_enum(g.prog, name)
+    if ei >= 0 {
+        let e = g.prog.enums[ei]
+        let vi = variant_index(e, name)
+        var parts = ".tag = " + to_str(vi)
+        var i = 0
+        while i < len(args)
+            invariant 0 <= i
+            decreases len(args) - i
+        {
+            let r = owned(&g, args[i], inspec, f)
+            parts = parts + ", ." + name + "__" + to_str(i) + " = " + r.c
+            i = i + 1
+        }
+        return ce("((k_" + e.name + "){ " + parts + " })", e.name)
+    }
+    let fi = find_fn(g.prog, name)
+    var cargs = ""
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let r = borrow(&g, args[i], inspec, f)
+        if i > 0 {
+            cargs = cargs + ", "
+        }
+        cargs = cargs + r.c
+        i = i + 1
+    }
+    var ret = "()"
+    if fi >= 0 && fi < len(g.prog.fns) {
+        ret = g.prog.fns[fi].ret
+    }
+    return ce("k_" + name + "(" + cargs + ")", ret)
+}
+
+fn kid_of(xs: [Int], i: Int) -> Int {
+    if 0 <= i && i < len(xs) {
+        return xs[i]
+    }
+    return -1
+}
+
+// ---- statements
+
+fn check(inout g: Cg, ind: Int, cond: Str, what: Str, ln: Int) {
+    emit(&g, ind, "if (!(" + cond + ")) kei_fail(" + c_str(what) + ", " + to_str(ln) + ");")
+}
+
+// The refinement predicate of a type, or "".
+fn refinement_check(g: Prog, t: Str) -> Str {
+    if find_type(g, t) >= 0 {
+        return "kt_" + t
+    }
+    return ""
+}
+
+fn type_checks(inout g: Cg, ind: Int, t: Str, val: Str, what: Str, ln: Int) {
+    if !g.checked {
+        return
+    }
+    let f = refinement_check(g.prog, t)
+    if f != "" {
+        check(&g, ind, f + "(" + val + ")", what, ln)
+    }
+}
+
+fn ends_with_return(g: Cg, block: Int) -> Bool {
+    let b = nd(g, block)
+    if len(b.kids) == 0 {
+        return false
+    }
+    return nd(g, b.kids[len(b.kids) - 1]).kind == "return"
+}
+
+fn pop_owned(inout g: Cg) -> Frame {
+    if len(g.owned) == 0 {
+        return frame()
+    }
+    let last = g.owned[len(g.owned) - 1]
+    var out = array(0, frame())
+    var i = 0
+    while i < len(g.owned) - 1
+        invariant 0 <= i
+        decreases len(g.owned) - i
+    {
+        out = push(out, g.owned[i])
+        i = i + 1
+    }
+    g.owned = out
+    return last
+}
+
+fn stmts(inout g: Cg, fi: Int, block: Int, ind: Int, fuel: Int)
+    requires fuel >= 0
+    decreases fuel * 4 + 2
+{
+    push_scope(&g, frame())
+    g.owned = push(g.owned, frame())
+    let b = nd(g, block)
+    var i = 0
+    while i < len(b.kids)
+        invariant 0 <= i
+        decreases len(b.kids) - i
+    {
+        stmt(&g, fi, b.kids[i], ind, fuel)
+        i = i + 1
+    }
+    let fr = pop_owned(&g)
+    if !ends_with_return(g, block) {
+        release_list(&g, ind, fr)
+    }
+    pop_scope(&g)
+}
+
+// `name = push(name, v)` / `name = name + t` (strings): 1 push, 2 append, 0 neither.
+fn append_kind(g: Cg, name: Str, value: Int) -> Int {
+    let v = nd(g, value)
+    let a = nd(g, kid(v, 0))
+    let self_ref = a.kind == "var" && a.text == name
+    if v.kind == "call" && v.text == "push" && len(v.kids) == 2 && self_ref {
+        return 1
+    }
+    if v.kind == "bin" && v.text == "+" && self_ref && base(g.prog, lookup(g, name)) == "Str" {
+        return 2
+    }
+    return 0
+}
+
+// `name.field = push(name.field, v)` / `name.field = name.field + t`.
+fn field_append_kind(g: Cg, name: Str, field: Str, value: Int) -> Int {
+    let st = find_struct(g.prog, base(g.prog, lookup(g, name)))
+    if st < 0 {
+        return 0
+    }
+    var known = false
+    let fs = g.prog.structs[st].fields
+    var i = 0
+    while i < len(fs)
+        invariant 0 <= i
+        decreases len(fs) - i
+    {
+        if fs[i].name == field {
+            known = true
+        }
+        i = i + 1
+    }
+    if !known {
+        return 0
+    }
+    let ft = field_type(g.prog, lookup(g, name), field)
+    let v = nd(g, value)
+    let a = nd(g, kid(v, 0))
+    let b0 = nd(g, kid(a, 0))
+    let self_ref = a.kind == "field" && a.text == field && b0.kind == "var" && b0.text == name
+    if v.kind == "call" && v.text == "push" && len(v.kids) == 2 && self_ref {
+        return 1
+    }
+    if v.kind == "bin" && v.text == "+" && self_ref && base(g.prog, ft) == "Str" {
+        return 2
+    }
+    return 0
+}
+
+fn push_code(inout g: Cg, place: Str, e: Str, arg: Int, ln: Int, fuel: Int) -> Str
+    requires fuel >= 0
+{
+    let v = owned(&g, arg, false, fuel)
+    let tv = fresh(&g, "k_v")
+    var se = "0"
+    if has_rc(g.prog, e) {
+        se = "kse_" + tid(g.prog, e)
+    }
+    var chk = ""
+    let rf = refinement_check(g.prog, e)
+    if rf != "" && g.checked {
+        chk = "if (!" + rf + "(" + tv + ")) kei_fail(\"pushed element satisfies its type\", " + to_str(ln) + "); "
+    }
+    return "{ " + cty(g.prog, e) + " " + tv + " = " + v.c + "; " + chk + "kei_push(&" + place + ", &" + tv + ", " + se + ", " + to_str(ln) + "); }"
+}
+
+fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
+    requires fuel >= 0
+    decreases fuel * 4
+{
+    if fuel == 0 {
+        return
+    }
+    let f = fuel - 1
+    let s = nd(g, k)
+    if s.kind == "let" || s.kind == "var" {
+        stmt_let(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "assign" {
+        stmt_assign(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "assign-index" {
+        stmt_assign_index(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "assign-field" {
+        stmt_assign_field(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "if" {
+        stmt_if(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "smatch" {
+        stmt_smatch(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "while" {
+        stmt_while(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "return" {
+        stmt_return(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "assert" {
+        stmt_assert(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "expr" {
+        stmt_expr(&g, fi, s, ind, f)
+        return
+    }
+}
+
+fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    let v = owned(&g, kid(s, 1), false, f)
+    var t = v.t
+    if x >= 0 {
+        t = tstr(cur_p(g), x)
+    }
+    let a1382_1 = cty(g.prog, t) + " v_" + name + " = " + v.c + ";"
+    emit(&g, ind, a1382_1)
+    type_checks(&g, ind, t, "v_" + name, "`" + name + "` satisfies its type", ln)
+    bind(&g, name, t)
+    own_local(&g, name, t)
+    return
+}
+
+fn stmt_assign(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    let ak = append_kind(g, name, x)
+    let t = lookup(g, name)
+    if ak == 1 {
+        let arg = kid(nd(g, x), 1)
+        let a1393_1 = elem(base(g.prog, t))
+        let code = push_code(&g, "v_" + name, a1393_1, arg, ln, f)
+        emit(&g, ind, code)
+        return
+    }
+    if ak == 2 {
+        let a1398_0 = kid(nd(g, x), 1)
+        let v = borrow(&g, a1398_0, false, f)
+        emit(&g, ind, "kei_str_append(&v_" + name + ", " + v.c + ", " + to_str(ln) + ");")
+        type_checks(&g, ind, t, "v_" + name, "`" + name + "` satisfies its type", ln)
+        return
+    }
+    let v = owned(&g, x, false, f)
+    let r = release(g.prog, "v_" + name, t)
+    if r != "" {
+        let tv = fresh(&g, "k_v")
+        let a1407_1 = "{ " + cty(g.prog, t) + " " + tv + " = " + v.c + "; " + r + " v_" + name + " = " + tv + "; }"
+        emit(&g, ind, a1407_1)
+    } else {
+        emit(&g, ind, "v_" + name + " = " + v.c + ";")
+    }
+    type_checks(&g, ind, t, "v_" + name, "`" + name + "` satisfies its type", ln)
+    return
+}
+
+fn stmt_assign_index(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    let i = borrow(&g, x, false, f)
+    let v = owned(&g, kid(s, 1), false, f)
+    let t = lookup(g, name)
+    let e = elem(base(g.prog, t))
+    let ct = cty(g.prog, e)
+    let ti = fresh(&g, "k_i")
+    let tv = fresh(&g, "k_v")
+    let temps = declare_temps(&g, ind)
+    line(&g, ind, "{ int64_t " + ti + " = " + i.c + "; " + ct + " " + tv + " = " + v.c + ";")
+    release_list(&g, deeper(ind, 1), temps)
+    type_checks(&g, deeper(ind, 1), e, tv, "element of `" + name + "` satisfies its type", ln)
+    var se = "0"
+    if has_rc(g.prog, e) {
+        se = "kse_" + tid(g.prog, e)
+    }
+    line(&g, deeper(ind, 1), "v_" + name + " = kei_unique(v_" + name + ", " + se + ", " + to_str(ln) + ");")
+    let place = elem_ptr(g.prog, "v_" + name, ti, e, ln, g.checked)
+    let r = release(g.prog, place, e)
+    if r != "" {
+        line(&g, deeper(ind, 1), r)
+    }
+    line(&g, deeper(ind, 1), place + " = " + tv + "; }")
+    return
+}
+
+fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    let field = s.aux
+    let fk = field_append_kind(g, name, field, x)
+    let ft = field_type(g.prog, lookup(g, name), field)
+    let place = "v_" + name + "." + field
+    if fk == 1 {
+        let arg = kid(nd(g, x), 1)
+        let a1446_1 = elem(base(g.prog, ft))
+        let code = push_code(&g, place, a1446_1, arg, ln, f)
+        emit(&g, ind, code)
+        type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
+        return
+    }
+    if fk == 2 {
+        let a1452_0 = kid(nd(g, x), 1)
+        let v = borrow(&g, a1452_0, false, f)
+        emit(&g, ind, "kei_str_append(&" + place + ", " + v.c + ", " + to_str(ln) + ");")
+        type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
+        return
+    }
+    let v = owned(&g, x, false, f)
+    let r = release(g.prog, place, ft)
+    if r != "" {
+        let tv = fresh(&g, "k_v")
+        let a1461_1 = "{ " + cty(g.prog, ft) + " " + tv + " = " + v.c + "; " + r + " " + place + " = " + tv + "; }"
+        emit(&g, ind, a1461_1)
+    } else {
+        emit(&g, ind, place + " = " + v.c + ";")
+    }
+    type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
+    return
+}
+
+fn stmt_if(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+    decreases f * 4 + 3
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    let c = borrow(&g, x, false, f)
+    let kc = fresh(&g, "k_c")
+    line(&g, ind, "{")
+    let temps = declare_temps(&g, deeper(ind, 1))
+    line(&g, deeper(ind, 1), "bool " + kc + " = " + c.c + ";")
+    release_list(&g, deeper(ind, 1), temps)
+    line(&g, deeper(ind, 1), "if (" + kc + ") {")
+    stmts(&g, fi, kid(s, 1), deeper(ind, 2), f)
+    if len(nd(g, kid(s, 2)).kids) == 0 {
+        line(&g, deeper(ind, 1), "}")
+    } else {
+        line(&g, deeper(ind, 1), "} else {")
+        stmts(&g, fi, kid(s, 2), deeper(ind, 2), f)
+        line(&g, deeper(ind, 1), "}")
+    }
+    line(&g, ind, "}")
+    return
+}
+
+fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+    decreases f * 4 + 3
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    let sc = expr(&g, x, false, f)
+    let ei = find_enum(g.prog, base(g.prog, sc.t))
+    let m = fresh(&g, "k_m")
+    let temps = declare_temps(&g, ind)
+    let a1492_1 = "{ " + cty(g.prog, sc.t) + " " + m + " = " + sc.c + ";"
+    line(&g, ind, a1492_1)
+    release_list(&g, deeper(ind, 1), temps)
+    let owns = !is_place(nd(g, x)) && has_rc(g.prog, sc.t)
+    let narms = len(s.kids) - 1
+    var i = 1
+    while i < len(s.kids)
+        invariant 1 <= i
+        decreases len(s.kids) - i
+    {
+        let arm = nd(g, s.kids[i])
+        let pat = pattern(g, ei, kid(arm, 0), m)
+        var head = "} else if (" + pat.cond + ") {"
+        if i == 1 {
+            head = "if (" + pat.cond + ") {"
+        } else if i == narms {
+            head = "} else {"
+        }
+        line(&g, deeper(ind, 1), head)
+        var sc2 = frame()
+        var fr = frame()
+        var j = 0
+        while j < len(pat.binds.names) && j < len(pat.binds.tys) && j < len(pat.srcs)
+            invariant 0 <= j
+            decreases len(pat.binds.names) - j
+        {
+            let bt = pat.binds.tys[j]
+            let bn = pat.binds.names[j]
+            let a1519_1 = cty(g.prog, bt) + " v_" + bn + " = " + share(g.prog, pat.srcs[j], bt) + ";"
+            line(&g, deeper(ind, 2), a1519_1)
+            sc2 = add(sc2, bn, bt)
+            if has_rc(g.prog, bt) {
+                fr = add(fr, "v_" + bn, bt)
+            }
+            j = j + 1
+        }
+        push_scope(&g, sc2)
+        g.owned = push(g.owned, fr)
+        stmts(&g, fi, kid(arm, 1), deeper(ind, 2), f)
+        let fr2 = pop_owned(&g)
+        if !ends_with_return(g, kid(arm, 1)) {
+            release_list(&g, deeper(ind, 2), fr2)
+        }
+        pop_scope(&g)
+        i = i + 1
+    }
+    line(&g, deeper(ind, 1), "}")
+    if owns {
+        let r = release(g.prog, m, sc.t)
+        if r != "" {
+            line(&g, deeper(ind, 1), r)
+        }
+    }
+    line(&g, ind, "}")
+    return
+}
+
+fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+    decreases f * 4 + 3
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    line(&g, ind, "for (;;) {")
+    if g.checked {
+        let invs = nd(g, kid(s, 1))
+        var i = 0
+        while i < len(invs.kids)
+            invariant 0 <= i
+            decreases len(invs.kids) - i
+        {
+            let c = expr(&g, invs.kids[i], true, f)
+            let a1556_3 = nd(g, invs.kids[i]).line
+            check(&g, deeper(ind, 1), c.c, "loop invariant", a1556_3)
+            i = i + 1
+        }
+    }
+    let c = borrow(&g, x, false, f)
+    let kc = fresh(&g, "k_c")
+    let temps = declare_temps(&g, deeper(ind, 1))
+    line(&g, deeper(ind, 1), "bool " + kc + " = " + c.c + ";")
+    release_list(&g, deeper(ind, 1), temps)
+    line(&g, deeper(ind, 1), "if (!" + kc + ") break;")
+    stmts(&g, fi, kid(s, 3), deeper(ind, 1), f)
+    line(&g, ind, "}")
+    return
+}
+
+fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    var all = frame()
+    var a = 0
+    while a < len(g.owned)
+        invariant 0 <= a
+        decreases len(g.owned) - a
+    {
+        let fr = g.owned[a]
+        var j = 0
+        while j < len(fr.names) && j < len(fr.tys)
+            invariant 0 <= j
+            decreases len(fr.names) - j
+        {
+            all = add(all, fr.names[j], fr.tys[j])
+            j = j + 1
+        }
+        a = a + 1
+    }
+    if x < 0 {
+        release_list(&g, ind, all)
+        inout_writeback(&g, fi, ind)
+        line(&g, ind, "return;")
+        return
+    }
+    let v = owned(&g, x, false, f)
+    let r = fresh(&g, "k_ret")
+    let a1596_1 = cty(g.prog, v.t) + " " + r + " = " + v.c + ";"
+    emit(&g, ind, a1596_1)
+    release_list(&g, ind, all)
+    inout_writeback(&g, fi, ind)
+    line(&g, ind, "return " + r + ";")
+    return
+}
+
+fn stmt_assert(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    if g.checked {
+        let c = expr(&g, x, true, f)
+        let a1605_3 = nd(g, x).line
+        check(&g, ind, c.c, "assertion", a1605_3)
+    }
+    return
+}
+
+fn stmt_expr(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    let v = borrow(&g, x, false, f)
+    emit(&g, ind, "(void)(" + v.c + ");")
+}
+
+fn safe_unit(g: Cg) -> Int
+    ensures result >= 0 && (len(g.prog.units) == 0 || result < len(g.prog.units))
+{
+    if 0 <= g.cur && g.cur < len(g.prog.units) {
+        return g.cur
+    }
+    return 0
+}
+
+// ---- functions
+
+fn params_c(g: Prog, f: FDecl) -> Str {
+    if len(f.params) == 0 {
+        return "void"
+    }
+    var o = ""
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let p = f.params[i]
+        if i > 0 {
+            o = o + ", "
+        }
+        if p.byref {
+            o = o + cty(g, p.ty) + " *pp_" + p.name
+        } else {
+            o = o + cty(g, p.ty) + " v_" + p.name
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// Argument list: "pp_" for inout parameters (pass), or "*pp_" (read), else "v_".
+fn args_c(f: FDecl, deref: Bool) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let p = f.params[i]
+        if i > 0 {
+            o = o + ", "
+        }
+        if p.byref && deref {
+            o = o + "*pp_" + p.name
+        } else if p.byref {
+            o = o + "pp_" + p.name
+        } else {
+            o = o + "v_" + p.name
+        }
+        i = i + 1
+    }
+    return o
+}
+
+fn pre_params_c(g: Prog, f: FDecl) -> Str {
+    if len(f.params) == 0 {
+        return "void"
+    }
+    var o = ""
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        if i > 0 {
+            o = o + ", "
+        }
+        o = o + cty(g, f.params[i].ty) + " v_" + f.params[i].name
+        i = i + 1
+    }
+    return o
+}
+
+fn get_fn(g: Cg, fi: Int) -> FDecl {
+    if 0 <= fi && fi < len(g.prog.fns) {
+        return g.prog.fns[fi]
+    }
+    return empty_fn()
+}
+
+fn inout_entry(inout g: Cg, f: FDecl) {
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let p = f.params[i]
+        if p.byref {
+            let a1708_1 = cty(g.prog, p.ty) + " v_" + p.name + " = *pp_" + p.name + ";"
+            line(&g, 1, a1708_1)
+        }
+        i = i + 1
+    }
+}
+
+fn inout_writeback(inout g: Cg, fi: Int, ind: Int) {
+    let f = get_fn(g, fi)
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let p = f.params[i]
+        if p.byref {
+            line(&g, ind, "*pp_" + p.name + " = v_" + p.name + ";")
+        }
+        i = i + 1
+    }
+}
+
+fn include_fn(g: Cg, f: FDecl) -> Bool {
+    return f.kind == "function" || (g.checked && f.kind != "extern")
+}
+
+fn param_scope(f: FDecl) -> Frame {
+    var sc = frame()
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        sc = add(sc, f.params[i].name, f.params[i].ty)
+        i = i + 1
+    }
+    return sc
+}
+
+fn fuel_of(g: Cg) -> Int
+    ensures result >= 0
+{
+    let u = safe_unit(g)
+    if u < len(g.prog.units) {
+        let n = len(g.prog.units[u].p.nodes)
+        if n < 1000000000 {
+            return n + 1
+        }
+    }
+    return 1000000000
+}
+
+fn function(inout g: Cg, fi: Int) {
+    let f = get_fn(g, fi)
+    g.cur = f.unit
+    let fuel = fuel_of(g)
+    let ret = cty(g.prog, f.ret)
+    let params = params_c(g.prog, f)
+    let sc = param_scope(f)
+    if f.kind == "spec" {
+        g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
+        push_scope(&g, sc)
+        g.no_hoist = deeper(g.no_hoist, 1)
+        let body = nd(g, f.body)
+        let rs = nd(g, kid(body, 0))
+        let c = expr(&g, kid(rs, 0), true, fuel)
+        g.no_hoist = shallower(g.no_hoist)
+        pop_scope(&g)
+        line(&g, 1, "return " + c.c + ";")
+        g.out = g.out + "}\n\n"
+        return
+    }
+    if g.checked && f.name != "main" {
+        push_scope(&g, sc)
+        var conds = ""
+        var i = 0
+        while i < len(f.params)
+            invariant 0 <= i
+            decreases len(f.params) - i
+        {
+            let rc = refinement_check(g.prog, f.params[i].ty)
+            if rc != "" {
+                if conds != "" {
+                    conds = conds + " && "
+                }
+                conds = conds + rc + "(v_" + f.params[i].name + ")"
+            }
+            i = i + 1
+        }
+        g.no_hoist = deeper(g.no_hoist, 1)
+        var j = 0
+        while j < len(f.pres)
+            invariant 0 <= j
+            decreases len(f.pres) - j
+        {
+            let c = expr(&g, f.pres[j], true, fuel)
+            if conds != "" {
+                conds = conds + " && "
+            }
+            conds = conds + c.c
+            j = j + 1
+        }
+        g.no_hoist = shallower(g.no_hoist)
+        pop_scope(&g)
+        if conds == "" {
+            conds = "true"
+        }
+        g.out = g.out + "static bool k_" + f.name + "__pre(" + pre_params_c(g.prog, f) + ") { return " + conds + "; }\n"
+        g.out = g.out + "static " + ret + " k_" + f.name + "__body(" + params + ") {\n"
+        inout_entry(&g, f)
+        push_scope(&g, sc)
+        stmts(&g, fi, f.body, 1, fuel)
+        pop_scope(&g)
+        inout_writeback(&g, fi, 1)
+        g.out = g.out + "}\n"
+        g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
+        let a1821_3 = fn_line(g, fi)
+        check(&g, 1, "k_" + f.name + "__pre(" + args_c(f, true) + ")", "precondition of `" + f.name + "`", a1821_3)
+        var olds = frame()
+        var m = 0
+        while m < len(f.params)
+            invariant 0 <= m
+            decreases len(f.params) - m
+        {
+            let p = f.params[m]
+            if p.byref {
+                let o = "k_old_" + p.name
+                let a1831_1 = cty(g.prog, p.ty) + " " + o + " = " + share(g.prog, "*pp_" + p.name, p.ty) + ";"
+                line(&g, 1, a1831_1)
+                olds = add(olds, o, p.ty)
+            }
+            m = m + 1
+        }
+        let call_s = "k_" + f.name + "__body(" + args_c(f, false) + ")"
+        push_scope(&g, add(sc, "result", f.ret))
+        if f.ret == "()" {
+            line(&g, 1, call_s + ";")
+        } else {
+            line(&g, 1, ret + " k_result = " + call_s + ";")
+            let a1842_4 = fn_line(g, fi)
+            type_checks(&g, 1, f.ret, "k_result", "return value satisfies its type", a1842_4)
+        }
+        var q = 0
+        while q < len(f.params)
+            invariant 0 <= q
+            decreases len(f.params) - q
+        {
+            let p = f.params[q]
+            if p.byref {
+                let a1851_1 = cty(g.prog, p.ty) + " v_" + p.name + " = *pp_" + p.name + "; (void)v_" + p.name + ";"
+                line(&g, 1, a1851_1)
+            }
+            q = q + 1
+        }
+        var e = 0
+        while e < len(f.posts)
+            invariant 0 <= e
+            decreases len(f.posts) - e
+        {
+            let c = expr(&g, f.posts[e], true, fuel)
+            let a1861_3 = nd(g, f.posts[e]).line
+            check(&g, 1, c.c, "postcondition of `" + f.name + "`", a1861_3)
+            e = e + 1
+        }
+        release_list(&g, 1, olds)
+        pop_scope(&g)
+        if f.ret != "()" {
+            line(&g, 1, "return k_result;")
+        }
+        g.out = g.out + "}\n\n"
+        return
+    }
+    g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
+    inout_entry(&g, f)
+    push_scope(&g, sc)
+    stmts(&g, fi, f.body, 1, fuel)
+    pop_scope(&g)
+    inout_writeback(&g, fi, 1)
+    g.out = g.out + "}\n\n"
+}
+
+// The line of a function's declaration.
+fn fn_line(g: Cg, fi: Int) -> Int {
+    let f = get_fn(g, fi)
+    if 0 <= f.unit && f.unit < len(g.prog.units) {
+        let p = g.prog.units[f.unit].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "fn" && n.text == f.name {
+                return n.line
+            }
+            i = i + 1
+        }
+    }
+    return 0
+}
+
+// ---- types
+
+fn type_deps(g: Prog, t: Str) -> [Str] {
+    let b = base(g, t)
+    if find_struct(g, b) >= 0 || find_enum(g, b) >= 0 {
+        return [b]
+    }
+    return array(0, "")
+}
+
+fn contains(xs: [Str], w: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == w {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn all_in(xs: [Str], done: [Str]) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if !contains(done, xs[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn deps_of(g: Prog, n: Str) -> [Str] {
+    var d = array(0, "")
+    let s = find_struct(g, n)
+    if s >= 0 {
+        let fs = g.structs[s].fields
+        var i = 0
+        while i < len(fs)
+            invariant 0 <= i
+            decreases len(fs) - i
+        {
+            let x = type_deps(g, fs[i].ty)
+            var j = 0
+            while j < len(x)
+                invariant 0 <= j
+                decreases len(x) - j
+            {
+                d = push(d, x[j])
+                j = j + 1
+            }
+            i = i + 1
+        }
+    }
+    let e = find_enum(g, n)
+    if e >= 0 {
+        let vs = g.enums[e].variants
+        var i = 0
+        while i < len(vs)
+            invariant 0 <= i
+            decreases len(vs) - i
+        {
+            var k = 0
+            while k < len(vs[i].fields)
+                invariant 0 <= k
+                decreases len(vs[i].fields) - k
+            {
+                let x = type_deps(g, vs[i].fields[k])
+                var j = 0
+                while j < len(x)
+                    invariant 0 <= j
+                    decreases len(x) - j
+                {
+                    d = push(d, x[j])
+                    j = j + 1
+                }
+                k = k + 1
+            }
+            i = i + 1
+        }
+    }
+    return d
+}
+
+// Structs and enums in dependency order (by-value fields first).
+fn ordered_types(g: Prog) -> [Str] {
+    var names = array(0, "")
+    var i = 0
+    while i < len(g.structs)
+        invariant 0 <= i
+        decreases len(g.structs) - i
+    {
+        names = push(names, g.structs[i].name)
+        i = i + 1
+    }
+    var j = 0
+    while j < len(g.enums)
+        invariant 0 <= j
+        decreases len(g.enums) - j
+    {
+        names = push(names, g.enums[j].name)
+        j = j + 1
+    }
+    var done = array(0, "")
+    var rounds = small(len(names)) + 1
+    while len(done) < len(names) && rounds > 0
+        invariant rounds >= 0
+        decreases rounds
+    {
+        rounds = rounds - 1
+        let before = len(done)
+        var k = 0
+        while k < len(names)
+            invariant 0 <= k
+            decreases len(names) - k
+        {
+            let n = names[k]
+            if !contains(done, n) && all_in(deps_of(g, n), done) {
+                done = push(done, n)
+            }
+            k = k + 1
+        }
+        if len(done) == before {
+            rounds = 0
+        }
+    }
+    return done
+}
+
+fn type_decls(inout g: Cg) {
+    let order = ordered_types(g.prog)
+    var i = 0
+    while i < len(order)
+        invariant 0 <= i
+        decreases len(order) - i
+    {
+        let n = order[i]
+        var s = "typedef struct {"
+        let si = find_struct(g.prog, n)
+        let ei = find_enum(g.prog, n)
+        if si >= 0 {
+            let fs = g.prog.structs[si].fields
+            var j = 0
+            while j < len(fs)
+                invariant 0 <= j
+                decreases len(fs) - j
+            {
+                s = s + " " + cty(g.prog, fs[j].ty) + " " + fs[j].name + ";"
+                j = j + 1
+            }
+            if len(fs) == 0 {
+                s = s + " char _dummy;"
+            }
+        } else if ei >= 0 {
+            s = s + " int tag;"
+            let vs = g.prog.enums[ei].variants
+            var j = 0
+            while j < len(vs)
+                invariant 0 <= j
+                decreases len(vs) - j
+            {
+                var m = 0
+                while m < len(vs[j].fields)
+                    invariant 0 <= m
+                    decreases len(vs[j].fields) - m
+                {
+                    s = s + " " + cty(g.prog, vs[j].fields[m]) + " " + vs[j].name + "__" + to_str(m) + ";"
+                    m = m + 1
+                }
+                j = j + 1
+            }
+        }
+        g.out = g.out + s + " } k_" + n + ";\n"
+        i = i + 1
+    }
+    var a = 0
+    while a < len(order)
+        invariant 0 <= a
+        decreases len(order) - a
+    {
+        let n = order[a]
+        if has_rc(g.prog, n) {
+            g.out = g.out + "static k_" + n + " ks_" + n + "(k_" + n + " v); static void kse_" + n + "(void *p); static void kr_" + n + "(k_" + n
+                + " v); static void kre_" + n + "(void *p);\n"
+        }
+        a = a + 1
+    }
+    var b = 0
+    while b < len(order)
+        invariant 0 <= b
+        decreases len(order) - b
+    {
+        let n = order[b]
+        if has_rc(g.prog, n) {
+            g.out = g.out + rc_helpers(g.prog, n)
+        }
+        b = b + 1
+    }
+}
+
+fn rc_helpers(g: Prog, n: Str) -> Str {
+    var s = "static k_" + n + " ks_" + n + "(k_" + n + " v) { "
+    let si = find_struct(g, n)
+    let ei = find_enum(g, n)
+    if si >= 0 {
+        let fs = g.structs[si].fields
+        var j = 0
+        while j < len(fs)
+            invariant 0 <= j
+            decreases len(fs) - j
+        {
+            if has_rc(g, fs[j].ty) {
+                s = s + "v." + fs[j].name + " = " + share(g, "v." + fs[j].name, fs[j].ty) + "; "
+            }
+            j = j + 1
+        }
+    } else if ei >= 0 {
+        let vs = g.enums[ei].variants
+        var vi = 0
+        while vi < len(vs)
+            invariant 0 <= vi
+            decreases len(vs) - vi
+        {
+            var m = 0
+            while m < len(vs[vi].fields)
+                invariant 0 <= m
+                decreases len(vs[vi].fields) - m
+            {
+                let ft = vs[vi].fields[m]
+                if has_rc(g, ft) {
+                    let fld = "v." + vs[vi].name + "__" + to_str(m)
+                    s = s + "if (v.tag == " + to_str(vi) + ") " + fld + " = " + share(g, fld, ft) + "; "
+                }
+                m = m + 1
+            }
+            vi = vi + 1
+        }
+    }
+    s = s + "return v; }\n"
+    s = s + "static void kse_" + n + "(void *p) { *(k_" + n + " *)p = ks_" + n + "(*(k_" + n + " *)p); }\n"
+    s = s + "static void kr_" + n + "(k_" + n + " v) { "
+    if si >= 0 {
+        let fs = g.structs[si].fields
+        var j = 0
+        while j < len(fs)
+            invariant 0 <= j
+            decreases len(fs) - j
+        {
+            let r = release(g, "v." + fs[j].name, fs[j].ty)
+            if r != "" {
+                s = s + r + " "
+            }
+            j = j + 1
+        }
+    } else if ei >= 0 {
+        let vs = g.enums[ei].variants
+        var vi = 0
+        while vi < len(vs)
+            invariant 0 <= vi
+            decreases len(vs) - vi
+        {
+            var m = 0
+            while m < len(vs[vi].fields)
+                invariant 0 <= m
+                decreases len(vs[vi].fields) - m
+            {
+                let r = release(g, "v." + vs[vi].name + "__" + to_str(m), vs[vi].fields[m])
+                if r != "" {
+                    s = s + "if (v.tag == " + to_str(vi) + ") { " + r + " } "
+                }
+                m = m + 1
+            }
+            vi = vi + 1
+        }
+    }
+    s = s + "}\n"
+    s = s + "static void kre_" + n + "(void *p) { kr_" + n + "(*(k_" + n + " *)p); }\n"
+    return s
+}
+
+// ---- externs
+
+fn after_last(s: Str, sep: Str) -> Str
+    requires len(sep) > 0
+{
+    var start = 0
+    var i = 0
+    while i <= len(s) - len(sep)
+        invariant 0 <= i && 0 <= start && start <= len(s)
+        decreases len(s) - i
+    {
+        let e = i + len(sep)
+        if substr(s, i, e) == sep {
+            start = e
+        }
+        i = i + 1
+    }
+    return substr(s, start, len(s))
+}
+
+fn extern_impl(g: Cg, f: FDecl) -> Str {
+    let short = after_last(f.name, "_x2e_")
+    var pkg = ""
+    if len(short) <= len(f.name) {
+        pkg = substr(f.name, 0, len(f.name) - len(short))
+    }
+    let head = "static " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ")"
+    let rt = cty(g.prog, f.ret)
+    var body = "{ fprintf(stderr, \"kei: extern `" + short + "` has no runtime implementation\\n\"); exit(103); }"
+    if short == "read_file" {
+        body = "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"rb\"); free(p);\nif (!fp) return (" + rt + "){ .tag = 1, ." + pkg
+            + "ReadError__0 = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) };\nkei_arr *a = kei_read_all(fp); fclose(fp);\nif (!a) return ("
+            + rt + "){ .tag = 1, ." + pkg + "ReadError__0 = kei_str_lit(\"read error\", 10) };\nreturn (" + rt + "){ .tag = 0, ." + pkg + "Content__0 = a }; }"
+    } else if short == "write_file" {
+        body = "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"wb\"); free(p); if (!fp) return false;\nbool ok = fwrite(v_data->data, 1, (size_t)v_data->len, fp) == (size_t)v_data->len; return fclose(fp) == 0 && ok; }"
+    } else if short == "read_stdin" {
+        body = "{ kei_arr *a = kei_read_all(stdin); return a ? a : kei_str_lit(\"\", 0); }"
+    } else if short == "print" {
+        body = "{ fwrite(v_s->data, 1, (size_t)v_s->len, stdout); }"
+    } else if short == "eprint" {
+        body = "{ fflush(stdout); fwrite(v_s->data, 1, (size_t)v_s->len, stderr); }"
+    } else if short == "args" {
+        body = "{ int n = kei_argc > 1 ? kei_argc - 1 : 0; kei_arr *a = kei_arr_alloc(n, sizeof(kei_arr *), 0);\nfor (int i = 0; i < n; i++) ((kei_arr **)a->data)[i] = kei_str_lit(kei_argv[i + 1], (int64_t)strlen(kei_argv[i + 1]));\nreturn a; }"
+    } else if short == "exit" {
+        body = "{ fflush(stdout); exit((int)v_code); }"
+    } else if short == "list_dir" {
+        body = "{ kei_arr *a = kei_list_dir(v_path);\nif (!a) return (" + rt + "){ .tag = 1, ." + pkg
+            + "DirError__0 = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) };\nreturn (" + rt + "){ .tag = 0, ." + pkg + "Entries__0 = a }; }"
+    } else if short == "real_path" {
+        body = "{ return kei_real_path(v_path); }"
+    }
+    return head + " { (void)v_io; " + body + " }\n"
+}
+
+// ---- the program
+
+// C source for a linked program; `checked` selects run-time checks.
+pub fn generate(units: [load.Unit], checked: Bool) -> Str {
+    let prog = program_of(units)
+    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, cur: 0 }
+    g.out = genrt.runtime() + "\n"
+    type_decls(&g)
+    // refinement predicates
+    let types = g.prog.types
+    var i = 0
+    while i < len(types)
+        invariant 0 <= i
+        decreases len(types) - i
+    {
+        let t = types[i]
+        g.cur = t.unit
+        let bt = cty(g.prog, t.base)
+        push_scope(&g, add(frame(), "self", t.base))
+        g.no_hoist = deeper(g.no_hoist, 1)
+        let a2257_2 = fuel_of(g)
+        let p = expr(&g, t.pred, true, a2257_2)
+        g.no_hoist = shallower(g.no_hoist)
+        pop_scope(&g)
+        var parent = ""
+        if !is_array(t.base) && t.base != "Int" && t.base != "Bool" && t.base != "Str" && t.base != "Io" && t.base != "()" {
+            parent = "kt_" + t.base + "(k_self) && "
+        }
+        g.out = g.out + "static bool kt_" + t.name + "(" + bt + " k_self) { return " + parent + p.c + "; }\n"
+        i = i + 1
+    }
+    var e = 0
+    while e < len(g.prog.fns)
+        invariant 0 <= e
+        decreases len(g.prog.fns) - e
+    {
+        if g.prog.fns[e].kind == "extern" {
+            g.out = g.out + extern_impl(g, g.prog.fns[e])
+        }
+        e = e + 1
+    }
+    var j = 0
+    while j < len(g.prog.fns)
+        invariant 0 <= j
+        decreases len(g.prog.fns) - j
+    {
+        let f = g.prog.fns[j]
+        if include_fn(g, f) {
+            g.out = g.out + "static " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ");\n"
+        }
+        j = j + 1
+    }
+    g.out = g.out + "\n"
+    let fns = g.prog.fns
+    var k = 0
+    while k < len(fns)
+        invariant 0 <= k
+        decreases len(fns) - k
+    {
+        if include_fn(g, fns[k]) {
+            function(&g, k)
+        }
+        k = k + 1
+    }
+    // C main
+    let mi = find_fn(g.prog, "main")
+    var call_s = "k_main();"
+    if mi >= 0 && len(g.prog.fns[mi].params) > 0 {
+        call_s = "kei_io io = {0}; k_main(io);"
+    }
+    g.out = g.out + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; " + call_s + " return 0; }\n"
+    return g.out
+}
+
+fn empty_p() -> parse.P {
+    return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
+        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "" }
+}
+
+// One indentation level deeper (saturating, so that nesting never overflows).
+fn deeper(ind: Int, n: Int) -> Int
+    requires 0 <= n && n <= 4
+{
+    if ind > 1000000000 {
+        return ind
+    }
+    return ind + n
+}
+
+// One level shallower (saturating).
+fn shallower(n: Int) -> Int {
+    if n < -1000000000 {
+        return n
+    }
+    return n - 1
+}
+
+// A count clamped to a range where adding small constants cannot overflow.
+fn small(n: Int) -> Int
+    ensures 0 <= result && result <= 1000000000
+{
+    if n < 0 {
+        return 0
+    }
+    if n > 1000000000 {
+        return 1000000000
+    }
+    return n
+}
+
+// The syntax tree of the unit being generated.
+fn cur_p(g: Cg) -> parse.P {
+    if 0 <= g.cur && g.cur < len(g.prog.units) {
+        return g.prog.units[g.cur].p
+    }
+    return empty_p()
+}

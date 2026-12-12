@@ -138,6 +138,44 @@ fn embedded_stdlib_is_up_to_date() {
 }
 
 #[test]
+fn embedded_runtime_is_up_to_date() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = std::fs::read_to_string(root.join("src/codegen.rs")).unwrap();
+    let start = src.find("const RUNTIME: &str = r#\"").unwrap() + "const RUNTIME: &str = r#\"".len();
+    let end = start + src[start..].find("\"#;").unwrap();
+    let mut want = String::from(
+        "// Package genrt: the C runtime that generated programs start with.\n\
+         // Generated from src/codegen.rs by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n\
+         pub fn runtime() -> Str {\n    return ",
+    );
+    want.push_str(&lit(&src[start..end]));
+    want.push_str("\n}\n");
+    let path = root.join("compiler/genrt/genrt.kei");
+    if std::env::var("KEI_REGEN").is_ok() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &want).unwrap();
+    }
+    let got = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(got == want, "compiler/genrt/genrt.kei is stale; run `KEI_REGEN=1 cargo test --test selfhost`");
+}
+
+fn lit(text: &str) -> String {
+    let mut o = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\\' => o.push_str("\\\\"),
+            '"' => o.push_str("\\\""),
+            '\n' => o.push_str("\\n"),
+            '\t' => o.push_str("\\t"),
+            '\r' => o.push_str("\\r"),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+#[test]
 fn kei_loader_is_verified_and_matches_the_rust_loader() {
     let o = kei(&["verify", "compiler/load"]);
     assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
@@ -189,4 +227,56 @@ fn kei_loader_is_verified_and_matches_the_rust_loader() {
     }
     let _ = std::fs::remove_file(&bin);
     let _ = std::fs::remove_dir_all(&m);
+}
+
+#[test]
+fn kei_code_generator_is_verified_and_matches_the_rust_code_generator() {
+    let o = kei(&["verify", "compiler/gen"]);
+    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let tmp = std::env::temp_dir().join(format!("keigen-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let bin = tmp.join("keigen");
+    let o = kei(&["build", "compiler/keigen", "-o", bin.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
+
+    // every program of the repository (files and package directories with a main)
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    kei_files(root, &mut files);
+    let mains: Vec<PathBuf> =
+        files.into_iter().filter(|f| std::fs::read_to_string(f).unwrap().lines().any(|l| l.starts_with("fn main"))).collect();
+    let mut inputs: Vec<PathBuf> = mains.iter().map(|f| f.parent().unwrap().to_path_buf()).collect();
+    inputs.sort();
+    inputs.dedup();
+    inputs.extend(mains.iter().cloned());
+    let out = tmp.join("want");
+    let mut compared = 0;
+    for p in &inputs {
+        // checked mode for everything; trusted mode for the small verified examples
+        let trusted = p.extension().is_some() && (p.starts_with(root.join("examples")) || p.starts_with(root.join("tests/rc")));
+        for mode in [false, true] {
+            if mode && !trusted {
+                continue;
+            }
+            let mut args = vec!["build", p.to_str().unwrap(), "--emit-c", "-o", out.to_str().unwrap()];
+            if !mode {
+                args.push("--no-verify");
+            }
+            if !kei(&args).status.success() {
+                continue;
+            }
+            let want = std::fs::read_to_string(out.with_extension("c")).unwrap();
+            let mut cmd = Command::new(&bin);
+            if mode {
+                cmd.arg("--trusted");
+            }
+            let got = cmd.arg(p).output().unwrap();
+            assert!(got.status.success(), "{}", p.display());
+            assert!(want == String::from_utf8_lossy(&got.stdout), "generated C differs for {} (trusted: {mode})", p.display());
+            compared += 1;
+        }
+    }
+    assert!(compared > 40, "{compared}");
+    let _ = std::fs::remove_dir_all(&tmp);
 }

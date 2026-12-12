@@ -1,0 +1,30 @@
+// keigen: print the C program for a package, like `kei build PATH --emit-c`
+// (with --no-verify unless --trusted is given).
+import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    var checked = true
+    var path = ""
+    if len(argv) == 1 {
+        path = argv[0]
+    } else if len(argv) == 2 && argv[0] == "--trusted" {
+        checked = false
+        path = argv[1]
+    } else {
+        os.eprint(io, "usage: keigen [--trusted] PATH\n")
+        os.exit(io, 2)
+        return
+    }
+    match load.load(io, path) {
+        load.Loaded(units) => {
+            os.print(io, gen.generate(units, checked))
+        }
+        load.LoadFailed(ds) => {
+            os.eprint(io, "keigen: the program does not load\n")
+            os.exit(io, 1)
+        }
+    }
+}

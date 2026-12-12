@@ -1288,119 +1288,156 @@ fn header(prog: &Program, timeout_ms: u64, decls: &[(String, String)]) -> String
 }
 
 pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
+    // Functions are independent: prove them on all cores, report in order.
+    let fns: Vec<&FnDecl> = prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: Vec<std::sync::Mutex<Option<OneResult>>> = fns.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(fns.len().max(1));
+    std::thread::scope(|sc| {
+        for _ in 0..workers {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= fns.len() {
+                    break;
+                }
+                let r = verify_one(prog, fns[i], timeout_ms);
+                *results[i].lock().unwrap() = Some(r);
+            });
+        }
+    });
     let mut reports = Vec::new();
     let mut diags = Vec::new();
-    for f in &prog.fns {
-        if matches!(f.kind, FnKind::Spec | FnKind::Extern) {
-            continue;
-        }
-        let mut g = Gen::new(prog);
-        let (st, params) = entry_state(&mut g, f);
-        if let (Some(grp), Some(d)) = (g.groups.get(&f.name).copied(), f.decreases.as_ref()) {
-            let mut scratch = Vec::new();
-            let m = g.eval(d, &st.env, &mut scratch, true).0;
-            g.cur_measure = Some((grp, m));
-        }
-        let ends = g.exec(f, &f.body, vec![st]);
-        if f.ret == TypeRef::Unit {
-            for end in ends.iter().filter(|s| !s.returned) {
-                let end = end.clone();
-                g.check_ensures(f, &end, None, f.span);
+    for r in results {
+        match r.into_inner().unwrap().expect("every function was verified") {
+            Ok((rep, ds)) => {
+                reports.push(rep);
+                diags.extend(ds);
             }
-        }
-        let kind = if f.kind == FnKind::Property { "property" } else { "function" };
-        if g.vcs.is_empty() {
-            reports.push(FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations: 0, proved: 0 });
-            continue;
-        }
-        let mut script = header(prog, timeout_ms, &g.decls);
-        for (i, vc) in g.vcs.iter().enumerate() {
-            script.push_str("(push 1)\n");
-            for a in &vc.assume {
-                script.push_str(&format!("(assert {a})\n"));
-            }
-            script.push_str(&format!("(assert (not {}))\n", vc.goal));
-            script.push_str(&format!("(echo \"@@VC {i}\")\n(check-sat)\n"));
-            let shown = if vc.vars.is_empty() { &params } else { &vc.vars };
-            if !shown.is_empty() {
-                let terms: Vec<String> = shown.iter().map(|p| p.1.clone()).collect();
-                script.push_str(&format!("(get-value ({}))\n", terms.join(" ")));
-            }
-            script.push_str("(pop 1)\n");
-        }
-        if std::env::var("KEI_DUMP_SMT").is_ok() {
-            eprintln!(";; ---- {} ----\n{script}", f.name);
-        }
-        let out = match run_solver(&script) {
-            Ok(o) => o,
-            Err(e) => {
-                diags.push(Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"));
+            Err(d) => {
+                diags.push(d);
                 return Outcome { reports, diags };
             }
-        };
-        let mut results: Vec<(String, String)> = vec![(String::new(), String::new()); g.vcs.len()];
-        let mut cur: Option<usize> = None;
-        let mut first = false;
-        for line in out.lines() {
-            if let Some(rest) = line.strip_prefix("@@VC ") {
-                cur = rest.trim().parse().ok();
-                first = true;
-                continue;
-            }
-            if let Some(i) = cur {
-                if first {
-                    results[i].0 = line.trim().to_string();
-                    first = false;
-                } else if !line.starts_with("(error") {
-                    results[i].1.push_str(line);
-                    results[i].1.push('\n');
-                }
-            }
         }
-        let mut proved = 0;
-        let mut status = Status::Proved;
-        for (vc, (res, vals)) in g.vcs.iter().zip(&results) {
-            let severity = if f.kind == FnKind::Property { "warning" } else { "error" };
-            match res.as_str() {
-                "unsat" => proved += 1,
-                "sat" => {
-                    status = Status::Failed;
-                    let shown = if vc.vars.is_empty() { &params } else { &vc.vars };
-                    let values = parse_values(vals);
-                    let cex: Vec<(String, String)> = shown
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (user, _, ty))| (user.clone(), values.get(i).map(|v| render(prog, v, ty)).unwrap_or_else(|| "?".into())))
-                        .collect();
-                    let mut d = Diag::error("K0301", vc.span, format!("in `{}`: cannot prove {}", f.name, vc.kind));
-                    d.counterexample = Some(cex);
-                    d.hint = Some(hint_for(&vc.kind));
-                    d.severity = severity;
-                    diags.push(d);
-                }
-                _ => {
-                    if status == Status::Proved {
-                        status = Status::Unknown;
-                    }
-                    let mut d = Diag::error(
-                        "K0302",
-                        vc.span,
-                        format!(
-                            "in `{}`: could not decide {} (solver: {})",
-                            f.name,
-                            vc.kind,
-                            if res.is_empty() { "no answer" } else { res }
-                        ),
-                    );
-                    d.hint = Some("add an intermediate `assert`, strengthen a loop invariant, or split the function".into());
-                    d.severity = severity;
-                    diags.push(d);
-                }
-            }
-        }
-        reports.push(FnReport { name: f.name.clone(), kind, status, obligations: g.vcs.len(), proved });
     }
     Outcome { reports, diags }
+}
+
+type OneResult = Result<(FnReport, Vec<Diag>), Diag>;
+
+fn verify_one(prog: &Program, f: &FnDecl, timeout_ms: u64) -> OneResult {
+    let mut diags = Vec::new();
+    let trace = std::env::var("KEI_TRACE").is_ok();
+    let t0 = std::time::Instant::now();
+    let mut g = Gen::new(prog);
+    let (st, params) = entry_state(&mut g, f);
+    if let (Some(grp), Some(d)) = (g.groups.get(&f.name).copied(), f.decreases.as_ref()) {
+        let mut scratch = Vec::new();
+        let m = g.eval(d, &st.env, &mut scratch, true).0;
+        g.cur_measure = Some((grp, m));
+    }
+    let ends = g.exec(f, &f.body, vec![st]);
+    if f.ret == TypeRef::Unit {
+        for end in ends.iter().filter(|s| !s.returned) {
+            let end = end.clone();
+            g.check_ensures(f, &end, None, f.span);
+        }
+    }
+    let kind = if f.kind == FnKind::Property { "property" } else { "function" };
+    if g.vcs.is_empty() {
+        return Ok((FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations: 0, proved: 0 }, Vec::new()));
+    }
+    let mut script = header(prog, timeout_ms, &g.decls);
+    for (i, vc) in g.vcs.iter().enumerate() {
+        script.push_str("(push 1)\n");
+        for a in &vc.assume {
+            script.push_str(&format!("(assert {a})\n"));
+        }
+        script.push_str(&format!("(assert (not {}))\n", vc.goal));
+        script.push_str(&format!("(echo \"@@VC {i}\")\n(check-sat)\n"));
+        let shown = if vc.vars.is_empty() { &params } else { &vc.vars };
+        if !shown.is_empty() {
+            let terms: Vec<String> = shown.iter().map(|p| p.1.clone()).collect();
+            script.push_str(&format!("(get-value ({}))\n", terms.join(" ")));
+        }
+        script.push_str("(pop 1)\n");
+    }
+    if std::env::var("KEI_DUMP_SMT").is_ok() {
+        eprintln!(";; ---- {} ----\n{script}", f.name);
+    }
+    let t1 = std::time::Instant::now();
+    let solved = run_solver(&script);
+    if trace {
+        eprintln!(
+            "trace {}: {} obligations, {} KB, exec {:?}, solver {:?}",
+            f.name,
+            g.vcs.len(),
+            script.len() / 1024,
+            t1 - t0,
+            t1.elapsed()
+        );
+    }
+    let out = match solved {
+        Ok(o) => o,
+        Err(e) => {
+            return Err(Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"));
+        }
+    };
+    let mut results: Vec<(String, String)> = vec![(String::new(), String::new()); g.vcs.len()];
+    let mut cur: Option<usize> = None;
+    let mut first = false;
+    for line in out.lines() {
+        if let Some(rest) = line.strip_prefix("@@VC ") {
+            cur = rest.trim().parse().ok();
+            first = true;
+            continue;
+        }
+        if let Some(i) = cur {
+            if first {
+                results[i].0 = line.trim().to_string();
+                first = false;
+            } else if !line.starts_with("(error") {
+                results[i].1.push_str(line);
+                results[i].1.push('\n');
+            }
+        }
+    }
+    let mut proved = 0;
+    let mut status = Status::Proved;
+    for (vc, (res, vals)) in g.vcs.iter().zip(&results) {
+        let severity = if f.kind == FnKind::Property { "warning" } else { "error" };
+        match res.as_str() {
+            "unsat" => proved += 1,
+            "sat" => {
+                status = Status::Failed;
+                let shown = if vc.vars.is_empty() { &params } else { &vc.vars };
+                let values = parse_values(vals);
+                let cex: Vec<(String, String)> = shown
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (user, _, ty))| (user.clone(), values.get(i).map(|v| render(prog, v, ty)).unwrap_or_else(|| "?".into())))
+                    .collect();
+                let mut d = Diag::error("K0301", vc.span, format!("in `{}`: cannot prove {}", f.name, vc.kind));
+                d.counterexample = Some(cex);
+                d.hint = Some(hint_for(&vc.kind));
+                d.severity = severity;
+                diags.push(d);
+            }
+            _ => {
+                if status == Status::Proved {
+                    status = Status::Unknown;
+                }
+                let mut d = Diag::error(
+                    "K0302",
+                    vc.span,
+                    format!("in `{}`: could not decide {} (solver: {})", f.name, vc.kind, if res.is_empty() { "no answer" } else { res }),
+                );
+                d.hint = Some("add an intermediate `assert`, strengthen a loop invariant, or split the function".into());
+                d.severity = severity;
+                diags.push(d);
+            }
+        }
+    }
+    Ok((FnReport { name: f.name.clone(), kind, status, obligations: g.vcs.len(), proved }, diags))
 }
 
 fn hint_for(kind: &str) -> String {

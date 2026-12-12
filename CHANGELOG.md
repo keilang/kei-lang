@@ -16,6 +16,8 @@
 - `p.xs = push(p.xs, v)` と `p.s = p.s + t`（構造体フィールド）もその場で追記
 - Kei で書いたパッケージローダ（`compiler/load`、名前の修飾とリンク）と `kei ast --linked`
 - `std/os`: `list_dir`（`DirResult`）と `real_path`
+- Kei で書いた C バックエンド（`compiler/gen`、全関数を証明済み）。Rust 版と同一の C を出し、自分自身を不動点までコンパイルできる
+- `kei verify` は関数ごとに全コアで並列に証明する。`KEI_TRACE=1` で関数ごとの証明時間を表示
 
 ### 修正
 - 共有された配列・文字列に追記してコピーが起きるたびに容量が倍になり、64 回ほどでメモリ不足になっていた
