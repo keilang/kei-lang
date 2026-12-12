@@ -248,6 +248,8 @@ The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short
 
 ## Roadmap
 
+The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japanese) is in [docs/06-roadmap.md](docs/06-roadmap.md).
+
 - [x] **M0** parsing, type checking, C generation, static single binaries
 - [x] **M1** SMT contract proofs, counterexample diagnostics, contract-derived PBT, certificates
 - [x] **M2a** arrays, structs, enums, `match`, `spec fn`, recursion with termination proofs, PBT for compound types
