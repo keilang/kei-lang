@@ -17,6 +17,7 @@ mod modsys;
 mod names;
 mod parser;
 mod typeck;
+mod vcache;
 mod verify;
 
 use ast::{FnKind, Program};
@@ -434,11 +435,18 @@ fn functions_proved(out: &verify::Outcome) -> bool {
 }
 
 fn cmd_verify(path: &str, o: &Opts) -> i32 {
+    let trace = std::env::var("KEI_TRACE").is_ok();
+    let t0 = std::time::Instant::now();
     let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
     };
+    let t1 = std::time::Instant::now();
     let mut out = verify::verify(&c.prog, o.timeout);
+    let t2 = std::time::Instant::now();
+    if trace {
+        eprintln!("trace cmd_verify {path}: front {:?}, verify {:?}, total {:?}", t1 - t0, t2 - t1, t2 - t0);
+    }
     let mut ok = functions_proved(&out) && !out.diags.iter().any(|d| d.code == "K0303");
     if o.strict {
         for r in out.reports.iter().filter(|r| r.kind == "property" && r.status != verify::Status::Proved) {
@@ -480,8 +488,30 @@ fn work_dir() -> PathBuf {
     d
 }
 
+fn is_exec(p: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        p.metadata().map(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0).unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        p.is_file()
+    }
+}
+
 fn which(cmd: &str) -> bool {
-    Command::new("sh").arg("-c").arg(format!("command -v {cmd} >/dev/null 2>&1")).status().map(|s| s.success()).unwrap_or(false)
+    let Some(paths) = std::env::var_os("PATH") else { return false };
+    for dir in std::env::split_paths(&paths) {
+        if is_exec(&dir.join(cmd)) {
+            return true;
+        }
+        #[cfg(windows)]
+        if is_exec(&dir.join(format!("{cmd}.exe"))) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Compile C to a native executable. Prefers `zig cc` (static musl, easy
@@ -511,12 +541,69 @@ pub(crate) fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, opt: &s
             cmd.arg("-static");
         }
     }
-    cmd.args(opt.split_whitespace()).arg("-std=gnu11").arg("-fwrapv").arg("-w").arg("-o").arg(out).arg(c_path);
+    let is_darwin = match target {
+        Some(t) => t.contains("macos") || t.contains("darwin"),
+        None => cfg!(target_os = "macos"),
+    };
+    let is_msvc = target.is_some_and(|t| t.contains("msvc"));
+    // Windows needs its unwind tables: mingw's startup code registers an SEH
+    // handler, which fails to assemble without them.
+    let is_windows = match target {
+        Some(t) => t.contains("windows"),
+        None => cfg!(windows),
+    };
+    cmd.args(opt.split_whitespace()).arg("-std=gnu11").arg("-fwrapv").arg("-w");
+    if !is_windows {
+        cmd.arg("-fno-asynchronous-unwind-tables").arg("-fno-unwind-tables");
+    }
+    if is_darwin {
+        cmd.arg("-Wl,-dead_strip");
+    } else if !is_msvc {
+        cmd.arg("-ffunction-sections").arg("-fdata-sections").arg("-Wl,--gc-sections");
+    }
+    cmd.arg("-o").arg(out).arg(c_path);
     let res = cmd.output().map_err(|e| format!("cannot run C compiler: {e}"))?;
     if !res.status.success() {
         return Err(String::from_utf8_lossy(&res.stderr).into_owned());
     }
+    // On macOS, ld64 ignores `-s`; run `strip` on native stripped builds to
+    // trim local symbols and shrink `__LINKEDIT`.
+    if cfg!(target_os = "macos") && target.is_none() && opt.split_whitespace().any(|f| f == "-s") && which("strip") {
+        let _ = Command::new("strip").arg(out).output();
+    }
     Ok(())
+}
+
+/// Content-addressed `.c` path so `zig cc` can reuse its object cache when the
+/// generated C is unchanged. Verifies exact content on hit.
+fn write_temp_c(csrc: &str, stem: &str) -> PathBuf {
+    let no_cache = std::env::var("KEI_NO_CACHE").map(|v| !v.is_empty() && v != "0").unwrap_or(false);
+    if !no_cache {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(csrc.as_bytes());
+        let mut hex = String::with_capacity(16);
+        for b in digest.iter().take(8) {
+            use std::fmt::Write;
+            let _ = write!(hex, "{b:02x}");
+        }
+        let dir = modsys::kei_home().join("cache").join("cc");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let path = dir.join(format!("{hex}.c"));
+            if path.exists() && std::fs::read_to_string(&path).is_ok_and(|s| s == csrc) {
+                return path;
+            }
+            let tmp = dir.join(format!("{hex}.{}.tmp", std::process::id()));
+            if std::fs::write(&tmp, csrc).is_ok() {
+                if std::fs::rename(&tmp, &path).is_ok() {
+                    return path;
+                }
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+    }
+    let p = work_dir().join(format!("{stem}.c"));
+    std::fs::write(&p, csrc).expect("write C");
+    p
 }
 
 /// The program with every name turned into a C identifier.
@@ -535,10 +622,13 @@ fn output_name(path: &str) -> String {
 }
 
 fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
+    let trace = std::env::var("KEI_TRACE").is_ok();
+    let t0 = std::time::Instant::now();
     let mut c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
     };
+    let t1 = std::time::Instant::now();
     if c.prog.find_fn("main").is_none() {
         let mut d = [Diag::error("K0211", Default::default(), "no `main` function in the main package")];
         emit(&mut d, &c.files, o.json, json!({}));
@@ -574,20 +664,41 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
             return 1;
         }
     }
+    let t2 = std::time::Instant::now();
     names::rename_program(&mut c.prog, &mut |_, s| names::c_ident_in_place(s));
     let mut cg = codegen::Cg::new(&c.prog, mode);
+    cg.set_prune_dead(true);
     cg.program();
     cg.c_main();
     let csrc = cg.finish();
+    let t3 = std::time::Instant::now();
     let stem = output_name(path);
     let out_path =
         PathBuf::from(o.out.clone().unwrap_or_else(|| if run { work_dir().join(&stem).display().to_string() } else { stem.clone() }));
-    let c_path = if o.emit_c { PathBuf::from(format!("{}.c", out_path.display())) } else { work_dir().join(format!("{stem}.c")) };
-    std::fs::write(&c_path, csrc).expect("write C");
+    let c_len = csrc.len();
+    let c_path = if o.emit_c {
+        let p = PathBuf::from(format!("{}.c", out_path.display()));
+        std::fs::write(&p, csrc).expect("write C");
+        p
+    } else {
+        write_temp_c(&csrc, &stem)
+    };
     if let Err(e) = compile_c(&c_path, &out_path, o.target.as_deref(), "-O2 -s") {
         let mut d = [Diag::error("K0501", Default::default(), format!("C compiler failed:\n{e}"))];
         emit(&mut d, &c.files, o.json, json!({}));
         return 1;
+    }
+    let t4 = std::time::Instant::now();
+    if trace {
+        eprintln!(
+            "trace cmd_build {path}: front {:?}, verify {:?}, codegen {:?} ({} KB), cc {:?}, total {:?}",
+            t1 - t0,
+            t2 - t1,
+            t3 - t2,
+            c_len / 1024,
+            t4 - t3,
+            t4 - t0
+        );
     }
     if !o.json && !run {
         let size = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
@@ -763,7 +874,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         src.extend(f.as_bytes());
         src.extend(std::fs::read(f).unwrap_or_default());
     }
-    let mut out = verify::verify(&c.prog, o.timeout);
+    let mut out = verify::verify_fresh(&c.prog, o.timeout);
     for d in out.diags.iter_mut() {
         d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
     }

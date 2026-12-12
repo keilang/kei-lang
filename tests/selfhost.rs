@@ -21,7 +21,7 @@ fn kei_files(dir: &Path, out: &mut Vec<PathBuf>) {
         if POST_STAGE0.iter().any(|d| p.ends_with(d)) {
             continue;
         }
-        if p.is_dir() && name != "target" && !name.starts_with('.') {
+        if p.is_dir() && name != "target" && name != "out" && !name.starts_with('.') {
             kei_files(&p, out);
         } else if name.ends_with(".kei") {
             out.push(p);
@@ -161,14 +161,22 @@ fn embedded_stdlib_is_up_to_date() {
 fn embedded_runtime_is_up_to_date() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let src = std::fs::read_to_string(root.join("src/codegen.rs")).unwrap();
-    let start = src.find("const RUNTIME: &str = r#\"").unwrap() + "const RUNTIME: &str = r#\"".len();
-    let end = start + src[start..].find("\"#;").unwrap();
+    let extract = |name: &str| {
+        let marker = format!("const {name}: &str = r#\"");
+        let start = src.find(&marker).unwrap() + marker.len();
+        let end = start + src[start..].find("\"#;").unwrap();
+        &src[start..end]
+    };
     let mut want = String::from(
         "// Package genrt: the C runtime that generated programs start with.\n\
          // Generated from src/codegen.rs by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n\
          pub fn runtime() -> Str {\n    return ",
     );
-    want.push_str(&lit(&src[start..end]));
+    want.push_str(&lit(extract("RUNTIME")));
+    want.push_str("\n}\n\npub fn runtime_os() -> Str {\n    return ");
+    want.push_str(&lit(extract("RUNTIME_OS")));
+    want.push_str("\n}\n\npub fn runtime_net() -> Str {\n    return ");
+    want.push_str(&lit(extract("RUNTIME_NET")));
     want.push_str("\n}\n");
     let path = root.join("compiler/genrt/genrt.kei");
     if std::env::var("KEI_REGEN").is_ok() {

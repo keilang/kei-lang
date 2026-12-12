@@ -32,9 +32,15 @@ BUILD_REL, BUILD_ABS = 0.50, 1.0  # build/verify time: +50% and +1 s
 BUILD_RUNS = 3  # interleaved build/verify rounds when comparing against --base
 
 
-def try_timed(cmd):
+# Every comparison runs without the verification / C caches (KEI_NO_CACHE=1),
+# so a slower verifier or compiler shows up even when the cache would hide it.
+# The warm-cache time of `kei verify` is reported separately, for information.
+COLD_ENV = dict(os.environ, KEI_NO_CACHE="1")
+
+
+def try_timed(cmd, env=COLD_ENV):
     t = time.perf_counter()
-    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env=env)
     dt = time.perf_counter() - t
     if p.returncode != 0:
         return None, (p.stdout + p.stderr).strip()
@@ -140,7 +146,7 @@ def measure_verify(kei, base_kei, notes):
     """Time `kei verify compiler/...` (interleaved median when comparing with base)."""
     if not base_kei:
         dt, _ = timed([kei, "verify", "compiler/..."])
-        return {"new": dt}
+        return {"new": dt, **measure_verify_warm(kei)}
     new_dts = []
     base_dts = []
     base_ok = True
@@ -163,7 +169,19 @@ def measure_verify(kei, base_kei, notes):
     vt = {"new": statistics.median(new_dts)}
     if base_ok:
         vt["base"] = statistics.median(base_dts)
+    vt.update(measure_verify_warm(kei))
     return vt
+
+
+def measure_verify_warm(kei):
+    """Time `kei verify compiler/...` with a filled verification cache (informational)."""
+    warm_env = {k: v for k, v in os.environ.items() if k != "KEI_NO_CACHE"}
+    with tempfile.TemporaryDirectory() as home:
+        warm_env["KEI_HOME"] = home
+        if try_timed([kei, "verify", "compiler/..."], env=warm_env)[0] is None:
+            return {}
+        dt, _ = try_timed([kei, "verify", "compiler/..."], env=warm_env)
+    return {} if dt is None else {"warm": dt}
 
 
 def pct(new_v, base_v):
@@ -263,6 +281,9 @@ def main():
         report += f"\n\n`kei verify compiler/...`: {vt['new']:.1f}s"
         if "base" in vt:
             report += f" (base {vt['base']:.1f}s, {pct(vt['new'], vt['base'])})"
+        report += " without cache"
+        if "warm" in vt:
+            report += f"; {vt['warm']:.1f}s with a warm verification cache"
     report += f"\n\nMedian of {a.runs} interleaved runs on the same machine.\n"
     if notes:
         report += "\n**Notes:**\n" + "".join(f"- {n}\n" for n in notes)
