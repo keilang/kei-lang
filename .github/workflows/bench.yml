@@ -1,0 +1,62 @@
+name: Bench
+
+# Continuous benchmarks: builds bench/*.kei with this commit's kei and with the
+# base commit's kei, runs both on the same runner, and fails on a regression in
+# run time, binary size or build (verify) time. C / Go / Rust / Zig versions of
+# the same programs are run alongside for reference (they never fail the job).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Install z3 and zig
+        run: |
+          python -m pip install z3-solver ziglang
+          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
+          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build kei (this commit)
+        run: cargo build --release
+      - name: Build kei (base)
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            base=${{ github.event.pull_request.base.sha }}
+          else
+            base=${{ github.event.before }}
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || base=HEAD^
+          echo "base: $base"
+          git worktree add --detach ../base "$base"
+          cargo build --release --manifest-path ../base/Cargo.toml --target-dir ../base/target
+      - name: Run benchmarks
+        run: |
+          python bench/bench.py --base ../base/target/release/kei --refs --verify \
+            --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench
+          path: bench.json
+          if-no-files-found: ignore
