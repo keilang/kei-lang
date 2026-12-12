@@ -53,6 +53,9 @@ jobs:
   # trusted extern fails the job; contract changes are listed for review.
   assurance:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,6 +82,23 @@ jobs:
           for p in std/arrays std/math std/encoding std/http compiler/...; do
             ./target/release/kei verify "$p" --strict
           done
+      # Roadmap X8: what a reviewer has to read, as the job summary and as one
+      # pull request comment that is updated on every push.
+      - name: Review guide (kei review)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./target/release/kei review --base "origin/${{ github.base_ref }}" --markdown > review.md
+          cat review.md >> "$GITHUB_STEP_SUMMARY"
+          { echo '<!-- kei-review -->'; cat review.md; } > comment.md
+          api="repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments"
+          id=$(gh api "$api?per_page=100" --jq '[.[] | select(.body | startswith("<!-- kei-review -->"))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -F body=@comment.md > /dev/null || true
+          else
+            gh api "$api" -F body=@comment.md > /dev/null || true
+          fi
       - name: Certificate diff against the base branch
         if: github.event_name == 'pull_request'
         run: |

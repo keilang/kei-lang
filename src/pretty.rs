@@ -127,7 +127,9 @@ fn at(e: &Expr, p: u8) -> String {
                     let pat = match pat {
                         Pattern::Wildcard => "_".to_string(),
                         Pattern::Variant { name, binds } if binds.is_empty() => short(name),
-                        Pattern::Variant { name, binds } => format!("{}({})", short(name), binds.iter().map(|b| unbox(b)).collect::<Vec<_>>().join(", ")),
+                        Pattern::Variant { name, binds } => {
+                            format!("{}({})", short(name), binds.iter().map(|b| unbox(b)).collect::<Vec<_>>().join(", "))
+                        }
                     };
                     format!("{pat} => {}", expr(x))
                 })
@@ -196,7 +198,7 @@ mod tests {
         assert_eq!(expr(&b(BinOp::And, lt.clone(), lt.clone())), "i < n && i < n");
         assert_eq!(expr(&b(BinOp::Implies, b(BinOp::Implies, v("p"), v("q")), v("r"))), "(p ==> q) ==> r");
         assert_eq!(expr(&b(BinOp::Implies, v("p"), b(BinOp::Implies, v("q"), v("r")))), "p ==> q ==> r");
-        assert_eq!(expr(&e(ExprKind::Unary(UnOp::Not, lt))), "!(i < n)");
+        assert_eq!(expr(&e(ExprKind::Unary(UnOp::Not, Box::new(lt)))), "!(i < n)");
         assert_eq!(short("github.com/a/b/lex.Tok"), "lex.Tok");
         assert_eq!(short("Option<github.com/a/b/lex.Tok>"), "Option<lex.Tok>");
     }

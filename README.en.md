@@ -106,6 +106,7 @@ kei test   examples/verified.kei   # property-based tests generated from contrac
 kei build  examples/verified.kei   # static binary, only if everything is proved
 kei cert   examples/tested.kei     # verification certificate (JSON)
 kei fmt                            # format source in the one style (--check only reports)
+kei review --markdown              # what a human has to read in the change against main
 kei explain K0301                  # explain an error code
 ```
 
@@ -118,6 +119,7 @@ kei explain K0301                  # explain an error code
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
 | `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |
+| `kei review` | compares with the merge base of main and separates what a human has to read (changed contracts and `spec fn` definitions, lowered assurance, escapes) from what the machine already checked (proved implementation changes under unchanged contracts); `--markdown` prints it for a pull request |
 | `kei new` / `kei mod init` | create a module |
 | `kei get <module>[@version]` | add, upgrade or downgrade a dependency |
 | `kei mod tidy` / `download` / `verify` / `graph` | tidy, download, verify checksums, print the graph |
@@ -126,7 +128,7 @@ kei explain K0301                  # explain an error code
 
 ## Using Kei from AI agents (MCP)
 
-`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. See [AGENTS.md](AGENTS.md) for the agent guide.
+`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_review` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. `kei_review` tells the agent, and the person reviewing its pull request, which changes need human eyes. See [AGENTS.md](AGENTS.md) for the agent guide.
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory

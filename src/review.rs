@@ -7,7 +7,7 @@
 //!
 //! - **read these**: changed or new contracts of the package interface,
 //!   changed definitions (`spec fn` and expression functions) that give those
-//!   contracts their meaning, removed interface functions, lowered assurance,
+//!   contracts their meaning (with the contracts that use them), removed interface functions, lowered assurance,
 //!   new escapes and trusted externs, and changed code that is not proved;
 //! - **machine-checked**: implementation changes under an unchanged contract
 //!   that are proved, and changes to private helpers whose callers are proved.
@@ -39,8 +39,8 @@ pub fn cmd(args: &[String]) -> i32 {
             "--base" => {
                 i += 1;
                 match args.get(i) {
-                    Some(b) => o.base = Some(b.clone()),
-                    None => {
+                    Some(b) if !b.starts_with('-') => o.base = Some(b.clone()),
+                    _ => {
                         eprintln!("{USAGE}");
                         return 2;
                     }
@@ -214,12 +214,12 @@ fn line_diff(a: &[String], b: &[String]) -> Vec<String> {
             out.push(format!(" {}", a[i]));
             i += 1;
             j += 1;
-        } else if j < m && (i == n || t[i][j + 1] >= t[i + 1][j]) {
-            out.push(format!("+{}", b[j]));
-            j += 1;
-        } else {
+        } else if i < n && (j == m || t[i + 1][j] >= t[i][j + 1]) {
             out.push(format!("-{}", a[i]));
             i += 1;
+        } else {
+            out.push(format!("+{}", b[j]));
+            j += 1;
         }
     }
     out
@@ -266,13 +266,6 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
     let (odefs, ndefs) = (index(old, "definitions"), index(Some(new), "definitions"));
     let any_pub = nfns.values().chain(ofns.values()).chain(ndefs.values()).chain(odefs.values()).any(|f| f["public"] == true);
     let interface = |f: &Value| !any_pub || f["public"] == true;
-    // definitions whose meaning changed
-    let changed_defs: BTreeSet<String> = ndefs
-        .iter()
-        .filter(|(n, d)| odefs.get(*n).is_some_and(|o| o["hash"] != d["hash"]))
-        .map(|(n, _)| n.clone())
-        .chain(odefs.keys().filter(|n| !ndefs.contains_key(*n)).cloned())
-        .collect();
     // which interface contracts rely on each definition
     let mut users: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (n, f) in nfns.iter().chain(ofns.iter()) {
@@ -299,10 +292,19 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
                     };
                     r.read.push(item("definition_changed", "Definition changed", n, "", diff, note));
                 } else {
-                    r.checked.push(item("definition_changed", "helper definition changed (no interface contract uses it)", n, "", diff, String::new()));
+                    r.checked.push(item(
+                        "definition_changed",
+                        "helper definition changed (no interface contract uses it)",
+                        n,
+                        "",
+                        diff,
+                        String::new(),
+                    ));
                 }
             }
-            None if interface(d) && any_pub => r.read.push(item("definition_added", "New public definition", n, "", plus(&text), String::new())),
+            None if interface(d) && any_pub => {
+                r.read.push(item("definition_added", "New public definition", n, "", plus(&text), String::new()))
+            }
             _ => {}
         }
     }
@@ -327,7 +329,6 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         let olevel = o["level"].as_str().unwrap_or("");
         let contract_changed = o["contract"]["hash"] != f["contract"]["hash"];
         let body_changed = o["body_hash"] != f["body_hash"];
-        let defs: Vec<String> = strs(&f["contract"]["uses"]).into_iter().filter(|u| changed_defs.contains(u)).collect();
         if level_rank(&level) < level_rank(olevel) {
             r.read.push(item("level_lowered", &format!("Assurance lowered: {olevel} -> {level}"), n, &level, vec![], String::new()));
         }
@@ -338,11 +339,15 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
             } else if proved(&level) {
                 r.checked.push(item("contract_changed", "helper contract changed, callers re-proved", n, &level, diff, String::new()));
             } else {
-                r.read.push(item("contract_changed", "Helper contract changed and the helper is not proved", n, &level, diff, String::new()));
+                r.read.push(item(
+                    "contract_changed",
+                    "Helper contract changed and the helper is not proved",
+                    n,
+                    &level,
+                    diff,
+                    String::new(),
+                ));
             }
-        } else if !defs.is_empty() && interface(f) {
-            let note = format!("same text, but {} changed", defs.iter().map(|d| format!("`{d}`")).collect::<Vec<_>>().join(", "));
-            r.read.push(item("meaning_changed", "Contract means something else", n, &level, text.iter().map(|l| format!(" {l}")).collect(), note));
         }
         if body_changed && !contract_changed {
             if proved(&level) {
@@ -433,7 +438,13 @@ impl Review {
         if !self.checked.is_empty() {
             o.push_str("### Machine-checked: no need to read\n\n| Function | Change | Level |\n|---|---|---|\n");
             for i in &self.checked {
-                o.push_str(&format!("| `{}` (`{}`) | {} | {} |\n", i.name, i.pkg, i.title, if i.level.is_empty() { "-" } else { &i.level }));
+                o.push_str(&format!(
+                    "| `{}` (`{}`) | {} | {} |\n",
+                    i.name,
+                    i.pkg,
+                    i.title,
+                    if i.level.is_empty() { "-" } else { &i.level }
+                ));
             }
             o.push('\n');
         }
@@ -471,8 +482,12 @@ mod tests {
 
     #[test]
     fn line_diff_keeps_common_lines() {
-        let a: Vec<String> = ["fn f(x: Int) -> Int", "    requires x > 0", "    ensures result > x"].iter().map(|s| s.to_string()).collect();
+        let a: Vec<String> =
+            ["fn f(x: Int) -> Int", "    requires x > 0", "    ensures result > x"].iter().map(|s| s.to_string()).collect();
         let b: Vec<String> = ["fn f(x: Int) -> Int", "    ensures result >= x"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(line_diff(&a, &b), vec![" fn f(x: Int) -> Int", "-    requires x > 0", "-    ensures result > x", "+    ensures result >= x"]);
+        assert_eq!(
+            line_diff(&a, &b),
+            vec![" fn f(x: Int) -> Int", "-    requires x > 0", "-    ensures result > x", "+    ensures result >= x"]
+        );
     }
 }

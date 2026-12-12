@@ -1,0 +1,27 @@
+pub spec fn pos(x: Int) -> Bool {
+    return x > 0
+}
+
+pub fn inc(x: Int) -> Int
+    requires pos(x) && x < 1000
+    ensures result > x
+{
+    return x + 1
+}
+
+fn helper(x: Int) -> Int
+    ensures result == x
+{
+    return x
+}
+
+pub fn twice(x: Int) -> Int
+    requires 0 <= x && x < 1000
+    ensures result == 2 * x
+{
+    return helper(x) + x
+}
+
+pub fn gone(x: Int) -> Int {
+    return x
+}

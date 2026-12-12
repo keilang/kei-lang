@@ -1,7 +1,7 @@
 //! `kei mcp`: a Model Context Protocol server over stdio.
 //!
 //! AI agents call the compiler through tools (`kei_check`, `kei_verify`,
-//! `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_explain`) and read the language
+//! `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_review`, `kei_explain`) and read the language
 //! documents as resources. Each tool runs this same executable as a child
 //! process with `--json`, so a tool gives exactly the answer the command line
 //! gives, and a crash in one call cannot take the server down.
@@ -165,6 +165,16 @@ fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true}
         }),
         json!({
+            "name": "kei_review",
+            "description": "What a human has to read in the current change, compared with the merge base of a git ref: changed or new interface contracts, changed spec definitions (with the contracts that use them), removed functions, lowered assurance, new escapes and trusted externs, and code that is not proved. Proved implementation changes under unchanged contracts are listed as machine-checked. Run it before handing work back and put the markdown in the pull request.",
+            "inputSchema": {"type": "object", "properties": {
+                "base": {"type": "string", "description": "Git ref to compare with (default origin/main, else main)."},
+                "paths": {"type": "array", "items": {"type": "string"}, "description": "Packages to review (default: those with changed .kei files)."},
+                "markdown": {"type": "boolean", "description": "Return Markdown for a pull request instead of JSON (default false)."}
+            }},
+            "annotations": {"readOnlyHint": true}
+        }),
+        json!({
             "name": "kei_explain",
             "description": "Explain a diagnostic code such as K0301, with typical fixes.",
             "inputSchema": {"type": "object", "properties": {"code": {"type": "string", "pattern": "^K[0-9]{4}$"}}, "required": ["code"]},
@@ -225,6 +235,21 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
             let mut v = vec!["fmt".into(), path()?, "--json".into()];
             if args["check"].as_bool().unwrap_or(false) {
                 v.push("--check".into());
+            }
+            v
+        }
+        "kei_review" => {
+            let mut v = vec!["review".into(), if args["markdown"].as_bool().unwrap_or(false) { "--markdown" } else { "--json" }.into()];
+            if let Some(b) = args["base"].as_str() {
+                if b.starts_with('-') || b.is_empty() {
+                    return Err(format!("`{b}` is not a git ref"));
+                }
+                v.extend(["--base".into(), b.into()]);
+            }
+            for p in args["paths"].as_array().into_iter().flatten() {
+                let full = inside(root, p.as_str().unwrap_or(""))?;
+                let rel = Path::new(&full).strip_prefix(root).map(|r| r.display().to_string()).unwrap_or(full);
+                v.push(if rel.is_empty() { ".".into() } else { rel });
             }
             v
         }

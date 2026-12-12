@@ -56,7 +56,8 @@ build and check:
                                               (--check lists files that need it; --stdout FILE prints)
   kei explain <CODE>                          explain a diagnostic code
   kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
-                                              test, cert, build, fmt, explain; paths stay inside the cwd)
+                                              test, cert, build, fmt, review, explain;
+                                              paths stay inside the cwd)
 
 modules and packages:
   kei new <dir>                               create a new module with a hello-world program
@@ -1185,6 +1186,26 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
             }
             (None, None) => {}
         }
+    }
+    // a changed `spec fn` (or expression function used in contracts) changes
+    // what the contracts that use it mean, although their text stays the same
+    let defs = |certs: &[serde_json::Value]| -> HashMap<String, serde_json::Value> {
+        let mut m = HashMap::new();
+        for c in certs {
+            let path = c["path"].as_str().unwrap_or("");
+            for d in c["definitions"].as_array().into_iter().flatten() {
+                m.insert(format!("{path}::{}", d["name"].as_str().unwrap_or("")), d["hash"].clone());
+            }
+        }
+        m
+    };
+    let (odefs, ndefs) = (defs(&old), defs(&new));
+    let mut dkeys: Vec<&String> = odefs.keys().filter(|k| ndefs.get(*k).is_some_and(|h| h != &odefs[*k])).collect();
+    dkeys.sort();
+    for k in dkeys {
+        changes.push(
+            json!({"kind": "definition_changed", "name": k, "fails": false, "note": "contracts that use it now mean something else"}),
+        );
     }
     // certificates older than V10 do not list escapes: nothing to compare with
     let old_lists_escapes = old.iter().all(|c| c.get("escapes").is_some());

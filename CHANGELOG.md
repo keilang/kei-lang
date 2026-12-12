@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 追加
+- `kei review [PATH...] [--base REF] [--markdown | --json]`: base とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が使う `spec fn` の定義の変更と影響を受ける契約、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が同じままの証明済みの実装変更、証明済みの補助関数）を分けて示す。MCP ツール `kei_review` を追加し、CI は PR ごとに結果をジョブ概要と PR コメントに出す（ADR 0011）
+- `kei cert` に、関数ごとの `public`・契約の本文（`contract.text`）・契約が依存する定義（`contract.uses`）・`body_hash` と、`definitions`（`spec fn` などの定義とハッシュ）を追加。`kei cert --diff` は定義の変更をレビュー対象として列挙する
 - 再帰型と再帰 `spec fn`: `enum Tree { Leaf, Node(Tree, Int, Tree) }`・`struct Node { v: Int, next: Option<Node> }`・`enum List<T> { Nil, Cons(T, List<T>) }` のような型が書ける。再帰するペイロードは `compiler/mono` が長さ 1 の配列に包む。`decreases` に再帰型の値を指定でき、検証器は値の大きさで停止性を証明する。再帰 `spec fn` と型の事実は `define-funs-rec` で Z3 に渡す。有限の値を作れない型は K0212、`decreases` のない再帰 `spec fn` は K0215 で拒否。PBT は再帰型の値を深さ 6 まで生成する（ADR 0010、`tests/recursive/bst.kei` で二分探索木の挿入・探索を証明）
 - テストハーネスが異常終了したとき、`kei test` が空の「全件合格」にせずエラーとして扱うようになった
 - 増分検証キャッシュ（ロードマップ V2）: 証明できた関数の結果だけを `$KEI_HOME/cache/verify/` に保存して再利用する。キーは関数の本体・契約、依存する関数の契約と型、タイムアウト、Z3 のバージョン、`kei` 実行ファイルのハッシュから計算し、いずれかが変われば再検証する。失敗した関数は保存しないため、反例と診断は毎回 Z3 から新しく得る。`kei cert` はキャッシュを使わず、`KEI_NO_CACHE=1` で無効化できる。無変更の `kei verify compiler/...` は 24 秒から 0.7 秒に
