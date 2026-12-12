@@ -355,8 +355,11 @@ fn cmd_check(path: &str, o: &Opts) -> i32 {
     }
 }
 
+/// Every function is proved, and the solver ran (a missing solver must never
+/// count as "proved": `kei build` would erase the runtime checks).
 fn functions_proved(out: &verify::Outcome) -> bool {
-    out.reports.iter().filter(|r| r.kind == "function").all(|r| r.status == verify::Status::Proved)
+    !out.diags.iter().any(|d| d.code == "K0303")
+        && out.reports.iter().filter(|r| r.kind == "function").all(|r| r.status == verify::Status::Proved)
 }
 
 fn cmd_verify(path: &str, o: &Opts) -> i32 {

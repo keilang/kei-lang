@@ -2354,15 +2354,24 @@ pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
     });
     let mut reports = Vec::new();
     let mut diags = Vec::new();
-    for r in results {
+    let mut solver_error = false;
+    for (i, r) in results.into_iter().enumerate() {
         match r.into_inner().unwrap().expect("every function was verified") {
             Ok((rep, ds)) => {
                 reports.push(rep);
                 diags.extend(ds);
             }
             Err(d) => {
-                diags.push(d);
-                return Outcome { reports, diags };
+                // The solver could not be run for this function: it is not proved.
+                // Report it as unknown so nothing downstream mistakes it for proved
+                // (for example `kei build` erasing runtime checks), and show the
+                // solver error once.
+                let kind = if fns[i].kind == FnKind::Property { "property" } else { "function" };
+                reports.push(FnReport { name: fns[i].name.clone(), kind, status: Status::Unknown, obligations: 0, proved: 0 });
+                if !solver_error {
+                    diags.push(d);
+                    solver_error = true;
+                }
             }
         }
     }
