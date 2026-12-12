@@ -379,3 +379,16 @@ fn user_names_do_not_collide_with_runtime_helpers() {
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "-4");
     }
 }
+
+#[test]
+fn slow_property_test_times_out_instead_of_hanging() {
+    let t = std::time::Instant::now();
+    let (code, out, err) = kei(&["test", "tests/pbt/slow.kei", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let v = json(&out);
+    let res = v["results"].as_array().unwrap();
+    let st = |n: &str| res.iter().find(|r| r["fn"] == n).map(|r| r["status"].as_str().unwrap_or("").to_string());
+    assert_eq!(st("spin").as_deref(), Some("timeout"), "{out}");
+    assert_eq!(st("after").as_deref(), Some("pass"), "{out}");
+    assert!(t.elapsed().as_secs() < 60, "took {:?}", t.elapsed());
+}

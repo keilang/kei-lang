@@ -2450,6 +2450,40 @@ static int64_t kr_int(void) {
     return kr_edges[kr_next() % (sizeof(kr_edges) / sizeof(kr_edges[0]))];
 }
 static void kr_json_str(const char *s) { putchar('"'); for (; s && *s; s++) { if (*s == '"' || *s == '\\') putchar('\\'); putchar(*s); } putchar('"'); }
+/* A test case that runs longer than KR_CASE_SECONDS stops the harness: the
+   alarm handler reports {"status":"timeout"} for the current function with
+   write() and exits with 124, and `kei` runs the harness again without the
+   functions already reported (e.g. a `decreases fuel` loop given a random
+   fuel of 2^62 can never hang `kei test`). The handler does not longjmp: the
+   case may have been interrupted inside malloc or stdio. POSIX only. */
+#define KR_CASE_SECONDS 2
+static const char *kr_cur_fn = "";
+static uint64_t kr_cur_tests = 0, kr_cur_discarded = 0;
+#if defined(__unix__) || defined(__APPLE__)
+#include <signal.h>
+#include <unistd.h>
+static void kr_put(char *b, int *n, const char *s) { while (*s && *n < 480) b[(*n)++] = *s++; }
+static void kr_put_u(char *b, int *n, uint64_t v) { char t[24]; int k = 0; do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v); while (k && *n < 480) b[(*n)++] = t[--k]; }
+static void kr_on_alarm(int sig) {
+    (void)sig;
+    char b[512]; int n = 0;
+    kr_put(b, &n, "{\"fn\":\""); kr_put(b, &n, kr_cur_fn); kr_put(b, &n, "\",\"status\":\"timeout\",\"tests\":");
+    kr_put_u(b, &n, kr_cur_tests); kr_put(b, &n, ",\"discarded\":"); kr_put_u(b, &n, kr_cur_discarded);
+    kr_put(b, &n, ",\"seconds\":"); kr_put_u(b, &n, KR_CASE_SECONDS); kr_put(b, &n, "}\n");
+    ssize_t w = write(1, b, (size_t)n); (void)w;
+    _exit(124);
+}
+static void kr_arm(void) {
+    static int installed = 0;
+    if (!installed) { struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_handler = kr_on_alarm; sigemptyset(&sa.sa_mask); sigaction(SIGALRM, &sa, 0); installed = 1; }
+    alarm(KR_CASE_SECONDS);
+}
+static void kr_disarm(void) { alarm(0); }
+#else
+static void kr_arm(void) { }
+static void kr_disarm(void) { }
+#endif
+static int kr_skipped(int argc, char **argv, const char *fn) { for (int i = 1; i < argc; i++) if (strcmp(argv[i], fn) == 0) return 1; return 0; }
 "#,
     );
     o.push_str(&harness_types(prog));
@@ -2498,11 +2532,13 @@ static void kr_json_str(const char *s) { putchar('"'); for (; s && *s; s++) { if
             r#"static ka_{name} kgen_{name}(void) {{ ka_{name} a; memset(&a, 0, sizeof a); {gen}return a; }}
 static int krun_{name}(const ka_{name} *a) {{
     (void)a;
-    if (!k_{name}__pre({args})) return 2;
+    if (setjmp(kei_jb)) {{ kei_testing = 0; kr_disarm(); return 1; }}
+    kr_arm();
+    if (!k_{name}__pre({args})) {{ kr_disarm(); return 2; }}
     kei_testing = 1;
-    if (setjmp(kei_jb)) {{ kei_testing = 0; return 1; }}
     (void)k_{name}({args});
     kei_testing = 0;
+    kr_disarm();
     return 0;
 }}
 static void kprint_{name}(const ka_{name} *a) {{ (void)a; printf("{{"); {print}printf("}}"); }}
@@ -2539,16 +2575,18 @@ static int kshrink_{name}(ka_{name} *a) {{
         let rows = if rows.is_empty() { "{ 0 }".to_string() } else { rows.join(", ") };
         let _ = writeln!(o, "static const ka_{name} kseeds_{name}[] = {{ {rows} }};\nstatic const int knseeds_{name} = {nseeds};");
     }
-    let _ = write!(o, "int main(void) {{\n    const uint64_t iterations = {iterations}ULL;\n    int failures = 0;\n");
+    let _ = write!(o, "int main(int argc, char **argv) {{\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    const uint64_t iterations = {iterations}ULL;\n    int failures = 0;\n");
     for f in &fns {
         let name = &f.name;
         let _ = write!(
             o,
             r#"    {{
         kr_state = {seed}ULL ^ 0x9E3779B97F4A7C15ULL;
-        uint64_t tests = 0, discarded = 0; int failed = 0;
-        for (uint64_t it = 0; tests < iterations && discarded < iterations * 20; it++) {{
+        uint64_t tests = 0, discarded = 0; int failed = kr_skipped(argc, argv, "{name}");
+        kr_cur_fn = "{name}";
+        for (uint64_t it = 0; !failed && tests < iterations && discarded < iterations * 20; it++) {{
             ka_{name} a = it < (uint64_t)knseeds_{name} ? kseeds_{name}[it] : kgen_{name}();
+            kr_cur_tests = tests; kr_cur_discarded = discarded;
             int r = krun_{name}(&a);
             if (r == 2) {{ discarded++; continue; }}
             tests++;
