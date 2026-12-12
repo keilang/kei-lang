@@ -2,7 +2,50 @@
 import "std/http"
 import "std/os"
 
-fn route(req: http.Request) -> http.Response {
+fn route(io: Io, req: http.Request) -> http.Response {
+    if len(req.path) >= 5 && substr(req.path, 0, 5) == "/pub/" {
+        return http.static_file(io, "/pub/", "tests/http/pub", req)
+    }
+    let f = http.route_match("/files/*", req.path)
+    match f {
+        http.Matched(caps) => {
+            if len(caps) == 1 {
+                let c = http.path_clean("/" + caps[0])
+                match c {
+                    http.Cleaned(p) => {
+                        return http.serve_file(io, "tests/http/pub", p)
+                    },
+                    http.Unsafe(_) => {
+                        return http.text(400, "unsafe\n")
+                    },
+                }
+            }
+        },
+        http.NoMatch => {},
+    }
+    let u = http.route_match("/users/:id", req.path)
+    match u {
+        http.Matched(caps) => {
+            if len(caps) == 1 {
+                return http.text(200, "user " + caps[0])
+            }
+        },
+        http.NoMatch => {},
+    }
+    if req.path == "/q" {
+        let p = http.query_get(req.query, "name")
+        match p {
+            http.Found(v) => {
+                return http.text(200, "name=" + v)
+            },
+            http.Missing => {
+                return http.text(200, "none")
+            },
+            http.Malformed => {
+                return http.text(400, "malformed\n")
+            },
+        }
+    }
     if req.path == "/echo" {
         return http.text(200, req.method + " " + req.target + " " + to_str(len(req.body)) + ":" + req.body)
     }
@@ -43,7 +86,7 @@ fn main(io: Io) {
         let ev = http.next(io, &srv)
         match ev {
             http.Incoming(t, req) => {
-                http.reply(io, &srv, t, route(req))
+                http.reply(io, &srv, t, route(io, req))
             },
             http.Idle => {},
         }

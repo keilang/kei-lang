@@ -76,3 +76,86 @@ property chunked_round_trip(s: Str)
 }
 
 fn main() {}
+
+// Whatever the path, cleaning yields a safe path (or reports the poison
+// byte), and cleaning a clean path changes nothing.
+property path_clean_is_safe_and_idempotent(p: Str)
+    requires len(p) <= 2000
+{
+    let c = http.path_clean(p)
+    match c {
+        http.Cleaned(q) => {
+            assert http.is_safe_path(q)
+            let again = http.path_clean(q)
+            match again {
+                http.Cleaned(r) => {
+                    assert r == q
+                },
+                http.Unsafe(_) => {
+                    assert false
+                },
+            }
+        },
+        http.Unsafe(i) => {
+            assert 0 <= i && i < len(p) && http.is_path_poison(p[i])
+        },
+    }
+}
+
+property path_clean_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let ins = ["", "/", "a/b", "/a/./b/", "/a/../../b", "/../..", "//a//b//", "/a/b/..", "/a/b/.", "/.../x", "/a/..b/c"]
+    let outs = ["/", "/", "/a/b", "/a/b/", "/b", "/", "/a/b/", "/a/", "/a/b/", "/.../x", "/a/..b/c"]
+    var k = 0
+    while k < len(ins) && k < len(outs)
+        invariant 0 <= k
+        decreases len(ins) - k
+    {
+        let c = http.path_clean(ins[k])
+        match c {
+            http.Cleaned(q) => {
+                assert q == outs[k]
+            },
+            http.Unsafe(_) => {
+                assert false
+            },
+        }
+        k = k + 1
+    }
+}
+
+property route_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let m = http.route_match("/users/:id/files/*", "/users/7/files/a/b%20c")
+    match m {
+        http.Matched(caps) => {
+            assert len(caps) == 2 && caps[0] == "7" && caps[1] == "a/b c"
+        },
+        http.NoMatch => {
+            assert false
+        },
+    }
+    let e = http.route_match("/files/*", "/files")
+    match e {
+        http.Matched(caps) => {
+            assert len(caps) == 1 && caps[0] == ""
+        },
+        http.NoMatch => {
+            assert false
+        },
+    }
+    let x = http.route_match("/a/:b", "/a")
+    match x {
+        http.Matched(_) => {
+            assert false
+        },
+        http.NoMatch => {},
+    }
+    assert http.query_or("a=1&name=x+y&name=z", "name", "-") == "x y"
+    assert http.query_or("a=1", "name", "-") == "-"
+    assert http.query_or("name", "name", "-") == ""
+    assert http.content_type("/x/Y.PNG") == "application/octet-stream"
+    assert http.content_type("/x/y.png") == "image/png"
+}
