@@ -95,6 +95,7 @@ typedef struct kei_arr { union { int64_t rc; struct kei_arr *next; }; int64_t le
 typedef struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[16]; } kei_static_str;
 #define KEI_IMMORTAL_RC (INT64_C(1) << 60)
 static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
+#define KEI_EMPTY_ARR(esz_) ({ static kei_static_str k_ea_ = { { KEI_IMMORTAL_RC }, 0, 0, (int64_t)(esz_), {0} }; (kei_arr *)&k_ea_; })
 #define K_B1(x) { { KEI_IMMORTAL_RC }, 1, 1, 1, {(unsigned char)(x)} }
 #define K_B4(x) K_B1(x), K_B1((x)+1), K_B1((x)+2), K_B1((x)+3)
 #define K_B16(x) K_B4(x), K_B4((x)+4), K_B4((x)+8), K_B4((x)+12)
@@ -121,15 +122,45 @@ static int kei_live_reg = 0;
 #define KEI_LIKELY(x) (x)
 #define KEI_UNLIKELY(x) (x)
 #endif
-/* Small-buffer LIFO free lists for 32-, 64-, and 128-byte payloads. */
-static kei_arr *kei_pool[3] = {0, 0, 0};
-static int kei_pool_n[3] = {0, 0, 0};
+/* Power-of-2 LIFO free lists for 32..4096-byte payloads (8 size classes). */
+#define KEI_POOL_CLASSES 8
+static kei_arr *kei_pool[KEI_POOL_CLASSES] = {0};
+static int kei_pool_n[KEI_POOL_CLASSES] = {0};
+static inline int kei_pool_cls(int64_t need) {
+    if (need <= 32) return 0;
+#if defined(__GNUC__) || defined(__clang__)
+    return 64 - __builtin_clzll((unsigned long long)(need - 1)) - 5;
+#else
+    int cls = 0;
+    int64_t b = 32;
+    while (b < need) { b <<= 1; cls++; }
+    return cls;
+#endif
+}
 static inline kei_arr *kei_pool_get(int cls, int64_t bytes) {
     kei_arr *a = kei_pool[cls];
-    if (a) { kei_pool[cls] = a->next; kei_pool_n[cls]--; return a; }
+    if (KEI_LIKELY(a != 0)) { kei_pool[cls] = a->next; kei_pool_n[cls]--; return a; }
     a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)bytes);
     if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
     return a;
+}
+static inline void kei_pool_put(kei_arr *a) {
+    int64_t bcap = a->cap * a->esz;
+    if (bcap >= 32 && bcap <= 4096 && (bcap & (bcap - 1)) == 0) {
+#if defined(__GNUC__) || defined(__clang__)
+        int cls = __builtin_ctzll((unsigned long long)bcap) - 5;
+#else
+        int cls = kei_pool_cls(bcap);
+#endif
+        int lim = cls < 5 ? 64 : 16;
+        if (kei_pool_n[cls] < lim) {
+            a->next = kei_pool[cls];
+            kei_pool[cls] = a;
+            kei_pool_n[cls]++;
+            return;
+        }
+    }
+    free(a);
 }
 static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     if (n < 0) kei_fail("negative array length", line);
@@ -137,8 +168,8 @@ static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     int64_t need = (n ? n : 1) * esz;
     kei_arr *a;
     int64_t cap = n;
-    if (esz > 0 && need <= 128) {
-        int cls = need <= 32 ? 0 : (need <= 64 ? 1 : 2);
+    if (esz > 0 && need <= 4096) {
+        int cls = kei_pool_cls(need);
         int64_t bytes = (int64_t)32 << cls;
         if (bytes % esz == 0) {
             a = kei_pool_get(cls, bytes);
@@ -169,11 +200,7 @@ static inline kei_arr *kei_unique(kei_arr *a, void (*share_elem)(void *), int li
 static KEI_NOINLINE void kei_release_slow(kei_arr *a, void (*release_elem)(void *)) {
     if (release_elem) for (int64_t i = 0; i < a->len; i++) release_elem(a->data + i * a->esz);
     KEI_FREED();
-    int64_t bcap = a->cap * a->esz;
-    if (bcap == 32 && kei_pool_n[0] < 64) { a->next = kei_pool[0]; kei_pool[0] = a; kei_pool_n[0]++; return; }
-    if (bcap == 64 && kei_pool_n[1] < 64) { a->next = kei_pool[1]; kei_pool[1] = a; kei_pool_n[1]++; return; }
-    if (bcap == 128 && kei_pool_n[2] < 64) { a->next = kei_pool[2]; kei_pool[2] = a; kei_pool_n[2]++; return; }
-    free(a);
+    kei_pool_put(a);
 }
 static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
     if (!a || --a->rc > 0) return;
@@ -187,17 +214,30 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
     int64_t cap = a->len < 4 ? 4 : a->len * 2;
     if (cap < a->len + 1) cap = a->len + 1;
     if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_fail("array too large", line);
+    int64_t bytes = cap * a->esz;
     if (a->rc > 1) {
-        kei_arr *b = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)cap * (size_t)a->esz);
-        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
-        memcpy(b, a, sizeof(kei_arr) + (size_t)(a->len * a->esz));
-        b->rc = 1; b->cap = cap;
-        KEI_ALLOCATED();
+        kei_arr *b = kei_arr_alloc(cap, a->esz, line);
+        b->len = a->len;
+        if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * a->esz));
         a->rc--;
         if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
         a = b;
+    } else if (a->esz > 0 && bytes <= 4096) {
+        int cls = kei_pool_cls(bytes);
+        int64_t pbytes = (int64_t)32 << cls;
+        if (pbytes % a->esz == 0) {
+            kei_arr *b = kei_pool_get(cls, pbytes);
+            b->rc = 1; b->len = a->len; b->cap = pbytes / a->esz; b->esz = a->esz;
+            if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * a->esz));
+            kei_pool_put(a);
+            a = b;
+        } else {
+            kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)bytes);
+            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+            a = b; a->cap = cap;
+        }
     } else {
-        kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap * (size_t)a->esz);
+        kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)bytes);
         if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
         a = b; a->cap = cap;
     }
@@ -228,9 +268,11 @@ static inline void *kei_at(kei_arr *a, int64_t i, int line) {
 /* Str: an immutable byte string, a kei_arr with 1-byte elements. */
 static KEI_NOINLINE kei_arr *kei_str_lit_alloc(const char *s, int64_t n) {
     kei_arr *a;
-    if (n <= 32) {
-        a = kei_pool_get(0, 32);
-        a->rc = 1; a->len = n; a->cap = 32; a->esz = 1;
+    if (n <= 4096) {
+        int cls = kei_pool_cls(n);
+        int64_t bytes = (int64_t)32 << cls;
+        a = kei_pool_get(cls, bytes);
+        a->rc = 1; a->len = n; a->cap = bytes; a->esz = 1;
         KEI_ALLOCATED();
     } else {
         a = kei_arr_alloc(n, 1, 0);
@@ -263,8 +305,17 @@ static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line)
     if (cap < 32) cap = 32;
     if (a->rc > 1) {
         kei_arr *b = kei_arr_alloc(cap, 1, line);
-        memcpy(b->data, a->data, (size_t)a->len); b->len = a->len;
+        if (a->len > 0) memcpy(b->data, a->data, (size_t)a->len);
+        b->len = a->len;
         a->rc--;
+        a = b;
+    } else if (cap <= 4096) {
+        int cls = kei_pool_cls(cap);
+        int64_t pbytes = (int64_t)32 << cls;
+        kei_arr *b = kei_pool_get(cls, pbytes);
+        b->rc = 1; b->len = a->len; b->cap = pbytes; b->esz = 1;
+        if (a->len > 0) memcpy(b->data, a->data, (size_t)a->len);
+        kei_pool_put(a);
         a = b;
     } else {
         kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap);
@@ -277,11 +328,6 @@ static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line)
 /* s = s + t, in place when s is unique (amortized O(len t)). */
 static KEI_NOINLINE void kei_str_append_slow(kei_arr **ps, kei_arr *t, int line) {
     kei_arr *a = *ps;
-    if (a->len == 0) {
-        *ps = kei_share(t);
-        kei_release(a, 0);
-        return;
-    }
     if (t == a) { /* s = s + s */
         kei_arr *r = kei_str_cat(a, a, line);
         kei_release(a, 0);
@@ -296,6 +342,11 @@ static inline void kei_str_append(kei_arr **ps, kei_arr *t, int line) {
     int64_t n = t->len;
     if (n == 0) return;
     kei_arr *a = *ps;
+    if (a->len == 0) {
+        *ps = kei_share(t);
+        kei_release(a, 0);
+        return;
+    }
     if (KEI_LIKELY(a->rc == 1 && a->len <= a->cap - n && t != a)) {
         memcpy(a->data + a->len, t->data, (size_t)n);
         a->len += n;
@@ -515,6 +566,12 @@ static kei_arr *kei_getenv(kei_arr *name) {
 #include <sys/event.h>
 #endif
 static uint32_t *kei_net_gen = 0;
+static uint8_t *kei_net_cur = 0;
+static uint8_t *kei_net_want = 0;
+static uint8_t *kei_net_in_dirty = 0;
+static int *kei_net_dirty = 0;
+static int kei_net_ndirty = 0;
+static int kei_net_capdirty = 0;
 static int kei_net_ngen = 0;
 static int kei_net_q = -1;
 static int64_t kei_net_status = 0;
@@ -525,12 +582,21 @@ static int64_t kei_net_handle(int fd) {
         int n = kei_net_ngen ? kei_net_ngen : 1024;
         while (n <= fd) n *= 2;
         uint32_t *g = (uint32_t *)realloc(kei_net_gen, (size_t)n * sizeof(uint32_t));
-        if (!g) { fputs("kei: out of memory\n", stderr); exit(102); }
+        uint8_t *c = (uint8_t *)realloc(kei_net_cur, (size_t)n);
+        uint8_t *w = (uint8_t *)realloc(kei_net_want, (size_t)n);
+        uint8_t *d = (uint8_t *)realloc(kei_net_in_dirty, (size_t)n);
+        if (!g || !c || !w || !d) { fputs("kei: out of memory\n", stderr); exit(102); }
         memset(g + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(uint32_t));
-        kei_net_gen = g; kei_net_ngen = n;
+        memset(c + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
+        memset(w + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
+        memset(d + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
+        kei_net_gen = g; kei_net_cur = c; kei_net_want = w; kei_net_in_dirty = d;
+        kei_net_ngen = n;
     }
     kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
     if (!kei_net_gen[fd]) kei_net_gen[fd] = 1;
+    kei_net_cur[fd] = 0;
+    kei_net_want[fd] = 0;
     return ((int64_t)kei_net_gen[fd] << 32) | fd;
 }
 static int kei_net_fd(int64_t h) {
@@ -578,14 +644,20 @@ static int64_t kei_x_sys_accept(int64_t l) {
     int lfd = kei_net_fd(l);
     if (lfd < 0) return -EBADF;
     for (;;) {
+#ifdef __linux__
+        int fd = accept4(lfd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+#else
         int fd = accept(lfd, NULL, NULL);
+#endif
         if (fd < 0) {
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNABORTED) return -1;
             return -(int64_t)errno;
         }
+#ifndef __linux__
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
         fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
         int one = 1;
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
 #ifdef SO_NOSIGPIPE
@@ -634,6 +706,8 @@ static void kei_x_sys_close(int64_t h) {
     int fd = kei_net_fd(h);
     if (fd < 0) return;
     kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
+    kei_net_cur[fd] = 0;
+    kei_net_want[fd] = 0;
     close(fd);
 }
 static bool kei_net_queue(void) {
@@ -645,27 +719,24 @@ static bool kei_net_queue(void) {
 #endif
     return kei_net_q >= 0;
 }
-/* Sets which readiness of h the poller reports (both false: none). */
+/* Sets which readiness of h the poller reports (both false: none).
+   Changes are coalesced and flushed in kei_x_sys_wait. */
 static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) {
     int fd = kei_net_fd(h);
     if (fd < 0 || !kei_net_queue()) return false;
-#ifdef __linux__
-    struct epoll_event ev;
-    memset(&ev, 0, sizeof ev);
-    ev.events = (rd ? EPOLLIN | EPOLLRDHUP : 0) | (wr ? EPOLLOUT : 0);
-    ev.data.u64 = (uint64_t)h;
-    if (!rd && !wr) return epoll_ctl(kei_net_q, EPOLL_CTL_DEL, fd, &ev) == 0 || errno == ENOENT;
-    if (epoll_ctl(kei_net_q, EPOLL_CTL_MOD, fd, &ev) == 0) return true;
-    return errno == ENOENT && epoll_ctl(kei_net_q, EPOLL_CTL_ADD, fd, &ev) == 0;
-#else
-    struct kevent ch[2];
-    EV_SET(&ch[0], fd, EVFILT_READ, rd ? EV_ADD | EV_ENABLE : EV_DELETE, 0, 0, (void *)(intptr_t)h);
-    EV_SET(&ch[1], fd, EVFILT_WRITE, wr ? EV_ADD | EV_ENABLE : EV_DELETE, 0, 0, (void *)(intptr_t)h);
-    for (int i = 0; i < 2; i++) {
-        if (kevent(kei_net_q, &ch[i], 1, NULL, 0, NULL) != 0 && (ch[i].flags & EV_ADD)) return false;
+    uint8_t want = (uint8_t)((rd ? 1 : 0) | (wr ? 2 : 0));
+    kei_net_want[fd] = want;
+    if (want != kei_net_cur[fd] && !kei_net_in_dirty[fd]) {
+        if (kei_net_ndirty == kei_net_capdirty) {
+            int n = kei_net_capdirty ? kei_net_capdirty * 2 : 256;
+            int *p = (int *)realloc(kei_net_dirty, (size_t)n * sizeof(int));
+            if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+            kei_net_dirty = p; kei_net_capdirty = n;
+        }
+        kei_net_dirty[kei_net_ndirty++] = fd;
+        kei_net_in_dirty[fd] = 1;
     }
     return true;
-#endif
 }
 /* Ready handles, as handle * 4 + 1 (readable) + 2 (writable), waiting at most
    timeout_ms (-1: no limit). Empty after a timeout or a signal. */
@@ -676,6 +747,24 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
     if (kei_net_queue()) {
         int t = timeout_ms < 0 ? -1 : timeout_ms > 86400000 ? 86400000 : (int)timeout_ms;
 #ifdef __linux__
+        for (int i = 0; i < kei_net_ndirty; i++) {
+            int fd = kei_net_dirty[i];
+            kei_net_in_dirty[fd] = 0;
+            uint8_t cur = kei_net_cur[fd], want = kei_net_want[fd];
+            if (cur == want) continue;
+            int64_t h = ((int64_t)kei_net_gen[fd] << 32) | fd;
+            struct epoll_event ev;
+            memset(&ev, 0, sizeof ev);
+            ev.events = ((want & 1) ? EPOLLIN | EPOLLRDHUP : 0) | ((want & 2) ? EPOLLOUT : 0);
+            ev.data.u64 = (uint64_t)h;
+            int op = !want ? EPOLL_CTL_DEL : (!cur ? EPOLL_CTL_ADD : EPOLL_CTL_MOD);
+            if (epoll_ctl(kei_net_q, op, fd, &ev) == 0 || (op == EPOLL_CTL_DEL && errno == ENOENT)) {
+                kei_net_cur[fd] = want;
+            } else if (op == EPOLL_CTL_MOD && errno == ENOENT && epoll_ctl(kei_net_q, EPOLL_CTL_ADD, fd, &ev) == 0) {
+                kei_net_cur[fd] = want;
+            }
+        }
+        kei_net_ndirty = 0;
         struct epoll_event evs[N];
         int n = epoll_wait(kei_net_q, evs, N, t);
         for (int i = 0; i < n; i++) {
@@ -683,15 +772,38 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
             out[k++] = (int64_t)evs[i].data.u64 * 4 + bits;
         }
 #else
+        struct kevent chg[N];
+        int nchg = 0;
+        for (int i = 0; i < kei_net_ndirty; i++) {
+            int fd = kei_net_dirty[i];
+            kei_net_in_dirty[fd] = 0;
+            uint8_t cur = kei_net_cur[fd], want = kei_net_want[fd];
+            if (cur == want) continue;
+            int64_t h = ((int64_t)kei_net_gen[fd] << 32) | fd;
+            if (nchg + 2 > N) {
+                kevent(kei_net_q, chg, nchg, NULL, 0, NULL);
+                nchg = 0;
+            }
+            if ((want & 1) != (cur & 1)) {
+                EV_SET(&chg[nchg++], fd, EVFILT_READ, (want & 1) ? (EV_ADD | EV_ENABLE) : EV_DELETE, 0, 0, (void *)(intptr_t)h);
+            }
+            if ((want & 2) != (cur & 2)) {
+                EV_SET(&chg[nchg++], fd, EVFILT_WRITE, (want & 2) ? (EV_ADD | EV_ENABLE) : EV_DELETE, 0, 0, (void *)(intptr_t)h);
+            }
+            kei_net_cur[fd] = want;
+        }
+        kei_net_ndirty = 0;
         struct kevent evs[N];
         struct timespec ts = { t / 1000, (long)(t % 1000) * 1000000L };
-        int n = kevent(kei_net_q, NULL, 0, evs, N, t < 0 ? NULL : &ts);
+        int n = kevent(kei_net_q, nchg ? chg : NULL, nchg, evs, N, t < 0 ? NULL : &ts);
         for (int i = 0; i < n; i++) {
+            if (evs[i].flags & EV_ERROR) continue;
             int64_t bits = evs[i].filter == EVFILT_WRITE ? 2 : 1;
             out[k++] = (int64_t)(intptr_t)evs[i].udata * 4 + bits;
         }
 #endif
     }
+    if (k == 0) return KEI_EMPTY_ARR(sizeof(int64_t));
     kei_arr *a = kei_arr_alloc(k, sizeof(int64_t), 0);
     memcpy(a->data, out, (size_t)k * sizeof(int64_t));
     return a;
@@ -1431,7 +1543,7 @@ impl<'a> Cg<'a> {
                     None => String::new(),
                 };
                 let s = format!(
-                    "({{ int64_t {nn} = {n}; {ct} {vv} = {v}; kei_arr *{t} = kei_arr_alloc({nn}, sizeof({ct}), {line}); for (int64_t {i} = 0; {i} < {nn}; {i}++) (({ct} *){t}->data)[{i}] = {i} ? {shared} : {vv}; {drop}{t}; }})"
+                    "({{ int64_t {nn} = {n}; {ct} {vv} = {v}; kei_arr *{t} = {nn} == 0 ? KEI_EMPTY_ARR(sizeof({ct})) : kei_arr_alloc({nn}, sizeof({ct}), {line}); for (int64_t {i} = 0; {i} < {nn}; {i}++) (({ct} *){t}->data)[{i}] = {i} ? {shared} : {vv}; {drop}{t}; }})"
                 );
                 return (s, TypeRef::Array(Box::new(et)));
             }
@@ -1679,8 +1791,11 @@ impl<'a> Cg<'a> {
                 let temps = self.declare_temps(ind);
                 self.line(ind, &format!("{{ {} {m} = {ts};", self.cty(&ty)));
                 self.release_list(ind + 1, &temps);
-                // a fresh scrutinee is owned by the match and released after it
+                // a fresh scrutinee is owned by the match and released after it (or on early return)
                 let owns_scrutinee = !is_place(scrut) && self.has_rc(&ty);
+                if owns_scrutinee {
+                    self.owned_frames.push(vec![(m.clone(), ty.clone())]);
+                }
                 let n = arms.len();
                 for (i, (pat, body)) in arms.iter().enumerate() {
                     let (cond, binds) = self.pattern(en, pat, &m);
@@ -1714,6 +1829,7 @@ impl<'a> Cg<'a> {
                 }
                 self.line(ind + 1, "}");
                 if owns_scrutinee {
+                    self.owned_frames.pop();
                     if let Some(r) = self.release(&m, &ty) {
                         self.line(ind + 1, &r);
                     }
