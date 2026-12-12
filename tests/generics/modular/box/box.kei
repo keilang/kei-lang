@@ -1,0 +1,17 @@
+// A generic type and function in a package of their own.
+pub struct Box<T> { value: T, count: Int }
+
+pub enum Maybe<T> { Just(T), Nothing }
+
+pub fn wrap<T>(x: T) -> Box<T>
+    ensures result.count == 1
+{
+    return Box { value: x, count: 1 }
+}
+
+pub fn get_or<T>(m: Maybe<T>, d: T) -> T {
+    return match m {
+        Just(x) => x,
+        Nothing => d,
+    }
+}

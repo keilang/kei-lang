@@ -1,0 +1,729 @@
+// Package mono: generics. Type strings with type arguments, and
+// monomorphization: every instance of a generic declaration that a program
+// uses becomes a declaration of its own, named by the instance
+// (`Option<Int>`, `Some<Int>`, `id<Int>`), so the verifier and the code
+// generator only see ordinary declarations and each instance is verified
+// on its own.
+//
+// Types are strings, as in compiler/check: "Int", "[T]", "Name" or
+// "Name<A,B>" (no spaces). Type parameters are plain names (`T`) that the
+// declaration in scope lists.
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+fn small(n: Int) -> Int
+    ensures 0 <= result && result <= 1000000000
+{
+    if n < 0 {
+        return 0
+    }
+    if n > 1000000000 {
+        return 1000000000
+    }
+    return n
+}
+
+pub fn is_array(t: Str) -> Bool {
+    return len(t) >= 2 && t[0] == '[' && t[len(t) - 1] == ']'
+}
+
+// Index of the first `<` in t, or -1.
+fn open_at(t: Str) -> Int
+    ensures -1 <= result && result < len(t)
+{
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        if t[i] == '<' {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// Does t carry type arguments (`Name<...>`)?
+pub fn has_args(t: Str) -> Bool {
+    return !is_array(t) && open_at(t) > 0 && t[len(t) - 1] == '>'
+}
+
+// The name of a type without its type arguments: `Option` for `Option<Int>`.
+pub fn head(t: Str) -> Str {
+    if !has_args(t) {
+        return t
+    }
+    let i = open_at(t)
+    if i < 0 {
+        return t
+    }
+    return substr(t, 0, i)
+}
+
+// The type arguments of `Name<A,B>`, split at the top-level commas.
+pub fn targs(t: Str) -> [Str] {
+    var out = array(0, "")
+    if !has_args(t) {
+        return out
+    }
+    let i = open_at(t)
+    if i < 0 || i + 1 > len(t) - 1 {
+        return out
+    }
+    var depth = 0
+    var start = i + 1
+    var j = i + 1
+    let stop = len(t) - 1
+    while j < stop
+        invariant i + 1 <= start && start <= j && j <= stop && stop < len(t)
+        decreases stop - j
+    {
+        let ch = t[j]
+        if ch == '<' || ch == '[' {
+            if depth < 1000000000 {
+                depth = depth + 1
+            }
+        } else if ch == '>' || ch == ']' {
+            if depth > 0 {
+                depth = depth - 1
+            }
+        } else if ch == ',' && depth == 0 {
+            out = push(out, substr(t, start, j))
+            start = j + 1
+        }
+        j = j + 1
+    }
+    out = push(out, substr(t, start, stop))
+    return out
+}
+
+pub fn join(xs: [Str], sep: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            o = o + sep
+        }
+        o = o + xs[i]
+        i = i + 1
+    }
+    return o
+}
+
+pub fn index_of(xs: [Str], w: Str) -> Int
+    ensures -1 <= result && result < len(xs)
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == w {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// "A,B" -> ["A", "B"]; "" -> [].
+pub fn split_params(s: Str) -> [Str] {
+    var out = array(0, "")
+    if s == "" {
+        return out
+    }
+    var start = 0
+    var j = 0
+    while j < len(s)
+        invariant 0 <= start && start <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        if s[j] == ',' {
+            out = push(out, substr(s, start, j))
+            start = j + 1
+        }
+        j = j + 1
+    }
+    out = push(out, substr(s, start, len(s)))
+    return out
+}
+
+fn subst_f(t: Str, ps: [Str], args: [Str], fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return t
+    }
+    let i = index_of(ps, t)
+    if i >= 0 && i < len(args) {
+        return args[i]
+    }
+    if is_array(t) {
+        return "[" + subst_f(substr(t, 1, len(t) - 1), ps, args, fuel - 1) + "]"
+    }
+    if !has_args(t) {
+        return t
+    }
+    let xs = targs(t)
+    var o = head(t) + "<"
+    var j = 0
+    while j < len(xs)
+        invariant 0 <= j && j <= len(xs)
+        decreases len(xs) - j
+    {
+        if j > 0 {
+            o = o + ","
+        }
+        o = o + subst_f(xs[j], ps, args, fuel - 1)
+        j = j + 1
+    }
+    return o + ">"
+}
+
+// t with every type parameter ps[i] replaced by args[i].
+pub fn subst(t: Str, ps: [Str], args: [Str]) -> Str {
+    return subst_f(t, ps, args, small(len(t)) + 1)
+}
+
+// The names in a type string: `Pair<[T],Int>` -> Pair, T, Int.
+pub fn names(t: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var j = 0
+    while j < len(t)
+        invariant 0 <= start && start <= j && j <= len(t)
+        decreases len(t) - j
+    {
+        let ch = t[j]
+        if ch == '<' || ch == '>' || ch == ',' || ch == '[' || ch == ']' {
+            if start < j {
+                out = push(out, substr(t, start, j))
+            }
+            start = j + 1
+        }
+        j = j + 1
+    }
+    if start < len(t) {
+        out = push(out, substr(t, start, len(t)))
+    }
+    return out
+}
+
+// Does the type string mention any of ps?
+pub fn mentions_any(t: Str, ps: [Str]) -> Bool {
+    let ns = names(t)
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i && i <= len(ns)
+        decreases len(ns) - i
+    {
+        if index_of(ps, ns[i]) >= 0 {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// ---- monomorphization
+
+// The generic declarations of a program.
+struct Gen {
+    // the generic's own name, and its enum's variant names (for an enum)
+    name: Str,
+    unit: Int,
+    node: Int,
+    params: [Str],
+    variants: [Str],
+}
+
+pub struct Mono {
+    units: [load.Unit],
+    diags: [load.Diag],
+}
+
+// Instances beyond this many are reported (polymorphic recursion such as
+// `f<T>` calling `f<[T]>` would otherwise never stop).
+fn max_instances() -> Int {
+    return 1000
+}
+
+fn generics(units: [load.Unit]) -> [Gen] {
+    var gs = array(0, Gen { name: "", unit: 0, node: -1, params: array(0, ""), variants: array(0, "") })
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let k = p.decls[i]
+            let ps = parse.generic_params(p, k)
+            if ps != "" {
+                let n = parse.node(p, k)
+                var vs = array(0, "")
+                if n.kind == "enum" {
+                    var j = 0
+                    while j < len(n.kids)
+                        invariant 0 <= j && j <= len(n.kids)
+                        decreases len(n.kids) - j
+                    {
+                        vs = push(vs, parse.node(p, n.kids[j]).text)
+                        j = j + 1
+                    }
+                }
+                gs = push(gs, Gen { name: n.text, unit: u, node: k, params: split_params(ps), variants: vs })
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return gs
+}
+
+// The generic that an instance name refers to: by its own name, or by one
+// of its variants (`Some<Int>` is part of `Option<Int>`). -1 if none.
+fn gen_of(gs: [Gen], t: Str) -> Int
+    ensures -1 <= result && result < len(gs)
+{
+    if !has_args(t) {
+        return -1
+    }
+    let h = head(t)
+    var i = 0
+    while i < len(gs)
+        invariant 0 <= i && i <= len(gs)
+        decreases len(gs) - i
+    {
+        if gs[i].name == h || index_of(gs[i].variants, h) >= 0 {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The instance a name stands for, by the generic's own name: `Some<Int>` -> `Option<Int>`.
+fn instance_of(gs: [Gen], t: Str) -> Str {
+    let gi = gen_of(gs, t)
+    if gi < 0 {
+        return ""
+    }
+    return gs[gi].name + "<" + join(targs(t), ",") + ">"
+}
+
+// Kinds of nodes whose text can name an instance.
+fn names_instance(kind: Str) -> Bool {
+    return kind == "ty" || kind == "call" || kind == "var" || kind == "pat" || kind == "is" || kind == "lit"
+}
+
+// Write `ty` nodes with type arguments as one name (`Option<Int>`) and
+// apply the instance names that the checker chose (`Some` -> `Some<Int>`).
+fn flatten(p0: parse.P, ks: [Int], texts: [Str]) -> parse.P {
+    var p = p0
+    var nodes = p.nodes
+    p.nodes = array(0, parse.node(p0, -1))
+    var i = 0
+    while i < len(ks) && i < len(texts)
+        invariant 0 <= i
+        decreases len(ks) - i
+    {
+        let k = ks[i]
+        if 0 <= k && k < len(nodes) {
+            var m = nodes[k]
+            m.text = texts[i]
+            nodes[k] = m
+        }
+        i = i + 1
+    }
+    // children come before their parents, so arguments are already flat
+    var k = 0
+    while k < len(nodes)
+        invariant 0 <= k
+        decreases len(nodes) - k
+    {
+        let n = nodes[k]
+        if n.kind == "ty" && len(n.kids) > 0 {
+            var o = n.text + "<"
+            var j = 0
+            while j < len(n.kids)
+                invariant 0 <= j && j <= len(n.kids)
+                decreases len(n.kids) - j
+            {
+                let c = n.kids[j]
+                if j > 0 {
+                    o = o + ","
+                }
+                if 0 <= c && c < len(nodes) {
+                    o = o + flat_ty(nodes, c)
+                }
+                j = j + 1
+            }
+            var m = n
+            m.text = o + ">"
+            m.kids = array(0, 0)
+            nodes[k] = m
+        }
+        k = k + 1
+    }
+    p.nodes = nodes
+    return p
+}
+
+// The type a flattened type node stands for.
+fn flat_ty(nodes: [parse.Node], c: Int) -> Str
+    requires 0 <= c && c < len(nodes)
+{
+    let n = nodes[c]
+    if n.kind == "tarr" && len(n.kids) == 1 {
+        let e = n.kids[0]
+        if 0 <= e && e < len(nodes) {
+            let en = nodes[e]
+            if en.kind == "tarr" {
+                // nested arrays are rejected by the checker
+                return "[[]]"
+            }
+            return "[" + en.text + "]"
+        }
+    }
+    return n.text
+}
+
+// Mark the nodes of the subtrees rooted at `roots`.
+fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
+    var marked = array(len(p.nodes), false)
+    var i = 0
+    while i < len(roots)
+        invariant 0 <= i && i <= len(roots) && len(marked) == len(p.nodes)
+        decreases len(roots) - i
+    {
+        let r = roots[i]
+        if 0 <= r && r < len(marked) {
+            marked[r] = true
+        }
+        i = i + 1
+    }
+    var k = len(p.nodes)
+    while k > 0
+        invariant 0 <= k && k <= len(p.nodes) && len(marked) == len(p.nodes)
+        decreases k
+    {
+        k = k - 1
+        if marked[k] {
+            let n = p.nodes[k]
+            var j = 0
+            while j < len(n.kids)
+                invariant 0 <= j && j <= len(n.kids) && len(marked) == len(p.nodes)
+                decreases len(n.kids) - j
+            {
+                let c = n.kids[j]
+                if 0 <= c && c < len(marked) {
+                    marked[c] = true
+                }
+                j = j + 1
+            }
+        }
+    }
+    return marked
+}
+
+// The instances named by the nodes of p from `from` on that are not part
+// of a generic declaration.
+fn scan(p: parse.P, from: Int, skip: [Bool], gs: [Gen], inout seen: [Str], inout work: [Str]) {
+    var k = from
+    if k < 0 {
+        k = 0
+    }
+    while k < len(p.nodes)
+        invariant 0 <= k
+        decreases len(p.nodes) - k
+    {
+        let n = p.nodes[k]
+        let generic_part = k < len(skip) && skip[k]
+        if !generic_part && names_instance(n.kind) {
+            note(gs, n.text, &seen, &work)
+        }
+        k = k + 1
+    }
+}
+
+// Queue the instance a type or name refers to, and those inside its arguments.
+fn note(gs: [Gen], t: Str, inout seen: [Str], inout work: [Str]) {
+    let ns = inner(t)
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i && i <= len(ns)
+        decreases len(ns) - i
+    {
+        let inst = instance_of(gs, ns[i])
+        if inst != "" && index_of(seen, inst) < 0 {
+            seen = push(seen, inst)
+            work = push(work, inst)
+        }
+        i = i + 1
+    }
+}
+
+fn inner_f(t: Str, fuel: Int, inout out: [Str])
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    if is_array(t) {
+        inner_f(substr(t, 1, len(t) - 1), fuel - 1, &out)
+        return
+    }
+    if !has_args(t) {
+        return
+    }
+    out = push(out, t)
+    let xs = targs(t)
+    var m = 0
+    while m < len(xs)
+        invariant 0 <= m && m <= len(xs)
+        decreases len(xs) - m
+    {
+        inner_f(xs[m], fuel - 1, &out)
+        m = m + 1
+    }
+}
+
+// t and every type with arguments nested inside it.
+fn inner(t: Str) -> [Str] {
+    var out = array(0, "")
+    inner_f(t, small(len(t)) + 1, &out)
+    return out
+}
+
+// Copy the subtree at k into p with the type parameters replaced; returns
+// the copy's root. Names of instances inside it are substituted too.
+fn clone(inout p: parse.P, k: Int, ps: [Str], args: [Str], fuel: Int) -> Int
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || k >= len(p.nodes) || fuel == 0 {
+        return -1
+    }
+    var n = p.nodes[k]
+    var kids = array(0, 0)
+    var j = 0
+    while j < len(n.kids)
+        invariant 0 <= j && j <= len(n.kids)
+        decreases len(n.kids) - j
+    {
+        let c = n.kids[j]
+        if c < 0 {
+            kids = push(kids, -1)
+        } else {
+            let d = clone(&p, c, ps, args, fuel - 1)
+            kids = push(kids, d)
+        }
+        j = j + 1
+    }
+    n.kids = kids
+    if n.kind == "tvar" {
+        n.kind = "ty"
+        n.text = subst(n.text, ps, args)
+    } else if n.kind == "ty" || (names_instance(n.kind) && has_args(n.text)) {
+        n.text = subst(n.text, ps, args)
+    }
+    p.nodes = push(p.nodes, n)
+    return len(p.nodes) - 1
+}
+
+// Add the declaration of instance `inst` of generic g to its unit.
+fn instantiate(inout units: [load.Unit], g: Gen, inst: Str) -> Int {
+    if g.unit < 0 || g.unit >= len(units) {
+        return -1
+    }
+    let args = targs(inst)
+    var u = units[g.unit]
+    var p = u.p
+    let fuel = small(len(p.nodes)) + 1
+    let start = len(p.nodes)
+    let root = clone(&p, g.node, g.params, args, fuel)
+    if root < 0 || root >= len(p.nodes) {
+        return -1
+    }
+    var n = p.nodes[root]
+    let suffix = "<" + join(args, ",") + ">"
+    n.text = g.name + suffix
+    p.nodes[root] = n
+    if n.kind == "enum" {
+        var j = 0
+        while j < len(n.kids)
+            invariant 0 <= j && j <= len(n.kids)
+            decreases len(n.kids) - j
+        {
+            let v = n.kids[j]
+            if 0 <= v && v < len(p.nodes) {
+                var vn = p.nodes[v]
+                vn.text = vn.text + suffix
+                p.nodes[v] = vn
+            }
+            j = j + 1
+        }
+    }
+    p.decls = push(p.decls, root)
+    u.p = p
+    units[g.unit] = u
+    return start
+}
+
+fn diag(file: Str, n: parse.Node, code: Str, msg: Str) -> load.Diag {
+    return load.Diag { code: code, file: file, line: n.line, col: n.col, msg: msg, hint: "" }
+}
+
+// Report instances whose types became nested arrays (`[T]` with T = [Int]).
+fn nested_arrays(p: parse.P, from: Int, file: Str, inst: Str, inout ds: [load.Diag]) {
+    var k = from
+    if k < 0 {
+        k = 0
+    }
+    while k < len(p.nodes)
+        invariant 0 <= k
+        decreases len(p.nodes) - k
+    {
+        let n = p.nodes[k]
+        if n.kind == "tarr" && len(n.kids) == 1 {
+            let e = n.kids[0]
+            if 0 <= e && e < len(p.nodes) {
+                let en = p.nodes[e]
+                if en.kind == "tarr" || is_array(en.text) {
+                    ds = push(ds, diag(file, n, "K0202", "nested arrays are not supported yet: " + inst + " needs an array of arrays; wrap the inner array in a struct"))
+                    return
+                }
+            }
+        }
+        k = k + 1
+    }
+}
+
+// Remove the generic declarations from the declaration lists.
+fn drop_generics(inout units: [load.Unit]) {
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        var x = units[u]
+        var keep = array(0, 0)
+        var i = 0
+        while i < len(x.p.decls)
+            invariant 0 <= i && i <= len(x.p.decls)
+            decreases len(x.p.decls) - i
+        {
+            let k = x.p.decls[i]
+            if parse.generic_params(x.p, k) == "" {
+                keep = push(keep, k)
+            }
+            i = i + 1
+        }
+        x.p.decls = keep
+        units[u] = x
+        u = u + 1
+    }
+}
+
+// Instantiate one instance and queue the instances its declaration uses.
+fn step(inout units: [load.Unit], gs: [Gen], inst: Str, inout seen: [Str], inout work: [Str], inout ds: [load.Diag]) {
+    let gi = gen_of(gs, inst)
+    if gi < 0 {
+        return
+    }
+    let g = gs[gi]
+    if len(targs(inst)) != len(g.params) {
+        return
+    }
+    let start = instantiate(&units, g, inst)
+    if start >= 0 && 0 <= g.unit && g.unit < len(units) {
+        let p = units[g.unit].p
+        nested_arrays(p, start, units[g.unit].file, inst, &ds)
+        scan(p, start, array(0, false), gs, &seen, &work)
+    }
+}
+
+// Monomorphize a checked program. `ann_u`, `ann_k` and `ann_t` are the
+// instance names the checker chose for nodes (unit, node, name).
+pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mono {
+    var units = units0
+    var ds = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" })
+    let gs = generics(units)
+    // apply the annotations and flatten type nodes, unit by unit
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        var ks = array(0, 0)
+        var ts = array(0, "")
+        var i = 0
+        while i < len(ann_u) && i < len(ann_k) && i < len(ann_t)
+            invariant 0 <= i
+            decreases len(ann_u) - i
+        {
+            if ann_u[i] == u {
+                ks = push(ks, ann_k[i])
+                ts = push(ts, ann_t[i])
+            }
+            i = i + 1
+        }
+        var x = units[u]
+        x.p = flatten(x.p, ks, ts)
+        units[u] = x
+        u = u + 1
+    }
+    if len(gs) == 0 {
+        return Mono { units: units, diags: ds }
+    }
+    // instances used outside generic declarations
+    var seen = array(0, "")
+    var work = array(0, "")
+    u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var roots = array(0, 0)
+        var i = 0
+        while i < len(gs)
+            invariant 0 <= i && i <= len(gs)
+            decreases len(gs) - i
+        {
+            if gs[i].unit == u {
+                roots = push(roots, gs[i].node)
+            }
+            i = i + 1
+        }
+        scan(p, 0, subtrees(p, roots), gs, &seen, &work)
+        u = u + 1
+    }
+    var qi = 0
+    while qi < len(work) && qi < max_instances()
+        invariant 0 <= qi
+        decreases max_instances() - qi
+    {
+        let inst = work[qi]
+        step(&units, gs, inst, &seen, &work, &ds)
+        qi = qi + 1
+    }
+    if qi < len(work) {
+        ds = push(ds, load.Diag { code: "K0220", file: "", line: 0, col: 0,
+            msg: "more than " + to_str(max_instances()) + " generic instances (does a generic function call itself with a larger type argument?)", hint: "" })
+        return Mono { units: units, diags: ds }
+    }
+    drop_generics(&units)
+    return Mono { units: units, diags: ds }
+}

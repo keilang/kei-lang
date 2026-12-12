@@ -1,0 +1,2 @@
+struct P<T> { a: T, b: T }
+fn main() { let p = P { a: 1, b: "x" } }

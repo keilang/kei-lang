@@ -1,0 +1,8 @@
+fn deep<T>(x: T, n: Int) -> Int
+    requires n >= 0
+    decreases n
+{
+    if n == 0 { return 0 }
+    return deep([x], n - 1)
+}
+fn main() { let r = deep(1, 3) }

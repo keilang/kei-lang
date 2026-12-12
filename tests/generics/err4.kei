@@ -1,0 +1,3 @@
+struct Box<T> { v: T }
+struct N { next: Box<N> }
+fn main() {}

@@ -39,6 +39,11 @@ pub struct P {
     eline: Int,
     ecol: Int,
     emsg: Str,
+    // type parameters of the declaration being parsed (`T` in `struct Box<T>`)
+    tvars: [Str],
+    // generic declarations and their type parameters, joined by ","
+    gdecl: [Int],
+    gparams: [Str],
 }
 
 pub enum ParseResult {
@@ -390,8 +395,96 @@ fn type_ref(toks: [lex.Token], inout p: P) -> Int
     if p.failed {
         return -1
     }
-    let k = add(&p, mk("ty", n, t.line, t.col, none()))
+    if contains(p.tvars, n) {
+        let v = add(&p, mk("tvar", n, t.line, t.col, none()))
+        return v
+    }
+    var args = none()
+    if is_sym(toks, p.pos, "<") {
+        let n0 = len(p.nodes)
+        bump(toks, &p)
+        let s2 = p.pos
+        var more = true
+        while more
+            invariant n0 <= len(p.nodes) && refs(p, args)
+            invariant good(toks, p) && !p.failed && s2 <= p.pos
+            decreases len(toks) - p.pos
+        {
+            let a = type_ref(toks, &p)
+            if p.failed {
+                return -1
+            }
+            args = push(args, a)
+            more = eat(toks, &p, ",")
+        }
+        expect(toks, &p, ">", "`>`")
+        if p.failed {
+            return -1
+        }
+    }
+    let k = add(&p, mk("ty", n, t.line, t.col, args))
     return k
+}
+
+// Type parameters after a declaration's name: `<T, U>`, or none.
+fn tparams(toks: [lex.Token], inout p: P) -> [Str]
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(p.nodes) == len(old(p).nodes)
+{
+    var ps = array(0, "")
+    if !is_sym(toks, p.pos, "<") {
+        return ps
+    }
+    let n0 = len(p.nodes)
+    bump(toks, &p)
+    let s2 = p.pos
+    var more = true
+    while more
+        invariant good(toks, p) && !p.failed && s2 <= p.pos
+        invariant len(p.nodes) == n0
+        decreases len(toks) - p.pos
+    {
+        let n = ident(toks, &p, "type parameter")
+        if p.failed {
+            return ps
+        }
+        ps = push(ps, n)
+        more = eat(toks, &p, ",")
+    }
+    expect(toks, &p, ">", "`>`")
+    return ps
+}
+
+fn join(xs: [Str], sep: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            o = o + sep
+        }
+        o = o + xs[i]
+        i = i + 1
+    }
+    return o
+}
+
+// The type parameters of declaration k ("" if it is not generic).
+pub fn generic_params(p: P, k: Int) -> Str {
+    var i = 0
+    while i < len(p.gdecl) && i < len(p.gparams)
+        invariant 0 <= i
+        decreases len(p.gdecl) - i
+    {
+        if p.gdecl[i] == k {
+            return p.gparams[i]
+        }
+        i = i + 1
+    }
+    return ""
 }
 
 // ---- expressions (precedence climbing)
@@ -1622,6 +1715,11 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     if p.failed {
         return -1
     }
+    let tps = tparams(toks, &p)
+    if p.failed {
+        return -1
+    }
+    p.tvars = tps
     expect(toks, &p, "{", "`{`")
     if p.failed {
         return -1
@@ -1658,6 +1756,11 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     var n = mk("struct", name, t.line, t.col, fields)
     n.num = public
     let k = add(&p, n)
+    if len(tps) > 0 {
+        p.gdecl = push(p.gdecl, k)
+        p.gparams = push(p.gparams, join(tps, ","))
+    }
+    p.tvars = array(0, "")
     return k
 }
 
@@ -1678,6 +1781,11 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     if p.failed {
         return -1
     }
+    let tps = tparams(toks, &p)
+    if p.failed {
+        return -1
+    }
+    p.tvars = tps
     expect(toks, &p, "{", "`{`")
     if p.failed {
         return -1
@@ -1730,6 +1838,11 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     var n = mk("enum", name, t.line, t.col, variants)
     n.num = public
     let k = add(&p, n)
+    if len(tps) > 0 {
+        p.gdecl = push(p.gdecl, k)
+        p.gparams = push(p.gparams, join(tps, ","))
+    }
+    p.tvars = array(0, "")
     return k
 }
 
@@ -1752,6 +1865,11 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
     if p.failed {
         return -1
     }
+    let tps = tparams(toks, &p)
+    if p.failed {
+        return -1
+    }
+    p.tvars = tps
     expect(toks, &p, "(", "`(`")
     if p.failed {
         return -1
@@ -1841,6 +1959,11 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
     n.aux = kind
     n.num = public
     let k = add(&p, n)
+    if len(tps) > 0 {
+        p.gdecl = push(p.gdecl, k)
+        p.gparams = push(p.gparams, join(tps, ","))
+    }
+    p.tvars = array(0, "")
     return k
 }
 
@@ -1989,7 +2112,8 @@ pub fn parse(toks: [lex.Token]) -> ParseResult
     }
 {
     var p = P { pos: 0, nodes: array(0, mk("", "", 0, 0, none())), decls: none(), pre: none(), temps: 0,
-        aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "" }
+        aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
+        tvars: array(0, ""), gdecl: none(), gparams: array(0, "") }
     if len(toks) == 0 || len(toks) > 4611686018427387904 {
         return ParseError("K0110", 0, 0, "bad token stream")
     }
@@ -2047,7 +2171,31 @@ fn show_ty(p: P, k: Int, fuel: Int) -> Str
     if n.kind == "tarr" && fuel > 0 {
         return "[" + show_ty(p, kid(n, 0), fuel - 1) + "]"
     }
+    if n.kind == "ty" && len(n.kids) > 0 && fuel > 0 {
+        var o = n.text + "<"
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            if i > 0 {
+                o = o + ","
+            }
+            o = o + show_ty(p, n.kids[i], fuel - 1)
+            i = i + 1
+        }
+        return o + ">"
+    }
     return n.text
+}
+
+// A declaration's name, with its type parameters if it is generic.
+fn decl_name(p: P, k: Int, n: Node) -> Str {
+    let ps = generic_params(p, k)
+    if ps == "" {
+        return n.text
+    }
+    return n.text + "<" + ps + ">"
 }
 
 // The children from index `from` on, each preceded by a space.
@@ -2276,7 +2424,7 @@ fn show_list(p: P, head: Str, k: Int, fuel: Int) -> Str
     return "(" + head + show_kids(p, n, 0, fuel) + ")"
 }
 
-fn show_decl(p: P, n: Node, fuel: Int) -> Str
+fn show_decl(p: P, k: Int, n: Node, fuel: Int) -> Str
     requires fuel >= 0 && fuel <= 2305843009213693951
 {
     let a = at(n)
@@ -2288,7 +2436,7 @@ fn show_decl(p: P, n: Node, fuel: Int) -> Str
         return "(type " + pw + " " + n.text + " " + show_ty(p, kid(n, 0), fuel) + " " + show_expr(p, kid(n, 1), fuel) + " " + a + ")\n"
     }
     if n.kind == "struct" {
-        var o = "(struct " + pw + " " + n.text + " (fields"
+        var o = "(struct " + pw + " " + decl_name(p, k, n) + " (fields"
         var i = 0
         while i < len(n.kids)
             invariant 0 <= i && i <= len(n.kids)
@@ -2301,7 +2449,7 @@ fn show_decl(p: P, n: Node, fuel: Int) -> Str
         return o + ") " + a + ")\n"
     }
     if n.kind == "enum" {
-        var o = "(enum " + pw + " " + n.text + " (variants"
+        var o = "(enum " + pw + " " + decl_name(p, k, n) + " (variants"
         var i = 0
         while i < len(n.kids)
             invariant 0 <= i && i <= len(n.kids)
@@ -2339,7 +2487,7 @@ fn show_decl(p: P, n: Node, fuel: Int) -> Str
         i = i + 1
     }
     ps = ps + ")"
-    let head = "(fn " + pw + " " + n.aux + " " + n.text + " " + ps + " " + show_ty(p, kid(n, 1), fuel) + " "
+    let head = "(fn " + pw + " " + n.aux + " " + decl_name(p, k, n) + " " + ps + " " + show_ty(p, kid(n, 1), fuel) + " "
     let contracts = show_list(p, "requires", kid(n, 2), fuel) + " " + show_list(p, "ensures", kid(n, 3), fuel)
     return head + contracts + " " + show_opt(p, kid(n, 4), fuel) + " " + a + "\n" + show_block(p, kid(n, 5), 1, fuel) + ")\n"
 }
@@ -2359,7 +2507,7 @@ pub fn dump_kind(p: P, kind: Str) -> Str {
     {
         let n = node(p, p.decls[i])
         if n.kind == kind {
-            o = o + show_decl(p, n, fuel)
+            o = o + show_decl(p, p.decls[i], n, fuel)
         }
         i = i + 1
     }

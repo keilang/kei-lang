@@ -647,8 +647,17 @@ fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String>
             res.push(v);
         }
     }
+    // the harness reports C identifiers; generic instances (`id<Int>`) need
+    // their Kei names back
+    let kei_names: HashMap<String, String> = prog.fns.iter().map(|f| (names::c_ident(&f.name), f.name.clone())).collect();
     for v in res.iter_mut() {
-        let name = v["fn"].as_str().unwrap_or("").to_string();
+        let mut name = v["fn"].as_str().unwrap_or("").to_string();
+        if prog.find_fn(&name).is_none() {
+            if let Some(n) = kei_names.get(&name) {
+                name = n.clone();
+                v["fn"] = json!(name);
+            }
+        }
         if let Some(f) = prog.find_fn(&name) {
             v["kind"] = json!(if f.kind == FnKind::Property { "property" } else { "function" });
             v["smt_seeds"] = json!(seeds.get(&name).map(|s| s.len()).unwrap_or(0));

@@ -1,4 +1,4 @@
-// keic: the Kei compiler written in Kei. Loads and type-checks a program,
+// keic: the Kei compiler written in Kei. Loads, type-checks and monomorphizes a program,
 // generates C and compiles it with a C compiler into a native executable.
 //
 //   keic [--trusted] [-o OUT] PATH
@@ -10,6 +10,7 @@
 import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
+import "github.com/kunihiko-t/kei-lang/compiler/mono"
 import "github.com/kunihiko-t/kei-lang/compiler/gen"
 
 fn usage(io: Io) {
@@ -127,14 +128,20 @@ fn main(io: Io) {
     }
     match load.load(io, path) {
         load.Loaded(units) => {
-            let ds = check.check(units)
-            if len(ds) > 0 {
-                print_diags(io, ds)
+            let r = check.check_all(units)
+            if len(r.diags) > 0 {
+                print_diags(io, r.diags)
+                os.exit(io, 1)
+                return
+            }
+            let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
+            if len(m.diags) > 0 {
+                print_diags(io, m.diags)
                 os.exit(io, 1)
                 return
             }
             let c_path = out + ".c"
-            if !os.write_file(io, c_path, gen.generate(units, checked)) {
+            if !os.write_file(io, c_path, gen.generate(m.units, checked)) {
                 os.eprint(io, "keic: cannot write " + c_path + "\n")
                 os.exit(io, 1)
                 return

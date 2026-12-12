@@ -281,7 +281,7 @@ The Kei type checker reports the same diagnostics (code, position, message, hint
 
 Kei 0.1 is a **research prototype**, not ready for production.
 
-- No generics, maps, directly nested arrays (`[[T]]`) or recursive types yet.
+- No constrained generics (type parameters that support `==` and the like), maps, directly nested arrays (`[[T]]`) or recursive types yet.
 - Concurrency, effect rows and `protocol` are on the roadmap.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`).
 
@@ -306,7 +306,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **M2c** `Str`, `std/os` (files, args, exit codes), memory freed by reference counting
 - [x] **M2d** `push` and `inout` parameters; a compiler written in Kei (lexer, parser, loader, C backend, every function proved) that builds itself ([compiler/](compiler))
 - [x] **N1–N4** networking: `std/net` (TCP, epoll/kqueue, worker processes), `std/http` (a proved HTTP/1.1 parser and server with limits, timeouts and graceful shutdown), `decreases *` ([docs/05-net.md](docs/05-net.md), Japanese)
-- [ ] **M2e** the type checker ported to Kei, generics
+- [x] **M2e** the type checker ported to Kei, generics (monomorphized and verified per instance)
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server, Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
