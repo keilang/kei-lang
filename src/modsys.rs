@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const STD: &[(&str, &str, &str)] = &[
+    ("std/core", "core.kei", include_str!("../std/core/core.kei")),
     ("std/math", "math.kei", include_str!("../std/math/math.kei")),
     ("std/arrays", "arrays.kei", include_str!("../std/arrays/arrays.kei")),
     ("std/os", "os.kei", include_str!("../std/os/os.kei")),

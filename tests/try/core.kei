@@ -1,0 +1,22 @@
+import "std/core"
+
+fn parse_digit(c: Int) -> Result<Int, Str>
+    requires 0 <= c && c < 256
+    ensures (result is Ok) == ('0' <= c && c <= '9')
+{
+    if '0' <= c && c <= '9' {
+        return Ok(c - '0')
+    }
+    return Err("not a digit: " + from_byte(c))
+}
+
+fn main(io: Io) {
+    println(io, core.ok_or(parse_digit('7'), -1))
+    let r = parse_digit('x')
+    match r {
+        Ok(v) => { println(io, v) }
+        Err(m) => { println(io, m) }
+    }
+    let o: Option<Int> = None
+    println(io, core.unwrap_or(o, 42))
+}

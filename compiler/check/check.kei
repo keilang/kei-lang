@@ -89,6 +89,10 @@ struct Ck {
     gc_k: [Int],
     gc_f: [Str],
     gc_i: [Str],
+    // the return type of the function being checked
+    fn_ret: Str,
+    // the expression being checked is a whole statement's value, where `?` is allowed
+    try_ok: Bool,
 }
 
 fn kid(n: parse.Node, i: Int) -> Int {
@@ -1719,6 +1723,7 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     c.cur = f.unit
     c.tvars = f.tps
     c.fname = f.name
+    c.fn_ret = f.ret
     let scope = check_params(&c, f)
     check_signature(&c, f)
     c.vars = [scope]
@@ -1840,7 +1845,8 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
         bool_expr(&c, kid(s, 0), 2, h)
     } else if s.kind == "expr" {
         let e = kid(s, 0)
-        if nd(c, e).kind != "call" {
+        let en = nd(c, e)
+        if en.kind != "call" && !(en.kind == "try" && nd(c, kid(en, 0)).kind == "call") {
             err(&c, "K0202", e, "only calls can be used as statements")
         }
         let t = stmt_call(&c, e, h)
@@ -1852,9 +1858,12 @@ fn stmt_call(inout c: Ck, k: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 8
 {
-    c.inout_ok = nd(c, k).kind == "call"
+    let n = nd(c, k)
+    c.inout_ok = n.kind == "call"
+    c.try_ok = n.kind == "try"
     let t = expr(&c, k, 0, g)
     c.inout_ok = false
+    c.try_ok = false
     return t
 }
 
@@ -2057,7 +2066,9 @@ fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         let ignored = expr(&c, v, 0, h)
         err(&c, "K0202", k, "function has no return type but returns a value")
     } else {
+        c.try_ok = nd(c, v).kind == "try"
         expect_ty(&c, v, ret, 0, h)
+        c.try_ok = false
     }
 }
 
@@ -2287,7 +2298,7 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return "Bool"
     }
     if n.kind == "match" {
-        let t = expr_match(&c, k, n, md, f)
+        let t = expr_match(&c, k, n, want, md, f)
         return t
     }
     if n.kind == "call" {
@@ -2295,10 +2306,61 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         let t = call(&c, k, n.text, n.kids, md, f)
         return t
     }
+    if n.kind == "try" {
+        let t = expr_try(&c, k, n, md, f)
+        return t
+    }
     if n.kind == "inout" {
         err(&c, "K0217", k, q("&" + n.text) + " can only be passed to an `inout` parameter")
     }
     return ""
+}
+
+// `e?`: the value inside Ok/Some; on Err/None the function returns it.
+// compiler/mono turns it into a `match` (the annotation records the
+// operand's and the function's types).
+fn expr_try(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let allowed = c.try_ok
+    c.try_ok = false
+    let t = expr(&c, kid(n, 0), md, g)
+    if !allowed || md != 0 {
+        errh(&c, "K0225", k, "`?` can only be applied to the whole value of a `let`, an assignment, a `return` or a call statement",
+            "write `let v = f()?` and use `v` in the larger expression")
+        return ""
+    }
+    if t == "" {
+        return ""
+    }
+    let b = base(c.prog, t)
+    let h = mono.head(b)
+    let opt = h == "std/core.Option"
+    if !(opt || h == "std/core.Result") {
+        err(&c, "K0225", k, "`?` needs an Option or a Result, found " + b)
+        return ""
+    }
+    let r = base(c.prog, c.fn_ret)
+    let xs = mono.targs(b)
+    let rs = mono.targs(r)
+    if mono.head(r) != h || len(xs) == 0 || len(rs) != len(xs) {
+        var want = "Result<_, E>"
+        if opt {
+            want = "Option<_>"
+        }
+        let fr = c.fn_ret
+        errh(&c, "K0225", k, "`?` on " + b + " returns early, so the function must return " + want + ", but it returns " + fr,
+            "change the return type, or handle the value with `match`")
+        return ""
+    }
+    if !opt && len(xs) == 2 && len(rs) == 2 && !compatible(c, rs[1], xs[1]) {
+        errh(&c, "K0225", k, "`?` passes on the error " + xs[1] + ", but the function returns errors of type " + rs[1],
+            "handle the error with `match` and return an error of the function's type")
+        return ""
+    }
+    record(&c, k, b + "|" + r)
+    return xs[0]
 }
 
 fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, md: Int, g: Int) -> Str
@@ -2735,7 +2797,7 @@ fn param_types(f: FDecl) -> [Str] {
     return out
 }
 
-fn expr_match(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
 {
@@ -2756,6 +2818,13 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         push_frame(&c)
         declare_all(&c, binds, k)
         let body = kid(arm, 1)
+        // the arms give the match its type: each expects the context's type,
+        // or else the type of the first arm
+        if want != "" {
+            c.want = want
+        } else {
+            c.want = out
+        }
         let t = expr(&c, body, md, g)
         pop_frame(&c)
         if t != "" {
@@ -3160,7 +3229,8 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }), vars: array(0, frame()),
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0, io_fn: false,
         tvars: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
-        arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, "") }
+        arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
+        fn_ret: "", try_ok: false }
     check_type_names(&c)
     check_generics(&c)
     check_aliases(&c)

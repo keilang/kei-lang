@@ -1,0 +1,73 @@
+fn digit(c: Int) -> Result<Int, Str>
+    requires 0 <= c && c < 256
+    ensures (result is Ok) == ('0' <= c && c <= '9')
+    ensures match result { Ok(v) => 0 <= v && v <= 9, Err(m) => true }
+{
+    if '0' <= c && c <= '9' {
+        return Ok(c - '0')
+    }
+    return Err("not a digit: " + from_byte(c))
+}
+
+// Two digits as a number; the first error is passed on.
+fn two(s: Str) -> Result<Int, Str>
+    requires len(s) == 2
+{
+    let a = digit(s[0])?
+    let b = digit(s[1])?
+    return Ok(a * 10 + b)
+}
+
+fn first_pos(xs: [Int]) -> Option<Int> {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] > 0 {
+            return Some(i)
+        }
+        i = i + 1
+    }
+    return None
+}
+
+fn pos_plus_one(xs: [Int]) -> Option<Int> {
+    let i = first_pos(xs)?
+    if i < 1000000 {
+        return Some(i + 1)
+    }
+    return None
+}
+
+fn show(io: Io, r: Result<Int, Str>) {
+    match r {
+        Ok(v) => { println(io, v) }
+        Err(m) => { println(io, "error: " + m) }
+    }
+}
+
+fn main(io: Io) {
+    check_generic(io)
+    show(io, two("42"))
+    show(io, two("4x"))
+    let o = pos_plus_one([0, 0, 5])
+    match o {
+        Some(v) => { println(io, v) }
+        None => { println(io, "none") }
+    }
+}
+
+// `?` inside a generic function
+fn pass_on<T>(r: Result<T, Str>) -> Result<T, Str> {
+    let v = r?
+    return Ok(v)
+}
+
+fn check_generic(io: Io) {
+    let r: Result<Str, Str> = Err("boom")
+    match pass_on(r) {
+        Ok(v) => { println(io, v) }
+        Err(m) => { println(io, m) }
+    }
+}

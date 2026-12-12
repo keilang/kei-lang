@@ -528,7 +528,47 @@ fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: 
     if local && !is_main {
         return key + "." + n
     }
+    if !local && key != "std/core" && in_prelude(kind, n) && find_pkg(l, "std/core") >= 0 {
+        return "std/core." + n
+    }
     return n
+}
+
+// The names every package can use without an import: std/core's types and
+// their variants.
+fn in_prelude(kind: Str, n: Str) -> Bool {
+    if kind == "type" {
+        return n == "Option" || n == "Result"
+    }
+    if kind == "var" || kind == "variant" || kind == "callee" {
+        return n == "Some" || n == "None" || n == "Ok" || n == "Err"
+    }
+    return false
+}
+
+// Does a package use a prelude name that it does not declare itself?
+fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
+    var f = 0
+    while f < len(parsed)
+        invariant 0 <= f && f <= len(parsed)
+        decreases len(parsed) - f
+    {
+        let p = parsed[f]
+        var k = 0
+        while k < len(p.nodes)
+            invariant 0 <= k && k <= len(p.nodes)
+            decreases len(p.nodes) - k
+        {
+            let n = p.nodes[k]
+            let nk = name_kind(n.kind, n.text)
+            if in_prelude(nk, n.text) && index_of(info.decls, n.text) < 0 && index_of(info.variants, n.text) < 0 {
+                return true
+            }
+            k = k + 1
+        }
+        f = f + 1
+    }
+    return false
 }
 
 fn is_builtin_type(n: Str) -> Bool {
@@ -697,6 +737,14 @@ fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
     }
     if len(l.diags) > 0 {
         return
+    }
+    // the prelude: std/core is loaded for the first package that uses it
+    if key != "std/core" && find_pkg(l, "std/core") < 0 && fuel > 0 && uses_prelude(parsed, info) {
+        let src = Src { path: "<std/core>/" + stdlib.file_name("std/core"), text: stdlib.source("std/core") }
+        load_pkg(io, &l, "std/core", [src], false, fuel - 1)
+        if len(l.diags) > 0 {
+            return
+        }
     }
     // qualify names and link
     var g = 0

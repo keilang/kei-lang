@@ -331,7 +331,7 @@ src/
   codegen.rs                    C generation and the PBT harness
   diag.rs                       diagnostics and error codes
   main.rs                       CLI
-std/                            bundled standard library (Kei; std/math, std/arrays, std/encoding and std/http are proved; std/os and std/net include trusted externs)
+std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/encoding and std/http are proved; std/os and std/net include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
 ```
 

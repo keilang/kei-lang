@@ -1,0 +1,49 @@
+// std/core: optional values and results.
+//
+// `Option`, `Result` and their variants (`Some`, `None`, `Ok`, `Err`) can be
+// used in every package without an import. The functions below need
+// `import "std/core"` (`core.unwrap_or(o, 0)`).
+//
+// A function that can fail returns `Result<T, E>`; inside a function that
+// returns `Result<U, E>`, `e?` takes the value out of `Ok` and returns the
+// `Err` unchanged. With `Option`, `e?` returns `None`.
+
+pub enum Option<T> { Some(T), None }
+
+pub enum Result<T, E> { Ok(T), Err(E) }
+
+// The value inside `Some`, or d.
+pub fn unwrap_or<T>(o: Option<T>, d: T) -> T {
+    return match o {
+        Some(x) => x,
+        None => d,
+    }
+}
+
+// The value inside `Ok`, or d.
+pub fn ok_or<T, E>(r: Result<T, E>, d: T) -> T {
+    return match r {
+        Ok(x) => x,
+        Err(e) => d,
+    }
+}
+
+// `Some` with the value of `Ok`; `None` for `Err`.
+pub fn ok<T, E>(r: Result<T, E>) -> Option<T>
+    ensures (r is Ok) == (result is Some)
+{
+    return match r {
+        Ok(x) => Some(x),
+        Err(e) => None,
+    }
+}
+
+// `Ok` with the value of `Some`; `Err(e)` for `None`.
+pub fn some_or<T, E>(o: Option<T>, e: E) -> Result<T, E>
+    ensures (o is Some) == (result is Ok)
+{
+    return match o {
+        Some(x) => Ok(x),
+        None => Err(e),
+    }
+}
