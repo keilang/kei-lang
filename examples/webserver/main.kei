@@ -4,35 +4,10 @@
 //
 //   kei build examples/webserver -o webserver && ./webserver 8080 4
 //   curl -i localhost:8080/hello?name=kei
+//   curl -i localhost:8080/static/style.css
 
 import "std/http"
 import "std/os"
-
-// The value of `key` in a query string like `a=1&name=kei`, or "".
-fn query_value(q: Str, key: Str) -> Str {
-    var i = 0
-    while i < len(q)
-        invariant 0 <= i && i <= len(q)
-        decreases len(q) - i
-    {
-        var j = i
-        while j < len(q) && q[j] != '&'
-            invariant i <= j && j <= len(q)
-            decreases len(q) - j
-        {
-            j = j + 1
-        }
-        let n = len(key)
-        if j - i > n && q[i + n] == '=' && substr(q, i, i + n) == key {
-            return substr(q, i + n + 1, j)
-        }
-        if j == len(q) {
-            return ""
-        }
-        i = j + 1
-    }
-    return ""
-}
 
 // Escapes text for HTML.
 fn escape(s: Str) -> Str {
@@ -65,13 +40,10 @@ fn route(req: http.Request) -> http.Response {
         return http.with_header(http.text(405, "method not allowed\n"), "allow", "GET, HEAD, POST")
     }
     if req.path == "/" {
-        return http.html(200, "<!doctype html><title>Kei</title><h1>Hello from Kei</h1>\n")
+        return http.html(200, "<!doctype html><title>Kei</title><link rel=stylesheet href=/static/style.css><h1>Hello from Kei</h1>\n")
     }
     if req.path == "/hello" {
-        var name = query_value(req.query, "name")
-        if name == "" {
-            name = "world"
-        }
+        let name = http.query_or(req.query, "name", "world")
         return http.html(200, "<p>Hello, " + escape(name) + "!</p>\n")
     }
     if req.path == "/echo" && req.method == "POST" {
@@ -81,6 +53,16 @@ fn route(req: http.Request) -> http.Response {
         return http.json(200, "{\"ok\":true}")
     }
     return http.text(404, "not found\n")
+}
+
+// Files under examples/webserver/static/ are served as they are; `static_file`
+// only accepts paths it has normalized, so `/static/../main.kei` or
+// `%2e%2e` cannot reach anything outside that directory.
+fn handle(io: Io, req: http.Request) -> http.Response {
+    if len(req.path) >= 8 && substr(req.path, 0, 8) == "/static/" {
+        return http.static_file(io, "/static/", "examples/webserver/static", req)
+    }
+    return route(req)
 }
 
 fn port_arg(io: Io, i: Int, default: Int) -> Int
@@ -126,7 +108,7 @@ fn main(io: Io) {
         let ev = http.next(io, &srv)
         match ev {
             http.Incoming(t, req) => {
-                http.reply(io, &srv, t, route(req))
+                http.reply(io, &srv, t, handle(io, req))
             },
             http.Idle => {},
         }

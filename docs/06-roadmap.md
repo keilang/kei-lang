@@ -99,7 +99,7 @@ README の M0〜M5 は v0.1 までの大きな段階です。この文書はそ�
 | S5 | std/crypto と TLS | S | L5 | v0.4 | ⬜ |
 | S6 | 耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド TLS | S | S5 | v0.5 | ⬜ |
 | S7 | std/encoding 先行分（hex・base64・utf8・percent） | S | — | v0.2 | ✅ |
-| S8 | std/http の実用化（URL・クエリ・安全なパス・静的ファイル） | S | S7, N1 | v0.2 | ⬜ |
+| S8 | std/http の実用化（URL・クエリ・安全なパス・静的ファイル） | S | S7, N1 | v0.2 | ✅ |
 | V5 | モジュラ検証（opaque/reveal・lemma・トリガ） | V | V1 | v0.4 | ⬜ |
 | X3 | `kei spec`（LLM 用言語仕様）と skills | X | L2 | v0.4 | ⬜ |
 | C4 | 決定的シミュレーションテスト | C | C2 | v0.5 | ⬜ |

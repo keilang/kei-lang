@@ -38,6 +38,7 @@
 - 標準ライブラリの `extern fn` は、個別の実装がなければランタイムの `kei_x_<名前>` を呼ぶ
 - `examples/webserver` と、実ソケットでの結合テスト `tests/net.rs`
 - `std/encoding`: hex・base64（標準／URL セーフ）・UTF-8 検証・パーセントエンコーディング。全関数を証明済みで、復号は非正規形を拒否し最初の不正バイトの位置を返す（ロードマップ S7）
+- `std/http`: `path_clean`（結果は篩型 `SafePath`。`..` で外に出ないことを証明）、`serve_file`・`static_file`（`SafePath` しか受け取らずトラバーサルを書けない）、`query_get`（`Found`・`Missing`・`Malformed`）、`route_match`（`:name`・`*`）、`content_type`（ロードマップ S8）
 
 ### 修正
 - Windows 向けクロスコンパイルで `realpath` が未定義になっていた
