@@ -245,6 +245,8 @@ struct Gen {
 pub struct Mono {
     units: [load.Unit],
     diags: [load.Diag],
+    // generic functions that nothing instantiates, and so are not verified
+    unused: [Str],
 }
 
 // Instances beyond this many are reported (polymorphic recursion such as
@@ -319,6 +321,196 @@ fn instance_of(gs: [Gen], t: Str) -> Str {
         return ""
     }
     return gs[gi].name + "<" + join(targs(t), ",") + ">"
+}
+
+// ---- `?`
+
+// The value expression of a statement, where `?` may stand: -1 if none.
+fn value_kid(n: parse.Node) -> Int {
+    var i = -1
+    if n.kind == "let" || n.kind == "var" {
+        i = 1
+    } else if n.kind == "assign" || n.kind == "return" || n.kind == "expr" {
+        i = 0
+    }
+    if 0 <= i && i < len(n.kids) {
+        return n.kids[i]
+    }
+    return -1
+}
+
+fn add_node(inout nodes: [parse.Node], n: parse.Node) -> Int {
+    nodes = push(nodes, n)
+    return len(nodes) - 1
+}
+
+fn mk(kind: Str, text: Str, line: Int, col: Int, kids: [Int]) -> parse.Node {
+    return parse.Node { kind: kind, text: text, aux: "", num: 0, line: line, col: col, kids: kids }
+}
+
+// The variant `v` of a std/core instance: `Ok` of `std/core.Result<Int,Str>`
+// is `std/core.Ok<Int,Str>`.
+fn variant_of(inst: Str, v: Str) -> Str {
+    return "std/core." + v + "<" + join(targs(inst), ",") + ">"
+}
+
+// Turn the first statement of block b whose value is `e?` into
+//   match e { Ok(t) => { <the statement with t for e?>; <the rest> }, Err(x) => { return Err(x) } }
+// (Some/None for Option). Returns the new block of the rest, or -1.
+fn lower_block(inout nodes: [parse.Node], b: Int, inout temps: Int) -> Int {
+    if b < 0 || b >= len(nodes) {
+        return -1
+    }
+    let bn = nodes[b]
+    var i = 0
+    var at = -1
+    while i < len(bn.kids) && at < 0
+        invariant 0 <= i
+        decreases len(bn.kids) - i
+    {
+        let s = bn.kids[i]
+        if 0 <= s && s < len(nodes) {
+            let v = value_kid(nodes[s])
+            if 0 <= v && v < len(nodes) && nodes[v].kind == "try" {
+                at = i
+            }
+        }
+        i = i + 1
+    }
+    if at < 0 || at >= len(bn.kids) {
+        return -1
+    }
+    let s = bn.kids[at]
+    if s < 0 || s >= len(nodes) {
+        return -1
+    }
+    let tk = value_kid(nodes[s])
+    if tk < 0 || tk >= len(nodes) {
+        return -1
+    }
+    let t = nodes[tk]
+    let bar = find_bar(t.text)
+    if bar < 0 || len(t.kids) != 1 {
+        return -1
+    }
+    let operand = substr(t.text, 0, bar)
+    let ret = substr(t.text, bar + 1, len(t.text))
+    let opt = head(operand) == "std/core.Option"
+    if temps < 1000000000 {
+        temps = temps + 1
+    }
+    let v = "__try" + to_str(temps)
+    let e = "__err" + to_str(temps)
+    let scrut = t.kids[0]
+    // e? becomes the bound value
+    var tv = t
+    tv.kind = "var"
+    tv.text = v
+    tv.kids = array(0, 0)
+    nodes[tk] = tv
+    var rest = array(0, 0)
+    var j = at
+    while j < len(bn.kids)
+        invariant at <= j
+        decreases len(bn.kids) - j
+    {
+        rest = push(rest, bn.kids[j])
+        j = j + 1
+    }
+    let rest_b = add_node(&nodes, mk("block", "", t.line, t.col, rest))
+    let bind_v = add_node(&nodes, mk("bind", v, t.line, t.col, array(0, 0)))
+    var ok_name = "Ok"
+    var err_name = "Err"
+    if opt {
+        ok_name = "Some"
+        err_name = "None"
+    }
+    let ok_pat = add_node(&nodes, mk("pat", variant_of(operand, ok_name), t.line, t.col, [bind_v]))
+    var err_pat = -1
+    var back = -1
+    if opt {
+        err_pat = add_node(&nodes, mk("pat", variant_of(operand, err_name), t.line, t.col, array(0, 0)))
+        back = add_node(&nodes, mk("var", variant_of(ret, err_name), t.line, t.col, array(0, 0)))
+    } else {
+        let bind_e = add_node(&nodes, mk("bind", e, t.line, t.col, array(0, 0)))
+        err_pat = add_node(&nodes, mk("pat", variant_of(operand, err_name), t.line, t.col, [bind_e]))
+        let ev = add_node(&nodes, mk("var", e, t.line, t.col, array(0, 0)))
+        back = add_node(&nodes, mk("call", variant_of(ret, err_name), t.line, t.col, [ev]))
+    }
+    let ret_s = add_node(&nodes, mk("return", "", t.line, t.col, [back]))
+    let err_b = add_node(&nodes, mk("block", "", t.line, t.col, [ret_s]))
+    let ok_arm = add_node(&nodes, mk("arm", "", t.line, t.col, [ok_pat, rest_b]))
+    let err_arm = add_node(&nodes, mk("arm", "", t.line, t.col, [err_pat, err_b]))
+    let m = add_node(&nodes, mk("smatch", "", t.line, t.col, [scrut, ok_arm, err_arm]))
+    var kept = array(0, 0)
+    var q = 0
+    while q < at && q < len(bn.kids)
+        invariant 0 <= q
+        decreases at - q
+    {
+        kept = push(kept, bn.kids[q])
+        q = q + 1
+    }
+    kept = push(kept, m)
+    if b < len(nodes) {
+        var nb = nodes[b]
+        nb.kids = kept
+        nodes[b] = nb
+    }
+    return rest_b
+}
+
+fn find_bar(s: Str) -> Int
+    ensures -1 <= result && result < len(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '|' {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// Lower every `e?` of a unit into `match`.
+fn lower_tries(p0: parse.P) -> parse.P {
+    var p = p0
+    var nodes = p.nodes
+    p.nodes = array(0, parse.node(p0, -1))
+    var temps = p.temps
+    var queue = array(0, 0)
+    var k = 0
+    while k < len(nodes)
+        invariant 0 <= k
+        decreases len(nodes) - k
+    {
+        if nodes[k].kind == "block" {
+            queue = push(queue, k)
+        }
+        k = k + 1
+    }
+    // every lowering removes one `?` and queues one block
+    let bound = small(len(nodes)) * 2 + 1
+    var qi = 0
+    while qi < len(queue) && qi < bound
+        invariant 0 <= qi
+        decreases bound - qi
+    {
+        let b = queue[qi]
+        let rest = lower_block(&nodes, b, &temps)
+        if rest >= 0 {
+            // the rest (a new block) may hold more `?`
+            queue = push(queue, rest)
+        }
+        qi = qi + 1
+    }
+    p.nodes = nodes
+    p.temps = temps
+    return p
 }
 
 // Kinds of nodes whose text can name an instance.
@@ -398,27 +590,35 @@ fn flat_ty(nodes: [parse.Node], c: Int) -> Str
     return n.text
 }
 
-// Mark the nodes of the subtrees rooted at `roots`.
+// Mark the nodes of the subtrees rooted at `roots`. (After `?` is lowered a
+// block can refer to later nodes, so this walks the edges instead of
+// relying on children coming first.)
 fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
     var marked = array(len(p.nodes), false)
+    var stack = array(0, 0)
     var i = 0
     while i < len(roots)
         invariant 0 <= i && i <= len(roots) && len(marked) == len(p.nodes)
         decreases len(roots) - i
     {
         let r = roots[i]
-        if 0 <= r && r < len(marked) {
+        if 0 <= r && r < len(marked) && !marked[r] {
             marked[r] = true
+            stack = push(stack, r)
         }
         i = i + 1
     }
-    var k = len(p.nodes)
-    while k > 0
-        invariant 0 <= k && k <= len(p.nodes) && len(marked) == len(p.nodes)
-        decreases k
+    // every node is pushed at most once
+    let bound = small(len(p.nodes)) + 1
+    var steps = 0
+    while len(stack) > 0 && steps < bound
+        invariant 0 <= steps && len(marked) == len(p.nodes)
+        decreases bound - steps
     {
-        k = k - 1
-        if marked[k] {
+        steps = steps + 1
+        let k = stack[len(stack) - 1]
+        stack = pop(stack)
+        if 0 <= k && k < len(p.nodes) {
             let n = p.nodes[k]
             var j = 0
             while j < len(n.kids)
@@ -426,14 +626,28 @@ fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
                 decreases len(n.kids) - j
             {
                 let c = n.kids[j]
-                if 0 <= c && c < len(marked) {
+                if 0 <= c && c < len(marked) && !marked[c] {
                     marked[c] = true
+                    stack = push(stack, c)
                 }
                 j = j + 1
             }
         }
     }
     return marked
+}
+
+fn pop(xs: [Int]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(xs) - 1
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
 }
 
 // The instances named by the nodes of p from `from` on that are not part
@@ -654,6 +868,43 @@ fn step(inout units: [load.Unit], gs: [Gen], inst: Str, inout seen: [Str], inout
     }
 }
 
+// The generic functions without an instance.
+fn unused_fns(units: [load.Unit], gs: [Gen], seen: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(gs)
+        invariant 0 <= i && i <= len(gs)
+        decreases len(gs) - i
+    {
+        let g = gs[i]
+        // only the program's own functions: the standard library's generic
+        // functions are verified through tests of their own
+        var is_fn = false
+        if 0 <= g.unit && g.unit < len(units) {
+            let u = units[g.unit]
+            is_fn = parse.node(u.p, g.node).kind == "fn" && !(len(u.file) > 0 && u.file[0] == '<')
+        }
+        if is_fn {
+            var used = false
+            var j = 0
+            while j < len(seen) && !used
+                invariant 0 <= j
+                decreases len(seen) - j
+            {
+                if head(seen[j]) == g.name {
+                    used = true
+                }
+                j = j + 1
+            }
+            if !used {
+                out = push(out, g.name)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
 // Monomorphize a checked program. `ann_u`, `ann_k` and `ann_t` are the
 // instance names the checker chose for nodes (unit, node, name).
 pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mono {
@@ -680,12 +931,12 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
             i = i + 1
         }
         var x = units[u]
-        x.p = flatten(x.p, ks, ts)
+        x.p = lower_tries(flatten(x.p, ks, ts))
         units[u] = x
         u = u + 1
     }
     if len(gs) == 0 {
-        return Mono { units: units, diags: ds }
+        return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     // instances used outside generic declarations
     var seen = array(0, "")
@@ -722,8 +973,8 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
     if qi < len(work) {
         ds = push(ds, load.Diag { code: "K0220", file: "", line: 0, col: 0,
             msg: "more than " + to_str(max_instances()) + " generic instances (does a generic function call itself with a larger type argument?)", hint: "" })
-        return Mono { units: units, diags: ds }
+        return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     drop_generics(&units)
-    return Mono { units: units, diags: ds }
+    return Mono { units: units, diags: ds, unused: unused_fns(units0, gs, seen) }
 }

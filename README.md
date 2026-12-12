@@ -333,7 +333,7 @@ src/
   codegen.rs                    C 生成と PBT ハーネス
   diag.rs                       診断とエラーコード
   main.rs                       CLI
-std/                            同梱の標準ライブラリ（Kei 製。std/math・std/arrays・std/encoding・std/http は証明済み、std/os・std/net は信頼基盤の extern を含む）
+std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/encoding・std/http は証明済み、std/os・std/net は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 ```
 

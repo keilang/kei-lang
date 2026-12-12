@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `Option<T>` と `Result<T, E>`（`std/core`）: 型とバリアント（`Some`・`None`・`Ok`・`Err`）は import なしで使える。`e?` で `Err`/`None` を早期 return でき（`let`・代入・`return` の値全体と呼び出し文に限る）、コンパイラが `match` に展開する（ADR 0008）。診断 K0225（`?` の誤用）を追加
 - ジェネリクス: 型パラメータ付きの `fn`・`struct`・`enum`（`fn id<T>(x: T) -> T`、`Option<Int>`）。型引数は引数の型と文脈が期待する型から推論する。`compiler/mono` が使われているインスタンスごとに宣言を複製（単相化）し、それぞれに対して証明・PBT・C 生成を行う（ADR 0007）。診断 K0219（型引数の推論失敗・ジェネリクスの誤用）と K0220（インスタンスが多すぎる）を追加
 - `kei` は既定で読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行うようになった（ADR 0001）。出力は `kei core` 形式（ファイル表付きの正規テキスト）で、Rust 側の検証器と C 生成が `src/astparse.rs` で読み戻す。`keifront` は `kei` に埋め込まれており、初回実行時に `$KEI_HOME/front/` へビルドしてキャッシュされる。`KEI_STAGE0=1` で Rust 版フロントエンドに戻せる
 - `compiler/load` が `kei` から渡されたビルドリストで依存モジュールを解決できるようになった（`load_with`）。`keiload --core` と `kei core [--roundtrip | --compare CORE PATH]` を追加

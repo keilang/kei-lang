@@ -801,13 +801,17 @@ fn postfix(toks: [lex.Token], inout p: P) -> Int
     if p.failed {
         return -1
     }
-    while is_sym(toks, p.pos, "[") || is_sym(toks, p.pos, ".")
+    while is_sym(toks, p.pos, "[") || is_sym(toks, p.pos, ".") || is_sym(toks, p.pos, "?")
         invariant n0 <= len(p.nodes) && ref(p, e)
         invariant good(toks, p) && !p.failed && start < p.pos
         decreases len(toks) - p.pos
     {
         let t = toks[p.pos]
-        if is_sym(toks, p.pos, "[") {
+        if is_sym(toks, p.pos, "?") {
+            // `e?`: the value of Ok/Some, or return the Err/None
+            bump(toks, &p)
+            e = add(&p, mk("try", "", t.line, t.col, [e]))
+        } else if is_sym(toks, p.pos, "[") {
             bump(toks, &p)
             let idx = expr(toks, &p)
             if p.failed {
@@ -2265,7 +2269,7 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
     if n.kind == "str" {
         return "(str " + quote(n.text) + " " + a + ")"
     }
-    if n.kind == "neg" || n.kind == "not" {
+    if n.kind == "neg" || n.kind == "not" || n.kind == "try" {
         return "(" + n.kind + " " + show_expr(p, x, f) + " " + a + ")"
     }
     if n.kind == "bin" {

@@ -1,0 +1,5 @@
+fn f(x: Int) -> Option<Int> {
+    let n = x?
+    return Some(n)
+}
+fn main() {}

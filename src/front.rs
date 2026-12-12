@@ -51,6 +51,9 @@ pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
     })?;
     let text = String::from_utf8_lossy(&out.stdout);
     if out.status.success() {
+        for n in astparse::notes(&text) {
+            eprintln!("note: {n}");
+        }
         return astparse::core(&text)
             .map_err(|e| (vec![Diag::error("K0501", Span::default(), format!("bad output from the Kei front end: {e}"))], vec![]));
     }

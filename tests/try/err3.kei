@@ -1,0 +1,6 @@
+fn d(c: Int) -> Result<Int, Str> { return Ok(c) }
+fn f() -> Result<Int, Int> {
+    let n = d(1)?
+    return Ok(n)
+}
+fn main() {}

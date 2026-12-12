@@ -97,8 +97,37 @@ let e: Option<Str> = None                // None だけでは T が決まらな�
 
 - 式の中では型引数を書きません。引数の型と、文脈が期待する型（`let` の型注釈、関数の引数、戻り値、フィールド、代入先）から推論します。推論できないときはエラーになります（K0219）。
 - ジェネリック宣言は 1 回だけ型検査します。型パラメータの値には受け渡し・代入・`match` での取り出しだけが使え、`==` や算術は使えません。
-- コンパイラは使われている型引数ごとに宣言を複製し（単相化）、`Option<Int>`・`id<Int>` のような名前の通常の宣言として、インスタンスごとに証明・PBT・C 生成を行います（[ADR 0007](adr/0007-generics-by-monomorphization.md)）。一度も使われないジェネリック関数は検証されません。
+- コンパイラは使われている型引数ごとに宣言を複製し（単相化）、`Option<Int>`・`id<Int>` のような名前の通常の宣言として、インスタンスごとに証明・PBT・C 生成を行います（[ADR 0007](adr/0007-generics-by-monomorphization.md)）。一度も使われないジェネリック関数は検証されません（`kei verify` などが note で知らせます）。
 - 型パラメータを要素とする配列（`[T]`）を扱うジェネリック宣言に、配列型を型引数として渡すことはできません（直接の入れ子配列になるため、K0202）。
+
+### Option と Result、`?`
+
+`Option<T>`（`Some(T)` / `None`）と `Result<T, E>`（`Ok(T)` / `Err(E)`）は `std/core` の型で、import なしで使えます。
+
+```kei
+fn digit(c: Int) -> Result<Int, Str>
+    requires 0 <= c && c < 256
+    ensures match result { Ok(v) => 0 <= v && v <= 9, Err(m) => true }
+{
+    if '0' <= c && c <= '9' {
+        return Ok(c - '0')
+    }
+    return Err("not a digit: " + from_byte(c))
+}
+
+fn two(s: Str) -> Result<Int, Str>
+    requires len(s) == 2
+{
+    let a = digit(s[0])?        // Err ならその Err をそのまま返す
+    let b = digit(s[1])?
+    return Ok(a * 10 + b)
+}
+```
+
+- `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
+- `?` を書けるのは、`let`・代入・`return` の値全体と、呼び出し文（`f()?`）だけです。式の途中には書けないので、`let v = f()?` で受けてから使います。
+- コンパイラは `?` を `match` に展開し、後続の文を `Ok`/`Some` の分岐に入れます（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。
+- `unwrap_or`・`ok_or`・`ok`・`some_or` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
 
 ## 関数と契約
 
@@ -210,6 +239,7 @@ while cond
 
 | パッケージ | 内容 |
 |---|---|
+| `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill` |
 | `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。[05-net.md](05-net.md) |
@@ -244,7 +274,7 @@ while cond
 | 範囲 | 種類 |
 |---|---|
 | `K01xx` | 字句・構文 |
-| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` `Io` のない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム） |
+| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` `Io` のない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用） |
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |

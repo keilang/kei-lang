@@ -335,6 +335,21 @@ fn public(x: &Sx) -> R<bool> {
 
 /// Read a program written by `astdump::program` (no file table: every node is
 /// in file 0) or `astdump::core`.
+/// The `(note "...")` remarks of a core file, such as generic functions
+/// that are not verified because nothing instantiates them.
+pub fn notes(src: &str) -> Vec<String> {
+    let Ok(top) = tokenize(src) else { return vec![] };
+    top.iter()
+        .filter_map(|x| match form(x) {
+            Ok(("note", r)) => match r.first() {
+                Some(Sx::Str(s)) => Some(s.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn core(src: &str) -> R<(Program, Vec<String>)> {
     let top = tokenize(src)?;
     let mut rd = Rd { file: 0 };
@@ -354,6 +369,8 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
             "in" => {
                 rd.file = atom(get(r, 0)?)?.parse().map_err(|_| "bad file id")?;
             }
+            // remarks for the user (see `notes`)
+            "note" => {}
             "file" => {
                 let id: usize = atom(get(r, 0)?)?.parse().map_err(|_| "bad file id")?;
                 let path = match get(r, 1)? {
