@@ -5,7 +5,7 @@
 **AI が書き、機械が証明し、人間は仕様だけを読む。**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (v0.1)` · `compiler: Rust` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
+`status: prototype (v0.1)` · `compiler: Kei (self-hosted) + Rust stage0` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
 [English](README.en.md) · 日本語
 
@@ -311,7 +311,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **M2e** 型検査の Kei への移植、ジェネリクス（単相化してインスタンスごとに検証）
 - [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
-- [ ] **M5** MCP サーバ、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
+- [ ] **M5** MCP サーバ（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
 
 ## 開発
 

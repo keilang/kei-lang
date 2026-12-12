@@ -5,7 +5,7 @@
 **AI writes the code, the machine proves it, humans read only the specification.**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (v0.1)` · `compiler: Rust` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
+`status: prototype (v0.1)` · `compiler: Kei (self-hosted) + Rust stage0` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
 English · [日本語](README.md)
 
@@ -309,7 +309,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **M2e** the type checker ported to Kei, generics (monomorphized and verified per instance)
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
-- [ ] **M5** MCP server, Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
+- [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
 
 ## Development
 
