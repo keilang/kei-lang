@@ -20,10 +20,10 @@ fn main(io: Io) {
     let hs = [http.Header { name: "x-from", value: "kei" }]
     let r = http.fetch(io, a[0], a[1], hs, body, opt)
     match r {
-        http.Fetched(resp) => {
+        Ok(resp) => {
             os.print(io, to_str(resp.status) + "\n" + http.header_value(resp.headers, "content-type") + "\n" + resp.body)
         },
-        http.FetchFailed(why) => {
+        Err(why) => {
             os.print(io, "error: " + why)
             os.exit(io, 1)
         },

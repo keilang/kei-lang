@@ -81,23 +81,23 @@ fn main(io: Io) {
 
 | 関数・型 | 内容 |
 |---|---|
-| `path_clean(p) -> Clean` | パーセント復号済みのパスを正規化します（パーセント復号自体は行いません）。`.`・`..`（ルートより上には出ない）・連続する `/` を解決し、末尾の `/` は 1 つだけ残します。結果は `Cleaned(SafePath)`、または最初に見つかった NUL・バックスラッシュ（`\`）のバイト位置を持つ `Unsafe(Int)` です |
+| `path_clean(p) -> Result<SafePath, PathError>` | パーセント復号済みのパスを正規化します（パーセント復号自体は行いません）。`.`・`..`（ルートより上には出ない）・連続する `/` を解決し、末尾の `/` は 1 つだけ残します。成功時は `Ok(SafePath)`、失敗時は最初に見つかった NUL・バックスラッシュ（`\`）のバイト位置を `at` フィールドに持つ `Err(PathError)` を返します |
 | `SafePath` | 篩型 `Str where safe_path(self)`。`/` で始まり、空・`.`・`..` のセグメント（末尾の単一の `/` は可）および NUL・バックスラッシュ（`\`）を含まないことが型で保証されます |
 | `serve_file(io, root, path: SafePath)` | `root` ディレクトリ配下のファイルを返します。`SafePath` しか受け取らないため、ディレクトリトラバーサルを起こすコードは型検査・証明を通りません。末尾が `/` のときは `index.html` を補い、Content-Type を拡張子から推定して `x-content-type-options: nosniff` を付与します。ファイルが存在しない・読めない場合は 404 を返します |
 | `static_file(io, prefix, root, req)` | URL パスの `prefix`（例: `"/static/"`）配下を `root` ディレクトリから配信します。パス全体をパーセント復号・正規化して**から** `prefix` と照合するため、`/static/../secret` は `/secret` になり一致せず 404 を返します。GET・HEAD 以外は 405、パーセント復号できないパスや安全にできないパス（NUL・`\` を含むなど）は 400 を返します |
 | `query_get(q, key) -> Param` | `application/x-www-form-urlencoded` 形式のクエリ `q` から `key` に一致する最初の値を復号して取り出します（`+` は空白として扱います）。`Found(Str)`・`Missing`・`Malformed` を返すため、不正な入力の見落としを防げます。欠落や不正な入力のときに `default` を返す簡易版 `query_or(q, key, default)` もあります |
-| `route_match(pattern, path) -> Route` | `/users/:id/files/*` のようなパターンで `path` を照合します。`:name` は 1 セグメント、末尾の `*` は残りすべて（空も可）を取り出し、パーセント復号した値の配列を `Matched([Str])` で返します。パターンに一致しない場合、取り出した部分の復号に失敗した場合、または `:name` が `/` を含む値に復号される場合は `NoMatch` を返します |
+| `route_match(pattern, path) -> Option<[Str]>` | `/users/:id/files/*` のようなパターンで `path` を照合します。`:name` は 1 セグメント、末尾の `*` は残りすべて（空も可）を取り出し、パーセント復号した値の配列を `Some([Str])` で返します。パターンに一致しない場合、取り出した部分の復号に失敗した場合、または `:name` が `/` を含む値に復号される場合は `None` を返します |
 
 ```kei
 fn handle(io: Io, req: http.Request) -> http.Response {
     let m = http.route_match("/users/:id", req.path)
     match m {
-        http.Matched(caps) => {
+        Some(caps) => {
             if len(caps) == 1 {
                 return http.text(200, "user " + caps[0])
             }
         },
-        http.NoMatch => {},
+        None => {},
     }
     return http.static_file(io, "/", "public", req)   // /../ や %2e%2e では外に出られない
 }
@@ -126,19 +126,19 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 
 ### クライアント
 
-`get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、新しい接続を使って 1 つのリクエストを送信し、レスポンス全体を読み込みます（`Connection: close`）。
+`get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、新しい接続を使って 1 つのリクエストを送信し、レスポンス全体を読み込みます（`Connection: close`）。いずれも `Result<ClientResponse, Str>` を返し、失敗時は理由の文字列を持つ `Err` になります。
 
-- URL は `http://host[:port][/path][?query]` だけを受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。`https://`、ユーザー情報（`user@`）、フラグメント（`#...`）は `FetchFailed` を返します。
-- メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ何も送信せず `FetchFailed` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
-- レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばし、Content-Length の重複や Transfer-Encoding との矛盾は `FetchFailed` として拒否します。
-- `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `FetchFailed` を返します。
+- URL は `http://host[:port][/path][?query]` だけを受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。`https://`、ユーザー情報（`user@`）、フラグメント（`#...`）を含む場合は `Err(理由)` を返します。
+- メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ、何も送信せず `Err(理由)` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
+- レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばし、Content-Length の重複や Transfer-Encoding との矛盾は `Err` として拒否します。
+- `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `Err(理由)` を返します。
 - 呼び出し元のプロセスをブロックします。サーバーのハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります（ロードマップ C3 で解消予定）。
 
 ```kei
 let r = http.get(io, "http://127.0.0.1:8080/health")
 match r {
-    http.Fetched(resp) => { os.print(io, to_str(resp.status) + " " + resp.body) },
-    http.FetchFailed(why) => { os.eprint(io, "failed: " + why + "\n") },
+    Ok(resp) => { os.print(io, to_str(resp.status) + " " + resp.body) },
+    Err(why) => { os.eprint(io, "failed: " + why + "\n") },
 }
 ```
 
@@ -147,7 +147,7 @@ match r {
 ノンブロッキングのソケットと、それを待つポーラーです。ハンドルには世代番号が入っていて、`close` 後のハンドルは
 OS が同じ番号の fd を再利用していても拒否されます。
 
-`listen` / `accept` / `recv` / `send` / `close` / `peer` / `watch` / `wait` / `now_ms` / `unix_time` / `workers` / `stopping`、クライアント用の `dial`（タイムアウト付き接続）と `ready`（共有ポーラーを使わない単一ソケットの待機）。
+`listen` / `accept` / `recv` / `send` / `close` / `peer` / `watch` / `wait` / `now_ms` / `unix_time` / `workers` / `stopping`、クライアント用の `dial`（タイムアウト付き接続）と `ready`（共有ポーラーを使わない単一ソケットの待機）。`listen` と `dial` は `Result` を返し、失敗時は理由（OS のエラーメッセージ）を持つ `Err` になります。
 
 ## 性能の目安
 

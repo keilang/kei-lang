@@ -60,7 +60,11 @@
 - `std/http` の HTTP クライアント: `get`・`fetch`・`parse_url`・`header_value`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守る（平文 `http://` のみ）。`std/net` に `dial`・`ready` を追加（ロードマップ S9）
 - 設計判断の記録 `docs/adr/` を追加（0002: ネットワークの並行モデル、0003: 失敗は値で返し危険な入力は型で防ぐ、0006: TLS 1.3・AEAD のみ採用し耐量子ハイブリッド鍵交換を既定）
 
+### 変更
+- 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
+
 ### 修正
+- 名前に `[`・`]`・`,` を含むジェネリクスのインスタンス（`Option<[Int]>` など）を検証すると、Z3 が宣言を拒否して関係するすべての証明義務が失敗していた
 - `z3` が見つからないとき（K0303）、`kei build` が検証済みとみなして実行時チェックを消していた。検証器がその関数を `unknown` と報告し、ビルドを拒否するようにした
 - `add`・`sub`・`mul`・`div`・`mod`・`neg` という名前の関数や、`old(x)` と関数 `old_x` の組み合わせが、生成 C の内部名（ランタイムの補助関数や `old` スナップショット）と衝突してビルドできなかった（内部名を `kei_` 始まりに変更）
 - `kei cert` が PBT ハーネスのビルド失敗を無視し、テストが 1 件も実行されていない証明書を `ok` にしていた。K0501 を出し、証明書を `ok` にしないようにした

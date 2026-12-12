@@ -38,24 +38,19 @@ pub struct Listener { h: Int }
 // A connection.
 pub struct Conn { h: Int }
 
-pub enum Listen {
-    Listening(Listener),
-    // the operating system's message
-    ListenFailed(Str),
-}
-
 // Listens for TCP connections on host:port ("" or "0.0.0.0" for every IPv4
 // address, "::" for IPv6). With `shared`, several processes may listen on
 // the same port and the kernel spreads connections between them
-// (SO_REUSEPORT); `workers` uses this.
-pub fn listen(io: Io, host: Str, port: Int, backlog: Int, shared: Bool) -> Listen
+// (SO_REUSEPORT); `workers` uses this. On failure, `Err` holds the operating
+// system's message.
+pub fn listen(io: Io, host: Str, port: Int, backlog: Int, shared: Bool) -> Result<Listener, Str>
     requires 0 <= port && port <= 65535 && 1 <= backlog && backlog <= 65535
 {
     let h = sys_listen(io, host, port, backlog, shared)
     if h < 0 {
-        return ListenFailed(sys_strerror(io, h))
+        return Err(sys_strerror(io, h))
     }
-    return Listening(Listener { h: h })
+    return Ok(Listener { h: h })
 }
 
 pub enum Accept {
@@ -139,24 +134,19 @@ pub fn peer(io: Io, c: Conn) -> Str {
     return sys_peer(io, c.h)
 }
 
-pub enum Dial {
-    Dialed(Conn),
-    // why the connection could not be made
-    DialFailed(Str),
-}
-
 // Connects to host:port, trying each of its addresses (IPv6 and IPv4) in
 // turn and waiting at most `timeout_ms` milliseconds in total. The
 // host name is resolved with the system resolver, which may block for
-// longer. The connection is non-blocking, like an accepted one.
-pub fn dial(io: Io, host: Str, port: Int, timeout_ms: Int) -> Dial
+// longer. The connection is non-blocking, like an accepted one. On failure,
+// `Err` says why the connection could not be made.
+pub fn dial(io: Io, host: Str, port: Int, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms
 {
     let h = sys_connect(io, host, port, timeout_ms)
     if h < 0 {
-        return DialFailed(sys_strerror(io, h))
+        return Err(sys_strerror(io, h))
     }
-    return Dialed(Conn { h: h })
+    return Ok(Conn { h: h })
 }
 
 // Waits until c can be read (or written, with `writable`), at most

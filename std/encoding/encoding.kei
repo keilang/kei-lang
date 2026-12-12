@@ -7,11 +7,11 @@
 // offset of the first offending byte, never repaired or skipped, so two
 // different encodings never decode to the same bytes by accident.
 
-// The result of a decoder: the decoded bytes, or the offset of the first
-// byte that makes the input invalid (`len(input)` when the input ends early).
-pub enum Decoded {
-    Valid(Str),
-    Invalid(Int),
+// Why a decoder rejected its input: the offset of the first byte that makes
+// the input invalid (`len(input)` when the input ends early). Decoders return
+// `Result<Str, DecodeError>`: `Ok(bytes)` or `Err(DecodeError { at })`.
+pub struct DecodeError {
+    at: Int,
 }
 
 // ---- hex
@@ -74,7 +74,7 @@ pub fn hex_encode(s: Str) -> Str
 }
 
 // Accepts either case; rejects odd lengths and anything that is not a digit.
-pub fn hex_decode(s: Str) -> Decoded {
+pub fn hex_decode(s: Str) -> Result<Str, DecodeError> {
     var o = ""
     var i = 0
     while i < len(s) - 1
@@ -83,22 +83,22 @@ pub fn hex_decode(s: Str) -> Decoded {
     {
         let hi = hex_value(s[i])
         if hi < 0 {
-            return Invalid(i)
+            return Err(DecodeError { at: i })
         }
         let lo = hex_value(s[i + 1])
         if lo < 0 {
-            return Invalid(i + 1)
+            return Err(DecodeError { at: i + 1 })
         }
         o = o + from_byte(hi * 16 + lo)
         i = i + 2
     }
     if i < len(s) {
         if hex_value(s[i]) < 0 {
-            return Invalid(i)
+            return Err(DecodeError { at: i })
         }
-        return Invalid(len(s))
+        return Err(DecodeError { at: len(s) })
     }
-    return Valid(o)
+    return Ok(o)
 }
 
 // ---- base64
@@ -256,7 +256,7 @@ fn b64_scan(s: Str, n: Int, url: Bool) -> Int
 }
 
 // Decodes s[0..n], which holds only base64 characters, n % 4 != 1.
-fn b64_body(s: Str, n: Int, url: Bool) -> Decoded
+fn b64_body(s: Str, n: Int, url: Bool) -> Result<Str, DecodeError>
     requires 0 <= n && n <= len(s) && n % 4 != 1
     requires forall k in 0..n: is_base64_char(s[k], url)
 {
@@ -278,7 +278,7 @@ fn b64_body(s: Str, n: Int, url: Bool) -> Decoded
         let a = b64_value(s[i], url)
         let b = b64_value(s[i + 1], url)
         if b % 16 != 0 {
-            return Invalid(i + 1)
+            return Err(DecodeError { at: i + 1 })
         }
         o = o + from_byte(a * 4 + b / 16)
     } else if r == 3 {
@@ -286,18 +286,18 @@ fn b64_body(s: Str, n: Int, url: Bool) -> Decoded
         let b = b64_value(s[i + 1], url)
         let c = b64_value(s[i + 2], url)
         if c % 4 != 0 {
-            return Invalid(i + 2)
+            return Err(DecodeError { at: i + 2 })
         }
         o = o + from_byte(a * 4 + b / 16) + from_byte((b % 16) * 16 + c / 4)
     }
-    return Valid(o)
+    return Ok(o)
 }
 
 // Standard base64. The input must be padded to a multiple of four with `=`,
 // padding appears only at the end, and unused bits must be zero.
-pub fn base64_decode(s: Str) -> Decoded {
+pub fn base64_decode(s: Str) -> Result<Str, DecodeError> {
     if len(s) % 4 != 0 {
-        return Invalid(len(s))
+        return Err(DecodeError { at: len(s) })
     }
     var n = len(s)
     if n >= 1 && s[n - 1] == '=' {
@@ -308,19 +308,19 @@ pub fn base64_decode(s: Str) -> Decoded {
     }
     let bad = b64_scan(s, n, false)
     if bad >= 0 {
-        return Invalid(bad)
+        return Err(DecodeError { at: bad })
     }
     return b64_body(s, n, false)
 }
 
 // URL-safe base64 without padding (a `=` is rejected). Unused bits must be zero.
-pub fn base64url_decode(s: Str) -> Decoded {
+pub fn base64url_decode(s: Str) -> Result<Str, DecodeError> {
     let bad = b64_scan(s, len(s), true)
     if bad >= 0 {
-        return Invalid(bad)
+        return Err(DecodeError { at: bad })
     }
     if len(s) % 4 == 1 {
-        return Invalid(len(s))
+        return Err(DecodeError { at: len(s) })
     }
     return b64_body(s, len(s), true)
 }
@@ -465,7 +465,7 @@ pub fn percent_encode(s: Str) -> Str
 
 // Decodes `%XX` (either case). A `%` not followed by two hex digits is
 // rejected; every other byte is kept as it is (`+` stays `+`).
-pub fn percent_decode(s: Str) -> Decoded {
+pub fn percent_decode(s: Str) -> Result<Str, DecodeError> {
     var o = ""
     var i = 0
     while i < len(s)
@@ -475,12 +475,12 @@ pub fn percent_decode(s: Str) -> Decoded {
         let c = s[i]
         if c == '%' {
             if i >= len(s) - 2 {
-                return Invalid(i)
+                return Err(DecodeError { at: i })
             }
             let hi = hex_value(s[i + 1])
             let lo = hex_value(s[i + 2])
             if hi < 0 || lo < 0 {
-                return Invalid(i)
+                return Err(DecodeError { at: i })
             }
             o = o + from_byte(hi * 16 + lo)
             i = i + 3
@@ -489,5 +489,5 @@ pub fn percent_decode(s: Str) -> Decoded {
             i = i + 1
         }
     }
-    return Valid(o)
+    return Ok(o)
 }
