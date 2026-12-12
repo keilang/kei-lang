@@ -82,11 +82,14 @@ jobs:
         run: |
           kei="$PWD/target/release/kei"
           git worktree add ../base "origin/${{ github.base_ref }}"
+          # The base is certified by its own kei: kei embeds std, so the head
+          # binary would read the base's packages against the head's std and
+          # drop any package whose std dependencies changed.
+          cargo build --release --manifest-path ../base/Cargo.toml --target-dir target/base
+          base_kei="$PWD/target/base/release/kei"
           pkgs="std/arrays std/math std/encoding std/http compiler/..."
-          for dir in ../base .; do
-            out="$PWD/$(basename "$dir" | sed 's/^\.$/head/').cert.json"
-            (cd "$dir" && for p in $pkgs; do [ -e "${p%/...}" ] && "$kei" cert "$p" 2>/dev/null; done) > "$out" || true
-          done
+          (cd ../base && for p in $pkgs; do [ -e "${p%/...}" ] && "$base_kei" cert "$p" 2>/dev/null; done) > base.cert.json || true
+          (for p in $pkgs; do [ -e "${p%/...}" ] && "$kei" cert "$p" 2>/dev/null; done) > head.cert.json || true
           "$kei" cert --diff base.cert.json head.cert.json
 
   # The Rust front end (stage0, ADR 0001) must keep working: it builds the
