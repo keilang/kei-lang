@@ -6,7 +6,7 @@ fn pure1(x: Int) -> Int { return x + 1 }
 fn impure(x: Int) -> Int { let y = x return y }
 fn withio(io: Io, x: Int) -> Int { return x }
 spec fn sp(x: Int) -> Bool { return x > 0 }
-property pr(x: Int) { }
+property pr(x: Int) {}
 fn mut1(inout x: Int) -> Int { return 0 }
 fn k(io: Io, s: Small) -> Int
     requires sp(s) && pure1(s) > 0 && impure(s) > 0 && withio(io, s) > 0

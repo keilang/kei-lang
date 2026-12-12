@@ -105,6 +105,7 @@ kei verify examples/verified.kei   # prove
 kei test   examples/verified.kei   # property-based tests generated from contracts
 kei build  examples/verified.kei   # static binary, only if everything is proved
 kei cert   examples/tested.kei     # verification certificate (JSON)
+kei fmt                            # format source in the one style (--check only reports)
 kei explain K0301                  # explain an error code
 ```
 
@@ -116,6 +117,7 @@ kei explain K0301                  # explain an error code
 | `kei build` | refuses unproved code; `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
+| `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |
 | `kei new` / `kei mod init` | create a module |
 | `kei get <module>[@version]` | add, upgrade or downgrade a dependency |
 | `kei mod tidy` / `download` / `verify` / `graph` | tidy, download, verify checksums, print the graph |
@@ -124,7 +126,7 @@ kei explain K0301                  # explain an error code
 
 ## Using Kei from AI agents (MCP)
 
-`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. See [AGENTS.md](AGENTS.md) for the agent guide.
+`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. See [AGENTS.md](AGENTS.md) for the agent guide.
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory

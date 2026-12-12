@@ -1,0 +1,548 @@
+// Package fmt: `kei fmt`, the one layout for Kei source.
+//
+// The formatter works on tokens, not on the syntax tree. It keeps every
+// token and every comment in order and changes only the white space
+// between them:
+//
+// - line breaks stay where the author put them; runs of blank lines become
+//   one, and blank lines right after an opening bracket or right before a
+//   closing one go away;
+// - each line is indented by 4 spaces per level: one level inside each
+//   bracket opened on an earlier line, one for a `requires`, `ensures`,
+//   `invariant` or `decreases` clause, and one for a line that continues an
+//   expression (it starts with a binary operator, or the line before ends
+//   with one);
+// - inside a line, tokens are separated by one space, except around `.`,
+//   `..`, after `(` `[` and unary operators, before `)` `]` `,` `:` `?`,
+//   between a name and its `(` or `[`, and in type arguments (`Option<Int>`).
+//
+// Only source that lexes and parses is formatted. After formatting, the
+// result is read again and must give exactly the same tokens and comments;
+// otherwise the formatter reports an internal error instead of returning
+// changed code.
+import "github.com/kunihiko-t/kei-lang/compiler/lex"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+// A token with its source text.
+// kind: 0 word (name or keyword), 1 number, 2 character, 3 string, 4 symbol, 5 comment.
+// nl: the line breaks before it, at most 2 (2 means a blank line).
+// ws: white space directly before it.
+pub struct RTok { kind: Int, text: Str, nl: Int, ws: Bool }
+
+pub enum FmtResult {
+    // the formatted source
+    Formatted(Str),
+    // code, line, column, message
+    FmtError(Str, Int, Int, Str),
+}
+
+// The end of the token that starts at i.
+fn token_end(s: Str, i: Int) -> Int
+    requires lex.small(s) && 0 <= i && i < len(s)
+    ensures i < result && result <= len(s)
+{
+    let c = s[i]
+    var j = i + 1
+    if c == '/' && lex.at(s, i + 1) == '/' {
+        while j < len(s) && s[j] != '\n'
+            invariant i < j && j <= len(s)
+            decreases len(s) - j
+        {
+            j = j + 1
+        }
+    } else if lex.is_alpha(c) {
+        while j < len(s) && (lex.is_alpha(s[j]) || lex.is_digit(s[j]))
+            invariant i < j && j <= len(s)
+            decreases len(s) - j
+        {
+            j = j + 1
+        }
+    } else if lex.is_digit(c) {
+        while j < len(s) && (lex.is_digit(s[j]) || s[j] == '_')
+            invariant i < j && j <= len(s)
+            decreases len(s) - j
+        {
+            j = j + 1
+        }
+    } else if c == '\'' {
+        if lex.at(s, i + 1) == '\\' {
+            j = i + 4
+        } else {
+            j = i + 3
+        }
+        if j > len(s) {
+            j = len(s)
+        }
+    } else if c == '"' {
+        var closed = false
+        while j < len(s) && !closed
+            invariant i < j && j <= len(s)
+            decreases len(s) - j
+        {
+            if s[j] == '"' {
+                closed = true
+                j = j + 1
+            } else if s[j] == '\\' && j + 1 < len(s) {
+                j = j + 2
+            } else {
+                j = j + 1
+            }
+        }
+    } else {
+        let n = lex.symbol_len(s, i)
+        if n > 0 {
+            j = i + n
+        }
+    }
+    return j
+}
+
+// The kind of the token that starts at i (see RTok).
+fn kind_at(s: Str, i: Int) -> Int
+    requires 0 <= i && i < len(s)
+    ensures 0 <= result && result <= 5
+{
+    let c = s[i]
+    if c == '/' && lex.at(s, i + 1) == '/' {
+        return 5
+    }
+    if lex.is_alpha(c) {
+        return 0
+    }
+    if lex.is_digit(c) {
+        return 1
+    }
+    if c == '\'' {
+        return 2
+    }
+    if c == '"' {
+        return 3
+    }
+    return 4
+}
+
+// t without trailing spaces, tabs and carriage returns.
+fn rstrip(t: Str) -> Str {
+    var n = len(t)
+    while n > 0 && (t[n - 1] == ' ' || t[n - 1] == '\t' || t[n - 1] == '\r')
+        invariant 0 <= n && n <= len(t)
+        decreases n
+    {
+        n = n - 1
+    }
+    return substr(t, 0, n)
+}
+
+// The tokens of s with their text, comments included.
+pub fn tokens(s: Str) -> [RTok]
+    requires lex.small(s)
+{
+    var ts = array(0, RTok { kind: 0, text: "", nl: 0, ws: false })
+    var nl = 0
+    var ws = false
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= nl && nl <= 2
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c == '\n' {
+            if nl < 2 {
+                nl = nl + 1
+            }
+            ws = true
+            i = i + 1
+        } else if c == ' ' || c == '\t' || c == '\r' {
+            ws = true
+            i = i + 1
+        } else {
+            let j = token_end(s, i)
+            let kind = kind_at(s, i)
+            var text = substr(s, i, j)
+            if kind == 5 {
+                text = rstrip(text)
+            }
+            ts = push(ts, RTok { kind: kind, text: text, nl: nl, ws: ws })
+            nl = 0
+            ws = false
+            i = j
+        }
+    }
+    return ts
+}
+
+fn sym(t: RTok, x: Str) -> Bool {
+    return t.kind == 4 && t.text == x
+}
+
+fn is_open(t: RTok) -> Bool {
+    return t.kind == 4 && (t.text == "{" || t.text == "(" || t.text == "[")
+}
+
+fn is_close(t: RTok) -> Bool {
+    return t.kind == 4 && (t.text == "}" || t.text == ")" || t.text == "]")
+}
+
+fn is_clause(t: RTok) -> Bool {
+    return t.kind == 0 && (t.text == "requires" || t.text == "ensures" || t.text == "invariant" || t.text == "decreases")
+}
+
+// A binary operator that may start or end a line of a longer expression.
+// c is the token's class (see classes): `<` and `>` of type arguments do not count.
+fn is_binop(t: RTok, c: Int) -> Bool {
+    if t.kind != 4 || c != 0 {
+        return false
+    }
+    let ops = ["&&", "||", "==>", "==", "!=", "<", ">", "<=", ">=", "+", "-", "*", "/", "%", "=", "->", "=>"]
+    var k = 0
+    while k < len(ops)
+        invariant 0 <= k && k <= len(ops)
+        decreases len(ops) - k
+    {
+        if ops[k] == t.text {
+            return true
+        }
+        k = k + 1
+    }
+    return false
+}
+
+fn is_upper(w: Str) -> Bool {
+    return len(w) > 0 && 'A' <= w[0] && w[0] <= 'Z'
+}
+
+// Does a `<` at k open type arguments? It must follow a type name (one
+// that starts with a capital) or the name of a declaration, with no space.
+fn opens_targs(ts: [RTok], k: Int) -> Bool
+    requires 0 <= k && k < len(ts)
+{
+    if !sym(ts[k], "<") || k == 0 || ts[k].ws || ts[k].nl > 0 {
+        return false
+    }
+    let a = ts[k - 1]
+    if a.kind != 0 || lex.is_keyword(a.text) {
+        return false
+    }
+    if is_upper(a.text) {
+        return true
+    }
+    if k < 2 {
+        return false
+    }
+    let d = ts[k - 2]
+    return d.kind == 0 && (d.text == "fn" || d.text == "struct" || d.text == "enum" || d.text == "type")
+}
+
+// Can a `-` after the code token p (or at the start, p < 0) only be unary?
+fn unary_after(ts: [RTok], cs: [Int], p: Int) -> Bool
+    requires len(cs) == len(ts) && p < len(ts)
+{
+    if p < 0 {
+        return true
+    }
+    let a = ts[p]
+    if a.kind == 4 {
+        return !(a.text == ")" || a.text == "]" || a.text == "?" || cs[p] == 2)
+    }
+    if a.kind == 0 {
+        return lex.is_keyword(a.text) && a.text != "true" && a.text != "false"
+    }
+    return false
+}
+
+// The class of each token: 1 opens type arguments, 2 closes them, 3 is a
+// unary operator, 0 anything else.
+fn classes(ts: [RTok]) -> [Int]
+    ensures len(result) == len(ts)
+{
+    var cs = array(len(ts), 0)
+    var depth = 0
+    var p = -1
+    var k = 0
+    while k < len(ts)
+        invariant 0 <= k && k <= len(ts) && len(cs) == len(ts) && 0 <= depth && depth <= k && -1 <= p && p < k
+        decreases len(ts) - k
+    {
+        let t = ts[k]
+        if opens_targs(ts, k) {
+            cs[k] = 1
+            depth = depth + 1
+        } else if sym(t, ">") && depth > 0 {
+            cs[k] = 2
+            depth = depth - 1
+        } else if sym(t, "!") || sym(t, "&") || (sym(t, "-") && unary_after(ts, cs, p)) {
+            cs[k] = 3
+        }
+        if t.kind != 5 {
+            p = k
+        }
+        k = k + 1
+    }
+    return cs
+}
+
+// Levels are capped so that they never overflow.
+fn lv(x: Int) -> Int
+    ensures -1 <= result && result <= 1000
+{
+    if x < -1 {
+        return -1
+    }
+    if x > 1000 {
+        return 1000
+    }
+    return x
+}
+
+// Open brackets during the layout pass. Frame 0 is the file itself.
+// kind: 0 a `{` block (or the file), 1 a `(` or `[`.
+// base: the level of the line that opened it (its contents are one deeper).
+// head: the level of the current statement's first line, in a block.
+// clause: the current statement is a contract clause.
+struct Frames { kind: [Int], base: [Int], head: [Int], clause: [Bool], sp: Int }
+
+spec fn frames_ok(f: Frames, n: Int) -> Bool {
+    return len(f.kind) == n && len(f.base) == n && len(f.head) == n && len(f.clause) == n && 0 <= f.sp && f.sp < n
+}
+
+// The level of the first line of a statement or clause, starting with t,
+// in the innermost frame; updates the frame's head and clause.
+fn line_level(t: RTok, c: Int, prev: RTok, pc: Int, has_prev: Bool, inout f: Frames, n: Int) -> Int
+    requires frames_ok(f, n)
+    ensures frames_ok(f, n) && f.sp == old(f).sp
+    ensures -1 <= result && result <= 1000
+{
+    let sp = f.sp
+    let base = lv(f.base[sp])
+    if is_close(t) {
+        return lv(base)
+    }
+    if f.kind[sp] != 0 {
+        return lv(base + 1)
+    }
+    let ctx = base + 1
+    if is_clause(t) {
+        f.head[sp] = ctx + 1
+        f.clause[sp] = true
+        return lv(ctx + 1)
+    }
+    if !sym(t, "{") && (is_binop(t, c) || (has_prev && is_binop(prev, pc))) {
+        if f.clause[sp] {
+            return lv(ctx + 2)
+        }
+        return lv(ctx + 1)
+    }
+    f.head[sp] = ctx
+    f.clause[sp] = false
+    return lv(ctx)
+}
+
+// The indentation level of each line, stored at the line's first token
+// (-1 for the other tokens, and for comment lines until fill_comments).
+fn levels(ts: [RTok], cs: [Int]) -> [Int]
+    requires len(cs) == len(ts) && len(ts) <= 4611686018427387904
+    ensures len(result) == len(ts)
+{
+    let n = len(ts) + 1
+    var f = Frames { kind: array(n, 0), base: array(n, -1), head: array(n, 0), clause: array(n, false), sp: 0 }
+    var out = array(len(ts), -1)
+    var cur = 0
+    var p = -1
+    var k = 0
+    while k < len(ts)
+        invariant 0 <= k && k <= len(ts) && len(out) == len(ts) && frames_ok(f, n) && f.sp <= k && -1 <= p && p < k
+        invariant -1 <= cur && cur <= 1000
+        decreases len(ts) - k
+    {
+        let t = ts[k]
+        let start = k == 0 || t.nl > 0
+        if start && t.kind != 5 {
+            if p >= 0 {
+                cur = line_level(t, cs[k], ts[p], cs[p], true, &f, n)
+            } else {
+                cur = line_level(t, cs[k], t, 0, false, &f, n)
+            }
+            out[k] = cur
+        }
+        if is_open(t) {
+            var b = cur
+            if sym(t, "{") && f.kind[f.sp] == 0 {
+                b = lv(f.head[f.sp])
+            }
+            let sp = f.sp + 1
+            f.sp = sp
+            if sym(t, "{") {
+                f.kind[sp] = 0
+            } else {
+                f.kind[sp] = 1
+            }
+            f.base[sp] = b
+            f.head[sp] = lv(b + 1)
+            f.clause[sp] = false
+        } else if is_close(t) && f.sp > 0 {
+            f.sp = f.sp - 1
+            if start && f.kind[f.sp] == 0 {
+                f.head[f.sp] = cur
+                f.clause[f.sp] = false
+            }
+        }
+        if t.kind != 5 {
+            p = k
+        }
+        k = k + 1
+    }
+    return out
+}
+
+// A comment on its own line takes the level of the next code line, or one
+// deeper if that line starts with a closing bracket.
+fn fill_comments(ts: [RTok], lvs: [Int]) -> [Int]
+    requires len(lvs) == len(ts)
+    ensures len(result) == len(ts)
+{
+    var out = lvs
+    var next = 0
+    var k = len(ts)
+    while k > 0
+        invariant 0 <= k && k <= len(ts) && len(out) == len(ts) && 0 <= next && next <= 1001
+        decreases k
+    {
+        k = k - 1
+        let t = ts[k]
+        if k == 0 || t.nl > 0 {
+            if t.kind == 5 {
+                out[k] = next
+            } else {
+                let l = lv(out[k])
+                if l < 0 {
+                    next = 0
+                } else if is_close(t) {
+                    next = l + 1
+                } else {
+                    next = l
+                }
+            }
+        }
+    }
+    return out
+}
+
+// Is there a space between token k - 1 and token k on the same line?
+fn space_before(ts: [RTok], cs: [Int], k: Int) -> Bool
+    requires len(cs) == len(ts) && 1 <= k && k < len(ts)
+{
+    let a = ts[k - 1]
+    let b = ts[k]
+    if b.kind == 5 {
+        return true
+    }
+    if b.kind == 4 && (b.text == ")" || b.text == "]" || b.text == "," || b.text == "." || b.text == "?" || b.text == ":" || b.text == "..") {
+        return false
+    }
+    if a.kind == 4 && (a.text == "(" || a.text == "[" || a.text == "." || a.text == "..") {
+        return false
+    }
+    if cs[k] == 1 || cs[k] == 2 || cs[k - 1] == 1 || cs[k - 1] == 3 {
+        return false
+    }
+    if sym(a, "{") && sym(b, "}") {
+        return false
+    }
+    if sym(b, "(") || sym(b, "[") {
+        if a.kind == 0 {
+            return lex.is_keyword(a.text)
+        }
+        if a.kind == 3 || sym(a, ")") || sym(a, "]") || sym(a, "?") || cs[k - 1] == 2 {
+            return false
+        }
+    }
+    return true
+}
+
+// n levels of indentation (levels are at most 1000; see lv)
+fn indent(n: Int) -> Str {
+    let m = lv(n)
+    var o = ""
+    var i = 0
+    while i < m
+        invariant 0 <= i
+        decreases m - i
+    {
+        o = o + "    "
+        i = i + 1
+    }
+    return o
+}
+
+// Lay the tokens out.
+fn layout(ts: [RTok]) -> Str {
+    // the empty file, or one too large to index (format then reports an error)
+    if len(ts) == 0 || len(ts) > 4611686018427387904 {
+        return ""
+    }
+    let cs = classes(ts)
+    let lvs = fill_comments(ts, levels(ts, cs))
+    var o = indent(lvs[0]) + ts[0].text
+    var k = 1
+    while k < len(ts)
+        invariant 1 <= k && k <= len(ts) && len(lvs) == len(ts) && len(cs) == len(ts)
+        decreases len(ts) - k
+    {
+        let t = ts[k]
+        if t.nl > 0 {
+            if t.nl > 1 && !is_open(ts[k - 1]) && !is_close(t) {
+                o = o + "\n"
+            }
+            o = o + "\n" + indent(lvs[k]) + t.text
+        } else if space_before(ts, cs, k) {
+            o = o + " " + t.text
+        } else {
+            o = o + t.text
+        }
+        k = k + 1
+    }
+    return o + "\n"
+}
+
+// Do a and b have the same tokens and comments?
+fn same_tokens(a: [RTok], b: [RTok]) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a) && len(a) == len(b)
+        decreases len(a) - i
+    {
+        if a[i].kind != b[i].kind || a[i].text != b[i].text {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Format a source file. Source that does not lex or parse is an error.
+pub fn format(src: Str) -> FmtResult
+    requires lex.small(src)
+{
+    match lex.lex(src) {
+        lex.Tokens(toks) => {
+            match parse.parse(toks) {
+                parse.Parsed(p) => {}
+                parse.ParseError(code, line, col, msg) => {
+                    return FmtError(code, line, col, msg)
+                }
+            }
+        }
+        lex.LexError(code, line, col, msg) => {
+            return FmtError(code, line, col, msg)
+        }
+    }
+    let ts = tokens(src)
+    let out = layout(ts)
+    if len(out) > 4611686018427387904 || !same_tokens(ts, tokens(out)) {
+        return FmtError("K0120", 1, 1, "internal error: formatting would change the tokens; the file was left as it is")
+    }
+    return Formatted(out)
+}

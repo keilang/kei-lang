@@ -105,6 +105,7 @@ kei verify examples/verified.kei   # 証明
 kei test   examples/verified.kei   # 契約から生成したプロパティテスト
 kei build  examples/verified.kei   # 証明できたら静的バイナリを生成
 kei cert   examples/tested.kei     # 検証証明書（JSON）
+kei fmt                            # ソースを唯一のスタイルに整形（--check で確認のみ）
 kei explain K0301                  # エラーコードの説明
 ```
 
@@ -116,6 +117,7 @@ kei explain K0301                  # エラーコードの説明
 | `kei build` | 証明できなければビルド拒否。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
 | `kei run` | ビルドして実行 |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
+| `kei fmt` | 空白とインデントだけを整形（コメントと改行位置は保持）。`--check` は整形が必要なファイルを列挙するのみ |
 | `kei new` / `kei mod init` | モジュールの作成 |
 | `kei get <module>[@version]` | 依存の追加・アップグレード/ダウングレード |
 | `kei mod tidy` / `download` / `verify` / `graph` | 依存の整理・取得・チェックサム検証・グラフ表示 |
@@ -124,7 +126,7 @@ kei explain K0301                  # エラーコードの説明
 
 ## AI エージェントから使う（MCP）
 
-`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_explain` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
+`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_fmt`・`kei_explain` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトのディレクトリで実行
