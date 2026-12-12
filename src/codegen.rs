@@ -51,6 +51,12 @@ const RUNTIME: &str = r#"#include <stdint.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <limits.h>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#include <sys/wait.h>
+#endif
 
 typedef struct { int _unused; } kei_io;
 static int kei_argc = 0;
@@ -269,10 +275,48 @@ static kei_arr *kei_list_dir(kei_arr *path) {
 static kei_arr *kei_real_path(kei_arr *path) {
     char *p = kei_cstr(path);
     char buf[PATH_MAX];
+#ifdef _WIN32
+    struct stat st;
+    char *r = _fullpath(buf, p, PATH_MAX);
+    if (r && stat(buf, &st) != 0) r = NULL;
+#else
     char *r = realpath(p, buf);
+#endif
     free(p);
     if (!r) return kei_str_lit("", 0);
     return kei_str_lit(buf, (int64_t)strlen(buf));
+}
+static int64_t kei_run(kei_arr *argv) {
+    int64_t n = argv->len;
+    char **a = malloc((size_t)(n + 1) * sizeof(char *));
+    for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
+    a[n] = NULL;
+    fflush(stdout);
+    fflush(stderr);
+    int64_t r = -1;
+    if (n > 0) {
+#ifdef _WIN32
+        r = _spawnvp(_P_WAIT, a[0], (const char *const *)a);
+#else
+        pid_t pid = fork();
+        if (pid == 0) {
+            execvp(a[0], a);
+            _exit(127);
+        }
+        int st;
+        if (pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st)) r = WEXITSTATUS(st);
+#endif
+    }
+    for (int64_t i = 0; i < n; i++) free(a[i]);
+    free(a);
+    return r;
+}
+static kei_arr *kei_getenv(kei_arr *name) {
+    char *p = kei_cstr(name);
+    const char *e = getenv(p);
+    free(p);
+    if (!e) return kei_str_lit("", 0);
+    return kei_str_lit(e, (int64_t)strlen(e));
 }
 static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
 static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
@@ -1379,6 +1423,8 @@ impl<'a> Cg<'a> {
                 )
             }
             "real_path" => "{ return kei_real_path(v_path); }".into(),
+            "run" => "{ return kei_run(v_argv); }".into(),
+            "env" => "{ return kei_getenv(v_name); }".into(),
             other => format!("{{ fprintf(stderr, \"kei: extern `{other}` has no runtime implementation\\n\"); exit(103); }}"),
         };
         format!("{head} {{ (void)v_io; {body} }}\n")

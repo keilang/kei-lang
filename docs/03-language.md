@@ -187,7 +187,7 @@ while cond
 |---|---|
 | `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `gcd` |
 | `std/arrays` | `sorted`, `contains_spec`（spec fn）、`contains`, `index_of`, `fill` |
-| `std/os` | `read_file`（`ReadResult`）, `write_file`, `read_stdin`, `print`, `eprint`, `args`, `exit`, `list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）, `real_path`。すべて `Io` が必要 |
+| `std/os` | `read_file`（`ReadResult`）, `write_file`, `read_stdin`, `print`, `eprint`, `args`, `exit`, `list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）, `real_path`, `run`（外部プログラムを実行し終了コードを返す）, `env`（環境変数）。すべて `Io` が必要 |
 
 すべて契約付きで、コンパイラのテストで証明されています。
 

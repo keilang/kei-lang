@@ -2356,6 +2356,10 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
             + "DirError__0 = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) };\nreturn (" + rt + "){ .tag = 0, ." + pkg + "Entries__0 = a }; }"
     } else if short == "real_path" {
         body = "{ return kei_real_path(v_path); }"
+    } else if short == "run" {
+        body = "{ return kei_run(v_argv); }"
+    } else if short == "env" {
+        body = "{ return kei_getenv(v_name); }"
     }
     return head + " { (void)v_io; " + body + " }\n"
 }

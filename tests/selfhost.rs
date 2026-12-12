@@ -280,3 +280,43 @@ fn kei_code_generator_is_verified_and_matches_the_rust_code_generator() {
     assert!(compared > 40, "{compared}");
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn keic_compiles_itself_to_a_fixed_point() {
+    let tmp = std::env::temp_dir().join(format!("keic-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let p = |n: &str| tmp.join(n).to_str().unwrap().to_string();
+    // stage 0: the Rust compiler builds keic (fully verified)
+    let o = kei(&["build", "compiler/keic", "-o", &p("keic0")]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
+    // stages 1 and 2: keic builds itself
+    let stage = |by: &str, out: &str| {
+        let o = Command::new(p(by))
+            .args(["--trusted", "-o", &p(out), "compiler/keic"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    stage("keic0", "keic1");
+    stage("keic1", "keic2");
+    let c1 = std::fs::read(p("keic1.c")).unwrap();
+    assert!(c1 == std::fs::read(p("keic2.c")).unwrap(), "keic1 and keic2 generate different C");
+    assert!(std::fs::read(p("keic1")).unwrap() == std::fs::read(p("keic2")).unwrap(), "keic1 and keic2 differ");
+    let o = kei(&["build", "compiler/keic", "--emit-c", "-o", &p("rust")]);
+    assert!(o.status.success());
+    assert!(c1 == std::fs::read(p("rust.c")).unwrap(), "keic generates different C than the Rust compiler");
+    // the self-built compiler builds a program that behaves like the Rust-built one
+    for f in ["examples/hello.kei", "examples/strings.kei", "tests/rc/inout.kei"] {
+        let o = Command::new(p("keic2")).args(["-o", &p("prog"), f]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let o = kei(&["build", f, "--no-verify", "-o", &p("prog_rs")]);
+        assert!(o.status.success());
+        let a = Command::new(p("prog")).output().unwrap();
+        let b = Command::new(p("prog_rs")).output().unwrap();
+        assert_eq!(a.stdout, b.stdout, "{f}");
+        assert_eq!(a.status.code(), b.status.code(), "{f}");
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}

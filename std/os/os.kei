@@ -42,3 +42,11 @@ pub extern fn list_dir(io: Io, path: Str) -> DirResult
 // The absolute form of a path with symbolic links resolved, or "" if it
 // does not exist.
 pub extern fn real_path(io: Io, path: Str) -> Str
+
+// Runs a program (searched in PATH) with arguments and waits for it. The
+// result is its exit status, or -1 if it could not be run or was killed.
+pub extern fn run(io: Io, argv: [Str]) -> Int
+    ensures -1 <= result && result <= 255
+
+// The value of an environment variable, or "" if it is not set.
+pub extern fn env(io: Io, name: Str) -> Str

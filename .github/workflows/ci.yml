@@ -43,4 +43,5 @@ jobs:
         run: |
           ./target/release/kei build examples/verified.kei -o verified-arm64 --target aarch64-linux-musl
           ./target/release/kei build examples/verified.kei -o verified.exe --target x86_64-windows-gnu
-          ls -l verified-arm64 verified.exe
+          ./target/release/kei build compiler/keic -o keic.exe --target x86_64-windows-gnu
+          ls -l verified-arm64 verified.exe keic.exe
