@@ -47,12 +47,19 @@ struct Fact {
     /// True for type-invariant / length-bound facts (as opposed to program
     /// guards, contracts, or assertions).
     is_type_fact: bool,
-    /// If `text` is a quantified element invariant from `type_facts`, the
-    /// `dat_...` selector it quantifies over. COI only keeps it if that selector
-    /// is referenced by the goal or kept non-quantified facts.
-    forall_dat: Option<String>,
+    /// For quantified element invariants from `push_type_facts` (and `str_cat`
+    /// definitions), the selector tokens that must ALL be needed before COI
+    /// keeps this fact in the fast pass.
+    forall_sels: Vec<String>,
+    /// True for non-type quantified facts referencing at least one `dat_*` selector;
+    /// COI only keeps them when at least one of their `dat_*` selectors is needed.
+    gated_forall: bool,
     /// Selector tokens (`dat_*`, `ln_*`, `Struct__field`) referenced in `text`.
     sels: Vec<String>,
+    /// Constant IDs appearing inside `(dat_* ...)` or `(str_* ...)` subexpressions.
+    dat_syms: Vec<u32>,
+    /// Byte spans `(a_s, a_e, b_s, b_e)` if `text` is a top-level `(=> A B)`.
+    imp: Option<(u32, u32, u32, u32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -433,24 +440,172 @@ fn smt_tokens(s: &str) -> impl Iterator<Item = &str> {
     s.split(|c: char| c.is_ascii_whitespace() || c == '(' || c == ')').filter(|t| !t.is_empty())
 }
 
-/// Extract free declared constant IDs (`name@ID`) and selector tokens from an SMT formula.
-fn extract_syms_and_sels(text: &str, is_const: &[bool], collect_sels: bool) -> (Vec<u32>, Vec<String>) {
+/// Split a top-level SMT conjunction `(and A B ...)` into its atomic conjuncts.
+fn split_top_and<'a>(s: &'a str, out: &mut Vec<&'a str>) {
+    let s = s.trim();
+    if let Some(rest) = s.strip_prefix("(and ").and_then(|r| r.strip_suffix(')')) {
+        let b = rest.as_bytes();
+        let n = b.len();
+        let mut i = 0usize;
+        let mut parts = Vec::new();
+        while i < n {
+            while i < n && b[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i >= n {
+                break;
+            }
+            let start = i;
+            if b[i] == b'(' {
+                let mut d = 0usize;
+                while i < n {
+                    if b[i] == b'(' {
+                        d += 1;
+                    } else if b[i] == b')' {
+                        d -= 1;
+                        if d == 0 {
+                            i += 1;
+                            break;
+                        }
+                    }
+                    i += 1;
+                }
+                if d != 0 {
+                    out.push(s);
+                    return;
+                }
+            } else {
+                while i < n && !b[i].is_ascii_whitespace() && b[i] != b'(' && b[i] != b')' {
+                    i += 1;
+                }
+            }
+            parts.push(&rest[start..i]);
+        }
+        if !parts.is_empty() {
+            for p in parts {
+                split_top_and(p, out);
+            }
+            return;
+        }
+    }
+    out.push(s);
+}
+
+/// If `s` is a top-level implication `(=> A B)`, return the byte spans of `A` and `B`.
+fn parse_top_implies(s: &str) -> Option<(u32, u32, u32, u32)> {
+    let b = s.as_bytes();
+    if !s.starts_with("(=> ") || b.last() != Some(&b')') {
+        return None;
+    }
+    let end = b.len() - 1;
+    let scan = |mut i: usize| -> Option<(usize, usize)> {
+        while i < end && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= end {
+            return None;
+        }
+        let start = i;
+        if b[i] == b'(' {
+            let mut d = 0usize;
+            while i < end {
+                if b[i] == b'(' {
+                    d += 1;
+                } else if b[i] == b')' {
+                    d -= 1;
+                    if d == 0 {
+                        i += 1;
+                        return Some((start, i));
+                    }
+                }
+                i += 1;
+            }
+            None
+        } else {
+            while i < end && !b[i].is_ascii_whitespace() && b[i] != b'(' && b[i] != b')' {
+                i += 1;
+            }
+            Some((start, i))
+        }
+    };
+    let (a_s, a_e) = scan(4)?;
+    let (b_s, b_e) = scan(a_e)?;
+    let mut rest = b_e;
+    while rest < end && b[rest].is_ascii_whitespace() {
+        rest += 1;
+    }
+    if rest != end {
+        return None;
+    }
+    Some((a_s as u32, a_e as u32, b_s as u32, b_e as u32))
+}
+
+/// Extract free declared constant IDs (`name@ID`), selector tokens, and constant
+/// IDs appearing inside `(dat_* ...)` / `(str_* ...)` subexpressions.
+fn extract_syms_and_sels(text: &str, is_const: &[bool], collect_sels: bool) -> (Vec<u32>, Vec<String>, Vec<u32>) {
     let mut syms = Vec::new();
     let mut sels = Vec::new();
-    for tok in smt_tokens(text) {
+    let mut dat_syms = Vec::new();
+    let b = text.as_bytes();
+    let n = b.len();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    let mut dat_depth: Option<usize> = None;
+    let mut after_lparen = false;
+    while i < n {
+        let c = b[i];
+        if c == b'(' {
+            depth += 1;
+            after_lparen = true;
+            i += 1;
+            continue;
+        }
+        if c == b')' {
+            if let Some(dd) = dat_depth {
+                if depth == dd {
+                    dat_depth = None;
+                }
+            }
+            depth = depth.saturating_sub(1);
+            after_lparen = false;
+            i += 1;
+            continue;
+        }
+        if c.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < n && !b[i].is_ascii_whitespace() && b[i] != b'(' && b[i] != b')' {
+            i += 1;
+        }
+        let tok = &text[start..i];
+        let is_head = after_lparen;
+        after_lparen = false;
         if let Some(pos) = tok.rfind('@') {
             if let Ok(id) = tok[pos + 1..].parse::<u32>() {
                 if is_const.get(id as usize).copied().unwrap_or(false) {
                     syms.push(id);
+                    if collect_sels && dat_depth.is_some() {
+                        dat_syms.push(id);
+                    }
                 }
             }
         }
         if collect_sels {
-            if tok.starts_with("dat_") || tok.starts_with("ln_") || tok.contains("__") {
+            if tok.starts_with("dat_") {
+                sels.push(tok.to_string());
+                if is_head && dat_depth.is_none() {
+                    dat_depth = Some(depth);
+                }
+            } else if tok.starts_with("ln_") || tok.contains("__") {
                 sels.push(tok.to_string());
             } else if matches!(tok, "str_eq" | "str_cat" | "str_sub" | "str_of_int") {
                 sels.push("dat_Str".to_string());
                 sels.push("ln_Str".to_string());
+                if is_head && dat_depth.is_none() {
+                    dat_depth = Some(depth);
+                }
             }
         }
     }
@@ -459,19 +614,25 @@ fn extract_syms_and_sels(text: &str, is_const: &[bool], collect_sels: bool) -> (
     if collect_sels {
         sels.sort_unstable();
         sels.dedup();
+        dat_syms.sort_unstable();
+        dat_syms.dedup();
     }
-    (syms, sels)
+    (syms, sels, dat_syms)
 }
 
 struct Gen<'a> {
     ctx: &'a ProgCtx<'a>,
     fresh: u32,
+    /// Current quantifier nesting depth for canonical bound variable names (`q$0`, `k$0`, ...).
+    qdepth: u32,
     /// `(const_id, name, sort, base_type)`
     decls: Vec<(u32, String, String, TypeRef)>,
     /// `is_const[id] == true` iff `id` is a declared constant (not a bound quantifier var).
     is_const: Vec<bool>,
     /// Interned facts referenced by `FactId`.
     facts: Vec<Fact>,
+    /// Deduplication table for plain (non-def, non-forall) interned facts.
+    fact_cache: HashMap<(String, bool), FactId>,
     /// Long string literals hoisted to constants: `text -> (const_name, const_id)`.
     str_lits: HashMap<String, (String, u32)>,
     /// Global facts for hoisted string literals: `(const_id, len_fact_id, full_def_fact_id)`.
@@ -491,9 +652,11 @@ impl<'a> Gen<'a> {
         Gen {
             ctx,
             fresh: 0,
+            qdepth: 0,
             decls: Vec::new(),
             is_const: vec![false],
             facts: Vec::new(),
+            fact_cache: HashMap::new(),
             str_lits: HashMap::new(),
             str_lit_facts: Vec::new(),
             vcs: Vec::new(),
@@ -526,30 +689,82 @@ impl<'a> Gen<'a> {
         self.fresh_const_with_id(base, ty).0
     }
 
-    fn intern_fact(&mut self, text: String, def_lhs: Option<u32>, is_type_fact: bool, forall_dat: Option<String>) -> FactId {
-        let (syms, sels) = extract_syms_and_sels(&text, &self.is_const, forall_dat.is_none());
+    fn intern_fact(&mut self, text: String, def_lhs: Option<u32>, is_type_fact: bool, forall_sels: Vec<String>) -> FactId {
+        let cacheable = def_lhs.is_none() && forall_sels.is_empty();
+        if cacheable {
+            if let Some(&id) = self.fact_cache.get(&(text.clone(), is_type_fact)) {
+                return id;
+            }
+        }
+        let (syms, sels, dat_syms) = extract_syms_and_sels(&text, &self.is_const, forall_sels.is_empty());
+        let gated_forall =
+            !is_type_fact && forall_sels.is_empty() && text.contains("(forall ") && sels.iter().any(|s| s.starts_with("dat_"));
+        let imp = if def_lhs.is_none() && forall_sels.is_empty() { parse_top_implies(&text) } else { None };
         let id = self.facts.len() as FactId;
-        self.facts.push(Fact { text, syms, def_lhs, is_type_fact, forall_dat, sels });
+        if cacheable {
+            self.fact_cache.insert((text.clone(), is_type_fact), id);
+        }
+        self.facts.push(Fact { text, syms, def_lhs, is_type_fact, forall_sels, gated_forall, sels, dat_syms, imp });
         id
     }
 
     fn push_fact(&mut self, assume: &mut Vec<FactId>, text: String) {
-        let id = self.intern_fact(text, None, false, None);
-        assume.push(id);
+        let mut parts = Vec::new();
+        split_top_and(&text, &mut parts);
+        if parts.len() == 1 && parts[0] == text.as_str() {
+            let id = self.intern_fact(text, None, false, Vec::new());
+            if assume.last() != Some(&id) {
+                assume.push(id);
+            }
+        } else {
+            let owned: Vec<String> = parts.into_iter().map(|p| p.to_string()).collect();
+            for p in owned {
+                let id = self.intern_fact(p, None, false, Vec::new());
+                if assume.last() != Some(&id) {
+                    assume.push(id);
+                }
+            }
+        }
     }
 
     fn push_type_fact(&mut self, assume: &mut Vec<FactId>, text: String) {
-        let id = self.intern_fact(text, None, true, None);
-        assume.push(id);
+        let mut parts = Vec::new();
+        split_top_and(&text, &mut parts);
+        if parts.len() == 1 && parts[0] == text.as_str() {
+            let id = self.intern_fact(text, None, true, Vec::new());
+            if assume.last() != Some(&id) {
+                assume.push(id);
+            }
+        } else {
+            let owned: Vec<String> = parts.into_iter().map(|p| p.to_string()).collect();
+            for p in owned {
+                let id = self.intern_fact(p, None, true, Vec::new());
+                if assume.last() != Some(&id) {
+                    assume.push(id);
+                }
+            }
+        }
     }
 
     fn push_def(&mut self, assume: &mut Vec<FactId>, lhs: u32, text: String) {
-        let id = self.intern_fact(text, Some(lhs), false, None);
+        let id = self.intern_fact(text, Some(lhs), false, Vec::new());
         assume.push(id);
     }
 
-    fn push_forall_fact(&mut self, assume: &mut Vec<FactId>, dat: String, text: String) {
-        let id = self.intern_fact(text, None, true, Some(dat));
+    fn push_forall_fact(&mut self, assume: &mut Vec<FactId>, text: String) {
+        let (syms, req_sels, dat_syms) = extract_syms_and_sels(&text, &self.is_const, true);
+        let id = self.facts.len() as FactId;
+        self.facts.push(Fact {
+            text,
+            syms,
+            def_lhs: None,
+            is_type_fact: true,
+            forall_sels: req_sels,
+            gated_forall: false,
+            sels: Vec::new(),
+            dat_syms,
+            imp: None,
+        });
         assume.push(id);
     }
 
@@ -576,21 +791,21 @@ impl<'a> Gen<'a> {
         match ty {
             TypeRef::Int => out.push(in_range(t)),
             TypeRef::Str => {
-                out.push(format!("(<= 0 (ln_Str {t}))"));
-                out.push(format!("(<= (ln_Str {t}) {MAX})"));
-                let kid = self.next_id(false);
-                let k = format!("k@{kid}");
+                out.push(format!("(and (<= 0 (ln_Str {t})) (<= (ln_Str {t}) {MAX}))"));
+                let k = format!("k${}", self.qdepth);
+                self.qdepth += 1;
                 out.push(format!("(forall (({k} Int)) (and (<= 0 (select (dat_Str {t}) {k})) (<= (select (dat_Str {t}) {k}) 255)))"));
+                self.qdepth -= 1;
             }
             TypeRef::Array(e) => {
                 let a = self.arr_name(e);
-                out.push(format!("(<= 0 (ln_{a} {t}))"));
-                out.push(format!("(<= (ln_{a} {t}) {MAX})"));
-                let kid = self.next_id(false);
-                let k = format!("k@{kid}");
+                out.push(format!("(and (<= 0 (ln_{a} {t})) (<= (ln_{a} {t}) {MAX}))"));
+                let k = format!("k${}", self.qdepth);
+                self.qdepth += 1;
                 let inner = self.type_facts_strings(e, &format!("(select (dat_{a} {t}) {k})"));
-                if !inner.is_empty() {
-                    out.push(format!("(forall (({k} Int)) (and {}))", inner.join(" ")));
+                self.qdepth -= 1;
+                for c in inner {
+                    out.push(format!("(forall (({k} Int)) {c})"));
                 }
             }
             TypeRef::Named(n) => {
@@ -607,12 +822,10 @@ impl<'a> Gen<'a> {
                     }
                 } else if let Some(&en) = self.ctx.enums.get(n.as_str()) {
                     for v in &en.variants {
-                        let mut inner = Vec::new();
                         for (i, ft) in v.fields.iter().enumerate() {
-                            inner.extend(self.type_facts_strings(ft, &format!("(V_{}__{} {t})", v.name, i)));
-                        }
-                        if !inner.is_empty() {
-                            out.push(format!("(=> ((_ is V_{}) {t}) (and {}))", v.name, inner.join(" ")));
+                            for c in self.type_facts_strings(ft, &format!("(V_{}__{} {t})", v.name, i)) {
+                                out.push(format!("(=> ((_ is V_{}) {t}) {c})", v.name));
+                            }
                         }
                     }
                 }
@@ -630,23 +843,24 @@ impl<'a> Gen<'a> {
             TypeRef::Str => {
                 self.push_type_fact(assume, format!("(<= 0 (ln_Str {t}))"));
                 self.push_type_fact(assume, format!("(<= (ln_Str {t}) {MAX})"));
-                let kid = self.next_id(false);
-                let k = format!("k@{kid}");
+                let k = format!("k${}", self.qdepth);
+                self.qdepth += 1;
                 self.push_forall_fact(
                     assume,
-                    "dat_Str".to_string(),
                     format!("(forall (({k} Int)) (and (<= 0 (select (dat_Str {t}) {k})) (<= (select (dat_Str {t}) {k}) 255)))"),
                 );
+                self.qdepth -= 1;
             }
             TypeRef::Array(e) => {
                 let a = self.arr_name(e);
                 self.push_type_fact(assume, format!("(<= 0 (ln_{a} {t}))"));
                 self.push_type_fact(assume, format!("(<= (ln_{a} {t}) {MAX})"));
-                let kid = self.next_id(false);
-                let k = format!("k@{kid}");
+                let k = format!("k${}", self.qdepth);
+                self.qdepth += 1;
                 let inner = self.type_facts_strings(e, &format!("(select (dat_{a} {t}) {k})"));
-                if !inner.is_empty() {
-                    self.push_forall_fact(assume, format!("dat_{a}"), format!("(forall (({k} Int)) (and {}))", inner.join(" ")));
+                self.qdepth -= 1;
+                for c in inner {
+                    self.push_forall_fact(assume, format!("(forall (({k} Int)) {c})"));
                 }
             }
             TypeRef::Named(n) => {
@@ -703,7 +917,7 @@ impl<'a> Gen<'a> {
             return name.clone();
         }
         let (c, cid) = self.fresh_const_with_id("slit", &TypeRef::Str);
-        let len_fid = self.intern_fact(format!("(= (ln_Str {c}) {})", text.len()), None, true, None);
+        let len_fid = self.intern_fact(format!("(= (ln_Str {c}) {})", text.len()), None, true, Vec::new());
         let mut data = String::with_capacity(text.len() * 16 + 32);
         for _ in 0..text.len() {
             data.push_str("(store ");
@@ -712,7 +926,7 @@ impl<'a> Gen<'a> {
         for (i, b) in text.bytes().enumerate() {
             let _ = write!(data, " {i} {b})");
         }
-        let full_fid = self.intern_fact(format!("(= {c} (mk_Str {data} {}))", text.len()), None, true, Some("dat_Str".to_string()));
+        let full_fid = self.intern_fact(format!("(= {c} (mk_Str {data} {}))", text.len()), None, true, vec!["dat_Str".to_string()]);
         self.str_lits.insert(text.to_string(), (c.clone(), cid));
         self.str_lit_facts.push((cid, len_fid, full_fid));
         c
@@ -757,7 +971,7 @@ impl<'a> Gen<'a> {
                                 // in linear integer arithmetic; the fallback pass always asserts all facts.
                                 let (c, cid) = self.fresh_const_with_id("scat", &TypeRef::Str);
                                 let def_id =
-                                    self.intern_fact(format!("(= {c} (str_cat {ta} {tb}))"), Some(cid), false, Some("dat_Str".to_string()));
+                                    self.intern_fact(format!("(= {c} (str_cat {ta} {tb}))"), Some(cid), false, vec!["dat_Str".to_string()]);
                                 assume.push(def_id);
                                 self.push_def(assume, cid, format!("(= (ln_Str {c}) (+ (ln_Str {ta}) (ln_Str {tb})))"));
                                 // A result longer than memory cannot exist: the runtime aborts
@@ -816,12 +1030,13 @@ impl<'a> Gen<'a> {
             ExprKind::Quant(q, v, lo, hi, body) => {
                 let tlo = self.eval(lo, env, assume, true).0;
                 let thi = self.eval(hi, env, assume, true).0;
-                let qid = self.next_id(false);
-                let qv = format!("{v}@{qid}");
+                let qv = format!("q${}", self.qdepth);
+                self.qdepth += 1;
                 let mut env2 = env.clone();
                 env2.insert(v.clone(), (qv.clone(), TypeRef::Int));
                 let mut scratch = Vec::new();
                 let tb = self.eval(body, &env2, &mut scratch, true).0;
+                self.qdepth -= 1;
                 // facts produced inside the body (e.g. from modular calls) are scoped to it
                 let tb = if scratch.is_empty() {
                     tb
@@ -942,10 +1157,10 @@ impl<'a> Gen<'a> {
         let r = f(self, &mut inner);
         for fid in inner.drain(base..) {
             let fact_text = self.facts[fid as usize].text.clone();
-            let fa_dat = self.facts[fid as usize].forall_dat.clone();
+            let fa_sels = self.facts[fid as usize].forall_sels.clone();
             let is_tf = self.facts[fid as usize].is_type_fact;
             let imp = format!("(=> {g} {fact_text})");
-            let id = self.intern_fact(imp, None, is_tf, fa_dat);
+            let id = self.intern_fact(imp, None, is_tf, fa_sels);
             assume.push(id);
         }
         r
@@ -1798,10 +2013,7 @@ fn fn_weight(f: &FnDecl) -> usize {
     stmts_w(&f.body) + f.requires.len() + f.ensures.len()
 }
 
-/// Fast syntactic check for goals that are trivially valid without invoking Z3.
-/// Sound: only returns true when `assume |= goal` holds trivially.
-fn is_trivially_valid(g: &Gen, vc: &Vc) -> bool {
-    let goal = vc.goal.as_str();
+fn is_trivial_atom(goal: &str) -> bool {
     if goal == "true" || goal == "(>= 0 0)" || goal == "(<= 0 0)" {
         return true;
     }
@@ -1811,8 +2023,77 @@ fn is_trivially_valid(g: &Gen, vc: &Vc) -> bool {
             return true;
         }
     }
-    // `goal` literally appears among the assumptions
-    vc.assume.iter().any(|&fid| g.facts[fid as usize].text == goal)
+    false
+}
+
+/// Discharge trivially valid conjuncts of `vc.goal` using syntactic membership
+/// in `vc.assume` plus forward Modus Ponens over top-level `(=> A B)` facts.
+/// Sound: only drops conjuncts `g_i` with `vc.assume |= g_i`, so proving the
+/// remaining conjunction (or `None` when empty) implies `vc.assume |= vc.goal`.
+fn simplify_goal(g: &Gen, vc: &Vc) -> Option<String> {
+    let mut goal_parts = Vec::new();
+    split_top_and(&vc.goal, &mut goal_parts);
+    if goal_parts.iter().all(|p| is_trivial_atom(p)) {
+        return None;
+    }
+    let mut known: HashSet<&str> = HashSet::with_capacity(64);
+    let mut imps: Vec<(FactId, (u32, u32, u32, u32))> = Vec::new();
+    for &fid in &vc.assume {
+        let fact = &g.facts[fid as usize];
+        if fact.is_type_fact && !fact.forall_sels.is_empty() {
+            continue;
+        }
+        known.insert(fact.text.as_str());
+        if let Some(sp) = fact.imp {
+            imps.push((fid, sp));
+        }
+    }
+    // Quick check before Modus Ponens if all conjuncts are already directly known.
+    if !goal_parts.iter().all(|p| is_trivial_atom(p) || known.contains(p)) && !imps.is_empty() {
+        let mut fired = vec![false; imps.len()];
+        let mut changed = true;
+        let mut lhs_parts = Vec::new();
+        let mut rhs_parts = Vec::new();
+        while changed {
+            changed = false;
+            for (idx, &(fid, (a_s, a_e, b_s, b_e))) in imps.iter().enumerate() {
+                if fired[idx] {
+                    continue;
+                }
+                let text = g.facts[fid as usize].text.as_str();
+                let a = &text[a_s as usize..a_e as usize];
+                let ok = if known.contains(a) || is_trivial_atom(a) {
+                    true
+                } else {
+                    lhs_parts.clear();
+                    split_top_and(a, &mut lhs_parts);
+                    lhs_parts.iter().all(|p| is_trivial_atom(p) || known.contains(p))
+                };
+                if ok {
+                    fired[idx] = true;
+                    let b = &text[b_s as usize..b_e as usize];
+                    if known.insert(b) {
+                        changed = true;
+                    }
+                    rhs_parts.clear();
+                    split_top_and(b, &mut rhs_parts);
+                    for p in &rhs_parts {
+                        if known.insert(*p) {
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let rem: Vec<&str> = goal_parts.into_iter().filter(|p| !is_trivial_atom(p) && !known.contains(p)).collect();
+    if rem.is_empty() {
+        None
+    } else if rem.len() == 1 {
+        Some(rem[0].to_string())
+    } else {
+        Some(format!("(and {})", rem.join(" ")))
+    }
 }
 
 /// Cone-of-influence pruning for a single VC.
@@ -1823,11 +2104,15 @@ fn is_trivially_valid(g: &Gen, vc: &Vc) -> bool {
 /// logic, `UNSAT(pruned /\ !goal) => UNSAT(full /\ !goal)`.
 /// Any VC that does not return `unsat` under `pruned` is re-checked with the
 /// full unpruned assumptions.
-fn prune_vc(g: &Gen, vc: &Vc) -> (Vec<FactId>, Vec<u32>) {
-    let (goal_syms, goal_sels) = extract_syms_and_sels(&vc.goal, &g.is_const, true);
+fn prune_vc(g: &Gen, vc: &Vc, goal: &str) -> (Vec<FactId>, Vec<u32>) {
+    let (goal_syms, goal_sels, goal_dat_syms) = extract_syms_and_sels(goal, &g.is_const, true);
     let mut needed: Vec<bool> = vec![false; g.is_const.len()];
     for &id in &goal_syms {
         needed[id as usize] = true;
+    }
+    let mut dat_needed: Vec<bool> = vec![false; g.is_const.len()];
+    for &id in &goal_dat_syms {
+        dat_needed[id as usize] = true;
     }
     let mut needed_sels: HashSet<&str> = HashSet::new();
     for s in &goal_sels {
@@ -1836,6 +2121,7 @@ fn prune_vc(g: &Gen, vc: &Vc) -> (Vec<FactId>, Vec<u32>) {
 
     let n = vc.assume.len();
     let mut keep = vec![false; n];
+    let mut dat_prop_done = vec![false; n];
     let mut str_lit_len_kept = vec![false; g.str_lit_facts.len()];
     let mut str_lit_full_kept = vec![false; g.str_lit_facts.len()];
 
@@ -1863,18 +2149,37 @@ fn prune_vc(g: &Gen, vc: &Vc) -> (Vec<FactId>, Vec<u32>) {
     while changed {
         changed = false;
         for (idx, &fid) in vc.assume.iter().enumerate() {
-            if keep[idx] {
+            let fact = &g.facts[fid as usize];
+            if fact.is_type_fact && !fact.forall_sels.is_empty() {
+                // Quantified element type invariants never add new needed symbols;
+                // checked in a single pass after the fixpoint converges.
                 continue;
             }
-            let fact = &g.facts[fid as usize];
-            if let Some(dat) = &fact.forall_dat {
-                // Keep quantified element invariants (and `str_cat` lambda definitions) iff
-                // their `dat_*` selector is used and the relevant variable is needed.
+            if keep[idx] {
+                // Propagate `dat_needed` backwards across kept value definitions (`(= x@ID rhs)`)
+                // when `x@ID` later becomes `dat_needed`.
+                if !dat_prop_done[idx] {
+                    if let Some(lhs) = fact.def_lhs {
+                        if dat_needed[lhs as usize] && !fact.text.starts_with("(= (ln_") {
+                            dat_prop_done[idx] = true;
+                            for &id in &fact.syms {
+                                if !dat_needed[id as usize] {
+                                    dat_needed[id as usize] = true;
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            if !fact.forall_sels.is_empty() {
+                // Non-type-fact definitions gated on selectors (e.g. `str_cat`).
                 let var_needed = match fact.def_lhs {
                     Some(lhs) => needed[lhs as usize] || (constrained[lhs as usize] && fact.syms.iter().any(|&id| needed[id as usize])),
                     None => fact.syms.iter().any(|&id| needed[id as usize]),
                 };
-                if needed_sels.contains(dat.as_str()) && var_needed {
+                if var_needed && fact.forall_sels.iter().all(|s| needed_sels.contains(s.as_str())) {
                     keep[idx] = true;
                     if fact.def_lhs.is_some() {
                         for &id in &fact.syms {
@@ -1885,6 +2190,30 @@ fn prune_vc(g: &Gen, vc: &Vc) -> (Vec<FactId>, Vec<u32>) {
                         }
                     }
                 }
+            } else if fact.gated_forall {
+                // Keep non-type quantified facts with `dat_*` selectors iff ALL of
+                // their `dat_*` selectors are needed and a symbol is needed.
+                let dat_hit = fact.sels.iter().filter(|s| s.starts_with("dat_")).all(|s| needed_sels.contains(s.as_str()));
+                if dat_hit && (fact.syms.is_empty() || fact.syms.iter().any(|&id| needed[id as usize])) {
+                    keep[idx] = true;
+                    for &id in &fact.syms {
+                        if !needed[id as usize] {
+                            needed[id as usize] = true;
+                            changed = true;
+                        }
+                    }
+                    for &id in &fact.dat_syms {
+                        if !dat_needed[id as usize] {
+                            dat_needed[id as usize] = true;
+                            changed = true;
+                        }
+                    }
+                    for s in &fact.sels {
+                        if needed_sels.insert(s.as_str()) {
+                            changed = true;
+                        }
+                    }
+                }
             } else if let Some(lhs) = fact.def_lhs {
                 if needed[lhs as usize] || (constrained[lhs as usize] && fact.syms.iter().any(|&id| needed[id as usize])) {
                     keep[idx] = true;
@@ -1892,6 +2221,21 @@ fn prune_vc(g: &Gen, vc: &Vc) -> (Vec<FactId>, Vec<u32>) {
                         if !needed[id as usize] {
                             needed[id as usize] = true;
                             changed = true;
+                        }
+                    }
+                    for &id in &fact.dat_syms {
+                        if !dat_needed[id as usize] {
+                            dat_needed[id as usize] = true;
+                            changed = true;
+                        }
+                    }
+                    if dat_needed[lhs as usize] && !fact.text.starts_with("(= (ln_") {
+                        dat_prop_done[idx] = true;
+                        for &id in &fact.syms {
+                            if !dat_needed[id as usize] {
+                                dat_needed[id as usize] = true;
+                                changed = true;
+                            }
                         }
                     }
                     for s in &fact.sels {
@@ -1905,6 +2249,12 @@ fn prune_vc(g: &Gen, vc: &Vc) -> (Vec<FactId>, Vec<u32>) {
                 for &id in &fact.syms {
                     if !needed[id as usize] {
                         needed[id as usize] = true;
+                        changed = true;
+                    }
+                }
+                for &id in &fact.dat_syms {
+                    if !dat_needed[id as usize] {
+                        dat_needed[id as usize] = true;
                         changed = true;
                     }
                 }
@@ -1922,10 +2272,22 @@ fn prune_vc(g: &Gen, vc: &Vc) -> (Vec<FactId>, Vec<u32>) {
                     str_lit_len_kept[i] = true;
                     needed_sels.insert("ln_Str");
                 }
-                if !str_lit_full_kept[i] && needed_sels.contains("dat_Str") {
+                if !str_lit_full_kept[i] && dat_needed[cid as usize] {
                     str_lit_full_kept[i] = true;
                 }
             }
+        }
+    }
+
+    // Single pass for quantified element type invariants after fixpoint convergence.
+    for (idx, &fid) in vc.assume.iter().enumerate() {
+        let fact = &g.facts[fid as usize];
+        if fact.is_type_fact
+            && !fact.forall_sels.is_empty()
+            && fact.syms.iter().any(|&id| dat_needed[id as usize])
+            && fact.forall_sels.iter().all(|s| needed_sels.contains(s.as_str()))
+        {
+            keep[idx] = true;
         }
     }
 
@@ -2044,27 +2406,27 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
     let mut vc_status: Vec<Option<String>> = vec![None; n_vcs]; // Some("unsat") if proved
     let mut vc_vals: Vec<String> = vec![String::new(); n_vcs];
 
-    // Step 1: trivial syntactic discharge + COI pruning + deduplication.
-    let mut pruned_vcs: Vec<(usize, Vec<FactId>)> = Vec::new();
-    let mut dedup_map: HashMap<(Vec<FactId>, &str), usize> = HashMap::new();
+    // Step 1: trivial syntactic discharge + Modus Ponens goal reduction + COI pruning + dedup.
+    let mut pruned_vcs: Vec<(usize, Vec<FactId>, String)> = Vec::new();
+    let mut dedup_map: HashMap<(Vec<FactId>, String), usize> = HashMap::new();
     let mut dup_of: Vec<Option<usize>> = vec![None; n_vcs];
     let mut all_used_ids: HashSet<u32> = HashSet::new();
 
     for (i, vc) in g.vcs.iter().enumerate() {
-        if is_trivially_valid(&g, vc) {
+        let Some(goal) = simplify_goal(&g, vc) else {
             vc_status[i] = Some("unsat".to_string());
             continue;
-        }
-        let (pruned, used_ids) = prune_vc(&g, vc);
-        if let Some(&orig) = dedup_map.get(&(pruned.clone(), vc.goal.as_str())) {
+        };
+        let (pruned, used_ids) = prune_vc(&g, vc, &goal);
+        if let Some(&orig) = dedup_map.get(&(pruned.clone(), goal.clone())) {
             dup_of[i] = Some(orig);
             continue;
         }
         for id in used_ids {
             all_used_ids.insert(id);
         }
-        dedup_map.insert((pruned.clone(), vc.goal.as_str()), i);
-        pruned_vcs.push((i, pruned));
+        dedup_map.insert((pruned.clone(), goal.clone()), i);
+        pruned_vcs.push((i, pruned, goal));
     }
 
     let t1 = std::time::Instant::now();
@@ -2084,8 +2446,8 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
         let mut need_str_prelude = false;
         let mut scan_texts: Vec<&str> = Vec::new();
         let mut seen_facts: HashSet<FactId> = HashSet::new();
-        for &(i, ref facts) in &pruned_vcs {
-            let goal = g.vcs[i].goal.as_str();
+        for (_, facts, goal) in &pruned_vcs {
+            let goal = goal.as_str();
             scan_texts.push(goal);
             if goal.contains("tdiv") || goal.contains("tmod") {
                 need_prelude = true;
@@ -2123,8 +2485,6 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
 
         // Emit VCs in chunks (keeps pipe buffers bounded with zero deadlock risk)
         // while keeping the incremental push/pop stack alive across chunks.
-        let mut stack: Vec<Vec<FactId>> = Vec::new();
-        let mut flat: Vec<FactId> = Vec::new();
         let mut chunk = hdr;
         let mut in_chunk = 0usize;
         let mut batch_idx = 0usize;
@@ -2169,53 +2529,96 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
 
         if pruned_vcs.len() == 1 {
             // Single VC: avoid `(push 1)`/`(pop 1)` so Z3 uses its full non-incremental solver.
-            let (i, ref facts) = pruned_vcs[0];
+            let (i, ref facts, ref goal) = pruned_vcs[0];
             for &fid in facts {
                 chunk.push_str("(assert ");
                 chunk.push_str(&g.facts[fid as usize].text);
                 chunk.push_str(")\n");
             }
             chunk.push_str("(assert (not ");
-            chunk.push_str(&g.vcs[i].goal);
+            chunk.push_str(goal);
             chunk.push_str("))\n");
             let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)");
             flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
         } else {
-            for &(i, ref facts) in &pruned_vcs {
-                let mut lcp = 0usize;
-                while lcp < flat.len() && lcp < facts.len() && flat[lcp] == facts[lcp] {
-                    lcp += 1;
+            // Order each VC's facts by descending frequency across VCs so shared
+            // assumptions float to the root of the incremental push/pop trie and
+            // are asserted once instead of once per branch.
+            let mut freq: Vec<u32> = vec![0; g.facts.len()];
+            for (_, facts, _) in &pruned_vcs {
+                for &fid in facts {
+                    freq[fid as usize] += 1;
                 }
-                while flat.len() > lcp {
-                    let fr = stack.pop().unwrap();
-                    flat.truncate(flat.len() - fr.len());
+            }
+            for (_, facts, _) in &mut pruned_vcs {
+                facts.sort_unstable_by(|&a, &b| freq[b as usize].cmp(&freq[a as usize]).then_with(|| a.cmp(&b)));
+            }
+            pruned_vcs.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+
+            #[allow(clippy::too_many_arguments)]
+            fn emit_trie(
+                g: &Gen,
+                slice: &[(usize, Vec<FactId>, String)],
+                depth: usize,
+                is_root: bool,
+                chunk: &mut String,
+                in_chunk: &mut usize,
+                flush: &mut dyn FnMut(&mut String) -> Result<(), Diag>,
+            ) -> Result<(), Diag> {
+                if slice.is_empty() {
+                    return Ok(());
+                }
+                let first = &slice[0].1;
+                let last = &slice[slice.len() - 1].1;
+                let mut common = depth;
+                while common < first.len() && common < last.len() && first[common] == last[common] {
+                    common += 1;
+                }
+                let pushed = !is_root && common > depth;
+                if pushed {
+                    chunk.push_str("(push 1)\n");
+                }
+                for &fid in &first[depth..common] {
+                    chunk.push_str("(assert ");
+                    chunk.push_str(&g.facts[fid as usize].text);
+                    chunk.push_str(")\n");
+                }
+                let mut pos = 0usize;
+                while pos < slice.len() && slice[pos].1.len() == common {
+                    let i = slice[pos].0;
+                    chunk.push_str("(push 1)\n(assert (not ");
+                    chunk.push_str(&slice[pos].2);
+                    chunk.push_str("))\n");
+                    let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)\n(pop 1)");
+                    *in_chunk += 1;
+                    if *in_chunk >= 64 {
+                        flush(chunk)?;
+                        *in_chunk = 0;
+                    }
+                    pos += 1;
+                }
+                while pos < slice.len() {
+                    let key = slice[pos].1[common];
+                    let mut end = pos + 1;
+                    while end < slice.len() && slice[end].1[common] == key {
+                        end += 1;
+                    }
+                    emit_trie(g, &slice[pos..end], common, false, chunk, in_chunk, flush)?;
+                    pos = end;
+                }
+                if pushed {
                     chunk.push_str("(pop 1)\n");
                 }
-                if flat.len() < facts.len() {
-                    let new_fr = facts[flat.len()..].to_vec();
-                    chunk.push_str("(push 1)\n");
-                    for &fid in &new_fr {
-                        chunk.push_str("(assert ");
-                        chunk.push_str(&g.facts[fid as usize].text);
-                        chunk.push_str(")\n");
-                    }
-                    flat.extend_from_slice(&new_fr);
-                    stack.push(new_fr);
-                }
-                chunk.push_str("(push 1)\n(assert (not ");
-                chunk.push_str(&g.vcs[i].goal);
-                chunk.push_str("))\n");
-                let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)\n(pop 1)");
-                in_chunk += 1;
-                if in_chunk >= 64 {
-                    flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
-                    in_chunk = 0;
-                }
+                Ok(())
             }
-            for _ in 0..stack.len() {
-                chunk.push_str("(pop 1)\n");
+
+            {
+                let mut flush = |c: &mut String| flush_chunk(worker, c, &mut batch_idx, &mut vc_status, &mut total_script_bytes);
+                emit_trie(&g, &pruned_vcs, 0, true, &mut chunk, &mut in_chunk, &mut flush)?;
             }
-            flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
+            if in_chunk > 0 {
+                flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
+            }
         }
     }
 

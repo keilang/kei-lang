@@ -55,6 +55,8 @@ pub struct Cg {
     no_hoist: Int,
     // the unit whose nodes are being emitted
     cur: Int,
+    // array variables hoisted to unique (rc == 1) for an enclosing while loop
+    unique_vars: [Str],
 }
 
 // An emitted expression: C source and Kei type.
@@ -814,7 +816,7 @@ fn borrow(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
 {
     let r = expr(&g, k, inspec, fuel)
     let n = nd(g, k)
-    if g.no_hoist > 0 || is_place(n) || !has_rc(g.prog, r.t) || n.kind == "var" || n.kind == "inout" {
+    if g.no_hoist > 0 || is_place(n) || !has_rc(g.prog, r.t) || n.kind == "var" || n.kind == "inout" || n.kind == "str" {
         return r
     }
     let name = fresh(&g, "k_t")
@@ -1549,6 +1551,30 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     return
 }
 
+fn emit_str_append(inout g: Cg, ind: Int, place: Str, k: Int, ln: Int, f: Int)
+    requires f >= 0
+{
+    let n = nd(g, k)
+    if n.kind == "str" {
+        if len(n.text) > 0 {
+            emit(&g, ind, "kei_str_append_bytes(&" + place + ", " + c_str(n.text) + ", " + to_str(len(n.text)) + ", " + to_str(ln) + ");")
+        }
+        return
+    }
+    if n.kind == "call" && n.text == "to_str" && len(n.kids) == 1 {
+        let v = borrow(&g, kid(n, 0), false, f)
+        emit(&g, ind, "kei_str_append_int(&" + place + ", " + v.c + ", " + to_str(ln) + ");")
+        return
+    }
+    if n.kind == "call" && n.text == "from_byte" && len(n.kids) == 1 {
+        let v = borrow(&g, kid(n, 0), false, f)
+        emit(&g, ind, "kei_str_append_byte(&" + place + ", " + v.c + ", " + to_str(n.line) + ");")
+        return
+    }
+    let v = borrow(&g, k, false, f)
+    emit(&g, ind, "kei_str_append(&" + place + ", " + v.c + ", " + to_str(ln) + ");")
+}
+
 fn stmt_assign(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
 {
@@ -1572,8 +1598,7 @@ fn stmt_assign(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
             invariant 0 <= i
             decreases len(ops) - i
         {
-            let v = borrow(&g, ops[i], false, f)
-            emit(&g, ind, "kei_str_append(&v_" + name + ", " + v.c + ", " + to_str(ln) + ");")
+            emit_str_append(&g, ind, "v_" + name, ops[i], ln, f)
             i = i + 1
         }
         type_checks(&g, ind, t, "v_" + name, "`" + name + "` satisfies its type", ln)
@@ -1613,7 +1638,9 @@ fn stmt_assign_index(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     if has_rc(g.prog, e) {
         se = "kse_" + tid(g.prog, e)
     }
-    line(&g, deeper(ind, 1), "v_" + name + " = kei_unique(v_" + name + ", " + se + ", " + to_str(ln) + ");")
+    if !is_unique_var(g, name) {
+        line(&g, deeper(ind, 1), "v_" + name + " = kei_unique(v_" + name + ", " + se + ", " + to_str(ln) + ");")
+    }
     let place = elem_ptr(g.prog, "v_" + name, ti, e, ln, g.checked)
     let r = release(g.prog, place, e)
     if r != "" {
@@ -1648,8 +1675,7 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
             invariant 0 <= i
             decreases len(ops) - i
         {
-            let v = borrow(&g, ops[i], false, f)
-            emit(&g, ind, "kei_str_append(&" + place + ", " + v.c + ", " + to_str(ln) + ");")
+            emit_str_append(&g, ind, place, ops[i], ln, f)
             i = i + 1
         }
         type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
@@ -1762,6 +1788,135 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     return
 }
 
+struct Hoist { names: [Str], lines: [Int] }
+
+fn is_unique_var(g: Cg, name: Str) -> Bool {
+    var i = 0
+    while i < len(g.unique_vars)
+        invariant 0 <= i
+        decreases len(g.unique_vars) - i
+    {
+        if g.unique_vars[i] == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_str(xs: [Str], s: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == s {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn collect_assign_idx(g: Cg, k: Int, inout out: Hoist, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 {
+        return
+    }
+    let n = nd(g, k)
+    if n.kind == "assign-index" {
+        if !has_str(out.names, n.text) {
+            out.names = push(out.names, n.text)
+            out.lines = push(out.lines, n.line)
+        }
+        return
+    }
+    if n.kind == "block" {
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i
+            decreases len(n.kids) - i
+        {
+            collect_assign_idx(g, n.kids[i], &out, fuel - 1)
+            i = i + 1
+        }
+        return
+    }
+    if n.kind == "if" {
+        collect_assign_idx(g, kid(n, 1), &out, fuel - 1)
+        collect_assign_idx(g, kid(n, 2), &out, fuel - 1)
+        return
+    }
+    if n.kind == "smatch" {
+        var i = 1
+        while i < len(n.kids)
+            invariant 1 <= i
+            decreases len(n.kids) - i
+        {
+            collect_assign_idx(g, kid(nd(g, n.kids[i]), 1), &out, fuel - 1)
+            i = i + 1
+        }
+        return
+    }
+    if n.kind == "while" {
+        collect_assign_idx(g, kid(n, 3), &out, fuel - 1)
+        return
+    }
+}
+
+fn node_unique_safe(g: Cg, k: Int, name: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 {
+        return true
+    }
+    let n = nd(g, k)
+    if n.kind == "call" && n.text == "len" && len(n.kids) == 1 {
+        let a = nd(g, kid(n, 0))
+        if a.kind == "var" && a.text == name {
+            return true
+        }
+    }
+    if n.kind == "index" {
+        let a = nd(g, kid(n, 0))
+        if a.kind == "var" && a.text == name {
+            return node_unique_safe(g, kid(n, 1), name, fuel - 1)
+        }
+    }
+    if (n.kind == "var" || n.kind == "let" || n.kind == "assign" || n.kind == "assign-field" || n.kind == "inout" || n.kind == "bind" || n.kind == "forall" || n.kind == "exists") && n.text == name {
+        return false
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if !node_unique_safe(g, n.kids[i], name, fuel - 1) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn trunc_unique(inout g: Cg, n: Int)
+    requires n >= 0
+{
+    var out = array(0, "")
+    var i = 0
+    while i < n && i < len(g.unique_vars)
+        invariant 0 <= i
+        decreases n - i
+    {
+        out = push(out, g.unique_vars[i])
+        i = i + 1
+    }
+    g.unique_vars = out
+}
+
 fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
     decreases f * 4 + 3
@@ -1769,6 +1924,33 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let ln = s.line
     let x = kid(s, 0)
     let name = s.text
+    let ufuel = small(len(cur_p(g).nodes)) + 1
+    var cands = Hoist { names: array(0, ""), lines: array(0, 0) }
+    collect_assign_idx(g, kid(s, 3), &cands, ufuel)
+    let prev_u = len(g.unique_vars)
+    var ci = 0
+    while ci < len(cands.names) && ci < len(cands.lines)
+        invariant 0 <= ci
+        decreases len(cands.names) - ci
+    {
+        let cn = cands.names[ci]
+        let cl = cands.lines[ci]
+        if !is_unique_var(g, cn) && in_scope(g, cn) {
+            let b = base(g.prog, lookup(g, cn))
+            if is_array(b) {
+                if node_unique_safe(g, x, cn, ufuel) && node_unique_safe(g, kid(s, 1), cn, ufuel) && node_unique_safe(g, kid(s, 2), cn, ufuel) && node_unique_safe(g, kid(s, 3), cn, ufuel) {
+                    let el = elem(b)
+                    var se = "0"
+                    if has_rc(g.prog, el) {
+                        se = "kse_" + tid(g.prog, el)
+                    }
+                    line(&g, ind, "v_" + cn + " = kei_unique(v_" + cn + ", " + se + ", " + to_str(cl) + ");")
+                    g.unique_vars = push(g.unique_vars, cn)
+                }
+            }
+        }
+        ci = ci + 1
+    }
     line(&g, ind, "for (;;) {")
     if g.checked {
         let invs = nd(g, kid(s, 1))
@@ -1791,6 +1973,7 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     line(&g, deeper(ind, 1), "if (!" + kc + ") break;")
     stmts(&g, fi, kid(s, 3), deeper(ind, 1), f)
     line(&g, ind, "}")
+    trunc_unique(&g, prev_u)
     return
 }
 
@@ -2356,7 +2539,7 @@ fn type_decls(inout g: Cg) {
     {
         let n = order[a]
         if has_rc(g.prog, n) {
-            g.out = g.out + "static k_" + n + " ks_" + n + "(k_" + n + " v); static void kse_" + n + "(void *p); static void kr_" + n + "(k_" + n
+            g.out = g.out + "static KEI_NOINLINE k_" + n + " ks_" + n + "(k_" + n + " v); static void kse_" + n + "(void *p); static KEI_NOINLINE void kr_" + n + "(k_" + n
                 + " v); static void kre_" + n + "(void *p);\n"
         }
         a = a + 1
@@ -2375,7 +2558,7 @@ fn type_decls(inout g: Cg) {
 }
 
 fn rc_helpers(g: Prog, n: Str) -> Str {
-    var s = "static k_" + n + " ks_" + n + "(k_" + n + " v) { "
+    var s = "static KEI_NOINLINE k_" + n + " ks_" + n + "(k_" + n + " v) { "
     let si = find_struct(g, n)
     let ei = find_enum(g, n)
     if si >= 0 {
@@ -2414,7 +2597,7 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
     }
     s = s + "return v; }\n"
     s = s + "static void kse_" + n + "(void *p) { *(k_" + n + " *)p = ks_" + n + "(*(k_" + n + " *)p); }\n"
-    s = s + "static void kr_" + n + "(k_" + n + " v) { "
+    s = s + "static KEI_NOINLINE void kr_" + n + "(k_" + n + " v) { "
     if si >= 0 {
         let fs = g.structs[si].fields
         var j = 0
@@ -2537,7 +2720,7 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
 // C source for a linked program; `checked` selects run-time checks.
 pub fn generate(units: [load.Unit], checked: Bool) -> Str {
     let prog = program_of(units)
-    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, cur: 0 }
+    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, cur: 0, unique_vars: array(0, "") }
     g.out = genrt.runtime() + "\n"
     type_decls(&g)
     var e = 0
