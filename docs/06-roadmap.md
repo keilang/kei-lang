@@ -19,6 +19,17 @@ README の M0〜M5 は v0.1 までの大きな段階です。この文書はそ�
 5. **使いやすい**: `kei fmt`・`kei lsp`・`kei doc`、Elm/rustc 級の診断、単一バイナリのインストール（Z3 同梱）。
 6. **AI ネイティブ**: `kei mcp` でエージェントが check/verify/test/fix を直接呼べ、反例は具体テストとして返る。仕様を凍結したまま実装だけを AI に任せるワークフローがあり、その成功率をベンチで計測し続けている。
 
+### 設計の軸: AI が扱いやすく、事故が起こりにくいこと（Kuni、2026-12-12）
+
+迷ったときは次の順で判断します。
+
+1. **曖昧さがない**: 1 つのことを書く方法は 1 つ。暗黙の変換・オーバーロード・マクロを入れない。文法は LL(1) 相当に保ち、`kei fmt` の出力が唯一の正しい形。
+2. **既定が安全**: 証明できなければビルドしない。逃げ道（`assume`・`--allow-tested`・`--no-verify`・タイムアウトの延長）は明示しないと使えず、使った事実は `kei cert` に必ず残る。
+3. **改ざんに気づける**: 仕様（契約・型・エフェクト）の変更、逃げ道の追加、保証レベルの低下は差分として機械的に検出し、人間のレビューに回す（V10・X5）。
+4. **機械可読**: すべての出力は JSON と安定コードを持ち、修正案はパッチとして返す。
+5. **空虚な成功を疑う**: 「証明できた」「違反なし」は、変異を入れたら落ちるか・前提が充足可能か・状態が到達可能かで裏を取る（V3・V7）。
+6. **重さで実行タイミングを分ける**: 保存時（増分検証）→ コミット前（変更関数の検証と PBT）→ PR 必須ゲート（全検証・安定性）→ 夜間（変異テスト・ファズ・長いモデル検査）。
+
 ## 2. リサーチの要点（2026-12 時点）と設計への反映
 
 既存調査は [01-research.md](01-research.md)。その後の動向で、ロードマップに効くものは次のとおりです。
@@ -33,6 +44,7 @@ README の M0〜M5 は v0.1 までの大きな段階です。この文書はそ�
 | Zig 0.16 `std.Io` | I/O をインターフェース化。`async`（並行してもよい）と `concurrent`（並行必須）を区別し、Future の `cancel` は冪等で defer 前提。Group で寿命を共有。実装は Threaded が完成、Evented/io_uring は実験段階 | **C1** はスレッドプール版から始め、`spawn`（並行してよい）と必須並行を型で区別。キャンセルは冪等・スコープ脱出時に自動 |
 | Go 1.26/1.27 | ジェネリックメソッド、`encoding/json/v2`（不正 UTF-8・重複キーを既定で拒否）、`uuid`、goroutine リークプロファイル、`testing/synctest` | std の目標水準。JSON は「既定で厳格」を採用（**S3**）。並行のリーク検出は構造化並行で構文的に不要にする |
 | Mojo 1.0 / Gleam | 実用言語の 1.0 は LSP・フォーマッタ・パッケージ公開体験を伴って出ている | DX 系統（D）を言語機能と並行して進める |
+| 仕様検証と実装検証の二層（j5ik2o, Zenn） | AI は確率的な生成器なので、仕様を機械検証する層（Quint のシミュレータ・Apalache・TLC・Lean）と実装を検証する層（Aeneas による Lean 証明、Quint トレースを実装に流す MBT、PBT、変異テスト）を重ねて、正しい実装へ決定論的に収束させる。「違反なし」が空虚でないことを変異仕様・action の到達可能性で確かめ、`sorry`・証明回避・タイムアウト緩和を CI でゼロに保つ。重さに応じて保存時・PR・夜間に分ける | Kei は仕様と実装が同じソースにあるので、二層を 1 つのツールチェインで回せる。**V7** に到達可能性と変異仕様を、**V10** に逃げ道ゼロの CI ゲートを、**X7** に受け入れ例（Given-When-Then 相当）の `example` 宣言を入れる。ケイパビリティにより「純粋なコア／I/O の殻」の分離は言語が強制する |
 | 検証済み暗号 | F\*/Low\* 由来の HACL\* が検証済み C として Firefox/Linux で稼働。耐量子暗号も libcrux の ML-KEM が形式検証済みで C へ抽出されている。Go 1.27 は `crypto/mldsa`（FIPS 204）を std に入れ、TLS でも ML-DSA に対応 | **S5** 暗号は自作せず HACL\* 系の検証済み C を `extern` で取り込み、信頼基盤に明記。**S6** で耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド鍵交換を std に入れる |
 
 出典は §9。
@@ -66,7 +78,7 @@ README の M0〜M5 は v0.1 までの大きな段階です。この文書はそ�
 | L1 | ジェネリクス（関数・構造体・列挙型） | L | R1 | v0.2 | ⬜ |
 | L2 | `Option`/`Result` と `?` | L | L1 | v0.2 | ⬜ |
 | S1 | std/strings・std/bytes・std/fmt・std/strconv | S | L2 | v0.2 | ⬜ |
-| N1 | std/net・std/http（PR #2） | S | — | v0.2 | 🚧 |
+| N1 | std/net・std/http（PR #2） | S | — | v0.2 | ✅ |
 | V1 | 証明の安定性測定 | V | — | v0.3 | ⬜ |
 | V3 | 仕様品質チェック | V | — | v0.3 | ⬜ |
 | X2 | 反例 → 回帰テスト | X | — | v0.3 | ⬜ |
@@ -94,8 +106,10 @@ README の M0〜M5 は v0.1 までの大きな段階です。この文書はそ�
 | X4 | Kei 版 vericoding ベンチ | X | X1, X2 | v0.5 | ⬜ |
 | X5 | 仕様凍結ワークフロー | X | X4, V3 | v0.5 | ⬜ |
 | X6 | 不変条件・補題の候補提示 | X | X2, V5 | v0.5 | ⬜ |
+| X7 | `example` 宣言（受け入れ例） | X | L2 | v0.3 | ⬜ |
 | V6 | Lean 4 エクスポート | V | V5 | v0.5 | ⬜ |
 | V9 | extern の契約テスト必須化 | V | X2 | v0.5 | ⬜ |
+| V10 | 逃げ道ゼロの CI ゲートと保証レベルの差分検出 | V | — | v0.2 | ⬜ |
 | R2 | 検証器の Kei 移植（Rust 不要の単一バイナリ） | R | R1, L3, L4 | v0.6 | ⬜ |
 | R3 | コンパイラのファズと差分テスト | R | — | v0.6 | ⬜ |
 | P3 | 生成 C の最適化（アンボクシング・インライン・境界検査除去の拡大） | P | P2 | v0.6 | ⬜ |
@@ -228,7 +242,7 @@ graph LR
 
 **V7 `protocol` と有界モデル検査**
 - 内容: [02-concept.md §2.6](02-concept.md) の `protocol`。`kei check-protocol` で明示状態探索（有界）。不変条件違反は反例トレース（action の列）で返す。
-- 完了条件: 2 相コミットと、わざとバグを入れた版を例題として置き、前者は深さ 10 まで違反なし、後者は最短の反例トレースを出す。
+- 完了条件: 2 相コミットと、わざとバグを入れた版を例題として置き、前者は深さ 10 まで違反なし、後者は最短の反例トレースを出す。すべての action が到達可能であること（空虚な成功でないこと）を報告し、不変条件を 1 つずつ壊した変異仕様がすべて検出される。
 
 **V8 `actor implements` と状態付き PBT**
 - 内容: actor のハンドラがプロトコルの action の精緻化であることを契約として証明し、さらに action 列をランダム生成して実装に流す状態付き PBT。
@@ -237,6 +251,10 @@ graph LR
 **V9 extern の契約テスト必須化**
 - 内容: `extern fn` に `ensures` を書いた場合、それを PBT で必ず検査する（信頼基盤を「信じる」から「テストで裏付ける」へ）。
 - 完了条件: std の全 `extern` に契約と PBT があり、`kei cert` の `trusted_externs` に `tested(n, seed)` が載る。
+
+**V10 逃げ道ゼロの CI ゲートと保証レベルの差分検出**
+- 内容: `kei verify --strict` は `assume`・`--allow-tested`・`--no-verify`・既定より長いタイムアウト・`trusted` 指定を 1 つでも含むと失敗する。`kei cert --diff <base>` は 2 つの証明書を比べ、保証レベルの低下（proved → tested など）、逃げ道の追加、契約の変更を JSON で列挙する。リポジトリの CI に両方を入れる。
+- 完了条件: `tests/escape/` に逃げ道を 1 つずつ入れた例を置き、`--strict` がすべて検出する。main と PR の証明書の差分が CI のログに出て、保証レベルが下がる PR は失敗する。
 
 ### C 並行
 
@@ -260,7 +278,7 @@ graph LR
 
 方針: Kei で書けるものは Kei で書いて証明する。OS 境界だけを `extern` にし、信頼基盤に列挙する。API は Go の同名パッケージを参考に、`Result` で返す。
 
-**N1 std/net・std/http（PR #2）** 🚧
+**N1 std/net・std/http（PR #2）** ✅
 - 完了条件: PR #2 のマージ（証明付き HTTP/1.1 パーサ、イベントループ + プリフォーク、tests/net.rs）。
 
 **S1 std/strings・std/bytes・std/fmt・std/strconv**
@@ -334,6 +352,10 @@ graph LR
 - 内容: PBT の実行トレースから不変条件の候補を推論（Daikon 型）し、Z3 で確かめてから提示する。証明が通らないとき、診断に候補を添える。
 - 完了条件: ループ不変条件を外した examples/ の 10 関数のうち 7 つ以上で、正しい候補が提示される。
 
+**X7 `example` 宣言（受け入れ例）**
+- 内容: `example withdraw_rejects_overdraft { given ... when ... then ... }` のように、要求の具体例を契約の隣に書く。`kei verify` は例が契約と矛盾しないこと（例が `requires` を満たし、`ensures` から結果が導けること）を証明し、`kei test` は例を実行する。例は「仕様が要求を表しているか」を人間が読んで確かめる入口になる。
+- 完了条件: examples/bank.kei に例を 5 つ書き、契約と矛盾する例はエラー（反例付き）になる。`kei cert` に関数ごとの例の数が出る。
+
 ### P 性能（Gemini Neon 担当を想定）
 
 **P1 ベンチスイートと回帰 CI**
@@ -388,5 +410,6 @@ graph LR
 - Mojo 1.0.0: https://mojolang.org/releases/v1.0.0/
 - Gleam ロードマップ: https://gleam.run/roadmap
 - Verus: https://verus-lang.github.io/verus/guide/toc.html
+- j5ik2o「AI エージェント時代の仕様検証と実装検証」（Zenn）: https://zenn.dev/j5ik2o/articles/42b724a8f7b533
 - libcrux ML-KEM の検証: https://cryspen.com/post/ml-kem-verification/
 - 形式検証の強みと限界（Cryspen）: https://cryspen.com/post/strengths-and-limitations/
