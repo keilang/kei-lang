@@ -405,6 +405,293 @@ static kei_arr *kei_getenv(kei_arr *name) {
     if (!e) return kei_str_lit("", 0);
     return kei_str_lit(e, (int64_t)strlen(e));
 }
+/* ---- std/net: TCP sockets, a readiness poller (epoll / kqueue), clocks and
+   worker processes. A handle is (generation << 32) | fd: a handle used after
+   its socket was closed (even if the fd number was reused) is rejected. */
+#ifndef _WIN32
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <time.h>
+#ifdef __linux__
+#include <sys/epoll.h>
+#else
+#include <sys/event.h>
+#endif
+static uint32_t *kei_net_gen = 0;
+static int kei_net_ngen = 0;
+static int kei_net_q = -1;
+static int64_t kei_net_status = 0;
+static volatile sig_atomic_t kei_net_stop = 0;
+static void kei_net_on_stop(int s) { (void)s; kei_net_stop = 1; }
+static int64_t kei_net_handle(int fd) {
+    if (fd >= kei_net_ngen) {
+        int n = kei_net_ngen ? kei_net_ngen : 1024;
+        while (n <= fd) n *= 2;
+        uint32_t *g = (uint32_t *)realloc(kei_net_gen, (size_t)n * sizeof(uint32_t));
+        if (!g) { fputs("kei: out of memory\n", stderr); exit(102); }
+        memset(g + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(uint32_t));
+        kei_net_gen = g; kei_net_ngen = n;
+    }
+    kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
+    if (!kei_net_gen[fd]) kei_net_gen[fd] = 1;
+    return ((int64_t)kei_net_gen[fd] << 32) | fd;
+}
+static int kei_net_fd(int64_t h) {
+    if (h < 0) return -1;
+    int fd = (int)(h & 0xffffffff);
+    if (fd >= kei_net_ngen || (int64_t)kei_net_gen[fd] != (h >> 32)) return -1;
+    return fd;
+}
+static void kei_net_init(void) {
+    static int done = 0;
+    if (done) return;
+    done = 1;
+    signal(SIGPIPE, SIG_IGN);
+}
+static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bool reuseport) {
+    kei_net_init();
+    char *h = kei_cstr(host), ps[16];
+    snprintf(ps, sizeof ps, "%d", (int)port);
+    struct addrinfo hints, *res = 0;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM; hints.ai_flags = AI_PASSIVE;
+    int rc = getaddrinfo(h[0] ? h : NULL, ps, &hints, &res);
+    free(h);
+    if (rc != 0) return -EINVAL;
+    int fd = -1, err = EADDRNOTAVAIL;
+    for (struct addrinfo *a = res; a; a = a->ai_next) {
+        fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (fd < 0) { err = errno; continue; }
+        int one = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#ifdef SO_REUSEPORT
+        if (reuseport) setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one);
+#endif
+        if (bind(fd, a->ai_addr, a->ai_addrlen) == 0 && listen(fd, (int)backlog) == 0) break;
+        err = errno; close(fd); fd = -1;
+    }
+    freeaddrinfo(res);
+    if (fd < 0) return -(int64_t)err;
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    return kei_net_handle(fd);
+}
+/* A new connection, -1 if none is waiting, or another negative errno. */
+static int64_t kei_x_sys_accept(int64_t l) {
+    int lfd = kei_net_fd(l);
+    if (lfd < 0) return -EBADF;
+    for (;;) {
+        int fd = accept(lfd, NULL, NULL);
+        if (fd < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNABORTED) return -1;
+            return -(int64_t)errno;
+        }
+        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+        fcntl(fd, F_SETFD, FD_CLOEXEC);
+        int one = 1;
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+#ifdef SO_NOSIGPIPE
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+        return kei_net_handle(fd);
+    }
+}
+/* Up to max bytes; when the result is empty, sys_status says why:
+   1 = nothing to read yet, 2 = end of stream, 3 = error. */
+static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
+    static unsigned char buf[65536];
+    int fd = kei_net_fd(h);
+    if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
+    if (max > (int64_t)sizeof buf) max = (int64_t)sizeof buf;
+    if (max < 1) max = 1;
+    for (;;) {
+        ssize_t n = recv(fd, buf, (size_t)max, 0);
+        if (n > 0) { kei_net_status = 0; return kei_str_lit((const char *)buf, (int64_t)n); }
+        if (n == 0) { kei_net_status = 2; return kei_str_lit("", 0); }
+        if (errno == EINTR) continue;
+        kei_net_status = (errno == EAGAIN || errno == EWOULDBLOCK) ? 1 : 3;
+        return kei_str_lit("", 0);
+    }
+}
+static int64_t kei_x_sys_status(void) { return kei_net_status; }
+/* Writes data[from..]; the number of bytes written, -1 if none could be
+   written yet, -2 on error. */
+static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
+    int fd = kei_net_fd(h);
+    if (fd < 0 || from < 0 || from > data->len) return -2;
+    if (from == data->len) return 0;
+#ifdef MSG_NOSIGNAL
+    int flags = MSG_NOSIGNAL;
+#else
+    int flags = 0;
+#endif
+    for (;;) {
+        ssize_t n = send(fd, data->data + from, (size_t)(data->len - from), flags);
+        if (n >= 0) return (int64_t)n;
+        if (errno == EINTR) continue;
+        return (errno == EAGAIN || errno == EWOULDBLOCK) ? -1 : -2;
+    }
+}
+static void kei_x_sys_close(int64_t h) {
+    int fd = kei_net_fd(h);
+    if (fd < 0) return;
+    kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
+    close(fd);
+}
+static bool kei_net_queue(void) {
+    if (kei_net_q >= 0) return true;
+#ifdef __linux__
+    kei_net_q = epoll_create1(EPOLL_CLOEXEC);
+#else
+    kei_net_q = kqueue();
+#endif
+    return kei_net_q >= 0;
+}
+/* Sets which readiness of h the poller reports (both false: none). */
+static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) {
+    int fd = kei_net_fd(h);
+    if (fd < 0 || !kei_net_queue()) return false;
+#ifdef __linux__
+    struct epoll_event ev;
+    memset(&ev, 0, sizeof ev);
+    ev.events = (rd ? EPOLLIN | EPOLLRDHUP : 0) | (wr ? EPOLLOUT : 0);
+    ev.data.u64 = (uint64_t)h;
+    if (!rd && !wr) return epoll_ctl(kei_net_q, EPOLL_CTL_DEL, fd, &ev) == 0 || errno == ENOENT;
+    if (epoll_ctl(kei_net_q, EPOLL_CTL_MOD, fd, &ev) == 0) return true;
+    return errno == ENOENT && epoll_ctl(kei_net_q, EPOLL_CTL_ADD, fd, &ev) == 0;
+#else
+    struct kevent ch[2];
+    EV_SET(&ch[0], fd, EVFILT_READ, rd ? EV_ADD | EV_ENABLE : EV_DELETE, 0, 0, (void *)(intptr_t)h);
+    EV_SET(&ch[1], fd, EVFILT_WRITE, wr ? EV_ADD | EV_ENABLE : EV_DELETE, 0, 0, (void *)(intptr_t)h);
+    for (int i = 0; i < 2; i++) {
+        if (kevent(kei_net_q, &ch[i], 1, NULL, 0, NULL) != 0 && (ch[i].flags & EV_ADD)) return false;
+    }
+    return true;
+#endif
+}
+/* Ready handles, as handle * 4 + 1 (readable) + 2 (writable), waiting at most
+   timeout_ms (-1: no limit). Empty after a timeout or a signal. */
+static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
+    enum { N = 1024 };
+    int64_t out[N];
+    int k = 0;
+    if (kei_net_queue()) {
+        int t = timeout_ms < 0 ? -1 : timeout_ms > 86400000 ? 86400000 : (int)timeout_ms;
+#ifdef __linux__
+        struct epoll_event evs[N];
+        int n = epoll_wait(kei_net_q, evs, N, t);
+        for (int i = 0; i < n; i++) {
+            int64_t bits = ((evs[i].events & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR)) ? 1 : 0) | ((evs[i].events & EPOLLOUT) ? 2 : 0);
+            out[k++] = (int64_t)evs[i].data.u64 * 4 + bits;
+        }
+#else
+        struct kevent evs[N];
+        struct timespec ts = { t / 1000, (long)(t % 1000) * 1000000L };
+        int n = kevent(kei_net_q, NULL, 0, evs, N, t < 0 ? NULL : &ts);
+        for (int i = 0; i < n; i++) {
+            int64_t bits = evs[i].filter == EVFILT_WRITE ? 2 : 1;
+            out[k++] = (int64_t)(intptr_t)evs[i].udata * 4 + bits;
+        }
+#endif
+    }
+    kei_arr *a = kei_arr_alloc(k, sizeof(int64_t), 0);
+    memcpy(a->data, out, (size_t)k * sizeof(int64_t));
+    return a;
+}
+static int64_t kei_x_sys_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
+static kei_arr *kei_x_sys_strerror(int64_t code) {
+    const char *m = strerror((int)(code < 0 ? -code : code));
+    return kei_str_lit(m, (int64_t)strlen(m));
+}
+static kei_arr *kei_x_sys_peer(int64_t h) {
+    int fd = kei_net_fd(h);
+    struct sockaddr_storage ss;
+    socklen_t sl = sizeof ss;
+    char b[INET6_ADDRSTRLEN] = "";
+    if (fd >= 0 && getpeername(fd, (struct sockaddr *)&ss, &sl) == 0) {
+        if (ss.ss_family == AF_INET) inet_ntop(AF_INET, &((struct sockaddr_in *)&ss)->sin_addr, b, sizeof b);
+        else if (ss.ss_family == AF_INET6) inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&ss)->sin6_addr, b, sizeof b);
+    }
+    return kei_str_lit(b, (int64_t)strlen(b));
+}
+static bool kei_x_sys_stopping(void) { return kei_net_stop != 0; }
+/* Runs n worker processes. Each returns from here with its index; the parent
+   restarts workers that die, and on SIGTERM / SIGINT forwards the signal,
+   waits for the workers to finish and exits. With n <= 1 there is no fork. */
+static int64_t kei_x_sys_workers(int64_t n) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = kei_net_on_stop; /* no SA_RESTART: blocking waits return */
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    kei_net_init();
+    if (n <= 1) return 0;
+    if (n > 1024) n = 1024;
+    pid_t *kids = (pid_t *)calloc((size_t)n, sizeof(pid_t));
+    fflush(stdout); fflush(stderr);
+    for (int64_t i = 0; i < n; i++) {
+        pid_t p = fork();
+        if (p == 0) { free(kids); return i; }
+        kids[i] = p;
+    }
+    int64_t live = n;
+    while (live > 0) {
+        int st;
+        pid_t p = wait(&st);
+        if (p < 0) {
+            if (errno == EINTR) {
+                if (kei_net_stop) for (int64_t i = 0; i < n; i++) if (kids[i] > 0) kill(kids[i], SIGTERM);
+                continue;
+            }
+            break;
+        }
+        for (int64_t i = 0; i < n; i++) {
+            if (kids[i] != p) continue;
+            kids[i] = 0;
+            live--;
+            if (!kei_net_stop) {
+                fprintf(stderr, "kei: worker %d exited (status %d); restarting\n", (int)i, st);
+                struct timespec d = { 0, 100000000L };
+                nanosleep(&d, NULL);
+                fflush(stdout); fflush(stderr);
+                pid_t q = fork();
+                if (q == 0) { free(kids); return i; }
+                if (q > 0) { kids[i] = q; live++; }
+            }
+        }
+    }
+    exit(0);
+}
+#else
+/* Windows: networking is not supported yet; every call fails. */
+#include <time.h>
+static int64_t kei_net_status = 3;
+static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bool reuseport) { (void)host; (void)port; (void)backlog; (void)reuseport; return -ENOSYS; }
+static int64_t kei_x_sys_accept(int64_t l) { (void)l; return -ENOSYS; }
+static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) { (void)h; (void)max; return kei_str_lit("", 0); }
+static int64_t kei_x_sys_status(void) { return kei_net_status; }
+static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) { (void)h; (void)data; (void)from; return -2; }
+static void kei_x_sys_close(int64_t h) { (void)h; }
+static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) { (void)h; (void)rd; (void)wr; return false; }
+static kei_arr *kei_x_sys_wait(int64_t timeout_ms) { (void)timeout_ms; return kei_arr_alloc(0, sizeof(int64_t), 0); }
+static int64_t kei_x_sys_now_ms(void) { return (int64_t)clock() * 1000 / CLOCKS_PER_SEC; }
+static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
+static kei_arr *kei_x_sys_strerror(int64_t code) { (void)code; return kei_str_lit("networking is not supported on this platform", 44); }
+static kei_arr *kei_x_sys_peer(int64_t h) { (void)h; return kei_str_lit("", 0); }
+static bool kei_x_sys_stopping(void) { return false; }
+static int64_t kei_x_sys_workers(int64_t n) { (void)n; return 0; }
+#endif
 static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
 static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
 static void kei_println_s(kei_arr *s) { fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); }
@@ -443,6 +730,9 @@ fn c_str(s: &str) -> String {
             '\\' => o.push_str("\\\\"),
             '\n' => o.push_str("\\n"),
             '\t' => o.push_str("\\t"),
+            '\r' => o.push_str("\\r"),
+            // other control bytes as octal escapes (a raw CR or NUL would break the C source)
+            c if (c as u32) < 32 || c as u32 == 127 => o.push_str(&format!("\\{:03o}", c as u32)),
             c => o.push(c),
         }
     }
@@ -1416,8 +1706,22 @@ impl<'a> Cg<'a> {
         self.out.push_str(RUNTIME);
         self.out.push('\n');
         self.type_decls();
-        // refinement predicates
-        for t in &self.prog.types {
+        for f in &self.prog.fns {
+            if f.kind == FnKind::Extern {
+                let s = self.extern_impl(f);
+                self.out.push_str(&s);
+            }
+        }
+        for f in &self.prog.fns {
+            if self.include_fn(f) {
+                let _ = writeln!(self.out, "static {} k_{}({});", self.cty(&f.ret), f.name, self.params_c(f));
+            }
+        }
+        // refinement predicates, after the prototypes because they may call
+        // functions (only checked code tests them; in trusted code they
+        // could name spec functions, which are not emitted)
+        let types: &[_] = if self.mode == Mode::Checked { &self.prog.types } else { &[] };
+        for t in types {
             let base = self.cty(&t.base);
             let mut sc = HashMap::new();
             sc.insert("self".to_string(), t.base.clone());
@@ -1431,17 +1735,6 @@ impl<'a> Cg<'a> {
                 _ => String::new(),
             };
             let _ = writeln!(self.out, "static bool kt_{}({base} k_self) {{ return {parent}{p}; }}", t.name);
-        }
-        for f in &self.prog.fns {
-            if f.kind == FnKind::Extern {
-                let s = self.extern_impl(f);
-                self.out.push_str(&s);
-            }
-        }
-        for f in &self.prog.fns {
-            if self.include_fn(f) {
-                let _ = writeln!(self.out, "static {} k_{}({});", self.cty(&f.ret), f.name, self.params_c(f));
-            }
         }
         self.out.push('\n');
         for f in &self.prog.fns {
@@ -1582,7 +1875,17 @@ impl<'a> Cg<'a> {
             "real_path" => "{ return kei_real_path(v_path); }".into(),
             "run" => "{ return kei_run(v_argv); }".into(),
             "env" => "{ return kei_getenv(v_name); }".into(),
-            other => format!("{{ fprintf(stderr, \"kei: extern `{other}` has no runtime implementation\\n\"); exit(103); }}"),
+            // any other extern calls the runtime function `kei_x_<name>` with the
+            // non-capability arguments (std/net is implemented this way)
+            other => {
+                let args: Vec<String> = f.params.iter().filter(|p| p.ty != TypeRef::Io).map(|p| format!("v_{}", p.name)).collect();
+                let call = format!("kei_x_{other}({})", args.join(", "));
+                if f.ret == TypeRef::Unit {
+                    format!("{{ {call}; }}")
+                } else {
+                    format!("{{ return {call}; }}")
+                }
+            }
         };
         format!("{head} {{ (void)v_io; {body} }}\n")
     }

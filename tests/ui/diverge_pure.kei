@@ -1,0 +1,8 @@
+fn spin(x: Int) -> Int {
+    var y = x
+    while true decreases * {
+        y = y + 0
+    }
+    return y
+}
+fn main() {}

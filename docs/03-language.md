@@ -156,6 +156,7 @@ while cond
 { ... }
 ```
 
+- `decreases *` は停止性を主張しないループです（サーバーのメインループなど）。`Io` を受け取る関数の中だけで使えます（`K0218`）。詳しくは [05-net.md](05-net.md)。
 - 変数のシャドーイングは禁止です。戻り値のある関数は全経路で `return` が必要です。
 
 ## 自動で付く証明義務
@@ -166,7 +167,7 @@ while cond
 
 - 直接の入れ子配列（`[[T]]`、構造体で包めば可）、再帰的な型、再帰的な `spec fn`、ジェネリクス、マップ型などのコレクションは未対応です（配列への末尾追記は組み込み `push` で行えます）。
 - `std/os` の関数の契約は検証されず、信頼基盤に含まれます（`kei cert` の `trusted_externs`）。
-- 並行処理（M3）、エフェクト行、`protocol`（M4）はまだありません。
+- 並行処理（M3）、エフェクト行、`protocol`（M4）はまだありません。ネットワークは `std/net` のイベントループとワーカープロセスで扱います。
 - パフォーマンス上の挙動: `s = s + t`（文字列）と `xs = push(xs, v)`（構造体フィールドへの同様の代入を含む）は、バッファが共有されていなければその場で追記します。`s = s + a + b + c` も a, b, c を順に追記します（ただし a〜c のどれかが s を読むときは、普通に連結してから代入します）。一方、入れ子の代入（`x.items[i] = v` など）は一時変数を経由するため、内側の配列がコピーされます（O(n)）。ループ内で多用する場合は配列をローカル変数に取り出して更新してください。
 
 ## 組み込み
@@ -186,6 +187,8 @@ while cond
 |---|---|
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill` |
+| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。[05-net.md](05-net.md) |
+| `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`）。[05-net.md](05-net.md) |
 | `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`env`（環境変数）。すべて `Io` が必要 |
 
 `std/math` と `std/arrays` は契約付きで、コンパイラのテストで証明および PBT 検証されています。`std/os` はランタイム提供の `extern fn` であり、証明対象外（信頼基盤 `trusted_externs`）です。
@@ -212,7 +215,7 @@ while cond
 | 範囲 | 種類 |
 |---|---|
 | `K01xx` | 字句・構文 |
-| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム） |
+| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` `Io` のない関数での `decreases *`、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム） |
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |

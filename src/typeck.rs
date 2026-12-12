@@ -30,6 +30,8 @@ struct Ck<'a> {
     /// the call being checked sits in a statement position where `&x` is allowed
     inout_ok: bool,
     in_ensures: bool,
+    /// the function being checked takes `Io` (and may loop forever)
+    io_fn: bool,
 }
 
 pub fn check(prog: &Program) -> Vec<Diag> {
@@ -54,6 +56,7 @@ pub fn check(prog: &Program) -> Vec<Diag> {
         inout_params: Vec::new(),
         inout_ok: false,
         in_ensures: false,
+        io_fn: false,
     };
     ck.run();
     ck.diags
@@ -305,6 +308,7 @@ impl<'a> Ck<'a> {
     }
 
     fn check_fn(&mut self, f: &FnDecl) {
+        self.io_fn = f.params.iter().any(|p| p.ty == TypeRef::Io);
         let mut scope = HashMap::new();
         for p in &f.params {
             if p.ty == TypeRef::Io {
@@ -566,6 +570,14 @@ impl<'a> Ck<'a> {
                         Diag::error("K0210", s.span, "`while` loop needs a `decreases` clause")
                             .with_hint("add e.g. `decreases n - i` that is >= 0 and shrinks every iteration"),
                     ),
+                    Some(d) if is_diverging(d) => {
+                        if !self.io_fn {
+                            self.diags.push(
+                                Diag::error("K0218", d.span, "`decreases *` is only allowed in functions that take `Io`")
+                                    .with_hint("give the loop a measure that shrinks every iteration, or move it into an `Io` function"),
+                            );
+                        }
+                    }
                     Some(d) => self.expect_ty(d, &TypeRef::Int, Mode::Spec),
                 }
                 self.block(body, ret);

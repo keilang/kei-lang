@@ -1361,7 +1361,15 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     {
         let is_inv = is_sym(toks, p.pos, "invariant")
         bump(toks, &p)
-        let e = expr(toks, &p)
+        var e = -1
+        if !is_inv && is_sym(toks, p.pos, "*") {
+            // `decreases *`: a loop that may run forever, stored as the variable `*`
+            let st = toks[p.pos]
+            bump(toks, &p)
+            e = add(&p, mk("var", "*", st.line, st.col, none()))
+        } else {
+            e = expr(toks, &p)
+        }
         if p.failed {
             return -1
         }

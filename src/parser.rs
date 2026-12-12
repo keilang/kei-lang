@@ -320,7 +320,13 @@ impl Parser {
                     if self.eat(&Tok::Invariant) {
                         invariants.push(self.expr()?);
                     } else if self.eat(&Tok::Decreases) {
-                        decreases = Some(self.expr()?);
+                        // `decreases *`: a loop that may run forever (see ast::is_diverging)
+                        if self.peek() == &Tok::Star {
+                            let span = self.bump().span;
+                            decreases = Some(Expr { kind: ExprKind::Var("*".into()), span });
+                        } else {
+                            decreases = Some(self.expr()?);
+                        }
                     } else {
                         break;
                     }

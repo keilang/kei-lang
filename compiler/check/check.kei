@@ -65,6 +65,8 @@ struct Ck {
     in_ensures: Bool,
     // the unit whose nodes are being checked
     cur: Int,
+    // the function being checked takes `Io` (and may loop forever)
+    io_fn: Bool,
 }
 
 fn kid(n: parse.Node, i: Int) -> Int {
@@ -1164,6 +1166,7 @@ fn check_spec_recursion(inout c: Ck) {
 
 fn check_params(inout c: Ck, f: FDecl) -> Frame {
     var scope = frame()
+    c.io_fn = false
     var i = 0
     while i < len(f.params)
         invariant 0 <= i && i <= len(f.params)
@@ -1171,6 +1174,7 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
     {
         let p = f.params[i]
         if p.ty == "Io" {
+            c.io_fn = true
             if !(f.kind == "function" || f.kind == "extern") {
                 err(&c, "K0209", p.node, "properties and spec functions must be pure and cannot take capabilities")
             }
@@ -1524,6 +1528,12 @@ fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     let d = kid(s, 2)
     if d < 0 {
         errh(&c, "K0210", k, "`while` loop needs a `decreases` clause", "add e.g. `decreases n - i` that is >= 0 and shrinks every iteration")
+    } else if nd(c, d).kind == "var" && nd(c, d).text == "*" {
+        // `decreases *`: a loop that may run forever
+        if !c.io_fn {
+            errh(&c, "K0218", d, "`decreases *` is only allowed in functions that take `Io`",
+                "give the loop a measure that shrinks every iteration, or move it into an `Io` function")
+        }
     } else {
         expect_ty(&c, d, "Int", 1, h)
     }
@@ -2407,7 +2417,7 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
 pub fn check(units: [load.Unit]) -> [load.Diag] {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }), vars: array(0, frame()),
-        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0 }
+        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0, io_fn: false }
     check_type_names(&c)
     check_aliases(&c)
     check_structs(&c)

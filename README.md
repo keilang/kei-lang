@@ -70,6 +70,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 🔌 **ケイパビリティ** | I/O は `Io` を受け取った関数だけが行えます。シグネチャを見れば副作用の有無が分かります |
 | 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・`match`・篩型を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
 | 📚 **パッケージ管理を内蔵** | Go modules 流の `kei.mod` / `kei.sum`、`kei get` / `kei mod tidy`、Minimal Version Selection、git からの直接取得に対応します。未使用 import はエラーになります |
+| 🌐 **Web サーバー** | `std/net` と `std/http` で、証明済みの HTTP/1.1 パーサ、上限・タイムアウト、プリフォークのワーカーを備えたサーバーを書けます |
 | 📦 **単一バイナリ** | GC なし・VM なし。`zig cc` で Linux / macOS / Windows / arm64 へクロスコンパイルできます |
 
 ## しくみ
@@ -215,6 +216,43 @@ fn main(io: Io) {
 例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`modules/` パッケージ構成）。
 詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
 
+## Web サーバー
+
+`std/net`（ノンブロッキング TCP、epoll/kqueue、ワーカープロセス）と `std/http`（HTTP/1.1）で、堅牢な Web サーバーを書けます。リクエストパーサとサーバーの状態遷移は Kei で書かれ、全関数が証明済みです（std/http と std/net 全体の証明は約 1.2 秒）。アプリケーションは「リクエストを受け取りレスポンスを返す純粋関数」なので、ほかのコードと同じように証明やプロパティテストができます。
+
+```kei
+import "std/http"
+
+fn route(req: http.Request) -> http.Response {
+    if req.path == "/health" {
+        return http.json(200, "{\"ok\":true}")
+    }
+    return http.text(404, "not found\n")
+}
+
+fn main(io: Io) {
+    var cfg = http.defaults("0.0.0.0", 8080)
+    cfg.workers = 4                       // プリフォークするワーカー数
+    var srv = http.serve(io, cfg)
+    while http.running(srv)
+        decreases *                       // 停止しないループ（Io 関数のみ）
+    {
+        let ev = http.next(io, &srv)
+        match ev {
+            http.Incoming(t, req) => { http.reply(io, &srv, t, route(req)) },
+            http.Idle => {},
+        }
+    }
+}
+```
+
+- **堅牢性**: ヘッダ・本文サイズ、ヘッダ数、同時接続数の上限、ヘッダ読み取り・アイドル・書き込みのタイムアウト、keep-alive、chunked、`Expect: 100-continue`、`HEAD` に対応。Content-Length と Transfer-Encoding の矛盾などリクエストスマグリングにつながる入力は 400 で拒否します。
+- **証明済みの性質**: パーサは任意の入力で停止し、受理したメソッドはトークン、ヘッダは RFC 9110 の文字だけ、本文は上限以内であることを証明しています。レスポンスのシリアライズは不正なヘッダ（CR/LF の注入）を出力しません。
+- **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
+- **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
+
+完全な例は [`examples/webserver`](examples/webserver/main.kei)、設計は [docs/05-net.md](docs/05-net.md) にあります。TLS、HTTP クライアント、構造化並行は今後の予定です。
+
 ## セルフホスト
 
 [`compiler/`](compiler) には Kei で書いた Kei のコンパイラ（字句解析・構文解析・パッケージローダ・型検査・C 生成）があります。全関数が `kei verify` で証明済みで、どの部品も Rust 実装とまったく同じ出力を出すことを `cargo test` で確認しています。コンパイラドライバ `keic` は Rust 版でビルドしたあと自分自身をビルドでき、1 段目と 2 段目で生成される C コードは完全に一致します。
@@ -258,6 +296,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **M2b** パッケージ管理（`kei.mod` / `kei.sum` / MVS / git 取得）、`pub` と import、標準ライブラリ
 - [x] **M2c** 文字列 `Str`、`std/os`（ファイル・引数・終了コード）、参照カウントによるメモリ解放
 - [x] **M2d** `push`・`inout` 引数、Kei で書いたコンパイラ（字句解析・構文解析・ローダ・C 生成、全関数を証明済み）によるセルフビルド（[compiler/](compiler)）
+- [x] **N1–N4** ネットワーク: `std/net`（TCP・epoll/kqueue・ワーカープロセス）、`std/http`（証明済みの HTTP/1.1 パーサとサーバー、制限・タイムアウト・グレースフルシャットダウン）、`decreases *`（[docs/05-net.md](docs/05-net.md)）
 - [ ] **M2e** 型検査の Kei への移植、ジェネリクス
 - [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査

@@ -1345,6 +1345,7 @@ impl<'a> Gen<'a> {
                 let (c, _) = self.eval(cond, &env, &mut h.assume, false);
                 let mut b = h.clone();
                 self.push_fact(&mut b.assume, c.clone());
+                let decreases = &decreases.as_ref().filter(|d| !is_diverging(d)).cloned();
                 let d0 = decreases.as_ref().map(|d| {
                     let mut scratch = Vec::new();
                     let t = self.eval(d, &b.env, &mut scratch, true).0;

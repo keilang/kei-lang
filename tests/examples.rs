@@ -111,6 +111,7 @@ fn ui_errors() {
     ui("tests/ui/recursion_no_decreases.kei", "K0215");
     ui("tests/ui/user_extern.kei", "K0216");
     ui("tests/ui/inout_alias.kei", "K0217");
+    ui("tests/ui/diverge_pure.kei", "K0218");
 }
 
 #[test]
@@ -308,5 +309,23 @@ fn inout_parameters_are_verified_and_write_back() {
         let (code, out, err) = kei(&["verify", f]);
         assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
         assert!(err.contains("cannot prove assertion"), "{f}: {err}");
+    }
+}
+
+#[test]
+fn http_parser_properties_hold() {
+    let (code, out, err) = kei(&["test", "tests/http/props.kei", "-n", "300"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+}
+
+#[test]
+fn webserver_example_is_fully_verified() {
+    let (code, out, err) = kei(&["verify", "examples/webserver", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = json(&out);
+    assert_eq!(v["ok"], true);
+    for f in v["functions"].as_array().unwrap() {
+        assert_eq!(f["status"], "proved", "{f}");
     }
 }

@@ -1,0 +1,1766 @@
+// std/http: HTTP/1.1 messages (RFC 9110, RFC 9112), written in Kei and proved.
+//
+// The parser is strict where leniency enables attacks: lines end in CR LF,
+// header names are tokens, header values never contain CR, LF or NUL, and a
+// request whose body length is ambiguous (Content-Length together with
+// Transfer-Encoding, or two Content-Length headers) is rejected, so request
+// smuggling through this parser is impossible. Every function is proved free
+// of out-of-bounds accesses and overflow, and every loop terminates.
+
+import "std/net"
+
+// ---- character classes (RFC 9110 section 5.6.2)
+
+// The byte at i, or -1 past either end.
+fn at(s: Str, i: Int) -> Int
+    ensures -1 <= result && result <= 255
+    ensures (0 <= i && i < len(s)) == (result >= 0)
+    ensures (0 <= i && i < len(s)) ==> result == s[i]
+{
+    if 0 <= i && i < len(s) {
+        return s[i]
+    }
+    return -1
+}
+
+// tchar = "!" / "#" / "$" / "%" / "&" / "'" / "*" / "+" / "-" / "." /
+//         "^" / "_" / "`" / "|" / "~" / DIGIT / ALPHA
+pub fn is_tchar(c: Int) -> Bool {
+    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == 33 || (35 <= c && c <= 39)
+        || c == 42 || c == 43 || c == 45 || c == 46 || (94 <= c && c <= 96) || c == 124 || c == 126
+}
+
+// A byte allowed inside a field value: visible ASCII, obs-text, space or tab.
+// Never CR, LF, NUL or another control character.
+pub fn is_field_byte(c: Int) -> Bool {
+    return (32 <= c && c <= 126) || (128 <= c && c <= 255) || c == 9
+}
+
+// A byte allowed in a request target: visible ASCII (no space, no controls).
+pub fn is_target_byte(c: Int) -> Bool {
+    return 33 <= c && c <= 126
+}
+
+// Run-time forms of `token` and `field_value`.
+pub fn is_token(s: Str) -> Bool
+    ensures result == token(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && (forall k in 0..i: is_tchar(s[k]))
+        decreases len(s) - i
+    {
+        if !is_tchar(s[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return len(s) >= 1
+}
+
+pub fn is_field_value(s: Str) -> Bool
+    ensures result == field_value(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && (forall k in 0..i: is_field_byte(s[k]))
+        decreases len(s) - i
+    {
+        if !is_field_byte(s[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn is_ows(c: Int) -> Bool {
+    return c == 32 || c == 9
+}
+
+pub spec fn token(s: Str) -> Bool {
+    return 1 <= len(s) && (forall i in 0..len(s): is_tchar(s[i]))
+}
+
+pub spec fn field_value(s: Str) -> Bool {
+    return forall i in 0..len(s): is_field_byte(s[i])
+}
+
+pub spec fn target_text(s: Str) -> Bool {
+    return 1 <= len(s) && (forall i in 0..len(s): is_target_byte(s[i]))
+}
+
+// Header names and values that cannot break a message apart. The response
+// functions take these types, so handlers must prove (or check) that what
+// they put in a header cannot inject another header or end the head early;
+// `serialize` drops any header that is not well-formed anyway.
+pub type Name = Str where token(self)
+pub type Value = Str where field_value(self)
+
+pub struct Header { name: Str, value: Str }
+
+pub spec fn headers_ok(hs: [Header]) -> Bool {
+    return forall i in 0..len(hs): token(hs[i].name) && field_value(hs[i].value)
+}
+
+// Inputs are at most 2^62 bytes, so positions never overflow.
+pub fn small(s: Str) -> Bool {
+    return len(s) <= 4611686018427387904
+}
+
+// ---- requests
+
+pub struct Request {
+    method: Str,
+    // the request target as sent, and its path and query (without `?`)
+    target: Str,
+    path: Str,
+    query: Str,
+    // 0 for HTTP/1.0, 1 for HTTP/1.1
+    minor: Int,
+    headers: [Header],
+    host: Str,
+    // the body length from Content-Length, or -1 when there is none
+    content_length: Int,
+    chunked: Bool,
+    keep_alive: Bool,
+    // the client sent `Expect: 100-continue` and waits before sending the body
+    expect_continue: Bool,
+    body: Str,
+}
+
+pub struct Limits {
+    // request line and headers together, in bytes
+    max_head: Int,
+    max_headers: Int,
+    max_body: Int,
+}
+
+pub fn limits_ok(l: Limits) -> Bool {
+    return 64 <= l.max_head && l.max_head <= 1073741824 && 1 <= l.max_headers && l.max_headers <= 100000 && 0 <= l.max_body
+        && l.max_body <= 1099511627776
+}
+
+// 16 KiB of head, 100 headers, 1 MiB of body.
+pub fn default_limits() -> Limits
+    ensures limits_ok(result)
+{
+    return Limits { max_head: 16384, max_headers: 100, max_body: 1048576 }
+}
+
+pub enum Head {
+    // more bytes are needed
+    Incomplete,
+    // the request (with an empty body) and the number of bytes its head took
+    Parsed(Request, Int),
+    // the request is malformed or too large: answer with this status and close
+    Rejected(Int),
+}
+
+pub spec fn status_code(s: Int) -> Bool {
+    return 100 <= s && s <= 599
+}
+
+// The index just past the first CR LF CR LF that ends at or after `from` + 4,
+// or -1 if there is none. A server calls this as bytes arrive, starting from
+// where the previous search stopped (minus 3), so scanning stays linear.
+pub fn head_end(buf: Str, from: Int) -> Int
+    requires small(buf) && 0 <= from && from <= len(buf)
+    ensures result == -1 || (from + 4 <= result && result <= len(buf))
+    ensures result != -1 ==> buf[result - 4] == 13 && buf[result - 3] == 10 && buf[result - 2] == 13 && buf[result - 1] == 10
+{
+    var i = from
+    while i + 3 < len(buf)
+        invariant from <= i && i <= len(buf)
+        decreases len(buf) - i
+    {
+        if buf[i + 3] == 10 && buf[i + 2] == 13 && buf[i + 1] == 10 && buf[i] == 13 {
+            return i + 4
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The head of a message: it ends with CR LF CR LF at `end`.
+spec fn head(buf: Str, end: Int) -> Bool {
+    return small(buf) && 4 <= end && end <= len(buf) && buf[end - 4] == 13 && buf[end - 3] == 10 && buf[end - 2] == 13
+        && buf[end - 1] == 10
+}
+
+// The index of the CR that ends the line starting at i, or -1 if a bare CR
+// or LF comes first. Inside a head, the search always stops before `end`.
+fn line_end(buf: Str, i: Int, end: Int) -> Int
+    requires head(buf, end) && 0 <= i && i <= end - 2
+    ensures result == -1 || (i <= result && result <= end - 2 && buf[result] == 13 && buf[result + 1] == 10)
+    ensures result != -1 ==> (forall k in i..result: buf[k] != 13 && buf[k] != 10)
+{
+    var k = i
+    while k < end - 2
+        invariant i <= k && k <= end - 2
+        invariant forall j in i..k: buf[j] != 13 && buf[j] != 10
+        decreases end - k
+    {
+        let c = buf[k]
+        if c == 13 {
+            if buf[k + 1] == 10 {
+                return k
+            }
+            return -1
+        }
+        if c == 10 {
+            return -1
+        }
+        k = k + 1
+    }
+    return end - 2
+}
+
+// ---- case-insensitive comparison
+
+fn lower(c: Int) -> Int
+    ensures (65 <= c && c <= 90) ==> result == c + 32
+    ensures !(65 <= c && c <= 90) ==> result == c
+{
+    if 65 <= c && c <= 90 {
+        return c + 32
+    }
+    return c
+}
+
+// s[lo..hi] equals `word` (written in lower case) ignoring ASCII case.
+fn eq_ci_at(s: Str, lo: Int, hi: Int, word: Str) -> Bool
+    requires 0 <= lo && lo <= hi && hi <= len(s)
+{
+    if hi - lo != len(word) {
+        return false
+    }
+    var k = 0
+    while k < len(word)
+        invariant 0 <= k && k <= len(word) && lo + len(word) == hi
+        decreases len(word) - k
+    {
+        if lower(s[lo + k]) != word[k] {
+            return false
+        }
+        k = k + 1
+    }
+    return true
+}
+
+// `s` equals `word` (written in lower case) ignoring ASCII case.
+pub fn eq_ci(s: Str, word: Str) -> Bool {
+    return eq_ci_at(s, 0, len(s), word)
+}
+
+// The comma-separated list `v` contains `word` (lower case), ignoring case
+// and optional whitespace around the elements.
+pub fn has_token(v: Str, word: Str) -> Bool {
+    var i = 0
+    while i <= len(v)
+        invariant 0 <= i && i <= len(v) + 1
+        decreases len(v) + 1 - i
+    {
+        var j = i
+        while j < len(v) && v[j] != ','
+            invariant i <= j && j <= len(v)
+            decreases len(v) - j
+        {
+            j = j + 1
+        }
+        var a = i
+        while a < j && is_ows(v[a])
+            invariant i <= a && a <= j
+            decreases j - a
+        {
+            a = a + 1
+        }
+        var b = j
+        while b > a && is_ows(v[b - 1])
+            invariant a <= b && b <= j
+            decreases b - a
+        {
+            b = b - 1
+        }
+        if eq_ci_at(v, a, b, word) {
+            return true
+        }
+        if j == len(v) {
+            return false
+        }
+        i = j + 1
+    }
+    return false
+}
+
+// ---- the request line
+
+struct Line {
+    // 0, or the status to reject with
+    status: Int,
+    method: Str,
+    target: Str,
+    minor: Int,
+    // where the next line starts
+    next: Int,
+}
+
+fn bad_line(status: Int) -> Line
+    requires status_code(status)
+    ensures result.status == status
+{
+    return Line { status: status, method: "GET", target: "/", minor: 1, next: 0 }
+}
+
+spec fn line_ok(l: Line, i: Int, end: Int) -> Bool {
+    return (l.status == 0 || status_code(l.status))
+        && (l.status == 0 ==> i < l.next && l.next <= end && target_text(l.target) && len(l.target) <= 8192 && token(l.method) && (l.minor == 0 || l.minor == 1))
+}
+
+// method SP request-target SP HTTP-version CRLF, starting at i.
+fn request_line(buf: Str, i: Int, end: Int) -> Line
+    requires head(buf, end) && 0 <= i && i <= end - 2
+    ensures line_ok(result, i, end)
+{
+    let cr = line_end(buf, i, end)
+    if cr == -1 {
+        return bad_line(400)
+    }
+    var j = i
+    while j < cr && is_tchar(buf[j])
+        invariant i <= j && j <= cr
+        invariant forall k in i..j: is_tchar(buf[k])
+        decreases cr - j
+    {
+        j = j + 1
+    }
+    if j == i || j == cr || buf[j] != 32 {
+        return bad_line(400)
+    }
+    let method = substr(buf, i, j)
+    let t0 = j + 1
+    var t = t0
+    while t < cr && is_target_byte(buf[t])
+        invariant t0 <= t && t <= cr
+        invariant forall k in t0..t: is_target_byte(buf[k])
+        decreases cr - t
+    {
+        t = t + 1
+    }
+    if t == t0 || t == cr || buf[t] != 32 {
+        return bad_line(400)
+    }
+    if t - t0 > 8192 {
+        return bad_line(414)
+    }
+    let target = substr(buf, t0, t)
+    let v = t + 1
+    if cr - v != 8 || buf[v] != 'H' || buf[v + 1] != 'T' || buf[v + 2] != 'T' || buf[v + 3] != 'P' || buf[v + 4] != '/'
+        || buf[v + 6] != '.' || !('0' <= buf[v + 5] && buf[v + 5] <= '9') || !('0' <= buf[v + 7] && buf[v + 7] <= '9') {
+        return bad_line(400)
+    }
+    if buf[v + 5] != '1' || (buf[v + 7] != '0' && buf[v + 7] != '1') {
+        return bad_line(505)
+    }
+    return Line { status: 0, method: method, target: target, minor: buf[v + 7] - '0', next: cr + 2 }
+}
+
+// ---- header fields
+
+struct Fields {
+    status: Int,
+    headers: [Header],
+}
+
+// field-name ":" OWS field-value OWS CRLF, repeated, from i up to the empty
+// line that ends the head. Obsolete line folding is rejected (a line that
+// starts with whitespace is not a field-name).
+fn fields(buf: Str, i: Int, end: Int, max_headers: Int) -> Fields
+    requires head(buf, end) && 0 <= i && i <= end && 1 <= max_headers
+    ensures result.status == 0 || status_code(result.status)
+    ensures len(result.headers) <= max_headers && headers_ok(result.headers)
+{
+    var hs = array(0, Header { name: "x", value: "" })
+    var p = i
+    while p < end - 2
+        invariant i <= p && p <= end
+        invariant len(hs) <= max_headers && headers_ok(hs)
+        decreases end - p
+    {
+        let e = line_end(buf, p, end)
+        if e == -1 {
+            return Fields { status: 400, headers: hs }
+        }
+        var j = p
+        while j < e && is_tchar(buf[j])
+            invariant p <= j && j <= e
+            invariant forall k in p..j: is_tchar(buf[k])
+            decreases e - j
+        {
+            j = j + 1
+        }
+        if j == p || j == e || buf[j] != ':' {
+            return Fields { status: 400, headers: hs }
+        }
+        var a = j + 1
+        while a < e && is_ows(buf[a])
+            invariant j + 1 <= a && a <= e
+            decreases e - a
+        {
+            a = a + 1
+        }
+        var b = e
+        while b > a && is_ows(buf[b - 1])
+            invariant a <= b && b <= e
+            decreases b - a
+        {
+            b = b - 1
+        }
+        var k = a
+        while k < b && is_field_byte(buf[k])
+            invariant a <= k && k <= b
+            invariant forall m in a..k: is_field_byte(buf[m])
+            decreases b - k
+        {
+            k = k + 1
+        }
+        if k != b {
+            return Fields { status: 400, headers: hs }
+        }
+        if len(hs) == max_headers {
+            return Fields { status: 431, headers: hs }
+        }
+        hs = push(hs, Header { name: substr(buf, p, j), value: substr(buf, a, b) })
+        p = e + 2
+    }
+    return Fields { status: 0, headers: hs }
+}
+
+// ---- meaning of the header fields
+
+struct Meta {
+    status: Int,
+    host: Str,
+    hosts: Int,
+    content_length: Int,
+    chunked: Bool,
+    close: Bool,
+    keep_alive: Bool,
+    expect_continue: Bool,
+}
+
+// A decimal Content-Length of at most 18 digits, or -1.
+pub fn decimal(s: Str) -> Int
+    ensures -1 <= result && result < 1000000000000000000
+{
+    if len(s) == 0 || len(s) > 18 {
+        return -1
+    }
+    var n = 0
+    var k = 0
+    while k < len(s)
+        invariant 0 <= k && k <= len(s) && len(s) <= 18
+        invariant 0 <= n && n < 1000000000000000000
+        decreases len(s) - k
+    {
+        let c = s[k]
+        if c < '0' || c > '9' || n > 99999999999999999 {
+            return -1
+        }
+        n = n * 10 + (c - '0')
+        k = k + 1
+    }
+    return n
+}
+
+fn meta(hs: [Header], max_body: Int) -> Meta
+    requires 0 <= max_body && headers_ok(hs)
+    ensures result.status == 0 || status_code(result.status)
+    ensures field_value(result.host)
+    ensures result.status == 0 ==> -1 <= result.content_length && result.content_length <= max_body
+    ensures result.status == 0 ==> !(result.chunked && result.content_length >= 0)
+{
+    var m = Meta { status: 0, host: "", hosts: 0, content_length: -1, chunked: false, close: false, keep_alive: false,
+        expect_continue: false }
+    var te = false
+    var k = 0
+    while k < len(hs)
+        invariant 0 <= k && k <= len(hs) && 0 <= m.hosts && m.hosts <= k && m.status == 0
+        invariant -1 <= m.content_length && m.content_length <= max_body && field_value(m.host)
+        decreases len(hs) - k
+    {
+        let h = hs[k]
+        if eq_ci(h.name, "host") {
+            m.host = h.value
+            m.hosts = m.hosts + 1
+        } else if eq_ci(h.name, "content-length") {
+            if m.content_length != -1 {
+                return Meta { status: 400, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
+                    keep_alive: false, expect_continue: false }
+            }
+            let n = decimal(h.value)
+            if n == -1 {
+                return Meta { status: 400, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
+                    keep_alive: false, expect_continue: false }
+            }
+            if n > max_body {
+                return Meta { status: 413, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
+                    keep_alive: false, expect_continue: false }
+            }
+            m.content_length = n
+        } else if eq_ci(h.name, "transfer-encoding") {
+            if te {
+                return Meta { status: 400, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
+                    keep_alive: false, expect_continue: false }
+            }
+            te = true
+            if !eq_ci(h.value, "chunked") {
+                return Meta { status: 501, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
+                    keep_alive: false, expect_continue: false }
+            }
+            m.chunked = true
+        } else if eq_ci(h.name, "connection") {
+            if has_token(h.value, "close") {
+                m.close = true
+            }
+            if has_token(h.value, "keep-alive") {
+                m.keep_alive = true
+            }
+        } else if eq_ci(h.name, "expect") {
+            if !eq_ci(h.value, "100-continue") {
+                return Meta { status: 417, host: "", hosts: 0, content_length: -1, chunked: false, close: false,
+                    keep_alive: false, expect_continue: false }
+            }
+            m.expect_continue = true
+        }
+        k = k + 1
+    }
+    if m.chunked && m.content_length >= 0 {
+        return Meta { status: 400, host: "", hosts: 0, content_length: -1, chunked: false, close: false, keep_alive: false,
+            expect_continue: false }
+    }
+    return m
+}
+
+// ---- the request target
+
+struct Target {
+    status: Int,
+    path: Str,
+    query: Str,
+}
+
+// Splits origin-form (`/p?q`), absolute-form (`http://host/p?q`) and
+// asterisk-form (`*`, only for OPTIONS) into path and query.
+fn split_target(method: Str, t: Str) -> Target
+    requires small(t) && 1 <= len(t)
+    ensures result.status == 0 || result.status == 400
+    ensures result.status == 0 ==> 1 <= len(result.path)
+{
+    if t[0] == '*' {
+        if len(t) == 1 && method == "OPTIONS" {
+            return Target { status: 0, path: "*", query: "" }
+        }
+        return Target { status: 400, path: "", query: "" }
+    }
+    var start = 0
+    if t[0] != '/' {
+        var s = 0
+        if len(t) >= 7 && eq_ci_at(t, 0, 7, "http://") {
+            s = 7
+        } else if len(t) >= 8 && eq_ci_at(t, 0, 8, "https://") {
+            s = 8
+        } else {
+            return Target { status: 400, path: "", query: "" }
+        }
+        var a = s
+        while a < len(t) && t[a] != '/' && t[a] != '?'
+            invariant s <= a && a <= len(t)
+            decreases len(t) - a
+        {
+            a = a + 1
+        }
+        if a == s {
+            return Target { status: 400, path: "", query: "" }
+        }
+        if a == len(t) {
+            return Target { status: 0, path: "/", query: "" }
+        }
+        if t[a] == '?' {
+            return Target { status: 0, path: "/", query: substr(t, a + 1, len(t)) }
+        }
+        start = a
+    }
+    var q = start
+    while q < len(t) && t[q] != '?'
+        invariant start <= q && q <= len(t)
+        decreases len(t) - q
+    {
+        q = q + 1
+    }
+    if q == start {
+        return Target { status: 0, path: "/", query: substr(t, q + 1, len(t)) }
+    }
+    if q == len(t) {
+        return Target { status: 0, path: substr(t, start, q), query: "" }
+    }
+    return Target { status: 0, path: substr(t, start, q), query: substr(t, q + 1, len(t)) }
+}
+
+// ---- the whole head
+
+fn rejected(status: Int) -> Head
+    requires status_code(status)
+{
+    return Rejected(status)
+}
+
+// Leading empty lines before the request line are ignored (RFC 9112 2.2).
+fn skip_blank_lines(buf: Str) -> Int
+    requires small(buf)
+    ensures 0 <= result && result <= len(buf)
+{
+    var i = 0
+    while i + 1 < len(buf) && buf[i] == 13 && buf[i + 1] == 10
+        invariant 0 <= i && i <= len(buf)
+        decreases len(buf) - i
+    {
+        i = i + 2
+    }
+    return i
+}
+
+// Parses the request line and header fields at the start of `buf`.
+pub fn parse_head(buf: Str, lim: Limits) -> Head
+    requires limits_ok(lim)
+    ensures match result {
+        Parsed(r, n) => 0 < n && n <= len(buf) && n <= lim.max_head && token(r.method) && target_text(r.target)
+            && (r.minor == 0 || r.minor == 1) && len(r.headers) <= lim.max_headers && headers_ok(r.headers)
+            && field_value(r.host)
+            && -1 <= r.content_length && r.content_length <= lim.max_body && !(r.chunked && r.content_length >= 0)
+            && len(r.body) == 0 && 1 <= len(r.path),
+        Rejected(s) => status_code(s),
+        Incomplete => len(buf) < lim.max_head,
+    }
+{
+    if !small(buf) {
+        return rejected(431)
+    }
+    let i = skip_blank_lines(buf)
+    let end = head_end(buf, i)
+    if end == -1 {
+        if len(buf) >= lim.max_head {
+            return rejected(431)
+        }
+        return Incomplete
+    }
+    if end > lim.max_head {
+        return rejected(431)
+    }
+    if end - i == 4 {
+        return rejected(400)
+    }
+    let l = request_line(buf, i, end)
+    if l.status != 0 {
+        return rejected(l.status)
+    }
+    let f = fields(buf, l.next, end, lim.max_headers)
+    if f.status != 0 {
+        return rejected(f.status)
+    }
+    let m = meta(f.headers, lim.max_body)
+    if m.status != 0 {
+        return rejected(m.status)
+    }
+    if (l.minor == 1 && m.hosts != 1) || m.hosts > 1 || (l.minor == 0 && m.chunked) {
+        return rejected(400)
+    }
+    let t = split_target(l.method, l.target)
+    if t.status != 0 {
+        return rejected(t.status)
+    }
+    var keep = !m.close
+    if l.minor == 0 {
+        keep = m.keep_alive && !m.close
+    }
+    let r = Request { method: l.method, target: l.target, path: t.path, query: t.query, minor: l.minor, headers: f.headers,
+        host: m.host, content_length: m.content_length, chunked: m.chunked, keep_alive: keep,
+        expect_continue: m.expect_continue && l.minor == 1, body: "" }
+    return Parsed(r, end)
+}
+
+// ---- chunked bodies (RFC 9112 section 7.1)
+
+pub enum Body {
+    // more bytes are needed
+    BodyIncomplete,
+    // the decoded body and the index just past the message
+    BodyDone(Str, Int),
+    // malformed or too large: answer with this status and close
+    BodyRejected(Int),
+}
+
+fn is_hex(c: Int) -> Bool {
+    return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
+}
+
+fn hex(c: Int) -> Int
+    ensures -1 <= result && result < 16
+    ensures is_hex(c) == (result >= 0)
+{
+    if '0' <= c && c <= '9' {
+        return c - '0'
+    }
+    if 'a' <= c && c <= 'f' {
+        return c - 'a' + 10
+    }
+    if 'A' <= c && c <= 'F' {
+        return c - 'A' + 10
+    }
+    return -1
+}
+
+// The end of the trailer section that starts at t: the index just past its
+// final empty line, -1 if more bytes are needed, or -2 if it is malformed or
+// longer than `max` bytes. Trailer fields are checked like header fields and
+// then dropped.
+fn trailers(buf: Str, t: Int, max: Int) -> Int
+    requires small(buf) && 0 <= t && t <= len(buf) && 0 <= max
+    ensures result == -1 || result == -2 || (t + 2 <= result && result <= len(buf))
+{
+    var p = t
+    while p < len(buf)
+        invariant t <= p && p <= len(buf)
+        decreases len(buf) - p
+    {
+        var q = p
+        while q < len(buf) && buf[q] != 13 && buf[q] != 10
+            invariant p <= q && q <= len(buf)
+            decreases len(buf) - q
+        {
+            if !is_field_byte(buf[q]) {
+                return -2
+            }
+            q = q + 1
+        }
+        if q - t > max {
+            return -2
+        }
+        if q + 1 >= len(buf) {
+            return -1
+        }
+        if buf[q] != 13 || buf[q + 1] != 10 {
+            return -2
+        }
+        if q == p {
+            return q + 2
+        }
+        p = q + 2
+    }
+    return -1
+}
+
+// Decodes the chunked body that starts at `from`.
+pub fn chunked_body(buf: Str, from: Int, lim: Limits) -> Body
+    requires limits_ok(lim) && 0 <= from && from <= len(buf)
+    ensures match result {
+        BodyDone(b, n) => from <= n && n <= len(buf) && len(b) <= lim.max_body,
+        BodyRejected(s) => status_code(s),
+        BodyIncomplete => true,
+    }
+{
+    if !small(buf) {
+        return BodyRejected(413)
+    }
+    var body = ""
+    var i = from
+    while i < len(buf)
+        invariant from <= i && i <= len(buf) && len(body) <= lim.max_body
+        decreases len(buf) - i
+    {
+        // chunk-size: below 2^60
+        var j = i
+        var n = 0
+        while j < len(buf) && is_hex(buf[j]) && n < 72057594037927936
+            invariant i <= j && j <= len(buf)
+            invariant 0 <= n && n < 1152921504606846976
+            decreases len(buf) - j
+        {
+            n = n * 16 + hex(buf[j])
+            j = j + 1
+        }
+        if j == len(buf) {
+            return BodyIncomplete
+        }
+        if j == i || is_hex(buf[j]) {
+            return BodyRejected(400)
+        }
+        // chunk extensions are skipped; they must look like field bytes
+        var e = j
+        while e < len(buf) && buf[e] != 13
+            invariant j <= e && e <= len(buf)
+            decreases len(buf) - e
+        {
+            if !is_field_byte(buf[e]) || e - j > 1024 {
+                return BodyRejected(400)
+            }
+            e = e + 1
+        }
+        if e + 1 >= len(buf) {
+            return BodyIncomplete
+        }
+        if buf[e + 1] != 10 || (e != j && buf[j] != ';' && !is_ows(buf[j])) {
+            return BodyRejected(400)
+        }
+        let d = e + 2
+        if n == 0 {
+            let t = trailers(buf, d, lim.max_head)
+            if t == -1 {
+                return BodyIncomplete
+            }
+            if t == -2 {
+                return BodyRejected(400)
+            }
+            return BodyDone(body, t)
+        }
+        if n > lim.max_body - len(body) {
+            return BodyRejected(413)
+        }
+        if d + n + 2 > len(buf) {
+            return BodyIncomplete
+        }
+        if buf[d + n] != 13 || buf[d + n + 1] != 10 {
+            return BodyRejected(400)
+        }
+        body = body + substr(buf, d, d + n)
+        i = d + n + 2
+    }
+    return BodyIncomplete
+}
+
+// ---- responses
+
+pub type Status = Int where 100 <= self && self <= 599
+
+pub struct Response {
+    status: Status,
+    headers: [Header],
+    body: Str,
+}
+
+// The reason phrase for a status code ("" for unknown codes, which is allowed).
+pub fn reason(s: Int) -> Str {
+    let codes = [100, 101, 200, 201, 202, 204, 206, 301, 302, 303, 304, 307, 308, 400, 401, 403, 404, 405, 406, 408, 409,
+        410, 411, 412, 413, 414, 415, 416, 417, 422, 426, 428, 429, 431, 500, 501, 502, 503, 504, 505]
+    let names = ["Continue", "Switching Protocols", "OK", "Created", "Accepted", "No Content", "Partial Content",
+        "Moved Permanently", "Found", "See Other", "Not Modified", "Temporary Redirect", "Permanent Redirect", "Bad Request",
+        "Unauthorized", "Forbidden", "Not Found", "Method Not Allowed", "Not Acceptable", "Request Timeout", "Conflict",
+        "Gone", "Length Required", "Precondition Failed", "Content Too Large", "URI Too Long", "Unsupported Media Type",
+        "Range Not Satisfiable", "Expectation Failed", "Unprocessable Content", "Upgrade Required", "Precondition Required",
+        "Too Many Requests", "Request Header Fields Too Large", "Internal Server Error", "Not Implemented", "Bad Gateway",
+        "Service Unavailable", "Gateway Timeout", "HTTP Version Not Supported"]
+    var k = 0
+    while k < len(codes) && k < len(names)
+        invariant 0 <= k
+        decreases len(codes) - k
+    {
+        if codes[k] == s {
+            return names[k]
+        }
+        k = k + 1
+    }
+    return ""
+}
+
+// A response with a Content-Type and a body.
+pub fn respond(status: Status, content_type: Value, body: Str) -> Response {
+    let h = Header { name: "content-type", value: content_type }
+    return Response { status: status, headers: array(1, h), body: body }
+}
+
+// A plain-text (UTF-8) response.
+pub fn text(status: Status, body: Str) -> Response {
+    return respond(status, "text/plain; charset=utf-8", body)
+}
+
+// An HTML (UTF-8) response.
+pub fn html(status: Status, body: Str) -> Response {
+    return respond(status, "text/html; charset=utf-8", body)
+}
+
+// A JSON response; the body is sent as given.
+pub fn json(status: Status, body: Str) -> Response {
+    return respond(status, "application/json", body)
+}
+
+// The response with one more header field. Content-Length,
+// Transfer-Encoding and Connection are managed by the server and dropped.
+pub fn with_header(r: Response, name: Name, value: Value) -> Response {
+    var o = r
+    o.headers = push(o.headers, Header { name: name, value: value })
+    return o
+}
+
+// Statuses whose responses never carry a body (RFC 9110 sections 15.2, 15.3.5, 15.4.5).
+pub fn bodiless(s: Int) -> Bool {
+    return (100 <= s && s <= 199) || s == 204 || s == 304
+}
+
+// Fields the server sets itself, so a handler cannot break message framing.
+fn framing(name: Str) -> Bool {
+    return eq_ci(name, "content-length") || eq_ci(name, "transfer-encoding") || eq_ci(name, "connection")
+}
+
+// The bytes of `r` on the wire, after `HTTP/1.1 <status> <reason>`. The body
+// is omitted for HEAD requests and bodiless statuses. `extra` is added as is
+// (the server's Date line, already terminated by CR LF).
+pub fn serialize(r: Response, head_only: Bool, keep_alive: Bool, extra: Str) -> Str {
+    var o = "HTTP/1.1 " + to_str(r.status) + " " + reason(r.status) + "\r\n"
+    let hs = r.headers
+    var k = 0
+    while k < len(hs)
+        invariant 0 <= k && k <= len(hs)
+        decreases len(hs) - k
+    {
+        let h = hs[k]
+        if !framing(h.name) && is_token(h.name) && is_field_value(h.value) {
+            o = o + h.name + ": " + h.value + "\r\n"
+        }
+        k = k + 1
+    }
+    o = o + extra
+    if !bodiless(r.status) {
+        o = o + "content-length: " + to_str(len(r.body)) + "\r\n"
+    }
+    if !keep_alive {
+        o = o + "connection: close\r\n"
+    }
+    o = o + "\r\n"
+    if !head_only && !bodiless(r.status) {
+        o = o + r.body
+    }
+    return o
+}
+
+// ---- dates (RFC 9110 section 5.6.7: IMF-fixdate)
+
+// Days since 1970-01-01 to (year, month, day), by Howard Hinnant's
+// civil_from_days algorithm, for dates from 1970 to 9999.
+struct Civil { y: Int, m: Int, d: Int }
+
+fn civil(days: Int) -> Civil
+    requires 0 <= days && days <= 2932896
+    ensures 1970 <= result.y && result.y <= 10000 && 1 <= result.m && result.m <= 12 && 1 <= result.d && result.d <= 31
+{
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    var m = mp + 3
+    if mp >= 10 {
+        m = mp - 9
+    }
+    var y = yoe + era * 400
+    if m <= 2 {
+        y = y + 1
+    }
+    if y < 1970 || y > 10000 || d < 1 || d > 31 {
+        return Civil { y: 1970, m: 1, d: 1 }
+    }
+    return Civil { y: y, m: m, d: d }
+}
+
+fn two(n: Int) -> Str
+    requires 0 <= n && n <= 99
+{
+    return from_byte('0' + n / 10) + from_byte('0' + n % 10)
+}
+
+// `Date: Sun, 06 Nov 1994 08:49:37 GMT` and CR LF, for a Unix time.
+pub fn date_line(t: Int) -> Str {
+    if t < 0 || t > 253402300799 {
+        return ""
+    }
+    let days = t / 86400
+    let secs = t % 86400
+    let c = civil(days)
+    let wd = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+    let mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    return "date: " + wd[days % 7] + ", " + two(c.d) + " " + mon[c.m - 1] + " " + to_str(c.y) + " " + two(secs / 3600) + ":"
+        + two(secs / 60 % 60) + ":" + two(secs % 60) + " GMT\r\n"
+}
+
+// ---- the server
+//
+// One process runs an event loop over non-blocking sockets; `workers`
+// processes share the listening socket. The application owns the loop:
+//
+//     var srv = http.serve(io, http.defaults("0.0.0.0", 8080))
+//     while http.running(srv) decreases * {
+//         let ev = http.next(io, &srv)
+//         match ev {
+//             http.Incoming(t, req) => { http.reply(io, &srv, t, route(req)) },
+//             http.Idle => {},
+//         }
+//     }
+//
+// Each connection handles one request at a time (pipelined requests wait in
+// its buffer), stops reading while a response is pending (backpressure), and
+// is closed when it exceeds a limit or a deadline.
+
+pub struct Config {
+    host: Str,
+    port: Int,
+    // worker processes (1: no fork)
+    workers: Int,
+    backlog: Int,
+    limits: Limits,
+    // time to receive a whole request head (and body), from its first byte
+    read_timeout_ms: Int,
+    // time a kept-alive connection may wait for its next request
+    idle_timeout_ms: Int,
+    // time to send a response
+    write_timeout_ms: Int,
+    // open connections per worker
+    max_conns: Int,
+    // on SIGTERM / SIGINT, time to finish requests in progress
+    drain_timeout_ms: Int,
+}
+
+pub fn config_ok(c: Config) -> Bool {
+    return 0 <= c.port && c.port <= 65535 && 1 <= c.workers && c.workers <= 1024 && 1 <= c.backlog && c.backlog <= 65535
+        && limits_ok(c.limits) && 1 <= c.read_timeout_ms && c.read_timeout_ms <= 86400000 && 1 <= c.idle_timeout_ms
+        && c.idle_timeout_ms <= 86400000 && 1 <= c.write_timeout_ms && c.write_timeout_ms <= 86400000 && 1 <= c.max_conns
+        && c.max_conns <= 1000000 && 0 <= c.drain_timeout_ms && c.drain_timeout_ms <= 86400000
+}
+
+// One worker, default limits, 10 s to read a request, 60 s keep-alive,
+// 30 s to write, 10000 connections, 10 s to drain.
+pub fn defaults(host: Str, port: Int) -> Config
+    requires 0 <= port && port <= 65535
+    ensures config_ok(result)
+{
+    return Config { host: host, port: port, workers: 1, backlog: 1024, limits: default_limits(), read_timeout_ms: 10000,
+        idle_timeout_ms: 60000, write_timeout_ms: 30000, max_conns: 10000, drain_timeout_ms: 10000 }
+}
+
+// connection states
+// 0 free, 1 waiting for a request head, 2 reading a body, 3 request queued
+// for the application, 4 request handed to the application, 5 writing a
+// response then going back to 1, 6 writing a response then closing
+struct Slot {
+    st: Int,
+    conn: net.Conn,
+    id: Int,
+    inbuf: Str,
+    // where the next head_end search starts
+    scanned: Int,
+    req: Request,
+    // bytes of inbuf the request head takes, and the whole request
+    hlen: Int,
+    used: Int,
+    // readiness the poller reports for this connection: 1 readable, 2 writable
+    want: Int,
+    out: Str,
+    sent: Int,
+    deadline: Int,
+    head_only: Bool,
+    keep: Bool,
+}
+
+pub struct Server {
+    cfg: Config,
+    ok: Bool,
+    err: Str,
+    lst: net.Listener,
+    watching: Bool,
+    slots: [Slot],
+    // indices of slots in state 3, oldest first, and where the queue starts
+    ready: [Int],
+    head: Int,
+    active: Int,
+    worker: Int,
+    draining: Bool,
+    drain_until: Int,
+    now: Int,
+    date_t: Int,
+    date: Str,
+    // the next time to look for expired deadlines
+    sweep_at: Int,
+}
+
+pub fn server_ok(s: Server) -> Bool {
+    return config_ok(s.cfg) && 0 <= s.head && s.head <= len(s.ready) && 0 <= s.active && s.active <= s.cfg.max_conns
+        && 0 <= s.now && s.now <= 4611686018427387903
+}
+
+fn blank_request() -> Request {
+    return Request { method: "GET", target: "/", path: "/", query: "", minor: 1, headers: array(0, Header { name: "x", value: "" }),
+        host: "", content_length: -1, chunked: false, keep_alive: false, expect_continue: false, body: "" }
+}
+
+fn blank_slot() -> Slot {
+    return Slot { st: 0, conn: net.Conn { h: -1 }, id: -1, inbuf: "", scanned: 0, req: blank_request(), hlen: 0, used: 0, want: 0, out: "",
+        sent: 0, deadline: 0, head_only: false, keep: false }
+}
+
+// Listens, starts the worker processes and returns the server of this
+// worker. If listening fails, `running` is false and `error` says why.
+pub fn serve(io: Io, cfg: Config) -> Server
+    requires config_ok(cfg)
+    ensures server_ok(result)
+{
+    var srv = Server { cfg: cfg, ok: false, err: "", lst: net.Listener { h: -1 }, watching: false,
+        slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
+        now: net.now_ms(io), date_t: -1, date: "", sweep_at: 0 }
+    match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
+        net.ListenFailed(m) => {
+            srv.err = "listen on " + cfg.host + ":" + to_str(cfg.port) + ": " + m
+            return srv
+        },
+        net.Listening(l) => {
+            srv.lst = l
+        },
+    }
+    srv.worker = net.workers(io, cfg.workers)
+    srv.watching = net.watch_listener(io, srv.lst)
+    srv.ok = srv.watching
+    if !srv.ok {
+        srv.err = "cannot watch the listening socket"
+    }
+    return srv
+}
+
+// The server is still serving: true until listening failed, or until it
+// was asked to stop (SIGTERM / SIGINT) and has finished or abandoned the
+// requests in progress.
+pub fn running(srv: Server) -> Bool {
+    return srv.ok
+}
+
+// Why the server is not running ("" if it stopped normally).
+pub fn error(srv: Server) -> Str {
+    return srv.err
+}
+
+// The index of this worker process, from 0.
+pub fn worker(srv: Server) -> Int {
+    return srv.worker
+}
+
+pub enum Next {
+    // a request; answer it with `reply` and this ticket
+    Incoming(Int, Request),
+    // nothing to do yet (a timeout, a signal, or I/O in progress)
+    Idle,
+}
+
+// The slot for a socket handle: descriptors are small integers, so the low
+// 32 bits index the slot table directly.
+fn slot_of(id: Int) -> Int
+    ensures 0 <= result && result < 4294967296
+{
+    if id < 0 {
+        return 0
+    }
+    return id % 4294967296
+}
+
+// Buffers stay far below 2^50 bytes: a connection that would exceed its
+// limits is answered with an error and closed.
+fn slot_ok(s: Slot) -> Bool {
+    return 0 <= s.sent && s.sent <= len(s.out) && 0 <= s.scanned && s.scanned <= len(s.inbuf) && 0 <= s.hlen
+        && s.hlen <= s.used && s.used <= len(s.inbuf) && len(s.inbuf) <= 1125899906842624
+        && len(s.out) <= 4611686018427387904 && 0 <= s.deadline && s.deadline <= 4611686018427387904
+}
+
+spec fn now_ok(now: Int) -> Bool {
+    return 0 <= now && now <= 4611686018427387903
+}
+
+fn after(now: Int, ms: Int) -> Int
+    requires now_ok(now) && 0 <= ms && ms <= 86400000
+    ensures 0 <= result && result <= 4611686018427387904
+{
+    if now > 4611686018427387904 - ms {
+        return 4611686018427387904
+    }
+    return now + ms
+}
+
+// Queues bytes to send.
+fn queue_out(inout s: Slot, bytes: Str)
+    requires slot_ok(s)
+    ensures slot_ok(s) && s.st == old(s).st
+{
+    if len(s.out) > 1125899906842624 || len(bytes) > 1125899906842624 {
+        return
+    }
+    s.out = s.out + bytes
+}
+
+// Answers with an error status and closes after sending it.
+fn fail(inout s: Slot, status: Status, cfg: Config, now: Int, date: Str)
+    requires slot_ok(s) && config_ok(cfg) && now_ok(now)
+    ensures slot_ok(s) && s.st == 6
+{
+    queue_out(&s, serialize(text(status, reason(status) + "\n"), false, false, date))
+    s.st = 6
+    s.deadline = after(now, cfg.write_timeout_ms)
+}
+
+// Parses what has arrived: moves from state 1 (head) to 2 (body) to 3
+// (request complete), or answers an error.
+fn advance(inout s: Slot, cfg: Config, now: Int, date: Str)
+    requires slot_ok(s) && config_ok(cfg) && now_ok(now)
+    ensures slot_ok(s)
+{
+    if s.st == 1 {
+        read_head(&s, cfg, now, date)
+    }
+    if s.st == 2 {
+        read_body(&s, cfg, now, date)
+    }
+}
+
+fn read_head(inout s: Slot, cfg: Config, now: Int, date: Str)
+    requires slot_ok(s) && config_ok(cfg) && now_ok(now)
+    ensures slot_ok(s)
+{
+    let lim = cfg.limits
+    if len(s.inbuf) == 0 {
+        return
+    }
+    var from = 0
+    if s.scanned > 3 {
+        from = s.scanned - 3
+    }
+    if head_end(s.inbuf, from) == -1 && len(s.inbuf) < lim.max_head {
+        s.scanned = len(s.inbuf)
+        return
+    }
+    let h = parse_head(s.inbuf, lim)
+    if h is Incomplete {
+        s.scanned = len(s.inbuf)
+        return
+    }
+    match h {
+        Rejected(code) => {
+            fail(&s, code, cfg, now, date)
+        },
+        Parsed(r, n) => {
+            let cont = r.expect_continue && (r.chunked || r.content_length > 0) && len(s.inbuf) == n
+            s.head_only = r.method == "HEAD"
+            s.req = r
+            s.hlen = n
+            s.used = n
+            s.st = 2
+            if cont {
+                queue_out(&s, "HTTP/1.1 100 Continue\r\n\r\n")
+            }
+        },
+        _ => {},
+    }
+}
+
+fn read_body(inout s: Slot, cfg: Config, now: Int, date: Str)
+    requires slot_ok(s) && config_ok(cfg) && now_ok(now)
+    ensures slot_ok(s)
+{
+    let lim = cfg.limits
+    var req = s.req
+    if req.chunked {
+        match chunked_body(s.inbuf, s.hlen, lim) {
+            BodyRejected(code) => {
+                fail(&s, code, cfg, now, date)
+            },
+            BodyDone(b, n) => {
+                req.body = b
+                s.req = req
+                s.used = n
+                s.st = 3
+            },
+            _ => {},
+        }
+        return
+    }
+    var cl = req.content_length
+    if cl < 0 {
+        cl = 0
+    }
+    if len(s.inbuf) - s.hlen >= cl {
+        req.body = substr(s.inbuf, s.hlen, s.hlen + cl)
+        s.req = req
+        s.used = s.hlen + cl
+        s.st = 3
+    }
+}
+
+// Reads what has arrived on a connection in state 1 or 2. Returns false if
+// the connection is finished and must be closed.
+fn on_readable(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
+    requires slot_ok(s) && config_ok(cfg) && now_ok(now)
+    ensures slot_ok(s)
+{
+    let lim = cfg.limits
+    match net.recv(io, s.conn, 65536) {
+        net.Data(d) => {
+            if len(s.inbuf) + len(d) > lim.max_head + lim.max_body + 65536 {
+                fail(&s, 413, cfg, now, date)
+                return true
+            }
+            if len(s.inbuf) == 0 && s.st == 1 {
+                s.deadline = after(now, cfg.read_timeout_ms)
+            }
+            s.inbuf = s.inbuf + d
+            advance(&s, cfg, now, date)
+            return true
+        },
+        net.Pending => {
+            return true
+        },
+        _ => {
+            return false
+        },
+    }
+}
+
+// Sends queued bytes. Returns false if the connection is finished.
+fn flush(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
+    requires slot_ok(s) && config_ok(cfg) && now_ok(now)
+    ensures slot_ok(s)
+{
+    if s.sent < len(s.out) {
+        let n = net.send(io, s.conn, s.out, s.sent)
+        if n < 0 {
+            return false
+        }
+        s.sent = s.sent + n
+    }
+    if s.sent < len(s.out) {
+        return true
+    }
+    s.out = ""
+    s.sent = 0
+    if s.st == 6 {
+        return false
+    }
+    if s.st == 5 {
+        // the response is out: drop the request and look at what follows it
+        s.inbuf = substr(s.inbuf, s.used, len(s.inbuf))
+        s.used = 0
+        s.hlen = 0
+        s.scanned = 0
+        s.req = blank_request()
+        s.st = 1
+        if len(s.inbuf) == 0 {
+            s.deadline = after(now, cfg.idle_timeout_ms)
+        } else {
+            s.deadline = after(now, cfg.read_timeout_ms)
+            advance(&s, cfg, now, date)
+        }
+    }
+    return true
+}
+
+// Tells the poller what this connection waits for.
+fn rewatch(io: Io, inout s: Slot) {
+    var want = 0
+    if s.st == 1 || s.st == 2 {
+        want = 1
+    }
+    if s.sent < len(s.out) {
+        want = want + 2
+    }
+    if want != s.want {
+        let ok = net.watch(io, s.conn, want % 2 == 1, want >= 2)
+        s.want = want
+    }
+}
+
+// Closes a connection and frees its slot.
+fn drop_conn(io: Io, inout s: Slot) {
+    net.close(io, s.conn)
+    s = blank_slot()
+}
+
+// Moves the slot table out of the server, so slots can be changed in place.
+fn take_slots(inout srv: Server) -> [Slot]
+    requires server_ok(srv)
+    ensures server_ok(srv) && len(result) == len(old(srv).slots)
+{
+    let slots = srv.slots
+    srv.slots = array(0, blank_slot())
+    return slots
+}
+
+// After handling a connection: frees it when it is finished (-1), reports
+// a completed request (1), and updates what the poller watches.
+fn finish(io: Io, inout s: Slot, alive: Bool) -> Int
+    ensures -1 <= result && result <= 1
+{
+    if !alive || s.st == 0 {
+        drop_conn(io, &s)
+        return -1
+    }
+    rewatch(io, &s)
+    if s.st == 3 {
+        return 1
+    }
+    return 0
+}
+
+// Handles readiness of one connection. Returns false if it is finished.
+fn on_event(io: Io, inout s: Slot, ev: net.Event, cfg: Config, now: Int, date: Str) -> Bool
+    requires config_ok(cfg) && now_ok(now)
+{
+    if !slot_ok(s) {
+        return false
+    }
+    var alive = true
+    if ev.writable {
+        alive = flush(io, &s, cfg, now, date)
+    }
+    if alive && ev.readable && (s.st == 1 || s.st == 2) {
+        alive = on_readable(io, &s, cfg, now, date)
+        if alive && s.sent < len(s.out) {
+            alive = flush(io, &s, cfg, now, date)
+        }
+    }
+    return alive
+}
+
+// A connection whose deadline passed: a request that is too slow gets 408,
+// an idle or stuck connection is closed. Returns false to close it now.
+fn expire(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
+    requires config_ok(cfg) && now_ok(now)
+{
+    if !slot_ok(s) || (s.st == 1 && len(s.inbuf) == 0) || s.st >= 5 {
+        return false
+    }
+    fail(&s, 408, cfg, now, date)
+    let alive = flush(io, &s, cfg, now, date)
+    return alive
+}
+
+// The bookkeeping of one event loop step.
+struct Books { active: Int, ready: [Int], sweep_at: Int }
+
+fn books(b: Books, delta: Int, k: Int) -> Books
+    requires 0 <= b.active && b.active <= 1000000 && -1 <= delta && delta <= 1
+    ensures 0 <= result.active && result.active <= b.active && len(result.ready) >= len(b.ready)
+{
+    var o = b
+    if delta == -1 && o.active > 0 {
+        o.active = o.active - 1
+    }
+    if delta == 1 {
+        o.ready = push(o.ready, k)
+    }
+    return o
+}
+
+// Closes connections whose deadline has passed (and, while draining, idle ones).
+fn sweep(io: Io, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str, draining: Bool) -> Books
+    requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
+    ensures 0 <= result.active && result.active <= cfg.max_conns && len(slots) == len(old(slots))
+    ensures len(result.ready) >= len(b.ready)
+{
+    let n0 = len(slots)
+    var o = b
+    var k = 0
+    while k < len(slots)
+        invariant 0 <= k && k <= len(slots) && len(slots) == n0 && 0 <= o.active && o.active <= cfg.max_conns
+        invariant len(o.ready) >= len(b.ready)
+        decreases len(slots) - k
+    {
+        let st = slots[k].st
+        let idle = st == 1 && len(slots[k].inbuf) == 0
+        if (st != 0 && st != 3 && st != 4 && slots[k].deadline < now) || (draining && idle) {
+            var s = slots[k]
+            slots[k] = blank_slot()
+            let alive = expire(io, &s, cfg, now, date)
+            let d = finish(io, &s, alive)
+            o = books(o, d, k)
+            slots[k] = s
+        }
+        k = k + 1
+    }
+    return o
+}
+
+// Accepts waiting connections, up to the connection limit.
+fn accept_all(io: Io, inout slots: [Slot], b: Books, lst: net.Listener, cfg: Config, now: Int) -> Books
+    requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns && len(slots) <= 16777216
+    ensures 0 <= result.active && result.active <= cfg.max_conns && len(slots) <= 16777216
+    ensures len(result.ready) == len(b.ready)
+{
+    var o = b
+    var n = 0
+    while n < 256 && o.active < cfg.max_conns
+        invariant 0 <= n && n <= 256 && 0 <= o.active && o.active <= cfg.max_conns && len(slots) <= 16777216
+        invariant len(o.ready) == len(b.ready)
+        decreases 256 - n
+    {
+        n = n + 1
+        match net.accept(io, lst) {
+            net.Accepted(c) => {
+                let id = net.conn_id(c)
+                let k = slot_of(id)
+                if k >= 16777216 {
+                    net.close(io, c)
+                } else {
+                    while len(slots) <= k
+                        invariant len(slots) <= 16777216
+                        decreases 16777216 - len(slots)
+                    {
+                        slots = push(slots, blank_slot())
+                    }
+                    var s = blank_slot()
+                    s.st = 1
+                    s.conn = c
+                    s.id = id
+                    s.deadline = after(now, cfg.read_timeout_ms)
+                    rewatch(io, &s)
+                    slots[k] = s
+                    o.active = o.active + 1
+                }
+            },
+            _ => {
+                n = 256
+            },
+        }
+    }
+    return o
+}
+
+fn close_all(io: Io, inout slots: [Slot])
+    ensures len(slots) == len(old(slots))
+{
+    let n0 = len(slots)
+    var k = 0
+    while k < len(slots)
+        invariant 0 <= k && k <= len(slots) && len(slots) == n0
+        decreases len(slots) - k
+    {
+        if slots[k].st != 0 {
+            var s = slots[k]
+            drop_conn(io, &s)
+            slots[k] = s
+        }
+        k = k + 1
+    }
+}
+
+// Returns the oldest queued request, if any.
+fn pop_ready(inout srv: Server) -> Next
+    requires server_ok(srv)
+    ensures server_ok(srv)
+{
+    while srv.head < len(srv.ready)
+        invariant server_ok(srv)
+        decreases len(srv.ready) - srv.head
+    {
+        let k = srv.ready[srv.head]
+        srv.head = srv.head + 1
+        if srv.head == len(srv.ready) {
+            srv.ready = array(0, 0)
+            srv.head = 0
+        }
+        if 0 <= k && k < len(srv.slots) && srv.slots[k].st == 3 {
+            var slots = take_slots(&srv)
+            var s = slots[k]
+            slots[k] = blank_slot()
+            s.st = 4
+            let r = s.req
+            let t = s.id
+            slots[k] = s
+            srv.slots = slots
+            return Incoming(t, r)
+        }
+    }
+    return Idle
+}
+
+// Refreshes the clock and the cached Date line.
+fn tick(io: Io, inout srv: Server)
+    requires server_ok(srv)
+    ensures server_ok(srv)
+{
+    srv.now = net.now_ms(io)
+    let t = net.unix_time(io)
+    if t != srv.date_t {
+        srv.date_t = t
+        srv.date = date_line(t)
+    }
+}
+
+// Handles the events of one wait.
+fn dispatch(io: Io, inout slots: [Slot], b: Books, evs: [net.Event], lst: net.Listener, accepting: Bool, cfg: Config, now: Int,
+    date: Str) -> Books
+    requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
+    ensures 0 <= result.active && result.active <= cfg.max_conns && len(result.ready) >= len(b.ready)
+{
+    let lid = net.listener_id(lst)
+    var o = b
+    var i = 0
+    while i < len(evs)
+        invariant 0 <= i && i <= len(evs) && 0 <= o.active && o.active <= cfg.max_conns && len(o.ready) >= len(b.ready)
+        decreases len(evs) - i
+    {
+        let ev = evs[i]
+        if ev.id == lid {
+            if accepting && len(slots) <= 16777216 {
+                o = accept_all(io, &slots, o, lst, cfg, now)
+            }
+        } else {
+            let k = slot_of(ev.id)
+            if k < len(slots) && slots[k].id == ev.id && slots[k].st != 0 {
+                var s = slots[k]
+                slots[k] = blank_slot()
+                let alive = on_event(io, &s, ev, cfg, now, date)
+                let d = finish(io, &s, alive)
+                o = books(o, d, k)
+                slots[k] = s
+            }
+        }
+        i = i + 1
+    }
+    return o
+}
+
+fn sweep_if_due(io: Io, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str, draining: Bool) -> Books
+    requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
+    ensures 0 <= result.active && result.active <= cfg.max_conns && len(result.ready) >= len(b.ready)
+{
+    if now < b.sweep_at && !draining {
+        return b
+    }
+    var o = sweep(io, &slots, b, cfg, now, date, draining)
+    o.sweep_at = after(now, 1000)
+    return o
+}
+
+// The listener and shutdown state after a round.
+struct Ctl { accepting: Bool, draining: Bool, drain_until: Int, stop: Bool }
+
+fn control(io: Io, lst: net.Listener, c: Ctl, active: Int, cfg: Config, now: Int) -> Ctl
+    requires config_ok(cfg) && now_ok(now)
+{
+    var o = c
+    o.stop = false
+    // stop accepting at the connection limit, resume below it
+    if o.accepting && active >= cfg.max_conns {
+        let off = net.unwatch_listener(io, lst)
+        o.accepting = false
+    } else if !o.accepting && !o.draining && active < cfg.max_conns {
+        o.accepting = net.watch_listener(io, lst)
+    }
+    if !o.draining && net.stopping(io) {
+        o.draining = true
+        o.drain_until = after(now, cfg.drain_timeout_ms)
+        let off = net.unwatch_listener(io, lst)
+        net.close_listener(io, lst)
+        o.accepting = false
+    }
+    o.stop = o.draining && (active == 0 || now > o.drain_until)
+    return o
+}
+
+// One round of the event loop: waits for I/O (at most a second) and
+// processes it.
+fn pump(io: Io, inout srv: Server)
+    requires server_ok(srv)
+    ensures server_ok(srv)
+{
+    let evs = net.wait(io, 1000)
+    tick(io, &srv)
+    var slots = take_slots(&srv)
+    let cfg = srv.cfg
+    let b0 = Books { active: srv.active, ready: srv.ready, sweep_at: srv.sweep_at }
+    let b1 = dispatch(io, &slots, b0, evs, srv.lst, srv.watching && !srv.draining, cfg, srv.now, srv.date)
+    var b2 = sweep_if_due(io, &slots, b1, cfg, srv.now, srv.date, srv.draining)
+    let c = control(io, srv.lst, Ctl { accepting: srv.watching && !srv.draining, draining: srv.draining,
+        drain_until: srv.drain_until, stop: false }, b2.active, cfg, srv.now)
+    if c.stop {
+        close_all(io, &slots)
+        b2.active = 0
+        srv.ok = false
+    }
+    srv.slots = slots
+    srv.ready = b2.ready
+    srv.active = b2.active
+    srv.sweep_at = b2.sweep_at
+    srv.watching = c.accepting
+    srv.draining = c.draining
+    srv.drain_until = c.drain_until
+}
+
+// Waits for and processes I/O until a request is ready, then returns it.
+// Returns Idle after about a second without a request, so the loop can do
+// other work, and when the server has stopped.
+pub fn next(io: Io, inout srv: Server) -> Next {
+    if !server_ok(srv) {
+        return Idle
+    }
+    let first = pop_ready(&srv)
+    if first is Incoming || !srv.ok {
+        return first
+    }
+    pump(io, &srv)
+    let second = pop_ready(&srv)
+    return second
+}
+
+// Sends the response to the request with this ticket. A ticket that is not
+// waiting for a response (already answered, or its connection closed) is
+// ignored. The connection is kept alive if the client allows it and the
+// server is not stopping.
+pub fn reply(io: Io, inout srv: Server, ticket: Int, resp: Response) {
+    if !server_ok(srv) {
+        return
+    }
+    let k = slot_of(ticket)
+    if k >= len(srv.slots) {
+        return
+    }
+    if srv.slots[k].id != ticket || srv.slots[k].st != 4 {
+        return
+    }
+    let cfg = srv.cfg
+    let now = srv.now
+    let date = srv.date
+    let draining = srv.draining
+    var slots = take_slots(&srv)
+    var s = slots[k]
+    slots[k] = blank_slot()
+    let alive = send_response(io, &s, resp, draining, cfg, now, date)
+    let d = finish(io, &s, alive)
+    slots[k] = s
+    let b = books(Books { active: srv.active, ready: srv.ready, sweep_at: srv.sweep_at }, d, k)
+    srv.slots = slots
+    srv.ready = b.ready
+    srv.active = b.active
+}
+
+fn send_response(io: Io, inout s: Slot, resp: Response, draining: Bool, cfg: Config, now: Int, date: Str) -> Bool
+    requires config_ok(cfg) && now_ok(now)
+{
+    if !slot_ok(s) {
+        return false
+    }
+    let keep = s.req.keep_alive && !draining
+    let bytes = serialize(resp, s.head_only, keep, date)
+    s.keep = keep
+    queue_out(&s, bytes)
+    s.st = 6
+    if keep {
+        s.st = 5
+    }
+    s.deadline = after(now, cfg.write_timeout_ms)
+    let alive = flush(io, &s, cfg, now, date)
+    return alive
+}
