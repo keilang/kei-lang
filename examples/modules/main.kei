@@ -1,0 +1,15 @@
+// A module with a local package (`geom`) and two std packages.
+// Run with: kei run examples/modules
+import "example.com/shapes/geom"
+import "std/arrays"
+import m "std/math"
+
+fn main(io: Io) {
+    let p = geom.Point { x: 1, y: 2 }
+    let q = geom.Point { x: 4, y: -2 }
+    let d = geom.manhattan(p, q)
+    println(io, d)
+    println(io, m.max(d, 10))
+    let xs = arrays.fill(3, d)
+    println(io, arrays.contains(xs, 7))
+}

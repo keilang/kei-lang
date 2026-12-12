@@ -1,0 +1,160 @@
+# 03. 言語リファレンス
+
+Kei 0.1（プロトタイプ）で実装済みの範囲をまとめます。設計全体は [02-concept.md](02-concept.md)、
+パッケージとモジュールは [04-packages.md](04-packages.md) を参照してください。
+
+## ソースファイルとパッケージ
+
+- 1 つのディレクトリの `*.kei` ファイル全体が 1 つの**パッケージ**です。単一ファイルを渡すとそのファイルだけがパッケージになります。
+- ファイル先頭に `import` を並べ、その後に宣言を書きます。
+- `pub` を付けた宣言だけが他のパッケージから見えます。
+
+```kei
+import "std/math"              // 末尾の要素 `math` が別名になる
+import arr "std/arrays"        // 別名を付ける
+
+pub fn f(x: Int) -> Int { return math.abs(x) }
+```
+
+## 型
+
+| 型 | 意味 |
+|---|---|
+| `Int` | 64bit 符号付き整数。実行コードの算術はオーバーフローしないことが**証明義務** |
+| `Bool` | 真偽値 |
+| `[T]` | 配列（値セマンティクス。参照カウント＋コピーオンライト）。要素は `Int` / `Bool` / 構造体 / 列挙型。入れ子の配列は未対応 |
+| `struct S { f: T, ... }` | 構造体（値型） |
+| `enum E { A(T, ...), B }` | 列挙型（代数的データ型） |
+| `type T = Int where <式>` | 篩型。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
+| `Io` | I/O ケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
+
+文字列はいまのところ `println` のリテラルのみです。再帰的な型は未対応です（K0212）。
+
+### 配列
+
+```kei
+let xs = [3, 1, 4]          // リテラル（空配列は `array(0, x)`）
+let ys = array(10, 0)       // 長さ 10、要素 0
+var zs = xs                 // コピー（実体は共有され、書き込み時に複製）
+zs[0] = 9                   // 添字は範囲内であることが証明義務
+println(io, len(zs))
+```
+
+### 構造体と列挙型
+
+```kei
+struct Account { id: Int, balance: Int }
+enum Tx { Deposit(Int), Withdraw(Int), Freeze }
+
+var a = Account { id: 1, balance: 100 }
+a.balance = a.balance + 1
+
+let msg = match t {
+    Deposit(x) => x,
+    Withdraw(x) => -x,
+    Freeze => 0,
+}
+if t is Freeze { ... }
+```
+
+`match` は網羅的でなければなりません（K0214）。`_` で残りをまとめて受けられます。
+`==` は `Int` と `Bool` だけに使えます。
+
+## 関数と契約
+
+```kei
+fn name(a: Int, b: Bool) -> Int
+    requires <Bool式>      // 呼び出し側の証明義務
+    ensures  <Bool式>      // `result` で戻り値を参照。本体の証明義務
+{ ... }
+```
+
+- 仕様式（requires / ensures / invariant / assert）では `==>`、`forall i in lo..hi: e`、`exists`、`match` 式が使えます。仕様の算術は数学的整数（上限なし）です。
+- 仕様から呼べるのは `spec fn` と、本体が `{ return <式> }` だけの純粋関数です。後者は仕様の中で定義が展開されます。
+- 実行コードからの呼び出しはモジュラーに検証されます（呼び出し先の requires を証明し、ensures を仮定する）。
+
+### spec fn
+
+仕様の中だけで使う定義です。コンパイル後のバイナリには残りません（checked モードの実行時チェックでは使われます）。
+
+```kei
+spec fn sorted(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+}
+```
+
+### property
+
+```kei
+property name(x: Int) requires <式> { assert <式> }
+```
+
+SMT で証明を試み、同時に `kei test` で PBT されます。証明できなくてもビルドエラーにはならず、証明書では `tested` になります。
+
+## 文
+
+`let x = e` / `var x = e` / `x = e` / `x[i] = e` / `x.f = e` / `if c { } else if c { } else { }` / `match e { P => { } }` / `return e` / `assert e` / 関数呼び出し
+
+```kei
+while cond
+    invariant <Bool式>    // 0個以上
+    decreases <Int式>     // 必須（停止性の証明）
+{ ... }
+```
+
+- 変数のシャドーイングは禁止です。戻り値のある関数は全経路で `return` が必要です。
+
+## 自動で付く証明義務
+
+整数オーバーフロー（`+ - *`、単項 `-`）、ゼロ除算、`MIN / -1`、配列の添字範囲と長さ、篩型、呼び出し先の requires、ensures、ループ不変条件（入口・保存）、decreases（非負・減少）、assert。
+
+## 組み込み
+
+| 名前 | 内容 |
+|---|---|
+| `println(io, x)` | `Int` / `Bool` / 文字列リテラル / `[Int]` / `[Bool]` を出力 |
+| `len(xs)` | 配列の長さ |
+| `array(n, v)` | 長さ `n`、全要素 `v` の配列（`n >= 0` が証明義務） |
+
+## 標準ライブラリ（コンパイラに同梱）
+
+| パッケージ | 内容 |
+|---|---|
+| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `gcd` |
+| `std/arrays` | `sorted`, `contains_spec`（spec fn）、`contains`, `index_of`, `fill` |
+
+すべて契約付きで、コンパイラのテストで証明されています。
+
+## コマンド
+
+| コマンド | 内容 |
+|---|---|
+| `kei check [path]` | 構文・型検査 |
+| `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント |
+| `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値＋SMT が解いた入力＋乱数、失敗時は縮小 |
+| `kei build [path] [-o out] [--target T]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否 |
+| `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |
+| `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
+| `kei run [path]` | ビルドして実行 |
+| `kei cert [path]` | 関数ごとの保証レベル（proved+tested / proved / tested / failed）を JSON で出力 |
+| `kei explain K0301` | エラーコードの説明 |
+
+`path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（check / verify / test / cert）。
+すべてのコマンドが `--json` に対応しています。パッケージ管理のコマンドは [04-packages.md](04-packages.md) を参照してください。
+
+## エラーコード
+
+| 範囲 | 種類 |
+|---|---|
+| K01xx | 字句・構文 |
+| K02xx | 名前・型・ケイパビリティ・import（K0221 循環 import、K0222 パッケージなし、K0223 未使用 import、K0224 モジュール／チェックサム） |
+| K03xx | 証明（K0301 反例あり、K0302 タイムアウト、K0303 ソルバなし） |
+| K04xx | プロパティベーステスト |
+| K05xx | C コンパイル |
+
+`kei explain <CODE>` で説明を表示します。
+
+## 実装メモ
+
+- コンパイラ: Rust（`src/`）。lexer → parser → loader（パッケージと import の解決）→ typeck → verify（記号実行で検証条件を生成し SMT-LIB2 で Z3 へ）→ codegen（C）→ `zig cc`（Linux では静的 musl、クロスコンパイル）または `cc`。
+- 環境変数: `KEI_Z3`（ソルバのパス）、`KEI_CC`（C コンパイラ）、`KEI_DUMP_SMT`（SMT スクリプトを表示）、`KEI_HOME`、`KEI_GIT_BASE`。

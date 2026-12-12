@@ -1,7 +1,15 @@
+//! `kei`: the Kei compiler driver and package manager.
+
+// Diagnostics are large but only built on the cold error path.
+#![allow(clippy::result_large_err)]
+
 mod ast;
 mod codegen;
 mod diag;
 mod lexer;
+mod loader;
+mod modsys;
+mod names;
 mod parser;
 mod typeck;
 mod verify;
@@ -13,20 +21,36 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
 
-const USAGE: &str = "kei - verifiable single-binary language (prototype)
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-usage:
-  kei check  <file.kei> [--json]                 parse and type-check
-  kei verify <file.kei> [--json] [--timeout MS]  prove contracts with the SMT solver
-  kei test   <file.kei> [--json] [-n N] [--seed S]
-                                                 property-based tests generated from contracts
-  kei build  <file.kei> [-o OUT] [--no-verify] [--allow-tested] [--target TRIPLE] [--emit-c]
-                                                 verify, then compile to a static native binary
-  kei run    <file.kei> [build flags]            build and run
-  kei cert   <file.kei>                          verification certificate (proof + tests) as JSON
-  kei explain <CODE>                             explain a diagnostic code
+const USAGE: &str = "kei - a verifiable, single-binary language (prototype)
 
-environment: KEI_Z3 (solver path), KEI_CC (C compiler command)";
+usage: kei <command> [path] [flags]
+  path is a .kei file or a package directory (default: .);
+  `dir/...` runs check/verify/test/cert on every package below dir
+
+build and check:
+  kei check  [path] [--json]                  parse and type-check
+  kei verify [path] [--json] [--timeout MS]   prove contracts with the SMT solver
+  kei test   [path] [--json] [-n N] [--seed S]
+                                              property-based tests generated from contracts
+  kei build  [path] [-o OUT] [--target TRIPLE] [--allow-tested] [--no-verify] [--emit-c]
+                                              verify, then compile to a static native binary
+  kei run    [path] [build flags]             build and run
+  kei cert   [path]                           verification certificate (proof + tests) as JSON
+  kei explain <CODE>                          explain a diagnostic code
+
+modules and packages:
+  kei new <dir>                               create a new module with a hello-world program
+  kei mod init <module-path>                  create kei.mod in the current directory
+  kei get <module>[@version|@latest|@commit] add, upgrade or downgrade a dependency
+  kei mod tidy                                add missing and remove unused requirements
+  kei mod download                            download all requirements into the cache
+  kei mod verify                              check cached modules against kei.sum
+  kei mod graph                               print the module requirement graph
+
+environment: KEI_Z3 (solver), KEI_CC (C compiler), KEI_HOME (module cache, default ~/.kei),
+             KEI_GIT_BASE (URL prefix for fetching modules, default https://)";
 
 struct Opts {
     json: bool,
@@ -42,24 +66,44 @@ struct Opts {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
         println!("{USAGE}");
         return;
     }
     let cmd = args[0].as_str();
-    if cmd == "explain" {
-        let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
-        match diag::explain(code) {
-            Some(t) => println!("{code}: {t}"),
-            None => {
-                eprintln!("unknown code `{code}`");
-                exit(2);
-            }
+    match cmd {
+        "version" | "--version" | "-V" => {
+            println!("kei {VERSION}");
+            return;
         }
-        return;
+        "explain" => {
+            let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
+            match diag::explain(code) {
+                Some(t) => println!("{code}: {t}"),
+                None => {
+                    eprintln!("unknown code `{code}`");
+                    exit(2);
+                }
+            }
+            return;
+        }
+        "new" => exit(cmd_new(args.get(1).map(|s| s.as_str()))),
+        "get" => exit(cmd_get(&args[1..])),
+        "mod" => exit(cmd_mod(&args[1..])),
+        _ => {}
     }
-    let mut file = None;
-    let mut o = Opts { json: false, timeout: 10000, out: None, no_verify: false, allow_tested: false, target: None, emit_c: false, n: 1000, seed: 42 };
+    let mut path = None;
+    let mut o = Opts {
+        json: false,
+        timeout: 10000,
+        out: None,
+        no_verify: false,
+        allow_tested: false,
+        target: None,
+        emit_c: false,
+        n: 1000,
+        seed: 42,
+    };
     let mut i = 1;
     while i < args.len() {
         let a = args[i].as_str();
@@ -84,21 +128,45 @@ fn main() {
                 eprintln!("unknown flag {a}\n\n{USAGE}");
                 exit(2);
             }
-            _ => file = Some(a.to_string()),
+            _ => path = Some(a.to_string()),
         }
         i += 1;
     }
-    let file = file.unwrap_or_else(|| {
-        eprintln!("{USAGE}");
-        exit(2)
-    });
+    let path = path.unwrap_or_else(|| ".".to_string());
+    // `dir/...` runs check/verify/test/cert on every package under dir (like Go).
+    if let Some(root) = path.strip_suffix("/...").or(if path == "..." { Some(".") } else { None }) {
+        if !matches!(cmd, "check" | "verify" | "test" | "cert") {
+            eprintln!("`{cmd}` takes a single package, not `{path}`");
+            exit(2);
+        }
+        let pkgs = package_dirs(Path::new(if root.is_empty() { "." } else { root }));
+        if pkgs.is_empty() {
+            eprintln!("no packages under {root}");
+            exit(1);
+        }
+        let mut code = 0;
+        for p in pkgs {
+            let p = p.display().to_string();
+            if !o.json {
+                eprintln!("== {p}");
+            }
+            let c = match cmd {
+                "check" => cmd_check(&p, &o),
+                "verify" => cmd_verify(&p, &o),
+                "test" => cmd_test(&p, &o),
+                _ => cmd_cert(&p, &o),
+            };
+            code = code.max(c);
+        }
+        exit(code);
+    }
     let code = match cmd {
-        "check" => cmd_check(&file, &o),
-        "verify" => cmd_verify(&file, &o),
-        "test" => cmd_test(&file, &o),
-        "build" => cmd_build(&file, &o, false),
-        "run" => cmd_build(&file, &o, true),
-        "cert" => cmd_cert(&file, &o),
+        "check" => cmd_check(&path, &o),
+        "verify" => cmd_verify(&path, &o),
+        "test" => cmd_test(&path, &o),
+        "build" => cmd_build(&path, &o, false),
+        "run" => cmd_build(&path, &o, true),
+        "cert" => cmd_cert(&path, &o),
         _ => {
             eprintln!("unknown command `{cmd}`\n\n{USAGE}");
             2
@@ -107,12 +175,42 @@ fn main() {
     exit(code);
 }
 
-fn emit(diags: &mut [Diag], file: &str, json: bool, extra: serde_json::Value) {
+/// Directories under `root` that contain `.kei` files, skipping hidden
+/// directories and nested modules.
+fn package_dirs(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    fn walk(d: &Path, top: bool, out: &mut Vec<PathBuf>) {
+        if !top && d.join("kei.mod").exists() {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        let mut es: Vec<_> = rd.flatten().collect();
+        es.sort_by_key(|e| e.file_name());
+        if es.iter().any(|e| e.path().extension().is_some_and(|x| x == "kei") && e.path().is_file()) {
+            out.push(d.to_path_buf());
+        }
+        for e in es {
+            let n = e.file_name().to_string_lossy().to_string();
+            if e.path().is_dir() && !n.starts_with('.') && n != "target" {
+                walk(&e.path(), false, out);
+            }
+        }
+    }
+    walk(root, true, &mut out);
+    out
+}
+
+struct Ctx {
+    prog: Program,
+    files: Vec<String>,
+}
+
+fn emit(diags: &mut [Diag], files: &[String], json: bool, extra: serde_json::Value) {
     for d in diags.iter_mut() {
-        d.file = file.to_string();
+        d.file = files.get(d.file_id as usize).cloned().unwrap_or_default();
     }
     if json {
-        let mut v = json!({ "file": file, "diagnostics": diags });
+        let mut v = json!({ "diagnostics": diags });
         if let (Some(m), Some(e)) = (v.as_object_mut(), extra.as_object()) {
             for (k, x) in e {
                 m.insert(k.clone(), x.clone());
@@ -126,41 +224,30 @@ fn emit(diags: &mut [Diag], file: &str, json: bool, extra: serde_json::Value) {
     }
 }
 
-/// Parse + type-check. Returns the program or prints diagnostics.
-fn front(file: &str, o: &Opts) -> Result<Program, i32> {
-    let src = std::fs::read_to_string(file).unwrap_or_else(|e| {
-        eprintln!("cannot read {file}: {e}");
-        exit(2)
-    });
-    let toks = match lexer::lex(&src) {
-        Ok(t) => t,
-        Err(d) => {
-            emit(&mut [d], file, o.json, json!({}));
+/// Load packages and type-check. Prints diagnostics on failure.
+fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
+    let loaded = match loader::load(Path::new(path)) {
+        Ok(l) => l,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
             return Err(1);
         }
     };
-    let prog = match parser::Parser::new(toks).program() {
-        Ok(p) => p,
-        Err(d) => {
-            emit(&mut [d], file, o.json, json!({}));
-            return Err(1);
-        }
-    };
-    let mut diags = typeck::check(&prog);
+    let mut diags = typeck::check(&loaded.prog);
     if !diags.is_empty() {
-        emit(&mut diags, file, o.json, json!({}));
+        emit(&mut diags, &loaded.files, o.json, json!({"ok": false}));
         return Err(1);
     }
-    Ok(prog)
+    Ok(Ctx { prog: loaded.prog, files: loaded.files })
 }
 
-fn cmd_check(file: &str, o: &Opts) -> i32 {
-    match front(file, o) {
-        Ok(_) => {
+fn cmd_check(path: &str, o: &Opts) -> i32 {
+    match front(path, o) {
+        Ok(c) => {
             if o.json {
-                emit(&mut [], file, true, json!({"ok": true}));
+                emit(&mut [], &c.files, true, json!({"ok": true}));
             } else {
-                eprintln!("{file}: ok");
+                eprintln!("{path}: ok");
             }
             0
         }
@@ -172,15 +259,15 @@ fn functions_proved(out: &verify::Outcome) -> bool {
     out.reports.iter().filter(|r| r.kind == "function").all(|r| r.status == verify::Status::Proved)
 }
 
-fn cmd_verify(file: &str, o: &Opts) -> i32 {
-    let prog = match front(file, o) {
-        Ok(p) => p,
-        Err(c) => return c,
+fn cmd_verify(path: &str, o: &Opts) -> i32 {
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
     };
-    let mut out = verify::verify(&prog, o.timeout);
+    let mut out = verify::verify(&c.prog, o.timeout);
     let ok = functions_proved(&out) && !out.diags.iter().any(|d| d.code == "K0303");
     let reports = out.reports.clone();
-    emit(&mut out.diags, file, o.json, json!({ "functions": reports, "ok": ok }));
+    emit(&mut out.diags, &c.files, o.json, json!({ "functions": reports, "ok": ok }));
     if !o.json {
         for r in &reports {
             let mark = match (&r.status, r.kind) {
@@ -227,15 +314,20 @@ fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, opt: &str) -> Resu
     } else if which("zig") {
         cmd = Command::new("zig");
         cmd.arg("cc");
-        cmd.arg("-target").arg(target.unwrap_or("x86_64-linux-musl"));
+        // Linux: fully static musl binaries. Elsewhere the native libc is used
+        // (macOS has no static libc; Windows links statically by default).
+        let native = if cfg!(target_os = "linux") { "native-native-musl" } else { "native" };
+        cmd.arg("-target").arg(target.unwrap_or(native));
     } else {
         if target.is_some() {
             return Err("--target requires zig (install with `pip install ziglang`)".into());
         }
         cmd = Command::new("cc");
-        cmd.arg("-static");
+        if cfg!(target_os = "linux") {
+            cmd.arg("-static");
+        }
     }
-    cmd.args(opt.split_whitespace()).arg("-fwrapv").arg("-w").arg("-o").arg(out).arg(c_path);
+    cmd.args(opt.split_whitespace()).arg("-std=gnu11").arg("-fwrapv").arg("-w").arg("-o").arg(out).arg(c_path);
     let res = cmd.output().map_err(|e| format!("cannot run C compiler: {e}"))?;
     if !res.status.success() {
         return Err(String::from_utf8_lossy(&res.stderr).into_owned());
@@ -243,31 +335,49 @@ fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, opt: &str) -> Resu
     Ok(())
 }
 
-fn cmd_build(file: &str, o: &Opts, run: bool) -> i32 {
-    let prog = match front(file, o) {
-        Ok(p) => p,
-        Err(c) => return c,
+/// The program with every name turned into a C identifier.
+fn c_program(prog: &Program) -> Program {
+    names::map_program(prog, &|_, n| names::c_ident(n))
+}
+
+fn output_name(path: &str) -> String {
+    let p = Path::new(path);
+    let base = if p.is_dir() {
+        std::fs::canonicalize(p).ok().and_then(|c| c.file_name().map(|s| s.to_string_lossy().to_string())).unwrap_or_else(|| "main".into())
+    } else {
+        p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "main".into())
     };
+    base
+}
+
+fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    if c.prog.find_fn("main").is_none() {
+        let mut d = [Diag::error("K0211", Default::default(), "no `main` function in the main package")];
+        emit(&mut d, &c.files, o.json, json!({}));
+        return 1;
+    }
     let mut mode = codegen::Mode::Checked;
     if !o.no_verify {
-        let mut out = verify::verify(&prog, o.timeout);
+        let mut out = verify::verify(&c.prog, o.timeout);
         let proved = functions_proved(&out);
         if proved {
             mode = codegen::Mode::Trusted;
-            // property warnings are informational
             let mut warn: Vec<Diag> = out.diags.drain(..).filter(|d| d.severity == "warning").collect();
             if !warn.is_empty() && !o.json {
-                emit(&mut warn, file, false, json!({}));
+                emit(&mut warn, &c.files, false, json!({}));
             }
         } else if o.allow_tested {
-            // fall back: keep runtime checks, require PBT to pass
-            let results = run_tests(&prog, o);
+            let results = run_tests(&c.prog, o);
             let failed = match &results {
                 Ok(r) => r.iter().any(|x| x["status"] != "pass"),
                 Err(_) => true,
             };
             if failed {
-                emit(&mut out.diags, file, o.json, json!({}));
+                emit(&mut out.diags, &c.files, o.json, json!({}));
                 eprintln!("build refused: unproven functions also failed property-based tests");
                 return 1;
             }
@@ -275,22 +385,24 @@ fn cmd_build(file: &str, o: &Opts, run: bool) -> i32 {
                 eprintln!("note: some contracts are unproven; they passed property-based tests and remain checked at run time");
             }
         } else {
-            emit(&mut out.diags, file, o.json, json!({}));
+            emit(&mut out.diags, &c.files, o.json, json!({}));
             eprintln!("build refused: verification failed (use --allow-tested to accept test-only evidence, or --no-verify)");
             return 1;
         }
     }
-    let mut cg = codegen::Cg::new(&prog, mode);
+    let cprog = c_program(&c.prog);
+    let mut cg = codegen::Cg::new(&cprog, mode);
     cg.program();
     cg.c_main();
-    let c = cg.finish();
-    let stem = Path::new(file).file_stem().unwrap().to_string_lossy().to_string();
-    let out_path = PathBuf::from(o.out.clone().unwrap_or_else(|| stem.clone()));
+    let csrc = cg.finish();
+    let stem = output_name(path);
+    let out_path =
+        PathBuf::from(o.out.clone().unwrap_or_else(|| if run { work_dir().join(&stem).display().to_string() } else { stem.clone() }));
     let c_path = if o.emit_c { PathBuf::from(format!("{}.c", out_path.display())) } else { work_dir().join(format!("{stem}.c")) };
-    std::fs::write(&c_path, c).expect("write C");
+    std::fs::write(&c_path, csrc).expect("write C");
     if let Err(e) = compile_c(&c_path, &out_path, o.target.as_deref(), "-O2 -s") {
         let mut d = [Diag::error("K0501", Default::default(), format!("C compiler failed:\n{e}"))];
-        emit(&mut d, file, o.json, json!({}));
+        emit(&mut d, &c.files, o.json, json!({}));
         return 1;
     }
     if !o.json && !run {
@@ -303,7 +415,8 @@ fn cmd_build(file: &str, o: &Opts, run: bool) -> i32 {
         );
     }
     if run {
-        let p = if out_path.is_absolute() || out_path.components().count() > 1 { out_path.clone() } else { PathBuf::from(".").join(&out_path) };
+        let p =
+            if out_path.is_absolute() || out_path.components().count() > 1 { out_path.clone() } else { PathBuf::from(".").join(&out_path) };
         let st = Command::new(&p).status().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
         if o.out.is_none() {
             std::fs::remove_file(&out_path).ok();
@@ -333,13 +446,14 @@ fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String>
     for f in codegen::testable(prog) {
         let n = f.params.len();
         if n > 0 {
-            seeds.insert(f.name.clone(), verify::smt_seeds(prog, f, &seed_targets(n, o.seed)));
+            seeds.insert(names::c_ident(&f.name), verify::smt_seeds(prog, f, &seed_targets(n, o.seed)));
         }
     }
-    let mut cg = codegen::Cg::new(prog, codegen::Mode::Checked);
+    let cprog = c_program(prog);
+    let mut cg = codegen::Cg::new(&cprog, codegen::Mode::Checked);
     cg.program();
     let mut c = cg.finish();
-    c.push_str(&codegen::harness(prog, &seeds, o.n, o.seed));
+    c.push_str(&codegen::harness(&cprog, &seeds, o.n, o.seed));
     let dir = work_dir();
     let c_path = dir.join("harness.c");
     let exe = dir.join("harness");
@@ -358,41 +472,52 @@ fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String>
         if let Some(f) = prog.find_fn(&name) {
             v["kind"] = json!(if f.kind == FnKind::Property { "property" } else { "function" });
             v["smt_seeds"] = json!(seeds.get(&name).map(|s| s.len()).unwrap_or(0));
-            if let Some(inp) = v["input"].as_array() {
-                let named: serde_json::Map<String, serde_json::Value> =
-                    f.params.iter().zip(inp).map(|(p, x)| (p.name.clone(), x.clone())).collect();
-                v["input"] = json!(named);
-            }
         }
     }
     Ok(res)
 }
 
-fn cmd_test(file: &str, o: &Opts) -> i32 {
-    let prog = match front(file, o) {
-        Ok(p) => p,
-        Err(c) => return c,
+fn cmd_test(path: &str, o: &Opts) -> i32 {
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
     };
-    let res = match run_tests(&prog, o) {
+    let res = match run_tests(&c.prog, o) {
         Ok(r) => r,
         Err(e) => {
             let mut d = [Diag::error("K0501", Default::default(), e)];
-            emit(&mut d, file, o.json, json!({}));
+            emit(&mut d, &c.files, o.json, json!({}));
             return 1;
         }
     };
     let ok = res.iter().all(|v| v["status"] == "pass");
     if o.json {
-        println!("{}", serde_json::to_string_pretty(&json!({"file": file, "seed": o.seed, "results": res, "ok": ok})).unwrap());
+        println!("{}", serde_json::to_string_pretty(&json!({"path": path, "seed": o.seed, "results": res, "ok": ok})).unwrap());
     } else {
         for v in &res {
+            let kind = v["kind"].as_str().unwrap_or("");
+            let name = v["fn"].as_str().unwrap_or("");
             match v["status"].as_str().unwrap_or("") {
-                "pass" => eprintln!("  pass    {} `{}` ({} cases, {} discarded, {} SMT seeds)", v["kind"].as_str().unwrap_or(""), v["fn"].as_str().unwrap_or(""), v["tests"], v["discarded"], v["smt_seeds"]),
-                "gave_up" => eprintln!("  GAVE UP {} `{}`: precondition too strict ({} cases, {} discarded)", v["kind"].as_str().unwrap_or(""), v["fn"].as_str().unwrap_or(""), v["tests"], v["discarded"]),
-                _ => eprintln!(
-                    "{file}:{}: error[K0401]: property-based test failed for `{}`: {}\n  minimal input: {}\n  reproduce: kei test {file} --seed {}",
-                    v["line"], v["fn"].as_str().unwrap_or(""), v["message"].as_str().unwrap_or(""), v["input"], o.seed
+                "pass" => eprintln!(
+                    "  pass    {kind} `{name}` ({} cases, {} discarded, {} SMT seeds)",
+                    v["tests"],
+                    v["discarded"],
+                    v["smt_seeds"].as_u64().unwrap_or(0)
                 ),
+                "gave_up" => {
+                    eprintln!("  GAVE UP {kind} `{name}`: precondition too strict ({} cases, {} discarded)", v["tests"], v["discarded"])
+                }
+                _ => {
+                    let file =
+                        c.prog.find_fn(name).map(|f| c.files.get(f.span.file as usize).cloned().unwrap_or_default()).unwrap_or_default();
+                    eprintln!(
+                        "{file}:{}: error[K0401]: property-based test failed for `{name}`: {}\n  minimal input: {}\n  reproduce: kei test {path} --seed {}",
+                        v["line"],
+                        v["message"].as_str().unwrap_or(""),
+                        v["input"],
+                        o.seed
+                    )
+                }
             }
         }
         eprintln!("{}", if ok { "all property-based tests passed" } else { "property-based tests failed" });
@@ -404,20 +529,24 @@ fn cmd_test(file: &str, o: &Opts) -> i32 {
     }
 }
 
-fn cmd_cert(file: &str, o: &Opts) -> i32 {
-    let prog = match front(file, o) {
-        Ok(p) => p,
-        Err(c) => return c,
+fn cmd_cert(path: &str, o: &Opts) -> i32 {
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
     };
-    let src = std::fs::read(file).unwrap_or_default();
-    let mut out = verify::verify(&prog, o.timeout);
-    for d in out.diags.iter_mut() {
-        d.file = file.to_string();
+    let mut src = Vec::new();
+    for f in c.files.iter().skip(1) {
+        src.extend(f.as_bytes());
+        src.extend(std::fs::read(f).unwrap_or_default());
     }
-    let tests = run_tests(&prog, o).unwrap_or_default();
+    let mut out = verify::verify(&c.prog, o.timeout);
+    for d in out.diags.iter_mut() {
+        d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
+    }
+    let tests = run_tests(&c.prog, o).unwrap_or_default();
     let mut entries = Vec::new();
     let mut ok = true;
-    for f in &prog.fns {
+    for f in c.prog.fns.iter().filter(|f| f.kind != FnKind::Spec && !f.name.contains('.')) {
         let rep = out.reports.iter().find(|r| r.name == f.name);
         let t = tests.iter().find(|v| v["fn"] == f.name.as_str());
         let proved = rep.map(|r| r.status == verify::Status::Proved).unwrap_or(false);
@@ -428,29 +557,29 @@ fn cmd_cert(file: &str, o: &Opts) -> i32 {
             (false, Some(true)) => "tested",
             _ => "failed",
         };
-        if level == "failed" || (f.kind == FnKind::Function && !proved && tested != Some(true)) {
+        if level == "failed" {
             ok = false;
         }
         entries.push(json!({
             "name": f.name,
             "kind": if f.kind == FnKind::Property { "property" } else { "function" },
+            "file": c.files.get(f.span.file as usize),
             "level": level,
             "proof": rep,
             "test": t,
-            "contract": {
-                "requires": f.requires.len(),
-                "ensures": f.ensures.len(),
-            },
+            "contract": { "requires": f.requires.len(), "ensures": f.ensures.len() },
         }));
     }
     let cert = json!({
         "kei_cert_version": 1,
-        "file": file,
+        "kei_version": VERSION,
+        "path": path,
+        "files": c.files.iter().skip(1).collect::<Vec<_>>(),
         "source_hash_fnv1a64": format!("{:016x}", fnv1a(&src)),
         "solver": verify::z3_path(),
         "test_seed": o.seed,
         "test_iterations": o.n,
-        "trusted_base": ["kei compiler (this version)", "SMT solver", "C compiler", "kei runtime (println)"],
+        "trusted_base": ["kei compiler (this version)", "SMT solver", "C compiler", "kei runtime (arrays, println)"],
         "assumed": [],
         "functions": entries,
         "diagnostics": out.diags,
@@ -471,4 +600,267 @@ fn fnv1a(b: &[u8]) -> u64 {
         h = h.wrapping_mul(0x100000001b3);
     }
     h
+}
+
+// ---------------------------------------------------------------- modules
+
+fn fail(msg: impl std::fmt::Display) -> i32 {
+    eprintln!("kei: {msg}");
+    1
+}
+
+fn current_module() -> Result<(PathBuf, modsys::ModFile), String> {
+    match modsys::find_module(Path::new("."))? {
+        Some(m) => Ok(m),
+        None => Err("no kei.mod found in this directory or any parent; run `kei mod init <module-path>`".into()),
+    }
+}
+
+fn write_mod(root: &Path, m: &modsys::ModFile) -> Result<(), String> {
+    std::fs::write(root.join("kei.mod"), m.render()).map_err(|e| e.to_string())
+}
+
+fn valid_module_path(p: &str) -> bool {
+    !p.is_empty()
+        && !p.starts_with('/')
+        && !p.starts_with('.')
+        && !p.starts_with("std")
+        && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_./~".contains(c))
+        && !p.contains("..")
+}
+
+fn cmd_new(dir: Option<&str>) -> i32 {
+    let dir = match dir {
+        Some(d) => d,
+        None => return fail("usage: kei new <dir>"),
+    };
+    let p = Path::new(dir);
+    if p.exists() && std::fs::read_dir(p).map(|mut r| r.next().is_some()).unwrap_or(false) {
+        return fail(format!("{dir} already exists and is not empty"));
+    }
+    let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "app".into());
+    if let Err(e) = std::fs::create_dir_all(p) {
+        return fail(e);
+    }
+    let m = modsys::ModFile { module: name.clone(), kei: "0.1".into(), ..Default::default() };
+    let main = r#"import "std/math"
+
+// Every function is proved by the SMT solver before it is compiled.
+fn distance(a: Int, b: Int) -> Int
+    requires -1000000000 <= a && a <= 1000000000
+    requires -1000000000 <= b && b <= 1000000000
+    ensures result >= 0
+{
+    return math.abs(a - b)
+}
+
+fn main(io: Io) {
+    println(io, "hello, kei")
+    println(io, distance(3, 10))
+}
+"#;
+    if let Err(e) = write_mod(p, &m).and_then(|_| std::fs::write(p.join("main.kei"), main).map_err(|e| e.to_string())) {
+        return fail(e);
+    }
+    eprintln!("created module `{name}` in {dir}\n  cd {dir} && kei run");
+    0
+}
+
+fn cmd_mod(args: &[String]) -> i32 {
+    let sub = args.first().map(|s| s.as_str()).unwrap_or("");
+    match sub {
+        "init" => {
+            let path = match args.get(1) {
+                Some(p) => p.clone(),
+                None => return fail("usage: kei mod init <module-path>   (e.g. github.com/you/project)"),
+            };
+            if !valid_module_path(&path) {
+                return fail(format!("invalid module path `{path}`"));
+            }
+            if Path::new("kei.mod").exists() {
+                return fail("kei.mod already exists");
+            }
+            let m = modsys::ModFile { module: path.clone(), kei: "0.1".into(), ..Default::default() };
+            match write_mod(Path::new("."), &m) {
+                Ok(_) => {
+                    eprintln!("kei: created kei.mod for module {path}");
+                    0
+                }
+                Err(e) => fail(e),
+            }
+        }
+        "tidy" => cmd_tidy(),
+        "download" => {
+            let (root, m) = match current_module() {
+                Ok(x) => x,
+                Err(e) => return fail(e),
+            };
+            match modsys::build_list(&root, &m, true, true) {
+                Ok(bl) => {
+                    for (k, (v, d)) in &bl.modules {
+                        eprintln!("  {k} {v} -> {}", d.display());
+                    }
+                    0
+                }
+                Err(e) => fail(e),
+            }
+        }
+        "verify" => {
+            let (root, m) = match current_module() {
+                Ok(x) => x,
+                Err(e) => return fail(e),
+            };
+            let sums = modsys::read_sum(&root);
+            let bl = match modsys::build_list(&root, &m, false, false) {
+                Ok(b) => b,
+                Err(e) => return fail(e),
+            };
+            let mut bad = 0;
+            for (k, (v, d)) in &bl.modules {
+                if m.replace.contains_key(k) {
+                    eprintln!("  {k}: replaced by {} (not verified)", d.display());
+                    continue;
+                }
+                let h = modsys::hash_dir(d);
+                match sums.get(&(k.clone(), v.clone())) {
+                    Some(s) if *s == h => eprintln!("  {k} {v}: ok"),
+                    _ => {
+                        eprintln!("  {k} {v}: MODIFIED");
+                        bad += 1;
+                    }
+                }
+            }
+            if bad == 0 {
+                eprintln!("all modules verified");
+                0
+            } else {
+                1
+            }
+        }
+        "graph" => {
+            let (root, m) = match current_module() {
+                Ok(x) => x,
+                Err(e) => return fail(e),
+            };
+            for (k, v) in &m.require {
+                println!("{} {k}@{v}", m.module);
+            }
+            if let Ok(bl) = modsys::build_list(&root, &m, false, false) {
+                for (k, (v, d)) in &bl.modules {
+                    if let Ok(t) = std::fs::read_to_string(d.join("kei.mod")) {
+                        if let Ok(dm) = modsys::ModFile::parse(&t) {
+                            for (dk, dv) in dm.require {
+                                println!("{k}@{v} {dk}@{dv}");
+                            }
+                        }
+                    }
+                }
+            }
+            0
+        }
+        _ => fail("usage: kei mod <init|tidy|download|verify|graph>"),
+    }
+}
+
+fn cmd_get(args: &[String]) -> i32 {
+    let spec = match args.first() {
+        Some(s) => s.clone(),
+        None => return fail("usage: kei get <module>[@version]"),
+    };
+    let (root, mut m) = match current_module() {
+        Ok(x) => x,
+        Err(e) => return fail(e),
+    };
+    let (module, want) = match spec.split_once('@') {
+        Some((a, b)) => (a.to_string(), b.to_string()),
+        None => (spec.clone(), "latest".to_string()),
+    };
+    if !valid_module_path(&module) {
+        return fail(format!("invalid module path `{module}`"));
+    }
+    let version = if m.replace.contains_key(&module) {
+        m.require.get(&module).cloned().unwrap_or_else(|| "v0.0.0".into())
+    } else {
+        match modsys::resolve_version(&module, &want) {
+            Ok(v) => v,
+            Err(e) => return fail(e),
+        }
+    };
+    if !m.replace.contains_key(&module) {
+        if let Err(e) = modsys::download(&module, &version) {
+            return fail(e);
+        }
+    }
+    let old = m.require.insert(module.clone(), version.clone());
+    if let Err(e) = write_mod(&root, &m) {
+        return fail(e);
+    }
+    if let Err(e) = modsys::build_list(&root, &m, true, true) {
+        return fail(e);
+    }
+    match old {
+        Some(o) if o != version => {
+            let verb = if modsys::semver_key(&version) >= modsys::semver_key(&o) { "upgraded" } else { "downgraded" };
+            eprintln!("kei: {verb} {module} {o} => {version}")
+        }
+        Some(_) => eprintln!("kei: {module} {version} (unchanged)"),
+        None => eprintln!("kei: added {module} {version}"),
+    }
+    0
+}
+
+fn cmd_tidy() -> i32 {
+    let (root, mut m) = match current_module() {
+        Ok(x) => x,
+        Err(e) => return fail(e),
+    };
+    let imports = loader::scan_imports(&root);
+    let mut needed: Vec<String> = Vec::new();
+    for (imp, file, _) in &imports {
+        if imp == "std" || imp.starts_with("std/") || imp == &m.module || imp.starts_with(&format!("{}/", m.module)) {
+            continue;
+        }
+        let known: Vec<String> = m.require.keys().chain(m.replace.keys()).cloned().collect();
+        match modsys::module_of_import(imp, known.iter()) {
+            Some(md) => {
+                if !needed.contains(&md) {
+                    needed.push(md);
+                }
+            }
+            None => return fail(format!("{file}: cannot determine the module for import \"{imp}\"; use `kei get <module>`")),
+        }
+    }
+    let mut changed = Vec::new();
+    for md in &needed {
+        if !m.require.contains_key(md) {
+            let v = if m.replace.contains_key(md) {
+                "v0.0.0".to_string()
+            } else {
+                match modsys::resolve_version(md, "latest") {
+                    Ok(v) => v,
+                    Err(e) => return fail(e),
+                }
+            };
+            changed.push(format!("added {md} {v}"));
+            m.require.insert(md.clone(), v);
+        }
+    }
+    let unused: Vec<String> = m.require.keys().filter(|k| !needed.contains(k)).cloned().collect();
+    for k in unused {
+        m.require.remove(&k);
+        changed.push(format!("removed {k}"));
+    }
+    if let Err(e) = write_mod(&root, &m) {
+        return fail(e);
+    }
+    if let Err(e) = modsys::build_list(&root, &m, true, true) {
+        return fail(e);
+    }
+    for c in &changed {
+        eprintln!("kei: {c}");
+    }
+    if changed.is_empty() {
+        eprintln!("kei: kei.mod is tidy");
+    }
+    0
 }

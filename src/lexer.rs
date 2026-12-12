@@ -26,6 +26,13 @@ pub enum Tok {
     Type,
     Where,
     Property,
+    Struct,
+    Enum,
+    Match,
+    Spec,
+    Is,
+    Pub,
+    Import,
     // symbols
     LParen,
     RParen,
@@ -51,6 +58,10 @@ pub enum Tok {
     OrOr,
     Implies,
     DotDot,
+    Dot,
+    LBracket,
+    RBracket,
+    FatArrow,
     Eof,
 }
 
@@ -60,7 +71,7 @@ pub struct Token {
     pub span: Span,
 }
 
-pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
+pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
     let chars: Vec<char> = src.chars().collect();
     let mut i = 0;
     let mut line = 1u32;
@@ -89,7 +100,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
             }
             continue;
         }
-        let span = Span { line, col };
+        let span = Span { line, col, file };
         if c.is_ascii_alphabetic() || c == '_' {
             let mut s = String::new();
             while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
@@ -117,6 +128,13 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                 "type" => Tok::Type,
                 "where" => Tok::Where,
                 "property" => Tok::Property,
+                "struct" => Tok::Struct,
+                "enum" => Tok::Enum,
+                "match" => Tok::Match,
+                "spec" => Tok::Spec,
+                "is" => Tok::Is,
+                "pub" => Tok::Pub,
+                "import" => Tok::Import,
                 _ => Tok::Ident(s),
             };
             out.push(Token { tok, span });
@@ -176,6 +194,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
         let (tok, n) = match (c, two, three) {
             ('=', Some('='), Some('>')) => (Tok::Implies, 3),
             ('-', Some('>'), _) => (Tok::Arrow, 2),
+            ('=', Some('>'), _) => (Tok::FatArrow, 2),
             ('=', Some('='), _) => (Tok::EqEq, 2),
             ('!', Some('='), _) => (Tok::NotEq, 2),
             ('<', Some('='), _) => (Tok::Le, 2),
@@ -183,6 +202,9 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
             ('&', Some('&'), _) => (Tok::AndAnd, 2),
             ('|', Some('|'), _) => (Tok::OrOr, 2),
             ('.', Some('.'), _) => (Tok::DotDot, 2),
+            ('.', _, _) => (Tok::Dot, 1),
+            ('[', _, _) => (Tok::LBracket, 1),
+            (']', _, _) => (Tok::RBracket, 1),
             ('(', _, _) => (Tok::LParen, 1),
             (')', _, _) => (Tok::RParen, 1),
             ('{', _, _) => (Tok::LBrace, 1),
@@ -205,6 +227,6 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
         }
         out.push(Token { tok, span });
     }
-    out.push(Token { tok: Tok::Eof, span: Span { line, col } });
+    out.push(Token { tok: Tok::Eof, span: Span { line, col, file } });
     Ok(out)
 }

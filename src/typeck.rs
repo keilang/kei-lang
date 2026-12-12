@@ -2,14 +2,14 @@
 
 use crate::ast::*;
 use crate::diag::{Diag, Span};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Exec,
-    /// Specification context; `result_ty` is Some inside `ensures`.
+    /// Contracts, invariants, refinement predicates, spec fn bodies.
     Spec,
-    /// `assert`: specification that may also call pure user functions.
+    /// `assert`: specification that may also call pure functions modularly.
     Assert,
 }
 
@@ -27,20 +27,26 @@ pub fn check(prog: &Program) -> Vec<Diag> {
     ck.diags
 }
 
-fn tname(t: &TypeRef) -> String {
-    match t {
-        TypeRef::Int => "Int".into(),
-        TypeRef::Bool => "Bool".into(),
-        TypeRef::Io => "Io".into(),
-        TypeRef::Str => "String".into(),
-        TypeRef::Unit => "()".into(),
-        TypeRef::Named(n) => n.clone(),
-    }
-}
+const BUILTIN_TYPES: [&str; 4] = ["Int", "Bool", "Io", "String"];
+const BUILTIN_FNS: [&str; 3] = ["println", "len", "array"];
 
 impl<'a> Ck<'a> {
     fn err(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
-        self.diags.push(Diag::error(code, span, msg));
+        let msg: String = msg.into();
+        let mut d = Diag::error(code, span, msg.clone());
+        // `alias.name` that the loader could not resolve: missing or not `pub`.
+        if msg.starts_with("unknown") {
+            if let Some(q) = msg.split('`').nth(1) {
+                if let Some((pkg, member)) = q.split_once('.') {
+                    if !pkg.contains('/') {
+                        d = d.with_hint(format!(
+                            "package `{pkg}` has no exported `{member}`; only `pub` declarations are visible to importers"
+                        ));
+                    }
+                }
+            }
+        }
+        self.diags.push(d);
     }
 
     fn compatible(&self, want: &TypeRef, got: &TypeRef) -> bool {
@@ -48,14 +54,23 @@ impl<'a> Ck<'a> {
     }
 
     fn run(&mut self) {
-        let mut seen: HashMap<String, Span> = HashMap::new();
-        for t in &self.prog.types {
-            if seen.insert(t.name.clone(), t.span).is_some() || matches!(t.name.as_str(), "Int" | "Bool" | "Io" | "String") {
-                self.err("K0205", t.span, format!("duplicate type `{}`", t.name));
+        let prog = self.prog;
+        // --- type namespace
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut decls: Vec<(String, Span)> = Vec::new();
+        decls.extend(prog.types.iter().map(|t| (t.name.clone(), t.span)));
+        decls.extend(prog.structs.iter().map(|t| (t.name.clone(), t.span)));
+        decls.extend(prog.enums.iter().map(|t| (t.name.clone(), t.span)));
+        for (n, sp) in decls {
+            if !seen.insert(n.clone()) || BUILTIN_TYPES.contains(&n.as_str()) {
+                self.err("K0205", sp, format!("duplicate type `{n}`"));
             }
-            let base = self.prog.base(&t.base);
+        }
+        // --- aliases
+        for t in &prog.types {
+            let base = prog.base(&t.base);
             if !matches!(base, TypeRef::Int | TypeRef::Bool) {
-                self.err("K0202", t.span, "refinement types must refine Int or Bool");
+                self.err("K0202", t.span, "refinement types must refine Int, Bool, or another refinement");
             }
             self.self_ty = Some(base);
             self.scopes.push(HashMap::new());
@@ -68,21 +83,166 @@ impl<'a> Ck<'a> {
                 }
             }
         }
-        let mut fseen: HashMap<String, Span> = HashMap::new();
-        for f in &self.prog.fns {
-            if fseen.insert(f.name.clone(), f.span).is_some() || f.name == "println" {
+        // --- structs and enums
+        let mut variants: HashSet<String> = HashSet::new();
+        for s in &prog.structs {
+            let mut fs = HashSet::new();
+            for (f, ft) in &s.fields {
+                if !fs.insert(f.clone()) {
+                    self.err("K0205", s.span, format!("duplicate field `{f}` in `{}`", s.name));
+                }
+                self.check_value_type(ft, s.span);
+            }
+        }
+        for e in &prog.enums {
+            if e.variants.is_empty() {
+                self.err("K0202", e.span, format!("enum `{}` needs at least one variant", e.name));
+            }
+            for v in &e.variants {
+                if !variants.insert(v.name.clone()) || prog.find_fn(&v.name).is_some() || BUILTIN_FNS.contains(&v.name.as_str()) {
+                    self.err("K0205", e.span, format!("variant name `{}` is already used (variant names are global)", v.name));
+                }
+                for ft in &v.fields {
+                    self.check_value_type(ft, e.span);
+                }
+            }
+        }
+        self.check_recursive_types();
+        // --- functions
+        let mut fseen: HashSet<String> = HashSet::new();
+        for f in &prog.fns {
+            if !fseen.insert(f.name.clone()) || BUILTIN_FNS.contains(&f.name.as_str()) {
                 self.err("K0205", f.span, format!("duplicate function `{}`", f.name));
             }
         }
-        for f in &self.prog.fns {
+        self.check_spec_recursion();
+        for f in &prog.fns {
             self.check_fn(f);
         }
     }
 
-    fn check_type_exists(&mut self, t: &TypeRef, span: Span) {
-        if let TypeRef::Named(n) = t {
-            if self.prog.find_type(n).is_none() {
-                self.err("K0201", span, format!("unknown type `{n}`"));
+    /// Types usable as data: fields, array elements, parameters.
+    fn check_value_type(&mut self, t: &TypeRef, span: Span) {
+        match t {
+            TypeRef::Io | TypeRef::Str | TypeRef::Unit => self.err("K0202", span, format!("`{}` cannot be stored in data", type_name(t))),
+            TypeRef::Named(n) => {
+                if self.prog.find_type(n).is_none() && self.prog.find_struct(n).is_none() && self.prog.find_enum(n).is_none() {
+                    self.err("K0201", span, format!("unknown type `{n}`"));
+                }
+            }
+            TypeRef::Array(e) => {
+                if matches!(**e, TypeRef::Array(_)) {
+                    self.err("K0202", span, "nested arrays are not supported yet; wrap the inner array in a struct");
+                }
+                self.check_value_type(e, span);
+            }
+            _ => {}
+        }
+    }
+
+    fn check_recursive_types(&mut self) {
+        fn deps(t: &TypeRef, out: &mut Vec<String>) {
+            match t {
+                TypeRef::Named(n) => out.push(n.clone()),
+                TypeRef::Array(e) => deps(e, out),
+                _ => {}
+            }
+        }
+        let prog = self.prog;
+        let mut graph: HashMap<String, Vec<String>> = HashMap::new();
+        let mut spans = HashMap::new();
+        for s in &prog.structs {
+            let mut d = Vec::new();
+            for (_, ft) in &s.fields {
+                deps(ft, &mut d);
+            }
+            graph.insert(s.name.clone(), d);
+            spans.insert(s.name.clone(), s.span);
+        }
+        for e in &prog.enums {
+            let mut d = Vec::new();
+            for v in &e.variants {
+                for ft in &v.fields {
+                    deps(ft, &mut d);
+                }
+            }
+            graph.insert(e.name.clone(), d);
+            spans.insert(e.name.clone(), e.span);
+        }
+        for start in graph.keys() {
+            let mut stack = vec![start.clone()];
+            let mut visited = HashSet::new();
+            while let Some(n) = stack.pop() {
+                for d in graph.get(&n).cloned().unwrap_or_default() {
+                    if &d == start {
+                        self.err("K0212", spans[start], format!("type `{start}` is recursive; recursive types are not supported yet"));
+                        stack.clear();
+                        break;
+                    }
+                    if visited.insert(d.clone()) {
+                        stack.push(d);
+                    }
+                }
+            }
+        }
+    }
+
+    fn check_spec_recursion(&mut self) {
+        fn calls(e: &Expr, out: &mut Vec<String>) {
+            match &e.kind {
+                ExprKind::Call(n, args) => {
+                    out.push(n.clone());
+                    args.iter().for_each(|a| calls(a, out));
+                }
+                ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => calls(x, out),
+                ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
+                    calls(a, out);
+                    calls(b, out)
+                }
+                ExprKind::Quant(_, _, a, b, c) => {
+                    calls(a, out);
+                    calls(b, out);
+                    calls(c, out)
+                }
+                ExprKind::ArrayLit(xs) => xs.iter().for_each(|a| calls(a, out)),
+                ExprKind::StructLit(_, fs) => fs.iter().for_each(|(_, a)| calls(a, out)),
+                ExprKind::Match(s, arms) => {
+                    calls(s, out);
+                    arms.iter().for_each(|(_, a)| calls(a, out))
+                }
+                _ => {}
+            }
+        }
+        let prog = self.prog;
+        let mut graph: HashMap<String, Vec<String>> = HashMap::new();
+        for f in &prog.fns {
+            if let Some(e) = f.expr_body() {
+                let mut c = Vec::new();
+                calls(e, &mut c);
+                graph.insert(f.name.clone(), c);
+            }
+        }
+        for f in &prog.fns {
+            if !graph.contains_key(&f.name) {
+                continue;
+            }
+            let mut stack = vec![f.name.clone()];
+            let mut visited = HashSet::new();
+            while let Some(n) = stack.pop() {
+                for d in graph.get(&n).cloned().unwrap_or_default() {
+                    if d == f.name && f.kind == FnKind::Spec {
+                        self.err(
+                            "K0212",
+                            f.span,
+                            format!("spec fn `{}` is recursive; recursive specifications are not supported yet", f.name),
+                        );
+                        stack.clear();
+                        break;
+                    }
+                    if graph.contains_key(&d) && visited.insert(d.clone()) {
+                        stack.push(d);
+                    }
+                }
             }
         }
     }
@@ -90,28 +250,35 @@ impl<'a> Ck<'a> {
     fn check_fn(&mut self, f: &FnDecl) {
         let mut scope = HashMap::new();
         for p in &f.params {
-            self.check_type_exists(&p.ty, p.span);
-            if p.ty == TypeRef::Str {
-                self.err("K0202", p.span, "String parameters are not supported yet (only literals for println)");
-            }
-            if f.kind == FnKind::Property && p.ty == TypeRef::Io {
-                self.err("K0209", p.span, "properties must be pure and cannot take capabilities");
+            if p.ty == TypeRef::Io {
+                if f.kind != FnKind::Function {
+                    self.err("K0209", p.span, "properties and spec functions must be pure and cannot take capabilities");
+                }
+            } else {
+                self.check_value_type(&p.ty, p.span);
             }
             if scope.insert(p.name.clone(), (p.ty.clone(), false)).is_some() {
                 self.err("K0205", p.span, format!("duplicate parameter `{}`", p.name));
             }
         }
-        self.check_type_exists(&f.ret, f.span);
-        if matches!(f.ret, TypeRef::Io | TypeRef::Str) {
-            self.err("K0209", f.span, "functions cannot return Io or String");
+        if f.ret != TypeRef::Unit {
+            self.check_value_type(&f.ret, f.span);
         }
         if f.name == "main" {
-            let ok = f.ret == TypeRef::Unit
+            let ok = f.kind == FnKind::Function
+                && f.ret == TypeRef::Unit
                 && (f.params.is_empty() || (f.params.len() == 1 && f.params[0].ty == TypeRef::Io))
                 && f.requires.is_empty();
             if !ok {
                 self.err("K0211", f.span, "`main` must be `fn main()` or `fn main(io: Io)` without contracts");
             }
+        }
+        if f.kind == FnKind::Spec && (f.ret == TypeRef::Unit || f.expr_body().is_none() || !f.requires.is_empty() || !f.ensures.is_empty())
+        {
+            self.diags.push(
+                Diag::error("K0213", f.span, format!("spec fn `{}` must have a return type and a body of the form `{{ return <expr> }}`, without contracts", f.name))
+                    .with_hint("spec fns are definitions used inside contracts, e.g. `spec fn sorted(xs: [Int]) -> Bool { return forall i in 0..len(xs) - 1: xs[i] <= xs[i + 1] }`"),
+            );
         }
         self.scopes = vec![scope];
         for r in &f.requires {
@@ -125,11 +292,21 @@ impl<'a> Ck<'a> {
         }
         self.result_ty = None;
         self.scopes.push(HashMap::new());
-        self.block(&f.body, &f.ret);
-        self.scopes.clear();
-        if f.ret != TypeRef::Unit && !definitely_returns(&f.body) {
-            self.err("K0206", f.span, format!("function `{}` may reach its end without returning a value", f.name));
+        if f.kind == FnKind::Spec {
+            if let Some(e) = f.expr_body() {
+                if let Some(t) = self.expr(e, Mode::Spec) {
+                    if !self.compatible(&f.ret, &t) {
+                        self.err("K0202", e.span, format!("expected {}, found {}", type_name(&f.ret), type_name(&t)));
+                    }
+                }
+            }
+        } else {
+            self.block(&f.body, &f.ret);
+            if f.ret != TypeRef::Unit && !definitely_returns(&f.body) {
+                self.err("K0206", f.span, format!("function `{}` may reach its end without returning a value", f.name));
+            }
         }
+        self.scopes.clear();
     }
 
     fn lookup(&self, n: &str) -> Option<(TypeRef, bool)> {
@@ -139,6 +316,13 @@ impl<'a> Ck<'a> {
             }
         }
         None
+    }
+
+    fn declare(&mut self, name: &str, t: TypeRef, mutable: bool, span: Span) {
+        if self.lookup(name).is_some() {
+            self.err("K0205", span, format!("`{name}` shadows an existing binding; choose a new name"));
+        }
+        self.scopes.last_mut().unwrap().insert(name.to_string(), (t, mutable));
     }
 
     fn block(&mut self, stmts: &[Stmt], ret: &TypeRef) {
@@ -152,7 +336,77 @@ impl<'a> Ck<'a> {
     fn bool_expr(&mut self, e: &Expr, mode: Mode) {
         if let Some(t) = self.expr(e, mode) {
             if !self.compatible(&TypeRef::Bool, &t) {
-                self.err("K0202", e.span, format!("expected Bool, found {}", tname(&t)));
+                self.err("K0202", e.span, format!("expected Bool, found {}", type_name(&t)));
+            }
+        }
+    }
+
+    fn expect_ty(&mut self, e: &Expr, want: &TypeRef, mode: Mode) {
+        if let Some(t) = self.expr(e, mode) {
+            if !self.compatible(want, &t) {
+                self.err("K0202", e.span, format!("expected {}, found {}", type_name(want), type_name(&t)));
+            }
+        }
+    }
+
+    /// Validate a pattern against an enum; returns binding names and types.
+    fn pattern(&mut self, enum_name: &str, pat: &Pattern, span: Span) -> Vec<(String, TypeRef)> {
+        match pat {
+            Pattern::Wildcard => Vec::new(),
+            Pattern::Variant { name, binds } => {
+                let e = self.prog.find_enum(enum_name).unwrap();
+                match e.variants.iter().find(|v| &v.name == name) {
+                    None => {
+                        self.err("K0201", span, format!("`{name}` is not a variant of `{enum_name}`"));
+                        Vec::new()
+                    }
+                    Some(v) => {
+                        if v.fields.len() != binds.len() {
+                            self.err(
+                                "K0204",
+                                span,
+                                format!("variant `{name}` has {} fields, pattern binds {}", v.fields.len(), binds.len()),
+                            );
+                        }
+                        binds.iter().cloned().zip(v.fields.iter().cloned()).collect()
+                    }
+                }
+            }
+        }
+    }
+
+    fn check_exhaustive(&mut self, enum_name: &str, pats: &[&Pattern], span: Span) {
+        let e = self.prog.find_enum(enum_name).unwrap();
+        let mut covered = HashSet::new();
+        let mut wildcard = false;
+        for p in pats {
+            match p {
+                Pattern::Wildcard => wildcard = true,
+                Pattern::Variant { name, .. } => {
+                    if !covered.insert(name.clone()) {
+                        self.err("K0214", span, format!("variant `{name}` is matched more than once"));
+                    }
+                }
+            }
+        }
+        if !wildcard {
+            let missing: Vec<String> = e.variants.iter().filter(|v| !covered.contains(&v.name)).map(|v| v.name.clone()).collect();
+            if !missing.is_empty() {
+                self.diags.push(
+                    Diag::error("K0214", span, format!("non-exhaustive match: missing {}", missing.join(", ")))
+                        .with_hint("add an arm for each missing variant, or `_ => ...`"),
+                );
+            }
+        }
+    }
+
+    fn scrut_enum(&mut self, scrut: &Expr, mode: Mode) -> Option<String> {
+        let t = self.expr(scrut, mode)?;
+        match self.prog.base(&t) {
+            TypeRef::Named(n) if self.prog.find_enum(&n).is_some() => Some(n),
+            other => {
+                self.err("K0202", scrut.span, format!("can only match on an enum, found {}", type_name(&other)));
+                None
             }
         }
     }
@@ -162,39 +416,46 @@ impl<'a> Ck<'a> {
             StmtKind::Let { name, mutable, ty, init } => {
                 let it = self.expr(init, Mode::Exec);
                 if let Some(t) = ty {
-                    self.check_type_exists(t, s.span);
+                    self.check_value_type(t, s.span);
                 }
                 if let Some(it) = &it {
-                    if *it == TypeRef::Io || *it == TypeRef::Str || *it == TypeRef::Unit {
-                        self.err("K0209", s.span, format!("cannot bind a value of type {} to a variable", tname(it)));
+                    if matches!(it, TypeRef::Io | TypeRef::Str | TypeRef::Unit) {
+                        self.err("K0209", s.span, format!("cannot bind a value of type {} to a variable", type_name(it)));
                     }
                     if let Some(t) = ty {
                         if !self.compatible(t, it) {
-                            self.err("K0202", init.span, format!("expected {}, found {}", tname(t), tname(it)));
+                            self.err("K0202", init.span, format!("expected {}, found {}", type_name(t), type_name(it)));
                         }
                     }
                 }
                 let t = ty.clone().or(it).unwrap_or(TypeRef::Int);
-                if self.lookup(name).is_some() {
-                    self.err("K0205", s.span, format!("`{name}` shadows an existing binding; choose a new name"));
-                }
-                self.scopes.last_mut().unwrap().insert(name.clone(), (t, *mutable));
+                self.declare(name, t, *mutable, s.span);
             }
             StmtKind::Assign { name, value } => {
                 let vt = self.expr(value, Mode::Exec);
-                match self.lookup(name) {
-                    None => self.err("K0201", s.span, format!("unknown variable `{name}`")),
-                    Some((t, m)) => {
-                        if !m {
-                            self.diags.push(
-                                Diag::error("K0203", s.span, format!("cannot assign to immutable `{name}`"))
-                                    .with_hint(format!("declare it with `var {name} = ...`")),
-                            );
+                if let Some(t) = self.assignable(name, s.span) {
+                    if let Some(vt) = vt {
+                        if !self.compatible(&t, &vt) {
+                            self.err("K0202", value.span, format!("expected {}, found {}", type_name(&t), type_name(&vt)));
                         }
-                        if let Some(vt) = vt {
-                            if !self.compatible(&t, &vt) {
-                                self.err("K0202", value.span, format!("expected {}, found {}", tname(&t), tname(&vt)));
-                            }
+                    }
+                }
+            }
+            StmtKind::AssignIndex { name, index, value } => {
+                self.expect_ty(index, &TypeRef::Int, Mode::Exec);
+                if let Some(t) = self.assignable(name, s.span) {
+                    match self.prog.base(&t) {
+                        TypeRef::Array(elem) => self.expect_ty(value, &elem, Mode::Exec),
+                        other => self.err("K0202", s.span, format!("`{name}` is {}, not an array", type_name(&other))),
+                    }
+                }
+            }
+            StmtKind::AssignField { name, field, value } => {
+                if let Some(t) = self.assignable(name, s.span) {
+                    match self.field_type(&t, field, s.span) {
+                        Some(ft) => self.expect_ty(value, &ft, Mode::Exec),
+                        None => {
+                            self.expr(value, Mode::Exec);
                         }
                     }
                 }
@@ -214,30 +475,33 @@ impl<'a> Ck<'a> {
                         Diag::error("K0210", s.span, "`while` loop needs a `decreases` clause")
                             .with_hint("add e.g. `decreases n - i` that is >= 0 and shrinks every iteration"),
                     ),
-                    Some(d) => {
-                        if let Some(t) = self.expr(d, Mode::Spec) {
-                            if !self.compatible(&TypeRef::Int, &t) {
-                                self.err("K0202", d.span, "`decreases` must be an Int expression");
-                            }
-                        }
-                    }
+                    Some(d) => self.expect_ty(d, &TypeRef::Int, Mode::Spec),
                 }
                 self.block(body, ret);
             }
+            StmtKind::Match { scrut, arms } => {
+                if let Some(en) = self.scrut_enum(scrut, Mode::Exec) {
+                    let pats: Vec<&Pattern> = arms.iter().map(|a| &a.0).collect();
+                    self.check_exhaustive(&en, &pats, s.span);
+                    for (pat, body) in arms {
+                        let binds = self.pattern(&en, pat, s.span);
+                        self.scopes.push(HashMap::new());
+                        for (b, t) in binds {
+                            self.declare(&b, t, false, s.span);
+                        }
+                        self.block(body, ret);
+                        self.scopes.pop();
+                    }
+                }
+            }
             StmtKind::Return(v) => match (v, ret) {
                 (None, TypeRef::Unit) => {}
-                (None, _) => self.err("K0202", s.span, format!("expected a return value of type {}", tname(ret))),
+                (None, _) => self.err("K0202", s.span, format!("expected a return value of type {}", type_name(ret))),
                 (Some(e), TypeRef::Unit) => {
                     self.expr(e, Mode::Exec);
                     self.err("K0202", s.span, "function has no return type but returns a value");
                 }
-                (Some(e), _) => {
-                    if let Some(t) = self.expr(e, Mode::Exec) {
-                        if !self.compatible(ret, &t) {
-                            self.err("K0202", e.span, format!("expected {}, found {}", tname(ret), tname(&t)));
-                        }
-                    }
-                }
+                (Some(e), _) => self.expect_ty(e, ret, Mode::Exec),
             },
             StmtKind::Assert(e) => self.bool_expr(e, Mode::Assert),
             StmtKind::Expr(e) => {
@@ -245,6 +509,46 @@ impl<'a> Ck<'a> {
                     self.err("K0202", e.span, "only calls can be used as statements");
                 }
                 self.expr(e, Mode::Exec);
+            }
+        }
+    }
+
+    fn assignable(&mut self, name: &str, span: Span) -> Option<TypeRef> {
+        match self.lookup(name) {
+            None => {
+                self.err("K0201", span, format!("unknown variable `{name}`"));
+                None
+            }
+            Some((t, m)) => {
+                if !m {
+                    self.diags.push(
+                        Diag::error("K0203", span, format!("cannot assign to immutable `{name}`"))
+                            .with_hint(format!("declare it with `var {name} = ...`")),
+                    );
+                }
+                Some(t)
+            }
+        }
+    }
+
+    fn field_type(&mut self, t: &TypeRef, field: &str, span: Span) -> Option<TypeRef> {
+        match self.prog.base(t) {
+            TypeRef::Named(n) => match self.prog.find_struct(&n) {
+                Some(s) => match s.fields.iter().find(|(f, _)| f == field) {
+                    Some((_, ft)) => Some(ft.clone()),
+                    None => {
+                        self.err("K0201", span, format!("struct `{n}` has no field `{field}`"));
+                        None
+                    }
+                },
+                None => {
+                    self.err("K0202", span, format!("`{n}` is not a struct"));
+                    None
+                }
+            },
+            other => {
+                self.err("K0202", span, format!("cannot access field `{field}` of {}", type_name(&other)));
+                None
             }
         }
     }
@@ -281,17 +585,18 @@ impl<'a> Ck<'a> {
                         Some(t)
                     }
                     None => {
+                        if self.prog.find_variant(n).is_some() {
+                            // nullary constructor written without parentheses
+                            return self.expr(&Expr { kind: ExprKind::Call(n.clone(), vec![]), span: e.span }, mode);
+                        }
                         self.err("K0201", e.span, format!("unknown variable `{n}`"));
                         None
                     }
                 }
             }
             ExprKind::Unary(op, x) => {
-                let t = self.expr(x, mode)?;
                 let want = if *op == UnOp::Neg { TypeRef::Int } else { TypeRef::Bool };
-                if !self.compatible(&want, &t) {
-                    self.err("K0202", x.span, format!("expected {}, found {}", tname(&want), tname(&t)));
-                }
+                self.expect_ty(x, &want, mode);
                 Some(want)
             }
             ExprKind::Binary(op, a, b) => {
@@ -311,13 +616,16 @@ impl<'a> Ck<'a> {
                     Some(w) => {
                         for (t, x) in [(&ta, a), (&tb, b)] {
                             if !self.compatible(&w, t) {
-                                self.err("K0202", x.span, format!("expected {}, found {}", tname(&w), tname(t)));
+                                self.err("K0202", x.span, format!("expected {}, found {}", type_name(&w), type_name(t)));
                             }
                         }
                     }
                     None => {
                         if !self.compatible(&ta, &tb) || !matches!(self.prog.base(&ta), TypeRef::Int | TypeRef::Bool) {
-                            self.err("K0202", e.span, format!("cannot compare {} with {}", tname(&ta), tname(&tb)));
+                            self.diags.push(
+                                Diag::error("K0202", e.span, format!("cannot compare {} with {}", type_name(&ta), type_name(&tb)))
+                                    .with_hint("`==` works on Int and Bool; compare arrays element-wise with `forall`, enums with `is`"),
+                            );
                         }
                     }
                 }
@@ -327,13 +635,8 @@ impl<'a> Ck<'a> {
                 if mode == Mode::Exec {
                     self.err("K0207", e.span, "quantifiers are only allowed in specifications");
                 }
-                for x in [lo, hi] {
-                    if let Some(t) = self.expr(x, mode) {
-                        if !self.compatible(&TypeRef::Int, &t) {
-                            self.err("K0202", x.span, "quantifier bounds must be Int");
-                        }
-                    }
-                }
+                self.expect_ty(lo, &TypeRef::Int, mode);
+                self.expect_ty(hi, &TypeRef::Int, mode);
                 let mut sc = HashMap::new();
                 sc.insert(v.clone(), (TypeRef::Int, false));
                 self.scopes.push(sc);
@@ -341,79 +644,222 @@ impl<'a> Ck<'a> {
                 self.scopes.pop();
                 Some(TypeRef::Bool)
             }
-            ExprKind::Call(name, args) => {
-                if mode == Mode::Spec {
+            ExprKind::ArrayLit(elems) => {
+                if elems.is_empty() {
                     self.diags.push(
-                        Diag::error("K0208", e.span, format!("call to `{name}` inside a specification"))
-                            .with_hint("specifications may only use arithmetic, comparisons, logic and quantifiers for now"),
+                        Diag::error("K0202", e.span, "empty array literal has no element type")
+                            .with_hint("use `array(0, <default>)`, e.g. `array(0, 0)` for an empty [Int]"),
                     );
                     return None;
                 }
-                if mode == Mode::Assert && name == "println" {
-                    self.err("K0208", e.span, "`println` cannot be used in an assertion");
-                    return None;
+                let t0 = self.expr(&elems[0], mode)?;
+                for x in &elems[1..] {
+                    self.expect_ty(x, &t0, mode);
                 }
-                if mode == Mode::Assert {
-                    if let Some(f) = self.prog.find_fn(name) {
-                        if f.params.iter().any(|p| p.ty == TypeRef::Io) {
-                            self.err("K0209", e.span, "assertions may only call pure functions");
-                        }
+                let t = TypeRef::Array(Box::new(t0.clone()));
+                self.check_value_type(&t, e.span);
+                Some(t)
+            }
+            ExprKind::Index(a, i) => {
+                let ta = self.expr(a, mode);
+                self.expect_ty(i, &TypeRef::Int, mode);
+                match ta.map(|t| self.prog.base(&t)) {
+                    Some(TypeRef::Array(elem)) => Some(*elem),
+                    Some(other) => {
+                        self.err("K0202", a.span, format!("cannot index into {}", type_name(&other)));
+                        None
                     }
+                    None => None,
                 }
-                if name == "println" {
-                    if args.len() != 2 {
-                        self.err("K0204", e.span, "println expects 2 arguments: (io, value)");
-                        return Some(TypeRef::Unit);
-                    }
-                    if let Some(t) = self.expr(&args[0], mode) {
-                        if t != TypeRef::Io {
-                            self.diags.push(
-                                Diag::error("K0209", args[0].span, "println needs the `Io` capability as its first argument")
-                                    .with_hint("take `io: Io` as a parameter and pass it down from `main`"),
-                            );
-                        }
-                    }
-                    if let Some(t) = self.expr(&args[1], mode) {
-                        if !matches!(self.prog.base(&t), TypeRef::Int | TypeRef::Bool | TypeRef::Str) {
-                            self.err("K0202", args[1].span, format!("cannot print a value of type {}", tname(&t)));
-                        }
-                    }
-                    return Some(TypeRef::Unit);
-                }
-                let f = match self.prog.find_fn(name) {
-                    Some(f) => f,
+            }
+            ExprKind::Field(x, f) => {
+                let t = self.expr(x, mode)?;
+                self.field_type(&t, f, e.span)
+            }
+            ExprKind::StructLit(name, fields) => {
+                let s = match self.prog.find_struct(name) {
+                    Some(s) => s.clone(),
                     None => {
-                        self.err("K0201", e.span, format!("unknown function `{name}`"));
+                        self.err("K0201", e.span, format!("unknown struct `{name}`"));
                         return None;
                     }
                 };
-                if f.kind == FnKind::Property || f.name == "main" {
-                    self.err("K0202", e.span, format!("`{name}` cannot be called"));
+                let mut given = HashSet::new();
+                for (f, v) in fields {
+                    match s.fields.iter().find(|(n, _)| n == f) {
+                        Some((_, ft)) => self.expect_ty(v, ft, mode),
+                        None => self.err("K0201", v.span, format!("struct `{name}` has no field `{f}`")),
+                    }
+                    if !given.insert(f.clone()) {
+                        self.err("K0205", v.span, format!("field `{f}` given twice"));
+                    }
                 }
-                if f.params.len() != args.len() {
-                    self.err("K0204", e.span, format!("`{name}` expects {} arguments, got {}", f.params.len(), args.len()));
+                for (f, _) in &s.fields {
+                    if !given.contains(f) {
+                        self.err("K0204", e.span, format!("missing field `{f}` in `{name}` literal"));
+                    }
                 }
-                let params = f.params.clone();
-                let ret = f.ret.clone();
-                for (p, a) in params.iter().zip(args) {
-                    if let Some(t) = self.expr(a, mode) {
-                        if !self.compatible(&p.ty, &t) {
-                            self.err("K0202", a.span, format!("argument `{}`: expected {}, found {}", p.name, tname(&p.ty), tname(&t)));
+                Some(TypeRef::Named(name.clone()))
+            }
+            ExprKind::Is(x, v) => {
+                if let Some(en) = self.scrut_enum(x, mode) {
+                    let ok = self.prog.find_enum(&en).unwrap().variants.iter().any(|vv| &vv.name == v);
+                    if !ok {
+                        self.err("K0201", e.span, format!("`{v}` is not a variant of `{en}`"));
+                    }
+                }
+                Some(TypeRef::Bool)
+            }
+            ExprKind::Match(scrut, arms) => {
+                let en = self.scrut_enum(scrut, mode)?;
+                let pats: Vec<&Pattern> = arms.iter().map(|a| &a.0).collect();
+                self.check_exhaustive(&en, &pats, e.span);
+                let mut out: Option<TypeRef> = None;
+                for (pat, body) in arms {
+                    let binds = self.pattern(&en, pat, e.span);
+                    self.scopes.push(HashMap::new());
+                    for (b, t) in binds {
+                        self.declare(&b, t, false, e.span);
+                    }
+                    let t = self.expr(body, mode);
+                    self.scopes.pop();
+                    if let Some(t) = t {
+                        match &out {
+                            None => out = Some(t),
+                            Some(o) => {
+                                if !self.compatible(o, &t) {
+                                    self.err(
+                                        "K0202",
+                                        body.span,
+                                        format!("match arms have different types: {} and {}", type_name(o), type_name(&t)),
+                                    );
+                                }
+                            }
                         }
                     }
                 }
-                Some(ret)
+                out
+            }
+            ExprKind::Call(name, args) => self.call(e, name, args, mode),
+        }
+    }
+
+    fn call(&mut self, e: &Expr, name: &str, args: &[Expr], mode: Mode) -> Option<TypeRef> {
+        match name {
+            "println" => {
+                if mode != Mode::Exec {
+                    self.err("K0208", e.span, "`println` cannot be used in specifications");
+                    return None;
+                }
+                if args.len() != 2 {
+                    self.err("K0204", e.span, "println expects 2 arguments: (io, value)");
+                    return Some(TypeRef::Unit);
+                }
+                if let Some(t) = self.expr(&args[0], mode) {
+                    if t != TypeRef::Io {
+                        self.diags.push(
+                            Diag::error("K0209", args[0].span, "println needs the `Io` capability as its first argument")
+                                .with_hint("take `io: Io` as a parameter and pass it down from `main`"),
+                        );
+                    }
+                }
+                if let Some(t) = self.expr(&args[1], mode) {
+                    let b = self.prog.base(&t);
+                    let ok = matches!(b, TypeRef::Int | TypeRef::Bool | TypeRef::Str)
+                        || b == TypeRef::Array(Box::new(TypeRef::Int))
+                        || b == TypeRef::Array(Box::new(TypeRef::Bool));
+                    if !ok {
+                        self.err("K0202", args[1].span, format!("cannot print a value of type {}", type_name(&t)));
+                    }
+                }
+                return Some(TypeRef::Unit);
+            }
+            "len" => {
+                if args.len() != 1 {
+                    self.err("K0204", e.span, "len expects 1 argument");
+                    return Some(TypeRef::Int);
+                }
+                if let Some(t) = self.expr(&args[0], mode) {
+                    if !matches!(self.prog.base(&t), TypeRef::Array(_)) {
+                        self.err("K0202", args[0].span, format!("len expects an array, found {}", type_name(&t)));
+                    }
+                }
+                return Some(TypeRef::Int);
+            }
+            "array" => {
+                if args.len() != 2 {
+                    self.err("K0204", e.span, "array expects 2 arguments: (length, initial value)");
+                    return None;
+                }
+                self.expect_ty(&args[0], &TypeRef::Int, mode);
+                let t = self.expr(&args[1], mode)?;
+                let at = TypeRef::Array(Box::new(t));
+                self.check_value_type(&at, e.span);
+                return Some(at);
+            }
+            _ => {}
+        }
+        if let Some((en, vi)) = self.prog.find_variant(name) {
+            let v = en.variants[vi].clone();
+            let ename = en.name.clone();
+            if v.fields.len() != args.len() {
+                self.err("K0204", e.span, format!("`{name}` expects {} arguments, got {}", v.fields.len(), args.len()));
+            }
+            for (ft, a) in v.fields.iter().zip(args) {
+                self.expect_ty(a, ft, mode);
+            }
+            return Some(TypeRef::Named(ename));
+        }
+        let f = match self.prog.find_fn(name) {
+            Some(f) => f.clone(),
+            None => {
+                self.err("K0201", e.span, format!("unknown function `{name}`"));
+                return None;
+            }
+        };
+        if f.kind == FnKind::Property || f.name == "main" {
+            self.err("K0202", e.span, format!("`{name}` cannot be called"));
+        }
+        let pure = !f.params.iter().any(|p| p.ty == TypeRef::Io);
+        match mode {
+            Mode::Exec => {
+                if f.kind == FnKind::Spec {
+                    self.err("K0208", e.span, format!("spec fn `{name}` can only be used in specifications"));
+                }
+            }
+            Mode::Spec => {
+                if f.kind == FnKind::Function && (f.expr_body().is_none() || !pure) {
+                    self.diags.push(
+                        Diag::error("K0208", e.span, format!("`{name}` cannot be used in a specification"))
+                            .with_hint("only `spec fn`s and pure functions whose body is `{ return <expr> }` can appear in contracts"),
+                    );
+                }
+            }
+            Mode::Assert => {
+                if !pure {
+                    self.err("K0209", e.span, "assertions may only call pure functions");
+                }
             }
         }
+        if f.params.len() != args.len() {
+            self.err("K0204", e.span, format!("`{name}` expects {} arguments, got {}", f.params.len(), args.len()));
+        }
+        for (p, a) in f.params.iter().zip(args) {
+            if let Some(t) = self.expr(a, mode) {
+                if !self.compatible(&p.ty, &t) {
+                    self.err("K0202", a.span, format!("argument `{}`: expected {}, found {}", p.name, type_name(&p.ty), type_name(&t)));
+                }
+            }
+        }
+        Some(f.ret.clone())
     }
 }
 
 pub fn definitely_returns(stmts: &[Stmt]) -> bool {
     match stmts.last() {
         Some(Stmt { kind: StmtKind::Return(_), .. }) => true,
-        Some(Stmt { kind: StmtKind::If { then_b, else_b, .. }, .. }) => {
-            definitely_returns(then_b) && definitely_returns(else_b)
-        }
+        Some(Stmt { kind: StmtKind::If { then_b, else_b, .. }, .. }) => definitely_returns(then_b) && definitely_returns(else_b),
+        Some(Stmt { kind: StmtKind::Match { arms, .. }, .. }) => !arms.is_empty() && arms.iter().all(|(_, b)| definitely_returns(b)),
         _ => false,
     }
 }

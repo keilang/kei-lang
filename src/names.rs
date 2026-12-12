@@ -1,0 +1,164 @@
+//! Renaming of global names (functions, types, variants) throughout a program.
+//! Used by the package loader to qualify names, and by the C backend to make
+//! qualified names into C identifiers.
+
+use crate::ast::*;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// function name (declaration or call)
+    Fn,
+    /// type name (alias, struct, enum)
+    Type,
+    /// enum variant (declaration, constructor, pattern, `is`)
+    Variant,
+    /// call target that may be a function or a variant constructor
+    Callee,
+    /// bare identifier that may be a nullary variant
+    Var,
+}
+
+pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
+    let ty = |t: &TypeRef| map_type(t, f);
+    Program {
+        imports: p.imports.clone(),
+        types: p
+            .types
+            .iter()
+            .map(|t| TypeAlias {
+                public: t.public,
+                name: f(Kind::Type, &t.name),
+                base: ty(&t.base),
+                pred: map_expr(&t.pred, f),
+                span: t.span,
+            })
+            .collect(),
+        structs: p
+            .structs
+            .iter()
+            .map(|s| StructDecl {
+                public: s.public,
+                name: f(Kind::Type, &s.name),
+                fields: s.fields.iter().map(|(n, t)| (n.clone(), ty(t))).collect(),
+                span: s.span,
+            })
+            .collect(),
+        enums: p
+            .enums
+            .iter()
+            .map(|e| EnumDecl {
+                public: e.public,
+                name: f(Kind::Type, &e.name),
+                variants: e
+                    .variants
+                    .iter()
+                    .map(|v| Variant { name: f(Kind::Variant, &v.name), fields: v.fields.iter().map(ty).collect() })
+                    .collect(),
+                span: e.span,
+            })
+            .collect(),
+        fns: p
+            .fns
+            .iter()
+            .map(|d| FnDecl {
+                public: d.public,
+                name: f(Kind::Fn, &d.name),
+                kind: d.kind,
+                params: d.params.iter().map(|x| Param { name: x.name.clone(), ty: ty(&x.ty), span: x.span }).collect(),
+                ret: ty(&d.ret),
+                requires: d.requires.iter().map(|e| map_expr(e, f)).collect(),
+                ensures: d.ensures.iter().map(|e| map_expr(e, f)).collect(),
+                body: map_stmts(&d.body, f),
+                span: d.span,
+            })
+            .collect(),
+    }
+}
+
+pub fn map_type(t: &TypeRef, f: &dyn Fn(Kind, &str) -> String) -> TypeRef {
+    match t {
+        TypeRef::Named(n) => TypeRef::Named(f(Kind::Type, n)),
+        TypeRef::Array(e) => TypeRef::Array(Box::new(map_type(e, f))),
+        other => other.clone(),
+    }
+}
+
+fn map_pat(p: &Pattern, f: &dyn Fn(Kind, &str) -> String) -> Pattern {
+    match p {
+        Pattern::Wildcard => Pattern::Wildcard,
+        Pattern::Variant { name, binds } => Pattern::Variant { name: f(Kind::Variant, name), binds: binds.clone() },
+    }
+}
+
+pub fn map_expr(e: &Expr, f: &dyn Fn(Kind, &str) -> String) -> Expr {
+    let b = |x: &Expr| Box::new(map_expr(x, f));
+    let kind = match &e.kind {
+        ExprKind::Var(n) => ExprKind::Var(f(Kind::Var, n)),
+        ExprKind::Unary(op, x) => ExprKind::Unary(*op, b(x)),
+        ExprKind::Binary(op, x, y) => ExprKind::Binary(*op, b(x), b(y)),
+        ExprKind::Call(n, args) => ExprKind::Call(f(Kind::Callee, n), args.iter().map(|a| map_expr(a, f)).collect()),
+        ExprKind::Quant(q, v, lo, hi, body) => ExprKind::Quant(*q, v.clone(), b(lo), b(hi), b(body)),
+        ExprKind::ArrayLit(xs) => ExprKind::ArrayLit(xs.iter().map(|a| map_expr(a, f)).collect()),
+        ExprKind::Index(x, i) => ExprKind::Index(b(x), b(i)),
+        ExprKind::Field(x, n) => ExprKind::Field(b(x), n.clone()),
+        ExprKind::StructLit(n, fs) => ExprKind::StructLit(f(Kind::Type, n), fs.iter().map(|(k, v)| (k.clone(), map_expr(v, f))).collect()),
+        ExprKind::Is(x, v) => ExprKind::Is(b(x), f(Kind::Variant, v)),
+        ExprKind::Match(s, arms) => ExprKind::Match(b(s), arms.iter().map(|(p, x)| (map_pat(p, f), map_expr(x, f))).collect()),
+        other => other.clone(),
+    };
+    Expr { kind, span: e.span }
+}
+
+pub fn map_stmts(ss: &[Stmt], f: &dyn Fn(Kind, &str) -> String) -> Vec<Stmt> {
+    ss.iter()
+        .map(|s| {
+            let kind = match &s.kind {
+                StmtKind::Let { name, mutable, ty, init } => StmtKind::Let {
+                    name: name.clone(),
+                    mutable: *mutable,
+                    ty: ty.as_ref().map(|t| map_type(t, f)),
+                    init: map_expr(init, f),
+                },
+                StmtKind::Assign { name, value } => StmtKind::Assign { name: name.clone(), value: map_expr(value, f) },
+                StmtKind::AssignIndex { name, index, value } => {
+                    StmtKind::AssignIndex { name: name.clone(), index: map_expr(index, f), value: map_expr(value, f) }
+                }
+                StmtKind::AssignField { name, field, value } => {
+                    StmtKind::AssignField { name: name.clone(), field: field.clone(), value: map_expr(value, f) }
+                }
+                StmtKind::If { cond, then_b, else_b } => {
+                    StmtKind::If { cond: map_expr(cond, f), then_b: map_stmts(then_b, f), else_b: map_stmts(else_b, f) }
+                }
+                StmtKind::While { cond, invariants, decreases, body } => StmtKind::While {
+                    cond: map_expr(cond, f),
+                    invariants: invariants.iter().map(|e| map_expr(e, f)).collect(),
+                    decreases: decreases.as_ref().map(|e| map_expr(e, f)),
+                    body: map_stmts(body, f),
+                },
+                StmtKind::Match { scrut, arms } => StmtKind::Match {
+                    scrut: map_expr(scrut, f),
+                    arms: arms.iter().map(|(p, b)| (map_pat(p, f), map_stmts(b, f))).collect(),
+                },
+                StmtKind::Return(v) => StmtKind::Return(v.as_ref().map(|e| map_expr(e, f))),
+                StmtKind::Assert(e) => StmtKind::Assert(map_expr(e, f)),
+                StmtKind::Expr(e) => StmtKind::Expr(map_expr(e, f)),
+            };
+            Stmt { kind, span: s.span }
+        })
+        .collect()
+}
+
+/// Turn a (possibly package-qualified) name into a C identifier fragment.
+pub fn c_ident(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            o.push(ch);
+        } else {
+            o.push_str("_x");
+            o.push_str(&format!("{:x}", ch as u32));
+            o.push('_');
+        }
+    }
+    o
+}

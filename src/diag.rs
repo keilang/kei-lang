@@ -7,6 +7,9 @@ use serde::Serialize;
 pub struct Span {
     pub line: u32,
     pub col: u32,
+    /// index into the loader's file table
+    #[serde(skip)]
+    pub file: u16,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -19,6 +22,8 @@ pub struct Diag {
     pub col: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    #[serde(skip)]
+    pub file_id: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counterexample: Option<Vec<(String, String)>>,
 }
@@ -33,6 +38,7 @@ impl Diag {
             line: span.line,
             col: span.col,
             hint: None,
+            file_id: span.file,
             counterexample: None,
         }
     }
@@ -41,10 +47,7 @@ impl Diag {
         self
     }
     pub fn render(&self) -> String {
-        let mut s = format!(
-            "{}:{}:{}: {}[{}]: {}",
-            self.file, self.line, self.col, self.severity, self.code, self.message
-        );
+        let mut s = format!("{}:{}:{}: {}[{}]: {}", self.file, self.line, self.col, self.severity, self.code, self.message);
         if let Some(cex) = &self.counterexample {
             if !cex.is_empty() {
                 let parts: Vec<String> = cex.iter().map(|(k, v)| format!("{k} = {v}")).collect();
@@ -72,10 +75,17 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0205" => "Duplicate definition.",
         "K0206" => "Not all paths return a value. Every path of a function with a return type must end in `return`.",
         "K0207" => "Specification-only construct (forall/exists/==>/result) used in executable code.",
-        "K0208" => "User function calls are not allowed inside specifications yet. Restate the property with arithmetic/logic.",
+        "K0208" => "Only `spec fn`s and pure expression functions (`{ return <expr> }`) may be called inside specifications.",
         "K0209" => "Capability misuse: capability values (like Io) can only be received as parameters and passed on; they cannot be created or stored.",
         "K0210" => "`while` loops must declare `decreases` so termination can be proved.",
-        "K0211" => "Invalid `main` signature. Use `fn main()` or `fn main(io: Io)`.",
+        "K0211" => "Invalid or missing `main`. The main package needs `fn main()` or `fn main(io: Io)`.",
+        "K0212" => "Recursive type or recursive `spec fn`. Not supported yet; use an array or restate the specification without recursion.",
+        "K0213" => "Malformed `spec fn`: it must have a return type and a body `{ return <expr> }`, and no contracts.",
+        "K0214" => "Invalid `match`: every variant must be covered exactly once (or use `_`).",
+        "K0221" => "Import cycle. Packages must form a directed acyclic graph; move shared declarations into a third package.",
+        "K0222" => "Package not found. Check the import path; for a dependency run `kei get <module>` or `kei mod tidy`.",
+        "K0223" => "Unused import. Remove it; every dependency of a package must be used.",
+        "K0224" => "Module error: kei.mod is invalid, a dependency could not be resolved, or a checksum in kei.sum does not match.",
         "K0301" => "Verification failed: the SMT solver found a counterexample to a proof obligation.",
         "K0302" => "Verification inconclusive: the SMT solver timed out or returned unknown. Strengthen invariants or split the function.",
         "K0303" => "SMT solver not found. Install z3 or set KEI_Z3.",

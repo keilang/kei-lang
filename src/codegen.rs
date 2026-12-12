@@ -1,12 +1,18 @@
 //! C code generation.
 //!
 //! Two modes:
-//! - `Trusted`: the program has been fully verified, so arithmetic is emitted
-//!   as plain C operators and contracts are erased.
-//! - `Checked`: arithmetic traps on overflow and contracts are checked at run
-//!   time. Used by `--no-verify` builds and by the property-based test harness.
+//! - `Trusted`: the program has been fully verified, so arithmetic and array
+//!   indexing are emitted as plain C and contracts are erased.
+//! - `Checked`: arithmetic traps on overflow, indexing is bounds-checked, and
+//!   contracts are checked at run time. Used by `--no-verify` builds and by the
+//!   property-based test harness.
+//!
+//! Memory: arrays are reference-counted, copy-on-write buffers, which gives
+//! value semantics. Buffers are not yet freed (reclamation is planned with the
+//! Perceus-style RC pass); memory is returned to the OS at exit.
 
 use crate::ast::*;
+use crate::verify::tid;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -28,6 +34,7 @@ const RUNTIME: &str = r#"#include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <setjmp.h>
 
 typedef struct { int _unused; } kei_io;
@@ -50,19 +57,55 @@ static inline int64_t k_neg(int64_t a, int line) { if (a == INT64_MIN) kei_fail(
 static inline int64_t k_div(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a / b; }
 static inline int64_t k_mod(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a % b; }
 
+/* Reference-counted copy-on-write arrays (value semantics). */
+typedef struct { int64_t rc; int64_t len; int64_t esz; _Alignas(16) unsigned char data[]; } kei_arr;
+
+static kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
+    if (n < 0) kei_fail("negative array length", line);
+    if (n > (INT64_MAX / 2) / (esz ? esz : 1)) kei_fail("array too large", line);
+    kei_arr *a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)(n ? n : 1) * (size_t)esz);
+    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    a->rc = 1; a->len = n; a->esz = esz;
+    return a;
+}
+static inline kei_arr *kei_share(kei_arr *a) { a->rc++; return a; }
+static kei_arr *kei_unique(kei_arr *a, void (*share_elem)(void *), int line) {
+    if (a->rc == 1) return a;
+    kei_arr *b = kei_arr_alloc(a->len, a->esz, line);
+    memcpy(b->data, a->data, (size_t)(a->len * a->esz));
+    a->rc--;
+    if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
+    return b;
+}
+static inline void *kei_at(kei_arr *a, int64_t i, int line) {
+    if (i < 0 || i >= a->len) kei_fail("array index out of bounds", line);
+    return a->data + i * a->esz;
+}
+
 static void kei_println_int(int64_t v) { printf("%lld\n", (long long)v); }
 static void kei_println_bool(bool v) { puts(v ? "true" : "false"); }
 static void kei_println_str(const char *s) { puts(s); }
+static void kei_println_arr_int(kei_arr *a) {
+    putchar('[');
+    for (int64_t i = 0; i < a->len; i++) printf(i ? ", %lld" : "%lld", (long long)((int64_t *)a->data)[i]);
+    puts("]");
+}
+static void kei_println_arr_bool(kei_arr *a) {
+    putchar('[');
+    for (int64_t i = 0; i < a->len; i++) printf("%s%s", i ? ", " : "", ((bool *)a->data)[i] ? "true" : "false");
+    puts("]");
+}
 "#;
 
-fn cty(prog: &Program, t: &TypeRef) -> &'static str {
+pub fn cty(prog: &Program, t: &TypeRef) -> String {
     match prog.base(t) {
-        TypeRef::Int => "int64_t",
-        TypeRef::Bool => "bool",
-        TypeRef::Io => "kei_io",
-        TypeRef::Str => "const char *",
-        TypeRef::Unit => "void",
-        TypeRef::Named(_) => "int64_t",
+        TypeRef::Int => "int64_t".into(),
+        TypeRef::Bool => "bool".into(),
+        TypeRef::Io => "kei_io".into(),
+        TypeRef::Str => "const char *".into(),
+        TypeRef::Unit => "void".into(),
+        TypeRef::Named(n) => format!("k_{n}"),
+        TypeRef::Array(_) => "kei_arr *".into(),
     }
 }
 
@@ -81,6 +124,46 @@ fn c_str(s: &str) -> String {
     o
 }
 
+fn is_place(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Var(_) | ExprKind::Field(..) | ExprKind::Index(..))
+}
+
+/// Struct and enum declarations in dependency order (by-value fields first).
+fn ordered_types(prog: &Program) -> Vec<String> {
+    fn deps(prog: &Program, t: &TypeRef, out: &mut Vec<String>) {
+        if let TypeRef::Named(n) = prog.base(t) {
+            if prog.find_struct(&n).is_some() || prog.find_enum(&n).is_some() {
+                out.push(n);
+            }
+        }
+    }
+    let mut names: Vec<String> = prog.structs.iter().map(|s| s.name.clone()).collect();
+    names.extend(prog.enums.iter().map(|e| e.name.clone()));
+    let mut done: Vec<String> = Vec::new();
+    while done.len() < names.len() {
+        let before = done.len();
+        for n in &names {
+            if done.contains(n) {
+                continue;
+            }
+            let mut d = Vec::new();
+            if let Some(s) = prog.find_struct(n) {
+                s.fields.iter().for_each(|(_, t)| deps(prog, t, &mut d));
+            }
+            if let Some(e) = prog.find_enum(n) {
+                e.variants.iter().for_each(|v| v.fields.iter().for_each(|t| deps(prog, t, &mut d)));
+            }
+            if d.iter().all(|x| done.contains(x)) {
+                done.push(n.clone());
+            }
+        }
+        if done.len() == before {
+            break; // recursive types are rejected by the type checker
+        }
+    }
+    done
+}
+
 impl<'a> Cg<'a> {
     pub fn new(prog: &'a Program, mode: Mode) -> Self {
         Cg { prog, mode, out: String::new(), vars: Vec::new(), tmp: 0 }
@@ -95,55 +178,71 @@ impl<'a> Cg<'a> {
         TypeRef::Int
     }
 
-    fn ty_of(&self, e: &Expr) -> TypeRef {
-        match &e.kind {
-            ExprKind::Int(_) => TypeRef::Int,
-            ExprKind::Bool(_) => TypeRef::Bool,
-            ExprKind::Str(_) => TypeRef::Str,
-            ExprKind::Var(n) => self.prog.base(&self.lookup(n)),
-            ExprKind::Unary(UnOp::Neg, _) => TypeRef::Int,
-            ExprKind::Unary(UnOp::Not, _) => TypeRef::Bool,
-            ExprKind::Binary(op, ..) => match op {
-                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => TypeRef::Int,
-                _ => TypeRef::Bool,
-            },
-            ExprKind::Quant(..) => TypeRef::Bool,
-            ExprKind::Call(n, _) => self.prog.find_fn(n).map(|f| self.prog.base(&f.ret)).unwrap_or(TypeRef::Unit),
+    fn fresh(&mut self, p: &str) -> String {
+        self.tmp += 1;
+        format!("{p}{}", self.tmp)
+    }
+
+    /// Wrap a value that is being copied into a new home so that shared arrays
+    /// are reference counted.
+    fn share(&self, code: String, ty: &TypeRef) -> String {
+        if !self.prog.has_rc(ty) {
+            return code;
+        }
+        match self.prog.base(ty) {
+            TypeRef::Array(_) => format!("kei_share({code})"),
+            TypeRef::Named(n) => format!("ks_{n}({code})"),
+            _ => code,
+        }
+    }
+
+    /// Expression in a copy context (binding, storing, returning).
+    fn owned(&mut self, e: &Expr, spec: bool) -> (String, TypeRef) {
+        let (c, t) = self.expr(e, spec);
+        if is_place(e) {
+            (self.share(c, &t), t)
+        } else {
+            (c, t)
+        }
+    }
+
+    fn elem_ptr(&self, arr: &str, idx: &str, elem: &TypeRef, line: u32, checked: bool) -> String {
+        let ct = cty(self.prog, elem);
+        if checked {
+            format!("(*({ct} *)kei_at({arr}, {idx}, {line}))")
+        } else {
+            format!("((({ct} *)({arr})->data)[{idx}])")
         }
     }
 
     /// `spec`: specification expression (wrapping arithmetic, no traps).
-    fn expr(&mut self, e: &Expr, spec: bool) -> String {
+    fn expr(&mut self, e: &Expr, spec: bool) -> (String, TypeRef) {
         let line = e.span.line;
         match &e.kind {
-            ExprKind::Int(v) => {
-                if *v == i64::MIN {
-                    "INT64_MIN".into()
-                } else {
-                    format!("INT64_C({v})")
-                }
-            }
-            ExprKind::Bool(b) => b.to_string(),
-            ExprKind::Str(s) => c_str(s),
+            ExprKind::Int(v) => (if *v == i64::MIN { "INT64_MIN".into() } else { format!("INT64_C({v})") }, TypeRef::Int),
+            ExprKind::Bool(b) => (b.to_string(), TypeRef::Bool),
+            ExprKind::Str(s) => (c_str(s), TypeRef::Str),
             ExprKind::Var(n) => match n.as_str() {
-                "result" => "k_result".into(),
-                "self" => "k_self".into(),
-                _ => format!("v_{n}"),
-            },
-            ExprKind::Unary(UnOp::Not, x) => format!("(!{})", self.expr(x, spec)),
-            ExprKind::Unary(UnOp::Neg, x) => {
-                let a = self.expr(x, spec);
-                if spec || self.mode == Mode::Trusted {
-                    format!("(-{a})")
-                } else {
-                    format!("k_neg({a}, {line})")
+                "result" => ("k_result".into(), self.lookup("result")),
+                "self" => ("k_self".into(), self.lookup("self")),
+                _ => {
+                    if self.vars.iter().all(|s| !s.contains_key(n)) && self.prog.find_variant(n).is_some() {
+                        return self.expr(&Expr { kind: ExprKind::Call(n.clone(), vec![]), span: e.span }, spec);
+                    }
+                    (format!("v_{n}"), self.lookup(n))
                 }
+            },
+            ExprKind::Unary(UnOp::Not, x) => (format!("(!{})", self.expr(x, spec).0), TypeRef::Bool),
+            ExprKind::Unary(UnOp::Neg, x) => {
+                let a = self.expr(x, spec).0;
+                let c = if spec || self.mode == Mode::Trusted { format!("(-{a})") } else { format!("k_neg({a}, {line})") };
+                (c, TypeRef::Int)
             }
             ExprKind::Binary(op, a, b) => {
-                let ta = self.expr(a, spec);
-                let tb = self.expr(b, spec);
+                let ta = self.expr(a, spec).0;
+                let tb = self.expr(b, spec).0;
                 let checked = !spec && self.mode == Mode::Checked;
-                match op {
+                let c = match op {
                     BinOp::Add if checked => format!("k_add({ta}, {tb}, {line})"),
                     BinOp::Sub if checked => format!("k_sub({ta}, {tb}, {line})"),
                     BinOp::Mul if checked => format!("k_mul({ta}, {tb}, {line})"),
@@ -163,42 +262,184 @@ impl<'a> Cg<'a> {
                     BinOp::And => format!("({ta} && {tb})"),
                     BinOp::Or => format!("({ta} || {tb})"),
                     BinOp::Implies => format!("(!{ta} || {tb})"),
-                }
+                };
+                let t = match op {
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => TypeRef::Int,
+                    _ => TypeRef::Bool,
+                };
+                (c, t)
             }
             ExprKind::Quant(q, v, lo, hi, body) => {
-                self.tmp += 1;
-                let ok = format!("k_q{}", self.tmp);
-                let tlo = self.expr(lo, true);
-                let thi = self.expr(hi, true);
+                let ok = self.fresh("k_q");
+                let tlo = self.expr(lo, true).0;
+                let thi = self.expr(hi, true).0;
                 let mut sc = HashMap::new();
                 sc.insert(v.clone(), TypeRef::Int);
                 self.vars.push(sc);
-                let tb = self.expr(body, true);
+                let tb = self.expr(body, true).0;
                 self.vars.pop();
-                match q {
+                let c = match q {
                     Quant::Forall => format!(
                         "({{ bool {ok} = true; for (int64_t v_{v} = {tlo}; {ok} && v_{v} < {thi}; v_{v}++) {{ if (!{tb}) {ok} = false; }} {ok}; }})"
                     ),
                     Quant::Exists => format!(
                         "({{ bool {ok} = false; for (int64_t v_{v} = {tlo}; !{ok} && v_{v} < {thi}; v_{v}++) {{ if ({tb}) {ok} = true; }} {ok}; }})"
                     ),
-                }
+                };
+                (c, TypeRef::Bool)
             }
-            ExprKind::Call(name, args) => {
-                if name == "println" {
-                    let t = self.ty_of(&args[1]);
-                    let v = self.expr(&args[1], spec);
-                    let f = match t {
-                        TypeRef::Bool => "kei_println_bool",
-                        TypeRef::Str => "kei_println_str",
-                        _ => "kei_println_int",
-                    };
-                    return format!("{f}({v})");
+            ExprKind::ArrayLit(elems) => {
+                let t = self.fresh("k_a");
+                let mut parts = Vec::new();
+                let mut et = TypeRef::Int;
+                for x in elems {
+                    let (c, ty) = self.owned(x, spec);
+                    et = ty;
+                    parts.push(c);
                 }
-                let a: Vec<String> = args.iter().map(|x| self.expr(x, spec)).collect();
-                format!("k_{name}({})", a.join(", "))
+                let ct = cty(self.prog, &et);
+                let mut s = format!("({{ kei_arr *{t} = kei_arr_alloc({}, sizeof({ct}), {line}); ", parts.len());
+                for (i, p) in parts.iter().enumerate() {
+                    let _ = write!(s, "(({ct} *){t}->data)[{i}] = {p}; ");
+                }
+                let _ = write!(s, "{t}; }})");
+                (s, TypeRef::Array(Box::new(et)))
+            }
+            ExprKind::Index(a, i) => {
+                let (ta, ty) = self.expr(a, spec);
+                let ti = self.expr(i, spec).0;
+                let elem = match self.prog.base(&ty) {
+                    TypeRef::Array(e) => *e,
+                    _ => TypeRef::Int,
+                };
+                let checked = self.mode == Mode::Checked;
+                (self.elem_ptr(&ta, &ti, &elem, line, checked), elem)
+            }
+            ExprKind::Field(x, f) => {
+                let (tx, ty) = self.expr(x, spec);
+                let fty = match self.prog.base(&ty) {
+                    TypeRef::Named(n) => self.prog.find_struct(&n).and_then(|s| s.fields.iter().find(|(k, _)| k == f).map(|x| x.1.clone())),
+                    _ => None,
+                }
+                .unwrap_or(TypeRef::Int);
+                (format!("({tx}).{f}"), fty)
+            }
+            ExprKind::StructLit(name, fields) => {
+                let s = self.prog.find_struct(name).cloned().unwrap();
+                let mut parts = Vec::new();
+                for (f, _) in &s.fields {
+                    let x = fields.iter().find(|(n, _)| n == f).unwrap().1.clone();
+                    let (c, _) = self.owned(&x, spec);
+                    parts.push(format!(".{f} = {c}"));
+                }
+                if parts.is_empty() {
+                    parts.push("._dummy = 0".into());
+                }
+                (format!("((k_{name}){{ {} }})", parts.join(", ")), TypeRef::Named(name.clone()))
+            }
+            ExprKind::Is(x, v) => {
+                let (tx, _) = self.expr(x, spec);
+                let (_, vi) = self.prog.find_variant(v).unwrap();
+                (format!("(({tx}).tag == {vi})"), TypeRef::Bool)
+            }
+            ExprKind::Match(scrut, arms) => {
+                let (ts, ty) = self.expr(scrut, spec);
+                let en = match self.prog.base(&ty) {
+                    TypeRef::Named(n) => self.prog.find_enum(&n).cloned().unwrap(),
+                    _ => unreachable!(),
+                };
+                let m = self.fresh("k_m");
+                let r = self.fresh("k_r");
+                let mut branches = Vec::new();
+                let mut out_ty = TypeRef::Int;
+                for (pat, body) in arms {
+                    let (cond, binds) = self.pattern(&en, pat, &m);
+                    let mut sc = HashMap::new();
+                    for (b, t, _) in &binds {
+                        sc.insert(b.clone(), t.clone());
+                    }
+                    self.vars.push(sc);
+                    let (c, t) = self.owned(body, spec);
+                    self.vars.pop();
+                    out_ty = t;
+                    let decls: String = binds.iter().map(|(b, t, src)| format!("{} v_{b} = {src}; ", cty(self.prog, t))).collect();
+                    branches.push((cond, format!("{{ {decls}{r} = {c}; }}")));
+                }
+                let mut s = format!("({{ {} {m} = {ts}; {} {r}; ", cty(self.prog, &ty), cty(self.prog, &out_ty));
+                for (i, (cond, b)) in branches.iter().enumerate() {
+                    if i == 0 {
+                        let _ = write!(s, "if ({cond}) {b} ");
+                    } else if i == branches.len() - 1 {
+                        let _ = write!(s, "else {b} ");
+                    } else {
+                        let _ = write!(s, "else if ({cond}) {b} ");
+                    }
+                }
+                let _ = write!(s, "{r}; }})");
+                (s, out_ty)
+            }
+            ExprKind::Call(name, args) => self.call(e, name, args, spec),
+        }
+    }
+
+    /// Condition and bindings (name, type, C source) for a pattern over `m`.
+    fn pattern(&self, en: &EnumDecl, pat: &Pattern, m: &str) -> (String, Vec<(String, TypeRef, String)>) {
+        match pat {
+            Pattern::Wildcard => ("1".into(), Vec::new()),
+            Pattern::Variant { name, binds } => {
+                let vi = en.variants.iter().position(|v| &v.name == name).unwrap();
+                let v = &en.variants[vi];
+                let bs =
+                    binds.iter().zip(&v.fields).enumerate().map(|(i, (b, t))| (b.clone(), t.clone(), format!("{m}.{name}__{i}"))).collect();
+                (format!("{m}.tag == {vi}"), bs)
             }
         }
+    }
+
+    fn call(&mut self, e: &Expr, name: &str, args: &[Expr], spec: bool) -> (String, TypeRef) {
+        let line = e.span.line;
+        match name {
+            "println" => {
+                let (v, t) = self.expr(&args[1], spec);
+                let f = match self.prog.base(&t) {
+                    TypeRef::Bool => "kei_println_bool",
+                    TypeRef::Str => "kei_println_str",
+                    TypeRef::Array(e) if *e == TypeRef::Bool => "kei_println_arr_bool",
+                    TypeRef::Array(_) => "kei_println_arr_int",
+                    _ => "kei_println_int",
+                };
+                return (format!("{f}({v})"), TypeRef::Unit);
+            }
+            "len" => {
+                let (a, _) = self.expr(&args[0], spec);
+                return (format!("(({a})->len)"), TypeRef::Int);
+            }
+            "array" => {
+                let (n, _) = self.expr(&args[0], spec);
+                let (v, et) = self.owned(&args[1], spec);
+                let ct = cty(self.prog, &et);
+                let (t, nn, vv, i) = (self.fresh("k_a"), self.fresh("k_n"), self.fresh("k_v"), self.fresh("k_i"));
+                let shared = self.share(vv.clone(), &et);
+                let s = format!(
+                    "({{ int64_t {nn} = {n}; {ct} {vv} = {v}; kei_arr *{t} = kei_arr_alloc({nn}, sizeof({ct}), {line}); for (int64_t {i} = 0; {i} < {nn}; {i}++) (({ct} *){t}->data)[{i}] = {i} ? {shared} : {vv}; {t}; }})"
+                );
+                return (s, TypeRef::Array(Box::new(et)));
+            }
+            _ => {}
+        }
+        if let Some((en, vi)) = self.prog.find_variant(name) {
+            let ename = en.name.clone();
+            let mut parts = vec![format!(".tag = {vi}")];
+            for (i, a) in args.iter().enumerate() {
+                let (c, _) = self.owned(a, spec);
+                parts.push(format!(".{name}__{i} = {c}"));
+            }
+            return (format!("((k_{ename}){{ {} }})", parts.join(", ")), TypeRef::Named(ename));
+        }
+        let f = self.prog.find_fn(name).cloned();
+        let a: Vec<String> = args.iter().map(|x| self.expr(x, spec).0).collect();
+        let ret = f.map(|f| f.ret).unwrap_or(TypeRef::Unit);
+        (format!("k_{name}({})", a.join(", ")), ret)
     }
 
     fn line(&mut self, indent: usize, s: &str) {
@@ -214,12 +455,21 @@ impl<'a> Cg<'a> {
         self.line(indent, &s);
     }
 
+    fn refinement_check(&self, ty: &TypeRef) -> Option<String> {
+        if let TypeRef::Named(n) = ty {
+            if self.prog.find_type(n).is_some() {
+                return Some(format!("kt_{n}"));
+            }
+        }
+        None
+    }
+
     fn type_checks(&mut self, indent: usize, ty: &TypeRef, val: &str, what: &str, line: u32) {
         if self.mode != Mode::Checked {
             return;
         }
-        if let TypeRef::Named(n) = ty {
-            let s = format!("kt_{n}({val})");
+        if let Some(f) = self.refinement_check(ty) {
+            let s = format!("{f}({val})");
             self.check(indent, &s, what, line);
         }
     }
@@ -236,21 +486,48 @@ impl<'a> Cg<'a> {
         let line = s.span.line;
         match &s.kind {
             StmtKind::Let { name, ty, init, .. } => {
-                let t = ty.clone().unwrap_or_else(|| self.ty_of(init));
-                let v = self.expr(init, false);
+                let (v, ity) = self.owned(init, false);
+                let t = ty.clone().unwrap_or(ity);
                 let decl = format!("{} v_{name} = {v};", cty(self.prog, &t));
                 self.line(ind, &decl);
                 self.type_checks(ind, &t, &format!("v_{name}"), &format!("`{name}` satisfies its type"), line);
                 self.vars.last_mut().unwrap().insert(name.clone(), t);
             }
             StmtKind::Assign { name, value } => {
-                let v = self.expr(value, false);
+                let (v, _) = self.owned(value, false);
                 self.line(ind, &format!("v_{name} = {v};"));
                 let t = self.lookup(name);
                 self.type_checks(ind, &t, &format!("v_{name}"), &format!("`{name}` satisfies its type"), line);
             }
+            StmtKind::AssignIndex { name, index, value } => {
+                let (i, _) = self.expr(index, false);
+                let (v, _) = self.owned(value, false);
+                let ty = self.lookup(name);
+                let elem = match self.prog.base(&ty) {
+                    TypeRef::Array(e) => *e,
+                    _ => TypeRef::Int,
+                };
+                let ct = cty(self.prog, &elem);
+                let (ti, tv) = (self.fresh("k_i"), self.fresh("k_v"));
+                self.line(ind, &format!("{{ int64_t {ti} = {i}; {ct} {tv} = {v};"));
+                self.type_checks(ind + 1, &elem, &tv, &format!("element of `{name}` satisfies its type"), line);
+                let se = if self.prog.has_rc(&elem) { format!("kse_{}", tid(self.prog, &elem)) } else { "0".into() };
+                self.line(ind + 1, &format!("v_{name} = kei_unique(v_{name}, {se}, {line});"));
+                let place = self.elem_ptr(&format!("v_{name}"), &ti, &elem, line, self.mode == Mode::Checked);
+                self.line(ind + 1, &format!("{place} = {tv}; }}"));
+            }
+            StmtKind::AssignField { name, field, value } => {
+                let (v, _) = self.owned(value, false);
+                self.line(ind, &format!("v_{name}.{field} = {v};"));
+                let ty = self.lookup(name);
+                if let TypeRef::Named(sn) = self.prog.base(&ty) {
+                    if let Some((_, ft)) = self.prog.find_struct(&sn).and_then(|s| s.fields.iter().find(|(k, _)| k == field)).cloned() {
+                        self.type_checks(ind, &ft, &format!("v_{name}.{field}"), &format!("field `{field}` satisfies its type"), line);
+                    }
+                }
+            }
             StmtKind::If { cond, then_b, else_b } => {
-                let c = self.expr(cond, false);
+                let (c, _) = self.expr(cond, false);
                 self.line(ind, &format!("if ({c}) {{"));
                 self.stmts(f, then_b, ind + 1);
                 if else_b.is_empty() {
@@ -261,15 +538,47 @@ impl<'a> Cg<'a> {
                     self.line(ind, "}");
                 }
             }
+            StmtKind::Match { scrut, arms } => {
+                let (ts, ty) = self.expr(scrut, false);
+                let en = match self.prog.base(&ty) {
+                    TypeRef::Named(n) => self.prog.find_enum(&n).cloned().unwrap(),
+                    _ => unreachable!(),
+                };
+                let m = self.fresh("k_m");
+                self.line(ind, &format!("{{ {} {m} = {ts};", cty(self.prog, &ty)));
+                let n = arms.len();
+                for (i, (pat, body)) in arms.iter().enumerate() {
+                    let (cond, binds) = self.pattern(&en, pat, &m);
+                    let head = if i == 0 {
+                        format!("if ({cond}) {{")
+                    } else if i == n - 1 {
+                        "} else {".to_string()
+                    } else {
+                        format!("}} else if ({cond}) {{")
+                    };
+                    self.line(ind + 1, &head);
+                    let mut sc = HashMap::new();
+                    for (b, t, src) in &binds {
+                        let d = format!("{} v_{b} = {src};", cty(self.prog, t));
+                        self.line(ind + 2, &d);
+                        sc.insert(b.clone(), t.clone());
+                    }
+                    self.vars.push(sc);
+                    self.stmts(f, body, ind + 2);
+                    self.vars.pop();
+                }
+                self.line(ind + 1, "}");
+                self.line(ind, "}");
+            }
             StmtKind::While { cond, invariants, body, .. } => {
                 self.line(ind, "for (;;) {");
                 if self.mode == Mode::Checked {
                     for inv in invariants {
-                        let c = self.expr(inv, true);
+                        let c = self.expr(inv, true).0;
                         self.check(ind + 1, &c, "loop invariant", inv.span.line);
                     }
                 }
-                let c = self.expr(cond, false);
+                let (c, _) = self.expr(cond, false);
                 self.line(ind + 1, &format!("if (!({c})) break;"));
                 self.stmts(f, body, ind + 1);
                 self.line(ind, "}");
@@ -277,18 +586,18 @@ impl<'a> Cg<'a> {
             StmtKind::Return(v) => match v {
                 None => self.line(ind, "return;"),
                 Some(e) => {
-                    let x = self.expr(e, false);
+                    let (x, _) = self.owned(e, false);
                     self.line(ind, &format!("return {x};"));
                 }
             },
             StmtKind::Assert(e) => {
                 if self.mode == Mode::Checked {
-                    let c = self.expr(e, true);
+                    let c = self.expr(e, true).0;
                     self.check(ind, &c, "assertion", e.span.line);
                 }
             }
             StmtKind::Expr(e) => {
-                let x = self.expr(e, false);
+                let (x, _) = self.expr(e, false);
                 self.line(ind, &format!("(void)({x});"));
             }
         }
@@ -309,17 +618,69 @@ impl<'a> Cg<'a> {
         f.kind == FnKind::Function || self.mode == Mode::Checked
     }
 
+    fn type_decls(&mut self) {
+        let prog = self.prog;
+        for n in ordered_types(prog) {
+            let mut s = String::from("typedef struct {");
+            if let Some(sd) = prog.find_struct(&n) {
+                for (f, t) in &sd.fields {
+                    let _ = write!(s, " {} {f};", cty(prog, t));
+                }
+                if sd.fields.is_empty() {
+                    s.push_str(" char _dummy;");
+                }
+            } else if let Some(ed) = prog.find_enum(&n) {
+                s.push_str(" int tag;");
+                for v in &ed.variants {
+                    for (i, t) in v.fields.iter().enumerate() {
+                        let _ = write!(s, " {} {}__{i};", cty(prog, t), v.name);
+                    }
+                }
+            }
+            let _ = writeln!(s, " }} k_{n};");
+            self.out.push_str(&s);
+        }
+        // share helpers for types that contain arrays
+        for n in ordered_types(prog) {
+            let t = TypeRef::Named(n.clone());
+            if !prog.has_rc(&t) {
+                continue;
+            }
+            let mut s = format!("static k_{n} ks_{n}(k_{n} v) {{ ");
+            if let Some(sd) = prog.find_struct(&n) {
+                for (f, ft) in &sd.fields {
+                    if prog.has_rc(ft) {
+                        let _ = write!(s, "v.{f} = {}; ", self.share(format!("v.{f}"), ft));
+                    }
+                }
+            } else if let Some(ed) = prog.find_enum(&n) {
+                for (vi, v) in ed.variants.iter().enumerate() {
+                    for (i, ft) in v.fields.iter().enumerate() {
+                        if prog.has_rc(ft) {
+                            let fld = format!("v.{}__{i}", v.name);
+                            let _ = write!(s, "if (v.tag == {vi}) {fld} = {}; ", self.share(fld.clone(), ft));
+                        }
+                    }
+                }
+            }
+            s.push_str("return v; }\n");
+            let _ = writeln!(s, "static void kse_{n}(void *p) {{ *(k_{n} *)p = ks_{n}(*(k_{n} *)p); }}");
+            self.out.push_str(&s);
+        }
+    }
+
     /// Emit the program (without a C `main`).
     pub fn program(&mut self) {
         self.out.push_str(RUNTIME);
         self.out.push('\n');
+        self.type_decls();
         // refinement predicates
         for t in &self.prog.types {
             let base = cty(self.prog, &t.base);
             let mut sc = HashMap::new();
             sc.insert("self".to_string(), t.base.clone());
             self.vars.push(sc);
-            let p = self.expr(&t.pred, true);
+            let p = self.expr(&t.pred, true).0;
             self.vars.pop();
             let parent = match &t.base {
                 TypeRef::Named(n) => format!("kt_{n}(k_self) && "),
@@ -328,7 +689,6 @@ impl<'a> Cg<'a> {
             let s = format!("static bool kt_{}({base} k_self) {{ return {parent}{p}; }}\n", t.name);
             self.out.push_str(&s);
         }
-        // prototypes
         let fns: Vec<FnDecl> = self.prog.fns.iter().filter(|f| self.include_fn(f)).cloned().collect();
         for f in &fns {
             let s = format!("static {} k_{}({});\n", cty(self.prog, &f.ret), f.name, self.params_c(f));
@@ -347,36 +707,45 @@ impl<'a> Cg<'a> {
         for p in &f.params {
             sc.insert(p.name.clone(), p.ty.clone());
         }
+        if f.kind == FnKind::Spec {
+            let s = format!("static {ret} k_{}({params}) {{\n", f.name);
+            self.out.push_str(&s);
+            self.vars.push(sc);
+            let (c, _) = self.expr(f.expr_body().unwrap(), true);
+            self.vars.pop();
+            self.line(1, &format!("return {c};"));
+            self.out.push_str("}\n\n");
+            return;
+        }
         if self.mode == Mode::Checked && f.name != "main" {
-            // precondition predicate (used by the test harness to discard inputs)
             self.vars.push(sc.clone());
             let mut conds: Vec<String> = Vec::new();
             for p in &f.params {
-                if let TypeRef::Named(n) = &p.ty {
-                    conds.push(format!("kt_{n}(v_{})", p.name));
+                if let Some(chk) = self.refinement_check(&p.ty) {
+                    conds.push(format!("{chk}(v_{})", p.name));
                 }
             }
             for r in &f.requires {
-                conds.push(self.expr(r, true));
+                conds.push(self.expr(r, true).0);
             }
             self.vars.pop();
             let body = if conds.is_empty() { "true".to_string() } else { conds.join(" && ") };
             let s = format!("static bool k_{}__pre({params}) {{ return {body}; }}\n", f.name);
             self.out.push_str(&s);
-            // body
             let s = format!("static {ret} k_{}__body({params}) {{\n", f.name);
             self.out.push_str(&s);
             self.vars.push(sc.clone());
             self.stmts(f, &f.body, 1);
             self.vars.pop();
             self.out.push_str("}\n");
-            // wrapper with contract checks
             let s = format!("static {ret} k_{}({params}) {{\n", f.name);
             self.out.push_str(&s);
             let pre = format!("k_{}__pre({})", f.name, Self::args_c(f));
             self.check(1, &pre, &format!("precondition of `{}`", f.name), f.span.line);
             let call = format!("k_{}__body({})", f.name, Self::args_c(f));
-            self.vars.push(sc);
+            let mut sc2 = sc;
+            sc2.insert("result".into(), f.ret.clone());
+            self.vars.push(sc2);
             if f.ret == TypeRef::Unit {
                 self.line(1, &format!("{call};"));
             } else {
@@ -384,7 +753,7 @@ impl<'a> Cg<'a> {
                 self.type_checks(1, &f.ret, "k_result", "return value satisfies its type", f.span.line);
             }
             for en in &f.ensures {
-                let c = self.expr(en, true);
+                let c = self.expr(en, true).0;
                 self.check(1, &c, &format!("postcondition of `{}`", f.name), en.span.line);
             }
             self.vars.pop();
@@ -414,14 +783,170 @@ impl<'a> Cg<'a> {
     }
 }
 
-/// Functions eligible for property-based testing: pure (no capabilities),
-/// with only Int/Bool parameters.
+/// Functions eligible for property-based testing: no capabilities.
 pub fn testable(prog: &Program) -> Vec<&FnDecl> {
     prog.fns
         .iter()
-        .filter(|f| f.name != "main")
-        .filter(|f| f.params.iter().all(|p| matches!(prog.base(&p.ty), TypeRef::Int | TypeRef::Bool)))
+        .filter(|f| f.name != "main" && f.kind != FnKind::Spec)
+        // Imported packages are tested in their own module, not by importers.
+        .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
+        .filter(|f| f.params.iter().all(|p| p.ty != TypeRef::Io))
         .collect()
+}
+
+/// Generators, printers and shrinkers for every value type.
+fn harness_types(prog: &Program) -> String {
+    let mut types: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool];
+    types.extend(prog.types.iter().map(|t| TypeRef::Named(t.name.clone())));
+    for n in ordered_types(prog) {
+        types.push(TypeRef::Named(n));
+    }
+    let mut elems = types.clone();
+    elems.retain(|t| !matches!(t, TypeRef::Named(n) if prog.find_type(n).is_some()));
+    let mut o = String::new();
+    // forward declarations
+    let mut all = types.clone();
+    all.extend(elems.iter().map(|e| TypeRef::Array(Box::new(e.clone()))));
+    for t in &all {
+        let id = tid(prog, t);
+        let ct = cty(prog, t);
+        let _ = writeln!(o, "static {ct} kg_{id}_{}(void);", alias_suffix(prog, t));
+        let _ = writeln!(o, "static void kp_{id}_{}({ct} v);", alias_suffix(prog, t));
+        let _ = writeln!(o, "static int ks_{id}_{}({ct} v, int k, {ct} *out);", alias_suffix(prog, t));
+    }
+    // Int / Bool
+    o.push_str(
+        r#"
+static int64_t kg_int_(void) { return kr_int(); }
+static bool kg_bool_(void) { return (kr_next() & 1) != 0; }
+static void kp_int_(int64_t v) { printf("%lld", (long long)v); }
+static void kp_bool_(bool v) { printf(v ? "true" : "false"); }
+static int ks_int_(int64_t v, int k, int64_t *out) {
+    int64_t c[3] = { 0, v / 2, v > 0 ? v - 1 : v + 1 }; int n = 0;
+    for (int i = 0; i < 3; i++) {
+        if (c[i] == v) continue;
+        if (v < 0 ? c[i] < v : c[i] > v) continue;
+        if (n++ == k) { *out = c[i]; return 1; }
+    }
+    return 0;
+}
+static int ks_bool_(bool v, int k, bool *out) { if (v && k == 0) { *out = false; return 1; } return 0; }
+"#,
+    );
+    // aliases: rejection sampling over the base generator
+    for t in &prog.types {
+        let base = prog.base(&t.base);
+        let bid = tid(prog, &base);
+        let ct = cty(prog, &base);
+        let n = &t.name;
+        let _ = write!(
+            o,
+            "static {ct} kg_{bid}_{n}(void) {{ for (int i = 0; i < 1000; i++) {{ {ct} x = kg_{bid}_(); if (kt_{n}(x)) return x; }} return kg_{bid}_(); }}\n\
+             static void kp_{bid}_{n}({ct} v) {{ kp_{bid}_(v); }}\n\
+             static int ks_{bid}_{n}({ct} v, int k, {ct} *out) {{ return ks_{bid}_(v, k, out); }}\n"
+        );
+    }
+    // structs and enums
+    for n in ordered_types(prog) {
+        let ct = format!("k_{n}");
+        if let Some(sd) = prog.find_struct(&n) {
+            let mut g = format!("static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); ");
+            let mut p = format!("static void kp_{n}_({ct} v) {{ printf(\"{{\"); ");
+            for (i, (f, ft)) in sd.fields.iter().enumerate() {
+                let _ = write!(g, "v.{f} = kg_{}_{}(); ", tid(prog, ft), alias_suffix(prog, ft));
+                let _ = write!(
+                    p,
+                    "printf(\"{}\\\"{f}\\\":\"); kp_{}_{}(v.{f}); ",
+                    if i > 0 { "," } else { "" },
+                    tid(prog, ft),
+                    alias_suffix(prog, ft)
+                );
+            }
+            g.push_str("return v; }\n");
+            p.push_str("printf(\"}\"); }\n");
+            o.push_str(&g);
+            o.push_str(&p);
+        } else if let Some(ed) = prog.find_enum(&n) {
+            let mut g =
+                format!("static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); switch (kr_next() % {}) {{ ", ed.variants.len());
+            let mut p = format!("static void kp_{n}_({ct} v) {{ switch (v.tag) {{ ");
+            for (vi, v) in ed.variants.iter().enumerate() {
+                let _ = write!(g, "case {vi}: v.tag = {vi}; ");
+                if v.fields.is_empty() {
+                    let _ = write!(p, "case {vi}: printf(\"\\\"{}\\\"\"); break; ", v.name);
+                } else {
+                    let _ = write!(p, "case {vi}: printf(\"{{\\\"{}\\\":[\"); ", v.name);
+                    for (i, ft) in v.fields.iter().enumerate() {
+                        let _ = write!(g, "v.{}__{i} = kg_{}_{}(); ", v.name, tid(prog, ft), alias_suffix(prog, ft));
+                        let _ = write!(
+                            p,
+                            "{}kp_{}_{}(v.{}__{i}); ",
+                            if i > 0 { "printf(\",\"); " } else { "" },
+                            tid(prog, ft),
+                            alias_suffix(prog, ft),
+                            v.name
+                        );
+                    }
+                    p.push_str("printf(\"]}\"); break; ");
+                }
+                g.push_str("break; ");
+            }
+            g.push_str("} return v; }\n");
+            p.push_str("} }\n");
+            o.push_str(&g);
+            o.push_str(&p);
+        }
+        let _ = writeln!(o, "static int ks_{n}_({ct} v, int k, {ct} *out) {{ (void)v; (void)k; (void)out; return 0; }}");
+    }
+    // arrays of every element type
+    for et in &elems {
+        let eid = tid(prog, et);
+        let ect = cty(prog, et);
+        let id = format!("arr_{eid}");
+        let elem_shrink = matches!(et, TypeRef::Int | TypeRef::Bool);
+        let _ = write!(
+            o,
+            r#"static kei_arr *kg_{id}_(void) {{
+    uint64_t c = kr_next() % 10; int64_t n = c == 0 ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24));
+    kei_arr *a = kei_arr_alloc(n, sizeof({ect}), 0);
+    for (int64_t i = 0; i < n; i++) (({ect} *)a->data)[i] = kg_{eid}_();
+    return a;
+}}
+static void kp_{id}_(kei_arr *a) {{ printf("["); for (int64_t i = 0; i < a->len; i++) {{ if (i) printf(","); kp_{eid}_((({ect} *)a->data)[i]); }} printf("]"); }}
+static int ks_{id}_(kei_arr *a, int k, kei_arr **out) {{
+    if (k < a->len) {{
+        kei_arr *b = kei_arr_alloc(a->len - 1, sizeof({ect}), 0);
+        for (int64_t i = 0, j = 0; i < a->len; i++) if (i != k) (({ect} *)b->data)[j++] = (({ect} *)a->data)[i];
+        *out = b; return 1;
+    }}
+    k -= (int)a->len;
+    if (!{elem_shrink}) return 0;
+    for (int64_t i = 0; i < a->len; i++) {{
+        for (int s = 0; s < 3; s++) {{
+            {ect} c;
+            if (!ks_{eid}_((({ect} *)a->data)[i], s, &c)) break;
+            if (k-- == 0) {{
+                kei_arr *b = kei_arr_alloc(a->len, sizeof({ect}), 0);
+                memcpy(b->data, a->data, (size_t)(a->len * (int64_t)sizeof({ect})));
+                (({ect} *)b->data)[i] = c; *out = b; return 1;
+            }}
+        }}
+    }}
+    return 0;
+}}
+"#,
+            elem_shrink = if elem_shrink { 1 } else { 0 }
+        );
+    }
+    o
+}
+
+/// Generators are keyed by base type id plus the alias name (empty if none).
+fn alias_suffix(prog: &Program, t: &TypeRef) -> String {
+    match t {
+        TypeRef::Named(n) if prog.find_type(n).is_some() => n.clone(),
+        _ => String::new(),
+    }
 }
 
 /// Generate a test-harness `main` that runs property-based tests.
@@ -439,88 +964,116 @@ static int64_t kr_int(void) {
     if (c < 8) return (int64_t)kr_next();
     return kr_edges[kr_next() % (sizeof(kr_edges) / sizeof(kr_edges[0]))];
 }
-static void kr_print_input(const int64_t *a, int n, const int *isbool) {
-    printf("[");
-    for (int i = 0; i < n; i++) { if (i) printf(","); if (isbool[i]) printf(a[i] ? "true" : "false"); else printf("%lld", (long long)a[i]); }
-    printf("]");
-}
 static void kr_json_str(const char *s) { putchar('"'); for (; s && *s; s++) { if (*s == '"' || *s == '\\') putchar('\\'); putchar(*s); } putchar('"'); }
 "#,
     );
+    o.push_str(&harness_types(prog));
     let fns = testable(prog);
     for f in &fns {
-        let n = f.params.len();
-        let call_args: Vec<String> = f
+        let name = &f.name;
+        let fields: String = if f.params.is_empty() {
+            " char _d;".into()
+        } else {
+            f.params.iter().map(|p| format!(" {} {};", cty(prog, &p.ty), p.name)).collect()
+        };
+        let _ = writeln!(o, "typedef struct {{{fields} }} ka_{name};");
+        let args: Vec<String> = f.params.iter().map(|p| format!("a->{}", p.name)).collect();
+        let args = args.join(", ");
+        let gen: String =
+            f.params.iter().map(|p| format!("a.{} = kg_{}_{}(); ", p.name, tid(prog, &p.ty), alias_suffix(prog, &p.ty))).collect();
+        let print: String = f
             .params
             .iter()
             .enumerate()
-            .map(|(i, p)| if prog.base(&p.ty) == TypeRef::Bool { format!("(a[{i}] != 0)") } else { format!("a[{i}]") })
-            .collect();
-        let call_args = call_args.join(", ");
-        let isbool: Vec<String> = f.params.iter().map(|p| if prog.base(&p.ty) == TypeRef::Bool { "1".into() } else { "0".into() }).collect();
-        let isbool = if isbool.is_empty() { "0".to_string() } else { isbool.join(", ") };
-        let seed_rows = seeds.get(&f.name).cloned().unwrap_or_default();
-        let _ = write!(
-            o,
-            "static int kt_run_{name}(const int64_t *a) {{\n    (void)a;\n    if (!k_{name}__pre({call_args})) return 2;\n    kei_testing = 1;\n    if (setjmp(kei_jb)) {{ kei_testing = 0; return 1; }}\n    (void)k_{name}({call_args});\n    kei_testing = 0;\n    return 0;\n}}\n",
-            name = f.name
-        );
-        let _ = write!(o, "static const int kt_isbool_{}[] = {{ {isbool} }};\n", f.name);
-        let rows: Vec<String> = seed_rows
-            .iter()
-            .filter(|r| r.len() == n)
-            .map(|r| {
-                let vals: Vec<String> = r.iter().map(|v| if *v == i64::MIN { "INT64_MIN".to_string() } else { format!("INT64_C({v})") }).collect();
-                format!("{{ {} }}", if vals.is_empty() { "0".to_string() } else { vals.join(", ") })
+            .map(|(i, p)| {
+                format!(
+                    "{}printf(\"\\\"{}\\\":\"); kp_{}_{}(a->{}); ",
+                    if i > 0 { "printf(\",\"); " } else { "" },
+                    p.name,
+                    tid(prog, &p.ty),
+                    alias_suffix(prog, &p.ty),
+                    p.name
+                )
             })
             .collect();
-        let width = n.max(1);
+        let shrink: String = f
+            .params
+            .iter()
+            .map(|p| {
+                format!(
+                    "    for (int k = 0; k < 4096; k++) {{ ka_{name} c = *a; if (!ks_{}_{}(a->{p}, k, &c.{p})) break; if (krun_{name}(&c) == 1) {{ *a = c; return 1; }} }}\n",
+                    tid(prog, &p.ty),
+                    alias_suffix(prog, &p.ty),
+                    p = p.name
+                )
+            })
+            .collect();
         let _ = write!(
             o,
-            "static const int64_t kt_seeds_{}[][{width}] = {{ {} }};\nstatic const int kt_nseeds_{} = {};\n",
-            f.name,
-            if rows.is_empty() { format!("{{ {} }}", vec!["0"; width].join(", ")) } else { rows.join(", ") },
-            f.name,
-            rows.len()
+            r#"static ka_{name} kgen_{name}(void) {{ ka_{name} a; memset(&a, 0, sizeof a); {gen}return a; }}
+static int krun_{name}(const ka_{name} *a) {{
+    (void)a;
+    if (!k_{name}__pre({args})) return 2;
+    kei_testing = 1;
+    if (setjmp(kei_jb)) {{ kei_testing = 0; return 1; }}
+    (void)k_{name}({args});
+    kei_testing = 0;
+    return 0;
+}}
+static void kprint_{name}(const ka_{name} *a) {{ (void)a; printf("{{"); {print}printf("}}"); }}
+static int kshrink_{name}(ka_{name} *a) {{
+{shrink}    return 0;
+}}
+"#
         );
+        // SMT seeds (scalar-only functions)
+        let rows: Vec<String> = seeds
+            .get(name)
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.len() == f.params.len())
+            .map(|r| {
+                let parts: Vec<String> = f
+                    .params
+                    .iter()
+                    .zip(r)
+                    .map(|(p, v)| {
+                        let lit = if *v == i64::MIN { "INT64_MIN".to_string() } else { format!("INT64_C({v})") };
+                        if prog.base(&p.ty) == TypeRef::Bool {
+                            format!(".{} = ({lit} != 0)", p.name)
+                        } else {
+                            format!(".{} = {lit}", p.name)
+                        }
+                    })
+                    .collect();
+                format!("{{ {} }}", parts.join(", "))
+            })
+            .collect();
+        let nseeds = rows.len();
+        let rows = if rows.is_empty() { "{ 0 }".to_string() } else { rows.join(", ") };
+        let _ = writeln!(o, "static const ka_{name} kseeds_{name}[] = {{ {rows} }};\nstatic const int knseeds_{name} = {nseeds};");
     }
-    let _ = write!(
-        o,
-        "int main(void) {{\n    const uint64_t iterations = {iterations}ULL;\n    int failures = 0;\n"
-    );
+    let _ = write!(o, "int main(void) {{\n    const uint64_t iterations = {iterations}ULL;\n    int failures = 0;\n");
     for f in &fns {
-        let n = f.params.len();
-        let width = n.max(1);
-        let isb = format!("kt_isbool_{}", f.name);
+        let name = &f.name;
         let _ = write!(
             o,
             r#"    {{
         kr_state = {seed}ULL ^ 0x9E3779B97F4A7C15ULL;
-        uint64_t tests = 0, discarded = 0; int failed = 0; int64_t a[{width}] = {{0}};
+        uint64_t tests = 0, discarded = 0; int failed = 0;
         for (uint64_t it = 0; tests < iterations && discarded < iterations * 20; it++) {{
-            if (it < (uint64_t)kt_nseeds_{name}) {{ for (int i = 0; i < {n}; i++) a[i] = kt_seeds_{name}[it][i]; }}
-            else {{ for (int i = 0; i < {n}; i++) a[i] = {isb}[i] ? (int64_t)(kr_next() & 1) : kr_int(); }}
-            int r = kt_run_{name}(a);
+            ka_{name} a = it < (uint64_t)knseeds_{name} ? kseeds_{name}[it] : kgen_{name}();
+            int r = krun_{name}(&a);
             if (r == 2) {{ discarded++; continue; }}
             tests++;
             if (r == 1) {{
                 const char *msg = kei_fail_msg; int line = kei_fail_line;
-                /* shrink towards zero */
-                for (int round = 0; round < 200; round++) {{
-                    int changed = 0;
-                    for (int i = 0; i < {n}; i++) {{
-                        int64_t cands[3] = {{ 0, a[i] / 2, a[i] > 0 ? a[i] - 1 : a[i] + 1 }};
-                        for (int c = 0; c < 3; c++) {{
-                            if (cands[c] == a[i] || (a[i] < 0 ? cands[c] < a[i] : cands[c] > a[i])) continue;
-                            int64_t old = a[i]; a[i] = cands[c];
-                            if (kt_run_{name}(a) == 1) {{ changed = 1; msg = kei_fail_msg; line = kei_fail_line; break; }}
-                            a[i] = old;
-                        }}
-                    }}
-                    if (!changed) break;
-                }}
+                for (int step = 0; step < 2000 && kshrink_{name}(&a); step++) {{ }}
+                krun_{name}(&a);
+                if (kei_fail_msg) {{ msg = kei_fail_msg; line = kei_fail_line; }}
                 printf("{{\"fn\":\"{name}\",\"status\":\"fail\",\"tests\":%llu,\"discarded\":%llu,\"line\":%d,\"message\":", (unsigned long long)tests, (unsigned long long)discarded, line);
-                kr_json_str(msg); printf(",\"input\":"); kr_print_input(a, {n}, {isb}); printf("}}\n");
+                kr_json_str(msg); printf(",\"input\":"); kprint_{name}(&a); printf("}}\n");
                 failed = 1; failures++; break;
             }}
         }}
@@ -529,8 +1082,7 @@ static void kr_json_str(const char *s) { putchar('"'); for (; s && *s; s++) { if
             printf("{{\"fn\":\"{name}\",\"status\":\"%s\",\"tests\":%llu,\"discarded\":%llu}}\n", st, (unsigned long long)tests, (unsigned long long)discarded);
         }}
     }}
-"#,
-            name = f.name,
+"#
         );
     }
     o.push_str("    return failures ? 1 : 0;\n}\n");

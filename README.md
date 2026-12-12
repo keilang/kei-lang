@@ -5,7 +5,7 @@
 **AI が書き、機械が証明し、人間は仕様だけを読む。**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (M1)` · `compiler: Rust` · `prover: Z3` · `backend: C → zig cc`
+`status: prototype (v0.1)` · `compiler: Rust` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
 </div>
 
@@ -53,7 +53,7 @@ examples/bugs.kei:20: error[K0401]: property-based test failed for `average`: di
 
 ```console
 $ kei build examples/verified.kei
-built verified (19624 bytes, fully verified: runtime checks erased)
+built verified (25824 bytes, fully verified: runtime checks erased)
 $ kei build examples/verified.kei --target aarch64-macos
 ```
 
@@ -66,6 +66,8 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 📜 **検証証明書** | `kei cert` で関数ごとに `proved+tested` / `proved` / `tested` / `failed` を JSON で出す。人間がレビューすべき場所が一目で分かる |
 | 🤖 **AI ファーストの診断** | 安定したエラーコード、反例（引数とローカル変数の値）、修正ヒントを `--json` で返す。エージェントがそのまま修正ループを回せる |
 | 🔌 **ケイパビリティ** | I/O は `Io` を受け取った関数だけが行える。シグネチャを見れば副作用の有無が分かる |
+| 🧱 **データ型** | 配列・構造体・列挙型（代数的データ型）・`match`・篩型。反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示 |
+| 📚 **パッケージ管理を内蔵** | Go modules 流の `kei.mod` / `kei.sum`、`kei get` / `kei mod tidy`、Minimal Version Selection、git から直接取得。未使用 import はエラー |
 | 📦 **単一バイナリ** | GC なし・VM なし。`zig cc` で Linux / macOS / Windows / arm64 へクロスコンパイル |
 
 ## しくみ
@@ -93,6 +95,8 @@ pip install z3-solver ziglang      # z3 と zig を用意（zig は `python -m z
 cargo build --release
 export PATH="$PWD/target/release:$PATH"
 
+kei new hello && cd hello && kei run   # 新しいモジュールを作って実行
+
 kei verify examples/verified.kei   # 証明
 kei test   examples/verified.kei   # 契約から生成したプロパティテスト
 kei build  examples/verified.kei   # 証明できたら静的バイナリを生成
@@ -108,10 +112,71 @@ kei explain K0301                  # エラーコードの説明
 | `kei build` | 証明できなければビルド拒否。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
 | `kei run` | ビルドして実行 |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
+| `kei new` / `kei mod init` | モジュールを作る |
+| `kei get <module>[@version]` | 依存の追加・更新 |
+| `kei mod tidy` / `download` / `verify` / `graph` | 依存の整理・取得・チェックサム検証・グラフ表示 |
 
-すべてのコマンドが `--json` に対応しています。
+`path` は `.kei` ファイルかパッケージのディレクトリで、`./...` で配下の全パッケージを対象にできます。すべてのコマンドが `--json` に対応しています。
+
+## パッケージと import
+
+```kei
+import "std/arrays"                        // 標準ライブラリ（同梱）
+import "example.com/shapes/geom"           // 同じモジュールのパッケージ
+import m "github.com/alice/mathx"          // 外部モジュール（git から取得）
+
+fn main(io: Io) {
+    let p = geom.Point { x: 1, y: 2 }
+    let q = geom.Point { x: 4, y: -2 }
+    println(io, m.triple(geom.manhattan(p, q)))
+}
+```
+
+```console
+$ kei get github.com/alice/mathx     # 最新の semver タグを kei.mod に記録し、kei.sum に SHA-256 を固定
+$ kei mod tidy                       # import から依存を整理
+$ kei run
+```
+
+`pub` を付けた宣言だけが公開され、依存先の契約もすべて証明されます。ビルドはネットワークにアクセスせず、`kei.sum` と一致しない依存は使いません。
+詳しくは [パッケージとモジュール](docs/04-packages.md) を参照してください。
 
 ## 言語の雰囲気
+
+```kei
+spec fn sorted(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+}
+
+enum Found { At(Int), Missing }
+
+fn binary_search(xs: [Int], key: Int) -> Found
+    requires sorted(xs)
+    ensures match result {
+        At(i) => 0 <= i && i < len(xs) && xs[i] == key,
+        Missing => forall i in 0..len(xs): xs[i] != key,
+    }
+{
+    var lo = 0
+    var hi = len(xs)
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= len(xs)
+        invariant forall i in 0..lo: xs[i] < key
+        invariant forall i in hi..len(xs): xs[i] > key
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2
+        if xs[mid] == key {
+            return At(mid)
+        } else if xs[mid] < key {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return Missing
+}
+```
 
 ```kei
 type Percent = Int where 0 <= self && self <= 100
@@ -144,7 +209,8 @@ fn main(io: Io) {
 }
 ```
 
-詳しくは [言語リファレンス](docs/03-language-m1.md) を参照してください。
+例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`modules/` パッケージ構成）。
+詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
 
 ## なぜ新しい言語なのか
 
@@ -160,7 +226,9 @@ fn main(io: Io) {
 
 - [x] **M0** 構文解析・型検査・C 生成・静的単一バイナリ
 - [x] **M1** SMT による契約証明、反例付き診断、契約からの PBT 自動生成、検証証明書
-- [ ] **M2** 構造体・列挙型・配列、エフェクト行、可変値セマンティクス + 参照カウント
+- [x] **M2a** 配列・構造体・列挙型・`match`・`spec fn`、複合型の PBT（生成・縮小）
+- [x] **M2b** パッケージ管理（`kei.mod` / `kei.sum` / MVS / git 取得）、`pub` と import、標準ライブラリ
+- [ ] **M2c** エフェクト行、可変値セマンティクスの完成（参照の解放、`inout`）、文字列
 - [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバ、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
@@ -175,12 +243,16 @@ KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スク�
 ```
 src/
   lexer.rs  parser.rs  ast.rs   フロントエンド
+  loader.rs  modsys.rs          パッケージ・import の解決、kei.mod / kei.sum / MVS / git 取得
   typeck.rs                     型検査とケイパビリティ規則
   verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
   codegen.rs                    C 生成と PBT ハーネス
   main.rs                       CLI
+std/                            同梱の標準ライブラリ（Kei 製、すべて証明済み）
 ```
+
+貢献の手順は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
 
 ## ライセンス
 
-未定（現在は private リポジトリ）。
+[MIT](LICENSE-MIT) または [Apache License 2.0](LICENSE-APACHE) のいずれかを選んで利用できます（デュアルライセンス）。

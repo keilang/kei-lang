@@ -1,0 +1,16 @@
+// Soundness: inside a specification, a call whose precondition fails must not
+// make its postcondition (here contradictory: x > 0 with x = -5) available.
+fn pos(x: Int) -> Int
+    requires x > 0
+    ensures result > 0 && x > 0
+{
+    let r = x
+    return r
+}
+property p(y: Int) {
+    assert false
+}
+property q(y: Int) {
+    assert pos(-5) > 0 && 1 == 2
+}
+fn main() {}

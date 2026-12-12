@@ -1,0 +1,53 @@
+// std/arrays: verified helpers for [Int].
+
+pub spec fn sorted(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+}
+
+pub spec fn contains_spec(xs: [Int], x: Int) -> Bool {
+    return exists i in 0..len(xs): xs[i] == x
+}
+
+pub fn contains(xs: [Int], x: Int) -> Bool
+    ensures result == contains_spec(xs, x)
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant forall j in 0..i: xs[j] != x
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn index_of(xs: [Int], x: Int) -> Int
+    ensures -1 <= result && result < len(xs)
+    ensures result >= 0 ==> xs[result] == x
+    ensures result == -1 ==> (forall j in 0..len(xs): xs[j] != x)
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant forall j in 0..i: xs[j] != x
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn fill(n: Int, v: Int) -> [Int]
+    requires 0 <= n && n <= 100000000
+    ensures len(result) == n
+    ensures forall i in 0..n: result[i] == v
+{
+    return array(n, v)
+}

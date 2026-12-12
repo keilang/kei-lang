@@ -1,0 +1,53 @@
+// A tiny ledger: structs, enums, refinement types and `match`.
+// `kei verify` proves `apply` never makes a balance negative or overflow;
+// `kei test` hammers the compiled binary with generated transactions.
+
+struct Account { id: Int, balance: Int }
+
+type Amount = Int where 0 <= self && self <= 1000000000
+type Balance = Int where 0 <= self && self <= 1000000000000
+
+enum Tx { Deposit(Amount), Withdraw(Amount), Freeze }
+
+fn apply(a: Account, t: Tx) -> Account
+    requires 0 <= a.balance && a.balance <= 1000000000000
+    ensures 0 <= result.balance && result.balance <= a.balance + 1000000000
+    ensures result.id == a.id
+{
+    var b = a
+    match t {
+        Deposit(x) => { b.balance = a.balance + x }
+        Withdraw(x) => {
+            if x <= a.balance { b.balance = a.balance - x }
+        }
+        Freeze => { }
+    }
+    return b
+}
+
+fn total(xs: [Account]) -> Int
+    requires len(xs) <= 1000
+    requires forall i in 0..len(xs): 0 <= xs[i].balance && xs[i].balance <= 1000000000000
+    ensures 0 <= result
+{
+    var s = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant 0 <= s && s <= i * 1000000000000
+        decreases len(xs) - i
+    {
+        s = s + xs[i].balance
+        i = i + 1
+    }
+    return s
+}
+
+fn main(io: Io) {
+    let a = Account { id: 1, balance: 100 }
+    let b = apply(a, Deposit(50))
+    println(io, b.balance)
+    let c = apply(b, Withdraw(500))
+    println(io, c.balance)
+    println(io, total([a, b, c]))
+}

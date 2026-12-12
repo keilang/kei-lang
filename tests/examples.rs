@@ -4,16 +4,8 @@
 use std::process::Command;
 
 fn kei(args: &[&str]) -> (i32, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_kei"))
-        .args(args)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("run kei");
-    (
-        out.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    )
+    let out = Command::new(env!("CARGO_BIN_EXE_kei")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).output().expect("run kei");
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
 fn json(s: &str) -> serde_json::Value {
@@ -116,4 +108,46 @@ fn ui_errors() {
     ui("tests/ui/immutable.kei", "K0203");
     ui("tests/ui/missing_return.kei", "K0206");
     ui("tests/ui/spec_in_exec.kei", "K0207");
+}
+
+#[test]
+fn search_example_proves_and_runs() {
+    let (code, out, err) = kei(&["verify", "examples/search.kei"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = kei(&["run", "examples/search.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "3\nmissing\n8\n[11, 9, 7, 5, 3, 1]\n[1, 3, 5, 7, 9, 11]\n");
+}
+
+#[test]
+fn ledger_example_proves_tests_and_runs() {
+    let (code, out, err) = kei(&["run", "examples/ledger.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "150\n150\n400\n");
+    let (code, out, err) = kei(&["test", "examples/ledger.kei", "-n", "300"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn module_example_with_local_and_std_packages() {
+    let (code, out, err) = kei(&["run", "examples/modules"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "7\n10\ntrue\n");
+    let (code, out, err) = kei(&["cert", "examples/modules/geom"]);
+    assert_eq!(code, 0, "{err}");
+    let v = json(&out);
+    for f in v["functions"].as_array().unwrap() {
+        assert_eq!(f["level"], "proved+tested", "{f}");
+    }
+}
+
+#[test]
+fn soundness_spec_call_outside_precondition() {
+    let (_, out, err) = kei(&["verify", "tests/sound/spec_call_outside_requires.kei", "--json"]);
+    let v = json(&out);
+    for f in v["functions"].as_array().unwrap() {
+        if f["name"] == "p" || f["name"] == "q" {
+            assert_ne!(f["status"], "proved", "unsound proof of {}: {out}{err}", f["name"]);
+        }
+    }
 }

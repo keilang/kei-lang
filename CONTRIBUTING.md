@@ -1,0 +1,57 @@
+# Contributing to Kei
+
+Kei はまだプロトタイプです。Issue・議論・Pull Request を歓迎します。
+
+## 開発環境
+
+```bash
+pip install z3-solver ziglang        # z3 と zig（zig は `python -m ziglang` でも可）
+cargo build --release
+cargo test --release                 # 例題の証明・PBT・ビルド・パッケージ管理の回帰テスト
+```
+
+テストには `z3`、C コンパイラ（`zig` 推奨、なければ `cc`）、`git` が PATH 上に必要です。
+
+## 変更の前に
+
+- CI と同じチェックを通してください。
+
+  ```bash
+  cargo fmt --check
+  cargo clippy --release -- -D warnings
+  cargo test --release
+  ```
+
+- 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを足してください。
+  - 新しい診断を追加したら、`src/diag.rs` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
+  - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。
+- 標準ライブラリ（`std/`）の関数はすべて契約付きで、`kei verify` と `kei test` が通る状態に保ちます。
+
+## コードの地図
+
+```
+src/
+  lexer.rs  parser.rs  ast.rs   フロントエンド
+  loader.rs                     パッケージの読み込み、import の解決、名前の修飾
+  modsys.rs                     kei.mod / kei.sum、git 取得、MVS、標準ライブラリ
+  names.rs                      名前の付け替え（修飾名、C 識別子）
+  typeck.rs                     型検査とケイパビリティ規則
+  verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
+  codegen.rs                    C 生成と PBT ハーネス
+  diag.rs                       診断とエラーコード
+  main.rs                       CLI
+std/                            同梱の標準ライブラリ（Kei で書かれている）
+docs/                           リサーチ・設計・リファレンス
+```
+
+デバッグには `KEI_DUMP_SMT=1 kei verify <path>`（生成した SMT スクリプトを表示）と `kei build --emit-c`（生成した C を保存）が便利です。
+
+## コミット
+
+- 1 つのコミットには 1 つの論理的な変更を。メッセージは英語でも日本語でも構いません。
+- 大きな言語機能は、先に Issue で設計を相談してください（`docs/02-concept.md` の方針との整合を確認します）。
+
+## ライセンス
+
+あなたの貢献は、明示的に別の意思表示をしない限り、Apache-2.0 ライセンス第 5 条に従い、
+本プロジェクトと同じ **MIT OR Apache-2.0** のデュアルライセンスで提供されるものとします。

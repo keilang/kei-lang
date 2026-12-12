@@ -1,0 +1,19 @@
+// Package geom: points and distances, exported with `pub`.
+
+pub struct Point { x: Int, y: Int }
+
+pub fn manhattan(a: Point, b: Point) -> Int
+    requires -1000 <= a.x && a.x <= 1000 && -1000 <= a.y && a.y <= 1000
+    requires -1000 <= b.x && b.x <= 1000 && -1000 <= b.y && b.y <= 1000
+    ensures result >= 0
+{
+    return absd(a.x - b.x) + absd(a.y - b.y)
+}
+
+fn absd(v: Int) -> Int
+    requires -100000 <= v && v <= 100000
+    ensures result >= 0 && (result == v || result == -v)
+{
+    if v < 0 { return -v }
+    return v
+}

@@ -5,13 +5,15 @@ use crate::lexer::{Tok, Token};
 pub struct Parser {
     toks: Vec<Token>,
     pos: usize,
+    /// package aliases introduced by `import`
+    aliases: Vec<String>,
 }
 
 type PResult<T> = Result<T, Diag>;
 
 impl Parser {
     pub fn new(toks: Vec<Token>) -> Self {
-        Parser { toks, pos: 0 }
+        Parser { toks, pos: 0, aliases: Vec::new() }
     }
 
     fn peek(&self) -> &Tok {
@@ -43,13 +45,22 @@ impl Parser {
         if *self.peek() == t {
             Ok(self.bump())
         } else {
-            Err(Diag::error(
-                "K0110",
-                self.span(),
-                format!("expected {what}, found {}", describe(self.peek())),
-            ))
+            Err(Diag::error("K0110", self.span(), format!("expected {what}, found {}", describe(self.peek()))))
         }
     }
+    /// A name that may be qualified by an imported package: `pkg.name`.
+    fn qident(&mut self, what: &str) -> PResult<(String, Span)> {
+        let (n, sp) = self.ident(what)?;
+        if self.aliases.contains(&n) && *self.peek() == Tok::Dot {
+            if let Tok::Ident(m) = self.peek_at(1).clone() {
+                self.bump();
+                self.bump();
+                return Ok((format!("{n}.{m}"), sp));
+            }
+        }
+        Ok((n, sp))
+    }
+
     fn ident(&mut self, what: &str) -> PResult<(String, Span)> {
         let sp = self.span();
         match self.peek().clone() {
@@ -63,18 +74,67 @@ impl Parser {
 
     pub fn program(&mut self) -> PResult<Program> {
         let mut p = Program::default();
+        while *self.peek() == Tok::Import {
+            let span = self.bump().span;
+            let alias = match self.peek().clone() {
+                Tok::Ident(a) => {
+                    self.bump();
+                    Some(a)
+                }
+                _ => None,
+            };
+            let path = match self.peek().clone() {
+                Tok::Str(s) => {
+                    self.bump();
+                    s
+                }
+                other => {
+                    return Err(Diag::error("K0110", self.span(), format!("expected an import path string, found {}", describe(&other))))
+                }
+            };
+            let alias = alias.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).replace('-', "_"));
+            self.aliases.push(alias.clone());
+            p.imports.push(Import { path, alias, span });
+        }
         loop {
+            let public = self.eat(&Tok::Pub);
+            let before = (p.fns.len(), p.types.len(), p.structs.len(), p.enums.len());
             match self.peek() {
+                Tok::Eof if public => return Err(Diag::error("K0110", self.span(), "expected a declaration after `pub`")),
+                Tok::Import => return Err(Diag::error("K0110", self.span(), "imports must come before all declarations")),
                 Tok::Eof => break,
                 Tok::Fn => p.fns.push(self.fn_decl(FnKind::Function)?),
                 Tok::Property => p.fns.push(self.fn_decl(FnKind::Property)?),
+                Tok::Spec => {
+                    self.bump();
+                    if *self.peek() != Tok::Fn {
+                        return Err(Diag::error("K0110", self.span(), "expected `fn` after `spec`"));
+                    }
+                    p.fns.push(self.fn_decl(FnKind::Spec)?)
+                }
                 Tok::Type => p.types.push(self.type_alias()?),
+                Tok::Struct => p.structs.push(self.struct_decl()?),
+                Tok::Enum => p.enums.push(self.enum_decl()?),
                 other => {
                     return Err(Diag::error(
                         "K0110",
                         self.span(),
-                        format!("expected `fn`, `property` or `type` at top level, found {}", describe(other)),
+                        format!("expected `fn`, `spec fn`, `property`, `type`, `struct` or `enum` at top level, found {}", describe(other)),
                     ))
+                }
+            }
+            if public {
+                if p.fns.len() > before.0 {
+                    p.fns.last_mut().unwrap().public = true;
+                }
+                if p.types.len() > before.1 {
+                    p.types.last_mut().unwrap().public = true;
+                }
+                if p.structs.len() > before.2 {
+                    p.structs.last_mut().unwrap().public = true;
+                }
+                if p.enums.len() > before.3 {
+                    p.enums.last_mut().unwrap().public = true;
                 }
             }
         }
@@ -88,11 +148,62 @@ impl Parser {
         let base = self.type_ref()?;
         self.expect(Tok::Where, "`where`")?;
         let pred = self.expr()?;
-        Ok(TypeAlias { name, base, pred, span })
+        Ok(TypeAlias { public: false, name, base, pred, span })
+    }
+
+    fn struct_decl(&mut self) -> PResult<StructDecl> {
+        let span = self.expect(Tok::Struct, "`struct`")?.span;
+        let (name, _) = self.ident("struct name")?;
+        self.expect(Tok::LBrace, "`{`")?;
+        let mut fields = Vec::new();
+        while *self.peek() != Tok::RBrace {
+            let (f, _) = self.ident("field name")?;
+            self.expect(Tok::Colon, "`:`")?;
+            let t = self.type_ref()?;
+            fields.push((f, t));
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        self.expect(Tok::RBrace, "`}`")?;
+        Ok(StructDecl { public: false, name, fields, span })
+    }
+
+    fn enum_decl(&mut self) -> PResult<EnumDecl> {
+        let span = self.expect(Tok::Enum, "`enum`")?.span;
+        let (name, _) = self.ident("enum name")?;
+        self.expect(Tok::LBrace, "`{`")?;
+        let mut variants = Vec::new();
+        while *self.peek() != Tok::RBrace {
+            let (v, _) = self.ident("variant name")?;
+            let mut fields = Vec::new();
+            if self.eat(&Tok::LParen) {
+                if *self.peek() != Tok::RParen {
+                    loop {
+                        fields.push(self.type_ref()?);
+                        if !self.eat(&Tok::Comma) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Tok::RParen, "`)`")?;
+            }
+            variants.push(Variant { name: v, fields });
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        self.expect(Tok::RBrace, "`}`")?;
+        Ok(EnumDecl { public: false, name, variants, span })
     }
 
     fn type_ref(&mut self) -> PResult<TypeRef> {
-        let (n, _) = self.ident("type")?;
+        if self.eat(&Tok::LBracket) {
+            let inner = self.type_ref()?;
+            self.expect(Tok::RBracket, "`]`")?;
+            return Ok(TypeRef::Array(Box::new(inner)));
+        }
+        let (n, _) = self.qident("type")?;
         Ok(match n.as_str() {
             "Int" => TypeRef::Int,
             "Bool" => TypeRef::Bool,
@@ -132,7 +243,7 @@ impl Parser {
             }
         }
         let body = self.block()?;
-        Ok(FnDecl { name, kind, params, ret, requires, ensures, body, span })
+        Ok(FnDecl { public: false, name, kind, params, ret, requires, ensures, body, span })
     }
 
     fn block(&mut self) -> PResult<Vec<Stmt>> {
@@ -146,6 +257,27 @@ impl Parser {
         }
         self.bump();
         Ok(stmts)
+    }
+
+    fn pattern(&mut self) -> PResult<Pattern> {
+        let (n, _) = self.qident("pattern")?;
+        if n == "_" {
+            return Ok(Pattern::Wildcard);
+        }
+        let mut binds = Vec::new();
+        if self.eat(&Tok::LParen) {
+            if *self.peek() != Tok::RParen {
+                loop {
+                    let (b, _) = self.ident("binding name")?;
+                    binds.push(b);
+                    if !self.eat(&Tok::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(Tok::RParen, "`)`")?;
+        }
+        Ok(Pattern::Variant { name: n, binds })
     }
 
     fn stmt(&mut self) -> PResult<Stmt> {
@@ -177,6 +309,21 @@ impl Parser {
                 let body = self.block()?;
                 StmtKind::While { cond, invariants, decreases, body }
             }
+            Tok::Match => {
+                self.bump();
+                let scrut = self.expr()?;
+                self.expect(Tok::LBrace, "`{`")?;
+                let mut arms = Vec::new();
+                while *self.peek() != Tok::RBrace {
+                    let pat = self.pattern()?;
+                    self.expect(Tok::FatArrow, "`=>`")?;
+                    let body = self.block()?;
+                    arms.push((pat, body));
+                    self.eat(&Tok::Comma);
+                }
+                self.bump();
+                StmtKind::Match { scrut, arms }
+            }
             Tok::Return => {
                 self.bump();
                 if *self.peek() == Tok::RBrace {
@@ -195,9 +342,49 @@ impl Parser {
                 let value = self.expr()?;
                 StmtKind::Assign { name, value }
             }
+            Tok::Ident(name)
+                if *self.peek_at(1) == Tok::Dot && matches!(self.peek_at(2), Tok::Ident(_)) && *self.peek_at(3) == Tok::Assign =>
+            {
+                self.bump();
+                self.bump();
+                let (field, _) = self.ident("field")?;
+                self.bump();
+                let value = self.expr()?;
+                StmtKind::AssignField { name, field, value }
+            }
+            Tok::Ident(name) if *self.peek_at(1) == Tok::LBracket && self.index_assign_ahead() => {
+                self.bump();
+                self.bump();
+                let index = self.expr()?;
+                self.expect(Tok::RBracket, "`]`")?;
+                self.expect(Tok::Assign, "`=`")?;
+                let value = self.expr()?;
+                StmtKind::AssignIndex { name, index, value }
+            }
             _ => StmtKind::Expr(self.expr()?),
         };
         Ok(Stmt { kind, span })
+    }
+
+    /// Is the upcoming `name[ ... ]` followed by `=`?
+    fn index_assign_ahead(&self) -> bool {
+        let mut depth = 0i32;
+        let mut i = self.pos + 1;
+        while i < self.toks.len() {
+            match self.toks[i].tok {
+                Tok::LBracket => depth += 1,
+                Tok::RBracket => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return matches!(self.toks.get(i + 1).map(|t| &t.tok), Some(Tok::Assign));
+                    }
+                }
+                Tok::Eof | Tok::LBrace | Tok::RBrace => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+        false
     }
 
     fn if_stmt(&mut self) -> PResult<StmtKind> {
@@ -255,6 +442,11 @@ impl Parser {
 
     fn cmp(&mut self) -> PResult<Expr> {
         let lhs = self.add()?;
+        if *self.peek() == Tok::Is {
+            let span = self.bump().span;
+            let (v, _) = self.qident("variant name")?;
+            return Ok(Expr { kind: ExprKind::Is(Box::new(lhs), v), span });
+        }
         let op = match self.peek() {
             Tok::Lt => BinOp::Lt,
             Tok::Le => BinOp::Le,
@@ -323,8 +515,29 @@ impl Parser {
                 let e = self.unary()?;
                 Ok(Expr { kind: ExprKind::Unary(UnOp::Not, Box::new(e)), span })
             }
-            _ => self.primary(),
+            _ => self.postfix(),
         }
+    }
+
+    fn postfix(&mut self) -> PResult<Expr> {
+        let mut e = self.primary()?;
+        loop {
+            match self.peek() {
+                Tok::LBracket => {
+                    let span = self.bump().span;
+                    let idx = self.expr()?;
+                    self.expect(Tok::RBracket, "`]`")?;
+                    e = Expr { kind: ExprKind::Index(Box::new(e), Box::new(idx)), span };
+                }
+                Tok::Dot => {
+                    let span = self.bump().span;
+                    let (f, _) = self.ident("field name")?;
+                    e = Expr { kind: ExprKind::Field(Box::new(e), f), span };
+                }
+                _ => break,
+            }
+        }
+        Ok(e)
     }
 
     fn primary(&mut self) -> PResult<Expr> {
@@ -355,6 +568,37 @@ impl Parser {
                 self.expect(Tok::RParen, "`)`")?;
                 return Ok(e);
             }
+            Tok::LBracket => {
+                self.bump();
+                let mut elems = Vec::new();
+                if *self.peek() != Tok::RBracket {
+                    loop {
+                        elems.push(self.expr()?);
+                        if !self.eat(&Tok::Comma) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Tok::RBracket, "`]`")?;
+                ExprKind::ArrayLit(elems)
+            }
+            Tok::Match => {
+                self.bump();
+                let scrut = self.expr()?;
+                self.expect(Tok::LBrace, "`{`")?;
+                let mut arms = Vec::new();
+                while *self.peek() != Tok::RBrace {
+                    let pat = self.pattern()?;
+                    self.expect(Tok::FatArrow, "`=>`")?;
+                    let body = self.expr()?;
+                    arms.push((pat, body));
+                    if !self.eat(&Tok::Comma) {
+                        break;
+                    }
+                }
+                self.expect(Tok::RBrace, "`}`")?;
+                ExprKind::Match(Box::new(scrut), arms)
+            }
             Tok::Forall | Tok::Exists => {
                 let q = if self.bump().tok == Tok::Forall { Quant::Forall } else { Quant::Exists };
                 let (v, _) = self.ident("bound variable")?;
@@ -366,8 +610,9 @@ impl Parser {
                 let body = self.expr()?;
                 ExprKind::Quant(q, v, Box::new(lo), Box::new(hi), Box::new(body))
             }
-            Tok::Ident(name) => {
-                self.bump();
+            Tok::Ident(_) => {
+                let (name, _) = self.qident("name")?;
+                let last = name.rsplit('.').next().unwrap_or(&name).to_string();
                 if *self.peek() == Tok::LParen {
                     self.bump();
                     let mut args = Vec::new();
@@ -381,13 +626,29 @@ impl Parser {
                     }
                     self.expect(Tok::RParen, "`)`")?;
                     ExprKind::Call(name, args)
+                } else if *self.peek() == Tok::LBrace
+                    && last.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false)
+                    && (matches!(self.peek_at(1), Tok::RBrace)
+                        || (matches!(self.peek_at(1), Tok::Ident(_)) && *self.peek_at(2) == Tok::Colon))
+                {
+                    self.bump();
+                    let mut fields = Vec::new();
+                    while *self.peek() != Tok::RBrace {
+                        let (f, _) = self.ident("field name")?;
+                        self.expect(Tok::Colon, "`:`")?;
+                        let v = self.expr()?;
+                        fields.push((f, v));
+                        if !self.eat(&Tok::Comma) {
+                            break;
+                        }
+                    }
+                    self.expect(Tok::RBrace, "`}`")?;
+                    ExprKind::StructLit(name, fields)
                 } else {
                     ExprKind::Var(name)
                 }
             }
-            other => {
-                return Err(Diag::error("K0110", span, format!("expected an expression, found {}", describe(&other))))
-            }
+            other => return Err(Diag::error("K0110", span, format!("expected an expression, found {}", describe(&other)))),
         };
         Ok(Expr { kind, span })
     }
@@ -425,13 +686,23 @@ fn tok_text(t: &Tok) -> &'static str {
         Tok::Type => "type",
         Tok::Where => "where",
         Tok::Property => "property",
+        Tok::Struct => "struct",
+        Tok::Enum => "enum",
+        Tok::Match => "match",
+        Tok::Spec => "spec",
+        Tok::Is => "is",
+        Tok::Pub => "pub",
+        Tok::Import => "import",
         Tok::LParen => "(",
         Tok::RParen => ")",
         Tok::LBrace => "{",
         Tok::RBrace => "}",
+        Tok::LBracket => "[",
+        Tok::RBracket => "]",
         Tok::Comma => ",",
         Tok::Colon => ":",
         Tok::Arrow => "->",
+        Tok::FatArrow => "=>",
         Tok::Assign => "=",
         Tok::EqEq => "==",
         Tok::NotEq => "!=",
@@ -449,6 +720,7 @@ fn tok_text(t: &Tok) -> &'static str {
         Tok::OrOr => "||",
         Tok::Implies => "==>",
         Tok::DotDot => "..",
+        Tok::Dot => ".",
         _ => "?",
     }
 }
