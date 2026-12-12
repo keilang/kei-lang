@@ -58,7 +58,7 @@ README の M0〜M5 は v0.1 までの大きな段階です。この文書はそ�
 
 | ID | 名前 | 系統 | 依存 | リリース | 状態 |
 |---|---|---|---|---|---|
-| R1 | ブートストラップ方針の決定（新機能を Kei 製コンパイラ先行にするか） | R | — | v0.2 | ❓ |
+| R1 | Kei 製コンパイラを正にし、Rust 版フロントエンドを凍結（2026-12-12 決定） | R | — | v0.2 | ⬜ |
 | X1 | `kei mcp` と エージェント向け手引き | X | — | v0.2 | ⬜ |
 | D1 | `kei fmt` | D | — | v0.2 | ⬜ |
 | P1 | ベンチスイートと性能回帰の CI | P | — | v0.2 | ⬜ |
@@ -142,14 +142,16 @@ graph LR
 
 ## 5. マイルストーン詳細
 
-各項の「完了条件」をすべて満たし、CI（`cargo test --release` と `cargo fmt --check`）が通ったら ✅ にします。言語機能は、R1 の結論が出るまでは **Rust 版と Kei 製コンパイラの両方**に入れ、`tests/selfhost.rs` で一致を確認します。
+各項の「完了条件」をすべて満たし、CI（`cargo test --release` と `cargo fmt --check`）が通ったら ✅ にします。言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**入れます（R1 の決定）。R1 の切り替えが終わるまでは、L1 などの言語機能は R1 の完了を待ちます。
 
 ### R 基盤・品質
 
-**R1 ブートストラップ方針の決定** ❓
+**R1 Kei 製コンパイラを正にし、Rust 版フロントエンドを凍結**
+- 決定（2026-12-12、Kuni）: 推奨案を採用。以後、新しい言語機能は `compiler/` にだけ実装する。
 - 背景: 言語機能を 1 つ足すたびに `src/`（Rust）と `compiler/`（Kei）の両方に実装しており、コストが 2 倍。Go 1.5 は C 版を凍結して Go 版を主にした。
-- 推奨案: **v0.2 から新機能は Kei 製コンパイラ（`compiler/`）を正とし、Rust 版のフロントエンド（parse/check/gen）は「Kei 製コンパイラをビルドできる範囲」で凍結（stage0）**。検証器（`src/verify.rs`）は R2 まで Rust に残し、Kei 製フロントエンドから AST を受け取る形にする。
-- 完了条件: 方針を CONTRIBUTING.md に明記。採用時は `kei` CLI が Kei 製フロントエンド（`keic`）を既定で使い、Rust フロントは `KEI_STAGE0=1` でのみ動く。全テストが通る。
+- 方針: **v0.2 から新機能は Kei 製コンパイラ（`compiler/`）を正とし、Rust 版のフロントエンド（parse/check/gen）は「Kei 製コンパイラをビルドできる範囲」で凍結（stage0）**。検証器（`src/verify.rs`）は R2 まで Rust に残し、Kei 製フロントエンドから AST を受け取る形にする。
+- 進め方: (1) `src/verify.rs` が自前のパーサではなく Kei 製フロントエンドの出力（既存の `kei ast` ダンプ形式を拡張したもの、または型付き AST の新しいダンプ）を読むようにする。(2) `kei check`/`build` を `keic` 経由にする。(3) Rust の parse/check/gen は stage0（`compiler/` をビルドするためだけ）として残し、以後は変更しない。
+- 完了条件: 方針を CONTRIBUTING.md に明記（済み）。 `kei` CLI が Kei 製フロントエンド（`keic`）を既定で使い、Rust フロントは `KEI_STAGE0=1` でのみ動く。全テストが通る。
 
 **R2 検証器の Kei 移植**
 - 内容: `src/verify.rs`（記号実行・VC 生成・SMT-LIB2 出力）を `compiler/verify` に移植し、Z3 は外部プロセスのまま。これで Rust ツールチェインなしに Kei だけで kei をビルドできる。
