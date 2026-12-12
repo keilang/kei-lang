@@ -207,6 +207,7 @@ while cond
 | `kei run [path]` | ビルドして実行 |
 | `kei cert [path]` | 関数ごとの保証レベル（`proved+tested` / `proved` / `tested` / `failed` / `unverified`）を JSON で出力 |
 | `kei explain K0301` | エラーコードの説明 |
+| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。ツールは check / verify / test / cert / build / explain。パスは起動ディレクトリ内に限定 |
 
 `path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（`check` / `verify` / `test` / `cert`）。
 すべてのコマンドが `--json` に対応しています。パッケージ管理のコマンドは [04-packages.md](04-packages.md) を参照してください。

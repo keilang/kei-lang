@@ -9,6 +9,7 @@ mod codegen;
 mod diag;
 mod lexer;
 mod loader;
+mod mcp;
 mod modsys;
 mod names;
 mod parser;
@@ -40,6 +41,8 @@ build and check:
   kei run    [path] [build flags]             build and run
   kei cert   [path]                           verification certificate (proof + tests) as JSON
   kei explain <CODE>                          explain a diagnostic code
+  kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
+                                              test, cert, build, explain; paths stay inside the cwd)
 
 modules and packages:
   kei new <dir>                               create a new module with a hello-world program
@@ -144,6 +147,7 @@ fn main() {
             }
             return;
         }
+        "mcp" => exit(mcp::serve()),
         "new" => exit(cmd_new(args.get(1).map(|s| s.as_str()))),
         "get" => exit(cmd_get(&args[1..])),
         "mod" => exit(cmd_mod(&args[1..])),

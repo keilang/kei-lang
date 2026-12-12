@@ -1,0 +1,247 @@
+//! `kei mcp`: a Model Context Protocol server over stdio.
+//!
+//! AI agents call the compiler through tools (`kei_check`, `kei_verify`,
+//! `kei_test`, `kei_cert`, `kei_build`, `kei_explain`) and read the language
+//! documents as resources. Each tool runs this same executable as a child
+//! process with `--json`, so a tool gives exactly the answer the command line
+//! gives, and a crash in one call cannot take the server down.
+//!
+//! Safety defaults (the server is meant to be driven by agents):
+//! - paths must stay inside the directory the server was started in;
+//! - `kei_build` never skips verification: `--no-verify` and `--allow-tested`
+//!   are not offered, so an agent cannot weaken the guarantee by itself.
+
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The protocol revision this server implements; newer clients are answered
+/// with it and may downgrade.
+const PROTOCOL: &str = "2025-06-18";
+
+const DOCS: &[(&str, &str, &str)] = &[
+    ("kei://docs/agents", "AGENTS.md: how to write Kei as an AI agent", include_str!("../AGENTS.md")),
+    ("kei://docs/language", "Kei language reference", include_str!("../docs/03-language.md")),
+    ("kei://docs/packages", "Modules, packages and imports", include_str!("../docs/04-packages.md")),
+    ("kei://docs/concept", "Language concept and design principles", include_str!("../docs/02-concept.md")),
+];
+
+pub fn serve() -> i32 {
+    let root = match std::env::current_dir().and_then(|d| d.canonicalize()) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("kei mcp: cannot read the working directory: {e}");
+            return 2;
+        }
+    };
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(msg) => handle(&root, &msg),
+            Err(e) => Some(error(Value::Null, -32700, &format!("parse error: {e}"))),
+        };
+        if let Some(r) = reply {
+            if writeln!(stdout, "{r}").and_then(|_| stdout.flush()).is_err() {
+                break;
+            }
+        }
+    }
+    0
+}
+
+fn error(id: Value, code: i64, msg: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": msg}})
+}
+
+fn result(id: Value, r: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": r})
+}
+
+/// Answer one JSON-RPC message; notifications get no answer.
+fn handle(root: &Path, msg: &Value) -> Option<Value> {
+    let method = msg["method"].as_str().unwrap_or("");
+    let Some(id) = msg.get("id").cloned() else {
+        return None; // notification (e.g. notifications/initialized)
+    };
+    let params = &msg["params"];
+    Some(match method {
+        "initialize" => result(
+            id,
+            json!({
+                "protocolVersion": PROTOCOL,
+                "capabilities": {"tools": {}, "resources": {}},
+                "serverInfo": {"name": "kei", "version": env!("CARGO_PKG_VERSION")},
+                "instructions": "Kei is a language whose contracts (requires/ensures/invariant/decreases) are proved by an SMT solver. \
+            Workflow: write contracts first, then the body; run kei_check, then kei_verify. A failed proof returns a counterexample \
+            (argument and local values): fix the code or strengthen a loop invariant, never weaken the contract to make a proof pass. \
+            Read kei://docs/agents before writing Kei."
+            }),
+        ),
+        "ping" => result(id, json!({})),
+        "tools/list" => result(id, json!({"tools": tools()})),
+        "tools/call" => {
+            let name = params["name"].as_str().unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            match call(root, name, &args) {
+                Ok(r) => result(id, r),
+                Err(m) => error(id, -32602, &m),
+            }
+        }
+        "resources/list" => result(
+            id,
+            json!({"resources": DOCS.iter().map(|(uri, name, _)| json!({"uri": uri, "name": name, "mimeType": "text/markdown"})).collect::<Vec<_>>()}),
+        ),
+        "resources/read" => {
+            let uri = params["uri"].as_str().unwrap_or("");
+            match DOCS.iter().find(|(u, _, _)| *u == uri) {
+                Some((u, _, text)) => result(id, json!({"contents": [{"uri": u, "mimeType": "text/markdown", "text": text}]})),
+                None => error(id, -32002, &format!("unknown resource `{uri}`")),
+            }
+        }
+        _ => error(id, -32601, &format!("method not found: {method}")),
+    })
+}
+
+fn path_schema() -> Value {
+    json!({"type": "string", "description": "A .kei file or a package directory, relative to the server's directory; `dir/...` means every package below dir. Default: ."})
+}
+
+fn tools() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "kei_check",
+            "description": "Parse and type-check a Kei file or package. Returns {ok, diagnostics}; each diagnostic has a stable code (see kei_explain), file, line, column and message.",
+            "inputSchema": {"type": "object", "properties": {"path": path_schema()}},
+            "annotations": {"readOnlyHint": true}
+        }),
+        json!({
+            "name": "kei_verify",
+            "description": "Prove every contract with the SMT solver (array bounds, overflow, division by zero, match exhaustiveness, requires/ensures, invariants, termination). Returns {ok, functions, diagnostics}; a failed obligation carries a counterexample with the values of arguments and locals.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": path_schema(),
+                "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 60000, "description": "Per-obligation solver timeout (default 10000)."}
+            }},
+            "annotations": {"readOnlyHint": true}
+        }),
+        json!({
+            "name": "kei_test",
+            "description": "Property-based tests generated from the contracts: boundary values, SMT-solved inputs and random inputs; failures are shrunk. Returns {ok, seed, results}.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": path_schema(),
+                "cases": {"type": "integer", "minimum": 1, "maximum": 100000, "description": "Cases per function (default 1000)."},
+                "seed": {"type": "integer", "minimum": 0, "description": "Random seed (default 42); the same seed reproduces the same run."}
+            }},
+            "annotations": {"readOnlyHint": true}
+        }),
+        json!({
+            "name": "kei_cert",
+            "description": "Verification certificate: the assurance level of every function (proved+tested, proved, tested, failed, unverified) and the trusted base (externs).",
+            "inputSchema": {"type": "object", "properties": {"path": path_schema()}},
+            "annotations": {"readOnlyHint": true}
+        }),
+        json!({
+            "name": "kei_build",
+            "description": "Verify, then compile the package's main to a static native binary. The build is refused unless every function is proved; verification cannot be skipped from this tool.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": path_schema(),
+                "output": {"type": "string", "description": "Output file, relative to the server's directory (default: the package name)."}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false}
+        }),
+        json!({
+            "name": "kei_explain",
+            "description": "Explain a diagnostic code such as K0301, with typical fixes.",
+            "inputSchema": {"type": "object", "properties": {"code": {"type": "string", "pattern": "^K[0-9]{4}$"}}, "required": ["code"]},
+            "annotations": {"readOnlyHint": true}
+        }),
+    ]
+}
+
+/// Resolve a path argument and refuse anything outside `root`.
+fn inside(root: &Path, p: &str) -> Result<String, String> {
+    let (base, dots) = match p.strip_suffix("/...") {
+        Some(b) => (if b.is_empty() { "." } else { b }, true),
+        None if p == "..." => (".", true),
+        None => (p, false),
+    };
+    let full = root.join(base);
+    // an output file may not exist yet: check its parent directory instead
+    let probe = if full.exists() { full.clone() } else { full.parent().map(Path::to_path_buf).unwrap_or_else(|| full.clone()) };
+    let canon = probe.canonicalize().map_err(|_| format!("no such file or directory: {p}"))?;
+    if !canon.starts_with(root) {
+        return Err(format!("path `{p}` is outside the server's directory {}", root.display()));
+    }
+    let resolved: PathBuf = if full.exists() { canon } else { canon.join(full.file_name().unwrap_or_default()) };
+    let s = resolved.display().to_string();
+    Ok(if dots { format!("{s}/...") } else { s })
+}
+
+fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
+    let path = || inside(root, args["path"].as_str().unwrap_or("."));
+    let mut argv: Vec<String> = match name {
+        "kei_check" => vec!["check".into(), path()?, "--json".into()],
+        "kei_verify" => {
+            let mut v = vec!["verify".into(), path()?, "--json".into()];
+            if let Some(t) = args["timeout_ms"].as_u64() {
+                v.extend(["--timeout".into(), t.clamp(1, 60000).to_string()]);
+            }
+            v
+        }
+        "kei_test" => {
+            let mut v = vec!["test".into(), path()?, "--json".into()];
+            if let Some(n) = args["cases"].as_u64() {
+                v.extend(["-n".into(), n.clamp(1, 100000).to_string()]);
+            }
+            if let Some(s) = args["seed"].as_u64() {
+                v.extend(["--seed".into(), s.to_string()]);
+            }
+            v
+        }
+        "kei_cert" => vec!["cert".into(), path()?],
+        "kei_build" => {
+            let mut v = vec!["build".into(), path()?, "--json".into()];
+            if let Some(o) = args["output"].as_str() {
+                v.extend(["-o".into(), inside(root, o)?]);
+            }
+            v
+        }
+        "kei_explain" => {
+            let code = args["code"].as_str().unwrap_or("");
+            if !(code.len() == 5 && code.starts_with('K') && code[1..].bytes().all(|b| b.is_ascii_digit())) {
+                return Err(format!("`{code}` is not a diagnostic code (expected K followed by 4 digits)"));
+            }
+            vec!["explain".into(), code.into()]
+        }
+        _ => return Err(format!("unknown tool `{name}`")),
+    };
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find the kei executable: {e}"))?;
+    let out = Command::new(exe).args(argv.drain(..)).current_dir(root).output().map_err(|e| format!("cannot run kei: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let ok = out.status.success();
+    // The structured answer is the command's JSON; human-readable notes from
+    // stderr (e.g. why a build was refused) are passed along beside it.
+    let mut content = vec![];
+    if !stdout.is_empty() {
+        content.push(json!({"type": "text", "text": stdout}));
+    }
+    if !stderr.is_empty() {
+        content.push(json!({"type": "text", "text": stderr}));
+    }
+    if content.is_empty() {
+        content.push(json!({"type": "text", "text": if ok { "ok" } else { "failed" }}));
+    }
+    let mut r = json!({"content": content, "isError": !ok});
+    if let Ok(v) = serde_json::from_str::<Value>(&stdout) {
+        if v.is_object() {
+            r["structuredContent"] = v;
+        }
+    }
+    Ok(r)
+}
