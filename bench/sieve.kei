@@ -1,0 +1,40 @@
+// Count primes below n with a sieve, many times.
+fn count_primes(n: Int) -> Int
+    requires 2 <= n && n <= 10000000
+    ensures 0 <= result && result <= n
+{
+    var sv = array(n, true)
+    var count = 0
+    var i = 2
+    while i < n
+        invariant 2 <= i && i <= n && len(sv) == n && 0 <= count && count <= i
+        decreases n - i
+    {
+        if sv[i] {
+            count = count + 1
+            var j = i * 2
+            while j < n
+                invariant j >= 0 && len(sv) == n
+                decreases n - j
+            {
+                sv[j] = false
+                j = j + i
+            }
+        }
+        i = i + 1
+    }
+    return count
+}
+
+fn main(io: Io) {
+    var total = 0
+    var r = 0
+    while r < 20
+        invariant 0 <= r && r <= 20 && 0 <= total && total <= r * 10000000
+        decreases 20 - r
+    {
+        total = total + count_primes(5000000)
+        r = r + 1
+    }
+    println(io, total)
+}

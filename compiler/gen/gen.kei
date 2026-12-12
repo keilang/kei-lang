@@ -875,7 +875,7 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         return ce(n.text, "Bool")
     }
     if n.kind == "str" {
-        return ce("kei_str_lit(" + c_str(n.text) + ", " + to_str(len(n.text)) + ")", "Str")
+        return ce("KEI_LIT(" + c_str(n.text) + ", " + to_str(len(n.text)) + ")", "Str")
     }
     if n.kind == "var" {
         if n.text == "result" {

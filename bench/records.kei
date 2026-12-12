@@ -1,0 +1,56 @@
+// Arrays of structs: update fields in place and fold, many times.
+struct Acct { id: Int, bal: Int }
+
+fn total(xs: [Acct]) -> Int {
+    var s = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        let b = xs[i].bal
+        if b > -1000000000 && b < 1000000000 && s > -1000000000000 && s < 1000000000000 {
+            s = s + b
+        }
+        i = i + 1
+    }
+    return s
+}
+
+fn main(io: Io) {
+    let n = 100000
+    var xs = array(0, Acct { id: 0, bal: 0 })
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        xs = push(xs, Acct { id: i, bal: i % 100 })
+        i = i + 1
+    }
+    var r = 0
+    var acc = 0
+    while r < 200
+        invariant 0 <= r && r <= 200
+        decreases 200 - r
+    {
+        var k = 0
+        while k < len(xs)
+            invariant 0 <= k && k <= len(xs)
+            decreases len(xs) - k
+        {
+            var a = xs[k]
+            if a.bal < 1000000 {
+                a.bal = a.bal + 1
+            }
+            xs[k] = a
+            k = k + 1
+        }
+        let t = total(xs)
+        if acc < 1000000000000 && acc > -1000000000000 && t > -1000000000000 && t < 1000000000000 {
+            acc = acc + t
+        }
+        r = r + 1
+    }
+    println(io, acc)
+}
