@@ -408,7 +408,7 @@ fn output_name(path: &str) -> String {
 }
 
 fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
-    let c = match front(path, o) {
+    let mut c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
     };
@@ -447,8 +447,8 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
             return 1;
         }
     }
-    let cprog = c_program(&c.prog);
-    let mut cg = codegen::Cg::new(&cprog, mode);
+    names::rename_program(&mut c.prog, &mut |_, s| names::c_ident_in_place(s));
+    let mut cg = codegen::Cg::new(&c.prog, mode);
     cg.program();
     cg.c_main();
     let csrc = cg.finish();

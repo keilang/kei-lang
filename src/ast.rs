@@ -208,6 +208,7 @@ impl Program {
         self.enums.iter().find(|t| t.name == name)
     }
     /// The enum and variant that a constructor name refers to.
+    #[allow(dead_code)]
     pub fn find_variant(&self, name: &str) -> Option<(&EnumDecl, usize)> {
         for e in &self.enums {
             if let Some(i) = e.variants.iter().position(|v| v.name == name) {
@@ -262,65 +263,136 @@ pub fn type_name(t: &TypeRef) -> String {
 /// an id).
 pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usize> {
     use std::collections::HashMap;
-    let mut calls: HashMap<String, Vec<String>> = HashMap::new();
-    for f in &prog.fns {
-        let seen = std::cell::RefCell::new(Vec::new());
-        let rec = |k: crate::names::Kind, n: &str| {
-            if k == crate::names::Kind::Callee && prog.find_fn(n).is_some() {
-                seen.borrow_mut().push(n.to_string());
-            }
-            n.to_string()
-        };
-        crate::names::map_stmts(&f.body, &rec);
-        for e in f.requires.iter().chain(&f.ensures).chain(f.decreases.iter()) {
-            crate::names::map_expr(e, &rec);
-        }
-        calls.insert(f.name.clone(), seen.into_inner());
+    let n = prog.fns.len();
+    let mut name_to_idx: HashMap<&str, usize> = HashMap::with_capacity(n);
+    for (i, f) in prog.fns.iter().enumerate() {
+        name_to_idx.insert(f.name.as_str(), i);
     }
-    // Tarjan's algorithm
+
+    fn visit_expr(e: &Expr, name_to_idx: &HashMap<&str, usize>, out: &mut Vec<usize>) {
+        match &e.kind {
+            ExprKind::Call(name, args) => {
+                if let Some(&idx) = name_to_idx.get(name.as_str()) {
+                    out.push(idx);
+                }
+                for a in args {
+                    visit_expr(a, name_to_idx, out);
+                }
+            }
+            ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => visit_expr(x, name_to_idx, out),
+            ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
+                visit_expr(a, name_to_idx, out);
+                visit_expr(b, name_to_idx, out);
+            }
+            ExprKind::Quant(_, _, lo, hi, body) => {
+                visit_expr(lo, name_to_idx, out);
+                visit_expr(hi, name_to_idx, out);
+                visit_expr(body, name_to_idx, out);
+            }
+            ExprKind::ArrayLit(xs) => {
+                for a in xs {
+                    visit_expr(a, name_to_idx, out);
+                }
+            }
+            ExprKind::StructLit(_, fs) => {
+                for (_, a) in fs {
+                    visit_expr(a, name_to_idx, out);
+                }
+            }
+            ExprKind::Match(s, arms) => {
+                visit_expr(s, name_to_idx, out);
+                for (_, a) in arms {
+                    visit_expr(a, name_to_idx, out);
+                }
+            }
+            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) => {}
+        }
+    }
+
+    fn visit_stmts(ss: &[Stmt], name_to_idx: &HashMap<&str, usize>, out: &mut Vec<usize>) {
+        for s in ss {
+            match &s.kind {
+                StmtKind::Let { init, .. } | StmtKind::Assign { value: init, .. } | StmtKind::AssignField { value: init, .. } => {
+                    visit_expr(init, name_to_idx, out);
+                }
+                StmtKind::AssignIndex { index, value, .. } => {
+                    visit_expr(index, name_to_idx, out);
+                    visit_expr(value, name_to_idx, out);
+                }
+                StmtKind::If { cond, then_b, else_b } => {
+                    visit_expr(cond, name_to_idx, out);
+                    visit_stmts(then_b, name_to_idx, out);
+                    visit_stmts(else_b, name_to_idx, out);
+                }
+                StmtKind::While { cond, invariants, decreases, body } => {
+                    visit_expr(cond, name_to_idx, out);
+                    for inv in invariants {
+                        visit_expr(inv, name_to_idx, out);
+                    }
+                    if let Some(d) = decreases {
+                        visit_expr(d, name_to_idx, out);
+                    }
+                    visit_stmts(body, name_to_idx, out);
+                }
+                StmtKind::Match { scrut, arms } => {
+                    visit_expr(scrut, name_to_idx, out);
+                    for (_, b) in arms {
+                        visit_stmts(b, name_to_idx, out);
+                    }
+                }
+                StmtKind::Return(Some(e)) | StmtKind::Assert(e) | StmtKind::Expr(e) => visit_expr(e, name_to_idx, out),
+                StmtKind::Return(None) => {}
+            }
+        }
+    }
+
+    let mut calls: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (i, f) in prog.fns.iter().enumerate() {
+        visit_stmts(&f.body, &name_to_idx, &mut calls[i]);
+        for e in f.requires.iter().chain(&f.ensures).chain(f.decreases.iter()) {
+            visit_expr(e, &name_to_idx, &mut calls[i]);
+        }
+    }
+
+    // Tarjan's algorithm over 0..n
     struct T<'a> {
-        calls: &'a HashMap<String, Vec<String>>,
-        index: HashMap<String, usize>,
-        low: HashMap<String, usize>,
-        stack: Vec<String>,
-        on: std::collections::HashSet<String>,
+        calls: &'a [Vec<usize>],
+        index: Vec<usize>,
+        low: Vec<usize>,
+        stack: Vec<usize>,
+        on: Vec<bool>,
         next: usize,
-        out: HashMap<String, usize>,
+        groups: Vec<Option<usize>>,
         group: usize,
     }
-    fn visit(t: &mut T, v: &str) {
-        t.index.insert(v.to_string(), t.next);
-        t.low.insert(v.to_string(), t.next);
+    fn visit(t: &mut T, v: usize) {
+        t.index[v] = t.next;
+        t.low[v] = t.next;
         t.next += 1;
-        t.stack.push(v.to_string());
-        t.on.insert(v.to_string());
-        let succ = t.calls.get(v).cloned().unwrap_or_default();
-        for w in &succ {
-            if !t.index.contains_key(w) {
+        t.stack.push(v);
+        t.on[v] = true;
+        for &w in &t.calls[v] {
+            if t.index[w] == usize::MAX {
                 visit(t, w);
-                let lw = t.low[w];
-                let lv = t.low.get_mut(v).unwrap();
-                *lv = (*lv).min(lw);
-            } else if t.on.contains(w) {
-                let iw = t.index[w];
-                let lv = t.low.get_mut(v).unwrap();
-                *lv = (*lv).min(iw);
+                t.low[v] = t.low[v].min(t.low[w]);
+            } else if t.on[w] {
+                t.low[v] = t.low[v].min(t.index[w]);
             }
         }
         if t.low[v] == t.index[v] {
             let mut comp = Vec::new();
             loop {
                 let w = t.stack.pop().unwrap();
-                t.on.remove(&w);
-                comp.push(w.clone());
+                t.on[w] = false;
+                comp.push(w);
                 if w == v {
                     break;
                 }
             }
-            let self_loop = t.calls.get(v).map(|c| c.iter().any(|x| x == v)).unwrap_or(false);
+            let self_loop = t.calls[v].contains(&v);
             if comp.len() > 1 || self_loop {
                 for w in comp {
-                    t.out.insert(w, t.group);
+                    t.groups[w] = Some(t.group);
                 }
                 t.group += 1;
             }
@@ -328,18 +400,24 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
     }
     let mut t = T {
         calls: &calls,
-        index: HashMap::new(),
-        low: HashMap::new(),
+        index: vec![usize::MAX; n],
+        low: vec![0; n],
         stack: Vec::new(),
-        on: Default::default(),
+        on: vec![false; n],
         next: 0,
-        out: HashMap::new(),
+        groups: vec![None; n],
         group: 0,
     };
-    for f in &prog.fns {
-        if !t.index.contains_key(&f.name) {
-            visit(&mut t, &f.name);
+    for i in 0..n {
+        if t.index[i] == usize::MAX {
+            visit(&mut t, i);
         }
     }
-    t.out
+    let mut out = HashMap::new();
+    for (i, g) in t.groups.into_iter().enumerate() {
+        if let Some(gid) = g {
+            out.insert(prog.fns[i].name.clone(), gid);
+        }
+    }
+    out
 }
