@@ -2018,37 +2018,7 @@ fn function(inout g: Cg, fi: Int) {
         return
     }
     if g.checked && f.name != "main" {
-        push_scope(&g, sc)
-        var conds = ""
-        var i = 0
-        while i < len(f.params)
-            invariant 0 <= i
-            decreases len(f.params) - i
-        {
-            let rc = refinement_check(g.prog, f.params[i].ty)
-            if rc != "" {
-                if conds != "" {
-                    conds = conds + " && "
-                }
-                conds = conds + rc + "(v_" + f.params[i].name + ")"
-            }
-            i = i + 1
-        }
-        g.no_hoist = deeper(g.no_hoist, 1)
-        var j = 0
-        while j < len(f.pres)
-            invariant 0 <= j
-            decreases len(f.pres) - j
-        {
-            let c = expr(&g, f.pres[j], true, fuel)
-            if conds != "" {
-                conds = conds + " && "
-            }
-            conds = conds + c.c
-            j = j + 1
-        }
-        g.no_hoist = shallower(g.no_hoist)
-        pop_scope(&g)
+        var conds = pre_conds(&g, f, sc, fuel)
         if conds == "" {
             conds = "true"
         }
@@ -2060,61 +2030,7 @@ fn function(inout g: Cg, fi: Int) {
         pop_scope(&g)
         inout_writeback(&g, fi, 1)
         g.out = g.out + "}\n"
-        g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
-        let a1821_3 = fn_line(g, fi)
-        check(&g, 1, "k_" + f.name + "__pre(" + args_c(f, true) + ")", "precondition of `" + f.name + "`", a1821_3)
-        var olds = frame()
-        var m = 0
-        while m < len(f.params)
-            invariant 0 <= m
-            decreases len(f.params) - m
-        {
-            let p = f.params[m]
-            if p.byref {
-                let o = "k_old_" + p.name
-                let a1831_1 = cty(g.prog, p.ty) + " " + o + " = " + share(g.prog, "*pp_" + p.name, p.ty) + ";"
-                line(&g, 1, a1831_1)
-                olds = add(olds, o, p.ty)
-            }
-            m = m + 1
-        }
-        let call_s = "k_" + f.name + "__body(" + args_c(f, false) + ")"
-        push_scope(&g, add(sc, "result", f.ret))
-        if f.ret == "()" {
-            line(&g, 1, call_s + ";")
-        } else {
-            line(&g, 1, ret + " k_result = " + call_s + ";")
-            let a1842_4 = fn_line(g, fi)
-            type_checks(&g, 1, f.ret, "k_result", "return value satisfies its type", a1842_4)
-        }
-        var q = 0
-        while q < len(f.params)
-            invariant 0 <= q
-            decreases len(f.params) - q
-        {
-            let p = f.params[q]
-            if p.byref {
-                let a1851_1 = cty(g.prog, p.ty) + " v_" + p.name + " = *pp_" + p.name + "; (void)v_" + p.name + ";"
-                line(&g, 1, a1851_1)
-            }
-            q = q + 1
-        }
-        var e = 0
-        while e < len(f.posts)
-            invariant 0 <= e
-            decreases len(f.posts) - e
-        {
-            let c = expr(&g, f.posts[e], true, fuel)
-            let a1861_3 = nd(g, f.posts[e]).line
-            check(&g, 1, c.c, "postcondition of `" + f.name + "`", a1861_3)
-            e = e + 1
-        }
-        release_list(&g, 1, olds)
-        pop_scope(&g)
-        if f.ret != "()" {
-            line(&g, 1, "return k_result;")
-        }
-        g.out = g.out + "}\n\n"
+        checked_wrapper(&g, fi, f, sc, ret, params, fuel)
         return
     }
     g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
@@ -2123,6 +2039,107 @@ fn function(inout g: Cg, fi: Int) {
     stmts(&g, fi, f.body, 1, fuel)
     pop_scope(&g)
     inout_writeback(&g, fi, 1)
+    g.out = g.out + "}\n\n"
+}
+
+// The precondition of a checked function as one C expression (parameter
+// refinements and `requires`).
+fn pre_conds(inout g: Cg, f: FDecl, sc: Frame, fuel: Int) -> Str
+    requires fuel >= 0
+{
+    push_scope(&g, sc)
+    var conds = ""
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let rc = refinement_check(g.prog, f.params[i].ty)
+        if rc != "" {
+            if conds != "" {
+                conds = conds + " && "
+            }
+            conds = conds + rc + "(v_" + f.params[i].name + ")"
+        }
+        i = i + 1
+    }
+    g.no_hoist = deeper(g.no_hoist, 1)
+    var j = 0
+    while j < len(f.pres)
+        invariant 0 <= j
+        decreases len(f.pres) - j
+    {
+        let c = expr(&g, f.pres[j], true, fuel)
+        if conds != "" {
+            conds = conds + " && "
+        }
+        conds = conds + c.c
+        j = j + 1
+    }
+    g.no_hoist = shallower(g.no_hoist)
+    pop_scope(&g)
+    return conds
+}
+
+// The checked wrapper of a function: checks the precondition, calls the
+// body, checks the result and the postconditions.
+fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: Str, fuel: Int)
+    requires fuel >= 0
+{
+    g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
+    let a1821_3 = fn_line(g, fi)
+    check(&g, 1, "k_" + f.name + "__pre(" + args_c(f, true) + ")", "precondition of `" + f.name + "`", a1821_3)
+    var olds = frame()
+    var m = 0
+    while m < len(f.params)
+        invariant 0 <= m
+        decreases len(f.params) - m
+    {
+        let p = f.params[m]
+        if p.byref {
+            let o = "k_old_" + p.name
+            let a1831_1 = cty(g.prog, p.ty) + " " + o + " = " + share(g.prog, "*pp_" + p.name, p.ty) + ";"
+            line(&g, 1, a1831_1)
+            olds = add(olds, o, p.ty)
+        }
+        m = m + 1
+    }
+    let call_s = "k_" + f.name + "__body(" + args_c(f, false) + ")"
+    push_scope(&g, add(sc, "result", f.ret))
+    if f.ret == "()" {
+        line(&g, 1, call_s + ";")
+    } else {
+        line(&g, 1, ret + " k_result = " + call_s + ";")
+        let a1842_4 = fn_line(g, fi)
+        type_checks(&g, 1, f.ret, "k_result", "return value satisfies its type", a1842_4)
+    }
+    var q = 0
+    while q < len(f.params)
+        invariant 0 <= q
+        decreases len(f.params) - q
+    {
+        let p = f.params[q]
+        if p.byref {
+            let a1851_1 = cty(g.prog, p.ty) + " v_" + p.name + " = *pp_" + p.name + "; (void)v_" + p.name + ";"
+            line(&g, 1, a1851_1)
+        }
+        q = q + 1
+    }
+    var e = 0
+    while e < len(f.posts)
+        invariant 0 <= e
+        decreases len(f.posts) - e
+    {
+        let c = expr(&g, f.posts[e], true, fuel)
+        let a1861_3 = nd(g, f.posts[e]).line
+        check(&g, 1, c.c, "postcondition of `" + f.name + "`", a1861_3)
+        e = e + 1
+    }
+    release_list(&g, 1, olds)
+    pop_scope(&g)
+    if f.ret != "()" {
+        line(&g, 1, "return k_result;")
+    }
     g.out = g.out + "}\n\n"
 }
 

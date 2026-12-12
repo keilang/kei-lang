@@ -158,6 +158,10 @@ struct Gen<'a> {
     cur_measure: Option<(usize, String)>,
     /// new values of `&x` arguments, applied once the statement is evaluated
     pending: Vec<(String, String)>,
+    /// long string literals, interned as constants: text -> name
+    lits: std::collections::HashMap<String, String>,
+    /// assertions defining the interned literals (stated once per script)
+    defs: Vec<String>,
 }
 
 impl<'a> Gen<'a> {
@@ -169,6 +173,8 @@ impl<'a> Gen<'a> {
             vcs: Vec::new(),
             cur_vars: Vec::new(),
             in_assert: false,
+            lits: std::collections::HashMap::new(),
+            defs: Vec::new(),
             groups: crate::ast::recursion_groups(prog),
             cur_measure: None,
             pending: Vec::new(),
@@ -271,11 +277,24 @@ impl<'a> Gen<'a> {
             ExprKind::Int(v) => (int_lit(*v), TypeRef::Int),
             ExprKind::Bool(b) => (b.to_string(), TypeRef::Bool),
             ExprKind::Str(text) => {
-                let mut data = "((as const (Array Int Int)) 0)".to_string();
+                let mut data = "(store ".repeat(text.len());
+                data.push_str("((as const (Array Int Int)) 0)");
                 for (i, b) in text.bytes().enumerate() {
-                    data = format!("(store {data} {i} {b})");
+                    data.push_str(&format!(" {i} {b})"));
                 }
-                (format!("(mk_Str {data} {})", text.len()), TypeRef::Str)
+                let term = format!("(mk_Str {data} {})", text.len());
+                if text.len() <= 32 {
+                    return (term, TypeRef::Str);
+                }
+                // long literals are defined once instead of repeated in every assumption
+                if let Some(n) = self.lits.get(text) {
+                    return (n.clone(), TypeRef::Str);
+                }
+                let n = format!("strlit{}", self.lits.len());
+                self.decls.push((n.clone(), "Str".into()));
+                self.defs.push(format!("(assert (= {n} {term}))\n"));
+                self.lits.insert(text.clone(), n.clone());
+                (n, TypeRef::Str)
             }
             ExprKind::Var(n) => match env.get(n) {
                 Some(x) => x.clone(),
@@ -1354,6 +1373,7 @@ fn verify_one(prog: &Program, f: &FnDecl, timeout_ms: u64) -> OneResult {
         return Ok((FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations: 0, proved: 0 }, Vec::new()));
     }
     let mut script = header(prog, timeout_ms, &g.decls);
+    script.extend(g.defs.iter().map(|d| d.as_str()));
     for (i, vc) in g.vcs.iter().enumerate() {
         script.push_str("(push 1)\n");
         for a in &vc.assume {
@@ -1484,6 +1504,7 @@ pub fn smt_seeds(prog: &Program, f: &FnDecl, targets: &[Vec<i64>]) -> Vec<Vec<i6
         return Vec::new();
     }
     let mut script = header(prog, 1500, &g.decls);
+    script.extend(g.defs.iter().map(|d| d.as_str()));
     let pnames: Vec<String> = params.iter().map(|p| p.1.clone()).collect();
     for (i, tg) in targets.iter().enumerate() {
         script.push_str("(push 1)\n");
