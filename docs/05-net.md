@@ -75,6 +75,36 @@ fn main(io: Io) {
 `serialize` は Content-Length・Transfer-Encoding・Connection を自分で付け、ハンドラが付けたものは捨てます（フレーミングを壊せない）。
 1xx・204・304 と HEAD には本文を付けません。
 
+### パス・クエリ・ルーティング・静的ファイル
+
+危険な書き方がそもそもできない API にしています。
+
+| 関数・型 | 内容 |
+|---|---|
+| `path_clean(p) -> Clean` | パーセント復号済みのパスを正規化します（パーセント復号自体は行いません）。`.`・`..`（ルートより上には出ない）・連続する `/` を解決し、末尾の `/` は 1 つだけ残します。結果は `Cleaned(SafePath)`、または最初に見つかった NUL・バックスラッシュ（`\`）のバイト位置を持つ `Unsafe(Int)` です |
+| `SafePath` | 篩型 `Str where safe_path(self)`。`/` で始まり、空・`.`・`..` のセグメント（末尾の単一の `/` は可）および NUL・バックスラッシュ（`\`）を含まないことが型で保証されます |
+| `serve_file(io, root, path: SafePath)` | `root` ディレクトリ配下のファイルを返します。`SafePath` しか受け取らないため、ディレクトリトラバーサルを起こすコードは型検査・証明を通りません。末尾が `/` のときは `index.html` を補い、Content-Type を拡張子から推定して `x-content-type-options: nosniff` を付与します。ファイルが存在しない・読めない場合は 404 を返します |
+| `static_file(io, prefix, root, req)` | URL パスの `prefix`（例: `"/static/"`）配下を `root` ディレクトリから配信します。パス全体をパーセント復号・正規化して**から** `prefix` と照合するため、`/static/../secret` は `/secret` になり一致せず 404 を返します。GET・HEAD 以外は 405、パーセント復号できないパスや安全にできないパス（NUL・`\` を含むなど）は 400 を返します |
+| `query_get(q, key) -> Param` | `application/x-www-form-urlencoded` 形式のクエリ `q` から `key` に一致する最初の値を復号して取り出します（`+` は空白として扱います）。`Found(Str)`・`Missing`・`Malformed` を返すため、不正な入力の見落としを防げます。欠落や不正な入力のときに `default` を返す簡易版 `query_or(q, key, default)` もあります |
+| `route_match(pattern, path) -> Route` | `/users/:id/files/*` のようなパターンで `path` を照合します。`:name` は 1 セグメント、末尾の `*` は残りすべて（空も可）を取り出し、パーセント復号した値の配列を `Matched([Str])` で返します。パターンに一致しない場合、取り出した部分の復号に失敗した場合、または `:name` が `/` を含む値に復号される場合は `NoMatch` を返します |
+
+```kei
+fn handle(io: Io, req: http.Request) -> http.Response {
+    let m = http.route_match("/users/:id", req.path)
+    match m {
+        http.Matched(caps) => {
+            if len(caps) == 1 {
+                return http.text(200, "user " + caps[0])
+            }
+        },
+        http.NoMatch => {},
+    }
+    return http.static_file(io, "/", "public", req)   // /../ や %2e%2e では外に出られない
+}
+```
+
+なお、`serve_file`・`static_file` は `root` 内のシンボリックリンクをたどります。`root` の外を指すシンボリックリンクは配置しないでください。
+
 ### サーバー
 
 `serve(io, cfg)` → `running` / `next` / `reply` / `error` / `worker`。各接続は一度に 1 リクエストだけ扱い（パイプライン化された後続はバッファで待つ）、

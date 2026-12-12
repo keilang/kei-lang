@@ -7,7 +7,9 @@
 // smuggling through this parser is impossible. Every function is proved free
 // of out-of-bounds accesses and overflow, and every loop terminates.
 
+import "std/encoding"
 import "std/net"
+import "std/os"
 
 // ---- character classes (RFC 9110 section 5.6.2)
 
@@ -1763,4 +1765,465 @@ fn send_response(io: Io, inout s: Slot, resp: Response, draining: Bool, cfg: Con
     s.deadline = after(now, cfg.write_timeout_ms)
     let alive = flush(io, &s, cfg, now, date)
     return alive
+}
+
+// ---- paths, queries, routes and static files
+//
+// These helpers are built so that the dangerous version cannot be written:
+// files are served only from a `SafePath` (a normalized path that is proved
+// to contain no `.` or `..` segment, no empty segment, no NUL and no
+// backslash), and every decoder reports malformed input instead of guessing.
+
+// A dot segment (`.` or `..`) or an empty segment starts at j.
+pub fn bad_segment_at(p: Str, j: Int) -> Bool {
+    return 0 <= j && j < len(p) && (p[j] == '/' || (p[j] == '.' && (j == len(p) - 1 || p[j + 1] == '/'))
+        || (p[j] == '.' && j < len(p) - 1 && p[j + 1] == '.' && (j == len(p) - 2 || p[j + 2] == '/')))
+}
+
+// A byte that never appears in a safe path.
+pub fn is_path_poison(c: Int) -> Bool {
+    return c == 0 || c == 92
+}
+
+// An absolute, normalized path: it starts with `/`, and no segment is empty,
+// `.` or `..` (a single trailing `/` is allowed). Joined to a directory, it
+// names a file inside that directory.
+// The byte at i (0 <= i < len(p)) is not poison and does not start a bad segment.
+pub fn path_byte_ok(p: Str, i: Int) -> Bool {
+    return 0 <= i && i < len(p) && !is_path_poison(p[i]) && (p[i] != '/' || !bad_segment_at(p, i + 1))
+}
+
+pub spec fn safe_path(p: Str) -> Bool {
+    return 1 <= len(p) && p[0] == '/' && (forall i in 0..len(p): path_byte_ok(p, i))
+}
+
+pub type SafePath = Str where safe_path(self)
+
+pub fn is_safe_path(p: Str) -> Bool
+    ensures result == safe_path(p)
+{
+    if len(p) == 0 || p[0] != '/' {
+        return false
+    }
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i && i <= len(p) && (forall k in 0..i: path_byte_ok(p, k))
+        decreases len(p) - i
+    {
+        if !path_byte_ok(p, i) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+pub enum Clean {
+    Cleaned(SafePath),
+    // the offset of a NUL or backslash, which a path may not contain
+    Unsafe(Int),
+}
+
+// The segments of p between slashes, without empty, `.` and `..` segments;
+// `..` removes the segment before it (and does nothing at the root).
+fn resolve(p: Str) -> [Str] {
+    var segs = array(0, "")
+    var n = 0
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i && i <= len(p) && 0 <= n && n <= len(segs)
+        decreases len(p) - i
+    {
+        var j = i
+        while j < len(p) && p[j] != '/'
+            invariant i <= j && j <= len(p)
+            decreases len(p) - j
+        {
+            j = j + 1
+        }
+        let seg = substr(p, i, j)
+        if seg == ".." {
+            if n > 0 {
+                n = n - 1
+            }
+        } else if seg != "" && seg != "." {
+            if n < len(segs) {
+                segs[n] = seg
+            } else {
+                segs = push(segs, seg)
+            }
+            n = n + 1
+        }
+        i = next_from(j, len(p))
+    }
+    var out = array(0, "")
+    var k = 0
+    while k < n && k < len(segs)
+        invariant 0 <= k
+        decreases n - k
+    {
+        out = push(out, segs[k])
+        k = k + 1
+    }
+    return out
+}
+
+// Normalizes a decoded URL path the way a file server must: resolves `.` and
+// `..` (never above the root), collapses repeated slashes and keeps one
+// trailing slash. A NUL or backslash anywhere is reported as `Unsafe`.
+pub fn path_clean(p: Str) -> Clean {
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i && i <= len(p)
+        decreases len(p) - i
+    {
+        if is_path_poison(p[i]) {
+            return Unsafe(i)
+        }
+        i = i + 1
+    }
+    let segs = resolve(p)
+    var r = ""
+    var k = 0
+    while k < len(segs)
+        invariant 0 <= k && k <= len(segs)
+        decreases len(segs) - k
+    {
+        r = r + "/" + segs[k]
+        k = k + 1
+    }
+    let last = len(p) - 1
+    if r == "" || (last >= 0 && (p[last] == '/' || ends_dot(p))) {
+        r = r + "/"
+    }
+    if is_safe_path(r) {
+        return Cleaned(r)
+    }
+    // unreachable for inputs without NUL or backslash; fail closed anyway
+    return Cleaned("/")
+}
+
+// p ends with a `.` or `..` segment.
+fn ends_dot(p: Str) -> Bool {
+    let n = len(p)
+    return (n >= 2 && p[n - 1] == '.' && p[n - 2] == '/') || (n >= 3 && p[n - 1] == '.' && p[n - 2] == '.' && p[n - 3] == '/')
+}
+
+// The position after the separator at j (or the end).
+fn next_from(j: Int, n: Int) -> Int
+    requires 0 <= j && j <= n
+    ensures j < n ==> result == j + 1
+    ensures j == n ==> result == n
+{
+    if j < n {
+        return j + 1
+    }
+    return n
+}
+
+// A query parameter: found (decoded), missing, or present but malformed.
+pub enum Param {
+    Found(Str),
+    Missing,
+    Malformed,
+}
+
+// The first value of `key` in an `application/x-www-form-urlencoded` query
+// such as `a=1&name=k%C3%A9i+lang` (`+` is a space, `%XX` a byte). Keys are
+// compared after decoding. A value with a broken `%` escape is `Malformed`.
+pub fn query_get(q: Str, key: Str) -> Param {
+    var i = 0
+    while i < len(q)
+        invariant 0 <= i && i <= len(q)
+        decreases len(q) - i
+    {
+        var j = i
+        while j < len(q) && q[j] != '&'
+            invariant i <= j && j <= len(q)
+            decreases len(q) - j
+        {
+            j = j + 1
+        }
+        var e = i
+        while e < j && q[e] != '='
+            invariant i <= e && e <= j
+            decreases j - e
+        {
+            e = e + 1
+        }
+        let k = form_decode(substr(q, i, e))
+        match k {
+            encoding.Valid(name) => {
+                if name == key {
+                    var v = ""
+                    if e < j {
+                        v = substr(q, e + 1, j)
+                    }
+                    return param_of(form_decode(v))
+                }
+            },
+            encoding.Invalid(_) => {},
+        }
+        i = next_from(j, len(q))
+    }
+    return Missing
+}
+
+fn param_of(d: encoding.Decoded) -> Param {
+    match d {
+        encoding.Valid(v) => {
+            return Found(v)
+        },
+        encoding.Invalid(_) => {
+            return Malformed
+        },
+    }
+}
+
+// The value of `key`, or `default` when it is missing or malformed.
+pub fn query_or(q: Str, key: Str, default: Str) -> Str {
+    let p = query_get(q, key)
+    match p {
+        Found(v) => {
+            return v
+        },
+        _ => {
+            return default
+        },
+    }
+}
+
+// Form decoding: `+` is a space, then percent-decoding.
+fn form_decode(s: Str) -> encoding.Decoded {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '+' {
+            o = o + " "
+        } else {
+            o = o + from_byte(s[i])
+        }
+        i = i + 1
+    }
+    return encoding.percent_decode(o)
+}
+
+// The non-empty segments of a path.
+fn split_path(p: Str) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i && i <= len(p)
+        decreases len(p) - i
+    {
+        var j = i
+        while j < len(p) && p[j] != '/'
+            invariant i <= j && j <= len(p)
+            decreases len(p) - j
+        {
+            j = j + 1
+        }
+        if j > i {
+            out = push(out, substr(p, i, j))
+        }
+        i = next_from(j, len(p))
+    }
+    return out
+}
+
+pub enum Route {
+    // the captured parameters, in order, percent-decoded
+    Matched([Str]),
+    NoMatch,
+}
+
+// Matches a path against a pattern like `/users/:id/files/*`: `:name`
+// captures one segment and a final `*` captures the rest (which may be
+// empty). Captures are percent-decoded; a capture with a broken escape, or
+// one that decodes to a string containing `/`, does not match.
+pub fn route_match(pattern: Str, path: Str) -> Route {
+    let ps = split_path(pattern)
+    let xs = split_path(path)
+    var caps = array(0, "")
+    var k = 0
+    while k < len(ps)
+        invariant 0 <= k && k <= len(ps)
+        decreases len(ps) - k
+    {
+        let p = ps[k]
+        if p == "*" && k == len(ps) - 1 {
+            var rest = ""
+            var m = k
+            while m < len(xs)
+                invariant k <= m
+                decreases len(xs) - m
+            {
+                if m > k {
+                    rest = rest + "/"
+                }
+                rest = rest + xs[m]
+                m = m + 1
+            }
+            let d = encoding.percent_decode(rest)
+            match d {
+                encoding.Valid(v) => {
+                    return Matched(push(caps, v))
+                },
+                encoding.Invalid(_) => {
+                    return NoMatch
+                },
+            }
+        }
+        if k >= len(xs) {
+            return NoMatch
+        }
+        if len(p) >= 1 && p[0] == ':' {
+            let d = encoding.percent_decode(xs[k])
+            match d {
+                encoding.Valid(v) => {
+                    if has_slash(v) {
+                        return NoMatch
+                    }
+                    caps = push(caps, v)
+                },
+                encoding.Invalid(_) => {
+                    return NoMatch
+                },
+            }
+        } else if p != xs[k] {
+            return NoMatch
+        }
+        k = k + 1
+    }
+    if len(xs) != len(ps) {
+        return NoMatch
+    }
+    return Matched(caps)
+}
+
+fn has_slash(s: Str) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '/' {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn ends_with(s: Str, suffix: Str) -> Bool {
+    return len(s) >= len(suffix) && substr(s, len(s) - len(suffix), len(s)) == suffix
+}
+
+// The Content-Type for a file name, by extension (lowercase).
+pub fn content_type(name: Str) -> Str
+    ensures field_value(result)
+{
+    let exts = [".html", ".htm", ".css", ".js", ".mjs", ".json", ".txt", ".md", ".svg", ".png", ".jpg", ".jpeg", ".gif",
+        ".webp", ".avif", ".ico", ".wasm", ".pdf", ".xml", ".csv", ".woff2", ".mp4", ".webm"]
+    let types = ["text/html; charset=utf-8", "text/html; charset=utf-8", "text/css; charset=utf-8",
+        "text/javascript; charset=utf-8", "text/javascript; charset=utf-8", "application/json",
+        "text/plain; charset=utf-8", "text/markdown; charset=utf-8", "image/svg+xml", "image/png", "image/jpeg",
+        "image/jpeg", "image/gif", "image/webp", "image/avif", "image/x-icon", "application/wasm", "application/pdf",
+        "application/xml", "text/csv; charset=utf-8", "font/woff2", "video/mp4", "video/webm"]
+    var k = 0
+    while k < len(exts) && k < len(types)
+        invariant 0 <= k
+        decreases len(exts) - k
+    {
+        if ends_with(name, exts[k]) && is_field_value(types[k]) {
+            return types[k]
+        }
+        k = k + 1
+    }
+    return "application/octet-stream"
+}
+
+// Serves the file at `path` under the directory `root` (a path ending in
+// `/index.html` is served for a trailing slash). Responses carry
+// `x-content-type-options: nosniff`. A missing or unreadable file is 404.
+// Symbolic links inside `root` are followed, so keep `root` free of links
+// that point outside it.
+pub fn serve_file(io: Io, root: Str, path: SafePath) -> Response {
+    var p = path
+    if p[len(p) - 1] == '/' {
+        p = p + "index.html"
+    }
+    let r = os.read_file(io, root + p)
+    match r {
+        os.Content(body) => {
+            return with_header(respond(200, content_type(p), body), "x-content-type-options", "nosniff")
+        },
+        os.ReadError(_) => {
+            return text(404, "not found\n")
+        },
+    }
+}
+
+// Serves the files under the directory `root` at the URL prefix `prefix`
+// (for example "/static/" or "/"). Only GET and HEAD are allowed (405
+// otherwise). The whole path is percent-decoded and normalized first, and
+// only then matched against the prefix, so `/static/../secret` is `/secret`
+// and does not match; a path that cannot be made safe (a broken escape, NUL
+// or backslash) is 400, and a path outside the prefix is 404.
+pub fn static_file(io: Io, prefix: Str, root: Str, req: Request) -> Response {
+    if req.method != "GET" && req.method != "HEAD" {
+        return with_header(text(405, "method not allowed\n"), "allow", "GET, HEAD")
+    }
+    let d = encoding.percent_decode(req.path)
+    match d {
+        encoding.Valid(raw) => {
+            return serve_under(io, prefix, root, path_clean(raw))
+        },
+        encoding.Invalid(_) => {
+            return text(400, "bad request\n")
+        },
+    }
+}
+
+fn serve_under(io: Io, prefix: Str, root: Str, c: Clean) -> Response {
+    match c {
+        Cleaned(p) => {
+            let rest = strip_prefix(p, prefix)
+            if rest == "" {
+                return text(404, "not found\n")
+            }
+            let r = path_clean(rest)
+            match r {
+                Cleaned(q) => {
+                    return serve_file(io, root, q)
+                },
+                Unsafe(_) => {
+                    return text(400, "bad request\n")
+                },
+            }
+        },
+        Unsafe(_) => {
+            return text(400, "bad request\n")
+        },
+    }
+}
+
+// The part of p below the directory `prefix` (always starting with "/"), or
+// "" when p is not inside it. "/static/" and "/static" mean the same.
+fn strip_prefix(p: Str, prefix: Str) -> Str {
+    var pre = prefix
+    if len(pre) >= 1 && pre[len(pre) - 1] == '/' {
+        pre = substr(pre, 0, len(pre) - 1)
+    }
+    if p == pre || p == pre + "/" {
+        return "/"
+    }
+    let n = len(pre)
+    if len(p) > n && substr(p, 0, n) == pre && p[n] == '/' {
+        return substr(p, n, len(p))
+    }
+    return ""
 }

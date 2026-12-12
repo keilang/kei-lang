@@ -256,6 +256,7 @@ fn main(io: Io) {
 
 - **Robustness**: limits on head and body size, header count and open connections; header-read, idle and write timeouts; keep-alive, chunked bodies, `Expect: 100-continue` and `HEAD`. Inputs that enable request smuggling, such as conflicting Content-Length and Transfer-Encoding, are rejected with 400.
 - **Proved properties**: the parser terminates on every input; an accepted method is a token, headers contain only RFC 9110 characters, and the body is within the limit. Serialization never emits an invalid header (no CR/LF injection).
+- **APIs that prevent accidents**: static files are served only through a `SafePath` (a refinement type for normalized paths), so directory traversal via `/../` or `%2e%2e` cannot be written. `query_get` returns `Found`, `Missing` or `Malformed`, and `route_match` (such as `/users/:id`) returns `Matched` or `NoMatch`, so exhaustive `match` prevents missing, malformed or unmatched input from slipping through.
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
 

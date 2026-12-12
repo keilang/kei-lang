@@ -218,6 +218,38 @@ fn http_server_end_to_end() {
     drop(idle);
 
     // SIGTERM: the server finishes and exits cleanly
+    // static files, routes and queries (std/http S8): traversal never escapes the root
+    let get = |path: &str| exchange(&srv, &format!("GET {path} HTTP/1.1\r\nHost: t\r\n\r\n"));
+    let r = get("/pub/");
+    assert!(
+        r.starts_with("HTTP/1.1 200 ") && r.contains("content-type: text/html") && r.contains("x-content-type-options: nosniff"),
+        "{r}"
+    );
+    assert!(r.ends_with("<p>index</p>\n"), "{r}");
+    assert!(get("/pub/style.css").contains("content-type: text/css"));
+    for bad in [
+        "/pub/../../net.rs",
+        "/pub/%2e%2e/%2e%2e/net.rs",
+        "/pub/..%2f..%2fnet.rs",
+        "/files/%2e%2e/%2e%2e/net.rs",
+        "/pub/../server/main.kei",
+        "/pub/%2e%2e/server/main.kei",
+    ] {
+        let r = get(bad);
+        assert!(r.starts_with("HTTP/1.1 404 "), "{bad}: {r}");
+    }
+    for bad in ["/pub/a%00b", "/pub/a%5cb", "/pub/%zz", "/q?name=%zz"] {
+        let r = get(bad);
+        assert!(r.starts_with("HTTP/1.1 400 "), "{bad}: {r}");
+    }
+    assert!(get("/files/style.css").ends_with("body { color: red }\n"));
+    assert!(get("/users/42").ends_with("user 42"));
+    assert!(get("/users/a%2Fb").starts_with("HTTP/1.1 404 "));
+    assert!(get("/q?name=k%C3%A9i+lang").ends_with("name=k\u{e9}i lang"));
+    assert!(get("/q").ends_with("none"));
+    let r = exchange(&srv, "POST /pub/index.html HTTP/1.1\r\nHost: t\r\nContent-Length: 0\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 405 ") && r.contains("allow: GET, HEAD"), "{r}");
+
     assert_eq!(srv.stop(), 0);
 }
 
