@@ -275,7 +275,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c and keic2.c are identical
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-The Kei type checker reports the same diagnostics (code, position, message, hint) in the same order as the Rust one. The `kei` command itself now loads and type-checks programs with the Kei front end (`compiler/keifront`), and new language features are implemented only in `compiler/` ([ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)). SMT verification (the Z3 bridge) and the PBT harness stay in Rust for now; they read the front end's output back in the `kei core` format. `KEI_STAGE0=1` switches back to the Rust front end.
+The Kei type checker reports the same diagnostics (code, position, message, hint) in the same order as the Rust one. By default, the `kei` command itself loads and type-checks programs with the Kei front end (`compiler/keifront`), and new language features are implemented only in `compiler/` ([ADR 0001](docs/adr/0001-kei-compiler-is-primary.md), Japanese). SMT verification (the Z3 bridge) and the PBT harness stay in Rust for now; they read the front end's output back in the `kei core` format. `KEI_STAGE0=1` switches back to the Rust front end.
 
 ## Current limitations
 
@@ -321,8 +321,8 @@ KEI_TRACE=1 kei verify compiler/gen               # proof time per function
 
 ```
 src/
-  front.rs                      chooses the front end (default: compiler/keifront in Kei; KEI_STAGE0=1: Rust)
-  astdump.rs  astparse.rs       write and read the `kei core` format (the boundary with the Kei front end)
+  front.rs                      front-end selection (default: compiler/keifront in Kei; KEI_STAGE0=1: Rust)
+  astdump.rs  astparse.rs       kei core format writer and parser (boundary with the Kei front end)
   lexer.rs  parser.rs  ast.rs   Rust front end (stage0, frozen)
   loader.rs  modsys.rs          packages and imports, kei.mod / kei.sum / MVS / git fetching
   names.rs                      qualified names and C identifiers

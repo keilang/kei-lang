@@ -230,5 +230,5 @@ while cond
 ## 実装メモ
 
 - コンパイラ: Rust（`src/`）。lexer → parser → loader（パッケージと import の解決）→ typeck → verify（記号実行で検証条件を生成し SMT-LIB2 で Z3 へ）→ codegen（C）→ `zig cc`（Linux では静的 musl、クロスコンパイル）または `cc`。
-- 環境変数: `KEI_Z3`（ソルバのパス）、`KEI_CC`（C コンパイラ）、`KEI_DUMP_SMT`（SMT スクリプトを表示）、`KEI_TRACE`（関数ごとの証明時間を表示）、`KEI_HOME`（モジュールキャッシュ、既定 `~/.kei`）、`KEI_GIT_BASE`（取得先 URL プレフィックス、既定 `https://`）、`KEI_REGEN`（`cargo test --test selfhost` 時に `compiler/stdlib`・`compiler/genrt` を再生成）、`KEI_STAGE0`（`1` で Rust 版フロントエンドを使う）、`KEI_FRONT`（Kei 製フロントエンド `keifront` の実行ファイルを指定）。
-- フロントエンド: `kei` は読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行い、その出力（`kei core` 形式）を検証器と C 生成に渡します。`keifront` のソースは `kei` に埋め込まれており、初回に `$KEI_HOME/front/` へビルドされます（数秒かかります）。
+- 環境変数: `KEI_Z3`（ソルバのパス）、`KEI_CC`（C コンパイラ）、`KEI_DUMP_SMT`（SMT スクリプトを表示）、`KEI_TRACE`（関数ごとの証明時間を表示）、`KEI_HOME`（モジュールとフロントエンドのキャッシュ、既定 `~/.kei`）、`KEI_GIT_BASE`（取得先 URL プレフィックス、既定 `https://`）、`KEI_REGEN`（`cargo test --test selfhost` 時に `compiler/stdlib`・`compiler/genrt` を再生成）、`KEI_STAGE0`（`1` で Rust 版フロントエンドを使う）、`KEI_FRONT`（Kei 製フロントエンド `keifront` の実行ファイルを指定）。
+- フロントエンド: `kei` は既定では読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行い、その出力（`kei core` 形式）を検証器と C 生成に渡します。`keifront` のソースは `kei` に埋め込まれており、初回実行時に `$KEI_HOME/front/` へビルドしてキャッシュされます（数秒かかります）。

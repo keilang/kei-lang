@@ -275,7 +275,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c と keic2.c は同一
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-型検査も Kei 版が Rust 版と同じ診断（コード・位置・メッセージ・ヒント）を同じ順で出します。`kei` コマンド自体も、読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行います。新しい言語機能は `compiler/` にだけ実装します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)）。SMT 検証（Z3 連携）と PBT ハーネスは当面 Rust 版が担当し、フロントエンドの出力を `kei core` 形式で読み戻します。`KEI_STAGE0=1` で Rust 版フロントエンドに戻せます。
+型検査も Kei 版が Rust 版と同じ診断（コード・位置・メッセージ・ヒント）を同じ順で出します。`kei` コマンド自体も、既定では読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行い、新しい言語機能は `compiler/` にだけ実装します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)）。SMT 検証（Z3 連携）と PBT ハーネスは当面 Rust 版が担当し、フロントエンドの出力を `kei core` 形式で読み戻します。`KEI_STAGE0=1` で Rust 版フロントエンドに戻せます。
 
 ## 現時点の制限
 
