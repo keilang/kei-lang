@@ -158,6 +158,31 @@ pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
             out.push(Token { tok: Tok::Int(v), span });
             continue;
         }
+        // character literal: an ASCII byte as an Int, e.g. 'a' == 97
+        if c == '\'' {
+            let (val, n) = match (chars.get(i + 1), chars.get(i + 2), chars.get(i + 3)) {
+                (Some('\\'), Some(e), Some('\'')) => {
+                    let v = match e {
+                        'n' => 10,
+                        't' => 9,
+                        'r' => 13,
+                        '0' => 0,
+                        '\\' => 92,
+                        '\'' => 39,
+                        '"' => 34,
+                        _ => return Err(Diag::error("K0101", span, format!("unknown escape `\\{e}` in character literal"))),
+                    };
+                    (v, 4)
+                }
+                (Some(ch), Some('\''), _) if ch.is_ascii() && *ch != '\\' => (*ch as i64, 3),
+                _ => return Err(Diag::error("K0101", span, "a character literal must be one ASCII character, e.g. 'a' or '\\n'")),
+            };
+            for _ in 0..n {
+                adv!();
+            }
+            out.push(Token { tok: Tok::Int(val), span });
+            continue;
+        }
         if c == '"' {
             adv!();
             let mut s = String::new();
@@ -176,6 +201,8 @@ pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
                     s.push(match e {
                         'n' => '\n',
                         't' => '\t',
+                        'r' => '\r',
+                        '0' => '\0',
                         '"' => '"',
                         '\\' => '\\',
                         other => other,

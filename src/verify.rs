@@ -74,6 +74,7 @@ pub fn tid(prog: &Program, t: &TypeRef) -> String {
     match prog.base(t) {
         TypeRef::Int => "int".into(),
         TypeRef::Bool => "bool".into(),
+        TypeRef::Str => "str".into(),
         TypeRef::Named(n) => n,
         TypeRef::Array(e) => format!("arr_{}", tid(prog, &e)),
         _ => "unit".into(),
@@ -84,6 +85,7 @@ fn sort(prog: &Program, t: &TypeRef) -> String {
     match prog.base(t) {
         TypeRef::Int => "Int".into(),
         TypeRef::Bool => "Bool".into(),
+        TypeRef::Str => "Str".into(),
         TypeRef::Named(n) => format!("T_{n}"),
         TypeRef::Array(e) => format!("Arr_{}", tid(prog, &e)),
         _ => "Int".into(),
@@ -128,7 +130,10 @@ fn datatypes(prog: &Program) -> String {
             .collect();
         bodies.push(format!("({})", vs.join(" ")));
     }
-    let mut elems: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool];
+    // Str: a byte string, modelled like an array of bytes
+    names.push("(Str 0)".into());
+    bodies.push("((mk_Str (dat_Str (Array Int Int)) (ln_Str Int)))".into());
+    let mut elems: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str];
     elems.extend(prog.structs.iter().map(|s| TypeRef::Named(s.name.clone())));
     elems.extend(prog.enums.iter().map(|e| TypeRef::Named(e.name.clone())));
     for et in elems {
@@ -188,6 +193,7 @@ impl<'a> Gen<'a> {
         match self.prog.base(t) {
             TypeRef::Int => "0".into(),
             TypeRef::Bool => "false".into(),
+            TypeRef::Str => "(mk_Str ((as const (Array Int Int)) 0) 0)".into(),
             _ => self.fresh_const("default", t),
         }
     }
@@ -197,6 +203,13 @@ impl<'a> Gen<'a> {
         let mut out = Vec::new();
         match ty {
             TypeRef::Int => out.push(in_range(t)),
+            TypeRef::Str => {
+                out.push(format!("(<= 0 (ln_Str {t}))"));
+                out.push(format!("(<= (ln_Str {t}) {MAX})"));
+                self.fresh += 1;
+                let k = format!("k@{}", self.fresh);
+                out.push(format!("(forall (({k} Int)) (and (<= 0 (select (dat_Str {t}) {k})) (<= (select (dat_Str {t}) {k}) 255)))"));
+            }
             TypeRef::Array(e) => {
                 let a = self.arr_name(e);
                 out.push(format!("(<= 0 (ln_{a} {t}))"));
@@ -254,7 +267,13 @@ impl<'a> Gen<'a> {
         match &e.kind {
             ExprKind::Int(v) => (int_lit(*v), TypeRef::Int),
             ExprKind::Bool(b) => (b.to_string(), TypeRef::Bool),
-            ExprKind::Str(_) => ("0".into(), TypeRef::Str),
+            ExprKind::Str(text) => {
+                let mut data = "((as const (Array Int Int)) 0)".to_string();
+                for (i, b) in text.bytes().enumerate() {
+                    data = format!("(store {data} {i} {b})");
+                }
+                (format!("(mk_Str {data} {})", text.len()), TypeRef::Str)
+            }
             ExprKind::Var(n) => match env.get(n) {
                 Some(x) => x.clone(),
                 None => {
@@ -273,7 +292,21 @@ impl<'a> Gen<'a> {
                 (t, TypeRef::Int)
             }
             ExprKind::Binary(op, a, b) => {
-                let ta = self.eval(a, env, assume, spec).0;
+                let (ta, tya) = self.eval(a, env, assume, spec);
+                if self.prog.base(&tya) == TypeRef::Str && matches!(op, BinOp::Add | BinOp::Eq | BinOp::Ne) {
+                    let tb = self.eval(b, env, assume, spec).0;
+                    return match op {
+                        BinOp::Add => {
+                            let t = format!("(str_cat {ta} {tb})");
+                            if !spec {
+                                self.vc("string length overflow", e.span, assume, format!("(<= (ln_Str {t}) {MAX})"));
+                            }
+                            (t, TypeRef::Str)
+                        }
+                        BinOp::Eq => (format!("(str_eq {ta} {tb})"), TypeRef::Bool),
+                        _ => (format!("(not (str_eq {ta} {tb}))"), TypeRef::Bool),
+                    };
+                }
                 let guard = match op {
                     BinOp::And | BinOp::Implies => Some(ta.clone()),
                     BinOp::Or => Some(format!("(not {ta})")),
@@ -351,6 +384,12 @@ impl<'a> Gen<'a> {
             ExprKind::Index(arr, idx) => {
                 let (ta, ty) = self.eval(arr, env, assume, spec);
                 let (ti, _) = self.eval(idx, env, assume, spec);
+                if self.prog.base(&ty) == TypeRef::Str {
+                    if !spec {
+                        self.vc("string index in bounds", e.span, assume, format!("(and (<= 0 {ti}) (< {ti} (ln_Str {ta})))"));
+                    }
+                    return (format!("(select (dat_Str {ta}) {ti})"), TypeRef::Int);
+                }
                 let elem = match self.prog.base(&ty) {
                     TypeRef::Array(e) => *e,
                     _ => TypeRef::Int,
@@ -454,6 +493,28 @@ impl<'a> Gen<'a> {
         let targs: Vec<(String, TypeRef)> = args.iter().map(|a| self.eval(a, env, assume, spec)).collect();
         match name {
             "println" => return ("0".into(), TypeRef::Unit),
+            "len" if self.prog.base(&targs[0].1) == TypeRef::Str => return (format!("(ln_Str {})", targs[0].0), TypeRef::Int),
+            "to_str" => {
+                let t = format!("(str_of_int {})", targs[0].0);
+                let facts = self.type_facts(&TypeRef::Str, &t);
+                assume.extend(facts);
+                assume.push(format!("(and (<= 1 (ln_Str {t})) (<= (ln_Str {t}) 20))"));
+                return (t, TypeRef::Str);
+            }
+            "from_byte" => {
+                let b = &targs[0].0;
+                if !spec {
+                    self.vc("byte in range 0..256", e.span, assume, format!("(and (<= 0 {b}) (<= {b} 255))"));
+                }
+                return (format!("(mk_Str (store ((as const (Array Int Int)) 0) 0 {b}) 1)"), TypeRef::Str);
+            }
+            "substr" => {
+                let (st, lo, hi) = (&targs[0].0, &targs[1].0, &targs[2].0);
+                if !spec {
+                    self.vc("substring bounds", e.span, assume, format!("(and (<= 0 {lo}) (<= {lo} {hi}) (<= {hi} (ln_Str {st})))"));
+                }
+                return (format!("(str_sub {st} {lo} {hi})"), TypeRef::Str);
+            }
             "len" => {
                 let elem = match self.prog.base(&targs[0].1) {
                     TypeRef::Array(e) => *e,
@@ -1007,6 +1068,41 @@ fn render(prog: &Program, v: &Sx, ty: &TypeRef) -> String {
     match prog.base(ty) {
         TypeRef::Int => int_of(&v).map(|n| n.to_string()).unwrap_or_else(|| show(&v)),
         TypeRef::Bool => show(&v),
+        TypeRef::Str => {
+            // (mk_Str <array> len): print as a string literal
+            if let Sx::L(items) = &v {
+                if items.len() == 3 {
+                    let len = int_of(&items[2]).unwrap_or(0);
+                    let as_arr = Sx::L(vec![Sx::A("mk_Arr_int".into()), items[1].clone(), items[2].clone()]);
+                    if (0..=64).contains(&len) {
+                        let shown = render(prog, &as_arr, &TypeRef::Array(Box::new(TypeRef::Int)));
+                        let bytes: Vec<u8> = shown
+                            .trim_matches(|c| c == '[' || c == ']')
+                            .split(", ")
+                            .filter_map(|x| x.parse::<i64>().ok())
+                            .map(|b| b as u8)
+                            .collect();
+                        if bytes.len() as i128 == len {
+                            let mut lit = String::from("\"");
+                            for b in bytes {
+                                match b {
+                                    b'"' => lit.push_str("\\\""),
+                                    b'\\' => lit.push_str("\\\\"),
+                                    b'\n' => lit.push_str("\\n"),
+                                    b'\t' => lit.push_str("\\t"),
+                                    32..=126 => lit.push(b as char),
+                                    _ => lit.push_str(&format!("\\x{b:02x}")),
+                                }
+                            }
+                            lit.push('"');
+                            return lit;
+                        }
+                    }
+                    return format!("<string of length {len}>");
+                }
+            }
+            show(&v)
+        }
         TypeRef::Array(elem) => {
             // (mk_Arr_x <array> len)
             if let Sx::L(items) = &v {
@@ -1080,12 +1176,20 @@ fn show(x: &Sx) -> String {
     }
 }
 
+/// String operations over the `Str` datatype.
+const STR_PRELUDE: &str = "(define-fun str_eq ((a Str) (b Str)) Bool (and (= (ln_Str a) (ln_Str b)) (forall ((i Int)) (=> (and (<= 0 i) (< i (ln_Str a))) (= (select (dat_Str a) i) (select (dat_Str b) i))))))
+(define-fun str_cat ((a Str) (b Str)) Str (mk_Str (lambda ((i Int)) (ite (< i (ln_Str a)) (select (dat_Str a) i) (select (dat_Str b) (- i (ln_Str a))))) (+ (ln_Str a) (ln_Str b))))
+(define-fun str_sub ((s Str) (lo Int) (hi Int)) Str (mk_Str (lambda ((i Int)) (select (dat_Str s) (+ i lo))) (- hi lo)))
+(declare-fun str_of_int (Int) Str)
+";
+
 fn header(prog: &Program, timeout_ms: u64, decls: &[(String, String)]) -> String {
     let mut s = String::new();
     s.push_str("(set-option :produce-models true)\n");
     s.push_str(&format!("(set-option :timeout {timeout_ms})\n"));
     s.push_str(&datatypes(prog));
     s.push_str(PRELUDE);
+    s.push_str(STR_PRELUDE);
     for (n, so) in decls {
         s.push_str(&format!("(declare-const {n} {so})\n"));
     }

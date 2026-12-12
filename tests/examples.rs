@@ -187,3 +187,21 @@ fn std_library_is_proved_and_tested() {
         }
     }
 }
+
+#[test]
+fn strings_example_proves_tests_and_runs() {
+    let (code, out, err) = kei(&["verify", "examples/strings.kei"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = kei(&["run", "examples/strings.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "hello, kei\n6\nhello\ntrue\n42!\n");
+    let (code, out, err) = kei(&["test", "examples/strings.kei", "-n", "300"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn string_bugs_have_string_counterexamples() {
+    let (code, out, _) = kei(&["verify", "tests/sound/string_bounds.kei", "--json"]);
+    assert_eq!(code, 1);
+    assert!(out.contains("string index in bounds") && out.contains(r#"\"\""#), "{out}");
+}

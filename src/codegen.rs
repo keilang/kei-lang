@@ -82,9 +82,45 @@ static inline void *kei_at(kei_arr *a, int64_t i, int line) {
     return a->data + i * a->esz;
 }
 
+/* Str: an immutable byte string, a kei_arr with 1-byte elements. */
+static kei_arr *kei_str_lit(const char *s, int64_t n) {
+    kei_arr *a = kei_arr_alloc(n, 1, 0);
+    memcpy(a->data, s, (size_t)n);
+    return a;
+}
+static kei_arr *kei_str_cat(kei_arr *a, kei_arr *b, int line) {
+    if (a->len > INT64_MAX / 4 - b->len) kei_fail("string length overflow", line);
+    kei_arr *r = kei_arr_alloc(a->len + b->len, 1, line);
+    memcpy(r->data, a->data, (size_t)a->len);
+    memcpy(r->data + a->len, b->data, (size_t)b->len);
+    return r;
+}
+static kei_arr *kei_str_sub(kei_arr *s, int64_t lo, int64_t hi, int line) {
+    if (lo < 0 || lo > hi || hi > s->len) kei_fail("substring out of bounds", line);
+    return kei_str_lit((const char *)s->data + lo, hi - lo);
+}
+static bool kei_str_eq(kei_arr *a, kei_arr *b) {
+    return a->len == b->len && memcmp(a->data, b->data, (size_t)a->len) == 0;
+}
+static kei_arr *kei_str_of_int(int64_t v) {
+    char buf[24];
+    int n = snprintf(buf, sizeof buf, "%lld", (long long)v);
+    return kei_str_lit(buf, n);
+}
+static kei_arr *kei_str_byte(int64_t b, int line) {
+    if (b < 0 || b > 255) kei_fail("byte out of range", line);
+    unsigned char c = (unsigned char)b;
+    return kei_str_lit((const char *)&c, 1);
+}
+static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
+    if (i < 0 || i >= s->len) kei_fail("string index out of bounds", line);
+    return s->data[i];
+}
+static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
+static void kei_println_s(kei_arr *s) { fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); }
+
 static void kei_println_int(int64_t v) { printf("%lld\n", (long long)v); }
 static void kei_println_bool(bool v) { puts(v ? "true" : "false"); }
-static void kei_println_str(const char *s) { puts(s); }
 static void kei_println_arr_int(kei_arr *a) {
     putchar('[');
     for (int64_t i = 0; i < a->len; i++) printf(i ? ", %lld" : "%lld", (long long)((int64_t *)a->data)[i]);
@@ -102,7 +138,7 @@ pub fn cty(prog: &Program, t: &TypeRef) -> String {
         TypeRef::Int => "int64_t".into(),
         TypeRef::Bool => "bool".into(),
         TypeRef::Io => "kei_io".into(),
-        TypeRef::Str => "const char *".into(),
+        TypeRef::Str => "kei_arr *".into(),
         TypeRef::Unit => "void".into(),
         TypeRef::Named(n) => format!("k_{n}"),
         TypeRef::Array(_) => "kei_arr *".into(),
@@ -190,7 +226,7 @@ impl<'a> Cg<'a> {
             return code;
         }
         match self.prog.base(ty) {
-            TypeRef::Array(_) => format!("kei_share({code})"),
+            TypeRef::Array(_) | TypeRef::Str => format!("kei_share({code})"),
             TypeRef::Named(n) => format!("ks_{n}({code})"),
             _ => code,
         }
@@ -221,7 +257,7 @@ impl<'a> Cg<'a> {
         match &e.kind {
             ExprKind::Int(v) => (if *v == i64::MIN { "INT64_MIN".into() } else { format!("INT64_C({v})") }, TypeRef::Int),
             ExprKind::Bool(b) => (b.to_string(), TypeRef::Bool),
-            ExprKind::Str(s) => (c_str(s), TypeRef::Str),
+            ExprKind::Str(s) => (format!("kei_str_lit({}, {})", c_str(s), s.len()), TypeRef::Str),
             ExprKind::Var(n) => match n.as_str() {
                 "result" => ("k_result".into(), self.lookup("result")),
                 "self" => ("k_self".into(), self.lookup("self")),
@@ -239,8 +275,16 @@ impl<'a> Cg<'a> {
                 (c, TypeRef::Int)
             }
             ExprKind::Binary(op, a, b) => {
-                let ta = self.expr(a, spec).0;
+                let (ta, tya) = self.expr(a, spec);
                 let tb = self.expr(b, spec).0;
+                if self.prog.base(&tya) == TypeRef::Str {
+                    match op {
+                        BinOp::Add => return (format!("kei_str_cat({ta}, {tb}, {line})"), TypeRef::Str),
+                        BinOp::Eq => return (format!("kei_str_eq({ta}, {tb})"), TypeRef::Bool),
+                        BinOp::Ne => return (format!("(!kei_str_eq({ta}, {tb}))"), TypeRef::Bool),
+                        _ => {}
+                    }
+                }
                 let checked = !spec && self.mode == Mode::Checked;
                 let c = match op {
                     BinOp::Add if checked => format!("k_add({ta}, {tb}, {line})"),
@@ -308,6 +352,14 @@ impl<'a> Cg<'a> {
             ExprKind::Index(a, i) => {
                 let (ta, ty) = self.expr(a, spec);
                 let ti = self.expr(i, spec).0;
+                if self.prog.base(&ty) == TypeRef::Str {
+                    let c = if self.mode == Mode::Checked {
+                        format!("kei_str_at({ta}, {ti}, {line})")
+                    } else {
+                        format!("((int64_t)({ta})->data[{ti}])")
+                    };
+                    return (c, TypeRef::Int);
+                }
                 let elem = match self.prog.base(&ty) {
                     TypeRef::Array(e) => *e,
                     _ => TypeRef::Int,
@@ -400,15 +452,32 @@ impl<'a> Cg<'a> {
         let line = e.span.line;
         match name {
             "println" => {
+                if let ExprKind::Str(s) = &args[1].kind {
+                    return (format!("puts({})", c_str(s)), TypeRef::Unit);
+                }
                 let (v, t) = self.expr(&args[1], spec);
                 let f = match self.prog.base(&t) {
                     TypeRef::Bool => "kei_println_bool",
-                    TypeRef::Str => "kei_println_str",
+                    TypeRef::Str => "kei_println_s",
                     TypeRef::Array(e) if *e == TypeRef::Bool => "kei_println_arr_bool",
                     TypeRef::Array(_) => "kei_println_arr_int",
                     _ => "kei_println_int",
                 };
                 return (format!("{f}({v})"), TypeRef::Unit);
+            }
+            "to_str" => {
+                let (n, _) = self.expr(&args[0], spec);
+                return (format!("kei_str_of_int({n})"), TypeRef::Str);
+            }
+            "from_byte" => {
+                let (b, _) = self.expr(&args[0], spec);
+                return (format!("kei_str_byte({b}, {line})"), TypeRef::Str);
+            }
+            "substr" => {
+                let (st, _) = self.expr(&args[0], spec);
+                let (lo, _) = self.expr(&args[1], spec);
+                let (hi, _) = self.expr(&args[2], spec);
+                return (format!("kei_str_sub({st}, {lo}, {hi}, {line})"), TypeRef::Str);
             }
             "len" => {
                 let (a, _) = self.expr(&args[0], spec);
@@ -796,7 +865,7 @@ pub fn testable(prog: &Program) -> Vec<&FnDecl> {
 
 /// Generators, printers and shrinkers for every value type.
 fn harness_types(prog: &Program) -> String {
-    let mut types: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool];
+    let mut types: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str];
     types.extend(prog.types.iter().map(|t| TypeRef::Named(t.name.clone())));
     for n in ordered_types(prog) {
         types.push(TypeRef::Named(n));
@@ -831,6 +900,36 @@ static int ks_int_(int64_t v, int k, int64_t *out) {
     return 0;
 }
 static int ks_bool_(bool v, int k, bool *out) { if (v && k == 0) { *out = false; return 1; } return 0; }
+static kei_arr *kg_str_(void) {
+    static const char pool[] = "aZ0 _-+*/=<>(){}[]\"\\\n\tx9";
+    uint64_t c = kr_next() % 10; int64_t n = c == 0 ? 0 : (int64_t)(kr_next() % (c < 8 ? 6 : 24));
+    kei_arr *a = kei_arr_alloc(n, 1, 0);
+    for (int64_t i = 0; i < n; i++) a->data[i] = (kr_next() % 8 == 0) ? (unsigned char)(kr_next() % 256) : (unsigned char)pool[kr_next() % (sizeof pool - 1)];
+    return a;
+}
+static void kp_str_(kei_arr *s) {
+    putchar('"');
+    for (int64_t i = 0; i < s->len; i++) {
+        unsigned char c = s->data[i];
+        if (c == '"' || c == '\\') printf("\\%c", c);
+        else if (c >= 32 && c < 127) putchar(c);
+        else printf("\\u%04x", c);
+    }
+    putchar('"');
+}
+static int ks_str_(kei_arr *s, int k, kei_arr **out) {
+    if (k < s->len) { /* drop byte k */
+        kei_arr *b = kei_arr_alloc(s->len - 1, 1, 0);
+        memcpy(b->data, s->data, (size_t)k); memcpy(b->data + k, s->data + k + 1, (size_t)(s->len - k - 1));
+        *out = b; return 1;
+    }
+    k -= (int)s->len;
+    for (int64_t i = 0; i < s->len; i++) { /* simplify one byte to 'a' */
+        if (s->data[i] == 'a') continue;
+        if (k-- == 0) { kei_arr *b = kei_str_lit((const char *)s->data, s->len); b->data[i] = 'a'; *out = b; return 1; }
+    }
+    return 0;
+}
 "#,
     );
     // aliases: rejection sampling over the base generator

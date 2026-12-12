@@ -211,7 +211,7 @@ impl Parser {
             "Int" => TypeRef::Int,
             "Bool" => TypeRef::Bool,
             "Io" => TypeRef::Io,
-            "String" => TypeRef::Str,
+            "Str" => TypeRef::Str,
             _ => TypeRef::Named(n),
         })
     }

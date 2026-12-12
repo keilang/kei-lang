@@ -1,0 +1,56 @@
+// Strings: immutable byte strings with proved bounds.
+// `s[i]` is the byte at i (an Int), 'a' is a character literal (97).
+
+type Name = Str where 0 < len(self) && len(self) <= 64
+
+struct Token { kind: Int, text: Str }
+
+fn is_digit(c: Int) -> Bool {
+    return '0' <= c && c <= '9'
+}
+
+fn count_digits(s: Str) -> Int
+    ensures 0 <= result && result <= len(s)
+{
+    var i = 0
+    var n = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        invariant 0 <= n && n <= i
+        decreases len(s) - i
+    {
+        if is_digit(s[i]) {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn greet(name: Name) -> Str
+    ensures len(result) == len(name) + 7
+{
+    return "hello, " + name
+}
+
+fn first_word(s: Str) -> Str
+    ensures len(result) <= len(s)
+{
+    var i = 0
+    while i < len(s) && s[i] != ' '
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    return substr(s, 0, i)
+}
+
+fn main(io: Io) {
+    println(io, greet("kei"))
+    println(io, count_digits("a1b22c333"))
+    println(io, first_word("hello world"))
+    println(io, first_word("hello world") == "hello")
+    let toks = [Token { kind: 1, text: "fn" }, Token { kind: 2, text: to_str(42) + from_byte('!') }]
+    println(io, toks[1].text)
+}

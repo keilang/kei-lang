@@ -27,8 +27,8 @@ pub fn check(prog: &Program) -> Vec<Diag> {
     ck.diags
 }
 
-const BUILTIN_TYPES: [&str; 4] = ["Int", "Bool", "Io", "String"];
-const BUILTIN_FNS: [&str; 3] = ["println", "len", "array"];
+const BUILTIN_TYPES: [&str; 4] = ["Int", "Bool", "Io", "Str"];
+const BUILTIN_FNS: [&str; 6] = ["println", "len", "array", "to_str", "from_byte", "substr"];
 
 impl<'a> Ck<'a> {
     fn err(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
@@ -69,8 +69,8 @@ impl<'a> Ck<'a> {
         // --- aliases
         for t in &prog.types {
             let base = prog.base(&t.base);
-            if !matches!(base, TypeRef::Int | TypeRef::Bool) {
-                self.err("K0202", t.span, "refinement types must refine Int, Bool, or another refinement");
+            if !matches!(base, TypeRef::Int | TypeRef::Bool | TypeRef::Str) {
+                self.err("K0202", t.span, "refinement types must refine Int, Bool, Str, or another refinement");
             }
             self.self_ty = Some(base);
             self.scopes.push(HashMap::new());
@@ -124,7 +124,7 @@ impl<'a> Ck<'a> {
     /// Types usable as data: fields, array elements, parameters.
     fn check_value_type(&mut self, t: &TypeRef, span: Span) {
         match t {
-            TypeRef::Io | TypeRef::Str | TypeRef::Unit => self.err("K0202", span, format!("`{}` cannot be stored in data", type_name(t))),
+            TypeRef::Io | TypeRef::Unit => self.err("K0202", span, format!("`{}` cannot be stored in data", type_name(t))),
             TypeRef::Named(n) => {
                 if self.prog.find_type(n).is_none() && self.prog.find_struct(n).is_none() && self.prog.find_enum(n).is_none() {
                     self.err("K0201", span, format!("unknown type `{n}`"));
@@ -426,7 +426,7 @@ impl<'a> Ck<'a> {
                     self.check_value_type(t, s.span);
                 }
                 if let Some(it) = &it {
-                    if matches!(it, TypeRef::Io | TypeRef::Str | TypeRef::Unit) {
+                    if matches!(it, TypeRef::Io | TypeRef::Unit) {
                         self.err("K0209", s.span, format!("cannot bind a value of type {} to a variable", type_name(it)));
                     }
                     if let Some(t) = ty {
@@ -612,6 +612,22 @@ impl<'a> Ck<'a> {
                 }
                 let ta = self.expr(a, mode);
                 let tb = self.expr(b, mode);
+                // `+` on strings is concatenation
+                if *op == BinOp::Add {
+                    if let (Some(x), Some(y)) = (&ta, &tb) {
+                        if self.prog.base(x) == TypeRef::Str || self.prog.base(y) == TypeRef::Str {
+                            for (t, sub) in [(x, a), (y, b)] {
+                                if self.prog.base(t) != TypeRef::Str {
+                                    self.diags.push(
+                                        Diag::error("K0202", sub.span, format!("cannot concatenate Str with {}", type_name(t)))
+                                            .with_hint("convert numbers with `to_str(n)`"),
+                                    );
+                                }
+                            }
+                            return Some(TypeRef::Str);
+                        }
+                    }
+                }
                 let (operand, out) = match op {
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => (Some(TypeRef::Int), TypeRef::Int),
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => (Some(TypeRef::Int), TypeRef::Bool),
@@ -628,10 +644,12 @@ impl<'a> Ck<'a> {
                         }
                     }
                     None => {
-                        if !self.compatible(&ta, &tb) || !matches!(self.prog.base(&ta), TypeRef::Int | TypeRef::Bool) {
+                        if !self.compatible(&ta, &tb) || !matches!(self.prog.base(&ta), TypeRef::Int | TypeRef::Bool | TypeRef::Str) {
                             self.diags.push(
                                 Diag::error("K0202", e.span, format!("cannot compare {} with {}", type_name(&ta), type_name(&tb)))
-                                    .with_hint("`==` works on Int and Bool; compare arrays element-wise with `forall`, enums with `is`"),
+                                    .with_hint(
+                                        "`==` works on Int, Bool and Str; compare arrays element-wise with `forall`, enums with `is`",
+                                    ),
                             );
                         }
                     }
@@ -672,6 +690,7 @@ impl<'a> Ck<'a> {
                 self.expect_ty(i, &TypeRef::Int, mode);
                 match ta.map(|t| self.prog.base(&t)) {
                     Some(TypeRef::Array(elem)) => Some(*elem),
+                    Some(TypeRef::Str) => Some(TypeRef::Int), // the byte at i
                     Some(other) => {
                         self.err("K0202", a.span, format!("cannot index into {}", type_name(&other)));
                         None
@@ -787,11 +806,25 @@ impl<'a> Ck<'a> {
                     return Some(TypeRef::Int);
                 }
                 if let Some(t) = self.expr(&args[0], mode) {
-                    if !matches!(self.prog.base(&t), TypeRef::Array(_)) {
-                        self.err("K0202", args[0].span, format!("len expects an array, found {}", type_name(&t)));
+                    if !matches!(self.prog.base(&t), TypeRef::Array(_) | TypeRef::Str) {
+                        self.err("K0202", args[0].span, format!("len expects an array or a Str, found {}", type_name(&t)));
                     }
                 }
                 return Some(TypeRef::Int);
+            }
+            "to_str" | "from_byte" | "substr" => {
+                let params: &[TypeRef] = match name {
+                    "substr" => &[TypeRef::Str, TypeRef::Int, TypeRef::Int],
+                    _ => &[TypeRef::Int],
+                };
+                if args.len() != params.len() {
+                    self.err("K0204", e.span, format!("`{name}` expects {} argument(s)", params.len()));
+                    return Some(TypeRef::Str);
+                }
+                for (a, p) in args.iter().zip(params) {
+                    self.expect_ty(a, p, mode);
+                }
+                return Some(TypeRef::Str);
             }
             "array" => {
                 if args.len() != 2 {

@@ -1,0 +1,5 @@
+// The last byte of a string needs a non-empty string.
+fn last(s: Str) -> Int {
+    return s[len(s) - 1]
+}
+fn main() {}

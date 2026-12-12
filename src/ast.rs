@@ -223,7 +223,7 @@ impl Program {
     /// Does a value of this type (transitively) contain a reference-counted array?
     pub fn has_rc(&self, t: &TypeRef) -> bool {
         match self.base(t) {
-            TypeRef::Array(_) => true,
+            TypeRef::Array(_) | TypeRef::Str => true,
             TypeRef::Named(n) => {
                 if let Some(s) = self.find_struct(&n) {
                     s.fields.iter().any(|(_, ft)| self.has_rc(ft))
@@ -243,7 +243,7 @@ pub fn type_name(t: &TypeRef) -> String {
         TypeRef::Int => "Int".into(),
         TypeRef::Bool => "Bool".into(),
         TypeRef::Io => "Io".into(),
-        TypeRef::Str => "String".into(),
+        TypeRef::Str => "Str".into(),
         TypeRef::Unit => "()".into(),
         TypeRef::Named(n) => n.clone(),
         TypeRef::Array(e) => format!("[{}]", type_name(e)),
