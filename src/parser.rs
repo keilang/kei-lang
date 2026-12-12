@@ -30,11 +30,15 @@ impl Parser {
         self.toks[self.pos].span
     }
     fn bump(&mut self) -> Token {
-        let t = self.toks[self.pos].clone();
-        if self.pos < self.toks.len() - 1 {
+        let span = self.toks[self.pos].span;
+        let tok = if self.pos < self.toks.len() - 1 {
+            let t = std::mem::replace(&mut self.toks[self.pos].tok, Tok::Eof);
             self.pos += 1;
-        }
-        t
+            t
+        } else {
+            Tok::Eof
+        };
+        Token { tok, span }
     }
     fn eat(&mut self, t: &Tok) -> bool {
         if self.peek() == t {
@@ -53,12 +57,12 @@ impl Parser {
     }
     /// A name that may be qualified by an imported package: `pkg.name`.
     fn qident(&mut self, what: &str) -> PResult<(String, Span)> {
-        let (n, sp) = self.ident(what)?;
-        if self.aliases.contains(&n) && *self.peek() == Tok::Dot {
-            if let Tok::Ident(m) = self.peek_at(1).clone() {
-                self.bump();
-                self.bump();
-                return Ok((format!("{n}.{m}"), sp));
+        let (mut n, sp) = self.ident(what)?;
+        if self.aliases.contains(&n) && *self.peek() == Tok::Dot && matches!(self.peek_at(1), Tok::Ident(_)) {
+            self.bump();
+            if let Tok::Ident(m) = self.bump().tok {
+                n.push('.');
+                n.push_str(&m);
             }
         }
         Ok((n, sp))
@@ -66,34 +70,33 @@ impl Parser {
 
     fn ident(&mut self, what: &str) -> PResult<(String, Span)> {
         let sp = self.span();
-        match self.peek().clone() {
-            Tok::Ident(s) => {
-                self.bump();
-                Ok((s, sp))
+        if matches!(self.peek(), Tok::Ident(_)) {
+            if let Tok::Ident(s) = self.bump().tok {
+                return Ok((s, sp));
             }
-            other => Err(Diag::error("K0110", sp, format!("expected {what}, found {}", describe(&other)))),
         }
+        Err(Diag::error("K0110", sp, format!("expected {what}, found {}", describe(self.peek()))))
     }
 
     pub fn program(&mut self) -> PResult<Program> {
         let mut p = Program::default();
         while *self.peek() == Tok::Import {
             let span = self.bump().span;
-            let alias = match self.peek().clone() {
-                Tok::Ident(a) => {
-                    self.bump();
-                    Some(a)
+            let alias = if matches!(self.peek(), Tok::Ident(_)) {
+                match self.bump().tok {
+                    Tok::Ident(a) => Some(a),
+                    _ => unreachable!(),
                 }
-                _ => None,
+            } else {
+                None
             };
-            let path = match self.peek().clone() {
-                Tok::Str(s) => {
-                    self.bump();
-                    s
+            let path = if matches!(self.peek(), Tok::Str(_)) {
+                match self.bump().tok {
+                    Tok::Str(s) => s,
+                    _ => unreachable!(),
                 }
-                other => {
-                    return Err(Diag::error("K0110", self.span(), format!("expected an import path string, found {}", describe(&other))))
-                }
+            } else {
+                return Err(Diag::error("K0110", self.span(), format!("expected an import path string, found {}", describe(self.peek()))));
             };
             let alias = alias.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).replace('-', "_"));
             self.aliases.push(alias.clone());
@@ -298,7 +301,7 @@ impl Parser {
 
     fn stmt(&mut self) -> PResult<Stmt> {
         let span = self.span();
-        let kind = match self.peek().clone() {
+        let kind = match self.peek() {
             Tok::Let | Tok::Var => {
                 let mutable = self.bump().tok == Tok::Var;
                 let (name, _) = self.ident("variable name")?;
@@ -358,24 +361,33 @@ impl Parser {
                 self.bump();
                 StmtKind::Assert(self.expr()?)
             }
-            Tok::Ident(name) if *self.peek_at(1) == Tok::Assign => {
-                self.bump();
+            Tok::Ident(_) if *self.peek_at(1) == Tok::Assign => {
+                let name = match self.bump().tok {
+                    Tok::Ident(s) => s,
+                    _ => unreachable!(),
+                };
                 self.bump();
                 let value = self.expr()?;
                 StmtKind::Assign { name, value }
             }
-            Tok::Ident(name)
+            Tok::Ident(_)
                 if *self.peek_at(1) == Tok::Dot && matches!(self.peek_at(2), Tok::Ident(_)) && *self.peek_at(3) == Tok::Assign =>
             {
-                self.bump();
+                let name = match self.bump().tok {
+                    Tok::Ident(s) => s,
+                    _ => unreachable!(),
+                };
                 self.bump();
                 let (field, _) = self.ident("field")?;
                 self.bump();
                 let value = self.expr()?;
                 StmtKind::AssignField { name, field, value }
             }
-            Tok::Ident(name) if *self.peek_at(1) == Tok::LBracket && self.index_assign_ahead() => {
-                self.bump();
+            Tok::Ident(_) if *self.peek_at(1) == Tok::LBracket && self.index_assign_ahead() => {
+                let name = match self.bump().tok {
+                    Tok::Ident(s) => s,
+                    _ => unreachable!(),
+                };
                 self.bump();
                 let index = self.expr()?;
                 self.expect(Tok::RBracket, "`]`")?;
@@ -646,8 +658,9 @@ impl Parser {
 
     fn primary(&mut self) -> PResult<Expr> {
         let span = self.span();
-        let kind = match self.peek().clone() {
+        let kind = match self.peek() {
             Tok::Int(v) => {
+                let v = *v;
                 self.bump();
                 if v == i64::MIN {
                     return Err(Diag::error("K0102", span, "integer literal does not fit in Int (64-bit)"));
@@ -662,8 +675,11 @@ impl Parser {
                 self.bump();
                 ExprKind::Bool(false)
             }
-            Tok::Str(s) => {
-                self.bump();
+            Tok::Str(_) => {
+                let s = match self.bump().tok {
+                    Tok::Str(s) => s,
+                    _ => unreachable!(),
+                };
                 ExprKind::Str(s)
             }
             Tok::LParen => {
@@ -716,7 +732,7 @@ impl Parser {
             }
             Tok::Ident(_) => {
                 let (name, _) = self.qident("name")?;
-                let last = name.rsplit('.').next().unwrap_or(&name).to_string();
+                let starts_upper = name.rsplit('.').next().unwrap_or(&name).as_bytes().first().is_some_and(u8::is_ascii_uppercase);
                 if *self.peek() == Tok::LParen {
                     self.bump();
                     let mut args = Vec::new();
@@ -737,7 +753,7 @@ impl Parser {
                     self.expect(Tok::RParen, "`)`")?;
                     ExprKind::Call(name, args)
                 } else if *self.peek() == Tok::LBrace
-                    && last.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false)
+                    && starts_upper
                     && (matches!(self.peek_at(1), Tok::RBrace)
                         || (matches!(self.peek_at(1), Tok::Ident(_)) && *self.peek_at(2) == Tok::Colon))
                 {
@@ -758,7 +774,7 @@ impl Parser {
                     ExprKind::Var(name)
                 }
             }
-            other => return Err(Diag::error("K0110", span, format!("expected an expression, found {}", describe(&other)))),
+            other => return Err(Diag::error("K0110", span, format!("expected an expression, found {}", describe(other)))),
         };
         Ok(Expr { kind, span })
     }
