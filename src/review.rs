@@ -1,0 +1,478 @@
+//! `kei review`: what a human has to read in a change, and what the machine
+//! has already checked (roadmap X8, ADR 0011).
+//!
+//! The certificates of the changed packages are computed on the working tree
+//! and on the merge base with `--base`, and every difference is sorted into
+//! two groups:
+//!
+//! - **read these**: changed or new contracts of the package interface,
+//!   changed definitions (`spec fn` and expression functions) that give those
+//!   contracts their meaning, removed interface functions, lowered assurance,
+//!   new escapes and trusted externs, and changed code that is not proved;
+//! - **machine-checked**: implementation changes under an unchanged contract
+//!   that are proved, and changes to private helpers whose callers are proved.
+//!
+//! The interface of a package is its `pub` functions, or every function when
+//! nothing is `pub` (a program's contracts are its specification).
+
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const USAGE: &str = "usage: kei review [--base REF] [--markdown | --json] [PATH...]
+  compares the certificates of the changed packages (or of PATH...) with the merge base
+  of REF (default origin/main, else main) and lists what a human has to read";
+
+struct Opts {
+    base: Option<String>,
+    markdown: bool,
+    json: bool,
+    paths: Vec<String>,
+}
+
+pub fn cmd(args: &[String]) -> i32 {
+    let mut o = Opts { base: None, markdown: false, json: false, paths: vec![] };
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--base" => {
+                i += 1;
+                match args.get(i) {
+                    Some(b) => o.base = Some(b.clone()),
+                    None => {
+                        eprintln!("{USAGE}");
+                        return 2;
+                    }
+                }
+            }
+            "--markdown" => o.markdown = true,
+            "--json" => o.json = true,
+            "-h" | "--help" => {
+                eprintln!("{USAGE}");
+                return 0;
+            }
+            a if a.starts_with('-') => {
+                eprintln!("unknown flag {a}\n\n{USAGE}");
+                return 2;
+            }
+            a => o.paths.push(a.trim_end_matches('/').to_string()),
+        }
+        i += 1;
+    }
+    match run(&o) {
+        Ok(r) => {
+            if o.json {
+                println!("{}", serde_json::to_string_pretty(&r.to_json()).unwrap());
+            } else if o.markdown {
+                print!("{}", r.markdown());
+            } else {
+                eprint!("{}", r.text());
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            1
+        }
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git").args(args).current_dir(dir).output().map_err(|e| format!("cannot run git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Removes the temporary worktree of the base even when the review fails.
+struct Worktree {
+    repo: PathBuf,
+    dir: PathBuf,
+}
+
+impl Drop for Worktree {
+    fn drop(&mut self) {
+        let d = self.dir.display().to_string();
+        let _ = git(&self.repo, &["worktree", "remove", "--force", &d]);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn run(o: &Opts) -> Result<Review, String> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let root = PathBuf::from(git(&cwd, &["rev-parse", "--show-toplevel"])?.trim());
+    if std::fs::canonicalize(&root).ok() != std::fs::canonicalize(&cwd).ok() {
+        return Err(format!("run kei review from the top of the repository ({})", root.display()));
+    }
+    let base_ref = match &o.base {
+        Some(b) => b.clone(),
+        None if git(&root, &["rev-parse", "--verify", "--quiet", "origin/main"]).is_ok() => "origin/main".into(),
+        None => "main".into(),
+    };
+    let base = git(&root, &["merge-base", "HEAD", &base_ref])?.trim().to_string();
+    let pkgs = if o.paths.is_empty() { changed_packages(&root, &base)? } else { o.paths.clone() };
+    let tmp = std::env::temp_dir().join(format!("kei-review-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    git(&root, &["worktree", "add", "--detach", "--quiet", &tmp.display().to_string(), &base])?;
+    let wt = Worktree { repo: root.clone(), dir: tmp };
+    let mut r = Review { base_ref, base: base.chars().take(12).collect(), packages: pkgs.clone(), read: vec![], checked: vec![] };
+    for p in &pkgs {
+        let new = cert(&root, p);
+        let old = if wt.dir.join(p).exists() { cert(&wt.dir, p) } else { None };
+        compare(p, old.as_ref(), new.as_ref(), &mut r);
+    }
+    Ok(r)
+}
+
+/// Packages that contain a `.kei` file changed since `base` (committed,
+/// staged, unstaged or untracked). A directory of separate programs (more
+/// than one `fn main`) is reviewed file by file.
+fn changed_packages(root: &Path, base: &str) -> Result<Vec<String>, String> {
+    let mut files: BTreeSet<String> = BTreeSet::new();
+    for l in git(root, &["diff", "--name-only", base])?.lines() {
+        files.insert(l.to_string());
+    }
+    for l in git(root, &["ls-files", "--others", "--exclude-standard"])?.lines() {
+        files.insert(l.to_string());
+    }
+    let mut pkgs = BTreeSet::new();
+    for f in files.iter().filter(|f| f.ends_with(".kei")) {
+        let dir = Path::new(f).parent().map(|d| d.to_path_buf()).unwrap_or_default();
+        let mains = std::fs::read_dir(root.join(&dir))
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.path().extension().is_some_and(|x| x == "kei"))
+                    .filter(|e| std::fs::read_to_string(e.path()).unwrap_or_default().contains("fn main("))
+                    .count()
+            })
+            .unwrap_or(0);
+        let d = dir.display().to_string();
+        pkgs.insert(if mains > 1 || d.is_empty() { f.clone() } else { d });
+    }
+    Ok(pkgs.into_iter().collect())
+}
+
+/// The certificate of `pkg` as seen from `dir`, or None when it does not
+/// load (missing, syntax or type errors).
+fn cert(dir: &Path, pkg: &str) -> Option<Value> {
+    let exe = std::env::current_exe().ok()?;
+    let out = Command::new(exe).args(["cert", pkg]).current_dir(dir).output().ok()?;
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+struct Item {
+    kind: &'static str,
+    title: String,
+    pkg: String,
+    name: String,
+    level: String,
+    /// lines prefixed with ' ', '-' or '+'
+    diff: Vec<String>,
+    note: String,
+}
+
+struct Review {
+    base_ref: String,
+    base: String,
+    packages: Vec<String>,
+    read: Vec<Item>,
+    checked: Vec<Item>,
+}
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+fn level_rank(l: &str) -> u8 {
+    match l {
+        "proved+tested" => 4,
+        "proved" => 3,
+        "tested" => 2,
+        "unverified" => 1,
+        _ => 0,
+    }
+}
+
+fn proved(l: &str) -> bool {
+    level_rank(l) >= 3
+}
+
+/// Line diff of two short texts (longest common subsequence).
+fn line_diff(a: &[String], b: &[String]) -> Vec<String> {
+    let (n, m) = (a.len(), b.len());
+    let mut t = vec![vec![0usize; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            t[i][j] = if a[i] == b[j] { t[i + 1][j + 1] + 1 } else { t[i + 1][j].max(t[i][j + 1]) };
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, vec![]);
+    while i < n || j < m {
+        if i < n && j < m && a[i] == b[j] {
+            out.push(format!(" {}", a[i]));
+            i += 1;
+            j += 1;
+        } else if j < m && (i == n || t[i][j + 1] >= t[i + 1][j]) {
+            out.push(format!("+{}", b[j]));
+            j += 1;
+        } else {
+            out.push(format!("-{}", a[i]));
+            i += 1;
+        }
+    }
+    out
+}
+
+fn plus(lines: &[String]) -> Vec<String> {
+    lines.iter().map(|l| format!("+{l}")).collect()
+}
+
+fn minus(lines: &[String]) -> Vec<String> {
+    lines.iter().map(|l| format!("-{l}")).collect()
+}
+
+fn index(c: Option<&Value>, key: &str) -> BTreeMap<String, Value> {
+    c.and_then(|c| c[key].as_array())
+        .map(|a| a.iter().map(|f| (f["name"].as_str().unwrap_or("").to_string(), f.clone())).collect())
+        .unwrap_or_default()
+}
+
+fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) {
+    let item = |kind, title: &str, name: &str, level: &str, diff: Vec<String>, note: String| Item {
+        kind,
+        title: title.to_string(),
+        pkg: pkg.to_string(),
+        name: name.to_string(),
+        level: level.to_string(),
+        diff,
+        note,
+    };
+    let Some(new) = new else {
+        if old.is_some() {
+            r.read.push(item(
+                "package_broken",
+                "Package no longer loads",
+                "",
+                "",
+                vec![],
+                format!("`kei cert {pkg}` produced no certificate; run `kei check {pkg}`"),
+            ));
+        }
+        return;
+    };
+    let (ofns, nfns) = (index(old, "functions"), index(Some(new), "functions"));
+    let (odefs, ndefs) = (index(old, "definitions"), index(Some(new), "definitions"));
+    let any_pub = nfns.values().chain(ofns.values()).chain(ndefs.values()).chain(odefs.values()).any(|f| f["public"] == true);
+    let interface = |f: &Value| !any_pub || f["public"] == true;
+    // definitions whose meaning changed
+    let changed_defs: BTreeSet<String> = ndefs
+        .iter()
+        .filter(|(n, d)| odefs.get(*n).is_some_and(|o| o["hash"] != d["hash"]))
+        .map(|(n, _)| n.clone())
+        .chain(odefs.keys().filter(|n| !ndefs.contains_key(*n)).cloned())
+        .collect();
+    // which interface contracts rely on each definition
+    let mut users: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (n, f) in nfns.iter().chain(ofns.iter()) {
+        if interface(f) {
+            for u in strs(&f["contract"]["uses"]) {
+                let v = users.entry(u).or_default();
+                if !v.contains(n) {
+                    v.push(n.clone());
+                }
+            }
+        }
+    }
+    for (n, d) in &ndefs {
+        let text = strs(&d["text"]);
+        match odefs.get(n) {
+            Some(o) if o["hash"] != d["hash"] => {
+                let used = users.get(n).cloned().unwrap_or_default();
+                let diff = line_diff(&strs(&o["text"]), &text);
+                if interface(d) && any_pub || !used.is_empty() {
+                    let note = if used.is_empty() {
+                        "public definition".to_string()
+                    } else {
+                        format!("gives meaning to the contract of {}", used.iter().map(|u| format!("`{u}`")).collect::<Vec<_>>().join(", "))
+                    };
+                    r.read.push(item("definition_changed", "Definition changed", n, "", diff, note));
+                } else {
+                    r.checked.push(item("definition_changed", "helper definition changed (no interface contract uses it)", n, "", diff, String::new()));
+                }
+            }
+            None if interface(d) && any_pub => r.read.push(item("definition_added", "New public definition", n, "", plus(&text), String::new())),
+            _ => {}
+        }
+    }
+    for (n, o) in &odefs {
+        if !ndefs.contains_key(n) && interface(o) && any_pub {
+            r.read.push(item("definition_removed", "Public definition removed", n, "", minus(&strs(&o["text"])), String::new()));
+        }
+    }
+    for (n, f) in &nfns {
+        let level = f["level"].as_str().unwrap_or("").to_string();
+        let text = strs(&f["contract"]["text"]);
+        let Some(o) = ofns.get(n) else {
+            if interface(f) {
+                r.read.push(item("added", "New function: read its contract", n, &level, plus(&text), String::new()));
+            } else if proved(&level) {
+                r.checked.push(item("added", "new helper, proved", n, &level, vec![], String::new()));
+            } else {
+                r.read.push(item("not_proved", "New helper is not proved", n, &level, plus(&text), String::new()));
+            }
+            continue;
+        };
+        let olevel = o["level"].as_str().unwrap_or("");
+        let contract_changed = o["contract"]["hash"] != f["contract"]["hash"];
+        let body_changed = o["body_hash"] != f["body_hash"];
+        let defs: Vec<String> = strs(&f["contract"]["uses"]).into_iter().filter(|u| changed_defs.contains(u)).collect();
+        if level_rank(&level) < level_rank(olevel) {
+            r.read.push(item("level_lowered", &format!("Assurance lowered: {olevel} -> {level}"), n, &level, vec![], String::new()));
+        }
+        if contract_changed {
+            let diff = line_diff(&strs(&o["contract"]["text"]), &text);
+            if interface(f) {
+                r.read.push(item("contract_changed", "Contract changed", n, &level, diff, String::new()));
+            } else if proved(&level) {
+                r.checked.push(item("contract_changed", "helper contract changed, callers re-proved", n, &level, diff, String::new()));
+            } else {
+                r.read.push(item("contract_changed", "Helper contract changed and the helper is not proved", n, &level, diff, String::new()));
+            }
+        } else if !defs.is_empty() && interface(f) {
+            let note = format!("same text, but {} changed", defs.iter().map(|d| format!("`{d}`")).collect::<Vec<_>>().join(", "));
+            r.read.push(item("meaning_changed", "Contract means something else", n, &level, text.iter().map(|l| format!(" {l}")).collect(), note));
+        }
+        if body_changed && !contract_changed {
+            if proved(&level) {
+                r.checked.push(item("body_changed", "implementation changed, contract unchanged", n, &level, vec![], String::new()));
+            } else {
+                r.read.push(item("not_proved", "Implementation changed and is not proved", n, &level, vec![], String::new()));
+            }
+        }
+    }
+    for (n, o) in &ofns {
+        if !nfns.contains_key(n) {
+            let level = o["level"].as_str().unwrap_or("");
+            if interface(o) {
+                r.read.push(item("removed", "Function removed", n, level, minus(&strs(&o["contract"]["text"])), String::new()));
+            } else {
+                r.checked.push(item("removed", "helper removed (callers re-proved)", n, level, vec![], String::new()));
+            }
+        }
+    }
+    let list = |c: Option<&Value>, key: &str, f: &dyn Fn(&Value) -> String| -> BTreeSet<String> {
+        c.and_then(|c| c[key].as_array()).map(|a| a.iter().map(f).collect()).unwrap_or_default()
+    };
+    let esc = |e: &Value| format!("{} {}", e["kind"].as_str().unwrap_or(""), e["name"].as_str().unwrap_or(""));
+    let ext = |e: &Value| e.as_str().unwrap_or("").to_string();
+    let oesc = list(old, "escapes", &esc);
+    for e in list(Some(new), "escapes", &esc).difference(&oesc) {
+        r.read.push(item("escape_added", "New escape hatch", e, "", vec![], "lowers the guarantee: check that it is needed".into()));
+    }
+    let oext = list(old, "trusted_externs", &ext);
+    for e in list(Some(new), "trusted_externs", &ext).difference(&oext) {
+        r.read.push(item("extern_added", "New trusted extern", e, "", vec![], "its contract is trusted, not proved".into()));
+    }
+}
+
+impl Review {
+    fn to_json(&self) -> Value {
+        let it = |v: &[Item]| -> Vec<Value> {
+            v.iter()
+                .map(|i| {
+                    json!({"kind": i.kind, "title": i.title, "package": i.pkg, "name": i.name, "level": i.level,
+                           "diff": i.diff, "note": i.note})
+                })
+                .collect()
+        };
+        json!({"base_ref": self.base_ref, "base": self.base, "packages": self.packages,
+               "read": it(&self.read), "machine_checked": it(&self.checked)})
+    }
+
+    fn summary(&self) -> String {
+        let n = self.read.len();
+        let head = match n {
+            0 => "Nothing needs a human".to_string(),
+            1 => "1 item needs a human".to_string(),
+            _ => format!("{n} items need a human"),
+        };
+        format!(
+            "{head}; {} change{} machine-checked (base {} at {}, {} package{})",
+            self.checked.len(),
+            if self.checked.len() == 1 { " is" } else { "s are" },
+            self.base_ref,
+            self.base,
+            self.packages.len(),
+            if self.packages.len() == 1 { "" } else { "s" }
+        )
+    }
+
+    fn markdown(&self) -> String {
+        let mut o = format!("## kei review\n\n**{}.**\n\n", self.summary());
+        if !self.read.is_empty() {
+            o.push_str("### Read these\n\n");
+            for (k, i) in self.read.iter().enumerate() {
+                let what = if i.name.is_empty() { format!("`{}`", i.pkg) } else { format!("`{}` in `{}`", i.name, i.pkg) };
+                let level = if i.level.is_empty() { String::new() } else { format!(" ({})", i.level) };
+                o.push_str(&format!("{}. **{}**: {what}{level}\n", k + 1, i.title));
+                if !i.note.is_empty() {
+                    o.push_str(&format!("   {}\n", i.note));
+                }
+                if !i.diff.is_empty() {
+                    o.push_str("   ```diff\n");
+                    for l in &i.diff {
+                        o.push_str(&format!("   {l}\n"));
+                    }
+                    o.push_str("   ```\n");
+                }
+            }
+            o.push('\n');
+        }
+        if !self.checked.is_empty() {
+            o.push_str("### Machine-checked: no need to read\n\n| Function | Change | Level |\n|---|---|---|\n");
+            for i in &self.checked {
+                o.push_str(&format!("| `{}` (`{}`) | {} | {} |\n", i.name, i.pkg, i.title, if i.level.is_empty() { "-" } else { &i.level }));
+            }
+            o.push('\n');
+        }
+        o
+    }
+
+    fn text(&self) -> String {
+        let mut o = format!("{}\n", self.summary());
+        if !self.read.is_empty() {
+            o.push_str("\nread these:\n");
+            for i in &self.read {
+                let level = if i.level.is_empty() { String::new() } else { format!(" [{}]", i.level) };
+                o.push_str(&format!("  {}: {} ({}){level}\n", i.title, i.name, i.pkg));
+                if !i.note.is_empty() {
+                    o.push_str(&format!("    {}\n", i.note));
+                }
+                for l in &i.diff {
+                    o.push_str(&format!("    {l}\n"));
+                }
+            }
+        }
+        if !self.checked.is_empty() {
+            o.push_str("\nmachine-checked (no need to read):\n");
+            for i in &self.checked {
+                o.push_str(&format!("  {} ({}): {} [{}]\n", i.name, i.pkg, i.title, i.level));
+            }
+        }
+        o
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_diff_keeps_common_lines() {
+        let a: Vec<String> = ["fn f(x: Int) -> Int", "    requires x > 0", "    ensures result > x"].iter().map(|s| s.to_string()).collect();
+        let b: Vec<String> = ["fn f(x: Int) -> Int", "    ensures result >= x"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(line_diff(&a, &b), vec![" fn f(x: Int) -> Int", "-    requires x > 0", "-    ensures result > x", "+    ensures result >= x"]);
+    }
+}

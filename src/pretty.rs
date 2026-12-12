@@ -1,0 +1,203 @@
+//! Kei-syntax printing of contracts, for `kei cert` and `kei review`.
+//!
+//! The output depends only on the syntax tree, not on source layout, so a
+//! reformatted contract prints the same and only real changes show up in a
+//! review. Parentheses are added only where precedence needs them.
+
+use crate::ast::{BinOp, Expr, ExprKind, FnDecl, FnKind, Pattern, Quant, TypeRef, UnOp};
+
+/// The type as written in Kei.
+pub fn ty(t: &TypeRef) -> String {
+    match t {
+        TypeRef::Int => "Int".into(),
+        TypeRef::Bool => "Bool".into(),
+        TypeRef::Io => "Io".into(),
+        TypeRef::Str => "Str".into(),
+        TypeRef::Unit => "()".into(),
+        TypeRef::Named(n) => short(n),
+        TypeRef::Array(e) => format!("[{}]", ty(e)),
+    }
+}
+
+/// Drop the package path of a qualified name: `github.com/x/y/lex.lex` -> `lex.lex`.
+fn short(n: &str) -> String {
+    let mut out = String::new();
+    // the name may contain type arguments, which may be qualified too
+    let mut word = String::new();
+    let flush = |w: &mut String, out: &mut String| {
+        out.push_str(w.rsplit('/').next().unwrap_or(w));
+        w.clear();
+    };
+    for c in n.chars() {
+        if matches!(c, '<' | '>' | ',' | '[' | ']' | ' ') {
+            flush(&mut word, &mut out);
+            out.push(c);
+        } else {
+            word.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
+/// The name a pattern binder had before the front end boxed it (`l__box0` -> `l`).
+fn unbox(n: &str) -> &str {
+    match n.rfind("__box") {
+        Some(i) if i > 0 && n[i + 5..].bytes().all(|b| b.is_ascii_digit()) && n.len() > i + 5 => &n[..i],
+        _ => n,
+    }
+}
+
+fn prec(op: BinOp) -> u8 {
+    match op {
+        BinOp::Implies => 1,
+        BinOp::Or => 2,
+        BinOp::And => 3,
+        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => 4,
+        BinOp::Add | BinOp::Sub => 5,
+        BinOp::Mul | BinOp::Div | BinOp::Mod => 6,
+    }
+}
+
+fn op_text(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "+",
+        BinOp::Sub => "-",
+        BinOp::Mul => "*",
+        BinOp::Div => "/",
+        BinOp::Mod => "%",
+        BinOp::Lt => "<",
+        BinOp::Le => "<=",
+        BinOp::Gt => ">",
+        BinOp::Ge => ">=",
+        BinOp::Eq => "==",
+        BinOp::Ne => "!=",
+        BinOp::And => "&&",
+        BinOp::Or => "||",
+        BinOp::Implies => "==>",
+    }
+}
+
+/// The expression as Kei source.
+pub fn expr(e: &Expr) -> String {
+    at(e, 0)
+}
+
+// `p` is the precedence the context needs: wrap in parentheses when the
+// expression binds more loosely.
+fn at(e: &Expr, p: u8) -> String {
+    let (s, mine) = match &e.kind {
+        ExprKind::Int(v) => (v.to_string(), 9),
+        ExprKind::Bool(b) => (b.to_string(), 9),
+        ExprKind::Str(s) => (format!("{s:?}"), 9),
+        ExprKind::Var(n) => (short(unbox(n)), 9),
+        ExprKind::Unary(UnOp::Neg, x) => (format!("-{}", at(x, 8)), 8),
+        ExprKind::Unary(UnOp::Not, x) => (format!("!{}", at(x, 8)), 8),
+        ExprKind::Binary(op, x, y) => {
+            let q = prec(*op);
+            // left-associative, except `==>` which is right-associative;
+            // comparisons do not chain, so both sides need a tighter operand
+            let (l, r) = match op {
+                BinOp::Implies => (q + 1, q),
+                _ if q == 4 => (q + 1, q + 1),
+                _ => (q, q + 1),
+            };
+            (format!("{} {} {}", at(x, l), op_text(*op), at(y, r)), q)
+        }
+        ExprKind::Call(n, args) => (format!("{}({})", short(n), list(args)), 9),
+        ExprKind::Quant(q, v, lo, hi, body) => {
+            let k = if *q == Quant::Forall { "forall" } else { "exists" };
+            (format!("{k} {v} in {}..{}: {}", at(lo, 5), at(hi, 5), at(body, 0)), 0)
+        }
+        ExprKind::ArrayLit(xs) => (format!("[{}]", list(xs)), 9),
+        // a recursive payload read through its box (ADR 0010) prints as written
+        ExprKind::Index(x, i) if matches!((&x.kind, &i.kind), (ExprKind::Var(n), ExprKind::Int(0)) if unbox(n) != n) => (at(x, 9), 9),
+        ExprKind::Index(x, i) => (format!("{}[{}]", at(x, 9), expr(i)), 9),
+        ExprKind::Inout(n) => (format!("&{n}"), 9),
+        ExprKind::Field(x, f) => (format!("{}.{f}", at(x, 9)), 9),
+        ExprKind::StructLit(n, fs) => {
+            let fs: Vec<String> = fs.iter().map(|(f, x)| format!("{f}: {}", expr(x))).collect();
+            (format!("{} {{ {} }}", short(n), fs.join(", ")), 9)
+        }
+        ExprKind::Is(x, v) => (format!("{} is {}", at(x, 5), short(v)), 4),
+        ExprKind::Match(s, arms) => {
+            let arms: Vec<String> = arms
+                .iter()
+                .map(|(pat, x)| {
+                    let pat = match pat {
+                        Pattern::Wildcard => "_".to_string(),
+                        Pattern::Variant { name, binds } if binds.is_empty() => short(name),
+                        Pattern::Variant { name, binds } => format!("{}({})", short(name), binds.iter().map(|b| unbox(b)).collect::<Vec<_>>().join(", ")),
+                    };
+                    format!("{pat} => {}", expr(x))
+                })
+                .collect();
+            (format!("match {} {{ {} }}", expr(s), arms.join(", ")), 9)
+        }
+    };
+    if mine < p {
+        format!("({s})")
+    } else {
+        s
+    }
+}
+
+fn list(xs: &[Expr]) -> String {
+    xs.iter().map(expr).collect::<Vec<_>>().join(", ")
+}
+
+/// What callers rely on, one clause per line: the signature, then
+/// `requires`, `ensures` and `decreases`.
+pub fn contract(f: &FnDecl) -> Vec<String> {
+    let kind = match f.kind {
+        FnKind::Spec => "spec fn",
+        FnKind::Property => "property",
+        FnKind::Extern => "extern fn",
+        FnKind::Function => "fn",
+    };
+    let params: Vec<String> =
+        f.params.iter().map(|p| format!("{}{}: {}", if p.inout { "inout " } else { "" }, p.name, ty(&p.ty))).collect();
+    let mut sig = format!("{}{kind} {}({})", if f.public { "pub " } else { "" }, short(&f.name), params.join(", "));
+    if f.ret != TypeRef::Unit {
+        sig.push_str(&format!(" -> {}", ty(&f.ret)));
+    }
+    let mut out = vec![sig];
+    out.extend(f.requires.iter().map(|e| format!("    requires {}", expr(e))));
+    out.extend(f.ensures.iter().map(|e| format!("    ensures {}", expr(e))));
+    if let Some(d) = &f.decreases {
+        out.push(format!("    decreases {}", expr(d)));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diag::Span;
+
+    fn e(kind: ExprKind) -> Expr {
+        Expr { kind, span: Span::default() }
+    }
+    fn b(op: BinOp, x: Expr, y: Expr) -> Expr {
+        e(ExprKind::Binary(op, Box::new(x), Box::new(y)))
+    }
+    fn v(n: &str) -> Expr {
+        e(ExprKind::Var(n.into()))
+    }
+
+    #[test]
+    fn parentheses_only_where_needed() {
+        let sum = b(BinOp::Add, v("a"), v("b"));
+        assert_eq!(expr(&b(BinOp::Mul, sum.clone(), v("c"))), "(a + b) * c");
+        assert_eq!(expr(&b(BinOp::Add, v("c"), b(BinOp::Mul, v("a"), v("b")))), "c + a * b");
+        assert_eq!(expr(&b(BinOp::Sub, v("a"), sum.clone())), "a - (a + b)");
+        assert_eq!(expr(&b(BinOp::Sub, sum, v("c"))), "a + b - c");
+        let lt = b(BinOp::Lt, v("i"), v("n"));
+        assert_eq!(expr(&b(BinOp::And, lt.clone(), lt.clone())), "i < n && i < n");
+        assert_eq!(expr(&b(BinOp::Implies, b(BinOp::Implies, v("p"), v("q")), v("r"))), "(p ==> q) ==> r");
+        assert_eq!(expr(&b(BinOp::Implies, v("p"), b(BinOp::Implies, v("q"), v("r")))), "p ==> q ==> r");
+        assert_eq!(expr(&e(ExprKind::Unary(UnOp::Not, lt))), "!(i < n)");
+        assert_eq!(short("github.com/a/b/lex.Tok"), "lex.Tok");
+        assert_eq!(short("Option<github.com/a/b/lex.Tok>"), "Option<lex.Tok>");
+    }
+}

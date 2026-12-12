@@ -169,6 +169,13 @@ fn public(p: bool) -> &'static str {
     }
 }
 
+/// A function body in the dump format (with source positions).
+pub fn body(stmts: &[Stmt]) -> String {
+    let mut o = String::new();
+    block(stmts, 0, &mut o);
+    o
+}
+
 pub fn program(p: &Program) -> String {
     let mut o = String::new();
     for i in &p.imports {
