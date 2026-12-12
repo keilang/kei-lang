@@ -135,6 +135,12 @@ fn main(io: Io) {
 }
 ```
 
+```console
+$ kei get github.com/alice/mathx     # record the latest semver tag in kei.mod, pin its SHA-256 in kei.sum
+$ kei mod tidy                       # add missing and drop unused requirements from the imports
+$ kei run
+```
+
 Only `pub` declarations are exported, and the contracts of dependencies are proved too. Builds never touch the network, and a dependency whose content does not match `kei.sum` is refused.
 See [Packages and modules](docs/04-packages.md) (Japanese).
 
@@ -175,7 +181,52 @@ fn binary_search(xs: [Int], key: Int) -> Found
 }
 ```
 
-More in [`examples/`](examples) and the [language reference](docs/03-language.md) (Japanese).
+```kei
+type Percent = Int where 0 <= self && self <= 100
+
+fn triangle(n: Int) -> Int
+    requires 0 <= n && n <= 1000000
+    ensures  result == n * (n - 1) / 2
+{
+    var i = 0
+    var s = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant s == i * (i - 1) / 2
+        decreases n - i
+    {
+        s = s + i
+        i = i + 1
+    }
+    return s
+}
+
+property abs_idempotent(x: Int)
+    requires x != -9223372036854775808
+{
+    assert abs(abs(x)) == abs(x)
+}
+
+fn main(io: Io) {
+    println(io, triangle(100))
+}
+```
+
+More examples are in [`examples/`](examples) (`search.kei` binary search, `ledger.kei` structs and enums, `bank.kei` nested updates, `recursion.kei` recursion and termination, `modules/` package layout).
+See the [language reference](docs/03-language.md) (Japanese) for details.
+
+## Self-hosting
+
+[`compiler/`](compiler) holds a Kei compiler written in Kei: lexer, parser, package loader and C backend. Every function in it is proved by `kei verify`, and `cargo test` checks that each piece produces exactly the same output as the Rust implementation. The compiler driver `keic` is built by the Rust compiler and then rebuilds itself; stage 1 and stage 2 generate byte-identical C.
+
+```console
+$ kei build compiler/keic -o keic0           # Rust compiler builds keic (fully verified)
+$ ./keic0 --trusted -o keic1 compiler/keic   # keic builds itself
+$ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c and keic2.c are identical
+$ ./keic2 -o hello examples/hello.kei && ./hello
+```
+
+Type checking and SMT verification are still done by the Rust compiler. Porting the type checker is next.
 
 ## Current limitations
 
@@ -205,6 +256,26 @@ The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server, Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
+
+## Development
+
+```bash
+cargo test --release      # proofs, PBT, builds, error codes, and the self-hosted compiler against the Rust one
+KEI_DUMP_SMT=1 kei verify examples/verified.kei   # show the generated SMT scripts
+KEI_TRACE=1 kei verify compiler/gen               # proof time per function
+```
+
+```
+src/
+  lexer.rs  parser.rs  ast.rs   front end
+  loader.rs  modsys.rs          packages and imports, kei.mod / kei.sum / MVS / git fetching
+  typeck.rs                     type checking and capability rules
+  verify.rs                     verification conditions, Z3, seeds for PBT
+  codegen.rs                    C generation and the PBT harness
+  main.rs                       CLI
+std/                            bundled standard library (Kei, fully proved)
+compiler/                       the Kei compiler written in Kei (fully proved)
+```
 
 ## Contributing
 

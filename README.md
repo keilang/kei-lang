@@ -215,6 +215,19 @@ fn main(io: Io) {
 例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`modules/` パッケージ構成）。
 詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
 
+## セルフホスト
+
+[`compiler/`](compiler) には Kei で書いた Kei のコンパイラ（字句解析・構文解析・パッケージローダ・C 生成）があります。全関数が `kei verify` で証明済みで、どの部品も Rust 実装とまったく同じ出力を出すことを `cargo test` で確認しています。コンパイラドライバ `keic` は Rust 版でビルドしたあと自分自身をビルドでき、1 段目と 2 段目の C は完全に一致します。
+
+```console
+$ kei build compiler/keic -o keic0           # Rust 版が keic をビルド（全証明済み）
+$ ./keic0 --trusted -o keic1 compiler/keic   # keic が自分自身をビルド
+$ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c と keic2.c は同一
+$ ./keic2 -o hello examples/hello.kei && ./hello
+```
+
+型検査と SMT 検証はまだ Rust 版が担当しています。次は型検査の移植です。
+
 ## 現時点の制限
 
 Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
@@ -253,6 +266,7 @@ Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定�
 ```bash
 cargo test --release      # 例題の証明・PBT・ビルド・エラーコードの回帰テスト
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スクリプトを見る
+KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間
 ```
 
 ```
@@ -264,6 +278,7 @@ src/
   codegen.rs                    C 生成と PBT ハーネス
   main.rs                       CLI
 std/                            同梱の標準ライブラリ（Kei 製、すべて証明済み）
+compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 ```
 
 貢献の手順は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
