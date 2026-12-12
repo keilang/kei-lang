@@ -23,6 +23,7 @@ pub const STD: &[(&str, &str, &str)] = &[
     ("std/os", "os.kei", include_str!("../std/os/os.kei")),
     ("std/net", "net.kei", include_str!("../std/net/net.kei")),
     ("std/http", "http.kei", include_str!("../std/http/http.kei")),
+    ("std/encoding", "encoding.kei", include_str!("../std/encoding/encoding.kei")),
 ];
 
 #[derive(Debug, Clone, Default)]

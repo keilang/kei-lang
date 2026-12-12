@@ -93,8 +93,14 @@ fn kei_parser_is_verified_and_matches_the_rust_parser() {
 #[test]
 fn embedded_stdlib_is_up_to_date() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let pkgs =
-        [("std/math", "math.kei"), ("std/arrays", "arrays.kei"), ("std/os", "os.kei"), ("std/net", "net.kei"), ("std/http", "http.kei")];
+    let pkgs = [
+        ("std/math", "math.kei"),
+        ("std/arrays", "arrays.kei"),
+        ("std/os", "os.kei"),
+        ("std/net", "net.kei"),
+        ("std/http", "http.kei"),
+        ("std/encoding", "encoding.kei"),
+    ];
     let lit = |text: &str| {
         let mut o = String::from("\"");
         for c in text.chars() {

@@ -1,0 +1,493 @@
+// std/encoding: hex, base64 (RFC 4648), UTF-8 validation (RFC 3629) and
+// percent-encoding (RFC 3986), written in Kei and proved.
+//
+// A byte string is a `Str` (every element is a byte, 0..255). Encoders are
+// total and proved to emit only their alphabet. Decoders are strict: input
+// that is malformed, ambiguous or not in canonical form is rejected with the
+// offset of the first offending byte, never repaired or skipped, so two
+// different encodings never decode to the same bytes by accident.
+
+// The result of a decoder: the decoded bytes, or the offset of the first
+// byte that makes the input invalid (`len(input)` when the input ends early).
+pub enum Decoded {
+    Valid(Str),
+    Invalid(Int),
+}
+
+// ---- hex
+
+pub fn is_hex_digit(c: Int) -> Bool {
+    return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
+}
+
+pub fn is_lower_hex(c: Int) -> Bool {
+    return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f')
+}
+
+pub spec fn lower_hex(s: Str) -> Bool {
+    return forall i in 0..len(s): is_lower_hex(s[i])
+}
+
+// The value of a hex digit (either case), or -1.
+pub fn hex_value(c: Int) -> Int
+    ensures -1 <= result && result <= 15
+    ensures (result >= 0) == is_hex_digit(c)
+{
+    if '0' <= c && c <= '9' {
+        return c - '0'
+    }
+    if 'a' <= c && c <= 'f' {
+        return c - 'a' + 10
+    }
+    if 'A' <= c && c <= 'F' {
+        return c - 'A' + 10
+    }
+    return -1
+}
+
+fn lower_digit(v: Int) -> Int
+    requires 0 <= v && v <= 15
+    ensures is_lower_hex(result)
+{
+    if v < 10 {
+        return '0' + v
+    }
+    return 'a' + v - 10
+}
+
+// Lowercase hex, two digits per byte.
+pub fn hex_encode(s: Str) -> Str
+    ensures len(result) == 2 * len(s)
+    ensures lower_hex(result)
+{
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && len(o) == 2 * i && lower_hex(o)
+        decreases len(s) - i
+    {
+        let b = s[i]
+        o = o + from_byte(lower_digit(b / 16)) + from_byte(lower_digit(b % 16))
+        i = i + 1
+    }
+    return o
+}
+
+// Accepts either case; rejects odd lengths and anything that is not a digit.
+pub fn hex_decode(s: Str) -> Decoded {
+    var o = ""
+    var i = 0
+    while i < len(s) - 1
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let hi = hex_value(s[i])
+        if hi < 0 {
+            return Invalid(i)
+        }
+        let lo = hex_value(s[i + 1])
+        if lo < 0 {
+            return Invalid(i + 1)
+        }
+        o = o + from_byte(hi * 16 + lo)
+        i = i + 2
+    }
+    if i < len(s) {
+        if hex_value(s[i]) < 0 {
+            return Invalid(i)
+        }
+        return Invalid(len(s))
+    }
+    return Valid(o)
+}
+
+// ---- base64
+
+pub fn is_base64_char(c: Int, url: Bool) -> Bool {
+    return ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9')
+        || (!url && (c == '+' || c == '/')) || (url && (c == '-' || c == '_'))
+}
+
+pub spec fn base64_text(s: Str, url: Bool) -> Bool {
+    return forall i in 0..len(s): is_base64_char(s[i], url) || (!url && s[i] == '=')
+}
+
+// The 6-bit value of a base64 character, or -1.
+fn b64_value(c: Int, url: Bool) -> Int
+    ensures -1 <= result && result <= 63
+    ensures (result >= 0) == is_base64_char(c, url)
+{
+    if 'A' <= c && c <= 'Z' {
+        return c - 'A'
+    }
+    if 'a' <= c && c <= 'z' {
+        return c - 'a' + 26
+    }
+    if '0' <= c && c <= '9' {
+        return c - '0' + 52
+    }
+    if url {
+        if c == '-' {
+            return 62
+        }
+        if c == '_' {
+            return 63
+        }
+        return -1
+    }
+    if c == '+' {
+        return 62
+    }
+    if c == '/' {
+        return 63
+    }
+    return -1
+}
+
+fn b64_char(v: Int, url: Bool) -> Int
+    requires 0 <= v && v <= 63
+    ensures is_base64_char(result, url)
+{
+    if v < 26 {
+        return 'A' + v
+    }
+    if v < 52 {
+        return 'a' + v - 26
+    }
+    if v < 62 {
+        return '0' + v - 52
+    }
+    if v == 62 {
+        if url {
+            return '-'
+        }
+        return '+'
+    }
+    if url {
+        return '_'
+    }
+    return '/'
+}
+
+// One output character for a 6-bit value.
+fn b64_ch(v: Int, url: Bool) -> Str
+    requires 0 <= v && v <= 63
+    ensures len(result) == 1 && is_base64_char(result[0], url)
+{
+    return from_byte(b64_char(v, url))
+}
+
+// The last one or two input bytes (n is 1 or 2), padded with `=` unless url.
+fn b64_tail(a: Int, b: Int, n: Int, url: Bool) -> Str
+    requires 0 <= a && a <= 255 && 0 <= b && b <= 255 && (n == 1 || n == 2)
+    ensures base64_text(result, url)
+    ensures len(result) <= 4
+{
+    if n == 1 {
+        let r = b64_ch(a / 4, url) + b64_ch((a % 4) * 16, url)
+        if url {
+            return r
+        }
+        return r + "=="
+    }
+    let r = b64_ch(a / 4, url) + b64_ch((a % 4) * 16 + b / 16, url) + b64_ch((b % 16) * 4, url)
+    if url {
+        return r
+    }
+    return r + "="
+}
+
+fn b64_encode(s: Str, url: Bool) -> Str
+    ensures base64_text(result, url)
+{
+    var o = ""
+    var i = 0
+    while i < len(s) - 2
+        invariant 0 <= i && i <= len(s) && base64_text(o, url)
+        decreases len(s) - i
+    {
+        let a = s[i]
+        let b = s[i + 1]
+        let c = s[i + 2]
+        o = o + b64_ch(a / 4, url) + b64_ch((a % 4) * 16 + b / 16, url) + b64_ch((b % 16) * 4 + c / 64, url) + b64_ch(c % 64, url)
+        i = i + 3
+    }
+    let n = len(s) - i
+    if n == 1 {
+        o = o + b64_tail(s[i], 0, 1, url)
+    } else if n == 2 {
+        o = o + b64_tail(s[i], s[i + 1], 2, url)
+    }
+    return o
+}
+
+// Standard base64 with `=` padding.
+pub fn base64_encode(s: Str) -> Str
+    ensures base64_text(result, false)
+{
+    return b64_encode(s, false)
+}
+
+// URL-safe base64 (`-` and `_`) without padding, as used in URLs and JWTs.
+pub fn base64url_encode(s: Str) -> Str
+    ensures base64_text(result, true)
+    ensures forall i in 0..len(result): result[i] != '='
+{
+    return b64_encode(s, true)
+}
+
+// The offset of the first byte in s[0..n] that is not a base64 character, or -1.
+fn b64_scan(s: Str, n: Int, url: Bool) -> Int
+    requires 0 <= n && n <= len(s)
+    ensures -1 <= result && result < n
+    ensures result == -1 ==> (forall k in 0..n: is_base64_char(s[k], url))
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && (forall k in 0..i: is_base64_char(s[k], url))
+        decreases n - i
+    {
+        if !is_base64_char(s[i], url) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// Decodes s[0..n], which holds only base64 characters, n % 4 != 1.
+fn b64_body(s: Str, n: Int, url: Bool) -> Decoded
+    requires 0 <= n && n <= len(s) && n % 4 != 1
+    requires forall k in 0..n: is_base64_char(s[k], url)
+{
+    var o = ""
+    var i = 0
+    while i + 3 < n
+        invariant 0 <= i && i <= n && i % 4 == 0
+        decreases n - i
+    {
+        let a = b64_value(s[i], url)
+        let b = b64_value(s[i + 1], url)
+        let c = b64_value(s[i + 2], url)
+        let d = b64_value(s[i + 3], url)
+        o = o + from_byte(a * 4 + b / 16) + from_byte((b % 16) * 16 + c / 4) + from_byte((c % 4) * 64 + d)
+        i = i + 4
+    }
+    let r = n - i
+    if r == 2 {
+        let a = b64_value(s[i], url)
+        let b = b64_value(s[i + 1], url)
+        if b % 16 != 0 {
+            return Invalid(i + 1)
+        }
+        o = o + from_byte(a * 4 + b / 16)
+    } else if r == 3 {
+        let a = b64_value(s[i], url)
+        let b = b64_value(s[i + 1], url)
+        let c = b64_value(s[i + 2], url)
+        if c % 4 != 0 {
+            return Invalid(i + 2)
+        }
+        o = o + from_byte(a * 4 + b / 16) + from_byte((b % 16) * 16 + c / 4)
+    }
+    return Valid(o)
+}
+
+// Standard base64. The input must be padded to a multiple of four with `=`,
+// padding appears only at the end, and unused bits must be zero.
+pub fn base64_decode(s: Str) -> Decoded {
+    if len(s) % 4 != 0 {
+        return Invalid(len(s))
+    }
+    var n = len(s)
+    if n >= 1 && s[n - 1] == '=' {
+        n = n - 1
+        if s[n - 1] == '=' {
+            n = n - 1
+        }
+    }
+    let bad = b64_scan(s, n, false)
+    if bad >= 0 {
+        return Invalid(bad)
+    }
+    return b64_body(s, n, false)
+}
+
+// URL-safe base64 without padding (a `=` is rejected). Unused bits must be zero.
+pub fn base64url_decode(s: Str) -> Decoded {
+    let bad = b64_scan(s, len(s), true)
+    if bad >= 0 {
+        return Invalid(bad)
+    }
+    if len(s) % 4 == 1 {
+        return Invalid(len(s))
+    }
+    return b64_body(s, len(s), true)
+}
+
+// ---- UTF-8
+
+// The byte k positions after i, or -1 past the end.
+fn at(s: Str, i: Int, k: Int) -> Int
+    requires 0 <= i && i < len(s) && 0 <= k && k <= 3
+    ensures -1 <= result && result <= 255
+    ensures (result >= 0) == (k < len(s) - i)
+{
+    if k < len(s) - i {
+        return s[i + k]
+    }
+    return -1
+}
+
+fn cont(c: Int) -> Bool {
+    return 128 <= c && c <= 191
+}
+
+// The length (1..4) of the well-formed UTF-8 sequence starting at i, or 0.
+// Rejects overlong forms, surrogates (U+D800..U+DFFF) and values past U+10FFFF.
+pub fn utf8_width(s: Str, i: Int) -> Int
+    requires 0 <= i && i < len(s)
+    ensures 0 <= result && result <= 4 && result <= len(s) - i
+{
+    let c = s[i]
+    if c <= 127 {
+        return 1
+    }
+    let d = at(s, i, 1)
+    if 194 <= c && c <= 223 {
+        if cont(d) {
+            return 2
+        }
+        return 0
+    }
+    let e = at(s, i, 2)
+    if 224 <= c && c <= 239 {
+        var lo = 128
+        if c == 224 {
+            lo = 160
+        }
+        var hi = 191
+        if c == 237 {
+            hi = 159
+        }
+        if lo <= d && d <= hi && cont(e) {
+            return 3
+        }
+        return 0
+    }
+    let f = at(s, i, 3)
+    if 240 <= c && c <= 244 {
+        var lo = 128
+        if c == 240 {
+            lo = 144
+        }
+        var hi = 191
+        if c == 244 {
+            hi = 143
+        }
+        if lo <= d && d <= hi && cont(e) && cont(f) {
+            return 4
+        }
+    }
+    return 0
+}
+
+// The offset of the first byte that does not start a well-formed UTF-8
+// sequence, or -1 when s is valid UTF-8.
+pub fn utf8_error(s: Str) -> Int
+    ensures -1 <= result && result < len(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let w = utf8_width(s, i)
+        if w == 0 {
+            return i
+        }
+        i = i + w
+    }
+    return -1
+}
+
+pub fn is_utf8(s: Str) -> Bool {
+    return utf8_error(s) == -1
+}
+
+// ---- percent-encoding (RFC 3986)
+
+// unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
+pub fn is_unreserved(c: Int) -> Bool {
+    return ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9')
+        || c == '-' || c == '.' || c == '_' || c == '~'
+}
+
+fn is_upper_hex(c: Int) -> Bool {
+    return ('0' <= c && c <= '9') || ('A' <= c && c <= 'F')
+}
+
+pub spec fn percent_text(s: Str) -> Bool {
+    return forall i in 0..len(s): is_unreserved(s[i]) || s[i] == '%' || is_upper_hex(s[i])
+}
+
+fn upper_digit(v: Int) -> Int
+    requires 0 <= v && v <= 15
+    ensures is_upper_hex(result)
+{
+    if v < 10 {
+        return '0' + v
+    }
+    return 'A' + v - 10
+}
+
+// Encodes every byte except the unreserved ones as `%XX` (uppercase), so the
+// result is safe in any URL component, including a path segment or a query value.
+pub fn percent_encode(s: Str) -> Str
+    ensures percent_text(result)
+{
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && percent_text(o)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if is_unreserved(c) {
+            o = o + from_byte(c)
+        } else {
+            o = o + "%" + from_byte(upper_digit(c / 16)) + from_byte(upper_digit(c % 16))
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// Decodes `%XX` (either case). A `%` not followed by two hex digits is
+// rejected; every other byte is kept as it is (`+` stays `+`).
+pub fn percent_decode(s: Str) -> Decoded {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c == '%' {
+            if i >= len(s) - 2 {
+                return Invalid(i)
+            }
+            let hi = hex_value(s[i + 1])
+            let lo = hex_value(s[i + 2])
+            if hi < 0 || lo < 0 {
+                return Invalid(i)
+            }
+            o = o + from_byte(hi * 16 + lo)
+            i = i + 3
+        } else {
+            o = o + from_byte(c)
+            i = i + 1
+        }
+    }
+    return Valid(o)
+}

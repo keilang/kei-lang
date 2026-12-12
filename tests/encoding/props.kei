@@ -1,0 +1,142 @@
+// Properties and test vectors for std/encoding, checked by `kei test`.
+import "std/encoding"
+
+fn valid(d: encoding.Decoded, want: Str) -> Bool {
+    match d {
+        encoding.Valid(s) => {
+            return s == want
+        },
+        encoding.Invalid(_) => {
+            return false
+        },
+    }
+}
+
+fn invalid_at(d: encoding.Decoded, at: Int) -> Bool {
+    match d {
+        encoding.Valid(_) => {
+            return false
+        },
+        encoding.Invalid(i) => {
+            return i == at
+        },
+    }
+}
+
+fn b(x: Int) -> Str
+    requires 0 <= x && x <= 255
+{
+    return from_byte(x)
+}
+
+property hex_round_trip(s: Str)
+    requires len(s) <= 10000
+{
+    assert valid(encoding.hex_decode(encoding.hex_encode(s)), s)
+}
+
+property base64_round_trip(s: Str)
+    requires len(s) <= 10000
+{
+    let e = encoding.base64_encode(s)
+    assert len(e) % 4 == 0
+    assert valid(encoding.base64_decode(e), s)
+}
+
+property base64url_round_trip(s: Str)
+    requires len(s) <= 10000
+{
+    assert valid(encoding.base64url_decode(encoding.base64url_encode(s)), s)
+}
+
+property percent_round_trip(s: Str)
+    requires len(s) <= 10000
+{
+    assert valid(encoding.percent_decode(encoding.percent_encode(s)), s)
+}
+
+// Decoders never crash and report an offset inside the input.
+property decoders_are_total(s: Str)
+    requires len(s) <= 10000
+{
+    let ds = [encoding.hex_decode(s), encoding.base64_decode(s), encoding.base64url_decode(s), encoding.percent_decode(s)]
+    var k = 0
+    while k < len(ds)
+        invariant 0 <= k && k <= len(ds)
+        decreases len(ds) - k
+    {
+        match ds[k] {
+            encoding.Valid(_) => {},
+            encoding.Invalid(i) => {
+                assert 0 <= i && i <= len(s)
+            },
+        }
+        k = k + 1
+    }
+    let u = encoding.utf8_error(s)
+    assert -1 <= u && u < len(s)
+}
+
+// Every ASCII string is UTF-8, and so is any concatenation of valid strings.
+property utf8_concat(a: Str, c: Str)
+    requires len(a) <= 1000 && len(c) <= 1000
+{
+    if encoding.is_utf8(a) && encoding.is_utf8(c) {
+        assert encoding.is_utf8(a + c)
+    }
+}
+
+// RFC 4648 section 10, plus strictness checks.
+property base64_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let plain = ["", "f", "fo", "foo", "foob", "fooba", "foobar"]
+    let std = ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"]
+    let url = ["", "Zg", "Zm8", "Zm9v", "Zm9vYg", "Zm9vYmE", "Zm9vYmFy"]
+    let hex = ["", "66", "666f", "666f6f", "666f6f62", "666f6f6261", "666f6f626172"]
+    var k = 0
+    while k < 7
+        invariant 0 <= k && k <= 7
+        decreases 7 - k
+    {
+        assert encoding.base64_encode(plain[k]) == std[k]
+        assert encoding.base64url_encode(plain[k]) == url[k]
+        assert encoding.hex_encode(plain[k]) == hex[k]
+        assert valid(encoding.base64_decode(std[k]), plain[k])
+        assert valid(encoding.base64url_decode(url[k]), plain[k])
+        assert valid(encoding.hex_decode(hex[k]), plain[k])
+        k = k + 1
+    }
+    assert encoding.base64_encode(b(251) + b(255)) == "+/8="
+    assert encoding.base64url_encode(b(251) + b(255)) == "-_8"
+    assert valid(encoding.hex_decode("FFfe"), b(255) + b(254))
+    // missing padding, non-zero unused bits, padding in the middle, wrong alphabet
+    assert invalid_at(encoding.base64_decode("Zg="), 3)
+    assert invalid_at(encoding.base64_decode("Zh=="), 1)
+    assert invalid_at(encoding.base64_decode("Zg==Zg=="), 2)
+    assert invalid_at(encoding.base64_decode("-_8="), 0)
+    assert invalid_at(encoding.base64url_decode("Zg=="), 2)
+    assert invalid_at(encoding.base64url_decode("Zm9vY"), 5)
+    assert invalid_at(encoding.hex_decode("abc"), 3)
+    assert invalid_at(encoding.hex_decode("0g"), 1)
+}
+
+// RFC 3629 and RFC 3986 vectors.
+property utf8_percent_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    assert encoding.is_utf8("héllo, 世界 🌍")
+    assert encoding.utf8_error(b(192) + b(175)) == 0
+    assert encoding.utf8_error(b(224) + b(128) + b(175)) == 0
+    assert encoding.utf8_error(b(237) + b(160) + b(128)) == 0
+    assert encoding.utf8_error(b(244) + b(144) + b(128) + b(128)) == 0
+    assert encoding.utf8_error("a" + b(226) + b(130)) == 1
+    assert encoding.utf8_error("ab" + b(128)) == 2
+    assert encoding.utf8_error(b(255)) == 0
+    assert encoding.is_utf8(b(244) + b(143) + b(191) + b(191))
+    assert encoding.percent_encode("a b/c?d=é~") == "a%20b%2Fc%3Fd%3D%C3%A9~"
+    assert valid(encoding.percent_decode("a%20b%2fc+d"), "a b/c+d")
+    assert invalid_at(encoding.percent_decode("100%"), 3)
+    assert invalid_at(encoding.percent_decode("%4"), 0)
+    assert invalid_at(encoding.percent_decode("%zz"), 0)
+}
