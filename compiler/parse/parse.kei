@@ -53,7 +53,24 @@ spec fn wf(toks: [lex.Token]) -> Bool {
 }
 
 spec fn good(toks: [lex.Token], p: P) -> Bool {
-    return wf(toks) && 0 <= p.pos && p.pos < len(toks)
+    return wf(toks) && 0 <= p.pos && p.pos < len(toks) && tree(p)
+}
+
+// The arena is a tree in topological order: every child of node i is a node
+// before i (or -1 for "absent"), so walking children always terminates.
+// Declarations and pending statements refer to existing nodes.
+pub spec fn tree(p: P) -> Bool {
+    return (forall i in 0..len(p.nodes): forall j in 0..len(p.nodes[i].kids): -1 <= p.nodes[i].kids[j] && p.nodes[i].kids[j] < i)
+        && refs(p, p.decls) && refs(p, p.pre)
+}
+
+// k is -1 or an existing node.
+pub spec fn ref(p: P, k: Int) -> Bool {
+    return -1 <= k && k < len(p.nodes)
+}
+
+pub spec fn refs(p: P, ks: [Int]) -> Bool {
+    return forall j in 0..len(ks): -1 <= ks[j] && ks[j] < len(p.nodes)
 }
 
 // ---- tokens
@@ -137,6 +154,7 @@ fn bump(toks: [lex.Token], inout p: P)
     requires good(toks, p)
     ensures good(toks, p) && p.failed == old(p).failed && old(p).pos <= p.pos
     ensures old(p).pos + 1 < len(toks) ==> p.pos == old(p).pos + 1
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
 {
     if p.pos + 1 < len(toks) {
         p.pos = p.pos + 1
@@ -145,6 +163,7 @@ fn bump(toks: [lex.Token], inout p: P)
 
 fn fail_at(inout p: P, code: Str, line: Int, col: Int, msg: Str)
     ensures p.failed && p.pos == old(p).pos
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
 {
     p.failed = true
     p.ecode = code
@@ -157,6 +176,7 @@ fn fail_at(inout p: P, code: Str, line: Int, col: Int, msg: Str)
 fn fail(toks: [lex.Token], inout p: P, msg: Str)
     requires good(toks, p)
     ensures p.failed && p.pos == old(p).pos
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
 {
     let t = toks[p.pos]
     fail_at(&p, "K0110", t.line, t.col, msg)
@@ -167,6 +187,7 @@ fn eat(toks: [lex.Token], inout p: P, s: Str) -> Bool
     ensures good(toks, p) && p.failed == old(p).failed
     ensures result ==> p.pos == old(p).pos + 1
     ensures !result ==> p.pos == old(p).pos
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
 {
     if is_sym(toks, p.pos, s) {
         bump(toks, &p)
@@ -180,6 +201,7 @@ fn expect(toks: [lex.Token], inout p: P, s: Str, what: Str)
     ensures good(toks, p)
     ensures p.failed || p.pos == old(p).pos + 1
     ensures p.failed ==> p.pos == old(p).pos
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
 {
     if is_sym(toks, p.pos, s) {
         bump(toks, &p)
@@ -194,6 +216,7 @@ fn ident(toks: [lex.Token], inout p: P, what: Str) -> Str
     ensures good(toks, p)
     ensures p.failed || p.pos == old(p).pos + 1
     ensures p.failed ==> p.pos == old(p).pos
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
 {
     let w = ident_at(toks, p.pos)
     if w != "" {
@@ -267,6 +290,7 @@ fn qident(toks: [lex.Token], inout p: P, what: Str) -> Str
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
 {
     let n = ident(toks, &p, what)
     if p.failed {
@@ -287,6 +311,8 @@ fn qident(toks: [lex.Token], inout p: P, what: Str) -> Str
 
 fn add(inout p: P, n: Node) -> Int
     ensures p.pos == old(p).pos && p.failed == old(p).failed
+    requires tree(p) && refs(p, n.kids)
+    ensures tree(p) && result == len(old(p).nodes) && len(p.nodes) == len(old(p).nodes) + 1
 {
     p.nodes = push(p.nodes, n)
     return len(p.nodes) - 1
@@ -308,6 +334,17 @@ pub fn node(p: P, k: Int) -> Node {
     return mk("", "", 0, 0, none())
 }
 
+// Child i of node k: by `tree`, an earlier node or -1.
+pub fn child(p: P, k: Int, i: Int) -> Int
+    requires tree(p)
+    ensures -1 <= result && result < len(p.nodes) && (result < k || result == -1)
+{
+    if 0 <= k && k < len(p.nodes) && 0 <= i && i < len(p.nodes[k].kids) {
+        return p.nodes[k].kids[i]
+    }
+    return -1
+}
+
 fn kid(n: Node, i: Int) -> Int {
     if 0 <= i && i < len(n.kids) {
         return n.kids[i]
@@ -317,6 +354,7 @@ fn kid(n: Node, i: Int) -> Int {
 
 fn next_temp(inout p: P) -> Int
     ensures p.pos == old(p).pos && p.failed == old(p).failed
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
 {
     if p.temps < 4611686018427387904 {
         p.temps = p.temps + 1
@@ -330,6 +368,8 @@ fn type_ref(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases len(toks) - p.pos
 {
     let t = toks[p.pos]
@@ -360,6 +400,8 @@ pub fn expr(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 10
 {
     let k = implies(toks, &p)
@@ -367,7 +409,10 @@ pub fn expr(toks: [lex.Token], inout p: P) -> Int
 }
 
 fn binary(inout p: P, op: Str, t: lex.Token, a: Int, b: Int) -> Int
-    ensures p.pos == old(p).pos && p.failed == old(p).failed
+    requires tree(p) && ref(p, a) && ref(p, b)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
     let k = add(&p, mk("bin", op, t.line, t.col, [a, b]))
     return k
@@ -377,6 +422,8 @@ fn implies(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 9
 {
     let lhs = or(toks, &p)
@@ -400,14 +447,18 @@ fn or(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 8
 {
+    let n0 = len(p.nodes)
     let start = p.pos
     var lhs = and(toks, &p)
     if p.failed {
         return -1
     }
     while is_sym(toks, p.pos, "||")
+        invariant n0 <= len(p.nodes) && ref(p, lhs)
         invariant good(toks, p) && !p.failed && start < p.pos
         decreases len(toks) - p.pos
     {
@@ -426,14 +477,18 @@ fn and(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 7
 {
+    let n0 = len(p.nodes)
     let start = p.pos
     var lhs = cmp(toks, &p)
     if p.failed {
         return -1
     }
     while is_sym(toks, p.pos, "&&")
+        invariant n0 <= len(p.nodes) && ref(p, lhs)
         invariant good(toks, p) && !p.failed && start < p.pos
         decreases len(toks) - p.pos
     {
@@ -469,6 +524,8 @@ fn cmp(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 6
 {
     let lhs = add_expr(toks, &p)
@@ -507,14 +564,18 @@ fn add_expr(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 5
 {
+    let n0 = len(p.nodes)
     let start = p.pos
     var lhs = mul(toks, &p)
     if p.failed {
         return -1
     }
     while is_sym(toks, p.pos, "+") || is_sym(toks, p.pos, "-")
+        invariant n0 <= len(p.nodes) && ref(p, lhs)
         invariant good(toks, p) && !p.failed && start < p.pos
         decreases len(toks) - p.pos
     {
@@ -554,14 +615,18 @@ fn mul(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 4
 {
+    let n0 = len(p.nodes)
     let start = p.pos
     var lhs = unary(toks, &p)
     if p.failed {
         return -1
     }
     while mul_op(toks, p.pos) != ""
+        invariant n0 <= len(p.nodes) && ref(p, lhs)
         invariant good(toks, p) && !p.failed && start < p.pos
         decreases len(toks) - p.pos
     {
@@ -595,6 +660,8 @@ fn unary(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 3
 {
     let t = toks[p.pos]
@@ -631,14 +698,18 @@ fn postfix(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 2
 {
+    let n0 = len(p.nodes)
     let start = p.pos
     var e = primary(toks, &p)
     if p.failed {
         return -1
     }
     while is_sym(toks, p.pos, "[") || is_sym(toks, p.pos, ".")
+        invariant n0 <= len(p.nodes) && ref(p, e)
         invariant good(toks, p) && !p.failed && start < p.pos
         decreases len(toks) - p.pos
     {
@@ -670,7 +741,10 @@ fn pattern(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     let n = qident(toks, &p, "pattern")
     if p.failed {
@@ -687,6 +761,7 @@ fn pattern(toks: [lex.Token], inout p: P) -> Int
             let start = p.pos
             var more = true
             while more
+                invariant n0 <= len(p.nodes) && refs(p, binds)
                 invariant good(toks, p) && !p.failed && start <= p.pos
                 decreases len(toks) - p.pos
             {
@@ -714,13 +789,17 @@ fn call_args(toks: [lex.Token], inout p: P) -> [Int]
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures refs(p, result)
     decreases (len(toks) - p.pos) * 16 + 15
 {
+    let n0 = len(p.nodes)
     var args = none()
     let start = p.pos
     if !is_sym(toks, p.pos, ")") {
         var more = true
         while more
+            invariant n0 <= len(p.nodes) && refs(p, args)
             invariant good(toks, p) && !p.failed && start <= p.pos
             decreases len(toks) - p.pos
         {
@@ -755,8 +834,11 @@ fn primary(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 1
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     match t.tok {
         lex.IntLit(v) => {
@@ -805,6 +887,7 @@ fn primary(toks: [lex.Token], inout p: P) -> Int
                     let start = p.pos
                     var more = true
                     while more
+                        invariant n0 <= len(p.nodes) && refs(p, elems)
                         invariant good(toks, p) && !p.failed && start <= p.pos
                         decreases len(toks) - p.pos
                     {
@@ -871,8 +954,11 @@ fn primary(toks: [lex.Token], inout p: P) -> Int
 fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 11
 {
+    let n0 = len(p.nodes)
     let scrut = expr(toks, &p)
     if p.failed {
         return -1
@@ -885,6 +971,7 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
     let start = p.pos
     var more = true
     while more && !is_sym(toks, p.pos, "}")
+        invariant n0 <= len(p.nodes) && refs(p, kids)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -917,8 +1004,11 @@ fn name_expr(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 0
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     let name = qident(toks, &p, "name")
     if p.failed {
@@ -945,6 +1035,7 @@ fn name_expr(toks: [lex.Token], inout p: P) -> Int
     let start = p.pos
     var more = true
     while more && !is_sym(toks, p.pos, "}")
+        invariant n0 <= len(p.nodes) && refs(p, fields)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -976,7 +1067,10 @@ fn name_expr(toks: [lex.Token], inout p: P) -> Int
 // ---- statements
 
 fn stmt_node(inout p: P, kind: Str, text: Str, aux: Str, line: Int, col: Int, kids: [Int]) -> Int
-    ensures p.pos == old(p).pos && p.failed == old(p).failed
+    requires tree(p) && refs(p, kids)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
     var n = mk(kind, text, line, col, kids)
     n.aux = aux
@@ -988,8 +1082,11 @@ fn block(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 4 + 0
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     expect(toks, &p, "{", "`{`")
     if p.failed {
@@ -998,6 +1095,7 @@ fn block(toks: [lex.Token], inout p: P) -> Int
     let start = p.pos
     var stmts = none()
     while !is_sym(toks, p.pos, "}")
+        invariant n0 <= len(p.nodes) && refs(p, stmts)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -1011,6 +1109,7 @@ fn block(toks: [lex.Token], inout p: P) -> Int
         }
         var i = 0
         while i < len(p.pre)
+            invariant n0 <= len(p.nodes) && refs(p, stmts)
             invariant 0 <= i && i <= len(p.pre)
             decreases len(p.pre) - i
         {
@@ -1054,6 +1153,8 @@ fn if_stmt(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 4 + 1
 {
     let t = toks[p.pos]
@@ -1096,6 +1197,8 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 4 + 2
 {
     let t = toks[p.pos]
@@ -1237,8 +1340,11 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 4 + 1
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     bump(toks, &p)
     let cond = expr(toks, &p)
@@ -1249,6 +1355,7 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     var dec = -1
     let start = p.pos
     while is_sym(toks, p.pos, "invariant") || is_sym(toks, p.pos, "decreases")
+        invariant n0 <= len(p.nodes) && ref(p, dec) && refs(p, invs) && ref(p, cond)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -1277,8 +1384,11 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
     decreases (len(toks) - p.pos) * 4 + 1
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     bump(toks, &p)
     let scrut = expr(toks, &p)
@@ -1292,6 +1402,7 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
     var kids = [scrut]
     let start = p.pos
     while !is_sym(toks, p.pos, "}")
+        invariant n0 <= len(p.nodes) && refs(p, kids)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -1320,8 +1431,12 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
 // `xs[i].balance = v` into single-step assignments through temporaries:
 // read the outer values, update the innermost one, write back outwards.
 fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
-    ensures p.pos == old(p).pos
+    requires tree(p) && ref(p, target) && ref(p, value)
+    ensures p.pos == old(p).pos && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
+    let n0 = len(p.nodes)
     // steps from the target inwards: kind 0 = field (name), 1 = index (node)
     var kinds = none()
     var names = array(0, "")
@@ -1331,6 +1446,7 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
     var fuel = len(p.nodes)
     let p0 = p.pos
     while root == ""
+        invariant n0 <= len(p.nodes) && tree(p) && refs(p, idxs) && ref(p, cur)
         invariant 0 <= fuel && len(kinds) == len(names) && len(kinds) == len(idxs) && p.pos == p0
         decreases fuel
     {
@@ -1346,12 +1462,12 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
             kinds = push(kinds, 0)
             names = push(names, n.text)
             idxs = push(idxs, -1)
-            cur = kid(n, 0)
+            cur = child(p, cur, 0)
         } else if n.kind == "index" {
             kinds = push(kinds, 1)
             names = push(names, "")
-            idxs = push(idxs, kid(n, 1))
-            cur = kid(n, 0)
+            idxs = push(idxs, child(p, cur, 1))
+            cur = child(p, cur, 0)
         } else {
             fail_at(&p, "K0110", n.line, n.col, "the left side of `=` must be a variable, a field or an array element")
             return -1
@@ -1368,6 +1484,7 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
     var fidx = none()
     var j = m - 1
     while j >= 0
+        invariant n0 <= len(p.nodes) && tree(p) && refs(p, fidx) && refs(p, idxs) && ref(p, value)
         invariant -1 <= j && j < m && len(fk) == len(fname) && len(fk) == len(fidx) && len(fk) == m - 1 - j && p.pos == p0
         decreases j + 1
     {
@@ -1391,6 +1508,7 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
     var holders = [root]
     var h = 0
     while h < m - 1
+        invariant n0 <= len(p.nodes) && tree(p) && refs(p, fidx) && ref(p, value)
         invariant 0 <= h && h <= m - 1 && len(holders) == h + 1 && p.pos == p0
         decreases m - 1 - h
     {
@@ -1412,6 +1530,7 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
     var v = value
     var k = m - 1
     while k >= 1
+        invariant n0 <= len(p.nodes) && tree(p) && refs(p, fidx) && ref(p, v)
         invariant 0 <= k && k <= m - 1 && p.pos == p0
         decreases k
     {
@@ -1425,7 +1544,10 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
 }
 
 fn assign_step(inout p: P, holder: Str, kind: Int, field: Str, idx: Int, value: Int, line: Int, col: Int) -> Int
-    ensures p.pos == old(p).pos && p.failed == old(p).failed
+    requires tree(p) && ref(p, idx) && ref(p, value)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
     if kind == 0 {
         let k = stmt_node(&p, "assign-field", holder, field, line, col, [value])
@@ -1441,6 +1563,8 @@ fn type_alias(toks: [lex.Token], inout p: P, public: Int) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
     let t = toks[p.pos]
     expect(toks, &p, "type", "`type`")
@@ -1477,7 +1601,10 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     expect(toks, &p, "struct", "`struct`")
     if p.failed {
@@ -1495,6 +1622,7 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     let start = p.pos
     var more = true
     while more && !is_sym(toks, p.pos, "}")
+        invariant n0 <= len(p.nodes) && refs(p, fields)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -1529,7 +1657,10 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     expect(toks, &p, "enum", "`enum`")
     if p.failed {
@@ -1547,6 +1678,7 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     let start = p.pos
     var more = true
     while more && !is_sym(toks, p.pos, "}")
+        invariant n0 <= len(p.nodes) && refs(p, variants)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -1562,6 +1694,7 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
                 let s2 = p.pos
                 var more2 = true
                 while more2
+                    invariant n0 <= len(p.nodes) && refs(p, tys) && refs(p, variants)
                     invariant good(toks, p) && !p.failed && s2 <= p.pos
                     decreases len(toks) - p.pos
                 {
@@ -1597,7 +1730,10 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
+    let n0 = len(p.nodes)
     let t = toks[p.pos]
     if is_eof(toks, p.pos) {
         fail(toks, &p, "expected a declaration")
@@ -1617,6 +1753,7 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
         let start = p.pos
         var more = true
         while more
+            invariant n0 <= len(p.nodes) && refs(p, params)
             invariant good(toks, p) && !p.failed && start <= p.pos
             decreases len(toks) - p.pos
         {
@@ -1662,6 +1799,7 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
     var dec = -1
     let s2 = p.pos
     while is_sym(toks, p.pos, "requires") || is_sym(toks, p.pos, "ensures") || is_sym(toks, p.pos, "decreases")
+        invariant n0 <= len(p.nodes) && ref(p, dec) && refs(p, enss) && refs(p, reqs) && ref(p, ret) && refs(p, params)
         invariant good(toks, p) && !p.failed && s2 <= p.pos
         decreases len(toks) - p.pos
     {
@@ -1714,6 +1852,8 @@ fn import_decl(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
     let t = toks[p.pos]
     bump(toks, &p)
@@ -1746,6 +1886,8 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
 {
     if is_sym(toks, p.pos, "fn") {
         let k = fn_decl(toks, &p, "function", public)
@@ -1788,9 +1930,12 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
 fn program(toks: [lex.Token], inout p: P)
     requires good(toks, p) && !p.failed
     ensures good(toks, p)
+    ensures len(old(p).nodes) <= len(p.nodes)
 {
+    let n0 = len(p.nodes)
     let s0 = p.pos
     while is_sym(toks, p.pos, "import")
+        invariant n0 <= len(p.nodes)
         invariant good(toks, p) && !p.failed && s0 <= p.pos
         decreases len(toks) - p.pos
     {
@@ -1802,6 +1947,7 @@ fn program(toks: [lex.Token], inout p: P)
     }
     let s1 = p.pos
     while !is_eof(toks, p.pos)
+        invariant n0 <= len(p.nodes)
         invariant good(toks, p) && !p.failed && s1 <= p.pos
         decreases len(toks) - p.pos
     {
@@ -1827,7 +1973,13 @@ fn program(toks: [lex.Token], inout p: P)
 }
 
 // Parse a token stream from lex.lex.
-pub fn parse(toks: [lex.Token]) -> ParseResult {
+// A successful parse is a well-formed tree (see `tree`).
+pub fn parse(toks: [lex.Token]) -> ParseResult
+    ensures match result {
+        Parsed(q) => tree(q),
+        ParseError(c, l, k, m) => true,
+    }
+{
     var p = P { pos: 0, nodes: array(0, mk("", "", 0, 0, none())), decls: none(), pre: none(), temps: 0,
         aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "" }
     if len(toks) == 0 || len(toks) > 4611686018427387904 {

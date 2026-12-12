@@ -1289,7 +1289,14 @@ fn header(prog: &Program, timeout_ms: u64, decls: &[(String, String)]) -> String
 
 pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
     // Functions are independent: prove them on all cores, report in order.
-    let fns: Vec<&FnDecl> = prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern)).collect();
+    // KEI_ONLY=a,b proves only the functions whose names end with one of these (a development aid)
+    let only: Vec<String> = std::env::var("KEI_ONLY").map(|v| v.split(',').map(|x| x.to_string()).collect()).unwrap_or_default();
+    let fns: Vec<&FnDecl> = prog
+        .fns
+        .iter()
+        .filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern))
+        .filter(|f| only.is_empty() || only.iter().any(|o| f.name == *o || f.name.ends_with(&format!(".{o}"))))
+        .collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results: Vec<std::sync::Mutex<Option<OneResult>>> = fns.iter().map(|_| std::sync::Mutex::new(None)).collect();
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(fns.len().max(1));
