@@ -1,7 +1,7 @@
 // Statements.
 struct S { a: Int, b: [Int] }
 enum E { X, Y(Int, Bool), Z(S) }
-fn unit() { }
+fn unit() {}
 fn two(inout a: Int, b: Int) { a = b }
 fn three(inout a: Int, inout b: Int) -> Int { a = b return 0 }
 fn g(io: Io) {
@@ -22,9 +22,9 @@ fn g(io: Io) {
     s.a = true
     s.zz = 1
     b.a = 2
-    if 1 { }
-    while true { }
-    while b invariant 3 decreases false { }
+    if 1 {}
+    while true {}
+    while b invariant 3 decreases false {}
     var i = 0
     i = two(&i, 1)
     two(&a, 1)
@@ -47,9 +47,9 @@ fn h(e: E) -> Int {
     }
     match e {
         Y(p, q) => { let p = 1 }
-        _ => { }
+        _ => {}
     }
-    match 3 { _ => { } }
+    match 3 { _ => {} }
     return
 }
 fn main() {}

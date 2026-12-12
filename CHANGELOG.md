@@ -9,6 +9,7 @@
 - 生成バイナリの縮小: 使われない関数やランタイム（OS・ネットワーク部分）を C に出力せず、リンカで未使用セクションを除去し、アンワインドテーブルを省くようにした。ベンチのバイナリが 64〜70% 小さくなった（例: `sieve` 29.7 KB → 8.8 KB）
 - 生成 C のキャッシュ（`$KEI_HOME/cache/cc/`）: 生成した C が前回と変わらないときは同一のパスで C コンパイラに渡し、`zig cc` のキャッシュが効くようにした
 - `KEI_TRACE=1` で `kei build` の各段階の所要時間（読み込み・検証・C 生成・C コンパイル）と、検証キャッシュのヒット数を表示
+- `kei fmt [--check] [--json] [PATH...]`（および `--stdout FILE`）: Kei ソースを唯一のレイアウトに整える。トークンとコメントはそのままに、空白とインデントだけを変え、改行位置は書き手のものを残す。構文解析できないファイルには触れず、整形後のトークン列が元と一致しなければ書き換えない（K0120）。Kei 製の `compiler/fmt`（全関数を証明済み）で実装し、MCP ツール `kei_fmt` と CI の `kei fmt --check .` を追加（ADR 0009）
 - Web サーバーの高速化: リクエストヘッダを 1 パスで解析してメタ情報も同時に取り出し、サーバーループの状態をその場で更新するようにした。また、ランタイムのバッファプールを 32〜4096 バイトの 2 の冪サイズに拡張（1 ワーカーで req/s +24〜28%、p50 レイテンシ -28〜-32%、Neon による macOS での計測）
 - `std/strings`（`index`・`split`・`cut`・`join`・`trim_space`・`fields`・`replace_all`・`to_lower`・`equal_fold` など）、`std/strconv`（厳格な `parse_int`・`parse_bool`、`format_int`、制御文字を必ずエスケープする `quote`、`unquote`）、`std/fmt`（`pad_left`・`zero_pad`・`columns`）。全関数を証明済みで、往復性は PBT で確認
 - `Option<T>` と `Result<T, E>`（`std/core`）: 型とバリアント（`Some`・`None`・`Ok`・`Err`）は import なしで使える。`e?` で `Err`/`None` を早期 return でき（`let`・代入・`return` の値全体と呼び出し文に限る）、コンパイラが `match` に展開する（ADR 0008）。診断 K0225（`?` の誤用）を追加
