@@ -542,12 +542,16 @@ pub(crate) fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, opt: &s
         None => cfg!(target_os = "macos"),
     };
     let is_msvc = target.is_some_and(|t| t.contains("msvc"));
-    cmd.args(opt.split_whitespace())
-        .arg("-std=gnu11")
-        .arg("-fwrapv")
-        .arg("-w")
-        .arg("-fno-asynchronous-unwind-tables")
-        .arg("-fno-unwind-tables");
+    // Windows needs its unwind tables: mingw's startup code registers an SEH
+    // handler, which fails to assemble without them.
+    let is_windows = match target {
+        Some(t) => t.contains("windows"),
+        None => cfg!(windows),
+    };
+    cmd.args(opt.split_whitespace()).arg("-std=gnu11").arg("-fwrapv").arg("-w");
+    if !is_windows {
+        cmd.arg("-fno-asynchronous-unwind-tables").arg("-fno-unwind-tables");
+    }
     if is_darwin {
         cmd.arg("-Wl,-dead_strip");
     } else if !is_msvc {
