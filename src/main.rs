@@ -656,6 +656,14 @@ fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String>
                 res.push(v);
             }
         }
+        // a crash (a signal, no exit code) must not read as "all passed"
+        if out.status.code().is_none() {
+            return Err(format!(
+                "the property-based test harness crashed ({}) after {} result(s); not every function was tested",
+                out.status,
+                res.len()
+            ));
+        }
         if out.status.code() != Some(124) || res.len() == before {
             break;
         }

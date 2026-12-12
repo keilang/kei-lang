@@ -2258,7 +2258,9 @@ fn harness_types(prog: &Program) -> String {
     }
     let mut elems = types.clone();
     elems.retain(|t| !matches!(t, TypeRef::Named(n) if prog.find_type(n).is_some()));
-    let mut o = String::new();
+    // recursive types (roadmap L3): generators past this depth pick the
+    // variant with the fewest fields and empty arrays, so values stay finite
+    let mut o = String::from("static int kr_depth;\n#define KR_MAX_DEPTH 6\n");
     // forward declarations
     let mut all = types.clone();
     all.extend(elems.iter().map(|e| TypeRef::Array(Box::new(e.clone()))));
@@ -2324,6 +2326,17 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
         let bid = tid(prog, &base);
         let ct = cty(prog, &base);
         let n = &t.name;
+        // a box of a recursive type: always exactly one element
+        if let (true, TypeRef::Array(e)) = (n.contains("__box"), &base) {
+            let (eid, ect, es) = (tid(prog, e), cty(prog, e), alias_suffix(prog, e));
+            let _ = write!(
+                o,
+                "static {ct} kg_{bid}_{n}(void) {{ kei_arr *a = kei_arr_alloc(1, sizeof({ect}), 0); (({ect} *)a->data)[0] = kg_{eid}_{es}(); return a; }}\n\
+                 static void kp_{bid}_{n}({ct} v) {{ kp_{eid}_{es}((({ect} *)v->data)[0]); }}\n\
+                 static int ks_{bid}_{n}({ct} v, int k, {ct} *out) {{ (void)v; (void)k; (void)out; return 0; }}\n"
+            );
+            continue;
+        }
         let _ = write!(
             o,
             "static {ct} kg_{bid}_{n}(void) {{ for (int i = 0; i < 1000; i++) {{ {ct} x = kg_{bid}_(); if (kt_{n}(x)) return x; }} return kg_{bid}_(); }}\n\
@@ -2335,7 +2348,7 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
     for n in ordered_types(prog) {
         let ct = format!("k_{n}");
         if let Some(sd) = prog.find_struct(&n) {
-            let mut g = format!("static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); ");
+            let mut g = format!("static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); kr_depth++; ");
             let mut p = format!("static void kp_{n}_({ct} v) {{ printf(\"{{\"); ");
             for (i, (f, ft)) in sd.fields.iter().enumerate() {
                 let _ = write!(g, "v.{f} = kg_{}_{}(); ", tid(prog, ft), alias_suffix(prog, ft));
@@ -2347,13 +2360,16 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
                     alias_suffix(prog, ft)
                 );
             }
-            g.push_str("return v; }\n");
+            g.push_str("kr_depth--; return v; }\n");
             p.push_str("printf(\"}\"); }\n");
             o.push_str(&g);
             o.push_str(&p);
         } else if let Some(ed) = prog.find_enum(&n) {
-            let mut g =
-                format!("static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); switch (kr_next() % {}) {{ ", ed.variants.len());
+            let leaf = ed.variants.iter().enumerate().min_by_key(|(_, v)| v.fields.len()).map(|(i, _)| i).unwrap_or(0);
+            let mut g = format!(
+                "static {ct} kg_{n}_(void) {{ {ct} v; memset(&v, 0, sizeof v); kr_depth++; switch (kr_depth > KR_MAX_DEPTH ? {leaf} : kr_next() % {}) {{ ",
+                ed.variants.len()
+            );
             let mut p = format!("static void kp_{n}_({ct} v) {{ switch (v.tag) {{ ");
             for (vi, v) in ed.variants.iter().enumerate() {
                 let _ = write!(g, "case {vi}: v.tag = {vi}; ");
@@ -2376,7 +2392,7 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
                 }
                 g.push_str("break; ");
             }
-            g.push_str("} return v; }\n");
+            g.push_str("} kr_depth--; return v; }\n");
             p.push_str("} }\n");
             o.push_str(&g);
             o.push_str(&p);
@@ -2392,7 +2408,7 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
         let _ = write!(
             o,
             r#"static kei_arr *kg_{id}_(void) {{
-    uint64_t c = kr_next() % 10; int64_t n = c == 0 ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24));
+    uint64_t c = kr_next() % 10; int64_t n = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24));
     kei_arr *a = kei_arr_alloc(n, sizeof({ect}), 0);
     for (int64_t i = 0; i < n; i++) (({ect} *)a->data)[i] = kg_{eid}_();
     return a;

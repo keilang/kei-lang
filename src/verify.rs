@@ -745,6 +745,10 @@ struct Gen<'a> {
     pending: Vec<(String, String)>,
     /// unfold one level of a recursive type's facts (building `wf_T`)
     unfold: bool,
+    /// building a `wf_T` body: no quantifier over elements of recursive
+    /// type (Z3's recursive functions do not mix with quantifiers); array
+    /// reads state those facts instead
+    wf_body: bool,
     /// `define-funs-rec` for recursive types and specs (empty if none)
     rec_defs: String,
 }
@@ -767,6 +771,7 @@ impl<'a> Gen<'a> {
             cur_measure: None,
             pending: Vec::new(),
             unfold: false,
+            wf_body: false,
             rec_defs: String::new(),
         }
     }
@@ -787,8 +792,10 @@ impl<'a> Gen<'a> {
             let ty = TypeRef::Named(n.clone());
             let so = self.ctx.sort(&ty);
             self.unfold = true;
+            self.wf_body = true;
             let facts = self.type_facts_strings(&ty, "x$");
             self.unfold = false;
+            self.wf_body = false;
             decls.push(format!("({} ((x$ {so})) Bool)", wf_name(n)));
             bodies.push(if facts.is_empty() { "true".to_string() } else { format!("(and true {})", facts.join(" ")) });
             decls.push(format!("({} ((x$ {so})) Int)", ks_name(n)));
@@ -988,6 +995,9 @@ impl<'a> Gen<'a> {
             TypeRef::Int => out.push(in_range(t)),
             TypeRef::Str => {
                 out.push(format!("(and (<= 0 (ln_Str {t})) (<= (ln_Str {t}) {MAX}))"));
+                if self.wf_body {
+                    return out;
+                }
                 let k = format!("k${}", self.qdepth);
                 self.qdepth += 1;
                 out.push(format!("(forall (({k} Int)) (and (<= 0 (select (dat_Str {t}) {k})) (<= (select (dat_Str {t}) {k}) 255)))"));
@@ -996,6 +1006,9 @@ impl<'a> Gen<'a> {
             TypeRef::Array(e) => {
                 let a = self.arr_name(e);
                 out.push(format!("(and (<= 0 (ln_{a} {t})) (<= (ln_{a} {t}) {MAX}))"));
+                if self.wf_body {
+                    return out;
+                }
                 let k = format!("k${}", self.qdepth);
                 self.qdepth += 1;
                 let inner = self.type_facts_strings(e, &format!("(select (dat_{a} {t}) {k})"));
@@ -1290,7 +1303,15 @@ impl<'a> Gen<'a> {
                 if !spec {
                     self.vc("array index in bounds", e.span, assume, format!("(and (<= 0 {ti}) (< {ti} (ln_{a} {ta})))"));
                 }
-                (format!("(select (dat_{a} {ta}) {ti})"), elem)
+                let t = format!("(select (dat_{a} {ta}) {ti})");
+                // an element of a recursive type: its facts are not under the
+                // array's quantifier (see `wf_body`), so state them here
+                if let TypeRef::Named(n) = self.ctx.base(&elem) {
+                    if self.ctx.is_rec(&n) {
+                        self.push_type_fact(assume, format!("({} {t})", wf_name(&n)));
+                    }
+                }
+                (t, elem)
             }
             ExprKind::Field(x, f) => {
                 let (tx, ty) = self.eval(x, env, assume, spec);

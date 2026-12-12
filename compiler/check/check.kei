@@ -1535,7 +1535,17 @@ fn type_graph(names: [Str], units: [Int], g: Prog, direct: Bool) -> [Adj] {
             invariant 0 <= j2 && j2 <= len(fts)
             decreases len(fts) - j2
         {
-            let ds = mono.names(fts[j2])
+            var ds = mono.names(fts[j2])
+            if direct {
+                // a value holds its struct directly, and a generic struct's
+                // arguments perhaps; an enum (such as Option) adds a box
+                let h = last_index(names, mono.head(fts[j2]))
+                if 0 <= h && h < len(g.structs) {
+                    ds = push(mono.targs(fts[j2]), mono.head(fts[j2]))
+                } else {
+                    ds = array(0, "")
+                }
+            }
             var m2 = 0
             while m2 < len(ds)
                 invariant 0 <= m2 && m2 <= len(ds)
