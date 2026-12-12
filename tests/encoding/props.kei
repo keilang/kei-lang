@@ -1,24 +1,24 @@
 // Properties and test vectors for std/encoding, checked by `kei test`.
 import "std/encoding"
 
-fn valid(d: encoding.Decoded, want: Str) -> Bool {
+fn valid(d: Result<Str, encoding.DecodeError>, want: Str) -> Bool {
     match d {
-        encoding.Valid(s) => {
+        Ok(s) => {
             return s == want
         },
-        encoding.Invalid(_) => {
+        Err(_) => {
             return false
         },
     }
 }
 
-fn invalid_at(d: encoding.Decoded, at: Int) -> Bool {
+fn invalid_at(d: Result<Str, encoding.DecodeError>, at: Int) -> Bool {
     match d {
-        encoding.Valid(_) => {
+        Ok(_) => {
             return false
         },
-        encoding.Invalid(i) => {
-            return i == at
+        Err(e) => {
+            return e.at == at
         },
     }
 }
@@ -66,9 +66,9 @@ property decoders_are_total(s: Str)
         decreases len(ds) - k
     {
         match ds[k] {
-            encoding.Valid(_) => {},
-            encoding.Invalid(i) => {
-                assert 0 <= i && i <= len(s)
+            Ok(_) => {},
+            Err(e) => {
+                assert 0 <= e.at && e.at <= len(s)
             },
         }
         k = k + 1

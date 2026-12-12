@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 変更
+- std の 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
+
+### 修正
+- 名前に `[`・`]`・`,` を含むジェネリクスのインスタンス（`Option<[Int]>` など）を検証すると、z3 が宣言を拒否して関係するすべての義務が失敗していた
+
 ### 追加
 - `std/strings`（`index`・`split`・`cut`・`join`・`trim_space`・`fields`・`replace_all`・`to_lower`・`equal_fold` など）、`std/strconv`（厳格な `parse_int`・`parse_bool`、`format_int`、制御文字を必ずエスケープする `quote`、`unquote`）、`std/fmt`（`pad_left`・`zero_pad`・`columns`）。全関数を証明済みで、往復性は PBT で確認
 - `Option<T>` と `Result<T, E>`（`std/core`）: 型とバリアント（`Some`・`None`・`Ok`・`Err`）は import なしで使える。`e?` で `Err`/`None` を早期 return でき（`let`・代入・`return` の値全体と呼び出し文に限る）、コンパイラが `match` に展開する（ADR 0008）。診断 K0225（`?` の誤用）を追加

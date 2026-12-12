@@ -247,7 +247,7 @@ while cond
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
 | `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |
 | `std/fmt` | `pad_left`、`pad_right`、`zero_pad`、`columns`。書式文字列は持たない（書式と引数の食い違いを型で防げないため） |
-| `std/encoding` | `hex_encode`/`hex_decode`、`base64_encode`/`base64_decode`（`=` パディング必須）、`base64url_encode`/`base64url_decode`（パディングなし、`=` は拒否）、`utf8_error`/`is_utf8`（UTF-8 検証）、`percent_encode`/`percent_decode`。復号関数は `Decoded`（`Valid(Str)` または最初の不正バイト位置を持つ `Invalid(Int)`）を返し、非正規形は拒否 |
+| `std/encoding` | `hex_encode`/`hex_decode`、`base64_encode`/`base64_decode`（`=` パディング必須）、`base64url_encode`/`base64url_decode`（パディングなし、`=` は拒否）、`utf8_error`/`is_utf8`（UTF-8 検証）、`percent_encode`/`percent_decode`。復号関数は `Result<Str, DecodeError>`（`Ok(バイト列)` または最初の不正バイト位置を `at` に持つ `Err(DecodeError)`）を返し、非正規形は拒否 |
 | `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`env`（環境変数）。すべて `Io` が必要 |
 
 `std/math` と `std/arrays` は契約付きで、コンパイラのテストで証明および PBT 検証されています。`std/os` はランタイム提供の `extern fn` であり、証明対象外（信頼基盤 `trusted_externs`）です。

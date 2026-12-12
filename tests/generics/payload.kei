@@ -1,0 +1,48 @@
+// Instances whose names contain `[`, `]` and `,` (Option<[Int]>,
+// Result<[Str],Int>) reach the solver and are proved like any other type.
+fn first(n: Int) -> Option<[Int]> {
+    if n > 0 {
+        return Some([n, 1])
+    }
+    return None
+}
+
+fn words(ok: Bool) -> Result<[Str], Int> {
+    if ok {
+        return Ok(["a"])
+    }
+    return Err(2)
+}
+
+fn total(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+{
+    var t = 0
+    let f = first(n)
+    match f {
+        Some(xs) => {
+            if len(xs) == 2 && xs[0] == n {
+                t = 5
+            }
+        },
+        None => {},
+    }
+    let w = words(n > 1)
+    match w {
+        Ok(ws) => {
+            if len(ws) >= 1 && len(ws[0]) == 1 {
+                t = t + 2
+            }
+        },
+        Err(e) => {
+            if e == 2 {
+                t = t + 1
+            }
+        },
+    }
+    return t
+}
+
+fn main(io: Io) {
+    println(io, total(5))
+}

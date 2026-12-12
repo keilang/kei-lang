@@ -84,20 +84,20 @@ property path_clean_is_safe_and_idempotent(p: Str)
 {
     let c = http.path_clean(p)
     match c {
-        http.Cleaned(q) => {
+        Ok(q) => {
             assert http.is_safe_path(q)
             let again = http.path_clean(q)
             match again {
-                http.Cleaned(r) => {
+                Ok(r) => {
                     assert r == q
                 },
-                http.Unsafe(_) => {
+                Err(_) => {
                     assert false
                 },
             }
         },
-        http.Unsafe(i) => {
-            assert 0 <= i && i < len(p) && http.is_path_poison(p[i])
+        Err(e) => {
+            assert 0 <= e.at && e.at < len(p) && http.is_path_poison(p[e.at])
         },
     }
 }
@@ -114,10 +114,10 @@ property path_clean_vectors(n: Int)
     {
         let c = http.path_clean(ins[k])
         match c {
-            http.Cleaned(q) => {
+            Ok(q) => {
                 assert q == outs[k]
             },
-            http.Unsafe(_) => {
+            Err(_) => {
                 assert false
             },
         }
@@ -130,28 +130,28 @@ property route_vectors(n: Int)
 {
     let m = http.route_match("/users/:id/files/*", "/users/7/files/a/b%20c")
     match m {
-        http.Matched(caps) => {
+        Some(caps) => {
             assert len(caps) == 2 && caps[0] == "7" && caps[1] == "a/b c"
         },
-        http.NoMatch => {
+        None => {
             assert false
         },
     }
     let e = http.route_match("/files/*", "/files")
     match e {
-        http.Matched(caps) => {
+        Some(caps) => {
             assert len(caps) == 1 && caps[0] == ""
         },
-        http.NoMatch => {
+        None => {
             assert false
         },
     }
     let x = http.route_match("/a/:b", "/a")
     match x {
-        http.Matched(_) => {
+        Some(_) => {
             assert false
         },
-        http.NoMatch => {},
+        None => {},
     }
     assert http.query_or("a=1&name=x+y&name=z", "name", "-") == "x y"
     assert http.query_or("a=1", "name", "-") == "-"
