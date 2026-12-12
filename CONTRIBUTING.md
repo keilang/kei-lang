@@ -7,7 +7,7 @@ Kei はまだプロトタイプです。Issue・議論・Pull Request を歓迎�
 ```bash
 pip install z3-solver ziglang        # z3 と zig（zig は `python -m ziglang` でも可）
 cargo build --release
-cargo test --release                 # 例題の証明・PBT・ビルド・パッケージ管理の回帰テスト
+cargo test --release                 # 例題の証明・PBT・ビルド・パッケージ管理・セルフホストの回帰テスト
 ```
 
 テストには `z3`、C コンパイラ（`zig` 推奨、なければ `cc`）、`git` が PATH 上に必要です。
@@ -25,13 +25,14 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
 - 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを追加してください。
   - 新しい診断を追加したら、`src/diag.rs` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
   - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。
-- 標準ライブラリ（`std/`）の関数はすべて契約付きで、`kei verify` と `kei test` が通る状態に保ちます。
+- 標準ライブラリ（`std/`）のうち Kei で実装された関数（`std/math`・`std/arrays`）は契約付きで、`kei verify` と `kei test` が通る状態に保ちます（`std/os` はランタイム実装の `extern fn` であり、信頼基盤 `trusted_externs` に含まれます）。
 
 ## コードの地図
 
 ```
 src/
   lexer.rs  parser.rs  ast.rs   フロントエンド
+  astdump.rs                    AST ダンプ（セルフホスト比較用）
   loader.rs                     パッケージの読み込み、import の解決、名前の修飾
   modsys.rs                     kei.mod / kei.sum、git 取得、MVS、標準ライブラリ
   names.rs                      名前の付け替え（修飾名、C 識別子）
@@ -40,11 +41,17 @@ src/
   codegen.rs                    C 生成と PBT ハーネス
   diag.rs                       診断とエラーコード
   main.rs                       CLI
-std/                            同梱の標準ライブラリ（Kei で書かれている）
+std/                            同梱の標準ライブラリ（Kei 製。std/math・std/arrays は証明済み、std/os はランタイム実装の extern）
+compiler/                       Kei で書かれたセルフホストコンパイラ（全関数証明済み）
 docs/                           リサーチ・設計・リファレンス
 ```
 
-デバッグには `KEI_DUMP_SMT=1 kei verify <path>`（生成した SMT スクリプトを表示）と `kei build --emit-c`（生成した C コードを保存）が便利です。
+デバッグや開発には以下のコマンド・環境変数が便利です。
+
+- `KEI_DUMP_SMT=1 kei verify <path>`: 生成した SMT スクリプトを表示
+- `KEI_TRACE=1 kei verify <path>`: 関数ごとの証明時間を表示
+- `kei build --emit-c <path>`: 生成した C コードを保存
+- `KEI_REGEN=1 cargo test --test selfhost`: `std/` や `src/codegen.rs` の変更後に `compiler/stdlib`・`compiler/genrt` を再生成
 
 ## コミット
 

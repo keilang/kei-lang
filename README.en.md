@@ -63,12 +63,12 @@ $ kei build examples/verified.kei --target aarch64-macos
 
 | | |
 |---|---|
-| 🔒 **Proof by default** | Overflow, division by zero, array bounds, refinement types, pre/postconditions, loop invariants and termination of loops and recursion become proof obligations automatically |
+| 🔒 **Proof by default** | Overflow, division by zero and bounds checks become proof obligations automatically, alongside refinement types, pre/postconditions, loop invariants and termination of loops and recursion |
 | 🧪 **Two pillars: proofs and tests** | Proofs check the meaning of the source; property-based tests check the compiled binary. Inputs are boundary values, SMT-solved values and random values, shrunk to a minimal counterexample |
-| 📜 **Verification certificate** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` per function as JSON, so reviewers know exactly where to look |
+| 📜 **Verification certificate** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` / `unverified` per function as JSON, so reviewers know exactly where to look |
 | 🤖 **AI-first diagnostics** | Stable error codes, counterexamples (arguments and locals), and fix hints, all available as `--json` for agent repair loops |
 | 🔌 **Capabilities** | Only functions that receive `Io` can perform I/O; side effects are visible in signatures |
-| 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), `match`, refinement types. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
+| 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), `match`, refinement types. Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
 | 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors |
 | 📦 **Single binary** | No GC, no VM. Cross-compiles to Linux / macOS / Windows / arm64 via `zig cc` |
 
@@ -131,7 +131,7 @@ import m "github.com/alice/mathx"          // an external module, fetched with g
 fn main(io: Io) {
     let p = geom.Point { x: 1, y: 2 }
     let q = geom.Point { x: 4, y: -2 }
-    println(io, m.triple(geom.manhattan(p, q)))
+    println(io, arrays.fill(3, m.triple(geom.manhattan(p, q))))
 }
 ```
 
@@ -236,6 +236,8 @@ Kei 0.1 is a **research prototype**, not ready for production.
 - Concurrency, effect rows and `protocol` are on the roadmap.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`).
 
+See [known limitations in the language reference](docs/03-language.md#既知の制限v01) (Japanese) for details.
+
 ## Why a new language?
 
 The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short:
@@ -268,12 +270,15 @@ KEI_TRACE=1 kei verify compiler/gen               # proof time per function
 ```
 src/
   lexer.rs  parser.rs  ast.rs   front end
+  astdump.rs                    AST dump (for comparing with the self-hosted compiler)
   loader.rs  modsys.rs          packages and imports, kei.mod / kei.sum / MVS / git fetching
+  names.rs                      qualified names and C identifiers
   typeck.rs                     type checking and capability rules
   verify.rs                     verification conditions, Z3, seeds for PBT
   codegen.rs                    C generation and the PBT harness
+  diag.rs                       diagnostics and error codes
   main.rs                       CLI
-std/                            bundled standard library (Kei, fully proved)
+std/                            bundled standard library (Kei; std/math and std/arrays are proved, std/os is trusted extern)
 compiler/                       the Kei compiler written in Kei (fully proved)
 ```
 

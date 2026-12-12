@@ -15,6 +15,8 @@ implementation by `cargo test` (`tests/selfhost.rs`).
 | `keic` | done: the compiler driver: load → gen → C compiler. Built by the Rust compiler, it rebuilds itself, and stage 1 and stage 2 are byte-identical (C and binary) | `kei build --emit-c`, and the programs it builds behave like Rust-built ones |
 | `check` | later: name resolution and type checking over the arena AST | `kei check --json` |
 
+`keilex`, `keiparse`, `keiload`, and `keigen` are thin CLI wrapper packages around `lex`, `parse`, `load`, and `gen` for running and comparing each stage standalone.
+
 ```bash
 kei verify compiler/lex
 kei build compiler/keilex -o keilex && ./keilex examples/strings.kei
@@ -38,3 +40,8 @@ lower level unless it has consumed a token.
 The SMT verifier stays in Rust. Type checking is still done by the Rust
 compiler: keic assumes a program that `kei check` accepts, and `--trusted`
 is only sound for programs proved by `kei verify` (keic itself is).
+
+Environment variables used here:
+- `KEI_CC`: C compiler command for `keic` (split on whitespace; otherwise `keic` tries `cc -static`, then `cc`).
+- `KEI_REGEN=1`: regenerate `compiler/stdlib/stdlib.kei` and `compiler/genrt/genrt.kei` during `cargo test --test selfhost`.
+- `KEI_TRACE=1` / `KEI_DUMP_SMT=1`: print per-function proof times or generated SMT-LIB2 scripts when running `kei verify`.

@@ -51,7 +51,7 @@ examples/bugs.kei:20: error[K0401]: property-based test failed for `average`: di
   reproduce: kei test examples/bugs.kei --seed 42
 ```
 
-全部証明できれば、実行時チェックを消した小さな静的バイナリになります。
+全部証明できれば、実行時チェックを消した小さな静的バイナリを任意のターゲット向けに生成できます。
 
 ```console
 $ kei build examples/verified.kei
@@ -63,9 +63,9 @@ $ kei build examples/verified.kei --target aarch64-macos
 
 | | |
 |---|---|
-| 🔒 **証明が既定** | オーバーフロー・ゼロ除算・添字範囲・篩型・事前/事後条件・ループ不変条件・ループと再帰の停止性を、書かなくても自動で証明義務にします |
+| 🔒 **証明が既定** | オーバーフロー・ゼロ除算・添字範囲は書かなくても自動で証明義務になり、篩型・事前/事後条件・ループ不変条件・ループと再帰の停止性も静的に証明します |
 | 🧪 **証明とテストの二本柱** | 証明はソースの意味を、PBT はコンパイル後のバイナリを検査します。PBT の入力は境界値 + SMT が解いた値 + 乱数で、失敗時は最小の入力まで縮小します |
-| 📜 **検証証明書** | `kei cert` で関数ごとに `proved+tested` / `proved` / `tested` / `failed` を JSON で出力します。人間がレビューすべき箇所が一目で分かります |
+| 📜 **検証証明書** | `kei cert` で関数ごとに `proved+tested` / `proved` / `tested` / `failed` / `unverified` を JSON で出力します。人間がレビューすべき箇所が一目で分かります |
 | 🤖 **AI ファーストの診断** | 安定したエラーコード、反例（引数とローカル変数の値）、修正ヒントを `--json` で返します。エージェントがそのまま修正ループを回せます |
 | 🔌 **ケイパビリティ** | I/O は `Io` を受け取った関数だけが行えます。シグネチャを見れば副作用の有無が分かります |
 | 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・`match`・篩型を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
@@ -116,7 +116,7 @@ kei explain K0301                  # エラーコードの説明
 | `kei run` | ビルドして実行 |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
 | `kei new` / `kei mod init` | モジュールの作成 |
-| `kei get <module>[@version]` | 依存の追加・更新 |
+| `kei get <module>[@version]` | 依存の追加・アップグレード/ダウングレード |
 | `kei mod tidy` / `download` / `verify` / `graph` | 依存の整理・取得・チェックサム検証・グラフ表示 |
 
 `path` は `.kei` ファイルかパッケージのディレクトリで、`./...` で配下の全パッケージを対象にできます。すべてのコマンドが `--json` に対応しています。
@@ -131,7 +131,7 @@ import m "github.com/alice/mathx"          // 外部モジュール（git から
 fn main(io: Io) {
     let p = geom.Point { x: 1, y: 2 }
     let q = geom.Point { x: 4, y: -2 }
-    println(io, m.triple(geom.manhattan(p, q)))
+    println(io, arrays.fill(3, m.triple(geom.manhattan(p, q))))
 }
 ```
 
@@ -242,7 +242,7 @@ Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定�
 
 既存の言語を調べた結果は [リサーチ](docs/01-research.md) にまとめています。要点は次の 3 つです。
 
-- AI が自力で証明を通せる率は、SMT 方式（Dafny 82%）のほうが対話型証明（Lean 27%）よりずっと高いため、SMT を主軸にし、Lean は難所の逃げ道にします。
+- AI が自力で証明を通せる率は、SMT 方式（Dafny 約 82%）のほうが対話型証明（Lean 約 27%）よりずっと高いため、SMT を主軸にし、Lean は難所の逃げ道にします。
 - Quint や TLA+ の状態機械検査は強力ですが、仕様と実装が別物になります。Kei では両者を同じソースに置きます（M4）。
 - 「契約の静的証明 + 単一ネイティブバイナリ + ケイパビリティ + 構造化並行 + AI 向け診断」をすべて持つ言語は、まだありません。
 
@@ -264,7 +264,7 @@ Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定�
 ## 開発
 
 ```bash
-cargo test --release      # 例題の証明・PBT・ビルド・エラーコードの回帰テスト
+cargo test --release      # 例題の証明・PBT・ビルド・エラーコード、セルフホストコンパイラと Rust 版の比較テスト
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スクリプトを見る
 KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間
 ```
@@ -272,16 +272,21 @@ KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間
 ```
 src/
   lexer.rs  parser.rs  ast.rs   フロントエンド
+  astdump.rs                    AST ダンプ（セルフホスト比較用）
   loader.rs  modsys.rs          パッケージ・import の解決、kei.mod / kei.sum / MVS / git 取得
+  names.rs                      修飾名と C 識別子の生成
   typeck.rs                     型検査とケイパビリティ規則
   verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
   codegen.rs                    C 生成と PBT ハーネス
+  diag.rs                       診断とエラーコード
   main.rs                       CLI
-std/                            同梱の標準ライブラリ（Kei 製、すべて証明済み）
+std/                            同梱の標準ライブラリ（Kei 製。std/math・std/arrays は証明済み、std/os は信頼基盤の extern）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 ```
 
-貢献の手順は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
+## 貢献
+
+貢献の手順は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。Issue や議論は日本語・英語のどちらでも歓迎します。
 
 ## ライセンス
 

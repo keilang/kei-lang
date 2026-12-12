@@ -42,10 +42,10 @@ fn binary_search(xs: [Int], key: Int) -> Option<Index>
 }
 ```
 - 配列境界・整数オーバーフロー・ゼロ除算・`match` の網羅性は**常に**証明義務（SPARK の「実行時エラー不在」相当が既定）。
-- 証明できない契約は**コンパイルエラー**（既定）。`--allow-runtime-checks` 時のみ実行時チェックに降格し、レポートに明記する。
+- 証明できない契約は**コンパイルエラー**（既定）。`--allow-runtime-checks` 時のみ実行時チェックに降格し、レポートに明記する（v0.1 では `kei build --allow-tested` で PBT 合格を条件に実行時チェック付きビルドを許可し、`--no-verify` で検証自体を省略する）。
 
 ### 2.2 保証レベルの明示（SPARK の段階的保証を拡張）
-各関数は検証レベルを持ち、`kei verify` は**検証証明書**（JSON）を出す:
+各関数は検証レベルを持ち、`kei verify` は**検証証明書**（JSON）を出す（v0.1 では証明書は `kei cert` が出力し、レベルは `proved+tested` / `proved` / `tested` / `failed` / `unverified` の 5 種。`std/os` などの `extern fn` は `trusted_externs` に記録され、`assumed` は現時点では空配列）:
 - `proved` … SMT で証明済み
 - `proved(lean)` … Lean 4 にエクスポートして証明済み（難所の逃げ道）
 - `tested` … プロパティベーステストのみ（`ensures` から自動生成）
@@ -62,7 +62,7 @@ fn binary_search(xs: [Int], key: Int) -> Option<Index>
   ```kei
   property reverse_involutive(xs: [Int]) { reverse(reverse(xs)) == xs }
   ```
-  同じ宣言を SMT が証明を試み、同時に PBT でも実行する。証明できなくても PBT が通れば `tested` として残る。
+  同じ宣言を SMT が証明を試み、同時に PBT でも実行する。証明できなくても PBT が通れば `tested` として残る（v0.1 の構文では本体に `assert` 文を書く：`property name(x: Int) { assert ... }`）。
 - **反例の資産化**: SMT の反例・PBT の失敗例は縮小（shrinking）して `tests/regressions/` に自動保存し、以後必ず再実行する。
 - **決定的**: シード固定で CI でも再現可能。失敗時は再現コマンドを JSON 診断に含める。
 - **状態付き PBT**: `protocol` の action をランダムに並べて `actor implements` の実装に流し込み、不変条件を検査する（Quint のモデルベーステストを言語内で実現）。
@@ -70,7 +70,7 @@ fn binary_search(xs: [Int], key: Int) -> Option<Index>
 - **コンパイラ自身の検証**: 証明済み関数も PBT にかけることで、C 生成・最適化・ランタイムのバグを検出する（翻訳検証の代わり）。
 
 ### 2.3 メモリ: 可変値セマンティクス + コンパイル時参照カウント
-- Hylo 式 MVS: 値はすべて独立。参照は一級値にしない（引数の `inout` / `sink` / `let` 渡しのみ）。→ **ライフタイム注釈不要、エイリアス不在**。
+- Hylo 式 MVS（Mutable Value Semantics。パッケージ管理の Minimal Version Selection とは別語）: 値はすべて独立。参照は一級値にしない（引数の `inout` / `sink` / `let` 渡しのみ）。→ **ライフタイム注釈不要、エイリアス不在**。
 - 実装は Koka/Lean の Perceus 方式 RC（コピーオンライト、一意なら in-place 更新）。GC 不要で決定的。
 - エイリアスがないので、SMT へのエンコードが単純（ヒープモデル不要に近い）→ 検証の自動化率が上がる。
 
@@ -126,13 +126,15 @@ actor Coordinator implements TwoPhaseCommit { ... }  // 実装がプロトコル
 
 | 項目 | 方針 | 理由 |
 |---|---|---|
-| コンパイラ実装言語 | **Rust** | 速度・安全性・パーサ/SMT 連携のエコシステム。将来セルフホストは検討 |
+| コンパイラ実装言語 | **Rust** | 速度・安全性・パーサ/SMT 連携のエコシステム。将来セルフホストは検討（v0.1 では字句解析・構文解析・ローダ・C 生成のセルフホストを `compiler/` で先行実装済み） |
 | バックエンド | **C 生成 → `zig cc` / clang で静的リンク** | 最短でネイティブ単一バイナリとクロスコンパイルを実現。Lean・Koka・Nim と同じ実績ある経路。後で LLVM/Cranelift も可 |
 | 検証 | 検証条件（VC）の生成 → **SMT-LIB2 テキスト → Z3 / cvc5**（外部プロセス） | ソルバを差し替え可能、コンパイル時のみ必要（実行バイナリには不要） |
 | 難所の証明 | Lean 4 へ証明義務をエクスポート | 表現力が要るときの逃げ道 |
 | モデル検査 | 自前の明示状態探索（有界）から開始 | 小さく始めて後で強化 |
 
 ### マイルストーン
+> 以下は設計当初の計画。v0.1 時点の実際の進捗と細分化（検証証明書は M1 で先行実装、M2 を M2a〜M2e に分割し M2d でセルフホストを実施）は [README.md](../README.md#ロードマップ) を参照。
+
 - **M0**（土台）: 字句・構文解析、型検査、C 生成。`fn`/`let`/`var`/`if`/`while`/構造体/列挙型/`match`。`hello`・`fib` がネイティブ単一バイナリになる。
 - **M1**（検証の核）: `requires`/`ensures`/`invariant`/`decreases`、篩型、境界・オーバーフロー検査を SMT で証明。反例付き JSON 診断。契約から PBT を自動生成する `kei test`。
 - **M2**: エフェクト行とケイパビリティ、`Result`、MVS + RC。
