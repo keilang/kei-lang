@@ -13,7 +13,7 @@ Kei proves your code correct with an SMT solver. You write the contract (what th
 7. Run `kei build <path> --strict` (succeeds only when every function is proved).
 8. Run `kei fmt <path>` to format files in place into the single standard layout (only white space changes; tokens and comments stay intact; CI enforces `kei fmt --check .`).
 9. Before handing work back, generate a new certificate and compare it with the baseline: `kei cert <path> > new.json` and `kei cert --diff old.json new.json`.
-10. Run `kei review --markdown` and put its output in the pull request description. It lists what the reviewer has to read (changed contracts and spec definitions, lowered assurance, escapes, unproved code) and marks proved implementation changes under unchanged contracts as machine-checked. Explain every item under "Read these" in your own words.
+10. Run `kei review --markdown` and include its output in the pull request description. It lists what the reviewer needs to read (changed contracts and spec definitions, lowered assurance, escapes, unproved code) and marks proved implementation changes under unchanged contracts as machine-checked. Explain every item under "Read these" in your own words.
 
 When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_review` and `kei_explain` instead. Every MCP tool runs in strict mode (`--strict`) with `--json` output, and paths must stay inside the server's startup directory.
 

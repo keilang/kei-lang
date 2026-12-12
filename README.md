@@ -119,7 +119,7 @@ kei explain K0301                  # エラーコードの説明
 | `kei run` | ビルドして実行 |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
 | `kei fmt` | 空白とインデントだけを整形（コメントと改行位置は保持）。`--check` は整形が必要なファイルを列挙するのみ |
-| `kei review` | main とのマージベースと比べ、人が読むべき変更（契約・`spec fn` の定義の変更、保証の低下、逃げ道）と、機械が保証済みの変更（契約が同じままの証明済みの実装変更）を分けて表示。`--markdown` で PR に貼れる形式 |
+| `kei review` | main とのマージベースと比べ、人が読むべき変更（契約や `spec fn` の定義変更、保証の低下、逃げ道）と、機械が保証済みの変更（契約が変わっていない証明済みの実装変更）を分けて表示。`--markdown` で PR に貼れる形式で出力 |
 | `kei new` / `kei mod init` | モジュールの作成 |
 | `kei get <module>[@version]` | 依存の追加・アップグレード/ダウングレード |
 | `kei mod tidy` / `download` / `verify` / `graph` | 依存の整理・取得・チェックサム検証・グラフ表示 |
@@ -128,7 +128,7 @@ kei explain K0301                  # エラーコードの説明
 
 ## AI エージェントから使う（MCP）
 
-`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_fmt`・`kei_review`・`kei_explain` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。`kei_review` は、エージェントとその PR を見る人に、人が読むべき変更を示します。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
+`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_fmt`・`kei_review`・`kei_explain` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。`kei_review` は、エージェント自身や PR のレビュー担当者に向けて、人が読むべき変更を示します。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトのディレクトリで実行
