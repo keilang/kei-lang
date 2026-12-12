@@ -257,12 +257,12 @@ fn main(io: Io) {
 - **Robustness**: limits on head and body size, header count and open connections; header-read, idle and write timeouts; keep-alive, chunked bodies, `Expect: 100-continue` and `HEAD`. Inputs that enable request smuggling, such as conflicting Content-Length and Transfer-Encoding, are rejected with 400.
 - **Proved properties**: the parser terminates on every input; an accepted method is a token, headers contain only RFC 9110 characters, and the body is within the limit. Serialization never emits an invalid header (no CR/LF injection).
 - **APIs that prevent accidents**: static files are served only through a `SafePath` (a refinement type for normalized paths), so directory traversal via `/../` or `%2e%2e` cannot be written. `query_get` returns `Found`, `Missing` or `Malformed`, and `route_match` (such as `/users/:id`) returns `Matched` or `NoMatch`, so exhaustive `match` prevents missing, malformed or unmatched input from slipping through.
-- **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are read by the same proved parser as requests, within limits and an overall timeout, and failures come back as `FetchFailed(reason)` (plain `http://` only; the call blocks the calling process).
-- **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders reject non-canonical input and report the offset of the first bad byte.
+- **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are parsed with the same proved parser as the server, enforcing size limits and an overall timeout; failures return `FetchFailed(reason)` (plain `http://` only; blocks the calling process).
+- **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders and validators reject non-canonical input and report the offset of the first invalid byte.
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
 
-See [`examples/webserver`](examples/webserver/main.kei) for a full example and [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS (`https://`) and structured concurrency are planned. TLS will support only TLS 1.3 with AEAD ciphers, with the post-quantum hybrid X25519MLKEM768 as the default key exchange ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese).
+See [`examples/webserver`](examples/webserver/main.kei) for a full example and [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS (`https://`) and structured concurrency are planned. TLS support will be restricted to TLS 1.3 with AEAD cipher suites and use the post-quantum hybrid X25519MLKEM768 as the default key exchange ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese).
 
 ## Self-hosting
 

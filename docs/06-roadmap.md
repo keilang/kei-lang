@@ -301,7 +301,7 @@ graph LR
 - 完了条件: h1spec 等の HTTP/1.1 準拠テストに合格。スローロリス等の負荷試験でワーカーが枯渇しない。JSON API の例題（CRUD）が std だけで書ける。
 
 **S5 std/crypto と TLS**
-- 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 のみ、AEAD のみ、鍵交換は X25519MLKEM768 を既定、P-256・RSA PKCS#1 v1.5・SHA-1 は既定で拒否）。
+- 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、P-256・RSA PKCS#1 v1.5・SHA-1 は既定で拒否）。
 - 完了条件: 既知ベクタ（NIST）で全一致。`https://` クライアントとサーバーが動く。TLS 1.2 以下や CBC スイートしか提示しない相手との接続が失敗することをテストで確認する。信頼基盤の一覧に出自（検証済みか否か）を明記。
 
 **S6 耐量子暗号（PQC）とハイブリッド TLS**
@@ -317,8 +317,8 @@ graph LR
 - 完了条件: パス正規化の結果が `..` セグメントを含まず冪等であることを proved。トラバーサル（`/../etc/passwd`、`%2e%2e`、`%2f`、NUL）が tests/net.rs の E2E で全て 400/404。examples/webserver に静的ファイル配信を追加。
 
 **S9 HTTP クライアント（平文 HTTP/1.1）**
-- 内容: `std/net` の `dial`（タイムアウト付き接続）と、`std/http` の `parse_url`・`fetch`・`get`。1 接続 1 リクエスト（`Connection: close`）で、全体のタイムアウトと上限を守る。レスポンスはサーバーと同じ証明済みのパーサで読む。並行との統合は C3、`https://` は S5。
-- 完了条件: std/http 全体が proved のまま。tests/net.rs の E2E で、chunked・close 区切り・1xx 中間応答・204・Content-Length の重複・途中切断・不正なステータス行・タイムアウト・不正な URL とメソッドを確認。
+- 内容: `std/net` の `dial`（タイムアウト付き接続）と、`std/http` の `parse_url`・`fetch`・`get`。1 接続 1 リクエスト（`Connection: close`）で、サイズ上限と全体のタイムアウトを守る。レスポンスはサーバーと同じ証明済みパーサで読む。並行との統合は C3、`https://` は S5。
+- 完了条件: `std/http` 全体が proved のまま。`tests/net.rs` の E2E で、chunked・close 区切り・1xx 中間応答・204・Content-Length の重複・途中切断・不正なステータス行・タイムアウト・不正な URL・不正なメソッドを確認。
 
 ### D 開発体験
 

@@ -126,13 +126,13 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 
 ### クライアント
 
-`get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、1 つのリクエストを新しい接続で送り、レスポンス全体を読みます（`Connection: close`）。
+`get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、新しい接続を使って 1 つのリクエストを送信し、レスポンス全体を読み込みます（`Connection: close`）。
 
-- URL は `http://host[:port][/path][?query]` だけを受け付けます（IPv6 は `[::1]`）。`https://`、ユーザー情報、フラグメントは `FetchFailed` になります。
-- メソッドはトークン、ヘッダは `token`・`field_value` でなければ何も送りません。Host・Content-Length・Connection は自動で付け、`headers` 内の同名フィールドは捨てます。
-- レスポンスはリクエストと同じ証明済みの `fields`・`meta`・`chunked_body` で読みます。1xx の中間応答は読み飛ばします。Content-Length の重複や Transfer-Encoding との矛盾は拒否します。
-- `ClientOptions` の `timeout_ms`（名前解決を除く全体、既定 30 秒）と `limits`（既定はヘッダ 64 KiB・100 個、本文 16 MiB）を超えると `FetchFailed` になります。
-- 呼び出したプロセスはブロックします。サーバーのハンドラから呼ぶと、そのワーカーの全接続が止まります（C3 で解消予定）。
+- URL は `http://host[:port][/path][?query]` だけを受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。`https://`、ユーザー情報（`user@`）、フラグメント（`#...`）は `FetchFailed` を返します。
+- メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ何も送信せず `FetchFailed` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
+- レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばし、Content-Length の重複や Transfer-Encoding との矛盾は `FetchFailed` として拒否します。
+- `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `FetchFailed` を返します。
+- 呼び出し元のプロセスをブロックします。サーバーのハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります（ロードマップ C3 で解消予定）。
 
 ```kei
 let r = http.get(io, "http://127.0.0.1:8080/health")
@@ -156,7 +156,7 @@ Go net/http 約 77,000 req/s。どちらも負荷ツール側が律速してい�
 
 ## 制限と今後
 
-- TLS は未対応です。当面はリバースプロキシ（Caddy・nginx など）の後ろで使ってください。TLS を実装するときは TLS 1.3 と AEAD だけを採用し、鍵交換は X25519MLKEM768 を既定にします（[ADR 0006](adr/0006-tls-and-crypto-policy.md)）
+- TLS は未対応です。当面はリバースプロキシ（Caddy・nginx など）の後ろで使ってください。TLS を実装する際は TLS 1.3 と AEAD のみを採用し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](adr/0006-tls-and-crypto-policy.md)）
 - ハンドラの中で遅い I/O をするとそのワーカーが止まります。構造化並行（タスク・キャンセル・タイムアウト）は次の段階です
 - Windows はまだ動きません（ビルドは通り、すべての呼び出しが失敗を返します）
 - HTTP/2 は今後
