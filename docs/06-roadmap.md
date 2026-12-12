@@ -182,8 +182,8 @@ graph LR
 - 完了条件: `Int`・`Str`・構造体の各インスタンスで proved かつ PBT 合格（`tests/generics.rs`）。他パッケージのジェネリック宣言を使える。型引数を推論できない・型引数の数が違う・直接の入れ子配列になる・インスタンスが無限に増える場合をそれぞれ診断する。Kei 製 `keic` でもジェネリックなプログラムをビルドできる。
 
 **L2 `Option<T>`/`Result<T, E>` と `?`**
-- 内容: std/core に `Option`・`Result`（型とバリアントは import なしで使える）。`?` は `Err`/`None` の早期 return で、`let`・代入・`return` の値全体と呼び出し文にだけ書ける（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。`ensures` で `result` に対する `match` が書ける。
-- 完了条件: `?` を使ったプログラム（ジェネリック関数の中を含む）が proved かつ PBT 合格し、Kei 製 `keic` でもビルドできる（`tests/try.rs`）。`?` の誤用を診断する。`std/os` の `ReadResult`・`DirResult` の `Result` への移行は、compiler/ が stage0 に頼らずにビルドできるようになってから（R2）。
+- 内容: `std/core` に `Option`・`Result`（型とバリアントは import なしで使える）。`?` は `Err`/`None` の早期 return で、`let`・代入・`return` の値全体と呼び出し文にだけ書ける（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。`ensures` で `result` に対する `match` が書ける。
+- 完了条件: `?` を使ったプログラム（ジェネリック関数の中を含む）が proved かつ PBT 合格し、Kei 製 `keic` でもビルドできる（`tests/try.rs`）。`?` の誤用を診断する。`std/os` の `ReadResult`・`DirResult` を `Result` へ移行する作業は、`compiler/` が stage0 に頼らずにビルドできるようになってから（R2）行う。
 
 **L3 再帰型と再帰 spec fn**
 - 内容: `enum List<T> { Nil, Cons(T, List<T>) }` のような再帰型（値セマンティクスのまま RC で実装）。SMT では代数的データ型として表現。再帰 `spec fn` は `decreases` 付きで許可。
