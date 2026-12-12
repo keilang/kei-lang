@@ -159,7 +159,8 @@ fn main() {
         }
         "mcp" => exit(mcp::serve()),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
-            let files: Vec<&String> = args[2..].iter().filter(|a| *a != "--json").collect();
+            // flags such as --json and --strict are accepted; the rest are the files
+            let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
             if files.len() != 2 {
                 eprintln!("usage: kei cert --diff OLD.json NEW.json [--json]");
                 exit(2);

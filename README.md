@@ -124,7 +124,7 @@ kei explain K0301                  # エラーコードの説明
 
 ## AI エージェントから使う（MCP）
 
-`kei mcp` は標準入出力で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_explain` をツールとして呼べ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動したディレクトリの中に限られ、すべてのツールが厳格モード（`--strict`）で動くので検証を弱めることはできません。エージェント向けの手引きは [AGENTS.md](AGENTS.md) です。
+`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_explain` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトのディレクトリで実行

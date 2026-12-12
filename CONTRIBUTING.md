@@ -22,7 +22,7 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
   cargo test --release
   ```
 
-- CI の `assurance` ジョブは、std と compiler/ を `--strict` で検証し、PR では base ブランチとの証明書の差分（`kei cert --diff`）を取ります。保証レベルを下げる変更や逃げ道（証明されていない property・`decreases *`・タイムアウトの延長）の追加は失敗します。意図した変更なら、PR の説明に理由を書いてレビューを受けてください。
+- CI の `assurance` ジョブは、`std/` と `compiler/` を `--strict` で検証し、PR では base ブランチとの証明書差分（`kei cert --diff`）を取ります。保証レベルの低下、関数の削除、逃げ道（証明されていない `property`・`decreases *`・タイムアウト延長）や信頼する `extern` の追加があると失敗します（契約の変更もレビュー対象として一覧に出ます）。意図した変更であれば、PR の説明に理由を明記してレビューを受けてください。
 - 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを追加してください。
   - 新しい診断を追加したら、`src/diag.rs` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
   - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。
@@ -30,7 +30,7 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
 
 ## コンパイラの二重実装について
 
-新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版の `src/` のフロントエンド（`parser.rs`・`typeck.rs`・`codegen.rs`）は、`compiler/` をビルドするための stage0 として凍結します。直すのは stage0 としてのバグだけです。検証器（`src/verify.rs`）は、Kei への移植（ロードマップ R2）が終わるまで Rust に残ります。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) を参照してください。
+新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版（`src/`）のフロントエンド（`parser.rs`・`typeck.rs`・`codegen.rs`）は、`compiler/` をビルドするための stage0 として凍結します。修正するのは stage0 としてのバグだけです。検証器（`src/verify.rs`）は、Kei への移植（ロードマップ R2）が終わるまで Rust に残ります。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) を参照してください。
 
 ## コードの地図
 
