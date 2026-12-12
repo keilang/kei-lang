@@ -20,7 +20,7 @@ pub fn main() !void {
     while (i < n) : (i += 1) try xs.append(alloc, .{ .id = i, .bal = @mod(i, 100) });
     var acc: i64 = 0;
     var r: usize = 0;
-    while (r < 200) : (r += 1) {
+    while (r < 2000) : (r += 1) {
         for (xs.items) |*p| {
             var a = p.*;
             if (a.bal < 1000000) a.bal += 1;

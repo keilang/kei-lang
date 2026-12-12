@@ -23,7 +23,7 @@ fn main() {
         xs.push(Acct { id: i, bal: i % 100 });
     }
     let mut acc: i64 = 0;
-    for _ in 0..200 {
+    for _ in 0..2000 {
         for k in 0..xs.len() {
             let mut a = xs[k];
             if a.bal < 1000000 {

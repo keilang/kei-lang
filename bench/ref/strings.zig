@@ -12,7 +12,7 @@ pub fn main() !void {
     const alloc = std.heap.c_allocator;
     var total: i64 = 0;
     var r: usize = 0;
-    while (r < 20) : (r += 1) {
+    while (r < 200) : (r += 1) {
         var s: std.ArrayList(u8) = .empty;
         defer s.deinit(alloc);
         var i: i64 = 0;

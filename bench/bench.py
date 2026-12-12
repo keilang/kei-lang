@@ -29,29 +29,70 @@ BENCHES = ["sieve", "records", "strings"]
 RUN_REL, RUN_ABS = 0.20, 0.010  # run time: +20% and +10 ms
 SIZE_REL = 0.05  # binary size: +5%
 BUILD_REL, BUILD_ABS = 0.50, 1.0  # build/verify time: +50% and +1 s
+BUILD_RUNS = 3  # interleaved build/verify rounds when comparing against --base
 
 
-def sh(cmd, **kw):
-    return subprocess.run(cmd, cwd=ROOT, check=True, capture_output=True, text=True, **kw)
-
-
-def timed(cmd):
+def try_timed(cmd):
     t = time.perf_counter()
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     dt = time.perf_counter() - t
     if p.returncode != 0:
-        sys.exit(f"command failed: {' '.join(cmd)}\n{p.stdout}{p.stderr}")
+        return None, (p.stdout + p.stderr).strip()
     return dt, (p.stdout + p.stderr).strip()
 
 
-def build_kei(kei, out):
-    """Build every bench with `kei`; return {bench: (path, build_seconds, size)}."""
-    res = {}
+def timed(cmd):
+    dt, out = try_timed(cmd)
+    if dt is None:
+        sys.exit(f"command failed: {' '.join(cmd)}\n{out}")
+    return dt, out
+
+
+def build_benches(kei, base_kei, out, notes):
+    """Build every bench with `kei` (and `base_kei`, interleaved).
+
+    Returns (new, base) where each maps bench -> (exe_path, median_build_s, size).
+    If `base_kei` cannot build a benchmark (e.g. new syntax or stdlib), base
+    comparison is skipped for that benchmark with a note instead of aborting.
+    """
+    os.makedirs(f"{out}/new", exist_ok=True)
+    if base_kei:
+        os.makedirs(f"{out}/base", exist_ok=True)
+    # Warm up z3 / zig cc caches before timing so the first build does not
+    # pay cold libc/compiler-rt compilation cost on a fresh CI runner.
+    if BENCHES:
+        timed([kei, "build", f"bench/{BENCHES[0]}.kei", "-o", os.path.join(out, "_warmup")])
+
+    new = {}
+    base = {} if base_kei else None
+    rounds = BUILD_RUNS if base_kei else 1
     for b in BENCHES:
-        exe = os.path.join(out, b)
-        dt, _ = timed([kei, "build", f"bench/{b}.kei", "-o", exe])
-        res[b] = (exe, dt, os.path.getsize(exe))
-    return res
+        src = f"bench/{b}.kei"
+        new_exe = os.path.join(out, "new", b)
+        base_exe = os.path.join(out, "base", b) if base_kei else None
+        new_dts = []
+        base_dts = []
+        base_ok = base_kei is not None
+        for r in range(rounds):
+            order = ("new", "base") if r % 2 == 0 else ("base", "new")
+            for who in order:
+                if who == "new":
+                    dt, _ = timed([kei, "build", src, "-o", new_exe])
+                    new_dts.append(dt)
+                elif base_ok:
+                    dt, err = try_timed([base_kei, "build", src, "-o", base_exe])
+                    if dt is None:
+                        base_ok = False
+                        notes.append(f"{b}: base compiler could not build {src} (base comparison skipped)")
+                        print(f"note: base could not build {src}:\n{err}", file=sys.stderr)
+                    else:
+                        base_dts.append(dt)
+            if not base_ok:
+                break
+        new[b] = (new_exe, statistics.median(new_dts), os.path.getsize(new_exe))
+        if base is not None and base_ok:
+            base[b] = (base_exe, statistics.median(base_dts), os.path.getsize(base_exe))
+    return new, base
 
 
 def build_refs(out):
@@ -81,22 +122,54 @@ def build_refs(out):
     return res
 
 
-def measure(exes, runs):
-    """Run every executable `runs` times, interleaved; return median seconds and output."""
-    times = {k: [] for k in exes}
+def measure_bench(items, runs):
+    """Run one benchmark's executables interleaved with alternating order."""
+    times = {who: [] for who, _ in items}
     outs = {}
-    for k, exe in exes.items():  # warm-up, and capture output
-        _, outs[k] = timed([exe])
-    for _ in range(runs):
-        for k, exe in exes.items():
+    for who, exe in items:  # warm-up, and capture output
+        _, outs[who] = timed([exe])
+    for r in range(runs):
+        seq = items if r % 2 == 0 else list(reversed(items))
+        for who, exe in seq:
             dt, _ = timed([exe])
-            times[k].append(dt)
-    return {k: statistics.median(v) for k, v in times.items()}, outs
+            times[who].append(dt)
+    return {who: statistics.median(v) for who, v in times.items()}, outs
 
 
-def verify_time(kei):
-    dt, _ = timed([kei, "verify", "compiler/..."])
-    return dt
+def measure_verify(kei, base_kei, notes):
+    """Time `kei verify compiler/...` (interleaved median when comparing with base)."""
+    if not base_kei:
+        dt, _ = timed([kei, "verify", "compiler/..."])
+        return {"new": dt}
+    new_dts = []
+    base_dts = []
+    base_ok = True
+    for r in range(BUILD_RUNS):
+        order = ("new", "base") if r % 2 == 0 else ("base", "new")
+        for who in order:
+            if who == "new":
+                dt, _ = timed([kei, "verify", "compiler/..."])
+                new_dts.append(dt)
+            elif base_ok:
+                dt, err = try_timed([base_kei, "verify", "compiler/..."])
+                if dt is None:
+                    base_ok = False
+                    notes.append("kei verify compiler/...: base compiler failed (base comparison skipped)")
+                    print(f"note: base could not verify compiler/...:\n{err}", file=sys.stderr)
+                else:
+                    base_dts.append(dt)
+        if not base_ok:
+            break
+    vt = {"new": statistics.median(new_dts)}
+    if base_ok:
+        vt["base"] = statistics.median(base_dts)
+    return vt
+
+
+def pct(new_v, base_v):
+    if base_v <= 0:
+        return "—"
+    return f"{(new_v / base_v - 1) * 100:+.0f}%"
 
 
 def main():
@@ -110,31 +183,35 @@ def main():
     ap.add_argument("--markdown", help="append a Markdown report to this file")
     a = ap.parse_args()
 
-    tmp = tempfile.mkdtemp(prefix="kei-bench-")
-    os.makedirs(f"{tmp}/new")
-    new = build_kei(os.path.abspath(a.kei), f"{tmp}/new")
-    base = None
-    if a.base:
-        os.makedirs(f"{tmp}/base")
-        base = build_kei(os.path.abspath(a.base), f"{tmp}/base")
-    refs = build_refs(tmp) if a.refs else {}
+    kei = os.path.abspath(a.kei)
+    base_kei = os.path.abspath(a.base) if a.base else None
+    notes = []
 
-    exes = {("new", b): v[0] for b, v in new.items()}
-    if base:
-        exes.update({("base", b): v[0] for b, v in base.items()})
-    exes.update({(lang, b): v[0] for (b, lang), v in refs.items()})
-    med, outs = measure(exes, a.runs)
+    with tempfile.TemporaryDirectory(prefix="kei-bench-") as tmp:
+        new, base = build_benches(kei, base_kei, tmp, notes)
+        refs = build_refs(tmp) if a.refs else {}
 
-    problems = []
-    for (who, b), o in outs.items():
-        if o != outs[("new", b)]:
-            problems.append(f"{b}: output of {who} ({o!r}) differs from kei ({outs[('new', b)]!r})")
+        med = {}
+        outs = {}
+        for b in BENCHES:
+            items = [("new", new[b][0])]
+            if base and b in base:
+                items.append(("base", base[b][0]))
+            for (bb, lang), v in sorted(refs.items()):
+                if bb == b:
+                    items.append((lang, v[0]))
+            b_med, b_outs = measure_bench(items, a.runs)
+            for who, val in b_med.items():
+                med[(who, b)] = val
+            for who, val in b_outs.items():
+                outs[(who, b)] = val
 
-    vt = {}
-    if a.verify:
-        vt["new"] = verify_time(a.kei)
-        if base:
-            vt["base"] = verify_time(a.base)
+        problems = []
+        for (who, b), o in outs.items():
+            if o != outs[("new", b)]:
+                problems.append(f"{b}: output of {who} ({o!r}) differs from kei ({outs[('new', b)]!r})")
+
+        vt = measure_verify(kei, base_kei, notes) if a.verify else {}
 
     rows = []
     for b in BENCHES:
@@ -145,7 +222,7 @@ def main():
             "build_s": new[b][1],
             "refs": {lang: med[(lang, b)] for (bb, lang) in refs if bb == b},
         }
-        if base:
+        if base and b in base:
             r.update(base_run_s=med[("base", b)], base_size=base[b][2], base_build_s=base[b][1])
             if r["run_s"] > r["base_run_s"] * (1 + RUN_REL) and r["run_s"] - r["base_run_s"] > RUN_ABS:
                 problems.append(f"{b}: run time {r['base_run_s']:.3f}s -> {r['run_s']:.3f}s")
@@ -159,41 +236,50 @@ def main():
 
     langs = sorted({lang for (_, lang) in refs})
     head = ["bench", "kei run (s)"]
-    if base:
+    if base is not None:
         head += ["base run (s)", "change"]
     head += [f"{lang} (s)" for lang in langs] + ["size (bytes)"]
-    if base:
+    if base is not None:
         head += ["base size"]
     head += ["build (s)"]
+    if base is not None:
+        head += ["base build (s)"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
+        has_base = "base_run_s" in r
         c = [r["bench"], f"{r['run_s']:.3f}"]
-        if base:
-            c += [f"{r['base_run_s']:.3f}", f"{(r['run_s'] / r['base_run_s'] - 1) * 100:+.0f}%"]
+        if base is not None:
+            c += [f"{r['base_run_s']:.3f}", pct(r["run_s"], r["base_run_s"])] if has_base else ["—", "—"]
         c += [f"{r['refs'][lang]:.3f}" if lang in r["refs"] else "—" for lang in langs]
         c += [str(r["size"])]
-        if base:
-            c += [str(r["base_size"])]
+        if base is not None:
+            c += [str(r["base_size"]) if has_base else "—"]
         c += [f"{r['build_s']:.2f}"]
+        if base is not None:
+            c += [f"{r['base_build_s']:.2f}" if has_base else "—"]
         lines.append("| " + " | ".join(c) + " |")
     report = "\n".join(lines)
     if vt:
         report += f"\n\n`kei verify compiler/...`: {vt['new']:.1f}s"
         if "base" in vt:
-            report += f" (base {vt['base']:.1f}s)"
+            report += f" (base {vt['base']:.1f}s, {pct(vt['new'], vt['base'])})"
     report += f"\n\nMedian of {a.runs} interleaved runs on the same machine.\n"
+    if notes:
+        report += "\n**Notes:**\n" + "".join(f"- {n}\n" for n in notes)
     if problems:
         report += "\n**Regressions:**\n" + "".join(f"- {p}\n" for p in problems)
-    elif base:
+    elif base is not None:
         report += "\nNo regression against the base.\n"
     print(report)
     if a.markdown:
         with open(a.markdown, "a") as f:
             f.write("## Benchmarks\n\n" + report + "\n")
     if a.json:
+        out_data = {"rows": rows, "verify_s": vt, "problems": problems}
+        if notes:
+            out_data["notes"] = notes
         with open(a.json, "w") as f:
-            json.dump({"rows": rows, "verify_s": vt, "problems": problems}, f, indent=2)
-    shutil.rmtree(tmp, ignore_errors=True)
+            json.dump(out_data, f, indent=2)
     sys.exit(1 if problems else 0)
 
 

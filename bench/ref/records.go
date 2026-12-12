@@ -22,7 +22,7 @@ func main() {
 		xs = append(xs, Acct{i, i % 100})
 	}
 	acc := 0
-	for r := 0; r < 200; r++ {
+	for r := 0; r < 2000; r++ {
 		for k := range xs {
 			a := xs[k]
 			if a.bal < 1000000 {

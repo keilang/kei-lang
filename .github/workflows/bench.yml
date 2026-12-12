@@ -48,7 +48,7 @@ jobs:
           fi
           git cat-file -e "$base^{commit}" 2>/dev/null || base=HEAD^
           echo "base: $base"
-          git worktree add ../base "$base"
+          git worktree add --detach ../base "$base"
           cargo build --release --manifest-path ../base/Cargo.toml --target-dir ../base/target
       - name: Run benchmarks
         run: |
@@ -59,3 +59,4 @@ jobs:
         with:
           name: bench
           path: bench.json
+          if-no-files-found: ignore

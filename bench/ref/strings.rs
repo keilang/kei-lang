@@ -6,7 +6,7 @@ fn count_byte(s: &str, b: u8) -> i64 {
 
 fn main() {
     let mut total: i64 = 0;
-    for _ in 0..20 {
+    for _ in 0..200 {
         let mut s = String::new();
         for i in 0..200000 {
             write!(s, "{i},").unwrap();

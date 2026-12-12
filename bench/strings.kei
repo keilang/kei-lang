@@ -19,9 +19,9 @@ fn count_byte(s: Str, b: Int) -> Int
 fn main(io: Io) {
     var total = 0
     var r = 0
-    while r < 20
-        invariant 0 <= r && r <= 20 && total >= 0
-        decreases 20 - r
+    while r < 200
+        invariant 0 <= r && r <= 200 && total >= 0
+        decreases 200 - r
     {
         var s = ""
         var i = 0

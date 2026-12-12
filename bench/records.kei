@@ -30,9 +30,9 @@ fn main(io: Io) {
     }
     var r = 0
     var acc = 0
-    while r < 200
-        invariant 0 <= r && r <= 200
-        decreases 200 - r
+    while r < 2000
+        invariant 0 <= r && r <= 2000
+        decreases 2000 - r
     {
         var k = 0
         while k < len(xs)

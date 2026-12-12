@@ -17,7 +17,7 @@ func countByte(s []byte, b byte) int {
 
 func main() {
 	total := 0
-	for r := 0; r < 20; r++ {
+	for r := 0; r < 200; r++ {
 		var s []byte
 		for i := 0; i < 200000; i++ {
 			s = strconv.AppendInt(s, int64(i), 10)
