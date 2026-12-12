@@ -17,7 +17,7 @@
 - Kei で書いたパッケージローダ（`compiler/load`、名前の修飾とリンク）と `kei ast --linked`
 - `std/os`: `list_dir`（`DirResult`）と `real_path`
 - Kei で書いた C バックエンド（`compiler/gen`、全関数を証明済み）。Rust 版と同一の C を出し、自分自身を不動点までコンパイルできる
-- Kei で書いたコンパイラドライバ `compiler/keic`（読み込み→C 生成→C コンパイラ）。Rust 版でビルドした keic が自分自身をビルドし、2 段目と 3 段目のバイナリが完全一致する
+- Kei で書いたコンパイラドライバ `compiler/keic`（読み込み→C 生成→C コンパイラ）。Rust 版でビルドした keic が自分自身をビルドし、2 段目と 3 段目の C が完全一致する（Linux ではバイナリも一致）
 - `std/os`: `run`（外部プログラムの実行）と `env`（環境変数）
 - `kei verify` は関数ごとに全コアで並列に証明する。`KEI_TRACE=1` で関数ごとの証明時間を表示
 

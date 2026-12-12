@@ -303,7 +303,10 @@ fn keic_compiles_itself_to_a_fixed_point() {
     stage("keic1", "keic2");
     let c1 = std::fs::read(p("keic1.c")).unwrap();
     assert!(c1 == std::fs::read(p("keic2.c")).unwrap(), "keic1 and keic2 generate different C");
-    assert!(std::fs::read(p("keic1")).unwrap() == std::fs::read(p("keic2")).unwrap(), "keic1 and keic2 differ");
+    // macOS signs binaries with their file name, so compare them on Linux only
+    if cfg!(target_os = "linux") {
+        assert!(std::fs::read(p("keic1")).unwrap() == std::fs::read(p("keic2")).unwrap(), "keic1 and keic2 differ");
+    }
     let o = kei(&["build", "compiler/keic", "--emit-c", "-o", &p("rust")]);
     assert!(o.status.success());
     assert!(c1 == std::fs::read(p("rust.c")).unwrap(), "keic generates different C than the Rust compiler");
