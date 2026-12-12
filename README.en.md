@@ -122,6 +122,14 @@ kei explain K0301                  # explain an error code
 
 `path` is a `.kei` file or a package directory; `./...` covers every package below. Every command supports `--json`.
 
+## Use from AI agents (MCP)
+
+`kei mcp` is an MCP server on stdio. Agents call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build` and `kei_explain` as tools and get the same structured results as `--json`, counterexamples included. To prevent accidents, paths must stay inside the directory the server was started in, and `kei_build` cannot skip verification. The guide for agents is [AGENTS.md](AGENTS.md).
+
+```bash
+claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
+```
+
 ## Packages and imports
 
 ```kei

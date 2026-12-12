@@ -122,6 +122,14 @@ kei explain K0301                  # エラーコードの説明
 
 `path` は `.kei` ファイルかパッケージのディレクトリで、`./...` で配下の全パッケージを対象にできます。すべてのコマンドが `--json` に対応しています。
 
+## AI エージェントから使う（MCP）
+
+`kei mcp` は標準入出力で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_cert`・`kei_build`・`kei_explain` をツールとして呼べ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動したディレクトリの中に限られ、`kei_build` からは検証を省略できません。エージェント向けの手引きは [AGENTS.md](AGENTS.md) です。
+
+```bash
+claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトのディレクトリで実行
+```
+
 ## パッケージと import
 
 ```kei

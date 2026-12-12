@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `kei mcp`: AI エージェント向けの MCP サーバー（check・verify・test・cert・build・explain、言語資料をリソースとして提供。パスは起動ディレクトリ内に限定し、build から検証は省略できない）と、エージェント向けの手引き `AGENTS.md`
 - 文字列型 `Str`（連結・比較・添字・`substr`・`to_str`・`from_byte`）と文字リテラル `'a'`
 - `std/os`: ファイルの読み書き、標準入出力、コマンドライン引数、終了コード
 - 標準ライブラリ専用の `extern fn`（`kei cert` の `trusted_externs` に列挙）
