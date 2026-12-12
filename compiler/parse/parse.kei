@@ -2009,7 +2009,7 @@ fn at(n: Node) -> Str {
     return "@" + to_str(n.line) + ":" + to_str(n.col)
 }
 
-fn quote(text: Str) -> Str {
+pub fn quote(text: Str) -> Str {
     var o = "\""
     var i = 0
     while i < len(text)

@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 追加
+- `kei` は既定で読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行うようになった（ADR 0001）。出力は `kei core` 形式（ファイル表付きの正規テキスト）で、Rust 側の検証器と C 生成が `src/astparse.rs` で読み戻す。`keifront` は `kei` に埋め込まれており、初回実行時に `$KEI_HOME/front/` へビルドしてキャッシュされる。`KEI_STAGE0=1` で Rust 版フロントエンドに戻せる
+- `compiler/load` が `kei` から渡されたビルドリストで依存モジュールを解決できるようになった（`load_with`）。`keiload --core` と `kei core [--roundtrip | --compare CORE PATH]` を追加
 - 厳格モード `--strict`（または `KEI_STRICT=1`）: `--no-verify`・`--allow-tested`・既定（10000 ms）を超える `--timeout` を拒否し（K0601）、証明されていない `property` をエラーにする（K0602）
 - `kei cert` に逃げ道の一覧 `escapes`（証明されていない `property`・`decreases *`・延長したタイムアウト）と、関数ごとの契約ハッシュ `contract.hash` を追加
 - `kei cert --diff OLD NEW`: 2 つの証明書を比較し、保証レベルの低下・関数の削除・逃げ道や信頼する `extern` の追加をエラー（K0603）とし、契約の変更をレビュー対象として列挙。CI に厳格検証と base ブランチとの証明書差分を取る `assurance` ジョブを追加

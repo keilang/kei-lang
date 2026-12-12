@@ -1,17 +1,24 @@
-// keiload: print the linked program, like `kei ast --linked PATH`.
+// keiload: print the linked program, like `kei ast --linked PATH`, or with
+// --core in the format read by the verifier, like `kei core PATH`.
 import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 
 fn main(io: Io) {
     let argv = os.args(io)
-    if len(argv) != 1 {
-        os.eprint(io, "usage: keiload PATH\n")
+    let core = len(argv) == 2 && argv[0] == "--core"
+    if len(argv) != 1 && !core {
+        os.eprint(io, "usage: keiload [--core] PATH\n")
         os.exit(io, 2)
         return
     }
-    match load.load(io, argv[0]) {
+    let path = argv[len(argv) - 1]
+    match load.load(io, path) {
         load.Loaded(units) => {
-            os.print(io, load.dump(units))
+            if core {
+                os.print(io, load.dump_core(path, units))
+            } else {
+                os.print(io, load.dump(units))
+            }
         }
         load.LoadFailed(ds) => {
             var o = ""

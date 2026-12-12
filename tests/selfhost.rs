@@ -231,6 +231,20 @@ fn kei_loader_is_verified_and_matches_the_rust_loader() {
             p.display()
         );
         assert_eq!(want.status.code(), got.status.code(), "{}", p.display());
+        if want.status.success() {
+            // the `kei core` interface (ADR 0001): lossless in Rust, and the
+            // Kei loader writes the same program with the same file of each
+            // declaration
+            let round = kei(&["core", "--roundtrip", p.to_str().unwrap()]);
+            assert!(round.status.success(), "{}: {}", p.display(), String::from_utf8_lossy(&round.stdout));
+            let core = Command::new(&bin).arg("--core").arg(p).output().unwrap();
+            assert!(core.status.success(), "{}", p.display());
+            let f = m.with_extension("core");
+            std::fs::write(&f, &core.stdout).unwrap();
+            let cmp = kei(&["core", "--compare", f.to_str().unwrap(), p.to_str().unwrap()]);
+            assert!(cmp.status.success(), "{}: {}", p.display(), String::from_utf8_lossy(&cmp.stdout));
+            let _ = std::fs::remove_file(&f);
+        }
     }
     let _ = std::fs::remove_file(&bin);
     let _ = std::fs::remove_dir_all(&m);
