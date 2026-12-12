@@ -931,7 +931,11 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
     for e in nesc.iter().filter(|e| old_lists_escapes && !oesc.contains(e)) {
         changes.push(json!({"kind": "escape_added", "name": e, "fails": true}));
     }
-    for e in next.iter().filter(|e| !oext.contains(e)) {
+    // an extern is trusted once for the whole program: a new package that
+    // uses an already trusted extern (std/os.print) adds no new trust
+    let extern_name = |e: &String| e.split_once("::").map(|(_, n)| n.to_string()).unwrap_or_default();
+    let old_externs: std::collections::HashSet<String> = oext.iter().map(extern_name).collect();
+    for e in next.iter().filter(|e| !old_externs.contains(&extern_name(e))) {
         changes.push(json!({"kind": "trusted_extern_added", "name": e, "fails": true}));
     }
     let failing = changes.iter().filter(|c| c["fails"] == true).count();
