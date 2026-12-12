@@ -14,6 +14,8 @@
 - Kei で書いた Kei のレキサ（`compiler/lex`、全関数を証明済み）と `kei tokens`
 - Kei で書いた Kei のパーサ（`compiler/parse`、arena AST、全関数を証明済み）と `kei ast`
 - `p.xs = push(p.xs, v)` と `p.s = p.s + t`（構造体フィールド）もその場で追記
+- Kei で書いたパッケージローダ（`compiler/load`、名前の修飾とリンク）と `kei ast --linked`
+- `std/os`: `list_dir`（`DirResult`）と `real_path`
 
 ### 修正
 - 共有された配列・文字列に追記してコピーが起きるたびに容量が倍になり、64 回ほどでメモリ不足になっていた

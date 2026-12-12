@@ -2184,32 +2184,30 @@ fn show_decl(p: P, n: Node, fuel: Int) -> Str
     return head + contracts + " " + show_opt(p, kid(n, 4), fuel) + " " + a + "\n" + show_block(p, kid(n, 5), 1, fuel) + ")\n"
 }
 
-// The program in the format of `kei ast FILE`: declarations grouped as
-// imports, types, structs, enums, functions.
-pub fn dump(p: P) -> Str {
+// The declarations of one kind ("import", "type", "struct", "enum" or "fn")
+// in the format of `kei ast FILE`.
+pub fn dump_kind(p: P, kind: Str) -> Str {
     if len(p.nodes) >= 2305843009213693951 {
         return ""
     }
     let fuel = len(p.nodes) + 1
-    let order = ["import", "type", "struct", "enum", "fn"]
     var o = ""
-    var g = 0
-    while g < len(order)
-        invariant 0 <= g && g <= len(order)
-        decreases len(order) - g
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i && i <= len(p.decls)
+        decreases len(p.decls) - i
     {
-        var i = 0
-        while i < len(p.decls)
-            invariant 0 <= i && i <= len(p.decls)
-            decreases len(p.decls) - i
-        {
-            let n = node(p, p.decls[i])
-            if n.kind == order[g] {
-                o = o + show_decl(p, n, fuel)
-            }
-            i = i + 1
+        let n = node(p, p.decls[i])
+        if n.kind == kind {
+            o = o + show_decl(p, n, fuel)
         }
-        g = g + 1
+        i = i + 1
     }
     return o
+}
+
+// The program in the format of `kei ast FILE`: declarations grouped as
+// imports, types, structs, enums, functions.
+pub fn dump(p: P) -> Str {
+    return dump_kind(p, "import") + dump_kind(p, "type") + dump_kind(p, "struct") + dump_kind(p, "enum") + dump_kind(p, "fn")
 }

@@ -1,0 +1,769 @@
+// Package load: loads the main package and everything it imports,
+// qualifies names, and links all packages, like src/loader.rs.
+//
+// Names declared in the main package keep their plain names. Names declared
+// in an imported package P become `P.name` (e.g. `std/math.abs`), and a
+// reference `alias.name` in an importer resolves to that qualified name if
+// `name` is declared `pub` in P. Standard packages come from compiler/stdlib;
+// other packages from the module (kei.mod) the main package belongs to.
+// Dependencies on other modules are not supported here yet.
+import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/lex"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/kunihiko-t/kei-lang/compiler/stdlib"
+
+// One parsed source file, with its names qualified.
+pub struct Unit {
+    file: Str,
+    p: parse.P,
+}
+
+pub struct Diag {
+    code: Str,
+    file: Str,
+    line: Int,
+    col: Int,
+    msg: Str,
+    hint: Str,
+}
+
+// The top-level names of a package and whether each is public.
+struct PkgInfo {
+    key: Str,
+    decls: [Str],
+    decl_pub: [Bool],
+    variants: [Str],
+    variant_pub: [Bool],
+}
+
+pub struct L {
+    // module root directory and module path ("" without a kei.mod)
+    root: Str,
+    module: Str,
+    units: [Unit],
+    pkgs: [PkgInfo],
+    stack: [Str],
+    diags: [Diag],
+}
+
+pub enum LoadResult {
+    Loaded([Unit]),
+    LoadFailed([Diag]),
+}
+
+// A source file to parse: path and text.
+struct Src {
+    path: Str,
+    text: Str,
+}
+
+fn diag(code: Str, file: Str, line: Int, col: Int, msg: Str) -> Diag {
+    return Diag { code: code, file: file, line: line, col: col, msg: msg, hint: "" }
+}
+
+fn add_diag(inout l: L, d: Diag) {
+    l.diags = push(l.diags, d)
+}
+
+// ---- strings and paths
+
+fn starts_with(s: Str, prefix: Str) -> Bool {
+    return len(prefix) <= len(s) && substr(s, 0, len(prefix)) == prefix
+}
+
+fn ends_with(s: Str, suffix: Str) -> Bool {
+    return len(suffix) <= len(s) && substr(s, len(s) - len(suffix), len(s)) == suffix
+}
+
+// Index of the first `c` in s, or -1.
+fn find(s: Str, c: Int) -> Int
+    ensures -1 <= result && result < len(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == c {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// Index of the last `c` in s, or -1.
+fn rfind(s: Str, c: Int) -> Int
+    ensures -1 <= result && result < len(s)
+{
+    var i = len(s)
+    while i > 0
+        invariant 0 <= i && i <= len(s)
+        decreases i
+    {
+        i = i - 1
+        if s[i] == c {
+            return i
+        }
+    }
+    return -1
+}
+
+fn join(dir: Str, name: Str) -> Str {
+    if ends_with(dir, "/") {
+        return dir + name
+    }
+    return dir + "/" + name
+}
+
+// The directory part of a path, like Rust's Path::parent ("" for a bare name).
+fn parent(path: Str) -> Str {
+    var p = path
+    while len(p) > 1 && ends_with(p, "/")
+        invariant true
+        decreases len(p)
+    {
+        p = substr(p, 0, len(p) - 1)
+    }
+    let i = rfind(p, '/')
+    if i < 0 {
+        return ""
+    }
+    if i == 0 {
+        return "/"
+    }
+    return substr(p, 0, i)
+}
+
+fn trim(s: Str) -> Str {
+    var a = 0
+    var b = len(s)
+    while a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')
+        invariant 0 <= a && a <= b && b <= len(s)
+        decreases b - a
+    {
+        a = a + 1
+    }
+    while b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')
+        invariant 0 <= a && a <= b && b <= len(s)
+        decreases b - a
+    {
+        b = b - 1
+    }
+    return substr(s, a, b)
+}
+
+fn lines(s: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '\n' {
+            out = push(out, substr(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if start < len(s) {
+        out = push(out, substr(s, start, len(s)))
+    }
+    return out
+}
+
+fn index_of(xs: [Str], w: Str) -> Int
+    ensures -1 <= result && result < len(xs)
+{
+    var i = len(xs)
+    while i > 0
+        invariant 0 <= i && i <= len(xs)
+        decreases i
+    {
+        i = i - 1
+        if xs[i] == w {
+            return i
+        }
+    }
+    return -1
+}
+
+fn join_strs(xs: [Str], sep: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            o = o + sep
+        }
+        o = o + xs[i]
+        i = i + 1
+    }
+    return o
+}
+
+// ---- modules
+
+fn is_dir(io: Io, path: Str) -> Bool {
+    match os.list_dir(io, path) {
+        os.Entries(_) => {
+            return true
+        }
+        os.DirError(_) => {
+            return false
+        }
+    }
+}
+
+// The `module` line of a kei.mod file ("" if missing).
+fn module_path(text: Str) -> Str {
+    let ls = lines(text)
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i && i <= len(ls)
+        decreases len(ls) - i
+    {
+        var line = ls[i]
+        let c = find(line, '/')
+        if c >= 0 && c + 1 < len(line) && line[c + 1] == '/' {
+            line = substr(line, 0, c)
+        }
+        line = trim(line)
+        if starts_with(line, "module ") || starts_with(line, "module\t") {
+            return trim(substr(line, 7, len(line)))
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn has_requirements(text: Str) -> Bool {
+    let ls = lines(text)
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i && i <= len(ls)
+        decreases len(ls) - i
+    {
+        let line = trim(ls[i])
+        if starts_with(line, "require") || starts_with(line, "replace") {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Find kei.mod in the directory of `input` or above. Sets l.root and
+// l.module; returns false after reporting an error.
+fn find_module(io: Io, inout l: L, input: Str) -> Bool {
+    var dir = input
+    if !is_dir(io, input) {
+        dir = parent(input)
+    }
+    if dir == "" {
+        dir = "."
+    }
+    var d = os.real_path(io, dir)
+    if d == "" {
+        add_diag(&l, diag("K0224", input, 0, 0, dir + ": No such file or directory (os error 2)"))
+        return false
+    }
+    var fuel = len(d)
+    while fuel >= 0
+        invariant true
+        decreases fuel + 1
+    {
+        fuel = fuel - 1
+        match os.read_file(io, join(d, "kei.mod")) {
+            os.Content(text) => {
+                let m = module_path(text)
+                if m == "" {
+                    add_diag(&l, diag("K0224", input, 0, 0, "kei.mod: missing `module` line"))
+                    return false
+                }
+                if has_requirements(text) {
+                    add_diag(&l, diag("K0224", input, 0, 0, "kei.mod: dependencies are not supported by the self-hosted loader yet"))
+                    return false
+                }
+                l.root = d
+                l.module = m
+                return true
+            }
+            os.ReadError(_) => {
+                if d == "/" {
+                    return true
+                }
+                d = parent(d)
+                if d == "" {
+                    return true
+                }
+            }
+        }
+    }
+    return true
+}
+
+// The `.kei` files directly in a directory, sorted.
+fn package_files(io: Io, dir: Str) -> [Str] {
+    var out = array(0, "")
+    match os.list_dir(io, dir) {
+        os.Entries(es) => {
+            var i = 0
+            while i < len(es)
+                invariant 0 <= i && i <= len(es)
+                decreases len(es) - i
+            {
+                if ends_with(es[i], ".kei") {
+                    out = push(out, join(dir, es[i]))
+                }
+                i = i + 1
+            }
+        }
+        os.DirError(_) => {}
+    }
+    return out
+}
+
+fn read_sources(io: Io, files: [Str]) -> [Src] {
+    var out = array(0, Src { path: "", text: "" })
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i && i <= len(files)
+        decreases len(files) - i
+    {
+        match os.read_file(io, files[i]) {
+            os.Content(text) => {
+                out = push(out, Src { path: files[i], text: text })
+            }
+            os.ReadError(_) => {
+                out = push(out, Src { path: files[i], text: "" })
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- packages
+
+fn find_pkg(l: L, key: Str) -> Int
+    ensures -1 <= result && result < len(l.pkgs)
+{
+    var i = 0
+    while i < len(l.pkgs)
+        invariant 0 <= i && i <= len(l.pkgs)
+        decreases len(l.pkgs) - i
+    {
+        if l.pkgs[i].key == key {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// Collect a package's top-level names from its parsed files.
+fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
+    var info = PkgInfo { key: key, decls: array(0, ""), decl_pub: array(0, false), variants: array(0, ""), variant_pub: array(0, false) }
+    var f = 0
+    while f < len(files)
+        invariant 0 <= f && f <= len(files)
+        decreases len(files) - f
+    {
+        let p = files[f]
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            let public = n.num == 1
+            if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" {
+                info.decls = push(info.decls, n.text)
+                info.decl_pub = push(info.decl_pub, public)
+            }
+            if n.kind == "enum" {
+                var j = 0
+                while j < len(n.kids)
+                    invariant 0 <= j && j <= len(n.kids)
+                    decreases len(n.kids) - j
+                {
+                    info.variants = push(info.variants, parse.node(p, n.kids[j]).text)
+                    info.variant_pub = push(info.variant_pub, public)
+                    j = j + 1
+                }
+            }
+            i = i + 1
+        }
+        f = f + 1
+    }
+    return info
+}
+
+// Whether `name` is declared, and public, in a package: 0 no, 1 private, 2 public.
+// The last declaration wins, as with a map.
+fn lookup(names: [Str], pubs: [Bool], name: Str) -> Int {
+    let i = index_of(names, name)
+    if i < 0 || i >= len(pubs) {
+        return 0
+    }
+    if pubs[i] {
+        return 2
+    }
+    return 1
+}
+
+// The import declarations of a parsed file.
+fn imports(p: parse.P) -> [parse.Node] {
+    var out = array(0, parse.node(p, -1))
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i && i <= len(p.decls)
+        decreases len(p.decls) - i
+    {
+        let n = parse.node(p, p.decls[i])
+        if n.kind == "import" {
+            out = push(out, n)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Where an import path's sources are: "std" for the standard library, a
+// directory, or "" if unknown.
+fn locate(l: L, path: Str) -> Str {
+    if path == "std" || starts_with(path, "std/") {
+        if stdlib.file_name(path) != "" {
+            return "std"
+        }
+        return ""
+    }
+    if l.module != "" {
+        if path == l.module {
+            return l.root
+        }
+        if starts_with(path, l.module + "/") {
+            return join(l.root, substr(path, len(l.module) + 1, len(path)))
+        }
+    }
+    return ""
+}
+
+// Qualify one name, like the resolver in src/loader.rs. kind: "fn", "type",
+// "variant", "callee" or "var". `used` collects the aliases referenced.
+fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: [Str], kind: Str, n: Str, inout used: [Str]) -> Str {
+    let dot = find(n, '.')
+    if dot >= 0 {
+        let alias = substr(n, 0, dot)
+        let member = substr(n, dot + 1, len(n))
+        let a = index_of(aliases, alias)
+        if a >= 0 && a < len(paths) {
+            if index_of(used, alias) < 0 {
+                used = push(used, alias)
+            }
+            let pi = find_pkg(l, paths[a])
+            if pi >= 0 {
+                let pkg = l.pkgs[pi]
+                var public = 0
+                if kind == "variant" {
+                    public = lookup(pkg.variants, pkg.variant_pub, member)
+                } else if kind == "var" || kind == "callee" {
+                    public = lookup(pkg.decls, pkg.decl_pub, member)
+                    if public == 0 {
+                        public = lookup(pkg.variants, pkg.variant_pub, member)
+                    }
+                } else {
+                    public = lookup(pkg.decls, pkg.decl_pub, member)
+                }
+                if public == 2 {
+                    return paths[a] + "." + member
+                }
+            }
+        }
+        return n
+    }
+    var local = false
+    if kind == "var" || kind == "variant" {
+        local = index_of(info.variants, n) >= 0
+    } else if kind == "callee" {
+        local = index_of(info.decls, n) >= 0 || index_of(info.variants, n) >= 0
+    } else {
+        local = index_of(info.decls, n) >= 0
+    }
+    if local && !is_main {
+        return key + "." + n
+    }
+    return n
+}
+
+fn is_builtin_type(n: Str) -> Bool {
+    return n == "Int" || n == "Bool" || n == "Io" || n == "Str" || n == "()"
+}
+
+// The resolver kind of a node's name, or "" if its name is not global.
+fn name_kind(kind: Str, text: Str) -> Str {
+    if kind == "fn" {
+        return "fn"
+    }
+    if kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" {
+        return "type"
+    }
+    if kind == "ty" && !is_builtin_type(text) {
+        return "type"
+    }
+    if kind == "variant" || kind == "is" || kind == "pat" {
+        return "variant"
+    }
+    if kind == "var" || kind == "inout" {
+        return "var"
+    }
+    if kind == "call" {
+        return "callee"
+    }
+    return ""
+}
+
+// Qualify every global name in a parsed file; returns the aliases used.
+fn qualify(l: L, info: PkgInfo, key: Str, is_main: Bool, inout p: parse.P) -> [Str] {
+    let imps = imports(p)
+    var aliases = array(0, "")
+    var paths = array(0, "")
+    var i = 0
+    while i < len(imps)
+        invariant 0 <= i && i <= len(imps)
+        decreases len(imps) - i
+    {
+        aliases = push(aliases, imps[i].aux)
+        paths = push(paths, imps[i].text)
+        i = i + 1
+    }
+    var used = array(0, "")
+    // take the nodes out of p so that they are updated in place
+    var nodes = p.nodes
+    p.nodes = array(0, parse.node(p, -1))
+    var k = 0
+    while k < len(nodes)
+        invariant 0 <= k
+        decreases len(nodes) - k
+    {
+        let n = nodes[k]
+        let nk = name_kind(n.kind, n.text)
+        if nk != "" {
+            let q = resolve(l, info, key, is_main, aliases, paths, nk, n.text, &used)
+            if q != n.text {
+                var m = n
+                m.text = q
+                nodes[k] = m
+            }
+        }
+        k = k + 1
+    }
+    p.nodes = nodes
+    return used
+}
+
+// Load a package from its sources. `fuel` bounds the import nesting.
+fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    // parse every file of the package
+    var parsed = array(0, empty_p())
+    var files = array(0, "")
+    var i = 0
+    while i < len(srcs)
+        invariant 0 <= i && i <= len(srcs) && len(parsed) == len(files)
+        decreases len(srcs) - i
+    {
+        let s = srcs[i]
+        if len(s.text) > 4611686018427387904 {
+            add_diag(&l, diag("K0101", s.path, 0, 0, "file too large"))
+        } else {
+            match lex.lex(s.text) {
+                lex.Tokens(toks) => {
+                    match parse.parse(toks) {
+                        parse.Parsed(p) => {
+                            parsed = push(parsed, p)
+                            files = push(files, s.path)
+                        }
+                        parse.ParseError(code, line, col, msg) => {
+                            add_diag(&l, diag(code, s.path, line, col, msg))
+                        }
+                    }
+                }
+                lex.LexError(code, line, col) => {
+                    add_diag(&l, diag(code, s.path, line, col, ""))
+                }
+            }
+        }
+        i = i + 1
+    }
+    if len(l.diags) > 0 {
+        return
+    }
+    let info = pkg_info(key, parsed)
+    // load imports first
+    l.stack = push(l.stack, key)
+    var f = 0
+    while f < len(parsed)
+        invariant 0 <= f && f <= len(parsed) && len(parsed) == len(files)
+        decreases len(parsed) - f
+    {
+        let imps = imports(parsed[f])
+        var seen = array(0, "")
+        var j = 0
+        while j < len(imps)
+            invariant 0 <= j && j <= len(imps) && 0 <= f && f < len(files)
+            decreases len(imps) - j
+        {
+            let imp = imps[j]
+            let path = imp.text
+            if index_of(seen, imp.aux) >= 0 {
+                add_diag(&l, diag("K0205", files[f], imp.line, imp.col, "import alias `" + imp.aux + "` is used twice"))
+            } else {
+                seen = push(seen, imp.aux)
+                if index_of(l.stack, path) >= 0 {
+                    let cycle = join_strs(l.stack, " -> ")
+                    add_diag(&l, diag("K0221", files[f], imp.line, imp.col, "import cycle: " + cycle + " -> " + path))
+                } else if find_pkg(l, path) < 0 {
+                    let loc = locate(l, path)
+                    if loc == "" {
+                        var d = diag("K0222", files[f], imp.line, imp.col, "cannot find package \"" + path + "\"")
+                        if starts_with(path, "std") {
+                            d.hint = "available std packages: " + join_strs(stdlib.packages(), ", ")
+                        } else if l.module == "" {
+                            d.hint = "create a module with `kei mod init <path>` to use non-std packages"
+                        } else {
+                            d.hint = "run `kei get " + path + "` (or `kei mod tidy`)"
+                        }
+                        add_diag(&l, d)
+                    } else if fuel == 0 {
+                        add_diag(&l, diag("K0221", files[f], imp.line, imp.col, "imports are nested too deeply"))
+                    } else if loc == "std" {
+                        let src = Src { path: "<" + path + ">/" + stdlib.file_name(path), text: stdlib.source(path) }
+                        load_pkg(io, &l, path, [src], false, fuel - 1)
+                    } else {
+                        let fs = package_files(io, loc)
+                        if len(fs) == 0 {
+                            add_diag(&l, diag("K0222", files[f], imp.line, imp.col, "package \"" + path + "\" has no .kei files (" + loc + ")"))
+                        } else {
+                            let more = read_sources(io, fs)
+                            load_pkg(io, &l, path, more, false, fuel - 1)
+                        }
+                    }
+                }
+            }
+            j = j + 1
+        }
+        f = f + 1
+    }
+    if len(l.stack) > 0 {
+        l.stack = pop_last(l.stack)
+    }
+    if len(l.diags) > 0 {
+        return
+    }
+    // qualify names and link
+    var g = 0
+    while g < len(parsed)
+        invariant 0 <= g && g <= len(parsed) && len(parsed) == len(files)
+        decreases len(parsed) - g
+    {
+        var p = parsed[g]
+        let used = qualify(l, info, key, is_main, &p)
+        let imps = imports(p)
+        var j = 0
+        while j < len(imps)
+            invariant 0 <= j && j <= len(imps) && 0 <= g && g < len(files)
+            decreases len(imps) - j
+        {
+            let imp = imps[j]
+            if index_of(used, imp.aux) < 0 {
+                var d = diag("K0223", files[g], imp.line, imp.col, "package \"" + imp.text + "\" is imported but not used")
+                d.hint = "remove the import; unused imports are errors so every dependency is intentional"
+                add_diag(&l, d)
+            }
+            j = j + 1
+        }
+        l.units = push(l.units, Unit { file: files[g], p: p })
+        g = g + 1
+    }
+    l.pkgs = push(l.pkgs, info)
+}
+
+fn pop_last(xs: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(xs) - 1
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+// Load the package at `input` (a directory or a single file) and its imports.
+pub fn load(io: Io, input: Str) -> LoadResult {
+    var l = L { root: "", module: "", units: array(0, Unit { file: "", p: empty_p() }), pkgs: array(0, pkg_info("", array(0, empty_p()))),
+        stack: array(0, ""), diags: array(0, diag("", "", 0, 0, "")) }
+    let found = find_module(io, &l, input)
+    if !found {
+        return LoadFailed(l.diags)
+    }
+    var srcs = array(0, Src { path: "", text: "" })
+    if is_dir(io, input) {
+        let fs = package_files(io, input)
+        if len(fs) == 0 {
+            return LoadFailed([diag("K0222", input, 0, 0, "no .kei files in " + input)])
+        }
+        srcs = read_sources(io, fs)
+    } else {
+        match os.read_file(io, input) {
+            os.Content(text) => {
+                srcs = [Src { path: input, text: text }]
+            }
+            os.ReadError(msg) => {
+                return LoadFailed([diag("K0222", input, 0, 0, "cannot read " + input + ": " + msg)])
+            }
+        }
+    }
+    load_pkg(io, &l, "", srcs, true, 1000)
+    if len(l.diags) > 0 {
+        return LoadFailed(l.diags)
+    }
+    return Loaded(l.units)
+}
+
+fn empty_p() -> parse.P {
+    return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
+        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "" }
+}
+
+// The linked program in the format of `kei ast --linked`: types, structs,
+// enums and functions of every package, dependencies first.
+pub fn dump(units: [Unit]) -> Str {
+    let kinds = ["type", "struct", "enum", "fn"]
+    var o = ""
+    var k = 0
+    while k < len(kinds)
+        invariant 0 <= k && k <= len(kinds)
+        decreases len(kinds) - k
+    {
+        var u = 0
+        while u < len(units)
+            invariant 0 <= u && u <= len(units)
+            decreases len(units) - u
+        {
+            o = o + parse.dump_kind(units[u].p, kinds[k])
+            u = u + 1
+        }
+        k = k + 1
+    }
+    return o
+}

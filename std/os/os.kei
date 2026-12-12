@@ -28,3 +28,17 @@ pub extern fn args(io: Io) -> [Str]
 // Ends the program with an exit status.
 pub extern fn exit(io: Io, code: Int)
     requires 0 <= code && code <= 255
+
+// The entries of a directory.
+pub enum DirResult {
+    Entries([Str]),
+    DirError(Str),
+}
+
+// Lists a directory, sorted by name, without `.` and `..`; names of
+// subdirectories end with `/`.
+pub extern fn list_dir(io: Io, path: Str) -> DirResult
+
+// The absolute form of a path with symbolic links resolved, or "" if it
+// does not exist.
+pub extern fn real_path(io: Io, path: Str) -> Str

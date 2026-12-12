@@ -48,6 +48,9 @@ const RUNTIME: &str = r#"#include <stdint.h>
 #include <string.h>
 #include <setjmp.h>
 #include <errno.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <limits.h>
 
 typedef struct { int _unused; } kei_io;
 static int kei_argc = 0;
@@ -230,6 +233,46 @@ static kei_arr *kei_read_all(FILE *fp) {
     kei_arr *a = kei_str_lit((const char *)buf, (int64_t)n);
     free(buf);
     return a;
+}
+static int kei_cmp_names(const void *a, const void *b) {
+    kei_arr *x = *(kei_arr *const *)a, *y = *(kei_arr *const *)b;
+    int64_t n = x->len < y->len ? x->len : y->len;
+    int c = memcmp(x->data, y->data, (size_t)n);
+    return c ? c : (x->len > y->len) - (x->len < y->len);
+}
+/* Directory entries sorted by name; directories get a trailing '/'. NULL on error. */
+static kei_arr *kei_list_dir(kei_arr *path) {
+    char *p = kei_cstr(path);
+    DIR *d = opendir(p);
+    if (!d) { free(p); return 0; }
+    kei_arr *a = kei_arr_alloc(0, sizeof(kei_arr *), 0);
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        size_t pl = strlen(p), nl = strlen(e->d_name);
+        char *full = (char *)malloc(pl + nl + 2);
+        if (!full) { fputs("kei: out of memory\n", stderr); exit(102); }
+        memcpy(full, p, pl); full[pl] = '/'; memcpy(full + pl + 1, e->d_name, nl + 1);
+        struct stat st;
+        int dir = stat(full, &st) == 0 && S_ISDIR(st.st_mode);
+        free(full);
+        kei_arr *s = kei_arr_alloc((int64_t)nl + dir, 1, 0);
+        memcpy(s->data, e->d_name, nl);
+        if (dir) s->data[nl] = '/';
+        kei_push(&a, &s, 0, 0);
+    }
+    closedir(d);
+    free(p);
+    qsort(a->data, (size_t)a->len, sizeof(kei_arr *), kei_cmp_names);
+    return a;
+}
+static kei_arr *kei_real_path(kei_arr *path) {
+    char *p = kei_cstr(path);
+    char buf[PATH_MAX];
+    char *r = realpath(p, buf);
+    free(p);
+    if (!r) return kei_str_lit("", 0);
+    return kei_str_lit(buf, (int64_t)strlen(buf));
 }
 static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
 static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
@@ -1326,6 +1369,16 @@ impl<'a> Cg<'a> {
                  return a; }"
                 .into(),
             "exit" => "{ fflush(stdout); exit((int)v_code); }".into(),
+            "list_dir" => {
+                let rt = cty(self.prog, &f.ret);
+                let (ok, err) = (format!("{pkg}Entries"), format!("{pkg}DirError"));
+                format!(
+                    "{{ kei_arr *a = kei_list_dir(v_path);\n\
+                     if (!a) return ({rt}){{ .tag = 1, .{err}__0 = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) }};\n\
+                     return ({rt}){{ .tag = 0, .{ok}__0 = a }}; }}"
+                )
+            }
+            "real_path" => "{ return kei_real_path(v_path); }".into(),
             other => format!("{{ fprintf(stderr, \"kei: extern `{other}` has no runtime implementation\\n\"); exit(103); }}"),
         };
         format!("{head} {{ (void)v_io; {body} }}\n")

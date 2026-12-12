@@ -87,3 +87,106 @@ fn kei_parser_is_verified_and_matches_the_rust_parser() {
     let _ = std::fs::remove_file(&bin);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// compiler/stdlib embeds the standard library sources for the self-hosted
+/// loader, as src/modsys.rs does for the Rust one. `KEI_REGEN=1` rewrites it.
+#[test]
+fn embedded_stdlib_is_up_to_date() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let pkgs = [("std/math", "math.kei"), ("std/arrays", "arrays.kei"), ("std/os", "os.kei")];
+    let lit = |text: &str| {
+        let mut o = String::from("\"");
+        for c in text.chars() {
+            match c {
+                '\\' => o.push_str("\\\\"),
+                '"' => o.push_str("\\\""),
+                '\n' => o.push_str("\\n"),
+                '\t' => o.push_str("\\t"),
+                '\r' => o.push_str("\\r"),
+                c => o.push(c),
+            }
+        }
+        o.push('"');
+        o
+    };
+    let mut want = String::from(
+        "// Package stdlib: the standard library sources, embedded in the compiler.\n\
+         // Generated from std/ by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n\
+         // Standard packages, in the order the compiler lists them.\n\
+         pub fn packages() -> [Str] {\n    return [",
+    );
+    want.push_str(&pkgs.iter().map(|p| format!("\"{}\"", p.0)).collect::<Vec<_>>().join(", "));
+    want.push_str("]\n}\n\n// The file name of a standard package, or \"\" if there is none.\npub fn file_name(pkg: Str) -> Str {\n");
+    for (p, f) in &pkgs {
+        want.push_str(&format!("    if pkg == \"{p}\" {{\n        return \"{f}\"\n    }}\n"));
+    }
+    want.push_str("    return \"\"\n}\n\n// The source of a standard package.\npub fn source(pkg: Str) -> Str {\n");
+    for (p, f) in &pkgs {
+        let text = std::fs::read_to_string(root.join(p).join(f)).unwrap();
+        want.push_str(&format!("    if pkg == \"{p}\" {{\n        return {}\n    }}\n", lit(&text)));
+    }
+    want.push_str("    return \"\"\n}\n");
+    let path = root.join("compiler/stdlib/stdlib.kei");
+    if std::env::var("KEI_REGEN").is_ok() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &want).unwrap();
+    }
+    let got = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(got == want, "compiler/stdlib/stdlib.kei is stale; run `KEI_REGEN=1 cargo test --test selfhost`");
+    let o = kei(&["verify", "compiler/stdlib"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+#[test]
+fn kei_loader_is_verified_and_matches_the_rust_loader() {
+    let o = kei(&["verify", "compiler/load"]);
+    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let bin = std::env::temp_dir().join(format!("keiload-{}", std::process::id()));
+    let o = kei(&["build", "compiler/keiload", "-o", bin.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
+
+    // every package directory and file of the repository
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    kei_files(root, &mut files);
+    let mut inputs: Vec<PathBuf> = files.iter().map(|f| f.parent().unwrap().to_path_buf()).collect();
+    inputs.sort();
+    inputs.dedup();
+    inputs.extend(files);
+    // a module with qualified names, private names, cycles and missing packages
+    let m = std::env::temp_dir().join(format!("keiload-mod-{}", std::process::id()));
+    let w = |p: &str, s: &str| {
+        let f = m.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, s).unwrap();
+    };
+    w("kei.mod", "module example.com/m\n\nkei 0.1\n");
+    w("a/a.kei", "import \"example.com/m/b\"\npub fn fa() -> Int { return b.fb() }\n");
+    w("b/b.kei", "import \"example.com/m/a\"\npub fn fb() -> Int { return a.fa() }\n");
+    w("c/c.kei", "pub enum Color { Red, Green }\nfn hidden() -> Int { return 1 }\npub fn shown(c: Color) -> Bool { return c is Red }\npub struct P { x: Int }\n");
+    w("e/README", "no sources\n");
+    w("ok/main.kei", "import \"example.com/m/c\"\nimport m \"std/math\"\nfn main() {\n    let k = c.Red\n    let p = c.P { x: m.abs(-1) }\n    match k { c.Green => {} _ => {} }\n    assert c.shown(k)\n}\n");
+    w("unused/main.kei", "import \"example.com/m/c\"\nimport \"std/math\"\nfn main() { let k = c.Red }\n");
+    w("bad/bad.kei", "import \"std/nope\"\nimport x \"example.com/m/c\"\nimport x \"example.com/m/c\"\nimport \"example.com/m/zzz\"\nimport \"example.com/m/e\"\nfn main() {}\n");
+    w("bad/cyc.kei", "import \"example.com/m/a\"\nfn main() { a.fa() }\n");
+    w("cyc/main.kei", "import \"example.com/m/a\"\nfn main() { a.fa() }\n");
+    w("priv/main.kei", "import \"example.com/m/c\"\nfn main() { let y = c.hidden() }\n");
+    w("syntax/main.kei", "import \"example.com/m/c\"\nfn main() { let = 1 }\n");
+    for d in ["ok", "unused", "bad", "bad/cyc.kei", "cyc", "priv", "syntax", "e"] {
+        inputs.push(m.join(d));
+    }
+    for p in &inputs {
+        let want = kei(&["ast", "--linked", p.to_str().unwrap()]);
+        let got = Command::new(&bin).arg(p).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&want.stdout),
+            String::from_utf8_lossy(&got.stdout),
+            "linked programs differ for {}",
+            p.display()
+        );
+        assert_eq!(want.status.code(), got.status.code(), "{}", p.display());
+    }
+    let _ = std::fs::remove_file(&bin);
+    let _ = std::fs::remove_dir_all(&m);
+}

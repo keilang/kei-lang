@@ -94,6 +94,24 @@ fn main() {
             }
             return;
         }
+        "ast" if args.get(1).map(|a| a == "--linked").unwrap_or(false) => {
+            // Developer tool: the program after loading every imported package,
+            // qualifying names and linking (compared with compiler/load).
+            let path = args.get(2).cloned().unwrap_or_default();
+            match loader::load(Path::new(&path)) {
+                Ok(l) => print!("{}", astdump::program(&l.prog)),
+                Err((ds, files)) => {
+                    for d in ds {
+                        let file = files.get(d.file_id as usize).cloned().unwrap_or_default();
+                        // syntax errors are compared by `kei ast`; here only their position
+                        let msg = if d.code.starts_with("K01") { String::new() } else { format!(" {}", d.message) };
+                        println!("error {} {file}:{}:{}{msg}", d.code, d.line, d.col);
+                    }
+                    exit(1)
+                }
+            }
+            return;
+        }
         "ast" => {
             // Developer tool: the parsed and desugared program (compared with
             // the self-hosted parser in compiler/).

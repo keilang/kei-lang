@@ -1,0 +1,35 @@
+// keiload: print the linked program, like `kei ast --linked PATH`.
+import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 {
+        os.eprint(io, "usage: keiload PATH\n")
+        os.exit(io, 2)
+        return
+    }
+    match load.load(io, argv[0]) {
+        load.Loaded(units) => {
+            os.print(io, load.dump(units))
+        }
+        load.LoadFailed(ds) => {
+            var o = ""
+            var i = 0
+            while i < len(ds)
+                invariant 0 <= i && i <= len(ds)
+                decreases len(ds) - i
+            {
+                let d = ds[i]
+                var msg = ""
+                if !(len(d.code) >= 3 && d.code[0] == 'K' && d.code[1] == '0' && d.code[2] == '1') {
+                    msg = " " + d.msg
+                }
+                o = o + "error " + d.code + " " + d.file + ":" + to_str(d.line) + ":" + to_str(d.col) + msg + "\n"
+                i = i + 1
+            }
+            os.print(io, o)
+            os.exit(io, 1)
+        }
+    }
+}
