@@ -2,6 +2,14 @@
 
 このプロジェクトの主な変更を記録します。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、バージョンは [Semantic Versioning](https://semver.org/lang/ja/) に従います（1.0 までは互換性のない変更が入ることがあります）。
 
+## [Unreleased]
+
+### 追加
+- 文字列型 `Str`（連結・比較・添字・`substr`・`to_str`・`from_byte`）と文字リテラル `'a'`
+- `std/os`: ファイルの読み書き、標準入出力、コマンドライン引数、終了コード
+- 標準ライブラリ専用の `extern fn`（`kei cert` の `trusted_externs` に列挙）
+- 参照カウントによるメモリ解放（`-DKEI_TRACK_ALLOC` で生存バッファ数を確認できる）
+
 ## [0.1.0] - 2026-12-12
 
 最初の公開プロトタイプ。

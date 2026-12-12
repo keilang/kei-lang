@@ -1,0 +1,69 @@
+// Memory: every buffer allocated by this program must be freed (see tests/examples.rs).
+struct Doc { title: Str, tags: [Str], scores: [Int] }
+enum Node { Leaf(Str), Pair(Str, Str), Empty }
+
+fn mk(i: Int) -> Doc
+    requires 0 <= i && i <= 1000000
+{
+    return Doc { title: "doc" + to_str(i), tags: ["a", to_str(i)], scores: [i, i + 1] }
+}
+
+fn describe(n: Node) -> Str {
+    match n {
+        Leaf(s) => { return "leaf:" + s }
+        Pair(a, b) => { return a + "," + b }
+        Empty => { return "empty" }
+    }
+}
+
+fn find(xs: [Str], key: Str) -> Int
+    ensures -1 <= result && result < len(xs)
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        let cand = xs[i] + ""
+        if cand == key {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn main(io: Io) {
+    var total = 0
+    var i = 0
+    var keep = mk(0)
+    while i < 20000
+        invariant 0 <= i && i <= 20000
+        invariant 0 <= total && total <= i * 100
+        decreases 20000 - i
+    {
+        var d = mk(i)
+        d.tags[0] = "z" + d.title
+        d.title = describe(Pair(d.tags[0], "x"))
+        let n = if_leaf(i)
+        let s = describe(n)
+        match Leaf(s) {
+            Leaf(t) => { if len(t) > 0 { total = total + len(substr(t, 0, 1)) } }
+            _ => { }
+        }
+        if find(d.tags, to_str(i)) == 1 {
+            keep = d
+        }
+        i = i + 1
+    }
+    println(io, total)
+    println(io, keep.title)
+    println(io, describe(Empty))
+}
+
+fn if_leaf(i: Int) -> Node {
+    if i % 2 == 0 {
+        return Leaf("even")
+    }
+    return Empty
+}

@@ -68,7 +68,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 📜 **Verification certificate** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` per function as JSON, so reviewers know exactly where to look |
 | 🤖 **AI-first diagnostics** | Stable error codes, counterexamples (arguments and locals), and fix hints, all available as `--json` for agent repair loops |
 | 🔌 **Capabilities** | Only functions that receive `Io` can perform I/O; side effects are visible in signatures |
-| 🧱 **Data types** | Arrays, structs, enums (algebraic data types), `match`, refinement types. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
+| 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), `match`, refinement types. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
 | 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors |
 | 📦 **Single binary** | No GC, no VM. Cross-compiles to Linux / macOS / Windows / arm64 via `zig cc` |
 
@@ -181,8 +181,7 @@ More in [`examples/`](examples) and the [language reference](docs/03-language.md
 
 Kei 0.1 is a **research prototype**, not ready for production.
 
-- Array memory is never freed (reference-count decrements are not implemented yet).
-- Strings are limited to `println` literals; no generics, nested arrays or recursive types yet.
+- No generics, growable collections, nested arrays or recursive types yet (in progress, towards self-hosting).
 - Concurrency, effect rows and `protocol` are on the roadmap.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`).
 
@@ -200,7 +199,8 @@ The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short
 - [x] **M1** SMT contract proofs, counterexample diagnostics, contract-derived PBT, certificates
 - [x] **M2a** arrays, structs, enums, `match`, `spec fn`, recursion with termination proofs, PBT for compound types
 - [x] **M2b** package management (`kei.mod` / `kei.sum` / MVS / git), `pub` and imports, standard library
-- [ ] **M2c** effect rows, complete value semantics (freeing, `inout`), strings
+- [x] **M2c** `Str`, `std/os` (files, args, exit codes), memory freed by reference counting
+- [ ] **M2d** growable arrays and generics, a lexer and parser written in Kei (first steps to self-hosting)
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server, Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo

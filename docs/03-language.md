@@ -22,13 +22,29 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 |---|---|
 | `Int` | 64bit 符号付き整数。実行コードの算術はオーバーフローしないことが**証明義務** |
 | `Bool` | 真偽値 |
+| `Str` | 不変のバイト列 |
 | `[T]` | 配列（値セマンティクス。参照カウント＋コピーオンライト）。要素は `Int` / `Bool` / 構造体 / 列挙型。入れ子の配列は未対応 |
 | `struct S { f: T, ... }` | 構造体（値型） |
 | `enum E { A(T, ...), B }` | 列挙型（代数的データ型） |
 | `type T = Int where <式>` | 篩型。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
 | `Io` | I/O ケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
 
-文字列はいまのところ `println` のリテラルのみです。再帰的な型は未対応です（K0212）。
+再帰的な型は未対応です（K0212）。
+
+### 文字列
+
+`Str` は不変のバイト列です。`s[i]` は i バイト目（`Int`）、`'a'` は文字リテラル（`Int` の 97）です。
+
+```kei
+let s = "hello, " + name          // 連結
+let n = len(s)                    // バイト数
+let c = s[0]                      // 添字は範囲内であることが証明義務
+let w = substr(s, 0, 5)           // [0, 5) の部分文字列（範囲は証明義務）
+let t = to_str(42) + from_byte('!')
+if w == "hello" { ... }           // 内容の比較
+```
+
+`type Name = Str where 0 < len(self)` のように篩型にもできます。
 
 ### 配列
 
@@ -125,8 +141,8 @@ while cond
 
 ## 既知の制限（v0.1）
 
-- 配列のメモリは解放されません（参照カウントの減算は未実装）。短命の CLI では問題になりにくいですが、長時間動くプログラムには向きません。
-- 文字列は `println` のリテラルのみ。入れ子の配列、再帰的な型、ジェネリクスは未対応です。
+- 入れ子の配列、再帰的な型、ジェネリクス、可変長コレクションは未対応です。
+- `std/os` の関数の契約は検証されず、信頼基盤に含まれます（`kei cert` の `trusted_externs`）。
 - 入れ子の代入（`x.items[i] = v` など）は一時変数を経由するため、内側の配列がコピーされます（O(n)）。ループ内で多用する場合は配列をローカル変数に取り出して更新してください。
 - 並行処理（M3）、エフェクト行、`protocol`（M4）はまだありません。
 
@@ -134,7 +150,8 @@ while cond
 
 | 名前 | 内容 |
 |---|---|
-| `println(io, x)` | `Int` / `Bool` / 文字列リテラル / `[Int]` / `[Bool]` を出力 |
+| `println(io, x)` | `Int` / `Bool` / `Str` / `[Int]` / `[Bool]` を出力 |
+| `to_str(n)` / `from_byte(b)` / `substr(s, lo, hi)` | 文字列の生成 |
 | `len(xs)` | 配列の長さ |
 | `array(n, v)` | 長さ `n`、全要素 `v` の配列（`n >= 0` が証明義務） |
 
@@ -144,6 +161,7 @@ while cond
 |---|---|
 | `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `gcd` |
 | `std/arrays` | `sorted`, `contains_spec`（spec fn）、`contains`, `index_of`, `fill` |
+| `std/os` | `read_file`（`ReadResult`）, `write_file`, `read_stdin`, `print`, `eprint`, `args`, `exit`。すべて `Io` が必要 |
 
 すべて契約付きで、コンパイラのテストで証明されています。
 

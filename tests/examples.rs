@@ -230,3 +230,31 @@ fn std_os_files_args_and_exit_codes() {
     assert!(json(&out)["trusted_externs"].as_array().unwrap().iter().any(|x| x == "std/os.read_file"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Reference counting frees every buffer: run programs with an allocation
+/// counter compiled into the runtime and expect zero live buffers at exit.
+#[test]
+fn reference_counting_frees_everything() {
+    for (file, mode) in [
+        ("tests/rc/stress.kei", ""),
+        ("tests/rc/stress.kei", "--no-verify"),
+        ("examples/strings.kei", ""),
+        ("examples/ledger.kei", ""),
+        ("examples/search.kei", ""),
+        ("examples/bank.kei", "--no-verify"),
+    ] {
+        let mut args = vec!["run", file];
+        if !mode.is_empty() {
+            args.push(mode);
+        }
+        let out = Command::new(env!("CARGO_BIN_EXE_kei"))
+            .args(&args)
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .env("KEI_CC", "cc -DKEI_TRACK_ALLOC")
+            .output()
+            .expect("run kei");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{file} {mode}: {err}");
+        assert!(err.contains("kei-alloc: live=0"), "{file} {mode}: leaked buffers: {err}");
+    }
+}
