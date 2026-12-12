@@ -1,0 +1,364 @@
+// std/strings: searching, splitting, trimming and rewriting strings,
+// written in Kei and proved.
+//
+// A `Str` is a byte string, so these functions work on bytes: case
+// conversion and whitespace are ASCII only, and positions are byte offsets.
+// Searches return `Option<Int>` instead of -1, so "not found" cannot be used
+// as a position by mistake.
+
+// s starts with p.
+pub fn has_prefix(s: Str, p: Str) -> Bool
+    ensures result == (len(p) <= len(s) && substr(s, 0, len(p)) == p)
+{
+    return len(p) <= len(s) && substr(s, 0, len(p)) == p
+}
+
+// s ends with p.
+pub fn has_suffix(s: Str, p: Str) -> Bool
+    ensures result == (len(p) <= len(s) && substr(s, len(s) - len(p), len(s)) == p)
+{
+    return len(p) <= len(s) && substr(s, len(s) - len(p), len(s)) == p
+}
+
+// sub occurs in s at i.
+pub fn at(s: Str, sub: Str, i: Int) -> Bool
+    ensures result == (0 <= i && i <= len(s) - len(sub) && substr(s, i, i + len(sub)) == sub)
+{
+    return 0 <= i && i <= len(s) - len(sub) && substr(s, i, i + len(sub)) == sub
+}
+
+// The first position of sub in s (0 for an empty sub).
+pub fn index(s: Str, sub: Str) -> Option<Int>
+    ensures match result { Some(i) => at(s, sub, i), None => true }
+{
+    var i = 0
+    while i <= len(s) - len(sub)
+        invariant 0 <= i
+        decreases len(s) - len(sub) - i + 1
+    {
+        if substr(s, i, i + len(sub)) == sub {
+            return Some(i)
+        }
+        i = i + 1
+    }
+    return None
+}
+
+// The last position of sub in s (len(s) for an empty sub).
+pub fn last_index(s: Str, sub: Str) -> Option<Int>
+    ensures match result { Some(i) => at(s, sub, i), None => true }
+{
+    var i = len(s) - len(sub)
+    while i >= 0
+        invariant i <= len(s) - len(sub)
+        decreases i + 1
+    {
+        if substr(s, i, i + len(sub)) == sub {
+            return Some(i)
+        }
+        i = i - 1
+    }
+    return None
+}
+
+// The first position of the byte c in s.
+pub fn index_byte(s: Str, c: Int) -> Option<Int>
+    ensures match result { Some(i) => 0 <= i && i < len(s) && s[i] == c, None => forall k in 0..len(s): s[k] != c }
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && (forall k in 0..i: s[k] != c)
+        decreases len(s) - i
+    {
+        if s[i] == c {
+            return Some(i)
+        }
+        i = i + 1
+    }
+    return None
+}
+
+pub fn contains(s: Str, sub: Str) -> Bool {
+    let r = index(s, sub)
+    return r is Some
+}
+
+// The number of non-overlapping occurrences of sub (which must not be empty).
+pub fn count(s: Str, sub: Str) -> Int
+    requires 1 <= len(sub)
+    ensures 0 <= result && result <= len(s)
+{
+    var n = 0
+    var i = 0
+    while i <= len(s) - len(sub)
+        invariant 0 <= i && 0 <= n && n <= i && i <= len(s)
+        decreases len(s) - i + 1
+    {
+        if substr(s, i, i + len(sub)) == sub {
+            n = n + 1
+            i = i + len(sub)
+        } else {
+            i = i + 1
+        }
+    }
+    return n
+}
+
+// The parts of s between occurrences of sep (which must not be empty).
+// There is always at least one part; "a,,b" gives "a", "", "b".
+pub fn split(s: Str, sep: Str) -> [Str]
+    requires 1 <= len(sep)
+    ensures 1 <= len(result)
+{
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i <= len(s) - len(sep)
+        invariant 0 <= start && start <= i && i <= len(s) + 1
+        decreases len(s) - i + 1
+    {
+        if substr(s, i, i + len(sep)) == sep {
+            out = push(out, substr(s, start, i))
+            i = i + len(sep)
+            start = i
+        } else {
+            i = i + 1
+        }
+    }
+    if start > len(s) {
+        return push(out, "")
+    }
+    return push(out, substr(s, start, len(s)))
+}
+
+pub struct Cut {
+    before: Str,
+    after: Str,
+}
+
+// The text before and after the first sep, or None if sep does not occur.
+pub fn cut(s: Str, sep: Str) -> Option<Cut> {
+    let r = index(s, sep)
+    return match r {
+        Some(i) => Some(Cut { before: substr(s, 0, i), after: substr(s, i + len(sep), len(s)) }),
+        None => None,
+    }
+}
+
+// The elements of xs with sep between them.
+pub fn join(xs: [Str], sep: Str) -> Str {
+    var o = ""
+    var k = 0
+    while k < len(xs)
+        invariant 0 <= k && k <= len(xs)
+        decreases len(xs) - k
+    {
+        if k > 0 {
+            o = o + sep
+        }
+        o = o + xs[k]
+        k = k + 1
+    }
+    return o
+}
+
+// Space, tab, newline, carriage return, vertical tab or form feed.
+pub fn is_space(c: Int) -> Bool {
+    return c == 32 || (9 <= c && c <= 13)
+}
+
+// s without leading and trailing ASCII whitespace.
+pub fn trim_space(s: Str) -> Str
+    ensures len(result) <= len(s)
+    ensures len(result) == 0 || (!is_space(result[0]) && !is_space(result[len(result) - 1]))
+{
+    var a = 0
+    while a < len(s) && is_space(s[a])
+        invariant 0 <= a && a <= len(s)
+        decreases len(s) - a
+    {
+        a = a + 1
+    }
+    var b = len(s)
+    while b > a && is_space(s[b - 1])
+        invariant a <= b && b <= len(s)
+        decreases b - a
+    {
+        b = b - 1
+    }
+    return substr(s, a, b)
+}
+
+// s without the prefix p, if it has it.
+pub fn trim_prefix(s: Str, p: Str) -> Str
+    ensures len(result) <= len(s)
+{
+    if has_prefix(s, p) {
+        return substr(s, len(p), len(s))
+    }
+    return s
+}
+
+// s without the suffix p, if it has it.
+pub fn trim_suffix(s: Str, p: Str) -> Str
+    ensures len(result) <= len(s)
+{
+    if has_suffix(s, p) {
+        return substr(s, 0, len(s) - len(p))
+    }
+    return s
+}
+
+// The words of s: runs of bytes between ASCII whitespace.
+pub fn fields(s: Str) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        var j = i
+        while j < len(s) && !is_space(s[j])
+            invariant i <= j && j <= len(s)
+            decreases len(s) - j
+        {
+            j = j + 1
+        }
+        if j > i {
+            out = push(out, substr(s, i, j))
+            i = j
+        } else {
+            i = i + 1
+        }
+    }
+    return out
+}
+
+// s with every non-overlapping occurrence of old (not empty) replaced by new.
+pub fn replace_all(s: Str, old: Str, new: Str) -> Str
+    requires 1 <= len(old)
+{
+    var o = ""
+    var start = 0
+    var i = 0
+    while i <= len(s) - len(old)
+        invariant 0 <= start && start <= i && i <= len(s) + 1
+        decreases len(s) - i + 1
+    {
+        if substr(s, i, i + len(old)) == old {
+            o = o + substr(s, start, i) + new
+            i = i + len(old)
+            start = i
+        } else {
+            i = i + 1
+        }
+    }
+    if start < len(s) {
+        o = o + substr(s, start, len(s))
+    }
+    return o
+}
+
+pub fn is_upper(c: Int) -> Bool {
+    return 'A' <= c && c <= 'Z'
+}
+
+pub fn is_lower(c: Int) -> Bool {
+    return 'a' <= c && c <= 'z'
+}
+
+pub fn lower_byte(c: Int) -> Int
+    ensures (is_upper(c) ==> result == c + 32) && (!is_upper(c) ==> result == c)
+{
+    if 'A' <= c && c <= 'Z' {
+        return c + 32
+    }
+    return c
+}
+
+pub fn upper_byte(c: Int) -> Int
+    ensures (is_lower(c) ==> result == c - 32) && (!is_lower(c) ==> result == c)
+{
+    if 'a' <= c && c <= 'z' {
+        return c - 32
+    }
+    return c
+}
+
+// ASCII lowercase.
+pub fn to_lower(s: Str) -> Str
+    ensures len(result) == len(s)
+    ensures forall i in 0..len(s): (is_upper(s[i]) ==> result[i] == s[i] + 32) && (!is_upper(s[i]) ==> result[i] == s[i])
+{
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && len(o) == i && (forall k in 0..i: (is_upper(s[k]) ==> o[k] == s[k] + 32) && (!is_upper(s[k]) ==> o[k] == s[k]))
+        decreases len(s) - i
+    {
+        o = o + from_byte(lower_byte(s[i]))
+        i = i + 1
+    }
+    return o
+}
+
+// ASCII uppercase.
+pub fn to_upper(s: Str) -> Str
+    ensures len(result) == len(s)
+    ensures forall i in 0..len(s): (is_lower(s[i]) ==> result[i] == s[i] - 32) && (!is_lower(s[i]) ==> result[i] == s[i])
+{
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && len(o) == i && (forall k in 0..i: (is_lower(s[k]) ==> o[k] == s[k] - 32) && (!is_lower(s[k]) ==> o[k] == s[k]))
+        decreases len(s) - i
+    {
+        o = o + from_byte(upper_byte(s[i]))
+        i = i + 1
+    }
+    return o
+}
+
+// a and b are equal ignoring ASCII case.
+pub fn equal_fold(a: Str, b: Str) -> Bool
+    ensures result ==> len(a) == len(b)
+{
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a)
+        decreases len(a) - i
+    {
+        if lower_byte(a[i]) != lower_byte(b[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// n copies of s. Fails (None) when the result would exceed `max` bytes, so
+// a large n cannot exhaust memory by accident.
+pub fn repeat(s: Str, n: Int, max: Int) -> Option<Str>
+    requires 0 <= n && 0 <= max
+    ensures match result { Some(r) => len(r) <= max, None => true }
+{
+    if n > 0 && len(s) > max / n {
+        return None
+    }
+    var o = ""
+    var k = 0
+    while k < n
+        invariant 0 <= k && k <= n && len(o) == k * len(s)
+        decreases n - k
+    {
+        o = o + s
+        k = k + 1
+    }
+    if len(o) > max {
+        return None
+    }
+    return Some(o)
+}

@@ -70,7 +70,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | V2 | 増分検証キャッシュ | V | — | v0.2 | ⬜ |
 | L1 | ジェネリクス（関数・構造体・列挙型） | L | R1 | v0.2 | ✅ |
 | L2 | `Option`/`Result` と `?` | L | L1 | v0.2 | ✅ |
-| S1 | std/strings・std/bytes・std/fmt・std/strconv | S | L2 | v0.2 | ⬜ |
+| S1 | std/strings・std/bytes・std/fmt・std/strconv | S | L2 | v0.2 | ✅ |
 | N1 | std/net・std/http（PR #2） | S | — | v0.2 | ✅ |
 | V1 | 証明の安定性測定 | V | — | v0.3 | ⬜ |
 | V3 | 仕様品質チェック | V | — | v0.3 | ⬜ |
@@ -275,9 +275,10 @@ graph LR
 **N1 std/net・std/http（PR #2）** ✅
 - 完了条件: PR #2 のマージ（証明付き HTTP/1.1 パーサ、イベントループ + プリフォーク、tests/net.rs）。
 
-**S1 std/strings・std/bytes・std/fmt・std/strconv**
+**S1 std/strings・std/bytes・std/fmt・std/strconv** ✅
 - 内容: `split`・`trim`・`find`・`replace`・`Builder`、バイト列操作、書式化、`parse_int`/`format_int`。
 - 完了条件: 全 `pub` 関数が proved（`parse_int(format_int(n)) == Ok(n)` の往復性を含む）。compiler/ の自前実装をこれらに置き換えても全テストが通る。
+- 結果: `std/strings`・`std/strconv`・`std/fmt` の全関数を証明した（停止性・範囲安全性に加え、`format_int` の桁数、`quote` の出力に制御文字が含まれないこと、`split` の要素数などの契約を含む）。往復性（`parse_int(format_int(n)) == Ok(n)`、`unquote(quote(s)) == Ok(s)`、`join(split(s, sep), sep) == s`）は `tests/strings/props.kei` の PBT で確認しており、証明はしていない。`Str` はバイト列なので `std/bytes` は作らず `std/strings` に含めた。`Builder` は `s = s + t` がその場で追記されるため不要とした。`compiler/` の自前実装の置き換えは R2 まで保留（`compiler/` はジェネリクスと `Result` をまだ使えないため）。
 
 **S2 std/time・std/rand・std/path・std/fs 拡張**
 - 内容: `Clock` ケイパビリティによる時刻・タイマー、`Rand`、パス操作（純粋・証明付き）、`stat`/`mkdir`/`remove`/`rename`。

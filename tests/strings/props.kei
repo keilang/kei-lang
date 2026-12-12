@@ -1,0 +1,82 @@
+// Properties and vectors for std/strings, std/strconv and std/fmt.
+import "std/fmt"
+import "std/strconv"
+import "std/strings"
+
+property int_round_trip(n: Int) {
+    let r = strconv.parse_int(strconv.format_int(n))
+    assert match r { Ok(m) => m == n, Err(_) => false }
+    assert strconv.format_int(n) == to_str(n)
+}
+
+property quote_round_trip(s: Str)
+    requires len(s) <= 2000
+{
+    let r = strconv.unquote(strconv.quote(s))
+    assert match r { Ok(t) => t == s, Err(_) => false }
+}
+
+property split_join_round_trip(s: Str, sep: Str)
+    requires len(s) <= 500 && 1 <= len(sep) && len(sep) <= 3
+{
+    let parts = strings.split(s, sep)
+    assert strings.join(parts, sep) == s
+    assert len(parts) == strings.count(s, sep) + 1
+}
+
+property parse_int_is_total(s: Str)
+    requires len(s) <= 100
+{
+    let r = strconv.parse_int(s)
+    match r {
+        Ok(n) => {
+            assert strconv.format_int(n) == s
+        },
+        Err(e) => {
+            assert match e { strconv.Invalid(i) => 0 <= i && i <= len(s), _ => true }
+        },
+    }
+}
+
+property case_and_trim(s: Str)
+    requires len(s) <= 500
+{
+    assert strings.equal_fold(strings.to_lower(s), strings.to_upper(s))
+    let t = strings.trim_space(s)
+    assert strings.trim_space(t) == t
+    assert strings.contains(s, t)
+}
+
+property vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    assert strings.has_prefix("kei-lang", "kei") && !strings.has_prefix("ke", "kei")
+    assert strings.has_suffix("main.kei", ".kei")
+    assert match strings.index("chicken", "ken") { Some(i) => i == 4, None => false }
+    assert match strings.index("chicken", "dmr") { Some(_) => false, None => true }
+    assert match strings.last_index("go gopher", "go") { Some(i) => i == 3, None => false }
+    assert strings.join(strings.split("a,b,,c", ","), "|") == "a|b||c"
+    assert strings.join(strings.fields("  foo bar\tbaz \n"), ",") == "foo,bar,baz"
+    assert strings.trim_space(" \t hi \r\n") == "hi"
+    assert strings.replace_all("oink oink oink", "k", "ky") == "oinky oinky oinky"
+    assert strings.replace_all("aaa", "aa", "b") == "ba"
+    assert strings.count("cheese", "e") == 3 && strings.count("five", "x") == 0
+    assert match strings.cut("key=value=x", "=") { Some(c) => c.before == "key" && c.after == "value=x", None => false }
+    assert match strings.repeat("ab", 3, 10) { Some(r) => r == "ababab", None => false }
+    assert match strings.repeat("ab", 6, 10) { Some(_) => false, None => true }
+    assert match strconv.parse_int("-9223372036854775808") { Ok(v) => v == -9223372036854775807 - 1, Err(_) => false }
+    assert match strconv.parse_int("9223372036854775807") { Ok(v) => v == 9223372036854775807, Err(_) => false }
+    assert match strconv.parse_int("9223372036854775808") { Ok(_) => false, Err(e) => e is strconv.OutOfRange }
+    assert match strconv.parse_int("") { Ok(_) => false, Err(e) => e is strconv.Empty }
+    assert match strconv.parse_int("+1") { Ok(_) => false, Err(e) => match e { strconv.Invalid(i) => i == 0, _ => false } }
+    assert match strconv.parse_int("007") { Ok(_) => false, Err(e) => match e { strconv.Invalid(i) => i == 1, _ => false } }
+    assert match strconv.parse_int(" 1") { Ok(_) => false, Err(_) => true }
+    assert match strconv.parse_bool("true") { Ok(b) => b, Err(_) => false }
+    assert match strconv.parse_bool("TRUE") { Ok(_) => false, Err(_) => true }
+    assert strconv.quote("a\"b\\c\nd") == "\"a\\\"b\\\\c\\nd\""
+    assert strconv.quote(from_byte(0) + from_byte(27) + "é") == "\"\\x00\\x1bé\""
+    assert match strconv.unquote("\"\\q\"") { Ok(_) => false, Err(e) => match e { strconv.Invalid(i) => i == 1, _ => false } }
+    assert fmt.pad_left("7", 3, '0') == "007" && fmt.pad_right("ab", 4, '.') == "ab.." && fmt.pad_left("long", 2, ' ') == "long"
+    assert fmt.zero_pad(-42, 5) == "-00042" && fmt.zero_pad(-9223372036854775807 - 1, 1) == "-9223372036854775808"
+    assert fmt.columns(["id", "name", "x"], [4, 6]) == "id    name    x"
+}
