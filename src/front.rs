@@ -20,6 +20,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("parse/parse.kei", include_str!("../compiler/parse/parse.kei")),
     ("stdlib/stdlib.kei", include_str!("../compiler/stdlib/stdlib.kei")),
     ("load/load.kei", include_str!("../compiler/load/load.kei")),
+    ("mono/mono.kei", include_str!("../compiler/mono/mono.kei")),
     ("check/check.kei", include_str!("../compiler/check/check.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];

@@ -1,0 +1,2 @@
+fn eq<T>(a: T, b: T) -> Bool { return a == b }
+fn main() {}

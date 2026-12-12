@@ -9,14 +9,16 @@
 // Expression modes: 0 executable code, 1 specification (contracts,
 // invariants, refinement predicates, spec fn bodies), 2 `assert`.
 import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/mono"
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
 
 // ---- the program, indexed by name
 
 struct Field { name: Str, ty: Str }
-struct SDecl { name: Str, unit: Int, node: Int, fields: [Field] }
+// `tps` are the type parameters of a generic declaration (empty otherwise)
+struct SDecl { name: Str, unit: Int, node: Int, fields: [Field], tps: [Str] }
 struct VDecl { name: Str, fields: [Str] }
-struct EDecl { name: Str, unit: Int, node: Int, variants: [VDecl] }
+struct EDecl { name: Str, unit: Int, node: Int, variants: [VDecl], tps: [Str] }
 struct TDecl { name: Str, unit: Int, node: Int, base: Str, pred: Int }
 struct Param { name: Str, ty: Str, byref: Bool, node: Int }
 struct FDecl {
@@ -32,6 +34,7 @@ struct FDecl {
     body: Int,
     // the expression of a body `{ return <expr> }`, or -1
     ebody: Int,
+    tps: [Str],
 }
 
 struct Prog {
@@ -67,6 +70,25 @@ struct Ck {
     cur: Int,
     // the function being checked takes `Io` (and may loop forever)
     io_fn: Bool,
+    // type parameters in scope
+    tvars: [Str],
+    // the type the context expects of the expression being checked, or ""
+    want: Str,
+    // instance names chosen for nodes: (unit, node, name), for compiler/mono
+    ann_u: [Int],
+    ann_k: [Int],
+    ann_t: [Str],
+    // the function being checked
+    fname: Str,
+    // (generic function, type parameter) pairs where the function makes
+    // arrays of the parameter: it cannot be instantiated with an array type
+    arr_f: [Str],
+    arr_t: [Str],
+    // generic calls: unit, node, calling function, instance (`g<Int>`)
+    gc_u: [Int],
+    gc_k: [Int],
+    gc_f: [Str],
+    gc_i: [Str],
 }
 
 fn kid(n: parse.Node, i: Int) -> Int {
@@ -84,7 +106,26 @@ fn ty_str(p: parse.P, k: Int, fuel: Int) -> Str
     if n.kind == "tarr" && fuel > 0 && len(n.kids) > 0 {
         return "[" + ty_str(p, n.kids[0], fuel - 1) + "]"
     }
+    if n.kind == "ty" && fuel > 0 && len(n.kids) > 0 {
+        var o = n.text + "<"
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            if i > 0 {
+                o = o + ","
+            }
+            o = o + ty_str(p, n.kids[i], fuel - 1)
+            i = i + 1
+        }
+        return o + ">"
+    }
     return n.text
+}
+
+fn tps_of(p: parse.P, k: Int) -> [Str] {
+    return mono.split_params(parse.generic_params(p, k))
 }
 
 fn tstr(p: parse.P, k: Int) -> Str {
@@ -116,7 +157,7 @@ fn struct_of(p: parse.P, ui: Int, k: Int) -> SDecl {
         fs = push(fs, Field { name: fd.text, ty: tstr(p, kid(fd, 0)) })
         j = j + 1
     }
-    return SDecl { name: n.text, unit: ui, node: k, fields: fs }
+    return SDecl { name: n.text, unit: ui, node: k, fields: fs, tps: tps_of(p, k) }
 }
 
 fn enum_of(p: parse.P, ui: Int, k: Int) -> EDecl {
@@ -140,7 +181,7 @@ fn enum_of(p: parse.P, ui: Int, k: Int) -> EDecl {
         vs = push(vs, VDecl { name: vd.text, fields: fts })
         j = j + 1
     }
-    return EDecl { name: n.text, unit: ui, node: k, variants: vs }
+    return EDecl { name: n.text, unit: ui, node: k, variants: vs, tps: tps_of(p, k) }
 }
 
 fn fn_of(p: parse.P, ui: Int, k: Int) -> FDecl {
@@ -159,13 +200,13 @@ fn fn_of(p: parse.P, ui: Int, k: Int) -> FDecl {
     let body = kid(n, 5)
     return FDecl { name: n.text, kind: n.aux, unit: ui, node: k, params: ps, ret: tstr(p, kid(n, 1)),
         pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, dec: kid(n, 4), body: body,
-        ebody: expr_body(p, body) }
+        ebody: expr_body(p, body), tps: tps_of(p, k) }
 }
 
 fn program_of(units: [load.Unit]) -> Prog {
     var g = Prog { units: units, types: array(0, TDecl { name: "", unit: 0, node: -1, base: "", pred: -1 }),
-        structs: array(0, SDecl { name: "", unit: 0, node: -1, fields: array(0, Field { name: "", ty: "" }) }),
-        enums: array(0, EDecl { name: "", unit: 0, node: -1, variants: array(0, VDecl { name: "", fields: array(0, "") }) }),
+        structs: array(0, empty_struct()),
+        enums: array(0, empty_enum()),
         fns: array(0, empty_fn()) }
     var ui = 0
     while ui < len(units)
@@ -198,7 +239,15 @@ fn program_of(units: [load.Unit]) -> Prog {
 
 fn empty_fn() -> FDecl {
     return FDecl { name: "", kind: "", unit: 0, node: -1, params: array(0, Param { name: "", ty: "", byref: false, node: -1 }),
-        ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1, ebody: -1 }
+        ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1, ebody: -1, tps: array(0, "") }
+}
+
+fn empty_struct() -> SDecl {
+    return SDecl { name: "", unit: 0, node: -1, fields: array(0, Field { name: "", ty: "" }), tps: array(0, "") }
+}
+
+fn empty_enum() -> EDecl {
+    return EDecl { name: "", unit: 0, node: -1, variants: array(0, VDecl { name: "", fields: array(0, "") }), tps: array(0, "") }
 }
 
 fn find_type(g: Prog, n: Str) -> Int
@@ -336,7 +385,142 @@ fn enum_at(g: Prog, i: Int) -> EDecl {
     if 0 <= i && i < len(g.enums) {
         return g.enums[i]
     }
-    return EDecl { name: "", unit: 0, node: -1, variants: array(0, VDecl { name: "", fields: array(0, "") }) }
+    return empty_enum()
+}
+
+fn subst_all(ts: [Str], ps: [Str], args: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i && i <= len(ts)
+        decreases len(ts) - i
+    {
+        out = push(out, mono.subst(ts[i], ps, args))
+        i = i + 1
+    }
+    return out
+}
+
+// The struct a type names, with the type arguments of an instance
+// substituted (`Pair<Int,Str>`); name "" if there is none.
+fn struct_inst(g: Prog, t: Str) -> SDecl {
+    if !mono.has_args(t) {
+        let i = find_struct(g, t)
+        if i >= 0 && len(g.structs[i].tps) == 0 {
+            return g.structs[i]
+        }
+        return empty_struct()
+    }
+    let i = find_struct(g, mono.head(t))
+    if i < 0 {
+        return empty_struct()
+    }
+    let s = g.structs[i]
+    let args = mono.targs(t)
+    if len(args) != len(s.tps) {
+        return empty_struct()
+    }
+    var fs = array(0, Field { name: "", ty: "" })
+    var j = 0
+    while j < len(s.fields)
+        invariant 0 <= j && j <= len(s.fields)
+        decreases len(s.fields) - j
+    {
+        fs = push(fs, Field { name: s.fields[j].name, ty: mono.subst(s.fields[j].ty, s.tps, args) })
+        j = j + 1
+    }
+    return SDecl { name: t, unit: s.unit, node: s.node, fields: fs, tps: array(0, "") }
+}
+
+// The enum a type names, with the type arguments of an instance substituted.
+fn enum_inst(g: Prog, t: Str) -> EDecl {
+    if !mono.has_args(t) {
+        let i = find_enum(g, t)
+        if i >= 0 && len(g.enums[i].tps) == 0 {
+            return g.enums[i]
+        }
+        return empty_enum()
+    }
+    let i = find_enum(g, mono.head(t))
+    if i < 0 {
+        return empty_enum()
+    }
+    let e = g.enums[i]
+    let args = mono.targs(t)
+    if len(args) != len(e.tps) {
+        return empty_enum()
+    }
+    var vs = array(0, VDecl { name: "", fields: array(0, "") })
+    var j = 0
+    while j < len(e.variants)
+        invariant 0 <= j && j <= len(e.variants)
+        decreases len(e.variants) - j
+    {
+        vs = push(vs, VDecl { name: e.variants[j].name, fields: subst_all(e.variants[j].fields, e.tps, args) })
+        j = j + 1
+    }
+    return EDecl { name: t, unit: e.unit, node: e.node, variants: vs, tps: array(0, "") }
+}
+
+// The number of type parameters of a generic struct or enum named h; -1 if
+// h is not a generic type.
+fn generic_arity(g: Prog, h: Str) -> Int {
+    let si = find_struct(g, h)
+    if si >= 0 && len(g.structs[si].tps) > 0 {
+        return len(g.structs[si].tps)
+    }
+    let ei = find_enum(g, h)
+    if ei >= 0 && len(g.enums[ei].tps) > 0 {
+        return len(g.enums[ei].tps)
+    }
+    return -1
+}
+
+// Does a type string contain an array of arrays?
+fn has_nested(t: Str) -> Bool {
+    var i = 0
+    while i < len(t) - 1
+        invariant 0 <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        if t[i] == '[' && t[i + 1] == '[' {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The field types of an instance of a generic type (for the nested-array check).
+fn inst_field_types(g: Prog, t: Str) -> [Str] {
+    var out = array(0, "")
+    let s = struct_inst(g, t)
+    var i = 0
+    while i < len(s.fields)
+        invariant 0 <= i && i <= len(s.fields)
+        decreases len(s.fields) - i
+    {
+        out = push(out, s.fields[i].ty)
+        i = i + 1
+    }
+    let e = enum_inst(g, t)
+    i = 0
+    while i < len(e.variants)
+        invariant 0 <= i && i <= len(e.variants)
+        decreases len(e.variants) - i
+    {
+        var j = 0
+        let fs = e.variants[i].fields
+        while j < len(fs)
+            invariant 0 <= j && j <= len(fs)
+            decreases len(fs) - j
+        {
+            out = push(out, fs[j])
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return out
 }
 
 // ---- types
@@ -468,7 +652,8 @@ fn cur_p(c: Ck) -> parse.P {
 
 fn empty_p() -> parse.P {
     return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
-        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "" }
+        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
+        tvars: array(0, ""), gdecl: array(0, 0), gparams: array(0, "") }
 }
 
 fn nd(c: Ck, k: Int) -> parse.Node {
@@ -895,6 +1080,14 @@ fn check_aliases(inout c: Ck) {
 
 // Types usable as data: fields, array elements, parameters.
 fn check_value_type(inout c: Ck, t0: Str, k: Int) {
+    value_type(&c, t0, k, small(len(t0)) + 1)
+}
+
+fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
+    requires fuel >= 0
+    decreases fuel * 2 + 1
+{
+    note_array(&c, t0)
     var t = t0
     while is_array(t)
         decreases len(t)
@@ -908,9 +1101,60 @@ fn check_value_type(inout c: Ck, t0: Str, k: Int) {
     if t == "Io" || t == "()" {
         err(&c, "K0202", k, q(t) + " cannot be stored in data")
     } else if is_named(t) {
+        named_type(&c, t, k, fuel)
+    }
+}
+
+fn named_type(inout c: Ck, t: Str, k: Int, fuel: Int)
+    requires fuel >= 0
+    decreases fuel * 2
+{
+    if contains(c.tvars, t) {
+        return
+    }
+    if !mono.has_args(t) {
         if find_type(c.prog, t) < 0 && find_struct(c.prog, t) < 0 && find_enum(c.prog, t) < 0 {
             err(&c, "K0201", k, "unknown type " + q(t))
+        } else if generic_arity(c.prog, t) > 0 {
+            errh(&c, "K0219", k, q(t) + " is generic and needs type arguments", "write e.g. `" + t + "<Int>`")
         }
+        return
+    }
+    let h = mono.head(t)
+    let args = mono.targs(t)
+    let n = generic_arity(c.prog, h)
+    if n < 0 {
+        if find_type(c.prog, h) < 0 && find_struct(c.prog, h) < 0 && find_enum(c.prog, h) < 0 {
+            err(&c, "K0201", k, "unknown type " + q(h))
+        } else {
+            err(&c, "K0219", k, q(h) + " is not generic and takes no type arguments")
+        }
+        return
+    }
+    if n != len(args) {
+        err(&c, "K0219", k, q(h) + " expects " + to_str(n) + " type arguments, got " + to_str(len(args)))
+        return
+    }
+    var i = 0
+    while i < len(args) && fuel > 0
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        value_type(&c, args[i], k, fuel - 1)
+        i = i + 1
+    }
+    let fts = inst_field_types(c.prog, t)
+    i = 0
+    while i < len(fts)
+        invariant 0 <= i && i <= len(fts)
+        decreases len(fts) - i
+    {
+        if has_nested(fts[i]) {
+            err(&c, "K0202", k, "nested arrays are not supported yet: " + t + " would contain " + fts[i] + "; wrap the inner array in a struct")
+            return
+        }
+        note_array(&c, fts[i])
+        i = i + 1
     }
 }
 
@@ -923,6 +1167,7 @@ fn check_structs(inout c: Ck) {
     {
         let s = g.structs[i]
         c.cur = s.unit
+        c.tvars = s.tps
         var fs = array(0, "")
         var j = 0
         while j < len(s.fields)
@@ -940,6 +1185,7 @@ fn check_structs(inout c: Ck) {
         }
         i = i + 1
     }
+    c.tvars = array(0, "")
 }
 
 fn check_enums(inout c: Ck) {
@@ -952,6 +1198,7 @@ fn check_enums(inout c: Ck) {
     {
         let e = g.enums[i]
         c.cur = e.unit
+        c.tvars = e.tps
         if len(e.variants) == 0 {
             err(&c, "K0202", e.node, "enum " + q(e.name) + " needs at least one variant")
         }
@@ -977,6 +1224,211 @@ fn check_enums(inout c: Ck) {
                 m = m + 1
             }
             j = j + 1
+        }
+        i = i + 1
+    }
+    c.tvars = array(0, "")
+}
+
+// Inside a generic function, an array type whose elements mention a type
+// parameter T means T must not be instantiated with an array type.
+fn note_array(inout c: Ck, t: Str) {
+    if len(c.tvars) == 0 || !has_array_of(t, c.tvars) {
+        return
+    }
+    let ns = mono.names(t)
+    let tvs = c.tvars
+    var i = 0
+    while i < len(tvs)
+        invariant 0 <= i && i <= len(tvs)
+        decreases len(tvs) - i
+    {
+        let tv = tvs[i]
+        if contains(ns, tv) {
+            let fname = c.fname
+            add_arr(&c, fname, tv)
+        }
+        i = i + 1
+    }
+}
+
+// Does t contain `[...]` around a mention of one of ps?
+fn has_array_of(t: Str, ps: [Str]) -> Bool {
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        if t[i] == '[' {
+            let rest = substr(t, i, len(t))
+            if mono.mentions_any(rest, ps) {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn arr_has(c: Ck, f: Str, t: Str) -> Bool {
+    var i = 0
+    while i < len(c.arr_f) && i < len(c.arr_t)
+        invariant 0 <= i
+        decreases len(c.arr_f) - i
+    {
+        if c.arr_f[i] == f && c.arr_t[i] == t {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn add_arr(inout c: Ck, f: Str, t: Str) {
+    if f != "" && !arr_has(c, f, t) {
+        c.arr_f = push(c.arr_f, f)
+        c.arr_t = push(c.arr_t, t)
+    }
+}
+
+// Propagate "makes arrays of T" through generic calls, then report the
+// calls that instantiate such a T with an array type.
+fn check_array_args(inout c: Ck) {
+    let gfs = c.gc_f
+    let gis = c.gc_i
+    let gus = c.gc_u
+    let gks = c.gc_k
+    var changed = true
+    var rounds = 0
+    while changed && rounds < 1000
+        invariant 0 <= rounds
+        decreases 1000 - rounds
+    {
+        rounds = rounds + 1
+        let before = len(c.arr_f)
+        var i = 0
+        while i < len(gfs) && i < len(gis)
+            invariant 0 <= i
+            decreases len(gfs) - i
+        {
+            propagate(&c, gfs[i], gis[i])
+            i = i + 1
+        }
+        changed = len(c.arr_f) != before
+    }
+    var i = 0
+    while i < len(gis) && i < len(gus) && i < len(gks)
+        invariant 0 <= i
+        decreases len(gis) - i
+    {
+        array_args(&c, gis[i], gus[i], gks[i])
+        i = i + 1
+    }
+}
+
+fn array_args(inout c: Ck, inst: Str, u: Int, k: Int) {
+    let fi = find_fn(c.prog, mono.head(inst))
+    if fi < 0 {
+        return
+    }
+    let f = c.prog.fns[fi]
+    let args = mono.targs(inst)
+    var j = 0
+    while j < len(f.tps) && j < len(args)
+        invariant 0 <= j
+        decreases len(f.tps) - j
+    {
+        if is_array(args[j]) && arr_has(c, f.name, f.tps[j]) {
+            c.cur = u
+            err(&c, "K0202", k, "nested arrays are not supported yet: " + q(f.name) + " makes arrays of " + f.tps[j]
+                + ", which would be " + args[j] + " here; wrap the array in a struct")
+        }
+        j = j + 1
+    }
+}
+
+// Caller `from` passes its own type parameters into `inst`: mark them where
+// the callee makes arrays of the corresponding parameter.
+fn propagate(inout c: Ck, from: Str, inst: Str) {
+    let fi = find_fn(c.prog, mono.head(inst))
+    let ci = find_fn(c.prog, from)
+    if fi < 0 || ci < 0 {
+        return
+    }
+    let f = c.prog.fns[fi]
+    let caller = c.prog.fns[ci]
+    let args = mono.targs(inst)
+    var j = 0
+    while j < len(f.tps) && j < len(args)
+        invariant 0 <= j
+        decreases len(f.tps) - j
+    {
+        if arr_has(c, f.name, f.tps[j]) {
+            let ns = mono.names(args[j])
+            var m = 0
+            while m < len(caller.tps)
+                invariant 0 <= m && m <= len(caller.tps)
+                decreases len(caller.tps) - m
+            {
+                if contains(ns, caller.tps[m]) {
+                    add_arr(&c, from, caller.tps[m])
+                }
+                m = m + 1
+            }
+        }
+        j = j + 1
+    }
+}
+
+// Type parameters: distinct, and not the name of a type.
+fn check_tparams(inout c: Ck, tps: [Str], unit: Int, k: Int) {
+    c.cur = unit
+    var seen = array(0, "")
+    var i = 0
+    while i < len(tps)
+        invariant 0 <= i && i <= len(tps)
+        decreases len(tps) - i
+    {
+        let t = tps[i]
+        if contains(seen, t) {
+            err(&c, "K0205", k, "duplicate type parameter " + q(t))
+        } else {
+            seen = push(seen, t)
+        }
+        if builtin_type(t) || find_type(c.prog, t) >= 0 || find_struct(c.prog, t) >= 0 || find_enum(c.prog, t) >= 0 {
+            err(&c, "K0205", k, "type parameter " + q(t) + " has the name of a type")
+        }
+        i = i + 1
+    }
+}
+
+fn check_generics(inout c: Ck) {
+    let g = c.prog
+    var i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        check_tparams(&c, g.structs[i].tps, g.structs[i].unit, g.structs[i].node)
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        check_tparams(&c, g.enums[i].tps, g.enums[i].unit, g.enums[i].node)
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.fns)
+        invariant 0 <= i && i <= len(g.fns)
+        decreases len(g.fns) - i
+    {
+        let f = g.fns[i]
+        check_tparams(&c, f.tps, f.unit, f.node)
+        if len(f.tps) > 0 && (f.kind == "property" || f.kind == "extern" || f.name == "main") {
+            err(&c, "K0219", f.node, "only functions and spec fns can be generic")
         }
         i = i + 1
     }
@@ -1106,12 +1558,17 @@ fn type_graph(names: [Str], units: [Int], g: Prog) -> [Adj] {
             invariant 0 <= j2 && j2 <= len(fts)
             decreases len(fts) - j2
         {
-            let d = dep_name(fts[j2])
-            if d != "" {
-                let t = last_index(names, d)
+            let ds = mono.names(fts[j2])
+            var m2 = 0
+            while m2 < len(ds)
+                invariant 0 <= m2 && m2 <= len(ds)
+                decreases len(ds) - m2
+            {
+                let t = last_index(names, ds[m2])
                 if t >= 0 {
                     to = push(to, t)
                 }
+                m2 = m2 + 1
             }
             j2 = j2 + 1
         }
@@ -1260,6 +1717,8 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
 
 fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     c.cur = f.unit
+    c.tvars = f.tps
+    c.fname = f.name
     let scope = check_params(&c, f)
     check_signature(&c, f)
     c.vars = [scope]
@@ -1288,6 +1747,8 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     }
     c.vars = array(0, frame())
     c.inouts = array(0, "")
+    c.tvars = array(0, "")
+    c.fname = ""
 }
 
 // Does every path through the block end in `return`?
@@ -1402,12 +1863,13 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     decreases h * 8 + 9
 {
     let init = kid(s, 1)
-    let it = stmt_call(&c, init, h)
     var ty = ""
     if kid(s, 0) >= 0 {
         ty = tstr(cur_p(c), kid(s, 0))
         check_value_type(&c, ty, k)
     }
+    c.want = ty
+    let it = stmt_call(&c, init, h)
     if it != "" {
         if it == "Io" || it == "()" {
             err(&c, "K0209", k, "cannot bind a value of type " + it + " to a variable")
@@ -1463,6 +1925,10 @@ fn stmt_assign(inout c: Ck, k: Int, s: parse.Node, h: Int)
     let vn = nd(c, v)
     if vn.kind == "call" && passes(c, vn, s.text) {
         err(&c, "K0217", v, q(s.text) + " is both passed as " + q("&" + s.text) + " and assigned the result")
+    }
+    let lv = lookup(c, s.text)
+    if lv.found {
+        c.want = lv.ty
     }
     let vt = stmt_call(&c, v, h)
     let t = assignable(&c, s.text, k)
@@ -1616,12 +2082,13 @@ fn pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
     if pn.kind == "wild" {
         return frame()
     }
-    let e = enum_at(c.prog, find_enum(c.prog, en))
+    let e = enum_inst(c.prog, en)
     let vi = variant_index(e, pn.text)
     if vi < 0 {
         err(&c, "K0201", k, q(pn.text) + " is not a variant of " + q(en))
         return frame()
     }
+    record_variant(&c, pk, pn.text, en)
     let v = e.variants[vi]
     if len(v.fields) != len(pn.kids) {
         err(&c, "K0204", k, "variant " + q(pn.text) + " has " + to_str(len(v.fields)) + " fields, pattern binds " + to_str(len(pn.kids)))
@@ -1661,7 +2128,7 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
     if wildcard {
         return
     }
-    let e = enum_at(c.prog, find_enum(c.prog, en))
+    let e = enum_inst(c.prog, en)
     var missing = ""
     var j = 0
     while j < len(e.variants)
@@ -1698,6 +2165,7 @@ fn expect_ty(inout c: Ck, k: Int, want: Str, md: Int, g: Int)
     requires g >= 0
     decreases g * 8 + 8
 {
+    c.want = want
     let t = expr(&c, k, md, g)
     if t != "" && !compatible(c, want, t) {
         err(&c, "K0202", k, "expected " + want + ", found " + t)
@@ -1714,7 +2182,7 @@ fn scrut_enum(inout c: Ck, k: Int, md: Int, g: Int) -> Str
         return ""
     }
     let b = base(c.prog, t)
-    if is_named(b) && find_enum(c.prog, b) >= 0 {
+    if is_named(b) && enum_inst(c.prog, b).name != "" {
         return b
     }
     err(&c, "K0202", k, "can only match on an enum, found " + b)
@@ -1727,12 +2195,11 @@ fn field_type(inout c: Ck, t: Str, field: Str, k: Int) -> Str {
         err(&c, "K0202", k, "cannot access field " + q(field) + " of " + b)
         return ""
     }
-    let si = find_struct(c.prog, b)
-    if si < 0 {
+    let s = struct_inst(c.prog, b)
+    if s.name == "" {
         err(&c, "K0202", k, q(b) + " is not a struct")
         return ""
     }
-    let s = c.prog.structs[si]
     var i = 0
     while i < len(s.fields)
         invariant 0 <= i && i <= len(s.fields)
@@ -1756,6 +2223,8 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
     }
     let f = fuel - 1
     let n = nd(c, k)
+    let want = c.want
+    c.want = ""
     if n.kind == "int" {
         return "Int"
     }
@@ -1766,16 +2235,16 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return "Str"
     }
     if n.kind == "var" {
-        let t = expr_var(&c, k, n.text, md, f)
+        let t = expr_var(&c, k, n.text, want, md, f)
         return t
     }
     if n.kind == "neg" || n.kind == "not" {
-        var want = "Bool"
+        var opt = "Bool"
         if n.kind == "neg" {
-            want = "Int"
+            opt = "Int"
         }
-        expect_ty(&c, kid(n, 0), want, md, f)
-        return want
+        expect_ty(&c, kid(n, 0), opt, md, f)
+        return opt
     }
     if n.kind == "bin" {
         let t = expr_bin(&c, k, n, md, f)
@@ -1786,7 +2255,7 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return t
     }
     if n.kind == "array" {
-        let t = expr_array(&c, k, n, md, f)
+        let t = expr_array(&c, k, n, want, md, f)
         return t
     }
     if n.kind == "index" {
@@ -1802,15 +2271,17 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return ft
     }
     if n.kind == "lit" {
-        let t = expr_lit(&c, k, n, md, f)
+        let t = expr_lit(&c, k, n, want, md, f)
         return t
     }
     if n.kind == "is" {
         let en = scrut_enum(&c, kid(n, 0), md, f)
         if en != "" {
-            let e = enum_at(c.prog, find_enum(c.prog, en))
+            let e = enum_inst(c.prog, en)
             if variant_index(e, n.text) < 0 {
                 err(&c, "K0201", k, q(n.text) + " is not a variant of " + q(en))
+            } else {
+                record_variant(&c, k, n.text, en)
             }
         }
         return "Bool"
@@ -1820,6 +2291,7 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return t
     }
     if n.kind == "call" {
+        c.want = want
         let t = call(&c, k, n.text, n.kids, md, f)
         return t
     }
@@ -1829,7 +2301,7 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
     return ""
 }
 
-fn expr_var(inout c: Ck, k: Int, name: Str, md: Int, g: Int) -> Str
+fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 12
 {
@@ -1856,6 +2328,7 @@ fn expr_var(inout c: Ck, k: Int, name: Str, md: Int, g: Int) -> Str
     }
     if variant_enum(c.prog, name) >= 0 {
         // a constructor without fields, written without parentheses
+        c.want = want
         let t = call(&c, k, name, array(0, 0), md, g)
         return t
     }
@@ -1934,13 +2407,16 @@ fn expr_quant(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     return "Bool"
 }
 
-fn expr_array(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+fn expr_array(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
 {
     if len(n.kids) == 0 {
         errh(&c, "K0202", k, "empty array literal has no element type", "use `array(0, <default>)`, e.g. `array(0, 0)` for an empty [Int]")
         return ""
+    }
+    if is_array(want) {
+        c.want = elem(want)
     }
     let t0 = expr(&c, n.kids[0], md, g)
     if t0 == "" {
@@ -1995,9 +2471,9 @@ fn field_of(s: SDecl, f: Str) -> Str {
     return ""
 }
 
-fn expr_lit(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+fn expr_lit(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> Str
     requires g >= 0
-    decreases g * 8 + 9
+    decreases g * 8 + 10
 {
     let name = n.text
     let si = find_struct(c.prog, name)
@@ -2005,7 +2481,32 @@ fn expr_lit(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         err(&c, "K0201", k, "unknown struct " + q(name))
         return ""
     }
-    let s = c.prog.structs[si]
+    var s = c.prog.structs[si]
+    if len(s.tps) > 0 {
+        var ftys = array(0, "")
+        var vals = array(0, 0)
+        var m = 0
+        while m < len(n.kids)
+            invariant 0 <= m && m <= len(n.kids)
+            decreases len(n.kids) - m
+        {
+            let fnode = nd(c, n.kids[m])
+            let fty = field_of(s, fnode.text)
+            if fty != "" {
+                ftys = push(ftys, fty)
+                vals = push(vals, kid(fnode, 0))
+            }
+            m = m + 1
+        }
+        let binds = infer(&c, s.tps, ftys, vals, name + "<" + mono.join(s.tps, ",") + ">", want, md, g)
+        let ok = all_bound(&c, k, s.tps, binds, "struct " + q(name))
+        if !ok {
+            return ""
+        }
+        let inst = name + "<" + mono.join(binds, ",") + ">"
+        s = struct_inst(c.prog, inst)
+        record(&c, k, inst)
+    }
     var given = array(0, "")
     var i = 0
     while i < len(n.kids)
@@ -2037,7 +2538,201 @@ fn expr_lit(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         }
         j = j + 1
     }
-    return name
+    return s.name
+}
+
+// ---- generics
+
+fn record(inout c: Ck, k: Int, name: Str) {
+    c.ann_u = push(c.ann_u, c.cur)
+    c.ann_k = push(c.ann_k, k)
+    c.ann_t = push(c.ann_t, name)
+}
+
+// A variant `v` of enum instance `en` names the variant's instance (`Some<Int>`).
+fn record_variant(inout c: Ck, k: Int, v: Str, en: Str) {
+    if mono.has_args(en) {
+        record(&c, k, v + "<" + mono.join(mono.targs(en), ",") + ">")
+    }
+}
+
+fn take_diags(xs: [load.Diag], n: Int) -> [load.Diag] {
+    var out = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" })
+    var i = 0
+    while i < n && i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn take_ints(xs: [Int], n: Int) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < n && i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn take_strs(xs: [Str], n: Int) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < n && i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+// The type of an expression, without reporting anything (for inference;
+// the expression is checked for real afterwards).
+fn probe(inout c: Ck, k: Int, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    let n = nd(c, k)
+    if n.kind == "inout" {
+        return lookup(c, n.text).ty
+    }
+    let nd0 = len(c.diags)
+    let na = len(c.ann_u)
+    let ng = len(c.gc_u)
+    let t = expr(&c, k, md, g)
+    c.diags = take_diags(c.diags, nd0)
+    c.ann_u = take_ints(c.ann_u, na)
+    c.ann_k = take_ints(c.ann_k, na)
+    c.ann_t = take_strs(c.ann_t, na)
+    c.gc_u = take_ints(c.gc_u, ng)
+    c.gc_k = take_ints(c.gc_k, ng)
+    c.gc_f = take_strs(c.gc_f, ng)
+    c.gc_i = take_strs(c.gc_i, ng)
+    return t
+}
+
+// Bind the type parameters in pat to the parts of got they stand for.
+fn unify(pat: Str, got: Str, tps: [Str], inout binds: [Str], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || got == "" {
+        return
+    }
+    let i = mono.index_of(tps, pat)
+    if i >= 0 {
+        if i < len(binds) && binds[i] == "" {
+            binds[i] = got
+        }
+        return
+    }
+    if is_array(pat) && is_array(got) {
+        unify(elem(pat), elem(got), tps, &binds, fuel - 1)
+        return
+    }
+    if mono.has_args(pat) && mono.has_args(got) && mono.head(pat) == mono.head(got) {
+        let xs = mono.targs(pat)
+        let ys = mono.targs(got)
+        var j = 0
+        while j < len(xs) && j < len(ys)
+            invariant 0 <= j
+            decreases len(xs) - j
+        {
+            unify(xs[j], ys[j], tps, &binds, fuel - 1)
+            j = j + 1
+        }
+    }
+}
+
+fn unbound(tps: [Str], binds: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(tps)
+        invariant 0 <= i && i <= len(tps)
+        decreases len(tps) - i
+    {
+        if i >= len(binds) || binds[i] == "" {
+            out = push(out, tps[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Infer the type arguments of a generic declaration from the type the
+// context expects of its result and from the arguments' types.
+fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str, md: Int, g: Int) -> [Str]
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    var binds = array(len(tps), "")
+    if want != "" {
+        unify(ret, base(c.prog, want), tps, &binds, small(len(ret)) + 1)
+    }
+    var i = 0
+    while i < len(ptys) && i < len(args)
+        invariant 0 <= i
+        decreases len(ptys) - i
+    {
+        let pt = ptys[i]
+        if mono.mentions_any(pt, unbound(tps, binds)) {
+            let t = probe(&c, args[i], md, g)
+            unify(pt, t, tps, &binds, small(len(pt)) + 1)
+        }
+        i = i + 1
+    }
+    return binds
+}
+
+fn all_bound(inout c: Ck, k: Int, tps: [Str], binds: [Str], what: Str) -> Bool {
+    let ub = unbound(tps, binds)
+    if len(ub) == 0 {
+        return true
+    }
+    errh(&c, "K0219", k, "cannot infer type parameter " + mono.join(ub, ", ") + " of " + what,
+        "give the expected type, e.g. `let x: Option<Int> = None`")
+    return false
+}
+
+fn subst_fn(f: FDecl, args: [Str]) -> FDecl {
+    var out = f
+    var ps = array(0, Param { name: "", ty: "", byref: false, node: -1 })
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        var p = f.params[i]
+        p.ty = mono.subst(p.ty, f.tps, args)
+        ps = push(ps, p)
+        i = i + 1
+    }
+    out.params = ps
+    out.ret = mono.subst(f.ret, f.tps, args)
+    out.tps = array(0, "")
+    return out
+}
+
+fn param_types(f: FDecl) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        out = push(out, f.params[i].ty)
+        i = i + 1
+    }
+    return out
 }
 
 fn expr_match(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
@@ -2091,6 +2786,8 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     // `&x` is only valid as a direct argument of a call in statement position
     let ok_inout = c.inout_ok
     c.inout_ok = false
+    let want = c.want
+    c.want = ""
     if name == "old" {
         let t = call_old(&c, k, args)
         return t
@@ -2118,7 +2815,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     let ei = variant_enum(c.prog, name)
     if ei >= 0 {
         let e = c.prog.enums[ei]
-        let t = call_variant(&c, k, name, e, args, md, g)
+        let t = call_variant(&c, k, name, e, args, want, md, g)
         return t
     }
     let fi = find_fn(c.prog, name)
@@ -2126,7 +2823,21 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         err(&c, "K0201", k, "unknown function " + q(name))
         return ""
     }
-    let f = c.prog.fns[fi]
+    var f = c.prog.fns[fi]
+    if len(f.tps) > 0 {
+        let binds = infer(&c, f.tps, param_types(f), args, f.ret, want, md, g)
+        let ok = all_bound(&c, k, f.tps, binds, q(name))
+        if !ok {
+            return ""
+        }
+        let inst = name + "<" + mono.join(binds, ",") + ">"
+        record(&c, k, inst)
+        c.gc_u = push(c.gc_u, c.cur)
+        c.gc_k = push(c.gc_k, k)
+        c.gc_f = push(c.gc_f, c.fname)
+        c.gc_i = push(c.gc_i, inst)
+        f = subst_fn(f, binds)
+    }
     call_fn(&c, k, f, args, md, ok_inout, g)
     return f.ret
 }
@@ -2256,10 +2967,25 @@ fn call_array(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
     return at
 }
 
-fn call_variant(inout c: Ck, k: Int, name: Str, e: EDecl, args: [Int], md: Int, g: Int) -> Str
+fn call_variant(inout c: Ck, k: Int, name: Str, e0: EDecl, args: [Int], want: Str, md: Int, g: Int) -> Str
     requires g >= 0
-    decreases g * 8 + 9
+    decreases g * 8 + 10
 {
+    var e = e0
+    let vi0 = variant_index(e0, name)
+    if vi0 < 0 {
+        return e0.name
+    }
+    if len(e0.tps) > 0 {
+        let ret = e0.name + "<" + mono.join(e0.tps, ",") + ">"
+        let binds = infer(&c, e0.tps, e0.variants[vi0].fields, args, ret, want, md, g)
+        let ok = all_bound(&c, k, e0.tps, binds, q(name))
+        if !ok {
+            return ""
+        }
+        e = enum_inst(c.prog, e0.name + "<" + mono.join(binds, ",") + ">")
+        record_variant(&c, k, name, e.name)
+    }
     let vi = variant_index(e, name)
     if vi < 0 {
         return e.name
@@ -2404,6 +3130,7 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
     if p.byref {
         errh(&c, "K0217", a, "parameter " + q(p.name) + " of " + q(f.name) + " is `inout`", "pass a mutable variable as `&name`")
     }
+    c.want = p.ty
     let t = expr(&c, a, md, g)
     if t != "" && !compatible(c, p.ty, t) {
         err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + p.ty + ", found " + t)
@@ -2415,10 +3142,27 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
 // Type-check a loaded program. The diagnostics are in the order in which
 // `kei check` reports them; an empty list means the program is well-typed.
 pub fn check(units: [load.Unit]) -> [load.Diag] {
+    let r = check_all(units)
+    return r.diags
+}
+
+// The diagnostics, and the instance names chosen for the nodes that use
+// generic declarations (for mono.mono).
+pub struct Checked {
+    diags: [load.Diag],
+    ann_u: [Int],
+    ann_k: [Int],
+    ann_t: [Str],
+}
+
+pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }), vars: array(0, frame()),
-        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0, io_fn: false }
+        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0, io_fn: false,
+        tvars: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
+        arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, "") }
     check_type_names(&c)
+    check_generics(&c)
     check_aliases(&c)
     check_structs(&c)
     check_enums(&c)
@@ -2440,5 +3184,6 @@ pub fn check(units: [load.Unit]) -> [load.Diag] {
         check_fn(&c, f, recursive)
         i = i + 1
     }
-    return c.diags
+    check_array_args(&c)
+    return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
 }

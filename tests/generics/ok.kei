@@ -1,0 +1,46 @@
+struct Pair<A, B> { a: A, b: B }
+enum Option<T> { Some(T), None }
+
+fn id<T>(x: T) -> T { return x }
+
+fn unwrap_or<T>(o: Option<T>, d: T) -> T {
+    return match o {
+        Some(x) => x,
+        None => d,
+    }
+}
+
+fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> {
+    return Pair { a: p.b, b: p.a }
+}
+
+fn first<T>(xs: [T]) -> Option<T> {
+    if len(xs) == 0 {
+        return None
+    }
+    return Some(xs[0])
+}
+
+fn safe_div(a: Int, b: Int) -> Option<Int>
+    requires a >= 0
+    ensures (b == 0) == (result is None)
+{
+    if b == 0 {
+        return None
+    }
+    return Some(a / b)
+}
+
+fn main(io: Io) {
+    let p: Pair<Int, Option<Str>> = Pair { a: 1, b: Some("x") }
+    let q = swap(p)
+    println(io, unwrap_or(q.a, "none"))
+    println(io, id(5) + q.b)
+    let xs: [Option<Int>] = [None, Some(2)]
+    println(io, unwrap_or(xs[1], 0))
+    println(io, unwrap_or(first(["a", "b"]), "?"))
+    let e: [Int] = array(0, 0)
+    println(io, unwrap_or(first(e), -1))
+    println(io, unwrap_or(safe_div(10, 2), 0))
+    println(io, unwrap_or(safe_div(10, 0), 0))
+}

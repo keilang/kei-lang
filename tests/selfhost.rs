@@ -8,10 +8,18 @@ fn kei(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_kei")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).output().expect("run kei")
 }
 
+/// Test programs for language features added after the Rust front end was
+/// frozen (ADR 0001): only the Kei front end accepts them, so they are not
+/// compared with the Rust parser, loader or code generator.
+const POST_STAGE0: &[&str] = &["tests/generics"];
+
 fn kei_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_string();
+        if POST_STAGE0.iter().any(|d| p.ends_with(d)) {
+            continue;
+        }
         if p.is_dir() && name != "target" && !name.starts_with('.') {
             kei_files(&p, out);
         } else if name.ends_with(".kei") {
@@ -364,8 +372,8 @@ fn keic_compiles_itself_to_a_fixed_point() {
     let o = kei(&["build", "compiler/keic", "--emit-c", "-o", &p("rust")]);
     assert!(o.status.success());
     assert!(c1 == std::fs::read(p("rust.c")).unwrap(), "keic generates different C than the Rust compiler");
-    // the self-built compiler builds a program that behaves like the Rust-built one
-    for f in ["examples/hello.kei", "examples/strings.kei", "tests/rc/inout.kei"] {
+    // the self-built compiler builds programs (generic ones too) that behave like Rust-built ones
+    for f in ["examples/hello.kei", "examples/strings.kei", "tests/rc/inout.kei", "tests/generics/ok.kei", "tests/generics/modular"] {
         let o = Command::new(p("keic2")).args(["-o", &p("prog"), f]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         let o = kei(&["build", f, "--no-verify", "-o", &p("prog_rs")]);

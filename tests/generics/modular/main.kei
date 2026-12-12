@@ -1,0 +1,14 @@
+// Generic declarations from another package, instantiated with a struct
+// of this package.
+import "example.com/gen/box"
+
+struct Point { x: Int, y: Int }
+
+fn main(io: Io) {
+    let b = box.wrap(Point { x: 3, y: 4 })
+    println(io, b.value.x + b.value.y + b.count)
+    let m: box.Maybe<Point> = box.Nothing
+    println(io, box.get_or(m, b.value).y)
+    let s = box.wrap("kei")
+    println(io, s.value)
+}

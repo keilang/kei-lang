@@ -90,6 +90,8 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0216" => "`extern fn` outside the standard library. Extern functions are implemented by the runtime and only std packages may declare them.",
         "K0217" => "Invalid `inout` use. Pass a mutable variable as `&x` to an `inout` parameter, in a call that is a statement of its own (`f(&x)`, `let r = f(&x)`), and do not mention `x` in the call's other arguments. `old(p)` names the entry value of an `inout` parameter and is only allowed in `ensures`.",
         "K0218" => "`decreases *` outside a function that takes `Io`. A loop that may run forever (a server's accept loop) is only allowed where effects are visible; pure functions and specifications must terminate.",
+        "K0219" => "Generic declaration misuse: the type arguments of a call or constructor could not be inferred (give the expected type, e.g. `let x: Option<Int> = None`), a generic type is used without type arguments or with the wrong number, or a `property`, `extern fn` or `main` is declared generic.",
+        "K0220" => "Too many generic instances. A generic function probably calls itself with a growing type argument (`f<T>` calling `f<[T]>`), which would need infinitely many instances.",
         "K0221" => "Import cycle. Packages must form a directed acyclic graph; move shared declarations into a third package.",
         "K0222" => "Package not found. Check the import path; for a dependency run `kei get <module>` or `kei mod tidy`.",
         "K0223" => "Unused import. Remove it; every dependency of a package must be used.",

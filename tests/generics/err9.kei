@@ -1,0 +1,5 @@
+fn wrap<T>(x: T) -> Int {
+    let ys = [x]
+    return len(ys)
+}
+fn main(io: Io) { println(io, wrap([1])) }

@@ -1,5 +1,5 @@
 // keifront: the Kei front end used by the `kei` command. Loads and
-// type-checks a program and prints it in the `kei core` format, which the
+// type-checks a program, monomorphizes its generics and prints it in the `kei core` format, which the
 // verifier and code generator read.
 //
 //   keifront [--resolved] [--dep MODULE DIR]... PATH
@@ -12,6 +12,7 @@
 import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
+import "github.com/kunihiko-t/kei-lang/compiler/mono"
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
 
 fn print_all(io: Io, ds: [load.Diag]) {
@@ -63,13 +64,19 @@ fn main(io: Io) {
     let path = argv[i]
     match load.load_with(io, path, deps, resolved) {
         load.Loaded(units) => {
-            let ds = check.check(units)
-            if len(ds) > 0 {
-                print_all(io, ds)
+            let r = check.check_all(units)
+            if len(r.diags) > 0 {
+                print_all(io, r.diags)
                 os.exit(io, 1)
                 return
             }
-            os.print(io, load.dump_core(path, units))
+            let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
+            if len(m.diags) > 0 {
+                print_all(io, m.diags)
+                os.exit(io, 1)
+                return
+            }
+            os.print(io, load.dump_core(path, m.units))
         }
         load.LoadFailed(ds) => {
             print_all(io, ds)

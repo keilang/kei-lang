@@ -34,6 +34,7 @@ type Port = Int where 1 <= self && self <= 65535   // refinement type
 
 struct Account { id: Int, balance: Int }           // value types: copies never alias
 enum Tx { Deposit(Int), Withdraw(Int), Freeze }
+enum Option<T> { Some(T), None }                   // generics; type arguments are inferred
 
 spec fn sorted(xs: [Int]) -> Bool {                // only usable inside contracts
     return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]

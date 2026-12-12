@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- ジェネリクス: 型パラメータ付きの `fn`・`struct`・`enum`（`fn id<T>(x: T) -> T`、`Option<Int>`）。型引数は引数と期待される型から推論し、`compiler/mono` が使われているインスタンスごとに宣言を複製して、インスタンスごとに証明・PBT・C 生成を行う（ADR 0007）。診断 K0219（推論できない・型引数の誤り）と K0220（インスタンスが多すぎる）を追加
 - `kei` は既定で読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行うようになった（ADR 0001）。出力は `kei core` 形式（ファイル表付きの正規テキスト）で、Rust 側の検証器と C 生成が `src/astparse.rs` で読み戻す。`keifront` は `kei` に埋め込まれており、初回実行時に `$KEI_HOME/front/` へビルドしてキャッシュされる。`KEI_STAGE0=1` で Rust 版フロントエンドに戻せる
 - `compiler/load` が `kei` から渡されたビルドリストで依存モジュールを解決できるようになった（`load_with`）。`keiload --core` と `kei core [--roundtrip | --compare CORE PATH]` を追加
 - 厳格モード `--strict`（または `KEI_STRICT=1`）: `--no-verify`・`--allow-tested`・既定（10000 ms）を超える `--timeout` を拒否し（K0601）、証明されていない `property` をエラーにする（K0602）

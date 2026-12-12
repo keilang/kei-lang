@@ -10,6 +10,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0004](0004-smt-first-with-pbt.md) | 検証は SMT 自動証明を主軸に、PBT を並ぶ柱に、Lean を逃げ道にする | 採用 |
 | [0005](0005-ai-friendly-accident-resistant.md) | 設計の軸: AI が扱いやすく、事故が起こりにくいこと | 採用 |
 | [0006](0006-tls-and-crypto-policy.md) | TLS と暗号は現代的な方式だけを採用し、耐量子のハイブリッドを既定にする | 採用 |
+| [0007](0007-generics-by-monomorphization.md) | ジェネリクスは単相化し、インスタンスごとに検証する | 採用 |
 
 ## 書き方
 
