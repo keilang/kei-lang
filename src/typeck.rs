@@ -28,7 +28,7 @@ pub fn check(prog: &Program) -> Vec<Diag> {
 }
 
 const BUILTIN_TYPES: [&str; 4] = ["Int", "Bool", "Io", "Str"];
-const BUILTIN_FNS: [&str; 6] = ["println", "len", "array", "to_str", "from_byte", "substr"];
+const BUILTIN_FNS: [&str; 7] = ["println", "len", "array", "to_str", "from_byte", "substr", "push"];
 
 impl<'a> Ck<'a> {
     fn err(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
@@ -818,6 +818,23 @@ impl<'a> Ck<'a> {
                     }
                 }
                 return Some(TypeRef::Int);
+            }
+            "push" => {
+                if args.len() != 2 {
+                    self.err("K0204", e.span, "push expects 2 arguments: (array, element)");
+                    return None;
+                }
+                let at = self.expr(&args[0], mode)?;
+                match self.prog.base(&at) {
+                    TypeRef::Array(elem) => {
+                        self.expect_ty(&args[1], &elem, mode);
+                        return Some(at);
+                    }
+                    other => {
+                        self.err("K0202", args[0].span, format!("push expects an array, found {}", type_name(&other)));
+                        return None;
+                    }
+                }
             }
             "to_str" | "from_byte" | "substr" => {
                 let params: &[TypeRef] = match name {

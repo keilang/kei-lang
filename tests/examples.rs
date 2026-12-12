@@ -238,6 +238,8 @@ fn reference_counting_frees_everything() {
     for (file, mode) in [
         ("tests/rc/stress.kei", ""),
         ("tests/rc/stress.kei", "--no-verify"),
+        ("tests/rc/push.kei", ""),
+        ("tests/rc/push.kei", "--no-verify"),
         ("examples/strings.kei", ""),
         ("examples/ledger.kei", ""),
         ("examples/search.kei", ""),
@@ -257,4 +259,13 @@ fn reference_counting_frees_everything() {
         assert!(out.status.success(), "{file} {mode}: {err}");
         assert!(err.contains("kei-alloc: live=0"), "{file} {mode}: leaked buffers: {err}");
     }
+}
+
+#[test]
+fn push_and_append_are_verified_and_correct() {
+    let (code, out, err) = kei(&["verify", "tests/rc/push.kei"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = kei(&["run", "tests/rc/push.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "[0, 1, 4, 9, 16, 25, 36, 49, 64, 81]\n10\n11\n20001\n19998\na, b, c\n100000\nabab\n");
 }

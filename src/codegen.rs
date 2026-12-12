@@ -72,13 +72,14 @@ static inline int64_t k_div(int64_t a, int64_t b, int line) { if (b == 0) kei_fa
 static inline int64_t k_mod(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a % b; }
 
 /* Reference-counted copy-on-write arrays (value semantics). */
-typedef struct { int64_t rc; int64_t len; int64_t esz; _Alignas(16) unsigned char data[]; } kei_arr;
+typedef struct { int64_t rc; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[]; } kei_arr;
 
 #ifdef KEI_TRACK_ALLOC
 /* Debug aid: count live buffers and report them at exit (used by the test suite). */
 static int64_t kei_live = 0;
 static void kei_report_live(void) { fprintf(stderr, "kei-alloc: live=%lld\n", (long long)kei_live); }
-#define KEI_ALLOCATED() do { static int reg = 0; if (!reg) { reg = 1; atexit(kei_report_live); } kei_live++; } while (0)
+static int kei_live_reg = 0;
+#define KEI_ALLOCATED() do { if (!kei_live_reg) { kei_live_reg = 1; atexit(kei_report_live); } kei_live++; } while (0)
 #define KEI_FREED() (kei_live--)
 #else
 #define KEI_ALLOCATED() ((void)0)
@@ -89,7 +90,7 @@ static kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     if (n > (INT64_MAX / 2) / (esz ? esz : 1)) kei_fail("array too large", line);
     kei_arr *a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)(n ? n : 1) * (size_t)esz);
     if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
-    a->rc = 1; a->len = n; a->esz = esz;
+    a->rc = 1; a->len = n; a->cap = n; a->esz = esz;
     KEI_ALLOCATED();
     return a;
 }
@@ -108,6 +109,39 @@ static void kei_release(kei_arr *a, void (*release_elem)(void *)) {
     KEI_FREED();
     free(a);
 }
+/* Append one element (esz bytes at elem, already owned) to the array in *pa.
+   In place when the buffer is unique, amortized O(1); copies when shared. */
+static void kei_push(kei_arr **pa, const void *elem, void (*share_elem)(void *), int line) {
+    kei_arr *a = *pa;
+    if (a->rc > 1 || a->len == a->cap) {
+        int64_t cap = a->cap < 4 ? 4 : a->cap * 2;
+        if (cap < a->len + 1) cap = a->len + 1;
+        if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_fail("array too large", line);
+        if (a->rc > 1) {
+            kei_arr *b = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)cap * (size_t)a->esz);
+            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+            memcpy(b, a, sizeof(kei_arr) + (size_t)(a->len * a->esz));
+            b->rc = 1; b->cap = cap;
+            KEI_ALLOCATED();
+            a->rc--;
+            if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
+            a = b;
+        } else {
+            kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap * (size_t)a->esz);
+            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+            a = b; a->cap = cap;
+        }
+    }
+    memcpy(a->data + a->len * a->esz, elem, (size_t)a->esz);
+    a->len++;
+    *pa = a;
+}
+/* push(xs, v) as a value: a new array, xs unchanged. */
+static kei_arr *kei_pushed(kei_arr *a, const void *elem, void (*share_elem)(void *), int line) {
+    kei_arr *b = kei_share(a);
+    kei_push(&b, elem, share_elem, line);
+    return b;
+}
 static inline void *kei_at(kei_arr *a, int64_t i, int line) {
     if (i < 0 || i >= a->len) kei_fail("array index out of bounds", line);
     return a->data + i * a->esz;
@@ -125,6 +159,35 @@ static kei_arr *kei_str_cat(kei_arr *a, kei_arr *b, int line) {
     memcpy(r->data, a->data, (size_t)a->len);
     memcpy(r->data + a->len, b->data, (size_t)b->len);
     return r;
+}
+/* s = s + t, in place when s is unique (amortized O(len t)). */
+static void kei_str_append(kei_arr **ps, kei_arr *t, int line) {
+    kei_arr *a = *ps;
+    if (t == a) { /* s = s + s */
+        kei_arr *r = kei_str_cat(a, a, line);
+        kei_release(a, 0);
+        *ps = r;
+        return;
+    }
+    if (a->len > INT64_MAX / 4 - t->len) kei_fail("string length overflow", line);
+    int64_t need = a->len + t->len;
+    if (a->rc > 1 || need > a->cap) {
+        int64_t cap = a->cap * 2 > need ? a->cap * 2 : need;
+        if (cap < 16) cap = 16;
+        if (a->rc > 1) {
+            kei_arr *b = kei_arr_alloc(cap, 1, line);
+            memcpy(b->data, a->data, (size_t)a->len); b->len = a->len;
+            a->rc--;
+            a = b;
+        } else {
+            kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap);
+            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+            a = b; a->cap = cap;
+        }
+    }
+    memmove(a->data + a->len, t->data, (size_t)t->len);
+    a->len = need;
+    *ps = a;
 }
 static kei_arr *kei_str_sub(kei_arr *s, int64_t lo, int64_t hi, int line) {
     if (lo < 0 || lo > hi || hi > s->len) kei_fail("substring out of bounds", line);
@@ -591,6 +654,14 @@ impl<'a> Cg<'a> {
                 };
                 return (format!("{f}({v})"), TypeRef::Unit);
             }
+            "push" => {
+                let (a, at) = self.borrow(&args[0], spec);
+                let (v, et) = self.owned(&args[1], spec);
+                let tv = self.fresh("k_v");
+                let se = if self.prog.has_rc(&et) { format!("kse_{}", tid(self.prog, &et)) } else { "0".into() };
+                let c = format!("({{ {} {tv} = {v}; kei_pushed({a}, &{tv}, {se}, {line}); }})", cty(self.prog, &et));
+                return (c, at);
+            }
             "to_str" => {
                 let (n, _) = self.borrow(&args[0], spec);
                 return (format!("kei_str_of_int({n})"), TypeRef::Str);
@@ -615,8 +686,13 @@ impl<'a> Cg<'a> {
                 let ct = cty(self.prog, &et);
                 let (t, nn, vv, i) = (self.fresh("k_a"), self.fresh("k_n"), self.fresh("k_v"), self.fresh("k_i"));
                 let shared = self.share(vv.clone(), &et);
+                // with no elements the initial value is never stored: drop it
+                let drop = match self.release(&vv, &et) {
+                    Some(r) => format!("if ({nn} == 0) {{ {r} }} "),
+                    None => String::new(),
+                };
                 let s = format!(
-                    "({{ int64_t {nn} = {n}; {ct} {vv} = {v}; kei_arr *{t} = kei_arr_alloc({nn}, sizeof({ct}), {line}); for (int64_t {i} = 0; {i} < {nn}; {i}++) (({ct} *){t}->data)[{i}] = {i} ? {shared} : {vv}; {t}; }})"
+                    "({{ int64_t {nn} = {n}; {ct} {vv} = {v}; kei_arr *{t} = kei_arr_alloc({nn}, sizeof({ct}), {line}); for (int64_t {i} = 0; {i} < {nn}; {i}++) (({ct} *){t}->data)[{i}] = {i} ? {shared} : {vv}; {drop}{t}; }})"
                 );
                 return (s, TypeRef::Array(Box::new(et)));
             }
@@ -635,6 +711,18 @@ impl<'a> Cg<'a> {
         let a: Vec<String> = args.iter().map(|x| self.borrow(x, spec).0).collect();
         let ret = f.map(|f| f.ret).unwrap_or(TypeRef::Unit);
         (format!("k_{name}({})", a.join(", ")), ret)
+    }
+
+    /// `name = push(name, v)` or `name = name + t` (strings): an in-place append.
+    fn append_target(&self, name: &str, value: &Expr) -> Option<(&'static str, Expr)> {
+        let is_self = |e: &Expr| matches!(&e.kind, ExprKind::Var(n) if n == name);
+        match &value.kind {
+            ExprKind::Call(f, args) if f == "push" && args.len() == 2 && is_self(&args[0]) => Some(("push", args[1].clone())),
+            ExprKind::Binary(BinOp::Add, a, b) if is_self(a) && self.prog.base(&self.lookup(name)) == TypeRef::Str => {
+                Some(("append", (**b).clone()))
+            }
+            _ => None,
+        }
     }
 
     fn line(&mut self, indent: usize, s: &str) {
@@ -694,6 +782,32 @@ impl<'a> Cg<'a> {
                 self.type_checks(ind, &t, &format!("v_{name}"), &format!("`{name}` satisfies its type"), line);
                 self.vars.last_mut().unwrap().insert(name.clone(), t.clone());
                 self.own_local(name, &t);
+            }
+            StmtKind::Assign { name, value } if self.append_target(name, value).is_some() => {
+                // `xs = push(xs, v)` and `s = s + t` update the buffer in place
+                let (kind, arg) = self.append_target(name, value).unwrap();
+                let t = self.lookup(name);
+                if kind == "push" {
+                    let elem = match self.prog.base(&t) {
+                        TypeRef::Array(e) => *e,
+                        _ => TypeRef::Int,
+                    };
+                    let (v, _) = self.owned(&arg, false);
+                    let tv = self.fresh("k_v");
+                    let se = if self.prog.has_rc(&elem) { format!("kse_{}", tid(self.prog, &elem)) } else { "0".into() };
+                    let chk = match self.refinement_check(&elem) {
+                        Some(f) if self.mode == Mode::Checked => {
+                            format!("if (!{f}({tv})) kei_fail(\"pushed element satisfies its type\", {line}); ")
+                        }
+                        _ => String::new(),
+                    };
+                    let s = format!("{{ {} {tv} = {v}; {chk}kei_push(&v_{name}, &{tv}, {se}, {line}); }}", cty(self.prog, &elem));
+                    self.emit(ind, &s);
+                } else {
+                    let (v, _) = self.borrow(&arg, false);
+                    self.emit(ind, &format!("kei_str_append(&v_{name}, {v}, {line});"));
+                    self.type_checks(ind, &t, &format!("v_{name}"), &format!("`{name}` satisfies its type"), line);
+                }
             }
             StmtKind::Assign { name, value } => {
                 let (v, _) = self.owned(value, false);

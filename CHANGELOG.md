@@ -8,6 +8,7 @@
 - 文字列型 `Str`（連結・比較・添字・`substr`・`to_str`・`from_byte`）と文字リテラル `'a'`
 - `std/os`: ファイルの読み書き、標準入出力、コマンドライン引数、終了コード
 - 標準ライブラリ専用の `extern fn`（`kei cert` の `trusted_externs` に列挙）
+- `push(xs, v)`。`xs = push(xs, v)` と `s = s + t` はその場で追記（償却 O(1)）
 - 参照カウントによるメモリ解放（`-DKEI_TRACK_ALLOC` で生存バッファ数を確認できる）
 
 ## [0.1.0] - 2026-12-12

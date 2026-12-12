@@ -497,6 +497,24 @@ impl<'a> Gen<'a> {
         match name {
             "println" => return ("0".into(), TypeRef::Unit),
             "len" if self.prog.base(&targs[0].1) == TypeRef::Str => return (format!("(ln_Str {})", targs[0].0), TypeRef::Int),
+            "push" => {
+                let (xs, at) = &targs[0];
+                let (v, _) = &targs[1];
+                let elem = match self.prog.base(at) {
+                    TypeRef::Array(e) => *e,
+                    _ => TypeRef::Int,
+                };
+                if !spec {
+                    self.check_refinement(&elem, v, "pushed element satisfies its type".into(), args[1].span, &assume.clone());
+                }
+                let a = self.arr_name(&elem);
+                let t = format!("(mk_{a} (store (dat_{a} {xs}) (ln_{a} {xs}) {v}) (+ (ln_{a} {xs}) 1))");
+                // longer than memory is impossible: the runtime aborts first
+                if !spec {
+                    assume.push(format!("(<= (ln_{a} {t}) {MAX})"));
+                }
+                return (t, at.clone());
+            }
             "to_str" => {
                 let t = format!("(str_of_int {})", targs[0].0);
                 let facts = self.type_facts(&TypeRef::Str, &t);

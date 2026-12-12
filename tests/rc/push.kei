@@ -1,0 +1,76 @@
+// Growable arrays and in-place string appends.
+struct Tok { kind: Int, text: Str }
+
+fn squares(n: Int) -> [Int]
+    requires 0 <= n && n <= 1000
+    ensures len(result) == n
+    ensures forall i in 0..n: result[i] == i * i
+{
+    var xs = array(0, 0)
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant len(xs) == i
+        invariant forall j in 0..i: xs[j] == j * j
+        decreases n - i
+    {
+        xs = push(xs, i * i)
+        i = i + 1
+    }
+    return xs
+}
+
+fn join(parts: [Str], sep: Str) -> Str {
+    var out = ""
+    var i = 0
+    while i < len(parts)
+        invariant 0 <= i && i <= len(parts)
+        decreases len(parts) - i
+    {
+        if i > 0 {
+            out = out + sep
+        }
+        out = out + parts[i]
+        i = i + 1
+    }
+    return out
+}
+
+fn main(io: Io) {
+    let sq = squares(10)
+    println(io, sq)
+    let more = push(sq, 100)
+    println(io, len(sq))
+    println(io, len(more))
+    var toks = [Tok { kind: 0, text: "start" }]
+    var i = 0
+    while i < 20000
+        invariant 0 <= i && i <= 20000
+        invariant len(toks) == i + 1
+        decreases 20000 - i
+    {
+        toks = push(toks, Tok { kind: i, text: to_str(i) })
+        i = i + 1
+    }
+    println(io, len(toks))
+    println(io, toks[19999].text)
+    var names = array(0, "")
+    names = push(names, "a")
+    names = push(names, "b")
+    names = push(names, "c")
+    let s = join(names, ", ")
+    println(io, s)
+    var big = ""
+    var k = 0
+    while k < 100000
+        invariant 0 <= k && k <= 100000
+        decreases 100000 - k
+    {
+        big = big + "x"
+        k = k + 1
+    }
+    println(io, len(big))
+    var dup = "ab"
+    dup = dup + dup
+    println(io, dup)
+}
