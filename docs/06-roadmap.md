@@ -188,7 +188,7 @@ graph LR
 **L3 再帰型と再帰 spec fn**
 - 内容: `enum List<T> { Nil, Cons(T, List<T>) }` のような再帰型（値セマンティクスのまま RC で実装）。SMT では代数的データ型として表現。再帰 `spec fn` は `decreases` 付きで許可。
 - 完了条件: 二分探索木の挿入・探索を書き、「挿入後も探索木の性質を保つ」「挿入した値が見つかる」を proved。
-- 実装: 再帰するペイロードを長さ 1 の配列に包み、検証器は `define-funs-rec` で型の事実・大きさ・再帰 `spec fn` を定義する。`decreases` に再帰型の値を書ける。有限の値を作れない型は K0212（[ADR 0010](adr/0010-recursive-types-by-boxing.md)、`tests/recursive.rs`）。
+- 実装: 再帰するペイロードを長さ 1 の配列に包み、検証器は `define-funs-rec` で型の事実・大きさ・再帰 `spec fn` を定義する。`decreases` に再帰型の値を指定でき、有限の値を作れない型は K0212 で拒否する（[ADR 0010](adr/0010-recursive-types-by-boxing.md)、`tests/recursive.rs`）。
 
 **L4 std/collections（Map・Set）**
 - 内容: 値セマンティクスの `Map<K, V>`・`Set<T>`（実装はハッシュ表または B 木、RC + COW）。検証用のモデルは SMT の配列（`K -> Option<V>`）で、各操作の契約をモデルで書く。

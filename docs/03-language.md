@@ -28,7 +28,7 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 | `type T = <型> where <式>` | 篩型（`Int` / `Bool` / `Str` または別の篩型を制約）。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
 | `Io` | I/O ケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
 
-再帰的な型も書けます。再帰は列挙型のバリアントを通す必要があり、有限の値を作れない型（`struct Dir { kids: [Dir] }`、`enum Loop { More(Loop) }`）は K0212 になります。空の配列は再帰の終わりに数えないので、`Option` か再帰しないバリアントで終わらせます。
+再帰的な型も書けます。再帰は列挙型のバリアントを経由する必要があり、有限の値を作れない型（`struct Dir { kids: [Dir] }`、`enum Loop { More(Loop) }`）は K0212 になります。空の配列は再帰の終端とはみなされないため、`Option` や再帰しないバリアントで終端させます。
 
 ```kei
 enum Tree { Leaf, Node(Tree, Int, Tree) }
@@ -36,7 +36,7 @@ struct Node { v: Int, next: Option<Node> }
 enum List<T> { Nil, Cons(T, List<T>) }
 ```
 
-再帰するペイロードは、コンパイラが長さ 1 の配列（参照カウント＋コピーオンライト）に包みます。値セマンティクスはそのままです（[ADR 0010](adr/0010-recursive-types-by-boxing.md)）。
+再帰するペイロードは、コンパイラが長さ 1 の配列（参照カウント + コピーオンライト）に包みます。値セマンティクスはそのままです（[ADR 0010](adr/0010-recursive-types-by-boxing.md)）。
 
 ### 文字列
 
@@ -165,7 +165,7 @@ fn digit_sum(n: Int) -> Int
 }
 ```
 
-`decreases` には再帰型の値も書けます。再帰呼び出しには、引数の値の一部（`match` で取り出した子）を渡す必要があります。検証器は値の大きさで比べます。`spec fn` も `decreases` を付ければ再帰できます。帰納法が要る性質は、`requires`/`ensures` と `decreases` を持つ関数（補題）として書き、呼び出して使います。
+`decreases` には再帰型の値も書けます。再帰呼び出しでは引数の値の一部（`match` で取り出した子）を渡す必要があり、検証器は値の大きさで減少を確かめます。`spec fn` も `decreases` を付ければ再帰できます。帰納法が必要な性質は、`requires`/`ensures` と `decreases` を持つ関数（補題）として書き、呼び出して使います。
 
 ```kei
 spec fn has(t: Tree, x: Int) -> Bool decreases t {

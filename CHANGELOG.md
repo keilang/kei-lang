@@ -5,8 +5,8 @@
 ## [Unreleased]
 
 ### 追加
-- 再帰型と再帰 `spec fn`: `enum Tree { Leaf, Node(Tree, Int, Tree) }`・`struct Node { v: Int, next: Option<Node> }`・`enum List<T> { Nil, Cons(T, List<T>) }` のような型が書ける。再帰するペイロードは `compiler/mono` が長さ 1 の配列に包む。`decreases` に再帰型の値を書け、検証器は値の大きさで停止性を証明する。再帰 `spec fn` と型の事実は `define-funs-rec` で Z3 に渡す。有限の値を作れない型は K0212、`decreases` のない再帰 `spec fn` は K0215。PBT は再帰型の値を深さ 6 まで生成する（ADR 0010、`tests/recursive/bst.kei` で二分探索木の挿入・探索を証明）
-- テストハーネスが異常終了したとき、`kei test` が空の「全件合格」を返さずエラーにするようになった
+- 再帰型と再帰 `spec fn`: `enum Tree { Leaf, Node(Tree, Int, Tree) }`・`struct Node { v: Int, next: Option<Node> }`・`enum List<T> { Nil, Cons(T, List<T>) }` のような型が書ける。再帰するペイロードは `compiler/mono` が長さ 1 の配列に包む。`decreases` に再帰型の値を指定でき、検証器は値の大きさで停止性を証明する。再帰 `spec fn` と型の事実は `define-funs-rec` で Z3 に渡す。有限の値を作れない型は K0212、`decreases` のない再帰 `spec fn` は K0215 で拒否。PBT は再帰型の値を深さ 6 まで生成する（ADR 0010、`tests/recursive/bst.kei` で二分探索木の挿入・探索を証明）
+- テストハーネスが異常終了したとき、`kei test` が空の「全件合格」にせずエラーとして扱うようになった
 - `kei fmt [--check] [--json] [PATH...]`（および `--stdout FILE`）: Kei ソースを唯一のレイアウトに整える。トークンとコメントはそのままに、空白とインデントだけを変え、改行位置は書き手のものを残す。構文解析できないファイルには触れず、整形後のトークン列が元と一致しなければ書き換えない（K0120）。Kei 製の `compiler/fmt`（全関数を証明済み）で実装し、MCP ツール `kei_fmt` と CI の `kei fmt --check .` を追加（ADR 0009）
 - Web サーバーの高速化: リクエストヘッダを 1 パスで解析してメタ情報も同時に取り出し、サーバーループの状態をその場で更新するようにした。また、ランタイムのバッファプールを 32〜4096 バイトの 2 の冪サイズに拡張（1 ワーカーで req/s +24〜28%、p50 レイテンシ -28〜-32%、Neon による macOS での計測）
 - `std/strings`（`index`・`split`・`cut`・`join`・`trim_space`・`fields`・`replace_all`・`to_lower`・`equal_fold` など）、`std/strconv`（厳格な `parse_int`・`parse_bool`、`format_int`、制御文字を必ずエスケープする `quote`、`unquote`）、`std/fmt`（`pad_left`・`zero_pad`・`columns`）。全関数を証明済みで、往復性は PBT で確認
