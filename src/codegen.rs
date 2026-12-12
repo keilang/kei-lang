@@ -815,19 +815,17 @@ impl<'a> Cg<'a> {
     }
 
     /// `name = push(name, v)` or `name = name + t` (strings): an in-place append.
-    fn append_target(&self, name: &str, value: &Expr) -> Option<(&'static str, Expr)> {
+    fn append_target(&self, name: &str, value: &Expr) -> Option<(&'static str, Vec<Expr>)> {
         let is_self = |e: &Expr| matches!(&e.kind, ExprKind::Var(n) if n == name);
         match &value.kind {
-            ExprKind::Call(f, args) if f == "push" && args.len() == 2 && is_self(&args[0]) => Some(("push", args[1].clone())),
-            ExprKind::Binary(BinOp::Add, a, b) if is_self(a) && self.prog.base(&self.lookup(name)) == TypeRef::Str => {
-                Some(("append", (**b).clone()))
-            }
+            ExprKind::Call(f, args) if f == "push" && args.len() == 2 && is_self(&args[0]) => Some(("push", vec![args[1].clone()])),
+            _ if self.prog.base(&self.lookup(name)) == TypeRef::Str => Some(("append", append_chain(value, &is_self, name, None)?)),
             _ => None,
         }
     }
 
     /// `name.field = push(name.field, v)` or `name.field = name.field + t`.
-    fn field_append(&self, name: &str, field: &str, value: &Expr) -> Option<(&'static str, Expr, TypeRef)> {
+    fn field_append(&self, name: &str, field: &str, value: &Expr) -> Option<(&'static str, Vec<Expr>, TypeRef)> {
         let is_self = |e: &Expr| match &e.kind {
             ExprKind::Field(b, f) => f == field && matches!(&b.kind, ExprKind::Var(n) if n == name),
             _ => false,
@@ -837,8 +835,8 @@ impl<'a> Cg<'a> {
             _ => return None,
         };
         match &value.kind {
-            ExprKind::Call(f, args) if f == "push" && args.len() == 2 && is_self(&args[0]) => Some(("push", args[1].clone(), ft)),
-            ExprKind::Binary(BinOp::Add, a, b) if is_self(a) && self.prog.base(&ft) == TypeRef::Str => Some(("append", (**b).clone(), ft)),
+            ExprKind::Call(f, args) if f == "push" && args.len() == 2 && is_self(&args[0]) => Some(("push", vec![args[1].clone()], ft)),
+            _ if self.prog.base(&ft) == TypeRef::Str => Some(("append", append_chain(value, &is_self, name, Some(field))?, ft)),
             _ => None,
         }
     }
@@ -903,7 +901,8 @@ impl<'a> Cg<'a> {
             }
             StmtKind::Assign { name, value } if self.append_target(name, value).is_some() => {
                 // `xs = push(xs, v)` and `s = s + t` update the buffer in place
-                let (kind, arg) = self.append_target(name, value).unwrap();
+                let (kind, args) = self.append_target(name, value).unwrap();
+                let arg = args[0].clone();
                 let t = self.lookup(name);
                 if kind == "push" {
                     let elem = match self.prog.base(&t) {
@@ -922,8 +921,11 @@ impl<'a> Cg<'a> {
                     let s = format!("{{ {} {tv} = {v}; {chk}kei_push(&v_{name}, &{tv}, {se}, {line}); }}", cty(self.prog, &elem));
                     self.emit(ind, &s);
                 } else {
-                    let (v, _) = self.borrow(&arg, false);
-                    self.emit(ind, &format!("kei_str_append(&v_{name}, {v}, {line});"));
+                    // `s = s + a + b` appends a, then b: no copy of s
+                    for arg in &args {
+                        let (v, _) = self.borrow(arg, false);
+                        self.emit(ind, &format!("kei_str_append(&v_{name}, {v}, {line});"));
+                    }
                     self.type_checks(ind, &t, &format!("v_{name}"), &format!("`{name}` satisfies its type"), line);
                 }
             }
@@ -964,7 +966,8 @@ impl<'a> Cg<'a> {
             }
             StmtKind::AssignField { name, field, value } if self.field_append(name, field, value).is_some() => {
                 // `p.xs = push(p.xs, v)` and `p.s = p.s + t` update the field's buffer in place
-                let (kind, arg, ft) = self.field_append(name, field, value).unwrap();
+                let (kind, args, ft) = self.field_append(name, field, value).unwrap();
+                let arg = args[0].clone();
                 let place = format!("v_{name}.{field}");
                 if kind == "push" {
                     let elem = match self.prog.base(&ft) {
@@ -983,8 +986,10 @@ impl<'a> Cg<'a> {
                     let s = format!("{{ {} {tv} = {v}; {chk}kei_push(&{place}, &{tv}, {se}, {line}); }}", cty(self.prog, &elem));
                     self.emit(ind, &s);
                 } else {
-                    let (v, _) = self.borrow(&arg, false);
-                    self.emit(ind, &format!("kei_str_append(&{place}, {v}, {line});"));
+                    for arg in &args {
+                        let (v, _) = self.borrow(arg, false);
+                        self.emit(ind, &format!("kei_str_append(&{place}, {v}, {line});"));
+                    }
                 }
                 self.type_checks(ind, &ft, &place, &format!("field `{field}` satisfies its type"), line);
             }
@@ -1776,4 +1781,44 @@ static int kshrink_{name}(ka_{name} *a) {{
     }
     o.push_str("    return failures ? 1 : 0;\n}\n");
     o
+}
+
+/// The operands `[a, b, ...]` of `target + a + b + ...` (left-nested `+`
+/// whose leftmost operand is the target), or None. With two or more
+/// operands, none may read the target (`name`, or `name.field`; other fields
+/// of `name` are fine): they are appended one by one, so a later operand
+/// would see the earlier appends.
+fn append_chain(e: &Expr, is_self: &dyn Fn(&Expr) -> bool, name: &str, field: Option<&str>) -> Option<Vec<Expr>> {
+    fn ops(e: &Expr, is_self: &dyn Fn(&Expr) -> bool) -> Option<Vec<Expr>> {
+        match &e.kind {
+            ExprKind::Binary(BinOp::Add, a, b) => {
+                let mut v = if is_self(a) { Vec::new() } else { ops(a, is_self)? };
+                v.push((**b).clone());
+                Some(v)
+            }
+            _ => None,
+        }
+    }
+    let v = ops(e, is_self)?;
+    if v.len() > 1 && v.iter().any(|o| reads_target(o, name, field)) {
+        return None;
+    }
+    Some(v)
+}
+
+/// Whether `e` reads variable `name` (or, with a field, `name.field` or `name`
+/// as a whole; `name.other` does not count).
+fn reads_target(e: &Expr, name: &str, field: Option<&str>) -> bool {
+    let r = |x: &Expr| reads_target(x, name, field);
+    match &e.kind {
+        ExprKind::Field(b, f) if field.is_some() && matches!(&b.kind, ExprKind::Var(v) if v == name) => Some(f.as_str()) == field,
+        ExprKind::Var(v) | ExprKind::Inout(v) => v == name,
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => r(x),
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => r(a) || r(b),
+        ExprKind::Quant(_, _, a, b, c) => r(a) || r(b) || r(c),
+        ExprKind::ArrayLit(xs) | ExprKind::Call(_, xs) => xs.iter().any(r),
+        ExprKind::StructLit(_, fs) => fs.iter().any(|(_, x)| r(x)),
+        ExprKind::Match(s, arms) => r(s) || arms.iter().any(|(_, x)| r(x)),
+        _ => false,
+    }
 }

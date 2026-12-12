@@ -1,0 +1,34 @@
+// `s = s + a + b` appends a, then b, without copying s; when an operand
+// mentions s, it must see the old value (no chained append then).
+struct W { out: Str }
+struct V { out: Str, name: Str }
+
+fn tag(s: Str) -> Str {
+    return "<" + to_str(len(s)) + ">"
+}
+
+fn main(io: Io) {
+    var s = "x"
+    var w = W { out: "" }
+    var i = 0
+    while i < 20000
+        invariant 0 <= i && i <= 20000 && len(s) == 1 + 3 * i && len(w.out) == 4 * i
+        decreases 20000 - i
+    {
+        s = s + "a" + "b" + "c"
+        w.out = w.out + "1" + "2" + "34"
+        i = i + 1
+    }
+    println(io, len(s))
+    println(io, len(w.out))
+    var t = "ab"
+    t = t + "-" + tag(t)
+    println(io, t)
+    var u = W { out: "q" }
+    u.out = u.out + "-" + tag(u.out) + to_str(len(u.out))
+    println(io, u.out)
+    // reading another field of the same struct keeps the in-place appends
+    var v = V { out: "", name: "kei" }
+    v.out = v.out + v.name + "!" + v.name
+    println(io, v.out)
+}
