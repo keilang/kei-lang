@@ -1,0 +1,78 @@
+// Properties of std/http, checked by `kei test` (and by the prover where it can).
+import "std/http"
+
+fn lim() -> http.Limits {
+    return http.default_limits()
+}
+
+spec fn plain_target(p: Str) -> Bool {
+    return forall i in 0..len(p): http.is_target_byte(p[i]) && p[i] != '?'
+}
+
+spec fn plain_value(v: Str) -> Bool {
+    return 1 <= len(v) && v[0] != 32 && v[0] != 9 && v[len(v) - 1] != 32 && v[len(v) - 1] != 9
+        && (forall i in 0..len(v): http.is_field_byte(v[i]))
+}
+
+// Whatever the bytes, the parser answers, and what it accepts is well-formed.
+property parse_is_total(buf: Str)
+    requires len(buf) <= 100000
+{
+    let r = http.parse_head(buf, lim())
+    match r {
+        http.Parsed(q, n) => {
+            assert 0 < n && n <= len(buf) && http.token(q.method) && http.headers_ok(q.headers)
+        },
+        http.Rejected(s) => {
+            assert 400 <= s && s <= 599
+        },
+        http.Incomplete => {
+            assert len(buf) < 16384
+        },
+    }
+}
+
+// A request built from a path and a header value parses back to them.
+property request_round_trip(p: Str, v: Str)
+    requires len(p) <= 1000 && len(v) <= 1000 && plain_target(p) && plain_value(v)
+{
+    let raw = "GET /" + p + " HTTP/1.1\r\nHost: h\r\nX-V: " + v + "\r\n\r\n"
+    let r = http.parse_head(raw, lim())
+    match r {
+        http.Parsed(q, n) => {
+            assert n == len(raw) && q.path == "/" + p && len(q.headers) == 2 && q.headers[1].value == v
+        },
+        _ => {
+            assert false
+        },
+    }
+}
+
+fn hex(n: Int) -> Str
+    requires 0 <= n
+    decreases n
+{
+    let d = "0123456789abcdef"
+    if n < 16 {
+        return from_byte(d[n])
+    }
+    return hex(n / 16) + from_byte(d[n % 16])
+}
+
+// A body sent as one chunk decodes to itself.
+property chunked_round_trip(s: Str)
+    requires 1 <= len(s) && len(s) <= 4096
+{
+    let raw = hex(len(s)) + "\r\n" + s + "\r\n0\r\n\r\n"
+    let b = http.chunked_body(raw, 0, lim())
+    match b {
+        http.BodyDone(body, n) => {
+            assert body == s && n == len(raw)
+        },
+        _ => {
+            assert false
+        },
+    }
+}
+
+fn main() {}

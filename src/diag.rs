@@ -85,6 +85,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0215" => "Recursive function without `decreases`. Add a termination measure: an Int expression over the parameters that is non-negative and strictly smaller at every recursive call.",
         "K0216" => "`extern fn` outside the standard library. Extern functions are implemented by the runtime and only std packages may declare them.",
         "K0217" => "Invalid `inout` use. Pass a mutable variable as `&x` to an `inout` parameter, in a call that is a statement of its own (`f(&x)`, `let r = f(&x)`), and do not mention `x` in the call's other arguments. `old(p)` names the entry value of an `inout` parameter and is only allowed in `ensures`.",
+        "K0218" => "`decreases *` outside a function that takes `Io`. A loop that may run forever (a server's accept loop) is only allowed where effects are visible; pure functions and specifications must terminate.",
         "K0221" => "Import cycle. Packages must form a directed acyclic graph; move shared declarations into a third package.",
         "K0222" => "Package not found. Check the import path; for a dependency run `kei get <module>` or `kei mod tidy`.",
         "K0223" => "Unused import. Remove it; every dependency of a package must be used.",

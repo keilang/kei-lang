@@ -252,6 +252,7 @@ The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short
 - [x] **M2b** package management (`kei.mod` / `kei.sum` / MVS / git), `pub` and imports, standard library
 - [x] **M2c** `Str`, `std/os` (files, args, exit codes), memory freed by reference counting
 - [x] **M2d** `push` and `inout` parameters; a compiler written in Kei (lexer, parser, loader, C backend, every function proved) that builds itself ([compiler/](compiler))
+- [x] **N1–N4** networking: `std/net` (TCP, epoll/kqueue, worker processes), `std/http` (a proved HTTP/1.1 parser and server with limits, timeouts and graceful shutdown), `decreases *` ([docs/05-net.md](docs/05-net.md), Japanese)
 - [ ] **M2e** the type checker ported to Kei, generics
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance

@@ -1,0 +1,217 @@
+// std/net: TCP sockets, a readiness poller, clocks and worker processes.
+//
+// Sockets are non-blocking: `accept`, `recv` and `send` never wait, and
+// `wait` blocks until some watched socket is ready (epoll on Linux, kqueue
+// on macOS and the BSDs). Handles carry a generation, so a handle used after
+// `close` is rejected even if the operating system reuses the descriptor.
+// Every function needs the `Io` capability. The `sys_` functions are
+// implemented by the Kei runtime; their contracts are part of the trusted
+// base listed by `kei cert`. Windows is not supported yet: every call fails.
+
+extern fn sys_listen(io: Io, host: Str, port: Int, backlog: Int, reuseport: Bool) -> Int
+extern fn sys_accept(io: Io, l: Int) -> Int
+extern fn sys_recv(io: Io, h: Int, max: Int) -> Str
+    ensures len(result) <= max
+extern fn sys_status(io: Io) -> Int
+    ensures 0 <= result && result <= 3
+extern fn sys_send(io: Io, h: Int, data: Str, from: Int) -> Int
+    ensures -2 <= result && result <= len(data) - from
+extern fn sys_close(io: Io, h: Int)
+extern fn sys_watch(io: Io, h: Int, readable: Bool, writable: Bool) -> Bool
+extern fn sys_wait(io: Io, timeout_ms: Int) -> [Int]
+    ensures forall i in 0..len(result): 0 <= result[i]
+extern fn sys_now_ms(io: Io) -> Int
+    ensures 0 <= result && result <= 4611686018427387903
+extern fn sys_unix_time(io: Io) -> Int
+extern fn sys_strerror(io: Io, code: Int) -> Str
+extern fn sys_peer(io: Io, h: Int) -> Str
+extern fn sys_stopping(io: Io) -> Bool
+extern fn sys_workers(io: Io, n: Int) -> Int
+    ensures 0 <= result && (n <= 1 ==> result == 0) && (n > 1 ==> result < n)
+
+// A listening socket.
+pub struct Listener { h: Int }
+
+// A connection.
+pub struct Conn { h: Int }
+
+pub enum Listen {
+    Listening(Listener),
+    // the operating system's message
+    ListenFailed(Str),
+}
+
+// Listens for TCP connections on host:port ("" or "0.0.0.0" for every IPv4
+// address, "::" for IPv6). With `shared`, several processes may listen on
+// the same port and the kernel spreads connections between them
+// (SO_REUSEPORT); `workers` uses this.
+pub fn listen(io: Io, host: Str, port: Int, backlog: Int, shared: Bool) -> Listen
+    requires 0 <= port && port <= 65535 && 1 <= backlog && backlog <= 65535
+{
+    let h = sys_listen(io, host, port, backlog, shared)
+    if h < 0 {
+        return ListenFailed(sys_strerror(io, h))
+    }
+    return Listening(Listener { h: h })
+}
+
+pub enum Accept {
+    Accepted(Conn),
+    // no connection is waiting
+    NoConn,
+    AcceptFailed(Str),
+}
+
+// Takes a waiting connection without blocking. New connections have
+// TCP_NODELAY set.
+pub fn accept(io: Io, l: Listener) -> Accept {
+    let h = sys_accept(io, l.h)
+    if h >= 0 {
+        return Accepted(Conn { h: h })
+    }
+    if h == -1 {
+        return NoConn
+    }
+    return AcceptFailed(sys_strerror(io, h))
+}
+
+pub enum Recv {
+    // between 1 and `max` bytes
+    Data(Str),
+    // nothing has arrived yet
+    Pending,
+    // the peer closed its side
+    Closed,
+    RecvFailed,
+}
+
+// Reads what has arrived, up to `max` bytes (at most 64 KiB at a time),
+// without blocking.
+pub fn recv(io: Io, c: Conn, max: Int) -> Recv
+    requires 1 <= max
+    ensures match result { Data(s) => 1 <= len(s) && len(s) <= max, _ => true }
+{
+    let s = sys_recv(io, c.h, max)
+    if len(s) > 0 {
+        return Data(s)
+    }
+    let st = sys_status(io)
+    if st == 1 {
+        return Pending
+    }
+    if st == 2 {
+        return Closed
+    }
+    return RecvFailed
+}
+
+// Writes as much of data[from..] as the socket accepts without blocking.
+// Returns the number of bytes written (0 if none fit now), or -1 if the
+// connection failed.
+pub fn send(io: Io, c: Conn, data: Str, from: Int) -> Int
+    requires 0 <= from && from <= len(data)
+    ensures -1 <= result && result <= len(data) - from
+{
+    let n = sys_send(io, c.h, data, from)
+    if n == -1 {
+        return 0
+    }
+    if n < 0 {
+        return -1
+    }
+    return n
+}
+
+// Closes a connection. Closing it again does nothing.
+pub fn close(io: Io, c: Conn) {
+    sys_close(io, c.h)
+}
+
+pub fn close_listener(io: Io, l: Listener) {
+    sys_close(io, l.h)
+}
+
+// The peer's IP address, or "" if unknown.
+pub fn peer(io: Io, c: Conn) -> Str {
+    return sys_peer(io, c.h)
+}
+
+// ---- the poller
+
+// Which readiness of a connection `wait` reports.
+pub fn watch(io: Io, c: Conn, readable: Bool, writable: Bool) -> Bool {
+    return sys_watch(io, c.h, readable, writable)
+}
+
+pub fn watch_listener(io: Io, l: Listener) -> Bool {
+    return sys_watch(io, l.h, true, false)
+}
+
+pub fn unwatch_listener(io: Io, l: Listener) -> Bool {
+    return sys_watch(io, l.h, false, false)
+}
+
+pub fn unwatch(io: Io, c: Conn) -> Bool {
+    return sys_watch(io, c.h, false, false)
+}
+
+// A ready socket: its handle (compare with `conn_id` / `listener_id`).
+pub struct Event { id: Int, readable: Bool, writable: Bool }
+
+// Waits until a watched socket is ready, at most `timeout_ms` milliseconds
+// (-1: no limit). Returns early, possibly with no events, on a signal.
+pub fn wait(io: Io, timeout_ms: Int) -> [Event]
+    requires -1 <= timeout_ms
+{
+    let raw = sys_wait(io, timeout_ms)
+    var evs = array(0, Event { id: 0, readable: false, writable: false })
+    var i = 0
+    while i < len(raw)
+        invariant 0 <= i && i <= len(raw)
+        decreases len(raw) - i
+    {
+        let r = raw[i]
+        evs = push(evs, Event { id: r / 4, readable: r % 2 == 1, writable: r / 2 % 2 == 1 })
+        i = i + 1
+    }
+    return evs
+}
+
+pub fn conn_id(c: Conn) -> Int {
+    return c.h
+}
+
+pub fn listener_id(l: Listener) -> Int {
+    return l.h
+}
+
+// ---- time and processes
+
+// Milliseconds on a monotonic clock (for timeouts).
+pub fn now_ms(io: Io) -> Int
+    ensures 0 <= result && result <= 4611686018427387903
+{
+    return sys_now_ms(io)
+}
+
+// Seconds since 1970-01-01 00:00:00 UTC.
+pub fn unix_time(io: Io) -> Int {
+    return sys_unix_time(io)
+}
+
+// Starts n worker processes (n <= 1: none) and returns the index of the
+// worker that is running, from 0 to n - 1. The first process stays behind
+// as a supervisor: it restarts workers that die and, on SIGTERM or SIGINT,
+// asks them to stop, waits for them and exits. Installs the SIGTERM and
+// SIGINT handlers that `stopping` reports, also when n <= 1.
+pub fn workers(io: Io, n: Int) -> Int
+    ensures 0 <= result && (n <= 1 ==> result == 0) && (n > 1 ==> result < n)
+{
+    return sys_workers(io, n)
+}
+
+// SIGTERM or SIGINT has arrived (after `workers` installed the handlers):
+// finish the work in progress and stop.
+pub fn stopping(io: Io) -> Bool {
+    return sys_stopping(io)
+}

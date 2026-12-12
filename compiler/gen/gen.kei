@@ -568,6 +568,11 @@ fn c_str(s: Str) -> Str {
             o = o + "\\n"
         } else if b == '\t' {
             o = o + "\\t"
+        } else if b == '\r' {
+            o = o + "\\r"
+        } else if (0 <= b && b < 32) || b == 127 {
+            // other control bytes as octal escapes (a raw CR or NUL would break the C source)
+            o = o + "\\" + from_byte('0' + b / 64) + from_byte('0' + b / 8 % 8) + from_byte('0' + b % 8)
         } else {
             o = o + from_byte(b)
         }
@@ -2477,7 +2482,27 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
     }
     let head = "static " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ")"
     let rt = cty(g.prog, f.ret)
-    var body = "{ fprintf(stderr, \"kei: extern `" + short + "` has no runtime implementation\\n\"); exit(103); }"
+    // any other extern calls the runtime function `kei_x_<name>` with the
+    // non-capability arguments (std/net is implemented this way)
+    var args = ""
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let p = f.params[i]
+        if p.ty != "Io" {
+            if args != "" {
+                args = args + ", "
+            }
+            args = args + "v_" + p.name
+        }
+        i = i + 1
+    }
+    var body = "{ return kei_x_" + short + "(" + args + "); }"
+    if f.ret == "()" {
+        body = "{ kei_x_" + short + "(" + args + "); }"
+    }
     if short == "read_file" {
         body = "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"rb\"); free(p);\nif (!fp) return (" + rt + "){ .tag = 1, ." + pkg
             + "ReadError__0 = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) };\nkei_arr *a = kei_read_all(fp); fclose(fp);\nif (!a) return ("
@@ -2515,29 +2540,6 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, cur: 0 }
     g.out = genrt.runtime() + "\n"
     type_decls(&g)
-    // refinement predicates
-    let types = g.prog.types
-    var i = 0
-    while i < len(types)
-        invariant 0 <= i
-        decreases len(types) - i
-    {
-        let t = types[i]
-        g.cur = t.unit
-        let bt = cty(g.prog, t.base)
-        push_scope(&g, add(frame(), "self", t.base))
-        g.no_hoist = deeper(g.no_hoist, 1)
-        let a2257_2 = fuel_of(g)
-        let p = expr(&g, t.pred, true, a2257_2)
-        g.no_hoist = shallower(g.no_hoist)
-        pop_scope(&g)
-        var parent = ""
-        if !is_array(t.base) && t.base != "Int" && t.base != "Bool" && t.base != "Str" && t.base != "Io" && t.base != "()" {
-            parent = "kt_" + t.base + "(k_self) && "
-        }
-        g.out = g.out + "static bool kt_" + t.name + "(" + bt + " k_self) { return " + parent + p.c + "; }\n"
-        i = i + 1
-    }
     var e = 0
     while e < len(g.prog.fns)
         invariant 0 <= e
@@ -2558,6 +2560,31 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
             g.out = g.out + "static " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ");\n"
         }
         j = j + 1
+    }
+    // refinement predicates, after the prototypes because they may call
+    // functions (only checked code tests them; in trusted code they
+    // could name spec functions, which are not emitted)
+    let types = g.prog.types
+    var i = 0
+    while g.checked && i < len(types)
+        invariant 0 <= i
+        decreases len(types) - i
+    {
+        let t = types[i]
+        g.cur = t.unit
+        let bt = cty(g.prog, t.base)
+        push_scope(&g, add(frame(), "self", t.base))
+        g.no_hoist = deeper(g.no_hoist, 1)
+        let a2257_2 = fuel_of(g)
+        let p = expr(&g, t.pred, true, a2257_2)
+        g.no_hoist = shallower(g.no_hoist)
+        pop_scope(&g)
+        var parent = ""
+        if !is_array(t.base) && t.base != "Int" && t.base != "Bool" && t.base != "Str" && t.base != "Io" && t.base != "()" {
+            parent = "kt_" + t.base + "(k_self) && "
+        }
+        g.out = g.out + "static bool kt_" + t.name + "(" + bt + " k_self) { return " + parent + p.c + "; }\n"
+        i = i + 1
     }
     g.out = g.out + "\n"
     let fns = g.prog.fns

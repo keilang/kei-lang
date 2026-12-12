@@ -1,0 +1,55 @@
+// A server with short limits and timeouts, driven by tests/net.rs.
+import "std/http"
+import "std/os"
+
+fn route(req: http.Request) -> http.Response {
+    if req.path == "/echo" {
+        return http.text(200, req.method + " " + req.target + " " + to_str(len(req.body)) + ":" + req.body)
+    }
+    if req.path == "/big" {
+        var s = ""
+        var i = 0
+        while i < 20000
+            invariant 0 <= i && i <= 20000 && len(s) == i * 50
+            decreases 20000 - i
+        {
+            s = s + "0123456789012345678901234567890123456789012345678\n"
+            i = i + 1
+        }
+        return http.text(200, s)
+    }
+    return http.with_header(http.text(404, "nope\n"), "x-test", "1")
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    var port = 18200
+    if len(a) >= 1 && a[0] == "2" {
+        port = 18201
+    }
+    var cfg = http.defaults("127.0.0.1", port)
+    cfg.limits = http.Limits { max_head: 1024, max_headers: 10, max_body: 4096 }
+    cfg.read_timeout_ms = 400
+    cfg.idle_timeout_ms = 800
+    cfg.max_conns = 50
+    cfg.drain_timeout_ms = 2000
+    if len(a) >= 1 && a[0] == "2" {
+        cfg.workers = 2
+    }
+    var srv = http.serve(io, cfg)
+    while http.running(srv)
+        decreases *
+    {
+        let ev = http.next(io, &srv)
+        match ev {
+            http.Incoming(t, req) => {
+                http.reply(io, &srv, t, route(req))
+            },
+            http.Idle => {},
+        }
+    }
+    if http.error(srv) != "" {
+        os.eprint(io, http.error(srv) + "\n")
+        os.exit(io, 1)
+    }
+}

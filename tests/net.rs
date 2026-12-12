@@ -1,0 +1,233 @@
+//! std/net and std/http against real sockets: builds tests/http/server (a
+//! server with small limits and short timeouts) and talks to it over TCP.
+//! Unix only. Requires `z3` and a C compiler (`zig` or `cc`) on PATH.
+#![cfg(unix)]
+
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+fn build(name: &str) -> std::path::PathBuf {
+    let bin = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let out = Command::new(env!("CARGO_BIN_EXE_kei"))
+        .args(["build", "tests/http/server", "-o", bin.to_str().unwrap()])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("run kei");
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("fully verified"));
+    bin
+}
+
+struct Server {
+    child: Child,
+    port: u16,
+}
+
+impl Server {
+    fn start(bin: &std::path::Path, arg: &str, port: u16) -> Server {
+        let child = Command::new(bin).arg(arg).spawn().expect("start server");
+        let t = Instant::now();
+        while TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(t.elapsed() < Duration::from_secs(10), "server did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Server { child, port }
+    }
+    fn conn(&self) -> TcpStream {
+        let s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s
+    }
+    fn stop(mut self) -> i32 {
+        let pid = self.child.id().to_string();
+        Command::new("kill").args(["-TERM", &pid]).status().unwrap();
+        let t = Instant::now();
+        loop {
+            if let Some(st) = self.child.try_wait().unwrap() {
+                return st.code().unwrap_or(-1);
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "server did not stop");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+    }
+}
+
+/// Reads one response: head and a Content-Length body.
+fn response(s: &mut TcpStream) -> String {
+    let mut buf = Vec::new();
+    let mut b = [0u8; 65536];
+    loop {
+        if let Some(end) = find(&buf, b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&buf[..end]).to_lowercase();
+            let cl: usize = head.lines().find_map(|l| l.strip_prefix("content-length: ")).map(|v| v.trim().parse().unwrap()).unwrap_or(0);
+            let bodiless = head.starts_with("http/1.1 1") || head.starts_with("http/1.1 204") || head.starts_with("http/1.1 304");
+            let want = end + 4 + if bodiless { 0 } else { cl };
+            if buf.len() >= want {
+                let r = String::from_utf8_lossy(&buf[..want]).into_owned();
+                // keep pipelined bytes for the next call
+                PENDING.with(|p| p.borrow_mut().extend_from_slice(&buf[want..]));
+                return r;
+            }
+        }
+        let n = s.read(&mut b).unwrap_or(0);
+        if n == 0 {
+            return String::from_utf8_lossy(&buf).into_owned();
+        }
+        buf.extend_from_slice(&b[..n]);
+    }
+}
+
+thread_local! {
+    static PENDING: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn find(h: &[u8], n: &[u8]) -> Option<usize> {
+    h.windows(n.len()).position(|w| w == n)
+}
+
+fn exchange(srv: &Server, req: &str) -> String {
+    let mut s = srv.conn();
+    s.write_all(req.as_bytes()).unwrap();
+    response(&mut s)
+}
+
+/// The peer closed the connection (after reading what was left).
+fn closed(s: &mut TcpStream) -> bool {
+    let mut b = [0u8; 4096];
+    loop {
+        match s.read(&mut b) {
+            Ok(0) => return true,
+            Ok(_) => continue,
+            Err(_) => return false,
+        }
+    }
+}
+
+#[test]
+fn http_server_end_to_end() {
+    let bin = build("kei-http-test");
+    let srv = Server::start(&bin, "1", 18200);
+
+    // a plain request, with Date and handler headers
+    let r = exchange(&srv, "GET /x HTTP/1.1\r\nHost: t\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 404 Not Found\r\n"), "{r}");
+    assert!(r.contains("\r\nx-test: 1\r\n") && r.contains("\r\ndate: ") && r.ends_with("nope\n"), "{r}");
+
+    // bodies: Content-Length and chunked
+    let r = exchange(&srv, "POST /echo?q HTTP/1.1\r\nHost: t\r\nContent-Length: 5\r\n\r\nhello");
+    assert!(r.ends_with("POST /echo?q 5:hello"), "{r}");
+    let r = exchange(
+        &srv,
+        "POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n4;x=1\r\nWiki\r\n5\r\npedia\r\n0\r\nT: v\r\n\r\n",
+    );
+    assert!(r.ends_with("POST /echo 9:Wikipedia"), "{r}");
+
+    // pipelining and keep-alive: two requests in one write, answered in order
+    let mut s = srv.conn();
+    s.write_all(b"GET /echo?1 HTTP/1.1\r\nHost: t\r\n\r\nGET /echo?2 HTTP/1.1\r\nHost: t\r\n\r\n").unwrap();
+    PENDING.with(|p| p.borrow_mut().clear());
+    let a = response(&mut s);
+    let rest = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
+    let b = if rest.is_empty() { response(&mut s) } else { String::from_utf8_lossy(&rest).into_owned() };
+    assert!(a.ends_with("/echo?1 0:") && b.contains("/echo?2 0:"), "{a}\n---\n{b}");
+
+    // HTTP/1.0 closes after the response
+    let mut s = srv.conn();
+    s.write_all(b"GET /echo HTTP/1.0\r\n\r\n").unwrap();
+    let r = response(&mut s);
+    assert!(r.contains("connection: close"), "{r}");
+    assert!(closed(&mut s));
+
+    // malformed and oversized requests are rejected and the connection closed
+    for (req, status) in [
+        ("POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n", "400"),
+        ("POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\n", "400"),
+        ("GET / HTTP/1.1\nHost: t\r\n\r\n", "400"),
+        ("GET / HTTP/1.1\r\nHost: t\r\n x: folded\r\n\r\n", "400"),
+        ("GET / HTTP/1.1\r\n\r\n", "400"),
+        ("GET / HTTP/3.0\r\nHost: t\r\n\r\n", "505"),
+        ("POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: gzip\r\n\r\n", "501"),
+        ("POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 5000\r\n\r\n", "413"),
+        ("POST / HTTP/1.1\r\nHost: t\r\nExpect: tea\r\n\r\n", "417"),
+    ] {
+        let mut s = srv.conn();
+        s.write_all(req.as_bytes()).unwrap();
+        let r = response(&mut s);
+        assert!(r.starts_with(&format!("HTTP/1.1 {status} ")), "{req:?} -> {r}");
+        assert!(r.contains("connection: close"), "{r}");
+        assert!(closed(&mut s), "{req:?}");
+    }
+    let big = format!("GET / HTTP/1.1\r\nHost: t\r\nX: {}\r\n\r\n", "a".repeat(2000));
+    assert!(exchange(&srv, &big).starts_with("HTTP/1.1 431 "));
+    let many: String = (0..11).map(|i| format!("H{i}: v\r\n")).collect();
+    assert!(exchange(&srv, &format!("GET / HTTP/1.1\r\nHost: t\r\n{many}\r\n")).starts_with("HTTP/1.1 431 "));
+
+    // Expect: 100-continue
+    let mut s = srv.conn();
+    s.write_all(b"POST /echo HTTP/1.1\r\nHost: t\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n").unwrap();
+    let r = response(&mut s);
+    assert!(r.starts_with("HTTP/1.1 100 Continue\r\n"), "{r}");
+    s.write_all(b"ok").unwrap();
+    assert!(response(&mut s).ends_with("2:ok"));
+
+    // a large response arrives whole (partial writes)
+    let r = exchange(&srv, "GET /big HTTP/1.1\r\nHost: t\r\n\r\n");
+    assert!(r.contains("content-length: 1000000\r\n") && r.len() > 1000000, "{}", r.len());
+
+    // HEAD: the length of the body, but no body
+    let mut s = srv.conn();
+    s.write_all(b"HEAD /echo HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n").unwrap();
+    let mut all = String::new();
+    s.read_to_string(&mut all).unwrap();
+    assert!(all.contains("content-length: 13\r\n") && all.ends_with("\r\n\r\n"), "{all}");
+
+    // a request head that is too slow gets 408; an idle connection is closed
+    let mut s = srv.conn();
+    s.write_all(b"GET / HTTP/1.1\r\nHo").unwrap();
+    let t = Instant::now();
+    let r = response(&mut s);
+    assert!(r.starts_with("HTTP/1.1 408 "), "{r}");
+    assert!(t.elapsed() >= Duration::from_millis(300) && t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+    let mut s = srv.conn();
+    let t = Instant::now();
+    assert!(closed(&mut s));
+    assert!(t.elapsed() >= Duration::from_millis(300), "{:?}", t.elapsed());
+
+    // the connection limit (50): extra connections wait, and are served
+    // once others close
+    let idle: Vec<TcpStream> = (0..50).map(|_| srv.conn()).collect();
+    std::thread::sleep(Duration::from_millis(100));
+    let mut s = srv.conn();
+    s.write_all(b"GET /echo HTTP/1.1\r\nHost: t\r\n\r\n").unwrap();
+    s.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+    let mut b = [0u8; 16];
+    assert!(s.read(&mut b).is_err(), "served beyond the connection limit");
+    for c in &idle {
+        c.shutdown(Shutdown::Both).unwrap();
+    }
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert!(response(&mut s).ends_with(" 0:"));
+    drop(idle);
+
+    // SIGTERM: the server finishes and exits cleanly
+    assert_eq!(srv.stop(), 0);
+}
+
+#[test]
+fn http_server_with_worker_processes() {
+    let bin = build("kei-http-workers");
+    let srv = Server::start(&bin, "2", 18201);
+    for i in 0..50 {
+        let r = exchange(&srv, &format!("GET /echo?{i} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n"));
+        assert!(r.ends_with(&format!("/echo?{i} 0:")), "{r}");
+    }
+    assert_eq!(srv.stop(), 0);
+}

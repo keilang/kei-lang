@@ -343,3 +343,11 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
     }
     t.out
 }
+
+/// `decreases *` on a loop: the loop may run forever, so its termination is
+/// not proved. The parser stores it as the variable `*`, which no identifier
+/// can spell. Only allowed in functions that take `Io` (K0218): those are
+/// never called from specifications, so partial correctness is sound.
+pub fn is_diverging(d: &Expr) -> bool {
+    matches!(&d.kind, ExprKind::Var(n) if n == "*")
+}
