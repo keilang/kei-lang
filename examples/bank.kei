@@ -1,0 +1,26 @@
+// Nested updates: `r.accounts[i].balance = ...` on value-semantics data.
+// The prover tracks the update precisely; the copy `c` never aliases `b`.
+
+struct Account { id: Int, balance: Int }
+struct Bank { accounts: [Account], fees: [Int] }
+
+fn credit(b: Bank, i: Int, amt: Int) -> Bank
+    requires 0 <= i && i < len(b.accounts)
+    requires 0 <= amt && amt <= 1000
+    requires 0 <= b.accounts[i].balance && b.accounts[i].balance <= 1000000
+    ensures result.accounts[i].balance == b.accounts[i].balance + amt
+    ensures len(result.accounts) == len(b.accounts)
+{
+    var r = b
+    r.accounts[i].balance = r.accounts[i].balance + amt
+    return r
+}
+
+fn main(io: Io) {
+    var b = Bank { accounts: [Account { id: 1, balance: 10 }, Account { id: 2, balance: 20 }], fees: [1, 2, 3] }
+    let c = credit(b, 1, 5)
+    b.fees[2 - 1] = 9
+    println(io, c.accounts[1].balance)
+    println(io, b.accounts[1].balance)
+    println(io, b.fees)
+}

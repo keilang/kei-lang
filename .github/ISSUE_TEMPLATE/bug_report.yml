@@ -1,0 +1,37 @@
+name: Bug report
+description: Something does not work as documented / 期待どおりに動かない
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 何が起きたか
+      description: Include the full command and output. / 実行したコマンドと出力
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal .kei program / 最小の再現コード
+      render: kei
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind / 種類
+      options:
+        - Soundness (something false was proved) / 健全性
+        - Wrong diagnostic or counterexample / 診断・反例の誤り
+        - Crash or panic / クラッシュ
+        - Package management / パッケージ管理
+        - Other / その他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions / バージョン
+      description: "`kei version`, `z3 --version`, `zig version` (or cc), OS"
+    validations:
+      required: true

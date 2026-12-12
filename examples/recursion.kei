@@ -1,0 +1,57 @@
+// Recursion with termination proofs: every recursive function declares a
+// `decreases` measure that must be non-negative and shrink at each call.
+
+fn power(base: Int, e: Int) -> Int
+    requires 0 <= base && base <= 10
+    requires 0 <= e && e <= 18
+    ensures 1 <= result || base == 0
+    ensures result <= 1000000000000000000
+    decreases e
+{
+    if e == 0 {
+        return 1
+    }
+    let p = power(base, e - 1)
+    if p > 100000000000000000 {
+        return p
+    }
+    return p * base
+}
+
+fn digit_sum(n: Int) -> Int
+    requires 0 <= n
+    ensures 0 <= result && result <= n
+    decreases n
+{
+    if n < 10 {
+        return n
+    }
+    return n % 10 + digit_sum(n / 10)
+}
+
+fn is_even(n: Int) -> Bool
+    requires 0 <= n
+    decreases n
+{
+    if n == 0 {
+        return true
+    }
+    return is_odd(n - 1)
+}
+
+fn is_odd(n: Int) -> Bool
+    requires 0 <= n
+    decreases n
+{
+    if n == 0 {
+        return false
+    }
+    return is_even(n - 1)
+}
+
+fn main(io: Io) {
+    println(io, power(2, 10))
+    println(io, digit_sum(98765))
+    println(io, is_even(10))
+    println(io, is_odd(7))
+}

@@ -122,6 +122,8 @@ pub struct FnDecl {
     pub ret: TypeRef,
     pub requires: Vec<Expr>,
     pub ensures: Vec<Expr>,
+    /// Termination measure of a recursive function.
+    pub decreases: Option<Expr>,
     pub body: Vec<Stmt>,
     pub span: Span,
 }
@@ -246,4 +248,91 @@ pub fn type_name(t: &TypeRef) -> String {
         TypeRef::Named(n) => n.clone(),
         TypeRef::Array(e) => format!("[{}]", type_name(e)),
     }
+}
+
+/// Functions that take part in recursion, mapped to the id of their strongly
+/// connected component in the call graph (mutually recursive functions share
+/// an id).
+pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usize> {
+    use std::collections::HashMap;
+    let mut calls: HashMap<String, Vec<String>> = HashMap::new();
+    for f in &prog.fns {
+        let seen = std::cell::RefCell::new(Vec::new());
+        let rec = |k: crate::names::Kind, n: &str| {
+            if k == crate::names::Kind::Callee && prog.find_fn(n).is_some() {
+                seen.borrow_mut().push(n.to_string());
+            }
+            n.to_string()
+        };
+        crate::names::map_stmts(&f.body, &rec);
+        for e in f.requires.iter().chain(&f.ensures).chain(f.decreases.iter()) {
+            crate::names::map_expr(e, &rec);
+        }
+        calls.insert(f.name.clone(), seen.into_inner());
+    }
+    // Tarjan's algorithm
+    struct T<'a> {
+        calls: &'a HashMap<String, Vec<String>>,
+        index: HashMap<String, usize>,
+        low: HashMap<String, usize>,
+        stack: Vec<String>,
+        on: std::collections::HashSet<String>,
+        next: usize,
+        out: HashMap<String, usize>,
+        group: usize,
+    }
+    fn visit(t: &mut T, v: &str) {
+        t.index.insert(v.to_string(), t.next);
+        t.low.insert(v.to_string(), t.next);
+        t.next += 1;
+        t.stack.push(v.to_string());
+        t.on.insert(v.to_string());
+        let succ = t.calls.get(v).cloned().unwrap_or_default();
+        for w in &succ {
+            if !t.index.contains_key(w) {
+                visit(t, w);
+                let lw = t.low[w];
+                let lv = t.low.get_mut(v).unwrap();
+                *lv = (*lv).min(lw);
+            } else if t.on.contains(w) {
+                let iw = t.index[w];
+                let lv = t.low.get_mut(v).unwrap();
+                *lv = (*lv).min(iw);
+            }
+        }
+        if t.low[v] == t.index[v] {
+            let mut comp = Vec::new();
+            loop {
+                let w = t.stack.pop().unwrap();
+                t.on.remove(&w);
+                comp.push(w.clone());
+                if w == v {
+                    break;
+                }
+            }
+            let self_loop = t.calls.get(v).map(|c| c.iter().any(|x| x == v)).unwrap_or(false);
+            if comp.len() > 1 || self_loop {
+                for w in comp {
+                    t.out.insert(w, t.group);
+                }
+                t.group += 1;
+            }
+        }
+    }
+    let mut t = T {
+        calls: &calls,
+        index: HashMap::new(),
+        low: HashMap::new(),
+        stack: Vec::new(),
+        on: Default::default(),
+        next: 0,
+        out: HashMap::new(),
+        group: 0,
+    };
+    for f in &prog.fns {
+        if !t.index.contains_key(&f.name) {
+            visit(&mut t, &f.name);
+        }
+    }
+    t.out
 }

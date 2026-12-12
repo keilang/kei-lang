@@ -147,11 +147,24 @@ struct Gen<'a> {
     cur_vars: Vec<(String, String, TypeRef)>,
     /// evaluating an `assert`: calls to functions are modular, not inlined
     in_assert: bool,
+    /// recursion groups of the call graph
+    groups: std::collections::HashMap<String, usize>,
+    /// group and termination measure of the function being verified
+    cur_measure: Option<(usize, String)>,
 }
 
 impl<'a> Gen<'a> {
     fn new(prog: &'a Program) -> Self {
-        Gen { prog, fresh: 0, decls: Vec::new(), vcs: Vec::new(), cur_vars: Vec::new(), in_assert: false }
+        Gen {
+            prog,
+            fresh: 0,
+            decls: Vec::new(),
+            vcs: Vec::new(),
+            cur_vars: Vec::new(),
+            in_assert: false,
+            groups: crate::ast::recursion_groups(prog),
+            cur_measure: None,
+        }
     }
 
     fn fresh_const(&mut self, base: &str, ty: &TypeRef) -> String {
@@ -486,8 +499,9 @@ impl<'a> Gen<'a> {
                 cenv.insert(p.name.clone(), (t.clone(), p.ty.clone()));
             }
         }
+        let recursive = self.groups.contains_key(name);
         // Definitions are unfolded inside specifications.
-        if spec && (f.kind == FnKind::Spec || !self.in_assert) {
+        if spec && !recursive && (f.kind == FnKind::Spec || !self.in_assert) {
             if let Some(body) = f.expr_body() {
                 let mut scratch = Vec::new();
                 let (t, _) = self.eval(body, &cenv, &mut scratch, true);
@@ -512,6 +526,21 @@ impl<'a> Gen<'a> {
                 let mut scratch = Vec::new();
                 let g = self.eval(r, &cenv, &mut scratch, true).0;
                 self.vc(format!("precondition of `{name}`"), e.span, assume, g);
+            }
+            // termination: the measure decreases at every call within the recursion group
+            if let (Some((grp, m)), Some(d)) = (self.cur_measure.clone(), f.decreases.as_ref()) {
+                if self.groups.get(name) == Some(&grp) {
+                    let mut scratch = Vec::new();
+                    let callee = self.eval(d, &cenv, &mut scratch, true).0;
+                    let mut a = assume.clone();
+                    a.extend(scratch);
+                    self.vc(
+                        format!("termination: `decreases` of `{name}` gets smaller"),
+                        e.span,
+                        &a,
+                        format!("(and (<= 0 {m}) (< {callee} {m}))"),
+                    );
+                }
             }
         }
         if f.ret == TypeRef::Unit {
@@ -541,7 +570,7 @@ impl<'a> Gen<'a> {
             }
         }
         // a call to an expression function also yields its definition
-        if let Some(body) = f.expr_body() {
+        if let Some(body) = f.expr_body().filter(|_| !recursive) {
             let mut scratch = Vec::new();
             let (t, _) = self.eval(body, &cenv, &mut scratch, true);
             assume.extend(scratch);
@@ -1072,6 +1101,11 @@ pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
         }
         let mut g = Gen::new(prog);
         let (st, params) = entry_state(&mut g, f);
+        if let (Some(grp), Some(d)) = (g.groups.get(&f.name).copied(), f.decreases.as_ref()) {
+            let mut scratch = Vec::new();
+            let m = g.eval(d, &st.env, &mut scratch, true).0;
+            g.cur_measure = Some((grp, m));
+        }
         let ends = g.exec(f, &f.body, vec![st]);
         if f.ret == TypeRef::Unit {
             for end in ends.iter().filter(|s| !s.returned) {
@@ -1183,6 +1217,8 @@ fn hint_for(kind: &str) -> String {
         "prove `0 <= i && i < len(a)` first: add a `requires`, a loop invariant, or an `if` guard".into()
     } else if kind.contains("invariant") {
         "the loop invariant is too weak or wrong; it must hold before the loop and after every iteration".into()
+    } else if kind.starts_with("termination: `decreases` of") {
+        "the function's `decreases` measure must be >= 0 on entry and strictly smaller at each recursive call".into()
     } else if kind.contains("decreases") {
         "choose a measure that is >= 0 inside the loop and shrinks every iteration".into()
     } else if kind.contains("precondition") {

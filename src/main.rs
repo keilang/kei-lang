@@ -373,7 +373,7 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
         } else if o.allow_tested {
             let results = run_tests(&c.prog, o);
             let failed = match &results {
-                Ok(r) => r.iter().any(|x| x["status"] != "pass"),
+                Ok(r) => r.iter().any(|x| x["status"] != "pass" && x["status"] != "weak"),
                 Err(_) => true,
             };
             if failed {
@@ -490,7 +490,8 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
             return 1;
         }
     };
-    let ok = res.iter().all(|v| v["status"] == "pass");
+    // `gave_up` (too few inputs satisfied the precondition) is a warning, not a failure
+    let ok = res.iter().all(|v| v["status"] != "fail");
     if o.json {
         println!("{}", serde_json::to_string_pretty(&json!({"path": path, "seed": o.seed, "results": res, "ok": ok})).unwrap());
     } else {
@@ -504,9 +505,16 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
                     v["discarded"],
                     v["smt_seeds"].as_u64().unwrap_or(0)
                 ),
-                "gave_up" => {
-                    eprintln!("  GAVE UP {kind} `{name}`: precondition too strict ({} cases, {} discarded)", v["tests"], v["discarded"])
-                }
+                "weak" => eprintln!(
+                    "  pass    {kind} `{name}` ({} cases, {} discarded; the precondition rejects most random inputs)",
+                    v["tests"],
+                    v["discarded"]
+                ),
+                "gave_up" => eprintln!(
+                    "  warning {kind} `{name}`: not tested, only {} random inputs satisfied the precondition ({} discarded)\n    hint: add a property with simpler inputs, or loosen the precondition",
+                    v["tests"],
+                    v["discarded"]
+                ),
                 _ => {
                     let file =
                         c.prog.find_fn(name).map(|f| c.files.get(f.span.file as usize).cloned().unwrap_or_default()).unwrap_or_default();
@@ -550,14 +558,15 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         let rep = out.reports.iter().find(|r| r.name == f.name);
         let t = tests.iter().find(|v| v["fn"] == f.name.as_str());
         let proved = rep.map(|r| r.status == verify::Status::Proved).unwrap_or(false);
-        let tested = t.map(|v| v["status"] == "pass");
+        let tested = t.map(|v| v["status"] == "pass" || v["status"] == "weak");
         let level = match (proved, tested) {
             (true, Some(true)) => "proved+tested",
             (true, _) => "proved",
             (false, Some(true)) => "tested",
-            _ => "failed",
+            _ if t.is_some_and(|v| v["status"] == "fail") || rep.is_some_and(|r| r.status == verify::Status::Failed) => "failed",
+            _ => "unverified",
         };
-        if level == "failed" {
+        if level == "failed" || level == "unverified" {
             ok = false;
         }
         entries.push(json!({

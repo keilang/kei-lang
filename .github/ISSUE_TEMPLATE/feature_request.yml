@@ -1,0 +1,22 @@
+name: Feature request / language idea
+description: Propose a feature or a language change / 機能や言語仕様の提案
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / 解決したい問題
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal / 提案
+      description: Example code is very welcome. / 例となるコードがあると助かります
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Impact on verification / 検証への影響
+      description: How should the feature be proved or tested? / どう証明・テストされるべきか

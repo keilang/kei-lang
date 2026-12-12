@@ -284,6 +284,13 @@ impl<'a> Ck<'a> {
         for r in &f.requires {
             self.bool_expr(r, Mode::Spec);
         }
+        if let Some(d) = &f.decreases {
+            self.expect_ty(d, &TypeRef::Int, Mode::Spec);
+        } else if f.kind == FnKind::Function && crate::ast::recursion_groups(self.prog).contains_key(&f.name) {
+            self.diags.push(Diag::error("K0215", f.span, format!("recursive function `{}` needs a `decreases` clause", f.name)).with_hint(
+                "add `decreases <Int expression>` after the contracts; it must be non-negative and smaller at every recursive call",
+            ));
+        }
         if f.ret != TypeRef::Unit {
             self.result_ty = Some(f.ret.clone());
         }

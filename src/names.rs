@@ -68,6 +68,7 @@ pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
                 ret: ty(&d.ret),
                 requires: d.requires.iter().map(|e| map_expr(e, f)).collect(),
                 ensures: d.ensures.iter().map(|e| map_expr(e, f)).collect(),
+                decreases: d.decreases.as_ref().map(|e| map_expr(e, f)),
                 body: map_stmts(&d.body, f),
                 span: d.span,
             })

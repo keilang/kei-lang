@@ -1,0 +1,30 @@
+# Changelog
+
+このプロジェクトの主な変更を記録します。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、バージョンは [Semantic Versioning](https://semver.org/lang/ja/) に従います（1.0 までは互換性のない変更が入ることがあります）。
+
+## [0.1.0] - 2026-12-12
+
+最初の公開プロトタイプ。
+
+### 言語
+- `Int`（64bit）・`Bool`、篩型 `type T = Int where ...`、配列 `[T]`、構造体、列挙型、`match` / `is`
+- 契約 `requires` / `ensures`、ループの `invariant` / `decreases`、再帰関数の `decreases`
+- `spec fn`（仕様専用の定義）、`property`
+- 入れ子の代入 `x.items[i].balance = v`
+- `Io` ケイパビリティ
+- パッケージ、`pub`、`import` と別名
+
+### 検証とテスト
+- 記号実行による検証条件の生成と Z3 での証明。反例を Kei の値で表示
+- オーバーフロー、ゼロ除算、添字範囲、篩型、停止性を自動で証明義務に
+- 契約からのプロパティベーステスト生成（境界値・SMT シード・乱数、縮小）
+- 検証証明書 `kei cert`
+
+### ツール
+- `kei check / verify / test / build / run / cert / explain`、すべて `--json` 対応
+- `kei new`、`kei get`、`kei mod init / tidy / download / verify / graph`
+- `kei.mod` / `kei.sum`、Minimal Version Selection、git からの取得、`replace`
+- 標準ライブラリ `std/math`、`std/arrays`
+- `zig cc` による静的単一バイナリとクロスコンパイル
+
+[0.1.0]: https://github.com/kunihiko-t/kei-lang/releases/tag/v0.1.0

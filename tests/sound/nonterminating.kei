@@ -1,0 +1,8 @@
+// Soundness: a function that never terminates must not prove its postcondition.
+fn forever(n: Int) -> Int
+    ensures result == 42
+    decreases n
+{
+    return forever(n)
+}
+fn main() {}

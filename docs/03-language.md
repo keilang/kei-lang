@@ -73,6 +73,21 @@ fn name(a: Int, b: Bool) -> Int
 - 仕様から呼べるのは `spec fn` と、本体が `{ return <式> }` だけの純粋関数です。後者は仕様の中で定義が展開されます。
 - 実行コードからの呼び出しはモジュラーに検証されます（呼び出し先の requires を証明し、ensures を仮定する）。
 
+### 再帰と停止性
+
+再帰する関数（相互再帰を含む）には `decreases` が必須です（K0215）。測度は非負で、再帰呼び出しのたびに真に小さくなることが証明義務になります。
+
+```kei
+fn digit_sum(n: Int) -> Int
+    requires 0 <= n
+    ensures 0 <= result && result <= n
+    decreases n
+{
+    if n < 10 { return n }
+    return n % 10 + digit_sum(n / 10)
+}
+```
+
 ### spec fn
 
 仕様の中だけで使う定義です。コンパイル後のバイナリには残りません（checked モードの実行時チェックでは使われます）。
@@ -93,7 +108,7 @@ SMT で証明を試み、同時に `kei test` で PBT されます。証明で�
 
 ## 文
 
-`let x = e` / `var x = e` / `x = e` / `x[i] = e` / `x.f = e` / `if c { } else if c { } else { }` / `match e { P => { } }` / `return e` / `assert e` / 関数呼び出し
+`let x = e` / `var x = e` / `x = e` / `x[i] = e` / `x.f = e` / `x.items[i].balance = e`（入れ子の代入）/ `if c { } else if c { } else { }` / `match e { P => { } }` / `return e` / `assert e` / 関数呼び出し
 
 ```kei
 while cond
@@ -106,7 +121,14 @@ while cond
 
 ## 自動で付く証明義務
 
-整数オーバーフロー（`+ - *`、単項 `-`）、ゼロ除算、`MIN / -1`、配列の添字範囲と長さ、篩型、呼び出し先の requires、ensures、ループ不変条件（入口・保存）、decreases（非負・減少）、assert。
+整数オーバーフロー（`+ - *`、単項 `-`）、ゼロ除算、`MIN / -1`、配列の添字範囲と長さ、篩型、呼び出し先の requires、ensures、ループ不変条件（入口・保存）、ループと再帰の decreases（非負・減少）、assert。
+
+## 既知の制限（v0.1）
+
+- 配列のメモリは解放されません（参照カウントの減算は未実装）。短命の CLI では問題になりにくいですが、長時間動くプログラムには向きません。
+- 文字列は `println` のリテラルのみ。入れ子の配列、再帰的な型、ジェネリクスは未対応です。
+- 入れ子の代入（`x.items[i] = v` など）は一時変数を経由するため、内側の配列がコピーされます（O(n)）。ループ内で多用する場合は配列をローカル変数に取り出して更新してください。
+- 並行処理（M3）、エフェクト行、`protocol`（M4）はまだありません。
 
 ## 組み込み
 

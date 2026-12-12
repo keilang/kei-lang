@@ -1078,7 +1078,7 @@ static int kshrink_{name}(ka_{name} *a) {{
             }}
         }}
         if (!failed) {{
-            const char *st = tests < iterations ? "gave_up" : "pass";
+            const char *st = tests >= iterations ? "pass" : (tests >= 100 || tests * 2 >= iterations) ? "weak" : "gave_up";
             printf("{{\"fn\":\"{name}\",\"status\":\"%s\",\"tests\":%llu,\"discarded\":%llu}}\n", st, (unsigned long long)tests, (unsigned long long)discarded);
         }}
     }}

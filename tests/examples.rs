@@ -108,6 +108,7 @@ fn ui_errors() {
     ui("tests/ui/immutable.kei", "K0203");
     ui("tests/ui/missing_return.kei", "K0206");
     ui("tests/ui/spec_in_exec.kei", "K0207");
+    ui("tests/ui/recursion_no_decreases.kei", "K0215");
 }
 
 #[test]
@@ -148,6 +149,41 @@ fn soundness_spec_call_outside_precondition() {
     for f in v["functions"].as_array().unwrap() {
         if f["name"] == "p" || f["name"] == "q" {
             assert_ne!(f["status"], "proved", "unsound proof of {}: {out}{err}", f["name"]);
+        }
+    }
+}
+
+#[test]
+fn soundness_nontermination_is_rejected() {
+    let (code, out, err) = kei(&["verify", "tests/sound/nonterminating.kei", "--json"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("termination"), "{out}");
+}
+
+#[test]
+fn recursion_example_proves_termination_and_runs() {
+    let (code, out, err) = kei(&["verify", "examples/recursion.kei"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = kei(&["run", "examples/recursion.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "1024\n35\ntrue\ntrue\n");
+}
+
+#[test]
+fn nested_assignment_example() {
+    let (code, out, err) = kei(&["run", "examples/bank.kei"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "25\n20\n[1, 9, 3]\n");
+}
+
+#[test]
+fn std_library_is_proved_and_tested() {
+    for p in ["std/math", "std/arrays"] {
+        let (code, out, err) = kei(&["cert", p]);
+        assert_eq!(code, 0, "{p}: {out}{err}");
+        let v = json(&out);
+        for f in v["functions"].as_array().unwrap() {
+            assert!(f["level"] == "proved+tested" || f["level"] == "proved", "{p}: {f}");
         }
     }
 }

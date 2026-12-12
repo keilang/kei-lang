@@ -7,6 +7,8 @@
 
 `status: prototype (v0.1)` · `compiler: Rust` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
+[English](README.en.md) · 日本語
+
 </div>
 
 ---
@@ -61,7 +63,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 
 | | |
 |---|---|
-| 🔒 **証明が既定** | オーバーフロー・ゼロ除算・篩型・事前/事後条件・ループ不変条件・停止性を、書かなくても自動で証明義務にする |
+| 🔒 **証明が既定** | オーバーフロー・ゼロ除算・添字範囲・篩型・事前/事後条件・ループ不変条件・ループと再帰の停止性を、書かなくても自動で証明義務にする |
 | 🧪 **証明とテストの二本柱** | 証明はソースの意味を、PBT はコンパイル後のバイナリを検査する。PBT の入力は境界値＋SMT が解いた値＋乱数で、失敗すると最小の入力まで縮める |
 | 📜 **検証証明書** | `kei cert` で関数ごとに `proved+tested` / `proved` / `tested` / `failed` を JSON で出す。人間がレビューすべき場所が一目で分かる |
 | 🤖 **AI ファーストの診断** | 安定したエラーコード、反例（引数とローカル変数の値）、修正ヒントを `--json` で返す。エージェントがそのまま修正ループを回せる |
@@ -88,12 +90,13 @@ flowchart LR
 
 ## インストールと使い方
 
-必要なもの: Rust、Z3、C コンパイラ（Zig 推奨）。
+必要なもの: Rust、Z3、C コンパイラ（Zig 推奨）、依存の取得に git。
+
+ビルド済みの `kei` は [Releases](https://github.com/kunihiko-t/kei-lang/releases) から入手できます（Linux x86_64/arm64、macOS arm64/x86_64）。ソースからは次のとおりです。
 
 ```bash
 pip install z3-solver ziglang      # z3 と zig を用意（zig は `python -m ziglang` でも可）
-cargo build --release
-export PATH="$PWD/target/release:$PATH"
+cargo install --path .             # または cargo build --release して target/release を PATH に
 
 kei new hello && cd hello && kei run   # 新しいモジュールを作って実行
 
@@ -209,8 +212,19 @@ fn main(io: Io) {
 }
 ```
 
-例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`modules/` パッケージ構成）。
+例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`modules/` パッケージ構成）。
 詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
+
+## 現時点の制限
+
+Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
+
+- 配列のメモリは解放されません（参照カウントの減算は未実装）
+- 文字列は `println` のリテラルのみ。ジェネリクス、入れ子の配列、再帰的な型は未対応
+- 並行処理・エフェクト行・`protocol` はロードマップ上の機能です
+- 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）
+
+詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限v01) を参照してください。
 
 ## なぜ新しい言語なのか
 
@@ -226,7 +240,7 @@ fn main(io: Io) {
 
 - [x] **M0** 構文解析・型検査・C 生成・静的単一バイナリ
 - [x] **M1** SMT による契約証明、反例付き診断、契約からの PBT 自動生成、検証証明書
-- [x] **M2a** 配列・構造体・列挙型・`match`・`spec fn`、複合型の PBT（生成・縮小）
+- [x] **M2a** 配列・構造体・列挙型・`match`・`spec fn`、再帰と停止性の証明、複合型の PBT（生成・縮小）
 - [x] **M2b** パッケージ管理（`kei.mod` / `kei.sum` / MVS / git 取得）、`pub` と import、標準ライブラリ
 - [ ] **M2c** エフェクト行、可変値セマンティクスの完成（参照の解放、`inout`）、文字列
 - [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）

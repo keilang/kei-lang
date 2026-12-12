@@ -7,13 +7,16 @@ pub struct Parser {
     pos: usize,
     /// package aliases introduced by `import`
     aliases: Vec<String>,
+    /// statements generated while desugaring the current statement; they run before it
+    pre: Vec<Stmt>,
+    temps: usize,
 }
 
 type PResult<T> = Result<T, Diag>;
 
 impl Parser {
     pub fn new(toks: Vec<Token>) -> Self {
-        Parser { toks, pos: 0, aliases: Vec::new() }
+        Parser { toks, pos: 0, aliases: Vec::new(), pre: Vec::new(), temps: 0 }
     }
 
     fn peek(&self) -> &Tok {
@@ -233,17 +236,20 @@ impl Parser {
         let ret = if self.eat(&Tok::Arrow) { self.type_ref()? } else { TypeRef::Unit };
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
+        let mut decreases = None;
         loop {
             if self.eat(&Tok::Requires) {
                 requires.push(self.expr()?);
             } else if self.eat(&Tok::Ensures) {
                 ensures.push(self.expr()?);
+            } else if self.eat(&Tok::Decreases) {
+                decreases = Some(self.expr()?);
             } else {
                 break;
             }
         }
         let body = self.block()?;
-        Ok(FnDecl { public: false, name, kind, params, ret, requires, ensures, body, span })
+        Ok(FnDecl { public: false, name, kind, params, ret, requires, ensures, decreases, body, span })
     }
 
     fn block(&mut self) -> PResult<Vec<Stmt>> {
@@ -253,7 +259,9 @@ impl Parser {
             if *self.peek() == Tok::Eof {
                 return Err(Diag::error("K0110", self.span(), "unexpected end of file, expected `}`"));
             }
-            stmts.push(self.stmt()?);
+            let s = self.stmt()?;
+            stmts.append(&mut self.pre);
+            stmts.push(s);
         }
         self.bump();
         Ok(stmts)
@@ -361,9 +369,87 @@ impl Parser {
                 let value = self.expr()?;
                 StmtKind::AssignIndex { name, index, value }
             }
-            _ => StmtKind::Expr(self.expr()?),
+            _ => {
+                let e = self.expr()?;
+                if *self.peek() == Tok::Assign {
+                    self.bump();
+                    let value = self.expr()?;
+                    return self.assign_path(e, value, span);
+                }
+                StmtKind::Expr(e)
+            }
         };
         Ok(Stmt { kind, span })
+    }
+
+    /// Desugar an assignment to a nested place such as `a.items[i] = v` or
+    /// `xs[i].balance = v` into single-step assignments through temporaries:
+    /// read the outer values, update the innermost one, write back outwards.
+    fn assign_path(&mut self, target: Expr, value: Expr, span: Span) -> PResult<Stmt> {
+        enum Step {
+            Field(String),
+            Index(Expr),
+        }
+        let mut steps = Vec::new();
+        let mut cur = target;
+        let root = loop {
+            match cur.kind {
+                ExprKind::Var(n) if !n.contains('.') => break n,
+                ExprKind::Field(b, f) => {
+                    steps.push(Step::Field(f));
+                    cur = *b;
+                }
+                ExprKind::Index(b, i) => {
+                    steps.push(Step::Index(*i));
+                    cur = *b;
+                }
+                _ => return Err(Diag::error("K0110", cur.span, "the left side of `=` must be a variable, a field or an array element")),
+            }
+        };
+        steps.reverse();
+        let mk = |kind: StmtKind| Stmt { kind, span };
+        let var = |n: &str| Expr { kind: ExprKind::Var(n.to_string()), span };
+        // evaluate every index once, in order
+        let mut fixed = Vec::new();
+        for st in steps {
+            match st {
+                Step::Field(f) => fixed.push(Step::Field(f)),
+                Step::Index(i) if matches!(i.kind, ExprKind::Int(_) | ExprKind::Var(_)) => fixed.push(Step::Index(i)),
+                Step::Index(i) => {
+                    self.temps += 1;
+                    let t = format!("__idx{}", self.temps);
+                    self.pre.push(mk(StmtKind::Let { name: t.clone(), mutable: false, ty: None, init: i }));
+                    fixed.push(Step::Index(var(&t)));
+                }
+            }
+        }
+        // holders[k] names the value reached after k steps
+        let mut holders = vec![root.clone()];
+        for st in &fixed[..fixed.len() - 1] {
+            self.temps += 1;
+            let t = format!("__place{}", self.temps);
+            let base = Box::new(var(holders.last().unwrap()));
+            let init = match st {
+                Step::Field(f) => Expr { kind: ExprKind::Field(base, f.clone()), span },
+                Step::Index(i) => Expr { kind: ExprKind::Index(base, Box::new(i.clone())), span },
+            };
+            self.pre.push(mk(StmtKind::Let { name: t.clone(), mutable: true, ty: None, init }));
+            holders.push(t);
+        }
+        let assign = |holder: &str, st: &Step, value: Expr| -> StmtKind {
+            match st {
+                Step::Field(f) => StmtKind::AssignField { name: holder.to_string(), field: f.clone(), value },
+                Step::Index(i) => StmtKind::AssignIndex { name: holder.to_string(), index: i.clone(), value },
+            }
+        };
+        // innermost write, then write back outwards; the last one is the statement itself
+        let mut value = value;
+        for k in (1..fixed.len()).rev() {
+            let s = assign(&holders[k], &fixed[k], value);
+            self.pre.push(mk(s));
+            value = var(&holders[k]);
+        }
+        Ok(mk(assign(&holders[0], &fixed[0], value)))
     }
 
     /// Is the upcoming `name[ ... ]` followed by `=`?
