@@ -338,3 +338,29 @@ fn webserver_example_is_fully_verified() {
         assert_eq!(f["status"], "proved", "{f}");
     }
 }
+
+#[test]
+fn missing_solver_never_counts_as_proved() {
+    // Without z3 nothing is proved: `kei build` must refuse instead of
+    // erasing the runtime checks, and `kei verify` must report the function
+    // as unknown (K0303), not proved.
+    let dir = std::env::temp_dir().join(format!("kei-nosolver-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("sum.kei");
+    std::fs::write(&src, "fn sum(a: Int, b: Int) -> Int {\n    return a + b\n}\n\nfn main(io: Io) {\n    println(io, sum(1, 2))\n}\n")
+        .unwrap();
+    let exe = dir.join("sum");
+    let run =
+        |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_kei")).args(args).env("KEI_Z3", "/nonexistent/z3").output().expect("run kei");
+    let out = run(&["build", src.to_str().unwrap(), "-o", exe.to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_ne!(out.status.code(), Some(0), "build must fail without a solver: {err}");
+    assert!(err.contains("K0303"), "{err}");
+    assert!(!exe.exists(), "no binary may be written");
+    let out = run(&["verify", src.to_str().unwrap(), "--json"]);
+    assert_ne!(out.status.code(), Some(0));
+    let v = json(&String::from_utf8_lossy(&out.stdout));
+    let sum = v["functions"].as_array().unwrap().iter().find(|f| f["name"] == "sum").expect("sum is reported");
+    assert_eq!(sum["status"], "unknown");
+    let _ = std::fs::remove_dir_all(&dir);
+}
