@@ -15,6 +15,8 @@ implementation by `cargo test` (`tests/selfhost.rs`).
 | `check` | done: name resolution and type checking over the arena AST, with the same diagnostics (code, position, message, hint) in the same order. Proved like the others | `kei check PATH` on every package and file plus an error corpus (`tests/check`, `tests/ui`) |
 | `keic` | done: the compiler driver: load → check → gen → C compiler. Built by the Rust compiler, it rebuilds itself, and stage 1 and stage 2 are byte-identical (C and binary) | `kei build --emit-c`, and the programs it builds behave like Rust-built ones |
 
+| `keifront` | done: the front end of the `kei` command (ADR 0001): load (with the build list passed by `kei`) → check → print the program in the `kei core` format, which the Rust verifier and code generator read back (`src/astparse.rs`). Embedded in `kei` and built into `$KEI_HOME/front/` on first use | the whole test suite runs through it; `kei core --compare` checks `keiload --core` against the Rust loader on every package |
+
 `keilex`, `keiparse`, `keiload`, and `keigen` are thin CLI wrapper packages around `lex`, `parse`, `load`, and `gen` for running and comparing each stage standalone.
 
 ```bash

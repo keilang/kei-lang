@@ -36,10 +36,20 @@ struct PkgInfo {
     variant_pub: [Bool],
 }
 
+// A required module and the directory of its sources, as resolved by the
+// `kei` command (Minimal Version Selection, downloads, kei.sum).
+pub struct Dep {
+    module: Str,
+    dir: Str,
+}
+
 pub struct L {
     // module root directory and module path ("" without a kei.mod)
     root: Str,
     module: Str,
+    // the build list, when the caller resolved the requirements
+    deps: [Dep],
+    resolved: Bool,
     units: [Unit],
     pkgs: [PkgInfo],
     stack: [Str],
@@ -284,7 +294,7 @@ fn find_module(io: Io, inout l: L, input: Str) -> Bool {
                     add_diag(&l, diag("K0224", input, 0, 0, "kei.mod: missing `module` line"))
                     return false
                 }
-                if has_requirements(text) {
+                if has_requirements(text) && !l.resolved {
                     add_diag(&l, diag("K0224", input, 0, 0, "kei.mod: dependencies are not supported by the self-hosted loader yet"))
                     return false
                 }
@@ -450,7 +460,28 @@ fn locate(l: L, path: Str) -> Str {
             return join(l.root, substr(path, len(l.module) + 1, len(path)))
         }
     }
-    return ""
+    // the longest required module that is a prefix of the path
+    var best = -1
+    var i = 0
+    while i < len(l.deps)
+        invariant 0 <= i && i <= len(l.deps) && -1 <= best && best < len(l.deps)
+        decreases len(l.deps) - i
+    {
+        let m = l.deps[i].module
+        let under = starts_with(path, m) && (len(path) == len(m) || path[len(m)] == '/')
+        if under && (best == -1 || len(m) > len(l.deps[best].module)) {
+            best = i
+        }
+        i = i + 1
+    }
+    if best == -1 {
+        return ""
+    }
+    let m = l.deps[best].module
+    if len(path) <= len(m) {
+        return l.deps[best].dir
+    }
+    return join(l.deps[best].dir, substr(path, len(m) + 1, len(path)))
 }
 
 // Qualify one name, like the resolver in src/loader.rs. kind: "fn", "type",
@@ -710,7 +741,14 @@ fn pop_last(xs: [Str]) -> [Str] {
 
 // Load the package at `input` (a directory or a single file) and its imports.
 pub fn load(io: Io, input: Str) -> LoadResult {
-    var l = L { root: "", module: "", units: array(0, Unit { file: "", p: empty_p() }), pkgs: array(0, pkg_info("", array(0, empty_p()))),
+    return load_with(io, input, array(0, Dep { module: "", dir: "" }), false)
+}
+
+// Like `load`, with the build list resolved by the caller: imports of
+// required modules are found in `deps`. With `resolved`, a kei.mod with
+// requirements is accepted.
+pub fn load_with(io: Io, input: Str, deps: [Dep], resolved: Bool) -> LoadResult {
+    var l = L { root: "", module: "", deps: deps, resolved: resolved, units: array(0, Unit { file: "", p: empty_p() }), pkgs: array(0, pkg_info("", array(0, empty_p()))),
         stack: array(0, ""), diags: array(0, diag("", "", 0, 0, "")) }
     let found = find_module(io, &l, input)
     if !found {
@@ -762,6 +800,41 @@ pub fn dump(units: [Unit]) -> Str {
         {
             o = o + parse.dump_kind(units[u].p, kinds[k])
             u = u + 1
+        }
+        k = k + 1
+    }
+    return o
+}
+
+// The linked program in the format read by the verifier (`kei core`): the
+// file table, then the declarations grouped as in `dump`, each run of them
+// preceded by `(in N)`, the file they come from. File 0 is the input path.
+pub fn dump_core(input: Str, units: [Unit]) -> Str {
+    var o = "(core 1)\n(file 0 " + parse.quote(input) + ")\n"
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        o = o + "(file " + to_str(u + 1) + " " + parse.quote(units[u].file) + ")\n"
+        u = u + 1
+    }
+    let kinds = ["type", "struct", "enum", "fn"]
+    var k = 0
+    while k < len(kinds)
+        invariant 0 <= k && k <= len(kinds)
+        decreases len(kinds) - k
+    {
+        var v = 0
+        while v < len(units)
+            invariant 0 <= v && v <= len(units)
+            decreases len(units) - v
+        {
+            let d = parse.dump_kind(units[v].p, kinds[k])
+            if d != "" {
+                o = o + "(in " + to_str(v + 1) + ")\n" + d
+            }
+            v = v + 1
         }
         k = k + 1
     }

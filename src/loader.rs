@@ -39,7 +39,11 @@ struct Loader {
     diags: Vec<Diag>,
 }
 
-pub fn load(input: &Path) -> Result<Loaded, (Vec<Diag>, Vec<String>)> {
+type Resolved = (Option<(std::path::PathBuf, modsys::ModFile)>, BuildList);
+
+/// The module containing `input` and its build list (shared with the Kei
+/// front end, which receives the build list from the `kei` command).
+pub fn resolve(input: &Path) -> Result<Resolved, (Vec<Diag>, Vec<String>)> {
     let display = input.display().to_string();
     let module = match modsys::find_module(input) {
         Ok(m) => m,
@@ -61,6 +65,12 @@ pub fn load(input: &Path) -> Result<Loaded, (Vec<Diag>, Vec<String>)> {
         },
         None => BuildList::default(),
     };
+    Ok((module, bl))
+}
+
+pub fn load(input: &Path) -> Result<Loaded, (Vec<Diag>, Vec<String>)> {
+    let display = input.display().to_string();
+    let (module, bl) = resolve(input)?;
     let mut l = Loader {
         files: vec![display.clone()],
         module,

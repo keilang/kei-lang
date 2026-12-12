@@ -1,0 +1,79 @@
+// keifront: the Kei front end used by the `kei` command. Loads and
+// type-checks a program and prints it in the `kei core` format, which the
+// verifier and code generator read.
+//
+//   keifront [--resolved] [--dep MODULE DIR]... PATH
+//
+// `kei` resolves the requirements of kei.mod and passes the build list as
+// --dep pairs. On errors keifront prints one line per diagnostic and exits
+// with status 1:
+//
+//   (diag CODE LINE COL "file" "message" "hint")
+import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/check"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+fn print_all(io: Io, ds: [load.Diag]) {
+    var o = ""
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i && i <= len(ds)
+        decreases len(ds) - i
+    {
+        let d = ds[i]
+        o = o + "(diag " + d.code + " " + to_str(d.line) + " " + to_str(d.col) + " " + parse.quote(d.file) + " " + parse.quote(d.msg)
+            + " " + parse.quote(d.hint) + ")\n"
+        i = i + 1
+    }
+    os.print(io, o)
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) == 0 || len(argv) > 1000000 {
+        os.eprint(io, "usage: keifront [--resolved] [--dep MODULE DIR]... PATH\n")
+        os.exit(io, 2)
+        return
+    }
+    var deps = array(0, load.Dep { module: "", dir: "" })
+    var resolved = false
+    var i = 0
+    while i + 1 < len(argv)
+        invariant 0 <= i && i <= len(argv)
+        decreases len(argv) - i
+    {
+        if argv[i] == "--resolved" {
+            resolved = true
+            i = i + 1
+        } else if argv[i] == "--dep" && i + 3 < len(argv) {
+            deps = push(deps, load.Dep { module: argv[i + 1], dir: argv[i + 2] })
+            i = i + 3
+        } else {
+            os.eprint(io, "usage: keifront [--resolved] [--dep MODULE DIR]... PATH\n")
+            os.exit(io, 2)
+            return
+        }
+    }
+    if i + 1 != len(argv) {
+        os.eprint(io, "usage: keifront [--resolved] [--dep MODULE DIR]... PATH\n")
+        os.exit(io, 2)
+        return
+    }
+    let path = argv[i]
+    match load.load_with(io, path, deps, resolved) {
+        load.Loaded(units) => {
+            let ds = check.check(units)
+            if len(ds) > 0 {
+                print_all(io, ds)
+                os.exit(io, 1)
+                return
+            }
+            os.print(io, load.dump_core(path, units))
+        }
+        load.LoadFailed(ds) => {
+            print_all(io, ds)
+            os.exit(io, 1)
+        }
+    }
+}

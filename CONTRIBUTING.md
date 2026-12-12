@@ -36,12 +36,13 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
 
 ```
 src/
-  lexer.rs  parser.rs  ast.rs   フロントエンド
-  astdump.rs                    AST ダンプ（セルフホスト比較用）
+  front.rs                      フロントエンドの選択（既定は Kei 製の compiler/keifront、KEI_STAGE0=1 で Rust 版）
+  astdump.rs  astparse.rs       kei core 形式の書き出しと読み戻し（Kei 製フロントエンドとの境界）
+  lexer.rs  parser.rs  ast.rs   Rust 版フロントエンド（stage0、凍結）
   loader.rs                     パッケージの読み込み、import の解決、名前の修飾
   modsys.rs                     kei.mod / kei.sum、git 取得、MVS、標準ライブラリ
   names.rs                      名前の付け替え（修飾名、C 識別子）
-  typeck.rs                     型検査とケイパビリティ規則
+  typeck.rs                     型検査とケイパビリティ規則（stage0、凍結）
   verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
   codegen.rs                    C 生成と PBT ハーネス
   diag.rs                       診断とエラーコード

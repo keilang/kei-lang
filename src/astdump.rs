@@ -175,39 +175,93 @@ pub fn program(p: &Program) -> String {
         o.push_str(&format!("(import {} {} {})\n", quote(&i.path), i.alias, at(i.span)));
     }
     for t in &p.types {
-        o.push_str(&format!("(type {} {} {} {} {})\n", public(t.public), t.name, ty(&t.base), expr(&t.pred), at(t.span)));
+        o.push_str(&type_decl(t));
     }
     for s in &p.structs {
-        let fs = list("fields", s.fields.iter().map(|(f, t)| format!("({f} {})", ty(t))).collect());
-        o.push_str(&format!("(struct {} {} {fs} {})\n", public(s.public), s.name, at(s.span)));
+        o.push_str(&struct_decl(s));
     }
     for e in &p.enums {
-        let vs = list("variants", e.variants.iter().map(|v| list(&v.name, v.fields.iter().map(ty).collect())).collect());
-        o.push_str(&format!("(enum {} {} {vs} {})\n", public(e.public), e.name, at(e.span)));
+        o.push_str(&enum_decl(e));
     }
     for f in &p.fns {
-        let kind = match f.kind {
-            FnKind::Function => "function",
-            FnKind::Property => "property",
-            FnKind::Spec => "spec",
-            FnKind::Extern => "extern",
-        };
-        let ps = list(
-            "params",
-            f.params.iter().map(|x| format!("({} {}{} {})", x.name, ty(&x.ty), if x.inout { " inout" } else { "" }, at(x.span))).collect(),
-        );
-        let req = list("requires", f.requires.iter().map(expr).collect());
-        let ens = list("ensures", f.ensures.iter().map(expr).collect());
-        o.push_str(&format!(
-            "(fn {} {kind} {} {ps} {} {req} {ens} {} {}\n",
-            public(f.public),
-            f.name,
-            ty(&f.ret),
-            opt(&f.decreases),
-            at(f.span)
-        ));
-        block(&f.body, 1, &mut o);
-        o.push_str(")\n");
+        fn_decl(f, &mut o);
     }
     o
+}
+
+/// The linked program with its file table, read back by `astparse::core`:
+/// the interface between the Kei front end (compiler/) and the Rust verifier.
+/// `(in N)` says that the declarations after it come from file N.
+pub fn core(p: &Program, files: &[String]) -> String {
+    let mut o = String::from("(core 1)\n");
+    for (i, f) in files.iter().enumerate() {
+        o.push_str(&format!("(file {i} {})\n", quote(f)));
+    }
+    let mut cur = None;
+    let mut mark = |o: &mut String, s: Span| {
+        if cur != Some(s.file) {
+            cur = Some(s.file);
+            o.push_str(&format!("(in {})\n", s.file));
+        }
+    };
+    for i in &p.imports {
+        mark(&mut o, i.span);
+        o.push_str(&format!("(import {} {} {})\n", quote(&i.path), i.alias, at(i.span)));
+    }
+    for t in &p.types {
+        mark(&mut o, t.span);
+        o.push_str(&type_decl(t));
+    }
+    for s in &p.structs {
+        mark(&mut o, s.span);
+        o.push_str(&struct_decl(s));
+    }
+    for e in &p.enums {
+        mark(&mut o, e.span);
+        o.push_str(&enum_decl(e));
+    }
+    for f in &p.fns {
+        mark(&mut o, f.span);
+        fn_decl(f, &mut o);
+    }
+    o
+}
+
+fn type_decl(t: &TypeAlias) -> String {
+    format!("(type {} {} {} {} {})\n", public(t.public), t.name, ty(&t.base), expr(&t.pred), at(t.span))
+}
+
+fn struct_decl(s: &StructDecl) -> String {
+    let fs = list("fields", s.fields.iter().map(|(f, t)| format!("({f} {})", ty(t))).collect());
+    format!("(struct {} {} {fs} {})\n", public(s.public), s.name, at(s.span))
+}
+
+fn enum_decl(e: &EnumDecl) -> String {
+    let vs = list("variants", e.variants.iter().map(|v| list(&v.name, v.fields.iter().map(ty).collect())).collect());
+    format!("(enum {} {} {vs} {})\n", public(e.public), e.name, at(e.span))
+}
+
+fn fn_decl(f: &FnDecl, o: &mut String) {
+    let kind = match f.kind {
+        FnKind::Function => "function",
+        FnKind::Property => "property",
+        FnKind::Spec => "spec",
+        FnKind::Extern => "extern",
+    };
+    let ps = list(
+        "params",
+        f.params.iter().map(|x| format!("({} {}{} {})", x.name, ty(&x.ty), if x.inout { " inout" } else { "" }, at(x.span))).collect(),
+    );
+    let req = list("requires", f.requires.iter().map(expr).collect());
+    let ens = list("ensures", f.ensures.iter().map(expr).collect());
+    o.push_str(&format!(
+        "(fn {} {kind} {} {ps} {} {req} {ens} {} {}\n",
+        public(f.public),
+        f.name,
+        ty(&f.ret),
+        opt(&f.decreases),
+        at(f.span)
+    ));
+    block(&f.body, 1, o);
+    o.push_str(")\n");
 }

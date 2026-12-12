@@ -5,8 +5,10 @@
 
 mod ast;
 mod astdump;
+mod astparse;
 mod codegen;
 mod diag;
+mod front;
 mod lexer;
 mod loader;
 mod mcp;
@@ -119,6 +121,77 @@ fn main() {
                         // syntax errors are compared by `kei ast`; here only their position
                         let msg = if d.code.starts_with("K01") { String::new() } else { format!(" {}", d.message) };
                         println!("error {} {file}:{}:{}{msg}", d.code, d.line, d.col);
+                    }
+                    exit(1)
+                }
+            }
+            return;
+        }
+        "core" => {
+            // Developer tool: the linked program with its file table, the
+            // interface read by the verifier (roadmap R1). `--roundtrip` reads
+            // it back and checks that nothing was lost.
+            if args.get(1).map(|a| a == "--compare").unwrap_or(false) {
+                // `kei core --compare CORE PATH`: CORE (written by the Kei
+                // front end) describes the same program as loading PATH here,
+                // with every declaration in the same file.
+                let (core, path) = (args.get(2).cloned().unwrap_or_default(), args.get(3).cloned().unwrap_or_default());
+                let text = std::fs::read_to_string(&core).unwrap_or_else(|e| {
+                    eprintln!("cannot read {core}: {e}");
+                    exit(2)
+                });
+                let (kp, kfiles) = astparse::core(&text).unwrap_or_else(|e| {
+                    println!("cannot read the core program: {e}");
+                    exit(1)
+                });
+                let l = loader::load(Path::new(&path)).unwrap_or_else(|_| {
+                    println!("cannot load {path}");
+                    exit(1)
+                });
+                let places = |p: &ast::Program, files: &[String]| -> Vec<String> {
+                    let f = |s: diag::Span| files.get(s.file as usize).cloned().unwrap_or_default();
+                    let mut v: Vec<String> = p.types.iter().map(|t| format!("{} {}", t.name, f(t.span))).collect();
+                    v.extend(p.structs.iter().map(|t| format!("{} {}", t.name, f(t.span))));
+                    v.extend(p.enums.iter().map(|t| format!("{} {}", t.name, f(t.span))));
+                    v.extend(p.fns.iter().map(|t| format!("{} {}", t.name, f(t.span))));
+                    v
+                };
+                if astdump::program(&kp) != astdump::program(&l.prog) {
+                    println!("programs differ");
+                    exit(1)
+                }
+                let (a, b) = (places(&kp, &kfiles), places(&l.prog, &l.files));
+                if let Some(i) = (0..a.len().max(b.len())).find(|&i| a.get(i) != b.get(i)) {
+                    println!("declaration files differ: {:?} vs {:?}", a.get(i), b.get(i));
+                    exit(1)
+                }
+                println!("same program");
+                return;
+            }
+            let round = args.get(1).map(|a| a == "--roundtrip").unwrap_or(false);
+            let path = args.get(if round { 2 } else { 1 }).cloned().unwrap_or_default();
+            match loader::load(Path::new(&path)) {
+                Ok(l) => {
+                    let text = astdump::core(&l.prog, &l.files);
+                    if !round {
+                        print!("{text}");
+                        return;
+                    }
+                    match astparse::core(&text) {
+                        Ok((p, files)) if format!("{:?}", p) == format!("{:?}", l.prog) && files == l.files => println!("roundtrip ok"),
+                        Ok(_) => {
+                            println!("roundtrip differs");
+                            exit(1)
+                        }
+                        Err(e) => {
+                            println!("roundtrip failed: {e}");
+                            exit(1)
+                        }
+                    }
+                }
+                Err((ds, _)) => {
+                    for d in ds {
+                        println!("error {} {}:{}", d.code, d.line, d.col);
                     }
                     exit(1)
                 }
@@ -326,19 +399,13 @@ fn emit(diags: &mut [Diag], files: &[String], json: bool, extra: serde_json::Val
 
 /// Load packages and type-check. Prints diagnostics on failure.
 fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
-    let loaded = match loader::load(Path::new(path)) {
-        Ok(l) => l,
+    match front::load_checked(path) {
+        Ok((prog, files)) => Ok(Ctx { prog, files }),
         Err((mut d, files)) => {
             emit(&mut d, &files, o.json, json!({"ok": false}));
-            return Err(1);
+            Err(1)
         }
-    };
-    let mut diags = typeck::check(&loaded.prog);
-    if !diags.is_empty() {
-        emit(&mut diags, &loaded.files, o.json, json!({"ok": false}));
-        return Err(1);
     }
-    Ok(Ctx { prog: loaded.prog, files: loaded.files })
 }
 
 fn cmd_check(path: &str, o: &Opts) -> i32 {
@@ -412,7 +479,7 @@ fn which(cmd: &str) -> bool {
 
 /// Compile C to a native executable. Prefers `zig cc` (static musl, easy
 /// cross-compilation); falls back to `cc -static`.
-fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, opt: &str) -> Result<(), String> {
+pub(crate) fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, opt: &str) -> Result<(), String> {
     let mut cmd;
     if let Ok(cc) = std::env::var("KEI_CC") {
         let mut parts = cc.split_whitespace();

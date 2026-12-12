@@ -1,0 +1,146 @@
+//! The front end the `kei` command uses: the Kei front end in compiler/
+//! (ADR 0001), or the Rust one (stage0) with `KEI_STAGE0=1`.
+//!
+//! The Kei front end is the program compiler/keifront. Its sources are
+//! embedded in this executable; on first use they are written to the cache
+//! and built with the stage0 pipeline. The build erases run-time checks
+//! without re-proving: the embedded sources are exactly the ones CI verifies
+//! in strict mode (and `cargo test` checks the list is complete).
+
+use crate::ast::Program;
+use crate::diag::{Diag, Span};
+use crate::{astparse, codegen, loader, names, typeck};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The packages keifront needs, relative to compiler/.
+pub const SOURCES: &[(&str, &str)] = &[
+    ("kei.mod", include_str!("../compiler/kei.mod")),
+    ("lex/lex.kei", include_str!("../compiler/lex/lex.kei")),
+    ("parse/parse.kei", include_str!("../compiler/parse/parse.kei")),
+    ("stdlib/stdlib.kei", include_str!("../compiler/stdlib/stdlib.kei")),
+    ("load/load.kei", include_str!("../compiler/load/load.kei")),
+    ("check/check.kei", include_str!("../compiler/check/check.kei")),
+    ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
+];
+
+pub type Loaded = (Program, Vec<String>);
+pub type Failed = (Vec<Diag>, Vec<String>);
+
+pub fn stage0() -> bool {
+    std::env::var("KEI_STAGE0").map(|v| !v.is_empty() && v != "0").unwrap_or(false)
+}
+
+/// Load, link and type-check `path`.
+pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
+    if stage0() {
+        return load_stage0(path);
+    }
+    let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
+    let (module, bl) = loader::resolve(Path::new(path))?;
+    let mut cmd = Command::new(&bin);
+    if module.is_some() {
+        cmd.arg("--resolved");
+    }
+    for (m, (_, dir)) in &bl.modules {
+        cmd.arg("--dep").arg(m).arg(dir);
+    }
+    let out = cmd.arg(path).output().map_err(|e| {
+        (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
+    })?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    if out.status.success() {
+        return astparse::core(&text)
+            .map_err(|e| (vec![Diag::error("K0501", Span::default(), format!("bad output from the Kei front end: {e}"))], vec![]));
+    }
+    match astparse::diags(&text) {
+        Ok(ds) if !ds.is_empty() => {
+            let mut files: Vec<String> = vec![];
+            let mut diags = vec![];
+            for d in ds {
+                let id = files.iter().position(|f| *f == d.file).unwrap_or_else(|| {
+                    files.push(d.file.clone());
+                    files.len() - 1
+                });
+                let code: &'static str = Box::leak(d.code.into_boxed_str());
+                let mut x = Diag::error(code, Span { line: d.line, col: d.col, file: id as u16 }, d.msg);
+                if !d.hint.is_empty() {
+                    x = x.with_hint(d.hint);
+                }
+                diags.push(x);
+            }
+            Err((diags, files))
+        }
+        _ => Err((
+            vec![Diag::error(
+                "K0501",
+                Span::default(),
+                format!("the Kei front end failed: {}{}", text.trim(), String::from_utf8_lossy(&out.stderr).trim()),
+            )],
+            vec![],
+        )),
+    }
+}
+
+fn load_stage0(path: &str) -> Result<Loaded, Failed> {
+    let l = loader::load(Path::new(path))?;
+    let diags = typeck::check(&l.prog);
+    if !diags.is_empty() {
+        return Err((diags, l.files));
+    }
+    Ok((l.prog, l.files))
+}
+
+/// The keifront executable: `$KEI_FRONT`, or the cached build for these
+/// embedded sources, built now if missing.
+pub fn keifront() -> Result<PathBuf, String> {
+    if let Ok(p) = std::env::var("KEI_FRONT") {
+        return Ok(PathBuf::from(p));
+    }
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(env!("CARGO_PKG_VERSION"));
+    for (p, s) in SOURCES {
+        h.update(p);
+        h.update([0]);
+        h.update(s);
+        h.update([0]);
+    }
+    let key: String = h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let dir = crate::modsys::kei_home().join("front").join(&key);
+    let bin = dir.join(if cfg!(windows) { "keifront.exe" } else { "keifront" });
+    if bin.exists() {
+        return Ok(bin);
+    }
+    // Build in a private directory and rename into place, so concurrent
+    // first runs never see a half-written executable.
+    let tmp = crate::modsys::kei_home().join("front").join(format!("tmp-{key}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let src = tmp.join("compiler");
+    for (p, s) in SOURCES {
+        let f = src.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+        std::fs::write(&f, s).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+    }
+    let built = build_trusted(&src.join("keifront"), &tmp.join("keifront"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    if std::fs::rename(&built, &bin).is_err() && !bin.exists() {
+        return Err(format!("cannot install the Kei front end at {}", bin.display()));
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(bin)
+}
+
+fn build_trusted(pkg: &Path, out: &Path) -> Result<PathBuf, String> {
+    let (mut prog, _) = load_stage0(&pkg.display().to_string()).map_err(|(ds, _)| {
+        format!("cannot build the Kei front end: {}", ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))
+    })?;
+    names::rename_program(&mut prog, &mut |_, s| names::c_ident_in_place(s));
+    let mut cg = codegen::Cg::new(&prog, codegen::Mode::Trusted);
+    cg.program();
+    cg.c_main();
+    let c = out.with_extension("c");
+    std::fs::write(&c, cg.finish()).map_err(|e| format!("cannot write {}: {e}", c.display()))?;
+    crate::compile_c(&c, out, None, "-O2 -s").map_err(|e| format!("cannot build the Kei front end: {e}"))?;
+    Ok(out.to_path_buf())
+}
