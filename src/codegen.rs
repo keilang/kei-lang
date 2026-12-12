@@ -84,12 +84,12 @@ static void kei_fail(const char *msg, int line) {
     exit(101);
 }
 
-static inline int64_t k_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
-static inline int64_t k_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
-static inline int64_t k_mul(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
-static inline int64_t k_neg(int64_t a, int line) { if (a == INT64_MIN) kei_fail("integer overflow", line); return -a; }
-static inline int64_t k_div(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a / b; }
-static inline int64_t k_mod(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a % b; }
+static inline int64_t kei_ck_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
+static inline int64_t kei_ck_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
+static inline int64_t kei_ck_mul(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
+static inline int64_t kei_ck_neg(int64_t a, int line) { if (a == INT64_MIN) kei_fail("integer overflow", line); return -a; }
+static inline int64_t kei_ck_div(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a / b; }
+static inline int64_t kei_ck_mod(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a % b; }
 
 /* Reference-counted copy-on-write arrays (value semantics).
    Immortal static buffers (empty / 1-byte strings) start at rc = 2^60 so
@@ -98,7 +98,7 @@ typedef struct kei_arr { union { int64_t rc; struct kei_arr *next; }; int64_t le
 typedef struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[16]; } kei_static_str;
 #define KEI_IMMORTAL_RC (INT64_C(1) << 60)
 static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
-#define KEI_EMPTY_ARR(esz_) ({ static kei_static_str k_ea_ = { { KEI_IMMORTAL_RC }, 0, 0, (int64_t)(esz_), {0} }; (kei_arr *)&k_ea_; })
+#define KEI_EMPTY_ARR(esz_) ({ static kei_static_str kei_ea_ = { { KEI_IMMORTAL_RC }, 0, 0, (int64_t)(esz_), {0} }; (kei_arr *)&kei_ea_; })
 #define K_B1(x) { { KEI_IMMORTAL_RC }, 1, 1, 1, {(unsigned char)(x)} }
 #define K_B4(x) K_B1(x), K_B1((x)+1), K_B1((x)+2), K_B1((x)+3)
 #define K_B16(x) K_B4(x), K_B4((x)+4), K_B4((x)+8), K_B4((x)+12)
@@ -1302,7 +1302,7 @@ impl<'a> Cg<'a> {
             ExprKind::Unary(UnOp::Not, x) => (format!("(!{})", self.borrow(x, spec).0), TypeRef::Bool),
             ExprKind::Unary(UnOp::Neg, x) => {
                 let a = self.borrow(x, spec).0;
-                let c = if spec || self.mode == Mode::Trusted { format!("(-{a})") } else { format!("k_neg({a}, {line})") };
+                let c = if spec || self.mode == Mode::Trusted { format!("(-{a})") } else { format!("kei_ck_neg({a}, {line})") };
                 (c, TypeRef::Int)
             }
             ExprKind::Binary(op, a, b) => {
@@ -1318,11 +1318,11 @@ impl<'a> Cg<'a> {
                 }
                 let checked = !spec && self.mode == Mode::Checked;
                 let c = match op {
-                    BinOp::Add if checked => format!("k_add({ta}, {tb}, {line})"),
-                    BinOp::Sub if checked => format!("k_sub({ta}, {tb}, {line})"),
-                    BinOp::Mul if checked => format!("k_mul({ta}, {tb}, {line})"),
-                    BinOp::Div if checked => format!("k_div({ta}, {tb}, {line})"),
-                    BinOp::Mod if checked => format!("k_mod({ta}, {tb}, {line})"),
+                    BinOp::Add if checked => format!("kei_ck_add({ta}, {tb}, {line})"),
+                    BinOp::Sub if checked => format!("kei_ck_sub({ta}, {tb}, {line})"),
+                    BinOp::Mul if checked => format!("kei_ck_mul({ta}, {tb}, {line})"),
+                    BinOp::Div if checked => format!("kei_ck_div({ta}, {tb}, {line})"),
+                    BinOp::Mod if checked => format!("kei_ck_mod({ta}, {tb}, {line})"),
                     BinOp::Add => format!("({ta} + {tb})"),
                     BinOp::Sub => format!("({ta} - {tb})"),
                     BinOp::Mul => format!("({ta} * {tb})"),
@@ -1491,7 +1491,7 @@ impl<'a> Cg<'a> {
             "old" => {
                 let (_, t) = self.expr(&args[0], spec);
                 if let ExprKind::Var(p) = &args[0].kind {
-                    return (format!("k_old_{p}"), t);
+                    return (format!("kei_old_{p}"), t);
                 }
             }
             "println" => {
@@ -2130,7 +2130,7 @@ impl<'a> Cg<'a> {
             self.check(1, &pre, &format!("precondition of `{}`", f.name), f.span.line);
             let mut olds = Vec::new();
             for p in f.params.iter().filter(|p| p.inout) {
-                let o = format!("k_old_{}", p.name);
+                let o = format!("kei_old_{}", p.name);
                 let d = format!("{} {o} = {};", self.cty(&p.ty), self.share(format!("*pp_{}", p.name), &p.ty));
                 self.line(1, &d);
                 olds.push((o, p.ty.clone()));

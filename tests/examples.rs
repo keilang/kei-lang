@@ -364,3 +364,18 @@ fn missing_solver_never_counts_as_proved() {
     assert_eq!(sum["status"], "unknown");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn user_names_do_not_collide_with_runtime_helpers() {
+    // `add`, `neg` and `old_x` used to clash with the C helpers `k_add`, `k_neg`
+    // and the `old(x)` snapshot `k_old_x`. Both build modes must compile and run.
+    for extra in [&[][..], &["--no-verify"][..]] {
+        let exe = format!("target/runtime-names{}", extra.len());
+        let mut args = vec!["build", "tests/names/runtime_names.kei", "-o", exe.as_str()];
+        args.extend_from_slice(extra);
+        let (code, _, err) = kei(&args);
+        assert_eq!(code, 0, "{err}");
+        let out = Command::new(&exe).current_dir(env!("CARGO_MANIFEST_DIR")).output().expect("run");
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "-4");
+    }
+}

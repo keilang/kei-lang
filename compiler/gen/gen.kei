@@ -840,19 +840,19 @@ fn binop_c(op: Str, a: Str, b: Str, checked: Bool, ln: Int) -> Str {
     let l = to_str(ln)
     if checked {
         if op == "+" {
-            return "k_add(" + a + ", " + b + ", " + l + ")"
+            return "kei_ck_add(" + a + ", " + b + ", " + l + ")"
         }
         if op == "-" {
-            return "k_sub(" + a + ", " + b + ", " + l + ")"
+            return "kei_ck_sub(" + a + ", " + b + ", " + l + ")"
         }
         if op == "*" {
-            return "k_mul(" + a + ", " + b + ", " + l + ")"
+            return "kei_ck_mul(" + a + ", " + b + ", " + l + ")"
         }
         if op == "/" {
-            return "k_div(" + a + ", " + b + ", " + l + ")"
+            return "kei_ck_div(" + a + ", " + b + ", " + l + ")"
         }
         if op == "%" {
-            return "k_mod(" + a + ", " + b + ", " + l + ")"
+            return "kei_ck_mod(" + a + ", " + b + ", " + l + ")"
         }
     }
     if op == "==>" {
@@ -906,7 +906,7 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         if inspec || !g.checked {
             return ce("(-" + a.c + ")", "Int")
         }
-        return ce("k_neg(" + a.c + ", " + to_str(ln) + ")", "Int")
+        return ce("kei_ck_neg(" + a.c + ", " + to_str(ln) + ")", "Int")
     }
     if n.kind == "bin" {
         let a = borrow(&g, x, inspec, f)
@@ -1135,7 +1135,7 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         let r = expr(&g, a0, inspec, f)
         let an = nd(g, a0)
         if an.kind == "var" {
-            return ce("k_old_" + an.text, r.t)
+            return ce("kei_old_" + an.text, r.t)
         }
     }
     if name == "println" {
@@ -2289,7 +2289,7 @@ fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: 
     {
         let p = f.params[m]
         if p.byref {
-            let o = "k_old_" + p.name
+            let o = "kei_old_" + p.name
             let a1831_1 = cty(g.prog, p.ty) + " " + o + " = " + share(g.prog, "*pp_" + p.name, p.ty) + ";"
             line(&g, 1, a1831_1)
             olds = add(olds, o, p.ty)
