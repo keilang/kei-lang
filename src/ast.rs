@@ -111,6 +111,9 @@ pub enum FnKind {
     Property,
     /// Ghost function usable only in specifications.
     Spec,
+    /// Implemented by the runtime (standard library only). Its contract is
+    /// trusted and appears in the certificate's trusted base.
+    Extern,
 }
 
 #[derive(Debug, Clone)]

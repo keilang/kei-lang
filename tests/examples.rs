@@ -109,6 +109,7 @@ fn ui_errors() {
     ui("tests/ui/missing_return.kei", "K0206");
     ui("tests/ui/spec_in_exec.kei", "K0207");
     ui("tests/ui/recursion_no_decreases.kei", "K0215");
+    ui("tests/ui/user_extern.kei", "K0216");
 }
 
 #[test]
@@ -204,4 +205,28 @@ fn string_bugs_have_string_counterexamples() {
     let (code, out, _) = kei(&["verify", "tests/sound/string_bounds.kei", "--json"]);
     assert_eq!(code, 1);
     assert!(out.contains("string index in bounds") && out.contains(r#"\"\""#), "{out}");
+}
+
+#[test]
+fn std_os_files_args_and_exit_codes() {
+    let dir = std::env::temp_dir().join(format!("kei-wc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = dir.join("wc");
+    let input = dir.join("in.txt");
+    std::fs::write(&input, "hello world\nfoo  bar baz\n").unwrap();
+    let (code, _, err) = kei(&["build", "examples/wc", "-o", bin.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err}");
+    let run = |args: &[&str]| std::process::Command::new(&bin).args(args).output().unwrap();
+    let o = run(&[input.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&o.stdout), format!("2 5 25 {}\n", input.display()));
+    let o = run(&["/definitely/missing"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).starts_with("wc: /definitely/missing: "));
+    let o = run(&[]);
+    assert_eq!(o.status.code(), Some(2));
+    let (code, out, _) = kei(&["cert", "examples/wc"]);
+    assert_eq!(code, 0);
+    assert!(json(&out)["trusted_externs"].as_array().unwrap().iter().any(|x| x == "std/os.read_file"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

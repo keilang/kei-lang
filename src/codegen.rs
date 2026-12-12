@@ -36,8 +36,11 @@ const RUNTIME: &str = r#"#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <setjmp.h>
+#include <errno.h>
 
 typedef struct { int _unused; } kei_io;
+static int kei_argc = 0;
+static char **kei_argv = 0;
 
 static jmp_buf kei_jb;
 static int kei_testing = 0;
@@ -115,6 +118,26 @@ static kei_arr *kei_str_byte(int64_t b, int line) {
 static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
     if (i < 0 || i >= s->len) kei_fail("string index out of bounds", line);
     return s->data[i];
+}
+static char *kei_cstr(kei_arr *s) {
+    char *p = (char *)malloc((size_t)s->len + 1);
+    if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+    memcpy(p, s->data, (size_t)s->len); p[s->len] = 0;
+    return p;
+}
+static kei_arr *kei_read_all(FILE *fp) {
+    size_t cap = 4096, n = 0; unsigned char *buf = (unsigned char *)malloc(cap);
+    if (!buf) return 0;
+    for (;;) {
+        if (n == cap) { cap *= 2; unsigned char *nb = (unsigned char *)realloc(buf, cap); if (!nb) { free(buf); return 0; } buf = nb; }
+        size_t r = fread(buf + n, 1, cap - n, fp);
+        n += r;
+        if (r == 0) break;
+    }
+    if (ferror(fp)) { free(buf); return 0; }
+    kei_arr *a = kei_str_lit((const char *)buf, (int64_t)n);
+    free(buf);
+    return a;
 }
 static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
 static void kei_println_s(kei_arr *s) { fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); }
@@ -684,7 +707,7 @@ impl<'a> Cg<'a> {
     }
 
     fn include_fn(&self, f: &FnDecl) -> bool {
-        f.kind == FnKind::Function || self.mode == Mode::Checked
+        f.kind == FnKind::Function || (self.mode == Mode::Checked && f.kind != FnKind::Extern)
     }
 
     fn type_decls(&mut self) {
@@ -756,6 +779,11 @@ impl<'a> Cg<'a> {
                 _ => String::new(),
             };
             let s = format!("static bool kt_{}({base} k_self) {{ return {parent}{p}; }}\n", t.name);
+            self.out.push_str(&s);
+        }
+        let externs: Vec<FnDecl> = self.prog.fns.iter().filter(|f| f.kind == FnKind::Extern).cloned().collect();
+        for f in &externs {
+            let s = self.extern_impl(f);
             self.out.push_str(&s);
         }
         let fns: Vec<FnDecl> = self.prog.fns.iter().filter(|f| self.include_fn(f)).cloned().collect();
@@ -840,10 +868,43 @@ impl<'a> Cg<'a> {
         }
     }
 
+    /// C implementation of a standard-library `extern fn`.
+    fn extern_impl(&self, f: &FnDecl) -> String {
+        let short = f.name.rsplit("_x2e_").next().unwrap_or(&f.name);
+        let pkg = f.name.strip_suffix(short).unwrap_or("");
+        let head = format!("static {} k_{}({})", cty(self.prog, &f.ret), f.name, self.params_c(f));
+        let body = match short {
+            "read_file" => {
+                let rt = cty(self.prog, &f.ret);
+                let (ok, err) = (format!("{pkg}Content"), format!("{pkg}ReadError"));
+                format!(
+                    "{{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"rb\"); free(p);\n\
+                     if (!fp) return ({rt}){{ .tag = 1, .{err}__0 = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) }};\n\
+                     kei_arr *a = kei_read_all(fp); fclose(fp);\n\
+                     if (!a) return ({rt}){{ .tag = 1, .{err}__0 = kei_str_lit(\"read error\", 10) }};\n\
+                     return ({rt}){{ .tag = 0, .{ok}__0 = a }}; }}"
+                )
+            }
+            "write_file" => "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"wb\"); free(p); if (!fp) return false;\n\
+                 bool ok = fwrite(v_data->data, 1, (size_t)v_data->len, fp) == (size_t)v_data->len; return fclose(fp) == 0 && ok; }"
+                .into(),
+            "read_stdin" => "{ kei_arr *a = kei_read_all(stdin); return a ? a : kei_str_lit(\"\", 0); }".into(),
+            "print" => "{ fwrite(v_s->data, 1, (size_t)v_s->len, stdout); }".into(),
+            "eprint" => "{ fflush(stdout); fwrite(v_s->data, 1, (size_t)v_s->len, stderr); }".into(),
+            "args" => "{ int n = kei_argc > 1 ? kei_argc - 1 : 0; kei_arr *a = kei_arr_alloc(n, sizeof(kei_arr *), 0);\n\
+                 for (int i = 0; i < n; i++) ((kei_arr **)a->data)[i] = kei_str_lit(kei_argv[i + 1], (int64_t)strlen(kei_argv[i + 1]));\n\
+                 return a; }"
+                .into(),
+            "exit" => "{ fflush(stdout); exit((int)v_code); }".into(),
+            other => format!("{{ fprintf(stderr, \"kei: extern `{other}` has no runtime implementation\\n\"); exit(103); }}"),
+        };
+        format!("{head} {{ (void)v_io; {body} }}\n")
+    }
+
     pub fn c_main(&mut self) {
         let has_io = self.prog.find_fn("main").map(|m| !m.params.is_empty()).unwrap_or(false);
         let call = if has_io { "kei_io io = {0}; k_main(io);" } else { "k_main();" };
-        let s = format!("int main(void) {{ {call} return 0; }}\n");
+        let s = format!("int main(int argc, char **argv) {{ kei_argc = argc; kei_argv = argv; {call} return 0; }}\n");
         self.out.push_str(&s);
     }
 
@@ -856,7 +917,7 @@ impl<'a> Cg<'a> {
 pub fn testable(prog: &Program) -> Vec<&FnDecl> {
     prog.fns
         .iter()
-        .filter(|f| f.name != "main" && f.kind != FnKind::Spec)
+        .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern))
         // Imported packages are tested in their own module, not by importers.
         .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
         .filter(|f| f.params.iter().all(|p| p.ty != TypeRef::Io))

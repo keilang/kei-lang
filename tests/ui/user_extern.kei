@@ -1,0 +1,2 @@
+extern fn launch(io: Io)
+fn main() {}

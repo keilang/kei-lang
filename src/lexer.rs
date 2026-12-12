@@ -6,6 +6,7 @@ pub enum Tok {
     Int(i64),
     Str(String),
     // keywords
+    Extern,
     Fn,
     Let,
     Var,
@@ -135,6 +136,7 @@ pub fn lex(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
                 "is" => Tok::Is,
                 "pub" => Tok::Pub,
                 "import" => Tok::Import,
+                "extern" => Tok::Extern,
                 _ => Tok::Ident(s),
             };
             out.push(Token { tok, span });

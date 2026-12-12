@@ -115,6 +115,13 @@ impl Parser {
                     }
                     p.fns.push(self.fn_decl(FnKind::Spec)?)
                 }
+                Tok::Extern => {
+                    self.bump();
+                    if *self.peek() != Tok::Fn {
+                        return Err(Diag::error("K0110", self.span(), "expected `fn` after `extern`"));
+                    }
+                    p.fns.push(self.fn_decl(FnKind::Extern)?)
+                }
                 Tok::Type => p.types.push(self.type_alias()?),
                 Tok::Struct => p.structs.push(self.struct_decl()?),
                 Tok::Enum => p.enums.push(self.enum_decl()?),
@@ -248,7 +255,7 @@ impl Parser {
                 break;
             }
         }
-        let body = self.block()?;
+        let body = if kind == FnKind::Extern { Vec::new() } else { self.block()? };
         Ok(FnDecl { public: false, name, kind, params, ret, requires, ensures, decreases, body, span })
     }
 
@@ -776,6 +783,7 @@ fn tok_text(t: &Tok) -> &'static str {
         Tok::Enum => "enum",
         Tok::Match => "match",
         Tok::Spec => "spec",
+        Tok::Extern => "extern",
         Tok::Is => "is",
         Tok::Pub => "pub",
         Tok::Import => "import",

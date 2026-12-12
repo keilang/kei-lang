@@ -251,7 +251,7 @@ impl<'a> Ck<'a> {
         let mut scope = HashMap::new();
         for p in &f.params {
             if p.ty == TypeRef::Io {
-                if f.kind != FnKind::Function {
+                if !matches!(f.kind, FnKind::Function | FnKind::Extern) {
                     self.err("K0209", p.span, "properties and spec functions must be pure and cannot take capabilities");
                 }
             } else {
@@ -306,6 +306,13 @@ impl<'a> Ck<'a> {
                         self.err("K0202", e.span, format!("expected {}, found {}", type_name(&f.ret), type_name(&t)));
                     }
                 }
+            }
+        } else if f.kind == FnKind::Extern {
+            if !f.name.starts_with("std/") {
+                self.diags.push(
+                    Diag::error("K0216", f.span, format!("`extern fn {}` is only allowed in the standard library", f.name))
+                        .with_hint("extern functions are implemented by the Kei runtime; write the function in Kei instead"),
+                );
             }
         } else {
             self.block(&f.body, &f.ret);
@@ -868,7 +875,7 @@ impl<'a> Ck<'a> {
                 }
             }
             Mode::Spec => {
-                if f.kind == FnKind::Function && (f.expr_body().is_none() || !pure) {
+                if (f.kind == FnKind::Extern && !pure) || (f.kind == FnKind::Function && (f.expr_body().is_none() || !pure)) {
                     self.diags.push(
                         Diag::error("K0208", e.span, format!("`{name}` cannot be used in a specification"))
                             .with_hint("only `spec fn`s and pure functions whose body is `{ return <expr> }` can appear in contracts"),

@@ -1,0 +1,30 @@
+// std/os: files, standard streams, command-line arguments and exit codes.
+// Every function needs the `Io` capability, so effects show in signatures.
+// These functions are implemented by the Kei runtime; their contracts are
+// part of the trusted base listed by `kei cert`.
+
+// The outcome of reading a file.
+pub enum ReadResult {
+    Content(Str),
+    ReadError(Str),
+}
+
+// Reads a whole file. Errors carry the operating system's message.
+pub extern fn read_file(io: Io, path: Str) -> ReadResult
+
+// Writes (creates or truncates) a file. Returns false on failure.
+pub extern fn write_file(io: Io, path: Str, data: Str) -> Bool
+
+// Reads all of standard input.
+pub extern fn read_stdin(io: Io) -> Str
+
+// Writes to standard output / standard error without a newline.
+pub extern fn print(io: Io, s: Str)
+pub extern fn eprint(io: Io, s: Str)
+
+// Command-line arguments after the program name.
+pub extern fn args(io: Io) -> [Str]
+
+// Ends the program with an exit status.
+pub extern fn exit(io: Io, code: Int)
+    requires 0 <= code && code <= 255

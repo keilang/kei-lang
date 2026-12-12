@@ -20,6 +20,7 @@ use std::process::Command;
 pub const STD: &[(&str, &str, &str)] = &[
     ("std/math", "math.kei", include_str!("../std/math/math.kei")),
     ("std/arrays", "arrays.kei", include_str!("../std/arrays/arrays.kei")),
+    ("std/os", "os.kei", include_str!("../std/os/os.kei")),
 ];
 
 #[derive(Debug, Clone, Default)]

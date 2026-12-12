@@ -83,6 +83,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0213" => "Malformed `spec fn`: it must have a return type and a body `{ return <expr> }`, and no contracts.",
         "K0214" => "Invalid `match`: every variant must be covered exactly once (or use `_`).",
         "K0215" => "Recursive function without `decreases`. Add a termination measure: an Int expression over the parameters that is non-negative and strictly smaller at every recursive call.",
+        "K0216" => "`extern fn` outside the standard library. Extern functions are implemented by the runtime and only std packages may declare them.",
         "K0221" => "Import cycle. Packages must form a directed acyclic graph; move shared declarations into a third package.",
         "K0222" => "Package not found. Check the import path; for a dependency run `kei get <module>` or `kei mod tidy`.",
         "K0223" => "Unused import. Remove it; every dependency of a package must be used.",

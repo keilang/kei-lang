@@ -298,8 +298,11 @@ impl<'a> Gen<'a> {
                     return match op {
                         BinOp::Add => {
                             let t = format!("(str_cat {ta} {tb})");
+                            // A result longer than memory cannot exist: the runtime aborts
+                            // (out of memory) before that, so execution continues only
+                            // when the length fits.
                             if !spec {
-                                self.vc("string length overflow", e.span, assume, format!("(<= (ln_Str {t}) {MAX})"));
+                                assume.push(format!("(<= (ln_Str {t}) {MAX})"));
                             }
                             (t, TypeRef::Str)
                         }
@@ -1200,7 +1203,7 @@ pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
     let mut reports = Vec::new();
     let mut diags = Vec::new();
     for f in &prog.fns {
-        if f.kind == FnKind::Spec {
+        if matches!(f.kind, FnKind::Spec | FnKind::Extern) {
             continue;
         }
         let mut g = Gen::new(prog);

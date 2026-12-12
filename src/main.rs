@@ -554,7 +554,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     let tests = run_tests(&c.prog, o).unwrap_or_default();
     let mut entries = Vec::new();
     let mut ok = true;
-    for f in c.prog.fns.iter().filter(|f| f.kind != FnKind::Spec && !f.name.contains('.')) {
+    for f in c.prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) && !f.name.contains('.')) {
         let rep = out.reports.iter().find(|r| r.name == f.name);
         let t = tests.iter().find(|v| v["fn"] == f.name.as_str());
         let proved = rep.map(|r| r.status == verify::Status::Proved).unwrap_or(false);
@@ -588,7 +588,8 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "solver": verify::z3_path(),
         "test_seed": o.seed,
         "test_iterations": o.n,
-        "trusted_base": ["kei compiler (this version)", "SMT solver", "C compiler", "kei runtime (arrays, println)"],
+        "trusted_base": ["kei compiler (this version)", "SMT solver", "C compiler", "kei runtime (arrays, strings, println)"],
+        "trusted_externs": c.prog.fns.iter().filter(|f| f.kind == FnKind::Extern).map(|f| &f.name).collect::<Vec<_>>(),
         "assumed": [],
         "functions": entries,
         "diagnostics": out.diags,

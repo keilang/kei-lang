@@ -1,0 +1,58 @@
+// wc: count lines, words and bytes of a file (std/os: args, files, exit codes).
+// Run with: kei build examples/wc -o wc && ./wc README.md
+import "std/os"
+
+struct Counts { lines: Int, words: Int, bytes: Int }
+
+fn is_space(c: Int) -> Bool {
+    return c == ' ' || c == '\n' || c == '\t' || c == '\r'
+}
+
+fn count(s: Str) -> Counts
+    ensures 0 <= result.lines && result.lines <= len(s)
+    ensures 0 <= result.words && result.words <= len(s)
+    ensures result.bytes == len(s)
+{
+    var lines = 0
+    var words = 0
+    var in_word = false
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        invariant 0 <= lines && lines <= i
+        invariant 0 <= words && words <= i
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c == '\n' {
+            lines = lines + 1
+        }
+        if is_space(c) {
+            in_word = false
+        } else if !in_word {
+            in_word = true
+            words = words + 1
+        }
+        i = i + 1
+    }
+    return Counts { lines: lines, words: words, bytes: len(s) }
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 {
+        os.eprint(io, "usage: wc FILE\n")
+        os.exit(io, 2)
+        return
+    }
+    match os.read_file(io, argv[0]) {
+        os.Content(text) => {
+            let c = count(text)
+            os.print(io, to_str(c.lines) + " " + to_str(c.words) + " " + to_str(c.bytes) + " " + argv[0] + "\n")
+        }
+        os.ReadError(msg) => {
+            os.eprint(io, "wc: " + argv[0] + ": " + msg + "\n")
+            os.exit(io, 1)
+        }
+    }
+}
