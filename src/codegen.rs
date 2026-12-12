@@ -49,7 +49,10 @@ pub struct Cg<'a> {
     unique_vars: Vec<String>,
 }
 
-const RUNTIME: &str = r#"#include <stdint.h>
+const RUNTIME: &str = r#"#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE /* accept4 */
+#endif
+#include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
