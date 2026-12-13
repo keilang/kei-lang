@@ -5,8 +5,8 @@
 ## [Unreleased]
 
 ### 追加
-- `std/tls`: 耐量子ハイブリッドの鍵交換 X25519MLKEM768。クライアントは X25519MLKEM768 と X25519 の両方の鍵共有を送り、サーバーは X25519MLKEM768 の鍵共有を優先し、なければ X25519 を使う（どちらの鍵共有もなければ HelloRetryRequest で求める）。使われた鍵交換を返す `key_exchange` を追加。Go の `crypto/tls`（1.24 と 1.27）との相互接続を、クライアント・サーバーの両方でテストで確認（ADR 0026）
-- `std/crypto`: ML-KEM-768（FIPS 203）の `mlkem768_keygen`・`mlkem768_generate`・`mlkem768_encaps`（不正な公開鍵は `None`）・`mlkem768_decaps`（改ざんされた暗号文には無関係な共有鍵を返す暗黙の拒否）と `sha3_256`。形式検証済みの libcrux の C を同梱し（`runtime/libcrux`、`tools/libcrux/amalgamate.py`）、使うプログラムにだけ組み込む。NIST の KAT 100 件と、往復・改ざん・不正な公開鍵に対する PBT で確認（ADR 0026）
+- `std/tls`: 耐量子ハイブリッドの鍵交換 X25519MLKEM768。クライアントは X25519MLKEM768 と X25519 の両方の鍵共有を送り、サーバーは X25519MLKEM768 を優先し、なければ X25519 を使う（どちらもなければ HelloRetryRequest で求める）。使われた鍵交換を返す `key_exchange` を追加し、Go の `crypto/tls`（1.24 と 1.27）との相互接続をクライアント・サーバーの両方で確認（ADR 0026）
+- `std/crypto`: ML-KEM-768（FIPS 203）の `mlkem768_keygen`・`mlkem768_generate`・`mlkem768_encaps`（不正な公開鍵は `None`）・`mlkem768_decaps`（改ざんされた暗号文には無関係な共有鍵を返す暗黙の拒否）と `sha3_256`。形式検証済み libcrux の C を同梱し（`runtime/libcrux`、`tools/libcrux/amalgamate.py`）、使うプログラムにだけ組み込む。NIST の KAT 100 件と、往復・改ざん・不正な公開鍵に対する PBT で確認（ADR 0026）
 - 反例の実行確認（ロードマップ X2）: `kei verify` が `K0301` の出た関数を実行時検査付きで動かし、反例の入口での引数（診断の `inputs`）を単独で実行してから PBT を行う。診断の `replay` に `reproduced`（反例そのもの、またはテストが見つけた入力で実際に失敗した）・`not_reproduced`（実行しても契約を破らない。不変条件の不足などで証明が足りないだけの可能性が高い）・`not_run` を記録し、1 行の説明を表示する。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test`・`kei cert`・`kei build --allow-tested` が最初に実行する。`--no-replay` で実行確認を省ける（ADR 0024）
 - `std/http`: サーバーの HTTPS 対応。`with_tls(cfg, identity)` を `serve` に渡すと、同じイベントループ・プリフォーク・上限・タイムアウトのまま TLS 1.3 で待ち受ける（ハンドシェイクも読み込みのタイムアウト内）。接続を閉じる前に close_notify を送り、平文の HTTP が送られてきた接続は応答せずに閉じる。`examples/webserver` は証明書と鍵のファイルを引数に渡すと HTTPS で動く。Go の `net/http` クライアントとの相互接続（keep-alive で 3 リクエスト）をテストで確認
 - `std/tls`: OS の乱数で新しいサーバー接続を作る `server_for` と、`session_ok` の実行時版 `is_valid`
