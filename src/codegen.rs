@@ -45,6 +45,8 @@ pub struct Cg<'a> {
     /// Nonzero while emitting code that cannot host statement temporaries
     /// (quantifier loops, single-expression helper functions)
     no_hoist: usize,
+    /// compiling a precondition: arithmetic that overflows `int64_t` makes it false
+    in_pre: bool,
     /// Array variables hoisted to unique (`rc == 1`) for an enclosing `while` loop
     unique_vars: Vec<String>,
     /// When true (executable builds with `main`), emit only functions reachable
@@ -102,6 +104,15 @@ static KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
 static inline int64_t kei_ck_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_mul(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
+static int kei_spec_ovf;
+static inline int64_t kei_sp_add(int64_t a, int64_t b) { int64_t r; if (__builtin_add_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
+static inline int64_t kei_sp_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
+static inline int64_t kei_sp_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
+static inline int64_t kei_wrap_u(int64_t x, int w) { return (int64_t)((uint64_t)x & ((UINT64_C(1) << w) - 1)); }
+static inline int64_t kei_wrap_i32(int64_t x) { return (int64_t)(((uint64_t)x + UINT64_C(0x80000000)) & UINT64_C(0xffffffff)) - INT64_C(0x80000000); }
+static inline int64_t kei_rotl(int64_t a, int64_t n, int w) { uint64_t x = (uint64_t)a; return (int64_t)(((x << n) | (x >> ((w - n) & (w - 1)))) & ((UINT64_C(1) << w) - 1)); }
+static inline int64_t kei_fx_arg(int64_t v, int64_t lo, int64_t hi, int line) { if (v < lo || v > hi) kei_fail("value out of range for its fixed-width type", line); return v; }
+static inline int64_t kei_fx_shamt(int64_t n, int w, int line) { if (n < 0 || n >= w) kei_fail("shift amount out of range", line); return n; }
 static inline int64_t kei_ck_neg(int64_t a, int line) { if (a == INT64_MIN) kei_fail("integer overflow", line); return -a; }
 static inline int64_t kei_ck_div(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a / b; }
 static inline int64_t kei_ck_mod(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a % b; }
@@ -1134,6 +1145,7 @@ impl<'a> Cg<'a> {
             temps: Vec::new(),
             owned_frames: Vec::new(),
             no_hoist: 0,
+            in_pre: false,
             unique_vars: Vec::new(),
             prune_dead: false,
         }
@@ -1366,6 +1378,9 @@ impl<'a> Cg<'a> {
                 }
                 let checked = !spec && self.mode == Mode::Checked;
                 let c = match op {
+                    BinOp::Add if spec && self.in_pre => format!("kei_sp_add({ta}, {tb})"),
+                    BinOp::Sub if spec && self.in_pre => format!("kei_sp_sub({ta}, {tb})"),
+                    BinOp::Mul if spec && self.in_pre => format!("kei_sp_mul({ta}, {tb})"),
                     BinOp::Add if checked => format!("kei_ck_add({ta}, {tb}, {line})"),
                     BinOp::Sub if checked => format!("kei_ck_sub({ta}, {tb}, {line})"),
                     BinOp::Mul if checked => format!("kei_ck_mul({ta}, {tb}, {line})"),
@@ -1535,8 +1550,58 @@ impl<'a> Cg<'a> {
         }
     }
 
+    /// Fixed-width integer builtins (ADR 0017). Values stay `int64_t`; the
+    /// operations compute in `uint64_t` and mask to the width, so nothing is
+    /// undefined behaviour. Checked mode also checks operands and shift amounts.
+    fn fixed_call(&mut self, op: &str, kind: &str, args: &[Expr], spec: bool, line: u32) -> (String, TypeRef) {
+        let (w, lo, hi): (u32, i64, i64) = match kind {
+            "Byte" => (8, 0, 255),
+            "U16" => (16, 0, 65535),
+            "U32" => (32, 0, 4294967295),
+            _ => (32, -2147483648, 2147483647),
+        };
+        let checked = !spec && self.mode == Mode::Checked;
+        let ty = TypeRef::Named(crate::names::c_ident(&format!("std/core.{kind}")));
+        let shift = matches!(op, "shl" | "shr" | "rotl" | "rotr");
+        let mut a: Vec<String> = Vec::new();
+        for (i, x) in args.iter().enumerate() {
+            let v = self.borrow(x, spec).0;
+            a.push(if !checked || op == "wrap" {
+                v
+            } else if shift && i == 1 {
+                format!("kei_fx_shamt({v}, {w}, {line})")
+            } else {
+                format!("kei_fx_arg({v}, {lo}, {hi}, {line})")
+            });
+        }
+        let x = a[0].clone();
+        let y = a.get(1).cloned().unwrap_or_default();
+        let wrap = |v: String| if kind == "I32" { format!("kei_wrap_i32({v})") } else { format!("kei_wrap_u({v}, {w})") };
+        let c = match op {
+            "wrap" => wrap(x),
+            "wrapping_add" => wrap(format!("(int64_t)((uint64_t){x} + (uint64_t){y})")),
+            "wrapping_sub" => wrap(format!("(int64_t)((uint64_t){x} - (uint64_t){y})")),
+            "wrapping_mul" => wrap(format!("(int64_t)((uint64_t){x} * (uint64_t){y})")),
+            "bit_and" => format!("({x} & {y})"),
+            "bit_or" => format!("({x} | {y})"),
+            "bit_xor" => format!("({x} ^ {y})"),
+            "bit_not" => format!("({x} ^ {hi})"),
+            "shl" => format!("kei_wrap_u((int64_t)((uint64_t){x} << {y}), {w})"),
+            "shr" => format!("({x} >> {y})"),
+            "rotl" => format!("kei_rotl({x}, {y}, {w})"),
+            _ => format!("kei_rotl({x}, ({w} - {y}) & {}, {w})", w - 1),
+        };
+        (c, ty)
+    }
+
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], spec: bool) -> (String, TypeRef) {
         let line = e.span.line;
+        // names are C identifiers here: `rotr<U32>` arrives as `rotr_x3c_U32_x3e_`
+        let decoded = name.strip_suffix("_x3e_").map(|r| format!("{}>", r.replacen("_x3c_", "<", 1)));
+        if let Some((op, kind)) = crate::verify::fixed_builtin(decoded.as_deref().unwrap_or(name)) {
+            let (op, kind) = (op.to_string(), kind.to_string());
+            return self.fixed_call(&op, &kind, args, spec, line);
+        }
         match name {
             // only compiled in checked-mode postconditions
             "old" => {
@@ -2324,13 +2389,21 @@ impl<'a> Cg<'a> {
                 }
             }
             self.no_hoist += 1;
+            self.in_pre = true;
             for r in &f.requires {
                 conds.push(self.expr(r, true).0);
             }
+            self.in_pre = false;
             self.no_hoist -= 1;
             self.vars.pop();
             let body = if conds.is_empty() { "true".to_string() } else { conds.join(" && ") };
-            let s = format!("static bool k_{}__pre({}) {{ return {body}; }}\n", f.name, self.pre_params_c(f));
+            // a precondition is mathematical: when its arithmetic leaves
+            // `int64_t` (`at + 64 <= len(xs)` with a huge `at`), it does not hold
+            let s = format!(
+                "static bool k_{}__pre({}) {{ kei_spec_ovf = 0; bool ok = {body}; return ok && !kei_spec_ovf; }}\n",
+                f.name,
+                self.pre_params_c(f)
+            );
             self.out.push_str(&s);
             let s = format!("static {ret} k_{}__body({params}) {{\n", f.name);
             self.out.push_str(&s);
@@ -2553,6 +2626,33 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
             );
             continue;
         }
+        // arrays of this refinement: elements from its generator; shrinking
+        // only drops elements, so every element keeps satisfying the type
+        if scalar_alias(prog, n) {
+            let _ = write!(
+                o,
+                "static {ct} kg_{bid}_{n}(void);\n\
+                 static kei_arr *kg_arr_{bid}_arr_{n}(void) {{ uint64_t c = kr_next() % 10; int64_t len = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24)); \
+                 kei_arr *a = kei_arr_alloc(len, sizeof({ct}), 0); for (int64_t i = 0; i < len; i++) (({ct} *)a->data)[i] = kg_{bid}_{n}(); return a; }}\n\
+                 static void kp_arr_{bid}_arr_{n}(kei_arr *a) {{ kp_arr_{bid}_(a); }}\n\
+                 static int ks_arr_{bid}_arr_{n}(kei_arr *a, int k, kei_arr **out) {{ return k < a->len ? ks_arr_{bid}_(a, k, out) : 0; }}\n"
+            );
+        }
+        // fixed-width integers (ADR 0017): the whole range, edges included
+        let fixed = [("Byte", 0i64, 255i64), ("U16", 0, 65535), ("U32", 0, 4294967295), ("I32", -2147483648, 2147483647)]
+            .into_iter()
+            .find(|(k, _, _)| *n == crate::names::c_ident(&format!("std/core.{k}")));
+        if let Some((_, lo, hi)) = fixed {
+            let _ = write!(
+                o,
+                "static int64_t kg_{bid}_{n}(void) {{ static const int64_t e[] = {{ {lo}, {lo} + 1, {hi} - 1, {hi}, 0, 1 }}; uint64_t c = kr_next() % 4; \
+                 if (c == 0) return e[kr_next() % 6]; if (c == 1) {{ int64_t x = (int64_t)(kr_next() % 21) - 10; if (x >= {lo}) return x; }} \
+                 return {lo} + (int64_t)(kr_next() % (uint64_t)({hi} - {lo} + 1)); }}\n\
+                 static void kp_{bid}_{n}(int64_t v) {{ kp_{bid}_(v); }}\n\
+                 static int ks_{bid}_{n}(int64_t v, int k, int64_t *out) {{ return ks_{bid}_(v, k, out); }}\n"
+            );
+            continue;
+        }
         let _ = write!(
             o,
             "static {ct} kg_{bid}_{n}(void) {{ for (int i = 0; i < 1000; i++) {{ {ct} x = kg_{bid}_(); if (kt_{n}(x)) return x; }} return kg_{bid}_(); }}\n\
@@ -2662,8 +2762,20 @@ static int ks_{id}_(kei_arr *a, int k, kei_arr **out) {{
 fn alias_suffix(prog: &Program, t: &TypeRef) -> String {
     match t {
         TypeRef::Named(n) if prog.find_type(n).is_some() => n.clone(),
+        // an array of a refinement of a scalar: its elements come from the
+        // refinement's generator (see `harness_types`)
+        TypeRef::Array(e) => match &**e {
+            TypeRef::Named(n) if scalar_alias(prog, n) => format!("arr_{n}"),
+            _ => String::new(),
+        },
         _ => String::new(),
     }
+}
+
+fn scalar_alias(prog: &Program, n: &str) -> bool {
+    prog.find_type(n).is_some()
+        && !n.contains("__box")
+        && matches!(prog.base(&TypeRef::Named(n.to_string())), TypeRef::Int | TypeRef::Bool | TypeRef::Str)
 }
 
 /// Generate a test-harness `main` that runs property-based tests.

@@ -6,6 +6,7 @@
 
 ### 追加
 - `std/json`: JSON の値型 `Json`、厳格なパーサ（不正な UTF-8・重複キー・単独サロゲート・BOM・深すぎる入れ子を位置付きで拒否）と、必ず同じ値に解析し直せる出力を返す `encode`。数値はテキストのまま保持する。全関数を証明済みで、JSONTestSuite と PBT で受理・拒否と往復を確認（ADR 0016）
+- 固定幅整数 `Byte`・`U16`・`U32`・`I32`: `std/core` の篩型としてプレリュードに入り、import なしで使える。狭い型への格納は証明義務で、黙ったラップや切り捨ては起こらない。ラップの組み込み関数 `wrap_byte`・`wrap_u16`・`wrap_u32`・`wrap_i32`・`wrapping_add`・`wrapping_sub`・`wrapping_mul`、ビット演算 `bit_and`・`bit_or`・`bit_xor`・`bit_not`・`shl`・`shr`・`rotl`・`rotr`（符号なし型のみ、シフト量の範囲は証明義務）を追加。検証器はビットベクタで表す。`U32` で書いた SHA-256（`tests/fixed/sha256.kei`）を証明済み（ADR 0017）
 - `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）: ハッシュマップ `Map<V>`（`new`・`put`・`get`・`contains`・`remove`・`size`・`key_at`・`value_at`）と集合 `Set`（`new_set`・`set_add`・`set_has`・`set_remove`・`set_size`・`set_at`）。挿入順の密な配列と開番地法の索引で実装し、キーが互いに異なること・探索の正しさを含む不変条件 `ok(m)` と各操作の契約を証明済み。ベンチ `bench/maps.kei` を追加し、Go の `map` 版より速く動作する（ADR 0014）
 - 仕様の中の `==`/`!=` がすべての型（構造体・列挙型・配列・型パラメータの値）で使えるようになった。意味は構造的等価で、`compiler/mono` が型ごとに比較用の `spec fn` を生成する。配列を通って自分自身に戻る型の比較は K0226（ADR 0013）
 - 式としての `if c { a } else { b }`（`else` 必須）と、`Bool` に対する `match`（パターン `true`・`false`）。再帰 `spec fn` の場合分けにも使える（ADR 0015）
@@ -69,6 +70,8 @@
 - 設計判断の記録 `docs/adr/` を追加（0002: ネットワークの並行モデル、0003: 失敗は値で返し危険な入力は型で防ぐ、0006: TLS 1.3・AEAD のみ採用し耐量子ハイブリッド鍵交換を既定）
 
 ### 変更
+- 配列の添字アクセス（`xs[i]`）の型が、篩型を剥がさない要素の型になった（`[U32]` の要素は `U32`）
+- PBT: 篩型を要素に持つ配列（`[Nat]`・`[U32]`）の要素を、その篩型の生成器から作るようにした。事前条件の算術が `int64_t` をあふれた入力は、事前条件を満たさないものとして捨てる
 - 検証器で `Str` の `==` を「内容の代表値が等しい」と符号化し、再帰 `spec fn` に渡す文字列引数も代表値に変換するようにした。等しい文字列について仕様関数の結果が等しいことを導けるようになり、`==` が量化子を含まなくなった
 - 生成した再帰的な構造的等価関数に反射律を与え、再帰型の値について `ensures result == t` を証明できるようにした
 - 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま

@@ -1,0 +1,34 @@
+// Fixed-width integers: the builtins compute what the verifier says.
+fn facts(a: U32, b: Byte) {
+    let one: U32 = 1
+    assert rotr(one, 1) == 2147483648
+    assert rotl(wrap_u32(2147483648), 1) == 1
+    assert shl(one, 31) == 2147483648
+    assert shr(wrap_u32(2147483648), 31) == 1
+    assert bit_xor(a, a) == 0
+    assert bit_and(a, 255) <= 255
+    assert bit_or(b, 0) == b
+    assert bit_not(wrap_byte(0)) == 255
+    assert wrap_i32(2147483648) == -2147483648
+    assert wrapping_sub(wrap_u16(0), 1) == 65535
+    // arithmetic on fixed-width values is Int arithmetic: no silent wrap
+    let sum = a + a
+    assert sum <= 8589934590
+}
+
+fn mix(a: U32, b: U32) -> U32 {
+    let x = bit_xor(a, rotr(b, 7))
+    return wrapping_add(x, 1)
+}
+
+fn main(io: Io) {
+    let b: Byte = 200
+    println(io, wrap_byte(b + 100))
+    println(io, mix(1, 2))
+    println(io, shl(wrap_u32(-1), 4))
+    println(io, bit_not(wrap_u16(1)))
+    println(io, wrapping_mul(wrap_i32(2147483647), 2))
+    println(io, rotl(wrap_byte(129), 1))
+    let xs: [U32] = [1, 2, 4294967295]
+    println(io, wrapping_add(xs[2], xs[1]))
+}

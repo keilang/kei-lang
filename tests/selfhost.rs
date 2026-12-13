@@ -30,6 +30,7 @@ const POST_STAGE0: &[&str] = &[
     "std/strmap",
     "std/intmap",
     "tests/maps",
+    "tests/fixed",
     "std/encoding",
     "std/net",
     "std/http",

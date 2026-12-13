@@ -254,6 +254,21 @@ fn set_value<V>(inout m: Map<V>, e: Int, v: V)
     m.vals = vals
 }
 
+// Put key k with hash h at entry n: entries 0..n+1 then have their hashes.
+fn add_hashed(inout keys: [Str], inout hs: [Int], n: Int, k: Str, h: Int)
+    requires 0 <= n && n <= len(keys) && len(hs) == len(keys)
+    requires forall f in 0..n: hs[f] == hash_upto(keys[f], len(keys[f])) && 0 <= hs[f]
+    requires h == hash_upto(k, len(k)) && 0 <= h
+    ensures len(keys) == if n == len(old(keys)) { n + 1 } else { len(old(keys)) }
+    ensures len(hs) == len(keys)
+    ensures keys[n] == k && hs[n] == h
+    ensures forall f in 0..len(old(keys)): f != n ==> keys[f] == old(keys)[f]
+    ensures forall f in 0..n + 1: hs[f] == hash_upto(keys[f], len(keys[f])) && 0 <= hs[f]
+{
+    place(&keys, n, k)
+    place(&hs, n, h)
+}
+
 // Add k (not yet a key, with hash h) as entry n.
 fn insert_new<V>(inout m: Map<V>, k: Str, v: V, h: Int)
     requires ok(m) && !has(m, k) && h == hash_upto(k, len(k)) && 0 <= h
@@ -273,13 +288,12 @@ fn insert_new<V>(inout m: Map<V>, k: Str, v: V, h: Int)
     let n = m.n
     var keys = m.keys
     m.keys = []
-    place(&keys, n, k)
+    var hs = m.hs
+    m.hs = []
+    add_hashed(&keys, &hs, n, k, h)
     var vals = m.vals
     m.vals = []
     place(&vals, n, v)
-    var hs = m.hs
-    m.hs = []
-    place(&hs, n, h)
     var hms = m.hm
     m.hm = []
     place(&hms, n, hm)
@@ -328,38 +342,61 @@ fn rebuild<V>(inout m: Map<V>, c: Int)
     ensures forall f in 0..m.n: m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
 {
     let n = m.n
-    let ks = m.keys
-    let vs = m.vals
-    let hs = m.hs
-    var keys: [Str] = []
-    var vals: [V] = []
-    var hs2: [Int] = []
+    let keys = prefix(m.keys, n)
+    let vals = prefix(m.vals, n)
+    let hs = prefix(m.hs, n)
+    var slots = array(c, -1)
     var hm: [Int] = []
     var pos: [Int] = []
-    var slots = array(c, -1)
-    assert forall d in 0..n: 0 <= hs[d]
-    var e = 0
-    while e < n
-        invariant 0 <= e && e <= n && len(keys) == e && len(vals) == e && len(hs2) == e && len(hm) == e && len(pos) == e && c <= len(slots)
-        invariant forall d in 0..e: keys[d] == ks[d] && vals[d] == vs[d] && hs2[d] == hs[d] && hm[d] == home(hs[d], c)
-        invariant indexed(slots, hm, pos, e)
-        decreases n - e
-    {
-        let h = home_of(hs[e], c)
-        link(&slots, &hm, &pos, h)
-        keys = push(keys, ks[e])
-        vals = push(vals, vs[e])
-        hs2 = push(hs2, hs[e])
-        e = e + 1
-    }
+    index_all(hs, c, &slots, &hm, &pos)
     m.keys = keys
     m.vals = vals
-    m.hs = hs2
+    m.hs = hs
     m.hm = hm
     m.pos = pos
     m.slots = slots
     m.cap = c
     m.used = n
+}
+
+// The first n elements of xs.
+fn prefix<T>(xs: [T], n: Int) -> [T]
+    requires 0 <= n && n <= len(xs)
+    ensures len(result) == n
+    ensures forall d in 0..n: result[d] == xs[d]
+{
+    var out: [T] = []
+    var e = 0
+    while e < n
+        invariant 0 <= e && e <= n && len(out) == e
+        invariant forall d in 0..e: out[d] == xs[d]
+        decreases n - e
+    {
+        out = push(out, xs[e])
+        e = e + 1
+    }
+    return out
+}
+
+// An index of capacity c over entries with hashes hs, from an empty one.
+fn index_all(hs: [Int], c: Int, inout slots: [Int], inout hm: [Int], inout pos: [Int])
+    requires 1 <= c && len(slots) == c && len(hm) == 0 && len(pos) == 0
+    requires forall j in 0..c: slots[j] == -1
+    requires forall d in 0..len(hs): 0 <= hs[d]
+    ensures indexed(slots, hm, pos, len(hs)) && len(hm) == len(hs) && len(pos) == len(hs) && c <= len(slots)
+    ensures forall d in 0..len(hs): hm[d] == home(hs[d], c)
+{
+    var e = 0
+    while e < len(hs)
+        invariant 0 <= e && e <= len(hs) && len(hm) == e && len(pos) == e && c <= len(slots)
+        invariant forall d in 0..e: hm[d] == home(hs[d], c)
+        invariant indexed(slots, hm, pos, e)
+        decreases len(hs) - e
+    {
+        let h = home_of(hs[e], c)
+        link(&slots, &hm, &pos, h)
+        e = e + 1
+    }
 }
 
 // The index over entries 0..e as `rebuild` builds it: no slot is removed (-2).

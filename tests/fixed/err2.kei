@@ -1,0 +1,5 @@
+// Verification errors: a shift amount and a narrowing store must be proved.
+fn f(a: U32, n: Int) -> Byte {
+    let y = shl(a, n)
+    return bit_or(a, 1)
+}
