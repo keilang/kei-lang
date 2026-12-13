@@ -13,6 +13,8 @@ fn kei(args: &[&str]) -> std::process::Output {
 /// compared with the Rust parser, loader or code generator.
 const POST_STAGE0: &[&str] = &[
     "tests/generics",
+    "tests/closures",
+    "std/arrays",
     "tests/try",
     "tests/http",
     "tests/encoding",
@@ -450,6 +452,7 @@ fn keic_compiles_itself_to_a_fixed_point() {
         "tests/recursive/list.kei",
         "tests/exprs/ok.kei",
         "tests/maps/ints.kei",
+        "tests/closures/ok.kei",
     ] {
         let o = Command::new(p("keic2")).args(["-o", &p("prog"), f]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

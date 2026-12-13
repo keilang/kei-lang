@@ -256,3 +256,16 @@ fn x509_parses_and_checks_certificates() {
     }
     let _ = std::fs::remove_file(bin);
 }
+
+/// std/arrays: the first-order helpers are proved and tested; `map`,
+/// `filter`, `fold`, `any` and `all` are proved for each function passed to
+/// them (tests/closures, roadmap L6).
+#[test]
+fn arrays_are_proved_and_tested() {
+    let (code, out, err) = kei(&["cert", "std/arrays"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = json(&out);
+    for f in v["functions"].as_array().unwrap() {
+        assert!(f["level"] == "proved+tested" || f["level"] == "proved", "{f}");
+    }
+}

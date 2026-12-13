@@ -746,7 +746,9 @@ fn clone(inout p: parse.P, k: Int, ps: [Str], args: [Str], fuel: Int) -> Int
         j = j + 1
     }
     n.kids = kids
-    if n.kind == "tvar" {
+    if n.kind == "lambda" {
+        n.text = subst_caps(n.text, ps, args)
+    } else if n.kind == "tvar" {
         n.kind = "ty"
         n.text = subst(n.text, ps, args)
     } else if n.kind == "ty" || (names_instance(n.kind) && has_args(n.text)) || (n.kind == "array" && n.text != "") {
@@ -936,10 +938,13 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         u = u + 1
     }
     if len(gs) == 0 {
+        let d0 = defun(units)
+        units = d0.units
+        ds = cat_diags(ds, d0.diags)
         fill_empty_arrays(&units)
         gen_eqs(&units, &ds)
         box_recursive(&units)
-        return Mono { units: units, diags: ds, unused: array(0, "") }
+        return Mono { units: units, diags: ds, unused: d0.unused }
     }
     // instances used outside generic declarations
     var seen = array(0, "")
@@ -979,10 +984,35 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     drop_generics(&units)
+    let d = defun(units)
+    units = d.units
+    ds = cat_diags(ds, d.diags)
     fill_empty_arrays(&units)
     gen_eqs(&units, &ds)
     box_recursive(&units)
-    return Mono { units: units, diags: ds, unused: unused_fns(units0, gs, seen) }
+    var unused = unused_fns(units0, gs, seen)
+    var i = 0
+    while i < len(d.unused)
+        invariant 0 <= i && i <= len(d.unused)
+        decreases len(d.unused) - i
+    {
+        unused = push(unused, d.unused[i])
+        i = i + 1
+    }
+    return Mono { units: units, diags: ds, unused: unused }
+}
+
+fn cat_diags(a: [load.Diag], b: [load.Diag]) -> [load.Diag] {
+    var out = a
+    var i = 0
+    while i < len(b)
+        invariant 0 <= i && i <= len(b)
+        decreases len(b) - i
+    {
+        out = push(out, b[i])
+        i = i + 1
+    }
+    return out
 }
 
 // ---- recursive types (ADR 0010)

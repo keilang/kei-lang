@@ -93,6 +93,13 @@ struct Ck {
     fn_ret: Str,
     // the expression being checked is a whole statement's value, where `?` is allowed
     try_ok: Bool,
+    // the expression being checked is the argument for a parameter of
+    // function type, where a function literal or a function's name is allowed
+    fn_ok: Bool,
+    // function literals being checked, innermost last: the index of the
+    // first scope of each, and the variables it captures ("x:Int;y:[Str]")
+    lam_base: [Int],
+    lam_caps: [Str],
 }
 
 fn kid(n: parse.Node, i: Int) -> Int {
@@ -644,6 +651,101 @@ fn starts_with(s: Str, prefix: Str) -> Bool {
 }
 
 // Index of the first `ch` at or after `from`, or -1.
+// ---- function types (ADR 0028)
+//
+// `fn(A, B) -> R` is the type string "fn<A,B,R>": the parameter types and
+// then the result type, so that substitution of type parameters treats it
+// like any other type with arguments.
+
+fn is_fn_type(t: Str) -> Bool {
+    return mono.has_args(t) && mono.head(t) == "fn"
+}
+
+fn fn_params(t: Str) -> [Str] {
+    let xs = mono.targs(t)
+    var out = array(0, "")
+    var i = 0
+    while i < len(xs) - 1
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn fn_result(t: Str) -> Str {
+    let xs = mono.targs(t)
+    if len(xs) == 0 {
+        return ""
+    }
+    return xs[len(xs) - 1]
+}
+
+fn fn_type(ps: [Str], r: Str) -> Str {
+    if len(ps) == 0 {
+        return "fn<" + r + ">"
+    }
+    return "fn<" + mono.join(ps, ",") + "," + r + ">"
+}
+
+// A type as it is written: `fn(Int, Str) -> Bool` for a function type.
+fn show_type(t: Str) -> Str {
+    if !is_fn_type(t) {
+        return t
+    }
+    return "fn(" + mono.join(fn_params(t), ", ") + ") -> " + fn_result(t)
+}
+
+// The package part of a qualified name: "std/arrays" for "std/arrays.map",
+// "" for a name of the main package.
+fn package_of(name: Str) -> Str {
+    var i = len(name)
+    while i > 0
+        invariant 0 <= i && i <= len(name)
+        decreases i
+    {
+        i = i - 1
+        if name[i] == '.' {
+            return substr(name, 0, i)
+        }
+    }
+    return ""
+}
+
+// The global function that a name used as a value stands for in the
+// function being checked, or -1.
+fn fn_value(c: Ck, name: Str) -> Int
+    ensures -1 <= result && result < len(c.prog.fns)
+{
+    let fi = find_fn(c.prog, name)
+    if fi >= 0 {
+        return fi
+    }
+    let pkg = package_of(c.fname)
+    if pkg == "" || find(name, '.') >= 0 {
+        return -1
+    }
+    return find_fn(c.prog, pkg + "." + name)
+}
+
+fn find(s: Str, ch: Int) -> Int
+    ensures -1 <= result && result < len(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == ch {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
 fn find_from(s: Str, ch: Int, from: Int) -> Int
     requires 0 <= from
     ensures result == -1 || (from <= result && result < len(s))
@@ -1113,7 +1215,10 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
         }
         t = e
     }
-    if t == "Io" || t == "()" {
+    if is_fn_type(t) {
+        errh(&c, "K0227", k, "a function type can only be the type of a parameter, not of " + q(show_type(t0)),
+            "pass functions to functions as arguments; store data, not functions, in variables and fields")
+    } else if t == "Io" || t == "()" {
         err(&c, "K0202", k, q(t) + " cannot be stored in data")
     } else if is_named(t) {
         named_type(&c, t, k, fuel)
@@ -1679,6 +1784,8 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
             if !(f.kind == "function" || f.kind == "extern") {
                 err(&c, "K0209", p.node, "properties and spec functions must be pure and cannot take capabilities")
             }
+        } else if is_fn_type(p.ty) {
+            fn_param(&c, f, p)
         } else {
             check_value_type(&c, p.ty, p.node)
         }
@@ -1692,6 +1799,30 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
         i = i + 1
     }
     return scope
+}
+
+// A parameter of function type: only ordinary functions and spec fns take
+// one, its parts are value types, and its name is not a function's name.
+fn fn_param(inout c: Ck, f: FDecl, p: Param) {
+    if !(f.kind == "function" || f.kind == "spec") || p.byref || f.name == "main" {
+        errh(&c, "K0227", p.node, "only ordinary functions and spec fns can take a parameter of function type",
+            "properties, `extern` functions and `main` take data; an `inout` parameter cannot be a function")
+        return
+    }
+    let ps = fn_params(p.ty)
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i && i <= len(ps)
+        decreases len(ps) - i
+    {
+        check_value_type(&c, ps[i], p.node)
+        i = i + 1
+    }
+    check_value_type(&c, fn_result(p.ty), p.node)
+    if fn_value(c, p.name) >= 0 {
+        errh(&c, "K0205", p.node, "parameter " + q(p.name) + " has the name of a function",
+            "choose another name, so that `" + p.name + "(...)` cannot mean both")
+    }
 }
 
 fn check_signature(inout c: Ck, f: FDecl) {
@@ -2305,6 +2436,12 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
     let n = nd(c, k)
     let want = c.want
     c.want = ""
+    let fn_ok = c.fn_ok
+    c.fn_ok = false
+    if n.kind == "lambda" {
+        let t = expr_lambda(&c, k, n, fn_ok, md, f)
+        return t
+    }
     if n.kind == "int" {
         return "Int"
     }
@@ -2315,7 +2452,7 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return "Str"
     }
     if n.kind == "var" {
-        let t = expr_var(&c, k, n.text, want, md, f)
+        let t = expr_var(&c, k, n.text, want, fn_ok, md, f)
         return t
     }
     if n.kind == "neg" || n.kind == "not" {
@@ -2432,7 +2569,7 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     return xs[0]
 }
 
-fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, md: Int, g: Int) -> Str
+fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 12
 {
@@ -2455,7 +2592,20 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, md: Int, g: Int) -> Str
         if v.ty == "Io" && md != 0 {
             err(&c, "K0209", k, "capabilities cannot appear in specifications")
         }
+        if is_fn_type(v.ty) && !fn_ok {
+            errh(&c, "K0227", k, "the function " + q(name) + " can only be called or passed as an argument for a parameter of function type",
+                "write `" + name + "(...)`")
+        }
+        capture(&c, k, name, v.ty)
         return v.ty
+    }
+    if fn_ok {
+        let fi = fn_value(c, name)
+        if fi >= 0 {
+            let fd = c.prog.fns[fi]
+            let t = named_fn_value(&c, k, fd)
+            return t
+        }
     }
     if variant_enum(c.prog, name) >= 0 {
         // a constructor without fields, written without parentheses
@@ -2465,6 +2615,169 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, md: Int, g: Int) -> Str
     }
     err(&c, "K0201", k, "unknown variable " + q(name))
     return ""
+}
+
+// The index of the scope that binds n, or -1.
+fn scope_of(c: Ck, n: Str) -> Int
+    ensures -1 <= result && result < len(c.vars)
+{
+    var s = len(c.vars)
+    while s > 0
+        invariant 0 <= s && s <= len(c.vars)
+        decreases s
+    {
+        s = s - 1
+        if frame_has(c.vars[s], n) {
+            return s
+        }
+    }
+    return -1
+}
+
+// A variable used inside function literals: each literal whose scopes
+// begin after the variable's scope captures it (by value).
+fn capture(inout c: Ck, k: Int, name: Str, t: Str) {
+    if len(c.lam_base) == 0 {
+        return
+    }
+    let s = scope_of(c, name)
+    var caps = c.lam_caps
+    var j = 0
+    var used = false
+    while j < len(c.lam_base) && j < len(caps)
+        invariant 0 <= j
+        decreases len(c.lam_base) - j
+    {
+        if s < c.lam_base[j] {
+            used = true
+            let item = name + ":" + t
+            if !contains(split_caps(caps[j]), item) {
+                if caps[j] == "" {
+                    caps[j] = item
+                } else {
+                    caps[j] = caps[j] + ";" + item
+                }
+            }
+        }
+        j = j + 1
+    }
+    c.lam_caps = caps
+    if used && t == "Io" {
+        errh(&c, "K0209", k, "a function literal cannot use the capability " + q(name),
+            "function literals are pure; do the I/O in the enclosing function")
+    } else if used && is_fn_type(t) {
+        errh(&c, "K0227", k, "a function literal cannot use the function " + q(name),
+            "pass " + q(name) + " directly, or write a named function that takes it as a parameter")
+    }
+}
+
+// "x:Int;y:Str" -> ["x:Int", "y:Str"].
+fn split_caps(s: Str) -> [Str] {
+    var out = array(0, "")
+    if s == "" {
+        return out
+    }
+    var start = 0
+    var j = 0
+    while j < len(s)
+        invariant 0 <= start && start <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        if s[j] == ';' {
+            out = push(out, substr(s, start, j))
+            start = j + 1
+        }
+        j = j + 1
+    }
+    out = push(out, substr(s, start, len(s)))
+    return out
+}
+
+// A global function used as a value: its type, if it can be one.
+fn named_fn_value(inout c: Ck, k: Int, f: FDecl) -> Str {
+    let name = f.name
+    if f.kind != "function" || len(f.tps) > 0 || has_inout(f) || !is_pure(f) || name == "main" {
+        errh(&c, "K0227", k, q(name) + " cannot be passed as a function value",
+            "only ordinary, non-generic functions without `inout` or capability parameters can; wrap the call in a function literal")
+        return ""
+    }
+    var ps = array(0, "")
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if is_fn_type(f.params[i].ty) {
+            errh(&c, "K0227", k, q(name) + " takes a function and cannot itself be passed as a function value",
+                "wrap the call in a function literal")
+            return ""
+        }
+        ps = push(ps, f.params[i].ty)
+        i = i + 1
+    }
+    return fn_type(ps, f.ret)
+}
+
+// `fn(x: T, ...) -> R requires <expr> { return <expr> }`: allowed only as the
+// argument for a parameter of function type (fn_ok), and not in
+// specifications. The variables it captures are recorded for compiler/mono,
+// which turns it into a function of its own (ADR 0028).
+fn expr_lambda(inout c: Ck, k: Int, n: parse.Node, fn_ok: Bool, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if !fn_ok || md != 0 {
+        errh(&c, "K0227", k, "a function literal can only be passed as an argument for a parameter of function type",
+            "e.g. `arrays.map(xs, fn(x: Int) -> Int { return x * 2 })`; in a specification, call a spec fn instead")
+        return ""
+    }
+    let p = cur_p(c)
+    let pl = parse.node(p, kid(n, 0))
+    let base = len(c.vars)
+    c.lam_base = push(c.lam_base, base)
+    c.lam_caps = push(c.lam_caps, "")
+    push_frame(&c)
+    var ps = array(0, "")
+    var i = 0
+    while i < len(pl.kids)
+        invariant 0 <= i && i <= len(pl.kids)
+        decreases len(pl.kids) - i
+    {
+        let pk = pl.kids[i]
+        let pn = parse.node(p, pk)
+        let t = tstr(p, kid(pn, 0))
+        check_value_type(&c, t, pk)
+        declare(&c, pn.text, t, false, pk)
+        ps = push(ps, t)
+        i = i + 1
+    }
+    let ret = tstr(p, kid(n, 1))
+    check_value_type(&c, ret, kid(n, 1))
+    let reqs = parse.node(p, kid(n, 2))
+    i = 0
+    while i < len(reqs.kids)
+        invariant 0 <= i && i <= len(reqs.kids)
+        decreases len(reqs.kids) - i
+    {
+        bool_expr(&c, reqs.kids[i], 1, g)
+        i = i + 1
+    }
+    let e = expr_body(p, kid(n, 3))
+    c.want = ret
+    let t = expr(&c, e, 0, g)
+    if t != "" && ret != "" && !compatible(c, ret, t) {
+        err(&c, "K0202", e, "expected " + ret + ", found " + t)
+    }
+    pop_frame(&c)
+    var caps = ""
+    let last = len(c.lam_caps) - 1
+    if last >= 0 {
+        caps = c.lam_caps[last]
+    }
+    c.lam_base = take_ints(c.lam_base, len(c.lam_base) - 1)
+    c.lam_caps = take_strs(c.lam_caps, len(c.lam_caps) - 1)
+    record(&c, k, caps)
+    return fn_type(ps, ret)
 }
 
 fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
@@ -2846,7 +3159,9 @@ fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str,
     {
         let pt = ptys[i]
         if mono.mentions_any(pt, unbound(tps, binds)) {
+            c.fn_ok = is_fn_type(pt)
             let t = probe(&c, args[i], md, g)
+            c.fn_ok = false
             unify(pt, t, tps, &binds, small(len(pt)) + 1)
         }
         i = i + 1
@@ -2956,6 +3271,24 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     c.inout_ok = false
     let want = c.want
     c.want = ""
+    let lv = lookup(c, name)
+    if lv.found && is_fn_type(lv.ty) {
+        capture(&c, k, name, lv.ty)
+        let t = call_value(&c, k, name, lv.ty, args, 0, md, g)
+        return t
+    }
+    if name == "pre" && len(args) > 0 {
+        let a0 = nd(c, args[0])
+        let fv = lookup(c, a0.text)
+        if a0.kind == "var" && fv.found && is_fn_type(fv.ty) {
+            if md == 0 {
+                errh(&c, "K0208", k, "`pre` can only be used in specifications",
+                    "`pre(f, x)` is the precondition of the function value `f` for the argument `x`")
+            }
+            let t = call_value(&c, k, a0.text, fv.ty, args, 1, md, g)
+            return "Bool"
+        }
+    }
     if name == "old" {
         let t = call_old(&c, k, args)
         return t
@@ -3012,6 +3345,36 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     }
     call_fn(&c, k, f, args, md, ok_inout, g)
     return f.ret
+}
+
+// A call of a function value f of type t, or `pre(f, ...)` (skip = 1: the
+// arguments after the first are f's).
+fn call_value(inout c: Ck, k: Int, name: Str, t: Str, args: [Int], skip: Int, md: Int, g: Int) -> Str
+    requires g >= 0 && 0 <= skip && skip <= 1
+    decreases g * 8 + 10
+{
+    let ps = fn_params(t)
+    if len(args) - skip != len(ps) {
+        err(&c, "K0204", k, q(name) + " expects " + to_str(len(ps)) + " arguments, got " + to_str(len(args) - skip))
+    }
+    var i = 0
+    while i < len(ps) && i + skip < len(args)
+        invariant 0 <= i
+        decreases len(ps) - i
+    {
+        let a = args[i + skip]
+        if nd(c, a).kind == "inout" {
+            err(&c, "K0217", a, "a function value takes no `inout` arguments")
+        } else {
+            c.want = ps[i]
+            let at = expr(&c, a, md, g)
+            if at != "" && !compatible(c, ps[i], at) {
+                err(&c, "K0202", a, "argument " + to_str(i + 1) + " of " + q(name) + ": expected " + ps[i] + ", found " + at)
+            }
+        }
+        i = i + 1
+    }
+    return fn_result(t)
 }
 
 fn call_old(inout c: Ck, k: Int, args: [Int]) -> Str {
@@ -3367,9 +3730,11 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
         errh(&c, "K0217", a, "parameter " + q(p.name) + " of " + q(f.name) + " is `inout`", "pass a mutable variable as `&name`")
     }
     c.want = p.ty
+    c.fn_ok = is_fn_type(p.ty)
     let t = expr(&c, a, md, g)
+    c.fn_ok = false
     if t != "" && !compatible(c, p.ty, t) {
-        err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + p.ty + ", found " + t)
+        err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
     }
 }
 
@@ -3397,7 +3762,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0, io_fn: false,
         tvars: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
-        fn_ret: "", try_ok: false }
+        fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, "") }
     check_type_names(&c)
     check_generics(&c)
     check_aliases(&c)

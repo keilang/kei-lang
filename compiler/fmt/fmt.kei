@@ -450,7 +450,8 @@ fn space_before(ts: [RTok], cs: [Int], k: Int) -> Bool
     }
     if sym(b, "(") || sym(b, "[") {
         if a.kind == 0 {
-            return lex.is_keyword(a.text)
+            // `fn(Int) -> Int` and `fn(x: Int) -> Int { ... }` (ADR 0028)
+            return lex.is_keyword(a.text) && !(a.text == "fn" && sym(b, "("))
         }
         if a.kind == 3 || sym(a, ")") || sym(a, "]") || sym(a, "?") || cs[k - 1] == 2 {
             return false

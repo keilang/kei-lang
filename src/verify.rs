@@ -786,6 +786,8 @@ struct Gen<'a> {
     wf_body: bool,
     /// `define-funs-rec` for recursive types and specs (empty if none)
     rec_defs: String,
+    /// pure functions applied as SMT functions (`|fa_NAME|`): name -> declaration
+    fapps: std::collections::BTreeMap<String, String>,
 }
 
 impl<'a> Gen<'a> {
@@ -808,7 +810,18 @@ impl<'a> Gen<'a> {
             unfold: false,
             wf_body: false,
             rec_defs: String::new(),
+            fapps: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// Declare the pure functions applied so far, ahead of the recursive
+    /// definitions that may use them.
+    fn declare_fapps(&mut self) {
+        if self.fapps.is_empty() {
+            return;
+        }
+        let decls: String = self.fapps.values().cloned().collect();
+        self.rec_defs = format!("{decls}{}", self.rec_defs);
     }
 
     /// Definitions for recursive types and `spec fn`s (roadmap L3): `wf_T`
@@ -1742,8 +1755,41 @@ impl<'a> Gen<'a> {
                 self.pending.push((x.clone(), c));
             }
         }
+        // A function without `Io` and `inout` parameters is deterministic, so
+        // every call with the same arguments has the same result: it is the
+        // application of one SMT function. This lets a specification (even
+        // under a quantifier) speak about the result of an executed call,
+        // e.g. `out[j] == f(xs[j])` where `f` calls an ordinary function.
+        //
+        // Only specification calls use it: an executed call to an ordinary
+        // function from a specification arises where an expression
+        // function's definition is unfolded (a function literal's body).
+        let pure_app = spec
+            && f.kind == FnKind::Function
+            && f.ret != TypeRef::Unit
+            && !f.params.is_empty()
+            && f.params.iter().all(|p| p.ty != TypeRef::Io && !p.inout && !matches!(p.ty, TypeRef::Unit));
+        let app = if pure_app {
+            let fa = format!("|fa_{name}|");
+            let sorts: Vec<String> = f.params.iter().map(|p| self.ctx.sort(&p.ty)).collect();
+            let decl = format!("(declare-fun {fa} ({}) {})\n", sorts.join(" "), self.ctx.sort(&f.ret));
+            self.fapps.entry(fa.clone()).or_insert(decl);
+            let args: Vec<String> = f
+                .params
+                .iter()
+                .zip(&targs)
+                .map(|(p, (x, _))| if self.ctx.base(&p.ty) == TypeRef::Str { format!("(str_canon {x})") } else { x.clone() })
+                .collect();
+            Some(format!("({fa} {})", args.join(" ")))
+        } else {
+            None
+        };
         let (r, r_id) = if f.ret == TypeRef::Unit {
             ("0".to_string(), None)
+        } else if let (true, Some(app)) = (spec, &app) {
+            self.push_type_facts(assume, &f.ret, app);
+            cenv.insert("result".into(), (app.clone(), f.ret.clone()));
+            (app.clone(), None)
         } else {
             let (r, rid) = self.fresh_const_with_id(&format!("{name}_result"), &f.ret);
             self.push_type_facts(assume, &f.ret, &r);
@@ -3086,6 +3132,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
             g.check_ensures(f, &end, None, f.span);
         }
     }
+    g.declare_fapps();
     let kind = if f.kind == FnKind::Property { "property" } else { "function" };
     if g.vcs.is_empty() {
         return Ok((FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations: 0, proved: 0 }, Vec::new()));
@@ -3584,6 +3631,7 @@ pub fn smt_seeds(prog: &Program, f: &FnDecl, targets: &[Vec<i64>]) -> Vec<Vec<i6
     script.push_str(PRELUDE);
     script.push_str(STR_PRELUDE);
     g.prepare_rec();
+    g.declare_fapps();
     script.push_str(&g.rec_defs);
     for (_, n, so, _) in &g.decls {
         let _ = writeln!(script, "(declare-const {n} {so})");

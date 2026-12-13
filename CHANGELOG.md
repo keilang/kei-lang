@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 関数値とラムダ（ロードマップ L6）: 関数型 `fn(A) -> R` の引数に、名前付きの関数かラムダ `fn(x: Int) -> Int requires ... { return 式 }` を渡せる。外側の変数は値としてコピーして捕捉する。仕様の中の `pre(f, x)` で `f` の `requires` を表す。コンパイラは渡された関数ごとに関数を複製し、ラムダをトップレベルの関数に持ち上げるため、実行時に関数ポインタはなく、インスタンスごとに証明と PBT を行う。束縛・戻り値などへの関数値の使用（K0227）と関数値を経由した再帰（K0228）は診断する。`std/arrays` に `map`・`filter`・`fold`・`any`・`all` を追加。検証器は仕様の中の純粋な関数呼び出しを未解釈関数として表し、その `ensures` を事実として使う（ADR 0028）
 - 診断の改善と `kei fix`（ロードマップ D2）: 診断に該当するソース行と下線を表示し、確実に直せる誤りには修正案を付ける（JSON の `fix`: 説明と、範囲をテキストで置き換える編集の列）。対象は他の言語の書き方（`;`・`let mut`・`+=`・`++`・`.len()`・条件式の `=`・`func`/`def`・`and`/`or`/`not`・`String` などの型名）、変数・関数・型の綴りの誤り（最も近い候補が 2 つ以上なら付けない）、`let` で宣言した変数への代入、`Io` の渡し忘れ、`decreases` の付け忘れ、未使用の `import`、`Str` と `Int` の連結、`return` の書き忘れ。`kei fix [path] [--dry-run] [--json]` は修正案を 1 つずつ適用して検査し直し、誤りが減らない修正は元に戻す。MCP ツール `kei_fix` を追加（ADR 0027）
 - `std/tls`: 耐量子ハイブリッドの鍵交換 X25519MLKEM768。クライアントは X25519MLKEM768 と X25519 の両方の鍵共有を送り、サーバーは X25519MLKEM768 を優先し、なければ X25519 を使う（どちらもなければ HelloRetryRequest で求める）。使われた鍵交換を返す `key_exchange` を追加し、Go の `crypto/tls`（1.24 と 1.27）との相互接続をクライアント・サーバーの両方で確認（ADR 0026）
 - `std/crypto`: ML-KEM-768（FIPS 203）の `mlkem768_keygen`・`mlkem768_generate`・`mlkem768_encaps`（不正な公開鍵は `None`）・`mlkem768_decaps`（改ざんされた暗号文には無関係な共有鍵を返す暗黙の拒否）と `sha3_256`。形式検証済み libcrux の C を同梱し（`runtime/libcrux`、`tools/libcrux/amalgamate.py`）、使うプログラムにだけ組み込む。NIST の KAT 100 件と、往復・改ざん・不正な公開鍵に対する PBT で確認（ADR 0026）
@@ -99,6 +100,7 @@
 - 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
 
 ### 修正
+- 実行時検査付きのビルド（PBT ハーネスと `--no-verify`）で、契約の量化子ループが正しいプログラムを「array index out of bounds」で止めることがあった。zig cc 同梱の LLVM の誤最適化（IndVarSimplify）を避けるため、契約の中の配列読みをインライン展開しない `kei_at_spec` に分けた
 - 検証中に Z3 が異常終了すると（CI のランナーでまれに起きる）、これまでは「broken pipe」や「z3 exited unexpectedly」とだけ表示され、その関数が未証明として扱われていた。新しい Z3 プロセスで 1 回だけ証明し直すようにし、再試行でも異常終了した場合は Z3 の終了状態と標準エラーの先頭を添えて `K0303` を報告する
 - 配列経由の再帰型（`enum Json { Arr([Json]) }` など）で、配列リテラルや `match` で取り出した配列を関数に渡すと、検証器が型の条件を示せずに失敗していた
 - `kei build` で生成したバイナリがビルドしたマシンの CPU 向けになっており、別の CPU のマシンでは `Illegal instruction` で落ちることがあった。既定を x86-64-v2（他のアーキテクチャはベースライン）にし、キャッシュするフロントエンドも同じ水準でビルドするようにした（ADR 0012）

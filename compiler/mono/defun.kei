@@ -1,0 +1,1084 @@
+// Function values (ADR 0028). After generic instances are made, every
+// function with a parameter of function type (a "template") is copied for
+// each tuple of functions that callers pass to it, and the copies call
+// those functions directly. A function literal becomes a function of its
+// own (`lambda_LINE_COL`) whose first parameters are the variables it
+// captures; callers pass their values along with the other arguments. So
+// the verifier and the code generator only see first-order functions, and
+// a call `f(x)` in a contract expands to the literal's body.
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+struct Tpl {
+    name: Str,
+    unit: Int,
+    node: Int,
+}
+
+// A function parameter of a copy: calls of `name` go to `target`, with the
+// copy's parameters `caps` (the captured values) as the first arguments.
+struct Bind {
+    name: Str,
+    target: Str,
+    caps: [Str],
+}
+
+// A copy still to be made: template, name, and for each parameter of
+// function type the target and the captured values' types.
+struct Req {
+    tpl: Int,
+    inst: Str,
+    targets: [Str],
+    captys: [Str],
+}
+
+struct Df {
+    tpls: [Tpl],
+    keys: [Str],
+    insts: [Str],
+    work: [Req],
+    // every declared function name, to keep new names unique
+    names: [Str],
+    // lifted literals and named functions passed as values (unit, node, name)
+    vals: [Str],
+    val_u: [Int],
+    val_k: [Int],
+    pres: [Str],
+    diags: [load.Diag],
+}
+
+fn is_fn_type(t: Str) -> Bool {
+    return has_args(t) && head(t) == "fn"
+}
+
+fn kid_of(n: parse.Node, i: Int) -> Int {
+    if 0 <= i && i < len(n.kids) {
+        return n.kids[i]
+    }
+    return -1
+}
+
+// The type string of a type node (flattened by `flatten`).
+fn ty_text(p: parse.P, k: Int) -> Str {
+    let n = parse.node(p, k)
+    if n.kind == "tarr" {
+        return "[" + parse.node(p, kid_of(n, 0)).text + "]"
+    }
+    return n.text
+}
+
+// The parameter nodes of a function declaration.
+fn params_of(p: parse.P, f: Int) -> [Int] {
+    let fnode = parse.node(p, f)
+    return parse.node(p, kid_of(fnode, 0)).kids
+}
+
+fn is_template(p: parse.P, f: Int) -> Bool {
+    let n = parse.node(p, f)
+    if n.kind != "fn" {
+        return false
+    }
+    let ps = params_of(p, f)
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i && i <= len(ps)
+        decreases len(ps) - i
+    {
+        if is_fn_type(ty_text(p, kid_of(parse.node(p, ps[i]), 0))) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn templates(units: [load.Unit]) -> [Tpl] {
+    var out = array(0, Tpl { name: "", unit: 0, node: 0 })
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let k = p.decls[i]
+            if is_template(p, k) {
+                out = push(out, Tpl { name: parse.node(p, k).text, unit: u, node: k })
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+fn tpl_of(ts: [Tpl], name: Str) -> Int
+    ensures -1 <= result && result < len(ts)
+{
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i && i <= len(ts)
+        decreases len(ts) - i
+    {
+        if ts[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn all_names(units: [load.Unit]) -> [Str] {
+    var out = array(0, "")
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "fn" {
+                out = push(out, n.text)
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+// The package part of a qualified name ("" for the main package).
+fn package_of(name: Str) -> Str {
+    var i = len(name)
+    while i > 0
+        invariant 0 <= i && i <= len(name)
+        decreases i
+    {
+        i = i - 1
+        if name[i] == '.' {
+            return substr(name, 0, i)
+        }
+    }
+    return ""
+}
+
+// The name without its package.
+fn short_name(name: Str) -> Str {
+    let pkg = package_of(name)
+    if pkg == "" || len(pkg) >= len(name) {
+        return name
+    }
+    return substr(name, len(pkg) + 1, len(name))
+}
+
+// The package of a unit: that of its first declaration with a name.
+fn unit_package(p: parse.P) -> Str {
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i && i <= len(p.decls)
+        decreases len(p.decls) - i
+    {
+        let n = parse.node(p, p.decls[i])
+        if n.kind == "fn" || n.kind == "struct" || n.kind == "enum" || n.kind == "type" {
+            return package_of(n.text)
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn qualified(pkg: Str, name: Str) -> Str {
+    if pkg == "" {
+        return name
+    }
+    return pkg + "." + name
+}
+
+// A name not used yet: base, or base_2, base_3, ...
+fn fresh(inout st: Df, base: Str) -> Str {
+    var name = base
+    var i = 2
+    while index_of(st.names, name) >= 0 && i < 1000000
+        invariant i >= 2
+        decreases 1000000 - i
+    {
+        name = base + "_" + to_str(i)
+        i = i + 1
+    }
+    st.names = push(st.names, name)
+    return name
+}
+
+// "x:Int;y:[Str]" -> names and types.
+fn cap_names(s: Str) -> [Str] {
+    var out = array(0, "")
+    let xs = split_on(s, ';')
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        let c = colon(xs[i])
+        if c >= 0 {
+            out = push(out, substr(xs[i], 0, c))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn cap_types(s: Str) -> [Str] {
+    var out = array(0, "")
+    let xs = split_on(s, ';')
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        let c = colon(xs[i])
+        if c >= 0 {
+            out = push(out, substr(xs[i], c + 1, len(xs[i])))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn colon(s: Str) -> Int
+    ensures -1 <= result && result < len(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == ':' {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn split_on(s: Str, ch: Int) -> [Str] {
+    var out = array(0, "")
+    if s == "" {
+        return out
+    }
+    var start = 0
+    var j = 0
+    while j < len(s)
+        invariant 0 <= start && start <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        if s[j] == ch {
+            out = push(out, substr(s, start, j))
+            start = j + 1
+        }
+        j = j + 1
+    }
+    out = push(out, substr(s, start, len(s)))
+    return out
+}
+
+// The captures of a literal inside a generic declaration, with the type
+// parameters replaced.
+pub fn subst_caps(s: Str, ps: [Str], args: [Str]) -> Str {
+    let ns = cap_names(s)
+    let ts = cap_types(s)
+    var o = ""
+    var i = 0
+    while i < len(ns) && i < len(ts)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        if i > 0 {
+            o = o + ";"
+        }
+        o = o + ns[i] + ":" + subst(ts[i], ps, args)
+        i = i + 1
+    }
+    return o
+}
+
+fn bind_of(env: [Bind], name: Str) -> Int
+    ensures -1 <= result && result < len(env)
+{
+    var i = 0
+    while i < len(env)
+        invariant 0 <= i && i <= len(env)
+        decreases len(env) - i
+    {
+        if env[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The declaration of a function: (unit, node), or (-1, -1).
+fn decl_unit(units: [load.Unit], name: Str) -> Int {
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "fn" && n.text == name {
+                return u
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return -1
+}
+
+fn decl_node(p: parse.P, name: Str) -> Int {
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i && i <= len(p.decls)
+        decreases len(p.decls) - i
+    {
+        let n = parse.node(p, p.decls[i])
+        if n.kind == "fn" && n.text == name {
+            return p.decls[i]
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn var_nodes(inout nodes: [parse.Node], names: [Str], line: Int, col: Int) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i && i <= len(names)
+        decreases len(names) - i
+    {
+        let k = add_node(&nodes, mk("var", names[i], line, col, array(0, 0)))
+        out = push(out, k)
+        i = i + 1
+    }
+    return out
+}
+
+fn cat(a: [Int], b: [Int]) -> [Int] {
+    var out = a
+    var i = 0
+    while i < len(b)
+        invariant 0 <= i && i <= len(b)
+        decreases len(b) - i
+    {
+        out = push(out, b[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn note_val(inout st: Df, name: Str, u: Int, k: Int) {
+    if index_of(st.vals, name) < 0 {
+        st.vals = push(st.vals, name)
+        st.val_u = push(st.val_u, u)
+        st.val_k = push(st.val_k, k)
+    }
+}
+
+// Turn the literal at node lk of unit u into a function of its own.
+// A type node for a flattened type name: `[T]` is an array node around
+// `T` (array element types are never arrays), anything else one `ty` node.
+fn type_node(inout nodes: [parse.Node], t: Str, line: Int, col: Int) -> Int {
+    let n = len(t)
+    if n >= 2 && t[0] == 91 && t[n - 1] == 93 {
+        let e = add_node(&nodes, mk("ty", substr(t, 1, n - 1), line, col, array(0, 0)))
+        let a = add_node(&nodes, mk("tarr", "", line, col, [e]))
+        return a
+    }
+    let k = add_node(&nodes, mk("ty", t, line, col, array(0, 0)))
+    return k
+}
+
+fn lift(inout units: [load.Unit], u: Int, lk: Int, inout st: Df) -> Str
+    ensures len(units) == len(old(units))
+{
+    if u < 0 || u >= len(units) {
+        return ""
+    }
+    var x = units[u]
+    var nodes = x.p.nodes
+    x.p.nodes = array(0, parse.node(x.p, -1))
+    if lk < 0 || lk >= len(nodes) {
+        x.p.nodes = nodes
+        units[u] = x
+        return ""
+    }
+    let ln = nodes[lk]
+    let name = fresh(&st, qualified(unit_package(x.p), "lambda_" + to_str(ln.line) + "_" + to_str(ln.col)))
+    let ns = cap_names(ln.text)
+    let ts = cap_types(ln.text)
+    var ps = array(0, 0)
+    var i = 0
+    while i < len(ns) && i < len(ts)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        let tk = type_node(&nodes, ts[i], ln.line, ln.col)
+        let pk = add_node(&nodes, mk("param", ns[i], ln.line, ln.col, [tk]))
+        ps = push(ps, pk)
+        i = i + 1
+    }
+    var own = array(0, 0)
+    let pl0 = kid_of(ln, 0)
+    if 0 <= pl0 && pl0 < len(nodes) {
+        own = nodes[pl0].kids
+    }
+    let pl = add_node(&nodes, mk("params", "", ln.line, ln.col, cat(ps, own)))
+    let el = add_node(&nodes, mk("ensures", "", ln.line, ln.col, array(0, 0)))
+    var f = mk("fn", name, ln.line, ln.col, [pl, kid_of(ln, 1), kid_of(ln, 2), el, -1, kid_of(ln, 3)])
+    f.aux = "function"
+    let fk = add_node(&nodes, f)
+    x.p.nodes = nodes
+    x.p.decls = push(x.p.decls, fk)
+    units[u] = x
+    note_val(&st, name, u, fk)
+    return name
+}
+
+// The spec fn `pre_of_NAME` that holds the precondition of function `name`.
+fn pre_of(inout units: [load.Unit], name: Str, inout st: Df) -> Str
+    ensures len(units) == len(old(units))
+{
+    let pname = qualified(package_of(name), "pre_of_" + short_name(name))
+    if index_of(st.pres, pname) >= 0 {
+        return pname
+    }
+    let u = decl_unit(units, name)
+    if u < 0 || u >= len(units) {
+        return pname
+    }
+    st.pres = push(st.pres, pname)
+    var x = units[u]
+    let f = decl_node(x.p, name)
+    let fnode = parse.node(x.p, f)
+    let reqs = parse.node(x.p, kid_of(fnode, 2)).kids
+    var nodes = x.p.nodes
+    x.p.nodes = array(0, parse.node(x.p, -1))
+    var e = add_node(&nodes, mk("bool", "true", fnode.line, fnode.col, array(0, 0)))
+    var i = 0
+    while i < len(reqs)
+        invariant 0 <= i && i <= len(reqs)
+        decreases len(reqs) - i
+    {
+        if i == 0 {
+            e = reqs[i]
+        } else {
+            e = add_node(&nodes, mk("bin", "&&", fnode.line, fnode.col, [e, reqs[i]]))
+        }
+        i = i + 1
+    }
+    let r = add_node(&nodes, mk("return", "", fnode.line, fnode.col, [e]))
+    let body = add_node(&nodes, mk("block", "", fnode.line, fnode.col, [r]))
+    let ret = add_node(&nodes, mk("ty", "Bool", fnode.line, fnode.col, array(0, 0)))
+    let rl = add_node(&nodes, mk("requires", "", fnode.line, fnode.col, array(0, 0)))
+    let el = add_node(&nodes, mk("ensures", "", fnode.line, fnode.col, array(0, 0)))
+    var s = mk("fn", pname, fnode.line, fnode.col, [kid_of(fnode, 0), ret, rl, el, -1, body])
+    s.aux = "spec"
+    let sk = add_node(&nodes, s)
+    x.p.nodes = nodes
+    x.p.decls = push(x.p.decls, sk)
+    units[u] = x
+    return pname
+}
+
+// The function a name used as a value stands for, in a unit of package pkg.
+fn fn_named(st: Df, name: Str, pkg: Str) -> Str {
+    if index_of(st.names, name) >= 0 {
+        return name
+    }
+    let qn = qualified(pkg, name)
+    if index_of(st.names, qn) >= 0 {
+        return qn
+    }
+    return name
+}
+
+// New `var` nodes in unit u for the names.
+fn add_vars(inout units: [load.Unit], u: Int, names: [Str], line: Int, col: Int) -> [Int]
+    ensures len(units) == len(old(units))
+{
+    if u < 0 || u >= len(units) {
+        return array(0, 0)
+    }
+    var x = units[u]
+    var nodes = x.p.nodes
+    x.p.nodes = array(0, parse.node(x.p, -1))
+    let out = var_nodes(&nodes, names, line, col)
+    x.p.nodes = nodes
+    units[u] = x
+    return out
+}
+
+// Make node k of unit u a call of `text` with the arguments `kids`.
+fn set_call(inout units: [load.Unit], u: Int, k: Int, text: Str, kids: [Int])
+    ensures len(units) == len(old(units))
+{
+    if u < 0 || u >= len(units) {
+        return
+    }
+    var x = units[u]
+    var nodes = x.p.nodes
+    x.p.nodes = array(0, parse.node(x.p, -1))
+    if 0 <= k && k < len(nodes) {
+        var m = nodes[k]
+        m.text = text
+        m.kids = kids
+        nodes[k] = m
+    }
+    x.p.nodes = nodes
+    units[u] = x
+}
+
+fn tail_of(xs: [Int]) -> [Int] {
+    var out = array(0, 0)
+    var j = 1
+    while j < len(xs)
+        invariant 1 <= j
+        decreases len(xs) - j
+    {
+        out = push(out, xs[j])
+        j = j + 1
+    }
+    return out
+}
+
+// Rewrite the call at node k of unit u: a call of a bound function
+// parameter goes to its target, `pre(f, ...)` to the target's precondition,
+// and a call of a template to the copy for the functions passed.
+fn rewrite_call(inout units: [load.Unit], u: Int, k: Int, pkg: Str, env: [Bind], inout st: Df)
+    ensures len(units) == len(old(units))
+{
+    if u < 0 || u >= len(units) {
+        return
+    }
+    let n = parse.node(units[u].p, k)
+    if n.kind != "call" {
+        return
+    }
+    let bi = bind_of(env, n.text)
+    if bi >= 0 {
+        let b = env[bi]
+        let cv = add_vars(&units, u, b.caps, n.line, n.col)
+        set_call(&units, u, k, b.target, cat(cv, n.kids))
+        return
+    }
+    if n.text == "pre" && len(n.kids) > 0 {
+        let a0 = parse.node(units[u].p, n.kids[0])
+        let pb = bind_of(env, a0.text)
+        if a0.kind == "var" && pb >= 0 {
+            let b = env[pb]
+            let pn = pre_of(&units, b.target, &st)
+            let cv = add_vars(&units, u, b.caps, n.line, n.col)
+            set_call(&units, u, k, pn, cat(cv, tail_of(n.kids)))
+        }
+        return
+    }
+    let ti = tpl_of(st.tpls, n.text)
+    if ti < 0 {
+        return
+    }
+    rewrite_tpl_call(&units, u, k, n, ti, pkg, env, &st)
+}
+
+// The function passed for one parameter of function type: its target and
+// the captured values (names in the caller, and types).
+struct Passed {
+    target: Str,
+    caps: [Str],
+    tys: Str,
+}
+
+fn passed(inout units: [load.Unit], u: Int, a: Int, pkg: Str, env: [Bind], inout st: Df) -> Passed
+    ensures len(units) == len(old(units))
+{
+    if u < 0 || u >= len(units) {
+        return Passed { target: "", caps: array(0, ""), tys: "" }
+    }
+    let an = parse.node(units[u].p, a)
+    if an.kind == "lambda" {
+        let target = lift(&units, u, a, &st)
+        return Passed { target: target, caps: cap_names(an.text), tys: join(cap_types(an.text), ";") }
+    }
+    let ab = bind_of(env, an.text)
+    if ab >= 0 {
+        let target = env[ab].target
+        return Passed { target: target, caps: env[ab].caps, tys: forwarded_types(st, target) }
+    }
+    let target = fn_named(st, an.text, pkg)
+    let tu = decl_unit(units, target)
+    if 0 <= tu && tu < len(units) {
+        note_val(&st, target, tu, decl_node(units[tu].p, target))
+    }
+    return Passed { target: target, caps: array(0, ""), tys: "" }
+}
+
+fn rewrite_tpl_call(inout units: [load.Unit], u: Int, k: Int, n: parse.Node, ti: Int, pkg: Str, env: [Bind], inout st: Df)
+    ensures len(units) == len(old(units))
+{
+    if ti < 0 || ti >= len(st.tpls) {
+        return
+    }
+    let tpl = st.tpls[ti]
+    if tpl.unit < 0 || tpl.unit >= len(units) {
+        return
+    }
+    let tp = units[tpl.unit].p
+    let ps = params_of(tp, tpl.node)
+    var kept = array(0, 0)
+    var extra = array(0, 0)
+    var targets = array(0, "")
+    var shorts = array(0, "")
+    var captys = array(0, "")
+    let n0 = len(units)
+    var i = 0
+    while i < len(ps) && i < len(n.kids)
+        invariant 0 <= i && len(units) == n0
+        decreases len(ps) - i
+    {
+        let a = n.kids[i]
+        let pt = ty_text(tp, kid_of(parse.node(tp, ps[i]), 0))
+        if !is_fn_type(pt) {
+            kept = push(kept, a)
+        } else {
+            let pa = passed(&units, u, a, pkg, env, &st)
+            targets = push(targets, pa.target)
+            shorts = push(shorts, short_name(pa.target))
+            captys = push(captys, pa.tys)
+            let cv = add_vars(&units, u, pa.caps, n.line, n.col)
+            extra = cat(extra, cv)
+        }
+        i = i + 1
+    }
+    let key = tpl.name + "@" + join(targets, ",")
+    var inst = ""
+    let ki = index_of(st.keys, key)
+    if ki >= 0 && ki < len(st.insts) {
+        inst = st.insts[ki]
+    } else {
+        inst = fresh(&st, tpl.name + "@" + join(shorts, ","))
+        st.keys = push(st.keys, key)
+        st.insts = push(st.insts, inst)
+        st.work = push(st.work, Req { tpl: ti, inst: inst, targets: targets, captys: captys })
+    }
+    set_call(&units, u, k, inst, cat(kept, extra))
+}
+
+fn mono_join(xs: [Str], sep: Str) -> Str {
+    return join(xs, sep)
+}
+
+// The captured values' types of a lifted literal (from its declaration's
+// leading parameters named in `vals`), for a function passed on.
+fn forwarded_types(st: Df, target: Str) -> Str {
+    var i = 0
+    while i < len(st.work)
+        invariant 0 <= i && i <= len(st.work)
+        decreases len(st.work) - i
+    {
+        let r = st.work[i]
+        var j = 0
+        while j < len(r.targets) && j < len(r.captys)
+            invariant 0 <= j
+            decreases len(r.targets) - j
+        {
+            if r.targets[j] == target {
+                return r.captys[j]
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// The call nodes of the subtrees at roots.
+fn calls_under(p: parse.P, roots: [Int]) -> [Int] {
+    let marked = subtrees(p, roots)
+    var out = array(0, 0)
+    var k = 0
+    while k < len(p.nodes) && k < len(marked)
+        invariant 0 <= k
+        decreases len(p.nodes) - k
+    {
+        if marked[k] && p.nodes[k].kind == "call" {
+            out = push(out, k)
+        }
+        k = k + 1
+    }
+    return out
+}
+
+fn rewrite_all(inout units: [load.Unit], u: Int, roots: [Int], env: [Bind], inout st: Df)
+    ensures len(units) == len(old(units))
+{
+    if u < 0 || u >= len(units) {
+        return
+    }
+    let n0 = len(units)
+    let p = units[u].p
+    let pkg = unit_package(p)
+    let cs = calls_under(p, roots)
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i && i <= len(cs) && len(units) == n0
+        decreases len(cs) - i
+    {
+        rewrite_call(&units, u, cs[i], pkg, env, &st)
+        i = i + 1
+    }
+}
+
+// Make the copy that request r describes and rewrite the calls inside it.
+fn instantiate_req(inout units: [load.Unit], r: Req, inout st: Df)
+    ensures len(units) == len(old(units))
+{
+    if r.tpl < 0 || r.tpl >= len(st.tpls) {
+        return
+    }
+    let tpl = st.tpls[r.tpl]
+    let u = tpl.unit
+    if u < 0 || u >= len(units) {
+        return
+    }
+    var x = units[u]
+    var p = x.p
+    let fuel = small(len(p.nodes)) + 1
+    let root = clone(&p, tpl.node, array(0, ""), array(0, ""), fuel)
+    if root < 0 || root >= len(p.nodes) {
+        return
+    }
+    var fnode = p.nodes[root]
+    let pl0 = kid_of(fnode, 0)
+    var ps = array(0, 0)
+    if 0 <= pl0 && pl0 < len(p.nodes) {
+        ps = p.nodes[pl0].kids
+    }
+    var nodes = p.nodes
+    p.nodes = array(0, parse.node(x.p, -1))
+    var kept = array(0, 0)
+    var capps = array(0, 0)
+    var env = array(0, Bind { name: "", target: "", caps: array(0, "") })
+    var fi = 0
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i && i <= len(ps) && 0 <= fi && fi <= i
+        decreases len(ps) - i
+    {
+        let pk = ps[i]
+        if 0 <= pk && pk < len(nodes) {
+            let pn = nodes[pk]
+            let tk = kid_of(pn, 0)
+            var pt = ""
+            if 0 <= tk && tk < len(nodes) {
+                pt = nodes[tk].text
+            }
+            if is_fn_type(pt) {
+                var target = ""
+                var tys = array(0, "")
+                if 0 <= fi && fi < len(r.targets) && fi < len(r.captys) {
+                    target = r.targets[fi]
+                    tys = split_on(r.captys[fi], ';')
+                }
+                var cnames = array(0, "")
+                var j = 0
+                while j < len(tys)
+                    invariant 0 <= j && j <= len(tys)
+                    decreases len(tys) - j
+                {
+                    let cname = pn.text + "__c" + to_str(j)
+                    let ck = type_node(&nodes, tys[j], pn.line, pn.col)
+                    let cp = add_node(&nodes, mk("param", cname, pn.line, pn.col, [ck]))
+                    capps = push(capps, cp)
+                    cnames = push(cnames, cname)
+                    j = j + 1
+                }
+                env = push(env, Bind { name: pn.text, target: target, caps: cnames })
+                fi = fi + 1
+            } else {
+                kept = push(kept, pk)
+            }
+        }
+        i = i + 1
+    }
+    let pl = add_node(&nodes, mk("params", "", fnode.line, fnode.col, cat(kept, capps)))
+    var kids = fnode.kids
+    if len(kids) > 0 {
+        kids[0] = pl
+    }
+    fnode.kids = kids
+    fnode.text = r.inst
+    if 0 <= root && root < len(nodes) {
+        nodes[root] = fnode
+    }
+    p.nodes = nodes
+    p.decls = push(p.decls, root)
+    x.p = p
+    units[u] = x
+    rewrite_all(&units, u, [root], env, &st)
+}
+
+// Function names called in the subtree of each declaration, as edges
+// between declaration names.
+fn callees(p: parse.P, f: Int) -> [Str] {
+    let cs = calls_under(p, [f])
+    var out = array(0, "")
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i && i <= len(cs)
+        decreases len(cs) - i
+    {
+        let t = parse.node(p, cs[i]).text
+        if index_of(out, t) < 0 {
+            out = push(out, t)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+struct Edge {
+    from: Str,
+    to: [Str],
+}
+
+fn graph(units: [load.Unit]) -> [Edge] {
+    var out = array(0, Edge { from: "", to: array(0, "") })
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let k = p.decls[i]
+            let n = parse.node(p, k)
+            if n.kind == "fn" {
+                out = push(out, Edge { from: n.text, to: callees(p, k) })
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+fn edges_of(g: [Edge], name: Str) -> [Str] {
+    var i = 0
+    while i < len(g)
+        invariant 0 <= i && i <= len(g)
+        decreases len(g) - i
+    {
+        if g[i].from == name {
+            return g[i].to
+        }
+        i = i + 1
+    }
+    return array(0, "")
+}
+
+// Does `name` call itself through other functions?
+fn calls_itself(g: [Edge], name: Str) -> Bool {
+    var seen = array(0, "")
+    var stack = edges_of(g, name)
+    let bound = small(len(g)) + 1
+    var steps = 0
+    while len(stack) > 0 && steps < bound * bound
+        invariant 0 <= steps
+        decreases bound * bound - steps
+    {
+        steps = steps + 1
+        let t = stack[len(stack) - 1]
+        stack = pop_str(stack)
+        if t == name {
+            return true
+        }
+        if index_of(seen, t) < 0 {
+            seen = push(seen, t)
+            let more = edges_of(g, t)
+            var j = 0
+            while j < len(more)
+                invariant 0 <= j && j <= len(more)
+                decreases len(more) - j
+            {
+                stack = push(stack, more[j])
+                j = j + 1
+            }
+        }
+    }
+    return false
+}
+
+fn pop_str(xs: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(xs) - 1
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn drop_templates(inout units: [load.Unit]) {
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        var x = units[u]
+        var keep = array(0, 0)
+        var i = 0
+        while i < len(x.p.decls)
+            invariant 0 <= i && i <= len(x.p.decls)
+            decreases len(x.p.decls) - i
+        {
+            let k = x.p.decls[i]
+            if !is_template(x.p, k) {
+                keep = push(keep, k)
+            }
+            i = i + 1
+        }
+        x.p.decls = keep
+        units[u] = x
+        u = u + 1
+    }
+}
+
+pub struct Defun {
+    units: [load.Unit],
+    diags: [load.Diag],
+    // templates of the program's own packages that nothing calls
+    unused: [Str],
+}
+
+// Copy every template for the functions passed to it; lift the literals.
+pub fn defun(units0: [load.Unit]) -> Defun {
+    var units = units0
+    let tpls = templates(units)
+    var st = Df { tpls: tpls, keys: array(0, ""), insts: array(0, ""), work: array(0, Req { tpl: 0, inst: "", targets: array(0, ""), captys: array(0, "") }),
+        names: all_names(units), vals: array(0, ""), val_u: array(0, 0), val_k: array(0, 0), pres: array(0, ""),
+        diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }) }
+    if len(tpls) == 0 {
+        return Defun { units: units, diags: st.diags, unused: array(0, "") }
+    }
+    let nu = len(units)
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units) && len(units) == nu
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var roots = array(0, 0)
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            if !is_template(p, p.decls[i]) {
+                roots = push(roots, p.decls[i])
+            }
+            i = i + 1
+        }
+        rewrite_all(&units, u, roots, array(0, Bind { name: "", target: "", caps: array(0, "") }), &st)
+        u = u + 1
+    }
+    var qi = 0
+    while qi < len(st.work) && qi < max_instances()
+        invariant 0 <= qi
+        decreases max_instances() - qi
+    {
+        let r = st.work[qi]
+        instantiate_req(&units, r, &st)
+        qi = qi + 1
+    }
+    if qi < len(st.work) {
+        st.diags = push(st.diags, load.Diag { code: "K0220", file: "", line: 0, col: 0,
+            msg: "more than " + to_str(max_instances()) + " copies of functions that take functions", hint: "" })
+    }
+    // recursion through a function value has no `decreases` to check
+    let g = graph(units)
+    var i = 0
+    while i < len(st.vals) && i < len(st.val_u) && i < len(st.val_k)
+        invariant 0 <= i
+        decreases len(st.vals) - i
+    {
+        let vu = st.val_u[i]
+        if calls_itself(g, st.vals[i]) && 0 <= vu && vu < len(units) {
+            let n = parse.node(units[vu].p, st.val_k[i])
+            st.diags = push(st.diags, load.Diag { code: "K0228", file: units[vu].file, line: n.line, col: n.col,
+                msg: q(short_name(st.vals[i])) + " is passed as a function value and calls itself through it",
+                hint: "recursion through function values cannot be checked for termination; write the recursion in a named function with `decreases`" })
+        }
+        i = i + 1
+    }
+    // the program's own templates without a copy are never verified
+    var unused = array(0, "")
+    i = 0
+    while i < len(tpls)
+        invariant 0 <= i && i <= len(tpls)
+        decreases len(tpls) - i
+    {
+        let t = tpls[i]
+        var own = false
+        if 0 <= t.unit && t.unit < len(units0) {
+            let f = units0[t.unit].file
+            own = !(len(f) > 0 && f[0] == '<')
+        }
+        if own && !copied(st.keys, t.name) {
+            unused = push(unused, t.name)
+        }
+        i = i + 1
+    }
+    drop_templates(&units)
+    return Defun { units: units, diags: st.diags, unused: unused }
+}
+
+fn copied(keys: [Str], name: Str) -> Bool {
+    var i = 0
+    while i < len(keys)
+        invariant 0 <= i && i <= len(keys)
+        decreases len(keys) - i
+    {
+        let k = keys[i]
+        if len(k) > len(name) && substr(k, 0, len(name) + 1) == name + "@" {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn q(s: Str) -> Str {
+    return "`" + s + "`"
+}

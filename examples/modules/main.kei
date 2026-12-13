@@ -1,7 +1,6 @@
-// A module with a local package (`geom`) and two std packages.
+// A module with a local package (`geom`) and a std package.
 // Run with: kei run examples/modules
 import "example.com/shapes/geom"
-import "std/arrays"
 import m "std/math"
 
 fn main(io: Io) {
@@ -10,6 +9,5 @@ fn main(io: Io) {
     let d = geom.manhattan(p, q)
     println(io, d)
     println(io, m.max(d, 10))
-    let xs = arrays.fill(3, d)
-    println(io, arrays.contains(xs, 7))
+    println(io, m.gcd(d, 21) == 7)
 }

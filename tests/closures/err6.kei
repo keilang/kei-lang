@@ -1,0 +1,11 @@
+fn id<T>(x: T) -> T {
+    return x
+}
+fn apply(f: fn(Int) -> Int, x: Int) -> Int
+    requires pre(f, x)
+{
+    return f(x)
+}
+fn main() {
+    let y = apply(id, 1)
+}

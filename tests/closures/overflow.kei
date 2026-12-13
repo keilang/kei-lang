@@ -1,0 +1,12 @@
+// A literal is verified on its own: `x * k` can overflow for some captured
+// `k`. Callers must also establish the literal's `requires` for every
+// element (`pre(f, xs[i])` in the `requires` of `map`).
+import "std/arrays"
+
+fn main(io: Io) {
+    let k = 3
+    let a = arrays.map([1, 2], fn(x: Int) -> Int { return x * k })
+    let big = [1000, 2000]
+    let b = arrays.map(big, fn(x: Int) -> Int requires x < 1500 { return x + 1 })
+    println(io, a[0] + b[0])
+}

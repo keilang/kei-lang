@@ -124,6 +124,31 @@ let e: Option<Str> = None                // None だけでは T が決まらな�
 - コンパイラは使われている型引数ごとに宣言を複製し（単相化）、`Option<Int>`・`id<Int>` のような名前の通常の宣言として、インスタンスごとに証明・PBT・C 生成を行います（[ADR 0007](adr/0007-generics-by-monomorphization.md)）。一度も使われないジェネリック関数は検証されません（`kei verify` などが note で知らせます）。
 - 型パラメータを要素とする配列（`[T]`）を扱うジェネリック宣言に、配列型を型引数として渡すことはできません（直接の入れ子配列になるため、K0202）。
 
+### 関数値（クロージャ）
+
+関数型は `fn(A, B) -> R` と書きます。関数型の引数を持つ関数には、名前付きの関数かラムダを渡せます。
+
+```kei
+import "std/arrays"
+
+fn apply(f: fn(Int) -> Int, x: Int) -> Int
+    requires pre(f, x)          // f の requires が x で成り立つ
+    ensures result == f(x)
+{
+    return f(x)
+}
+
+let k = 3
+let ys = arrays.map(xs, fn(x: Int) -> Int requires -1000 < x && x < 1000 { return x * k })
+let odd = arrays.filter(xs, fn(x: Int) -> Bool { return x % 2 == 1 })
+```
+
+- ラムダは `fn(引数: 型, ...) -> 型 requires 条件 { return 式 }` の形です。引数と結果の型は省略できず、本体は 1 つの `return` に限ります。文を並べたいときは名前付きの関数を書いて渡します。
+- 外側の変数は値としてコピーされます（捕捉）。`Io` は捕捉できません（K0209）。ラムダは純粋です。
+- 関数値を書けるのは、関数型の引数に渡す実引数だけです。`let` への束縛、構造体のフィールド、戻り値、配列の要素にはできません（K0227）。関数型の引数は呼び出すか、別の関数へ渡すことだけができます。渡せる名前付き関数は、ジェネリックでなく、`Io` も `inout` も取らないものです。
+- 仕様の中では `pre(f, x)` で `f` の `requires` を表せます（`requires` のない関数では `true`、コードの中では使えません、K0208）。
+- コンパイラは渡された関数ごとに関数を複製し（`apply@double` のような名前）、ラムダはトップレベルの関数に持ち上げて、インスタンスごとに証明・PBT・C 生成を行います。関数値を経由した再帰は書けません（K0228）（[ADR 0028](adr/0028-function-values-by-defunctionalization.md)）。
+
 ### Option と Result、`?`
 
 `Option<T>`（`Some(T)` / `None`）と `Result<T, E>`（`Ok(T)` / `Err(E)`）は `std/core` の型で、import なしで使えます。
@@ -294,7 +319,7 @@ while cond
 |---|---|
 | `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
-| `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill` |
+| `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill`、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
 | `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
@@ -339,7 +364,7 @@ while cond
 | 範囲 | 種類 |
 |---|---|
 | `K01xx` | 字句・構文 |
-| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` `Io` のない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用） |
+| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` `Io` のない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰） |
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし、`K0304` 矛盾した `requires`、`K0305` 自明な `ensures`、`K0306` 生き残った変異体） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |
