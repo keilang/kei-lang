@@ -2,10 +2,12 @@
 // signatures for TLS 1.3 and for applications.
 //
 // The primitives are HACL* code (formally verified C from Project Everest,
-// bundled in runtime/hacl): SHA-2, ChaCha20-Poly1305, X25519 and Ed25519.
-// HMAC and HKDF are written in Kei on top of the hashes. Only modern
-// algorithms are offered (ADR 0006); there is no MD5, SHA-1, RC4, CBC or
-// RSA here, and none will be added.
+// bundled in runtime/hacl): SHA-2, ChaCha20-Poly1305, X25519 and Ed25519,
+// plus ECDSA P-256 and RSA for certificate verification. HMAC, HKDF and
+// PKCS#1 v1.5 padding are written in Kei. Only modern algorithms are offered
+// (ADR 0006): there is no MD5, SHA-1, RC4 or CBC here, and none will be
+// added. P-256 and RSA verify signatures in certificate chains only
+// (ADR 0019); there is no RSA encryption and no RSA or P-256 signing.
 //
 // Byte strings are `Str`. Lengths are part of every contract, so a key or
 // nonce of the wrong size is a proof failure at the call site, not a
@@ -38,6 +40,10 @@ extern fn crypto_equal(a: Str, b: Str) -> Bool
     ensures result ==> len(a) == len(b)
 extern fn crypto_random(io: Io, n: Int) -> Str
     ensures len(result) == 0 || len(result) == n
+extern fn crypto_p256_verify(h: Int, public: Str, msg: Str, sig: Str) -> Bool
+extern fn crypto_rsa_pss_verify(h: Int, n: Str, e: Str, salt: Int, sig: Str, msg: Str) -> Bool
+extern fn crypto_rsa_public(n: Str, e: Str, sig: Str) -> Str
+    ensures len(result) == 0 || len(result) == len(n)
 
 // ---- hashes
 
@@ -217,6 +223,110 @@ pub fn ed25519_sign(secret: Str, msg: Str) -> Str
 // are simply invalid.
 pub fn ed25519_verify(public: Str, msg: Str, sig: Str) -> Bool {
     return crypto_ed25519_verify(public, msg, sig)
+}
+
+// ---- certificate signatures (ADR 0019)
+//
+// ECDSA P-256 and RSA are here because most certificates on the web are
+// signed with them. `std/tls` uses them for certificate chains only and
+// rejects them as handshake signatures. Keys and signatures come straight
+// from certificates; anything malformed is simply an invalid signature.
+
+// The index of `h` that the runtime functions take.
+fn hash_id(h: Hash) -> Int
+    ensures 0 <= result && result <= 2
+{
+    return if h is Sha256 { 0 } else if h is Sha384 { 1 } else { 2 }
+}
+
+// Whether ECDSA signature `sig` (r||s, 64 bytes) of `msg` is valid under the
+// P-256 key `public` in uncompressed form (0x04||x||y, 65 bytes, as in a
+// certificate). The key is checked to be on the curve.
+pub fn p256_verify(h: Hash, public: Str, msg: Str, sig: Str) -> Bool {
+    if len(public) != 65 || len(sig) != 64 {
+        return false
+    }
+    if public[0] != 4 {
+        return false
+    }
+    return crypto_p256_verify(hash_id(h), substr(public, 1, 65), msg, sig)
+}
+
+// Whether `n` and `e` (big-endian, no leading zero byte) make an RSA key we
+// accept: a modulus of 2048 to 8192 bits and an odd exponent from 3 to
+// 2^31 - 1.
+pub fn rsa_key_ok(n: Str, e: Str) -> Bool
+    ensures result ==> 256 <= len(n) && len(n) <= 1024 && 1 <= len(e) && len(e) <= 4
+{
+    if len(n) < 256 || len(n) > 1024 || len(e) < 1 || len(e) > 4 {
+        return false
+    }
+    let one: Byte = 1
+    if n[0] == 0 || e[0] == 0 || bit_and(n[len(n) - 1], one) == 0 {
+        return false
+    }
+    if len(n) == 256 && n[0] < 128 {
+        return false
+    }
+    if len(e) == 4 && e[0] >= 128 {
+        return false
+    }
+    if len(e) == 1 && e[0] < 3 {
+        return false
+    }
+    return bit_and(e[len(e) - 1], one) == 1
+}
+
+// The DER DigestInfo header that PKCS#1 v1.5 puts before a digest.
+fn digest_info(h: Hash) -> Str
+    ensures len(result) == 19
+{
+    let a = hash_id(h) + 1
+    let alg = from_byte(6) + from_byte(9) + from_byte(96) + from_byte(134) + from_byte(72) + from_byte(1) + from_byte(101) + from_byte(3) + from_byte(4) + from_byte(2) + from_byte(a)
+    return from_byte(48) + from_byte(33 + 16 * a) + from_byte(48) + from_byte(13) + alg + from_byte(5) + from_byte(0) + from_byte(4) + from_byte(16 + 16 * a)
+}
+
+// The EMSA-PKCS1-v1_5 encoding of `digest` in `k` bytes:
+// 00 01 FF..FF 00 DigestInfo digest (RFC 8017 9.2).
+fn emsa_pkcs1(h: Hash, digest: Str, k: Int) -> Str
+    requires len(digest) == size(h) && 256 <= k && k <= 1024
+    ensures len(result) == k
+{
+    let ps = k - 3 - 19 - size(h)
+    var o = from_byte(0) + from_byte(1)
+    var i = 0
+    while i < ps
+        invariant 0 <= i && i <= ps && len(o) == 2 + i
+        decreases ps - i
+    {
+        o = o + from_byte(255)
+        i = i + 1
+    }
+    return o + from_byte(0) + digest_info(h) + digest
+}
+
+// Whether `sig` is a valid RSASSA-PKCS1-v1_5 signature of `msg` under the
+// key (`n`, `e`). The padding is rebuilt and compared whole, so there is no
+// lenient parsing to exploit.
+pub fn rsa_pkcs1_verify(h: Hash, n: Str, e: Str, msg: Str, sig: Str) -> Bool {
+    if !rsa_key_ok(n, e) || len(sig) != len(n) {
+        return false
+    }
+    let em = crypto_rsa_public(n, e, sig)
+    if len(em) != len(n) {
+        return false
+    }
+    return equal(em, emsa_pkcs1(h, hash(h, msg), len(n)))
+}
+
+// Whether `sig` is a valid RSASSA-PSS signature of `msg` under the key
+// (`n`, `e`), with MGF1 over the same hash and a salt as long as the digest
+// (what TLS 1.3 and the WebPKI require).
+pub fn rsa_pss_verify(h: Hash, n: Str, e: Str, msg: Str, sig: Str) -> Bool {
+    if !rsa_key_ok(n, e) || len(sig) != len(n) {
+        return false
+    }
+    return crypto_rsa_pss_verify(hash_id(h), n, e, size(h), sig, msg)
 }
 
 // ---- helpers

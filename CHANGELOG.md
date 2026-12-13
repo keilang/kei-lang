@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `std/crypto`: 証明書の署名検証 `p256_verify`（ECDSA P-256、非圧縮形式の公開鍵）、`rsa_pss_verify`（MGF1、ソルト長はハッシュ長）、`rsa_pkcs1_verify`（RSASSA-PKCS1-v1_5）、`rsa_key_ok`（2048〜8192 ビット、指数は 3 以上 2^31 未満の奇数）。HACL\* の P-256・RSA-PSS・多倍長整数を同梱する C に追加し、PKCS#1 v1.5 のパディングは Kei で組み立てて全体を比較する。証明書チェーンの検証専用で、ハンドシェイクの署名には使わない（ADR 0019）。Python の `cryptography` で作ったベクタ（2048・3072 ビット、SHA-256/384/512）と、改ざん・鍵の制限・任意入力に対する PBT で確認
 - `std/tls`: TLS 1.3 クライアントのハンドシェイク。I/O を持たない状態機械（`client`・`client_input`・`seal`・`close`。ServerHello・EncryptedExtensions・Certificate・CertificateVerify・Finished・KeyUpdate・NewSessionTicket・アラートを処理）と、ブロッキング API の `dial`・`write`・`read`・`shutdown`。サーバーは固定した Ed25519 公開鍵で信頼し、検証を省くモードはない。全関数を証明済みで、Go の `crypto/tls` サーバーとの相互接続テスト（CI）と、任意の入力で接続状態にならないことを確かめる PBT で確認
 - `kei verify --stability N [--json]`（ロードマップ V1）: 検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を変えて N 回証明し、関数を `stable`・`unstable`・`failed` に分類する。`unstable` か `property` 以外の `failed` があれば終了コード 1 を返す。週次の CI ジョブ `stability.yml` が、証明対象の std と `compiler/...` を N=5・タイムアウト 3000 ms で測定する（ADR 0020）
 - `std/tls`（開発中）: TLS 1.3 の鍵スケジュール（HKDF-Expand-Label、Derive-Secret、各段階のシークレット、トラフィック鍵、Finished）と、ChaCha20-Poly1305 によるレコード保護（パディング、内側の content type、シーケンス番号から作る nonce、長さの上限、ストリームからのレコード切り出し）。全関数を証明済みで、NIST ACVP の TLS 1.3 KDF ベクタと往復・改ざん検出の PBT で確認（ADR 0021）
