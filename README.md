@@ -271,7 +271,12 @@ fn main(io: Io) {
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
 
-完全な例は [`examples/webserver`](examples/webserver/main.kei)、設計は [docs/05-net.md](docs/05-net.md) にあります。TLS（`https://`）と構造化並行は今後の予定です。TLS は TLS 1.3 と AEAD 暗号スイートのみを実装し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](docs/adr/0006-tls-and-crypto-policy.md)）。
+例は 2 つあります。
+
+- [`examples/todo`](examples/todo): JSON API（作成・一覧・取得・更新・削除）と、それを使う小さな Web ページ。`/api/todos/:id` のルーティング、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` で組み立てる JSON 出力、静的ファイルの配信、アクセスログを含みます。API は I/O を持たないパッケージなので全関数を証明し、プロパティテスト（どんな入力にも 2xx か 4xx を返し、本文は常に正しい JSON になる、作成した項目を読み戻せる、など）で確かめています。`kei build examples/todo -o todo && ./todo 8080` で起動し、http://localhost:8080/ を開きます。
+- [`examples/webserver`](examples/webserver/main.kei): ルーティング・クエリ・静的ファイルだけの最小の例です。
+
+設計は [docs/05-net.md](docs/05-net.md) にあります。TLS（`https://`）と構造化並行は今後の予定です。TLS は TLS 1.3 と AEAD 暗号スイートのみを実装し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](docs/adr/0006-tls-and-crypto-policy.md)）。
 
 ## セルフホスト
 

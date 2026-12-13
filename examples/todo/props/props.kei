@@ -1,0 +1,111 @@
+import "example.com/todo/api"
+import "std/http"
+import "std/json"
+
+// Properties of the to-do API, checked by `kei test examples/todo/props`.
+
+fn request(method: Str, path: Str, body: Str) -> http.Request {
+    let h = http.Header { name: "content-type", value: "application/json" }
+    return http.Request { method: method, target: path, path: path, query: "", minor: 1, headers: [h], host: "localhost", content_length: len(body), chunked: false, keep_alive: true, expect_continue: false, body: body }
+}
+
+fn body_of(r: http.Response) -> json.Json {
+    let p = json.parse(r.body)
+    match p {
+        Ok(v) => {
+            return v
+        }
+        Err(_) => {
+            return json.Null
+        }
+    }
+}
+
+fn title_of(r: http.Response) -> Str {
+    let t = json.get(body_of(r), "title")
+    match t {
+        Some(v) => {
+            let s = json.as_str(v)
+            match s {
+                Some(x) => {
+                    return x
+                }
+                None => {
+                    return "<not a string>"
+                }
+            }
+        }
+        None => {
+            return "<missing>"
+        }
+    }
+}
+
+fn title_body(title: Str) -> Str {
+    let e = json.encode(json.Obj([api.member("title", json.Text(title))]))
+    match e {
+        Ok(text) => {
+            return text
+        }
+        Err(_) => {
+            return ""
+        }
+    }
+}
+
+// Whatever arrives, the API answers with a 2xx or 4xx status, and every
+// body except a 204's is valid JSON.
+property api_is_total(method: Str, path: Str, body: Str)
+    requires len(method) <= 8 && len(path) <= 40 && len(body) <= 200
+{
+    var app = api.new_app()
+    let a = api.api(&app, request("POST", "/api/todos", "{\"title\":\"first\"}"))
+    let r = api.api(&app, request(method, "/api/" + path, body))
+    assert a.status == 201
+    assert 200 <= r.status && r.status < 500
+    assert r.status == 204 || json.parse(r.body) is Ok
+}
+
+// An item that was created can be read back with the same title, and is
+// gone after it is deleted.
+property create_show_delete(title: Str)
+    requires len(title) <= 300
+{
+    let body = title_body(title)
+    var app = api.new_app()
+    let c = api.api(&app, request("POST", "/api/todos", body))
+    if body != "" && 1 <= len(title) && len(title) <= 200 {
+        assert c.status == 201
+        let s = api.api(&app, request("GET", "/api/todos/1", ""))
+        assert s.status == 200 && title_of(s) == title
+        let d = api.api(&app, request("DELETE", "/api/todos/1", ""))
+        assert d.status == 204
+        let g = api.api(&app, request("GET", "/api/todos/1", ""))
+        assert g.status == 404
+    } else {
+        assert c.status == 400
+    }
+}
+
+property vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    var app = api.new_app()
+    let a = api.api(&app, request("POST", "/api/todos", "{\"title\":\"a\",\"done\":true}"))
+    assert a.status == 201 && title_of(a) == "a"
+    // unknown fields, wrong types and malformed JSON are reported
+    let u = api.api(&app, request("POST", "/api/todos", "{\"title\":\"b\",\"dnoe\":true}"))
+    assert u.status == 400
+    let w = api.api(&app, request("POST", "/api/todos", "{\"title\":1}"))
+    assert w.status == 400
+    let m = api.api(&app, request("POST", "/api/todos", "{\"title\":"))
+    assert m.status == 400
+    let p = api.api(&app, request("PATCH", "/api/todos/1", "{\"title\":\"c\"}"))
+    assert p.status == 200 && title_of(p) == "c"
+    let l = api.api(&app, request("GET", "/api/todos", ""))
+    assert l.status == 200 && json.size(body_of(l)) == 1
+    let x = api.api(&app, request("PUT", "/api/todos/1", ""))
+    assert x.status == 405
+    let z = api.api(&app, request("GET", "/api/todos/0", ""))
+    assert z.status == 404
+}

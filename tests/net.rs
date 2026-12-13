@@ -352,3 +352,42 @@ fn http_client_end_to_end() {
     assert!(client(&bin, &["GET", "http://x:99999/"]).1.contains("invalid port"));
     assert!(client(&bin, &["BAD METHOD", "http://x/"]).1.contains("invalid method"));
 }
+
+/// examples/todo: the JSON API, the page and the static files, end to end.
+#[test]
+fn todo_example_end_to_end() {
+    let bin = build_pkg("examples/todo", "kei-todo");
+    let srv = Server::start(&bin, "18203", 18203);
+    let post = |body: &str, ct: &str| {
+        exchange(
+            &srv,
+            &format!(
+                "POST /api/todos HTTP/1.1\r\nHost: x\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            ),
+        )
+    };
+    let r = exchange(&srv, "GET /api/todos HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 200") && r.ends_with("\r\n\r\n[]\n"), "{r}");
+    let r = post("{\"title\":\"<b>\\\"x\\\"</b>\"}", "application/json");
+    assert!(r.starts_with("HTTP/1.1 201") && r.contains("location: /api/todos/1"), "{r}");
+    assert!(r.ends_with("{\"id\":1,\"title\":\"<b>\\\"x\\\"</b>\",\"done\":false}\n"), "{r}");
+    let r = post("{\"title\":\"x\",\"dnoe\":true}", "application/json");
+    assert!(r.starts_with("HTTP/1.1 400") && r.contains("unknown field"), "{r}");
+    let r = post("{\"title\":\"x\"}", "text/plain");
+    assert!(r.starts_with("HTTP/1.1 400") && r.contains("content-type"), "{r}");
+    let body = "{\"done\":true}";
+    let r = exchange(&srv, &format!("PATCH /api/todos/1 HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+    assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"done\":true"), "{r}");
+    let r = exchange(&srv, "PUT /api/todos/1 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 405") && r.contains("allow: GET, HEAD, PATCH, DELETE"), "{r}");
+    let r = exchange(&srv, "DELETE /api/todos/1 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 204"), "{r}");
+    let r = exchange(&srv, "GET /api/todos/1 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 404"), "{r}");
+    let r = exchange(&srv, "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 200") && r.contains("text/html") && r.contains("/static/app.js"), "{r}");
+    let r = exchange(&srv, "GET /static/../main.kei HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 404"), "{r}");
+    assert_eq!(srv.stop(), 0);
+}

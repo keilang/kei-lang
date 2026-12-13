@@ -117,3 +117,19 @@ fn crypto_vectors_and_properties_hold() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
 }
+
+/// examples/todo: the server and its API package are fully proved, and the
+/// API's properties hold.
+#[test]
+fn todo_example_is_verified_and_tested() {
+    let (code, out, err) = kei(&["verify", "examples/todo", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = json(&out);
+    assert_eq!(v["ok"], true);
+    for f in v["functions"].as_array().unwrap() {
+        assert_eq!(f["status"], "proved", "{f}");
+    }
+    let (code, out, err) = kei(&["test", "examples/todo/props/props.kei", "-n", "200"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+}
