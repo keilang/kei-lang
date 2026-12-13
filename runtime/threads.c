@@ -5,14 +5,17 @@
    waits for tasks that are running elsewhere: nested scopes cannot
    deadlock. Cancelling a scope skips its tasks that have not started.
    Without pthreads (Windows for now) every task runs when it is awaited. */
+#include <pthread.h>
 typedef struct kei_scope { int cancelled; } kei_scope;
 typedef struct kei_task {
     void (*run)(struct kei_task *);
     kei_scope *scope;
     struct kei_task *next;
     int state; /* 0 queued, 1 running, 2 done, 3 skipped (cancelled) */
-    int own; /* runs on a thread of its own (it may block on a channel) */
+    int own; /* 1: runs on a thread of its own (it may block on a channel); 2: joined */
+    pthread_t th;
 } kei_task;
+static int kei_task_join_own(kei_task *t);
 /* Make every buffer reachable from `a` (one reference, consumed) owned by
    the result alone, copying the shared ones, so that the value can move to
    another thread. Immortal buffers are shared freely: with KEI_THREADS
@@ -31,12 +34,12 @@ static void kei_task_exec(kei_task *t) {
 static void kei_threads_start(void) {}
 static void kei_task_spawn(kei_task *t) { t->state = 0; t->next = 0; }
 static int kei_task_wait(kei_task *t) {
+    if (t->own) return kei_task_join_own(t);
     if (t->state == 0) { t->state = 1; kei_task_exec(t); if (t->state == 1) t->state = 2; }
     return t->state == 2;
 }
 static void kei_scope_cancel(kei_scope *s) { s->cancelled = 1; }
 #else
-#include <pthread.h>
 #include <unistd.h>
 static pthread_mutex_t kei_tq_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t kei_tq_work = PTHREAD_COND_INITIALIZER;
@@ -109,6 +112,7 @@ static void kei_task_spawn(kei_task *t) {
 }
 /* Waits for `t`; 1 if it ran, 0 if its scope was cancelled before it started. */
 static int kei_task_wait(kei_task *t) {
+    if (t->own) return kei_task_join_own(t);
     pthread_mutex_lock(&kei_tq_mu);
     if (t->state == 0) {
         kei_tq_unlink(t);
@@ -138,16 +142,50 @@ static void kei_scope_cancel(kei_scope *s) {
    out (the caller unshares them first), so RC stays non-atomic.
    A task that holds a channel end may block, so it runs on a thread of its
    own rather than in the pool (a blocked pool worker could starve the task
-   it waits for); this uses pthreads on every platform, Windows included. */
-#include <pthread.h>
+   it waits for); this uses pthreads on every platform, Windows included.
+
+   Deadlocks: tasks can still wait for each other in a cycle (a producer
+   waits for room while the body waits for the producer to finish). Every
+   channel and every thread that can wait on one is guarded by one lock, so
+   when the last such thread starts to wait and no waiting thread could go
+   on, the program stops with exit status 105 instead of hanging. Pool
+   tasks never wait on channels and always finish, so they do not count. */
+static pthread_mutex_t kei_ch_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t kei_own_exit = PTHREAD_COND_INITIALIZER;
 typedef struct kei_chan {
     int64_t cap, head, len, esz;
     unsigned char *buf;
     int senders, receivers, body;
+    int wait_send, wait_recv; /* threads waiting for room / for a value */
     void (*drop)(void *);
-    pthread_mutex_t mu;
     pthread_cond_t can_recv, can_send;
+    struct kei_chan *prev, *next; /* the live channels */
 } kei_chan;
+/* A thread waiting for a task on a thread of its own to finish. */
+typedef struct kei_jwait { kei_task *t; struct kei_jwait *next; } kei_jwait;
+static kei_chan *kei_chans = 0;
+static kei_jwait *kei_jwaits = 0;
+/* threads that may wait on a channel or a task (the main thread and the
+   tasks with channel ends), and how many of them are waiting */
+static int kei_dl_live = 1, kei_dl_blocked = 0;
+static void kei_dl_check(void) {
+    if (kei_dl_blocked < kei_dl_live) return;
+    for (kei_chan *c = kei_chans; c; c = c->next) {
+        if (c->wait_send && (c->len < c->cap || c->receivers == 0)) return;
+        if (c->wait_recv && (c->len > 0 || c->senders == 0)) return;
+    }
+    for (kei_jwait *w = kei_jwaits; w; w = w->next)
+        if (w->t->state != 1) return;
+    fputs("kei: deadlock: every task is waiting on a channel or on another task\n", stderr);
+    exit(105);
+}
+/* Waits on cv (kei_ch_mu held), stopping the program on a deadlock. */
+static void kei_ch_wait(pthread_cond_t *cv) {
+    kei_dl_blocked++;
+    kei_dl_check();
+    pthread_cond_wait(cv, &kei_ch_mu);
+    kei_dl_blocked--;
+}
 static void kei_chan_init(kei_chan *c, int64_t cap, int64_t esz, void (*drop)(void *)) {
     c->cap = cap;
     c->head = c->len = 0;
@@ -157,80 +195,131 @@ static void kei_chan_init(kei_chan *c, int64_t cap, int64_t esz, void (*drop)(vo
     c->senders = 0;
     c->receivers = 1; /* the scope body */
     c->body = 1;
+    c->wait_send = c->wait_recv = 0;
     c->drop = drop;
-    pthread_mutex_init(&c->mu, 0);
     pthread_cond_init(&c->can_recv, 0);
     pthread_cond_init(&c->can_send, 0);
+    pthread_mutex_lock(&kei_ch_mu);
+    c->prev = 0;
+    c->next = kei_chans;
+    if (kei_chans) kei_chans->prev = c;
+    kei_chans = c;
+    pthread_mutex_unlock(&kei_ch_mu);
 }
 static void kei_chan_add(kei_chan *c, int sender) {
-    pthread_mutex_lock(&c->mu);
+    pthread_mutex_lock(&kei_ch_mu);
     if (sender) c->senders++; else c->receivers++;
-    pthread_mutex_unlock(&c->mu);
+    pthread_mutex_unlock(&kei_ch_mu);
 }
 static void kei_chan_leave(kei_chan *c, int sender) {
-    pthread_mutex_lock(&c->mu);
+    pthread_mutex_lock(&kei_ch_mu);
     if (sender) { if (--c->senders == 0) pthread_cond_broadcast(&c->can_recv); }
     else if (--c->receivers == 0) pthread_cond_broadcast(&c->can_send);
-    pthread_mutex_unlock(&c->mu);
+    pthread_mutex_unlock(&kei_ch_mu);
 }
 /* The scope body is done receiving (it ends, or returns from inside). */
 static void kei_chan_body_done(kei_chan *c) {
-    pthread_mutex_lock(&c->mu);
+    pthread_mutex_lock(&kei_ch_mu);
     if (c->body) { c->body = 0; if (--c->receivers == 0) pthread_cond_broadcast(&c->can_send); }
-    pthread_mutex_unlock(&c->mu);
+    pthread_mutex_unlock(&kei_ch_mu);
 }
 /* Moves the value at v into the channel, waiting while it is full; 0 (the
    value not taken: the caller releases it) when no receiver is left. */
 static bool kei_chan_send(kei_chan *c, const void *v) {
-    pthread_mutex_lock(&c->mu);
-    while (c->len == c->cap && c->receivers > 0) pthread_cond_wait(&c->can_send, &c->mu);
-    if (c->receivers == 0) { pthread_mutex_unlock(&c->mu); return false; }
+    pthread_mutex_lock(&kei_ch_mu);
+    while (c->len == c->cap && c->receivers > 0) {
+        c->wait_send++;
+        kei_ch_wait(&c->can_send);
+        c->wait_send--;
+    }
+    if (c->receivers == 0) { pthread_mutex_unlock(&kei_ch_mu); return false; }
     memcpy(c->buf + ((c->head + c->len) % c->cap) * c->esz, v, (size_t)c->esz);
     c->len++;
     pthread_cond_signal(&c->can_recv);
-    pthread_mutex_unlock(&c->mu);
+    pthread_mutex_unlock(&kei_ch_mu);
     return true;
 }
 /* Moves the oldest value into out, waiting while the channel is empty and a
    sender is left; 0 when it is empty and every sender has finished. */
 static bool kei_chan_recv(kei_chan *c, void *out) {
-    pthread_mutex_lock(&c->mu);
-    while (c->len == 0 && c->senders > 0) pthread_cond_wait(&c->can_recv, &c->mu);
-    if (c->len == 0) { pthread_mutex_unlock(&c->mu); return false; }
+    pthread_mutex_lock(&kei_ch_mu);
+    while (c->len == 0 && c->senders > 0) {
+        c->wait_recv++;
+        kei_ch_wait(&c->can_recv);
+        c->wait_recv--;
+    }
+    if (c->len == 0) { pthread_mutex_unlock(&kei_ch_mu); return false; }
     memcpy(out, c->buf + c->head * c->esz, (size_t)c->esz);
     c->head = (c->head + 1) % c->cap;
     c->len--;
     pthread_cond_signal(&c->can_send);
-    pthread_mutex_unlock(&c->mu);
+    pthread_mutex_unlock(&kei_ch_mu);
     return true;
+}
+/* The number of values in the channel now (for tests). */
+static int64_t kei_chan_len(kei_chan *c) {
+    pthread_mutex_lock(&kei_ch_mu);
+    int64_t n = c->len;
+    pthread_mutex_unlock(&kei_ch_mu);
+    return n;
 }
 /* After every task of the scope has finished: release what is left. */
 static void kei_chan_free(kei_chan *c) {
+    pthread_mutex_lock(&kei_ch_mu);
+    if (c->prev) c->prev->next = c->next; else kei_chans = c->next;
+    if (c->next) c->next->prev = c->prev;
+    pthread_mutex_unlock(&kei_ch_mu);
     if (c->drop) for (int64_t i = 0; i < c->len; i++) c->drop(c->buf + ((c->head + i) % c->cap) * c->esz);
     free(c->buf);
-    pthread_mutex_destroy(&c->mu);
     pthread_cond_destroy(&c->can_recv);
     pthread_cond_destroy(&c->can_send);
 }
 /* Tasks with a channel end: one thread each, joined by kei_task_wait. */
-typedef struct kei_own { kei_task *t; pthread_t th; } kei_own;
+static pthread_once_t kei_own_once = PTHREAD_ONCE_INIT;
+static void kei_own_init(void) {
+    /* as for the pool: the immortal one-byte strings exist before a second
+       thread does */
+    for (int b = 0; b < 256; b++) kei_byte_str((unsigned char)b);
+}
 static void *kei_own_main(void *arg) {
     kei_task *t = (kei_task *)arg;
     t->run(t);
+    pthread_mutex_lock(&kei_ch_mu);
+    t->state = 2;
+    kei_dl_live--;
+    pthread_cond_broadcast(&kei_own_exit);
+    kei_dl_check();
+    pthread_mutex_unlock(&kei_ch_mu);
     return 0;
 }
-static void kei_task_spawn_own(kei_task *t, pthread_t *th) {
-    kei_threads_start();
+static void kei_task_spawn_own(kei_task *t) {
+    pthread_once(&kei_own_once, kei_own_init);
     t->own = 1;
     t->state = 1;
     t->next = 0;
+    pthread_mutex_lock(&kei_ch_mu);
+    kei_dl_live++;
+    pthread_mutex_unlock(&kei_ch_mu);
     pthread_attr_t at;
     pthread_attr_init(&at);
     pthread_attr_setstacksize(&at, (size_t)64 << 20);
-    if (pthread_create(th, &at, kei_own_main, t) != 0) { fputs("kei: cannot start a thread\n", stderr); exit(104); }
+    if (pthread_create(&t->th, &at, kei_own_main, t) != 0) { fputs("kei: cannot start a thread\n", stderr); exit(104); }
     pthread_attr_destroy(&at);
 }
-static int kei_task_join_own(kei_task *t, pthread_t *th) {
-    if (t->state == 1) { pthread_join(*th, 0); t->state = 2; }
+/* Waits for a task on a thread of its own; it always runs, so 1. */
+static int kei_task_join_own(kei_task *t) {
+    pthread_mutex_lock(&kei_ch_mu);
+    if (t->state == 1) {
+        kei_jwait w = { t, kei_jwaits };
+        kei_jwaits = &w;
+        while (t->state == 1) kei_ch_wait(&kei_own_exit);
+        kei_jwait **pp = &kei_jwaits;
+        while (*pp != &w) pp = &(*pp)->next;
+        *pp = w.next;
+    }
+    int join = t->own == 1;
+    t->own = 2;
+    pthread_mutex_unlock(&kei_ch_mu);
+    if (join) pthread_join(t->th, 0);
     return 1;
 }

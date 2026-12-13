@@ -551,7 +551,7 @@ fn lower_spawns(p0: parse.P) -> parse.P {
 
 // Kinds of nodes whose text can name an instance.
 fn names_instance(kind: Str) -> Bool {
-    return kind == "ty" || kind == "call" || kind == "var" || kind == "pat" || kind == "is" || kind == "lit" || kind == "await"
+    return kind == "ty" || kind == "call" || kind == "var" || kind == "pat" || kind == "is" || kind == "lit" || kind == "await" || kind == "recv"
 }
 
 // Write `ty` nodes with type arguments as one name (`Option<Int>`) and

@@ -1,0 +1,83 @@
+//! Roadmap C2: channels between the tasks of a scope (ADR 0033).
+//! `let ch: Chan<T> = s.channel(n)` holds up to n values; tasks take its
+//! ends as `Send<T>` / `Recv<T>` parameters. Only tasks send; the channel
+//! closes when every sending task has returned, and a send fails once no
+//! receiver is left. The verifier checks every sent value against T and
+//! reads a received one as any value of T.
+
+use std::path::Path;
+use std::process::Command;
+
+fn kei(args: &[&str]) -> (i32, String, String) {
+    let out =
+        Command::new(env!("CARGO_BIN_EXE_kei")).args(args).current_dir(Path::new(env!("CARGO_MANIFEST_DIR"))).output().expect("run kei");
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+#[test]
+fn channels_are_proved_and_carry_every_value() {
+    let (code, out, err) = kei(&["verify", "tests/chan/ok.kei", "--strict"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let out = out + &err;
+    for name in ["produce", "total", "shout", "work", "pool", "many", "early"] {
+        assert!(out.contains(&format!("proved   function `{name}`")), "{name}: {out}");
+    }
+    // run several times: the order of values differs between runs, the totals do not
+    for _ in 0..5 {
+        let (code, out, err) = kei(&["run", "tests/chan/ok.kei", "--strict"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "sent 2000 total 1999000\npipeline 3000 3000 3000\nworkers 3000\npool 300 300 0\nearly 5 1\n");
+    }
+    // functions with channel ends are not property-tested; the rest are
+    let (code, out, err) = kei(&["test", "tests/chan/ok.kei", "--strict", "-n", "50"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_deadlock_stops_the_program() {
+    let (code, out, err) = kei(&["run", "tests/chan/deadlock.kei", "--strict"]);
+    assert_eq!(code, 105, "{out}{err}");
+    assert!(err.contains("kei: deadlock"), "{err}");
+}
+
+#[test]
+fn a_sent_value_must_satisfy_the_element_type() {
+    let dir = std::env::temp_dir().join(format!("kei-chan-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.kei");
+    std::fs::write(
+        &src,
+        "type Small = Int where 0 <= self && self < 10\n\n\
+         fn f(tx: Send<Small>, x: Int) -> Bool {\n    return tx.send(x)\n}\n\n\
+         fn main(io: Io) {\n    scope s {\n        let ch: Chan<Small> = s.channel(0)\n        let t = s.spawn(f, ch, 3)\n        println(io, t.await)\n    }\n}\n",
+    )
+    .unwrap();
+    let (code, out, err) = kei(&["verify", src.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}{err}");
+    let out = out + &err;
+    assert!(out.contains("sent value satisfies its type"), "{out}");
+    assert!(out.contains("channel capacity is at least 1"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn misused_channels_are_reported() {
+    let cases = [
+        ("err1.kei", "K0229", "only tasks send on a channel"),
+        ("err2.kei", "K0229", "a channel is declared with its type"),
+        ("err3.kei", "K0218", "channels can only be made in functions that take a capability"),
+        ("err4.kei", "K0229", "the channel `ch` can only be received from or passed to a task"),
+        ("err5.kei", "K0229", "cannot receive on a sending end"),
+        ("err6.kei", "K0229", "a channel cannot be stored or passed as `Chan<Int>`"),
+        ("err7.kei", "K0229", "the channel `ch` belongs to the scope `b`"),
+        ("err8.kei", "K0229", "`f` cannot run as a task"),
+        ("err9.kei", "K0209", "cannot bind a value of type Recv<Int> to a variable"),
+        ("err10.kei", "K0229", "a channel cannot be stored or passed as `Send<Int>`"),
+    ];
+    for (file, code, msg) in cases {
+        let path = format!("tests/chan/{file}");
+        let (status, _, err) = kei(&["check", &path]);
+        assert_eq!(status, 1, "{file}: {err}");
+        assert!(err.contains(code) && err.contains(msg), "{file}: {err}");
+    }
+}

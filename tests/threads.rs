@@ -28,7 +28,7 @@ fn setup() -> PathBuf {
     let body: String = c.lines().filter(|l| !l.starts_with("int main(")).map(|l| format!("{l}\n")).collect();
     std::fs::write(dir.join("base.c"), body).unwrap();
     std::fs::copy(root.join("runtime/threads.c"), dir.join("threads.c")).unwrap();
-    for f in ["pool.c", "nested.c", "chan.c"] {
+    for f in ["pool.c", "nested.c", "chan.c", "deadlock.c"] {
         std::fs::copy(root.join("tests/threads").join(f), dir.join(f)).unwrap();
     }
     dir
@@ -69,11 +69,24 @@ fn task_pool_runs_cancels_and_nests_without_races() {
     // with allocation tracking every buffer a task made is freed
     for src in ["pool.c", "chan.c"] {
         let exe = dir.join(format!("{}_track", src.trim_end_matches(".c")));
-        let ok = Command::new(cc()).args(["-O2", "-w", "-DKEI_TRACK_ALLOC", "-o"]).arg(&exe).arg(dir.join(src)).arg("-lpthread").status().unwrap();
+        let ok = Command::new(cc())
+            .args(["-O2", "-w", "-DKEI_TRACK_ALLOC", "-o"])
+            .arg(&exe)
+            .arg(dir.join(src))
+            .arg("-lpthread")
+            .status()
+            .unwrap();
         assert!(ok.success());
         let out = Command::new(&exe).output().unwrap();
         assert!(String::from_utf8_lossy(&out.stderr).contains("kei-alloc: live=0"), "{src}: {}", String::from_utf8_lossy(&out.stderr));
     }
+    // tasks waiting for each other in a cycle stop the program instead of hanging
+    let exe = dir.join("deadlock");
+    let ok = Command::new(cc()).args(["-O2", "-w", "-o"]).arg(&exe).arg(dir.join("deadlock.c")).arg("-lpthread").status().unwrap();
+    assert!(ok.success());
+    let out = Command::new(&exe).output().unwrap();
+    assert_eq!(out.status.code(), Some(105), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("kei: deadlock"), "{}", String::from_utf8_lossy(&out.stderr));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -85,10 +98,10 @@ fn emitted_task_programs_have_no_races() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let dir = std::env::temp_dir().join(format!("kei-threads-emit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    for name in ["ok", "inject"] {
+    for (name, path) in [("ok", "tests/scope/ok.kei"), ("inject", "tests/scope/inject.kei"), ("chan", "tests/chan/ok.kei")] {
         let exe = dir.join(name);
         let out = Command::new(env!("CARGO_BIN_EXE_kei"))
-            .args(["build", &format!("tests/scope/{name}.kei"), "--emit-c", "-o"])
+            .args(["build", path, "--emit-c", "-o"])
             .arg(&exe)
             .current_dir(root)
             .output()

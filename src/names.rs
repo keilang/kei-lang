@@ -80,6 +80,7 @@ pub fn map_type(t: &TypeRef, f: &dyn Fn(Kind, &str) -> String) -> TypeRef {
     match t {
         TypeRef::Named(n) => TypeRef::Named(f(Kind::Type, n)),
         TypeRef::Array(e) => TypeRef::Array(Box::new(map_type(e, f))),
+        TypeRef::Chan(end, e) => TypeRef::Chan(*end, Box::new(map_type(e, f))),
         other => other.clone(),
     }
 }
@@ -108,6 +109,9 @@ pub fn map_expr(e: &Expr, f: &dyn Fn(Kind, &str) -> String) -> Expr {
         ExprKind::Match(s, arms) => ExprKind::Match(b(s), arms.iter().map(|(p, x)| (map_pat(p, f), map_expr(x, f))).collect()),
         ExprKind::Spawn(sc, call) => ExprKind::Spawn(f(Kind::Var, sc), b(call)),
         ExprKind::Await(t, opt) => ExprKind::Await(f(Kind::Var, t), opt.as_ref().map(|o| f(Kind::Type, o))),
+        ExprKind::Channel(sc, n) => ExprKind::Channel(f(Kind::Var, sc), b(n)),
+        ExprKind::Send(c, v) => ExprKind::Send(f(Kind::Var, c), b(v)),
+        ExprKind::Recv(c, opt) => ExprKind::Recv(f(Kind::Var, c), f(Kind::Type, opt)),
         other => other.clone(),
     };
     Expr { kind, span: e.span }
@@ -197,7 +201,7 @@ pub fn rename_program(p: &mut Program, f: &mut dyn FnMut(Kind, &mut String)) {
 fn rename_type(t: &mut TypeRef, f: &mut dyn FnMut(Kind, &mut String)) {
     match t {
         TypeRef::Named(n) => f(Kind::Type, n),
-        TypeRef::Array(e) => rename_type(e, f),
+        TypeRef::Array(e) | TypeRef::Chan(_, e) => rename_type(e, f),
         _ => {}
     }
 }
@@ -264,6 +268,14 @@ fn rename_expr(e: &mut Expr, f: &mut dyn FnMut(Kind, &mut String)) {
             if let Some(o) = opt {
                 f(Kind::Type, o);
             }
+        }
+        ExprKind::Channel(v, x) | ExprKind::Send(v, x) => {
+            f(Kind::Var, v);
+            rename_expr(x, f);
+        }
+        ExprKind::Recv(c, opt) => {
+            f(Kind::Var, c);
+            f(Kind::Type, opt);
         }
         ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) => {}
     }

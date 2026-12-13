@@ -578,6 +578,10 @@ fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
             if n.kind == "call" && (is_wrap(n.text) || is_u64_fn(n.text)) {
                 return true
             }
+            // so does receiving on a channel
+            if n.kind == "recv" {
+                return true
+            }
             k = k + 1
         }
         f = f + 1
@@ -587,7 +591,7 @@ fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
 
 fn is_builtin_type(n: Str) -> Bool {
     return n == "Int" || n == "Bool" || n == "Io" || n == "Str" || n == "()" || n == "Fs" || n == "Net" || n == "Clock" || n == "Rand" || n == "Env"
-        || n == "Proc" || n == "Console"
+        || n == "Proc" || n == "Console" || n == "Chan" || n == "Send" || n == "Recv"
 }
 
 // The resolver kind of a node's name, or "" if its name is not global.

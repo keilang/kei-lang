@@ -1,0 +1,4 @@
+fn f(rx: Recv<Int>) -> Int {
+    let r = rx
+    return 0
+}

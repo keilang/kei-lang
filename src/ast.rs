@@ -14,6 +14,19 @@ pub enum TypeRef {
     Named(String),
     /// Value-semantics array `[T]`.
     Array(Box<TypeRef>),
+    /// A channel of a scope, or one of its ends, carrying values of the
+    /// type (roadmap C2, ADR 0033).
+    Chan(ChanEnd, Box<TypeRef>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ChanEnd {
+    /// `Chan<T>`: the channel itself, bound in the scope's body
+    Both,
+    /// `Send<T>`: a task parameter that sends
+    Send,
+    /// `Recv<T>`: a task parameter that receives
+    Recv,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,6 +95,14 @@ pub enum ExprKind {
     /// cancel it, the result is the named Option instance (`None` if the
     /// task never ran).
     Await(String, Option<String>),
+    /// `s.channel(n)` (roadmap C2): a channel of the scope `s` that holds up
+    /// to n values; only the value of a `let` with a `Chan<T>` type.
+    Channel(String, Box<Expr>),
+    /// `c.send(v)` on a `Send<T>` end: false when no one can receive it.
+    Send(String, Box<Expr>),
+    /// `c.recv()`: the named Option instance, None once the channel is
+    /// closed and empty.
+    Recv(String, String),
 }
 
 #[derive(Debug, Clone)]
@@ -300,6 +321,12 @@ impl TypeRef {
     pub fn is_cap(&self) -> bool {
         matches!(self, TypeRef::Io | TypeRef::Cap(_))
     }
+
+    /// A channel or one of its ends (roadmap C2). Its ends are capabilities
+    /// too, but unlike `Io` they have a run-time value.
+    pub fn is_chan(&self) -> bool {
+        matches!(self, TypeRef::Chan(..))
+    }
 }
 
 pub fn type_name(t: &TypeRef) -> String {
@@ -312,6 +339,15 @@ pub fn type_name(t: &TypeRef) -> String {
         TypeRef::Unit => "()".into(),
         TypeRef::Named(n) => n.clone(),
         TypeRef::Array(e) => format!("[{}]", type_name(e)),
+        TypeRef::Chan(end, e) => format!("{}<{}>", chan_head(*end), type_name(e)),
+    }
+}
+
+pub fn chan_head(end: ChanEnd) -> &'static str {
+    match end {
+        ChanEnd::Both => "Chan",
+        ChanEnd::Send => "Send",
+        ChanEnd::Recv => "Recv",
     }
 }
 
@@ -336,7 +372,12 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
                     visit_expr(a, name_to_idx, out);
                 }
             }
-            ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => visit_expr(x, name_to_idx, out),
+            ExprKind::Unary(_, x)
+            | ExprKind::Field(x, _)
+            | ExprKind::Is(x, _)
+            | ExprKind::Spawn(_, x)
+            | ExprKind::Channel(_, x)
+            | ExprKind::Send(_, x) => visit_expr(x, name_to_idx, out),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                 visit_expr(a, name_to_idx, out);
                 visit_expr(b, name_to_idx, out);
@@ -362,7 +403,13 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
                     visit_expr(a, name_to_idx, out);
                 }
             }
-            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Await(..) => {}
+            ExprKind::Int(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Str(_)
+            | ExprKind::Var(_)
+            | ExprKind::Inout(_)
+            | ExprKind::Await(..)
+            | ExprKind::Recv(..) => {}
         }
     }
 

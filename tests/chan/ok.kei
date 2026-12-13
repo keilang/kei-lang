@@ -1,0 +1,258 @@
+// Roadmap C2: channels between the tasks of a scope. Only tasks send;
+// a channel closes when every task that can send on it has returned, and a
+// send fails once nothing can receive any more.
+type Small = Int where 0 <= self && self < 1000000
+
+// ---- producers and a consumer
+
+fn produce(tx: Send<Small>, from: Int, n: Int) -> Int
+    requires 0 <= from && 0 <= n && from + n <= 1000000
+    ensures 0 <= result && result <= n
+{
+    var i = 0
+    var sent = 0
+    while i < n
+        invariant 0 <= i && i <= n && 0 <= sent && sent <= i
+        decreases n - i
+    {
+        if tx.send(from + i) {
+            sent = sent + 1
+        }
+        i = i + 1
+    }
+    return sent
+}
+
+fn total(rx: Recv<Small>) -> Int
+    ensures 0 <= result && result < 1000000007
+{
+    var sum = 0
+    var go = true
+    while go
+        invariant 0 <= sum && sum < 1000000007
+        decreases *
+    {
+        match rx.recv() {
+            Some(x) => { sum = (sum + x) % 1000000007 }
+            None => { go = false }
+        }
+    }
+    return sum
+}
+
+fn producers(io: Io) {
+    scope s {
+        let ch: Chan<Small> = s.channel(4)
+        let a = s.spawn(produce, ch, 0, 1000)
+        let b = s.spawn(produce, ch, 1000, 1000)
+        let t = s.spawn(total, ch)
+        println(io, "sent " + to_str(a.await + b.await) + " total " + to_str(t.await))
+    }
+}
+
+// ---- a pipeline of strings through a pool of two workers
+
+fn words(tx: Send<Str>, n: Int) -> Int
+    requires 0 <= n && n <= 100000
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        let ok = tx.send("w" + to_str(i))
+        i = i + 1
+    }
+    return n
+}
+
+fn shout(rx: Recv<Str>, tx: Send<Str>) -> Int
+    ensures 0 <= result && result <= 1000000
+{
+    var n = 0
+    var go = true
+    while go
+        invariant 0 <= n && n <= 1000000
+        decreases *
+    {
+        match rx.recv() {
+            Some(w) => {
+                if tx.send(w + "!") && n < 1000000 {
+                    n = n + 1
+                }
+            }
+            None => { go = false }
+        }
+    }
+    return n
+}
+
+fn pipeline(io: Io) {
+    scope s {
+        let raw: Chan<Str> = s.channel(8)
+        let loud: Chan<Str> = s.channel(8)
+        let p = s.spawn(words, raw, 3000)
+        let w1 = s.spawn(shout, raw, loud)
+        let w2 = s.spawn(shout, raw, loud)
+        var count = 0
+        var bangs = 0
+        var go = true
+        while go
+            invariant 0 <= count && count <= 1000000 && 0 <= bangs && bangs <= count
+            decreases *
+        {
+            match loud.recv() {
+                Some(w) => {
+                    if count < 1000000 {
+                        count = count + 1
+                        if len(w) > 0 && w[len(w) - 1] == '!' {
+                            bangs = bangs + 1
+                        }
+                    }
+                }
+                None => { go = false }
+            }
+        }
+        println(io, "pipeline " + to_str(p.await) + " " + to_str(count) + " " + to_str(bangs))
+        println(io, "workers " + to_str(w1.await + w2.await))
+    }
+}
+
+// ---- jobs and results as structs
+
+struct Job {
+    id: Int,
+    xs: [Int],
+}
+
+struct Done {
+    id: Int,
+    sum: Int,
+}
+
+fn jobs(tx: Send<Job>, n: Int) -> Int
+    requires 0 <= n && n <= 1000
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        let ok = tx.send(Job { id: i, xs: [i, i, i] })
+        i = i + 1
+    }
+    return n
+}
+
+fn work(rx: Recv<Job>, tx: Send<Done>) -> Int
+    ensures result == 0
+{
+    var go = true
+    while go
+        decreases *
+    {
+        match rx.recv() {
+            Some(j) => {
+                var sum = 0
+                var k = 0
+                while k < len(j.xs)
+                    invariant 0 <= k && k <= len(j.xs) && 0 <= sum && sum <= 1000000000
+                    decreases len(j.xs) - k
+                {
+                    if 0 <= j.xs[k] && j.xs[k] <= 1000 && sum <= 999999000 {
+                        sum = sum + j.xs[k]
+                    }
+                    k = k + 1
+                }
+                go = tx.send(Done { id: j.id, sum: sum })
+            }
+            None => { go = false }
+        }
+    }
+    return 0
+}
+
+fn pool(io: Io) {
+    scope s {
+        let todo: Chan<Job> = s.channel(2)
+        let done: Chan<Done> = s.channel(2)
+        let feed = s.spawn(jobs, todo, 300)
+        let a = s.spawn(work, todo, done)
+        let b = s.spawn(work, todo, done)
+        let c = s.spawn(work, todo, done)
+        var right = 0
+        var go = true
+        while go
+            invariant 0 <= right && right <= 1000000
+            decreases *
+        {
+            match done.recv() {
+                Some(d) => {
+                    if 0 <= d.id && d.id < 300 && d.sum == 3 * d.id && right < 1000000 {
+                        right = right + 1
+                    }
+                }
+                None => { go = false }
+            }
+        }
+        println(io, "pool " + to_str(feed.await) + " " + to_str(right) + " " + to_str(a.await + b.await + c.await))
+    }
+}
+
+// ---- receivers stop early: senders see false and finish
+
+fn many(tx: Send<Int>) -> Int
+    ensures 0 <= result && result <= 100000
+{
+    var i = 0
+    var sent = 0
+    while i < 100000
+        invariant 0 <= sent && sent <= i && i <= 100000
+        decreases 100000 - i
+    {
+        if tx.send(i) {
+            sent = sent + 1
+            i = i + 1
+        } else {
+            i = 100000
+        }
+    }
+    return sent
+}
+
+fn first(rx: Recv<Int>, k: Int) -> Int
+    requires 0 <= k && k <= 100
+{
+    var got = 0
+    var j = 0
+    while j < k
+        invariant 0 <= j && j <= k && 0 <= got && got <= j
+        decreases k - j
+    {
+        match rx.recv() {
+            Some(x) => { got = got + 1 }
+            None => {}
+        }
+        j = j + 1
+    }
+    return got
+}
+
+fn early(io: Io) {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        let p = s.spawn(many, ch)
+        let r = s.spawn(first, ch, 5)
+        // the body does not receive on ch after this point
+        let got = r.await
+        let sent = p.await
+        println(io, "early " + to_str(got) + " " + to_str(if sent < 100000 { 1 } else { 0 }))
+    }
+}
+
+fn main(io: Io) {
+    producers(io)
+    pipeline(io)
+    pool(io)
+    early(io)
+}

@@ -1473,6 +1473,37 @@ impl<'a> Gen<'a> {
                 let ran = self.fresh_const("ran", &TypeRef::Bool);
                 (format!("(ite {ran} {st} {nt})"), ty)
             }
+            // `s.channel(n)` (roadmap C2): the channel has no value that a
+            // proof can use, and it holds at least one value
+            // (the `let` that binds it gives the type)
+            ExprKind::Channel(_, n) => {
+                let (t, _) = self.eval(n, env, assume, spec);
+                if !spec {
+                    self.vc("channel capacity is at least 1", n.span, assume, format!("(>= {t} 1)"));
+                }
+                ("0".into(), TypeRef::Int)
+            }
+            // `c.send(v)`: the value must be a T; whether anyone received it
+            // depends on the other tasks
+            ExprKind::Send(c, v) => {
+                let (t, _) = self.eval(v, env, assume, spec);
+                if let Some((_, TypeRef::Chan(_, elem))) = env.get(c) {
+                    if !spec {
+                        let elem = (**elem).clone();
+                        let a_snap = assume.clone();
+                        self.check_refinement(&elem, &t, "sent value satisfies its type".into(), v.span, &a_snap);
+                    }
+                }
+                (self.fresh_const("sent", &TypeRef::Bool), TypeRef::Bool)
+            }
+            // `c.recv()`: any value of the type (every send was checked), or
+            // None
+            ExprKind::Recv(_, opt) => {
+                let ty = TypeRef::Named(opt.clone());
+                let r = self.fresh_const("recv", &ty);
+                self.push_type_facts(assume, &ty, &r);
+                (r, ty)
+            }
             // the value the callee starts from; the update is applied by the statement
             ExprKind::Inout(n) => env.get(n).cloned().unwrap_or(("0".into(), TypeRef::Int)),
         }
@@ -1870,7 +1901,7 @@ impl<'a> Gen<'a> {
             && f.kind == FnKind::Function
             && f.ret != TypeRef::Unit
             && !f.params.is_empty()
-            && f.params.iter().all(|p| !p.ty.is_cap() && !p.inout && !matches!(p.ty, TypeRef::Unit));
+            && f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout && !matches!(p.ty, TypeRef::Unit));
         let app = if pure_app {
             let fa = format!("|fa_{name}|");
             let sorts: Vec<String> = f.params.iter().map(|p| self.ctx.sort(&p.ty)).collect();

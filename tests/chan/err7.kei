@@ -1,0 +1,12 @@
+fn f(tx: Send<Int>) -> Int {
+    return 0
+}
+
+fn main(io: Io) {
+    scope a {
+        scope b {
+            let ch: Chan<Int> = b.channel(1)
+            let t = a.spawn(f, ch)
+        }
+    }
+}

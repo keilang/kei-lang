@@ -195,6 +195,11 @@ impl<'a> Hasher<'a> {
                 self.tag(6);
                 self.ty(e);
             }
+            TypeRef::Chan(end, e) => {
+                self.tag(11);
+                self.tag(*end as u8);
+                self.ty(e);
+            }
             TypeRef::Named(n) => {
                 if let Some(&a) = self.ctx.types.get(n.as_str()) {
                     self.tag(7);
@@ -413,6 +418,22 @@ impl<'a> Hasher<'a> {
                     }
                     None => self.tag(0),
                 }
+            }
+            ExprKind::Channel(sc, n) => {
+                self.tag(21);
+                self.str(sc);
+                self.expr(n);
+            }
+            ExprKind::Send(c, v) => {
+                self.tag(22);
+                self.str(c);
+                self.expr(v);
+            }
+            ExprKind::Recv(c, o) => {
+                self.tag(23);
+                self.str(c);
+                let eid = self.enum_id(o.as_str());
+                self.u32(eid);
             }
         }
     }

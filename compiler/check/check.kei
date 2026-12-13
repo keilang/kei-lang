@@ -107,6 +107,11 @@ struct Ck {
     scope_cancel: [Int],
     // the call being checked is the value of a `let`, where `s.spawn` is allowed
     spawn_ok: Bool,
+    // spawn arguments that may name a channel (roadmap C2)
+    chan_args: [Int],
+    // channels declared so far and the scope each belongs to
+    ch_names: [Str],
+    ch_scopes: [Str],
 }
 
 fn kid(n: parse.Node, i: Int) -> Int {
@@ -545,7 +550,30 @@ fn builtin_type(t: Str) -> Bool {
 
 // `Io` or one of the narrower capabilities (ADR 0029).
 pub fn is_cap(t: Str) -> Bool {
-    return t == "Io" || narrow_cap(t)
+    return t == "Io" || narrow_cap(t) || is_chan_end(t)
+}
+
+// ---- channels (roadmap C2, ADR 0033)
+//
+// `let ch: Chan<T> = s.channel(n)` belongs to the scope s. Tasks get its
+// ends as parameters of type `Send<T>` / `Recv<T>`, which are capabilities:
+// they cannot be stored, returned or bound to variables.
+
+pub fn is_chan(t: Str) -> Bool {
+    return mono.has_args(t) && mono.head(t) == "Chan"
+}
+
+pub fn is_chan_end(t: Str) -> Bool {
+    return mono.has_args(t) && (mono.head(t) == "Send" || mono.head(t) == "Recv")
+}
+
+// The element type of `Chan<T>`, `Send<T>` or `Recv<T>`, or "".
+fn chan_elem(t: Str) -> Str {
+    let xs = mono.targs(t)
+    if len(xs) == 1 {
+        return xs[0]
+    }
+    return ""
 }
 
 pub fn narrow_cap(t: Str) -> Bool {
@@ -672,6 +700,10 @@ fn compatible(c: Ck, want: Str, got: Str) -> Bool {
     if narrow_cap(want) && got == "Io" {
         return true
     }
+    // a task gets an end of the scope's channel
+    if is_chan_end(want) && is_chan(got) {
+        return base(c.prog, chan_elem(want)) == base(c.prog, chan_elem(got))
+    }
     return base(c.prog, want) == base(c.prog, got)
 }
 
@@ -795,6 +827,20 @@ fn find_from(s: Str, ch: Int, from: Int) -> Int
 }
 
 fn contains(xs: [Str], w: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == w {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn contains_int(xs: [Int], w: Int) -> Bool {
     var i = 0
     while i < len(xs)
         invariant 0 <= i && i <= len(xs)
@@ -1234,6 +1280,16 @@ fn check_aliases(inout c: Ck) {
 }
 
 // Types usable as data: fields, array elements, parameters.
+// `Chan<T>`, `Send<T>` or `Recv<T>`: one element type, which is a value type.
+fn chan_type(inout c: Ck, t: Str, k: Int) {
+    let e = chan_elem(t)
+    if e == "" {
+        err(&c, "K0204", k, q(mono.head(t)) + " takes one type argument, the type of the values it carries")
+        return
+    }
+    check_value_type(&c, e, k)
+}
+
 fn check_value_type(inout c: Ck, t0: Str, k: Int) {
     value_type(&c, t0, k, small(len(t0)) + 1)
 }
@@ -1256,6 +1312,9 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
     if is_fn_type(t) {
         errh(&c, "K0227", k, "a function type can only be the type of a parameter, not of " + q(show_type(t0)),
             "pass functions to functions as arguments; store data, not functions, in variables and fields")
+    } else if is_chan(t) || mono.head(t) == "Send" || mono.head(t) == "Recv" {
+        errh(&c, "K0229", k, "a channel cannot be stored or passed as " + q(show_type(t0)),
+            "declare it with `let ch: Chan<T> = s.channel(n)` inside `scope s { ... }` and give tasks its ends as `Send<T>` / `Recv<T>` parameters")
     } else if is_cap(t) || t == "()" {
         err(&c, "K0202", k, q(t) + " cannot be stored in data")
     } else if is_named(t) {
@@ -1819,6 +1878,9 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
         let p = f.params[i]
         if is_cap(p.ty) {
             c.io_fn = true
+            if is_chan_end(p.ty) {
+                chan_type(&c, p.ty, p.node)
+            }
             if !(f.kind == "function" || f.kind == "extern") {
                 err(&c, "K0209", p.node, "properties and spec functions must be pure and cannot take capabilities")
             }
@@ -2079,7 +2141,7 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     } else if s.kind == "expr" {
         let e = kid(s, 0)
         let en = nd(c, e)
-        if en.kind != "call" && !(en.kind == "try" && nd(c, kid(en, 0)).kind == "call") {
+        if en.kind != "call" && en.kind != "send" && !(en.kind == "try" && nd(c, kid(en, 0)).kind == "call") {
             err(&c, "K0202", e, "only calls can be used as statements")
         }
         let t = stmt_call(&c, e, h)
@@ -2105,6 +2167,10 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     decreases h * 8 + 9
 {
     let init = kid(s, 1)
+    if nd(c, init).kind == "channel" {
+        stmt_channel(&c, k, s, init, h)
+        return
+    }
     var ty = ""
     if kid(s, 0) >= 0 {
         ty = tstr(cur_p(c), kid(s, 0))
@@ -2133,6 +2199,151 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
         t = "Int"
     }
     declare(&c, s.text, t, s.kind == "var", k)
+}
+
+// `let ch: Chan<T> = s.channel(n)`: a channel of the scope s that holds up
+// to n values. Only tasks send on it; it closes when they have all returned.
+fn stmt_channel(inout c: Ck, k: Int, s: parse.Node, init: Int, h: Int)
+    requires h >= 1
+    decreases h * 8 + 8
+{
+    let n = nd(c, init)
+    let sname = scope_of_expr(&c, kid(n, 0), "channel")
+    if sname == "" {
+        return
+    }
+    var ty = ""
+    if kid(s, 0) >= 0 {
+        ty = tstr(cur_p(c), kid(s, 0))
+    }
+    if !is_chan(ty) {
+        errh(&c, "K0229", k, "a channel is declared with its type",
+            "write `let " + s.text + ": Chan<T> = " + sname + ".channel(n)`, where T is the type of the values it carries")
+        return
+    }
+    chan_type(&c, ty, k)
+    if s.kind == "var" {
+        errh(&c, "K0229", k, "a channel is bound with `let`, not `var`", "write `let " + s.text + ": " + show_type(ty) + " = ...`")
+    }
+    if len(c.lam_base) > 0 {
+        err(&c, "K0229", k, "a function literal cannot make a channel")
+    }
+    if !c.io_fn {
+        errh(&c, "K0218", k, "channels can only be made in functions that take a capability (`Io`, `Net`, ...)",
+            "waiting on a channel may never end, like I/O; take a capability parameter")
+    }
+    if len(n.kids) != 2 {
+        err(&c, "K0204", init, q(sname + ".channel") + " takes the number of values the channel can hold")
+    } else {
+        expect_ty(&c, n.kids[1], "Int", 0, h - 1)
+    }
+    c.ch_names = push(c.ch_names, s.text)
+    c.ch_scopes = push(c.ch_scopes, sname)
+    declare(&c, s.text, ty, false, k)
+}
+
+// The scope that the channel `name` belongs to (names are never shadowed).
+fn chan_scope(c: Ck, name: Str) -> Str {
+    var i = len(c.ch_names)
+    while i > 0
+        invariant 0 <= i && i <= len(c.ch_names)
+        decreases i
+    {
+        i = i - 1
+        if c.ch_names[i] == name && i < len(c.ch_scopes) {
+            return c.ch_scopes[i]
+        }
+    }
+    return ""
+}
+
+// Is the scope `inner` the scope `outer` or nested in it?
+fn scope_within(c: Ck, inner: Str, outer: Str) -> Bool {
+    var i = len(c.scopes)
+    var seen = false
+    while i > 0
+        invariant 0 <= i && i <= len(c.scopes)
+        decreases i
+    {
+        i = i - 1
+        if c.scopes[i] == inner {
+            seen = true
+        }
+        if c.scopes[i] == outer {
+            return seen
+        }
+    }
+    return false
+}
+
+// The type of the channel or channel end that `x.send(v)` / `x.recv()`
+// names, or "" (an error is reported).
+fn chan_end(inout c: Ck, k: Int, n: parse.Node, what: Str, md: Int) -> Str {
+    if md != 0 {
+        err(&c, "K0229", k, "channels cannot be used in specifications")
+        return ""
+    }
+    if len(c.lam_base) > 0 {
+        err(&c, "K0229", k, "a function literal cannot use a channel")
+        return ""
+    }
+    let r = nd(c, kid(n, 0))
+    if r.kind == "var" {
+        let v = lookup(c, r.text)
+        if v.found && (is_chan(v.ty) || is_chan_end(v.ty)) {
+            return v.ty
+        }
+    }
+    errh(&c, "K0229", k, q(what) + " needs a channel",
+        "make one with `let ch: Chan<T> = s.channel(n)`; tasks take its ends as `Send<T>` / `Recv<T>` parameters")
+    return ""
+}
+
+// `tx.send(v)`: true when the value was sent, false when nothing can
+// receive it any more (it is dropped).
+fn expr_send(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let t = chan_end(&c, k, n, "send", md)
+    if t == "" {
+        return ""
+    }
+    if mono.head(t) != "Send" {
+        if is_chan(t) {
+            errh(&c, "K0229", k, "only tasks send on a channel",
+                "pass the channel to a task that takes `Send<" + show_type(chan_elem(t)) + ">`; the channel closes when every such task has returned")
+        } else {
+            errh(&c, "K0229", k, "cannot send on a receiving end", "take `Send<" + show_type(chan_elem(t)) + ">` to send")
+        }
+        return ""
+    }
+    if len(n.kids) != 2 || g == 0 {
+        err(&c, "K0204", k, "`send` takes the value to send")
+        return ""
+    }
+    expect_ty(&c, n.kids[1], chan_elem(t), md, g - 1)
+    return "Bool"
+}
+
+// `rx.recv()`: the next value, or None once the channel is closed and empty.
+fn expr_recv(inout c: Ck, k: Int, n: parse.Node, md: Int) -> Str {
+    let t = chan_end(&c, k, n, "recv", md)
+    if t == "" {
+        return ""
+    }
+    if mono.head(t) == "Send" {
+        errh(&c, "K0229", k, "cannot receive on a sending end", "take `Recv<" + show_type(chan_elem(t)) + ">` to receive")
+        return ""
+    }
+    if len(n.kids) != 1 {
+        err(&c, "K0204", k, "`recv` takes no arguments")
+        return ""
+    }
+    // the annotation names the Option instance for compiler/mono
+    let opt = "std/core.Option<" + chan_elem(t) + ">"
+    record(&c, k, opt)
+    return opt
 }
 
 // Is `&name` one of the arguments of the call node?
@@ -2368,9 +2579,9 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
             return ""
         }
         let fd = c.prog.fns[fi]
-        if !is_pure(fd) || has_inout(fd) || fd.kind != "function" {
-            errh(&c, "K0229", fk, q(f0.text) + " cannot run as a task: tasks run functions without capabilities or `inout` parameters",
-                "do the I/O outside the scope and pass the values to the task")
+        if !task_params(fd) || has_inout(fd) || fd.kind != "function" {
+            errh(&c, "K0229", fk, q(f0.text) + " cannot run as a task: tasks run functions without capabilities (other than channel ends) or `inout` parameters",
+                "do the I/O outside the scope and pass the values to the task, or send them on a channel")
             return ""
         }
         // the spawned call names the function in full (compiler/mono builds it from this node)
@@ -2386,7 +2597,10 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         args = push(args, n.kids[i])
         i = i + 1
     }
+    let chans = spawn_chans(&c, sname, args)
+    c.chan_args = chans
     let r = call(&c, fk, fname, args, md, g - 1)
+    c.chan_args = array(0, 0)
     if r == "" {
         return ""
     }
@@ -2398,6 +2612,47 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         return "Task?<" + r + ">"
     }
     return "Task<" + r + ">"
+}
+
+// The spawn arguments that name a channel. A task may only get the channel
+// of its own scope or of a scope around it, which outlives the task.
+fn spawn_chans(inout c: Ck, sname: Str, args: [Int]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i && i <= len(args)
+        decreases len(args) - i
+    {
+        let a = nd(c, args[i])
+        if a.kind == "var" {
+            let v = lookup(c, a.text)
+            if v.found && is_chan(v.ty) {
+                let cs = chan_scope(c, a.text)
+                if !scope_within(c, sname, cs) {
+                    errh(&c, "K0229", args[i], "the channel " + q(a.text) + " belongs to the scope " + q(cs) + ", which ends before the tasks of " + q(sname),
+                        "make the channel with `" + sname + ".channel(n)`")
+                }
+                out = push(out, args[i])
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Can the function run as a task? Its only capabilities are channel ends.
+fn task_params(f: FDecl) -> Bool {
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if is_cap(f.params[i].ty) && !is_chan_end(f.params[i].ty) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
 }
 
 // `t.await`: the task's result (an Option when its scope can cancel).
@@ -2751,6 +3006,18 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         let t = expr_spawn(&c, k, n, md, f)
         return t
     }
+    if n.kind == "send" {
+        let t = expr_send(&c, k, n, md, f)
+        return t
+    }
+    if n.kind == "recv" {
+        let t = expr_recv(&c, k, n, md)
+        return t
+    }
+    if n.kind == "channel" {
+        errh(&c, "K0229", k, "a channel is made by a `let` of its own", "write `let ch: Chan<T> = s.channel(n)`")
+        return ""
+    }
     if n.kind == "cancel" {
         errh(&c, "K0229", k, "`cancel()` is a statement of its own", "write `s.cancel()` on its own line")
         return ""
@@ -2866,6 +3133,11 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: 
     let v = lookup(c, name)
     if v.found && is_task(v.ty) {
         errh(&c, "K0229", k, "the task " + q(name) + " can only be awaited", "write `" + name + ".await`")
+        return ""
+    }
+    if v.found && is_chan(v.ty) && !contains_int(c.chan_args, k) {
+        errh(&c, "K0229", k, "the channel " + q(name) + " can only be received from or passed to a task",
+            "write `" + name + ".recv()`, or pass it to a task that takes `Send<T>` / `Recv<T>`")
         return ""
     }
     if v.found && v.ty == "Scope" {
@@ -4105,7 +4377,8 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         tvars: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
-        scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false }
+        scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false,
+        chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, "") }
     check_type_names(&c)
     check_generics(&c)
     check_aliases(&c)
