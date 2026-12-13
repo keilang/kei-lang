@@ -13,6 +13,16 @@ fn facts(a: U64) {
     assert u64_to_int(wrapping_add(bit_not(u64_from(0)), one)) == 0
 }
 
+// a refinement of U64 talks about U64 values
+type Small = U64 where u64_lt(self, u64_from(10))
+
+fn small(a: U64) -> Small {
+    if u64_lt(a, u64_from(10)) {
+        return a
+    }
+    return u64_from(9)
+}
+
 fn mix(a: U64, b: U64) -> U64 {
     return wrapping_add(bit_xor(a, rotr(b, 7)), u64_from(1))
 }
@@ -33,4 +43,6 @@ fn main(io: Io) {
     var xs: [U64] = [u64_from(5)]
     xs = push(xs, u64_of(4294967295, 1))
     show(io, wrapping_add(xs[0], xs[1]))
+    let s = small(max)
+    println(io, s == u64_from(9))
 }

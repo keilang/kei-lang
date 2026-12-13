@@ -110,8 +110,7 @@ static inline int64_t kei_sp_sub(int64_t a, int64_t b) { int64_t r; if (__builti
 static inline int64_t kei_sp_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_wrap_u(int64_t x, int w) { return (int64_t)((uint64_t)x & ((UINT64_C(1) << w) - 1)); }
 static inline int64_t kei_wrap_i32(int64_t x) { return (int64_t)(((uint64_t)x + UINT64_C(0x80000000)) & UINT64_C(0xffffffff)) - INT64_C(0x80000000); }
-static inline int64_t kei_rotl(int64_t a, int64_t n, int w) { uint64_t x = (uint64_t)a; return (int64_t)(((x << n) | (x >> ((w - n) & (w - 1)))) & ((UINT64_C(1) << w) - 1)); }
-static inline int64_t kei_rotl64(int64_t a, int64_t n) { uint64_t x = (uint64_t)a; return (int64_t)((x << n) | (x >> ((64 - n) & 63))); }
+static inline int64_t kei_rotl(int64_t a, int64_t n, int w) { uint64_t x = (uint64_t)a, m = w == 64 ? UINT64_MAX : (UINT64_C(1) << w) - 1; return (int64_t)(((x << n) | (x >> ((w - n) & (w - 1)))) & m); }
 static inline int64_t kei_fx_arg(int64_t v, int64_t lo, int64_t hi, int line) { if (v < lo || v > hi) kei_fail("value out of range for its fixed-width type", line); return v; }
 static inline int64_t kei_fx_shamt(int64_t n, int w, int line) { if (n < 0 || n >= w) kei_fail("shift amount out of range", line); return n; }
 static inline int64_t kei_ck_neg(int64_t a, int line) { if (a == INT64_MIN) kei_fail("integer overflow", line); return -a; }
@@ -1575,51 +1574,16 @@ impl<'a> Cg<'a> {
         }
     }
 
-    /// Fixed-width integer builtins (ADR 0017). Values stay `int64_t`; the
-    /// operations compute in `uint64_t` and mask to the width, so nothing is
+    /// Fixed-width integer builtins (ADR 0017, 0030). Values stay `int64_t`;
+    /// the operations compute in `uint64_t` and wrap to the kind's stored range
+    /// (`I32` and `U64` keep the two's-complement pattern), so nothing is
     /// undefined behaviour. Checked mode also checks operands and shift amounts.
-    /// U64 operations (ADR 0030): the value is the bit pattern in an
-    /// `int64_t`, and every operation computes in `uint64_t`.
-    fn u64_call(&mut self, op: &str, args: &[Expr], spec: bool, line: u32) -> (String, TypeRef) {
-        let checked = !spec && self.mode == Mode::Checked;
-        let a: Vec<String> = args.iter().map(|x| self.borrow(x, spec).0).collect();
-        let x = a[0].clone();
-        let y = a.get(1).cloned().unwrap_or_default();
-        let shamt = |v: &str| if checked { format!("kei_fx_shamt({v}, 64, {line})") } else { v.to_string() };
-        let nonneg = |v: &str| if checked { format!("kei_fx_arg({v}, 0, INT64_MAX, {line})") } else { v.to_string() };
-        let half = |v: &str| if checked { format!("kei_fx_arg({v}, 0, 4294967295, {line})") } else { v.to_string() };
-        let u64t = TypeRef::Named(crate::names::c_ident("std/core.U64"));
-        let u32t = TypeRef::Named(crate::names::c_ident("std/core.U32"));
-        match op {
-            "wrapping_add" => (format!("(int64_t)((uint64_t){x} + (uint64_t){y})"), u64t),
-            "wrapping_sub" => (format!("(int64_t)((uint64_t){x} - (uint64_t){y})"), u64t),
-            "wrapping_mul" => (format!("(int64_t)((uint64_t){x} * (uint64_t){y})"), u64t),
-            "bit_and" => (format!("({x} & {y})"), u64t),
-            "bit_or" => (format!("({x} | {y})"), u64t),
-            "bit_xor" => (format!("({x} ^ {y})"), u64t),
-            "bit_not" => (format!("(~{x})"), u64t),
-            "shl" => (format!("(int64_t)((uint64_t){x} << {})", shamt(&y)), u64t),
-            "shr" => (format!("(int64_t)((uint64_t){x} >> {})", shamt(&y)), u64t),
-            "rotl" => (format!("kei_rotl64({x}, {})", shamt(&y)), u64t),
-            "rotr" => (format!("kei_rotl64({x}, (64 - {}) & 63)", shamt(&y)), u64t),
-            "u64_from" => (nonneg(&x), u64t),
-            "u64_to_int" => (nonneg(&x), TypeRef::Int),
-            "u64_of" => (format!("(int64_t)(((uint64_t){} << 32) | (uint64_t){})", half(&x), half(&y)), u64t),
-            "u64_hi" => (format!("(int64_t)((uint64_t){x} >> 32)"), u32t),
-            "u64_lo" => (format!("({x} & INT64_C(4294967295))"), u32t),
-            "u64_lt" => (format!("((uint64_t){x} < (uint64_t){y})"), TypeRef::Bool),
-            _ => (format!("((uint64_t){x} <= (uint64_t){y})"), TypeRef::Bool),
-        }
-    }
-
     fn fixed_call(&mut self, op: &str, kind: &str, args: &[Expr], spec: bool, line: u32) -> (String, TypeRef) {
-        if kind == "U64" {
-            return self.u64_call(op, args, spec, line);
-        }
         let (w, lo, hi): (u32, i64, i64) = match kind {
             "Byte" => (8, 0, 255),
             "U16" => (16, 0, 65535),
             "U32" => (32, 0, 4294967295),
+            "U64" => (64, i64::MIN, i64::MAX),
             _ => (32, -2147483648, 2147483647),
         };
         let checked = !spec && self.mode == Mode::Checked;
@@ -1628,17 +1592,24 @@ impl<'a> Cg<'a> {
         let mut a: Vec<String> = Vec::new();
         for (i, x) in args.iter().enumerate() {
             let v = self.borrow(x, spec).0;
-            a.push(if !checked || op == "wrap" {
+            // every int64_t is a U64 pattern: only its shift amounts are checked
+            a.push(if !checked || op == "wrap" || (kind == "U64" && !shift) {
                 v
             } else if shift && i == 1 {
                 format!("kei_fx_shamt({v}, {w}, {line})")
+            } else if shift && kind == "U64" {
+                v
             } else {
                 format!("kei_fx_arg({v}, {lo}, {hi}, {line})")
             });
         }
         let x = a[0].clone();
         let y = a.get(1).cloned().unwrap_or_default();
-        let wrap = |v: String| if kind == "I32" { format!("kei_wrap_i32({v})") } else { format!("kei_wrap_u({v}, {w})") };
+        let wrap = |v: String| match kind {
+            "I32" => format!("kei_wrap_i32({v})"),
+            "U64" => v,
+            _ => format!("kei_wrap_u({v}, {w})"),
+        };
         let c = match op {
             "wrap" => wrap(x),
             "wrapping_add" => wrap(format!("(int64_t)((uint64_t){x} + (uint64_t){y})")),
@@ -1647,13 +1618,35 @@ impl<'a> Cg<'a> {
             "bit_and" => format!("({x} & {y})"),
             "bit_or" => format!("({x} | {y})"),
             "bit_xor" => format!("({x} ^ {y})"),
-            "bit_not" => format!("({x} ^ {hi})"),
-            "shl" => format!("kei_wrap_u((int64_t)((uint64_t){x} << {y}), {w})"),
-            "shr" => format!("({x} >> {y})"),
+            "bit_not" => wrap(format!("(~{x})")),
+            "shl" => wrap(format!("(int64_t)((uint64_t){x} << {y})")),
+            "shr" => format!("(int64_t)((uint64_t){x} >> {y})"),
             "rotl" => format!("kei_rotl({x}, {y}, {w})"),
             _ => format!("kei_rotl({x}, ({w} - {y}) & {}, {w})", w - 1),
         };
         (c, ty)
+    }
+
+    /// The conversions between `U64` and `Int`/`U32`, and the unsigned
+    /// comparisons (ADR 0030). The value is the bit pattern in an `int64_t`.
+    fn u64_conv(&mut self, op: &str, args: &[Expr], spec: bool, line: u32) -> (String, TypeRef) {
+        let checked = !spec && self.mode == Mode::Checked;
+        let a: Vec<String> = args.iter().map(|x| self.borrow(x, spec).0).collect();
+        let x = a[0].clone();
+        let y = a.get(1).cloned().unwrap_or_default();
+        let nonneg = |v: &str| if checked { format!("kei_fx_arg({v}, 0, INT64_MAX, {line})") } else { v.to_string() };
+        let half = |v: &str| if checked { format!("kei_fx_arg({v}, 0, 4294967295, {line})") } else { v.to_string() };
+        let u64t = TypeRef::Named(crate::names::c_ident("std/core.U64"));
+        let u32t = TypeRef::Named(crate::names::c_ident("std/core.U32"));
+        match op {
+            "u64_from" => (nonneg(&x), u64t),
+            "u64_to_int" => (nonneg(&x), TypeRef::Int),
+            "u64_of" => (format!("(int64_t)(((uint64_t){} << 32) | (uint64_t){})", half(&x), half(&y)), u64t),
+            "u64_hi" => (format!("(int64_t)((uint64_t){x} >> 32)"), u32t),
+            "u64_lo" => (format!("({x} & INT64_C(4294967295))"), u32t),
+            "u64_lt" => (format!("((uint64_t){x} < (uint64_t){y})"), TypeRef::Bool),
+            _ => (format!("((uint64_t){x} <= (uint64_t){y})"), TypeRef::Bool),
+        }
     }
 
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], spec: bool) -> (String, TypeRef) {
@@ -1665,7 +1658,7 @@ impl<'a> Cg<'a> {
             return self.fixed_call(&op, &kind, args, spec, line);
         }
         if crate::verify::is_u64_builtin(name) {
-            return self.u64_call(name, args, spec, line);
+            return self.u64_conv(name, args, spec, line);
         }
         match name {
             // only compiled in checked-mode postconditions

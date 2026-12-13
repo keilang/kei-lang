@@ -546,12 +546,12 @@ fn in_prelude(kind: Str, n: Str) -> Bool {
     return false
 }
 
-// A builtin conversion that returns a fixed-width integer type of std/core.
 // The U64 builtins (ADR 0030): they take or return std/core.U64.
 pub fn is_u64_fn(n: Str) -> Bool {
     return n == "u64_from" || n == "u64_to_int" || n == "u64_of" || n == "u64_hi" || n == "u64_lo" || n == "u64_lt" || n == "u64_le"
 }
 
+// A builtin conversion that returns a fixed-width integer type of std/core.
 pub fn is_wrap(n: Str) -> Bool {
     return n == "wrap_byte" || n == "wrap_u16" || n == "wrap_u32" || n == "wrap_i32"
 }

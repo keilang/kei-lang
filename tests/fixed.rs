@@ -42,7 +42,7 @@ fn builtins_compute_what_the_verifier_proves() {
 fn operands_need_one_fixed_width_type() {
     let (code, _, err) = kei(&["check", "tests/fixed/err1.kei"]);
     assert_eq!(code, 1, "{err}");
-    assert!(err.contains("3:13: error[K0202]: `wrapping_add` needs an operand of type Byte, U16, U32 or I32"), "{err}");
+    assert!(err.contains("3:13: error[K0202]: `wrapping_add` needs an operand of type Byte, U16, U32, I32 or U64"), "{err}");
     assert!(err.contains("4:13: error[K0202]: `bit_xor` mixes U32 and Byte"), "{err}");
     assert!(err.contains("5:13: error[K0202]: `bit_and` works on unsigned values"), "{err}");
     assert!(err.contains("6:13: error[K0202]: `shl` needs an operand"), "{err}");
@@ -78,7 +78,7 @@ fn u64_builtins_compute_what_the_verifier_proves() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         out,
-        "4294967295\n4294967295\n0\n0\n4294967295\n4294967295\n67108864\n2\n65535\n4294901760\n9223372036854775807\n4294967295\n6\n"
+        "4294967295\n4294967295\n0\n0\n4294967295\n4294967295\n67108864\n2\n65535\n4294901760\n9223372036854775807\n4294967295\n6\ntrue\n"
     );
     let (code, out2, err) = kei(&["run", "tests/fixed/u64.kei", "--no-verify"]);
     assert_eq!(code, 0, "{err}");
@@ -98,6 +98,9 @@ fn u64_is_never_an_int() {
     assert!(err.contains("7:17: error[K0202]: cannot print a value of type std/core.U64"), "{err}");
     assert!(err.contains("8:12: error[K0202]: expected Int, found std/core.U64"), "{err}");
     assert!(err.contains("convert with `u64_from`/`u64_to_int`"), "{err}");
+    // a refinement of U64 sees `self` as a U64, never as a signed Int
+    assert!(err.contains("11:22: error[K0202]: expected Int, found std/core.U64"), "{err}");
+    assert!(err.contains("14:14: error[K0202]: cannot compare std/core.U64 with Int"), "{err}");
 }
 
 #[test]

@@ -7,3 +7,9 @@ fn f(a: U64, b: U32, n: Int, io: Io) -> Int {
     println(io, a)
     return a
 }
+
+type Bad = U64 where self < 10
+
+fn g(a: U64) -> Bool {
+    return a == 0
+}
