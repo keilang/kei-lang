@@ -391,3 +391,40 @@ fn todo_example_end_to_end() {
     assert!(r.starts_with("HTTP/1.1 404"), "{r}");
     assert_eq!(srv.stop(), 0);
 }
+
+/// std/tls against Go's crypto/tls (tests/tls/goserver): a full TLS 1.3
+/// handshake with a pinned Ed25519 key, an echo, a 100 kB answer spanning
+/// many records, and a refused connection when the pin is wrong.
+#[test]
+fn tls_client_against_go() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let go_bin = std::env::temp_dir().join(format!("kei-goserver-{}", std::process::id()));
+    let out = Command::new("go")
+        .args(["build", "-o", go_bin.to_str().unwrap(), "."])
+        .current_dir(root.join("tests/tls/goserver"))
+        .output()
+        .expect("go is needed for this test (Go's crypto/tls is the peer)");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let client = build_pkg("tests/tls/client", "kei-tlsclient");
+    let run = |mode: &str, msg: &str, wrong_pin: bool| {
+        let mut srv = Command::new(&go_bin).args(["0", mode]).stdout(std::process::Stdio::piped()).spawn().expect("start go server");
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(srv.stdout.take().unwrap()), &mut line).unwrap();
+        let f: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(f[0], "ready", "{line}");
+        let pin = if wrong_pin { "00".repeat(32) } else { f[2].to_string() };
+        let o = Command::new(&client).args(["127.0.0.1", f[1], &pin, msg]).output().unwrap();
+        let _ = srv.kill();
+        let _ = srv.wait();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let (code, out, err) = run("", "hello tls", false);
+    assert_eq!((code, out.as_str()), (0, "echo: hello tls\nclosed\n"), "{err}");
+    let (code, out, err) = run("big", "hi", false);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out.len(), 100_000 + 1 + "echo: hi\n".len() + "closed\n".len());
+    assert!(out.ends_with("\necho: hi\nclosed\n"));
+    let (code, _, err) = run("", "x", true);
+    assert_eq!(code, 1);
+    assert!(err.contains("does not hold the pinned key"), "{err}");
+}

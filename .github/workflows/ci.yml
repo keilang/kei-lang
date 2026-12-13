@@ -25,6 +25,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # Go's crypto/tls is the peer of the std/tls interoperability test
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
       - name: Install z3 and zig
         run: |
           python -m pip install z3-solver ziglang

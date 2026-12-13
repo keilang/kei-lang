@@ -306,7 +306,7 @@ graph LR
 **S5 std/crypto と TLS**
 - 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、SHA-1 は拒否。P-256・RSA PKCS#1 v1.5 は証明書チェーンでは受け入れ、ハンドシェイクの署名では拒否する。[ADR 0019](adr/0019-certificate-chain-signatures.md)）。
 - 完了条件: 既知ベクタ（NIST）で全一致。`https://` クライアントとサーバーが動く。TLS 1.2 以下や CBC スイートしか提示しない相手との接続が失敗することをテストで確認する。信頼基盤の一覧に出自（検証済みか否か）を明記。
-- 進捗: 暗号プリミティブ（S5a）は完了。`std/crypto` に SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数が入り、HACL\* を同梱した（[ADR 0018](adr/0018-bundled-hacl-crypto.md)）。TLS は、ハンドシェイクとレコード層を Kei で書いて証明し、暗号は検証済み C を同梱する方式で進める。鍵スケジュールとレコード保護（S5b）も `std/tls` に入った（[ADR 0021](adr/0021-tls-protocol-in-kei.md)）。残りは AES-GCM（HACL\* に可搬な C がないため別実装を選定）、ハンドシェイク、証明書の解析と検証、`https://` 対応。
+- 進捗: 暗号プリミティブ（S5a）は完了。`std/crypto` に SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数が入り、HACL\* を同梱した（[ADR 0018](adr/0018-bundled-hacl-crypto.md)）。TLS は、ハンドシェイクとレコード層を Kei で書いて証明し、暗号は検証済み C を同梱する方式で進める。鍵スケジュールとレコード保護（S5b）、クライアントのハンドシェイク（S5c）も `std/tls` に実装済みで（[ADR 0021](adr/0021-tls-protocol-in-kei.md)）、Go の `crypto/tls` と相互接続できる。証明書チェーンの検証ができるまでは、サーバーの公開鍵を固定（ピン）して信頼する方式だけを提供する。残りは AES-GCM（HACL\* に可搬な C がないため別実装を選定）、証明書の解析と検証、サーバー側のハンドシェイク、`https://` 対応。
 
 **S6 耐量子暗号（PQC）とハイブリッド TLS**
 - 内容: `std/crypto/mlkem`（FIPS 203、ML-KEM-768/1024）、`std/crypto/mldsa`（FIPS 204）、`std/crypto/slhdsa`（FIPS 205）。実装は形式検証済みのもの（ML-KEM は libcrux、ML-DSA は検証済み実装の有無を最初に調査）を C で同梱して `extern` にし、API 側の契約（鍵・暗号文・署名の長さ、`decaps(encaps(pk)) の共有鍵一致` など）を Kei で書いて PBT で裏付ける。TLS は X25519MLKEM768 のハイブリッド鍵交換を既定で有効にする。秘密データを扱う関数は定数時間であることを要件にし、分岐・添字に秘密値を使うと警告する検査（秘密値の型 `Secret<T>` 案）を本項で設計する。

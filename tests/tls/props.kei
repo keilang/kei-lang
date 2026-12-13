@@ -130,3 +130,40 @@ property nonces_differ(s: Str, a: Int, b: Int)
     assert tls.nonce(k.iv, a) != tls.nonce(k.iv, b)
     assert tls.nonce(k.iv, 0) == k.iv
 }
+
+fn fresh() -> tls.Start {
+    return tls.client(crypto.sha256("secret"), crypto.sha256("random"), crypto.sha256("pin"), "example.com")
+}
+
+// The ClientHello is a TLS record carrying a handshake message of type 1.
+property client_hello_shape(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let s = fresh()
+    let h = s.hello
+    assert tls.record_length(h) == len(h)
+    assert h[0] == 22 && h[5] == 1
+    assert !tls.is_connected(s.client) && !tls.is_done(s.client)
+}
+
+// Whatever a peer sends, the client never connects without the handshake,
+// never crashes and only answers with records it produced itself.
+property client_survives_any_input(a: Str, b: Str)
+    requires len(a) <= 300 && len(b) <= 300
+{
+    let s = fresh()
+    let x = tls.client_input(s.client, a)
+    let y = tls.client_input(x.client, b)
+    assert !tls.is_connected(y.client)
+    assert len(x.out) == 0 && len(y.out) == 0
+}
+
+// A plaintext alert before the ServerHello fails the connection with a
+// reason.
+property alert_before_hello(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let s = fresh()
+    let x = tls.client_input(s.client, from_byte(21) + from_byte(3) + from_byte(3) + from_byte(0) + from_byte(2) + from_byte(2) + from_byte(40))
+    assert tls.is_done(x.client) && tls.error(x.client) == "server sent alert 40"
+}
