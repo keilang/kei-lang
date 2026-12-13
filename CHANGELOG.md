@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 例 `examples/todo`: JSON API（CRUD）と Web ページ。ルーティング（`/api/todos/:id`）、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` による出力、静的ファイル配信、アクセスログ。I/O を持たない API パッケージは全関数を証明済みで、プロパティテストと実ソケットでの E2E テストで確認
 - `std/crypto`: SHA-256/384/512、HMAC、HKDF、ChaCha20-Poly1305（`seal`/`open`、改ざんを検出すると `None`）、X25519（全ゼロの共有鍵は `None`）、Ed25519、定数時間の `equal`、OS の乱数 `random`。プリミティブは HACL\* の検証済み C を 1 ファイルにまとめて同梱し（`runtime/hacl`、`tools/hacl/amalgamate.py`）、`std/crypto` を使うプログラムにだけ取り込む。HMAC・HKDF は Kei 製。全関数を証明済みで、FIPS 180-4・RFC 4231・5869・8439・7748・8032 の既知ベクタと往復の PBT で確認。`kei cert` の `trusted_base` に HACL\* を明記（ADR 0018）
 - `std/json`: JSON の値型 `Json`、厳格なパーサ（不正な UTF-8・重複キー・単独サロゲート・BOM・深すぎる入れ子を位置付きで拒否）と、必ず同じ値に解析し直せる出力を返す `encode`。数値はテキストのまま保持する。全関数を証明済みで、JSONTestSuite と PBT で受理・拒否と往復を確認（ADR 0016）
 - 固定幅整数 `Byte`・`U16`・`U32`・`I32`: `std/core` の篩型としてプレリュードに入り、import なしで使える。狭い型への格納は証明義務で、黙ったラップや切り捨ては起こらない。ラップの組み込み関数 `wrap_byte`・`wrap_u16`・`wrap_u32`・`wrap_i32`・`wrapping_add`・`wrapping_sub`・`wrapping_mul`、ビット演算 `bit_and`・`bit_or`・`bit_xor`・`bit_not`・`shl`・`shr`・`rotl`・`rotr`（符号なし型のみ、シフト量の範囲は証明義務）を追加。検証器はビットベクタで表す。`U32` で書いた SHA-256（`tests/fixed/sha256.kei`）を証明済み（ADR 0017）

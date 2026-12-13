@@ -271,7 +271,12 @@ fn main(io: Io) {
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
 
-See [`examples/webserver`](examples/webserver/main.kei) for a full example and [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS (`https://`) and structured concurrency are planned. TLS support will be restricted to TLS 1.3 with AEAD cipher suites and use the post-quantum hybrid X25519MLKEM768 as the default key exchange ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese).
+There are two examples:
+
+- [`examples/todo`](examples/todo): a JSON API (create, list, read, update, delete) with a small web page that uses it. It shows routing on `/api/todos/:id`, strict JSON input that reports unknown fields and wrong types with status 400, JSON output built with `json.encode`, static files and an access log. The API is a separate package without I/O, so every function is proved, and property tests check it further (every input gets a 2xx or 4xx with a valid JSON body, a created item can be read back, and so on). Run `kei build examples/todo -o todo && ./todo 8080` and open http://localhost:8080/.
+- [`examples/webserver`](examples/webserver/main.kei): a minimal server with routing, a query parameter and static files.
+
+See [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS (`https://`) and structured concurrency are planned. TLS support will be restricted to TLS 1.3 with AEAD cipher suites and use the post-quantum hybrid X25519MLKEM768 as the default key exchange ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese).
 
 ## Self-hosting
 

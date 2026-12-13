@@ -37,6 +37,7 @@ const POST_STAGE0: &[&str] = &[
     "std/net",
     "std/http",
     "examples/webserver",
+    "examples/todo",
     "bench/maps.kei",
 ];
 

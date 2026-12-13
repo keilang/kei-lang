@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>To-do · Kei</title>
+<link rel="stylesheet" href="/static/style.css">
+<main>
+  <h1>To-do</h1>
+  <form id="add">
+    <input id="title" maxlength="200" placeholder="What needs doing?" required>
+    <button>Add</button>
+  </form>
+  <p id="error" role="alert"></p>
+  <ul id="list"></ul>
+  <p class="note">Served by <code>examples/todo</code>: a verified Kei program using std/http and std/json.</p>
+</main>
+<script src="/static/app.js"></script>
+</html>

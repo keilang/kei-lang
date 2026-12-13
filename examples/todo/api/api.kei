@@ -1,0 +1,341 @@
+// The to-do API: a function from the state and a request to a response,
+// with no I/O, so it is proved by `kei verify` and checked by the
+// properties in ../props.
+
+import "std/http"
+import "std/intmap"
+import "std/json"
+import "std/strconv"
+import "std/strings"
+
+pub struct Todo { id: Int, title: Str, done: Bool }
+
+pub struct App { todos: intmap.Map<Todo>, next_id: Int }
+
+// At most this many items, and titles of at most this many bytes.
+pub fn max_items() -> Int {
+    return 1000
+}
+
+pub fn max_title() -> Int {
+    return 200
+}
+
+pub fn new_app() -> App
+    ensures intmap.ok(result.todos) && result.next_id == 1
+{
+    return App { todos: intmap.new(), next_id: 1 }
+}
+
+// ---- JSON helpers
+
+pub fn member(k: Str, v: json.Json) -> json.Member {
+    return json.Member { key: k, value: v }
+}
+
+fn todo_json(t: Todo) -> json.Json {
+    return json.Obj([member("id", json.int(t.id)), member("title", json.Text(t.title)), member("done", json.Bool(t.done))])
+}
+
+// A JSON response. Values built here always encode; the 500 is only there
+// because `encode` returns a `Result`.
+pub fn reply_json(status: http.Status, v: json.Json) -> http.Response {
+    let r = json.encode(v)
+    match r {
+        Ok(text) => {
+            return http.json(status, text + "\n")
+        }
+        Err(_) => {
+            return http.json(500, "{\"error\":\"internal error\"}\n")
+        }
+    }
+}
+
+pub fn error(status: http.Status, msg: Str) -> http.Response {
+    return reply_json(status, json.Obj([member("error", json.Text(msg))]))
+}
+
+// ---- reading a request body
+
+// The fields a client may send. `has_*` say whether the field was present.
+struct Input { has_title: Bool, title: Str, has_done: Bool, done: Bool }
+
+fn input_field(inp: Input, m: json.Member) -> Result<Input, Str> {
+    var o = inp
+    if m.key == "title" {
+        let s = json.as_str(m.value)
+        match s {
+            Some(t) => {
+                if len(t) == 0 || len(t) > max_title() {
+                    return Err("title must be 1 to " + to_str(max_title()) + " bytes")
+                }
+                o.has_title = true
+                o.title = t
+                return Ok(o)
+            }
+            None => {
+                return Err("title must be a string")
+            }
+        }
+    }
+    if m.key == "done" {
+        let b = json.as_bool(m.value)
+        match b {
+            Some(d) => {
+                o.has_done = true
+                o.done = d
+                return Ok(o)
+            }
+            None => {
+                return Err("done must be true or false")
+            }
+        }
+    }
+    return Err("unknown field " + strconv.quote(m.key))
+}
+
+// The fields of a JSON object body; anything else is an error message.
+fn read_input(req: http.Request) -> Result<Input, Str> {
+    if !is_json(req) {
+        return Err("content-type must be application/json")
+    }
+    let p = json.parse(req.body)
+    match p {
+        Ok(v) => {
+            match v {
+                json.Obj(ms) => {
+                    var inp = Input { has_title: false, title: "", has_done: false, done: false }
+                    var i = 0
+                    while i < len(ms)
+                        invariant 0 <= i && i <= len(ms)
+                        decreases len(ms) - i
+                    {
+                        let r = input_field(inp, ms[i])
+                        match r {
+                            Ok(next) => {
+                                inp = next
+                            }
+                            Err(e) => {
+                                return Err(e)
+                            }
+                        }
+                        i = i + 1
+                    }
+                    return Ok(inp)
+                }
+                _ => {
+                    return Err("body must be a JSON object")
+                }
+            }
+        }
+        Err(e) => {
+            return Err("invalid JSON at byte " + to_str(e.at) + ": " + e.reason)
+        }
+    }
+}
+
+fn header(req: http.Request, name: Str) -> Str {
+    var i = 0
+    while i < len(req.headers)
+        invariant 0 <= i && i <= len(req.headers)
+        decreases len(req.headers) - i
+    {
+        if http.eq_ci(req.headers[i].name, name) {
+            return req.headers[i].value
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// The Content-Type is application/json, in any case, with or without
+// parameters such as `; charset=utf-8`.
+fn is_json(req: http.Request) -> Bool {
+    let ct = header(req, "content-type")
+    var end = 0
+    while end < len(ct) && ct[end] != ';'
+        invariant 0 <= end && end <= len(ct)
+        decreases len(ct) - end
+    {
+        end = end + 1
+    }
+    return http.eq_ci(strings.trim_space(substr(ct, 0, end)), "application/json")
+}
+
+// ---- the API
+
+fn list(app: App) -> http.Response
+    requires intmap.ok(app.todos)
+{
+    var items: [json.Json] = []
+    var i = 0
+    while i < intmap.size(app.todos)
+        invariant 0 <= i && i <= app.todos.n
+        decreases app.todos.n - i
+    {
+        items = push(items, todo_json(intmap.value_at(app.todos, i)))
+        i = i + 1
+    }
+    return reply_json(200, json.Arr(items))
+}
+
+fn create(inout app: App, req: http.Request) -> http.Response
+    requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
+    ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
+{
+    let r = read_input(req)
+    match r {
+        Ok(inp) => {
+            if !inp.has_title {
+                return error(400, "title is required")
+            }
+            if intmap.size(app.todos) >= max_items() {
+                return error(409, "the list is full")
+            }
+            let t = Todo { id: app.next_id, title: inp.title, done: inp.has_done && inp.done }
+            var todos = app.todos
+            intmap.put(&todos, t.id, t)
+            app.todos = todos
+            app.next_id = app.next_id + 1
+            return with_header(reply_json(201, todo_json(t)), "location", "/api/todos/" + to_str(t.id))
+        }
+        Err(e) => {
+            return error(400, e)
+        }
+    }
+}
+
+fn show(app: App, id: Int) -> http.Response
+    requires intmap.ok(app.todos)
+{
+    let t = intmap.get(app.todos, id)
+    match t {
+        Some(x) => {
+            return reply_json(200, todo_json(x))
+        }
+        None => {
+            return error(404, "no such item")
+        }
+    }
+}
+
+fn update(inout app: App, id: Int, req: http.Request) -> http.Response
+    requires intmap.ok(app.todos)
+    ensures intmap.ok(app.todos) && app.next_id == old(app).next_id
+{
+    let found = intmap.get(app.todos, id)
+    match found {
+        Some(t) => {
+            let r = read_input(req)
+            match r {
+                Ok(inp) => {
+                    var u = t
+                    if inp.has_title {
+                        u.title = inp.title
+                    }
+                    if inp.has_done {
+                        u.done = inp.done
+                    }
+                    var todos = app.todos
+                    intmap.put(&todos, id, u)
+                    app.todos = todos
+                    return reply_json(200, todo_json(u))
+                }
+                Err(e) => {
+                    return error(400, e)
+                }
+            }
+        }
+        None => {
+            return error(404, "no such item")
+        }
+    }
+}
+
+fn delete(inout app: App, id: Int) -> http.Response
+    requires intmap.ok(app.todos)
+    ensures intmap.ok(app.todos) && app.next_id == old(app).next_id
+{
+    var todos = app.todos
+    let gone = intmap.remove(&todos, id)
+    app.todos = todos
+    if !gone {
+        return error(404, "no such item")
+    }
+    return http.Response { status: 204, headers: [], body: "" }
+}
+
+pub fn not_allowed(allow: Str) -> http.Response {
+    return with_header(error(405, "method not allowed"), "allow", allow)
+}
+
+// Adds a header whose value is checked at run time: `http.with_header` only
+// takes a proved `http.Value`, so no CR/LF can ever be injected.
+fn with_header(r: http.Response, name: http.Name, value: Str) -> http.Response {
+    if http.is_field_value(value) {
+        return http.with_header(r, name, value)
+    }
+    return r
+}
+
+// The id in /api/todos/:id, or -1 when it is not a positive decimal number.
+fn id_of(s: Str) -> Int
+    ensures result == -1 || 1 <= result
+{
+    let r = strconv.parse_int(s)
+    match r {
+        Ok(n) => {
+            if n >= 1 {
+                return n
+            }
+            return -1
+        }
+        Err(_) => {
+            return -1
+        }
+    }
+}
+
+// Everything under /api/.
+pub fn api(inout app: App, req: http.Request) -> http.Response
+    requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
+    ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
+{
+    if req.path == "/api/todos" {
+        if req.method == "GET" || req.method == "HEAD" {
+            return list(app)
+        }
+        if req.method == "POST" {
+            let r = create(&app, req)
+            return r
+        }
+        return not_allowed("GET, HEAD, POST")
+    }
+    let m = http.route_match("/api/todos/:id", req.path)
+    match m {
+        Some(caps) => {
+            if len(caps) != 1 {
+                return error(404, "not found")
+            }
+            let id = id_of(caps[0])
+            if id < 0 {
+                return error(404, "no such item")
+            }
+            if req.method == "GET" || req.method == "HEAD" {
+                return show(app, id)
+            }
+            if req.method == "PATCH" {
+                let r = update(&app, id, req)
+                return r
+            }
+            if req.method == "DELETE" {
+                let r = delete(&app, id)
+                return r
+            }
+            return not_allowed("GET, HEAD, PATCH, DELETE")
+        }
+        None => {
+            return error(404, "not found")
+        }
+    }
+}
