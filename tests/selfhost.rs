@@ -13,6 +13,7 @@ fn kei(args: &[&str]) -> std::process::Output {
 /// compared with the Rust parser, loader or code generator.
 const POST_STAGE0: &[&str] = &[
     "tests/float",
+    "tests/modular",
     "tests/generics",
     "tests/closures",
     "tests/scope",

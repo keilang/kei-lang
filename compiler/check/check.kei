@@ -65,6 +65,8 @@ struct Ck {
     inouts: [Str],
     // the call being checked is a statement of its own, where `&x` is allowed
     inout_ok: Bool,
+    // checking the body of a `lemma fn`: it is erased, so it may use spec fns
+    ghost: Bool,
     in_ensures: Bool,
     // the unit whose nodes are being checked
     cur: Int,
@@ -1937,10 +1939,19 @@ fn check_signature(inout c: Ck, f: FDecl) {
             err(&c, "K0211", f.node, "`main` must be `fn main()` or `fn main(io: Io)` without contracts")
         }
     }
-    if f.kind == "spec" && (f.ret == "()" || f.ebody < 0 || len(f.pres) > 0 || len(f.posts) > 0) {
+    if f.kind == "lemma" && (f.ret != "()" || !is_pure(f) || has_inout(f)) {
+        errh(&c, "K0213", f.node, "lemma fn " + q(f.name) + " must take data only and return nothing",
+            "a lemma is a proof that the prover checks and the compiler erases: state the fact in `ensures` and call the lemma where the fact is needed")
+    }
+    if is_spec(f.kind) && (f.ret == "()" || f.ebody < 0 || len(f.pres) > 0 || len(f.posts) > 0) {
         errh(&c, "K0213", f.node, "spec fn " + q(f.name) + " must have a return type and a body of the form `{ return <expr> }`, without contracts",
             "spec fns are definitions used inside contracts, e.g. `spec fn sorted(xs: [Int]) -> Bool { return forall i in 0..len(xs) - 1: xs[i] <= xs[i + 1] }`")
     }
+}
+
+// A `spec fn`, opaque or not: a definition for contracts.
+fn is_spec(kind: Str) -> Bool {
+    return kind == "spec" || kind == "opaque"
 }
 
 fn inout_names(f: FDecl) -> [Str] {
@@ -1988,7 +1999,10 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
     }
     if f.dec >= 0 {
         check_measure(&c, f.dec, fuel)
-    } else if (f.kind == "function" || f.kind == "spec") && recursive {
+    } else if f.kind == "opaque" && recursive {
+        errh(&c, "K0215", f.node, "opaque spec fn " + q(f.name) + " cannot be recursive",
+            "write it as a recursive `spec fn`, or make the recursive part a separate `spec fn` that this one calls")
+    } else if (f.kind == "function" || f.kind == "spec" || f.kind == "lemma") && recursive {
         errh(&c, "K0215", f.node, "recursive function " + q(f.name) + " needs a `decreases` clause",
             "add `decreases <expression>` after the contracts: an Int that is non-negative and smaller at every recursive call, or a value of a recursive type that is a part of the parameter at every recursive call")
     }
@@ -2020,7 +2034,7 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     let fuel = fuel_of(c)
     check_contracts(&c, f, recursive, fuel)
     push_frame(&c)
-    if f.kind == "spec" {
+    if is_spec(f.kind) {
         if f.ebody >= 0 {
             let t = expr(&c, f.ebody, 1, fuel)
             if t != "" && !compatible(c, f.ret, t) {
@@ -2033,7 +2047,9 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
                 "extern functions are implemented by the Kei runtime; write the function in Kei instead")
         }
     } else {
+        c.ghost = f.kind == "lemma"
         block(&c, f.body, f.ret, fuel)
+        c.ghost = false
         let p = cur_p(c)
         if f.ret != "()" && !returns(p, f.body, fuel) {
             err(&c, "K0206", f.node, "function " + q(f.name) + " may reach its end without returning a value")
@@ -2155,6 +2171,12 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
         stmt_return(&c, k, s, ret, h)
     } else if s.kind == "assert" {
         bool_expr(&c, kid(s, 0), 2, h)
+    } else if s.kind == "reveal" {
+        let fi = find_fn(c.prog, s.text)
+        if fi < 0 || c.prog.fns[fi].kind != "opaque" {
+            errh(&c, "K0202", k, "`reveal` needs an opaque spec fn, but " + q(s.text) + " is not one",
+                "declare the definition as `opaque spec fn` to hide it until `reveal`")
+        }
     } else if s.kind == "expr" {
         let e = kid(s, 0)
         let en = nd(c, e)
@@ -4440,8 +4462,10 @@ fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
         err(&c, "K0202", k, q(name) + " cannot be called")
     }
     let pure = is_pure(f)
-    if md == 0 {
-        if f.kind == "spec" {
+    if f.kind == "lemma" {
+        // checked by `call_fn`
+    } else if md == 0 {
+        if is_spec(f.kind) && !c.ghost {
             err(&c, "K0208", k, "spec fn " + q(name) + " can only be used in specifications")
         }
     } else if md == 1 {
@@ -4465,12 +4489,22 @@ fn call_fn(inout c: Ck, k: Int, f: FDecl, args: [Int], md: Int, ok_inout: Bool, 
     decreases g * 8 + 10
 {
     call_rules(&c, k, f, len(args), md)
+    // a lemma is called as a statement for its `ensures`; its arguments are
+    // never computed, so they may use spec fns
+    var amd = md
+    if f.kind == "lemma" {
+        if md != 0 || !ok_inout {
+            errh(&c, "K0208", k, "lemma " + q(f.name) + " can only be called as a statement",
+                "write `" + f.name + "(...)` on its own line where its `ensures` is needed")
+        }
+        amd = 2
+    }
     var i = 0
     while i < len(f.params) && i < len(args)
         invariant 0 <= i
         decreases len(args) - i
     {
-        call_arg(&c, f, i, args, md, ok_inout, g)
+        call_arg(&c, f, i, args, amd, ok_inout, g)
         i = i + 1
     }
 }
@@ -4565,7 +4599,7 @@ pub struct Checked {
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }), vars: array(0, frame()),
-        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0, io_fn: false,
+        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, in_ensures: false, cur: 0, io_fn: false,
         tvars: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
@@ -4587,7 +4621,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     {
         let f = fns[i]
         var recursive = false
-        if (f.kind == "function" || f.kind == "spec") && f.dec < 0 {
+        if (f.kind == "function" || is_spec(f.kind) || f.kind == "lemma") && f.dec < 0 {
             recursive = cyclic(adj, last_fn(g, f.name))
         }
         check_fn(&c, f, recursive)

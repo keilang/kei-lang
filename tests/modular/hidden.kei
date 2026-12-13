@@ -1,0 +1,14 @@
+opaque spec fn strict(xs: [Int]) -> Bool {
+    return forall i in 1..len(xs): xs[i - 1] < xs[i]
+}
+
+fn hidden(xs: [Int]) -> Int
+    requires strict(xs) && len(xs) > 1
+    ensures result < xs[1]
+{
+    return xs[0]
+}
+
+fn main(io: Io) {
+    println(io, hidden([1, 5, 9]))
+}

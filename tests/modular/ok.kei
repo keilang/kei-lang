@@ -1,0 +1,48 @@
+// a sorted, duplicate-free list: hidden from callers that only pass it on
+opaque spec fn strict(xs: [Int]) -> Bool {
+    return forall i in 1..len(xs): xs[i - 1] < xs[i]
+}
+
+fn first_is_smallest(xs: [Int]) -> Int
+    requires strict(xs) && len(xs) > 1
+    ensures result < xs[1]
+{
+    reveal strict
+    return xs[0]
+}
+
+fn pass_on(xs: [Int]) -> Int
+    requires strict(xs) && len(xs) > 1
+{
+    return first_is_smallest(xs)
+}
+
+spec fn sum_to(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { n + sum_to(n - 1) }
+}
+
+lemma fn sum_formula(n: Int)
+    requires 0 <= n && n <= 1000
+    ensures 2 * sum_to(n) == n * (n + 1)
+    decreases n
+{
+    if n > 0 {
+        sum_formula(n - 1)
+    }
+}
+
+fn triangle(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == sum_to(n)
+{
+    sum_formula(n)
+    return n * (n + 1) / 2
+}
+
+fn main(io: Io) {
+    reveal strict
+    println(io, first_is_smallest([1, 5, 9]))
+    println(io, triangle(10))
+}

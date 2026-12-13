@@ -1045,98 +1045,136 @@ fn primary(toks: [lex.Token], inout p: P) -> Int
             return -1
         }
         lex.Sym(w) => {
-            if w == "true" || w == "false" {
-                bump(toks, &p)
-                let k = add(&p, mk("bool", w, t.line, t.col, none()))
-                return k
-            }
-            if w == "(" {
-                bump(toks, &p)
-                let e = expr(toks, &p)
-                if p.failed {
-                    return -1
-                }
-                expect(toks, &p, ")", "`)`")
-                return e
-            }
-            if w == "[" {
-                bump(toks, &p)
-                var elems = none()
-                if !is_sym(toks, p.pos, "]") {
-                    let start = p.pos
-                    var more = true
-                    while more
-                        invariant n0 <= len(p.nodes) && refs(p, elems)
-                        invariant good(toks, p) && !p.failed && start <= p.pos
-                        decreases len(toks) - p.pos
-                    {
-                        let e = expr(toks, &p)
-                        if p.failed {
-                            return -1
-                        }
-                        elems = push(elems, e)
-                        more = eat(toks, &p, ",")
-                    }
-                }
-                expect(toks, &p, "]", "`]`")
-                if p.failed {
-                    return -1
-                }
-                let k = add(&p, mk("array", "", t.line, t.col, elems))
-                return k
-            }
-            if w == "match" {
-                bump(toks, &p)
-                let k = match_expr(toks, &p, t)
-                return k
-            }
-            if w == "fn" {
-                bump(toks, &p)
-                let k = lambda_expr(toks, &p, t)
-                return k
-            }
-            if w == "if" {
-                bump(toks, &p)
-                let k = if_expr(toks, &p, t)
-                return k
-            }
-            if w == "forall" || w == "exists" {
-                bump(toks, &p)
-                let v = ident(toks, &p, "bound variable")
-                if p.failed {
-                    return -1
-                }
-                expect(toks, &p, "in", "`in`")
-                if p.failed {
-                    return -1
-                }
-                let lo = add_expr(toks, &p)
-                if p.failed {
-                    return -1
-                }
-                expect(toks, &p, "..", "`..`")
-                if p.failed {
-                    return -1
-                }
-                let hi = add_expr(toks, &p)
-                if p.failed {
-                    return -1
-                }
-                expect(toks, &p, ":", "`:`")
-                if p.failed {
-                    return -1
-                }
-                let body = expr(toks, &p)
-                if p.failed {
-                    return -1
-                }
-                let k = add(&p, mk(w, v, t.line, t.col, [lo, hi, body]))
-                return k
-            }
-            fail(toks, &p, "expected an expression, found `" + w + "`")
-            return -1
+            let k = sym_expr(toks, &p, t, w)
+            return k
         }
     }
+}
+
+// an expression that starts with the symbol or keyword w (the token t)
+fn sym_expr(toks: [lex.Token], inout p: P, t: lex.Token, w: Str) -> Int
+    requires good(toks, p) && !p.failed && p.pos + 1 < len(toks)
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16
+{
+    if w == "true" || w == "false" {
+        bump(toks, &p)
+        let k = add(&p, mk("bool", w, t.line, t.col, none()))
+        return k
+    }
+    if w == "(" {
+        bump(toks, &p)
+        let e = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, ")", "`)`")
+        return e
+    }
+    if w == "[" {
+        bump(toks, &p)
+        let k = array_expr(toks, &p, t)
+        return k
+    }
+    if w == "match" {
+        bump(toks, &p)
+        let k = match_expr(toks, &p, t)
+        return k
+    }
+    if w == "fn" {
+        bump(toks, &p)
+        let k = lambda_expr(toks, &p, t)
+        return k
+    }
+    if w == "if" {
+        bump(toks, &p)
+        let k = if_expr(toks, &p, t)
+        return k
+    }
+    if w == "forall" || w == "exists" {
+        bump(toks, &p)
+        let k = quant_expr(toks, &p, t, w)
+        return k
+    }
+    fail(toks, &p, "expected an expression, found `" + w + "`")
+    return -1
+}
+
+// `[a, b, ...]` after the `[`
+fn array_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 11
+{
+    let n0 = len(p.nodes)
+    var elems = none()
+    if !is_sym(toks, p.pos, "]") {
+        let start = p.pos
+        var more = true
+        while more
+            invariant n0 <= len(p.nodes) && refs(p, elems)
+            invariant good(toks, p) && !p.failed && start <= p.pos
+            decreases len(toks) - p.pos
+        {
+            let e = expr(toks, &p)
+            if p.failed {
+                return -1
+            }
+            elems = push(elems, e)
+            more = eat(toks, &p, ",")
+        }
+    }
+    expect(toks, &p, "]", "`]`")
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("array", "", t.line, t.col, elems))
+    return k
+}
+
+// `forall v in lo..hi: body` (or `exists`) after the keyword w
+fn quant_expr(toks: [lex.Token], inout p: P, t: lex.Token, w: Str) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 11
+{
+    let v = ident(toks, &p, "bound variable")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "in", "`in`")
+    if p.failed {
+        return -1
+    }
+    let lo = add_expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "..", "`..`")
+    if p.failed {
+        return -1
+    }
+    let hi = add_expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, ":", "`:`")
+    if p.failed {
+        return -1
+    }
+    let body = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk(w, v, t.line, t.col, [lo, hi, body]))
+    return k
 }
 
 // After `match`: the scrutinee and the arms.
@@ -1614,6 +1652,24 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
             return -1
         }
         let k = stmt_node(&p, "return", "", "", t.line, t.col, [e])
+        return k
+    }
+    if is_sym(toks, p.pos, "reveal") {
+        // `reveal f` or `reveal pkg.f`
+        bump(toks, &p)
+        var name = ident(toks, &p, "the name of an opaque spec fn")
+        if p.failed {
+            return -1
+        }
+        if is_sym(toks, p.pos, ".") {
+            bump(toks, &p)
+            let member = ident(toks, &p, "the name of an opaque spec fn")
+            if p.failed {
+                return -1
+            }
+            name = name + "." + member
+        }
+        let k = stmt_node(&p, "reveal", name, "", t.line, t.col, none())
         return k
     }
     if is_sym(toks, p.pos, "assert") {
@@ -2392,6 +2448,26 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         let k = fn_decl(toks, &p, "property", public)
         return k
     }
+    if is_sym(toks, p.pos, "opaque") || is_sym(toks, p.pos, "lemma") {
+        // `opaque spec fn`: a definition the prover sees only after `reveal`;
+        // `lemma fn`: a proof, erased from the program
+        var kind = "lemma"
+        if is_sym(toks, p.pos, "opaque") {
+            kind = "opaque"
+            bump(toks, &p)
+            if !is_sym(toks, p.pos, "spec") {
+                fail(toks, &p, "expected `spec fn` after `opaque`")
+                return -1
+            }
+        }
+        bump(toks, &p)
+        if !is_sym(toks, p.pos, "fn") {
+            fail(toks, &p, "expected `fn` after `" + kind + "`")
+            return -1
+        }
+        let k = fn_decl(toks, &p, kind, public)
+        return k
+    }
     if is_sym(toks, p.pos, "spec") || is_sym(toks, p.pos, "extern") {
         var kind = "spec"
         if is_sym(toks, p.pos, "extern") {
@@ -2418,7 +2494,7 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         return k
     }
     let found = describe(toks[p.pos].tok)
-    fail(toks, &p, "expected `fn`, `spec fn`, `property`, `type`, `struct` or `enum` at top level, found " + found)
+    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `type`, `struct` or `enum` at top level, found " + found)
     return -1
 }
 
@@ -2776,6 +2852,9 @@ fn show_stmt(p: P, k: Int, ind: Int, fuel: Int) -> Str
     }
     if n.kind == "return" {
         return sp + "(return " + show_opt(p, x, f) + " " + a + ")\n"
+    }
+    if n.kind == "reveal" {
+        return sp + "(reveal " + n.text + " " + a + ")\n"
     }
     if n.kind == "assert" || n.kind == "expr" || n.kind == "cancel" {
         return sp + "(" + n.kind + " " + show_expr(p, x, f) + " " + a + ")\n"

@@ -315,7 +315,7 @@ impl Mutator {
                     self.stmts(&mut a.body)
                 }
             }
-            StmtKind::Return(None) | StmtKind::Assert(_) | StmtKind::Cancel(_) => {}
+            StmtKind::Return(None) | StmtKind::Assert(_) | StmtKind::Cancel(_) | StmtKind::Reveal(_) => {}
         }
     }
 

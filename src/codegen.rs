@@ -2588,6 +2588,8 @@ impl<'a> Cg<'a> {
             }
             StmtKind::Cancel(scope) => self.line(ind, &format!("kei_scope_cancel(&k_sc_{scope});")),
             StmtKind::Select { arms, after } => self.select(f, arms, after.as_ref(), ind, line),
+            // erased before code generation (`erase_ghosts`)
+            StmtKind::Reveal(_) => {}
         }
     }
 
@@ -3077,7 +3079,7 @@ impl<'a> Cg<'a> {
                             walk_stmts(&a.body, checked, fns, seen, stack);
                         }
                     }
-                    StmtKind::Return(None) | StmtKind::Cancel(_) => {}
+                    StmtKind::Return(None) | StmtKind::Cancel(_) | StmtKind::Reveal(_) => {}
                     StmtKind::Assert(e) => {
                         if checked {
                             walk_expr(e, fns, seen, stack);
@@ -3096,7 +3098,7 @@ impl<'a> Cg<'a> {
         while let Some(name) = stack.pop() {
             let Some(&f) = self.fns.get(name) else { continue };
             match f.kind {
-                FnKind::Extern => {}
+                FnKind::Extern | FnKind::Lemma => {}
                 FnKind::Spec => {
                     if let Some(eb) = f.expr_body() {
                         walk_expr(eb, &self.fns, &mut seen, &mut stack);
@@ -3404,11 +3406,52 @@ impl<'a> Cg<'a> {
     }
 }
 
+/// The program without its proofs (roadmap V5): `lemma fn`s, the calls to
+/// them and `reveal` statements exist only for the prover.
+pub fn erase_ghosts(prog: &Program) -> Program {
+    let lemmas: std::collections::HashSet<&str> = prog.fns.iter().filter(|f| f.kind == FnKind::Lemma).map(|f| f.name.as_str()).collect();
+    fn erase(ss: &[Stmt], lemmas: &std::collections::HashSet<&str>) -> Vec<Stmt> {
+        let mut out = Vec::with_capacity(ss.len());
+        for s in ss {
+            let kind = match &s.kind {
+                StmtKind::Reveal(_) => continue,
+                StmtKind::Expr(Expr { kind: ExprKind::Call(n, _), .. }) if lemmas.contains(n.as_str()) => continue,
+                StmtKind::If { cond, then_b, else_b } => {
+                    StmtKind::If { cond: cond.clone(), then_b: erase(then_b, lemmas), else_b: erase(else_b, lemmas) }
+                }
+                StmtKind::While { cond, invariants, decreases, body } => StmtKind::While {
+                    cond: cond.clone(),
+                    invariants: invariants.clone(),
+                    decreases: decreases.clone(),
+                    body: erase(body, lemmas),
+                },
+                StmtKind::Match { scrut, arms } => {
+                    StmtKind::Match { scrut: scrut.clone(), arms: arms.iter().map(|(p, b)| (p.clone(), erase(b, lemmas))).collect() }
+                }
+                StmtKind::Scope { name, body } => StmtKind::Scope { name: name.clone(), body: erase(body, lemmas) },
+                StmtKind::Select { arms, after } => StmtKind::Select {
+                    arms: arms.iter().map(|(h, b)| (h.clone(), erase(b, lemmas))).collect(),
+                    after: after.as_ref().map(|a| After { clock: a.clock.clone(), ms: a.ms.clone(), body: erase(&a.body, lemmas) }),
+                },
+                k => k.clone(),
+            };
+            out.push(Stmt { kind, span: s.span });
+        }
+        out
+    }
+    let mut p = prog.clone();
+    p.fns.retain(|f| f.kind != FnKind::Lemma);
+    for f in p.fns.iter_mut() {
+        f.body = erase(&f.body, &lemmas);
+    }
+    p
+}
+
 /// Functions eligible for property-based testing: no capabilities.
 pub fn testable(prog: &Program) -> Vec<&FnDecl> {
     prog.fns
         .iter()
-        .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern))
+        .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern | FnKind::Lemma))
         // Imported packages are tested in their own module, not by importers.
         .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
         .filter(|f| f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout))
@@ -3928,7 +3971,7 @@ fn stmt_names(s: &Stmt, name: &str) -> bool {
         StmtKind::Select { arms, after } => {
             arms.iter().any(|(h, x)| stmt_names(h, name) || b(x)) || after.as_ref().is_some_and(|a| e(&a.clock) || e(&a.ms) || b(&a.body))
         }
-        StmtKind::Return(None) | StmtKind::Cancel(_) => false,
+        StmtKind::Return(None) | StmtKind::Cancel(_) | StmtKind::Reveal(_) => false,
     }
 }
 
@@ -4050,7 +4093,7 @@ fn stmts_unique_safe(stmts: &[Stmt], name: &str) -> bool {
                 arms.iter().all(|(h, body)| stmts_unique_safe(std::slice::from_ref(h), name) && stmts_unique_safe(body, name))
                     && after.as_ref().is_none_or(|a| expr_unique_safe(&a.ms, name) && stmts_unique_safe(&a.body, name))
             }
-            StmtKind::Cancel(_) => true,
+            StmtKind::Cancel(_) | StmtKind::Reveal(_) => true,
         };
         if !ok {
             return false;

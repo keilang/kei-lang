@@ -1,0 +1,8 @@
+lemma fn forever(n: Int)
+    ensures n == n
+{
+    forever(n)
+}
+
+fn main() {
+}

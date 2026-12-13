@@ -621,6 +621,7 @@ impl<'a> Ck<'a> {
             // the frozen stage0 parser never produces these (ADR 0001)
             StmtKind::Scope { .. } | StmtKind::Cancel(_) => self.err("K0201", s.span, "`scope` needs the Kei front end"),
             StmtKind::Select { .. } => self.err("K0201", s.span, "`select` needs the Kei front end"),
+            StmtKind::Reveal(_) => self.err("K0201", s.span, "`reveal` needs the Kei front end"),
         }
     }
 

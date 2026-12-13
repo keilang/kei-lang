@@ -291,6 +291,7 @@ impl Rd {
             }
             "return" => StmtKind::Return(self.opt(get(r, 0)?)?),
             "assert" => StmtKind::Assert(self.expr(get(r, 0)?)?),
+            "reveal" => StmtKind::Reveal(atom(get(r, 0)?)?.into()),
             "expr" => StmtKind::Expr(self.expr(get(r, 0)?)?),
             "cancel" => StmtKind::Cancel(self.var_name(get(r, 0)?)?),
             "scope" => {
@@ -505,8 +506,9 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
                 let kind = match atom(get(r, 1)?)? {
                     "function" => FnKind::Function,
                     "property" => FnKind::Property,
-                    "spec" => FnKind::Spec,
+                    "spec" | "opaque" => FnKind::Spec,
                     "extern" => FnKind::Extern,
+                    "lemma" => FnKind::Lemma,
                     o => return Err(format!("unknown function kind `{o}`")),
                 };
                 let (ph, pl) = form(get(r, 3)?)?;
@@ -544,6 +546,7 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
                     decreases,
                     body,
                     span,
+                    opaque: atom(get(r, 1)?)? == "opaque",
                 });
             }
             o => return Err(format!("unknown declaration `{o}`")),

@@ -181,7 +181,9 @@ fn list(xs: &[Expr]) -> String {
 /// `requires`, `ensures` and `decreases`.
 pub fn contract(f: &FnDecl) -> Vec<String> {
     let kind = match f.kind {
+        FnKind::Spec if f.opaque => "opaque spec fn",
         FnKind::Spec => "spec fn",
+        FnKind::Lemma => "lemma fn",
         FnKind::Property => "property",
         FnKind::Extern => "extern fn",
         FnKind::Function => "fn",
