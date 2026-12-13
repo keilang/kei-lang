@@ -1,0 +1,13 @@
+type Small = Int where 0 <= self && self < 10
+
+fn prod(tx: Send<Int>) -> Int {
+    let ok = tx.send(100)
+    return 0
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Small> = s.channel(1)
+        let t = s.spawn(prod, ch)
+    }
+}

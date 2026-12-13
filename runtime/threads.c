@@ -12,8 +12,7 @@ typedef struct kei_task {
     kei_scope *scope;
     struct kei_task *next;
     int state; /* 0 queued, 1 running, 2 done, 3 skipped (cancelled) */
-    int own; /* 1: runs on a thread of its own (it may block on a channel); 2: joined */
-    pthread_t th;
+    int own; /* runs on a thread of its own (it may block on a channel) */
 } kei_task;
 static int kei_task_join_own(kei_task *t);
 /* Make every buffer reachable from `a` (one reference, consumed) owned by
@@ -26,8 +25,11 @@ static kei_arr *kei_unshare(kei_arr *a, void (*share_elem)(void *), void (*unsha
     if (unshare_elem) for (int64_t i = 0; i < a->len; i++) unshare_elem(a->data + i * a->esz);
     return a;
 }
+/* unshares a string element of an array (for `[Str]` and fields of that type) */
+static void kdu_str(void *p) { *(kei_arr **)p = kei_unshare(*(kei_arr **)p, 0, 0); }
 static void kei_task_exec(kei_task *t) {
-    if (t->scope->cancelled) { t->state = 3; return; }
+    /* a task on a thread of its own may cancel the scope meanwhile */
+    if (__atomic_load_n(&t->scope->cancelled, __ATOMIC_SEQ_CST)) { t->state = 3; return; }
     t->run(t);
 }
 #if defined(_WIN32) || !defined(KEI_THREADS)
@@ -38,7 +40,7 @@ static int kei_task_wait(kei_task *t) {
     if (t->state == 0) { t->state = 1; kei_task_exec(t); if (t->state == 1) t->state = 2; }
     return t->state == 2;
 }
-static void kei_scope_cancel(kei_scope *s) { s->cancelled = 1; }
+static void kei_scope_cancel(kei_scope *s) { __atomic_store_n(&s->cancelled, 1, __ATOMIC_SEQ_CST); }
 #else
 #include <unistd.h>
 static pthread_mutex_t kei_tq_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -190,6 +192,12 @@ static void kei_chan_init(kei_chan *c, int64_t cap, int64_t esz, void (*drop)(vo
     c->cap = cap;
     c->head = c->len = 0;
     c->esz = esz;
+    /* a capacity whose buffer size overflows is as impossible as one that
+       does not fit in memory */
+    if (cap < 1 || esz < 1 || cap > INT64_MAX / esz || (uint64_t)(cap * esz) > (uint64_t)SIZE_MAX) {
+        fputs("kei: out of memory\n", stderr);
+        exit(102);
+    }
     c->buf = (unsigned char *)malloc((size_t)(cap * esz));
     if (!c->buf) { fputs("kei: out of memory\n", stderr); exit(102); }
     c->senders = 0;
@@ -274,22 +282,55 @@ static void kei_chan_free(kei_chan *c) {
     pthread_cond_destroy(&c->can_recv);
     pthread_cond_destroy(&c->can_send);
 }
-/* Tasks with a channel end: one thread each, joined by kei_task_wait. */
 static pthread_once_t kei_own_once = PTHREAD_ONCE_INIT;
 static void kei_own_init(void) {
     /* as for the pool: the immortal one-byte strings exist before a second
        thread does */
     for (int b = 0; b < 256; b++) kei_byte_str((unsigned char)b);
 }
+/* The buffers this thread kept for reuse: freed when it ends. */
+static void kei_pool_drain(void) {
+    for (int c = 0; c < KEI_POOL_CLASSES; c++) {
+        while (kei_pool[c]) {
+            kei_arr *a = kei_pool[c];
+            kei_pool[c] = a->next;
+            free(a);
+        }
+        kei_pool_n[c] = 0;
+    }
+}
+/* Tasks with a channel end run on threads of their own. A thread whose task
+   has finished waits for the next such task (up to KEI_OWN_IDLE idle
+   threads), so a program that runs many short tasks does not start a
+   thread for each. */
+#define KEI_OWN_IDLE 64
+static kei_task *kei_own_head = 0, *kei_own_tail = 0;
+static int kei_own_idle = 0, kei_own_queued = 0;
+static pthread_cond_t kei_own_work = PTHREAD_COND_INITIALIZER;
 static void *kei_own_main(void *arg) {
     kei_task *t = (kei_task *)arg;
-    t->run(t);
-    pthread_mutex_lock(&kei_ch_mu);
-    t->state = 2;
-    kei_dl_live--;
-    pthread_cond_broadcast(&kei_own_exit);
-    kei_dl_check();
-    pthread_mutex_unlock(&kei_ch_mu);
+    for (;;) {
+        t->run(t);
+        pthread_mutex_lock(&kei_ch_mu);
+        /* the record belongs to the waiter from here on */
+        t->state = 2;
+        kei_dl_live--;
+        pthread_cond_broadcast(&kei_own_exit);
+        kei_dl_check();
+        if (kei_own_idle >= KEI_OWN_IDLE) {
+            pthread_mutex_unlock(&kei_ch_mu);
+            break;
+        }
+        kei_own_idle++;
+        while (!kei_own_head) pthread_cond_wait(&kei_own_work, &kei_ch_mu);
+        kei_own_idle--;
+        t = kei_own_head;
+        kei_own_head = t->next;
+        if (!kei_own_head) kei_own_tail = 0;
+        kei_own_queued--;
+        pthread_mutex_unlock(&kei_ch_mu);
+    }
+    kei_pool_drain();
     return 0;
 }
 static void kei_task_spawn_own(kei_task *t) {
@@ -299,11 +340,22 @@ static void kei_task_spawn_own(kei_task *t) {
     t->next = 0;
     pthread_mutex_lock(&kei_ch_mu);
     kei_dl_live++;
+    if (kei_own_idle > kei_own_queued) {
+        /* an idle thread takes it */
+        if (kei_own_tail) kei_own_tail->next = t; else kei_own_head = t;
+        kei_own_tail = t;
+        kei_own_queued++;
+        pthread_cond_signal(&kei_own_work);
+        pthread_mutex_unlock(&kei_ch_mu);
+        return;
+    }
     pthread_mutex_unlock(&kei_ch_mu);
+    pthread_t th;
     pthread_attr_t at;
     pthread_attr_init(&at);
     pthread_attr_setstacksize(&at, (size_t)64 << 20);
-    if (pthread_create(&t->th, &at, kei_own_main, t) != 0) { fputs("kei: cannot start a thread\n", stderr); exit(104); }
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&th, &at, kei_own_main, t) != 0) { fputs("kei: cannot start a thread\n", stderr); exit(104); }
     pthread_attr_destroy(&at);
 }
 /* Waits for a task on a thread of its own; it always runs, so 1. */
@@ -317,9 +369,6 @@ static int kei_task_join_own(kei_task *t) {
         while (*pp != &w) pp = &(*pp)->next;
         *pp = w.next;
     }
-    int join = t->own == 1;
-    t->own = 2;
     pthread_mutex_unlock(&kei_ch_mu);
-    if (join) pthread_join(t->th, 0);
     return 1;
 }

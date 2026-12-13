@@ -1,0 +1,8 @@
+fn wrap<T>(x: T) -> Option<T> {
+    return Some(x)
+}
+
+fn f(tx: Send<Int>) -> Int {
+    let o = wrap(tx)
+    return 0
+}

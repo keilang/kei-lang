@@ -796,6 +796,10 @@ struct Gen<'a> {
     rec_defs: String,
     /// pure functions applied as SMT functions (`|fa_NAME|`): name -> declaration
     fapps: std::collections::BTreeMap<String, String>,
+    /// what is known about a task's result once it is awaited (its
+    /// postcondition): facts of the last `spawn`, then of each task by name
+    spawn_facts: Vec<FactId>,
+    task_facts: HashMap<String, Vec<FactId>>,
 }
 
 impl<'a> Gen<'a> {
@@ -819,6 +823,8 @@ impl<'a> Gen<'a> {
             wf_body: false,
             rec_defs: String::new(),
             fapps: std::collections::BTreeMap::new(),
+            spawn_facts: Vec::new(),
+            task_facts: HashMap::new(),
         }
     }
 
@@ -1185,6 +1191,17 @@ impl<'a> Gen<'a> {
     }
 
     /// Obligations that a value satisfies the refinements of `want`.
+    /// The facts about the result of the task `t`, now that it has finished.
+    fn task_known(&mut self, t: &str, assume: &mut Vec<FactId>) {
+        if let Some(fs) = self.task_facts.get(t) {
+            for f in fs.clone() {
+                if !assume.contains(&f) {
+                    assume.push(f);
+                }
+            }
+        }
+    }
+
     fn check_refinement(&mut self, want: &TypeRef, term: &str, what: String, span: Span, assume: &[FactId]) {
         if self.ctx.refines(want) {
             let facts = self.type_facts_strings(want, term);
@@ -1454,10 +1471,22 @@ impl<'a> Gen<'a> {
                 (t, out_ty)
             }
             ExprKind::Call(name, args) => self.call(e, name, args, env, assume, spec),
-            // `s.spawn(f, x)` is the call `f(x)`, and `t.await` its value
-            ExprKind::Spawn(_, call) => self.eval(call, env, assume, spec),
-            ExprKind::Await(t, None) => env.get(t).cloned().unwrap_or(("0".into(), TypeRef::Int)),
+            // `s.spawn(f, x)` is the call `f(x)`, and `t.await` its value.
+            // The call's obligations are checked at the spawn, but what it
+            // ensures is known only at the await: a task with a channel end
+            // may never return, and then nothing after its await runs
+            ExprKind::Spawn(_, call) => {
+                let mut facts = assume.clone();
+                let r = self.eval(call, env, &mut facts, spec);
+                self.spawn_facts = facts[assume.len()..].to_vec();
+                r
+            }
+            ExprKind::Await(t, None) => {
+                self.task_known(t, assume);
+                env.get(t).cloned().unwrap_or(("0".into(), TypeRef::Int))
+            }
             ExprKind::Await(t, Some(opt)) => {
+                self.task_known(t, assume);
                 // in a scope that can cancel, the task may not have run:
                 // Some(its value) or None, either may happen
                 let some_none: Vec<String> =
@@ -2032,10 +2061,17 @@ impl<'a> Gen<'a> {
             StmtKind::Let { name, ty, init, .. } => {
                 let env = st.env.clone();
                 let (t, ity) = self.eval(init, &env, &mut st.assume, false);
+                let task = matches!(init.kind, ExprKind::Spawn(..));
+                if task {
+                    let fs = std::mem::take(&mut self.spawn_facts);
+                    self.task_facts.insert(name.clone(), fs);
+                }
                 self.apply_pending(&mut st);
                 let ty = ty.clone().unwrap_or(ity);
-                let a_snap = st.assume.clone();
-                self.check_refinement(&ty, &t, format!("`{name}` satisfies its type"), s.span, &a_snap);
+                if !task {
+                    let a_snap = st.assume.clone();
+                    self.check_refinement(&ty, &t, format!("`{name}` satisfies its type"), s.span, &a_snap);
+                }
                 self.bind(&mut st, name, &ty, t);
                 vec![st]
             }

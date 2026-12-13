@@ -34,6 +34,31 @@ fn channels_are_proved_and_carry_every_value() {
 }
 
 #[test]
+fn a_task_that_never_returns_proves_nothing_before_its_await() {
+    let (code, out, err) = kei(&["verify", "tests/chan/spin.kei"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!((out + &err).contains("cannot prove array index in bounds"));
+}
+
+#[test]
+fn a_capacity_too_large_for_memory_stops_the_program() {
+    let dir = std::env::temp_dir().join(format!("kei-chan-cap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.kei");
+    // 2^61 + 1 values of 8 bytes: the buffer size overflows 64 bits
+    std::fs::write(
+        &src,
+        "fn f(tx: Send<Int>) -> Bool {\n    return tx.send(1)\n}\n\n\
+         fn main(io: Io) {\n    scope s {\n        let ch: Chan<Int> = s.channel(2305843009213693953)\n        let t = s.spawn(f, ch)\n        println(io, t.await)\n    }\n}\n",
+    )
+    .unwrap();
+    let (code, out, err) = kei(&["run", src.to_str().unwrap(), "--strict"]);
+    assert_eq!(code, 102, "{out}{err}");
+    assert!(err.contains("out of memory"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_deadlock_stops_the_program() {
     let (code, out, err) = kei(&["run", "tests/chan/deadlock.kei", "--strict"]);
     assert_eq!(code, 105, "{out}{err}");
@@ -82,6 +107,10 @@ fn misused_channels_are_reported() {
         ("err8.kei", "K0229", "`f` cannot run as a task"),
         ("err9.kei", "K0209", "cannot bind a value of type Recv<Int> to a variable"),
         ("err10.kei", "K0229", "a channel cannot be stored or passed as `Send<Int>`"),
+        // the element types must match exactly: a refinement is never lost or added
+        ("err11.kei", "K0202", "expected Send<Int>, found Chan<Small>"),
+        // a generic value cannot carry a channel end (or a channel) out
+        ("err12.kei", "K0209", "`Send<Int>` cannot be a type argument of `wrap`"),
     ];
     for (file, code, msg) in cases {
         let path = format!("tests/chan/{file}");
