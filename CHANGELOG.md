@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `kei build --cpu CPU`（環境変数 `KEI_CPU`）: 生成コードの CPU 水準を選ぶ。`native` でビルドしたマシン向けに最適化する
 - `kei review [PATH...] [--base REF] [--markdown | --json]`: base とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更と影響を受ける契約、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更、証明済みの補助関数）を分けて示す。MCP ツール `kei_review` を追加し、CI は PR ごとに結果をジョブ概要と PR コメントに出力する（ADR 0011）
 - `kei cert` に関数ごとの `public`・契約の本文（`contract.text`）・契約が依存する定義（`contract.uses`）・`body_hash` と、`definitions`（`spec fn` などの定義とハッシュ）を追加。`kei cert --diff` は定義の変更をレビュー対象として列挙する
 - 再帰型と再帰 `spec fn`: `enum Tree { Leaf, Node(Tree, Int, Tree) }`・`struct Node { v: Int, next: Option<Node> }`・`enum List<T> { Nil, Cons(T, List<T>) }` のような型が書ける。再帰するペイロードは `compiler/mono` が長さ 1 の配列に包む。`decreases` に再帰型の値を指定でき、検証器は値の大きさで停止性を証明する。再帰 `spec fn` と型の事実は `define-funs-rec` で Z3 に渡す。有限の値を作れない型は K0212、`decreases` のない再帰 `spec fn` は K0215 で拒否。PBT は再帰型の値を深さ 6 まで生成する（ADR 0010、`tests/recursive/bst.kei` で二分探索木の挿入・探索を証明）
@@ -66,6 +67,7 @@
 - 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
 
 ### 修正
+- `kei build` のバイナリが、ビルドしたマシンの CPU 向けに生成されていたため、別の CPU のマシンで `Illegal instruction` で落ちることがあった。既定を x86-64-v2（他のアーキテクチャはベースライン）にし、キャッシュするフロントエンドも同じ水準でビルドする（ADR 0012）
 - 名前に `[`・`]`・`,` を含むジェネリクスのインスタンス（`Option<[Int]>` など）を検証すると、Z3 が宣言を拒否して関係するすべての証明義務が失敗していた
 - `z3` が見つからないとき（K0303）、`kei build` が検証済みとみなして実行時チェックを消していた。検証器がその関数を `unknown` と報告し、ビルドを拒否するようにした
 - `add`・`sub`・`mul`・`div`・`mod`・`neg` という名前の関数や、`old(x)` と関数 `old_x` の組み合わせが、生成 C の内部名（ランタイムの補助関数や `old` スナップショット）と衝突してビルドできなかった（内部名を `kei_` 始まりに変更）

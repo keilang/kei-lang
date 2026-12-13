@@ -42,8 +42,10 @@ build and check:
   kei verify [path] [--json] [--timeout MS]   prove contracts with the SMT solver
   kei test   [path] [--json] [-n N] [--seed S]
                                               property-based tests generated from contracts
-  kei build  [path] [-o OUT] [--target TRIPLE] [--allow-tested] [--no-verify] [--emit-c]
+  kei build  [path] [-o OUT] [--target TRIPLE] [--cpu CPU] [--allow-tested] [--no-verify] [--emit-c]
                                               verify, then compile to a static native binary
+                                              (portable by default: x86-64-v2 / baseline; --cpu native
+                                              tunes for this machine)
   kei run    [path] [build flags]             build and run
   kei cert   [path]                           verification certificate (proof + tests) as JSON
   kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;
@@ -71,7 +73,8 @@ modules and packages:
 strict mode: --strict (or KEI_STRICT=1) refuses --no-verify, --allow-tested, a raised --timeout,
              and unproven properties
 
-environment: KEI_Z3 (solver), KEI_CC (C compiler), KEI_HOME (module cache, default ~/.kei),
+environment: KEI_Z3 (solver), KEI_CC (C compiler), KEI_CPU (default for --cpu),
+             KEI_HOME (module cache, default ~/.kei),
              KEI_GIT_BASE (URL prefix for fetching modules, default https://)";
 
 struct Opts {
@@ -82,6 +85,7 @@ struct Opts {
     allow_tested: bool,
     target: Option<String>,
     emit_c: bool,
+    cpu: Option<String>,
     n: u64,
     seed: u64,
     strict: bool,
@@ -267,6 +271,7 @@ fn main() {
         allow_tested: false,
         target: None,
         emit_c: false,
+        cpu: None,
         n: 1000,
         seed: 42,
         strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
@@ -290,6 +295,7 @@ fn main() {
             "--allow-tested" => o.allow_tested = true,
             "--target" => o.target = Some(val()),
             "--emit-c" => o.emit_c = true,
+            "--cpu" => o.cpu = Some(val()),
             "-n" => o.n = val().parse().unwrap_or(1000),
             "--seed" => o.seed = val().parse().unwrap_or(42),
             _ if a.starts_with('-') => {
@@ -522,9 +528,23 @@ fn which(cmd: &str) -> bool {
     false
 }
 
+/// The CPU that `kei build` generates code for when none is given: the
+/// x86-64-v2 level on x86-64 (every x86-64 server CPU since about 2009) and
+/// the architecture baseline elsewhere, so that a binary runs on the machine
+/// it is copied to, not only on the one that built it (ADR 0012).
+fn default_cpu() -> &'static str {
+    if cfg!(target_arch = "x86_64") {
+        "x86_64_v2"
+    } else {
+        "baseline"
+    }
+}
+
 /// Compile C to a native executable. Prefers `zig cc` (static musl, easy
-/// cross-compilation); falls back to `cc -static`.
-pub(crate) fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, opt: &str) -> Result<(), String> {
+/// cross-compilation); falls back to `cc -static`. `cpu` (`native`, a CPU
+/// model or a level such as `x86_64_v3`) overrides the portable default for
+/// native builds.
+pub(crate) fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, cpu: Option<&str>, opt: &str) -> Result<(), String> {
     let mut cmd;
     if let Ok(cc) = std::env::var("KEI_CC") {
         let mut parts = cc.split_whitespace();
@@ -540,6 +560,17 @@ pub(crate) fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, opt: &s
         // (macOS has no static libc; Windows links statically by default).
         let native = if cfg!(target_os = "linux") { "native-native-musl" } else { "native" };
         cmd.arg("-target").arg(target.unwrap_or(native));
+        // zig would tune a native build for this machine's CPU; an explicit
+        // target already gets that architecture's baseline
+        match (cpu, target) {
+            (Some(c), _) => {
+                cmd.arg(format!("-mcpu={c}"));
+            }
+            (None, None) => {
+                cmd.arg(format!("-mcpu={}", default_cpu()));
+            }
+            (None, Some(_)) => {}
+        }
     } else {
         if target.is_some() {
             return Err("--target requires zig (install with `pip install ziglang`)".into());
@@ -691,7 +722,8 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
     } else {
         write_temp_c(&csrc, &stem)
     };
-    if let Err(e) = compile_c(&c_path, &out_path, o.target.as_deref(), "-O2 -s") {
+    let cpu = o.cpu.clone().or_else(|| std::env::var("KEI_CPU").ok().filter(|c| !c.is_empty()));
+    if let Err(e) = compile_c(&c_path, &out_path, o.target.as_deref(), cpu.as_deref(), "-O2 -s") {
         let mut d = [Diag::error("K0501", Default::default(), format!("C compiler failed:\n{e}"))];
         emit(&mut d, &c.files, o.json, json!({}));
         return 1;
@@ -761,7 +793,7 @@ fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String>
     let c_path = dir.join("harness.c");
     let exe = dir.join("harness");
     std::fs::write(&c_path, c).map_err(|e| e.to_string())?;
-    compile_c(&c_path, &exe, None, "-O1")?;
+    compile_c(&c_path, &exe, None, None, "-O1")?;
     // A case that runs too long ends the harness with 124 after reporting
     // "timeout" for its function; run it again without the functions that
     // already have a result (each round finishes at least one function).

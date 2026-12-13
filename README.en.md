@@ -115,7 +115,7 @@ kei explain K0301                  # explain an error code
 | `kei check` | parse and type-check |
 | `kei verify` | prove with SMT; counterexamples and hints on failure |
 | `kei test` | property-based tests (`-n` cases, `--seed` to reproduce) |
-| `kei build` | refuses unproved code; `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
+| `kei build` | targets a CPU level that runs on other machines too (`--cpu native` tunes for the building machine); refuses unproved code; `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
 | `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |

@@ -295,7 +295,7 @@ while cond
 | `kei check [path]` | 構文・型検査 |
 | `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント |
 | `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小。1 ケースが 2 秒を超えた関数はそこで打ち切り、`timeout` として警告（証明書では `tested` にならない） |
-| `kei build [path] [-o out] [--target T]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否 |
+| `kei build [path] [-o out] [--target T] [--cpu C]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否。既定では別のマシンでも動く CPU 水準（x86-64 は x86-64-v2、他はベースライン）向けに生成し、`--cpu native`（または `KEI_CPU`）でビルドしたマシン向けに最適化（[ADR 0012](adr/0012-portable-cpu-by-default.md)） |
 | `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
 | `kei run [path]` | ビルドして実行 |

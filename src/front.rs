@@ -105,6 +105,9 @@ pub fn keifront() -> Result<PathBuf, String> {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(env!("CARGO_PKG_VERSION"));
+    // built for the portable CPU level (ADR 0012); older caches were built
+    // for the CPU of the machine that built them
+    h.update("cpu=portable");
     for (p, s) in SOURCES {
         h.update(p);
         h.update([0]);
@@ -147,6 +150,6 @@ fn build_trusted(pkg: &Path, out: &Path) -> Result<PathBuf, String> {
     cg.c_main();
     let c = out.with_extension("c");
     std::fs::write(&c, cg.finish()).map_err(|e| format!("cannot write {}: {e}", c.display()))?;
-    crate::compile_c(&c, out, None, "-O2 -s").map_err(|e| format!("cannot build the Kei front end: {e}"))?;
+    crate::compile_c(&c, out, None, None, "-O2 -s").map_err(|e| format!("cannot build the Kei front end: {e}"))?;
     Ok(out.to_path_buf())
 }

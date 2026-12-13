@@ -365,3 +365,27 @@ fn slow_property_test_times_out_instead_of_hanging() {
     assert_eq!(st("after").as_deref(), Some("pass"), "{out}");
     assert!(t.elapsed().as_secs() < 60, "took {:?}", t.elapsed());
 }
+
+// ADR 0012: binaries target a portable CPU level unless --cpu (or KEI_CPU)
+// asks for another one, and the choice reaches the C compiler.
+#[test]
+fn build_cpu_choice_reaches_the_c_compiler() {
+    let dir = std::env::temp_dir().join(format!("kei-cpu-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = dir.join("hello").display().to_string();
+    for cpu in [None, Some("native"), Some("baseline")] {
+        let mut args = vec!["build", "examples/hello.kei", "-o", bin.as_str()];
+        if let Some(c) = cpu {
+            args.extend(["--cpu", c]);
+        }
+        let (code, _, err) = kei(&args);
+        assert_eq!(code, 0, "{cpu:?}: {err}");
+        let o = std::process::Command::new(&bin).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "hello, kei\n");
+    }
+    if std::env::var("KEI_CC").is_err() && std::process::Command::new("zig").arg("version").output().is_ok() {
+        let (code, _, err) = kei(&["build", "examples/hello.kei", "-o", bin.as_str(), "--cpu", "no_such_cpu"]);
+        assert_ne!(code, 0, "an unknown CPU must not be ignored: {err}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
