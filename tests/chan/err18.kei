@@ -1,0 +1,9 @@
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        select {
+            var v = ch.recv() => {}
+            after_millis(io, 1) => {}
+        }
+    }
+}

@@ -305,6 +305,16 @@ impl Mutator {
             }
             StmtKind::Return(Some(e)) | StmtKind::Expr(e) => self.expr(e),
             StmtKind::Scope { body, .. } => self.stmts(body),
+            StmtKind::Select { arms, after } => {
+                for (h, b) in arms {
+                    self.stmt(h);
+                    self.stmts(b)
+                }
+                if let Some(a) = after {
+                    self.expr(&mut a.ms);
+                    self.stmts(&mut a.body)
+                }
+            }
             StmtKind::Return(None) | StmtKind::Assert(_) | StmtKind::Cancel(_) | StmtKind::Reveal(_) => {}
         }
     }

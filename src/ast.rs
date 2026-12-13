@@ -166,6 +166,22 @@ pub enum StmtKind {
     },
     /// `s.cancel()`: tasks of `s` that have not started never run.
     Cancel(String),
+    /// `select { ... }` (roadmap C2): waits until one arm can go on and runs
+    /// it. Each arm's head is a statement whose value is a `send` or `recv`
+    /// (a `let` binds its result); `after` is the arm that runs once the
+    /// time has passed.
+    Select {
+        arms: Vec<(Stmt, Vec<Stmt>)>,
+        after: Option<After>,
+    },
+}
+
+/// `after_millis(clock, ms) => { body }` in a `select`.
+#[derive(Debug, Clone)]
+pub struct After {
+    pub clock: Expr,
+    pub ms: Expr,
+    pub body: Vec<Stmt>,
 }
 
 #[derive(Debug, Clone)]
@@ -475,6 +491,16 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
                 StmtKind::Return(Some(e)) | StmtKind::Assert(e) | StmtKind::Expr(e) => visit_expr(e, name_to_idx, out),
                 StmtKind::Return(None) => {}
                 StmtKind::Scope { body, .. } => visit_stmts(body, name_to_idx, out),
+                StmtKind::Select { arms, after } => {
+                    for (h, b) in arms {
+                        visit_stmts(std::slice::from_ref(h), name_to_idx, out);
+                        visit_stmts(b, name_to_idx, out);
+                    }
+                    if let Some(a) = after {
+                        visit_expr(&a.ms, name_to_idx, out);
+                        visit_stmts(&a.body, name_to_idx, out);
+                    }
+                }
                 StmtKind::Cancel(_) | StmtKind::Reveal(_) => {}
             }
         }

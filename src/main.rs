@@ -1573,6 +1573,10 @@ fn has_diverging_loop(body: &[ast::Stmt]) -> bool {
         ast::StmtKind::While { decreases, body, .. } => decreases.as_ref().is_some_and(ast::is_diverging) || has_diverging_loop(body),
         ast::StmtKind::If { then_b, else_b, .. } => has_diverging_loop(then_b) || has_diverging_loop(else_b),
         ast::StmtKind::Match { arms, .. } => arms.iter().any(|(_, b)| has_diverging_loop(b)),
+        ast::StmtKind::Scope { body, .. } => has_diverging_loop(body),
+        ast::StmtKind::Select { arms, after } => {
+            arms.iter().any(|(_, b)| has_diverging_loop(b)) || after.as_ref().is_some_and(|a| has_diverging_loop(&a.body))
+        }
         _ => false,
     })
 }

@@ -320,6 +320,24 @@ impl Rd {
                 let body = self.block(&r[4..])?;
                 return Ok(Stmt { kind: StmtKind::While { cond, invariants, decreases, body }, span });
             }
+            "select" => {
+                let span = self.span(get(r, 0)?)?;
+                let mut arms = vec![];
+                let mut after = None;
+                for a in &r[1..] {
+                    let (k, ar) = form(a)?;
+                    match k {
+                        "sarm" => arms.push((self.stmt(get(ar, 0)?)?, self.block(&ar[1..])?)),
+                        "after" if after.is_none() => {
+                            let clock = self.expr(get(ar, 0)?)?;
+                            let ms = self.expr(get(ar, 1)?)?;
+                            after = Some(After { clock, ms, body: self.block(&ar[2..])? });
+                        }
+                        _ => return Err(format!("expected `sarm` or `after`, found `{k}`")),
+                    }
+                }
+                return Ok(Stmt { kind: StmtKind::Select { arms, after }, span });
+            }
             "match" => {
                 let span = self.span(get(r, 1)?)?;
                 let scrut = self.expr(get(r, 0)?)?;

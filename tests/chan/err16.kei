@@ -1,0 +1,5 @@
+fn main(io: Io) {
+    select {
+        after_millis(io, 10) => { println(io, "done") }
+    }
+}

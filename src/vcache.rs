@@ -547,6 +547,25 @@ impl<'a> Hasher<'a> {
                 self.tag(12);
                 self.str(sc);
             }
+            StmtKind::Select { arms, after } => {
+                self.tag(14);
+                self.u32(arms.len() as u32);
+                for (h, body) in arms {
+                    self.scopes.push(HashSet::new());
+                    self.stmt(h);
+                    self.stmts(body);
+                    self.scopes.pop();
+                }
+                match after {
+                    Some(a) => {
+                        self.tag(1);
+                        self.expr(&a.clock);
+                        self.expr(&a.ms);
+                        self.stmts(&a.body);
+                    }
+                    None => self.tag(0),
+                }
+            }
             StmtKind::Reveal(n) => {
                 self.tag(13);
                 self.str(n);
