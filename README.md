@@ -33,12 +33,16 @@ fn midpoint(lo: Int, hi: Int) -> Int
 }
 ```
 
-よくある `(lo + hi) / 2` と書くと、**ビルドが通りません**。
+よくある `(lo + hi) / 2` と書くと、**ビルドが通りません**。反例は実際に実行して確かめ、本当に失敗する入力だけを「confirmed」と表示します。
 
 ```console
 $ kei verify examples/bugs.kei
 examples/bugs.kei:16:16: error[K0301]: in `midpoint`: cannot prove integer overflow
+     |
+  16 |     return (lo + hi) / 2 // overflows for large lo, hi
+     |                ^
   counterexample: lo = 1, hi = 9223372036854775807
+  confirmed by running it: `midpoint(lo = 1, hi = 9223372036854775807)` fails at line 16: integer overflow
   hint: add a `requires` bounding the inputs, or restructure the arithmetic (e.g. `lo + (hi - lo) / 2`)
 ```
 
@@ -55,7 +59,7 @@ examples/bugs.kei:20: error[K0401]: property-based test failed for `average`: di
 
 ```console
 $ kei build examples/verified.kei
-built verified (25824 bytes, fully verified: runtime checks erased)
+built verified (5936 bytes, fully verified: runtime checks erased)
 $ kei build examples/verified.kei --target aarch64-macos
 ```
 
@@ -65,12 +69,13 @@ $ kei build examples/verified.kei --target aarch64-macos
 |---|---|
 | 🔒 **証明が既定** | オーバーフロー・ゼロ除算・添字範囲は書かなくても自動で証明義務になり、篩型・事前/事後条件・ループ不変条件・ループと再帰の停止性も静的に証明します |
 | 🧪 **証明とテストの二本柱** | 証明はソースの意味を、PBT はコンパイル後のバイナリを検査します。PBT の入力は境界値 + SMT が解いた値 + 乱数で、失敗時は最小の入力まで縮小します |
-| 📜 **検証証明書** | `kei cert` で関数ごとに `proved+tested` / `proved` / `tested` / `failed` / `unverified` を JSON で出力します。人間がレビューすべき箇所が一目で分かります |
-| 🤖 **AI ファーストの診断** | 安定したエラーコード、反例（引数とローカル変数の値）、修正ヒントを `--json` で返します。エージェントがそのまま修正ループを回せます |
+| 📜 **検証証明書とレビュー** | `kei cert` で関数ごとに `proved+tested` / `proved` / `tested` / `failed` / `unverified` を JSON で出力します。`kei review` は PR の差分を「人が読むべき変更」と「機械が保証した変更」に分けて示します |
+| 🔍 **仕様そのものの検査** | 証明が通っても仕様が弱ければ意味がありません。`--spec-check` は矛盾した前提・自明な事後条件・変異しても証明が通る箇所を報告し、`--stability` はソルバーのシード次第で揺れる証明を見つけます |
+| 🤖 **AI ファーストの診断** | 安定したエラーコード、該当するソース行、反例（引数とローカル変数の値）とその実行結果、修正ヒントを `--json` で返します。他の言語の書き方や綴りの誤りには機械可読な修正案が付き、`kei fix` で適用できます。`kei mcp` でエージェントから直接呼べます |
 | 🔌 **ケイパビリティ** | I/O は `Io` を受け取った関数だけが行えます。シグネチャを見れば副作用の有無が分かります |
-| 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・`match`・篩型を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
+| 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・再帰型・`match`・篩型・ジェネリクス・`Option`/`Result` と `?`・固定幅整数を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
 | 📚 **パッケージ管理を内蔵** | Go modules 流の `kei.mod` / `kei.sum`、`kei get` / `kei mod tidy`、Minimal Version Selection、git からの直接取得に対応します。未使用 import はエラーになります |
-| 🌐 **Web サーバー** | `std/net` と `std/http` で、証明済みの HTTP/1.1 パーサ、上限・タイムアウト、プリフォークのワーカーを備えたサーバーを書けます |
+| 🌐 **Web と TLS** | `std/net` と `std/http` で、証明済みの HTTP/1.1 パーサ、上限・タイムアウト、プリフォークのワーカーを備えたサーバーを書けます。TLS 1.3（クライアント・サーバー、証明書チェーンの検証、耐量子ハイブリッド鍵交換）も Kei で書いて証明しており、HTTPS を使えます |
 | 📦 **単一バイナリ** | GC なし・VM なし。`zig cc` で Linux / macOS / Windows / arm64 へクロスコンパイルできます |
 
 ## しくみ
@@ -107,13 +112,14 @@ kei build  examples/verified.kei   # 証明できたら静的バイナリを生�
 kei cert   examples/tested.kei     # 検証証明書（JSON）
 kei fmt                            # ソースを唯一のスタイルに整形（--check で確認のみ）
 kei review --markdown              # main との差分のうち、人が読むべき変更だけを抜き出す
+kei fix                            # 診断に付いた修正案を適用する（--dry-run で一覧のみ）
 kei explain K0301                  # エラーコードの説明
 ```
 
 | コマンド | 内容 |
 |---|---|
 | `kei check` | 構文・型検査 |
-| `kei verify` | SMT で証明。失敗時は反例とヒント |
+| `kei verify` | SMT で証明。失敗時は反例とヒントを示し、反例を実行して本当に失敗するかを確かめる。`--save-regressions` で再現した入力を回帰テストとして保存し、`--spec-check` で仕様の品質、`--stability N` で証明の安定性を調べる |
 | `kei test` | PBT の実行（`-n` で件数指定、`--seed` で再現） |
 | `kei build` | 証明できなければビルド拒否。既定では別のマシンでも動く CPU 水準向けに生成（`--cpu native` でビルドしたマシン向けに最適化）。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
 | `kei run` | ビルドして実行 |
@@ -226,12 +232,23 @@ fn main(io: Io) {
 }
 ```
 
-例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`modules/` パッケージ構成）。
+例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`strings.kei` 文字列、`wc/` ファイルと引数、`modules/` パッケージ構成、`todo/`・`webserver/` Web サーバー）。
 詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
+
+## 標準ライブラリ
+
+標準ライブラリ（[`std/`](std)）も Kei で書かれており、`std/os`・`std/net` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。
+
+- **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
+- **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。
+- **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
+- **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
+- **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。証明書検証用として、ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 の署名検証も備えています（2048 ビット未満の RSA 鍵は拒否し、PKCS#1 v1.5 のパディングは Kei で組み立て直して全体を比較します）。これらは証明書チェーンの検証専用で、TLS ハンドシェイクの署名には使いません（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。TLS サーバーのハンドシェイク署名用に、RSA-PSS 署名（`rsa_pss_sign`）も備えています。耐量子暗号として、ML-KEM-768（FIPS 203、`mlkem768_keygen`・`mlkem768_encaps`・`mlkem768_decaps`）と SHA3-256 も提供しています。こちらは形式検証済みの libcrux を同梱しており、使うプログラムにだけ組み込まれます（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。
+- **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
 
 ## Web サーバー
 
-`std/net`（ノンブロッキング TCP、epoll/kqueue、ワーカープロセス）と `std/http`（HTTP/1.1）で、堅牢な Web サーバーを書けます。リクエストパーサとサーバーの状態遷移は Kei で書かれ、全関数が証明済みです（std/http と std/net 全体の証明は約 1.4 秒）。アプリケーションは「リクエストを受け取りレスポンスを返す純粋関数」なので、ほかのコードと同じように証明やプロパティテストができます。
+`std/net`（ノンブロッキング TCP、epoll/kqueue、ワーカープロセス）と `std/http`（HTTP/1.1）で、堅牢な Web サーバーを書けます。リクエストパーサとサーバーの状態遷移は Kei で書かれ、全関数が証明済みです（std/http 全体の証明は約 1.5 秒）。アプリケーションは「リクエストを受け取りレスポンスを返す純粋関数」なので、ほかのコードと同じように証明やプロパティテストができます。
 
 ```kei
 import "std/http"
@@ -262,13 +279,7 @@ fn main(io: Io) {
 - **堅牢性**: ヘッダ・本文サイズ、ヘッダ数、同時接続数の上限、ヘッダ読み取り・アイドル・書き込みのタイムアウト、keep-alive、chunked、`Expect: 100-continue`、`HEAD` に対応。Content-Length と Transfer-Encoding の矛盾などリクエストスマグリングにつながる入力は 400 で拒否します。
 - **証明済みの性質**: パーサは任意の入力で停止し、受理したメソッドはトークン、ヘッダは RFC 9110 の文字だけ、本文は上限以内であることを証明しています。レスポンスのシリアライズは不正なヘッダ（CR/LF の注入）を出力しません。
 - **事故の起きにくい API**: 静的ファイルは正規化済みのパスを表す篩型 `SafePath` を通じてしか配信できず、`/../` や `%2e%2e` によるディレクトリトラバーサルは書けません。`query_get` は `Found`・`Missing`・`Malformed` を、`route_match`（`/users/:id` など）は `Option` を返すため、`match` の網羅性により、欠落や不正な入力、不一致の見落としを防げます。
-- **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。`Result` を返し、失敗時は `Err(理由)` になります（平文の `http://` のみ。呼び出し元のプロセスをブロックします）。
-- **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
-- **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。
-- **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
-- **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
-- **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。証明書検証用として、ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 の署名検証も備えています（2048 ビット未満の RSA 鍵は拒否し、PKCS#1 v1.5 のパディングは Kei で組み立て直して全体を比較します）。これらは証明書チェーンの検証専用で、TLS ハンドシェイクの署名には使いません（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。TLS サーバーのハンドシェイク署名用に、RSA-PSS 署名（`rsa_pss_sign`）も備えています。耐量子暗号として、ML-KEM-768（FIPS 203、`mlkem768_keygen`・`mlkem768_encaps`・`mlkem768_decaps`）と SHA3-256 も提供しています。こちらは形式検証済みの libcrux を同梱しており、使うプログラムにだけ組み込まれます（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。
-- **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
+- **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。`Result` を返し、失敗時は `Err(理由)` になります。`https://` にも対応し、既定ではサーバーの証明書を OS のルートストアで検証します（呼び出し元のプロセスをブロックします）。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
 
@@ -277,7 +288,16 @@ fn main(io: Io) {
 - [`examples/todo`](examples/todo): JSON API（作成・一覧・取得・更新・削除）と、それを使う小さな Web ページ。`/api/todos/:id` のルーティング、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` で組み立てる JSON 出力、静的ファイルの配信、アクセスログを含みます。API は I/O を持たないパッケージとして切り出しているため全関数が証明済みで、プロパティテスト（どんな入力にも 2xx か 4xx を返し本文は正しい JSON になる、作成した項目を読み戻せる、など）でも確かめています。`kei build examples/todo -o todo && ./todo 8080` で起動し、http://localhost:8080/ を開きます。
 - [`examples/webserver`](examples/webserver/main.kei): ルーティング・クエリ・静的ファイルだけの最小のサーバー例です。
 
-設計は [docs/05-net.md](docs/05-net.md) にあります。HTTP クライアント（`http.get`・`http.fetch`）は `https://` にも対応し、既定ではサーバーの証明書を OS のルートストアで検証します。TLS 1.3 は Kei で書いて証明しながら実装しており、鍵スケジュール・レコード保護・クライアントとサーバーのハンドシェイクが `std/tls` に入りました。`tls.dial(io, host, port, roots, timeout_ms)` は、サーバーの証明書チェーン（ホスト名・有効期間・CA の制約）を `std/x509` で検証してから接続し（[ADR 0023](docs/adr/0023-x509-validation.md)）、ハンドシェイクの署名は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れます（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。信頼するルートは `tls.system_roots(io)` で OS のルートストアから読み込めます。サーバーの Ed25519 公開鍵を固定して信頼する `tls.dial_pinned` もあり、検証を省くモードは用意しません（[ADR 0021](docs/adr/0021-tls-protocol-in-kei.md)）。サーバー側は、`tls.identity(cert_pem, key_pem)` で証明書チェーンと秘密鍵を読み込み、`tls.accept(io, tcp, identity, timeout_ms)` でハンドシェイクします。署名は Ed25519 と 3072 ビット以上の RSA-PSS のみです（[ADR 0025](docs/adr/0025-tls-server.md)）。`std/http` のサーバーは、`http.with_tls(cfg, identity)` で設定すると同じイベントループのまま HTTPS で待ち受けます（`examples/webserver` は証明書と鍵のファイルを引数に渡すと HTTPS で動きます）。構造化並行は今後の予定です。Go の `crypto/tls` や OpenSSL とは、クライアント・サーバーの両方で相互接続を確認しています。TLS は TLS 1.3 と AEAD 暗号スイートのみを実装し（[ADR 0006](docs/adr/0006-tls-and-crypto-policy.md)）、鍵交換は相手が対応していれば耐量子ハイブリッドの X25519MLKEM768 を使い、対応していなければ X25519 にフォールバックします（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。使われた鍵交換は `tls.key_exchange(session)` で確かめられます。
+設計は [docs/05-net.md](docs/05-net.md) にあります。構造化並行は今後の予定です。
+
+### TLS と HTTPS
+
+TLS 1.3 は Kei で書いて証明しながら実装しており、鍵スケジュール・レコード保護・クライアントとサーバーのハンドシェイクが `std/tls` に入っています。暗号プリミティブは `std/crypto`（同梱の検証済み C）を使います。
+
+- **クライアント**: `tls.dial(io, host, port, roots, timeout_ms)` は、サーバーの証明書チェーン（ホスト名・有効期間・CA の制約）を `std/x509` で検証してから接続し（[ADR 0023](docs/adr/0023-x509-validation.md)）、ハンドシェイクの署名は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れます（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。信頼するルートは `tls.system_roots(io)` で OS のルートストアから読み込めます。サーバーの Ed25519 公開鍵を固定して信頼する `tls.dial_pinned` もあり、検証を省くモードは用意しません（[ADR 0021](docs/adr/0021-tls-protocol-in-kei.md)）。HTTP クライアント（`http.get`・`http.fetch`）は `https://` でこれを使います。
+- **サーバー**: `tls.identity(cert_pem, key_pem)` で証明書チェーンと秘密鍵を読み込み、`tls.accept(io, tcp, identity, timeout_ms)` でハンドシェイクします。署名は Ed25519 と 3072 ビット以上の RSA-PSS のみです（[ADR 0025](docs/adr/0025-tls-server.md)）。`std/http` のサーバーは、`http.with_tls(cfg, identity)` で設定すると同じイベントループのまま HTTPS で待ち受けます（`examples/webserver` は証明書と鍵のファイルを引数に渡すと HTTPS で動きます）。
+- **方式**: TLS 1.3 と AEAD 暗号スイートのみを実装します（[ADR 0006](docs/adr/0006-tls-and-crypto-policy.md)）。鍵交換は相手が対応していれば耐量子ハイブリッドの X25519MLKEM768 を使い、対応していなければ X25519 にフォールバックします（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。使われた鍵交換は `tls.key_exchange(session)` で確かめられます。
+- **相互接続**: Go の `crypto/tls` や OpenSSL とは、クライアント・サーバーの両方で相互接続を確認しています。
 
 ## セルフホスト
 
@@ -298,7 +318,7 @@ Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定�
 
 - 制約付きジェネリクス（`==` などが使える型パラメータ）、任意のキー型の Map、直接の入れ子配列（`[[T]]`）は未対応です（Map のキーは現在のところ `Str` か `Int`）
 - 並行処理・エフェクト行・`protocol` はロードマップ上の機能です
-- 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\* もここに加わります
+- 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\*（ML-KEM や SHA-3 を使う場合は libcrux も）がここに加わります
 
 詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限v01) を参照してください。
 
@@ -327,6 +347,9 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L3** 再帰型（`enum Tree { Leaf, Node(Tree, Int, Tree) }`）と再帰 `spec fn`、値の大きさによる停止性の証明
 - [x] **L4** ハッシュマップと集合（`std/strmap`・`std/intmap`、索引の不変条件まで証明済み）、仕様の中の構造的 `==`、式としての `if`、文脈から型が決まる `[]`
 - [x] **L5** 固定幅整数（`Byte`・`U16`・`U32`・`I32`）、明示的なラップとビット演算（SHA-256 を証明済み）
+- [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
+- [x] **D1・D2** `kei fmt`、ソース行付きの診断と `kei fix`
+- [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
 - [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
@@ -352,8 +375,13 @@ src/
   names.rs                      修飾名と C 識別子の生成
   typeck.rs                     型検査とケイパビリティ規則（stage0、凍結）
   verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
+  vcache.rs                     関数ごとの検証キャッシュ
+  specq.rs                      仕様品質チェック（--spec-check）
   codegen.rs                    C 生成と PBT ハーネス
-  diag.rs                       診断とエラーコード
+  diag.rs  fixes.rs             診断とエラーコード、修正案と kei fix
+  fmt.rs                        kei fmt の対象ファイル探索と報告（整形自体は compiler/fmt）
+  pretty.rs  review.rs          契約の Kei 構文での表示、kei review
+  mcp.rs                        kei mcp（MCP サーバー）
   main.rs                       CLI
 std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/json・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
