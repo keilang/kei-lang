@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `std/x509`: X.509 証明書の厳格な解析（最短形式の DER、バージョン 3 のみ、内外の署名アルゴリズムの一致、重複拡張と理解しない critical 拡張の拒否）、PEM の読み込み、発行者の鍵による署名の確認、SAN の DNS 名による名前照合（CN は使わず、ワイルドカードは左端の 1 ラベルのみ）、チェーン検証（有効期間・CA フラグ・鍵用途・EKU・パス長、最大 10 段）。I/O を持たず全関数を証明済み。Python の `cryptography` で作った証明書（Ed25519・P-256・RSA PKCS#1 v1.5・RSA-PSS）と、改ざん・不正な DER・規則違反のチェーンで確認し、システムのルートストアの全証明書を解析できることも確認（ADR 0023）
 - `kei verify --spec-check [--json]`（ロードマップ V3）: 契約そのものの品質を調べる。満たす入力のない `requires`（`K0304`、エラー）、`requires` と型だけから導ける `ensures`（`K0305`、警告）、本体に小さな変異（比較演算子の入れ替え、整数リテラルの変更、代入の削除など、1 関数あたり最大 12 個）を入れても証明が通る箇所（`K0306`、警告）を報告し、関数ごとの `spec_strength`（変異を検出できた割合）を出力する。`kei cert --spec-check` は関数ごとに `spec_strength` を加え、MCP の `kei_verify` は `spec_check` を受け付ける（ADR 0022）
 - `std/crypto`: 証明書の署名検証 `p256_verify`（ECDSA P-256、非圧縮形式の公開鍵）、`rsa_pss_verify`（MGF1、ソルト長はハッシュ長）、`rsa_pkcs1_verify`（RSASSA-PKCS1-v1_5）、`rsa_key_ok`（2048〜8192 ビット、指数は 3 以上 2^31 未満の奇数）。HACL\* の P-256・RSA-PSS・多倍長整数を同梱する C に追加し、PKCS#1 v1.5 のパディングは Kei で組み立てて全体を比較する。証明書チェーンの検証専用で、ハンドシェイクの署名には使わない（ADR 0019）。Python の `cryptography` で作ったベクタ（2048・3072 ビット、SHA-256/384/512）と、改ざん・鍵の制限・任意入力に対する PBT で確認
 - `std/tls`: TLS 1.3 クライアントのハンドシェイク。I/O を持たない状態機械（`client`・`client_input`・`seal`・`close`。ServerHello・EncryptedExtensions・Certificate・CertificateVerify・Finished・KeyUpdate・NewSessionTicket・アラートを処理）と、ブロッキング API の `dial`・`write`・`read`・`shutdown`。サーバーは固定した Ed25519 公開鍵で信頼し、検証を省くモードはない。全関数を証明済みで、Go の `crypto/tls` サーバーとの相互接続テスト（CI）と、任意の入力で接続状態にならないことを確かめる PBT で確認

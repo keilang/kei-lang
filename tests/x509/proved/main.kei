@@ -1,0 +1,11 @@
+// Imports std/x509 so that `kei verify --strict` proves every function of
+// the package (std packages are proved through a program that uses them).
+import "std/os"
+import "std/x509"
+
+fn main(io: Io) {
+    match x509.parse("") {
+        Ok(c) => { os.print(io, to_str(c.not_after) + "\n") }
+        Err(e) => { os.print(io, e + "\n") }
+    }
+}
