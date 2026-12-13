@@ -1,0 +1,48 @@
+// Pattern: avoiding integer overflow. Every `+ - *` on `Int` in code must be
+// proved not to overflow 64 bits. Bound the inputs with `requires` or a
+// refinement type, or rearrange the arithmetic so that intermediate values
+// stay small: `lo + (hi - lo) / 2` instead of `(lo + hi) / 2`.
+
+type Percent = Int where 0 <= self && self <= 100
+
+fn midpoint(lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi
+    ensures lo <= result && result <= hi
+{
+    return lo + (hi - lo) / 2
+}
+
+fn discount(price: Int, p: Percent) -> Int
+    requires 0 <= price && price <= 1000000000000
+    ensures 0 <= result && result <= price
+{
+    return price - price * p / 100
+}
+
+// binary search over a sorted array: the classic place for midpoint
+fn find(xs: [Int], key: Int) -> Int
+    requires forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+    ensures -1 <= result && result < len(xs)
+    ensures result >= 0 ==> xs[result] == key
+    ensures result == -1 ==> forall i in 0..len(xs): xs[i] != key
+{
+    var lo = 0
+    var hi = len(xs)
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= len(xs)
+        invariant forall i in 0..lo: xs[i] < key
+        invariant forall i in hi..len(xs): xs[i] > key
+        decreases hi - lo
+    {
+        let mid = midpoint(lo, hi - 1)
+        if xs[mid] == key {
+            return mid
+        }
+        if xs[mid] < key {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return -1
+}

@@ -114,6 +114,7 @@ kei fmt                            # format source in the one style (--check onl
 kei review --markdown              # show what a human needs to review against main
 kei fix                            # apply the fixes suggested by diagnostics (--dry-run only lists them)
 kei explain K0301                  # explain an error code
+kei spec                           # the language reference for models, with proof patterns
 ```
 
 | Command | What it does |
@@ -140,6 +141,8 @@ kei explain K0301                  # explain an error code
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
 ```
+
+`kei spec` prints the complete language reference written for models (about 20k tokens) followed by worked proof patterns; over MCP it is the resource `kei://spec`. CI proves every code block in it, so a model that imitates the examples does not learn code that fails. `kei spec --skill` prints an agent skill (for example `mkdir -p .claude/skills/kei && kei spec --skill > .claude/skills/kei/SKILL.md`). The skill only tells the agent to read `kei spec`, so it stays correct when the compiler is updated ([ADR 0037](docs/adr/0037-kei-spec-for-models.md), Japanese).
 
 ## Editors (LSP)
 
@@ -362,6 +365,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V4** fine-grained capabilities (`Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console`) and a per-function capability list in `kei cert`
 - [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, counterexample replay and regression tests, `kei review`
 - [x] **V5** modular verification (`opaque spec fn` with `reveal` to hide definitions, ghost `lemma fn`)
+- [x] **X3** `kei spec` (the language reference for models and proof patterns, every code block proved) and an agent skill
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [ ] **M3** the rest of structured concurrency (`select`, I/O inside tasks)
@@ -396,6 +400,7 @@ src/
   fmt.rs                        kei fmt file discovery and reporting (the formatter itself is compiler/fmt)
   pretty.rs  review.rs          contracts printed in Kei syntax, kei review
   mcp.rs                        kei mcp (MCP server)
+  spec.rs                       kei spec (the language reference for models; the text is in docs/spec/)
   main.rs                       CLI
 std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/json, std/encoding, std/http, std/tls and std/x509 are proved; std/os, std/net and std/crypto include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)

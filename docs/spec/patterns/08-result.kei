@@ -1,0 +1,68 @@
+// Pattern: failure as a value. Functions that can fail return
+// `Result<T, E>` (or `Option<T>`); `let v = f()?` returns the `Err` early.
+// Put the facts callers need on the `Ok` branch with `match result`.
+
+// 10 to the power n
+spec fn pow10(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { 10 * pow10(n - 1) }
+}
+
+enum ParseError { Empty, NotDigit(Int), TooLong }
+
+fn parse_small(s: Str) -> Result<Int, ParseError>
+    ensures match result { Ok(v) => 0 <= v && v < 1000000, Err(e) => true }
+{
+    if len(s) == 0 {
+        return Err(Empty)
+    }
+    if len(s) > 6 {
+        return Err(TooLong)
+    }
+    var v = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && len(s) <= 6
+        invariant 0 <= v && v < pow10(i)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return Err(NotDigit(i))
+        }
+        v = v * 10 + (c - '0')
+        i = i + 1
+    }
+    six_digits(len(s))
+    return Ok(v)
+}
+
+// induction: a value below 10^n with n <= 6 is below 1000000
+lemma fn six_digits(n: Int)
+    requires 0 <= n && n <= 6
+    ensures pow10(n) <= 1000000
+    decreases 6 - n
+{
+    if n < 6 {
+        six_digits(n + 1)
+    }
+}
+
+fn add_pair(a: Str, b: Str) -> Result<Int, ParseError> {
+    let x = parse_small(a)?
+    let y = parse_small(b)?
+    return Ok(x + y)
+}
+
+fn main(io: Io) {
+    match add_pair("120", "3x") {
+        Ok(v) => { println(io, v) }
+        Err(e) => {
+            match e { // patterns do not nest: match again
+                NotDigit(i) => { println(io, "not a digit at " + to_str(i)) }
+                _ => { println(io, "bad input") }
+            }
+        }
+    }
+}

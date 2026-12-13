@@ -1,0 +1,36 @@
+// Pattern: updating a struct in place with `inout`. The caller passes `&x`;
+// in `ensures`, `x` is the final value and `old(x)` the value on entry. Say
+// what changes and also what stays the same: the caller knows nothing else
+// about `x` after the call.
+
+struct Account { id: Int, balance: Int, frozen: Bool }
+
+fn deposit(inout a: Account, amount: Int)
+    requires 0 < amount && amount <= 1000000
+    requires 0 <= a.balance && a.balance <= 1000000000
+    ensures a.balance == old(a).balance + amount
+    ensures a.id == old(a).id && a.frozen == old(a).frozen
+{
+    a.balance = a.balance + amount
+}
+
+fn withdraw(inout a: Account, amount: Int) -> Bool
+    requires 0 < amount && 0 <= a.balance
+    ensures result ==> a.balance == old(a).balance - amount
+    ensures !result ==> a.balance == old(a).balance
+    ensures 0 <= a.balance && a.id == old(a).id && a.frozen == old(a).frozen
+{
+    if a.frozen || a.balance < amount {
+        return false
+    }
+    a.balance = a.balance - amount
+    return true
+}
+
+fn main(io: Io) {
+    var a = Account { id: 7, balance: 100, frozen: false }
+    deposit(&a, 50)
+    let ok = withdraw(&a, 120)
+    println(io, ok)
+    println(io, a.balance)
+}

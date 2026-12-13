@@ -97,7 +97,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | S8 | std/http の実用化（URL・クエリ・安全なパス・静的ファイル） | S | S7, N1 | v0.2 | ✅ |
 | S9 | HTTP クライアント（平文 HTTP/1.1） | S | N1 | v0.2 | ✅ |
 | V5 | モジュラ検証（opaque/reveal・lemma・トリガ） | V | V1 | v0.4 | ✅ |
-| X3 | `kei spec`（LLM 用言語仕様）と skills | X | L2 | v0.4 | ⬜ |
+| X3 | `kei spec`（LLM 用言語仕様）と skills | X | L2 | v0.4 | ✅ |
 | C4 | 決定的シミュレーションテスト | C | C2 | v0.5 | ⬜ |
 | V7 | `protocol` と有界モデル検査 | V | L4, C2 | v0.5 | ⬜ |
 | V8 | `actor implements` と状態付き PBT | V | V7 | v0.5 | ⬜ |
@@ -383,6 +383,7 @@ graph LR
 **X3 `kei spec` と skills**
 - 内容: 言語仕様全文を LLM のコンテキストに載る形で出力。よくある証明パターン（ループ不変条件、オーバーフロー回避等）を短い例集として同梱。
 - 完了条件: `kei spec` の出力が 30k トークン以内で、全コード片が `kei check` を通る（CI）。
+- 実装: 英語の仕様 `docs/spec/kei.md` と証明パターン集 `docs/spec/patterns/*.kei`（11 個）を `kei` に埋め込み、`kei spec` で出力する。MCP リソース `kei://spec`、エージェント用 skill（`kei spec --skill`）も加えた。`tests/spec.rs` は、コード片 30 個がすべて `kei verify --strict` で証明されること（完了条件より強い）、キーワード・診断コード・std パッケージがすべて本文にあること、多めに数えた見積もりで 3 万トークン以下（現在約 1.9 万）であることを確かめる（[ADR 0037](adr/0037-kei-spec-for-models.md)）。
 
 **X4 Kei 版 vericoding ベンチ**
 - 内容: 仕様（契約）だけを与えて実装と証明を AI に書かせる課題 50 問（配列・文字列・構造体・再帰・並行を含む）。採点は `kei verify` + `kei test`。

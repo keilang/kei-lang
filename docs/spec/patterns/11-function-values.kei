@@ -1,0 +1,27 @@
+// Pattern: passing functions. A parameter of function type is called or
+// passed on; `pre(f, x)` in a contract says that `f`'s `requires` holds for
+// `x`. A lambda's body is a single `return`, and outer values are copied in;
+// the lambda is proved for any captured value its `requires` allows.
+
+import "std/arrays"
+
+fn apply_twice(f: fn(Int) -> Int, x: Int) -> Int
+    requires pre(f, x) && pre(f, f(x))
+    ensures result == f(f(x))
+{
+    return f(f(x))
+}
+
+fn add3(x: Int) -> Int
+    requires 0 <= x && x <= 1000
+    ensures result == x + 3
+{
+    return x + 3
+}
+
+fn main(io: Io) {
+    println(io, apply_twice(add3, 10))
+    let k = 10
+    let xs = arrays.map([1, 2, 3], fn(x: Int) -> Int requires 0 <= x && x <= 100 && 0 <= k && k <= 100 { return x * k })
+    println(io, xs)
+}

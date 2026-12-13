@@ -1,0 +1,48 @@
+// Pattern: scanning a string. `Str` is a byte string: `s[i]` is the byte at
+// `i` (an `Int` in 0..256) and `'0'` is the byte value 48. Indexing and
+// `substr` are proof obligations, so loops carry the index bounds.
+
+fn is_digit(c: Int) -> Bool {
+    return '0' <= c && c <= '9'
+}
+
+// the number of leading decimal digits
+fn digits_prefix(s: Str) -> Int
+    ensures 0 <= result && result <= len(s)
+    ensures forall i in 0..result: is_digit(s[i])
+{
+    var i = 0
+    while i < len(s) && is_digit(s[i])
+        invariant 0 <= i && i <= len(s)
+        invariant forall j in 0..i: is_digit(s[j])
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+// the value of the digits, stopping before the value could overflow: a
+// guard in the loop condition is often simpler than proving a bound
+fn value(s: Str) -> Int
+    requires forall i in 0..len(s): is_digit(s[i])
+    ensures 0 <= result && result < 1000000000000000000
+{
+    var v = 0
+    var i = 0
+    while i < len(s) && v < 100000000000000000
+        invariant 0 <= i && i <= len(s)
+        invariant 0 <= v && v < 1000000000000000000
+        decreases len(s) - i
+    {
+        v = v * 10 + (s[i] - '0')
+        i = i + 1
+    }
+    return v
+}
+
+fn main(io: Io) {
+    let s = "2048 bytes"
+    let n = digits_prefix(s)
+    println(io, value(substr(s, 0, n)))
+}

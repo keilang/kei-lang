@@ -1,6 +1,6 @@
 # AGENTS.md — writing Kei as an AI agent
 
-Kei proves your code correct with an SMT solver. You write the contract (what the function must do); the compiler proves the body meets it, and refuses to build if it cannot. This page is the short version of what you need. The full reference is `docs/03-language.md` (MCP resource `kei://docs/language`).
+Kei proves your code correct with an SMT solver. You write the contract (what the function must do); the compiler proves the body meets it, and refuses to build if it cannot. This page is the short version of what you need. Run `kei spec` (MCP resource `kei://spec`) for the complete language reference written for models, with worked proof patterns; every example in it is proved.
 
 ## The loop
 

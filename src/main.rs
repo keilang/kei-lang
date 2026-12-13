@@ -20,6 +20,7 @@ mod names;
 mod parser;
 mod pretty;
 mod review;
+mod spec;
 mod specq;
 mod typeck;
 mod vcache;
@@ -69,6 +70,8 @@ build and check:
   kei fmt    [PATH...] [--check] [--json]     lay out source files in the one Kei style
                                               (--check lists files that need it; --stdout FILE prints)
   kei explain <CODE>                          explain a diagnostic code
+  kei spec   [--skill] [--json]               the language reference for models and worked proof
+                                              patterns (--skill prints an agent skill file)
   kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
                                               test, cert, build, fmt, review, explain;
                                               paths stay inside the cwd)
@@ -295,6 +298,7 @@ fn main() {
         }
         "mcp" => exit(mcp::serve()),
         "lsp" => exit(lsp::serve()),
+        "spec" => exit(spec::cmd(&args[1..])),
         "fmt" => exit(fmt::cmd(&args[1..])),
         "review" => exit(review::cmd(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {

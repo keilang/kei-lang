@@ -1,0 +1,31 @@
+// Pattern: a pure core and a thin I/O shell. Functions without capability
+// parameters are pure, so they are proved and property-tested in full.
+// Only the shell takes capabilities, and each function takes the narrowest
+// one it needs (`Console`, `Env`, `Fs`, ...), which `kei cert` records.
+
+import "std/fs"
+import "std/os"
+import "std/strings"
+
+// pure: the whole logic, proved
+fn summary(text: Str) -> Str {
+    let words = strings.fields(text)
+    return to_str(len(words)) + " words"
+}
+
+// the shell: reads, calls the core, prints
+fn report(fs: Fs, con: Console, path: Str) {
+    match fs.read(fs, path) {
+        Ok(text) => { println(con, summary(text)) }
+        Err(e) => { os.eprint(con, fs.describe(e) + "\n") }
+    }
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    if len(args) == 1 {
+        report(io, io, args[0])
+    } else {
+        os.eprint(io, "usage: words FILE\n")
+    }
+}
