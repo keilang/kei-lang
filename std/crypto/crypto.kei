@@ -2,12 +2,12 @@
 // signatures for TLS 1.3 and for applications.
 //
 // The primitives are HACL* code (formally verified C from Project Everest,
-// bundled in runtime/hacl): SHA-2, ChaCha20-Poly1305, X25519, Ed25519, and
-// for checking certificates ECDSA P-256 and RSA. HMAC, HKDF and PKCS#1 v1.5
-// padding are written in Kei. Only modern algorithms are offered (ADR 0006):
-// there is no MD5, SHA-1, RC4 or CBC here, and none will be added. P-256 and
-// RSA verify signatures in certificate chains only (ADR 0019); there is no
-// RSA encryption and no RSA or P-256 signing.
+// bundled in runtime/hacl): SHA-2, ChaCha20-Poly1305, X25519 and Ed25519,
+// plus ECDSA P-256 and RSA for certificate verification. HMAC, HKDF and
+// PKCS#1 v1.5 padding are written in Kei. Only modern algorithms are offered
+// (ADR 0006): there is no MD5, SHA-1, RC4 or CBC here, and none will be
+// added. P-256 and RSA verify signatures in certificate chains only
+// (ADR 0019); there is no RSA encryption and no RSA or P-256 signing.
 //
 // Byte strings are `Str`. Lengths are part of every contract, so a key or
 // nonce of the wrong size is a proof failure at the call site, not a
@@ -228,7 +228,7 @@ pub fn ed25519_verify(public: Str, msg: Str, sig: Str) -> Bool {
 // ---- certificate signatures (ADR 0019)
 //
 // ECDSA P-256 and RSA are here because most certificates on the web are
-// signed with them. std/tls uses them for certificate chains only and
+// signed with them. `std/tls` uses them for certificate chains only and
 // rejects them as handshake signatures. Keys and signatures come straight
 // from certificates; anything malformed is simply an invalid signature.
 
