@@ -193,9 +193,7 @@ fn create(inout app: App, req: http.Request) -> http.Response
                 return error(409, "the list is full")
             }
             let t = Todo { id: app.next_id, title: inp.title, done: inp.has_done && inp.done }
-            var todos = app.todos
-            intmap.put(&todos, t.id, t)
-            app.todos = todos
+            store(&app, t)
             app.next_id = app.next_id + 1
             return with_header(reply_json(201, todo_json(t)), "location", "/api/todos/" + to_str(t.id))
         }
@@ -219,26 +217,40 @@ fn show(app: App, id: Int) -> http.Response
     }
 }
 
+// The item with the fields that were sent replaced.
+fn patched(t: Todo, inp: Input) -> Todo {
+    var u = t
+    if inp.has_title {
+        u.title = inp.title
+    }
+    if inp.has_done {
+        u.done = inp.done
+    }
+    return u
+}
+
+// Stores an item under its id (split out to keep the proofs small).
+fn store(inout app: App, t: Todo)
+    requires intmap.ok(app.todos)
+    ensures intmap.ok(app.todos) && app.next_id == old(app).next_id
+{
+    var todos = app.todos
+    intmap.put(&todos, t.id, t)
+    app.todos = todos
+}
+
 fn update(inout app: App, id: Int, req: http.Request) -> http.Response
     requires intmap.ok(app.todos)
     ensures intmap.ok(app.todos) && app.next_id == old(app).next_id
 {
     let found = intmap.get(app.todos, id)
+    let r = read_input(req)
     match found {
         Some(t) => {
-            let r = read_input(req)
             match r {
                 Ok(inp) => {
-                    var u = t
-                    if inp.has_title {
-                        u.title = inp.title
-                    }
-                    if inp.has_done {
-                        u.done = inp.done
-                    }
-                    var todos = app.todos
-                    intmap.put(&todos, id, u)
-                    app.todos = todos
+                    let u = patched(t, inp)
+                    store(&app, u)
                     return reply_json(200, todo_json(u))
                 }
                 Err(e) => {
