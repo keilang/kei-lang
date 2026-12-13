@@ -35,5 +35,41 @@ actor Mutex implements Lock {
     }
 }
 
+protocol Gate {
+    var opened: Int = 0
+
+    action open(k in 0..10)
+        requires opened < 1000
+    {
+        opened = opened + k
+    }
+
+    invariant bounded: 0 <= opened && opened < 1010
+}
+
+type Small = Int where 0 <= self && self < 3
+
+// a narrower parameter type would be assumed by the action and never checked
+actor Turnstile implements Gate {
+    var count: Int = 0
+
+    refines {
+        opened: count,
+    }
+
+    action open(k: Small) {
+        count = count + k
+    }
+}
+
+// checks nothing
+actor Idle implements Gate {
+    var count: Int = 0
+
+    refines {
+        opened: count,
+    }
+}
+
 fn main() {
 }

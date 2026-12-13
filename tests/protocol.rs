@@ -189,4 +189,35 @@ fn an_actor_must_match_its_protocol() {
     let ms: Vec<&str> = ds.iter().map(|d| d["message"].as_str().unwrap()).collect();
     assert!(ms.iter().any(|m| m.contains("takes (who: Int), but the protocol's action takes ()")), "{ms:?}");
     assert!(ms.iter().any(|m| m.contains("`steal` of actor `Mutex` is not an action of protocol `Lock`")), "{ms:?}");
+    assert!(ms.iter().any(|m| m.contains("takes (k: Small), but the protocol's action takes (k: Int)")), "{ms:?}");
+    assert!(ms.iter().any(|m| m.contains("actor `Idle` has no action")), "{ms:?}");
+}
+
+#[test]
+fn an_actor_implements_the_protocol_of_its_own_package() {
+    // lib has a protocol of the same name whose action adds 2 * k
+    let (code, _, err) = kei(&["verify", "tests/protocol/shadow"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("proved   function `Tally@add`"), "{err}");
+    let (code, v) = check("tests/protocol/shadow", &[]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["actors"][0]["status"], "tested", "{v}");
+}
+
+#[test]
+fn a_cached_proof_is_redone_when_the_protocol_action_changes() {
+    let dir = std::env::temp_dir().join(format!("kei-actor-cache-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("c.kei");
+    let src = "protocol Counter {\n    var n: Int = 0\n\n    action add(k in 0..3)\n        requires n < 100\n    {\n        n = n + k\n    }\n\n    invariant small: 0 <= n && n < 103\n}\n\nactor C implements Counter {\n    var m: Int = 0\n\n    refines {\n        n: m,\n    }\n\n    action add(k: Int) {\n        m = m + k\n    }\n}\n\nfn main() {\n}\n";
+    std::fs::write(&file, src).unwrap();
+    let path = file.to_str().unwrap();
+    let (code, _, err) = kei(&["verify", path]);
+    assert_eq!(code, 0, "{err}");
+    // only the protocol's body changes: the actor's proof must not come from the cache
+    std::fs::write(&file, src.replace("n = n + k", "n = n + 2 * k")).unwrap();
+    let (code, _, err) = kei(&["verify", path]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("the view's `n` is what `Counter.add` makes it"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -226,14 +226,14 @@ pub(crate) struct ProgCtx<'a> {
     rec_specs: HashSet<String>,
     /// the actions of actors (roadmap V8): each must do to its view what
     /// the protocol's action does to the protocol's state
-    steps: HashMap<&'a str, Step<'a>>,
+    pub(crate) steps: HashMap<&'a str, Step<'a>>,
 }
 
 /// An action `A@a` of an actor, and the protocol action `P@a` that it
 /// implements.
-struct Step<'a> {
-    action: &'a FnDecl,
-    view: &'a str,
+pub(crate) struct Step<'a> {
+    pub(crate) action: &'a FnDecl,
+    pub(crate) view: &'a str,
     label: &'a str,
     protocol: &'a str,
 }
@@ -251,7 +251,7 @@ impl<'a> ProgCtx<'a> {
             prog.fns.iter().filter(|f| f.kind == FnKind::Spec && groups.contains_key(&f.name)).map(|f| f.name.clone()).collect();
         let mut steps = HashMap::new();
         for a in &prog.actors {
-            let Some(pr) = prog.protocols.iter().find(|p| p.name == a.protocol) else { continue };
+            let Some(pr) = prog.protocol_of(a) else { continue };
             for h in &a.actions {
                 if let Some(pa) = pr.actions.iter().find(|x| x.label == h.label) {
                     if let Some(&action) = fns.get(pa.func.as_str()) {

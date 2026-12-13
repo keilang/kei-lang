@@ -546,8 +546,8 @@ spec fn client(owner: Int, waiting: [Bool], c: Int) -> Client {
 ```
 
 - `kei verify` は action ごとに次を証明します。actor の不変条件を満たし、ビューが `P` の不変条件を満たし、`P` の action を実行できる（範囲とガードが成り立つ）状態から始めたとき、action は actor の不変条件を保ち、ビューを「古いビューに `P` の action を実行した結果」と等しくします。初期状態のビューが `P` の初期状態であることも証明します。失敗すると、食い違う `P` の状態変数を示します（「the view's `x` is what `P.a` makes it」）。
-- `kei check-protocol`（`kei test` と `kei cert` も実行）は、`P` が許す action の列をランダムに作り、`P` と actor に並べて流して、各手のあとビューと `P` の状態を比べます。既定は最大 20 手の列を 10000 本です（`--sequences N`、`--steps N`、`--seed S`）。食い違いや action の失敗は `K0236` で、列を縮めたうえで最後の行に食い違う変数を示します。
-- actor とプロトコルが合わない（プロトコルや action が見つからない、引数が違う）ときは `K0235` です。このエラーがある間は、生成される関数の型検査をしません（分かりにくいエラーが重ならないように）。
+- `kei check-protocol`（`kei test` と `kei cert` も実行）は、`P` が許す action の列をランダムに作り、`P` と actor に並べて流して、各手のあとビューと `P` の状態を比べます。既定は最大 20 手の列を 10000 本です（`--sequences N`、`--steps N`、`--seed S`）。食い違い、action の失敗、ビューを計算できないこと（`refines` の中の添字の範囲外など）は `K0236` で、列を縮めたうえで最後の行に食い違う変数を示します。一度も実行されなかった actor の action は `K0233` です。
+- actor とプロトコルが合わない（同じパッケージにプロトコルが見つからない、action が見つからない、引数やその型が違う、action が 1 つもない）ときは `K0235` です。引数の型はプロトコルと完全に同じでなければなりません。狭い篩型を書くと、action はそれを仮定するだけで誰も確かめないからです。このエラーがある間は、生成される関数の型検査をしません（分かりにくいエラーが重ならないように）。
 - 証明は `P` の不変条件を仮定し、その不変条件は `kei check-protocol` がその深さまでしか確かめていません。ランダムな列による検査は何も仮定しません。actor も通常の宣言になります。構造体 `A`、`A@init`、ビューの `spec fn A@abs`、action ごとの関数 `A@a`（actor の状態を `inout` 引数に取る）です（[ADR 0040](adr/0040-actor-refinement-and-stateful-testing.md)、例題は [examples/twophase.kei](../examples/twophase.kei) の `Cluster`）。
 
 ### opaque spec fn と reveal

@@ -1,0 +1,18 @@
+// A protocol of a library with the same name as the one in the main
+// package, but other steps: the actor in the main package must not be
+// checked against it.
+pub protocol Counter {
+    var n: Int = 0
+
+    action add(k in 0..3)
+        requires n < 100
+    {
+        n = n + 2 * k
+    }
+
+    invariant small: 0 <= n && n < 106
+}
+
+pub fn one() -> Int {
+    return 1
+}

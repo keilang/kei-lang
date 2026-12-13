@@ -186,10 +186,24 @@ pub fn diags(rep: &Report, b: &Bounds) -> Vec<Diag> {
     for r in &rep.actors {
         let v = &r.run;
         if v["status"] == "ok" {
+            // an action that never ran was not tested
+            for (a, n) in v["actions"].as_object().into_iter().flatten() {
+                if n.as_u64() == Some(0) {
+                    let span = r.actions.iter().find(|(l, _)| l == a).map(|x| x.1).unwrap_or(r.span);
+                    out.push(
+                        Diag::error(
+                            "K0233",
+                            span,
+                            format!("actor `{}`: action `{a}` never ran in {} random sequences, so it was not tested", r.name, v["sequences"]),
+                        )
+                        .with_hint("the protocol rarely or never allows it within the sequence length: raise --steps or --sequences, or check the protocol's guards"),
+                    );
+                }
+            }
             continue;
         }
         let name = v["name"].as_str().unwrap_or("");
-        let msg = v["message"].as_str().unwrap_or("");
+        let msg = crate::names::kei_ident(v["message"].as_str().unwrap_or(""));
         let trace = v["trace"].as_array().cloned().unwrap_or_default();
         let steps = trace.len().saturating_sub(1);
         let what = match v["kind"].as_str().unwrap_or("") {
@@ -197,6 +211,8 @@ pub fn diags(rep: &Report, b: &Bounds) -> Vec<Diag> {
             "action" => format!("its action `{name}` fails after {} earlier action(s): {msg}", steps.saturating_sub(1)),
             "protocol" => format!("the protocol's action `{name}` fails: {msg}"),
             "init" => format!("its initial state cannot be built: {msg}"),
+            "view_failed" if steps == 0 => "the view (`refines`) of its initial state cannot be computed".to_string(),
+            "view_failed" => format!("after {steps} action(s), ending with `{name}`, its view (`refines`) cannot be computed"),
             _ => format!("its initial view is not the initial state of `{}`", r.protocol),
         };
         let span = r.actions.iter().find(|(l, _)| l == name).map(|x| x.1).unwrap_or(r.span);
@@ -222,8 +238,11 @@ pub fn diags(rep: &Report, b: &Bounds) -> Vec<Diag> {
             let name = v["name"].as_str().unwrap_or("");
             let what = match v["kind"].as_str().unwrap_or("") {
                 "invariant" => format!("invariant `{name}` is violated after {steps} action(s)"),
-                "init" => format!("the initial state cannot be built: {}", v["message"].as_str().unwrap_or("")),
-                _ => format!("action `{name}` fails after {steps} earlier action(s): {}", v["message"].as_str().unwrap_or("")),
+                "init" => format!("the initial state cannot be built: {}", crate::names::kei_ident(v["message"].as_str().unwrap_or(""))),
+                _ => format!(
+                    "action `{name}` fails after {steps} earlier action(s): {}",
+                    crate::names::kei_ident(v["message"].as_str().unwrap_or(""))
+                ),
             };
             let trace = v["trace"].as_array().map(|t| render_trace(t)).unwrap_or_default();
             out.push(Diag::error("K0232", r.span, format!("protocol `{}`: {what}; the shortest trace:{trace}", r.name)).with_hint(
@@ -270,7 +289,13 @@ pub fn actor_summary(rep: &Report) -> Value {
                 json!({
                     "name": r.name,
                     "implements": r.protocol,
-                    "status": if v["status"] == "ok" { "tested" } else { "failed" },
+                    "status": if v["status"] != "ok" {
+                        "failed"
+                    } else if v["actions"].as_object().is_some_and(|m| m.values().any(|n| n.as_u64() == Some(0))) {
+                        "vacuous"
+                    } else {
+                        "tested"
+                    },
                     "sequences": v["sequences"],
                     "steps": v["steps"],
                     "seed": v["seed"],
@@ -309,7 +334,8 @@ pub fn lines(rep: &Report, depth: u64) -> Vec<String> {
     let mut out: Vec<String> = rep.protocols.iter().map(|r| line(r, depth)).collect();
     for r in &rep.actors {
         let v = &r.run;
-        out.push(if v["status"] == "ok" {
+        let untested = v["actions"].as_object().is_some_and(|m| m.values().any(|n| n.as_u64() == Some(0)));
+        out.push(if v["status"] == "ok" && !untested {
             format!(
                 "  ok      actor `{}` implements `{}`: {} random sequences ({} actions) agree with the protocol",
                 r.name, r.protocol, v["sequences"], v["steps"]

@@ -4682,10 +4682,13 @@ fn check_action_params(inout c: Ck, p: parse.P, a: parse.Node) {
     }
 }
 
-// An actor names a protocol, and each of its actions an action of that
-// protocol with the same parameters.
+// An actor names a protocol of its package, has an action, and each of
+// its actions is an action of that protocol with the same parameters. The
+// protocol is found by its state struct, the type of the actor's view:
+// that name is qualified by its package, the protocol's own name is not.
 fn check_actor(inout c: Ck, p: parse.P, k: Int, n: parse.Node) {
     let g = c.prog
+    let state = tstr(p, kid(parse.node(p, kid(n, 2)), 1))
     var u = 0
     var found = false
     var pp = p
@@ -4701,7 +4704,7 @@ fn check_actor(inout c: Ck, p: parse.P, k: Int, n: parse.Node) {
             decreases len(up.decls) - i
         {
             let d = parse.node(up, up.decls[i])
-            if d.kind == "protocol" && d.text == n.aux {
+            if d.kind == "protocol" && parse.node(up, kid(d, 0)).text == state {
                 found = true
                 pp = up
                 pk = up.decls[i]
@@ -4711,20 +4714,25 @@ fn check_actor(inout c: Ck, p: parse.P, k: Int, n: parse.Node) {
         u = u + 1
     }
     if !found {
-        errh(&c, "K0235", k, "actor " + q(n.text) + " implements " + q(n.aux) + ", which is not a protocol of this package", "declare `protocol " + n.aux + " { ... }` in the same package")
+        errh(&c, "K0235", k, "actor " + q(n.text) + " implements " + q(n.aux) + ", which is not a protocol of this package", "declare `protocol " + n.aux + " { ... }` in the package of the actor")
         return
     }
     let nvars = len(parse.node(p, kid(n, 0)).kids)
+    var actions = 0
     var j = 3
     while j < len(n.kids)
-        invariant 3 <= j
+        invariant 3 <= j && 0 <= actions && actions <= j
         decreases len(n.kids) - j
     {
         let a = parse.node(p, n.kids[j])
         if a.kind == "aaction" {
+            actions = actions + 1
             check_handler(&c, p, n, a, nvars, pp, parse.node(pp, pk))
         }
         j = j + 1
+    }
+    if actions == 0 {
+        errh(&c, "K0235", k, "actor " + q(n.text) + " has no action", "implement at least one action of " + q(n.aux) + ": an actor without actions checks nothing")
     }
 }
 
@@ -4744,7 +4752,7 @@ fn check_handler(inout c: Ck, p: parse.P, n: parse.Node, a: parse.Node, nvars: I
         let pa = parse.node(pp, proto.kids[i])
         if pa.kind == "paction" && pa.text == a.text {
             found = true
-            want = action_params(c.prog, pp, pa)
+            want = action_params(pp, pa)
         }
         i = i + 1
     }
@@ -4752,15 +4760,17 @@ fn check_handler(inout c: Ck, p: parse.P, n: parse.Node, a: parse.Node, nvars: I
         errh(&c, "K0235", kid(a, 0), "action " + q(a.text) + " of actor " + q(n.text) + " is not an action of protocol " + q(n.aux), "name each action of an actor after the action of the protocol that it implements")
         return
     }
-    let got = handler_params(c.prog, p, parse.node(p, kid(a, 0)), nvars)
+    let got = handler_params(p, parse.node(p, kid(a, 0)), nvars)
     if !same_strs(got, want) {
         errh(&c, "K0235", kid(a, 0), "action " + q(a.text) + " of actor " + q(n.text) + " takes (" + join_strs(got) + "), but the protocol's action takes (" + join_strs(want) + ")",
-            "write the parameters of the protocol's action, in the same order (Int for `x in lo..hi`)")
+            "write the parameters of the protocol's action with the same types, in the same order (Int for `x in lo..hi`)")
     }
 }
 
-// `name: Type` for each parameter of the protocol action pa (Int for a range).
-fn action_params(g: Prog, pp: parse.P, pa: parse.Node) -> [Str] {
+// `name: Type` for each parameter of the protocol action pa (Int for a
+// range). Types are compared as written: a refinement of the protocol's
+// type would be assumed by the actor's action and never checked.
+fn action_params(pp: parse.P, pa: parse.Node) -> [Str] {
     var out = array(0, "")
     var j = 1
     while j < len(pa.kids)
@@ -4771,7 +4781,7 @@ fn action_params(g: Prog, pp: parse.P, pa: parse.Node) -> [Str] {
         let param = parse.node(pp, kid(q1, 0))
         var t = "Int"
         if kid(q1, 1) < 0 {
-            t = base(g, tstr(pp, kid(param, 0)))
+            t = tstr(pp, kid(param, 0))
         }
         out = push(out, param.text + ": " + t)
         j = j + 1
@@ -4781,7 +4791,7 @@ fn action_params(g: Prog, pp: parse.P, pa: parse.Node) -> [Str] {
 
 // `name: Type` for each parameter of the actor's function f after the
 // `nvars` state variables.
-fn handler_params(g: Prog, p: parse.P, f: parse.Node, nvars: Int) -> [Str]
+fn handler_params(p: parse.P, f: parse.Node, nvars: Int) -> [Str]
     requires nvars >= 0
 {
     let ps = parse.node(p, kid(f, 0))
@@ -4792,7 +4802,7 @@ fn handler_params(g: Prog, p: parse.P, f: parse.Node, nvars: Int) -> [Str]
         decreases len(ps.kids) - k
     {
         let param = parse.node(p, ps.kids[k])
-        out = push(out, param.text + ": " + base(g, tstr(p, kid(param, 0))))
+        out = push(out, param.text + ": " + tstr(p, kid(param, 0)))
         k = k + 1
     }
     return out

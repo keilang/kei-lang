@@ -368,6 +368,13 @@ impl ProtoAction {
 }
 
 impl Program {
+    /// The protocol an actor implements: the one whose state is the type of
+    /// the actor's view (names are qualified, unlike the protocol's name).
+    pub fn protocol_of(&self, a: &Actor) -> Option<&Protocol> {
+        let ret = &self.find_fn(&a.view)?.ret;
+        self.protocols.iter().find(|p| matches!(ret, TypeRef::Named(n) if *n == p.state))
+    }
+
     pub fn find_fn(&self, name: &str) -> Option<&FnDecl> {
         self.fns.iter().find(|f| f.name == name)
     }

@@ -622,9 +622,9 @@ The protocol becomes ordinary declarations, which `kei verify` proves like any o
 Two checks tie the actor to its protocol:
 
 - `kei verify` proves each action. The action starts in a state that satisfies the actor's invariants, whose view satisfies `P`'s invariants, and in which `P`'s action may run (its ranges and guards hold). It must keep the actor's invariants and leave the view equal to what `P`'s action makes of the old view. `kei verify` also proves that the initial view is `P`'s initial state. A failure names the state variable of `P` that differs ("the view's `x` is what `P.a` makes it").
-- `kei check-protocol` (also run by `kei test` and `kei cert`) runs random sequences of actions that `P` allows on `P` and on the actor side by side, and compares the view with `P`'s state after each action. By default it runs 10000 sequences of up to 20 actions (`--sequences N`, `--steps N`, `--seed S`). A difference or a failing action is `K0236`; the sequence is shrunk, and its last line shows the variables that differ.
+- `kei check-protocol` (also run by `kei test` and `kei cert`) runs random sequences of actions that `P` allows on `P` and on the actor side by side, and compares the view with `P`'s state after each action. By default it runs 10000 sequences of up to 20 actions (`--sequences N`, `--steps N`, `--seed S`). A difference, a failing action or a view that cannot be computed (an index out of range in `refines`) is `K0236`; the sequence is shrunk, and its last line shows the variables that differ. An action of the actor that never ran is `K0233`.
 
-`K0235` is an actor that does not match its protocol. The proof assumes `P`'s invariants, which `kei check-protocol` checks only up to its depth; the random sequences assume nothing. The actor also becomes ordinary declarations: the struct `A`, `A@init`, the `spec fn A@abs` of its view, and a function `A@a` per action whose `inout` parameters are the actor's state.
+`K0235` is an actor that does not match its protocol: the parameter types must be the protocol's exactly (a narrower refinement type would be assumed and never checked), and an actor needs at least one action. The proof assumes `P`'s invariants, which `kei check-protocol` checks only up to its depth; the random sequences assume nothing. The actor also becomes ordinary declarations: the struct `A`, `A@init`, the `spec fn A@abs` of its view, and a function `A@a` per action whose `inout` parameters are the actor's state.
 
 The example has a protocol and an actor that implements it.
 
@@ -800,9 +800,9 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0230` | an `example` without a call or an `assert` |
 | `K0231` | a protocol without an action, or an action parameter whose values cannot be tried one by one |
 | `K0232` | a protocol reaches a state that breaks an invariant or makes an action fail (with the shortest trace) |
-| `K0233` | a protocol action that is never taken within the explored depth |
+| `K0233` | a protocol action never taken within the explored depth, or an actor action that never ran in the random sequences |
 | `K0234` | a guard that no protocol invariant needs (warning) |
-| `K0235` | an actor that does not match its protocol (unknown protocol or action, other parameters) |
+| `K0235` | an actor that does not match its protocol (no protocol of that name in its package, an unknown action, other parameters or parameter types, no action) |
 | `K0236` | an actor whose view parts from its protocol's state, or whose action fails, on a random action sequence |
 | `K0301` | counterexample found |
 | `K0302` | solver timeout or unknown |

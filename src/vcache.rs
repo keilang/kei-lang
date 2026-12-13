@@ -620,6 +620,23 @@ impl<'a> Hasher<'a> {
         if is_target {
             self.tag(2);
             self.stmts(&f.body);
+            // an actor's action is also checked against the body of the
+            // protocol action it implements (roadmap V8)
+            if let Some(step) = self.ctx.steps.get(f.name.as_str()) {
+                let act = step.action;
+                self.tag(3);
+                self.str(step.view);
+                self.u32(act.params.len() as u32);
+                let mut ascope = HashSet::new();
+                for p in &act.params {
+                    self.str(&p.name);
+                    self.ty(&p.ty);
+                    ascope.insert(p.name.as_str());
+                }
+                self.scopes.push(ascope);
+                self.stmts(&act.body);
+                self.scopes.pop();
+            }
         } else if f.kind == FnKind::Spec || (!is_rec && f.expr_body().is_some()) {
             // `verify.rs` unfolds `spec` bodies and non-recursive single-return expression bodies.
             self.tag(1);

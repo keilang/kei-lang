@@ -408,6 +408,30 @@ pub fn c_ident(s: &str) -> String {
     o
 }
 
+/// The Kei name of a C identifier made by `c_ident` (for messages that come
+/// back from compiled code).
+pub fn kei_ident(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("_x") {
+        o.push_str(&rest[..i]);
+        let tail = &rest[i + 2..];
+        let decoded = tail.find('_').and_then(|j| u32::from_str_radix(&tail[..j], 16).ok().filter(|_| j > 0).map(|c| (c, j)));
+        match decoded.and_then(|(c, j)| char::from_u32(c).map(|ch| (ch, j))) {
+            Some((ch, j)) => {
+                o.push(ch);
+                rest = &tail[j + 1..];
+            }
+            None => {
+                o.push_str("_x");
+                rest = tail;
+            }
+        }
+    }
+    o.push_str(rest);
+    o
+}
+
 /// In-place version of `c_ident`: no allocation when `s` is already a valid C identifier.
 pub fn c_ident_in_place(s: &mut String) {
     if s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
