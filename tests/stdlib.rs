@@ -133,3 +133,20 @@ fn todo_example_is_verified_and_tested() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
 }
+
+/// std/tls: every function is proved, and the key schedule and record
+/// protection match the ACVP / draft vectors and the round-trip properties.
+#[test]
+fn tls_vectors_and_properties_hold() {
+    let (code, out, err) = kei(&["verify", "tests/tls/proved", "--strict", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = json(&out);
+    let fns: Vec<_> = v["functions"].as_array().unwrap().iter().filter(|f| f["name"].as_str().unwrap().starts_with("std/tls.")).collect();
+    assert!(fns.len() >= 20, "{out}");
+    for f in fns {
+        assert_eq!(f["status"], "proved", "{f}");
+    }
+    let (code, out, err) = kei(&["test", "tests/tls/props.kei", "-n", "100"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+}

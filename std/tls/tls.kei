@@ -1,0 +1,304 @@
+// std/tls: TLS 1.3 (RFC 8446), written in Kei. This part is the key
+// schedule and the record protection; the handshake builds on it.
+//
+// Only what ADR 0006 allows is here: TLS 1.3, AEAD record protection and
+// HKDF with SHA-256 or SHA-384. The cryptography comes from std/crypto
+// (verified HACL* code); this package only arranges it, and its contracts
+// (lengths, the nonce construction, record size limits) are proved.
+
+import "std/crypto"
+
+// ---- key schedule (RFC 8446 section 7.1)
+
+// Two bytes, big endian.
+fn u16(n: Int) -> Str
+    requires 0 <= n && n <= 65535
+    ensures len(result) == 2
+{
+    return from_byte(n / 256) + from_byte(n % 256)
+}
+
+// HKDF-Expand-Label(secret, label, context, n): HKDF-Expand with the
+// HkdfLabel structure, whose label is "tls13 " followed by `label`.
+pub fn expand_label(h: crypto.Hash, secret: Str, label: Str, context: Str, n: Int) -> Str
+    requires len(label) <= 249 && len(context) <= 255
+    requires 0 <= n && n <= 255 * crypto.size(h)
+    ensures len(result) == n
+{
+    let full = "tls13 " + label
+    let info = u16(n) + from_byte(len(full)) + full + from_byte(len(context)) + context
+    return crypto.hkdf_expand(h, secret, info, n)
+}
+
+// Derive-Secret(secret, label, messages), given the transcript hash of the
+// messages (the hash of their concatenation).
+pub fn derive_secret(h: crypto.Hash, secret: Str, label: Str, transcript: Str) -> Str
+    requires len(label) <= 249 && len(transcript) <= 255
+    ensures len(result) == crypto.size(h)
+{
+    return expand_label(h, secret, label, transcript, crypto.size(h))
+}
+
+fn zeros(n: Int) -> Str
+    requires 0 <= n && n <= 1048576
+    ensures len(result) == n
+{
+    var o = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && len(o) == i
+        decreases n - i
+    {
+        o = o + from_byte(0)
+        i = i + 1
+    }
+    return o
+}
+
+// The early secret, from a pre-shared key, or "" for none (a block of
+// zeros, as the RFC says).
+pub fn early_secret(h: crypto.Hash, psk: Str) -> Str
+    ensures len(result) == crypto.size(h)
+{
+    var ikm = psk
+    if len(ikm) == 0 {
+        ikm = zeros(crypto.size(h))
+    }
+    return crypto.hkdf_extract(h, "", ikm)
+}
+
+// The secret that feeds the next stage: Derive-Secret(s, "derived", "").
+fn derived(h: crypto.Hash, s: Str) -> Str
+    ensures len(result) == crypto.size(h)
+{
+    return derive_secret(h, s, "derived", crypto.hash(h, ""))
+}
+
+// The handshake secret, from the early secret and the (EC)DHE shared secret.
+pub fn handshake_secret(h: crypto.Hash, early: Str, shared: Str) -> Str
+    ensures len(result) == crypto.size(h)
+{
+    return crypto.hkdf_extract(h, derived(h, early), shared)
+}
+
+// The master secret, from the handshake secret.
+pub fn master_secret(h: crypto.Hash, handshake: Str) -> Str
+    ensures len(result) == crypto.size(h)
+{
+    return crypto.hkdf_extract(h, derived(h, handshake), zeros(crypto.size(h)))
+}
+
+// The next generation of a traffic secret (KeyUpdate).
+pub fn next_traffic_secret(h: crypto.Hash, secret: Str) -> Str
+    ensures len(result) == crypto.size(h)
+{
+    return expand_label(h, secret, "traffic upd", "", crypto.size(h))
+}
+
+// The verify_data of a Finished message: HMAC over the transcript hash with
+// a key derived from the sender's handshake traffic secret.
+pub fn finished(h: crypto.Hash, secret: Str, transcript: Str) -> Str
+    ensures len(result) == crypto.size(h)
+{
+    let key = expand_label(h, secret, "finished", "", crypto.size(h))
+    return crypto.hmac(h, key, transcript)
+}
+
+// A record protection key and IV.
+pub struct Keys { key: Str, iv: Str }
+
+// The write key (`key_len` bytes) and the 12-byte IV for a traffic secret.
+pub fn traffic_keys(h: crypto.Hash, secret: Str, key_len: Int) -> Keys
+    requires 0 <= key_len && key_len <= 255
+    ensures len(result.key) == key_len && len(result.iv) == 12
+{
+    return Keys { key: expand_label(h, secret, "key", "", key_len), iv: expand_label(h, secret, "iv", "", 12) }
+}
+
+// ---- record protection (RFC 8446 section 5)
+
+// Content types.
+pub fn alert() -> Int {
+    return 21
+}
+
+pub fn handshake() -> Int {
+    return 22
+}
+
+pub fn application_data() -> Int {
+    return 23
+}
+
+// The largest plaintext fragment, and the largest protected record body.
+pub fn max_plaintext() -> Int {
+    return 16384
+}
+
+pub fn max_ciphertext() -> Int {
+    return 16640
+}
+
+// Records per key are counted with a 62-bit sequence number; a connection
+// must update its keys (or close) before reaching this.
+pub fn max_seq() -> Int {
+    return 4611686018427387903
+}
+
+// The per-record nonce: the IV xored with the sequence number, written as a
+// 64-bit big-endian number padded on the left to 12 bytes.
+pub fn nonce(iv: Str, seq: Int) -> Str
+    requires len(iv) == 12 && 0 <= seq && seq <= max_seq()
+    ensures len(result) == 12
+{
+    var o = ""
+    var i = 0
+    var rest = seq
+    var bytes = ""
+    // the 8 low bytes of seq, least significant first
+    while i < 8
+        invariant 0 <= i && i <= 8 && len(bytes) == i && 0 <= rest
+        decreases 8 - i
+    {
+        bytes = bytes + from_byte(rest % 256)
+        rest = rest / 256
+        i = i + 1
+    }
+    i = 0
+    while i < 12
+        invariant 0 <= i && i <= 12 && len(o) == i
+        decreases 12 - i
+    {
+        var s: Byte = 0
+        if i >= 4 {
+            s = bytes[11 - i]
+        }
+        let v: Byte = iv[i]
+        o = o + from_byte(bit_xor(v, s))
+        i = i + 1
+    }
+    return o
+}
+
+// The 5-byte record header of a protected record whose body has `n` bytes.
+fn header(n: Int) -> Str
+    requires 0 <= n && n <= 65535
+    ensures len(result) == 5
+{
+    return from_byte(23) + from_byte(3) + from_byte(3) + u16(n)
+}
+
+// Protects one record: the TLSInnerPlaintext (`data`, the real content type,
+// then `pad` zero bytes of padding) is sealed with ChaCha20-Poly1305 and the
+// record header as associated data. The result is the whole record.
+pub fn seal_record(k: Keys, seq: Int, content_type: Int, data: Str, pad: Int) -> Str
+    requires len(k.key) == 32 && len(k.iv) == 12 && 0 <= seq && seq <= max_seq()
+    requires 20 <= content_type && content_type <= 23
+    requires len(data) <= max_plaintext() && 0 <= pad && len(data) + 1 + pad <= max_plaintext() + 1
+    ensures len(result) == 5 + len(data) + 1 + pad + 16
+{
+    let inner = data + from_byte(content_type) + zeros(pad)
+    let head = header(len(inner) + 16)
+    return head + crypto.seal(k.key, nonce(k.iv, seq), head, inner)
+}
+
+// An opened record: its real content type and its content.
+pub struct Plain { content_type: Int, data: Str }
+
+// Why a record was refused. Every error is fatal for the connection; the
+// alert to send is given by `alert_for`.
+pub enum RecordError {
+    // the header is not that of a TLS 1.3 protected record
+    BadHeader,
+    // longer than the protocol allows
+    Overflow,
+    // the tag did not verify (bad_record_mac)
+    BadMac,
+    // no non-zero content type after removing padding
+    NoContentType,
+}
+
+// The alert description for a record error (RFC 8446 section 6.2).
+pub fn alert_for(e: RecordError) -> Int {
+    match e {
+        BadHeader => { return 10 }
+        Overflow => { return 22 }
+        BadMac => { return 20 }
+        NoContentType => { return 10 }
+    }
+}
+
+// The length of the whole record at the start of `buf`, 0 if more bytes
+// are needed, or -1 if the header is not acceptable. Use it to frame
+// records from a byte stream.
+pub fn record_length(buf: Str) -> Int
+    ensures result == -1 || result == 0 || (6 <= result && result <= 5 + max_ciphertext())
+    ensures result > 0 ==> result <= len(buf)
+{
+    if len(buf) < 5 {
+        return 0
+    }
+    if buf[0] < 20 || buf[0] > 23 || buf[1] != 3 || (buf[2] != 1 && buf[2] != 3) {
+        return -1
+    }
+    let n = buf[3] * 256 + buf[4]
+    if n < 1 || n > max_ciphertext() {
+        return -1
+    }
+    if len(buf) < 5 + n {
+        return 0
+    }
+    return 5 + n
+}
+
+// The index of the content type in a TLSInnerPlaintext: the last non-zero
+// byte, or -1 when there is none.
+fn content_type_at(inner: Str) -> Int
+    ensures -1 <= result && result < len(inner)
+    ensures result >= 0 ==> inner[result] != 0
+{
+    var i = len(inner) - 1
+    while i >= 0
+        invariant -1 <= i && i < len(inner)
+        decreases i + 1
+    {
+        if inner[i] != 0 {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+// Opens one protected record (as framed by `record_length`).
+pub fn open_record(k: Keys, seq: Int, record: Str) -> Result<Plain, RecordError>
+    requires len(k.key) == 32 && len(k.iv) == 12 && 0 <= seq && seq <= max_seq()
+{
+    if len(record) < 5 + 17 || record[0] != 23 || record[1] != 3 || record[2] != 3 {
+        return Err(BadHeader)
+    }
+    let n = record[3] * 256 + record[4]
+    if n != len(record) - 5 {
+        return Err(BadHeader)
+    }
+    if n > max_ciphertext() {
+        return Err(Overflow)
+    }
+    let head = substr(record, 0, 5)
+    let opened = crypto.open(k.key, nonce(k.iv, seq), head, substr(record, 5, len(record)))
+    match opened {
+        Some(inner) => {
+            if len(inner) > max_plaintext() + 1 {
+                return Err(Overflow)
+            }
+            let at = content_type_at(inner)
+            if at < 0 {
+                return Err(NoContentType)
+            }
+            return Ok(Plain { content_type: inner[at], data: substr(inner, 0, at) })
+        }
+        None => {
+            return Err(BadMac)
+        }
+    }
+}
