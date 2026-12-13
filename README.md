@@ -33,7 +33,7 @@ fn midpoint(lo: Int, hi: Int) -> Int
 }
 ```
 
-よくある `(lo + hi) / 2` と書くと、**ビルドが通りません**。反例は実際に実行して確かめられ、本当に失敗する入力だけが「confirmed」と表示されます。
+よくある `(lo + hi) / 2` と書くと、**ビルドが通りません**。反例は実際に実行して確かめ、本当に失敗する入力だけを「confirmed」と表示します。
 
 ```console
 $ kei verify examples/bugs.kei
@@ -119,7 +119,7 @@ kei explain K0301                  # エラーコードの説明
 | コマンド | 内容 |
 |---|---|
 | `kei check` | 構文・型検査 |
-| `kei verify` | SMT で証明。失敗時は反例とヒントを示し、反例を実行して本当に失敗するかを確かめる。`--save-regressions` で再現した入力を回帰テストとして保存、`--spec-check` で仕様の品質、`--stability N` で証明の安定性を調べる |
+| `kei verify` | SMT で証明。失敗時は反例とヒントを示し、反例を実行して本当に失敗するかを確かめる。`--save-regressions` で再現した入力を回帰テストとして保存し、`--spec-check` で仕様の品質、`--stability N` で証明の安定性を調べる |
 | `kei test` | PBT の実行（`-n` で件数指定、`--seed` で再現） |
 | `kei build` | 証明できなければビルド拒否。既定では別のマシンでも動く CPU 水準向けに生成（`--cpu native` でビルドしたマシン向けに最適化）。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
 | `kei run` | ビルドして実行 |
@@ -237,7 +237,7 @@ fn main(io: Io) {
 
 ## 標準ライブラリ
 
-標準ライブラリ（[`std/`](std)）も Kei で書かれ、`std/os`・`std/net` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。
+標準ライブラリ（[`std/`](std)）も Kei で書かれており、`std/os`・`std/net` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。
 
 - **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。
@@ -318,7 +318,7 @@ Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定�
 
 - 制約付きジェネリクス（`==` などが使える型パラメータ）、任意のキー型の Map、直接の入れ子配列（`[[T]]`）は未対応です（Map のキーは現在のところ `Str` か `Int`）
 - 並行処理・エフェクト行・`protocol` はロードマップ上の機能です
-- 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\*（ML-KEM と SHA-3 を使う場合は libcrux も）がここに加わります
+- 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\*（ML-KEM や SHA-3 を使う場合は libcrux も）がここに加わります
 
 詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限v01) を参照してください。
 

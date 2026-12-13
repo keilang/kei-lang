@@ -33,7 +33,7 @@ fn midpoint(lo: Int, hi: Int) -> Int
 }
 ```
 
-Write the classic `(lo + hi) / 2` and **the build fails**. Counterexamples are run to check them, and only inputs that really fail are marked as confirmed:
+Write the classic `(lo + hi) / 2` and **the build fails**. Each counterexample is executed to verify it, and only inputs that actually fail are marked as confirmed:
 
 ```console
 $ kei verify examples/bugs.kei
@@ -70,12 +70,12 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 🔒 **Proof by default** | Overflow, division by zero and bounds checks become proof obligations automatically, alongside refinement types, pre/postconditions, loop invariants and termination of loops and recursion |
 | 🧪 **Two pillars: proofs and tests** | Proofs check the meaning of the source; property-based tests check the compiled binary. Inputs are boundary values, SMT-solved values and random values, shrunk to a minimal counterexample |
 | 📜 **Certificates and review** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` / `unverified` per function as JSON. `kei review` splits a PR's changes into what a human must read and what the machine has guaranteed |
-| 🔍 **Checking the spec itself** | A proof means little if the spec is weak. `--spec-check` reports contradictory preconditions, trivial postconditions and mutants that still verify, and `--stability` finds proofs that depend on the solver's seed |
-| 🤖 **AI-first diagnostics** | Stable error codes, the offending source line, counterexamples (arguments and locals) and the result of running them, and fix hints, all available as `--json`. Habits from other languages and misspellings come with machine-readable fixes that `kei fix` applies. Agents can call everything through `kei mcp` |
+| 🔍 **Checking the spec itself** | A proof means little if the spec is weak. `--spec-check` reports contradictory preconditions, trivial postconditions and mutants that still verify; `--stability` finds proofs that depend on the solver's seed |
+| 🤖 **AI-first diagnostics** | Stable error codes, the offending source line, counterexamples (arguments and locals) with replay results, and fix hints, all available as `--json`. Syntax from other languages and misspellings come with machine-readable fixes that `kei fix` applies. Agents can call everything through `kei mcp` |
 | 🔌 **Capabilities** | Only functions that receive `Io` can perform I/O; side effects are visible in signatures |
 | 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), recursive types, `match`, refinement types, generics, `Option`/`Result` with `?`, and fixed-width integers. Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
 | 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors |
-| 🌐 **Web and TLS** | `std/net` and `std/http` give you a server with a proved HTTP/1.1 parser, limits and timeouts, and prefork workers. TLS 1.3 (client and server, certificate chain validation, post-quantum hybrid key exchange) is also written in Kei and proved, so HTTPS works |
+| 🌐 **Web and TLS** | `std/net` and `std/http` give you a server with a proved HTTP/1.1 parser, limits and timeouts, and prefork workers. TLS 1.3 (client and server, certificate chain validation, post-quantum hybrid key exchange) is also written in Kei and proved, enabling HTTPS |
 | 📦 **Single binary** | No GC, no VM. Cross-compiles to Linux / macOS / Windows / arm64 via `zig cc` |
 
 ## How it works
@@ -119,7 +119,7 @@ kei explain K0301                  # explain an error code
 | Command | What it does |
 |---|---|
 | `kei check` | parse and type-check |
-| `kei verify` | prove with SMT; on failure, show counterexamples and hints, and run each counterexample to check that it really fails. `--save-regressions` keeps confirmed inputs as regression tests, `--spec-check` checks the quality of the spec, and `--stability N` measures how stable the proofs are |
+| `kei verify` | prove with SMT; on failure, show counterexamples and hints, and run each counterexample to check whether it actually fails. `--save-regressions` keeps confirmed inputs as regression tests, `--spec-check` checks the quality of the spec, and `--stability N` measures proof stability |
 | `kei test` | property-based tests (`-n` cases, `--seed` to reproduce) |
 | `kei build` | refuses unproved code; targets a CPU level that runs on other machines by default (`--cpu native` tunes for the build machine); `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
@@ -237,7 +237,7 @@ See the [language reference](docs/03-language.md) (Japanese) for details.
 
 ## Standard library
 
-The standard library ([`std/`](std)) is written in Kei too, and every function is proved except the OS calls in `std/os` and `std/net` and the bundled verified cryptographic code. `Option`, `Result` and the fixed-width integers need no import.
+The standard library ([`std/`](std)) is written in Kei too, and every function is proved except for the OS calls in `std/os` and `std/net`, and the bundled verified cryptographic code. `Option`, `Result` and the fixed-width integers need no import.
 
 - **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
 - **Fixed-width integers**: `Byte`, `U16`, `U32` and `I32` are `Int` values with a range, usable without an import. Nothing wraps or truncates silently: storing a value in a narrower type is a proof obligation. Wrapping is spelled out (`wrap_u32(x)`, `wrapping_add(a, b)`), and bit operations are functions such as `bit_xor`, `shl` and `rotr`, so operator precedence cannot be misread. A SHA-256 implementation written with `U32` is fully proved.
@@ -279,7 +279,7 @@ fn main(io: Io) {
 - **Robustness**: limits on head and body size, header count and open connections; header-read, idle and write timeouts; keep-alive, chunked bodies, `Expect: 100-continue` and `HEAD`. Inputs that enable request smuggling, such as conflicting Content-Length and Transfer-Encoding, are rejected with 400.
 - **Proved properties**: the parser terminates on every input; an accepted method is a token, headers contain only RFC 9110 characters, and the body is within the limit. Serialization never emits an invalid header (no CR/LF injection).
 - **APIs that prevent accidents**: static files are served only through a `SafePath` (a refinement type for normalized paths), so directory traversal via `/../` or `%2e%2e` cannot be written. `query_get` returns `Found`, `Missing` or `Malformed`, and `route_match` (such as `/users/:id`) returns an `Option`, so exhaustive `match` prevents missing, malformed or unmatched input from slipping through.
-- **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are parsed with the same proved parser as the server, enforcing size limits and an overall timeout; calls return a `Result`, with `Err(reason)` on failure. `https://` is supported too, validating the server's certificate against the operating system's root store by default (calls block the calling process).
+- **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are parsed with the same proved parser as the server, enforcing size limits and an overall timeout; calls return a `Result`, with `Err(reason)` on failure. `https://` is supported too, validating the server's certificate against the operating system's root store by default (blocks the calling process).
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
 
@@ -345,7 +345,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L3** recursive types (`enum Tree { Leaf, Node(Tree, Int, Tree) }`) and recursive `spec fn`s, with termination proved by value size
 - [x] **L4** hash maps and sets (`std/strmap`, `std/intmap`, proved down to the index invariants), structural `==` in specifications, `if` expressions, `[]` typed by its context
 - [x] **L5** fixed-width integers (`Byte`, `U16`, `U32`, `I32`) with explicit wrapping and bit operations (SHA-256 proved)
-- [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, replaying counterexamples and regression tests, `kei review`
+- [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, counterexample replay and regression tests, `kei review`
 - [x] **D1, D2** `kei fmt`, diagnostics with source lines and `kei fix`
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
