@@ -1,0 +1,35 @@
+// An https:// client for interoperability tests:
+//   https <url> <trusted root certificate, DER hex>
+// prints the status and the body of a GET.
+import "std/core"
+import "std/encoding"
+import "std/http"
+import "std/os"
+import "std/x509"
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) != 2 {
+        os.eprint(io, "usage: https url root\n")
+        os.exit(io, 2)
+        return
+    }
+    match x509.parse(core.ok_or(encoding.hex_decode(a[1]), "")) {
+        Err(why) => {
+            os.eprint(io, "root: " + why + "\n")
+            os.exit(io, 2)
+        }
+        Ok(root) => {
+            var opt = http.client_defaults()
+            opt.roots = [root]
+            opt.timeout_ms = 5000
+            match http.fetch(io, "GET", a[0], [], "", opt) {
+                Ok(r) => { os.print(io, to_str(r.status) + " " + r.body + "\n") }
+                Err(why) => {
+                    os.eprint(io, "fetch: " + why + "\n")
+                    os.exit(io, 1)
+                }
+            }
+        }
+    }
+}
