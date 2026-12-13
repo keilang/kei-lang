@@ -1,7 +1,8 @@
 // Known-answer vectors and properties for std/crypto, checked by `kei test`.
 // The vectors come from FIPS 180-4 (SHA-2), RFC 4231 (HMAC), RFC 5869
 // (HKDF), RFC 8439 (ChaCha20-Poly1305), RFC 7748 (X25519) and RFC 8032
-// (Ed25519).
+// (Ed25519); the certificate-signature vectors at the end come from Python
+// `cryptography`.
 import "std/core"
 import "std/crypto"
 import "std/encoding"
@@ -208,4 +209,152 @@ property hkdf_prefix(salt: Str, ikm: Str, info: Str, n: Int)
 property equal_matches(a: Str, b: Str) {
     assert crypto.equal(a, b) == (a == b)
     assert crypto.equal(a, a)
+}
+
+// ---- certificate signatures (vectors made with Python `cryptography`, an
+// independent implementation; the message is "kei certificate").
+
+fn flip(s: Str, i: Int) -> Str
+    requires 0 <= i && i < len(s)
+{
+    let one: Byte = 1
+    return substr(s, 0, i) + from_byte(bit_xor(s[i], one)) + substr(s, i + 1, len(s))
+}
+
+fn h_of(i: Int) -> crypto.Hash {
+    if i == 0 {
+        return crypto.Sha256
+    }
+    if i == 1 {
+        return crypto.Sha384
+    }
+    return crypto.Sha512
+}
+
+property p256_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let m = "kei certificate"
+    let k = bytes("044231ca02557250856a8e9b19ee790fdfcf8092ab88008f14f4a107a288804260bc67689a6136cdc85fd49449ef54e779f3336c223e5bb0d9eca4c2f633bae1a0")
+    let s256 = bytes("3e600ec3b7cbf6e21907590db6b130f56f8e909c0b3870be94d5448de69df026ccad0d387a26672a850093c8f8647de21038e245050a7e976d3adb7f8d6eeeaa")
+    let s384 = bytes("3c12a3af7d163d7557ac724abb8d4f89c6612672ba0bb666a26af27c214a02d366062f3c9b6817d4445d79246d5c42e0ba2b8b3aed826c843c85d99b0d77d03a")
+    let s512 = bytes("31120565b943fb8b6d5c201847a0ca96d9662f41d1634d1f40d39e8db3a26508b33a9154127a3c1219cf32af93510a732ac5f9bd7ae59fb44204249a99f8e8e4")
+    if len(k) == 65 && len(s256) == 64 && len(s384) == 64 && len(s512) == 64 {
+        assert crypto.p256_verify(crypto.Sha256, k, m, s256)
+        assert crypto.p256_verify(crypto.Sha384, k, m, s384)
+        assert crypto.p256_verify(crypto.Sha512, k, m, s512)
+        assert !crypto.p256_verify(crypto.Sha384, k, m, s256)
+        assert !crypto.p256_verify(crypto.Sha256, k, m + "!", s256)
+        assert !crypto.p256_verify(crypto.Sha256, k, m, flip(s256, 63))
+        assert !crypto.p256_verify(crypto.Sha256, k, m, substr(s256, 32, 64) + substr(s256, 0, 32))
+        assert !crypto.p256_verify(crypto.Sha256, flip(k, 64), m, s256)
+        assert !crypto.p256_verify(crypto.Sha256, substr(k, 1, 65), m, s256)
+        assert !crypto.p256_verify(crypto.Sha256, from_byte(2) + substr(k, 1, 65), m, s256)
+    } else {
+        assert false
+    }
+}
+
+property rsa2048_vectors(i: Int)
+    requires 0 <= i && i <= 2
+{
+    let m = "kei certificate"
+    let e = bytes("010001")
+    let n = bytes("ab958a4a9d5d26b00887a596b9c67dd166ef4b5e768ee629e12f180f61128edb743b39d0b0144997a5d14fa847cfe3df64f3d728da9c053bea1993c656a4caf3acf8d557768f44340e342315f2e7141858979ec010ea4f8df7a5b35efd28e9e19d310f49bf3e371afb66722cded517947cafaefc40036293f04f957f741a04aa0f9453c77934cce648208aa24fabead1cebe4c328f41f172cb2aede0026ed57f8eaeec44264cfcbf75397b44406ec7a346aac5e182b02dc877be77a8602c9f7c5a8d85c29c72bd89e5b3deb17bd002ff2737abb4578bb04741f4db8f4f49e336f60afb8f68ec6089f07875c1754ba6f0a838cf93909e649c289db71869212a5b")
+    let v15 = [bytes("44d106a3c2d7e5c5d65055573c01c2002dfbfd679c743930080c840db2a738433cb431ffc43f3ea7eee9fde8e16ae2f13ea4d0b97f348af543d8a5361e76ae1e2de73e73c76f2e170d1297afe8ca5daccd56c626e8853355d9f99c9bef3fa24ef51daf6910fd99cd9840de5fdff6fa656c1f25a9c053aa259a52fb626f4722472817d8d18c3761b34d5e6d1bf2081fa1591242ab2591d6f7ee235d1a97ea4e7d901a7f95fdd1704c774ff5a0e92d13b12cc20c3d9de30e0ca21ef54d65f807f3f87cca90fdd576270b671efaec5e78119a76a3029392380418f92801b28a2bd3fd80e64d2df0dedb3a431fbef6a0fd2c4e168d043e5625e886b8b34d1e8435b5"), bytes("5bb92aade9f794d786f4f6771d66458fba6fbae79e282badf98ea8b767fe4f9d70a6cfe97a93b7e973681ea48b7cd7d183677226c14d78b5e80e2390d33350cc01ad17a1b9fb2828083d0d72137914f77f7960dceb87e12770abebf6e9dbda04903f37f1f8fc4565e79e8287acc9562d8b6b457517d3b579e38556af5fbb1d5907c6ffad2b2f55bcff6a858212f5af8efaf004ae2e909be48608967c83f801ec4de6e614c4b42a2db80051e4f72069370e856e5e5afad43530195cc448ae5fa751f4c65e8544aab60223a30d8153823331e5ec243af0a138083f3cf2c9da1d55682ed66cce03fc2000d8068591cbf3987eb0d155e4bb8bb0fa3c588b96b766f2"), bytes("732c42d4fb51fb5266e78137c570af023c5a671513969f661b09d4acd15b379ab2bef15c7badbfba72db175115fdcb39cb367108032a9b64c993e5a846c8776dee6eb785d55af89872d970747b2965a473407ced5c94ea79abb4b07edb9ba28e25bf92aa6afd9f255443b0719bcbcbb1a6d291f7a3494a15d0abc6b4cc8ee2af232fc1cd7f71516a3857a29dd94a6f20519ab6d68e00d81515727f45eeb54dbc99ac6c671d9aadfa343ef070ff7aa71babf4c2ae083b9fbc352454f2975a16b287c647d08c3c306a9a0fb4f9931d401d1c0b0f947231611a928a37e5081756060dcc3a7c33c618eff1acfc0f186e06773f7c64eb9dd4624a124f68b881c8664c")]
+    let pss = [bytes("3fd97240892290c9ded5780cc37a6964f13b78b64db4f5befb00bf4d6d603828c5c119deb475c2db71b36d0b0513b4b3a8919ef7f46d2894a679d26cf67109649908f1bfce0968d4624bcf78bb7692abd2bd8133ecd1079135b7dc9b78d4cfc0c9a9f487af4dbcd1e55273f252fabb82d276b3d39f76edbc7f5669a2d894ed0b907e76136d262c5452be6f1caff2ab1f7d2b18ea121e3e1f75b794bafb5dfe5a019323354e25a3cc4d4902fe5ce0acd872a5fdf7cf4b5d5b28aca09b54280b80136df432cdd422a354c21751803b2b984970c750aec4c6c5bed90045d85ee49006a6b8b537925e270740c0015323596c3d93c21430e7ce325adcbb4b9842e71a"), bytes("86c6d5ed5d11cc08e5d8d9dee3e7fb236bb2f8c23f84dae995002d3d4f503bb92b26e53eb14d75b6dd7be5c1f56910615a5a0106bd6cf9155135df9c2e3eceba8819acf179cc7161b04e969b9f42ff4e4ca905176f38d2cebb14487a20d77310206d9ebc1e97266552c509036a99fa36bac9fefe71f1285dbb0f48c17b01c0f9be435f5678307c4fa35e18378ec80ebdc775f2ba30d6ce4c143cfdafdda5db0353856a6810f54ddd61fe695e95fe5116aac773c7a46162995fe979bb3f4ffece36d5cc8326fa495a26ff663338979c61c5a298fa892e02848817e73eb5a4ec564130b8b3a4949aedbfc8e17978d864ddd2f3f3ab612ff6f8b38fd4bbd1c6503a"), bytes("08c79dcd38d136999bc4caad728a11ff57c3a2e0b035b4d0055224fe3ce270239d92a7aca4a42a4c3f2230a64b8fd515ce7048412c1d130aae7ed5b1e29995bcb5dd2dbf823c6fbc99ad815b1116213cff21be18aa37c3f0df4bca3a10bc1a6d221963efb27c0f0254c899e8daf4da8ab7d5d6fc0d4491444fb73aa27232a0b669e40d053db580422208fd689073f6d7af3ca94d6be64dec546758637d4d1fa407c10d1576f60da53529b023ba2211e7cdb8279dfb9dd8f743652d302d44f1a638d7c9557e09b8edb38364b6dd1072fae91f534f34009d27da8e7d0d96803eea6ba1634f8b73237b4cbfd0ff9bc8748aefc51b5d1699d73558220ccfd7a701a2")]
+    let h = h_of(i)
+    let other = h_of((i + 1) % 3)
+    let a = v15[i]
+    let b = pss[i]
+    if len(n) == 256 && len(a) == len(n) && len(b) == len(n) {
+        assert crypto.rsa_key_ok(n, e)
+        assert crypto.rsa_pkcs1_verify(h, n, e, m, a)
+        assert crypto.rsa_pss_verify(h, n, e, m, b)
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m, b)
+        assert !crypto.rsa_pss_verify(h, n, e, m, a)
+        assert !crypto.rsa_pkcs1_verify(other, n, e, m, a)
+        assert !crypto.rsa_pss_verify(other, n, e, m, b)
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m + "!", a)
+        assert !crypto.rsa_pss_verify(h, n, e, m + "!", b)
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m, flip(a, len(a) - 1))
+        assert !crypto.rsa_pss_verify(h, n, e, m, flip(b, 0))
+        assert !crypto.rsa_pkcs1_verify(h, n, bytes("03"), m, a)
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m, substr(a, 1, len(a)))
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m, n)
+    } else {
+        assert false
+    }
+}
+
+property rsa3072_vectors(i: Int)
+    requires 0 <= i && i <= 2
+{
+    let m = "kei certificate"
+    let e = bytes("010001")
+    let n = bytes("b71b9bb2450729410379e1bbf5c437c27580e894cf55c6af685c1a7047b1d3aa021bb02a641e8b7bf018e7bc0b6ea91f8cdfa64cf6db1fb907c6707674d100639647db2c716b4eee57c263c6eb333d7caa29177ea5e1ac7634f73a692a40b1cc4c954fd0825b08b13333c314ebdae529ea42f5e6cb946afd9a5f260dd582d9d67bc5cee8b05d479a09cfc84be56e1a3ab34ed4a57d0d3ceddb04b93537705219c45f8c7d65932b78f1b65d29fb70e25e59ee7cbbe50efa0bbc0c0d79a3f8bf6374e4df1144dfcdcc89a73256e3572a0c883e77b37410e48d975b72d106c85f8f04f289cff4f6a8261fd09dd65b94cf724877c7d359c969cff5b24be700c7890a12df50467629282a55b569cdec7a87fa828e4ae5467eb10da7c4c171fe27ab36fd71edd0a0d586a77d4f3579e466a93abca51967b4e41083dd89a262fceb890af5f8f363f9cfddfdd6a9b3f0d74a8be714b57e6c02a6814191c55f38e21478261cf2faca957437eb2862557d24ed2591a9869603371206c4b667f94a1e976cbf")
+    let v15 = [bytes("3180c11a67f78f5bc2d4076a70c2c670fe54ca22a0e727d3df5659cc1d7a95c9514cc21e6cbde7bbc8ac6afa216654d27553c8483e3ad987e872a1f67893754c2a1bd8f2d9c5e585c9692d82a974325d668045f7d289957d63107312ea23aaa261546ce32df847401c04f76a9210b9d147690d4ebc0ddf7d594e1480ffc59ca6c5f63c92b43284de8175cc2979c7bd04797c275cfe63e471b309ed198c475d4e6691a7075b5544d276114a3980e0978874375a0a7f38f2c714173e67d3b8aa2312d42e4f52d151c8f5316296639a76dd33445a9587ab480098d28224d9038375e4c2198cd0159761cc59031b62a6503c484b392a2760290ed1adf646b9a15719deef89cf45d59b59af2e18d4fec227ee6da894f1b99802c60e690ab9f9c7b56b03af5a225c1518259bac43d3f8c8fd8a357cb9160eff8a32da8aa4ddf041267a468dd0bf3cc4004045ef77857208d1927b3da8357303bd97fbac334680260d03abd6dd1256a41d1a3fa587a6775efaf13dd4cb3c50670cfd440d0d6daaa94c12"), bytes("3d597f8eac485c034e5a46da413049e7addf86fcff56db43d63e461153d7d438b7c38433a22857cd4ea5d73c996b289a9e6620517db4583136f550ce2176ce47917bccc01ba431c7d84e17809be22272f608b4ec8f7f1a0f0fa4fcada50be0e11d0811ce3bb3a756d23e1e2358477c877d612653b2d5702dfcf9c032e3c4f3e29b100cd56044d7b79b071b923d9d17b1e4579e4d4c88c7430fab4e1205394e534fea0820faae171e3c71f7828a45f8ea4df25e1e1995e2882bd7bbd798d50661814bba6191863e1793535b063baac26bf14a3d543a2cab211e91d8ed99f9cda7481b227c1a4e65b9dd2a04ca028a1e009d1f566a985040ff1897717c8f4528b46834a91f1adb1bf13d91c1ae2e77d0a0e79d91a2afa3b984afca61f40cdb2dbdcc8a20753815c3fbd0e6eb9707633f0b7dbe7d546858d7c820e13cf650951a4f1d1a6002e59ca7d5bed5f41e849c0d92ef005623808b848f9d8c1b515348eedb926c3bcf5d446d997aae5ad7137a9bcef27a0697c14afde6f055a09087d0bc3a"), bytes("6293df8c3be55c9d90523c6c023a3eac0e3cdce0c7aa79dbf7890ba184b70b71cdbf4b7b89197501092c403ca90243fd7db8b3b7b867807284fb5a825e468d573f1c50155ed26179000a285374261fcf1d549c970c509b99e4979e500516bce7dbf0d95e82cf087ec3245c629123d5307726ae4742076185accfecebd9ba5ba1eacab0359b074345620842f3fb8e3cc506250fd192e3d9b61d36d7d927589114d0304032171031aafd47f69fb6fccd9303bfff375f51ee56cb414a32a0964f22455744f5dff67c7e30fd998a62c4155f9ba1f7ff38c016946a77fa47bde91c8161123a5b19a3fec02e9f68b2ec46ff58d80b2f691ed6ed38889f4603894470ac7a3987c79f26e18df72aefc029a58a79a5a2ccecb8b59bf6c39b20f0cc4d8beab63ac3cb5e5ee83cf0f4f38418c866489b03fe944ea10dee2f913d40c096f2fbf9ca5e63f742417dcbd7c2a672a1dd268718de30f8827ae1ca7de32b2284b4fdf0b7edc5901e114b41a27ae832668cea760c39c97fa95ceacb5c33473004b643")]
+    let pss = [bytes("084b8dcf73d82a7c8760430d7e085c9bbe21967d25765cd6096b58a8d66b079f84c62c007fa1862110fc614b7154a205c0a4d86b75f72b3654676d0c0e12728d8cc76a24b931d67c7b45444a9a263e73555e32c315610bcf311f26769586e54ce40f6f0119dd235be7d62dd28b9a94085ecc24b61118955501e435c93eed0ad0e2b264b3a3a6f80ee9a71074ad828d1b079c2b4e5b8a8caa42d109977840c731861368ff9305ce2c19cd877a679d74379f0aa8b3e44d4f36e73afd9c22ba5241979c2f98ad92596003d5f0e3fa535968df5a8641544f63c17ea917d70bc9f2a57e81629880f5e75a73239f51fe8d493422fac64ae7f46ae7e92fc8f8d0ba8733ec1cb8a17503dd61ef757c3045f075ce19d842b029baa116676fd7a8f16b9c454e99a0a10e215dc211fb64e63ca0f92ce64c2d4de2a215b3682592f75d4f8d0a7372cec11fbbc708797bc6d29adbae0c59a7935b1f37bad1508ce71d74bdccbd0e3fc1d909c0bb04ed066f4853e7deae2d01ac0adc5989a9f488dc0819486db5"), bytes("933adf61ff339ed89fac6d24872e590ae522ec9336ade92fa4e7c82035aa76d6a7bb66548c69c6ed7b9393e502190fda1edd3f5bb0279cea7a86c9d851875d83d2a7ba8f90159d6918b19c1740b395c7646c70a44eb045784b79b90697ed1aa59e6170802125a4940697bb98e737c166f0d7a696fd00404e1db7eae721a4ff3685b7f473371a955e837db105f4ee7e96d75689e93196d2202a10097bacc7ce9a2bc3b7af4f0dc27fe6cbabba9627e4882a355c32b3fdd0c7fe8daa646a887a54b6f67b14e537546531bcfe57c865ddbaae4c7014e3f1e7af5aaa2916acbc198aa9276c07370ba6affd3c2cc20bdb839710f922d3c13b0bd2b7f1710f64de94e4ff280d5448e516ffe38c6d47f27a3de9290cc4bcfb3759f376bbb3c23fbcb4b93d53ece3be46439718a6c731091e2e274b98c84de38f900f5eb3b1ea12bcde6410b8e013a2c3b9c11e7aae6c274a8c98872b04adb53f519004dac4ae9b75119905384140e37d8f088395ea548fb5ae1bb888000986eb318bebdea853b5ed6fd2"), bytes("93b756a009ccf1516f0afc9443d435622c5bfa63f22f2265c93566d18dc37d9ad4c19e8d7560a3aec418152b066da7a7caa2f5a496c31759d561b8ff7e84375d6b32c9943bb5a364bd6c0beca5a1c3e3cec687cce194df25444f46209e7ccfb314a2d304ce50eeaa4aa342f58d0945a8d619597715ce58d75577e74a4e05b56fe386688018d2def01d797c541abfccac65631ec9bdeaee81be7b2a597fc262f9c17f5b9252b8017227c9915b0b626a7829250c8943b4994f4c3160d42e6426f7de702f1df9d71af98735f67ffddbbff997ce11bcda449a5b06b0ef573355826902d16dccf44c9a0d5676faa66e5894aaec0ee94ea569173fdec7a53eedf09a1e07e11e984133680e238779449d0b9c07fb813e8aaf5251092f2ba8aa7078647166cb254679408235f93f4ec86e6bd04647fb847360e75437d704f957ba2e8bf78faf54efa41ea492760229c985cfb8fd238e6383187faae0ee222b16793a3dbfdf46713aacb9ae21367bd715f98f3122aaa0b56bb254dd018e9bf7f2a2e2659a")]
+    let h = h_of(i)
+    let other = h_of((i + 1) % 3)
+    let a = v15[i]
+    let b = pss[i]
+    if len(n) == 384 && len(a) == len(n) && len(b) == len(n) {
+        assert crypto.rsa_key_ok(n, e)
+        assert crypto.rsa_pkcs1_verify(h, n, e, m, a)
+        assert crypto.rsa_pss_verify(h, n, e, m, b)
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m, b)
+        assert !crypto.rsa_pss_verify(h, n, e, m, a)
+        assert !crypto.rsa_pkcs1_verify(other, n, e, m, a)
+        assert !crypto.rsa_pss_verify(other, n, e, m, b)
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m + "!", a)
+        assert !crypto.rsa_pss_verify(h, n, e, m + "!", b)
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m, flip(a, len(a) - 1))
+        assert !crypto.rsa_pss_verify(h, n, e, m, flip(b, 0))
+        assert !crypto.rsa_pkcs1_verify(h, n, bytes("03"), m, a)
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m, substr(a, 1, len(a)))
+        assert !crypto.rsa_pkcs1_verify(h, n, e, m, n)
+    } else {
+        assert false
+    }
+}
+
+// e = 3 is accepted; keys under 2048 bits, even exponents, e = 1 and even
+// moduli are not, even with a signature that is otherwise valid.
+property rsa_key_limits(n0: Int)
+    requires 0 <= n0 && n0 <= 1
+{
+    let m = "kei certificate"
+    let n3 = bytes("cbee5ed080b1d4c8cdf55bab30c81a58391876c8ea0ebdff54a25b649acd49da3e02fe52c8c5acddde4d20980f61a8507fdead94380e5e6c23f1a144d60a1e2805f2cdc33946572767a960a4c67518905f7ab58bef23a99925c69613677347ecda8f08d4cc86988aedc69e399b298d72b1bb83119dbc8bd43a1cb2c649277302dda3a966cc2f88a928220b76ab8aa113b522770ce8b3620b36c1c01bb3459408b1bf40d3ed30782b2e62adebf192f0069704d266a2c1e8c2745d8379b37f77177ee3c55ce39d7f8c003fb5c51db0410e7e7eef262c038679abfe595f1f021610e000368aeab80804c0892187f4d52f45a61984c8633f6fc0a118211485d0a281")
+    let s3 = bytes("21f20e4c3f2e4b8bc6e8e4527b7a3b7815a5d73cb94e8ff4dfd44114ab7f61ac3410244afb99973e80f42ec126c1b52a28bf2e9c5d4fdbc4dcf5489d2264dc54e5710dfc07d4930da5c3869e572140f1b15acc3a5f2436d84e590d15e39b1f7e2f37ce074e1485f5689f6225226e10199074b37da2d6481e2ca3eff635b87643f32f89fe95f7ab672d17f8082a669e9370a5249bdfbe7eea75202ae2aaffc4cfdb7959d4227c558b5a5dc879da0d3f07156f023834ecea31ec228031bbaa0a4ac7da599c4ead94c89b445375aca9340afc80b4ebc252cff47bec8aaaa7893391b7ad9d29a71a725792a58e65eed5c1bc7ac86745855aeca2df0ac48c190bff91")
+    let n1 = bytes("c64fbe48e3a4d8c32e998cadd5efb8b2edf27dc921df1a61b785f8aedb18e8bbb5c7e714bd9b9520783561375907d721e3e0dc3d7fd5e409e66153bc224cfeeaee7ed06855edca0985211c3b9f5ef303000588499bfef7da85246b3bee61122d2c51f6e53d58dadb726069148068705a94bbdbf4ff9d768153628154a82c8c97")
+    let s1 = bytes("87949cfaffe8124ebb607624b745f84c0be6ae8cafc484d27bf4786c7052c7ddeac6320f1b7a2cce39759079c7b29b7bad71e2913f7bc1945ab434c0f1a0749146a1a8dbe3702ca76cde8858a1513c3be3f730a1a383594cc2345442ca07a5e3a9a04369a1cca1c9a59c2a7cd1d714871b3d152c92772df7d6e91b098fd9931a")
+    if len(n3) == 256 && len(n1) == 128 {
+        assert crypto.rsa_pkcs1_verify(crypto.Sha256, n3, bytes("03"), m, s3)
+        assert !crypto.rsa_pkcs1_verify(crypto.Sha256, n1, bytes("010001"), m, s1)
+        assert !crypto.rsa_key_ok(n1, bytes("010001"))
+        assert !crypto.rsa_key_ok(n3, bytes("01"))
+        assert !crypto.rsa_key_ok(n3, bytes("010000"))
+        assert !crypto.rsa_key_ok(n3, bytes("00010001"))
+        assert !crypto.rsa_key_ok(n3, bytes("80000001"))
+        assert crypto.rsa_key_ok(n3, bytes("7fffffff"))
+        assert !crypto.rsa_key_ok(flip(n3, 255), bytes("03"))
+        assert !crypto.rsa_key_ok(bytes("00") + n3, bytes("03"))
+    } else {
+        assert false
+    }
+}
+
+// Arbitrary signatures and keys are rejected without failing.
+property signatures_reject_junk(k: Str, s: Str, m: Str)
+    requires len(m) <= 100
+{
+    let n = bytes("ab958a4a9d5d26b00887a596b9c67dd166ef4b5e768ee629e12f180f61128edb743b39d0b0144997a5d14fa847cfe3df64f3d728da9c053bea1993c656a4caf3acf8d557768f44340e342315f2e7141858979ec010ea4f8df7a5b35efd28e9e19d310f49bf3e371afb66722cded517947cafaefc40036293f04f957f741a04aa0f9453c77934cce648208aa24fabead1cebe4c328f41f172cb2aede0026ed57f8eaeec44264cfcbf75397b44406ec7a346aac5e182b02dc877be77a8602c9f7c5a8d85c29c72bd89e5b3deb17bd002ff2737abb4578bb04741f4db8f4f49e336f60afb8f68ec6089f07875c1754ba6f0a838cf93909e649c289db71869212a5b")
+    let e = bytes("010001")
+    let sig = crypto.sha512(s) + crypto.sha512(s + "1") + crypto.sha512(s + "2") + crypto.sha512(s + "3")
+    assert !crypto.rsa_pkcs1_verify(crypto.Sha256, n, e, m, sig)
+    assert !crypto.rsa_pss_verify(crypto.Sha256, n, e, m, sig)
+    assert !crypto.rsa_pkcs1_verify(crypto.Sha256, n, e, m, s)
+    assert !crypto.p256_verify(crypto.Sha256, from_byte(4) + crypto.sha512(k), m, crypto.sha512(s))
+    assert !crypto.p256_verify(crypto.Sha256, k, m, s)
 }

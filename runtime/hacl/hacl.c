@@ -3,6 +3,10 @@
    under the MIT license (see runtime/hacl/LICENSE). Verified with F* / Low*:
    memory safety, functional correctness against the specification, and
    secret independence (no branches or memory accesses on secrets). */
+#define sha256_update kei_Hacl_Hash_SHA2_sha256_update
+#define sha512_update kei_Hacl_Hash_SHA2_sha512_update
+#define update_224_256 kei_Hacl_Hash_SHA2_update_224_256
+#define update_384_512 kei_Hacl_Hash_SHA2_update_384_512
 /* ---- gcc-compatible/Hacl_Hash_SHA2.c */
 /* MIT License
  *
@@ -9615,6 +9619,17 @@ void Hacl_Hash_SHA2_hash_384(uint8_t *output, uint8_t *input, uint32_t input_len
   Hacl_Hash_SHA2_sha384_finish(st, rb);
 }
 
+#undef sha256_update
+#undef sha512_update
+#undef update_224_256
+#undef update_384_512
+#define chacha20_constants kei_Hacl_Chacha20_chacha20_constants
+#define chacha20_core kei_Hacl_Chacha20_chacha20_core
+#define chacha20_encrypt_block kei_Hacl_Chacha20_chacha20_encrypt_block
+#define chacha20_encrypt_last kei_Hacl_Chacha20_chacha20_encrypt_last
+#define double_round kei_Hacl_Chacha20_double_round
+#define quarter_round kei_Hacl_Chacha20_quarter_round
+#define rounds kei_Hacl_Chacha20_rounds
 /* ---- gcc-compatible/Hacl_Chacha20.c */
 /* MIT License
  *
@@ -9945,6 +9960,14 @@ Hacl_Chacha20_chacha20_decrypt(
   Hacl_Impl_Chacha20_chacha20_update(ctx, len, out, cipher);
 }
 
+#undef chacha20_constants
+#undef chacha20_core
+#undef chacha20_encrypt_block
+#undef chacha20_encrypt_last
+#undef double_round
+#undef quarter_round
+#undef rounds
+#define poly1305_update kei_Hacl_MAC_Poly1305_poly1305_update
 /* ---- gcc-compatible/Hacl_MAC_Poly1305.c */
 /* MIT License
  *
@@ -10801,6 +10824,9 @@ void Hacl_MAC_Poly1305_mac(uint8_t *output, uint8_t *input, uint32_t input_len, 
   Hacl_MAC_Poly1305_poly1305_finish(output, key, ctx);
 }
 
+#undef poly1305_update
+#define poly1305_do_32 kei_Hacl_AEAD_Chacha20Poly1305_poly1305_do_32
+#define poly1305_padded_32 kei_Hacl_AEAD_Chacha20Poly1305_poly1305_padded_32
 /* ---- gcc-compatible/Hacl_AEAD_Chacha20Poly1305.c */
 /* MIT License
  *
@@ -11530,6 +11556,13 @@ Hacl_AEAD_Chacha20Poly1305_decrypt(
   return 1U;
 }
 
+#undef poly1305_do_32
+#undef poly1305_padded_32
+#define encode_point kei_Hacl_Curve25519_51_encode_point
+#define g25519 kei_Hacl_Curve25519_51_g25519
+#define montgomery_ladder kei_Hacl_Curve25519_51_montgomery_ladder
+#define point_add_and_double kei_Hacl_Curve25519_51_point_add_and_double
+#define point_double kei_Hacl_Curve25519_51_point_double
 /* ---- gcc-compatible/Hacl_Curve25519_51.c */
 /* MIT License
  *
@@ -12632,6 +12665,43 @@ bool Hacl_Curve25519_51_ecdh(uint8_t *out, uint8_t *priv, uint8_t *pub)
   return !r;
 }
 
+#undef encode_point
+#undef g25519
+#undef montgomery_ladder
+#undef point_add_and_double
+#undef point_double
+#define add_modq kei_Hacl_Ed25519_add_modq
+#define barrett_reduction kei_Hacl_Ed25519_barrett_reduction
+#define eq kei_Hacl_Ed25519_eq
+#define fdifference kei_Hacl_Ed25519_fdifference
+#define fmul0 kei_Hacl_Ed25519_fmul0
+#define fsquare kei_Hacl_Ed25519_fsquare
+#define fsquare_times kei_Hacl_Ed25519_fsquare_times
+#define fsquare_times_inplace kei_Hacl_Ed25519_fsquare_times_inplace
+#define fsum kei_Hacl_Ed25519_fsum
+#define gte_q kei_Hacl_Ed25519_gte_q
+#define is_0 kei_Hacl_Ed25519_is_0
+#define load_32_bytes kei_Hacl_Ed25519_load_32_bytes
+#define load_64_bytes kei_Hacl_Ed25519_load_64_bytes
+#define mul_modp_sqrt_m1 kei_Hacl_Ed25519_mul_modp_sqrt_m1
+#define mul_modq kei_Hacl_Ed25519_mul_modq
+#define point_mul_g kei_Hacl_Ed25519_point_mul_g
+#define point_mul_g_compress kei_Hacl_Ed25519_point_mul_g_compress
+#define point_mul_g_double_vartime kei_Hacl_Ed25519_point_mul_g_double_vartime
+#define point_negate_mul_double_g_vartime kei_Hacl_Ed25519_point_negate_mul_double_g_vartime
+#define pow2_252m2 kei_Hacl_Ed25519_pow2_252m2
+#define precomp_get_consttime kei_Hacl_Ed25519_precomp_get_consttime
+#define recover_x kei_Hacl_Ed25519_recover_x
+#define reduce kei_Hacl_Ed25519_reduce
+#define secret_expand kei_Hacl_Ed25519_secret_expand
+#define sha512_modq_pre kei_Hacl_Ed25519_sha512_modq_pre
+#define sha512_modq_pre_pre2 kei_Hacl_Ed25519_sha512_modq_pre_pre2
+#define sha512_pre_msg kei_Hacl_Ed25519_sha512_pre_msg
+#define sha512_pre_pre2_msg kei_Hacl_Ed25519_sha512_pre_pre2_msg
+#define store_56 kei_Hacl_Ed25519_store_56
+#define times_2 kei_Hacl_Ed25519_times_2
+#define times_2d kei_Hacl_Ed25519_times_2d
+#define times_d kei_Hacl_Ed25519_times_d
 /* ---- gcc-compatible/Hacl_Ed25519.c */
 /* MIT License
  *
@@ -15801,3 +15871,7728 @@ Hacl_Ed25519_verify(uint8_t *public_key, uint32_t msg_len, uint8_t *msg, uint8_t
   return false;
 }
 
+#undef add_modq
+#undef barrett_reduction
+#undef eq
+#undef fdifference
+#undef fmul0
+#undef fsquare
+#undef fsquare_times
+#undef fsquare_times_inplace
+#undef fsum
+#undef gte_q
+#undef is_0
+#undef load_32_bytes
+#undef load_64_bytes
+#undef mul_modp_sqrt_m1
+#undef mul_modq
+#undef point_mul_g
+#undef point_mul_g_compress
+#undef point_mul_g_double_vartime
+#undef point_negate_mul_double_g_vartime
+#undef pow2_252m2
+#undef precomp_get_consttime
+#undef recover_x
+#undef reduce
+#undef secret_expand
+#undef sha512_modq_pre
+#undef sha512_modq_pre_pre2
+#undef sha512_pre_msg
+#undef sha512_pre_pre2_msg
+#undef store_56
+#undef times_2
+#undef times_2d
+#undef times_d
+#define bn_almost_mont_mul_u32 kei_Hacl_Bignum_bn_almost_mont_mul_u32
+#define bn_almost_mont_mul_u64 kei_Hacl_Bignum_bn_almost_mont_mul_u64
+#define bn_almost_mont_sqr_u32 kei_Hacl_Bignum_bn_almost_mont_sqr_u32
+#define bn_almost_mont_sqr_u64 kei_Hacl_Bignum_bn_almost_mont_sqr_u64
+#define bn_mont_reduction_u32 kei_Hacl_Bignum_bn_mont_reduction_u32
+#define bn_mont_reduction_u64 kei_Hacl_Bignum_bn_mont_reduction_u64
+/* ---- gcc-compatible/Hacl_Bignum.c */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+/* ---- gcc-compatible/internal/Hacl_Bignum.h */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+#ifndef internal_Hacl_Bignum_H
+#define internal_Hacl_Bignum_H
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+#include <string.h>
+
+/* ---- gcc-compatible/Hacl_Bignum.h */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+#ifndef Hacl_Bignum_H
+#define Hacl_Bignum_H
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+#include <string.h>
+
+
+typedef struct Hacl_Bignum_MontArithmetic_bn_mont_ctx_u32_s
+{
+  uint32_t len;
+  uint32_t *n;
+  uint32_t mu;
+  uint32_t *r2;
+}
+Hacl_Bignum_MontArithmetic_bn_mont_ctx_u32;
+
+typedef struct Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64_s
+{
+  uint32_t len;
+  uint64_t *n;
+  uint64_t mu;
+  uint64_t *r2;
+}
+Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64;
+
+#if defined(__cplusplus)
+}
+#endif
+
+#define Hacl_Bignum_H_DEFINED
+#endif /* Hacl_Bignum_H */
+
+void
+Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32(
+  uint32_t aLen,
+  uint32_t *a,
+  uint32_t *b,
+  uint32_t *tmp,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(
+  uint32_t aLen,
+  uint64_t *a,
+  uint64_t *b,
+  uint64_t *tmp,
+  uint64_t *res
+);
+
+void
+Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32(
+  uint32_t aLen,
+  uint32_t *a,
+  uint32_t *tmp,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint64(
+  uint32_t aLen,
+  uint64_t *a,
+  uint64_t *tmp,
+  uint64_t *res
+);
+
+void
+Hacl_Bignum_bn_add_mod_n_u32(
+  uint32_t len1,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t *b,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_bn_add_mod_n_u64(
+  uint32_t len1,
+  uint64_t *n,
+  uint64_t *a,
+  uint64_t *b,
+  uint64_t *res
+);
+
+void
+Hacl_Bignum_bn_sub_mod_n_u32(
+  uint32_t len1,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t *b,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_bn_sub_mod_n_u64(
+  uint32_t len1,
+  uint64_t *n,
+  uint64_t *a,
+  uint64_t *b,
+  uint64_t *res
+);
+
+uint32_t Hacl_Bignum_ModInvLimb_mod_inv_uint32(uint32_t n0);
+
+uint64_t Hacl_Bignum_ModInvLimb_mod_inv_uint64(uint64_t n0);
+
+uint32_t Hacl_Bignum_Montgomery_bn_check_modulus_u32(uint32_t len, uint32_t *n);
+
+void
+Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u32(
+  uint32_t len,
+  uint32_t nBits,
+  uint32_t *n,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_Montgomery_bn_to_mont_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv,
+  uint32_t *r2,
+  uint32_t *a,
+  uint32_t *aM
+);
+
+void
+Hacl_Bignum_Montgomery_bn_from_mont_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv_u64,
+  uint32_t *aM,
+  uint32_t *a
+);
+
+void
+Hacl_Bignum_Montgomery_bn_mont_mul_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv_u64,
+  uint32_t *aM,
+  uint32_t *bM,
+  uint32_t *resM
+);
+
+void
+Hacl_Bignum_Montgomery_bn_mont_sqr_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv_u64,
+  uint32_t *aM,
+  uint32_t *resM
+);
+
+uint64_t Hacl_Bignum_Montgomery_bn_check_modulus_u64(uint32_t len, uint64_t *n);
+
+void
+Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64(
+  uint32_t len,
+  uint32_t nBits,
+  uint64_t *n,
+  uint64_t *res
+);
+
+void
+Hacl_Bignum_Montgomery_bn_to_mont_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv,
+  uint64_t *r2,
+  uint64_t *a,
+  uint64_t *aM
+);
+
+void
+Hacl_Bignum_Montgomery_bn_from_mont_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv_u64,
+  uint64_t *aM,
+  uint64_t *a
+);
+
+void
+Hacl_Bignum_Montgomery_bn_mont_mul_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv_u64,
+  uint64_t *aM,
+  uint64_t *bM,
+  uint64_t *resM
+);
+
+void
+Hacl_Bignum_Montgomery_bn_mont_sqr_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv_u64,
+  uint64_t *aM,
+  uint64_t *resM
+);
+
+void
+Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv,
+  uint32_t *c,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv,
+  uint64_t *c,
+  uint64_t *res
+);
+
+uint32_t
+Hacl_Bignum_Exponentiation_bn_check_mod_exp_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b
+);
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t mu,
+  uint32_t *r2,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_precomp_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t mu,
+  uint32_t *r2,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_u32(
+  uint32_t len,
+  uint32_t nBits,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b,
+  uint32_t *res
+);
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_u32(
+  uint32_t len,
+  uint32_t nBits,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b,
+  uint32_t *res
+);
+
+uint64_t
+Hacl_Bignum_Exponentiation_bn_check_mod_exp_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b
+);
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t mu,
+  uint64_t *r2,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+);
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_precomp_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t mu,
+  uint64_t *r2,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+);
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_u64(
+  uint32_t len,
+  uint32_t nBits,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+);
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_u64(
+  uint32_t len,
+  uint32_t nBits,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+);
+
+#if defined(__cplusplus)
+}
+#endif
+
+#define internal_Hacl_Bignum_H_DEFINED
+#endif /* internal_Hacl_Bignum_H */
+
+
+void
+Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32(
+  uint32_t aLen,
+  uint32_t *a,
+  uint32_t *b,
+  uint32_t *tmp,
+  uint32_t *res
+)
+{
+  if (aLen < 32U || aLen % 2U == 1U)
+  {
+    Hacl_Bignum_Multiplication_bn_mul_u32(aLen, a, aLen, b, res);
+    return;
+  }
+  uint32_t len2 = aLen / 2U;
+  uint32_t *a0 = a;
+  uint32_t *a1 = a + len2;
+  uint32_t *b0 = b;
+  uint32_t *b1 = b + len2;
+  uint32_t *t0 = tmp;
+  uint32_t *t1 = tmp + len2;
+  uint32_t *tmp_ = tmp + aLen;
+  uint32_t c0 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(len2, a0, a1, tmp_);
+  uint32_t c10 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(len2, a1, a0, t0);
+  for (uint32_t i = 0U; i < len2; i++)
+  {
+    uint32_t *os = t0;
+    uint32_t x = ((0U - c0) & t0[i]) | (~(0U - c0) & tmp_[i]);
+    os[i] = x;
+  }
+  KRML_MAYBE_UNUSED_VAR(c10);
+  uint32_t c00 = c0;
+  uint32_t c010 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(len2, b0, b1, tmp_);
+  uint32_t c1 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(len2, b1, b0, t1);
+  for (uint32_t i = 0U; i < len2; i++)
+  {
+    uint32_t *os = t1;
+    uint32_t x = ((0U - c010) & t1[i]) | (~(0U - c010) & tmp_[i]);
+    os[i] = x;
+  }
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint32_t c11 = c010;
+  uint32_t *t23 = tmp + aLen;
+  uint32_t *tmp1 = tmp + (aLen + aLen);
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32(len2, t0, t1, tmp1, t23);
+  uint32_t *r01 = res;
+  uint32_t *r23 = res + aLen;
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32(len2, a0, b0, tmp1, r01);
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32(len2, a1, b1, tmp1, r23);
+  uint32_t *r011 = res;
+  uint32_t *r231 = res + aLen;
+  uint32_t *t01 = tmp;
+  uint32_t *t231 = tmp + aLen;
+  uint32_t *t45 = tmp + 2U * aLen;
+  uint32_t *t67 = tmp + 3U * aLen;
+  uint32_t c2 = Hacl_Bignum_Addition_bn_add_eq_len_u32(aLen, r011, r231, t01);
+  uint32_t c_sign = c00 ^ c11;
+  uint32_t c3 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(aLen, t01, t231, t67);
+  uint32_t c31 = c2 - c3;
+  uint32_t c4 = Hacl_Bignum_Addition_bn_add_eq_len_u32(aLen, t01, t231, t45);
+  uint32_t c41 = c2 + c4;
+  uint32_t mask = 0U - c_sign;
+  for (uint32_t i = 0U; i < aLen; i++)
+  {
+    uint32_t *os = t45;
+    uint32_t x = (mask & t45[i]) | (~mask & t67[i]);
+    os[i] = x;
+  }
+  uint32_t c5 = (mask & c41) | (~mask & c31);
+  uint32_t aLen2 = aLen / 2U;
+  uint32_t *r0 = res + aLen2;
+  uint32_t c6 = Hacl_Bignum_Addition_bn_add_eq_len_u32(aLen, r0, t45, r0);
+  uint32_t c7 = c5 + c6;
+  uint32_t *r = res + (aLen + aLen2);
+  uint32_t c01 = Lib_IntTypes_Intrinsics_add_carry_u32(0U, r[0U], c7, r);
+  uint32_t c8;
+  if (1U < aLen + aLen - (aLen + aLen2))
+  {
+    uint32_t *a11 = r + 1U;
+    uint32_t *res1 = r + 1U;
+    uint32_t c = c01;
+    for (uint32_t i = 0U; i < (aLen + aLen - (aLen + aLen2) - 1U) / 4U; i++)
+    {
+      uint32_t t11 = a11[4U * i];
+      uint32_t *res_i0 = res1 + 4U * i;
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t11, 0U, res_i0);
+      uint32_t t110 = a11[4U * i + 1U];
+      uint32_t *res_i1 = res1 + (4U * i + 1U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t110, 0U, res_i1);
+      uint32_t t111 = a11[4U * i + 2U];
+      uint32_t *res_i2 = res1 + (4U * i + 2U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t111, 0U, res_i2);
+      uint32_t t112 = a11[4U * i + 3U];
+      uint32_t *res_i = res1 + (4U * i + 3U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t112, 0U, res_i);
+    }
+    for
+    (uint32_t
+      i = (aLen + aLen - (aLen + aLen2) - 1U) / 4U * 4U;
+      i < aLen + aLen - (aLen + aLen2) - 1U;
+      i++)
+    {
+      uint32_t t11 = a11[i];
+      uint32_t *res_i = res1 + i;
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t11, 0U, res_i);
+    }
+    c8 = c;
+  }
+  else
+  {
+    c8 = c01;
+  }
+  KRML_MAYBE_UNUSED_VAR(c8);
+}
+
+void
+Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(
+  uint32_t aLen,
+  uint64_t *a,
+  uint64_t *b,
+  uint64_t *tmp,
+  uint64_t *res
+)
+{
+  if (aLen < 32U || aLen % 2U == 1U)
+  {
+    Hacl_Bignum_Multiplication_bn_mul_u64(aLen, a, aLen, b, res);
+    return;
+  }
+  uint32_t len2 = aLen / 2U;
+  uint64_t *a0 = a;
+  uint64_t *a1 = a + len2;
+  uint64_t *b0 = b;
+  uint64_t *b1 = b + len2;
+  uint64_t *t0 = tmp;
+  uint64_t *t1 = tmp + len2;
+  uint64_t *tmp_ = tmp + aLen;
+  uint64_t c0 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(len2, a0, a1, tmp_);
+  uint64_t c10 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(len2, a1, a0, t0);
+  for (uint32_t i = 0U; i < len2; i++)
+  {
+    uint64_t *os = t0;
+    uint64_t x = ((0ULL - c0) & t0[i]) | (~(0ULL - c0) & tmp_[i]);
+    os[i] = x;
+  }
+  KRML_MAYBE_UNUSED_VAR(c10);
+  uint64_t c00 = c0;
+  uint64_t c010 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(len2, b0, b1, tmp_);
+  uint64_t c1 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(len2, b1, b0, t1);
+  for (uint32_t i = 0U; i < len2; i++)
+  {
+    uint64_t *os = t1;
+    uint64_t x = ((0ULL - c010) & t1[i]) | (~(0ULL - c010) & tmp_[i]);
+    os[i] = x;
+  }
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint64_t c11 = c010;
+  uint64_t *t23 = tmp + aLen;
+  uint64_t *tmp1 = tmp + (aLen + aLen);
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(len2, t0, t1, tmp1, t23);
+  uint64_t *r01 = res;
+  uint64_t *r23 = res + aLen;
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(len2, a0, b0, tmp1, r01);
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(len2, a1, b1, tmp1, r23);
+  uint64_t *r011 = res;
+  uint64_t *r231 = res + aLen;
+  uint64_t *t01 = tmp;
+  uint64_t *t231 = tmp + aLen;
+  uint64_t *t45 = tmp + 2U * aLen;
+  uint64_t *t67 = tmp + 3U * aLen;
+  uint64_t c2 = Hacl_Bignum_Addition_bn_add_eq_len_u64(aLen, r011, r231, t01);
+  uint64_t c_sign = c00 ^ c11;
+  uint64_t c3 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(aLen, t01, t231, t67);
+  uint64_t c31 = c2 - c3;
+  uint64_t c4 = Hacl_Bignum_Addition_bn_add_eq_len_u64(aLen, t01, t231, t45);
+  uint64_t c41 = c2 + c4;
+  uint64_t mask = 0ULL - c_sign;
+  for (uint32_t i = 0U; i < aLen; i++)
+  {
+    uint64_t *os = t45;
+    uint64_t x = (mask & t45[i]) | (~mask & t67[i]);
+    os[i] = x;
+  }
+  uint64_t c5 = (mask & c41) | (~mask & c31);
+  uint32_t aLen2 = aLen / 2U;
+  uint64_t *r0 = res + aLen2;
+  uint64_t c6 = Hacl_Bignum_Addition_bn_add_eq_len_u64(aLen, r0, t45, r0);
+  uint64_t c7 = c5 + c6;
+  uint64_t *r = res + (aLen + aLen2);
+  uint64_t c01 = Lib_IntTypes_Intrinsics_add_carry_u64(0ULL, r[0U], c7, r);
+  uint64_t c8;
+  if (1U < aLen + aLen - (aLen + aLen2))
+  {
+    uint64_t *a11 = r + 1U;
+    uint64_t *res1 = r + 1U;
+    uint64_t c = c01;
+    for (uint32_t i = 0U; i < (aLen + aLen - (aLen + aLen2) - 1U) / 4U; i++)
+    {
+      uint64_t t11 = a11[4U * i];
+      uint64_t *res_i0 = res1 + 4U * i;
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t11, 0ULL, res_i0);
+      uint64_t t110 = a11[4U * i + 1U];
+      uint64_t *res_i1 = res1 + (4U * i + 1U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t110, 0ULL, res_i1);
+      uint64_t t111 = a11[4U * i + 2U];
+      uint64_t *res_i2 = res1 + (4U * i + 2U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t111, 0ULL, res_i2);
+      uint64_t t112 = a11[4U * i + 3U];
+      uint64_t *res_i = res1 + (4U * i + 3U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t112, 0ULL, res_i);
+    }
+    for
+    (uint32_t
+      i = (aLen + aLen - (aLen + aLen2) - 1U) / 4U * 4U;
+      i < aLen + aLen - (aLen + aLen2) - 1U;
+      i++)
+    {
+      uint64_t t11 = a11[i];
+      uint64_t *res_i = res1 + i;
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t11, 0ULL, res_i);
+    }
+    c8 = c;
+  }
+  else
+  {
+    c8 = c01;
+  }
+  KRML_MAYBE_UNUSED_VAR(c8);
+}
+
+void
+Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32(
+  uint32_t aLen,
+  uint32_t *a,
+  uint32_t *tmp,
+  uint32_t *res
+)
+{
+  if (aLen < 32U || aLen % 2U == 1U)
+  {
+    Hacl_Bignum_Multiplication_bn_sqr_u32(aLen, a, res);
+    return;
+  }
+  uint32_t len2 = aLen / 2U;
+  uint32_t *a0 = a;
+  uint32_t *a1 = a + len2;
+  uint32_t *t0 = tmp;
+  uint32_t *tmp_ = tmp + aLen;
+  uint32_t c0 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(len2, a0, a1, tmp_);
+  uint32_t c1 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(len2, a1, a0, t0);
+  for (uint32_t i = 0U; i < len2; i++)
+  {
+    uint32_t *os = t0;
+    uint32_t x = ((0U - c0) & t0[i]) | (~(0U - c0) & tmp_[i]);
+    os[i] = x;
+  }
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint32_t c00 = c0;
+  KRML_MAYBE_UNUSED_VAR(c00);
+  uint32_t *t23 = tmp + aLen;
+  uint32_t *tmp1 = tmp + (aLen + aLen);
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32(len2, t0, tmp1, t23);
+  uint32_t *r01 = res;
+  uint32_t *r23 = res + aLen;
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32(len2, a0, tmp1, r01);
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32(len2, a1, tmp1, r23);
+  uint32_t *r011 = res;
+  uint32_t *r231 = res + aLen;
+  uint32_t *t01 = tmp;
+  uint32_t *t231 = tmp + aLen;
+  uint32_t *t45 = tmp + 2U * aLen;
+  uint32_t c2 = Hacl_Bignum_Addition_bn_add_eq_len_u32(aLen, r011, r231, t01);
+  uint32_t c3 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(aLen, t01, t231, t45);
+  uint32_t c5 = c2 - c3;
+  uint32_t aLen2 = aLen / 2U;
+  uint32_t *r0 = res + aLen2;
+  uint32_t c6 = Hacl_Bignum_Addition_bn_add_eq_len_u32(aLen, r0, t45, r0);
+  uint32_t c7 = c5 + c6;
+  uint32_t *r = res + (aLen + aLen2);
+  uint32_t c01 = Lib_IntTypes_Intrinsics_add_carry_u32(0U, r[0U], c7, r);
+  uint32_t c4;
+  if (1U < aLen + aLen - (aLen + aLen2))
+  {
+    uint32_t *a11 = r + 1U;
+    uint32_t *res1 = r + 1U;
+    uint32_t c = c01;
+    for (uint32_t i = 0U; i < (aLen + aLen - (aLen + aLen2) - 1U) / 4U; i++)
+    {
+      uint32_t t1 = a11[4U * i];
+      uint32_t *res_i0 = res1 + 4U * i;
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t1, 0U, res_i0);
+      uint32_t t10 = a11[4U * i + 1U];
+      uint32_t *res_i1 = res1 + (4U * i + 1U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t10, 0U, res_i1);
+      uint32_t t11 = a11[4U * i + 2U];
+      uint32_t *res_i2 = res1 + (4U * i + 2U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t11, 0U, res_i2);
+      uint32_t t12 = a11[4U * i + 3U];
+      uint32_t *res_i = res1 + (4U * i + 3U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t12, 0U, res_i);
+    }
+    for
+    (uint32_t
+      i = (aLen + aLen - (aLen + aLen2) - 1U) / 4U * 4U;
+      i < aLen + aLen - (aLen + aLen2) - 1U;
+      i++)
+    {
+      uint32_t t1 = a11[i];
+      uint32_t *res_i = res1 + i;
+      c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t1, 0U, res_i);
+    }
+    c4 = c;
+  }
+  else
+  {
+    c4 = c01;
+  }
+  KRML_MAYBE_UNUSED_VAR(c4);
+}
+
+void
+Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint64(
+  uint32_t aLen,
+  uint64_t *a,
+  uint64_t *tmp,
+  uint64_t *res
+)
+{
+  if (aLen < 32U || aLen % 2U == 1U)
+  {
+    Hacl_Bignum_Multiplication_bn_sqr_u64(aLen, a, res);
+    return;
+  }
+  uint32_t len2 = aLen / 2U;
+  uint64_t *a0 = a;
+  uint64_t *a1 = a + len2;
+  uint64_t *t0 = tmp;
+  uint64_t *tmp_ = tmp + aLen;
+  uint64_t c0 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(len2, a0, a1, tmp_);
+  uint64_t c1 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(len2, a1, a0, t0);
+  for (uint32_t i = 0U; i < len2; i++)
+  {
+    uint64_t *os = t0;
+    uint64_t x = ((0ULL - c0) & t0[i]) | (~(0ULL - c0) & tmp_[i]);
+    os[i] = x;
+  }
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint64_t c00 = c0;
+  KRML_MAYBE_UNUSED_VAR(c00);
+  uint64_t *t23 = tmp + aLen;
+  uint64_t *tmp1 = tmp + (aLen + aLen);
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint64(len2, t0, tmp1, t23);
+  uint64_t *r01 = res;
+  uint64_t *r23 = res + aLen;
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint64(len2, a0, tmp1, r01);
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint64(len2, a1, tmp1, r23);
+  uint64_t *r011 = res;
+  uint64_t *r231 = res + aLen;
+  uint64_t *t01 = tmp;
+  uint64_t *t231 = tmp + aLen;
+  uint64_t *t45 = tmp + 2U * aLen;
+  uint64_t c2 = Hacl_Bignum_Addition_bn_add_eq_len_u64(aLen, r011, r231, t01);
+  uint64_t c3 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(aLen, t01, t231, t45);
+  uint64_t c5 = c2 - c3;
+  uint32_t aLen2 = aLen / 2U;
+  uint64_t *r0 = res + aLen2;
+  uint64_t c6 = Hacl_Bignum_Addition_bn_add_eq_len_u64(aLen, r0, t45, r0);
+  uint64_t c7 = c5 + c6;
+  uint64_t *r = res + (aLen + aLen2);
+  uint64_t c01 = Lib_IntTypes_Intrinsics_add_carry_u64(0ULL, r[0U], c7, r);
+  uint64_t c4;
+  if (1U < aLen + aLen - (aLen + aLen2))
+  {
+    uint64_t *a11 = r + 1U;
+    uint64_t *res1 = r + 1U;
+    uint64_t c = c01;
+    for (uint32_t i = 0U; i < (aLen + aLen - (aLen + aLen2) - 1U) / 4U; i++)
+    {
+      uint64_t t1 = a11[4U * i];
+      uint64_t *res_i0 = res1 + 4U * i;
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t1, 0ULL, res_i0);
+      uint64_t t10 = a11[4U * i + 1U];
+      uint64_t *res_i1 = res1 + (4U * i + 1U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t10, 0ULL, res_i1);
+      uint64_t t11 = a11[4U * i + 2U];
+      uint64_t *res_i2 = res1 + (4U * i + 2U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t11, 0ULL, res_i2);
+      uint64_t t12 = a11[4U * i + 3U];
+      uint64_t *res_i = res1 + (4U * i + 3U);
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t12, 0ULL, res_i);
+    }
+    for
+    (uint32_t
+      i = (aLen + aLen - (aLen + aLen2) - 1U) / 4U * 4U;
+      i < aLen + aLen - (aLen + aLen2) - 1U;
+      i++)
+    {
+      uint64_t t1 = a11[i];
+      uint64_t *res_i = res1 + i;
+      c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t1, 0ULL, res_i);
+    }
+    c4 = c;
+  }
+  else
+  {
+    c4 = c01;
+  }
+  KRML_MAYBE_UNUSED_VAR(c4);
+}
+
+void
+Hacl_Bignum_bn_add_mod_n_u32(
+  uint32_t len1,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t *b,
+  uint32_t *res
+)
+{
+  uint32_t c0 = 0U;
+  for (uint32_t i = 0U; i < len1 / 4U; i++)
+  {
+    uint32_t t1 = a[4U * i];
+    uint32_t t20 = b[4U * i];
+    uint32_t *res_i0 = res + 4U * i;
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u32(c0, t1, t20, res_i0);
+    uint32_t t10 = a[4U * i + 1U];
+    uint32_t t21 = b[4U * i + 1U];
+    uint32_t *res_i1 = res + (4U * i + 1U);
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u32(c0, t10, t21, res_i1);
+    uint32_t t11 = a[4U * i + 2U];
+    uint32_t t22 = b[4U * i + 2U];
+    uint32_t *res_i2 = res + (4U * i + 2U);
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u32(c0, t11, t22, res_i2);
+    uint32_t t12 = a[4U * i + 3U];
+    uint32_t t2 = b[4U * i + 3U];
+    uint32_t *res_i = res + (4U * i + 3U);
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u32(c0, t12, t2, res_i);
+  }
+  for (uint32_t i = len1 / 4U * 4U; i < len1; i++)
+  {
+    uint32_t t1 = a[i];
+    uint32_t t2 = b[i];
+    uint32_t *res_i = res + i;
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u32(c0, t1, t2, res_i);
+  }
+  uint32_t c00 = c0;
+  KRML_CHECK_SIZE(sizeof (uint32_t), len1);
+  uint32_t tmp[len1];
+  memset(tmp, 0U, len1 * sizeof (uint32_t));
+  uint32_t c = 0U;
+  for (uint32_t i = 0U; i < len1 / 4U; i++)
+  {
+    uint32_t t1 = res[4U * i];
+    uint32_t t20 = n[4U * i];
+    uint32_t *res_i0 = tmp + 4U * i;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u32(c, t1, t20, res_i0);
+    uint32_t t10 = res[4U * i + 1U];
+    uint32_t t21 = n[4U * i + 1U];
+    uint32_t *res_i1 = tmp + (4U * i + 1U);
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u32(c, t10, t21, res_i1);
+    uint32_t t11 = res[4U * i + 2U];
+    uint32_t t22 = n[4U * i + 2U];
+    uint32_t *res_i2 = tmp + (4U * i + 2U);
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u32(c, t11, t22, res_i2);
+    uint32_t t12 = res[4U * i + 3U];
+    uint32_t t2 = n[4U * i + 3U];
+    uint32_t *res_i = tmp + (4U * i + 3U);
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u32(c, t12, t2, res_i);
+  }
+  for (uint32_t i = len1 / 4U * 4U; i < len1; i++)
+  {
+    uint32_t t1 = res[i];
+    uint32_t t2 = n[i];
+    uint32_t *res_i = tmp + i;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u32(c, t1, t2, res_i);
+  }
+  uint32_t c1 = c;
+  uint32_t c2 = c00 - c1;
+  for (uint32_t i = 0U; i < len1; i++)
+  {
+    uint32_t *os = res;
+    uint32_t x = (c2 & res[i]) | (~c2 & tmp[i]);
+    os[i] = x;
+  }
+}
+
+void
+Hacl_Bignum_bn_add_mod_n_u64(
+  uint32_t len1,
+  uint64_t *n,
+  uint64_t *a,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  uint64_t c0 = 0ULL;
+  for (uint32_t i = 0U; i < len1 / 4U; i++)
+  {
+    uint64_t t1 = a[4U * i];
+    uint64_t t20 = b[4U * i];
+    uint64_t *res_i0 = res + 4U * i;
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t1, t20, res_i0);
+    uint64_t t10 = a[4U * i + 1U];
+    uint64_t t21 = b[4U * i + 1U];
+    uint64_t *res_i1 = res + (4U * i + 1U);
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t10, t21, res_i1);
+    uint64_t t11 = a[4U * i + 2U];
+    uint64_t t22 = b[4U * i + 2U];
+    uint64_t *res_i2 = res + (4U * i + 2U);
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t11, t22, res_i2);
+    uint64_t t12 = a[4U * i + 3U];
+    uint64_t t2 = b[4U * i + 3U];
+    uint64_t *res_i = res + (4U * i + 3U);
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t12, t2, res_i);
+  }
+  for (uint32_t i = len1 / 4U * 4U; i < len1; i++)
+  {
+    uint64_t t1 = a[i];
+    uint64_t t2 = b[i];
+    uint64_t *res_i = res + i;
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t1, t2, res_i);
+  }
+  uint64_t c00 = c0;
+  KRML_CHECK_SIZE(sizeof (uint64_t), len1);
+  uint64_t tmp[len1];
+  memset(tmp, 0U, len1 * sizeof (uint64_t));
+  uint64_t c = 0ULL;
+  for (uint32_t i = 0U; i < len1 / 4U; i++)
+  {
+    uint64_t t1 = res[4U * i];
+    uint64_t t20 = n[4U * i];
+    uint64_t *res_i0 = tmp + 4U * i;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, t20, res_i0);
+    uint64_t t10 = res[4U * i + 1U];
+    uint64_t t21 = n[4U * i + 1U];
+    uint64_t *res_i1 = tmp + (4U * i + 1U);
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t10, t21, res_i1);
+    uint64_t t11 = res[4U * i + 2U];
+    uint64_t t22 = n[4U * i + 2U];
+    uint64_t *res_i2 = tmp + (4U * i + 2U);
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t11, t22, res_i2);
+    uint64_t t12 = res[4U * i + 3U];
+    uint64_t t2 = n[4U * i + 3U];
+    uint64_t *res_i = tmp + (4U * i + 3U);
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t12, t2, res_i);
+  }
+  for (uint32_t i = len1 / 4U * 4U; i < len1; i++)
+  {
+    uint64_t t1 = res[i];
+    uint64_t t2 = n[i];
+    uint64_t *res_i = tmp + i;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, t2, res_i);
+  }
+  uint64_t c1 = c;
+  uint64_t c2 = c00 - c1;
+  for (uint32_t i = 0U; i < len1; i++)
+  {
+    uint64_t *os = res;
+    uint64_t x = (c2 & res[i]) | (~c2 & tmp[i]);
+    os[i] = x;
+  }
+}
+
+void
+Hacl_Bignum_bn_sub_mod_n_u32(
+  uint32_t len1,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t *b,
+  uint32_t *res
+)
+{
+  uint32_t c0 = 0U;
+  for (uint32_t i = 0U; i < len1 / 4U; i++)
+  {
+    uint32_t t1 = a[4U * i];
+    uint32_t t20 = b[4U * i];
+    uint32_t *res_i0 = res + 4U * i;
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c0, t1, t20, res_i0);
+    uint32_t t10 = a[4U * i + 1U];
+    uint32_t t21 = b[4U * i + 1U];
+    uint32_t *res_i1 = res + (4U * i + 1U);
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c0, t10, t21, res_i1);
+    uint32_t t11 = a[4U * i + 2U];
+    uint32_t t22 = b[4U * i + 2U];
+    uint32_t *res_i2 = res + (4U * i + 2U);
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c0, t11, t22, res_i2);
+    uint32_t t12 = a[4U * i + 3U];
+    uint32_t t2 = b[4U * i + 3U];
+    uint32_t *res_i = res + (4U * i + 3U);
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c0, t12, t2, res_i);
+  }
+  for (uint32_t i = len1 / 4U * 4U; i < len1; i++)
+  {
+    uint32_t t1 = a[i];
+    uint32_t t2 = b[i];
+    uint32_t *res_i = res + i;
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c0, t1, t2, res_i);
+  }
+  uint32_t c00 = c0;
+  KRML_CHECK_SIZE(sizeof (uint32_t), len1);
+  uint32_t tmp[len1];
+  memset(tmp, 0U, len1 * sizeof (uint32_t));
+  uint32_t c = 0U;
+  for (uint32_t i = 0U; i < len1 / 4U; i++)
+  {
+    uint32_t t1 = res[4U * i];
+    uint32_t t20 = n[4U * i];
+    uint32_t *res_i0 = tmp + 4U * i;
+    c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t1, t20, res_i0);
+    uint32_t t10 = res[4U * i + 1U];
+    uint32_t t21 = n[4U * i + 1U];
+    uint32_t *res_i1 = tmp + (4U * i + 1U);
+    c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t10, t21, res_i1);
+    uint32_t t11 = res[4U * i + 2U];
+    uint32_t t22 = n[4U * i + 2U];
+    uint32_t *res_i2 = tmp + (4U * i + 2U);
+    c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t11, t22, res_i2);
+    uint32_t t12 = res[4U * i + 3U];
+    uint32_t t2 = n[4U * i + 3U];
+    uint32_t *res_i = tmp + (4U * i + 3U);
+    c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t12, t2, res_i);
+  }
+  for (uint32_t i = len1 / 4U * 4U; i < len1; i++)
+  {
+    uint32_t t1 = res[i];
+    uint32_t t2 = n[i];
+    uint32_t *res_i = tmp + i;
+    c = Lib_IntTypes_Intrinsics_add_carry_u32(c, t1, t2, res_i);
+  }
+  uint32_t c1 = c;
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint32_t c2 = 0U - c00;
+  for (uint32_t i = 0U; i < len1; i++)
+  {
+    uint32_t *os = res;
+    uint32_t x = (c2 & tmp[i]) | (~c2 & res[i]);
+    os[i] = x;
+  }
+}
+
+void
+Hacl_Bignum_bn_sub_mod_n_u64(
+  uint32_t len1,
+  uint64_t *n,
+  uint64_t *a,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  uint64_t c0 = 0ULL;
+  for (uint32_t i = 0U; i < len1 / 4U; i++)
+  {
+    uint64_t t1 = a[4U * i];
+    uint64_t t20 = b[4U * i];
+    uint64_t *res_i0 = res + 4U * i;
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t1, t20, res_i0);
+    uint64_t t10 = a[4U * i + 1U];
+    uint64_t t21 = b[4U * i + 1U];
+    uint64_t *res_i1 = res + (4U * i + 1U);
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t10, t21, res_i1);
+    uint64_t t11 = a[4U * i + 2U];
+    uint64_t t22 = b[4U * i + 2U];
+    uint64_t *res_i2 = res + (4U * i + 2U);
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t11, t22, res_i2);
+    uint64_t t12 = a[4U * i + 3U];
+    uint64_t t2 = b[4U * i + 3U];
+    uint64_t *res_i = res + (4U * i + 3U);
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t12, t2, res_i);
+  }
+  for (uint32_t i = len1 / 4U * 4U; i < len1; i++)
+  {
+    uint64_t t1 = a[i];
+    uint64_t t2 = b[i];
+    uint64_t *res_i = res + i;
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t1, t2, res_i);
+  }
+  uint64_t c00 = c0;
+  KRML_CHECK_SIZE(sizeof (uint64_t), len1);
+  uint64_t tmp[len1];
+  memset(tmp, 0U, len1 * sizeof (uint64_t));
+  uint64_t c = 0ULL;
+  for (uint32_t i = 0U; i < len1 / 4U; i++)
+  {
+    uint64_t t1 = res[4U * i];
+    uint64_t t20 = n[4U * i];
+    uint64_t *res_i0 = tmp + 4U * i;
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t1, t20, res_i0);
+    uint64_t t10 = res[4U * i + 1U];
+    uint64_t t21 = n[4U * i + 1U];
+    uint64_t *res_i1 = tmp + (4U * i + 1U);
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t10, t21, res_i1);
+    uint64_t t11 = res[4U * i + 2U];
+    uint64_t t22 = n[4U * i + 2U];
+    uint64_t *res_i2 = tmp + (4U * i + 2U);
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t11, t22, res_i2);
+    uint64_t t12 = res[4U * i + 3U];
+    uint64_t t2 = n[4U * i + 3U];
+    uint64_t *res_i = tmp + (4U * i + 3U);
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t12, t2, res_i);
+  }
+  for (uint32_t i = len1 / 4U * 4U; i < len1; i++)
+  {
+    uint64_t t1 = res[i];
+    uint64_t t2 = n[i];
+    uint64_t *res_i = tmp + i;
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t1, t2, res_i);
+  }
+  uint64_t c1 = c;
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint64_t c2 = 0ULL - c00;
+  for (uint32_t i = 0U; i < len1; i++)
+  {
+    uint64_t *os = res;
+    uint64_t x = (c2 & tmp[i]) | (~c2 & res[i]);
+    os[i] = x;
+  }
+}
+
+uint32_t Hacl_Bignum_ModInvLimb_mod_inv_uint32(uint32_t n0)
+{
+  uint32_t alpha = 2147483648U;
+  uint32_t beta = n0;
+  uint32_t ub = 0U;
+  uint32_t vb = 0U;
+  ub = 1U;
+  vb = 0U;
+  for (uint32_t i = 0U; i < 32U; i++)
+  {
+    uint32_t us = ub;
+    uint32_t vs = vb;
+    uint32_t u_is_odd = 0U - (us & 1U);
+    uint32_t beta_if_u_is_odd = beta & u_is_odd;
+    ub = ((us ^ beta_if_u_is_odd) >> 1U) + (us & beta_if_u_is_odd);
+    uint32_t alpha_if_u_is_odd = alpha & u_is_odd;
+    vb = (vs >> 1U) + alpha_if_u_is_odd;
+  }
+  return vb;
+}
+
+uint64_t Hacl_Bignum_ModInvLimb_mod_inv_uint64(uint64_t n0)
+{
+  uint64_t alpha = 9223372036854775808ULL;
+  uint64_t beta = n0;
+  uint64_t ub = 0ULL;
+  uint64_t vb = 0ULL;
+  ub = 1ULL;
+  vb = 0ULL;
+  for (uint32_t i = 0U; i < 64U; i++)
+  {
+    uint64_t us = ub;
+    uint64_t vs = vb;
+    uint64_t u_is_odd = 0ULL - (us & 1ULL);
+    uint64_t beta_if_u_is_odd = beta & u_is_odd;
+    ub = ((us ^ beta_if_u_is_odd) >> 1U) + (us & beta_if_u_is_odd);
+    uint64_t alpha_if_u_is_odd = alpha & u_is_odd;
+    vb = (vs >> 1U) + alpha_if_u_is_odd;
+  }
+  return vb;
+}
+
+uint32_t Hacl_Bignum_Montgomery_bn_check_modulus_u32(uint32_t len, uint32_t *n)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t one[len];
+  memset(one, 0U, len * sizeof (uint32_t));
+  memset(one, 0U, len * sizeof (uint32_t));
+  one[0U] = 1U;
+  uint32_t bit0 = n[0U] & 1U;
+  uint32_t m0 = 0U - bit0;
+  uint32_t acc = 0U;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint32_t beq = FStar_UInt32_eq_mask(one[i], n[i]);
+    uint32_t blt = ~FStar_UInt32_gte_mask(one[i], n[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  uint32_t m1 = acc;
+  return m0 & m1;
+}
+
+void
+Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u32(
+  uint32_t len,
+  uint32_t nBits,
+  uint32_t *n,
+  uint32_t *res
+)
+{
+  memset(res, 0U, len * sizeof (uint32_t));
+  uint32_t i = nBits / 32U;
+  uint32_t j = nBits % 32U;
+  res[i] |= 1U << j;
+  for (uint32_t i0 = 0U; i0 < 64U * len - nBits; i0++)
+  {
+    Hacl_Bignum_bn_add_mod_n_u32(len, n, res, res, res);
+  }
+}
+
+static void
+bn_mont_reduction_u32(uint32_t len, uint32_t *n, uint32_t nInv, uint32_t *c, uint32_t *res)
+{
+  uint32_t c0 = 0U;
+  for (uint32_t i0 = 0U; i0 < len; i0++)
+  {
+    uint32_t qj = nInv * c[i0];
+    uint32_t *res_j0 = c + i0;
+    uint32_t c1 = 0U;
+    for (uint32_t i = 0U; i < len / 4U; i++)
+    {
+      uint32_t a_i = n[4U * i];
+      uint32_t *res_i0 = res_j0 + 4U * i;
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i, qj, c1, res_i0);
+      uint32_t a_i0 = n[4U * i + 1U];
+      uint32_t *res_i1 = res_j0 + (4U * i + 1U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i0, qj, c1, res_i1);
+      uint32_t a_i1 = n[4U * i + 2U];
+      uint32_t *res_i2 = res_j0 + (4U * i + 2U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i1, qj, c1, res_i2);
+      uint32_t a_i2 = n[4U * i + 3U];
+      uint32_t *res_i = res_j0 + (4U * i + 3U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i2, qj, c1, res_i);
+    }
+    for (uint32_t i = len / 4U * 4U; i < len; i++)
+    {
+      uint32_t a_i = n[i];
+      uint32_t *res_i = res_j0 + i;
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i, qj, c1, res_i);
+    }
+    uint32_t c10 = c1;
+    uint32_t *resb = c + (len + i0);
+    uint32_t res_j = c[len + i0];
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u32(c0, c10, res_j, resb);
+  }
+  memcpy(res, c + len, (len + len - len) * sizeof (uint32_t));
+  uint32_t c00 = c0;
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t tmp[len];
+  memset(tmp, 0U, len * sizeof (uint32_t));
+  uint32_t c1 = 0U;
+  for (uint32_t i = 0U; i < len / 4U; i++)
+  {
+    uint32_t t1 = res[4U * i];
+    uint32_t t20 = n[4U * i];
+    uint32_t *res_i0 = tmp + 4U * i;
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c1, t1, t20, res_i0);
+    uint32_t t10 = res[4U * i + 1U];
+    uint32_t t21 = n[4U * i + 1U];
+    uint32_t *res_i1 = tmp + (4U * i + 1U);
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c1, t10, t21, res_i1);
+    uint32_t t11 = res[4U * i + 2U];
+    uint32_t t22 = n[4U * i + 2U];
+    uint32_t *res_i2 = tmp + (4U * i + 2U);
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c1, t11, t22, res_i2);
+    uint32_t t12 = res[4U * i + 3U];
+    uint32_t t2 = n[4U * i + 3U];
+    uint32_t *res_i = tmp + (4U * i + 3U);
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c1, t12, t2, res_i);
+  }
+  for (uint32_t i = len / 4U * 4U; i < len; i++)
+  {
+    uint32_t t1 = res[i];
+    uint32_t t2 = n[i];
+    uint32_t *res_i = tmp + i;
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u32(c1, t1, t2, res_i);
+  }
+  uint32_t c10 = c1;
+  uint32_t c2 = c00 - c10;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint32_t *os = res;
+    uint32_t x = (c2 & res[i]) | (~c2 & tmp[i]);
+    os[i] = x;
+  }
+}
+
+void
+Hacl_Bignum_Montgomery_bn_to_mont_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv,
+  uint32_t *r2,
+  uint32_t *a,
+  uint32_t *aM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+  uint32_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), 4U * len);
+  uint32_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint32_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32(len, a, r2, tmp, c);
+  bn_mont_reduction_u32(len, n, nInv, c, aM);
+}
+
+void
+Hacl_Bignum_Montgomery_bn_from_mont_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv_u64,
+  uint32_t *aM,
+  uint32_t *a
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+  uint32_t tmp[len + len];
+  memset(tmp, 0U, (len + len) * sizeof (uint32_t));
+  memcpy(tmp, aM, len * sizeof (uint32_t));
+  bn_mont_reduction_u32(len, n, nInv_u64, tmp, a);
+}
+
+void
+Hacl_Bignum_Montgomery_bn_mont_mul_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv_u64,
+  uint32_t *aM,
+  uint32_t *bM,
+  uint32_t *resM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+  uint32_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), 4U * len);
+  uint32_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint32_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32(len, aM, bM, tmp, c);
+  bn_mont_reduction_u32(len, n, nInv_u64, c, resM);
+}
+
+void
+Hacl_Bignum_Montgomery_bn_mont_sqr_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv_u64,
+  uint32_t *aM,
+  uint32_t *resM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+  uint32_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), 4U * len);
+  uint32_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint32_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32(len, aM, tmp, c);
+  bn_mont_reduction_u32(len, n, nInv_u64, c, resM);
+}
+
+uint64_t Hacl_Bignum_Montgomery_bn_check_modulus_u64(uint32_t len, uint64_t *n)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t one[len];
+  memset(one, 0U, len * sizeof (uint64_t));
+  memset(one, 0U, len * sizeof (uint64_t));
+  one[0U] = 1ULL;
+  uint64_t bit0 = n[0U] & 1ULL;
+  uint64_t m0 = 0ULL - bit0;
+  uint64_t acc = 0ULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(one[i], n[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(one[i], n[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  uint64_t m1 = acc;
+  return m0 & m1;
+}
+
+void
+Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64(
+  uint32_t len,
+  uint32_t nBits,
+  uint64_t *n,
+  uint64_t *res
+)
+{
+  memset(res, 0U, len * sizeof (uint64_t));
+  uint32_t i = nBits / 64U;
+  uint32_t j = nBits % 64U;
+  res[i] |= 1ULL << j;
+  for (uint32_t i0 = 0U; i0 < 128U * len - nBits; i0++)
+  {
+    Hacl_Bignum_bn_add_mod_n_u64(len, n, res, res, res);
+  }
+}
+
+static void
+bn_mont_reduction_u64(uint32_t len, uint64_t *n, uint64_t nInv, uint64_t *c, uint64_t *res)
+{
+  uint64_t c0 = 0ULL;
+  for (uint32_t i0 = 0U; i0 < len; i0++)
+  {
+    uint64_t qj = nInv * c[i0];
+    uint64_t *res_j0 = c + i0;
+    uint64_t c1 = 0ULL;
+    for (uint32_t i = 0U; i < len / 4U; i++)
+    {
+      uint64_t a_i = n[4U * i];
+      uint64_t *res_i0 = res_j0 + 4U * i;
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, qj, c1, res_i0);
+      uint64_t a_i0 = n[4U * i + 1U];
+      uint64_t *res_i1 = res_j0 + (4U * i + 1U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i0, qj, c1, res_i1);
+      uint64_t a_i1 = n[4U * i + 2U];
+      uint64_t *res_i2 = res_j0 + (4U * i + 2U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i1, qj, c1, res_i2);
+      uint64_t a_i2 = n[4U * i + 3U];
+      uint64_t *res_i = res_j0 + (4U * i + 3U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i2, qj, c1, res_i);
+    }
+    for (uint32_t i = len / 4U * 4U; i < len; i++)
+    {
+      uint64_t a_i = n[i];
+      uint64_t *res_i = res_j0 + i;
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, qj, c1, res_i);
+    }
+    uint64_t c10 = c1;
+    uint64_t *resb = c + (len + i0);
+    uint64_t res_j = c[len + i0];
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, c10, res_j, resb);
+  }
+  memcpy(res, c + len, (len + len - len) * sizeof (uint64_t));
+  uint64_t c00 = c0;
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t tmp[len];
+  memset(tmp, 0U, len * sizeof (uint64_t));
+  uint64_t c1 = 0ULL;
+  for (uint32_t i = 0U; i < len / 4U; i++)
+  {
+    uint64_t t1 = res[4U * i];
+    uint64_t t20 = n[4U * i];
+    uint64_t *res_i0 = tmp + 4U * i;
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c1, t1, t20, res_i0);
+    uint64_t t10 = res[4U * i + 1U];
+    uint64_t t21 = n[4U * i + 1U];
+    uint64_t *res_i1 = tmp + (4U * i + 1U);
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c1, t10, t21, res_i1);
+    uint64_t t11 = res[4U * i + 2U];
+    uint64_t t22 = n[4U * i + 2U];
+    uint64_t *res_i2 = tmp + (4U * i + 2U);
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c1, t11, t22, res_i2);
+    uint64_t t12 = res[4U * i + 3U];
+    uint64_t t2 = n[4U * i + 3U];
+    uint64_t *res_i = tmp + (4U * i + 3U);
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c1, t12, t2, res_i);
+  }
+  for (uint32_t i = len / 4U * 4U; i < len; i++)
+  {
+    uint64_t t1 = res[i];
+    uint64_t t2 = n[i];
+    uint64_t *res_i = tmp + i;
+    c1 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c1, t1, t2, res_i);
+  }
+  uint64_t c10 = c1;
+  uint64_t c2 = c00 - c10;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t *os = res;
+    uint64_t x = (c2 & res[i]) | (~c2 & tmp[i]);
+    os[i] = x;
+  }
+}
+
+void
+Hacl_Bignum_Montgomery_bn_to_mont_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv,
+  uint64_t *r2,
+  uint64_t *a,
+  uint64_t *aM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), 4U * len);
+  uint64_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint64_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(len, a, r2, tmp, c);
+  bn_mont_reduction_u64(len, n, nInv, c, aM);
+}
+
+void
+Hacl_Bignum_Montgomery_bn_from_mont_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv_u64,
+  uint64_t *aM,
+  uint64_t *a
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t tmp[len + len];
+  memset(tmp, 0U, (len + len) * sizeof (uint64_t));
+  memcpy(tmp, aM, len * sizeof (uint64_t));
+  bn_mont_reduction_u64(len, n, nInv_u64, tmp, a);
+}
+
+void
+Hacl_Bignum_Montgomery_bn_mont_mul_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv_u64,
+  uint64_t *aM,
+  uint64_t *bM,
+  uint64_t *resM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), 4U * len);
+  uint64_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint64_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(len, aM, bM, tmp, c);
+  bn_mont_reduction_u64(len, n, nInv_u64, c, resM);
+}
+
+void
+Hacl_Bignum_Montgomery_bn_mont_sqr_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv_u64,
+  uint64_t *aM,
+  uint64_t *resM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), 4U * len);
+  uint64_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint64_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint64(len, aM, tmp, c);
+  bn_mont_reduction_u64(len, n, nInv_u64, c, resM);
+}
+
+void
+Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv,
+  uint32_t *c,
+  uint32_t *res
+)
+{
+  uint32_t c0 = 0U;
+  for (uint32_t i0 = 0U; i0 < len; i0++)
+  {
+    uint32_t qj = nInv * c[i0];
+    uint32_t *res_j0 = c + i0;
+    uint32_t c1 = 0U;
+    for (uint32_t i = 0U; i < len / 4U; i++)
+    {
+      uint32_t a_i = n[4U * i];
+      uint32_t *res_i0 = res_j0 + 4U * i;
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i, qj, c1, res_i0);
+      uint32_t a_i0 = n[4U * i + 1U];
+      uint32_t *res_i1 = res_j0 + (4U * i + 1U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i0, qj, c1, res_i1);
+      uint32_t a_i1 = n[4U * i + 2U];
+      uint32_t *res_i2 = res_j0 + (4U * i + 2U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i1, qj, c1, res_i2);
+      uint32_t a_i2 = n[4U * i + 3U];
+      uint32_t *res_i = res_j0 + (4U * i + 3U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i2, qj, c1, res_i);
+    }
+    for (uint32_t i = len / 4U * 4U; i < len; i++)
+    {
+      uint32_t a_i = n[i];
+      uint32_t *res_i = res_j0 + i;
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u32(a_i, qj, c1, res_i);
+    }
+    uint32_t c10 = c1;
+    uint32_t *resb = c + (len + i0);
+    uint32_t res_j = c[len + i0];
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u32(c0, c10, res_j, resb);
+  }
+  memcpy(res, c + len, (len + len - len) * sizeof (uint32_t));
+  uint32_t c00 = c0;
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t tmp[len];
+  memset(tmp, 0U, len * sizeof (uint32_t));
+  uint32_t c1 = Hacl_Bignum_Addition_bn_sub_eq_len_u32(len, res, n, tmp);
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint32_t m = 0U - c00;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint32_t *os = res;
+    uint32_t x = (m & tmp[i]) | (~m & res[i]);
+    os[i] = x;
+  }
+}
+
+static void
+bn_almost_mont_mul_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv_u64,
+  uint32_t *aM,
+  uint32_t *bM,
+  uint32_t *resM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+  uint32_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), 4U * len);
+  uint32_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint32_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint32(len, aM, bM, tmp, c);
+  Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u32(len, n, nInv_u64, c, resM);
+}
+
+static void
+bn_almost_mont_sqr_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t nInv_u64,
+  uint32_t *aM,
+  uint32_t *resM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+  uint32_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), 4U * len);
+  uint32_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint32_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint32(len, aM, tmp, c);
+  Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u32(len, n, nInv_u64, c, resM);
+}
+
+void
+Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv,
+  uint64_t *c,
+  uint64_t *res
+)
+{
+  uint64_t c0 = 0ULL;
+  for (uint32_t i0 = 0U; i0 < len; i0++)
+  {
+    uint64_t qj = nInv * c[i0];
+    uint64_t *res_j0 = c + i0;
+    uint64_t c1 = 0ULL;
+    for (uint32_t i = 0U; i < len / 4U; i++)
+    {
+      uint64_t a_i = n[4U * i];
+      uint64_t *res_i0 = res_j0 + 4U * i;
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, qj, c1, res_i0);
+      uint64_t a_i0 = n[4U * i + 1U];
+      uint64_t *res_i1 = res_j0 + (4U * i + 1U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i0, qj, c1, res_i1);
+      uint64_t a_i1 = n[4U * i + 2U];
+      uint64_t *res_i2 = res_j0 + (4U * i + 2U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i1, qj, c1, res_i2);
+      uint64_t a_i2 = n[4U * i + 3U];
+      uint64_t *res_i = res_j0 + (4U * i + 3U);
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i2, qj, c1, res_i);
+    }
+    for (uint32_t i = len / 4U * 4U; i < len; i++)
+    {
+      uint64_t a_i = n[i];
+      uint64_t *res_i = res_j0 + i;
+      c1 = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, qj, c1, res_i);
+    }
+    uint64_t c10 = c1;
+    uint64_t *resb = c + (len + i0);
+    uint64_t res_j = c[len + i0];
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, c10, res_j, resb);
+  }
+  memcpy(res, c + len, (len + len - len) * sizeof (uint64_t));
+  uint64_t c00 = c0;
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t tmp[len];
+  memset(tmp, 0U, len * sizeof (uint64_t));
+  uint64_t c1 = Hacl_Bignum_Addition_bn_sub_eq_len_u64(len, res, n, tmp);
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint64_t m = 0ULL - c00;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t *os = res;
+    uint64_t x = (m & tmp[i]) | (~m & res[i]);
+    os[i] = x;
+  }
+}
+
+static void
+bn_almost_mont_mul_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv_u64,
+  uint64_t *aM,
+  uint64_t *bM,
+  uint64_t *resM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), 4U * len);
+  uint64_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint64_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(len, aM, bM, tmp, c);
+  Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u64(len, n, nInv_u64, c, resM);
+}
+
+static void
+bn_almost_mont_sqr_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t nInv_u64,
+  uint64_t *aM,
+  uint64_t *resM
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t c[len + len];
+  memset(c, 0U, (len + len) * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), 4U * len);
+  uint64_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint64_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint64(len, aM, tmp, c);
+  Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u64(len, n, nInv_u64, c, resM);
+}
+
+uint32_t
+Hacl_Bignum_Exponentiation_bn_check_mod_exp_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t one[len];
+  memset(one, 0U, len * sizeof (uint32_t));
+  memset(one, 0U, len * sizeof (uint32_t));
+  one[0U] = 1U;
+  uint32_t bit0 = n[0U] & 1U;
+  uint32_t m0 = 0U - bit0;
+  uint32_t acc0 = 0U;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint32_t beq = FStar_UInt32_eq_mask(one[i], n[i]);
+    uint32_t blt = ~FStar_UInt32_gte_mask(one[i], n[i]);
+    acc0 = (beq & acc0) | (~beq & blt);
+  }
+  uint32_t m10 = acc0;
+  uint32_t m00 = m0 & m10;
+  uint32_t bLen = bBits == 0U ? 1U : (bBits - 1U) / 32U + 1U;
+  uint32_t m1;
+  if (bBits < 32U * bLen)
+  {
+    KRML_CHECK_SIZE(sizeof (uint32_t), bLen);
+    uint32_t b2[bLen];
+    memset(b2, 0U, bLen * sizeof (uint32_t));
+    uint32_t i0 = bBits / 32U;
+    uint32_t j = bBits % 32U;
+    b2[i0] |= 1U << j;
+    uint32_t acc = 0U;
+    for (uint32_t i = 0U; i < bLen; i++)
+    {
+      uint32_t beq = FStar_UInt32_eq_mask(b[i], b2[i]);
+      uint32_t blt = ~FStar_UInt32_gte_mask(b[i], b2[i]);
+      acc = (beq & acc) | (~beq & blt);
+    }
+    m1 = acc;
+  }
+  else
+  {
+    m1 = 0xFFFFFFFFU;
+  }
+  uint32_t acc = 0U;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint32_t beq = FStar_UInt32_eq_mask(a[i], n[i]);
+    uint32_t blt = ~FStar_UInt32_gte_mask(a[i], n[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  uint32_t m2 = acc;
+  uint32_t m = m1 & m2;
+  return m00 & m;
+}
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t mu,
+  uint32_t *r2,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b,
+  uint32_t *res
+)
+{
+  if (bBits < 200U)
+  {
+    KRML_CHECK_SIZE(sizeof (uint32_t), len);
+    uint32_t aM[len];
+    memset(aM, 0U, len * sizeof (uint32_t));
+    Hacl_Bignum_Montgomery_bn_to_mont_u32(len, n, mu, r2, a, aM);
+    KRML_CHECK_SIZE(sizeof (uint32_t), len);
+    uint32_t resM[len];
+    memset(resM, 0U, len * sizeof (uint32_t));
+    KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+    uint32_t ctx[len + len];
+    memset(ctx, 0U, (len + len) * sizeof (uint32_t));
+    memcpy(ctx, n, len * sizeof (uint32_t));
+    memcpy(ctx + len, r2, len * sizeof (uint32_t));
+    uint32_t *ctx_n = ctx;
+    uint32_t *ctx_r2 = ctx + len;
+    Hacl_Bignum_Montgomery_bn_from_mont_u32(len, ctx_n, mu, ctx_r2, resM);
+    for (uint32_t i = 0U; i < bBits; i++)
+    {
+      uint32_t i1 = i / 32U;
+      uint32_t j = i % 32U;
+      uint32_t tmp = b[i1];
+      uint32_t bit = tmp >> j & 1U;
+      if (!(bit == 0U))
+      {
+        uint32_t *ctx_n0 = ctx;
+        bn_almost_mont_mul_u32(len, ctx_n0, mu, resM, aM, resM);
+      }
+      uint32_t *ctx_n0 = ctx;
+      bn_almost_mont_sqr_u32(len, ctx_n0, mu, aM, aM);
+    }
+    Hacl_Bignum_Montgomery_bn_from_mont_u32(len, n, mu, resM, res);
+    return;
+  }
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t aM[len];
+  memset(aM, 0U, len * sizeof (uint32_t));
+  Hacl_Bignum_Montgomery_bn_to_mont_u32(len, n, mu, r2, a, aM);
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t resM[len];
+  memset(resM, 0U, len * sizeof (uint32_t));
+  uint32_t bLen = bBits == 0U ? 1U : (bBits - 1U) / 32U + 1U;
+  KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+  uint32_t ctx[len + len];
+  memset(ctx, 0U, (len + len) * sizeof (uint32_t));
+  memcpy(ctx, n, len * sizeof (uint32_t));
+  memcpy(ctx + len, r2, len * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), 16U * len);
+  uint32_t table[16U * len];
+  memset(table, 0U, 16U * len * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t tmp[len];
+  memset(tmp, 0U, len * sizeof (uint32_t));
+  uint32_t *t0 = table;
+  uint32_t *t1 = table + len;
+  uint32_t *ctx_n0 = ctx;
+  uint32_t *ctx_r20 = ctx + len;
+  Hacl_Bignum_Montgomery_bn_from_mont_u32(len, ctx_n0, mu, ctx_r20, t0);
+  memcpy(t1, aM, len * sizeof (uint32_t));
+  KRML_MAYBE_FOR7(i,
+    0U,
+    7U,
+    1U,
+    uint32_t *t11 = table + (i + 1U) * len;
+    uint32_t *ctx_n1 = ctx;
+    bn_almost_mont_sqr_u32(len, ctx_n1, mu, t11, tmp);
+    memcpy(table + (2U * i + 2U) * len, tmp, len * sizeof (uint32_t));
+    uint32_t *t2 = table + (2U * i + 2U) * len;
+    uint32_t *ctx_n = ctx;
+    bn_almost_mont_mul_u32(len, ctx_n, mu, aM, t2, tmp);
+    memcpy(table + (2U * i + 3U) * len, tmp, len * sizeof (uint32_t)););
+  if (bBits % 4U != 0U)
+  {
+    uint32_t i = bBits / 4U * 4U;
+    uint32_t bits_c = Hacl_Bignum_Lib_bn_get_bits_u32(bLen, b, i, 4U);
+    uint32_t bits_l32 = bits_c;
+    const uint32_t *a_bits_l = table + bits_l32 * len;
+    memcpy(resM, (uint32_t *)a_bits_l, len * sizeof (uint32_t));
+  }
+  else
+  {
+    uint32_t *ctx_n = ctx;
+    uint32_t *ctx_r2 = ctx + len;
+    Hacl_Bignum_Montgomery_bn_from_mont_u32(len, ctx_n, mu, ctx_r2, resM);
+  }
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t tmp0[len];
+  memset(tmp0, 0U, len * sizeof (uint32_t));
+  for (uint32_t i = 0U; i < bBits / 4U; i++)
+  {
+    KRML_MAYBE_FOR4(i0,
+      0U,
+      4U,
+      1U,
+      uint32_t *ctx_n = ctx;
+      bn_almost_mont_sqr_u32(len, ctx_n, mu, resM, resM););
+    uint32_t k = bBits - bBits % 4U - 4U * i - 4U;
+    uint32_t bits_l = Hacl_Bignum_Lib_bn_get_bits_u32(bLen, b, k, 4U);
+    uint32_t bits_l32 = bits_l;
+    const uint32_t *a_bits_l = table + bits_l32 * len;
+    memcpy(tmp0, (uint32_t *)a_bits_l, len * sizeof (uint32_t));
+    uint32_t *ctx_n = ctx;
+    bn_almost_mont_mul_u32(len, ctx_n, mu, resM, tmp0, resM);
+  }
+  Hacl_Bignum_Montgomery_bn_from_mont_u32(len, n, mu, resM, res);
+}
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_precomp_u32(
+  uint32_t len,
+  uint32_t *n,
+  uint32_t mu,
+  uint32_t *r2,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b,
+  uint32_t *res
+)
+{
+  if (bBits < 200U)
+  {
+    KRML_CHECK_SIZE(sizeof (uint32_t), len);
+    uint32_t aM[len];
+    memset(aM, 0U, len * sizeof (uint32_t));
+    Hacl_Bignum_Montgomery_bn_to_mont_u32(len, n, mu, r2, a, aM);
+    KRML_CHECK_SIZE(sizeof (uint32_t), len);
+    uint32_t resM[len];
+    memset(resM, 0U, len * sizeof (uint32_t));
+    KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+    uint32_t ctx[len + len];
+    memset(ctx, 0U, (len + len) * sizeof (uint32_t));
+    memcpy(ctx, n, len * sizeof (uint32_t));
+    memcpy(ctx + len, r2, len * sizeof (uint32_t));
+    uint32_t sw = 0U;
+    uint32_t *ctx_n = ctx;
+    uint32_t *ctx_r2 = ctx + len;
+    Hacl_Bignum_Montgomery_bn_from_mont_u32(len, ctx_n, mu, ctx_r2, resM);
+    for (uint32_t i0 = 0U; i0 < bBits; i0++)
+    {
+      uint32_t i1 = (bBits - i0 - 1U) / 32U;
+      uint32_t j = (bBits - i0 - 1U) % 32U;
+      uint32_t tmp = b[i1];
+      uint32_t bit = tmp >> j & 1U;
+      uint32_t sw1 = bit ^ sw;
+      for (uint32_t i = 0U; i < len; i++)
+      {
+        uint32_t dummy = (0U - sw1) & (resM[i] ^ aM[i]);
+        resM[i] ^= dummy;
+        aM[i] ^= dummy;
+      }
+      uint32_t *ctx_n0 = ctx;
+      bn_almost_mont_mul_u32(len, ctx_n0, mu, aM, resM, aM);
+      uint32_t *ctx_n1 = ctx;
+      bn_almost_mont_sqr_u32(len, ctx_n1, mu, resM, resM);
+      sw = bit;
+    }
+    uint32_t sw0 = sw;
+    for (uint32_t i = 0U; i < len; i++)
+    {
+      uint32_t dummy = (0U - sw0) & (resM[i] ^ aM[i]);
+      resM[i] ^= dummy;
+      aM[i] ^= dummy;
+    }
+    Hacl_Bignum_Montgomery_bn_from_mont_u32(len, n, mu, resM, res);
+    return;
+  }
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t aM[len];
+  memset(aM, 0U, len * sizeof (uint32_t));
+  Hacl_Bignum_Montgomery_bn_to_mont_u32(len, n, mu, r2, a, aM);
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t resM[len];
+  memset(resM, 0U, len * sizeof (uint32_t));
+  uint32_t bLen = bBits == 0U ? 1U : (bBits - 1U) / 32U + 1U;
+  KRML_CHECK_SIZE(sizeof (uint32_t), len + len);
+  uint32_t ctx[len + len];
+  memset(ctx, 0U, (len + len) * sizeof (uint32_t));
+  memcpy(ctx, n, len * sizeof (uint32_t));
+  memcpy(ctx + len, r2, len * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), 16U * len);
+  uint32_t table[16U * len];
+  memset(table, 0U, 16U * len * sizeof (uint32_t));
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t tmp[len];
+  memset(tmp, 0U, len * sizeof (uint32_t));
+  uint32_t *t0 = table;
+  uint32_t *t1 = table + len;
+  uint32_t *ctx_n0 = ctx;
+  uint32_t *ctx_r20 = ctx + len;
+  Hacl_Bignum_Montgomery_bn_from_mont_u32(len, ctx_n0, mu, ctx_r20, t0);
+  memcpy(t1, aM, len * sizeof (uint32_t));
+  KRML_MAYBE_FOR7(i,
+    0U,
+    7U,
+    1U,
+    uint32_t *t11 = table + (i + 1U) * len;
+    uint32_t *ctx_n1 = ctx;
+    bn_almost_mont_sqr_u32(len, ctx_n1, mu, t11, tmp);
+    memcpy(table + (2U * i + 2U) * len, tmp, len * sizeof (uint32_t));
+    uint32_t *t2 = table + (2U * i + 2U) * len;
+    uint32_t *ctx_n = ctx;
+    bn_almost_mont_mul_u32(len, ctx_n, mu, aM, t2, tmp);
+    memcpy(table + (2U * i + 3U) * len, tmp, len * sizeof (uint32_t)););
+  if (bBits % 4U != 0U)
+  {
+    uint32_t i0 = bBits / 4U * 4U;
+    uint32_t bits_c = Hacl_Bignum_Lib_bn_get_bits_u32(bLen, b, i0, 4U);
+    memcpy(resM, (uint32_t *)table, len * sizeof (uint32_t));
+    KRML_MAYBE_FOR15(i1,
+      0U,
+      15U,
+      1U,
+      uint32_t c = FStar_UInt32_eq_mask(bits_c, i1 + 1U);
+      const uint32_t *res_j = table + (i1 + 1U) * len;
+      for (uint32_t i = 0U; i < len; i++)
+      {
+        uint32_t *os = resM;
+        uint32_t x = (c & res_j[i]) | (~c & resM[i]);
+        os[i] = x;
+      });
+  }
+  else
+  {
+    uint32_t *ctx_n = ctx;
+    uint32_t *ctx_r2 = ctx + len;
+    Hacl_Bignum_Montgomery_bn_from_mont_u32(len, ctx_n, mu, ctx_r2, resM);
+  }
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t tmp0[len];
+  memset(tmp0, 0U, len * sizeof (uint32_t));
+  for (uint32_t i0 = 0U; i0 < bBits / 4U; i0++)
+  {
+    KRML_MAYBE_FOR4(i,
+      0U,
+      4U,
+      1U,
+      uint32_t *ctx_n = ctx;
+      bn_almost_mont_sqr_u32(len, ctx_n, mu, resM, resM););
+    uint32_t k = bBits - bBits % 4U - 4U * i0 - 4U;
+    uint32_t bits_l = Hacl_Bignum_Lib_bn_get_bits_u32(bLen, b, k, 4U);
+    memcpy(tmp0, (uint32_t *)table, len * sizeof (uint32_t));
+    KRML_MAYBE_FOR15(i1,
+      0U,
+      15U,
+      1U,
+      uint32_t c = FStar_UInt32_eq_mask(bits_l, i1 + 1U);
+      const uint32_t *res_j = table + (i1 + 1U) * len;
+      for (uint32_t i = 0U; i < len; i++)
+      {
+        uint32_t *os = tmp0;
+        uint32_t x = (c & res_j[i]) | (~c & tmp0[i]);
+        os[i] = x;
+      });
+    uint32_t *ctx_n = ctx;
+    bn_almost_mont_mul_u32(len, ctx_n, mu, resM, tmp0, resM);
+  }
+  Hacl_Bignum_Montgomery_bn_from_mont_u32(len, n, mu, resM, res);
+}
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_u32(
+  uint32_t len,
+  uint32_t nBits,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b,
+  uint32_t *res
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t r2[len];
+  memset(r2, 0U, len * sizeof (uint32_t));
+  Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u32(len, nBits, n, r2);
+  uint32_t mu = Hacl_Bignum_ModInvLimb_mod_inv_uint32(n[0U]);
+  Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u32(len, n, mu, r2, a, bBits, b, res);
+}
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_u32(
+  uint32_t len,
+  uint32_t nBits,
+  uint32_t *n,
+  uint32_t *a,
+  uint32_t bBits,
+  uint32_t *b,
+  uint32_t *res
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint32_t), len);
+  uint32_t r2[len];
+  memset(r2, 0U, len * sizeof (uint32_t));
+  Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u32(len, nBits, n, r2);
+  uint32_t mu = Hacl_Bignum_ModInvLimb_mod_inv_uint32(n[0U]);
+  Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_precomp_u32(len, n, mu, r2, a, bBits, b, res);
+}
+
+uint64_t
+Hacl_Bignum_Exponentiation_bn_check_mod_exp_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t one[len];
+  memset(one, 0U, len * sizeof (uint64_t));
+  memset(one, 0U, len * sizeof (uint64_t));
+  one[0U] = 1ULL;
+  uint64_t bit0 = n[0U] & 1ULL;
+  uint64_t m0 = 0ULL - bit0;
+  uint64_t acc0 = 0ULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(one[i], n[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(one[i], n[i]);
+    acc0 = (beq & acc0) | (~beq & blt);
+  }
+  uint64_t m10 = acc0;
+  uint64_t m00 = m0 & m10;
+  uint32_t bLen = bBits == 0U ? 1U : (bBits - 1U) / 64U + 1U;
+  uint64_t m1;
+  if (bBits < 64U * bLen)
+  {
+    KRML_CHECK_SIZE(sizeof (uint64_t), bLen);
+    uint64_t b2[bLen];
+    memset(b2, 0U, bLen * sizeof (uint64_t));
+    uint32_t i0 = bBits / 64U;
+    uint32_t j = bBits % 64U;
+    b2[i0] |= 1ULL << j;
+    uint64_t acc = 0ULL;
+    for (uint32_t i = 0U; i < bLen; i++)
+    {
+      uint64_t beq = FStar_UInt64_eq_mask(b[i], b2[i]);
+      uint64_t blt = ~FStar_UInt64_gte_mask(b[i], b2[i]);
+      acc = (beq & acc) | (~beq & blt);
+    }
+    m1 = acc;
+  }
+  else
+  {
+    m1 = 0xFFFFFFFFFFFFFFFFULL;
+  }
+  uint64_t acc = 0ULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(a[i], n[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(a[i], n[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  uint64_t m2 = acc;
+  uint64_t m = m1 & m2;
+  return m00 & m;
+}
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t mu,
+  uint64_t *r2,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  if (bBits < 200U)
+  {
+    KRML_CHECK_SIZE(sizeof (uint64_t), len);
+    uint64_t aM[len];
+    memset(aM, 0U, len * sizeof (uint64_t));
+    Hacl_Bignum_Montgomery_bn_to_mont_u64(len, n, mu, r2, a, aM);
+    KRML_CHECK_SIZE(sizeof (uint64_t), len);
+    uint64_t resM[len];
+    memset(resM, 0U, len * sizeof (uint64_t));
+    KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+    uint64_t ctx[len + len];
+    memset(ctx, 0U, (len + len) * sizeof (uint64_t));
+    memcpy(ctx, n, len * sizeof (uint64_t));
+    memcpy(ctx + len, r2, len * sizeof (uint64_t));
+    uint64_t *ctx_n = ctx;
+    uint64_t *ctx_r2 = ctx + len;
+    Hacl_Bignum_Montgomery_bn_from_mont_u64(len, ctx_n, mu, ctx_r2, resM);
+    for (uint32_t i = 0U; i < bBits; i++)
+    {
+      uint32_t i1 = i / 64U;
+      uint32_t j = i % 64U;
+      uint64_t tmp = b[i1];
+      uint64_t bit = tmp >> j & 1ULL;
+      if (!(bit == 0ULL))
+      {
+        uint64_t *ctx_n0 = ctx;
+        bn_almost_mont_mul_u64(len, ctx_n0, mu, resM, aM, resM);
+      }
+      uint64_t *ctx_n0 = ctx;
+      bn_almost_mont_sqr_u64(len, ctx_n0, mu, aM, aM);
+    }
+    Hacl_Bignum_Montgomery_bn_from_mont_u64(len, n, mu, resM, res);
+    return;
+  }
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t aM[len];
+  memset(aM, 0U, len * sizeof (uint64_t));
+  Hacl_Bignum_Montgomery_bn_to_mont_u64(len, n, mu, r2, a, aM);
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t resM[len];
+  memset(resM, 0U, len * sizeof (uint64_t));
+  uint32_t bLen = bBits == 0U ? 1U : (bBits - 1U) / 64U + 1U;
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t ctx[len + len];
+  memset(ctx, 0U, (len + len) * sizeof (uint64_t));
+  memcpy(ctx, n, len * sizeof (uint64_t));
+  memcpy(ctx + len, r2, len * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), 16U * len);
+  uint64_t table[16U * len];
+  memset(table, 0U, 16U * len * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t tmp[len];
+  memset(tmp, 0U, len * sizeof (uint64_t));
+  uint64_t *t0 = table;
+  uint64_t *t1 = table + len;
+  uint64_t *ctx_n0 = ctx;
+  uint64_t *ctx_r20 = ctx + len;
+  Hacl_Bignum_Montgomery_bn_from_mont_u64(len, ctx_n0, mu, ctx_r20, t0);
+  memcpy(t1, aM, len * sizeof (uint64_t));
+  KRML_MAYBE_FOR7(i,
+    0U,
+    7U,
+    1U,
+    uint64_t *t11 = table + (i + 1U) * len;
+    uint64_t *ctx_n1 = ctx;
+    bn_almost_mont_sqr_u64(len, ctx_n1, mu, t11, tmp);
+    memcpy(table + (2U * i + 2U) * len, tmp, len * sizeof (uint64_t));
+    uint64_t *t2 = table + (2U * i + 2U) * len;
+    uint64_t *ctx_n = ctx;
+    bn_almost_mont_mul_u64(len, ctx_n, mu, aM, t2, tmp);
+    memcpy(table + (2U * i + 3U) * len, tmp, len * sizeof (uint64_t)););
+  if (bBits % 4U != 0U)
+  {
+    uint32_t i = bBits / 4U * 4U;
+    uint64_t bits_c = Hacl_Bignum_Lib_bn_get_bits_u64(bLen, b, i, 4U);
+    uint32_t bits_l32 = (uint32_t)bits_c;
+    const uint64_t *a_bits_l = table + bits_l32 * len;
+    memcpy(resM, (uint64_t *)a_bits_l, len * sizeof (uint64_t));
+  }
+  else
+  {
+    uint64_t *ctx_n = ctx;
+    uint64_t *ctx_r2 = ctx + len;
+    Hacl_Bignum_Montgomery_bn_from_mont_u64(len, ctx_n, mu, ctx_r2, resM);
+  }
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t tmp0[len];
+  memset(tmp0, 0U, len * sizeof (uint64_t));
+  for (uint32_t i = 0U; i < bBits / 4U; i++)
+  {
+    KRML_MAYBE_FOR4(i0,
+      0U,
+      4U,
+      1U,
+      uint64_t *ctx_n = ctx;
+      bn_almost_mont_sqr_u64(len, ctx_n, mu, resM, resM););
+    uint32_t k = bBits - bBits % 4U - 4U * i - 4U;
+    uint64_t bits_l = Hacl_Bignum_Lib_bn_get_bits_u64(bLen, b, k, 4U);
+    uint32_t bits_l32 = (uint32_t)bits_l;
+    const uint64_t *a_bits_l = table + bits_l32 * len;
+    memcpy(tmp0, (uint64_t *)a_bits_l, len * sizeof (uint64_t));
+    uint64_t *ctx_n = ctx;
+    bn_almost_mont_mul_u64(len, ctx_n, mu, resM, tmp0, resM);
+  }
+  Hacl_Bignum_Montgomery_bn_from_mont_u64(len, n, mu, resM, res);
+}
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_precomp_u64(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t mu,
+  uint64_t *r2,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  if (bBits < 200U)
+  {
+    KRML_CHECK_SIZE(sizeof (uint64_t), len);
+    uint64_t aM[len];
+    memset(aM, 0U, len * sizeof (uint64_t));
+    Hacl_Bignum_Montgomery_bn_to_mont_u64(len, n, mu, r2, a, aM);
+    KRML_CHECK_SIZE(sizeof (uint64_t), len);
+    uint64_t resM[len];
+    memset(resM, 0U, len * sizeof (uint64_t));
+    KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+    uint64_t ctx[len + len];
+    memset(ctx, 0U, (len + len) * sizeof (uint64_t));
+    memcpy(ctx, n, len * sizeof (uint64_t));
+    memcpy(ctx + len, r2, len * sizeof (uint64_t));
+    uint64_t sw = 0ULL;
+    uint64_t *ctx_n = ctx;
+    uint64_t *ctx_r2 = ctx + len;
+    Hacl_Bignum_Montgomery_bn_from_mont_u64(len, ctx_n, mu, ctx_r2, resM);
+    for (uint32_t i0 = 0U; i0 < bBits; i0++)
+    {
+      uint32_t i1 = (bBits - i0 - 1U) / 64U;
+      uint32_t j = (bBits - i0 - 1U) % 64U;
+      uint64_t tmp = b[i1];
+      uint64_t bit = tmp >> j & 1ULL;
+      uint64_t sw1 = bit ^ sw;
+      for (uint32_t i = 0U; i < len; i++)
+      {
+        uint64_t dummy = (0ULL - sw1) & (resM[i] ^ aM[i]);
+        resM[i] ^= dummy;
+        aM[i] ^= dummy;
+      }
+      uint64_t *ctx_n0 = ctx;
+      bn_almost_mont_mul_u64(len, ctx_n0, mu, aM, resM, aM);
+      uint64_t *ctx_n1 = ctx;
+      bn_almost_mont_sqr_u64(len, ctx_n1, mu, resM, resM);
+      sw = bit;
+    }
+    uint64_t sw0 = sw;
+    for (uint32_t i = 0U; i < len; i++)
+    {
+      uint64_t dummy = (0ULL - sw0) & (resM[i] ^ aM[i]);
+      resM[i] ^= dummy;
+      aM[i] ^= dummy;
+    }
+    Hacl_Bignum_Montgomery_bn_from_mont_u64(len, n, mu, resM, res);
+    return;
+  }
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t aM[len];
+  memset(aM, 0U, len * sizeof (uint64_t));
+  Hacl_Bignum_Montgomery_bn_to_mont_u64(len, n, mu, r2, a, aM);
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t resM[len];
+  memset(resM, 0U, len * sizeof (uint64_t));
+  uint32_t bLen = bBits == 0U ? 1U : (bBits - 1U) / 64U + 1U;
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t ctx[len + len];
+  memset(ctx, 0U, (len + len) * sizeof (uint64_t));
+  memcpy(ctx, n, len * sizeof (uint64_t));
+  memcpy(ctx + len, r2, len * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), 16U * len);
+  uint64_t table[16U * len];
+  memset(table, 0U, 16U * len * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t tmp[len];
+  memset(tmp, 0U, len * sizeof (uint64_t));
+  uint64_t *t0 = table;
+  uint64_t *t1 = table + len;
+  uint64_t *ctx_n0 = ctx;
+  uint64_t *ctx_r20 = ctx + len;
+  Hacl_Bignum_Montgomery_bn_from_mont_u64(len, ctx_n0, mu, ctx_r20, t0);
+  memcpy(t1, aM, len * sizeof (uint64_t));
+  KRML_MAYBE_FOR7(i,
+    0U,
+    7U,
+    1U,
+    uint64_t *t11 = table + (i + 1U) * len;
+    uint64_t *ctx_n1 = ctx;
+    bn_almost_mont_sqr_u64(len, ctx_n1, mu, t11, tmp);
+    memcpy(table + (2U * i + 2U) * len, tmp, len * sizeof (uint64_t));
+    uint64_t *t2 = table + (2U * i + 2U) * len;
+    uint64_t *ctx_n = ctx;
+    bn_almost_mont_mul_u64(len, ctx_n, mu, aM, t2, tmp);
+    memcpy(table + (2U * i + 3U) * len, tmp, len * sizeof (uint64_t)););
+  if (bBits % 4U != 0U)
+  {
+    uint32_t i0 = bBits / 4U * 4U;
+    uint64_t bits_c = Hacl_Bignum_Lib_bn_get_bits_u64(bLen, b, i0, 4U);
+    memcpy(resM, (uint64_t *)table, len * sizeof (uint64_t));
+    KRML_MAYBE_FOR15(i1,
+      0U,
+      15U,
+      1U,
+      uint64_t c = FStar_UInt64_eq_mask(bits_c, (uint64_t)(i1 + 1U));
+      const uint64_t *res_j = table + (i1 + 1U) * len;
+      for (uint32_t i = 0U; i < len; i++)
+      {
+        uint64_t *os = resM;
+        uint64_t x = (c & res_j[i]) | (~c & resM[i]);
+        os[i] = x;
+      });
+  }
+  else
+  {
+    uint64_t *ctx_n = ctx;
+    uint64_t *ctx_r2 = ctx + len;
+    Hacl_Bignum_Montgomery_bn_from_mont_u64(len, ctx_n, mu, ctx_r2, resM);
+  }
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t tmp0[len];
+  memset(tmp0, 0U, len * sizeof (uint64_t));
+  for (uint32_t i0 = 0U; i0 < bBits / 4U; i0++)
+  {
+    KRML_MAYBE_FOR4(i,
+      0U,
+      4U,
+      1U,
+      uint64_t *ctx_n = ctx;
+      bn_almost_mont_sqr_u64(len, ctx_n, mu, resM, resM););
+    uint32_t k = bBits - bBits % 4U - 4U * i0 - 4U;
+    uint64_t bits_l = Hacl_Bignum_Lib_bn_get_bits_u64(bLen, b, k, 4U);
+    memcpy(tmp0, (uint64_t *)table, len * sizeof (uint64_t));
+    KRML_MAYBE_FOR15(i1,
+      0U,
+      15U,
+      1U,
+      uint64_t c = FStar_UInt64_eq_mask(bits_l, (uint64_t)(i1 + 1U));
+      const uint64_t *res_j = table + (i1 + 1U) * len;
+      for (uint32_t i = 0U; i < len; i++)
+      {
+        uint64_t *os = tmp0;
+        uint64_t x = (c & res_j[i]) | (~c & tmp0[i]);
+        os[i] = x;
+      });
+    uint64_t *ctx_n = ctx;
+    bn_almost_mont_mul_u64(len, ctx_n, mu, resM, tmp0, resM);
+  }
+  Hacl_Bignum_Montgomery_bn_from_mont_u64(len, n, mu, resM, res);
+}
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_u64(
+  uint32_t len,
+  uint32_t nBits,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t r2[len];
+  memset(r2, 0U, len * sizeof (uint64_t));
+  Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64(len, nBits, n, r2);
+  uint64_t mu = Hacl_Bignum_ModInvLimb_mod_inv_uint64(n[0U]);
+  Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u64(len, n, mu, r2, a, bBits, b, res);
+}
+
+void
+Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_u64(
+  uint32_t len,
+  uint32_t nBits,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t r2[len];
+  memset(r2, 0U, len * sizeof (uint64_t));
+  Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64(len, nBits, n, r2);
+  uint64_t mu = Hacl_Bignum_ModInvLimb_mod_inv_uint64(n[0U]);
+  Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_precomp_u64(len, n, mu, r2, a, bBits, b, res);
+}
+
+#undef bn_almost_mont_mul_u32
+#undef bn_almost_mont_mul_u64
+#undef bn_almost_mont_sqr_u32
+#undef bn_almost_mont_sqr_u64
+#undef bn_mont_reduction_u32
+#undef bn_mont_reduction_u64
+#define bn_slow_precomp kei_Hacl_Bignum64_bn_slow_precomp
+/* ---- gcc-compatible/Hacl_Bignum64.c */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+/* ---- gcc-compatible/Hacl_Bignum64.h */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+#ifndef Hacl_Bignum64_H
+#define Hacl_Bignum64_H
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+#include <string.h>
+
+
+typedef Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *Hacl_Bignum64_pbn_mont_ctx_u64;
+
+/*******************************************************************************
+
+A verified bignum library.
+
+This is a 64-bit optimized version, where bignums are represented as an array
+of `len` unsigned 64-bit integers, i.e. uint64_t[len].
+
+*******************************************************************************/
+
+/************************/
+/* Arithmetic functions */
+/************************/
+
+
+/**
+Write `a + b mod 2 ^ (64 * len)` in `res`.
+
+  This functions returns the carry.
+
+  The arguments a, b and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len]
+*/
+uint64_t Hacl_Bignum64_add(uint32_t len, uint64_t *a, uint64_t *b, uint64_t *res);
+
+/**
+Write `a - b mod 2 ^ (64 * len)` in `res`.
+
+  This functions returns the carry.
+
+  The arguments a, b and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len]
+*/
+uint64_t Hacl_Bignum64_sub(uint32_t len, uint64_t *a, uint64_t *b, uint64_t *res);
+
+/**
+Write `(a + b) mod n` in `res`.
+
+  The arguments a, b, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • a < n
+  • b < n
+*/
+void Hacl_Bignum64_add_mod(uint32_t len, uint64_t *n, uint64_t *a, uint64_t *b, uint64_t *res);
+
+/**
+Write `(a - b) mod n` in `res`.
+
+  The arguments a, b, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • a < n
+  • b < n
+*/
+void Hacl_Bignum64_sub_mod(uint32_t len, uint64_t *n, uint64_t *a, uint64_t *b, uint64_t *res);
+
+/**
+Write `a * b` in `res`.
+
+  The arguments a and b are meant to be `len` limbs in size, i.e. uint64_t[len].
+  The outparam res is meant to be `2*len` limbs in size, i.e. uint64_t[2*len].
+*/
+void Hacl_Bignum64_mul(uint32_t len, uint64_t *a, uint64_t *b, uint64_t *res);
+
+/**
+Write `a * a` in `res`.
+
+  The argument a is meant to be `len` limbs in size, i.e. uint64_t[len].
+  The outparam res is meant to be `2*len` limbs in size, i.e. uint64_t[2*len].
+*/
+void Hacl_Bignum64_sqr(uint32_t len, uint64_t *a, uint64_t *res);
+
+/**
+Write `a mod n` in `res`.
+
+  The argument a is meant to be `2*len` limbs in size, i.e. uint64_t[2*len].
+  The argument n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  The function returns false if any of the following preconditions are violated,
+  true otherwise.
+   • 1 < n
+   • n % 2 = 1 
+*/
+bool Hacl_Bignum64_mod(uint32_t len, uint64_t *n, uint64_t *a, uint64_t *res);
+
+/**
+Write `a ^ b mod n` in `res`.
+
+  The arguments a, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  The argument b is a bignum of any size, and bBits is an upper bound on the
+  number of significant bits of b. A tighter bound results in faster execution
+  time. When in doubt, the number of bits for the bignum size is always a safe
+  default, e.g. if b is a 4096-bit bignum, bBits should be 4096.
+
+  The function is *NOT* constant-time on the argument b. See the
+  mod_exp_consttime_* functions for constant-time variants.
+
+  The function returns false if any of the following preconditions are violated,
+  true otherwise.
+   • n % 2 = 1
+   • 1 < n
+   • b < pow2 bBits
+   • a < n
+*/
+bool
+Hacl_Bignum64_mod_exp_vartime(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+);
+
+/**
+Write `a ^ b mod n` in `res`.
+
+  The arguments a, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  The argument b is a bignum of any size, and bBits is an upper bound on the
+  number of significant bits of b. A tighter bound results in faster execution
+  time. When in doubt, the number of bits for the bignum size is always a safe
+  default, e.g. if b is a 4096-bit bignum, bBits should be 4096.
+
+  This function is constant-time over its argument b, at the cost of a slower
+  execution time than mod_exp_vartime.
+
+  The function returns false if any of the following preconditions are violated,
+  true otherwise.
+   • n % 2 = 1
+   • 1 < n
+   • b < pow2 bBits
+   • a < n
+*/
+bool
+Hacl_Bignum64_mod_exp_consttime(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+);
+
+/**
+Write `a ^ (-1) mod n` in `res`.
+
+  The arguments a, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • n is a prime
+
+  The function returns false if any of the following preconditions are violated,
+  true otherwise.
+  • n % 2 = 1
+  • 1 < n
+  • 0 < a
+  • a < n
+*/
+bool
+Hacl_Bignum64_mod_inv_prime_vartime(uint32_t len, uint64_t *n, uint64_t *a, uint64_t *res);
+
+
+/**********************************************/
+/* Arithmetic functions with precomputations. */
+/**********************************************/
+
+
+/**
+Heap-allocate and initialize a montgomery context.
+
+  The argument n is meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • n % 2 = 1
+  • 1 < n
+
+  The caller will need to call Hacl_Bignum64_mont_ctx_free on the return value
+  to avoid memory leaks.
+*/
+Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64
+*Hacl_Bignum64_mont_ctx_init(uint32_t len, uint64_t *n);
+
+/**
+Deallocate the memory previously allocated by Hacl_Bignum64_mont_ctx_init.
+
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+*/
+void Hacl_Bignum64_mont_ctx_free(Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k);
+
+/**
+Write `a mod n` in `res`.
+
+  The argument a is meant to be `2*len` limbs in size, i.e. uint64_t[2*len].
+  The outparam res is meant to be `len` limbs in size, i.e. uint64_t[len].
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+*/
+void
+Hacl_Bignum64_mod_precomp(
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k,
+  uint64_t *a,
+  uint64_t *res
+);
+
+/**
+Write `a ^ b mod n` in `res`.
+
+  The arguments a and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+
+  The argument b is a bignum of any size, and bBits is an upper bound on the
+  number of significant bits of b. A tighter bound results in faster execution
+  time. When in doubt, the number of bits for the bignum size is always a safe
+  default, e.g. if b is a 4096-bit bignum, bBits should be 4096.
+
+  The function is *NOT* constant-time on the argument b. See the
+  mod_exp_consttime_* functions for constant-time variants.
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • b < pow2 bBits
+  • a < n
+*/
+void
+Hacl_Bignum64_mod_exp_vartime_precomp(
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+);
+
+/**
+Write `a ^ b mod n` in `res`.
+
+  The arguments a and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+
+  The argument b is a bignum of any size, and bBits is an upper bound on the
+  number of significant bits of b. A tighter bound results in faster execution
+  time. When in doubt, the number of bits for the bignum size is always a safe
+  default, e.g. if b is a 4096-bit bignum, bBits should be 4096.
+
+  This function is constant-time over its argument b, at the cost of a slower
+  execution time than mod_exp_vartime_*.
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • b < pow2 bBits
+  • a < n
+*/
+void
+Hacl_Bignum64_mod_exp_consttime_precomp(
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+);
+
+/**
+Write `a ^ (-1) mod n` in `res`.
+
+  The argument a and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • n is a prime
+  • 0 < a
+  • a < n
+*/
+void
+Hacl_Bignum64_mod_inv_prime_vartime_precomp(
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k,
+  uint64_t *a,
+  uint64_t *res
+);
+
+
+/********************/
+/* Loads and stores */
+/********************/
+
+
+/**
+Load a bid-endian bignum from memory.
+
+  The argument b points to `len` bytes of valid memory.
+  The function returns a heap-allocated bignum of size sufficient to hold the
+   result of loading b, or NULL if either the allocation failed, or the amount of
+    required memory would exceed 4GB.
+
+  If the return value is non-null, clients must eventually call free(3) on it to
+  avoid memory leaks.
+*/
+uint64_t *Hacl_Bignum64_new_bn_from_bytes_be(uint32_t len, uint8_t *b);
+
+/**
+Load a little-endian bignum from memory.
+
+  The argument b points to `len` bytes of valid memory.
+  The function returns a heap-allocated bignum of size sufficient to hold the
+   result of loading b, or NULL if either the allocation failed, or the amount of
+    required memory would exceed 4GB.
+
+  If the return value is non-null, clients must eventually call free(3) on it to
+  avoid memory leaks.
+*/
+uint64_t *Hacl_Bignum64_new_bn_from_bytes_le(uint32_t len, uint8_t *b);
+
+/**
+Serialize a bignum into big-endian memory.
+
+  The argument b points to a bignum of ⌈len / 8⌉ size.
+  The outparam res points to `len` bytes of valid memory.
+*/
+void Hacl_Bignum64_bn_to_bytes_be(uint32_t len, uint64_t *b, uint8_t *res);
+
+/**
+Serialize a bignum into little-endian memory.
+
+  The argument b points to a bignum of ⌈len / 8⌉ size.
+  The outparam res points to `len` bytes of valid memory.
+*/
+void Hacl_Bignum64_bn_to_bytes_le(uint32_t len, uint64_t *b, uint8_t *res);
+
+
+/***************/
+/* Comparisons */
+/***************/
+
+
+/**
+Returns 2^64 - 1 if a < b, otherwise returns 0.
+
+ The arguments a and b are meant to be `len` limbs in size, i.e. uint64_t[len].
+*/
+uint64_t Hacl_Bignum64_lt_mask(uint32_t len, uint64_t *a, uint64_t *b);
+
+/**
+Returns 2^64 - 1 if a = b, otherwise returns 0.
+
+ The arguments a and b are meant to be `len` limbs in size, i.e. uint64_t[len].
+*/
+uint64_t Hacl_Bignum64_eq_mask(uint32_t len, uint64_t *a, uint64_t *b);
+
+#if defined(__cplusplus)
+}
+#endif
+
+#define Hacl_Bignum64_H_DEFINED
+#endif /* Hacl_Bignum64_H */
+
+
+/*******************************************************************************
+
+A verified bignum library.
+
+This is a 64-bit optimized version, where bignums are represented as an array
+of `len` unsigned 64-bit integers, i.e. uint64_t[len].
+
+*******************************************************************************/
+
+/************************/
+/* Arithmetic functions */
+/************************/
+
+
+/**
+Write `a + b mod 2 ^ (64 * len)` in `res`.
+
+  This functions returns the carry.
+
+  The arguments a, b and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len]
+*/
+uint64_t Hacl_Bignum64_add(uint32_t len, uint64_t *a, uint64_t *b, uint64_t *res)
+{
+  return Hacl_Bignum_Addition_bn_add_eq_len_u64(len, a, b, res);
+}
+
+/**
+Write `a - b mod 2 ^ (64 * len)` in `res`.
+
+  This functions returns the carry.
+
+  The arguments a, b and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len]
+*/
+uint64_t Hacl_Bignum64_sub(uint32_t len, uint64_t *a, uint64_t *b, uint64_t *res)
+{
+  return Hacl_Bignum_Addition_bn_sub_eq_len_u64(len, a, b, res);
+}
+
+/**
+Write `(a + b) mod n` in `res`.
+
+  The arguments a, b, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • a < n
+  • b < n
+*/
+void Hacl_Bignum64_add_mod(uint32_t len, uint64_t *n, uint64_t *a, uint64_t *b, uint64_t *res)
+{
+  Hacl_Bignum_bn_add_mod_n_u64(len, n, a, b, res);
+}
+
+/**
+Write `(a - b) mod n` in `res`.
+
+  The arguments a, b, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • a < n
+  • b < n
+*/
+void Hacl_Bignum64_sub_mod(uint32_t len, uint64_t *n, uint64_t *a, uint64_t *b, uint64_t *res)
+{
+  Hacl_Bignum_bn_sub_mod_n_u64(len, n, a, b, res);
+}
+
+/**
+Write `a * b` in `res`.
+
+  The arguments a and b are meant to be `len` limbs in size, i.e. uint64_t[len].
+  The outparam res is meant to be `2*len` limbs in size, i.e. uint64_t[2*len].
+*/
+void Hacl_Bignum64_mul(uint32_t len, uint64_t *a, uint64_t *b, uint64_t *res)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), 4U * len);
+  uint64_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint64_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_mul_uint64(len, a, b, tmp, res);
+}
+
+/**
+Write `a * a` in `res`.
+
+  The argument a is meant to be `len` limbs in size, i.e. uint64_t[len].
+  The outparam res is meant to be `2*len` limbs in size, i.e. uint64_t[2*len].
+*/
+void Hacl_Bignum64_sqr(uint32_t len, uint64_t *a, uint64_t *res)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), 4U * len);
+  uint64_t tmp[4U * len];
+  memset(tmp, 0U, 4U * len * sizeof (uint64_t));
+  Hacl_Bignum_Karatsuba_bn_karatsuba_sqr_uint64(len, a, tmp, res);
+}
+
+static inline void
+bn_slow_precomp(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t mu,
+  uint64_t *r2,
+  uint64_t *a,
+  uint64_t *res
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t a_mod[len];
+  memset(a_mod, 0U, len * sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), len + len);
+  uint64_t a1[len + len];
+  memset(a1, 0U, (len + len) * sizeof (uint64_t));
+  memcpy(a1, a, (len + len) * sizeof (uint64_t));
+  Hacl_Bignum_AlmostMontgomery_bn_almost_mont_reduction_u64(len, n, mu, a1, a_mod);
+  Hacl_Bignum_Montgomery_bn_to_mont_u64(len, n, mu, r2, a_mod, res);
+}
+
+/**
+Write `a mod n` in `res`.
+
+  The argument a is meant to be `2*len` limbs in size, i.e. uint64_t[2*len].
+  The argument n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  The function returns false if any of the following preconditions are violated,
+  true otherwise.
+   • 1 < n
+   • n % 2 = 1 
+*/
+bool Hacl_Bignum64_mod(uint32_t len, uint64_t *n, uint64_t *a, uint64_t *res)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t one[len];
+  memset(one, 0U, len * sizeof (uint64_t));
+  memset(one, 0U, len * sizeof (uint64_t));
+  one[0U] = 1ULL;
+  uint64_t bit0 = n[0U] & 1ULL;
+  uint64_t m0 = 0ULL - bit0;
+  uint64_t acc = 0ULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(one[i], n[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(one[i], n[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  uint64_t m1 = acc;
+  uint64_t is_valid_m = m0 & m1;
+  uint32_t nBits = 64U * (uint32_t)Hacl_Bignum_Lib_bn_get_top_index_u64(len, n);
+  if (is_valid_m == 0xFFFFFFFFFFFFFFFFULL)
+  {
+    KRML_CHECK_SIZE(sizeof (uint64_t), len);
+    uint64_t r2[len];
+    memset(r2, 0U, len * sizeof (uint64_t));
+    Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64(len, nBits, n, r2);
+    uint64_t mu = Hacl_Bignum_ModInvLimb_mod_inv_uint64(n[0U]);
+    bn_slow_precomp(len, n, mu, r2, a, res);
+  }
+  else
+  {
+    memset(res, 0U, len * sizeof (uint64_t));
+  }
+  return is_valid_m == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+/**
+Write `a ^ b mod n` in `res`.
+
+  The arguments a, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  The argument b is a bignum of any size, and bBits is an upper bound on the
+  number of significant bits of b. A tighter bound results in faster execution
+  time. When in doubt, the number of bits for the bignum size is always a safe
+  default, e.g. if b is a 4096-bit bignum, bBits should be 4096.
+
+  The function is *NOT* constant-time on the argument b. See the
+  mod_exp_consttime_* functions for constant-time variants.
+
+  The function returns false if any of the following preconditions are violated,
+  true otherwise.
+   • n % 2 = 1
+   • 1 < n
+   • b < pow2 bBits
+   • a < n
+*/
+bool
+Hacl_Bignum64_mod_exp_vartime(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  uint64_t is_valid_m = Hacl_Bignum_Exponentiation_bn_check_mod_exp_u64(len, n, a, bBits, b);
+  uint32_t nBits = 64U * (uint32_t)Hacl_Bignum_Lib_bn_get_top_index_u64(len, n);
+  if (is_valid_m == 0xFFFFFFFFFFFFFFFFULL)
+  {
+    Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_u64(len, nBits, n, a, bBits, b, res);
+  }
+  else
+  {
+    memset(res, 0U, len * sizeof (uint64_t));
+  }
+  return is_valid_m == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+/**
+Write `a ^ b mod n` in `res`.
+
+  The arguments a, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  The argument b is a bignum of any size, and bBits is an upper bound on the
+  number of significant bits of b. A tighter bound results in faster execution
+  time. When in doubt, the number of bits for the bignum size is always a safe
+  default, e.g. if b is a 4096-bit bignum, bBits should be 4096.
+
+  This function is constant-time over its argument b, at the cost of a slower
+  execution time than mod_exp_vartime.
+
+  The function returns false if any of the following preconditions are violated,
+  true otherwise.
+   • n % 2 = 1
+   • 1 < n
+   • b < pow2 bBits
+   • a < n
+*/
+bool
+Hacl_Bignum64_mod_exp_consttime(
+  uint32_t len,
+  uint64_t *n,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  uint64_t is_valid_m = Hacl_Bignum_Exponentiation_bn_check_mod_exp_u64(len, n, a, bBits, b);
+  uint32_t nBits = 64U * (uint32_t)Hacl_Bignum_Lib_bn_get_top_index_u64(len, n);
+  if (is_valid_m == 0xFFFFFFFFFFFFFFFFULL)
+  {
+    Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_u64(len, nBits, n, a, bBits, b, res);
+  }
+  else
+  {
+    memset(res, 0U, len * sizeof (uint64_t));
+  }
+  return is_valid_m == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+/**
+Write `a ^ (-1) mod n` in `res`.
+
+  The arguments a, n and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • n is a prime
+
+  The function returns false if any of the following preconditions are violated,
+  true otherwise.
+  • n % 2 = 1
+  • 1 < n
+  • 0 < a
+  • a < n
+*/
+bool Hacl_Bignum64_mod_inv_prime_vartime(uint32_t len, uint64_t *n, uint64_t *a, uint64_t *res)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t one[len];
+  memset(one, 0U, len * sizeof (uint64_t));
+  memset(one, 0U, len * sizeof (uint64_t));
+  one[0U] = 1ULL;
+  uint64_t bit0 = n[0U] & 1ULL;
+  uint64_t m0 = 0ULL - bit0;
+  uint64_t acc0 = 0ULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(one[i], n[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(one[i], n[i]);
+    acc0 = (beq & acc0) | (~beq & blt);
+  }
+  uint64_t m1 = acc0;
+  uint64_t m00 = m0 & m1;
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t bn_zero[len];
+  memset(bn_zero, 0U, len * sizeof (uint64_t));
+  uint64_t mask = 0xFFFFFFFFFFFFFFFFULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t uu____0 = FStar_UInt64_eq_mask(a[i], bn_zero[i]);
+    mask &= uu____0;
+  }
+  uint64_t m10 = mask;
+  uint64_t acc = 0ULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(a[i], n[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(a[i], n[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  uint64_t m2 = acc;
+  uint64_t is_valid_m = (m00 & ~m10) & m2;
+  uint32_t nBits = 64U * (uint32_t)Hacl_Bignum_Lib_bn_get_top_index_u64(len, n);
+  if (is_valid_m == 0xFFFFFFFFFFFFFFFFULL)
+  {
+    KRML_CHECK_SIZE(sizeof (uint64_t), len);
+    uint64_t n2[len];
+    memset(n2, 0U, len * sizeof (uint64_t));
+    uint64_t c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(0ULL, n[0U], 2ULL, n2);
+    uint64_t c1;
+    if (1U < len)
+    {
+      uint64_t *a1 = n + 1U;
+      uint64_t *res1 = n2 + 1U;
+      uint64_t c = c0;
+      for (uint32_t i = 0U; i < (len - 1U) / 4U; i++)
+      {
+        uint64_t t1 = a1[4U * i];
+        uint64_t *res_i0 = res1 + 4U * i;
+        c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, 0ULL, res_i0);
+        uint64_t t10 = a1[4U * i + 1U];
+        uint64_t *res_i1 = res1 + (4U * i + 1U);
+        c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t10, 0ULL, res_i1);
+        uint64_t t11 = a1[4U * i + 2U];
+        uint64_t *res_i2 = res1 + (4U * i + 2U);
+        c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t11, 0ULL, res_i2);
+        uint64_t t12 = a1[4U * i + 3U];
+        uint64_t *res_i = res1 + (4U * i + 3U);
+        c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t12, 0ULL, res_i);
+      }
+      for (uint32_t i = (len - 1U) / 4U * 4U; i < len - 1U; i++)
+      {
+        uint64_t t1 = a1[i];
+        uint64_t *res_i = res1 + i;
+        c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, 0ULL, res_i);
+      }
+      c1 = c;
+    }
+    else
+    {
+      c1 = c0;
+    }
+    KRML_MAYBE_UNUSED_VAR(c1);
+    Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_u64(len, nBits, n, a, 64U * len, n2, res);
+  }
+  else
+  {
+    memset(res, 0U, len * sizeof (uint64_t));
+  }
+  return is_valid_m == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+
+/**********************************************/
+/* Arithmetic functions with precomputations. */
+/**********************************************/
+
+
+/**
+Heap-allocate and initialize a montgomery context.
+
+  The argument n is meant to be `len` limbs in size, i.e. uint64_t[len].
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • n % 2 = 1
+  • 1 < n
+
+  The caller will need to call Hacl_Bignum64_mont_ctx_free on the return value
+  to avoid memory leaks.
+*/
+Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64
+*Hacl_Bignum64_mont_ctx_init(uint32_t len, uint64_t *n)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t *r2 = (uint64_t *)KRML_HOST_CALLOC(len, sizeof (uint64_t));
+  KRML_CHECK_SIZE(sizeof (uint64_t), len);
+  uint64_t *n1 = (uint64_t *)KRML_HOST_CALLOC(len, sizeof (uint64_t));
+  uint64_t *r21 = r2;
+  uint64_t *n11 = n1;
+  memcpy(n11, n, len * sizeof (uint64_t));
+  uint32_t nBits = 64U * (uint32_t)Hacl_Bignum_Lib_bn_get_top_index_u64(len, n);
+  Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64(len, nBits, n, r21);
+  uint64_t mu = Hacl_Bignum_ModInvLimb_mod_inv_uint64(n[0U]);
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 res = { .len = len, .n = n11, .mu = mu, .r2 = r21 };
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64
+  *buf =
+    (Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *)KRML_HOST_MALLOC(sizeof (
+        Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64
+      ));
+  if (buf != NULL)
+  {
+    buf[0U] = res;
+  }
+  return buf;
+}
+
+/**
+Deallocate the memory previously allocated by Hacl_Bignum64_mont_ctx_init.
+
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+*/
+void Hacl_Bignum64_mont_ctx_free(Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k)
+{
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k1 = *k;
+  uint64_t *n = k1.n;
+  uint64_t *r2 = k1.r2;
+  KRML_HOST_FREE(n);
+  KRML_HOST_FREE(r2);
+  KRML_HOST_FREE(k);
+}
+
+/**
+Write `a mod n` in `res`.
+
+  The argument a is meant to be `2*len` limbs in size, i.e. uint64_t[2*len].
+  The outparam res is meant to be `len` limbs in size, i.e. uint64_t[len].
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+*/
+void
+Hacl_Bignum64_mod_precomp(
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k,
+  uint64_t *a,
+  uint64_t *res
+)
+{
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k10 = *k;
+  uint32_t len1 = k10.len;
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k1 = *k;
+  bn_slow_precomp(len1, k1.n, k1.mu, k1.r2, a, res);
+}
+
+/**
+Write `a ^ b mod n` in `res`.
+
+  The arguments a and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+
+  The argument b is a bignum of any size, and bBits is an upper bound on the
+  number of significant bits of b. A tighter bound results in faster execution
+  time. When in doubt, the number of bits for the bignum size is always a safe
+  default, e.g. if b is a 4096-bit bignum, bBits should be 4096.
+
+  The function is *NOT* constant-time on the argument b. See the
+  mod_exp_consttime_* functions for constant-time variants.
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • b < pow2 bBits
+  • a < n
+*/
+void
+Hacl_Bignum64_mod_exp_vartime_precomp(
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k10 = *k;
+  uint32_t len1 = k10.len;
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k1 = *k;
+  Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u64(len1,
+    k1.n,
+    k1.mu,
+    k1.r2,
+    a,
+    bBits,
+    b,
+    res);
+}
+
+/**
+Write `a ^ b mod n` in `res`.
+
+  The arguments a and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+
+  The argument b is a bignum of any size, and bBits is an upper bound on the
+  number of significant bits of b. A tighter bound results in faster execution
+  time. When in doubt, the number of bits for the bignum size is always a safe
+  default, e.g. if b is a 4096-bit bignum, bBits should be 4096.
+
+  This function is constant-time over its argument b, at the cost of a slower
+  execution time than mod_exp_vartime_*.
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • b < pow2 bBits
+  • a < n
+*/
+void
+Hacl_Bignum64_mod_exp_consttime_precomp(
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k,
+  uint64_t *a,
+  uint32_t bBits,
+  uint64_t *b,
+  uint64_t *res
+)
+{
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k10 = *k;
+  uint32_t len1 = k10.len;
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k1 = *k;
+  Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_precomp_u64(len1,
+    k1.n,
+    k1.mu,
+    k1.r2,
+    a,
+    bBits,
+    b,
+    res);
+}
+
+/**
+Write `a ^ (-1) mod n` in `res`.
+
+  The argument a and the outparam res are meant to be `len` limbs in size, i.e. uint64_t[len].
+  The argument k is a montgomery context obtained through Hacl_Bignum64_mont_ctx_init.
+
+  Before calling this function, the caller will need to ensure that the following
+  preconditions are observed.
+  • n is a prime
+  • 0 < a
+  • a < n
+*/
+void
+Hacl_Bignum64_mod_inv_prime_vartime_precomp(
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 *k,
+  uint64_t *a,
+  uint64_t *res
+)
+{
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k10 = *k;
+  uint32_t len1 = k10.len;
+  Hacl_Bignum_MontArithmetic_bn_mont_ctx_u64 k1 = *k;
+  KRML_CHECK_SIZE(sizeof (uint64_t), len1);
+  uint64_t n2[len1];
+  memset(n2, 0U, len1 * sizeof (uint64_t));
+  uint64_t c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(0ULL, k1.n[0U], 2ULL, n2);
+  uint64_t c1;
+  if (1U < len1)
+  {
+    uint64_t *a1 = k1.n + 1U;
+    uint64_t *res1 = n2 + 1U;
+    uint64_t c = c0;
+    for (uint32_t i = 0U; i < (len1 - 1U) / 4U; i++)
+    {
+      uint64_t t1 = a1[4U * i];
+      uint64_t *res_i0 = res1 + 4U * i;
+      c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, 0ULL, res_i0);
+      uint64_t t10 = a1[4U * i + 1U];
+      uint64_t *res_i1 = res1 + (4U * i + 1U);
+      c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t10, 0ULL, res_i1);
+      uint64_t t11 = a1[4U * i + 2U];
+      uint64_t *res_i2 = res1 + (4U * i + 2U);
+      c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t11, 0ULL, res_i2);
+      uint64_t t12 = a1[4U * i + 3U];
+      uint64_t *res_i = res1 + (4U * i + 3U);
+      c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t12, 0ULL, res_i);
+    }
+    for (uint32_t i = (len1 - 1U) / 4U * 4U; i < len1 - 1U; i++)
+    {
+      uint64_t t1 = a1[i];
+      uint64_t *res_i = res1 + i;
+      c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, 0ULL, res_i);
+    }
+    c1 = c;
+  }
+  else
+  {
+    c1 = c0;
+  }
+  KRML_MAYBE_UNUSED_VAR(c1);
+  Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u64(len1,
+    k1.n,
+    k1.mu,
+    k1.r2,
+    a,
+    64U * len1,
+    n2,
+    res);
+}
+
+
+/********************/
+/* Loads and stores */
+/********************/
+
+
+/**
+Load a bid-endian bignum from memory.
+
+  The argument b points to `len` bytes of valid memory.
+  The function returns a heap-allocated bignum of size sufficient to hold the
+   result of loading b, or NULL if either the allocation failed, or the amount of
+    required memory would exceed 4GB.
+
+  If the return value is non-null, clients must eventually call free(3) on it to
+  avoid memory leaks.
+*/
+uint64_t *Hacl_Bignum64_new_bn_from_bytes_be(uint32_t len, uint8_t *b)
+{
+  if (len == 0U || !((len - 1U) / 8U + 1U <= 536870911U))
+  {
+    return NULL;
+  }
+  KRML_CHECK_SIZE(sizeof (uint64_t), (len - 1U) / 8U + 1U);
+  uint64_t *res = (uint64_t *)KRML_HOST_CALLOC((len - 1U) / 8U + 1U, sizeof (uint64_t));
+  if (res == NULL)
+  {
+    return res;
+  }
+  uint64_t *res1 = res;
+  uint64_t *res2 = res1;
+  uint32_t bnLen = (len - 1U) / 8U + 1U;
+  uint32_t tmpLen = 8U * bnLen;
+  KRML_CHECK_SIZE(sizeof (uint8_t), tmpLen);
+  uint8_t tmp[tmpLen];
+  memset(tmp, 0U, tmpLen * sizeof (uint8_t));
+  memcpy(tmp + (tmpLen - len), b, len * sizeof (uint8_t));
+  for (uint32_t i = 0U; i < bnLen; i++)
+  {
+    uint64_t *os = res2;
+    uint64_t x = load64_be(tmp + (bnLen - i - 1U) * 8U);
+    os[i] = x;
+  }
+  return res2;
+}
+
+/**
+Load a little-endian bignum from memory.
+
+  The argument b points to `len` bytes of valid memory.
+  The function returns a heap-allocated bignum of size sufficient to hold the
+   result of loading b, or NULL if either the allocation failed, or the amount of
+    required memory would exceed 4GB.
+
+  If the return value is non-null, clients must eventually call free(3) on it to
+  avoid memory leaks.
+*/
+uint64_t *Hacl_Bignum64_new_bn_from_bytes_le(uint32_t len, uint8_t *b)
+{
+  if (len == 0U || !((len - 1U) / 8U + 1U <= 536870911U))
+  {
+    return NULL;
+  }
+  KRML_CHECK_SIZE(sizeof (uint64_t), (len - 1U) / 8U + 1U);
+  uint64_t *res = (uint64_t *)KRML_HOST_CALLOC((len - 1U) / 8U + 1U, sizeof (uint64_t));
+  if (res == NULL)
+  {
+    return res;
+  }
+  uint64_t *res1 = res;
+  uint64_t *res2 = res1;
+  uint32_t bnLen = (len - 1U) / 8U + 1U;
+  uint32_t tmpLen = 8U * bnLen;
+  KRML_CHECK_SIZE(sizeof (uint8_t), tmpLen);
+  uint8_t tmp[tmpLen];
+  memset(tmp, 0U, tmpLen * sizeof (uint8_t));
+  memcpy(tmp, b, len * sizeof (uint8_t));
+  for (uint32_t i = 0U; i < (len - 1U) / 8U + 1U; i++)
+  {
+    uint64_t *os = res2;
+    uint8_t *bj = tmp + i * 8U;
+    uint64_t x = load64_le(bj);
+    os[i] = x;
+  }
+  return res2;
+}
+
+/**
+Serialize a bignum into big-endian memory.
+
+  The argument b points to a bignum of ⌈len / 8⌉ size.
+  The outparam res points to `len` bytes of valid memory.
+*/
+void Hacl_Bignum64_bn_to_bytes_be(uint32_t len, uint64_t *b, uint8_t *res)
+{
+  uint32_t bnLen = (len - 1U) / 8U + 1U;
+  uint32_t tmpLen = 8U * bnLen;
+  KRML_CHECK_SIZE(sizeof (uint8_t), tmpLen);
+  uint8_t tmp[tmpLen];
+  memset(tmp, 0U, tmpLen * sizeof (uint8_t));
+  for (uint32_t i = 0U; i < bnLen; i++)
+  {
+    store64_be(tmp + i * 8U, b[bnLen - i - 1U]);
+  }
+  memcpy(res, tmp + (tmpLen - len), len * sizeof (uint8_t));
+}
+
+/**
+Serialize a bignum into little-endian memory.
+
+  The argument b points to a bignum of ⌈len / 8⌉ size.
+  The outparam res points to `len` bytes of valid memory.
+*/
+void Hacl_Bignum64_bn_to_bytes_le(uint32_t len, uint64_t *b, uint8_t *res)
+{
+  uint32_t bnLen = (len - 1U) / 8U + 1U;
+  uint32_t tmpLen = 8U * bnLen;
+  KRML_CHECK_SIZE(sizeof (uint8_t), tmpLen);
+  uint8_t tmp[tmpLen];
+  memset(tmp, 0U, tmpLen * sizeof (uint8_t));
+  for (uint32_t i = 0U; i < bnLen; i++)
+  {
+    store64_le(tmp + i * 8U, b[i]);
+  }
+  memcpy(res, tmp, len * sizeof (uint8_t));
+}
+
+
+/***************/
+/* Comparisons */
+/***************/
+
+
+/**
+Returns 2^64 - 1 if a < b, otherwise returns 0.
+
+ The arguments a and b are meant to be `len` limbs in size, i.e. uint64_t[len].
+*/
+uint64_t Hacl_Bignum64_lt_mask(uint32_t len, uint64_t *a, uint64_t *b)
+{
+  uint64_t acc = 0ULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(a[i], b[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(a[i], b[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  return acc;
+}
+
+/**
+Returns 2^64 - 1 if a = b, otherwise returns 0.
+
+ The arguments a and b are meant to be `len` limbs in size, i.e. uint64_t[len].
+*/
+uint64_t Hacl_Bignum64_eq_mask(uint32_t len, uint64_t *a, uint64_t *b)
+{
+  uint64_t mask = 0xFFFFFFFFFFFFFFFFULL;
+  for (uint32_t i = 0U; i < len; i++)
+  {
+    uint64_t uu____0 = FStar_UInt64_eq_mask(a[i], b[i]);
+    mask &= uu____0;
+  }
+  return mask;
+}
+
+#undef bn_slow_precomp
+#define aff_point_decompress_vartime kei_Hacl_P256_aff_point_decompress_vartime
+#define aff_point_load_vartime kei_Hacl_P256_aff_point_load_vartime
+#define aff_point_store kei_Hacl_P256_aff_point_store
+#define bn2_to_bytes_be4 kei_Hacl_P256_bn2_to_bytes_be4
+#define bn_add_mod4 kei_Hacl_P256_bn_add_mod4
+#define bn_cmovznz4 kei_Hacl_P256_bn_cmovznz4
+#define bn_from_bytes_be4 kei_Hacl_P256_bn_from_bytes_be4
+#define bn_is_eq_mask4 kei_Hacl_P256_bn_is_eq_mask4
+#define bn_is_eq_vartime4 kei_Hacl_P256_bn_is_eq_vartime4
+#define bn_is_lt_order_and_gt_zero_mask4 kei_Hacl_P256_bn_is_lt_order_and_gt_zero_mask4
+#define bn_is_lt_order_mask4 kei_Hacl_P256_bn_is_lt_order_mask4
+#define bn_is_lt_prime_mask4 kei_Hacl_P256_bn_is_lt_prime_mask4
+#define bn_is_zero_mask4 kei_Hacl_P256_bn_is_zero_mask4
+#define bn_is_zero_vartime4 kei_Hacl_P256_bn_is_zero_vartime4
+#define bn_mul4 kei_Hacl_P256_bn_mul4
+#define bn_sqr4 kei_Hacl_P256_bn_sqr4
+#define bn_sub4 kei_Hacl_P256_bn_sub4
+#define bn_sub_mod4 kei_Hacl_P256_bn_sub_mod4
+#define bn_to_bytes_be4 kei_Hacl_P256_bn_to_bytes_be4
+#define ecdsa_sign_msg_as_qelem kei_Hacl_P256_ecdsa_sign_msg_as_qelem
+#define ecdsa_verify_msg_as_qelem kei_Hacl_P256_ecdsa_verify_msg_as_qelem
+#define fadd0 kei_Hacl_P256_fadd0
+#define fcube kei_Hacl_P256_fcube
+#define feq_mask kei_Hacl_P256_feq_mask
+#define finv kei_Hacl_P256_finv
+#define fmul0 kei_Hacl_P256_fmul0
+#define fmul_by_b_coeff kei_Hacl_P256_fmul_by_b_coeff
+#define fnegate_conditional_vartime kei_Hacl_P256_fnegate_conditional_vartime
+#define from_mont kei_Hacl_P256_from_mont
+#define from_qmont kei_Hacl_P256_from_qmont
+#define fsqr0 kei_Hacl_P256_fsqr0
+#define fsqrt kei_Hacl_P256_fsqrt
+#define fsub0 kei_Hacl_P256_fsub0
+#define is_on_curve_vartime kei_Hacl_P256_is_on_curve_vartime
+#define is_point_at_inf_vartime kei_Hacl_P256_is_point_at_inf_vartime
+#define load_point_vartime kei_Hacl_P256_load_point_vartime
+#define make_a_coeff kei_Hacl_P256_make_a_coeff
+#define make_b_coeff kei_Hacl_P256_make_b_coeff
+#define make_base_point kei_Hacl_P256_make_base_point
+#define make_fmont_R2 kei_Hacl_P256_make_fmont_R2
+#define make_fone kei_Hacl_P256_make_fone
+#define make_fzero kei_Hacl_P256_make_fzero
+#define make_g_x kei_Hacl_P256_make_g_x
+#define make_g_y kei_Hacl_P256_make_g_y
+#define make_order kei_Hacl_P256_make_order
+#define make_point_at_inf kei_Hacl_P256_make_point_at_inf
+#define make_prime kei_Hacl_P256_make_prime
+#define mont_reduction kei_Hacl_P256_mont_reduction
+#define point_add kei_Hacl_P256_point_add
+#define point_double kei_Hacl_P256_point_double
+#define point_mul kei_Hacl_P256_point_mul
+#define point_mul_double_g kei_Hacl_P256_point_mul_double_g
+#define point_mul_g kei_Hacl_P256_point_mul_g
+#define point_store kei_Hacl_P256_point_store
+#define precomp_get_consttime kei_Hacl_P256_precomp_get_consttime
+#define qadd kei_Hacl_P256_qadd
+#define qinv kei_Hacl_P256_qinv
+#define qmod_short kei_Hacl_P256_qmod_short
+#define qmont_reduction kei_Hacl_P256_qmont_reduction
+#define qmul kei_Hacl_P256_qmul
+#define qmul_mont kei_Hacl_P256_qmul_mont
+#define qsqr kei_Hacl_P256_qsqr
+#define to_aff_point kei_Hacl_P256_to_aff_point
+#define to_aff_point_x kei_Hacl_P256_to_aff_point_x
+#define to_mont kei_Hacl_P256_to_mont
+#define to_proj_point kei_Hacl_P256_to_proj_point
+/* ---- gcc-compatible/Hacl_P256.c */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+/* ---- gcc-compatible/internal/Hacl_P256.h */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+#ifndef internal_Hacl_P256_H
+#define internal_Hacl_P256_H
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+#include <string.h>
+
+/* ---- gcc-compatible/Hacl_P256.h */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+#ifndef Hacl_P256_H
+#define Hacl_P256_H
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+#include <string.h>
+
+
+
+/*******************************************************************************
+
+ Verified C library for ECDSA and ECDH functions over the P-256 NIST curve.
+
+ This module implements signing and verification, key validation, conversions
+ between various point representations, and ECDH key agreement.
+
+*******************************************************************************/
+
+/*****************/
+/* ECDSA signing */
+/*****************/
+
+/*
+  As per the standard, a hash function *shall* be used. Therefore, we recommend
+  using one of the three combined hash-and-sign variants.
+*/
+
+/**
+Create an ECDSA signature using SHA2-256.
+
+  The function returns `true` for successful creation of an ECDSA signature and `false` otherwise.
+
+  The outparam `signature` (R || S) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The arguments `private_key` and `nonce` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `nonce` are valid:
+    • 0 < `private_key` < the order of the curve
+    • 0 < `nonce` < the order of the curve
+*/
+bool
+Hacl_P256_ecdsa_sign_p256_sha2(
+  uint8_t *signature,
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *private_key,
+  uint8_t *nonce
+);
+
+/**
+Create an ECDSA signature using SHA2-384.
+
+  The function returns `true` for successful creation of an ECDSA signature and `false` otherwise.
+
+  The outparam `signature` (R || S) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The arguments `private_key` and `nonce` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `nonce` are valid:
+    • 0 < `private_key` < the order of the curve
+    • 0 < `nonce` < the order of the curve
+*/
+bool
+Hacl_P256_ecdsa_sign_p256_sha384(
+  uint8_t *signature,
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *private_key,
+  uint8_t *nonce
+);
+
+/**
+Create an ECDSA signature using SHA2-512.
+
+  The function returns `true` for successful creation of an ECDSA signature and `false` otherwise.
+
+  The outparam `signature` (R || S) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The arguments `private_key` and `nonce` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `nonce` are valid:
+    • 0 < `private_key` < the order of the curve
+    • 0 < `nonce` < the order of the curve
+*/
+bool
+Hacl_P256_ecdsa_sign_p256_sha512(
+  uint8_t *signature,
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *private_key,
+  uint8_t *nonce
+);
+
+/**
+Create an ECDSA signature WITHOUT hashing first.
+
+  This function is intended to receive a hash of the input.
+  For convenience, we recommend using one of the hash-and-sign combined functions above.
+
+  The argument `msg` MUST be at least 32 bytes (i.e. `msg_len >= 32`).
+
+  NOTE: The equivalent functions in OpenSSL and Fiat-Crypto both accept inputs
+  smaller than 32 bytes. These libraries left-pad the input with enough zeroes to
+  reach the minimum 32 byte size. Clients who need behavior identical to OpenSSL
+  need to perform the left-padding themselves.
+
+  The function returns `true` for successful creation of an ECDSA signature and `false` otherwise.
+
+  The outparam `signature` (R || S) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The arguments `private_key` and `nonce` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `nonce` are valid values:
+    • 0 < `private_key` < the order of the curve
+    • 0 < `nonce` < the order of the curve
+*/
+bool
+Hacl_P256_ecdsa_sign_p256_without_hash(
+  uint8_t *signature,
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *private_key,
+  uint8_t *nonce
+);
+
+
+/**********************/
+/* ECDSA verification */
+/**********************/
+
+/**
+Verify an ECDSA signature using SHA2-256.
+
+  The function returns `true` if the signature is valid and `false` otherwise.
+
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The argument `public_key` (x || y) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The arguments `signature_r` and `signature_s` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `public_key` is valid
+*/
+bool
+Hacl_P256_ecdsa_verif_p256_sha2(
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+);
+
+/**
+Verify an ECDSA signature using SHA2-384.
+
+  The function returns `true` if the signature is valid and `false` otherwise.
+
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The argument `public_key` (x || y) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The arguments `signature_r` and `signature_s` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `public_key` is valid
+*/
+bool
+Hacl_P256_ecdsa_verif_p256_sha384(
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+);
+
+/**
+Verify an ECDSA signature using SHA2-512.
+
+  The function returns `true` if the signature is valid and `false` otherwise.
+
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The argument `public_key` (x || y) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The arguments `signature_r` and `signature_s` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `public_key` is valid
+*/
+bool
+Hacl_P256_ecdsa_verif_p256_sha512(
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+);
+
+/**
+Verify an ECDSA signature WITHOUT hashing first.
+
+  This function is intended to receive a hash of the input.
+  For convenience, we recommend using one of the hash-and-verify combined functions above.
+
+  The argument `msg` MUST be at least 32 bytes (i.e. `msg_len >= 32`).
+
+  The function returns `true` if the signature is valid and `false` otherwise.
+
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The argument `public_key` (x || y) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The arguments `signature_r` and `signature_s` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `public_key` is valid
+*/
+bool
+Hacl_P256_ecdsa_verif_without_hash(
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+);
+
+
+/******************/
+/* Key validation */
+/******************/
+
+/**
+Public key validation.
+
+  The function returns `true` if a public key is valid and `false` otherwise.
+
+  The argument `public_key` points to 64 bytes of valid memory, i.e., uint8_t[64].
+
+  The public key (x || y) is valid (with respect to SP 800-56A):
+    • the public key is not the “point at infinity”, represented as O.
+    • the affine x and y coordinates of the point represented by the public key are
+      in the range [0, p – 1] where p is the prime defining the finite field.
+    • y^2 = x^3 + ax + b where a and b are the coefficients of the curve equation.
+  The last extract is taken from: https://neilmadden.blog/2017/05/17/so-how-do-you-validate-nist-ecdh-public-keys/
+*/
+bool Hacl_P256_validate_public_key(uint8_t *public_key);
+
+/**
+Private key validation.
+
+  The function returns `true` if a private key is valid and `false` otherwise.
+
+  The argument `private_key` points to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The private key is valid:
+    • 0 < `private_key` < the order of the curve
+*/
+bool Hacl_P256_validate_private_key(uint8_t *private_key);
+
+/*******************************************************************************
+  Parsing and Serializing public keys.
+
+  A public key is a point (x, y) on the P-256 NIST curve.
+
+  The point can be represented in the following three ways.
+    • raw          = [ x || y ], 64 bytes
+    • uncompressed = [ 0x04 || x || y ], 65 bytes
+    • compressed   = [ (0x02 for even `y` and 0x03 for odd `y`) || x ], 33 bytes
+
+*******************************************************************************/
+
+
+/**
+Convert a public key from uncompressed to its raw form.
+
+  The function returns `true` for successful conversion of a public key and `false` otherwise.
+
+  The outparam `pk_raw` points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `pk` points to 65 bytes of valid memory, i.e., uint8_t[65].
+
+  The function DOESN'T check whether (x, y) is a valid point.
+*/
+bool Hacl_P256_uncompressed_to_raw(uint8_t *pk, uint8_t *pk_raw);
+
+/**
+Convert a public key from compressed to its raw form.
+
+  The function returns `true` for successful conversion of a public key and `false` otherwise.
+
+  The outparam `pk_raw` points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `pk` points to 33 bytes of valid memory, i.e., uint8_t[33].
+
+  The function also checks whether (x, y) is a valid point.
+*/
+bool Hacl_P256_compressed_to_raw(uint8_t *pk, uint8_t *pk_raw);
+
+/**
+Convert a public key from raw to its uncompressed form.
+
+  The outparam `pk` points to 65 bytes of valid memory, i.e., uint8_t[65].
+  The argument `pk_raw` points to 64 bytes of valid memory, i.e., uint8_t[64].
+
+  The function DOESN'T check whether (x, y) is a valid point.
+*/
+void Hacl_P256_raw_to_uncompressed(uint8_t *pk_raw, uint8_t *pk);
+
+/**
+Convert a public key from raw to its compressed form.
+
+  The outparam `pk` points to 33 bytes of valid memory, i.e., uint8_t[33].
+  The argument `pk_raw` points to 64 bytes of valid memory, i.e., uint8_t[64].
+
+  The function DOESN'T check whether (x, y) is a valid point.
+*/
+void Hacl_P256_raw_to_compressed(uint8_t *pk_raw, uint8_t *pk);
+
+
+/******************/
+/* ECDH agreement */
+/******************/
+
+/**
+Compute the public key from the private key.
+
+  The function returns `true` if a private key is valid and `false` otherwise.
+
+  The outparam `public_key`  points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `private_key` points to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The private key is valid:
+    • 0 < `private_key` < the order of the curve.
+*/
+bool Hacl_P256_dh_initiator(uint8_t *public_key, uint8_t *private_key);
+
+/**
+Execute the diffie-hellmann key exchange.
+
+  The function returns `true` for successful creation of an ECDH shared secret and
+  `false` otherwise.
+
+  The outparam `shared_secret` points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `their_pubkey` points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `private_key` points to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `their_pubkey` are valid.
+*/
+bool
+Hacl_P256_dh_responder(uint8_t *shared_secret, uint8_t *their_pubkey, uint8_t *private_key);
+
+#if defined(__cplusplus)
+}
+#endif
+
+#define Hacl_P256_H_DEFINED
+#endif /* Hacl_P256_H */
+
+bool Hacl_Impl_P256_DH_ecp256dh_i(uint8_t *public_key, uint8_t *private_key);
+
+bool
+Hacl_Impl_P256_DH_ecp256dh_r(
+  uint8_t *shared_secret,
+  uint8_t *their_pubkey,
+  uint8_t *private_key
+);
+
+#if defined(__cplusplus)
+}
+#endif
+
+#define internal_Hacl_P256_H_DEFINED
+#endif /* internal_Hacl_P256_H */
+
+/* ---- gcc-compatible/internal/Hacl_P256_PrecompTable.h */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+#ifndef internal_Hacl_P256_PrecompTable_H
+#define internal_Hacl_P256_PrecompTable_H
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+#include <string.h>
+
+static const
+uint64_t
+Hacl_P256_PrecompTable_precomp_basepoint_table_w4[192U] =
+  {
+    0ULL, 0ULL, 0ULL, 0ULL, 1ULL, 18446744069414584320ULL, 18446744073709551615ULL, 4294967294ULL,
+    0ULL, 0ULL, 0ULL, 0ULL, 8784043285714375740ULL, 8483257759279461889ULL, 8789745728267363600ULL,
+    1770019616739251654ULL, 15992936863339206154ULL, 10037038012062884956ULL,
+    15197544864945402661ULL, 9615747158586711429ULL, 1ULL, 18446744069414584320ULL,
+    18446744073709551615ULL, 4294967294ULL, 10634854829044225757ULL, 351552716085025155ULL,
+    10645315080955407736ULL, 3609262091244858135ULL, 15760741698986874125ULL,
+    14936374388219697827ULL, 15751360096993017895ULL, 18012233706239762398ULL,
+    1993877568177495041ULL, 10345888787846536528ULL, 7746511691117935375ULL,
+    14517043990409914413ULL, 14122549297570634151ULL, 16934610359517083771ULL,
+    5724511325497097418ULL, 8983432969107448705ULL, 2687429970334080245ULL, 16525396802810050288ULL,
+    7602596488871585854ULL, 4813919589149203084ULL, 7680395813780804519ULL, 6687709583048023590ULL,
+    18086445169104142027ULL, 9637814708330203929ULL, 14785108459960679090ULL,
+    3838023279095023581ULL, 3555615526157830307ULL, 5177066488380472871ULL, 18218186719108038403ULL,
+    16281556341699656105ULL, 1524227924561461191ULL, 4148060517641909597ULL, 2858290374115363433ULL,
+    8942772026334130620ULL, 3034451298319885113ULL, 8447866036736640940ULL, 11204933433076256578ULL,
+    18333595740249588297ULL, 8259597024804538246ULL, 9539734295777539786ULL, 9797290423046626413ULL,
+    5777303437849646537ULL, 8739356909899132020ULL, 14815960973766782158ULL,
+    15286581798204509801ULL, 17597362577777019682ULL, 13259283710820519742ULL,
+    10501322996899164670ULL, 1221138904338319642ULL, 14586685489551951885ULL, 895326705426031212ULL,
+    14398171728560617847ULL, 9592550823745097391ULL, 17240998489162206026ULL,
+    8085479283308189196ULL, 14844657737893882826ULL, 15923425394150618234ULL,
+    2997808084773249525ULL, 494323555453660587ULL, 1215695327517794764ULL, 9476207381098391690ULL,
+    7480789678419122995ULL, 15212230329321082489ULL, 436189395349576388ULL, 17377474396456660834ULL,
+    15237013929655017939ULL, 11444428846883781676ULL, 5112749694521428575ULL, 950829367509872073ULL,
+    17665036182057559519ULL, 17205133339690002313ULL, 16233765170251334549ULL,
+    10122775683257972591ULL, 3352514236455632420ULL, 9143148522359954691ULL, 601191684005658860ULL,
+    13398772186646349998ULL, 15512696600132928431ULL, 9128416073728948653ULL,
+    11233051033546138578ULL, 6769345682610122833ULL, 10823233224575054288ULL,
+    9997725227559980175ULL, 6733425642852897415ULL, 16302206918151466066ULL, 1669330822143265921ULL,
+    2661645605036546002ULL, 17182558479745802165ULL, 1165082692376932040ULL, 9470595929011488359ULL,
+    6142147329285324932ULL, 4829075085998111287ULL, 10231370681107338930ULL, 9591876895322495239ULL,
+    10316468561384076618ULL, 11592503647238064235ULL, 13395813606055179632ULL,
+    511127033980815508ULL, 12434976573147649880ULL, 3425094795384359127ULL, 6816971736303023445ULL,
+    15444670609021139344ULL, 9464349818322082360ULL, 16178216413042376883ULL,
+    9595540370774317348ULL, 7229365182662875710ULL, 4601177649460012843ULL, 5455046447382487090ULL,
+    10854066421606187521ULL, 15913416821879788071ULL, 2297365362023460173ULL,
+    2603252216454941350ULL, 6768791943870490934ULL, 15705936687122754810ULL, 9537096567546600694ULL,
+    17580538144855035062ULL, 4496542856965746638ULL, 8444341625922124942ULL,
+    12191263903636183168ULL, 17427332907535974165ULL, 14307569739254103736ULL,
+    13900598742063266169ULL, 7176996424355977650ULL, 5709008170379717479ULL,
+    14471312052264549092ULL, 1464519909491759867ULL, 3328154641049602121ULL,
+    13020349337171136774ULL, 2772166279972051938ULL, 10854476939425975292ULL,
+    1967189930534630940ULL, 2802919076529341959ULL, 14792226094833519208ULL,
+    14675640928566522177ULL, 14838974364643800837ULL, 17631460696099549980ULL,
+    17434186275364935469ULL, 2665648200587705473ULL, 13202122464492564051ULL,
+    7576287350918073341ULL, 2272206013910186424ULL, 14558761641743937843ULL, 5675729149929979729ULL,
+    9043135187561613166ULL, 11750149293830589225ULL, 740555197954307911ULL, 9871738005087190699ULL,
+    17178667634283502053ULL, 18046255991533013265ULL, 4458222096988430430ULL,
+    8452427758526311627ULL, 13825286929656615266ULL, 13956286357198391218ULL,
+    15875692916799995079ULL, 10634895319157013920ULL, 13230116118036304207ULL,
+    8795317393614625606ULL, 7001710806858862020ULL, 7949746088586183478ULL, 14677556044923602317ULL,
+    11184023437485843904ULL, 11215864722023085094ULL, 6444464081471519014ULL,
+    1706241174022415217ULL, 8243975633057550613ULL, 15502902453836085864ULL, 3799182188594003953ULL,
+    3538840175098724094ULL
+  };
+
+static const
+uint64_t
+Hacl_P256_PrecompTable_precomp_g_pow2_64_table_w4[192U] =
+  {
+    0ULL, 0ULL, 0ULL, 0ULL, 1ULL, 18446744069414584320ULL, 18446744073709551615ULL, 4294967294ULL,
+    0ULL, 0ULL, 0ULL, 0ULL, 1499621593102562565ULL, 16692369783039433128ULL,
+    15337520135922861848ULL, 5455737214495366228ULL, 17827017231032529600ULL,
+    12413621606240782649ULL, 2290483008028286132ULL, 15752017553340844820ULL,
+    4846430910634234874ULL, 10861682798464583253ULL, 15404737222404363049ULL, 363586619281562022ULL,
+    9866710912401645115ULL, 1162548847543228595ULL, 7649967190445130486ULL, 5212340432230915749ULL,
+    7572620550182916491ULL, 14876145112448665096ULL, 2063227348838176167ULL, 3519435548295415847ULL,
+    8390400282019023103ULL, 17666843593163037841ULL, 9450204148816496323ULL, 8483374507652916768ULL,
+    6254661047265818424ULL, 16382127809582285023ULL, 125359443771153172ULL, 1374336701588437897ULL,
+    11362596098420127726ULL, 2101654420738681387ULL, 12772780342444840510ULL,
+    12546934328908550060ULL, 8331880412333790397ULL, 11687262051473819904ULL,
+    8926848496503457587ULL, 9603974142010467857ULL, 13199952163826973175ULL, 2189856264898797734ULL,
+    11356074861870267226ULL, 2027714896422561895ULL, 5261606367808050149ULL, 153855954337762312ULL,
+    6375919692894573986ULL, 12364041207536146533ULL, 1891896010455057160ULL, 1568123795087313171ULL,
+    18138710056556660101ULL, 6004886947510047736ULL, 4811859325589542932ULL, 3618763430148954981ULL,
+    11434521746258554122ULL, 10086341535864049427ULL, 8073421629570399570ULL,
+    12680586148814729338ULL, 9619958020761569612ULL, 15827203580658384478ULL,
+    12832694810937550406ULL, 14977975484447400910ULL, 5478002389061063653ULL,
+    14731136312639060880ULL, 4317867687275472033ULL, 6642650962855259884ULL, 2514254944289495285ULL,
+    14231405641534478436ULL, 4045448346091518946ULL, 8985477013445972471ULL, 8869039454457032149ULL,
+    4356978486208692970ULL, 10805288613335538577ULL, 12832353127812502042ULL,
+    4576590051676547490ULL, 6728053735138655107ULL, 17814206719173206184ULL, 79790138573994940ULL,
+    17920293215101822267ULL, 13422026625585728864ULL, 5018058010492547271ULL, 110232326023384102ULL,
+    10834264070056942976ULL, 15222249086119088588ULL, 15119439519142044997ULL,
+    11655511970063167313ULL, 1614477029450566107ULL, 3619322817271059794ULL, 9352862040415412867ULL,
+    14017522553242747074ULL, 13138513643674040327ULL, 3610195242889455765ULL,
+    8371069193996567291ULL, 12670227996544662654ULL, 1205961025092146303ULL,
+    13106709934003962112ULL, 4350113471327723407ULL, 15060941403739680459ULL,
+    13639127647823205030ULL, 10790943339357725715ULL, 498760574280648264ULL,
+    17922071907832082887ULL, 15122670976670152145ULL, 6275027991110214322ULL,
+    7250912847491816402ULL, 15206617260142982380ULL, 3385668313694152877ULL,
+    17522479771766801905ULL, 2965919117476170655ULL, 1553238516603269404ULL, 5820770015631050991ULL,
+    4999445222232605348ULL, 9245650860833717444ULL, 1508811811724230728ULL, 5190684913765614385ULL,
+    15692927070934536166ULL, 12981978499190500902ULL, 5143491963193394698ULL,
+    7705698092144084129ULL, 581120653055084783ULL, 13886552864486459714ULL, 6290301270652587255ULL,
+    8663431529954393128ULL, 17033405846475472443ULL, 5206780355442651635ULL,
+    12580364474736467688ULL, 17934601912005283310ULL, 15119491731028933652ULL,
+    17848231399859044858ULL, 4427673319524919329ULL, 2673607337074368008ULL,
+    14034876464294699949ULL, 10938948975420813697ULL, 15202340615298669183ULL,
+    5496603454069431071ULL, 2486526142064906845ULL, 4507882119510526802ULL, 13888151172411390059ULL,
+    15049027856908071726ULL, 9667231543181973158ULL, 6406671575277563202ULL, 3395801050331215139ULL,
+    9813607433539108308ULL, 2681417728820980381ULL, 18407064643927113994ULL, 7707177692113485527ULL,
+    14218149384635317074ULL, 3658668346206375919ULL, 15404713991002362166ULL,
+    10152074687696195207ULL, 10926946599582128139ULL, 16907298600007085320ULL,
+    16544287219664720279ULL, 11007075933432813205ULL, 8652245965145713599ULL,
+    7857626748965990384ULL, 5602306604520095870ULL, 2525139243938658618ULL, 14405696176872077447ULL,
+    18432270482137885332ULL, 9913880809120071177ULL, 16896141737831216972ULL,
+    7484791498211214829ULL, 15635259968266497469ULL, 8495118537612215624ULL, 4915477980562575356ULL,
+    16453519279754924350ULL, 14462108244565406969ULL, 14837837755237096687ULL,
+    14130171078892575346ULL, 15423793222528491497ULL, 5460399262075036084ULL,
+    16085440580308415349ULL, 26873200736954488ULL, 5603655807457499550ULL, 3342202915871129617ULL,
+    1604413932150236626ULL, 9684226585089458974ULL, 1213229904006618539ULL, 6782978662408837236ULL,
+    11197029877749307372ULL, 14085968786551657744ULL, 17352273610494009342ULL,
+    7876582961192434984ULL
+  };
+
+static const
+uint64_t
+Hacl_P256_PrecompTable_precomp_g_pow2_128_table_w4[192U] =
+  {
+    0ULL, 0ULL, 0ULL, 0ULL, 1ULL, 18446744069414584320ULL, 18446744073709551615ULL, 4294967294ULL,
+    0ULL, 0ULL, 0ULL, 0ULL, 14619254753077084366ULL, 13913835116514008593ULL,
+    15060744674088488145ULL, 17668414598203068685ULL, 10761169236902342334ULL,
+    15467027479157446221ULL, 14989185522423469618ULL, 14354539272510107003ULL,
+    14298211796392133693ULL, 13270323784253711450ULL, 13380964971965046957ULL,
+    8686204248456909699ULL, 17434630286744937066ULL, 1355903775279084720ULL, 7554695053550308662ULL,
+    11354971222741863570ULL, 564601613420749879ULL, 8466325837259054896ULL, 10752965181772434263ULL,
+    11405876547368426319ULL, 13791894568738930940ULL, 8230587134406354675ULL,
+    12415514098722758608ULL, 18414183046995786744ULL, 15508000368227372870ULL,
+    5781062464627999307ULL, 15339429052219195590ULL, 16038703753810741903ULL,
+    9587718938298980714ULL, 4822658817952386407ULL, 1376351024833260660ULL, 1120174910554766702ULL,
+    1730170933262569274ULL, 5187428548444533500ULL, 16242053503368957131ULL, 3036811119519868279ULL,
+    1760267587958926638ULL, 170244572981065185ULL, 8063080791967388171ULL, 4824892826607692737ULL,
+    16286391083472040552ULL, 11945158615253358747ULL, 14096887760410224200ULL,
+    1613720831904557039ULL, 14316966673761197523ULL, 17411006201485445341ULL,
+    8112301506943158801ULL, 2069889233927989984ULL, 10082848378277483927ULL, 3609691194454404430ULL,
+    6110437205371933689ULL, 9769135977342231601ULL, 11977962151783386478ULL,
+    18088718692559983573ULL, 11741637975753055ULL, 11110390325701582190ULL, 1341402251566067019ULL,
+    3028229550849726478ULL, 10438984083997451310ULL, 12730851885100145709ULL,
+    11524169532089894189ULL, 4523375903229602674ULL, 2028602258037385622ULL,
+    17082839063089388410ULL, 6103921364634113167ULL, 17066180888225306102ULL,
+    11395680486707876195ULL, 10952892272443345484ULL, 8792831960605859401ULL,
+    14194485427742325139ULL, 15146020821144305250ULL, 1654766014957123343ULL,
+    7955526243090948551ULL, 3989277566080493308ULL, 12229385116397931231ULL,
+    13430548930727025562ULL, 3434892688179800602ULL, 8431998794645622027ULL,
+    12132530981596299272ULL, 2289461608863966999ULL, 18345870950201487179ULL,
+    13517947207801901576ULL, 5213113244172561159ULL, 17632986594098340879ULL,
+    4405251818133148856ULL, 11783009269435447793ULL, 9332138983770046035ULL,
+    12863411548922539505ULL, 3717030292816178224ULL, 10026078446427137374ULL,
+    11167295326594317220ULL, 12425328773141588668ULL, 5760335125172049352ULL,
+    9016843701117277863ULL, 5657892835694680172ULL, 11025130589305387464ULL, 1368484957977406173ULL,
+    17361351345281258834ULL, 1907113641956152700ULL, 16439233413531427752ULL,
+    5893322296986588932ULL, 14000206906171746627ULL, 14979266987545792900ULL,
+    6926291766898221120ULL, 7162023296083360752ULL, 14762747553625382529ULL,
+    12610831658612406849ULL, 10462926899548715515ULL, 4794017723140405312ULL,
+    5234438200490163319ULL, 8019519110339576320ULL, 7194604241290530100ULL, 12626770134810813246ULL,
+    10793074474236419890ULL, 11323224347913978783ULL, 16831128015895380245ULL,
+    18323094195124693378ULL, 2361097165281567692ULL, 15755578675014279498ULL,
+    14289876470325854580ULL, 12856787656093616839ULL, 3578928531243900594ULL,
+    3847532758790503699ULL, 8377953190224748743ULL, 3314546646092744596ULL, 800810188859334358ULL,
+    4626344124229343596ULL, 6620381605850876621ULL, 11422073570955989527ULL,
+    12676813626484814469ULL, 16725029886764122240ULL, 16648497372773830008ULL,
+    9135702594931291048ULL, 16080949688826680333ULL, 11528096561346602947ULL,
+    2632498067099740984ULL, 11583842699108800714ULL, 8378404864573610526ULL, 1076560261627788534ULL,
+    13836015994325032828ULL, 11234295937817067909ULL, 5893659808396722708ULL,
+    11277421142886984364ULL, 8968549037166726491ULL, 14841374331394032822ULL,
+    9967344773947889341ULL, 8799244393578496085ULL, 5094686877301601410ULL, 8780316747074726862ULL,
+    9119697306829835718ULL, 15381243327921855368ULL, 2686250164449435196ULL,
+    16466917280442198358ULL, 13791704489163125216ULL, 16955859337117924272ULL,
+    17112836394923783642ULL, 4639176427338618063ULL, 16770029310141094964ULL,
+    11049953922966416185ULL, 12012669590884098968ULL, 4859326885929417214ULL, 896380084392586061ULL,
+    7153028362977034008ULL, 10540021163316263301ULL, 9318277998512936585ULL,
+    18344496977694796523ULL, 11374737400567645494ULL, 17158800051138212954ULL,
+    18343197867863253153ULL, 18204799297967861226ULL, 15798973531606348828ULL,
+    9870158263408310459ULL, 17578869832774612627ULL, 8395748875822696932ULL,
+    15310679007370670872ULL, 11205576736030808860ULL, 10123429210002838967ULL,
+    5910544144088393959ULL, 14016615653353687369ULL, 11191676704772957822ULL
+  };
+
+static const
+uint64_t
+Hacl_P256_PrecompTable_precomp_g_pow2_192_table_w4[192U] =
+  {
+    0ULL, 0ULL, 0ULL, 0ULL, 1ULL, 18446744069414584320ULL, 18446744073709551615ULL, 4294967294ULL,
+    0ULL, 0ULL, 0ULL, 0ULL, 7870395003430845958ULL, 18001862936410067720ULL, 8006461232116967215ULL,
+    5921313779532424762ULL, 10702113371959864307ULL, 8070517410642379879ULL, 7139806720777708306ULL,
+    8253938546650739833ULL, 17490482834545705718ULL, 1065249776797037500ULL, 5018258455937968775ULL,
+    14100621120178668337ULL, 8392845221328116213ULL, 14630296398338540788ULL,
+    4268947906723414372ULL, 9231207002243517909ULL, 14261219637616504262ULL, 7786881626982345356ULL,
+    11412720751765882139ULL, 14119585051365330009ULL, 15281626286521302128ULL,
+    6350171933454266732ULL, 16559468304937127866ULL, 13200760478271693417ULL,
+    6733381546280350776ULL, 3801404890075189193ULL, 2741036364686993903ULL, 3218612940540174008ULL,
+    10894914335165419505ULL, 11862941430149998362ULL, 4223151729402839584ULL,
+    2913215088487087887ULL, 14562168920104952953ULL, 2170089393468287453ULL,
+    10520900655016579352ULL, 7040362608949989273ULL, 8376510559381705307ULL, 9142237200448131532ULL,
+    5696859948123854080ULL, 925422306716081180ULL, 11155545953469186421ULL, 1888208646862572812ULL,
+    11151095998248845721ULL, 15793503271680275267ULL, 7729877044494854851ULL,
+    6235134673193032913ULL, 7364280682182401564ULL, 5479679373325519985ULL, 17966037684582301763ULL,
+    14140891609330279185ULL, 5814744449740463867ULL, 5652588426712591652ULL, 774745682988690912ULL,
+    13228255573220500373ULL, 11949122068786859397ULL, 8021166392900770376ULL,
+    7994323710948720063ULL, 9924618472877849977ULL, 17618517523141194266ULL, 2750424097794401714ULL,
+    15481749570715253207ULL, 14646964509921760497ULL, 1037442848094301355ULL,
+    6295995947389299132ULL, 16915049722317579514ULL, 10493877400992990313ULL,
+    18391008753060553521ULL, 483942209623707598ULL, 2017775662838016613ULL, 5933251998459363553ULL,
+    11789135019970707407ULL, 5484123723153268336ULL, 13246954648848484954ULL,
+    4774374393926023505ULL, 14863995618704457336ULL, 13220153167104973625ULL,
+    5988445485312390826ULL, 17580359464028944682ULL, 7297100131969874771ULL, 379931507867989375ULL,
+    10927113096513421444ULL, 17688881974428340857ULL, 4259872578781463333ULL,
+    8573076295966784472ULL, 16389829450727275032ULL, 1667243868963568259ULL,
+    17730726848925960919ULL, 11408899874569778008ULL, 3576527582023272268ULL,
+    16492920640224231656ULL, 7906130545972460130ULL, 13878604278207681266ULL, 41446695125652041ULL,
+    8891615271337333503ULL, 2594537723613594470ULL, 7699579176995770924ULL, 147458463055730655ULL,
+    12120406862739088406ULL, 12044892493010567063ULL, 8554076749615475136ULL,
+    1005097692260929999ULL, 2687202654471188715ULL, 9457588752176879209ULL, 17472884880062444019ULL,
+    9792097892056020166ULL, 2525246678512797150ULL, 15958903035313115662ULL,
+    11336038170342247032ULL, 11560342382835141123ULL, 6212009033479929024ULL,
+    8214308203775021229ULL, 8475469210070503698ULL, 13287024123485719563ULL,
+    12956951963817520723ULL, 10693035819908470465ULL, 11375478788224786725ULL,
+    16934625208487120398ULL, 10094585729115874495ULL, 2763884524395905776ULL,
+    13535890148969964883ULL, 13514657411765064358ULL, 9903074440788027562ULL,
+    17324720726421199990ULL, 2273931039117368789ULL, 3442641041506157854ULL, 1119853641236409612ULL,
+    12037070344296077989ULL, 581736433335671746ULL, 6019150647054369174ULL, 14864096138068789375ULL,
+    6652995210998318662ULL, 12773883697029175304ULL, 12751275631451845119ULL,
+    11449095003038250478ULL, 1025805267334366480ULL, 2764432500300815015ULL,
+    18274564429002844381ULL, 10445634195592600351ULL, 11814099592837202735ULL,
+    5006796893679120289ULL, 6908397253997261914ULL, 13266696965302879279ULL, 7768715053015037430ULL,
+    3569923738654785686ULL, 5844853453464857549ULL, 1837340805629559110ULL, 1034657624388283114ULL,
+    711244516069456460ULL, 12519286026957934814ULL, 2613464944620837619ULL, 10003023321338286213ULL,
+    7291332092642881376ULL, 9832199564117004897ULL, 3280736694860799890ULL, 6416452202849179874ULL,
+    7326961381798642069ULL, 8435688798040635029ULL, 16630141263910982958ULL,
+    17222635514422533318ULL, 9482787389178881499ULL, 836561194658263905ULL, 3405319043337616649ULL,
+    2786146577568026518ULL, 7625483685691626321ULL, 6728084875304656716ULL, 1140997959232544268ULL,
+    12847384827606303792ULL, 1719121337754572070ULL, 12863589482936438532ULL,
+    3880712899640530862ULL, 2748456882813671564ULL, 4775988900044623019ULL, 8937847374382191162ULL,
+    3767367347172252295ULL, 13468672401049388646ULL, 14359032216842397576ULL,
+    2002555958685443975ULL, 16488678606651526810ULL, 11826135409597474760ULL,
+    15296495673182508601ULL
+  };
+
+static const
+uint64_t
+Hacl_P256_PrecompTable_precomp_basepoint_table_w5[384U] =
+  {
+    0ULL, 0ULL, 0ULL, 0ULL, 1ULL, 18446744069414584320ULL, 18446744073709551615ULL, 4294967294ULL,
+    0ULL, 0ULL, 0ULL, 0ULL, 8784043285714375740ULL, 8483257759279461889ULL, 8789745728267363600ULL,
+    1770019616739251654ULL, 15992936863339206154ULL, 10037038012062884956ULL,
+    15197544864945402661ULL, 9615747158586711429ULL, 1ULL, 18446744069414584320ULL,
+    18446744073709551615ULL, 4294967294ULL, 10634854829044225757ULL, 351552716085025155ULL,
+    10645315080955407736ULL, 3609262091244858135ULL, 15760741698986874125ULL,
+    14936374388219697827ULL, 15751360096993017895ULL, 18012233706239762398ULL,
+    1993877568177495041ULL, 10345888787846536528ULL, 7746511691117935375ULL,
+    14517043990409914413ULL, 14122549297570634151ULL, 16934610359517083771ULL,
+    5724511325497097418ULL, 8983432969107448705ULL, 2687429970334080245ULL, 16525396802810050288ULL,
+    7602596488871585854ULL, 4813919589149203084ULL, 7680395813780804519ULL, 6687709583048023590ULL,
+    18086445169104142027ULL, 9637814708330203929ULL, 14785108459960679090ULL,
+    3838023279095023581ULL, 3555615526157830307ULL, 5177066488380472871ULL, 18218186719108038403ULL,
+    16281556341699656105ULL, 1524227924561461191ULL, 4148060517641909597ULL, 2858290374115363433ULL,
+    8942772026334130620ULL, 3034451298319885113ULL, 8447866036736640940ULL, 11204933433076256578ULL,
+    18333595740249588297ULL, 8259597024804538246ULL, 9539734295777539786ULL, 9797290423046626413ULL,
+    5777303437849646537ULL, 8739356909899132020ULL, 14815960973766782158ULL,
+    15286581798204509801ULL, 17597362577777019682ULL, 13259283710820519742ULL,
+    10501322996899164670ULL, 1221138904338319642ULL, 14586685489551951885ULL, 895326705426031212ULL,
+    14398171728560617847ULL, 9592550823745097391ULL, 17240998489162206026ULL,
+    8085479283308189196ULL, 14844657737893882826ULL, 15923425394150618234ULL,
+    2997808084773249525ULL, 494323555453660587ULL, 1215695327517794764ULL, 9476207381098391690ULL,
+    7480789678419122995ULL, 15212230329321082489ULL, 436189395349576388ULL, 17377474396456660834ULL,
+    15237013929655017939ULL, 11444428846883781676ULL, 5112749694521428575ULL, 950829367509872073ULL,
+    17665036182057559519ULL, 17205133339690002313ULL, 16233765170251334549ULL,
+    10122775683257972591ULL, 3352514236455632420ULL, 9143148522359954691ULL, 601191684005658860ULL,
+    13398772186646349998ULL, 15512696600132928431ULL, 9128416073728948653ULL,
+    11233051033546138578ULL, 6769345682610122833ULL, 10823233224575054288ULL,
+    9997725227559980175ULL, 6733425642852897415ULL, 16302206918151466066ULL, 1669330822143265921ULL,
+    2661645605036546002ULL, 17182558479745802165ULL, 1165082692376932040ULL, 9470595929011488359ULL,
+    6142147329285324932ULL, 4829075085998111287ULL, 10231370681107338930ULL, 9591876895322495239ULL,
+    10316468561384076618ULL, 11592503647238064235ULL, 13395813606055179632ULL,
+    511127033980815508ULL, 12434976573147649880ULL, 3425094795384359127ULL, 6816971736303023445ULL,
+    15444670609021139344ULL, 9464349818322082360ULL, 16178216413042376883ULL,
+    9595540370774317348ULL, 7229365182662875710ULL, 4601177649460012843ULL, 5455046447382487090ULL,
+    10854066421606187521ULL, 15913416821879788071ULL, 2297365362023460173ULL,
+    2603252216454941350ULL, 6768791943870490934ULL, 15705936687122754810ULL, 9537096567546600694ULL,
+    17580538144855035062ULL, 4496542856965746638ULL, 8444341625922124942ULL,
+    12191263903636183168ULL, 17427332907535974165ULL, 14307569739254103736ULL,
+    13900598742063266169ULL, 7176996424355977650ULL, 5709008170379717479ULL,
+    14471312052264549092ULL, 1464519909491759867ULL, 3328154641049602121ULL,
+    13020349337171136774ULL, 2772166279972051938ULL, 10854476939425975292ULL,
+    1967189930534630940ULL, 2802919076529341959ULL, 14792226094833519208ULL,
+    14675640928566522177ULL, 14838974364643800837ULL, 17631460696099549980ULL,
+    17434186275364935469ULL, 2665648200587705473ULL, 13202122464492564051ULL,
+    7576287350918073341ULL, 2272206013910186424ULL, 14558761641743937843ULL, 5675729149929979729ULL,
+    9043135187561613166ULL, 11750149293830589225ULL, 740555197954307911ULL, 9871738005087190699ULL,
+    17178667634283502053ULL, 18046255991533013265ULL, 4458222096988430430ULL,
+    8452427758526311627ULL, 13825286929656615266ULL, 13956286357198391218ULL,
+    15875692916799995079ULL, 10634895319157013920ULL, 13230116118036304207ULL,
+    8795317393614625606ULL, 7001710806858862020ULL, 7949746088586183478ULL, 14677556044923602317ULL,
+    11184023437485843904ULL, 11215864722023085094ULL, 6444464081471519014ULL,
+    1706241174022415217ULL, 8243975633057550613ULL, 15502902453836085864ULL, 3799182188594003953ULL,
+    3538840175098724094ULL, 13240193491554624643ULL, 12365034249541329920ULL,
+    2924326828590977357ULL, 5687195797140589099ULL, 16880427227292834531ULL, 9691471435758991112ULL,
+    16642385273732487288ULL, 12173806747523009914ULL, 13142722756877876849ULL,
+    8370377548305121979ULL, 17988526053752025426ULL, 4818750752684100334ULL, 5669241919350361655ULL,
+    4964810303238518540ULL, 16709712747671533191ULL, 4461414404267448242ULL, 3971798785139504238ULL,
+    6276818948740422136ULL, 1426735892164275762ULL, 7943622674892418919ULL, 9864274225563929680ULL,
+    57815533745003233ULL, 10893588105168960233ULL, 15739162732907069535ULL, 3923866849462073470ULL,
+    12279826158399226875ULL, 1533015761334846582ULL, 15860156818568437510ULL,
+    8252625373831297988ULL, 9666953804812706358ULL, 8767785238646914634ULL, 14382179044941403551ULL,
+    10401039907264254245ULL, 8584860003763157350ULL, 3120462679504470266ULL, 8670255778748340069ULL,
+    5313789577940369984ULL, 16977072364454789224ULL, 12199578693972188324ULL,
+    18211098771672599237ULL, 12868831556008795030ULL, 5310155061431048194ULL,
+    18114153238435112606ULL, 14482365809278304512ULL, 12520721662723001511ULL,
+    405943624021143002ULL, 8146944101507657423ULL, 181739317780393495ULL, 81743892273670099ULL,
+    14759561962550473930ULL, 4592623849546992939ULL, 6916440441743449719ULL, 1304610503530809833ULL,
+    5464930909232486441ULL, 15414883617496224671ULL, 8129283345256790ULL, 18294252198413739489ULL,
+    17394115281884857288ULL, 7808348415224731235ULL, 13195566655747230608ULL,
+    8568194219353949094ULL, 15329813048672122440ULL, 9604275495885785744ULL, 1577712551205219835ULL,
+    15964209008022052790ULL, 15087297920782098160ULL, 3946031512438511898ULL,
+    10050061168984440631ULL, 11382452014533138316ULL, 6313670788911952792ULL,
+    12015989229696164014ULL, 5946702628076168852ULL, 5219995658774362841ULL,
+    12230141881068377972ULL, 12361195202673441956ULL, 4732862275653856711ULL,
+    17221430380805252370ULL, 15397525953897375810ULL, 16557437297239563045ULL,
+    10101683801868971351ULL, 1402611372245592868ULL, 1931806383735563658ULL,
+    10991705207471512479ULL, 861333583207471392ULL, 15207766844626322355ULL, 9224628129811432393ULL,
+    3497069567089055613ULL, 11956632757898590316ULL, 8733729372586312960ULL,
+    18091521051714930927ULL, 77582787724373283ULL, 9922437373519669237ULL, 3079321456325704615ULL,
+    12171198408512478457ULL, 17179130884012147596ULL, 6839115479620367181ULL,
+    4421032569964105406ULL, 10353331468657256053ULL, 17400988720335968824ULL,
+    17138855889417480540ULL, 4507980080381370611ULL, 10703175719793781886ULL,
+    12598516658725890426ULL, 8353463412173898932ULL, 17703029389228422404ULL,
+    9313111267107226233ULL, 5441322942995154196ULL, 8952817660034465484ULL, 17571113341183703118ULL,
+    7375087953801067019ULL, 13381466302076453648ULL, 3218165271423914596ULL,
+    16956372157249382685ULL, 509080090049418841ULL, 13374233893294084913ULL, 2988537624204297086ULL,
+    4979195832939384620ULL, 3803931594068976394ULL, 10731535883829627646ULL,
+    12954845047607194278ULL, 10494298062560667399ULL, 4967351022190213065ULL,
+    13391917938145756456ULL, 951370484866918160ULL, 13531334179067685307ULL,
+    12868421357919390599ULL, 15918857042998130258ULL, 17769743831936974016ULL,
+    7137921979260368809ULL, 12461369180685892062ULL, 827476514081935199ULL, 15107282134224767230ULL,
+    10084765752802805748ULL, 3303739059392464407ULL, 17859532612136591428ULL,
+    10949414770405040164ULL, 12838613589371008785ULL, 5554397169231540728ULL,
+    18375114572169624408ULL, 15649286703242390139ULL, 2957281557463706877ULL,
+    14000350446219393213ULL, 14355199721749620351ULL, 2730856240099299695ULL,
+    17528131000714705752ULL, 2537498525883536360ULL, 6121058967084509393ULL,
+    16897667060435514221ULL, 12367869599571112440ULL, 3388831797050807508ULL,
+    16791449724090982798ULL, 2673426123453294928ULL, 11369313542384405846ULL,
+    15641960333586432634ULL, 15080962589658958379ULL, 7747943772340226569ULL,
+    8075023376199159152ULL, 8485093027378306528ULL, 13503706844122243648ULL, 8401961362938086226ULL,
+    8125426002124226402ULL, 9005399361407785203ULL, 6847968030066906634ULL, 11934937736309295197ULL,
+    5116750888594772351ULL, 2817039227179245227ULL, 17724206901239332980ULL, 4985702708254058578ULL,
+    5786345435756642871ULL, 17772527414940936938ULL, 1201320251272957006ULL,
+    15787430120324348129ULL, 6305488781359965661ULL, 12423900845502858433ULL,
+    17485949424202277720ULL, 2062237315546855852ULL, 10353639467860902375ULL,
+    2315398490451287299ULL, 15394572894814882621ULL, 232866113801165640ULL, 7413443736109338926ULL,
+    902719806551551191ULL, 16568853118619045174ULL, 14202214862428279177ULL,
+    11719595395278861192ULL, 5890053236389907647ULL, 9996196494965833627ULL,
+    12967056942364782577ULL, 9034128755157395787ULL, 17898204904710512655ULL,
+    8229373445062993977ULL, 13580036169519833644ULL
+  };
+
+#if defined(__cplusplus)
+}
+#endif
+
+#define internal_Hacl_P256_PrecompTable_H_DEFINED
+#endif /* internal_Hacl_P256_PrecompTable_H */
+
+static inline uint64_t bn_is_zero_mask4(uint64_t *f)
+{
+  uint64_t bn_zero[4U] = { 0U };
+  uint64_t mask = 0xFFFFFFFFFFFFFFFFULL;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t uu____0 = FStar_UInt64_eq_mask(f[i], bn_zero[i]);
+    mask &= uu____0;);
+  return mask;
+}
+
+static inline bool bn_is_zero_vartime4(uint64_t *f)
+{
+  uint64_t m = bn_is_zero_mask4(f);
+  return m == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+static inline uint64_t bn_is_eq_mask4(uint64_t *a, uint64_t *b)
+{
+  uint64_t mask = 0xFFFFFFFFFFFFFFFFULL;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t uu____0 = FStar_UInt64_eq_mask(a[i], b[i]);
+    mask &= uu____0;);
+  return mask;
+}
+
+static inline bool bn_is_eq_vartime4(uint64_t *a, uint64_t *b)
+{
+  uint64_t m = bn_is_eq_mask4(a, b);
+  return m == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+static inline void bn_cmovznz4(uint64_t *res, uint64_t cin, uint64_t *x, uint64_t *y)
+{
+  uint64_t mask = ~FStar_UInt64_eq_mask(cin, 0ULL);
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = res;
+    uint64_t uu____0 = x[i];
+    uint64_t x1 = uu____0 ^ (mask & (y[i] ^ uu____0));
+    os[i] = x1;);
+}
+
+static inline void bn_add_mod4(uint64_t *res, uint64_t *n, uint64_t *x, uint64_t *y)
+{
+  uint64_t c0 = 0ULL;
+  {
+    uint64_t t1 = x[0U];
+    uint64_t t20 = y[0U];
+    uint64_t *res_i0 = res;
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t1, t20, res_i0);
+    uint64_t t10 = x[1U];
+    uint64_t t21 = y[1U];
+    uint64_t *res_i1 = res + 1U;
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t10, t21, res_i1);
+    uint64_t t11 = x[2U];
+    uint64_t t22 = y[2U];
+    uint64_t *res_i2 = res + 2U;
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t11, t22, res_i2);
+    uint64_t t12 = x[3U];
+    uint64_t t2 = y[3U];
+    uint64_t *res_i = res + 3U;
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, t12, t2, res_i);
+  }
+  uint64_t c00 = c0;
+  uint64_t tmp[4U] = { 0U };
+  uint64_t c = 0ULL;
+  {
+    uint64_t t1 = res[0U];
+    uint64_t t20 = n[0U];
+    uint64_t *res_i0 = tmp;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, t20, res_i0);
+    uint64_t t10 = res[1U];
+    uint64_t t21 = n[1U];
+    uint64_t *res_i1 = tmp + 1U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t10, t21, res_i1);
+    uint64_t t11 = res[2U];
+    uint64_t t22 = n[2U];
+    uint64_t *res_i2 = tmp + 2U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t11, t22, res_i2);
+    uint64_t t12 = res[3U];
+    uint64_t t2 = n[3U];
+    uint64_t *res_i = tmp + 3U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t12, t2, res_i);
+  }
+  uint64_t c1 = c;
+  uint64_t c2 = c00 - c1;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = res;
+    uint64_t x1 = (c2 & res[i]) | (~c2 & tmp[i]);
+    os[i] = x1;);
+}
+
+static inline uint64_t bn_sub4(uint64_t *res, uint64_t *x, uint64_t *y)
+{
+  uint64_t c = 0ULL;
+  {
+    uint64_t t1 = x[0U];
+    uint64_t t20 = y[0U];
+    uint64_t *res_i0 = res;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, t20, res_i0);
+    uint64_t t10 = x[1U];
+    uint64_t t21 = y[1U];
+    uint64_t *res_i1 = res + 1U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t10, t21, res_i1);
+    uint64_t t11 = x[2U];
+    uint64_t t22 = y[2U];
+    uint64_t *res_i2 = res + 2U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t11, t22, res_i2);
+    uint64_t t12 = x[3U];
+    uint64_t t2 = y[3U];
+    uint64_t *res_i = res + 3U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t12, t2, res_i);
+  }
+  return c;
+}
+
+static inline void bn_sub_mod4(uint64_t *res, uint64_t *n, uint64_t *x, uint64_t *y)
+{
+  uint64_t c0 = 0ULL;
+  {
+    uint64_t t1 = x[0U];
+    uint64_t t20 = y[0U];
+    uint64_t *res_i0 = res;
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t1, t20, res_i0);
+    uint64_t t10 = x[1U];
+    uint64_t t21 = y[1U];
+    uint64_t *res_i1 = res + 1U;
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t10, t21, res_i1);
+    uint64_t t11 = x[2U];
+    uint64_t t22 = y[2U];
+    uint64_t *res_i2 = res + 2U;
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t11, t22, res_i2);
+    uint64_t t12 = x[3U];
+    uint64_t t2 = y[3U];
+    uint64_t *res_i = res + 3U;
+    c0 = Lib_IntTypes_Intrinsics_sub_borrow_u64(c0, t12, t2, res_i);
+  }
+  uint64_t c00 = c0;
+  uint64_t tmp[4U] = { 0U };
+  uint64_t c = 0ULL;
+  {
+    uint64_t t1 = res[0U];
+    uint64_t t20 = n[0U];
+    uint64_t *res_i0 = tmp;
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t1, t20, res_i0);
+    uint64_t t10 = res[1U];
+    uint64_t t21 = n[1U];
+    uint64_t *res_i1 = tmp + 1U;
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t10, t21, res_i1);
+    uint64_t t11 = res[2U];
+    uint64_t t22 = n[2U];
+    uint64_t *res_i2 = tmp + 2U;
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t11, t22, res_i2);
+    uint64_t t12 = res[3U];
+    uint64_t t2 = n[3U];
+    uint64_t *res_i = tmp + 3U;
+    c = Lib_IntTypes_Intrinsics_add_carry_u64(c, t12, t2, res_i);
+  }
+  uint64_t c1 = c;
+  KRML_MAYBE_UNUSED_VAR(c1);
+  uint64_t c2 = 0ULL - c00;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = res;
+    uint64_t x1 = (c2 & tmp[i]) | (~c2 & res[i]);
+    os[i] = x1;);
+}
+
+static inline void bn_mul4(uint64_t *res, uint64_t *x, uint64_t *y)
+{
+  memset(res, 0U, 8U * sizeof (uint64_t));
+  KRML_MAYBE_FOR4(i0,
+    0U,
+    4U,
+    1U,
+    uint64_t bj = y[i0];
+    uint64_t *res_j = res + i0;
+    uint64_t c = 0ULL;
+    {
+      uint64_t a_i = x[0U];
+      uint64_t *res_i0 = res_j;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, bj, c, res_i0);
+      uint64_t a_i0 = x[1U];
+      uint64_t *res_i1 = res_j + 1U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i0, bj, c, res_i1);
+      uint64_t a_i1 = x[2U];
+      uint64_t *res_i2 = res_j + 2U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i1, bj, c, res_i2);
+      uint64_t a_i2 = x[3U];
+      uint64_t *res_i = res_j + 3U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i2, bj, c, res_i);
+    }
+    res[4U + i0] = c;);
+}
+
+static inline void bn_sqr4(uint64_t *res, uint64_t *x)
+{
+  memset(res, 0U, 8U * sizeof (uint64_t));
+  KRML_MAYBE_FOR4(i0,
+    0U,
+    4U,
+    1U,
+    uint64_t *ab = x;
+    uint64_t a_j = x[i0];
+    uint64_t *res_j = res + i0;
+    uint64_t c = 0ULL;
+    for (uint32_t i = 0U; i < i0 / 4U; i++)
+    {
+      uint64_t a_i = ab[4U * i];
+      uint64_t *res_i0 = res_j + 4U * i;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, a_j, c, res_i0);
+      uint64_t a_i0 = ab[4U * i + 1U];
+      uint64_t *res_i1 = res_j + (4U * i + 1U);
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i0, a_j, c, res_i1);
+      uint64_t a_i1 = ab[4U * i + 2U];
+      uint64_t *res_i2 = res_j + (4U * i + 2U);
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i1, a_j, c, res_i2);
+      uint64_t a_i2 = ab[4U * i + 3U];
+      uint64_t *res_i = res_j + (4U * i + 3U);
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i2, a_j, c, res_i);
+    }
+    for (uint32_t i = i0 / 4U * 4U; i < i0; i++)
+    {
+      uint64_t a_i = ab[i];
+      uint64_t *res_i = res_j + i;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, a_j, c, res_i);
+    }
+    res[i0 + i0] = c;);
+  uint64_t c0 = Hacl_Bignum_Addition_bn_add_eq_len_u64(8U, res, res, res);
+  KRML_MAYBE_UNUSED_VAR(c0);
+  uint64_t tmp[8U] = { 0U };
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    FStar_UInt128_uint128 res1 = FStar_UInt128_mul_wide(x[i], x[i]);
+    uint64_t hi = FStar_UInt128_uint128_to_uint64(FStar_UInt128_shift_right(res1, 64U));
+    uint64_t lo = FStar_UInt128_uint128_to_uint64(res1);
+    tmp[2U * i] = lo;
+    tmp[2U * i + 1U] = hi;);
+  uint64_t c1 = Hacl_Bignum_Addition_bn_add_eq_len_u64(8U, res, tmp, res);
+  KRML_MAYBE_UNUSED_VAR(c1);
+}
+
+static inline void bn_to_bytes_be4(uint8_t *res, uint64_t *f)
+{
+  uint8_t tmp[32U] = { 0U };
+  KRML_MAYBE_UNUSED_VAR(tmp);
+  KRML_MAYBE_FOR4(i, 0U, 4U, 1U, store64_be(res + i * 8U, f[4U - i - 1U]););
+}
+
+static inline void bn_from_bytes_be4(uint64_t *res, uint8_t *b)
+{
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = res;
+    uint64_t x = load64_be(b + (4U - i - 1U) * 8U);
+    os[i] = x;);
+}
+
+static inline void bn2_to_bytes_be4(uint8_t *res, uint64_t *x, uint64_t *y)
+{
+  bn_to_bytes_be4(res, x);
+  bn_to_bytes_be4(res + 32U, y);
+}
+
+static inline void make_prime(uint64_t *n)
+{
+  n[0U] = 0xffffffffffffffffULL;
+  n[1U] = 0xffffffffULL;
+  n[2U] = 0x0ULL;
+  n[3U] = 0xffffffff00000001ULL;
+}
+
+static inline void make_order(uint64_t *n)
+{
+  n[0U] = 0xf3b9cac2fc632551ULL;
+  n[1U] = 0xbce6faada7179e84ULL;
+  n[2U] = 0xffffffffffffffffULL;
+  n[3U] = 0xffffffff00000000ULL;
+}
+
+static inline void make_a_coeff(uint64_t *a)
+{
+  a[0U] = 0xfffffffffffffffcULL;
+  a[1U] = 0x3ffffffffULL;
+  a[2U] = 0x0ULL;
+  a[3U] = 0xfffffffc00000004ULL;
+}
+
+static inline void make_b_coeff(uint64_t *b)
+{
+  b[0U] = 0xd89cdf6229c4bddfULL;
+  b[1U] = 0xacf005cd78843090ULL;
+  b[2U] = 0xe5a220abf7212ed6ULL;
+  b[3U] = 0xdc30061d04874834ULL;
+}
+
+static inline void make_g_x(uint64_t *n)
+{
+  n[0U] = 0x79e730d418a9143cULL;
+  n[1U] = 0x75ba95fc5fedb601ULL;
+  n[2U] = 0x79fb732b77622510ULL;
+  n[3U] = 0x18905f76a53755c6ULL;
+}
+
+static inline void make_g_y(uint64_t *n)
+{
+  n[0U] = 0xddf25357ce95560aULL;
+  n[1U] = 0x8b4ab8e4ba19e45cULL;
+  n[2U] = 0xd2e88688dd21f325ULL;
+  n[3U] = 0x8571ff1825885d85ULL;
+}
+
+static inline void make_fmont_R2(uint64_t *n)
+{
+  n[0U] = 0x3ULL;
+  n[1U] = 0xfffffffbffffffffULL;
+  n[2U] = 0xfffffffffffffffeULL;
+  n[3U] = 0x4fffffffdULL;
+}
+
+static inline void make_fzero(uint64_t *n)
+{
+  n[0U] = 0ULL;
+  n[1U] = 0ULL;
+  n[2U] = 0ULL;
+  n[3U] = 0ULL;
+}
+
+static inline void make_fone(uint64_t *n)
+{
+  n[0U] = 0x1ULL;
+  n[1U] = 0xffffffff00000000ULL;
+  n[2U] = 0xffffffffffffffffULL;
+  n[3U] = 0xfffffffeULL;
+}
+
+static inline uint64_t bn_is_lt_prime_mask4(uint64_t *f)
+{
+  uint64_t tmp[4U] = { 0U };
+  make_prime(tmp);
+  uint64_t c = bn_sub4(tmp, f, tmp);
+  return 0ULL - c;
+}
+
+static inline uint64_t feq_mask(uint64_t *a, uint64_t *b)
+{
+  return bn_is_eq_mask4(a, b);
+}
+
+static inline void fadd0(uint64_t *res, uint64_t *x, uint64_t *y)
+{
+  uint64_t n[4U] = { 0U };
+  make_prime(n);
+  bn_add_mod4(res, n, x, y);
+}
+
+static inline void fsub0(uint64_t *res, uint64_t *x, uint64_t *y)
+{
+  uint64_t n[4U] = { 0U };
+  make_prime(n);
+  bn_sub_mod4(res, n, x, y);
+}
+
+static inline void fnegate_conditional_vartime(uint64_t *f, bool is_negate)
+{
+  uint64_t zero[4U] = { 0U };
+  if (is_negate)
+  {
+    fsub0(f, zero, f);
+  }
+}
+
+static inline void mont_reduction(uint64_t *res, uint64_t *x)
+{
+  uint64_t n[4U] = { 0U };
+  make_prime(n);
+  uint64_t c0 = 0ULL;
+  KRML_MAYBE_FOR4(i0,
+    0U,
+    4U,
+    1U,
+    uint64_t qj = x[i0];
+    uint64_t *res_j0 = x + i0;
+    uint64_t c = 0ULL;
+    {
+      uint64_t a_i = n[0U];
+      uint64_t *res_i0 = res_j0;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, qj, c, res_i0);
+      uint64_t a_i0 = n[1U];
+      uint64_t *res_i1 = res_j0 + 1U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i0, qj, c, res_i1);
+      uint64_t a_i1 = n[2U];
+      uint64_t *res_i2 = res_j0 + 2U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i1, qj, c, res_i2);
+      uint64_t a_i2 = n[3U];
+      uint64_t *res_i = res_j0 + 3U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i2, qj, c, res_i);
+    }
+    uint64_t c1 = c;
+    uint64_t *resb = x + (4U + i0);
+    uint64_t res_j = x[4U + i0];
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, c1, res_j, resb););
+  memcpy(res, x + 4U, 4U * sizeof (uint64_t));
+  uint64_t c00 = c0;
+  uint64_t tmp[4U] = { 0U };
+  uint64_t c = 0ULL;
+  {
+    uint64_t t1 = res[0U];
+    uint64_t t20 = n[0U];
+    uint64_t *res_i0 = tmp;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, t20, res_i0);
+    uint64_t t10 = res[1U];
+    uint64_t t21 = n[1U];
+    uint64_t *res_i1 = tmp + 1U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t10, t21, res_i1);
+    uint64_t t11 = res[2U];
+    uint64_t t22 = n[2U];
+    uint64_t *res_i2 = tmp + 2U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t11, t22, res_i2);
+    uint64_t t12 = res[3U];
+    uint64_t t2 = n[3U];
+    uint64_t *res_i = tmp + 3U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t12, t2, res_i);
+  }
+  uint64_t c1 = c;
+  uint64_t c2 = c00 - c1;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = res;
+    uint64_t x1 = (c2 & res[i]) | (~c2 & tmp[i]);
+    os[i] = x1;);
+}
+
+static inline void fmul0(uint64_t *res, uint64_t *x, uint64_t *y)
+{
+  uint64_t tmp[8U] = { 0U };
+  bn_mul4(tmp, x, y);
+  mont_reduction(res, tmp);
+}
+
+static inline void fsqr0(uint64_t *res, uint64_t *x)
+{
+  uint64_t tmp[8U] = { 0U };
+  bn_sqr4(tmp, x);
+  mont_reduction(res, tmp);
+}
+
+static inline void from_mont(uint64_t *res, uint64_t *a)
+{
+  uint64_t tmp[8U] = { 0U };
+  memcpy(tmp, a, 4U * sizeof (uint64_t));
+  mont_reduction(res, tmp);
+}
+
+static inline void to_mont(uint64_t *res, uint64_t *a)
+{
+  uint64_t r2modn[4U] = { 0U };
+  make_fmont_R2(r2modn);
+  fmul0(res, a, r2modn);
+}
+
+static inline void fmul_by_b_coeff(uint64_t *res, uint64_t *x)
+{
+  uint64_t b_coeff[4U] = { 0U };
+  make_b_coeff(b_coeff);
+  fmul0(res, b_coeff, x);
+}
+
+static inline void fcube(uint64_t *res, uint64_t *x)
+{
+  fsqr0(res, x);
+  fmul0(res, res, x);
+}
+
+static inline void finv(uint64_t *res, uint64_t *a)
+{
+  uint64_t tmp[16U] = { 0U };
+  uint64_t *x30 = tmp;
+  uint64_t *x2 = tmp + 4U;
+  uint64_t *tmp1 = tmp + 8U;
+  uint64_t *tmp2 = tmp + 12U;
+  memcpy(x2, a, 4U * sizeof (uint64_t));
+  {
+    fsqr0(x2, x2);
+  }
+  fmul0(x2, x2, a);
+  memcpy(x30, x2, 4U * sizeof (uint64_t));
+  {
+    fsqr0(x30, x30);
+  }
+  fmul0(x30, x30, a);
+  memcpy(tmp1, x30, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR3(i, 0U, 3U, 1U, fsqr0(tmp1, tmp1););
+  fmul0(tmp1, tmp1, x30);
+  memcpy(tmp2, tmp1, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR6(i, 0U, 6U, 1U, fsqr0(tmp2, tmp2););
+  fmul0(tmp2, tmp2, tmp1);
+  memcpy(tmp1, tmp2, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR3(i, 0U, 3U, 1U, fsqr0(tmp1, tmp1););
+  fmul0(tmp1, tmp1, x30);
+  memcpy(x30, tmp1, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR15(i, 0U, 15U, 1U, fsqr0(x30, x30););
+  fmul0(x30, x30, tmp1);
+  memcpy(tmp1, x30, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR2(i, 0U, 2U, 1U, fsqr0(tmp1, tmp1););
+  fmul0(tmp1, tmp1, x2);
+  memcpy(x2, tmp1, 4U * sizeof (uint64_t));
+  for (uint32_t i = 0U; i < 32U; i++)
+  {
+    fsqr0(x2, x2);
+  }
+  fmul0(x2, x2, a);
+  for (uint32_t i = 0U; i < 128U; i++)
+  {
+    fsqr0(x2, x2);
+  }
+  fmul0(x2, x2, tmp1);
+  for (uint32_t i = 0U; i < 32U; i++)
+  {
+    fsqr0(x2, x2);
+  }
+  fmul0(x2, x2, tmp1);
+  for (uint32_t i = 0U; i < 30U; i++)
+  {
+    fsqr0(x2, x2);
+  }
+  fmul0(x2, x2, x30);
+  KRML_MAYBE_FOR2(i, 0U, 2U, 1U, fsqr0(x2, x2););
+  fmul0(tmp1, x2, a);
+  memcpy(res, tmp1, 4U * sizeof (uint64_t));
+}
+
+static inline void fsqrt(uint64_t *res, uint64_t *a)
+{
+  uint64_t tmp[8U] = { 0U };
+  uint64_t *tmp1 = tmp;
+  uint64_t *tmp2 = tmp + 4U;
+  memcpy(tmp1, a, 4U * sizeof (uint64_t));
+  {
+    fsqr0(tmp1, tmp1);
+  }
+  fmul0(tmp1, tmp1, a);
+  memcpy(tmp2, tmp1, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR2(i, 0U, 2U, 1U, fsqr0(tmp2, tmp2););
+  fmul0(tmp2, tmp2, tmp1);
+  memcpy(tmp1, tmp2, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR4(i, 0U, 4U, 1U, fsqr0(tmp1, tmp1););
+  fmul0(tmp1, tmp1, tmp2);
+  memcpy(tmp2, tmp1, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR8(i, 0U, 8U, 1U, fsqr0(tmp2, tmp2););
+  fmul0(tmp2, tmp2, tmp1);
+  memcpy(tmp1, tmp2, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR16(i, 0U, 16U, 1U, fsqr0(tmp1, tmp1););
+  fmul0(tmp1, tmp1, tmp2);
+  memcpy(tmp2, tmp1, 4U * sizeof (uint64_t));
+  for (uint32_t i = 0U; i < 32U; i++)
+  {
+    fsqr0(tmp2, tmp2);
+  }
+  fmul0(tmp2, tmp2, a);
+  for (uint32_t i = 0U; i < 96U; i++)
+  {
+    fsqr0(tmp2, tmp2);
+  }
+  fmul0(tmp2, tmp2, a);
+  for (uint32_t i = 0U; i < 94U; i++)
+  {
+    fsqr0(tmp2, tmp2);
+  }
+  memcpy(res, tmp2, 4U * sizeof (uint64_t));
+}
+
+static inline void make_base_point(uint64_t *p)
+{
+  uint64_t *x = p;
+  uint64_t *y = p + 4U;
+  uint64_t *z = p + 8U;
+  make_g_x(x);
+  make_g_y(y);
+  make_fone(z);
+}
+
+static inline void make_point_at_inf(uint64_t *p)
+{
+  uint64_t *x = p;
+  uint64_t *y = p + 4U;
+  uint64_t *z = p + 8U;
+  make_fzero(x);
+  make_fone(y);
+  make_fzero(z);
+}
+
+static inline bool is_point_at_inf_vartime(uint64_t *p)
+{
+  uint64_t *pz = p + 8U;
+  return bn_is_zero_vartime4(pz);
+}
+
+static inline void to_aff_point(uint64_t *res, uint64_t *p)
+{
+  uint64_t zinv[4U] = { 0U };
+  uint64_t *px = p;
+  uint64_t *py = p + 4U;
+  uint64_t *pz = p + 8U;
+  uint64_t *x = res;
+  uint64_t *y = res + 4U;
+  finv(zinv, pz);
+  fmul0(x, px, zinv);
+  fmul0(y, py, zinv);
+  from_mont(x, x);
+  from_mont(y, y);
+}
+
+static inline void to_aff_point_x(uint64_t *res, uint64_t *p)
+{
+  uint64_t zinv[4U] = { 0U };
+  uint64_t *px = p;
+  uint64_t *pz = p + 8U;
+  finv(zinv, pz);
+  fmul0(res, px, zinv);
+  from_mont(res, res);
+}
+
+static inline void to_proj_point(uint64_t *res, uint64_t *p)
+{
+  uint64_t *px = p;
+  uint64_t *py = p + 4U;
+  uint64_t *rx = res;
+  uint64_t *ry = res + 4U;
+  uint64_t *rz = res + 8U;
+  to_mont(rx, px);
+  to_mont(ry, py);
+  make_fone(rz);
+}
+
+static inline bool is_on_curve_vartime(uint64_t *p)
+{
+  uint64_t rp[4U] = { 0U };
+  uint64_t tx[4U] = { 0U };
+  uint64_t ty[4U] = { 0U };
+  uint64_t *px = p;
+  uint64_t *py = p + 4U;
+  to_mont(tx, px);
+  to_mont(ty, py);
+  uint64_t tmp[4U] = { 0U };
+  fcube(rp, tx);
+  make_a_coeff(tmp);
+  fmul0(tmp, tmp, tx);
+  fadd0(rp, tmp, rp);
+  make_b_coeff(tmp);
+  fadd0(rp, tmp, rp);
+  fsqr0(ty, ty);
+  uint64_t r = feq_mask(ty, rp);
+  return r == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+static inline void aff_point_store(uint8_t *res, uint64_t *p)
+{
+  uint64_t *px = p;
+  uint64_t *py = p + 4U;
+  bn2_to_bytes_be4(res, px, py);
+}
+
+static inline void point_store(uint8_t *res, uint64_t *p)
+{
+  uint64_t aff_p[8U] = { 0U };
+  to_aff_point(aff_p, p);
+  aff_point_store(res, aff_p);
+}
+
+static inline bool aff_point_load_vartime(uint64_t *p, uint8_t *b)
+{
+  uint8_t *p_x = b;
+  uint8_t *p_y = b + 32U;
+  uint64_t *bn_p_x = p;
+  uint64_t *bn_p_y = p + 4U;
+  bn_from_bytes_be4(bn_p_x, p_x);
+  bn_from_bytes_be4(bn_p_y, p_y);
+  uint64_t *px = p;
+  uint64_t *py = p + 4U;
+  uint64_t lessX = bn_is_lt_prime_mask4(px);
+  uint64_t lessY = bn_is_lt_prime_mask4(py);
+  uint64_t res = lessX & lessY;
+  bool is_xy_valid = res == 0xFFFFFFFFFFFFFFFFULL;
+  if (!is_xy_valid)
+  {
+    return false;
+  }
+  return is_on_curve_vartime(p);
+}
+
+static inline bool load_point_vartime(uint64_t *p, uint8_t *b)
+{
+  uint64_t p_aff[8U] = { 0U };
+  bool res = aff_point_load_vartime(p_aff, b);
+  if (res)
+  {
+    to_proj_point(p, p_aff);
+  }
+  return res;
+}
+
+static inline bool aff_point_decompress_vartime(uint64_t *x, uint64_t *y, uint8_t *s)
+{
+  uint8_t s0 = s[0U];
+  uint8_t s01 = s0;
+  if (!(s01 == 0x02U || s01 == 0x03U))
+  {
+    return false;
+  }
+  uint8_t *xb = s + 1U;
+  bn_from_bytes_be4(x, xb);
+  uint64_t is_x_valid = bn_is_lt_prime_mask4(x);
+  bool is_x_valid1 = is_x_valid == 0xFFFFFFFFFFFFFFFFULL;
+  bool is_y_odd = s01 == 0x03U;
+  if (!is_x_valid1)
+  {
+    return false;
+  }
+  uint64_t y2M[4U] = { 0U };
+  uint64_t xM[4U] = { 0U };
+  uint64_t yM[4U] = { 0U };
+  to_mont(xM, x);
+  uint64_t tmp[4U] = { 0U };
+  fcube(y2M, xM);
+  make_a_coeff(tmp);
+  fmul0(tmp, tmp, xM);
+  fadd0(y2M, tmp, y2M);
+  make_b_coeff(tmp);
+  fadd0(y2M, tmp, y2M);
+  fsqrt(yM, y2M);
+  from_mont(y, yM);
+  fsqr0(yM, yM);
+  uint64_t r = feq_mask(yM, y2M);
+  bool is_y_valid = r == 0xFFFFFFFFFFFFFFFFULL;
+  if (!is_y_valid)
+  {
+    return false;
+  }
+  uint64_t is_y_odd1 = y[0U] & 1ULL;
+  bool is_y_odd2 = is_y_odd1 == 1ULL;
+  fnegate_conditional_vartime(y, is_y_odd2 != is_y_odd);
+  return true;
+}
+
+static inline void point_double(uint64_t *res, uint64_t *p)
+{
+  uint64_t tmp[20U] = { 0U };
+  uint64_t *x = p;
+  uint64_t *z = p + 8U;
+  uint64_t *x3 = res;
+  uint64_t *y3 = res + 4U;
+  uint64_t *z3 = res + 8U;
+  uint64_t *t0 = tmp;
+  uint64_t *t1 = tmp + 4U;
+  uint64_t *t2 = tmp + 8U;
+  uint64_t *t3 = tmp + 12U;
+  uint64_t *t4 = tmp + 16U;
+  uint64_t *x1 = p;
+  uint64_t *y = p + 4U;
+  uint64_t *z1 = p + 8U;
+  fsqr0(t0, x1);
+  fsqr0(t1, y);
+  fsqr0(t2, z1);
+  fmul0(t3, x1, y);
+  fadd0(t3, t3, t3);
+  fmul0(t4, y, z1);
+  fmul0(z3, x, z);
+  fadd0(z3, z3, z3);
+  fmul_by_b_coeff(y3, t2);
+  fsub0(y3, y3, z3);
+  fadd0(x3, y3, y3);
+  fadd0(y3, x3, y3);
+  fsub0(x3, t1, y3);
+  fadd0(y3, t1, y3);
+  fmul0(y3, x3, y3);
+  fmul0(x3, x3, t3);
+  fadd0(t3, t2, t2);
+  fadd0(t2, t2, t3);
+  fmul_by_b_coeff(z3, z3);
+  fsub0(z3, z3, t2);
+  fsub0(z3, z3, t0);
+  fadd0(t3, z3, z3);
+  fadd0(z3, z3, t3);
+  fadd0(t3, t0, t0);
+  fadd0(t0, t3, t0);
+  fsub0(t0, t0, t2);
+  fmul0(t0, t0, z3);
+  fadd0(y3, y3, t0);
+  fadd0(t0, t4, t4);
+  fmul0(z3, t0, z3);
+  fsub0(x3, x3, z3);
+  fmul0(z3, t0, t1);
+  fadd0(z3, z3, z3);
+  fadd0(z3, z3, z3);
+}
+
+static inline void point_add(uint64_t *res, uint64_t *p, uint64_t *q)
+{
+  uint64_t tmp[36U] = { 0U };
+  uint64_t *t0 = tmp;
+  uint64_t *t1 = tmp + 24U;
+  uint64_t *x3 = t1;
+  uint64_t *y3 = t1 + 4U;
+  uint64_t *z3 = t1 + 8U;
+  uint64_t *t01 = t0;
+  uint64_t *t11 = t0 + 4U;
+  uint64_t *t2 = t0 + 8U;
+  uint64_t *t3 = t0 + 12U;
+  uint64_t *t4 = t0 + 16U;
+  uint64_t *t5 = t0 + 20U;
+  uint64_t *x1 = p;
+  uint64_t *y1 = p + 4U;
+  uint64_t *z10 = p + 8U;
+  uint64_t *x20 = q;
+  uint64_t *y20 = q + 4U;
+  uint64_t *z20 = q + 8U;
+  fmul0(t01, x1, x20);
+  fmul0(t11, y1, y20);
+  fmul0(t2, z10, z20);
+  fadd0(t3, x1, y1);
+  fadd0(t4, x20, y20);
+  fmul0(t3, t3, t4);
+  fadd0(t4, t01, t11);
+  uint64_t *y10 = p + 4U;
+  uint64_t *z11 = p + 8U;
+  uint64_t *y2 = q + 4U;
+  uint64_t *z21 = q + 8U;
+  fsub0(t3, t3, t4);
+  fadd0(t4, y10, z11);
+  fadd0(t5, y2, z21);
+  fmul0(t4, t4, t5);
+  fadd0(t5, t11, t2);
+  fsub0(t4, t4, t5);
+  uint64_t *x10 = p;
+  uint64_t *z1 = p + 8U;
+  uint64_t *x2 = q;
+  uint64_t *z2 = q + 8U;
+  fadd0(x3, x10, z1);
+  fadd0(y3, x2, z2);
+  fmul0(x3, x3, y3);
+  fadd0(y3, t01, t2);
+  fsub0(y3, x3, y3);
+  fmul_by_b_coeff(z3, t2);
+  fsub0(x3, y3, z3);
+  fadd0(z3, x3, x3);
+  fadd0(x3, x3, z3);
+  fsub0(z3, t11, x3);
+  fadd0(x3, t11, x3);
+  fmul_by_b_coeff(y3, y3);
+  fadd0(t11, t2, t2);
+  fadd0(t2, t11, t2);
+  fsub0(y3, y3, t2);
+  fsub0(y3, y3, t01);
+  fadd0(t11, y3, y3);
+  fadd0(y3, t11, y3);
+  fadd0(t11, t01, t01);
+  fadd0(t01, t11, t01);
+  fsub0(t01, t01, t2);
+  fmul0(t11, t4, y3);
+  fmul0(t2, t01, y3);
+  fmul0(y3, x3, z3);
+  fadd0(y3, y3, t2);
+  fmul0(x3, t3, x3);
+  fsub0(x3, x3, t11);
+  fmul0(z3, t4, z3);
+  fmul0(t11, t3, t01);
+  fadd0(z3, z3, t11);
+  memcpy(res, t1, 12U * sizeof (uint64_t));
+}
+
+static inline void point_mul(uint64_t *res, uint64_t *scalar, uint64_t *p)
+{
+  uint64_t table[192U] = { 0U };
+  uint64_t tmp[12U] = { 0U };
+  uint64_t *t0 = table;
+  uint64_t *t1 = table + 12U;
+  make_point_at_inf(t0);
+  memcpy(t1, p, 12U * sizeof (uint64_t));
+  KRML_MAYBE_FOR7(i,
+    0U,
+    7U,
+    1U,
+    uint64_t *t11 = table + (i + 1U) * 12U;
+    point_double(tmp, t11);
+    memcpy(table + (2U * i + 2U) * 12U, tmp, 12U * sizeof (uint64_t));
+    uint64_t *t2 = table + (2U * i + 2U) * 12U;
+    point_add(tmp, p, t2);
+    memcpy(table + (2U * i + 3U) * 12U, tmp, 12U * sizeof (uint64_t)););
+  make_point_at_inf(res);
+  uint64_t tmp0[12U] = { 0U };
+  for (uint32_t i0 = 0U; i0 < 64U; i0++)
+  {
+    KRML_MAYBE_FOR4(i, 0U, 4U, 1U, point_double(res, res););
+    uint32_t k = 256U - 4U * i0 - 4U;
+    uint64_t bits_l = Hacl_Bignum_Lib_bn_get_bits_u64(4U, scalar, k, 4U);
+    memcpy(tmp0, (uint64_t *)table, 12U * sizeof (uint64_t));
+    KRML_MAYBE_FOR15(i1,
+      0U,
+      15U,
+      1U,
+      uint64_t c = FStar_UInt64_eq_mask(bits_l, (uint64_t)(i1 + 1U));
+      const uint64_t *res_j = table + (i1 + 1U) * 12U;
+      KRML_MAYBE_FOR12(i,
+        0U,
+        12U,
+        1U,
+        uint64_t *os = tmp0;
+        uint64_t x = (c & res_j[i]) | (~c & tmp0[i]);
+        os[i] = x;););
+    point_add(res, res, tmp0);
+  }
+}
+
+static inline void precomp_get_consttime(const uint64_t *table, uint64_t bits_l, uint64_t *tmp)
+{
+  memcpy(tmp, (uint64_t *)table, 12U * sizeof (uint64_t));
+  KRML_MAYBE_FOR15(i0,
+    0U,
+    15U,
+    1U,
+    uint64_t c = FStar_UInt64_eq_mask(bits_l, (uint64_t)(i0 + 1U));
+    const uint64_t *res_j = table + (i0 + 1U) * 12U;
+    KRML_MAYBE_FOR12(i,
+      0U,
+      12U,
+      1U,
+      uint64_t *os = tmp;
+      uint64_t x = (c & res_j[i]) | (~c & tmp[i]);
+      os[i] = x;););
+}
+
+static inline void point_mul_g(uint64_t *res, uint64_t *scalar)
+{
+  uint64_t q1[12U] = { 0U };
+  make_base_point(q1);
+  uint64_t
+  q2[12U] =
+    {
+      1499621593102562565ULL, 16692369783039433128ULL, 15337520135922861848ULL,
+      5455737214495366228ULL, 17827017231032529600ULL, 12413621606240782649ULL,
+      2290483008028286132ULL, 15752017553340844820ULL, 4846430910634234874ULL,
+      10861682798464583253ULL, 15404737222404363049ULL, 363586619281562022ULL
+    };
+  uint64_t
+  q3[12U] =
+    {
+      14619254753077084366ULL, 13913835116514008593ULL, 15060744674088488145ULL,
+      17668414598203068685ULL, 10761169236902342334ULL, 15467027479157446221ULL,
+      14989185522423469618ULL, 14354539272510107003ULL, 14298211796392133693ULL,
+      13270323784253711450ULL, 13380964971965046957ULL, 8686204248456909699ULL
+    };
+  uint64_t
+  q4[12U] =
+    {
+      7870395003430845958ULL, 18001862936410067720ULL, 8006461232116967215ULL,
+      5921313779532424762ULL, 10702113371959864307ULL, 8070517410642379879ULL,
+      7139806720777708306ULL, 8253938546650739833ULL, 17490482834545705718ULL,
+      1065249776797037500ULL, 5018258455937968775ULL, 14100621120178668337ULL
+    };
+  uint64_t *r1 = scalar;
+  uint64_t *r2 = scalar + 1U;
+  uint64_t *r3 = scalar + 2U;
+  uint64_t *r4 = scalar + 3U;
+  make_point_at_inf(res);
+  uint64_t tmp[12U] = { 0U };
+  KRML_MAYBE_FOR16(i,
+    0U,
+    16U,
+    1U,
+    KRML_MAYBE_FOR4(i0, 0U, 4U, 1U, point_double(res, res););
+    uint32_t k = 64U - 4U * i - 4U;
+    uint64_t bits_l = Hacl_Bignum_Lib_bn_get_bits_u64(1U, r4, k, 4U);
+    precomp_get_consttime(Hacl_P256_PrecompTable_precomp_g_pow2_192_table_w4, bits_l, tmp);
+    point_add(res, res, tmp);
+    uint32_t k0 = 64U - 4U * i - 4U;
+    uint64_t bits_l0 = Hacl_Bignum_Lib_bn_get_bits_u64(1U, r3, k0, 4U);
+    precomp_get_consttime(Hacl_P256_PrecompTable_precomp_g_pow2_128_table_w4, bits_l0, tmp);
+    point_add(res, res, tmp);
+    uint32_t k1 = 64U - 4U * i - 4U;
+    uint64_t bits_l1 = Hacl_Bignum_Lib_bn_get_bits_u64(1U, r2, k1, 4U);
+    precomp_get_consttime(Hacl_P256_PrecompTable_precomp_g_pow2_64_table_w4, bits_l1, tmp);
+    point_add(res, res, tmp);
+    uint32_t k2 = 64U - 4U * i - 4U;
+    uint64_t bits_l2 = Hacl_Bignum_Lib_bn_get_bits_u64(1U, r1, k2, 4U);
+    precomp_get_consttime(Hacl_P256_PrecompTable_precomp_basepoint_table_w4, bits_l2, tmp);
+    point_add(res, res, tmp););
+  KRML_MAYBE_UNUSED_VAR(q1);
+  KRML_MAYBE_UNUSED_VAR(q2);
+  KRML_MAYBE_UNUSED_VAR(q3);
+  KRML_MAYBE_UNUSED_VAR(q4);
+}
+
+static inline void
+point_mul_double_g(uint64_t *res, uint64_t *scalar1, uint64_t *scalar2, uint64_t *q2)
+{
+  uint64_t q1[12U] = { 0U };
+  make_base_point(q1);
+  uint64_t table2[384U] = { 0U };
+  uint64_t tmp[12U] = { 0U };
+  uint64_t *t0 = table2;
+  uint64_t *t1 = table2 + 12U;
+  make_point_at_inf(t0);
+  memcpy(t1, q2, 12U * sizeof (uint64_t));
+  KRML_MAYBE_FOR15(i,
+    0U,
+    15U,
+    1U,
+    uint64_t *t11 = table2 + (i + 1U) * 12U;
+    point_double(tmp, t11);
+    memcpy(table2 + (2U * i + 2U) * 12U, tmp, 12U * sizeof (uint64_t));
+    uint64_t *t2 = table2 + (2U * i + 2U) * 12U;
+    point_add(tmp, q2, t2);
+    memcpy(table2 + (2U * i + 3U) * 12U, tmp, 12U * sizeof (uint64_t)););
+  uint64_t tmp0[12U] = { 0U };
+  uint32_t i0 = 255U;
+  uint64_t bits_c = Hacl_Bignum_Lib_bn_get_bits_u64(4U, scalar1, i0, 5U);
+  uint32_t bits_l32 = (uint32_t)bits_c;
+  const uint64_t *a_bits_l = Hacl_P256_PrecompTable_precomp_basepoint_table_w5 + bits_l32 * 12U;
+  memcpy(res, (uint64_t *)a_bits_l, 12U * sizeof (uint64_t));
+  uint32_t i1 = 255U;
+  uint64_t bits_c0 = Hacl_Bignum_Lib_bn_get_bits_u64(4U, scalar2, i1, 5U);
+  uint32_t bits_l320 = (uint32_t)bits_c0;
+  const uint64_t *a_bits_l0 = table2 + bits_l320 * 12U;
+  memcpy(tmp0, (uint64_t *)a_bits_l0, 12U * sizeof (uint64_t));
+  point_add(res, res, tmp0);
+  uint64_t tmp1[12U] = { 0U };
+  for (uint32_t i = 0U; i < 51U; i++)
+  {
+    KRML_MAYBE_FOR5(i2, 0U, 5U, 1U, point_double(res, res););
+    uint32_t k = 255U - 5U * i - 5U;
+    uint64_t bits_l = Hacl_Bignum_Lib_bn_get_bits_u64(4U, scalar2, k, 5U);
+    uint32_t bits_l321 = (uint32_t)bits_l;
+    const uint64_t *a_bits_l1 = table2 + bits_l321 * 12U;
+    memcpy(tmp1, (uint64_t *)a_bits_l1, 12U * sizeof (uint64_t));
+    point_add(res, res, tmp1);
+    uint32_t k0 = 255U - 5U * i - 5U;
+    uint64_t bits_l0 = Hacl_Bignum_Lib_bn_get_bits_u64(4U, scalar1, k0, 5U);
+    uint32_t bits_l322 = (uint32_t)bits_l0;
+    const
+    uint64_t
+    *a_bits_l2 = Hacl_P256_PrecompTable_precomp_basepoint_table_w5 + bits_l322 * 12U;
+    memcpy(tmp1, (uint64_t *)a_bits_l2, 12U * sizeof (uint64_t));
+    point_add(res, res, tmp1);
+  }
+}
+
+static inline uint64_t bn_is_lt_order_mask4(uint64_t *f)
+{
+  uint64_t tmp[4U] = { 0U };
+  make_order(tmp);
+  uint64_t c = bn_sub4(tmp, f, tmp);
+  return 0ULL - c;
+}
+
+static inline uint64_t bn_is_lt_order_and_gt_zero_mask4(uint64_t *f)
+{
+  uint64_t is_lt_order = bn_is_lt_order_mask4(f);
+  uint64_t is_eq_zero = bn_is_zero_mask4(f);
+  return is_lt_order & ~is_eq_zero;
+}
+
+static inline void qmod_short(uint64_t *res, uint64_t *x)
+{
+  uint64_t tmp[4U] = { 0U };
+  make_order(tmp);
+  uint64_t c = bn_sub4(tmp, x, tmp);
+  bn_cmovznz4(res, c, tmp, x);
+}
+
+static inline void qadd(uint64_t *res, uint64_t *x, uint64_t *y)
+{
+  uint64_t n[4U] = { 0U };
+  make_order(n);
+  bn_add_mod4(res, n, x, y);
+}
+
+static inline void qmont_reduction(uint64_t *res, uint64_t *x)
+{
+  uint64_t n[4U] = { 0U };
+  make_order(n);
+  uint64_t c0 = 0ULL;
+  KRML_MAYBE_FOR4(i0,
+    0U,
+    4U,
+    1U,
+    uint64_t qj = 0xccd1c8aaee00bc4fULL * x[i0];
+    uint64_t *res_j0 = x + i0;
+    uint64_t c = 0ULL;
+    {
+      uint64_t a_i = n[0U];
+      uint64_t *res_i0 = res_j0;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i, qj, c, res_i0);
+      uint64_t a_i0 = n[1U];
+      uint64_t *res_i1 = res_j0 + 1U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i0, qj, c, res_i1);
+      uint64_t a_i1 = n[2U];
+      uint64_t *res_i2 = res_j0 + 2U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i1, qj, c, res_i2);
+      uint64_t a_i2 = n[3U];
+      uint64_t *res_i = res_j0 + 3U;
+      c = Hacl_Bignum_Base_mul_wide_add2_u64(a_i2, qj, c, res_i);
+    }
+    uint64_t c1 = c;
+    uint64_t *resb = x + (4U + i0);
+    uint64_t res_j = x[4U + i0];
+    c0 = Lib_IntTypes_Intrinsics_add_carry_u64(c0, c1, res_j, resb););
+  memcpy(res, x + 4U, 4U * sizeof (uint64_t));
+  uint64_t c00 = c0;
+  uint64_t tmp[4U] = { 0U };
+  uint64_t c = 0ULL;
+  {
+    uint64_t t1 = res[0U];
+    uint64_t t20 = n[0U];
+    uint64_t *res_i0 = tmp;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t1, t20, res_i0);
+    uint64_t t10 = res[1U];
+    uint64_t t21 = n[1U];
+    uint64_t *res_i1 = tmp + 1U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t10, t21, res_i1);
+    uint64_t t11 = res[2U];
+    uint64_t t22 = n[2U];
+    uint64_t *res_i2 = tmp + 2U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t11, t22, res_i2);
+    uint64_t t12 = res[3U];
+    uint64_t t2 = n[3U];
+    uint64_t *res_i = tmp + 3U;
+    c = Lib_IntTypes_Intrinsics_sub_borrow_u64(c, t12, t2, res_i);
+  }
+  uint64_t c1 = c;
+  uint64_t c2 = c00 - c1;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = res;
+    uint64_t x1 = (c2 & res[i]) | (~c2 & tmp[i]);
+    os[i] = x1;);
+}
+
+static inline void from_qmont(uint64_t *res, uint64_t *x)
+{
+  uint64_t tmp[8U] = { 0U };
+  memcpy(tmp, x, 4U * sizeof (uint64_t));
+  qmont_reduction(res, tmp);
+}
+
+static inline void qmul(uint64_t *res, uint64_t *x, uint64_t *y)
+{
+  uint64_t tmp[8U] = { 0U };
+  bn_mul4(tmp, x, y);
+  qmont_reduction(res, tmp);
+}
+
+static inline void qsqr(uint64_t *res, uint64_t *x)
+{
+  uint64_t tmp[8U] = { 0U };
+  bn_sqr4(tmp, x);
+  qmont_reduction(res, tmp);
+}
+
+bool Hacl_Impl_P256_DH_ecp256dh_i(uint8_t *public_key, uint8_t *private_key)
+{
+  uint64_t tmp[16U] = { 0U };
+  uint64_t *sk = tmp;
+  uint64_t *pk = tmp + 4U;
+  bn_from_bytes_be4(sk, private_key);
+  uint64_t is_b_valid = bn_is_lt_order_and_gt_zero_mask4(sk);
+  uint64_t oneq[4U] = { 0U };
+  oneq[0U] = 1ULL;
+  oneq[1U] = 0ULL;
+  oneq[2U] = 0ULL;
+  oneq[3U] = 0ULL;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = sk;
+    uint64_t uu____0 = oneq[i];
+    uint64_t x = uu____0 ^ (is_b_valid & (sk[i] ^ uu____0));
+    os[i] = x;);
+  uint64_t is_sk_valid = is_b_valid;
+  point_mul_g(pk, sk);
+  point_store(public_key, pk);
+  return is_sk_valid == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+bool
+Hacl_Impl_P256_DH_ecp256dh_r(
+  uint8_t *shared_secret,
+  uint8_t *their_pubkey,
+  uint8_t *private_key
+)
+{
+  uint64_t tmp[16U] = { 0U };
+  uint64_t *sk = tmp;
+  uint64_t *pk = tmp + 4U;
+  bool is_pk_valid = load_point_vartime(pk, their_pubkey);
+  bn_from_bytes_be4(sk, private_key);
+  uint64_t is_b_valid = bn_is_lt_order_and_gt_zero_mask4(sk);
+  uint64_t oneq[4U] = { 0U };
+  oneq[0U] = 1ULL;
+  oneq[1U] = 0ULL;
+  oneq[2U] = 0ULL;
+  oneq[3U] = 0ULL;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = sk;
+    uint64_t uu____0 = oneq[i];
+    uint64_t x = uu____0 ^ (is_b_valid & (sk[i] ^ uu____0));
+    os[i] = x;);
+  uint64_t is_sk_valid = is_b_valid;
+  uint64_t ss_proj[12U] = { 0U };
+  if (is_pk_valid)
+  {
+    point_mul(ss_proj, sk, pk);
+    point_store(shared_secret, ss_proj);
+  }
+  return is_sk_valid == 0xFFFFFFFFFFFFFFFFULL && is_pk_valid;
+}
+
+static inline void qinv(uint64_t *res, uint64_t *r)
+{
+  uint64_t tmp[28U] = { 0U };
+  uint64_t *x6 = tmp;
+  uint64_t *x_11 = tmp + 4U;
+  uint64_t *x_101 = tmp + 8U;
+  uint64_t *x_111 = tmp + 12U;
+  uint64_t *x_1111 = tmp + 16U;
+  uint64_t *x_10101 = tmp + 20U;
+  uint64_t *x_101111 = tmp + 24U;
+  memcpy(x6, r, 4U * sizeof (uint64_t));
+  {
+    qsqr(x6, x6);
+  }
+  qmul(x_11, x6, r);
+  qmul(x_101, x6, x_11);
+  qmul(x_111, x6, x_101);
+  memcpy(x6, x_101, 4U * sizeof (uint64_t));
+  {
+    qsqr(x6, x6);
+  }
+  qmul(x_1111, x_101, x6);
+  {
+    qsqr(x6, x6);
+  }
+  qmul(x_10101, x6, r);
+  memcpy(x6, x_10101, 4U * sizeof (uint64_t));
+  {
+    qsqr(x6, x6);
+  }
+  qmul(x_101111, x_101, x6);
+  qmul(x6, x_10101, x6);
+  uint64_t tmp1[4U] = { 0U };
+  KRML_MAYBE_FOR2(i, 0U, 2U, 1U, qsqr(x6, x6););
+  qmul(x6, x6, x_11);
+  memcpy(tmp1, x6, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR8(i, 0U, 8U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x6);
+  memcpy(x6, tmp1, 4U * sizeof (uint64_t));
+  KRML_MAYBE_FOR16(i, 0U, 16U, 1U, qsqr(x6, x6););
+  qmul(x6, x6, tmp1);
+  memcpy(tmp1, x6, 4U * sizeof (uint64_t));
+  for (uint32_t i = 0U; i < 64U; i++)
+  {
+    qsqr(tmp1, tmp1);
+  }
+  qmul(tmp1, tmp1, x6);
+  for (uint32_t i = 0U; i < 32U; i++)
+  {
+    qsqr(tmp1, tmp1);
+  }
+  qmul(tmp1, tmp1, x6);
+  KRML_MAYBE_FOR6(i, 0U, 6U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_101111);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_111);
+  KRML_MAYBE_FOR4(i, 0U, 4U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_11);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_1111);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_10101);
+  KRML_MAYBE_FOR4(i, 0U, 4U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_101);
+  KRML_MAYBE_FOR3(i, 0U, 3U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_101);
+  KRML_MAYBE_FOR3(i, 0U, 3U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_101);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_111);
+  KRML_MAYBE_FOR9(i, 0U, 9U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_101111);
+  KRML_MAYBE_FOR6(i, 0U, 6U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_1111);
+  KRML_MAYBE_FOR2(i, 0U, 2U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, r);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, r);
+  KRML_MAYBE_FOR6(i, 0U, 6U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_1111);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_111);
+  KRML_MAYBE_FOR4(i, 0U, 4U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_111);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_111);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_101);
+  KRML_MAYBE_FOR3(i, 0U, 3U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_11);
+  KRML_MAYBE_FOR10(i, 0U, 10U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_101111);
+  KRML_MAYBE_FOR2(i, 0U, 2U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_11);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_11);
+  KRML_MAYBE_FOR5(i, 0U, 5U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_11);
+  KRML_MAYBE_FOR3(i, 0U, 3U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, r);
+  KRML_MAYBE_FOR7(i, 0U, 7U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_10101);
+  KRML_MAYBE_FOR6(i, 0U, 6U, 1U, qsqr(tmp1, tmp1););
+  qmul(tmp1, tmp1, x_1111);
+  memcpy(x6, tmp1, 4U * sizeof (uint64_t));
+  memcpy(res, x6, 4U * sizeof (uint64_t));
+}
+
+static inline void qmul_mont(uint64_t *sinv, uint64_t *b, uint64_t *res)
+{
+  uint64_t tmp[4U] = { 0U };
+  from_qmont(tmp, b);
+  qmul(res, sinv, tmp);
+}
+
+static inline bool
+ecdsa_verify_msg_as_qelem(
+  uint64_t *m_q,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+)
+{
+  uint64_t tmp[28U] = { 0U };
+  uint64_t *pk = tmp;
+  uint64_t *r_q = tmp + 12U;
+  uint64_t *s_q = tmp + 16U;
+  uint64_t *u1 = tmp + 20U;
+  uint64_t *u2 = tmp + 24U;
+  bool is_pk_valid = load_point_vartime(pk, public_key);
+  bn_from_bytes_be4(r_q, signature_r);
+  bn_from_bytes_be4(s_q, signature_s);
+  uint64_t is_r_valid = bn_is_lt_order_and_gt_zero_mask4(r_q);
+  uint64_t is_s_valid = bn_is_lt_order_and_gt_zero_mask4(s_q);
+  bool is_rs_valid = is_r_valid == 0xFFFFFFFFFFFFFFFFULL && is_s_valid == 0xFFFFFFFFFFFFFFFFULL;
+  if (!(is_pk_valid && is_rs_valid))
+  {
+    return false;
+  }
+  uint64_t sinv[4U] = { 0U };
+  qinv(sinv, s_q);
+  qmul_mont(sinv, m_q, u1);
+  qmul_mont(sinv, r_q, u2);
+  uint64_t res[12U] = { 0U };
+  point_mul_double_g(res, u1, u2, pk);
+  if (is_point_at_inf_vartime(res))
+  {
+    return false;
+  }
+  uint64_t x[4U] = { 0U };
+  to_aff_point_x(x, res);
+  qmod_short(x, x);
+  return bn_is_eq_vartime4(x, r_q);
+}
+
+static inline bool
+ecdsa_sign_msg_as_qelem(
+  uint8_t *signature,
+  uint64_t *m_q,
+  uint8_t *private_key,
+  uint8_t *nonce
+)
+{
+  uint64_t rsdk_q[16U] = { 0U };
+  uint64_t *r_q = rsdk_q;
+  uint64_t *s_q = rsdk_q + 4U;
+  uint64_t *d_a = rsdk_q + 8U;
+  uint64_t *k_q = rsdk_q + 12U;
+  bn_from_bytes_be4(d_a, private_key);
+  uint64_t is_b_valid0 = bn_is_lt_order_and_gt_zero_mask4(d_a);
+  uint64_t oneq0[4U] = { 0U };
+  oneq0[0U] = 1ULL;
+  oneq0[1U] = 0ULL;
+  oneq0[2U] = 0ULL;
+  oneq0[3U] = 0ULL;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = d_a;
+    uint64_t uu____0 = oneq0[i];
+    uint64_t x = uu____0 ^ (is_b_valid0 & (d_a[i] ^ uu____0));
+    os[i] = x;);
+  uint64_t is_sk_valid = is_b_valid0;
+  bn_from_bytes_be4(k_q, nonce);
+  uint64_t is_b_valid = bn_is_lt_order_and_gt_zero_mask4(k_q);
+  uint64_t oneq[4U] = { 0U };
+  oneq[0U] = 1ULL;
+  oneq[1U] = 0ULL;
+  oneq[2U] = 0ULL;
+  oneq[3U] = 0ULL;
+  KRML_MAYBE_FOR4(i,
+    0U,
+    4U,
+    1U,
+    uint64_t *os = k_q;
+    uint64_t uu____1 = oneq[i];
+    uint64_t x = uu____1 ^ (is_b_valid & (k_q[i] ^ uu____1));
+    os[i] = x;);
+  uint64_t is_nonce_valid = is_b_valid;
+  uint64_t are_sk_nonce_valid = is_sk_valid & is_nonce_valid;
+  uint64_t p[12U] = { 0U };
+  point_mul_g(p, k_q);
+  to_aff_point_x(r_q, p);
+  qmod_short(r_q, r_q);
+  uint64_t kinv[4U] = { 0U };
+  qinv(kinv, k_q);
+  qmul(s_q, r_q, d_a);
+  from_qmont(m_q, m_q);
+  qadd(s_q, m_q, s_q);
+  qmul(s_q, kinv, s_q);
+  bn2_to_bytes_be4(signature, r_q, s_q);
+  uint64_t is_r_zero = bn_is_zero_mask4(r_q);
+  uint64_t is_s_zero = bn_is_zero_mask4(s_q);
+  uint64_t m = are_sk_nonce_valid & (~is_r_zero & ~is_s_zero);
+  return m == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+
+/*******************************************************************************
+
+ Verified C library for ECDSA and ECDH functions over the P-256 NIST curve.
+
+ This module implements signing and verification, key validation, conversions
+ between various point representations, and ECDH key agreement.
+
+*******************************************************************************/
+
+/*****************/
+/* ECDSA signing */
+/*****************/
+
+/*
+  As per the standard, a hash function *shall* be used. Therefore, we recommend
+  using one of the three combined hash-and-sign variants.
+*/
+
+/**
+Create an ECDSA signature using SHA2-256.
+
+  The function returns `true` for successful creation of an ECDSA signature and `false` otherwise.
+
+  The outparam `signature` (R || S) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The arguments `private_key` and `nonce` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `nonce` are valid:
+    • 0 < `private_key` < the order of the curve
+    • 0 < `nonce` < the order of the curve
+*/
+bool
+Hacl_P256_ecdsa_sign_p256_sha2(
+  uint8_t *signature,
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *private_key,
+  uint8_t *nonce
+)
+{
+  uint64_t m_q[4U] = { 0U };
+  uint8_t mHash[32U] = { 0U };
+  Hacl_Hash_SHA2_hash_256(mHash, msg, msg_len);
+  KRML_MAYBE_UNUSED_VAR(msg_len);
+  uint8_t *mHash32 = mHash;
+  bn_from_bytes_be4(m_q, mHash32);
+  qmod_short(m_q, m_q);
+  return ecdsa_sign_msg_as_qelem(signature, m_q, private_key, nonce);
+}
+
+/**
+Create an ECDSA signature using SHA2-384.
+
+  The function returns `true` for successful creation of an ECDSA signature and `false` otherwise.
+
+  The outparam `signature` (R || S) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The arguments `private_key` and `nonce` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `nonce` are valid:
+    • 0 < `private_key` < the order of the curve
+    • 0 < `nonce` < the order of the curve
+*/
+bool
+Hacl_P256_ecdsa_sign_p256_sha384(
+  uint8_t *signature,
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *private_key,
+  uint8_t *nonce
+)
+{
+  uint64_t m_q[4U] = { 0U };
+  uint8_t mHash[48U] = { 0U };
+  Hacl_Hash_SHA2_hash_384(mHash, msg, msg_len);
+  KRML_MAYBE_UNUSED_VAR(msg_len);
+  uint8_t *mHash32 = mHash;
+  bn_from_bytes_be4(m_q, mHash32);
+  qmod_short(m_q, m_q);
+  return ecdsa_sign_msg_as_qelem(signature, m_q, private_key, nonce);
+}
+
+/**
+Create an ECDSA signature using SHA2-512.
+
+  The function returns `true` for successful creation of an ECDSA signature and `false` otherwise.
+
+  The outparam `signature` (R || S) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The arguments `private_key` and `nonce` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `nonce` are valid:
+    • 0 < `private_key` < the order of the curve
+    • 0 < `nonce` < the order of the curve
+*/
+bool
+Hacl_P256_ecdsa_sign_p256_sha512(
+  uint8_t *signature,
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *private_key,
+  uint8_t *nonce
+)
+{
+  uint64_t m_q[4U] = { 0U };
+  uint8_t mHash[64U] = { 0U };
+  Hacl_Hash_SHA2_hash_512(mHash, msg, msg_len);
+  KRML_MAYBE_UNUSED_VAR(msg_len);
+  uint8_t *mHash32 = mHash;
+  bn_from_bytes_be4(m_q, mHash32);
+  qmod_short(m_q, m_q);
+  return ecdsa_sign_msg_as_qelem(signature, m_q, private_key, nonce);
+}
+
+/**
+Create an ECDSA signature WITHOUT hashing first.
+
+  This function is intended to receive a hash of the input.
+  For convenience, we recommend using one of the hash-and-sign combined functions above.
+
+  The argument `msg` MUST be at least 32 bytes (i.e. `msg_len >= 32`).
+
+  NOTE: The equivalent functions in OpenSSL and Fiat-Crypto both accept inputs
+  smaller than 32 bytes. These libraries left-pad the input with enough zeroes to
+  reach the minimum 32 byte size. Clients who need behavior identical to OpenSSL
+  need to perform the left-padding themselves.
+
+  The function returns `true` for successful creation of an ECDSA signature and `false` otherwise.
+
+  The outparam `signature` (R || S) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The arguments `private_key` and `nonce` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `nonce` are valid values:
+    • 0 < `private_key` < the order of the curve
+    • 0 < `nonce` < the order of the curve
+*/
+bool
+Hacl_P256_ecdsa_sign_p256_without_hash(
+  uint8_t *signature,
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *private_key,
+  uint8_t *nonce
+)
+{
+  uint64_t m_q[4U] = { 0U };
+  uint8_t mHash[32U] = { 0U };
+  memcpy(mHash, msg, 32U * sizeof (uint8_t));
+  KRML_MAYBE_UNUSED_VAR(msg_len);
+  uint8_t *mHash32 = mHash;
+  bn_from_bytes_be4(m_q, mHash32);
+  qmod_short(m_q, m_q);
+  return ecdsa_sign_msg_as_qelem(signature, m_q, private_key, nonce);
+}
+
+
+/**********************/
+/* ECDSA verification */
+/**********************/
+
+/**
+Verify an ECDSA signature using SHA2-256.
+
+  The function returns `true` if the signature is valid and `false` otherwise.
+
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The argument `public_key` (x || y) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The arguments `signature_r` and `signature_s` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `public_key` is valid
+*/
+bool
+Hacl_P256_ecdsa_verif_p256_sha2(
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+)
+{
+  uint64_t m_q[4U] = { 0U };
+  uint8_t mHash[32U] = { 0U };
+  Hacl_Hash_SHA2_hash_256(mHash, msg, msg_len);
+  KRML_MAYBE_UNUSED_VAR(msg_len);
+  uint8_t *mHash32 = mHash;
+  bn_from_bytes_be4(m_q, mHash32);
+  qmod_short(m_q, m_q);
+  return ecdsa_verify_msg_as_qelem(m_q, public_key, signature_r, signature_s);
+}
+
+/**
+Verify an ECDSA signature using SHA2-384.
+
+  The function returns `true` if the signature is valid and `false` otherwise.
+
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The argument `public_key` (x || y) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The arguments `signature_r` and `signature_s` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `public_key` is valid
+*/
+bool
+Hacl_P256_ecdsa_verif_p256_sha384(
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+)
+{
+  uint64_t m_q[4U] = { 0U };
+  uint8_t mHash[48U] = { 0U };
+  Hacl_Hash_SHA2_hash_384(mHash, msg, msg_len);
+  KRML_MAYBE_UNUSED_VAR(msg_len);
+  uint8_t *mHash32 = mHash;
+  bn_from_bytes_be4(m_q, mHash32);
+  qmod_short(m_q, m_q);
+  return ecdsa_verify_msg_as_qelem(m_q, public_key, signature_r, signature_s);
+}
+
+/**
+Verify an ECDSA signature using SHA2-512.
+
+  The function returns `true` if the signature is valid and `false` otherwise.
+
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The argument `public_key` (x || y) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The arguments `signature_r` and `signature_s` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `public_key` is valid
+*/
+bool
+Hacl_P256_ecdsa_verif_p256_sha512(
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+)
+{
+  uint64_t m_q[4U] = { 0U };
+  uint8_t mHash[64U] = { 0U };
+  Hacl_Hash_SHA2_hash_512(mHash, msg, msg_len);
+  KRML_MAYBE_UNUSED_VAR(msg_len);
+  uint8_t *mHash32 = mHash;
+  bn_from_bytes_be4(m_q, mHash32);
+  qmod_short(m_q, m_q);
+  return ecdsa_verify_msg_as_qelem(m_q, public_key, signature_r, signature_s);
+}
+
+/**
+Verify an ECDSA signature WITHOUT hashing first.
+
+  This function is intended to receive a hash of the input.
+  For convenience, we recommend using one of the hash-and-verify combined functions above.
+
+  The argument `msg` MUST be at least 32 bytes (i.e. `msg_len >= 32`).
+
+  The function returns `true` if the signature is valid and `false` otherwise.
+
+  The argument `msg` points to `msg_len` bytes of valid memory, i.e., uint8_t[msg_len].
+  The argument `public_key` (x || y) points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The arguments `signature_r` and `signature_s` point to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `public_key` is valid
+*/
+bool
+Hacl_P256_ecdsa_verif_without_hash(
+  uint32_t msg_len,
+  uint8_t *msg,
+  uint8_t *public_key,
+  uint8_t *signature_r,
+  uint8_t *signature_s
+)
+{
+  uint64_t m_q[4U] = { 0U };
+  uint8_t mHash[32U] = { 0U };
+  memcpy(mHash, msg, 32U * sizeof (uint8_t));
+  KRML_MAYBE_UNUSED_VAR(msg_len);
+  uint8_t *mHash32 = mHash;
+  bn_from_bytes_be4(m_q, mHash32);
+  qmod_short(m_q, m_q);
+  return ecdsa_verify_msg_as_qelem(m_q, public_key, signature_r, signature_s);
+}
+
+
+/******************/
+/* Key validation */
+/******************/
+
+/**
+Public key validation.
+
+  The function returns `true` if a public key is valid and `false` otherwise.
+
+  The argument `public_key` points to 64 bytes of valid memory, i.e., uint8_t[64].
+
+  The public key (x || y) is valid (with respect to SP 800-56A):
+    • the public key is not the “point at infinity”, represented as O.
+    • the affine x and y coordinates of the point represented by the public key are
+      in the range [0, p – 1] where p is the prime defining the finite field.
+    • y^2 = x^3 + ax + b where a and b are the coefficients of the curve equation.
+  The last extract is taken from: https://neilmadden.blog/2017/05/17/so-how-do-you-validate-nist-ecdh-public-keys/
+*/
+bool Hacl_P256_validate_public_key(uint8_t *public_key)
+{
+  uint64_t point_jac[12U] = { 0U };
+  return load_point_vartime(point_jac, public_key);
+}
+
+/**
+Private key validation.
+
+  The function returns `true` if a private key is valid and `false` otherwise.
+
+  The argument `private_key` points to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The private key is valid:
+    • 0 < `private_key` < the order of the curve
+*/
+bool Hacl_P256_validate_private_key(uint8_t *private_key)
+{
+  uint64_t bn_sk[4U] = { 0U };
+  bn_from_bytes_be4(bn_sk, private_key);
+  uint64_t res = bn_is_lt_order_and_gt_zero_mask4(bn_sk);
+  return res == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+/*******************************************************************************
+  Parsing and Serializing public keys.
+
+  A public key is a point (x, y) on the P-256 NIST curve.
+
+  The point can be represented in the following three ways.
+    • raw          = [ x || y ], 64 bytes
+    • uncompressed = [ 0x04 || x || y ], 65 bytes
+    • compressed   = [ (0x02 for even `y` and 0x03 for odd `y`) || x ], 33 bytes
+
+*******************************************************************************/
+
+
+/**
+Convert a public key from uncompressed to its raw form.
+
+  The function returns `true` for successful conversion of a public key and `false` otherwise.
+
+  The outparam `pk_raw` points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `pk` points to 65 bytes of valid memory, i.e., uint8_t[65].
+
+  The function DOESN'T check whether (x, y) is a valid point.
+*/
+bool Hacl_P256_uncompressed_to_raw(uint8_t *pk, uint8_t *pk_raw)
+{
+  uint8_t pk0 = pk[0U];
+  if (pk0 != 0x04U)
+  {
+    return false;
+  }
+  memcpy(pk_raw, pk + 1U, 64U * sizeof (uint8_t));
+  return true;
+}
+
+/**
+Convert a public key from compressed to its raw form.
+
+  The function returns `true` for successful conversion of a public key and `false` otherwise.
+
+  The outparam `pk_raw` points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `pk` points to 33 bytes of valid memory, i.e., uint8_t[33].
+
+  The function also checks whether (x, y) is a valid point.
+*/
+bool Hacl_P256_compressed_to_raw(uint8_t *pk, uint8_t *pk_raw)
+{
+  uint64_t xa[4U] = { 0U };
+  uint64_t ya[4U] = { 0U };
+  uint8_t *pk_xb = pk + 1U;
+  bool b = aff_point_decompress_vartime(xa, ya, pk);
+  if (b)
+  {
+    memcpy(pk_raw, pk_xb, 32U * sizeof (uint8_t));
+    bn_to_bytes_be4(pk_raw + 32U, ya);
+  }
+  return b;
+}
+
+/**
+Convert a public key from raw to its uncompressed form.
+
+  The outparam `pk` points to 65 bytes of valid memory, i.e., uint8_t[65].
+  The argument `pk_raw` points to 64 bytes of valid memory, i.e., uint8_t[64].
+
+  The function DOESN'T check whether (x, y) is a valid point.
+*/
+void Hacl_P256_raw_to_uncompressed(uint8_t *pk_raw, uint8_t *pk)
+{
+  pk[0U] = 0x04U;
+  memcpy(pk + 1U, pk_raw, 64U * sizeof (uint8_t));
+}
+
+/**
+Convert a public key from raw to its compressed form.
+
+  The outparam `pk` points to 33 bytes of valid memory, i.e., uint8_t[33].
+  The argument `pk_raw` points to 64 bytes of valid memory, i.e., uint8_t[64].
+
+  The function DOESN'T check whether (x, y) is a valid point.
+*/
+void Hacl_P256_raw_to_compressed(uint8_t *pk_raw, uint8_t *pk)
+{
+  uint8_t *pk_x = pk_raw;
+  uint8_t *pk_y = pk_raw + 32U;
+  uint64_t bn_f[4U] = { 0U };
+  bn_from_bytes_be4(bn_f, pk_y);
+  uint64_t is_odd_f = bn_f[0U] & 1ULL;
+  pk[0U] = (uint32_t)(uint8_t)is_odd_f + 0x02U;
+  memcpy(pk + 1U, pk_x, 32U * sizeof (uint8_t));
+}
+
+
+/******************/
+/* ECDH agreement */
+/******************/
+
+/**
+Compute the public key from the private key.
+
+  The function returns `true` if a private key is valid and `false` otherwise.
+
+  The outparam `public_key`  points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `private_key` points to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The private key is valid:
+    • 0 < `private_key` < the order of the curve.
+*/
+bool Hacl_P256_dh_initiator(uint8_t *public_key, uint8_t *private_key)
+{
+  return Hacl_Impl_P256_DH_ecp256dh_i(public_key, private_key);
+}
+
+/**
+Execute the diffie-hellmann key exchange.
+
+  The function returns `true` for successful creation of an ECDH shared secret and
+  `false` otherwise.
+
+  The outparam `shared_secret` points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `their_pubkey` points to 64 bytes of valid memory, i.e., uint8_t[64].
+  The argument `private_key` points to 32 bytes of valid memory, i.e., uint8_t[32].
+
+  The function also checks whether `private_key` and `their_pubkey` are valid.
+*/
+bool
+Hacl_P256_dh_responder(uint8_t *shared_secret, uint8_t *their_pubkey, uint8_t *private_key)
+{
+  return Hacl_Impl_P256_DH_ecp256dh_r(shared_secret, their_pubkey, private_key);
+}
+
+#undef aff_point_decompress_vartime
+#undef aff_point_load_vartime
+#undef aff_point_store
+#undef bn2_to_bytes_be4
+#undef bn_add_mod4
+#undef bn_cmovznz4
+#undef bn_from_bytes_be4
+#undef bn_is_eq_mask4
+#undef bn_is_eq_vartime4
+#undef bn_is_lt_order_and_gt_zero_mask4
+#undef bn_is_lt_order_mask4
+#undef bn_is_lt_prime_mask4
+#undef bn_is_zero_mask4
+#undef bn_is_zero_vartime4
+#undef bn_mul4
+#undef bn_sqr4
+#undef bn_sub4
+#undef bn_sub_mod4
+#undef bn_to_bytes_be4
+#undef ecdsa_sign_msg_as_qelem
+#undef ecdsa_verify_msg_as_qelem
+#undef fadd0
+#undef fcube
+#undef feq_mask
+#undef finv
+#undef fmul0
+#undef fmul_by_b_coeff
+#undef fnegate_conditional_vartime
+#undef from_mont
+#undef from_qmont
+#undef fsqr0
+#undef fsqrt
+#undef fsub0
+#undef is_on_curve_vartime
+#undef is_point_at_inf_vartime
+#undef load_point_vartime
+#undef make_a_coeff
+#undef make_b_coeff
+#undef make_base_point
+#undef make_fmont_R2
+#undef make_fone
+#undef make_fzero
+#undef make_g_x
+#undef make_g_y
+#undef make_order
+#undef make_point_at_inf
+#undef make_prime
+#undef mont_reduction
+#undef point_add
+#undef point_double
+#undef point_mul
+#undef point_mul_double_g
+#undef point_mul_g
+#undef point_store
+#undef precomp_get_consttime
+#undef qadd
+#undef qinv
+#undef qmod_short
+#undef qmont_reduction
+#undef qmul
+#undef qmul_mont
+#undef qsqr
+#undef to_aff_point
+#undef to_aff_point_x
+#undef to_mont
+#undef to_proj_point
+#define check_exponent_u64 kei_Hacl_RSAPSS_check_exponent_u64
+#define check_modulus_u64 kei_Hacl_RSAPSS_check_modulus_u64
+#define check_num_bits_u64 kei_Hacl_RSAPSS_check_num_bits_u64
+#define hash kei_Hacl_RSAPSS_hash
+#define hash_len kei_Hacl_RSAPSS_hash_len
+#define load_pkey kei_Hacl_RSAPSS_load_pkey
+#define load_skey kei_Hacl_RSAPSS_load_skey
+#define mgf_hash kei_Hacl_RSAPSS_mgf_hash
+#define pss_encode kei_Hacl_RSAPSS_pss_encode
+#define pss_verify kei_Hacl_RSAPSS_pss_verify
+/* ---- gcc-compatible/Hacl_RSAPSS.c */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+/* ---- gcc-compatible/Hacl_RSAPSS.h */
+/* MIT License
+ *
+ * Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation
+ * Copyright (c) 2022-2023 HACL* Contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+
+#ifndef Hacl_RSAPSS_H
+#define Hacl_RSAPSS_H
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+#include <string.h>
+
+
+/**
+Sign a message `msg` and write the signature to `sgnt`.
+
+@param a Hash algorithm to use. Allowed values for `a` are ...
+  - Spec_Hash_Definitions_SHA2_256,
+  - Spec_Hash_Definitions_SHA2_384, and
+  - Spec_Hash_Definitions_SHA2_512.
+@param modBits Count of bits in the modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param dBits Count of bits in `d` value.
+@param skey Pointer to secret key created by `Hacl_RSAPSS_new_rsapss_load_skey`.
+@param saltLen Length of salt.
+@param salt Pointer to `saltLen` bytes where the salt is read from.
+@param msgLen Length of message.
+@param msg Pointer to `msgLen` bytes where the message is read from.
+@param sgnt Pointer to `ceil(modBits / 8)` bytes where the signature is written to.
+
+@return Returns true if and only if signing was successful.
+*/
+bool
+Hacl_RSAPSS_rsapss_sign(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t modBits,
+  uint32_t eBits,
+  uint32_t dBits,
+  uint64_t *skey,
+  uint32_t saltLen,
+  uint8_t *salt,
+  uint32_t msgLen,
+  uint8_t *msg,
+  uint8_t *sgnt
+);
+
+/**
+Verify the signature `sgnt` of a message `msg`.
+
+@param a Hash algorithm to use. Allowed values for `a` are ...
+  - Spec_Hash_Definitions_SHA2_256,
+  - Spec_Hash_Definitions_SHA2_384, and
+  - Spec_Hash_Definitions_SHA2_512.
+@param modBits Count of bits in the modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param pkey Pointer to public key created by `Hacl_RSAPSS_new_rsapss_load_pkey`.
+@param saltLen Length of salt.
+@param sgntLen Length of signature.
+@param sgnt Pointer to `sgntLen` bytes where the signature is read from.
+@param msgLen Length of message.
+@param msg Pointer to `msgLen` bytes where the message is read from.
+
+@return Returns true if and only if the signature is valid.
+*/
+bool
+Hacl_RSAPSS_rsapss_verify(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t modBits,
+  uint32_t eBits,
+  uint64_t *pkey,
+  uint32_t saltLen,
+  uint32_t sgntLen,
+  uint8_t *sgnt,
+  uint32_t msgLen,
+  uint8_t *msg
+);
+
+/**
+Load a public key from key parts.
+
+@param modBits Count of bits in modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param nb Pointer to `ceil(modBits / 8)` bytes where the modulus (`n`), in big-endian byte order, is read from.
+@param eb Pointer to `ceil(modBits / 8)` bytes where the `e` value, in big-endian byte order, is read from.
+
+@return Returns an allocated public key upon success, otherwise, `NULL` if key part arguments are invalid or memory allocation fails. Note: caller must take care to `free()` the created key.
+*/
+uint64_t
+*Hacl_RSAPSS_new_rsapss_load_pkey(uint32_t modBits, uint32_t eBits, uint8_t *nb, uint8_t *eb);
+
+/**
+Load a secret key from key parts.
+
+@param modBits Count of bits in modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param dBits Count of bits in `d` value.
+@param nb Pointer to `ceil(modBits / 8)` bytes where the modulus (`n`), in big-endian byte order, is read from.
+@param eb Pointer to `ceil(modBits / 8)` bytes where the `e` value, in big-endian byte order, is read from.
+@param db Pointer to `ceil(modBits / 8)` bytes where the `d` value, in big-endian byte order, is read from.
+
+@return Returns an allocated secret key upon success, otherwise, `NULL` if key part arguments are invalid or memory allocation fails. Note: caller must take care to `free()` the created key.
+*/
+uint64_t
+*Hacl_RSAPSS_new_rsapss_load_skey(
+  uint32_t modBits,
+  uint32_t eBits,
+  uint32_t dBits,
+  uint8_t *nb,
+  uint8_t *eb,
+  uint8_t *db
+);
+
+/**
+Sign a message `msg` and write the signature to `sgnt`.
+
+@param a Hash algorithm to use. Allowed values for `a` are ...
+  - Spec_Hash_Definitions_SHA2_256,
+  - Spec_Hash_Definitions_SHA2_384, and
+  - Spec_Hash_Definitions_SHA2_512.
+@param modBits Count of bits in the modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param dBits Count of bits in `d` value.
+@param nb Pointer to `ceil(modBits / 8)` bytes where the modulus (`n`), in big-endian byte order, is read from.
+@param eb Pointer to `ceil(modBits / 8)` bytes where the `e` value, in big-endian byte order, is read from.
+@param db Pointer to `ceil(modBits / 8)` bytes where the `d` value, in big-endian byte order, is read from.
+@param saltLen Length of salt.
+@param salt Pointer to `saltLen` bytes where the salt is read from.
+@param msgLen Length of message.
+@param msg Pointer to `msgLen` bytes where the message is read from.
+@param sgnt Pointer to `ceil(modBits / 8)` bytes where the signature is written to.
+
+@return Returns true if and only if signing was successful.
+*/
+bool
+Hacl_RSAPSS_rsapss_skey_sign(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t modBits,
+  uint32_t eBits,
+  uint32_t dBits,
+  uint8_t *nb,
+  uint8_t *eb,
+  uint8_t *db,
+  uint32_t saltLen,
+  uint8_t *salt,
+  uint32_t msgLen,
+  uint8_t *msg,
+  uint8_t *sgnt
+);
+
+/**
+Verify the signature `sgnt` of a message `msg`.
+
+@param a Hash algorithm to use. Allowed values for `a` are ...
+  - Spec_Hash_Definitions_SHA2_256,
+  - Spec_Hash_Definitions_SHA2_384, and
+  - Spec_Hash_Definitions_SHA2_512.
+@param modBits Count of bits in the modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param nb Pointer to `ceil(modBits / 8)` bytes where the modulus (`n`), in big-endian byte order, is read from.
+@param eb Pointer to `ceil(modBits / 8)` bytes where the `e` value, in big-endian byte order, is read from.
+@param saltLen Length of salt.
+@param sgntLen Length of signature.
+@param sgnt Pointer to `sgntLen` bytes where the signature is read from.
+@param msgLen Length of message.
+@param msg Pointer to `msgLen` bytes where the message is read from.
+
+@return Returns true if and only if the signature is valid.
+*/
+bool
+Hacl_RSAPSS_rsapss_pkey_verify(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t modBits,
+  uint32_t eBits,
+  uint8_t *nb,
+  uint8_t *eb,
+  uint32_t saltLen,
+  uint32_t sgntLen,
+  uint8_t *sgnt,
+  uint32_t msgLen,
+  uint8_t *msg
+);
+
+/**
+  The mask generation function defined in the Public Key Cryptography Standard #1
+  (https://www.ietf.org/rfc/rfc2437.txt Section 10.2.1) 
+*/
+void
+Hacl_RSAPSS_mgf_hash(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t len,
+  uint8_t *mgfseed,
+  uint32_t maskLen,
+  uint8_t *res
+);
+
+#if defined(__cplusplus)
+}
+#endif
+
+#define Hacl_RSAPSS_H_DEFINED
+#endif /* Hacl_RSAPSS_H */
+
+
+static inline uint32_t hash_len(Spec_Hash_Definitions_hash_alg a)
+{
+  switch (a)
+  {
+    case Spec_Hash_Definitions_MD5:
+      {
+        return 16U;
+      }
+    case Spec_Hash_Definitions_SHA1:
+      {
+        return 20U;
+      }
+    case Spec_Hash_Definitions_SHA2_224:
+      {
+        return 28U;
+      }
+    case Spec_Hash_Definitions_SHA2_256:
+      {
+        return 32U;
+      }
+    case Spec_Hash_Definitions_SHA2_384:
+      {
+        return 48U;
+      }
+    case Spec_Hash_Definitions_SHA2_512:
+      {
+        return 64U;
+      }
+    case Spec_Hash_Definitions_Blake2S:
+      {
+        return 32U;
+      }
+    case Spec_Hash_Definitions_Blake2B:
+      {
+        return 64U;
+      }
+    case Spec_Hash_Definitions_SHA3_224:
+      {
+        return 28U;
+      }
+    case Spec_Hash_Definitions_SHA3_256:
+      {
+        return 32U;
+      }
+    case Spec_Hash_Definitions_SHA3_384:
+      {
+        return 48U;
+      }
+    case Spec_Hash_Definitions_SHA3_512:
+      {
+        return 64U;
+      }
+    default:
+      {
+        KRML_HOST_EPRINTF("KaRaMeL incomplete match at %s:%d\n", __FILE__, __LINE__);
+        KRML_HOST_EXIT(253U);
+      }
+  }
+}
+
+static inline void
+hash(Spec_Hash_Definitions_hash_alg a, uint8_t *mHash, uint32_t msgLen, uint8_t *msg)
+{
+  switch (a)
+  {
+    case Spec_Hash_Definitions_SHA2_256:
+      {
+        Hacl_Hash_SHA2_hash_256(mHash, msg, msgLen);
+        break;
+      }
+    case Spec_Hash_Definitions_SHA2_384:
+      {
+        Hacl_Hash_SHA2_hash_384(mHash, msg, msgLen);
+        break;
+      }
+    case Spec_Hash_Definitions_SHA2_512:
+      {
+        Hacl_Hash_SHA2_hash_512(mHash, msg, msgLen);
+        break;
+      }
+    default:
+      {
+        KRML_HOST_EPRINTF("KaRaMeL incomplete match at %s:%d\n", __FILE__, __LINE__);
+        KRML_HOST_EXIT(253U);
+      }
+  }
+}
+
+static inline void
+mgf_hash(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t len,
+  uint8_t *mgfseed,
+  uint32_t maskLen,
+  uint8_t *res
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint8_t), len + 4U);
+  uint8_t mgfseed_counter[len + 4U];
+  memset(mgfseed_counter, 0U, (len + 4U) * sizeof (uint8_t));
+  memcpy(mgfseed_counter, mgfseed, len * sizeof (uint8_t));
+  uint32_t hLen = hash_len(a);
+  uint32_t n = (maskLen - 1U) / hLen + 1U;
+  uint32_t accLen = n * hLen;
+  KRML_CHECK_SIZE(sizeof (uint8_t), accLen);
+  uint8_t acc[accLen];
+  memset(acc, 0U, accLen * sizeof (uint8_t));
+  for (uint32_t i = 0U; i < n; i++)
+  {
+    uint8_t *acc_i = acc + i * hLen;
+    uint8_t *c = mgfseed_counter + len;
+    c[0U] = (uint8_t)(i >> 24U);
+    c[1U] = (uint8_t)(i >> 16U);
+    c[2U] = (uint8_t)(i >> 8U);
+    c[3U] = (uint8_t)i;
+    hash(a, acc_i, len + 4U, mgfseed_counter);
+  }
+  memcpy(res, acc, maskLen * sizeof (uint8_t));
+}
+
+static inline uint64_t check_num_bits_u64(uint32_t bs, uint64_t *b)
+{
+  uint32_t bLen = (bs - 1U) / 64U + 1U;
+  if (bs == 64U * bLen)
+  {
+    return 0xFFFFFFFFFFFFFFFFULL;
+  }
+  KRML_CHECK_SIZE(sizeof (uint64_t), bLen);
+  uint64_t b2[bLen];
+  memset(b2, 0U, bLen * sizeof (uint64_t));
+  uint32_t i0 = bs / 64U;
+  uint32_t j = bs % 64U;
+  b2[i0] |= 1ULL << j;
+  uint64_t acc = 0ULL;
+  for (uint32_t i = 0U; i < bLen; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(b[i], b2[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(b[i], b2[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  return acc;
+}
+
+static inline uint64_t check_modulus_u64(uint32_t modBits, uint64_t *n)
+{
+  uint32_t nLen = (modBits - 1U) / 64U + 1U;
+  uint64_t bits0 = n[0U] & 1ULL;
+  uint64_t m0 = 0ULL - bits0;
+  KRML_CHECK_SIZE(sizeof (uint64_t), nLen);
+  uint64_t b2[nLen];
+  memset(b2, 0U, nLen * sizeof (uint64_t));
+  uint32_t i0 = (modBits - 1U) / 64U;
+  uint32_t j = (modBits - 1U) % 64U;
+  b2[i0] |= 1ULL << j;
+  uint64_t acc = 0ULL;
+  for (uint32_t i = 0U; i < nLen; i++)
+  {
+    uint64_t beq = FStar_UInt64_eq_mask(b2[i], n[i]);
+    uint64_t blt = ~FStar_UInt64_gte_mask(b2[i], n[i]);
+    acc = (beq & acc) | (~beq & blt);
+  }
+  uint64_t m1 = acc;
+  uint64_t m2 = check_num_bits_u64(modBits, n);
+  return m0 & (m1 & m2);
+}
+
+static inline uint64_t check_exponent_u64(uint32_t eBits, uint64_t *e)
+{
+  uint32_t eLen = (eBits - 1U) / 64U + 1U;
+  KRML_CHECK_SIZE(sizeof (uint64_t), eLen);
+  uint64_t bn_zero[eLen];
+  memset(bn_zero, 0U, eLen * sizeof (uint64_t));
+  uint64_t mask = 0xFFFFFFFFFFFFFFFFULL;
+  for (uint32_t i = 0U; i < eLen; i++)
+  {
+    uint64_t uu____0 = FStar_UInt64_eq_mask(e[i], bn_zero[i]);
+    mask &= uu____0;
+  }
+  uint64_t m0 = mask;
+  uint64_t m1 = check_num_bits_u64(eBits, e);
+  return ~m0 & m1;
+}
+
+static inline void
+pss_encode(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t saltLen,
+  uint8_t *salt,
+  uint32_t msgLen,
+  uint8_t *msg,
+  uint32_t emBits,
+  uint8_t *em
+)
+{
+  uint32_t hLen = hash_len(a);
+  KRML_CHECK_SIZE(sizeof (uint8_t), hLen);
+  uint8_t m1Hash[hLen];
+  memset(m1Hash, 0U, hLen * sizeof (uint8_t));
+  uint32_t m1Len = 8U + hLen + saltLen;
+  KRML_CHECK_SIZE(sizeof (uint8_t), m1Len);
+  uint8_t m1[m1Len];
+  memset(m1, 0U, m1Len * sizeof (uint8_t));
+  hash(a, m1 + 8U, msgLen, msg);
+  memcpy(m1 + (8U + hLen), salt, saltLen * sizeof (uint8_t));
+  hash(a, m1Hash, m1Len, m1);
+  uint32_t emLen = (emBits - 1U) / 8U + 1U;
+  uint32_t dbLen = emLen - hLen - 1U;
+  KRML_CHECK_SIZE(sizeof (uint8_t), dbLen);
+  uint8_t db[dbLen];
+  memset(db, 0U, dbLen * sizeof (uint8_t));
+  uint32_t last_before_salt = dbLen - saltLen - 1U;
+  db[last_before_salt] = 1U;
+  memcpy(db + (last_before_salt + 1U), salt, saltLen * sizeof (uint8_t));
+  KRML_CHECK_SIZE(sizeof (uint8_t), dbLen);
+  uint8_t dbMask[dbLen];
+  memset(dbMask, 0U, dbLen * sizeof (uint8_t));
+  mgf_hash(a, hLen, m1Hash, dbLen, dbMask);
+  for (uint32_t i = 0U; i < dbLen; i++)
+  {
+    uint8_t *os = db;
+    uint8_t x = (uint32_t)db[i] ^ (uint32_t)dbMask[i];
+    os[i] = x;
+  }
+  uint32_t msBits = emBits % 8U;
+  if (msBits > 0U)
+  {
+    db[0U] = (uint32_t)db[0U] & 0xffU >> (8U - msBits);
+  }
+  memcpy(em, db, dbLen * sizeof (uint8_t));
+  memcpy(em + dbLen, m1Hash, hLen * sizeof (uint8_t));
+  em[emLen - 1U] = 0xbcU;
+}
+
+static inline bool
+pss_verify(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t saltLen,
+  uint32_t msgLen,
+  uint8_t *msg,
+  uint32_t emBits,
+  uint8_t *em
+)
+{
+  uint32_t emLen = (emBits - 1U) / 8U + 1U;
+  uint32_t msBits = emBits % 8U;
+  uint8_t em_0 = msBits > 0U ? (uint32_t)em[0U] & 0xffU << msBits : 0U;
+  uint8_t em_last = em[emLen - 1U];
+  if (emLen < saltLen + hash_len(a) + 2U || !(em_last == 0xbcU && em_0 == 0U))
+  {
+    return false;
+  }
+  uint32_t emLen1 = (emBits - 1U) / 8U + 1U;
+  uint32_t hLen = hash_len(a);
+  KRML_CHECK_SIZE(sizeof (uint8_t), hLen);
+  uint8_t m1Hash0[hLen];
+  memset(m1Hash0, 0U, hLen * sizeof (uint8_t));
+  uint32_t dbLen = emLen1 - hLen - 1U;
+  uint8_t *maskedDB = em;
+  uint8_t *m1Hash = em + dbLen;
+  KRML_CHECK_SIZE(sizeof (uint8_t), dbLen);
+  uint8_t dbMask[dbLen];
+  memset(dbMask, 0U, dbLen * sizeof (uint8_t));
+  mgf_hash(a, hLen, m1Hash, dbLen, dbMask);
+  for (uint32_t i = 0U; i < dbLen; i++)
+  {
+    uint8_t *os = dbMask;
+    uint8_t x = (uint32_t)dbMask[i] ^ (uint32_t)maskedDB[i];
+    os[i] = x;
+  }
+  uint32_t msBits1 = emBits % 8U;
+  if (msBits1 > 0U)
+  {
+    dbMask[0U] = (uint32_t)dbMask[0U] & 0xffU >> (8U - msBits1);
+  }
+  uint32_t padLen = emLen1 - saltLen - hLen - 1U;
+  KRML_CHECK_SIZE(sizeof (uint8_t), padLen);
+  uint8_t pad2[padLen];
+  memset(pad2, 0U, padLen * sizeof (uint8_t));
+  pad2[padLen - 1U] = 0x01U;
+  uint8_t *pad = dbMask;
+  uint8_t *salt = dbMask + padLen;
+  uint8_t res = 255U;
+  for (uint32_t i = 0U; i < padLen; i++)
+  {
+    uint8_t uu____0 = FStar_UInt8_eq_mask(pad[i], pad2[i]);
+    res = (uint32_t)uu____0 & (uint32_t)res;
+  }
+  uint8_t z = res;
+  if (!(z == 255U))
+  {
+    return false;
+  }
+  uint32_t m1Len = 8U + hLen + saltLen;
+  KRML_CHECK_SIZE(sizeof (uint8_t), m1Len);
+  uint8_t m1[m1Len];
+  memset(m1, 0U, m1Len * sizeof (uint8_t));
+  hash(a, m1 + 8U, msgLen, msg);
+  memcpy(m1 + (8U + hLen), salt, saltLen * sizeof (uint8_t));
+  hash(a, m1Hash0, m1Len, m1);
+  uint8_t res0 = 255U;
+  for (uint32_t i = 0U; i < hLen; i++)
+  {
+    uint8_t uu____1 = FStar_UInt8_eq_mask(m1Hash0[i], m1Hash[i]);
+    res0 = (uint32_t)uu____1 & (uint32_t)res0;
+  }
+  uint8_t z0 = res0;
+  return z0 == 255U;
+}
+
+static inline bool
+load_pkey(uint32_t modBits, uint32_t eBits, uint8_t *nb, uint8_t *eb, uint64_t *pkey)
+{
+  uint32_t nbLen = (modBits - 1U) / 8U + 1U;
+  uint32_t ebLen = (eBits - 1U) / 8U + 1U;
+  uint32_t nLen = (modBits - 1U) / 64U + 1U;
+  uint64_t *n = pkey;
+  uint64_t *r2 = pkey + nLen;
+  uint64_t *e = pkey + (nLen + nLen);
+  Hacl_Bignum_Convert_bn_from_bytes_be_uint64(nbLen, nb, n);
+  Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64((modBits - 1U) / 64U + 1U, modBits - 1U, n, r2);
+  Hacl_Bignum_Convert_bn_from_bytes_be_uint64(ebLen, eb, e);
+  uint64_t m0 = check_modulus_u64(modBits, n);
+  uint64_t m1 = check_exponent_u64(eBits, e);
+  uint64_t m = m0 & m1;
+  return m == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+static inline bool
+load_skey(
+  uint32_t modBits,
+  uint32_t eBits,
+  uint32_t dBits,
+  uint8_t *nb,
+  uint8_t *eb,
+  uint8_t *db,
+  uint64_t *skey
+)
+{
+  uint32_t dbLen = (dBits - 1U) / 8U + 1U;
+  uint32_t nLen = (modBits - 1U) / 64U + 1U;
+  uint32_t eLen = (eBits - 1U) / 64U + 1U;
+  uint32_t pkeyLen = nLen + nLen + eLen;
+  uint64_t *pkey = skey;
+  uint64_t *d = skey + pkeyLen;
+  bool b = load_pkey(modBits, eBits, nb, eb, pkey);
+  Hacl_Bignum_Convert_bn_from_bytes_be_uint64(dbLen, db, d);
+  uint64_t m1 = check_exponent_u64(dBits, d);
+  return b && m1 == 0xFFFFFFFFFFFFFFFFULL;
+}
+
+/**
+Sign a message `msg` and write the signature to `sgnt`.
+
+@param a Hash algorithm to use. Allowed values for `a` are ...
+  - Spec_Hash_Definitions_SHA2_256,
+  - Spec_Hash_Definitions_SHA2_384, and
+  - Spec_Hash_Definitions_SHA2_512.
+@param modBits Count of bits in the modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param dBits Count of bits in `d` value.
+@param skey Pointer to secret key created by `Hacl_RSAPSS_new_rsapss_load_skey`.
+@param saltLen Length of salt.
+@param salt Pointer to `saltLen` bytes where the salt is read from.
+@param msgLen Length of message.
+@param msg Pointer to `msgLen` bytes where the message is read from.
+@param sgnt Pointer to `ceil(modBits / 8)` bytes where the signature is written to.
+
+@return Returns true if and only if signing was successful.
+*/
+bool
+Hacl_RSAPSS_rsapss_sign(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t modBits,
+  uint32_t eBits,
+  uint32_t dBits,
+  uint64_t *skey,
+  uint32_t saltLen,
+  uint8_t *salt,
+  uint32_t msgLen,
+  uint8_t *msg,
+  uint8_t *sgnt
+)
+{
+  uint32_t hLen = hash_len(a);
+  bool
+  b = saltLen <= 0xffffffffU - hLen - 8U && saltLen + hLen + 2U <= (modBits - 1U - 1U) / 8U + 1U;
+  if (b)
+  {
+    uint32_t nLen = (modBits - 1U) / 64U + 1U;
+    KRML_CHECK_SIZE(sizeof (uint64_t), nLen);
+    uint64_t m[nLen];
+    memset(m, 0U, nLen * sizeof (uint64_t));
+    uint32_t emBits = modBits - 1U;
+    uint32_t emLen = (emBits - 1U) / 8U + 1U;
+    KRML_CHECK_SIZE(sizeof (uint8_t), emLen);
+    uint8_t em[emLen];
+    memset(em, 0U, emLen * sizeof (uint8_t));
+    pss_encode(a, saltLen, salt, msgLen, msg, emBits, em);
+    Hacl_Bignum_Convert_bn_from_bytes_be_uint64(emLen, em, m);
+    uint32_t nLen1 = (modBits - 1U) / 64U + 1U;
+    uint32_t k = (modBits - 1U) / 8U + 1U;
+    KRML_CHECK_SIZE(sizeof (uint64_t), nLen1);
+    uint64_t s[nLen1];
+    memset(s, 0U, nLen1 * sizeof (uint64_t));
+    KRML_CHECK_SIZE(sizeof (uint64_t), nLen1);
+    uint64_t m_[nLen1];
+    memset(m_, 0U, nLen1 * sizeof (uint64_t));
+    uint32_t nLen2 = (modBits - 1U) / 64U + 1U;
+    uint32_t eLen = (eBits - 1U) / 64U + 1U;
+    uint64_t *n = skey;
+    uint64_t *r2 = skey + nLen2;
+    uint64_t *e = skey + (nLen2 + nLen2);
+    uint64_t *d = skey + (nLen2 + nLen2 + eLen);
+    uint64_t mu = Hacl_Bignum_ModInvLimb_mod_inv_uint64(n[0U]);
+    Hacl_Bignum_Exponentiation_bn_mod_exp_consttime_precomp_u64((modBits - 1U) / 64U + 1U,
+      n,
+      mu,
+      r2,
+      m,
+      dBits,
+      d,
+      s);
+    uint64_t mu0 = Hacl_Bignum_ModInvLimb_mod_inv_uint64(n[0U]);
+    Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u64((modBits - 1U) / 64U + 1U,
+      n,
+      mu0,
+      r2,
+      s,
+      eBits,
+      e,
+      m_);
+    uint64_t mask = 0xFFFFFFFFFFFFFFFFULL;
+    for (uint32_t i = 0U; i < nLen2; i++)
+    {
+      uint64_t uu____0 = FStar_UInt64_eq_mask(m[i], m_[i]);
+      mask &= uu____0;
+    }
+    uint64_t eq_m = mask;
+    for (uint32_t i = 0U; i < nLen2; i++)
+    {
+      uint64_t *os = s;
+      uint64_t x = s[i];
+      uint64_t x0 = eq_m & x;
+      os[i] = x0;
+    }
+    bool eq_b = eq_m == 0xFFFFFFFFFFFFFFFFULL;
+    Hacl_Bignum_Convert_bn_to_bytes_be_uint64(k, s, sgnt);
+    return eq_b;
+  }
+  return false;
+}
+
+/**
+Verify the signature `sgnt` of a message `msg`.
+
+@param a Hash algorithm to use. Allowed values for `a` are ...
+  - Spec_Hash_Definitions_SHA2_256,
+  - Spec_Hash_Definitions_SHA2_384, and
+  - Spec_Hash_Definitions_SHA2_512.
+@param modBits Count of bits in the modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param pkey Pointer to public key created by `Hacl_RSAPSS_new_rsapss_load_pkey`.
+@param saltLen Length of salt.
+@param sgntLen Length of signature.
+@param sgnt Pointer to `sgntLen` bytes where the signature is read from.
+@param msgLen Length of message.
+@param msg Pointer to `msgLen` bytes where the message is read from.
+
+@return Returns true if and only if the signature is valid.
+*/
+bool
+Hacl_RSAPSS_rsapss_verify(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t modBits,
+  uint32_t eBits,
+  uint64_t *pkey,
+  uint32_t saltLen,
+  uint32_t sgntLen,
+  uint8_t *sgnt,
+  uint32_t msgLen,
+  uint8_t *msg
+)
+{
+  uint32_t hLen = hash_len(a);
+  bool b = saltLen <= 0xffffffffU - hLen - 8U && sgntLen == (modBits - 1U) / 8U + 1U;
+  if (b)
+  {
+    uint32_t nLen = (modBits - 1U) / 64U + 1U;
+    KRML_CHECK_SIZE(sizeof (uint64_t), nLen);
+    uint64_t m[nLen];
+    memset(m, 0U, nLen * sizeof (uint64_t));
+    uint32_t nLen1 = (modBits - 1U) / 64U + 1U;
+    uint32_t k = (modBits - 1U) / 8U + 1U;
+    KRML_CHECK_SIZE(sizeof (uint64_t), nLen1);
+    uint64_t s[nLen1];
+    memset(s, 0U, nLen1 * sizeof (uint64_t));
+    Hacl_Bignum_Convert_bn_from_bytes_be_uint64(k, sgnt, s);
+    uint32_t nLen2 = (modBits - 1U) / 64U + 1U;
+    uint64_t *n = pkey;
+    uint64_t *r2 = pkey + nLen2;
+    uint64_t *e = pkey + (nLen2 + nLen2);
+    uint64_t acc = 0ULL;
+    for (uint32_t i = 0U; i < nLen2; i++)
+    {
+      uint64_t beq = FStar_UInt64_eq_mask(s[i], n[i]);
+      uint64_t blt = ~FStar_UInt64_gte_mask(s[i], n[i]);
+      acc = (beq & acc) | (~beq & blt);
+    }
+    uint64_t mask = acc;
+    bool b1;
+    if (mask == 0xFFFFFFFFFFFFFFFFULL)
+    {
+      uint64_t mu = Hacl_Bignum_ModInvLimb_mod_inv_uint64(n[0U]);
+      Hacl_Bignum_Exponentiation_bn_mod_exp_vartime_precomp_u64((modBits - 1U) / 64U + 1U,
+        n,
+        mu,
+        r2,
+        s,
+        eBits,
+        e,
+        m);
+      if (!((modBits - 1U) % 8U == 0U))
+      {
+        b1 = true;
+      }
+      else
+      {
+        uint32_t i = (modBits - 1U) / 64U;
+        uint32_t j = (modBits - 1U) % 64U;
+        uint64_t tmp = m[i];
+        uint64_t get_bit = tmp >> j & 1ULL;
+        b1 = get_bit == 0ULL;
+      }
+    }
+    else
+    {
+      b1 = false;
+    }
+    if (b1)
+    {
+      uint32_t emBits = modBits - 1U;
+      uint32_t emLen = (emBits - 1U) / 8U + 1U;
+      KRML_CHECK_SIZE(sizeof (uint8_t), emLen);
+      uint8_t em[emLen];
+      memset(em, 0U, emLen * sizeof (uint8_t));
+      uint64_t *m1 = m;
+      Hacl_Bignum_Convert_bn_to_bytes_be_uint64(emLen, m1, em);
+      return pss_verify(a, saltLen, msgLen, msg, emBits, em);
+    }
+    return false;
+  }
+  return false;
+}
+
+/**
+Load a public key from key parts.
+
+@param modBits Count of bits in modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param nb Pointer to `ceil(modBits / 8)` bytes where the modulus (`n`), in big-endian byte order, is read from.
+@param eb Pointer to `ceil(modBits / 8)` bytes where the `e` value, in big-endian byte order, is read from.
+
+@return Returns an allocated public key upon success, otherwise, `NULL` if key part arguments are invalid or memory allocation fails. Note: caller must take care to `free()` the created key.
+*/
+uint64_t
+*Hacl_RSAPSS_new_rsapss_load_pkey(uint32_t modBits, uint32_t eBits, uint8_t *nb, uint8_t *eb)
+{
+  bool ite;
+  if (1U < modBits && 0U < eBits)
+  {
+    uint32_t nLen = (modBits - 1U) / 64U + 1U;
+    uint32_t eLen = (eBits - 1U) / 64U + 1U;
+    ite = nLen <= 33554431U && eLen <= 67108863U && nLen + nLen <= 0xffffffffU - eLen;
+  }
+  else
+  {
+    ite = false;
+  }
+  if (!ite)
+  {
+    return NULL;
+  }
+  uint32_t nLen = (modBits - 1U) / 64U + 1U;
+  uint32_t eLen = (eBits - 1U) / 64U + 1U;
+  uint32_t pkeyLen = nLen + nLen + eLen;
+  KRML_CHECK_SIZE(sizeof (uint64_t), pkeyLen);
+  uint64_t *pkey = (uint64_t *)KRML_HOST_CALLOC(pkeyLen, sizeof (uint64_t));
+  if (pkey == NULL)
+  {
+    return pkey;
+  }
+  uint64_t *pkey1 = pkey;
+  uint64_t *pkey2 = pkey1;
+  uint32_t nbLen = (modBits - 1U) / 8U + 1U;
+  uint32_t ebLen = (eBits - 1U) / 8U + 1U;
+  uint32_t nLen1 = (modBits - 1U) / 64U + 1U;
+  uint64_t *n = pkey2;
+  uint64_t *r2 = pkey2 + nLen1;
+  uint64_t *e = pkey2 + (nLen1 + nLen1);
+  Hacl_Bignum_Convert_bn_from_bytes_be_uint64(nbLen, nb, n);
+  Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64((modBits - 1U) / 64U + 1U, modBits - 1U, n, r2);
+  Hacl_Bignum_Convert_bn_from_bytes_be_uint64(ebLen, eb, e);
+  uint64_t m0 = check_modulus_u64(modBits, n);
+  uint64_t m1 = check_exponent_u64(eBits, e);
+  uint64_t m = m0 & m1;
+  bool b = m == 0xFFFFFFFFFFFFFFFFULL;
+  if (b)
+  {
+    return pkey2;
+  }
+  KRML_HOST_FREE(pkey2);
+  return NULL;
+}
+
+/**
+Load a secret key from key parts.
+
+@param modBits Count of bits in modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param dBits Count of bits in `d` value.
+@param nb Pointer to `ceil(modBits / 8)` bytes where the modulus (`n`), in big-endian byte order, is read from.
+@param eb Pointer to `ceil(modBits / 8)` bytes where the `e` value, in big-endian byte order, is read from.
+@param db Pointer to `ceil(modBits / 8)` bytes where the `d` value, in big-endian byte order, is read from.
+
+@return Returns an allocated secret key upon success, otherwise, `NULL` if key part arguments are invalid or memory allocation fails. Note: caller must take care to `free()` the created key.
+*/
+uint64_t
+*Hacl_RSAPSS_new_rsapss_load_skey(
+  uint32_t modBits,
+  uint32_t eBits,
+  uint32_t dBits,
+  uint8_t *nb,
+  uint8_t *eb,
+  uint8_t *db
+)
+{
+  bool ite0;
+  if (1U < modBits && 0U < eBits)
+  {
+    uint32_t nLen = (modBits - 1U) / 64U + 1U;
+    uint32_t eLen = (eBits - 1U) / 64U + 1U;
+    ite0 = nLen <= 33554431U && eLen <= 67108863U && nLen + nLen <= 0xffffffffU - eLen;
+  }
+  else
+  {
+    ite0 = false;
+  }
+  bool ite;
+  if (ite0 && 0U < dBits)
+  {
+    uint32_t nLen = (modBits - 1U) / 64U + 1U;
+    uint32_t eLen = (eBits - 1U) / 64U + 1U;
+    uint32_t dLen = (dBits - 1U) / 64U + 1U;
+    ite = dLen <= 67108863U && 2U * nLen <= 0xffffffffU - eLen - dLen;
+  }
+  else
+  {
+    ite = false;
+  }
+  if (!ite)
+  {
+    return NULL;
+  }
+  uint32_t nLen = (modBits - 1U) / 64U + 1U;
+  uint32_t eLen = (eBits - 1U) / 64U + 1U;
+  uint32_t dLen = (dBits - 1U) / 64U + 1U;
+  uint32_t skeyLen = nLen + nLen + eLen + dLen;
+  KRML_CHECK_SIZE(sizeof (uint64_t), skeyLen);
+  uint64_t *skey = (uint64_t *)KRML_HOST_CALLOC(skeyLen, sizeof (uint64_t));
+  if (skey == NULL)
+  {
+    return skey;
+  }
+  uint64_t *skey1 = skey;
+  uint64_t *skey2 = skey1;
+  uint32_t dbLen = (dBits - 1U) / 8U + 1U;
+  uint32_t nLen1 = (modBits - 1U) / 64U + 1U;
+  uint32_t eLen1 = (eBits - 1U) / 64U + 1U;
+  uint32_t pkeyLen = nLen1 + nLen1 + eLen1;
+  uint64_t *pkey = skey2;
+  uint64_t *d = skey2 + pkeyLen;
+  uint32_t nbLen1 = (modBits - 1U) / 8U + 1U;
+  uint32_t ebLen1 = (eBits - 1U) / 8U + 1U;
+  uint32_t nLen2 = (modBits - 1U) / 64U + 1U;
+  uint64_t *n = pkey;
+  uint64_t *r2 = pkey + nLen2;
+  uint64_t *e = pkey + (nLen2 + nLen2);
+  Hacl_Bignum_Convert_bn_from_bytes_be_uint64(nbLen1, nb, n);
+  Hacl_Bignum_Montgomery_bn_precomp_r2_mod_n_u64((modBits - 1U) / 64U + 1U, modBits - 1U, n, r2);
+  Hacl_Bignum_Convert_bn_from_bytes_be_uint64(ebLen1, eb, e);
+  uint64_t m0 = check_modulus_u64(modBits, n);
+  uint64_t m10 = check_exponent_u64(eBits, e);
+  uint64_t m = m0 & m10;
+  bool b = m == 0xFFFFFFFFFFFFFFFFULL;
+  Hacl_Bignum_Convert_bn_from_bytes_be_uint64(dbLen, db, d);
+  uint64_t m1 = check_exponent_u64(dBits, d);
+  bool b0 = b && m1 == 0xFFFFFFFFFFFFFFFFULL;
+  if (b0)
+  {
+    return skey2;
+  }
+  KRML_HOST_FREE(skey2);
+  return NULL;
+}
+
+/**
+Sign a message `msg` and write the signature to `sgnt`.
+
+@param a Hash algorithm to use. Allowed values for `a` are ...
+  - Spec_Hash_Definitions_SHA2_256,
+  - Spec_Hash_Definitions_SHA2_384, and
+  - Spec_Hash_Definitions_SHA2_512.
+@param modBits Count of bits in the modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param dBits Count of bits in `d` value.
+@param nb Pointer to `ceil(modBits / 8)` bytes where the modulus (`n`), in big-endian byte order, is read from.
+@param eb Pointer to `ceil(modBits / 8)` bytes where the `e` value, in big-endian byte order, is read from.
+@param db Pointer to `ceil(modBits / 8)` bytes where the `d` value, in big-endian byte order, is read from.
+@param saltLen Length of salt.
+@param salt Pointer to `saltLen` bytes where the salt is read from.
+@param msgLen Length of message.
+@param msg Pointer to `msgLen` bytes where the message is read from.
+@param sgnt Pointer to `ceil(modBits / 8)` bytes where the signature is written to.
+
+@return Returns true if and only if signing was successful.
+*/
+bool
+Hacl_RSAPSS_rsapss_skey_sign(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t modBits,
+  uint32_t eBits,
+  uint32_t dBits,
+  uint8_t *nb,
+  uint8_t *eb,
+  uint8_t *db,
+  uint32_t saltLen,
+  uint8_t *salt,
+  uint32_t msgLen,
+  uint8_t *msg,
+  uint8_t *sgnt
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t),
+    2U * ((modBits - 1U) / 64U + 1U) + ((eBits - 1U) / 64U + 1U) + ((dBits - 1U) / 64U + 1U));
+  uint64_t
+  skey[2U * ((modBits - 1U) / 64U + 1U) + ((eBits - 1U) / 64U + 1U) + ((dBits - 1U) / 64U + 1U)];
+  memset(skey,
+    0U,
+    (2U * ((modBits - 1U) / 64U + 1U) + ((eBits - 1U) / 64U + 1U) + ((dBits - 1U) / 64U + 1U)) *
+      sizeof (uint64_t));
+  bool b = load_skey(modBits, eBits, dBits, nb, eb, db, skey);
+  if (b)
+  {
+    return
+      Hacl_RSAPSS_rsapss_sign(a,
+        modBits,
+        eBits,
+        dBits,
+        skey,
+        saltLen,
+        salt,
+        msgLen,
+        msg,
+        sgnt);
+  }
+  return false;
+}
+
+/**
+Verify the signature `sgnt` of a message `msg`.
+
+@param a Hash algorithm to use. Allowed values for `a` are ...
+  - Spec_Hash_Definitions_SHA2_256,
+  - Spec_Hash_Definitions_SHA2_384, and
+  - Spec_Hash_Definitions_SHA2_512.
+@param modBits Count of bits in the modulus (`n`).
+@param eBits Count of bits in `e` value.
+@param nb Pointer to `ceil(modBits / 8)` bytes where the modulus (`n`), in big-endian byte order, is read from.
+@param eb Pointer to `ceil(modBits / 8)` bytes where the `e` value, in big-endian byte order, is read from.
+@param saltLen Length of salt.
+@param sgntLen Length of signature.
+@param sgnt Pointer to `sgntLen` bytes where the signature is read from.
+@param msgLen Length of message.
+@param msg Pointer to `msgLen` bytes where the message is read from.
+
+@return Returns true if and only if the signature is valid.
+*/
+bool
+Hacl_RSAPSS_rsapss_pkey_verify(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t modBits,
+  uint32_t eBits,
+  uint8_t *nb,
+  uint8_t *eb,
+  uint32_t saltLen,
+  uint32_t sgntLen,
+  uint8_t *sgnt,
+  uint32_t msgLen,
+  uint8_t *msg
+)
+{
+  KRML_CHECK_SIZE(sizeof (uint64_t),
+    2U * ((modBits - 1U) / 64U + 1U) + ((eBits - 1U) / 64U + 1U));
+  uint64_t pkey[2U * ((modBits - 1U) / 64U + 1U) + ((eBits - 1U) / 64U + 1U)];
+  memset(pkey,
+    0U,
+    (2U * ((modBits - 1U) / 64U + 1U) + ((eBits - 1U) / 64U + 1U)) * sizeof (uint64_t));
+  bool b = load_pkey(modBits, eBits, nb, eb, pkey);
+  if (b)
+  {
+    return Hacl_RSAPSS_rsapss_verify(a, modBits, eBits, pkey, saltLen, sgntLen, sgnt, msgLen, msg);
+  }
+  return false;
+}
+
+/**
+  The mask generation function defined in the Public Key Cryptography Standard #1
+  (https://www.ietf.org/rfc/rfc2437.txt Section 10.2.1) 
+*/
+void
+Hacl_RSAPSS_mgf_hash(
+  Spec_Hash_Definitions_hash_alg a,
+  uint32_t len,
+  uint8_t *mgfseed,
+  uint32_t maskLen,
+  uint8_t *res
+)
+{
+  mgf_hash(a, len, mgfseed, maskLen, res);
+}
+
+#undef check_exponent_u64
+#undef check_modulus_u64
+#undef check_num_bits_u64
+#undef hash
+#undef hash_len
+#undef load_pkey
+#undef load_skey
+#undef mgf_hash
+#undef pss_encode
+#undef pss_verify
