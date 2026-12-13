@@ -12,6 +12,7 @@ fn kei(args: &[&str]) -> std::process::Output {
 /// frozen (ADR 0001): only the Kei front end accepts them, so they are not
 /// compared with the Rust parser, loader or code generator.
 const POST_STAGE0: &[&str] = &[
+    "tests/float",
     "tests/generics",
     "tests/closures",
     "tests/scope",

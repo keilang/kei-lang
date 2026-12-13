@@ -1,0 +1,7 @@
+// Verification errors: a result must be finite, and conversions must fit.
+fn f(x: F64, y: F64) -> Int {
+    let a = x * y
+    let b = x / y
+    let c = f64_sqrt(x)
+    return f64_to_int(x)
+}

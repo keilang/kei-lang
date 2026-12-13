@@ -64,6 +64,10 @@ fn token_end(s: Str, i: Int) -> Int
         {
             j = j + 1
         }
+        // a floating-point literal (`1.5`, `2.0e-3`) is one token
+        if lex.at(s, j) == '.' && lex.is_digit(lex.at(s, j + 1)) {
+            j = lex.float_end(s, j + 1)
+        }
     } else if c == '\'' {
         if lex.at(s, i + 1) == '\\' {
             j = i + 4

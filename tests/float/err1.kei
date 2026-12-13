@@ -1,0 +1,7 @@
+// Type errors: F64 and Int never mix.
+fn f(x: F64, n: Int) -> Int {
+    let a = x + n
+    let b = n * x
+    let c: F64 = 1
+    return x
+}
