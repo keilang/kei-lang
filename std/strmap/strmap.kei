@@ -254,6 +254,21 @@ fn set_value<V>(inout m: Map<V>, e: Int, v: V)
     m.vals = vals
 }
 
+// Put key k with hash h at entry n: entries 0..n+1 then have their hashes.
+fn add_hashed(inout keys: [Str], inout hs: [Int], n: Int, k: Str, h: Int)
+    requires 0 <= n && n <= len(keys) && len(hs) == len(keys)
+    requires forall f in 0..n: hs[f] == hash_upto(keys[f], len(keys[f])) && 0 <= hs[f]
+    requires h == hash_upto(k, len(k)) && 0 <= h
+    ensures len(keys) == if n == len(old(keys)) { n + 1 } else { len(old(keys)) }
+    ensures len(hs) == len(keys)
+    ensures keys[n] == k && hs[n] == h
+    ensures forall f in 0..len(old(keys)): f != n ==> keys[f] == old(keys)[f]
+    ensures forall f in 0..n + 1: hs[f] == hash_upto(keys[f], len(keys[f])) && 0 <= hs[f]
+{
+    place(&keys, n, k)
+    place(&hs, n, h)
+}
+
 // Add k (not yet a key, with hash h) as entry n.
 fn insert_new<V>(inout m: Map<V>, k: Str, v: V, h: Int)
     requires ok(m) && !has(m, k) && h == hash_upto(k, len(k)) && 0 <= h
@@ -273,13 +288,12 @@ fn insert_new<V>(inout m: Map<V>, k: Str, v: V, h: Int)
     let n = m.n
     var keys = m.keys
     m.keys = []
-    place(&keys, n, k)
+    var hs = m.hs
+    m.hs = []
+    add_hashed(&keys, &hs, n, k, h)
     var vals = m.vals
     m.vals = []
     place(&vals, n, v)
-    var hs = m.hs
-    m.hs = []
-    place(&hs, n, h)
     var hms = m.hm
     m.hm = []
     place(&hms, n, hm)
