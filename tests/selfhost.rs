@@ -29,6 +29,8 @@ const POST_STAGE0: &[&str] = &[
     "tests/json",
     "std/crypto",
     "tests/crypto",
+    "std/tls",
+    "tests/tls",
     "std/strmap",
     "std/intmap",
     "tests/maps",
@@ -144,6 +146,7 @@ fn embedded_stdlib_is_up_to_date() {
         ("std/intmap", "intmap.kei"),
         ("std/json", "json.kei"),
         ("std/crypto", "crypto.kei"),
+        ("std/tls", "tls.kei"),
     ];
     let lit = |text: &str| {
         let mut o = String::from("\"");

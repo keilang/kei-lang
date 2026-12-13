@@ -1,0 +1,8 @@
+// Imports std/tls so that `kei verify --strict` proves every function of
+// the package.
+import "std/os"
+import "std/tls"
+
+fn main(io: Io) {
+    os.print(io, to_str(tls.max_plaintext()) + "\n")
+}
