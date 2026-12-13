@@ -1,0 +1,4 @@
+// The runtime the task-pool harnesses (pool.c, nested.c) are built on.
+fn main(io: Io) {
+    println(io, 0)
+}

@@ -103,6 +103,9 @@ pub fn expr(e: &Expr) -> String {
             v.push(a);
             list("match", v)
         }
+        ExprKind::Spawn(sc, call) => format!("(spawn (var {sc} {a}) {} {a})", expr(call)),
+        ExprKind::Await(t, None) => format!("(await (var {t} {a}) {a})"),
+        ExprKind::Await(t, Some(opt)) => format!("(await (var {t} {a}) {opt} {a})"),
     }
 }
 
@@ -131,6 +134,13 @@ fn stmt(s: &Stmt, ind: usize, o: &mut String) {
         StmtKind::Return(v) => format!("(return {} {a})", opt(v)),
         StmtKind::Assert(e) => format!("(assert {} {a})", expr(e)),
         StmtKind::Expr(e) => format!("(expr {} {a})", expr(e)),
+        StmtKind::Cancel(sc) => format!("(cancel (var {sc} {a}) {a})"),
+        StmtKind::Scope { name, body } => {
+            o.push_str(&format!("{pad}(scope {name} {a}\n"));
+            block(body, ind + 1, o);
+            o.push_str(&format!("{pad})\n"));
+            return;
+        }
         StmtKind::If { cond, then_b, else_b } => {
             o.push_str(&format!("{pad}(if {} {a}\n", expr(cond)));
             block(then_b, ind + 1, o);

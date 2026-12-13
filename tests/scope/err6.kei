@@ -1,0 +1,6 @@
+fn f(x: Int) -> Int {
+    scope s {
+        let t = s.spawn(fn(y: Int) -> Int { return y }, x)
+        return t.await
+    }
+}

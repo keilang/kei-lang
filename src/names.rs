@@ -106,6 +106,8 @@ pub fn map_expr(e: &Expr, f: &dyn Fn(Kind, &str) -> String) -> Expr {
         ExprKind::Is(x, v) => ExprKind::Is(b(x), f(Kind::Variant, v)),
         ExprKind::Inout(n) => ExprKind::Inout(f(Kind::Var, n)),
         ExprKind::Match(s, arms) => ExprKind::Match(b(s), arms.iter().map(|(p, x)| (map_pat(p, f), map_expr(x, f))).collect()),
+        ExprKind::Spawn(sc, call) => ExprKind::Spawn(f(Kind::Var, sc), b(call)),
+        ExprKind::Await(t, opt) => ExprKind::Await(f(Kind::Var, t), opt.as_ref().map(|o| f(Kind::Type, o))),
         other => other.clone(),
     };
     Expr { kind, span: e.span }
@@ -144,6 +146,8 @@ pub fn map_stmts(ss: &[Stmt], f: &dyn Fn(Kind, &str) -> String) -> Vec<Stmt> {
                 StmtKind::Return(v) => StmtKind::Return(v.as_ref().map(|e| map_expr(e, f))),
                 StmtKind::Assert(e) => StmtKind::Assert(map_expr(e, f)),
                 StmtKind::Expr(e) => StmtKind::Expr(map_expr(e, f)),
+                StmtKind::Scope { name, body } => StmtKind::Scope { name: f(Kind::Var, name), body: map_stmts(body, f) },
+                StmtKind::Cancel(sc) => StmtKind::Cancel(f(Kind::Var, sc)),
             };
             Stmt { kind, span: s.span }
         })
@@ -251,6 +255,16 @@ fn rename_expr(e: &mut Expr, f: &mut dyn FnMut(Kind, &mut String)) {
                 rename_expr(x, f);
             }
         }
+        ExprKind::Spawn(sc, call) => {
+            f(Kind::Var, sc);
+            rename_expr(call, f);
+        }
+        ExprKind::Await(t, opt) => {
+            f(Kind::Var, t);
+            if let Some(o) = opt {
+                f(Kind::Type, o);
+            }
+        }
         ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) => {}
     }
 }
@@ -293,6 +307,11 @@ fn rename_stmts(ss: &mut [Stmt], f: &mut dyn FnMut(Kind, &mut String)) {
             }
             StmtKind::Return(Some(e)) | StmtKind::Assert(e) | StmtKind::Expr(e) => rename_expr(e, f),
             StmtKind::Return(None) => {}
+            StmtKind::Scope { name, body } => {
+                f(Kind::Var, name);
+                rename_stmts(body, f);
+            }
+            StmtKind::Cancel(sc) => f(Kind::Var, sc),
         }
     }
 }

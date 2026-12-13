@@ -1,0 +1,5 @@
+fn sq(x: Int) -> Int { return x }
+fn f(x: Int) -> Int {
+    let t = x.spawn(sq, x)
+    return 0
+}

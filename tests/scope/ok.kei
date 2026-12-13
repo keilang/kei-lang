@@ -1,0 +1,132 @@
+// Roadmap C1: structured concurrency. Every task is a pure function call
+// whose arguments move to it; the verifier reads `s.spawn(f, x)` as `f(x)`.
+import "std/arrays"
+
+spec fn total_of(xs: [Int], lo: Int, hi: Int) -> Int
+    decreases hi - lo
+{
+    return if lo >= hi || lo < 0 || hi > len(xs) { 0 } else { xs[lo] + total_of(xs, lo + 1, hi) }
+}
+
+fn sum(xs: [Int], lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(xs) && len(xs) <= 1000000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+    ensures 0 <= result && result <= (hi - lo) * 1000
+    ensures result == total_of(xs, lo, hi)
+    decreases hi - lo
+{
+    if lo == hi {
+        return 0
+    }
+    return xs[lo] + sum(xs, lo + 1, hi)
+}
+
+// Two halves in parallel; the result is the sequential one.
+fn total(xs: [Int]) -> Int
+    requires len(xs) <= 1000000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+    ensures result == total_of(xs, 0, len(xs) / 2) + total_of(xs, len(xs) / 2, len(xs))
+{
+    let mid = len(xs) / 2
+    scope s {
+        let a = s.spawn(sum, xs, 0, mid)
+        let b = sum(xs, mid, len(xs))
+        return a.await + b
+    }
+}
+
+fn label(n: Int, name: Str) -> Str {
+    return name + ":" + to_str(n)
+}
+
+// Strings (shared with the caller) move to the tasks as copies.
+fn labels(name: Str) -> Str {
+    var out = ""
+    var i = 0
+    while i < 3
+        invariant 0 <= i && i <= 3
+        decreases 3 - i
+    {
+        scope s {
+            let t = s.spawn(label, i, name)
+            out = out + t.await + " "
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn check(x: Int) -> Result<Int, Str>
+    requires 0 <= x && x <= 1000
+{
+    if x % 7 == 3 {
+        return Err("bad " + to_str(x))
+    }
+    return Ok(x * 2)
+}
+
+// A task that returns Err cancels the tasks that have not started, so
+// `t.await` is an Option: None for a task that never ran.
+fn first_error(a: Int, b: Int) -> Str
+    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000
+{
+    scope s {
+        let x = s.spawn(check, a)
+        let y = s.spawn(check, b)
+        match x.await {
+            Some(r) => {
+                match r {
+                    Ok(v) => {
+                        match y.await {
+                            Some(r2) => {
+                                match r2 {
+                                    Ok(w) => {
+                                        return "ok " + to_str(v) + " " + to_str(w)
+                                    }
+                                    Err(e) => {
+                                        return e
+                                    }
+                                }
+                            }
+                            None => {
+                                return "cancelled"
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        return e
+                    }
+                }
+            }
+            None => {
+                return "cancelled"
+            }
+        }
+    }
+}
+
+// `s.cancel()`: tasks that have not started never run.
+fn cancelled(x: Int) -> Bool
+    requires 0 <= x && x <= 1000
+{
+    scope s {
+        s.cancel()
+        let t = s.spawn(sq, x)
+        return t.await is None
+    }
+}
+
+fn sq(x: Int) -> Int
+    requires 0 <= x && x <= 1000
+{
+    return x * x
+}
+
+fn main(io: Io) {
+    println(io, total([1, 2, 3, 4, 5]))
+    println(io, labels("n"))
+    println(io, first_error(1, 2))
+    println(io, first_error(3, 2))
+    println(io, cancelled(5))
+    println(io, arrays.par_map([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], sq, 2))
+}

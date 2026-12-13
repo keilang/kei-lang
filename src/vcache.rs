@@ -397,6 +397,23 @@ impl<'a> Hasher<'a> {
                     self.scopes.pop();
                 }
             }
+            ExprKind::Spawn(sc, call) => {
+                self.tag(19);
+                self.str(sc);
+                self.expr(call);
+            }
+            ExprKind::Await(t, opt) => {
+                self.tag(20);
+                self.str(t);
+                match opt {
+                    Some(o) => {
+                        self.tag(1);
+                        let eid = self.enum_id(o.as_str());
+                        self.u32(eid);
+                    }
+                    None => self.tag(0),
+                }
+            }
         }
     }
 
@@ -494,6 +511,15 @@ impl<'a> Hasher<'a> {
             StmtKind::Assert(e) => {
                 self.tag(9);
                 self.expr(e);
+            }
+            StmtKind::Scope { name, body } => {
+                self.tag(11);
+                self.str(name);
+                self.stmts(body);
+            }
+            StmtKind::Cancel(sc) => {
+                self.tag(12);
+                self.str(sc);
             }
             StmtKind::Expr(e) => {
                 self.tag(10);

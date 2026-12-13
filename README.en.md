@@ -73,7 +73,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 🔍 **Checking the spec itself** | A proof means little if the spec is weak. `--spec-check` reports contradictory preconditions, trivial postconditions and mutants that still verify; `--stability` finds proofs that depend on the solver's seed |
 | 🤖 **AI-first diagnostics** | Stable error codes, the offending source line, counterexamples (arguments and locals) with replay results, and fix hints, all available as `--json`. Syntax from other languages and misspellings come with machine-readable fixes that `kei fix` applies. Agents can call everything through `kei mcp` |
 | 🔌 **Capabilities** | Only functions that receive a capability can perform I/O. `Io` splits into `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc` and `Console`, so a function that receives only `Console` cannot touch files or the network. Signatures show what a function can access, and `kei cert` lists each function's capabilities |
-| 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), recursive types, `match`, refinement types, generics, `Option`/`Result` with `?`, fixed-width integers, and function values (lambdas). Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
+| 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), recursive types, `match`, refinement types, generics, `Option`/`Result` with `?`, fixed-width integers, function values (lambdas), and structured concurrency (`scope`). Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
 | 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors |
 | 🌐 **Web and TLS** | `std/net` and `std/http` give you a server with a proved HTTP/1.1 parser, limits and timeouts, and prefork workers. TLS 1.3 (client and server, certificate chain validation, post-quantum hybrid key exchange) is also written in Kei and proved, enabling HTTPS |
 | 📦 **Single binary** | No GC, no VM. Cross-compiles to Linux / macOS / Windows / arm64 via `zig cc` |
@@ -242,6 +242,7 @@ The standard library ([`std/`](std)) is written in Kei too, and every function i
 - **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
 - **Fixed-width integers**: `Byte`, `U16`, `U32` and `I32` are `Int` values with a range, usable without an import. Nothing wraps or truncates silently: storing a value in a narrower type is a proof obligation. Wrapping is spelled out (`wrap_u32(x)`, `wrapping_add(a, b)`), and bit operations are functions such as `bit_xor`, `shl` and `rotr`, so operator precedence cannot be misread. A SHA-256 implementation written with `U32` is fully proved.
 - **Arrays and function values**: pass a named function or a lambda (`fn(x: Int) -> Bool { return x > k }`) to `map`, `filter`, `fold`, `any` and `all` in `std/arrays`. The compiler specializes the callee for each function passed to it, so there are no function pointers at run time, and each instance is proved down to "every element of `map`'s result is the function applied to the corresponding input" ([ADR 0028](docs/adr/0028-function-values-by-defunctionalization.md), Japanese).
+- **Structured concurrency**: `scope s { let t = s.spawn(f, x) ... t.await }` runs pure functions in parallel on a thread pool. Tasks cannot escape their `scope` and always finish before the block exits. Arguments are moved into a task when it is spawned (and copied if they are shared), so tasks cannot race on shared data, and the verifier treats `s.spawn(f, x)` exactly like `f(x)`, so the same contracts as the sequential version are proved. A task that returns `Err` cancels the tasks in its scope that have not started, and `await` on a task that may be cancelled returns an `Option`. `std/arrays.par_map(xs, f, grain)` runs about 3.6 times faster than `map` on 4 cores ([ADR 0031](docs/adr/0031-structured-concurrency.md), Japanese).
 - **Maps and sets**: `Map<V>` and `Set` in `std/strmap` (string keys) and `std/intmap` (integer keys). They keep insertion order, and `get` returns an `Option<V>`. The internal invariants (distinct keys, correct probing) and the contracts of `put`, `get` and `remove` are proved. On the word-frequency benchmark they run faster than Go's `map`.
 - **JSON**: `parse` in `std/json` rejects invalid UTF-8, duplicate keys and excessive nesting with the offending offset, and `encode` output always parses back to the same value. Numbers keep their text, so nothing is rounded.
 - **Cryptography**: `std/crypto` provides SHA-2, HMAC, HKDF, ChaCha20-Poly1305, X25519, Ed25519 and OS randomness. The primitives use bundled, formally verified HACL\* code; HMAC and HKDF are written in Kei and proved. A key or nonce of the wrong length is a proof failure, and a tampered ciphertext returns `None`, so unauthenticated plaintext is never handed out. Old algorithms such as MD5, SHA-1 and CBC are deliberately left out. For verifying certificates, it also provides ECDSA P-256, RSA-PSS and RSA PKCS#1 v1.5 signature verification (RSA keys under 2048 bits are rejected; PKCS#1 v1.5 padding is rebuilt in Kei and compared whole). These are for certificate chains only and are never used for TLS handshake signatures ([ADR 0019](docs/adr/0019-certificate-chain-signatures.md), Japanese). It also provides RSA-PSS signing (`rsa_pss_sign`) for TLS server handshakes. For post-quantum cryptography, it provides ML-KEM-768 (FIPS 203: `mlkem768_keygen`, `mlkem768_encaps`, `mlkem768_decaps`) and SHA3-256, using bundled, formally verified libcrux code compiled only into programs that use it ([ADR 0026](docs/adr/0026-hybrid-key-exchange.md), Japanese).
@@ -289,7 +290,7 @@ There are two examples:
 - [`examples/todo`](examples/todo): a JSON API (create, list, read, update, delete) with a small web page that uses it. It shows routing on `/api/todos/:id`, strict JSON input that reports unknown fields and wrong types with status 400, JSON output built with `json.encode`, static files and an access log. The API is a separate package without I/O, so every function is proved, and property tests check it further (every input gets a 2xx or 4xx with a valid JSON body, a created item can be read back, and so on). Run `kei build examples/todo -o todo && ./todo 8080` and open http://localhost:8080/.
 - [`examples/webserver`](examples/webserver/main.kei): a minimal server with routing, a query parameter and static files.
 
-See [docs/05-net.md](docs/05-net.md) (Japanese) for the design. Structured concurrency is planned.
+See [docs/05-net.md](docs/05-net.md) (Japanese) for the design.
 
 ### TLS and HTTPS
 
@@ -318,7 +319,7 @@ The Kei type checker reports the same diagnostics (code, position, message, hint
 Kei 0.1 is a **research prototype**, not ready for production.
 
 - No constrained generics (type parameters that support `==` and the like), maps with arbitrary key types (keys are `Str` or `Int` for now) or directly nested arrays (`[[T]]`) yet.
-- Concurrency, effect rows and `protocol` are on the roadmap.
+- Concurrent tasks are limited to pure functions. I/O inside tasks, channels and `protocol` are on the roadmap.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`). For programs that use `std/crypto`, the bundled HACL\* code (and libcrux, when ML-KEM or SHA-3 is used) is also included.
 
 See [known limitations in the language reference](docs/03-language.md#既知の制限v01) (Japanese) for details.
@@ -347,11 +348,12 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L4** hash maps and sets (`std/strmap`, `std/intmap`, proved down to the index invariants), structural `==` in specifications, `if` expressions, `[]` typed by its context
 - [x] **L5** fixed-width integers (`Byte`, `U16`, `U32`, `I32`) with explicit wrapping and bit operations (SHA-256 proved)
 - [x] **L6** function values and lambdas (captured by value, specialized for each function passed), `map`, `filter` and `fold` in `std/arrays`
+- [x] **C1** structured concurrency (`scope`, `spawn`, `await`, cancellation, a thread pool, `std/arrays.par_map`)
 - [x] **V4** fine-grained capabilities (`Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console`) and a per-function capability list in `kei cert`
 - [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, counterexample replay and regression tests, `kei review`
 - [x] **D1, D2** `kei fmt`, diagnostics with source lines and `kei fix`
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
-- [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
+- [ ] **M3** the rest of structured concurrency (I/O inside tasks, channels)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
 
