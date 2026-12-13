@@ -344,6 +344,12 @@ pub fn suggest(d: &Diag, src: &str) -> Option<Fix> {
         "K0101" if at(col) == Some(';') => {
             fix("remove the `;` (Kei statements end at the line break)", vec![edit(l + 1, col, col + 1, "")])
         }
+        // the NUL byte spelled as in other languages
+        "K0101" if at(col) == Some('\\') => {
+            let rest: String = line.chars().skip(col - 1).collect();
+            let n = ["\\x00", "\\u0000", "\\u{0}"].iter().find(|e| rest.starts_with(**e))?.chars().count();
+            fix("write the NUL byte as `\\0`", vec![edit(l + 1, col, col + n, "\\0")])
+        }
         "K0110" => syntax(d, &lines, l, col),
         "K0201" => unknown_name(d, src, &lines, l, col),
         "K0202" => types(d, &lines, l, col),

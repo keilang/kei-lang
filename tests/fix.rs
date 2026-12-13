@@ -99,3 +99,21 @@ fn an_ambiguous_misspelling_gets_no_fix() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), src);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn unknown_string_escapes_are_errors_without_a_guess() {
+    let dir = std::env::temp_dir().join(format!("kei-esc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("esc.kei");
+    std::fs::write(&f, "fn main(io: Io) {\n    println(io, \"ok \\\" \\\\ \\' then \\e[0m\")\n}\n").unwrap();
+    let (code, out, _) = kei(&["check", f.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 1, "{out}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let d = &v["diagnostics"][0];
+    assert_eq!(d["code"], "K0101", "{v}");
+    assert_eq!((d["line"].as_i64(), d["col"].as_i64()), (Some(2), Some(35)), "{v}");
+    assert!(d["message"].as_str().unwrap().starts_with("unknown escape `\\e` in string literal"), "{v}");
+    // only the NUL byte has an obvious repair
+    assert!(d["fix"].is_null(), "{v}");
+    std::fs::remove_dir_all(&dir).ok();
+}
