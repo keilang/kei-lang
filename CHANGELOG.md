@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 追加
+- `std/tls`: 耐量子ハイブリッドの鍵交換 X25519MLKEM768。クライアントは X25519MLKEM768 と X25519 の両方の鍵共有を送り、サーバーは X25519MLKEM768 の鍵共有を優先し、なければ X25519 を使う（どちらの鍵共有もなければ HelloRetryRequest で求める）。使われた鍵交換を返す `key_exchange` を追加。Go の `crypto/tls`（1.24 と 1.27）との相互接続を、クライアント・サーバーの両方でテストで確認（ADR 0026）
+- `std/crypto`: ML-KEM-768（FIPS 203）の `mlkem768_keygen`・`mlkem768_generate`・`mlkem768_encaps`（不正な公開鍵は `None`）・`mlkem768_decaps`（改ざんされた暗号文には無関係な共有鍵を返す暗黙の拒否）と `sha3_256`。形式検証済みの libcrux の C を同梱し（`runtime/libcrux`、`tools/libcrux/amalgamate.py`）、使うプログラムにだけ組み込む。NIST の KAT 100 件と、往復・改ざん・不正な公開鍵に対する PBT で確認（ADR 0026）
 - `std/http`: サーバーの HTTPS 対応。`with_tls(cfg, identity)` を `serve` に渡すと、同じイベントループ・プリフォーク・上限・タイムアウトのまま TLS 1.3 で待ち受ける（ハンドシェイクも読み込みのタイムアウト内）。接続を閉じる前に close_notify を送り、平文の HTTP が送られてきた接続は応答せずに閉じる。`examples/webserver` は証明書と鍵のファイルを引数に渡すと HTTPS で動く。Go の `net/http` クライアントとの相互接続（keep-alive で 3 リクエスト）をテストで確認
 - `std/tls`: OS の乱数で新しいサーバー接続を作る `server_for` と、`session_ok` の実行時版 `is_valid`
 - `std/tls`: TLS 1.3 サーバーのハンドシェイク。`identity(cert_pem, key_pem)` で証明書チェーンと秘密鍵を読み込み、鍵が葉の証明書と一致するかを確認する。状態機械 `server` とブロッキングの `accept(io, tcp, identity, timeout_ms)` を追加し、`server_name` でクライアントが指定したホスト名（SNI）を返す。署名は Ed25519 と 3072 ビット以上の RSA-PSS のみ（ADR 0019）。X25519 に対応しつつその鍵共有を含まない ClientHello には、HelloRetryRequest で X25519 の鍵共有を求める。クライアント証明書・セッション再開には未対応で、届いた 0-RTT データは読み飛ばす。Go の `crypto/tls`（1.24 と 1.27）・OpenSSL・`std/tls` のクライアントとの相互接続テストと、メモリ上でのクライアント・サーバー間の往復と任意入力に対する PBT で確認（ADR 0025）
@@ -85,6 +87,7 @@
 - 設計判断の記録 `docs/adr/` を追加（0002: ネットワークの並行モデル、0003: 失敗は値で返し危険な入力は型で防ぐ、0006: TLS 1.3・AEAD のみ採用し耐量子ハイブリッド鍵交換を既定）
 
 ### 変更
+- `std/tls`: `client`・`client_roots` に ML-KEM の種 `kem_seed`（64 バイト）、`server` に encaps 用の乱数 `kem_rand`（32 バイト）の引数を追加（互換性のない変更）。`dial`・`dial_pinned`・`accept`・`server_for` は変わらない
 - `std/tls`: クライアントとサーバーが同じ接続状態を使うようになり、型 `Client` を `Session` に改名した（`client_ok` → `session_ok`、`client_input` → `input`、`Conn.client` → `Conn.session`。互換性のない変更）
 - `std/tls`: 公開鍵を固定する従来の `dial` を `dial_pinned` に改名し、`dial` は証明書を検証する安全な既定にした
 - 配列の添字アクセス（`xs[i]`）の型が、篩型を剥がさない要素の型になった（`[U32]` の要素は `U32`）

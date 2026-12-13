@@ -133,7 +133,7 @@ property nonces_differ(s: Str, a: Int, b: Int)
 }
 
 fn fresh() -> tls.Start {
-    return tls.client(crypto.sha256("secret"), crypto.sha256("random"), crypto.sha256("pin"), "example.com")
+    return tls.client(crypto.sha256("secret"), crypto.sha512("kem"), crypto.sha256("random"), crypto.sha256("pin"), "example.com")
 }
 
 // The ClientHello is a TLS record carrying a handshake message of type 1.
@@ -175,7 +175,7 @@ property roots_client_survives_any_input(a: Str, b: Str)
     requires len(a) <= 300 && len(b) <= 300
 {
     var none: [x509.Cert] = []
-    let s = tls.client_roots(crypto.sha256("secret"), crypto.sha256("random"), none, "example.com", 20300101000000)
+    let s = tls.client_roots(crypto.sha256("secret"), crypto.sha512("kem"), crypto.sha256("random"), none, "example.com", 20300101000000)
     assert tls.record_length(s.hello) == len(s.hello)
     let x = tls.input(s.session, a)
     let y = tls.input(x.session, b)
@@ -192,7 +192,7 @@ fn ed_identity() -> tls.Identity {
 }
 
 fn fresh_server() -> tls.Session {
-    return tls.server(ed_identity(), crypto.sha256("s secret"), crypto.sha256("s random"), crypto.sha256("s salt"))
+    return tls.server(ed_identity(), crypto.sha256("s secret"), crypto.sha256("s kem"), crypto.sha256("s random"), crypto.sha256("s salt"))
 }
 
 // Runs a pinned std/tls client against a std/tls server in memory until
@@ -201,21 +201,24 @@ struct Pair { c: tls.Session, s: tls.Session }
 
 fn handshake_pair(seed: Str) -> Pair {
     let pin = crypto.ed25519_public(crypto.sha256("server key"))
-    let st = tls.client(crypto.sha256(seed + "c"), crypto.sha256(seed + "r"), pin, "kei.example")
+    let st = tls.client(crypto.sha256(seed + "c"), crypto.sha512(seed + "k"), crypto.sha256(seed + "r"), pin, "kei.example")
     let s1 = tls.input(fresh_server(), st.hello)
     let c1 = tls.input(st.session, s1.out)
     let s2 = tls.input(s1.session, c1.out)
     return Pair { c: c1.session, s: s2.session }
 }
 
-// The two sides of std/tls complete a handshake with each other, agree on
-// the traffic keys in both directions and see the requested server name.
+// The two sides of std/tls complete a handshake with each other (with
+// X25519MLKEM768), agree on the traffic keys in both directions and see the
+// requested server name.
 property server_and_client_connect(seed: Str)
     requires len(seed) <= 40
 {
     let p = handshake_pair(seed)
     assert tls.is_connected(p.c) && tls.is_connected(p.s)
     assert tls.server_name(p.s) == "kei.example"
+    // both sides use the hybrid post-quantum key exchange
+    assert tls.key_exchange(p.c) == "X25519MLKEM768" && tls.key_exchange(p.s) == "X25519MLKEM768"
     let a = tls.seal(p.c, "ping " + seed)
     let b = tls.input(p.s, a.out)
     var s = b.session
@@ -243,10 +246,10 @@ property server_survives_any_input(a: Str, b: Str)
 // A ClientHello with its bytes corrupted at one position is refused or
 // handled, never accepted into a connection.
 property server_survives_corrupt_hello(i: Int, v: Int)
-    requires 0 <= i && i <= 2000 && 0 <= v && v <= 255
+    requires 0 <= i && i <= 2400 && 0 <= v && v <= 255
 {
     let pin = crypto.ed25519_public(crypto.sha256("server key"))
-    let st = tls.client(crypto.sha256("c"), crypto.sha256("r"), pin, "kei.example")
+    let st = tls.client(crypto.sha256("c"), crypto.sha512("k"), crypto.sha256("r"), pin, "kei.example")
     let h = st.hello
     var bad = h
     if i < len(h) {
