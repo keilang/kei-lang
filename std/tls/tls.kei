@@ -1,6 +1,6 @@
 // std/tls: TLS 1.3 (RFC 8446), written in Kei: the key schedule, record
-// protection and a client (a pure state machine, and blocking `dial`,
-// `write`, `read` and `shutdown` on top of std/net).
+// protection and a client (a pure state machine, plus blocking `dial`,
+// `write`, `read` and `shutdown` on top of `std/net`).
 //
 // For now the client offers TLS_CHACHA20_POLY1305_SHA256, X25519 and
 // Ed25519 signatures, and trusts a server only if it proves possession of a
@@ -8,9 +8,9 @@
 // and resumption come later; there is no mode that skips authentication.
 //
 // Only what ADR 0006 allows is here: TLS 1.3, AEAD record protection and
-// HKDF with SHA-256 or SHA-384. The cryptography comes from std/crypto
-// (verified HACL* code); this package only arranges it, and its contracts
-// (lengths, the nonce construction, record size limits) are proved.
+// HKDF with SHA-256 or SHA-384. The cryptography comes from `std/crypto`
+// (verified HACL* code); this package implements the protocol layer, and its
+// contracts (lengths, the nonce construction, record size limits) are proved.
 
 import "std/crypto"
 import "std/encoding"
