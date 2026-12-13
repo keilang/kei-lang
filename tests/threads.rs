@@ -28,7 +28,7 @@ fn setup() -> PathBuf {
     let body: String = c.lines().filter(|l| !l.starts_with("int main(")).map(|l| format!("{l}\n")).collect();
     std::fs::write(dir.join("base.c"), body).unwrap();
     std::fs::copy(root.join("runtime/threads.c"), dir.join("threads.c")).unwrap();
-    for f in ["pool.c", "nested.c"] {
+    for f in ["pool.c", "nested.c", "chan.c"] {
         std::fs::copy(root.join("tests/threads").join(f), dir.join(f)).unwrap();
     }
     dir
@@ -64,18 +64,16 @@ fn task_pool_runs_cancels_and_nests_without_races() {
     assert!(out.ends_with("ok\n"), "{out}");
     let out = build_and_run(&dir, "nested.c", &[]);
     assert_eq!(out, "196418\n");
+    let out = build_and_run(&dir, "chan.c", &[]);
+    assert_eq!(out, "fifo ok\npipeline 6000 6000\nearly stop ok\n");
     // with allocation tracking every buffer a task made is freed
-    let exe = dir.join("pool_track");
-    let ok = Command::new(cc())
-        .args(["-O2", "-w", "-DKEI_TRACK_ALLOC", "-o"])
-        .arg(&exe)
-        .arg(dir.join("pool.c"))
-        .arg("-lpthread")
-        .status()
-        .unwrap();
-    assert!(ok.success());
-    let out = Command::new(&exe).output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stderr).contains("kei-alloc: live=0"), "{}", String::from_utf8_lossy(&out.stderr));
+    for src in ["pool.c", "chan.c"] {
+        let exe = dir.join(format!("{}_track", src.trim_end_matches(".c")));
+        let ok = Command::new(cc()).args(["-O2", "-w", "-DKEI_TRACK_ALLOC", "-o"]).arg(&exe).arg(dir.join(src)).arg("-lpthread").status().unwrap();
+        assert!(ok.success());
+        let out = Command::new(&exe).output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stderr).contains("kei-alloc: live=0"), "{src}: {}", String::from_utf8_lossy(&out.stderr));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

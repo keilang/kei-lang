@@ -11,6 +11,7 @@ typedef struct kei_task {
     kei_scope *scope;
     struct kei_task *next;
     int state; /* 0 queued, 1 running, 2 done, 3 skipped (cancelled) */
+    int own; /* runs on a thread of its own (it may block on a channel) */
 } kei_task;
 /* Make every buffer reachable from `a` (one reference, consumed) owned by
    the result alone, copying the shared ones, so that the value can move to
@@ -127,3 +128,109 @@ static void kei_scope_cancel(kei_scope *s) {
     pthread_mutex_unlock(&kei_tq_mu);
 }
 #endif
+
+/* ---- channels (roadmap C2): a bounded FIFO between the tasks of a scope.
+   Only tasks send. A channel counts the tasks holding its send end and its
+   receivers (the tasks holding its receive end, and the scope body until
+   the body ends): `recv` on an empty channel with no sender left returns 0
+   (None), and `send` with no receiver left returns 0 (false), so neither
+   side can wait for ever on a partner that is gone. Values are moved in and
+   out (the caller unshares them first), so RC stays non-atomic.
+   A task that holds a channel end may block, so it runs on a thread of its
+   own rather than in the pool (a blocked pool worker could starve the task
+   it waits for); this uses pthreads on every platform, Windows included. */
+#include <pthread.h>
+typedef struct kei_chan {
+    int64_t cap, head, len, esz;
+    unsigned char *buf;
+    int senders, receivers, body;
+    void (*drop)(void *);
+    pthread_mutex_t mu;
+    pthread_cond_t can_recv, can_send;
+} kei_chan;
+static void kei_chan_init(kei_chan *c, int64_t cap, int64_t esz, void (*drop)(void *)) {
+    c->cap = cap;
+    c->head = c->len = 0;
+    c->esz = esz;
+    c->buf = (unsigned char *)malloc((size_t)(cap * esz));
+    if (!c->buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    c->senders = 0;
+    c->receivers = 1; /* the scope body */
+    c->body = 1;
+    c->drop = drop;
+    pthread_mutex_init(&c->mu, 0);
+    pthread_cond_init(&c->can_recv, 0);
+    pthread_cond_init(&c->can_send, 0);
+}
+static void kei_chan_add(kei_chan *c, int sender) {
+    pthread_mutex_lock(&c->mu);
+    if (sender) c->senders++; else c->receivers++;
+    pthread_mutex_unlock(&c->mu);
+}
+static void kei_chan_leave(kei_chan *c, int sender) {
+    pthread_mutex_lock(&c->mu);
+    if (sender) { if (--c->senders == 0) pthread_cond_broadcast(&c->can_recv); }
+    else if (--c->receivers == 0) pthread_cond_broadcast(&c->can_send);
+    pthread_mutex_unlock(&c->mu);
+}
+/* The scope body is done receiving (it ends, or returns from inside). */
+static void kei_chan_body_done(kei_chan *c) {
+    pthread_mutex_lock(&c->mu);
+    if (c->body) { c->body = 0; if (--c->receivers == 0) pthread_cond_broadcast(&c->can_send); }
+    pthread_mutex_unlock(&c->mu);
+}
+/* Moves the value at v into the channel, waiting while it is full; 0 (the
+   value not taken: the caller releases it) when no receiver is left. */
+static bool kei_chan_send(kei_chan *c, const void *v) {
+    pthread_mutex_lock(&c->mu);
+    while (c->len == c->cap && c->receivers > 0) pthread_cond_wait(&c->can_send, &c->mu);
+    if (c->receivers == 0) { pthread_mutex_unlock(&c->mu); return false; }
+    memcpy(c->buf + ((c->head + c->len) % c->cap) * c->esz, v, (size_t)c->esz);
+    c->len++;
+    pthread_cond_signal(&c->can_recv);
+    pthread_mutex_unlock(&c->mu);
+    return true;
+}
+/* Moves the oldest value into out, waiting while the channel is empty and a
+   sender is left; 0 when it is empty and every sender has finished. */
+static bool kei_chan_recv(kei_chan *c, void *out) {
+    pthread_mutex_lock(&c->mu);
+    while (c->len == 0 && c->senders > 0) pthread_cond_wait(&c->can_recv, &c->mu);
+    if (c->len == 0) { pthread_mutex_unlock(&c->mu); return false; }
+    memcpy(out, c->buf + c->head * c->esz, (size_t)c->esz);
+    c->head = (c->head + 1) % c->cap;
+    c->len--;
+    pthread_cond_signal(&c->can_send);
+    pthread_mutex_unlock(&c->mu);
+    return true;
+}
+/* After every task of the scope has finished: release what is left. */
+static void kei_chan_free(kei_chan *c) {
+    if (c->drop) for (int64_t i = 0; i < c->len; i++) c->drop(c->buf + ((c->head + i) % c->cap) * c->esz);
+    free(c->buf);
+    pthread_mutex_destroy(&c->mu);
+    pthread_cond_destroy(&c->can_recv);
+    pthread_cond_destroy(&c->can_send);
+}
+/* Tasks with a channel end: one thread each, joined by kei_task_wait. */
+typedef struct kei_own { kei_task *t; pthread_t th; } kei_own;
+static void *kei_own_main(void *arg) {
+    kei_task *t = (kei_task *)arg;
+    t->run(t);
+    return 0;
+}
+static void kei_task_spawn_own(kei_task *t, pthread_t *th) {
+    kei_threads_start();
+    t->own = 1;
+    t->state = 1;
+    t->next = 0;
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, (size_t)64 << 20);
+    if (pthread_create(th, &at, kei_own_main, t) != 0) { fputs("kei: cannot start a thread\n", stderr); exit(104); }
+    pthread_attr_destroy(&at);
+}
+static int kei_task_join_own(kei_task *t, pthread_t *th) {
+    if (t->state == 1) { pthread_join(*th, 0); t->state = 2; }
+    return 1;
+}
