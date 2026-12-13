@@ -266,6 +266,7 @@ fn main(io: Io) {
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。
 - **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
 - **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
+- **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。
 - **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
@@ -291,7 +292,7 @@ Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定�
 
 - 制約付きジェネリクス（`==` などが使える型パラメータ）、任意のキー型の Map、直接の入れ子配列（`[[T]]`）は未対応です（Map のキーは現在のところ `Str` か `Int`）
 - 並行処理・エフェクト行・`protocol` はロードマップ上の機能です
-- 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）
+- 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\* もここに加わります
 
 詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限v01) を参照してください。
 
@@ -345,7 +346,7 @@ src/
   codegen.rs                    C 生成と PBT ハーネス
   diag.rs                       診断とエラーコード
   main.rs                       CLI
-std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/json・std/encoding・std/http は証明済み、std/os・std/net は信頼基盤の extern を含む）
+std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/json・std/encoding・std/http は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 ```
 

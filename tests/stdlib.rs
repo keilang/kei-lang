@@ -98,3 +98,22 @@ fn json_test_suite() {
         }
     }
 }
+
+/// std/crypto: every function is proved (through a program that imports it),
+/// and the HACL* primitives plus the Kei HMAC/HKDF match the FIPS/RFC
+/// known-answer vectors and the round-trip properties.
+#[test]
+fn crypto_vectors_and_properties_hold() {
+    let (code, out, err) = kei(&["verify", "tests/crypto/proved", "--strict", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = json(&out);
+    let fns: Vec<_> =
+        v["functions"].as_array().unwrap().iter().filter(|f| f["name"].as_str().unwrap().starts_with("std/crypto.")).collect();
+    assert!(fns.len() >= 19, "{out}");
+    for f in fns {
+        assert_eq!(f["status"], "proved", "{f}");
+    }
+    let (code, out, err) = kei(&["test", "tests/crypto/props.kei", "-n", "100"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+}
