@@ -356,7 +356,7 @@ graph LR
 **X2 反例 → 回帰テスト**
 - 内容: SMT の反例を具体的な入力として実行し、実際に契約違反が起きることを確認してから「バグ」と報告する。確認できた反例は縮小して `tests/regressions/` に自動保存し、以後 `kei test` で必ず再実行。実行で再現しないもの（ループ不変条件の弱さ等による偽反例）は「証明できないだけ」と区別して報告。
 - 完了条件: `examples/bugs.kei` の全バグで反例が実行確認付きで出る。偽反例の例（不変条件不足）では区別された診断が出る。
-- 実装: `kei verify` は `K0301` の出た関数を実行時検査付きで動かし（反例の入口の引数 `inputs` を単独で実行してから PBT）、診断の `replay` を `reproduced`（`by: counterexample` / `testing`）・`not_reproduced`・`not_run` にする。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に追記し、`kei test` が最初に実行する。既定で書き込まないのは、検証のたびにリポジトリを変えないため（[ADR 0024](adr/0024-replay-counterexamples.md)、`tests/replay.rs`）。
+- 実装: `kei verify` は `K0301` の出た関数を実行時検査付きで動かし（反例の入口での引数 `inputs` を単独で実行してから PBT を行う）、診断の `replay` に `reproduced`（`by: counterexample` / `testing`）・`not_reproduced`・`not_run` を記録する。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に追記し、`kei test` が最初に実行する。既定で書き込まないのは、検証のたびにリポジトリを変えないため（[ADR 0024](adr/0024-replay-counterexamples.md)、`tests/replay.rs`）。
 
 **X3 `kei spec` と skills**
 - 内容: 言語仕様全文を LLM のコンテキストに載る形で出力。よくある証明パターン（ループ不変条件、オーバーフロー回避等）を短い例集として同梱。
