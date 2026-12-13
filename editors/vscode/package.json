@@ -1,0 +1,47 @@
+{
+  "name": "kei",
+  "displayName": "Kei",
+  "description": "Kei language support: diagnostics with counterexamples on save, contracts and proof status on hover, go to definition, quick fixes",
+  "version": "0.1.0",
+  "publisher": "kei-lang",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kunihiko-t/kei-lang"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Programming Languages", "Linters"],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "kei",
+        "aliases": ["Kei", "kei"],
+        "extensions": [".kei"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kei",
+        "scopeName": "source.kei",
+        "path": "./syntaxes/kei.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Kei",
+      "properties": {
+        "kei.path": {
+          "type": "string",
+          "default": "kei",
+          "description": "The kei executable that runs `kei lsp`."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

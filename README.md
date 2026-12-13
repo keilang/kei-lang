@@ -141,6 +141,10 @@ kei explain K0301                  # エラーコードの説明
 claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトのディレクトリで実行
 ```
 
+## エディタ（LSP）
+
+`kei lsp` は標準入出力で動く言語サーバーです。ファイルを開いたときと保存したときにパッケージを検証し、コマンドラインと同じ診断（反例と、その実行で失敗を再現したかどうかを含む）を表示します。関数にホバーすると契約と証明の状態が、定義へ移動で関数・型・ローカル変数の宣言が分かり、`kei fix` の修正案はクイックフィックスとして選べます。証明はキャッシュされるので、`compiler/check` のような大きなパッケージでも、保存から診断までは 1 秒かかりません。VS Code 拡張は [editors/vscode](editors/vscode) にあります（[ADR 0035](docs/adr/0035-language-server.md)）。
+
 ## パッケージと import
 
 ```kei
@@ -359,7 +363,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [ ] **C2**（進行中）チャネル（`Chan`・`Send`・`Recv`、自動で閉じる、デッドロックの検出）は実装済み。残りは `select` とタイムアウト
 - [x] **V4** 細分化ケイパビリティ（`Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console`）、`kei cert` の関数ごとのケイパビリティ一覧
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
-- [x] **D1・D2** `kei fmt`、ソース行付きの診断と `kei fix`
+- [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
 - [ ] **M3** 構造化並行の残り（`select`、タスク内の I/O）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
