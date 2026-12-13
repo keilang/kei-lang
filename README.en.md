@@ -336,6 +336,7 @@ KEI_DUMP_SMT=1 kei verify examples/verified.kei   # show the generated SMT scrip
 KEI_TRACE=1 kei verify compiler/gen               # show proof time per function and verification cache hits
 KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratch without the verification cache
 kei verify std/strmap --stability 5 --timeout 3000 # prove 5 times with different seeds and fact orders; report unstable functions
+kei verify examples/bugs.kei --save-regressions    # run each counterexample; save the inputs that really fail as regression tests
 kei verify examples/search.kei --spec-check        # report contradictory requires, trivial ensures and mutants that still verify
 ```
 

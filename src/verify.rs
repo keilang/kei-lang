@@ -3407,8 +3407,12 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                 .map_err(|e| Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"))?;
             if res == "sat" {
                 let shown: &[(String, String, TypeRef)] = if vc.vars.is_empty() { &params } else { &vc.vars };
-                if !shown.is_empty() {
-                    let terms: Vec<&str> = shown.iter().map(|p| p.1.as_str()).collect();
+                if !shown.is_empty() || !params.is_empty() {
+                    // the entry values of the arguments follow, for replaying the counterexample
+                    let mut terms: Vec<&str> = shown.iter().map(|p| p.1.as_str()).collect();
+                    if !vc.vars.is_empty() {
+                        terms.extend(params.iter().map(|p| p.1.as_str()));
+                    }
                     let gv = format!("(get-value ({}))\n", terms.join(" "));
                     let vals = match w.send_and_read_until(&gv, "@@FB_VAL") {
                         Ok(o) => o,
@@ -3463,7 +3467,18 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                     .map(|(j, (user, _, ty))| (user.clone(), values.get(j).map(|v| render(ctx.prog, v, ty)).unwrap_or_else(|| "?".into())))
                     .collect();
                 let mut d = Diag::error("K0301", vc.span, format!("in `{}`: cannot prove {}", f.name, vc.kind));
-                d.counterexample = Some(cex);
+                d.counterexample = Some(cex.clone());
+                d.inputs = Some(if vc.vars.is_empty() {
+                    cex
+                } else {
+                    params
+                        .iter()
+                        .enumerate()
+                        .map(|(j, (user, _, ty))| {
+                            (user.clone(), values.get(shown.len() + j).map(|v| render(ctx.prog, v, ty)).unwrap_or_else(|| "?".into()))
+                        })
+                        .collect()
+                });
                 d.hint = Some(hint_for(&vc.kind));
                 d.severity = severity;
                 diags.push(d);
