@@ -33,12 +33,16 @@ fn midpoint(lo: Int, hi: Int) -> Int
 }
 ```
 
-Write the classic `(lo + hi) / 2` and **the build fails**:
+Write the classic `(lo + hi) / 2` and **the build fails**. Counterexamples are run to check them, and only inputs that really fail are marked as confirmed:
 
 ```console
 $ kei verify examples/bugs.kei
 examples/bugs.kei:16:16: error[K0301]: in `midpoint`: cannot prove integer overflow
+     |
+  16 |     return (lo + hi) / 2 // overflows for large lo, hi
+     |                ^
   counterexample: lo = 1, hi = 9223372036854775807
+  confirmed by running it: `midpoint(lo = 1, hi = 9223372036854775807)` fails at line 16: integer overflow
   hint: add a `requires` bounding the inputs, or restructure the arithmetic (e.g. `lo + (hi - lo) / 2`)
 ```
 
@@ -55,7 +59,7 @@ When everything is proved, you get a small static binary with runtime checks era
 
 ```console
 $ kei build examples/verified.kei
-built verified (25824 bytes, fully verified: runtime checks erased)
+built verified (5936 bytes, fully verified: runtime checks erased)
 $ kei build examples/verified.kei --target aarch64-macos
 ```
 
@@ -65,12 +69,13 @@ $ kei build examples/verified.kei --target aarch64-macos
 |---|---|
 | 🔒 **Proof by default** | Overflow, division by zero and bounds checks become proof obligations automatically, alongside refinement types, pre/postconditions, loop invariants and termination of loops and recursion |
 | 🧪 **Two pillars: proofs and tests** | Proofs check the meaning of the source; property-based tests check the compiled binary. Inputs are boundary values, SMT-solved values and random values, shrunk to a minimal counterexample |
-| 📜 **Verification certificate** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` / `unverified` per function as JSON, so reviewers know exactly where to look |
-| 🤖 **AI-first diagnostics** | Stable error codes, counterexamples (arguments and locals), and fix hints, all available as `--json` for agent repair loops |
+| 📜 **Certificates and review** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` / `unverified` per function as JSON. `kei review` splits a PR's changes into what a human must read and what the machine has guaranteed |
+| 🔍 **Checking the spec itself** | A proof means little if the spec is weak. `--spec-check` reports contradictory preconditions, trivial postconditions and mutants that still verify, and `--stability` finds proofs that depend on the solver's seed |
+| 🤖 **AI-first diagnostics** | Stable error codes, the offending source line, counterexamples (arguments and locals) and the result of running them, and fix hints, all available as `--json`. Habits from other languages and misspellings come with machine-readable fixes that `kei fix` applies. Agents can call everything through `kei mcp` |
 | 🔌 **Capabilities** | Only functions that receive `Io` can perform I/O; side effects are visible in signatures |
-| 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), `match`, refinement types. Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
+| 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), recursive types, `match`, refinement types, generics, `Option`/`Result` with `?`, and fixed-width integers. Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
 | 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors |
-| 🌐 **Web server** | `std/net` and `std/http` give you a server with a proved HTTP/1.1 parser, limits and timeouts, and prefork workers |
+| 🌐 **Web and TLS** | `std/net` and `std/http` give you a server with a proved HTTP/1.1 parser, limits and timeouts, and prefork workers. TLS 1.3 (client and server, certificate chain validation, post-quantum hybrid key exchange) is also written in Kei and proved, so HTTPS works |
 | 📦 **Single binary** | No GC, no VM. Cross-compiles to Linux / macOS / Windows / arm64 via `zig cc` |
 
 ## How it works
@@ -107,13 +112,14 @@ kei build  examples/verified.kei   # static binary, only if everything is proved
 kei cert   examples/tested.kei     # verification certificate (JSON)
 kei fmt                            # format source in the one style (--check only reports)
 kei review --markdown              # show what a human needs to review against main
+kei fix                            # apply the fixes suggested by diagnostics (--dry-run only lists them)
 kei explain K0301                  # explain an error code
 ```
 
 | Command | What it does |
 |---|---|
 | `kei check` | parse and type-check |
-| `kei verify` | prove with SMT; counterexamples and hints on failure |
+| `kei verify` | prove with SMT; on failure, show counterexamples and hints, and run each counterexample to check that it really fails. `--save-regressions` keeps confirmed inputs as regression tests, `--spec-check` checks the quality of the spec, and `--stability N` measures how stable the proofs are |
 | `kei test` | property-based tests (`-n` cases, `--seed` to reproduce) |
 | `kei build` | refuses unproved code; targets a CPU level that runs on other machines by default (`--cpu native` tunes for the build machine); `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
@@ -226,12 +232,23 @@ fn main(io: Io) {
 }
 ```
 
-More examples are in [`examples/`](examples) (`search.kei` binary search, `ledger.kei` structs and enums, `bank.kei` nested updates, `recursion.kei` recursion and termination, `modules/` package layout).
+More examples are in [`examples/`](examples) (`search.kei` binary search, `ledger.kei` structs and enums, `bank.kei` nested updates, `recursion.kei` recursion and termination, `strings.kei` strings, `wc/` files and arguments, `modules/` package layout, `todo/` and `webserver/` web servers).
 See the [language reference](docs/03-language.md) (Japanese) for details.
+
+## Standard library
+
+The standard library ([`std/`](std)) is written in Kei too, and every function is proved except the OS calls in `std/os` and `std/net` and the bundled verified cryptographic code. `Option`, `Result` and the fixed-width integers need no import.
+
+- **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
+- **Fixed-width integers**: `Byte`, `U16`, `U32` and `I32` are `Int` values with a range, usable without an import. Nothing wraps or truncates silently: storing a value in a narrower type is a proof obligation. Wrapping is spelled out (`wrap_u32(x)`, `wrapping_add(a, b)`), and bit operations are functions such as `bit_xor`, `shl` and `rotr`, so operator precedence cannot be misread. A SHA-256 implementation written with `U32` is fully proved.
+- **Maps and sets**: `Map<V>` and `Set` in `std/strmap` (string keys) and `std/intmap` (integer keys). They keep insertion order, and `get` returns an `Option<V>`. The internal invariants (distinct keys, correct probing) and the contracts of `put`, `get` and `remove` are proved. On the word-frequency benchmark they run faster than Go's `map`.
+- **JSON**: `parse` in `std/json` rejects invalid UTF-8, duplicate keys and excessive nesting with the offending offset, and `encode` output always parses back to the same value. Numbers keep their text, so nothing is rounded.
+- **Cryptography**: `std/crypto` provides SHA-2, HMAC, HKDF, ChaCha20-Poly1305, X25519, Ed25519 and OS randomness. The primitives use bundled, formally verified HACL\* code; HMAC and HKDF are written in Kei and proved. A key or nonce of the wrong length is a proof failure, and a tampered ciphertext returns `None`, so unauthenticated plaintext is never handed out. Old algorithms such as MD5, SHA-1 and CBC are deliberately left out. For verifying certificates, it also provides ECDSA P-256, RSA-PSS and RSA PKCS#1 v1.5 signature verification (RSA keys under 2048 bits are rejected; PKCS#1 v1.5 padding is rebuilt in Kei and compared whole). These are for certificate chains only and are never used for TLS handshake signatures ([ADR 0019](docs/adr/0019-certificate-chain-signatures.md), Japanese). It also provides RSA-PSS signing (`rsa_pss_sign`) for TLS server handshakes. For post-quantum cryptography, it provides ML-KEM-768 (FIPS 203: `mlkem768_keygen`, `mlkem768_encaps`, `mlkem768_decaps`) and SHA3-256, using bundled, formally verified libcrux code compiled only into programs that use it ([ADR 0026](docs/adr/0026-hybrid-key-exchange.md), Japanese).
+- **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders and validators reject non-canonical input and report the offset of the first invalid byte.
 
 ## Web server
 
-`std/net` (non-blocking TCP, epoll/kqueue, worker processes) and `std/http` (HTTP/1.1) let you write a robust web server. The request parser and the server's state machine are written in Kei and every function is proved (all of std/http and std/net verify in about 1.4 seconds). Your application is a pure function from request to response, so you can prove and property-test it like any other code.
+`std/net` (non-blocking TCP, epoll/kqueue, worker processes) and `std/http` (HTTP/1.1) let you write a robust web server. The request parser and the server's state machine are written in Kei and every function is proved (all of std/http verifies in about 1.5 seconds). Your application is a pure function from request to response, so you can prove and property-test it like any other code.
 
 ```kei
 import "std/http"
@@ -262,13 +279,7 @@ fn main(io: Io) {
 - **Robustness**: limits on head and body size, header count and open connections; header-read, idle and write timeouts; keep-alive, chunked bodies, `Expect: 100-continue` and `HEAD`. Inputs that enable request smuggling, such as conflicting Content-Length and Transfer-Encoding, are rejected with 400.
 - **Proved properties**: the parser terminates on every input; an accepted method is a token, headers contain only RFC 9110 characters, and the body is within the limit. Serialization never emits an invalid header (no CR/LF injection).
 - **APIs that prevent accidents**: static files are served only through a `SafePath` (a refinement type for normalized paths), so directory traversal via `/../` or `%2e%2e` cannot be written. `query_get` returns `Found`, `Missing` or `Malformed`, and `route_match` (such as `/users/:id`) returns an `Option`, so exhaustive `match` prevents missing, malformed or unmatched input from slipping through.
-- **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are parsed with the same proved parser as the server, enforcing size limits and an overall timeout; calls return a `Result`, with `Err(reason)` on failure (plain `http://` only; blocks the calling process).
-- **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
-- **Fixed-width integers**: `Byte`, `U16`, `U32` and `I32` are `Int` values with a range, usable without an import. Nothing wraps or truncates silently: storing a value in a narrower type is a proof obligation. Wrapping is spelled out (`wrap_u32(x)`, `wrapping_add(a, b)`), and bit operations are functions such as `bit_xor`, `shl` and `rotr`, so operator precedence cannot be misread. A SHA-256 implementation written with `U32` is fully proved.
-- **Maps and sets**: `Map<V>` and `Set` in `std/strmap` (string keys) and `std/intmap` (integer keys). They keep insertion order, and `get` returns an `Option<V>`. The internal invariants (distinct keys, correct probing) and the contracts of `put`, `get` and `remove` are proved. On the word-frequency benchmark they run faster than Go's `map`.
-- **JSON**: `parse` in `std/json` rejects invalid UTF-8, duplicate keys and excessive nesting with the offending offset, and `encode` output always parses back to the same value. Numbers keep their text, so nothing is rounded.
-- **Cryptography**: `std/crypto` provides SHA-2, HMAC, HKDF, ChaCha20-Poly1305, X25519, Ed25519 and OS randomness. The primitives use bundled, formally verified HACL\* code; HMAC and HKDF are written in Kei and proved. A key or nonce of the wrong length is a proof failure, and a tampered ciphertext returns `None`, so unauthenticated plaintext is never handed out. Old algorithms such as MD5, SHA-1 and CBC are deliberately left out. For verifying certificates, it also provides ECDSA P-256, RSA-PSS and RSA PKCS#1 v1.5 signature verification (RSA keys under 2048 bits are rejected; PKCS#1 v1.5 padding is rebuilt in Kei and compared whole). These are for certificate chains only and are never used for TLS handshake signatures ([ADR 0019](docs/adr/0019-certificate-chain-signatures.md), Japanese). It also provides RSA-PSS signing (`rsa_pss_sign`) for TLS server handshakes. For post-quantum cryptography, it provides ML-KEM-768 (FIPS 203: `mlkem768_keygen`, `mlkem768_encaps`, `mlkem768_decaps`) and SHA3-256, using bundled, formally verified libcrux code compiled only into programs that use it ([ADR 0026](docs/adr/0026-hybrid-key-exchange.md), Japanese).
-- **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders and validators reject non-canonical input and report the offset of the first invalid byte.
+- **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are parsed with the same proved parser as the server, enforcing size limits and an overall timeout; calls return a `Result`, with `Err(reason)` on failure. `https://` is supported too, validating the server's certificate against the operating system's root store by default (calls block the calling process).
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
 
@@ -277,7 +288,16 @@ There are two examples:
 - [`examples/todo`](examples/todo): a JSON API (create, list, read, update, delete) with a small web page that uses it. It shows routing on `/api/todos/:id`, strict JSON input that reports unknown fields and wrong types with status 400, JSON output built with `json.encode`, static files and an access log. The API is a separate package without I/O, so every function is proved, and property tests check it further (every input gets a 2xx or 4xx with a valid JSON body, a created item can be read back, and so on). Run `kei build examples/todo -o todo && ./todo 8080` and open http://localhost:8080/.
 - [`examples/webserver`](examples/webserver/main.kei): a minimal server with routing, a query parameter and static files.
 
-See [docs/05-net.md](docs/05-net.md) (Japanese) for the design. The HTTP client (`http.get`, `http.fetch`) also supports `https://`, validating the server's certificate against the operating system's root store by default. TLS 1.3 is being written in Kei and proved; the key schedule, record protection and both the client and server handshakes are in `std/tls`. `tls.dial(io, host, port, roots, timeout_ms)` connects only after validating the server's certificate chain (host name, validity and CA constraints) with `std/x509` ([ADR 0023](docs/adr/0023-x509-validation.md), Japanese), and accepts only Ed25519 and RSA-PSS (3072 bits or more) handshake signatures ([ADR 0019](docs/adr/0019-certificate-chain-signatures.md), Japanese). `tls.system_roots(io)` loads the operating system's root store. `tls.dial_pinned` trusts a pinned Ed25519 public key instead; there is no mode that skips verification ([ADR 0021](docs/adr/0021-tls-protocol-in-kei.md), Japanese). On the server side, `tls.identity(cert_pem, key_pem)` loads a certificate chain and private key, and `tls.accept(io, tcp, identity, timeout_ms)` runs the handshake, signing with Ed25519 or RSA-PSS (3072 bits or more) only ([ADR 0025](docs/adr/0025-tls-server.md), Japanese). The `std/http` server serves HTTPS on the same event loop when configured with `http.with_tls(cfg, identity)` (`examples/webserver` switches to HTTPS when passed certificate and key files). Structured concurrency is planned. Interoperability with Go's `crypto/tls` and OpenSSL is tested on both the client and server sides. TLS is restricted to TLS 1.3 with AEAD cipher suites ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese), and the key exchange uses the post-quantum hybrid X25519MLKEM768 whenever the peer supports it, falling back to X25519 otherwise ([ADR 0026](docs/adr/0026-hybrid-key-exchange.md), Japanese). `tls.key_exchange(session)` reports which one was used.
+See [docs/05-net.md](docs/05-net.md) (Japanese) for the design. Structured concurrency is planned.
+
+### TLS and HTTPS
+
+TLS 1.3 is being written in Kei and proved; the key schedule, record protection and both the client and server handshakes are in `std/tls`. The cryptographic primitives come from `std/crypto` (bundled verified C).
+
+- **Client**: `tls.dial(io, host, port, roots, timeout_ms)` connects only after validating the server's certificate chain (host name, validity and CA constraints) with `std/x509` ([ADR 0023](docs/adr/0023-x509-validation.md), Japanese), and accepts only Ed25519 and RSA-PSS (3072 bits or more) handshake signatures ([ADR 0019](docs/adr/0019-certificate-chain-signatures.md), Japanese). `tls.system_roots(io)` loads the operating system's root store. `tls.dial_pinned` trusts a pinned Ed25519 public key instead; there is no mode that skips verification ([ADR 0021](docs/adr/0021-tls-protocol-in-kei.md), Japanese). The HTTP client (`http.get`, `http.fetch`) uses this for `https://`.
+- **Server**: `tls.identity(cert_pem, key_pem)` loads a certificate chain and private key, and `tls.accept(io, tcp, identity, timeout_ms)` runs the handshake, signing with Ed25519 or RSA-PSS (3072 bits or more) only ([ADR 0025](docs/adr/0025-tls-server.md), Japanese). The `std/http` server serves HTTPS on the same event loop when configured with `http.with_tls(cfg, identity)` (`examples/webserver` switches to HTTPS when passed certificate and key files).
+- **Algorithms**: TLS is restricted to TLS 1.3 with AEAD cipher suites ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese). The key exchange uses the post-quantum hybrid X25519MLKEM768 whenever the peer supports it, falling back to X25519 otherwise ([ADR 0026](docs/adr/0026-hybrid-key-exchange.md), Japanese). `tls.key_exchange(session)` reports which one was used.
+- **Interoperability**: tested with Go's `crypto/tls` and OpenSSL on both the client and server sides.
 
 ## Self-hosting
 
@@ -298,7 +318,7 @@ Kei 0.1 is a **research prototype**, not ready for production.
 
 - No constrained generics (type parameters that support `==` and the like), maps with arbitrary key types (keys are `Str` or `Int` for now) or directly nested arrays (`[[T]]`) yet.
 - Concurrency, effect rows and `protocol` are on the roadmap.
-- The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`). For programs that use `std/crypto`, the bundled HACL\* code is also included.
+- The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`). For programs that use `std/crypto`, the bundled HACL\* code (and libcrux, when ML-KEM or SHA-3 is used) is also included.
 
 See [known limitations in the language reference](docs/03-language.md#既知の制限v01) (Japanese) for details.
 
@@ -325,6 +345,9 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L3** recursive types (`enum Tree { Leaf, Node(Tree, Int, Tree) }`) and recursive `spec fn`s, with termination proved by value size
 - [x] **L4** hash maps and sets (`std/strmap`, `std/intmap`, proved down to the index invariants), structural `==` in specifications, `if` expressions, `[]` typed by its context
 - [x] **L5** fixed-width integers (`Byte`, `U16`, `U32`, `I32`) with explicit wrapping and bit operations (SHA-256 proved)
+- [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, replaying counterexamples and regression tests, `kei review`
+- [x] **D1, D2** `kei fmt`, diagnostics with source lines and `kei fix`
+- [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
@@ -350,8 +373,13 @@ src/
   names.rs                      qualified names and C identifiers
   typeck.rs                     type checking and capability rules (stage0, frozen)
   verify.rs                     verification conditions, Z3, seeds for PBT
+  vcache.rs                     per-function verification cache
+  specq.rs                      spec quality checks (--spec-check)
   codegen.rs                    C generation and the PBT harness
-  diag.rs                       diagnostics and error codes
+  diag.rs  fixes.rs             diagnostics and error codes, suggested fixes and kei fix
+  fmt.rs                        kei fmt file discovery and reporting (the formatter itself is compiler/fmt)
+  pretty.rs  review.rs          contracts printed in Kei syntax, kei review
+  mcp.rs                        kei mcp (MCP server)
   main.rs                       CLI
 std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/json, std/encoding, std/http, std/tls and std/x509 are proved; std/os, std/net and std/crypto include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
