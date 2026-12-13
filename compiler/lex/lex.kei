@@ -306,7 +306,7 @@ pub fn symbol_len(s: Str, i: Int) -> Int
     return 0
 }
 
-// The value of an escape character in a character literal, or -1.
+// The value of an escape character in a character or string literal, or -1.
 fn char_escape(e: Int) -> Int
     ensures -1 <= result && result <= 127
 {
@@ -318,18 +318,6 @@ fn char_escape(e: Int) -> Int
     if e == '\'' { return 39 }
     if e == '"' { return 34 }
     return -1
-}
-
-// The byte an escape in a string literal stands for.
-fn str_escape(e: Int) -> Int
-    requires 0 <= e && e <= 255
-    ensures 0 <= result && result <= 255
-{
-    if e == 'n' { return 10 }
-    if e == 't' { return 9 }
-    if e == 'r' { return 13 }
-    if e == '0' { return 0 }
-    return e
 }
 
 // The UTF-8 encoded character starting at byte i (for messages).
@@ -481,8 +469,13 @@ pub fn lex(s: Str) -> LexResult
                     closed = true
                     p = adv(s, p)
                 } else if ch == '\\' && p.i + 1 < len(s) {
+                    let v = char_escape(s[p.i + 1])
+                    if v < 0 {
+                        return LexError("K0101", p.line, p.col, "unknown escape `\\" + utf8_char(s, p.i + 1)
+                            + "` in string literal (the escapes are \\n \\t \\r \\0 \\\\ \\' \\\")")
+                    }
                     p = adv(s, p)
-                    text = text + from_byte(str_escape(s[p.i]))
+                    text = text + from_byte(v)
                     p = adv(s, p)
                 } else {
                     text = text + from_byte(ch)

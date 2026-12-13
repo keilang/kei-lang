@@ -106,6 +106,7 @@
 - 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
 
 ### 修正
+- 文字列リテラルの未知のエスケープ（`"\x00"`・`"\e"` など）が黙ってバックスラッシュを落とした文字列になっていた（`"\x00"` は `"x00"`）。文字リテラルと同じく K0101 にし、使えるエスケープを示す。`\x00`・`\u0000`・`\u{0}` には `\0` に直す修正案を付ける
 - 実行時検査付きのビルド（PBT ハーネスと `--no-verify`）で、契約の量化子ループが正しいプログラムを「array index out of bounds」で止めることがあった。zig cc 同梱の LLVM の誤最適化（IndVarSimplify）を避けるため、契約の中の配列読みをインライン展開しない `kei_at_spec` に分けた
 - 検証中に Z3 が異常終了すると（CI のランナーでまれに起きる）、これまでは「broken pipe」や「z3 exited unexpectedly」とだけ表示され、その関数が未証明として扱われていた。新しい Z3 プロセスで 1 回だけ証明し直すようにし、再試行でも異常終了した場合は Z3 の終了状態と標準エラーの先頭を添えて `K0303` を報告する
 - 配列経由の再帰型（`enum Json { Arr([Json]) }` など）で、配列リテラルや `match` で取り出した配列を関数に渡すと、検証器が型の条件を示せずに失敗していた
