@@ -53,6 +53,8 @@ pub struct Cg {
     temps: Frame,
     owned: [Frame],
     no_hoist: Int,
+    // compiling a precondition: arithmetic that overflows int64_t makes it false
+    in_pre: Bool,
     // the unit whose nodes are being emitted
     cur: Int,
     // array variables hoisted to unique (rc == 1) for an enclosing while loop
@@ -836,6 +838,17 @@ fn owned(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     return r
 }
 
+// Arithmetic in a precondition: an overflow sets `kei_spec_ovf`.
+fn pre_binop_c(op: Str, a: Str, b: Str) -> Str {
+    var f = "kei_sp_mul("
+    if op == "+" {
+        f = "kei_sp_add("
+    } else if op == "-" {
+        f = "kei_sp_sub("
+    }
+    return f + a + ", " + b + ")"
+}
+
 fn binop_c(op: Str, a: Str, b: Str, checked: Bool, ln: Int) -> Str {
     let l = to_str(ln)
     if checked {
@@ -926,6 +939,9 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         var t = "Bool"
         if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
             t = "Int"
+        }
+        if inspec && g.in_pre && (op == "+" || op == "-" || op == "*") {
+            return ce(pre_binop_c(op, a.c, b.c), t)
         }
         return ce(binop_c(op, a.c, b.c, !inspec && g.checked, ln), t)
     }
@@ -2223,7 +2239,7 @@ fn function(inout g: Cg, fi: Int) {
         if conds == "" {
             conds = "true"
         }
-        g.out = g.out + "static bool k_" + f.name + "__pre(" + pre_params_c(g.prog, f) + ") { return " + conds + "; }\n"
+        g.out = g.out + "static bool k_" + f.name + "__pre(" + pre_params_c(g.prog, f) + ") { kei_spec_ovf = 0; bool ok = " + conds + "; return ok && !kei_spec_ovf; }\n"
         g.out = g.out + "static " + ret + " k_" + f.name + "__body(" + params + ") {\n"
         inout_entry(&g, f)
         push_scope(&g, sc)
@@ -2265,6 +2281,7 @@ fn pre_conds(inout g: Cg, f: FDecl, sc: Frame, fuel: Int) -> Str
         i = i + 1
     }
     g.no_hoist = deeper(g.no_hoist, 1)
+    g.in_pre = true
     var j = 0
     while j < len(f.pres)
         invariant 0 <= j
@@ -2277,6 +2294,7 @@ fn pre_conds(inout g: Cg, f: FDecl, sc: Frame, fuel: Int) -> Str
         conds = conds + c.c
         j = j + 1
     }
+    g.in_pre = false
     g.no_hoist = shallower(g.no_hoist)
     pop_scope(&g)
     return conds
@@ -2875,7 +2893,7 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         }
         ri = ri + 1
     }
-    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, cur: 0, unique_vars: array(0, "") }
+    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, "") }
     g.out = genrt.runtime()
     if need_os {
         g.out = g.out + genrt.runtime_os()

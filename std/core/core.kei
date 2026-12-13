@@ -1,12 +1,23 @@
 // std/core: optional values and results.
 //
-// `Option`, `Result` and their variants (`Some`, `None`, `Ok`, `Err`) can be
-// used in every package without an import. The functions below need
+// `Option`, `Result` and their variants (`Some`, `None`, `Ok`, `Err`), and
+// the fixed-width integer types `Byte`, `U16`, `U32` and `I32`, can be used
+// in every package without an import. The functions below need
 // `import "std/core"` (`core.unwrap_or(o, 0)`).
 //
 // A function that can fail returns `Result<T, E>`; inside a function that
 // returns `Result<U, E>`, `e?` takes the value out of `Ok` and returns the
 // `Err` unchanged. With `Option`, `e?` returns `None`.
+
+// Fixed-width integers (ADR 0017). They are `Int` values with a range, so
+// arithmetic never wraps silently: `+ - *` give an `Int`, and storing the
+// result back proves that it fits. Wrapping is explicit (`wrap_u32(x)`,
+// `wrapping_add(a, b)`); bit operations (`bit_and`, `bit_or`, `bit_xor`,
+// `bit_not`, `shl`, `shr`, `rotl`, `rotr`) take `Byte`, `U16` or `U32`.
+pub type Byte = Int where 0 <= self && self < 256
+pub type U16 = Int where 0 <= self && self < 65536
+pub type U32 = Int where 0 <= self && self < 4294967296
+pub type I32 = Int where -2147483648 <= self && self < 2147483648
 
 pub enum Option<T> { Some(T), None }
 

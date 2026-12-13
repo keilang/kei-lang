@@ -151,6 +151,25 @@ fn sf_name(n: &str) -> String {
     format!("|sf_{n}|")
 }
 
+/// A fixed-width integer builtin (ADR 0017): the operation and the type,
+/// e.g. `wrap_u32` → ("wrap", "U32"), `rotr<U32>` → ("rotr", "U32").
+pub fn fixed_builtin(name: &str) -> Option<(&str, &str)> {
+    match name {
+        "wrap_byte" => return Some(("wrap", "Byte")),
+        "wrap_u16" => return Some(("wrap", "U16")),
+        "wrap_u32" => return Some(("wrap", "U32")),
+        "wrap_i32" => return Some(("wrap", "I32")),
+        _ => {}
+    }
+    let (op, rest) = name.split_once('<')?;
+    let kind = rest.strip_suffix('>')?;
+    let ops = ["wrapping_add", "wrapping_sub", "wrapping_mul", "bit_and", "bit_or", "bit_xor", "bit_not", "shl", "shr", "rotl", "rotr"];
+    if ops.contains(&op) && ["Byte", "U16", "U32", "I32"].contains(&kind) {
+        return Some((op, kind));
+    }
+    None
+}
+
 fn in_range(t: &str) -> String {
     format!("(and (<= {MIN} {t}) (<= {t} {MAX}))")
 }
@@ -230,6 +249,17 @@ impl<'a> ProgCtx<'a> {
                 None => t.clone(),
             },
             TypeRef::Array(e) => TypeRef::Array(Box::new(self.base(e))),
+            other => other.clone(),
+        }
+    }
+
+    /// The array type that t is or refines, element type unchanged.
+    fn top_array(&self, t: &TypeRef) -> TypeRef {
+        match t {
+            TypeRef::Named(n) => match self.types.get(n.as_str()) {
+                Some(a) => self.top_array(&a.base),
+                None => t.clone(),
+            },
             other => other.clone(),
         }
     }
@@ -1310,7 +1340,8 @@ impl<'a> Gen<'a> {
                     }
                     return (format!("(select (dat_Str {ta}) {ti})"), TypeRef::Int);
                 }
-                let elem = match self.ctx.base(&ty) {
+                // the element type as written: `[U32]` has U32 elements
+                let elem = match self.ctx.top_array(&ty) {
                     TypeRef::Array(e) => *e,
                     _ => TypeRef::Int,
                 };
@@ -1430,8 +1461,83 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// A fixed-width integer builtin (ADR 0017): `wrap_*` and `op<Kind>`.
+    /// Wrapping is `mod 2^w`; bit operations go through bit-vectors of the
+    /// type's width, so their results are in range by construction.
+    fn fixed_call(
+        &mut self,
+        op: &str,
+        kind: &str,
+        args: &[Expr],
+        targs: &[(String, TypeRef)],
+        assume: &mut Vec<FactId>,
+        spec: bool,
+    ) -> (String, TypeRef) {
+        let (w, signed): (u32, bool) = match kind {
+            "Byte" => (8, false),
+            "U16" => (16, false),
+            "U32" => (32, false),
+            _ => (32, true),
+        };
+        let m: u64 = 1 << w;
+        let ty = TypeRef::Named(format!("std/core.{kind}"));
+        let shift = matches!(op, "shl" | "shr" | "rotl" | "rotr");
+        if !spec {
+            let snap = assume.clone();
+            if op != "wrap" {
+                let n = if shift { 1 } else { targs.len() };
+                for (i, (t, _)) in targs.iter().enumerate().take(n) {
+                    self.check_refinement(&ty, t, format!("operand of `{op}` fits in {kind}"), args[i].span, &snap);
+                }
+            }
+            if shift {
+                let n = &targs[1].0;
+                self.vc(format!("shift amount in 0..{w}"), args[1].span, &snap, format!("(and (<= 0 {n}) (< {n} {w}))"));
+            }
+        }
+        let wrap = |x: String| {
+            if signed {
+                format!("(- (mod (+ {x} 2147483648) 4294967296) 2147483648)")
+            } else {
+                format!("(mod {x} {m})")
+            }
+        };
+        let a = targs[0].0.clone();
+        let b = targs.get(1).map(|x| x.0.clone()).unwrap_or_default();
+        let bv = |x: &str| format!("((_ int2bv {w}) {x})");
+        let (ba, bb) = (bv(&a), bv(&b));
+        let t = match op {
+            "wrap" => wrap(a),
+            "wrapping_add" => wrap(format!("(+ {a} {b})")),
+            "wrapping_sub" => wrap(format!("(- {a} {b})")),
+            "wrapping_mul" => wrap(format!("(* {a} {b})")),
+            "bit_and" => format!("(bv2nat (bvand {ba} {bb}))"),
+            "bit_or" => format!("(bv2nat (bvor {ba} {bb}))"),
+            "bit_xor" => format!("(bv2nat (bvxor {ba} {bb}))"),
+            "bit_not" => format!("(- {} {a})", m - 1),
+            "shl" => format!("(bv2nat (bvshl {ba} {bb}))"),
+            "shr" => format!("(bv2nat (bvlshr {ba} {bb}))"),
+            "rotl" => format!("(bv2nat (bvor (bvshl {ba} {bb}) (bvlshr {ba} (bvsub (_ bv{w} {w}) {bb}))))"),
+            _ => format!("(bv2nat (bvor (bvlshr {ba} {bb}) (bvshl {ba} (bvsub (_ bv{w} {w}) {bb}))))"),
+        };
+        if spec {
+            return (t, ty);
+        }
+        // name the result and state its range, so later obligations need
+        // neither the bit-vector term nor reasoning about `mod`
+        let (c, cid) = self.fresh_const_with_id("fx", &ty);
+        self.push_def(assume, cid, format!("(= {c} {t})"));
+        let lo = if signed { "(- 2147483648)".to_string() } else { "0".to_string() };
+        let hi = if signed { "2147483648".to_string() } else { m.to_string() };
+        self.push_type_fact(assume, format!("(and (<= {lo} {c}) (< {c} {hi}))"));
+        (c, ty)
+    }
+
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], env: &Env, assume: &mut Vec<FactId>, spec: bool) -> (String, TypeRef) {
         let targs: Vec<(String, TypeRef)> = args.iter().map(|a| self.eval(a, env, assume, spec)).collect();
+        if let Some((op, kind)) = fixed_builtin(name) {
+            return self.fixed_call(op, kind, args, &targs, assume, spec);
+        }
         match name {
             "old" => {
                 if let ExprKind::Var(p) = &args[0].kind {
