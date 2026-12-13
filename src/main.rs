@@ -18,6 +18,7 @@ mod names;
 mod parser;
 mod pretty;
 mod review;
+mod specq;
 mod typeck;
 mod vcache;
 mod verify;
@@ -42,6 +43,8 @@ build and check:
   kei verify [path] [--json] [--timeout MS]   prove contracts with the SMT solver
   kei verify [path] --stability N [--json]    prove N times under different solver seeds and fact
                                               orders; fails when a result changes between runs
+  kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,
+                                              ensures that ask nothing, body mutations that still verify
   kei test   [path] [--json] [-n N] [--seed S]
                                               property-based tests generated from contracts
   kei build  [path] [-o OUT] [--target TRIPLE] [--cpu CPU] [--allow-tested] [--no-verify] [--emit-c]
@@ -49,7 +52,8 @@ build and check:
                                               (portable by default: x86-64-v2 / baseline; --cpu native
                                               tunes for this machine)
   kei run    [path] [build flags]             build and run
-  kei cert   [path]                           verification certificate (proof + tests) as JSON
+  kei cert   [path] [--spec-check]            verification certificate (proof + tests) as JSON;
+                                              --spec-check adds each function's spec quality
   kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;
                                               fails when a level drops or a new escape appears
   kei review [PATH...] [--base REF] [--markdown | --json]
@@ -93,6 +97,8 @@ struct Opts {
     strict: bool,
     /// `kei verify --stability N`: prove N times under different solver seeds
     stability: u64,
+    /// `kei verify --spec-check` / `kei cert --spec-check`: specification quality
+    spec_check: bool,
 }
 
 /// Default per-obligation solver timeout (ms). Raising it is an escape hatch:
@@ -279,6 +285,7 @@ fn main() {
         n: 1000,
         seed: 42,
         stability: 0,
+        spec_check: false,
         strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
     };
     let mut i = 1;
@@ -295,6 +302,7 @@ fn main() {
             "--json" => o.json = true,
             "--timeout" => o.timeout = val().parse().unwrap_or(DEFAULT_TIMEOUT),
             "--strict" => o.strict = true,
+            "--spec-check" => o.spec_check = true,
             "--stability" => o.stability = val().parse().unwrap_or(5).clamp(1, 100),
             "-o" => o.out = Some(val()),
             "--no-verify" => o.no_verify = true,
@@ -541,9 +549,64 @@ fn cmd_stability(path: &str, o: &Opts) -> i32 {
     }
 }
 
+/// Solver timeout for the spec-check probes: a mutant that runs long is
+/// inconclusive rather than worth the full budget.
+fn probe_timeout(o: &Opts) -> u64 {
+    o.timeout.min(2000)
+}
+
+/// `kei verify --spec-check` (roadmap V3): look for contracts that prove less
+/// than they appear to. Mutants are made only of functions that are proved,
+/// since a failing function would "kill" every mutant.
+fn cmd_spec_check(path: &str, o: &Opts) -> i32 {
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    let out = verify::verify(&c.prog, o.timeout);
+    if out.diags.iter().any(|d| d.code == "K0303") {
+        eprintln!("error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3");
+        return 1;
+    }
+    let proved: std::collections::HashSet<String> =
+        out.reports.iter().filter(|r| r.status == verify::Status::Proved).map(|r| r.name.clone()).collect();
+    let (reports, solver_missing) = specq::check(&c.prog, probe_timeout(o), &proved);
+    let mut diags = specq::diags(&reports);
+    let unproved: Vec<&str> = specq::targets(&c.prog).iter().filter(|f| !proved.contains(&f.name)).map(|f| f.name.as_str()).collect();
+    let ok = !solver_missing && !reports.iter().any(|r| r.vacuous == Some(true));
+    emit(&mut diags, &c.files, o.json, json!({ "functions": reports, "not_proved": unproved, "ok": ok }));
+    if !o.json {
+        for r in reports.iter().filter(|r| r.vacuous.is_some() || !r.trivial_ensures.is_empty() || !r.mutants.is_empty()) {
+            let strength = r.spec_strength.map(|s| format!("{:.0}%", s * 100.0)).unwrap_or_else(|| "-".into());
+            eprintln!(
+                "  {:<9} `{}`: {} trivial ensures, mutants {} killed / {} survived / {} rejected by safety checks / {} inconclusive",
+                if r.vacuous == Some(true) { "VACUOUS".to_string() } else { strength },
+                r.name,
+                r.trivial_ensures.len(),
+                r.count("killed"),
+                r.count("survived"),
+                r.count("rejected"),
+                r.count("inconclusive")
+            );
+        }
+        for n in &unproved {
+            eprintln!("  note: `{n}` is not proved, so its body was not mutated (run `kei verify` first)");
+        }
+        eprintln!("{}", if ok { "spec check done" } else { "spec check failed" });
+    }
+    if ok {
+        0
+    } else {
+        1
+    }
+}
+
 fn cmd_verify(path: &str, o: &Opts) -> i32 {
     if o.stability > 0 {
         return cmd_stability(path, o);
+    }
+    if o.spec_check {
+        return cmd_spec_check(path, o);
     }
     let trace = std::env::var("KEI_TRACE").is_ok();
     let t0 = std::time::Instant::now();
@@ -1022,6 +1085,16 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             Vec::new()
         }
     };
+    // `--spec-check`: each function's spec quality (roadmap V3); off by
+    // default because mutation testing re-proves every body several times
+    let spec: Option<Vec<specq::FnSpecReport>> = o.spec_check.then(|| {
+        let proved = out.reports.iter().filter(|r| r.status == verify::Status::Proved).map(|r| r.name.clone()).collect();
+        let (reps, missing) = specq::check(&c.prog, probe_timeout(o), &proved);
+        if missing {
+            out.diags.push(Diag::error("K0303", Default::default(), "z3 could not be run for the spec check".to_string()));
+        }
+        reps
+    });
     let mut entries = Vec::new();
     let mut escapes = Vec::new();
     if o.timeout > DEFAULT_TIMEOUT {
@@ -1068,6 +1141,15 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             "body_hash": body_hash(f),
             "diverges": diverges,
         }));
+        if let Some(reps) = &spec {
+            let e = entries.last_mut().unwrap();
+            let r = reps.iter().find(|r| r.name == f.name);
+            if r.is_some_and(|r| r.vacuous == Some(true)) {
+                ok = false;
+            }
+            e["spec_strength"] = json!(r.and_then(|r| r.spec_strength));
+            e["spec"] = json!(r);
+        }
     }
     let mut trusted_base = vec!["kei compiler (this version)", "SMT solver", "C compiler", "kei runtime (arrays, strings, println)"];
     if c.prog.fns.iter().any(|f| f.kind == FnKind::Extern && f.name.rsplit('.').next().unwrap_or(&f.name).starts_with("crypto_")) {
