@@ -1,0 +1,32 @@
+// Task: find a value in a sorted array by binary search. Return an index
+// holding the value, or -1 when no element equals it.
+
+spec fn sorted(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+}
+
+pub fn search(xs: [Int], v: Int) -> Int
+    requires sorted(xs)
+    ensures -1 <= result && result < len(xs)
+    ensures result >= 0 ==> xs[result] == v
+    ensures result == -1 ==> forall i in 0..len(xs): xs[i] != v
+{
+    var lo = 0
+    var hi = len(xs)
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= len(xs)
+        invariant forall i in 0..lo: xs[i] < v
+        invariant forall i in hi..len(xs): xs[i] > v
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2
+        if xs[mid] < v {
+            lo = mid + 1
+        } else if xs[mid] > v {
+            hi = mid
+        } else {
+            return mid
+        }
+    }
+    return -1
+}

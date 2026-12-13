@@ -145,6 +145,8 @@ claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトの
 
 `kei spec` は、モデルが一度に読める英語の言語仕様（約 2 万トークン）と、証明が通る書き方のパターン集を出力します。MCP ではリソース `kei://spec` として読めます。仕様のコード片はすべて CI で証明しているので、モデルが例を真似ても通らないコードにはなりません。`kei spec --skill` はエージェント用の skill を出力します（例: `mkdir -p .claude/skills/kei && kei spec --skill > .claude/skills/kei/SKILL.md`）。skill は `kei spec` を読むよう指示するだけなので、コンパイラを更新しても内容がずれません（[ADR 0037](docs/adr/0037-kei-spec-for-models.md)）。
 
+[bench/ai](bench/ai) は、契約だけを渡して実装と証明を書かせる課題 50 問と採点スクリプトです。採点は `kei cert --strict` の証明書で行い、契約を弱めた答えや、契約が使う定義を書き換えた答えは落とします。Claude Sonnet 5.5 による 10 問のパイロットでは 10 問すべてが合格しました（[結果](bench/ai/results/README.md)、[ADR 0041](docs/adr/0041-vericoding-benchmark.md)）。
+
 ## エディタ（LSP）
 
 `kei lsp` は標準入出力で動く言語サーバーです。ファイルを開いたときと保存したときにパッケージを検証し、コマンドラインと同じ診断（反例と、その実行で失敗を再現したかどうかを含む）を表示します。関数にホバーすると契約と証明の状態が、「定義へ移動」で関数・型・ローカル変数の宣言が分かり、`kei fix` の修正案はクイックフィックスとして選べます。証明はキャッシュされるので、`compiler/check` のような大きなパッケージでも、保存してから 1 秒以内に診断が出ます。VS Code 拡張は [editors/vscode](editors/vscode) にあります（[ADR 0035](docs/adr/0035-language-server.md)）。
@@ -369,6 +371,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
 - [x] **V5** モジュラ検証（定義を隠す `opaque spec fn` と `reveal`、ゴーストの補題 `lemma fn`）
 - [x] **X3** `kei spec`（AI 向けの言語仕様と証明パターン集、全コード片を証明済み）とエージェント用 skill
+- [x] **X4** AI 向けベンチ `bench/ai`（契約だけを渡す課題 50 問と、証明書で採点するスクリプト）
 - [x] **X7** 受け入れ例 `example`（契約から結果が導けることを証明し、矛盾と「契約が決めていない」を区別、`kei test` で実行）
 - [x] **V7** `protocol` と有界モデル検査（`kei check-protocol`、最短の反例列、実行されない action とどの不変条件も必要としないガードの検出）
 - [x] **V8** `actor implements`（実装がプロトコルの精緻化であることの証明と、ランダムな操作列による状態付きテスト）

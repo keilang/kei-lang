@@ -1,0 +1,17 @@
+// Task: count the spaces at the start of a string.
+
+pub fn leading_spaces(s: Str) -> Int
+    ensures 0 <= result && result <= len(s)
+    ensures forall i in 0..result: s[i] == ' '
+    ensures result == len(s) || s[result] != ' '
+{
+    var i = 0
+    while i < len(s) && s[i] == ' '
+        invariant 0 <= i && i <= len(s)
+        invariant forall k in 0..i: s[k] == ' '
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    return i
+}

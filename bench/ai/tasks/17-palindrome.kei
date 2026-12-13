@@ -1,0 +1,18 @@
+// Task: decide whether a string reads the same forwards and backwards.
+
+pub fn is_palindrome(s: Str) -> Bool
+    ensures result == (forall i in 0..len(s): s[i] == s[len(s) - 1 - i])
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        invariant forall k in 0..i: s[k] == s[len(s) - 1 - k]
+        decreases len(s) - i
+    {
+        if s[i] != s[len(s) - 1 - i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}

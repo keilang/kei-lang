@@ -1,0 +1,22 @@
+// Task: decide whether a string starts with a given prefix, comparing
+// bytes one at a time.
+
+pub fn starts_with(s: Str, p: Str) -> Bool
+    ensures result == (len(p) <= len(s) && (forall i in 0..len(p): s[i] == p[i]))
+{
+    if len(p) > len(s) {
+        return false
+    }
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i && i <= len(p)
+        invariant forall k in 0..i: s[k] == p[k]
+        decreases len(p) - i
+    {
+        if s[i] != p[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}

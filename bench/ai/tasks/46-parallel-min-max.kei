@@ -1,0 +1,59 @@
+// Task: compute the minimum and the maximum of a non-empty array in two
+// parallel tasks.
+
+pub struct Range { lo: Int, hi: Int }
+
+pub fn minimum(xs: [Int]) -> Int
+    requires len(xs) > 0
+    ensures forall i in 0..len(xs): result <= xs[i]
+    ensures exists i in 0..len(xs): xs[i] == result
+{
+    var m = xs[0]
+    var i = 1
+    while i < len(xs)
+        invariant 1 <= i && i <= len(xs)
+        invariant forall k in 0..i: m <= xs[k]
+        invariant exists k in 0..i: xs[k] == m
+        decreases len(xs) - i
+    {
+        if xs[i] < m {
+            m = xs[i]
+        }
+        i = i + 1
+    }
+    return m
+}
+
+pub fn maximum(xs: [Int]) -> Int
+    requires len(xs) > 0
+    ensures forall i in 0..len(xs): xs[i] <= result
+    ensures exists i in 0..len(xs): xs[i] == result
+{
+    var m = xs[0]
+    var i = 1
+    while i < len(xs)
+        invariant 1 <= i && i <= len(xs)
+        invariant forall k in 0..i: xs[k] <= m
+        invariant exists k in 0..i: xs[k] == m
+        decreases len(xs) - i
+    {
+        if xs[i] > m {
+            m = xs[i]
+        }
+        i = i + 1
+    }
+    return m
+}
+
+pub fn min_max(xs: [Int]) -> Range
+    requires len(xs) > 0
+    ensures forall i in 0..len(xs): result.lo <= xs[i] && xs[i] <= result.hi
+    ensures exists i in 0..len(xs): xs[i] == result.lo
+    ensures exists i in 0..len(xs): xs[i] == result.hi
+{
+    scope s {
+        let a = s.spawn(minimum, xs)
+        let b = s.spawn(maximum, xs)
+        return Range { lo: a.await, hi: b.await }
+    }
+}

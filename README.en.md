@@ -145,6 +145,8 @@ claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
 
 `kei spec` prints the complete language reference written for models (about 20k tokens) followed by worked proof patterns; over MCP it is the resource `kei://spec`. CI proves every code block in it, so a model that imitates the examples does not learn code that fails. `kei spec --skill` prints an agent skill (for example `mkdir -p .claude/skills/kei && kei spec --skill > .claude/skills/kei/SKILL.md`). The skill only tells the agent to read `kei spec`, so it stays correct when the compiler is updated ([ADR 0037](docs/adr/0037-kei-spec-for-models.md), Japanese).
 
+[bench/ai](bench/ai) holds fifty tasks that give a model only the contracts and ask for the implementation and its proof, with a scoring script. Answers are scored from the `kei cert --strict` certificate, so an answer that weakens a contract or rewrites a definition a contract uses fails. In a 10-task pilot, Claude Sonnet 5.5 passed all ten ([results](bench/ai/results/README.md), [ADR 0041](docs/adr/0041-vericoding-benchmark.md), Japanese).
+
 ## Editors (LSP)
 
 `kei lsp` runs a language server over stdio. Opening or saving a file verifies its package and shows the same diagnostics as the command line, including counterexamples and whether running them reproduced the failure. Hovering over a function shows its contract and proof status, go to definition finds functions, types and local variables, and the fixes of `kei fix` are offered as quick fixes. Proofs are cached, so even in a large package such as `compiler/check` the diagnostics appear less than a second after saving. The VS Code extension is in [editors/vscode](editors/vscode) ([ADR 0035](docs/adr/0035-language-server.md), Japanese).
@@ -367,6 +369,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, counterexample replay and regression tests, `kei review`
 - [x] **V5** modular verification (`opaque spec fn` with `reveal` to hide definitions, ghost `lemma fn`)
 - [x] **X3** `kei spec` (the language reference for models and proof patterns, every code block proved) and an agent skill
+- [x] **X4** the AI benchmark `bench/ai` (fifty contract-only tasks, scored from certificates)
 - [x] **X7** acceptance examples with `example` (proved to follow from the contracts, telling a contradiction from an undecided case, and run by `kei test`)
 - [x] **V7** `protocol` with bounded model checking (`kei check-protocol`, shortest counterexample traces, detection of actions never taken and of guards no invariant needs)
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)

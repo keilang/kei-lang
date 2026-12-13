@@ -1,0 +1,23 @@
+// Task: tell whether an array is sorted in non-decreasing order.
+
+spec fn sorted(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+}
+
+pub fn is_sorted(xs: [Int]) -> Bool
+    ensures result == sorted(xs)
+{
+    var i = 1
+    while i < len(xs)
+        invariant 1 <= i
+        invariant i <= len(xs) || len(xs) == 0
+        invariant forall a in 0..i: forall b in a..i: b < len(xs) ==> xs[a] <= xs[b]
+        decreases len(xs) - i
+    {
+        if xs[i - 1] > xs[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}

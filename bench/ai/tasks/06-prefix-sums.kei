@@ -1,0 +1,30 @@
+// Task: return the running totals of an array of small numbers: element i
+// of the result is the sum of the first i + 1 elements.
+
+spec fn sum_to(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+
+pub fn prefix_sums(xs: [Int]) -> [Int]
+    requires len(xs) <= 1000
+    requires forall i in 0..len(xs): -1000 <= xs[i] && xs[i] <= 1000
+    ensures len(result) == len(xs)
+    ensures forall i in 0..len(xs): result[i] == sum_to(xs, i + 1)
+{
+    var out: [Int] = []
+    var total = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && len(out) == i
+        invariant total == sum_to(xs, i) && -1000 * i <= total && total <= 1000 * i
+        invariant forall j in 0..i: out[j] == sum_to(xs, j + 1)
+        decreases len(xs) - i
+    {
+        total = total + xs[i]
+        out = push(out, total)
+        i = i + 1
+    }
+    return out
+}

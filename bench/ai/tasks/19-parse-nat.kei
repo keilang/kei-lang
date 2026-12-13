@@ -1,0 +1,61 @@
+// Task: parse a string of at most 18 ASCII digits as a natural number.
+
+spec fn value(s: Str, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { value(s, n - 1) * 10 + (s[n - 1] - '0') }
+}
+
+spec fn pow10(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { pow10(n - 1) * 10 }
+}
+
+lemma fn pow10_pos(n: Int)
+    requires 0 <= n
+    ensures 1 <= pow10(n)
+    decreases n
+{
+    if n > 0 {
+        pow10_pos(n - 1)
+    }
+}
+
+lemma fn pow10_mono(a: Int, b: Int)
+    requires 0 <= a && a <= b
+    ensures pow10(a) <= pow10(b)
+    decreases b - a
+{
+    if a < b {
+        pow10_mono(a, b - 1)
+        pow10_pos(b - 1)
+    }
+}
+
+pub fn parse_nat(s: Str) -> Option<Int>
+    requires len(s) <= 18
+    ensures match result { Some(v) => len(s) > 0 && (forall i in 0..len(s): '0' <= s[i] && s[i] <= '9') && v == value(s, len(s)), None => len(s) == 0 || (exists i in 0..len(s): s[i] < '0' || s[i] > '9') }
+{
+    if len(s) == 0 {
+        return None
+    }
+    var v = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        invariant forall k in 0..i: '0' <= s[k] && s[k] <= '9'
+        invariant v == value(s, i) && 0 <= v && v < pow10(i)
+        decreases len(s) - i
+    {
+        if s[i] < '0' || s[i] > '9' {
+            return None
+        }
+        pow10_pos(i)
+        pow10_mono(i, 17)
+        assert pow10(17) == 100000000000000000
+        v = v * 10 + (s[i] - '0')
+        i = i + 1
+    }
+    return Some(v)
+}

@@ -1,0 +1,19 @@
+// Task: return an array of n copies of v.
+
+pub fn fill(n: Int, v: Int) -> [Int]
+    requires 0 <= n && n <= 100000
+    ensures len(result) == n
+    ensures forall i in 0..n: result[i] == v
+{
+    var out: [Int] = []
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && len(out) == i
+        invariant forall j in 0..i: out[j] == v
+        decreases n - i
+    {
+        out = push(out, v)
+        i = i + 1
+    }
+    return out
+}

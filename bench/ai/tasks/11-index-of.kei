@@ -1,0 +1,18 @@
+// Task: find the first position of a value in an array.
+
+pub fn index_of(xs: [Int], v: Int) -> Option<Int>
+    ensures match result { Some(i) => 0 <= i && i < len(xs) && xs[i] == v && (forall k in 0..i: xs[k] != v), None => forall k in 0..len(xs): xs[k] != v }
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant forall k in 0..i: xs[k] != v
+        decreases len(xs) - i
+    {
+        if xs[i] == v {
+            return Some(i)
+        }
+        i = i + 1
+    }
+    return None
+}

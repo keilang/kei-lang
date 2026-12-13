@@ -1,0 +1,17 @@
+// Task: withdraw money from an account. A withdrawal that is not positive
+// or larger than the balance fails and leaves nothing changed.
+
+pub struct Account { id: Int, balance: Int }
+
+pub fn withdraw(a: Account, amount: Int) -> Result<Account, Str>
+    requires 0 <= a.balance
+    ensures match result { Ok(b) => 0 < amount && amount <= a.balance && b.id == a.id && b.balance == a.balance - amount, Err(e) => amount <= 0 || amount > a.balance }
+{
+    if amount <= 0 {
+        return Err("amount must be positive")
+    }
+    if amount > a.balance {
+        return Err("insufficient funds")
+    }
+    return Ok(Account { id: a.id, balance: a.balance - amount })
+}

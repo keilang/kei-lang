@@ -1,0 +1,27 @@
+// Task: convert the ASCII lowercase letters of a string to uppercase and
+// leave every other byte alone.
+
+pub fn is_lower(c: Int) -> Bool {
+    return 'a' <= c && c <= 'z'
+}
+
+pub fn to_upper(s: Str) -> Str
+    ensures len(result) == len(s)
+    ensures forall i in 0..len(s): (is_lower(s[i]) ==> result[i] == s[i] - 32) && (!is_lower(s[i]) ==> result[i] == s[i])
+{
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && len(o) == i
+        invariant forall k in 0..i: (is_lower(s[k]) ==> o[k] == s[k] - 32) && (!is_lower(s[k]) ==> o[k] == s[k])
+        decreases len(s) - i
+    {
+        var c = s[i]
+        if is_lower(c) {
+            c = c - 32
+        }
+        o = o + from_byte(c)
+        i = i + 1
+    }
+    return o
+}

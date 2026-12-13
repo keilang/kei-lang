@@ -1,0 +1,11 @@
+// Task: square every element of an array (elements in -1000..=1000) with
+// std/arrays.map and a function literal.
+import "std/arrays"
+
+pub fn squares(xs: [Int]) -> [Int]
+    requires forall i in 0..len(xs): -1000 <= xs[i] && xs[i] <= 1000
+    ensures len(result) == len(xs)
+    ensures forall i in 0..len(xs): result[i] == xs[i] * xs[i]
+{
+    return arrays.map(xs, fn(x: Int) -> Int requires -1000 <= x && x <= 1000 { return x * x })
+}

@@ -1,0 +1,35 @@
+// Task: sum an array of integers in 0..=1000 (at most 1000000 of them)
+// by adding its two halves in parallel tasks. The result must equal the
+// sequential sum.
+
+spec fn total_of(xs: [Int], lo: Int, hi: Int) -> Int
+    decreases hi - lo
+{
+    return if lo >= hi || lo < 0 || hi > len(xs) { 0 } else { xs[lo] + total_of(xs, lo + 1, hi) }
+}
+
+pub fn range_sum(xs: [Int], lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(xs) && len(xs) <= 1000000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+    ensures 0 <= result && result <= (hi - lo) * 1000
+    ensures result == total_of(xs, lo, hi)
+    decreases hi - lo
+{
+    if lo == hi {
+        return 0
+    }
+    return xs[lo] + range_sum(xs, lo + 1, hi)
+}
+
+pub fn parallel_sum(xs: [Int]) -> Int
+    requires len(xs) <= 1000000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+    ensures result == total_of(xs, 0, len(xs) / 2) + total_of(xs, len(xs) / 2, len(xs))
+{
+    let mid = len(xs) / 2
+    scope s {
+        let a = s.spawn(range_sum, xs, 0, mid)
+        let b = s.spawn(range_sum, xs, mid, len(xs))
+        return a.await + b.await
+    }
+}

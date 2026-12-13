@@ -1,0 +1,36 @@
+// Task: a stack of integers kept in an array, top at the end. Pushing adds
+// on top; popping removes the top and returns it, or returns None when the
+// stack is empty.
+
+pub struct Stack { items: [Int] }
+
+pub fn push_top(inout s: Stack, v: Int)
+    ensures len(s.items) == len(old(s).items) + 1
+    ensures s.items[len(s.items) - 1] == v
+    ensures forall i in 0..len(old(s).items): s.items[i] == old(s).items[i]
+{
+    s.items = push(s.items, v)
+}
+
+pub fn pop_top(inout s: Stack) -> Option<Int>
+    ensures match result { Some(v) => len(old(s).items) > 0 && v == old(s).items[len(old(s).items) - 1] && len(s.items) == len(old(s).items) - 1, None => len(old(s).items) == 0 && len(s.items) == 0 }
+    ensures forall i in 0..len(s.items): s.items[i] == old(s).items[i]
+{
+    let n = len(s.items)
+    if n == 0 {
+        return None
+    }
+    let top = s.items[n - 1]
+    var out: [Int] = []
+    var i = 0
+    while i < n - 1
+        invariant 0 <= i && i <= n - 1 && len(out) == i
+        invariant forall k in 0..i: out[k] == s.items[k]
+        decreases n - 1 - i
+    {
+        out = push(out, s.items[i])
+        i = i + 1
+    }
+    s.items = out
+    return Some(top)
+}

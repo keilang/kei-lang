@@ -1,0 +1,25 @@
+// Task: decide whether a non-empty string consists only of ASCII digits.
+
+pub fn is_digit(c: Int) -> Bool {
+    return '0' <= c && c <= '9'
+}
+
+pub fn digits_only(s: Str) -> Bool
+    ensures result == (len(s) > 0 && (forall i in 0..len(s): is_digit(s[i])))
+{
+    if len(s) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        invariant forall k in 0..i: is_digit(s[k])
+        decreases len(s) - i
+    {
+        if !is_digit(s[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
