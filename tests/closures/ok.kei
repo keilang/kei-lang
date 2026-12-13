@@ -1,0 +1,52 @@
+// Function values (roadmap L6, ADR 0028).
+import "std/arrays"
+
+struct Item { name: Str, price: Int }
+
+// A function that takes a function: copied for each function passed to it.
+fn apply(f: fn(Int) -> Int, x: Int) -> Int
+    requires pre(f, x)
+    ensures result == f(x)
+{
+    return f(x)
+}
+
+// It passes f on to another function that takes one.
+fn twice(f: fn(Int) -> Int, x: Int) -> Int
+    requires pre(f, x) && pre(f, f(x))
+    ensures result == f(f(x))
+{
+    let y = apply(f, x)
+    return apply(f, y)
+}
+
+fn double(x: Int) -> Int
+    requires -1000 < x && x < 1000
+{
+    return x * 2
+}
+
+fn cheap(it: Item) -> Bool {
+    return it.price < 100
+}
+
+// A literal inside a literal captures the outer literal's parameter.
+fn pairs_below(xs: [Int], ys: [Int]) -> [Bool] {
+    return arrays.map(xs, fn(x: Int) -> Bool { return arrays.any(ys, fn(y: Int) -> Bool { return y < x }) })
+}
+
+fn main(io: Io) {
+    let k = 3
+    println(io, apply(fn(x: Int) -> Int requires -10 < x && x < 10 && -10 < k && k < 10 { return x + k }, 2))
+    println(io, twice(double, 5))
+    let xs = [1, 2, 3, 4, 5]
+    println(io, arrays.map(xs, fn(x: Int) -> Int requires -1000 < x && x < 1000 { return x * x }))
+    println(io, arrays.filter(xs, fn(x: Int) -> Bool { return x % 2 == 1 }))
+    println(io, arrays.all(xs, fn(x: Int) -> Bool { return x > 0 }))
+    let items = [Item { name: "pen", price: 120 }, Item { name: "cup", price: 80 }]
+    let c = arrays.filter(items, cheap)
+    println(io, c[0].name)
+    let total = arrays.fold(items, 0, fn(acc: Int, it: Item) -> Int { return if acc < 0 || acc > 1000000 || it.price < 0 || it.price > 1000000 { 0 } else { acc + it.price } })
+    println(io, total)
+    println(io, pairs_below([1, 5], [2, 3]))
+}

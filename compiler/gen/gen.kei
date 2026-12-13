@@ -999,6 +999,10 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
             return ce("((int64_t)(" + a.c + ")->data[" + i.c + "])", "Int")
         }
         let e = elem(base(g.prog, a.t))
+        if g.checked && inspec {
+            // not inlined: see kei_at_spec in the runtime
+            return ce("(*(" + cty(g.prog, e) + " *)kei_at_spec(" + a.c + ", " + i.c + ", " + to_str(ln) + "))", e)
+        }
         return ce(elem_ptr(g.prog, a.c, i.c, e, ln, g.checked), e)
     }
     if n.kind == "field" {

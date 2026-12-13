@@ -1,0 +1,11 @@
+fn apply(f: fn(Int) -> Int, x: Int) -> Int
+    requires pre(f, x)
+{
+    return f(x)
+}
+fn main(io: Io) {
+    let y = apply(fn(x: Int) -> Int { return io_len(io) }, 1)
+}
+fn io_len(io: Io) -> Int {
+    return 0
+}

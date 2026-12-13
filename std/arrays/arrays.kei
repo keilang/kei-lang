@@ -1,4 +1,4 @@
-// std/arrays: verified helpers for [Int].
+// std/arrays: verified helpers for arrays.
 
 pub spec fn sorted(xs: [Int]) -> Bool {
     return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
@@ -50,4 +50,122 @@ pub fn fill(n: Int, v: Int) -> [Int]
     ensures forall i in 0..n: result[i] == v
 {
     return array(n, v)
+}
+
+// ---- functions that take functions (ADR 0028)
+//
+// Each is copied for the function passed to it, so a contract such as
+// `result[i] == f(xs[i])` speaks about that very function. `pre(f, x)` is
+// the `requires` of f for the argument x: callers prove it for every
+// element (it is `true` for a function without `requires`).
+
+// f applied to every element.
+pub fn map<T, U>(xs: [T], f: fn(T) -> U) -> [U]
+    requires forall i in 0..len(xs): pre(f, xs[i])
+    ensures len(result) == len(xs)
+    ensures forall i in 0..len(xs): result[i] == f(xs[i])
+{
+    var out: [U] = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && len(out) == i
+        invariant forall j in 0..i: out[j] == f(xs[j])
+        decreases len(xs) - i
+    {
+        out = push(out, f(xs[i]))
+        i = i + 1
+    }
+    return out
+}
+
+// Is p true for some element?
+pub fn any<T>(xs: [T], p: fn(T) -> Bool) -> Bool
+    requires forall i in 0..len(xs): pre(p, xs[i])
+    ensures result == (exists i in 0..len(xs): p(xs[i]))
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant forall j in 0..i: !p(xs[j])
+        decreases len(xs) - i
+    {
+        if p(xs[i]) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Is p true for every element?
+pub fn all<T>(xs: [T], p: fn(T) -> Bool) -> Bool
+    requires forall i in 0..len(xs): pre(p, xs[i])
+    ensures result == (forall i in 0..len(xs): p(xs[i]))
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant forall j in 0..i: p(xs[j])
+        decreases len(xs) - i
+    {
+        if !p(xs[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// The number of the first n elements for which p is true.
+pub spec fn count_where<T>(xs: [T], n: Int, p: fn(T) -> Bool) -> Int
+    decreases n
+{
+    return if n <= 0 || n > len(xs) { 0 } else if p(xs[n - 1]) { count_where(xs, n - 1, p) + 1 } else { count_where(xs, n - 1, p) }
+}
+
+// The elements for which keep is true, in order.
+pub fn filter<T>(xs: [T], keep: fn(T) -> Bool) -> [T]
+    requires forall i in 0..len(xs): pre(keep, xs[i])
+    ensures len(result) == count_where(xs, len(xs), keep)
+    ensures forall i in 0..len(result): keep(result[i])
+{
+    var out: [T] = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant len(out) == count_where(xs, i, keep)
+        invariant forall j in 0..len(out): keep(out[j])
+        decreases len(xs) - i
+    {
+        if keep(xs[i]) {
+            out = push(out, xs[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// init combined with the first n elements from the left: f(...f(f(init, xs[0]), xs[1])..., xs[n - 1]).
+pub spec fn folded<T, A>(xs: [T], n: Int, init: A, f: fn(A, T) -> A) -> A
+    decreases n
+{
+    return if n <= 0 || n > len(xs) { init } else { f(folded(xs, n - 1, init, f), xs[n - 1]) }
+}
+
+// Every element combined into an accumulator, from the left.
+pub fn fold<T, A>(xs: [T], init: A, f: fn(A, T) -> A) -> A
+    requires forall i in 0..len(xs): pre(f, folded(xs, i, init, f), xs[i])
+    ensures result == folded(xs, len(xs), init, f)
+{
+    var acc = init
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant acc == folded(xs, i, init, f)
+        decreases len(xs) - i
+    {
+        acc = f(acc, xs[i])
+        i = i + 1
+    }
+    return acc
 }

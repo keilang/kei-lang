@@ -505,7 +505,9 @@ fn tls_server_against_go() {
     let o = Command::new(&go_bin).args(["gen", &d]).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let server = build_pkg("tests/tls/server", "kei-tlsserver");
-    let client = build_pkg("tests/tls/client", "kei-tlsclient");
+    // not "kei-tlsclient": tls_client_against_go runs in parallel and would
+    // overwrite the binary while this test runs it
+    let client = build_pkg("tests/tls/client", "kei-tlsclient-srv");
     let path = |f: &str| dir.join(f).to_str().unwrap().to_string();
     // starts the server for `n` connections and waits for "ready"
     let start = |cert: &str, key: &str, n: &str| {

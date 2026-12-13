@@ -391,6 +391,48 @@ fn type_ref(toks: [lex.Token], inout p: P) -> Int
         let k = add(&p, mk("tarr", "", t.line, t.col, [inner]))
         return k
     }
+    if is_sym(toks, p.pos, "fn") {
+        // a function type `fn(A, B) -> R`: a `ty` node named `fn` whose
+        // children are the parameter types and then the result type
+        let n0 = len(p.nodes)
+        bump(toks, &p)
+        expect(toks, &p, "(", "`(` after `fn` in a function type")
+        if p.failed {
+            return -1
+        }
+        var kids = none()
+        if !is_sym(toks, p.pos, ")") {
+            let s2 = p.pos
+            var more = true
+            while more
+                invariant n0 <= len(p.nodes) && refs(p, kids)
+                invariant good(toks, p) && !p.failed && s2 <= p.pos
+                decreases len(toks) - p.pos
+            {
+                let a = type_ref(toks, &p)
+                if p.failed {
+                    return -1
+                }
+                kids = push(kids, a)
+                more = eat(toks, &p, ",")
+            }
+        }
+        expect(toks, &p, ")", "`)`")
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, "->", "`->` and the result type (a function type always has one)")
+        if p.failed {
+            return -1
+        }
+        let r = type_ref(toks, &p)
+        if p.failed {
+            return -1
+        }
+        kids = push(kids, r)
+        let k = add(&p, mk("ty", "fn", t.line, t.col, kids))
+        return k
+    }
     let n = qident(toks, &p, "type")
     if p.failed {
         return -1
@@ -1017,6 +1059,11 @@ fn primary(toks: [lex.Token], inout p: P) -> Int
                 let k = match_expr(toks, &p, t)
                 return k
             }
+            if w == "fn" {
+                bump(toks, &p)
+                let k = lambda_expr(toks, &p, t)
+                return k
+            }
             if w == "if" {
                 bump(toks, &p)
                 let k = if_expr(toks, &p, t)
@@ -1107,6 +1154,102 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         return -1
     }
     let k = add(&p, mk("match", "", t.line, t.col, kids))
+    return k
+}
+
+// After `fn` in an expression: a function literal
+// `(x: T, ...) -> R requires <expr> { return <expr> }`. The body is always
+// a single `return`, so that the function can be expanded inside
+// specifications (ADR 0028). The node is `lambda` with the children
+// `params`, the result type, `requires` and the body block.
+fn lambda_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 11
+{
+    let n0 = len(p.nodes)
+    expect(toks, &p, "(", "`(` after `fn` (a function literal is written `fn(x: Int) -> Int { return x + 1 }`)")
+    if p.failed {
+        return -1
+    }
+    var params = none()
+    if !is_sym(toks, p.pos, ")") {
+        let start = p.pos
+        var more = true
+        while more
+            invariant n0 <= len(p.nodes) && refs(p, params)
+            invariant good(toks, p) && !p.failed && start <= p.pos
+            decreases len(toks) - p.pos
+        {
+            let pt = toks[p.pos]
+            let pname = ident(toks, &p, "parameter name")
+            if p.failed {
+                return -1
+            }
+            expect(toks, &p, ":", "`:` and the parameter's type (a function literal's parameters always have types)")
+            if p.failed {
+                return -1
+            }
+            let ty = type_ref(toks, &p)
+            if p.failed {
+                return -1
+            }
+            let pk = add(&p, mk("param", pname, pt.line, pt.col, [ty]))
+            params = push(params, pk)
+            more = eat(toks, &p, ",")
+        }
+    }
+    expect(toks, &p, ")", "`)`")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "->", "`->` and the result type (a function literal always has one)")
+    if p.failed {
+        return -1
+    }
+    let ret = type_ref(toks, &p)
+    if p.failed {
+        return -1
+    }
+    var reqs = none()
+    let s2 = p.pos
+    while is_sym(toks, p.pos, "requires")
+        invariant n0 <= len(p.nodes) && refs(p, reqs) && ref(p, ret) && refs(p, params)
+        invariant good(toks, p) && !p.failed && s2 <= p.pos
+        decreases len(toks) - p.pos
+    {
+        bump(toks, &p)
+        let e = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        reqs = push(reqs, e)
+    }
+    let bt = toks[p.pos]
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    let rt = toks[p.pos]
+    expect(toks, &p, "return", "`return`: the body of a function literal is `{ return <expression> }` (write a named function for more)")
+    if p.failed {
+        return -1
+    }
+    let e = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "}", "`}`: the body of a function literal is a single `return <expression>`")
+    if p.failed {
+        return -1
+    }
+    let r = add(&p, mk("return", "", rt.line, rt.col, [e]))
+    let body = add(&p, mk("block", "", bt.line, bt.col, [r]))
+    let pl = add(&p, mk("params", "", t.line, t.col, params))
+    let rl = add(&p, mk("requires", "", t.line, t.col, reqs))
+    let k = add(&p, mk("lambda", "", t.line, t.col, [pl, ret, rl, body]))
     return k
 }
 
@@ -2391,6 +2534,23 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
             i = i + 1
         }
         return o + " " + a + ")"
+    }
+    if n.kind == "lambda" {
+        let ps = node(p, x)
+        var o = "(lambda (params"
+        var i = 0
+        while i < len(ps.kids)
+            invariant 0 <= i && i <= len(ps.kids)
+            decreases len(ps.kids) - i
+        {
+            let pn = node(p, ps.kids[i])
+            o = o + " (" + pn.text + " " + show_ty(p, kid(pn, 0), f) + ")"
+            i = i + 1
+        }
+        let body = node(p, kid(n, 3))
+        let r = node(p, kid(body, 0))
+        return o + ") " + show_ty(p, kid(n, 1), f) + " (requires" + show_kids(p, node(p, kid(n, 2)), 0, f) + ") "
+            + show_expr(p, kid(r, 0), f) + " " + a + ")"
     }
     return "(? " + n.kind + ")"
 }

@@ -73,7 +73,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 🔍 **仕様そのものの検査** | 証明が通っても仕様が弱ければ意味がありません。`--spec-check` は矛盾した前提・自明な事後条件・変異しても証明が通る箇所を報告し、`--stability` はソルバーのシード次第で揺れる証明を見つけます |
 | 🤖 **AI ファーストの診断** | 安定したエラーコード、該当するソース行、反例（引数とローカル変数の値）とその実行結果、修正ヒントを `--json` で返します。他の言語の書き方や綴りの誤りには機械可読な修正案が付き、`kei fix` で適用できます。`kei mcp` でエージェントから直接呼べます |
 | 🔌 **ケイパビリティ** | I/O は `Io` を受け取った関数だけが行えます。シグネチャを見れば副作用の有無が分かります |
-| 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・再帰型・`match`・篩型・ジェネリクス・`Option`/`Result` と `?`・固定幅整数を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
+| 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・再帰型・`match`・篩型・ジェネリクス・`Option`/`Result` と `?`・固定幅整数・関数値（ラムダ）を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
 | 📚 **パッケージ管理を内蔵** | Go modules 流の `kei.mod` / `kei.sum`、`kei get` / `kei mod tidy`、Minimal Version Selection、git からの直接取得に対応します。未使用 import はエラーになります |
 | 🌐 **Web と TLS** | `std/net` と `std/http` で、証明済みの HTTP/1.1 パーサ、上限・タイムアウト、プリフォークのワーカーを備えたサーバーを書けます。TLS 1.3（クライアント・サーバー、証明書チェーンの検証、耐量子ハイブリッド鍵交換）も Kei で書いて証明しており、HTTPS を使えます |
 | 📦 **単一バイナリ** | GC なし・VM なし。`zig cc` で Linux / macOS / Windows / arm64 へクロスコンパイルできます |
@@ -241,6 +241,7 @@ fn main(io: Io) {
 
 - **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。
+- **配列と関数値**: `std/arrays` の `map`・`filter`・`fold`・`any`・`all` に、名前付きの関数やラムダ（`fn(x: Int) -> Bool { return x > k }`）を渡せます。コンパイラは渡された関数ごとに呼び出し先を複製するため、実行時に関数ポインタはなく、`map` の結果が各要素に関数を適用したものであることまでインスタンスごとに証明されます（[ADR 0028](docs/adr/0028-function-values-by-defunctionalization.md)）。
 - **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
 - **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
 - **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。証明書検証用として、ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 の署名検証も備えています（2048 ビット未満の RSA 鍵は拒否し、PKCS#1 v1.5 のパディングは Kei で組み立て直して全体を比較します）。これらは証明書チェーンの検証専用で、TLS ハンドシェイクの署名には使いません（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。TLS サーバーのハンドシェイク署名用に、RSA-PSS 署名（`rsa_pss_sign`）も備えています。耐量子暗号として、ML-KEM-768（FIPS 203、`mlkem768_keygen`・`mlkem768_encaps`・`mlkem768_decaps`）と SHA3-256 も提供しています。こちらは形式検証済みの libcrux を同梱しており、使うプログラムにだけ組み込まれます（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。
@@ -347,6 +348,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L3** 再帰型（`enum Tree { Leaf, Node(Tree, Int, Tree) }`）と再帰 `spec fn`、値の大きさによる停止性の証明
 - [x] **L4** ハッシュマップと集合（`std/strmap`・`std/intmap`、索引の不変条件まで証明済み）、仕様の中の構造的 `==`、式としての `if`、文脈から型が決まる `[]`
 - [x] **L5** 固定幅整数（`Byte`・`U16`・`U32`・`I32`）、明示的なラップとビット演算（SHA-256 を証明済み）
+- [x] **L6** 関数値とラムダ（値の捕捉、渡された関数ごとに特殊化）、`std/arrays` の `map`・`filter`・`fold`
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
 - [x] **D1・D2** `kei fmt`、ソース行付きの診断と `kei fix`
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など

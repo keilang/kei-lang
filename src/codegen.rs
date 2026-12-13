@@ -290,6 +290,13 @@ static inline void *kei_at(kei_arr *a, int64_t i, int line) {
     if (i < 0 || i >= a->len) kei_fail("array index out of bounds", line);
     return a->data + i * a->esz;
 }
+/* kei_at for array reads inside contracts (quantifier loops). Kept out of
+   line: zig cc's LLVM (indvars) miscompiles some quantifier loops once
+   kei_at is inlined into them, so that a bound such as `j < i` stops
+   holding and a correct program fails with "array index out of bounds". */
+static KEI_NOINLINE void *kei_at_spec(kei_arr *a, int64_t i, int line) {
+    return kei_at(a, i, line);
+}
 
 /* Str: an immutable byte string, a kei_arr with 1-byte elements. */
 static KEI_NOINLINE kei_arr *kei_str_lit_alloc(const char *s, int64_t n) {
@@ -1473,6 +1480,11 @@ impl<'a> Cg<'a> {
                     _ => TypeRef::Int,
                 };
                 let checked = self.mode == Mode::Checked;
+                if checked && spec {
+                    // not inlined: see kei_at_spec in the runtime
+                    let ct = self.cty(&elem);
+                    return (format!("(*({ct} *)kei_at_spec({ta}, {ti}, {line}))"), elem);
+                }
                 (self.elem_ptr(&ta, &ti, &elem, line, checked), elem)
             }
             ExprKind::Field(x, f) => {

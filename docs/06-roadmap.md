@@ -80,7 +80,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | L4 | std/collections（Map・Set） | L | L1, L3 | v0.3 | ✅ |
 | L5 | 固定幅整数・`Byte` | L | — | v0.3 | ✅ |
 | L5b | `F64`・`U64` | L | L5 | v0.4 | ⬜ |
-| L6 | クロージャ（値捕捉） | L | L1 | v0.3 | ⬜ |
+| L6 | クロージャ（値捕捉） | L | L1 | v0.3 | ✅ |
 | S2 | std/time・std/rand・std/path・std/fs 拡張 | S | L2, V4 | v0.3 | ⬜ |
 | S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ✅ |
 | D3 | `kei lsp` と VS Code 拡張 | D | V2, D2 | v0.3 | ⬜ |
@@ -117,6 +117,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | L8 | 言語仕様の凍結と互換性ポリシー | L | 上記すべての L | v1.0 | ⬜ |
 | R4 | リリース工学（署名・SBOM・再現ビルド） | R | D5 | v1.0 | ⬜ |
 | R5 | v1.0 判定 | R | §1 の 6 条件 | v1.0 | ⬜ |
+| R6 | Rust コードの全撤去（CLI・コード生成・MCP の移植、stage0 の撤去） | R | R2 | v1.0 | ⬜ |
 
 リリースの意味:
 - **v0.2「実用最小」**: ジェネリクスと `Result` で std を書き直せる。AI から MCP で使える。
@@ -147,6 +148,7 @@ graph LR
   V5 --> X6
   L3 --> R2
   L4 --> R2
+  R2 --> R6
   P1 --> P2 --> P3
 ```
 
@@ -166,6 +168,10 @@ graph LR
 **R2 検証器の Kei 移植**
 - 内容: `src/verify.rs`（記号実行・VC 生成・SMT-LIB2 出力）を `compiler/verify` に移植し、Z3 は外部プロセスのまま。これで Rust ツールチェインなしに Kei だけで kei をビルドできる。
 - 完了条件: `compiler/verify` 自身が全関数 proved。examples/・std/・compiler/ の全関数について Rust 版と同じ判定（proved/failed）。`kei` 単一バイナリが Rust ランタイムを含まない。
+
+**R6 Rust コードの全撤去**
+- 内容: R2 の後に残る Rust のコード（CLI と各コマンド、C コード生成と PBT ハーネス、MCP サーバー、パッケージ管理）を `compiler/` へ移植し、凍結した stage0（Rust 版の parse/check/codegen）を撤去する。ブートストラップは、リポジトリに置いた生成済みの C か、リリース済みの Kei バイナリから行う。
+- 完了条件: リポジトリに Rust のソースがなく、Rust ツールチェインなしで `kei` を自分自身からビルドでき、stage1 = stage2 がバイナリまで一致する。既存のテストはすべて Kei 製の `kei` で通る。
 
 **R3 コンパイラのファズと差分テスト**
 - 内容: ランダムな整形済み Kei プログラム生成器（型付き）を作り、(a) Rust 版と Kei 版の check/gen 結果一致、(b) `--no-verify` ビルドと検証済みビルドの出力一致、(c) proved な関数が PBT で落ちないこと、を確認。
@@ -209,6 +215,7 @@ graph LR
 **L6 クロージャ（値捕捉）**
 - 内容: 捕捉は値コピーのみ（MVS を保つ）。関数型 `fn(T) -> U` に純粋性/エフェクトを含める（V4 前は「純粋のみ」）。`map`・`filter`・`fold` を std に。
 - 完了条件: `std/arrays.map` 等が契約付きで proved。クロージャを含むプログラムの C 生成が Rust 版と Kei 版で一致。
+- 実装: 関数値は関数型の引数に渡す実引数としてだけ書け、`mono` の後段が渡された関数ごとに呼び出し先を複製する（脱関数化）。ラムダは本体を 1 つの `return` に限り、トップレベルの関数に持ち上げて捕捉した値を追加引数にする。仕様の中の `pre(f, x)` で `f` の `requires` を表し、検証器は仕様の中の純粋な関数呼び出しを未解釈関数とその `ensures` で表す。`std/arrays` に `map`・`filter`・`fold`・`any`・`all` を加え、すべて proved。クロージャを含むプログラムを Kei 製 `keic` でビルドしても、Rust の CLI でビルドしたものと同じ出力になる（[ADR 0028](adr/0028-function-values-by-defunctionalization.md)、`tests/closures.rs`）。
 
 **L7 制約付きジェネリクス**
 - 内容: 小さなインターフェース機構（`Eq`・`Ord`・`Hash`・`Show` を中心に、ユーザー定義も可）。オーバーロードはしない（暗黙ゼロの原則）。

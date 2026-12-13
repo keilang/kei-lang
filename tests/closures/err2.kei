@@ -1,0 +1,5 @@
+fn keep(f: fn(Int) -> Int) -> fn(Int) -> Int {
+    return f
+}
+fn main() {
+}
