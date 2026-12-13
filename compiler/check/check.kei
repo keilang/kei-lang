@@ -531,7 +531,65 @@ fn builtin_type(t: Str) -> Bool {
 
 fn builtin_fn(n: Str) -> Bool {
     return n == "println" || n == "len" || n == "array" || n == "to_str" || n == "from_byte" || n == "substr" || n == "push"
-        || n == "old"
+        || n == "old" || fixed_fn(n) != 0
+}
+
+// ---- fixed-width integers (ADR 0017)
+
+// 1: wrap_*, 2: wrapping arithmetic, 3: binary bit operations, 4: bit_not,
+// 5: shifts and rotations, 0: not a fixed-width builtin.
+fn fixed_fn(n: Str) -> Int {
+    if load.is_wrap(n) {
+        return 1
+    }
+    if n == "wrapping_add" || n == "wrapping_sub" || n == "wrapping_mul" {
+        return 2
+    }
+    if n == "bit_and" || n == "bit_or" || n == "bit_xor" {
+        return 3
+    }
+    if n == "bit_not" {
+        return 4
+    }
+    if n == "shl" || n == "shr" || n == "rotl" || n == "rotr" {
+        return 5
+    }
+    return 0
+}
+
+// The fixed-width type a type is (or refines): "Byte", "U16", "U32", "I32" or "".
+fn fixed_of_f(g: Prog, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if t == "std/core.Byte" || t == "std/core.U16" || t == "std/core.U32" || t == "std/core.I32" {
+        return substr(t, 9, len(t))
+    }
+    if fuel == 0 || !is_named(t) {
+        return ""
+    }
+    let i = find_type(g, t)
+    if i < 0 {
+        return ""
+    }
+    return fixed_of_f(g, g.types[i].base, fuel - 1)
+}
+
+fn fixed_of(g: Prog, t: Str) -> Str {
+    return fixed_of_f(g, t, small(len(g.types)) + 1)
+}
+
+fn wrap_target(n: Str) -> Str {
+    if n == "wrap_byte" {
+        return "Byte"
+    }
+    if n == "wrap_u16" {
+        return "U16"
+    }
+    if n == "wrap_i32" {
+        return "I32"
+    }
+    return "U32"
 }
 
 // A declared (named) type, as opposed to a builtin or an array type.
@@ -2522,6 +2580,21 @@ fn expr_array(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) ->
     return t
 }
 
+// The array type that t is or refines, with its element type unchanged.
+fn top_array(g: Prog, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if is_array(t) || fuel == 0 || !is_named(t) {
+        return t
+    }
+    let i = find_type(g, t)
+    if i < 0 {
+        return t
+    }
+    return top_array(g, g.types[i].base, fuel - 1)
+}
+
 fn expr_index(inout c: Ck, n: parse.Node, md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
@@ -2534,7 +2607,8 @@ fn expr_index(inout c: Ck, n: parse.Node, md: Int, g: Int) -> Str
     }
     let b = base(c.prog, ta)
     if is_array(b) {
-        return elem(b)
+        // the element type as written (`[U32]` has U32 elements, not Int)
+        return elem(top_array(c.prog, ta, small(len(c.prog.types)) + 1))
     }
     if b == "Str" {
         // the byte at i
@@ -2906,6 +2980,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_array(&c, k, args, md, g)
         return t
     }
+    if fixed_fn(name) != 0 {
+        let t = call_fixed(&c, k, name, args, md, g)
+        return t
+    }
     let ei = variant_enum(c.prog, name)
     if ei >= 0 {
         let e = c.prog.enums[ei]
@@ -3041,6 +3119,70 @@ fn call_str(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         i = i + 1
     }
     return "Str"
+}
+
+// The integer operand of a fixed-width builtin: its fixed-width type, or ""
+// for a plain `Int` (the verifier proves that it fits), or "!" on an error.
+fn fixed_operand(inout c: Ck, k: Int, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    let t = expr(&c, k, md, g)
+    if t == "" {
+        return "!"
+    }
+    if base(c.prog, t) != "Int" {
+        err(&c, "K0202", k, "expected an integer, found " + t)
+        return "!"
+    }
+    return fixed_of(c.prog, t)
+}
+
+fn call_fixed(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let kind = fixed_fn(name)
+    var n = 2
+    if kind == 1 || kind == 4 {
+        n = 1
+    }
+    if len(args) != n {
+        err(&c, "K0204", k, q(name) + " expects " + to_str(n) + " argument(s)")
+        return ""
+    }
+    if kind == 1 {
+        expect_ty(&c, args[0], "Int", md, g)
+        return "std/core." + wrap_target(name)
+    }
+    let t0 = fixed_operand(&c, args[0], md, g)
+    var t1 = ""
+    if kind == 5 {
+        expect_ty(&c, args[1], "Int", md, g)
+    } else if n == 2 {
+        t1 = fixed_operand(&c, args[1], md, g)
+    }
+    if t0 == "!" || t1 == "!" {
+        return ""
+    }
+    var w = t0
+    if w == "" {
+        w = t1
+    }
+    if t0 != "" && t1 != "" && t0 != t1 {
+        errh(&c, "K0202", k, q(name) + " mixes " + t0 + " and " + t1, "give both operands one type: widen with `let v: U32 = b`, or narrow with `wrap_byte(x)`")
+        return ""
+    }
+    if w == "" {
+        errh(&c, "K0202", k, q(name) + " needs an operand of type Byte, U16, U32 or I32", "give the value a fixed-width type, e.g. `let x: U32 = ...` or `wrap_u32(x)`")
+        return ""
+    }
+    if kind != 2 && w == "I32" {
+        errh(&c, "K0202", k, q(name) + " works on unsigned values (Byte, U16, U32), found I32", "convert first, e.g. `wrap_u32(x)`")
+        return ""
+    }
+    record(&c, k, name + "<" + w + ">")
+    return "std/core." + w
 }
 
 fn call_array(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str

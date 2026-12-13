@@ -538,12 +538,17 @@ fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: 
 // their variants.
 fn in_prelude(kind: Str, n: Str) -> Bool {
     if kind == "type" {
-        return n == "Option" || n == "Result"
+        return n == "Option" || n == "Result" || n == "Byte" || n == "U16" || n == "U32" || n == "I32"
     }
     if kind == "var" || kind == "variant" || kind == "callee" {
         return n == "Some" || n == "None" || n == "Ok" || n == "Err"
     }
     return false
+}
+
+// A builtin conversion that returns a fixed-width integer type of std/core.
+pub fn is_wrap(n: Str) -> Bool {
+    return n == "wrap_byte" || n == "wrap_u16" || n == "wrap_u32" || n == "wrap_i32"
 }
 
 // Does a package use a prelude name that it does not declare itself?
@@ -562,6 +567,10 @@ fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
             let n = p.nodes[k]
             let nk = name_kind(n.kind, n.text)
             if in_prelude(nk, n.text) && index_of(info.decls, n.text) < 0 && index_of(info.variants, n.text) < 0 {
+                return true
+            }
+            // the wrapping conversions return a prelude type
+            if n.kind == "call" && is_wrap(n.text) {
                 return true
             }
             k = k + 1

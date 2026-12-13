@@ -26,7 +26,23 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 | `struct S { f: T, ... }` | 構造体（値型） |
 | `enum E { A(T, ...), B }` | 列挙型（代数的データ型） |
 | `type T = <型> where <式>` | 篩型（`Int` / `Bool` / `Str` または別の篩型を制約）。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
+| `Byte`・`U16`・`U32`・`I32` | 固定幅整数。`std/core` の篩型（`Byte` は `0 <= self && self < 256` の `Int`）で、import なしで使える。広げる方向は常に可能で、狭める方向は値が範囲に収まることが証明義務になる。`+ - *` の結果は `Int`（[ADR 0017](adr/0017-fixed-width-integers.md)） |
 | `Io` | I/O ケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
+
+固定幅整数のラップとビット演算は、組み込み関数で書きます。
+
+| 関数 | 意味 |
+|---|---|
+| `wrap_byte(x)`・`wrap_u16(x)`・`wrap_u32(x)`・`wrap_i32(x)` | 任意の整数を、その型の範囲に剰余で畳む |
+| `wrapping_add(a, b)`・`wrapping_sub(a, b)`・`wrapping_mul(a, b)` | 同じ固定幅型の値どうしを演算し、その型にラップする（`I32` も可） |
+| `bit_and(a, b)`・`bit_or(a, b)`・`bit_xor(a, b)`、`bit_not(a)` | ビットごとの演算（符号なしの `Byte`・`U16`・`U32` のみ、2 つの値は同じ型） |
+| `shl(x, n)`・`shr(x, n)`・`rotl(x, n)`・`rotr(x, n)` | シフトと回転（符号なしの `Byte`・`U16`・`U32` のみ。`shl` は幅を超えたビットを捨てる）。`0 <= n < 幅` が証明義務 |
+
+```kei
+fn big0(x: U32) -> U32 {
+    return bit_xor(bit_xor(rotr(x, 2), rotr(x, 13)), rotr(x, 22))
+}
+```
 
 再帰的な型も書けます。再帰は列挙型のバリアントを経由する必要があり、有限の値を作れない型（`struct Dir { kids: [Dir] }`、`enum Loop { More(Loop) }`）は K0212 になります。空の配列は再帰の終端とはみなされないため、`Option` や再帰しないバリアントで終端させます。
 

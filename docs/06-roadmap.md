@@ -78,7 +78,8 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | D2 | 診断の改善と `kei fix` | D | — | v0.3 | ⬜ |
 | L3 | 再帰型と再帰 spec fn | L | L1 | v0.3 | ✅ |
 | L4 | std/collections（Map・Set） | L | L1, L3 | v0.3 | ✅ |
-| L5 | 固定幅整数・`Byte`・`F64` | L | — | v0.3 | ⬜ |
+| L5 | 固定幅整数・`Byte` | L | — | v0.3 | ✅ |
+| L5b | `F64`・`U64` | L | L5 | v0.4 | ⬜ |
 | L6 | クロージャ（値捕捉） | L | L1 | v0.3 | ⬜ |
 | S2 | std/time・std/rand・std/path・std/fs 拡張 | S | L2, V4 | v0.3 | ⬜ |
 | S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ⬜ |
@@ -196,9 +197,14 @@ graph LR
 - 完了条件: `get`/`insert`/`remove`/`len`/走査が契約付きで、実装がモデルに対して proved（または実装部分のみ `extern` として PBT 10 万件）。単語頻度カウントの例題が Go 版の 1.5 倍以内の速度。
 - 実装: キーの型ごとに `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）を用意し、それぞれ `Map<V>` と `Set` を持つ。挿入順の密な配列と開番地法の索引で実装し、索引の不変条件と各操作の契約まで proved。任意のキー型の `Map<K, V>` は L7 で入れる。前提として、仕様の中の構造的 `==`（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）、式としての `if`・`Bool` の `match`・`[]` の型推論（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）を追加した。単語頻度と整数キーのベンチ（`bench/maps.kei`）は Go 版より速い（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)、`tests/maps.rs`）。
 
-**L5 固定幅整数・`Byte`・`F64`**
+**L5 固定幅整数・`Byte`**
 - 内容: `I32`・`U32`・`U64`・`Byte`（= U8）、明示変換のみ。ビット演算は SMT のビットベクタで。`F64` は証明対象外の演算（`tested` 扱い）として導入し、`NaN` 比較等の落とし穴を診断で警告。
 - 完了条件: SHA-256 の圧縮関数を `U32` で書いて既知ベクタで PBT 合格、オーバーフロー義務が proved。
+- 実装: `Byte`・`U16`・`U32`・`I32` を `std/core` の篩型（プレリュード）として入れた。値は `Int` の部分集合なので、広げる方向は常に可能で、狭める方向は証明義務になる。ラップ（`wrap_u32`・`wrapping_add` など）とビット演算（`bit_and`・`shl`・`rotr` など、符号なし型のみ）は組み込み関数で明示し、検証器はビットベクタで表す。SHA-256（`tests/fixed/sha256.kei`）は全義務を約 0.2 秒で証明でき、FIPS 180-4 のベクタに一致した。`U64` は `Int` の部分集合にできないため、`F64` とともに L5b に分けた（[ADR 0017](adr/0017-fixed-width-integers.md)、`tests/fixed.rs`）。
+
+**L5b `F64`・`U64`**
+- 内容: `F64` は証明対象外の演算（`tested` 扱い）として導入し、`NaN` 比較などの落とし穴を診断で警告する。`U64` は 2^63 以上の値を表せる別の表現で入れる。
+- 完了条件: `F64` の四則演算と比較が PBT で IEEE 754 と一致する。`U64` で SHA-512 の既知ベクタに合格する。
 
 **L6 クロージャ（値捕捉）**
 - 内容: 捕捉は値コピーのみ（MVS を保つ）。関数型 `fn(T) -> U` に純粋性/エフェクトを含める（V4 前は「純粋のみ」）。`map`・`filter`・`fold` を std に。

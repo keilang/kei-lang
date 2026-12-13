@@ -1,0 +1,7 @@
+// Type errors: fixed-width builtins need fixed-width operands of one type.
+fn f(a: U32, b: Byte, i: I32, n: Int) {
+    let x = wrapping_add(n, 1)
+    let y = bit_xor(a, b)
+    let z = bit_and(i, i)
+    let w = shl(n, 1)
+}
