@@ -1480,8 +1480,8 @@ impl<'a> Cg<'a> {
             ExprKind::Match(scrut, arms) => {
                 let (ts, ty) = self.borrow(scrut, spec);
                 let en = match self.base(&ty) {
-                    TypeRef::Named(n) => self.enums[n.as_str()],
-                    _ => unreachable!(),
+                    TypeRef::Named(n) => Some(self.enums[n.as_str()]),
+                    _ => None, // a match on Bool
                 };
                 let m = self.fresh("k_m");
                 let r = self.fresh("k_r");
@@ -1519,10 +1519,13 @@ impl<'a> Cg<'a> {
     }
 
     /// Condition and bindings (name, type, C source) for a pattern over `m`.
-    fn pattern(&self, en: &EnumDecl, pat: &Pattern, m: &str) -> (String, Vec<(String, TypeRef, String)>) {
+    fn pattern(&self, en: Option<&EnumDecl>, pat: &Pattern, m: &str) -> (String, Vec<(String, TypeRef, String)>) {
         match pat {
             Pattern::Wildcard => ("1".into(), Vec::new()),
             Pattern::Variant { name, binds } => {
+                let Some(en) = en else {
+                    return (if name == "true" { m.to_string() } else { format!("!{m}") }, Vec::new());
+                };
                 let vi = en.variants.iter().position(|v| &v.name == name).unwrap();
                 let v = &en.variants[vi];
                 let bs =
@@ -1835,8 +1838,8 @@ impl<'a> Cg<'a> {
             StmtKind::Match { scrut, arms } => {
                 let (ts, ty) = self.expr(scrut, false);
                 let en = match self.base(&ty) {
-                    TypeRef::Named(n) => self.enums[n.as_str()],
-                    _ => unreachable!(),
+                    TypeRef::Named(n) => Some(self.enums[n.as_str()]),
+                    _ => None, // a match on Bool
                 };
                 let m = self.fresh("k_m");
                 let temps = self.declare_temps(ind);

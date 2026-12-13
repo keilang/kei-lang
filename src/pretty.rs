@@ -104,6 +104,11 @@ fn at(e: &Expr, p: u8) -> String {
             };
             (format!("{} {} {}", at(x, l), op_text(*op), at(y, r)), q)
         }
+        // generated structural equality in a contract prints as written
+        ExprKind::Call(n, args) if args.len() == 2 && (n.starts_with("__eq<") || n.starts_with("__ne<")) => {
+            let op = if n.starts_with("__eq<") { "==" } else { "!=" };
+            (format!("{} {op} {}", at(&args[0], 5), at(&args[1], 5)), 4)
+        }
         ExprKind::Call(n, args) => (format!("{}({})", short(n), list(args)), 9),
         ExprKind::Quant(q, v, lo, hi, body) => {
             let k = if *q == Quant::Forall { "forall" } else { "exists" };
@@ -120,6 +125,14 @@ fn at(e: &Expr, p: u8) -> String {
             (format!("{} {{ {} }}", short(n), fs.join(", ")), 9)
         }
         ExprKind::Is(x, v) => (format!("{} is {}", at(x, 5), short(v)), 4),
+        // `if c { a } else { b }` is kept as a match on Bool
+        ExprKind::Match(s, arms)
+            if arms.len() == 2
+                && matches!(&arms[0].0, Pattern::Variant { name, .. } if name == "true")
+                && matches!(&arms[1].0, Pattern::Variant { name, .. } if name == "false") =>
+        {
+            (format!("if {} {{ {} }} else {{ {} }}", expr(s), expr(&arms[0].1), expr(&arms[1].1)), 9)
+        }
         ExprKind::Match(s, arms) => {
             let arms: Vec<String> = arms
                 .iter()

@@ -56,7 +56,7 @@ if w == "hello" { ... }           // 内容の比較
 ### 配列
 
 ```kei
-let xs = [3, 1, 4]          // リテラル（空配列は `array(0, x)`）
+let xs = [3, 1, 4]          // リテラル（`[]` は使う場所から型が決まる: `var ws: [Int] = []`）
 let ys = array(10, 0)       // 長さ 10、要素 0
 var zs = xs                 // コピー（実体は共有され、書き込み時に複製）
 zs[0] = 9                   // 添字は範囲内であることが証明義務
@@ -81,7 +81,7 @@ if t is Freeze { ... }
 ```
 
 `match` は網羅的でなければなりません（K0214）。`_` で残りをまとめて受けられます。
-`==` と `!=` は `Int`・`Bool`・`Str` に使えます（構造体・列挙型・配列の直接比較は未対応です）。
+コードの中の `==` と `!=` は `Int`・`Bool`・`Str` に使えます。仕様の中（`requires`・`ensures`・`invariant`・`assert`・`spec fn`）では、構造体・列挙型・配列・型パラメータの値を含むすべての型で使え、フィールドごと・要素ごとの構造的等価を意味します（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）。
 
 ### ジェネリクス
 
@@ -104,7 +104,7 @@ let e: Option<Str> = None                // None だけでは T が決まらな�
 ```
 
 - 式の中では型引数を書きません。引数の型と、文脈が期待する型（`let` の型注釈、関数の引数、戻り値、フィールド、代入先）から推論します。推論できないときはエラーになります（K0219）。
-- ジェネリック宣言は 1 回だけ型検査します。型パラメータの値には受け渡し・代入・`match` での取り出しだけが使え、`==` や算術は使えません。
+- ジェネリック宣言は 1 回だけ型検査します。型パラメータの値には受け渡し・代入・`match` での取り出しだけが使え、コードの中では `==` や算術は使えません（仕様の中の `==` は使えます）。
 - コンパイラは使われている型引数ごとに宣言を複製し（単相化）、`Option<Int>`・`id<Int>` のような名前の通常の宣言として、インスタンスごとに証明・PBT・C 生成を行います（[ADR 0007](adr/0007-generics-by-monomorphization.md)）。一度も使われないジェネリック関数は検証されません（`kei verify` などが note で知らせます）。
 - 型パラメータを要素とする配列（`[T]`）を扱うジェネリック宣言に、配列型を型引数として渡すことはできません（直接の入れ子配列になるため、K0202）。
 
@@ -147,6 +147,7 @@ fn name(a: Int, b: Bool) -> Int
 ```
 
 - 仕様式（`requires` / `ensures` / `invariant` / `assert`）では `==>`、`forall i in lo..hi: e`、`exists`、`match` 式が使えます。仕様の算術は数学的整数（上限なし）です。
+- 式としての `if c { a } else { b }`（`else` は必須、`else if` で続けられる）と、`Bool` に対する `match b { true => ..., false => ... }` は、通常の式でも再帰 `spec fn` の場合分けでも使えます（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）。
 - 仕様から呼べるのは `spec fn` と、本体が `{ return <式> }` だけの純粋関数です。後者は仕様の中で定義が展開されます。
 - 実行コードからの呼び出しはモジュラーに検証されます（呼び出し先の `requires` を証明し、`ensures` を仮定します）。
 
@@ -255,7 +256,7 @@ while cond
 
 ## 既知の制限（v0.1）
 
-- 直接の入れ子配列（`[[T]]`、構造体で包めば可）、再帰型の値どうしの `==`、制約付きジェネリクス（`==` などが使える型パラメータ）、マップ型などのコレクションは未対応です（配列への末尾追記は組み込み `push` で行えます）。
+- 直接の入れ子配列（`[[T]]`、構造体で包めば可）、コードの中での合成型の `==`、制約付きジェネリクス（`==` などが使える型パラメータ）、任意のキー型の Map（現在は `std/strmap`・`std/intmap` のみ）は未対応です（配列への末尾追記は組み込み `push` で行えます）。
 - `std/os` の関数の契約は検証されず、信頼基盤に含まれます（`kei cert` の `trusted_externs`）。
 - 並行処理（M3）、エフェクト行、`protocol`（M4）はまだありません。ネットワークは `std/net` のイベントループとワーカープロセスで扱います。
 - パフォーマンス上の挙動: `s = s + t`（文字列）と `xs = push(xs, v)`（構造体フィールドへの同様の代入を含む）は、バッファが共有されていなければその場で追記します。`s = s + a + b + c` も a, b, c を順に追記します（ただし a〜c のどれかが s を読むときは、普通に連結してから代入します）。一方、入れ子の代入（`x.items[i] = v` など）は一時変数を経由するため、内側の配列がコピーされます（O(n)）。ループ内で多用する場合は配列をローカル変数に取り出して更新してください。
@@ -283,6 +284,8 @@ while cond
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
 | `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |
 | `std/fmt` | `pad_left`、`pad_right`、`zero_pad`、`columns`。書式文字列は持たない（書式と引数の食い違いを型で防げないため） |
+| `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`contains`、`remove`、`size`、`key_at`、`value_at`）と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。各操作が不変条件 `ok(m)`（Set は `set_ok(s)`）を前提として保つため、Map を変更するループの不変条件には `strmap.ok(m)` を書く（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
+| `std/intmap` | `Int` キー版（API は `std/strmap` と同じ） |
 | `std/encoding` | `hex_encode`/`hex_decode`、`base64_encode`/`base64_decode`（`=` パディング必須）、`base64url_encode`/`base64url_decode`（パディングなし、`=` は拒否）、`utf8_error`/`is_utf8`（UTF-8 検証）、`percent_encode`/`percent_decode`。復号関数は `Result<Str, DecodeError>`（成功時は `Ok(バイト列)`、失敗時は最初の不正バイト位置を `at` フィールドに持つ `Err(DecodeError)`）を返し、非正規形は拒否 |
 | `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`env`（環境変数）。すべて `Io` が必要 |
 

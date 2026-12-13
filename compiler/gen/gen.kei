@@ -1098,6 +1098,15 @@ struct Pat { cond: Str, binds: Frame, srcs: [Str] }
 fn pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
     let p = nd(g, pk)
     var out = Pat { cond: "1", binds: frame(), srcs: array(0, "") }
+    // a match on Bool
+    if p.kind == "pat" && ei < 0 && p.text == "true" {
+        out.cond = m
+        return out
+    }
+    if p.kind == "pat" && ei < 0 && p.text == "false" {
+        out.cond = "!" + m
+        return out
+    }
     if p.kind != "pat" || ei < 0 || ei >= len(g.prog.enums) {
         return out
     }

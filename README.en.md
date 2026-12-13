@@ -263,6 +263,7 @@ fn main(io: Io) {
 - **APIs that prevent accidents**: static files are served only through a `SafePath` (a refinement type for normalized paths), so directory traversal via `/../` or `%2e%2e` cannot be written. `query_get` returns `Found`, `Missing` or `Malformed`, and `route_match` (such as `/users/:id`) returns an `Option`, so exhaustive `match` prevents missing, malformed or unmatched input from slipping through.
 - **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are parsed with the same proved parser as the server, enforcing size limits and an overall timeout; calls return a `Result`, with `Err(reason)` on failure (plain `http://` only; blocks the calling process).
 - **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
+- **Maps and sets**: `Map<V>` and `Set` in `std/strmap` (string keys) and `std/intmap` (integer keys). They keep insertion order, and `get` returns an `Option<V>`. The internal invariants (distinct keys, correct probing) and the contracts of `put`, `get` and `remove` are proved. On the word-frequency benchmark they run faster than Go's `map`.
 - **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders and validators reject non-canonical input and report the offset of the first invalid byte.
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
@@ -286,7 +287,7 @@ The Kei type checker reports the same diagnostics (code, position, message, hint
 
 Kei 0.1 is a **research prototype**, not ready for production.
 
-- No constrained generics (type parameters that support `==` and the like), maps or directly nested arrays (`[[T]]`) yet.
+- No constrained generics (type parameters that support `==` and the like), maps with arbitrary key types (keys are `Str` or `Int` for now) or directly nested arrays (`[[T]]`) yet.
 - Concurrency, effect rows and `protocol` are on the roadmap.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`).
 
@@ -313,6 +314,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **N1–N4** networking: `std/net` (TCP, epoll/kqueue, worker processes), `std/http` (a proved HTTP/1.1 parser and server with limits, timeouts and graceful shutdown), `decreases *` ([docs/05-net.md](docs/05-net.md), Japanese)
 - [x] **M2e** the type checker ported to Kei, generics (monomorphized and verified per instance)
 - [x] **L3** recursive types (`enum Tree { Leaf, Node(Tree, Int, Tree) }`) and recursive `spec fn`s, with termination proved by value size
+- [x] **L4** hash maps and sets (`std/strmap`, `std/intmap`, proved down to the index invariants), structural `==` in specifications, `if` expressions, `[]` typed by its context
 - [ ] **M3** structured concurrency (scoped tasks, channels, cancellation)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
@@ -338,7 +340,7 @@ src/
   codegen.rs                    C generation and the PBT harness
   diag.rs                       diagnostics and error codes
   main.rs                       CLI
-std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/encoding and std/http are proved; std/os and std/net include trusted externs)
+std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/encoding and std/http are proved; std/os and std/net include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
 ```
 

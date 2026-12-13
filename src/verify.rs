@@ -31,6 +31,7 @@ const STR_PRELUDE: &str = "(define-fun str_eq ((a Str) (b Str)) Bool (and (= (ln
 (define-fun str_cat ((a Str) (b Str)) Str (mk_Str (lambda ((i Int)) (ite (< i (ln_Str a)) (select (dat_Str a) i) (select (dat_Str b) (- i (ln_Str a))))) (+ (ln_Str a) (ln_Str b))))
 (define-fun str_sub ((s Str) (lo Int) (hi Int)) Str (mk_Str (lambda ((i Int)) (select (dat_Str s) (+ i lo))) (- hi lo)))
 (declare-fun str_of_int (Int) Str)
+(define-fun str_canon ((s Str)) Str (mk_Str (lambda ((i Int)) (ite (and (<= 0 i) (< i (ln_Str s))) (select (dat_Str s) i) 0)) (ln_Str s)))
 ";
 
 type FactId = u32;
@@ -702,7 +703,7 @@ fn extract_syms_and_sels(text: &str, is_const: &[bool], collect_sels: bool) -> (
                 }
             } else if tok.starts_with("ln_") || tok.contains("__") {
                 sels.push(tok.to_string());
-            } else if matches!(tok, "str_eq" | "str_cat" | "str_sub" | "str_of_int") {
+            } else if matches!(tok, "str_eq" | "str_cat" | "str_sub" | "str_of_int" | "str_canon") {
                 sels.push("dat_Str".to_string());
                 sels.push("ln_Str".to_string());
                 if is_head && dat_depth.is_none() {
@@ -825,7 +826,15 @@ impl<'a> Gen<'a> {
                 }
                 None => continue,
             };
-            decls.push(format!("({} ({}) {})", sf_name(name), ps.join(" "), self.ctx.sort(&f.ret)));
+            let sf = sf_name(name);
+            // A generated structural equality is reflexive; Z3 cannot see
+            // that through a recursive definition without induction.
+            if ps.len() == 2 && (name.starts_with("__eq<") || name.starts_with("__ne<")) {
+                let so = self.ctx.sort(&f.params[0].ty);
+                let fact = if name.starts_with("__eq<") { format!("({sf} x$ x$)") } else { format!("(not ({sf} x$ x$))") };
+                let _ = writeln!(axioms, "(assert (forall ((x$ {so})) (! {fact} :pattern (({sf} x$ x$)))))");
+            }
+            decls.push(format!("({} ({}) {})", sf, ps.join(" "), self.ctx.sort(&f.ret)));
             bodies.push(body);
         }
         self.rec_defs = format!("(define-funs-rec ({}) ({}))\n{axioms}", decls.join(" "), bodies.join(" "));
@@ -1206,8 +1215,10 @@ impl<'a> Gen<'a> {
                                 (format!("(str_cat {ta} {tb})"), TypeRef::Str)
                             }
                         }
-                        BinOp::Eq => (format!("(str_eq {ta} {tb})"), TypeRef::Bool),
-                        _ => (format!("(not (str_eq {ta} {tb}))"), TypeRef::Bool),
+                        // contents are equal exactly when the representatives
+                        // (the bytes in range, zero elsewhere) are equal
+                        BinOp::Eq => (format!("(= (str_canon {ta}) (str_canon {tb}))"), TypeRef::Bool),
+                        _ => (format!("(not (= (str_canon {ta}) (str_canon {tb})))"), TypeRef::Bool),
                     };
                 }
                 let guard = match op {
@@ -1353,8 +1364,8 @@ impl<'a> Gen<'a> {
             ExprKind::Match(scrut, arms) => {
                 let (ts, ty) = self.eval(scrut, env, assume, spec);
                 let en = match self.ctx.base(&ty) {
-                    TypeRef::Named(n) => self.ctx.enums[n.as_str()],
-                    _ => unreachable!(),
+                    TypeRef::Named(n) => Some(self.ctx.enums[n.as_str()]),
+                    _ => None, // a match on Bool
                 };
                 let mut conds = Vec::new();
                 let mut vals = Vec::new();
@@ -1398,7 +1409,7 @@ impl<'a> Gen<'a> {
     }
 
     /// Condition under which `pat` matches `scrut`, and the environment with its bindings.
-    fn bind_pattern(&mut self, en: &EnumDecl, pat: &Pattern, scrut: &str, env: &Env, prior: &[String]) -> (String, Env) {
+    fn bind_pattern(&mut self, en: Option<&EnumDecl>, pat: &Pattern, scrut: &str, env: &Env, prior: &[String]) -> (String, Env) {
         let mut env2 = env.clone();
         match pat {
             Pattern::Wildcard => {
@@ -1406,6 +1417,10 @@ impl<'a> Gen<'a> {
                 (c, env2)
             }
             Pattern::Variant { name, binds } => {
+                let Some(en) = en else {
+                    let c = if name == "true" { scrut.to_string() } else { format!("(not {scrut})") };
+                    return (c, env2);
+                };
                 let v = en.variants.iter().find(|v| &v.name == name).unwrap();
                 for (i, (b, ft)) in binds.iter().zip(&v.fields).enumerate() {
                     env2.insert(b.clone(), (format!("(V_{}__{} {scrut})", name, i), ft.clone()));
@@ -1574,7 +1589,22 @@ impl<'a> Gen<'a> {
                     );
                 }
             }
-            let args: Vec<&str> = targs.iter().map(|x| x.0.as_str()).collect();
+            // A string argument is passed as the representative of its
+            // contents (`str_canon`), so equal strings give equal results:
+            // `==` on Str compares contents, not the SMT representation.
+            // (A parameter of a recursive definition is already a
+            // representative: callers pass one.)
+            let args: Vec<String> = targs
+                .iter()
+                .map(|(x, t)| {
+                    let param = x.starts_with("a$") && x[2..].chars().all(|c| c.is_ascii_digit());
+                    if self.ctx.base(t) == TypeRef::Str && !param {
+                        format!("(str_canon {x})")
+                    } else {
+                        x.clone()
+                    }
+                })
+                .collect();
             let t = if args.is_empty() { sf_name(name) } else { format!("({} {})", sf_name(name), args.join(" ")) };
             return (t, f.ret.clone());
         }
@@ -1768,8 +1798,8 @@ impl<'a> Gen<'a> {
                 let env = st.env.clone();
                 let (ts, ty) = self.eval(scrut, &env, &mut st.assume, false);
                 let en = match self.ctx.base(&ty) {
-                    TypeRef::Named(n) => self.ctx.enums[n.as_str()],
-                    _ => unreachable!(),
+                    TypeRef::Named(n) => Some(self.ctx.enums[n.as_str()]),
+                    _ => None, // a match on Bool
                 };
                 let mut out = Vec::new();
                 let mut prior = Vec::new();
@@ -2794,7 +2824,12 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
             if goal.contains("tdiv") || goal.contains("tmod") {
                 need_prelude = true;
             }
-            if goal.contains("str_eq") || goal.contains("str_cat") || goal.contains("str_sub") || goal.contains("str_of_int") {
+            if goal.contains("str_eq")
+                || goal.contains("str_canon")
+                || goal.contains("str_cat")
+                || goal.contains("str_sub")
+                || goal.contains("str_of_int")
+            {
                 need_str_prelude = true;
             }
             for &fid in facts {
@@ -2804,7 +2839,12 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
                     if t.contains("tdiv") || t.contains("tmod") {
                         need_prelude = true;
                     }
-                    if t.contains("str_eq") || t.contains("str_cat") || t.contains("str_sub") || t.contains("str_of_int") {
+                    if t.contains("str_eq")
+                        || t.contains("str_canon")
+                        || t.contains("str_cat")
+                        || t.contains("str_sub")
+                        || t.contains("str_of_int")
+                    {
                         need_str_prelude = true;
                     }
                 }

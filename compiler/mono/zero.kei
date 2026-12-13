@@ -1,0 +1,163 @@
+// Empty array literals. The checker gives `[]` the array type that the
+// place it is used in expects and records it on the node; here, after
+// instantiation, `[]` becomes `array(0, z)` with some value z of the element
+// type. z is never read: it only fixes the element type for code
+// generation and the verifier.
+
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+// A value of type t built from literals, or -1 when none is found within
+// fuel steps (the checker has already rejected types without a finite value).
+fn zero_n(inout g: Gen2, units: [load.Unit], t0: Str, fuel: Int) -> Int
+    decreases fuel
+{
+    if fuel <= 0 {
+        return -1
+    }
+    let t = unalias(units, t0)
+    if t == "Int" {
+        let r = nd(&g, "int", "", array(0, 0))
+        return r
+    }
+    if t == "Bool" {
+        let r = bool_n(&g, false)
+        return r
+    }
+    if t == "Str" {
+        let r = nd(&g, "str", "", array(0, 0))
+        return r
+    }
+    if is_array(t) && len(t) >= 2 {
+        let e = zero_n(&g, units, substr(t, 1, len(t) - 1), fuel - 1)
+        if e < 0 {
+            return -1
+        }
+        let n = nd(&g, "int", "", array(0, 0))
+        let r = nd(&g, "call", "array", [n, e])
+        return r
+    }
+    let w = find_decl(units, t)
+    if w.unit < 0 || w.unit >= len(units) {
+        return -1
+    }
+    let p = units[w.unit].p
+    let d = parse.node(p, w.node)
+    if d.kind == "struct" {
+        var fs = array(0, 0)
+        var i = 0
+        while i < len(d.kids)
+            invariant 0 <= i && i <= len(d.kids)
+            decreases len(d.kids) - i
+        {
+            let f = parse.node(p, d.kids[i])
+            if len(f.kids) > 0 {
+                let z = zero_n(&g, units, ty_of(p, f.kids[0]), fuel - 1)
+                if z < 0 {
+                    return -1
+                }
+                let fi = nd(&g, "finit", f.text, [z])
+                fs = push(fs, fi)
+            }
+            i = i + 1
+        }
+        let r = nd(&g, "lit", d.text, fs)
+        return r
+    }
+    if d.kind == "enum" {
+        // a variant without a payload if there is one, else the first whose
+        // payload can be built
+        var i = 0
+        while i < len(d.kids)
+            invariant 0 <= i && i <= len(d.kids)
+            decreases len(d.kids) - i
+        {
+            let v = parse.node(p, d.kids[i])
+            if len(v.kids) == 0 {
+                let r = nd(&g, "var", v.text, array(0, 0))
+                return r
+            }
+            i = i + 1
+        }
+        i = 0
+        while i < len(d.kids)
+            invariant 0 <= i && i <= len(d.kids)
+            decreases len(d.kids) - i
+        {
+            let v = parse.node(p, d.kids[i])
+            var zs = array(0, 0)
+            var j = 0
+            var good = true
+            while j < len(v.kids) && good
+                invariant 0 <= j && j <= len(v.kids)
+                decreases len(v.kids) - j
+            {
+                let z = zero_n(&g, units, ty_of(p, v.kids[j]), fuel - 1)
+                if z < 0 {
+                    good = false
+                } else {
+                    zs = push(zs, z)
+                }
+                j = j + 1
+            }
+            if good {
+                let r = nd(&g, "call", v.text, zs)
+                return r
+            }
+            i = i + 1
+        }
+    }
+    return -1
+}
+
+// Rewrite every typed `[]` as `array(0, z)`.
+fn fill_empty_arrays(inout units: [load.Unit]) {
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u
+        decreases len(units) - u
+    {
+        var x = units[u]
+        var p = x.p
+        var g = Gen2 { nodes: p.nodes, line: 0 }
+        let end = len(g.nodes)
+        var k = 0
+        while k < end
+            invariant 0 <= k
+            decreases end - k
+        {
+            fill_at(&g, units, k)
+            k = k + 1
+        }
+        p.nodes = g.nodes
+        x.p = p
+        units[u] = x
+        u = u + 1
+    }
+}
+
+fn fill_at(inout g: Gen2, units: [load.Unit], k: Int) {
+    let ns0 = g.nodes
+    if k < 0 || k >= len(ns0) {
+        return
+    }
+    let n = ns0[k]
+    if n.kind != "array" || len(n.kids) != 0 || !is_array(n.text) || len(n.text) < 2 {
+        return
+    }
+    g.line = n.line
+    let z = zero_n(&g, units, substr(n.text, 1, len(n.text) - 1), 32)
+    if z < 0 {
+        return
+    }
+    let c = nd(&g, "int", "", array(0, 0))
+    var ns = g.nodes
+    if k < len(ns) {
+        var m = ns[k]
+        m.kind = "call"
+        m.text = "array"
+        m.kids = [c, z]
+        ns[k] = m
+    }
+    g.nodes = ns
+}

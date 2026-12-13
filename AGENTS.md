@@ -72,6 +72,10 @@ Things the prover always checks automatically: integer overflow (64-bit `Int`), 
 
 Recursion over data: recursive enums (`enum Tree { Leaf, Node(Tree, Int, Tree) }`) and recursive `spec fn`s are supported. Annotate a recursive function with `decreases t` on the value and recurse only on subvalues extracted by `match`. Prove inductive properties with a lemma—a function with the same `decreases` whose `ensures` states the property—and call it where the property is needed (see `tests/recursive/bst.kei`).
 
+Conditionals, empty arrays and equality: `if c { a } else { b }` (the `else` is required) and `match b { true => ..., false => ... }` work everywhere, including `spec fn` bodies. `[]` takes its type from where it is used (`var xs: [Int] = []`). In contracts, `==` and `!=` compare any two values of the same type structurally; in code they work on `Int`, `Bool` and `Str` only.
+
+Maps and sets: `std/strmap` (`Str` keys) and `std/intmap` (`Int` keys) provide `Map<V>` (`new`, `put`, `get`, `contains`, `remove`, `size`, `key_at`, `value_at`) and `Set` (`new_set`, `set_add`, `set_has`, ...). Every operation on an existing map requires and preserves the invariant `ok(m)` (`set_ok(s)` for `Set`), so a loop that modifies a map needs `invariant strmap.ok(m)` (see `tests/maps/words.kei`).
+
 Things that do not exist, on purpose: null, exceptions, implicit conversions, overloading, macros, global mutable state and shadowing. There is one way to write each thing.
 
 ## Reading diagnostics

@@ -1,0 +1,14 @@
+// equality of a type that holds an array of itself would recurse through
+// a quantifier, which the verifier cannot unfold
+enum Rose {
+    Bud,
+    Stem([Rose]),
+}
+
+fn same(r: Rose) -> Rose
+    ensures result == r
+{
+    return r
+}
+
+fn main() {}

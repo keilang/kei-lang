@@ -1,0 +1,11 @@
+// a wrong contract over arrays: the test harness finds a counterexample
+fn keep(xs: [Int]) -> [Int]
+    ensures result == xs
+{
+    if len(xs) > 2 {
+        return [1]
+    }
+    return xs
+}
+
+fn main() {}

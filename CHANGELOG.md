@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### 追加
+- `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）: ハッシュマップ `Map<V>`（`new`・`put`・`get`・`contains`・`remove`・`size`・`key_at`・`value_at`）と集合 `Set`（`new_set`・`set_add`・`set_has`・`set_remove`・`set_size`・`set_at`）。挿入順の密な配列と開番地法の索引で実装し、キーが互いに異なること・探索の正しさを含む不変条件 `ok(m)` と各操作の契約を証明済み。ベンチ `bench/maps.kei` を追加し、Go の `map` 版より速く動作する（ADR 0014）
+- 仕様の中の `==`/`!=` がすべての型（構造体・列挙型・配列・型パラメータの値）で使えるようになった。意味は構造的等価で、`compiler/mono` が型ごとに比較用の `spec fn` を生成する。配列を通って自分自身に戻る型の比較は K0226（ADR 0013）
+- 式としての `if c { a } else { b }`（`else` 必須）と、`Bool` に対する `match`（パターン `true`・`false`）。再帰 `spec fn` の場合分けにも使える（ADR 0015）
+- `[]` が使う場所が期待する型（代入先・引数・フィールド・戻り値）を持つようになった（`var xs: [Int] = []`）。型が決まらない場所では従来どおり K0202（ADR 0015）
 - `kei build --cpu CPU`（環境変数 `KEI_CPU`）: 生成コードの CPU 水準を指定する。`native` でビルドしたマシン向けに最適化する
 - `kei review [PATH...] [--base REF] [--markdown | --json]`: base とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更と影響を受ける契約、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更、証明済みの補助関数）を分けて示す。MCP ツール `kei_review` を追加し、CI は PR ごとに結果をジョブ概要と PR コメントに出力する（ADR 0011）
 - `kei cert` に関数ごとの `public`・契約の本文（`contract.text`）・契約が依存する定義（`contract.uses`）・`body_hash` と、`definitions`（`spec fn` などの定義とハッシュ）を追加。`kei cert --diff` は定義の変更をレビュー対象として列挙する
@@ -64,6 +68,8 @@
 - 設計判断の記録 `docs/adr/` を追加（0002: ネットワークの並行モデル、0003: 失敗は値で返し危険な入力は型で防ぐ、0006: TLS 1.3・AEAD のみ採用し耐量子ハイブリッド鍵交換を既定）
 
 ### 変更
+- 検証器で `Str` の `==` を「内容の代表値が等しい」と符号化し、再帰 `spec fn` に渡す文字列引数も代表値に変換するようにした。等しい文字列について仕様関数の結果が等しいことを導けるようになり、`==` が量化子を含まなくなった
+- 生成した再帰的な構造的等価関数に反射律を与え、再帰型の値について `ensures result == t` を証明できるようにした
 - 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
 
 ### 修正

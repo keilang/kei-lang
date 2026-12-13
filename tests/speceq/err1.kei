@@ -1,0 +1,11 @@
+// in code, `==` works on Int, Bool and Str only
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn eq(a: Point, b: Point) -> Bool {
+    return a == b
+}
+
+fn main() {}

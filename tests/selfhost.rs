@@ -19,14 +19,20 @@ const POST_STAGE0: &[&str] = &[
     "tests/strings",
     "tests/fmt",
     "tests/recursive",
+    "tests/speceq",
+    "tests/exprs",
     "std/core",
     "std/strings",
     "std/strconv",
     "std/fmt",
+    "std/strmap",
+    "std/intmap",
+    "tests/maps",
     "std/encoding",
     "std/net",
     "std/http",
     "examples/webserver",
+    "bench/maps.kei",
 ];
 
 fn kei_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -128,6 +134,8 @@ fn embedded_stdlib_is_up_to_date() {
         ("std/strings", "strings.kei"),
         ("std/strconv", "strconv.kei"),
         ("std/fmt", "fmt.kei"),
+        ("std/strmap", "strmap.kei"),
+        ("std/intmap", "intmap.kei"),
     ];
     let lit = |text: &str| {
         let mut o = String::from("\"");
@@ -234,6 +242,8 @@ fn kei_loader_is_verified_and_matches_the_rust_loader() {
     let mut inputs: Vec<PathBuf> = files.iter().map(|f| f.parent().unwrap().to_path_buf()).collect();
     inputs.sort();
     inputs.dedup();
+    // a directory that holds a post-stage0 file links that file too
+    inputs.retain(|d| !POST_STAGE0.iter().any(|f| f.ends_with(".kei") && root.join(f).parent() == Some(d.as_path())));
     inputs.extend(files);
     // a module with qualified names, private names, cycles and missing packages
     let m = std::env::temp_dir().join(format!("keiload-mod-{}", std::process::id()));
@@ -411,6 +421,8 @@ fn keic_compiles_itself_to_a_fixed_point() {
         "tests/recursive/bst.kei",
         "tests/recursive/shapes.kei",
         "tests/recursive/list.kei",
+        "tests/exprs/ok.kei",
+        "tests/maps/ints.kei",
     ] {
         let o = Command::new(p("keic2")).args(["-o", &p("prog"), f]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
