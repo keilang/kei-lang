@@ -1,5 +1,7 @@
 // Nested updates: `r.accounts[i].balance = ...` on value-semantics data.
 // The prover tracks the update precisely; the copy `c` never aliases `b`.
+// The `example` declarations at the end are acceptance examples: each is a
+// concrete case that the contracts alone must decide (roadmap X7).
 
 struct Account { id: Int, balance: Int }
 struct Bank { accounts: [Account], fees: [Int] }
@@ -9,11 +11,88 @@ fn credit(b: Bank, i: Int, amt: Int) -> Bank
     requires 0 <= amt && amt <= 1000
     requires 0 <= b.accounts[i].balance && b.accounts[i].balance <= 1000000
     ensures result.accounts[i].balance == b.accounts[i].balance + amt
+    ensures result.accounts[i].id == b.accounts[i].id
     ensures len(result.accounts) == len(b.accounts)
+    ensures forall j in 0..len(b.accounts): j != i ==> result.accounts[j] == b.accounts[j]
+    ensures result.fees == b.fees
 {
     var r = b
     r.accounts[i].balance = r.accounts[i].balance + amt
     return r
+}
+
+// Takes amt out of account i, or refuses and changes nothing when the
+// balance is too small.
+fn withdraw(inout b: Bank, i: Int, amt: Int) -> Bool
+    requires 0 <= i && i < len(b.accounts) && 0 < amt
+    ensures result == (amt <= old(b).accounts[i].balance)
+    ensures result ==> b.accounts[i].balance == old(b).accounts[i].balance - amt
+    ensures !result ==> b.accounts[i].balance == old(b).accounts[i].balance
+    ensures b.accounts[i].id == old(b).accounts[i].id
+    ensures len(b.accounts) == len(old(b).accounts)
+    ensures forall j in 0..len(b.accounts): j != i ==> b.accounts[j] == old(b).accounts[j]
+    ensures b.fees == old(b).fees
+{
+    if b.accounts[i].balance < amt {
+        return false
+    }
+    b.accounts[i].balance = b.accounts[i].balance - amt
+    return true
+}
+
+// Moves amt from one account to another, or refuses and changes nothing.
+fn transfer(inout b: Bank, from: Int, to: Int, amt: Int) -> Bool
+    requires 0 <= from && from < len(b.accounts) && 0 <= to && to < len(b.accounts) && from != to
+    requires 0 < amt && amt <= 1000
+    requires 0 <= b.accounts[to].balance && b.accounts[to].balance <= 1000000
+    ensures result == (amt <= old(b).accounts[from].balance)
+    ensures result ==> b.accounts[from].balance == old(b).accounts[from].balance - amt
+    ensures result ==> b.accounts[to].balance == old(b).accounts[to].balance + amt
+    ensures !result ==> b.accounts == old(b).accounts
+    ensures len(b.accounts) == len(old(b).accounts)
+{
+    let taken = withdraw(&b, from, amt)
+    if !taken {
+        return false
+    }
+    b = credit(b, to, amt)
+    return true
+}
+
+example overdraft_is_refused {
+    var b = Bank { accounts: [Account { id: 1, balance: 50 }], fees: [] }
+    let ok = withdraw(&b, 0, 80)
+    assert !ok
+    assert b.accounts[0].balance == 50
+}
+
+example the_whole_balance_can_be_withdrawn {
+    var b = Bank { accounts: [Account { id: 1, balance: 50 }], fees: [] }
+    let ok = withdraw(&b, 0, 50)
+    assert ok
+    assert b.accounts[0].balance == 0
+}
+
+example credit_leaves_other_accounts_alone {
+    let b = Bank { accounts: [Account { id: 1, balance: 10 }, Account { id: 2, balance: 20 }], fees: [1] }
+    let c = credit(b, 1, 5)
+    assert c.accounts[1].balance == 25
+    assert c.accounts[0].balance == 10
+    assert c.fees == [1]
+}
+
+example transfer_moves_money {
+    var b = Bank { accounts: [Account { id: 1, balance: 100 }, Account { id: 2, balance: 0 }], fees: [] }
+    let ok = transfer(&b, 0, 1, 30)
+    assert ok
+    assert b.accounts[0].balance == 70 && b.accounts[1].balance == 30
+}
+
+example a_refused_transfer_changes_nothing {
+    var b = Bank { accounts: [Account { id: 1, balance: 10 }, Account { id: 2, balance: 0 }], fees: [] }
+    let ok = transfer(&b, 0, 1, 30)
+    assert !ok
+    assert b.accounts[0].balance == 10 && b.accounts[1].balance == 0
 }
 
 fn main(io: Io) {

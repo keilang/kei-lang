@@ -836,6 +836,7 @@ fn report_kind(k: FnKind) -> &'static str {
     match k {
         FnKind::Property => "property",
         FnKind::Lemma => "lemma",
+        FnKind::Example => "example",
         _ => "function",
     }
 }
@@ -3567,6 +3568,8 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
     let n_vcs = g.vcs.len();
     let mut vc_status: Vec<Option<String>> = vec![None; n_vcs]; // Some("unsat") if proved
     let mut vc_vals: Vec<String> = vec![String::new(); n_vcs];
+    // an example's assertion that no result allowed by the contracts satisfies
+    let mut vc_contradicts: Vec<bool> = vec![false; n_vcs];
 
     // Step 1: trivial syntactic discharge + Modus Ponens goal reduction + COI pruning + dedup.
     let mut pruned_vcs: Vec<(usize, Vec<FactId>, String)> = Vec::new();
@@ -3942,6 +3945,26 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                         }
                     }
                 }
+                if f.kind == FnKind::Example && vc.kind == "assertion" {
+                    // the contracts allow another outcome; do they allow this one at all?
+                    let mut q = base_hdr.clone();
+                    for &fid in &vc.assume {
+                        q.push_str("(assert ");
+                        q.push_str(&g.facts[fid as usize].text);
+                        q.push_str(")\n");
+                    }
+                    q.push_str("(assert ");
+                    q.push_str(&vc.goal);
+                    q.push_str(")\n(check-sat)\n");
+                    let w = ensure_worker(worker).map_err(|e| {
+                        Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3")
+                    })?;
+                    if let Ok(out) = w.send_and_read_until(&q, "@@FB_SAT") {
+                        vc_contradicts[i] = out.lines().any(|l| l.trim() == "unsat");
+                    } else {
+                        *worker = None;
+                    }
+                }
             }
             vc_status[i] = Some(res);
         }
@@ -3979,6 +4002,14 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                     .map(|(j, (user, _, ty))| (user.clone(), values.get(j).map(|v| render(ctx.prog, v, ty)).unwrap_or_else(|| "?".into())))
                     .collect();
                 let mut d = Diag::error("K0301", vc.span, format!("in `{}`: cannot prove {}", f.name, vc.kind));
+                let example = f.kind == FnKind::Example && vc.kind == "assertion";
+                if example {
+                    d.message = if vc_contradicts[i] {
+                        format!("in `{}`: the example contradicts the contracts: no outcome they allow satisfies this assertion", f.name)
+                    } else {
+                        format!("in `{}`: the contracts do not decide this example's assertion; the counterexample is another outcome they allow", f.name)
+                    };
+                }
                 d.counterexample = Some(cex.clone());
                 d.inputs = Some(if vc.vars.is_empty() {
                     cex
@@ -3991,7 +4022,16 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                         })
                         .collect()
                 });
-                d.hint = Some(opaque_hint(&opaque_context(&g, vc), &g.revealed).unwrap_or_else(|| hint_for(&vc.kind)));
+                d.hint = Some(opaque_hint(&opaque_context(&g, vc), &g.revealed).unwrap_or_else(|| {
+                    if !example {
+                        hint_for(&vc.kind)
+                    } else if vc_contradicts[i] {
+                        "either the example or a contract is wrong: decide which behavior is wanted before changing either".into()
+                    } else {
+                        "strengthen the `ensures` of the functions the example calls until they decide this outcome, or correct the example"
+                            .into()
+                    }
+                }));
                 d.severity = severity;
                 diags.push(d);
             }

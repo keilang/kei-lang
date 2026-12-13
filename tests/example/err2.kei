@@ -1,0 +1,10 @@
+fn double(x: Int) -> Int
+    requires 0 <= x && x <= 1000
+    ensures result == 2 * x
+{
+    return 2 * x
+}
+
+example no_assertion {
+    let y = double(4)
+}

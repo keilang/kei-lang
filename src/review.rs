@@ -316,8 +316,12 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
     for (n, f) in &nfns {
         let level = f["level"].as_str().unwrap_or("").to_string();
         let text = strs(&f["contract"]["text"]);
+        // an example's body is what it states (ADR 0038): always for a human
+        let example = f["kind"] == "example";
         let Some(o) = ofns.get(n) else {
-            if interface(f) {
+            if example {
+                r.read.push(item("added", "New example: check it states what you intend", n, &level, plus(&text), String::new()));
+            } else if interface(f) {
                 r.read.push(item("added", "New function: read its contract", n, &level, plus(&text), String::new()));
             } else if proved(&level) {
                 r.checked.push(item("added", "new helper, proved", n, &level, vec![], String::new()));
@@ -341,7 +345,9 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         }
         if contract_changed {
             let diff = line_diff(&strs(&o["contract"]["text"]), &text);
-            if interface(f) {
+            if example {
+                r.read.push(item("contract_changed", "Example changed", n, &level, diff, String::new()));
+            } else if interface(f) {
                 r.read.push(item("contract_changed", "Contract changed", n, &level, diff, String::new()));
             } else if proved(&level) {
                 r.checked.push(item("contract_changed", "helper contract changed, callers re-proved", n, &level, diff, String::new()));

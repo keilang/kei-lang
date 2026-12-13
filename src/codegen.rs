@@ -3104,7 +3104,7 @@ impl<'a> Cg<'a> {
                         walk_expr(eb, &self.fns, &mut seen, &mut stack);
                     }
                 }
-                FnKind::Function | FnKind::Property => {
+                FnKind::Function | FnKind::Property | FnKind::Example => {
                     if checked && f.name != "main" {
                         for r in &f.requires {
                             walk_expr(r, &self.fns, &mut seen, &mut stack);
@@ -3866,9 +3866,12 @@ static int kshrink_{name}(ka_{name} *a) {{
     let _ = write!(o, "int main(int argc, char **argv) {{\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    const uint64_t iterations = {iterations}ULL;\n    int failures = 0;\n");
     for f in &fns {
         let name = &f.name;
+        // a function without parameters (an `example`, say) behaves the same every run
+        let iters = if f.params.is_empty() { 1 } else { iterations };
         let _ = write!(
             o,
             r#"    {{
+        const uint64_t kiters = {iters}ULL;
         kr_state = {seed}ULL ^ 0x9E3779B97F4A7C15ULL;
         uint64_t tests = 0, discarded = 0; int failed = kr_skipped(argc, argv, "{name}");
         kr_cur_fn = "{name}";
@@ -3882,7 +3885,7 @@ static int kshrink_{name}(ka_{name} *a) {{
                 kr_json_str(r == 1 ? kei_fail_msg : ""); printf("}}\n");
             }}
         }}
-        for (uint64_t it = 0; !failed && tests < iterations && discarded < iterations * 20; it++) {{
+        for (uint64_t it = 0; !failed && tests < kiters && discarded < kiters * 20; it++) {{
             ka_{name} a = it < (uint64_t)knseeds_{name} ? kseeds_{name}[it] : kgen_{name}();
             kr_cur_tests = tests; kr_cur_discarded = discarded;
             int r = krun_{name}(&a);
@@ -3899,7 +3902,7 @@ static int kshrink_{name}(ka_{name} *a) {{
             }}
         }}
         if (!failed) {{
-            const char *st = tests >= iterations ? "pass" : (tests >= 100 || tests * 2 >= iterations) ? "weak" : "gave_up";
+            const char *st = tests >= kiters ? "pass" : (tests >= 100 || tests * 2 >= kiters) ? "weak" : "gave_up";
             printf("{{\"fn\":\"{name}\",\"status\":\"%s\",\"tests\":%llu,\"discarded\":%llu}}\n", st, (unsigned long long)tests, (unsigned long long)discarded);
         }}
     }}

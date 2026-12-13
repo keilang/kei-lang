@@ -586,6 +586,7 @@ impl<'a> Hasher<'a> {
             FnKind::Spec => 3 + 4 * f.opaque as u8,
             FnKind::Extern => 4,
             FnKind::Lemma => 5,
+            FnKind::Example => 6,
         });
         let is_rec = self.ctx.groups.contains_key(&f.name);
         let same_grp = target_group.is_some() && self.ctx.groups.get(&f.name).copied() == target_group;

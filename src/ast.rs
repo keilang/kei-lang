@@ -211,6 +211,9 @@ pub enum FnKind {
     /// A proof (roadmap V5): verified like a function, called as a statement
     /// for its `ensures`, and erased from the program.
     Lemma,
+    /// An acceptance example (roadmap X7): a property without parameters
+    /// whose `assert`s must follow from the contracts of what it calls.
+    Example,
 }
 
 #[derive(Debug, Clone)]
@@ -394,10 +397,9 @@ pub fn chan_head(end: ChanEnd) -> &'static str {
     }
 }
 
-/// Functions that take part in recursion, mapped to the id of their strongly
-/// connected component in the call graph (mutually recursive functions share
-/// an id).
-pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usize> {
+/// The functions each function calls directly (indices into `prog.fns`),
+/// from its body and its contracts.
+pub fn call_graph(prog: &Program) -> Vec<Vec<usize>> {
     use std::collections::HashMap;
     let n = prog.fns.len();
     let mut name_to_idx: HashMap<&str, usize> = HashMap::with_capacity(n);
@@ -513,6 +515,17 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
             visit_expr(e, &name_to_idx, &mut calls[i]);
         }
     }
+
+    calls
+}
+
+/// Functions that take part in recursion, mapped to the id of their strongly
+/// connected component in the call graph (mutually recursive functions share
+/// an id).
+pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usize> {
+    use std::collections::HashMap;
+    let n = prog.fns.len();
+    let calls = call_graph(prog);
 
     // Tarjan's algorithm over 0..n
     struct T<'a> {

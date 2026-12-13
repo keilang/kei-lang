@@ -1,0 +1,12 @@
+fn double(x: Int) -> Int
+    requires 0 <= x && x <= 1000
+    ensures result == 2 * x
+{
+    return 2 * x
+}
+
+// the input breaks the contract's `requires`
+example too_big {
+    let y = double(5000)
+    assert y == 10000
+}

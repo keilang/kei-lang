@@ -41,6 +41,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0035](0035-language-server.md) | 言語サーバーは保存したファイルを検証し、コマンドラインと同じ診断を出す | 採用 |
 | [0036](0036-opaque-reveal-and-lemmas.md) | 定義を隠す opaque spec fn と、ゴーストの補題 lemma fn を加える | 採用 |
 | [0037](0037-kei-spec-for-models.md) | モデル向けの言語仕様を英語で書き、コンパイラに埋め込んで kei spec で出す | 採用 |
+| [0038](0038-acceptance-examples.md) | 受け入れ例 example を、契約から結果が導けることの証明として加える | 採用 |
 
 ## 書き方
 

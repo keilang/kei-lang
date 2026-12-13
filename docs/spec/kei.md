@@ -4,7 +4,7 @@ Kei is a programming language whose compiler proves programs correct. You write 
 
 ## How to work
 
-1. Write the signature and the contract first, then the body.
+1. Write the signature and the contract first, then the body. Add `example`s for the concrete cases a reader should check against the requirements.
 2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count.
 3. `kei verify PATH --strict --json`: proofs. A failed obligation (`K0301`) carries a counterexample, and `kei verify` runs it. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), or `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function).
 4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak.
@@ -19,7 +19,7 @@ Rules: never weaken a contract to make a proof pass (say the contract is wrong a
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line; there are no block comments.
 - Names are ASCII letters, digits and `_`, starting with a letter or `_`. Shadowing is not allowed: a name is declared once in a function, and a local cannot reuse a parameter's name.
-- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`); there are no hex, octal or binary literals. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `2.0`, `0.5`, `1.0e-9`, `6.02e23`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
@@ -444,6 +444,30 @@ property abs_idempotent(x: Int)
 }
 ```
 
+### example
+
+An `example` is an acceptance example: a concrete case of the contracts, written next to them for people to read. It has a name and a body and no parameters; the body sets up inputs, calls functions and `assert`s the outcome (both a call and an `assert` are required, `K0230`). `kei verify` proves the `assert`s from the contracts of the called functions alone, as any caller would, so a proved example shows that the contracts decide that case. A failed example is an error (`K0301`) that says which of two things happened: the example contradicts the contracts (no outcome they allow satisfies the assertion), or the contracts do not decide it (the counterexample is another outcome they allow); running the example then shows whether the code agrees with it. A function whose body is a single `return` counts its definition as part of its contract. `kei test` runs each example once, an unproved example blocks `kei build`, examples cannot be called, and `kei cert` records for each function the number of examples that call it.
+
+```kei
+fn fee(amount: Int) -> Int
+    requires 0 <= amount && amount <= 1000000
+    ensures result == amount / 100
+{
+    let f = amount / 100
+    return f
+}
+
+example one_percent_of_500 {
+    let f = fee(500)
+    assert f == 5
+}
+
+example small_amounts_are_free {
+    let f = fee(99)
+    assert f == 0
+}
+```
+
 ### extern fn
 
 `extern fn` declares a function implemented by the runtime. Only the standard library may declare one (`K0216`); its contract is trusted and listed in `kei cert` as `trusted_externs`.
@@ -682,6 +706,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0227` | misused function value |
 | `K0228` | recursion through a function value |
 | `K0229` | misused scope, task or channel end |
+| `K0230` | an `example` without a call or an `assert` |
 | `K0301` | counterexample found |
 | `K0302` | solver timeout or unknown |
 | `K0303` | solver not found or failed |
