@@ -16,6 +16,8 @@ mod mcp;
 mod modsys;
 mod names;
 mod parser;
+mod pretty;
+mod review;
 mod typeck;
 mod vcache;
 mod verify;
@@ -46,11 +48,16 @@ build and check:
   kei cert   [path]                           verification certificate (proof + tests) as JSON
   kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;
                                               fails when a level drops or a new escape appears
+  kei review [PATH...] [--base REF] [--markdown | --json]
+                                              what a human must read in a change (contract and
+                                              spec changes, lowered assurance, escapes) and what
+                                              the machine already checked, against REF's merge base
   kei fmt    [PATH...] [--check] [--json]     lay out source files in the one Kei style
                                               (--check lists files that need it; --stdout FILE prints)
   kei explain <CODE>                          explain a diagnostic code
   kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
-                                              test, cert, build, fmt, explain; paths stay inside the cwd)
+                                              test, cert, build, fmt, review, explain;
+                                              paths stay inside the cwd)
 
 modules and packages:
   kei new <dir>                               create a new module with a hello-world program
@@ -236,6 +243,7 @@ fn main() {
         }
         "mcp" => exit(mcp::serve()),
         "fmt" => exit(fmt::cmd(&args[1..])),
+        "review" => exit(review::cmd(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -921,7 +929,15 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             "level": level,
             "proof": rep,
             "test": t,
-            "contract": { "requires": f.requires.len(), "ensures": f.ensures.len(), "hash": contract_hash(f) },
+            "public": f.public,
+            "contract": {
+                "requires": f.requires.len(),
+                "ensures": f.ensures.len(),
+                "hash": contract_hash(f),
+                "text": pretty::contract(f),
+                "uses": contract_uses(&c.prog, f),
+            },
+            "body_hash": body_hash(f),
             "diverges": diverges,
         }));
     }
@@ -939,6 +955,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "assumed": [],
         "escapes": escapes,
         "functions": entries,
+        "definitions": definitions(&c.prog, &c.files),
         "ok": ok && !out.diags.iter().any(|d| d.severity == "error"),
         "diagnostics": out.diags,
     });
@@ -984,6 +1001,93 @@ fn contract_hash(f: &ast::FnDecl) -> String {
     let t = strip_positions(&t);
     let h = Sha256::digest(t.as_bytes());
     h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Hash of a function body, independent of source positions and layout.
+fn body_hash(f: &ast::FnDecl) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(strip_positions(&astdump::body(&f.body)).as_bytes());
+    h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Functions whose definition gives a contract its meaning: the `spec fn`s
+/// and expression functions (`{ return e }`) that the contract calls,
+/// directly or through other such functions.
+fn contract_uses(prog: &Program, f: &ast::FnDecl) -> Vec<String> {
+    let fns: HashMap<&str, &ast::FnDecl> = prog.fns.iter().map(|g| (g.name.as_str(), g)).collect();
+    let mut todo: Vec<&ast::Expr> = f.requires.iter().chain(&f.ensures).chain(&f.decreases).collect();
+    let mut seen: Vec<String> = vec![];
+    while let Some(e) = todo.pop() {
+        let mut calls = vec![];
+        calls_in(e, &mut calls);
+        for n in calls {
+            let Some(g) = fns.get(n.as_str()) else { continue };
+            if seen.contains(&n) || g.name == f.name {
+                continue;
+            }
+            let body = if g.kind == FnKind::Spec || g.kind == FnKind::Function { g.expr_body() } else { None };
+            if let Some(b) = body {
+                seen.push(n);
+                todo.push(b);
+            }
+        }
+    }
+    seen.sort();
+    seen
+}
+
+fn calls_in(e: &ast::Expr, out: &mut Vec<String>) {
+    use ast::ExprKind as K;
+    match &e.kind {
+        K::Call(n, args) => {
+            out.push(n.clone());
+            args.iter().for_each(|a| calls_in(a, out));
+        }
+        K::Unary(_, x) | K::Field(x, _) | K::Is(x, _) => calls_in(x, out),
+        K::Binary(_, x, y) | K::Index(x, y) => {
+            calls_in(x, out);
+            calls_in(y, out);
+        }
+        K::Quant(_, _, lo, hi, b) => {
+            calls_in(lo, out);
+            calls_in(hi, out);
+            calls_in(b, out);
+        }
+        K::ArrayLit(xs) => xs.iter().for_each(|a| calls_in(a, out)),
+        K::StructLit(_, fs) => fs.iter().for_each(|(_, a)| calls_in(a, out)),
+        K::Match(s, arms) => {
+            calls_in(s, out);
+            arms.iter().for_each(|(_, a)| calls_in(a, out));
+        }
+        _ => {}
+    }
+}
+
+/// The definitions that contracts of this package rely on (see
+/// [`contract_uses`]), with their text and a hash of what they mean.
+fn definitions(prog: &Program, files: &[String]) -> Vec<serde_json::Value> {
+    let mut used: Vec<String> = prog.fns.iter().flat_map(|f| contract_uses(prog, f)).collect();
+    used.extend(prog.fns.iter().filter(|f| f.kind == FnKind::Spec).map(|f| f.name.clone()));
+    used.sort();
+    used.dedup();
+    let mut out = vec![];
+    for f in prog.fns.iter().filter(|f| used.contains(&f.name) && !f.name.contains('.')) {
+        let mut text = pretty::contract(f);
+        if let Some(b) = f.expr_body() {
+            text.push(format!("    = {}", pretty::expr(b)));
+        }
+        use sha2::{Digest, Sha256};
+        let h = Sha256::digest(format!("{}|{}", contract_hash(f), body_hash(f)).as_bytes());
+        out.push(json!({
+            "name": f.name,
+            "kind": if f.kind == FnKind::Spec { "spec" } else { "function" },
+            "file": files.get(f.span.file as usize),
+            "public": f.public,
+            "text": text,
+            "hash": h.iter().take(8).map(|b| format!("{b:02x}")).collect::<String>(),
+        }));
+    }
+    out
 }
 
 /// Remove the `@line:col` markers that astdump puts on every node.
@@ -1082,6 +1186,26 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
             }
             (None, None) => {}
         }
+    }
+    // a changed `spec fn` (or expression function used in contracts) changes
+    // what the contracts that use it mean, although their text stays the same
+    let defs = |certs: &[serde_json::Value]| -> HashMap<String, serde_json::Value> {
+        let mut m = HashMap::new();
+        for c in certs {
+            let path = c["path"].as_str().unwrap_or("");
+            for d in c["definitions"].as_array().into_iter().flatten() {
+                m.insert(format!("{path}::{}", d["name"].as_str().unwrap_or("")), d["hash"].clone());
+            }
+        }
+        m
+    };
+    let (odefs, ndefs) = (defs(&old), defs(&new));
+    let mut dkeys: Vec<&String> = odefs.keys().filter(|k| ndefs.get(*k).is_some_and(|h| h != &odefs[*k])).collect();
+    dkeys.sort();
+    for k in dkeys {
+        changes.push(
+            json!({"kind": "definition_changed", "name": k, "fails": false, "note": "contracts that use it now mean something else"}),
+        );
     }
     // certificates older than V10 do not list escapes: nothing to compare with
     let old_lists_escapes = old.iter().all(|c| c.get("escapes").is_some());

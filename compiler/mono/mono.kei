@@ -1264,7 +1264,7 @@ fn unbox_uses(p0: parse.P, bv: [Str], bp: [Int]) -> parse.P {
                     let bk = pat.kids[j]
                     if is_boxed(bv, bp, pat.text, j) && 0 <= bk && bk < len(nodes) && nodes[bk].text != "_" && fresh < 1000000000 {
                         let old_name = nodes[bk].text
-                        let box = "__box" + to_str(fresh)
+                        let box = old_name + "__box" + to_str(fresh)
                         fresh = fresh + 1
                         var b = nodes[bk]
                         b.text = box

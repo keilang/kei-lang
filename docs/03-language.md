@@ -300,9 +300,10 @@ while cond
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
 | `kei run [path]` | ビルドして実行 |
 | `kei cert [path]` | 関数ごとの保証レベル（`proved+tested` / `proved` / `tested` / `failed` / `unverified`）を JSON で出力 |
-| `kei cert --diff OLD NEW` | 2 つの証明書を比較し、保証レベルの低下・関数の削除・逃げ道や信頼する `extern` の追加をエラー（`K0603`）とし、契約の変更をレビュー対象として列挙 |
+| `kei cert --diff OLD NEW` | 2 つの証明書を比較し、保証レベルの低下・関数の削除・逃げ道や信頼する `extern` の追加をエラー（`K0603`）とし、契約や `spec fn` 定義の変更をレビュー対象として列挙 |
+| `kei review [PATH...] [--base REF] [--markdown \| --json]` | `REF`（既定 `origin/main`）とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更など）に分けて示す。未コミットの変更も対象（[ADR 0011](adr/0011-kei-review-what-humans-read.md)） |
 | `kei explain K0301` | エラーコードの説明 |
-| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_cert` / `kei_build` / `kei_explain` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
+| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_cert` / `kei_build` / `kei_fmt` / `kei_review` / `kei_explain` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
 
 `path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（`check` / `verify` / `test` / `cert`）。
 `--strict`（または環境変数 `KEI_STRICT=1`）を付けると、検証を弱める指定（`--no-verify`・`--allow-tested`・既定 10000 ms を超える `--timeout`）を拒否し（`K0601`）、`kei verify` では証明されていない `property` もエラーにします（`K0602`）。CI やエージェントに任せる作業では常に付けることを推奨します。
