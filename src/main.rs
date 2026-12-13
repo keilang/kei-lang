@@ -1123,10 +1123,20 @@ fn regressions_file(path: &str) -> PathBuf {
 /// A scalar argument (`Int`, `Bool` or a refinement of them) can be written
 /// into the harness as a seed.
 fn scalar_params(prog: &Program, f: &ast::FnDecl) -> bool {
-    f.params.iter().all(|p| matches!(prog.base(&p.ty), ast::TypeRef::Int | ast::TypeRef::Bool))
+    f.params.iter().all(|p| matches!(prog.base(&p.ty), ast::TypeRef::Int | ast::TypeRef::Bool | ast::TypeRef::F64))
 }
 
-fn scalar_value(v: &serde_json::Value) -> Option<i64> {
+/// A scalar input as the harness takes it: an Int, a Bool as 0/1, or the
+/// bits of an F64.
+fn scalar_value(prog: &Program, ty: &ast::TypeRef, v: &serde_json::Value) -> Option<i64> {
+    if prog.base(ty) == ast::TypeRef::F64 {
+        let x: f64 = match v {
+            serde_json::Value::Number(n) => n.as_f64()?,
+            serde_json::Value::String(s) => s.parse().ok()?,
+            _ => return None,
+        };
+        return x.is_finite().then(|| x.to_bits() as i64);
+    }
     match v {
         serde_json::Value::Bool(b) => Some(*b as i64),
         serde_json::Value::Number(n) => n.as_i64(),
@@ -1151,7 +1161,7 @@ fn load_regressions(path: &str, prog: &Program) -> HashMap<String, Vec<Vec<i64>>
         if !scalar_params(prog, f) {
             continue;
         }
-        let row: Option<Vec<i64>> = f.params.iter().map(|p| scalar_value(&case["input"][&p.name])).collect();
+        let row: Option<Vec<i64>> = f.params.iter().map(|p| scalar_value(prog, &p.ty, &case["input"][&p.name])).collect();
         if let Some(row) = row {
             out.entry(f.name.clone()).or_default().push(row);
         }
@@ -1184,8 +1194,11 @@ fn replay_counterexamples(prog: &Program, diags: &mut [Diag], o: &Opts) -> Vec<s
         }
         if scalar_params(prog, f) && !f.params.is_empty() {
             let inputs = d.inputs.clone().unwrap_or_default();
-            let row: Option<Vec<i64>> =
-                f.params.iter().map(|p| inputs.iter().find(|(n, _)| *n == p.name).and_then(|(_, v)| scalar_value(&json!(v)))).collect();
+            let row: Option<Vec<i64>> = f
+                .params
+                .iter()
+                .map(|p| inputs.iter().find(|(n, _)| *n == p.name).and_then(|(_, v)| scalar_value(prog, &p.ty, &json!(v))))
+                .collect();
             if let Some(row) = row {
                 let s = seeds.entry(names::c_ident(&f.name)).or_default();
                 seed_of[i] = Some(s.iter().position(|r| *r == row).unwrap_or_else(|| {

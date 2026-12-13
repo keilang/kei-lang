@@ -383,7 +383,13 @@ impl Mutator {
                     self.expr(v)
                 }
             }
-            ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Quant(..) | ExprKind::Await(..) | ExprKind::Recv(..) => {}
+            ExprKind::Float(_)
+            | ExprKind::Str(_)
+            | ExprKind::Var(_)
+            | ExprKind::Inout(_)
+            | ExprKind::Quant(..)
+            | ExprKind::Await(..)
+            | ExprKind::Recv(..) => {}
         }
     }
 }

@@ -142,6 +142,9 @@ fn describe(t: lex.Tok) -> Str {
         lex.IntLit(v) => {
             return "integer `" + to_str(v) + "`"
         }
+        lex.FloatLit(text) => {
+            return "number `" + text + "`"
+        }
         lex.StrLit(_) => {
             return "string literal"
         }
@@ -1021,6 +1024,11 @@ fn primary(toks: [lex.Token], inout p: P) -> Int
             var n = mk("int", "", t.line, t.col, none())
             n.num = v
             let k = add(&p, n)
+            return k
+        }
+        lex.FloatLit(text) => {
+            bump(toks, &p)
+            let k = add(&p, mk("float", text, t.line, t.col, none()))
             return k
         }
         lex.StrLit(s) => {
@@ -2536,8 +2544,8 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
     if n.kind == "bool" || n.kind == "var" || n.kind == "inout" {
         return "(" + n.kind + " " + n.text + " " + a + ")"
     }
-    if n.kind == "str" {
-        return "(str " + quote(n.text) + " " + a + ")"
+    if n.kind == "str" || n.kind == "float" {
+        return "(" + n.kind + " " + quote(n.text) + " " + a + ")"
     }
     if n.kind == "neg" || n.kind == "not" || n.kind == "try" {
         return "(" + n.kind + " " + show_expr(p, x, f) + " " + a + ")"

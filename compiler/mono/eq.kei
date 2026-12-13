@@ -101,7 +101,7 @@ fn unalias(units: [load.Unit], t0: Str) -> Str {
 }
 
 fn simple(t: Str) -> Bool {
-    return t == "Int" || t == "Bool" || t == "Str"
+    return t == "Int" || t == "F64" || t == "Bool" || t == "Str"
 }
 
 // Nodes of the generated declarations, built in one node array.

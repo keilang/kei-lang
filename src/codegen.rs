@@ -122,6 +122,10 @@ static KEI_TLS int kei_spec_ovf;
 static inline int64_t kei_sp_add(int64_t a, int64_t b) { int64_t r; if (__builtin_add_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
+static inline double kei_ck_f(double v, int line) { if (!__builtin_isfinite(v)) kei_fail("floating-point result is not finite", line); return v; }
+static inline double kei_sp_f(double v) { if (!__builtin_isfinite(v)) { kei_spec_ovf = 1; return 0; } return v; }
+static inline int64_t kei_f64_to_int(double v, int line) { if (!(v > -9223372036854775809.0 && v < 9223372036854775808.0)) kei_fail("F64 value does not fit in Int", line); return (int64_t)v; }
+static inline double kei_f64_sqrt(double v, int line) { if (!(v >= 0)) kei_fail("square root of a negative value", line); return __builtin_sqrt(v); }
 static inline int64_t kei_wrap_u(int64_t x, int w) { return (int64_t)((uint64_t)x & ((UINT64_C(1) << w) - 1)); }
 static inline int64_t kei_wrap_i32(int64_t x) { return (int64_t)(((uint64_t)x + UINT64_C(0x80000000)) & UINT64_C(0xffffffff)) - INT64_C(0x80000000); }
 static inline int64_t kei_rotl(int64_t a, int64_t n, int w) { uint64_t x = (uint64_t)a, m = w == 64 ? UINT64_MAX : (UINT64_C(1) << w) - 1; return (int64_t)(((x << n) | (x >> ((w - n) & (w - 1)))) & m); }
@@ -522,6 +526,40 @@ static void kei_println_s(kei_arr *s) { fwrite(s->data, 1, (size_t)s->len, stdou
 
 static void kei_println_int(int64_t v) { kei_write_i64(stdout, v); putchar('\n'); }
 static void kei_println_bool(bool v) { puts(v ? "true" : "false"); }
+/* The shortest digits that read back as v, written as a Kei literal the way
+   the compiler writes one: plain between 1e-4 and 1e16, otherwise with an
+   exponent, and always with a fraction (1.0, 0.1, 1.0e300, 5.0e-324). */
+static void kei_fmt_f64(char *out, double v) {
+    char b[40], dig[24];
+    for (int p = 0; p < 17; p++) { snprintf(b, sizeof b, "%.*e", p, v); if (strtod(b, 0) == v) break; }
+    int nd = 0, neg = b[0] == '-';
+    const char *q = b + neg;
+    for (; *q && *q != 'e'; q++) if (*q != '.') dig[nd++] = *q;
+    int ex = atoi(q + 1);
+    while (nd > 1 && dig[nd - 1] == '0') nd--;
+    char *o = out;
+    if (neg) *o++ = '-';
+    if (v == 0) { strcpy(o, "0.0"); return; }
+    if (ex >= -4 && ex < 16) {
+        if (ex < 0) {
+            *o++ = '0'; *o++ = '.';
+            for (int i = 0; i < -ex - 1; i++) *o++ = '0';
+            for (int i = 0; i < nd; i++) *o++ = dig[i];
+        } else {
+            for (int i = 0; i <= ex; i++) *o++ = i < nd ? dig[i] : '0';
+            *o++ = '.';
+            if (nd > ex + 1) for (int i = ex + 1; i < nd; i++) *o++ = dig[i];
+            else *o++ = '0';
+        }
+        *o = 0;
+    } else {
+        *o++ = dig[0]; *o++ = '.';
+        if (nd > 1) for (int i = 1; i < nd; i++) *o++ = dig[i];
+        else *o++ = '0';
+        sprintf(o, "e%d", ex);
+    }
+}
+static void kei_println_f64(double v) { char b[48]; kei_fmt_f64(b, v); puts(b); }
 static void kei_println_arr_int(kei_arr *a) {
     putchar('[');
     for (int64_t i = 0; i < a->len; i++) {
@@ -1266,6 +1304,7 @@ static int64_t kei_x_sys_workers(int64_t n) { (void)n; return 0; }
 pub fn cty(prog: &Program, t: &TypeRef) -> String {
     match prog.base(t) {
         TypeRef::Int => "int64_t".into(),
+        TypeRef::F64 => "double".into(),
         TypeRef::Bool => "bool".into(),
         TypeRef::Io | TypeRef::Cap(_) => "kei_io".into(),
         TypeRef::Str => "kei_arr *".into(),
@@ -1447,6 +1486,7 @@ impl<'a> Cg<'a> {
     fn tid(&self, t: &TypeRef) -> String {
         match self.base(t) {
             TypeRef::Int => "int".into(),
+            TypeRef::F64 => "f64".into(),
             TypeRef::Bool => "bool".into(),
             TypeRef::Str => "str".into(),
             TypeRef::Named(n) => n,
@@ -1458,6 +1498,7 @@ impl<'a> Cg<'a> {
     fn cty(&self, t: &TypeRef) -> String {
         match self.base(t) {
             TypeRef::Int => "int64_t".into(),
+            TypeRef::F64 => "double".into(),
             TypeRef::Bool => "bool".into(),
             TypeRef::Io | TypeRef::Cap(_) => "kei_io".into(),
             TypeRef::Str => "kei_arr *".into(),
@@ -1692,6 +1733,7 @@ impl<'a> Cg<'a> {
         let line = e.span.line;
         match &e.kind {
             ExprKind::Int(v) => (if *v == i64::MIN { "INT64_MIN".into() } else { format!("INT64_C({v})") }, TypeRef::Int),
+            ExprKind::Float(v) => (format!("({})", crate::ast::float_lit(*v)), TypeRef::F64),
             ExprKind::Bool(b) => (b.to_string(), TypeRef::Bool),
             ExprKind::Str(s) => (format!("KEI_LIT({}, {})", c_str(s), s.len()), TypeRef::Str),
             ExprKind::Var(n) => match n.as_str() {
@@ -1706,7 +1748,10 @@ impl<'a> Cg<'a> {
             },
             ExprKind::Unary(UnOp::Not, x) => (format!("(!{})", self.borrow(x, spec).0), TypeRef::Bool),
             ExprKind::Unary(UnOp::Neg, x) => {
-                let a = self.borrow(x, spec).0;
+                let (a, ta) = self.borrow(x, spec);
+                if self.base(&ta) == TypeRef::F64 {
+                    return (format!("(-{a})"), TypeRef::F64);
+                }
                 let c = if spec || self.mode == Mode::Trusted { format!("(-{a})") } else { format!("kei_ck_neg({a}, {line})") };
                 (c, TypeRef::Int)
             }
@@ -1722,6 +1767,36 @@ impl<'a> Cg<'a> {
                     }
                 }
                 let checked = !spec && self.mode == Mode::Checked;
+                if self.base(&tya) == TypeRef::F64 {
+                    // IEEE 754 arithmetic; a result that is not finite fails the
+                    // run-time check (ADR 0033)
+                    let sym = match op {
+                        BinOp::Add => "+",
+                        BinOp::Sub => "-",
+                        BinOp::Mul => "*",
+                        BinOp::Div => "/",
+                        BinOp::Lt => "<",
+                        BinOp::Le => "<=",
+                        BinOp::Gt => ">",
+                        BinOp::Ge => ">=",
+                        BinOp::Eq => "==",
+                        _ => "!=",
+                    };
+                    let raw = format!("({ta} {sym} {tb})");
+                    return match op {
+                        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => {
+                            let c = if spec && self.in_pre {
+                                format!("kei_sp_f({raw})")
+                            } else if checked {
+                                format!("kei_ck_f({raw}, {line})")
+                            } else {
+                                raw
+                            };
+                            (c, TypeRef::F64)
+                        }
+                        _ => (raw, TypeRef::Bool),
+                    };
+                }
                 let c = match op {
                     BinOp::Add if spec && self.in_pre => format!("kei_sp_add({ta}, {tb})"),
                     BinOp::Sub if spec && self.in_pre => format!("kei_sp_sub({ta}, {tb})"),
@@ -2028,6 +2103,20 @@ impl<'a> Cg<'a> {
         if crate::verify::is_u64_builtin(name) {
             return self.u64_conv(name, args, spec, line);
         }
+        if crate::verify::is_f64_builtin(name) {
+            let checked = !spec && self.mode == Mode::Checked;
+            let x = self.borrow(&args[0], spec).0;
+            return match name {
+                "f64_from" => (format!("((double)({x}))"), TypeRef::F64),
+                "f64_to_int" if checked => (format!("kei_f64_to_int({x}, {line})"), TypeRef::Int),
+                "f64_to_int" => (format!("((int64_t)({x}))"), TypeRef::Int),
+                "f64_floor" => (format!("__builtin_floor({x})"), TypeRef::F64),
+                "f64_ceil" => (format!("__builtin_ceil({x})"), TypeRef::F64),
+                "f64_sqrt" if checked => (format!("kei_f64_sqrt({x}, {line})"), TypeRef::F64),
+                "f64_sqrt" => (format!("__builtin_sqrt({x})"), TypeRef::F64),
+                _ => (format!("__builtin_fabs({x})"), TypeRef::F64),
+            };
+        }
         match name {
             // only compiled in checked-mode postconditions
             "old" => {
@@ -2042,6 +2131,7 @@ impl<'a> Cg<'a> {
                 }
                 let (v, t) = self.borrow(&args[1], spec);
                 let f = match self.base(&t) {
+                    TypeRef::F64 => "kei_println_f64",
                     TypeRef::Bool => "kei_println_bool",
                     TypeRef::Str => "kei_println_s",
                     TypeRef::Array(e) if *e == TypeRef::Bool => "kei_println_arr_bool",
@@ -2801,6 +2891,7 @@ impl<'a> Cg<'a> {
                     }
                 }
                 ExprKind::Int(_)
+                | ExprKind::Float(_)
                 | ExprKind::Bool(_)
                 | ExprKind::Str(_)
                 | ExprKind::Var(_)
@@ -3188,7 +3279,7 @@ pub fn testable(prog: &Program) -> Vec<&FnDecl> {
 
 /// Generators, printers and shrinkers for every value type.
 fn harness_types(prog: &Program) -> String {
-    let mut types: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str];
+    let mut types: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str, TypeRef::F64];
     types.extend(prog.types.iter().map(|t| TypeRef::Named(t.name.clone())));
     for n in ordered_types(prog) {
         types.push(TypeRef::Named(n));
@@ -3225,6 +3316,27 @@ static int ks_int_(int64_t v, int k, int64_t *out) {
     return 0;
 }
 static int ks_bool_(bool v, int k, bool *out) { if (v && k == 0) { *out = false; return 1; } return 0; }
+/* F64 (ADR 0033): finite values only, with the edges of the format */
+static double kg_f64_(void) {
+    static const double e[] = { 0.0, -0.0, 1.0, -1.0, 0.5, 0.1, 2.0, 1.7976931348623157e308, -1.7976931348623157e308,
+        2.2250738585072014e-308, 4.9406564584124654e-324, -4.9406564584124654e-324, 9007199254740992.0, 1e16, 3.0 };
+    uint64_t c = kr_next() % 4;
+    if (c == 0) return e[kr_next() % (sizeof e / sizeof e[0])];
+    if (c == 1) return (double)((int64_t)(kr_next() % 2001) - 1000) / (double)(1 + kr_next() % 16);
+    for (;;) {
+        uint64_t b = kr_next(); double v; memcpy(&v, &b, sizeof v);
+        if (__builtin_isfinite(v)) return v;
+    }
+}
+static void kp_f64_(double v) { char b[48]; kei_fmt_f64(b, v); printf("%s", b); }
+static int ks_f64_(double v, int k, double *out) {
+    double c[3] = { 0.0, __builtin_trunc(v), v / 2 }; int n = 0;
+    for (int i = 0; i < 3; i++) {
+        if (c[i] == v || !__builtin_isfinite(c[i]) || __builtin_fabs(c[i]) > __builtin_fabs(v)) continue;
+        if (n++ == k) { *out = c[i]; return 1; }
+    }
+    return 0;
+}
 static kei_arr *kg_str_(void) {
     static const char pool[] = "aZ0 _-+*/=<>(){}[]\"\\\n\tx9";
     uint64_t c = kr_next() % 10; int64_t n = c == 0 ? 0 : (int64_t)(kr_next() % (c < 8 ? 6 : 24));
@@ -3553,7 +3665,10 @@ static int kshrink_{name}(ka_{name} *a) {{
                     .zip(r)
                     .map(|(p, v)| {
                         let lit = if *v == i64::MIN { "INT64_MIN".to_string() } else { format!("INT64_C({v})") };
-                        if prog.base(&p.ty) == TypeRef::Bool {
+                        if prog.base(&p.ty) == TypeRef::F64 {
+                            // the seed holds the bits of the value
+                            format!(".{} = {}", p.name, crate::ast::float_lit(f64::from_bits(*v as u64)))
+                        } else if prog.base(&p.ty) == TypeRef::Bool {
                             format!(".{} = ({lit} != 0)", p.name)
                         } else {
                             format!(".{} = {lit}", p.name)
@@ -3687,7 +3802,7 @@ fn expr_names(e: &Expr, name: &str) -> bool {
         ExprKind::ArrayLit(xs) | ExprKind::Call(_, xs) => xs.iter().any(r),
         ExprKind::StructLit(_, fs) => fs.iter().any(|(_, x)| r(x)),
         ExprKind::Match(s, arms) => r(s) || arms.iter().any(|(_, x)| r(x)),
-        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) => false,
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) => false,
     }
 }
 

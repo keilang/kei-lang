@@ -1,4 +1,4 @@
-//! Roadmap C2: channels between the tasks of a scope (ADR 0033).
+//! Roadmap C2: channels between the tasks of a scope (ADR 0034).
 //! `let ch: Chan<T> = s.channel(n)` holds up to n values; tasks take its
 //! ends as `Send<T>` / `Recv<T>` parameters. Only tasks send; the channel
 //! closes when every sending task has returned, and a send fails once no

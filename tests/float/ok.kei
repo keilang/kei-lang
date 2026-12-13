@@ -1,0 +1,87 @@
+// F64: finite IEEE 754 values whose contracts are proved.
+
+fn clamp(x: F64, lo: F64, hi: F64) -> F64
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+{
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+fn lerp(a: F64, b: F64, t: F64) -> F64
+    requires -1.0e300 <= a && a <= 1.0e300 && -1.0e300 <= b && b <= 1.0e300
+    requires 0.0 <= t && t <= 1.0
+    ensures t == 0.0 ==> result == a
+{
+    return a + (b - a) * t
+}
+
+fn fahrenheit(c: F64) -> F64
+    requires -1.0e300 <= c && c <= 1.0e300
+{
+    return c * 9.0 / 5.0 + 32.0
+}
+
+// rounds halves up: 2.5 -> 3, -2.5 -> -2
+fn round_half_up(x: F64) -> Int
+    requires -1.0e15 <= x && x <= 1.0e15
+{
+    return f64_to_int(f64_floor(x + 0.5))
+}
+
+fn largest(xs: [F64]) -> F64
+    requires len(xs) > 0
+    ensures forall i in 0..len(xs): xs[i] <= result
+{
+    var m = xs[0]
+    var i = 1
+    while i < len(xs)
+        invariant 1 <= i && i <= len(xs)
+        invariant forall j in 0..i: xs[j] <= m
+        decreases len(xs) - i
+    {
+        if xs[i] > m {
+            m = xs[i]
+        }
+        i = i + 1
+    }
+    return m
+}
+
+fn hypot(x: F64, y: F64) -> F64
+    requires -1.0e150 <= x && x <= 1.0e150 && -1.0e150 <= y && y <= 1.0e150
+    ensures 0.0 <= result
+{
+    return f64_sqrt(x * x + y * y)
+}
+
+// A refinement of F64: the product of two values in [0, 1] stays in [0, 1].
+type Unit = F64 where 0.0 <= self && self <= 1.0
+
+fn mix(a: Unit, b: Unit) -> Unit {
+    return a * b
+}
+
+fn main(io: Io) {
+    println(io, clamp(1.5, 0.0, 1.0))
+    println(io, lerp(10.0, 20.0, 0.25))
+    println(io, fahrenheit(-40.0))
+    println(io, fahrenheit(36.6))
+    println(io, round_half_up(2.5))
+    println(io, round_half_up(-2.5))
+    println(io, largest([0.5, -3.0, 2.75, 1.0e-300]))
+    println(io, hypot(3.0, 4.0))
+    println(io, 0.1 + 0.2)
+    println(io, 1.0 / 3.0)
+    println(io, f64_from(9007199254740993))
+    println(io, -0.0 == 0.0)
+    println(io, 1.0e300 * 1.0e8)
+    println(io, 5.0e-324)
+    println(io, f64_abs(-2.0) + f64_ceil(0.25))
+    println(io, mix(0.5, 0.25))
+}

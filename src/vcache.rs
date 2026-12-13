@@ -183,6 +183,7 @@ impl<'a> Hasher<'a> {
     fn ty(&mut self, t: &'a TypeRef) {
         match t {
             TypeRef::Int => self.tag(1),
+            TypeRef::F64 => self.tag(9),
             TypeRef::Bool => self.tag(2),
             TypeRef::Io => self.tag(3),
             TypeRef::Cap(c) => {
@@ -252,6 +253,10 @@ impl<'a> Hasher<'a> {
             ExprKind::Int(v) => {
                 self.tag(1);
                 self.i64(*v);
+            }
+            ExprKind::Float(v) => {
+                self.tag(30);
+                self.i64(v.to_bits() as i64);
             }
             ExprKind::Bool(b) => {
                 self.tag(2);

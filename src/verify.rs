@@ -112,6 +112,7 @@ pub fn z3_path() -> String {
 pub fn tid(prog: &Program, t: &TypeRef) -> String {
     match prog.base(t) {
         TypeRef::Int => "int".into(),
+        TypeRef::F64 => "f64".into(),
         TypeRef::Bool => "bool".into(),
         TypeRef::Str => "str".into(),
         TypeRef::Named(n) => n,
@@ -123,6 +124,7 @@ pub fn tid(prog: &Program, t: &TypeRef) -> String {
 fn sort(prog: &Program, t: &TypeRef) -> String {
     match prog.base(t) {
         TypeRef::Int => "Int".into(),
+        TypeRef::F64 => "Float64".into(),
         TypeRef::Bool => "Bool".into(),
         TypeRef::Str => "Str".into(),
         TypeRef::Named(n) => format!("T_{n}"),
@@ -170,6 +172,11 @@ pub fn fixed_builtin(name: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// The F64 builtins (ADR 0033).
+pub fn is_f64_builtin(name: &str) -> bool {
+    matches!(name, "f64_from" | "f64_to_int" | "f64_floor" | "f64_ceil" | "f64_sqrt" | "f64_abs")
+}
+
 /// The U64 builtins that are not type-indexed (ADR 0030).
 pub fn is_u64_builtin(name: &str) -> bool {
     matches!(name, "u64_from" | "u64_to_int" | "u64_of" | "u64_hi" | "u64_lo" | "u64_lt" | "u64_le")
@@ -177,6 +184,17 @@ pub fn is_u64_builtin(name: &str) -> bool {
 
 const TWO63: &str = "9223372036854775808";
 const TWO64: &str = "18446744073709551616";
+
+/// An F64 is finite: never NaN or an infinity (ADR 0033).
+fn finite(t: &str) -> String {
+    format!("(not (or (fp.isNaN {t}) (fp.isInfinite {t})))")
+}
+
+/// The exact SMT term of a finite F64, from its bits.
+fn fp_lit(v: f64) -> String {
+    let b = v.to_bits();
+    format!("(fp #b{} #b{:011b} #b{:052b})", b >> 63, (b >> 52) & 0x7ff, b & ((1u64 << 52) - 1))
+}
 
 fn in_range(t: &str) -> String {
     format!("(and (<= {MIN} {t}) (<= {t} {MAX}))")
@@ -275,6 +293,7 @@ impl<'a> ProgCtx<'a> {
     fn tid(&self, t: &TypeRef) -> String {
         match self.base(t) {
             TypeRef::Int => "int".into(),
+            TypeRef::F64 => "f64".into(),
             TypeRef::Bool => "bool".into(),
             TypeRef::Str => "str".into(),
             TypeRef::Named(n) => n,
@@ -286,6 +305,7 @@ impl<'a> ProgCtx<'a> {
     fn sort(&self, t: &TypeRef) -> String {
         match self.base(t) {
             TypeRef::Int => "Int".into(),
+            TypeRef::F64 => "Float64".into(),
             TypeRef::Bool => "Bool".into(),
             TypeRef::Str => "Str".into(),
             TypeRef::Named(n) => format!("T_{n}"),
@@ -466,7 +486,7 @@ impl<'a> ProgCtx<'a> {
             names.push("(Str 0)".into());
             bodies.push("((mk_Str (dat_Str (Array Int Int)) (ln_Str Int)))".into());
         }
-        let mut elems: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str];
+        let mut elems: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str, TypeRef::F64];
         elems.extend(self.prog.structs.iter().map(|s| TypeRef::Named(s.name.clone())));
         elems.extend(self.prog.enums.iter().map(|e| TypeRef::Named(e.name.clone())));
         for et in elems {
@@ -565,7 +585,7 @@ fn datatypes_all(prog: &Program) -> String {
     // Str: a byte string, modelled like an array of bytes
     names.push("(Str 0)".into());
     bodies.push("((mk_Str (dat_Str (Array Int Int)) (ln_Str Int)))".into());
-    let mut elems: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str];
+    let mut elems: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str, TypeRef::F64];
     elems.extend(prog.structs.iter().map(|s| TypeRef::Named(s.name.clone())));
     elems.extend(prog.enums.iter().map(|e| TypeRef::Named(e.name.clone())));
     for et in elems {
@@ -1052,6 +1072,7 @@ impl<'a> Gen<'a> {
     fn default_of(&mut self, t: &TypeRef) -> String {
         match self.ctx.base(t) {
             TypeRef::Int => "0".into(),
+            TypeRef::F64 => "(_ +zero 11 53)".into(),
             TypeRef::Bool => "false".into(),
             TypeRef::Str => "(mk_Str ((as const (Array Int Int)) 0) 0)".into(),
             _ => self.fresh_const("default", t),
@@ -1063,6 +1084,7 @@ impl<'a> Gen<'a> {
         let mut out = Vec::new();
         match ty {
             TypeRef::Int => out.push(in_range(t)),
+            TypeRef::F64 => out.push(finite(t)),
             TypeRef::Str => {
                 out.push(format!("(and (<= 0 (ln_Str {t})) (<= (ln_Str {t}) {MAX}))"));
                 if self.wf_body {
@@ -1137,6 +1159,7 @@ impl<'a> Gen<'a> {
     fn push_type_facts(&mut self, assume: &mut Vec<FactId>, ty: &TypeRef, t: &str) {
         match ty {
             TypeRef::Int => self.push_type_fact(assume, in_range(t)),
+            TypeRef::F64 => self.push_type_fact(assume, finite(t)),
             TypeRef::Str => {
                 self.push_type_fact(assume, format!("(<= 0 (ln_Str {t}))"));
                 self.push_type_fact(assume, format!("(<= (ln_Str {t}) {MAX})"));
@@ -1241,12 +1264,85 @@ impl<'a> Gen<'a> {
         c
     }
 
+    /// IEEE 754 arithmetic (round to nearest, ties to even) and comparison on
+    /// F64 (ADR 0033). A result must be finite, as an Int result must fit.
+    fn f64_bin(&mut self, op: BinOp, ta: &str, tb: &str, span: Span, assume: &mut Vec<FactId>, spec: bool) -> (String, TypeRef) {
+        let arith = |f: &str| format!("({f} RNE {ta} {tb})");
+        let t = match op {
+            BinOp::Add => arith("fp.add"),
+            BinOp::Sub => arith("fp.sub"),
+            BinOp::Mul => arith("fp.mul"),
+            BinOp::Div => arith("fp.div"),
+            BinOp::Lt => return (format!("(fp.lt {ta} {tb})"), TypeRef::Bool),
+            BinOp::Le => return (format!("(fp.leq {ta} {tb})"), TypeRef::Bool),
+            BinOp::Gt => return (format!("(fp.gt {ta} {tb})"), TypeRef::Bool),
+            BinOp::Ge => return (format!("(fp.geq {ta} {tb})"), TypeRef::Bool),
+            BinOp::Eq => return (format!("(fp.eq {ta} {tb})"), TypeRef::Bool),
+            _ => return (format!("(not (fp.eq {ta} {tb}))"), TypeRef::Bool),
+        };
+        if spec {
+            return (t, TypeRef::F64);
+        }
+        self.vc("floating-point result is finite", span, assume, finite(&t));
+        let (c, cid) = self.fresh_const_with_id("fl", &TypeRef::F64);
+        self.push_def(assume, cid, format!("(= {c} {t})"));
+        self.push_type_fact(assume, finite(&c));
+        (c, TypeRef::F64)
+    }
+
+    /// The F64 builtins (ADR 0033): conversions to and from Int (rounding to
+    /// nearest, and truncating toward zero), floor, ceiling, square root and
+    /// absolute value, all exact in IEEE 754.
+    fn f64_call(
+        &mut self,
+        op: &str,
+        args: &[Expr],
+        targs: &[(String, TypeRef)],
+        assume: &mut Vec<FactId>,
+        spec: bool,
+    ) -> (String, TypeRef) {
+        let x = targs[0].0.clone();
+        if !spec {
+            let snap = assume.clone();
+            match op {
+                "f64_to_int" => {
+                    let r = format!("(fp.roundToIntegral RTZ {x})");
+                    let (lo, hi) = (fp_lit(-9223372036854775808.0), fp_lit(9223372036854775808.0));
+                    self.vc(
+                        "`f64_to_int` of a value that fits in Int",
+                        args[0].span,
+                        &snap,
+                        format!("(and (fp.leq {lo} {r}) (fp.lt {r} {hi}))"),
+                    );
+                }
+                "f64_sqrt" => self.vc("`f64_sqrt` of a non-negative value", args[0].span, &snap, format!("(fp.leq {} {x})", fp_lit(0.0))),
+                _ => {}
+            }
+        }
+        let t = match op {
+            "f64_from" => format!("((_ to_fp 11 53) RNE (to_real {x}))"),
+            "f64_to_int" => return (format!("(to_int (fp.to_real (fp.roundToIntegral RTZ {x})))"), TypeRef::Int),
+            "f64_floor" => format!("(fp.roundToIntegral RTN {x})"),
+            "f64_ceil" => format!("(fp.roundToIntegral RTP {x})"),
+            "f64_sqrt" => format!("(fp.sqrt RNE {x})"),
+            _ => format!("(fp.abs {x})"),
+        };
+        if spec {
+            return (t, TypeRef::F64);
+        }
+        let (c, cid) = self.fresh_const_with_id("fl", &TypeRef::F64);
+        self.push_def(assume, cid, format!("(= {c} {t})"));
+        self.push_type_fact(assume, finite(&c));
+        (c, TypeRef::F64)
+    }
+
     /// Evaluate an expression to an SMT term and its type. In exec mode, safety
     /// obligations are recorded under `assume`, and facts about call results are
     /// appended to it.
     fn eval(&mut self, e: &Expr, env: &Env, assume: &mut Vec<FactId>, spec: bool) -> (String, TypeRef) {
         match &e.kind {
             ExprKind::Int(v) => (int_lit(*v), TypeRef::Int),
+            ExprKind::Float(v) => (fp_lit(*v), TypeRef::F64),
             ExprKind::Bool(b) => (b.to_string(), TypeRef::Bool),
             ExprKind::Str(text) => (self.str_lit_term(text), TypeRef::Str),
             ExprKind::Var(n) => match env.get(n) {
@@ -1260,7 +1356,11 @@ impl<'a> Gen<'a> {
             },
             ExprKind::Unary(UnOp::Not, x) => (format!("(not {})", self.eval(x, env, assume, spec).0), TypeRef::Bool),
             ExprKind::Unary(UnOp::Neg, x) => {
-                let t = format!("(- {})", self.eval(x, env, assume, spec).0);
+                let (tx, ty) = self.eval(x, env, assume, spec);
+                if self.ctx.base(&ty) == TypeRef::F64 {
+                    return (format!("(fp.neg {tx})"), TypeRef::F64);
+                }
+                let t = format!("(- {tx})");
                 if !spec {
                     self.vc("integer overflow in negation", e.span, assume, in_range(&t));
                 }
@@ -1297,6 +1397,10 @@ impl<'a> Gen<'a> {
                         BinOp::Eq => (format!("(= (str_canon {ta}) (str_canon {tb}))"), TypeRef::Bool),
                         _ => (format!("(not (= (str_canon {ta}) (str_canon {tb})))"), TypeRef::Bool),
                     };
+                }
+                if self.ctx.base(&tya) == TypeRef::F64 {
+                    let tb = self.eval(b, env, assume, spec).0;
+                    return self.f64_bin(*op, &ta, &tb, e.span, assume, spec);
                 }
                 let guard = match op {
                     BinOp::And | BinOp::Implies => Some(ta.clone()),
@@ -1728,6 +1832,9 @@ impl<'a> Gen<'a> {
         }
         if is_u64_builtin(name) {
             return self.u64_conv(name, args, &targs, assume, spec);
+        }
+        if is_f64_builtin(name) {
+            return self.f64_call(name, args, &targs, assume, spec);
         }
         match name {
             "old" => {
@@ -2555,6 +2662,7 @@ fn render(prog: &Program, v: &Sx, ty: &TypeRef) -> String {
     let v = unlet(v);
     match prog.base(ty) {
         TypeRef::Int => int_of(&v).map(|n| n.to_string()).unwrap_or_else(|| show(&v)),
+        TypeRef::F64 => f64_of(&v).map(crate::ast::float_lit).unwrap_or_else(|| show(&v)),
         TypeRef::Bool => show(&v),
         TypeRef::Str => {
             // (mk_Str <array> len): print as a string literal
@@ -2654,6 +2762,33 @@ fn render(prog: &Program, v: &Sx, ty: &TypeRef) -> String {
             show(&v)
         }
         _ => show(&v),
+    }
+}
+
+/// A Float64 value from a model: `(fp #b0 #b... #x...)` or `(_ +zero 11 53)`.
+fn f64_of(x: &Sx) -> Option<f64> {
+    fn bits(a: &str) -> Option<(u64, u32)> {
+        if let Some(b) = a.strip_prefix("#b") {
+            return Some((u64::from_str_radix(b, 2).ok()?, b.len() as u32));
+        }
+        let h = a.strip_prefix("#x")?;
+        Some((u64::from_str_radix(h, 16).ok()?, h.len() as u32 * 4))
+    }
+    let Sx::L(v) = x else { return None };
+    let atoms: Vec<&str> = v.iter().filter_map(|y| if let Sx::A(a) = y { Some(a.as_str()) } else { None }).collect();
+    match atoms.as_slice() {
+        ["fp", s, e, m] => {
+            let (s, _) = bits(s)?;
+            let (e, ew) = bits(e)?;
+            let (m, mw) = bits(m)?;
+            if ew != 11 || mw != 52 {
+                return None;
+            }
+            Some(f64::from_bits((s << 63) | (e << 52) | m))
+        }
+        ["_", "+zero", ..] => Some(0.0),
+        ["_", "-zero", ..] => Some(-0.0),
+        _ => None,
     }
 }
 
