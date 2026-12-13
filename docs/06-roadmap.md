@@ -309,7 +309,7 @@ graph LR
 **S2 std/time・std/rand・std/path・std/fs 拡張** ✅
 - 内容: `Clock` ケイパビリティによる時刻・タイマー、`Rand`、パス操作（純粋・証明付き）、`stat`/`mkdir`/`remove`/`rename`。
 - 完了条件: path の正規化が冪等であることを proved。fs 操作は extern + PBT。examples/wc 相当のツールで使われている。
-- 結果: `std/path`・`std/fs`・`std/time`・`std/rand` を追加した（[ADR 0032](adr/0032-path-fs-time-rand.md)）。`clean` は「結果が常に clean」と「clean な入力はそのまま返る」を証明しており、冪等性はこの 2 つから導ける。元のパスと同じ場所を指すことは、Go の `path`・`time` との突き合わせ（`tests/stdref`）で確かめている。`std/fs` は種類付きの `fs.Error` を返し、PBT ではなく実際のディレクトリに対するテスト（`tests/fs`）で確かめた。`examples/du` が `std/fs`・`std/path`・`std/time` を使う。
+- 結果: `std/path`・`std/fs`・`std/time`・`std/rand` を追加した（[ADR 0032](adr/0032-path-fs-time-rand.md)）。`clean` は「結果は常に正規形（`is_clean`）」と「正規形の入力はそのまま返る」を証明しており、冪等性はこの 2 つから導ける。元のパスと同じ場所を指すことは、Go の `path`・`time` との突き合わせ（`tests/stdref`）で確かめている。`std/fs` は種類付きの `fs.Error` を返し、PBT ではなく、実際のディレクトリに対するテスト（`tests/fs`）で確かめた。`examples/du` が `std/fs`・`std/path`・`std/time` を使う。
 
 **S3 std/encoding** ✅
 - 内容: `json`（Go の json/v2 と同じく、不正 UTF-8・重複キーは既定で拒否）、`base64`、`hex`、`utf8` 検証。
