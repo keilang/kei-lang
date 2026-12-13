@@ -316,7 +316,7 @@ while cond
 | コマンド | 内容 |
 |---|---|
 | `kei check [path]` | 構文・型検査 |
-| `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント |
+| `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント。反例は実行して確かめ、実際に契約違反が起きれば `reproduced`（失敗した入力と行・理由を表示）、起きなければ `not_reproduced`（証明に必要な事実が足りないだけの可能性が高い）と示す。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test` が最初に実行する。`--no-replay` で実行確認を省く（[ADR 0024](adr/0024-replay-counterexamples.md)） |
 | `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小。1 ケースが 2 秒を超えた関数はそこで打ち切り、`timeout` として警告（証明書では `tested` にならない） |
 | `kei build [path] [-o out] [--target T] [--cpu C]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否。既定では別のマシンでも動く CPU 水準（x86-64 は x86-64-v2、他はベースライン）向けに生成し、`--cpu`（または `KEI_CPU`）で変更できる（`native` でビルドしたマシン向けに最適化、[ADR 0012](adr/0012-portable-cpu-by-default.md)） |
 | `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |

@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 反例の実行確認（ロードマップ X2）: `kei verify` が `K0301` の出た関数を実行時検査付きで動かし、反例の入口での引数（診断の `inputs`）を単独で実行してから PBT を行う。診断の `replay` に `reproduced`（反例そのもの、またはテストが見つけた入力で実際に失敗した）・`not_reproduced`（実行しても契約を破らない。不変条件の不足などで証明が足りないだけの可能性が高い）・`not_run` を記録し、1 行の説明を表示する。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test`・`kei cert`・`kei build --allow-tested` が最初に実行する。`--no-replay` で実行確認を省ける（ADR 0024）
 - `std/http`: サーバーの HTTPS 対応。`with_tls(cfg, identity)` を `serve` に渡すと、同じイベントループ・プリフォーク・上限・タイムアウトのまま TLS 1.3 で待ち受ける（ハンドシェイクも読み込みのタイムアウト内）。接続を閉じる前に close_notify を送り、平文の HTTP が送られてきた接続は応答せずに閉じる。`examples/webserver` は証明書と鍵のファイルを引数に渡すと HTTPS で動く。Go の `net/http` クライアントとの相互接続（keep-alive で 3 リクエスト）をテストで確認
 - `std/tls`: OS の乱数で新しいサーバー接続を作る `server_for` と、`session_ok` の実行時版 `is_valid`
 - `std/tls`: TLS 1.3 サーバーのハンドシェイク。`identity(cert_pem, key_pem)` で証明書チェーンと秘密鍵を読み込み、鍵が葉の証明書と一致するかを確認する。状態機械 `server` とブロッキングの `accept(io, tcp, identity, timeout_ms)` を追加し、`server_name` でクライアントが指定したホスト名（SNI）を返す。署名は Ed25519 と 3072 ビット以上の RSA-PSS のみ（ADR 0019）。X25519 に対応しつつその鍵共有を含まない ClientHello には、HelloRetryRequest で X25519 の鍵共有を求める。クライアント証明書・セッション再開には未対応で、届いた 0-RTT データは読み飛ばす。Go の `crypto/tls`（1.24 と 1.27）・OpenSSL・`std/tls` のクライアントとの相互接続テストと、メモリ上でのクライアント・サーバー間の往復と任意入力に対する PBT で確認（ADR 0025）
@@ -94,6 +95,7 @@
 - 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
 
 ### 修正
+- 検証中に Z3 が異常終了すると（CI のランナーでまれに起きる）、これまでは「broken pipe」や「z3 exited unexpectedly」とだけ表示され、その関数が未証明として扱われていた。新しい Z3 プロセスで 1 回だけ証明し直すようにし、再試行でも異常終了した場合は Z3 の終了状態と標準エラーの先頭を添えて `K0303` を報告する
 - 配列経由の再帰型（`enum Json { Arr([Json]) }` など）で、配列リテラルや `match` で取り出した配列を関数に渡すと、検証器が型の条件を示せずに失敗していた
 - `kei build` で生成したバイナリがビルドしたマシンの CPU 向けになっており、別の CPU のマシンでは `Illegal instruction` で落ちることがあった。既定を x86-64-v2（他のアーキテクチャはベースライン）にし、キャッシュするフロントエンドも同じ水準でビルドするようにした（ADR 0012）
 - 名前に `[`・`]`・`,` を含むジェネリクスのインスタンス（`Option<[Int]>` など）を検証すると、Z3 が宣言を拒否して関係するすべての証明義務が失敗していた

@@ -6,7 +6,7 @@
 //!
 //! Cache key: SHA-256 over the cache schema version, compiler version, exact
 //! `z3 --version` output, per-obligation timeout, and the canonicalized
-//! transitive closure of everything `verify_one` inspects:
+//! transitive closure of everything `verify_probe` inspects:
 //! - the target function (kind, params, return type, requires, ensures,
 //!   decreases, full body, recursion-group membership),
 //! - every reachable callee's signature, contract, recursion status, and

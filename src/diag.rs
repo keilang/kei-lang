@@ -26,6 +26,14 @@ pub struct Diag {
     pub file_id: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counterexample: Option<Vec<(String, String)>>,
+    /// The function's arguments on entry for this counterexample (the
+    /// counterexample itself may show values from inside a loop).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<Vec<(String, String)>>,
+    /// Result of running the function on the counterexample (roadmap X2):
+    /// `{"status": "reproduced" | "not_reproduced" | "not_run", ...}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replay: Option<serde_json::Value>,
 }
 
 impl Diag {
@@ -40,6 +48,8 @@ impl Diag {
             hint: None,
             file_id: span.file,
             counterexample: None,
+            inputs: None,
+            replay: None,
         }
     }
     pub fn with_hint(mut self, h: impl Into<String>) -> Diag {
@@ -56,6 +66,11 @@ impl Diag {
             if !cex.is_empty() {
                 let parts: Vec<String> = cex.iter().map(|(k, v)| format!("{k} = {v}")).collect();
                 s.push_str(&format!("\n  counterexample: {}", parts.join(", ")));
+            }
+        }
+        if let Some(r) = &self.replay {
+            if let Some(note) = r["note"].as_str() {
+                s.push_str(&format!("\n  {note}"));
             }
         }
         if let Some(h) = &self.hint {

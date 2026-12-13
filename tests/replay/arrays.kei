@@ -1,0 +1,10 @@
+// A real bug with an array argument: the counterexample cannot be written into
+// the test harness, but testing finds a failing input.
+fn last(xs: [Int]) -> Int
+    requires len(xs) > 0
+{
+    return xs[len(xs)]
+}
+
+fn main() {
+}
