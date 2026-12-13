@@ -104,7 +104,13 @@ static KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
 static inline int64_t kei_ck_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_mul(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
-static int kei_spec_ovf;
+/* per-thread state when tasks run on several threads (`scope`) */
+#ifdef KEI_THREADS
+#define KEI_TLS _Thread_local
+#else
+#define KEI_TLS
+#endif
+static KEI_TLS int kei_spec_ovf;
 static inline int64_t kei_sp_add(int64_t a, int64_t b) { int64_t r; if (__builtin_add_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
@@ -125,14 +131,34 @@ typedef struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap;
 #define KEI_IMMORTAL_RC (INT64_C(1) << 60)
 static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
 #define KEI_EMPTY_ARR(esz_) ({ static kei_static_str kei_ea_ = { { KEI_IMMORTAL_RC }, 0, 0, (int64_t)(esz_), {0} }; (kei_arr *)&kei_ea_; })
+/* Programs that run tasks on several threads (`scope`) are built with
+   KEI_THREADS. Tasks never share a buffer (values are moved or deep-copied
+   at spawn and await), so reference counts stay non-atomic; only immortal
+   buffers are reachable from several threads, and with KEI_THREADS their
+   count is never written. The free lists become per-thread. Programs
+   without tasks compile exactly as before. */
+#ifdef KEI_THREADS
+#define KEI_RC_INC(a) do { if (KEI_LIKELY((a)->rc < KEI_IMMORTAL_RC)) (a)->rc++; } while (0)
+#define KEI_RC_DEC(a) do { if (KEI_LIKELY((a)->rc < KEI_IMMORTAL_RC)) (a)->rc--; } while (0)
+#define KEI_RC_DROPS(a) ((a)->rc < KEI_IMMORTAL_RC && --(a)->rc <= 0)
+#else
+#define KEI_RC_INC(a) ((a)->rc++)
+#define KEI_RC_DEC(a) ((a)->rc--)
+#define KEI_RC_DROPS(a) (--(a)->rc <= 0)
+#endif
 
 #ifdef KEI_TRACK_ALLOC
 /* Debug aid: count live buffers and report them at exit (used by the test suite). */
 static int64_t kei_live = 0;
 static void kei_report_live(void) { fputs("kei-alloc: live=", stderr); kei_write_i64(stderr, kei_live); fputc('\n', stderr); }
 static int kei_live_reg = 0;
+#ifdef KEI_THREADS
+#define KEI_ALLOCATED() do { if (!__atomic_exchange_n(&kei_live_reg, 1, __ATOMIC_RELAXED)) atexit(kei_report_live); __atomic_add_fetch(&kei_live, 1, __ATOMIC_RELAXED); } while (0)
+#define KEI_FREED() (__atomic_sub_fetch(&kei_live, 1, __ATOMIC_RELAXED))
+#else
 #define KEI_ALLOCATED() do { if (!kei_live_reg) { kei_live_reg = 1; atexit(kei_report_live); } kei_live++; } while (0)
 #define KEI_FREED() (kei_live--)
+#endif
 #else
 #define KEI_ALLOCATED() ((void)0)
 #define KEI_FREED() ((void)0)
@@ -150,8 +176,8 @@ static inline kei_arr *kei_byte_str(unsigned char b) {
 }
 /* Power-of-2 LIFO free lists for 32..4096-byte payloads (8 size classes). */
 #define KEI_POOL_CLASSES 8
-static kei_arr *kei_pool[KEI_POOL_CLASSES] = {0};
-static int kei_pool_n[KEI_POOL_CLASSES] = {0};
+static KEI_TLS kei_arr *kei_pool[KEI_POOL_CLASSES] = {0};
+static KEI_TLS int kei_pool_n[KEI_POOL_CLASSES] = {0};
 static inline int kei_pool_cls(int64_t need) {
     if (need <= 32) return 0;
 #if defined(__GNUC__) || defined(__clang__)
@@ -211,11 +237,11 @@ static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     KEI_ALLOCATED();
     return a;
 }
-static inline kei_arr *kei_share(kei_arr *a) { a->rc++; return a; }
+static inline kei_arr *kei_share(kei_arr *a) { KEI_RC_INC(a); return a; }
 static KEI_NOINLINE kei_arr *kei_unique_slow(kei_arr *a, void (*share_elem)(void *), int line) {
     kei_arr *b = kei_arr_alloc(a->len, a->esz, line);
     memcpy(b->data, a->data, (size_t)(a->len * a->esz));
-    a->rc--;
+    KEI_RC_DEC(a);
     if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
     return b;
 }
@@ -229,7 +255,7 @@ static KEI_NOINLINE void kei_release_slow(kei_arr *a, void (*release_elem)(void 
     kei_pool_put(a);
 }
 static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
-    if (!a || --a->rc > 0) return;
+    if (!a || !KEI_RC_DROPS(a)) return;
     kei_release_slow(a, release_elem);
 }
 /* Append one element (esz bytes at elem, already owned) to the array in *pa.
@@ -245,7 +271,7 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
         kei_arr *b = kei_arr_alloc(cap, a->esz, line);
         b->len = a->len;
         if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * a->esz));
-        a->rc--;
+        KEI_RC_DEC(a);
         if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
         a = b;
     } else if (a->esz > 0 && bytes <= 4096) {
@@ -340,7 +366,7 @@ static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line)
         kei_arr *b = kei_arr_alloc(cap, 1, line);
         if (a->len > 0) memcpy(b->data, a->data, (size_t)a->len);
         b->len = a->len;
-        a->rc--;
+        KEI_RC_DEC(a);
         a = b;
     } else if (cap <= 4096) {
         int cls = kei_pool_cls(cap);
@@ -623,6 +649,9 @@ const RUNTIME_CRYPTO: &str = concat!(include_str!("../runtime/hacl/hacl.c"), inc
 pub fn is_mlkem_extern(short: &str) -> bool {
     short.starts_with("crypto_mlkem") || short.starts_with("crypto_sha3")
 }
+
+/// The worker pool for `scope` (programs built with KEI_THREADS).
+pub const RUNTIME_THREADS: &str = include_str!("../runtime/threads.c");
 
 /// libcrux's ML-KEM-768 and SHA-3, only for programs that call them (the
 /// file is large and adds seconds to every C build).
