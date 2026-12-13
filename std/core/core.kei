@@ -18,7 +18,7 @@ pub type Byte = Int where 0 <= self && self < 256
 pub type U16 = Int where 0 <= self && self < 65536
 pub type U32 = Int where 0 <= self && self < 4294967296
 pub type I32 = Int where -2147483648 <= self && self < 2147483648
-// A 64-bit unsigned value, kept as its bit pattern (values from 2^63 are
+// A 64-bit unsigned value, kept as its bit pattern (values >= 2^63 are
 // stored as negative `Int`s). It is never an `Int`: convert with `u64_from`
 // and `u64_to_int`, compare with `u64_lt`/`u64_le`, and compute with the
 // wrapping and bit operations (ADR 0030).
