@@ -180,7 +180,7 @@ const KEYWORDS: &[&str] = &[
 
 const BUILTIN_FNS: &[&str] = &["len", "println", "print", "to_str", "push", "array", "substr", "char_at", "assert"];
 
-const BUILTIN_TYPES: &[&str] = &["Int", "Bool", "Str", "Byte", "U16", "U32", "I32", "Io", "Option", "Result"];
+const BUILTIN_TYPES: &[&str] = &["Int", "Bool", "Str", "Byte", "U16", "U32", "I32", "U64", "Io", "Option", "Result"];
 
 /// Every identifier in the source, once.
 fn identifiers(src: &str) -> Vec<String> {

@@ -1,0 +1,15 @@
+// Type errors: a U64 is a bit pattern, never an Int.
+fn f(a: U64, b: U32, n: Int, io: Io) -> Int {
+    let x = a + a
+    let y: U64 = n
+    let z = wrapping_add(a, 1)
+    let w = bit_xor(a, b)
+    println(io, a)
+    return a
+}
+
+type Bad = U64 where self < 10
+
+fn g(a: U64) -> Bool {
+    return a == 0
+}

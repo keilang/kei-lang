@@ -164,11 +164,19 @@ pub fn fixed_builtin(name: &str) -> Option<(&str, &str)> {
     let (op, rest) = name.split_once('<')?;
     let kind = rest.strip_suffix('>')?;
     let ops = ["wrapping_add", "wrapping_sub", "wrapping_mul", "bit_and", "bit_or", "bit_xor", "bit_not", "shl", "shr", "rotl", "rotr"];
-    if ops.contains(&op) && ["Byte", "U16", "U32", "I32"].contains(&kind) {
+    if ops.contains(&op) && ["Byte", "U16", "U32", "I32", "U64"].contains(&kind) {
         return Some((op, kind));
     }
     None
 }
+
+/// The U64 builtins that are not type-indexed (ADR 0030).
+pub fn is_u64_builtin(name: &str) -> bool {
+    matches!(name, "u64_from" | "u64_to_int" | "u64_of" | "u64_hi" | "u64_lo" | "u64_lt" | "u64_le")
+}
+
+const TWO63: &str = "9223372036854775808";
+const TWO64: &str = "18446744073709551616";
 
 fn in_range(t: &str) -> String {
     format!("(and (<= {MIN} {t}) (<= {t} {MAX}))")
@@ -1512,6 +1520,10 @@ impl<'a> Gen<'a> {
     /// A fixed-width integer builtin (ADR 0017): `wrap_*` and `op<Kind>`.
     /// Wrapping is `mod 2^w`; bit operations go through bit-vectors of the
     /// type's width, so their results are in range by construction.
+    /// Fixed-width integer builtins (ADR 0017, 0030). A kind is a width and a
+    /// storage: `Byte`, `U16` and `U32` hold their value, `I32` and `U64` hold
+    /// their w-bit two's-complement pattern in an `Int`. Wrapping is `mod 2^w`
+    /// into the stored range; bit operations go through w-bit bit-vectors.
     fn fixed_call(
         &mut self,
         op: &str,
@@ -1521,18 +1533,21 @@ impl<'a> Gen<'a> {
         assume: &mut Vec<FactId>,
         spec: bool,
     ) -> (String, TypeRef) {
-        let (w, signed): (u32, bool) = match kind {
+        let (w, pattern): (u32, bool) = match kind {
             "Byte" => (8, false),
             "U16" => (16, false),
             "U32" => (32, false),
+            "U64" => (64, true),
             _ => (32, true),
         };
-        let m: u64 = 1 << w;
+        let m: u128 = 1 << w;
+        let half = m / 2;
         let ty = TypeRef::Named(format!("std/core.{kind}"));
         let shift = matches!(op, "shl" | "shr" | "rotl" | "rotr");
         if !spec {
             let snap = assume.clone();
-            if op != "wrap" {
+            // every Int is a U64 pattern, so U64 operands carry no obligation
+            if op != "wrap" && kind != "U64" {
                 let n = if shift { 1 } else { targs.len() };
                 for (i, (t, _)) in targs.iter().enumerate().take(n) {
                     self.check_refinement(&ty, t, format!("operand of `{op}` fits in {kind}"), args[i].span, &snap);
@@ -1543,48 +1558,116 @@ impl<'a> Gen<'a> {
                 self.vc(format!("shift amount in 0..{w}"), args[1].span, &snap, format!("(and (<= 0 {n}) (< {n} {w}))"));
             }
         }
+        // into the stored range: the value itself, or the two's-complement pattern
         let wrap = |x: String| {
-            if signed {
-                format!("(- (mod (+ {x} 2147483648) 4294967296) 2147483648)")
+            if pattern {
+                format!("(- (mod (+ {x} {half}) {m}) {half})")
             } else {
                 format!("(mod {x} {m})")
             }
         };
         let a = targs[0].0.clone();
         let b = targs.get(1).map(|x| x.0.clone()).unwrap_or_default();
+        // `int2bv` is already `mod 2^w`, so a stored pattern converts as it is
         let bv = |x: &str| format!("((_ int2bv {w}) {x})");
         let (ba, bb) = (bv(&a), bv(&b));
+        let bits = |e: String| {
+            let n = format!("(bv2nat {e})");
+            if pattern {
+                wrap(n)
+            } else {
+                n
+            }
+        };
         let t = match op {
             "wrap" => wrap(a),
             "wrapping_add" => wrap(format!("(+ {a} {b})")),
             "wrapping_sub" => wrap(format!("(- {a} {b})")),
             "wrapping_mul" => wrap(format!("(* {a} {b})")),
-            "bit_and" => format!("(bv2nat (bvand {ba} {bb}))"),
-            "bit_or" => format!("(bv2nat (bvor {ba} {bb}))"),
-            "bit_xor" => format!("(bv2nat (bvxor {ba} {bb}))"),
+            "bit_and" => bits(format!("(bvand {ba} {bb})")),
+            "bit_or" => bits(format!("(bvor {ba} {bb})")),
+            "bit_xor" => bits(format!("(bvxor {ba} {bb})")),
+            "bit_not" if pattern => format!("(- (- 1) {a})"),
             "bit_not" => format!("(- {} {a})", m - 1),
-            "shl" => format!("(bv2nat (bvshl {ba} {bb}))"),
-            "shr" => format!("(bv2nat (bvlshr {ba} {bb}))"),
-            "rotl" => format!("(bv2nat (bvor (bvshl {ba} {bb}) (bvlshr {ba} (bvsub (_ bv{w} {w}) {bb}))))"),
-            _ => format!("(bv2nat (bvor (bvlshr {ba} {bb}) (bvshl {ba} (bvsub (_ bv{w} {w}) {bb}))))"),
+            "shl" => bits(format!("(bvshl {ba} {bb})")),
+            "shr" => bits(format!("(bvlshr {ba} {bb})")),
+            "rotl" => bits(format!("(bvor (bvshl {ba} {bb}) (bvlshr {ba} (bvsub (_ bv{w} {w}) {bb})))")),
+            _ => bits(format!("(bvor (bvlshr {ba} {bb}) (bvshl {ba} (bvsub (_ bv{w} {w}) {bb})))")),
         };
         if spec {
             return (t, ty);
         }
         // name the result and state its range, so later obligations need
         // neither the bit-vector term nor reasoning about `mod`
-        let (c, cid) = self.fresh_const_with_id("fx", &ty);
+        let (lo, hi) = if pattern { (format!("(- {half})"), half.to_string()) } else { ("0".to_string(), m.to_string()) };
+        (self.named_result(t, &ty, &lo, &hi, assume), ty)
+    }
+
+    /// A fresh constant defined as `t`, with the range fact `lo <= c < hi`.
+    fn named_result(&mut self, t: String, ty: &TypeRef, lo: &str, hi: &str, assume: &mut Vec<FactId>) -> String {
+        let (c, cid) = self.fresh_const_with_id("fx", ty);
         self.push_def(assume, cid, format!("(= {c} {t})"));
-        let lo = if signed { "(- 2147483648)".to_string() } else { "0".to_string() };
-        let hi = if signed { "2147483648".to_string() } else { m.to_string() };
         self.push_type_fact(assume, format!("(and (<= {lo} {c}) (< {c} {hi}))"));
-        (c, ty)
+        c
+    }
+
+    /// The conversions between `U64` and `Int`/`U32`, and the unsigned
+    /// comparisons (ADR 0030). A U64 is its bit pattern; `unsigned` is its value.
+    fn u64_conv(
+        &mut self,
+        op: &str,
+        args: &[Expr],
+        targs: &[(String, TypeRef)],
+        assume: &mut Vec<FactId>,
+        spec: bool,
+    ) -> (String, TypeRef) {
+        let u64t = TypeRef::Named("std/core.U64".into());
+        let u32t = TypeRef::Named("std/core.U32".into());
+        let a = targs[0].0.clone();
+        let b = targs.get(1).map(|x| x.0.clone()).unwrap_or_default();
+        if !spec {
+            let snap = assume.clone();
+            match op {
+                "u64_from" => self.vc("`u64_from` of a non-negative Int", args[0].span, &snap, format!("(<= 0 {a})")),
+                "u64_to_int" => self.vc("`u64_to_int` of a value below 2^63", args[0].span, &snap, format!("(<= 0 {a})")),
+                "u64_of" => {
+                    self.check_refinement(&u32t, &a, "high half fits in U32".into(), args[0].span, &snap);
+                    self.check_refinement(&u32t, &b, "low half fits in U32".into(), args[1].span, &snap);
+                }
+                _ => {}
+            }
+        }
+        let unsigned = |x: &str| format!("(mod {x} {TWO64})");
+        match op {
+            // the pattern of a non-negative Int below 2^63 is the Int itself
+            "u64_from" => (a, u64t),
+            "u64_to_int" => (a, TypeRef::Int),
+            "u64_lt" => (format!("(< {} {})", unsigned(&a), unsigned(&b)), TypeRef::Bool),
+            "u64_le" => (format!("(<= {} {})", unsigned(&a), unsigned(&b)), TypeRef::Bool),
+            "u64_of" => {
+                let t = format!("(- (mod (+ (* {a} 4294967296) {b} {TWO63}) {TWO64}) {TWO63})");
+                if spec {
+                    return (t, u64t);
+                }
+                (self.named_result(t, &u64t, &format!("(- {TWO63})"), TWO63, assume), u64t)
+            }
+            _ => {
+                let t = if op == "u64_hi" { format!("(div {} 4294967296)", unsigned(&a)) } else { format!("(mod {a} 4294967296)") };
+                if spec {
+                    return (t, u32t);
+                }
+                (self.named_result(t, &u32t, "0", "4294967296", assume), u32t)
+            }
+        }
     }
 
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], env: &Env, assume: &mut Vec<FactId>, spec: bool) -> (String, TypeRef) {
         let targs: Vec<(String, TypeRef)> = args.iter().map(|a| self.eval(a, env, assume, spec)).collect();
         if let Some((op, kind)) = fixed_builtin(name) {
             return self.fixed_call(op, kind, args, &targs, assume, spec);
+        }
+        if is_u64_builtin(name) {
+            return self.u64_conv(name, args, &targs, assume, spec);
         }
         match name {
             "old" => {
