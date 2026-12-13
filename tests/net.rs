@@ -427,4 +427,62 @@ fn tls_client_against_go() {
     let (code, _, err) = run("", "x", true);
     assert_eq!(code, 1);
     assert!(err.contains("does not hold the pinned key"), "{err}");
+
+    // Certificate chains: the server prints its root (DER, hex) and serves
+    // leaf + intermediate for "localhost".
+    let chain = |mode: &str, host: &str, other_root: bool| {
+        let mut srv = Command::new(&go_bin).args(["0", mode]).stdout(std::process::Stdio::piped()).spawn().expect("start go server");
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(srv.stdout.take().unwrap()), &mut line).unwrap();
+        let f: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(f[0], "ready", "{line}");
+        // another root: the Ed25519 root of the std/x509 fixtures
+        let root = if other_root { ed_root_hex(root) } else { f[2].to_string() };
+        let o = Command::new(&client).args([host, f[1], &format!("root={root}"), "hi"]).output().unwrap();
+        let _ = srv.kill();
+        let _ = srv.wait();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    for mode in ["chain-rsa", "chain-ed"] {
+        let (code, out, err) = chain(mode, "localhost", false);
+        assert_eq!((code, out.as_str()), (0, "echo: hi\nclosed\n"), "{mode}: {err}");
+    }
+    let refused = |mode: &str, host: &str, other_root: bool, why: &str| {
+        let (code, _, err) = chain(mode, host, other_root);
+        assert_eq!(code, 1, "{mode}");
+        assert!(err.contains(why), "{mode}: {err}");
+    };
+    refused("chain-ed", "127.0.0.1", false, "not valid for 127.0.0.1");
+    refused("chain-ed", "localhost", true, "no trusted issuer");
+    refused("expired", "localhost", false, "expired");
+    // handshake signatures with P-256 or RSA under 3072 bits are not accepted (ADR 0019)
+    refused("chain-p256", "localhost", false, "alert 40");
+    refused("chain-rsa2048", "localhost", false, "not accepted for handshakes");
+}
+
+/// The DER (hex) of the Ed25519 root in tests/x509/data/chain-ed25519.pem.
+fn ed_root_hex(root: &std::path::Path) -> String {
+    let pem = std::fs::read_to_string(root.join("tests/x509/data/chain-ed25519.pem")).unwrap();
+    let block = pem.split("-----BEGIN CERTIFICATE-----").nth(2).unwrap().split("-----END CERTIFICATE-----").next().unwrap();
+    let b64: String = block.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut out = Vec::new();
+    let mut acc = 0u32;
+    let mut bits = 0;
+    for c in b64.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue,
+        };
+        acc = (acc << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    out.iter().map(|b| format!("{b:02x}")).collect()
 }

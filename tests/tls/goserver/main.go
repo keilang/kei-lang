@@ -5,13 +5,22 @@
 //
 //	go run . [port] [mode]
 //
-// mode "big" sends 100000 bytes and a newline before the answer.
+// mode "big" sends 100000 bytes and a newline before the answer. The modes
+// "chain-rsa" (RSA-3072 leaf), "chain-ed" (Ed25519 leaf), "chain-p256"
+// (P-256 leaf), "chain-rsa2048" (RSA-2048 leaf) and "expired" (expired
+// Ed25519 leaf) serve a WebPKI-style chain instead: leaf for "localhost",
+// then a P-256 intermediate, under an RSA-2048 root that signs with PKCS#1
+// v1.5. They print the root certificate (DER, hex) in place of the key.
 package main
 
 import (
 	"bufio"
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -20,8 +29,62 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"strings"
 	"time"
 )
+
+// chain makes a root, an intermediate and a leaf certificate for the chain
+// modes and returns the leaf chain, the leaf key and the root's DER.
+func chain(mode string) ([][]byte, crypto.Signer, []byte) {
+	now := time.Now()
+	rootKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	root := &x509.Certificate{
+		SerialNumber: big.NewInt(10), Subject: pkix.Name{CommonName: "Kei Test Root"},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	rootDER, err := x509.CreateCertificate(rand.Reader, root, root, rootKey.Public(), rootKey)
+	if err != nil {
+		panic(err)
+	}
+	root, _ = x509.ParseCertificate(rootDER)
+	interKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	inter := &x509.Certificate{
+		SerialNumber: big.NewInt(11), Subject: pkix.Name{CommonName: "Kei Test Intermediate"},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, MaxPathLenZero: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	interDER, err := x509.CreateCertificate(rand.Reader, inter, root, interKey.Public(), rootKey)
+	if err != nil {
+		panic(err)
+	}
+	inter, _ = x509.ParseCertificate(interDER)
+	var leafKey crypto.Signer
+	switch mode {
+	case "chain-rsa":
+		leafKey, _ = rsa.GenerateKey(rand.Reader, 3072)
+	case "chain-rsa2048":
+		leafKey, _ = rsa.GenerateKey(rand.Reader, 2048)
+	case "chain-p256":
+		leafKey, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	default:
+		_, leafKey, _ = ed25519.GenerateKey(rand.Reader)
+	}
+	leaf := &x509.Certificate{
+		SerialNumber: big.NewInt(12), Subject: pkix.Name{CommonName: "localhost"},
+		DNSNames: []string{"localhost"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	if mode == "expired" {
+		leaf.NotBefore = now.Add(-2 * time.Hour)
+		leaf.NotAfter = now.Add(-time.Hour)
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, inter, leafKey.Public(), interKey)
+	if err != nil {
+		panic(err)
+	}
+	return [][]byte{leafDER, interDER}, leafKey, rootDER
+}
 
 func main() {
 	port := "0"
@@ -48,17 +111,23 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	shown := hex.EncodeToString(key.Public().(ed25519.PublicKey))
+	if strings.HasPrefix(mode, "chain-") || mode == "expired" {
+		certs, leafKey, rootDER := chain(mode)
+		cert = tls.Certificate{Certificate: certs, PrivateKey: leafKey}
+		shown = hex.EncodeToString(rootDER)
+	}
 	cfg := &tls.Config{
 		MinVersion:       tls.VersionTLS13,
-		Certificates:     []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
+		Certificates:     []tls.Certificate{cert},
 		CurvePreferences: []tls.CurveID{tls.X25519},
 	}
 	ln, err := tls.Listen("tcp", "127.0.0.1:"+port, cfg)
 	if err != nil {
 		panic(err)
 	}
-	pub := key.Public().(ed25519.PublicKey)
-	fmt.Printf("ready %d %s\n", ln.Addr().(*net.TCPAddr).Port, hex.EncodeToString(pub))
+	fmt.Printf("ready %d %s\n", ln.Addr().(*net.TCPAddr).Port, shown)
 	for {
 		c, err := ln.Accept()
 		if err != nil {

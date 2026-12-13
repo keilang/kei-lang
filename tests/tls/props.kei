@@ -7,6 +7,7 @@ import "std/core"
 import "std/crypto"
 import "std/encoding"
 import "std/tls"
+import "std/x509"
 
 fn hex(s: Str) -> Str {
     return encoding.hex_encode(s)
@@ -166,4 +167,18 @@ property alert_before_hello(n: Int)
     let s = fresh()
     let x = tls.client_input(s.client, from_byte(21) + from_byte(3) + from_byte(3) + from_byte(0) + from_byte(2) + from_byte(2) + from_byte(40))
     assert tls.is_done(x.client) && tls.error(x.client) == "server sent alert 40"
+}
+
+// The same for a client that validates certificates against roots: arbitrary
+// input never connects it, and its ClientHello is a well-formed record.
+property roots_client_survives_any_input(a: Str, b: Str)
+    requires len(a) <= 300 && len(b) <= 300
+{
+    var none: [x509.Cert] = []
+    let s = tls.client_roots(crypto.sha256("secret"), crypto.sha256("random"), none, "example.com", 20300101000000)
+    assert tls.record_length(s.hello) == len(s.hello)
+    let x = tls.client_input(s.client, a)
+    let y = tls.client_input(x.client, b)
+    assert !tls.is_connected(y.client)
+    assert len(x.out) == 0 && len(y.out) == 0
 }
