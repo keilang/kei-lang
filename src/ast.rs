@@ -75,6 +75,13 @@ pub enum ExprKind {
     /// `e is Variant`
     Is(Box<Expr>, String),
     Match(Box<Expr>, Vec<(Pattern, Expr)>),
+    /// `s.spawn(f, x)` (roadmap C1): run the call `f(x)` as a task of the
+    /// scope `s`. The verifier reads it as the call itself.
+    Spawn(String, Box<Expr>),
+    /// `t.await`: the result of the task `t`. When the task's scope can
+    /// cancel it, the result is the named Option instance (`None` if the
+    /// task never ran).
+    Await(String, Option<String>),
 }
 
 #[derive(Debug, Clone)]
@@ -85,16 +92,52 @@ pub struct Expr {
 
 #[derive(Debug, Clone)]
 pub enum StmtKind {
-    Let { name: String, mutable: bool, ty: Option<TypeRef>, init: Expr },
-    Assign { name: String, value: Expr },
-    AssignIndex { name: String, index: Expr, value: Expr },
-    AssignField { name: String, field: String, value: Expr },
-    If { cond: Expr, then_b: Vec<Stmt>, else_b: Vec<Stmt> },
-    While { cond: Expr, invariants: Vec<Expr>, decreases: Option<Expr>, body: Vec<Stmt> },
-    Match { scrut: Expr, arms: Vec<(Pattern, Vec<Stmt>)> },
+    Let {
+        name: String,
+        mutable: bool,
+        ty: Option<TypeRef>,
+        init: Expr,
+    },
+    Assign {
+        name: String,
+        value: Expr,
+    },
+    AssignIndex {
+        name: String,
+        index: Expr,
+        value: Expr,
+    },
+    AssignField {
+        name: String,
+        field: String,
+        value: Expr,
+    },
+    If {
+        cond: Expr,
+        then_b: Vec<Stmt>,
+        else_b: Vec<Stmt>,
+    },
+    While {
+        cond: Expr,
+        invariants: Vec<Expr>,
+        decreases: Option<Expr>,
+        body: Vec<Stmt>,
+    },
+    Match {
+        scrut: Expr,
+        arms: Vec<(Pattern, Vec<Stmt>)>,
+    },
     Return(Option<Expr>),
     Assert(Expr),
     Expr(Expr),
+    /// `scope s { ... }` (roadmap C1): every task spawned on `s` has
+    /// finished when the block ends.
+    Scope {
+        name: String,
+        body: Vec<Stmt>,
+    },
+    /// `s.cancel()`: tasks of `s` that have not started never run.
+    Cancel(String),
 }
 
 #[derive(Debug, Clone)]
@@ -293,7 +336,7 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
                     visit_expr(a, name_to_idx, out);
                 }
             }
-            ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => visit_expr(x, name_to_idx, out),
+            ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => visit_expr(x, name_to_idx, out),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                 visit_expr(a, name_to_idx, out);
                 visit_expr(b, name_to_idx, out);
@@ -319,7 +362,7 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
                     visit_expr(a, name_to_idx, out);
                 }
             }
-            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) => {}
+            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Await(..) => {}
         }
     }
 
@@ -356,6 +399,8 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
                 }
                 StmtKind::Return(Some(e)) | StmtKind::Assert(e) | StmtKind::Expr(e) => visit_expr(e, name_to_idx, out),
                 StmtKind::Return(None) => {}
+                StmtKind::Scope { body, .. } => visit_stmts(body, name_to_idx, out),
+                StmtKind::Cancel(_) => {}
             }
         }
     }

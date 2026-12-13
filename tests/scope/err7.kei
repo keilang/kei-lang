@@ -1,0 +1,7 @@
+fn sq(x: Int) -> Int { return x }
+fn f(x: Int) -> Int {
+    scope s {
+        var t = s.spawn(sq, x)
+        return t.await
+    }
+}

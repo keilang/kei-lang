@@ -513,9 +513,45 @@ fn lower_tries(p0: parse.P) -> parse.P {
     return p
 }
 
+// Lower `s.spawn(f, x, y)` into a spawn of the call `f(x, y)` (roadmap C1),
+// so that the verifier reads it as that call and compiler/mono/defun sees
+// an ordinary call of f. `scope`, `await` and `cancel` stay as they are.
+fn lower_spawns(p0: parse.P) -> parse.P {
+    var p = p0
+    var nodes = p.nodes
+    p.nodes = array(0, parse.node(p0, -1))
+    let n0 = len(nodes)
+    var k = 0
+    while k < n0 && k < len(nodes)
+        invariant 0 <= k
+        decreases n0 - k
+    {
+        let n = nodes[k]
+        if n.kind == "spawn" && len(n.kids) >= 2 && 0 <= n.kids[1] && n.kids[1] < len(nodes) {
+            let f = nodes[n.kids[1]]
+            var args = array(0, 0)
+            var i = 2
+            while i < len(n.kids)
+                invariant 2 <= i
+                decreases len(n.kids) - i
+            {
+                args = push(args, n.kids[i])
+                i = i + 1
+            }
+            // the function's node becomes the call (no node is left behind
+            // outside the declaration's tree)
+            nodes[n.kids[1]] = mk("call", f.text, f.line, f.col, args)
+            nodes[k] = mk("spawn", "", n.line, n.col, [n.kids[0], n.kids[1]])
+        }
+        k = k + 1
+    }
+    p.nodes = nodes
+    return p
+}
+
 // Kinds of nodes whose text can name an instance.
 fn names_instance(kind: Str) -> Bool {
-    return kind == "ty" || kind == "call" || kind == "var" || kind == "pat" || kind == "is" || kind == "lit"
+    return kind == "ty" || kind == "call" || kind == "var" || kind == "pat" || kind == "is" || kind == "lit" || kind == "await"
 }
 
 // Write `ty` nodes with type arguments as one name (`Option<Int>`) and
@@ -933,7 +969,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
             i = i + 1
         }
         var x = units[u]
-        x.p = lower_tries(flatten(x.p, ks, ts))
+        x.p = lower_tries(lower_spawns(flatten(x.p, ks, ts)))
         units[u] = x
         u = u + 1
     }

@@ -169,3 +169,63 @@ pub fn fold<T, A>(xs: [T], init: A, f: fn(A, T) -> A) -> A
     }
     return acc
 }
+
+// The elements of xs from index lo up to (not including) hi.
+pub fn slice<T>(xs: [T], lo: Int, hi: Int) -> [T]
+    requires 0 <= lo && lo <= hi && hi <= len(xs)
+    ensures len(result) == hi - lo
+    ensures forall i in 0..hi - lo: result[i] == xs[lo + i]
+{
+    var out: [T] = []
+    var i = lo
+    while i < hi
+        invariant lo <= i && i <= hi && len(out) == i - lo
+        invariant forall j in 0..i - lo: out[j] == xs[lo + j]
+        decreases hi - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+// The elements of xs followed by those of ys.
+pub fn concat<T>(xs: [T], ys: [T]) -> [T]
+    ensures len(result) == len(xs) + len(ys)
+    ensures forall i in 0..len(xs): result[i] == xs[i]
+    ensures forall i in 0..len(ys): result[len(xs) + i] == ys[i]
+{
+    var out = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i && i <= len(ys) && len(out) == len(xs) + i
+        invariant forall j in 0..len(xs): out[j] == xs[j]
+        invariant forall j in 0..i: out[len(xs) + j] == ys[j]
+        decreases len(ys) - i
+    {
+        out = push(out, ys[i])
+        i = i + 1
+    }
+    return out
+}
+
+// map with the work split across threads (roadmap C1): while xs is longer
+// than `grain`, its first half runs as a task and the second half here.
+// The result is the same as map's.
+pub fn par_map<T, U>(xs: [T], f: fn(T) -> U, grain: Int) -> [U]
+    requires grain >= 1
+    requires forall i in 0..len(xs): pre(f, xs[i])
+    ensures len(result) == len(xs)
+    ensures forall i in 0..len(xs): result[i] == f(xs[i])
+    decreases len(xs)
+{
+    if len(xs) <= grain {
+        return map(xs, f)
+    }
+    let mid = len(xs) / 2
+    scope s {
+        let left = s.spawn(par_map, slice(xs, 0, mid), f, grain)
+        let right = par_map(slice(xs, mid, len(xs)), f, grain)
+        return concat(left.await, right)
+    }
+}

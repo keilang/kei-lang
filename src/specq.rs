@@ -304,7 +304,8 @@ impl Mutator {
                 }
             }
             StmtKind::Return(Some(e)) | StmtKind::Expr(e) => self.expr(e),
-            StmtKind::Return(None) | StmtKind::Assert(_) => {}
+            StmtKind::Scope { body, .. } => self.stmts(body),
+            StmtKind::Return(None) | StmtKind::Assert(_) | StmtKind::Cancel(_) => {}
         }
     }
 
@@ -368,7 +369,7 @@ impl Mutator {
                 self.expr(a);
                 self.expr(i)
             }
-            ExprKind::Field(x, _) | ExprKind::Is(x, _) => self.expr(x),
+            ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => self.expr(x),
             ExprKind::StructLit(_, fs) => {
                 for (_, v) in fs {
                     self.expr(v)
@@ -380,7 +381,7 @@ impl Mutator {
                     self.expr(v)
                 }
             }
-            ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Quant(..) => {}
+            ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Quant(..) | ExprKind::Await(..) => {}
         }
     }
 }

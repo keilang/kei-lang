@@ -73,7 +73,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 🔍 **仕様そのものの検査** | 証明が通っても仕様が弱ければ意味がありません。`--spec-check` は矛盾した前提・自明な事後条件・変異しても証明が通る箇所を報告し、`--stability` はソルバーのシード次第で揺れる証明を見つけます |
 | 🤖 **AI ファーストの診断** | 安定したエラーコード、該当するソース行、反例（引数とローカル変数の値）とその実行結果、修正ヒントを `--json` で返します。他の言語の書き方や綴りの誤りには機械可読な修正案が付き、`kei fix` で適用できます。`kei mcp` でエージェントから直接呼べます |
 | 🔌 **ケイパビリティ** | I/O はケイパビリティを受け取った関数だけが行えます。`Io` は `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` に細分化でき、`Console` しか受け取らない関数はファイルにもネットワークにも触れません。シグネチャを見れば何に触れるかが分かり、`kei cert` が関数ごとに一覧にします |
-| 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・再帰型・`match`・篩型・ジェネリクス・`Option`/`Result` と `?`・固定幅整数・関数値（ラムダ）を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
+| 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・再帰型・`match`・篩型・ジェネリクス・`Option`/`Result` と `?`・固定幅整数・関数値（ラムダ）・構造化並行（`scope`）を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
 | 📚 **パッケージ管理を内蔵** | Go modules 流の `kei.mod` / `kei.sum`、`kei get` / `kei mod tidy`、Minimal Version Selection、git からの直接取得に対応します。未使用 import はエラーになります |
 | 🌐 **Web と TLS** | `std/net` と `std/http` で、証明済みの HTTP/1.1 パーサ、上限・タイムアウト、プリフォークのワーカーを備えたサーバーを書けます。TLS 1.3（クライアント・サーバー、証明書チェーンの検証、耐量子ハイブリッド鍵交換）も Kei で書いて証明しており、HTTPS を使えます |
 | 📦 **単一バイナリ** | GC なし・VM なし。`zig cc` で Linux / macOS / Windows / arm64 へクロスコンパイルできます |
@@ -242,6 +242,7 @@ fn main(io: Io) {
 - **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。`U64` は 64 ビットのビット列で `Int` とは混ぜられず、変換は `u64_from`・`u64_to_int` で明示します。`U64` で書いた SHA-512 も全義務を証明済みです。
 - **配列と関数値**: `std/arrays` の `map`・`filter`・`fold`・`any`・`all` に、名前付きの関数やラムダ（`fn(x: Int) -> Bool { return x > k }`）を渡せます。コンパイラは渡された関数ごとに呼び出し先を複製するため、実行時に関数ポインタはなく、`map` の結果が各要素に関数を適用したものであることまでインスタンスごとに証明されます（[ADR 0028](docs/adr/0028-function-values-by-defunctionalization.md)）。
+- **構造化並行**: `scope s { let t = s.spawn(f, x) ... t.await }` で純粋な関数をスレッドプールで並列に実行します。タスクは `scope` の外に出られず、ブロックを抜ける前に必ず終わります。引数は渡す時点でタスクに移される（共有されていれば複製される）ので、タスク間でデータ競合は起きず、検証器は `s.spawn(f, x)` を `f(x)` と同じに扱うため、逐次版と同じ契約が証明できます。`Err` を返したタスクは同じスコープの未開始のタスクを取り消し、取り消しがありうるタスクの `await` は `Option` を返します。`std/arrays.par_map(xs, f, grain)` は 4 コアで `map` の約 3.6 倍の速さです（[ADR 0031](docs/adr/0031-structured-concurrency.md)）。
 - **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
 - **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
 - **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。証明書検証用として、ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 の署名検証も備えています（2048 ビット未満の RSA 鍵は拒否し、PKCS#1 v1.5 のパディングは Kei で組み立て直して全体を比較します）。これらは証明書チェーンの検証専用で、TLS ハンドシェイクの署名には使いません（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。TLS サーバーのハンドシェイク署名用に、RSA-PSS 署名（`rsa_pss_sign`）も備えています。耐量子暗号として、ML-KEM-768（FIPS 203、`mlkem768_keygen`・`mlkem768_encaps`・`mlkem768_decaps`）と SHA3-256 も提供しています。こちらは形式検証済みの libcrux を同梱しており、使うプログラムにだけ組み込まれます（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。
@@ -289,7 +290,7 @@ fn main(io: Io) {
 - [`examples/todo`](examples/todo): JSON API（作成・一覧・取得・更新・削除）と、それを使う小さな Web ページ。`/api/todos/:id` のルーティング、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` で組み立てる JSON 出力、静的ファイルの配信、アクセスログを含みます。API は I/O を持たないパッケージとして切り出しているため全関数が証明済みで、プロパティテスト（どんな入力にも 2xx か 4xx を返し本文は正しい JSON になる、作成した項目を読み戻せる、など）でも確かめています。`kei build examples/todo -o todo && ./todo 8080` で起動し、http://localhost:8080/ を開きます。
 - [`examples/webserver`](examples/webserver/main.kei): ルーティング・クエリ・静的ファイルだけの最小のサーバー例です。
 
-設計は [docs/05-net.md](docs/05-net.md) にあります。構造化並行は今後の予定です。
+設計は [docs/05-net.md](docs/05-net.md) にあります。
 
 ### TLS と HTTPS
 
@@ -318,7 +319,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
 
 - 制約付きジェネリクス（`==` などが使える型パラメータ）、任意のキー型の Map、直接の入れ子配列（`[[T]]`）は未対応です（Map のキーは現在のところ `Str` か `Int`）
-- 並行処理・エフェクト行・`protocol` はロードマップ上の機能です
+- 並行タスクは純粋な関数に限られます。タスク内の I/O・チャネル・`protocol` はロードマップ上の機能です
 - 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\*（ML-KEM や SHA-3 を使う場合は libcrux も）がここに加わります
 
 詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限v01) を参照してください。
@@ -349,11 +350,12 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L4** ハッシュマップと集合（`std/strmap`・`std/intmap`、索引の不変条件まで証明済み）、仕様の中の構造的 `==`、式としての `if`、文脈から型が決まる `[]`
 - [x] **L5・L5b** 固定幅整数（`Byte`・`U16`・`U32`・`I32`・`U64`）、明示的なラップとビット演算（SHA-256・SHA-512 を証明済み）
 - [x] **L6** 関数値とラムダ（値の捕捉、渡された関数ごとに特殊化）、`std/arrays` の `map`・`filter`・`fold`
+- [x] **C1** 構造化並行（`scope`・`spawn`・`await`・取り消し、スレッドプール、`std/arrays.par_map`）
 - [x] **V4** 細分化ケイパビリティ（`Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console`）、`kei cert` の関数ごとのケイパビリティ一覧
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
 - [x] **D1・D2** `kei fmt`、ソース行付きの診断と `kei fix`
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
-- [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）
+- [ ] **M3** 構造化並行の残り（タスク内の I/O、チャネル）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
 

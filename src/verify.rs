@@ -1454,6 +1454,25 @@ impl<'a> Gen<'a> {
                 (t, out_ty)
             }
             ExprKind::Call(name, args) => self.call(e, name, args, env, assume, spec),
+            // `s.spawn(f, x)` is the call `f(x)`, and `t.await` its value
+            ExprKind::Spawn(_, call) => self.eval(call, env, assume, spec),
+            ExprKind::Await(t, None) => env.get(t).cloned().unwrap_or(("0".into(), TypeRef::Int)),
+            ExprKind::Await(t, Some(opt)) => {
+                // in a scope that can cancel, the task may not have run:
+                // Some(its value) or None, either may happen
+                let some_none: Vec<String> =
+                    self.ctx.enums.get(opt.as_str()).map(|en| en.variants.iter().map(|v| v.name.clone()).collect()).unwrap_or_default();
+                if some_none.len() != 2 {
+                    return ("0".into(), TypeRef::Named(opt.clone()));
+                }
+                let var = Expr { kind: ExprKind::Var(t.clone()), span: e.span };
+                let some = Expr { kind: ExprKind::Call(some_none[0].clone(), vec![var]), span: e.span };
+                let none = Expr { kind: ExprKind::Var(some_none[1].clone()), span: e.span };
+                let (st, ty) = self.eval(&some, env, assume, spec);
+                let (nt, _) = self.eval(&none, env, assume, spec);
+                let ran = self.fresh_const("ran", &TypeRef::Bool);
+                (format!("(ite {ran} {st} {nt})"), ty)
+            }
             // the value the callee starts from; the update is applied by the statement
             ExprKind::Inout(n) => env.get(n).cloned().unwrap_or(("0".into(), TypeRef::Int)),
         }
@@ -2152,6 +2171,11 @@ impl<'a> Gen<'a> {
                 self.apply_pending(&mut st);
                 vec![st]
             }
+            // Tasks run pure functions on values moved to them, so running
+            // them in parallel gives the results of running them in order
+            // (ADR 0031): the block is verified as sequential code.
+            StmtKind::Scope { body, .. } => self.exec(f, body, vec![st]),
+            StmtKind::Cancel(_) => vec![st],
         }
     }
 }
@@ -2174,7 +2198,7 @@ fn assigned_vars(stmts: &[Stmt], out: &mut Vec<String>) {
                 assigned_vars(then_b, out);
                 assigned_vars(else_b, out);
             }
-            StmtKind::While { body, .. } => assigned_vars(body, out),
+            StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => assigned_vars(body, out),
             StmtKind::Let { init: e, .. } | StmtKind::Expr(e) => inout_args(e, out),
             StmtKind::Match { arms, .. } => arms.iter().for_each(|(_, b)| assigned_vars(b, out)),
             _ => {}

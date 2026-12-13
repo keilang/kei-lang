@@ -87,7 +87,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | D3 | `kei lsp` と VS Code 拡張 | D | V2, D2 | v0.3 | ⬜ |
 | P2 | RC 最適化（借用推論・一意性） | P | P1 | v0.3 | ⬜ |
 | V4 | エフェクト行と細分化ケイパビリティ | V | L1 | v0.4 | ✅ |
-| C1 | 構造化並行 v1（scope/spawn/await/cancel） | C | V4, L6 | v0.4 | ⬜ |
+| C1 | 構造化並行 v1（scope/spawn/await/cancel） | C | V4, L6 | v0.4 | ✅ |
 | C2 | チャネルと select | C | C1 | v0.4 | ⬜ |
 | C3 | ネットワーク I/O と並行の統合 | C | C2, N1 | v0.4 | ⬜ |
 | S4 | std/http の完成（ルータ・クライアント・タイムアウト） | S | C3, S3 | v0.4 | ⬜ |
@@ -280,6 +280,7 @@ graph LR
 **C1 構造化並行 v1**
 - 内容: `scope s { let t = s.spawn(...); t.await }`。スコープを抜ける前に全タスクが完了またはキャンセル。エラー時は兄弟へキャンセル伝播、`cancel` は冪等。実装はまずスレッドプール（Zig の `Io.Threaded` 相当）。MVS によりタスク間の共有可変状態はない。
 - 完了条件: 並列 map の例題が 8 コアで 6 倍以上速い。タスクがスコープを逃げるプログラムは型エラー。キャンセルの伝播を PBT で検査（ランダムな失敗注入で全タスクが終わる）。
+- 実装: `scope s { let t = s.spawn(f, x); t.await }` と `s.cancel()`。タスクは純粋な関数に限り、引数はスポーン時に移す（共有されていれば深く複製する）ので、RC は非原子的なままで、検証器は `spawn` を `f(x)` の呼び出しとして読む。`Scope`・`Task` の逃げ出しは K0229。`Err` を返すタスクと `s.cancel()` は、まだ始まっていないタスクを取り消し、そのスコープの `t.await` は `Option<R>` になる。pthread のスレッドプールで、待つ側がまだ始まっていないタスクを実行するため入れ子でもデッドロックしない。`std/arrays.par_map` は 4 コアで `map` の 3.6 倍（8 コアの計測は今後）。失敗注入は `tests/scope/inject.kei`、競合は生成した C の ThreadSanitizer ビルドで確認（[ADR 0031](adr/0031-structured-concurrency.md)、`tests/scope.rs`、`tests/threads.rs`）。
 
 **C2 チャネルと select**
 - 内容: 有界チャネル（値は移動）、`select`、タイムアウト。送受信は `async` エフェクト。

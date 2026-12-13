@@ -100,6 +100,13 @@ struct Ck {
     // first scope of each, and the variables it captures ("x:Int;y:[Str]")
     lam_base: [Int],
     lam_caps: [Str],
+    // `scope` blocks being checked, innermost last, and whether each can
+    // cancel its tasks (1: it calls `s.cancel()` or spawns a function that
+    // returns a Result), which makes `t.await` an Option (roadmap C1)
+    scopes: [Str],
+    scope_cancel: [Int],
+    // the call being checked is the value of a `let`, where `s.spawn` is allowed
+    spawn_ok: Bool,
 }
 
 fn kid(n: parse.Node, i: Int) -> Int {
@@ -1033,6 +1040,13 @@ fn calls_in(p: parse.P, k: Int, fuel: Int, inout acc: [Str])
     let n = parse.node(p, k)
     if n.kind == "call" {
         acc = push(acc, n.text)
+    }
+    if n.kind == "spawn" && len(n.kids) > 1 {
+        // `s.spawn(f, x)` calls f
+        let f = parse.node(p, n.kids[1])
+        if f.kind == "var" {
+            acc = push(acc, f.text)
+        }
     }
     var i = 0
     while i < len(n.kids)
@@ -1984,6 +1998,9 @@ fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
     if s.kind == "if" {
         return returns(p, kid(s, 1), fuel - 1) && returns(p, kid(s, 2), fuel - 1)
     }
+    if s.kind == "scope" {
+        return returns(p, kid(s, 0), fuel - 1)
+    }
     if s.kind == "smatch" {
         if len(s.kids) < 2 {
             return false
@@ -2049,6 +2066,10 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
         stmt_if(&c, s, ret, h)
     } else if s.kind == "while" {
         stmt_while(&c, k, s, ret, h)
+    } else if s.kind == "scope" {
+        stmt_scope(&c, k, s, ret, h)
+    } else if s.kind == "cancel" {
+        scope_of_expr(&c, kid(s, 0), "cancel")
     } else if s.kind == "smatch" {
         stmt_match(&c, k, s, ret, h)
     } else if s.kind == "return" {
@@ -2090,7 +2111,12 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
         check_value_type(&c, ty, k)
     }
     c.want = ty
+    c.spawn_ok = nd(c, init).kind == "spawn"
     let it = stmt_call(&c, init, h)
+    c.spawn_ok = false
+    if is_task(it) && s.kind == "var" {
+        errh(&c, "K0229", k, "a task is bound with `let`, not `var`", "write `let " + s.text + " = ...`")
+    }
     if it != "" {
         if is_cap(it) || it == "()" {
             err(&c, "K0209", k, "cannot bind a value of type " + it + " to a variable")
@@ -2196,6 +2222,204 @@ fn stmt_if(inout c: Ck, s: parse.Node, ret: Str, h: Int)
     bool_expr(&c, kid(s, 0), 0, h)
     block(&c, kid(s, 1), ret, h - 1)
     block(&c, kid(s, 2), ret, h - 1)
+}
+
+// `scope s { ... }` (roadmap C1): `s` is a scope only inside the block.
+fn stmt_scope(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    push_frame(&c)
+    declare(&c, s.text, "Scope", false, k)
+    var cancels = 0
+    if scope_cancels(c, cur_p(c), kid(s, 0), s.text, fuel_of(c)) {
+        cancels = 1
+    }
+    c.scopes = push(c.scopes, s.text)
+    c.scope_cancel = push(c.scope_cancel, cancels)
+    block(&c, kid(s, 0), ret, h - 1)
+    c.scopes = take_strs(c.scopes, len(c.scopes) - 1)
+    c.scope_cancel = take_ints(c.scope_cancel, len(c.scope_cancel) - 1)
+    pop_frame(&c)
+}
+
+// A task's type is `Task<R>`, or `Task?<R>` when its scope can cancel it
+// (then `t.await` is an Option<R>).
+pub fn is_task(t: Str) -> Bool {
+    return len(t) > 6 && (starts_with(t, "Task<") || starts_with(t, "Task?<")) && t[len(t) - 1] == '>'
+}
+
+fn is_result(c: Ck, t: Str) -> Bool {
+    return mono.head(base(c.prog, t)) == "std/core.Result"
+}
+
+// Can the scope `name` (whose block is at k) cancel its tasks? It can when
+// it calls `name.cancel()` or spawns a function that returns a Result (an
+// Err cancels the tasks that have not started).
+fn scope_cancels(c: Ck, p: parse.P, k: Int, name: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    let recv = parse.node(p, kid(n, 0))
+    let mine = recv.kind == "var" && recv.text == name
+    if n.kind == "cancel" && mine {
+        return true
+    }
+    if n.kind == "spawn" && mine && len(n.kids) > 1 {
+        let f = parse.node(p, n.kids[1])
+        let v = lookup(c, f.text)
+        if v.found && is_fn_type(v.ty) && is_result(c, fn_result(v.ty)) {
+            return true
+        }
+        if !v.found {
+            let fi = fn_value(c, f.text)
+            if fi >= 0 && is_result(c, c.prog.fns[fi].ret) {
+                return true
+            }
+        }
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        if scope_cancels(c, p, n.kids[i], name, fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn scope_can_cancel(c: Ck, name: Str) -> Bool {
+    var i = len(c.scopes)
+    while i > 0
+        invariant 0 <= i && i <= len(c.scopes)
+        decreases i
+    {
+        i = i - 1
+        if c.scopes[i] == name {
+            return i < len(c.scope_cancel) && c.scope_cancel[i] == 1
+        }
+    }
+    return false
+}
+
+// The scope that the receiver of `s.spawn` / `s.cancel()` names, or "".
+fn scope_of_expr(inout c: Ck, k: Int, what: Str) -> Str {
+    let r = nd(c, k)
+    if r.kind == "var" {
+        let v = lookup(c, r.text)
+        if v.found && v.ty == "Scope" {
+            return r.text
+        }
+    }
+    errh(&c, "K0229", k, q(what) + " needs a scope", "write it inside `scope s { ... }` as `s." + what + "(...)`")
+    return ""
+}
+
+// `s.spawn(f, x, ...)`: run f(x, ...) as a task of the scope s. Its type is
+// Task<R> (Task?<R> when the scope can cancel); compiler/mono turns it into
+// a spawn of the call f(x, ...).
+fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let spawn_ok = c.spawn_ok
+    c.spawn_ok = false
+    let sname = scope_of_expr(&c, kid(n, 0), "spawn")
+    if sname == "" {
+        return ""
+    }
+    if md != 0 {
+        err(&c, "K0229", k, "scopes and tasks cannot be used in specifications")
+        return ""
+    }
+    if !spawn_ok {
+        errh(&c, "K0229", k, q(sname + ".spawn(...)") + " must be the value of a `let`",
+            "write `let t = " + sname + ".spawn(f, x)` and use `t.await`")
+        return ""
+    }
+    if len(n.kids) < 2 || g == 0 {
+        err(&c, "K0204", k, q(sname + ".spawn") + " takes a function and the arguments to call it with")
+        return ""
+    }
+    let fk = n.kids[1]
+    let f0 = nd(c, fk)
+    if f0.kind != "var" {
+        errh(&c, "K0229", fk, "the first argument of " + q(sname + ".spawn") + " must name a function",
+            "declare the task as `fn name(...) -> R { ... }` and pass `name`")
+        return ""
+    }
+    let lv = lookup(c, f0.text)
+    if lv.found && !is_fn_type(lv.ty) {
+        err(&c, "K0229", fk, q(f0.text) + " is not a function")
+        return ""
+    }
+    var fname = f0.text
+    if !lv.found {
+        let fi = fn_value(c, f0.text)
+        if fi < 0 {
+            err(&c, "K0201", fk, "unknown function " + q(f0.text))
+            return ""
+        }
+        let fd = c.prog.fns[fi]
+        if !is_pure(fd) || has_inout(fd) || fd.kind != "function" {
+            errh(&c, "K0229", fk, q(f0.text) + " cannot run as a task: tasks run functions without capabilities or `inout` parameters",
+                "do the I/O outside the scope and pass the values to the task")
+            return ""
+        }
+        // the spawned call names the function in full (compiler/mono builds it from this node)
+        fname = fd.name
+        record(&c, fk, fname)
+    }
+    var args = array(0, 0)
+    var i = 2
+    while i < len(n.kids)
+        invariant 2 <= i
+        decreases len(n.kids) - i
+    {
+        args = push(args, n.kids[i])
+        i = i + 1
+    }
+    let r = call(&c, fk, fname, args, md, g - 1)
+    if r == "" {
+        return ""
+    }
+    if r == "()" {
+        err(&c, "K0229", fk, q(f0.text) + " returns nothing: a task must return a value")
+        return ""
+    }
+    if scope_can_cancel(c, sname) {
+        return "Task?<" + r + ">"
+    }
+    return "Task<" + r + ">"
+}
+
+// `t.await`: the task's result (an Option when its scope can cancel).
+fn expr_await(inout c: Ck, k: Int, t: Str, md: Int) -> Str {
+    if md != 0 {
+        err(&c, "K0229", k, "scopes and tasks cannot be used in specifications")
+        return ""
+    }
+    if len(c.lam_base) > 0 {
+        err(&c, "K0229", k, "a function literal cannot await a task")
+        return ""
+    }
+    if len(t) < 7 {
+        return ""
+    }
+    if t[4] == '?' {
+        // the annotation names the Option instance for compiler/mono
+        let opt = "std/core.Option<" + substr(t, 6, len(t) - 1) + ">"
+        record(&c, k, opt)
+        return opt
+    }
+    return substr(t, 5, len(t) - 1)
 }
 
 fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
@@ -2513,6 +2737,24 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         let t = expr_index(&c, n, md, f)
         return t
     }
+    if n.kind == "await" {
+        let tn = nd(c, kid(n, 0))
+        let tv = lookup(c, tn.text)
+        if tn.kind != "var" || !tv.found || !is_task(tv.ty) {
+            errh(&c, "K0229", k, "only a task can be awaited", "start one with `let t = s.spawn(f, x)` inside `scope s { ... }`")
+            return ""
+        }
+        let t = expr_await(&c, k, tv.ty, md)
+        return t
+    }
+    if n.kind == "spawn" {
+        let t = expr_spawn(&c, k, n, md, f)
+        return t
+    }
+    if n.kind == "cancel" {
+        errh(&c, "K0229", k, "`cancel()` is a statement of its own", "write `s.cancel()` on its own line")
+        return ""
+    }
     if n.kind == "field" {
         let t = expr(&c, kid(n, 0), md, f)
         if t == "" {
@@ -2622,6 +2864,15 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: 
         return ""
     }
     let v = lookup(c, name)
+    if v.found && is_task(v.ty) {
+        errh(&c, "K0229", k, "the task " + q(name) + " can only be awaited", "write `" + name + ".await`")
+        return ""
+    }
+    if v.found && v.ty == "Scope" {
+        errh(&c, "K0229", k, "the scope " + q(name) + " cannot be used as a value",
+            "use `" + name + ".spawn(f, x)` or `" + name + ".cancel()` inside its block")
+        return ""
+    }
     if v.found {
         if is_cap(v.ty) && md != 0 {
             err(&c, "K0209", k, "capabilities cannot appear in specifications")
@@ -3307,6 +3558,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     c.inout_ok = false
     let want = c.want
     c.want = ""
+    c.spawn_ok = false
     let lv = lookup(c, name)
     if lv.found && is_fn_type(lv.ty) {
         capture(&c, k, name, lv.ty)
@@ -3852,7 +4104,8 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, in_ensures: false, cur: 0, io_fn: false,
         tvars: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
-        fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, "") }
+        fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
+        scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false }
     check_type_names(&c)
     check_generics(&c)
     check_aliases(&c)

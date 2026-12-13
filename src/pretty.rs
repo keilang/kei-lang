@@ -127,6 +127,15 @@ fn at(e: &Expr, p: u8) -> String {
         }
         ExprKind::Is(x, v) => (format!("{} is {}", at(x, 5), short(v)), 4),
         // `if c { a } else { b }` is kept as a match on Bool
+        ExprKind::Spawn(sc, call) => match &call.kind {
+            ExprKind::Call(f, args) => {
+                let mut v = vec![short(f)];
+                v.extend(args.iter().map(expr));
+                (format!("{}.spawn({})", short(sc), v.join(", ")), 9)
+            }
+            _ => (format!("{}.spawn({})", short(sc), expr(call)), 9),
+        },
+        ExprKind::Await(t, _) => (format!("{}.await", short(t)), 9),
         ExprKind::Match(s, arms)
             if arms.len() == 2
                 && matches!(&arms[0].0, Pattern::Variant { name, .. } if name == "true")

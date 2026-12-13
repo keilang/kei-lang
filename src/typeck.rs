@@ -618,6 +618,8 @@ impl<'a> Ck<'a> {
                 }
                 self.stmt_call(e);
             }
+            // the frozen stage0 parser never produces these (ADR 0001)
+            StmtKind::Scope { .. } | StmtKind::Cancel(_) => self.err("K0201", s.span, "`scope` needs the Kei front end"),
         }
     }
 
@@ -663,6 +665,10 @@ impl<'a> Ck<'a> {
 
     fn expr(&mut self, e: &Expr, mode: Mode) -> Option<TypeRef> {
         match &e.kind {
+            ExprKind::Spawn(..) | ExprKind::Await(..) => {
+                self.err("K0201", e.span, "tasks need the Kei front end");
+                None
+            }
             ExprKind::Int(_) => Some(TypeRef::Int),
             ExprKind::Bool(_) => Some(TypeRef::Bool),
             ExprKind::Str(_) => Some(TypeRef::Str),
