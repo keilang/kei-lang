@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- `std/tls`: TLS 1.3 サーバーのハンドシェイク。`identity(cert_pem, key_pem)` で証明書チェーンと秘密鍵を読み込み、鍵が葉の証明書と一致するかを確認する。状態機械 `server` とブロッキングの `accept(io, tcp, identity, timeout_ms)` を追加し、`server_name` でクライアントが指定したホスト名（SNI）を返す。署名は Ed25519 と 3072 ビット以上の RSA-PSS のみ（ADR 0019）。X25519 の鍵共有がない ClientHello には HelloRetryRequest で鍵共有を求める。クライアント証明書・セッション再開には未対応で、届いた 0-RTT データは読み飛ばす。Go の `crypto/tls`（1.24 と 1.27）・OpenSSL・`std/tls` のクライアントとの相互接続テストと、メモリ上でのクライアント・サーバー間の往復と任意入力に対する PBT で確認（ADR 0025）
+- `std/tls`: TLS 1.3 サーバーのハンドシェイク。`identity(cert_pem, key_pem)` で証明書チェーンと秘密鍵を読み込み、鍵が葉の証明書と一致するかを確認する。状態機械 `server` とブロッキングの `accept(io, tcp, identity, timeout_ms)` を追加し、`server_name` でクライアントが指定したホスト名（SNI）を返す。署名は Ed25519 と 3072 ビット以上の RSA-PSS のみ（ADR 0019）。X25519 に対応しつつその鍵共有を含まない ClientHello には、HelloRetryRequest で X25519 の鍵共有を求める。クライアント証明書・セッション再開には未対応で、届いた 0-RTT データは読み飛ばす。Go の `crypto/tls`（1.24 と 1.27）・OpenSSL・`std/tls` のクライアントとの相互接続テストと、メモリ上でのクライアント・サーバー間の往復と任意入力に対する PBT で確認（ADR 0025）
 - `std/crypto`: RSA-PSS の署名 `rsa_pss_sign`（HACL\* の定数時間の実装を使い、返す前に署名を検証する）
 - `std/x509`: 秘密鍵の読み込み `private_key`（PKCS#8 の Ed25519・RSA、PKCS#1 の RSA。暗号化された鍵と ECDSA の鍵は理由を示して拒否）、`key_matches`、任意のラベルの PEM を読む `pem_blocks`
 - `std/http`: クライアントの `https://` 対応。`https://` の URL では `fetch`・`get` が `std/tls` で接続し、サーバーの証明書チェーンを `ClientOptions.roots`（空なら OS のルートストア）で検証する。`Url` に `secure`、`ClientOptions` に `roots` を追加し、Go の HTTPS サーバーとの相互接続テストで確認
