@@ -1,0 +1,24 @@
+// Contracts that pin the result down: no mutant survives, nothing is flagged.
+fn next(x: Int) -> Int
+    requires x < 1000
+    ensures result == x + 1
+{
+    return x + 1
+}
+
+fn sign(x: Int) -> Int
+    ensures x > 0 ==> result == 1
+    ensures x < 0 ==> result == -1
+    ensures x == 0 ==> result == 0
+{
+    if x > 0 {
+        return 1
+    }
+    if x < 0 {
+        return -1
+    }
+    return 0
+}
+
+fn main() {
+}

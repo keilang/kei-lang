@@ -8,7 +8,7 @@ Kei proves your code correct with an SMT solver. You write the contract (what th
 2. Write the function signature and contract first: `requires` (what callers must guarantee) and `ensures` (what the function promises; `result` refers to the return value).
 3. Write the function body.
 4. Run `kei check <path> --json` and fix errors until there are no diagnostics.
-5. Run `kei verify <path> --strict --json` (or set `KEI_STRICT=1`). Every failed obligation carries a **counterexample** (concrete values of arguments and local variables). Read it, find the failing input, and fix the code—or strengthen a loop invariant. Before relying on a hard proof, run `kei verify <path> --stability 5 --timeout 3000`: a function that is proved in only some runs may fail on a slower machine, so split it or add intermediate `assert`s.
+5. Run `kei verify <path> --strict --json` (or set `KEI_STRICT=1`). Every failed obligation carries a **counterexample** (concrete values of arguments and local variables). Read it, find the failing input, and fix the code—or strengthen a loop invariant. Before relying on a hard proof, run `kei verify <path> --stability 5 --timeout 3000`: a function that is proved in only some runs may fail on a slower machine, so split it or add intermediate `assert`s. Then run `kei verify <path> --spec-check --json` to check the contract itself: contradictory `requires` (`K0304`) make every proof vacuous and must be fixed; an `ensures` that follows from the `requires` alone (`K0305`) or a body mutation that still verifies (`K0306`) means the contract does not pin the behavior down. Strengthen the contract, or explain in the PR why the mutant behaves the same.
 6. Run `kei test <path> --strict --json` to execute property-based tests generated from the contracts against the compiled binary.
 7. Run `kei build <path> --strict` (succeeds only when every function is proved).
 8. Run `kei fmt <path>` to format files in place into the single standard layout (only white space changes; tokens and comments stay intact; CI enforces `kei fmt --check .`).
@@ -86,7 +86,7 @@ Every diagnostic has a stable code. Run `kei explain <CODE>` (or call `kei_expla
 
 - `K01xx`: syntax
 - `K02xx`: names, types, capabilities, imports
-- `K03xx`: proofs (`K0301` counterexample found, `K0302` solver timeout, `K0303` solver not found)
+- `K03xx`: proofs (`K0301` counterexample found, `K0302` solver timeout, `K0303` solver not found, `K0304` contradictory `requires`, `K0305` trivial `ensures`, `K0306` surviving mutant)
 - `K04xx`: property-based tests
 - `K05xx`: C compilation
 - `K06xx`: assurance policy (`K0601` escape refused by `--strict`, `K0602` unproven `property` under `--strict`, `K0603` assurance lowered in `kei cert --diff`)

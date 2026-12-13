@@ -1,0 +1,12 @@
+// The precondition contradicts the parameter's refinement type.
+type Pos = Int where self > 0
+
+fn half(p: Pos) -> Int
+    requires p < 0
+    ensures result * 2 == p
+{
+    return p
+}
+
+fn main() {
+}

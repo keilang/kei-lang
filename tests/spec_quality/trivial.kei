@@ -1,0 +1,19 @@
+// `ensures` that follow from the types and `requires` alone.
+type Nat = Int where self >= 0
+
+fn square(x: Nat) -> Nat
+    requires x < 1000
+    ensures result >= 0
+{
+    return x * x
+}
+
+fn bump(x: Int) -> Int
+    requires x > 0 && x < 1000
+    ensures x > 0
+{
+    return x + 1
+}
+
+fn main() {
+}
