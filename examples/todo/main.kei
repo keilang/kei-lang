@@ -8,24 +8,23 @@
 //   curl -i -X DELETE localhost:8080/api/todos/1
 //
 // What it shows:
-// - routing with `http.route_match` (`/api/todos/:id`), with 404 and 405
-//   (and an `Allow` header) for everything else;
+// - routing with `http.route_match` (`/api/todos/:id`), returning 404 or 405
+//   (with an `Allow` header) for everything else;
 // - strict JSON input: `json.parse` rejects malformed text, and the handlers
-//   reject unknown fields, wrong types and over-long titles with a JSON
+//   reject unknown fields, wrong types and overly long titles with a JSON
 //   error, so a typo in a client is reported instead of silently ignored;
 // - JSON output built as a `json.Json` value and encoded by `json.encode`,
 //   so the response is always valid JSON and escaping is never done by hand;
-// - static files under /static/ through `http.static_file`, which cannot
+// - static files under `/static/` through `http.static_file`, which cannot
 //   reach outside its directory;
 // - an access log line per request on stderr.
 //
-// The application (package `api`) is a function from the state and a
-// request to a response. It is proved like any other code
-// (`kei verify examples/todo`), and the properties in `props` are checked by
-// `kei test examples/todo/props`.
+// The application (package `api`) takes the state and a request and returns
+// a response. It is proved like any other code (`kei verify examples/todo`),
+// and the properties in `props` are checked by `kei test examples/todo/props`.
 // Run it from the repository root (static files are read from
-// examples/todo/static). The state lives in the process, so run one worker
-// (the default here); several workers would each keep their own list.
+// `examples/todo/static`). The state lives in the process, so run a single
+// worker (the default here); multiple workers would each keep their own list.
 
 import "example.com/todo/api"
 import "std/http"
