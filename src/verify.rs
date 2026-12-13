@@ -2728,6 +2728,44 @@ fn prune_vc(g: &Gen, vc: &Vc, goal: &str) -> (Vec<FactId>, Vec<u32>) {
     (out, used_ids)
 }
 
+/// Stability measurement (roadmap V1): a nonzero seed sets Z3's random seeds
+/// and reorders each query's facts, so a run sees the same problems in a
+/// different form. Set only by [`verify_perturbed`].
+static PERTURB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Solver time per function in a perturbed run.
+static SOLVER_TIMES: std::sync::Mutex<Vec<(String, f64)>> = std::sync::Mutex::new(Vec::new());
+
+fn perturb_seed() -> u64 {
+    PERTURB.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn perturb_options(seed: u64) -> String {
+    if seed == 0 {
+        return String::new();
+    }
+    let s = seed % 1_000_000_007;
+    format!("(set-option :smt.random_seed {s})\n(set-option :sat.random_seed {s})\n")
+}
+
+/// A fixed pseudo-random key for reordering facts under a seed.
+fn mix(seed: u64, x: u64) -> u64 {
+    let mut z = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ x.wrapping_add(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// Verify without the cache under perturbation `seed` (nonzero), returning
+/// the outcome and the solver time of each function in seconds.
+pub fn verify_perturbed(prog: &Program, timeout_ms: u64, seed: u64) -> (Outcome, Vec<(String, f64)>) {
+    PERTURB.store(seed, std::sync::atomic::Ordering::Relaxed);
+    SOLVER_TIMES.lock().unwrap().clear();
+    let out = verify_with(prog, timeout_ms, false);
+    PERTURB.store(0, std::sync::atomic::Ordering::Relaxed);
+    let times = std::mem::take(&mut *SOLVER_TIMES.lock().unwrap());
+    (out, times)
+}
+
 pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
     verify_with(prog, timeout_ms, true)
 }
@@ -2960,6 +2998,7 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
         let mut hdr = String::new();
         hdr.push_str("(reset)\n");
         hdr.push_str("(set-option :produce-models false)\n");
+        hdr.push_str(&perturb_options(perturb_seed()));
         let fast_timeout = timeout_ms.min(2000);
         let _ = writeln!(hdr, "(set-option :timeout {fast_timeout})");
         if g.rec_defs.is_empty() {
@@ -3025,7 +3064,12 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
         if pruned_vcs.len() == 1 {
             // Single VC: avoid `(push 1)`/`(pop 1)` so Z3 uses its full non-incremental solver.
             let (i, ref facts, ref goal) = pruned_vcs[0];
-            for &fid in facts {
+            let mut facts = facts.clone();
+            let seed = perturb_seed();
+            if seed != 0 {
+                facts.sort_unstable_by_key(|&a| mix(seed, a as u64));
+            }
+            for &fid in &facts {
                 chunk.push_str("(assert ");
                 chunk.push_str(&g.facts[fid as usize].text);
                 chunk.push_str(")\n");
@@ -3046,7 +3090,11 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
                 }
             }
             for (_, facts, _) in &mut pruned_vcs {
-                facts.sort_unstable_by(|&a, &b| freq[b as usize].cmp(&freq[a as usize]).then_with(|| a.cmp(&b)));
+                let seed = perturb_seed();
+                facts.sort_unstable_by(|&a, &b| {
+                    let tie = if seed == 0 { a.cmp(&b) } else { mix(seed, a as u64).cmp(&mix(seed, b as u64)) };
+                    freq[b as usize].cmp(&freq[a as usize]).then(tie)
+                });
             }
             pruned_vcs.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
 
@@ -3136,6 +3184,7 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
         let mut base_hdr = String::new();
         base_hdr.push_str("(reset)\n");
         base_hdr.push_str("(set-option :produce-models true)\n");
+        base_hdr.push_str(&perturb_options(perturb_seed()));
         let _ = writeln!(base_hdr, "(set-option :timeout {timeout_ms})");
         base_hdr.push_str(ctx.datatypes_full());
         base_hdr.push_str(PRELUDE);
@@ -3217,6 +3266,9 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
         }
     }
 
+    if perturb_seed() != 0 {
+        SOLVER_TIMES.lock().unwrap().push((f.name.clone(), t1.elapsed().as_secs_f64()));
+    }
     if trace {
         eprintln!(
             "trace {}: {} obligations, {} KB, exec {:?}, solver {:?}",
