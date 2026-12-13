@@ -1,0 +1,6 @@
+fn show(io: Io, x: Int) {
+    println(io, x)
+}
+fn main(io: Io) {
+    show(io, 1)
+}

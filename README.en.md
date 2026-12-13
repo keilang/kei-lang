@@ -118,6 +118,7 @@ kei explain K0301                  # explain an error code
 | `kei build` | refuses unproved code; targets a CPU level that runs on other machines by default (`--cpu native` tunes for the build machine); `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
+| `kei fix` | applies the fixes attached to diagnostics (`let mut` → `var`, `x += 1`, misspelled names, a missing `Io` argument and more); a fix that does not reduce the errors is undone; `--dry-run` only lists them |
 | `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |
 | `kei review` | compares against the merge base with `main` and separates what needs human review (changed contracts and `spec fn` definitions, lowered assurance, escapes) from machine-checked changes (proved implementation changes under unchanged contracts); `--markdown` formats the output for a pull request |
 | `kei new` / `kei mod init` | create a module |
@@ -128,7 +129,7 @@ kei explain K0301                  # explain an error code
 
 ## Using Kei from AI agents (MCP)
 
-`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_review` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. `kei_review` tells both the agent and the pull request reviewer which changes need human review. See [AGENTS.md](AGENTS.md) for the agent guide.
+`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. `kei_review` tells both the agent and the pull request reviewer which changes need human review. See [AGENTS.md](AGENTS.md) for the agent guide.
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory

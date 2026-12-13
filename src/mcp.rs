@@ -1,6 +1,6 @@
 //! `kei mcp`: a Model Context Protocol server over stdio.
 //!
-//! AI agents call the compiler through tools (`kei_check`, `kei_verify`,
+//! AI agents call the compiler through tools (`kei_check`, `kei_fix`, `kei_verify`,
 //! `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_review`, `kei_explain`) and read the language
 //! documents as resources. Each tool runs this same executable as a child
 //! process with `--json`, so a tool gives exactly the answer the command line
@@ -132,6 +132,15 @@ fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": true}
         }),
         json!({
+            "name": "kei_fix",
+            "description": "Apply the machine-applicable fixes of check errors (`let mut` to `var`, `x += 1`, a misspelled name, a type name from another language, a missing `decreases`, an unused import, ...), one at a time, keeping each only if its error goes away. Never changes contracts. Returns {applied, diagnostics, ok}; with dry_run, {fixes} without writing.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": path_schema(),
+                "dry_run": {"type": "boolean", "description": "Only list the fixes; do not write files."}
+            }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false}
+        }),
+        json!({
             "name": "kei_test",
             "description": "Property-based tests generated from the contracts: boundary values, SMT-solved inputs and random inputs; failures are shrunk. Returns {ok, seed, results}.",
             "inputSchema": {"type": "object", "properties": {
@@ -214,6 +223,13 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
             }
             if args["spec_check"].as_bool() == Some(true) {
                 v.push("--spec-check".into());
+            }
+            v
+        }
+        "kei_fix" => {
+            let mut v = vec!["fix".into(), path()?, "--json".into()];
+            if args["dry_run"].as_bool() == Some(true) {
+                v.push("--dry-run".into());
             }
             v
         }

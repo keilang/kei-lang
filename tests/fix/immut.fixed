@@ -1,0 +1,7 @@
+fn f(x: Int) -> Int {
+    var y = x
+    y = 3
+    return y
+}
+fn main() {
+}

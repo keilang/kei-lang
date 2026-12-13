@@ -1,0 +1,5 @@
+fn f(x: Int, b: Bool, s: Str) -> Int {
+    return x
+}
+fn main() {
+}

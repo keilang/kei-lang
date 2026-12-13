@@ -1,0 +1,5 @@
+fn f(s: Strng) -> Int {
+    return 0
+}
+fn main() {
+}

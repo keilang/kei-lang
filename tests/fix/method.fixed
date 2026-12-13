@@ -1,0 +1,5 @@
+fn f(xs: [Int]) -> Int {
+    return len(xs)
+}
+fn main() {
+}

@@ -8,6 +8,7 @@ mod astdump;
 mod astparse;
 mod codegen;
 mod diag;
+mod fixes;
 mod fmt;
 mod front;
 mod lexer;
@@ -62,6 +63,8 @@ build and check:
                                               what a human must read in a change (contract and
                                               spec changes, lowered assurance, escapes) and what
                                               the machine already checked, against REF's merge base
+  kei fix    [path] [--dry-run] [--json]      apply the suggested fixes of check errors (`let mut` to
+                                              `var`, a misspelled name, a missing `decreases`, ...)
   kei fmt    [PATH...] [--check] [--json]     lay out source files in the one Kei style
                                               (--check lists files that need it; --stdout FILE prints)
   kei explain <CODE>                          explain a diagnostic code
@@ -105,6 +108,8 @@ struct Opts {
     no_replay: bool,
     /// `kei verify --save-regressions`: keep confirmed failing inputs
     save_regressions: bool,
+    /// `kei fix --dry-run`: show the fixes without writing them
+    dry_run: bool,
 }
 
 /// Default per-obligation solver timeout (ms). Raising it is an escape hatch:
@@ -294,6 +299,7 @@ fn main() {
         spec_check: false,
         no_replay: false,
         save_regressions: false,
+        dry_run: false,
         strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
     };
     let mut i = 1;
@@ -313,6 +319,7 @@ fn main() {
             "--spec-check" => o.spec_check = true,
             "--no-replay" => o.no_replay = true,
             "--save-regressions" => o.save_regressions = true,
+            "--dry-run" => o.dry_run = true,
             "--stability" => o.stability = val().parse().unwrap_or(5).clamp(1, 100),
             "-o" => o.out = Some(val()),
             "--no-verify" => o.no_verify = true,
@@ -383,6 +390,7 @@ fn main() {
         "build" => cmd_build(&path, &o, false),
         "run" => cmd_build(&path, &o, true),
         "cert" => cmd_cert(&path, &o),
+        "fix" => cmd_fix(&path, &o),
         _ => {
             eprintln!("unknown command `{cmd}`\n\n{USAGE}");
             2
@@ -422,8 +430,19 @@ struct Ctx {
 }
 
 fn emit(diags: &mut [Diag], files: &[String], json: bool, extra: serde_json::Value) {
+    let mut sources: HashMap<String, Option<String>> = HashMap::new();
     for d in diags.iter_mut() {
         d.file = files.get(d.file_id as usize).cloned().unwrap_or_default();
+        if d.file.is_empty() || d.line == 0 {
+            continue;
+        }
+        let src = sources.entry(d.file.clone()).or_insert_with(|| std::fs::read_to_string(&d.file).ok());
+        if let Some(src) = src {
+            d.source_line = src.lines().nth(d.line as usize - 1).map(str::to_string);
+            if d.fix.is_none() && d.severity == "error" {
+                d.fix = fixes::suggest(d, src);
+            }
+        }
     }
     if json {
         let mut v = json!({ "diagnostics": diags });
@@ -603,6 +622,109 @@ fn cmd_spec_check(path: &str, o: &Opts) -> i32 {
             eprintln!("  note: `{n}` is not proved, so its body was not mutated (run `kei verify` first)");
         }
         eprintln!("{}", if ok { "spec check done" } else { "spec check failed" });
+    }
+    if ok {
+        0
+    } else {
+        1
+    }
+}
+
+/// The errors of loading and checking `path`, with files and fixes filled in.
+fn check_errors(path: &str) -> Vec<Diag> {
+    match front::load_checked(path) {
+        Ok(_) => Vec::new(),
+        Err((mut ds, files)) => {
+            let mut srcs: HashMap<String, String> = HashMap::new();
+            for d in ds.iter_mut() {
+                d.file = files.get(d.file_id as usize).cloned().unwrap_or_default();
+                let src = srcs.entry(d.file.clone()).or_insert_with(|| std::fs::read_to_string(&d.file).unwrap_or_default());
+                if d.severity == "error" && d.line > 0 {
+                    d.fix = fixes::suggest(d, src);
+                }
+            }
+            ds.retain(|d| d.severity == "error");
+            ds
+        }
+    }
+}
+
+/// `kei fix` (roadmap D2): apply the suggested fixes one at a time, keeping
+/// a fix only when the diagnostic it was made for goes away (the same error
+/// no longer appears at or before that place), until no fix is left.
+/// Proof failures get no automatic fix: changing a contract or the code to
+/// make a proof pass is a decision, not a repair.
+fn cmd_fix(path: &str, o: &Opts) -> i32 {
+    let key = |d: &Diag| (d.code, d.message.clone());
+    let pos = |d: &Diag| (d.file.clone(), d.line, d.col);
+    let mut applied: Vec<serde_json::Value> = Vec::new();
+    let mut tried: Vec<(String, u32, u32, String)> = Vec::new();
+    if o.dry_run {
+        let ds = check_errors(path);
+        let fixes: Vec<serde_json::Value> = ds
+            .iter()
+            .filter_map(|d| d.fix.as_ref().map(|f| json!({"file": d.file, "line": d.line, "col": d.col, "code": d.code, "fix": f})))
+            .collect();
+        if o.json {
+            println!("{}", serde_json::to_string_pretty(&json!({"fixes": fixes, "errors": ds.len()})).unwrap());
+        } else {
+            for f in &fixes {
+                eprintln!(
+                    "{}:{}:{}: [{}] {}",
+                    f["file"].as_str().unwrap_or(""),
+                    f["line"],
+                    f["col"],
+                    f["code"].as_str().unwrap_or(""),
+                    f["fix"]["description"].as_str().unwrap_or("")
+                );
+            }
+            eprintln!("{} fix(es) for {} error(s); run without --dry-run to apply", fixes.len(), ds.len());
+        }
+        return 0;
+    }
+    for _round in 0..50 {
+        let ds = check_errors(path);
+        let Some(d) = ds.iter().find(|d| d.fix.is_some() && !tried.contains(&(d.file.clone(), d.line, d.col, d.message.clone()))) else {
+            break;
+        };
+        tried.push((d.file.clone(), d.line, d.col, d.message.clone()));
+        let f = d.fix.clone().unwrap();
+        let Ok(src) = std::fs::read_to_string(&d.file) else { continue };
+        let Some(new) = fixes::apply(&src, &f.edits) else { continue };
+        if std::fs::write(&d.file, &new).is_err() {
+            continue;
+        }
+        let after = check_errors(path);
+        // the same error at the same place (or earlier) means the fix did not work
+        let same_before = ds.iter().filter(|x| key(x) == key(d)).count();
+        let same_after: Vec<&Diag> = after.iter().filter(|x| key(x) == key(d)).collect();
+        let gone = same_after.len() < same_before || same_after.iter().all(|x| pos(x) > pos(d));
+        if !gone {
+            let _ = std::fs::write(&d.file, &src);
+            continue;
+        }
+        applied.push(json!({"file": d.file, "line": d.line, "col": d.col, "code": d.code, "description": f.description}));
+        tried.clear();
+        if !o.json {
+            eprintln!("fixed {}:{}:{}: {}", d.file, d.line, d.col, f.description);
+        }
+    }
+    let mut rest = check_errors(path);
+    let ok = rest.is_empty();
+    if o.json {
+        println!("{}", serde_json::to_string_pretty(&json!({"applied": applied, "diagnostics": rest, "ok": ok})).unwrap());
+    } else {
+        for d in rest.iter_mut() {
+            if let Ok(src) = std::fs::read_to_string(&d.file) {
+                d.source_line = src.lines().nth(d.line.saturating_sub(1) as usize).map(str::to_string);
+            }
+            eprintln!("{}", d.render());
+        }
+        eprintln!(
+            "{} fix(es) applied; {}",
+            applied.len(),
+            if ok { "the program checks".to_string() } else { format!("{} error(s) remain", rest.len()) }
+        );
     }
     if ok {
         0

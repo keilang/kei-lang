@@ -1,0 +1,6 @@
+fn f(x: Int) -> Int {
+    let s = "a" + to_str(x)
+    return 0
+}
+fn main() {
+}

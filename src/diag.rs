@@ -34,6 +34,12 @@ pub struct Diag {
     /// `{"status": "reproduced" | "not_reproduced" | "not_run", ...}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replay: Option<serde_json::Value>,
+    /// A machine-applicable repair (roadmap D2): `kei fix` applies it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<crate::fixes::Fix>,
+    /// The source line the diagnostic points at, for the text rendering.
+    #[serde(skip)]
+    pub source_line: Option<String>,
 }
 
 impl Diag {
@@ -50,6 +56,8 @@ impl Diag {
             counterexample: None,
             inputs: None,
             replay: None,
+            fix: None,
+            source_line: None,
         }
     }
     pub fn with_hint(mut self, h: impl Into<String>) -> Diag {
@@ -62,6 +70,9 @@ impl Diag {
         } else {
             format!("{}:{}:{}: {}[{}]: {}", self.file, self.line, self.col, self.severity, self.code, self.message)
         };
+        if let Some(src) = &self.source_line {
+            s.push_str(&excerpt(src, self.line, self.col));
+        }
         if let Some(cex) = &self.counterexample {
             if !cex.is_empty() {
                 let parts: Vec<String> = cex.iter().map(|(k, v)| format!("{k} = {v}")).collect();
@@ -76,8 +87,37 @@ impl Diag {
         if let Some(h) = &self.hint {
             s.push_str(&format!("\n  hint: {h}"));
         }
+        if let Some(f) = &self.fix {
+            s.push_str(&format!("\n  fix: {} (`kei fix` applies it)", f.description));
+        }
         s
     }
+}
+
+/// The source line with its number and a `^~~~` under the word at `col`:
+///
+/// ```text
+///    |
+///  3 |     y = 3
+///    |     ^
+/// ```
+fn excerpt(src: &str, line: u32, col: u32) -> String {
+    if col == 0 {
+        return String::new();
+    }
+    let num = line.to_string();
+    let pad = " ".repeat(num.len());
+    let cs: Vec<char> = src.chars().collect();
+    let start = (col as usize - 1).min(cs.len());
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut end = start;
+    while end < cs.len() && word(cs[end]) && word(cs[start]) {
+        end += 1;
+    }
+    let width = (end - start).max(1);
+    // keep tabs so the caret lines up under the source
+    let lead: String = cs[..start].iter().map(|c| if *c == '\t' { '\t' } else { ' ' }).collect();
+    format!("\n  {pad} |\n  {num} | {src}\n  {pad} | {lead}^{}", "~".repeat(width - 1))
 }
 
 /// Explanations for `kei explain <code>`.
