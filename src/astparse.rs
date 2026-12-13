@@ -205,9 +205,29 @@ impl Rd {
                 }
                 ExprKind::Match(bx(s), arms)
             }
+            "spawn" => {
+                let sc = self.var_name(get(body, 0)?)?;
+                ExprKind::Spawn(sc, bx(self.expr(get(body, 1)?)?))
+            }
+            "await" => {
+                let t = self.var_name(get(body, 0)?)?;
+                let opt = match body.get(1) {
+                    Some(o) => Some(atom(o)?.to_string()),
+                    None => None,
+                };
+                ExprKind::Await(t, opt)
+            }
             o => return Err(format!("unknown expression `{o}`")),
         };
         Ok(Expr { kind, span })
+    }
+
+    /// The name in a `(var NAME @L:C)` form (the scope and task operands).
+    fn var_name(&mut self, x: &Sx) -> R<String> {
+        match self.expr(x)?.kind {
+            ExprKind::Var(n) => Ok(n),
+            _ => Err("expected a variable".into()),
+        }
     }
 
     fn opt(&mut self, x: &Sx) -> R<Option<Expr>> {
@@ -256,6 +276,12 @@ impl Rd {
             "return" => StmtKind::Return(self.opt(get(r, 0)?)?),
             "assert" => StmtKind::Assert(self.expr(get(r, 0)?)?),
             "expr" => StmtKind::Expr(self.expr(get(r, 0)?)?),
+            "cancel" => StmtKind::Cancel(self.var_name(get(r, 0)?)?),
+            "scope" => {
+                let span = self.span(get(r, 1)?)?;
+                let body = self.block(&r[2..])?;
+                return Ok(Stmt { kind: StmtKind::Scope { name: atom(get(r, 0)?)?.into(), body }, span });
+            }
             "if" => {
                 let span = self.span(get(r, 1)?)?;
                 let cond = self.expr(get(r, 0)?)?;

@@ -12,6 +12,16 @@ typedef struct kei_task {
     struct kei_task *next;
     int state; /* 0 queued, 1 running, 2 done, 3 skipped (cancelled) */
 } kei_task;
+/* Make every buffer reachable from `a` (one reference, consumed) owned by
+   the result alone, copying the shared ones, so that the value can move to
+   another thread. Immortal buffers are shared freely: with KEI_THREADS
+   their counts are never written. */
+static kei_arr *kei_unshare(kei_arr *a, void (*share_elem)(void *), void (*unshare_elem)(void *)) {
+    if (a->rc >= KEI_IMMORTAL_RC) return a;
+    a = kei_unique(a, share_elem, 0);
+    if (unshare_elem) for (int64_t i = 0; i < a->len; i++) unshare_elem(a->data + i * a->esz);
+    return a;
+}
 static void kei_task_exec(kei_task *t) {
     if (t->scope->cancelled) { t->state = 3; return; }
     t->run(t);
@@ -87,6 +97,7 @@ static void kei_task_spawn(kei_task *t) {
     /* property tests catch failures with longjmp, which cannot cross
        threads: there, tasks run when they are awaited */
     if (kei_testing) { t->state = 0; t->next = 0; return; }
+    kei_threads_start();
     pthread_mutex_lock(&kei_tq_mu);
     t->state = 0;
     t->next = 0;

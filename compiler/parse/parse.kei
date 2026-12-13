@@ -870,7 +870,29 @@ fn postfix(toks: [lex.Token], inout p: P) -> Int
             if p.failed {
                 return -1
             }
-            e = add(&p, mk("field", f, t.line, t.col, [e]))
+            if (f == "spawn" || f == "cancel") && is_sym(toks, p.pos, "(") {
+                // `s.spawn(f, x)` and `s.cancel()` on a scope (roadmap C1)
+                bump(toks, &p)
+                let args = call_args(toks, &p)
+                if p.failed {
+                    return -1
+                }
+                var kids = [e]
+                var i = 0
+                while i < len(args)
+                    invariant 0 <= i && i <= len(args) && refs(p, kids)
+                    decreases len(args) - i
+                {
+                    kids = push(kids, args[i])
+                    i = i + 1
+                }
+                e = add(&p, mk(f, "", t.line, t.col, kids))
+            } else if f == "await" {
+                // `t.await`: the result of the task t
+                e = add(&p, mk("await", "", t.line, t.col, [e]))
+            } else {
+                e = add(&p, mk("field", f, t.line, t.col, [e]))
+            }
         }
     }
     return e
@@ -1553,6 +1575,21 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
         let k = match_stmt(toks, &p)
         return k
     }
+    if ident_at(toks, p.pos) == "scope" && ident_at(toks, ahead(toks, p.pos, 1)) != "" && sym_ahead(toks, p.pos, 2, "{") {
+        // `scope s { ... }`: tasks spawned with `s.spawn` run in parallel
+        // and are all finished when the block ends (roadmap C1)
+        bump(toks, &p)
+        let name = ident(toks, &p, "scope name")
+        if p.failed {
+            return -1
+        }
+        let body = block(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let k = stmt_node(&p, "scope", name, "", t.line, t.col, [body])
+        return k
+    }
     if is_sym(toks, p.pos, "return") {
         bump(toks, &p)
         if is_sym(toks, p.pos, "}") {
@@ -1634,6 +1671,13 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
             return -1
         }
         let k = assign_path(&p, e, v, t.line, t.col)
+        return k
+    }
+    let en = node(p, e)
+    if en.kind == "cancel" && len(en.kids) == 1 {
+        // `s.cancel()`: a statement of its own
+        let recv = kid(en, 0)
+        let k = stmt_node(&p, "cancel", "", "", t.line, t.col, [recv])
         return k
     }
     let k = stmt_node(&p, "expr", "", "", t.line, t.col, [e])
@@ -2506,6 +2550,17 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
     if n.kind == "field" {
         return "(field " + show_expr(p, x, f) + " " + n.text + " " + a + ")"
     }
+    if n.kind == "spawn" {
+        return "(spawn" + show_kids(p, n, 0, f) + " " + a + ")"
+    }
+    if n.kind == "await" {
+        // the text names the Option instance when the task can be cancelled
+        var opt = ""
+        if n.text != "" {
+            opt = " " + n.text
+        }
+        return "(await " + show_expr(p, x, f) + opt + " " + a + ")"
+    }
     if n.kind == "is" {
         return "(is " + show_expr(p, x, f) + " " + n.text + " " + a + ")"
     }
@@ -2618,13 +2673,16 @@ fn show_stmt(p: P, k: Int, ind: Int, fuel: Int) -> Str
     if n.kind == "return" {
         return sp + "(return " + show_opt(p, x, f) + " " + a + ")\n"
     }
-    if n.kind == "assert" || n.kind == "expr" {
+    if n.kind == "assert" || n.kind == "expr" || n.kind == "cancel" {
         return sp + "(" + n.kind + " " + show_expr(p, x, f) + " " + a + ")\n"
     }
     if n.kind == "if" {
         let then_b = show_block(p, kid(n, 1), ind + 1, f)
         let else_b = show_block(p, kid(n, 2), ind + 1, f)
         return sp + "(if " + show_expr(p, x, f) + " " + a + "\n" + then_b + sp + "else\n" + else_b + sp + ")\n"
+    }
+    if n.kind == "scope" {
+        return sp + "(scope " + n.text + " " + a + "\n" + show_block(p, x, ind + 1, f) + sp + ")\n"
     }
     if n.kind == "while" {
         let inv = node(p, kid(n, 1))

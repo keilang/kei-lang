@@ -41,7 +41,10 @@ pub struct Cg<'a> {
     /// values used in borrowing positions, released after the statement
     temps: Vec<(String, TypeRef)>,
     /// owned locals per block, released when the block ends or on `return`
-    owned_frames: Vec<Vec<(String, TypeRef)>>,
+    owned_frames: Vec<Vec<Owned>>,
+    /// tasks bound in the function being emitted: variable -> (spawned
+    /// function, its result type)
+    tasks: HashMap<String, (String, TypeRef)>,
     /// Nonzero while emitting code that cannot host statement temporaries
     /// (quantifier loops, single-expression helper functions)
     no_hoist: usize,
@@ -651,7 +654,7 @@ pub fn is_mlkem_extern(short: &str) -> bool {
 }
 
 /// The worker pool for `scope` (programs built with KEI_THREADS).
-pub const RUNTIME_THREADS: &str = include_str!("../runtime/threads.c");
+const RUNTIME_THREADS: &str = include_str!("../runtime/threads.c");
 
 /// libcrux's ML-KEM-768 and SHA-3, only for programs that call them (the
 /// file is large and adds seconds to every C build).
@@ -1119,9 +1122,38 @@ fn c_str(s: &str) -> String {
     o
 }
 
+/// What a block owns and gives up when it ends or returns: a value to
+/// release, or a task to wait for (and then release its result).
+#[derive(Clone)]
+enum Owned {
+    Value(String, TypeRef),
+    Task(String, TypeRef),
+}
+
+/// The functions that `let t = s.spawn(...)` runs in these statements.
+fn spawned_in<'a>(stmts: &'a [Stmt], out: &mut Vec<&'a str>) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Let { init: Expr { kind: ExprKind::Spawn(_, call), .. }, .. } => {
+                if let ExprKind::Call(g, _) = &call.kind {
+                    out.push(g.as_str());
+                }
+            }
+            StmtKind::If { then_b, else_b, .. } => {
+                spawned_in(then_b, out);
+                spawned_in(else_b, out);
+            }
+            StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => spawned_in(body, out),
+            StmtKind::Match { arms, .. } => arms.iter().for_each(|(_, b)| spawned_in(b, out)),
+            _ => {}
+        }
+    }
+}
+
 fn is_place(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Var(_) | ExprKind::Field(..) | ExprKind::Index(..) => true,
+        // `t.await` reads the result kept in the task until its block ends
+        ExprKind::Var(_) | ExprKind::Field(..) | ExprKind::Index(..) | ExprKind::Await(_, None) => true,
         // `old(p)` names the saved entry value of an `inout` parameter
         ExprKind::Call(n, _) => n == "old",
         _ => false,
@@ -1192,6 +1224,7 @@ impl<'a> Cg<'a> {
             tmp: 0,
             temps: Vec::new(),
             owned_frames: Vec::new(),
+            tasks: HashMap::new(),
             no_hoist: 0,
             in_pre: false,
             unique_vars: Vec::new(),
@@ -1366,8 +1399,64 @@ impl<'a> Cg<'a> {
     fn own_local(&mut self, name: &str, ty: &TypeRef) {
         if self.has_rc(ty) {
             if let Some(f) = self.owned_frames.last_mut() {
-                f.push((format!("v_{name}"), ty.clone()));
+                f.push(Owned::Value(format!("v_{name}"), ty.clone()));
             }
+        }
+    }
+
+    fn drop_list(&mut self, indent: usize, owned: &[Owned]) {
+        for o in owned {
+            match o {
+                Owned::Value(n, t) => {
+                    if let Some(r) = self.release(n, t) {
+                        self.line(indent, &r);
+                    }
+                }
+                Owned::Task(n, t) => match self.release(&format!("{n}.r"), t) {
+                    Some(r) => self.line(indent, &format!("if (kei_task_wait(&{n}.t)) {{ {r} }}")),
+                    None => self.line(indent, &format!("kei_task_wait(&{n}.t);")),
+                },
+            }
+        }
+    }
+
+    /// The value `code` of type `ty`, consumed, with every buffer it reaches
+    /// owned by it alone (copied where shared), so that it can move to
+    /// another thread (roadmap C1).
+    fn unshare(&self, code: String, ty: &TypeRef) -> String {
+        if !self.has_rc(ty) {
+            return code;
+        }
+        match self.base(ty) {
+            TypeRef::Str => format!("kei_unshare({code}, 0, 0)"),
+            TypeRef::Array(e) => {
+                let (se, ue) = if self.has_rc(&e) {
+                    (format!("kse_{}", self.tid(&e)), format!("kdu_{}", self.tid(&e)))
+                } else {
+                    ("0".into(), "0".into())
+                };
+                format!("kei_unshare({code}, {se}, {ue})")
+            }
+            TypeRef::Named(n) => format!("kd_{n}({code})"),
+            _ => code,
+        }
+    }
+
+    /// `let t = s.spawn(g(args))`: the task's arguments move into its record
+    /// and it joins the pool.
+    fn spawn(&mut self, ind: usize, name: &str, scope: &str, call: &Expr) {
+        let ExprKind::Call(g, args) = &call.kind else { return };
+        let Some(&fd) = self.fns.get(g.as_str()) else { return };
+        let mut fields = vec![format!(".t = {{ .run = k_tkrun_{g}, .scope = &k_sc_{scope} }}")];
+        for (i, (a, p)) in args.iter().zip(&fd.params).enumerate() {
+            let (v, _) = self.owned(a, false);
+            fields.push(format!(".a{i} = {}", self.unshare(v, &p.ty)));
+        }
+        let s = format!("k_tk_{g} v_{name} = {{ {} }}; kei_task_spawn(&v_{name}.t);", fields.join(", "));
+        self.emit(ind, &s);
+        self.tasks.insert(name.to_string(), (g.clone(), fd.ret.clone()));
+        if let Some(f) = self.owned_frames.last_mut() {
+            f.push(Owned::Task(format!("v_{name}"), fd.ret.clone()));
         }
     }
 
@@ -1583,6 +1672,21 @@ impl<'a> Cg<'a> {
             }
             ExprKind::Call(name, args) => self.call(e, name, args, spec),
             ExprKind::Inout(n) => (format!("(&v_{n})"), self.lookup(n)),
+            ExprKind::Await(t, opt) => {
+                let rt = self.tasks.get(t).map(|x| x.1.clone()).unwrap_or(TypeRef::Int);
+                match opt {
+                    None => (format!("(kei_task_wait(&v_{t}.t), v_{t}.r)"), rt),
+                    Some(o) => {
+                        // Some(result) if the task ran, None if its scope cancelled it first
+                        let some = self.enums.get(o.as_str()).map(|en| en.variants[0].name.clone()).unwrap_or_default();
+                        let shared = self.share(format!("v_{t}.r"), &rt);
+                        let c = format!("(kei_task_wait(&v_{t}.t) ? ((k_{o}){{ .tag = 0, .{some}__0 = {shared} }}) : ((k_{o}){{ .tag = 1 }}))");
+                        (c, TypeRef::Named(o.clone()))
+                    }
+                }
+            }
+            // only as the value of a `let` (compiler/check), emitted by `spawn`
+            ExprKind::Spawn(..) => ("0".into(), TypeRef::Int),
         }
     }
 
@@ -1803,7 +1907,7 @@ impl<'a> Cg<'a> {
         let frame = self.owned_frames.pop().unwrap();
         let returns = matches!(stmts.last(), Some(Stmt { kind: StmtKind::Return(_), .. }));
         if !returns {
-            self.release_list(indent, &frame);
+            self.drop_list(indent, &frame);
         }
         self.vars.pop();
     }
@@ -1811,6 +1915,9 @@ impl<'a> Cg<'a> {
     fn stmt(&mut self, f: &FnDecl, s: &Stmt, ind: usize) {
         let line = s.span.line;
         match &s.kind {
+            StmtKind::Let { name, init: Expr { kind: ExprKind::Spawn(scope, call), .. }, .. } => {
+                self.spawn(ind, name, scope, call);
+            }
             StmtKind::Let { name, ty, init, .. } => {
                 let (v, ity) = self.owned(init, false);
                 let t = ty.clone().unwrap_or(ity);
@@ -1966,7 +2073,7 @@ impl<'a> Cg<'a> {
                 // a fresh scrutinee is owned by the match and released after it (or on early return)
                 let owns_scrutinee = !is_place(scrut) && self.has_rc(&ty);
                 if owns_scrutinee {
-                    self.owned_frames.push(vec![(m.clone(), ty.clone())]);
+                    self.owned_frames.push(vec![Owned::Value(m.clone(), ty.clone())]);
                 }
                 let n = arms.len();
                 for (i, (pat, body)) in arms.iter().enumerate() {
@@ -1987,7 +2094,7 @@ impl<'a> Cg<'a> {
                         self.line(ind + 2, &d);
                         sc.insert(b.clone(), t.clone());
                         if self.has_rc(t) {
-                            frame.push((format!("v_{b}"), t.clone()));
+                            frame.push(Owned::Value(format!("v_{b}"), t.clone()));
                         }
                     }
                     self.vars.push(sc);
@@ -1995,7 +2102,7 @@ impl<'a> Cg<'a> {
                     self.stmts(f, body, ind + 2);
                     let frame = self.owned_frames.pop().unwrap();
                     if !matches!(body.last(), Some(Stmt { kind: StmtKind::Return(_), .. })) {
-                        self.release_list(ind + 2, &frame);
+                        self.drop_list(ind + 2, &frame);
                     }
                     self.vars.pop();
                 }
@@ -2052,10 +2159,10 @@ impl<'a> Cg<'a> {
                 self.unique_vars.truncate(prev_unique);
             }
             StmtKind::Return(v) => {
-                let all: Vec<(String, TypeRef)> = self.owned_frames.iter().flatten().cloned().collect();
+                let all: Vec<Owned> = self.owned_frames.iter().flatten().cloned().collect();
                 match v {
                     None => {
-                        self.release_list(ind, &all);
+                        self.drop_list(ind, &all);
                         self.inout_writeback(f, ind);
                         self.line(ind, "return;");
                     }
@@ -2064,7 +2171,7 @@ impl<'a> Cg<'a> {
                         let r = self.fresh("k_ret");
                         let decl = format!("{} {r} = {x};", self.cty(&t));
                         self.emit(ind, &decl);
-                        self.release_list(ind, &all);
+                        self.drop_list(ind, &all);
                         self.inout_writeback(f, ind);
                         self.line(ind, &format!("return {r};"));
                     }
@@ -2080,6 +2187,13 @@ impl<'a> Cg<'a> {
                 let (x, _) = self.borrow(e, false);
                 self.emit(ind, &format!("(void)({x});"));
             }
+            StmtKind::Scope { name, body } => {
+                self.line(ind, "{");
+                self.line(ind + 1, &format!("kei_scope k_sc_{name} = {{0}};"));
+                self.stmts(f, body, ind + 1);
+                self.line(ind, "}");
+            }
+            StmtKind::Cancel(scope) => self.line(ind, &format!("kei_scope_cancel(&k_sc_{scope});")),
         }
     }
 
@@ -2206,6 +2320,67 @@ impl<'a> Cg<'a> {
         }
     }
 
+    /// `kd_T`: a value of type T consumed and returned owning every buffer it
+    /// reaches alone, and `kdu_T` for elements in place (see `unshare`).
+    fn unshare_decls(&mut self) {
+        let ordered = ordered_types(self.prog);
+        let rc: Vec<String> = ordered.into_iter().filter(|n| self.rc_cache.get(n.as_str()).copied().unwrap_or(false)).collect();
+        for n in &rc {
+            let _ = writeln!(self.out, "static k_{n} kd_{n}(k_{n} v); static void kdu_{n}(void *p);");
+        }
+        for n in &rc {
+            let mut s = format!("static k_{n} kd_{n}(k_{n} v) {{ ");
+            if let Some(&sd) = self.structs.get(n.as_str()) {
+                for (f, ft) in &sd.fields {
+                    if self.has_rc(ft) {
+                        let _ = write!(s, "v.{f} = {}; ", self.unshare(format!("v.{f}"), ft));
+                    }
+                }
+            } else if let Some(&ed) = self.enums.get(n.as_str()) {
+                for (vi, v) in ed.variants.iter().enumerate() {
+                    for (i, ft) in v.fields.iter().enumerate() {
+                        if self.has_rc(ft) {
+                            let fld = format!("v.{}__{i}", v.name);
+                            let _ = write!(s, "if (v.tag == {vi}) {fld} = {}; ", self.unshare(fld.clone(), ft));
+                        }
+                    }
+                }
+            }
+            s.push_str("return v; }\n");
+            let _ = writeln!(s, "static void kdu_{n}(void *p) {{ *(k_{n} *)p = kd_{n}(*(k_{n} *)p); }}");
+            self.out.push_str(&s);
+        }
+    }
+
+    /// The record of a task running `g` (its arguments and result) and the
+    /// function the pool runs it with. When g returns a Result, an Err
+    /// cancels the tasks of the scope that have not started.
+    fn task_decl(&mut self, g: &str) {
+        let Some(&fd) = self.fns.get(g) else { return };
+        let mut s = String::from("typedef struct { kei_task t;");
+        for (i, p) in fd.params.iter().enumerate() {
+            let _ = write!(s, " {} a{i};", self.cty(&p.ty));
+        }
+        let _ = writeln!(s, " {} r; }} k_tk_{g};", self.cty(&fd.ret));
+        let args: Vec<String> = (0..fd.params.len()).map(|i| format!("x->a{i}")).collect();
+        let _ = write!(s, "static void k_tkrun_{g}(kei_task *tp) {{ k_tk_{g} *x = (k_tk_{g} *)tp; x->r = k_{g}({}); ", args.join(", "));
+        for (i, p) in fd.params.iter().enumerate() {
+            if let Some(r) = self.release(&format!("x->a{i}"), &p.ty) {
+                let _ = write!(s, "{r} ");
+            }
+        }
+        if let TypeRef::Named(rn) = self.base(&fd.ret) {
+            if rn.starts_with(&crate::names::c_ident("std/core.Result<")) {
+                let err = crate::names::c_ident("std/core.Err<");
+                if let Some(vi) = self.enums.get(rn.as_str()).and_then(|en| en.variants.iter().position(|v| v.name.starts_with(&err))) {
+                    let _ = write!(s, "if (x->r.tag == {vi}) kei_scope_cancel(tp->scope); ");
+                }
+            }
+        }
+        s.push_str("}\n");
+        self.out.push_str(&s);
+    }
+
     /// Functions reachable from `main` (and refinement predicates in Checked
     /// mode), matching `compiler/gen/gen.kei`.
     fn reachable_fns(&self) -> Option<std::collections::HashSet<&'a str>> {
@@ -2229,7 +2404,7 @@ impl<'a> Cg<'a> {
             stack: &mut Vec<&'a str>,
         ) {
             match &e.kind {
-                ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => walk_expr(x, fns, seen, stack),
+                ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => walk_expr(x, fns, seen, stack),
                 ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                     walk_expr(a, fns, seen, stack);
                     walk_expr(b, fns, seen, stack);
@@ -2265,7 +2440,7 @@ impl<'a> Cg<'a> {
                         walk_expr(body, fns, seen, stack);
                     }
                 }
-                ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) => {}
+                ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Await(..) => {}
             }
         }
         fn walk_stmts<'a>(
@@ -2306,7 +2481,8 @@ impl<'a> Cg<'a> {
                         }
                     }
                     StmtKind::Return(Some(e)) => walk_expr(e, fns, seen, stack),
-                    StmtKind::Return(None) => {}
+                    StmtKind::Scope { body, .. } => walk_stmts(body, checked, fns, seen, stack),
+                    StmtKind::Return(None) | StmtKind::Cancel(_) => {}
                     StmtKind::Assert(e) => {
                         if checked {
                             walk_expr(e, fns, seen, stack);
@@ -2372,7 +2548,24 @@ impl<'a> Cg<'a> {
                 }
             }
         }
+        // functions that run as tasks (roadmap C1): only programs with tasks
+        // are built for threads, the rest compile exactly as before
+        let mut spawned: Vec<&'a str> = Vec::new();
+        for f in &self.prog.fns {
+            if self.include_fn(f) && is_reach(f) {
+                spawned_in(&f.body, &mut spawned);
+            }
+        }
+        spawned.sort();
+        spawned.dedup();
+        let threads = !spawned.is_empty();
+        if threads {
+            self.out.push_str("#define KEI_THREADS 1\n");
+        }
         self.out.push_str(RUNTIME);
+        if threads {
+            self.out.push_str(RUNTIME_THREADS);
+        }
         if need_os {
             self.out.push_str(RUNTIME_OS);
         }
@@ -2387,6 +2580,9 @@ impl<'a> Cg<'a> {
         }
         self.out.push('\n');
         self.type_decls();
+        if threads {
+            self.unshare_decls();
+        }
         for f in &self.prog.fns {
             if f.kind == FnKind::Extern && is_reach(f) {
                 let s = self.extern_impl(f);
@@ -2397,6 +2593,9 @@ impl<'a> Cg<'a> {
             if self.include_fn(f) && is_reach(f) {
                 let _ = writeln!(self.out, "static {} k_{}({});", self.cty(&f.ret), f.name, self.params_c(f));
             }
+        }
+        for g in &spawned {
+            self.task_decl(g);
         }
         // refinement predicates, after the prototypes because they may call
         // functions (only checked code tests them; in trusted code they
@@ -3109,7 +3308,7 @@ fn expr_unique_safe(e: &Expr, name: &str) -> bool {
         ExprKind::Call(f, xs) if f == "len" && xs.len() == 1 && matches!(&xs[0].kind, ExprKind::Var(v) if v == name) => true,
         ExprKind::Index(a, b) if matches!(&a.kind, ExprKind::Var(v) if v == name) => ok(b),
         ExprKind::Var(v) | ExprKind::Inout(v) => v != name,
-        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => ok(x),
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => ok(x),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => ok(a) && ok(b),
         ExprKind::Quant(_, v, a, b, c) => v != name && ok(a) && ok(b) && ok(c),
         ExprKind::ArrayLit(xs) | ExprKind::Call(_, xs) => xs.iter().all(ok),
@@ -3141,6 +3340,8 @@ fn stmts_unique_safe(stmts: &[Stmt], name: &str) -> bool {
             }
             StmtKind::Return(v) => v.as_ref().is_none_or(|x| expr_unique_safe(x, name)),
             StmtKind::Assert(e) | StmtKind::Expr(e) => expr_unique_safe(e, name),
+            StmtKind::Scope { name: n, body } => n != name && stmts_unique_safe(body, name),
+            StmtKind::Cancel(_) => true,
         };
         if !ok {
             return false;
