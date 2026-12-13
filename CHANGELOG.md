@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- `std/json`: JSON の値型 `Json`、厳格なパーサ（不正な UTF-8・重複キー・単独サロゲート・BOM・深すぎる入れ子を位置付きで拒否）と、必ず解析し直せる出力を返す `encode`。数値はテキストのまま保持する。全関数を証明済みで、JSONTestSuite と PBT で受理・拒否と往復を確認（ADR 0016）
+- `std/json`: JSON の値型 `Json`、厳格なパーサ（不正な UTF-8・重複キー・単独サロゲート・BOM・深すぎる入れ子を位置付きで拒否）と、必ず同じ値に解析し直せる出力を返す `encode`。数値はテキストのまま保持する。全関数を証明済みで、JSONTestSuite と PBT で受理・拒否と往復を確認（ADR 0016）
 - `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）: ハッシュマップ `Map<V>`（`new`・`put`・`get`・`contains`・`remove`・`size`・`key_at`・`value_at`）と集合 `Set`（`new_set`・`set_add`・`set_has`・`set_remove`・`set_size`・`set_at`）。挿入順の密な配列と開番地法の索引で実装し、キーが互いに異なること・探索の正しさを含む不変条件 `ok(m)` と各操作の契約を証明済み。ベンチ `bench/maps.kei` を追加し、Go の `map` 版より速く動作する（ADR 0014）
 - 仕様の中の `==`/`!=` がすべての型（構造体・列挙型・配列・型パラメータの値）で使えるようになった。意味は構造的等価で、`compiler/mono` が型ごとに比較用の `spec fn` を生成する。配列を通って自分自身に戻る型の比較は K0226（ADR 0013）
 - 式としての `if c { a } else { b }`（`else` 必須）と、`Bool` に対する `match`（パターン `true`・`false`）。再帰 `spec fn` の場合分けにも使える（ADR 0015）
@@ -74,7 +74,7 @@
 - 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
 
 ### 修正
-- 配列経由の再帰型（`enum Json { Arr([Json]) }`）で、配列リテラルや `match` で取り出した配列を関数に渡すと、検証器が型の条件を示せずに失敗していた
+- 配列経由の再帰型（`enum Json { Arr([Json]) }` など）で、配列リテラルや `match` で取り出した配列を関数に渡すと、検証器が型の条件を示せずに失敗していた
 - `kei build` で生成したバイナリがビルドしたマシンの CPU 向けになっており、別の CPU のマシンでは `Illegal instruction` で落ちることがあった。既定を x86-64-v2（他のアーキテクチャはベースライン）にし、キャッシュするフロントエンドも同じ水準でビルドするようにした（ADR 0012）
 - 名前に `[`・`]`・`,` を含むジェネリクスのインスタンス（`Option<[Int]>` など）を検証すると、Z3 が宣言を拒否して関係するすべての証明義務が失敗していた
 - `z3` が見つからないとき（K0303）、`kei build` が検証済みとみなして実行時チェックを消していた。検証器がその関数を `unknown` と報告し、ビルドを拒否するようにした

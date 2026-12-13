@@ -290,7 +290,7 @@ graph LR
 **S3 std/encoding** ✅
 - 内容: `json`（Go の json/v2 と同じく、不正 UTF-8・重複キーは既定で拒否）、`base64`、`hex`、`utf8` 検証。
 - 完了条件: JSON パーサが「受理したら整形式」「`encode` → `decode` の往復」を proved。JSONTestSuite の全ケースで期待どおりの受理/拒否。
-- 結果: `std/json` を追加した（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)。base64・hex・utf8 は S7 で実装済み）。全関数を `--strict` で証明したが、「受理したら整形式」と往復性は証明ではなく PBT と JSONTestSuite（318 ファイル、受理した文書はすべて往復で一致）で確かめている。配列経由の再帰を `spec fn` で書けるようになったら証明に移す。重複キーは意図して拒否するため、`y_object_duplicated_key*` の 2 件は拒否になる。数値はテキストのまま保持するので L5 を待たずに進めた。浮動小数点数への変換（`as_f64`）は L5 の後に追加する。
+- 結果: `std/json` を追加した（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)。base64・hex・utf8 は S7 で実装済み）。全関数を `--strict` で証明したが、「受理したら整形式」と往復性は証明ではなく PBT と JSONTestSuite（318 ファイル、受理した文書はすべて往復で一致）で確かめている。配列経由の再帰を `spec fn` で書けるようになったら証明に移す。重複キーは意図して拒否する方針のため、`y_object_duplicated_key*` の 2 件は拒否する。数値はテキストのまま保持するため L5 を待たずに実装した。浮動小数点数への変換（`as_f64`）は L5 の後に追加する。
 
 **S4 std/http の完成**
 - 内容: ルーティング、ミドルウェア、keep-alive、chunked、タイムアウト、HTTP クライアント。
