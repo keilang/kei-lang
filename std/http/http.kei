@@ -3087,14 +3087,14 @@ fn exchange_tls(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -
 }
 
 fn receive_tls(io: Io, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
-    requires limits_ok(lim) && tls.client_ok(c.client)
-    ensures tls.client_ok(c.client)
+    requires limits_ok(lim) && tls.session_ok(c.session)
+    ensures tls.session_ok(c.session)
 {
     var buf = ""
     var closed = false
     var st = response_state(buf, closed, head_only, lim)
     while st == 0
-        invariant tls.client_ok(c.client)
+        invariant tls.session_ok(c.session)
         decreases *
     {
         var t = left(io, deadline)

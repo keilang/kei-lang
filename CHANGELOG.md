@@ -5,6 +5,9 @@
 ## [Unreleased]
 
 ### 追加
+- `std/tls`: TLS 1.3 サーバーのハンドシェイク。`identity(cert_pem, key_pem)` で証明書チェーンと秘密鍵を読み込み、鍵が葉の証明書と一致するかを確認する。状態機械 `server` とブロッキングの `accept(io, tcp, identity, timeout_ms)` を追加し、`server_name` でクライアントが指定したホスト名（SNI）を返す。署名は Ed25519 と 3072 ビット以上の RSA-PSS のみ（ADR 0019）。X25519 に対応しつつその鍵共有を含まない ClientHello には、HelloRetryRequest で X25519 の鍵共有を求める。クライアント証明書・セッション再開には未対応で、届いた 0-RTT データは読み飛ばす。Go の `crypto/tls`（1.24 と 1.27）・OpenSSL・`std/tls` のクライアントとの相互接続テストと、メモリ上でのクライアント・サーバー間の往復と任意入力に対する PBT で確認（ADR 0025）
+- `std/crypto`: RSA-PSS の署名 `rsa_pss_sign`（HACL\* の定数時間の実装を使い、返す前に署名を検証する）
+- `std/x509`: 秘密鍵の読み込み `private_key`（PKCS#8 の Ed25519・RSA、PKCS#1 の RSA。暗号化された鍵と ECDSA の鍵は理由を示して拒否）、`key_matches`、任意のラベルの PEM を読む `pem_blocks`
 - `std/http`: クライアントの `https://` 対応。`https://` の URL では `fetch`・`get` が `std/tls` で接続し、サーバーの証明書チェーンを `ClientOptions.roots`（空なら OS のルートストア）で検証する。`Url` に `secure`、`ClientOptions` に `roots` を追加し、Go の HTTPS サーバーとの相互接続テストで確認
 - `std/tls`: 証明書チェーンの検証。`dial(io, host, port, roots, timeout_ms)` は Certificate メッセージのチェーンを `std/x509` でルートまで検証し、CertificateVerify は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れる（ADR 0019）。OS のルートストアを読む `system_roots`（`SSL_CERT_FILE`、Debian・Fedora・macOS・openSUSE の既定の場所）と `roots_of`、状態機械の `client_roots` を追加。Go の `crypto/tls` サーバーとの相互接続テストに、RSA・Ed25519 のチェーンでの接続と、ホスト名不一致・別のルート・期限切れ・P-256 や RSA-2048 によるハンドシェイク署名の拒否を追加
 - `std/x509`: X.509 証明書の厳格な解析（最短形式の DER、バージョン 3 のみ、内外の署名アルゴリズムの一致、重複拡張と理解しない critical 拡張の拒否）、PEM の読み込み、発行者の鍵による署名の確認、SAN の DNS 名による名前照合（CN は使わず、ワイルドカードは左端の 1 ラベルのみ）、チェーン検証（有効期間・CA フラグ・鍵用途・EKU・パス長、最大 10 段）。I/O を持たず全関数を証明済み。Python の `cryptography` で作った証明書（Ed25519・P-256・RSA PKCS#1 v1.5・RSA-PSS）と、改ざん・不正な DER・規則違反のチェーンで確認し、システムのルートストアの全証明書を解析できることも確認（ADR 0023）
@@ -80,6 +83,7 @@
 - 設計判断の記録 `docs/adr/` を追加（0002: ネットワークの並行モデル、0003: 失敗は値で返し危険な入力は型で防ぐ、0006: TLS 1.3・AEAD のみ採用し耐量子ハイブリッド鍵交換を既定）
 
 ### 変更
+- `std/tls`: クライアントとサーバーが同じ接続状態を使うようになり、型 `Client` を `Session` に改名した（`client_ok` → `session_ok`、`client_input` → `input`、`Conn.client` → `Conn.session`。互換性のない変更）
 - `std/tls`: 公開鍵を固定する従来の `dial` を `dial_pinned` に改名し、`dial` は証明書を検証する安全な既定にした
 - 配列の添字アクセス（`xs[i]`）の型が、篩型を剥がさない要素の型になった（`[U32]` の要素は `U32`）
 - PBT: 篩型を要素に持つ配列（`[Nat]`・`[U32]`）の要素を、その篩型の生成器から作るようにした。事前条件の算術が `int64_t` をあふれた入力は、事前条件を満たさないものとして捨てる

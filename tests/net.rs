@@ -476,10 +476,89 @@ fn tls_client_against_go() {
     assert!(r2.0 == 1 && r2.1.contains("not valid for 127.0.0.1"), "{r2:?}");
 }
 
+/// The std/tls server (tests/tls/server) against Go's crypto/tls client
+/// (tests/tls/goclient) and against the std/tls client: Ed25519 and
+/// RSA-3072 identities (PKCS#8 and PKCS#1 keys), identities that are
+/// refused (RSA-2048, P-256, a key of another certificate), a client that
+/// needs a HelloRetryRequest and a client without X25519.
+#[test]
+fn tls_server_against_go() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let go_bin = std::env::temp_dir().join(format!("kei-goclient-{}", std::process::id()));
+    let out = Command::new("go")
+        .args(["build", "-o", go_bin.to_str().unwrap(), "."])
+        .current_dir(root.join("tests/tls/goclient"))
+        .output()
+        .expect("go is needed for this test (Go's crypto/tls is the peer)");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let dir = std::env::temp_dir().join(format!("kei-tlsserver-certs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = dir.to_str().unwrap().to_string();
+    let o = Command::new(&go_bin).args(["gen", &d]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let server = build_pkg("tests/tls/server", "kei-tlsserver");
+    let client = build_pkg("tests/tls/client", "kei-tlsclient");
+    let path = |f: &str| dir.join(f).to_str().unwrap().to_string();
+    // starts the server for `n` connections and waits for "ready"
+    let start = |cert: &str, key: &str, n: &str| {
+        let mut srv = Command::new(&server)
+            .args([path(cert), path(key), "18204".to_string(), n.to_string()])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("start server");
+        // "ready" comes on stderr, which is not buffered
+        let mut e = std::io::BufReader::new(srv.stderr.take().unwrap());
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut e, &mut line).unwrap();
+        let r = std::io::BufReader::new(srv.stdout.take().unwrap());
+        (srv, r, line)
+    };
+    let go = |args: &[&str]| {
+        let mut a = vec!["18204", d.as_str()];
+        a.extend_from_slice(args);
+        let o = Command::new(&go_bin).args(&a).output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let root_hex = pem_der_hex(&dir.join("root.pem"), 1);
+    for (cert, key) in [("ed.pem", "ed.key"), ("rsa.pem", "rsa.key"), ("rsa.pem", "rsa1.key")] {
+        let (mut srv, mut r, line) = start(cert, key, "4");
+        assert_eq!(line, "ready\n", "{cert} {key}");
+        let (code, out, err) = go(&["localhost", "hello"]);
+        assert_eq!((code, out.as_str()), (0, "echo localhost: hello\nclosed\n"), "{cert} {key}: {err}");
+        let (code, out, err) = go(&["localhost", "retry", "hrr"]);
+        assert_eq!((code, out.as_str()), (0, "echo localhost: retry\nclosed\n"), "{cert} {key}: {err}");
+        let (code, _, err) = go(&["localhost", "x", "p256"]);
+        assert_eq!(code, 1, "{cert} {key}");
+        assert!(err.contains("handshake failure"), "{err}");
+        let o = Command::new(&client).args(["localhost", "18204", &format!("root={root_hex}"), "from kei"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "echo localhost: from kei\nclosed\n", "{}", String::from_utf8_lossy(&o.stderr));
+        assert_eq!(srv.wait().unwrap().code(), Some(0));
+        let mut rest = String::new();
+        std::io::Read::read_to_string(&mut r, &mut rest).unwrap();
+        assert_eq!(rest, "refused: the client does not support X25519\n");
+    }
+    for (cert, key, why) in [
+        ("rsa2048.pem", "rsa2048.key", "below 3072 bits"),
+        ("p256.pem", "p256.key", "ECDSA keys cannot sign"),
+        ("ed.pem", "rsa.key", "does not belong to the first certificate"),
+    ] {
+        let (mut srv, _, line) = start(cert, key, "1");
+        assert!(line.starts_with("identity: ") && line.contains(why), "{line}");
+        assert_eq!(srv.wait().unwrap().code(), Some(1));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The DER (hex) of the Ed25519 root in tests/x509/data/chain-ed25519.pem.
 fn ed_root_hex(root: &std::path::Path) -> String {
-    let pem = std::fs::read_to_string(root.join("tests/x509/data/chain-ed25519.pem")).unwrap();
-    let block = pem.split("-----BEGIN CERTIFICATE-----").nth(2).unwrap().split("-----END CERTIFICATE-----").next().unwrap();
+    pem_der_hex(&root.join("tests/x509/data/chain-ed25519.pem"), 2)
+}
+
+/// The DER (hex) of the `nth` (from 1) certificate of a PEM file.
+fn pem_der_hex(file: &std::path::Path, nth: usize) -> String {
+    let pem = std::fs::read_to_string(file).unwrap();
+    let block = pem.split("-----BEGIN CERTIFICATE-----").nth(nth).unwrap().split("-----END CERTIFICATE-----").next().unwrap();
     let b64: String = block.chars().filter(|c| !c.is_whitespace()).collect();
     let mut out = Vec::new();
     let mut acc = 0u32;

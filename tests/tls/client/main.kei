@@ -13,7 +13,7 @@ import "std/x509"
 
 fn connect(io: Io, host: Str, port: Int, trust: Str) -> Result<tls.Conn, Str>
     requires 0 <= port && port <= 65535
-    ensures match result { Ok(c) => tls.client_ok(c.client), _ => true }
+    ensures match result { Ok(c) => tls.session_ok(c.session), _ => true }
 {
     if strings.has_prefix(trust, "root=") {
         let der = core.ok_or(encoding.hex_decode(substr(trust, 5, len(trust))), "")
@@ -47,7 +47,7 @@ fn main(io: Io) {
             }
             var done = false
             while !done
-                invariant tls.client_ok(c.client)
+                invariant tls.session_ok(c.session)
                 decreases *
             {
                 let r = tls.read(io, &c, 5000)
