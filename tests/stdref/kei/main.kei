@@ -1,0 +1,68 @@
+// tests/stdref: std/path and std/time compared with Go's path and time
+// packages (tests/stdref/goref). Each line of standard input is processed in
+// the mode given as the first argument.
+import "std/os"
+import "std/path"
+import "std/strings"
+import "std/strconv"
+import "std/time"
+
+fn local(p: Str) -> Str {
+    match path.local(p) {
+        Some(c) => {
+            return c
+        }
+        None => {
+            return "-"
+        }
+    }
+}
+
+fn answer(mode: Str, line: Str) -> Str {
+    if mode == "path" {
+        return path.clean(line) + "|" + path.base(line) + "|" + path.dir(line) + "|" + path.ext(line) + "|" + path.join(line, "x/../y") + "|" + local(line)
+    }
+    if mode == "time" {
+        match strconv.parse_int(line) {
+            Ok(t) => {
+                if time.min_seconds() <= t && t <= time.max_seconds() {
+                    return time.format(t) + "|" + to_str(time.weekday(t))
+                }
+                return "range"
+            }
+            Err(e) => {
+                return "bad"
+            }
+        }
+    }
+    match time.parse(line) {
+        Ok(t) => {
+            return to_str(t)
+        }
+        Err(e) => {
+            return "error"
+        }
+    }
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 {
+        os.eprint(io, "usage: stdref path|time|parse < lines\n")
+        os.exit(io, 2)
+        return
+    }
+    let lines = strings.split(os.read_stdin(io), "\n")
+    var out = ""
+    var i = 0
+    while i < len(lines)
+        invariant 0 <= i
+        decreases len(lines) - i
+    {
+        if i < len(lines) - 1 || lines[i] != "" {
+            out = out + answer(argv[0], lines[i]) + "\n"
+        }
+        i = i + 1
+    }
+    os.print(io, out)
+}

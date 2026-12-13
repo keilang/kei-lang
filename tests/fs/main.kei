@@ -1,0 +1,155 @@
+// tests/fs: std/fs against a real directory (the first argument). Each step
+// prints one line; tests/sys.rs compares them with the expected outcome.
+import "std/os"
+import "std/fs"
+import "std/path"
+
+fn kind(k: fs.ErrorKind) -> Str {
+    match k {
+        fs.NotFound => {
+            return "NotFound"
+        }
+        fs.Exists => {
+            return "Exists"
+        }
+        fs.Denied => {
+            return "Denied"
+        }
+        fs.NotDir => {
+            return "NotDir"
+        }
+        fs.IsDir => {
+            return "IsDir"
+        }
+        fs.NotEmpty => {
+            return "NotEmpty"
+        }
+        fs.Invalid => {
+            return "Invalid"
+        }
+        fs.Other => {
+            return "Other"
+        }
+    }
+}
+
+fn done(r: Result<Str, fs.Error>, root: Str) -> Str {
+    match r {
+        Ok(p) => {
+            return "ok " + rel(p, root)
+        }
+        Err(e) => {
+            return "err " + e.op + " " + kind(e.kind)
+        }
+    }
+}
+
+fn count(r: Result<Int, fs.Error>) -> Str {
+    match r {
+        Ok(n) => {
+            return "ok " + to_str(n)
+        }
+        Err(e) => {
+            return "err " + e.op + " " + kind(e.kind)
+        }
+    }
+}
+
+fn rel(p: Str, root: Str) -> Str {
+    if len(p) >= len(root) && substr(p, 0, len(root)) == root {
+        return substr(p, len(root), len(p))
+    }
+    return p
+}
+
+fn text(r: Result<Str, fs.Error>) -> Str {
+    match r {
+        Ok(s) => {
+            return "ok " + s
+        }
+        Err(e) => {
+            return "err " + e.op + " " + kind(e.kind)
+        }
+    }
+}
+
+fn info(r: Result<fs.Info, fs.Error>) -> Str {
+    match r {
+        Ok(i) => {
+            match i.kind {
+                fs.File => {
+                    return "file " + to_str(i.size)
+                }
+                fs.Dir => {
+                    return "dir"
+                }
+                fs.Special => {
+                    return "special"
+                }
+            }
+        }
+        Err(e) => {
+            return "err " + e.op + " " + kind(e.kind)
+        }
+    }
+}
+
+fn names(r: Result<[Str], fs.Error>) -> Str {
+    match r {
+        Ok(ns) => {
+            var s = "ok"
+            var i = 0
+            while i < len(ns)
+                invariant 0 <= i
+                decreases len(ns) - i
+            {
+                s = s + " " + ns[i]
+                i = i + 1
+            }
+            return s
+        }
+        Err(e) => {
+            return "err " + e.op + " " + kind(e.kind)
+        }
+    }
+}
+
+fn yes(b: Bool) -> Str {
+    return if b { "true" } else { "false" }
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 {
+        os.exit(io, 2)
+        return
+    }
+    let root = argv[0]
+    let a = path.join(root, "a")
+    let deep = path.join(root, "a/b/c")
+    let f = path.join(root, "a/b/c/f.txt")
+    var out = ""
+    out = out + done(fs.mkdir_all(io, deep), root) + "\n"
+    out = out + done(fs.mkdir_all(io, deep), root) + "\n"
+    out = out + done(fs.mkdir(io, deep), root) + "\n"
+    out = out + count(fs.write(io, f, "hello")) + "\n"
+    out = out + count(fs.append(io, f, ", world")) + "\n"
+    out = out + text(fs.read(io, f)) + "\n"
+    out = out + info(fs.stat(io, f)) + "\n"
+    out = out + info(fs.stat(io, deep)) + "\n"
+    out = out + yes(fs.is_file(io, f)) + " " + yes(fs.is_dir(io, f)) + " " + yes(fs.is_dir(io, deep)) + "\n"
+    out = out + names(fs.list(io, path.join(root, "a/b"))) + "\n"
+    out = out + done(fs.remove(io, a), root) + "\n"
+    out = out + done(fs.mkdir_all(io, path.join(f, "x")), root) + "\n"
+    let g = path.join(root, "a/g.txt")
+    out = out + done(fs.rename(io, f, g), root) + "\n"
+    out = out + text(fs.read(io, g)) + "\n"
+    out = out + text(fs.read(io, f)) + "\n"
+    out = out + text(fs.read(io, root + "/a\0b")) + "\n"
+    out = out + count(fs.write(io, "", "x")) + "\n"
+    out = out + names(fs.list(io, g)) + "\n"
+    out = out + done(fs.remove(io, g), root) + "\n"
+    out = out + done(fs.remove(io, g), root) + "\n"
+    out = out + done(fs.remove(io, deep), root) + "\n"
+    os.print(io, out)
+}

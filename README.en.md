@@ -232,12 +232,12 @@ fn main(io: Io) {
 }
 ```
 
-More examples are in [`examples/`](examples) (`search.kei` binary search, `ledger.kei` structs and enums, `bank.kei` nested updates, `recursion.kei` recursion and termination, `strings.kei` strings, `wc/` files and arguments, `modules/` package layout, `todo/` and `webserver/` web servers).
+More examples are in [`examples/`](examples) (`search.kei` binary search, `ledger.kei` structs and enums, `bank.kei` nested updates, `recursion.kei` recursion and termination, `strings.kei` strings, `wc/` files and arguments, `du/` directory walking and dates, `modules/` package layout, `todo/` and `webserver/` web servers).
 See the [language reference](docs/03-language.md) (Japanese) for details.
 
 ## Standard library
 
-The standard library ([`std/`](std)) is written in Kei too, and every function is proved except for the OS calls in `std/os` and `std/net`, and the bundled verified cryptographic code. `Option`, `Result` and the fixed-width integers need no import.
+The standard library ([`std/`](std)) is written in Kei too, and every function is proved except for the OS calls in `std/os`, `std/net`, `std/fs`, `std/time` and `std/rand`, and the bundled verified cryptographic code. `Option`, `Result` and the fixed-width integers need no import.
 
 - **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
 - **Fixed-width integers**: `Byte`, `U16`, `U32` and `I32` are `Int` values with a range, usable without an import. Nothing wraps or truncates silently: storing a value in a narrower type is a proof obligation. Wrapping is spelled out (`wrap_u32(x)`, `wrapping_add(a, b)`), and bit operations are functions such as `bit_xor`, `shl` and `rotr`, so operator precedence cannot be misread. A SHA-256 implementation written with `U32` is fully proved. `U64` is a 64-bit pattern that never mixes with `Int`; conversions are explicit (`u64_from`, `u64_to_int`), and a SHA-512 implementation written with `U64` is fully proved too.
@@ -247,6 +247,7 @@ The standard library ([`std/`](std)) is written in Kei too, and every function i
 - **JSON**: `parse` in `std/json` rejects invalid UTF-8, duplicate keys and excessive nesting with the offending offset, and `encode` output always parses back to the same value. Numbers keep their text, so nothing is rounded.
 - **Cryptography**: `std/crypto` provides SHA-2, HMAC, HKDF, ChaCha20-Poly1305, X25519, Ed25519 and OS randomness. The primitives use bundled, formally verified HACL\* code; HMAC and HKDF are written in Kei and proved. A key or nonce of the wrong length is a proof failure, and a tampered ciphertext returns `None`, so unauthenticated plaintext is never handed out. Old algorithms such as MD5, SHA-1 and CBC are deliberately left out. For verifying certificates, it also provides ECDSA P-256, RSA-PSS and RSA PKCS#1 v1.5 signature verification (RSA keys under 2048 bits are rejected; PKCS#1 v1.5 padding is rebuilt in Kei and compared whole). These are for certificate chains only and are never used for TLS handshake signatures ([ADR 0019](docs/adr/0019-certificate-chain-signatures.md), Japanese). It also provides RSA-PSS signing (`rsa_pss_sign`) for TLS server handshakes. For post-quantum cryptography, it provides ML-KEM-768 (FIPS 203: `mlkem768_keygen`, `mlkem768_encaps`, `mlkem768_decaps`) and SHA3-256, using bundled, formally verified libcrux code compiled only into programs that use it ([ADR 0026](docs/adr/0026-hybrid-key-exchange.md), Japanese).
 - **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders and validators reject non-canonical input and report the offset of the first invalid byte.
+- **Paths, files, time and randomness**: `std/path` handles slash-separated paths without touching the OS. `clean` is proved to always return a clean path and to return a clean path unchanged, so cleaning twice gives the same result as cleaning once. For a path that comes from outside, `local` returns a `LocalPath` only if `..` cannot take it out of the directory. Every `std/fs` operation (`read`, `write`, `stat`, `mkdir_all`, `remove`, `rename`, `list` and more) returns a `Result`, and a failure is an `fs.Error` carrying the operation, the path and a kind such as `NotFound` or `NotEmpty`. Paths containing NUL are rejected before they reach the OS, and there is deliberately no recursive delete. `std/time` puts the unit in every name (`unix_seconds`, `monotonic_millis`, `sleep_millis`) and parses RFC 3339 strictly. `std/rand` uses only the OS's cryptographically secure generator and provides unbiased integers and shuffling ([ADR 0032](docs/adr/0032-path-fs-time-rand.md), Japanese).
 
 ## Web server
 
@@ -348,6 +349,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L4** hash maps and sets (`std/strmap`, `std/intmap`, proved down to the index invariants), structural `==` in specifications, `if` expressions, `[]` typed by its context
 - [x] **L5, L5b** fixed-width integers (`Byte`, `U16`, `U32`, `I32`, `U64`) with explicit wrapping and bit operations (SHA-256 and SHA-512 proved)
 - [x] **L6** function values and lambdas (captured by value, specialized for each function passed), `map`, `filter` and `fold` in `std/arrays`
+- [x] **S2** `std/path` (normalization proved idempotent), `std/fs`, `std/time`, `std/rand`
 - [x] **C1** structured concurrency (`scope`, `spawn`, `await`, cancellation, a thread pool, `std/arrays.par_map`)
 - [x] **V4** fine-grained capabilities (`Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console`) and a per-function capability list in `kei cert`
 - [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, counterexample replay and regression tests, `kei review`

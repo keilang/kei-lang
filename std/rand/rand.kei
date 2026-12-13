@@ -1,0 +1,73 @@
+// std/rand: random numbers from the operating system's cryptographically
+// secure generator. Every function needs the `Rand` capability, so code that
+// can be nondeterministic shows it in its signature.
+//
+// There is no global seeded generator: a value that must be unpredictable
+// (a token, a key, a nonce) cannot come from a weak source by mistake.
+// If the operating system's generator fails, the program stops rather than
+// continuing with predictable numbers.
+
+extern fn rand_bytes(rng: Rand, n: Int) -> Str
+    requires 0 <= n && n <= 1048576
+    ensures len(result) == n && (forall k in 0..n: 0 <= result[k] && result[k] < 256)
+
+// n random bytes.
+pub fn bytes(rng: Rand, n: Int) -> Str
+    requires 0 <= n && n <= 1048576
+    ensures len(result) == n
+{
+    return rand_bytes(rng, n)
+}
+
+// 2^56: `below` draws 56 random bits at a time.
+fn span() -> Int {
+    return 72057594037927936
+}
+
+// A uniformly distributed integer in 0..n (0 <= result < n). Rejection
+// sampling keeps every value exactly equally likely.
+pub fn below(rng: Rand, n: Int) -> Int
+    requires 1 <= n && n <= 72057594037927936
+    ensures 0 <= result && result < n
+{
+    // the largest multiple of n that fits in 56 bits
+    let limit = span() - span() % n
+    while true
+        decreases *
+    {
+        let b = rand_bytes(rng, 7)
+        let v = (((((b[0] * 256 + b[1]) * 256 + b[2]) * 256 + b[3]) * 256 + b[4]) * 256 + b[5]) * 256 + b[6]
+        if v < limit {
+            return v % n
+        }
+    }
+    return 0
+}
+
+// A uniformly distributed integer in lo..hi (lo <= result < hi).
+pub fn range(rng: Rand, lo: Int, hi: Int) -> Int
+    requires lo < hi && hi - lo <= 72057594037927936
+    ensures lo <= result && result < hi
+{
+    return lo + below(rng, hi - lo)
+}
+
+// The elements of xs in a uniformly random order (Fisher-Yates).
+pub fn shuffle<T>(rng: Rand, xs: [T]) -> [T]
+    requires len(xs) <= 72057594037927936
+    ensures len(result) == len(xs)
+{
+    var a = xs
+    var i = len(a) - 1
+    while i > 0
+        invariant i < len(a) && len(a) == len(xs)
+        decreases i
+    {
+        let j = below(rng, i + 1)
+        let t = a[i]
+        a[i] = a[j]
+        a[j] = t
+        i = i - 1
+    }
+    return a
+}

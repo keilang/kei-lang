@@ -82,7 +82,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | L5b | `U64` | L | L5 | v0.4 | ✅ |
 | L5c | `F64` | L | L5b | v0.4 | ⬜ |
 | L6 | クロージャ（値捕捉） | L | L1 | v0.3 | ✅ |
-| S2 | std/time・std/rand・std/path・std/fs 拡張 | S | L2, V4 | v0.3 | ⬜ |
+| S2 | std/time・std/rand・std/path・std/fs 拡張 | S | L2, V4 | v0.3 | ✅ |
 | S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ✅ |
 | D3 | `kei lsp` と VS Code 拡張 | D | V2, D2 | v0.3 | ⬜ |
 | P2 | RC 最適化（借用推論・一意性） | P | P1 | v0.3 | ⬜ |
@@ -306,9 +306,10 @@ graph LR
 - 完了条件: 全 `pub` 関数が proved（`parse_int(format_int(n)) == Ok(n)` の往復性を含む）。compiler/ の自前実装をこれらに置き換えても全テストが通る。
 - 結果: `std/strings`・`std/strconv`・`std/fmt` の全関数を証明した（停止性・範囲安全性に加え、`format_int` の桁数、`quote` の出力に制御文字が含まれないこと、`split` の要素数などの契約を含む）。往復性（`parse_int(format_int(n)) == Ok(n)`、`unquote(quote(s)) == Ok(s)`、`join(split(s, sep), sep) == s`）は `tests/strings/props.kei` の PBT で確認しており、証明はしていない。`Str` はバイト列なので `std/bytes` は作らず `std/strings` に含めた。`Builder` は `s = s + t` がその場で追記されるため不要とした。`compiler/` の自前実装の置き換えは R2 まで保留（`compiler/` はジェネリクスと `Result` をまだ使えないため）。
 
-**S2 std/time・std/rand・std/path・std/fs 拡張**
+**S2 std/time・std/rand・std/path・std/fs 拡張** ✅
 - 内容: `Clock` ケイパビリティによる時刻・タイマー、`Rand`、パス操作（純粋・証明付き）、`stat`/`mkdir`/`remove`/`rename`。
 - 完了条件: path の正規化が冪等であることを proved。fs 操作は extern + PBT。examples/wc 相当のツールで使われている。
+- 結果: `std/path`・`std/fs`・`std/time`・`std/rand` を追加した（[ADR 0032](adr/0032-path-fs-time-rand.md)）。`clean` は「結果は常に正規形（`is_clean`）」と「正規形の入力はそのまま返る」を証明しており、冪等性はこの 2 つから導ける。元のパスと同じ場所を指すことは、Go の `path`・`time` との突き合わせ（`tests/stdref`）で確かめている。`std/fs` は種類付きの `fs.Error` を返し、PBT ではなく、実際のディレクトリに対するテスト（`tests/fs`）で確かめた。`examples/du` が `std/fs`・`std/path`・`std/time` を使う。
 
 **S3 std/encoding** ✅
 - 内容: `json`（Go の json/v2 と同じく、不正 UTF-8・重複キーは既定で拒否）、`base64`、`hex`、`utf8` 検証。

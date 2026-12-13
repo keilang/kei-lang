@@ -2682,6 +2682,11 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
 
 // ---- externs
 
+// s starts with p.
+fn has_prefix(s: Str, p: Str) -> Bool {
+    return len(p) <= len(s) && substr(s, 0, len(p)) == p
+}
+
 fn after_last(s: Str, sep: Str) -> Str
     requires len(sep) > 0
 {
@@ -2909,6 +2914,9 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
             } else if short == "read_file" || short == "write_file" || short == "read_stdin"
                 || short == "list_dir" || short == "real_path" || short == "run" || short == "env"
             {
+                need_os = true
+            } else if has_prefix(short, "fs_") || has_prefix(short, "time_") || has_prefix(short, "rand_") {
+                // std/fs, std/time and std/rand live in the OS runtime
                 need_os = true
             } else {
                 need_os = true
