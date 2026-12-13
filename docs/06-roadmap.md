@@ -231,7 +231,7 @@ graph LR
 **V3 仕様品質チェック**
 - 内容: (a) `requires` が充足可能か（矛盾した前提で何でも証明できる状態の検出）、(b) `ensures` が `requires` だけから導ける（＝実装に何も要求していない）自明な契約の警告、(c) 仕様の変異テスト：実装に小さな変異（`<`→`<=`、`+1` の除去など）を入れて検証が落ちるかを調べ、落ちない変異を「契約が弱い箇所」として報告。
 - 完了条件: `kei verify --spec-check` が上記 3 種を JSON で出す。わざと弱い契約を書いた `tests/spec_quality/` の全ケースを検出。`kei cert` に関数ごとの `spec_strength`（変異の検出率）を出す。
-- 実装: `kei verify --spec-check` は、前提の矛盾を `K0304`（エラー）、自明な `ensures` を `K0305`、生き残った変異体を `K0306`（いずれも警告）で報告する。変異体は `killed`・`rejected`（安全性の義務だけが落ちた）・`survived`・`inconclusive` に分け、`spec_strength` は killed ÷（killed ＋ survived）。`kei cert --spec-check` と MCP の `kei_verify`（`spec_check`）からも使える（[ADR 0022](adr/0022-spec-quality-check.md)、`tests/spec_quality.rs`）。
+- 実装: `kei verify --spec-check` は、前提の矛盾を `K0304`（エラー）、自明な `ensures` を `K0305`、生き残った変異体を `K0306`（いずれも警告）で報告する。変異体は `killed`・`rejected`（安全性の義務だけが落ちた）・`survived`・`inconclusive` に分け、`spec_strength` は `killed / (killed + survived)`。`kei cert --spec-check` と MCP の `kei_verify`（`spec_check`）からも使える（[ADR 0022](adr/0022-spec-quality-check.md)、`tests/spec_quality.rs`）。
 
 **V4 エフェクト行と細分化ケイパビリティ**
 - 内容: シグネチャに `/ {div, fail, async}` 等のエフェクト行。`Io` を `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc` に分割し、`main` だけが受け取る。`decreases *`（N1 で導入）は `div` エフェクトとして整理。

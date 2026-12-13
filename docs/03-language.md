@@ -320,7 +320,7 @@ while cond
 | `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
 | `kei run [path]` | ビルドして実行 |
-| `kei verify [path] --spec-check` | 契約そのものを調べる。満たす入力のない `requires`（`K0304`、エラー）、`requires` と型だけから導ける `ensures`（`K0305`）、本体に小さな変異（`<` と `<=` の入れ替え、`1` を `2` に、代入の削除など）を入れても証明が通る箇所（`K0306`）を報告し、関数ごとの `spec_strength`（変異を検出できた割合）を出す（[ADR 0022](adr/0022-spec-quality-check.md)） |
+| `kei verify [path] --spec-check` | 契約そのものを調べる。満たす入力のない `requires`（`K0304`、エラー）、`requires` と型だけから導ける `ensures`（`K0305`、警告）、本体に小さな変異（`<` と `<=` の入れ替え、`1` の `2` への変更、代入の削除など）を入れても証明が通る箇所（`K0306`、警告）を報告し、関数ごとの `spec_strength`（変異を検出できた割合）を出力する（[ADR 0022](adr/0022-spec-quality-check.md)） |
 | `kei cert [path]` | 関数ごとの保証レベル（`proved+tested` / `proved` / `tested` / `failed` / `unverified`）を JSON で出力。`--spec-check` を付けると、関数ごとに `spec_strength` と仕様品質の詳細を加える |
 | `kei cert --diff OLD NEW` | 2 つの証明書を比較し、保証レベルの低下・関数の削除・逃げ道や信頼する `extern` の追加をエラー（`K0603`）とし、契約や `spec fn` 定義の変更をレビュー対象として列挙 |
 | `kei review [PATH...] [--base REF] [--markdown \| --json]` | `REF`（既定 `origin/main`）とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更など）に分けて示す。未コミットの変更も対象（[ADR 0011](adr/0011-kei-review-what-humans-read.md)） |
