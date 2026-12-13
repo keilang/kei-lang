@@ -1064,7 +1064,7 @@ pub fn cty(prog: &Program, t: &TypeRef) -> String {
     match prog.base(t) {
         TypeRef::Int => "int64_t".into(),
         TypeRef::Bool => "bool".into(),
-        TypeRef::Io => "kei_io".into(),
+        TypeRef::Io | TypeRef::Cap(_) => "kei_io".into(),
         TypeRef::Str => "kei_arr *".into(),
         TypeRef::Unit => "void".into(),
         TypeRef::Named(n) => format!("k_{n}"),
@@ -1208,7 +1208,7 @@ impl<'a> Cg<'a> {
         match self.base(t) {
             TypeRef::Int => "int64_t".into(),
             TypeRef::Bool => "bool".into(),
-            TypeRef::Io => "kei_io".into(),
+            TypeRef::Io | TypeRef::Cap(_) => "kei_io".into(),
             TypeRef::Str => "kei_arr *".into(),
             TypeRef::Unit => "void".into(),
             TypeRef::Named(n) => format!("k_{n}"),
@@ -2538,7 +2538,7 @@ impl<'a> Cg<'a> {
             // any other extern calls the runtime function `kei_x_<name>` with the
             // non-capability arguments (std/net is implemented this way)
             other => {
-                let args: Vec<String> = f.params.iter().filter(|p| p.ty != TypeRef::Io).map(|p| format!("v_{}", p.name)).collect();
+                let args: Vec<String> = f.params.iter().filter(|p| !p.ty.is_cap()).map(|p| format!("v_{}", p.name)).collect();
                 let call = format!("kei_x_{other}({})", args.join(", "));
                 if f.ret == TypeRef::Unit {
                     format!("{{ {call}; }}")
@@ -2549,7 +2549,7 @@ impl<'a> Cg<'a> {
         };
         // externs without an `Io` parameter (pure ones, such as std/crypto's)
         // have nothing to mark unused
-        let unused: String = f.params.iter().filter(|p| p.ty == TypeRef::Io).map(|p| format!("(void)v_{}; ", p.name)).collect();
+        let unused: String = f.params.iter().filter(|p| p.ty.is_cap()).map(|p| format!("(void)v_{}; ", p.name)).collect();
         format!("{head} {{ {unused}{body} }}\n")
     }
 
@@ -2572,7 +2572,7 @@ pub fn testable(prog: &Program) -> Vec<&FnDecl> {
         .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern))
         // Imported packages are tested in their own module, not by importers.
         .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
-        .filter(|f| f.params.iter().all(|p| p.ty != TypeRef::Io && !p.inout))
+        .filter(|f| f.params.iter().all(|p| !p.ty.is_cap() && !p.inout))
         .collect()
 }
 

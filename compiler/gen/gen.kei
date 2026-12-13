@@ -188,7 +188,7 @@ fn c_names(p: parse.P) -> parse.P {
 
 fn global_name(kind: Str, text: Str) -> Bool {
     if kind == "ty" {
-        return !(text == "Int" || text == "Bool" || text == "Io" || text == "Str" || text == "()")
+        return !(text == "Int" || text == "Bool" || is_cap(text) || text == "Str" || text == "()")
     }
     return kind == "fn" || kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "variant" || kind == "is"
         || kind == "pat" || kind == "var" || kind == "inout" || kind == "call"
@@ -423,11 +423,19 @@ fn base_f(g: Prog, t: Str, fuel: Int) -> Str
     if is_array(t) {
         return "[" + base_f(g, elem(t), fuel - 1) + "]"
     }
+    if is_cap(t) {
+        // capabilities have no run-time value, like `Io` (ADR 0029)
+        return "Io"
+    }
     let i = find_type(g, t)
     if i >= 0 {
         return base_f(g, g.types[i].base, fuel - 1)
     }
     return t
+}
+
+fn is_cap(t: Str) -> Bool {
+    return t == "Io" || t == "Fs" || t == "Net" || t == "Clock" || t == "Rand" || t == "Env" || t == "Proc" || t == "Console"
 }
 
 fn base(g: Prog, t: Str) -> Str {
@@ -2709,7 +2717,7 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
         decreases len(f.params) - i
     {
         let p = f.params[i]
-        if p.ty != "Io" {
+        if !is_cap(p.ty) {
             if args != "" {
                 args = args + ", "
             }
@@ -2747,7 +2755,19 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
     } else if short == "env" {
         body = "{ return kei_getenv(v_name); }"
     }
-    return head + " { (void)v_io; " + body + " }\n"
+    // the capability parameters have no run-time use
+    var unused = ""
+    var j = 0
+    while j < len(f.params)
+        invariant 0 <= j
+        decreases len(f.params) - j
+    {
+        if is_cap(f.params[j].ty) {
+            unused = unused + "(void)v_" + f.params[j].name + "; "
+        }
+        j = j + 1
+    }
+    return head + " { " + unused + body + " }\n"
 }
 
 // ---- reachability
@@ -2947,7 +2967,7 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         g.no_hoist = shallower(g.no_hoist)
         pop_scope(&g)
         var parent = ""
-        if !is_array(t.base) && t.base != "Int" && t.base != "Bool" && t.base != "Str" && t.base != "Io" && t.base != "()" {
+        if !is_array(t.base) && t.base != "Int" && t.base != "Bool" && t.base != "Str" && !is_cap(t.base) && t.base != "()" {
             parent = "kt_" + t.base + "(k_self) && "
         }
         g.out = g.out + "static bool kt_" + t.name + "(" + bt + " k_self) { return " + parent + p.c + "; }\n"

@@ -72,7 +72,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 📜 **Certificates and review** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` / `unverified` per function as JSON. `kei review` splits a PR's changes into what a human must read and what the machine has guaranteed |
 | 🔍 **Checking the spec itself** | A proof means little if the spec is weak. `--spec-check` reports contradictory preconditions, trivial postconditions and mutants that still verify; `--stability` finds proofs that depend on the solver's seed |
 | 🤖 **AI-first diagnostics** | Stable error codes, the offending source line, counterexamples (arguments and locals) with replay results, and fix hints, all available as `--json`. Syntax from other languages and misspellings come with machine-readable fixes that `kei fix` applies. Agents can call everything through `kei mcp` |
-| 🔌 **Capabilities** | Only functions that receive `Io` can perform I/O; side effects are visible in signatures |
+| 🔌 **Capabilities** | Only functions that receive a capability can perform I/O. `Io` splits into `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc` and `Console`, so a function that receives only the console cannot touch files or the network. Signatures show what a function can touch, and `kei cert` lists it per function |
 | 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), recursive types, `match`, refinement types, generics, `Option`/`Result` with `?`, fixed-width integers, and function values (lambdas). Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
 | 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors |
 | 🌐 **Web and TLS** | `std/net` and `std/http` give you a server with a proved HTTP/1.1 parser, limits and timeouts, and prefork workers. TLS 1.3 (client and server, certificate chain validation, post-quantum hybrid key exchange) is also written in Kei and proved, enabling HTTPS |
@@ -266,7 +266,7 @@ fn main(io: Io) {
     cfg.workers = 4                       // number of prefork workers
     var srv = http.serve(io, cfg)
     while http.running(srv)
-        decreases *                       // a loop that need not terminate (Io functions only)
+        decreases *                       // a loop that need not terminate (only in functions that take a capability)
     {
         let ev = http.next(io, &srv)
         match ev {
@@ -347,6 +347,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L4** hash maps and sets (`std/strmap`, `std/intmap`, proved down to the index invariants), structural `==` in specifications, `if` expressions, `[]` typed by its context
 - [x] **L5** fixed-width integers (`Byte`, `U16`, `U32`, `I32`) with explicit wrapping and bit operations (SHA-256 proved)
 - [x] **L6** function values and lambdas (captured by value, specialized for each function passed), `map`, `filter` and `fold` in `std/arrays`
+- [x] **V4** fine-grained capabilities (`Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console`) and a per-function capability list in `kei cert`
 - [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, counterexample replay and regression tests, `kei review`
 - [x] **D1, D2** `kei fmt`, diagnostics with source lines and `kei fix`
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain

@@ -1,0 +1,31 @@
+// Fine-grained capabilities (roadmap V4, ADR 0029).
+import "std/os"
+import "std/net"
+
+// Needs only the console: it cannot read files or open sockets.
+fn greet(con: Console, name: Str) {
+    os.print(con, "hello, " + name + "\n")
+}
+
+// Two capabilities: the clock and the console.
+fn stamp(clk: Clock, con: Console) {
+    let t = net.now_ms(clk)
+    if t >= 0 {
+        greet(con, "clock")
+    }
+}
+
+// A pure function: it takes no capability.
+fn twice(x: Int) -> Int
+    requires -1000 < x && x < 1000
+{
+    return x * 2
+}
+
+fn main(io: Io) {
+    greet(io, "kei")
+    stamp(io, io)
+    println(io, twice(21))
+    let a = os.args(io)
+    println(io, len(a))
+}

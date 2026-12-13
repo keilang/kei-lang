@@ -91,6 +91,9 @@ impl<'a> Ck<'a> {
                 None => t.clone(),
             },
             TypeRef::Array(e) => TypeRef::Array(Box::new(self.base(e))),
+            // stage0 treats the narrow capabilities as `Io` (ADR 0029): the
+            // Kei type checker tells them apart
+            TypeRef::Cap(_) => TypeRef::Io,
             other => other.clone(),
         }
     }
@@ -173,7 +176,9 @@ impl<'a> Ck<'a> {
     /// Types usable as data: fields, array elements, parameters.
     fn check_value_type(&mut self, t: &TypeRef, span: Span) {
         match t {
-            TypeRef::Io | TypeRef::Unit => self.err("K0202", span, format!("`{}` cannot be stored in data", type_name(t))),
+            TypeRef::Io | TypeRef::Cap(_) | TypeRef::Unit => {
+                self.err("K0202", span, format!("`{}` cannot be stored in data", type_name(t)))
+            }
             TypeRef::Named(n) => {
                 if !self.types.contains_key(n.as_str()) && !self.structs.contains_key(n.as_str()) && !self.enums.contains_key(n.as_str()) {
                     self.err("K0201", span, format!("unknown type `{n}`"));
@@ -308,17 +313,17 @@ impl<'a> Ck<'a> {
     }
 
     fn check_fn(&mut self, f: &FnDecl) {
-        self.io_fn = f.params.iter().any(|p| p.ty == TypeRef::Io);
+        self.io_fn = f.params.iter().any(|p| p.ty.is_cap());
         let mut scope = HashMap::new();
         for p in &f.params {
-            if p.ty == TypeRef::Io {
+            if p.ty.is_cap() {
                 if !matches!(f.kind, FnKind::Function | FnKind::Extern) {
                     self.err("K0209", p.span, "properties and spec functions must be pure and cannot take capabilities");
                 }
             } else {
                 self.check_value_type(&p.ty, p.span);
             }
-            if p.inout && (f.kind != FnKind::Function || p.ty == TypeRef::Io || f.name == "main") {
+            if p.inout && (f.kind != FnKind::Function || p.ty.is_cap() || f.name == "main") {
                 self.err("K0217", p.span, "only ordinary functions can take `inout` value parameters");
             }
             if scope.insert(p.name.clone(), (p.ty.clone(), p.inout)).is_some() {
@@ -331,7 +336,7 @@ impl<'a> Ck<'a> {
         if f.name == "main" {
             let ok = f.kind == FnKind::Function
                 && f.ret == TypeRef::Unit
-                && (f.params.is_empty() || (f.params.len() == 1 && f.params[0].ty == TypeRef::Io))
+                && (f.params.is_empty() || (f.params.len() == 1 && f.params[0].ty.is_cap()))
                 && f.requires.is_empty();
             if !ok {
                 self.err("K0211", f.span, "`main` must be `fn main()` or `fn main(io: Io)` without contracts");
@@ -509,7 +514,7 @@ impl<'a> Ck<'a> {
                     self.check_value_type(t, s.span);
                 }
                 if let Some(it) = &it {
-                    if matches!(it, TypeRef::Io | TypeRef::Unit) {
+                    if matches!(it, TypeRef::Io | TypeRef::Cap(_) | TypeRef::Unit) {
                         self.err("K0209", s.span, format!("cannot bind a value of type {} to a variable", type_name(it)));
                     }
                     if let Some(t) = ty {
@@ -573,8 +578,8 @@ impl<'a> Ck<'a> {
                     Some(d) if is_diverging(d) => {
                         if !self.io_fn {
                             self.diags.push(
-                                Diag::error("K0218", d.span, "`decreases *` is only allowed in functions that take `Io`")
-                                    .with_hint("give the loop a measure that shrinks every iteration, or move it into an `Io` function"),
+                                Diag::error("K0218", d.span, "`decreases *` is only allowed in functions that take a capability (`Io`, `Net`, ...)")
+                                    .with_hint("give the loop a measure that shrinks every iteration, or move it into a function that takes a capability"),
                             );
                         }
                     }
@@ -682,7 +687,7 @@ impl<'a> Ck<'a> {
                 }
                 match self.lookup(n) {
                     Some((t, _)) => {
-                        if t == TypeRef::Io && mode != Mode::Exec {
+                        if t.is_cap() && mode != Mode::Exec {
                             self.err("K0209", e.span, "capabilities cannot appear in specifications");
                         }
                         Some(t)
@@ -897,7 +902,7 @@ impl<'a> Ck<'a> {
                     return Some(TypeRef::Unit);
                 }
                 if let Some(t) = self.expr(&args[0], mode) {
-                    if t != TypeRef::Io {
+                    if !t.is_cap() {
                         self.diags.push(
                             Diag::error("K0209", args[0].span, "println needs the `Io` capability as its first argument")
                                 .with_hint("take `io: Io` as a parameter and pass it down from `main`"),
@@ -992,7 +997,7 @@ impl<'a> Ck<'a> {
         if f.kind == FnKind::Property || f.name == "main" {
             self.err("K0202", e.span, format!("`{name}` cannot be called"));
         }
-        let pure = !f.params.iter().any(|p| p.ty == TypeRef::Io);
+        let pure = !f.params.iter().any(|p| p.ty.is_cap());
         match mode {
             Mode::Exec => {
                 if f.kind == FnKind::Spec {

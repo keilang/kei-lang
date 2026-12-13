@@ -1662,7 +1662,7 @@ impl<'a> Gen<'a> {
         };
         let mut cenv = Env::new();
         for (p, (t, _)) in f.params.iter().zip(&targs) {
-            if p.ty != TypeRef::Io {
+            if !p.ty.is_cap() {
                 cenv.insert(p.name.clone(), (t.clone(), p.ty.clone()));
             }
         }
@@ -1680,7 +1680,7 @@ impl<'a> Gen<'a> {
         if !spec {
             let a_snap = assume.clone();
             for (p, (t, _)) in f.params.iter().zip(&targs) {
-                if p.ty != TypeRef::Io {
+                if !p.ty.is_cap() {
                     self.check_refinement(&p.ty, t, format!("argument `{}` of `{name}` satisfies its type", p.name), e.span, &a_snap);
                 }
             }
@@ -1768,7 +1768,7 @@ impl<'a> Gen<'a> {
             && f.kind == FnKind::Function
             && f.ret != TypeRef::Unit
             && !f.params.is_empty()
-            && f.params.iter().all(|p| p.ty != TypeRef::Io && !p.inout && !matches!(p.ty, TypeRef::Unit));
+            && f.params.iter().all(|p| !p.ty.is_cap() && !p.inout && !matches!(p.ty, TypeRef::Unit));
         let app = if pure_app {
             let fa = format!("|fa_{name}|");
             let sorts: Vec<String> = f.params.iter().map(|p| self.ctx.sort(&p.ty)).collect();
@@ -2123,7 +2123,7 @@ fn entry_state(g: &mut Gen, f: &FnDecl) -> (State, Vec<(String, String, TypeRef)
     let mut st = State { env: Env::new(), assume: Vec::new(), returned: false };
     let mut params = Vec::new();
     for p in &f.params {
-        if p.ty == TypeRef::Io {
+        if p.ty.is_cap() {
             continue;
         }
         let c = g.fresh_const(&p.name, &p.ty);
@@ -3083,7 +3083,7 @@ fn probe_vc(g: &mut Gen, f: &FnDecl, st: &State, probe: Probe) {
             let mut a = st.assume.clone();
             // the body is unknown: `inout` parameters end with any value of
             // their type (`old(p)` stays the entry value) and so does `result`
-            for p in f.params.iter().filter(|p| p.inout && p.ty != TypeRef::Io) {
+            for p in f.params.iter().filter(|p| p.inout && !p.ty.is_cap()) {
                 let c = g.fresh_const(&p.name, &p.ty);
                 g.push_type_facts(&mut a, &p.ty, &c);
                 env.insert(p.name.clone(), (c, p.ty.clone()));

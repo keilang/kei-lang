@@ -40,7 +40,7 @@ extern fn crypto_ed25519_sign(secret: Str, msg: Str) -> Str
 extern fn crypto_ed25519_verify(public: Str, msg: Str, sig: Str) -> Bool
 extern fn crypto_equal(a: Str, b: Str) -> Bool
     ensures result ==> len(a) == len(b)
-extern fn crypto_random(io: Io, n: Int) -> Str
+extern fn crypto_random(rng: Rand, n: Int) -> Str
     ensures len(result) == 0 || len(result) == n
 extern fn crypto_p256_verify(h: Int, public: Str, msg: Str, sig: Str) -> Bool
 extern fn crypto_rsa_pss_verify(h: Int, n: Str, e: Str, salt: Int, sig: Str, msg: Str) -> Bool
@@ -397,10 +397,10 @@ pub fn mlkem768_keygen(seed: Str) -> MlKemKeys
 
 // A fresh key pair from the operating system's random number generator,
 // or `None` if it fails.
-pub fn mlkem768_generate(io: Io) -> Option<MlKemKeys>
+pub fn mlkem768_generate(rng: Rand) -> Option<MlKemKeys>
     ensures match result { Some(k) => mlkem_keys_ok(k), _ => true }
 {
-    let seed = random(io, 64)?
+    let seed = random(rng, 64)?
     if len(seed) != 64 {
         return None
     }
@@ -451,10 +451,10 @@ pub fn equal(a: Str, b: Str) -> Bool
 
 // `n` bytes from the operating system's random number generator, or `None`
 // if it fails.
-pub fn random(io: Io, n: Int) -> Option<Str>
+pub fn random(rng: Rand, n: Int) -> Option<Str>
     requires 0 <= n && n <= 1048576
 {
-    let r = crypto_random(io, n)
+    let r = crypto_random(rng, n)
     if n > 0 && len(r) != n {
         return None
     }
