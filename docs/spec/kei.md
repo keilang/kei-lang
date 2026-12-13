@@ -19,7 +19,7 @@ Rules: never weaken a contract to make a proof pass (say the contract is wrong a
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line; there are no block comments.
 - Names are ASCII letters, digits and `_`, starting with a letter or `_`. Shadowing is not allowed: a name is declared once in a function, and a local cannot reuse a parameter's name.
-- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `result`, `self` and `old` have meaning only in their positions.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`); there are no hex, octal or binary literals. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `2.0`, `0.5`, `1.0e-9`, `6.02e23`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
@@ -549,6 +549,33 @@ fn main(io: Io) {
         let t = s.spawn(drain, ch)
         println(io, t.await)
     }
+}
+```
+
+`select { ... }` waits until one of its arms can proceed and runs that arm; when several can, one is chosen at random. An arm is `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`, or at most one `after_millis(clock, ms) => { ... }`, which runs if no other arm can proceed within `ms` milliseconds (`Clock` or `Io`; `ms >= 0` is an obligation). Names bound by an arm exist only in that arm. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`). A `select` without a time limit takes part in deadlock detection.
+
+```kei
+fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
+    var open = true
+    while open
+        decreases *
+    {
+        select {
+            let x = a.recv() => {
+                match x {
+                    Some(v) => { let ok = out.send(v) }
+                    None => { open = false }
+                }
+            }
+            let y = b.recv() => {
+                match y {
+                    Some(v) => { let ok = out.send(v) }
+                    None => { open = false }
+                }
+            }
+        }
+    }
+    return 0
 }
 ```
 
