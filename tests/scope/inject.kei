@@ -1,0 +1,107 @@
+// Roadmap C1: failures injected into tasks. A task that returns Err cancels
+// the tasks of its scope that have not started; every scope still ends, and
+// every task that ran returns what the call returns when run in order.
+
+fn spin(x: Int, n: Int) -> Int
+    requires 0 <= x && x < 1000003 && 0 <= n && n <= 100000
+    ensures 0 <= result && result < 1000003
+    decreases n
+{
+    if n == 0 {
+        return x
+    }
+    return spin((x * 31 + 7) % 1000003, n - 1)
+}
+
+// Err for about one task in five, depending on the seed.
+fn work(seed: Int, k: Int) -> Result<Int, Int>
+    requires 0 <= seed && seed <= 100000 && 0 <= k && k <= 100
+{
+    if (seed * 7 + k * 13) % 5 == 0 {
+        return Err(k)
+    }
+    return Ok(spin((seed + k) % 1000003, 2000))
+}
+
+struct Tally { ran: Int, cancelled: Int, errors: Int, wrong: Int }
+
+fn add(t: Tally, r: Option<Result<Int, Int>>, want: Result<Int, Int>) -> Tally
+    requires 0 <= t.ran && t.ran <= 1000000 && 0 <= t.cancelled && t.cancelled <= 1000000
+    requires 0 <= t.errors && t.errors <= 1000000 && 0 <= t.wrong && t.wrong <= 1000000
+    ensures 0 <= result.ran && result.ran <= t.ran + 1 && 0 <= result.cancelled && result.cancelled <= t.cancelled + 1
+    ensures 0 <= result.errors && result.errors <= t.errors + 1 && 0 <= result.wrong && result.wrong <= t.wrong + 1
+{
+    var o = t
+    match r {
+        None => {
+            o.cancelled = t.cancelled + 1
+        }
+        Some(got) => {
+            o.ran = t.ran + 1
+            match got {
+                Ok(v) => {
+                    match want {
+                        Ok(w) => {
+                            if v != w {
+                                o.wrong = t.wrong + 1
+                            }
+                        }
+                        Err(e) => {
+                            o.wrong = t.wrong + 1
+                        }
+                    }
+                }
+                Err(e) => {
+                    o.errors = t.errors + 1
+                    match want {
+                        Ok(w) => {
+                            o.wrong = t.wrong + 1
+                        }
+                        Err(e2) => {
+                            if e != e2 {
+                                o.wrong = t.wrong + 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return o
+}
+
+fn round(t: Tally, seed: Int) -> Tally
+    requires 0 <= seed && seed <= 100000
+    requires 0 <= t.ran && t.ran <= 100000 && 0 <= t.cancelled && t.cancelled <= 100000
+    requires 0 <= t.errors && t.errors <= 100000 && 0 <= t.wrong && t.wrong <= 100000
+    ensures 0 <= result.ran && result.ran <= t.ran + 4 && 0 <= result.cancelled && result.cancelled <= t.cancelled + 4
+    ensures 0 <= result.errors && result.errors <= t.errors + 4 && 0 <= result.wrong && result.wrong <= t.wrong + 4
+{
+    scope s {
+        let a = s.spawn(work, seed, 0)
+        let b = s.spawn(work, seed, 1)
+        let c = s.spawn(work, seed, 2)
+        let d = s.spawn(work, seed, 3)
+        var o = add(t, a.await, work(seed, 0))
+        o = add(o, b.await, work(seed, 1))
+        o = add(o, c.await, work(seed, 2))
+        o = add(o, d.await, work(seed, 3))
+        return o
+    }
+}
+
+fn main(io: Io) {
+    var t = Tally { ran: 0, cancelled: 0, errors: 0, wrong: 0 }
+    var seed = 0
+    while seed < 5000
+        invariant 0 <= seed && seed <= 5000
+        invariant 0 <= t.ran && t.ran <= seed * 4 && 0 <= t.cancelled && t.cancelled <= seed * 4
+        invariant 0 <= t.errors && t.errors <= seed * 4 && 0 <= t.wrong && t.wrong <= seed * 4
+        decreases 5000 - seed
+    {
+        t = round(t, seed)
+        seed = seed + 1
+    }
+    println(io, "tasks " + to_str(t.ran + t.cancelled) + " errors " + to_str(t.errors) + " wrong " + to_str(t.wrong))
+    println(io, "cancelled " + to_str(t.cancelled))
+}

@@ -106,6 +106,8 @@ pub fn map_expr(e: &Expr, f: &dyn Fn(Kind, &str) -> String) -> Expr {
         ExprKind::Is(x, v) => ExprKind::Is(b(x), f(Kind::Variant, v)),
         ExprKind::Inout(n) => ExprKind::Inout(f(Kind::Var, n)),
         ExprKind::Match(s, arms) => ExprKind::Match(b(s), arms.iter().map(|(p, x)| (map_pat(p, f), map_expr(x, f))).collect()),
+        ExprKind::Spawn(sc, call) => ExprKind::Spawn(f(Kind::Var, sc), b(call)),
+        ExprKind::Await(t, opt) => ExprKind::Await(f(Kind::Var, t), opt.as_ref().map(|o| f(Kind::Type, o))),
         other => other.clone(),
     };
     Expr { kind, span: e.span }

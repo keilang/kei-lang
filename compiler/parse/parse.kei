@@ -1673,14 +1673,23 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
         let k = assign_path(&p, e, v, t.line, t.col)
         return k
     }
-    let en = node(p, e)
-    if en.kind == "cancel" && len(en.kids) == 1 {
-        // `s.cancel()`: a statement of its own
-        let recv = kid(en, 0)
-        let k = stmt_node(&p, "cancel", "", "", t.line, t.col, [recv])
+    let k = expr_stmt(&p, e, t.line, t.col)
+    return k
+}
+
+// An expression used as a statement. `s.cancel()` is a statement of its own.
+fn expr_stmt(inout p: P, e: Int, line: Int, col: Int) -> Int
+    requires tree(p) && ref(p, e)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    if 0 <= e && p.nodes[e].kind == "cancel" && len(p.nodes[e].kids) == 1 {
+        let recv = p.nodes[e].kids[0]
+        let k = stmt_node(&p, "cancel", "", "", line, col, [recv])
         return k
     }
-    let k = stmt_node(&p, "expr", "", "", t.line, t.col, [e])
+    let k = stmt_node(&p, "expr", "", "", line, col, [e])
     return k
 }
 

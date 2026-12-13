@@ -1,0 +1,7 @@
+fn greet(c: Console, x: Int) -> Int { return x }
+fn f(c: Console, x: Int) -> Int {
+    scope s {
+        let t = s.spawn(greet, c, x)
+        return t.await
+    }
+}

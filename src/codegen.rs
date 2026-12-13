@@ -1680,7 +1680,8 @@ impl<'a> Cg<'a> {
                         // Some(result) if the task ran, None if its scope cancelled it first
                         let some = self.enums.get(o.as_str()).map(|en| en.variants[0].name.clone()).unwrap_or_default();
                         let shared = self.share(format!("v_{t}.r"), &rt);
-                        let c = format!("(kei_task_wait(&v_{t}.t) ? ((k_{o}){{ .tag = 0, .{some}__0 = {shared} }}) : ((k_{o}){{ .tag = 1 }}))");
+                        let c =
+                            format!("(kei_task_wait(&v_{t}.t) ? ((k_{o}){{ .tag = 0, .{some}__0 = {shared} }}) : ((k_{o}){{ .tag = 1 }}))");
                         (c, TypeRef::Named(o.clone()))
                     }
                 }
@@ -2404,7 +2405,9 @@ impl<'a> Cg<'a> {
             stack: &mut Vec<&'a str>,
         ) {
             match &e.kind {
-                ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => walk_expr(x, fns, seen, stack),
+                ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => {
+                    walk_expr(x, fns, seen, stack)
+                }
                 ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                     walk_expr(a, fns, seen, stack);
                     walk_expr(b, fns, seen, stack);

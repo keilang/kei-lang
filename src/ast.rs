@@ -92,19 +92,50 @@ pub struct Expr {
 
 #[derive(Debug, Clone)]
 pub enum StmtKind {
-    Let { name: String, mutable: bool, ty: Option<TypeRef>, init: Expr },
-    Assign { name: String, value: Expr },
-    AssignIndex { name: String, index: Expr, value: Expr },
-    AssignField { name: String, field: String, value: Expr },
-    If { cond: Expr, then_b: Vec<Stmt>, else_b: Vec<Stmt> },
-    While { cond: Expr, invariants: Vec<Expr>, decreases: Option<Expr>, body: Vec<Stmt> },
-    Match { scrut: Expr, arms: Vec<(Pattern, Vec<Stmt>)> },
+    Let {
+        name: String,
+        mutable: bool,
+        ty: Option<TypeRef>,
+        init: Expr,
+    },
+    Assign {
+        name: String,
+        value: Expr,
+    },
+    AssignIndex {
+        name: String,
+        index: Expr,
+        value: Expr,
+    },
+    AssignField {
+        name: String,
+        field: String,
+        value: Expr,
+    },
+    If {
+        cond: Expr,
+        then_b: Vec<Stmt>,
+        else_b: Vec<Stmt>,
+    },
+    While {
+        cond: Expr,
+        invariants: Vec<Expr>,
+        decreases: Option<Expr>,
+        body: Vec<Stmt>,
+    },
+    Match {
+        scrut: Expr,
+        arms: Vec<(Pattern, Vec<Stmt>)>,
+    },
     Return(Option<Expr>),
     Assert(Expr),
     Expr(Expr),
     /// `scope s { ... }` (roadmap C1): every task spawned on `s` has
     /// finished when the block ends.
-    Scope { name: String, body: Vec<Stmt> },
+    Scope {
+        name: String,
+        body: Vec<Stmt>,
+    },
     /// `s.cancel()`: tasks of `s` that have not started never run.
     Cancel(String),
 }

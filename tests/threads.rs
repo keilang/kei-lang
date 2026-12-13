@@ -66,9 +66,41 @@ fn task_pool_runs_cancels_and_nests_without_races() {
     assert_eq!(out, "196418\n");
     // with allocation tracking every buffer a task made is freed
     let exe = dir.join("pool_track");
-    let ok = Command::new(cc()).args(["-O2", "-w", "-DKEI_TRACK_ALLOC", "-o"]).arg(&exe).arg(dir.join("pool.c")).arg("-lpthread").status().unwrap();
+    let ok = Command::new(cc())
+        .args(["-O2", "-w", "-DKEI_TRACK_ALLOC", "-o"])
+        .arg(&exe)
+        .arg(dir.join("pool.c"))
+        .arg("-lpthread")
+        .status()
+        .unwrap();
     assert!(ok.success());
     let out = Command::new(&exe).output().unwrap();
     assert!(String::from_utf8_lossy(&out.stderr).contains("kei-alloc: live=0"), "{}", String::from_utf8_lossy(&out.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A program with tasks, emitted by the compiler and built with
+/// ThreadSanitizer where the C compiler has it.
+#[cfg(unix)]
+#[test]
+fn emitted_task_programs_have_no_races() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = std::env::temp_dir().join(format!("kei-threads-emit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["ok", "inject"] {
+        let exe = dir.join(name);
+        let out = Command::new(env!("CARGO_BIN_EXE_kei"))
+            .args(["build", &format!("tests/scope/{name}.kei"), "--emit-c", "-o"])
+            .arg(&exe)
+            .current_dir(root)
+            .output()
+            .expect("run kei");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let c = dir.join(format!("{name}.c"));
+        let src = std::fs::read_to_string(&c).unwrap();
+        assert!(src.starts_with("#define KEI_THREADS 1\n"), "{name}: not built for threads");
+        let out = build_and_run(&dir, &format!("{name}.c"), &[]);
+        assert!(out.contains('\n'), "{name}: {out}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,0 +1,6 @@
+fn g(n: Int) -> Int { return n }
+fn f(x: Int) -> Int {
+    scope s {
+        return g(s)
+    }
+}
