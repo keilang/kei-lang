@@ -31,7 +31,10 @@ struct Server {
 
 impl Server {
     fn start(bin: &std::path::Path, arg: &str, port: u16) -> Server {
-        let child = Command::new(bin).arg(arg).spawn().expect("start server");
+        Server::start_args(bin, &[arg], port)
+    }
+    fn start_args(bin: &std::path::Path, args: &[&str], port: u16) -> Server {
+        let child = Command::new(bin).args(args).spawn().expect("start server");
         let t = Instant::now();
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
             assert!(t.elapsed() < Duration::from_secs(10), "server did not start");
@@ -514,12 +517,13 @@ fn tls_server_against_go() {
         let r = std::io::BufReader::new(srv.stdout.take().unwrap());
         (srv, r, line)
     };
-    let go = |args: &[&str]| {
-        let mut a = vec!["18204", d.as_str()];
+    let go_at = |port: &str, args: &[&str]| {
+        let mut a = vec![port, d.as_str()];
         a.extend_from_slice(args);
         let o = Command::new(&go_bin).args(&a).output().unwrap();
         (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
     };
+    let go = |args: &[&str]| go_at("18204", args);
     let root_hex = pem_der_hex(&dir.join("root.pem"), 1);
     for (cert, key) in [("ed.pem", "ed.key"), ("rsa.pem", "rsa.key"), ("rsa.pem", "rsa1.key")] {
         let (mut srv, mut r, line) = start(cert, key, "4");
@@ -537,6 +541,21 @@ fn tls_server_against_go() {
         let mut rest = String::new();
         std::io::Read::read_to_string(&mut r, &mut rest).unwrap();
         assert_eq!(rest, "refused: the client does not support X25519\n");
+    }
+    // std/http serving HTTPS: three requests over one keep-alive connection
+    let https = build_pkg("tests/http/server", "kei-https-server");
+    for (cert, key) in [("ed.pem", "ed.key"), ("rsa.pem", "rsa.key")] {
+        let srv = Server::start_args(&https, &["4", &path(cert), &path(key)], 18205);
+        let (code, out, err) = go_at("18205", &["localhost", "/users/1,/users/2,/q?name=kei", "http"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "200 user 1\n200 user 2\n200 name=kei\nconnections 1\n", "{cert}: {err}");
+        // a client that speaks plain HTTP to the HTTPS port is closed without an answer
+        let mut c = srv.conn();
+        c.write_all(b"GET / HTTP/1.1\r\nHost: t\r\n\r\n").unwrap();
+        let mut b = Vec::new();
+        let _ = c.read_to_end(&mut b);
+        assert!(!String::from_utf8_lossy(&b).contains("HTTP/1.1"), "{b:?}");
+        assert_eq!(srv.stop(), 0);
     }
     for (cert, key, why) in [
         ("rsa2048.pem", "rsa2048.key", "below 3072 bits"),

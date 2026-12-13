@@ -1281,6 +1281,26 @@ pub fn server(id: Identity, secret: Str, random: Str, salt: Str) -> Session
     return Session { phase: WaitClientHello, secret: secret, pin: zeros(32), pinned: false, roots: none, host: "", now: 0, key: x509.OtherKey, transcript: "", c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: true, chain: id.chain, skey: id.key, random: random, salt: salt, sni: "", early: 0, hrr: false }
 }
 
+// A new server connection with fresh secrets from the operating system, or
+// `None` if there is no randomness.
+pub fn server_for(io: Io, id: Identity) -> Option<Session>
+    ensures match result { Some(c) => session_ok(c), _ => true }
+{
+    let r = core_or(crypto.random(io, 96))
+    if len(r) != 96 {
+        return None
+    }
+    return Some(server(id, substr(r, 0, 32), substr(r, 32, 64), substr(r, 64, 96)))
+}
+
+// The run-time form of `session_ok`, for callers that keep sessions where
+// the invariant cannot be carried (inside an `Option` in a table).
+pub fn is_valid(c: Session) -> Bool
+    ensures result ==> session_ok(c)
+{
+    return len(c.secret) == 32 && len(c.pin) == 32 && len(c.read.key) == 32 && len(c.read.iv) == 12 && len(c.write.key) == 32 && len(c.write.iv) == 12 && 0 <= c.read_seq && c.read_seq <= max_seq() && 0 <= c.write_seq && c.write_seq <= max_seq() && len(c.c_secret) == 32 && len(c.s_secret) == 32
+}
+
 // Fails the handshake and sends `code` as an unprotected alert (only before
 // the server has keys).
 fn refuse(c: Session, why: Str, code: Int) -> Step
@@ -1926,14 +1946,20 @@ pub fn accept(io: Io, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Co
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
     let deadline = net.now_ms(io) + timeout_ms
-    let sk = core_or(crypto.random(io, 32))
-    let rnd = core_or(crypto.random(io, 32))
-    let salt = core_or(crypto.random(io, 32))
-    if len(sk) != 32 || len(rnd) != 32 || len(salt) != 32 {
-        net.close(io, tcp)
-        return Err("no randomness")
+    match server_for(io, id) {
+        Some(sess) => { return handshake_server(io, tcp, sess, deadline) }
+        None => {
+            net.close(io, tcp)
+            return Err("no randomness")
+        }
     }
-    var c = Conn { tcp: tcp, session: server(id, sk, rnd, salt) }
+}
+
+fn handshake_server(io: Io, tcp: net.Conn, sess: Session, deadline: Int) -> Result<Conn, Str>
+    requires session_ok(sess)
+    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+{
+    var c = Conn { tcp: tcp, session: sess }
     while !is_connected(c.session)
         invariant session_ok(c.session)
         decreases *

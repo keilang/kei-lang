@@ -5,9 +5,15 @@
 //   kei build examples/webserver -o webserver && ./webserver 8080 4
 //   curl -i localhost:8080/hello?name=kei
 //   curl -i localhost:8080/static/style.css
+//
+// With a certificate chain and its key, it serves HTTPS (TLS 1.3) instead:
+//
+//   ./webserver 8443 4 fullchain.pem privkey.pem
+//   curl -i https://example.com:8443/hello
 
 import "std/http"
 import "std/os"
+import "std/tls"
 
 // Escapes text for HTML.
 fn escape(s: Str) -> Str {
@@ -92,11 +98,30 @@ fn port_arg(io: Io, i: Int, default: Int) -> Int
     return n
 }
 
+fn read_text(io: Io, path: Str) -> Str {
+    match os.read_file(io, path) {
+        os.Content(s) => { return s }
+        os.ReadError(e) => { return "" }
+    }
+}
+
 fn main(io: Io) {
     var cfg = http.defaults("0.0.0.0", port_arg(io, 0, 8080))
     let w = port_arg(io, 1, 1)
     if 1 <= w && w <= 64 {
         cfg.workers = w
+    }
+    let a = os.args(io)
+    if len(a) >= 4 {
+        // a certificate chain and its private key: serve HTTPS
+        match tls.identity(read_text(io, a[2]), read_text(io, a[3])) {
+            Ok(id) => { cfg = http.with_tls(cfg, id) }
+            Err(why) => {
+                os.eprint(io, why + "\n")
+                os.exit(io, 1)
+                return
+            }
+        }
     }
     var srv = http.serve(io, cfg)
     if http.worker(srv) == 0 && http.running(srv) {
