@@ -96,7 +96,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | S7 | std/encoding 先行分（hex・base64・utf8・percent） | S | — | v0.2 | ✅ |
 | S8 | std/http の実用化（URL・クエリ・安全なパス・静的ファイル） | S | S7, N1 | v0.2 | ✅ |
 | S9 | HTTP クライアント（平文 HTTP/1.1） | S | N1 | v0.2 | ✅ |
-| V5 | モジュラ検証（opaque/reveal・lemma・トリガ） | V | V1 | v0.4 | ⬜ |
+| V5 | モジュラ検証（opaque/reveal・lemma・トリガ） | V | V1 | v0.4 | ✅ |
 | X3 | `kei spec`（LLM 用言語仕様）と skills | X | L2 | v0.4 | ⬜ |
 | C4 | 決定的シミュレーションテスト | C | C2 | v0.5 | ⬜ |
 | V7 | `protocol` と有界モデル検査 | V | L4, C2 | v0.5 | ⬜ |
@@ -255,6 +255,7 @@ graph LR
 **V5 モジュラ検証**
 - 内容: `opaque spec fn` と `reveal`、ゴースト補題 `lemma fn`、量化子のトリガ指定。大きな関数の証明を補題に分けられるようにする。
 - 完了条件: compiler/ の最も遅い 5 関数を補題分割して各 1 秒以内。`KEI_TRACE` の合計が現状より短い。
+- 実装: `opaque spec fn` と `reveal` 文（以後の適用ごとに定義の等式を事実にする、量化子なし）、`lemma fn`（文として呼ぶ、C 生成の前に消す）を加えた。トリガ指定は、選び方を書き手が判断しにくく証明を不安定にするため見送った。着手時に 1 秒を超えていたのは `parse.primary`（1.76 秒）だけで、式の種類ごとに関数を分けて約 0.25 秒にした。`compiler/` の全関数が 1 秒以内（[ADR 0036](adr/0036-opaque-reveal-and-lemmas.md)、`tests/modular.rs`）。
 
 **V6 Lean 4 エクスポート**
 - 内容: `kei export-lean f` が証明義務を Lean 4 の定理として出力。Lean で証明したものを取り込むと `proved(lean)` になる。

@@ -1,0 +1,7 @@
+spec fn small(n: Int) -> Bool {
+    return n < 10
+}
+
+fn main() {
+    reveal small
+}

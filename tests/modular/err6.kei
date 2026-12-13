@@ -1,0 +1,5 @@
+lemma fn say(io: Io) {
+}
+
+fn main() {
+}

@@ -1,0 +1,8 @@
+lemma fn zero(n: Int)
+    ensures n * 0 == 0
+{
+}
+
+fn main() {
+    let x = zero(1)
+}

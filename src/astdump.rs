@@ -141,6 +141,7 @@ fn stmt(s: &Stmt, ind: usize, o: &mut String) {
         StmtKind::Assert(e) => format!("(assert {} {a})", expr(e)),
         StmtKind::Expr(e) => format!("(expr {} {a})", expr(e)),
         StmtKind::Cancel(sc) => format!("(cancel (var {sc} {a}) {a})"),
+        StmtKind::Reveal(n) => format!("(reveal {n} {a})"),
         StmtKind::Scope { name, body } => {
             o.push_str(&format!("{pad}(scope {name} {a}\n"));
             block(body, ind + 1, o);
@@ -269,8 +270,10 @@ fn fn_decl(f: &FnDecl, o: &mut String) {
     let kind = match f.kind {
         FnKind::Function => "function",
         FnKind::Property => "property",
+        FnKind::Spec if f.opaque => "opaque",
         FnKind::Spec => "spec",
         FnKind::Extern => "extern",
+        FnKind::Lemma => "lemma",
     };
     let ps = list(
         "params",

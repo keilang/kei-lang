@@ -154,6 +154,9 @@ pub enum StmtKind {
     },
     Return(Option<Expr>),
     Assert(Expr),
+    /// `reveal f` (roadmap V5): from here on, the prover may unfold the
+    /// opaque spec fn `f`.
+    Reveal(String),
     Expr(Expr),
     /// `scope s { ... }` (roadmap C1): every task spawned on `s` has
     /// finished when the block ends.
@@ -189,6 +192,9 @@ pub enum FnKind {
     /// Implemented by the runtime (standard library only). Its contract is
     /// trusted and appears in the certificate's trusted base.
     Extern,
+    /// A proof (roadmap V5): verified like a function, called as a statement
+    /// for its `ensures`, and erased from the program.
+    Lemma,
 }
 
 #[derive(Debug, Clone)]
@@ -204,6 +210,9 @@ pub struct FnDecl {
     pub decreases: Option<Expr>,
     pub body: Vec<Stmt>,
     pub span: Span,
+    /// `opaque spec fn` (roadmap V5): the prover sees the definition only
+    /// after `reveal`.
+    pub opaque: bool,
 }
 
 impl FnDecl {
@@ -466,7 +475,7 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
                 StmtKind::Return(Some(e)) | StmtKind::Assert(e) | StmtKind::Expr(e) => visit_expr(e, name_to_idx, out),
                 StmtKind::Return(None) => {}
                 StmtKind::Scope { body, .. } => visit_stmts(body, name_to_idx, out),
-                StmtKind::Cancel(_) => {}
+                StmtKind::Cancel(_) | StmtKind::Reveal(_) => {}
             }
         }
     }

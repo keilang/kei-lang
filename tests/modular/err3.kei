@@ -1,0 +1,6 @@
+opaque spec fn down(n: Int) -> Int {
+    return if n <= 0 { 0 } else { down(n - 1) }
+}
+
+fn main() {
+}

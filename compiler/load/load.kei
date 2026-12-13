@@ -620,7 +620,7 @@ fn name_kind(kind: Str, text: Str) -> Str {
     if kind == "var" || kind == "inout" {
         return "var"
     }
-    if kind == "call" {
+    if kind == "call" || kind == "reveal" {
         return "callee"
     }
     return ""
