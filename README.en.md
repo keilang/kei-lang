@@ -264,6 +264,7 @@ fn main(io: Io) {
 - **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are parsed with the same proved parser as the server, enforcing size limits and an overall timeout; calls return a `Result`, with `Err(reason)` on failure (plain `http://` only; blocks the calling process).
 - **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
 - **Maps and sets**: `Map<V>` and `Set` in `std/strmap` (string keys) and `std/intmap` (integer keys). They keep insertion order, and `get` returns an `Option<V>`. The internal invariants (distinct keys, correct probing) and the contracts of `put`, `get` and `remove` are proved. On the word-frequency benchmark they run faster than Go's `map`.
+- **JSON**: `std/json` `parse` rejects invalid UTF-8, duplicate keys and excessive nesting with the offending offset, and `encode` output always parses back to the same value. Numbers keep their text, so nothing is rounded.
 - **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders and validators reject non-canonical input and report the offset of the first invalid byte.
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
@@ -340,7 +341,7 @@ src/
   codegen.rs                    C generation and the PBT harness
   diag.rs                       diagnostics and error codes
   main.rs                       CLI
-std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/encoding and std/http are proved; std/os and std/net include trusted externs)
+std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/json, std/encoding and std/http are proved; std/os and std/net include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
 ```
 

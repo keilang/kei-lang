@@ -1,0 +1,129 @@
+// Properties and vectors for std/json, checked by `kei test`.
+import "std/encoding"
+import "std/json"
+
+fn accepts(s: Str) -> Bool {
+    let r = json.parse(s)
+    return r is Ok
+}
+
+// The offset at which s is rejected, or -1.
+fn rejected_at(s: Str) -> Int {
+    let r = json.parse(s)
+    match r {
+        Ok(_) => {
+            return -1
+        }
+        Err(e) => {
+            return e.at
+        }
+    }
+}
+
+// Encoding v and parsing the text gives v back.
+fn round_trips(v: json.Json) -> Bool {
+    let t = json.encode(v)
+    match t {
+        Ok(text) => {
+            let w = json.parse(text)
+            match w {
+                Ok(x) => {
+                    return json.equal(v, x)
+                }
+                Err(_) => {
+                    return false
+                }
+            }
+        }
+        Err(_) => {
+            return false
+        }
+    }
+}
+
+// Any input is accepted or rejected at an offset inside it.
+property parse_is_total(s: Str)
+    requires len(s) <= 300
+{
+    let r = json.parse(s)
+    match r {
+        Ok(v) => {
+            assert round_trips(v)
+        }
+        Err(e) => {
+            assert 0 <= e.at && e.at <= len(s)
+        }
+    }
+}
+
+// Every UTF-8 string survives encode and parse; other strings are refused.
+property text_round_trip(s: Str)
+    requires len(s) <= 300
+{
+    let t = json.encode(json.Text(s))
+    if encoding.is_utf8(s) {
+        assert round_trips(json.Text(s))
+    } else {
+        assert t is Err
+    }
+}
+
+property int_round_trip(n: Int) {
+    let r = json.parse(to_str(n))
+    match r {
+        Ok(v) => {
+            let k = json.as_int(v)
+            assert match k { Some(m) => m == n, None => false }
+        }
+        Err(_) => {
+            assert false
+        }
+    }
+}
+
+property vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    assert accepts(" {\"a\": [1, -2.5e3, true, null, \"x\\u00e9\\ud83d\\ude00\"]} ")
+    assert accepts("0") && accepts("-0") && accepts("[]") && accepts("{}") && accepts("\"\"")
+    assert rejected_at("") == 0
+    assert rejected_at("01") == 1
+    assert rejected_at("[1,]") == 3
+    assert rejected_at("{\"a\":1,\"a\":2}") == 7
+    assert rejected_at("\"\\ud800\"") == 1
+    assert rejected_at("\"a\tb\"") == 2
+    assert rejected_at("1 2") == 2
+    assert rejected_at("nul") == 0
+    assert rejected_at("[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[") == 40
+    let v = json.parse("{\"name\":\"kei\",\"tags\":[\"a\",\"b\"],\"n\":3}")
+    match v {
+        Ok(x) => {
+            assert match json.get(x, "name") { Some(t) => match json.as_str(t) { Some(s) => s == "kei", None => false }, None => false }
+            assert json.size(x) == 3
+            assert match json.get(x, "n") { Some(t) => match json.as_int(t) { Some(k) => k == 3, None => false }, None => false }
+            assert json.get(x, "missing") is None
+            assert match json.encode(x) { Ok(t) => t == "{\"name\":\"kei\",\"tags\":[\"a\",\"b\"],\"n\":3}", Err(_) => false }
+        }
+        Err(_) => {
+            assert false
+        }
+    }
+    let dup = json.Obj([json.Member { key: "k", value: json.Null }, json.Member { key: "k", value: json.Null }])
+    assert json.encode(dup) is Err
+    assert json.encode(json.Num("1.")) is Err
+    assert json.number("1e5") is Some && json.number("+1") is None
+    assert match json.encode(json.Text("a\"\\\n" + from_byte(1))) { Ok(t) => t == "\"a\\\"\\\\\\n\\u0001\"", Err(_) => false }
+}
+
+// Every value that encodes parses back to itself.
+property encode_round_trip(v: json.Json) {
+    let t = json.encode(v)
+    match t {
+        Ok(_) => {
+            assert round_trips(v)
+        }
+        Err(e) => {
+            assert e.at == 0
+        }
+    }
+}

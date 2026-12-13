@@ -286,6 +286,7 @@ while cond
 | `std/fmt` | `pad_left`、`pad_right`、`zero_pad`、`columns`。書式文字列は持たない（書式と引数の食い違いを型で防げないため） |
 | `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`contains`、`remove`、`size`、`key_at`、`value_at`）と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。各操作が不変条件 `ok(m)`（Set は `set_ok(s)`）を前提として保つため、Map を変更するループの不変条件には `strmap.ok(m)` を書く（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
 | `std/intmap` | `Int` キー版（API は `std/strmap` と同じ） |
+| `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, JsonError>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, JsonError>`、出力は必ず同じ値に解析し直せる）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`。[ADR 0016](adr/0016-json-values-and-strict-parsing.md) |
 | `std/encoding` | `hex_encode`/`hex_decode`、`base64_encode`/`base64_decode`（`=` パディング必須）、`base64url_encode`/`base64url_decode`（パディングなし、`=` は拒否）、`utf8_error`/`is_utf8`（UTF-8 検証）、`percent_encode`/`percent_decode`。復号関数は `Result<Str, DecodeError>`（成功時は `Ok(バイト列)`、失敗時は最初の不正バイト位置を `at` フィールドに持つ `Err(DecodeError)`）を返し、非正規形は拒否 |
 | `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`env`（環境変数）。すべて `Io` が必要 |
 

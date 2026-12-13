@@ -19,6 +19,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0013](0013-structural-equality-in-contracts.md) | 仕様の中の `==` はすべての型で構造的等価とし、フロントエンドが比較関数を生成する | 採用 |
 | [0014](0014-hash-maps-strmap-intmap.md) | Map と Set は、キーの型ごとのパッケージとして Kei で実装し、索引の不変条件まで証明する | 採用 |
 | [0015](0015-if-expressions-and-typed-empty-arrays.md) | 式としての `if` と `Bool` の `match` を入れ、`[]` は使う場所の型から決める | 採用 |
+| [0016](0016-json-values-and-strict-parsing.md) | JSON は木の値として表し、数値はテキストのまま保持し、厳格に受理する | 採用 |
 
 ## 書き方
 
