@@ -114,6 +114,7 @@ kei fmt                            # ソースを唯一のスタイルに整形�
 kei review --markdown              # main との差分のうち、人が読むべき変更だけを抜き出す
 kei fix                            # 診断に付いた修正案を適用する（--dry-run で一覧のみ）
 kei explain K0301                  # エラーコードの説明
+kei spec                           # AI 向けの言語仕様（英語）と証明パターン集
 ```
 
 | コマンド | 内容 |
@@ -140,6 +141,8 @@ kei explain K0301                  # エラーコードの説明
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトのディレクトリで実行
 ```
+
+`kei spec` は、モデルが一度に読める英語の言語仕様（約 2 万トークン）と、証明が通る書き方のパターン集を出力します。MCP ではリソース `kei://spec` として読めます。仕様のコード片はすべて CI で証明しているので、モデルが例を真似ても通らないコードにはなりません。`kei spec --skill` はエージェント用の skill を出力します（例: `mkdir -p .claude/skills/kei && kei spec --skill > .claude/skills/kei/SKILL.md`）。skill は `kei spec` を読むよう指示するだけなので、コンパイラを更新しても内容がずれません（[ADR 0037](docs/adr/0037-kei-spec-for-models.md)）。
 
 ## エディタ（LSP）
 
@@ -364,6 +367,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **V4** 細分化ケイパビリティ（`Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console`）、`kei cert` の関数ごとのケイパビリティ一覧
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
 - [x] **V5** モジュラ検証（定義を隠す `opaque spec fn` と `reveal`、ゴーストの補題 `lemma fn`）
+- [x] **X3** `kei spec`（AI 向けの言語仕様と証明パターン集、全コード片を証明済み）とエージェント用 skill
 - [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
 - [ ] **M3** 構造化並行の残り（タスク内の I/O）
@@ -398,6 +402,7 @@ src/
   fmt.rs                        kei fmt の対象ファイル探索と報告（整形自体は compiler/fmt）
   pretty.rs  review.rs          契約の Kei 構文での表示、kei review
   mcp.rs                        kei mcp（MCP サーバー）
+  spec.rs                       kei spec（モデル向けの言語仕様、本文は docs/spec/）
   main.rs                       CLI
 std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/json・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）

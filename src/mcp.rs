@@ -28,6 +28,16 @@ const DOCS: &[(&str, &str, &str)] = &[
     ("kei://docs/concept", "Language concept and design principles", include_str!("../docs/02-concept.md")),
 ];
 
+/// `kei spec` as a resource: generated, so it is not in `DOCS`.
+const SPEC: (&str, &str) = ("kei://spec", "The complete language reference for models, with proof patterns (`kei spec`)");
+
+fn resource_text(uri: &str) -> Option<String> {
+    if uri == SPEC.0 {
+        return Some(crate::spec::text());
+    }
+    DOCS.iter().find(|(u, _, _)| *u == uri).map(|(_, _, t)| t.to_string())
+}
+
 pub fn serve() -> i32 {
     let root = match std::env::current_dir().and_then(|d| d.canonicalize()) {
         Ok(d) => d,
@@ -81,7 +91,7 @@ fn handle(root: &Path, msg: &Value) -> Option<Value> {
                 "instructions": "Kei is a language whose contracts (requires/ensures/invariant/decreases) are proved by an SMT solver. \
             Workflow: write contracts first, then the body; run kei_check, then kei_verify. A failed proof returns a counterexample \
             (argument and local values): fix the code or strengthen a loop invariant, never weaken the contract to make a proof pass. \
-            Read kei://docs/agents before writing Kei."
+            Read kei://spec (the language reference with proof patterns) and kei://docs/agents before writing Kei."
             }),
         ),
         "ping" => result(id, json!({})),
@@ -96,12 +106,15 @@ fn handle(root: &Path, msg: &Value) -> Option<Value> {
         }
         "resources/list" => result(
             id,
-            json!({"resources": DOCS.iter().map(|(uri, name, _)| json!({"uri": uri, "name": name, "mimeType": "text/markdown"})).collect::<Vec<_>>()}),
+            json!({"resources": std::iter::once(SPEC)
+                .chain(DOCS.iter().map(|(uri, name, _)| (*uri, *name)))
+                .map(|(uri, name)| json!({"uri": uri, "name": name, "mimeType": "text/markdown"}))
+                .collect::<Vec<_>>()}),
         ),
         "resources/read" => {
             let uri = params["uri"].as_str().unwrap_or("");
-            match DOCS.iter().find(|(u, _, _)| *u == uri) {
-                Some((u, _, text)) => result(id, json!({"contents": [{"uri": u, "mimeType": "text/markdown", "text": text}]})),
+            match resource_text(uri) {
+                Some(text) => result(id, json!({"contents": [{"uri": uri, "mimeType": "text/markdown", "text": text}]})),
                 None => error(id, -32002, &format!("unknown resource `{uri}`")),
             }
         }

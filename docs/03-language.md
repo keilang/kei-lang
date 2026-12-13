@@ -572,6 +572,7 @@ while cond
 | `kei cert --diff OLD NEW` | 2 つの証明書を比較し、保証レベルの低下・関数の削除・逃げ道や信頼する `extern` の追加をエラー（`K0603`）とし、契約や `spec fn` 定義の変更をレビュー対象として列挙 |
 | `kei review [PATH...] [--base REF] [--markdown \| --json]` | `REF`（既定 `origin/main`）とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更など）に分けて示す。未コミットの変更も対象（[ADR 0011](adr/0011-kei-review-what-humans-read.md)） |
 | `kei explain K0301` | エラーコードの説明 |
+| `kei spec [--skill] [--json]` | AI 向けの英語の言語仕様と証明パターン集（`docs/spec/`）を出力。`--skill` はエージェント用の skill を出力する（[ADR 0037](adr/0037-kei-spec-for-models.md)） |
 | `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_cert` / `kei_build` / `kei_fmt` / `kei_fix` / `kei_review` / `kei_explain` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
 
 `path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（`check` / `verify` / `test` / `cert`）。

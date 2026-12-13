@@ -1,0 +1,37 @@
+// Pattern: hiding a large definition. A quantified `spec fn` is unfolded at
+// every use, which slows down functions that only pass the property along.
+// Declare it `opaque spec fn`: it is a plain name until `reveal`, and only
+// the function that needs the definition reveals it.
+
+opaque spec fn sorted(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+}
+
+struct Index { keys: [Int], size: Int }
+
+spec fn good(ix: Index) -> Bool {
+    return sorted(ix.keys) && ix.size == len(ix.keys)
+}
+
+// passes `sorted` along without looking inside: no reveal needed
+fn with_size(keys: [Int]) -> Index
+    requires sorted(keys)
+    ensures good(result)
+{
+    return Index { keys: keys, size: len(keys) }
+}
+
+// needs the definition to compare the first and last keys
+fn smallest_first(ix: Index) -> Bool
+    requires good(ix) && ix.size > 0
+    ensures result
+{
+    reveal sorted
+    return ix.keys[0] <= ix.keys[ix.size - 1]
+}
+
+fn main(io: Io) {
+    reveal sorted
+    let ix = with_size([1, 3, 3, 7])
+    println(io, smallest_first(ix))
+}

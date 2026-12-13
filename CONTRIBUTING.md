@@ -26,6 +26,7 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
 - 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを追加してください。
   - 新しい診断を追加したら、`src/diag.rs` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
   - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。
+  - 言語の機能を足したり変えたりしたら、日本語のリファレンス（`docs/03-language.md`）とモデル向けの英語の仕様（`docs/spec/kei.md`、`kei spec` が出力）の両方を更新します。`tests/spec.rs` は、仕様のコード片がすべて証明されることと、キーワード・診断コード・std パッケージがすべて仕様に出てくることを確かめます。
 - 標準ライブラリ（`std/`）のうち Kei で実装された関数（`std/math`・`std/arrays`）は契約付きで、`kei verify` と `kei test` が通る状態に保ちます（`std/os` はランタイム実装の `extern fn` であり、信頼基盤 `trusted_externs` に含まれます）。
 
 ## コンパイラの二重実装について
@@ -41,6 +42,7 @@ src/
   lexer.rs  parser.rs  ast.rs   Rust 版フロントエンド（stage0、凍結）
   loader.rs                     パッケージの読み込み、import の解決、名前の修飾
   modsys.rs                     kei.mod / kei.sum、git 取得、MVS、標準ライブラリ
+  spec.rs                       kei spec（docs/spec/ のモデル向け仕様と証明パターンを埋め込む）
   names.rs                      名前の付け替え（修飾名、C 識別子）
   typeck.rs                     型検査とケイパビリティ規則（stage0、凍結）
   verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成

@@ -1,0 +1,701 @@
+# The Kei language
+
+Kei is a programming language whose compiler proves programs correct. You write a contract for each function (`requires`: what callers guarantee; `ensures`: what the function promises). The compiler sends the proof obligations to the Z3 SMT solver, generates property-based tests from the same contracts, and builds a static binary through C only when every function is proved. This document is the complete language reference, written to be read in one pass by a model before it writes Kei. `kei spec` prints it, followed by worked proof patterns. Every code block tagged `kei` is a complete file that `kei verify` proves.
+
+## How to work
+
+1. Write the signature and the contract first, then the body.
+2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count.
+3. `kei verify PATH --strict --json`: proofs. A failed obligation (`K0301`) carries a counterexample, and `kei verify` runs it. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), or `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function).
+4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak.
+5. `kei test PATH --strict`: property-based tests of the compiled program, generated from the contracts.
+6. `kei build PATH --strict`: a binary without runtime checks, refused unless every function is proved.
+7. `kei fmt PATH`: the one standard layout (CI runs `kei fmt --check .`).
+8. Before handing work back: `kei cert PATH > new.json`, `kei cert --diff old.json new.json` against a certificate saved before editing, and `kei review --markdown` for the pull request.
+
+Rules: never weaken a contract to make a proof pass (say the contract is wrong and stop); never use the escape hatches (`--no-verify`, `--allow-tested`, a raised `--timeout`, `extern fn`); always pass `--strict` (or set `KEI_STRICT=1`). When a proof is stuck, simplify the code: small functions with straight-line bodies prove faster and more reliably than large ones.
+
+## Lexical structure
+
+- Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line; there are no block comments.
+- Names are ASCII letters, digits and `_`, starting with a letter or `_`. Shadowing is not allowed: a name is declared once in a function, and a local cannot reuse a parameter's name.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
+- Integer literals are decimal (`42`, `1_000_000`); there are no hex, octal or binary literals. A literal outside the 64-bit range is `K0102`.
+- `F64` literals have digits on both sides of the point and an optional exponent: `2.0`, `0.5`, `1.0e-9`, `6.02e23`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
+- String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
+- Statements end at the end of the line; there are no semicolons.
+
+## Programs, packages and modules
+
+- All `.kei` files of one directory form a package. A single file passed on the command line is a package on its own.
+- A file starts with its `import` lines, then declarations. Only declarations marked `pub` are visible to other packages, and they are named `alias.name` there (also for struct literals, `geom.Point { x: 1, y: 2 }`, enum variants, `shapes.Circle(3)`, and patterns, `x509.RsaKey(n, e)`).
+- The alias defaults to the last element of the import path. An unused import is `K0223`, an import cycle `K0221`.
+- A program's main package has `fn main()` or `fn main(io: Io)` without contracts (`K0211`).
+- A module is a directory tree with a `kei.mod` at its root. Its module path is both its name and where `kei get` fetches it with git. Versions are exact (`require github.com/alice/vec v1.4.2`), resolved by minimal version selection, and checked against `kei.sum` (SHA-256). `kei build`, `kei verify` and the other commands never use the network; `kei get`, `kei mod tidy` and `kei mod download` do.
+
+```kei
+import "std/math"
+import arr "std/arrays"
+
+pub fn first_or_zero(xs: [Int]) -> Int {
+    if arr.contains(xs, 0) || len(xs) == 0 {
+        return 0
+    }
+    return math.max(xs[0], 0)
+}
+```
+
+```text
+module example.com/app
+
+kei 0.1
+
+require (
+	github.com/alice/vec v1.4.2
+)
+
+replace github.com/alice/vec => ../vec
+```
+
+## Types
+
+| Type | Meaning |
+|---|---|
+| `Int` | 64-bit signed integer. Overflow of `+ - *` and unary `-` in code is a proof obligation; specifications use unbounded mathematical integers. |
+| `Bool` | `true`, `false` |
+| `Str` | Immutable byte string. `len(s)` is its length in bytes, `s[i]` the byte at `i` as an `Int`. |
+| `F64` | Finite IEEE 754 binary64 value (no `NaN`, no infinities). |
+| `[T]` | Array with value semantics (reference counted, copied on write). Element types: `Int`, `Bool`, `Str`, `F64`, structs, enums and refinements of them. `[[T]]` is not supported directly; wrap the inner array in a struct. |
+| `struct S { f: T, ... }` | Struct, a value type. |
+| `enum E { A(T, ...), B }` | Enum (algebraic data type). |
+| `type T = B where P` | Refinement type: a base type (`Int`, `Bool`, `Str`, `F64`, `U64` or another refinement) restricted by a predicate over `self`. Storing a value into it is a proof obligation. |
+| `Byte`, `U16`, `U32`, `I32` | Fixed-width integers: refinements of `Int` from the prelude. |
+| `U64` | 64-bit unsigned integer stored as a bit pattern; a separate base type, never an `Int`. |
+| `Option<T>`, `Result<T, E>` | From `std/core`, available without import: `Some(x)`, `None`, `Ok(x)`, `Err(e)`. |
+| `fn(A, B) -> R` | Function type, only for parameters. |
+| `Io`, `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console` | Capabilities, only as parameters. |
+| `Chan<T>`, `Send<T>`, `Recv<T>` | Channel and its ends, inside a `scope`. |
+
+There are no implicit conversions: `Int`, `F64` and `U64` never mix (`K0202`), and the error hint names the conversion function.
+
+```kei
+type Port = Int where 1 <= self && self <= 65535
+type Name = Str where 0 < len(self) && len(self) <= 64
+
+type Amount = Int where 0 < self && self <= 1000000000000
+
+struct Account { id: Int, owner: Name, balance: Int }
+enum Tx { Deposit(Amount), Withdraw(Amount), Freeze }
+
+fn port_of(n: Int) -> Port
+    requires 1024 <= n && n <= 49151
+{
+    return n
+}
+
+fn amount(t: Tx) -> Int {
+    return match t {
+        Deposit(x) => x,
+        Withdraw(x) => -x,
+        Freeze => 0,
+    }
+}
+```
+
+### Structs and enums
+
+- A struct literal names every field: `Account { id: 1, owner: "kuni", balance: 0 }`. Fields are read and assigned with `a.balance`.
+- A variant without fields is written by its name (`Freeze`); a variant with fields is called like a function (`Deposit(5)`).
+- `match` must cover every variant exactly once, or end with `_` (`K0214`). Patterns are a variant name with names for its fields (`Deposit(x)`), `_`, or `true`/`false` for a `Bool`; patterns do not nest, so match again on an inner value.
+- `e is Freeze` tests the variant without taking it apart.
+
+### Recursive types
+
+Recursion must go through an enum variant. A type with no finite value (`struct Dir { kids: [Dir] }`, `enum Loop { More(Loop) }`) is `K0212`; an empty array does not end the recursion, so end it with `Option` or a variant that does not recurse. Values stay value types.
+
+```kei
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+struct Item { v: Int, next: Option<Item> }
+enum List<T> { Nil, Cons(T, List<T>) }
+
+spec fn has(t: Tree, x: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+fn contains(t: Tree, x: Int) -> Bool
+    ensures result == has(t, x)
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || contains(l, x) || contains(r, x),
+    }
+}
+```
+
+A recursive function names the value in `decreases` and recurses only on parts taken out by `match`.
+
+### Generics
+
+`fn`, `struct` and `enum` take type parameters written after the name. Type arguments are never written in expressions: they are inferred from the arguments and from the expected type (the annotation of a `let`, a parameter, a return value, a field or an assignment target), otherwise `K0219`. A value of a type parameter can be passed, stored and taken out of a `match`; `==` and arithmetic on it are not available in code. The compiler copies each generic declaration for every type argument it is used with and proves each copy; a generic function that is never used is not verified.
+
+```kei
+struct Pair<A, B> { a: A, b: B }
+
+fn first_or<T>(xs: [T], d: T) -> T {
+    if len(xs) > 0 {
+        return xs[0]
+    }
+    return d
+}
+
+fn main(io: Io) {
+    let p = Pair { a: 1, b: "x" }
+    let e: Option<Str> = None
+    println(io, first_or([3, 4], p.a))
+    println(io, e is None)
+}
+```
+
+### Strings
+
+`s + t` concatenates, `len(s)` counts bytes, `s[i]` reads a byte (`0 <= i < len(s)` is an obligation), `substr(s, lo, hi)` is the bytes in `[lo, hi)` (`0 <= lo <= hi <= len(s)` is an obligation), `to_str(n)` formats an `Int`, `from_byte(b)` makes a one-byte string (`0 <= b <= 255` is an obligation). `==` compares contents. Text is bytes: UTF-8 handling is in `std/encoding` and `std/strings`.
+
+### Arrays
+
+`[3, 1, 4]` is a literal; `[]` takes its type from where it is used (`var xs: [Int] = []`). `array(n, v)` has `n` copies of `v` (`n >= 0` is an obligation). `xs[i]` and `xs[i] = v` need `0 <= i < len(xs)`. `push(xs, v)` returns the array with `v` appended; `xs = push(xs, v)` appends in place in amortized O(1). Assigning an array copies it (lazily).
+
+### Fixed-width integers
+
+`Byte` (`0 <= self < 256`), `U16`, `U32` and `I32` are refinements of `Int`. Widening is free; narrowing is a proof obligation. `+ - *` on them yield `Int`, so storing the result back into a narrow type is an obligation: values never wrap or truncate silently. Wrapping and bit operations are functions:
+
+| Function | Meaning |
+|---|---|
+| `wrap_byte(x)`, `wrap_u16(x)`, `wrap_u32(x)`, `wrap_i32(x)` | reduce any `Int` into the type's range |
+| `wrapping_add(a, b)`, `wrapping_sub(a, b)`, `wrapping_mul(a, b)` | two values of the same fixed-width type (also `I32`, `U64`), wrapped |
+| `bit_and`, `bit_or`, `bit_xor`, `bit_not` | on `Byte`, `U16`, `U32`, `U64`; both operands of the same type |
+| `shl(x, n)`, `shr(x, n)`, `rotl(x, n)`, `rotr(x, n)` | unsigned types only; `0 <= n < width` is an obligation |
+| `u64_from(n)`, `u64_to_int(x)` | `Int` to `U64` (`0 <= n`) and back (`x < 2^63`) |
+| `u64_of(hi, lo)`, `u64_hi(x)`, `u64_lo(x)` | build or split a `U64` from two `U32` halves |
+| `u64_lt(a, b)`, `u64_le(a, b)` | unsigned comparison (`==` and `!=` also work on `U64`) |
+
+```kei
+fn big0(x: U32) -> U32 {
+    return bit_xor(bit_xor(rotr(x, 2), rotr(x, 13)), rotr(x, 22))
+}
+
+fn add_k(x: U64) -> U64 {
+    return wrapping_add(x, u64_of(1116352408, 3609767458))
+}
+```
+
+### Floating point
+
+`+ - * /` round to nearest, and each result being finite is a proof obligation, so division by zero and overflow are caught. `==` is IEEE equality (`-0.0 == 0.0`) and, because there is no `NaN`, an equivalence relation. There is no `%`. Functions: `f64_from(n)` (nearest `F64`), `f64_to_int(x)` (truncates; the result fitting in `Int` is an obligation), `f64_floor`, `f64_ceil`, `f64_abs`, `f64_sqrt` (`0.0 <= x` is an obligation). `println` prints the shortest digits that read back to the same value. Nonlinear facts are often `unknown` to the solver; test them with `kei test` or split them with `assert`s.
+
+```kei
+type Unit = F64 where 0.0 <= self && self <= 1.0
+
+fn lerp(a: F64, b: F64, t: Unit) -> F64
+    requires -1.0e300 <= a && a <= 1.0e300 && -1.0e300 <= b && b <= 1.0e300
+    ensures t == 0.0 ==> result == a
+{
+    return a + (b - a) * t
+}
+```
+
+### Option, Result and `?`
+
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` is allowed only as the whole value of a `let`, an assignment or a `return`, or on a call statement. `std/core` also has `unwrap_or`, `ok_or`, `ok` and `some_or` (these need `import "std/core"`).
+
+```kei
+fn digit(c: Int) -> Result<Int, Str>
+    requires 0 <= c && c < 256
+    ensures match result { Ok(v) => 0 <= v && v <= 9, Err(m) => true }
+{
+    if '0' <= c && c <= '9' {
+        return Ok(c - '0')
+    }
+    return Err("not a digit: " + from_byte(c))
+}
+
+fn two(s: Str) -> Result<Int, Str>
+    requires len(s) == 2
+{
+    let a = digit(s[0])?
+    let b = digit(s[1])?
+    return Ok(a * 10 + b)
+}
+```
+
+### Capabilities
+
+A function that touches the outside world receives a capability parameter: `Fs` (files), `Net` (sockets), `Clock` (time), `Rand` (OS randomness), `Env` (arguments and environment), `Proc` (exit, external programs, worker processes) or `Console` (standard input, output and error, `println`). `main(io: Io)` receives the root capability `Io`, which can be passed for any of them. A narrow capability cannot be widened or passed for another one, and capabilities cannot be created, stored, returned or captured (`K0209`). A function without capability parameters is pure. Take the narrowest capability: `kei cert` lists each function's capabilities and `kei review` flags functions that gain one.
+
+```kei
+import "std/os"
+
+fn greet(con: Console, name: Str) {
+    os.print(con, "hello, " + name + "\n")
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    if len(args) > 0 {
+        greet(io, args[0])
+    }
+}
+```
+
+## Expressions
+
+- Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (they do not chain: `a < b < c` is an error), `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f` and `?`.
+- `/` and `%` truncate toward zero, as in C; a zero divisor and `MIN / -1` are obligations.
+- `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe.
+- `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and `match` is an expression whose arms are `Pattern => expression,`.
+- In code, `==` and `!=` work on `Int`, `F64`, `U64`, `Bool` and `Str`. In specifications they compare any two values of the same type structurally (fields, elements, variants).
+- `old(p)` (in `ensures`) is the entry value of an `inout` parameter `p`.
+
+## Statements
+
+`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, `if`/`else if`/`else`, `match e { P => { ... } }`, `while`, `return e`, `assert e`, a call statement, `scope`, `reveal`. A function with a return type must `return` on every path (`K0206`). Assigning to a `let` binding is `K0203`.
+
+```kei
+fn count_positive(xs: [Int]) -> Int
+    ensures 0 <= result && result <= len(xs)
+{
+    var n = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant 0 <= n && n <= i
+        decreases len(xs) - i
+    {
+        if xs[i] > 0 {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+```
+
+### Loops
+
+Every `while` has zero or more `invariant` clauses and one `decreases` clause (`K0210`). The prover checks that each invariant holds on entry and is preserved by the body, and that the `decreases` expression is non-negative and strictly smaller after each iteration. After the loop it knows only the negated condition and the invariants about the variables the loop modifies, so the invariant must carry everything the rest of the function needs.
+
+`decreases *` declares a loop that may run forever (such as a server's accept loop). It is allowed only in a function that takes a capability (`K0218`), and `kei cert` records it.
+
+## Functions and contracts
+
+```kei
+fn clamp(x: Int, lo: Int, hi: Int) -> Int
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+    ensures lo <= x && x <= hi ==> result == x
+{
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+```
+
+- `requires` clauses are obligations for every caller; `ensures` clauses are obligations for the body, with `result` naming the return value. Several clauses of a kind are joined by `&&`.
+- Specifications (`requires`, `ensures`, `invariant`, `assert`, `decreases` and `spec fn` bodies) may use `==>`, `forall i in lo..hi: P`, `exists i in lo..hi: P` (half-open ranges), `match`, `if`, `old`, `result` and structural `==`. Arithmetic in specifications is unbounded.
+- Specifications can call `spec fn`s and pure functions whose body is exactly `{ return <expr> }`, whose definition is unfolded. Calling other code functions from a specification is `K0208`.
+- Calls in code are verified modularly: the caller proves the callee's `requires` and then knows only its `ensures` (plus the parameter and result types). Write each `ensures` in terms of the function's own parameters and `result`, so callers can use it.
+- `assert e` is an obligation at that point and a fact after it; use it to give the solver an intermediate step.
+
+### Recursion and termination
+
+A recursive function (also mutually recursive, also `spec fn`) needs `decreases` (`K0215`). The measure is an `Int` that is non-negative and smaller at each recursive call, or a value of a recursive type whose parts are passed at each recursive call.
+
+```kei
+fn digit_sum(n: Int) -> Int
+    requires 0 <= n
+    ensures 0 <= result && result <= n
+    decreases n
+{
+    if n < 10 {
+        return n
+    }
+    return n % 10 + digit_sum(n / 10)
+}
+```
+
+### inout parameters
+
+An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, in a call that is a statement of its own (`f(&x)`, `let r = f(&x)`, `y = f(&x)`), and does not mention `x` in the call's other arguments (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too. Functions with `inout` parameters cannot be called in specifications and are not property-tested.
+
+```kei
+struct Counter { n: Int }
+
+fn bump(inout c: Counter, by: Int)
+    requires 0 <= by && by <= 100 && 0 <= c.n && c.n <= 1000000
+    ensures c.n == old(c).n + by
+{
+    c.n = c.n + by
+}
+
+fn main() {
+    var c = Counter { n: 0 }
+    bump(&c, 3)
+    assert c.n == 3
+}
+```
+
+Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer is not shared. Nested assignments such as `x.items[i] = v` copy the inner array; in a hot loop take the array out (`var a = x.items; x.items = []; a[i] = v; x.items = a`).
+
+### spec fn
+
+A definition for specifications only: a return type, a body `{ return <expr> }`, no contracts (`K0213`). It is not in the compiled binary. A recursive `spec fn` needs `decreases`.
+
+```kei
+spec fn sorted(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
+}
+
+spec fn total(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { total(xs, n - 1) + xs[n - 1] }
+}
+```
+
+### opaque spec fn and reveal
+
+An `opaque spec fn` hides its body from the prover: each use is just a name, so functions that only pass the property along prove faster. A function that needs the definition writes `reveal name` (`reveal pkg.name` for another package) before the point that needs it; from there on, every use in that function gets the defining equation. An opaque function cannot be recursive (`K0215`), and `reveal` takes only opaque functions (`K0202`). When a proof fails because a definition is hidden, the diagnostic's hint names the `reveal` to add.
+
+```kei
+opaque spec fn strict(xs: [Int]) -> Bool {
+    return forall i in 1..len(xs): xs[i - 1] < xs[i]
+}
+
+fn first_is_smallest(xs: [Int]) -> Int
+    requires strict(xs) && len(xs) > 1
+    ensures result < xs[1]
+{
+    reveal strict
+    return xs[0]
+}
+
+fn pass_on(xs: [Int]) -> Int
+    requires strict(xs) && len(xs) > 1
+{
+    return first_is_smallest(xs)
+}
+```
+
+### lemma fn
+
+A lemma is a proof written as a function: it takes data, returns nothing, and takes no capabilities or `inout` parameters (`K0213`). Its body is verified like a function's and may call `spec fn`s. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact from then on; it cannot be called inside an expression (`K0208`). Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation; reports and certificates show the kind `lemma`.
+
+```kei
+spec fn sum_to(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { n + sum_to(n - 1) }
+}
+
+lemma fn sum_formula(n: Int)
+    requires 0 <= n && n <= 1000
+    ensures 2 * sum_to(n) == n * (n + 1)
+    decreases n
+{
+    if n > 0 {
+        sum_formula(n - 1)
+    }
+}
+
+fn triangle(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == sum_to(n)
+{
+    sum_formula(n)
+    return n * (n + 1) / 2
+}
+```
+
+### property
+
+A `property` states a fact with `assert`s over its parameters. It is proved by SMT and also run by `kei test`; without `--strict` an unproved property is accepted as `tested`, with `--strict` it is `K0602`.
+
+```kei
+fn abs(x: Int) -> Int
+    requires x != -9223372036854775808
+    ensures result >= 0
+{
+    return if x < 0 { -x } else { x }
+}
+
+property abs_idempotent(x: Int)
+    requires x != -9223372036854775808
+{
+    assert abs(abs(x)) == abs(x)
+}
+```
+
+### extern fn
+
+`extern fn` declares a function implemented by the runtime. Only the standard library may declare one (`K0216`); its contract is trusted and listed in `kei cert` as `trusted_externs`.
+
+## Function values
+
+A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`) or a lambda `fn(x: A) -> R requires P { return e }` whose parameter and result types are written out and whose body is a single `return`. A lambda copies the outer values it uses and is verified for every value its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. The compiler copies the receiving function for each function passed to it, so there are no function pointers at run time. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
+
+```kei
+import "std/arrays"
+
+fn apply(f: fn(Int) -> Int, x: Int) -> Int
+    requires pre(f, x)
+    ensures result == f(x)
+{
+    return f(x)
+}
+
+fn main(io: Io) {
+    let k = 3
+    let ys = arrays.map([1, 2, 3], fn(x: Int) -> Int requires 0 <= x && x <= 10 && 0 <= k && k <= 10 { return x * k })
+    let odd = arrays.filter([1, 2, 3], fn(x: Int) -> Bool { return x % 2 == 1 })
+    println(io, ys)
+    println(io, odd)
+}
+```
+
+## Structured concurrency
+
+Inside `scope s { ... }`, `let t = s.spawn(f, x, ...)` runs `f(x, ...)` as a task on a thread pool and `t.await` gives its result. Every task has finished when the block ends. A task is a function without capabilities or `inout` parameters; its arguments are moved into the task (or deeply copied if shared), so tasks never share state and the result equals the sequential one. The prover treats `s.spawn(f, x)` as the call `f(x)`. A spawn must be the value of a `let`; tasks and scopes cannot be stored, returned, passed, captured or used in specifications (`K0229`). `s.cancel()` stops tasks that have not started, and a task returning `Err` cancels the scope's unstarted tasks; in a scope where that can happen, `t.await` is an `Option<R>` (`None` for a task that never ran). `std/arrays.par_map(xs, f, grain)` is a parallel `map`.
+
+```kei
+fn sum(xs: [Int], lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(xs) && len(xs) <= 1000000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+    ensures 0 <= result && result <= (hi - lo) * 1000
+{
+    var t = 0
+    var i = lo
+    while i < hi
+        invariant lo <= i && i <= hi && 0 <= t && t <= (i - lo) * 1000
+        decreases hi - i
+    {
+        t = t + xs[i]
+        i = i + 1
+    }
+    return t
+}
+
+fn total(xs: [Int]) -> Int
+    requires len(xs) <= 1000000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+{
+    let mid = len(xs) / 2
+    scope s {
+        let a = s.spawn(sum, xs, 0, mid)
+        let b = sum(xs, mid, len(xs))
+        return a.await + b
+    }
+}
+```
+
+### Channels
+
+`let ch: Chan<T> = s.channel(n)` makes a channel with capacity `n >= 1` inside a scope; only functions that take a capability can make one. Tasks receive its ends as `Send<T>` or `Recv<T>` parameters. `tx.send(v)` returns `false` (and drops `v`) when no receiver is left; `rx.recv()` returns `Some(v)`, or `None` once every sending task has returned and the buffer is empty. Only tasks send; there is no `close`. The prover checks that sent values satisfy `T` and knows only that received values do. Ends are capabilities (`K0209`, `K0229`). A cycle of waiting tasks stops the program with `kei: deadlock` and exit status 105.
+
+```kei
+type Small = Int where 0 <= self && self < 1000000
+
+fn produce(tx: Send<Small>, from: Int, n: Int) -> Int
+    requires 0 <= from && 0 <= n && from + n <= 1000000
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        let ok = tx.send(from + i)
+        i = i + 1
+    }
+    return n
+}
+
+fn drain(rx: Recv<Small>) -> Int {
+    var sum = 0
+    var go = true
+    while go
+        invariant 0 <= sum && sum < 1000000007
+        decreases *
+    {
+        match rx.recv() {
+            Some(x) => { sum = (sum + x) % 1000000007 }
+            None => { go = false }
+        }
+    }
+    return sum
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Small> = s.channel(4)
+        let a = s.spawn(produce, ch, 0, 1000)
+        let t = s.spawn(drain, ch)
+        println(io, t.await)
+    }
+}
+```
+
+`select { ... }` waits until one of its arms can proceed and runs that arm; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`, and there must be at least one. A `select` may also have one `after_millis(clock, ms) => { ... }` arm, which runs if no other arm can proceed within `ms` milliseconds (`clock` is a `Clock` or `Io`; `ms >= 0` is an obligation). Names bound by an arm exist only in that arm. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`). A `select` without a time limit takes part in deadlock detection.
+
+```kei
+fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
+    var open = true
+    while open
+        decreases *
+    {
+        select {
+            let x = a.recv() => {
+                match x {
+                    Some(v) => { let ok = out.send(v) }
+                    None => { open = false }
+                }
+            }
+            let y = b.recv() => {
+                match y {
+                    Some(v) => { let ok = out.send(v) }
+                    None => { open = false }
+                }
+            }
+        }
+    }
+    return 0
+}
+```
+
+## Obligations the prover always checks
+
+Integer overflow of `+ - *` and unary `-`; division and remainder by zero and `MIN / -1`; finite `F64` results; array, string and `substr` bounds; `array` lengths; `from_byte` range; refinement types on every store (parameters, results, `let`, assignments, fields, array elements, sent values); fixed-width shift amounts and narrowing conversions; callee `requires`; `ensures`; loop invariants on entry and preservation; `decreases` of loops and recursion; `assert`; `match` exhaustiveness (at check time).
+
+## Built-in functions
+
+| Name | Meaning |
+|---|---|
+| `println(con, x)` | print an `Int`, `Bool`, `Str`, `F64`, `[Int]` or `[Bool]` and a newline (`Console` or `Io`) |
+| `len(x)` | length of an array, or of a `Str` in bytes |
+| `array(n, v)` | `n` copies of `v` |
+| `push(xs, v)` | `xs` with `v` appended |
+| `to_str(n)`, `from_byte(b)`, `substr(s, lo, hi)` | string construction |
+| `old(p)` | entry value of `inout` parameter `p` (in `ensures`) |
+| `pre(f, x)` | `f`'s `requires` holds for `x` (in specifications) |
+| fixed-width, `U64` and `F64` functions | listed in the sections above |
+
+## Standard library
+
+Bundled with the compiler; everything is proved except the OS calls (`std/os`, `std/net`, `std/fs`, `std/time`, `std/rand`) and the bundled verified C cryptography.
+
+| Package | Contents |
+|---|---|
+| `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok_or`, `ok`, `some_or`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
+| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `gcd` |
+| `std/arrays` | `sorted`, `contains_spec` (spec), `contains`, `index_of`, `fill`, `slice`, `concat`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
+| `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
+| `std/strconv` | `parse_int` (strict, `Result<Int, ParseError>`), `format_int`, `parse_bool`, `quote`, `unquote` |
+| `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` (no format strings) |
+| `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `contains`, `remove`, `size`, `key_at`, `value_at`; `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_at`. Every operation requires and preserves `ok(m)` (`set_ok(s)`), so loops that change a map need `invariant strmap.ok(m)`. |
+| `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (rejects invalid UTF-8, duplicate keys, lone surrogates, deep nesting), `encode`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
+| `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` and reject non-canonical input |
+| `std/path` | `clean`, `join`, `join_all`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (`LocalPath` that cannot escape with `..`) |
+| `std/fs` | `read`, `write`, `append`, `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; all take `Fs` and return `Result<_, fs.Error>` |
+| `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis` (`Clock`); `utc`, `unix_of`, `weekday`, `format`, `parse` (strict RFC 3339) |
+| `std/rand` | `bytes`, `below`, `range`, `shuffle` (`Rand`, OS cryptographic randomness) |
+| `std/os` | `read_file`, `write_file`, `read_stdin`, `print`, `eprint`, `args` (without the program name), `exit`, `list_dir`, `real_path`, `run`, `env` |
+| `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `now_ms`, `unix_time`, `workers`, `stopping` |
+| `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, client (`get`, `fetch`, `https://` with certificate verification) |
+| `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768, certificate signature checks (P-256, RSA-PSS, RSA PKCS#1 v1.5), `rsa_pss_sign`, constant-time `equal`, `random` (`Rand`) |
+| `std/tls` | TLS 1.3 only, ChaCha20-Poly1305, X25519MLKEM768 preferred with X25519 fallback; client `dial` (certificate chain verified), `dial_pinned`, server `identity`, `accept`; the protocol is a pure state machine `Session` |
+| `std/x509` | strict DER certificate parsing, PEM, private keys, `verify(chain, roots, host, now)` |
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `kei check [path]` | syntax and types; diagnostics show the source line and may carry a `fix` |
+| `kei fix [path] [--dry-run]` | apply fixes one at a time, keeping only those that reduce errors |
+| `kei verify [path]` | prove; `--spec-check` checks the contracts, `--stability N` proves N times with different solver seeds, `--save-regressions` keeps reproduced counterexamples (run first by `kei test`), `--no-replay` skips running counterexamples |
+| `kei test [path] [-n N] [--seed S]` | property-based tests: boundary values, solver-found inputs and random inputs, shrunk on failure |
+| `kei build [path] [-o OUT] [--target T] [--cpu C]` | static binary; refused unless every function is proved (`--allow-tested` and `--no-verify` are escape hatches) |
+| `kei run [path]` | build and run |
+| `kei cert [path]` | JSON certificate: each function's level (`proved+tested`, `proved`, `tested`, `failed`, `unverified`), contract, capabilities, escapes and trusted externs |
+| `kei cert --diff OLD NEW` | `K0603` when assurance drops, a function disappears, or an escape or trusted extern appears; lists contract changes for review |
+| `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base |
+| `kei fmt [path] [--check]` | format in place (whitespace only) |
+| `kei explain CODE` | explain a diagnostic code |
+| `kei spec [--skill]` | this document and the proof patterns; `--skill` prints an agent skill file |
+| `kei mcp` | MCP server for agents (`kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain`, all strict) |
+| `kei lsp` | language server (diagnostics on open and save, hover, go to definition, quick fixes) |
+| `kei new`, `kei mod init/tidy/download/verify/graph`, `kei get` | modules |
+
+`path` is a `.kei` file or a package directory (default `.`); `dir/...` covers every package below `dir` for `check`, `verify`, `test` and `cert`. Every command accepts `--json`. `--strict` (or `KEI_STRICT=1`) refuses the escape hatches (`K0601`) and requires every `property` to be proved (`K0602`).
+
+## Diagnostic codes
+
+| Code | Meaning |
+|---|---|
+| `K0101` | unexpected character or unknown escape |
+| `K0102` | literal out of range (`Int`, or an `F64` that rounds to infinity) |
+| `K0103` | unterminated string |
+| `K0110` | syntax error |
+| `K0120` | `kei fmt` could not format the file |
+| `K0201` | unknown name |
+| `K0202` | type mismatch (also: `reveal` of a non-opaque function) |
+| `K0203` | assignment to a `let` binding |
+| `K0204` | wrong number of arguments |
+| `K0205` | duplicate definition |
+| `K0206` | a path without `return` |
+| `K0207` | specification-only construct in code |
+| `K0208` | a code function called in a specification, a spec fn called in code, or a lemma called inside an expression |
+| `K0209` | capability misuse |
+| `K0210` | `while` without `decreases` |
+| `K0211` | invalid or missing `main` |
+| `K0212` | a type without finite values |
+| `K0213` | malformed `spec fn` or `lemma fn` |
+| `K0214` | non-exhaustive or duplicate `match` arms |
+| `K0215` | recursion without `decreases`, or a recursive opaque spec fn |
+| `K0216` | `extern fn` outside the standard library |
+| `K0217` | invalid `inout` use or aliasing |
+| `K0218` | `decreases *` or a channel in a function without capabilities |
+| `K0219` | generics misuse (type arguments not inferable) |
+| `K0220` | too many generic instances |
+| `K0221` | import cycle |
+| `K0222` | package not found |
+| `K0223` | unused import |
+| `K0224` | `kei.mod` or `kei.sum` error |
+| `K0225` | invalid `?` |
+| `K0226` | structural `==` that recurses through an array |
+| `K0227` | misused function value |
+| `K0228` | recursion through a function value |
+| `K0229` | misused scope, task or channel end |
+| `K0301` | counterexample found |
+| `K0302` | solver timeout or unknown |
+| `K0303` | solver not found or failed |
+| `K0304` | contradictory `requires` (spec check) |
+| `K0305` | trivial `ensures` (spec check, warning) |
+| `K0306` | surviving mutant (spec check, warning) |
+| `K0401` | property-based test failed |
+| `K0501` | C compiler failed |
+| `K0601` | escape hatch refused by `--strict` |
+| `K0602` | unproved `property` under `--strict` |
+| `K0603` | assurance lowered in `kei cert --diff` |
+
+## Not in the language, on purpose
+
+Null, exceptions, implicit conversions, overloading, macros, global mutable state, shadowing, semicolons, function pointers at run time, and format strings. There is one way to write each thing.
+
+Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on composite values in code, constraints on type parameters, maps with key types other than `Str` and `Int`, quantifier trigger annotations.

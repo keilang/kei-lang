@@ -1,0 +1,30 @@
+// Pattern: a loop that accumulates. After a loop the prover knows only the
+// loop condition's negation and the `invariant`s about variables the loop
+// changes, so the invariant must carry everything the code after the loop
+// (and the `ensures`) needs: the index bounds, the meaning of the
+// accumulator so far, and a bound that rules out overflow.
+
+spec fn sum_to(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+
+fn sum(xs: [Int]) -> Int
+    requires len(xs) <= 1000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000000
+    ensures result == sum_to(xs, len(xs))
+{
+    var total = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant total == sum_to(xs, i)
+        invariant 0 <= total && total <= i * 1000000
+        decreases len(xs) - i
+    {
+        total = total + xs[i]
+        i = i + 1
+    }
+    return total
+}

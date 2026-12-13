@@ -1,0 +1,36 @@
+// Pattern: maps keep an invariant. Every `std/strmap` (and `std/intmap`)
+// operation on an existing map requires and preserves `ok(m)`, so a loop
+// that changes a map states `strmap.ok(m)` in its invariant, and a function
+// that returns a map promises it.
+
+import "std/strmap"
+
+fn tally(words: [Str]) -> strmap.Map<Int>
+    ensures strmap.ok(result)
+{
+    var m: strmap.Map<Int> = strmap.new()
+    var i = 0
+    while i < len(words)
+        invariant 0 <= i && i <= len(words) && strmap.ok(m)
+        decreases len(words) - i
+    {
+        match strmap.get(m, words[i]) {
+            Some(n) => {
+                if n < 1000000 {
+                    strmap.put(&m, words[i], n + 1)
+                }
+            }
+            None => { strmap.put(&m, words[i], 1) }
+        }
+        i = i + 1
+    }
+    return m
+}
+
+fn main(io: Io) {
+    let m = tally(["a", "b", "a"])
+    match strmap.get(m, "a") {
+        Some(n) => { println(io, n) }
+        None => { println(io, 0) }
+    }
+}
