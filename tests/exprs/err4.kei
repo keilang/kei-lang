@@ -1,0 +1,4 @@
+fn main(io: Io) {
+    let xs = []
+    println(io, len(xs))
+}

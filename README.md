@@ -263,6 +263,7 @@ fn main(io: Io) {
 - **事故の起きにくい API**: 静的ファイルは正規化済みのパスを表す篩型 `SafePath` を通じてしか配信できず、`/../` や `%2e%2e` によるディレクトリトラバーサルは書けません。`query_get` は `Found`・`Missing`・`Malformed` を、`route_match`（`/users/:id` など）は `Option` を返すため、`match` の網羅性により、欠落や不正な入力、不一致の見落としを防げます。
 - **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。`Result` を返し、失敗時は `Err(理由)` になります（平文の `http://` のみ。呼び出し元のプロセスをブロックします）。
 - **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
+- **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
 - **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
@@ -286,7 +287,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 
 Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
 
-- 制約付きジェネリクス（`==` などが使える型パラメータ）、マップ型、直接の入れ子配列（`[[T]]`）は未対応です
+- 制約付きジェネリクス（`==` などが使える型パラメータ）、任意のキー型の Map、直接の入れ子配列（`[[T]]`）は未対応です（Map のキーは今のところ `Str` か `Int`）
 - 並行処理・エフェクト行・`protocol` はロードマップ上の機能です
 - 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）
 
@@ -315,6 +316,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **N1–N4** ネットワーク: `std/net`（TCP・epoll/kqueue・ワーカープロセス）、`std/http`（証明済みの HTTP/1.1 パーサとサーバー、制限・タイムアウト・グレースフルシャットダウン）、`decreases *`（[docs/05-net.md](docs/05-net.md)）
 - [x] **M2e** 型検査の Kei への移植、ジェネリクス（単相化してインスタンスごとに検証）
 - [x] **L3** 再帰型（`enum Tree { Leaf, Node(Tree, Int, Tree) }`）と再帰 `spec fn`、値の大きさによる停止性の証明
+- [x] **L4** ハッシュマップと集合（`std/strmap`・`std/intmap`、索引の不変条件まで証明済み）、仕様の中の構造的 `==`、式としての `if`、型が文脈から決まる `[]`
 - [ ] **M3** 構造化並行（スコープ付きタスク、チャネル、キャンセル伝播）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
@@ -340,7 +342,7 @@ src/
   codegen.rs                    C 生成と PBT ハーネス
   diag.rs                       診断とエラーコード
   main.rs                       CLI
-std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/encoding・std/http は証明済み、std/os・std/net は信頼基盤の extern を含む）
+std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/encoding・std/http は証明済み、std/os・std/net は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 ```
 

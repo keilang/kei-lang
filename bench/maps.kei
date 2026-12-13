@@ -1,0 +1,56 @@
+// Hash maps: count 200,000 distinct words over 2,000,000 lookups
+// (std/strmap), then insert, look up and remove integer keys (std/intmap).
+import "std/intmap"
+import "std/strmap"
+
+fn main(io: Io) {
+    var m: strmap.Map<Int> = strmap.new()
+    var i = 0
+    while i < 2000000
+        invariant 0 <= i && i <= 2000000 && strmap.ok(m)
+        decreases 2000000 - i
+    {
+        let k = "w" + to_str(i % 200000)
+        match strmap.get(m, k) {
+            Some(n) => {
+                if n < 1000000000 {
+                    strmap.put(&m, k, n + 1)
+                }
+            }
+            None => {
+                strmap.put(&m, k, 1)
+            }
+        }
+        i = i + 1
+    }
+    var im: intmap.Map<Int> = intmap.new()
+    var j = 0
+    while j < 1000000
+        invariant 0 <= j && j <= 1000000 && intmap.ok(im)
+        decreases 1000000 - j
+    {
+        intmap.put(&im, j * 7919 % 1000003, j)
+        j = j + 1
+    }
+    var hits = 0
+    j = 0
+    while j < 1000000
+        invariant 0 <= j && j <= 1000000 && intmap.ok(im) && 0 <= hits && hits <= j
+        decreases 1000000 - j
+    {
+        if intmap.contains(im, j) {
+            hits = hits + 1
+        }
+        if j % 2 == 0 {
+            let r = intmap.remove(&im, j)
+        }
+        j = j + 1
+    }
+    println(io, strmap.size(m))
+    match strmap.get(m, "w12345") {
+        Some(n) => { println(io, n) }
+        None => { println(io, 0) }
+    }
+    println(io, hits)
+    println(io, intmap.size(im))
+}

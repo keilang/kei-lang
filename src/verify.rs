@@ -31,6 +31,7 @@ const STR_PRELUDE: &str = "(define-fun str_eq ((a Str) (b Str)) Bool (and (= (ln
 (define-fun str_cat ((a Str) (b Str)) Str (mk_Str (lambda ((i Int)) (ite (< i (ln_Str a)) (select (dat_Str a) i) (select (dat_Str b) (- i (ln_Str a))))) (+ (ln_Str a) (ln_Str b))))
 (define-fun str_sub ((s Str) (lo Int) (hi Int)) Str (mk_Str (lambda ((i Int)) (select (dat_Str s) (+ i lo))) (- hi lo)))
 (declare-fun str_of_int (Int) Str)
+(define-fun str_canon ((s Str)) Str (mk_Str (lambda ((i Int)) (ite (and (<= 0 i) (< i (ln_Str s))) (select (dat_Str s) i) 0)) (ln_Str s)))
 ";
 
 type FactId = u32;
@@ -702,7 +703,7 @@ fn extract_syms_and_sels(text: &str, is_const: &[bool], collect_sels: bool) -> (
                 }
             } else if tok.starts_with("ln_") || tok.contains("__") {
                 sels.push(tok.to_string());
-            } else if matches!(tok, "str_eq" | "str_cat" | "str_sub" | "str_of_int") {
+            } else if matches!(tok, "str_eq" | "str_cat" | "str_sub" | "str_of_int" | "str_canon") {
                 sels.push("dat_Str".to_string());
                 sels.push("ln_Str".to_string());
                 if is_head && dat_depth.is_none() {
@@ -1214,8 +1215,10 @@ impl<'a> Gen<'a> {
                                 (format!("(str_cat {ta} {tb})"), TypeRef::Str)
                             }
                         }
-                        BinOp::Eq => (format!("(str_eq {ta} {tb})"), TypeRef::Bool),
-                        _ => (format!("(not (str_eq {ta} {tb}))"), TypeRef::Bool),
+                        // contents are equal exactly when the representatives
+                        // (the bytes in range, zero elsewhere) are equal
+                        BinOp::Eq => (format!("(= (str_canon {ta}) (str_canon {tb}))"), TypeRef::Bool),
+                        _ => (format!("(not (= (str_canon {ta}) (str_canon {tb})))"), TypeRef::Bool),
                     };
                 }
                 let guard = match op {
@@ -1586,7 +1589,22 @@ impl<'a> Gen<'a> {
                     );
                 }
             }
-            let args: Vec<&str> = targs.iter().map(|x| x.0.as_str()).collect();
+            // A string argument is passed as the representative of its
+            // contents (`str_canon`), so equal strings give equal results:
+            // `==` on Str compares contents, not the SMT representation.
+            // (A parameter of a recursive definition is already a
+            // representative: callers pass one.)
+            let args: Vec<String> = targs
+                .iter()
+                .map(|(x, t)| {
+                    let param = x.starts_with("a$") && x[2..].chars().all(|c| c.is_ascii_digit());
+                    if self.ctx.base(t) == TypeRef::Str && !param {
+                        format!("(str_canon {x})")
+                    } else {
+                        x.clone()
+                    }
+                })
+                .collect();
             let t = if args.is_empty() { sf_name(name) } else { format!("({} {})", sf_name(name), args.join(" ")) };
             return (t, f.ret.clone());
         }
@@ -2806,7 +2824,12 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
             if goal.contains("tdiv") || goal.contains("tmod") {
                 need_prelude = true;
             }
-            if goal.contains("str_eq") || goal.contains("str_cat") || goal.contains("str_sub") || goal.contains("str_of_int") {
+            if goal.contains("str_eq")
+                || goal.contains("str_canon")
+                || goal.contains("str_cat")
+                || goal.contains("str_sub")
+                || goal.contains("str_of_int")
+            {
                 need_str_prelude = true;
             }
             for &fid in facts {
@@ -2816,7 +2839,12 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
                     if t.contains("tdiv") || t.contains("tmod") {
                         need_prelude = true;
                     }
-                    if t.contains("str_eq") || t.contains("str_cat") || t.contains("str_sub") || t.contains("str_of_int") {
+                    if t.contains("str_eq")
+                        || t.contains("str_canon")
+                        || t.contains("str_cat")
+                        || t.contains("str_sub")
+                        || t.contains("str_of_int")
+                    {
                         need_str_prelude = true;
                     }
                 }

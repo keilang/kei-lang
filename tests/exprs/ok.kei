@@ -1,0 +1,59 @@
+// `if` expressions, matches on Bool, and `[]` typed by where it is used.
+struct Bag<T> {
+    items: [T],
+}
+
+fn empty_bag<T>() -> Bag<T> {
+    return Bag { items: [] }
+}
+
+spec fn tri(n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 { 0 } else { n + tri(n - 1) }
+}
+
+fn tri_loop(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == tri(n)
+{
+    var t = 0
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && t == tri(i) && 0 <= t && t <= i * 1000
+        decreases n - i
+    {
+        i = i + 1
+        t = t + i
+    }
+    return t
+}
+
+fn clamp(x: Int, lo: Int, hi: Int) -> Int
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+{
+    return if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+fn bit(b: Bool) -> Int
+    ensures result == if b { 1 } else { 0 }
+{
+    match b {
+        true => { return 1 }
+        false => { return 0 }
+    }
+}
+
+fn count(xs: [Str]) -> Int {
+    return len(xs)
+}
+
+fn main(io: Io) {
+    println(io, tri_loop(10))
+    println(io, clamp(15, 0, 9) + clamp(-3, 0, 9))
+    println(io, bit(true) + bit(false))
+    var a: [Int] = []
+    a = push(a, 4)
+    var b: Bag<Bag<Int>> = empty_bag()
+    b.items = push(b.items, empty_bag())
+    println(io, len(a) + len(b.items) + count([]))
+}

@@ -1,0 +1,42 @@
+// IntMap and IntSet: values follow the contracts of put, get and remove.
+import "std/intmap"
+
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn main(io: Io) {
+    var m: intmap.Map<Point> = intmap.new()
+    var i = 0
+    while i < 100
+        invariant 0 <= i && i <= 100 && intmap.ok(m)
+        decreases 100 - i
+    {
+        intmap.put(&m, i * 3 - 50, Point { x: i, y: -i })
+        i = i + 1
+    }
+    intmap.put(&m, 7, Point { x: 1, y: 2 })
+    match intmap.get(m, 7) {
+        Some(p) => {
+            assert p == Point { x: 1, y: 2 }
+            println(io, p.x + p.y)
+        }
+        None => { println(io, -1) }
+    }
+    let r = intmap.remove(&m, -50)
+    println(io, r)
+    println(io, intmap.contains(m, -50))
+    println(io, intmap.size(m))
+    var s = intmap.new_set()
+    var k = 0
+    while k < 1000
+        invariant 0 <= k && k <= 1000 && intmap.set_ok(s)
+        decreases 1000 - k
+    {
+        let added = intmap.set_add(&s, k % 10)
+        k = k + 1
+    }
+    println(io, intmap.set_size(s))
+    println(io, intmap.set_has(s, 3))
+}

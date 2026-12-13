@@ -20,16 +20,19 @@ const POST_STAGE0: &[&str] = &[
     "tests/fmt",
     "tests/recursive",
     "tests/speceq",
+    "tests/exprs",
     "std/core",
     "std/strings",
     "std/strconv",
     "std/fmt",
-    "std/collections",
-    "tests/collections",
+    "std/strmap",
+    "std/intmap",
+    "tests/maps",
     "std/encoding",
     "std/net",
     "std/http",
     "examples/webserver",
+    "bench/maps.kei",
 ];
 
 fn kei_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -131,7 +134,8 @@ fn embedded_stdlib_is_up_to_date() {
         ("std/strings", "strings.kei"),
         ("std/strconv", "strconv.kei"),
         ("std/fmt", "fmt.kei"),
-        ("std/collections", "collections.kei"),
+        ("std/strmap", "strmap.kei"),
+        ("std/intmap", "intmap.kei"),
     ];
     let lit = |text: &str| {
         let mut o = String::from("\"");
@@ -415,6 +419,8 @@ fn keic_compiles_itself_to_a_fixed_point() {
         "tests/recursive/bst.kei",
         "tests/recursive/shapes.kei",
         "tests/recursive/list.kei",
+        "tests/exprs/ok.kei",
+        "tests/maps/ints.kei",
     ] {
         let o = Command::new(p("keic2")).args(["-o", &p("prog"), f]).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

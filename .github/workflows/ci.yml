@@ -79,7 +79,7 @@ jobs:
         run: ./target/release/kei fmt --check .
       - name: Strict verification
         run: |
-          for p in std/arrays std/math std/encoding std/http compiler/...; do
+          for p in std/arrays std/math std/encoding std/http std/strmap std/intmap compiler/...; do
             ./target/release/kei verify "$p" --strict
           done
       # Roadmap X8: what a reviewer has to read, as the job summary and as one

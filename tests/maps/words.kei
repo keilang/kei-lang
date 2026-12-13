@@ -1,0 +1,57 @@
+// Count words with a StrMap and check the counts against the contracts.
+import "std/strings"
+import "std/strmap"
+
+fn count_words(text: Str) -> strmap.Map<Int>
+    ensures strmap.ok(result)
+{
+    let words = strings.fields(text)
+    var m: strmap.Map<Int> = strmap.new()
+    var i = 0
+    while i < len(words)
+        invariant 0 <= i && i <= len(words) && strmap.ok(m)
+        decreases len(words) - i
+    {
+        let w = words[i]
+        let c = strmap.get(m, w)
+        match c {
+            Some(n) => {
+                if n < 1000000 {
+                    strmap.put(&m, w, n + 1)
+                }
+            }
+            None => {
+                strmap.put(&m, w, 1)
+            }
+        }
+        i = i + 1
+    }
+    return m
+}
+
+fn main(io: Io) {
+    var m = count_words("the cat and the dog and the bird")
+    println(io, strmap.size(m))
+    match strmap.get(m, "the") {
+        Some(n) => { println(io, n) }
+        None => { println(io, 0) }
+    }
+    let gone = strmap.remove(&m, "cat")
+    println(io, gone)
+    println(io, strmap.contains(m, "cat"))
+    println(io, strmap.size(m))
+    var i = 0
+    while i < strmap.size(m)
+        invariant 0 <= i && strmap.ok(m)
+        decreases strmap.size(m) - i
+    {
+        println(io, strmap.key_at(m, i))
+        i = i + 1
+    }
+    var s = strmap.new_set()
+    let a = strmap.set_add(&s, "x")
+    let b = strmap.set_add(&s, "x")
+    println(io, a)
+    println(io, b)
+    println(io, strmap.set_size(s))
+}
