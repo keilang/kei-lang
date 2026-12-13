@@ -6,6 +6,7 @@
 
 ### 追加
 - `kei verify --stability N [--json]`（ロードマップ V1）: 検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を変えて N 回証明し、関数を `stable`・`unstable`・`failed` に分類する。`unstable` か `property` 以外の `failed` があれば終了コード 1 を返す。週次の CI ジョブ `stability.yml` が、証明対象の std と `compiler/...` を N=5・タイムアウト 3000 ms で測定する（ADR 0020）
+- `std/tls`（開発中）: TLS 1.3 の鍵スケジュール（HKDF-Expand-Label、Derive-Secret、各段階のシークレット、トラフィック鍵、Finished）と、ChaCha20-Poly1305 によるレコード保護（パディング、内側の content type、シーケンス番号から作る nonce、長さの上限、ストリームからのレコード切り出し）。全関数を証明済みで、NIST ACVP の TLS 1.3 KDF ベクタと往復・改ざん検出の PBT で確認（ADR 0021）
 - 例 `examples/todo`: JSON API（CRUD）と Web ページ。ルーティング（`/api/todos/:id`）、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` による出力、静的ファイル配信、アクセスログ。I/O を持たない API パッケージは全関数を証明済みで、プロパティテストと実ソケットでの E2E テストで確認
 - `std/crypto`: SHA-256/384/512、HMAC、HKDF、ChaCha20-Poly1305（`seal`/`open`、改ざんを検出すると `None`）、X25519（全ゼロの共有鍵は `None`）、Ed25519、定数時間の `equal`、OS の乱数 `random`。プリミティブは HACL\* の検証済み C を 1 ファイルにまとめて同梱し（`runtime/hacl`、`tools/hacl/amalgamate.py`）、`std/crypto` を使うプログラムにだけ取り込む。HMAC・HKDF は Kei 製。全関数を証明済みで、FIPS 180-4・RFC 4231・5869・8439・7748・8032 の既知ベクタと往復の PBT で確認。`kei cert` の `trusted_base` に HACL\* を明記（ADR 0018）
 - `std/json`: JSON の値型 `Json`、厳格なパーサ（不正な UTF-8・重複キー・単独サロゲート・BOM・深すぎる入れ子を位置付きで拒否）と、必ず同じ値に解析し直せる出力を返す `encode`。数値はテキストのまま保持する。全関数を証明済みで、JSONTestSuite と PBT で受理・拒否と往復を確認（ADR 0016）

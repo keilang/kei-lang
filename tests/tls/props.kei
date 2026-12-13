@@ -1,0 +1,132 @@
+// Vectors and properties for std/tls, checked by `kei test`. The key
+// schedule vectors are NIST ACVP's TLS 1.3 KDF case (also used by Go's
+// crypto/tls tests) and the traffic key case of the TLS 1.3 test vectors
+// draft; the record vector was computed independently with Python's
+// `cryptography` package.
+import "std/core"
+import "std/crypto"
+import "std/encoding"
+import "std/tls"
+
+fn hex(s: Str) -> Str {
+    return encoding.hex_encode(s)
+}
+
+fn bytes(h: Str) -> Str {
+    return core.ok_or(encoding.hex_decode(h), "")
+}
+
+fn th(s: Str) -> Str
+    ensures len(result) == 32
+{
+    return crypto.sha256(s)
+}
+
+property key_schedule_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let h = crypto.Sha256
+    let psk = bytes("56288B726C73829F7A3E47B103837C8139ACF552E7530C7A710B35ED41191698")
+    let dhe = bytes("EFFE9EC26AA29FD750DFA6A10B944D74071595B27EE88887D5E11C84590B5CC3")
+    let ch = bytes("E9137679E582BA7C1DB41CF725F86C6D09C8C05F297BAD9A65B552EAF524FDE4")
+    let sh = bytes("23ECCFD030790748C8F8D8A656FD98D717F1B62AF3712F97211D2070B499F98A")
+    let cf = bytes("62A62FA75563ED4FDCAA0BC16567B314871C304ACF06B0FFC3F08C1797594D43")
+    let sf = bytes("C750EDA6696CD101B142BD79E00E6AC8C5F2C0ABC78DD64F4D991326659E9299")
+    let es = tls.early_secret(h, psk)
+    assert hex(tls.derive_secret(h, es, "c e traffic", th(ch))) == "3272189698c3594d18f58efa3f12b638a249515099be7a2fa9836babe74f0111"
+    assert hex(tls.derive_secret(h, es, "e exp master", th(ch))) == "88e078f562cdc930219f6a5e98a1ce8c6e5f3dac5ac516459a96f2ef8f114c66"
+    let hs = tls.handshake_secret(h, es, dhe)
+    assert hex(tls.derive_secret(h, hs, "c hs traffic", th(ch + sh))) == "b32306c3ce9932c460a1fe6c0f060593974842036b96fa45049b7352e71c2ad2"
+    assert hex(tls.derive_secret(h, hs, "s hs traffic", th(ch + sh))) == "22787f8ca269d34bc549ac8ba19f2040938a3aa370d7cc9d60f720882b88d01b"
+    let ms = tls.master_secret(h, hs)
+    assert hex(tls.derive_secret(h, ms, "c ap traffic", th(ch + sh + sf))) == "47d7ea08397b5871154b0fe85584bcc30a87c69e84d69b56007c5b21f76493ba"
+    assert hex(tls.derive_secret(h, ms, "s ap traffic", th(ch + sh + sf))) == "efbdb0c873c0480da57307083839a8984be25b9a8545e4fca029940fe2800565"
+    assert hex(tls.derive_secret(h, ms, "exp master", th(ch + sh + sf))) == "8a43d787ee3804ead4a2a5b32972f9896b696295645d7222e1fd081ddd939834"
+    assert hex(tls.derive_secret(h, ms, "res master", th(ch + sh + sf + cf))) == "5f4c961329c91044011acbecb0b289282e0e3fed045cb3ea924dffe5fe654b3d"
+}
+
+property traffic_key_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let s = bytes("b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38")
+    let k = tls.traffic_keys(crypto.Sha256, s, 16)
+    assert hex(k.key) == "3fce516009c21727d0f2e4e86ee403bc"
+    assert hex(k.iv) == "5d313eb2671276ee13000b30"
+}
+
+fn keys_of(s: Str) -> tls.Keys
+    ensures len(result.key) == 32 && len(result.iv) == 12
+{
+    return tls.traffic_keys(crypto.Sha256, crypto.sha256(s), 32)
+}
+
+property record_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    var sec = ""
+    var i = 0
+    while i < 32
+        invariant 0 <= i && i <= 32
+        decreases 32 - i
+    {
+        sec = sec + from_byte(i)
+        i = i + 1
+    }
+    let k = tls.traffic_keys(crypto.Sha256, sec, 32)
+    assert hex(k.key) == "2ffbc449e87844051c7768f61ffd8ad070830f01ec2c520ef65f08e8296dffa0"
+    assert hex(k.iv) == "2f41c846a431a163814bcd71"
+    let r = tls.seal_record(k, 5, tls.application_data(), "hello", 3)
+    assert hex(r) == "170303001943cc381b08708112b5e31163168dc9d2af3e9c1300a9f61a68"
+    assert tls.record_length(r) == len(r)
+    let p = tls.open_record(k, 5, r)
+    assert match p { Ok(x) => x.content_type == 23 && x.data == "hello", Err(_) => false }
+    // the same record under another sequence number does not open
+    assert tls.open_record(k, 6, r) is Err
+    assert tls.record_length("") == 0
+    assert tls.record_length(substr(r, 0, 3)) == 0
+}
+
+// Sealing then opening gives the content back, for any content type,
+// padding and sequence number; any other sequence number is refused.
+fn small(x: Int, m: Int) -> Int
+    requires 1 <= m && m <= 1000
+    ensures 0 <= result && result < m
+{
+    return ((x % m) + m) % m
+}
+
+property record_round_trip(s: Str, data: Str, c: Int, pn: Int, qn: Int)
+    requires len(data) <= 300
+{
+    let ct = 20 + small(c, 4)
+    let pad = small(pn, 50)
+    let seq = small(qn, 1000)
+    let k = keys_of(s)
+    let r = tls.seal_record(k, seq, ct, data, pad)
+    assert tls.record_length(r) == len(r)
+    assert tls.record_length(substr(r, 0, len(r) - 1)) == 0
+    let p = tls.open_record(k, seq, r)
+    assert match p { Ok(x) => x.content_type == ct && x.data == data, Err(_) => false }
+    let q = tls.open_record(k, seq + 1, r)
+    assert match q { Ok(_) => false, Err(e) => tls.alert_for(e) == 20 }
+}
+
+// Flipping any byte of a record makes it fail to open.
+property record_tamper(data: Str, at: Int)
+    requires len(data) <= 100 && 0 <= at && at < len(data) + 22
+{
+    let k = keys_of("tamper")
+    let r = tls.seal_record(k, 0, tls.handshake(), data, 0)
+    let b = r[at]
+    let bad = substr(r, 0, at) + from_byte((b + 1) % 256) + substr(r, at + 1, len(r))
+    assert tls.open_record(k, 0, bad) is Err
+}
+
+// Different sequence numbers give different nonces.
+property nonces_differ(s: Str, a: Int, b: Int)
+    requires 0 <= a && a <= tls.max_seq() && 0 <= b && b <= tls.max_seq() && a != b
+{
+    let k = keys_of(s)
+    assert tls.nonce(k.iv, a) != tls.nonce(k.iv, b)
+    assert tls.nonce(k.iv, 0) == k.iv
+}
