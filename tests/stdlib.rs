@@ -117,7 +117,7 @@ fn crypto_vectors_and_properties_hold() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
     // ML-KEM-768 (libcrux): the 100 NIST KAT cases and round trips
-    let (code, out, err) = kei(&["test", "tests/crypto/mlkem.kei", "-n", "20"]);
+    let (code, out, err) = kei(&["test", "tests/crypto/mlkem/props.kei", "-n", "20"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
 }
