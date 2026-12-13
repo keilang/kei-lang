@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- 診断の改善と `kei fix`（ロードマップ D2）: 診断に該当するソース行と下線を表示し、確実に直せる誤りには修正案を付ける（JSON の `fix`: 説明と、範囲をテキストで置き換える編集の列）。対象は他の言語の書き方（`;`・`let mut`・`+=`・`++`・`.len()`・条件式の `=`・`func`/`def`・`and`/`or`/`not`・`String` などの型名）、変数・関数・型の綴りの誤り（候補が 2 つ以上なら付けない）、`let` で宣言した変数への代入、`Io` の渡し忘れ、`decreases` の付け忘れ、未使用の `import`、`Str` と `Int` の連結、`return` の書き忘れ。`kei fix [path] [--dry-run] [--json]` は修正案を 1 つずつ適用して検査し直し、誤りが減らない修正は元に戻す。MCP ツール `kei_fix` を追加（ADR 0027）
+- 診断の改善と `kei fix`（ロードマップ D2）: 診断に該当するソース行と下線を表示し、確実に直せる誤りには修正案を付ける（JSON の `fix`: 説明と、範囲をテキストで置き換える編集の列）。対象は他の言語の書き方（`;`・`let mut`・`+=`・`++`・`.len()`・条件式の `=`・`func`/`def`・`and`/`or`/`not`・`String` などの型名）、変数・関数・型の綴りの誤り（最も近い候補が 2 つ以上なら付けない）、`let` で宣言した変数への代入、`Io` の渡し忘れ、`decreases` の付け忘れ、未使用の `import`、`Str` と `Int` の連結、`return` の書き忘れ。`kei fix [path] [--dry-run] [--json]` は修正案を 1 つずつ適用して検査し直し、誤りが減らない修正は元に戻す。MCP ツール `kei_fix` を追加（ADR 0027）
 - 反例の実行確認（ロードマップ X2）: `kei verify` が `K0301` の出た関数を実行時検査付きで動かし、反例の入口での引数（診断の `inputs`）を単独で実行してから PBT を行う。診断の `replay` に `reproduced`（反例そのもの、またはテストが見つけた入力で実際に失敗した）・`not_reproduced`（実行しても契約を破らない。不変条件の不足などで証明が足りないだけの可能性が高い）・`not_run` を記録し、1 行の説明を表示する。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test`・`kei cert`・`kei build --allow-tested` が最初に実行する。`--no-replay` で実行確認を省ける（ADR 0024）
 - `std/http`: サーバーの HTTPS 対応。`with_tls(cfg, identity)` を `serve` に渡すと、同じイベントループ・プリフォーク・上限・タイムアウトのまま TLS 1.3 で待ち受ける（ハンドシェイクも読み込みのタイムアウト内）。接続を閉じる前に close_notify を送り、平文の HTTP が送られてきた接続は応答せずに閉じる。`examples/webserver` は証明書と鍵のファイルを引数に渡すと HTTPS で動く。Go の `net/http` クライアントとの相互接続（keep-alive で 3 リクエスト）をテストで確認
 - `std/tls`: OS の乱数で新しいサーバー接続を作る `server_for` と、`session_ok` の実行時版 `is_valid`

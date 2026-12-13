@@ -118,7 +118,7 @@ kei explain K0301                  # explain an error code
 | `kei build` | refuses unproved code; targets a CPU level that runs on other machines by default (`--cpu native` tunes for the build machine); `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
-| `kei fix` | applies the fixes attached to diagnostics (`let mut` → `var`, `x += 1`, misspelled names, a missing `Io` argument and more); a fix that does not reduce the errors is undone; `--dry-run` only lists them |
+| `kei fix` | applies fixes attached to diagnostics (`let mut` → `var`, `x += 1`, misspelled names, missing `Io` arguments, and more); reverts any fix that does not reduce errors; `--dry-run` only lists them |
 | `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |
 | `kei review` | compares against the merge base with `main` and separates what needs human review (changed contracts and `spec fn` definitions, lowered assurance, escapes) from machine-checked changes (proved implementation changes under unchanged contracts); `--markdown` formats the output for a pull request |
 | `kei new` / `kei mod init` | create a module |
