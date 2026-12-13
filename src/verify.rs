@@ -2121,6 +2121,30 @@ impl Z3Worker {
     }
 
     fn send_and_read_until(&mut self, script: &str, sentinel: &str) -> Result<String, String> {
+        self.exchange(script, sentinel).map_err(|e| format!("{e}{}", self.crash_info()))
+    }
+
+    /// How z3 ended, for an error message: its exit status and the start of
+    /// what it wrote to stderr (a crash would otherwise read only as "broken
+    /// pipe" or "exited unexpectedly").
+    fn crash_info(&mut self) -> String {
+        drop(self.stdin.take());
+        let status = match self.child.try_wait() {
+            Ok(Some(st)) => st.to_string(),
+            _ => {
+                let _ = self.child.kill();
+                self.child.wait().map(|st| st.to_string()).unwrap_or_default()
+            }
+        };
+        let mut err = String::new();
+        if let Some(mut e) = self.child.stderr.take() {
+            let _ = std::io::Read::read_to_string(&mut e, &mut err);
+        }
+        let err: String = err.trim().chars().take(300).collect();
+        format!(" (z3 {status}{}{err})", if err.is_empty() { "" } else { ": " })
+    }
+
+    fn exchange(&mut self, script: &str, sentinel: &str) -> Result<String, String> {
         let stdin = self.stdin.as_mut().ok_or_else(|| "z3 stdin closed".to_string())?;
         stdin.write_all(to_smt_symbols(script).as_bytes()).map_err(|e| e.to_string())?;
         stdin.write_all(b"(echo \"").map_err(|e| e.to_string())?;
@@ -2849,7 +2873,7 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
                             break;
                         }
                         let (i, ref key) = todo[pos];
-                        let r = verify_one(&ctx, fns[i], timeout_ms, &mut z3);
+                        let r = verify_probe_retry(&ctx, fns[i], timeout_ms, &mut z3, Probe::None);
                         if let (Some(dir), Some(k), Ok((ref rep, ref ds))) = (cache_dir, key.as_deref(), &r) {
                             if rep.status == Status::Proved && ds.is_empty() {
                                 crate::vcache::store(dir, k, rep.kind, rep.obligations);
@@ -2922,7 +2946,7 @@ pub fn run_probes(prog: &Program, jobs: &[(FnDecl, Probe)], timeout_ms: u64) -> 
                         break;
                     }
                     let (f, probe) = &jobs[i];
-                    let r = match verify_probe(&ctx, f, timeout_ms, &mut z3, *probe) {
+                    let r = match verify_probe_retry(&ctx, f, timeout_ms, &mut z3, *probe) {
                         Ok((rep, ds)) => ProbeResult {
                             status: rep.status,
                             refuted: ds
@@ -2949,7 +2973,7 @@ fn ensure_worker(worker: &mut Option<Z3Worker>) -> Result<&mut Z3Worker, String>
     Ok(worker.as_mut().unwrap())
 }
 
-/// What [`verify_one`] proves. `None` is the ordinary proof of the body;
+/// What [`verify_probe`] proves. `None` is the ordinary proof of the body;
 /// the others are the specification-quality probes of `kei verify
 /// --spec-check` (roadmap V3), which look only at the contract.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2983,8 +3007,23 @@ pub fn contract_kind(kind: &str) -> bool {
 /// Wall-clock budget of one mutant: past it the mutant is inconclusive.
 const MUTANT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 
-fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3Worker>) -> OneResult {
-    verify_probe(ctx, f, timeout_ms, worker, Probe::None)
+/// Run `verify_probe`, and once more with a fresh z3 process if z3 died
+/// while answering. z3 occasionally crashes on CI runners; a crash says
+/// nothing about the code, while a second crash is reported as K0303 with
+/// z3's exit status and stderr. A solver that cannot be started is not
+/// retried.
+fn verify_probe_retry(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3Worker>, probe: Probe) -> OneResult {
+    let r = verify_probe(ctx, f, timeout_ms, worker, probe);
+    match &r {
+        Err(d) if d.code == "K0303" && !d.message.starts_with("cannot run z3") => {
+            *worker = None;
+            if std::env::var("KEI_TRACE").is_ok() {
+                eprintln!("trace {}: z3 crashed ({}), retrying with a fresh process", f.name, d.message);
+            }
+            verify_probe(ctx, f, timeout_ms, worker, probe)
+        }
+        _ => r,
+    }
 }
 
 /// The obligation of a contract probe, built from the entry state alone.
