@@ -1,8 +1,8 @@
 // std/x509: X.509 certificates (RFC 5280) as the WebPKI uses them.
 //
 // `parse` reads one DER certificate strictly: definite minimal lengths, no
-// trailing bytes, version 3 only, the signature algorithm inside and outside
-// the signed part identical, no duplicate extensions, and no critical
+// trailing bytes, version 3 only, identical signature algorithms inside and
+// outside the signed part, no duplicate extensions, and no critical
 // extension it does not understand. It keeps only what TLS needs: issuer and
 // subject (as DER, compared byte for byte), validity, the public key, the CA
 // flags, key usage, extended key usage and the DNS names and IP addresses of
@@ -11,7 +11,7 @@
 // `check_signature` checks a certificate's signature under its issuer's key
 // with the algorithms ADR 0019 accepts in chains. `matches_host` checks a
 // host name against the certificate's DNS names (the common name is never
-// used). Chain building lives on top of these.
+// used). Chain validation (`verify`) is built on top of these.
 //
 // Everything is proved; malformed input is an `Err` with a message, never a
 // crash.
