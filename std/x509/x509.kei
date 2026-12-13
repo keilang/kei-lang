@@ -1,0 +1,1067 @@
+// std/x509: X.509 certificates (RFC 5280) as the WebPKI uses them.
+//
+// `parse` reads one DER certificate strictly: definite minimal lengths, no
+// trailing bytes, version 3 only, identical signature algorithms inside and
+// outside the signed part, no duplicate extensions, and no critical
+// extension it does not understand. It keeps only what TLS needs: issuer and
+// subject (as DER, compared byte for byte), validity, the public key, the CA
+// flags, key usage, extended key usage and the DNS names and IP addresses of
+// the subject alternative name.
+//
+// `check_signature` checks a certificate's signature under its issuer's key
+// with the algorithms ADR 0019 accepts in chains. `matches_host` checks a
+// host name against the certificate's DNS names (the common name is never
+// used). Chain validation (`verify`) is built on top of these.
+//
+// Everything is proved; malformed input is an `Err` with a message, never a
+// crash.
+import "std/crypto"
+import "std/encoding"
+import "std/strings"
+
+// One DER element: its tag, where its header starts (`at`), where its
+// contents start and where they end.
+pub struct Der { tag: Int, at: Int, start: Int, end: Int }
+
+pub spec fn der_ok(x: Der, at: Int, limit: Int) -> Bool {
+    return x.at == at && at < x.start && x.start <= x.end && x.end <= limit && 0 <= x.tag && x.tag <= 255
+}
+
+fn bad(what: Str, at: Int) -> Str {
+    return "x509: " + what + " at byte " + to_str(at)
+}
+
+// The element that starts at `at` and ends by `limit`. Only low tag numbers
+// and lengths below 65536 occur in certificates; anything else, and any
+// length not in its shortest form, is refused.
+pub fn der_read(d: Str, at: Int, limit: Int) -> Result<Der, Str>
+    requires 0 <= at && at <= limit && limit <= len(d)
+    ensures match result { Ok(x) => der_ok(x, at, limit), _ => true }
+{
+    if limit - at < 2 {
+        return Err(bad("truncated element", at))
+    }
+    let t: Int = d[at]
+    if t % 32 == 31 {
+        return Err(bad("long tag", at))
+    }
+    let l: Int = d[at + 1]
+    var start = at + 2
+    var n = l
+    if l == 129 {
+        if limit - at < 3 {
+            return Err(bad("truncated length", at))
+        }
+        n = d[at + 2]
+        start = at + 3
+        if n < 128 {
+            return Err(bad("non-minimal length", at))
+        }
+    } else if l == 130 {
+        if limit - at < 4 {
+            return Err(bad("truncated length", at))
+        }
+        n = d[at + 2] * 256 + d[at + 3]
+        start = at + 4
+        if n < 256 {
+            return Err(bad("non-minimal length", at))
+        }
+    } else if l >= 128 {
+        return Err(bad("unsupported length", at))
+    }
+    if n > limit - start {
+        return Err(bad("length past the end", at))
+    }
+    return Ok(Der { tag: t, at: at, start: start, end: start + n })
+}
+
+// The element at `at` if it has tag `tag`.
+fn expect(d: Str, at: Int, limit: Int, tag: Int, what: Str) -> Result<Der, Str>
+    requires 0 <= at && at <= limit && limit <= len(d)
+    ensures match result { Ok(x) => der_ok(x, at, limit) && x.tag == tag, _ => true }
+{
+    let x = der_read(d, at, limit)?
+    if x.tag != tag {
+        return Err(bad("expected " + what, at))
+    }
+    return Ok(x)
+}
+
+fn body(d: Str, x: Der) -> Str
+    requires 0 <= x.start && x.start <= x.end && x.end <= len(d)
+{
+    return substr(d, x.start, x.end)
+}
+
+fn whole(d: Str, x: Der) -> Str
+    requires 0 <= x.at && x.at <= x.end && x.end <= len(d)
+{
+    return substr(d, x.at, x.end)
+}
+
+// The contents of an OBJECT IDENTIFIER, in hex, for comparing with the
+// constants below.
+fn oid_hex(d: Str, x: Der) -> Str
+    requires 0 <= x.start && x.start <= x.end && x.end <= len(d)
+{
+    return encoding.hex_encode(body(d, x))
+}
+
+// The contents of a BIT STRING with no unused bits.
+fn bits(d: Str, x: Der) -> Result<Str, Str>
+    requires 0 <= x.at && x.at < x.start && x.start <= x.end && x.end <= len(d)
+{
+    if x.tag != 3 || x.end - x.start < 1 {
+        return Err(bad("expected a bit string", x.at))
+    }
+    if d[x.start] != 0 {
+        return Err(bad("bit string with unused bits", x.at))
+    }
+    return Ok(substr(d, x.start + 1, x.end))
+}
+
+// The magnitude of a non-negative INTEGER in its shortest form, without the
+// leading zero byte DER adds before a high bit.
+fn unsigned(d: Str, x: Der) -> Result<Str, Str>
+    requires 0 <= x.at && x.at < x.start && x.start <= x.end && x.end <= len(d)
+{
+    if x.tag != 2 || x.end - x.start < 1 {
+        return Err(bad("expected an integer", x.at))
+    }
+    if d[x.start] >= 128 {
+        return Err(bad("negative integer", x.at))
+    }
+    if d[x.start] == 0 && x.end - x.start >= 2 {
+        if d[x.start + 1] < 128 {
+            return Err(bad("non-minimal integer", x.at))
+        }
+        return Ok(substr(d, x.start + 1, x.end))
+    }
+    return Ok(body(d, x))
+}
+
+// ---- algorithms
+
+// A signature algorithm accepted in certificate chains (ADR 0019), or
+// `OtherSig` for anything else (SHA-1, P-521, ...). Such a certificate still
+// parses, since a trust anchor's own signature is never checked, but no
+// signature made with it is ever valid.
+pub enum SigAlg { Ed25519Sig, EcdsaSig(crypto.Hash), RsaPkcs1Sig(crypto.Hash), RsaPssSig(crypto.Hash), OtherSig }
+
+// The DER parameters of RSASSA-PSS with `h`, MGF1 over `h` and a salt as long
+// as the digest: the only PSS parameters the WebPKI uses.
+fn pss_params(a: Int) -> Str
+    requires 1 <= a && a <= 3
+{
+    let hash = "300d06096086480165030402" + to_hex2(a) + "0500"
+    return "3034a00f" + hash + "a11c301a06092a864886f70d010108" + hash + "a2030201" + to_hex2(16 + 16 * a)
+}
+
+fn to_hex2(n: Int) -> Str
+    requires 0 <= n && n <= 255
+{
+    return encoding.hex_encode(from_byte(n))
+}
+
+// The algorithm of the AlgorithmIdentifier `x`.
+fn sig_alg(d: Str, x: Der) -> Result<SigAlg, Str>
+    requires 0 <= x.at && x.at < x.start && x.start <= x.end && x.end <= len(d)
+{
+    if x.tag != 48 {
+        return Err(bad("expected an algorithm", x.at))
+    }
+    let o = expect(d, x.start, x.end, 6, "an algorithm identifier")?
+    let id = oid_hex(d, o)
+    let params = encoding.hex_encode(substr(d, o.end, x.end))
+    if id == "2b6570" && params == "" {
+        return Ok(Ed25519Sig)
+    }
+    if params == "" {
+        if id == "2a8648ce3d040302" {
+            return Ok(EcdsaSig(crypto.Sha256))
+        }
+        if id == "2a8648ce3d040303" {
+            return Ok(EcdsaSig(crypto.Sha384))
+        }
+        if id == "2a8648ce3d040304" {
+            return Ok(EcdsaSig(crypto.Sha512))
+        }
+    }
+    if params == "0500" || params == "" {
+        if id == "2a864886f70d01010b" {
+            return Ok(RsaPkcs1Sig(crypto.Sha256))
+        }
+        if id == "2a864886f70d01010c" {
+            return Ok(RsaPkcs1Sig(crypto.Sha384))
+        }
+        if id == "2a864886f70d01010d" {
+            return Ok(RsaPkcs1Sig(crypto.Sha512))
+        }
+    }
+    if id == "2a864886f70d01010a" {
+        if params == pss_params(1) {
+            return Ok(RsaPssSig(crypto.Sha256))
+        }
+        if params == pss_params(2) {
+            return Ok(RsaPssSig(crypto.Sha384))
+        }
+        if params == pss_params(3) {
+            return Ok(RsaPssSig(crypto.Sha512))
+        }
+    }
+    return Ok(OtherSig)
+}
+
+// A subject public key. P-256 and P-384 keys are uncompressed points
+// (0x04||x||y); RSA keys are the modulus and exponent without leading zeros
+// and always pass `crypto.rsa_key_ok`. `OtherKey` is any other key (P-521,
+// RSA outside the accepted sizes, ...), which verifies nothing.
+pub enum PublicKey { Ed25519Key(Str), P256Key(Str), P384Key(Str), RsaKey(Str, Str), OtherKey }
+
+fn rsa_key(d: Str, k: Str) -> Result<PublicKey, Str> {
+    let s = expect(k, 0, len(k), 48, "an RSA key")?
+    if s.end != len(k) {
+        return Err(bad("trailing bytes after the RSA key", 0))
+    }
+    let nx = der_read(k, s.start, s.end)?
+    let n = unsigned(k, nx)?
+    let ex = der_read(k, nx.end, s.end)?
+    let e = unsigned(k, ex)?
+    if ex.end != s.end {
+        return Err(bad("trailing bytes in the RSA key", 0))
+    }
+    if !crypto.rsa_key_ok(n, e) {
+        return Ok(OtherKey)
+    }
+    return Ok(RsaKey(n, e))
+}
+
+// The SubjectPublicKeyInfo `x`.
+fn public_key(d: Str, x: Der) -> Result<PublicKey, Str>
+    requires 0 <= x.at && x.at < x.start && x.start <= x.end && x.end <= len(d)
+{
+    if x.tag != 48 {
+        return Err(bad("expected a public key", x.at))
+    }
+    let a = expect(d, x.start, x.end, 48, "a key algorithm")?
+    let o = expect(d, a.start, a.end, 6, "a key algorithm identifier")?
+    let id = oid_hex(d, o)
+    let params = encoding.hex_encode(substr(d, o.end, a.end))
+    let kx = der_read(d, a.end, x.end)?
+    let k = bits(d, kx)?
+    if kx.end != x.end {
+        return Err(bad("trailing bytes in the public key", x.at))
+    }
+    if id == "2b6570" && params == "" && len(k) == 32 {
+        return Ok(Ed25519Key(k))
+    }
+    if id == "2a8648ce3d0201" && len(k) >= 1 {
+        if k[0] == 4 && params == "06082a8648ce3d030107" && len(k) == 65 {
+            return Ok(P256Key(k))
+        }
+        if k[0] == 4 && params == "06052b81040022" && len(k) == 97 {
+            return Ok(P384Key(k))
+        }
+    }
+    if id == "2a864886f70d010101" && params == "0500" {
+        return rsa_key(d, k)
+    }
+    return Ok(OtherKey)
+}
+
+// ---- time
+
+fn digits(d: Str, i: Int, n: Int) -> Int
+    requires 0 <= i && 0 <= n && n <= 4 && i + n <= len(d)
+    ensures -1 <= result && result < p10(n)
+{
+    var v = 0
+    var j = 0
+    while j < n
+        invariant 0 <= j && j <= n && 0 <= v && v < p10(j)
+        decreases n - j
+    {
+        let c: Int = d[i + j]
+        if c < 48 || c > 57 {
+            return -1
+        }
+        v = v * 10 + (c - 48)
+        j = j + 1
+    }
+    return v
+}
+
+spec fn p10(j: Int) -> Int {
+    return if j <= 0 { 1 } else if j == 1 { 10 } else if j == 2 { 100 } else if j == 3 { 1000 } else { 10000 }
+}
+
+// A UTCTime (YYMMDDHHMMSSZ, years 1950-2049) or GeneralizedTime
+// (YYYYMMDDHHMMSSZ) as the number YYYYMMDDHHMMSS, which orders like time.
+fn time(d: Str, x: Der) -> Result<Int, Str>
+    requires 0 <= x.at && x.at < x.start && x.start <= x.end && x.end <= len(d)
+    ensures match result { Ok(t) => 0 <= t && t <= 99991231235959, _ => true }
+{
+    let n = x.end - x.start
+    var year = -1
+    var i = x.start
+    if x.tag == 23 && n == 13 {
+        let yy = digits(d, i, 2)
+        if yy >= 0 {
+            year = if yy < 50 { 2000 + yy } else { 1900 + yy }
+        }
+        i = i + 2
+    } else if x.tag == 24 && n == 15 {
+        year = digits(d, i, 4)
+        i = i + 4
+    } else {
+        return Err(bad("expected a time", x.at))
+    }
+    let mo = digits(d, i, 2)
+    let dd = digits(d, i + 2, 2)
+    let hh = digits(d, i + 4, 2)
+    let mi = digits(d, i + 6, 2)
+    let ss = digits(d, i + 8, 2)
+    if year < 0 || mo < 1 || mo > 12 || dd < 1 || dd > 31 || hh < 0 || hh > 23 || mi < 0 || mi > 59 || ss < 0 || ss > 59 || d[i + 10] != 90 {
+        return Err(bad("malformed time", x.at))
+    }
+    return Ok(((((year * 100 + mo) * 100 + dd) * 100 + hh) * 100 + mi) * 100 + ss)
+}
+
+// The time `t` seconds after 1970-01-01T00:00:00Z as YYYYMMDDHHMMSS, for
+// comparing with certificate validity.
+pub fn time_of_unix(t: Int) -> Int
+    requires 0 <= t && t <= 253402300799
+    ensures 0 <= result
+{
+    let days = t / 86400
+    let secs = t % 86400
+    // civil_from_days (Howard Hinnant), for days >= 0
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let dd = doy - (153 * mp + 2) / 5 + 1
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + (if mo <= 2 { 1 } else { 0 })
+    return ((((year * 100 + mo) * 100 + dd) * 100 + secs / 3600) * 100 + (secs / 60) % 60) * 100 + secs % 60
+}
+
+// ---- extensions
+
+// What the extensions say. `path_len` is -1 when there is no limit.
+pub struct Ext {
+    is_ca: Bool,
+    path_len: Int,
+    has_key_usage: Bool,
+    can_sign_certs: Bool,
+    can_sign: Bool,
+    has_eku: Bool,
+    server_auth: Bool,
+    dns_names: [Str],
+    ips: [Str],
+    seen: [Str]
+}
+
+fn no_ext() -> Ext {
+    var none: [Str] = []
+    return Ext { is_ca: false, path_len: -1, has_key_usage: false, can_sign_certs: false, can_sign: false, has_eku: false, server_auth: false, dns_names: none, ips: none, seen: none }
+}
+
+fn has(xs: [Str], s: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == s {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// basicConstraints: SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLen INTEGER OPTIONAL }
+fn basic_constraints(v: Str, e: Ext) -> Result<Ext, Str> {
+    var o = e
+    let s = expect(v, 0, len(v), 48, "basic constraints")?
+    if s.end != len(v) {
+        return Err("x509: trailing bytes after basic constraints")
+    }
+    var at = s.start
+    if at < s.end {
+        let b = der_read(v, at, s.end)?
+        if b.tag == 1 {
+            if b.end - b.start != 1 || v[b.start] != 255 {
+                return Err("x509: cA must be TRUE when present")
+            }
+            o.is_ca = true
+            at = b.end
+        }
+    }
+    if at < s.end {
+        let p = der_read(v, at, s.end)?
+        let n = unsigned(v, p)?
+        if p.end != s.end || len(n) != 1 || !o.is_ca {
+            return Err("x509: malformed path length")
+        }
+        o.path_len = n[0]
+    }
+    return Ok(o)
+}
+
+// keyUsage: a BIT STRING whose first bit is digitalSignature and sixth is
+// keyCertSign. Unused trailing bits are allowed here.
+fn key_usage(v: Str, e: Ext) -> Result<Ext, Str> {
+    var o = e
+    let b = expect(v, 0, len(v), 3, "key usage")?
+    if b.end != len(v) || b.end - b.start < 2 || v[b.start] > 7 {
+        return Err("x509: malformed key usage")
+    }
+    let first: Byte = v[b.start + 1]
+    let sig: Byte = 128
+    let cert: Byte = 4
+    o.has_key_usage = true
+    o.can_sign = bit_and(first, sig) != 0
+    o.can_sign_certs = bit_and(first, cert) != 0
+    return Ok(o)
+}
+
+// extKeyUsage: SEQUENCE OF OBJECT IDENTIFIER.
+fn ext_key_usage(v: Str, e: Ext) -> Result<Ext, Str> {
+    var o = e
+    let s = expect(v, 0, len(v), 48, "extended key usage")?
+    if s.end != len(v) {
+        return Err("x509: trailing bytes after extended key usage")
+    }
+    o.has_eku = true
+    var at = s.start
+    while at < s.end
+        invariant s.start <= at && at <= s.end && s.end <= len(v)
+        decreases s.end - at
+    {
+        let x = expect(v, at, s.end, 6, "a key purpose")?
+        let id = oid_hex(v, x)
+        if id == "2b06010505070301" || id == "551d2500" {
+            o.server_auth = true
+        }
+        at = x.end
+    }
+    return Ok(o)
+}
+
+// subjectAltName: SEQUENCE OF GeneralName; only dNSName [2] and iPAddress
+// [7] are kept.
+fn alt_names(v: Str, e: Ext) -> Result<Ext, Str> {
+    var o = e
+    let s = expect(v, 0, len(v), 48, "subject alternative names")?
+    if s.end != len(v) {
+        return Err("x509: trailing bytes after subject alternative names")
+    }
+    var at = s.start
+    while at < s.end
+        invariant s.start <= at && at <= s.end && s.end <= len(v)
+        decreases s.end - at
+    {
+        let x = der_read(v, at, s.end)?
+        if x.tag == 130 {
+            o.dns_names = push(o.dns_names, body(v, x))
+        } else if x.tag == 135 {
+            if x.end - x.start != 4 && x.end - x.start != 16 {
+                return Err(bad("malformed IP address", x.at))
+            }
+            o.ips = push(o.ips, body(v, x))
+        }
+        at = x.end
+    }
+    return Ok(o)
+}
+
+// One Extension: SEQUENCE { extnID, critical BOOLEAN DEFAULT FALSE,
+// extnValue OCTET STRING }.
+fn extension(d: Str, x: Der, e: Ext) -> Result<Ext, Str>
+    requires 0 <= x.at && x.at < x.start && x.start <= x.end && x.end <= len(d)
+{
+    if x.tag != 48 {
+        return Err(bad("expected an extension", x.at))
+    }
+    let o = expect(d, x.start, x.end, 6, "an extension identifier")?
+    let id = oid_hex(d, o)
+    if has(e.seen, id) {
+        return Err(bad("duplicate extension", x.at))
+    }
+    var at = o.end
+    var critical = false
+    let c = der_read(d, at, x.end)?
+    if c.tag == 1 {
+        if c.end - c.start != 1 || d[c.start] != 255 {
+            return Err(bad("critical must be TRUE when present", c.at))
+        }
+        critical = true
+        at = c.end
+    }
+    let vx = expect(d, at, x.end, 4, "an extension value")?
+    if vx.end != x.end {
+        return Err(bad("trailing bytes in an extension", x.at))
+    }
+    let v = body(d, vx)
+    var n = e
+    n.seen = push(n.seen, id)
+    if id == "551d13" {
+        return basic_constraints(v, n)
+    }
+    if id == "551d0f" {
+        return key_usage(v, n)
+    }
+    if id == "551d25" {
+        return ext_key_usage(v, n)
+    }
+    if id == "551d11" {
+        return alt_names(v, n)
+    }
+    if critical {
+        return Err(bad("unsupported critical extension " + id, x.at))
+    }
+    return Ok(n)
+}
+
+// The [3] Extensions of the signed part.
+fn extensions(d: Str, x: Der) -> Result<Ext, Str>
+    requires 0 <= x.at && x.at < x.start && x.start <= x.end && x.end <= len(d)
+{
+    var e = no_ext()
+    let s = expect(d, x.start, x.end, 48, "extensions")?
+    if s.end != x.end || s.start == s.end {
+        return Err(bad("malformed extensions", x.at))
+    }
+    var at = s.start
+    while at < s.end
+        invariant s.start <= at && at <= s.end && s.end <= len(d)
+        decreases s.end - at
+    {
+        let one = der_read(d, at, s.end)?
+        e = extension(d, one, e)?
+        at = one.end
+    }
+    return Ok(e)
+}
+
+// ---- certificates
+
+pub struct Cert {
+    // the whole certificate and the signed part, as DER
+    raw: Str,
+    tbs: Str,
+    alg: SigAlg,
+    sig: Str,
+    // issuer and subject Names, as DER
+    issuer: Str,
+    subject: Str,
+    // validity, as YYYYMMDDHHMMSS
+    not_before: Int,
+    not_after: Int,
+    key: PublicKey,
+    ext: Ext
+}
+
+// The fields of the signed part that follow the version, serial number and
+// signature algorithm.
+struct Middle { issuer: Str, subject: Str, not_before: Int, not_after: Int, key: PublicKey, next: Int }
+
+fn middle(d: Str, at: Int, limit: Int) -> Result<Middle, Str>
+    requires 0 <= at && at <= limit && limit <= len(d)
+    ensures match result { Ok(m) => at <= m.next && m.next <= limit, _ => true }
+{
+    let iss = expect(d, at, limit, 48, "an issuer name")?
+    let val = expect(d, iss.end, limit, 48, "a validity")?
+    let nb = der_read(d, val.start, val.end)?
+    let not_before = time(d, nb)?
+    let na = der_read(d, nb.end, val.end)?
+    let not_after = time(d, na)?
+    if na.end != val.end {
+        return Err(bad("trailing bytes in the validity", val.at))
+    }
+    let sub = expect(d, val.end, limit, 48, "a subject name")?
+    let kx = der_read(d, sub.end, limit)?
+    let key = public_key(d, kx)?
+    return Ok(Middle { issuer: whole(d, iss), subject: whole(d, sub), not_before: not_before, not_after: not_after, key: key, next: kx.end })
+}
+
+// The signed part (tbsCertificate) `t` of `d`.
+fn signed_part(d: Str, t: Der, outer_alg: Str) -> Result<Cert, Str>
+    requires 0 <= t.at && t.at < t.start && t.start <= t.end && t.end <= len(d)
+{
+    let v = expect(d, t.start, t.end, 160, "version 3")?
+    let vn = expect(d, v.start, v.end, 2, "a version number")?
+    if vn.end != v.end || vn.end - vn.start != 1 || d[vn.start] != 2 {
+        return Err(bad("only version 3 certificates are accepted", v.at))
+    }
+    let serial = expect(d, v.end, t.end, 2, "a serial number")?
+    if serial.end - serial.start > 21 {
+        return Err(bad("serial number longer than 20 bytes", serial.at))
+    }
+    let ax = der_read(d, serial.end, t.end)?
+    let alg = sig_alg(d, ax)?
+    if whole(d, ax) != outer_alg {
+        return Err(bad("signature algorithms differ inside and outside", ax.at))
+    }
+    let m = middle(d, ax.end, t.end)?
+    if m.next >= t.end {
+        return Err(bad("missing extensions", t.at))
+    }
+    let ex = expect(d, m.next, t.end, 163, "extensions")?
+    if ex.end != t.end {
+        return Err(bad("unexpected fields after the extensions", ex.end))
+    }
+    let e = extensions(d, ex)?
+    return Ok(Cert { raw: d, tbs: whole(d, t), alg: alg, sig: "", issuer: m.issuer, subject: m.subject, not_before: m.not_before, not_after: m.not_after, key: m.key, ext: e })
+}
+
+// The certificate in DER `d`: SEQUENCE { tbsCertificate, signatureAlgorithm,
+// signatureValue BIT STRING }, with nothing after it.
+pub fn parse(d: Str) -> Result<Cert, Str> {
+    let c = expect(d, 0, len(d), 48, "a certificate")?
+    if c.end != len(d) {
+        return Err(bad("trailing bytes after the certificate", c.end))
+    }
+    let t = expect(d, c.start, c.end, 48, "the signed part")?
+    let ax = expect(d, t.end, c.end, 48, "a signature algorithm")?
+    let sx = der_read(d, ax.end, c.end)?
+    let sig = bits(d, sx)?
+    if sx.end != c.end {
+        return Err(bad("trailing bytes in the certificate", sx.end))
+    }
+    var cert = signed_part(d, t, whole(d, ax))?
+    cert.sig = sig
+    return Ok(cert)
+}
+
+// ---- signatures
+
+// An ECDSA signature in DER (SEQUENCE { r INTEGER, s INTEGER }) as r||s with
+// each half `n` bytes.
+fn ecdsa_raw(sig: Str, n: Int) -> Result<Str, Str>
+    requires 1 <= n && n <= 66
+{
+    let s = expect(sig, 0, len(sig), 48, "an ECDSA signature")?
+    let rx = der_read(sig, s.start, s.end)?
+    let r = unsigned(sig, rx)?
+    let tx = der_read(sig, rx.end, s.end)?
+    let t = unsigned(sig, tx)?
+    if s.end != len(sig) || tx.end != s.end || len(r) > n || len(t) > n {
+        return Err("x509: malformed ECDSA signature")
+    }
+    return Ok(zeros(n - len(r)) + r + zeros(n - len(t)) + t)
+}
+
+fn zeros(n: Int) -> Str
+    requires 0 <= n
+{
+    var o = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        o = o + from_byte(0)
+        i = i + 1
+    }
+    return o
+}
+
+// Whether `c` is signed by the holder of `key`, with an algorithm accepted
+// in certificate chains (ADR 0019). P-384 signatures are refused until a
+// verified P-384 implementation is bundled.
+pub fn check_signature(c: Cert, key: PublicKey) -> Bool {
+    match c.alg {
+        Ed25519Sig => {
+            match key {
+                Ed25519Key(k) => { return crypto.ed25519_verify(k, c.tbs, c.sig) }
+                _ => { return false }
+            }
+        }
+        EcdsaSig(h) => {
+            match key {
+                P256Key(k) => {
+                    match ecdsa_raw(c.sig, 32) {
+                        Ok(rs) => { return crypto.p256_verify(h, k, c.tbs, rs) }
+                        _ => { return false }
+                    }
+                }
+                _ => { return false }
+            }
+        }
+        RsaPkcs1Sig(h) => {
+            match key {
+                RsaKey(n, e) => { return crypto.rsa_pkcs1_verify(h, n, e, c.tbs, c.sig) }
+                _ => { return false }
+            }
+        }
+        RsaPssSig(h) => {
+            match key {
+                RsaKey(n, e) => { return crypto.rsa_pss_verify(h, n, e, c.tbs, c.sig) }
+                _ => { return false }
+            }
+        }
+        OtherSig => { return false }
+    }
+}
+
+// ---- host names
+
+// Whether `host` (a DNS name, any case, an optional final dot) is one of the
+// certificate's DNS names. A wildcard matches exactly one whole leftmost
+// label (`*.example.com` matches `a.example.com`, not `example.com` or
+// `a.b.example.com`) and needs at least two labels after it.
+pub fn matches_host(c: Cert, host: Str) -> Bool {
+    let h = strings.to_lower(strings.trim_suffix(host, "."))
+    if h == "" || strings.contains(h, "*") {
+        return false
+    }
+    var i = 0
+    let names = c.ext.dns_names
+    while i < len(names)
+        invariant 0 <= i && i <= len(names)
+        decreases len(names) - i
+    {
+        if name_matches(strings.to_lower(names[i]), h) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn name_matches(name: Str, h: Str) -> Bool {
+    if name == h {
+        return true
+    }
+    if !strings.has_prefix(name, "*.") {
+        return false
+    }
+    let rest = substr(name, 1, len(name))
+    if strings.count(rest, ".") < 2 || strings.contains(rest, "*") {
+        return false
+    }
+    match strings.index(h, ".") {
+        Some(dot) => { return dot > 0 && substr(h, dot, len(h)) == rest }
+        None => { return false }
+    }
+}
+
+// ---- PEM
+
+// The DER of every CERTIFICATE block in PEM text `s`, in order. Text outside
+// the blocks is ignored; a block that does not decode is an error.
+pub fn pem_certs(s: Str) -> Result<[Str], Str> {
+    return pem_blocks(s, "CERTIFICATE")
+}
+
+// The DER of every PEM block labelled `label` in `s`, in order.
+pub fn pem_blocks(s: Str, label: Str) -> Result<[Str], Str> {
+    let begin = "-----BEGIN " + label + "-----"
+    let end = "-----END " + label + "-----"
+    var out: [Str] = []
+    var rest = s
+    while true
+        decreases len(rest)
+    {
+        match strings.cut(rest, begin) {
+            None => { return Ok(out) }
+            Some(a) => {
+                match strings.cut(a.after, end) {
+                    None => { return Err("x509: PEM block without an END line") }
+                    Some(b) => {
+                        match encoding.base64_decode(strip_space(b.before)) {
+                            Ok(der) => { out = push(out, der) }
+                            _ => { return Err("x509: PEM block is not base64") }
+                        }
+                        if len(b.after) >= len(rest) {
+                            return Ok(out)
+                        }
+                        rest = b.after
+                    }
+                }
+            }
+        }
+    }
+    return Ok(out)
+}
+
+fn strip_space(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if !strings.is_space(s[i]) {
+            o = o + substr(s, i, i + 1)
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// ---- private keys
+
+// A private key for signing TLS handshakes: an Ed25519 seed, or an RSA key
+// (modulus, public exponent, private exponent, big-endian without leading
+// zeros). Only the kinds a Kei server can sign with are read.
+pub enum PrivateKey { Ed25519Secret(Str), RsaSecret(Str, Str, Str) }
+
+// The private key in PEM text `s`: a PKCS#8 `PRIVATE KEY` block (Ed25519 or
+// RSA) or a PKCS#1 `RSA PRIVATE KEY` block. Encrypted keys, EC keys and
+// anything else are refused with a message saying so.
+pub fn private_key(s: Str) -> Result<PrivateKey, Str> {
+    if strings.contains(s, "-----BEGIN ENCRYPTED PRIVATE KEY-----") {
+        return Err("x509: encrypted private keys are not supported; decrypt it first (openssl pkey)")
+    }
+    if strings.contains(s, "-----BEGIN EC PRIVATE KEY-----") {
+        return Err("x509: ECDSA keys cannot sign TLS handshakes here (ADR 0019); use an RSA key of 3072 bits or more, or Ed25519")
+    }
+    let p8 = pem_blocks(s, "PRIVATE KEY")?
+    let p1 = pem_blocks(s, "RSA PRIVATE KEY")?
+    if len(p8) == 1 && len(p1) == 0 {
+        return pkcs8(p8[0])
+    }
+    if len(p8) == 0 && len(p1) == 1 {
+        return rsa_private(p1[0])
+    }
+    return Err("x509: expected exactly one PRIVATE KEY or RSA PRIVATE KEY block")
+}
+
+// A PKCS#8 PrivateKeyInfo / OneAsymmetricKey (RFC 5958).
+fn pkcs8(d: Str) -> Result<PrivateKey, Str> {
+    let s = expect(d, 0, len(d), 48, "a private key")?
+    if s.end != len(d) {
+        return Err(bad("trailing bytes after the private key", 0))
+    }
+    let v = expect(d, s.start, s.end, 2, "a key version")?
+    let ver = body(d, v)
+    if ver != from_byte(0) && ver != from_byte(1) {
+        return Err(bad("unknown private key version", v.at))
+    }
+    let a = expect(d, v.end, s.end, 48, "a key algorithm")?
+    let o = expect(d, a.start, a.end, 6, "a key algorithm identifier")?
+    let id = oid_hex(d, o)
+    let params = encoding.hex_encode(substr(d, o.end, a.end))
+    let k = expect(d, a.end, s.end, 4, "the private key")?
+    let inner = body(d, k)
+    if id == "2b6570" && params == "" {
+        // CurvePrivateKey ::= OCTET STRING (the 32-byte seed)
+        if len(inner) != 34 || inner[0] != 4 || inner[1] != 32 {
+            return Err(bad("bad Ed25519 private key", k.at))
+        }
+        return Ok(Ed25519Secret(substr(inner, 2, 34)))
+    }
+    if id == "2a864886f70d010101" && params == "0500" {
+        return rsa_private(inner)
+    }
+    if id == "2a8648ce3d0201" {
+        return Err("x509: ECDSA keys cannot sign TLS handshakes here (ADR 0019); use an RSA key of 3072 bits or more, or Ed25519")
+    }
+    return Err("x509: unsupported private key algorithm")
+}
+
+// A PKCS#1 RSAPrivateKey (RFC 8017 A.1.2): two-prime only.
+fn rsa_private(d: Str) -> Result<PrivateKey, Str> {
+    let s = expect(d, 0, len(d), 48, "an RSA private key")?
+    if s.end != len(d) {
+        return Err(bad("trailing bytes after the RSA private key", 0))
+    }
+    let v = expect(d, s.start, s.end, 2, "an RSA key version")?
+    if body(d, v) != from_byte(0) {
+        return Err(bad("multi-prime RSA keys are not supported", v.at))
+    }
+    let nx = der_read(d, v.end, s.end)?
+    let n = unsigned(d, nx)?
+    let ex = der_read(d, nx.end, s.end)?
+    let e = unsigned(d, ex)?
+    let dx = der_read(d, ex.end, s.end)?
+    let priv = unsigned(d, dx)?
+    let end = rsa_rest(d, dx.end, s.end)?
+    if end != s.end {
+        return Err(bad("trailing bytes in the RSA private key", 0))
+    }
+    if !crypto.rsa_key_ok(n, e) || len(priv) > len(n) {
+        return Err("x509: the RSA key is outside what is accepted (2048 to 8192 bits, odd e)")
+    }
+    return Ok(RsaSecret(n, e, priv))
+}
+
+// Skips the five CRT integers (p, q, dP, dQ, qInv) and returns where they end.
+fn rsa_rest(d: Str, at: Int, limit: Int) -> Result<Int, Str>
+    requires 0 <= at && at <= limit && limit <= len(d)
+    ensures match result { Ok(e) => at <= e && e <= limit, _ => true }
+{
+    var i = at
+    var k = 0
+    while k < 5
+        invariant at <= i && i <= limit && 0 <= k && k <= 5
+        decreases 5 - k
+    {
+        let x = der_read(d, i, limit)?
+        let ignored = unsigned(d, x)?
+        i = x.end
+        k = k + 1
+    }
+    return Ok(i)
+}
+
+// Whether private key `k` belongs to the public key of certificate `c`.
+pub fn key_matches(k: PrivateKey, c: Cert) -> Bool {
+    match k {
+        Ed25519Secret(seed) => {
+            if len(seed) != 32 {
+                return false
+            }
+            match c.key {
+                Ed25519Key(p) => { return p == crypto.ed25519_public(seed) }
+                _ => { return false }
+            }
+        }
+        RsaSecret(n, e, d) => {
+            match c.key {
+                RsaKey(cn, ce) => { return cn == n && ce == e }
+                _ => { return false }
+            }
+        }
+    }
+}
+
+// ---- chains
+
+// The longest chain `verify` builds, leaf and root included.
+pub fn max_depth() -> Int {
+    return 10
+}
+
+fn valid_at(c: Cert, now: Int) -> Bool {
+    return c.not_before <= now && now <= c.not_after
+}
+
+// Whether `c` may issue a certificate with `below` CA certificates under
+// it, at time `now`, for a TLS server.
+fn can_issue(c: Cert, below: Int, now: Int) -> Bool {
+    if !c.ext.is_ca || !valid_at(c, now) {
+        return false
+    }
+    if c.ext.has_key_usage && !c.ext.can_sign_certs {
+        return false
+    }
+    if c.ext.has_eku && !c.ext.server_auth {
+        return false
+    }
+    return c.ext.path_len < 0 || below <= c.ext.path_len
+}
+
+// The first certificate in `cs` that issued `c` and may do so: its subject
+// is `c`'s issuer, it may issue with `below` CAs under it, and `c`'s
+// signature checks under its key. -1 when there is none.
+fn issuer_of(c: Cert, cs: [Cert], below: Int, now: Int) -> Int
+    ensures -1 <= result && result < len(cs)
+{
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i && i <= len(cs)
+        decreases len(cs) - i
+    {
+        if cs[i].subject == c.issuer && can_issue(cs[i], below, now) && check_signature(c, cs[i].key) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// Checks the leaf of a TLS server: valid at `now`, for `host`, and allowed
+// to authenticate a server.
+fn leaf_ok(c: Cert, host: Str, now: Int) -> Result<Bool, Str> {
+    if !valid_at(c, now) {
+        return Err("x509: the certificate has expired or is not yet valid")
+    }
+    if !matches_host(c, host) {
+        return Err("x509: the certificate is not valid for " + host)
+    }
+    if c.ext.has_eku && !c.ext.server_auth {
+        return Err("x509: the certificate is not for TLS servers")
+    }
+    if c.ext.has_key_usage && !c.ext.can_sign {
+        return Err("x509: the certificate's key may not sign")
+    }
+    return Ok(true)
+}
+
+// Verifies the chain a TLS server sent (`chain`, leaf first, then
+// intermediates in any order) against trusted `roots`, for `host` at time
+// `now` (YYYYMMDDHHMMSS, see `time_of_unix`). The result is the number of
+// certificates in the path built, root included.
+//
+// Each step looks for the issuer among the roots first, then among the
+// unused intermediates, and takes the first one whose subject matches, that
+// may issue certificates (CA flag, key usage, extended key usage, path
+// length, validity) and whose key checks the signature. The roots' own
+// signatures are not checked: trust in them is the caller's choice.
+pub fn verify(chain: [Cert], roots: [Cert], host: Str, now: Int) -> Result<Int, Str> {
+    if len(chain) == 0 {
+        return Err("x509: no certificate")
+    }
+    let leaf = chain[0]
+    let ok = leaf_ok(leaf, host, now)?
+    var cur = leaf
+    var used: [Bool] = []
+    var k = 0
+    while k < len(chain)
+        invariant 0 <= k && k <= len(chain) && len(used) == k
+        decreases len(chain) - k
+    {
+        used = push(used, k == 0)
+        k = k + 1
+    }
+    var depth = 1
+    while depth < max_depth()
+        invariant 1 <= depth && depth <= max_depth() && len(used) == len(chain)
+        decreases max_depth() - depth
+    {
+        let r = issuer_of(cur, roots, depth - 1, now)
+        if r >= 0 {
+            return Ok(depth + 1)
+        }
+        let i = unused_issuer(cur, chain, used, depth - 1, now)
+        if i < 0 {
+            return Err("x509: no trusted issuer for " + name_hint(cur))
+        }
+        used[i] = true
+        cur = chain[i]
+        depth = depth + 1
+    }
+    return Err("x509: the chain is longer than " + to_str(max_depth()) + " certificates")
+}
+
+fn unused_issuer(c: Cert, cs: [Cert], used: [Bool], below: Int, now: Int) -> Int
+    requires len(used) == len(cs)
+    ensures -1 <= result && result < len(cs)
+{
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i && i <= len(cs)
+        decreases len(cs) - i
+    {
+        if !used[i] && cs[i].subject == c.issuer && can_issue(cs[i], below, now) && check_signature(c, cs[i].key) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The first DNS name of `c`, or "the certificate", for error messages.
+fn name_hint(c: Cert) -> Str {
+    if len(c.ext.dns_names) > 0 {
+        return c.ext.dns_names[0]
+    }
+    return "the certificate"
+}

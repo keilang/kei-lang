@@ -1,0 +1,108 @@
+// A std/tls server for interoperability tests:
+//   server <certificate chain PEM file> <private key PEM file> <port> <connections>
+// prints "ready" on stderr (or "identity: <why>" there and exits 1; stderr
+// is unbuffered, so a test can wait for the line), then for each of
+// <connections> connections completes a handshake, reads one message and
+// answers "echo <server name>: <message>" before closing with close_notify.
+// A refused handshake prints "refused: <why>" on stdout and counts as a
+// connection.
+import "std/core"
+import "std/net"
+import "std/os"
+import "std/strconv"
+import "std/tls"
+
+fn file(io: Io, path: Str) -> Str {
+    match os.read_file(io, path) {
+        os.Content(s) => { return s }
+        os.ReadError(e) => { return "" }
+    }
+}
+
+// Waits for the next connection.
+fn next(io: Io, l: net.Listener) -> Result<net.Conn, Str> {
+    while true
+        decreases *
+    {
+        match net.accept(io, l) {
+            net.Accepted(c) => { return Ok(c) }
+            net.NoConn => {
+                let ignored = net.wait(io, 1000)
+            }
+            net.AcceptFailed(why) => { return Err(why) }
+        }
+    }
+    return Err("unreachable")
+}
+
+fn serve(io: Io, tcp: net.Conn, id: tls.Identity) {
+    match tls.accept(io, tcp, id, 5000) {
+        Ok(conn) => {
+            var c = conn
+            let got = tls.read(io, &c, 5000)
+            match got {
+                Ok(data) => {
+                    let reply = "echo " + tls.server_name(c.session) + ": " + data
+                    let e = tls.write(io, &c, reply, 5000)
+                    if e != "" {
+                        os.print(io, "write: " + e + "\n")
+                    }
+                }
+                Err(why) => {
+                    os.print(io, "read: " + why + "\n")
+                }
+            }
+            tls.shutdown(io, &c)
+        }
+        Err(why) => {
+            os.print(io, "refused: " + why + "\n")
+        }
+    }
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) != 4 {
+        os.eprint(io, "usage: server cert.pem key.pem port connections\n")
+        os.exit(io, 2)
+        return
+    }
+    let port = core.ok_or(strconv.parse_int(a[2]), -1)
+    let n = core.ok_or(strconv.parse_int(a[3]), -1)
+    if port < 1 || port > 65535 || n < 0 {
+        os.eprint(io, "bad port or count\n")
+        os.exit(io, 2)
+        return
+    }
+    match tls.identity(file(io, a[0]), file(io, a[1])) {
+        Ok(id) => {
+            match net.listen(io, "127.0.0.1", port, 16, false) {
+                Ok(l) => {
+                    let watched = net.watch_listener(io, l)
+                    os.eprint(io, "ready\n")
+                    var i = 0
+                    while i < n
+                        invariant 0 <= i
+                        decreases n - i
+                    {
+                        match next(io, l) {
+                            Ok(tcp) => { serve(io, tcp, id) }
+                            Err(why) => {
+                                os.print(io, "accept: " + why + "\n")
+                            }
+                        }
+                        i = i + 1
+                    }
+                }
+                Err(why) => {
+                    os.eprint(io, "listen: " + why + "\n")
+                    os.exit(io, 1)
+                }
+            }
+        }
+        Err(why) => {
+            os.eprint(io, "identity: " + why + "\n")
+            os.exit(io, 1)
+        }
+    }
+}

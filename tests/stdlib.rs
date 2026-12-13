@@ -150,3 +150,105 @@ fn tls_vectors_and_properties_hold() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
 }
+
+/// Runs the std/x509 test tool on a PEM file with the given arguments.
+fn x509_tool(bin: &std::path::Path, pem: &[u8], args: &[&str]) -> String {
+    use std::io::Write;
+    let mut child = Command::new(bin)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("run x509 tool");
+    child.stdin.take().unwrap().write_all(pem).unwrap();
+    let out = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// std/x509: every function is proved; certificates made by Python's
+/// `cryptography` parse and their chains check out (Ed25519, ECDSA P-256,
+/// RSA PKCS#1 v1.5 and RSA-PSS signatures); malformed, tampered and
+/// unknown-critical certificates are refused; and every root of the system
+/// store parses, with every RSA and P-256 self-signature valid.
+#[test]
+fn x509_parses_and_checks_certificates() {
+    let (code, out, err) = kei(&["verify", "tests/x509/proved", "--strict", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let v = json(&out);
+    let fns: Vec<_> = v["functions"].as_array().unwrap().iter().filter(|f| f["name"].as_str().unwrap().starts_with("std/x509.")).collect();
+    assert!(fns.len() >= 25, "{out}");
+    for f in fns {
+        assert_eq!(f["status"], "proved", "{f}");
+    }
+    let (code, out, err) = kei(&["test", "tests/x509/props.kei", "-n", "200"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+    let bin = std::env::temp_dir().join(format!("x509tool-{}", std::process::id()));
+    let (code, out, err) = kei(&["build", "tests/x509/tool", "-o", bin.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    let data = |f: &str| std::fs::read(format!("{}/tests/x509/data/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let run = |f: &str, host: &str| x509_tool(&bin, &data(f), &["chain", host]);
+
+    let out = run("chain-ecdsa.pem", "x.example.com");
+    assert!(out.starts_with("ok ecdsa ed25519 ca=0 self=0 20250101000000-20350101000000\nok rsa-pkcs1 p256 ca=1 self=0"), "{out}");
+    assert!(out.contains("signed 0 1\nsigned 1 1\nhost 1\n"), "{out}");
+    for (host, want) in
+        [("example.com", "1"), ("EXAMPLE.com.", "1"), ("a.b.example.com", "0"), ("example.org", "0"), ("*.example.com", "0")]
+    {
+        assert!(run("chain-ecdsa.pem", host).ends_with(&format!("host {want}\n")), "{host}");
+    }
+    let out = run("chain-pss.pem", "www.kei.test");
+    assert!(out.starts_with("ok rsa-pss p256 ca=0"), "{out}");
+    assert!(out.contains("signed 0 1\nsigned 1 1\nhost 1\n"), "{out}");
+    let out = run("chain-ed25519.pem", "a.kei.test");
+    assert!(out.contains("ok ed25519 ed25519 ca=1 self=1"), "{out}");
+    assert!(out.contains("signed 0 1\nhost 1\n"), "{out}");
+
+    // A certificate checked against the wrong issuer, or with a changed byte.
+    let mut wrong = data("chain-ecdsa.pem");
+    let root = data("chain-pss.pem");
+    let leaf_end = String::from_utf8_lossy(&wrong).find("-----END CERTIFICATE-----\n").unwrap() + 26;
+    wrong.truncate(leaf_end);
+    wrong.extend_from_slice(&root);
+    assert!(x509_tool(&bin, &wrong, &["chain", "example.com"]).contains("signed 0 0\n"));
+    assert!(run("tampered.pem", "example.com").contains("signed 0 0\n"));
+
+    let out = run("critical-unknown.pem", "x");
+    assert!(out.starts_with("err x509: unsupported critical extension"), "{out}");
+    assert!(run("noncritical-unknown.pem", "x").starts_with("ok "));
+    let out = run("malformed.pem", "x");
+    let lines: Vec<_> = out.lines().filter(|l| l.starts_with("err ")).collect();
+    assert_eq!(lines.len(), 3, "{out}");
+
+    // Chain verification: the last certificate of each file is the root.
+    let verify =
+        |f: &str, host: &str, now: &str| x509_tool(&bin, &data(f), &["verify", host, now, "1"]).lines().last().unwrap_or("").to_string();
+    assert_eq!(verify("chain-ecdsa.pem", "x.example.com", "20300101000000"), "verified 3");
+    assert_eq!(verify("chain-pss.pem", "www.kei.test", "20300101000000"), "verified 3");
+    assert_eq!(verify("chain-ed25519.pem", "a.kei.test", "20300101000000"), "verified 2");
+    assert_eq!(
+        verify("chain-ecdsa.pem", "x.example.com", "20360101000000"),
+        "refused x509: the certificate has expired or is not yet valid"
+    );
+    assert_eq!(
+        verify("chain-ecdsa.pem", "x.example.org", "20300101000000"),
+        "refused x509: the certificate is not valid for x.example.org"
+    );
+    assert!(verify("pathlen.pem", "deep.kei.test", "20300101000000").starts_with("refused x509: no trusted issuer"));
+    assert!(verify("non-ca-issuer.pem", "c.kei.test", "20300101000000").starts_with("refused x509: no trusted issuer"));
+    assert_eq!(verify("client-only.pem", "client.kei.test", "20300101000000"), "refused x509: the certificate is not for TLS servers");
+    assert!(verify("tampered.pem", "example.com", "20300101000000").starts_with("refused"));
+
+    // The system's root store, where there is one.
+    if let Ok(pem) = std::fs::read("/etc/ssl/certs/ca-certificates.crt") {
+        let out = x509_tool(&bin, &pem, &[]);
+        assert!(out.lines().count() >= 50, "{out}");
+        for l in out.lines() {
+            assert!(l.starts_with("ok "), "{l}");
+            if l.starts_with("ok rsa-pkcs1 ") || l.starts_with("ok rsa-pss ") || l.starts_with("ok ecdsa p256 ") {
+                assert!(l.contains(" self=1 "), "{l}");
+            }
+        }
+    }
+    let _ = std::fs::remove_file(bin);
+}

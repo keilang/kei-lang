@@ -7,6 +7,7 @@ import "std/core"
 import "std/crypto"
 import "std/encoding"
 import "std/tls"
+import "std/x509"
 
 fn hex(s: Str) -> Str {
     return encoding.hex_encode(s)
@@ -143,7 +144,7 @@ property client_hello_shape(n: Int)
     let h = s.hello
     assert tls.record_length(h) == len(h)
     assert h[0] == 22 && h[5] == 1
-    assert !tls.is_connected(s.client) && !tls.is_done(s.client)
+    assert !tls.is_connected(s.session) && !tls.is_done(s.session)
 }
 
 // Whatever a peer sends, the client never connects without the handshake,
@@ -152,9 +153,9 @@ property client_survives_any_input(a: Str, b: Str)
     requires len(a) <= 300 && len(b) <= 300
 {
     let s = fresh()
-    let x = tls.client_input(s.client, a)
-    let y = tls.client_input(x.client, b)
-    assert !tls.is_connected(y.client)
+    let x = tls.input(s.session, a)
+    let y = tls.input(x.session, b)
+    assert !tls.is_connected(y.session)
     assert len(x.out) == 0 && len(y.out) == 0
 }
 
@@ -164,6 +165,93 @@ property alert_before_hello(n: Int)
     requires 0 <= n && n <= 1
 {
     let s = fresh()
-    let x = tls.client_input(s.client, from_byte(21) + from_byte(3) + from_byte(3) + from_byte(0) + from_byte(2) + from_byte(2) + from_byte(40))
-    assert tls.is_done(x.client) && tls.error(x.client) == "server sent alert 40"
+    let x = tls.input(s.session, from_byte(21) + from_byte(3) + from_byte(3) + from_byte(0) + from_byte(2) + from_byte(2) + from_byte(40))
+    assert tls.is_done(x.session) && tls.error(x.session) == "server sent alert 40"
+}
+
+// The same for a client that validates certificates against roots: arbitrary
+// input never connects it, and its ClientHello is a well-formed record.
+property roots_client_survives_any_input(a: Str, b: Str)
+    requires len(a) <= 300 && len(b) <= 300
+{
+    var none: [x509.Cert] = []
+    let s = tls.client_roots(crypto.sha256("secret"), crypto.sha256("random"), none, "example.com", 20300101000000)
+    assert tls.record_length(s.hello) == len(s.hello)
+    let x = tls.input(s.session, a)
+    let y = tls.input(x.session, b)
+    assert !tls.is_connected(y.session)
+    assert len(x.out) == 0 && len(y.out) == 0
+}
+
+// ---- the server
+
+// A server identity with an Ed25519 key; the certificate bytes are not
+// examined by a pinned client.
+fn ed_identity() -> tls.Identity {
+    return tls.Identity { chain: ["not a certificate"], key: x509.Ed25519Secret(crypto.sha256("server key")) }
+}
+
+fn fresh_server() -> tls.Session {
+    return tls.server(ed_identity(), crypto.sha256("s secret"), crypto.sha256("s random"), crypto.sha256("s salt"))
+}
+
+// Runs a pinned std/tls client against a std/tls server in memory until
+// both are connected or one fails (at most a few rounds).
+struct Pair { c: tls.Session, s: tls.Session }
+
+fn handshake_pair(seed: Str) -> Pair {
+    let pin = crypto.ed25519_public(crypto.sha256("server key"))
+    let st = tls.client(crypto.sha256(seed + "c"), crypto.sha256(seed + "r"), pin, "kei.example")
+    let s1 = tls.input(fresh_server(), st.hello)
+    let c1 = tls.input(st.session, s1.out)
+    let s2 = tls.input(s1.session, c1.out)
+    return Pair { c: c1.session, s: s2.session }
+}
+
+// The two sides of std/tls complete a handshake with each other, agree on
+// the traffic keys in both directions and see the requested server name.
+property server_and_client_connect(seed: Str)
+    requires len(seed) <= 40
+{
+    let p = handshake_pair(seed)
+    assert tls.is_connected(p.c) && tls.is_connected(p.s)
+    assert tls.server_name(p.s) == "kei.example"
+    let a = tls.seal(p.c, "ping " + seed)
+    let b = tls.input(p.s, a.out)
+    var s = b.session
+    let got = tls.take(&s)
+    assert got == "ping " + seed
+    let r = tls.seal(s, "pong")
+    let q = tls.input(a.session, r.out)
+    var c = q.session
+    let back = tls.take(&c)
+    assert back == "pong"
+}
+
+// Whatever a client sends, the server never connects without a valid
+// handshake, never crashes, and before keys exist answers at most with an
+// alert.
+property server_survives_any_input(a: Str, b: Str)
+    requires len(a) <= 300 && len(b) <= 300
+{
+    let x = tls.input(fresh_server(), a)
+    let y = tls.input(x.session, b)
+    assert !tls.is_connected(y.session)
+    assert len(x.out) == 0 || x.out[0] == 21 || x.out[0] == 22
+}
+
+// A ClientHello with its bytes corrupted at one position is refused or
+// handled, never accepted into a connection.
+property server_survives_corrupt_hello(i: Int, v: Int)
+    requires 0 <= i && i <= 2000 && 0 <= v && v <= 255
+{
+    let pin = crypto.ed25519_public(crypto.sha256("server key"))
+    let st = tls.client(crypto.sha256("c"), crypto.sha256("r"), pin, "kei.example")
+    let h = st.hello
+    var bad = h
+    if i < len(h) {
+        bad = substr(h, 0, i) + from_byte(v) + substr(h, i + 1, len(h))
+    }
+    let x = tls.input(fresh_server(), bad)
+    assert !tls.is_connected(x.session)
 }

@@ -358,3 +358,31 @@ property signatures_reject_junk(k: Str, s: Str, m: Str)
     assert !crypto.p256_verify(crypto.Sha256, from_byte(4) + crypto.sha512(k), m, crypto.sha512(s))
     assert !crypto.p256_verify(crypto.Sha256, k, m, s)
 }
+
+// RSA-PSS signing (a 3072-bit test key made with Python's `cryptography`):
+// what `rsa_pss_sign` produces verifies, with any salt and message, and a
+// wrong private exponent fails instead of producing a bad signature.
+fn test_n() -> Str {
+    return bytes("e23c14e6785ccad030e19e5d1545096b425e1d66b0bbd03ad6d43045d20e472092998e1318c9a46335336f056467f1a9e3be9578f2ad62d06fc4c81a6599de90ae32f18e6468debef22f4c8a015e12bfa44119d967fa227066e98fe15bb2a3240e60e217170f2e9691be0f1c221909450dededce62d5c77e1fb7259950c9cd4db82aa5c6210f6b59346a7b089e41ebd0936831b3198e8ea9f052a4b292dbc6a895490a0731f027501d57605f66a1067113a27e5730c0ce29897b705247aa09ca2625df7e9f67349f611391b218230bca2e91a8857d455c8965ed412817e34e7526f1a377767b83942eaacd0fdcf74a6234efc9e5c2a0bcf0c92ab279c0c4b7405c21785cef5037d801872920cd3baa16495b27b9fbb0edafb2ad683c8a8238dfb90ad3e12305022e651d67ff9f0772f7a88ff01107570ddeecd907b7df4895f0d354d9a4ebe45ed128dda09078e9e7067ae531739be4bd7e4efcfc9429df96f8300bfcdb62dff3346d7692d00aa4a7d5302e16c4f0ef371852e8cda39e91c867")
+}
+
+fn test_d() -> Str {
+    return bytes("3f91a051ce3a4ca6c9456c493d83c38cc6fe4906a4dc713b474822344c3cc4d1ab3fc8832730e9a712b8dc1648cb4845738006e2105695f079a7728eb043d71d1245b0485180822e6740d121ea1673f03388336a3a6437af1bcbbf2914aa125b3c4b0edc6c175100effcd6a41214b4dd1977e49d5c7a336f061c614d3e3d261a1388b04206e21d48d8889effa1f066019a99e97528d63cd2157c33591618f92e3f9c615bfa353fe6ac07f4457a41fedc612704971d54dfd91e0f7855365bda19d2edec7a986537a022057565f90f770ebbe93bbb66ac29ecfe696a8d16b5d39867cd440add9f2bd08367e4a46883109bfb770ac6802c43c9cf994860b70cd68233e7a3d4b7c56b89e01b01ded0e6342ce012485e2b43e126ecaa06d7e6aa660ccc7fe9c1d34172caee0f83f4e1b6fcce7d6304aa45bd5a2d00a80507da334af8f2f414b44e2913346623bbc2ac42c58c468603156b0a6700f9423de4a889ef75b56d5f9bd8ebb2dcec99027a0c8714527e51944a9666d8140a3e0c726b911bc9")
+}
+
+property rsa_pss_signs(m: Str, seed: Str) {
+    let salt = crypto.sha256(seed)
+    let e = bytes("010001")
+    match crypto.rsa_pss_sign(crypto.Sha256, test_n(), e, test_d(), salt, m) {
+        Some(sig) => {
+            assert crypto.rsa_pss_verify(crypto.Sha256, test_n(), e, m, sig)
+            assert !crypto.rsa_pss_verify(crypto.Sha256, test_n(), e, m + "x", sig)
+        }
+        None => { assert false }
+    }
+    // (signing is slow, so the failure cases run for short messages only)
+    if len(m) < 2 {
+        assert crypto.rsa_pss_sign(crypto.Sha256, test_n(), e, flip(test_d(), 5), salt, m) is None
+        assert crypto.rsa_pss_sign(crypto.Sha256, test_n(), e, test_d(), "short", m) is None
+    }
+}

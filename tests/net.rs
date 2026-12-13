@@ -31,7 +31,10 @@ struct Server {
 
 impl Server {
     fn start(bin: &std::path::Path, arg: &str, port: u16) -> Server {
-        let child = Command::new(bin).arg(arg).spawn().expect("start server");
+        Server::start_args(bin, &[arg], port)
+    }
+    fn start_args(bin: &std::path::Path, args: &[&str], port: u16) -> Server {
+        let child = Command::new(bin).args(args).spawn().expect("start server");
         let t = Instant::now();
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
             assert!(t.elapsed() < Duration::from_secs(10), "server did not start");
@@ -346,7 +349,6 @@ fn http_client_end_to_end() {
     let (c, o) = client(&bin, &["GET", "http://127.0.0.1:18202/big"]);
     assert!(c == 0 && o.len() == 1_000_000 + "200\ntext/plain; charset=utf-8\n".len(), "{}", o.len());
     assert_eq!(srv.stop(), 0);
-    assert!(client(&bin, &["GET", "https://example.com/"]).1.contains("https is not supported"));
     assert!(client(&bin, &["GET", "ftp://x/"]).1.contains("only http://"));
     assert!(client(&bin, &["GET", "http://a b/"]).1.contains("invalid host"));
     assert!(client(&bin, &["GET", "http://x:99999/"]).1.contains("invalid port"));
@@ -427,4 +429,174 @@ fn tls_client_against_go() {
     let (code, _, err) = run("", "x", true);
     assert_eq!(code, 1);
     assert!(err.contains("does not hold the pinned key"), "{err}");
+
+    // Certificate chains: the server prints its root (DER, hex) and serves
+    // leaf + intermediate for "localhost".
+    let chain = |mode: &str, host: &str, other_root: bool| {
+        let mut srv = Command::new(&go_bin).args(["0", mode]).stdout(std::process::Stdio::piped()).spawn().expect("start go server");
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(srv.stdout.take().unwrap()), &mut line).unwrap();
+        let f: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(f[0], "ready", "{line}");
+        // another root: the Ed25519 root of the std/x509 fixtures
+        let root = if other_root { ed_root_hex(root) } else { f[2].to_string() };
+        let o = Command::new(&client).args([host, f[1], &format!("root={root}"), "hi"]).output().unwrap();
+        let _ = srv.kill();
+        let _ = srv.wait();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    for mode in ["chain-rsa", "chain-ed"] {
+        let (code, out, err) = chain(mode, "localhost", false);
+        assert_eq!((code, out.as_str()), (0, "echo: hi\nclosed\n"), "{mode}: {err}");
+    }
+    let refused = |mode: &str, host: &str, other_root: bool, why: &str| {
+        let (code, _, err) = chain(mode, host, other_root);
+        assert_eq!(code, 1, "{mode}");
+        assert!(err.contains(why), "{mode}: {err}");
+    };
+    refused("chain-ed", "127.0.0.1", false, "not valid for 127.0.0.1");
+    refused("chain-ed", "localhost", true, "no trusted issuer");
+    refused("expired", "localhost", false, "expired");
+    // handshake signatures with P-256 or RSA under 3072 bits are not accepted (ADR 0019)
+    refused("chain-p256", "localhost", false, "alert 40");
+    refused("chain-rsa2048", "localhost", false, "not accepted for handshakes");
+
+    // https:// through std/http's client
+    let https = build_pkg("tests/tls/https", "kei-https");
+    let mut srv = Command::new(&go_bin).args(["0", "https"]).stdout(std::process::Stdio::piped()).spawn().expect("start go server");
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(srv.stdout.take().unwrap()), &mut line).unwrap();
+    let f: Vec<&str> = line.split_whitespace().collect();
+    let get = |url: String| {
+        let o = Command::new(&https).args([url.as_str(), f[2]]).output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr))
+    };
+    let r1 = get(format!("https://localhost:{}/a/b?x=1", f[1]));
+    let r2 = get(format!("https://127.0.0.1:{}/", f[1]));
+    let _ = srv.kill();
+    let _ = srv.wait();
+    assert_eq!(r1, (0, "200 hello https GET /a/b\n".to_string()));
+    assert!(r2.0 == 1 && r2.1.contains("not valid for 127.0.0.1"), "{r2:?}");
+}
+
+/// The std/tls server (tests/tls/server) against Go's crypto/tls client
+/// (tests/tls/goclient) and against the std/tls client: Ed25519 and
+/// RSA-3072 identities (PKCS#8 and PKCS#1 keys), identities that are
+/// refused (RSA-2048, P-256, a key of another certificate), a client that
+/// needs a HelloRetryRequest and a client without X25519.
+#[test]
+fn tls_server_against_go() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let go_bin = std::env::temp_dir().join(format!("kei-goclient-{}", std::process::id()));
+    let out = Command::new("go")
+        .args(["build", "-o", go_bin.to_str().unwrap(), "."])
+        .current_dir(root.join("tests/tls/goclient"))
+        .output()
+        .expect("go is needed for this test (Go's crypto/tls is the peer)");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let dir = std::env::temp_dir().join(format!("kei-tlsserver-certs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = dir.to_str().unwrap().to_string();
+    let o = Command::new(&go_bin).args(["gen", &d]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let server = build_pkg("tests/tls/server", "kei-tlsserver");
+    let client = build_pkg("tests/tls/client", "kei-tlsclient");
+    let path = |f: &str| dir.join(f).to_str().unwrap().to_string();
+    // starts the server for `n` connections and waits for "ready"
+    let start = |cert: &str, key: &str, n: &str| {
+        let mut srv = Command::new(&server)
+            .args([path(cert), path(key), "18204".to_string(), n.to_string()])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("start server");
+        // "ready" comes on stderr, which is not buffered
+        let mut e = std::io::BufReader::new(srv.stderr.take().unwrap());
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut e, &mut line).unwrap();
+        let r = std::io::BufReader::new(srv.stdout.take().unwrap());
+        (srv, r, line)
+    };
+    let go_at = |port: &str, args: &[&str]| {
+        let mut a = vec![port, d.as_str()];
+        a.extend_from_slice(args);
+        let o = Command::new(&go_bin).args(&a).output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let go = |args: &[&str]| go_at("18204", args);
+    let root_hex = pem_der_hex(&dir.join("root.pem"), 1);
+    for (cert, key) in [("ed.pem", "ed.key"), ("rsa.pem", "rsa.key"), ("rsa.pem", "rsa1.key")] {
+        let (mut srv, mut r, line) = start(cert, key, "4");
+        assert_eq!(line, "ready\n", "{cert} {key}");
+        let (code, out, err) = go(&["localhost", "hello"]);
+        assert_eq!((code, out.as_str()), (0, "echo localhost: hello\nclosed\n"), "{cert} {key}: {err}");
+        let (code, out, err) = go(&["localhost", "retry", "hrr"]);
+        assert_eq!((code, out.as_str()), (0, "echo localhost: retry\nclosed\n"), "{cert} {key}: {err}");
+        let (code, _, err) = go(&["localhost", "x", "p256"]);
+        assert_eq!(code, 1, "{cert} {key}");
+        assert!(err.contains("handshake failure"), "{err}");
+        let o = Command::new(&client).args(["localhost", "18204", &format!("root={root_hex}"), "from kei"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "echo localhost: from kei\nclosed\n", "{}", String::from_utf8_lossy(&o.stderr));
+        assert_eq!(srv.wait().unwrap().code(), Some(0));
+        let mut rest = String::new();
+        std::io::Read::read_to_string(&mut r, &mut rest).unwrap();
+        assert_eq!(rest, "refused: the client does not support X25519\n");
+    }
+    // std/http serving HTTPS: three requests over one keep-alive connection
+    let https = build_pkg("tests/http/server", "kei-https-server");
+    for (cert, key) in [("ed.pem", "ed.key"), ("rsa.pem", "rsa.key")] {
+        let srv = Server::start_args(&https, &["4", &path(cert), &path(key)], 18205);
+        let (code, out, err) = go_at("18205", &["localhost", "/users/1,/users/2,/q?name=kei", "http"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "200 user 1\n200 user 2\n200 name=kei\nconnections 1\n", "{cert}: {err}");
+        // a client that speaks plain HTTP to the HTTPS port is closed without an answer
+        let mut c = srv.conn();
+        c.write_all(b"GET / HTTP/1.1\r\nHost: t\r\n\r\n").unwrap();
+        let mut b = Vec::new();
+        let _ = c.read_to_end(&mut b);
+        assert!(!String::from_utf8_lossy(&b).contains("HTTP/1.1"), "{b:?}");
+        assert_eq!(srv.stop(), 0);
+    }
+    for (cert, key, why) in [
+        ("rsa2048.pem", "rsa2048.key", "below 3072 bits"),
+        ("p256.pem", "p256.key", "ECDSA keys cannot sign"),
+        ("ed.pem", "rsa.key", "does not belong to the first certificate"),
+    ] {
+        let (mut srv, _, line) = start(cert, key, "1");
+        assert!(line.starts_with("identity: ") && line.contains(why), "{line}");
+        assert_eq!(srv.wait().unwrap().code(), Some(1));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The DER (hex) of the Ed25519 root in tests/x509/data/chain-ed25519.pem.
+fn ed_root_hex(root: &std::path::Path) -> String {
+    pem_der_hex(&root.join("tests/x509/data/chain-ed25519.pem"), 2)
+}
+
+/// The DER (hex) of the `nth` (from 1) certificate of a PEM file.
+fn pem_der_hex(file: &std::path::Path, nth: usize) -> String {
+    let pem = std::fs::read_to_string(file).unwrap();
+    let block = pem.split("-----BEGIN CERTIFICATE-----").nth(nth).unwrap().split("-----END CERTIFICATE-----").next().unwrap();
+    let b64: String = block.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut out = Vec::new();
+    let mut acc = 0u32;
+    let mut bits = 0;
+    for c in b64.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue,
+        };
+        acc = (acc << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    out.iter().map(|b| format!("{b:02x}")).collect()
 }

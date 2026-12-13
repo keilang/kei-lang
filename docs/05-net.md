@@ -128,7 +128,8 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 
 `get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、新しい接続を使って 1 つのリクエストを送信し、レスポンス全体を読み込みます（`Connection: close`）。いずれも `Result<ClientResponse, Str>` を返し、失敗時は理由の文字列を持つ `Err` になります。
 
-- URL は `http://host[:port][/path][?query]` だけを受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。`https://`、ユーザー情報（`user@`）、フラグメント（`#...`）を含む場合は `Err(理由)` を返します。
+- URL は `http://host[:port][/path][?query]` と `https://host[:port][/path][?query]` を受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。ユーザー情報（`user@`）やフラグメント（`#...`）を含む URL や、ほかのスキームでは `Err(理由)` を返します。
+- `https://` は `std/tls` で接続し、サーバーの証明書チェーンを `ClientOptions` の `roots` で検証します。`roots` が空（既定）なら OS のルートストア（`tls.system_roots`）を使います。ホスト名が一致しない、期限切れ、信頼できない発行者などの証明書では `Err(理由)` を返し、検証を省く設定はありません。
 - メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ、何も送信せず `Err(理由)` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
 - レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばし、Content-Length の重複や Transfer-Encoding との矛盾は `Err` として拒否します。
 - `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `Err(理由)` を返します。
@@ -156,7 +157,7 @@ Go net/http 約 77,000 req/s。どちらも負荷ツール側が律速してい�
 
 ## 制限と今後
 
-- TLS は未対応です。当面はリバースプロキシ（Caddy・nginx など）の後ろで使ってください。TLS を実装する際は TLS 1.3 と AEAD のみを採用し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](adr/0006-tls-and-crypto-policy.md)）
+- HTTPS で待ち受けるには、`tls.identity(cert_pem, key_pem)` で証明書チェーン（葉が先頭）と秘密鍵を読み込み、`http.with_tls(cfg, identity)` を `serve` に渡します。イベントループ・プリフォーク・上限・タイムアウトは HTTP と同じで、TLS のハンドシェイクも読み込みのタイムアウト内に終わる必要があります。接続ごとの TLS の状態は `std/tls` の状態機械が持ち、アプリケーションには復号されたリクエストだけが届きます。平文の HTTP が送られてきた接続は、応答せずに閉じます。`examples/webserver` は、引数に証明書と鍵のファイルを渡すと HTTPS で動きます。`std/http` を使わずに、受け付けた TCP 接続に対して `tls.accept(io, tcp, identity, timeout_ms)` を呼び、TLS 1.3 の接続（`tls.Conn`）にすることもできます。署名は Ed25519 と 3072 ビット以上の RSA-PSS だけです（[ADR 0025](adr/0025-tls-server.md)）。Let's Encrypt の証明書は `certbot --key-type rsa --rsa-key-size 3072` で作ってください。TLS は TLS 1.3 と AEAD のみを採用し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](adr/0006-tls-and-crypto-policy.md)）
 - ハンドラの中で遅い I/O をするとそのワーカーが止まります。構造化並行（タスク・キャンセル・タイムアウト）は次の段階です
 - Windows はまだ動きません（ビルドは通り、すべての呼び出しが失敗を返します）
 - HTTP/2 は今後

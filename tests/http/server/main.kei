@@ -1,6 +1,7 @@
 // A server with short limits and timeouts, driven by tests/net.rs.
 import "std/http"
 import "std/os"
+import "std/tls"
 
 fn route(io: Io, req: http.Request) -> http.Response {
     if len(req.path) >= 5 && substr(req.path, 0, 5) == "/pub/" {
@@ -64,6 +65,13 @@ fn route(io: Io, req: http.Request) -> http.Response {
     return http.with_header(http.text(404, "nope\n"), "x-test", "1")
 }
 
+fn read_text(io: Io, path: Str) -> Str {
+    match os.read_file(io, path) {
+        os.Content(s) => { return s }
+        os.ReadError(e) => { return "" }
+    }
+}
+
 fn main(io: Io) {
     let a = os.args(io)
     var port = 18200
@@ -73,6 +81,9 @@ fn main(io: Io) {
     if len(a) >= 1 && a[0] == "3" {
         port = 18202
     }
+    if len(a) >= 1 && a[0] == "4" {
+        port = 18205
+    }
     var cfg = http.defaults("127.0.0.1", port)
     cfg.limits = http.Limits { max_head: 1024, max_headers: 10, max_body: 4096 }
     cfg.read_timeout_ms = 400
@@ -81,6 +92,17 @@ fn main(io: Io) {
     cfg.drain_timeout_ms = 2000
     if len(a) >= 1 && a[0] == "2" {
         cfg.workers = 2
+    }
+    // mode 4: HTTPS with the certificate chain and key files given next
+    if len(a) >= 3 && a[0] == "4" {
+        match tls.identity(read_text(io, a[1]), read_text(io, a[2])) {
+            Ok(id) => { cfg = http.with_tls(cfg, id) }
+            Err(why) => {
+                os.eprint(io, why + "\n")
+                os.exit(io, 1)
+                return
+            }
+        }
     }
     var srv = http.serve(io, cfg)
     while http.running(srv)

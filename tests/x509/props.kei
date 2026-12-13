@@ -1,0 +1,57 @@
+// Properties of std/x509, checked by `kei test`. The certificate fixtures
+// are checked by tests/stdlib.rs through tests/x509/tool.
+import "std/encoding"
+import "std/x509"
+
+// Any input either parses or is refused with a message; nothing fails.
+property parse_is_total(s: Str) {
+    match x509.parse(s) {
+        Ok(c) => { assert len(c.tbs) < len(s) }
+        Err(e) => { assert len(e) > 0 }
+    }
+}
+
+property pem_is_total(s: Str) {
+    let a = x509.pem_certs(s)
+    let b = x509.pem_certs("-----BEGIN CERTIFICATE-----\n" + s + "\n-----END CERTIFICATE-----\n")
+    assert a is Ok || a is Err
+    assert b is Ok || b is Err
+}
+
+// A DER element read anywhere stays inside the input.
+property der_stays_inside(s: Str, at: Int)
+    requires 0 <= at && at <= len(s)
+{
+    match x509.der_read(s, at, len(s)) {
+        Ok(x) => { assert at < x.start && x.start <= x.end && x.end <= len(s) }
+        Err(e) => { assert len(e) > 0 }
+    }
+}
+
+property unix_time_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    assert x509.time_of_unix(0) == 19700101000000
+    assert x509.time_of_unix(951782400) == 20000229000000
+    assert x509.time_of_unix(1735689599) == 20241231235959
+    assert x509.time_of_unix(4102444800) == 21000101000000
+    assert x509.time_of_unix(253402300799) == 99991231235959
+}
+
+// Later instants never give smaller timestamps.
+property unix_time_is_monotonic(a: Int, b: Int)
+    requires 0 <= a && a <= b && b <= 253402300799
+{
+    assert x509.time_of_unix(a) <= x509.time_of_unix(b)
+}
+
+// Reading a private key never crashes, whatever the text, and a PEM block
+// of junk is an error rather than a key.
+property private_key_is_total(s: Str) {
+    let r = x509.private_key(s)
+    let block = "-----BEGIN PRIVATE KEY-----\n" + encoding.base64_encode(s) + "\n-----END PRIVATE KEY-----\n"
+    let q = x509.private_key(block)
+    if len(s) < 16 {
+        assert q is Err
+    }
+}

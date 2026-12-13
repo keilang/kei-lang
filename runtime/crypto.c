@@ -160,6 +160,31 @@ static bool kei_x_crypto_rsa_pss_verify(int64_t h, kei_arr *n, kei_arr *e, int64
         (uint8_t *)n->data, (uint8_t *)e->data, (uint32_t)salt,
         (uint32_t)sig->len, (uint8_t *)sig->data, (uint32_t)m->len, (uint8_t *)m->data);
 }
+/* RSASSA-PSS signature of m under the private key (n, e, d), with MGF1 over
+   the same hash and the given salt, as len(n) bytes; "" when the key is
+   malformed or signing fails. HACL* exponentiates in constant time and
+   checks the signature before returning it. d is passed padded to len(n)
+   bytes so that its bit length does not leak through dBits. */
+static kei_arr *kei_x_crypto_rsa_pss_sign(int64_t h, kei_arr *n, kei_arr *e, kei_arr *d, kei_arr *salt, kei_arr *m) {
+    if (h < 0 || h > 2 || n->len < 1 || n->len > 2048 || e->len < 1 || e->len > n->len || d->len < 1 || d->len > n->len)
+        return kei_str_lit("", 0);
+    if (salt->len > n->len || (uint64_t)m->len > 0xffffffffu || n->data[0] == 0 || e->data[0] == 0)
+        return kei_str_lit("", 0);
+    uint8_t *dp = calloc((size_t)n->len, 1);
+    if (!dp) return kei_str_lit("", 0);
+    memcpy(dp + (n->len - d->len), d->data, (size_t)d->len);
+    kei_arr *o = kei_crypto_out(n->len);
+    bool ok = Hacl_RSAPSS_rsapss_skey_sign(kei_crypto_alg(h), kei_crypto_bits(n), kei_crypto_bits(e), (uint32_t)n->len * 8,
+        (uint8_t *)n->data, (uint8_t *)e->data, dp, (uint32_t)salt->len, (uint8_t *)salt->data,
+        (uint32_t)m->len, (uint8_t *)m->data, (uint8_t *)o->data);
+    memset(dp, 0, (size_t)n->len);
+    free(dp);
+    if (!ok) {
+        kei_release(o, 0);
+        return kei_str_lit("", 0);
+    }
+    return o;
+}
 /* The raw RSA public operation s^e mod n, as len(n) big-endian bytes, or ""
    when s >= n, n is even or the sizes are out of range. PKCS#1 v1.5 padding
    is checked in Kei. */

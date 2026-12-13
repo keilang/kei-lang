@@ -6,6 +6,14 @@
 
 ### 追加
 - 反例の実行確認（ロードマップ X2）: `kei verify` が `K0301` の出た関数を実行時検査付きで動かし、反例の入口での引数（診断の `inputs`）を単独で実行してから PBT を行う。診断の `replay` に `reproduced`（反例そのもの、またはテストが見つけた入力で実際に失敗した）・`not_reproduced`（実行しても契約を破らない。不変条件の不足などで証明が足りないだけの可能性が高い）・`not_run` を記録し、1 行の説明を表示する。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test`・`kei cert`・`kei build --allow-tested` が最初に実行する。`--no-replay` で実行確認を省ける（ADR 0024）
+- `std/http`: サーバーの HTTPS 対応。`with_tls(cfg, identity)` を `serve` に渡すと、同じイベントループ・プリフォーク・上限・タイムアウトのまま TLS 1.3 で待ち受ける（ハンドシェイクも読み込みのタイムアウト内）。接続を閉じる前に close_notify を送り、平文の HTTP が送られてきた接続は応答せずに閉じる。`examples/webserver` は証明書と鍵のファイルを引数に渡すと HTTPS で動く。Go の `net/http` クライアントとの相互接続（keep-alive で 3 リクエスト）をテストで確認
+- `std/tls`: OS の乱数で新しいサーバー接続を作る `server_for` と、`session_ok` の実行時版 `is_valid`
+- `std/tls`: TLS 1.3 サーバーのハンドシェイク。`identity(cert_pem, key_pem)` で証明書チェーンと秘密鍵を読み込み、鍵が葉の証明書と一致するかを確認する。状態機械 `server` とブロッキングの `accept(io, tcp, identity, timeout_ms)` を追加し、`server_name` でクライアントが指定したホスト名（SNI）を返す。署名は Ed25519 と 3072 ビット以上の RSA-PSS のみ（ADR 0019）。X25519 に対応しつつその鍵共有を含まない ClientHello には、HelloRetryRequest で X25519 の鍵共有を求める。クライアント証明書・セッション再開には未対応で、届いた 0-RTT データは読み飛ばす。Go の `crypto/tls`（1.24 と 1.27）・OpenSSL・`std/tls` のクライアントとの相互接続テストと、メモリ上でのクライアント・サーバー間の往復と任意入力に対する PBT で確認（ADR 0025）
+- `std/crypto`: RSA-PSS の署名 `rsa_pss_sign`（HACL\* の定数時間の実装を使い、返す前に署名を検証する）
+- `std/x509`: 秘密鍵の読み込み `private_key`（PKCS#8 の Ed25519・RSA、PKCS#1 の RSA。暗号化された鍵と ECDSA の鍵は理由を示して拒否）、`key_matches`、任意のラベルの PEM を読む `pem_blocks`
+- `std/http`: クライアントの `https://` 対応。`https://` の URL では `fetch`・`get` が `std/tls` で接続し、サーバーの証明書チェーンを `ClientOptions.roots`（空なら OS のルートストア）で検証する。`Url` に `secure`、`ClientOptions` に `roots` を追加し、Go の HTTPS サーバーとの相互接続テストで確認
+- `std/tls`: 証明書チェーンの検証。`dial(io, host, port, roots, timeout_ms)` は Certificate メッセージのチェーンを `std/x509` でルートまで検証し、CertificateVerify は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れる（ADR 0019）。OS のルートストアを読む `system_roots`（`SSL_CERT_FILE`、Debian・Fedora・macOS・openSUSE の既定の場所）と `roots_of`、状態機械の `client_roots` を追加。Go の `crypto/tls` サーバーとの相互接続テストに、RSA・Ed25519 のチェーンでの接続と、ホスト名不一致・別のルート・期限切れ・P-256 や RSA-2048 によるハンドシェイク署名の拒否を追加
+- `std/x509`: X.509 証明書の厳格な解析（最短形式の DER、バージョン 3 のみ、内外の署名アルゴリズムの一致、重複拡張と理解しない critical 拡張の拒否）、PEM の読み込み、発行者の鍵による署名の確認、SAN の DNS 名による名前照合（CN は使わず、ワイルドカードは左端の 1 ラベルのみ）、チェーン検証（有効期間・CA フラグ・鍵用途・EKU・パス長、最大 10 段）。I/O を持たず全関数を証明済み。Python の `cryptography` で作った証明書（Ed25519・P-256・RSA PKCS#1 v1.5・RSA-PSS）と、改ざん・不正な DER・規則違反のチェーンで確認し、システムのルートストアの全証明書を解析できることも確認（ADR 0023）
 - `kei verify --spec-check [--json]`（ロードマップ V3）: 契約そのものの品質を調べる。満たす入力のない `requires`（`K0304`、エラー）、`requires` と型だけから導ける `ensures`（`K0305`、警告）、本体に小さな変異（比較演算子の入れ替え、整数リテラルの変更、代入の削除など、1 関数あたり最大 12 個）を入れても証明が通る箇所（`K0306`、警告）を報告し、関数ごとの `spec_strength`（変異を検出できた割合）を出力する。`kei cert --spec-check` は関数ごとに `spec_strength` を加え、MCP の `kei_verify` は `spec_check` を受け付ける（ADR 0022）
 - `std/crypto`: 証明書の署名検証 `p256_verify`（ECDSA P-256、非圧縮形式の公開鍵）、`rsa_pss_verify`（MGF1、ソルト長はハッシュ長）、`rsa_pkcs1_verify`（RSASSA-PKCS1-v1_5）、`rsa_key_ok`（2048〜8192 ビット、指数は 3 以上 2^31 未満の奇数）。HACL\* の P-256・RSA-PSS・多倍長整数を同梱する C に追加し、PKCS#1 v1.5 のパディングは Kei で組み立てて全体を比較する。証明書チェーンの検証専用で、ハンドシェイクの署名には使わない（ADR 0019）。Python の `cryptography` で作ったベクタ（2048・3072 ビット、SHA-256/384/512）と、改ざん・鍵の制限・任意入力に対する PBT で確認
 - `std/tls`: TLS 1.3 クライアントのハンドシェイク。I/O を持たない状態機械（`client`・`client_input`・`seal`・`close`。ServerHello・EncryptedExtensions・Certificate・CertificateVerify・Finished・KeyUpdate・NewSessionTicket・アラートを処理）と、ブロッキング API の `dial`・`write`・`read`・`shutdown`。サーバーは固定した Ed25519 公開鍵で信頼し、検証を省くモードはない。全関数を証明済みで、Go の `crypto/tls` サーバーとの相互接続テスト（CI）と、任意の入力で接続状態にならないことを確かめる PBT で確認
@@ -78,6 +86,8 @@
 - 設計判断の記録 `docs/adr/` を追加（0002: ネットワークの並行モデル、0003: 失敗は値で返し危険な入力は型で防ぐ、0006: TLS 1.3・AEAD のみ採用し耐量子ハイブリッド鍵交換を既定）
 
 ### 変更
+- `std/tls`: クライアントとサーバーが同じ接続状態を使うようになり、型 `Client` を `Session` に改名した（`client_ok` → `session_ok`、`client_input` → `input`、`Conn.client` → `Conn.session`。互換性のない変更）
+- `std/tls`: 公開鍵を固定する従来の `dial` を `dial_pinned` に改名し、`dial` は証明書を検証する安全な既定にした
 - 配列の添字アクセス（`xs[i]`）の型が、篩型を剥がさない要素の型になった（`[U32]` の要素は `U32`）
 - PBT: 篩型を要素に持つ配列（`[Nat]`・`[U32]`）の要素を、その篩型の生成器から作るようにした。事前条件の算術が `int64_t` をあふれた入力は、事前条件を満たさないものとして捨てる
 - 検証器で `Str` の `==` を「内容の代表値が等しい」と符号化し、再帰 `spec fn` に渡す文字列引数も代表値に変換するようにした。等しい文字列について仕様関数の結果が等しいことを導けるようになり、`==` が量化子を含まなくなった

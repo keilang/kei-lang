@@ -7,7 +7,8 @@
 // PKCS#1 v1.5 padding are written in Kei. Only modern algorithms are offered
 // (ADR 0006): there is no MD5, SHA-1, RC4 or CBC here, and none will be
 // added. P-256 and RSA verify signatures in certificate chains only
-// (ADR 0019); there is no RSA encryption and no RSA or P-256 signing.
+// (ADR 0019); RSA-PSS can also sign, for TLS servers. There is no RSA
+// encryption, no PKCS#1 v1.5 signing and no P-256 signing.
 //
 // Byte strings are `Str`. Lengths are part of every contract, so a key or
 // nonce of the wrong size is a proof failure at the call site, not a
@@ -43,6 +44,8 @@ extern fn crypto_random(io: Io, n: Int) -> Str
 extern fn crypto_p256_verify(h: Int, public: Str, msg: Str, sig: Str) -> Bool
 extern fn crypto_rsa_pss_verify(h: Int, n: Str, e: Str, salt: Int, sig: Str, msg: Str) -> Bool
 extern fn crypto_rsa_public(n: Str, e: Str, sig: Str) -> Str
+    ensures len(result) == 0 || len(result) == len(n)
+extern fn crypto_rsa_pss_sign(h: Int, n: Str, e: Str, d: Str, salt: Str, msg: Str) -> Str
     ensures len(result) == 0 || len(result) == len(n)
 
 // ---- hashes
@@ -327,6 +330,24 @@ pub fn rsa_pss_verify(h: Hash, n: Str, e: Str, msg: Str, sig: Str) -> Bool {
         return false
     }
     return crypto_rsa_pss_verify(hash_id(h), n, e, size(h), sig, msg)
+}
+
+// The RSASSA-PSS signature of `msg` under the private key (`n`, `e`, `d`),
+// with MGF1 over the same hash and `salt` (fresh random bytes as long as the
+// digest), or `None` if the key is not one `rsa_key_ok` accepts or does not
+// work. This is what a TLS server signs its handshake with (ADR 0019 accepts
+// RSA-PSS there); there is no PKCS#1 v1.5 signing.
+pub fn rsa_pss_sign(h: Hash, n: Str, e: Str, d: Str, salt: Str, msg: Str) -> Option<Str>
+    ensures match result { Some(s) => len(s) == len(n), _ => true }
+{
+    if !rsa_key_ok(n, e) || len(d) < 1 || len(d) > len(n) || len(salt) != size(h) {
+        return None
+    }
+    let s = crypto_rsa_pss_sign(hash_id(h), n, e, d, salt, msg)
+    if len(s) != len(n) {
+        return None
+    }
+    return Some(s)
 }
 
 // ---- helpers

@@ -1,11 +1,19 @@
 // std/tls: TLS 1.3 (RFC 8446), written in Kei: the key schedule, record
-// protection and a client (a pure state machine, plus blocking `dial`,
-// `write`, `read` and `shutdown` on top of `std/net`).
+// protection, and the client and server handshakes. A `Session` is a pure
+// state machine; blocking `dial`, `dial_pinned`, `accept`, `write`, `read`
+// and `shutdown` run it on top of `std/net`.
 //
-// For now the client offers TLS_CHACHA20_POLY1305_SHA256, X25519 and
-// Ed25519 signatures, and trusts a server only if it proves possession of a
-// pinned Ed25519 public key. Certificate chain validation, the server side
-// and resumption come later; there is no mode that skips authentication.
+// For now, both sides use only TLS_CHACHA20_POLY1305_SHA256 and X25519. `dial`
+// trusts a server whose certificate chain leads to a trusted root (see
+// `system_roots`) and is valid for the host name (`std/x509`, ADR 0023);
+// the server must then sign the handshake using Ed25519 or RSA-PSS (with a
+// key of 3072 bits or more, ADR 0019). `dial_pinned` trusts a server that
+// proves possession of a pinned Ed25519 key instead; there is no mode that
+// skips authentication. A server (`identity`, `accept`) presents a
+// certificate chain and signs the handshake with Ed25519 or RSA-PSS (3072
+// bits or more); it asks for no client certificate, and sends a
+// HelloRetryRequest to clients that offer X25519 without a key share for it.
+// Resumption and early data come later.
 //
 // Only what ADR 0006 allows is here: TLS 1.3, AEAD record protection and
 // HKDF with SHA-256 or SHA-384. The cryptography comes from `std/crypto`
@@ -15,6 +23,8 @@
 import "std/crypto"
 import "std/encoding"
 import "std/net"
+import "std/os"
+import "std/x509"
 
 // ---- key schedule (RFC 8446 section 7.1)
 
@@ -388,13 +398,20 @@ fn ext(t: Int, body: Str) -> Str
 // The ClientHello: TLS 1.3 only, TLS_CHACHA20_POLY1305_SHA256, X25519 and
 // Ed25519 signatures, with an empty legacy session id (so the server sends
 // no compatibility ChangeCipherSpec).
-fn client_hello_body(random: Str, share: Str, server_name: Str) -> Str
+fn client_hello_body(random: Str, share: Str, server_name: Str, pinned: Bool) -> Str
     requires len(random) == 32 && len(share) == 32 && len(server_name) <= 255
     ensures len(result) <= 1000
 {
     var exts = ext(43, from_byte(2) + u16(772))
     exts = exts + ext(10, u16(2) + u16(group_x25519()))
-    exts = exts + ext(13, u16(2) + u16(scheme_ed25519()))
+    if pinned {
+        exts = exts + ext(13, u16(2) + u16(scheme_ed25519()))
+    } else {
+        // handshake signatures (ADR 0019): Ed25519 and RSA-PSS; and what we
+        // accept in certificate chains
+        exts = exts + ext(13, u16(8) + u16(scheme_ed25519()) + u16(2052) + u16(2053) + u16(2054))
+        exts = exts + ext(50, u16(20) + u16(scheme_ed25519()) + u16(1027) + u16(1283) + u16(1539) + u16(2052) + u16(2053) + u16(2054) + u16(1025) + u16(1281) + u16(1537))
+    }
     exts = exts + ext(51, u16(36) + u16(group_x25519()) + u16(32) + share)
     if len(server_name) > 0 {
         let entry = from_byte(0) + u16(len(server_name)) + server_name
@@ -478,6 +495,8 @@ fn extensions_share(body: Str, start: Int) -> Result<Str, Str>
 
 // Where a client is in the handshake.
 pub enum Phase {
+    WaitClientHello,
+    WaitClientFinished,
     WaitServerHello,
     WaitExtensions,
     WaitCertificate,
@@ -488,15 +507,24 @@ pub enum Phase {
     Failed(Str),
 }
 
-// A TLS 1.3 client connection, without I/O: feed it the bytes that arrive
-// with `client_input` and send what it returns. The server is trusted only
-// if it proves possession of the pinned Ed25519 key (certificate chain
-// validation comes later); there is no way to skip that check.
-pub struct Client {
+// A TLS 1.3 connection, client or server, without I/O: feed it the bytes
+// that arrive with `input` and send what it returns. A client trusts the
+// server only
+// if its certificate chain leads to one of `roots` and is valid for `host`
+// at `now`, or, for a pinned client, if it proves possession of the pinned
+// Ed25519 key; there is no way to skip that check.
+pub struct Session {
     phase: Phase,
-    // our X25519 secret and the pinned server key
+    // our X25519 secret and the pinned server key (zeros unless pinned)
     secret: Str,
     pin: Str,
+    pinned: Bool,
+    // certificate validation: trusted roots, host name, time as
+    // YYYYMMDDHHMMSS, and the key of the validated server certificate
+    roots: [x509.Cert],
+    host: Str,
+    now: Int,
+    key: x509.PublicKey,
     // handshake messages so far, for the transcript hash
     transcript: Str,
     // traffic secrets: client and server, handshake then application
@@ -514,9 +542,22 @@ pub struct Client {
     app: Str,
     // the handshake secret, kept until the master secret is derived
     hs: Str,
+    // the server side: whether this is a server, the certificate chain it
+    // presents (DER, leaf first) and its signing key, the random bytes and
+    // PSS salt for this handshake, the name the client asked for, and how
+    // many bytes of refused early data may still be skipped
+    server: Bool,
+    chain: [Str],
+    skey: x509.PrivateKey,
+    random: Str,
+    salt: Str,
+    sni: Str,
+    early: Int,
+    // a HelloRetryRequest was sent (only one is allowed)
+    hrr: Bool,
 }
 
-pub spec fn client_ok(c: Client) -> Bool {
+pub spec fn session_ok(c: Session) -> Bool {
     return len(c.secret) == 32 && len(c.pin) == 32 && len(c.read.key) == 32 && len(c.read.iv) == 12 && len(c.write.key) == 32 && len(c.write.iv) == 12 && 0 <= c.read_seq && c.read_seq <= max_seq() && 0 <= c.write_seq && c.write_seq <= max_seq() && len(c.c_secret) == 32 && len(c.s_secret) == 32
 }
 
@@ -529,19 +570,38 @@ fn no_keys() -> Keys
 // A new client and its first flight (the ClientHello record). `secret` is a
 // fresh X25519 secret and `random` 32 fresh random bytes (from
 // `crypto.random`); `pin` is the server's Ed25519 public key.
-pub struct Start { client: Client, hello: Str }
+pub struct Start { session: Session, hello: Str }
 
 pub fn client(secret: Str, random: Str, pin: Str, server_name: Str) -> Start
     requires len(secret) == 32 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
-    ensures client_ok(result.client)
+    ensures session_ok(result.session)
 {
-    let hello = message(1, client_hello_body(random, crypto.x25519_public(secret), server_name))
-    let c = Client { phase: WaitServerHello, secret: secret, pin: pin, transcript: hello, c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "" }
-    return Start { client: c, hello: plain_record(handshake(), hello) }
+    var none: [x509.Cert] = []
+    return new_client(secret, random, pin, true, none, server_name, 0)
 }
 
-// A record that is not protected (only the ClientHello and alerts sent
-// before keys exist).
+// A new client that validates the server's certificate chain against
+// `roots` for `server_name` at `now` (YYYYMMDDHHMMSS, see
+// `x509.time_of_unix`).
+pub fn client_roots(secret: Str, random: Str, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+    requires len(secret) == 32 && len(random) == 32 && len(server_name) <= 255
+    ensures session_ok(result.session)
+{
+    return new_client(secret, random, zeros(32), false, roots, server_name, now)
+}
+
+fn new_client(secret: Str, random: Str, pin: Str, pinned: Bool, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+    requires len(secret) == 32 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
+    ensures session_ok(result.session)
+{
+    let hello = message(1, client_hello_body(random, crypto.x25519_public(secret), server_name, pinned))
+    let c = Session { phase: WaitServerHello, secret: secret, pin: pin, pinned: pinned, roots: roots, host: server_name, now: now, key: x509.OtherKey, transcript: hello, c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: false, chain: [], skey: x509.Ed25519Secret(zeros(32)), random: "", salt: "", sni: "", early: 0, hrr: false }
+    return Start { session: c, hello: plain_record(handshake(), hello) }
+}
+
+// A record that is not protected (the hellos, and alerts sent before keys
+// exist). The ClientHello record says TLS 1.0 for old middleboxes; every
+// other record says TLS 1.2 (RFC 8446 5.1).
 fn plain_record(t: Int, body: Str) -> Str
     requires 20 <= t && t <= 23
 {
@@ -551,21 +611,40 @@ fn plain_record(t: Int, body: Str) -> Str
     return from_byte(t) + from_byte(3) + from_byte(1) + u16(len(body)) + body
 }
 
-fn failed(c: Client, why: Str) -> Client
-    requires client_ok(c)
-    ensures client_ok(result)
+fn plain_record12(t: Int, body: Str) -> Str
+    requires 20 <= t && t <= 23
+{
+    if len(body) > 65535 {
+        return ""
+    }
+    return from_byte(t) + from_byte(3) + from_byte(3) + u16(len(body)) + body
+}
+
+// The other side, for messages.
+fn peer(c: Session) -> Str {
+    return if c.server { "client" } else { "server" }
+}
+
+// The name the client asked for (server_name), or "".
+pub fn server_name(c: Session) -> Str {
+    return c.sni
+}
+
+fn failed(c: Session, why: Str) -> Session
+    requires session_ok(c)
+    ensures session_ok(result)
 {
     var d = c
     d.phase = Failed(why)
     return d
 }
 
-pub fn is_connected(c: Client) -> Bool {
+pub fn is_connected(c: Session) -> Bool {
     return c.phase is Connected
 }
 
 // Why the connection failed, or "" if it has not.
-pub fn error(c: Client) -> Str {
+pub fn error(c: Session) -> Str {
     match c.phase {
         Failed(why) => { return why }
         _ => { return "" }
@@ -573,14 +652,14 @@ pub fn error(c: Client) -> Str {
 }
 
 // Whether the connection is over (closed by the peer or failed).
-pub fn is_done(c: Client) -> Bool {
+pub fn is_done(c: Session) -> Bool {
     return c.phase is Closed || c.phase is Failed
 }
 
 // The application data received so far, which the caller now owns.
-pub fn take(inout c: Client) -> Str
-    requires client_ok(c)
-    ensures client_ok(c)
+pub fn take(inout c: Session) -> Str
+    requires session_ok(c)
+    ensures session_ok(c)
 {
     let a = c.app
     c.app = ""
@@ -588,252 +667,285 @@ pub fn take(inout c: Client) -> Str
 }
 
 // What a step produced: the new state and the bytes to send.
-pub struct Step { client: Client, out: Str }
+pub struct Step { session: Session, out: Str }
 
-fn th(c: Client) -> Str
+fn th(c: Session) -> Str
     ensures len(result) == 32
 {
     return crypto.sha256(c.transcript)
 }
 
 // Protects one record with the write keys.
-fn protect(c: Client, t: Int, data: Str) -> Step
-    requires client_ok(c) && 20 <= t && t <= 23
-    ensures client_ok(result.client)
+fn protect(c: Session, t: Int, data: Str) -> Step
+    requires session_ok(c) && 20 <= t && t <= 23
+    ensures session_ok(result.session)
 {
     if len(data) > max_plaintext() {
-        return Step { client: failed(c, "record too long"), out: "" }
+        return Step { session: failed(c, "record too long"), out: "" }
     }
     if c.write_seq >= max_seq() {
-        return Step { client: failed(c, "too many records under one key"), out: "" }
+        return Step { session: failed(c, "too many records under one key"), out: "" }
     }
     var d = c
     let r = seal_record(c.write, c.write_seq, t, data, 0)
     d.write_seq = c.write_seq + 1
-    return Step { client: d, out: r }
+    return Step { session: d, out: r }
 }
 
 // Encrypts application data (at most 16 KiB per record; longer data is
 // split). Only once connected.
-pub fn seal(c: Client, data: Str) -> Step
-    requires client_ok(c)
-    ensures client_ok(result.client)
+pub fn seal(c: Session, data: Str) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
 {
     if !(c.phase is Connected) {
-        return Step { client: failed(c, "not connected"), out: "" }
+        return Step { session: failed(c, "not connected"), out: "" }
     }
+    return protect_split(c, application_data(), data)
+}
+
+// Protects `data` as records of content type `t`, splitting it every 16 KiB.
+fn protect_split(c: Session, t: Int, data: Str) -> Step
+    requires session_ok(c) && 20 <= t && t <= 23
+    ensures session_ok(result.session)
+{
     var d = c
     var out = ""
     var i = 0
     while i < len(data)
-        invariant 0 <= i && i <= len(data) && client_ok(d)
+        invariant 0 <= i && i <= len(data) && session_ok(d)
         decreases len(data) - i
     {
         var j = len(data)
         if j - i > max_plaintext() {
             j = i + max_plaintext()
         }
-        let s = protect(d, application_data(), substr(data, i, j))
-        d = s.client
+        let s = protect(d, t, substr(data, i, j))
+        d = s.session
         out = out + s.out
         i = j
     }
-    return Step { client: d, out: out }
+    return Step { session: d, out: out }
 }
 
 // A close_notify alert, to send before closing.
-pub fn close(c: Client) -> Step
-    requires client_ok(c)
-    ensures client_ok(result.client)
+pub fn close(c: Session) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
 {
     if !(c.phase is Connected) {
-        return Step { client: c, out: "" }
+        return Step { session: c, out: "" }
     }
     let s = protect(c, alert(), from_byte(1) + from_byte(0))
-    var d = s.client
+    var d = s.session
     if !(d.phase is Failed) {
         d.phase = Closed
     }
-    return Step { client: d, out: s.out }
+    return Step { session: d, out: s.out }
 }
 
 // Feeds received bytes to the client. Returns the new state and the bytes
 // to send (the client Finished, a KeyUpdate, ...).
-pub fn client_input(c: Client, data: Str) -> Step
-    requires client_ok(c)
-    ensures client_ok(result.client)
+pub fn input(c: Session, data: Str) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
 {
     var d = c
     var buf = c.inbuf + data
     d.inbuf = ""
     var out = ""
     while len(buf) > 0 && !is_done(d)
-        invariant client_ok(d)
+        invariant session_ok(d)
         decreases len(buf)
     {
         let n = record_length(buf)
         if n < 0 {
-            return Step { client: failed(d, "malformed record"), out: out }
+            return Step { session: failed(d, "malformed record"), out: out }
         }
         if n == 0 {
             d.inbuf = buf
-            return Step { client: d, out: out }
+            return Step { session: d, out: out }
         }
         let s = on_record(d, substr(buf, 0, n))
-        d = s.client
+        d = s.session
         out = out + s.out
         buf = substr(buf, n, len(buf))
     }
-    return Step { client: d, out: out }
+    return Step { session: d, out: out }
 }
 
-fn on_record(c: Client, rec: Str) -> Step
-    requires client_ok(c) && 6 <= len(rec)
-    ensures client_ok(result.client)
+fn on_record(c: Session, rec: Str) -> Step
+    requires session_ok(c) && 6 <= len(rec)
+    ensures session_ok(result.session)
 {
     let t = rec[0]
     let body = substr(rec, 5, len(rec))
-    if c.phase is WaitServerHello {
+    if c.phase is WaitServerHello || c.phase is WaitClientHello {
         if t == handshake() {
             return on_handshake_bytes(c, body)
         }
-        return Step { client: failed(c, plain_reason(t, body)), out: "" }
+        // after a HelloRetryRequest, a compatibility ChangeCipherSpec may come
+        if t == 20 && c.hrr && body == from_byte(1) {
+            return Step { session: c, out: "" }
+        }
+        return Step { session: failed(c, plain_reason(c, t, body)), out: "" }
     }
     // a compatibility ChangeCipherSpec may arrive during the handshake
     if t == 20 && !(c.phase is Connected) && body == from_byte(1) {
-        return Step { client: c, out: "" }
+        return Step { session: c, out: "" }
     }
     if t != application_data() {
-        return Step { client: failed(c, "unprotected record after the handshake started"), out: "" }
+        return Step { session: failed(c, "unprotected record after the handshake started"), out: "" }
     }
     let p = open_record(c.read, c.read_seq, rec)
     match p {
         Ok(plain) => {
             var d = c
             if c.read_seq >= max_seq() {
-                return Step { client: failed(c, "too many records under one key"), out: "" }
+                return Step { session: failed(c, "too many records under one key"), out: "" }
             }
             d.read_seq = c.read_seq + 1
             return on_plain(d, plain)
         }
         Err(e) => {
-            return Step { client: failed(c, "record refused (alert " + to_str(alert_for(e)) + ")"), out: "" }
+            // early data the server refused is skipped (RFC 8446 4.2.10)
+            if c.phase is WaitClientFinished && c.early >= len(rec) {
+                var d = c
+                d.early = c.early - len(rec)
+                return Step { session: d, out: "" }
+            }
+            return Step { session: failed(c, "record refused (alert " + to_str(alert_for(e)) + ")"), out: "" }
         }
     }
 }
 
-fn plain_reason(t: Int, body: Str) -> Str {
+fn plain_reason(c: Session, t: Int, body: Str) -> Str {
     if t == alert() && len(body) == 2 {
-        return "server sent alert " + to_str(body[1])
+        return peer(c) + " sent alert " + to_str(body[1])
     }
-    return "unexpected record before ServerHello"
+    return if c.server { "unexpected record before ClientHello" } else { "unexpected record before ServerHello" }
 }
 
-fn on_plain(c: Client, p: Plain) -> Step
-    requires client_ok(c)
-    ensures client_ok(result.client)
+fn on_plain(c: Session, p: Plain) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
 {
     if p.content_type == handshake() {
         return on_handshake_bytes(c, p.data)
     }
     if p.content_type == application_data() {
         if !(c.phase is Connected) {
-            return Step { client: failed(c, "application data before the handshake finished"), out: "" }
+            return Step { session: failed(c, "application data before the handshake finished"), out: "" }
         }
         var d = c
         d.app = c.app + p.data
-        return Step { client: d, out: "" }
+        return Step { session: d, out: "" }
     }
     if p.content_type == alert() && len(p.data) == 2 {
         if p.data[0] == 1 && p.data[1] == 0 {
             var d = c
             d.phase = Closed
-            return Step { client: d, out: "" }
+            return Step { session: d, out: "" }
         }
-        return Step { client: failed(c, "server sent alert " + to_str(p.data[1])), out: "" }
+        return Step { session: failed(c, peer(c) + " sent alert " + to_str(p.data[1])), out: "" }
     }
-    return Step { client: failed(c, "unexpected record content"), out: "" }
+    return Step { session: failed(c, "unexpected record content"), out: "" }
 }
 
 // Frames handshake messages out of `data` (plus what is buffered) and
 // handles each.
-fn on_handshake_bytes(c: Client, data: Str) -> Step
-    requires client_ok(c)
-    ensures client_ok(result.client)
+fn on_handshake_bytes(c: Session, data: Str) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
 {
     var d = c
     var buf = c.hsbuf + data
     d.hsbuf = ""
     var out = ""
     while len(buf) > 0 && !is_done(d)
-        invariant client_ok(d)
+        invariant session_ok(d)
         decreases len(buf)
     {
         let n = message_length(buf)
         if n < 0 {
-            return Step { client: failed(d, "handshake message too long"), out: out }
+            return Step { session: failed(d, "handshake message too long"), out: out }
         }
         if n == 0 {
             d.hsbuf = buf
-            return Step { client: d, out: out }
+            return Step { session: d, out: out }
         }
         let rest = substr(buf, n, len(buf))
         let before = d.phase
         let s = on_message(d, substr(buf, 0, n))
-        d = s.client
+        d = s.session
         out = out + s.out
         // keys changed: no message may straddle the change
-        if len(rest) > 0 && (before is WaitServerHello || before is WaitFinished) && !is_done(d) {
-            return Step { client: failed(d, "handshake data across a key change"), out: out }
+        if len(rest) > 0 && (before is WaitServerHello || before is WaitFinished || before is WaitClientHello || before is WaitClientFinished) && !is_done(d) {
+            return Step { session: failed(d, "handshake data across a key change"), out: out }
         }
         buf = rest
     }
-    return Step { client: d, out: out }
+    return Step { session: d, out: out }
 }
 
-fn on_message(c: Client, msg: Str) -> Step
-    requires client_ok(c) && 4 <= len(msg)
-    ensures client_ok(result.client)
+fn on_message(c: Session, msg: Str) -> Step
+    requires session_ok(c) && 4 <= len(msg)
+    ensures session_ok(result.session)
 {
     let t = msg[0]
     let body = substr(msg, 4, len(msg))
     match c.phase {
+        WaitClientHello => {
+            if t != 1 {
+                return refuse(c, "expected ClientHello", 10)
+            }
+            return on_client_hello(c, msg, body)
+        }
+        WaitClientFinished => {
+            if t != 20 {
+                return Step { session: failed(c, "expected Finished"), out: "" }
+            }
+            return on_client_finished(c, msg, body)
+        }
         WaitServerHello => {
             if t != 2 {
-                return Step { client: failed(c, "expected ServerHello"), out: "" }
+                return Step { session: failed(c, "expected ServerHello"), out: "" }
             }
-            return Step { client: on_server_hello(c, msg, body), out: "" }
+            return Step { session: on_server_hello(c, msg, body), out: "" }
         }
         WaitExtensions => {
             if t != 8 {
-                return Step { client: failed(c, "expected EncryptedExtensions"), out: "" }
+                return Step { session: failed(c, "expected EncryptedExtensions"), out: "" }
             }
             var d = c
             d.transcript = c.transcript + msg
             d.phase = WaitCertificate
-            return Step { client: d, out: "" }
+            return Step { session: d, out: "" }
         }
         WaitCertificate => {
             if t == 13 {
-                return Step { client: failed(c, "client certificates are not supported"), out: "" }
+                return Step { session: failed(c, "client certificates are not supported"), out: "" }
             }
             if t != 11 {
-                return Step { client: failed(c, "expected Certificate"), out: "" }
+                return Step { session: failed(c, "expected Certificate"), out: "" }
+            }
+            if !c.pinned {
+                return Step { session: on_certificate(c, msg, body), out: "" }
             }
             var d = c
             d.transcript = c.transcript + msg
             d.phase = WaitVerify
-            return Step { client: d, out: "" }
+            return Step { session: d, out: "" }
         }
         WaitVerify => {
             if t != 15 {
-                return Step { client: failed(c, "expected CertificateVerify"), out: "" }
+                return Step { session: failed(c, "expected CertificateVerify"), out: "" }
             }
-            return Step { client: on_verify(c, msg, body), out: "" }
+            return Step { session: on_verify(c, msg, body), out: "" }
         }
         WaitFinished => {
             if t != 20 {
-                return Step { client: failed(c, "expected Finished"), out: "" }
+                return Step { session: failed(c, "expected Finished"), out: "" }
             }
             return on_finished(c, msg, body)
         }
@@ -841,14 +953,14 @@ fn on_message(c: Client, msg: Str) -> Step
             return on_post_handshake(c, t, body)
         }
         _ => {
-            return Step { client: c, out: "" }
+            return Step { session: c, out: "" }
         }
     }
 }
 
-fn on_server_hello(c: Client, msg: Str, body: Str) -> Client
-    requires client_ok(c)
-    ensures client_ok(result)
+fn on_server_hello(c: Session, msg: Str, body: Str) -> Session
+    requires session_ok(c)
+    ensures session_ok(result)
 {
     let r = server_share(body)
     match r {
@@ -895,10 +1007,128 @@ fn verify_content(transcript_hash: Str) -> Str {
     return o + "TLS 1.3, server CertificateVerify" + from_byte(0) + transcript_hash
 }
 
-fn on_verify(c: Client, msg: Str, body: Str) -> Client
-    requires client_ok(c)
-    ensures client_ok(result)
+// The DER certificates of a Certificate message body (RFC 8446 4.4.2),
+// leaf first. A server's request context is empty.
+fn cert_list(body: Str) -> Result<[Str], Str> {
+    var out: [Str] = []
+    if len(body) < 4 || body[0] != 0 || be24(body, 1) != len(body) - 4 {
+        return Err("bad Certificate message")
+    }
+    var at = 4
+    while at < len(body)
+        invariant 4 <= at && at <= len(body)
+        decreases len(body) - at
+    {
+        if len(body) - at < 3 {
+            return Err("bad Certificate message")
+        }
+        let n = be24(body, at)
+        if n < 1 || n > len(body) - at - 3 {
+            return Err("bad Certificate message")
+        }
+        out = push(out, substr(body, at + 3, at + 3 + n))
+        let e = at + 3 + n
+        if len(body) - e < 2 {
+            return Err("bad Certificate message")
+        }
+        let m = be16(body, e)
+        if m > len(body) - e - 2 {
+            return Err("bad Certificate message")
+        }
+        at = e + 2 + m
+    }
+    if len(out) == 0 {
+        return Err("the server sent no certificate")
+    }
+    return Ok(out)
+}
+
+fn parse_all(ders: [Str]) -> Result<[x509.Cert], Str> {
+    var out: [x509.Cert] = []
+    var i = 0
+    while i < len(ders)
+        invariant 0 <= i && i <= len(ders)
+        decreases len(ders) - i
+    {
+        let c = x509.parse(ders[i])?
+        out = push(out, c)
+        i = i + 1
+    }
+    return Ok(out)
+}
+
+// Validates the server's chain and keeps the leaf's key for
+// CertificateVerify.
+fn on_certificate(c: Session, msg: Str, body: Str) -> Session
+    requires session_ok(c)
+    ensures session_ok(result)
 {
+    match cert_list(body) {
+        Err(why) => { return failed(c, why) }
+        Ok(ders) => {
+            match parse_all(ders) {
+                Err(why) => { return failed(c, why) }
+                Ok(chain) => {
+                    if len(chain) == 0 {
+                        return failed(c, "the server sent no certificate")
+                    }
+                    match x509.verify(chain, c.roots, c.host, c.now) {
+                        Err(why) => { return failed(c, why) }
+                        Ok(depth) => {
+                            var d = c
+                            d.key = chain[0].key
+                            d.transcript = c.transcript + msg
+                            d.phase = WaitVerify
+                            return d
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Whether `sig` under scheme `scheme` is a valid handshake signature of
+// `content` by `key`. Only Ed25519 and RSA-PSS with keys of 3072 bits or
+// more are accepted here (ADR 0019).
+fn handshake_sig_ok(key: x509.PublicKey, scheme: Int, content: Str, sig: Str) -> Bool {
+    match key {
+        x509.Ed25519Key(k) => { return scheme == scheme_ed25519() && crypto.ed25519_verify(k, content, sig) }
+        x509.RsaKey(n, e) => {
+            if len(n) < 384 {
+                return false
+            }
+            if scheme == 2052 {
+                return crypto.rsa_pss_verify(crypto.Sha256, n, e, content, sig)
+            }
+            if scheme == 2053 {
+                return crypto.rsa_pss_verify(crypto.Sha384, n, e, content, sig)
+            }
+            if scheme == 2054 {
+                return crypto.rsa_pss_verify(crypto.Sha512, n, e, content, sig)
+            }
+            return false
+        }
+        _ => { return false }
+    }
+}
+
+fn on_verify(c: Session, msg: Str, body: Str) -> Session
+    requires session_ok(c)
+    ensures session_ok(result)
+{
+    if !c.pinned {
+        if len(body) < 4 || be16(body, 2) != len(body) - 4 {
+            return failed(c, "bad CertificateVerify")
+        }
+        if !handshake_sig_ok(c.key, be16(body, 0), verify_content(th(c)), substr(body, 4, len(body))) {
+            return failed(c, "the server's CertificateVerify is invalid or uses a signature scheme not accepted for handshakes")
+        }
+        var v = c
+        v.transcript = c.transcript + msg
+        v.phase = WaitFinished
+        return v
+    }
     if len(body) != 68 || be16(body, 0) != scheme_ed25519() || be16(body, 2) != 64 {
         return failed(c, "unsupported CertificateVerify")
     }
@@ -911,22 +1141,22 @@ fn on_verify(c: Client, msg: Str, body: Str) -> Client
     return d
 }
 
-fn on_finished(c: Client, msg: Str, body: Str) -> Step
-    requires client_ok(c)
-    ensures client_ok(result.client)
+fn on_finished(c: Session, msg: Str, body: Str) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
 {
     let h = crypto.Sha256
     if !crypto.equal(body, finished(h, c.s_secret, th(c))) {
-        return Step { client: failed(c, "bad server Finished"), out: "" }
+        return Step { session: failed(c, "bad server Finished"), out: "" }
     }
     var d = c
     d.transcript = c.transcript + msg
     let upto = th(d)
     let mine = message(20, finished(h, c.c_secret, upto))
     let s = protect(d, handshake(), mine)
-    d = s.client
+    d = s.session
     if is_done(d) {
-        return Step { client: d, out: "" }
+        return Step { session: d, out: "" }
     }
     let ms = master_secret(h, d.hs)
     d.c_secret = derive_secret(h, ms, "c ap traffic", upto)
@@ -938,41 +1168,554 @@ fn on_finished(c: Client, msg: Str, body: Str) -> Step
     d.hs = ""
     d.transcript = ""
     d.phase = Connected
-    return Step { client: d, out: s.out }
+    return Step { session: d, out: s.out }
 }
 
 // After the handshake: session tickets are ignored (no resumption yet) and
 // KeyUpdate is followed.
-fn on_post_handshake(c: Client, t: Int, body: Str) -> Step
-    requires client_ok(c)
-    ensures client_ok(result.client)
+fn on_post_handshake(c: Session, t: Int, body: Str) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
 {
-    if t == 4 {
-        return Step { client: c, out: "" }
+    if t == 4 && !c.server {
+        return Step { session: c, out: "" }
     }
     if t != 24 || len(body) != 1 || body[0] > 1 {
-        return Step { client: failed(c, "unexpected handshake message"), out: "" }
+        return Step { session: failed(c, "unexpected handshake message"), out: "" }
     }
     let h = crypto.Sha256
     var d = c
-    d.s_secret = next_traffic_secret(h, c.s_secret)
-    d.read = traffic_keys(h, d.s_secret, 32)
+    let theirs = next_traffic_secret(h, if c.server { c.c_secret } else { c.s_secret })
+    if c.server {
+        d.c_secret = theirs
+    } else {
+        d.s_secret = theirs
+    }
+    d.read = traffic_keys(h, theirs, 32)
     d.read_seq = 0
     if body[0] == 0 {
-        return Step { client: d, out: "" }
+        return Step { session: d, out: "" }
     }
     let s = protect(d, handshake(), message(24, from_byte(0)))
-    d = s.client
-    d.c_secret = next_traffic_secret(h, d.c_secret)
-    d.write = traffic_keys(h, d.c_secret, 32)
+    d = s.session
+    let mine = next_traffic_secret(h, if d.server { d.s_secret } else { d.c_secret })
+    if d.server {
+        d.s_secret = mine
+    } else {
+        d.c_secret = mine
+    }
+    d.write = traffic_keys(h, mine, 32)
     d.write_seq = 0
-    return Step { client: d, out: s.out }
+    return Step { session: d, out: s.out }
 }
 
-// ---- a blocking client connection
+// ---- the server
 
-// A TLS connection over TCP: the socket and the client state.
-pub struct Conn { tcp: net.Conn, client: Client }
+// What a server presents: its certificate chain (DER, leaf first) and the
+// private key of the leaf. Build it with `identity`, which checks that the
+// two belong together.
+pub struct Identity { chain: [Str], key: x509.PrivateKey }
+
+fn scheme_rsa_pss() -> Int {
+    return 2052
+}
+
+// The longest certificate chain a server sends, in bytes.
+fn max_chain() -> Int {
+    return 60000
+}
+
+// The server identity from PEM text: `cert_pem` holds the certificate chain,
+// leaf first (as in Let's Encrypt's fullchain.pem), and `key_pem` the leaf's
+// private key (Ed25519, or RSA with 3072 bits or more; ADR 0019). Refused
+// with a message when they do not match or the key cannot sign handshakes.
+pub fn identity(cert_pem: Str, key_pem: Str) -> Result<Identity, Str> {
+    let ders = x509.pem_certs(cert_pem)?
+    if len(ders) == 0 {
+        return Err("tls: no CERTIFICATE block in the certificate file")
+    }
+    if len(ders) > x509.max_depth() {
+        return Err("tls: the certificate chain is too long")
+    }
+    var total = 0
+    var i = 0
+    while i < len(ders)
+        invariant 0 <= i && i <= len(ders) && 0 <= total && total <= max_chain()
+        decreases len(ders) - i
+    {
+        if len(ders[i]) > max_chain() - total - 5 {
+            return Err("tls: the certificate chain is too large")
+        }
+        total = total + len(ders[i]) + 5
+        i = i + 1
+    }
+    let leaf = x509.parse(ders[0])?
+    let key = x509.private_key(key_pem)?
+    if !x509.key_matches(key, leaf) {
+        return Err("tls: the private key does not belong to the first certificate")
+    }
+    match key {
+        x509.RsaSecret(n, e, d) => {
+            if len(n) < 384 {
+                return Err("tls: RSA keys below 3072 bits cannot sign handshakes (ADR 0019)")
+            }
+            // a key whose private part is wrong fails here, not at the first client
+            let probe = crypto.rsa_pss_sign(crypto.Sha256, n, e, d, zeros(32), "kei identity check")
+            if probe is None {
+                return Err("tls: the RSA private key does not work")
+            }
+        }
+        x509.Ed25519Secret(seed) => {}
+    }
+    return Ok(Identity { chain: ders, key: key })
+}
+
+// A new server connection, waiting for a ClientHello. `secret` is a fresh
+// X25519 secret, `random` 32 fresh random bytes and `salt` 32 fresh random
+// bytes for an RSA-PSS signature (all from `crypto.random`).
+pub fn server(id: Identity, secret: Str, random: Str, salt: Str) -> Session
+    requires len(secret) == 32 && len(random) == 32 && len(salt) == 32
+    ensures session_ok(result)
+{
+    var none: [x509.Cert] = []
+    return Session { phase: WaitClientHello, secret: secret, pin: zeros(32), pinned: false, roots: none, host: "", now: 0, key: x509.OtherKey, transcript: "", c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: true, chain: id.chain, skey: id.key, random: random, salt: salt, sni: "", early: 0, hrr: false }
+}
+
+// A new server connection with fresh secrets from the operating system, or
+// `None` if there is no randomness.
+pub fn server_for(io: Io, id: Identity) -> Option<Session>
+    ensures match result { Some(c) => session_ok(c), _ => true }
+{
+    let r = core_or(crypto.random(io, 96))
+    if len(r) != 96 {
+        return None
+    }
+    return Some(server(id, substr(r, 0, 32), substr(r, 32, 64), substr(r, 64, 96)))
+}
+
+// The run-time form of `session_ok`, for callers that keep sessions where
+// the invariant cannot be carried (inside an `Option` in a table).
+pub fn is_valid(c: Session) -> Bool
+    ensures result ==> session_ok(c)
+{
+    return len(c.secret) == 32 && len(c.pin) == 32 && len(c.read.key) == 32 && len(c.read.iv) == 12 && len(c.write.key) == 32 && len(c.write.iv) == 12 && 0 <= c.read_seq && c.read_seq <= max_seq() && 0 <= c.write_seq && c.write_seq <= max_seq() && len(c.c_secret) == 32 && len(c.s_secret) == 32
+}
+
+// Fails the handshake and sends `code` as an unprotected alert (only before
+// the server has keys).
+fn refuse(c: Session, why: Str, code: Int) -> Step
+    requires session_ok(c) && 0 <= code && code <= 255
+    ensures session_ok(result.session)
+{
+    return Step { session: failed(c, why), out: plain_record12(alert(), from_byte(2) + from_byte(code)) }
+}
+
+// What a ClientHello offers, as far as this server cares.
+struct Hello {
+    tls13: Bool,
+    // supported_groups lists X25519 (a retry can ask for its key share)
+    x25519: Bool,
+    chacha: Bool,
+    scheme_ok: Bool,
+    share: Str,
+    sid: Str,
+    sni: Str,
+    early: Bool,
+    seen: [Int],
+}
+
+// Whether the list of 16-bit values s[from..to] contains `v`.
+fn has_u16(s: Str, from: Int, to: Int, v: Int) -> Bool
+    requires 0 <= from && from <= to && to <= len(s)
+{
+    var k = from
+    while to - k >= 2
+        invariant from <= k && k <= to
+        decreases to - k
+    {
+        if be16(s, k) == v {
+            return true
+        }
+        k = k + 2
+    }
+    return false
+}
+
+// The 32-byte X25519 entry of a key_share extension body, "" if there is
+// none, or an error if the list is malformed.
+fn x25519_share(v: Str) -> Result<Str, Str> {
+    if len(v) < 2 || be16(v, 0) != len(v) - 2 {
+        return Err("bad key_share")
+    }
+    var share = ""
+    var i = 2
+    while i < len(v)
+        invariant 2 <= i && i <= len(v)
+        decreases len(v) - i
+    {
+        if i + 4 > len(v) {
+            return Err("bad key_share")
+        }
+        let g = be16(v, i)
+        let n = be16(v, i + 2)
+        if i + 4 + n > len(v) {
+            return Err("bad key_share")
+        }
+        if g == group_x25519() && n == 32 && share == "" {
+            share = substr(v, i + 4, i + 36)
+        }
+        i = i + 4 + n
+    }
+    return Ok(share)
+}
+
+// The host name of a server_name extension body, or "".
+fn sni_of(v: Str) -> Result<Str, Str> {
+    if len(v) < 5 || be16(v, 0) != len(v) - 2 || v[2] != 0 {
+        return Err("bad server_name")
+    }
+    let n = be16(v, 3)
+    if 5 + n > len(v) {
+        return Err("bad server_name")
+    }
+    if n > 255 {
+        return Ok("")
+    }
+    return Ok(substr(v, 5, 5 + n))
+}
+
+// Records one ClientHello extension.
+fn hello_ext(h: Hello, t: Int, v: Str, scheme: Int) -> Result<Hello, Str> {
+    var o = h
+    if has_int(h.seen, t) {
+        return Err("duplicate extension in ClientHello")
+    }
+    o.seen = push(h.seen, t)
+    if t == 43 {
+        if len(v) < 1 || v[0] != len(v) - 1 || len(v) % 2 != 1 {
+            return Err("bad supported_versions")
+        }
+        o.tls13 = has_u16(v, 1, len(v), 772)
+    } else if t == 51 {
+        let share = x25519_share(v)?
+        o.share = share
+    } else if t == 13 {
+        if len(v) < 2 || be16(v, 0) != len(v) - 2 || len(v) % 2 != 0 {
+            return Err("bad signature_algorithms")
+        }
+        o.scheme_ok = has_u16(v, 2, len(v), scheme)
+    } else if t == 10 {
+        if len(v) < 2 || be16(v, 0) != len(v) - 2 || len(v) % 2 != 0 {
+            return Err("bad supported_groups")
+        }
+        o.x25519 = has_u16(v, 2, len(v), group_x25519())
+    } else if t == 0 {
+        let name = sni_of(v)?
+        o.sni = name
+    } else if t == 42 {
+        o.early = true
+    }
+    return Ok(o)
+}
+
+fn has_int(xs: [Int], x: Int) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Parses a ClientHello body (RFC 8446 4.1.2). Malformed input is an error;
+// what is offered is reported in the result for `on_client_hello` to judge.
+fn client_hello(body: Str, scheme: Int) -> Result<Hello, Str> {
+    if len(body) < 35 || len(body) > max_message() || body[34] > 32 || 35 + body[34] > len(body) {
+        return Err("bad ClientHello")
+    }
+    let sid = substr(body, 35, 35 + body[34])
+    var i = 35 + body[34]
+    if i + 2 > len(body) {
+        return Err("bad ClientHello")
+    }
+    let ns = be16(body, i)
+    if ns < 2 || ns % 2 != 0 || i + 2 + ns + 2 > len(body) {
+        return Err("bad ClientHello")
+    }
+    let chacha = has_u16(body, i + 2, i + 2 + ns, suite_chacha())
+    i = i + 2 + ns
+    // legacy_compression_methods: exactly the null method
+    if body[i] != 1 || body[i + 1] != 0 {
+        return Err("bad ClientHello compression methods")
+    }
+    i = i + 2
+    var h = Hello { tls13: false, x25519: false, chacha: chacha, scheme_ok: false, share: "", sid: sid, sni: "", early: false, seen: [] }
+    if i == len(body) {
+        return Ok(h)
+    }
+    if i + 2 > len(body) || i + 2 + be16(body, i) != len(body) {
+        return Err("bad ClientHello extensions")
+    }
+    return hello_exts(body, i + 2, h, scheme)
+}
+
+fn hello_exts(body: Str, start: Int, first: Hello, scheme: Int) -> Result<Hello, Str>
+    requires 0 <= start && start <= len(body) && len(body) <= max_message()
+{
+    var h = first
+    var i = start
+    while i < len(body)
+        invariant start <= i && i <= len(body)
+        decreases len(body) - i
+    {
+        if i + 4 > len(body) {
+            return Err("bad ClientHello extensions")
+        }
+        let t = be16(body, i)
+        let n = be16(body, i + 2)
+        if i + 4 + n > len(body) {
+            return Err("bad ClientHello extensions")
+        }
+        // pre_shared_key must come last (it is ignored: no resumption yet)
+        if t == 41 && i + 4 + n != len(body) {
+            return Err("pre_shared_key is not the last extension")
+        }
+        h = hello_ext(h, t, substr(body, i + 4, i + 4 + n), scheme)?
+        i = i + 4 + n
+    }
+    return Ok(h)
+}
+
+// The signature scheme the server signs with.
+fn scheme_of(k: x509.PrivateKey) -> Int {
+    match k {
+        x509.Ed25519Secret(seed) => { return scheme_ed25519() }
+        x509.RsaSecret(n, e, d) => { return scheme_rsa_pss() }
+    }
+}
+
+fn server_hello_body(random: Str, sid: Str, share: Str) -> Str
+    requires len(random) == 32 && len(sid) <= 32 && len(share) == 32
+    ensures len(result) <= 200
+{
+    let exts = ext(43, u16(772)) + ext(51, u16(group_x25519()) + u16(32) + share)
+    return u16(771) + random + from_byte(len(sid)) + sid + u16(suite_chacha()) + from_byte(0) + u16(len(exts)) + exts
+}
+
+// The body of the Certificate message: an empty request context, then each
+// certificate with no extensions. "" if the chain is too large.
+fn certificate_body(chain: [Str]) -> Str
+    ensures len(result) <= max_chain() + 4
+{
+    var list = ""
+    var i = 0
+    while i < len(chain)
+        invariant 0 <= i && i <= len(chain) && len(list) <= max_chain()
+        decreases len(chain) - i
+    {
+        if len(chain[i]) > max_chain() - len(list) - 5 {
+            return ""
+        }
+        list = list + u24(len(chain[i])) + chain[i] + u16(0)
+        i = i + 1
+    }
+    return from_byte(0) + u24(len(list)) + list
+}
+
+// The CertificateVerify body: the scheme and the signature of `content`.
+fn verify_body(c: Session, content: Str) -> Result<Str, Str>
+    ensures match result { Ok(v) => len(v) <= 1028, _ => true }
+{
+    match c.skey {
+        x509.Ed25519Secret(seed) => {
+            if len(seed) != 32 {
+                return Err("bad Ed25519 key")
+            }
+            return Ok(u16(scheme_ed25519()) + u16(64) + crypto.ed25519_sign(seed, content))
+        }
+        x509.RsaSecret(n, e, d) => {
+            if len(c.salt) != 32 || len(n) > 1024 {
+                return Err("bad RSA key")
+            }
+            match crypto.rsa_pss_sign(crypto.Sha256, n, e, d, c.salt, content) {
+                Some(sig) => { return Ok(u16(scheme_rsa_pss()) + u16(len(sig)) + sig) }
+                None => { return Err("RSA-PSS signing failed") }
+            }
+        }
+    }
+}
+
+fn on_client_hello(c: Session, msg: Str, body: Str) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
+{
+    let r = client_hello(body, scheme_of(c.skey))
+    match r {
+        Ok(h) => {
+            if !h.tls13 {
+                return refuse(c, "the client does not offer TLS 1.3", 70)
+            }
+            if !h.chacha {
+                return refuse(c, "the client does not offer TLS_CHACHA20_POLY1305_SHA256", 40)
+            }
+            if !h.scheme_ok {
+                return refuse(c, "the client does not accept the server's signature scheme", 40)
+            }
+            if len(h.share) != 32 {
+                if h.x25519 && !c.hrr {
+                    return hello_retry(c, msg, h)
+                }
+                if c.hrr {
+                    return refuse(c, "the client did not send the X25519 key share it was asked for", 47)
+                }
+                return refuse(c, "the client does not support X25519", 40)
+            }
+            return server_flight(c, msg, h)
+        }
+        Err(why) => {
+            return refuse(c, why, 50)
+        }
+    }
+}
+
+// Asks a client that did not send an X25519 key share (but supports X25519)
+// for one: a HelloRetryRequest, after which the transcript starts with the
+// hash of the first ClientHello (RFC 8446 4.4.1).
+fn hello_retry(c: Session, msg: Str, h: Hello) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
+{
+    if len(h.sid) > 32 {
+        return refuse(c, "bad ClientHello", 50)
+    }
+    let exts = ext(43, u16(772)) + ext(51, u16(group_x25519()))
+    let body = u16(771) + hrr_random() + from_byte(len(h.sid)) + h.sid + u16(suite_chacha()) + from_byte(0) + u16(len(exts)) + exts
+    let retry = message(2, body)
+    var d = c
+    d.transcript = message(254, crypto.sha256(msg)) + retry
+    d.hrr = true
+    var out = plain_record12(handshake(), retry)
+    // the compatibility ChangeCipherSpec follows the first server message
+    if len(h.sid) > 0 {
+        out = out + plain_record12(20, from_byte(1))
+    }
+    return Step { session: d, out: out }
+}
+
+// The ServerHello random that marks a HelloRetryRequest.
+fn hrr_random() -> Str
+    ensures len(result) == 32
+{
+    match encoding.hex_decode("cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c") {
+        Ok(r) => {
+            if len(r) == 32 {
+                return r
+            }
+            return zeros(32)
+        }
+        Err(e) => { return zeros(32) }
+    }
+}
+
+// Answers an acceptable ClientHello: ServerHello, then EncryptedExtensions,
+// Certificate, CertificateVerify and Finished under the handshake keys.
+// The server then writes with its application keys and reads with the
+// client's handshake keys until the client's Finished.
+fn server_flight(c: Session, msg: Str, h: Hello) -> Step
+    requires session_ok(c) && len(h.share) == 32
+    ensures session_ok(result.session)
+{
+    if len(h.sid) > 32 || len(c.random) != 32 {
+        return refuse(c, "bad ClientHello", 50)
+    }
+    let shared = crypto.x25519(c.secret, h.share)
+    if shared is None {
+        return refuse(c, "bad X25519 key share", 47)
+    }
+    let z = core_or(shared)
+    let sh = message(2, server_hello_body(c.random, h.sid, crypto.x25519_public(c.secret)))
+    let cert = certificate_body(c.chain)
+    if len(cert) == 0 {
+        return refuse(c, "the certificate chain is too large", 80)
+    }
+    let g = crypto.Sha256
+    var d = c
+    d.sni = h.sni
+    if h.early {
+        d.early = 262144
+    }
+    d.transcript = c.transcript + msg + sh
+    let hs = handshake_secret(g, early_secret(g, ""), z)
+    d.hs = hs
+    d.c_secret = derive_secret(g, hs, "c hs traffic", th(d))
+    d.s_secret = derive_secret(g, hs, "s hs traffic", th(d))
+    d.read = traffic_keys(g, d.c_secret, 32)
+    d.write = traffic_keys(g, d.s_secret, 32)
+    d.read_seq = 0
+    d.write_seq = 0
+    var out = plain_record12(handshake(), sh)
+    // the compatibility ChangeCipherSpec, for clients that sent a session id
+    // (sent once, after the first server message)
+    if len(h.sid) > 0 && !c.hrr {
+        out = out + plain_record12(20, from_byte(1))
+    }
+    let ee = message(8, u16(0))
+    let ct = message(11, cert)
+    d.transcript = d.transcript + ee + ct
+    let v = verify_body(d, verify_content(th(d)))
+    match v {
+        Ok(vb) => {
+            let cv = message(15, vb)
+            d.transcript = d.transcript + cv
+            let fin = message(20, finished(g, d.s_secret, th(d)))
+            d.transcript = d.transcript + fin
+            let s = protect_split(d, handshake(), ee + ct + cv + fin)
+            d = s.session
+            if is_done(d) {
+                return Step { session: d, out: "" }
+            }
+            let ms = master_secret(g, d.hs)
+            d.s_secret = derive_secret(g, ms, "s ap traffic", th(d))
+            d.write = traffic_keys(g, d.s_secret, 32)
+            d.write_seq = 0
+            d.phase = WaitClientFinished
+            return Step { session: d, out: out + s.out }
+        }
+        Err(why) => {
+            return refuse(c, why, 80)
+        }
+    }
+}
+
+fn on_client_finished(c: Session, msg: Str, body: Str) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
+{
+    let g = crypto.Sha256
+    if !crypto.equal(body, finished(g, c.c_secret, th(c))) {
+        return Step { session: failed(c, "bad client Finished"), out: "" }
+    }
+    var d = c
+    let ms = master_secret(g, c.hs)
+    d.c_secret = derive_secret(g, ms, "c ap traffic", th(c))
+    d.read = traffic_keys(g, d.c_secret, 32)
+    d.read_seq = 0
+    d.hs = ""
+    d.transcript = ""
+    d.early = 0
+    d.phase = Connected
+    return Step { session: d, out: "" }
+}
+
+// ---- blocking connections
+
+// A TLS connection over TCP: the socket and the session state.
+pub struct Conn { tcp: net.Conn, session: Session }
 
 fn left_ms(io: Io, deadline: Int) -> Int
     ensures 0 <= result
@@ -1009,8 +1752,8 @@ fn send_all(io: Io, tcp: net.Conn, data: Str, deadline: Int) -> Str {
 // Waits for bytes and feeds them to the client; "" on progress, else why
 // the connection cannot go on.
 fn pump(io: Io, inout c: Conn, deadline: Int) -> Str
-    requires client_ok(c.client)
-    ensures client_ok(c.client)
+    requires session_ok(c.session)
+    ensures session_ok(c.session)
 {
     let t = left_ms(io, deadline)
     if t == 0 || net.ready(io, c.tcp, false, t) != 1 {
@@ -1019,8 +1762,8 @@ fn pump(io: Io, inout c: Conn, deadline: Int) -> Str
     let r = net.recv(io, c.tcp, 65536)
     match r {
         net.Data(bytes) => {
-            let s = client_input(c.client, bytes)
-            c.client = s.client
+            let s = input(c.session, bytes)
+            c.session = s.session
             if len(s.out) > 0 {
                 return send_all(io, c.tcp, s.out, deadline)
             }
@@ -1030,7 +1773,7 @@ fn pump(io: Io, inout c: Conn, deadline: Int) -> Str
             return ""
         },
         net.Closed => {
-            return "connection closed by the server"
+            return "connection closed by the " + peer(c.session)
         },
         net.RecvFailed => {
             return "connection failed while receiving"
@@ -1039,12 +1782,100 @@ fn pump(io: Io, inout c: Conn, deadline: Int) -> Str
 }
 
 // Connects to host:port and completes a TLS 1.3 handshake, trusting the
-// server only if it proves possession of `pin` (its Ed25519 public key).
-// Everything, the TCP connection included, must finish within
-// `timeout_ms` milliseconds.
-pub fn dial(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
+// server only if its certificate chain leads to one of `roots` (for
+// example `system_roots(io)`) and is valid for `host` now. Everything, the
+// TCP connection included, must finish within `timeout_ms` milliseconds.
+pub fn dial(io: Io, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures match result { Ok(c) => client_ok(c.client), _ => true }
+    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+{
+    if len(host) > 255 || len(host) == 0 {
+        return Err("bad host name")
+    }
+    var t = net.unix_time(io)
+    if t < 0 || t > 253402300799 {
+        return Err("the system clock is out of range")
+    }
+    let now = x509.time_of_unix(t)
+    let deadline = net.now_ms(io) + timeout_ms
+    let secret = crypto.random(io, 32)
+    let random = crypto.random(io, 32)
+    if secret is None || random is None {
+        return Err("no randomness")
+    }
+    let sk = core_or(secret)
+    let rnd = core_or(random)
+    if len(sk) != 32 || len(rnd) != 32 {
+        return Err("no randomness")
+    }
+    let d = net.dial(io, host, port, timeout_ms)
+    match d {
+        Ok(tcp) => {
+            return handshake_on(io, tcp, client_roots(sk, rnd, roots, host, now), deadline)
+        }
+        Err(why) => {
+            return Err(why)
+        }
+    }
+}
+
+fn core_or(o: Option<Str>) -> Str {
+    match o {
+        Some(s) => { return s }
+        None => { return "" }
+    }
+}
+
+// The trusted roots of the operating system: the PEM bundle named by the
+// SSL_CERT_FILE environment variable, else the first bundle found at the
+// usual places (Debian, Ubuntu and Alpine; Fedora and RHEL; macOS and the
+// BSDs; openSUSE). Certificates that do not parse are skipped.
+pub fn system_roots(io: Io) -> Result<[x509.Cert], Str> {
+    var paths = ["/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem"]
+    let env = os.env(io, "SSL_CERT_FILE")
+    if env != "" {
+        paths = [env]
+    }
+    var i = 0
+    while i < len(paths)
+        invariant 0 <= i && i <= len(paths)
+        decreases len(paths) - i
+    {
+        match os.read_file(io, paths[i]) {
+            os.Content(pem) => { return roots_of(pem) }
+            os.ReadError(e) => {}
+        }
+        i = i + 1
+    }
+    return Err("no system root certificates found (set SSL_CERT_FILE)")
+}
+
+// The certificates of a PEM bundle; those that do not parse are skipped.
+pub fn roots_of(pem: Str) -> Result<[x509.Cert], Str> {
+    let ders = x509.pem_certs(pem)?
+    var out: [x509.Cert] = []
+    var i = 0
+    while i < len(ders)
+        invariant 0 <= i && i <= len(ders)
+        decreases len(ders) - i
+    {
+        match x509.parse(ders[i]) {
+            Ok(c) => { out = push(out, c) }
+            Err(e) => {}
+        }
+        i = i + 1
+    }
+    if len(out) == 0 {
+        return Err("no usable root certificate")
+    }
+    return Ok(out)
+}
+
+// Like `dial`, but trusts the server only if it proves possession of `pin`
+// (its Ed25519 public key); the certificate it sends is not examined.
+pub fn dial_pinned(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
+    requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
     if len(pin) != 32 || len(host) > 255 {
         return Err("bad pin or host name")
@@ -1081,22 +1912,61 @@ pub fn dial(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<C
 }
 
 fn handshake_on(io: Io, tcp: net.Conn, st: Start, deadline: Int) -> Result<Conn, Str>
-    requires client_ok(st.client)
-    ensures match result { Ok(c) => client_ok(c.client), _ => true }
+    requires session_ok(st.session)
+    ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
-    var c = Conn { tcp: tcp, client: st.client }
+    var c = Conn { tcp: tcp, session: st.session }
     let e = send_all(io, tcp, st.hello, deadline)
     if e != "" {
         net.close(io, tcp)
         return Err(e)
     }
-    while !is_connected(c.client)
-        invariant client_ok(c.client)
+    while !is_connected(c.session)
+        invariant session_ok(c.session)
         decreases *
     {
-        if is_done(c.client) {
+        if is_done(c.session) {
             net.close(io, tcp)
-            return Err(error(c.client))
+            return Err(error(c.session))
+        }
+        let why = pump(io, &c, deadline)
+        if why != "" {
+            net.close(io, tcp)
+            return Err(why)
+        }
+    }
+    return Ok(c)
+}
+
+// Completes the server side of a TLS 1.3 handshake on an accepted TCP
+// connection, presenting `id`, within `timeout_ms` milliseconds. On failure
+// the socket is closed (after an alert, where one can be sent).
+pub fn accept(io: Io, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Conn, Str>
+    requires 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+{
+    let deadline = net.now_ms(io) + timeout_ms
+    match server_for(io, id) {
+        Some(sess) => { return handshake_server(io, tcp, sess, deadline) }
+        None => {
+            net.close(io, tcp)
+            return Err("no randomness")
+        }
+    }
+}
+
+fn handshake_server(io: Io, tcp: net.Conn, sess: Session, deadline: Int) -> Result<Conn, Str>
+    requires session_ok(sess)
+    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+{
+    var c = Conn { tcp: tcp, session: sess }
+    while !is_connected(c.session)
+        invariant session_ok(c.session)
+        decreases *
+    {
+        if is_done(c.session) {
+            net.close(io, tcp)
+            return Err(error(c.session))
         }
         let why = pump(io, &c, deadline)
         if why != "" {
@@ -1109,52 +1979,52 @@ fn handshake_on(io: Io, tcp: net.Conn, st: Start, deadline: Int) -> Result<Conn,
 
 // Sends application data; "" on success, else why not.
 pub fn write(io: Io, inout c: Conn, data: Str, timeout_ms: Int) -> Str
-    requires client_ok(c.client) && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures client_ok(c.client)
+    requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures session_ok(c.session)
 {
-    let s = seal(c.client, data)
-    c.client = s.client
-    if is_done(c.client) {
-        return error(c.client)
+    let s = seal(c.session, data)
+    c.session = s.session
+    if is_done(c.session) {
+        return error(c.session)
     }
     return send_all(io, c.tcp, s.out, net.now_ms(io) + timeout_ms)
 }
 
-// Waits up to `timeout_ms` for application data. `Ok("")` means the server
+// Waits up to `timeout_ms` for application data. `Ok("")` means the peer
 // closed the connection cleanly (close_notify).
 pub fn read(io: Io, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
-    requires client_ok(c.client) && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures client_ok(c.client)
+    requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures session_ok(c.session)
 {
     let deadline = net.now_ms(io) + timeout_ms
-    while len(c.client.app) == 0
-        invariant client_ok(c.client)
+    while len(c.session.app) == 0
+        invariant session_ok(c.session)
         decreases *
     {
-        if c.client.phase is Closed {
+        if c.session.phase is Closed {
             return Ok("")
         }
-        if is_done(c.client) {
-            return Err(error(c.client))
+        if is_done(c.session) {
+            return Err(error(c.session))
         }
         let why = pump(io, &c, deadline)
         if why != "" {
             return Err(why)
         }
     }
-    var cl = c.client
+    var cl = c.session
     let data = take(&cl)
-    c.client = cl
+    c.session = cl
     return Ok(data)
 }
 
 // Sends close_notify (best effort) and closes the socket.
 pub fn shutdown(io: Io, inout c: Conn)
-    requires client_ok(c.client)
-    ensures client_ok(c.client)
+    requires session_ok(c.session)
+    ensures session_ok(c.session)
 {
-    let s = close(c.client)
-    c.client = s.client
+    let s = close(c.session)
+    c.session = s.session
     if len(s.out) > 0 {
         let ignored = send_all(io, c.tcp, s.out, net.now_ms(io) + 1000)
     }

@@ -1,0 +1,130 @@
+// Reads PEM certificates on stdin and reports, one line each, whether they
+// parse and what they say. With arguments `chain HOST` it treats them as a
+// chain (leaf first) and checks each signature with the next certificate's
+// key and the leaf against HOST. Used by tests/stdlib.rs.
+import "std/core"
+import "std/os"
+import "std/strconv"
+import "std/x509"
+
+fn alg(a: x509.SigAlg) -> Str {
+    match a {
+        x509.Ed25519Sig => { return "ed25519" }
+        x509.EcdsaSig(h) => { return "ecdsa" }
+        x509.RsaPkcs1Sig(h) => { return "rsa-pkcs1" }
+        x509.RsaPssSig(h) => { return "rsa-pss" }
+        x509.OtherSig => { return "other" }
+    }
+}
+
+fn key(k: x509.PublicKey) -> Str {
+    match k {
+        x509.Ed25519Key(b) => { return "ed25519" }
+        x509.P256Key(b) => { return "p256" }
+        x509.P384Key(b) => { return "p384" }
+        x509.RsaKey(n, e) => { return "rsa" + to_str(len(n)) + "B" }
+        x509.OtherKey => { return "other" }
+    }
+}
+
+fn describe(c: x509.Cert) -> Str {
+    return "ok " + alg(c.alg) + " " + key(c.key) + " ca=" + (if c.ext.is_ca { "1" } else { "0" }) + " self=" + (if x509.check_signature(c, c.key) { "1" } else { "0" }) + " " + to_str(c.not_before) + "-" + to_str(c.not_after)
+}
+
+fn parse_all(io: Io, list: [Str]) -> [x509.Cert] {
+    var certs: [x509.Cert] = []
+    var i = 0
+    while i < len(list)
+        invariant 0 <= i && i <= len(list)
+        decreases len(list) - i
+    {
+        certs = add(io, certs, x509.parse(list[i]))
+        i = i + 1
+    }
+    return certs
+}
+
+fn add(io: Io, certs: [x509.Cert], r: Result<x509.Cert, Str>) -> [x509.Cert] {
+    match r {
+        Ok(c) => {
+            os.print(io, describe(c) + "\n")
+            return push(certs, c)
+        }
+        Err(e) => {
+            os.print(io, "err " + e + "\n")
+            return certs
+        }
+    }
+}
+
+fn chain(io: Io, certs: [x509.Cert], host: Str) {
+    if len(certs) == 0 {
+        return
+    }
+    var j = 0
+    while j + 1 < len(certs)
+        invariant 0 <= j && j < len(certs)
+        decreases len(certs) - j
+    {
+        let ok = x509.check_signature(certs[j], certs[j + 1].key)
+        os.print(io, "signed " + to_str(j) + " " + (if ok { "1" } else { "0" }) + "\n")
+        j = j + 1
+    }
+    os.print(io, "host " + (if x509.matches_host(certs[0], host) { "1" } else { "0" }) + "\n")
+}
+
+// `verify HOST NOW ROOTS`: the last ROOTS certificates are the trusted
+// roots, the others the chain the server sent.
+fn verify(io: Io, certs: [x509.Cert], host: Str, now: Str, roots: Str) {
+    let t = strconv.parse_int(now)
+    let n = strconv.parse_int(roots)
+    if t is Err || n is Err {
+        os.print(io, "usage: verify HOST NOW ROOTS\n")
+        return
+    }
+    let nr = core.ok_or(n, 0)
+    if nr < 0 || nr > len(certs) {
+        os.print(io, "bad root count\n")
+        return
+    }
+    let cut = len(certs) - nr
+    var chain: [x509.Cert] = []
+    var roots_: [x509.Cert] = []
+    var i = 0
+    while i < len(certs)
+        invariant 0 <= i && i <= len(certs)
+        decreases len(certs) - i
+    {
+        if i < cut {
+            chain = push(chain, certs[i])
+        } else {
+            roots_ = push(roots_, certs[i])
+        }
+        i = i + 1
+    }
+    match x509.verify(chain, roots_, host, core.ok_or(t, 0)) {
+        Ok(d) => { os.print(io, "verified " + to_str(d) + "\n") }
+        Err(e) => { os.print(io, "refused " + e + "\n") }
+    }
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    let ders = x509.pem_certs(os.read_stdin(io))
+    match ders {
+        Err(e) => {
+            os.print(io, e + "\n")
+            os.exit(io, 1)
+            return
+        }
+        Ok(list) => {
+            let certs = parse_all(io, list)
+            if len(args) >= 2 && args[0] == "chain" {
+                chain(io, certs, args[1])
+            }
+            if len(args) >= 4 && args[0] == "verify" {
+                verify(io, certs, args[1], args[2], args[3])
+            }
+        }
+    }
+}
