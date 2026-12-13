@@ -432,7 +432,7 @@ fn first_is_smallest(xs: [Int]) -> Int
 }
 ```
 
-- opaque な関数は再帰できません（K0215）。`reveal` には opaque な関数の名前を書きます（K0202）。
+- opaque な関数は再帰できません（K0215）。`reveal` に書けるのは opaque な関数の名前だけです（それ以外は K0202）。
 - 隠した定義のせいで証明できなかった場合は、診断のヒントにどの `reveal` を足せばよいかが出ます。
 
 ### lemma fn
