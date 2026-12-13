@@ -552,7 +552,7 @@ fn main(io: Io) {
 }
 ```
 
-`select { ... }` waits until one of its arms can proceed and runs that arm; when several can, one is chosen at random. An arm is `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`, or at most one `after_millis(clock, ms) => { ... }`, which runs if no other arm can proceed within `ms` milliseconds (`Clock` or `Io`; `ms >= 0` is an obligation). Names bound by an arm exist only in that arm. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`). A `select` without a time limit takes part in deadlock detection.
+`select { ... }` waits until one of its arms can proceed and runs that arm; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`, and there must be at least one. A `select` may also have one `after_millis(clock, ms) => { ... }` arm, which runs if no other arm can proceed within `ms` milliseconds (`clock` is a `Clock` or `Io`; `ms >= 0` is an obligation). Names bound by an arm exist only in that arm. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`). A `select` without a time limit takes part in deadlock detection.
 
 ```kei
 fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
