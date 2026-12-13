@@ -196,7 +196,7 @@ fn add_k(x: U64) -> U64 {
 
 ### Floating point
 
-`+ - * /` round to nearest, and each result being finite is a proof obligation, so division by zero and overflow are caught. `==` is IEEE equality (`-0.0 == 0.0`) and an equivalence relation, since `NaN` does not exist; `%` does not exist. Functions: `f64_from(n)` (nearest `F64`), `f64_to_int(x)` (truncates; the result fitting in `Int` is an obligation), `f64_floor`, `f64_ceil`, `f64_abs`, `f64_sqrt` (`0.0 <= x` is an obligation). `println` prints the shortest digits that read back to the same value. Nonlinear facts are often `unknown` to the solver; test them with `kei test` or split them with `assert`s.
+`+ - * /` round to nearest, and each result being finite is a proof obligation, so division by zero and overflow are caught. `==` is IEEE equality (`-0.0 == 0.0`) and, because there is no `NaN`, an equivalence relation. There is no `%`. Functions: `f64_from(n)` (nearest `F64`), `f64_to_int(x)` (truncates; the result fitting in `Int` is an obligation), `f64_floor`, `f64_ceil`, `f64_abs`, `f64_sqrt` (`0.0 <= x` is an obligation). `println` prints the shortest digits that read back to the same value. Nonlinear facts are often `unknown` to the solver; test them with `kei test` or split them with `assert`s.
 
 ```kei
 type Unit = F64 where 0.0 <= self && self <= 1.0
@@ -289,7 +289,7 @@ fn count_positive(xs: [Int]) -> Int
 
 Every `while` has zero or more `invariant` clauses and one `decreases` clause (`K0210`). The prover checks that each invariant holds on entry and is preserved by the body, and that the `decreases` expression is non-negative and strictly smaller after each iteration. After the loop it knows only the negated condition and the invariants about the variables the loop modifies, so the invariant must carry everything the rest of the function needs.
 
-`decreases *` declares a loop that may run forever (a server's accept loop). It is allowed only in a function that takes a capability (`K0218`), and `kei cert` records it.
+`decreases *` declares a loop that may run forever (such as a server's accept loop). It is allowed only in a function that takes a capability (`K0218`), and `kei cert` records it.
 
 ## Functions and contracts
 
@@ -450,7 +450,7 @@ property abs_idempotent(x: Int)
 
 ## Function values
 
-A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`) or a lambda `fn(x: A) -> R requires P { return e }` whose parameter and result types are written out and whose body is a single `return`. A lambda copies the outer values it uses and is verified for every value its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`), and not for recursion through a function value (`K0228`). In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. The compiler copies the receiving function for each function passed to it, so there are no function pointers at run time. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
+A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`) or a lambda `fn(x: A) -> R requires P { return e }` whose parameter and result types are written out and whose body is a single `return`. A lambda copies the outer values it uses and is verified for every value its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. The compiler copies the receiving function for each function passed to it, so there are no function pointers at run time. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
 
 ```kei
 import "std/arrays"
@@ -608,7 +608,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei cert [path]` | JSON certificate: each function's level (`proved+tested`, `proved`, `tested`, `failed`, `unverified`), contract, capabilities, escapes and trusted externs |
 | `kei cert --diff OLD NEW` | `K0603` when assurance drops, a function disappears, or an escape or trusted extern appears; lists contract changes for review |
 | `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base |
-| `kei fmt [path] [--check]` | format in place (white space only) |
+| `kei fmt [path] [--check]` | format in place (whitespace only) |
 | `kei explain CODE` | explain a diagnostic code |
 | `kei spec [--skill]` | this document and the proof patterns; `--skill` prints an agent skill file |
 | `kei mcp` | MCP server for agents (`kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain`, all strict) |
@@ -671,4 +671,4 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 
 Null, exceptions, implicit conversions, overloading, macros, global mutable state, shadowing, semicolons, function pointers at run time, and format strings. There is one way to write each thing.
 
-Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on composite values in code, constraints on type parameters, maps with other key types than `Str` and `Int`, quantifier trigger annotations.
+Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on composite values in code, constraints on type parameters, maps with key types other than `Str` and `Int`, quantifier trigger annotations.
