@@ -290,6 +290,7 @@ fn fn_decl(f: &FnDecl, o: &mut String) {
         FnKind::Spec => "spec",
         FnKind::Extern => "extern",
         FnKind::Lemma => "lemma",
+        FnKind::Example => "example",
     };
     let ps = list(
         "params",

@@ -1,0 +1,14 @@
+fn fee(amount: Int) -> Int
+    requires 0 <= amount && amount <= 1000000
+    ensures 0 <= result && result <= amount
+{
+    let f = amount / 100
+    return f
+}
+
+// the contract allows any fee up to the amount, so it does not decide this
+// (a body of a single `return` would count as the definition: see ADR 0038)
+example fee_of_500 {
+    let f = fee(500)
+    assert f == 5
+}

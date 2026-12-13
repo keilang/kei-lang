@@ -1,0 +1,15 @@
+fn double(x: Int) -> Int
+    requires 0 <= x && x <= 1000
+    ensures result == 2 * x
+{
+    return 2 * x
+}
+
+example four {
+    let y = double(2)
+    assert y == 4
+}
+
+fn main() {
+    four()
+}

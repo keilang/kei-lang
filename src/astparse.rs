@@ -509,6 +509,7 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
                     "spec" | "opaque" => FnKind::Spec,
                     "extern" => FnKind::Extern,
                     "lemma" => FnKind::Lemma,
+                    "example" => FnKind::Example,
                     o => return Err(format!("unknown function kind `{o}`")),
                 };
                 let (ph, pl) = form(get(r, 3)?)?;

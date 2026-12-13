@@ -157,6 +157,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0228" => "Recursion through a function value: a function passed as a value ends up calling itself through the function it was passed to. Its termination cannot be checked (`decreases` belongs to direct recursion); write the recursion in a named function with `decreases`.",
         "K0225" => "Invalid `?`. `e?` takes the value out of `Ok`/`Some` and otherwise returns the `Err`/`None` from the function, so the function must return `Result<_, E>` with the same error type (or `Option<_>`). It is only allowed as the whole value of a `let`, an assignment, a `return` or a call statement; bind the value first (`let v = f()?`) to use it in a larger expression.",
         "K0224" => "Module error: kei.mod is invalid, a dependency could not be resolved, or a checksum in kei.sum does not match.",
+        "K0230" => "Malformed `example`: an example must call at least one function and `assert` at least one fact about the outcome, so that it states a concrete case of a contract. Examples cannot be called.",
         "K0301" => "Verification failed: the SMT solver found a counterexample to a proof obligation.",
         "K0302" => "Verification inconclusive: the SMT solver timed out or returned unknown. Strengthen invariants or split the function.",
         "K0303" => "SMT solver not found. Install z3 or set KEI_Z3.",

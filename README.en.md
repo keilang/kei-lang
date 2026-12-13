@@ -366,6 +366,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, counterexample replay and regression tests, `kei review`
 - [x] **V5** modular verification (`opaque spec fn` with `reveal` to hide definitions, ghost `lemma fn`)
 - [x] **X3** `kei spec` (the language reference for models and proof patterns, every code block proved) and an agent skill
+- [x] **X7** acceptance examples with `example` (proved to follow from the contracts, telling a contradiction from an undecided case, and run by `kei test`)
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [ ] **M3** the rest of structured concurrency (I/O inside tasks)

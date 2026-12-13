@@ -104,7 +104,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | X4 | Kei 版 vericoding ベンチ | X | X1, X2 | v0.5 | ⬜ |
 | X5 | 仕様凍結ワークフロー | X | X4, V3 | v0.5 | ⬜ |
 | X6 | 不変条件・補題の候補提示 | X | X2, V5 | v0.5 | ⬜ |
-| X7 | `example` 宣言（受け入れ例） | X | L2 | v0.3 | ⬜ |
+| X7 | `example` 宣言（受け入れ例） | X | L2 | v0.3 | ✅ |
 | X8 | `kei review`（人が読むべき変更の提示） | X | V10 | v0.3 | ✅ |
 | V6 | Lean 4 エクスポート | V | V5 | v0.5 | ⬜ |
 | V9 | extern の契約テスト必須化 | V | X2 | v0.5 | ⬜ |
@@ -405,6 +405,7 @@ graph LR
 **X7 `example` 宣言（受け入れ例）**
 - 内容: `example withdraw_rejects_overdraft { given ... when ... then ... }` のように、要求の具体例を契約の隣に書く。`kei verify` は例が契約と矛盾しないこと（例が `requires` を満たし、`ensures` から結果が導けること）を証明し、`kei test` は例を実行する。例は「仕様が要求を表しているか」を人間が読んで確かめる入口になる。
 - 完了条件: examples/bank.kei に例を 5 つ書き、契約と矛盾する例はエラー（反例付き）になる。`kei cert` に関数ごとの例の数が出る。
+- 実装: 構文は given/when/then の語を足さず、`example 名前 { 文... }` とした（入力を作る文、呼び出し、`assert`）。呼び出しと `assert` のない例は K0230。検証は通常の呼び出し側と同じモジュラー検証で、失敗した `assert` については、契約が許すどの結果も満たさない（矛盾）か、別の結果も許す（契約が決めていない）かを追加の問い合わせで区別し、例を実行した結果（コードが例と一致するか）を添える。`kei test` は各例を 1 回実行し、`kei cert` に関数ごとの `examples` を加えた。examples/bank.kei に `withdraw`・`transfer` と例 5 つを加え、`credit` の契約を例が決まるところまで強めた（[ADR 0038](adr/0038-acceptance-examples.md)、`tests/example.rs`）。
 
 ### P 性能（Gemini Neon 担当を想定）
 

@@ -184,6 +184,7 @@ pub fn contract(f: &FnDecl) -> Vec<String> {
         FnKind::Spec if f.opaque => "opaque spec fn",
         FnKind::Spec => "spec fn",
         FnKind::Lemma => "lemma fn",
+        FnKind::Example => "example",
         FnKind::Property => "property",
         FnKind::Extern => "extern fn",
         FnKind::Function => "fn",
@@ -191,6 +192,9 @@ pub fn contract(f: &FnDecl) -> Vec<String> {
     let params: Vec<String> =
         f.params.iter().map(|p| format!("{}{}: {}", if p.inout { "inout " } else { "" }, p.name, ty(&p.ty))).collect();
     let mut sig = format!("{}{kind} {}({})", if f.public { "pub " } else { "" }, short(&f.name), params.join(", "));
+    if f.kind == FnKind::Example {
+        sig = format!("example {}", short(&f.name));
+    }
     if f.ret != TypeRef::Unit {
         sig.push_str(&format!(" -> {}", ty(&f.ret)));
     }

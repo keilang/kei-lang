@@ -173,13 +173,6 @@ fn recursion_example_proves_termination_and_runs() {
 }
 
 #[test]
-fn nested_assignment_example() {
-    let (code, out, err) = kei(&["run", "examples/bank.kei"]);
-    assert_eq!(code, 0, "{err}");
-    assert_eq!(out, "25\n20\n[1, 9, 3]\n");
-}
-
-#[test]
 fn std_library_is_proved_and_tested() {
     // std/arrays uses generics, which only the Kei front end reads: tests/stdlib.rs
     for p in ["std/math"] {
@@ -251,7 +244,6 @@ fn reference_counting_frees_everything() {
         ("examples/strings.kei", ""),
         ("examples/ledger.kei", ""),
         ("examples/search.kei", ""),
-        ("examples/bank.kei", "--no-verify"),
     ] {
         let mut args = vec!["run", file];
         if !mode.is_empty() {

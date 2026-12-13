@@ -1202,7 +1202,7 @@ fn replay_counterexamples(prog: &Program, diags: &mut [Diag], o: &Opts) -> Vec<s
             continue;
         }
         let Some(f) = fn_of(d).and_then(|n| prog.find_fn(&n)) else { continue };
-        if f.kind != FnKind::Function || !codegen::testable(prog).iter().any(|t| t.name == f.name) {
+        if !matches!(f.kind, FnKind::Function | FnKind::Example) || !codegen::testable(prog).iter().any(|t| t.name == f.name) {
             continue;
         }
         if !targets.contains(&f.name) {
@@ -1274,6 +1274,22 @@ fn replay_counterexamples(prog: &Program, diags: &mut [Diag], o: &Opts) -> Vec<s
                 }
             }
         };
+        let mut replay = replay;
+        if prog.find_fn(&name).is_some_and(|f| f.kind == FnKind::Example) {
+            // an example has no inputs: running it asks whether the code agrees with it
+            let note = match replay["status"].as_str() {
+                Some("reproduced") => {
+                    Some(format!("running the example fails too, at line {}: {}", replay["line"], replay["message"].as_str().unwrap_or("")))
+                }
+                Some("not_reproduced") => {
+                    Some("running the example passes: the code agrees with the example, and only the contracts do not say so".to_string())
+                }
+                _ => None,
+            };
+            if let Some(n) = note {
+                replay["note"] = json!(n);
+            }
+        }
         d.replay = Some(replay);
     }
     confirmed
@@ -1401,6 +1417,7 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
             let kind = v["kind"].as_str().unwrap_or("");
             let name = v["fn"].as_str().unwrap_or("");
             match v["status"].as_str().unwrap_or("") {
+                "pass" if kind == "example" => eprintln!("  pass    example `{name}`"),
                 "pass" => eprintln!(
                     "  pass    {kind} `{name}` ({} cases, {} discarded, {} SMT seeds)",
                     v["tests"],
@@ -1482,6 +1499,17 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     if o.timeout > DEFAULT_TIMEOUT {
         escapes.push(json!({"kind": "timeout_raised", "name": format!("{} ms", o.timeout)}));
     }
+    // how many examples call each function (roadmap X7)
+    let graph = ast::call_graph(&c.prog);
+    let mut examples: HashMap<&str, usize> = HashMap::new();
+    for (i, _) in c.prog.fns.iter().enumerate().filter(|(_, g)| g.kind == FnKind::Example) {
+        let mut callees = graph[i].clone();
+        callees.sort_unstable();
+        callees.dedup();
+        for j in callees {
+            *examples.entry(c.prog.fns[j].name.as_str()).or_default() += 1;
+        }
+    }
     let mut ok = true;
     for f in c.prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) && !f.name.contains('.')) {
         let rep = out.reports.iter().find(|r| r.name == f.name);
@@ -1517,10 +1545,11 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
                 "requires": f.requires.len(),
                 "ensures": f.ensures.len(),
                 "hash": contract_hash(f),
-                "text": pretty::contract(f),
+                "text": if f.kind == FnKind::Example { example_source(c.files.get(f.span.file as usize), f.span.line) } else { pretty::contract(f) },
                 "uses": contract_uses(&c.prog, f),
             },
             "body_hash": body_hash(f),
+            "examples": examples.get(f.name.as_str()).copied().unwrap_or(0),
             "diverges": diverges,
             "capabilities": capabilities(f),
         }));
@@ -1590,6 +1619,7 @@ fn kind_label(f: &ast::FnDecl) -> &'static str {
         FnKind::Function => "function",
         FnKind::Property => "property",
         FnKind::Lemma => "lemma",
+        FnKind::Example => "example",
         FnKind::Spec if f.opaque => "opaque spec",
         FnKind::Spec => "spec",
         FnKind::Extern => "extern",
@@ -1615,9 +1645,43 @@ fn contract_hash(f: &ast::FnDecl) -> String {
         t.push('D');
         t.push_str(&astdump::expr(d));
     }
+    // an example states its expectation in its body (ADR 0038)
+    if f.kind == FnKind::Example {
+        t.push('B');
+        t.push_str(&astdump::body(&f.body));
+    }
     let t = strip_positions(&t);
     let h = Sha256::digest(t.as_bytes());
     h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Source lines of an `example`, from its header to the brace that closes
+/// it: the example's body is what a reviewer reads (ADR 0038).
+fn example_source(file: Option<&String>, line: u32) -> Vec<String> {
+    let Some(src) = file.and_then(|p| std::fs::read_to_string(p).ok()) else { return vec![] };
+    let mut out = vec![];
+    let mut depth = 0i64;
+    for l in src.lines().skip(line.saturating_sub(1) as usize) {
+        out.push(l.trim_end().to_string());
+        let mut in_str = false;
+        let mut esc = false;
+        let cs: Vec<char> = l.chars().collect();
+        for (k, &ch) in cs.iter().enumerate() {
+            match ch {
+                _ if esc => esc = false,
+                '\\' if in_str => esc = true,
+                '"' => in_str = !in_str,
+                '/' if !in_str && cs.get(k + 1) == Some(&'/') => break,
+                '{' if !in_str => depth += 1,
+                '}' if !in_str => depth -= 1,
+                _ => {}
+            }
+        }
+        if depth <= 0 && out.iter().any(|x| x.contains('{')) {
+            break;
+        }
+    }
+    out
 }
 
 /// Hash of a function body, independent of source positions and layout.

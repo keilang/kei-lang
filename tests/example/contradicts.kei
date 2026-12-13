@@ -1,0 +1,13 @@
+fn fee(amount: Int) -> Int
+    requires 0 <= amount && amount <= 1000000
+    ensures result == amount / 100
+{
+    let f = amount / 100
+    return f
+}
+
+// the contract says 1% of 500 is 5, so this example contradicts it
+example fee_of_500 {
+    let f = fee(500)
+    assert f == 50
+}

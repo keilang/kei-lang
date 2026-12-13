@@ -2387,6 +2387,36 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
     return k
 }
 
+// `example NAME { ... }`: an acceptance example, which has no parameters
+// and no contracts; it is a "fn" node of kind "example"
+fn example_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let name = ident(toks, &p, "example name")
+    if p.failed {
+        return -1
+    }
+    let body = block(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let pl = add(&p, mk("params", "", t.line, t.col, none()))
+    let ret = add(&p, mk("ty", "()", t.line, t.col, none()))
+    let rl = add(&p, mk("requires", "", t.line, t.col, none()))
+    let el = add(&p, mk("ensures", "", t.line, t.col, none()))
+    var n = mk("fn", name, t.line, t.col, [pl, ret, rl, el, -1, body])
+    n.aux = "example"
+    n.num = public
+    let k = add(&p, n)
+    return k
+}
+
 fn contract_word(toks: [lex.Token], pos: Int) -> Int
     requires wf(toks) && 0 <= pos && pos < len(toks)
 {
@@ -2448,6 +2478,10 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         let k = fn_decl(toks, &p, "property", public)
         return k
     }
+    if is_sym(toks, p.pos, "example") {
+        let k = example_decl(toks, &p, public)
+        return k
+    }
     if is_sym(toks, p.pos, "opaque") || is_sym(toks, p.pos, "lemma") {
         // `opaque spec fn`: a definition the prover sees only after `reveal`;
         // `lemma fn`: a proof, erased from the program
@@ -2494,7 +2528,7 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         return k
     }
     let found = describe(toks[p.pos].tok)
-    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `type`, `struct` or `enum` at top level, found " + found)
+    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `type`, `struct` or `enum` at top level, found " + found)
     return -1
 }
 

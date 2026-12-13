@@ -67,6 +67,10 @@ struct Ck {
     inout_ok: Bool,
     // checking the body of a `lemma fn`: it is erased, so it may use spec fns
     ghost: Bool,
+    // the body checked so far has an `assert` / calls a function (an
+    // `example` needs both)
+    ex_assert: Bool,
+    ex_call: Bool,
     in_ensures: Bool,
     // the unit whose nodes are being checked
     cur: Int,
@@ -2048,8 +2052,14 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
         }
     } else {
         c.ghost = f.kind == "lemma"
+        c.ex_assert = false
+        c.ex_call = false
         block(&c, f.body, f.ret, fuel)
         c.ghost = false
+        if f.kind == "example" && !(c.ex_assert && c.ex_call) {
+            errh(&c, "K0230", f.node, "example " + q(f.name) + " must call a function and `assert` its outcome",
+                "an example is a concrete case of a contract: set up the inputs, call the function, then `assert` the result the contract must lead to")
+        }
         let p = cur_p(c)
         if f.ret != "()" && !returns(p, f.body, fuel) {
             err(&c, "K0206", f.node, "function " + q(f.name) + " may reach its end without returning a value")
@@ -2170,6 +2180,7 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     } else if s.kind == "return" {
         stmt_return(&c, k, s, ret, h)
     } else if s.kind == "assert" {
+        c.ex_assert = true
         bool_expr(&c, kid(s, 0), 2, h)
     } else if s.kind == "reveal" {
         let fi = find_fn(c.prog, s.text)
@@ -4458,8 +4469,11 @@ fn has_inout(f: FDecl) -> Bool {
 // Checks of a call to a declared function that do not look at the arguments.
 fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
     let name = f.name
-    if f.kind == "property" || name == "main" {
+    if f.kind == "property" || f.kind == "example" || name == "main" {
         err(&c, "K0202", k, q(name) + " cannot be called")
+    }
+    if f.kind == "function" {
+        c.ex_call = true
     }
     let pure = is_pure(f)
     if f.kind == "lemma" {
@@ -4599,7 +4613,7 @@ pub struct Checked {
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }), vars: array(0, frame()),
-        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, in_ensures: false, cur: 0, io_fn: false,
+        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false,
         tvars: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
