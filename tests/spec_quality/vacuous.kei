@@ -1,0 +1,11 @@
+// The two preconditions contradict each other: every proof is vacuous.
+fn clamp(x: Int) -> Int
+    requires x > 10
+    requires x < 5
+    ensures result == 0
+{
+    return x
+}
+
+fn main() {
+}

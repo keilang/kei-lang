@@ -2892,6 +2892,56 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
 
 type OneResult = Result<(FnReport, Vec<Diag>), Diag>;
 
+/// Result of one [`run_probes`] job.
+#[derive(Debug, Clone)]
+pub struct ProbeResult {
+    /// `Proved` when every obligation of the job was proved.
+    pub status: Status,
+    /// Kinds of the obligations the solver refuted with a counterexample.
+    pub refuted: Vec<String>,
+    /// z3 could not be run: nothing is known.
+    pub solver_error: bool,
+}
+
+/// Prove each `(function, probe)` job on all cores, without the cache. The
+/// function need not be one of `prog`'s: `kei verify --spec-check` passes
+/// mutated copies of a body (same name and contract) to see whether the
+/// contract notices the change.
+pub fn run_probes(prog: &Program, jobs: &[(FnDecl, Probe)], timeout_ms: u64) -> Vec<ProbeResult> {
+    let ctx = ProgCtx::new(prog);
+    let results: Vec<std::sync::Mutex<Option<ProbeResult>>> = jobs.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(jobs.len().max(1));
+    std::thread::scope(|sc| {
+        for _ in 0..workers {
+            sc.spawn(|| {
+                let mut z3: Option<Z3Worker> = None;
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if i >= jobs.len() {
+                        break;
+                    }
+                    let (f, probe) = &jobs[i];
+                    let r = match verify_probe(&ctx, f, timeout_ms, &mut z3, *probe) {
+                        Ok((rep, ds)) => ProbeResult {
+                            status: rep.status,
+                            refuted: ds
+                                .iter()
+                                .filter(|d| d.code == "K0301")
+                                .filter_map(|d| d.message.split_once(": cannot prove ").map(|x| x.1.to_string()))
+                                .collect(),
+                            solver_error: false,
+                        },
+                        Err(d) => ProbeResult { status: Status::Unknown, refuted: Vec::new(), solver_error: d.code == "K0303" },
+                    };
+                    *results[i].lock().unwrap() = Some(r);
+                }
+            });
+        }
+    });
+    results.into_iter().map(|r| r.into_inner().unwrap().expect("every probe ran")).collect()
+}
+
 fn ensure_worker(worker: &mut Option<Z3Worker>) -> Result<&mut Z3Worker, String> {
     if worker.is_none() {
         *worker = Some(Z3Worker::spawn()?);
@@ -2899,7 +2949,72 @@ fn ensure_worker(worker: &mut Option<Z3Worker>) -> Result<&mut Z3Worker, String>
     Ok(worker.as_mut().unwrap())
 }
 
+/// What [`verify_one`] proves. `None` is the ordinary proof of the body;
+/// the others are the specification-quality probes of `kei verify
+/// --spec-check` (roadmap V3), which look only at the contract.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Probe {
+    None,
+    /// "the `requires` (with the parameter types) are contradictory":
+    /// proved means no input satisfies them, so every obligation is vacuous.
+    Vacuity,
+    /// "`ensures[k]` follows from the `requires` alone": proved means the
+    /// clause asks nothing of the body.
+    Trivial(usize),
+    /// The ordinary proof of a mutated body: only whether it fails, and
+    /// first whether a contract obligation fails, matters, so the solver
+    /// stops at the first counterexample.
+    Mutant,
+}
+
+impl Probe {
+    /// The probe looks at the contract only, not at the body.
+    fn contract_only(self) -> bool {
+        matches!(self, Probe::Vacuity | Probe::Trivial(_))
+    }
+}
+
+/// Obligations that come from the contract (`ensures`, loop invariants,
+/// `assert`, refinement types) rather than from safety checks.
+pub fn contract_kind(kind: &str) -> bool {
+    kind.contains("postcondition") || kind.contains("invariant") || kind.contains("assertion") || kind.contains("satisfies")
+}
+
+/// Wall-clock budget of one mutant: past it the mutant is inconclusive.
+const MUTANT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+
 fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3Worker>) -> OneResult {
+    verify_probe(ctx, f, timeout_ms, worker, Probe::None)
+}
+
+/// The obligation of a contract probe, built from the entry state alone.
+fn probe_vc(g: &mut Gen, f: &FnDecl, st: &State, probe: Probe) {
+    match probe {
+        Probe::None | Probe::Mutant => {}
+        Probe::Vacuity => g.vc("requires are contradictory", f.span, &st.assume, "false".into()),
+        Probe::Trivial(k) => {
+            let Some(en) = f.ensures.get(k) else { return };
+            let mut env = st.env.clone();
+            let mut a = st.assume.clone();
+            // the body is unknown: `inout` parameters end with any value of
+            // their type (`old(p)` stays the entry value) and so does `result`
+            for p in f.params.iter().filter(|p| p.inout && p.ty != TypeRef::Io) {
+                let c = g.fresh_const(&p.name, &p.ty);
+                g.push_type_facts(&mut a, &p.ty, &c);
+                env.insert(p.name.clone(), (c, p.ty.clone()));
+            }
+            if f.ret != TypeRef::Unit {
+                let c = g.fresh_const("result", &f.ret);
+                g.push_type_facts(&mut a, &f.ret, &c);
+                env.insert("result".into(), (c, f.ret.clone()));
+            }
+            let goal = g.eval(en, &env, &mut a, true).0;
+            g.vc("ensures follows from requires", en.span, &a, goal);
+        }
+    }
+}
+
+fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3Worker>, probe: Probe) -> OneResult {
     let mut diags = Vec::new();
     let trace = std::env::var("KEI_TRACE").is_ok();
     let dump_smt = std::env::var("KEI_DUMP_SMT").is_ok();
@@ -2914,7 +3029,10 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
     }
     // a recursive spec is only checked to terminate: its body is mathematics
     // (no overflow or bounds obligations), but the definition must be well founded
-    let ends = if f.kind == FnKind::Spec {
+    let ends = if probe.contract_only() {
+        probe_vc(&mut g, f, &st, probe);
+        vec![]
+    } else if f.kind == FnKind::Spec {
         if let Some(b) = f.expr_body() {
             let mut a = st.assume.clone();
             g.eval(b, &st.env, &mut a, true);
@@ -2923,7 +3041,7 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
     } else {
         g.exec(f, &f.body, vec![st])
     };
-    if f.ret == TypeRef::Unit {
+    if f.ret == TypeRef::Unit && !probe.contract_only() {
         for end in ends.iter().filter(|s| !s.returned) {
             let end = end.clone();
             g.check_ensures(f, &end, None, f.span);
@@ -2945,6 +3063,11 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
     let mut all_used_ids: HashSet<u32> = HashSet::new();
 
     for (i, vc) in g.vcs.iter().enumerate() {
+        // a probe goes straight to the exact pass: its goal (`false` for
+        // vacuity) names no symbols, so pruning would drop every fact
+        if probe.contract_only() {
+            continue;
+        }
         let Some(goal) = simplify_goal(&g, vc) else {
             vc_status[i] = Some("unsat".to_string());
             continue;
@@ -2964,219 +3087,238 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
     let t1 = std::time::Instant::now();
     let mut total_script_bytes = 0usize;
 
-    // Step 2: Fast pass with COI-pruned incremental push/pop and minimal header.
-    if !pruned_vcs.is_empty() {
-        let mut used_types: HashSet<TypeRef> = HashSet::new();
-        let mut decl_buf = String::new();
-        for (id, name, so, ty) in &g.decls {
-            if all_used_ids.contains(id) {
-                used_types.insert(ty.clone());
-                let _ = writeln!(decl_buf, "(declare-const {name} {so})");
-            }
+    // A mutant proves its contract obligations first: a counterexample
+    // there decides it, and the rest need not be solved.
+    let phases: Vec<Vec<(usize, Vec<FactId>, String)>> = if probe == Probe::Mutant {
+        let (c, r): (Vec<_>, Vec<_>) = pruned_vcs.into_iter().partition(|v| contract_kind(&g.vcs[v.0].kind));
+        vec![c, r]
+    } else {
+        vec![pruned_vcs]
+    };
+    for mut pruned_vcs in phases {
+        if probe == Probe::Mutant && vc_status.iter().any(|r| r.as_deref() == Some("sat")) {
+            break;
         }
-        let mut need_prelude = false;
-        let mut need_str_prelude = false;
-        let mut scan_texts: Vec<&str> = Vec::new();
-        let mut seen_facts: HashSet<FactId> = HashSet::new();
-        for (_, facts, goal) in &pruned_vcs {
-            let goal = goal.as_str();
-            scan_texts.push(goal);
-            if goal.contains("tdiv") || goal.contains("tmod") {
-                need_prelude = true;
+        // Step 2: Fast pass with COI-pruned incremental push/pop and minimal header.
+        if !pruned_vcs.is_empty() {
+            let mut used_types: HashSet<TypeRef> = HashSet::new();
+            let mut decl_buf = String::new();
+            for (id, name, so, ty) in &g.decls {
+                if all_used_ids.contains(id) {
+                    used_types.insert(ty.clone());
+                    let _ = writeln!(decl_buf, "(declare-const {name} {so})");
+                }
             }
-            if goal.contains("str_eq")
-                || goal.contains("str_canon")
-                || goal.contains("str_cat")
-                || goal.contains("str_sub")
-                || goal.contains("str_of_int")
-            {
+            let mut need_prelude = false;
+            let mut need_str_prelude = false;
+            let mut scan_texts: Vec<&str> = Vec::new();
+            let mut seen_facts: HashSet<FactId> = HashSet::new();
+            for (_, facts, goal) in &pruned_vcs {
+                let goal = goal.as_str();
+                scan_texts.push(goal);
+                if goal.contains("tdiv") || goal.contains("tmod") {
+                    need_prelude = true;
+                }
+                if goal.contains("str_eq")
+                    || goal.contains("str_canon")
+                    || goal.contains("str_cat")
+                    || goal.contains("str_sub")
+                    || goal.contains("str_of_int")
+                {
+                    need_str_prelude = true;
+                }
+                for &fid in facts {
+                    if seen_facts.insert(fid) {
+                        let t = g.facts[fid as usize].text.as_str();
+                        scan_texts.push(t);
+                        if t.contains("tdiv") || t.contains("tmod") {
+                            need_prelude = true;
+                        }
+                        if t.contains("str_eq")
+                            || t.contains("str_canon")
+                            || t.contains("str_cat")
+                            || t.contains("str_sub")
+                            || t.contains("str_of_int")
+                        {
+                            need_str_prelude = true;
+                        }
+                    }
+                }
+            }
+
+            let mut hdr = String::new();
+            hdr.push_str("(reset)\n");
+            hdr.push_str("(set-option :produce-models false)\n");
+            hdr.push_str(&perturb_options(perturb_seed()));
+            let fast_timeout = timeout_ms.min(2000);
+            let _ = writeln!(hdr, "(set-option :timeout {fast_timeout})");
+            if g.rec_defs.is_empty() {
+                hdr.push_str(&ctx.datatypes_subset(&used_types, &scan_texts, need_str_prelude));
+            } else {
+                hdr.push_str(ctx.datatypes_full());
+                need_prelude = true;
                 need_str_prelude = true;
             }
-            for &fid in facts {
-                if seen_facts.insert(fid) {
-                    let t = g.facts[fid as usize].text.as_str();
-                    scan_texts.push(t);
-                    if t.contains("tdiv") || t.contains("tmod") {
-                        need_prelude = true;
-                    }
-                    if t.contains("str_eq")
-                        || t.contains("str_canon")
-                        || t.contains("str_cat")
-                        || t.contains("str_sub")
-                        || t.contains("str_of_int")
-                    {
-                        need_str_prelude = true;
-                    }
-                }
+            if need_prelude {
+                hdr.push_str(PRELUDE);
             }
-        }
+            if need_str_prelude {
+                hdr.push_str(STR_PRELUDE);
+            }
+            hdr.push_str(&g.rec_defs);
+            hdr.push_str(&decl_buf);
 
-        let mut hdr = String::new();
-        hdr.push_str("(reset)\n");
-        hdr.push_str("(set-option :produce-models false)\n");
-        hdr.push_str(&perturb_options(perturb_seed()));
-        let fast_timeout = timeout_ms.min(2000);
-        let _ = writeln!(hdr, "(set-option :timeout {fast_timeout})");
-        if g.rec_defs.is_empty() {
-            hdr.push_str(&ctx.datatypes_subset(&used_types, &scan_texts, need_str_prelude));
-        } else {
-            hdr.push_str(ctx.datatypes_full());
-            need_prelude = true;
-            need_str_prelude = true;
-        }
-        if need_prelude {
-            hdr.push_str(PRELUDE);
-        }
-        if need_str_prelude {
-            hdr.push_str(STR_PRELUDE);
-        }
-        hdr.push_str(&g.rec_defs);
-        hdr.push_str(&decl_buf);
+            // Emit VCs in chunks (keeps pipe buffers bounded with zero deadlock risk)
+            // while keeping the incremental push/pop stack alive across chunks.
+            let mut chunk = hdr;
+            let mut in_chunk = 0usize;
+            let mut batch_idx = 0usize;
 
-        // Emit VCs in chunks (keeps pipe buffers bounded with zero deadlock risk)
-        // while keeping the incremental push/pop stack alive across chunks.
-        let mut chunk = hdr;
-        let mut in_chunk = 0usize;
-        let mut batch_idx = 0usize;
-
-        let flush_chunk = |worker: &mut Option<Z3Worker>,
-                           chunk: &mut String,
-                           batch_idx: &mut usize,
-                           vc_status: &mut [Option<String>],
-                           total_bytes: &mut usize|
-         -> Result<(), Diag> {
-            if chunk.is_empty() {
-                return Ok(());
-            }
-            *total_bytes += chunk.len();
-            if dump_smt {
-                eprintln!(";; ---- {} (fast batch {}) ----\n{chunk}", f.name, *batch_idx);
-            }
-            let sentinel = format!("@@DONE_{}", *batch_idx);
-            *batch_idx += 1;
-            let w = ensure_worker(worker)
-                .map_err(|e| Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"))?;
-            let out = match w.send_and_read_until(chunk, &sentinel) {
-                Ok(o) => o,
-                Err(e) => {
-                    *worker = None;
-                    return Err(Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"));
-                }
-            };
-            chunk.clear();
-            let mut cur: Option<usize> = None;
-            for line in out.lines() {
-                if let Some(rest) = line.strip_prefix("@@VC ") {
-                    cur = rest.trim().parse().ok();
-                    continue;
-                }
-                if let Some(idx) = cur.take() {
-                    vc_status[idx] = Some(line.trim().to_string());
-                }
-            }
-            Ok(())
-        };
-
-        if pruned_vcs.len() == 1 {
-            // Single VC: avoid `(push 1)`/`(pop 1)` so Z3 uses its full non-incremental solver.
-            let (i, ref facts, ref goal) = pruned_vcs[0];
-            let mut facts = facts.clone();
-            let seed = perturb_seed();
-            if seed != 0 {
-                facts.sort_unstable_by_key(|&a| mix(seed, a as u64));
-            }
-            for &fid in &facts {
-                chunk.push_str("(assert ");
-                chunk.push_str(&g.facts[fid as usize].text);
-                chunk.push_str(")\n");
-            }
-            chunk.push_str("(assert (not ");
-            chunk.push_str(goal);
-            chunk.push_str("))\n");
-            let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)");
-            flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
-        } else {
-            // Order each VC's facts by descending frequency across VCs so shared
-            // assumptions float to the root of the incremental push/pop trie and
-            // are asserted once instead of once per branch.
-            let mut freq: Vec<u32> = vec![0; g.facts.len()];
-            for (_, facts, _) in &pruned_vcs {
-                for &fid in facts {
-                    freq[fid as usize] += 1;
-                }
-            }
-            for (_, facts, _) in &mut pruned_vcs {
-                let seed = perturb_seed();
-                facts.sort_unstable_by(|&a, &b| {
-                    let tie = if seed == 0 { a.cmp(&b) } else { mix(seed, a as u64).cmp(&mix(seed, b as u64)) };
-                    freq[b as usize].cmp(&freq[a as usize]).then(tie)
-                });
-            }
-            pruned_vcs.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-
-            #[allow(clippy::too_many_arguments)]
-            fn emit_trie(
-                g: &Gen,
-                slice: &[(usize, Vec<FactId>, String)],
-                depth: usize,
-                is_root: bool,
-                chunk: &mut String,
-                in_chunk: &mut usize,
-                flush: &mut dyn FnMut(&mut String) -> Result<(), Diag>,
-            ) -> Result<(), Diag> {
-                if slice.is_empty() {
+            let flush_chunk = |worker: &mut Option<Z3Worker>,
+                               chunk: &mut String,
+                               batch_idx: &mut usize,
+                               vc_status: &mut [Option<String>],
+                               total_bytes: &mut usize|
+             -> Result<(), Diag> {
+                if chunk.is_empty() {
                     return Ok(());
                 }
-                let first = &slice[0].1;
-                let last = &slice[slice.len() - 1].1;
-                let mut common = depth;
-                while common < first.len() && common < last.len() && first[common] == last[common] {
-                    common += 1;
+                if probe == Probe::Mutant && t0.elapsed() > MUTANT_DEADLINE {
+                    return Err(Diag::error("K0302", f.span, "mutant ran out of time".to_string()));
                 }
-                let pushed = !is_root && common > depth;
-                if pushed {
-                    chunk.push_str("(push 1)\n");
+                *total_bytes += chunk.len();
+                if dump_smt {
+                    eprintln!(";; ---- {} (fast batch {}) ----\n{chunk}", f.name, *batch_idx);
                 }
-                for &fid in &first[depth..common] {
+                let sentinel = format!("@@DONE_{}", *batch_idx);
+                *batch_idx += 1;
+                let w = ensure_worker(worker)
+                    .map_err(|e| Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"))?;
+                let out = match w.send_and_read_until(chunk, &sentinel) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        *worker = None;
+                        return Err(Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"));
+                    }
+                };
+                chunk.clear();
+                let mut cur: Option<usize> = None;
+                for line in out.lines() {
+                    if let Some(rest) = line.strip_prefix("@@VC ") {
+                        cur = rest.trim().parse().ok();
+                        continue;
+                    }
+                    if let Some(idx) = cur.take() {
+                        vc_status[idx] = Some(line.trim().to_string());
+                    }
+                }
+                Ok(())
+            };
+
+            if pruned_vcs.len() == 1 {
+                // Single VC: avoid `(push 1)`/`(pop 1)` so Z3 uses its full non-incremental solver.
+                let (i, ref facts, ref goal) = pruned_vcs[0];
+                let mut facts = facts.clone();
+                let seed = perturb_seed();
+                if seed != 0 {
+                    facts.sort_unstable_by_key(|&a| mix(seed, a as u64));
+                }
+                for &fid in &facts {
                     chunk.push_str("(assert ");
                     chunk.push_str(&g.facts[fid as usize].text);
                     chunk.push_str(")\n");
                 }
-                let mut pos = 0usize;
-                while pos < slice.len() && slice[pos].1.len() == common {
-                    let i = slice[pos].0;
-                    chunk.push_str("(push 1)\n(assert (not ");
-                    chunk.push_str(&slice[pos].2);
-                    chunk.push_str("))\n");
-                    let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)\n(pop 1)");
-                    *in_chunk += 1;
-                    if *in_chunk >= 64 {
-                        flush(chunk)?;
-                        *in_chunk = 0;
-                    }
-                    pos += 1;
-                }
-                while pos < slice.len() {
-                    let key = slice[pos].1[common];
-                    let mut end = pos + 1;
-                    while end < slice.len() && slice[end].1[common] == key {
-                        end += 1;
-                    }
-                    emit_trie(g, &slice[pos..end], common, false, chunk, in_chunk, flush)?;
-                    pos = end;
-                }
-                if pushed {
-                    chunk.push_str("(pop 1)\n");
-                }
-                Ok(())
-            }
-
-            {
-                let mut flush = |c: &mut String| flush_chunk(worker, c, &mut batch_idx, &mut vc_status, &mut total_script_bytes);
-                emit_trie(&g, &pruned_vcs, 0, true, &mut chunk, &mut in_chunk, &mut flush)?;
-            }
-            if in_chunk > 0 {
+                chunk.push_str("(assert (not ");
+                chunk.push_str(goal);
+                chunk.push_str("))\n");
+                let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)");
                 flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
+            } else {
+                // Order each VC's facts by descending frequency across VCs so shared
+                // assumptions float to the root of the incremental push/pop trie and
+                // are asserted once instead of once per branch.
+                let mut freq: Vec<u32> = vec![0; g.facts.len()];
+                for (_, facts, _) in &pruned_vcs {
+                    for &fid in facts {
+                        freq[fid as usize] += 1;
+                    }
+                }
+                for (_, facts, _) in &mut pruned_vcs {
+                    let seed = perturb_seed();
+                    facts.sort_unstable_by(|&a, &b| {
+                        let tie = if seed == 0 { a.cmp(&b) } else { mix(seed, a as u64).cmp(&mix(seed, b as u64)) };
+                        freq[b as usize].cmp(&freq[a as usize]).then(tie)
+                    });
+                }
+                pruned_vcs.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+
+                #[allow(clippy::too_many_arguments)]
+                fn emit_trie(
+                    g: &Gen,
+                    slice: &[(usize, Vec<FactId>, String)],
+                    depth: usize,
+                    is_root: bool,
+                    chunk: &mut String,
+                    in_chunk: &mut usize,
+                    limit: usize,
+                    flush: &mut dyn FnMut(&mut String) -> Result<(), Diag>,
+                ) -> Result<(), Diag> {
+                    if slice.is_empty() {
+                        return Ok(());
+                    }
+                    let first = &slice[0].1;
+                    let last = &slice[slice.len() - 1].1;
+                    let mut common = depth;
+                    while common < first.len() && common < last.len() && first[common] == last[common] {
+                        common += 1;
+                    }
+                    let pushed = !is_root && common > depth;
+                    if pushed {
+                        chunk.push_str("(push 1)\n");
+                    }
+                    for &fid in &first[depth..common] {
+                        chunk.push_str("(assert ");
+                        chunk.push_str(&g.facts[fid as usize].text);
+                        chunk.push_str(")\n");
+                    }
+                    let mut pos = 0usize;
+                    while pos < slice.len() && slice[pos].1.len() == common {
+                        let i = slice[pos].0;
+                        chunk.push_str("(push 1)\n(assert (not ");
+                        chunk.push_str(&slice[pos].2);
+                        chunk.push_str("))\n");
+                        let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)\n(pop 1)");
+                        *in_chunk += 1;
+                        if *in_chunk >= limit {
+                            flush(chunk)?;
+                            *in_chunk = 0;
+                        }
+                        pos += 1;
+                    }
+                    while pos < slice.len() {
+                        let key = slice[pos].1[common];
+                        let mut end = pos + 1;
+                        while end < slice.len() && slice[end].1[common] == key {
+                            end += 1;
+                        }
+                        emit_trie(g, &slice[pos..end], common, false, chunk, in_chunk, limit, flush)?;
+                        pos = end;
+                    }
+                    if pushed {
+                        chunk.push_str("(pop 1)\n");
+                    }
+                    Ok(())
+                }
+
+                {
+                    let mut flush = |c: &mut String| flush_chunk(worker, c, &mut batch_idx, &mut vc_status, &mut total_script_bytes);
+                    // a mutant flushes often so its deadline is checked often
+                    let limit = if probe == Probe::Mutant { 8 } else { 64 };
+                    emit_trie(&g, &pruned_vcs, 0, true, &mut chunk, &mut in_chunk, limit, &mut flush)?;
+                }
+                if in_chunk > 0 {
+                    flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
+                }
             }
         }
     }
@@ -3195,7 +3337,12 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
     // header + all assumptions + `(check-sat)`, with NO `push`/`pop`) so Z3 runs
     // its full non-incremental preprocessing and tactic pipeline and produces
     // complete counterexamples for failing VCs.
-    let need_fallback: Vec<usize> = (0..n_vcs).filter(|&i| vc_status[i].as_deref() != Some("unsat")).collect();
+    let mut need_fallback: Vec<usize> = (0..n_vcs).filter(|&i| vc_status[i].as_deref() != Some("unsat")).collect();
+    if probe == Probe::Mutant {
+        // the fast pass already tells killed (a counterexample) from survived;
+        // an undecided mutant stays undecided rather than costing the full timeout
+        need_fallback.clear();
+    }
     if !need_fallback.is_empty() {
         let mut base_hdr = String::new();
         base_hdr.push_str("(reset)\n");
@@ -3222,7 +3369,9 @@ fn verify_one(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3
             // queries the other decides, so an undecided query is asked once more inside
             // `(push 1)`, which selects the incremental solver.
             let mut res = String::new();
-            for scoped in [false, true] {
+            // a contract probe asks once: undecided is an answer there
+            let modes: &[bool] = if probe == Probe::None { &[false, true] } else { &[false] };
+            for &scoped in modes {
                 let mut q = String::with_capacity(base_hdr.len() + vc.assume.len() * 64 + vc.goal.len() + 64);
                 q.push_str(&base_hdr);
                 if scoped {

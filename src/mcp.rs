@@ -126,7 +126,8 @@ fn tools() -> Vec<Value> {
             "description": "Prove every contract with the SMT solver, in strict mode (array bounds, overflow, division by zero, match exhaustiveness, requires/ensures, invariants, termination). Returns {ok, functions, diagnostics}; a failed obligation carries a counterexample with the values of arguments and locals.",
             "inputSchema": {"type": "object", "properties": {
                 "path": path_schema(),
-                "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Per-obligation solver timeout in ms (default and maximum 10000; strict mode refuses more)."}
+                "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Per-obligation solver timeout in ms (default and maximum 10000; strict mode refuses more)."},
+                "spec_check": {"type": "boolean", "description": "Check the contracts instead of the bodies: contradictory requires (K0304, error), ensures that follow from the requires alone (K0305) and body mutations that still verify (K0306, with each function's spec_strength). Slower: every proved body is re-proved with up to 12 mutations."}
             }},
             "annotations": {"readOnlyHint": true}
         }),
@@ -210,6 +211,9 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
             let mut v = vec!["verify".into(), path()?, "--json".into(), "--strict".into()];
             if let Some(t) = args["timeout_ms"].as_u64() {
                 v.extend(["--timeout".into(), t.clamp(1, 10000).to_string()]);
+            }
+            if args["spec_check"].as_bool() == Some(true) {
+                v.push("--spec-check".into());
             }
             v
         }
