@@ -1155,6 +1155,9 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     if c.prog.fns.iter().any(|f| f.kind == FnKind::Extern && f.name.rsplit('.').next().unwrap_or(&f.name).starts_with("crypto_")) {
         trusted_base.push("HACL* verified C for std/crypto (runtime/hacl, see its header for the commit)");
     }
+    if c.prog.fns.iter().any(|f| f.kind == FnKind::Extern && codegen::is_mlkem_extern(f.name.rsplit('.').next().unwrap_or(&f.name))) {
+        trusted_base.push("libcrux verified C for ML-KEM and SHA-3 in std/crypto (runtime/libcrux, see its header for the commit)");
+    }
     let cert = json!({
         "kei_cert_version": 1,
         "kei_version": VERSION,
