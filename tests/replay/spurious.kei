@@ -1,0 +1,20 @@
+// The loop invariant forgets `i <= n`, so the prover cannot show `result == n`
+// and reports a counterexample from inside the loop. The code is right: running
+// it never breaks the contract, and `kei verify` says the counterexample was not
+// reproduced.
+fn count_up(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == n
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i
+        decreases n - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+fn main() {
+}

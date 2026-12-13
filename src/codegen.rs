@@ -2954,6 +2954,16 @@ static int kshrink_{name}(ka_{name} *a) {{
         kr_state = {seed}ULL ^ 0x9E3779B97F4A7C15ULL;
         uint64_t tests = 0, discarded = 0; int failed = kr_skipped(argc, argv, "{name}");
         kr_cur_fn = "{name}";
+        /* KEI_REPLAY: first run each seed once on its own and report it
+           (`kei verify` replays counterexamples this way, roadmap X2) */
+        if (getenv("KEI_REPLAY") && !failed) {{
+            for (int k = 0; k < knseeds_{name}; k++) {{
+                ka_{name} a = kseeds_{name}[k];
+                int r = krun_{name}(&a);
+                printf("{{\"fn\":\"{name}\",\"replay\":%d,\"status\":\"%s\",\"line\":%d,\"message\":", k, r == 1 ? "fail" : r == 2 ? "discard" : "pass", r == 1 ? kei_fail_line : 0);
+                kr_json_str(r == 1 ? kei_fail_msg : ""); printf("}}\n");
+            }}
+        }}
         for (uint64_t it = 0; !failed && tests < iterations && discarded < iterations * 20; it++) {{
             ka_{name} a = it < (uint64_t)knseeds_{name} ? kseeds_{name}[it] : kgen_{name}();
             kr_cur_tests = tests; kr_cur_discarded = discarded;
@@ -2965,7 +2975,7 @@ static int kshrink_{name}(ka_{name} *a) {{
                 for (int step = 0; step < 2000 && kshrink_{name}(&a); step++) {{ }}
                 krun_{name}(&a);
                 if (kei_fail_msg) {{ msg = kei_fail_msg; line = kei_fail_line; }}
-                printf("{{\"fn\":\"{name}\",\"status\":\"fail\",\"tests\":%llu,\"discarded\":%llu,\"line\":%d,\"message\":", (unsigned long long)tests, (unsigned long long)discarded, line);
+                printf("{{\"fn\":\"{name}\",\"status\":\"fail\",\"tests\":%llu,\"discarded\":%llu,\"seed_index\":%lld,\"line\":%d,\"message\":", (unsigned long long)tests, (unsigned long long)discarded, it < (uint64_t)knseeds_{name} ? (long long)it : -1LL, line);
                 kr_json_str(msg); printf(",\"input\":"); kprint_{name}(&a); printf("}}\n");
                 failed = 1; failures++; break;
             }}

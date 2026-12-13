@@ -41,6 +41,8 @@ usage: kei <command> [path] [flags]
 build and check:
   kei check  [path] [--json]                  parse and type-check
   kei verify [path] [--json] [--timeout MS]   prove contracts with the SMT solver
+                                              (each counterexample is run to confirm it; --no-replay skips,
+                                              --save-regressions keeps confirmed inputs for `kei test`)
   kei verify [path] --stability N [--json]    prove N times under different solver seeds and fact
                                               orders; fails when a result changes between runs
   kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,
@@ -99,6 +101,10 @@ struct Opts {
     stability: u64,
     /// `kei verify --spec-check` / `kei cert --spec-check`: specification quality
     spec_check: bool,
+    /// `kei verify --no-replay`: do not run counterexamples (roadmap X2)
+    no_replay: bool,
+    /// `kei verify --save-regressions`: keep confirmed failing inputs
+    save_regressions: bool,
 }
 
 /// Default per-obligation solver timeout (ms). Raising it is an escape hatch:
@@ -286,6 +292,8 @@ fn main() {
         seed: 42,
         stability: 0,
         spec_check: false,
+        no_replay: false,
+        save_regressions: false,
         strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
     };
     let mut i = 1;
@@ -303,6 +311,8 @@ fn main() {
             "--timeout" => o.timeout = val().parse().unwrap_or(DEFAULT_TIMEOUT),
             "--strict" => o.strict = true,
             "--spec-check" => o.spec_check = true,
+            "--no-replay" => o.no_replay = true,
+            "--save-regressions" => o.save_regressions = true,
             "--stability" => o.stability = val().parse().unwrap_or(5).clamp(1, 100),
             "-o" => o.out = Some(val()),
             "--no-verify" => o.no_verify = true,
@@ -631,8 +641,25 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
             ok = false;
         }
     }
+    let confirmed = if o.no_replay { Vec::new() } else { replay_counterexamples(&c.prog, &mut out.diags, o) };
+    let mut saved = serde_json::Value::Null;
+    if o.save_regressions && !confirmed.is_empty() {
+        match save_regressions(path, &confirmed) {
+            Ok(f) => saved = json!(f.display().to_string()),
+            Err(e) => out.diags.push(Diag::error("K0501", Default::default(), format!("could not save the regression inputs: {e}"))),
+        }
+    }
     let reports = out.reports.clone();
-    emit(&mut out.diags, &c.files, o.json, json!({ "functions": reports, "ok": ok }));
+    let mut extra = json!({ "functions": reports, "ok": ok });
+    if !saved.is_null() {
+        extra["regressions_saved"] = saved.clone();
+    }
+    emit(&mut out.diags, &c.files, o.json, extra);
+    if !o.json {
+        if let Some(f) = saved.as_str() {
+            eprintln!("saved {} confirmed failing input(s) to {f}; `kei test` runs them first", confirmed.len());
+        }
+    }
     if !o.json {
         for r in &reports {
             let mark = match (&r.status, r.kind) {
@@ -843,7 +870,7 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
                 emit(&mut warn, &c.files, false, json!({}));
             }
         } else if o.allow_tested {
-            let results = run_tests(&c.prog, o);
+            let results = run_tests(&c.prog, o, &load_regressions(path, &c.prog));
             let failed = match &results {
                 Ok(r) => r.iter().any(|x| x["status"] != "pass" && x["status"] != "weak"),
                 Err(_) => true,
@@ -935,19 +962,218 @@ fn seed_targets(n: usize, seed: u64) -> Vec<Vec<i64>> {
     t
 }
 
-fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String> {
+fn run_tests(prog: &Program, o: &Opts, regressions: &HashMap<String, Vec<Vec<i64>>>) -> Result<Vec<serde_json::Value>, String> {
     let mut seeds = HashMap::new();
     for f in codegen::testable(prog) {
         let n = f.params.len();
         if n > 0 {
-            seeds.insert(names::c_ident(&f.name), verify::smt_seeds(prog, f, &seed_targets(n, o.seed)));
+            // saved regressions run first (roadmap X2), then inputs from the solver
+            let mut s = regressions.get(&f.name).cloned().unwrap_or_default();
+            s.extend(verify::smt_seeds(prog, f, &seed_targets(n, o.seed)));
+            seeds.insert(names::c_ident(&f.name), s);
         }
     }
+    let mut res = run_harness(prog, &seeds, o.n, o.seed, &[], false)?;
+    for v in res.iter_mut() {
+        if let Some(name) = v["fn"].as_str().map(str::to_string) {
+            let r = regressions.get(&name).map(|r| r.len()).unwrap_or(0);
+            v["smt_seeds"] = json!(seeds.get(&names::c_ident(&name)).map(|s| s.len() - r).unwrap_or(0));
+            if r > 0 {
+                v["regressions"] = json!(r);
+            }
+        }
+    }
+    Ok(res)
+}
+
+/// Where the regression inputs of a package are kept (roadmap X2):
+/// `kei.regressions.json` in a package directory, `NAME.regressions.json`
+/// beside a single-file program `NAME.kei`.
+fn regressions_file(path: &str) -> PathBuf {
+    let p = Path::new(path);
+    if p.extension().is_some_and(|e| e == "kei") {
+        p.with_extension("regressions.json")
+    } else {
+        p.join("kei.regressions.json")
+    }
+}
+
+/// A scalar argument (`Int`, `Bool` or a refinement of them) can be written
+/// into the harness as a seed.
+fn scalar_params(prog: &Program, f: &ast::FnDecl) -> bool {
+    f.params.iter().all(|p| matches!(prog.base(&p.ty), ast::TypeRef::Int | ast::TypeRef::Bool))
+}
+
+fn scalar_value(v: &serde_json::Value) -> Option<i64> {
+    match v {
+        serde_json::Value::Bool(b) => Some(*b as i64),
+        serde_json::Value::Number(n) => n.as_i64(),
+        serde_json::Value::String(s) => match s.as_str() {
+            "true" => Some(1),
+            "false" => Some(0),
+            _ => s.parse().ok(),
+        },
+        _ => None,
+    }
+}
+
+/// The saved regression inputs, per function, ordered as its parameters.
+/// Cases for functions that no longer exist or whose parameters changed are
+/// skipped.
+fn load_regressions(path: &str, prog: &Program) -> HashMap<String, Vec<Vec<i64>>> {
+    let mut out: HashMap<String, Vec<Vec<i64>>> = HashMap::new();
+    let Ok(text) = std::fs::read_to_string(regressions_file(path)) else { return out };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return out };
+    for case in v["cases"].as_array().into_iter().flatten() {
+        let Some(f) = case["fn"].as_str().and_then(|n| prog.find_fn(n)) else { continue };
+        if !scalar_params(prog, f) {
+            continue;
+        }
+        let row: Option<Vec<i64>> = f.params.iter().map(|p| scalar_value(&case["input"][&p.name])).collect();
+        if let Some(row) = row {
+            out.entry(f.name.clone()).or_default().push(row);
+        }
+    }
+    out
+}
+
+/// Roadmap X2: a counterexample is a claim, not yet a bug. Run each function
+/// that has one in checked mode, first on the counterexample's inputs and
+/// then on generated inputs, and record on every `K0301` whether a run
+/// really breaks the contract (`reproduced`) or not (`not_reproduced`: the
+/// proof is missing a fact, often a loop invariant, which is not
+/// necessarily a bug in the code).
+fn replay_counterexamples(prog: &Program, diags: &mut [Diag], o: &Opts) -> Vec<serde_json::Value> {
+    let fn_of = |d: &Diag| d.message.strip_prefix("in `").and_then(|m| m.split_once('`')).map(|x| x.0.to_string());
+    let mut targets: Vec<String> = Vec::new();
+    let mut seeds: HashMap<String, Vec<Vec<i64>>> = HashMap::new();
+    // index of each diagnostic's own input among its function's seeds
+    let mut seed_of: Vec<Option<usize>> = vec![None; diags.len()];
+    for (i, d) in diags.iter().enumerate() {
+        if d.code != "K0301" || d.severity != "error" {
+            continue;
+        }
+        let Some(f) = fn_of(d).and_then(|n| prog.find_fn(&n)) else { continue };
+        if f.kind != FnKind::Function || !codegen::testable(prog).iter().any(|t| t.name == f.name) {
+            continue;
+        }
+        if !targets.contains(&f.name) {
+            targets.push(f.name.clone());
+        }
+        if scalar_params(prog, f) && !f.params.is_empty() {
+            let inputs = d.inputs.clone().unwrap_or_default();
+            let row: Option<Vec<i64>> =
+                f.params.iter().map(|p| inputs.iter().find(|(n, _)| *n == p.name).and_then(|(_, v)| scalar_value(&json!(v)))).collect();
+            if let Some(row) = row {
+                let s = seeds.entry(names::c_ident(&f.name)).or_default();
+                seed_of[i] = Some(s.iter().position(|r| *r == row).unwrap_or_else(|| {
+                    s.push(row);
+                    s.len() - 1
+                }));
+            }
+        }
+    }
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    let skip: Vec<String> =
+        codegen::testable(prog).iter().filter(|f| !targets.contains(&f.name)).map(|f| names::c_ident(&f.name)).collect();
+    let results = run_harness(prog, &seeds, o.n, o.seed, &skip, true);
+    let mut confirmed = Vec::new();
+    for (i, d) in diags.iter_mut().enumerate() {
+        let Some(name) = fn_of(d).filter(|n| targets.contains(n)) else { continue };
+        let replay = match &results {
+            Err(e) => json!({"status": "not_run", "reason": e.lines().next().unwrap_or("the test harness could not be built"),
+                "note": "the counterexample was not run: the test harness could not be built"}),
+            Ok(res) => {
+                let own = seed_of[i].and_then(|k| res.iter().find(|v| v["fn"] == name.as_str() && v["replay"].as_i64() == Some(k as i64)));
+                let pbt = res.iter().find(|v| v["fn"] == name.as_str() && v.get("replay").is_none());
+                let inputs = d.inputs.clone().unwrap_or_default();
+                let shown = inputs.iter().map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join(", ");
+                match (own, pbt) {
+                    (Some(r), _) if r["status"] == "fail" => {
+                        let input: serde_json::Map<String, serde_json::Value> = inputs
+                            .iter()
+                            .map(|(k, v)| (k.clone(), v.parse::<i64>().map(|n| json!(n)).unwrap_or_else(|_| json!(v))))
+                            .collect();
+                        let input = serde_json::Value::Object(input);
+                        if !confirmed.iter().any(|c: &serde_json::Value| c["fn"] == name.as_str() && c["input"] == input) {
+                            confirmed.push(json!({"fn": name, "input": input, "message": r["message"], "line": r["line"]}));
+                        }
+                        json!({"status": "reproduced", "by": "counterexample", "input": input, "line": r["line"], "message": r["message"],
+                            "note": format!("confirmed by running it: `{name}({shown})` fails at line {}: {}", r["line"], r["message"].as_str().unwrap_or(""))})
+                    }
+                    (_, Some(v)) if v["status"] == "fail" => {
+                        if !confirmed.iter().any(|c: &serde_json::Value| c["fn"] == name.as_str() && c["input"] == v["input"]) {
+                            confirmed.push(json!({"fn": name, "input": v["input"], "message": v["message"], "line": v["line"]}));
+                        }
+                        json!({"status": "reproduced", "by": "testing", "input": v["input"], "line": v["line"], "message": v["message"],
+                            "counterexample_run": own.is_some(),
+                            "note": format!("{}, but testing found `{name}({})` failing at line {}: {}",
+                                if own.is_some() { "this counterexample did not fail when run" } else { "this counterexample could not be run" },
+                                render_input(&v["input"]), v["line"], v["message"].as_str().unwrap_or(""))})
+                    }
+                    (_, Some(v)) if v["status"] == "timeout" => json!({"status": "not_run", "reason": "a test case ran too long",
+                        "note": "the counterexample could not be confirmed: a test case ran too long"}),
+                    (_, Some(v)) => json!({"status": "not_reproduced", "tests": v["tests"], "counterexample_run": own.is_some(),
+                        "note": format!(
+                            "not reproduced: {}{} generated inputs ran without breaking the contract; the proof may be missing a fact (often in a loop invariant) rather than the code being wrong",
+                            if own.is_some() { "the counterexample and " } else { "" }, v["tests"])}),
+                    (_, None) => json!({"status": "not_run", "reason": "no test result", "note": "the counterexample was not run"}),
+                }
+            }
+        };
+        d.replay = Some(replay);
+    }
+    confirmed
+}
+
+/// `{"x": 1, "y": true}` as `x = 1, y = true`.
+fn render_input(v: &serde_json::Value) -> String {
+    match v.as_object() {
+        Some(m) => m.iter().map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join(", "),
+        None => v.to_string(),
+    }
+}
+
+/// `kei verify --save-regressions`: append the confirmed failing inputs
+/// (shrunk) to the package's regression file, which `kei test` runs first.
+fn save_regressions(path: &str, confirmed: &[serde_json::Value]) -> Result<PathBuf, String> {
+    let file = regressions_file(path);
+    let mut doc: serde_json::Value = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_else(|| json!({"kei_regressions": 1, "cases": []}));
+    if !doc["cases"].is_array() {
+        doc["cases"] = json!([]);
+    }
+    let cases = doc["cases"].as_array_mut().unwrap();
+    for c in confirmed {
+        let case = json!({"fn": c["fn"], "input": c["input"], "message": c["message"]});
+        if !cases.iter().any(|x| x["fn"] == case["fn"] && x["input"] == case["input"]) {
+            cases.push(case);
+        }
+    }
+    std::fs::write(&file, serde_json::to_string_pretty(&doc).unwrap() + "\n").map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(file)
+}
+
+/// Build the property-based test harness with `seeds` (per C identifier, run
+/// before the random inputs), run it for every testable function except
+/// `skip`, and return one JSON result per function, named in Kei.
+fn run_harness(
+    prog: &Program,
+    seeds: &HashMap<String, Vec<Vec<i64>>>,
+    iterations: u64,
+    seed: u64,
+    skip: &[String],
+    replay: bool,
+) -> Result<Vec<serde_json::Value>, String> {
     let cprog = c_program(prog);
     let mut cg = codegen::Cg::new(&cprog, codegen::Mode::Checked);
     cg.program();
     let mut c = cg.finish();
-    c.push_str(&codegen::harness(&cprog, &seeds, o.n, o.seed));
+    c.push_str(&codegen::harness(&cprog, seeds, iterations, seed));
     let dir = work_dir();
     let c_path = dir.join("harness.c");
     let exe = dir.join("harness");
@@ -958,8 +1184,14 @@ fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String>
     // already have a result (each round finishes at least one function).
     let mut res: Vec<serde_json::Value> = Vec::new();
     loop {
-        let done: Vec<String> = res.iter().filter_map(|v| v["fn"].as_str().map(str::to_string)).collect();
-        let out = Command::new(&exe).args(&done).output().map_err(|e| e.to_string())?;
+        let mut done: Vec<String> =
+            res.iter().filter(|v| v.get("replay").is_none()).filter_map(|v| v["fn"].as_str().map(str::to_string)).collect();
+        done.extend(skip.iter().cloned());
+        let mut cmd = Command::new(&exe);
+        if replay {
+            cmd.env("KEI_REPLAY", "1");
+        }
+        let out = cmd.args(&done).output().map_err(|e| e.to_string())?;
         let before = res.len();
         for line in String::from_utf8_lossy(&out.stdout).lines() {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
@@ -991,7 +1223,6 @@ fn run_tests(prog: &Program, o: &Opts) -> Result<Vec<serde_json::Value>, String>
         }
         if let Some(f) = prog.find_fn(&name) {
             v["kind"] = json!(if f.kind == FnKind::Property { "property" } else { "function" });
-            v["smt_seeds"] = json!(seeds.get(&name).map(|s| s.len()).unwrap_or(0));
         }
     }
     Ok(res)
@@ -1002,7 +1233,7 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
         Ok(c) => c,
         Err(code) => return code,
     };
-    let res = match run_tests(&c.prog, o) {
+    let res = match run_tests(&c.prog, o, &load_regressions(path, &c.prog)) {
         Ok(r) => r,
         Err(e) => {
             let mut d = [Diag::error("K0501", Default::default(), e)];
@@ -1078,7 +1309,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
     }
     // A harness that cannot be built must not look like "no tests to run".
-    let tests = match run_tests(&c.prog, o) {
+    let tests = match run_tests(&c.prog, o, &load_regressions(path, &c.prog)) {
         Ok(t) => t,
         Err(e) => {
             out.diags.push(Diag::error("K0501", Default::default(), format!("property-based tests could not be built:\n{e}")));
