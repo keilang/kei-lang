@@ -18,7 +18,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0012](0012-portable-cpu-by-default.md) | `kei build` は既定で、別のマシンでも動く CPU 水準のコードを生成する | 採用 |
 | [0013](0013-structural-equality-in-contracts.md) | 仕様の中の `==` はすべての型で構造的等価とし、フロントエンドが比較関数を生成する | 採用 |
 | [0014](0014-hash-maps-strmap-intmap.md) | Map と Set は、キーの型ごとのパッケージとして Kei で実装し、索引の不変条件まで証明する | 採用 |
-| [0015](0015-if-expressions-and-typed-empty-arrays.md) | 式としての `if` と Bool の `match` を入れ、`[]` は使う場所の型から決める | 採用 |
+| [0015](0015-if-expressions-and-typed-empty-arrays.md) | 式としての `if` と `Bool` の `match` を入れ、`[]` は使う場所の型から決める | 採用 |
 
 ## 書き方
 

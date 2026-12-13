@@ -194,7 +194,7 @@ graph LR
 **L4 std/collections（Map・Set）**
 - 内容: 値セマンティクスの `Map<K, V>`・`Set<T>`（実装はハッシュ表または B 木、RC + COW）。検証用のモデルは SMT の配列（`K -> Option<V>`）で、各操作の契約をモデルで書く。
 - 完了条件: `get`/`insert`/`remove`/`len`/走査が契約付きで、実装がモデルに対して proved（または実装部分のみ `extern` として PBT 10 万件）。単語頻度カウントの例題が Go 版の 1.5 倍以内の速度。
-- 実装: キーの型ごとに `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）を用意し、それぞれ `Map<V>` と `Set` を持つ。挿入順の密な配列と開番地法の索引で実装し、索引の不変条件と各操作の契約まで proved。任意のキー型の `Map<K, V>` は L7 で入れる。前提として、仕様の中の構造的 `==`（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）、式としての `if` と `[]` の型推論（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）を追加した。単語頻度＋整数キーのベンチ（`bench/maps.kei`）は Go 版より速い（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)、`tests/maps.rs`）。
+- 実装: キーの型ごとに `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）を用意し、それぞれ `Map<V>` と `Set` を持つ。挿入順の密な配列と開番地法の索引で実装し、索引の不変条件と各操作の契約まで proved。任意のキー型の `Map<K, V>` は L7 で入れる。前提として、仕様の中の構造的 `==`（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）、式としての `if`・`Bool` の `match`・`[]` の型推論（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）を追加した。単語頻度と整数キーのベンチ（`bench/maps.kei`）は Go 版より速い（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)、`tests/maps.rs`）。
 
 **L5 固定幅整数・`Byte`・`F64`**
 - 内容: `I32`・`U32`・`U64`・`Byte`（= U8）、明示変換のみ。ビット演算は SMT のビットベクタで。`F64` は証明対象外の演算（`tested` 扱い）として導入し、`NaN` 比較等の落とし穴を診断で警告。
