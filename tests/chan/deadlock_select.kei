@@ -1,0 +1,22 @@
+// The body waits in a `select` without a time limit while the only sender
+// waits for room in a channel that the body still holds: the program stops
+// with status 105 instead of hanging.
+fn produce(full: Send<Int>, tx: Send<Int>) -> Int {
+    let a = full.send(1)
+    let b = full.send(2)
+    let c = tx.send(3)
+    return 0
+}
+
+fn main(io: Io) {
+    scope s {
+        let full: Chan<Int> = s.channel(1)
+        let ch: Chan<Int> = s.channel(1)
+        let p = s.spawn(produce, full, ch)
+        select {
+            let v = ch.recv() => { println(io, "got") }
+        }
+        let x = full.recv()
+        println(io, p.await)
+    }
+}

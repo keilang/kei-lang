@@ -1,0 +1,23 @@
+fn relay(rx: Recv<Int>, out: Send<Int>, side: Send<Int>) -> Int {
+    select {
+        let a = out.send(take(rx)) => { return 1 }
+        let b = side.send(2) => { return 2 }
+    }
+}
+
+fn take(rx: Recv<Int>) -> Int {
+    match rx.recv() {
+        Some(x) => { return x }
+        None => { return 0 }
+    }
+}
+
+fn main(io: Io) {
+    scope s {
+        let a: Chan<Int> = s.channel(1)
+        let b: Chan<Int> = s.channel(1)
+        let c: Chan<Int> = s.channel(1)
+        let t = s.spawn(relay, a, b, c)
+        println(io, t.await)
+    }
+}

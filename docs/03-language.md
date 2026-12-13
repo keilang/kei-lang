@@ -254,6 +254,38 @@ fn main(io: Io) {
 - 端はケイパビリティなので、変数に入れ直す・返す・構造体に入れる・仕様に書くことはできません。端を受け取るタスクは専用のスレッドで走ります。チャネルを作れるのは、ケイパビリティを受け取る関数だけです（受け取りのループに `decreases *` が必要なためです）。
 - タスクが互いを待って先に進めなくなると、プログラムは `kei: deadlock` を表示して終了状態 105 で止まります（[ADR 0034](adr/0034-channels.md)）。
 
+`select` は、複数の送受信のうち先に進めるものを 1 つ選んで実行します。
+
+```kei
+fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
+    var open = true
+    while open
+        decreases *
+    {
+        select {
+            let x = a.recv() => {            // x: Option<Int>
+                match x {
+                    Some(v) => { let ok = out.send(v) }
+                    None => { open = false }
+                }
+            }
+            let y = b.recv() => {
+                match y {
+                    Some(v) => { let ok = out.send(v) }
+                    None => { open = false }
+                }
+            }
+        }
+    }
+    return 0                                // 片方が閉じたら終わる
+}
+```
+
+- 腕は `let v = rx.recv() => { ... }`、`tx.send(x) => { ... }`（`let ok = tx.send(x)` で結果を束縛できる）、`after_millis(clock, ms) => { ... }` の 3 種類です。束縛した名前はその腕の中だけで使えます。
+- 進める腕が複数あるときは乱数で選びます。`after_millis` は `Clock`（または `Io`）を受け取り、`ms` ミリ秒たっても進める腕がなければその腕を実行します。1 つの `select` に 1 つまでで、`ms` が 0 以上であることは証明義務です。
+- 送る値は待つ前にすべて作ります。そのため、送る値の式でチャネルやタスクを使うことはできません（K0229）。
+- 時間制限のない `select` も、デッドロックの検出に加わります。
+
 ### Option と Result、`?`
 
 `Option<T>`（`Some(T)` / `None`）と `Result<T, E>`（`Ok(T)` / `Err(E)`）は `std/core` の型で、import なしで使えます。

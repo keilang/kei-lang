@@ -1,0 +1,248 @@
+// Roadmap C2: `select` waits on several channels at once and runs the arm
+// that can go on first; `after_millis` ends the wait after a while.
+type Small = Int where 0 <= self && self < 1000000
+
+fn produce(tx: Send<Small>, from: Int, n: Int) -> Int
+    requires 0 <= from && 0 <= n && from + n <= 1000000
+    ensures 0 <= result && result <= n
+{
+    var i = 0
+    var sent = 0
+    while i < n
+        invariant 0 <= i && i <= n && 0 <= sent && sent <= i
+        decreases n - i
+    {
+        if tx.send(from + i) {
+            sent = sent + 1
+        }
+        i = i + 1
+    }
+    return sent
+}
+
+// ---- fan-in: one task merges two channels into a third
+
+fn merge(a: Recv<Small>, b: Recv<Small>, out: Send<Small>) -> Int
+    ensures 0 <= result && result <= 1000000
+{
+    var n = 0
+    var open_a = true
+    var open_b = true
+    while open_a && open_b
+        invariant 0 <= n && n <= 1000000
+        decreases *
+    {
+        select {
+            let x = a.recv() => {
+                match x {
+                    Some(v) => {
+                        if out.send(v) && n < 1000000 {
+                            n = n + 1
+                        }
+                    }
+                    None => { open_a = false }
+                }
+            }
+            let y = b.recv() => {
+                match y {
+                    Some(v) => {
+                        if out.send(v) && n < 1000000 {
+                            n = n + 1
+                        }
+                    }
+                    None => { open_b = false }
+                }
+            }
+        }
+    }
+    // one side is closed: drain the other
+    var go = true
+    while go
+        invariant 0 <= n && n <= 1000000
+        decreases *
+    {
+        var r: Option<Small> = None
+        if open_a {
+            r = a.recv()
+        } else {
+            r = b.recv()
+        }
+        match r {
+            Some(v) => {
+                if out.send(v) && n < 1000000 {
+                    n = n + 1
+                }
+            }
+            None => { go = false }
+        }
+    }
+    return n
+}
+
+fn fan_in(io: Io) {
+    scope s {
+        let a: Chan<Small> = s.channel(2)
+        let b: Chan<Small> = s.channel(3)
+        let out: Chan<Small> = s.channel(4)
+        let pa = s.spawn(produce, a, 0, 1500)
+        let pb = s.spawn(produce, b, 1500, 1500)
+        let m = s.spawn(merge, a, b, out)
+        var sum = 0
+        var count = 0
+        var go = true
+        while go
+            invariant 0 <= sum && sum < 1000000007 && 0 <= count && count <= 1000000
+            decreases *
+        {
+            match out.recv() {
+                Some(v) => {
+                    sum = (sum + v) % 1000000007
+                    if count < 1000000 {
+                        count = count + 1
+                    }
+                }
+                None => { go = false }
+            }
+        }
+        println(io, "fan-in " + to_str(pa.await + pb.await) + " " + to_str(m.await) + " " + to_str(count) + " " + to_str(sum))
+    }
+}
+
+// ---- send arms: each value goes to whichever worker has room
+
+fn deal(left: Send<Str>, right: Send<Str>, n: Int) -> Int
+    requires 0 <= n && n <= 100000
+    ensures 0 <= result && result <= n
+{
+    var i = 0
+    var dealt = 0
+    while i < n
+        invariant 0 <= i && i <= n && 0 <= dealt && dealt <= i
+        decreases n - i
+    {
+        select {
+            let l = left.send("card" + to_str(i)) => {
+                if l {
+                    dealt = dealt + 1
+                }
+            }
+            let r = right.send("card" + to_str(i)) => {
+                if r {
+                    dealt = dealt + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    return dealt
+}
+
+fn count_cards(rx: Recv<Str>) -> Int
+    ensures 0 <= result && result <= 1000000
+{
+    var n = 0
+    var go = true
+    while go
+        invariant 0 <= n && n <= 1000000
+        decreases *
+    {
+        match rx.recv() {
+            Some(c) => {
+                if len(c) > 4 && n < 1000000 {
+                    n = n + 1
+                }
+            }
+            None => { go = false }
+        }
+    }
+    return n
+}
+
+fn dealing(io: Io) {
+    scope s {
+        let left: Chan<Str> = s.channel(2)
+        let right: Chan<Str> = s.channel(2)
+        let d = s.spawn(deal, left, right, 2000)
+        let a = s.spawn(count_cards, left)
+        let b = s.spawn(count_cards, right)
+        println(io, "dealt " + to_str(d.await) + " " + to_str(a.await + b.await))
+    }
+}
+
+// ---- a time limit
+
+// Fills `d` until nothing can receive from it, then returns, which closes
+// `gate` (it never sends there).
+fn opener(d: Send<Int>, gate: Send<Int>) -> Int
+    ensures 0 <= result
+{
+    var n = 0
+    var go = true
+    while go
+        invariant 0 <= n
+        decreases *
+    {
+        if d.send(1) {
+            if n < 1000000 {
+                n = n + 1
+            }
+        } else {
+            go = false
+        }
+    }
+    return n
+}
+
+// Sends 42 once `gate` closes.
+fn late(gate: Recv<Int>, tx: Send<Int>) -> Int {
+    var go = true
+    while go
+        decreases *
+    {
+        match gate.recv() {
+            Some(x) => {}
+            None => { go = false }
+        }
+    }
+    if tx.send(42) {
+        return 1
+    }
+    return 0
+}
+
+fn timeout(io: Io) {
+    scope s {
+        let d: Chan<Int> = s.channel(1)
+        let gate: Chan<Int> = s.channel(1)
+        let ch: Chan<Int> = s.channel(1)
+        let o = s.spawn(opener, d, gate)
+        let l = s.spawn(late, gate, ch)
+        // `late` cannot send yet: `opener` is still waiting for room in `d`
+        select {
+            let early = ch.recv() => { println(io, "too early") }
+            after_millis(io, 30) => { println(io, "timed out") }
+        }
+        let first = d.recv()
+        // the body is done with `d` now: `opener` returns, `gate` closes
+        select {
+            let v = ch.recv() => {
+                match v {
+                    Some(x) => { println(io, "late " + to_str(x)) }
+                    None => { println(io, "closed") }
+                }
+            }
+            after_millis(io, 60000) => { println(io, "too slow") }
+        }
+        // how many values `opener` sent depends on timing: one or two
+        let sent = o.await
+        if 1 <= sent && sent <= 2 {
+            println(io, "opener ok, late " + to_str(l.await))
+        }
+    }
+}
+
+fn main(io: Io) {
+    fan_in(io)
+    dealing(io)
+    timeout(io)
+}

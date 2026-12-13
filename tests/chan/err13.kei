@@ -1,0 +1,14 @@
+fn f(rx: Recv<Int>) -> Int {
+    select {
+        let x = 1 => { return 0 }
+    }
+    return 1
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        let t = s.spawn(f, ch)
+        println(io, t.await)
+    }
+}

@@ -3,7 +3,8 @@
 //! ends as `Send<T>` / `Recv<T>` parameters. Only tasks send; the channel
 //! closes when every sending task has returned, and a send fails once no
 //! receiver is left. The verifier checks every sent value against T and
-//! reads a received one as any value of T.
+//! reads a received one as any value of T. `select` waits on several
+//! channel operations (and optionally a time limit) and runs one arm.
 
 use std::path::Path;
 use std::process::Command;
@@ -111,6 +112,15 @@ fn misused_channels_are_reported() {
         ("err11.kei", "K0202", "expected Send<Int>, found Chan<Small>"),
         // a generic value cannot carry a channel end (or a channel) out
         ("err12.kei", "K0209", "`Send<Int>` cannot be a type argument of `wrap`"),
+        // `select`
+        ("err13.kei", "K0229", "each arm of `select` sends, receives, or waits"),
+        ("err14.kei", "K0229", "a `select` has at most one `after_millis` arm"),
+        ("err15.kei", "K0209", "`after_millis` takes a `Clock` capability"),
+        ("err16.kei", "K0229", "a `select` needs an arm that sends or receives"),
+        ("err17.kei", "K0229", "only tasks send on a channel"),
+        ("err18.kei", "K0229", "an arm of `select` binds with `let`, not `var`"),
+        // every value is made before waiting, so it cannot touch a channel
+        ("err19.kei", "K0229", "a value sent by `select` cannot use a channel or a task"),
     ];
     for (file, code, msg) in cases {
         let path = format!("tests/chan/{file}");
@@ -118,4 +128,71 @@ fn misused_channels_are_reported() {
         assert_eq!(status, 1, "{file}: {err}");
         assert!(err.contains(code) && err.contains(msg), "{file}: {err}");
     }
+}
+
+#[test]
+fn select_takes_whichever_arm_can_go_on() {
+    let (code, out, err) = kei(&["verify", "tests/chan/select.kei", "--strict"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let out = out + &err;
+    for name in ["merge", "fan_in", "deal", "dealing", "opener", "late", "timeout"] {
+        assert!(out.contains(&format!("proved   function `{name}`")), "{name}: {out}");
+    }
+    let want = "fan-in 3000 3000 3000 4498500\ndealt 2000 2000\ntimed out\nlate 42\nopener ok, late 1\n";
+    for _ in 0..5 {
+        let (code, out, err) = kei(&["run", "tests/chan/select.kei", "--strict"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, want);
+    }
+    // checked code runs the same
+    let (code, out, err) = kei(&["run", "tests/chan/select.kei", "--no-verify"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, want);
+}
+
+#[test]
+fn a_select_without_a_time_limit_takes_part_in_deadlock_detection() {
+    let (code, out, err) = kei(&["run", "tests/chan/deadlock_select.kei", "--strict"]);
+    assert_eq!(code, 105, "{out}{err}");
+    assert!(err.contains("kei: deadlock"), "{err}");
+}
+
+#[test]
+fn a_waiting_time_is_never_negative() {
+    let dir = std::env::temp_dir().join(format!("kei-select-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.kei");
+    std::fs::write(
+        &src,
+        "fn main(io: Io) {\n    let ms = 0 - 5\n    scope s {\n        let ch: Chan<Int> = s.channel(1)\n        select {\n            \
+         let v = ch.recv() => { println(io, \"closed\") }\n            after_millis(io, ms) => { println(io, \"late\") }\n        }\n    }\n}\n",
+    )
+    .unwrap();
+    let (code, out, err) = kei(&["verify", src.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!((out + &err).contains("waiting time is not negative"));
+    let (code, _, err) = kei(&["run", src.to_str().unwrap(), "--no-verify"]);
+    assert_eq!(code, 101, "{err}");
+    assert!(err.contains("waiting time is not negative"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_select_binding_with_a_refined_type_is_checked() {
+    let dir = std::env::temp_dir().join(format!("kei-select-ty-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.kei");
+    std::fs::write(
+        &src,
+        "type Yes = Bool where self\n\nfn pusher(tx: Send<Int>) -> Int {\n    select {\n        let ok: Yes = tx.send(7) => { return 1 }\n    }\n}\n\n\
+         fn main(io: Io) {\n    scope s {\n        let a: Chan<Int> = s.channel(1)\n        let p = s.spawn(pusher, a)\n        println(io, p.await)\n    }\n}\n",
+    )
+    .unwrap();
+    let (code, out, err) = kei(&["verify", src.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!((out + &err).contains("`ok` satisfies its type"));
+    // nothing receives from `a` after the body ends, so the send can fail
+    let (code, _, err) = kei(&["run", src.to_str().unwrap(), "--no-verify"]);
+    assert!(code == 0 || (code == 101 && err.contains("`ok` satisfies its type")), "{code} {err}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

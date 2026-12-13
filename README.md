@@ -248,7 +248,7 @@ fn main(io: Io) {
 - **浮動小数点数**: `F64` は有限の IEEE 754 倍精度で、`NaN` と無限大を値に含みません。演算の結果が有限であることを証明するので、0 による除算やあふれは `Int` のオーバーフローと同じく反例付きで見つかり、`==` は同値関係のまま使えます。`Int` とは混ぜず、`f64_from`・`f64_to_int` で明示的に変換します（[ADR 0033](docs/adr/0033-f64-finite-values.md)）。
 - **配列と関数値**: `std/arrays` の `map`・`filter`・`fold`・`any`・`all` に、名前付きの関数やラムダ（`fn(x: Int) -> Bool { return x > k }`）を渡せます。コンパイラは渡された関数ごとに呼び出し先を複製するため、実行時に関数ポインタはなく、`map` の結果が各要素に関数を適用したものであることまでインスタンスごとに証明されます（[ADR 0028](docs/adr/0028-function-values-by-defunctionalization.md)）。
 - **構造化並行**: `scope s { let t = s.spawn(f, x) ... t.await }` で純粋な関数をスレッドプールで並列に実行します。タスクは `scope` の外に出られず、ブロックを抜ける前に必ず終わります。引数は渡す時点でタスクに移される（共有されていれば複製される）ので、タスク間でデータ競合は起きず、検証器は `s.spawn(f, x)` を `f(x)` と同じに扱うため、逐次版と同じ契約が証明できます。`Err` を返したタスクは同じスコープの未開始のタスクを取り消し、取り消しがありうるタスクの `await` は `Option` を返します。`std/arrays.par_map(xs, f, grain)` は 4 コアで `map` の約 3.6 倍の速さです（[ADR 0031](docs/adr/0031-structured-concurrency.md)）。
-- **チャネル**: `let ch: Chan<T> = s.channel(n)` で、スコープのタスク同士を容量 `n` のチャネルでつなぎます。タスクは端を `Send<T>`・`Recv<T>` 型の引数で受け取り、送れるのはタスクだけです。送り手のタスクがすべて返るとチャネルは閉じて `recv()` が `None` を返し、受け手がいなくなると `send` が `false` を返すため、`close` の書き忘れや相手の消失で永遠に待つことはありません。検証器は送る値が `T` を満たすことを証明します。タスクが互いを待って先に進めなくなったときは、固まらずに `kei: deadlock` を表示して止まります（[ADR 0034](docs/adr/0034-channels.md)）。
+- **チャネル**: `let ch: Chan<T> = s.channel(n)` で、スコープのタスク同士を容量 `n` のチャネルでつなぎます。タスクは端を `Send<T>`・`Recv<T>` 型の引数で受け取り、送れるのはタスクだけです。送り手のタスクがすべて返るとチャネルは閉じて `recv()` が `None` を返し、受け手がいなくなると `send` が `false` を返すため、`close` の書き忘れや相手の消失で永遠に待つことはありません。検証器は送る値が `T` を満たすことを証明します。`select` は複数の送受信のうち先に進めるものを実行し、`after_millis(clock, ms)` で時間を区切れます。タスクが互いを待って先に進めなくなったときは、固まらずに `kei: deadlock` を表示して止まります（[ADR 0034](docs/adr/0034-channels.md)）。
 - **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
 - **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
 - **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。証明書検証用として、ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 の署名検証も備えています（2048 ビット未満の RSA 鍵は拒否し、PKCS#1 v1.5 のパディングは Kei で組み立て直して全体を比較します）。これらは証明書チェーンの検証専用で、TLS ハンドシェイクの署名には使いません（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。TLS サーバーのハンドシェイク署名用に、RSA-PSS 署名（`rsa_pss_sign`）も備えています。耐量子暗号として、ML-KEM-768（FIPS 203、`mlkem768_keygen`・`mlkem768_encaps`・`mlkem768_decaps`）と SHA3-256 も提供しています。こちらは形式検証済みの libcrux を同梱しており、使うプログラムにだけ組み込まれます（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。
@@ -326,7 +326,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
 
 - 制約付きジェネリクス（`==` などが使える型パラメータ）、任意のキー型の Map、直接の入れ子配列（`[[T]]`）は未対応です（Map のキーは現在のところ `Str` か `Int`）
-- 並行タスクは純粋な関数に限られます。タスク内の I/O・チャネル・`protocol` はロードマップ上の機能です
+- 並行タスクは純粋な関数に限られます（チャネルの端は受け取れます）。タスク内の I/O と `protocol` はロードマップ上の機能です
 - 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\*（ML-KEM や SHA-3 を使う場合は libcrux も）がここに加わります
 
 詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限v01) を参照してください。
@@ -360,13 +360,13 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L6** 関数値とラムダ（値の捕捉、渡された関数ごとに特殊化）、`std/arrays` の `map`・`filter`・`fold`
 - [x] **S2** `std/path`（正規化の冪等性を証明済み）・`std/fs`・`std/time`・`std/rand`
 - [x] **C1** 構造化並行（`scope`・`spawn`・`await`・取り消し、スレッドプール、`std/arrays.par_map`）
-- [ ] **C2**（進行中）チャネル（`Chan`・`Send`・`Recv`、自動で閉じる、デッドロックの検出）は実装済み。残りは `select` とタイムアウト
+- [x] **C2** チャネル（`Chan`・`Send`・`Recv`、自動で閉じる、デッドロックの検出）と `select`（時間制限つき）
 - [x] **V4** 細分化ケイパビリティ（`Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console`）、`kei cert` の関数ごとのケイパビリティ一覧
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
 - [x] **V5** モジュラ検証（定義を隠す `opaque spec fn` と `reveal`、ゴーストの補題 `lemma fn`）
 - [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
-- [ ] **M3** 構造化並行の残り（`select`、タスク内の I/O）
+- [ ] **M3** 構造化並行の残り（タスク内の I/O）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループのデモ
 
