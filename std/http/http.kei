@@ -2816,7 +2816,7 @@ fn strip_prefix(p: Str, prefix: Str) -> Str {
     return ""
 }
 
-// ---- client (HTTP/1.1 over plain TCP)
+// ---- client (HTTP/1.1 over TCP or TLS)
 //
 // `fetch` sends one request on a new connection and reads the whole
 // response, waiting at most `timeout_ms` in total. It blocks the calling
@@ -2824,8 +2824,8 @@ fn strip_prefix(p: Str, prefix: Str) -> Str {
 // tools, tests and start-up code until structured concurrency lands (C3).
 // Responses are parsed with the same proved code as requests and the same
 // limits apply. `https://` uses `std/tls`: the server's certificate chain
-// is validated against the options' roots, or the system's when there are
-// none (`tls.system_roots`).
+// is validated against `ClientOptions.roots`, or the system's root store
+// (`tls.system_roots`) when empty.
 
 pub struct Url {
     // whether the scheme is https
