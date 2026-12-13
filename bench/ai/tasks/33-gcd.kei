@@ -1,0 +1,27 @@
+// Task: the greatest common divisor of two non-negative integers that are
+// not both zero, by Euclid's algorithm.
+
+spec fn gcd_of(a: Int, b: Int) -> Int
+    decreases if b > 0 { b } else { 0 }
+{
+    return if b <= 0 { a } else { gcd_of(b, a % b) }
+}
+
+pub fn gcd(a: Int, b: Int) -> Int
+    requires 0 <= a && 0 <= b && (a > 0 || b > 0)
+    ensures result == gcd_of(a, b)
+    ensures result > 0
+{
+    var x = a
+    var y = b
+    while y > 0
+        invariant 0 <= x && 0 <= y && (x > 0 || y > 0)
+        invariant gcd_of(x, y) == gcd_of(a, b)
+        decreases y
+    {
+        let r = x % y
+        x = y
+        y = r
+    }
+    return x
+}

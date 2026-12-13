@@ -1,0 +1,32 @@
+// Task: clamp every element of an array into the range lo..=hi.
+
+pub fn clamp_all(xs: [Int], lo: Int, hi: Int) -> [Int]
+    requires lo <= hi
+    ensures len(result) == len(xs)
+    ensures forall i in 0..len(xs): lo <= result[i] && result[i] <= hi
+    ensures forall i in 0..len(xs): (lo <= xs[i] && xs[i] <= hi) ==> result[i] == xs[i]
+    ensures forall i in 0..len(xs): xs[i] < lo ==> result[i] == lo
+    ensures forall i in 0..len(xs): xs[i] > hi ==> result[i] == hi
+{
+    var out: [Int] = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && len(out) == i
+        invariant forall k in 0..i: lo <= out[k] && out[k] <= hi
+        invariant forall k in 0..i: (lo <= xs[k] && xs[k] <= hi) ==> out[k] == xs[k]
+        invariant forall k in 0..i: xs[k] < lo ==> out[k] == lo
+        invariant forall k in 0..i: xs[k] > hi ==> out[k] == hi
+        decreases len(xs) - i
+    {
+        var v = xs[i]
+        if v < lo {
+            v = lo
+        }
+        if v > hi {
+            v = hi
+        }
+        out = push(out, v)
+        i = i + 1
+    }
+    return out
+}

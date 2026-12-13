@@ -1,0 +1,17 @@
+// Task: the length of the longest common prefix of two strings.
+
+pub fn common_prefix_len(a: Str, b: Str) -> Int
+    ensures 0 <= result && result <= len(a) && result <= len(b)
+    ensures forall i in 0..result: a[i] == b[i]
+    ensures result == len(a) || result == len(b) || a[result] != b[result]
+{
+    var i = 0
+    while i < len(a) && i < len(b) && a[i] == b[i]
+        invariant 0 <= i && i <= len(a) && i <= len(b)
+        invariant forall k in 0..i: a[k] == b[k]
+        decreases len(a) - i
+    {
+        i = i + 1
+    }
+    return i
+}

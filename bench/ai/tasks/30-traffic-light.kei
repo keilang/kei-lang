@@ -1,0 +1,23 @@
+// Task: a traffic light cycles Red -> Green -> Yellow -> Red. Return the
+// next light and how many seconds it stays lit (Red 30, Green 25,
+// Yellow 5).
+
+pub enum Light { Red, Green, Yellow }
+
+pub struct Phase { light: Light, seconds: Int }
+
+pub fn next(l: Light) -> Phase
+    ensures match l { Red => result.light is Green && result.seconds == 25, Green => result.light is Yellow && result.seconds == 5, Yellow => result.light is Red && result.seconds == 30 }
+{
+    match l {
+        Red => {
+            return Phase { light: Green, seconds: 25 }
+        }
+        Green => {
+            return Phase { light: Yellow, seconds: 5 }
+        }
+        Yellow => {
+            return Phase { light: Red, seconds: 30 }
+        }
+    }
+}

@@ -1,0 +1,28 @@
+// Task: return the elements of an array that differ from a value, in their
+// original order.
+
+spec fn kept(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { kept(xs, v, n - 1) + (if xs[n - 1] != v { 1 } else { 0 }) }
+}
+
+pub fn remove_value(xs: [Int], v: Int) -> [Int]
+    ensures len(result) == kept(xs, v, len(xs))
+    ensures forall i in 0..len(result): result[i] != v
+{
+    var out: [Int] = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant len(out) == kept(xs, v, i)
+        invariant forall k in 0..len(out): out[k] != v
+        decreases len(xs) - i
+    {
+        if xs[i] != v {
+            out = push(out, xs[i])
+        }
+        i = i + 1
+    }
+    return out
+}

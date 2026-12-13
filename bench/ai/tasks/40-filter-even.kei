@@ -1,0 +1,8 @@
+// Task: keep the even elements of an array, with std/arrays.filter.
+import "std/arrays"
+
+pub fn evens(xs: [Int]) -> [Int]
+    ensures forall i in 0..len(result): result[i] % 2 == 0
+{
+    return arrays.filter(xs, fn(x: Int) -> Bool { return x % 2 == 0 })
+}

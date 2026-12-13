@@ -1,0 +1,9 @@
+// Task: decide whether a file name ends with "." followed by a given
+// extension, using std/strings.
+import "std/strings"
+
+pub fn has_extension(name: Str, ext: Str) -> Bool
+    ensures result == strings.has_suffix(name, "." + ext)
+{
+    return strings.has_suffix(name, "." + ext)
+}

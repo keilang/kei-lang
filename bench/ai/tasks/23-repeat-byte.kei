@@ -1,0 +1,20 @@
+// Task: build a string of n copies of the byte c.
+
+pub fn repeat_byte(c: Int, n: Int) -> Str
+    requires 0 <= c && c <= 255
+    requires 0 <= n && n <= 1000000
+    ensures len(result) == n
+    ensures forall i in 0..n: result[i] == c
+{
+    var o = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && len(o) == i
+        invariant forall k in 0..i: o[k] == c
+        decreases n - i
+    {
+        o = o + from_byte(c)
+        i = i + 1
+    }
+    return o
+}

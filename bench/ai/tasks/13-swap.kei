@@ -1,0 +1,12 @@
+// Task: swap two elements of an array in place.
+
+pub fn swap(inout xs: [Int], i: Int, j: Int)
+    requires 0 <= i && i < len(xs) && 0 <= j && j < len(xs)
+    ensures len(xs) == len(old(xs))
+    ensures xs[i] == old(xs)[j] && xs[j] == old(xs)[i]
+    ensures forall k in 0..len(xs): (k != i && k != j) ==> xs[k] == old(xs)[k]
+{
+    let t = xs[i]
+    xs[i] = xs[j]
+    xs[j] = t
+}

@@ -1,0 +1,58 @@
+// Task: decide whether the parentheses in a string are balanced: the
+// nesting depth never drops below zero and ends at zero. Other bytes are
+// ignored.
+
+spec fn step(c: Int) -> Int {
+    return if c == '(' { 1 } else { if c == ')' { -1 } else { 0 } }
+}
+
+spec fn depth_at(s: Str, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { depth_at(s, n - 1) + step(s[n - 1]) }
+}
+
+spec fn never_negative(s: Str, n: Int) -> Bool
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { true } else { never_negative(s, n - 1) && depth_at(s, n) >= 0 }
+}
+
+lemma fn prefix_never_negative(s: Str, a: Int, b: Int)
+    requires 0 <= a && a <= b
+    ensures never_negative(s, b) ==> never_negative(s, a)
+    decreases b - a
+{
+    if a < b {
+        prefix_never_negative(s, a, b - 1)
+    }
+}
+
+pub fn balanced(s: Str) -> Bool
+    ensures result == (never_negative(s, len(s)) && depth_at(s, len(s)) == 0)
+{
+    var d = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        invariant d == depth_at(s, i) && 0 <= d && d <= i
+        invariant never_negative(s, i)
+        decreases len(s) - i
+    {
+        var nd = d
+        if s[i] == '(' {
+            nd = d + 1
+        }
+        if s[i] == ')' {
+            nd = d - 1
+        }
+        assert nd == depth_at(s, i + 1)
+        if nd < 0 {
+            prefix_never_negative(s, i + 1, len(s))
+            return false
+        }
+        d = nd
+        i = i + 1
+    }
+    return d == 0
+}

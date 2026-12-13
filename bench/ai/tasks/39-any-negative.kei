@@ -1,0 +1,9 @@
+// Task: decide whether an array has a negative element, with
+// std/arrays.any.
+import "std/arrays"
+
+pub fn has_negative(xs: [Int]) -> Bool
+    ensures result == (exists i in 0..len(xs): xs[i] < 0)
+{
+    return arrays.any(xs, fn(x: Int) -> Bool { return x < 0 })
+}

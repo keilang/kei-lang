@@ -1,0 +1,31 @@
+// Task: return both the smallest and the largest element of a non-empty
+// array.
+
+pub struct Range { lo: Int, hi: Int }
+
+pub fn min_max(xs: [Int]) -> Range
+    requires len(xs) > 0
+    ensures forall i in 0..len(xs): result.lo <= xs[i] && xs[i] <= result.hi
+    ensures exists i in 0..len(xs): xs[i] == result.lo
+    ensures exists i in 0..len(xs): xs[i] == result.hi
+{
+    var lo = xs[0]
+    var hi = xs[0]
+    var i = 1
+    while i < len(xs)
+        invariant 1 <= i && i <= len(xs)
+        invariant forall j in 0..i: lo <= xs[j] && xs[j] <= hi
+        invariant exists j in 0..i: xs[j] == lo
+        invariant exists j in 0..i: xs[j] == hi
+        decreases len(xs) - i
+    {
+        if xs[i] < lo {
+            lo = xs[i]
+        }
+        if xs[i] > hi {
+            hi = xs[i]
+        }
+        i = i + 1
+    }
+    return Range { lo: lo, hi: hi }
+}

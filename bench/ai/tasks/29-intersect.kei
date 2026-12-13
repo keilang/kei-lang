@@ -1,0 +1,22 @@
+// Task: the intersection of two closed integer intervals, or None when
+// they do not overlap.
+
+pub struct Interval { lo: Int, hi: Int }
+
+pub fn intersect(a: Interval, b: Interval) -> Option<Interval>
+    requires a.lo <= a.hi && b.lo <= b.hi
+    ensures match result { Some(r) => r.lo <= r.hi && (forall x in r.lo..r.hi + 1: a.lo <= x && x <= a.hi && b.lo <= x && x <= b.hi) && (r.lo == a.lo || r.lo == b.lo) && (r.hi == a.hi || r.hi == b.hi) && r.lo >= a.lo && r.lo >= b.lo && r.hi <= a.hi && r.hi <= b.hi, None => a.hi < b.lo || b.hi < a.lo }
+{
+    var lo = a.lo
+    if b.lo > lo {
+        lo = b.lo
+    }
+    var hi = a.hi
+    if b.hi < hi {
+        hi = b.hi
+    }
+    if lo > hi {
+        return None
+    }
+    return Some(Interval { lo: lo, hi: hi })
+}

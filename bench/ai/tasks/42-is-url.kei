@@ -1,0 +1,12 @@
+// Task: decide whether a string starts with "http://" or "https://",
+// using std/strings.
+import "std/strings"
+
+pub fn is_url(s: Str) -> Bool
+    ensures result == (strings.has_prefix(s, "http://") || strings.has_prefix(s, "https://"))
+{
+    if strings.has_prefix(s, "http://") {
+        return true
+    }
+    return strings.has_prefix(s, "https://")
+}

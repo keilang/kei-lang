@@ -1,0 +1,25 @@
+// Task: the Manhattan distance between two points whose coordinates lie
+// in -1000000000..=1000000000.
+
+pub struct Point { x: Int, y: Int }
+
+spec fn abs(v: Int) -> Int {
+    return if v < 0 { -v } else { v }
+}
+
+pub fn manhattan(a: Point, b: Point) -> Int
+    requires -1000000000 <= a.x && a.x <= 1000000000 && -1000000000 <= a.y && a.y <= 1000000000
+    requires -1000000000 <= b.x && b.x <= 1000000000 && -1000000000 <= b.y && b.y <= 1000000000
+    ensures result == abs(a.x - b.x) + abs(a.y - b.y)
+    ensures result >= 0
+{
+    var dx = a.x - b.x
+    if dx < 0 {
+        dx = -dx
+    }
+    var dy = a.y - b.y
+    if dy < 0 {
+        dy = -dy
+    }
+    return dx + dy
+}

@@ -1,0 +1,18 @@
+// Task: tell whether every element of an array is greater than zero.
+
+pub fn all_positive(xs: [Int]) -> Bool
+    ensures result == (forall i in 0..len(xs): xs[i] > 0)
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant forall j in 0..i: xs[j] > 0
+        decreases len(xs) - i
+    {
+        if xs[i] <= 0 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}

@@ -1,0 +1,53 @@
+// Task: the length and the sum of a linked list of integers in
+// -1000..=1000 with at most 1000000 elements.
+
+pub enum List { Nil, Cons(Int, List) }
+
+spec fn size(l: List) -> Int
+    decreases l
+{
+    return match l { Nil => 0, Cons(x, r) => 1 + size(r) }
+}
+
+spec fn total(l: List) -> Int
+    decreases l
+{
+    return match l { Nil => 0, Cons(x, r) => x + total(r) }
+}
+
+spec fn small(l: List) -> Bool
+    decreases l
+{
+    return match l { Nil => true, Cons(x, r) => -1000 <= x && x <= 1000 && small(r) }
+}
+
+pub fn length(l: List) -> Int
+    requires size(l) <= 1000000
+    ensures result == size(l)
+    decreases l
+{
+    match l {
+        Nil => {
+            return 0
+        }
+        Cons(x, r) => {
+            return 1 + length(r)
+        }
+    }
+}
+
+pub fn sum(l: List) -> Int
+    requires size(l) <= 1000000 && small(l)
+    ensures result == total(l)
+    ensures -1000 * size(l) <= result && result <= 1000 * size(l)
+    decreases l
+{
+    match l {
+        Nil => {
+            return 0
+        }
+        Cons(x, r) => {
+            return x + sum(r)
+        }
+    }
+}

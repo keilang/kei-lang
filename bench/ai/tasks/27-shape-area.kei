@@ -1,0 +1,23 @@
+// Task: the area of a shape. Rectangles have a width and a height and
+// squares a side, each in 0..=1000000.
+
+pub enum Shape { Rect(Int, Int), Square(Int) }
+
+pub fn valid(s: Shape) -> Bool {
+    return match s { Rect(w, h) => 0 <= w && w <= 1000000 && 0 <= h && h <= 1000000, Square(a) => 0 <= a && a <= 1000000 }
+}
+
+pub fn area(s: Shape) -> Int
+    requires valid(s)
+    ensures match s { Rect(w, h) => result == w * h, Square(a) => result == a * a }
+    ensures 0 <= result
+{
+    match s {
+        Rect(w, h) => {
+            return w * h
+        }
+        Square(a) => {
+            return a * a
+        }
+    }
+}

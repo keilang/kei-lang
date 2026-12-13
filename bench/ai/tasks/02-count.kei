@@ -1,0 +1,25 @@
+// Task: count how many elements of an array equal a value.
+
+spec fn count_to(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { count_to(xs, v, n - 1) + (if xs[n - 1] == v { 1 } else { 0 }) }
+}
+
+pub fn count(xs: [Int], v: Int) -> Int
+    ensures result == count_to(xs, v, len(xs))
+{
+    var c = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant c == count_to(xs, v, i) && 0 <= c && c <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == v {
+            c = c + 1
+        }
+        i = i + 1
+    }
+    return c
+}

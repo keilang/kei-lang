@@ -1,0 +1,19 @@
+// Task: reverse the bytes of a string.
+
+pub fn reverse_str(s: Str) -> Str
+    ensures len(result) == len(s)
+    ensures forall i in 0..len(s): result[i] == s[len(s) - 1 - i]
+{
+    var o = ""
+    var i = len(s) - 1
+    while i >= 0
+        invariant -1 <= i && i < len(s)
+        invariant len(o) == len(s) - 1 - i
+        invariant forall k in 0..len(o): o[k] == s[len(s) - 1 - k]
+        decreases i + 1
+    {
+        o = o + from_byte(s[i])
+        i = i - 1
+    }
+    return o
+}

@@ -1,0 +1,18 @@
+// Task: the position just after the first occurrence of a non-empty
+// substring, or None, using std/strings.index.
+import "std/strings"
+
+pub fn index_after(s: Str, sub: Str) -> Option<Int>
+    requires len(sub) > 0
+    ensures match result { Some(j) => len(sub) <= j && j <= len(s) && strings.at(s, sub, j - len(sub)), None => true }
+{
+    let r = strings.index(s, sub)
+    match r {
+        Some(i) => {
+            return Some(i + len(sub))
+        }
+        None => {
+            return None
+        }
+    }
+}

@@ -1,0 +1,30 @@
+// Task: the dot product of two arrays of the same length whose elements
+// lie in -1000..=1000.
+
+spec fn dot_to(a: [Int], b: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { dot_to(a, b, n - 1) + a[n - 1] * b[n - 1] }
+}
+
+pub fn dot(a: [Int], b: [Int]) -> Int
+    requires len(a) == len(b) && len(a) <= 1000000
+    requires forall i in 0..len(a): -1000 <= a[i] && a[i] <= 1000 && -1000 <= b[i] && b[i] <= 1000
+    ensures result == dot_to(a, b, len(a))
+{
+    var s = 0
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a)
+        invariant s == dot_to(a, b, i)
+        invariant -1000000 * i <= s && s <= 1000000 * i
+        decreases len(a) - i
+    {
+        let x = a[i]
+        let y = b[i]
+        assert -1000000 <= x * y && x * y <= 1000000
+        s = s + x * y
+        i = i + 1
+    }
+    return s
+}

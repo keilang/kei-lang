@@ -44,6 +44,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0038](0038-acceptance-examples.md) | 受け入れ例 example を、契約から結果が導けることの証明として加える | 採用 |
 | [0039](0039-protocols-and-bounded-model-checking.md) | protocol を通常の宣言に展開し、有界の明示状態探索で検査する | 採用 |
 | [0040](0040-actor-refinement-and-stateful-testing.md) | actor の action がプロトコルの action の精緻化であることを証明し、ランダムな action 列でも確かめる | 採用 |
+| [0041](0041-vericoding-benchmark.md) | AI 向けベンチは契約だけを渡し、証明書で採点する | 採用 |
 
 ## 書き方
 

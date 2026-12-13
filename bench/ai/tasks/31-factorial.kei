@@ -1,0 +1,21 @@
+// Task: n! for 0 <= n <= 20, computed recursively.
+
+spec fn fact(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { n * fact(n - 1) }
+}
+
+pub fn factorial(n: Int) -> Int
+    requires 0 <= n && n <= 20
+    ensures result == fact(n)
+    ensures 1 <= result && result <= 2432902008176640000
+    decreases n
+{
+    if n == 0 {
+        return 1
+    }
+    let r = factorial(n - 1)
+    assert r <= 2432902008176640000 / n
+    return n * r
+}
