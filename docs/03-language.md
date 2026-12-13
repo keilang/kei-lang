@@ -466,7 +466,7 @@ example one_percent_of_500 {
 
 ### protocol
 
-`protocol` は状態機械を記述します。`var` で宣言した変数（型と初期値を書く）が状態、`action` が遷移で、`invariant` は到達できるすべての状態で成り立つべき性質です。`kei check-protocol PATH`（`kei test` と `kei cert` も実行）は、初期状態から幅優先で状態を探索します。既定では 10 手までの列を調べます（`--depth N` で変更）。
+`protocol` は状態機械を記述します。`var` で宣言した変数（型と初期値を書く）が状態、`action` が遷移で、`invariant` は到達できるすべての状態で成り立つべき性質です。`kei check-protocol PATH`（`kei test` と `kei cert` も同じ探索を行います）は、初期状態から幅優先で状態を探索します。既定では 10 手までの列を調べます（`--depth N` で変更）。
 
 ```kei
 enum Client { Idle, Waiting, Holding }
