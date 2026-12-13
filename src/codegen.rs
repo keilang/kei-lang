@@ -1899,12 +1899,18 @@ impl<'a> Cg<'a> {
             // only as the value of a `let` with its type, emitted by `stmt`
             ExprKind::Channel(..) => ("0".into(), TypeRef::Int),
             ExprKind::Send(c, v) => {
-                let elem = match self.lookup(c) {
-                    TypeRef::Chan(_, e) => self.base(&e),
+                let declared = match self.lookup(c) {
+                    TypeRef::Chan(_, e) => *e,
                     _ => TypeRef::Int,
                 };
+                let elem = self.base(&declared);
                 let (x, _) = self.owned(v, spec);
                 let x = self.unshare(x, &elem);
+                // checked code tests the value against the element type
+                let x = match (self.mode == Mode::Checked).then(|| self.refinement_check(&declared)).flatten() {
+                    Some(f) => format!("{}({x}, {line})", self.chan_check_fn(&f, &elem)),
+                    None => x,
+                };
                 let h = self.chan_send_fn(&elem);
                 (format!("{h}(v_{c}, {x})"), TypeRef::Bool)
             }
@@ -2654,6 +2660,20 @@ impl<'a> Cg<'a> {
         n
     }
 
+    /// A value about to be sent, tested with the refinement check `f` of the
+    /// channel's element type (checked code only).
+    fn chan_check_fn(&mut self, f: &str, elem: &TypeRef) -> String {
+        let n = format!("kcv_{f}");
+        if self.chan_done.insert(n.clone()) {
+            let ct = self.cty(elem);
+            let _ = writeln!(
+                self.chan_out,
+                "static {ct} {n}({ct} v, int line) {{ if (!{f}(v)) kei_fail(\"sent value satisfies its type\", line); return v; }}"
+            );
+        }
+        n
+    }
+
     /// `c.send(v)` for values of `elem`: moves v into the channel, or
     /// releases it when no one can receive it.
     fn chan_send_fn(&mut self, elem: &TypeRef) -> String {
@@ -2952,7 +2972,6 @@ impl<'a> Cg<'a> {
         for g in &spawned {
             self.task_decl(g);
         }
-        self.chan_at = self.out.len();
         // refinement predicates, after the prototypes because they may call
         // functions (only checked code tests them; in trusted code they
         // could name spec functions, which are not emitted)
@@ -2972,6 +2991,9 @@ impl<'a> Cg<'a> {
             };
             let _ = writeln!(self.out, "static bool kt_{}({base} k_self) {{ return {parent}{p}; }}", t.name);
         }
+        // channel helpers go here, after the types, tasks and refinement
+        // predicates they use
+        self.chan_at = self.out.len();
         self.out.push('\n');
         for f in &self.prog.fns {
             if self.include_fn(f) && is_reach(f) {

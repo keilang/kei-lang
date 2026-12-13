@@ -57,6 +57,15 @@ fn a_sent_value_must_satisfy_the_element_type() {
     let out = out + &err;
     assert!(out.contains("sent value satisfies its type"), "{out}");
     assert!(out.contains("channel capacity is at least 1"), "{out}");
+    // without the proof, both are checked when the program runs
+    let (code, _, err) = kei(&["run", src.to_str().unwrap(), "--no-verify"]);
+    assert_eq!(code, 101, "{err}");
+    assert!(err.contains("channel capacity is at least 1"), "{err}");
+    let text = std::fs::read_to_string(&src).unwrap().replace("channel(0)", "channel(1)").replace("ch, 3)", "ch, 30)");
+    std::fs::write(&src, text).unwrap();
+    let (code, _, err) = kei(&["run", src.to_str().unwrap(), "--no-verify"]);
+    assert_eq!(code, 101, "{err}");
+    assert!(err.contains("sent value satisfies its type"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

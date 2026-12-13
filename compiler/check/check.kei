@@ -1312,7 +1312,7 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
     if is_fn_type(t) {
         errh(&c, "K0227", k, "a function type can only be the type of a parameter, not of " + q(show_type(t0)),
             "pass functions to functions as arguments; store data, not functions, in variables and fields")
-    } else if is_chan(t) || mono.head(t) == "Send" || mono.head(t) == "Recv" {
+    } else if is_chan(t) || is_chan_end(t) {
         errh(&c, "K0229", k, "a channel cannot be stored or passed as " + q(show_type(t0)),
             "declare it with `let ch: Chan<T> = s.channel(n)` inside `scope s { ... }` and give tasks its ends as `Send<T>` / `Recv<T>` parameters")
     } else if is_cap(t) || t == "()" {
