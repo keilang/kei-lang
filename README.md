@@ -330,7 +330,7 @@ cargo test --release      # 例題の証明・PBT・ビルド・エラーコー�
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スクリプトを見る
 KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
 KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す
-kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の順番を変えて 5 回証明し、結果が揺れる関数を探す
+kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する
 ```
 
 ```
