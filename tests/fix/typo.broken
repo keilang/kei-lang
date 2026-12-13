@@ -1,0 +1,7 @@
+fn total(xs: [Int]) -> Int {
+    var sum = 0
+    sum = summ + 1
+    return sum
+}
+fn main() {
+}

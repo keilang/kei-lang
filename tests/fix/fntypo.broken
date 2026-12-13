@@ -1,0 +1,8 @@
+fn double(x: Int) -> Int
+    requires x < 1000 && x > -1000
+{
+    return x * 2
+}
+fn main(io: Io) {
+    println(io, doubel(2))
+}

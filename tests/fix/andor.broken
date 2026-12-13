@@ -1,0 +1,5 @@
+fn f(a: Bool, b: Bool) -> Bool {
+    return a and b
+}
+fn main() {
+}

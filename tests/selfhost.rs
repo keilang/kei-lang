@@ -363,6 +363,14 @@ fn kei_code_generator_is_verified_and_matches_the_rust_code_generator() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// A line of the excerpt (`  20 | fn main() {`, `     | ^~`) or the
+/// `fix:` note that `kei` prints under a diagnostic.
+fn is_presentation_line(l: &str) -> bool {
+    let t = l.trim_start();
+    let digits = t.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start();
+    (l.starts_with(' ') && digits.starts_with('|')) || l.starts_with("  fix: ")
+}
+
 #[test]
 fn kei_type_checker_is_verified_and_matches_the_rust_type_checker() {
     let o = kei(&["verify", "compiler/check"]);
@@ -386,7 +394,11 @@ fn kei_type_checker_is_verified_and_matches_the_rust_type_checker() {
     for p in &inputs {
         let want = kei(&["check", p.to_str().unwrap()]);
         let got = Command::new(&bin).arg(p).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&want.stderr), String::from_utf8_lossy(&got.stderr), "diagnostics differ for {}", p.display());
+        // the Rust CLI adds a source excerpt and a `kei fix` suggestion
+        // under each diagnostic; the Kei checker prints the bare lines
+        let want_text = String::from_utf8_lossy(&want.stderr);
+        let want_bare: String = want_text.lines().filter(|l| !is_presentation_line(l)).map(|l| format!("{l}\n")).collect();
+        assert_eq!(want_bare, String::from_utf8_lossy(&got.stderr), "diagnostics differ for {}", p.display());
         assert_eq!(want.status.code(), got.status.code(), "{}", p.display());
         if !want.status.success() {
             failing += 1;

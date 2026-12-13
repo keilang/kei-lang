@@ -47,7 +47,7 @@ fn mcp_handshake_tools_and_verify() {
     assert!(r[0]["result"]["capabilities"]["tools"].is_object());
 
     let names: Vec<&str> = r[1]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    for n in ["kei_check", "kei_verify", "kei_test", "kei_cert", "kei_build", "kei_fmt", "kei_review", "kei_explain"] {
+    for n in ["kei_check", "kei_fix", "kei_verify", "kei_test", "kei_cert", "kei_build", "kei_fmt", "kei_review", "kei_explain"] {
         assert!(names.contains(&n), "{names:?}");
     }
 

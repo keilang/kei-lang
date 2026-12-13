@@ -1,0 +1,7 @@
+fn f(x: Int) -> Int
+    requires x < 1000
+{
+    x + 1
+}
+fn main() {
+}

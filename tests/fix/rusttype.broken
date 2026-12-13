@@ -1,0 +1,5 @@
+fn f(x: i64, b: bool, s: String) -> i64 {
+    return x
+}
+fn main() {
+}

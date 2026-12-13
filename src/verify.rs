@@ -3556,7 +3556,7 @@ fn hint_for(kind: &str) -> String {
     } else if kind.contains("precondition") {
         "the caller must establish the callee's `requires`; add a check or a `requires` to the caller".into()
     } else if kind.contains("postcondition") {
-        "the body does not establish `ensures` for the counterexample inputs; fix the body or weaken the contract".into()
+        "the body does not establish `ensures` for the counterexample inputs: fix the body (a long body proves more easily split into small helper functions with their own contracts); change the contract only if it is wrong".into()
     } else if kind.contains("satisfies") {
         "the value may violate the refinement type; add a check or strengthen the precondition".into()
     } else {

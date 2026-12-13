@@ -315,7 +315,8 @@ while cond
 
 | コマンド | 内容 |
 |---|---|
-| `kei check [path]` | 構文・型検査 |
+| `kei check [path]` | 構文・型検査。診断には該当するソース行と下線を示し、確実に直せる誤りには修正案（JSON の `fix`）を付ける |
+| `kei fix [path] [--dry-run]` | 診断の修正案を 1 つずつ適用し、そのたびに検査し直す。誤りが減らない修正は元に戻す。`--dry-run` は適用せずに一覧を出す（[ADR 0027](adr/0027-diagnostics-and-kei-fix.md)） |
 | `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント。反例は実行して確かめ、実際に契約違反が起きれば `reproduced`（失敗した入力と行・理由を表示）、起きなければ `not_reproduced`（証明に必要な事実が足りないだけの可能性が高い）と示す。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test` が最初に実行する。`--no-replay` で実行確認を省く（[ADR 0024](adr/0024-replay-counterexamples.md)） |
 | `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小。1 ケースが 2 秒を超えた関数はそこで打ち切り、`timeout` として警告（証明書では `tested` にならない） |
 | `kei build [path] [-o out] [--target T] [--cpu C]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否。既定では別のマシンでも動く CPU 水準（x86-64 は x86-64-v2、他はベースライン）向けに生成し、`--cpu`（または `KEI_CPU`）で変更できる（`native` でビルドしたマシン向けに最適化、[ADR 0012](adr/0012-portable-cpu-by-default.md)） |
@@ -327,7 +328,7 @@ while cond
 | `kei cert --diff OLD NEW` | 2 つの証明書を比較し、保証レベルの低下・関数の削除・逃げ道や信頼する `extern` の追加をエラー（`K0603`）とし、契約や `spec fn` 定義の変更をレビュー対象として列挙 |
 | `kei review [PATH...] [--base REF] [--markdown \| --json]` | `REF`（既定 `origin/main`）とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更など）に分けて示す。未コミットの変更も対象（[ADR 0011](adr/0011-kei-review-what-humans-read.md)） |
 | `kei explain K0301` | エラーコードの説明 |
-| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_cert` / `kei_build` / `kei_fmt` / `kei_review` / `kei_explain` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
+| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_cert` / `kei_build` / `kei_fmt` / `kei_fix` / `kei_review` / `kei_explain` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
 
 `path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（`check` / `verify` / `test` / `cert`）。
 `--strict`（または環境変数 `KEI_STRICT=1`）を付けると、検証を弱める指定（`--no-verify`・`--allow-tested`・既定 10000 ms を超える `--timeout`）を拒否し（`K0601`）、`kei verify` では証明されていない `property` もエラーにします（`K0602`）。CI やエージェントに任せる作業では常に付けることを推奨します。

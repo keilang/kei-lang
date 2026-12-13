@@ -1,0 +1,11 @@
+fn f(n: Int) -> Int
+    requires n >= 0
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return f(n - 1)
+}
+fn main() {
+}

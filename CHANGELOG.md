@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 診断の改善と `kei fix`（ロードマップ D2）: 診断に該当するソース行と下線を表示し、確実に直せる誤りには修正案を付ける（JSON の `fix`: 説明と、範囲をテキストで置き換える編集の列）。対象は他の言語の書き方（`;`・`let mut`・`+=`・`++`・`.len()`・条件式の `=`・`func`/`def`・`and`/`or`/`not`・`String` などの型名）、変数・関数・型の綴りの誤り（最も近い候補が 2 つ以上なら付けない）、`let` で宣言した変数への代入、`Io` の渡し忘れ、`decreases` の付け忘れ、未使用の `import`、`Str` と `Int` の連結、`return` の書き忘れ。`kei fix [path] [--dry-run] [--json]` は修正案を 1 つずつ適用して検査し直し、誤りが減らない修正は元に戻す。MCP ツール `kei_fix` を追加（ADR 0027）
 - `std/tls`: 耐量子ハイブリッドの鍵交換 X25519MLKEM768。クライアントは X25519MLKEM768 と X25519 の両方の鍵共有を送り、サーバーは X25519MLKEM768 を優先し、なければ X25519 を使う（どちらもなければ HelloRetryRequest で求める）。使われた鍵交換を返す `key_exchange` を追加し、Go の `crypto/tls`（1.24 と 1.27）との相互接続をクライアント・サーバーの両方で確認（ADR 0026）
 - `std/crypto`: ML-KEM-768（FIPS 203）の `mlkem768_keygen`・`mlkem768_generate`・`mlkem768_encaps`（不正な公開鍵は `None`）・`mlkem768_decaps`（改ざんされた暗号文には無関係な共有鍵を返す暗黙の拒否）と `sha3_256`。形式検証済み libcrux の C を同梱し（`runtime/libcrux`、`tools/libcrux/amalgamate.py`）、使うプログラムにだけ組み込む。NIST の KAT 100 件と、往復・改ざん・不正な公開鍵に対する PBT で確認（ADR 0026）
 - 反例の実行確認（ロードマップ X2）: `kei verify` が `K0301` の出た関数を実行時検査付きで動かし、反例の入口での引数（診断の `inputs`）を単独で実行してから PBT を行う。診断の `replay` に `reproduced`（反例そのもの、またはテストが見つけた入力で実際に失敗した）・`not_reproduced`（実行しても契約を破らない。不変条件の不足などで証明が足りないだけの可能性が高い）・`not_run` を記録し、1 行の説明を表示する。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test`・`kei cert`・`kei build --allow-tested` が最初に実行する。`--no-replay` で実行確認を省ける（ADR 0024）
