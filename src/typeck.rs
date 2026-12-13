@@ -670,6 +670,10 @@ impl<'a> Ck<'a> {
                 None
             }
             ExprKind::Int(_) => Some(TypeRef::Int),
+            ExprKind::Float(_) => {
+                self.err("K0201", e.span, "F64 needs the Kei front end");
+                None
+            }
             ExprKind::Bool(_) => Some(TypeRef::Bool),
             ExprKind::Str(_) => Some(TypeRef::Str),
             ExprKind::Var(n) => {

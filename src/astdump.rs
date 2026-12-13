@@ -26,6 +26,7 @@ fn list(head: &str, items: Vec<String>) -> String {
 pub fn ty(t: &TypeRef) -> String {
     match t {
         TypeRef::Int => "Int".into(),
+        TypeRef::F64 => "F64".into(),
         TypeRef::Bool => "Bool".into(),
         TypeRef::Io => "Io".into(),
         TypeRef::Cap(c) => c.clone(),
@@ -66,6 +67,7 @@ pub fn expr(e: &Expr) -> String {
     let a = at(e.span);
     match &e.kind {
         ExprKind::Int(v) => format!("(int {v} {a})"),
+        ExprKind::Float(v) => format!("(float {} {a})", quote(&float_lit(*v))),
         ExprKind::Bool(b) => format!("(bool {b} {a})"),
         ExprKind::Str(s) => format!("(str {} {a})", quote(s)),
         ExprKind::Var(n) => format!("(var {n} {a})"),

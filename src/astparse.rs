@@ -141,6 +141,10 @@ impl Rd {
         let bx = |e: Expr| Box::new(e);
         let kind = match h {
             "int" => ExprKind::Int(atom(get(body, 0)?)?.parse().map_err(|_| "bad integer")?),
+            "float" => match get(body, 0)? {
+                Sx::Str(s) => ExprKind::Float(s.parse().map_err(|_| "bad floating-point literal")?),
+                o => return Err(format!("expected a string, found {o:?}")),
+            },
             "bool" => ExprKind::Bool(atom(get(body, 0)?)? == "true"),
             "str" => match get(body, 0)? {
                 Sx::Str(s) => ExprKind::Str(s.clone()),
@@ -344,6 +348,7 @@ fn ty(x: &Sx) -> R<TypeRef> {
 fn ty_str(a: &str) -> TypeRef {
     match a {
         "Int" => TypeRef::Int,
+        "F64" => TypeRef::F64,
         "Bool" => TypeRef::Bool,
         "Io" => TypeRef::Io,
         "Str" => TypeRef::Str,

@@ -3,6 +3,8 @@ use crate::diag::Span;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TypeRef {
     Int,
+    /// A finite IEEE 754 binary64 value (roadmap L5c, ADR 0033).
+    F64,
     Bool,
     Io,
     /// A capability narrower than `Io` (`Fs`, `Net`, ...; ADR 0029). Like
@@ -57,6 +59,8 @@ pub enum Pattern {
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Int(i64),
+    /// A floating-point literal, rounded to the nearest F64.
+    Float(f64),
     Bool(bool),
     Str(String),
     Var(String),
@@ -302,9 +306,23 @@ impl TypeRef {
     }
 }
 
+/// A Kei literal for a finite F64 that reads back as the same value: the
+/// shortest round-trip digits, always with a fraction (`1.0`, `1.0e300`).
+pub fn float_lit(v: f64) -> String {
+    let s = format!("{v:?}");
+    if s.contains('.') {
+        return s;
+    }
+    match s.find('e') {
+        Some(i) => format!("{}.0{}", &s[..i], &s[i..]),
+        None => format!("{s}.0"),
+    }
+}
+
 pub fn type_name(t: &TypeRef) -> String {
     match t {
         TypeRef::Int => "Int".into(),
+        TypeRef::F64 => "F64".into(),
         TypeRef::Bool => "Bool".into(),
         TypeRef::Io => "Io".into(),
         TypeRef::Cap(c) => c.clone(),
@@ -362,7 +380,13 @@ pub fn recursion_groups(prog: &Program) -> std::collections::HashMap<String, usi
                     visit_expr(a, name_to_idx, out);
                 }
             }
-            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Await(..) => {}
+            ExprKind::Int(_)
+            | ExprKind::Float(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Str(_)
+            | ExprKind::Var(_)
+            | ExprKind::Inout(_)
+            | ExprKind::Await(..) => {}
         }
     }
 

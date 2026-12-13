@@ -7,6 +7,8 @@
 pub enum Tok {
     Ident(Str),
     IntLit(Int),
+    // a floating-point literal (`1.5`, `2.0e-3`), by its text without `_`
+    FloatLit(Str),
     StrLit(Str),
     // a keyword or a symbol, by its text
     Sym(Str),
@@ -72,6 +74,165 @@ pub fn at(s: Str, i: Int) -> Int
 }
 
 // Step over one byte.
+// The end of a run of digits and `_` from i.
+fn digits_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s)
+{
+    var j = i
+    while j < len(s) && (is_digit(s[j]) || s[j] == '_')
+        invariant i <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    return j
+}
+
+// The end of the fraction and exponent of a floating-point literal whose
+// fraction starts at i: digits, then `e` or `E`, an optional sign and digits.
+pub fn float_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s)
+{
+    let j = digits_end(s, i)
+    let e = at(s, j)
+    if e == 'e' || e == 'E' {
+        var k = j + 1
+        let sign = at(s, k)
+        if sign == '+' || sign == '-' {
+            k = k + 1
+        }
+        if is_digit(at(s, k)) {
+            return digits_end(s, k)
+        }
+    }
+    return j
+}
+
+fn strip_underscores(t: Str) -> Str
+    ensures len(result) <= len(t)
+{
+    var out = ""
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && i <= len(t) && len(out) <= i
+        decreases len(t) - i
+    {
+        if t[i] != '_' {
+            out = out + substr(t, i, i + 1)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The point halfway between the largest finite F64 and 2^1024, as an
+// integer: decimal literals at or above it round to infinity.
+fn f64_overflow() -> Str {
+    return "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792"
+}
+
+// The j-th digit of the mantissa of a floating-point literal whose integer
+// part is t[0, ie) and whose fraction is t[fs, fe).
+fn mantissa_digit(t: Str, ie: Int, fs: Int, fe: Int, j: Int) -> Int
+    requires 0 <= ie && ie <= fs && fs <= fe && fe <= len(t)
+    requires 0 <= j && j < ie + (fe - fs)
+{
+    if j < ie {
+        return t[j]
+    }
+    return t[fs + (j - ie)]
+}
+
+// The decimal exponent of a literal from i (`e`, an optional sign, digits),
+// capped at +-100000 (far past the range of F64).
+fn float_exponent(t: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(t)
+    ensures -100000 <= result && result <= 100000
+{
+    if !(at(t, i) == 'e' || at(t, i) == 'E') {
+        return 0
+    }
+    var k = i + 1
+    var neg = false
+    if at(t, k) == '+' || at(t, k) == '-' {
+        neg = at(t, k) == '-'
+        k = k + 1
+    }
+    var e = 0
+    while k < len(t) && is_digit(t[k])
+        invariant i < k && 0 <= e && e <= 100000
+        decreases len(t) - k
+    {
+        if e <= 9999 {
+            e = e * 10 + (t[k] - '0')
+        } else {
+            e = 100000
+        }
+        k = k + 1
+    }
+    if neg {
+        return -e
+    }
+    return e
+}
+
+// Whether a floating-point literal (digits `.` digits and an optional
+// exponent, without `_`) rounds to a finite F64. Literals too small for F64
+// round to zero like the results of arithmetic do.
+pub fn float_fits(t: Str) -> Bool
+    requires small(t)
+{
+    let ie = digits_end(t, 0)
+    var fs = ie
+    var fe = ie
+    if at(t, ie) == '.' {
+        fs = ie + 1
+        fe = digits_end(t, fs)
+    }
+    let n = ie + (fe - fs)
+    // significant digits: mantissa[z, end), from the first to the last that is not 0
+    var z = 0
+    while z < n && mantissa_digit(t, ie, fs, fe, z) == '0'
+        invariant 0 <= z && z <= n
+        decreases n - z
+    {
+        z = z + 1
+    }
+    if z == n {
+        return true
+    }
+    var end = n
+    while end > z + 1 && mantissa_digit(t, ie, fs, fe, end - 1) == '0'
+        invariant z < end && end <= n
+        decreases end
+    {
+        end = end - 1
+    }
+    // the value is 0.mantissa[z, end) * 10^k; the threshold is 0.h * 10^len(h)
+    let k = ie - z + float_exponent(t, fe)
+    let h = f64_overflow()
+    if k != len(h) {
+        return k < len(h)
+    }
+    var j = 0
+    while z + j < end
+        invariant 0 <= j && z + j <= end
+        decreases end - z - j
+    {
+        if j >= len(h) {
+            return false
+        }
+        let d = mantissa_digit(t, ie, fs, fe, z + j)
+        if d != h[j] {
+            return d < h[j]
+        }
+        j = j + 1
+    }
+    return j < len(h)
+}
+
 fn adv(s: Str, p: Pos) -> Pos
     requires valid(s, p) && p.i < len(s)
     ensures valid(s, result) && result.i == p.i + 1
@@ -259,10 +420,23 @@ pub fn lex(s: Str) -> LexResult
                 }
                 p = adv(s, p)
             }
-            if too_big {
+            if at(s, p.i) == '.' && is_digit(at(s, p.i + 1)) {
+                // a floating-point literal: digits `.` digits, then an optional exponent
+                let stop = float_end(s, p.i + 1)
+                while p.i < stop
+                    invariant valid(s, p) && before(line, col, p.line, p.col) && p.i > i0 && stop <= len(s)
+                    decreases len(s) - p.i
+                {
+                    p = adv(s, p)
+                }
+                let text = strip_underscores(substr(s, i0, p.i))
+                if !float_fits(text) {
+                    return LexError("K0102", line, col, "floating-point literal does not fit in F64 (the largest is 1.7976931348623157e308)")
+                }
+                toks = push(toks, Token { tok: FloatLit(text), line: line, col: col })
+            } else if too_big {
                 return LexError("K0102", line, col, "integer literal does not fit in Int (64-bit)")
-            }
-            if at_min {
+            } else if at_min {
                 toks = push(toks, Token { tok: IntLit(-9223372036854775807 - 1), line: line, col: col })
             } else {
                 toks = push(toks, Token { tok: IntLit(v), line: line, col: col })
@@ -347,6 +521,7 @@ pub fn show(t: Token) -> Str {
     match t.tok {
         Ident(w) => { k = "ident " + w }
         IntLit(v) => { k = "int " + to_str(v) }
+        FloatLit(text) => { k = "float " + text }
         StrLit(text) => { k = "str " + quote(text) }
         Sym(w) => { k = "sym " + w }
         Eof => { k = "eof" }

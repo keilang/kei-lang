@@ -540,7 +540,7 @@ fn elem(t: Str) -> Str
 }
 
 fn builtin_type(t: Str) -> Bool {
-    return t == "Int" || t == "Bool" || t == "Str" || is_cap(t)
+    return t == "Int" || t == "F64" || t == "Bool" || t == "Str" || is_cap(t)
 }
 
 // `Io` or one of the narrower capabilities (ADR 0029).
@@ -554,7 +554,7 @@ pub fn narrow_cap(t: Str) -> Bool {
 
 fn builtin_fn(n: Str) -> Bool {
     return n == "println" || n == "len" || n == "array" || n == "to_str" || n == "from_byte" || n == "substr" || n == "push"
-        || n == "old" || fixed_fn(n) != 0 || load.is_u64_fn(n)
+        || n == "old" || fixed_fn(n) != 0 || load.is_u64_fn(n) || is_f64_fn(n)
 }
 
 // ---- fixed-width integers (ADR 0017)
@@ -1217,8 +1217,8 @@ fn check_aliases(inout c: Ck) {
         let t = g.types[i]
         c.cur = t.unit
         let b = base(g, t.base)
-        if !(b == "Int" || b == "Bool" || b == "Str" || b == "std/core.U64") {
-            err(&c, "K0202", t.node, "refinement types must refine Int, Bool, Str, U64, or another refinement")
+        if !(b == "Int" || b == "Bool" || b == "Str" || b == "F64" || b == "std/core.U64") {
+            err(&c, "K0202", t.node, "refinement types must refine Int, Bool, Str, F64, U64, or another refinement")
         }
         c.self_ty = b
         push_frame(&c)
@@ -2631,9 +2631,14 @@ fn expect_ty(inout c: Ck, k: Int, want: Str, md: Int, g: Int)
     }
 }
 
-// "expected X, found Y", with a hint when a U64 meets an Int.
+// "expected X, found Y", with a hint when a U64 or an F64 meets an Int.
 fn mismatch(inout c: Ck, k: Int, want: Str, got: Str) {
-    if has_u64(c.prog, want) != has_u64(c.prog, got) {
+    let fw = base(c.prog, want) == "F64"
+    let fg = base(c.prog, got) == "F64"
+    if fw != fg {
+        errh(&c, "K0202", k, "expected " + want + ", found " + got,
+            "F64 and Int never mix: convert with `f64_from(n)` or `f64_to_int(x)`, and write F64 literals with a fraction (`2.0`)")
+    } else if has_u64(c.prog, want) != has_u64(c.prog, got) {
         errh(&c, "K0202", k, "expected " + want + ", found " + got,
             "a U64 is a bit pattern, not an Int: convert with `u64_from`/`u64_to_int`, compare with `u64_lt`/`u64_le`, compute with `wrapping_add`, `bit_xor`, `rotr`, ...")
     } else {
@@ -2703,6 +2708,9 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
     if n.kind == "int" {
         return "Int"
     }
+    if n.kind == "float" {
+        return "F64"
+    }
     if n.kind == "bool" {
         return "Bool"
     }
@@ -2713,13 +2721,19 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         let t = expr_var(&c, k, n.text, want, fn_ok, md, f)
         return t
     }
-    if n.kind == "neg" || n.kind == "not" {
-        var opt = "Bool"
-        if n.kind == "neg" {
-            opt = "Int"
+    if n.kind == "neg" {
+        let t = expr(&c, kid(n, 0), md, f)
+        if t != "" && base(c.prog, t) == "F64" {
+            return "F64"
         }
-        expect_ty(&c, kid(n, 0), opt, md, f)
-        return opt
+        if t != "" && !compatible(c, "Int", t) {
+            mismatch(&c, kid(n, 0), "Int", t)
+        }
+        return "Int"
+    }
+    if n.kind == "not" {
+        expect_ty(&c, kid(n, 0), "Bool", md, f)
+        return "Bool"
     }
     if n.kind == "bin" {
         let t = expr_bin(&c, k, n, md, f)
@@ -3097,11 +3111,16 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     }
     var operand = ""
     var out = "Bool"
+    // arithmetic and ordering on F64 when either side is F64 (`%` is Int only)
+    var num = "Int"
+    if op != "%" && ta != "" && tb != "" && (base(c.prog, ta) == "F64" || base(c.prog, tb) == "F64") {
+        num = "F64"
+    }
     if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
-        operand = "Int"
-        out = "Int"
+        operand = num
+        out = num
     } else if op == "<" || op == "<=" || op == ">" || op == ">=" {
-        operand = "Int"
+        operand = num
     } else if op == "&&" || op == "||" || op == "==>" {
         operand = "Bool"
     }
@@ -3117,7 +3136,7 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         }
     } else {
         let ba2 = base(c.prog, ta)
-        let simple = ba2 == "Int" || ba2 == "Bool" || ba2 == "Str" || ba2 == "std/core.U64"
+        let simple = ba2 == "Int" || ba2 == "Bool" || ba2 == "Str" || ba2 == "std/core.U64" || ba2 == "F64"
         if compatible(c, ta, tb) && !simple && md != 0 {
             // in a specification every type has `==`: structural equality,
             // which compiler/mono generates as a spec fn per type (ADR 0013)
@@ -3126,7 +3145,7 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
             errh(&c, "K0202", k, "cannot compare " + ta + " with " + tb, "a U64 is a bit pattern, not an Int: compare with `u64_from(n)`, or convert with `u64_to_int(x)`")
         } else if !compatible(c, ta, tb) || !simple {
             errh(&c, "K0202", k, "cannot compare " + ta + " with " + tb,
-                "in code `==` works on Int, Bool, Str and U64 (in contracts on every type); compare arrays element-wise with `forall`, enums with `is`")
+                "in code `==` works on Int, F64, Bool, Str and U64 (in contracts on every type); compare arrays element-wise with `forall`, enums with `is`")
         }
     }
     return out
@@ -3609,6 +3628,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_u64(&c, k, name, args, md, g)
         return t
     }
+    if is_f64_fn(name) {
+        let t = call_f64(&c, k, name, args, md, g)
+        return t
+    }
     let ei = variant_enum(c.prog, name)
     if ei >= 0 {
         let e = c.prog.enums[ei]
@@ -3709,7 +3732,7 @@ fn call_println(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
         let b = base(c.prog, t1)
         if b == "std/core.U64" {
             errh(&c, "K0202", args[1], "cannot print a value of type " + t1, "print `u64_hi(x)` and `u64_lo(x)`, or `u64_to_int(x)` for values below 2^63")
-        } else if !(b == "Int" || b == "Bool" || b == "Str" || b == "[Int]" || b == "[Bool]") {
+        } else if !(b == "Int" || b == "F64" || b == "Bool" || b == "Str" || b == "[Int]" || b == "[Bool]") {
             err(&c, "K0202", args[1], "cannot print a value of type " + t1)
         }
     }
@@ -3883,6 +3906,31 @@ fn call_u64(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         return "Int"
     }
     return "std/core.U32"
+}
+
+// The F64 builtins (ADR 0033): conversions to and from `Int`, and the
+// operations that IEEE 754 rounds exactly.
+fn is_f64_fn(n: Str) -> Bool {
+    return n == "f64_from" || n == "f64_to_int" || n == "f64_floor" || n == "f64_ceil" || n == "f64_sqrt" || n == "f64_abs"
+}
+
+fn call_f64(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if len(args) != 1 {
+        err(&c, "K0204", k, q(name) + " expects 1 argument")
+        return ""
+    }
+    if name == "f64_from" {
+        expect_ty(&c, args[0], "Int", md, g)
+        return "F64"
+    }
+    expect_ty(&c, args[0], "F64", md, g)
+    if name == "f64_to_int" {
+        return "Int"
+    }
+    return "F64"
 }
 
 fn call_array(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str

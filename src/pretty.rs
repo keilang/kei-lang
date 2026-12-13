@@ -10,6 +10,7 @@ use crate::ast::{BinOp, Expr, ExprKind, FnDecl, FnKind, Pattern, Quant, TypeRef,
 pub fn ty(t: &TypeRef) -> String {
     match t {
         TypeRef::Int => "Int".into(),
+        TypeRef::F64 => "F64".into(),
         TypeRef::Bool => "Bool".into(),
         TypeRef::Io => "Io".into(),
         TypeRef::Cap(c) => c.clone(),
@@ -89,6 +90,7 @@ pub fn expr(e: &Expr) -> String {
 fn at(e: &Expr, p: u8) -> String {
     let (s, mine) = match &e.kind {
         ExprKind::Int(v) => (v.to_string(), 9),
+        ExprKind::Float(v) => (crate::ast::float_lit(*v), 9),
         ExprKind::Bool(b) => (b.to_string(), 9),
         ExprKind::Str(s) => (format!("{s:?}"), 9),
         ExprKind::Var(n) => (short(unbox(n)), 9),

@@ -20,6 +20,10 @@ fn zero_n(inout g: Gen2, units: [load.Unit], t0: Str, fuel: Int) -> Int
         let r = nd(&g, "int", "", array(0, 0))
         return r
     }
+    if t == "F64" {
+        let r = nd(&g, "float", "0.0", array(0, 0))
+        return r
+    }
     if t == "Bool" {
         let r = bool_n(&g, false)
         return r

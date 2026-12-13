@@ -265,7 +265,7 @@ fn rename_expr(e: &mut Expr, f: &mut dyn FnMut(Kind, &mut String)) {
                 f(Kind::Type, o);
             }
         }
-        ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) => {}
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) => {}
     }
 }
 
