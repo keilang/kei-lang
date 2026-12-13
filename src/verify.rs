@@ -2351,8 +2351,9 @@ impl<'a> Gen<'a> {
             StmtKind::Scope { body, .. } => self.exec(f, body, vec![st]),
             StmtKind::Cancel(_) => vec![st],
             // Any arm may be the one that runs. Values sent by an arm come
-            // from pure code (only tasks send), so evaluating them in the arm
-            // is the same as evaluating them all before waiting.
+            // from pure code that uses no channel or task (only tasks send,
+            // and compiler/check rejects the rest), so evaluating them in
+            // the arm is the same as evaluating them all before waiting.
             StmtKind::Select { arms, after } => {
                 if let Some(a) = after {
                     let env = st.env.clone();

@@ -2785,6 +2785,9 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
             has_after = true
             select_clock(&c, kid(hd, 0))
             expect_ty(&c, kid(hd, 1), "Int", 0, h)
+            if waits_in(c, cur_p(c), kid(hd, 1), fuel_of(c)) {
+                err(&c, "K0229", kid(hd, 1), "the waiting time of `select` cannot use a channel or a task")
+            }
         } else {
             var op = kid(hd, 0)
             if hd.kind == "let" || hd.kind == "var" {
@@ -2798,6 +2801,10 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
             } else {
                 has_op = true
                 let t = expr(&c, op, 0, h)
+                if opk == "send" && waits_in(c, cur_p(c), kid(nd(c, op), 1), fuel_of(c)) {
+                    errh(&c, "K0229", op, "a value sent by `select` cannot use a channel or a task",
+                        "every value is made before the select waits, also for the arms that do not run; receive or await before the select")
+                }
                 if hd.kind == "var" {
                     errh(&c, "K0229", hk, "an arm of `select` binds with `let`, not `var`", "write `let " + hd.text + " = ...`")
                 }
@@ -2821,6 +2828,38 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         errh(&c, "K0229", k, "a `select` needs an arm that sends or receives",
             "to wait for a while, call `time.sleep_millis`")
     }
+}
+
+// Does the expression at k use a channel or a task (and so may wait or
+// change a channel when it is evaluated)?
+fn waits_in(c: Ck, p: parse.P, k: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    if n.kind == "send" || n.kind == "recv" || n.kind == "await" || n.kind == "spawn" || n.kind == "channel" {
+        return true
+    }
+    if n.kind == "var" {
+        let v = lookup(c, n.text)
+        if v.found && (is_chan(v.ty) || is_chan_end(v.ty) || is_task(v.ty)) {
+            return true
+        }
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if waits_in(c, p, n.kids[i], fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 // The clock of `after_millis(clock, ms)`: a `Clock` or `Io` parameter.

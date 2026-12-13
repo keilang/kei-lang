@@ -171,7 +171,7 @@ static kei_chan *kei_chans = 0;
 static kei_jwait *kei_jwaits = 0;
 /* threads waiting in a `select` sleep on one condition, woken whenever a
    channel changes */
-static pthread_cond_t kei_sel_cv = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t kei_sel_cv;
 static int kei_sel_waiting = 0;
 static void kei_sel_wake(void) { if (kei_sel_waiting) pthread_cond_broadcast(&kei_sel_cv); }
 /* threads that may wait on a channel or a task (the main thread and the
@@ -275,6 +275,23 @@ static bool kei_chan_recv(kei_chan *c, void *out) {
     pthread_mutex_unlock(&kei_ch_mu);
     return true;
 }
+/* Time limits follow a clock that never jumps where the platform lets the
+   condition use one (not macOS: there the wall clock). */
+#if defined(__APPLE__) || defined(_WIN32)
+#define KEI_SEL_CLOCK CLOCK_REALTIME
+#else
+#define KEI_SEL_CLOCK CLOCK_MONOTONIC
+#endif
+static pthread_once_t kei_sel_once = PTHREAD_ONCE_INIT;
+static void kei_sel_init(void) {
+    pthread_condattr_t at;
+    pthread_condattr_init(&at);
+#if !defined(__APPLE__) && !defined(_WIN32)
+    pthread_condattr_setclock(&at, CLOCK_MONOTONIC);
+#endif
+    pthread_cond_init(&kei_sel_cv, &at);
+    pthread_condattr_destroy(&at);
+}
 /* One arm of a `select`: send the value at v, or receive into v. ok says
    whether the value went (send) or came (recv). */
 typedef struct { kei_chan *c; int send; void *v; bool ok; } kei_sel_arm;
@@ -312,9 +329,10 @@ static int kei_select(kei_sel_arm *a, int n, int64_t ms) {
     if (!seed) seed = (uint64_t)(uintptr_t)&seed | 1;
     seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
     int start = (int)(seed % (uint64_t)n);
+    pthread_once(&kei_sel_once, kei_sel_init);
     struct timespec until;
     if (ms > 0) {
-        clock_gettime(CLOCK_REALTIME, &until);
+        clock_gettime(KEI_SEL_CLOCK, &until);
         int64_t s = ms / 1000, ns = (ms % 1000) * 1000000 + until.tv_nsec;
         until.tv_sec += (time_t)(s + ns / 1000000000);
         until.tv_nsec = (long)(ns % 1000000000);

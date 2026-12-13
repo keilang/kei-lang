@@ -119,6 +119,8 @@ fn misused_channels_are_reported() {
         ("err16.kei", "K0229", "a `select` needs an arm that sends or receives"),
         ("err17.kei", "K0229", "only tasks send on a channel"),
         ("err18.kei", "K0229", "an arm of `select` binds with `let`, not `var`"),
+        // every value is made before waiting, so it cannot touch a channel
+        ("err19.kei", "K0229", "a value sent by `select` cannot use a channel or a task"),
     ];
     for (file, code, msg) in cases {
         let path = format!("tests/chan/{file}");
@@ -172,5 +174,25 @@ fn a_waiting_time_is_never_negative() {
     let (code, _, err) = kei(&["run", src.to_str().unwrap(), "--no-verify"]);
     assert_eq!(code, 101, "{err}");
     assert!(err.contains("waiting time is not negative"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_select_binding_with_a_refined_type_is_checked() {
+    let dir = std::env::temp_dir().join(format!("kei-select-ty-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("main.kei");
+    std::fs::write(
+        &src,
+        "type Yes = Bool where self\n\nfn pusher(tx: Send<Int>) -> Int {\n    select {\n        let ok: Yes = tx.send(7) => { return 1 }\n    }\n}\n\n\
+         fn main(io: Io) {\n    scope s {\n        let a: Chan<Int> = s.channel(1)\n        let p = s.spawn(pusher, a)\n        println(io, p.await)\n    }\n}\n",
+    )
+    .unwrap();
+    let (code, out, err) = kei(&["verify", src.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!((out + &err).contains("`ok` satisfies its type"));
+    // nothing receives from `a` after the body ends, so the send can fail
+    let (code, _, err) = kei(&["run", src.to_str().unwrap(), "--no-verify"]);
+    assert!(code == 0 || (code == 101 && err.contains("`ok` satisfies its type")), "{code} {err}");
     let _ = std::fs::remove_dir_all(&dir);
 }

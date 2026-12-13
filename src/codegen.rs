@@ -2652,7 +2652,14 @@ impl<'a> Cg<'a> {
             }
         }
         for (i, (h, body)) in arms.iter().enumerate() {
-            self.line(ind + 1, &format!("{}if ({ks}_i == {i}) {{", if i == 0 { "" } else { "else " }));
+            // without a time limit the last arm is the only one left
+            let head = match (i, after.is_none() && i + 1 == arms.len()) {
+                (0, true) => "if (1) {".to_string(),
+                (_, true) => "else {".to_string(),
+                (0, false) => format!("if ({ks}_i == 0) {{"),
+                _ => format!("else if ({ks}_i == {i}) {{"),
+            };
+            self.line(ind + 1, &head);
             let mut sc = HashMap::new();
             let mut frame = Vec::new();
             if let StmtKind::Let { name, ty, init, .. } = &h.kind {
@@ -2666,10 +2673,11 @@ impl<'a> Cg<'a> {
                     }
                     _ => {
                         debug_assert!(*send);
-                        (TypeRef::Bool, format!("{ks}[{i}].ok"))
+                        (ty.clone().unwrap_or(TypeRef::Bool), format!("{ks}[{i}].ok"))
                     }
                 };
                 self.line(ind + 2, &format!("{} v_{name} = {v};", self.cty(&t)));
+                self.type_checks(ind + 2, &t, &format!("v_{name}"), &format!("`{name}` satisfies its type"), h.span.line);
                 if self.has_rc(&t) {
                     frame.push(Owned::Value(format!("v_{name}"), t.clone()));
                 }
