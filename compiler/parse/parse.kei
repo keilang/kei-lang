@@ -1584,6 +1584,10 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
         let k = match_stmt(toks, &p)
         return k
     }
+    if ident_at(toks, p.pos) == "select" && sym_ahead(toks, p.pos, 1, "{") {
+        let k = select_stmt(toks, &p)
+        return k
+    }
     if ident_at(toks, p.pos) == "scope" && ident_at(toks, ahead(toks, p.pos, 1)) != "" && sym_ahead(toks, p.pos, 2, "{") {
         // `scope s { ... }`: tasks spawned with `s.spawn` run in parallel
         // and are all finished when the block ends (roadmap C1)
@@ -1807,6 +1811,84 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
     }
     bump(toks, &p)
     let k = add(&p, mk("smatch", "", t.line, t.col, kids))
+    return k
+}
+
+// `select { let v = rx.recv() => { ... } ok = ... }`: waits until one of
+// the arms can go on and runs it (roadmap C2). An arm is a `send` or
+// `recv`, optionally bound with `let`, or `after_millis(clock, ms)`.
+fn select_stmt(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 4 + 1
+{
+    let n0 = len(p.nodes)
+    let t = toks[p.pos]
+    bump(toks, &p)
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    var kids = none()
+    let start = p.pos
+    while !is_sym(toks, p.pos, "}")
+        invariant n0 <= len(p.nodes) && refs(p, kids)
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        if is_eof(toks, p.pos) {
+            fail(toks, &p, "unexpected end of file, expected `}`")
+            return -1
+        }
+        let ht = toks[p.pos]
+        var head = -1
+        if ident_at(toks, p.pos) == "after_millis" && sym_ahead(toks, p.pos, 1, "(") {
+            bump(toks, &p)
+            bump(toks, &p)
+            let clk = expr(toks, &p)
+            if p.failed {
+                return -1
+            }
+            expect(toks, &p, ",", "`,`")
+            if p.failed {
+                return -1
+            }
+            let ms = expr(toks, &p)
+            if p.failed {
+                return -1
+            }
+            expect(toks, &p, ")", "`)`")
+            if p.failed {
+                return -1
+            }
+            head = add(&p, mk("after", "", ht.line, ht.col, [clk, ms]))
+        } else {
+            head = stmt(toks, &p)
+            if p.failed {
+                return -1
+            }
+            if len(p.pre) > 0 {
+                fail(toks, &p, "an arm of `select` sends or receives")
+                return -1
+            }
+        }
+        expect(toks, &p, "=>", "`=>`")
+        if p.failed {
+            return -1
+        }
+        let body = block(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let arm = add(&p, mk("sarm", "", ht.line, ht.col, [head, body]))
+        kids = push(kids, arm)
+        let _ = eat(toks, &p, ",")
+    }
+    bump(toks, &p)
+    let k = add(&p, mk("select", "", t.line, t.col, kids))
     return k
 }
 
@@ -2705,6 +2787,25 @@ fn show_stmt(p: P, k: Int, ind: Int, fuel: Int) -> Str
     }
     if n.kind == "scope" {
         return sp + "(scope " + n.text + " " + a + "\n" + show_block(p, x, ind + 1, f) + sp + ")\n"
+    }
+    if n.kind == "select" {
+        var o = sp + "(select " + a + "\n"
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i
+            decreases len(n.kids) - i
+        {
+            let arm = node(p, n.kids[i])
+            let hd = node(p, kid(arm, 0))
+            if hd.kind == "after" {
+                o = o + sp + "  (after " + show_expr(p, kid(hd, 0), f) + " " + show_expr(p, kid(hd, 1), f) + "\n"
+            } else {
+                o = o + sp + "  (sarm\n" + show_stmt(p, kid(arm, 0), ind + 2, f)
+            }
+            o = o + show_block(p, kid(arm, 1), ind + 2, f) + sp + "  )\n"
+            i = i + 1
+        }
+        return o + sp + ")\n"
     }
     if n.kind == "while" {
         let inv = node(p, kid(n, 1))

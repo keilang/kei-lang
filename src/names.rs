@@ -152,6 +152,14 @@ pub fn map_stmts(ss: &[Stmt], f: &dyn Fn(Kind, &str) -> String) -> Vec<Stmt> {
                 StmtKind::Expr(e) => StmtKind::Expr(map_expr(e, f)),
                 StmtKind::Scope { name, body } => StmtKind::Scope { name: f(Kind::Var, name), body: map_stmts(body, f) },
                 StmtKind::Cancel(sc) => StmtKind::Cancel(f(Kind::Var, sc)),
+                StmtKind::Select { arms, after } => StmtKind::Select {
+                    arms: arms.iter().map(|(h, b)| (map_stmts(std::slice::from_ref(h), f).remove(0), map_stmts(b, f))).collect(),
+                    after: after.as_ref().map(|a| After {
+                        clock: map_expr(&a.clock, f),
+                        ms: map_expr(&a.ms, f),
+                        body: map_stmts(&a.body, f),
+                    }),
+                },
             };
             Stmt { kind, span: s.span }
         })
@@ -324,6 +332,17 @@ fn rename_stmts(ss: &mut [Stmt], f: &mut dyn FnMut(Kind, &mut String)) {
                 rename_stmts(body, f);
             }
             StmtKind::Cancel(sc) => f(Kind::Var, sc),
+            StmtKind::Select { arms, after } => {
+                for (h, b) in arms {
+                    rename_stmts(std::slice::from_mut(h), f);
+                    rename_stmts(b, f);
+                }
+                if let Some(a) = after {
+                    rename_expr(&mut a.clock, f);
+                    rename_expr(&mut a.ms, f);
+                    rename_stmts(&mut a.body, f);
+                }
+            }
         }
     }
 }

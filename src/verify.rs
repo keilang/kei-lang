@@ -2350,6 +2350,27 @@ impl<'a> Gen<'a> {
             // (ADR 0031): the block is verified as sequential code.
             StmtKind::Scope { body, .. } => self.exec(f, body, vec![st]),
             StmtKind::Cancel(_) => vec![st],
+            // Any arm may be the one that runs. Values sent by an arm come
+            // from pure code (only tasks send), so evaluating them in the arm
+            // is the same as evaluating them all before waiting.
+            StmtKind::Select { arms, after } => {
+                if let Some(a) = after {
+                    let env = st.env.clone();
+                    let (ms, _) = self.eval(&a.ms, &env, &mut st.assume, false);
+                    self.vc("waiting time is not negative", a.ms.span, &st.assume, format!("(>= {ms} 0)"));
+                    self.apply_pending(&mut st);
+                }
+                let mut out = Vec::new();
+                for (h, body) in arms {
+                    let mut seq = vec![h.clone()];
+                    seq.extend(body.iter().cloned());
+                    out.extend(self.exec(f, &seq, vec![st.clone()]));
+                }
+                if let Some(a) = after {
+                    out.extend(self.exec(f, &a.body, vec![st]));
+                }
+                out
+            }
         }
     }
 }
@@ -2375,6 +2396,15 @@ fn assigned_vars(stmts: &[Stmt], out: &mut Vec<String>) {
             StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => assigned_vars(body, out),
             StmtKind::Let { init: e, .. } | StmtKind::Expr(e) => inout_args(e, out),
             StmtKind::Match { arms, .. } => arms.iter().for_each(|(_, b)| assigned_vars(b, out)),
+            StmtKind::Select { arms, after } => {
+                for (h, b) in arms {
+                    assigned_vars(std::slice::from_ref(h), out);
+                    assigned_vars(b, out);
+                }
+                if let Some(a) = after {
+                    assigned_vars(&a.body, out);
+                }
+            }
             _ => {}
         }
     }
@@ -2810,6 +2840,10 @@ fn fn_weight(f: &FnDecl) -> usize {
                 StmtKind::If { then_b, else_b, .. } => w += 2 * (stmts_w(then_b) + stmts_w(else_b) + 1),
                 StmtKind::While { body, .. } => w += 2 * stmts_w(body) + 2,
                 StmtKind::Match { arms, .. } => w += 2 * arms.iter().map(|(_, b)| stmts_w(b) + 1).sum::<usize>(),
+                StmtKind::Select { arms, after } => {
+                    w += 2 * arms.iter().map(|(_, b)| stmts_w(b) + 2).sum::<usize>();
+                    w += after.as_ref().map_or(0, |a| 2 * stmts_w(&a.body) + 2);
+                }
                 _ => {}
             }
         }

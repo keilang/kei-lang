@@ -2064,6 +2064,20 @@ fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
     if s.kind == "scope" {
         return returns(p, kid(s, 0), fuel - 1)
     }
+    if s.kind == "select" {
+        var j = 0
+        while j < len(s.kids)
+            invariant 0 <= j
+            decreases len(s.kids) - j
+        {
+            let sa = parse.node(p, s.kids[j])
+            if !returns(p, kid(sa, 1), fuel - 1) {
+                return false
+            }
+            j = j + 1
+        }
+        return len(s.kids) > 0
+    }
     if s.kind == "smatch" {
         if len(s.kids) < 2 {
             return false
@@ -2135,6 +2149,8 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
         scope_of_expr(&c, kid(s, 0), "cancel")
     } else if s.kind == "smatch" {
         stmt_match(&c, k, s, ret, h)
+    } else if s.kind == "select" {
+        stmt_select(&c, k, s, ret, h)
     } else if s.kind == "return" {
         stmt_return(&c, k, s, ret, h)
     } else if s.kind == "assert" {
@@ -2743,6 +2759,80 @@ fn stmt_match(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         pop_frame(&c)
         i = i + 1
     }
+}
+
+// `select { ... }` (roadmap C2): each arm sends or receives on a channel,
+// optionally binding the result with `let`, or is `after_millis(clock, ms)`.
+fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    var has_op = false
+    var has_after = false
+    var i = 0
+    while i < len(s.kids)
+        invariant 0 <= i
+        decreases len(s.kids) - i
+    {
+        let arm = nd(c, s.kids[i])
+        let hk = kid(arm, 0)
+        let hd = nd(c, hk)
+        push_frame(&c)
+        if hd.kind == "after" {
+            if has_after {
+                err(&c, "K0229", hk, "a `select` has at most one `after_millis` arm")
+            }
+            has_after = true
+            select_clock(&c, kid(hd, 0))
+            expect_ty(&c, kid(hd, 1), "Int", 0, h)
+        } else {
+            var op = kid(hd, 0)
+            if hd.kind == "let" || hd.kind == "var" {
+                op = kid(hd, 1)
+            }
+            let ok_head = hd.kind == "let" || hd.kind == "var" || hd.kind == "expr"
+            let opk = nd(c, op).kind
+            if !ok_head || (opk != "send" && opk != "recv") {
+                errh(&c, "K0229", hk, "each arm of `select` sends, receives, or waits",
+                    "write `let v = rx.recv() => { ... }`, `tx.send(x) => { ... }` or `after_millis(clock, ms) => { ... }`")
+            } else {
+                has_op = true
+                let t = expr(&c, op, 0, h)
+                if hd.kind == "var" {
+                    errh(&c, "K0229", hk, "an arm of `select` binds with `let`, not `var`", "write `let " + hd.text + " = ...`")
+                }
+                if hd.kind != "expr" && t != "" {
+                    var ty = t
+                    if kid(hd, 0) >= 0 {
+                        ty = tstr(cur_p(c), kid(hd, 0))
+                        if !compatible(c, ty, t) {
+                            mismatch(&c, op, ty, t)
+                        }
+                    }
+                    declare(&c, hd.text, ty, false, hk)
+                }
+            }
+        }
+        block(&c, kid(arm, 1), ret, h - 1)
+        pop_frame(&c)
+        i = i + 1
+    }
+    if !has_op {
+        errh(&c, "K0229", k, "a `select` needs an arm that sends or receives",
+            "to wait for a while, call `time.sleep_millis`")
+    }
+}
+
+// The clock of `after_millis(clock, ms)`: a `Clock` or `Io` parameter.
+fn select_clock(inout c: Ck, k: Int) {
+    let n = nd(c, k)
+    if n.kind == "var" {
+        let v = lookup(c, n.text)
+        if v.found && (v.ty == "Clock" || v.ty == "Io") {
+            return
+        }
+    }
+    errh(&c, "K0209", k, "`after_millis` takes a `Clock` capability", "pass the function's `Clock` (or `Io`) parameter")
 }
 
 fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)

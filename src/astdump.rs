@@ -162,6 +162,22 @@ fn stmt(s: &Stmt, ind: usize, o: &mut String) {
             o.push_str(&format!("{pad})\n"));
             return;
         }
+        StmtKind::Select { arms, after } => {
+            o.push_str(&format!("{pad}(select {a}\n"));
+            for (h, body) in arms {
+                o.push_str(&format!("{pad}  (sarm\n"));
+                stmt(h, ind + 2, o);
+                block(body, ind + 2, o);
+                o.push_str(&format!("{pad}  )\n"));
+            }
+            if let Some(af) = after {
+                o.push_str(&format!("{pad}  (after {} {}\n", expr(&af.clock), expr(&af.ms)));
+                block(&af.body, ind + 2, o);
+                o.push_str(&format!("{pad}  )\n"));
+            }
+            o.push_str(&format!("{pad})\n"));
+            return;
+        }
         StmtKind::Match { scrut, arms } => {
             o.push_str(&format!("{pad}(match {} {a}\n", expr(scrut)));
             for (p, body) in arms {

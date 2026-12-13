@@ -1359,6 +1359,12 @@ fn spawned_in<'a>(stmts: &'a [Stmt], out: &mut Vec<&'a str>) {
             }
             StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => spawned_in(body, out),
             StmtKind::Match { arms, .. } => arms.iter().for_each(|(_, b)| spawned_in(b, out)),
+            StmtKind::Select { arms, after } => {
+                arms.iter().for_each(|(_, b)| spawned_in(b, out));
+                if let Some(a) = after {
+                    spawned_in(&a.body, out);
+                }
+            }
             _ => {}
         }
     }
@@ -1371,6 +1377,7 @@ fn chans_in(stmts: &[Stmt]) -> bool {
         StmtKind::If { then_b, else_b, .. } => chans_in(then_b) || chans_in(else_b),
         StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => chans_in(body),
         StmtKind::Match { arms, .. } => arms.iter().any(|(_, b)| chans_in(b)),
+        StmtKind::Select { .. } => true,
         _ => false,
     })
 }
@@ -2580,7 +2587,120 @@ impl<'a> Cg<'a> {
                 self.line(ind, "}");
             }
             StmtKind::Cancel(scope) => self.line(ind, &format!("kei_scope_cancel(&k_sc_{scope});")),
+            StmtKind::Select { arms, after } => self.select(f, arms, after.as_ref(), ind, line),
         }
+    }
+
+    /// `select`: the values to send are made first (in order), then
+    /// `kei_select` waits until an arm can go on and says which; values
+    /// that were not sent are released before the arm runs.
+    fn select(&mut self, f: &FnDecl, arms: &[(Stmt, Vec<Stmt>)], after: Option<&After>, ind: usize, line: u32) {
+        let ks = self.fresh("k_sel");
+        self.line(ind, "{");
+        let mut slots = Vec::new(); // (channel, send?, C variable, element type)
+        for (h, _) in arms {
+            let op = match &h.kind {
+                StmtKind::Let { init, .. } | StmtKind::Expr(init) => init,
+                _ => continue,
+            };
+            let (c, value) = match &op.kind {
+                ExprKind::Send(c, v) => (c, Some(v)),
+                ExprKind::Recv(c, _) => (c, None),
+                _ => continue,
+            };
+            let declared = match self.lookup(c) {
+                TypeRef::Chan(_, e) => *e,
+                _ => TypeRef::Int,
+            };
+            let elem = self.base(&declared);
+            let ct = self.cty(&elem);
+            let sv = self.fresh("k_sv");
+            match value {
+                Some(v) => {
+                    let (x, _) = self.owned(v, false);
+                    let x = self.unshare(x, &elem);
+                    let x = match (self.mode == Mode::Checked).then(|| self.refinement_check(&declared)).flatten() {
+                        Some(fc) => format!("{}({x}, {})", self.chan_check_fn(&fc, &elem), v.span.line),
+                        None => x,
+                    };
+                    self.emit(ind + 1, &format!("{ct} {sv} = {x};"));
+                }
+                None => self.line(ind + 1, &format!("{ct} {sv};")),
+            }
+            slots.push((c.clone(), value.is_some(), sv, elem));
+        }
+        let ms = match after {
+            Some(a) => {
+                let (m, _) = self.borrow(&a.ms, false);
+                let k = self.fresh("k_ms");
+                self.emit(ind + 1, &format!("int64_t {k} = {m};"));
+                if self.mode == Mode::Checked {
+                    self.check(ind + 1, &format!("{k} >= 0"), "waiting time is not negative", line);
+                }
+                k
+            }
+            None => "-1".into(),
+        };
+        let init: Vec<String> = slots.iter().map(|(c, send, sv, _)| format!("{{ v_{c}, {}, &{sv}, 0 }}", *send as u8)).collect();
+        self.line(ind + 1, &format!("kei_sel_arm {ks}[] = {{ {} }};", init.join(", ")));
+        self.line(ind + 1, &format!("int {ks}_i = kei_select({ks}, {}, {ms});", slots.len()));
+        for (i, (_, send, sv, elem)) in slots.iter().enumerate() {
+            if *send {
+                if let Some(r) = self.release(sv, elem) {
+                    self.line(ind + 1, &format!("if ({ks}_i != {i} || !{ks}[{i}].ok) {{ {r} }}"));
+                }
+            }
+        }
+        for (i, (h, body)) in arms.iter().enumerate() {
+            self.line(ind + 1, &format!("{}if ({ks}_i == {i}) {{", if i == 0 { "" } else { "else " }));
+            let mut sc = HashMap::new();
+            let mut frame = Vec::new();
+            if let StmtKind::Let { name, ty, init, .. } = &h.kind {
+                let (_, send, sv, _) = &slots[i];
+                let (t, v) = match &init.kind {
+                    ExprKind::Recv(_, o) => {
+                        let some = self.enums.get(o.as_str()).map(|en| en.variants[0].name.clone()).unwrap_or_default();
+                        let t = ty.clone().unwrap_or(TypeRef::Named(o.clone()));
+                        let ct = self.cty(&t);
+                        (t, format!("{ks}[{i}].ok ? ({ct}){{ .tag = 0, .{some}__0 = {sv} }} : ({ct}){{ .tag = 1 }}"))
+                    }
+                    _ => {
+                        debug_assert!(*send);
+                        (TypeRef::Bool, format!("{ks}[{i}].ok"))
+                    }
+                };
+                self.line(ind + 2, &format!("{} v_{name} = {v};", self.cty(&t)));
+                if self.has_rc(&t) {
+                    frame.push(Owned::Value(format!("v_{name}"), t.clone()));
+                }
+                sc.insert(name.clone(), t);
+            } else if !slots[i].1 {
+                // a value received by an arm that does not bind it
+                let (_, _, sv, elem) = &slots[i];
+                if let Some(r) = self.release(sv, elem) {
+                    self.line(ind + 2, &format!("if ({ks}[{i}].ok) {{ {r} }}"));
+                }
+            }
+            self.vars.push(sc);
+            self.owned_frames.push(frame);
+            self.stmts(f, body, ind + 2);
+            let frame = self.owned_frames.pop().unwrap();
+            if !matches!(body.last(), Some(Stmt { kind: StmtKind::Return(_), .. })) {
+                self.drop_list(ind + 2, &frame);
+            }
+            self.vars.pop();
+            self.line(ind + 1, "}");
+        }
+        if let Some(a) = after {
+            self.line(ind + 1, "else {");
+            self.vars.push(HashMap::new());
+            self.owned_frames.push(Vec::new());
+            self.stmts(f, &a.body, ind + 2);
+            self.owned_frames.pop();
+            self.vars.pop();
+            self.line(ind + 1, "}");
+        }
+        self.line(ind, "}");
     }
 
     fn params_c(&self, f: &FnDecl) -> String {
@@ -2939,6 +3059,16 @@ impl<'a> Cg<'a> {
                     }
                     StmtKind::Return(Some(e)) => walk_expr(e, fns, seen, stack),
                     StmtKind::Scope { body, .. } => walk_stmts(body, checked, fns, seen, stack),
+                    StmtKind::Select { arms, after } => {
+                        for (h, body) in arms {
+                            walk_stmts(std::slice::from_ref(h), checked, fns, seen, stack);
+                            walk_stmts(body, checked, fns, seen, stack);
+                        }
+                        if let Some(a) = after {
+                            walk_expr(&a.ms, fns, seen, stack);
+                            walk_stmts(&a.body, checked, fns, seen, stack);
+                        }
+                    }
                     StmtKind::Return(None) | StmtKind::Cancel(_) => {}
                     StmtKind::Assert(e) => {
                         if checked {
@@ -3787,6 +3917,9 @@ fn stmt_names(s: &Stmt, name: &str) -> bool {
         StmtKind::Match { scrut, arms } => e(scrut) || arms.iter().any(|(_, x)| b(x)),
         StmtKind::Return(Some(x)) | StmtKind::Expr(x) | StmtKind::Assert(x) => e(x),
         StmtKind::Scope { body, .. } => b(body),
+        StmtKind::Select { arms, after } => {
+            arms.iter().any(|(h, x)| stmt_names(h, name) || b(x)) || after.as_ref().is_some_and(|a| e(&a.clock) || e(&a.ms) || b(&a.body))
+        }
         StmtKind::Return(None) | StmtKind::Cancel(_) => false,
     }
 }
@@ -3841,6 +3974,14 @@ fn collect_assign_index_targets(stmts: &[Stmt], out: &mut Vec<(String, u32)>) {
                 }
             }
             StmtKind::While { body, .. } => collect_assign_index_targets(body, out),
+            StmtKind::Select { arms, after } => {
+                for (_, body) in arms {
+                    collect_assign_index_targets(body, out);
+                }
+                if let Some(a) = after {
+                    collect_assign_index_targets(&a.body, out);
+                }
+            }
             _ => {}
         }
     }
@@ -3897,6 +4038,10 @@ fn stmts_unique_safe(stmts: &[Stmt], name: &str) -> bool {
             StmtKind::Return(v) => v.as_ref().is_none_or(|x| expr_unique_safe(x, name)),
             StmtKind::Assert(e) | StmtKind::Expr(e) => expr_unique_safe(e, name),
             StmtKind::Scope { name: n, body } => n != name && stmts_unique_safe(body, name),
+            StmtKind::Select { arms, after } => {
+                arms.iter().all(|(h, body)| stmts_unique_safe(std::slice::from_ref(h), name) && stmts_unique_safe(body, name))
+                    && after.as_ref().is_none_or(|a| expr_unique_safe(&a.ms, name) && stmts_unique_safe(&a.body, name))
+            }
             StmtKind::Cancel(_) => true,
         };
         if !ok {

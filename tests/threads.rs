@@ -98,7 +98,12 @@ fn emitted_task_programs_have_no_races() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let dir = std::env::temp_dir().join(format!("kei-threads-emit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, path) in [("ok", "tests/scope/ok.kei"), ("inject", "tests/scope/inject.kei"), ("chan", "tests/chan/ok.kei")] {
+    for (name, path) in [
+        ("ok", "tests/scope/ok.kei"),
+        ("inject", "tests/scope/inject.kei"),
+        ("chan", "tests/chan/ok.kei"),
+        ("select", "tests/chan/select.kei"),
+    ] {
         let exe = dir.join(name);
         let out = Command::new(env!("CARGO_BIN_EXE_kei"))
             .args(["build", path, "--emit-c", "-o"])
