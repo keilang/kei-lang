@@ -1,7 +1,7 @@
 //! `kei mcp`: a Model Context Protocol server over stdio.
 //!
 //! AI agents call the compiler through tools (`kei_check`, `kei_fix`, `kei_verify`,
-//! `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_review`, `kei_explain`) and read the language
+//! `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_review`, `kei_explain`) and read the language
 //! documents as resources. Each tool runs this same executable as a child
 //! process with `--json`, so a tool gives exactly the answer the command line
 //! gives, and a crash in one call cannot take the server down.
@@ -164,6 +164,15 @@ fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": true}
         }),
         json!({
+            "name": "kei_check_protocol",
+            "description": "Explore the states of every `protocol` breadth first from its initial state: an invariant that fails or an action whose contract fails comes back as K0232 with the shortest trace of actions; an action never taken is K0233 (nothing about it was checked); a guard that no invariant needs is the warning K0234 (from a mutant that ignores the guard). Returns {ok, protocols, diagnostics}.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": path_schema(),
+                "depth": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "Longest trace explored, in actions (default 10)."}
+            }},
+            "annotations": {"readOnlyHint": true}
+        }),
+        json!({
             "name": "kei_cert",
             "description": "Verification certificate: the assurance level of every function (proved+tested, proved, tested, failed, unverified) and the trusted base (externs).",
             "inputSchema": {"type": "object", "properties": {"path": path_schema()}},
@@ -253,6 +262,13 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
             }
             if let Some(s) = args["seed"].as_u64() {
                 v.extend(["--seed".into(), s.to_string()]);
+            }
+            v
+        }
+        "kei_check_protocol" => {
+            let mut v = vec!["check-protocol".into(), path()?, "--json".into(), "--strict".into()];
+            if let Some(d) = args["depth"].as_u64() {
+                v.extend(["--depth".into(), d.clamp(1, 1000).to_string()]);
             }
             v
         }

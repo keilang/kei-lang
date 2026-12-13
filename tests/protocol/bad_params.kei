@@ -1,0 +1,24 @@
+// K0231: action parameters must be ranges, Bools or enums without fields
+enum Msg { Text(Str), Ping }
+
+protocol Chat {
+    var sent: Int = 0
+
+    action send_int(n: Int)
+    {
+        sent = 0
+    }
+
+    action send(m: Msg)
+    {
+        sent = 0
+    }
+
+    invariant small: sent == 0
+}
+
+protocol Idle {
+    var x: Int = 0
+
+    invariant zero: x == 0
+}

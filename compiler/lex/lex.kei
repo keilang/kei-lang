@@ -260,7 +260,7 @@ pub fn is_digit(c: Int) -> Bool {
 pub fn is_keyword(w: Str) -> Bool {
     let kws = ["fn", "let", "var", "if", "else", "while", "return", "requires", "ensures", "invariant", "decreases", "assert",
         "true", "false", "forall", "exists", "in", "type", "where", "property", "struct", "enum", "match", "spec", "is",
-        "pub", "import", "extern", "inout", "opaque", "reveal", "lemma", "example"]
+        "pub", "import", "extern", "inout", "opaque", "reveal", "lemma", "example", "protocol", "action"]
     var k = 0
     while k < len(kws)
         invariant 0 <= k && k <= len(kws)

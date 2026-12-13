@@ -1,0 +1,71 @@
+// Two-phase commit, after Lamport's TLA+ specification TwoPhase: a
+// transaction manager (TM) and three resource managers (RMs) agree to
+// commit or to abort.
+enum Rm { Working, Prepared, Committed, Aborted }
+
+protocol TwoPhase {
+    var rm: [Rm] = [Working, Working, Working]
+    // the TM has decided (committed or aborted)
+    var tm_done: Bool = false
+    // the RMs the TM knows to be prepared
+    var tm_prepared: [Bool] = [false, false, false]
+    // the messages sent: Prepared(r), Commit, Abort
+    var prepared_msg: [Bool] = [false, false, false]
+    var commit_msg: Bool = false
+    var abort_msg: Bool = false
+
+    action tm_rcv_prepared(r in 0..3)
+        requires !tm_done && prepared_msg[r]
+    {
+        tm_prepared[r] = true
+    }
+
+    action tm_commit()
+        requires !tm_done && tm_prepared[0]
+    {
+        tm_done = true
+        commit_msg = true
+    }
+
+    action tm_abort()
+        requires !tm_done
+    {
+        tm_done = true
+        abort_msg = true
+    }
+
+    action rm_prepare(r in 0..3)
+        requires rm[r] is Working
+    {
+        rm[r] = Prepared
+        prepared_msg[r] = true
+    }
+
+    action rm_choose_to_abort(r in 0..3)
+        requires rm[r] is Working
+    {
+        rm[r] = Aborted
+    }
+
+    action rm_rcv_commit(r in 0..3)
+        requires commit_msg
+    {
+        rm[r] = Committed
+    }
+
+    action rm_rcv_abort(r in 0..3)
+        requires abort_msg
+    {
+        rm[r] = Aborted
+    }
+
+    // three RMs
+    invariant sizes: len(rm) == 3 && len(tm_prepared) == 3 && len(prepared_msg) == 3
+    // no RM has committed while another has aborted
+    invariant consistent: forall i in 0..3: forall j in 0..3: !(rm[i] is Committed && rm[j] is Aborted)
+    // the TM counts an RM as prepared only after it said so
+    invariant prepared_first: forall i in 0..3: tm_prepared[i] ==> prepared_msg[i] && !(rm[i] is Working)
+}
+
+fn main() {
+}

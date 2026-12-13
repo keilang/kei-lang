@@ -74,6 +74,33 @@ pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
                 opaque: d.opaque,
             })
             .collect(),
+        protocols: p
+            .protocols
+            .iter()
+            .map(|pr| Protocol {
+                name: pr.name.clone(),
+                state: f(Kind::Type, &pr.state),
+                init: f(Kind::Fn, &pr.init),
+                actions: pr
+                    .actions
+                    .iter()
+                    .map(|a| ProtoAction {
+                        label: a.label.clone(),
+                        func: f(Kind::Fn, &a.func),
+                        params: a
+                            .params
+                            .iter()
+                            .map(|q| ProtoParam {
+                                name: q.name.clone(),
+                                range: q.range.as_ref().map(|(lo, hi)| (f(Kind::Fn, lo), f(Kind::Fn, hi))),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+                invariants: pr.invariants.iter().map(|i| ProtoInvariant { label: i.label.clone(), func: f(Kind::Fn, &i.func) }).collect(),
+                span: pr.span,
+            })
+            .collect(),
     }
 }
 

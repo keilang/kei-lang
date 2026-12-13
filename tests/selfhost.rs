@@ -16,6 +16,8 @@ const POST_STAGE0: &[&str] = &[
     "tests/modular",
     "tests/example",
     "examples/bank.kei",
+    "tests/protocol",
+    "examples/twophase.kei",
     "docs/spec/patterns",
     "tests/generics",
     "tests/closures",

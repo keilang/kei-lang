@@ -40,3 +40,10 @@ requires n>=0&&len(xs)>0
 
 
 }
+
+protocol Door {
+var open: Bool = false
+action push()   requires !open
+{ open = true }
+      invariant shut_or_open : open || !open
+}

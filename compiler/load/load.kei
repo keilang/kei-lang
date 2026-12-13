@@ -896,7 +896,7 @@ pub fn dump_core(input: Str, units: [Unit]) -> Str {
         o = o + "(file " + to_str(u + 1) + " " + parse.quote(units[u].file) + ")\n"
         u = u + 1
     }
-    let kinds = ["type", "struct", "enum", "fn"]
+    let kinds = ["type", "struct", "enum", "fn", "protocol"]
     var k = 0
     while k < len(kinds)
         invariant 0 <= k && k <= len(kinds)

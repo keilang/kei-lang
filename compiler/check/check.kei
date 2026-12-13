@@ -4610,6 +4610,98 @@ pub struct Checked {
     ann_t: [Str],
 }
 
+// Protocols (roadmap V7, ADR 0039): the front end has already checked the
+// declarations they became; what is left is what the explorer needs. Each
+// protocol has an action, and every action parameter that is not `x in
+// lo..hi` is a Bool or an enum without fields, so its values can be tried
+// one by one.
+fn check_protocols(inout c: Ck) {
+    let g = c.prog
+    var u = 0
+    while u < len(g.units)
+        invariant 0 <= u && u <= len(g.units)
+        decreases len(g.units) - u
+    {
+        let p = g.units[u].p
+        c.cur = u
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "protocol" {
+                check_protocol(&c, p, p.decls[i], n)
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+}
+
+fn check_protocol(inout c: Ck, p: parse.P, k: Int, n: parse.Node) {
+    var actions = 0
+    var i = 2
+    while i < len(n.kids)
+        invariant 2 <= i && 0 <= actions && actions <= i
+        decreases len(n.kids) - i
+    {
+        let a = parse.node(p, n.kids[i])
+        if a.kind == "paction" {
+            actions = actions + 1
+            check_action_params(&c, p, a)
+        }
+        i = i + 1
+    }
+    if actions == 0 {
+        errh(&c, "K0231", k, "protocol " + q(n.text) + " has no action", "add `action name(...) { ... }`: the explorer needs at least one transition")
+    }
+}
+
+// A parameter without `in lo..hi` must have a type whose values the explorer can list.
+fn check_action_params(inout c: Ck, p: parse.P, a: parse.Node) {
+    let g = c.prog
+    var j = 1
+    while j < len(a.kids)
+        invariant 1 <= j
+        decreases len(a.kids) - j
+    {
+        let pp = parse.node(p, a.kids[j])
+        if kid(pp, 1) < 0 {
+            let param = parse.node(p, kid(pp, 0))
+            let t = base(g, tstr(p, kid(param, 0)))
+            if !finite_type(g, t) {
+                errh(&c, "K0231", a.kids[j], "parameter " + q(param.text) + " of action " + q(a.text) + " has type " + q(t) + ", whose values cannot be tried one by one",
+                    "write `" + pp.text + " in lo..hi` for an Int, or use a Bool or an enum whose variants have no fields")
+            }
+        }
+        j = j + 1
+    }
+}
+
+// Bool, or an enum whose variants have no fields.
+fn finite_type(g: Prog, t: Str) -> Bool {
+    if t == "Bool" {
+        return true
+    }
+    let e = find_enum(g, t)
+    if e < 0 {
+        return false
+    }
+    let vs = g.enums[e].variants
+    var i = 0
+    while i < len(vs)
+        invariant 0 <= i && i <= len(vs)
+        decreases len(vs) - i
+    {
+        if len(vs[i].fields) > 0 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }), vars: array(0, frame()),
@@ -4642,5 +4734,6 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         i = i + 1
     }
     check_array_args(&c)
+    check_protocols(&c)
     return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
 }

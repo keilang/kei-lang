@@ -464,6 +464,50 @@ example one_percent_of_500 {
 - 本体が `{ return 式 }` だけの関数は、その定義も契約の一部として扱います（仕様の中で展開されるのと同じ）。
 - `kei test` は各例を 1 回実行します。証明されていない例があると `kei build` は失敗します。例は呼び出せません。`kei cert` は関数ごとに、その関数を呼ぶ例の数（`examples`）を記録します（[ADR 0038](adr/0038-acceptance-examples.md)）。
 
+### protocol
+
+`protocol` は状態機械を記述します。`var` で宣言した変数（型と初期値を書く）が状態、`action` が遷移で、`invariant` は到達できるすべての状態で成り立つべき性質です。`kei check-protocol PATH`（`kei test` と `kei cert` も実行）は、初期状態から幅優先で状態を探索します。既定では 10 手までの列を調べます（`--depth N` で変更）。
+
+```kei
+enum Client { Idle, Waiting, Holding }
+
+protocol Lock {
+    var clients: [Client] = [Idle, Idle]
+    var held: Bool = false
+
+    action request(c in 0..2)
+        requires clients[c] is Idle
+    {
+        clients[c] = Waiting
+    }
+
+    action acquire(c in 0..2)
+        requires clients[c] is Waiting && !held
+    {
+        clients[c] = Holding
+        held = true
+    }
+
+    action release(c in 0..2)
+        requires clients[c] is Holding
+    {
+        clients[c] = Idle
+        held = false
+    }
+
+    invariant two: len(clients) == 2
+    invariant exclusive: !(clients[0] is Holding && clients[1] is Holding)
+    invariant held_by_one: held == (clients[0] is Holding || clients[1] is Holding)
+}
+```
+
+- 不変条件が偽になる状態に到達したとき、action の契約がそこで失敗したとき（添字の範囲外、オーバーフロー、呼び出し先の `requires` 違反）、初期状態を作れないときはエラー（`K0232`）です。初期状態からの最短の action の列を、各手で変わった状態変数とともに示します。
+- 探索した深さまでに一度も実行されなかった action はエラー（`K0233`）です。その action については何も確かめていないので、「違反なし」を空虚な成功として扱いません。
+- action を 1 つずつガード（`requires`）なしにした変異プロトコルも探索します。それでもすべての不変条件が成り立つときは警告（`K0234`）です。そのガードを必要とする不変条件がないこと、つまり不変条件が足りないか、ガードが不要かのどちらかを示します。状態の履歴に関する性質（「一度中止した参加者は準備しない」など）は状態の不変条件では書けないため、この警告が残ることがあります。
+- action の引数は `x in lo..hi`（`Int` の範囲。上下限には状態とそれより前の引数を使える）か、値を 1 つずつ試せる型（`Bool`、またはフィールドのない列挙型）です。それ以外の型や、action のないプロトコルは `K0231` です。不変条件は `invariant 名前: 式` と書き、仕様なので `forall`・`==>`・構造的な `==` を使えます。
+- プロトコルは通常の宣言になり、`kei verify` がほかのコードと同じように証明します。状態変数の構造体 `P`、初期状態を返す関数 `P@init`、action ごとの関数 `P@a`（状態変数を `inout` 引数に取る）、不変条件ごとの `spec fn P@i` です。action はガードとすべての不変条件を仮定して証明されるため、配列の長さを不変条件に書いておけば（`len(clients) == 2`）action の中で添字に使えます。
+- 探索は有界です。深さを使い切る前に全状態を調べ終えた場合は、そのことを報告します（`--json` の `complete`）。そうでなければ、不変条件はその深さまでの列についてだけ確かめられています（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)、例題は [examples/twophase.kei](../examples/twophase.kei)）。
+
 ### opaque spec fn と reveal
 
 `opaque spec fn` は、定義を検証器から隠す仕様関数です。呼び出しは名前だけの値として扱われ、性質を受け渡すだけの関数は中身を展開せずに速く証明できます。定義が必要な関数では、必要になる位置より前に `reveal 名前`（他パッケージなら `reveal pkg.名前`）と書きます。それ以後、その関数の中の適用のそれぞれに「適用 = 本体」が事実として加わります（量化子は使いません）。
@@ -586,7 +630,8 @@ while cond
 | `kei check [path]` | 構文・型検査。診断には該当するソース行と下線を示し、確実に直せる誤りには修正案（JSON の `fix`）を付ける |
 | `kei fix [path] [--dry-run]` | 診断の修正案を 1 つずつ適用し、そのたびに検査し直す。誤りが減らない修正は元に戻す。`--dry-run` は適用せずに一覧を出す（[ADR 0027](adr/0027-diagnostics-and-kei-fix.md)） |
 | `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント。反例は実行して確かめ、実際に契約違反が起きれば `reproduced`（失敗した入力と行・理由を表示）、起きなければ `not_reproduced`（証明に必要な事実が足りないだけの可能性が高い）と示す。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test` が最初に実行する。`--no-replay` で実行確認を省く（[ADR 0024](adr/0024-replay-counterexamples.md)） |
-| `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小。1 ケースが 2 秒を超えた関数はそこで打ち切り、`timeout` として警告（証明書では `tested` にならない） |
+| `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小。1 ケースが 2 秒を超えた関数はそこで打ち切り、`timeout` として警告（証明書では `tested` にならない）。`protocol` の状態探索も行う |
+| `kei check-protocol [path] [--depth N] [--max-states N]` | `protocol` の状態を幅優先で探索し、不変条件の違反と action の失敗（最短の反例列付き、`K0232`）、一度も実行されない action（`K0233`）、どの不変条件も必要としないガード（`K0234`、警告）を報告（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)） |
 | `kei build [path] [-o out] [--target T] [--cpu C]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否。既定では別のマシンでも動く CPU 水準（x86-64 は x86-64-v2、他はベースライン）向けに生成し、`--cpu`（または `KEI_CPU`）で変更できる（`native` でビルドしたマシン向けに最適化、[ADR 0012](adr/0012-portable-cpu-by-default.md)） |
 | `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
@@ -597,7 +642,7 @@ while cond
 | `kei review [PATH...] [--base REF] [--markdown \| --json]` | `REF`（既定 `origin/main`）とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更など）に分けて示す。未コミットの変更も対象（[ADR 0011](adr/0011-kei-review-what-humans-read.md)） |
 | `kei explain K0301` | エラーコードの説明 |
 | `kei spec [--skill] [--json]` | AI 向けの英語の言語仕様と証明パターン集（`docs/spec/`）を出力。`--skill` はエージェント用の skill を出力する（[ADR 0037](adr/0037-kei-spec-for-models.md)） |
-| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_cert` / `kei_build` / `kei_fmt` / `kei_fix` / `kei_review` / `kei_explain` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
+| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_check_protocol` / `kei_cert` / `kei_build` / `kei_fmt` / `kei_fix` / `kei_review` / `kei_explain` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
 
 `path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（`check` / `verify` / `test` / `cert`）。
 `--strict`（または環境変数 `KEI_STRICT=1`）を付けると、検証を弱める指定（`--no-verify`・`--allow-tested`・既定 10000 ms を超える `--timeout`）を拒否し（`K0601`）、`kei verify` では証明されていない `property` もエラーにします（`K0602`）。CI やエージェントに任せる作業では常に付けることを推奨します。
@@ -608,7 +653,7 @@ while cond
 | 範囲 | 種類 |
 |---|---|
 | `K01xx` | 字句・構文 |
-| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` ケイパビリティのない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰、`K0229` スコープとタスクの誤用、`K0230` 呼び出しか `assert` のない `example`） |
+| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` ケイパビリティのない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰、`K0229` スコープとタスクの誤用、`K0230` 呼び出しか `assert` のない `example`、`K0231` action のないプロトコルや値を 1 つずつ試せない action の引数、`K0232` プロトコルの不変条件の違反や action の失敗、`K0233` 一度も実行されない action、`K0234` どの不変条件も必要としないガード（警告）） |
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし、`K0304` 矛盾した `requires`、`K0305` 自明な `ensures`、`K0306` 生き残った変異体） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |

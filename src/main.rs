@@ -8,6 +8,7 @@ mod astdump;
 mod astparse;
 mod codegen;
 mod diag;
+mod explore;
 mod fixes;
 mod fmt;
 mod front;
@@ -19,6 +20,7 @@ mod modsys;
 mod names;
 mod parser;
 mod pretty;
+mod protocols;
 mod review;
 mod spec;
 mod specq;
@@ -52,6 +54,10 @@ build and check:
                                               ensures that ask nothing, body mutations that still verify
   kei test   [path] [--json] [-n N] [--seed S]
                                               property-based tests generated from contracts
+  kei check-protocol [path] [--depth N] [--max-states N] [--json]
+                                              explore the states of each `protocol` (default 10
+                                              actions deep): invariants, actions never taken, and
+                                              guards that no invariant needs
   kei build  [path] [-o OUT] [--target TRIPLE] [--cpu CPU] [--allow-tested] [--no-verify] [--emit-c]
                                               verify, then compile to a static native binary
                                               (portable by default: x86-64-v2 / baseline; --cpu native
@@ -117,6 +123,9 @@ struct Opts {
     save_regressions: bool,
     /// `kei fix --dry-run`: show the fixes without writing them
     dry_run: bool,
+    /// `kei check-protocol --depth N --max-states N` (roadmap V7)
+    depth: u64,
+    max_states: u64,
 }
 
 impl Default for Opts {
@@ -137,6 +146,8 @@ impl Default for Opts {
             no_replay: false,
             save_regressions: false,
             dry_run: false,
+            depth: protocols::DEFAULT_DEPTH,
+            max_states: protocols::DEFAULT_MAX_STATES,
             strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
         }
     }
@@ -344,6 +355,8 @@ fn main() {
             "--cpu" => o.cpu = Some(val()),
             "-n" => o.n = val().parse().unwrap_or(1000),
             "--seed" => o.seed = val().parse().unwrap_or(42),
+            "--depth" => o.depth = val().parse().unwrap_or(protocols::DEFAULT_DEPTH).clamp(1, 1000),
+            "--max-states" => o.max_states = val().parse().unwrap_or(protocols::DEFAULT_MAX_STATES).max(1),
             _ if a.starts_with('-') => {
                 eprintln!("unknown flag {a}\n\n{USAGE}");
                 exit(2);
@@ -406,6 +419,10 @@ fn main() {
         "run" => cmd_build(&path, &o, true),
         "cert" => cmd_cert(&path, &o),
         "fix" => cmd_fix(&path, &o),
+        "check-protocol" => match front(&path, &o) {
+            Ok(c) => protocols::cmd(&c.prog, &c.files, o.depth, o.max_states, o.json),
+            Err(code) => code,
+        },
         _ => {
             eprintln!("unknown command `{cmd}`\n\n{USAGE}");
             2
@@ -444,7 +461,7 @@ struct Ctx {
     files: Vec<String>,
 }
 
-fn emit(diags: &mut [Diag], files: &[String], json: bool, extra: serde_json::Value) {
+pub(crate) fn emit(diags: &mut [Diag], files: &[String], json: bool, extra: serde_json::Value) {
     let mut sources: HashMap<String, Option<String>> = HashMap::new();
     for d in diags.iter_mut() {
         d.file = files.get(d.file_id as usize).cloned().unwrap_or_default();
@@ -819,7 +836,7 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
     }
 }
 
-fn work_dir() -> PathBuf {
+pub(crate) fn work_dir() -> PathBuf {
     let d = std::env::temp_dir().join(format!("kei-{}", std::process::id()));
     std::fs::create_dir_all(&d).ok();
     d
@@ -969,7 +986,7 @@ fn write_temp_c(csrc: &str, stem: &str) -> PathBuf {
 }
 
 /// The program with every name turned into a C identifier.
-fn c_program(prog: &Program) -> Program {
+pub(crate) fn c_program(prog: &Program) -> Program {
     names::map_program(prog, &|_, n| names::c_ident(n))
 }
 
@@ -1408,11 +1425,35 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
             return 1;
         }
     };
+    // protocols are explored as part of testing (roadmap V7)
+    let protos = match protocols::run(&c.prog, o.depth, o.max_states, true) {
+        Ok(r) => r,
+        Err(e) => {
+            let mut d = [Diag::error("K0501", Default::default(), e)];
+            emit(&mut d, &c.files, o.json, json!({}));
+            return 1;
+        }
+    };
+    let mut pdiags = protocols::diags(&protos, o.depth);
+    for d in pdiags.iter_mut() {
+        d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
+    }
     // `gave_up` (too few inputs satisfied the precondition) is a warning, not a failure
-    let ok = res.iter().all(|v| v["status"] != "fail");
+    let ok = res.iter().all(|v| v["status"] != "fail") && !pdiags.iter().any(|d| d.severity == "error");
     if o.json {
-        println!("{}", serde_json::to_string_pretty(&json!({"path": path, "seed": o.seed, "results": res, "ok": ok})).unwrap());
+        let mut out = json!({"path": path, "seed": o.seed, "results": res, "ok": ok});
+        if !protos.is_empty() {
+            out["protocols"] = protocols::summary(&protos, o.depth);
+            out["diagnostics"] = json!(pdiags);
+        }
+        println!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
+        for r in &protos {
+            eprintln!("{}", protocols::line(r, o.depth));
+        }
+        for d in &pdiags {
+            eprintln!("{}", d.render());
+        }
         for v in &res {
             let kind = v["kind"].as_str().unwrap_or("");
             let name = v["fn"].as_str().unwrap_or("");
@@ -1453,7 +1494,15 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
                 }
             }
         }
-        eprintln!("{}", if ok { "all property-based tests passed" } else { "property-based tests failed" });
+        eprintln!(
+            "{}",
+            match (ok, protos.is_empty()) {
+                (true, true) => "all property-based tests passed",
+                (true, false) => "all property-based tests passed and every protocol holds",
+                (false, true) => "property-based tests failed",
+                (false, false) => "property-based tests or protocol checks failed",
+            }
+        );
     }
     if ok {
         0
@@ -1484,6 +1533,18 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             Vec::new()
         }
     };
+    // protocols (roadmap V7): explored to the default depth, guard mutants included
+    let protos = match protocols::run(&c.prog, o.depth, o.max_states, true) {
+        Ok(r) => r,
+        Err(e) => {
+            out.diags.push(Diag::error("K0501", Default::default(), format!("the protocol explorer could not be built:\n{e}")));
+            Vec::new()
+        }
+    };
+    for mut d in protocols::diags(&protos, o.depth) {
+        d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
+        out.diags.push(d);
+    }
     // `--spec-check`: each function's spec quality (roadmap V3); off by
     // default because mutation testing re-proves every body several times
     let spec: Option<Vec<specq::FnSpecReport>> = o.spec_check.then(|| {
@@ -1584,6 +1645,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "assumed": [],
         "escapes": escapes,
         "functions": entries,
+        "protocols": protocols::summary(&protos, o.depth),
         "definitions": definitions(&c.prog, &c.files),
         "ok": ok && !out.diags.iter().any(|d| d.severity == "error"),
         "diagnostics": out.diags,

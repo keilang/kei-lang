@@ -35,3 +35,10 @@ fn f(xs: [Int], n: Int) -> Option<Int>
     match Circle(1) { Circle(r) => {} Rect(w, h) => {} }
     return Some(xs[i])
 }
+
+protocol Door {
+    var open: Bool = false
+    action push() requires !open
+    { open = true }
+    invariant shut_or_open: open || !open
+}

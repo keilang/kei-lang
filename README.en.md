@@ -70,6 +70,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 🔒 **Proof by default** | Overflow, division by zero and bounds checks become proof obligations automatically, alongside refinement types, pre/postconditions, loop invariants and termination of loops and recursion |
 | 🧪 **Two pillars: proofs and tests** | Proofs check the meaning of the source; property-based tests check the compiled binary. Inputs are boundary values, SMT-solved values and random values, shrunk to a minimal counterexample |
 | 📜 **Certificates and review** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` / `unverified` per function as JSON. `kei review` splits a PR's changes into what a human must read and what the machine has guaranteed |
+| 🔁 **State machines checked** | Write a state machine as a `protocol` and `kei check-protocol` explores its reachable states, reporting a broken invariant with the shortest sequence of actions that leads to it. It also reports actions that are never taken and guards that no invariant needs. Each action is proved like any other function |
 | 🔍 **Checking the spec itself** | A proof means little if the spec is weak. `--spec-check` reports contradictory preconditions, trivial postconditions and mutants that still verify; `--stability` finds proofs that depend on the solver's seed |
 | 🤖 **AI-first diagnostics** | Stable error codes, the offending source line, counterexamples (arguments and locals) with replay results, and fix hints, all available as `--json`. Syntax from other languages and misspellings come with machine-readable fixes that `kei fix` applies. Agents can call everything through `kei mcp` |
 | 🔌 **Capabilities** | Only functions that receive a capability can perform I/O. `Io` splits into `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc` and `Console`, so a function that receives only `Console` cannot touch files or the network. Signatures show what a function can access, and `kei cert` lists each function's capabilities |
@@ -136,7 +137,7 @@ kei spec                           # the language reference for models, with pro
 
 ## Using Kei from AI agents (MCP)
 
-`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. `kei_review` tells both the agent and the pull request reviewer which changes need human review. See [AGENTS.md](AGENTS.md) for the agent guide.
+`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. `kei_review` tells both the agent and the pull request reviewer which changes need human review. See [AGENTS.md](AGENTS.md) for the agent guide.
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
@@ -367,6 +368,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V5** modular verification (`opaque spec fn` with `reveal` to hide definitions, ghost `lemma fn`)
 - [x] **X3** `kei spec` (the language reference for models and proof patterns, every code block proved) and an agent skill
 - [x] **X7** acceptance examples with `example` (proved to follow from the contracts, telling a contradiction from an undecided case, and run by `kei test`)
+- [x] **V7** `protocol` with bounded model checking (`kei check-protocol`, shortest counterexample traces, detection of actions never taken and of guards no invariant needs)
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [ ] **M3** the rest of structured concurrency (I/O inside tasks)
