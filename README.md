@@ -72,7 +72,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 📜 **検証証明書とレビュー** | `kei cert` で関数ごとに `proved+tested` / `proved` / `tested` / `failed` / `unverified` を JSON で出力します。`kei review` は PR の差分を「人が読むべき変更」と「機械が保証した変更」に分けて示します |
 | 🔍 **仕様そのものの検査** | 証明が通っても仕様が弱ければ意味がありません。`--spec-check` は矛盾した前提・自明な事後条件・変異しても証明が通る箇所を報告し、`--stability` はソルバーのシード次第で揺れる証明を見つけます |
 | 🤖 **AI ファーストの診断** | 安定したエラーコード、該当するソース行、反例（引数とローカル変数の値）とその実行結果、修正ヒントを `--json` で返します。他の言語の書き方や綴りの誤りには機械可読な修正案が付き、`kei fix` で適用できます。`kei mcp` でエージェントから直接呼べます |
-| 🔌 **ケイパビリティ** | I/O は `Io` を受け取った関数だけが行えます。シグネチャを見れば副作用の有無が分かります |
+| 🔌 **ケイパビリティ** | I/O はケイパビリティを受け取った関数だけが行えます。`Io` は `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` に細分化でき、`Console` しか受け取らない関数はファイルにもネットワークにも触れません。シグネチャを見れば何に触れるかが分かり、`kei cert` が関数ごとに一覧にします |
 | 🧱 **データ型** | 文字列・配列・構造体・列挙型（代数的データ型）・再帰型・`match`・篩型・ジェネリクス・`Option`/`Result` と `?`・固定幅整数・関数値（ラムダ）を備えます。参照カウントで GC なしにメモリを解放し、反例も `Account { id: 0, balance: 8855 }` のように Kei の値で表示します |
 | 📚 **パッケージ管理を内蔵** | Go modules 流の `kei.mod` / `kei.sum`、`kei get` / `kei mod tidy`、Minimal Version Selection、git からの直接取得に対応します。未使用 import はエラーになります |
 | 🌐 **Web と TLS** | `std/net` と `std/http` で、証明済みの HTTP/1.1 パーサ、上限・タイムアウト、プリフォークのワーカーを備えたサーバーを書けます。TLS 1.3（クライアント・サーバー、証明書チェーンの検証、耐量子ハイブリッド鍵交換）も Kei で書いて証明しており、HTTPS を使えます |
@@ -266,7 +266,7 @@ fn main(io: Io) {
     cfg.workers = 4                       // プリフォークするワーカー数
     var srv = http.serve(io, cfg)
     while http.running(srv)
-        decreases *                       // 停止しないループ（Io 関数のみ）
+        decreases *                       // 停止しないループ（ケイパビリティを受け取る関数のみ）
     {
         let ev = http.next(io, &srv)
         match ev {
@@ -349,6 +349,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L4** ハッシュマップと集合（`std/strmap`・`std/intmap`、索引の不変条件まで証明済み）、仕様の中の構造的 `==`、式としての `if`、文脈から型が決まる `[]`
 - [x] **L5** 固定幅整数（`Byte`・`U16`・`U32`・`I32`）、明示的なラップとビット演算（SHA-256 を証明済み）
 - [x] **L6** 関数値とラムダ（値の捕捉、渡された関数ごとに特殊化）、`std/arrays` の `map`・`filter`・`fold`
+- [x] **V4** 細分化ケイパビリティ（`Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console`）、`kei cert` の関数ごとのケイパビリティ一覧
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
 - [x] **D1・D2** `kei fmt`、ソース行付きの診断と `kei fix`
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など

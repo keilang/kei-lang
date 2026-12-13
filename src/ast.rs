@@ -5,6 +5,9 @@ pub enum TypeRef {
     Int,
     Bool,
     Io,
+    /// A capability narrower than `Io` (`Fs`, `Net`, ...; ADR 0029). Like
+    /// `Io` it has no run-time value.
+    Cap(String),
     Str,
     Unit,
     /// A refinement alias, struct, or enum.
@@ -246,11 +249,22 @@ impl Program {
     }
 }
 
+/// The capabilities narrower than `Io` (ADR 0029).
+pub const CAPS: [&str; 7] = ["Fs", "Net", "Clock", "Rand", "Env", "Proc", "Console"];
+
+impl TypeRef {
+    /// `Io` or a narrower capability: a parameter without a run-time value.
+    pub fn is_cap(&self) -> bool {
+        matches!(self, TypeRef::Io | TypeRef::Cap(_))
+    }
+}
+
 pub fn type_name(t: &TypeRef) -> String {
     match t {
         TypeRef::Int => "Int".into(),
         TypeRef::Bool => "Bool".into(),
         TypeRef::Io => "Io".into(),
+        TypeRef::Cap(c) => c.clone(),
         TypeRef::Str => "Str".into(),
         TypeRef::Unit => "()".into(),
         TypeRef::Named(n) => n.clone(),

@@ -27,7 +27,8 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 | `enum E { A(T, ...), B }` | 列挙型（代数的データ型） |
 | `type T = <型> where <式>` | 篩型（`Int` / `Bool` / `Str` または別の篩型を制約）。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
 | `Byte`・`U16`・`U32`・`I32` | 固定幅整数。`std/core` の篩型（`Byte` は `0 <= self && self < 256` の `Int`）で、import なしで使える。広げる方向は常に可能で、狭める方向は値が範囲に収まることが証明義務になる。`+ - *` の結果は `Int`（[ADR 0017](adr/0017-fixed-width-integers.md)） |
-| `Io` | I/O ケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
+| `Io` | すべての作用を含む根のケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
+| `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` | 細分化したケイパビリティ（ファイル・ネットワーク・時刻・OS の乱数・引数と環境変数・プロセス・標準入出力）。`Io` の値はどのケイパビリティの引数にも渡せるが、逆向きや別のケイパビリティへの受け渡しは不可（K0209）。扱いは `Io` と同じ（[ADR 0029](adr/0029-fine-grained-capabilities.md)） |
 
 固定幅整数のラップとビット演算は、組み込み関数で書きます。
 
@@ -178,6 +179,32 @@ fn two(s: Str) -> Result<Int, Str>
 - コンパイラは `?` を `match` に展開し、後続の文を `Ok`/`Some` の分岐に入れます（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。
 - `unwrap_or`・`ok_or`・`ok`・`some_or` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
 
+### ケイパビリティとエフェクト
+
+外界に触れる関数は、必要なケイパビリティを引数で受け取ります。`main` は根の `Io` を受け取り、`Io` はどのケイパビリティの引数にも渡せます。
+
+```kei
+import "std/os"
+import "std/net"
+
+fn greet(con: Console, name: Str) {           // 標準出力だけ。ファイルにもネットにも触れない
+    os.print(con, "hello, " + name + "\n")
+}
+
+fn stamp(clk: Clock, con: Console) {          // 時刻と標準出力
+    if net.now_ms(clk) >= 0 { greet(con, "clock") }
+}
+
+fn main(io: Io) {
+    greet(io, "kei")                          // Io は Console として渡せる
+    stamp(io, io)
+}
+```
+
+- `Console` を受け取った関数は、`Fs` や `Net` を求める関数を呼べません（渡す値がないため）。狭いケイパビリティを `Io` に戻すこともできません（K0209）。ケイパビリティを受け取らない関数は純粋です。
+- エフェクトに別の構文はありません。外界への作用は受け取るケイパビリティ、失敗は `Result`、停止しない可能性は `decreases *` で表します。
+- `kei cert` は関数ごとに `capabilities`（受け取るケイパビリティ）と `diverges`（`decreases *` の有無）を記録し、`kei cert --diff` と `kei review` はケイパビリティが増えた関数を示します。
+
 ## 関数と契約
 
 ```kei
@@ -288,7 +315,7 @@ while cond
 { ... }
 ```
 
-- `decreases *` は停止性を主張しないループです（サーバーのメインループなど）。`Io` を受け取る関数の中だけで使えます（`K0218`）。詳しくは [05-net.md](05-net.md)。
+- `decreases *` は停止性を主張しないループです（サーバーのメインループなど）。ケイパビリティ（`Io`・`Net` など）を受け取る関数の中だけで使えます（`K0218`）。詳しくは [05-net.md](05-net.md)。
 - 変数のシャドーイングは禁止です。戻り値のある関数は全経路で `return` が必要です。
 
 ## 自動で付く証明義務
@@ -306,7 +333,7 @@ while cond
 
 | 名前 | 内容 |
 |---|---|
-| `println(io, x)` | `Int` / `Bool` / `Str` / `[Int]` / `[Bool]` を出力 |
+| `println(io, x)` | `Int` / `Bool` / `Str` / `[Int]` / `[Bool]` を出力（第 1 引数は `Console` か `Io`） |
 | `to_str(n)` / `from_byte(b)` / `substr(s, lo, hi)` | 文字列の生成（`from_byte` は `0 <= b <= 255`、`substr` は `0 <= lo <= hi <= len(s)` が証明義務） |
 | `len(xs)` | 配列の要素数または文字列（`Str`）のバイト数 |
 | `array(n, v)` | 長さ `n`、全要素 `v` の配列（`n >= 0` が証明義務） |
@@ -320,7 +347,7 @@ while cond
 | `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill`、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
-| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。[05-net.md](05-net.md) |
+| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。ソケットとポーラーは `Net`、`now_ms`・`unix_time` は `Clock`、`workers`・`stopping` は `Proc` が必要。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
 | `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |
@@ -328,11 +355,11 @@ while cond
 | `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`contains`、`remove`、`size`、`key_at`、`value_at`）と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。各操作が不変条件 `ok(m)`（Set は `set_ok(s)`）を前提として保つため、Map を変更するループの不変条件には `strmap.ok(m)` を書く（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
 | `std/intmap` | `Int` キー版（API は `std/strmap` と同じ） |
 | `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, JsonError>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, JsonError>`。出力は必ず同じ値に解析し直せる）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)） |
-| `std/crypto` | `sha256`・`sha384`・`sha512`・`hash`（`Hash` は `Sha256`・`Sha384`・`Sha512`）、`hmac`、`hkdf_extract`/`hkdf_expand`、ChaCha20-Poly1305 の `seal`/`open`（`open` は改ざんを検出すると `None`）、`x25519_public`/`x25519`（全ゼロの共有鍵は `None`）、`ed25519_public`/`ed25519_sign`/`ed25519_verify`、証明書チェーンの署名検証用の `p256_verify`・`rsa_pss_verify`・`rsa_pkcs1_verify`・`rsa_key_ok`（RSA は 2048〜8192 ビット、[ADR 0019](adr/0019-certificate-chain-signatures.md)）、TLS サーバーの署名用の `rsa_pss_sign`、耐量子の鍵カプセル化 ML-KEM-768（`mlkem768_keygen`/`mlkem768_generate`/`mlkem768_encaps`/`mlkem768_decaps`）と `sha3_256`、定数時間の `equal`、`random(io, n)`。鍵と nonce の長さは `requires` の証明義務。プリミティブは同梱の HACL\*（検証済み C）、ML-KEM と SHA-3 は同梱の libcrux（検証済み C）、HMAC・HKDF は Kei 製（[ADR 0018](adr/0018-bundled-hacl-crypto.md)、[ADR 0026](adr/0026-hybrid-key-exchange.md)） |
+| `std/crypto` | `sha256`・`sha384`・`sha512`・`hash`（`Hash` は `Sha256`・`Sha384`・`Sha512`）、`hmac`、`hkdf_extract`/`hkdf_expand`、ChaCha20-Poly1305 の `seal`/`open`（`open` は改ざんを検出すると `None`）、`x25519_public`/`x25519`（全ゼロの共有鍵は `None`）、`ed25519_public`/`ed25519_sign`/`ed25519_verify`、証明書チェーンの署名検証用の `p256_verify`・`rsa_pss_verify`・`rsa_pkcs1_verify`・`rsa_key_ok`（RSA は 2048〜8192 ビット、[ADR 0019](adr/0019-certificate-chain-signatures.md)）、TLS サーバーの署名用の `rsa_pss_sign`、耐量子の鍵カプセル化 ML-KEM-768（`mlkem768_keygen`/`mlkem768_generate`/`mlkem768_encaps`/`mlkem768_decaps`）と `sha3_256`、定数時間の `equal`、`random(rng, n)`（`Rand` が必要）。鍵と nonce の長さは `requires` の証明義務。プリミティブは同梱の HACL\*（検証済み C）、ML-KEM と SHA-3 は同梱の libcrux（検証済み C）、HMAC・HKDF は Kei 製（[ADR 0018](adr/0018-bundled-hacl-crypto.md)、[ADR 0026](adr/0026-hybrid-key-exchange.md)） |
 | `std/tls` | TLS 1.3（RFC 8446）の鍵スケジュール（`expand_label`、`derive_secret`、`early_secret`/`handshake_secret`/`master_secret`、`traffic_keys`、`finished`、`next_traffic_secret`）、レコード保護（`seal_record`/`open_record`（ChaCha20-Poly1305）、`record_length`、`nonce`、`alert_for`）、クライアントとサーバー（純粋な状態機械 `Session`（`client_roots`/`client`/`server`/`input`/`seal`/`close`）と、ブロッキングの `dial`/`dial_pinned`/`accept`/`write`/`read`/`shutdown`）、サーバーの身元 `identity`、ルートストア `system_roots`/`roots_of`、使われた鍵交換 `key_exchange`。暗号スイートは現在 `TLS_CHACHA20_POLY1305_SHA256` のみ。鍵交換は X25519MLKEM768 を優先し、相手が対応しなければ X25519 にフォールバック（[ADR 0026](adr/0026-hybrid-key-exchange.md)）。`dial` はサーバーの証明書チェーンを `std/x509` で検証し、ハンドシェイクの署名は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れる（[ADR 0019](adr/0019-certificate-chain-signatures.md)）。`dial_pinned` は固定した Ed25519 公開鍵（ピン）でサーバーを信頼する。サーバーも Ed25519 と 3072 ビット以上の RSA-PSS だけで署名する（[ADR 0025](adr/0025-tls-server.md)）。セッション再開・クライアント証明書は今後（[ADR 0021](adr/0021-tls-protocol-in-kei.md)） |
 | `std/x509` | X.509 証明書（RFC 5280）: 厳格な DER 解析 `parse`（`Cert`: 署名対象部分・署名アルゴリズム `SigAlg`・発行者と主体の DER・有効期間・公開鍵 `PublicKey`・拡張 `Ext`）、`pem_certs`/`pem_blocks`、秘密鍵の `private_key`（`PrivateKey`）/`key_matches`、`check_signature`（[ADR 0019](adr/0019-certificate-chain-signatures.md) の一覧）、SAN の DNS 名による `matches_host`、チェーン検証 `verify(chain, roots, host, now)`、`time_of_unix`、`der_read`。I/O を持たず全関数を証明済み（[ADR 0023](adr/0023-x509-validation.md)） |
 | `std/encoding` | `hex_encode`/`hex_decode`、`base64_encode`/`base64_decode`（`=` パディング必須）、`base64url_encode`/`base64url_decode`（パディングなし、`=` は拒否）、`utf8_error`/`is_utf8`（UTF-8 検証）、`percent_encode`/`percent_decode`。復号関数は `Result<Str, DecodeError>`（成功時は `Ok(バイト列)`、失敗時は最初の不正バイト位置を `at` フィールドに持つ `Err(DecodeError)`）を返し、非正規形は拒否 |
-| `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`env`（環境変数）。すべて `Io` が必要 |
+| `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`env`（環境変数）。ファイルは `Fs`、標準入出力は `Console`、引数と環境変数は `Env`、終了と外部プログラムは `Proc` が必要 |
 
 `std/math` と `std/arrays` は契約付きで、コンパイラのテストで証明および PBT 検証されています。`std/os` はランタイム提供の `extern fn` であり、証明対象外（信頼基盤 `trusted_externs`）です。
 
@@ -364,7 +391,7 @@ while cond
 | 範囲 | 種類 |
 |---|---|
 | `K01xx` | 字句・構文 |
-| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` `Io` のない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰） |
+| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` ケイパビリティのない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰） |
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし、`K0304` 矛盾した `requires`、`K0305` 自明な `ensures`、`K0306` 生き残った変異体） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |

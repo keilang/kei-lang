@@ -533,7 +533,16 @@ fn elem(t: Str) -> Str
 }
 
 fn builtin_type(t: Str) -> Bool {
-    return t == "Int" || t == "Bool" || t == "Io" || t == "Str"
+    return t == "Int" || t == "Bool" || t == "Str" || is_cap(t)
+}
+
+// `Io` or one of the narrower capabilities (ADR 0029).
+pub fn is_cap(t: Str) -> Bool {
+    return t == "Io" || narrow_cap(t)
+}
+
+pub fn narrow_cap(t: Str) -> Bool {
+    return t == "Fs" || t == "Net" || t == "Clock" || t == "Rand" || t == "Env" || t == "Proc" || t == "Console"
 }
 
 fn builtin_fn(n: Str) -> Bool {
@@ -641,6 +650,10 @@ fn base(g: Prog, t: Str) -> Str {
 }
 
 fn compatible(c: Ck, want: Str, got: Str) -> Bool {
+    // `Io` holds every capability, so it can be passed for a narrower one
+    if narrow_cap(want) && got == "Io" {
+        return true
+    }
     return base(c.prog, want) == base(c.prog, got)
 }
 
@@ -1218,7 +1231,7 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
     if is_fn_type(t) {
         errh(&c, "K0227", k, "a function type can only be the type of a parameter, not of " + q(show_type(t0)),
             "pass functions to functions as arguments; store data, not functions, in variables and fields")
-    } else if t == "Io" || t == "()" {
+    } else if is_cap(t) || t == "()" {
         err(&c, "K0202", k, q(t) + " cannot be stored in data")
     } else if is_named(t) {
         named_type(&c, t, k, fuel)
@@ -1779,7 +1792,7 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
         decreases len(f.params) - i
     {
         let p = f.params[i]
-        if p.ty == "Io" {
+        if is_cap(p.ty) {
             c.io_fn = true
             if !(f.kind == "function" || f.kind == "extern") {
                 err(&c, "K0209", p.node, "properties and spec functions must be pure and cannot take capabilities")
@@ -1789,7 +1802,7 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
         } else {
             check_value_type(&c, p.ty, p.node)
         }
-        if p.byref && (f.kind != "function" || p.ty == "Io" || f.name == "main") {
+        if p.byref && (f.kind != "function" || is_cap(p.ty) || f.name == "main") {
             err(&c, "K0217", p.node, "only ordinary functions can take `inout` value parameters")
         }
         if frame_has(scope, p.name) {
@@ -2068,7 +2081,7 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     c.want = ty
     let it = stmt_call(&c, init, h)
     if it != "" {
-        if it == "Io" || it == "()" {
+        if is_cap(it) || it == "()" {
             err(&c, "K0209", k, "cannot bind a value of type " + it + " to a variable")
         }
         if ty != "" && !compatible(c, ty, it) {
@@ -2194,8 +2207,8 @@ fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     } else if nd(c, d).kind == "var" && nd(c, d).text == "*" {
         // `decreases *`: a loop that may run forever
         if !c.io_fn {
-            errh(&c, "K0218", d, "`decreases *` is only allowed in functions that take `Io`",
-                "give the loop a measure that shrinks every iteration, or move it into an `Io` function")
+            errh(&c, "K0218", d, "`decreases *` is only allowed in functions that take a capability (`Io`, `Net`, ...)",
+                "give the loop a measure that shrinks every iteration, or move it into a function that takes a capability")
         }
     } else {
         expect_ty(&c, d, "Int", 1, h)
@@ -2589,7 +2602,7 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: 
     }
     let v = lookup(c, name)
     if v.found {
-        if v.ty == "Io" && md != 0 {
+        if is_cap(v.ty) && md != 0 {
             err(&c, "K0209", k, "capabilities cannot appear in specifications")
         }
         if is_fn_type(v.ty) && !fn_ok {
@@ -2662,7 +2675,7 @@ fn capture(inout c: Ck, k: Int, name: Str, t: Str) {
         j = j + 1
     }
     c.lam_caps = caps
-    if used && t == "Io" {
+    if used && is_cap(t) {
         errh(&c, "K0209", k, "a function literal cannot use the capability " + q(name),
             "function literals are pure; do the I/O in the enclosing function")
     } else if used && is_fn_type(t) {
@@ -3409,8 +3422,8 @@ fn call_println(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
         return "()"
     }
     let t0 = expr(&c, args[0], md, g)
-    if t0 != "" && t0 != "Io" {
-        errh(&c, "K0209", args[0], "println needs the `Io` capability as its first argument", "take `io: Io` as a parameter and pass it down from `main`")
+    if t0 != "" && t0 != "Io" && t0 != "Console" {
+        errh(&c, "K0209", args[0], "println needs the `Console` (or `Io`) capability as its first argument", "take `io: Io` or `con: Console` as a parameter and pass it down from `main`")
     }
     let t1 = expr(&c, args[1], md, g)
     if t1 != "" {
@@ -3610,7 +3623,7 @@ fn is_pure(f: FDecl) -> Bool {
         invariant 0 <= i && i <= len(f.params)
         decreases len(f.params) - i
     {
-        if f.params[i].ty == "Io" {
+        if is_cap(f.params[i].ty) {
             return false
         }
         i = i + 1
@@ -3734,7 +3747,12 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
     let t = expr(&c, a, md, g)
     c.fn_ok = false
     if t != "" && !compatible(c, p.ty, t) {
-        err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
+        if is_cap(p.ty) && is_cap(t) {
+            errh(&c, "K0209", a, q(f.name) + " needs the capability " + q(p.ty) + ", but " + q(t) + " was passed",
+                "only `Io` can be passed for a narrower capability; take `" + p.ty + "` (or `Io`) as a parameter and pass it down from `main`")
+        } else {
+            err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
+        }
     }
 }
 

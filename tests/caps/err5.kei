@@ -1,0 +1,4 @@
+// `main` receives the root capability, not a narrow one.
+fn main(con: Console) {
+    println(con, 1)
+}

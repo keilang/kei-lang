@@ -322,6 +322,7 @@ fn ty_str(a: &str) -> TypeRef {
         "Io" => TypeRef::Io,
         "Str" => TypeRef::Str,
         "()" => TypeRef::Unit,
+        c if crate::ast::CAPS.contains(&c) => TypeRef::Cap(c.into()),
         _ => match a.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             Some(inner) => TypeRef::Array(Box::new(ty_str(inner))),
             None => TypeRef::Named(a.into()),

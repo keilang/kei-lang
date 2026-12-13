@@ -222,6 +222,7 @@ impl Parser {
             "Bool" => TypeRef::Bool,
             "Io" => TypeRef::Io,
             "Str" => TypeRef::Str,
+            c if crate::ast::CAPS.contains(&c) => TypeRef::Cap(n),
             _ => TypeRef::Named(n),
         })
     }

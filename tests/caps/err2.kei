@@ -1,0 +1,12 @@
+// A narrow capability cannot be widened back to `Io`.
+fn wide(io: Io) {
+    println(io, 1)
+}
+
+fn narrow(con: Console) {
+    wide(con)
+}
+
+fn main(io: Io) {
+    narrow(io)
+}

@@ -32,6 +32,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0026](0026-hybrid-key-exchange.md) | 鍵交換は X25519MLKEM768 を優先し、ML-KEM は libcrux の検証済み C を同梱する | 採用 |
 | [0027](0027-diagnostics-and-kei-fix.md) | 診断に修正案を機械可読なパッチとして付け、`kei fix` は誤りが減るときだけ適用する | 採用 |
 | [0028](0028-function-values-by-defunctionalization.md) | 関数値は渡された関数ごとに特殊化し、ラムダは単一の式に限る | 採用 |
+| [0029](0029-fine-grained-capabilities.md) | `Io` を細分化したケイパビリティに分け、エフェクトはケイパビリティ引数と `decreases *` で表す | 採用 |
 
 ## 書き方
 

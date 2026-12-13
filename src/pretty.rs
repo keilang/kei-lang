@@ -12,6 +12,7 @@ pub fn ty(t: &TypeRef) -> String {
         TypeRef::Int => "Int".into(),
         TypeRef::Bool => "Bool".into(),
         TypeRef::Io => "Io".into(),
+        TypeRef::Cap(c) => c.clone(),
         TypeRef::Str => "Str".into(),
         TypeRef::Unit => "()".into(),
         TypeRef::Named(n) => short(n),

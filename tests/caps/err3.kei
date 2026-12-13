@@ -1,0 +1,10 @@
+import "std/net"
+
+// A pure function has no capability to pass to the network.
+fn pure_time() -> Int {
+    return net.now_ms(io)
+}
+
+fn main(io: Io) {
+    println(io, pure_time())
+}

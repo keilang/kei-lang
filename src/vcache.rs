@@ -185,6 +185,10 @@ impl<'a> Hasher<'a> {
             TypeRef::Int => self.tag(1),
             TypeRef::Bool => self.tag(2),
             TypeRef::Io => self.tag(3),
+            TypeRef::Cap(c) => {
+                self.tag(8);
+                self.str(c);
+            }
             TypeRef::Str => self.tag(4),
             TypeRef::Unit => self.tag(5),
             TypeRef::Array(e) => {

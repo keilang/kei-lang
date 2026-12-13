@@ -332,6 +332,13 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         if level_rank(&level) < level_rank(olevel) {
             r.read.push(item("level_lowered", &format!("Assurance lowered: {olevel} -> {level}"), n, &level, vec![], String::new()));
         }
+        // more capabilities: the function can touch more of the outside world
+        // (ADR 0029), even when it is proved
+        let (ocaps, ncaps) = (strs(&o["capabilities"]), strs(&f["capabilities"]));
+        let added: Vec<String> = ncaps.iter().filter(|c| !ocaps.contains(c) && !ocaps.iter().any(|x| x == "Io")).cloned().collect();
+        if !o["capabilities"].is_null() && !added.is_empty() {
+            r.read.push(item("capabilities_added", &format!("Capabilities added: {}", added.join(", ")), n, &level, vec![], String::new()));
+        }
         if contract_changed {
             let diff = line_diff(&strs(&o["contract"]["text"]), &text);
             if interface(f) {

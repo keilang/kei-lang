@@ -85,7 +85,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ✅ |
 | D3 | `kei lsp` と VS Code 拡張 | D | V2, D2 | v0.3 | ⬜ |
 | P2 | RC 最適化（借用推論・一意性） | P | P1 | v0.3 | ⬜ |
-| V4 | エフェクト行と細分化ケイパビリティ | V | L1 | v0.4 | ⬜ |
+| V4 | エフェクト行と細分化ケイパビリティ | V | L1 | v0.4 | ✅ |
 | C1 | 構造化並行 v1（scope/spawn/await/cancel） | C | V4, L6 | v0.4 | ⬜ |
 | C2 | チャネルと select | C | C1 | v0.4 | ⬜ |
 | C3 | ネットワーク I/O と並行の統合 | C | C2, N1 | v0.4 | ⬜ |
@@ -243,6 +243,7 @@ graph LR
 **V4 エフェクト行と細分化ケイパビリティ**
 - 内容: シグネチャに `/ {div, fail, async}` 等のエフェクト行。`Io` を `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc` に分割し、`main` だけが受け取る。`decreases *`（N1 で導入）は `div` エフェクトとして整理。
 - 完了条件: std/os・std/net を細分化ケイパビリティへ移行。「ネットに触る関数」がシグネチャだけで列挙できる（`kei cert` にケイパビリティ一覧）。純粋関数から `Net` を使うと K02xx。
+- 実装: `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` を組み込みの型として加え、`Io` はいずれの引数にも渡せる根のケイパビリティとした（逆向きや別のケイパビリティへの受け渡しは K0209）。エフェクト行の構文は足さず、作用はケイパビリティ引数、失敗は `Result`、`div` は `decreases *` で表す。std/os・std/net・`std/crypto.random` を移行し、`kei cert` に関数ごとの `capabilities`、`kei cert --diff` と `kei review` にケイパビリティ増加の検出を加えた。凍結した Rust 版は新しい型名を `Io` の別名として扱う（[ADR 0029](adr/0029-fine-grained-capabilities.md)、`tests/caps.rs`）。
 
 **V5 モジュラ検証**
 - 内容: `opaque spec fn` と `reveal`、ゴースト補題 `lemma fn`、量化子のトリガ指定。大きな関数の証明を補題に分けられるようにする。

@@ -1,0 +1,5 @@
+// Capabilities cannot be stored in data.
+struct Holder { net: Net }
+
+fn main(io: Io) {
+}

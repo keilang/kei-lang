@@ -1493,6 +1493,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             },
             "body_hash": body_hash(f),
             "diverges": diverges,
+            "capabilities": capabilities(f),
         }));
         if let Some(reps) = &spec {
             let e = entries.last_mut().unwrap();
@@ -1574,6 +1575,15 @@ fn contract_hash(f: &ast::FnDecl) -> String {
 }
 
 /// Hash of a function body, independent of source positions and layout.
+/// The capabilities a function takes (ADR 0029): `["Io"]` means all of them,
+/// `[]` a function that cannot touch the outside world.
+fn capabilities(f: &ast::FnDecl) -> Vec<String> {
+    let mut caps: Vec<String> = f.params.iter().filter(|p| p.ty.is_cap()).map(|p| ast::type_name(&p.ty)).collect();
+    caps.sort();
+    caps.dedup();
+    caps
+}
+
 fn body_hash(f: &ast::FnDecl) -> String {
     use sha2::{Digest, Sha256};
     let h = Sha256::digest(strip_positions(&astdump::body(&f.body)).as_bytes());
@@ -1749,6 +1759,16 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
                     changes.push(json!({"kind": "level_lowered", "name": k, "from": la, "to": lb, "fails": true}));
                 } else if level_rank(lb) > level_rank(la) {
                     changes.push(json!({"kind": "level_raised", "name": k, "from": la, "to": lb, "fails": false}));
+                }
+                // a function that can now touch more of the outside world
+                let caps = |f: &serde_json::Value| -> Vec<String> {
+                    f["capabilities"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect()
+                };
+                let (ca, cb) = (caps(a), caps(b));
+                let added: Vec<&String> = cb.iter().filter(|c| !ca.contains(c) && !ca.iter().any(|x| x == "Io")).collect();
+                if !a["capabilities"].is_null() && !added.is_empty() {
+                    let list: Vec<&str> = added.iter().map(|c| c.as_str()).collect();
+                    changes.push(json!({"kind": "capabilities_added", "name": k, "to": list.join(", "), "fails": false, "note": "the function can now touch more of the outside world"}));
                 }
                 // certificates older than V10 carry no contract hash
                 if !a["contract"]["hash"].is_null() && a["contract"]["hash"] != b["contract"]["hash"] {

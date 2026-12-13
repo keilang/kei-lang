@@ -1,5 +1,6 @@
 // std/os: files, standard streams, command-line arguments and exit codes.
-// Every function needs the `Io` capability, so effects show in signatures.
+// Every function needs a capability (`Fs`, `Console`, `Env` or `Proc`, all of
+// which `Io` can be passed for), so effects show in signatures (ADR 0029).
 // These functions are implemented by the Kei runtime; their contracts are
 // part of the trusted base listed by `kei cert`.
 
@@ -10,23 +11,23 @@ pub enum ReadResult {
 }
 
 // Reads a whole file. Errors carry the operating system's message.
-pub extern fn read_file(io: Io, path: Str) -> ReadResult
+pub extern fn read_file(fs: Fs, path: Str) -> ReadResult
 
 // Writes (creates or truncates) a file. Returns false on failure.
-pub extern fn write_file(io: Io, path: Str, data: Str) -> Bool
+pub extern fn write_file(fs: Fs, path: Str, data: Str) -> Bool
 
 // Reads all of standard input.
-pub extern fn read_stdin(io: Io) -> Str
+pub extern fn read_stdin(con: Console) -> Str
 
 // Writes to standard output / standard error without a newline.
-pub extern fn print(io: Io, s: Str)
-pub extern fn eprint(io: Io, s: Str)
+pub extern fn print(con: Console, s: Str)
+pub extern fn eprint(con: Console, s: Str)
 
 // Command-line arguments after the program name.
-pub extern fn args(io: Io) -> [Str]
+pub extern fn args(vars: Env) -> [Str]
 
 // Ends the program with an exit status.
-pub extern fn exit(io: Io, code: Int)
+pub extern fn exit(proc: Proc, code: Int)
     requires 0 <= code && code <= 255
 
 // The entries of a directory.
@@ -37,16 +38,16 @@ pub enum DirResult {
 
 // Lists a directory, sorted by name, without `.` and `..`; names of
 // subdirectories end with `/`.
-pub extern fn list_dir(io: Io, path: Str) -> DirResult
+pub extern fn list_dir(fs: Fs, path: Str) -> DirResult
 
 // The absolute form of a path with symbolic links resolved, or "" if it
 // does not exist.
-pub extern fn real_path(io: Io, path: Str) -> Str
+pub extern fn real_path(fs: Fs, path: Str) -> Str
 
 // Runs a program (searched in PATH) with arguments and waits for it. The
 // result is its exit status, or -1 if it could not be run or was killed.
-pub extern fn run(io: Io, argv: [Str]) -> Int
+pub extern fn run(proc: Proc, argv: [Str]) -> Int
     ensures -1 <= result && result <= 255
 
 // The value of an environment variable, or "" if it is not set.
-pub extern fn env(io: Io, name: Str) -> Str
+pub extern fn env(vars: Env, name: Str) -> Str
