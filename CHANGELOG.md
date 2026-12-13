@@ -6,6 +6,9 @@
 
 ### 追加
 - `kei verify --stability N [--json]`（ロードマップ V1）: 検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を変えて N 回証明し、関数を `stable`・`unstable`・`failed` に分類する。`unstable` か `property` 以外の `failed` があれば終了コード 1 を返す。週次の CI ジョブ `stability.yml` が、証明対象の std と `compiler/...` を N=5・タイムアウト 3000 ms で測定する（ADR 0020）
+- 例 `examples/todo`: JSON API（CRUD）と Web ページ。ルーティング（`/api/todos/:id`）、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` による出力、静的ファイル配信、アクセスログ。I/O を持たない API パッケージは全関数を証明済みで、プロパティテストと実ソケットでの E2E テストで確認
+- `std/crypto`: SHA-256/384/512、HMAC、HKDF、ChaCha20-Poly1305（`seal`/`open`、改ざんを検出すると `None`）、X25519（全ゼロの共有鍵は `None`）、Ed25519、定数時間の `equal`、OS の乱数 `random`。プリミティブは HACL\* の検証済み C を 1 ファイルにまとめて同梱し（`runtime/hacl`、`tools/hacl/amalgamate.py`）、`std/crypto` を使うプログラムにだけ取り込む。HMAC・HKDF は Kei 製。全関数を証明済みで、FIPS 180-4・RFC 4231・5869・8439・7748・8032 の既知ベクタと往復の PBT で確認。`kei cert` の `trusted_base` に HACL\* を明記（ADR 0018）
+- `std/json`: JSON の値型 `Json`、厳格なパーサ（不正な UTF-8・重複キー・単独サロゲート・BOM・深すぎる入れ子を位置付きで拒否）と、必ず同じ値に解析し直せる出力を返す `encode`。数値はテキストのまま保持する。全関数を証明済みで、JSONTestSuite と PBT で受理・拒否と往復を確認（ADR 0016）
 - 固定幅整数 `Byte`・`U16`・`U32`・`I32`: `std/core` の篩型としてプレリュードに入り、import なしで使える。狭い型への格納は証明義務で、黙ったラップや切り捨ては起こらない。ラップの組み込み関数 `wrap_byte`・`wrap_u16`・`wrap_u32`・`wrap_i32`・`wrapping_add`・`wrapping_sub`・`wrapping_mul`、ビット演算 `bit_and`・`bit_or`・`bit_xor`・`bit_not`・`shl`・`shr`・`rotl`・`rotr`（符号なし型のみ、シフト量の範囲は証明義務）を追加。検証器はビットベクタで表す。`U32` で書いた SHA-256（`tests/fixed/sha256.kei`）を証明済み（ADR 0017）
 - `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）: ハッシュマップ `Map<V>`（`new`・`put`・`get`・`contains`・`remove`・`size`・`key_at`・`value_at`）と集合 `Set`（`new_set`・`set_add`・`set_has`・`set_remove`・`set_size`・`set_at`）。挿入順の密な配列と開番地法の索引で実装し、キーが互いに異なること・探索の正しさを含む不変条件 `ok(m)` と各操作の契約を証明済み。ベンチ `bench/maps.kei` を追加し、Go の `map` 版より速く動作する（ADR 0014）
 - 仕様の中の `==`/`!=` がすべての型（構造体・列挙型・配列・型パラメータの値）で使えるようになった。意味は構造的等価で、`compiler/mono` が型ごとに比較用の `spec fn` を生成する。配列を通って自分自身に戻る型の比較は K0226（ADR 0013）
@@ -77,6 +80,7 @@
 - 標準ライブラリの 2 択の列挙型を `Result`・`Option` に置き換えた（互換性のない変更）: `encoding.Decoded` → `Result<Str, DecodeError>`、`http.Clean` → `Result<SafePath, PathError>`、`http.Route` → `Option<[Str]>`、`http.ParsedUrl` → `Result<Url, Str>`、`http.Fetch` → `Result<ClientResponse, Str>`、`net.Listen` → `Result<Listener, Str>`、`net.Dial` → `Result<Conn, Str>`。3 つ以上の状態を持つ `Param`・`Accept`・`Recv` などはそのまま
 
 ### 修正
+- 配列経由の再帰型（`enum Json { Arr([Json]) }` など）で、配列リテラルや `match` で取り出した配列を関数に渡すと、検証器が型の条件を示せずに失敗していた
 - `kei build` で生成したバイナリがビルドしたマシンの CPU 向けになっており、別の CPU のマシンでは `Illegal instruction` で落ちることがあった。既定を x86-64-v2（他のアーキテクチャはベースライン）にし、キャッシュするフロントエンドも同じ水準でビルドするようにした（ADR 0012）
 - 名前に `[`・`]`・`,` を含むジェネリクスのインスタンス（`Option<[Int]>` など）を検証すると、Z3 が宣言を拒否して関係するすべての証明義務が失敗していた
 - `z3` が見つからないとき（K0303）、`kei build` が検証済みとみなして実行時チェックを消していた。検証器がその関数を `unknown` と報告し、ビルドを拒否するようにした

@@ -82,7 +82,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | L5b | `F64`・`U64` | L | L5 | v0.4 | ⬜ |
 | L6 | クロージャ（値捕捉） | L | L1 | v0.3 | ⬜ |
 | S2 | std/time・std/rand・std/path・std/fs 拡張 | S | L2, V4 | v0.3 | ⬜ |
-| S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ⬜ |
+| S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ✅ |
 | D3 | `kei lsp` と VS Code 拡張 | D | V2, D2 | v0.3 | ⬜ |
 | P2 | RC 最適化（借用推論・一意性） | P | P1 | v0.3 | ⬜ |
 | V4 | エフェクト行と細分化ケイパビリティ | V | L1 | v0.4 | ⬜ |
@@ -90,7 +90,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | C2 | チャネルと select | C | C1 | v0.4 | ⬜ |
 | C3 | ネットワーク I/O と並行の統合 | C | C2, N1 | v0.4 | ⬜ |
 | S4 | std/http の完成（ルータ・クライアント・タイムアウト） | S | C3, S3 | v0.4 | ⬜ |
-| S5 | std/crypto と TLS | S | L5 | v0.4 | ⬜ |
+| S5 | std/crypto と TLS | S | L5 | v0.4 | 🚧 |
 | S6 | 耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド TLS | S | S5 | v0.5 | ⬜ |
 | S7 | std/encoding 先行分（hex・base64・utf8・percent） | S | — | v0.2 | ✅ |
 | S8 | std/http の実用化（URL・クエリ・安全なパス・静的ファイル） | S | S7, N1 | v0.2 | ✅ |
@@ -294,17 +294,19 @@ graph LR
 - 内容: `Clock` ケイパビリティによる時刻・タイマー、`Rand`、パス操作（純粋・証明付き）、`stat`/`mkdir`/`remove`/`rename`。
 - 完了条件: path の正規化が冪等であることを proved。fs 操作は extern + PBT。examples/wc 相当のツールで使われている。
 
-**S3 std/encoding**
+**S3 std/encoding** ✅
 - 内容: `json`（Go の json/v2 と同じく、不正 UTF-8・重複キーは既定で拒否）、`base64`、`hex`、`utf8` 検証。
 - 完了条件: JSON パーサが「受理したら整形式」「`encode` → `decode` の往復」を proved。JSONTestSuite の全ケースで期待どおりの受理/拒否。
+- 結果: `std/json` を追加した（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)。base64・hex・utf8 は S7 で実装済み）。全関数を `--strict` で証明したが、「受理したら整形式」と往復性は証明ではなく PBT と JSONTestSuite（318 ファイル、受理した文書はすべて往復で一致）で確かめている。配列経由の再帰を `spec fn` で書けるようになったら証明に移す。重複キーは意図して拒否する方針のため、`y_object_duplicated_key*` の 2 件は拒否する。数値はテキストのまま保持するため L5 を待たずに実装した。浮動小数点数への変換（`as_f64`）は L5 の後に追加する。
 
 **S4 std/http の完成**
 - 内容: ルーティング、ミドルウェア、keep-alive、chunked、タイムアウト、HTTP クライアント。
 - 完了条件: h1spec 等の HTTP/1.1 準拠テストに合格。スローロリス等の負荷試験でワーカーが枯渇しない。JSON API の例題（CRUD）が std だけで書ける。
 
 **S5 std/crypto と TLS**
-- 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、P-256・RSA PKCS#1 v1.5・SHA-1 は既定で拒否）。
+- 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、SHA-1 は拒否。P-256・RSA PKCS#1 v1.5 は証明書チェーンでは受け入れ、ハンドシェイクの署名では拒否する。[ADR 0019](adr/0019-certificate-chain-signatures.md)）。
 - 完了条件: 既知ベクタ（NIST）で全一致。`https://` クライアントとサーバーが動く。TLS 1.2 以下や CBC スイートしか提示しない相手との接続が失敗することをテストで確認する。信頼基盤の一覧に出自（検証済みか否か）を明記。
+- 進捗: 暗号プリミティブ（S5a）は完了。`std/crypto` に SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数が入り、HACL\* を同梱した（[ADR 0018](adr/0018-bundled-hacl-crypto.md)）。TLS は、ハンドシェイクとレコード層を Kei で書いて証明し、暗号は検証済み C を同梱する方式で進める。残りは AES-GCM（HACL\* に可搬な C がないため別実装を選定）、証明書の解析と検証、TLS 1.3 のハンドシェイクとレコード層、`https://` 対応。
 
 **S6 耐量子暗号（PQC）とハイブリッド TLS**
 - 内容: `std/crypto/mlkem`（FIPS 203、ML-KEM-768/1024）、`std/crypto/mldsa`（FIPS 204）、`std/crypto/slhdsa`（FIPS 205）。実装は形式検証済みのもの（ML-KEM は libcrux、ML-DSA は検証済み実装の有無を最初に調査）を C で同梱して `extern` にし、API 側の契約（鍵・暗号文・署名の長さ、`decaps(encaps(pk)) の共有鍵一致` など）を Kei で書いて PBT で裏付ける。TLS は X25519MLKEM768 のハイブリッド鍵交換を既定で有効にする。秘密データを扱う関数は定数時間であることを要件にし、分岐・添字に秘密値を使うと警告する検査（秘密値の型 `Secret<T>` 案）を本項で設計する。

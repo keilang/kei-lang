@@ -1,0 +1,119 @@
+// A JSON API with a small web page: a to-do list kept in memory.
+//
+//   kei build examples/todo -o todo && ./todo 8080
+//   open http://localhost:8080/
+//   curl -i localhost:8080/api/todos
+//   curl -i -X POST localhost:8080/api/todos -H 'content-type: application/json' -d '{"title":"write docs"}'
+//   curl -i -X PATCH localhost:8080/api/todos/1 -H 'content-type: application/json' -d '{"done":true}'
+//   curl -i -X DELETE localhost:8080/api/todos/1
+//
+// What it shows:
+// - routing with `http.route_match` (`/api/todos/:id`), returning 404 or 405
+//   (with an `Allow` header) for everything else;
+// - strict JSON input: `json.parse` rejects malformed text, and the handlers
+//   reject unknown fields, wrong types and overly long titles with a JSON
+//   error, so a typo in a client is reported instead of silently ignored;
+// - JSON output built as a `json.Json` value and encoded by `json.encode`,
+//   so the response is always valid JSON and escaping is never done by hand;
+// - static files under `/static/` through `http.static_file`, which cannot
+//   reach outside its directory;
+// - an access log line per request on stderr.
+//
+// The application (package `api`) takes the state and a request and returns
+// a response. It is proved like any other code (`kei verify examples/todo`),
+// and the properties in `props` are checked by `kei test examples/todo/props`.
+// Run it from the repository root (static files are read from
+// `examples/todo/static`). The state lives in the process, so run a single
+// worker (the default here); multiple workers would each keep their own list.
+
+import "example.com/todo/api"
+import "std/http"
+import "std/intmap"
+import "std/json"
+import "std/net"
+import "std/os"
+import "std/strconv"
+
+// ---- the server
+
+fn starts(s: Str, p: Str) -> Bool {
+    return len(s) >= len(p) && substr(s, 0, len(p)) == p
+}
+
+fn handle(io: Io, inout app: api.App, req: http.Request) -> http.Response
+    requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
+    ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
+{
+    if starts(req.path, "/api/") {
+        let r = api.api(&app, req)
+        return r
+    }
+    if req.path == "/health" {
+        return api.reply_json(200, json.Obj([api.member("ok", json.Bool(true))]))
+    }
+    if req.method != "GET" && req.method != "HEAD" {
+        return api.not_allowed("GET, HEAD")
+    }
+    if req.path == "/" {
+        var r = req
+        r.path = "/static/index.html"
+        return http.static_file(io, "/static/", "examples/todo/static", r)
+    }
+    if starts(req.path, "/static/") {
+        return http.static_file(io, "/static/", "examples/todo/static", req)
+    }
+    return api.error(404, "not found")
+}
+
+fn port_arg(io: Io) -> Int
+    ensures 1 <= result && result <= 65535
+{
+    let a = os.args(io)
+    if len(a) < 1 {
+        return 8080
+    }
+    let r = strconv.parse_int(a[0])
+    match r {
+        Ok(n) => {
+            if 1 <= n && n <= 65535 {
+                return n
+            }
+            return 8080
+        }
+        Err(_) => {
+            return 8080
+        }
+    }
+}
+
+fn main(io: Io) {
+    let cfg = http.defaults("0.0.0.0", port_arg(io))
+    var srv = http.serve(io, cfg)
+    if http.running(srv) {
+        os.eprint(io, "listening on http://localhost:" + to_str(cfg.port) + "/\n")
+    }
+    var app = api.new_app()
+    while http.running(srv)
+        invariant intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387904
+        decreases *
+    {
+        let ev = http.next(io, &srv)
+        match ev {
+            http.Incoming(t, req) => {
+                let start = net.now_ms(io)
+                if app.next_id > 4611686018427387903 {
+                    app = api.new_app()
+                }
+                let resp = handle(io, &app, req)
+                http.reply(io, &srv, t, resp)
+                let ms = net.now_ms(io) - start
+                os.eprint(io, req.method + " " + strconv.quote(req.target) + " " + to_str(resp.status) + " " + to_str(ms) + "ms\n")
+            },
+            http.Idle => {},
+        }
+    }
+    if http.error(srv) != "" {
+        os.eprint(io, http.error(srv) + "\n")
+        os.exit(io, 1)
+    }
+}

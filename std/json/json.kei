@@ -1,0 +1,831 @@
+// std/json: JSON (RFC 8259) values, a strict parser and an encoder, written
+// in Kei and proved free of out-of-bounds access, overflow and
+// non-termination.
+//
+// The parser follows the strict defaults of Go's encoding/json/v2: input
+// that is not valid UTF-8, an object with a duplicate key, an escape for a
+// lone UTF-16 surrogate, a byte order mark, trailing data and nesting deeper
+// than `max_depth` are all rejected with the offset of the offending byte,
+// never repaired. Numbers keep their exact text (`Num("1.50")`), so nothing
+// is rounded; `as_int` converts integers.
+
+import "std/encoding"
+import "std/strconv"
+import "std/strmap"
+
+pub enum Json {
+    Null,
+    Bool(Bool),
+    // the number's text, as written (always valid JSON number syntax when
+    // it comes from `parse`; `encode` checks values built by hand)
+    Num(Str),
+    // decoded text: UTF-8, escapes resolved
+    Text(Str),
+    Arr([Json]),
+    // members in input order; `parse` never produces duplicate keys
+    Obj([Member]),
+}
+
+pub struct Member {
+    key: Str,
+    value: Json,
+}
+
+// Why parsing or encoding failed: the offset of the offending byte in the
+// input (for `encode`, 0) and a short reason.
+pub struct JsonError {
+    at: Int,
+    reason: Str,
+}
+
+pub struct Options {
+    // objects and arrays nested deeper than this are rejected
+    max_depth: Int,
+    // longer input is rejected before parsing
+    max_bytes: Int,
+}
+
+// 1000 levels of nesting and 16 MiB of input.
+pub fn defaults() -> Options
+    ensures 1 <= result.max_depth && result.max_depth <= 100000 && 0 <= result.max_bytes
+{
+    return Options { max_depth: 1000, max_bytes: 16777216 }
+}
+
+fn bad(at: Int, why: Str) -> JsonError {
+    return JsonError { at: at, reason: why }
+}
+
+// ---- scanning
+
+fn is_ws(c: Int) -> Bool {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+fn is_digit(c: Int) -> Bool {
+    return '0' <= c && c <= '9'
+}
+
+fn skip_ws(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s)
+{
+    var j = i
+    while j < len(s) && is_ws(s[j])
+        invariant i <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    return j
+}
+
+fn digits_from(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s)
+    ensures !(i < len(s) && is_digit(s[i])) || i < result
+{
+    var j = i
+    while j < len(s) && is_digit(s[j])
+        invariant i <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    return j
+}
+
+// The end of the number that starts at i:
+// `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?`, or -1 with no
+// valid number there.
+fn number_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures result == -1 || (i < result && result <= len(s))
+{
+    var j = i
+    if j < len(s) && s[j] == '-' {
+        j = j + 1
+    }
+    if j >= len(s) || !is_digit(s[j]) {
+        return -1
+    }
+    if s[j] == '0' {
+        j = j + 1
+    } else {
+        j = digits_from(s, j)
+    }
+    if j < len(s) && s[j] == '.' {
+        let k = digits_from(s, j + 1)
+        if k == j + 1 {
+            return -1
+        }
+        j = k
+    }
+    if j < len(s) && (s[j] == 'e' || s[j] == 'E') {
+        var k = j + 1
+        if k < len(s) && (s[k] == '+' || s[k] == '-') {
+            k = k + 1
+        }
+        let m = digits_from(s, k)
+        if m == k {
+            return -1
+        }
+        j = m
+    }
+    return j
+}
+
+// Whether t is exactly one JSON number.
+pub fn is_number(t: Str) -> Bool {
+    return number_end(t, 0) == len(t)
+}
+
+fn hex4(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures -1 <= result && result <= 65535
+    ensures result < 0 || i <= len(s) - 4
+{
+    if i > len(s) - 4 {
+        return -1
+    }
+    let a = encoding.hex_value(s[i])
+    let b = encoding.hex_value(s[i + 1])
+    let c = encoding.hex_value(s[i + 2])
+    let d = encoding.hex_value(s[i + 3])
+    if a < 0 || b < 0 || c < 0 || d < 0 {
+        return -1
+    }
+    return ((a * 16 + b) * 16 + c) * 16 + d
+}
+
+// UTF-8 for a Unicode scalar value.
+fn utf8_of(cp: Int) -> Str
+    requires 0 <= cp && cp <= 1114111
+{
+    if cp < 128 {
+        return from_byte(cp)
+    }
+    if cp < 2048 {
+        return from_byte(192 + cp / 64) + from_byte(128 + cp % 64)
+    }
+    if cp < 65536 {
+        return from_byte(224 + cp / 4096) + from_byte(128 + (cp / 64) % 64) + from_byte(128 + cp % 64)
+    }
+    return from_byte(240 + cp / 262144) + from_byte(128 + (cp / 4096) % 64) + from_byte(128 + (cp / 64) % 64) + from_byte(128 + cp % 64)
+}
+
+struct Escape {
+    text: Str,
+    end: Int,
+}
+
+// The escape sequence after the backslash at i.
+fn escape_at(s: Str, i: Int) -> Result<Escape, JsonError>
+    requires 0 <= i && i < len(s) && s[i] == '\\'
+    ensures match result { Ok(e) => i < e.end && e.end <= len(s), Err(e) => 0 <= e.at && e.at <= len(s) }
+{
+    if i + 1 >= len(s) {
+        return Err(bad(len(s), "unterminated string"))
+    }
+    let c = s[i + 1]
+    if c == 'u' {
+        return unicode_escape(s, i)
+    }
+    var t = ""
+    if c == '"' {
+        t = "\""
+    } else if c == '\\' {
+        t = "\\"
+    } else if c == '/' {
+        t = "/"
+    } else if c == 'b' {
+        t = from_byte(8)
+    } else if c == 'f' {
+        t = from_byte(12)
+    } else if c == 'n' {
+        t = "\n"
+    } else if c == 'r' {
+        t = "\r"
+    } else if c == 't' {
+        t = "\t"
+    } else {
+        return Err(bad(i + 1, "invalid escape"))
+    }
+    return Ok(Escape { text: t, end: i + 2 })
+}
+
+// `\uXXXX`, or a surrogate pair `\uD8XX\uDCXX`. A lone surrogate is an error.
+fn unicode_escape(s: Str, i: Int) -> Result<Escape, JsonError>
+    requires 0 <= i && i < len(s) - 1
+    ensures match result { Ok(e) => i < e.end && e.end <= len(s), Err(e) => 0 <= e.at && e.at <= len(s) }
+{
+    let hi = hex4(s, i + 2)
+    if hi < 0 {
+        return Err(bad(i, "invalid \\u escape"))
+    }
+    if 56320 <= hi && hi <= 57343 {
+        return Err(bad(i, "lone UTF-16 surrogate"))
+    }
+    if hi < 55296 || hi > 56319 {
+        return Ok(Escape { text: utf8_of(hi), end: i + 6 })
+    }
+    if i + 6 > len(s) - 2 || s[i + 6] != '\\' || s[i + 7] != 'u' {
+        return Err(bad(i, "lone UTF-16 surrogate"))
+    }
+    let lo = hex4(s, i + 8)
+    if lo < 56320 || lo > 57343 {
+        return Err(bad(i, "lone UTF-16 surrogate"))
+    }
+    return Ok(Escape { text: utf8_of(65536 + (hi - 55296) * 1024 + (lo - 56320)), end: i + 12 })
+}
+
+struct Quoted {
+    text: Str,
+    end: Int,
+}
+
+// The string whose opening quote is at i.
+fn string_at(s: Str, i: Int) -> Result<Quoted, JsonError>
+    requires 0 <= i && i < len(s) && s[i] == '"'
+    ensures match result { Ok(t) => i < t.end && t.end <= len(s), Err(e) => 0 <= e.at && e.at <= len(s) }
+{
+    var o = ""
+    var j = i + 1
+    var run = j
+    while j < len(s)
+        invariant i < run && run <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        let c = s[j]
+        if c == '"' {
+            o = o + substr(s, run, j)
+            return Ok(Quoted { text: o, end: j + 1 })
+        }
+        if c < 32 {
+            return Err(bad(j, "control character in string"))
+        }
+        if c == '\\' {
+            o = o + substr(s, run, j)
+            let e = escape_at(s, j)?
+            o = o + e.text
+            j = e.end
+            run = j
+        } else if c < 128 {
+            j = j + 1
+        } else {
+            let w = encoding.utf8_width(s, j)
+            if w == 0 {
+                return Err(bad(j, "invalid UTF-8"))
+            }
+            j = j + w
+        }
+    }
+    return Err(bad(len(s), "unterminated string"))
+}
+
+fn word_at(s: Str, i: Int, w: Str) -> Bool
+    requires 0 <= i && i <= len(s)
+    ensures !result || len(w) <= len(s) - i
+{
+    if len(w) > len(s) - i {
+        return false
+    }
+    return substr(s, i, i + len(w)) == w
+}
+
+// ---- parsing
+
+struct Step {
+    v: Json,
+    end: Int,
+}
+
+fn value_at(s: Str, i: Int, depth: Int, o: Options) -> Result<Step, JsonError>
+    requires 0 <= i && i <= len(s) && 0 <= depth && depth <= o.max_depth && o.max_depth <= 100000
+    ensures match result { Ok(st) => i < st.end && st.end <= len(s), Err(e) => 0 <= e.at && e.at <= len(s) }
+    decreases 2 * (o.max_depth - depth) + 1
+{
+    let j = skip_ws(s, i)
+    if j == len(s) {
+        return Err(bad(j, "unexpected end of input"))
+    }
+    let c = s[j]
+    if c == '{' || c == '[' {
+        if depth == o.max_depth {
+            return Err(bad(j, "nesting too deep"))
+        }
+        if c == '{' {
+            return object_at(s, j, depth + 1, o)
+        }
+        return array_at(s, j, depth + 1, o)
+    }
+    if c == '"' {
+        let t = string_at(s, j)?
+        return Ok(Step { v: Text(t.text), end: t.end })
+    }
+    if c == '-' || is_digit(c) {
+        let e = number_end(s, j)
+        if e < 0 {
+            return Err(bad(j, "invalid number"))
+        }
+        return Ok(Step { v: Num(substr(s, j, e)), end: e })
+    }
+    return literal_at(s, j)
+}
+
+fn literal_at(s: Str, j: Int) -> Result<Step, JsonError>
+    requires 0 <= j && j < len(s)
+    ensures match result { Ok(st) => j < st.end && st.end <= len(s), Err(e) => 0 <= e.at && e.at <= len(s) }
+{
+    if word_at(s, j, "true") {
+        return Ok(Step { v: Bool(true), end: j + 4 })
+    }
+    if word_at(s, j, "false") {
+        return Ok(Step { v: Bool(false), end: j + 5 })
+    }
+    if word_at(s, j, "null") {
+        return Ok(Step { v: Null, end: j + 4 })
+    }
+    return Err(bad(j, "unexpected character"))
+}
+
+// The array whose `[` is at i.
+fn array_at(s: Str, i: Int, depth: Int, o: Options) -> Result<Step, JsonError>
+    requires 0 <= i && i < len(s) && 1 <= depth && depth <= o.max_depth && o.max_depth <= 100000
+    ensures match result { Ok(st) => i < st.end && st.end <= len(s), Err(e) => 0 <= e.at && e.at <= len(s) }
+    decreases 2 * (o.max_depth - depth) + 2
+{
+    var xs: [Json] = []
+    var j = skip_ws(s, i + 1)
+    if j < len(s) && s[j] == ']' {
+        return Ok(Step { v: Arr(xs), end: j + 1 })
+    }
+    while j < len(s)
+        invariant i < j && j <= len(s)
+        decreases len(s) - j
+    {
+        let st = value_at(s, j, depth, o)?
+        xs = push(xs, st.v)
+        let k = skip_ws(s, st.end)
+        if k == len(s) {
+            return Err(bad(k, "unexpected end of input"))
+        }
+        if s[k] == ']' {
+            return Ok(Step { v: Arr(xs), end: k + 1 })
+        }
+        if s[k] != ',' {
+            return Err(bad(k, "expected ',' or ']'"))
+        }
+        j = k + 1
+    }
+    return Err(bad(len(s), "unexpected end of input"))
+}
+
+// The object whose `{` is at i.
+fn object_at(s: Str, i: Int, depth: Int, o: Options) -> Result<Step, JsonError>
+    requires 0 <= i && i < len(s) && 1 <= depth && depth <= o.max_depth && o.max_depth <= 100000
+    ensures match result { Ok(st) => i < st.end && st.end <= len(s), Err(e) => 0 <= e.at && e.at <= len(s) }
+    decreases 2 * (o.max_depth - depth) + 2
+{
+    var ms: [Member] = []
+    var seen = strmap.new_set()
+    var j = skip_ws(s, i + 1)
+    if j < len(s) && s[j] == '}' {
+        return Ok(Step { v: Obj(ms), end: j + 1 })
+    }
+    while j < len(s)
+        invariant i < j && j <= len(s) && strmap.set_ok(seen)
+        decreases len(s) - j
+    {
+        if s[j] != '"' {
+            return Err(bad(j, "expected a string key"))
+        }
+        let key = string_at(s, j)?
+        let fresh = strmap.set_add(&seen, key.text)
+        if !fresh {
+            return Err(bad(j, "duplicate key"))
+        }
+        let c = skip_ws(s, key.end)
+        if c == len(s) || s[c] != ':' {
+            return Err(bad(c, "expected ':'"))
+        }
+        let st = value_at(s, c + 1, depth, o)?
+        ms = push(ms, Member { key: key.text, value: st.v })
+        let k = skip_ws(s, st.end)
+        if k == len(s) {
+            return Err(bad(k, "unexpected end of input"))
+        }
+        if s[k] == '}' {
+            return Ok(Step { v: Obj(ms), end: k + 1 })
+        }
+        if s[k] != ',' {
+            return Err(bad(k, "expected ',' or '}'"))
+        }
+        j = skip_ws(s, k + 1)
+    }
+    return Err(bad(len(s), "unexpected end of input"))
+}
+
+// Parses one JSON value with the default options.
+pub fn parse(s: Str) -> Result<Json, JsonError> {
+    return parse_with(s, defaults())
+}
+
+// Parses one JSON value, optionally surrounded by whitespace.
+pub fn parse_with(s: Str, o: Options) -> Result<Json, JsonError>
+    ensures match result { Ok(v) => true, Err(e) => 0 <= e.at && e.at <= len(s) }
+{
+    if len(s) > o.max_bytes {
+        return Err(bad(0, "input too large"))
+    }
+    if o.max_depth < 0 || o.max_depth > 100000 {
+        return Err(bad(0, "invalid options"))
+    }
+    let st = value_at(s, 0, 0, o)?
+    let k = skip_ws(s, st.end)
+    if k != len(s) {
+        return Err(bad(k, "unexpected data after the value"))
+    }
+    return Ok(st.v)
+}
+
+// ---- encoding
+
+fn hex_digit(d: Int) -> Str
+    requires 0 <= d && d <= 15
+{
+    return substr("0123456789abcdef", d, d + 1)
+}
+
+// s as a JSON string literal. Control characters, `"` and `\` are escaped;
+// everything else is copied, so s must be valid UTF-8.
+fn quote_into(inout o: Str, s: Str) {
+    o = o + "\""
+    var run = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= run && run <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c < 32 || c == '"' || c == '\\' {
+            o = o + substr(s, run, i)
+            if c == '"' {
+                o = o + "\\\""
+            } else if c == '\\' {
+                o = o + "\\\\"
+            } else if c == '\n' {
+                o = o + "\\n"
+            } else if c == '\r' {
+                o = o + "\\r"
+            } else if c == '\t' {
+                o = o + "\\t"
+            } else {
+                o = o + "\\u00" + hex_digit(c / 16) + hex_digit(c % 16)
+            }
+            run = i + 1
+        }
+        i = i + 1
+    }
+    o = o + substr(s, run, len(s)) + "\""
+}
+
+// The value as compact JSON text. Fails for a number whose text is not a
+// JSON number, a string or key that is not valid UTF-8, an object with a
+// duplicate key, or nesting deeper than 10000 levels, so the output always
+// parses back to the same value.
+pub fn encode(v: Json) -> Result<Str, JsonError> {
+    var o = ""
+    let r = encode_into(&o, v, 10000)
+    if r != "" {
+        return Err(bad(0, r))
+    }
+    return Ok(o)
+}
+
+// Appends v to o; returns "" or why v cannot be encoded.
+fn encode_into(inout o: Str, v: Json, fuel: Int) -> Str
+    requires 0 <= fuel && fuel <= 10000
+    decreases 2 * fuel + 1
+{
+    match v {
+        Null => {
+            o = o + "null"
+        }
+        Bool(b) => {
+            if b {
+                o = o + "true"
+            } else {
+                o = o + "false"
+            }
+        }
+        Num(t) => {
+            if !is_number(t) {
+                return "invalid number"
+            }
+            o = o + t
+        }
+        Text(t) => {
+            if !encoding.is_utf8(t) {
+                return "string is not valid UTF-8"
+            }
+            quote_into(&o, t)
+        }
+        Arr(xs) => {
+            if fuel == 0 {
+                return "nesting too deep"
+            }
+            let r = array_into(&o, xs, fuel - 1)
+            return r
+        }
+        Obj(ms) => {
+            if fuel == 0 {
+                return "nesting too deep"
+            }
+            let r = object_into(&o, ms, fuel - 1)
+            return r
+        }
+    }
+    return ""
+}
+
+fn array_into(inout o: Str, xs: [Json], fuel: Int) -> Str
+    requires 0 <= fuel && fuel <= 10000
+    decreases 2 * fuel + 2
+{
+    o = o + "["
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            o = o + ","
+        }
+        let r = encode_into(&o, xs[i], fuel)
+        if r != "" {
+            return r
+        }
+        i = i + 1
+    }
+    o = o + "]"
+    return ""
+}
+
+fn object_into(inout o: Str, ms: [Member], fuel: Int) -> Str
+    requires 0 <= fuel && fuel <= 10000
+    decreases 2 * fuel + 2
+{
+    var seen = strmap.new_set()
+    o = o + "{"
+    var i = 0
+    while i < len(ms)
+        invariant 0 <= i && i <= len(ms) && strmap.set_ok(seen)
+        decreases len(ms) - i
+    {
+        let m = ms[i]
+        if !encoding.is_utf8(m.key) {
+            return "key is not valid UTF-8"
+        }
+        let fresh = strmap.set_add(&seen, m.key)
+        if !fresh {
+            return "duplicate key"
+        }
+        if i > 0 {
+            o = o + ","
+        }
+        quote_into(&o, m.key)
+        o = o + ":"
+        let r = encode_into(&o, m.value, fuel)
+        if r != "" {
+            return r
+        }
+        i = i + 1
+    }
+    o = o + "}"
+    return ""
+}
+
+// ---- building and reading values
+
+// An integer as a JSON number.
+pub fn int(n: Int) -> Json {
+    return Num(to_str(n))
+}
+
+// A number from its text, if the text is a JSON number.
+pub fn number(t: Str) -> Option<Json> {
+    if is_number(t) {
+        return Some(Num(t))
+    }
+    return None
+}
+
+// The value of `key` in an object.
+pub fn get(v: Json, key: Str) -> Option<Json> {
+    match v {
+        Obj(ms) => {
+            var i = 0
+            while i < len(ms)
+                invariant 0 <= i && i <= len(ms)
+                decreases len(ms) - i
+            {
+                if ms[i].key == key {
+                    return Some(ms[i].value)
+                }
+                i = i + 1
+            }
+        }
+        _ => {}
+    }
+    return None
+}
+
+// The k-th element of an array.
+pub fn at(v: Json, k: Int) -> Option<Json> {
+    match v {
+        Arr(xs) => {
+            if 0 <= k && k < len(xs) {
+                return Some(xs[k])
+            }
+        }
+        _ => {}
+    }
+    return None
+}
+
+// The number of elements of an array or members of an object; 0 otherwise.
+pub fn size(v: Json) -> Int
+    ensures result >= 0
+{
+    match v {
+        Arr(xs) => {
+            return len(xs)
+        }
+        Obj(ms) => {
+            return len(ms)
+        }
+        _ => {
+            return 0
+        }
+    }
+}
+
+pub fn as_str(v: Json) -> Option<Str> {
+    match v {
+        Text(t) => {
+            return Some(t)
+        }
+        _ => {
+            return None
+        }
+    }
+}
+
+pub fn as_bool(v: Json) -> Option<Bool> {
+    match v {
+        Bool(b) => {
+            return Some(b)
+        }
+        _ => {
+            return None
+        }
+    }
+}
+
+// An integer number (no fraction or exponent) that fits in an Int.
+pub fn as_int(v: Json) -> Option<Int> {
+    match v {
+        Num(t) => {
+            let r = strconv.parse_int(t)
+            match r {
+                Ok(n) => {
+                    return Some(n)
+                }
+                Err(_) => {
+                    return None
+                }
+            }
+        }
+        _ => {
+            return None
+        }
+    }
+}
+
+pub fn is_null(v: Json) -> Bool {
+    return v is Null
+}
+
+// Whether a and b are the same value (numbers compare by text; object
+// members in order). Values nested deeper than 10000 levels compare unequal.
+pub fn equal(a: Json, b: Json) -> Bool {
+    return same(a, b, 10000)
+}
+
+fn same(a: Json, b: Json, fuel: Int) -> Bool
+    requires 0 <= fuel && fuel <= 10000
+    decreases 2 * fuel + 1
+{
+    match a {
+        Null => {
+            return b is Null
+        }
+        Bool(x) => {
+            match b {
+                Bool(y) => {
+                    return x == y
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+        Num(x) => {
+            match b {
+                Num(y) => {
+                    return x == y
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+        Text(x) => {
+            match b {
+                Text(y) => {
+                    return x == y
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+        Arr(xs) => {
+            match b {
+                Arr(ys) => {
+                    if fuel == 0 {
+                        return false
+                    }
+                    return same_arrays(xs, ys, fuel - 1)
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+        Obj(xs) => {
+            match b {
+                Obj(ys) => {
+                    if fuel == 0 {
+                        return false
+                    }
+                    return same_members(xs, ys, fuel - 1)
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+    }
+}
+
+fn same_arrays(xs: [Json], ys: [Json], fuel: Int) -> Bool
+    requires 0 <= fuel && fuel <= 10000
+    decreases 2 * fuel + 2
+{
+    if len(xs) != len(ys) {
+        return false
+    }
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && len(xs) == len(ys)
+        decreases len(xs) - i
+    {
+        if !same(xs[i], ys[i], fuel) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn same_members(xs: [Member], ys: [Member], fuel: Int) -> Bool
+    requires 0 <= fuel && fuel <= 10000
+    decreases 2 * fuel + 2
+{
+    if len(xs) != len(ys) {
+        return false
+    }
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && len(xs) == len(ys)
+        decreases len(xs) - i
+    {
+        if xs[i].key != ys[i].key || !same(xs[i].value, ys[i].value, fuel) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}

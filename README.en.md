@@ -265,11 +265,18 @@ fn main(io: Io) {
 - **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
 - **Fixed-width integers**: `Byte`, `U16`, `U32` and `I32` are `Int` values with a range, usable without an import. Nothing wraps or truncates silently: storing a value in a narrower type is a proof obligation. Wrapping is spelled out (`wrap_u32(x)`, `wrapping_add(a, b)`), and bit operations are functions such as `bit_xor`, `shl` and `rotr`, so operator precedence cannot be misread. A SHA-256 implementation written with `U32` is fully proved.
 - **Maps and sets**: `Map<V>` and `Set` in `std/strmap` (string keys) and `std/intmap` (integer keys). They keep insertion order, and `get` returns an `Option<V>`. The internal invariants (distinct keys, correct probing) and the contracts of `put`, `get` and `remove` are proved. On the word-frequency benchmark they run faster than Go's `map`.
+- **JSON**: `parse` in `std/json` rejects invalid UTF-8, duplicate keys and excessive nesting with the offending offset, and `encode` output always parses back to the same value. Numbers keep their text, so nothing is rounded.
+- **Cryptography**: `std/crypto` provides SHA-2, HMAC, HKDF, ChaCha20-Poly1305, X25519, Ed25519 and OS randomness. The primitives use bundled, formally verified HACL\* code; HMAC and HKDF are written in Kei and proved. A key or nonce of the wrong length is a proof failure, and a tampered ciphertext returns `None`, so unauthenticated plaintext is never handed out. Old algorithms such as MD5, SHA-1 and CBC are deliberately left out.
 - **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders and validators reject non-canonical input and report the offset of the first invalid byte.
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
 
-See [`examples/webserver`](examples/webserver/main.kei) for a full example and [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS (`https://`) and structured concurrency are planned. TLS support will be restricted to TLS 1.3 with AEAD cipher suites and use the post-quantum hybrid X25519MLKEM768 as the default key exchange ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese).
+There are two examples:
+
+- [`examples/todo`](examples/todo): a JSON API (create, list, read, update, delete) with a small web page that uses it. It shows routing on `/api/todos/:id`, strict JSON input that reports unknown fields and wrong types with status 400, JSON output built with `json.encode`, static files and an access log. The API is a separate package without I/O, so every function is proved, and property tests check it further (every input gets a 2xx or 4xx with a valid JSON body, a created item can be read back, and so on). Run `kei build examples/todo -o todo && ./todo 8080` and open http://localhost:8080/.
+- [`examples/webserver`](examples/webserver/main.kei): a minimal server with routing, a query parameter and static files.
+
+See [docs/05-net.md](docs/05-net.md) (Japanese) for the design. TLS (`https://`) and structured concurrency are planned. TLS support will be restricted to TLS 1.3 with AEAD cipher suites and use the post-quantum hybrid X25519MLKEM768 as the default key exchange ([ADR 0006](docs/adr/0006-tls-and-crypto-policy.md), Japanese).
 
 ## Self-hosting
 
@@ -290,7 +297,7 @@ Kei 0.1 is a **research prototype**, not ready for production.
 
 - No constrained generics (type parameters that support `==` and the like), maps with arbitrary key types (keys are `Str` or `Int` for now) or directly nested arrays (`[[T]]`) yet.
 - Concurrency, effect rows and `protocol` are on the roadmap.
-- The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`).
+- The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`). For programs that use `std/crypto`, the bundled HACL\* code is also included.
 
 See [known limitations in the language reference](docs/03-language.md#既知の制限v01) (Japanese) for details.
 
@@ -343,7 +350,7 @@ src/
   codegen.rs                    C generation and the PBT harness
   diag.rs                       diagnostics and error codes
   main.rs                       CLI
-std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/encoding and std/http are proved; std/os and std/net include trusted externs)
+std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/json, std/encoding and std/http are proved; std/os, std/net and std/crypto include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
 ```
 

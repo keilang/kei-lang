@@ -9,7 +9,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0003](0003-errors-as-values-and-safe-types.md) | 失敗は値で返し、危険な入力は型で防ぐ | 採用 |
 | [0004](0004-smt-first-with-pbt.md) | 検証は SMT 自動証明を主軸に、PBT を並ぶ柱に、Lean を逃げ道にする | 採用 |
 | [0005](0005-ai-friendly-accident-resistant.md) | 設計の軸: AI が扱いやすく、事故が起こりにくいこと | 採用 |
-| [0006](0006-tls-and-crypto-policy.md) | TLS と暗号は現代的な方式だけを採用し、耐量子のハイブリッドを既定にする | 採用 |
+| [0006](0006-tls-and-crypto-policy.md) | TLS と暗号は現代的な方式だけを採用し、耐量子のハイブリッドを既定にする | 採用（証明書の検証は 0019 で置き換え） |
 | [0007](0007-generics-by-monomorphization.md) | ジェネリクスは単相化し、インスタンスごとに検証する | 採用 |
 | [0008](0008-option-result-and-question-mark.md) | `Option`・`Result` は `std/core` に置いて import なしで使えるようにし、`?` は文の値に限定する | 採用 |
 | [0009](0009-kei-fmt-token-layout.md) | `kei fmt` はトークン列の空白だけを整え、改行は書き手に任せる | 採用 |
@@ -19,7 +19,10 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0013](0013-structural-equality-in-contracts.md) | 仕様の中の `==` はすべての型で構造的等価とし、フロントエンドが比較関数を生成する | 採用 |
 | [0014](0014-hash-maps-strmap-intmap.md) | Map と Set は、キーの型ごとのパッケージとして Kei で実装し、索引の不変条件まで証明する | 採用 |
 | [0015](0015-if-expressions-and-typed-empty-arrays.md) | 式としての `if` と `Bool` の `match` を入れ、`[]` は使う場所の型から決める | 採用 |
+| [0016](0016-json-values-and-strict-parsing.md) | JSON は木の値として表し、数値はテキストのまま保持し、厳格に受理する | 採用 |
 | [0017](0017-fixed-width-integers.md) | 固定幅整数は `Int` の篩型として入れ、ラップとビット演算は組み込み関数で明示する | 採用 |
+| [0018](0018-bundled-hacl-crypto.md) | 暗号プリミティブは HACL\* の検証済み C を 1 ファイルにまとめて同梱し、HMAC と HKDF は Kei で書く | 採用 |
+| [0019](0019-certificate-chain-signatures.md) | 証明書チェーンの署名は WebPKI に合わせて受け入れ、ハンドシェイクの署名は現代的な方式だけにする | 採用 |
 | [0020](0020-proof-stability.md) | 証明の安定性は、Z3 のシードと事実の並び順を変えて繰り返し証明して測る | 採用 |
 
 ## 書き方

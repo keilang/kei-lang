@@ -29,7 +29,7 @@ fn main(io: Io) {
 }
 ```
 
-完全な例は [examples/webserver](../examples/webserver/main.kei) です（`kei build examples/webserver -o ws && ./ws 8080 4`）。
+完全な例は [examples/todo](../examples/todo)（JSON API と Web ページ。`kei build examples/todo -o todo && ./todo 8080`）と [examples/webserver](../examples/webserver/main.kei)（最小の例。`kei build examples/webserver -o ws && ./ws 8080 4`）です。
 
 ## 構成
 

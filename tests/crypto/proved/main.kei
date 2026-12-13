@@ -1,0 +1,8 @@
+// Imports std/crypto so that `kei verify --strict` proves every function of
+// the package (std packages are proved through a program that uses them).
+import "std/crypto"
+import "std/os"
+
+fn main(io: Io) {
+    os.print(io, to_str(len(crypto.sha256(""))) + "\n")
+}

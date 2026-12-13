@@ -1,0 +1,71 @@
+// Parses each file named on the command line with std/json and prints one
+// line per file: "accept <path>" or "reject <path> <offset> <reason>".
+// With `--roundtrip`, accepted values are also encoded, parsed again and
+// compared. Driven by tests/stdlib.rs over JSONTestSuite.
+import "std/json"
+import "std/os"
+
+fn check(io: Io, path: Str, roundtrip: Bool) {
+    let r = os.read_file(io, path)
+    match r {
+        os.Content(text) => {
+            let v = json.parse(text)
+            match v {
+                Ok(x) => {
+                    var line = "accept " + path
+                    if roundtrip {
+                        line = line + " " + again(x)
+                    }
+                    os.print(io, line + "\n")
+                }
+                Err(e) => {
+                    os.print(io, "reject " + path + " " + to_str(e.at) + " " + e.reason + "\n")
+                }
+            }
+        }
+        os.ReadError(why) => {
+            os.print(io, "error " + path + " " + why + "\n")
+        }
+    }
+}
+
+// "same" when encoding x and parsing the text gives x back.
+fn again(x: json.Json) -> Str {
+    let t = json.encode(x)
+    match t {
+        Ok(text) => {
+            let y = json.parse(text)
+            match y {
+                Ok(z) => {
+                    if json.equal(x, z) {
+                        return "same"
+                    }
+                    return "changed"
+                }
+                Err(e) => {
+                    return "unparsable: " + e.reason
+                }
+            }
+        }
+        Err(e) => {
+            return "unencodable: " + e.reason
+        }
+    }
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    var roundtrip = false
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a)
+        decreases len(a) - i
+    {
+        if a[i] == "--roundtrip" {
+            roundtrip = true
+        } else {
+            check(io, a[i], roundtrip)
+        }
+        i = i + 1
+    }
+}

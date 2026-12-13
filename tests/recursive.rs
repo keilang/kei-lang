@@ -26,6 +26,10 @@ fn recursive_programs_are_verified_run_and_tested() {
     let (code, out, err) = kei(&["run", "tests/recursive/list.kei", "--strict"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out, "2\n1\n");
+    // recursion through an array of the recursive type, bounded by fuel
+    let (code, out, err) = kei(&["run", "tests/recursive/arrays.kei", "--strict"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "3\n");
     // the test harness builds recursive values and checks the contracts on them
     for file in ["tests/recursive/bst.kei", "tests/recursive/shapes.kei", "tests/recursive/list.kei"] {
         let (code, _, err) = kei(&["test", file, "--strict"]);

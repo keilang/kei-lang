@@ -1069,6 +1069,10 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             "diverges": diverges,
         }));
     }
+    let mut trusted_base = vec!["kei compiler (this version)", "SMT solver", "C compiler", "kei runtime (arrays, strings, println)"];
+    if c.prog.fns.iter().any(|f| f.kind == FnKind::Extern && f.name.rsplit('.').next().unwrap_or(&f.name).starts_with("crypto_")) {
+        trusted_base.push("HACL* verified C for std/crypto (runtime/hacl, see its header for the commit)");
+    }
     let cert = json!({
         "kei_cert_version": 1,
         "kei_version": VERSION,
@@ -1078,7 +1082,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "solver": verify::z3_path(),
         "test_seed": o.seed,
         "test_iterations": o.n,
-        "trusted_base": ["kei compiler (this version)", "SMT solver", "C compiler", "kei runtime (arrays, strings, println)"],
+        "trusted_base": trusted_base,
         "trusted_externs": c.prog.fns.iter().filter(|f| f.kind == FnKind::Extern).map(|f| &f.name).collect::<Vec<_>>(),
         "assumed": [],
         "escapes": escapes,

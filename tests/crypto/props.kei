@@ -1,0 +1,211 @@
+// Known-answer vectors and properties for std/crypto, checked by `kei test`.
+// The vectors come from FIPS 180-4 (SHA-2), RFC 4231 (HMAC), RFC 5869
+// (HKDF), RFC 8439 (ChaCha20-Poly1305), RFC 7748 (X25519) and RFC 8032
+// (Ed25519).
+import "std/core"
+import "std/crypto"
+import "std/encoding"
+
+fn hex(s: Str) -> Str {
+    return encoding.hex_encode(s)
+}
+
+fn bytes(h: Str) -> Str {
+    return core.ok_or(encoding.hex_decode(h), "")
+}
+
+fn repeat(c: Int, n: Int) -> Str
+    requires 0 <= c && c <= 255 && 0 <= n && n <= 1000
+{
+    var o = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        o = o + from_byte(c)
+        i = i + 1
+    }
+    return o
+}
+
+// A 32-byte key and a 12-byte nonce made from arbitrary strings.
+fn key_of(s: Str) -> Str
+    ensures len(result) == 32
+{
+    return crypto.sha256(s)
+}
+
+fn nonce_of(s: Str) -> Str
+    ensures len(result) == 12
+{
+    return substr(crypto.sha256("nonce" + s), 0, 12)
+}
+
+fn opened(o: Option<Str>) -> Str {
+    return core.unwrap_or(o, "<none>")
+}
+
+property sha2_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    assert hex(crypto.sha256("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert hex(crypto.sha256("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert hex(crypto.sha384("abc")) == "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"
+    assert hex(crypto.sha512("abc")) == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+    assert crypto.hash(crypto.Sha384, "abc") == crypto.sha384("abc")
+}
+
+property hmac_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let k = repeat(11, 20)
+    assert hex(crypto.hmac(crypto.Sha256, k, "Hi There")) == "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+    assert hex(crypto.hmac(crypto.Sha384, k, "Hi There")) == "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6"
+    assert hex(crypto.hmac(crypto.Sha512, k, "Hi There")) == "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854"
+    // a key longer than the block is hashed first
+    let big = repeat(170, 131)
+    let m = "Test Using Larger Than Block-Size Key - Hash Key First"
+    assert hex(crypto.hmac(crypto.Sha256, big, m)) == "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+    assert hex(crypto.hmac(crypto.Sha384, big, m)) == "4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952"
+}
+
+property hkdf_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let prk = crypto.hkdf_extract(crypto.Sha256, bytes("000102030405060708090a0b0c"), repeat(11, 22))
+    assert hex(prk) == "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5"
+    assert hex(crypto.hkdf_expand(crypto.Sha256, prk, bytes("f0f1f2f3f4f5f6f7f8f9"), 42)) == "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+    let prk3 = crypto.hkdf_extract(crypto.Sha256, "", repeat(11, 22))
+    assert hex(prk3) == "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04"
+    assert hex(crypto.hkdf_expand(crypto.Sha256, prk3, "", 42)) == "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+    assert crypto.hkdf_expand(crypto.Sha256, prk3, "", 0) == ""
+}
+
+property aead_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let key = key_of("k")
+    let k = bytes("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f")
+    let nonce = bytes("070000004041424344454647")
+    let aad = bytes("50515253c0c1c2c3c4c5c6c7")
+    let pt = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+    if len(k) == 32 && len(nonce) == 12 {
+        let ct = crypto.seal(k, nonce, aad, pt)
+        assert hex(ct) == "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd0600691"
+        assert opened(crypto.open(k, nonce, aad, ct)) == pt
+        assert crypto.open(k, nonce, "", ct) is None
+        assert crypto.open(key, nonce, aad, ct) is None
+    } else {
+        assert false
+    }
+    // too short to hold a tag
+    assert crypto.open(key, nonce_of(""), "", "short") is None
+}
+
+property x25519_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let a = bytes("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+    let b = bytes("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+    if len(a) == 32 && len(b) == 32 {
+        let pa = crypto.x25519_public(a)
+        let pb = crypto.x25519_public(b)
+        assert hex(pa) == "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+        assert hex(pb) == "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
+        assert hex(opened(crypto.x25519(a, pb))) == "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+        assert hex(opened(crypto.x25519(b, pa))) == "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+        // a low-order point gives an all-zero secret, which is refused
+        assert crypto.x25519(a, repeat(0, 32)) is None
+    } else {
+        assert false
+    }
+}
+
+property ed25519_vectors(n: Int)
+    requires 0 <= n && n <= 1
+{
+    let s1 = bytes("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+    let s2 = bytes("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")
+    if len(s1) == 32 && len(s2) == 32 {
+        let p1 = crypto.ed25519_public(s1)
+        let sig1 = crypto.ed25519_sign(s1, "")
+        assert hex(p1) == "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+        assert hex(sig1) == "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+        assert crypto.ed25519_verify(p1, "", sig1)
+        let p2 = crypto.ed25519_public(s2)
+        let sig2 = crypto.ed25519_sign(s2, bytes("72"))
+        assert hex(p2) == "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+        assert hex(sig2) == "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
+        assert crypto.ed25519_verify(p2, bytes("72"), sig2)
+        assert !crypto.ed25519_verify(p2, bytes("73"), sig2)
+        assert !crypto.ed25519_verify(p1, bytes("72"), sig2)
+        assert !crypto.ed25519_verify(p2, bytes("72"), "short")
+    } else {
+        assert false
+    }
+}
+
+// Sealing then opening gives the plaintext back; any other key, nonce or
+// associated data is refused.
+property seal_open(k: Str, nc: Str, aad: Str, pt: Str)
+    requires len(pt) <= 300 && len(aad) <= 100
+{
+    let key = key_of(k)
+    let nonce = nonce_of(nc)
+    let ct = crypto.seal(key, nonce, aad, pt)
+    assert opened(crypto.open(key, nonce, aad, ct)) == pt
+    assert crypto.open(key_of(k + "x"), nonce, aad, ct) is None
+    assert crypto.open(key, nonce_of(nc + "x"), aad, ct) is None
+    assert crypto.open(key, nonce, aad + "x", ct) is None
+}
+
+// Flipping any byte of a sealed message makes it fail to open.
+property tamper(pt: Str, at: Int)
+    requires len(pt) <= 100 && 0 <= at && at < len(pt) + 16
+{
+    let key = key_of("tamper")
+    let nonce = nonce_of("tamper")
+    let ct = crypto.seal(key, nonce, "", pt)
+    let b = ct[at]
+    let bad = substr(ct, 0, at) + from_byte((b + 1) % 256) + substr(ct, at + 1, len(ct))
+    assert crypto.open(key, nonce, "", bad) is None
+}
+
+// Both sides of an X25519 exchange agree.
+property x25519_agrees(a: Str, b: Str) {
+    let sa = key_of(a)
+    let sb = key_of(b)
+    let x = crypto.x25519(sa, crypto.x25519_public(sb))
+    let y = crypto.x25519(sb, crypto.x25519_public(sa))
+    assert opened(x) == opened(y) && x is Some
+}
+
+// A signature verifies for its own message and key only.
+property ed25519_signs(s: Str, m: Str)
+    requires len(m) <= 200
+{
+    let sk = key_of(s)
+    let pk = crypto.ed25519_public(sk)
+    let sig = crypto.ed25519_sign(sk, m)
+    assert crypto.ed25519_verify(pk, m, sig)
+    assert !crypto.ed25519_verify(pk, m + "x", sig)
+    assert !crypto.ed25519_verify(crypto.ed25519_public(key_of(s + "x")), m, sig)
+}
+
+// HKDF output has the asked length, and a shorter output is a prefix of a
+// longer one.
+property hkdf_prefix(salt: Str, ikm: Str, info: Str, n: Int)
+    requires 0 <= n && n <= 255 * 32
+{
+    let prk = crypto.hkdf_extract(crypto.Sha256, salt, ikm)
+    let long = crypto.hkdf_expand(crypto.Sha256, prk, info, 255 * 32)
+    let short = crypto.hkdf_expand(crypto.Sha256, prk, info, n)
+    assert short == substr(long, 0, n)
+}
+
+// The constant-time comparison agrees with `==`.
+property equal_matches(a: Str, b: Str) {
+    assert crypto.equal(a, b) == (a == b)
+    assert crypto.equal(a, a)
+}
