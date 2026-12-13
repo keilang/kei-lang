@@ -125,3 +125,59 @@ static kei_arr *kei_x_crypto_random(int64_t n) {
 #endif
     return o;
 }
+/* ---- signatures used by WebPKI certificates (ADR 0019). Hash kinds are the
+   indices of std/crypto's `Hash`: 0 SHA-256, 1 SHA-384, 2 SHA-512. */
+/* ECDSA P-256: `pk` is x||y (64 bytes), `sig` is r||s (64 bytes). HACL*
+   checks that the key is a point on the curve and that 0 < r, s < order. */
+static bool kei_x_crypto_p256_verify(int64_t h, kei_arr *pk, kei_arr *m, kei_arr *sig) {
+    if (pk->len != 64 || sig->len != 64 || (uint64_t)m->len > 0xffffffffu) return false;
+    uint8_t *r = (uint8_t *)sig->data, *s = (uint8_t *)sig->data + 32;
+    uint32_t n = (uint32_t)m->len;
+    uint8_t *k = (uint8_t *)pk->data, *d = (uint8_t *)m->data;
+    switch (h) {
+    case 0: return Hacl_P256_ecdsa_verif_p256_sha2(n, d, k, r, s);
+    case 1: return Hacl_P256_ecdsa_verif_p256_sha384(n, d, k, r, s);
+    case 2: return Hacl_P256_ecdsa_verif_p256_sha512(n, d, k, r, s);
+    default: return false;
+    }
+}
+static uint32_t kei_crypto_bits(kei_arr *b) {
+    uint32_t bits = (uint32_t)b->len * 8;
+    unsigned char c = b->len > 0 ? (unsigned char)b->data[0] : 0;
+    for (int i = 7; i >= 0 && !(c >> i & 1); i--) bits--;
+    return bits;
+}
+static Spec_Hash_Definitions_hash_alg kei_crypto_alg(int64_t h) {
+    return h == 1 ? Spec_Hash_Definitions_SHA2_384 : h == 2 ? Spec_Hash_Definitions_SHA2_512 : Spec_Hash_Definitions_SHA2_256;
+}
+/* RSASSA-PSS with MGF1 over the same hash. `n` and `e` are big-endian with
+   no leading zero byte; the Kei side bounds their sizes. */
+static bool kei_x_crypto_rsa_pss_verify(int64_t h, kei_arr *n, kei_arr *e, int64_t salt, kei_arr *sig, kei_arr *m) {
+    if (h < 0 || h > 2 || n->len < 1 || n->len > 2048 || e->len < 1 || e->len > n->len) return false;
+    if (salt < 0 || salt > n->len || sig->len != n->len || (uint64_t)m->len > 0xffffffffu) return false;
+    if (n->data[0] == 0 || e->data[0] == 0) return false;
+    return Hacl_RSAPSS_rsapss_pkey_verify(kei_crypto_alg(h), kei_crypto_bits(n), kei_crypto_bits(e),
+        (uint8_t *)n->data, (uint8_t *)e->data, (uint32_t)salt,
+        (uint32_t)sig->len, (uint8_t *)sig->data, (uint32_t)m->len, (uint8_t *)m->data);
+}
+/* The raw RSA public operation s^e mod n, as len(n) big-endian bytes, or ""
+   when s >= n, n is even or the sizes are out of range. PKCS#1 v1.5 padding
+   is checked in Kei. */
+static kei_arr *kei_x_crypto_rsa_public(kei_arr *n, kei_arr *e, kei_arr *s) {
+    if (n->len < 1 || n->len > 2048 || e->len < 1 || e->len > n->len || s->len != n->len) return kei_str_lit("", 0);
+    if (n->data[0] == 0 || e->data[0] == 0) return kei_str_lit("", 0);
+    uint32_t nb = (uint32_t)n->len, limbs = (nb + 7) / 8, ebits = kei_crypto_bits(e);
+    uint64_t *bn = Hacl_Bignum64_new_bn_from_bytes_be(nb, (uint8_t *)n->data);
+    uint64_t *bs = Hacl_Bignum64_new_bn_from_bytes_be(nb, (uint8_t *)s->data);
+    uint64_t *be = Hacl_Bignum64_new_bn_from_bytes_be((uint32_t)e->len, (uint8_t *)e->data);
+    uint64_t *res = calloc(limbs, sizeof(uint64_t));
+    kei_arr *o = kei_str_lit("", 0);
+    if (bn && bs && be && res && Hacl_Bignum64_mod_exp_vartime(limbs, bn, bs, ebits, be, res)) {
+        kei_release(o, 0);
+        o = kei_crypto_out(n->len);
+        /* bn_to_bytes_be writes `len` bytes from the low end of the limbs. */
+        Hacl_Bignum64_bn_to_bytes_be(nb, res, (uint8_t *)o->data);
+    }
+    free(bn); free(bs); free(be); free(res);
+    return o;
+}

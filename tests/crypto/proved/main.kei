@@ -1,8 +1,15 @@
 // Imports std/crypto so that `kei verify --strict` proves every function of
 // the package (std packages are proved through a program that uses them).
+// It also calls the signature checks so that cross builds compile the
+// HACL* P-256 and RSA code.
 import "std/crypto"
 import "std/os"
 
 fn main(io: Io) {
     os.print(io, to_str(len(crypto.sha256(""))) + "\n")
+    let h = crypto.sha512("kei")
+    let n = h + h + h + h
+    let e = substr(h, 0, 3)
+    let ok = crypto.p256_verify(crypto.Sha256, from_byte(4) + h, "m", h) || crypto.rsa_pkcs1_verify(crypto.Sha256, n, e, "m", n) || crypto.rsa_pss_verify(crypto.Sha384, n, e, "m", n)
+    os.print(io, if ok { "valid\n" } else { "invalid\n" })
 }

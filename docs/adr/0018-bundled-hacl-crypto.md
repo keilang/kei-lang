@@ -21,6 +21,7 @@ Kei のプログラムは C ソースを 1 つ生成して `zig cc` で静的バ
 ## 結果
 
 - `std/crypto` の関数はすべて証明済みで、HACL\* と OS の乱数は `kei cert` の `trusted_base` と `trusted_externs` に現れる。既知ベクタ（FIPS 180-4、RFC 4231・5869・8439・7748・8032）と往復の PBT で、ラッパーと Kei 部分を確かめている。
-- `std/crypto` を使うプログラムは生成される C が約 0.5 MiB 大きくなる。使わないプログラムには影響しない。
+- 証明書チェーンの検証用に、HACL\* の P-256（ECDSA 検証）・RSA-PSS・多倍長整数（RSA の公開鍵演算）も同梱した（[ADR 0019](0019-certificate-chain-signatures.md)）。PKCS#1 v1.5 のパディングは Kei で組み立てて証明し、公開鍵演算の結果と全体を比較する。複数のソースを 1 ファイルにまとめるため、各ソースの `static` 名には生成時に接頭辞を付ける。
+- `std/crypto` を使うプログラムは生成される C が約 0.8 MiB 大きくなる。使わないプログラムには影響しない。
 - AES-GCM は HACL\* に可搬な C 版がないため、まだ入っていない。TLS 1.3 で必須の `TLS_AES_128_GCM_SHA256` に向けて、検証済みの別実装を S5 の続きで選ぶ。ML-KEM は S6 で libcrux から同じ方式で取り込む。
 - Kei 製のコード生成（`compiler/gen`）は、まだこの C を出力しない。そのため `std/crypto` を使うプログラムは、Rust 側のコード生成を使う `kei` コマンドでビルドする。
