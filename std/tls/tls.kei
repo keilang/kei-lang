@@ -1,12 +1,12 @@
 // std/tls: TLS 1.3 (RFC 8446), written in Kei: the key schedule, record
 // protection and a client (a pure state machine, plus blocking `dial`,
-// `write`, `read` and `shutdown` on top of `std/net`).
+// `dial_pinned`, `write`, `read` and `shutdown` on top of `std/net`).
 //
-// For now the client offers TLS_CHACHA20_POLY1305_SHA256 and X25519. `dial`
+// For now, the client offers TLS_CHACHA20_POLY1305_SHA256 and X25519. `dial`
 // trusts a server whose certificate chain leads to a trusted root (see
 // `system_roots`) and is valid for the host name (`std/x509`, ADR 0023);
-// the server must then sign the handshake with Ed25519 or RSA-PSS with a
-// key of 3072 bits or more (ADR 0019). `dial_pinned` trusts a server that
+// the server must then sign the handshake using Ed25519 or RSA-PSS (with a
+// key of 3072 bits or more, ADR 0019). `dial_pinned` trusts a server that
 // proves possession of a pinned Ed25519 key instead. The server side and
 // resumption come later; there is no mode that skips authentication.
 //
