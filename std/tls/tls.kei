@@ -3,7 +3,9 @@
 // state machine; blocking `dial`, `dial_pinned`, `accept`, `write`, `read`
 // and `shutdown` run it on top of `std/net`.
 //
-// For now, both sides use only TLS_CHACHA20_POLY1305_SHA256 and X25519. `dial`
+// Both sides use only TLS_CHACHA20_POLY1305_SHA256. The key exchange is the
+// hybrid post-quantum X25519MLKEM768 whenever the peer offers it, else
+// X25519 (a client sends key shares for both). `dial`
 // trusts a server whose certificate chain leads to a trusted root (see
 // `system_roots`) and is valid for the host name (`std/x509`, ADR 0023);
 // the server must then sign the handshake using Ed25519 or RSA-PSS (with a
@@ -12,12 +14,13 @@
 // skips authentication. A server (`identity`, `accept`) presents a
 // certificate chain and signs the handshake with Ed25519 or RSA-PSS (3072
 // bits or more); it asks for no client certificate, and sends a
-// HelloRetryRequest to clients that offer X25519 without a key share for it.
+// HelloRetryRequest to clients that offer a supported group without a key
+// share for one.
 // Resumption and early data come later.
 //
 // Only what ADR 0006 allows is here: TLS 1.3, AEAD record protection and
 // HKDF with SHA-256 or SHA-384. The cryptography comes from `std/crypto`
-// (verified HACL* code); this package implements the protocol layer, and its
+// (verified HACL* and libcrux code); this package implements the protocol layer, and its
 // contracts (lengths, the nonce construction, record size limits) are proved.
 
 import "std/crypto"
@@ -383,6 +386,12 @@ fn group_x25519() -> Int {
     return 29
 }
 
+// The hybrid post-quantum group X25519MLKEM768 (ADR 0006): an ML-KEM-768
+// key share followed by an X25519 one, preferred whenever the peer offers it.
+fn group_hybrid() -> Int {
+    return 4588
+}
+
 fn scheme_ed25519() -> Int {
     return 2055
 }
@@ -395,15 +404,16 @@ fn ext(t: Int, body: Str) -> Str
     return u16(t) + u16(len(body)) + body
 }
 
-// The ClientHello: TLS 1.3 only, TLS_CHACHA20_POLY1305_SHA256, X25519 and
-// Ed25519 signatures, with an empty legacy session id (so the server sends
-// no compatibility ChangeCipherSpec).
-fn client_hello_body(random: Str, share: Str, server_name: Str, pinned: Bool) -> Str
-    requires len(random) == 32 && len(share) == 32 && len(server_name) <= 255
-    ensures len(result) <= 1000
+// The ClientHello: TLS 1.3 only, TLS_CHACHA20_POLY1305_SHA256, key shares
+// for X25519MLKEM768 and X25519 (so that a classical server needs no retry),
+// and Ed25519 signatures, with an empty legacy session id (so the server
+// sends no compatibility ChangeCipherSpec).
+fn client_hello_body(random: Str, share: Str, kem_ek: Str, server_name: Str, pinned: Bool) -> Str
+    requires len(random) == 32 && len(share) == 32 && len(kem_ek) == 1184 && len(server_name) <= 255
+    ensures len(result) <= 2400
 {
     var exts = ext(43, from_byte(2) + u16(772))
-    exts = exts + ext(10, u16(2) + u16(group_x25519()))
+    exts = exts + ext(10, u16(4) + u16(group_hybrid()) + u16(group_x25519()))
     if pinned {
         exts = exts + ext(13, u16(2) + u16(scheme_ed25519()))
     } else {
@@ -412,7 +422,7 @@ fn client_hello_body(random: Str, share: Str, server_name: Str, pinned: Bool) ->
         exts = exts + ext(13, u16(8) + u16(scheme_ed25519()) + u16(2052) + u16(2053) + u16(2054))
         exts = exts + ext(50, u16(20) + u16(scheme_ed25519()) + u16(1027) + u16(1283) + u16(1539) + u16(2052) + u16(2053) + u16(2054) + u16(1025) + u16(1281) + u16(1537))
     }
-    exts = exts + ext(51, u16(36) + u16(group_x25519()) + u16(32) + share)
+    exts = exts + ext(51, u16(1256) + u16(group_hybrid()) + u16(1216) + kem_ek + share + u16(group_x25519()) + u16(32) + share)
     if len(server_name) > 0 {
         let entry = from_byte(0) + u16(len(server_name)) + server_name
         exts = exts + ext(0, u16(len(entry)) + entry)
@@ -426,10 +436,11 @@ fn is_hrr(random: Str) -> Bool {
     return encoding.hex_encode(random) == "cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c"
 }
 
-// The server's X25519 key share from a ServerHello body, or why it is
-// refused. Only what the ClientHello offered is accepted.
+// The server's key share from a ServerHello body: 32 bytes for X25519, or
+// 1120 for X25519MLKEM768 (the ML-KEM ciphertext, then the X25519 key); or
+// why it is refused. Only what the ClientHello offered is accepted.
 fn server_share(body: Str) -> Result<Str, Str>
-    ensures match result { Ok(k) => len(k) == 32, _ => true }
+    ensures match result { Ok(k) => len(k) == 32 || len(k) == 1120, _ => true }
 {
     if len(body) < 38 || len(body) > max_message() || be16(body, 0) != 771 {
         return Err("bad ServerHello")
@@ -452,10 +463,10 @@ fn server_share(body: Str) -> Result<Str, Str>
 }
 
 // Walks the ServerHello extensions from `i`: supported_versions must say
-// TLS 1.3 and key_share must hold a 32-byte X25519 key.
+// TLS 1.3 and key_share must hold an X25519 or X25519MLKEM768 share.
 fn extensions_share(body: Str, start: Int) -> Result<Str, Str>
     requires 0 <= start && start <= len(body) && len(body) <= max_message()
-    ensures match result { Ok(k) => len(k) == 32, _ => true }
+    ensures match result { Ok(k) => len(k) == 32 || len(k) == 1120, _ => true }
 {
     var i = start
     var share = ""
@@ -477,6 +488,8 @@ fn extensions_share(body: Str, start: Int) -> Result<Str, Str>
             tls13 = true
         } else if t == 51 && n == 36 && be16(v, 0) == group_x25519() && be16(v, 2) == 32 {
             share = substr(v, 4, 36)
+        } else if t == 51 && n == 1124 && be16(v, 0) == group_hybrid() && be16(v, 2) == 1120 {
+            share = substr(v, 4, 1124)
         } else {
             return Err("unexpected ServerHello extension")
         }
@@ -485,8 +498,8 @@ fn extensions_share(body: Str, start: Int) -> Result<Str, Str>
     if !tls13 {
         return Err("server does not speak TLS 1.3")
     }
-    if len(share) != 32 {
-        return Err("no X25519 key share")
+    if len(share) != 32 && len(share) != 1120 {
+        return Err("no key share")
     }
     return Ok(share)
 }
@@ -553,8 +566,13 @@ pub struct Session {
     salt: Str,
     sni: Str,
     early: Int,
-    // a HelloRetryRequest was sent (only one is allowed)
+    // a HelloRetryRequest was sent (only one is allowed), and the group it
+    // asked for
     hrr: Bool,
+    group: Int,
+    // ML-KEM: a client's decapsulation key (2400 bytes); a server's 32
+    // random bytes for encapsulation
+    kem: Str,
 }
 
 pub spec fn session_ok(c: Session) -> Bool {
@@ -568,34 +586,36 @@ fn no_keys() -> Keys
 }
 
 // A new client and its first flight (the ClientHello record). `secret` is a
-// fresh X25519 secret and `random` 32 fresh random bytes (from
-// `crypto.random`); `pin` is the server's Ed25519 public key.
+// fresh X25519 secret, `kem_seed` a fresh 64-byte ML-KEM seed and `random`
+// 32 fresh random bytes, all independent (from `crypto.random`); `pin` is
+// the server's Ed25519 public key.
 pub struct Start { session: Session, hello: Str }
 
-pub fn client(secret: Str, random: Str, pin: Str, server_name: Str) -> Start
-    requires len(secret) == 32 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
+pub fn client(secret: Str, kem_seed: Str, random: Str, pin: Str, server_name: Str) -> Start
+    requires len(secret) == 32 && len(kem_seed) == 64 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
     ensures session_ok(result.session)
 {
     var none: [x509.Cert] = []
-    return new_client(secret, random, pin, true, none, server_name, 0)
+    return new_client(secret, kem_seed, random, pin, true, none, server_name, 0)
 }
 
 // A new client that validates the server's certificate chain against
 // `roots` for `server_name` at `now` (YYYYMMDDHHMMSS, see
 // `x509.time_of_unix`).
-pub fn client_roots(secret: Str, random: Str, roots: [x509.Cert], server_name: Str, now: Int) -> Start
-    requires len(secret) == 32 && len(random) == 32 && len(server_name) <= 255
+pub fn client_roots(secret: Str, kem_seed: Str, random: Str, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+    requires len(secret) == 32 && len(kem_seed) == 64 && len(random) == 32 && len(server_name) <= 255
     ensures session_ok(result.session)
 {
-    return new_client(secret, random, zeros(32), false, roots, server_name, now)
+    return new_client(secret, kem_seed, random, zeros(32), false, roots, server_name, now)
 }
 
-fn new_client(secret: Str, random: Str, pin: Str, pinned: Bool, roots: [x509.Cert], server_name: Str, now: Int) -> Start
-    requires len(secret) == 32 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
+fn new_client(secret: Str, kem_seed: Str, random: Str, pin: Str, pinned: Bool, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+    requires len(secret) == 32 && len(kem_seed) == 64 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
     ensures session_ok(result.session)
 {
-    let hello = message(1, client_hello_body(random, crypto.x25519_public(secret), server_name, pinned))
-    let c = Session { phase: WaitServerHello, secret: secret, pin: pin, pinned: pinned, roots: roots, host: server_name, now: now, key: x509.OtherKey, transcript: hello, c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: false, chain: [], skey: x509.Ed25519Secret(zeros(32)), random: "", salt: "", sni: "", early: 0, hrr: false }
+    let kem = crypto.mlkem768_keygen(kem_seed)
+    let hello = message(1, client_hello_body(random, crypto.x25519_public(secret), kem.ek, server_name, pinned))
+    let c = Session { phase: WaitServerHello, secret: secret, pin: pin, pinned: pinned, roots: roots, host: server_name, now: now, key: x509.OtherKey, transcript: hello, c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: false, chain: [], skey: x509.Ed25519Secret(zeros(32)), random: "", salt: "", sni: "", early: 0, hrr: false, group: 0, kem: kem.dk }
     return Start { session: c, hello: plain_record(handshake(), hello) }
 }
 
@@ -623,6 +643,21 @@ fn plain_record12(t: Int, body: Str) -> Str
 // The other side, for messages.
 fn peer(c: Session) -> Str {
     return if c.server { "client" } else { "server" }
+}
+
+// The key exchange of the handshake: "X25519MLKEM768" or "X25519" once
+// the hellos are exchanged, "" before.
+pub fn key_exchange(c: Session) -> Str {
+    if c.phase is WaitClientHello || c.phase is WaitServerHello {
+        return ""
+    }
+    if c.group == group_hybrid() {
+        return "X25519MLKEM768"
+    }
+    if c.group == group_x25519() {
+        return "X25519"
+    }
+    return ""
 }
 
 // The name the client asked for (server_name), or "".
@@ -965,12 +1000,13 @@ fn on_server_hello(c: Session, msg: Str, body: Str) -> Session
     let r = server_share(body)
     match r {
         Ok(share) => {
-            let shared = crypto.x25519(c.secret, share)
+            let shared = client_shared(c, share)
             match shared {
                 Some(z) => {
                     let h = crypto.Sha256
                     var d = c
                     d.transcript = c.transcript + msg
+                    d.group = if len(share) == 32 { group_x25519() } else { group_hybrid() }
                     let hs = handshake_secret(h, early_secret(h, ""), z)
                     d.hs = hs
                     d.c_secret = derive_secret(h, hs, "c hs traffic", th(d))
@@ -983,7 +1019,7 @@ fn on_server_hello(c: Session, msg: Str, body: Str) -> Session
                     return d
                 }
                 None => {
-                    return failed(c, "bad X25519 key share")
+                    return failed(c, "bad key share")
                 }
             }
         }
@@ -991,6 +1027,22 @@ fn on_server_hello(c: Session, msg: Str, body: Str) -> Session
             return failed(c, why)
         }
     }
+}
+
+// The shared secret from the server's key share: X25519, or for
+// X25519MLKEM768 the ML-KEM secret followed by the X25519 one.
+fn client_shared(c: Session, share: Str) -> Option<Str>
+    requires session_ok(c) && (len(share) == 32 || len(share) == 1120)
+{
+    if len(share) == 32 {
+        return crypto.x25519(c.secret, share)
+    }
+    if len(c.kem) != 2400 {
+        return None
+    }
+    let k = crypto.mlkem768_decaps(c.kem, substr(share, 0, 1088))
+    let x = crypto.x25519(c.secret, substr(share, 1088, 1120))?
+    return Some(k + x)
 }
 
 // The content a server signs in CertificateVerify.
@@ -1271,14 +1323,15 @@ pub fn identity(cert_pem: Str, key_pem: Str) -> Result<Identity, Str> {
 }
 
 // A new server connection, waiting for a ClientHello. `secret` is a fresh
-// X25519 secret, `random` 32 fresh random bytes and `salt` 32 fresh random
-// bytes for an RSA-PSS signature (all from `crypto.random`).
-pub fn server(id: Identity, secret: Str, random: Str, salt: Str) -> Session
-    requires len(secret) == 32 && len(random) == 32 && len(salt) == 32
+// X25519 secret, `kem_rand` 32 fresh random bytes for ML-KEM encapsulation,
+// `random` 32 fresh random bytes and `salt` 32 fresh random bytes for an
+// RSA-PSS signature (all independent, from `crypto.random`).
+pub fn server(id: Identity, secret: Str, kem_rand: Str, random: Str, salt: Str) -> Session
+    requires len(secret) == 32 && len(kem_rand) == 32 && len(random) == 32 && len(salt) == 32
     ensures session_ok(result)
 {
     var none: [x509.Cert] = []
-    return Session { phase: WaitClientHello, secret: secret, pin: zeros(32), pinned: false, roots: none, host: "", now: 0, key: x509.OtherKey, transcript: "", c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: true, chain: id.chain, skey: id.key, random: random, salt: salt, sni: "", early: 0, hrr: false }
+    return Session { phase: WaitClientHello, secret: secret, pin: zeros(32), pinned: false, roots: none, host: "", now: 0, key: x509.OtherKey, transcript: "", c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: true, chain: id.chain, skey: id.key, random: random, salt: salt, sni: "", early: 0, hrr: false, group: 0, kem: kem_rand }
 }
 
 // A new server connection with fresh secrets from the operating system, or
@@ -1286,11 +1339,11 @@ pub fn server(id: Identity, secret: Str, random: Str, salt: Str) -> Session
 pub fn server_for(io: Io, id: Identity) -> Option<Session>
     ensures match result { Some(c) => session_ok(c), _ => true }
 {
-    let r = core_or(crypto.random(io, 96))
-    if len(r) != 96 {
+    let r = core_or(crypto.random(io, 128))
+    if len(r) != 128 {
         return None
     }
-    return Some(server(id, substr(r, 0, 32), substr(r, 32, 64), substr(r, 64, 96)))
+    return Some(server(id, substr(r, 0, 32), substr(r, 32, 64), substr(r, 64, 96), substr(r, 96, 128)))
 }
 
 // The run-time form of `session_ok`, for callers that keep sessions where
@@ -1313,11 +1366,16 @@ fn refuse(c: Session, why: Str, code: Int) -> Step
 // What a ClientHello offers, as far as this server cares.
 struct Hello {
     tls13: Bool,
-    // supported_groups lists X25519 (a retry can ask for its key share)
+    // supported_groups lists X25519 / X25519MLKEM768 (a retry can ask for
+    // its key share)
     x25519: Bool,
+    hybrid: Bool,
     chacha: Bool,
     scheme_ok: Bool,
+    // the key shares sent: X25519 (32 bytes) and X25519MLKEM768 (1216), ""
+    // for none
     share: Str,
+    pq_share: Str,
     sid: Str,
     sni: Str,
     early: Bool,
@@ -1341,9 +1399,9 @@ fn has_u16(s: Str, from: Int, to: Int, v: Int) -> Bool
     return false
 }
 
-// The 32-byte X25519 entry of a key_share extension body, "" if there is
-// none, or an error if the list is malformed.
-fn x25519_share(v: Str) -> Result<Str, Str> {
+// The entry for `group` of a key_share extension body if it is `size`
+// bytes long, "" if there is none, or an error if the list is malformed.
+fn share_of(v: Str, group: Int, size: Int) -> Result<Str, Str> {
     if len(v) < 2 || be16(v, 0) != len(v) - 2 {
         return Err("bad key_share")
     }
@@ -1361,8 +1419,8 @@ fn x25519_share(v: Str) -> Result<Str, Str> {
         if i + 4 + n > len(v) {
             return Err("bad key_share")
         }
-        if g == group_x25519() && n == 32 && share == "" {
-            share = substr(v, i + 4, i + 36)
+        if g == group && n == size && share == "" {
+            share = substr(v, i + 4, i + 4 + n)
         }
         i = i + 4 + n
     }
@@ -1397,8 +1455,10 @@ fn hello_ext(h: Hello, t: Int, v: Str, scheme: Int) -> Result<Hello, Str> {
         }
         o.tls13 = has_u16(v, 1, len(v), 772)
     } else if t == 51 {
-        let share = x25519_share(v)?
+        let share = share_of(v, group_x25519(), 32)?
         o.share = share
+        let pq = share_of(v, group_hybrid(), 1216)?
+        o.pq_share = pq
     } else if t == 13 {
         if len(v) < 2 || be16(v, 0) != len(v) - 2 || len(v) % 2 != 0 {
             return Err("bad signature_algorithms")
@@ -1409,6 +1469,7 @@ fn hello_ext(h: Hello, t: Int, v: Str, scheme: Int) -> Result<Hello, Str> {
             return Err("bad supported_groups")
         }
         o.x25519 = has_u16(v, 2, len(v), group_x25519())
+        o.hybrid = has_u16(v, 2, len(v), group_hybrid())
     } else if t == 0 {
         let name = sni_of(v)?
         o.sni = name
@@ -1454,7 +1515,7 @@ fn client_hello(body: Str, scheme: Int) -> Result<Hello, Str> {
         return Err("bad ClientHello compression methods")
     }
     i = i + 2
-    var h = Hello { tls13: false, x25519: false, chacha: chacha, scheme_ok: false, share: "", sid: sid, sni: "", early: false, seen: [] }
+    var h = Hello { tls13: false, x25519: false, hybrid: false, chacha: chacha, scheme_ok: false, share: "", pq_share: "", sid: sid, sni: "", early: false, seen: [] }
     if i == len(body) {
         return Ok(h)
     }
@@ -1499,11 +1560,11 @@ fn scheme_of(k: x509.PrivateKey) -> Int {
     }
 }
 
-fn server_hello_body(random: Str, sid: Str, share: Str) -> Str
-    requires len(random) == 32 && len(sid) <= 32 && len(share) == 32
-    ensures len(result) <= 200
+fn server_hello_body(random: Str, sid: Str, group: Int, share: Str) -> Str
+    requires len(random) == 32 && len(sid) <= 32 && 0 <= group && group <= 65535 && len(share) <= 1120
+    ensures len(result) <= 1300
 {
-    let exts = ext(43, u16(772)) + ext(51, u16(group_x25519()) + u16(32) + share)
+    let exts = ext(43, u16(772)) + ext(51, u16(group) + u16(len(share)) + share)
     return u16(771) + random + from_byte(len(sid)) + sid + u16(suite_chacha()) + from_byte(0) + u16(len(exts)) + exts
 }
 
@@ -1566,16 +1627,26 @@ fn on_client_hello(c: Session, msg: Str, body: Str) -> Step
             if !h.scheme_ok {
                 return refuse(c, "the client does not accept the server's signature scheme", 40)
             }
-            if len(h.share) != 32 {
-                if h.x25519 && !c.hrr {
-                    return hello_retry(c, msg, h)
+            // X25519MLKEM768 when the client sent that share; otherwise
+            // X25519 when it sent that one (no extra round trip for
+            // classical clients); otherwise one retry for the share of the
+            // best group the client supports
+            if c.hrr {
+                if c.group == group_hybrid() && len(h.pq_share) == 1216 || c.group == group_x25519() && len(h.share) == 32 {
+                    return server_flight(c, msg, h)
                 }
-                if c.hrr {
-                    return refuse(c, "the client did not send the X25519 key share it was asked for", 47)
-                }
-                return refuse(c, "the client does not support X25519", 40)
+                return refuse(c, "the client did not send the key share it was asked for", 47)
             }
-            return server_flight(c, msg, h)
+            if len(h.pq_share) == 1216 || len(h.share) == 32 {
+                return server_flight(c, msg, h)
+            }
+            if h.hybrid {
+                return hello_retry(c, msg, h, group_hybrid())
+            }
+            if h.x25519 {
+                return hello_retry(c, msg, h, group_x25519())
+            }
+            return refuse(c, "the client supports neither X25519MLKEM768 nor X25519", 40)
         }
         Err(why) => {
             return refuse(c, why, 50)
@@ -1583,22 +1654,23 @@ fn on_client_hello(c: Session, msg: Str, body: Str) -> Step
     }
 }
 
-// Asks a client that did not send an X25519 key share (but supports X25519)
-// for one: a HelloRetryRequest, after which the transcript starts with the
-// hash of the first ClientHello (RFC 8446 4.4.1).
-fn hello_retry(c: Session, msg: Str, h: Hello) -> Step
-    requires session_ok(c)
+// Asks a client that sent no usable key share (but supports `group`) for
+// one: a HelloRetryRequest, after which the transcript starts with the hash
+// of the first ClientHello (RFC 8446 4.4.1).
+fn hello_retry(c: Session, msg: Str, h: Hello, group: Int) -> Step
+    requires session_ok(c) && 0 <= group && group <= 65535
     ensures session_ok(result.session)
 {
     if len(h.sid) > 32 {
         return refuse(c, "bad ClientHello", 50)
     }
-    let exts = ext(43, u16(772)) + ext(51, u16(group_x25519()))
+    let exts = ext(43, u16(772)) + ext(51, u16(group))
     let body = u16(771) + hrr_random() + from_byte(len(h.sid)) + h.sid + u16(suite_chacha()) + from_byte(0) + u16(len(exts)) + exts
     let retry = message(2, body)
     var d = c
     d.transcript = message(254, crypto.sha256(msg)) + retry
     d.hrr = true
+    d.group = group
     var out = plain_record12(handshake(), retry)
     // the compatibility ChangeCipherSpec follows the first server message
     if len(h.sid) > 0 {
@@ -1622,23 +1694,51 @@ fn hrr_random() -> Str
     }
 }
 
+// The server's side of the key exchange: the group, the key share to send
+// and the shared secret.
+struct KeyShare { group: Int, share: Str, secret: Str }
+
+fn server_key_share(c: Session, h: Hello) -> Option<KeyShare>
+    requires session_ok(c)
+    ensures match result { Some(k) => 0 <= k.group && k.group <= 65535 && len(k.share) <= 1120, _ => true }
+{
+    if len(h.pq_share) == 1216 && len(c.kem) == 32 && (!c.hrr || c.group == group_hybrid()) {
+        let e = crypto.mlkem768_encaps(substr(h.pq_share, 0, 1184), c.kem)?
+        let x = crypto.x25519(c.secret, substr(h.pq_share, 1184, 1216))?
+        return Some(KeyShare { group: group_hybrid(), share: e.ct + crypto.x25519_public(c.secret), secret: e.secret + x })
+    }
+    if len(h.share) != 32 {
+        return None
+    }
+    let x = crypto.x25519(c.secret, h.share)?
+    return Some(KeyShare { group: group_x25519(), share: crypto.x25519_public(c.secret), secret: x })
+}
+
 // Answers an acceptable ClientHello: ServerHello, then EncryptedExtensions,
 // Certificate, CertificateVerify and Finished under the handshake keys.
 // The server then writes with its application keys and reads with the
 // client's handshake keys until the client's Finished.
 fn server_flight(c: Session, msg: Str, h: Hello) -> Step
-    requires session_ok(c) && len(h.share) == 32
+    requires session_ok(c) && (len(h.share) == 32 || len(h.pq_share) == 1216)
     ensures session_ok(result.session)
 {
     if len(h.sid) > 32 || len(c.random) != 32 {
         return refuse(c, "bad ClientHello", 50)
     }
-    let shared = crypto.x25519(c.secret, h.share)
-    if shared is None {
-        return refuse(c, "bad X25519 key share", 47)
+    var k = KeyShare { group: 0, share: "", secret: "" }
+    match server_key_share(c, h) {
+        Some(found) => {
+            k = found
+        }
+        None => {
+            return refuse(c, "bad key share", 47)
+        }
     }
-    let z = core_or(shared)
-    let sh = message(2, server_hello_body(c.random, h.sid, crypto.x25519_public(c.secret)))
+    let z = k.secret
+    if k.group < 0 || k.group > 65535 || len(k.share) > 1120 {
+        return refuse(c, "bad key share", 47)
+    }
+    let sh = message(2, server_hello_body(c.random, h.sid, k.group, k.share))
     let cert = certificate_body(c.chain)
     if len(cert) == 0 {
         return refuse(c, "the certificate chain is too large", 80)
@@ -1646,6 +1746,7 @@ fn server_flight(c: Session, msg: Str, h: Hello) -> Step
     let g = crypto.Sha256
     var d = c
     d.sni = h.sni
+    d.group = k.group
     if h.early {
         d.early = 262144
     }
@@ -1798,20 +1899,14 @@ pub fn dial(io: Io, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -
     }
     let now = x509.time_of_unix(t)
     let deadline = net.now_ms(io) + timeout_ms
-    let secret = crypto.random(io, 32)
-    let random = crypto.random(io, 32)
-    if secret is None || random is None {
-        return Err("no randomness")
-    }
-    let sk = core_or(secret)
-    let rnd = core_or(random)
-    if len(sk) != 32 || len(rnd) != 32 {
+    let r = core_or(crypto.random(io, 128))
+    if len(r) != 128 {
         return Err("no randomness")
     }
     let d = net.dial(io, host, port, timeout_ms)
     match d {
         Ok(tcp) => {
-            return handshake_on(io, tcp, client_roots(sk, rnd, roots, host, now), deadline)
+            return handshake_on(io, tcp, client_roots(substr(r, 0, 32), substr(r, 32, 96), substr(r, 96, 128), roots, host, now), deadline)
         }
         Err(why) => {
             return Err(why)
@@ -1881,32 +1976,17 @@ pub fn dial_pinned(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> R
         return Err("bad pin or host name")
     }
     let deadline = net.now_ms(io) + timeout_ms
-    let secret = crypto.random(io, 32)
-    let random = crypto.random(io, 32)
-    match secret {
-        Some(sk) => {
-            match random {
-                Some(rnd) => {
-                    if len(sk) != 32 || len(rnd) != 32 {
-                        return Err("no randomness")
-                    }
-                    let d = net.dial(io, host, port, timeout_ms)
-                    match d {
-                        Ok(tcp) => {
-                            return handshake_on(io, tcp, client(sk, rnd, pin, host), deadline)
-                        }
-                        Err(why) => {
-                            return Err(why)
-                        }
-                    }
-                }
-                None => {
-                    return Err("no randomness")
-                }
-            }
+    let r = core_or(crypto.random(io, 128))
+    if len(r) != 128 {
+        return Err("no randomness")
+    }
+    let d = net.dial(io, host, port, timeout_ms)
+    match d {
+        Ok(tcp) => {
+            return handshake_on(io, tcp, client(substr(r, 0, 32), substr(r, 32, 96), substr(r, 96, 128), pin, host), deadline)
         }
-        None => {
-            return Err("no randomness")
+        Err(why) => {
+            return Err(why)
         }
     }
 }

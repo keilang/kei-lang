@@ -13,7 +13,8 @@
 // prints what the server sends until it closes, then "closed". Mode "p256"
 // offers only the P-256 group; mode "hrr" prefers P-256 but also offers
 // X25519, so the first ClientHello has no X25519 key share and the server
-// must send a HelloRetryRequest. Mode "http" treats the message as
+// must send a HelloRetryRequest; "pqhrr" does the same with X25519MLKEM768.
+// Modes "pq" and "x25519" offer only that group. Mode "http" treats the message as
 // comma-separated paths instead and fetches each over one keep-alive HTTPS
 // connection with net/http, printing "<status> <body>" per path and then
 // "connections <n>".
@@ -121,6 +122,15 @@ func main() {
 	}
 	if len(os.Args) > 5 && os.Args[5] == "hrr" {
 		cfg.CurvePreferences = []tls.CurveID{tls.CurveP256, tls.X25519}
+	}
+	if len(os.Args) > 5 && os.Args[5] == "pqhrr" {
+		cfg.CurvePreferences = []tls.CurveID{tls.CurveP256, tls.X25519MLKEM768}
+	}
+	if len(os.Args) > 5 && os.Args[5] == "pq" {
+		cfg.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+	}
+	if len(os.Args) > 5 && os.Args[5] == "x25519" {
+		cfg.CurvePreferences = []tls.CurveID{tls.X25519}
 	}
 	if len(os.Args) > 5 && os.Args[5] == "http" {
 		fetch(cfg, os.Args[1], os.Args[3], strings.Split(os.Args[4], ","))

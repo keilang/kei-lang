@@ -3,7 +3,8 @@
 //
 // The primitives are HACL* code (formally verified C from Project Everest,
 // bundled in runtime/hacl): SHA-2, ChaCha20-Poly1305, X25519 and Ed25519,
-// plus ECDSA P-256 and RSA for certificate verification. HMAC, HKDF and
+// plus ECDSA P-256 and RSA for certificate verification. The post-quantum
+// ML-KEM-768 and SHA-3 are libcrux code (runtime/libcrux). HMAC, HKDF and
 // PKCS#1 v1.5 padding are written in Kei. Only modern algorithms are offered
 // (ADR 0006): there is no MD5, SHA-1, RC4 or CBC here, and none will be
 // added. P-256 and RSA verify signatures in certificate chains only
@@ -47,6 +48,14 @@ extern fn crypto_rsa_public(n: Str, e: Str, sig: Str) -> Str
     ensures len(result) == 0 || len(result) == len(n)
 extern fn crypto_rsa_pss_sign(h: Int, n: Str, e: Str, d: Str, salt: Str, msg: Str) -> Str
     ensures len(result) == 0 || len(result) == len(n)
+extern fn crypto_sha3_256(data: Str) -> Str
+    ensures len(result) == 32
+extern fn crypto_mlkem768_keygen(seed: Str) -> Str
+    ensures len(result) == 3584
+extern fn crypto_mlkem768_encaps(ek: Str, rand: Str) -> Str
+    ensures len(result) == 0 || len(result) == 1120
+extern fn crypto_mlkem768_decaps(dk: Str, ct: Str) -> Str
+    ensures len(result) == 32
 
 // ---- hashes
 
@@ -348,6 +357,85 @@ pub fn rsa_pss_sign(h: Hash, n: Str, e: Str, d: Str, salt: Str, msg: Str) -> Opt
         return None
     }
     return Some(s)
+}
+
+// ---- SHA-3 and ML-KEM (FIPS 202, FIPS 203)
+//
+// ML-KEM-768 is libcrux code (formally verified with hax / F* and extracted
+// to C, bundled in runtime/libcrux); TLS uses it in the hybrid
+// X25519MLKEM768 key exchange. Programs that do not call these functions
+// do not carry that code.
+
+// The SHA3-256 digest of `data`.
+pub fn sha3_256(data: Str) -> Str
+    ensures len(result) == 32
+{
+    return crypto_sha3_256(data)
+}
+
+// An ML-KEM-768 key pair: the encapsulation key is public, the
+// decapsulation key is secret.
+pub struct MlKemKeys {
+    ek: Str,
+    dk: Str,
+}
+
+// Whether `k` has the sizes of ML-KEM-768 keys.
+pub spec fn mlkem_keys_ok(k: MlKemKeys) -> Bool {
+    return len(k.ek) == 1184 && len(k.dk) == 2400
+}
+
+// The key pair for a 64-byte seed (d and z of FIPS 203). The same seed
+// always gives the same keys; use `mlkem768_generate` for fresh ones.
+pub fn mlkem768_keygen(seed: Str) -> MlKemKeys
+    requires len(seed) == 64
+    ensures mlkem_keys_ok(result)
+{
+    let both = crypto_mlkem768_keygen(seed)
+    return MlKemKeys { ek: substr(both, 0, 1184), dk: substr(both, 1184, 3584) }
+}
+
+// A fresh key pair from the operating system's random number generator,
+// or `None` if it fails.
+pub fn mlkem768_generate(io: Io) -> Option<MlKemKeys>
+    ensures match result { Some(k) => mlkem_keys_ok(k), _ => true }
+{
+    let seed = random(io, 64)?
+    if len(seed) != 64 {
+        return None
+    }
+    return Some(mlkem768_keygen(seed))
+}
+
+// A ciphertext for the holder of the decapsulation key, and the shared
+// secret it carries.
+pub struct Encapsulated {
+    ct: Str,
+    secret: Str,
+}
+
+// Encapsulates a fresh shared secret to `ek`, using 32 bytes of randomness.
+// `None` when `ek` is not a valid encapsulation key (FIPS 203 input check:
+// the wrong length, or a coefficient that is not reduced).
+pub fn mlkem768_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
+    requires len(rand) == 32
+    ensures match result { Some(e) => len(e.ct) == 1088 && len(e.secret) == 32, _ => true }
+{
+    let r = crypto_mlkem768_encaps(ek, rand)
+    if len(r) != 1120 {
+        return None
+    }
+    return Some(Encapsulated { ct: substr(r, 0, 1088), secret: substr(r, 1088, 1120) })
+}
+
+// The shared secret in `ct`. A tampered ciphertext does not fail: it gives
+// an unrelated secret (implicit rejection), so whatever the secret protects
+// fails to decrypt instead.
+pub fn mlkem768_decaps(dk: Str, ct: Str) -> Str
+    requires len(dk) == 2400 && len(ct) == 1088
+    ensures len(result) == 32
+{
+    return crypto_mlkem768_decaps(dk, ct)
 }
 
 // ---- helpers

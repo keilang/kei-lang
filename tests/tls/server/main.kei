@@ -3,7 +3,8 @@
 // prints "ready" on stderr (or "identity: <why>" there and exits 1; stderr
 // is unbuffered, so a test can wait for the line), then for each of
 // <connections> connections completes a handshake, reads one message and
-// answers "echo <server name>: <message>" before closing with close_notify.
+// answers "echo <server name> <key exchange>: <message>" before closing with
+// close_notify.
 // A refused handshake prints "refused: <why>" on stdout and counts as a
 // connection.
 import "std/core"
@@ -42,7 +43,7 @@ fn serve(io: Io, tcp: net.Conn, id: tls.Identity) {
             let got = tls.read(io, &c, 5000)
             match got {
                 Ok(data) => {
-                    let reply = "echo " + tls.server_name(c.session) + ": " + data
+                    let reply = "echo " + tls.server_name(c.session) + " " + tls.key_exchange(c.session) + ": " + data
                     let e = tls.write(io, &c, reply, 5000)
                     if e != "" {
                         os.print(io, "write: " + e + "\n")

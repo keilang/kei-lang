@@ -25,4 +25,4 @@
 - 主要なブラウザーと curl は X25519・ChaCha20-Poly1305・RSA-PSS に対応しているため、接続できる見込みである。ただし、ブラウザーでの確認はまだしていない。
 - Let's Encrypt の証明書を使うときは、`certbot --key-type rsa --rsa-key-size 3072`（または 4096）で RSA 鍵を作る必要がある。P-256 の鍵での署名を許すかどうかは、ADR 0006 にある「設定で有効にし、`kei cert` に明記する」仕組みとあわせて改めて判断する。
 - 接続状態の型の名前を `Client` から `Session` に変えた（`client_ok` → `session_ok`、`client_input` → `input`、`Conn.client` → `Conn.session`）。互換性のない変更である。
-- AES-GCM・X25519MLKEM768・セッション再開は、まだ実装していない。`std/http` のサーバーは `http.with_tls` で設定すると、接続ごとに `Session` を持って HTTPS を提供する。
+- X25519MLKEM768 には [ADR 0026](0026-hybrid-key-exchange.md) で対応した。サーバーは X25519MLKEM768 の鍵共有を優先し、HelloRetryRequest でも対応する相手には X25519MLKEM768 を求める。AES-GCM とセッション再開は、まだ実装していない。`std/http` のサーバーは `http.with_tls` で設定すると、接続ごとに `Session` を持って HTTPS を提供する。
