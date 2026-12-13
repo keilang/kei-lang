@@ -1,0 +1,7 @@
+import "std/collections"
+
+fn main(io: Io) {
+    let m: collections.StrMap<Int> = collections.str_map()
+    println(io, collections.size(m))
+    println(io, collections.contains(m, "a"))
+}

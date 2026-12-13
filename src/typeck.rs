@@ -495,7 +495,7 @@ impl<'a> Ck<'a> {
         match self.base(&t) {
             TypeRef::Named(n) if self.enums.contains_key(n.as_str()) => Some(n),
             other => {
-                self.err("K0202", scrut.span, format!("can only match on an enum, found {}", type_name(&other)));
+                self.err("K0202", scrut.span, format!("can only match on an enum or Bool, found {}", type_name(&other)));
                 None
             }
         }
@@ -769,7 +769,7 @@ impl<'a> Ck<'a> {
                 if elems.is_empty() {
                     self.diags.push(
                         Diag::error("K0202", e.span, "empty array literal has no element type")
-                            .with_hint("use `array(0, <default>)`, e.g. `array(0, 0)` for an empty [Int]"),
+                            .with_hint("write the type where it is used, e.g. `var xs: [Int] = []`, or use `array(0, 0)`"),
                     );
                     return None;
                 }

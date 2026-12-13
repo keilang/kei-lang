@@ -1361,8 +1361,8 @@ impl<'a> Gen<'a> {
             ExprKind::Match(scrut, arms) => {
                 let (ts, ty) = self.eval(scrut, env, assume, spec);
                 let en = match self.ctx.base(&ty) {
-                    TypeRef::Named(n) => self.ctx.enums[n.as_str()],
-                    _ => unreachable!(),
+                    TypeRef::Named(n) => Some(self.ctx.enums[n.as_str()]),
+                    _ => None, // a match on Bool
                 };
                 let mut conds = Vec::new();
                 let mut vals = Vec::new();
@@ -1406,7 +1406,7 @@ impl<'a> Gen<'a> {
     }
 
     /// Condition under which `pat` matches `scrut`, and the environment with its bindings.
-    fn bind_pattern(&mut self, en: &EnumDecl, pat: &Pattern, scrut: &str, env: &Env, prior: &[String]) -> (String, Env) {
+    fn bind_pattern(&mut self, en: Option<&EnumDecl>, pat: &Pattern, scrut: &str, env: &Env, prior: &[String]) -> (String, Env) {
         let mut env2 = env.clone();
         match pat {
             Pattern::Wildcard => {
@@ -1414,6 +1414,10 @@ impl<'a> Gen<'a> {
                 (c, env2)
             }
             Pattern::Variant { name, binds } => {
+                let Some(en) = en else {
+                    let c = if name == "true" { scrut.to_string() } else { format!("(not {scrut})") };
+                    return (c, env2);
+                };
                 let v = en.variants.iter().find(|v| &v.name == name).unwrap();
                 for (i, (b, ft)) in binds.iter().zip(&v.fields).enumerate() {
                     env2.insert(b.clone(), (format!("(V_{}__{} {scrut})", name, i), ft.clone()));
@@ -1776,8 +1780,8 @@ impl<'a> Gen<'a> {
                 let env = st.env.clone();
                 let (ts, ty) = self.eval(scrut, &env, &mut st.assume, false);
                 let en = match self.ctx.base(&ty) {
-                    TypeRef::Named(n) => self.ctx.enums[n.as_str()],
-                    _ => unreachable!(),
+                    TypeRef::Named(n) => Some(self.ctx.enums[n.as_str()]),
+                    _ => None, // a match on Bool
                 };
                 let mut out = Vec::new();
                 let mut prior = Vec::new();

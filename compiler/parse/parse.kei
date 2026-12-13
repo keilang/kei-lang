@@ -843,6 +843,15 @@ fn pattern(toks: [lex.Token], inout p: P) -> Int
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
+    if is_sym(toks, p.pos, "true") || is_sym(toks, p.pos, "false") {
+        var w = "false"
+        if is_sym(toks, p.pos, "true") {
+            w = "true"
+        }
+        bump(toks, &p)
+        let k = add(&p, mk("pat", w, t.line, t.col, none()))
+        return k
+    }
     let n = qident(toks, &p, "pattern")
     if p.failed {
         return -1
@@ -1008,6 +1017,11 @@ fn primary(toks: [lex.Token], inout p: P) -> Int
                 let k = match_expr(toks, &p, t)
                 return k
             }
+            if w == "if" {
+                bump(toks, &p)
+                let k = if_expr(toks, &p, t)
+                return k
+            }
             if w == "forall" || w == "exists" {
                 bump(toks, &p)
                 let v = ident(toks, &p, "bound variable")
@@ -1093,6 +1107,65 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         return -1
     }
     let k = add(&p, mk("match", "", t.line, t.col, kids))
+    return k
+}
+
+// After `if` in an expression: `c { a } else { b }`, kept as
+// `match c { true => a, false => b }`. `else if` nests.
+fn if_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 11
+{
+    let cond = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    let a = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "}", "`}`")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "else", "`else` (an `if` expression needs both branches)")
+    if p.failed {
+        return -1
+    }
+    var b = -1
+    if is_sym(toks, p.pos, "if") {
+        let et = toks[p.pos]
+        bump(toks, &p)
+        b = if_expr(toks, &p, et)
+        if p.failed {
+            return -1
+        }
+    } else {
+        expect(toks, &p, "{", "`{`")
+        if p.failed {
+            return -1
+        }
+        b = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        expect(toks, &p, "}", "`}`")
+        if p.failed {
+            return -1
+        }
+    }
+    let pt = add(&p, mk("pat", "true", t.line, t.col, none()))
+    let at = add(&p, mk("arm", "", t.line, t.col, [pt, a]))
+    let pf = add(&p, mk("pat", "false", t.line, t.col, none()))
+    let af = add(&p, mk("arm", "", t.line, t.col, [pf, b]))
+    let k = add(&p, mk("match", "", t.line, t.col, [cond, at, af]))
     return k
 }
 

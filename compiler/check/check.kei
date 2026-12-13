@@ -2092,6 +2092,12 @@ fn pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
     if pn.kind == "wild" {
         return frame()
     }
+    if en == "Bool" {
+        if (pn.text != "true" && pn.text != "false") || len(pn.kids) != 0 {
+            err(&c, "K0201", k, "a match on Bool takes the patterns `true` and `false`, found " + q(pn.text))
+        }
+        return frame()
+    }
     let e = enum_inst(c.prog, en)
     let vi = variant_index(e, pn.text)
     if vi < 0 {
@@ -2136,6 +2142,12 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
         i = i + 1
     }
     if wildcard {
+        return
+    }
+    if en == "Bool" {
+        if !contains(covered, "true") || !contains(covered, "false") {
+            errh(&c, "K0214", k, "non-exhaustive match on Bool: needs `true` and `false`", "add the missing arm, or `_ => ...`")
+        }
         return
     }
     let e = enum_inst(c.prog, en)
@@ -2192,10 +2204,10 @@ fn scrut_enum(inout c: Ck, k: Int, md: Int, g: Int) -> Str
         return ""
     }
     let b = base(c.prog, t)
-    if is_named(b) && enum_inst(c.prog, b).name != "" {
+    if b == "Bool" || (is_named(b) && enum_inst(c.prog, b).name != "") {
         return b
     }
-    err(&c, "K0202", k, "can only match on an enum, found " + b)
+    err(&c, "K0202", k, "can only match on an enum or Bool, found " + b)
     return ""
 }
 
@@ -2482,7 +2494,12 @@ fn expr_array(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) ->
     decreases g * 8 + 9
 {
     if len(n.kids) == 0 {
-        errh(&c, "K0202", k, "empty array literal has no element type", "use `array(0, <default>)`, e.g. `array(0, 0)` for an empty [Int]")
+        // `[]` takes the array type that its place expects
+        if is_array(want) {
+            record(&c, k, want)
+            return want
+        }
+        errh(&c, "K0202", k, "empty array literal has no element type", "write the type where it is used, e.g. `var xs: [Int] = []`, or use `array(0, 0)`")
         return ""
     }
     if is_array(want) {

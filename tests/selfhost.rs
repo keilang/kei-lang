@@ -24,6 +24,8 @@ const POST_STAGE0: &[&str] = &[
     "std/strings",
     "std/strconv",
     "std/fmt",
+    "std/collections",
+    "tests/collections",
     "std/encoding",
     "std/net",
     "std/http",
@@ -129,6 +131,7 @@ fn embedded_stdlib_is_up_to_date() {
         ("std/strings", "strings.kei"),
         ("std/strconv", "strconv.kei"),
         ("std/fmt", "fmt.kei"),
+        ("std/collections", "collections.kei"),
     ];
     let lit = |text: &str| {
         let mut o = String::from("\"");
