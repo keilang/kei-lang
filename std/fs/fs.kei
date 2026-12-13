@@ -1,0 +1,272 @@
+// std/fs: files and directories. Every operation needs the `Fs` capability
+// and returns a `Result`, and every failure is an `Error` value that says
+// which operation failed, on which path, why (as an `ErrorKind` a program can
+// match on) and the operating system's message.
+//
+// Paths containing a NUL byte are rejected before they reach the operating
+// system, so "a\0b" can never silently mean "a". There is deliberately no
+// recursive delete: removing a tree is written out with `list` and `remove`.
+import "std/path"
+
+// Why an operation failed.
+pub enum ErrorKind {
+    NotFound,
+    Exists,
+    Denied,
+    NotDir,
+    IsDir,
+    NotEmpty,
+    Invalid,
+    Other,
+}
+
+pub struct Error {
+    op: Str,
+    path: Str,
+    kind: ErrorKind,
+    message: Str,
+}
+
+// What a path names (symbolic links are followed).
+pub enum FileKind {
+    File,
+    Dir,
+    Special,
+}
+
+pub struct Info {
+    kind: FileKind,
+    size: Int,
+    // permission bits, such as 0o644 (420)
+    mode: Int,
+    // last modification, in seconds since 1970-01-01T00:00:00Z
+    mtime: Int,
+}
+
+extern fn fs_error(fs: Fs) -> Int
+extern fn fs_kind(e: Int) -> Int
+extern fn fs_message(e: Int) -> Str
+extern fn fs_read(fs: Fs, path: Str) -> Str
+extern fn fs_write(fs: Fs, path: Str, data: Str) -> Int
+extern fn fs_append(fs: Fs, path: Str, data: Str) -> Int
+extern fn fs_stat(fs: Fs, path: Str) -> [Int]
+    ensures len(result) == 5
+extern fn fs_mkdir(fs: Fs, path: Str) -> Int
+extern fn fs_remove(fs: Fs, path: Str) -> Int
+extern fn fs_rename(fs: Fs, from: Str, to: Str) -> Int
+extern fn fs_list(fs: Fs, path: Str) -> [Str]
+
+fn kind_of(k: Int) -> ErrorKind {
+    if k == 0 {
+        return NotFound
+    }
+    if k == 1 {
+        return Exists
+    }
+    if k == 2 {
+        return Denied
+    }
+    if k == 3 {
+        return NotDir
+    }
+    if k == 4 {
+        return IsDir
+    }
+    if k == 5 {
+        return NotEmpty
+    }
+    if k == 6 {
+        return Invalid
+    }
+    return Other
+}
+
+fn fail(op: Str, p: Str, e: Int) -> Error {
+    return Error { op: op, path: p, kind: kind_of(fs_kind(e)), message: fs_message(e) }
+}
+
+// p can be passed to the operating system: not empty and without NUL.
+pub fn valid(p: Str) -> Bool
+    ensures result ==> len(p) > 0 && (forall k in 0..len(p): p[k] != 0)
+{
+    if len(p) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i && i <= len(p) && (forall k in 0..i: p[k] != 0)
+        decreases len(p) - i
+    {
+        if p[i] == 0 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn invalid(op: Str, p: Str) -> Error {
+    return Error { op: op, path: p, kind: Invalid, message: "empty path or NUL byte in path" }
+}
+
+// The whole contents of a file.
+pub fn read(fs: Fs, p: Str) -> Result<Str, Error> {
+    if !valid(p) {
+        return Err(invalid("read", p))
+    }
+    let data = fs_read(fs, p)
+    let e = fs_error(fs)
+    if e != 0 {
+        return Err(fail("read", p, e))
+    }
+    return Ok(data)
+}
+
+// Creates or truncates a file and writes data to it; the result is the
+// number of bytes written.
+pub fn write(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
+    if !valid(p) {
+        return Err(invalid("write", p))
+    }
+    let e = fs_write(fs, p, data)
+    if e != 0 {
+        return Err(fail("write", p, e))
+    }
+    return Ok(len(data))
+}
+
+// Appends data to a file, creating it if needed; the result is the number of
+// bytes written.
+pub fn append(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
+    if !valid(p) {
+        return Err(invalid("append", p))
+    }
+    let e = fs_append(fs, p, data)
+    if e != 0 {
+        return Err(fail("append", p, e))
+    }
+    return Ok(len(data))
+}
+
+// What p names, following symbolic links.
+pub fn stat(fs: Fs, p: Str) -> Result<Info, Error> {
+    if !valid(p) {
+        return Err(invalid("stat", p))
+    }
+    let v = fs_stat(fs, p)
+    if v[0] != 0 {
+        return Err(fail("stat", p, v[0]))
+    }
+    var kind = Special
+    if v[1] == 0 {
+        kind = File
+    } else if v[1] == 1 {
+        kind = Dir
+    }
+    return Ok(Info { kind: kind, size: v[2], mode: v[3], mtime: v[4] })
+}
+
+// p names an existing regular file.
+pub fn is_file(fs: Fs, p: Str) -> Bool {
+    if !valid(p) {
+        return false
+    }
+    let v = fs_stat(fs, p)
+    return v[0] == 0 && v[1] == 0
+}
+
+// p names an existing directory.
+pub fn is_dir(fs: Fs, p: Str) -> Bool {
+    if !valid(p) {
+        return false
+    }
+    let v = fs_stat(fs, p)
+    return v[0] == 0 && v[1] == 1
+}
+
+// Creates the directory p; its parent must exist. The result is p.
+pub fn mkdir(fs: Fs, p: Str) -> Result<Str, Error> {
+    if !valid(p) {
+        return Err(invalid("mkdir", p))
+    }
+    let e = fs_mkdir(fs, p)
+    if e != 0 {
+        return Err(fail("mkdir", p, e))
+    }
+    return Ok(p)
+}
+
+// Creates the directory p and any missing parents. An existing directory is
+// not an error; an existing file in the way is. The result is p cleaned.
+pub fn mkdir_all(fs: Fs, p: Str) -> Result<Str, Error> {
+    if !valid(p) {
+        return Err(invalid("mkdir", p))
+    }
+    let c = path.clean(p)
+    var k = 0
+    while k < len(c)
+        invariant 0 <= k && k <= len(c)
+        decreases len(c) - k
+    {
+        // create each prefix that ends a segment: "a", "a/b", "a/b/c"
+        if k == len(c) - 1 || c[k + 1] == '/' {
+            let d = substr(c, 0, k + 1)
+            if !is_dir(fs, d) {
+                let e = fs_mkdir(fs, d)
+                if e != 0 && !is_dir(fs, d) {
+                    return Err(fail("mkdir", d, e))
+                }
+            }
+        }
+        k = k + 1
+    }
+    return Ok(c)
+}
+
+// Removes a file or an empty directory. The result is p.
+pub fn remove(fs: Fs, p: Str) -> Result<Str, Error> {
+    if !valid(p) {
+        return Err(invalid("remove", p))
+    }
+    let e = fs_remove(fs, p)
+    if e != 0 {
+        return Err(fail("remove", p, e))
+    }
+    return Ok(p)
+}
+
+// Renames (moves) a file or directory, replacing `to` if it is a file on
+// systems that allow it. The result is `to`.
+pub fn rename(fs: Fs, from: Str, to: Str) -> Result<Str, Error> {
+    if !valid(from) {
+        return Err(invalid("rename", from))
+    }
+    if !valid(to) {
+        return Err(invalid("rename", to))
+    }
+    let e = fs_rename(fs, from, to)
+    if e != 0 {
+        return Err(fail("rename", from, e))
+    }
+    return Ok(to)
+}
+
+// The entries of a directory, sorted by name, without `.` and `..`; names
+// of subdirectories end with `/`.
+pub fn list(fs: Fs, p: Str) -> Result<[Str], Error> {
+    if !valid(p) {
+        return Err(invalid("list", p))
+    }
+    let names = fs_list(fs, p)
+    let e = fs_error(fs)
+    if e != 0 {
+        return Err(fail("list", p, e))
+    }
+    return Ok(names)
+}
+
+// A one-line description of an error, such as
+// `remove /tmp/x: Directory not empty`.
+pub fn describe(e: Error) -> Str {
+    return e.op + " " + e.path + ": " + e.message
+}

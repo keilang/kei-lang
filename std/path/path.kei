@@ -1,0 +1,322 @@
+// std/path: slash-separated paths, processed purely lexically (no file
+// system access), written in Kei and proved.
+//
+// `clean` is the center: it returns the shortest equivalent path, and the
+// proof shows that its result is always clean and that a clean path comes
+// back unchanged, so cleaning twice is the same as cleaning once. The other
+// functions are defined in terms of it. Paths use `/` on every platform.
+
+// p[i..] starts a segment.
+pub fn seg_start(p: Str, i: Int) -> Bool {
+    return 0 <= i && i < len(p) && (i == 0 || p[i - 1] == '/')
+}
+
+// A `.` segment starts at i.
+pub fn dot_at(p: Str, i: Int) -> Bool {
+    return seg_start(p, i) && p[i] == '.' && (i + 1 == len(p) || p[i + 1] == '/')
+}
+
+// A `..` segment starts at i.
+pub fn dotdot_at(p: Str, i: Int) -> Bool {
+    return seg_start(p, i) && i + 1 < len(p) && p[i] == '.' && p[i + 1] == '.' && (i + 2 == len(p) || p[i + 2] == '/')
+}
+
+// The byte at i keeps p clean: no empty segment, no `.` segment, and `..`
+// only in a leading run of a relative path.
+pub fn clean_at(p: Str, i: Int) -> Bool {
+    return 0 <= i && i < len(p)
+        && (p[i] != '/' || (i + 1 < len(p) && p[i + 1] != '/') || len(p) == 1)
+        && !dot_at(p, i)
+        && (!dotdot_at(p, i) || (p[0] != '/' && (i == 0 || dotdot_at(p, i - 3))))
+}
+
+pub spec fn clean_all(p: Str) -> Bool {
+    return forall i in 0..len(p): clean_at(p, i)
+}
+
+// p is the clean form of a path: what `clean` returns.
+pub spec fn is_clean(p: Str) -> Bool {
+    return p == "." || (1 <= len(p) && clean_all(p))
+}
+
+pub spec fn no_dotdot_from(p: Str, lo: Int) -> Bool {
+    return forall i in lo..len(p): !dotdot_at(p, i)
+}
+
+spec fn good_seg(s: Str) -> Bool {
+    return 1 <= len(s) && (forall k in 0..len(s): s[k] != '/') && s != "." && s != ".."
+}
+
+// The output of `clean` while it is being built: `lead` ends the leading
+// run of `..` segments of a relative path (or the root `/`).
+spec fn building(o: Str, rooted: Bool, lead: Int) -> Bool {
+    return (o == "" && !rooted && lead == 0)
+        || (1 <= len(o) && clean_all(o) && rooted == (o[0] == '/') && no_dotdot_from(o, lead)
+            && 0 <= lead && lead <= len(o) && (rooted ==> lead == 1)
+            && (!rooted && lead > 0 ==> dotdot_at(o, lead - 2) && (lead == len(o) || o[lead] == '/')))
+}
+
+fn push_seg(o: Str, rooted: Bool, lead: Int, seg: Str) -> Str
+    requires building(o, rooted, lead) && good_seg(seg)
+    ensures building(result, rooted, lead)
+{
+    if o == "" || o == "/" {
+        return o + seg
+    }
+    return o + "/" + seg
+}
+
+// Removes the last segment after `lead`.
+fn drop_last(o: Str, rooted: Bool, lead: Int) -> Str
+    requires building(o, rooted, lead) && lead < len(o)
+    ensures building(result, rooted, lead)
+{
+    var w = len(o) - 1
+    while w > lead && o[w] != '/'
+        invariant lead <= w && w < len(o)
+        decreases w
+    {
+        w = w - 1
+    }
+    return substr(o, 0, w)
+}
+
+// Appends a `..` segment to a relative path made only of `..` segments.
+fn push_dotdot(o: Str, lead: Int) -> Str
+    requires building(o, false, lead) && lead == len(o)
+    ensures building(result, false, len(result))
+{
+    if o == "" {
+        return ".."
+    }
+    return o + "/.."
+}
+
+// p is already clean.
+pub fn is_clean_path(p: Str) -> Bool
+    ensures result == is_clean(p)
+{
+    if p == "." {
+        return true
+    }
+    if len(p) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i && i <= len(p) && (forall k in 0..i: clean_at(p, k))
+        decreases len(p) - i
+    {
+        if !clean_at(p, i) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// The end of the segment that starts at i.
+fn seg_end(p: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(p)
+    ensures i <= result && result <= len(p) && (forall k in i..result: p[k] != '/')
+{
+    var j = i
+    while j < len(p) && p[j] != '/'
+        invariant i <= j && j <= len(p) && (forall k in i..j: p[k] != '/')
+        decreases len(p) - j
+    {
+        j = j + 1
+    }
+    return j
+}
+
+// The shortest path equivalent to p by purely lexical processing, as in Go's
+// `path.Clean`: repeated slashes become one, `.` segments are removed, a
+// `..` segment removes the segment before it (and is dropped at the root),
+// and the trailing slash is removed. The empty path becomes `.`. Cleaning is
+// idempotent: a clean path is returned unchanged.
+pub fn clean(p: Str) -> Str
+    ensures is_clean(result)
+    ensures is_clean(p) ==> result == p
+{
+    if is_clean_path(p) {
+        return p
+    }
+    let rooted = len(p) > 0 && p[0] == '/'
+    var o = if rooted { "/" } else { "" }
+    var lead = len(o)
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i && i <= len(p) && building(o, rooted, lead)
+        decreases len(p) - i
+    {
+        let j = seg_end(p, i)
+        let seg = substr(p, i, j)
+        if seg == ".." {
+            if lead < len(o) {
+                o = drop_last(o, rooted, lead)
+            } else if !rooted {
+                o = push_dotdot(o, lead)
+                lead = len(o)
+            }
+        } else if seg != "" && seg != "." {
+            o = push_seg(o, rooted, lead, seg)
+        }
+        i = if j < len(p) { j + 1 } else { len(p) }
+    }
+    if o == "" {
+        return "."
+    }
+    return o
+}
+
+// p is absolute.
+pub fn is_abs(p: Str) -> Bool
+    ensures result == (len(p) > 0 && p[0] == '/')
+{
+    return len(p) > 0 && p[0] == '/'
+}
+
+// Joins two paths with a slash and cleans the result. An empty argument is
+// ignored, and joining two empty paths gives "".
+pub fn join(a: Str, b: Str) -> Str
+    ensures result == "" || is_clean(result)
+    ensures result == "" ==> a == "" && b == ""
+{
+    if a == "" && b == "" {
+        return ""
+    }
+    if a == "" {
+        return clean(b)
+    }
+    if b == "" {
+        return clean(a)
+    }
+    return clean(a + "/" + b)
+}
+
+// Joins all elements, ignoring empty ones (`join` for any number of parts).
+pub fn join_all(parts: [Str]) -> Str
+    ensures result == "" || is_clean(result)
+{
+    var r = ""
+    var i = 0
+    while i < len(parts)
+        invariant 0 <= i && i <= len(parts) && (r == "" || is_clean(r))
+        decreases len(parts) - i
+    {
+        r = join(r, parts[i])
+        i = i + 1
+    }
+    return r
+}
+
+// A path cut after its last slash: `dir + file == p`, and `file` contains
+// no slash.
+pub struct Split {
+    dir: Str,
+    file: Str,
+}
+
+// Splits p after its last slash. For "a/b/c" the parts are "a/b/" and "c";
+// for "c" they are "" and "c".
+pub fn split(p: Str) -> Split
+    ensures result.dir + result.file == p
+    ensures forall k in 0..len(result.file): result.file[k] != '/'
+    ensures result.dir == "" || result.dir[len(result.dir) - 1] == '/'
+{
+    var i = len(p)
+    while i > 0 && p[i - 1] != '/'
+        invariant 0 <= i && i <= len(p) && (forall k in i..len(p): p[k] != '/')
+        decreases i
+    {
+        i = i - 1
+    }
+    return Split { dir: substr(p, 0, i), file: substr(p, i, len(p)) }
+}
+
+// The last element of p, after trailing slashes are removed: "c" for
+// "a/b/c/". It is "." for an empty path and "/" for a path of slashes only.
+pub fn base(p: Str) -> Str
+    ensures len(result) >= 1
+    ensures result == "/" || (forall k in 0..len(result): result[k] != '/')
+{
+    if p == "" {
+        return "."
+    }
+    var e = len(p)
+    while e > 0 && p[e - 1] == '/'
+        invariant 0 <= e && e <= len(p)
+        decreases e
+    {
+        e = e - 1
+    }
+    if e == 0 {
+        return "/"
+    }
+    let f = split(substr(p, 0, e)).file
+    if f == "" {
+        return "/"
+    }
+    return f
+}
+
+// Everything but the last element of p, cleaned: "a/b" for "a/b/c", "." for
+// "c" and "/" for "/c".
+pub fn dir(p: Str) -> Str
+    ensures is_clean(result)
+{
+    return clean(split(p).dir)
+}
+
+// The extension of the last element of p, from its last dot: ".gz" for
+// "a/b.tar.gz", "" when the element has no dot.
+pub fn ext(p: Str) -> Str
+    ensures result == "" || (result[0] == '.' && len(result) <= len(p) && substr(p, len(p) - len(result), len(p)) == result)
+    ensures forall k in 0..len(result): result[k] != '/'
+{
+    var i = len(p)
+    while i > 0 && p[i - 1] != '/'
+        invariant 0 <= i && i <= len(p) && (forall k in i..len(p): p[k] != '/')
+        decreases i
+    {
+        if p[i - 1] == '.' {
+            return substr(p, i - 1, len(p))
+        }
+        i = i - 1
+    }
+    return ""
+}
+
+// A clean relative path that stays below the directory it is joined to: it
+// is not absolute and has no `..` segment.
+pub spec fn local_path(p: Str) -> Bool {
+    return is_clean(p) && (len(p) == 0 || p[0] != '/') && no_dotdot_from(p, 0)
+}
+
+pub type LocalPath = Str where local_path(self)
+
+// The clean form of p if p stays below the directory it is relative to: p is
+// not empty, not absolute, and cleaning it leaves no `..`. Check a path from
+// outside (an archive entry, a request, a configuration file) with `local`
+// before joining it to a trusted directory.
+pub fn local(p: Str) -> Option<LocalPath> {
+    if p == "" || p[0] == '/' {
+        return None
+    }
+    let c = clean(p)
+    if len(c) > 0 && c[0] == '/' {
+        return None
+    }
+    var i = 0
+    while i < len(c)
+        invariant 0 <= i && i <= len(c) && (forall k in 0..i: !dotdot_at(c, k))
+        decreases len(c) - i
+    {
+        if dotdot_at(c, i) {
+            return None
+        }
+        i = i + 1
+    }
+    return Some(c)
+}

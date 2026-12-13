@@ -232,12 +232,12 @@ fn main(io: Io) {
 }
 ```
 
-例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`strings.kei` 文字列、`wc/` ファイルと引数、`modules/` パッケージ構成、`todo/`・`webserver/` Web サーバー）。
+例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`strings.kei` 文字列、`wc/` ファイルと引数、`du/` ディレクトリの走査と日時、`modules/` パッケージ構成、`todo/`・`webserver/` Web サーバー）。
 詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
 
 ## 標準ライブラリ
 
-標準ライブラリ（[`std/`](std)）も Kei で書かれており、`std/os`・`std/net` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。
+標準ライブラリ（[`std/`](std)）も Kei で書かれており、`std/os`・`std/net`・`std/fs`・`std/time`・`std/rand` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。
 
 - **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。`U64` は 64 ビットのビット列で `Int` とは混ぜられず、変換は `u64_from`・`u64_to_int` で明示します。`U64` で書いた SHA-512 も全義務を証明済みです。
@@ -248,6 +248,7 @@ fn main(io: Io) {
 - **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
 - **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。証明書検証用として、ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 の署名検証も備えています（2048 ビット未満の RSA 鍵は拒否し、PKCS#1 v1.5 のパディングは Kei で組み立て直して全体を比較します）。これらは証明書チェーンの検証専用で、TLS ハンドシェイクの署名には使いません（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。TLS サーバーのハンドシェイク署名用に、RSA-PSS 署名（`rsa_pss_sign`）も備えています。耐量子暗号として、ML-KEM-768（FIPS 203、`mlkem768_keygen`・`mlkem768_encaps`・`mlkem768_decaps`）と SHA3-256 も提供しています。こちらは形式検証済みの libcrux を同梱しており、使うプログラムにだけ組み込まれます（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。
 - **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
+- **パス・ファイル・時刻・乱数**: `std/path` は `/` 区切りのパスを OS に触れずに扱います。`clean` は結果が常に正規形で、正規形のパスはそのまま返ることを証明しているので、何度かけても結果は変わりません。外から来たパスは、`local` が `..` で外に出ない場合だけ `LocalPath` として返します。`std/fs` の操作（`read`・`write`・`stat`・`mkdir_all`・`remove`・`rename`・`list` など）はすべて `Result` を返し、失敗は操作・パス・種類（`NotFound`・`NotEmpty` など）を持つ `fs.Error` になります。NUL を含むパスは OS に渡す前に拒否し、再帰的な削除はあえて用意していません。`std/time` は単位を名前に含め（`unix_seconds`・`monotonic_millis`・`sleep_millis`）、RFC 3339 を厳格に解析します。`std/rand` は OS の暗号論的乱数だけを使い、偏りのない整数とシャッフルを提供します（[ADR 0032](docs/adr/0032-path-fs-time-rand.md)）。
 
 ## Web サーバー
 
@@ -352,6 +353,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L5・L5b** 固定幅整数（`Byte`・`U16`・`U32`・`I32`・`U64`）、明示的なラップとビット演算（SHA-256・SHA-512 を証明済み）
 - [x] **L5c** 浮動小数点数 `F64`（有限値のみ、演算の結果が有限であることを証明）
 - [x] **L6** 関数値とラムダ（値の捕捉、渡された関数ごとに特殊化）、`std/arrays` の `map`・`filter`・`fold`
+- [x] **S2** `std/path`（正規化の冪等性を証明済み）・`std/fs`・`std/time`・`std/rand`
 - [x] **C1** 構造化並行（`scope`・`spawn`・`await`・取り消し、スレッドプール、`std/arrays.par_map`）
 - [x] **V4** 細分化ケイパビリティ（`Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console`）、`kei cert` の関数ごとのケイパビリティ一覧
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`

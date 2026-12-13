@@ -681,6 +681,172 @@ static kei_arr *kei_getenv(kei_arr *name) {
     if (!e) return kei_str_lit("", 0);
     return kei_str_lit(e, (int64_t)strlen(e));
 }
+/* ---- std/fs, std/time and std/rand. File operations return an errno value
+   (0 on success) or keep it in kei_fs_err for the next fs_error call, so the
+   Kei side turns every failure into an `fs.Error` value. Paths reach this
+   code only after std/fs has rejected NUL bytes. */
+#include <time.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <windows.h>
+errno_t rand_s(unsigned int *r);
+#else
+#ifdef __linux__
+#include <sys/random.h>
+#endif
+#endif
+static KEI_TLS int kei_fs_err;
+static int64_t kei_x_fs_error(void) { return kei_fs_err; }
+/* The kind of an errno value, as the index of std/fs's `ErrorKind`. */
+static int64_t kei_x_fs_kind(int64_t e) {
+    switch (e) {
+    case ENOENT: return 0;
+    case EEXIST: return 1;
+    case EACCES: case EPERM: return 2;
+    case ENOTDIR: return 3;
+    case EISDIR: return 4;
+    case ENOTEMPTY: return 5;
+    case EINVAL: case ENAMETOOLONG: return 6;
+    default: return 7;
+    }
+}
+static kei_arr *kei_x_fs_message(int64_t e) {
+    const char *m = strerror((int)e);
+    return kei_str_lit(m, (int64_t)strlen(m));
+}
+static kei_arr *kei_x_fs_read(kei_arr *path) {
+    char *p = kei_cstr(path);
+    FILE *fp = fopen(p, "rb");
+    free(p);
+    if (!fp) { kei_fs_err = errno; return kei_str_lit("", 0); }
+    kei_arr *a = kei_read_all(fp);
+    int e = errno;
+    fclose(fp);
+    if (!a) { kei_fs_err = e ? e : EIO; return kei_str_lit("", 0); }
+    kei_fs_err = 0;
+    return a;
+}
+static int64_t kei_fs_put(kei_arr *path, kei_arr *data, const char *mode) {
+    char *p = kei_cstr(path);
+    FILE *fp = fopen(p, mode);
+    free(p);
+    if (!fp) return errno;
+    size_t w = fwrite(data->data, 1, (size_t)data->len, fp);
+    int e = w == (size_t)data->len ? 0 : (errno ? errno : EIO);
+    if (fclose(fp) != 0 && !e) e = errno ? errno : EIO;
+    return e;
+}
+static int64_t kei_x_fs_write(kei_arr *path, kei_arr *data) { return kei_fs_put(path, data, "wb"); }
+static int64_t kei_x_fs_append(kei_arr *path, kei_arr *data) { return kei_fs_put(path, data, "ab"); }
+/* [errno, kind (0 file, 1 directory, 2 other), size, permission bits,
+   modification time in Unix seconds], following symbolic links. */
+static kei_arr *kei_x_fs_stat(kei_arr *path) {
+    char *p = kei_cstr(path);
+    struct stat st;
+    int r = stat(p, &st);
+    int e = errno;
+    free(p);
+    kei_arr *a = kei_arr_alloc(5, sizeof(int64_t), 0);
+    int64_t *v = (int64_t *)a->data;
+    memset(v, 0, 5 * sizeof(int64_t));
+    if (r != 0) { v[0] = e ? e : EIO; return a; }
+    v[1] = S_ISREG(st.st_mode) ? 0 : S_ISDIR(st.st_mode) ? 1 : 2;
+    v[2] = st.st_size < 0 ? 0 : (int64_t)st.st_size;
+    v[3] = (int64_t)(st.st_mode & 07777);
+    v[4] = (int64_t)st.st_mtime;
+    return a;
+}
+static int64_t kei_x_fs_mkdir(kei_arr *path) {
+    char *p = kei_cstr(path);
+#ifdef _WIN32
+    int r = _mkdir(p);
+#else
+    int r = mkdir(p, 0777);
+#endif
+    int e = errno;
+    free(p);
+    return r == 0 ? 0 : e;
+}
+static int64_t kei_x_fs_remove(kei_arr *path) {
+    char *p = kei_cstr(path);
+    int r = remove(p);
+    int e = errno;
+#ifdef _WIN32
+    if (r != 0) { r = _rmdir(p); if (r != 0) e = errno; }
+#endif
+    free(p);
+    return r == 0 ? 0 : e;
+}
+static int64_t kei_x_fs_rename(kei_arr *from, kei_arr *to) {
+    char *a = kei_cstr(from), *b = kei_cstr(to);
+    int r = rename(a, b);
+    int e = errno;
+    free(a);
+    free(b);
+    return r == 0 ? 0 : e;
+}
+static kei_arr *kei_x_fs_list(kei_arr *path) {
+    kei_arr *a = kei_list_dir(path);
+    if (!a) { kei_fs_err = errno ? errno : EIO; return kei_arr_alloc(0, sizeof(kei_arr *), 0); }
+    kei_fs_err = 0;
+    return a;
+}
+/* Wall-clock milliseconds, kept within the dates std/time covers
+   (0001-01-01 to 9999-12-31), as its extern contract promises. */
+static int64_t kei_x_time_unix_ms(void) {
+    struct timespec ts;
+    int64_t ms;
+    if (timespec_get(&ts, TIME_UTC) != TIME_UTC) ms = (int64_t)time(NULL) * 1000;
+    else ms = (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    if (ms < -62135596800000LL) ms = -62135596800000LL;
+    if (ms > 253402300799999LL) ms = 253402300799999LL;
+    return ms;
+}
+static int64_t kei_x_time_mono_ms(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#endif
+}
+static void kei_x_time_sleep_ms(int64_t ms) {
+#ifdef _WIN32
+    Sleep((DWORD)ms);
+#else
+    struct timespec ts = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000000L };
+    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
+#endif
+}
+/* n bytes from the operating system's CSPRNG. Randomness never degrades
+   silently: if the generator fails, the program stops. */
+static kei_arr *kei_x_rand_bytes(int64_t n) {
+    kei_arr *o = kei_arr_alloc(n, 1, 0);
+    int ok = 1;
+#if defined(_WIN32)
+    for (int64_t i = 0; i < n && ok; i++) {
+        unsigned int r;
+        if (rand_s(&r) != 0) ok = 0;
+        else o->data[i] = (unsigned char)r;
+    }
+#elif defined(__linux__)
+    int64_t got = 0;
+    while (got < n) {
+        ssize_t k = getrandom(o->data + got, (size_t)(n - got), 0);
+        if (k < 0) {
+            if (errno == EINTR) continue;
+            ok = 0;
+            break;
+        }
+        got += k;
+    }
+#else
+    if (n > 0) arc4random_buf(o->data, (size_t)n);
+#endif
+    if (!ok) { fputs("kei: the operating system's random number generator failed\n", stderr); exit(103); }
+    return o;
+}
 "#;
 
 /// std/crypto: the verified HACL* code (runtime/hacl/hacl.c, generated by
@@ -2667,6 +2833,9 @@ impl<'a> Cg<'a> {
                 match short {
                     "print" | "eprint" | "args" | "exit" => {}
                     "read_file" | "write_file" | "read_stdin" | "list_dir" | "real_path" | "run" | "env" => {
+                        need_os = true;
+                    }
+                    c if c.starts_with("fs_") || c.starts_with("time_") || c.starts_with("rand_") => {
                         need_os = true;
                     }
                     c if c.starts_with("crypto_") => {
