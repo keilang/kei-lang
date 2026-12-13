@@ -96,6 +96,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0221" => "Import cycle. Packages must form a directed acyclic graph; move shared declarations into a third package.",
         "K0222" => "Package not found. Check the import path; for a dependency run `kei get <module>` or `kei mod tidy`.",
         "K0223" => "Unused import. Remove it; every dependency of a package must be used.",
+        "K0226" => "`==` in a specification on a type whose equality recurses through an array (an enum holding an array of itself). Its termination cannot be shown yet; compare the parts you need with a recursive spec fn of your own.",
         "K0225" => "Invalid `?`. `e?` takes the value out of `Ok`/`Some` and otherwise returns the `Err`/`None` from the function, so the function must return `Result<_, E>` with the same error type (or `Option<_>`). It is only allowed as the whole value of a `let`, an assignment, a `return` or a call statement; bind the value first (`let v = f()?`) to use it in a larger expression.",
         "K0224" => "Module error: kei.mod is invalid, a dependency could not be resolved, or a checksum in kei.sum does not match.",
         "K0301" => "Verification failed: the SMT solver found a counterexample to a proof obligation.",

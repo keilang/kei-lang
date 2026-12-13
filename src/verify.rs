@@ -825,7 +825,15 @@ impl<'a> Gen<'a> {
                 }
                 None => continue,
             };
-            decls.push(format!("({} ({}) {})", sf_name(name), ps.join(" "), self.ctx.sort(&f.ret)));
+            let sf = sf_name(name);
+            // A generated structural equality is reflexive; Z3 cannot see
+            // that through a recursive definition without induction.
+            if ps.len() == 2 && (name.starts_with("__eq<") || name.starts_with("__ne<")) {
+                let so = self.ctx.sort(&f.params[0].ty);
+                let fact = if name.starts_with("__eq<") { format!("({sf} x$ x$)") } else { format!("(not ({sf} x$ x$))") };
+                let _ = writeln!(axioms, "(assert (forall ((x$ {so})) (! {fact} :pattern (({sf} x$ x$)))))");
+            }
+            decls.push(format!("({} ({}) {})", sf, ps.join(" "), self.ctx.sort(&f.ret)));
             bodies.push(body);
         }
         self.rec_defs = format!("(define-funs-rec ({}) ({}))\n{axioms}", decls.join(" "), bodies.join(" "));

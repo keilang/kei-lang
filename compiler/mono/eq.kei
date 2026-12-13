@@ -1,0 +1,480 @@
+// ---- structural equality in specifications (ADR 0013)
+//
+// In a contract, `a == b` works on every type. The checker marks such a
+// comparison of a struct, enum or array with its type; `flatten` turns it
+// into a call of `__eq<T>` (or `__ne<T>` for `!=`), and `gen_eqs` adds one
+// spec fn per type that compares field by field, variant by variant, or
+// element by element. The verifier and both code generators then only see
+// ordinary spec fns, and the comparison is complete for arrays (a forall
+// over the elements) where SMT equality of the representation would not be.
+
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+// T of a call `__eq<T>` or `__ne<T>`, or "".
+fn eq_type(text: Str) -> Str {
+    if len(text) > 6 && text[len(text) - 1] == '>' {
+        let h = substr(text, 0, 5)
+        if h == "__eq<" || h == "__ne<" {
+            return substr(text, 5, len(text) - 1)
+        }
+    }
+    return ""
+}
+
+fn is_ne(text: Str) -> Bool {
+    return len(text) > 5 && substr(text, 0, 5) == "__ne<"
+}
+
+// A comparison marked by the checker (`==<T>` or `!=<T>` on a `bin` node)
+// becomes a call of the generated function.
+fn eq_call(n: parse.Node) -> parse.Node {
+    var m = n
+    if n.kind == "bin" && len(n.text) > 3 && n.text[len(n.text) - 1] == '>' {
+        let h = substr(n.text, 0, 3)
+        if h == "==<" {
+            m.kind = "call"
+            m.text = "__eq" + substr(n.text, 2, len(n.text))
+        } else if h == "!=<" {
+            m.kind = "call"
+            m.text = "__ne" + substr(n.text, 2, len(n.text))
+        }
+    }
+    return m
+}
+
+// The declaration (struct, enum or type alias) named t: (unit, node), or (-1, -1).
+struct Where { unit: Int, node: Int }
+
+fn find_decl(units: [load.Unit], t: Str) -> Where {
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.text == t && (n.kind == "struct" || n.kind == "enum" || n.kind == "type") {
+                return Where { unit: u, node: p.decls[i] }
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return Where { unit: -1, node: -1 }
+}
+
+// The type a type node stands for, as a string ("Int", "[T]", "Name<A>").
+fn ty_of(p: parse.P, k: Int) -> Str {
+    if k < 0 || k >= len(p.nodes) {
+        return ""
+    }
+    return flat_ty(p.nodes, k)
+}
+
+// t with type aliases replaced by their base type.
+fn unalias(units: [load.Unit], t0: Str) -> Str {
+    var t = t0
+    var steps = 0
+    while steps < 100
+        invariant 0 <= steps
+        decreases 100 - steps
+    {
+        steps = steps + 1
+        let w = find_decl(units, t)
+        if w.unit < 0 || w.unit >= len(units) {
+            return t
+        }
+        let p = units[w.unit].p
+        let n = parse.node(p, w.node)
+        if n.kind != "type" || len(n.kids) == 0 {
+            return t
+        }
+        t = ty_of(p, n.kids[0])
+    }
+    return t
+}
+
+fn simple(t: Str) -> Bool {
+    return t == "Int" || t == "Bool" || t == "Str"
+}
+
+// Nodes of the generated declarations, built in one node array.
+struct Gen2 { nodes: [parse.Node], line: Int }
+
+fn nd(inout g: Gen2, kind: Str, text: Str, kids: [Int]) -> Int {
+    var ns = g.nodes
+    let k = add_node(&ns, mk_node(kind, text, g.line, 0, kids))
+    g.nodes = ns
+    return k
+}
+
+fn var_n(inout g: Gen2, name: Str) -> Int {
+    let r = nd(&g, "var", name, array(0, 0))
+    return r
+}
+
+fn ty_n(inout g: Gen2, t: Str) -> Int {
+    if is_array(t) && len(t) >= 2 {
+        let e = nd(&g, "ty", substr(t, 1, len(t) - 1), array(0, 0))
+        let r = nd(&g, "tarr", "", [e])
+        return r
+    }
+    let r = nd(&g, "ty", t, array(0, 0))
+    return r
+}
+
+fn bool_n(inout g: Gen2, v: Bool) -> Int {
+    let r = nd(&g, "bool", if_text(v), array(0, 0))
+    return r
+}
+
+fn if_text(v: Bool) -> Str {
+    if v {
+        return "true"
+    }
+    return "false"
+}
+
+fn and_n(inout g: Gen2, a: Int, b: Int) -> Int {
+    if a < 0 {
+        return b
+    }
+    let r = nd(&g, "bin", "&&", [a, b])
+    return r
+}
+
+// `x == y` for a value of type t: the primitive comparison, or a call of
+// the generated function (whose type is then needed).
+fn cmp_n(inout g: Gen2, units: [load.Unit], t: Str, x: Int, y: Int, inout need: [Str]) -> Int {
+    let b = unalias(units, t)
+    if simple(b) {
+        let r = nd(&g, "bin", "==", [x, y])
+        return r
+    }
+    if index_of(need, b) < 0 {
+        need = push(need, b)
+    }
+    let r = nd(&g, "call", "__eq<" + b + ">", [x, y])
+    return r
+}
+
+// The body expression of `__eq<t>(a, b)`.
+fn eq_body(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int {
+    if is_array(t) && len(t) >= 2 {
+        let e = substr(t, 1, len(t) - 1)
+        let va = var_n(&g, "a")
+        let la = nd(&g, "call", "len", [va])
+        let vb = var_n(&g, "b")
+        let lb = nd(&g, "call", "len", [vb])
+        let same = nd(&g, "bin", "==", [la, lb])
+        let va2 = var_n(&g, "a")
+        let vi = var_n(&g, "__i")
+        let ai = nd(&g, "index", "", [va2, vi])
+        let vb2 = var_n(&g, "b")
+        let vi2 = var_n(&g, "__i")
+        let bi = nd(&g, "index", "", [vb2, vi2])
+        let c = cmp_n(&g, units, e, ai, bi, &need)
+        let lo = nd(&g, "int", "", array(0, 0))
+        let va3 = var_n(&g, "a")
+        let hi = nd(&g, "call", "len", [va3])
+        let all = nd(&g, "forall", "__i", [lo, hi, c])
+        let r = nd(&g, "bin", "&&", [same, all])
+        return r
+    }
+    let w = find_decl(units, t)
+    if w.unit < 0 || w.unit >= len(units) {
+        // a primitive reached through an alias, or an unknown type
+        let r = prim_eq(&g)
+        return r
+    }
+    let p = units[w.unit].p
+    let d = parse.node(p, w.node)
+    if d.kind == "struct" {
+        var acc = -1
+        var i = 0
+        while i < len(d.kids)
+            invariant 0 <= i && i <= len(d.kids)
+            decreases len(d.kids) - i
+        {
+            let f = parse.node(p, d.kids[i])
+            if len(f.kids) > 0 {
+                let va = var_n(&g, "a")
+                let fa = nd(&g, "field", f.text, [va])
+                let vb = var_n(&g, "b")
+                let fb = nd(&g, "field", f.text, [vb])
+                let c = cmp_n(&g, units, ty_of(p, f.kids[0]), fa, fb, &need)
+                acc = and_n(&g, acc, c)
+            }
+            i = i + 1
+        }
+        if acc < 0 {
+            let r = bool_n(&g, true)
+            return r
+        }
+        return acc
+    }
+    if d.kind == "enum" {
+        // match a { V(x..) => match b { V(y..) => x == y && .., _ => false }, .. }
+        let scrut = var_n(&g, "a")
+        var arms = [scrut]
+        var i = 0
+        while i < len(d.kids)
+            invariant 0 <= i && i <= len(d.kids) && len(arms) >= 1
+            decreases len(d.kids) - i
+        {
+            let v = parse.node(p, d.kids[i])
+            var xs = array(0, 0)
+            var ys = array(0, 0)
+            var acc = -1
+            var j = 0
+            while j < len(v.kids)
+                invariant 0 <= j && j <= len(v.kids)
+                decreases len(v.kids) - j
+            {
+                let xn = "__x" + to_str(j)
+                let yn = "__y" + to_str(j)
+                let bx = nd(&g, "bind", xn, array(0, 0))
+                xs = push(xs, bx)
+                let by = nd(&g, "bind", yn, array(0, 0))
+                ys = push(ys, by)
+                let vx = var_n(&g, xn)
+                let vy = var_n(&g, yn)
+                let c = cmp_n(&g, units, ty_of(p, v.kids[j]), vx, vy, &need)
+                acc = and_n(&g, acc, c)
+                j = j + 1
+            }
+            if acc < 0 {
+                acc = bool_n(&g, true)
+            }
+            let pb = nd(&g, "pat", v.text, ys)
+            let inner_hit = nd(&g, "arm", "", [pb, acc])
+            let wild = nd(&g, "wild", "_", array(0, 0))
+            let no = bool_n(&g, false)
+            let inner_miss = nd(&g, "arm", "", [wild, no])
+            let sb = var_n(&g, "b")
+            var inner = -1
+            if len(d.kids) == 1 {
+                // a single variant: the wildcard arm would be unreachable
+                inner = nd(&g, "match", "", [sb, inner_hit])
+            } else {
+                inner = nd(&g, "match", "", [sb, inner_hit, inner_miss])
+            }
+            let pa = nd(&g, "pat", v.text, xs)
+            let arm = nd(&g, "arm", "", [pa, inner])
+            arms = push(arms, arm)
+            i = i + 1
+        }
+        let r = nd(&g, "match", "", arms)
+        return r
+    }
+    let r = prim_eq(&g)
+    return r
+}
+
+fn prim_eq(inout g: Gen2) -> Int {
+    let va = var_n(&g, "a")
+    let vb = var_n(&g, "b")
+    let r = nd(&g, "bin", "==", [va, vb])
+    return r
+}
+
+// `spec fn NAME(a: t, b: t) -> Bool { return BODY }`, with `decreases a`
+// when `rec`.
+fn eq_decl(inout g: Gen2, name: Str, t: Str, body: Int, rec: Bool) -> Int {
+    let ta = ty_n(&g, t)
+    let pa = nd(&g, "param", "a", [ta])
+    let tb = ty_n(&g, t)
+    let pb = nd(&g, "param", "b", [tb])
+    let pl = nd(&g, "params", "", [pa, pb])
+    let ret = nd(&g, "ty", "Bool", array(0, 0))
+    let rl = nd(&g, "requires", "", array(0, 0))
+    let el = nd(&g, "ensures", "", array(0, 0))
+    var dec = -1
+    if rec {
+        dec = var_n(&g, "a")
+    }
+    let r = nd(&g, "return", "", [body])
+    let blk = nd(&g, "block", "", [r])
+    var n = mk_node("fn", name, g.line, 0, [pl, ret, rl, el, dec, blk])
+    n.aux = "spec"
+    var ns = g.nodes
+    let k = add_node(&ns, n)
+    g.nodes = ns
+    return k
+}
+
+// Calls of `__eq<..>`/`__ne<..>` in every unit: the types to compare, and
+// the types whose `!=` is used.
+fn eq_uses(units: [load.Unit], inout eqs: [Str], inout nes: [Str], inout at: [load.Diag]) {
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let nodes = units[u].p.nodes
+        // only the declarations that remain (generic ones are dropped by now)
+        let live = subtrees(units[u].p, units[u].p.decls)
+        var k = 0
+        while k < len(nodes)
+            invariant 0 <= k && k <= len(nodes)
+            decreases len(nodes) - k
+        {
+            let n = nodes[k]
+            if n.kind == "call" && k < len(live) && live[k] {
+                let t = eq_type(n.text)
+                if t != "" {
+                    if is_ne(n.text) {
+                        if index_of(nes, t) < 0 {
+                            nes = push(nes, t)
+                        }
+                    }
+                    if index_of(eqs, t) < 0 {
+                        eqs = push(eqs, t)
+                        at = push(at, load.Diag { code: "K0226", file: units[u].file, line: n.line, col: n.col, msg: "", hint: "" })
+                    }
+                }
+            }
+            k = k + 1
+        }
+        u = u + 1
+    }
+}
+
+// Does the call graph among the generated functions (calls[i] lists the
+// indices that function i calls) lead from a back to a?
+fn on_cycle(calls: [Edges], a: Int) -> Bool {
+    return reaches(calls, a, a)
+}
+
+// Add the equality functions that the program uses to the first unit.
+// Comparing a type whose equality recurses through an array (an enum that
+// holds an array of itself) cannot be shown to terminate yet: K0226.
+fn gen_eqs(inout units: [load.Unit], inout ds: [load.Diag]) {
+    var eqs = array(0, "")
+    var nes = array(0, "")
+    // where each type's comparison comes from, for diagnostics
+    var at = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" })
+    eq_uses(units, &eqs, &nes, &at)
+    if len(eqs) == 0 || len(units) == 0 {
+        return
+    }
+    var p = units[0].p
+    var g = Gen2 { nodes: p.nodes, line: 0 }
+    // generate in order; generating one may need more
+    var bodies = array(0, 0)
+    var qi = 0
+    while qi < len(eqs) && qi < 10000
+        invariant 0 <= qi
+        decreases 10000 - qi
+    {
+        var need = eqs
+        let b = eq_body(&g, units, eqs[qi], &need)
+        eqs = need
+        while len(at) < len(eqs) && qi < len(at)
+            invariant 0 <= qi
+            decreases len(eqs) - len(at)
+        {
+            at = push(at, at[qi])
+        }
+        bodies = push(bodies, b)
+        qi = qi + 1
+    }
+    // which generated functions call which, to find the recursive ones
+    var calls = array(0, Edges { to: array(0, 0) })
+    var i = 0
+    while i < len(bodies) && i < len(eqs)
+        invariant 0 <= i
+        decreases len(bodies) - i
+    {
+        calls = push(calls, Edges { to: called_eqs(g.nodes, bodies[i], eqs) })
+        i = i + 1
+    }
+    i = 0
+    while i < len(bodies) && i < len(eqs)
+        invariant 0 <= i
+        decreases len(bodies) - i
+    {
+        let t = eqs[i]
+        let rec = on_cycle(calls, i)
+        if rec && !is_array(t) && through_array(calls, eqs, i) && i < len(at) {
+            var d = at[i]
+            d.msg = "`==` on " + t + " in a specification: its equality recurses through an array, which cannot be shown to terminate yet"
+            d.hint = "compare the parts you need with a recursive spec fn of your own"
+            ds = push(ds, d)
+        }
+        let d = eq_decl(&g, "__eq<" + t + ">", t, bodies[i], rec && !is_array(t))
+        p.decls = push(p.decls, d)
+        if index_of(nes, t) >= 0 {
+            let va = var_n(&g, "a")
+            let vb = var_n(&g, "b")
+            let c = nd(&g, "call", "__eq<" + t + ">", [va, vb])
+            let nb = nd(&g, "not", "", [c])
+            let dn = eq_decl(&g, "__ne<" + t + ">", t, nb, false)
+            p.decls = push(p.decls, dn)
+        }
+        i = i + 1
+    }
+    p.nodes = g.nodes
+    var x = units[0]
+    x.p = p
+    units[0] = x
+}
+
+// The generated functions that the expression at k calls.
+fn called_eqs(nodes: [parse.Node], k: Int, eqs: [Str]) -> [Int] {
+    var out = array(0, 0)
+    var stack = array(0, 0)
+    if 0 <= k && k < len(nodes) {
+        stack = push(stack, k)
+    }
+    var steps = 0
+    let bound = small(len(nodes)) + 1
+    while len(stack) > 0 && steps < bound
+        invariant 0 <= steps
+        decreases bound - steps
+    {
+        steps = steps + 1
+        let c = stack[len(stack) - 1]
+        stack = pop(stack)
+        if 0 <= c && c < len(nodes) {
+            let n = nodes[c]
+            if n.kind == "call" {
+                let t = eq_type(n.text)
+                let j = index_of(eqs, t)
+                if t != "" && j >= 0 {
+                    out = push(out, j)
+                }
+            }
+            var j = 0
+            while j < len(n.kids)
+                invariant 0 <= j && j <= len(n.kids)
+                decreases len(n.kids) - j
+            {
+                stack = push(stack, n.kids[j])
+                j = j + 1
+            }
+        }
+    }
+    return out
+}
+
+// Is an array type among the functions on a cycle through i?
+fn through_array(calls: [Edges], eqs: [Str], i: Int) -> Bool {
+    var j = 0
+    while j < len(eqs) && j < len(calls)
+        invariant 0 <= j
+        decreases len(eqs) - j
+    {
+        if is_array(eqs[j]) && reaches(calls, i, j) && reaches(calls, j, i) {
+            return true
+        }
+        j = j + 1
+    }
+    return false
+}

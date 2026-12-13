@@ -1054,7 +1054,8 @@ fn contract_uses(prog: &Program, f: &ast::FnDecl) -> Vec<String> {
         calls_in(e, &mut calls);
         for n in calls {
             let Some(g) = fns.get(n.as_str()) else { continue };
-            if seen.contains(&n) || g.name == f.name {
+            // generated structural equality follows the type, not a definition to read
+            if seen.contains(&n) || g.name == f.name || generated_eq(&n) {
                 continue;
             }
             let body = if g.kind == FnKind::Spec || g.kind == FnKind::Function { g.expr_body() } else { None };
@@ -1095,6 +1096,12 @@ fn calls_in(e: &ast::Expr, out: &mut Vec<String>) {
     }
 }
 
+/// The structural equality the front end generates for `==` on a type in a
+/// contract (ADR 0013): it follows the type, so it is not a definition to read.
+fn generated_eq(name: &str) -> bool {
+    name.starts_with("__eq<") || name.starts_with("__ne<")
+}
+
 /// The definitions that contracts of this package rely on (see
 /// [`contract_uses`]), with their text and a hash of what they mean.
 fn definitions(prog: &Program, files: &[String]) -> Vec<serde_json::Value> {
@@ -1103,7 +1110,7 @@ fn definitions(prog: &Program, files: &[String]) -> Vec<serde_json::Value> {
     used.sort();
     used.dedup();
     let mut out = vec![];
-    for f in prog.fns.iter().filter(|f| used.contains(&f.name) && !f.name.contains('.')) {
+    for f in prog.fns.iter().filter(|f| used.contains(&f.name) && !f.name.contains('.') && !generated_eq(&f.name)) {
         let mut text = pretty::contract(f);
         if let Some(b) = f.expr_body() {
             text.push(format!("    = {}", pretty::expr(b)));

@@ -19,6 +19,7 @@ const POST_STAGE0: &[&str] = &[
     "tests/strings",
     "tests/fmt",
     "tests/recursive",
+    "tests/speceq",
     "std/core",
     "std/strings",
     "std/strconv",

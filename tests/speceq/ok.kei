@@ -1,0 +1,70 @@
+// `==` and `!=` in contracts compare any two values of the same type,
+// field by field and element by element.
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+enum Tree {
+    Leaf,
+    Node(Tree, Int, Tree),
+}
+
+fn moved(p: Point, dx: Int) -> Point
+    requires dx > 0 && dx < 100 && p.x > -1000 && p.x < 1000
+    ensures result != p
+    ensures result == Point { x: p.x + dx, y: p.y }
+{
+    return Point { x: p.x + dx, y: p.y }
+}
+
+fn same(t: Tree) -> Tree
+    ensures result == t
+{
+    return t
+}
+
+fn copy_all(xs: [Int]) -> [Int]
+    ensures result == xs
+{
+    var out = array(0, 0)
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant len(out) == i
+        invariant forall k in 0..i: out[k] == xs[k]
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn first<T>(xs: [T]) -> Option<T>
+    ensures len(xs) == 0 ==> result == None
+    ensures len(xs) > 0 ==> result == Some(xs[0])
+{
+    if len(xs) == 0 {
+        return None
+    }
+    return Some(xs[0])
+}
+
+fn main(io: Io) {
+    let p = moved(Point { x: 1, y: 2 }, 3)
+    println(io, p.x)
+    match first([5, 6]) {
+        Some(v) => { println(io, v) }
+        None => { println(io, "none") }
+    }
+    match first(["a"]) {
+        Some(s) => { println(io, s) }
+        None => { println(io, "none") }
+    }
+    println(io, len(copy_all([1, 2, 3])))
+    match same(Node(Leaf, 7, Leaf)) {
+        Node(l, v, r) => { println(io, v) }
+        Leaf => { println(io, "leaf") }
+    }
+}

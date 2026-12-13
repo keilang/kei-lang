@@ -104,6 +104,11 @@ fn at(e: &Expr, p: u8) -> String {
             };
             (format!("{} {} {}", at(x, l), op_text(*op), at(y, r)), q)
         }
+        // generated structural equality in a contract prints as written
+        ExprKind::Call(n, args) if args.len() == 2 && (n.starts_with("__eq<") || n.starts_with("__ne<")) => {
+            let op = if n.starts_with("__eq<") { "==" } else { "!=" };
+            (format!("{} {op} {}", at(&args[0], 5), at(&args[1], 5)), 4)
+        }
         ExprKind::Call(n, args) => (format!("{}({})", short(n), list(args)), 9),
         ExprKind::Quant(q, v, lo, hi, body) => {
             let k = if *q == Quant::Forall { "forall" } else { "exists" };

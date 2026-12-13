@@ -533,7 +533,7 @@ fn flatten(p0: parse.P, ks: [Int], texts: [Str]) -> parse.P {
         if 0 <= k && k < len(nodes) {
             var m = nodes[k]
             m.text = texts[i]
-            nodes[k] = m
+            nodes[k] = eq_call(m)
         }
         i = i + 1
     }
@@ -936,6 +936,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         u = u + 1
     }
     if len(gs) == 0 {
+        gen_eqs(&units, &ds)
         box_recursive(&units)
         return Mono { units: units, diags: ds, unused: array(0, "") }
     }
@@ -977,6 +978,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     drop_generics(&units)
+    gen_eqs(&units, &ds)
     box_recursive(&units)
     return Mono { units: units, diags: ds, unused: unused_fns(units0, gs, seen) }
 }

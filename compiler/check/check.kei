@@ -2408,6 +2408,10 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         err(&c, "K0207", k, "`==>` is only allowed in specifications")
     }
     let ta = expr(&c, a, md, g)
+    if (op == "==" || op == "!=") && ta != "" {
+        // `x == None`: the left side gives the type the right side needs
+        c.want = ta
+    }
     let tb = expr(&c, b, md, g)
     // `+` on strings is concatenation
     if op == "+" && ta != "" && tb != "" {
@@ -2445,9 +2449,14 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         }
     } else {
         let ba2 = base(c.prog, ta)
-        if !compatible(c, ta, tb) || !(ba2 == "Int" || ba2 == "Bool" || ba2 == "Str") {
+        let simple = ba2 == "Int" || ba2 == "Bool" || ba2 == "Str"
+        if compatible(c, ta, tb) && !simple && md != 0 {
+            // in a specification every type has `==`: structural equality,
+            // which compiler/mono generates as a spec fn per type (ADR 0013)
+            record(&c, k, op + "<" + ba2 + ">")
+        } else if !compatible(c, ta, tb) || !simple {
             errh(&c, "K0202", k, "cannot compare " + ta + " with " + tb,
-                "`==` works on Int, Bool and Str; compare arrays element-wise with `forall`, enums with `is`")
+                "in code `==` works on Int, Bool and Str (in contracts on every type); compare arrays element-wise with `forall`, enums with `is`")
         }
     }
     return out
