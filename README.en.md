@@ -322,7 +322,7 @@ The Kei type checker reports the same diagnostics (code, position, message, hint
 Kei 0.1 is a **research prototype**, not ready for production.
 
 - No constrained generics (type parameters that support `==` and the like), maps with arbitrary key types (keys are `Str` or `Int` for now) or directly nested arrays (`[[T]]`) yet.
-- Concurrent tasks are limited to pure functions (plus channel ends). I/O inside tasks and `protocol` are on the roadmap.
+- Concurrent tasks are limited to pure functions, which may also take channel ends. I/O inside tasks and `protocol` are on the roadmap.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`). For programs that use `std/crypto`, the bundled HACL\* code (and libcrux, when ML-KEM or SHA-3 is used) is also included.
 
 See [known limitations in the language reference](docs/03-language.md#既知の制限v01) (Japanese) for details.
