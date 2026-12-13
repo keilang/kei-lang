@@ -1,0 +1,62 @@
+// A std/tls client for interoperability tests:
+//   client <host> <port> <pinned Ed25519 key, hex> <message>
+// sends the message and a newline, prints everything the server sends until
+// it closes the connection, then "closed".
+import "std/core"
+import "std/encoding"
+import "std/os"
+import "std/strconv"
+import "std/tls"
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) != 4 {
+        os.eprint(io, "usage: client host port pin message\n")
+        os.exit(io, 2)
+        return
+    }
+    let port = core.ok_or(strconv.parse_int(a[1]), -1)
+    let pin = core.ok_or(encoding.hex_decode(a[2]), "")
+    if port < 0 || port > 65535 {
+        os.eprint(io, "bad port\n")
+        os.exit(io, 2)
+        return
+    }
+    let d = tls.dial(io, a[0], port, pin, 5000)
+    match d {
+        Ok(conn) => {
+            var c = conn
+            let e = tls.write(io, &c, a[3] + "\n", 5000)
+            if e != "" {
+                os.eprint(io, "write: " + e + "\n")
+                os.exit(io, 1)
+            }
+            var done = false
+            while !done
+                invariant tls.client_ok(c.client)
+                decreases *
+            {
+                let r = tls.read(io, &c, 5000)
+                match r {
+                    Ok(data) => {
+                        if len(data) == 0 {
+                            done = true
+                        } else {
+                            os.print(io, data)
+                        }
+                    }
+                    Err(why) => {
+                        os.eprint(io, "read: " + why + "\n")
+                        os.exit(io, 1)
+                    }
+                }
+            }
+            tls.shutdown(io, &c)
+            os.print(io, "closed\n")
+        }
+        Err(why) => {
+            os.eprint(io, "dial: " + why + "\n")
+            os.exit(io, 1)
+        }
+    }
+}

@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `std/tls`: TLS 1.3 クライアントのハンドシェイク。I/O を持たない状態機械（`client`・`client_input`・`seal`・`close`。ServerHello・EncryptedExtensions・Certificate・CertificateVerify・Finished・KeyUpdate・NewSessionTicket・アラートを処理）と、ブロッキング API の `dial`・`write`・`read`・`shutdown`。サーバーは固定した Ed25519 公開鍵で信頼し、検証を省くモードはない。全関数を証明済みで、Go の `crypto/tls` サーバーとの相互接続テスト（CI）と、任意の入力で接続状態にならないことの PBT で確認
 - `kei verify --stability N [--json]`（ロードマップ V1）: 検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を変えて N 回証明し、関数を `stable`・`unstable`・`failed` に分類する。`unstable` か `property` 以外の `failed` があれば終了コード 1 を返す。週次の CI ジョブ `stability.yml` が、証明対象の std と `compiler/...` を N=5・タイムアウト 3000 ms で測定する（ADR 0020）
 - `std/tls`（開発中）: TLS 1.3 の鍵スケジュール（HKDF-Expand-Label、Derive-Secret、各段階のシークレット、トラフィック鍵、Finished）と、ChaCha20-Poly1305 によるレコード保護（パディング、内側の content type、シーケンス番号から作る nonce、長さの上限、ストリームからのレコード切り出し）。全関数を証明済みで、NIST ACVP の TLS 1.3 KDF ベクタと往復・改ざん検出の PBT で確認（ADR 0021）
 - 例 `examples/todo`: JSON API（CRUD）と Web ページ。ルーティング（`/api/todos/:id`）、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` による出力、静的ファイル配信、アクセスログ。I/O を持たない API パッケージは全関数を証明済みで、プロパティテストと実ソケットでの E2E テストで確認

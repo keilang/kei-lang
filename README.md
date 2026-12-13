@@ -276,7 +276,7 @@ fn main(io: Io) {
 - [`examples/todo`](examples/todo): JSON API（作成・一覧・取得・更新・削除）と、それを使う小さな Web ページ。`/api/todos/:id` のルーティング、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` で組み立てる JSON 出力、静的ファイルの配信、アクセスログを含みます。API は I/O を持たないパッケージとして切り出しているため全関数が証明済みで、プロパティテスト（どんな入力にも 2xx か 4xx を返し本文は正しい JSON になる、作成した項目を読み戻せる、など）でも確かめています。`kei build examples/todo -o todo && ./todo 8080` で起動し、http://localhost:8080/ を開きます。
 - [`examples/webserver`](examples/webserver/main.kei): ルーティング・クエリ・静的ファイルだけの最小のサーバー例です。
 
-設計は [docs/05-net.md](docs/05-net.md) にあります。TLS（`https://`）と構造化並行は今後の予定です。TLS 1.3 は Kei で書いて証明しながら実装しており、鍵スケジュールとレコード保護が `std/tls` に入りました（[ADR 0021](docs/adr/0021-tls-protocol-in-kei.md)）。TLS は TLS 1.3 と AEAD 暗号スイートのみを実装し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](docs/adr/0006-tls-and-crypto-policy.md)）。
+設計は [docs/05-net.md](docs/05-net.md) にあります。TLS（`https://`）と構造化並行は今後の予定です。TLS 1.3 は Kei で書いて証明しながら実装しており、鍵スケジュール・レコード保護・クライアントのハンドシェイクが `std/tls` に入りました。`tls.dial(io, host, port, pin, timeout_ms)` で接続でき、Go の `crypto/tls` や OpenSSL のサーバーと相互接続を確認しています。証明書チェーンの検証ができるまでは、サーバーの Ed25519 公開鍵を固定して信頼する方式だけを提供し、検証を省くモードは用意しません（[ADR 0021](docs/adr/0021-tls-protocol-in-kei.md)）。TLS は TLS 1.3 と AEAD 暗号スイートのみを実装し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](docs/adr/0006-tls-and-crypto-policy.md)）。
 
 ## セルフホスト
 
