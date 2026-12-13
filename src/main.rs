@@ -40,6 +40,8 @@ usage: kei <command> [path] [flags]
 build and check:
   kei check  [path] [--json]                  parse and type-check
   kei verify [path] [--json] [--timeout MS]   prove contracts with the SMT solver
+  kei verify [path] --stability N [--json]    prove N times under different solver seeds and fact
+                                              orders; fails when a result changes between runs
   kei test   [path] [--json] [-n N] [--seed S]
                                               property-based tests generated from contracts
   kei build  [path] [-o OUT] [--target TRIPLE] [--cpu CPU] [--allow-tested] [--no-verify] [--emit-c]
@@ -89,6 +91,8 @@ struct Opts {
     n: u64,
     seed: u64,
     strict: bool,
+    /// `kei verify --stability N`: prove N times under different solver seeds
+    stability: u64,
 }
 
 /// Default per-obligation solver timeout (ms). Raising it is an escape hatch:
@@ -274,6 +278,7 @@ fn main() {
         cpu: None,
         n: 1000,
         seed: 42,
+        stability: 0,
         strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
     };
     let mut i = 1;
@@ -290,6 +295,7 @@ fn main() {
             "--json" => o.json = true,
             "--timeout" => o.timeout = val().parse().unwrap_or(DEFAULT_TIMEOUT),
             "--strict" => o.strict = true,
+            "--stability" => o.stability = val().parse().unwrap_or(5).clamp(1, 100),
             "-o" => o.out = Some(val()),
             "--no-verify" => o.no_verify = true,
             "--allow-tested" => o.allow_tested = true,
@@ -448,7 +454,97 @@ fn functions_proved(out: &verify::Outcome) -> bool {
         && out.reports.iter().filter(|r| r.kind == "function").all(|r| r.status == verify::Status::Proved)
 }
 
+/// `kei verify --stability N` (roadmap V1): prove every function N times
+/// with different Z3 seeds and fact orders, without the cache, and report the
+/// functions whose result changes between runs.
+fn cmd_stability(path: &str, o: &Opts) -> i32 {
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    // name -> (kind, proved runs, min seconds, max seconds), in program order
+    let mut order: Vec<String> = Vec::new();
+    let mut stats: HashMap<String, (&'static str, u64, f64, f64)> = HashMap::new();
+    let mut solver_missing = false;
+    for run in 1..=o.stability {
+        let (out, times) = verify::verify_perturbed(&c.prog, o.timeout, run);
+        solver_missing |= out.diags.iter().any(|d| d.code == "K0303");
+        let times: HashMap<String, f64> = times.into_iter().collect();
+        for r in &out.reports {
+            let t = times.get(&r.name).copied().unwrap_or(0.0);
+            let e = stats.entry(r.name.clone()).or_insert_with(|| {
+                order.push(r.name.clone());
+                (r.kind, 0, f64::MAX, 0.0)
+            });
+            if r.status == verify::Status::Proved {
+                e.1 += 1;
+            }
+            e.2 = e.2.min(t);
+            e.3 = e.3.max(t);
+        }
+    }
+    if solver_missing {
+        eprintln!("error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3");
+        return 1;
+    }
+    let n = o.stability;
+    let status = |proved: u64| {
+        if proved == n {
+            "stable"
+        } else if proved == 0 {
+            "failed"
+        } else {
+            "unstable"
+        }
+    };
+    let mut ok = true;
+    let mut rows = Vec::new();
+    for name in &order {
+        let (kind, proved, lo, hi) = stats[name];
+        let st = status(proved);
+        // a property that is never proved is reported by `kei verify`, not here
+        if st == "unstable" || (st == "failed" && kind == "function") {
+            ok = false;
+        }
+        rows.push(json!({
+            "name": name, "kind": kind, "status": st, "proved_runs": proved, "runs": n,
+            "min_seconds": (lo * 1000.0).round() / 1000.0, "max_seconds": (hi * 1000.0).round() / 1000.0,
+        }));
+    }
+    if o.json {
+        println!("{}", json!({ "runs": n, "timeout_ms": o.timeout, "functions": rows, "ok": ok }));
+    } else {
+        for name in &order {
+            let (kind, proved, lo, hi) = stats[name];
+            let st = status(proved);
+            if st != "stable" {
+                eprintln!("  {:8} {kind} `{name}`: proved in {proved} of {n} runs ({lo:.2}s to {hi:.2}s)", st.to_uppercase());
+            }
+        }
+        let mut slow: Vec<(&String, f64)> = order.iter().map(|k| (k, stats[k].3)).collect();
+        slow.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (name, hi) in slow.iter().take(3).filter(|x| x.1 >= 0.5) {
+            eprintln!("  slowest  `{name}`: up to {hi:.2}s of solver time");
+        }
+        let unstable = order.iter().filter(|k| status(stats[*k].1) == "unstable").count();
+        eprintln!(
+            "{} functions, {n} runs each (timeout {} ms): {}",
+            order.len(),
+            o.timeout,
+            if ok { "every result was the same in every run".to_string() } else { format!("{unstable} unstable") }
+        );
+    }
+    if ok {
+        0
+    } else {
+        1
+    }
+}
+
 fn cmd_verify(path: &str, o: &Opts) -> i32 {
+    if o.stability > 0 {
+        return cmd_stability(path, o);
+    }
     let trace = std::env::var("KEI_TRACE").is_ok();
     let t0 = std::time::Instant::now();
     let c = match front(path, o) {
