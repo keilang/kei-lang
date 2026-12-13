@@ -84,7 +84,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | L6 | クロージャ（値捕捉） | L | L1 | v0.3 | ✅ |
 | S2 | std/time・std/rand・std/path・std/fs 拡張 | S | L2, V4 | v0.3 | ✅ |
 | S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ✅ |
-| D3 | `kei lsp` と VS Code 拡張 | D | V2, D2 | v0.3 | ⬜ |
+| D3 | `kei lsp` と VS Code 拡張 | D | V2, D2 | v0.3 | ✅ |
 | P2 | RC 最適化（借用推論・一意性） | P | P1 | v0.3 | ⬜ |
 | V4 | エフェクト行と細分化ケイパビリティ | V | L1 | v0.4 | ✅ |
 | C1 | 構造化並行 v1（scope/spawn/await/cancel） | C | V4, L6 | v0.4 | ✅ |
@@ -359,6 +359,7 @@ graph LR
 **D3 `kei lsp` と VS Code 拡張**
 - 内容: 診断、定義ジャンプ、ホバー（契約・保証レベル・反例）、保存時の増分検証（V2）。
 - 完了条件: LSP の統合テスト（初期化・診断・ホバー・定義）が CI で通る。compiler/ を開いて保存してから診断が出るまで 1 秒以内。
+- 実装: `kei lsp`（`src/lsp.rs`）は、ファイルを開いたときと保存したときに、`kei.mod` の下ならパッケージを、そうでなければファイル単体を、`kei verify` と同じ処理（検証キャッシュと反例の実行確認を含む）で解析し、診断を送る。ホバーは宣言と証明の状態を、定義へ移動は宣言とローカルの束縛を示し、`kei fix` の修正案をクイックフィックスとして出す。`compiler/check` のファイルを保存してから診断が出るまでローカルで約 0.2 秒。VS Code 拡張は `editors/vscode`（[ADR 0035](adr/0035-language-server.md)、`tests/lsp.rs`）。
 
 **D4 `kei doc` とチュートリアル**
 - 完了条件: std の全 `pub` について契約付きの HTML/Markdown が生成される。「Kei by Example」20 本がすべて CI で検証・実行される。

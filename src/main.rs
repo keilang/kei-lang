@@ -13,6 +13,7 @@ mod fmt;
 mod front;
 mod lexer;
 mod loader;
+mod lsp;
 mod mcp;
 mod modsys;
 mod names;
@@ -71,6 +72,9 @@ build and check:
   kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
                                               test, cert, build, fmt, review, explain;
                                               paths stay inside the cwd)
+  kei lsp                                     Language Server Protocol on stdio for editors
+                                              (diagnostics and counterexamples on save, hover,
+                                              go to definition, quick fixes)
 
 modules and packages:
   kei new <dir>                               create a new module with a hello-world program
@@ -110,6 +114,29 @@ struct Opts {
     save_regressions: bool,
     /// `kei fix --dry-run`: show the fixes without writing them
     dry_run: bool,
+}
+
+impl Default for Opts {
+    fn default() -> Self {
+        Opts {
+            json: false,
+            timeout: DEFAULT_TIMEOUT,
+            out: None,
+            no_verify: false,
+            allow_tested: false,
+            target: None,
+            emit_c: false,
+            cpu: None,
+            n: 1000,
+            seed: 42,
+            stability: 0,
+            spec_check: false,
+            no_replay: false,
+            save_regressions: false,
+            dry_run: false,
+            strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
+        }
+    }
 }
 
 /// Default per-obligation solver timeout (ms). Raising it is an escape hatch:
@@ -267,6 +294,7 @@ fn main() {
             return;
         }
         "mcp" => exit(mcp::serve()),
+        "lsp" => exit(lsp::serve()),
         "fmt" => exit(fmt::cmd(&args[1..])),
         "review" => exit(review::cmd(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
@@ -284,24 +312,7 @@ fn main() {
         _ => {}
     }
     let mut path = None;
-    let mut o = Opts {
-        json: false,
-        timeout: DEFAULT_TIMEOUT,
-        out: None,
-        no_verify: false,
-        allow_tested: false,
-        target: None,
-        emit_c: false,
-        cpu: None,
-        n: 1000,
-        seed: 42,
-        stability: 0,
-        spec_check: false,
-        no_replay: false,
-        save_regressions: false,
-        dry_run: false,
-        strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
-    };
+    let mut o = Opts::default();
     let mut i = 1;
     while i < args.len() {
         let a = args[i].as_str();

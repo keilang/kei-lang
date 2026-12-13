@@ -141,6 +141,10 @@ kei explain K0301                  # explain an error code
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
 ```
 
+## Editors (LSP)
+
+`kei lsp` runs a language server over stdio. Opening or saving a file verifies its package and shows the same diagnostics as the command line, including counterexamples and whether running them reproduced the failure. Hovering over a function shows its contract and proof status, go to definition finds functions, types and local variables, and the fixes of `kei fix` are offered as quick fixes. Proofs are cached, so even in a large package such as `compiler/check` the diagnostics appear less than a second after saving. The VS Code extension is in [editors/vscode](editors/vscode) ([ADR 0035](docs/adr/0035-language-server.md), Japanese).
+
 ## Packages and imports
 
 ```kei
@@ -357,7 +361,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [ ] **C2** (in progress) channels (`Chan`, `Send`, `Recv`, closing on their own, deadlock detection) are done; `select` and timeouts remain
 - [x] **V4** fine-grained capabilities (`Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console`) and a per-function capability list in `kei cert`
 - [x] **V1–V3, X2, X8** proof stability measurement, verification cache, spec quality checks, counterexample replay and regression tests, `kei review`
-- [x] **D1, D2** `kei fmt`, diagnostics with source lines and `kei fix`
+- [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [ ] **M3** the rest of structured concurrency (`select`, I/O inside tasks)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
