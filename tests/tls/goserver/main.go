@@ -5,7 +5,9 @@
 //
 //	go run . [port] [mode]
 //
-// mode "big" sends 100000 bytes and a newline before the answer. The modes
+// The server offers only X25519 unless the mode is "pq", which offers only
+// X25519MLKEM768. Mode "big" sends 100000 bytes and a newline before the
+// answer. The modes
 // "chain-rsa" (RSA-3072 leaf), "chain-ed" (Ed25519 leaf), "chain-p256"
 // (P-256 leaf), "chain-rsa2048" (RSA-2048 leaf) and "expired" (expired
 // Ed25519 leaf) serve a WebPKI-style chain instead: leaf for "localhost",
@@ -125,6 +127,9 @@ func main() {
 		MinVersion:       tls.VersionTLS13,
 		Certificates:     []tls.Certificate{cert},
 		CurvePreferences: []tls.CurveID{tls.X25519},
+	}
+	if mode == "pq" {
+		cfg.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
 	}
 	ln, err := tls.Listen("tcp", "127.0.0.1:"+port, cfg)
 	if err != nil {

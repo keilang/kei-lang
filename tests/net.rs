@@ -422,6 +422,11 @@ fn tls_client_against_go() {
     };
     let (code, out, err) = run("", "hello tls", false);
     assert_eq!((code, out.as_str()), (0, "echo: hello tls\nclosed\n"), "{err}");
+    assert!(err.contains("key exchange: X25519\n"), "{err}");
+    // a server that only speaks the post-quantum hybrid
+    let (code, out, err) = run("pq", "hello pq", false);
+    assert_eq!((code, out.as_str()), (0, "echo: hello pq\nclosed\n"), "{err}");
+    assert!(err.contains("key exchange: X25519MLKEM768\n"), "{err}");
     let (code, out, err) = run("big", "hi", false);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out.len(), 100_000 + 1 + "echo: hi\n".len() + "closed\n".len());
@@ -526,21 +531,29 @@ fn tls_server_against_go() {
     let go = |args: &[&str]| go_at("18204", args);
     let root_hex = pem_der_hex(&dir.join("root.pem"), 1);
     for (cert, key) in [("ed.pem", "ed.key"), ("rsa.pem", "rsa.key"), ("rsa.pem", "rsa1.key")] {
-        let (mut srv, mut r, line) = start(cert, key, "4");
+        let (mut srv, mut r, line) = start(cert, key, "7");
         assert_eq!(line, "ready\n", "{cert} {key}");
-        let (code, out, err) = go(&["localhost", "hello"]);
-        assert_eq!((code, out.as_str()), (0, "echo localhost: hello\nclosed\n"), "{cert} {key}: {err}");
-        let (code, out, err) = go(&["localhost", "retry", "hrr"]);
-        assert_eq!((code, out.as_str()), (0, "echo localhost: retry\nclosed\n"), "{cert} {key}: {err}");
+        // Go's default offers X25519MLKEM768, which the server prefers
+        for (mode, kx) in
+            [("", "X25519MLKEM768"), ("pq", "X25519MLKEM768"), ("x25519", "X25519"), ("hrr", "X25519"), ("pqhrr", "X25519MLKEM768")]
+        {
+            let (code, out, err) = go(&["localhost", "hello", mode]);
+            assert_eq!((code, out.as_str()), (0, format!("echo localhost {kx}: hello\nclosed\n").as_str()), "{cert} {key} {mode}: {err}");
+        }
         let (code, _, err) = go(&["localhost", "x", "p256"]);
         assert_eq!(code, 1, "{cert} {key}");
         assert!(err.contains("handshake failure"), "{err}");
         let o = Command::new(&client).args(["localhost", "18204", &format!("root={root_hex}"), "from kei"]).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&o.stdout), "echo localhost: from kei\nclosed\n", "{}", String::from_utf8_lossy(&o.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&o.stdout),
+            "echo localhost X25519MLKEM768: from kei\nclosed\n",
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
         assert_eq!(srv.wait().unwrap().code(), Some(0));
         let mut rest = String::new();
         std::io::Read::read_to_string(&mut r, &mut rest).unwrap();
-        assert_eq!(rest, "refused: the client does not support X25519\n");
+        assert_eq!(rest, "refused: the client supports neither X25519MLKEM768 nor X25519\n");
     }
     // std/http serving HTTPS: three requests over one keep-alive connection
     let https = build_pkg("tests/http/server", "kei-https-server");

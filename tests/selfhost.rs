@@ -29,6 +29,7 @@ const POST_STAGE0: &[&str] = &[
     "tests/json",
     "std/crypto",
     "tests/crypto",
+    "tests/crypto/mlkem",
     "std/tls",
     "std/x509",
     "tests/tls",

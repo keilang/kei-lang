@@ -91,7 +91,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | C3 | ネットワーク I/O と並行の統合 | C | C2, N1 | v0.4 | ⬜ |
 | S4 | std/http の完成（ルータ・クライアント・タイムアウト） | S | C3, S3 | v0.4 | ⬜ |
 | S5 | std/crypto と TLS | S | L5 | v0.4 | 🚧 |
-| S6 | 耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド TLS | S | S5 | v0.5 | ⬜ |
+| S6 | 耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド TLS | S | S5 | v0.5 | 🚧 |
 | S7 | std/encoding 先行分（hex・base64・utf8・percent） | S | — | v0.2 | ✅ |
 | S8 | std/http の実用化（URL・クエリ・安全なパス・静的ファイル） | S | S7, N1 | v0.2 | ✅ |
 | S9 | HTTP クライアント（平文 HTTP/1.1） | S | N1 | v0.2 | ✅ |
@@ -307,11 +307,12 @@ graph LR
 **S5 std/crypto と TLS**
 - 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、SHA-1 は拒否。P-256・RSA PKCS#1 v1.5 は証明書チェーンでは受け入れ、ハンドシェイクの署名では拒否する。[ADR 0019](adr/0019-certificate-chain-signatures.md)）。
 - 完了条件: 既知ベクタ（NIST）で全一致。`https://` クライアントとサーバーが動く。TLS 1.2 以下や CBC スイートしか提示しない相手との接続が失敗することをテストで確認する。信頼基盤の一覧に出自（検証済みか否か）を明記。
-- 進捗: 暗号プリミティブ（S5a）は完了。`std/crypto` に SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数が入り、HACL\* を同梱した（[ADR 0018](adr/0018-bundled-hacl-crypto.md)）。TLS は、ハンドシェイクとレコード層を Kei で書いて証明し、暗号は検証済み C を同梱する方式で進める。鍵スケジュールとレコード保護（S5b）、クライアントのハンドシェイク（S5c）も `std/tls` に実装済みで（[ADR 0021](adr/0021-tls-protocol-in-kei.md)）、Go の `crypto/tls` と相互接続できる。証明書チェーンの署名検証に使う ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 も `std/crypto` に追加し、証明書の解析とチェーン検証は `std/x509` に実装済み（[ADR 0023](adr/0023-x509-validation.md)）。チェーン検証は TLS ハンドシェイクに組み込み済みで、`tls.dial` は信頼するルート（OS のルートストアを読む `system_roots` など）で検証して接続し、公開鍵を固定して信頼する `tls.dial_pinned` も備える。`std/http` の `fetch`・`get` も `https://` に対応した。サーバー側のハンドシェイク（`tls.identity`・`tls.accept`、Ed25519 と 3072 ビット以上の RSA-PSS で署名）も入った（[ADR 0025](adr/0025-tls-server.md)）。`std/http` のサーバーも `http.with_tls` で HTTPS を提供できる。残りは AES-GCM（HACL\* に可搬な C がないため別実装を選定）。
+- 進捗: 暗号プリミティブ（S5a）は完了。`std/crypto` に SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数が入り、HACL\* を同梱した（[ADR 0018](adr/0018-bundled-hacl-crypto.md)）。TLS は、ハンドシェイクとレコード層を Kei で書いて証明し、暗号は検証済み C を同梱する方式で進める。鍵スケジュールとレコード保護（S5b）、クライアントのハンドシェイク（S5c）も `std/tls` に実装済みで（[ADR 0021](adr/0021-tls-protocol-in-kei.md)）、Go の `crypto/tls` と相互接続できる。証明書チェーンの署名検証に使う ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 も `std/crypto` に追加し、証明書の解析とチェーン検証は `std/x509` に実装済み（[ADR 0023](adr/0023-x509-validation.md)）。チェーン検証は TLS ハンドシェイクに組み込み済みで、`tls.dial` は信頼するルート（OS のルートストアを読む `system_roots` など）で検証して接続し、公開鍵を固定して信頼する `tls.dial_pinned` も備える。`std/http` の `fetch`・`get` も `https://` に対応した。サーバー側のハンドシェイク（`tls.identity`・`tls.accept`、Ed25519 と 3072 ビット以上の RSA-PSS で署名）も入った（[ADR 0025](adr/0025-tls-server.md)）。`std/http` のサーバーも `http.with_tls` で HTTPS を提供できる。残りの AES-GCM は、可搬な検証済み C 実装が見つからなかったため、出るまで保留する（[ADR 0026](adr/0026-hybrid-key-exchange.md)）。
 
 **S6 耐量子暗号（PQC）とハイブリッド TLS**
 - 内容: `std/crypto/mlkem`（FIPS 203、ML-KEM-768/1024）、`std/crypto/mldsa`（FIPS 204）、`std/crypto/slhdsa`（FIPS 205）。実装は形式検証済みのもの（ML-KEM は libcrux、ML-DSA は検証済み実装の有無を最初に調査）を C で同梱して `extern` にし、API 側の契約（鍵・暗号文・署名の長さ、`decaps(encaps(pk)) の共有鍵一致` など）を Kei で書いて PBT で裏付ける。TLS は X25519MLKEM768 のハイブリッド鍵交換を既定で有効にする。秘密データを扱う関数は定数時間であることを要件にし、分岐・添字に秘密値を使うと警告する検査（秘密値の型 `Secret<T>` 案）を本項で設計する。
 - 完了条件: NIST ACVP の既知ベクタで ML-KEM・ML-DSA・SLH-DSA の全ケースが一致。encaps/decaps・sign/verify の往復を PBT 10 万件。S5 の TLS で X25519MLKEM768 による接続が Go 1.27 の `crypto/tls` と相互接続できる。信頼基盤の一覧に各実装の出自と検証範囲を明記。
+- 進捗: ML-KEM-768 と SHA3-256 を `std/crypto` に追加し、libcrux の検証済み C を同梱した。ML-KEM-768 は NIST の KAT 100 件と一致する。TLS の鍵交換は X25519MLKEM768 を優先する形になり、Go 1.24・1.27 の `crypto/tls` とクライアント・サーバーの両方で相互接続できる（[ADR 0026](adr/0026-hybrid-key-exchange.md)）。残りは ML-KEM-1024、ML-DSA、SLH-DSA、秘密値の型の設計。
 
 **S7 std/encoding 先行分**（言語コアを待たずに書ける部分。JSON は S3 で）
 - 内容: `std/encoding`（今の言語でバイト列は `Str`、1 バイトは 0〜255 の `Int`）に `hex`・`base64`（標準と URL セーフ）・`utf8` 検証・パーセントエンコーディング（RFC 3986）。復号は失敗を列挙型で返し、例外的な入力を黙って通さない（不正な文字・パディング・非最短の UTF-8・サロゲートは拒否）。
