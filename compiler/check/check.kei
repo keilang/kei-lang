@@ -547,7 +547,7 @@ pub fn narrow_cap(t: Str) -> Bool {
 
 fn builtin_fn(n: Str) -> Bool {
     return n == "println" || n == "len" || n == "array" || n == "to_str" || n == "from_byte" || n == "substr" || n == "push"
-        || n == "old" || fixed_fn(n) != 0
+        || n == "old" || fixed_fn(n) != 0 || load.is_u64_fn(n)
 }
 
 // ---- fixed-width integers (ADR 0017)
@@ -578,7 +578,7 @@ fn fixed_of_f(g: Prog, t: Str, fuel: Int) -> Str
     requires fuel >= 0
     decreases fuel
 {
-    if t == "std/core.Byte" || t == "std/core.U16" || t == "std/core.U32" || t == "std/core.I32" {
+    if t == "std/core.Byte" || t == "std/core.U16" || t == "std/core.U32" || t == "std/core.I32" || t == "std/core.U64" {
         return substr(t, 9, len(t))
     }
     if fuel == 0 || !is_named(t) {
@@ -593,6 +593,14 @@ fn fixed_of_f(g: Prog, t: Str, fuel: Int) -> Str
 
 fn fixed_of(g: Prog, t: Str) -> Str {
     return fixed_of_f(g, t, small(len(g.types)) + 1)
+}
+
+// Is the type U64, or an array of U64?
+fn has_u64(g: Prog, t: Str) -> Bool {
+    if is_array(t) {
+        return fixed_of(g, elem(t)) == "U64"
+    }
+    return fixed_of(g, t) == "U64"
 }
 
 fn wrap_target(n: Str) -> Str {
@@ -653,6 +661,10 @@ fn compatible(c: Ck, want: Str, got: Str) -> Bool {
     // `Io` holds every capability, so it can be passed for a narrower one
     if narrow_cap(want) && got == "Io" {
         return true
+    }
+    // a U64 is a bit pattern, never an `Int` (ADR 0030)
+    if has_u64(c.prog, want) != has_u64(c.prog, got) {
+        return false
     }
     return base(c.prog, want) == base(c.prog, got)
 }
@@ -1936,7 +1948,7 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
         if f.ebody >= 0 {
             let t = expr(&c, f.ebody, 1, fuel)
             if t != "" && !compatible(c, f.ret, t) {
-                err(&c, "K0202", f.ebody, "expected " + f.ret + ", found " + t)
+                mismatch(&c, f.ebody, f.ret, t)
             }
         }
     } else if f.kind == "extern" {
@@ -2085,7 +2097,7 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
             err(&c, "K0209", k, "cannot bind a value of type " + it + " to a variable")
         }
         if ty != "" && !compatible(c, ty, it) {
-            err(&c, "K0202", init, "expected " + ty + ", found " + it)
+            mismatch(&c, init, ty, it)
         }
     }
     var t = ty
@@ -2143,7 +2155,7 @@ fn stmt_assign(inout c: Ck, k: Int, s: parse.Node, h: Int)
     let vt = stmt_call(&c, v, h)
     let t = assignable(&c, s.text, k)
     if t != "" && vt != "" && !compatible(c, t, vt) {
-        err(&c, "K0202", v, "expected " + t + ", found " + vt)
+        mismatch(&c, v, t, vt)
     }
 }
 
@@ -2156,7 +2168,7 @@ fn stmt_assign_index(inout c: Ck, k: Int, s: parse.Node, h: Int)
     if t != "" {
         let b = base(c.prog, t)
         if is_array(b) {
-            expect_ty(&c, kid(s, 1), elem(b), 0, h)
+            expect_ty(&c, kid(s, 1), elem_of(t, b), 0, h)
         } else {
             err(&c, "K0202", k, q(s.text) + " is " + b + ", not an array")
         }
@@ -2392,7 +2404,17 @@ fn expect_ty(inout c: Ck, k: Int, want: Str, md: Int, g: Int)
     c.want = want
     let t = expr(&c, k, md, g)
     if t != "" && !compatible(c, want, t) {
-        err(&c, "K0202", k, "expected " + want + ", found " + t)
+        mismatch(&c, k, want, t)
+    }
+}
+
+// "expected X, found Y", with a hint when a U64 meets an Int.
+fn mismatch(inout c: Ck, k: Int, want: Str, got: Str) {
+    if has_u64(c.prog, want) != has_u64(c.prog, got) {
+        errh(&c, "K0202", k, "expected " + want + ", found " + got,
+            "a U64 is a bit pattern, not an Int: convert with `u64_from`/`u64_to_int`, compare with `u64_lt`/`u64_le`, compute with `wrapping_add`, `bit_xor`, `rotr`, ...")
+    } else {
+        err(&c, "K0202", k, "expected " + want + ", found " + got)
     }
 }
 
@@ -2779,7 +2801,7 @@ fn expr_lambda(inout c: Ck, k: Int, n: parse.Node, fn_ok: Bool, md: Int, g: Int)
     c.want = ret
     let t = expr(&c, e, 0, g)
     if t != "" && ret != "" && !compatible(c, ret, t) {
-        err(&c, "K0202", e, "expected " + ret + ", found " + t)
+        mismatch(&c, e, ret, t)
     }
     pop_frame(&c)
     var caps = ""
@@ -2838,10 +2860,10 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     }
     if operand != "" {
         if !compatible(c, operand, ta) {
-            err(&c, "K0202", a, "expected " + operand + ", found " + ta)
+            mismatch(&c, a, operand, ta)
         }
         if !compatible(c, operand, tb) {
-            err(&c, "K0202", b, "expected " + operand + ", found " + tb)
+            mismatch(&c, b, operand, tb)
         }
     } else {
         let ba2 = base(c.prog, ta)
@@ -3330,6 +3352,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_fixed(&c, k, name, args, md, g)
         return t
     }
+    if load.is_u64_fn(name) {
+        let t = call_u64(&c, k, name, args, md, g)
+        return t
+    }
     let ei = variant_enum(c.prog, name)
     if ei >= 0 {
         let e = c.prog.enums[ei]
@@ -3428,7 +3454,9 @@ fn call_println(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
     let t1 = expr(&c, args[1], md, g)
     if t1 != "" {
         let b = base(c.prog, t1)
-        if !(b == "Int" || b == "Bool" || b == "Str" || b == "[Int]" || b == "[Bool]") {
+        if has_u64(c.prog, t1) {
+            errh(&c, "K0202", args[1], "cannot print a value of type " + t1, "print `u64_hi(x)` and `u64_lo(x)`, or `u64_to_int(x)` for values below 2^63")
+        } else if !(b == "Int" || b == "Bool" || b == "Str" || b == "[Int]" || b == "[Bool]") {
             err(&c, "K0202", args[1], "cannot print a value of type " + t1)
         }
     }
@@ -3453,6 +3481,15 @@ fn call_len(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
     return "Int"
 }
 
+// The element type of an array type t with base b: t's own element type
+// when t is written as an array (keeps `[U64]` apart from `[Int]`).
+fn elem_of(t: Str, b: Str) -> Str {
+    if is_array(t) {
+        return elem(t)
+    }
+    return elem(b)
+}
+
 fn call_push(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
@@ -3467,7 +3504,7 @@ fn call_push(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
     }
     let b = base(c.prog, at)
     if is_array(b) {
-        expect_ty(&c, args[1], elem(b), md, g)
+        expect_ty(&c, args[1], elem_of(at, b), md, g)
         return at
     }
     err(&c, "K0202", args[0], "push expects an array, found " + b)
@@ -3546,11 +3583,19 @@ fn call_fixed(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> S
         w = t1
     }
     if t0 != "" && t1 != "" && t0 != t1 {
-        errh(&c, "K0202", k, q(name) + " mixes " + t0 + " and " + t1, "give both operands one type: widen with `let v: U32 = b`, or narrow with `wrap_byte(x)`")
+        if t0 == "U64" || t1 == "U64" {
+            errh(&c, "K0202", k, q(name) + " mixes " + t0 + " and " + t1, "widen the 32-bit value with `u64_of(0, b)`, or narrow with `u64_lo(x)`")
+        } else {
+            errh(&c, "K0202", k, q(name) + " mixes " + t0 + " and " + t1, "give both operands one type: widen with `let v: U32 = b`, or narrow with `wrap_byte(x)`")
+        }
         return ""
     }
     if w == "" {
         errh(&c, "K0202", k, q(name) + " needs an operand of type Byte, U16, U32 or I32", "give the value a fixed-width type, e.g. `let x: U32 = ...` or `wrap_u32(x)`")
+        return ""
+    }
+    if w == "U64" && (t0 == "" || (n == 2 && kind != 5 && t1 == "")) {
+        errh(&c, "K0202", k, q(name) + " needs U64 operands, found Int", "convert with `u64_from(x)`")
         return ""
     }
     if kind != 2 && w == "I32" {
@@ -3559,6 +3604,40 @@ fn call_fixed(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> S
     }
     record(&c, k, name + "<" + w + ">")
     return "std/core." + w
+}
+
+// The U64 builtins (ADR 0030): conversions to and from `Int` and `U32`
+// halves, and unsigned comparisons.
+fn call_u64(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    var n = 1
+    if name == "u64_of" || name == "u64_lt" || name == "u64_le" {
+        n = 2
+    }
+    if len(args) != n {
+        err(&c, "K0204", k, q(name) + " expects " + to_str(n) + " argument(s)")
+        return ""
+    }
+    if name == "u64_from" {
+        expect_ty(&c, args[0], "Int", md, g)
+        return "std/core.U64"
+    }
+    if name == "u64_of" {
+        expect_ty(&c, args[0], "std/core.U32", md, g)
+        expect_ty(&c, args[1], "std/core.U32", md, g)
+        return "std/core.U64"
+    }
+    expect_ty(&c, args[0], "std/core.U64", md, g)
+    if n == 2 {
+        expect_ty(&c, args[1], "std/core.U64", md, g)
+        return "Bool"
+    }
+    if name == "u64_to_int" {
+        return "Int"
+    }
+    return "std/core.U32"
 }
 
 fn call_array(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str

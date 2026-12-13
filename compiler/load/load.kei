@@ -538,7 +538,7 @@ fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: 
 // their variants.
 fn in_prelude(kind: Str, n: Str) -> Bool {
     if kind == "type" {
-        return n == "Option" || n == "Result" || n == "Byte" || n == "U16" || n == "U32" || n == "I32"
+        return n == "Option" || n == "Result" || n == "Byte" || n == "U16" || n == "U32" || n == "I32" || n == "U64"
     }
     if kind == "var" || kind == "variant" || kind == "callee" {
         return n == "Some" || n == "None" || n == "Ok" || n == "Err"
@@ -547,6 +547,11 @@ fn in_prelude(kind: Str, n: Str) -> Bool {
 }
 
 // A builtin conversion that returns a fixed-width integer type of std/core.
+// The U64 builtins (ADR 0030): they take or return std/core.U64.
+pub fn is_u64_fn(n: Str) -> Bool {
+    return n == "u64_from" || n == "u64_to_int" || n == "u64_of" || n == "u64_hi" || n == "u64_lo" || n == "u64_lt" || n == "u64_le"
+}
+
 pub fn is_wrap(n: Str) -> Bool {
     return n == "wrap_byte" || n == "wrap_u16" || n == "wrap_u32" || n == "wrap_i32"
 }
@@ -570,7 +575,7 @@ fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
                 return true
             }
             // the wrapping conversions return a prelude type
-            if n.kind == "call" && is_wrap(n.text) {
+            if n.kind == "call" && (is_wrap(n.text) || is_u64_fn(n.text)) {
                 return true
             }
             k = k + 1

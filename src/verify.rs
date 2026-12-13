@@ -61,6 +61,14 @@ struct Fact {
     dat_syms: Vec<u32>,
     /// Byte spans `(a_s, a_e, b_s, b_e)` if `text` is a top-level `(=> A B)`.
     imp: Option<(u32, u32, u32, u32)>,
+    /// True if `text` uses the bit-vector theory (the definitions of fixed-width
+    /// bit operations). Such facts can make Z3 give up on goals that only need
+    /// the range facts, so an undecided query is retried without them.
+    bitvec: bool,
+}
+
+fn uses_bitvectors(text: &str) -> bool {
+    text.contains("(bv2nat ") || text.contains("(_ int2bv ")
 }
 
 #[derive(Debug, Clone)]
@@ -164,10 +172,28 @@ pub fn fixed_builtin(name: &str) -> Option<(&str, &str)> {
     let (op, rest) = name.split_once('<')?;
     let kind = rest.strip_suffix('>')?;
     let ops = ["wrapping_add", "wrapping_sub", "wrapping_mul", "bit_and", "bit_or", "bit_xor", "bit_not", "shl", "shr", "rotl", "rotr"];
-    if ops.contains(&op) && ["Byte", "U16", "U32", "I32"].contains(&kind) {
+    if ops.contains(&op) && ["Byte", "U16", "U32", "I32", "U64"].contains(&kind) {
         return Some((op, kind));
     }
     None
+}
+
+/// The U64 builtins that are not type-indexed (ADR 0030).
+pub fn is_u64_builtin(name: &str) -> bool {
+    matches!(name, "u64_from" | "u64_to_int" | "u64_of" | "u64_hi" | "u64_lo" | "u64_lt" | "u64_le")
+}
+
+const TWO63: &str = "9223372036854775808";
+const TWO64: &str = "18446744073709551616";
+
+/// The unsigned value of a U64 bit pattern held in an `Int`.
+fn u64_val(x: &str) -> String {
+    format!("(ite (< {x} 0) (+ {x} {TWO64}) {x})")
+}
+
+/// The bit pattern (as an `Int`) of an unsigned value in 0..2^64.
+fn u64_pat(r: &str) -> String {
+    format!("(ite (>= {r} {TWO63}) (- {r} {TWO64}) {r})")
 }
 
 fn in_range(t: &str) -> String {
@@ -963,7 +989,8 @@ impl<'a> Gen<'a> {
         if cacheable {
             self.fact_cache.insert((text.clone(), is_type_fact), id);
         }
-        self.facts.push(Fact { text, syms, def_lhs, is_type_fact, forall_sels, gated_forall, sels, dat_syms, imp });
+        let bitvec = uses_bitvectors(&text);
+        self.facts.push(Fact { text, syms, def_lhs, is_type_fact, forall_sels, gated_forall, sels, dat_syms, imp, bitvec });
         id
     }
 
@@ -1013,8 +1040,10 @@ impl<'a> Gen<'a> {
     fn push_forall_fact(&mut self, assume: &mut Vec<FactId>, text: String) {
         let (syms, req_sels, dat_syms) = extract_syms_and_sels(&text, &self.is_const, true);
         let id = self.facts.len() as FactId;
+        let bitvec = uses_bitvectors(&text);
         self.facts.push(Fact {
             text,
+            bitvec,
             syms,
             def_lhs: None,
             is_type_fact: true,
@@ -1502,6 +1531,9 @@ impl<'a> Gen<'a> {
         assume: &mut Vec<FactId>,
         spec: bool,
     ) -> (String, TypeRef) {
+        if kind == "U64" {
+            return self.u64_op(op, args, targs, assume, spec);
+        }
         let (w, signed): (u32, bool) = match kind {
             "Byte" => (8, false),
             "U16" => (16, false),
@@ -1562,10 +1594,79 @@ impl<'a> Gen<'a> {
         (c, ty)
     }
 
+    /// U64 operations (ADR 0030). A U64 is a 64-bit pattern held in an `Int`
+    /// (values from 2^63 are negative): wrapping arithmetic is two's
+    /// complement, bit operations go through 64-bit bit-vectors of the
+    /// unsigned value, and comparisons use the unsigned value.
+    fn u64_op(&mut self, op: &str, args: &[Expr], targs: &[(String, TypeRef)], assume: &mut Vec<FactId>, spec: bool) -> (String, TypeRef) {
+        let u64t = TypeRef::Named("std/core.U64".into());
+        let a = targs[0].0.clone();
+        let b = targs.get(1).map(|x| x.0.clone()).unwrap_or_default();
+        if !spec {
+            let snap = assume.clone();
+            match op {
+                "shl" | "shr" | "rotl" | "rotr" => {
+                    self.vc("shift amount in 0..64", args[1].span, &snap, format!("(and (<= 0 {b}) (< {b} 64))"));
+                }
+                "u64_from" => self.vc("`u64_from` of a non-negative Int", args[0].span, &snap, format!("(<= 0 {a})")),
+                "u64_to_int" => self.vc("`u64_to_int` of a value below 2^63", args[0].span, &snap, format!("(<= 0 {a})")),
+                "u64_of" => {
+                    let u32t = TypeRef::Named("std/core.U32".into());
+                    self.check_refinement(&u32t, &a, "high half fits in U32".into(), args[0].span, &snap);
+                    self.check_refinement(&u32t, &b, "low half fits in U32".into(), args[1].span, &snap);
+                }
+                _ => {}
+            }
+        }
+        let bv = |x: &str| format!("((_ int2bv 64) {})", u64_val(x));
+        let (ba, bb) = (bv(&a), bv(&b));
+        let bits = |e: String| u64_pat(&format!("(bv2nat {e})"));
+        let (t, ty) = match op {
+            "wrapping_add" => (bits(format!("(bvadd {ba} {bb})")), u64t.clone()),
+            "wrapping_sub" => (bits(format!("(bvsub {ba} {bb})")), u64t.clone()),
+            "wrapping_mul" => (bits(format!("(bvmul {ba} {bb})")), u64t.clone()),
+            "bit_and" => (bits(format!("(bvand {ba} {bb})")), u64t.clone()),
+            "bit_or" => (bits(format!("(bvor {ba} {bb})")), u64t.clone()),
+            "bit_xor" => (bits(format!("(bvxor {ba} {bb})")), u64t.clone()),
+            "bit_not" => (format!("(- (- 1) {a})"), u64t.clone()),
+            "shl" => (bits(format!("(bvshl {ba} ((_ int2bv 64) {b}))")), u64t.clone()),
+            "shr" => (bits(format!("(bvlshr {ba} ((_ int2bv 64) {b}))")), u64t.clone()),
+            "rotl" => (
+                bits(format!("(bvor (bvshl {ba} ((_ int2bv 64) {b})) (bvlshr {ba} (bvsub (_ bv64 64) ((_ int2bv 64) {b}))))")),
+                u64t.clone(),
+            ),
+            "rotr" => (
+                bits(format!("(bvor (bvlshr {ba} ((_ int2bv 64) {b})) (bvshl {ba} (bvsub (_ bv64 64) ((_ int2bv 64) {b}))))")),
+                u64t.clone(),
+            ),
+            "u64_from" | "u64_to_int" => (a.clone(), if op == "u64_from" { u64t.clone() } else { TypeRef::Int }),
+            "u64_of" => (u64_pat(&format!("(+ (* {a} 4294967296) {b})")), u64t.clone()),
+            "u64_hi" => (format!("(div {} 4294967296)", u64_val(&a)), TypeRef::Named("std/core.U32".into())),
+            "u64_lo" => (format!("(mod {} 4294967296)", u64_val(&a)), TypeRef::Named("std/core.U32".into())),
+            "u64_lt" => (format!("(< {} {})", u64_val(&a), u64_val(&b)), TypeRef::Bool),
+            _ => (format!("(<= {} {})", u64_val(&a), u64_val(&b)), TypeRef::Bool),
+        };
+        if spec || ty == TypeRef::Bool || op == "u64_from" || op == "u64_to_int" {
+            return (t, ty);
+        }
+        // name the result and state its range (see fixed_call)
+        let (c, cid) = self.fresh_const_with_id("fx", &ty);
+        self.push_def(assume, cid, format!("(= {c} {t})"));
+        if ty == u64t {
+            self.push_type_fact(assume, format!("(and (<= (- {TWO63}) {c}) (< {c} {TWO63}))"));
+        } else {
+            self.push_type_fact(assume, format!("(and (<= 0 {c}) (< {c} 4294967296))"));
+        }
+        (c, ty)
+    }
+
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], env: &Env, assume: &mut Vec<FactId>, spec: bool) -> (String, TypeRef) {
         let targs: Vec<(String, TypeRef)> = args.iter().map(|a| self.eval(a, env, assume, spec)).collect();
         if let Some((op, kind)) = fixed_builtin(name) {
             return self.fixed_call(op, kind, args, &targs, assume, spec);
+        }
+        if is_u64_builtin(name) {
+            return self.u64_op(name, args, &targs, assume, spec);
         }
         match name {
             "old" => {
@@ -3456,14 +3557,26 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
             // `(push 1)`, which selects the incremental solver.
             let mut res = String::new();
             // a contract probe asks once: undecided is an answer there
-            let modes: &[bool] = if probe == Probe::None { &[false, true] } else { &[false] };
-            for &scoped in modes {
+            // Bit-vector definitions can make Z3 give up on goals that only need the
+            // range facts, so when any are present the query is first asked without
+            // them. Dropping assumptions keeps `unsat` sound; any other answer falls
+            // through to the full query.
+            let heavy = |fid: &FactId| g.facts[*fid as usize].bitvec;
+            let has_heavy = vc.assume.iter().any(heavy);
+            let full: &[(bool, bool)] = if probe == Probe::None { &[(false, false), (true, false)] } else { &[(false, false)] };
+            let lite: &[(bool, bool)] =
+                if probe == Probe::None { &[(false, true), (false, false), (true, false)] } else { &[(false, true), (false, false)] };
+            let modes = if has_heavy { lite } else { full };
+            for &(scoped, light) in modes {
                 let mut q = String::with_capacity(base_hdr.len() + vc.assume.len() * 64 + vc.goal.len() + 64);
                 q.push_str(&base_hdr);
                 if scoped {
                     q.push_str("(push 1)\n");
                 }
                 for &fid in &vc.assume {
+                    if light && heavy(&fid) {
+                        continue;
+                    }
                     q.push_str("(assert ");
                     q.push_str(&g.facts[fid as usize].text);
                     q.push_str(")\n");
@@ -3473,7 +3586,17 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                 q.push_str("))\n(check-sat)\n");
                 total_script_bytes += q.len();
                 if dump_smt {
-                    eprintln!(";; ---- {} (fallback VC {i}{}) ----\n{q}", f.name, if scoped { ", scoped" } else { "" });
+                    eprintln!(
+                        ";; ---- {} (fallback VC {i}{}) ----\n{q}",
+                        f.name,
+                        if scoped {
+                            ", scoped"
+                        } else if light {
+                            ", without bit-vector definitions"
+                        } else {
+                            ""
+                        }
+                    );
                 }
                 let w = ensure_worker(worker)
                     .map_err(|e| Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"))?;
@@ -3485,6 +3608,12 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                     }
                 };
                 res = out.lines().find(|l| !l.trim().is_empty() && !l.starts_with("(error")).unwrap_or("").trim().to_string();
+                if light {
+                    if res == "unsat" {
+                        break;
+                    }
+                    continue;
+                }
                 if res == "sat" || res == "unsat" {
                     break;
                 }
