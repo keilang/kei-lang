@@ -36,6 +36,10 @@ BUILD_RUNS = 3  # interleaved build/verify rounds when comparing against --base
 # so a slower verifier or compiler shows up even when the cache would hide it.
 # The warm-cache time of `kei verify` is reported separately, for information.
 COLD_ENV = dict(os.environ, KEI_NO_CACHE="1")
+# The benchmarks measure the generated code, not the CPU level it targets:
+# build for this machine's CPU (as compilers before ADR 0012 always did), so
+# a base compiler and a new one are compared on equal terms.
+COLD_ENV.setdefault("KEI_CPU", "native")
 
 
 def try_timed(cmd, env=COLD_ENV):

@@ -63,6 +63,6 @@ fn review_separates_what_to_read_from_what_is_proved() {
     git(&dir, &["commit", "-qm", "change"]);
     let (code, _, err) = run(&dir, kei, &["review", "--base", "HEAD"]);
     assert_eq!(code, 0, "{err}");
-    assert!(err.starts_with("Nothing needs a human; 0 changes are machine-checked"), "{err}");
+    assert!(err.starts_with("No Kei package changed against HEAD"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }

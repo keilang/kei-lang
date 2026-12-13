@@ -15,6 +15,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0009](0009-kei-fmt-token-layout.md) | `kei fmt` はトークン列の空白だけを整え、改行は書き手に任せる | 採用 |
 | [0010](0010-recursive-types-by-boxing.md) | 再帰型は箱に包んで実装し、検証では再帰定義と大きさで扱う | 採用 |
 | [0011](0011-kei-review-what-humans-read.md) | `kei review` で、人が読むべき変更と機械が保証した変更を分けて示す | 採用 |
+| [0012](0012-portable-cpu-by-default.md) | `kei build` は既定で、別のマシンでも動く CPU 水準のコードを生成する | 採用 |
 
 ## 書き方
 

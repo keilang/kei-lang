@@ -115,7 +115,7 @@ kei explain K0301                  # エラーコードの説明
 | `kei check` | 構文・型検査 |
 | `kei verify` | SMT で証明。失敗時は反例とヒント |
 | `kei test` | PBT の実行（`-n` で件数指定、`--seed` で再現） |
-| `kei build` | 証明できなければビルド拒否。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
+| `kei build` | 証明できなければビルド拒否。既定では別のマシンでも動く CPU 水準向けに生成（`--cpu native` でビルドしたマシン向けに最適化）。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
 | `kei run` | ビルドして実行 |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
 | `kei fmt` | 空白とインデントだけを整形（コメントと改行位置は保持）。`--check` は整形が必要なファイルを列挙するのみ |

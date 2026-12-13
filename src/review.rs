@@ -397,6 +397,10 @@ impl Review {
     }
 
     fn summary(&self) -> String {
+        if self.packages.is_empty() {
+            // an empty review must not read as "all clear" for the files it does not cover
+            return format!("No Kei package changed against {} at {}; kei review does not cover other files", self.base_ref, self.base);
+        }
         let n = self.read.len();
         let head = match n {
             0 => "Nothing needs a human".to_string(),

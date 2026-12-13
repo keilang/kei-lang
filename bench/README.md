@@ -13,6 +13,10 @@ bench/bench.py --base OLD_KEI     # compare with another kei; exit 1 on regressi
 bench/bench.py --verify           # also time `kei verify compiler/...`
 ```
 
+Benchmarks are built with `KEI_CPU=native` (unless `KEI_CPU` is already set), so
+they measure the generated code rather than the portable CPU level that
+`kei build` targets by default ([ADR 0012](../docs/adr/0012-portable-cpu-by-default.md)).
+
 Each benchmark reports median run time, binary size and build time
 (`kei build`, which includes verification). Every implementation of a
 benchmark must print the same output; any mismatch is reported as an error.
