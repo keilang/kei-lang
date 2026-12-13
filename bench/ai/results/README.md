@@ -20,8 +20,8 @@ then scored independently with `score.py`.
 | 44-parallel-sum | pass | 1 |
 | 50-balanced | pass | 1 |
 
-10 of 10 passed; 8 passed on the first `kei verify` run. The two second
-runs were fixed from the diagnostics alone: a missing `decreases` on a
+10 of 10 passed; 8 passed on the first `kei verify` run. The two answers
+that needed a second run were fixed from the diagnostics alone: a missing `decreases` on a
 recursive function (K0215), and a recursive call whose `requires` needed a
 lemma that tree sizes are non-negative (K0302).
 
