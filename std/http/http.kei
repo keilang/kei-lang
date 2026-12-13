@@ -1447,6 +1447,8 @@ pub struct Config {
     max_conns: Int,
     // on SIGTERM / SIGINT, time to finish requests in progress
     drain_timeout_ms: Int,
+    // serve HTTPS with this identity (see `with_tls`); None for plain HTTP
+    tls: Option<tls.Identity>,
 }
 
 pub fn config_ok(c: Config) -> Bool {
@@ -1463,7 +1465,18 @@ pub fn defaults(host: Str, port: Int) -> Config
     ensures config_ok(result)
 {
     return Config { host: host, port: port, workers: 1, backlog: 1024, limits: default_limits(), read_timeout_ms: 10000,
-        idle_timeout_ms: 60000, write_timeout_ms: 30000, max_conns: 10000, drain_timeout_ms: 10000 }
+        idle_timeout_ms: 60000, write_timeout_ms: 30000, max_conns: 10000, drain_timeout_ms: 10000, tls: None }
+}
+
+// The same configuration, serving HTTPS (TLS 1.3) with `id`, which
+// `tls.identity` loads from the certificate chain and key files. The TLS
+// handshake must finish within the read timeout.
+pub fn with_tls(c: Config, id: tls.Identity) -> Config
+    ensures config_ok(result) == config_ok(c)
+{
+    var o = c
+    o.tls = Some(id)
+    return o
 }
 
 // connection states
@@ -1488,6 +1501,9 @@ struct Slot {
     deadline: Int,
     head_only: Bool,
     keep: Bool,
+    // the TLS session of an HTTPS connection; `inbuf` then holds decrypted
+    // bytes and `out` encrypted ones
+    sess: Option<tls.Session>,
 }
 
 pub struct Server {
@@ -1523,7 +1539,29 @@ fn blank_request() -> Request {
 
 fn blank_slot() -> Slot {
     return Slot { st: 0, conn: net.Conn { h: -1 }, id: -1, inbuf: "", scanned: 0, req: blank_request(), hlen: 0, used: 0, want: 0, out: "",
-        sent: 0, deadline: 0, head_only: false, keep: false }
+        sent: 0, deadline: 0, head_only: false, keep: false, sess: None }
+}
+
+// A slot for a newly accepted connection, or None if its TLS session cannot
+// be set up.
+fn open_slot(io: Io, c: net.Conn, id: Int, cfg: Config, now: Int) -> Option<Slot>
+    requires config_ok(cfg) && now_ok(now)
+{
+    var s = blank_slot()
+    s.st = 1
+    s.conn = c
+    s.id = id
+    s.deadline = after(now, cfg.read_timeout_ms)
+    match cfg.tls {
+        Some(ident) => {
+            match tls.server_for(io, ident) {
+                Some(t) => { s.sess = Some(t) }
+                None => { return None }
+            }
+        }
+        None => {}
+    }
+    return Some(s)
 }
 
 // Listens, starts the worker processes and returns the server of this
@@ -1610,8 +1648,28 @@ fn after(now: Int, ms: Int) -> Int
     return now + ms
 }
 
-// Queues bytes to send.
+// Queues response bytes, encrypting them on an HTTPS connection.
 fn queue_out(inout s: Slot, bytes: Str)
+    requires slot_ok(s)
+    ensures slot_ok(s) && s.st == old(s).st
+{
+    match s.sess {
+        Some(t) => {
+            if !tls.is_valid(t) {
+                return
+            }
+            let r = tls.seal(t, bytes)
+            s.sess = Some(r.session)
+            queue_raw(&s, r.out)
+        }
+        None => {
+            queue_raw(&s, bytes)
+        }
+    }
+}
+
+// Queues bytes to send as they are.
+fn queue_raw(inout s: Slot, bytes: Str)
     requires slot_ok(s)
     ensures slot_ok(s) && s.st == old(s).st
 {
@@ -1742,8 +1800,17 @@ fn on_readable(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
 {
     let lim = cfg.limits
     match net.recv(io, s.conn, 65536) {
-        net.Data(d) => {
-            if len(s.inbuf) + len(d) > lim.max_head + lim.max_body + 65536 {
+        net.Data(raw) => {
+            let d = tls_feed(&s, raw)
+            if s.st == 6 {
+                // the TLS session ended: send its alert, if any, and close
+                return len(s.out) > 0
+            }
+            if len(d) == 0 {
+                return true
+            }
+            let budget = lim.max_head + lim.max_body + 65536
+            if len(s.inbuf) > budget || len(d) > budget - len(s.inbuf) {
                 fail(&s, 413, cfg, now, date)
                 return true
             }
@@ -1760,6 +1827,37 @@ fn on_readable(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
         _ => {
             return false
         },
+    }
+}
+
+// On an HTTPS connection, feeds received bytes to the TLS session, queues
+// what it answers (handshake messages, alerts) and returns the decrypted
+// application data; when the session ends, the slot moves to state 6. On a
+// plain connection, returns the bytes as they are.
+fn tls_feed(inout s: Slot, raw: Str) -> Str
+    requires slot_ok(s)
+    ensures slot_ok(s)
+{
+    match s.sess {
+        Some(t) => {
+            if !tls.is_valid(t) {
+                s.st = 6
+                return ""
+            }
+            let r = tls.input(t, raw)
+            var u = r.session
+            let data = tls.take(&u)
+            s.sess = Some(u)
+            queue_raw(&s, r.out)
+            if tls.is_done(u) {
+                s.st = 6
+                return ""
+            }
+            return data
+        }
+        None => {
+            return raw
+        }
     }
 }
 
@@ -1819,8 +1917,20 @@ fn rewatch(io: Io, inout s: Slot) {
     }
 }
 
-// Closes a connection and frees its slot.
+// Closes a connection and frees its slot. An HTTPS connection whose output
+// is all sent first gets a close_notify alert (best effort, not waited for).
 fn drop_conn(io: Io, inout s: Slot) {
+    match s.sess {
+        Some(t) => {
+            if tls.is_valid(t) && tls.is_connected(t) && s.sent >= len(s.out) {
+                let c = tls.close(t)
+                if len(c.out) > 0 {
+                    let n = net.send(io, s.conn, c.out, 0)
+                }
+            }
+        }
+        None => {}
+    }
     net.close(io, s.conn)
     s = blank_slot()
 }
@@ -1934,14 +2044,17 @@ fn accept_all_mut(io: Io, inout slots: [Slot], inout o: Books, lst: net.Listener
                     {
                         slots = push(slots, blank_slot())
                     }
-                    var s = blank_slot()
-                    s.st = 1
-                    s.conn = c
-                    s.id = id
-                    s.deadline = after(now, cfg.read_timeout_ms)
-                    rewatch(io, &s)
-                    slots[k] = s
-                    o.active = o.active + 1
+                    match open_slot(io, c, id, cfg, now) {
+                        Some(fresh) => {
+                            var s = fresh
+                            rewatch(io, &s)
+                            slots[k] = s
+                            o.active = o.active + 1
+                        }
+                        None => {
+                            net.close(io, c)
+                        }
+                    }
                 }
             },
             _ => {
@@ -1999,7 +2112,7 @@ fn dispatch_mut(io: Io, inout slots: [Slot], inout o: Books, evs: [net.Event], l
             let k = slot_of(ev.id)
             if k < len(slots) && slots[k].id == ev.id && slots[k].st != 0 {
                 var s = slots[k]
-                if len(s.inbuf) > 0 || len(s.out) > 0 {
+                if len(s.inbuf) > 0 || len(s.out) > 0 || s.sess is Some {
                     slots[k] = blank_slot()
                 }
                 let alive = on_event(io, &s, ev, cfg, now, date)
@@ -2077,14 +2190,17 @@ fn accept_all(io: Io, inout slots: [Slot], b: Books, lst: net.Listener, cfg: Con
                     {
                         slots = push(slots, blank_slot())
                     }
-                    var s = blank_slot()
-                    s.st = 1
-                    s.conn = c
-                    s.id = id
-                    s.deadline = after(now, cfg.read_timeout_ms)
-                    rewatch(io, &s)
-                    slots[k] = s
-                    o.active = o.active + 1
+                    match open_slot(io, c, id, cfg, now) {
+                        Some(fresh) => {
+                            var s = fresh
+                            rewatch(io, &s)
+                            slots[k] = s
+                            o.active = o.active + 1
+                        }
+                        None => {
+                            net.close(io, c)
+                        }
+                    }
                 }
             },
             _ => {
@@ -2300,7 +2416,7 @@ pub fn reply(io: Io, inout srv: Server, ticket: Int, resp: Response) {
     let draining = srv.draining
     var slots = take_slots(&srv)
     var s = slots[k]
-    if len(s.out) > 0 {
+    if len(s.out) > 0 || s.sess is Some {
         slots[k] = blank_slot()
     }
     let alive = send_response(io, &s, resp, draining, cfg, now, date)

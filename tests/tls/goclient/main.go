@@ -13,7 +13,10 @@
 // prints what the server sends until it closes, then "closed". Mode "p256"
 // offers only the P-256 group; mode "hrr" prefers P-256 but also offers
 // X25519, so the first ClientHello has no X25519 key share and the server
-// must send a HelloRetryRequest.
+// must send a HelloRetryRequest. Mode "http" treats the message as
+// comma-separated paths instead and fetches each over one keep-alive HTTPS
+// connection with net/http, printing "<status> <body>" per path and then
+// "connections <n>".
 package main
 
 import (
@@ -31,8 +34,11 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -116,6 +122,10 @@ func main() {
 	if len(os.Args) > 5 && os.Args[5] == "hrr" {
 		cfg.CurvePreferences = []tls.CurveID{tls.CurveP256, tls.X25519}
 	}
+	if len(os.Args) > 5 && os.Args[5] == "http" {
+		fetch(cfg, os.Args[1], os.Args[3], strings.Split(os.Args[4], ","))
+		return
+	}
 	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", "127.0.0.1:"+os.Args[1], cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dial:", err)
@@ -133,4 +143,31 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println("closed")
+}
+
+func fetch(cfg *tls.Config, port, name string, paths []string) {
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg}}
+	conns := 0
+	trace := &httptrace.ClientTrace{GotConn: func(i httptrace.GotConnInfo) {
+		if !i.Reused {
+			conns++
+		}
+	}}
+	for _, p := range paths {
+		req, _ := http.NewRequest("GET", "https://"+name+":"+port+p, nil)
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+		resp, err := client.Do(req)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "get:", err)
+			os.Exit(1)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "read:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("%d %s\n", resp.StatusCode, body)
+	}
+	fmt.Printf("connections %d\n", conns)
 }
