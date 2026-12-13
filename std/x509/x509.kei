@@ -756,8 +756,13 @@ fn name_matches(name: Str, h: Str) -> Bool {
 // The DER of every CERTIFICATE block in PEM text `s`, in order. Text outside
 // the blocks is ignored; a block that does not decode is an error.
 pub fn pem_certs(s: Str) -> Result<[Str], Str> {
-    let begin = "-----BEGIN CERTIFICATE-----"
-    let end = "-----END CERTIFICATE-----"
+    return pem_blocks(s, "CERTIFICATE")
+}
+
+// The DER of every PEM block labelled `label` in `s`, in order.
+pub fn pem_blocks(s: Str, label: Str) -> Result<[Str], Str> {
+    let begin = "-----BEGIN " + label + "-----"
+    let end = "-----END " + label + "-----"
     var out: [Str] = []
     var rest = s
     while true
@@ -798,6 +803,133 @@ fn strip_space(s: Str) -> Str {
         i = i + 1
     }
     return o
+}
+
+// ---- private keys
+
+// A private key for signing TLS handshakes: an Ed25519 seed, or an RSA key
+// (modulus, public exponent, private exponent, big-endian without leading
+// zeros). Only the kinds a Kei server can sign with are read.
+pub enum PrivateKey { Ed25519Secret(Str), RsaSecret(Str, Str, Str) }
+
+// The private key in PEM text `s`: a PKCS#8 `PRIVATE KEY` block (Ed25519 or
+// RSA) or a PKCS#1 `RSA PRIVATE KEY` block. Encrypted keys, EC keys and
+// anything else are refused with a message saying so.
+pub fn private_key(s: Str) -> Result<PrivateKey, Str> {
+    if strings.contains(s, "-----BEGIN ENCRYPTED PRIVATE KEY-----") {
+        return Err("x509: encrypted private keys are not supported; decrypt it first (openssl pkey)")
+    }
+    if strings.contains(s, "-----BEGIN EC PRIVATE KEY-----") {
+        return Err("x509: ECDSA keys cannot sign TLS handshakes here (ADR 0019); use an RSA key of 3072 bits or more, or Ed25519")
+    }
+    let p8 = pem_blocks(s, "PRIVATE KEY")?
+    let p1 = pem_blocks(s, "RSA PRIVATE KEY")?
+    if len(p8) == 1 && len(p1) == 0 {
+        return pkcs8(p8[0])
+    }
+    if len(p8) == 0 && len(p1) == 1 {
+        return rsa_private(p1[0])
+    }
+    return Err("x509: expected exactly one PRIVATE KEY or RSA PRIVATE KEY block")
+}
+
+// A PKCS#8 PrivateKeyInfo / OneAsymmetricKey (RFC 5958).
+fn pkcs8(d: Str) -> Result<PrivateKey, Str> {
+    let s = expect(d, 0, len(d), 48, "a private key")?
+    if s.end != len(d) {
+        return Err(bad("trailing bytes after the private key", 0))
+    }
+    let v = expect(d, s.start, s.end, 2, "a key version")?
+    let ver = body(d, v)
+    if ver != from_byte(0) && ver != from_byte(1) {
+        return Err(bad("unknown private key version", v.at))
+    }
+    let a = expect(d, v.end, s.end, 48, "a key algorithm")?
+    let o = expect(d, a.start, a.end, 6, "a key algorithm identifier")?
+    let id = oid_hex(d, o)
+    let params = encoding.hex_encode(substr(d, o.end, a.end))
+    let k = expect(d, a.end, s.end, 4, "the private key")?
+    let inner = body(d, k)
+    if id == "2b6570" && params == "" {
+        // CurvePrivateKey ::= OCTET STRING (the 32-byte seed)
+        if len(inner) != 34 || inner[0] != 4 || inner[1] != 32 {
+            return Err(bad("bad Ed25519 private key", k.at))
+        }
+        return Ok(Ed25519Secret(substr(inner, 2, 34)))
+    }
+    if id == "2a864886f70d010101" && params == "0500" {
+        return rsa_private(inner)
+    }
+    if id == "2a8648ce3d0201" {
+        return Err("x509: ECDSA keys cannot sign TLS handshakes here (ADR 0019); use an RSA key of 3072 bits or more, or Ed25519")
+    }
+    return Err("x509: unsupported private key algorithm")
+}
+
+// A PKCS#1 RSAPrivateKey (RFC 8017 A.1.2): two-prime only.
+fn rsa_private(d: Str) -> Result<PrivateKey, Str> {
+    let s = expect(d, 0, len(d), 48, "an RSA private key")?
+    if s.end != len(d) {
+        return Err(bad("trailing bytes after the RSA private key", 0))
+    }
+    let v = expect(d, s.start, s.end, 2, "an RSA key version")?
+    if body(d, v) != from_byte(0) {
+        return Err(bad("multi-prime RSA keys are not supported", v.at))
+    }
+    let nx = der_read(d, v.end, s.end)?
+    let n = unsigned(d, nx)?
+    let ex = der_read(d, nx.end, s.end)?
+    let e = unsigned(d, ex)?
+    let dx = der_read(d, ex.end, s.end)?
+    let priv = unsigned(d, dx)?
+    let end = rsa_rest(d, dx.end, s.end)?
+    if end != s.end {
+        return Err(bad("trailing bytes in the RSA private key", 0))
+    }
+    if !crypto.rsa_key_ok(n, e) || len(priv) > len(n) {
+        return Err("x509: the RSA key is outside what is accepted (2048 to 8192 bits, odd e)")
+    }
+    return Ok(RsaSecret(n, e, priv))
+}
+
+// Skips the five CRT integers (p, q, dP, dQ, qInv) and returns where they end.
+fn rsa_rest(d: Str, at: Int, limit: Int) -> Result<Int, Str>
+    requires 0 <= at && at <= limit && limit <= len(d)
+    ensures match result { Ok(e) => at <= e && e <= limit, _ => true }
+{
+    var i = at
+    var k = 0
+    while k < 5
+        invariant at <= i && i <= limit && 0 <= k && k <= 5
+        decreases 5 - k
+    {
+        let x = der_read(d, i, limit)?
+        let ignored = unsigned(d, x)?
+        i = x.end
+        k = k + 1
+    }
+    return Ok(i)
+}
+
+// Whether private key `k` belongs to the public key of certificate `c`.
+pub fn key_matches(k: PrivateKey, c: Cert) -> Bool {
+    match k {
+        Ed25519Secret(seed) => {
+            if len(seed) != 32 {
+                return false
+            }
+            match c.key {
+                Ed25519Key(p) => { return p == crypto.ed25519_public(seed) }
+                _ => { return false }
+            }
+        }
+        RsaSecret(n, e, d) => {
+            match c.key {
+                RsaKey(cn, ce) => { return cn == n && ce == e }
+                _ => { return false }
+            }
+        }
+    }
 }
 
 // ---- chains

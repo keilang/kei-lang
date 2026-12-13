@@ -157,7 +157,7 @@ Go net/http 約 77,000 req/s。どちらも負荷ツール側が律速してい�
 
 ## 制限と今後
 
-- TLS は未対応です。当面はリバースプロキシ（Caddy・nginx など）の後ろで使ってください。TLS を実装する際は TLS 1.3 と AEAD のみを採用し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](adr/0006-tls-and-crypto-policy.md)）
+- `std/tls` にはサーバー側のハンドシェイクもあります。`tls.identity(cert_pem, key_pem)` で証明書チェーン（葉が先頭）と秘密鍵を読み込み、受け付けた TCP 接続に `tls.accept(io, tcp, identity, timeout_ms)` を呼ぶと TLS 1.3 の接続（`tls.Conn`）になります。署名は Ed25519 と 3072 ビット以上の RSA-PSS だけです（[ADR 0025](adr/0025-tls-server.md)）。Let's Encrypt の証明書は `certbot --key-type rsa --rsa-key-size 3072` で作ってください。`std/http` のサーバー（`serve`）への組み込みはまだなので、当面はリバースプロキシ（Caddy・nginx など）の後ろで使うか、`tls.accept` を直接使ってください。TLS は TLS 1.3 と AEAD のみを採用し、鍵交換は耐量子ハイブリッドの X25519MLKEM768 を既定にする方針です（[ADR 0006](adr/0006-tls-and-crypto-policy.md)）
 - ハンドラの中で遅い I/O をするとそのワーカーが止まります。構造化並行（タスク・キャンセル・タイムアウト）は次の段階です
 - Windows はまだ動きません（ビルドは通り、すべての呼び出しが失敗を返します）
 - HTTP/2 は今後

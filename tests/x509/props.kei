@@ -1,5 +1,6 @@
 // Properties of std/x509, checked by `kei test`. The certificate fixtures
 // are checked by tests/stdlib.rs through tests/x509/tool.
+import "std/encoding"
 import "std/x509"
 
 // Any input either parses or is refused with a message; nothing fails.
@@ -42,4 +43,15 @@ property unix_time_is_monotonic(a: Int, b: Int)
     requires 0 <= a && a <= b && b <= 253402300799
 {
     assert x509.time_of_unix(a) <= x509.time_of_unix(b)
+}
+
+// Reading a private key never crashes, whatever the text, and a PEM block
+// of junk is an error rather than a key.
+property private_key_is_total(s: Str) {
+    let r = x509.private_key(s)
+    let block = "-----BEGIN PRIVATE KEY-----\n" + encoding.base64_encode(s) + "\n-----END PRIVATE KEY-----\n"
+    let q = x509.private_key(block)
+    if len(s) < 16 {
+        assert q is Err
+    }
 }
