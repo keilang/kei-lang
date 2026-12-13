@@ -11,7 +11,9 @@
 //
 // The client mode trusts <dir>/root.pem, sends the message and a newline,
 // prints what the server sends until it closes, then "closed". Mode "p256"
-// offers only the P-256 group (so there is no X25519 key share).
+// offers only the P-256 group; mode "hrr" prefers P-256 but also offers
+// X25519, so the first ClientHello has no X25519 key share and the server
+// must send a HelloRetryRequest.
 package main
 
 import (
@@ -109,6 +111,9 @@ func main() {
 	cfg := &tls.Config{RootCAs: pool, ServerName: os.Args[3], MinVersion: tls.VersionTLS13}
 	if len(os.Args) > 5 && os.Args[5] == "p256" {
 		cfg.CurvePreferences = []tls.CurveID{tls.CurveP256}
+	}
+	if len(os.Args) > 5 && os.Args[5] == "hrr" {
+		cfg.CurvePreferences = []tls.CurveID{tls.CurveP256, tls.X25519}
 	}
 	c, err := tls.Dial("tcp", "127.0.0.1:"+os.Args[1], cfg)
 	if err != nil {

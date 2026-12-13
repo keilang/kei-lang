@@ -479,8 +479,8 @@ fn tls_client_against_go() {
 /// The std/tls server (tests/tls/server) against Go's crypto/tls client
 /// (tests/tls/goclient) and against the std/tls client: Ed25519 and
 /// RSA-3072 identities (PKCS#8 and PKCS#1 keys), identities that are
-/// refused (RSA-2048, P-256, a key of another certificate), and a client
-/// without an X25519 key share.
+/// refused (RSA-2048, P-256, a key of another certificate), a client that
+/// needs a HelloRetryRequest and a client without X25519.
 #[test]
 fn tls_server_against_go() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -519,10 +519,12 @@ fn tls_server_against_go() {
     };
     let root_hex = pem_der_hex(&dir.join("root.pem"), 1);
     for (cert, key) in [("ed.pem", "ed.key"), ("rsa.pem", "rsa.key"), ("rsa.pem", "rsa1.key")] {
-        let (mut srv, mut r, line) = start(cert, key, "3");
+        let (mut srv, mut r, line) = start(cert, key, "4");
         assert_eq!(line, "ready\n", "{cert} {key}");
         let (code, out, err) = go(&["localhost", "hello"]);
         assert_eq!((code, out.as_str()), (0, "echo localhost: hello\nclosed\n"), "{cert} {key}: {err}");
+        let (code, out, err) = go(&["localhost", "retry", "hrr"]);
+        assert_eq!((code, out.as_str()), (0, "echo localhost: retry\nclosed\n"), "{cert} {key}: {err}");
         let (code, _, err) = go(&["localhost", "x", "p256"]);
         assert_eq!(code, 1, "{cert} {key}");
         assert!(err.contains("handshake failure"), "{err}");
@@ -531,7 +533,7 @@ fn tls_server_against_go() {
         assert_eq!(srv.wait().unwrap().code(), Some(0));
         let mut rest = String::new();
         std::io::Read::read_to_string(&mut r, &mut rest).unwrap();
-        assert_eq!(rest, "refused: the client sent no X25519 key share (HelloRetryRequest is not supported yet)\n");
+        assert_eq!(rest, "refused: the client does not support X25519\n");
     }
     for (cert, key, why) in [
         ("rsa2048.pem", "rsa2048.key", "below 3072 bits"),

@@ -11,8 +11,9 @@
 // proves possession of a pinned Ed25519 key instead; there is no mode that
 // skips authentication. A server (`identity`, `accept`) presents a
 // certificate chain and signs the handshake with Ed25519 or RSA-PSS (3072
-// bits or more); it asks for no client certificate. Resumption, early data
-// and HelloRetryRequest come later.
+// bits or more); it asks for no client certificate, and sends a
+// HelloRetryRequest to clients that offer X25519 without a key share for it.
+// Resumption and early data come later.
 //
 // Only what ADR 0006 allows is here: TLS 1.3, AEAD record protection and
 // HKDF with SHA-256 or SHA-384. The cryptography comes from `std/crypto`
@@ -552,6 +553,8 @@ pub struct Session {
     salt: Str,
     sni: Str,
     early: Int,
+    // a HelloRetryRequest was sent (only one is allowed)
+    hrr: Bool,
 }
 
 pub spec fn session_ok(c: Session) -> Bool {
@@ -592,7 +595,7 @@ fn new_client(secret: Str, random: Str, pin: Str, pinned: Bool, roots: [x509.Cer
     ensures session_ok(result.session)
 {
     let hello = message(1, client_hello_body(random, crypto.x25519_public(secret), server_name, pinned))
-    let c = Session { phase: WaitServerHello, secret: secret, pin: pin, pinned: pinned, roots: roots, host: server_name, now: now, key: x509.OtherKey, transcript: hello, c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: false, chain: [], skey: x509.Ed25519Secret(zeros(32)), random: "", salt: "", sni: "", early: 0 }
+    let c = Session { phase: WaitServerHello, secret: secret, pin: pin, pinned: pinned, roots: roots, host: server_name, now: now, key: x509.OtherKey, transcript: hello, c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: false, chain: [], skey: x509.Ed25519Secret(zeros(32)), random: "", salt: "", sni: "", early: 0, hrr: false }
     return Start { session: c, hello: plain_record(handshake(), hello) }
 }
 
@@ -780,6 +783,10 @@ fn on_record(c: Session, rec: Str) -> Step
     if c.phase is WaitServerHello || c.phase is WaitClientHello {
         if t == handshake() {
             return on_handshake_bytes(c, body)
+        }
+        // after a HelloRetryRequest, a compatibility ChangeCipherSpec may come
+        if t == 20 && c.hrr && body == from_byte(1) {
+            return Step { session: c, out: "" }
         }
         return Step { session: failed(c, plain_reason(c, t, body)), out: "" }
     }
@@ -1271,7 +1278,7 @@ pub fn server(id: Identity, secret: Str, random: Str, salt: Str) -> Session
     ensures session_ok(result)
 {
     var none: [x509.Cert] = []
-    return Session { phase: WaitClientHello, secret: secret, pin: zeros(32), pinned: false, roots: none, host: "", now: 0, key: x509.OtherKey, transcript: "", c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: true, chain: id.chain, skey: id.key, random: random, salt: salt, sni: "", early: 0 }
+    return Session { phase: WaitClientHello, secret: secret, pin: zeros(32), pinned: false, roots: none, host: "", now: 0, key: x509.OtherKey, transcript: "", c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "", server: true, chain: id.chain, skey: id.key, random: random, salt: salt, sni: "", early: 0, hrr: false }
 }
 
 // Fails the handshake and sends `code` as an unprotected alert (only before
@@ -1286,6 +1293,8 @@ fn refuse(c: Session, why: Str, code: Int) -> Step
 // What a ClientHello offers, as far as this server cares.
 struct Hello {
     tls13: Bool,
+    // supported_groups lists X25519 (a retry can ask for its key share)
+    x25519: Bool,
     chacha: Bool,
     scheme_ok: Bool,
     share: Str,
@@ -1375,6 +1384,11 @@ fn hello_ext(h: Hello, t: Int, v: Str, scheme: Int) -> Result<Hello, Str> {
             return Err("bad signature_algorithms")
         }
         o.scheme_ok = has_u16(v, 2, len(v), scheme)
+    } else if t == 10 {
+        if len(v) < 2 || be16(v, 0) != len(v) - 2 || len(v) % 2 != 0 {
+            return Err("bad supported_groups")
+        }
+        o.x25519 = has_u16(v, 2, len(v), group_x25519())
     } else if t == 0 {
         let name = sni_of(v)?
         o.sni = name
@@ -1420,7 +1434,7 @@ fn client_hello(body: Str, scheme: Int) -> Result<Hello, Str> {
         return Err("bad ClientHello compression methods")
     }
     i = i + 2
-    var h = Hello { tls13: false, chacha: chacha, scheme_ok: false, share: "", sid: sid, sni: "", early: false, seen: [] }
+    var h = Hello { tls13: false, x25519: false, chacha: chacha, scheme_ok: false, share: "", sid: sid, sni: "", early: false, seen: [] }
     if i == len(body) {
         return Ok(h)
     }
@@ -1533,13 +1547,58 @@ fn on_client_hello(c: Session, msg: Str, body: Str) -> Step
                 return refuse(c, "the client does not accept the server's signature scheme", 40)
             }
             if len(h.share) != 32 {
-                return refuse(c, "the client sent no X25519 key share (HelloRetryRequest is not supported yet)", 40)
+                if h.x25519 && !c.hrr {
+                    return hello_retry(c, msg, h)
+                }
+                if c.hrr {
+                    return refuse(c, "the client did not send the X25519 key share it was asked for", 47)
+                }
+                return refuse(c, "the client does not support X25519", 40)
             }
             return server_flight(c, msg, h)
         }
         Err(why) => {
             return refuse(c, why, 50)
         }
+    }
+}
+
+// Asks a client that did not send an X25519 key share (but supports X25519)
+// for one: a HelloRetryRequest, after which the transcript starts with the
+// hash of the first ClientHello (RFC 8446 4.4.1).
+fn hello_retry(c: Session, msg: Str, h: Hello) -> Step
+    requires session_ok(c)
+    ensures session_ok(result.session)
+{
+    if len(h.sid) > 32 {
+        return refuse(c, "bad ClientHello", 50)
+    }
+    let exts = ext(43, u16(772)) + ext(51, u16(group_x25519()))
+    let body = u16(771) + hrr_random() + from_byte(len(h.sid)) + h.sid + u16(suite_chacha()) + from_byte(0) + u16(len(exts)) + exts
+    let retry = message(2, body)
+    var d = c
+    d.transcript = message(254, crypto.sha256(msg)) + retry
+    d.hrr = true
+    var out = plain_record12(handshake(), retry)
+    // the compatibility ChangeCipherSpec follows the first server message
+    if len(h.sid) > 0 {
+        out = out + plain_record12(20, from_byte(1))
+    }
+    return Step { session: d, out: out }
+}
+
+// The ServerHello random that marks a HelloRetryRequest.
+fn hrr_random() -> Str
+    ensures len(result) == 32
+{
+    match encoding.hex_decode("cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c") {
+        Ok(r) => {
+            if len(r) == 32 {
+                return r
+            }
+            return zeros(32)
+        }
+        Err(e) => { return zeros(32) }
     }
 }
 
@@ -1581,7 +1640,8 @@ fn server_flight(c: Session, msg: Str, h: Hello) -> Step
     d.write_seq = 0
     var out = plain_record12(handshake(), sh)
     // the compatibility ChangeCipherSpec, for clients that sent a session id
-    if len(h.sid) > 0 {
+    // (sent once, after the first server message)
+    if len(h.sid) > 0 && !c.hrr {
         out = out + plain_record12(20, from_byte(1))
     }
     let ee = message(8, u16(0))
