@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"time"
@@ -115,7 +116,7 @@ func main() {
 	if len(os.Args) > 5 && os.Args[5] == "hrr" {
 		cfg.CurvePreferences = []tls.CurveID{tls.CurveP256, tls.X25519}
 	}
-	c, err := tls.Dial("tcp", "127.0.0.1:"+os.Args[1], cfg)
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", "127.0.0.1:"+os.Args[1], cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dial:", err)
 		os.Exit(1)

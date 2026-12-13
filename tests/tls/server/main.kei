@@ -1,6 +1,7 @@
 // A std/tls server for interoperability tests:
 //   server <certificate chain PEM file> <private key PEM file> <port> <connections>
-// prints "ready" (or "identity: <why>" and exits 1), then for each of
+// prints "ready" on stderr (or "identity: <why>" there and exits 1; stderr
+// is unbuffered, so a test can wait for the line), then for each of
 // <connections> connections completes a handshake, reads one message and
 // answers "echo <server name>: <message>" before closing with close_notify.
 // A refused handshake prints "refused: <why>" on stdout and counts as a
@@ -78,7 +79,7 @@ fn main(io: Io) {
             match net.listen(io, "127.0.0.1", port, 16, false) {
                 Ok(l) => {
                     let watched = net.watch_listener(io, l)
-                    os.print(io, "ready\n")
+                    os.eprint(io, "ready\n")
                     var i = 0
                     while i < n
                         invariant 0 <= i
@@ -100,7 +101,7 @@ fn main(io: Io) {
             }
         }
         Err(why) => {
-            os.print(io, "identity: " + why + "\n")
+            os.eprint(io, "identity: " + why + "\n")
             os.exit(io, 1)
         }
     }

@@ -504,11 +504,14 @@ fn tls_server_against_go() {
         let mut srv = Command::new(&server)
             .args([path(cert), path(key), "18204".to_string(), n.to_string()])
             .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
             .spawn()
             .expect("start server");
-        let mut r = std::io::BufReader::new(srv.stdout.take().unwrap());
+        // "ready" comes on stderr, which is not buffered
+        let mut e = std::io::BufReader::new(srv.stderr.take().unwrap());
         let mut line = String::new();
-        std::io::BufRead::read_line(&mut r, &mut line).unwrap();
+        std::io::BufRead::read_line(&mut e, &mut line).unwrap();
+        let r = std::io::BufReader::new(srv.stdout.take().unwrap());
         (srv, r, line)
     };
     let go = |args: &[&str]| {
