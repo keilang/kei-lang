@@ -1,0 +1,96 @@
+// du: the total size of the files under each directory, and the newest
+// change in it (std/fs, std/path, std/time).
+// Run with: kei build examples/du -o du && ./du docs
+//
+// Every failure (an unreadable directory, a file removed while walking) is an
+// `fs.Error` value: it is reported and the walk goes on.
+import "std/os"
+import "std/fs"
+import "std/path"
+import "std/time"
+
+// What was found under one directory.
+struct Total {
+    bytes: Int,
+    files: Int,
+    newest: Int,
+}
+
+fn add(t: Total, size: Int, mtime: Int) -> Total {
+    let b = if size >= 0 && t.bytes <= 4611686018427387903 - size { t.bytes + size } else { t.bytes }
+    let f = if t.files < 4611686018427387903 { t.files + 1 } else { t.files }
+    let n = if mtime > t.newest { mtime } else { t.newest }
+    return Total { bytes: b, files: f, newest: n }
+}
+
+fn merge(a: Total, b: Total) -> Total {
+    let bytes = if 0 <= b.bytes && a.bytes <= 4611686018427387903 - b.bytes { a.bytes + b.bytes } else { a.bytes }
+    let files = if 0 <= b.files && a.files <= 4611686018427387903 - b.files { a.files + b.files } else { a.files }
+    let newest = if b.newest > a.newest { b.newest } else { a.newest }
+    return Total { bytes: bytes, files: files, newest: newest }
+}
+
+fn when(t: Int) -> Str {
+    if time.min_seconds() <= t && t <= time.max_seconds() {
+        return time.format(t)
+    }
+    return "-"
+}
+
+// Walks `dir`, printing one line per directory (children first, like du),
+// and returns the total. `depth` bounds the recursion.
+fn walk(io: Io, dir: Str, depth: Int) -> Total
+    requires 0 <= depth
+    decreases depth
+{
+    var total = Total { bytes: 0, files: 0, newest: time.min_seconds() }
+    match fs.list(io, dir) {
+        Ok(names) => {
+            var i = 0
+            while i < len(names)
+                invariant 0 <= i
+                decreases len(names) - i
+            {
+                let name = names[i]
+                let p = path.join(dir, name)
+                if len(name) > 0 && name[len(name) - 1] == '/' {
+                    if depth > 0 {
+                        total = merge(total, walk(io, p, depth - 1))
+                    } else {
+                        os.eprint(io, "du: " + p + ": too deep, skipped\n")
+                    }
+                } else {
+                    match fs.stat(io, p) {
+                        Ok(info) => {
+                            total = add(total, info.size, info.mtime)
+                        }
+                        Err(e) => {
+                            os.eprint(io, "du: " + fs.describe(e) + "\n")
+                        }
+                    }
+                }
+                i = i + 1
+            }
+        }
+        Err(e) => {
+            os.eprint(io, "du: " + fs.describe(e) + "\n")
+        }
+    }
+    os.print(io, to_str(total.bytes) + "\t" + to_str(total.files) + "\t" + when(total.newest) + "\t" + path.clean(dir) + "\n")
+    return total
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 {
+        os.eprint(io, "usage: du DIR\n")
+        os.exit(io, 2)
+        return
+    }
+    if !fs.is_dir(io, argv[0]) {
+        os.eprint(io, "du: " + argv[0] + ": not a directory\n")
+        os.exit(io, 1)
+        return
+    }
+    let t = walk(io, argv[0], 64)
+}

@@ -1,0 +1,270 @@
+// std/time: clocks, sleeping, and calendar dates in UTC.
+//
+// Reading a clock or sleeping needs the `Clock` capability. Every quantity
+// says its unit in its name (`unix_seconds`, `sleep_millis`), so seconds and
+// milliseconds cannot be mixed up by accident. Dates are proleptic Gregorian
+// in UTC from 0001-01-01 to 9999-12-31; there are no time zones other than
+// fixed offsets in `parse`.
+
+extern fn time_unix_ms(clk: Clock) -> Int
+    ensures -62135596800000 <= result && result <= 253402300799999
+extern fn time_mono_ms(clk: Clock) -> Int
+extern fn time_sleep_ms(clk: Clock, ms: Int)
+    requires 0 <= ms && ms <= 86400000
+
+// The first and last second that dates cover: 0001-01-01T00:00:00Z and
+// 9999-12-31T23:59:59Z, in seconds since 1970-01-01T00:00:00Z.
+pub fn min_seconds() -> Int {
+    return -62135596800
+}
+
+pub fn max_seconds() -> Int {
+    return 253402300799
+}
+
+// Seconds since 1970-01-01T00:00:00Z on the system's wall clock (it can jump
+// when the clock is set; use `monotonic_millis` to measure durations).
+pub fn unix_seconds(clk: Clock) -> Int
+    ensures min_seconds() <= result && result <= max_seconds()
+{
+    return floor_div(time_unix_ms(clk), 1000)
+}
+
+// Milliseconds since 1970-01-01T00:00:00Z on the wall clock.
+pub fn unix_millis(clk: Clock) -> Int
+    ensures min_seconds() * 1000 <= result && result <= max_seconds() * 1000 + 999
+{
+    return time_unix_ms(clk)
+}
+
+// Milliseconds on a clock that never goes backwards, for measuring how long
+// something took. Its zero is arbitrary.
+pub fn monotonic_millis(clk: Clock) -> Int {
+    return time_mono_ms(clk)
+}
+
+// Waits for ms milliseconds (at most one day).
+pub fn sleep_millis(clk: Clock, ms: Int)
+    requires 0 <= ms && ms <= 86400000
+{
+    time_sleep_ms(clk, ms)
+}
+
+// a / b rounded towards negative infinity.
+fn floor_div(a: Int, b: Int) -> Int
+    requires b > 0 && a > -9223372036854775807
+    ensures result * b <= a && a < result * b + b
+{
+    let q = a / b
+    if q * b > a {
+        return q - 1
+    }
+    return q
+}
+
+pub fn is_leap(year: Int) -> Bool {
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+// The number of days in a month (1..12) of a year.
+pub fn days_in(year: Int, month: Int) -> Int {
+    return if month == 2 { if is_leap(year) { 29 } else { 28 } } else { if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 } }
+}
+
+// A calendar date and time of day in UTC.
+pub struct Date {
+    year: Int,
+    month: Int,
+    day: Int,
+    hour: Int,
+    minute: Int,
+    second: Int,
+}
+
+pub spec fn valid_date(d: Date) -> Bool {
+    return 1 <= d.year && d.year <= 9999 && 1 <= d.month && d.month <= 12 && 1 <= d.day && d.day <= days_in(d.year, d.month)
+        && 0 <= d.hour && d.hour < 24 && 0 <= d.minute && d.minute < 60 && 0 <= d.second && d.second < 60
+}
+
+// The date of a time (seconds since 1970-01-01T00:00:00Z), using Howard
+// Hinnant's civil-from-days algorithm.
+pub fn utc(t: Int) -> Date
+    requires min_seconds() <= t && t <= max_seconds()
+    ensures 1 <= result.month && result.month <= 12 && 1 <= result.day && result.day <= 31
+    ensures 0 <= result.hour && result.hour < 24 && 0 <= result.minute && result.minute < 60 && 0 <= result.second && result.second < 60
+{
+    let days = floor_div(t, 86400)
+    let secs = t - days * 86400
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
+    return Date { year: year, month: month, day: day, hour: secs / 3600, minute: secs / 60 % 60, second: secs % 60 }
+}
+
+// The time of a date (seconds since 1970-01-01T00:00:00Z), using Howard
+// Hinnant's days-from-civil algorithm.
+pub fn unix_of(d: Date) -> Int
+    requires valid_date(d)
+    ensures min_seconds() <= result && result <= max_seconds()
+{
+    let y = if d.month <= 2 { d.year - 1 } else { d.year }
+    let era = y / 400
+    let yoe = y - era * 400
+    let m = if d.month > 2 { d.month - 3 } else { d.month + 9 }
+    let doy = (153 * m + 2) / 5 + d.day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    let days = era * 146097 + doe - 719468
+    return days * 86400 + d.hour * 3600 + d.minute * 60 + d.second
+}
+
+// The day of the week of a time: 0 is Sunday, 6 is Saturday.
+pub fn weekday(t: Int) -> Int
+    requires min_seconds() <= t && t <= max_seconds()
+    ensures 0 <= result && result < 7
+{
+    let days = floor_div(t, 86400)
+    // 1970-01-01 was a Thursday
+    let w = (days + 4) % 7
+    if w < 0 {
+        return w + 7
+    }
+    return w
+}
+
+fn pad(n: Int, width: Int) -> Str
+    requires 0 <= n && 0 <= width && width <= 4
+{
+    var s = to_str(n)
+    while len(s) < width
+        invariant len(s) <= width || len(s) >= 0
+        decreases width - len(s)
+    {
+        s = "0" + s
+    }
+    return s
+}
+
+// A time in RFC 3339 form in UTC, such as `2026-12-13T15:04:05Z`.
+pub fn format(t: Int) -> Str
+    requires min_seconds() <= t && t <= max_seconds()
+{
+    let d = utc(t)
+    if d.year < 1 || d.year > 9999 {
+        return "0001-01-01T00:00:00Z"
+    }
+    return pad(d.year, 4) + "-" + pad(d.month, 2) + "-" + pad(d.day, 2) + "T" + pad(d.hour, 2) + ":" + pad(d.minute, 2) + ":" + pad(d.second, 2) + "Z"
+}
+
+// Why `parse` rejected a text: what was expected at a byte offset.
+pub struct ParseError {
+    at: Int,
+    expected: Str,
+}
+
+fn digits(s: Str, i: Int, n: Int) -> Int
+    requires 0 <= i && 1 <= n && n <= 4
+    ensures -1 <= result && result < 10000
+{
+    if i > len(s) - n {
+        return -1
+    }
+    var v = 0
+    var k = 0
+    while k < n
+        invariant 0 <= k && k <= n && 0 <= v
+        invariant (k == 0 ==> v == 0) && (k <= 1 ==> v < 10) && (k <= 2 ==> v < 100) && (k <= 3 ==> v < 1000) && v < 10000
+        decreases n - k
+    {
+        let c = s[i + k]
+        if c < '0' || c > '9' {
+            return -1
+        }
+        v = v * 10 + (c - '0')
+        k = k + 1
+    }
+    return v
+}
+
+fn expect(s: Str, i: Int, c: Int) -> Bool {
+    return 0 <= i && i < len(s) && s[i] == c
+}
+
+// Parses an RFC 3339 time such as `2026-12-13T15:04:05Z` or
+// `2026-12-13T16:04:05.25+01:00` into seconds since 1970-01-01T00:00:00Z.
+// The `T` and `Z` must be upper case, the offset is required, fractions of a
+// second are dropped, and leap seconds (`:60`) are rejected.
+pub fn parse(s: Str) -> Result<Int, ParseError> {
+    let year = digits(s, 0, 4)
+    if year < 1 {
+        return Err(ParseError { at: 0, expected: "a four-digit year from 0001" })
+    }
+    if !expect(s, 4, '-') {
+        return Err(ParseError { at: 4, expected: "-" })
+    }
+    let month = digits(s, 5, 2)
+    if month < 1 || month > 12 {
+        return Err(ParseError { at: 5, expected: "a month 01..12" })
+    }
+    if !expect(s, 7, '-') {
+        return Err(ParseError { at: 7, expected: "-" })
+    }
+    let day = digits(s, 8, 2)
+    if day < 1 || day > days_in(year, month) {
+        return Err(ParseError { at: 8, expected: "a day of that month" })
+    }
+    if !expect(s, 10, 'T') {
+        return Err(ParseError { at: 10, expected: "T" })
+    }
+    let hour = digits(s, 11, 2)
+    if hour < 0 || hour > 23 {
+        return Err(ParseError { at: 11, expected: "an hour 00..23" })
+    }
+    if !expect(s, 13, ':') {
+        return Err(ParseError { at: 13, expected: ":" })
+    }
+    let minute = digits(s, 14, 2)
+    if minute < 0 || minute > 59 {
+        return Err(ParseError { at: 14, expected: "a minute 00..59" })
+    }
+    if !expect(s, 16, ':') {
+        return Err(ParseError { at: 16, expected: ":" })
+    }
+    let second = digits(s, 17, 2)
+    if second < 0 || second > 59 {
+        return Err(ParseError { at: 17, expected: "a second 00..59" })
+    }
+    var i = 19
+    if expect(s, i, '.') {
+        i = i + 1
+        let start = i
+        while i < len(s) && s[i] >= '0' && s[i] <= '9'
+            invariant start <= i && i <= len(s)
+            decreases len(s) - i
+        {
+            i = i + 1
+        }
+        if i == start {
+            return Err(ParseError { at: i, expected: "digits after the decimal point" })
+        }
+    }
+    let t = unix_of(Date { year: year, month: month, day: day, hour: hour, minute: minute, second: second })
+    if expect(s, i, 'Z') && len(s) - i == 1 {
+        return Ok(t)
+    }
+    if (expect(s, i, '+') || expect(s, i, '-')) && len(s) - i == 6 && expect(s, i + 3, ':') {
+        let oh = digits(s, i + 1, 2)
+        let om = digits(s, i + 4, 2)
+        if 0 <= oh && oh <= 23 && 0 <= om && om <= 59 {
+            let off = oh * 3600 + om * 60
+            // the local time minus the offset is UTC
+            return Ok(if s[i] == '+' { t - off } else { t + off })
+        }
+    }
+    return Err(ParseError { at: i, expected: "Z or an offset such as +09:00 at the end" })
+}
