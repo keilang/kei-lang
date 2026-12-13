@@ -82,7 +82,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | L5b | `F64`・`U64` | L | L5 | v0.4 | ⬜ |
 | L6 | クロージャ（値捕捉） | L | L1 | v0.3 | ⬜ |
 | S2 | std/time・std/rand・std/path・std/fs 拡張 | S | L2, V4 | v0.3 | ⬜ |
-| S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ⬜ |
+| S3 | std/encoding（json・base64・hex・utf8） | S | L4, L5 | v0.3 | ✅ |
 | D3 | `kei lsp` と VS Code 拡張 | D | V2, D2 | v0.3 | ⬜ |
 | P2 | RC 最適化（借用推論・一意性） | P | P1 | v0.3 | ⬜ |
 | V4 | エフェクト行と細分化ケイパビリティ | V | L1 | v0.4 | ⬜ |
@@ -293,9 +293,10 @@ graph LR
 - 内容: `Clock` ケイパビリティによる時刻・タイマー、`Rand`、パス操作（純粋・証明付き）、`stat`/`mkdir`/`remove`/`rename`。
 - 完了条件: path の正規化が冪等であることを proved。fs 操作は extern + PBT。examples/wc 相当のツールで使われている。
 
-**S3 std/encoding**
+**S3 std/encoding** ✅
 - 内容: `json`（Go の json/v2 と同じく、不正 UTF-8・重複キーは既定で拒否）、`base64`、`hex`、`utf8` 検証。
 - 完了条件: JSON パーサが「受理したら整形式」「`encode` → `decode` の往復」を proved。JSONTestSuite の全ケースで期待どおりの受理/拒否。
+- 結果: `std/json` を追加した（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)。base64・hex・utf8 は S7 で実装済み）。全関数を `--strict` で証明したが、「受理したら整形式」と往復性は証明ではなく PBT と JSONTestSuite（318 ファイル、受理した文書はすべて往復で一致）で確かめている。配列経由の再帰を `spec fn` で書けるようになったら証明に移す。重複キーは意図して拒否する方針のため、`y_object_duplicated_key*` の 2 件は拒否する。数値はテキストのまま保持するため L5 を待たずに実装した。浮動小数点数への変換（`as_f64`）は L5 の後に追加する。
 
 **S4 std/http の完成**
 - 内容: ルーティング、ミドルウェア、keep-alive、chunked、タイムアウト、HTTP クライアント。

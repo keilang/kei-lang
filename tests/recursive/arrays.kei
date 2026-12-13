@@ -1,0 +1,51 @@
+// Recursion through an array (`[Tree]`), as in a JSON value: literals of the
+// recursive type, payloads bound by `match` and passed on, and recursion
+// bounded by an explicit fuel argument.
+enum Tree {
+    Leaf(Int),
+    Branch([Tree]),
+}
+
+fn leaves(t: Tree, fuel: Int) -> Int
+    requires 0 <= fuel && fuel <= 1000
+    ensures result >= 0
+    decreases 2 * fuel + 1
+{
+    match t {
+        Leaf(_) => {
+            return 1
+        }
+        Branch(ts) => {
+            if fuel == 0 {
+                return 0
+            }
+            return all_leaves(ts, fuel - 1)
+        }
+    }
+}
+
+fn all_leaves(ts: [Tree], fuel: Int) -> Int
+    requires 0 <= fuel && fuel <= 1000
+    ensures result >= 0
+    decreases 2 * fuel + 2
+{
+    var n = 0
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i && i <= len(ts) && n >= 0
+        decreases len(ts) - i
+    {
+        let k = leaves(ts[i], fuel)
+        if n < 1000000 && k < 1000000 {
+            n = n + k
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn main(io: Io) {
+    var none: [Tree] = []
+    let t = Branch([Leaf(1), Branch([Leaf(2), Leaf(3)]), Branch(none)])
+    println(io, leaves(t, 10))
+}

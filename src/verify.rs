@@ -1052,6 +1052,15 @@ impl<'a> Gen<'a> {
                 if self.wf_body {
                     return out;
                 }
+                // The elements of an array of a recursive type (`[Json]` in
+                // `enum Json { Arr([Json]), .. }`) carry no facts: `wf_T` of
+                // the enclosing value cannot speak of them, so a payload
+                // bound by `match` could never be shown to satisfy them.
+                if let TypeRef::Named(n) = self.ctx.base(e) {
+                    if self.ctx.is_rec(&n) {
+                        return out;
+                    }
+                }
                 let k = format!("k${}", self.qdepth);
                 self.qdepth += 1;
                 let inner = self.type_facts_strings(e, &format!("(select (dat_{a} {t}) {k})"));
@@ -1324,7 +1333,14 @@ impl<'a> Gen<'a> {
                     terms.push(t);
                 }
                 let a = self.arr_name(&et);
-                let d = self.default_of(&et);
+                // Every index outside the literal holds its first element, so
+                // the type facts of `[T]` (which speak of all indices) hold
+                // for a non-empty literal even when `T` is recursive and has
+                // no known default value.
+                let d = match terms.first() {
+                    Some(t) => t.clone(),
+                    None => self.default_of(&et),
+                };
                 let mut data = format!("((as const (Array Int {})) {d})", self.ctx.sort(&et));
                 for (i, t) in terms.iter().enumerate() {
                     data = format!("(store {data} {i} {t})");
