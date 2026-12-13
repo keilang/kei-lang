@@ -499,7 +499,7 @@ fn cmd_check(path: &str, o: &Opts) -> i32 {
 /// count as "proved": `kei build` would erase the runtime checks).
 fn functions_proved(out: &verify::Outcome) -> bool {
     !out.diags.iter().any(|d| d.code == "K0303")
-        && out.reports.iter().filter(|r| r.kind == "function").all(|r| r.status == verify::Status::Proved)
+        && out.reports.iter().filter(|r| r.kind != "property").all(|r| r.status == verify::Status::Proved)
 }
 
 /// `kei verify --stability N` (roadmap V1): prove every function N times
@@ -551,7 +551,7 @@ fn cmd_stability(path: &str, o: &Opts) -> i32 {
         let (kind, proved, lo, hi) = stats[name];
         let st = status(proved);
         // a property that is never proved is reported by `kei verify`, not here
-        if st == "unstable" || (st == "failed" && kind == "function") {
+        if st == "unstable" || (st == "failed" && kind != "property") {
             ok = false;
         }
         rows.push(json!({
@@ -1023,6 +1023,7 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
         }
     }
     let t2 = std::time::Instant::now();
+    c.prog = codegen::erase_ghosts(&c.prog);
     names::rename_program(&mut c.prog, &mut |_, s| names::c_ident_in_place(s));
     let mut cg = codegen::Cg::new(&c.prog, mode);
     cg.set_prune_dead(true);
@@ -1315,7 +1316,7 @@ fn run_harness(
     skip: &[String],
     replay: bool,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let cprog = c_program(prog);
+    let cprog = c_program(&codegen::erase_ghosts(prog));
     let mut cg = codegen::Cg::new(&cprog, codegen::Mode::Checked);
     cg.program();
     let mut c = cg.finish();
@@ -1368,7 +1369,7 @@ fn run_harness(
             }
         }
         if let Some(f) = prog.find_fn(&name) {
-            v["kind"] = json!(if f.kind == FnKind::Property { "property" } else { "function" });
+            v["kind"] = json!(kind_label(f));
         }
     }
     Ok(res)
@@ -1502,7 +1503,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         }
         entries.push(json!({
             "name": f.name,
-            "kind": if f.kind == FnKind::Property { "property" } else { "function" },
+            "kind": kind_label(f),
             "file": c.files.get(f.span.file as usize),
             "level": level,
             "proof": rep,
@@ -1574,6 +1575,19 @@ fn has_diverging_loop(body: &[ast::Stmt]) -> bool {
 
 /// Hash of what callers rely on: parameter and result types, `requires`,
 /// `ensures` and `decreases`, independent of source positions and layout.
+/// How reports name a function's kind: `function`, `property`, `lemma`, `spec`
+/// or `opaque spec`.
+fn kind_label(f: &ast::FnDecl) -> &'static str {
+    match f.kind {
+        FnKind::Function => "function",
+        FnKind::Property => "property",
+        FnKind::Lemma => "lemma",
+        FnKind::Spec if f.opaque => "opaque spec",
+        FnKind::Spec => "spec",
+        FnKind::Extern => "extern",
+    }
+}
+
 fn contract_hash(f: &ast::FnDecl) -> String {
     use sha2::{Digest, Sha256};
     let mut t = String::new();
@@ -1691,7 +1705,7 @@ fn definitions(prog: &Program, files: &[String]) -> Vec<serde_json::Value> {
         let h = Sha256::digest(format!("{}|{}", contract_hash(f), body_hash(f)).as_bytes());
         out.push(json!({
             "name": f.name,
-            "kind": if f.kind == FnKind::Spec { "spec" } else { "function" },
+            "kind": kind_label(f),
             "file": files.get(f.span.file as usize),
             "public": f.public,
             "text": text,

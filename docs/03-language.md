@@ -408,6 +408,62 @@ property name(x: Int) requires <式> { assert <式> }
 
 SMT で証明を試み、同時に `kei test` でプロパティベーステストが実行されます。証明できなくてもビルドエラーにはならず、証明書では `tested` になります。
 
+### opaque spec fn と reveal
+
+`opaque spec fn` は、定義を検証器から隠す仕様関数です。呼び出しは名前だけの値として扱われ、性質を受け渡すだけの関数は中身を展開せずに速く証明できます。定義が必要な関数では、必要になる位置より前に `reveal 名前`（他パッケージなら `reveal pkg.名前`）と書きます。それ以後、その関数の中の適用のそれぞれに「適用 = 本体」が事実として加わります（量化子は使いません）。
+
+```kei
+opaque spec fn strict(xs: [Int]) -> Bool {
+    return forall i in 1..len(xs): xs[i - 1] < xs[i]
+}
+
+fn pass_on(xs: [Int]) -> Int
+    requires strict(xs) && len(xs) > 1
+{
+    return first_is_smallest(xs)      // 中身は要らない
+}
+
+fn first_is_smallest(xs: [Int]) -> Int
+    requires strict(xs) && len(xs) > 1
+    ensures result < xs[1]
+{
+    reveal strict                     // ここから定義が見える
+    return xs[0]
+}
+```
+
+- opaque な関数は再帰できません（K0215）。`reveal` に書けるのは opaque な関数の名前だけです（それ以外は K0202）。
+- 隠した定義のせいで証明できなかった場合は、診断のヒントにどの `reveal` を足せばよいかが出ます。
+
+### lemma fn
+
+補題は、値を受け取って何も返さない、証明のための関数です。本体は通常の関数と同じく検証され、文として呼ぶと `requires` が呼び出し側の義務に、`ensures` が以後の事実になります。帰納法は、`decreases` 付きの再帰で書きます。
+
+```kei
+lemma fn sum_formula(n: Int)
+    requires 0 <= n && n <= 1000
+    ensures 2 * sum_to(n) == n * (n + 1)
+    decreases n
+{
+    if n > 0 {
+        sum_formula(n - 1)
+    }
+}
+
+fn triangle(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == sum_to(n)
+{
+    sum_formula(n)
+    return n * (n + 1) / 2
+}
+```
+
+- 補題はケイパビリティと `inout` を受け取れず、値を返せません（K0213）。本体では `spec fn` を呼べ、引数も仕様の式として扱います。
+- 呼び出せるのは文としてだけです（式の中では K0208）。
+- 補題と `reveal` はコンパイル時に取り除かれ、バイナリには残りません。検証の出力と `kei cert` では種類が `lemma` になります。
+- 量化子のトリガ指定はありません（[ADR 0036](adr/0036-opaque-reveal-and-lemmas.md)）。
+
 ## 文
 
 `let x = e` / `var x = e` / `x = e` / `x[i] = e` / `x.f = e` / `x.items[i].balance = e`（入れ子の代入）/ `if c { } else if c { } else { }` / `match e { P => { } }` / `return e` / `assert e` / 関数呼び出し

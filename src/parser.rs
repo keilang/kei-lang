@@ -261,7 +261,7 @@ impl Parser {
             }
         }
         let body = if kind == FnKind::Extern { Vec::new() } else { self.block()? };
-        Ok(FnDecl { public: false, name, kind, params, ret, requires, ensures, decreases, body, span })
+        Ok(FnDecl { public: false, name, kind, params, ret, requires, ensures, decreases, body, span, opaque: false })
     }
 
     fn block(&mut self) -> PResult<Vec<Stmt>> {

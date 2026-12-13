@@ -547,6 +547,10 @@ impl<'a> Hasher<'a> {
                 self.tag(12);
                 self.str(sc);
             }
+            StmtKind::Reveal(n) => {
+                self.tag(13);
+                self.str(n);
+            }
             StmtKind::Expr(e) => {
                 self.tag(10);
                 self.expr(e);
@@ -560,8 +564,9 @@ impl<'a> Hasher<'a> {
         self.tag(match f.kind {
             FnKind::Function => 1,
             FnKind::Property => 2,
-            FnKind::Spec => 3,
+            FnKind::Spec => 3 + 4 * f.opaque as u8,
             FnKind::Extern => 4,
+            FnKind::Lemma => 5,
         });
         let is_rec = self.ctx.groups.contains_key(&f.name);
         let same_grp = target_group.is_some() && self.ctx.groups.get(&f.name).copied() == target_group;

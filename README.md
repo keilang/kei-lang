@@ -363,6 +363,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [ ] **C2**（進行中）チャネル（`Chan`・`Send`・`Recv`、自動で閉じる、デッドロックの検出）は実装済み。残りは `select` とタイムアウト
 - [x] **V4** 細分化ケイパビリティ（`Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console`）、`kei cert` の関数ごとのケイパビリティ一覧
 - [x] **V1–V3・X2・X8** 証明の安定性測定、検証キャッシュ、仕様品質チェック、反例の実行確認と回帰テスト、`kei review`
+- [x] **V5** モジュラ検証（定義を隠す `opaque spec fn` と `reveal`、ゴーストの補題 `lemma fn`）
 - [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
 - [ ] **M3** 構造化並行の残り（`select`、タスク内の I/O）

@@ -45,9 +45,9 @@
     },
     "keyword": {
       "patterns": [
-        { "name": "keyword.other.contract.kei", "match": "\\b(requires|ensures|invariant|decreases|assert|forall|exists|old|result|self)\\b" },
+        { "name": "keyword.other.contract.kei", "match": "\\b(requires|ensures|invariant|decreases|assert|forall|exists|old|result|self|reveal)\\b" },
         { "name": "keyword.control.kei", "match": "\\b(if|else|while|return|match|in|is|scope)\\b" },
-        { "name": "keyword.other.kei", "match": "\\b(fn|let|var|type|where|property|struct|enum|spec|pub|import|extern|inout)\\b" },
+        { "name": "keyword.other.kei", "match": "\\b(fn|let|var|type|where|property|struct|enum|spec|opaque|lemma|pub|import|extern|inout)\\b" },
         { "name": "constant.language.boolean.kei", "match": "\\b(true|false)\\b" }
       ]
     },

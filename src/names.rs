@@ -71,6 +71,7 @@ pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
                 decreases: d.decreases.as_ref().map(|e| map_expr(e, f)),
                 body: map_stmts(&d.body, f),
                 span: d.span,
+                opaque: d.opaque,
             })
             .collect(),
     }
@@ -152,6 +153,7 @@ pub fn map_stmts(ss: &[Stmt], f: &dyn Fn(Kind, &str) -> String) -> Vec<Stmt> {
                 StmtKind::Expr(e) => StmtKind::Expr(map_expr(e, f)),
                 StmtKind::Scope { name, body } => StmtKind::Scope { name: f(Kind::Var, name), body: map_stmts(body, f) },
                 StmtKind::Cancel(sc) => StmtKind::Cancel(f(Kind::Var, sc)),
+                StmtKind::Reveal(n) => StmtKind::Reveal(f(Kind::Fn, n)),
             };
             Stmt { kind, span: s.span }
         })
@@ -324,6 +326,7 @@ fn rename_stmts(ss: &mut [Stmt], f: &mut dyn FnMut(Kind, &mut String)) {
                 rename_stmts(body, f);
             }
             StmtKind::Cancel(sc) => f(Kind::Var, sc),
+            StmtKind::Reveal(n) => f(Kind::Fn, n),
         }
     }
 }

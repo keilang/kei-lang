@@ -820,6 +820,29 @@ struct Gen<'a> {
     /// postcondition): facts of the last `spawn`, then of each task by name
     spawn_facts: Vec<FactId>,
     task_facts: HashMap<String, Vec<FactId>>,
+    /// opaque spec fns revealed so far (roadmap V5), by declaration name
+    revealed: std::collections::HashSet<String>,
+    /// applications of opaque spec fns not revealed yet: (declaration,
+    /// application term, instance name, argument environment)
+    opaque_apps: Vec<(String, String, String, Env)>,
+    /// the definitions of revealed applications, given to every later
+    /// obligation (each is a true equation, so this is always sound)
+    reveal_facts: Vec<FactId>,
+}
+
+/// The kind a report names: a lemma's callers assume its `ensures`, so it
+/// must be proved like a function (`property` alone may stay unproved).
+fn report_kind(k: FnKind) -> &'static str {
+    match k {
+        FnKind::Property => "property",
+        FnKind::Lemma => "lemma",
+        _ => "function",
+    }
+}
+
+/// The declaration a generic instance (`ok<Int>`) belongs to.
+fn decl_name(n: &str) -> &str {
+    &n[..n.find('<').unwrap_or(n.len())]
 }
 
 impl<'a> Gen<'a> {
@@ -845,6 +868,9 @@ impl<'a> Gen<'a> {
             fapps: std::collections::BTreeMap::new(),
             spawn_facts: Vec::new(),
             task_facts: HashMap::new(),
+            revealed: std::collections::HashSet::new(),
+            opaque_apps: Vec::new(),
+            reveal_facts: Vec::new(),
         }
     }
 
@@ -1062,7 +1088,50 @@ impl<'a> Gen<'a> {
     }
 
     fn vc(&mut self, kind: impl Into<String>, span: Span, assume: &[FactId], goal: String) {
-        self.vcs.push(Vc { kind: kind.into(), span, assume: assume.to_vec(), goal, vars: Rc::clone(&self.cur_vars) });
+        let mut assume = assume.to_vec();
+        assume.extend_from_slice(&self.reveal_facts);
+        self.vcs.push(Vc { kind: kind.into(), span, assume, goal, vars: Rc::clone(&self.cur_vars) });
+    }
+
+    /// A call of an opaque spec fn (roadmap V5) is the application of an
+    /// uninterpreted function; its definition is known only once revealed.
+    fn opaque_app(
+        &mut self,
+        name: &str,
+        f: &FnDecl,
+        targs: &[(String, TypeRef)],
+        cenv: Env,
+        assume: &mut Vec<FactId>,
+    ) -> (String, TypeRef) {
+        let op = format!("|op_{name}|");
+        let sorts: Vec<String> = f.params.iter().map(|p| self.ctx.sort(&p.ty)).collect();
+        let decl = format!("(declare-fun {op} ({}) {})\n", sorts.join(" "), self.ctx.sort(&f.ret));
+        self.fapps.entry(op.clone()).or_insert(decl);
+        let args: Vec<String> = f
+            .params
+            .iter()
+            .zip(targs)
+            .map(|(p, (x, _))| if self.ctx.base(&p.ty) == TypeRef::Str { format!("(str_canon {x})") } else { x.clone() })
+            .collect();
+        let app = if args.is_empty() { op } else { format!("({op} {})", args.join(" ")) };
+        self.push_type_facts(assume, &f.ret, &app);
+        let entry = (decl_name(name).to_string(), app.clone(), name.to_string(), cenv);
+        if self.revealed.contains(&entry.0) {
+            self.reveal_app(&entry, assume);
+        } else {
+            self.opaque_apps.push(entry);
+        }
+        (app, f.ret.clone())
+    }
+
+    /// State the definition of one application of a revealed opaque spec fn.
+    fn reveal_app(&mut self, (_, app, name, cenv): &(String, String, String, Env), assume: &mut Vec<FactId>) {
+        let Some(body) = self.ctx.fns.get(name.as_str()).and_then(|f| f.expr_body()) else { return };
+        let mut fs = Vec::new();
+        let (t, _) = self.eval(body, cenv, &mut fs, true);
+        self.push_fact(&mut fs, format!("(= {app} {t})"));
+        self.reveal_facts.extend(fs.iter().copied());
+        assume.extend(fs);
     }
 
     fn arr_name(&self, elem: &TypeRef) -> String {
@@ -1936,6 +2005,9 @@ impl<'a> Gen<'a> {
             }
         }
         let recursive = self.ctx.groups.contains_key(name);
+        if f.kind == FnKind::Spec && f.opaque {
+            return self.opaque_app(name, f, &targs, cenv, assume);
+        }
         // Definitions are unfolded inside specifications.
         if spec && !recursive && (f.kind == FnKind::Spec || !self.in_assert) {
             if let Some(body) = f.expr_body() {
@@ -2327,6 +2399,16 @@ impl<'a> Gen<'a> {
                 });
                 self.check_ensures(f, &st, r, s.span);
                 st.returned = true;
+                vec![st]
+            }
+            StmtKind::Reveal(n) => {
+                let d = decl_name(n).to_string();
+                self.revealed.insert(d.clone());
+                let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.opaque_apps).into_iter().partition(|a| a.0 == d);
+                self.opaque_apps = later;
+                for a in &now {
+                    self.reveal_app(a, &mut st.assume);
+                }
                 vec![st]
             }
             StmtKind::Assert(e) => {
@@ -3194,7 +3276,7 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
     let mut todo: Vec<(usize, Option<String>)> = Vec::with_capacity(fns.len());
     let mut cache_hits = 0usize;
     for (i, f) in fns.iter().enumerate() {
-        let kind = if f.kind == FnKind::Property { "property" } else { "function" };
+        let kind = report_kind(f.kind);
         if let Some((ref dir, ref z3_ver)) = cache_info {
             let key = crate::vcache::fn_cache_key(&ctx, f, z3_ver, timeout_ms);
             if let Some(obligations) = crate::vcache::lookup(dir, &key, kind) {
@@ -3257,7 +3339,7 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
                 // Report it as unknown so nothing downstream mistakes it for proved
                 // (for example `kei build` erasing runtime checks), and show the
                 // solver error once.
-                let kind = if fns[i].kind == FnKind::Property { "property" } else { "function" };
+                let kind = report_kind(fns[i].kind);
                 reports.push(FnReport { name: fns[i].name.clone(), kind, status: Status::Unknown, obligations: 0, proved: 0 });
                 if !solver_error {
                     diags.push(d);
@@ -3442,7 +3524,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
         }
     }
     g.declare_fapps();
-    let kind = if f.kind == FnKind::Property { "property" } else { "function" };
+    let kind = report_kind(f.kind);
     if g.vcs.is_empty() {
         return Ok((FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations: 0, proved: 0 }, Vec::new()));
     }
@@ -3874,7 +3956,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                         })
                         .collect()
                 });
-                d.hint = Some(hint_for(&vc.kind));
+                d.hint = Some(opaque_hint(&opaque_context(&g, vc), &g.revealed).unwrap_or_else(|| hint_for(&vc.kind)));
                 d.severity = severity;
                 diags.push(d);
             }
@@ -3887,13 +3969,47 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                     vc.span,
                     format!("in `{}`: could not decide {} (solver: {})", f.name, vc.kind, if res.is_empty() { "no answer" } else { res }),
                 );
-                d.hint = Some("add an intermediate `assert`, strengthen a loop invariant, or split the function".into());
+                d.hint = Some(
+                    opaque_hint(&opaque_context(&g, vc), &g.revealed)
+                        .unwrap_or_else(|| "add an intermediate `assert`, strengthen a loop invariant, or split the function".into()),
+                );
                 d.severity = severity;
                 diags.push(d);
             }
         }
     }
     Ok((FnReport { name: f.name.clone(), kind, status, obligations: g.vcs.len(), proved }, diags))
+}
+
+/// The goal of an obligation, then its assumptions: where an unrevealed
+/// opaque spec fn may hide what the proof needs.
+fn opaque_context(g: &Gen, vc: &Vc) -> String {
+    let mut s = vc.goal.clone();
+    for &id in &vc.assume {
+        if let Some(f) = g.facts.get(id as usize) {
+            s.push_str(&f.text);
+        }
+    }
+    s
+}
+
+/// A goal that speaks of an opaque spec fn that was not revealed may need
+/// its definition (roadmap V5).
+fn opaque_hint(goal: &str, revealed: &std::collections::HashSet<String>) -> Option<String> {
+    let mut hidden: Vec<&str> = vec![];
+    for part in goal.split("|op_").skip(1) {
+        let name = decl_name(&part[..part.find('|')?]);
+        if !revealed.contains(name) && !hidden.contains(&name) {
+            hidden.push(name);
+        }
+    }
+    let shown: Vec<String> = hidden.iter().map(|n| format!("`{}`", n.rsplit('/').next().unwrap_or(n))).collect();
+    let first = hidden.first()?;
+    let short = first.rsplit('/').next().unwrap_or(first);
+    Some(format!(
+        "the definition of the opaque spec fn {} is hidden here; if the proof needs it, add `reveal {short}` before this point",
+        shown.join(", ")
+    ))
 }
 
 fn hint_for(kind: &str) -> String {

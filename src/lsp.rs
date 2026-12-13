@@ -278,6 +278,7 @@ fn symbols(prog: &Program, files: &[String]) -> Vec<Sym> {
         }
         let kind = match f.kind {
             FnKind::Spec => "spec",
+            FnKind::Lemma => "lemma",
             FnKind::Property => "property",
             FnKind::Extern => "extern",
             FnKind::Function => "function",
@@ -440,7 +441,7 @@ fn declaration(s: &Sym) -> String {
     let mut out = Vec::new();
     for l in src.lines().skip(s.line as usize - 1).take(16) {
         let t = l.trim_end();
-        let is_fn = matches!(s.kind, "function" | "spec" | "property" | "extern");
+        let is_fn = matches!(s.kind, "function" | "spec" | "property" | "lemma" | "extern");
         if is_fn && t.trim() == "{" {
             break;
         }

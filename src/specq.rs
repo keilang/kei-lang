@@ -305,7 +305,7 @@ impl Mutator {
             }
             StmtKind::Return(Some(e)) | StmtKind::Expr(e) => self.expr(e),
             StmtKind::Scope { body, .. } => self.stmts(body),
-            StmtKind::Return(None) | StmtKind::Assert(_) | StmtKind::Cancel(_) => {}
+            StmtKind::Return(None) | StmtKind::Assert(_) | StmtKind::Cancel(_) | StmtKind::Reveal(_) => {}
         }
     }
 
