@@ -243,7 +243,7 @@ graph LR
 **V4 エフェクト行と細分化ケイパビリティ**
 - 内容: シグネチャに `/ {div, fail, async}` 等のエフェクト行。`Io` を `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc` に分割し、`main` だけが受け取る。`decreases *`（N1 で導入）は `div` エフェクトとして整理。
 - 完了条件: std/os・std/net を細分化ケイパビリティへ移行。「ネットに触る関数」がシグネチャだけで列挙できる（`kei cert` にケイパビリティ一覧）。純粋関数から `Net` を使うと K02xx。
-- 実装: `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` を組み込みの型として加え、`Io` はどれの引数にも渡せる根のケイパビリティとした（逆向きと別のケイパビリティ同士は K0209）。エフェクト行の構文は足さず、作用はケイパビリティ引数、失敗は `Result`、`div` は `decreases *` で表す。std/os・std/net・`std/crypto.random` を移行し、`kei cert` に関数ごとの `capabilities`、`kei cert --diff` と `kei review` にケイパビリティの増加を加えた。凍結した Rust 版は新しい型名を `Io` の別名として扱う（[ADR 0029](adr/0029-fine-grained-capabilities.md)、`tests/caps.rs`）。
+- 実装: `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` を組み込みの型として加え、`Io` はいずれの引数にも渡せる根のケイパビリティとした（逆向きや別のケイパビリティへの受け渡しは K0209）。エフェクト行の構文は足さず、作用はケイパビリティ引数、失敗は `Result`、`div` は `decreases *` で表す。std/os・std/net・`std/crypto.random` を移行し、`kei cert` に関数ごとの `capabilities`、`kei cert --diff` と `kei review` にケイパビリティ増加の検出を加えた。凍結した Rust 版は新しい型名を `Io` の別名として扱う（[ADR 0029](adr/0029-fine-grained-capabilities.md)、`tests/caps.rs`）。
 
 **V5 モジュラ検証**
 - 内容: `opaque spec fn` と `reveal`、ゴースト補題 `lemma fn`、量化子のトリガ指定。大きな関数の証明を補題に分けられるようにする。

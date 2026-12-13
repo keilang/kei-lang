@@ -28,7 +28,7 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 | `type T = <型> where <式>` | 篩型（`Int` / `Bool` / `Str` または別の篩型を制約）。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
 | `Byte`・`U16`・`U32`・`I32` | 固定幅整数。`std/core` の篩型（`Byte` は `0 <= self && self < 256` の `Int`）で、import なしで使える。広げる方向は常に可能で、狭める方向は値が範囲に収まることが証明義務になる。`+ - *` の結果は `Int`（[ADR 0017](adr/0017-fixed-width-integers.md)） |
 | `Io` | すべての作用を含む根のケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
-| `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` | 細分化したケイパビリティ（ファイル・ネットワーク・時刻・OS の乱数・引数と環境変数・プロセス・標準入出力）。`Io` の値はどのケイパビリティの引数にも渡せるが、逆向きと別のケイパビリティ同士は不可（K0209）。扱いは `Io` と同じ（[ADR 0029](adr/0029-fine-grained-capabilities.md)） |
+| `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` | 細分化したケイパビリティ（ファイル・ネットワーク・時刻・OS の乱数・引数と環境変数・プロセス・標準入出力）。`Io` の値はどのケイパビリティの引数にも渡せるが、逆向きや別のケイパビリティへの受け渡しは不可（K0209）。扱いは `Io` と同じ（[ADR 0029](adr/0029-fine-grained-capabilities.md)） |
 
 固定幅整数のラップとビット演算は、組み込み関数で書きます。
 
@@ -181,7 +181,7 @@ fn two(s: Str) -> Result<Int, Str>
 
 ### ケイパビリティとエフェクト
 
-外界に触る関数は、必要なケイパビリティを引数で受け取ります。`main` は根の `Io` を受け取り、`Io` はどのケイパビリティの引数にも渡せます。
+外界に触れる関数は、必要なケイパビリティを引数で受け取ります。`main` は根の `Io` を受け取り、`Io` はどのケイパビリティの引数にも渡せます。
 
 ```kei
 import "std/os"
@@ -347,7 +347,7 @@ while cond
 | `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill`、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
-| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。[05-net.md](05-net.md)。ソケットとポーラーは `Net`、`now_ms`・`unix_time` は `Clock`、`workers`・`stopping` は `Proc` が必要 |
+| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。ソケットとポーラーは `Net`、`now_ms`・`unix_time` は `Clock`、`workers`・`stopping` は `Proc` が必要。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
 | `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |
