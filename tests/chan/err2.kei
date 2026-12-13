@@ -1,0 +1,5 @@
+fn main(io: Io) {
+    scope s {
+        let ch = s.channel(1)
+    }
+}

@@ -221,6 +221,18 @@ impl Rd {
                 };
                 ExprKind::Await(t, opt)
             }
+            "channel" => {
+                let sc = self.var_name(get(body, 0)?)?;
+                ExprKind::Channel(sc, bx(self.expr(get(body, 1)?)?))
+            }
+            "send" => {
+                let c = self.var_name(get(body, 0)?)?;
+                ExprKind::Send(c, bx(self.expr(get(body, 1)?)?))
+            }
+            "recv" => {
+                let c = self.var_name(get(body, 0)?)?;
+                ExprKind::Recv(c, atom(get(body, 1)?)?.to_string())
+            }
             o => return Err(format!("unknown expression `{o}`")),
         };
         Ok(Expr { kind, span })
@@ -354,6 +366,14 @@ fn ty_str(a: &str) -> TypeRef {
         "Str" => TypeRef::Str,
         "()" => TypeRef::Unit,
         c if crate::ast::CAPS.contains(&c) => TypeRef::Cap(c.into()),
+        _ if a.ends_with('>') && (a.starts_with("Chan<") || a.starts_with("Send<") || a.starts_with("Recv<")) => {
+            let end = match &a[..4] {
+                "Chan" => crate::ast::ChanEnd::Both,
+                "Send" => crate::ast::ChanEnd::Send,
+                _ => crate::ast::ChanEnd::Recv,
+            };
+            TypeRef::Chan(end, Box::new(ty_str(&a[5..a.len() - 1])))
+        }
         _ => match a.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             Some(inner) => TypeRef::Array(Box::new(ty_str(inner))),
             None => TypeRef::Named(a.into()),

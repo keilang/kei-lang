@@ -1,0 +1,10 @@
+fn g(tx: Send<Int>) -> Bool {
+    return tx.send(1)
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        let ok = g(ch)
+    }
+}

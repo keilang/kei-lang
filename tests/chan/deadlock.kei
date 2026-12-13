@@ -1,0 +1,28 @@
+// The body waits for the producer before receiving: the producer waits for
+// room in the channel, so the program stops with status 105 instead of
+// hanging.
+fn produce(tx: Send<Int>) -> Int
+    ensures result == 10
+{
+    var i = 0
+    while i < 10
+        invariant 0 <= i && i <= 10
+        decreases 10 - i
+    {
+        let ok = tx.send(i)
+        i = i + 1
+    }
+    return i
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        let p = s.spawn(produce, ch)
+        println(io, p.await)
+        match ch.recv() {
+            Some(x) => { println(io, x) }
+            None => {}
+        }
+    }
+}

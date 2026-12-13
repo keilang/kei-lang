@@ -1591,7 +1591,7 @@ fn contract_hash(f: &ast::FnDecl) -> String {
 /// The capabilities a function takes (ADR 0029): `["Io"]` means all of them,
 /// `[]` a function that cannot touch the outside world.
 fn capabilities(f: &ast::FnDecl) -> Vec<String> {
-    let mut caps: Vec<String> = f.params.iter().filter(|p| p.ty.is_cap()).map(|p| ast::type_name(&p.ty)).collect();
+    let mut caps: Vec<String> = f.params.iter().filter(|p| p.ty.is_cap() || p.ty.is_chan()).map(|p| ast::type_name(&p.ty)).collect();
     caps.sort();
     caps.dedup();
     caps

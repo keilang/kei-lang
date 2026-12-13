@@ -34,6 +34,7 @@ pub fn ty(t: &TypeRef) -> String {
         TypeRef::Unit => "()".into(),
         TypeRef::Named(n) => n.clone(),
         TypeRef::Array(e) => format!("[{}]", ty(e)),
+        TypeRef::Chan(end, e) => format!("{}<{}>", crate::ast::chan_head(*end), ty(e)),
     }
 }
 
@@ -108,6 +109,9 @@ pub fn expr(e: &Expr) -> String {
         ExprKind::Spawn(sc, call) => format!("(spawn (var {sc} {a}) {} {a})", expr(call)),
         ExprKind::Await(t, None) => format!("(await (var {t} {a}) {a})"),
         ExprKind::Await(t, Some(opt)) => format!("(await (var {t} {a}) {opt} {a})"),
+        ExprKind::Channel(sc, n) => format!("(channel (var {sc} {a}) {} {a})", expr(n)),
+        ExprKind::Send(c, v) => format!("(send (var {c} {a}) {} {a})", expr(v)),
+        ExprKind::Recv(c, opt) => format!("(recv (var {c} {a}) {opt} {a})"),
     }
 }
 

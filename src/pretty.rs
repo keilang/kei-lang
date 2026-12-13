@@ -18,6 +18,7 @@ pub fn ty(t: &TypeRef) -> String {
         TypeRef::Unit => "()".into(),
         TypeRef::Named(n) => short(n),
         TypeRef::Array(e) => format!("[{}]", ty(e)),
+        TypeRef::Chan(end, e) => format!("{}<{}>", crate::ast::chan_head(*end), ty(e)),
     }
 }
 
@@ -138,6 +139,9 @@ fn at(e: &Expr, p: u8) -> String {
             _ => (format!("{}.spawn({})", short(sc), expr(call)), 9),
         },
         ExprKind::Await(t, _) => (format!("{}.await", short(t)), 9),
+        ExprKind::Channel(sc, n) => (format!("{}.channel({})", short(sc), expr(n)), 9),
+        ExprKind::Send(c, v) => (format!("{}.send({})", short(c), expr(v)), 9),
+        ExprKind::Recv(c, _) => (format!("{}.recv()", short(c)), 9),
         ExprKind::Match(s, arms)
             if arms.len() == 2
                 && matches!(&arms[0].0, Pattern::Variant { name, .. } if name == "true")

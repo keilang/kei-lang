@@ -204,6 +204,56 @@ fn total(xs: [Int]) -> Int
 - `s.cancel()` は、まだ始まっていないタスクを始めないようにします（何度呼んでも同じです）。`Result` を返す関数のタスクが `Err` を返したときも、同じスコープのまだ始まっていないタスクは取り消されます。こうした取り消しがありうるスコープでは、`t.await` は `Option<R>` になり、走らなかったタスクは `None` です。
 - `std/arrays.par_map(xs, f, grain)` は、`map` と同じ結果を、長さ `grain` 以下になるまで半分ずつ並列に計算して返します（[ADR 0031](adr/0031-structured-concurrency.md)）。
 
+#### チャネル
+
+スコープの中で `let ch: Chan<T> = s.channel(n)` と書くと、`T` の値を最大 `n` 個ためられるチャネルができます。タスクは、その端を `Send<T>`（送る）か `Recv<T>`（受け取る）型の引数で受け取ります。
+
+```kei
+fn produce(tx: Send<Small>, from: Int, n: Int) -> Int
+    requires 0 <= from && 0 <= n && from + n <= 1000000
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        let ok = tx.send(from + i)          // 受け手がいなくなると false
+        i = i + 1
+    }
+    return n
+}
+
+fn total(rx: Recv<Small>) -> Int {
+    var sum = 0
+    var go = true
+    while go
+        decreases *
+    {
+        match rx.recv() {                   // 閉じて空になると None
+            Some(x) => { sum = (sum + x) % 1000000007 }
+            None => { go = false }
+        }
+    }
+    return sum
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Small> = s.channel(4)
+        let a = s.spawn(produce, ch, 0, 1000)
+        let b = s.spawn(produce, ch, 1000, 1000)
+        let t = s.spawn(total, ch)
+        println(io, t.await)
+    }
+}
+```
+
+- 送るのはタスクだけです。スコープの本体は `ch.recv()` で受け取れますが、送れません。`Send<T>` を持つタスクがすべて返るとチャネルは閉じ、`recv()` は残りを返した後に `None` を返します。`close` という操作はありません。
+- `send(v)` は、受け手（`Recv<T>` を持つタスクと、チャネルを最後に使う文までの本体）がいなくなると `false` を返し、値を捨てます。
+- 検証器は、送る値が `T` を満たすことを証明します。受け取った値について分かるのは、`T` を満たすことだけです。
+- 端はケイパビリティなので、変数に入れ直す・返す・構造体に入れる・仕様に書くことはできません。端を受け取るタスクは専用のスレッドで走ります。チャネルを作れるのは、ケイパビリティを受け取る関数だけです（受け取りのループに `decreases *` が必要なためです）。
+- タスクが互いを待って先に進めなくなると、プログラムは `kei: deadlock` を表示して終了状態 105 で止まります（[ADR 0034](adr/0034-channels.md)）。
+
 ### Option と Result、`?`
 
 `Option<T>`（`Some(T)` / `None`）と `Result<T, E>`（`Ok(T)` / `Err(E)`）は `std/core` の型で、import なしで使えます。

@@ -873,8 +873,9 @@ fn postfix(toks: [lex.Token], inout p: P) -> Int
             if p.failed {
                 return -1
             }
-            if (f == "spawn" || f == "cancel") && is_sym(toks, p.pos, "(") {
-                // `s.spawn(f, x)` and `s.cancel()` on a scope (roadmap C1)
+            if (f == "spawn" || f == "cancel" || f == "channel" || f == "send" || f == "recv") && is_sym(toks, p.pos, "(") {
+                // `s.spawn(f, x)`, `s.cancel()` and `s.channel(n)` on a scope
+                // (roadmap C1, C2); `c.send(v)` and `c.recv()` on a channel end
                 bump(toks, &p)
                 let args = call_args(toks, &p)
                 if p.failed {
@@ -2567,8 +2568,12 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
     if n.kind == "field" {
         return "(field " + show_expr(p, x, f) + " " + n.text + " " + a + ")"
     }
-    if n.kind == "spawn" {
-        return "(spawn" + show_kids(p, n, 0, f) + " " + a + ")"
+    if n.kind == "spawn" || n.kind == "channel" || n.kind == "send" {
+        return "(" + n.kind + show_kids(p, n, 0, f) + " " + a + ")"
+    }
+    if n.kind == "recv" {
+        // the text names the Option instance of the result
+        return "(recv " + show_expr(p, x, f) + " " + n.text + " " + a + ")"
     }
     if n.kind == "await" {
         // the text names the Option instance when the task can be cancelled

@@ -1,0 +1,26 @@
+// A task that never returns can promise anything: what it ensures is known
+// only after its await, so the code after the spawn is still checked.
+fn spin(rx: Recv<Int>) -> Int
+    ensures false
+{
+    var go = true
+    while go
+        invariant go
+        decreases *
+    {
+        match rx.recv() {
+            Some(x) => {}
+            None => {}
+        }
+    }
+    return 0
+}
+
+fn main(io: Io) {
+    let xs = [1, 2, 3]
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        let t = s.spawn(spin, ch)
+        println(io, xs[5])
+    }
+}

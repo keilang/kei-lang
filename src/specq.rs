@@ -369,7 +369,9 @@ impl Mutator {
                 self.expr(a);
                 self.expr(i)
             }
-            ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => self.expr(x),
+            ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) | ExprKind::Channel(_, x) | ExprKind::Send(_, x) => {
+                self.expr(x)
+            }
             ExprKind::StructLit(_, fs) => {
                 for (_, v) in fs {
                     self.expr(v)
@@ -381,7 +383,13 @@ impl Mutator {
                     self.expr(v)
                 }
             }
-            ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Var(_) | ExprKind::Inout(_) | ExprKind::Quant(..) | ExprKind::Await(..) => {}
+            ExprKind::Float(_)
+            | ExprKind::Str(_)
+            | ExprKind::Var(_)
+            | ExprKind::Inout(_)
+            | ExprKind::Quant(..)
+            | ExprKind::Await(..)
+            | ExprKind::Recv(..) => {}
         }
     }
 }

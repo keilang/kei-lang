@@ -665,8 +665,8 @@ impl<'a> Ck<'a> {
 
     fn expr(&mut self, e: &Expr, mode: Mode) -> Option<TypeRef> {
         match &e.kind {
-            ExprKind::Spawn(..) | ExprKind::Await(..) => {
-                self.err("K0201", e.span, "tasks need the Kei front end");
+            ExprKind::Spawn(..) | ExprKind::Await(..) | ExprKind::Channel(..) | ExprKind::Send(..) | ExprKind::Recv(..) => {
+                self.err("K0201", e.span, "tasks and channels need the Kei front end");
                 None
             }
             ExprKind::Int(_) => Some(TypeRef::Int),

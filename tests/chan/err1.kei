@@ -1,0 +1,6 @@
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        let ok = ch.send(1)
+    }
+}

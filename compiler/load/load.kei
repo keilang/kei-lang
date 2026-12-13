@@ -570,12 +570,16 @@ fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
             decreases len(p.nodes) - k
         {
             let n = p.nodes[k]
-            let nk = name_kind(n.kind, n.text)
+            let nk = node_kind(n)
             if in_prelude(nk, n.text) && index_of(info.decls, n.text) < 0 && index_of(info.variants, n.text) < 0 {
                 return true
             }
             // the wrapping conversions return a prelude type
             if n.kind == "call" && (is_wrap(n.text) || is_u64_fn(n.text)) {
+                return true
+            }
+            // so does receiving on a channel
+            if n.kind == "recv" {
                 return true
             }
             k = k + 1
@@ -591,6 +595,15 @@ fn is_builtin_type(n: Str) -> Bool {
 }
 
 // The resolver kind of a node's name, or "" if its name is not global.
+// `Chan<T>`, `Send<T>` and `Recv<T>` (roadmap C2) are built in only with
+// their type argument: a package may still declare a type named `Recv`.
+fn node_kind(n: parse.Node) -> Str {
+    if n.kind == "ty" && len(n.kids) == 1 && (n.text == "Chan" || n.text == "Send" || n.text == "Recv") {
+        return ""
+    }
+    return name_kind(n.kind, n.text)
+}
+
 fn name_kind(kind: Str, text: Str) -> Str {
     if kind == "fn" {
         return "fn"
@@ -637,7 +650,7 @@ fn qualify(l: L, info: PkgInfo, key: Str, is_main: Bool, inout p: parse.P) -> [S
         decreases len(nodes) - k
     {
         let n = nodes[k]
-        let nk = name_kind(n.kind, n.text)
+        let nk = node_kind(n)
         if nk != "" {
             let q = resolve(l, info, key, is_main, aliases, paths, nk, n.text, &used)
             if q != n.text {

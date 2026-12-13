@@ -1,0 +1,6 @@
+fn f(x: Int) -> Int {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+    }
+    return x
+}

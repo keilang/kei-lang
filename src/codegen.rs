@@ -55,6 +55,11 @@ pub struct Cg<'a> {
     /// When true (executable builds with `main`), emit only functions reachable
     /// from `main` (and refinement predicates in Checked mode).
     prune_dead: bool,
+    /// helpers for channels (roadmap C2), made as channels are emitted and
+    /// placed before the function bodies (at `chan_at`)
+    chan_out: String,
+    chan_at: usize,
+    chan_done: std::collections::HashSet<String>,
 }
 
 const RUNTIME: &str = r#"#if defined(__linux__) && !defined(_GNU_SOURCE)
@@ -1306,6 +1311,7 @@ pub fn cty(prog: &Program, t: &TypeRef) -> String {
         TypeRef::Unit => "void".into(),
         TypeRef::Named(n) => format!("k_{n}"),
         TypeRef::Array(_) => "kei_arr *".into(),
+        TypeRef::Chan(..) => "kei_chan *".into(),
     }
 }
 
@@ -1333,6 +1339,9 @@ fn c_str(s: &str) -> String {
 enum Owned {
     Value(String, TypeRef),
     Task(String, TypeRef),
+    /// a channel (its storage): the body stops receiving before the tasks
+    /// are waited for, and it is freed after them
+    Chan(String),
 }
 
 /// The functions that `let t = s.spawn(...)` runs in these statements.
@@ -1353,6 +1362,17 @@ fn spawned_in<'a>(stmts: &'a [Stmt], out: &mut Vec<&'a str>) {
             _ => {}
         }
     }
+}
+
+/// Do these statements make a channel?
+fn chans_in(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|s| match &s.kind {
+        StmtKind::Let { init: Expr { kind: ExprKind::Channel(..), .. }, .. } => true,
+        StmtKind::If { then_b, else_b, .. } => chans_in(then_b) || chans_in(else_b),
+        StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => chans_in(body),
+        StmtKind::Match { arms, .. } => arms.iter().any(|(_, b)| chans_in(b)),
+        _ => false,
+    })
 }
 
 fn is_place(e: &Expr) -> bool {
@@ -1434,6 +1454,9 @@ impl<'a> Cg<'a> {
             in_pre: false,
             unique_vars: Vec::new(),
             prune_dead: false,
+            chan_out: String::new(),
+            chan_at: 0,
+            chan_done: std::collections::HashSet::new(),
         }
     }
 
@@ -1482,6 +1505,7 @@ impl<'a> Cg<'a> {
             TypeRef::Unit => "void".into(),
             TypeRef::Named(n) => format!("k_{n}"),
             TypeRef::Array(_) => "kei_arr *".into(),
+            TypeRef::Chan(..) => "kei_chan *".into(),
         }
     }
 
@@ -1613,7 +1637,13 @@ impl<'a> Cg<'a> {
 
     fn drop_list(&mut self, indent: usize, owned: &[Owned]) {
         for o in owned {
+            if let Owned::Chan(c) = o {
+                self.line(indent, &format!("kei_chan_body_done(&{c});"));
+            }
+        }
+        for o in owned {
             match o {
+                Owned::Chan(_) => {}
                 Owned::Value(n, t) => {
                     if let Some(r) = self.release(n, t) {
                         self.line(indent, &r);
@@ -1623,6 +1653,11 @@ impl<'a> Cg<'a> {
                     Some(r) => self.line(indent, &format!("if (kei_task_wait(&{n}.t)) {{ {r} }}")),
                     None => self.line(indent, &format!("kei_task_wait(&{n}.t);")),
                 },
+            }
+        }
+        for o in owned {
+            if let Owned::Chan(c) = o {
+                self.line(indent, &format!("kei_chan_free(&{c});"));
             }
         }
     }
@@ -1655,11 +1690,18 @@ impl<'a> Cg<'a> {
         let ExprKind::Call(g, args) = &call.kind else { return };
         let Some(&fd) = self.fns.get(g.as_str()) else { return };
         let mut fields = vec![format!(".t = {{ .run = k_tkrun_{g}, .scope = &k_sc_{scope} }}")];
+        let mut joins = String::new();
         for (i, (a, p)) in args.iter().zip(&fd.params).enumerate() {
             let (v, _) = self.owned(a, false);
+            if let TypeRef::Chan(end, _) = &p.ty {
+                // the task holds an end of the channel until it returns
+                let _ = write!(joins, "kei_chan_add({v}, {}); ", (*end == ChanEnd::Send) as u8);
+            }
             fields.push(format!(".a{i} = {}", self.unshare(v, &p.ty)));
         }
-        let s = format!("k_tk_{g} v_{name} = {{ {} }}; kei_task_spawn(&v_{name}.t);", fields.join(", "));
+        // a task with a channel end may block, so it gets a thread of its own
+        let start = if fd.params.iter().any(|p| p.ty.is_chan()) { "kei_task_spawn_own" } else { "kei_task_spawn" };
+        let s = format!("k_tk_{g} v_{name} = {{ {} }}; {joins}{start}(&v_{name}.t);", fields.join(", "));
         self.emit(ind, &s);
         self.tasks.insert(name.to_string(), (g.clone(), fd.ret.clone()));
         if let Some(f) = self.owned_frames.last_mut() {
@@ -1929,6 +1971,32 @@ impl<'a> Cg<'a> {
             }
             // only as the value of a `let` (compiler/check), emitted by `spawn`
             ExprKind::Spawn(..) => ("0".into(), TypeRef::Int),
+            // only as the value of a `let` with its type, emitted by `stmt`
+            ExprKind::Channel(..) => ("0".into(), TypeRef::Int),
+            ExprKind::Send(c, v) => {
+                let declared = match self.lookup(c) {
+                    TypeRef::Chan(_, e) => *e,
+                    _ => TypeRef::Int,
+                };
+                let elem = self.base(&declared);
+                let (x, _) = self.owned(v, spec);
+                let x = self.unshare(x, &elem);
+                // checked code tests the value against the element type
+                let x = match (self.mode == Mode::Checked).then(|| self.refinement_check(&declared)).flatten() {
+                    Some(f) => format!("{}({x}, {line})", self.chan_check_fn(&f, &elem)),
+                    None => x,
+                };
+                let h = self.chan_send_fn(&elem);
+                (format!("{h}(v_{c}, {x})"), TypeRef::Bool)
+            }
+            ExprKind::Recv(c, o) => {
+                let elem = match self.lookup(c) {
+                    TypeRef::Chan(_, e) => self.base(&e),
+                    _ => TypeRef::Int,
+                };
+                let h = self.chan_recv_fn(&elem, o);
+                (format!("{h}(v_{c})"), TypeRef::Named(o.clone()))
+            }
         }
     }
 
@@ -2192,8 +2260,15 @@ impl<'a> Cg<'a> {
     fn stmts(&mut self, f: &FnDecl, stmts: &[Stmt], indent: usize) {
         self.vars.push(HashMap::new());
         self.owned_frames.push(Vec::new());
-        for s in stmts {
+        // the scope body receives on a channel up to its last use of it
+        // (roadmap C2): after that statement, sends fail once no receiving
+        // task is left
+        let ends: Vec<(usize, &str)> = chans_declared(stmts).into_iter().map(|c| (last_use(stmts, c), c)).collect();
+        for (i, s) in stmts.iter().enumerate() {
             self.stmt(f, s, indent);
+            for (_, c) in ends.iter().filter(|(u, _)| *u == i) {
+                self.line(indent, &format!("kei_chan_body_done(&k_chs_{c});"));
+            }
         }
         let frame = self.owned_frames.pop().unwrap();
         let returns = matches!(stmts.last(), Some(Stmt { kind: StmtKind::Return(_), .. }));
@@ -2208,6 +2283,26 @@ impl<'a> Cg<'a> {
         match &s.kind {
             StmtKind::Let { name, init: Expr { kind: ExprKind::Spawn(scope, call), .. }, .. } => {
                 self.spawn(ind, name, scope, call);
+            }
+            StmtKind::Let { name, ty: Some(t @ TypeRef::Chan(_, elem)), init: Expr { kind: ExprKind::Channel(_, cap), .. }, .. } => {
+                let (n, _) = self.borrow(cap, false);
+                let elem = self.base(elem);
+                let drop = self.chan_drop(&elem);
+                let ec = self.cty(&elem);
+                let st = format!("k_chs_{name}");
+                if self.mode == Mode::Checked {
+                    let k = self.fresh("k_cap");
+                    self.emit(ind, &format!("int64_t {k} = {n};"));
+                    self.check(ind, &format!("{k} >= 1"), "channel capacity is at least 1", line);
+                    self.line(ind, &format!("kei_chan {st}; kei_chan_init(&{st}, {k}, sizeof({ec}), {drop});"));
+                } else {
+                    self.emit(ind, &format!("kei_chan {st}; kei_chan_init(&{st}, {n}, sizeof({ec}), {drop});"));
+                }
+                self.line(ind, &format!("kei_chan *v_{name} = &{st};"));
+                self.vars.last_mut().unwrap().insert(name.clone(), t.clone());
+                if let Some(f) = self.owned_frames.last_mut() {
+                    f.push(Owned::Chan(st));
+                }
             }
             StmtKind::Let { name, ty, init, .. } => {
                 let (v, ity) = self.owned(init, false);
@@ -2643,6 +2738,62 @@ impl<'a> Cg<'a> {
         }
     }
 
+    /// The function that releases a channel's element at a pointer (for the
+    /// values left in it), or `0`.
+    fn chan_drop(&mut self, elem: &TypeRef) -> String {
+        let Some(r) = self.release("(*(T *)p)", elem) else { return "0".into() };
+        let n = format!("kcd_{}", self.tid(elem));
+        if self.chan_done.insert(n.clone()) {
+            let r = r.replace("(T *)", &format!("({} *)", self.cty(elem)));
+            let _ = writeln!(self.chan_out, "static void {n}(void *p) {{ {r} }}");
+        }
+        n
+    }
+
+    /// A value about to be sent, tested with the refinement check `f` of the
+    /// channel's element type (checked code only).
+    fn chan_check_fn(&mut self, f: &str, elem: &TypeRef) -> String {
+        let n = format!("kcv_{f}");
+        if self.chan_done.insert(n.clone()) {
+            let ct = self.cty(elem);
+            let _ = writeln!(
+                self.chan_out,
+                "static {ct} {n}({ct} v, int line) {{ if (!{f}(v)) kei_fail(\"sent value satisfies its type\", line); return v; }}"
+            );
+        }
+        n
+    }
+
+    /// `c.send(v)` for values of `elem`: moves v into the channel, or
+    /// releases it when no one can receive it.
+    fn chan_send_fn(&mut self, elem: &TypeRef) -> String {
+        let n = format!("kcs_{}", self.tid(elem));
+        if self.chan_done.insert(n.clone()) {
+            let rel = self.release("v", elem).unwrap_or_default();
+            let _ = writeln!(
+                self.chan_out,
+                "static bool {n}(kei_chan *c, {} v) {{ if (kei_chan_send(c, &v)) return true; {rel} return false; }}",
+                self.cty(elem)
+            );
+        }
+        n
+    }
+
+    /// `c.recv()`: Some(the oldest value), or None once the channel is
+    /// closed and empty (`o` is the Option instance).
+    fn chan_recv_fn(&mut self, elem: &TypeRef, o: &str) -> String {
+        let n = format!("kcr_{o}");
+        if self.chan_done.insert(n.clone()) {
+            let some = self.enums.get(o).map(|en| en.variants[0].name.clone()).unwrap_or_default();
+            let _ = writeln!(
+                self.chan_out,
+                "static k_{o} {n}(kei_chan *c) {{ {} v; if (kei_chan_recv(c, &v)) return (k_{o}){{ .tag = 0, .{some}__0 = v }}; return (k_{o}){{ .tag = 1 }}; }}",
+                self.cty(elem)
+            );
+        }
+        n
+    }
+
     /// The record of a task running `g` (its arguments and result) and the
     /// function the pool runs it with. When g returns a Result, an Err
     /// cancels the tasks of the scope that have not started.
@@ -2656,6 +2807,9 @@ impl<'a> Cg<'a> {
         let args: Vec<String> = (0..fd.params.len()).map(|i| format!("x->a{i}")).collect();
         let _ = write!(s, "static void k_tkrun_{g}(kei_task *tp) {{ k_tk_{g} *x = (k_tk_{g} *)tp; x->r = k_{g}({}); ", args.join(", "));
         for (i, p) in fd.params.iter().enumerate() {
+            if let TypeRef::Chan(end, _) = &p.ty {
+                let _ = write!(s, "kei_chan_leave(x->a{i}, {}); ", (*end == ChanEnd::Send) as u8);
+            }
             if let Some(r) = self.release(&format!("x->a{i}"), &p.ty) {
                 let _ = write!(s, "{r} ");
             }
@@ -2695,9 +2849,12 @@ impl<'a> Cg<'a> {
             stack: &mut Vec<&'a str>,
         ) {
             match &e.kind {
-                ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => {
-                    walk_expr(x, fns, seen, stack)
-                }
+                ExprKind::Unary(_, x)
+                | ExprKind::Field(x, _)
+                | ExprKind::Is(x, _)
+                | ExprKind::Spawn(_, x)
+                | ExprKind::Channel(_, x)
+                | ExprKind::Send(_, x) => walk_expr(x, fns, seen, stack),
                 ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                     walk_expr(a, fns, seen, stack);
                     walk_expr(b, fns, seen, stack);
@@ -2739,7 +2896,8 @@ impl<'a> Cg<'a> {
                 | ExprKind::Str(_)
                 | ExprKind::Var(_)
                 | ExprKind::Inout(_)
-                | ExprKind::Await(..) => {}
+                | ExprKind::Await(..)
+                | ExprKind::Recv(..) => {}
             }
         }
         fn walk_stmts<'a>(
@@ -2860,7 +3018,13 @@ impl<'a> Cg<'a> {
         }
         spawned.sort();
         spawned.dedup();
-        let threads = !spawned.is_empty();
+        // channels (roadmap C2) need the same runtime
+        let chans = self
+            .prog
+            .fns
+            .iter()
+            .any(|f| self.include_fn(f) && is_reach(f) && (f.params.iter().any(|p| p.ty.is_chan()) || chans_in(&f.body)));
+        let threads = !spawned.is_empty() || chans;
         if threads {
             self.out.push_str("#define KEI_THREADS 1\n");
         }
@@ -2918,6 +3082,9 @@ impl<'a> Cg<'a> {
             };
             let _ = writeln!(self.out, "static bool kt_{}({base} k_self) {{ return {parent}{p}; }}", t.name);
         }
+        // channel helpers go here, after the types, tasks and refinement
+        // predicates they use
+        self.chan_at = self.out.len();
         self.out.push('\n');
         for f in &self.prog.fns {
             if self.include_fn(f) && is_reach(f) {
@@ -3091,7 +3258,11 @@ impl<'a> Cg<'a> {
     }
 
     pub fn finish(self) -> String {
-        self.out
+        let mut out = self.out;
+        if !self.chan_out.is_empty() {
+            out.insert_str(self.chan_at, &self.chan_out);
+        }
+        out
     }
 }
 
@@ -3102,7 +3273,7 @@ pub fn testable(prog: &Program) -> Vec<&FnDecl> {
         .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern))
         // Imported packages are tested in their own module, not by importers.
         .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
-        .filter(|f| f.params.iter().all(|p| !p.ty.is_cap() && !p.inout))
+        .filter(|f| f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout))
         .collect()
 }
 
@@ -3581,6 +3752,60 @@ fn append_chain(e: &Expr, is_self: &dyn Fn(&Expr) -> bool, name: &str, field: Op
     Some(v)
 }
 
+/// The channels that these statements declare.
+fn chans_declared(stmts: &[Stmt]) -> Vec<&str> {
+    stmts
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Let { name, init: Expr { kind: ExprKind::Channel(..), .. }, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn declares(s: &Stmt, name: &str) -> bool {
+    matches!(&s.kind, StmtKind::Let { name: n, .. } if n == name)
+}
+
+/// The index of the last statement that names the variable declared in
+/// these statements (names are never shadowed): its declaration if no
+/// statement uses it.
+fn last_use(stmts: &[Stmt], name: &str) -> usize {
+    let decl = stmts.iter().position(|s| declares(s, name)).unwrap_or(0);
+    stmts.iter().rposition(|s| !declares(s, name) && stmt_names(s, name)).filter(|&u| u > decl).unwrap_or(decl)
+}
+
+fn stmt_names(s: &Stmt, name: &str) -> bool {
+    let e = |x: &Expr| expr_names(x, name);
+    let b = |xs: &[Stmt]| xs.iter().any(|s| stmt_names(s, name));
+    match &s.kind {
+        StmtKind::Let { init, .. } => e(init),
+        StmtKind::Assign { value, .. } | StmtKind::AssignField { value, .. } => e(value),
+        StmtKind::AssignIndex { index, value, .. } => e(index) || e(value),
+        StmtKind::If { cond, then_b, else_b } => e(cond) || b(then_b) || b(else_b),
+        StmtKind::While { cond, body, .. } => e(cond) || b(body),
+        StmtKind::Match { scrut, arms } => e(scrut) || arms.iter().any(|(_, x)| b(x)),
+        StmtKind::Return(Some(x)) | StmtKind::Expr(x) | StmtKind::Assert(x) => e(x),
+        StmtKind::Scope { body, .. } => b(body),
+        StmtKind::Return(None) | StmtKind::Cancel(_) => false,
+    }
+}
+
+fn expr_names(e: &Expr, name: &str) -> bool {
+    let r = |x: &Expr| expr_names(x, name);
+    match &e.kind {
+        ExprKind::Var(v) | ExprKind::Inout(v) | ExprKind::Recv(v, _) | ExprKind::Await(v, _) => v == name,
+        ExprKind::Send(c, x) => c == name || r(x),
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) | ExprKind::Channel(_, x) => r(x),
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => r(a) || r(b),
+        ExprKind::Quant(_, _, a, b, c) => r(a) || r(b) || r(c),
+        ExprKind::ArrayLit(xs) | ExprKind::Call(_, xs) => xs.iter().any(r),
+        ExprKind::StructLit(_, fs) => fs.iter().any(|(_, x)| r(x)),
+        ExprKind::Match(s, arms) => r(s) || arms.iter().any(|(_, x)| r(x)),
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) => false,
+    }
+}
+
 /// Whether `e` reads variable `name` (or, with a field, `name.field` or `name`
 /// as a whole; `name.other` does not count).
 fn reads_target(e: &Expr, name: &str, field: Option<&str>) -> bool {
@@ -3634,7 +3859,12 @@ fn expr_unique_safe(e: &Expr, name: &str) -> bool {
         ExprKind::Call(f, xs) if f == "len" && xs.len() == 1 && matches!(&xs[0].kind, ExprKind::Var(v) if v == name) => true,
         ExprKind::Index(a, b) if matches!(&a.kind, ExprKind::Var(v) if v == name) => ok(b),
         ExprKind::Var(v) | ExprKind::Inout(v) => v != name,
-        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) | ExprKind::Spawn(_, x) => ok(x),
+        ExprKind::Unary(_, x)
+        | ExprKind::Field(x, _)
+        | ExprKind::Is(x, _)
+        | ExprKind::Spawn(_, x)
+        | ExprKind::Channel(_, x)
+        | ExprKind::Send(_, x) => ok(x),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => ok(a) && ok(b),
         ExprKind::Quant(_, v, a, b, c) => v != name && ok(a) && ok(b) && ok(c),
         ExprKind::ArrayLit(xs) | ExprKind::Call(_, xs) => xs.iter().all(ok),

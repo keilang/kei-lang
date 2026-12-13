@@ -1,0 +1,3 @@
+fn f(ch: Chan<Int>) -> Int {
+    return 0
+}
