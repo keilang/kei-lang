@@ -11,6 +11,8 @@
 // Ed25519 leaf) serve a WebPKI-style chain instead: leaf for "localhost",
 // then a P-256 intermediate, under an RSA-2048 root that signs with PKCS#1
 // v1.5. They print the root certificate (DER, hex) in place of the key.
+// Mode "https" serves HTTP/1.1 over the "chain-ed" chain instead of the
+// echo protocol: every request gets "hello https <method> <path>".
 package main
 
 import (
@@ -28,6 +30,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -113,7 +116,7 @@ func main() {
 	}
 	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 	shown := hex.EncodeToString(key.Public().(ed25519.PublicKey))
-	if strings.HasPrefix(mode, "chain-") || mode == "expired" {
+	if strings.HasPrefix(mode, "chain-") || mode == "expired" || mode == "https" {
 		certs, leafKey, rootDER := chain(mode)
 		cert = tls.Certificate{Certificate: certs, PrivateKey: leafKey}
 		shown = hex.EncodeToString(rootDER)
@@ -128,6 +131,12 @@ func main() {
 		panic(err)
 	}
 	fmt.Printf("ready %d %s\n", ln.Addr().(*net.TCPAddr).Port, shown)
+	if mode == "https" {
+		http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, "hello https %s %s", r.Method, r.URL.Path)
+		}))
+		return
+	}
 	for {
 		c, err := ln.Accept()
 		if err != nil {

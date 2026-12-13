@@ -10,6 +10,8 @@
 import "std/encoding"
 import "std/net"
 import "std/os"
+import "std/tls"
+import "std/x509"
 
 // ---- character classes (RFC 9110 section 5.6.2)
 
@@ -2814,16 +2816,20 @@ fn strip_prefix(p: Str, prefix: Str) -> Str {
     return ""
 }
 
-// ---- client (HTTP/1.1 over plain TCP)
+// ---- client (HTTP/1.1 over TCP or TLS)
 //
 // `fetch` sends one request on a new connection and reads the whole
 // response, waiting at most `timeout_ms` in total. It blocks the calling
 // process, so inside a server's event loop it stalls that worker; use it in
 // tools, tests and start-up code until structured concurrency lands (C3).
 // Responses are parsed with the same proved code as requests and the same
-// limits apply. `https://` is not supported yet (S5).
+// limits apply. `https://` uses `std/tls`: the server's certificate chain
+// is validated against `ClientOptions.roots`, or the system's root store
+// (`tls.system_roots`) when empty.
 
 pub struct Url {
+    // whether the scheme is https
+    secure: Bool,
     host: Str,
     port: Int,
     // origin-form: path and query, starting with "/"
@@ -2835,27 +2841,29 @@ fn is_host_byte(c: Int) -> Bool {
         || c == '[' || c == ']' || c == '_'
 }
 
-// Splits `http://host[:port][/path][?query]`. The host is a name or an IP
-// address (IPv6 in brackets); user info, fragments and other schemes are
+// Splits `http[s]://host[:port][/path][?query]`. The host is a name or an
+// IP address (IPv6 in brackets); user info, fragments and other schemes are
 // rejected.
 pub fn parse_url(s: Str) -> Result<Url, Str> {
     if !small(s) {
         return Err("URL too long")
     }
+    var start = 7
+    var secure = false
     if len(s) >= 8 && eq_ci(substr(s, 0, 8), "https://") {
-        return Err("https is not supported yet")
+        start = 8
+        secure = true
+    } else if len(s) < 7 || !eq_ci(substr(s, 0, 7), "http://") {
+        return Err("only http:// and https:// URLs are supported")
     }
-    if len(s) < 7 || !eq_ci(substr(s, 0, 7), "http://") {
-        return Err("only http:// URLs are supported")
-    }
-    var i = 7
+    var i = start
     while i < len(s) && s[i] != '/' && s[i] != '?'
-        invariant 7 <= i && i <= len(s)
+        invariant start <= i && i <= len(s)
         decreases len(s) - i
     {
         i = i + 1
     }
-    let auth = substr(s, 7, i)
+    let auth = substr(s, start, i)
     var target = "/"
     if i < len(s) {
         target = substr(s, i, len(s))
@@ -2866,7 +2874,7 @@ pub fn parse_url(s: Str) -> Result<Url, Str> {
     if !is_target(target) || has_byte(target, '#') {
         return Err("invalid path")
     }
-    return url_of(auth, target)
+    return url_of(auth, target, secure)
 }
 
 fn is_target(s: Str) -> Bool
@@ -2900,7 +2908,7 @@ fn has_byte(s: Str, b: Int) -> Bool {
 }
 
 // host[:port] (IPv6 literals in brackets).
-fn url_of(auth: Str, target: Str) -> Result<Url, Str> {
+fn url_of(auth: Str, target: Str, secure: Bool) -> Result<Url, Str> {
     if len(auth) == 0 || len(auth) > 255 {
         return Err("invalid host")
     }
@@ -2925,7 +2933,7 @@ fn url_of(auth: Str, target: Str) -> Result<Url, Str> {
         k = k + 1
     }
     var host = auth
-    var port = 80
+    var port = if secure { 443 } else { 80 }
     if colon >= 0 {
         host = substr(auth, 0, colon)
         let p = decimal(substr(auth, colon + 1, len(auth)))
@@ -2940,7 +2948,7 @@ fn url_of(auth: Str, target: Str) -> Result<Url, Str> {
     if len(host) == 0 {
         return Err("invalid host")
     }
-    return Ok(Url { host: host, port: port, target: target })
+    return Ok(Url { secure: secure, host: host, port: port, target: target })
 }
 
 pub struct ClientResponse {
@@ -2952,12 +2960,15 @@ pub struct ClientResponse {
 pub struct ClientOptions {
     timeout_ms: Int,
     limits: Limits,
+    // trusted roots for https://; empty means the system's
+    roots: [x509.Cert],
 }
 
 // 30 seconds in total; responses up to 64 KiB of head, 100 header fields
-// and 16 MiB of body.
+// and 16 MiB of body; the system's roots for https://.
 pub fn client_defaults() -> ClientOptions {
-    return ClientOptions { timeout_ms: 30000, limits: Limits { max_head: 65536, max_headers: 100, max_body: 16777216 } }
+    var none: [x509.Cert] = []
+    return ClientOptions { timeout_ms: 30000, limits: Limits { max_head: 65536, max_headers: 100, max_body: 16777216 }, roots: none }
 }
 
 // GET with the default options.
@@ -2972,7 +2983,7 @@ fn request_bytes(method: Str, u: Url, headers: [Header], body: Str) -> Str {
     if has_byte(host, ':') {
         host = "[" + host + "]"
     }
-    if u.port != 80 {
+    if u.port != (if u.secure { 443 } else { 80 }) {
         host = host + ":" + to_str(u.port)
     }
     var o = method + " " + u.target + " HTTP/1.1\r\nhost: " + host + "\r\n"
@@ -3031,6 +3042,9 @@ fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Re
     if u.port < 0 || u.port > 65535 {
         return Err("invalid port")
     }
+    if u.secure {
+        return exchange_tls(io, u, req, head_only, opt)
+    }
     let deadline = net.now_ms(io) + opt.timeout_ms
     let d = net.dial(io, u.host, u.port, opt.timeout_ms)
     match d {
@@ -3048,6 +3062,68 @@ fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Re
             return Err(why)
         },
     }
+}
+
+// The same over TLS: the server's chain is validated against `opt.roots`,
+// or the system's roots when there are none.
+fn exchange_tls(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
+    requires 1 <= opt.timeout_ms && opt.timeout_ms <= 86400000 && limits_ok(opt.limits) && 0 <= u.port && u.port <= 65535
+{
+    var roots = opt.roots
+    if len(roots) == 0 {
+        roots = tls.system_roots(io)?
+    }
+    let deadline = net.now_ms(io) + opt.timeout_ms
+    let budget = if opt.timeout_ms > 3600000 { 3600000 } else { opt.timeout_ms }
+    var c = tls.dial(io, u.host, u.port, roots, budget)?
+    let e = tls.write(io, &c, req, budget)
+    if e != "" {
+        tls.shutdown(io, &c)
+        return Err(e)
+    }
+    let r = receive_tls(io, &c, head_only, opt.limits, deadline)
+    tls.shutdown(io, &c)
+    return r
+}
+
+fn receive_tls(io: Io, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
+    requires limits_ok(lim) && tls.client_ok(c.client)
+    ensures tls.client_ok(c.client)
+{
+    var buf = ""
+    var closed = false
+    var st = response_state(buf, closed, head_only, lim)
+    while st == 0
+        invariant tls.client_ok(c.client)
+        decreases *
+    {
+        var t = left(io, deadline)
+        if t == 0 {
+            return Err("timed out while receiving")
+        }
+        if t > 3600000 {
+            t = 3600000
+        }
+        let got = tls.read(io, &c, t)
+        match got {
+            Ok(data) => {
+                if len(data) == 0 {
+                    closed = true
+                } else {
+                    buf = buf + data
+                }
+            }
+            Err(why) => {
+                if why == "connection closed by the server" {
+                    closed = true
+                } else {
+                    return Err(why)
+                }
+            }
+        }
+        st = response_state(buf, closed, head_only, lim)
+    }
+    return parse_response(buf, closed, head_only, lim)
 }
 
 // Milliseconds left before the deadline (0 when it has passed).

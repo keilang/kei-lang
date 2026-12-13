@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `std/http`: クライアントの `https://` 対応。`https://` の URL では `fetch`・`get` が `std/tls` で接続し、サーバーの証明書チェーンを `ClientOptions.roots`（空なら OS のルートストア）で検証する。`Url` に `secure`、`ClientOptions` に `roots` を追加し、Go の HTTPS サーバーとの相互接続テストで確認
 - `std/tls`: 証明書チェーンの検証。`dial(io, host, port, roots, timeout_ms)` は Certificate メッセージのチェーンを `std/x509` でルートまで検証し、CertificateVerify は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れる（ADR 0019）。OS のルートストアを読む `system_roots`（`SSL_CERT_FILE`、Debian・Fedora・macOS・openSUSE の既定の場所）と `roots_of`、状態機械の `client_roots` を追加。Go の `crypto/tls` サーバーとの相互接続テストに、RSA・Ed25519 のチェーンでの接続と、ホスト名不一致・別のルート・期限切れ・P-256 や RSA-2048 によるハンドシェイク署名の拒否を追加
 - `std/x509`: X.509 証明書の厳格な解析（最短形式の DER、バージョン 3 のみ、内外の署名アルゴリズムの一致、重複拡張と理解しない critical 拡張の拒否）、PEM の読み込み、発行者の鍵による署名の確認、SAN の DNS 名による名前照合（CN は使わず、ワイルドカードは左端の 1 ラベルのみ）、チェーン検証（有効期間・CA フラグ・鍵用途・EKU・パス長、最大 10 段）。I/O を持たず全関数を証明済み。Python の `cryptography` で作った証明書（Ed25519・P-256・RSA PKCS#1 v1.5・RSA-PSS）と、改ざん・不正な DER・規則違反のチェーンで確認し、システムのルートストアの全証明書を解析できることも確認（ADR 0023）
 - `kei verify --spec-check [--json]`（ロードマップ V3）: 契約そのものの品質を調べる。満たす入力のない `requires`（`K0304`、エラー）、`requires` と型だけから導ける `ensures`（`K0305`、警告）、本体に小さな変異（比較演算子の入れ替え、整数リテラルの変更、代入の削除など、1 関数あたり最大 12 個）を入れても証明が通る箇所（`K0306`、警告）を報告し、関数ごとの `spec_strength`（変異を検出できた割合）を出力する。`kei cert --spec-check` は関数ごとに `spec_strength` を加え、MCP の `kei_verify` は `spec_check` を受け付ける（ADR 0022）

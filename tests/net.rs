@@ -346,7 +346,6 @@ fn http_client_end_to_end() {
     let (c, o) = client(&bin, &["GET", "http://127.0.0.1:18202/big"]);
     assert!(c == 0 && o.len() == 1_000_000 + "200\ntext/plain; charset=utf-8\n".len(), "{}", o.len());
     assert_eq!(srv.stop(), 0);
-    assert!(client(&bin, &["GET", "https://example.com/"]).1.contains("https is not supported"));
     assert!(client(&bin, &["GET", "ftp://x/"]).1.contains("only http://"));
     assert!(client(&bin, &["GET", "http://a b/"]).1.contains("invalid host"));
     assert!(client(&bin, &["GET", "http://x:99999/"]).1.contains("invalid port"));
@@ -458,6 +457,23 @@ fn tls_client_against_go() {
     // handshake signatures with P-256 or RSA under 3072 bits are not accepted (ADR 0019)
     refused("chain-p256", "localhost", false, "alert 40");
     refused("chain-rsa2048", "localhost", false, "not accepted for handshakes");
+
+    // https:// through std/http's client
+    let https = build_pkg("tests/tls/https", "kei-https");
+    let mut srv = Command::new(&go_bin).args(["0", "https"]).stdout(std::process::Stdio::piped()).spawn().expect("start go server");
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(srv.stdout.take().unwrap()), &mut line).unwrap();
+    let f: Vec<&str> = line.split_whitespace().collect();
+    let get = |url: String| {
+        let o = Command::new(&https).args([url.as_str(), f[2]]).output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr))
+    };
+    let r1 = get(format!("https://localhost:{}/a/b?x=1", f[1]));
+    let r2 = get(format!("https://127.0.0.1:{}/", f[1]));
+    let _ = srv.kill();
+    let _ = srv.wait();
+    assert_eq!(r1, (0, "200 hello https GET /a/b\n".to_string()));
+    assert!(r2.0 == 1 && r2.1.contains("not valid for 127.0.0.1"), "{r2:?}");
 }
 
 /// The DER (hex) of the Ed25519 root in tests/x509/data/chain-ed25519.pem.
