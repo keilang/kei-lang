@@ -99,7 +99,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | V5 | モジュラ検証（opaque/reveal・lemma・トリガ） | V | V1 | v0.4 | ✅ |
 | X3 | `kei spec`（LLM 用言語仕様）と skills | X | L2 | v0.4 | ✅ |
 | C4 | 決定的シミュレーションテスト | C | C2 | v0.5 | ⬜ |
-| V7 | `protocol` と有界モデル検査 | V | L4, C2 | v0.5 | ⬜ |
+| V7 | `protocol` と有界モデル検査 | V | L4, C2 | v0.5 | ✅ |
 | V8 | `actor implements` と状態付き PBT | V | V7 | v0.5 | ⬜ |
 | X4 | Kei 版 vericoding ベンチ | X | X1, X2 | v0.5 | ⬜ |
 | X5 | 仕様凍結ワークフロー | X | X4, V3 | v0.5 | ⬜ |
@@ -264,6 +264,7 @@ graph LR
 **V7 `protocol` と有界モデル検査**
 - 内容: [02-concept.md §2.6](02-concept.md) の `protocol`。`kei check-protocol` で明示状態探索（有界）。不変条件違反は反例トレース（action の列）で返す。
 - 完了条件: 2 相コミットと、わざとバグを入れた版を例題として置き、前者は深さ 10 まで違反なし、後者は最短の反例トレースを出す。すべての action が到達可能であること（空虚な成功でないこと）を報告し、不変条件を 1 つずつ壊した変異仕様がすべて検出される。
+- 実装: `protocol P { var x: T = 初期値 ... action a(i in lo..hi, b: Bool) requires ガード { ... } invariant 名前: 式 }`。フロントエンドが状態の構造体 `P`・`P@init`・action ごとの関数 `P@a`（状態変数を `inout` 引数に取り、ガードと全不変条件を `requires` に持つ）・不変条件ごとの `spec fn` に展開するため、action は `kei verify` で証明される。探索器は checked モードの C で、幅優先・状態のバイト列符号化・最短の反例列（K0232）。一度も実行されない action は K0233、ガードを外しても不変条件が破れない action は警告 K0234。`kei check-protocol`・`kei test`・`kei cert`・MCP `kei_check_protocol`。examples/twophase.kei（TLA+ の TwoPhase、288 状態、深さ 11 で全状態）と、不変条件ごとのバグ版（`tests/protocol`）。ガードの変異は 7 つ中 6 つを検出し、残る 1 つ（`rm_prepare`）は履歴の性質で、V8 の精緻化で扱う（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)、`tests/protocol.rs`）。
 
 **V8 `actor implements` と状態付き PBT**
 - 内容: actor のハンドラがプロトコルの action の精緻化であることを契約として証明し、さらに action 列をランダム生成して実装に流す状態付き PBT。

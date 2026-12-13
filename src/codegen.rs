@@ -3454,12 +3454,14 @@ pub fn testable(prog: &Program) -> Vec<&FnDecl> {
         .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern | FnKind::Lemma))
         // Imported packages are tested in their own module, not by importers.
         .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
+        // a protocol's initial state is checked by the protocol explorer
+        .filter(|f| !prog.protocols.iter().any(|p| p.init == f.name))
         .filter(|f| f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout))
         .collect()
 }
 
 /// Generators, printers and shrinkers for every value type.
-fn harness_types(prog: &Program) -> String {
+pub fn harness_types(prog: &Program) -> String {
     let mut types: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str, TypeRef::F64];
     types.extend(prog.types.iter().map(|t| TypeRef::Named(t.name.clone())));
     for n in ordered_types(prog) {
@@ -3719,11 +3721,10 @@ fn scalar_alias(prog: &Program, n: &str) -> bool {
         && matches!(prog.base(&TypeRef::Named(n.to_string())), TypeRef::Int | TypeRef::Bool | TypeRef::Str)
 }
 
-/// Generate a test-harness `main` that runs property-based tests.
-pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iterations: u64, seed: u64) -> String {
-    let mut o = String::new();
-    o.push_str(
-        r#"
+/// The random generator, timeouts and helpers that the test harness (and
+/// the protocol explorer, which prints values with the harness printers)
+/// start with.
+pub const HARNESS_PRELUDE: &str = r#"
 static uint64_t kr_state;
 static uint64_t kr_next(void) { uint64_t x = kr_state; x ^= x << 13; x ^= x >> 7; x ^= x << 17; kr_state = x; return x; }
 static const int64_t kr_edges[] = { 0, 1, -1, 2, -2, INT64_MAX, INT64_MIN, INT64_MAX - 1, INT64_MIN + 1, 255, 256, 65535, 65536, 2147483647, -2147483648LL };
@@ -3769,8 +3770,11 @@ static void kr_arm(void) { }
 static void kr_disarm(void) { }
 #endif
 static int kr_skipped(int argc, char **argv, const char *fn) { for (int i = 1; i < argc; i++) if (strcmp(argv[i], fn) == 0) return 1; return 0; }
-"#,
-    );
+"#;
+
+/// Generate a test-harness `main` that runs property-based tests.
+pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iterations: u64, seed: u64) -> String {
+    let mut o = String::from(HARNESS_PRELUDE);
     o.push_str(&harness_types(prog));
     let fns = testable(prog);
     for f in &fns {

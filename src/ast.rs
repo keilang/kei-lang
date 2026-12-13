@@ -291,6 +291,54 @@ pub struct Program {
     pub structs: Vec<StructDecl>,
     pub enums: Vec<EnumDecl>,
     pub fns: Vec<FnDecl>,
+    pub protocols: Vec<Protocol>,
+}
+
+/// A `protocol` (roadmap V7, ADR 0039). The Kei front end turns it into
+/// ordinary declarations and lists them here for the explorer
+/// (`kei check-protocol`): the struct of the state variables, the function
+/// that returns the initial state, the actions and the invariants.
+#[derive(Debug, Clone)]
+pub struct Protocol {
+    pub name: String,
+    pub state: String,
+    pub init: String,
+    pub actions: Vec<ProtoAction>,
+    pub invariants: Vec<ProtoInvariant>,
+    pub span: Span,
+}
+
+/// An action: the function `P@a`, whose parameters are the state variables
+/// (inout) and then `params`. Its requires are, in order: one per range
+/// parameter that keeps it in its range, one call per invariant of the
+/// protocol (the action is proved assuming them), and its guards.
+#[derive(Debug, Clone)]
+pub struct ProtoAction {
+    pub label: String,
+    pub func: String,
+    pub params: Vec<ProtoParam>,
+}
+
+/// An action parameter: a `Bool` or an enum without fields (every value is
+/// tried), or an `Int` in `lo..hi`, whose bounds are spec fns over the
+/// state and the earlier parameters.
+#[derive(Debug, Clone)]
+pub struct ProtoParam {
+    pub name: String,
+    pub range: Option<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProtoInvariant {
+    pub label: String,
+    pub func: String,
+}
+
+impl ProtoAction {
+    /// The number of requires before the action's guards (see above).
+    pub fn generated_requires(&self, invariants: usize) -> usize {
+        self.params.iter().filter(|p| p.range.is_some()).count() + invariants
+    }
 }
 
 impl Program {

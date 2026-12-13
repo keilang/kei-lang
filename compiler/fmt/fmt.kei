@@ -311,7 +311,7 @@ spec fn frames_ok(f: Frames, n: Int) -> Bool {
 
 // The level of the first line of a statement or clause, starting with t,
 // in the innermost frame; updates the frame's head and clause.
-fn line_level(t: RTok, c: Int, prev: RTok, pc: Int, has_prev: Bool, inout f: Frames, n: Int) -> Int
+fn line_level(t: RTok, c: Int, prev: RTok, pc: Int, has_prev: Bool, item: Bool, inout f: Frames, n: Int) -> Int
     requires frames_ok(f, n)
     ensures frames_ok(f, n) && f.sp == old(f).sp
     ensures -1 <= result && result <= 1000
@@ -325,7 +325,7 @@ fn line_level(t: RTok, c: Int, prev: RTok, pc: Int, has_prev: Bool, inout f: Fra
         return lv(base + 1)
     }
     let ctx = base + 1
-    if is_clause(t) {
+    if is_clause(t) && !item {
         f.head[sp] = ctx + 1
         f.clause[sp] = true
         return lv(ctx + 1)
@@ -361,10 +361,12 @@ fn levels(ts: [RTok], cs: [Int]) -> [Int]
         let t = ts[k]
         let start = k == 0 || t.nl > 0
         if start && t.kind != 5 {
+            // `invariant name: e` in a protocol is a declaration, not a clause
+            let item = t.kind == 0 && t.text == "invariant" && k + 2 < len(ts) && ts[k + 1].kind == 0 && sym(ts[k + 2], ":")
             if p >= 0 {
-                cur = line_level(t, cs[k], ts[p], cs[p], true, &f, n)
+                cur = line_level(t, cs[k], ts[p], cs[p], true, item, &f, n)
             } else {
-                cur = line_level(t, cs[k], t, 0, false, &f, n)
+                cur = line_level(t, cs[k], t, 0, false, item, &f, n)
             }
             out[k] = cur
         }

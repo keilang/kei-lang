@@ -4,7 +4,7 @@ Kei is a programming language whose compiler proves programs correct. You write 
 
 ## How to work
 
-1. Write the signature and the contract first, then the body. Add `example`s for the concrete cases a reader should check against the requirements.
+1. Write the signature and the contract first, then the body. Add `example`s for the concrete cases a reader should check against the requirements, and describe a state machine as a `protocol` whose invariants `kei check-protocol` checks.
 2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count.
 3. `kei verify PATH --strict --json`: proofs. A failed obligation (`K0301`) carries a counterexample, and `kei verify` runs it. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), or `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function).
 4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak.
@@ -19,7 +19,7 @@ Rules: never weaken a contract to make a proof pass (say the contract is wrong a
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line; there are no block comments.
 - Names are ASCII letters, digits and `_`, starting with a letter or `_`. Shadowing is not allowed: a name is declared once in a function, and a local cannot reuse a parameter's name.
-- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`); there are no hex, octal or binary literals. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `2.0`, `0.5`, `1.0e-9`, `6.02e23`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
@@ -603,6 +603,51 @@ fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
 }
 ```
 
+## Protocols
+
+A `protocol` describes a state machine: its state is the variables declared with `var` (each with a type and an initial value), its transitions are `action`s, and its `invariant`s must hold in every reachable state. `kei check-protocol PATH` (also run by `kei test` and `kei cert`) explores the states breadth first from the initial one, by default up to traces of 10 actions (`--depth N`). It reports:
+
+- `K0232`: an invariant is false in a reachable state, an action's contract fails there (an index out of range, an overflow, a broken `requires` of a function it calls), or the initial state cannot be built; with the shortest trace of actions, each line showing the state variables the action changed;
+- `K0233`: an action is never taken within the depth, so nothing about it was checked;
+- `K0234` (warning): a mutant of the protocol in which one action ignores its guards still satisfies every invariant, so no invariant depends on those guards.
+
+An action's parameters are `x in lo..hi` (an `Int` range whose bounds may use the state and earlier parameters) or have a type whose values can be tried one by one: `Bool`, or an enum without fields (`K0231` otherwise). Its `requires` are its guards: the action is taken only in states where they hold. In the body, the state variables are assigned like local variables. Each invariant has a name: `invariant name: expression`. An invariant is a specification, so `forall`, `==>` and structural `==` are allowed. A protocol needs at least one action (`K0231`).
+
+The protocol becomes ordinary declarations, which `kei verify` proves like any other code: the struct `P` of the state variables, the function `P@init` that returns the initial state, a function `P@a` per action whose `inout` parameters are the state variables, and a `spec fn P@i` per invariant. An action is proved assuming its guards and every invariant, so state the sizes of arrays in an invariant (`len(clients) == 2`) and the action can index them. The exploration is bounded: when it reaches every state before the depth runs out, `kei check-protocol` says so (`complete` in `--json`); otherwise the invariants are known to hold only for traces up to that depth.
+
+```kei
+enum Client { Idle, Waiting, Holding }
+
+protocol Lock {
+    var clients: [Client] = [Idle, Idle]
+    var held: Bool = false
+
+    action request(c in 0..2)
+        requires clients[c] is Idle
+    {
+        clients[c] = Waiting
+    }
+
+    action acquire(c in 0..2)
+        requires clients[c] is Waiting && !held
+    {
+        clients[c] = Holding
+        held = true
+    }
+
+    action release(c in 0..2)
+        requires clients[c] is Holding
+    {
+        clients[c] = Idle
+        held = false
+    }
+
+    invariant two: len(clients) == 2
+    invariant exclusive: !(clients[0] is Holding && clients[1] is Holding)
+    invariant held_by_one: held == (clients[0] is Holding || clients[1] is Holding)
+}
+```
+
 ## Obligations the prover always checks
 
 Integer overflow of `+ - *` and unary `-`; division and remainder by zero and `MIN / -1`; finite `F64` results; array, string and `substr` bounds; `array` lengths; `from_byte` range; refinement types on every store (parameters, results, `let`, assignments, fields, array elements, sent values); fixed-width shift amounts and narrowing conversions; callee `requires`; `ensures`; loop invariants on entry and preservation; `decreases` of loops and recursion; `assert`; `match` exhaustiveness (at check time).
@@ -653,7 +698,8 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei check [path]` | syntax and types; diagnostics show the source line and may carry a `fix` |
 | `kei fix [path] [--dry-run]` | apply fixes one at a time, keeping only those that reduce errors |
 | `kei verify [path]` | prove; `--spec-check` checks the contracts, `--stability N` proves N times with different solver seeds, `--save-regressions` keeps reproduced counterexamples (run first by `kei test`), `--no-replay` skips running counterexamples |
-| `kei test [path] [-n N] [--seed S]` | property-based tests: boundary values, solver-found inputs and random inputs, shrunk on failure |
+| `kei test [path] [-n N] [--seed S]` | property-based tests: boundary values, solver-found inputs and random inputs, shrunk on failure; also explores each protocol |
+| `kei check-protocol [path] [--depth N] [--max-states N]` | explore each `protocol`: violated invariants and failing actions with the shortest trace, actions never taken, guards no invariant needs |
 | `kei build [path] [-o OUT] [--target T] [--cpu C]` | static binary; refused unless every function is proved (`--allow-tested` and `--no-verify` are escape hatches) |
 | `kei run [path]` | build and run |
 | `kei cert [path]` | JSON certificate: each function's level (`proved+tested`, `proved`, `tested`, `failed`, `unverified`), contract, capabilities, escapes and trusted externs |
@@ -662,7 +708,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei fmt [path] [--check]` | format in place (whitespace only) |
 | `kei explain CODE` | explain a diagnostic code |
 | `kei spec [--skill]` | this document and the proof patterns; `--skill` prints an agent skill file |
-| `kei mcp` | MCP server for agents (`kei_check`, `kei_verify`, `kei_test`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain`, all strict) |
+| `kei mcp` | MCP server for agents (`kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain`, all strict) |
 | `kei lsp` | language server (diagnostics on open and save, hover, go to definition, quick fixes) |
 | `kei new`, `kei mod init/tidy/download/verify/graph`, `kei get` | modules |
 
@@ -707,6 +753,10 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0228` | recursion through a function value |
 | `K0229` | misused scope, task or channel end |
 | `K0230` | an `example` without a call or an `assert` |
+| `K0231` | a protocol without an action, or an action parameter whose values cannot be tried one by one |
+| `K0232` | a protocol reaches a state that breaks an invariant or makes an action fail (with the shortest trace) |
+| `K0233` | a protocol action that is never taken within the explored depth |
+| `K0234` | a guard that no protocol invariant needs (warning) |
 | `K0301` | counterexample found |
 | `K0302` | solver timeout or unknown |
 | `K0303` | solver not found or failed |

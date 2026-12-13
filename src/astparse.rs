@@ -550,6 +550,41 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
                     opaque: atom(get(r, 1)?)? == "opaque",
                 });
             }
+            "protocol" => {
+                // (protocol NAME STATE INIT (action LABEL FN (x) (y LO HI) ...) ... (invariant LABEL FN) ... @pos)
+                let span = rd.span(r.last().ok_or("empty protocol")?)?;
+                let mut proto = Protocol {
+                    name: atom(get(r, 0)?)?.into(),
+                    state: atom(get(r, 1)?)?.into(),
+                    init: atom(get(r, 2)?)?.into(),
+                    actions: vec![],
+                    invariants: vec![],
+                    span,
+                };
+                for x in &r[3..r.len() - 1] {
+                    let (h, l) = form(x)?;
+                    match h {
+                        "action" => {
+                            let mut params = vec![];
+                            for q in &l[2..] {
+                                let ql = items(q)?;
+                                let range = match ql.len() {
+                                    1 => None,
+                                    3 => Some((atom(get(ql, 1)?)?.to_string(), atom(get(ql, 2)?)?.to_string())),
+                                    _ => return Err("bad protocol action parameter".into()),
+                                };
+                                params.push(ProtoParam { name: atom(get(ql, 0)?)?.into(), range });
+                            }
+                            proto.actions.push(ProtoAction { label: atom(get(l, 0)?)?.into(), func: atom(get(l, 1)?)?.into(), params });
+                        }
+                        "invariant" => {
+                            proto.invariants.push(ProtoInvariant { label: atom(get(l, 0)?)?.into(), func: atom(get(l, 1)?)?.into() })
+                        }
+                        o => return Err(format!("unknown protocol item `{o}`")),
+                    }
+                }
+                p.protocols.push(proto);
+            }
             o => return Err(format!("unknown declaration `{o}`")),
         }
     }
