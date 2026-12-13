@@ -1,0 +1,6 @@
+// Verification errors: conversions and shifts on U64 must be proved.
+fn f(a: U64, n: Int) -> Int {
+    let x = u64_from(n)
+    let y = rotl(a, 64)
+    return u64_to_int(a)
+}

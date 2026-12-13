@@ -27,6 +27,7 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 | `enum E { A(T, ...), B }` | 列挙型（代数的データ型） |
 | `type T = <型> where <式>` | 篩型（`Int` / `Bool` / `Str` または別の篩型を制約）。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
 | `Byte`・`U16`・`U32`・`I32` | 固定幅整数。`std/core` の篩型（`Byte` は `0 <= self && self < 256` の `Int`）で、import なしで使える。広げる方向は常に可能で、狭める方向は値が範囲に収まることが証明義務になる。`+ - *` の結果は `Int`（[ADR 0017](adr/0017-fixed-width-integers.md)） |
+| `U64` | 64 ビットの符号なし整数。ビット列として持ち（2^63 以上は負の `Int`）、`Int` と並ぶ別の基底型として扱う。`Int` との変換・大小の比較・表示は下の関数で書く。`==`・`!=` 以外の演算子は使えない。`U64` の篩型も書ける（[ADR 0030](adr/0030-u64-as-bit-pattern.md)） |
 | `Io` | すべての作用を含む根のケイパビリティ。`main` の引数としてのみ得られ、作成・変数への格納は不可 |
 | `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` | 細分化したケイパビリティ（ファイル・ネットワーク・時刻・OS の乱数・引数と環境変数・プロセス・標準入出力）。`Io` の値はどのケイパビリティの引数にも渡せるが、逆向きや別のケイパビリティへの受け渡しは不可（K0209）。扱いは `Io` と同じ（[ADR 0029](adr/0029-fine-grained-capabilities.md)） |
 
@@ -36,12 +37,19 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 |---|---|
 | `wrap_byte(x)`・`wrap_u16(x)`・`wrap_u32(x)`・`wrap_i32(x)` | 任意の整数を、その型の範囲に剰余で畳む |
 | `wrapping_add(a, b)`・`wrapping_sub(a, b)`・`wrapping_mul(a, b)` | 同じ固定幅型の値どうしを演算し、その型にラップする（`I32` も可） |
-| `bit_and(a, b)`・`bit_or(a, b)`・`bit_xor(a, b)`、`bit_not(a)` | ビットごとの演算（符号なしの `Byte`・`U16`・`U32` のみ、2 つの値は同じ型） |
-| `shl(x, n)`・`shr(x, n)`・`rotl(x, n)`・`rotr(x, n)` | シフトと回転（符号なしの `Byte`・`U16`・`U32` のみ。`shl` は幅を超えたビットを捨てる）。`0 <= n < 幅` が証明義務 |
+| `bit_and(a, b)`・`bit_or(a, b)`・`bit_xor(a, b)`、`bit_not(a)` | ビットごとの演算（符号なしの `Byte`・`U16`・`U32`・`U64` のみ、2 つの値は同じ型） |
+| `shl(x, n)`・`shr(x, n)`・`rotl(x, n)`・`rotr(x, n)` | シフトと回転（符号なしの `Byte`・`U16`・`U32`・`U64` のみ。`shl` は幅を超えたビットを捨てる）。`0 <= n < 幅` が証明義務 |
+| `u64_from(n)`・`u64_to_int(x)` | `Int` と `U64` の変換。`u64_from` は `0 <= n`、`u64_to_int` は `x` が 2^63 未満であることが証明義務 |
+| `u64_of(hi, lo)`・`u64_hi(x)`・`u64_lo(x)` | 上位・下位の 32 ビット（`U32`）から `U64` を作る、または取り出す。2^63 以上の定数は `u64_of` で書く |
+| `u64_lt(a, b)`・`u64_le(a, b)` | 符号なしとしての比較 |
 
 ```kei
 fn big0(x: U32) -> U32 {
     return bit_xor(bit_xor(rotr(x, 2), rotr(x, 13)), rotr(x, 22))
+}
+
+fn add_k(x: U64) -> U64 {
+    return wrapping_add(x, u64_of(1116352408, 3609767458))
 }
 ```
 
