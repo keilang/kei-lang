@@ -1,4 +1,4 @@
-// std/core: optional values and results.
+// std/core: optional values, results and fixed-width integers.
 //
 // `Option`, `Result` and their variants (`Some`, `None`, `Ok`, `Err`), and
 // the fixed-width integer types `Byte`, `U16`, `U32` and `I32`, can be used
@@ -11,7 +11,7 @@
 
 // Fixed-width integers (ADR 0017). They are `Int` values with a range, so
 // arithmetic never wraps silently: `+ - *` give an `Int`, and storing the
-// result back proves that it fits. Wrapping is explicit (`wrap_u32(x)`,
+// result back requires proving that it fits. Wrapping is explicit (`wrap_u32(x)`,
 // `wrapping_add(a, b)`); bit operations (`bit_and`, `bit_or`, `bit_xor`,
 // `bit_not`, `shl`, `shr`, `rotl`, `rotr`) take `Byte`, `U16` or `U32`.
 pub type Byte = Int where 0 <= self && self < 256
