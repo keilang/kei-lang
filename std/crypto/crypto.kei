@@ -1,0 +1,246 @@
+// std/crypto: hashes, MACs, key derivation, an AEAD, key agreement and
+// signatures for TLS 1.3 and for applications.
+//
+// The primitives are HACL* code (formally verified C from Project Everest,
+// bundled in runtime/hacl): SHA-2, ChaCha20-Poly1305, X25519 and Ed25519.
+// HMAC and HKDF are written in Kei on top of the hashes. Only modern
+// algorithms are offered (ADR 0006); there is no MD5, SHA-1, RC4, CBC or
+// RSA here, and none will be added.
+//
+// Byte strings are `Str`. Lengths are part of every contract, so a key or
+// nonce of the wrong size is a proof failure at the call site, not a
+// runtime surprise. Failures that depend on data (a forged tag, a bad
+// public key) come back as `None` or `false`, never as an exception.
+// The `crypto_` functions are implemented by the runtime; their contracts
+// are part of the trusted base listed by `kei cert`.
+
+extern fn crypto_sha256(data: Str) -> Str
+    ensures len(result) == 32
+extern fn crypto_sha384(data: Str) -> Str
+    ensures len(result) == 48
+extern fn crypto_sha512(data: Str) -> Str
+    ensures len(result) == 64
+extern fn crypto_chacha20poly1305_seal(key: Str, nonce: Str, aad: Str, plain: Str) -> Str
+    ensures len(result) == len(plain) + 16
+extern fn crypto_chacha20poly1305_open(key: Str, nonce: Str, aad: Str, sealed: Str) -> Str
+    ensures 1 <= len(result)
+    ensures result[0] != 1 || len(result) == len(sealed) - 15
+extern fn crypto_x25519_public(secret: Str) -> Str
+    ensures len(result) == 32
+extern fn crypto_x25519(secret: Str, peer: Str) -> Str
+    ensures len(result) == 0 || len(result) == 32
+extern fn crypto_ed25519_public(secret: Str) -> Str
+    ensures len(result) == 32
+extern fn crypto_ed25519_sign(secret: Str, msg: Str) -> Str
+    ensures len(result) == 64
+extern fn crypto_ed25519_verify(public: Str, msg: Str, sig: Str) -> Bool
+extern fn crypto_equal(a: Str, b: Str) -> Bool
+    ensures result ==> len(a) == len(b)
+extern fn crypto_random(io: Io, n: Int) -> Str
+    ensures len(result) == 0 || len(result) == n
+
+// ---- hashes
+
+// A hash function of the SHA-2 family.
+pub enum Hash { Sha256, Sha384, Sha512 }
+
+// The digest length in bytes.
+pub fn size(h: Hash) -> Int {
+    return if h is Sha256 { 32 } else if h is Sha384 { 48 } else { 64 }
+}
+
+// The block length in bytes (what HMAC pads keys to).
+pub fn block_size(h: Hash) -> Int {
+    return if h is Sha256 { 64 } else { 128 }
+}
+
+// The digest of `data`.
+pub fn hash(h: Hash, data: Str) -> Str
+    ensures len(result) == size(h)
+{
+    match h {
+        Sha256 => { return crypto_sha256(data) }
+        Sha384 => { return crypto_sha384(data) }
+        Sha512 => { return crypto_sha512(data) }
+    }
+}
+
+pub fn sha256(data: Str) -> Str
+    ensures len(result) == 32
+{
+    return crypto_sha256(data)
+}
+
+pub fn sha384(data: Str) -> Str
+    ensures len(result) == 48
+{
+    return crypto_sha384(data)
+}
+
+pub fn sha512(data: Str) -> Str
+    ensures len(result) == 64
+{
+    return crypto_sha512(data)
+}
+
+// ---- HMAC (RFC 2104) and HKDF (RFC 5869)
+
+// `k` zero-padded to `n` bytes, each byte xored with `c`.
+fn padded(k: Str, n: Int, c: Byte) -> Str
+    requires len(k) <= n
+    ensures len(result) == n
+{
+    var o = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && len(o) == i
+        decreases n - i
+    {
+        var x: Byte = 0
+        if i < len(k) {
+            x = k[i]
+        }
+        o = o + from_byte(bit_xor(x, c))
+        i = i + 1
+    }
+    return o
+}
+
+// HMAC of `msg` under `key`. Keys longer than the block are hashed first,
+// as the RFC says; any key length is accepted.
+pub fn hmac(h: Hash, key: Str, msg: Str) -> Str
+    ensures len(result) == size(h)
+{
+    let b = block_size(h)
+    var k = key
+    if len(k) > b {
+        k = hash(h, k)
+    }
+    let inner = hash(h, padded(k, b, 54) + msg)
+    return hash(h, padded(k, b, 92) + inner)
+}
+
+// HKDF-Extract: a pseudorandom key from input keying material and a salt.
+// An empty salt means a block of zeros, as the RFC says.
+pub fn hkdf_extract(h: Hash, salt: Str, ikm: Str) -> Str
+    ensures len(result) == size(h)
+{
+    return hmac(h, salt, ikm)
+}
+
+// HKDF-Expand: `n` bytes of output keying material from `prk` and `info`.
+// The RFC allows at most 255 blocks.
+pub fn hkdf_expand(h: Hash, prk: Str, info: Str, n: Int) -> Str
+    requires 0 <= n && n <= 255 * size(h)
+    ensures len(result) == n
+{
+    let hl = size(h)
+    var okm = ""
+    var t = ""
+    var i = 1
+    while len(okm) < n
+        invariant 1 <= i && i <= 256 && len(okm) == (i - 1) * hl && (i - 1) * hl <= n + hl - 1
+        decreases n - len(okm)
+    {
+        t = hmac(h, prk, t + info + from_byte(i))
+        okm = okm + t
+        i = i + 1
+    }
+    return substr(okm, 0, n)
+}
+
+// ---- ChaCha20-Poly1305 (RFC 8439)
+
+// Encrypts and authenticates `plain`, and authenticates `aad`. The result is
+// the ciphertext followed by the 16-byte tag. A nonce must never be reused
+// with the same key.
+pub fn seal(key: Str, nonce: Str, aad: Str, plain: Str) -> Str
+    requires len(key) == 32 && len(nonce) == 12
+    ensures len(result) == len(plain) + 16
+{
+    return crypto_chacha20poly1305_seal(key, nonce, aad, plain)
+}
+
+// The plaintext of `sealed` if its tag is valid for `key`, `nonce` and
+// `aad`; `None` otherwise. Nothing of a forged message is returned.
+pub fn open(key: Str, nonce: Str, aad: Str, sealed: Str) -> Option<Str>
+    requires len(key) == 32 && len(nonce) == 12
+{
+    let r = crypto_chacha20poly1305_open(key, nonce, aad, sealed)
+    if r[0] != 1 {
+        return None
+    }
+    return Some(substr(r, 1, len(r)))
+}
+
+// ---- X25519 (RFC 7748)
+
+// The public key for a 32-byte secret.
+pub fn x25519_public(secret: Str) -> Str
+    requires len(secret) == 32
+    ensures len(result) == 32
+{
+    return crypto_x25519_public(secret)
+}
+
+// The shared secret with `peer`, or `None` when it would be all zeros (a
+// low-order public key, which TLS 1.3 must reject).
+pub fn x25519(secret: Str, peer: Str) -> Option<Str>
+    requires len(secret) == 32 && len(peer) == 32
+{
+    let s = crypto_x25519(secret, peer)
+    if len(s) != 32 {
+        return None
+    }
+    return Some(s)
+}
+
+// ---- Ed25519 (RFC 8032)
+
+// The public key for a 32-byte secret seed.
+pub fn ed25519_public(secret: Str) -> Str
+    requires len(secret) == 32
+    ensures len(result) == 32
+{
+    return crypto_ed25519_public(secret)
+}
+
+// The 64-byte signature of `msg`.
+pub fn ed25519_sign(secret: Str, msg: Str) -> Str
+    requires len(secret) == 32
+    ensures len(result) == 64
+{
+    return crypto_ed25519_sign(secret, msg)
+}
+
+// Whether `sig` is a valid signature of `msg` under `public`. Wrong lengths
+// are simply invalid.
+pub fn ed25519_verify(public: Str, msg: Str, sig: Str) -> Bool {
+    return crypto_ed25519_verify(public, msg, sig)
+}
+
+// ---- helpers
+
+// Equality whose running time depends only on the lengths, for comparing
+// MACs and other secrets. `==` stops at the first difference and must not be
+// used for that.
+pub fn equal(a: Str, b: Str) -> Bool
+    ensures result ==> len(a) == len(b)
+{
+    return crypto_equal(a, b)
+}
+
+// `n` bytes from the operating system's random number generator, or `None`
+// if it fails.
+pub fn random(io: Io, n: Int) -> Option<Str>
+    requires 0 <= n && n <= 1048576
+{
+    let r = crypto_random(io, n)
+    if n > 0 && len(r) != n {
+        return None
+    }
+    if n == 0 {
+        return Some("")
+    }
+    return Some(r)
+}

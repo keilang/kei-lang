@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。関連: ロードマップ S5（`std/crypto` と TLS）・S6（耐量子暗号）、[ADR 0003](0003-errors-as-values-and-safe-types.md)
+採用。ただし決定 4 の証明書の検証に関する部分は [ADR 0019](0019-certificate-chain-signatures.md) で置き換え。関連: ロードマップ S5（`std/crypto` と TLS）・S6（耐量子暗号）、[ADR 0003](0003-errors-as-values-and-safe-types.md)
 
 ## 背景
 

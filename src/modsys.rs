@@ -31,6 +31,7 @@ pub const STD: &[(&str, &str, &str)] = &[
     ("std/strconv", "strconv.kei", include_str!("../std/strconv/strconv.kei")),
     ("std/fmt", "fmt.kei", include_str!("../std/fmt/fmt.kei")),
     ("std/json", "json.kei", include_str!("../std/json/json.kei")),
+    ("std/crypto", "crypto.kei", include_str!("../std/crypto/crypto.kei")),
 ];
 
 #[derive(Debug, Clone, Default)]
