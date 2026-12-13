@@ -224,6 +224,18 @@ pub(crate) struct ProgCtx<'a> {
     rec_types: Vec<String>,
     /// recursive `spec fn`s: defined with `define-funs-rec`
     rec_specs: HashSet<String>,
+    /// the actions of actors (roadmap V8): each must do to its view what
+    /// the protocol's action does to the protocol's state
+    pub(crate) steps: HashMap<&'a str, Step<'a>>,
+}
+
+/// An action `A@a` of an actor, and the protocol action `P@a` that it
+/// implements.
+pub(crate) struct Step<'a> {
+    pub(crate) action: &'a FnDecl,
+    pub(crate) view: &'a str,
+    label: &'a str,
+    protocol: &'a str,
 }
 
 impl<'a> ProgCtx<'a> {
@@ -237,7 +249,22 @@ impl<'a> ProgCtx<'a> {
         let rec_types = recursive_types(prog);
         let rec_specs =
             prog.fns.iter().filter(|f| f.kind == FnKind::Spec && groups.contains_key(&f.name)).map(|f| f.name.clone()).collect();
+        let mut steps = HashMap::new();
+        for a in &prog.actors {
+            let Some(pr) = prog.protocol_of(a) else { continue };
+            for h in &a.actions {
+                if let Some(pa) = pr.actions.iter().find(|x| x.label == h.label) {
+                    if let Some(&action) = fns.get(pa.func.as_str()) {
+                        steps.insert(
+                            h.func.as_str(),
+                            Step { action, view: a.view.as_str(), label: h.label.as_str(), protocol: pr.name.as_str() },
+                        );
+                    }
+                }
+            }
+        }
         let mut ctx = ProgCtx {
+            steps,
             prog,
             fns,
             types,
@@ -2198,6 +2225,96 @@ impl<'a> Gen<'a> {
             let mut a = st.assume.clone();
             let g = self.eval(en, &env, &mut a, true).0;
             self.vc("postcondition", en.span, &a, g);
+        }
+        if let Some(step) = self.ctx.steps.get(f.name.as_str()) {
+            self.refinement(f, st, step);
+        }
+    }
+
+    /// Structural equality of two values of type t, as `==` in a
+    /// specification: arrays by length and elements (not beyond the
+    /// length), structs field by field, strings by their characters.
+    fn value_eq(&mut self, a: &str, b: &str, t: &TypeRef, depth: usize) -> String {
+        match self.ctx.base(t) {
+            TypeRef::F64 => format!("(fp.eq {a} {b})"),
+            TypeRef::Str => format!("(= (str_canon {a}) (str_canon {b}))"),
+            TypeRef::Array(e) => {
+                let an = self.arr_name(&e);
+                let i = format!("i$eq{depth}");
+                let inner = self.value_eq(&format!("(select (dat_{an} {a}) {i})"), &format!("(select (dat_{an} {b}) {i})"), &e, depth + 1);
+                format!("(and (= (ln_{an} {a}) (ln_{an} {b})) (forall (({i} Int)) (=> (and (<= 0 {i}) (< {i} (ln_{an} {a}))) {inner})))")
+            }
+            TypeRef::Named(n) if self.ctx.structs.contains_key(n.as_str()) => {
+                let st = self.ctx.structs[n.as_str()];
+                let parts: Vec<String> = st
+                    .fields
+                    .iter()
+                    .map(|(f, ft)| self.value_eq(&format!("({}__{f} {a})", st.name), &format!("({}__{f} {b})", st.name), ft, depth))
+                    .collect();
+                if parts.is_empty() {
+                    "true".into()
+                } else {
+                    format!("(and {})", parts.join(" "))
+                }
+            }
+            _ => format!("(= {a} {b})"),
+        }
+    }
+
+    /// The obligation of an actor's action (roadmap V8, ADR 0040): run the
+    /// protocol's action on the view of the entry state; the view of the
+    /// end state `st` must be the state it leaves. The protocol's action is
+    /// run as written (its body, not a contract), from the facts of this
+    /// path, so each of its own paths gives one obligation per state
+    /// variable.
+    fn refinement(&mut self, f: &FnDecl, st: &State, step: &Step) {
+        let act = step.action;
+        let span = f.span;
+        let ex = |kind: ExprKind| Expr { kind, span };
+        let nvars = self.ctx.fns.get(step.view).map(|v| v.params.len()).unwrap_or(0);
+        let vars: Vec<&Param> = f.params.iter().take(nvars).collect();
+        let view_of = |old: bool| -> Expr {
+            let args = vars
+                .iter()
+                .map(|p| {
+                    let v = ex(ExprKind::Var(p.name.clone()));
+                    if old {
+                        ex(ExprKind::Call("old".into(), vec![v]))
+                    } else {
+                        v
+                    }
+                })
+                .collect();
+            ex(ExprKind::Call(step.view.to_string(), args))
+        };
+        let own: Vec<&Param> = f.params.iter().skip(nvars).collect();
+        let pvars = act.params.len().saturating_sub(own.len());
+        // the protocol's state variables start as the fields of the old view
+        let mut a = st.assume.clone();
+        let mut aenv = Env::new();
+        for ap in act.params.iter().take(pvars) {
+            let field = ex(ExprKind::Field(Box::new(view_of(true)), ap.name.clone()));
+            let (t, _) = self.eval(&field, &st.env, &mut a, true);
+            aenv.insert(ap.name.clone(), (t, ap.ty.clone()));
+        }
+        for (ap, p) in act.params.iter().skip(pvars).zip(&own) {
+            let v = st.env.get(&old_key(&p.name)).or_else(|| st.env.get(&p.name)).cloned();
+            if let Some(v) = v {
+                aenv.insert(ap.name.clone(), v);
+            }
+        }
+        let ends = self.exec(act, &act.body, vec![State { env: aenv, assume: a, returned: false }]);
+        for end in ends {
+            for ap in act.params.iter().take(pvars) {
+                let Some(fin) = end.env.get(&ap.name).cloned() else { continue };
+                let env = st.env.clone();
+                let field = ex(ExprKind::Field(Box::new(view_of(false)), ap.name.clone()));
+                let mut a = end.assume.clone();
+                let (now, _) = self.eval(&field, &env, &mut a, true);
+                let g = self.value_eq(&now, &fin.0, &ap.ty, 0);
+                self.snapshot(st, f);
+                self.vc(format!("the view's `{}` is what `{}.{}` makes it", ap.name, step.protocol, step.label), span, &a, g);
+            }
         }
     }
 

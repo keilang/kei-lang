@@ -1,0 +1,30 @@
+import "example.com/shadow/lib"
+
+protocol Counter {
+    var n: Int = 0
+
+    action add(k in 0..3)
+        requires n < 100
+    {
+        n = n + k
+    }
+
+    invariant small: 0 <= n && n < 103
+}
+
+// implements the Counter of this package, not lib.Counter
+actor Tally implements Counter {
+    var m: Int = 0
+
+    refines {
+        n: m,
+    }
+
+    action add(k: Int) {
+        m = m + k
+    }
+}
+
+fn main() {
+    let x = lib.one()
+}

@@ -1,6 +1,6 @@
-//! `kei check-protocol` (roadmap V7, ADR 0039): build the protocol explorer
-//! (`explore.rs`), run it on every protocol, and turn its answers into
-//! diagnostics and certificate entries.
+//! `kei check-protocol` (roadmap V7, ADR 0039; actors V8, ADR 0040): build
+//! the protocol explorer (`explore.rs`), run it on every protocol and every
+//! actor, and turn its answers into diagnostics and certificate entries.
 
 use crate::ast::*;
 use crate::diag::{Diag, Span};
@@ -10,6 +10,41 @@ use std::process::Command;
 /// Default bound on the length of a trace, and on the number of states.
 pub const DEFAULT_DEPTH: u64 = 10;
 pub const DEFAULT_MAX_STATES: u64 = 1_000_000;
+/// Default number and length of the random action sequences run on actors.
+pub const DEFAULT_SEQUENCES: u64 = 10_000;
+pub const DEFAULT_STEPS: u64 = 20;
+
+/// How far to explore protocols and to test actors.
+pub struct Bounds {
+    pub depth: u64,
+    pub max_states: u64,
+    pub sequences: u64,
+    pub steps: u64,
+    pub seed: u64,
+}
+
+/// What stateful testing found for one actor.
+pub struct ActorOutcome {
+    pub name: String,
+    pub protocol: String,
+    pub span: Span,
+    /// where each action of the actor is written
+    pub actions: Vec<(String, Span)>,
+    pub run: Value,
+}
+
+/// The outcomes of every protocol and every actor of a program.
+#[derive(Default)]
+pub struct Report {
+    pub protocols: Vec<Outcome>,
+    pub actors: Vec<ActorOutcome>,
+}
+
+impl Report {
+    pub fn is_empty(&self) -> bool {
+        self.protocols.is_empty() && self.actors.is_empty()
+    }
+}
 
 /// What the explorer found for one protocol.
 pub struct Outcome {
@@ -35,12 +70,14 @@ impl Outcome {
     }
 }
 
-/// Explore every protocol of `prog` to `depth` actions. With `mutants`, also
-/// run each action without its guards (only for a protocol that holds).
-pub fn run(prog: &Program, depth: u64, max_states: u64, mutants: bool) -> Result<Vec<Outcome>, String> {
+/// Explore every protocol of `prog` to `b.depth` actions, and test every
+/// actor with `b.sequences` random sequences. With `mutants`, also run each
+/// action without its guards (only for a protocol that holds).
+pub fn run(prog: &Program, b: &Bounds, mutants: bool) -> Result<Report, String> {
     if prog.protocols.is_empty() {
-        return Ok(vec![]);
+        return Ok(Report::default());
     }
+    let (depth, max_states) = (b.depth, b.max_states);
     let cprog = crate::c_program(&crate::codegen::erase_ghosts(prog));
     let mut cg = crate::codegen::Cg::new(&cprog, crate::codegen::Mode::Checked);
     cg.program();
@@ -53,11 +90,8 @@ pub fn run(prog: &Program, depth: u64, max_states: u64, mutants: bool) -> Result
     let exe = dir.join("explore");
     std::fs::write(&c_path, c).map_err(|e| e.to_string())?;
     crate::compile_c(&c_path, &exe, None, None, "-O1")?;
-    let call = |pi: usize, mutant: i64| -> Result<Value, String> {
-        let out = Command::new(&exe)
-            .args([pi.to_string(), depth.to_string(), mutant.to_string(), max_states.to_string()])
-            .output()
-            .map_err(|e| e.to_string())?;
+    let call = |args: Vec<String>| -> Result<Value, String> {
+        let out = Command::new(&exe).args(args).output().map_err(|e| e.to_string())?;
         let text = String::from_utf8_lossy(&out.stdout);
         let line = text.lines().last().unwrap_or("");
         serde_json::from_str(line).map_err(|_| {
@@ -70,20 +104,27 @@ pub fn run(prog: &Program, depth: u64, max_states: u64, mutants: bool) -> Result
     };
     let mut res = vec![];
     for (pi, pr) in prog.protocols.iter().enumerate() {
-        let r = call(pi, -1)?;
+        let explore = |mutant: i64| vec![pi.to_string(), depth.to_string(), mutant.to_string(), max_states.to_string()];
+        let r = call(explore(-1))?;
         let mut ms = vec![];
         if mutants && r["status"] == "ok" {
             for (ai, a) in pr.actions.iter().enumerate() {
                 let guarded = prog.find_fn(&a.func).is_some_and(|f| f.requires.len() > a.generated_requires(pr.invariants.len()));
                 if guarded {
-                    let m = call(pi, ai as i64)?;
+                    let m = call(explore(ai as i64))?;
                     ms.push((a.label.clone(), m["status"] != "ok"));
                 }
             }
         }
         res.push(Outcome { name: pr.name.clone(), span: pr.span, run: r, mutants: ms });
     }
-    Ok(res)
+    let mut actors = vec![];
+    for (ai, a) in prog.actors.iter().enumerate() {
+        let r = call(vec!["actor".into(), ai.to_string(), b.sequences.to_string(), b.steps.to_string(), b.seed.to_string()])?;
+        let actions = a.actions.iter().map(|h| (h.label.clone(), prog.find_fn(&h.func).map(|f| f.span).unwrap_or(a.span))).collect();
+        actors.push(ActorOutcome { name: a.name.clone(), protocol: a.protocol.clone(), span: a.span, actions, run: r });
+    }
+    Ok(Report { protocols: res, actors })
 }
 
 /// One step of a trace: `name(args)` and the state, or only what changed.
@@ -112,6 +153,21 @@ fn render_trace(trace: &[Value]) -> String {
     o
 }
 
+/// The last step of an actor's trace: where the view and the protocol's
+/// state part.
+fn render_split(trace: &[Value]) -> String {
+    let Some(last) = trace.last() else { return String::new() };
+    let (Some(s), Some(v)) = (last["state"].as_object(), last["view"].as_object()) else { return String::new() };
+    let diff: Vec<String> = s
+        .iter()
+        .filter(|(k, x)| v.get(*k) != Some(*x))
+        .map(|(k, x)| {
+            format!("\n       `{k}`: the protocol has {}, the actor's view {}", plain(x), v.get(k).map(plain).unwrap_or_default())
+        })
+        .collect();
+    diff.concat()
+}
+
 /// A value as JSON, with enum variants (strings) without quotes.
 fn plain(v: &Value) -> String {
     match v {
@@ -122,19 +178,71 @@ fn plain(v: &Value) -> String {
     }
 }
 
-/// Errors for violations and actions never taken; warnings for guards
-/// that no invariant needs.
-pub fn diags(res: &[Outcome], depth: u64) -> Vec<Diag> {
+/// Errors for violations, actions never taken and actors that part from
+/// their protocol; warnings for guards that no invariant needs.
+pub fn diags(rep: &Report, b: &Bounds) -> Vec<Diag> {
+    let depth = b.depth;
     let mut out = vec![];
-    for r in res {
+    for r in &rep.actors {
+        let v = &r.run;
+        if v["status"] == "ok" {
+            // an action that never ran was not tested
+            for (a, n) in v["actions"].as_object().into_iter().flatten() {
+                if n.as_u64() == Some(0) {
+                    let span = r.actions.iter().find(|(l, _)| l == a).map(|x| x.1).unwrap_or(r.span);
+                    out.push(
+                        Diag::error(
+                            "K0233",
+                            span,
+                            format!("actor `{}`: action `{a}` never ran in {} random sequences, so it was not tested", r.name, v["sequences"]),
+                        )
+                        .with_hint("the protocol rarely or never allows it within the sequence length: raise --steps or --sequences, or check the protocol's guards"),
+                    );
+                }
+            }
+            continue;
+        }
+        let name = v["name"].as_str().unwrap_or("");
+        let msg = crate::names::kei_ident(v["message"].as_str().unwrap_or(""));
+        let trace = v["trace"].as_array().cloned().unwrap_or_default();
+        let steps = trace.len().saturating_sub(1);
+        let what = match v["kind"].as_str().unwrap_or("") {
+            "view" => format!("after {steps} action(s), ending with `{name}`, its view is not the state of `{}`", r.protocol),
+            "action" => format!("its action `{name}` fails after {} earlier action(s): {msg}", steps.saturating_sub(1)),
+            "protocol" => format!("the protocol's action `{name}` fails: {msg}"),
+            "init" => format!("its initial state cannot be built: {msg}"),
+            "view_failed" if steps == 0 => "the view (`refines`) of its initial state cannot be computed".to_string(),
+            "view_failed" => format!("after {steps} action(s), ending with `{name}`, its view (`refines`) cannot be computed"),
+            _ => format!("its initial view is not the initial state of `{}`", r.protocol),
+        };
+        let span = r.actions.iter().find(|(l, _)| l == name).map(|x| x.1).unwrap_or(r.span);
+        out.push(
+            Diag::error(
+                "K0236",
+                span,
+                format!(
+                    "actor `{}` (seed {}): {what}; the shortest trace found:{}{}",
+                    r.name,
+                    v["seed"],
+                    render_trace(&trace),
+                    render_split(&trace)
+                ),
+            )
+            .with_hint("each line is an action and the protocol's state variables it changed; fix the actor's action or its `refines`"),
+        );
+    }
+    for r in &rep.protocols {
         let v = &r.run;
         if r.violated() {
             let steps = v["trace"].as_array().map(|t| t.len().saturating_sub(1)).unwrap_or(0);
             let name = v["name"].as_str().unwrap_or("");
             let what = match v["kind"].as_str().unwrap_or("") {
                 "invariant" => format!("invariant `{name}` is violated after {steps} action(s)"),
-                "init" => format!("the initial state cannot be built: {}", v["message"].as_str().unwrap_or("")),
-                _ => format!("action `{name}` fails after {steps} earlier action(s): {}", v["message"].as_str().unwrap_or("")),
+                "init" => format!("the initial state cannot be built: {}", crate::names::kei_ident(v["message"].as_str().unwrap_or(""))),
+                _ => format!(
+                    "action `{name}` fails after {steps} earlier action(s): {}",
+                    crate::names::kei_ident(v["message"].as_str().unwrap_or(""))
+                ),
             };
             let trace = v["trace"].as_array().map(|t| render_trace(t)).unwrap_or_default();
             out.push(Diag::error("K0232", r.span, format!("protocol `{}`: {what}; the shortest trace:{trace}", r.name)).with_hint(
@@ -171,10 +279,38 @@ pub fn diags(res: &[Outcome], depth: u64) -> Vec<Diag> {
     out
 }
 
-/// The certificate entry of each protocol.
-pub fn summary(res: &[Outcome], depth: u64) -> Value {
+/// The certificate entry of each actor.
+pub fn actor_summary(rep: &Report) -> Value {
     Value::Array(
-        res.iter()
+        rep.actors
+            .iter()
+            .map(|r| {
+                let v = &r.run;
+                json!({
+                    "name": r.name,
+                    "implements": r.protocol,
+                    "status": if v["status"] != "ok" {
+                        "failed"
+                    } else if v["actions"].as_object().is_some_and(|m| m.values().any(|n| n.as_u64() == Some(0))) {
+                        "vacuous"
+                    } else {
+                        "tested"
+                    },
+                    "sequences": v["sequences"],
+                    "steps": v["steps"],
+                    "seed": v["seed"],
+                    "actions": v["actions"],
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The certificate entry of each protocol.
+pub fn summary(rep: &Report, depth: u64) -> Value {
+    Value::Array(
+        rep.protocols
+            .iter()
             .map(|r| {
                 let v = &r.run;
                 json!({
@@ -193,8 +329,26 @@ pub fn summary(res: &[Outcome], depth: u64) -> Value {
     )
 }
 
+/// The summary lines of every protocol and actor, for the text output.
+pub fn lines(rep: &Report, depth: u64) -> Vec<String> {
+    let mut out: Vec<String> = rep.protocols.iter().map(|r| line(r, depth)).collect();
+    for r in &rep.actors {
+        let v = &r.run;
+        let untested = v["actions"].as_object().is_some_and(|m| m.values().any(|n| n.as_u64() == Some(0)));
+        out.push(if v["status"] == "ok" && !untested {
+            format!(
+                "  ok      actor `{}` implements `{}`: {} random sequences ({} actions) agree with the protocol",
+                r.name, r.protocol, v["sequences"], v["steps"]
+            )
+        } else {
+            format!("  FAIL    actor `{}` implements `{}`", r.name, r.protocol)
+        });
+    }
+    out
+}
+
 /// The summary line of one protocol, for the text output.
-pub fn line(r: &Outcome, depth: u64) -> String {
+fn line(r: &Outcome, depth: u64) -> String {
     let v = &r.run;
     if r.violated() || !r.untaken().is_empty() {
         return format!("  FAIL    protocol `{}`", r.name);
@@ -210,9 +364,10 @@ pub fn line(r: &Outcome, depth: u64) -> String {
     format!("  ok      protocol `{}`: invariants hold in {reach}; guard mutants caught {caught}/{}", r.name, r.mutants.len())
 }
 
-/// `kei check-protocol [path] [--depth N] [--max-states N] [--json]`.
-pub fn cmd(prog: &Program, files: &[String], depth: u64, max_states: u64, json_out: bool) -> i32 {
-    let res = match run(prog, depth, max_states, true) {
+/// `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N]
+/// [--steps N] [--seed N] [--json]`.
+pub fn cmd(prog: &Program, files: &[String], b: &Bounds, json_out: bool) -> i32 {
+    let rep = match run(prog, b, true) {
         Ok(r) => r,
         Err(e) => {
             let mut d = [Diag::error("K0501", Default::default(), e)];
@@ -220,17 +375,17 @@ pub fn cmd(prog: &Program, files: &[String], depth: u64, max_states: u64, json_o
             return 1;
         }
     };
-    let mut ds = diags(&res, depth);
+    let mut ds = diags(&rep, b);
     let ok = !ds.iter().any(|d| d.severity == "error");
     if !json_out {
-        if res.is_empty() {
+        if rep.is_empty() {
             println!("no protocol");
         }
-        for r in &res {
-            println!("{}", line(r, depth));
+        for l in lines(&rep, b.depth) {
+            println!("{l}");
         }
     }
-    crate::emit(&mut ds, files, json_out, json!({ "protocols": summary(&res, depth), "ok": ok }));
+    crate::emit(&mut ds, files, json_out, json!({ "protocols": summary(&rep, b.depth), "actors": actor_summary(&rep), "ok": ok }));
     if ok {
         0
     } else {

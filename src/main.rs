@@ -54,10 +54,12 @@ build and check:
                                               ensures that ask nothing, body mutations that still verify
   kei test   [path] [--json] [-n N] [--seed S]
                                               property-based tests generated from contracts
-  kei check-protocol [path] [--depth N] [--max-states N] [--json]
+  kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N] [--seed S] [--json]
                                               explore the states of each `protocol` (default 10
                                               actions deep): invariants, actions never taken, and
-                                              guards that no invariant needs
+                                              guards that no invariant needs; run random action
+                                              sequences (default 10000 of 20) on each `actor` and
+                                              its protocol side by side
   kei build  [path] [-o OUT] [--target TRIPLE] [--cpu CPU] [--allow-tested] [--no-verify] [--emit-c]
                                               verify, then compile to a static native binary
                                               (portable by default: x86-64-v2 / baseline; --cpu native
@@ -126,6 +128,15 @@ struct Opts {
     /// `kei check-protocol --depth N --max-states N` (roadmap V7)
     depth: u64,
     max_states: u64,
+    /// `--sequences N --steps N`: stateful testing of actors (roadmap V8)
+    sequences: u64,
+    steps: u64,
+}
+
+impl Opts {
+    fn bounds(&self) -> protocols::Bounds {
+        protocols::Bounds { depth: self.depth, max_states: self.max_states, sequences: self.sequences, steps: self.steps, seed: self.seed }
+    }
 }
 
 impl Default for Opts {
@@ -148,6 +159,8 @@ impl Default for Opts {
             dry_run: false,
             depth: protocols::DEFAULT_DEPTH,
             max_states: protocols::DEFAULT_MAX_STATES,
+            sequences: protocols::DEFAULT_SEQUENCES,
+            steps: protocols::DEFAULT_STEPS,
             strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
         }
     }
@@ -357,6 +370,8 @@ fn main() {
             "--seed" => o.seed = val().parse().unwrap_or(42),
             "--depth" => o.depth = val().parse().unwrap_or(protocols::DEFAULT_DEPTH).clamp(1, 1000),
             "--max-states" => o.max_states = val().parse().unwrap_or(protocols::DEFAULT_MAX_STATES).max(1),
+            "--sequences" => o.sequences = val().parse().unwrap_or(protocols::DEFAULT_SEQUENCES),
+            "--steps" => o.steps = val().parse().unwrap_or(protocols::DEFAULT_STEPS).clamp(1, 100_000),
             _ if a.starts_with('-') => {
                 eprintln!("unknown flag {a}\n\n{USAGE}");
                 exit(2);
@@ -420,7 +435,7 @@ fn main() {
         "cert" => cmd_cert(&path, &o),
         "fix" => cmd_fix(&path, &o),
         "check-protocol" => match front(&path, &o) {
-            Ok(c) => protocols::cmd(&c.prog, &c.files, o.depth, o.max_states, o.json),
+            Ok(c) => protocols::cmd(&c.prog, &c.files, &o.bounds(), o.json),
             Err(code) => code,
         },
         _ => {
@@ -1425,8 +1440,8 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
             return 1;
         }
     };
-    // protocols are explored as part of testing (roadmap V7)
-    let protos = match protocols::run(&c.prog, o.depth, o.max_states, true) {
+    // protocols are explored and actors tested as part of testing (roadmap V7, V8)
+    let protos = match protocols::run(&c.prog, &o.bounds(), true) {
         Ok(r) => r,
         Err(e) => {
             let mut d = [Diag::error("K0501", Default::default(), e)];
@@ -1434,7 +1449,7 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
             return 1;
         }
     };
-    let mut pdiags = protocols::diags(&protos, o.depth);
+    let mut pdiags = protocols::diags(&protos, &o.bounds());
     for d in pdiags.iter_mut() {
         d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
     }
@@ -1444,12 +1459,13 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
         let mut out = json!({"path": path, "seed": o.seed, "results": res, "ok": ok});
         if !protos.is_empty() {
             out["protocols"] = protocols::summary(&protos, o.depth);
+            out["actors"] = protocols::actor_summary(&protos);
             out["diagnostics"] = json!(pdiags);
         }
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
-        for r in &protos {
-            eprintln!("{}", protocols::line(r, o.depth));
+        for l in protocols::lines(&protos, o.depth) {
+            eprintln!("{l}");
         }
         for d in &pdiags {
             eprintln!("{}", d.render());
@@ -1533,15 +1549,16 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             Vec::new()
         }
     };
-    // protocols (roadmap V7): explored to the default depth, guard mutants included
-    let protos = match protocols::run(&c.prog, o.depth, o.max_states, true) {
+    // protocols (roadmap V7): explored to the default depth, guard mutants
+    // included; actors (V8): tested with random action sequences
+    let protos = match protocols::run(&c.prog, &o.bounds(), true) {
         Ok(r) => r,
         Err(e) => {
             out.diags.push(Diag::error("K0501", Default::default(), format!("the protocol explorer could not be built:\n{e}")));
-            Vec::new()
+            protocols::Report::default()
         }
     };
-    for mut d in protocols::diags(&protos, o.depth) {
+    for mut d in protocols::diags(&protos, &o.bounds()) {
         d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
         out.diags.push(d);
     }
@@ -1646,6 +1663,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "escapes": escapes,
         "functions": entries,
         "protocols": protocols::summary(&protos, o.depth),
+        "actors": protocols::actor_summary(&protos),
         "definitions": definitions(&c.prog, &c.files),
         "ok": ok && !out.diags.iter().any(|d| d.severity == "error"),
         "diagnostics": out.diags,

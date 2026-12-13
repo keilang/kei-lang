@@ -4633,6 +4633,9 @@ fn check_protocols(inout c: Ck) {
             if n.kind == "protocol" {
                 check_protocol(&c, p, p.decls[i], n)
             }
+            if n.kind == "actor" {
+                check_actor(&c, p, p.decls[i], n)
+            }
             i = i + 1
         }
         u = u + 1
@@ -4679,6 +4682,165 @@ fn check_action_params(inout c: Ck, p: parse.P, a: parse.Node) {
     }
 }
 
+// An actor names a protocol of its package, has an action, and each of
+// its actions is an action of that protocol with the same parameters. The
+// protocol is found by its state struct, the type of the actor's view:
+// that name is qualified by its package, the protocol's own name is not.
+fn check_actor(inout c: Ck, p: parse.P, k: Int, n: parse.Node) {
+    let g = c.prog
+    let state = tstr(p, kid(parse.node(p, kid(n, 2)), 1))
+    var u = 0
+    var found = false
+    var pp = p
+    var pk = -1
+    while u < len(g.units) && !found
+        invariant 0 <= u && u <= len(g.units)
+        decreases len(g.units) - u
+    {
+        let up = g.units[u].p
+        var i = 0
+        while i < len(up.decls) && !found
+            invariant 0 <= i && i <= len(up.decls)
+            decreases len(up.decls) - i
+        {
+            let d = parse.node(up, up.decls[i])
+            if d.kind == "protocol" && parse.node(up, kid(d, 0)).text == state {
+                found = true
+                pp = up
+                pk = up.decls[i]
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    if !found {
+        errh(&c, "K0235", k, "actor " + q(n.text) + " implements " + q(n.aux) + ", which is not a protocol of this package", "declare `protocol " + n.aux + " { ... }` in the package of the actor")
+        return
+    }
+    let nvars = len(parse.node(p, kid(n, 0)).kids)
+    var actions = 0
+    var j = 3
+    while j < len(n.kids)
+        invariant 3 <= j && 0 <= actions && actions <= j
+        decreases len(n.kids) - j
+    {
+        let a = parse.node(p, n.kids[j])
+        if a.kind == "aaction" {
+            actions = actions + 1
+            check_handler(&c, p, n, a, nvars, pp, parse.node(pp, pk))
+        }
+        j = j + 1
+    }
+    if actions == 0 {
+        errh(&c, "K0235", k, "actor " + q(n.text) + " has no action", "implement at least one action of " + q(n.aux) + ": an actor without actions checks nothing")
+    }
+}
+
+// The parameters of the actor's action a must be those of the protocol's
+// action of the same name: the same names in order, and the same types
+// (Int for `x in lo..hi`).
+fn check_handler(inout c: Ck, p: parse.P, n: parse.Node, a: parse.Node, nvars: Int, pp: parse.P, proto: parse.Node)
+    requires nvars >= 0
+{
+    var want = array(0, "")
+    var found = false
+    var i = 2
+    while i < len(proto.kids) && !found
+        invariant 2 <= i
+        decreases len(proto.kids) - i
+    {
+        let pa = parse.node(pp, proto.kids[i])
+        if pa.kind == "paction" && pa.text == a.text {
+            found = true
+            want = action_params(pp, pa)
+        }
+        i = i + 1
+    }
+    if !found {
+        errh(&c, "K0235", kid(a, 0), "action " + q(a.text) + " of actor " + q(n.text) + " is not an action of protocol " + q(n.aux), "name each action of an actor after the action of the protocol that it implements")
+        return
+    }
+    let got = handler_params(p, parse.node(p, kid(a, 0)), nvars)
+    if !same_strs(got, want) {
+        errh(&c, "K0235", kid(a, 0), "action " + q(a.text) + " of actor " + q(n.text) + " takes (" + join_strs(got) + "), but the protocol's action takes (" + join_strs(want) + ")",
+            "write the parameters of the protocol's action with the same types, in the same order (Int for `x in lo..hi`)")
+    }
+}
+
+// `name: Type` for each parameter of the protocol action pa (Int for a
+// range). Types are compared as written: a refinement of the protocol's
+// type would be assumed by the actor's action and never checked.
+fn action_params(pp: parse.P, pa: parse.Node) -> [Str] {
+    var out = array(0, "")
+    var j = 1
+    while j < len(pa.kids)
+        invariant 1 <= j
+        decreases len(pa.kids) - j
+    {
+        let q1 = parse.node(pp, pa.kids[j])
+        let param = parse.node(pp, kid(q1, 0))
+        var t = "Int"
+        if kid(q1, 1) < 0 {
+            t = tstr(pp, kid(param, 0))
+        }
+        out = push(out, param.text + ": " + t)
+        j = j + 1
+    }
+    return out
+}
+
+// `name: Type` for each parameter of the actor's function f after the
+// `nvars` state variables.
+fn handler_params(p: parse.P, f: parse.Node, nvars: Int) -> [Str]
+    requires nvars >= 0
+{
+    let ps = parse.node(p, kid(f, 0))
+    var out = array(0, "")
+    var k = nvars
+    while k < len(ps.kids)
+        invariant 0 <= k
+        decreases len(ps.kids) - k
+    {
+        let param = parse.node(p, ps.kids[k])
+        out = push(out, param.text + ": " + tstr(p, kid(param, 0)))
+        k = k + 1
+    }
+    return out
+}
+
+fn same_strs(a: [Str], b: [Str]) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a) && len(a) == len(b)
+        decreases len(a) - i
+    {
+        if a[i] != b[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn join_strs(xs: [Str]) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            o = o + ", "
+        }
+        o = o + xs[i]
+        i = i + 1
+    }
+    return o
+}
+
 // Bool, or an enum whose variants have no fields.
 fn finite_type(g: Prog, t: Str) -> Bool {
     if t == "Bool" {
@@ -4718,6 +4880,13 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     check_enums(&c)
     check_recursive_types(&c)
     check_fn_names(&c)
+    // a protocol or actor that does not fit together makes its generated
+    // functions fail in ways that say less: report it alone
+    let before = len(c.diags)
+    check_protocols(&c)
+    if len(c.diags) > before {
+        return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
+    }
     let adj = call_graph(g)
     let fns = g.fns
     var i = 0
@@ -4734,6 +4903,5 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         i = i + 1
     }
     check_array_args(&c)
-    check_protocols(&c)
     return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
 }

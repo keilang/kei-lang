@@ -101,6 +101,20 @@ pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
                 span: pr.span,
             })
             .collect(),
+        actors: p
+            .actors
+            .iter()
+            .map(|a| Actor {
+                name: a.name.clone(),
+                protocol: a.protocol.clone(),
+                state: f(Kind::Type, &a.state),
+                init: f(Kind::Fn, &a.init),
+                view: f(Kind::Fn, &a.view),
+                actions: a.actions.iter().map(|x| ActorAction { label: x.label.clone(), func: f(Kind::Fn, &x.func) }).collect(),
+                invariants: a.invariants.iter().map(|i| ProtoInvariant { label: i.label.clone(), func: f(Kind::Fn, &i.func) }).collect(),
+                span: a.span,
+            })
+            .collect(),
     }
 }
 
@@ -391,6 +405,30 @@ pub fn c_ident(s: &str) -> String {
             let _ = write!(o, "_x{:x}_", ch as u32);
         }
     }
+    o
+}
+
+/// The Kei name of a C identifier made by `c_ident` (for messages that come
+/// back from compiled code).
+pub fn kei_ident(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("_x") {
+        o.push_str(&rest[..i]);
+        let tail = &rest[i + 2..];
+        let decoded = tail.find('_').and_then(|j| u32::from_str_radix(&tail[..j], 16).ok().filter(|_| j > 0).map(|c| (c, j)));
+        match decoded.and_then(|(c, j)| char::from_u32(c).map(|ch| (ch, j))) {
+            Some((ch, j)) => {
+                o.push(ch);
+                rest = &tail[j + 1..];
+            }
+            None => {
+                o.push_str("_x");
+                rest = tail;
+            }
+        }
+    }
+    o.push_str(rest);
     o
 }
 

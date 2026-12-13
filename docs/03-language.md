@@ -508,6 +508,48 @@ protocol Lock {
 - プロトコルは通常の宣言になり、`kei verify` がほかのコードと同じように証明します。状態変数の構造体 `P`、初期状態を返す関数 `P@init`、action ごとの関数 `P@a`（状態変数を `inout` 引数に取る）、不変条件ごとの `spec fn P@i` です。action はガードとすべての不変条件を仮定して証明されるため、配列の長さを不変条件に書いておけば（`len(clients) == 2`）action の中で添字に使えます。
 - 探索は有界です。深さを使い切る前に全状態を調べ終えた場合は、そのことを報告します（`--json` の `complete`）。そうでなければ、不変条件はその深さまでの列についてだけ確かめられています（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)、例題は [examples/twophase.kei](../examples/twophase.kei)）。
 
+### actor implements
+
+`actor A implements P { ... }` は、プロトコル `P`（同じパッケージで宣言）を独自の状態で実装します。プロトコルと同じく `var` で状態を宣言し、`refines { x: 式, ... }` をちょうど 1 つ書きます。これは actor の各状態がどの `P` の状態に当たるか（ビュー）を与えるもので、`P` の状態変数ごとに 1 つずつ書きます。`action` は `P` の action と同じ名前・同じ引数（`x in lo..hi` は `Int`）で、`requires` は書きません。`invariant` は actor 自身の状態についての性質です。`P` の action をすべて実装する必要はありません。
+
+```kei
+// 保持者を番号で持つ実装（Lock は上の例）
+actor Mutex implements Lock {
+    var owner: Int = -1
+    var waiting: [Bool] = [false, false]
+
+    refines {
+        clients: [client(owner, waiting, 0), client(owner, waiting, 1)],
+        held: owner >= 0,
+    }
+
+    action request(c: Int) {
+        waiting[c] = true
+    }
+
+    action acquire(c: Int) {
+        waiting[c] = false
+        owner = c
+    }
+
+    action release(c: Int) {
+        owner = -1
+    }
+
+    invariant two: len(waiting) == 2
+    invariant valid: -1 <= owner && owner < 2 && (owner >= 0 ==> !waiting[owner])
+}
+
+spec fn client(owner: Int, waiting: [Bool], c: Int) -> Client {
+    return if owner == c { Holding } else if waiting[c] { Waiting } else { Idle }
+}
+```
+
+- `kei verify` は action ごとに次を証明します。actor の不変条件を満たし、ビューが `P` の不変条件を満たし、`P` の action を実行できる（範囲とガードが成り立つ）状態から始めたとき、action は actor の不変条件を保ち、ビューを「古いビューに `P` の action を実行した結果」と等しくします。初期状態のビューが `P` の初期状態であることも証明します。失敗すると、食い違う `P` の状態変数を示します（「the view's `x` is what `P.a` makes it」）。
+- `kei check-protocol`（`kei test` と `kei cert` も同じ検査を行います）は、`P` が許す action の列をランダムに作り、`P` と actor に並べて流して、各手のあとビューと `P` の状態を比べます。既定は最大 20 手の列を 10000 本です（`--sequences N`、`--steps N`、`--seed S`）。食い違い、action の失敗、ビューを計算できないこと（`refines` の中の添字の範囲外など）は `K0236` で、列を縮めたうえで最後の行に食い違う変数を示します。一度も実行されなかった actor の action は `K0233` です。
+- actor とプロトコルが合わない（同じパッケージにプロトコルが見つからない、action が見つからない、引数やその型が違う、action が 1 つもない）ときは `K0235` です。引数の型はプロトコルと完全に同じでなければなりません。狭い篩型を書くと、action はそれを仮定するだけで誰も確かめないからです。このエラーがある間は、生成される関数の型検査をしません（分かりにくいエラーが重ならないように）。
+- 証明は `P` の不変条件を仮定し、その不変条件は `kei check-protocol` がその深さまでしか確かめていません。ランダムな列による検査は何も仮定しません。actor も通常の宣言になります。構造体 `A`、`A@init`、ビューの `spec fn A@abs`、action ごとの関数 `A@a`（actor の状態を `inout` 引数に取る）です（[ADR 0040](adr/0040-actor-refinement-and-stateful-testing.md)、例題は [examples/twophase.kei](../examples/twophase.kei) の `Cluster`）。
+
 ### opaque spec fn と reveal
 
 `opaque spec fn` は、定義を検証器から隠す仕様関数です。呼び出しは名前だけの値として扱われ、性質を受け渡すだけの関数は中身を展開せずに速く証明できます。定義が必要な関数では、必要になる位置より前に `reveal 名前`（他パッケージなら `reveal pkg.名前`）と書きます。それ以後、その関数の中の適用のそれぞれに「適用 = 本体」が事実として加わります（量化子は使いません）。
@@ -631,7 +673,7 @@ while cond
 | `kei fix [path] [--dry-run]` | 診断の修正案を 1 つずつ適用し、そのたびに検査し直す。誤りが減らない修正は元に戻す。`--dry-run` は適用せずに一覧を出す（[ADR 0027](adr/0027-diagnostics-and-kei-fix.md)） |
 | `kei verify [path] [--timeout MS]` | Z3 で証明。失敗時は反例（引数とローカル変数の値）と修正ヒント。反例は実行して確かめ、実際に契約違反が起きれば `reproduced`（失敗した入力と行・理由を表示）、起きなければ `not_reproduced`（証明に必要な事実が足りないだけの可能性が高い）と示す。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に保存し、`kei test` が最初に実行する。`--no-replay` で実行確認を省く（[ADR 0024](adr/0024-replay-counterexamples.md)） |
 | `kei test [path] [-n N] [--seed S]` | 契約から PBT を自動生成。境界値 + SMT が解いた入力 + 乱数、失敗時は縮小。1 ケースが 2 秒を超えた関数はそこで打ち切り、`timeout` として警告（証明書では `tested` にならない）。`protocol` の状態探索も行う |
-| `kei check-protocol [path] [--depth N] [--max-states N]` | `protocol` の状態を幅優先で探索し、不変条件の違反と action の失敗（最短の反例列付き、`K0232`）、一度も実行されない action（`K0233`）、どの不変条件も必要としないガード（`K0234`、警告）を報告（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)） |
+| `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N]` | `protocol` の状態を幅優先で探索し、不変条件の違反と action の失敗（最短の反例列付き、`K0232`）、一度も実行されない action（`K0233`）、どの不変条件も必要としないガード（`K0234`、警告）を報告（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)）。`actor` はランダムな action の列をプロトコルと並べて流し、ビューの食い違いを報告（`K0236`、[ADR 0040](adr/0040-actor-refinement-and-stateful-testing.md)） |
 | `kei build [path] [-o out] [--target T] [--cpu C]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否。既定では別のマシンでも動く CPU 水準（x86-64 は x86-64-v2、他はベースライン）向けに生成し、`--cpu`（または `KEI_CPU`）で変更できる（`native` でビルドしたマシン向けに最適化、[ADR 0012](adr/0012-portable-cpu-by-default.md)） |
 | `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
@@ -653,7 +695,7 @@ while cond
 | 範囲 | 種類 |
 |---|---|
 | `K01xx` | 字句・構文 |
-| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` ケイパビリティのない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰、`K0229` スコープとタスクの誤用、`K0230` 呼び出しか `assert` のない `example`、`K0231` action のないプロトコルや値を 1 つずつ試せない action の引数、`K0232` プロトコルの不変条件の違反や action の失敗、`K0233` 一度も実行されない action、`K0234` どの不変条件も必要としないガード（警告）） |
+| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` ケイパビリティのない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰、`K0229` スコープとタスクの誤用、`K0230` 呼び出しか `assert` のない `example`、`K0231` action のないプロトコルや値を 1 つずつ試せない action の引数、`K0232` プロトコルの不変条件の違反や action の失敗、`K0233` 一度も実行されない action、`K0234` どの不変条件も必要としないガード（警告）、`K0235` プロトコルと合わない actor、`K0236` ランダムな action の列でプロトコルから外れる actor） |
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし、`K0304` 矛盾した `requires`、`K0305` 自明な `ensures`、`K0306` 生き残った変異体） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |
