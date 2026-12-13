@@ -67,5 +67,81 @@ protocol TwoPhase {
     invariant prepared_first: forall i in 0..3: tm_prepared[i] ==> prepared_msg[i] && !(rm[i] is Working)
 }
 
+// The TM's decision.
+enum Decision { Undecided, Commit, Abort }
+
+// An implementation of TwoPhase with other data: the TM counts the RMs it
+// knows to be prepared, the prepared messages are a list of RM numbers in
+// the order they were sent, and the decision is one value.
+actor Cluster implements TwoPhase {
+    var rms: [Rm] = [Working, Working, Working]
+    var known: [Bool] = [false, false, false]
+    var votes: Int = 0
+    var sent: [Int] = []
+    var decision: Decision = Undecided
+
+    // the state of TwoPhase that each state of Cluster stands for
+    refines {
+        rm: rms,
+        tm_done: !(decision is Undecided),
+        tm_prepared: known,
+        prepared_msg: [has(sent, 0), has(sent, 1), has(sent, 2)],
+        commit_msg: decision is Commit,
+        abort_msg: decision is Abort,
+    }
+
+    action tm_rcv_prepared(r: Int) {
+        if !known[r] {
+            known[r] = true
+            votes = votes + 1
+        }
+    }
+
+    action tm_commit() {
+        if votes == 3 {
+            decision = Commit
+        }
+    }
+
+    action tm_abort() {
+        decision = Abort
+    }
+
+    action rm_prepare(r: Int) {
+        rms[r] = Prepared
+        sent = push(sent, r)
+    }
+
+    action rm_choose_to_abort(r: Int) {
+        rms[r] = Aborted
+    }
+
+    action rm_rcv_commit(r: Int) {
+        rms[r] = Committed
+    }
+
+    action rm_rcv_abort(r: Int) {
+        rms[r] = Aborted
+    }
+
+    invariant sizes: len(rms) == 3 && len(known) == 3
+    invariant counted: votes == ones(known)
+    invariant rm_numbers: forall i in 0..len(sent): 0 <= sent[i] && sent[i] < 3
+}
+
+// r is in xs
+spec fn has(xs: [Int], r: Int) -> Bool {
+    return exists i in 0..len(xs): xs[i] == r
+}
+
+// the number of true among the first three
+spec fn ones(bs: [Bool]) -> Int {
+    return one(bs[0]) + one(bs[1]) + one(bs[2])
+}
+
+spec fn one(b: Bool) -> Int {
+    return if b { 1 } else { 0 }
+}
+
 fn main() {
 }

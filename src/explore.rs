@@ -97,10 +97,29 @@ static uint64_t kx_hash(const unsigned char *b, size_t n) { uint64_t h = 1469598
         o.push_str(&one(prog, pi, pr)?);
         let _ = writeln!(cases, "        case {pi}: return kx{pi}_run(depth, mutant, limit);");
     }
+    o.push_str(
+        r#"
+static uint64_t ka_rng;
+static uint64_t ka_next(void) { uint64_t z = (ka_rng += 0x9E3779B97F4A7C15ULL); z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL; z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL; return z ^ (z >> 31); }
+static int64_t ka_below(int64_t n) { return (int64_t)(ka_next() % (uint64_t)n); }
+"#,
+    );
+    let mut acases = String::new();
+    for (ai, a) in prog.actors.iter().enumerate() {
+        o.push_str(&actor(prog, ai, a)?);
+        let _ = writeln!(acases, "        case {ai}: return ka{ai}_main(seqs, len, seed);");
+    }
     let _ = write!(
         o,
         r#"int main(int argc, char **argv) {{
     setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc == 6 && strcmp(argv[1], "actor") == 0) {{
+        int which = atoi(argv[2]); int64_t seqs = atoll(argv[3]); int64_t len = atoll(argv[4]); uint64_t seed = strtoull(argv[5], NULL, 10);
+        (void)seqs; (void)len; (void)seed;
+        switch (which) {{
+{acases}        }}
+        return 2;
+    }}
     if (argc < 5) return 2;
     int which = atoi(argv[1]); int64_t depth = atoll(argv[2]); int mutant = atoi(argv[3]); int64_t limit = atoll(argv[4]);
     switch (which) {{
@@ -108,6 +127,255 @@ static uint64_t kx_hash(const unsigned char *b, size_t n) { uint64_t h = 1469598
     return 2;
 }}
 "#
+    );
+    Ok(o)
+}
+
+/// How each action parameter takes its values, and the C expression of
+/// argument k (from the array `a`).
+fn domains<'a>(prog: &Program, pr: &'a Protocol, a: &'a ProtoAction, own: &[Param]) -> Result<Vec<Dom<'a>>, String> {
+    let mut ds = Vec::new();
+    for (q, fp) in a.params.iter().zip(own) {
+        let d = match (&q.range, prog.base(&fp.ty)) {
+            (Some((lo, hi)), _) => Dom::Range(lo, hi),
+            (None, TypeRef::Bool) => Dom::Values(2),
+            (None, TypeRef::Named(n)) if prog.find_enum(&n).is_some_and(|e| e.variants.iter().all(|v| v.fields.is_empty())) => {
+                Dom::Values(prog.find_enum(&n).unwrap().variants.len() as u64)
+            }
+            _ => return Err(format!("protocol `{}`: parameter `{}` of action `{}` cannot be enumerated", pr.name, q.name, a.label)),
+        };
+        ds.push(d);
+    }
+    Ok(ds)
+}
+
+fn arg_expr(prog: &Program, own: &[Param], k: usize) -> String {
+    match prog.base(&own[k].ty) {
+        TypeRef::Bool => format!("(a[{k}] != 0)"),
+        TypeRef::Named(n) if prog.find_enum(&n).is_some() => {
+            format!("({{ k_{n} v_; memset(&v_, 0, sizeof v_); v_.tag = (int)a[{k}]; v_; }})")
+        }
+        _ => format!("a[{k}]"),
+    }
+}
+
+/// Stateful testing of an actor (roadmap V8, ADR 0040): sequences of
+/// random actions that the protocol allows, run on the protocol and on the
+/// actor side by side; after each step the actor's view must be the
+/// protocol's state. A failing sequence is shrunk by dropping steps.
+fn actor(prog: &Program, ai: usize, act: &Actor) -> Result<String, String> {
+    let (pi, pr) = prog
+        .protocols
+        .iter()
+        .enumerate()
+        .find(|(_, p)| p.name == act.protocol)
+        .ok_or_else(|| format!("actor `{}`: no protocol `{}`", act.name, act.protocol))?;
+    let psd = prog.find_struct(&pr.state).ok_or_else(|| format!("protocol `{}`: no state struct", pr.name))?;
+    let asd = prog.find_struct(&act.state).ok_or_else(|| format!("actor `{}`: no state struct", act.name))?;
+    let pfields: Vec<&String> = psd.fields.iter().map(|(f, _)| f).collect();
+    let afields: Vec<&String> = asd.fields.iter().map(|(f, _)| f).collect();
+    let pvals = |s: &str| pfields.iter().map(|f| format!("{s}->{f}")).collect::<Vec<_>>();
+    let pptrs = |s: &str| pfields.iter().map(|f| format!("&{s}->{f}")).collect::<Vec<_>>();
+    let avals = |s: &str| afields.iter().map(|f| format!("{s}->{f}")).collect::<Vec<_>>();
+    let aptrs = |s: &str| afields.iter().map(|f| format!("&{s}->{f}")).collect::<Vec<_>>();
+    let (pst, ast) = (format!("k_{}", pr.state), format!("k_{}", act.state));
+    let p = format!("ka{ai}");
+    let maxp = pr.actions.iter().map(|a| a.params.len()).max().unwrap_or(0).max(1);
+    let mut o = String::new();
+    let _ = write!(
+        o,
+        r#"
+/* ---- actor {name} implements {proto} */
+typedef struct {{ int act; int64_t args[{maxp}]; }} {p}_step;
+static int {p}_view_eq(const {ast} *c, const {pst} *s) {{
+    kei_spec_ovf = 0;
+    {pst} v = k_{view}({avals});
+    kx_buf x = {{0, 0, 0}}, y = {{0, 0, 0}};
+    kh_{pstate}(&x, v); kh_{pstate}(&y, *s);
+    int eq = x.n == y.n && memcmp(x.b, y.b, x.n) == 0;
+    free(x.b); free(y.b);
+    return eq;
+}}
+static void {p}_print_view(const {ast} *c) {{ kei_spec_ovf = 0; kp_{pstate}_(k_{view}({avals})); }}
+"#,
+        name = act.name,
+        proto = pr.name,
+        view = act.view,
+        pstate = pr.state,
+        avals = avals("c").join(", "),
+    );
+    // one step: 0 done, 1 not allowed by the protocol, 2 the actor's action
+    // failed, 3 the views differ, 4 the protocol's action failed
+    let mut cases = String::new();
+    let mut gens = String::new();
+    let mut labels = Vec::new();
+    for (hi, h) in act.actions.iter().enumerate() {
+        let (pai, pa) = pr
+            .actions
+            .iter()
+            .enumerate()
+            .find(|(_, x)| x.label == h.label)
+            .ok_or_else(|| format!("actor `{}`: `{}` is not an action of `{}`", act.name, h.label, pr.name))?;
+        let pf = prog.find_fn(&pa.func).ok_or_else(|| format!("protocol `{}`: no function for `{}`", pr.name, pa.label))?;
+        let own = &pf.params[pfields.len()..];
+        let args: Vec<String> = (0..own.len()).map(|k| arg_expr(prog, own, k)).collect();
+        let join = |v: Vec<String>| v.into_iter().chain(args.iter().cloned()).collect::<Vec<_>>().join(", ");
+        let _ = write!(
+            cases,
+            r#"    case {hi}: {{
+        kei_spec_ovf = 0;
+        if (!k_{pfunc}__pre({pre}) || kei_spec_ovf) return 1;
+        if (setjmp(kei_jb)) {{ kei_testing = 0; return 4; }}
+        kei_testing = 1; k_{pfunc}({pcall}); kei_testing = 0;
+        if (setjmp(kei_jb)) {{ kei_testing = 0; return 2; }}
+        kei_testing = 1; k_{hfunc}({hcall}); kei_testing = 0;
+        break;
+    }}
+"#,
+            pfunc = pa.func,
+            hfunc = h.func,
+            pre = join(pvals("s")),
+            pcall = join(pptrs("s")),
+            hcall = join(aptrs("c")),
+        );
+        let mut g = format!(
+            "    case {hi}:
+"
+        );
+        for (k, d) in domains(prog, pr, pa, own)?.iter().enumerate() {
+            match d {
+                Dom::Range(lo, hi) => {
+                    let prev: Vec<String> = pvals("s").into_iter().chain((0..k).map(|j| arg_expr(prog, own, j))).collect();
+                    let _ = writeln!(
+                        g,
+                        "        {{ kei_spec_ovf = 0; int64_t lo = k_{lo}({pa}), hi = k_{hi}({pa}); if (kei_spec_ovf || hi <= lo) return 0; a[{k}] = lo + ka_below(hi - lo); }}",
+                        pa = prev.join(", ")
+                    );
+                }
+                Dom::Values(n) => {
+                    let _ = writeln!(g, "        a[{k}] = ka_below({n});");
+                }
+            }
+        }
+        g.push_str(
+            "        return 1;
+",
+        );
+        gens.push_str(&g);
+        labels.push((h.label.clone(), pai));
+    }
+    let nact = act.actions.len();
+    let label_list: Vec<String> = labels.iter().map(|(l, _)| format!("\"{l}\"")).collect();
+    let pa_list: Vec<String> = labels.iter().map(|(_, i)| i.to_string()).collect();
+    let _ = write!(
+        o,
+        r#"static const char *{p}_acts[] = {{ {acts} }};
+static const int {p}_pacts[] = {{ {pacts} }};
+static uint64_t {p}_counts[{nact1}];
+static int {p}_do({pst} *s, {ast} *c, const {p}_step *st) {{
+    const int64_t *a = st->args; (void)a;
+    switch (st->act) {{
+{cases}    }}
+    return {p}_view_eq(c, s) ? 0 : 3;
+}}
+/* a random action of the actor with random arguments in the protocol's
+   ranges; 0 when the protocol has no value for a range */
+static int {p}_gen({p}_step *st, const {pst} *s) {{
+    memset(st, 0, sizeof *st);
+    st->act = (int)ka_below({nact});
+    int64_t *a = st->args; (void)a; (void)s;
+    switch (st->act) {{
+{gens}    }}
+    return 0;
+}}
+/* run n steps from the initial states: 0 when all ran and agreed, 1 when a
+   step was not allowed, else the code of the first failure (5: the actor's
+   initial state failed, 6: the initial views differ) at *at; with print,
+   the trace as JSON */
+static int {p}_replay(const {p}_step *steps, int64_t n, int print, int64_t *at) {{
+    {pst} s; {ast} c;
+    *at = -1;
+    if (setjmp(kei_jb)) {{ kei_testing = 0; return 5; }}
+    kei_testing = 1; s = k_{pinit}(); c = k_{ainit}(); kei_testing = 0;
+    if (print) {{ printf("[{{\"action\":\"init\",\"args\":{{}},\"state\":"); kp_{pstate}_(s); printf(",\"view\":"); {p}_print_view(&c); printf("}}"); }}
+    if (!{p}_view_eq(&c, &s)) {{ if (print) printf("]"); return 6; }}
+    for (int64_t i = 0; i < n; i++) {{
+        int r = {p}_do(&s, &c, &steps[i]);
+        if (r == 1) {{ if (print) printf("]"); return 1; }}
+        if (print) {{
+            int pa = {p}_pacts[steps[i].act];
+            printf(",{{\"action\":\"%s\",\"args\":{{", {p}_acts[steps[i].act]); kx{pi}_print_args(pa, steps[i].args); printf("}},\"state\":");
+            kp_{pstate}_(s); printf(",\"view\":"); if (r == 2) printf("null"); else {p}_print_view(&c); printf("}}");
+        }}
+        if (r != 0) {{ *at = i; if (print) printf("]"); return r; }}
+    }}
+    if (print) printf("]");
+    return 0;
+}}
+static int {p}_main(int64_t seqs, int64_t len, uint64_t seed) {{
+    {p}_step *steps = ({p}_step *)calloc((size_t)(len > 0 ? len : 1), sizeof *steps);
+    int64_t total = 0, at = -1;
+    int code = 0; int64_t n = 0, q = 0;
+    code = {p}_replay(steps, 0, 0, &at);
+    for (q = 0; q < seqs && code == 0; q++) {{
+        ka_rng = seed * 0x100000001B3ULL + (uint64_t)q;
+        {pst} s; {ast} c;
+        if (setjmp(kei_jb)) {{ kei_testing = 0; code = 5; break; }}
+        kei_testing = 1; s = k_{pinit}(); c = k_{ainit}(); kei_testing = 0;
+        for (n = 0; n < len; ) {{
+            int r = 1;
+            for (int tries = 0; r == 1 && tries < 64; tries++) {{
+                if ({p}_gen(&steps[n], &s)) r = {p}_do(&s, &c, &steps[n]);
+            }}
+            if (r == 1) break;
+            {p}_counts[steps[n].act]++;
+            n++;
+            if (r != 0) {{ code = r; break; }}
+        }}
+        total += n;
+    }}
+    if (code != 0 && code < 5) {{
+        /* shrink: drop steps while the sequence still fails */
+        int again = 1;
+        while (again) {{
+            again = 0;
+            for (int64_t i = 0; i < n && n > 1; i++) {{
+                {p}_step *t = ({p}_step *)malloc((size_t)n * sizeof *t);
+                int64_t m = 0;
+                for (int64_t j = 0; j < n; j++) if (j != i) t[m++] = steps[j];
+                int64_t at2 = -1;
+                int r = {p}_replay(t, m, 0, &at2);
+                if (r >= 2) {{ memcpy(steps, t, (size_t)(at2 + 1) * sizeof *t); n = at2 + 1; code = r; again = 1; free(t); break; }}
+                free(t);
+            }}
+        }}
+        {p}_replay(steps, n, 0, &at);
+    }}
+    if (code != 0) {{
+        static const char *kinds[] = {{ "", "", "action", "view", "protocol", "init", "init_view" }};
+        const char *msg = kei_fail_msg ? kei_fail_msg : "";
+        char *keep = (char *)malloc(strlen(msg) + 1); strcpy(keep, msg);
+        int64_t at3 = -1;
+        printf("{{\"status\":\"failed\",\"kind\":\"%s\",\"name\":", kinds[code]);
+        kr_json_str(at >= 0 ? {p}_acts[steps[at].act] : "init");
+        printf(",\"message\":"); kr_json_str(code == 2 || code == 4 || code == 5 ? keep : "");
+        printf(",\"sequences\":%lld,\"seed\":%llu,\"trace\":", (long long)q, (unsigned long long)seed);
+        {p}_replay(steps, n, 1, &at3);
+        printf("}}\n");
+        return 1;
+    }}
+    printf("{{\"status\":\"ok\",\"sequences\":%lld,\"steps\":%lld,\"seed\":%llu,\"actions\":{{", (long long)seqs, (long long)total, (unsigned long long)seed);
+    for (int i = 0; i < {nact}; i++) printf("%s\"%s\":%llu", i ? "," : "", {p}_acts[i], (unsigned long long){p}_counts[i]);
+    printf("}}}}\n");
+    return 0;
+}}
+"#,
+        acts = if label_list.is_empty() { "\"\"".to_string() } else { label_list.join(", ") },
+        pacts = if pa_list.is_empty() { "0".to_string() } else { pa_list.join(", ") },
+        nact1 = nact.max(1),
+        pinit = pr.init,
+        ainit = act.init,
+        pstate = pr.state,
     );
     Ok(o)
 }

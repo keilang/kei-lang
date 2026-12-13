@@ -100,7 +100,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | X3 | `kei spec`（LLM 用言語仕様）と skills | X | L2 | v0.4 | ✅ |
 | C4 | 決定的シミュレーションテスト | C | C2 | v0.5 | ⬜ |
 | V7 | `protocol` と有界モデル検査 | V | L4, C2 | v0.5 | ✅ |
-| V8 | `actor implements` と状態付き PBT | V | V7 | v0.5 | ⬜ |
+| V8 | `actor implements` と状態付き PBT | V | V7 | v0.5 | ✅ |
 | X4 | Kei 版 vericoding ベンチ | X | X1, X2 | v0.5 | ⬜ |
 | X5 | 仕様凍結ワークフロー | X | X4, V3 | v0.5 | ⬜ |
 | X6 | 不変条件・補題の候補提示 | X | X2, V5 | v0.5 | ⬜ |
@@ -264,11 +264,12 @@ graph LR
 **V7 `protocol` と有界モデル検査**
 - 内容: [02-concept.md §2.6](02-concept.md) の `protocol`。`kei check-protocol` で明示状態探索（有界）。不変条件違反は反例トレース（action の列）で返す。
 - 完了条件: 2 相コミットと、わざとバグを入れた版を例題として置き、前者は深さ 10 まで違反なし、後者は最短の反例トレースを出す。すべての action が到達可能であること（空虚な成功でないこと）を報告し、不変条件を 1 つずつ壊した変異仕様がすべて検出される。
-- 実装: `protocol P { var x: T = 初期値 ... action a(i in lo..hi, b: Bool) requires ガード { ... } invariant 名前: 式 }`。フロントエンドが状態の構造体 `P`・`P@init`・action ごとの関数 `P@a`（状態変数を `inout` 引数に取り、ガードと全不変条件を `requires` に持つ）・不変条件ごとの `spec fn` に展開するため、action は `kei verify` で証明される。探索器は checked モードの C で、幅優先・状態のバイト列符号化・最短の反例列（K0232）。一度も実行されない action は K0233、ガードを外しても不変条件が破れない action は警告 K0234。`kei check-protocol`・`kei test`・`kei cert`・MCP `kei_check_protocol`。examples/twophase.kei（TLA+ の TwoPhase、288 状態、深さ 11 で全状態）と、不変条件ごとのバグ版（`tests/protocol`）。ガードの変異は 7 つ中 6 つを検出し、残る 1 つ（`rm_prepare`）は履歴の性質で、V8 の精緻化で扱う（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)、`tests/protocol.rs`）。
+- 実装: `protocol P { var x: T = 初期値 ... action a(i in lo..hi, b: Bool) requires ガード { ... } invariant 名前: 式 }`。フロントエンドが状態の構造体 `P`・`P@init`・action ごとの関数 `P@a`（状態変数を `inout` 引数に取り、ガードと全不変条件を `requires` に持つ）・不変条件ごとの `spec fn` に展開するため、action は `kei verify` で証明される。探索器は checked モードの C で、幅優先・状態のバイト列符号化・最短の反例列（K0232）。一度も実行されない action は K0233、ガードを外しても不変条件が破れない action は警告 K0234。`kei check-protocol`・`kei test`・`kei cert`・MCP `kei_check_protocol`。examples/twophase.kei（TLA+ の TwoPhase、288 状態、深さ 11 で全状態）と、不変条件ごとのバグ版（`tests/protocol`）。ガードの変異は 7 つ中 6 つを検出し、残る 1 つ（`rm_prepare`）は履歴の性質で、プロトコル同士の精緻化で扱う（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)、`tests/protocol.rs`）。
 
 **V8 `actor implements` と状態付き PBT**
 - 内容: actor のハンドラがプロトコルの action の精緻化であることを契約として証明し、さらに action 列をランダム生成して実装に流す状態付き PBT。
 - 完了条件: V7 の 2 相コミットを actor で実装し、精緻化が proved、状態付き PBT 1 万系列合格。バグ版実装は検出される。
+- 実装: `actor A implements P { var ... refines { x: 式, ... } action a(引数) { ... } invariant 名前: 式 }`。`refines` は精緻化写像（ビュー）で、フロントエンドが構造体 `A`・`A@init`（ビューが `P` の初期状態であることを ensures に持つ）・ビューの `spec fn A@abs`・action ごとの関数 `A@a`（actor の不変条件、ビューでの `P` の不変条件、`P` の action を実行できることを requires に持つ）に展開する。検証器は `A@a` の終了点で、古いビューに `P@a` の本体を記号実行した結果と新しいビューが状態変数ごとに構造的に等しいことを証明する。`kei check-protocol`・`kei test`・`kei cert` は既定で最大 20 手の列を 10000 本、`P` と actor に並べて流し、食い違いを縮めた列で報告する（K0236）。actor とプロトコルの不一致は K0235。examples/twophase.kei の `Cluster`（別のデータ表現の実装、全 action が proved、1 万系列が約 1 秒）とバグ版（`tests/protocol/actor_bug.kei`）。プロトコル同士の精緻化と実行時の actor（メッセージ・並行実行）は今後（[ADR 0040](adr/0040-actor-refinement-and-stateful-testing.md)、`tests/protocol.rs`）。
 
 **V9 extern の契約テスト必須化**
 - 内容: `extern fn` に `ensures` を書いた場合、それを PBT で必ず検査する（信頼基盤を「信じる」から「テストで裏付ける」へ）。

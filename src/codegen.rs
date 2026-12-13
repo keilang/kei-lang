@@ -3454,8 +3454,9 @@ pub fn testable(prog: &Program) -> Vec<&FnDecl> {
         .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern | FnKind::Lemma))
         // Imported packages are tested in their own module, not by importers.
         .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
-        // a protocol's initial state is checked by the protocol explorer
-        .filter(|f| !prog.protocols.iter().any(|p| p.init == f.name))
+        // initial states are checked by the protocol explorer and by
+        // stateful testing of actors
+        .filter(|f| !prog.protocols.iter().any(|p| p.init == f.name) && !prog.actors.iter().any(|a| a.init == f.name))
         .filter(|f| f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout))
         .collect()
 }

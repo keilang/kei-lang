@@ -119,6 +119,7 @@ fn test_and_cert_explore_protocols_too() {
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("ok      protocol `TwoPhase`: invariants hold in 288 states within 10 actions"), "{err}");
     assert!(!err.contains("TwoPhase@init"), "the initial state is the explorer's to check: {err}");
+    assert!(err.contains("ok      actor `Cluster` implements `TwoPhase`: 10000 random sequences"), "{err}");
     let (code, _, err) = kei(&["test", "tests/protocol/bug_commit.kei"]);
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("K0232"), "{err}");
@@ -130,4 +131,62 @@ fn test_and_cert_explore_protocols_too() {
     assert_eq!(p["states"], 288);
     assert_eq!(p["depth"], 10);
     assert_eq!(p["mutants_caught"], 6);
+    let a = &c["actors"][0];
+    assert_eq!(a["implements"], "TwoPhase");
+    assert_eq!(a["status"], "tested");
+    assert_eq!(a["seed"], 42);
+}
+
+#[test]
+fn an_actor_refines_its_protocol() {
+    // proved: every action of the actor does to its view what the
+    // protocol's action does to the protocol's state
+    let (code, _, err) = kei(&["verify", "examples/twophase.kei", "--strict"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("proved   function `Cluster@rm_prepare`"), "{err}");
+    assert!(err.contains("proved   function `Cluster@init`"), "{err}");
+    // tested: ten thousand random sequences agree with the protocol
+    let (code, v) = check("examples/twophase.kei", &[]);
+    assert_eq!(code, 0, "{v}");
+    let a = &v["actors"][0];
+    assert_eq!(a["name"], "Cluster");
+    assert_eq!(a["implements"], "TwoPhase");
+    assert_eq!(a["status"], "tested");
+    assert_eq!(a["sequences"], 10000);
+    for (name, n) in a["actions"].as_object().unwrap() {
+        assert!(n.as_u64().unwrap() > 0, "{name} never run");
+    }
+}
+
+#[test]
+fn an_actor_that_parts_from_its_protocol_is_caught_twice() {
+    // the proof fails at the action, with the state variable that differs
+    let (code, _, err) = kei(&["verify", "tests/protocol/actor_bug.kei"]);
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("in `Cluster@rm_prepare`: cannot prove the view's `prepared_msg` is what `TwoPhase.rm_prepare` makes it"),
+        "{err}"
+    );
+    // stateful testing finds the shortest sequence and the variable that differs
+    let (code, v) = check("tests/protocol/actor_bug.kei", &[]);
+    assert_eq!(code, 1);
+    assert_eq!(v["actors"][0]["status"], "failed");
+    assert!(codes(&v).contains(&"K0236".to_string()), "{v}");
+    let d = v["diagnostics"].as_array().unwrap().iter().find(|d| d["code"] == "K0236").unwrap();
+    let m = d["message"].as_str().unwrap();
+    assert!(m.contains("after 1 action(s), ending with `rm_prepare`"), "{m}");
+    assert!(m.contains("`prepared_msg`: the protocol has"), "{m}");
+}
+
+#[test]
+fn an_actor_must_match_its_protocol() {
+    let (code, out, err) = kei(&["check", "tests/protocol/bad_actor.kei", "--json"]);
+    assert_eq!(code, 1, "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let ds = v["diagnostics"].as_array().unwrap();
+    // reported alone: the generated functions are not checked until the actor fits
+    assert!(ds.iter().all(|d| d["code"] == "K0235"), "{v}");
+    let ms: Vec<&str> = ds.iter().map(|d| d["message"].as_str().unwrap()).collect();
+    assert!(ms.iter().any(|m| m.contains("takes (who: Int), but the protocol's action takes ()")), "{ms:?}");
+    assert!(ms.iter().any(|m| m.contains("`steal` of actor `Mutex` is not an action of protocol `Lock`")), "{ms:?}");
 }

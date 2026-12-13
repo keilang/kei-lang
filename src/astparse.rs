@@ -585,6 +585,30 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
                 }
                 p.protocols.push(proto);
             }
+            "actor" => {
+                // (actor NAME PROTOCOL STATE INIT VIEW (action LABEL FN) ... (invariant LABEL FN) ... @pos)
+                let span = rd.span(r.last().ok_or("empty actor")?)?;
+                let mut actor = Actor {
+                    name: atom(get(r, 0)?)?.into(),
+                    protocol: atom(get(r, 1)?)?.into(),
+                    state: atom(get(r, 2)?)?.into(),
+                    init: atom(get(r, 3)?)?.into(),
+                    view: atom(get(r, 4)?)?.into(),
+                    actions: vec![],
+                    invariants: vec![],
+                    span,
+                };
+                for x in &r[5..r.len() - 1] {
+                    let (h, l) = form(x)?;
+                    let (label, func) = (atom(get(l, 0)?)?.to_string(), atom(get(l, 1)?)?.to_string());
+                    match h {
+                        "action" => actor.actions.push(ActorAction { label, func }),
+                        "invariant" => actor.invariants.push(ProtoInvariant { label, func }),
+                        o => return Err(format!("unknown actor item `{o}`")),
+                    }
+                }
+                p.actors.push(actor);
+            }
             o => return Err(format!("unknown declaration `{o}`")),
         }
     }

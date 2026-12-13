@@ -292,6 +292,7 @@ pub struct Program {
     pub enums: Vec<EnumDecl>,
     pub fns: Vec<FnDecl>,
     pub protocols: Vec<Protocol>,
+    pub actors: Vec<Actor>,
 }
 
 /// A `protocol` (roadmap V7, ADR 0039). The Kei front end turns it into
@@ -330,6 +331,31 @@ pub struct ProtoParam {
 
 #[derive(Debug, Clone)]
 pub struct ProtoInvariant {
+    pub label: String,
+    pub func: String,
+}
+
+/// An `actor P implements Q` (roadmap V8, ADR 0040). The Kei front end
+/// turns it into ordinary declarations: the struct of its state, the
+/// function that returns the initial state, `view` (the spec fn that maps
+/// a state to a state of the protocol), the actions and the invariants.
+/// Each action `A@a` takes the state (inout) and then the parameters of the
+/// protocol's action `a`; the verifier proves that it changes the view as
+/// the protocol's action changes the protocol's state.
+#[derive(Debug, Clone)]
+pub struct Actor {
+    pub name: String,
+    pub protocol: String,
+    pub state: String,
+    pub init: String,
+    pub view: String,
+    pub actions: Vec<ActorAction>,
+    pub invariants: Vec<ProtoInvariant>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ActorAction {
     pub label: String,
     pub func: String,
 }

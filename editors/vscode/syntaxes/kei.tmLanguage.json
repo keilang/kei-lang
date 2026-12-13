@@ -37,7 +37,7 @@
       ]
     },
     "declaration": {
-      "match": "\\b(fn|struct|enum|type|property|example|protocol|action)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "match": "\\b(fn|struct|enum|type|property|example|protocol|action|actor)\\s+([A-Za-z_][A-Za-z0-9_]*)",
       "captures": {
         "1": { "name": "keyword.declaration.kei" },
         "2": { "name": "entity.name.function.kei" }
@@ -47,7 +47,7 @@
       "patterns": [
         { "name": "keyword.other.contract.kei", "match": "\\b(requires|ensures|invariant|decreases|assert|forall|exists|old|result|self|reveal)\\b" },
         { "name": "keyword.control.kei", "match": "\\b(if|else|while|return|match|in|is|scope|select)\\b" },
-        { "name": "keyword.other.kei", "match": "\\b(fn|let|var|type|where|property|struct|enum|spec|opaque|lemma|example|protocol|action|pub|import|extern|inout)\\b" },
+        { "name": "keyword.other.kei", "match": "\\b(fn|let|var|type|where|property|struct|enum|spec|opaque|lemma|example|protocol|action|actor|implements|refines|pub|import|extern|inout)\\b" },
         { "name": "constant.language.boolean.kei", "match": "\\b(true|false)\\b" }
       ]
     },

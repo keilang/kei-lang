@@ -1412,8 +1412,30 @@ fn name_expr(toks: [lex.Token], inout p: P) -> Int
         let k = add(&p, mk("var", name, t.line, t.col, none()))
         return k
     }
-    bump(toks, &p)
+    let fields = lit_fields(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("lit", name, t.line, t.col, fields))
+    return k
+}
+
+// `{ f: e, ... }`: the "finit" nodes of a struct literal (also the
+// `refines` of an actor).
+fn lit_fields(toks: [lex.Token], inout p: P) -> [Int]
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures refs(p, result)
+    decreases (len(toks) - p.pos) * 16 + 0
+{
+    let n0 = len(p.nodes)
     var fields = none()
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return fields
+    }
     let start = p.pos
     var more = true
     while more && !is_sym(toks, p.pos, "}")
@@ -1424,26 +1446,22 @@ fn name_expr(toks: [lex.Token], inout p: P) -> Int
         let ft = toks[p.pos]
         let f = ident(toks, &p, "field name")
         if p.failed {
-            return -1
+            return fields
         }
         expect(toks, &p, ":", "`:`")
         if p.failed {
-            return -1
+            return fields
         }
         let v = expr(toks, &p)
         if p.failed {
-            return -1
+            return fields
         }
         let fk = add(&p, mk("finit", f, ft.line, ft.col, [v]))
         fields = push(fields, fk)
         more = eat(toks, &p, ",")
     }
     expect(toks, &p, "}", "`}`")
-    if p.failed {
-        return -1
-    }
-    let k = add(&p, mk("lit", name, t.line, t.col, fields))
-    return k
+    return fields
 }
 
 // ---- statements
@@ -2451,38 +2469,9 @@ fn protocol_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     if p.failed {
         return -1
     }
-    // state variables: "pvar" nodes over the type and the initial value
-    var vars = none()
-    let s0 = p.pos
-    while is_sym(toks, p.pos, "var")
-        invariant n0 <= len(p.nodes) && refs(p, vars)
-        invariant good(toks, p) && !p.failed && s0 <= p.pos
-        decreases len(toks) - p.pos
-    {
-        bump(toks, &p)
-        let vt = toks[p.pos]
-        let v = ident(toks, &p, "state variable name")
-        if p.failed {
-            return -1
-        }
-        expect(toks, &p, ":", "`:` and the type of the state variable")
-        if p.failed {
-            return -1
-        }
-        let ty = type_ref(toks, &p)
-        if p.failed {
-            return -1
-        }
-        expect(toks, &p, "=", "`=` and the initial value of the state variable")
-        if p.failed {
-            return -1
-        }
-        let e = expr(toks, &p)
-        if p.failed {
-            return -1
-        }
-        let vk = add(&p, mk("pvar", v, vt.line, vt.col, [ty, e]))
-        vars = push(vars, vk)
+    let vars = state_vars(toks, &p)
+    if p.failed {
+        return -1
     }
     let sv = state_nodes(&p, vars)
     let head = state_decls(&p, name, t.line, t.col, sv, public)
@@ -2515,8 +2504,355 @@ fn protocol_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         return -1
     }
     bump(toks, &p)
-    let k = assemble_protocol(&p, name, t.line, t.col, head, drafts, invs, sv.sparams, public)
+    let k = assemble_protocol(&p, name, t.line, t.col, head, drafts, invs, sv, public)
     return k
+}
+
+// `var x: T = e` items: "pvar" nodes over the type and the initial value.
+fn state_vars(toks: [lex.Token], inout p: P) -> [Int]
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures refs(p, result)
+{
+    let n0 = len(p.nodes)
+    var vars = none()
+    let s0 = p.pos
+    while is_sym(toks, p.pos, "var")
+        invariant n0 <= len(p.nodes) && refs(p, vars)
+        invariant good(toks, p) && !p.failed && s0 <= p.pos
+        decreases len(toks) - p.pos
+    {
+        bump(toks, &p)
+        let vt = toks[p.pos]
+        let v = ident(toks, &p, "state variable name")
+        if p.failed {
+            return vars
+        }
+        expect(toks, &p, ":", "`:` and the type of the state variable")
+        if p.failed {
+            return vars
+        }
+        let ty = type_ref(toks, &p)
+        if p.failed {
+            return vars
+        }
+        expect(toks, &p, "=", "`=` and the initial value of the state variable")
+        if p.failed {
+            return vars
+        }
+        let e = expr(toks, &p)
+        if p.failed {
+            return vars
+        }
+        let vk = add(&p, mk("pvar", v, vt.line, vt.col, [ty, e]))
+        vars = push(vars, vk)
+    }
+    return vars
+}
+
+// `actor NAME implements P { var ...  refines { f: e, ... }  action a(x: T)
+// { ... }  invariant name: e }` (roadmap V8, ADR 0040): an implementation
+// of protocol P. Its state is the struct NAME with `NAME@init`; `refines`
+// gives the state of P that each state of the actor stands for (the spec
+// fn `NAME@abs`, its view); each action is the function `NAME@a` over the
+// state, which assumes the actor's invariants, P's invariants of the view
+// and that P's action a may run in the view, and keeps the actor's
+// invariants. That it does what P's action does to the view is an
+// obligation of the verifier. The "actor" node lists them (`show_decl`).
+fn actor_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let name = ident(toks, &p, "actor name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "implements", "`implements` and the protocol that the actor implements")
+    if p.failed {
+        return -1
+    }
+    let pname = ident(toks, &p, "protocol name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "{", "`{`")
+    if p.failed {
+        return -1
+    }
+    let vars = state_vars(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let sv = state_nodes(&p, vars)
+    var view = -1
+    var drafts = none()
+    var invs = none()
+    let s1 = p.pos
+    while is_sym(toks, p.pos, "refines") || is_sym(toks, p.pos, "action") || is_sym(toks, p.pos, "invariant")
+        invariant n0 <= len(p.nodes) && refs(p, drafts) && refs(p, invs) && ref(p, view)
+        invariant refs(p, sv.fields) && refs(p, sv.inits) && refs(p, sv.sparams) && refs(p, sv.vparams)
+        invariant good(toks, p) && !p.failed && s1 <= p.pos
+        decreases len(toks) - p.pos
+    {
+        if is_sym(toks, p.pos, "refines") {
+            if view >= 0 {
+                fail(toks, &p, "an actor has one `refines`")
+                return -1
+            }
+            let vt = toks[p.pos]
+            bump(toks, &p)
+            let fs = lit_fields(toks, &p)
+            if p.failed {
+                return -1
+            }
+            view = add(&p, mk("lit", pname, vt.line, vt.col, fs))
+        } else if is_sym(toks, p.pos, "action") {
+            let d = handler_decl(toks, &p)
+            if p.failed {
+                return -1
+            }
+            drafts = push(drafts, d)
+        } else {
+            let v = invariant_decl(toks, &p, name, sv.vparams, public)
+            if p.failed {
+                return -1
+            }
+            invs = push(invs, v)
+        }
+    }
+    if !is_sym(toks, p.pos, "}") {
+        let found = describe(toks[p.pos].tok)
+        fail(toks, &p, "expected `refines`, `action`, `invariant` or `}` in an actor, found " + found)
+        return -1
+    }
+    if view < 0 {
+        fail(toks, &p, "actor `" + name + "` needs `refines { ... }`: the state of `" + pname + "` that each state of the actor stands for")
+        return -1
+    }
+    bump(toks, &p)
+    let k = assemble_actor(&p, name, pname, t.line, t.col, sv, view, drafts, invs, public)
+    return k
+}
+
+// `action a(x: T, ...) { body }` in an actor: an "adraft" node over the
+// parameters and the body.
+fn handler_decl(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let a = ident(toks, &p, "action name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "(", "`(`")
+    if p.failed {
+        return -1
+    }
+    var own = none()
+    if !is_sym(toks, p.pos, ")") {
+        let s0 = p.pos
+        var more = true
+        while more
+            invariant n0 <= len(p.nodes) && refs(p, own)
+            invariant good(toks, p) && !p.failed && s0 <= p.pos
+            decreases len(toks) - p.pos
+        {
+            let pt = toks[p.pos]
+            let x = ident(toks, &p, "parameter name")
+            if p.failed {
+                return -1
+            }
+            expect(toks, &p, ":", "`:` and the type of the parameter, as in the protocol (Int for `x in lo..hi`)")
+            if p.failed {
+                return -1
+            }
+            let ty = type_ref(toks, &p)
+            if p.failed {
+                return -1
+            }
+            let pk = add(&p, mk("param", x, pt.line, pt.col, [ty]))
+            own = push(own, pk)
+            more = eat(toks, &p, ",")
+        }
+    }
+    expect(toks, &p, ")", "`)`")
+    if p.failed {
+        return -1
+    }
+    if is_sym(toks, p.pos, "requires") {
+        fail(toks, &p, "an action of an actor takes no `requires`: it must work whenever the protocol's action may run")
+        return -1
+    }
+    let body = block(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let pl = add(&p, mk("params", "", t.line, t.col, own))
+    let k = add(&p, mk("adraft", a, t.line, t.col, [pl, body]))
+    return k
+}
+
+// The declarations of an actor (see `actor_decl`) and its "actor" node
+// over the state struct, `NAME@init`, `NAME@abs`, the actions and the
+// invariants; `aux` names the protocol.
+fn assemble_actor(inout p: P, name: Str, pname: Str, line: Int, col: Int, sv: StateNodes, view: Int, drafts: [Int], invs: [Int], public: Int) -> Int
+    requires tree(p) && ref(p, view) && refs(p, drafts) && refs(p, invs)
+    requires refs(p, sv.fields) && refs(p, sv.inits) && refs(p, sv.sparams) && refs(p, sv.vparams)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let pos0 = p.pos
+    let failed0 = p.failed
+    let st = state_struct(&p, name, line, col, sv.fields, public)
+    let vb = return_block(&p, view, line, col)
+    let pty = add(&p, mk("ty", pname, line, col, none()))
+    let absf = gen_fn(&p, "spec", name + "@abs", line, col, sv.vparams, pty, none(), vb, public)
+    p.decls = push(p.decls, absf)
+    var invfns = none()
+    var v = 0
+    while v < len(invs)
+        invariant 0 <= v && v <= len(invs) && refs(p, invfns)
+        decreases len(invs) - v
+    {
+        let f = child(p, invs[v], 0)
+        invfns = push(invfns, f)
+        v = v + 1
+    }
+    let init = actor_init(&p, name, pname, line, col, sv, invfns, public)
+    var kids = [st, init, absf]
+    var i = 0
+    while i < len(drafts)
+        invariant 0 <= i && i <= len(drafts) && n0 <= len(p.nodes) && tree(p) && p.pos == pos0 && p.failed == failed0
+        invariant refs(p, kids) && refs(p, drafts) && refs(p, invfns) && refs(p, sv.sparams) && ref(p, absf)
+        decreases len(drafts) - i
+    {
+        let a = finish_handler(&p, name, pname, drafts[i], sv.sparams, invfns, absf, public)
+        kids = push(kids, a)
+        i = i + 1
+    }
+    var j = 0
+    while j < len(invs)
+        invariant 0 <= j && j <= len(invs) && refs(p, kids) && refs(p, invs)
+        decreases len(invs) - j
+    {
+        kids = push(kids, invs[j])
+        j = j + 1
+    }
+    var n = mk("actor", name, line, col, kids)
+    n.aux = pname
+    n.num = public
+    let k = add(&p, n)
+    return k
+}
+
+// `NAME@init`: the initial state, whose view is the initial state of the
+// protocol and which satisfies the actor's invariants.
+fn actor_init(inout p: P, name: Str, pname: Str, line: Int, col: Int, sv: StateNodes, invfns: [Int], public: Int) -> Int
+    requires tree(p) && refs(p, sv.inits) && refs(p, sv.vparams) && refs(p, invfns)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let pos0 = p.pos
+    let failed0 = p.failed
+    let lit = add(&p, mk("lit", name, line, col, sv.inits))
+    let res = add(&p, mk("var", "result", line, col, none()))
+    let view = call_on(&p, name + "@abs", res, sv.vparams, none(), line, col)
+    let pinit = add(&p, mk("call", pname + "@init", line, col, none()))
+    let eq = add(&p, mk("bin", "==", line, col, [view, pinit]))
+    var ens = [eq]
+    var i = 0
+    while i < len(invfns)
+        invariant 0 <= i && i <= len(invfns) && n0 <= len(p.nodes) && tree(p) && refs(p, ens) && refs(p, invfns) && refs(p, sv.vparams) && ref(p, res) && ref(p, lit)
+        invariant p.pos == pos0 && p.failed == failed0
+        decreases len(invfns) - i
+    {
+        let fname = node(p, invfns[i]).text
+        let c = call_on(&p, fname, res, sv.vparams, none(), line, col)
+        ens = push(ens, c)
+        i = i + 1
+    }
+    let k = init_fn(&p, name, line, col, lit, ens, public)
+    return k
+}
+
+// The function `NAME@a` of the handler draft d (see `actor_decl`): the
+// actor's state (inout), then the parameters. Returns the "aaction" node
+// over it.
+fn finish_handler(inout p: P, name: Str, pname: Str, d: Int, sparams: [Int], invfns: [Int], absf: Int, public: Int) -> Int
+    requires tree(p) && ref(p, d) && refs(p, sparams) && refs(p, invfns) && ref(p, absf)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let pos0 = p.pos
+    let failed0 = p.failed
+    let dn = node(p, d)
+    let own = refs_of(p, node(p, child(p, d, 0)).kids)
+    let body = child(p, d, 1)
+    var params = sparams
+    var i = 0
+    while i < len(own)
+        invariant 0 <= i && i <= len(own) && refs(p, params) && refs(p, own)
+        decreases len(own) - i
+    {
+        params = push(params, own[i])
+        i = i + 1
+    }
+    var reqs = none()
+    var ens = none()
+    var v = 0
+    while v < len(invfns)
+        invariant 0 <= v && v <= len(invfns) && n0 <= len(p.nodes) && tree(p) && refs(p, reqs) && refs(p, ens) && refs(p, invfns) && refs(p, params) && refs(p, own)
+        invariant ref(p, body) && ref(p, absf) && p.pos == pos0 && p.failed == failed0
+        decreases len(invfns) - v
+    {
+        let c1 = call_like(&p, invfns[v], dn.line, dn.col)
+        reqs = push(reqs, c1)
+        let c2 = call_like(&p, invfns[v], dn.line, dn.col)
+        ens = push(ens, c2)
+        v = v + 1
+    }
+    let v1 = call_like(&p, absf, dn.line, dn.col)
+    let pinv = add(&p, mk("call", pname + "@inv", dn.line, dn.col, [v1]))
+    reqs = push(reqs, pinv)
+    let v2 = call_like(&p, absf, dn.line, dn.col)
+    var args = [v2]
+    var j = 0
+    while j < len(own)
+        invariant 0 <= j && j <= len(own) && n0 <= len(p.nodes) && tree(p) && refs(p, args) && refs(p, own) && refs(p, reqs) && refs(p, ens) && refs(p, params)
+        invariant ref(p, body) && p.pos == pos0 && p.failed == failed0
+        decreases len(own) - j
+    {
+        let yname = node(p, own[j]).text
+        let y = add(&p, mk("var", yname, dn.line, dn.col, none()))
+        args = push(args, y)
+        j = j + 1
+    }
+    let en = add(&p, mk("call", pname + "@" + dn.text + "@enabled", dn.line, dn.col, args))
+    reqs = push(reqs, en)
+    let unit = add(&p, mk("ty", "()", dn.line, dn.col, none()))
+    let f = gen_fn_e(&p, "function", name + "@" + dn.text, dn.line, dn.col, params, unit, reqs, ens, body, public)
+    p.decls = push(p.decls, f)
+    let r = add(&p, mk("aaction", dn.text, dn.line, dn.col, [f]))
+    return r
 }
 
 // The nodes made from the state variables of a protocol: struct fields,
@@ -2558,30 +2894,56 @@ fn state_nodes(inout p: P, vars: [Int]) -> StateNodes
     return sv
 }
 
-// The state struct NAME and `NAME@init`, added to the declarations; returns
-// both nodes.
+// The state struct NAME and `NAME@init`, which states the initial state
+// as its ensures (so that callers, such as actors, know it), added to the
+// declarations; returns both nodes.
 fn state_decls(inout p: P, name: Str, line: Int, col: Int, sv: StateNodes, public: Int) -> [Int]
     requires tree(p) && refs(p, sv.fields) && refs(p, sv.inits)
     ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures refs(p, result) && len(result) == 2
 {
-    var sn = mk("struct", name, line, col, sv.fields)
+    let st = state_struct(&p, name, line, col, sv.fields, public)
+    let lit = add(&p, mk("lit", name, line, col, sv.inits))
+    let res = add(&p, mk("var", "result", line, col, none()))
+    let eq = add(&p, mk("bin", "==", line, col, [res, lit]))
+    let init = init_fn(&p, name, line, col, lit, [eq], public)
+    return [st, init]
+}
+
+// `struct NAME { fields }`, added to the declarations.
+fn state_struct(inout p: P, name: Str, line: Int, col: Int, fields: [Int], public: Int) -> Int
+    requires tree(p) && refs(p, fields)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    var sn = mk("struct", name, line, col, fields)
     sn.num = public
     let st = add(&p, sn)
     p.decls = push(p.decls, st)
-    let lit = add(&p, mk("lit", name, line, col, sv.inits))
+    return st
+}
+
+// `fn NAME@init() -> NAME ensures ens { return lit }`, added to the
+// declarations.
+fn init_fn(inout p: P, name: Str, line: Int, col: Int, lit: Int, ens: [Int], public: Int) -> Int
+    requires tree(p) && ref(p, lit) && refs(p, ens)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
     let ib = return_block(&p, lit, line, col)
     let rty = add(&p, mk("ty", name, line, col, none()))
-    let init = gen_fn(&p, "function", name + "@init", line, col, none(), rty, none(), ib, public)
+    let init = gen_fn_e(&p, "function", name + "@init", line, col, none(), rty, none(), ens, ib, public)
     p.decls = push(p.decls, init)
-    return [st, init]
+    return init
 }
 
 // The "protocol" node: the state struct and `@init` (head), the finished
 // actions, which assume every invariant, and the invariants.
-fn assemble_protocol(inout p: P, name: Str, line: Int, col: Int, head: [Int], drafts: [Int], invs: [Int], sparams: [Int], public: Int) -> Int
-    requires tree(p) && refs(p, head) && refs(p, drafts) && refs(p, invs) && refs(p, sparams)
+fn assemble_protocol(inout p: P, name: Str, line: Int, col: Int, head: [Int], drafts: [Int], invs: [Int], sv: StateNodes, public: Int) -> Int
+    requires tree(p) && refs(p, head) && refs(p, drafts) && refs(p, invs) && refs(p, sv.sparams) && refs(p, sv.vparams)
     ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
@@ -2599,14 +2961,16 @@ fn assemble_protocol(inout p: P, name: Str, line: Int, col: Int, head: [Int], dr
         invfns = push(invfns, f)
         v = v + 1
     }
+    protocol_inv(&p, name, sv.vparams, invfns, line, col, public)
     var kids = head
     var i = 0
     while i < len(drafts)
         invariant 0 <= i && i <= len(drafts) && n0 <= len(p.nodes) && tree(p) && p.pos == pos0 && p.failed == failed0
-        invariant refs(p, kids) && refs(p, drafts) && refs(p, invfns) && refs(p, sparams)
+        invariant refs(p, kids) && refs(p, drafts) && refs(p, invfns) && refs(p, sv.sparams) && refs(p, sv.vparams)
         decreases len(drafts) - i
     {
-        let a = finish_action(&p, name, drafts[i], sparams, invfns, public)
+        let a = finish_action(&p, name, drafts[i], sv.sparams, invfns, public)
+        action_views(&p, name, drafts[i], sv.vparams, public)
         kids = push(kids, a)
         i = i + 1
     }
@@ -2622,6 +2986,83 @@ fn assemble_protocol(inout p: P, name: Str, line: Int, col: Int, head: [Int], dr
     n.num = public
     let k = add(&p, n)
     return k
+}
+
+// `name@inv(s: name) -> Bool`: every invariant of the state value s (an
+// actor assumes it of its view, V8).
+fn protocol_inv(inout p: P, name: Str, vparams: [Int], invfns: [Int], line: Int, col: Int, public: Int)
+    requires tree(p) && refs(p, vparams) && refs(p, invfns)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+{
+    let n0 = len(p.nodes)
+    let pos0 = p.pos
+    let failed0 = p.failed
+    let sv = add(&p, mk("var", "s", line, col, none()))
+    var calls = none()
+    var i = 0
+    while i < len(invfns)
+        invariant 0 <= i && i <= len(invfns) && n0 <= len(p.nodes) && tree(p) && refs(p, calls) && refs(p, vparams) && refs(p, invfns) && ref(p, sv)
+        invariant p.pos == pos0 && p.failed == failed0
+        decreases len(invfns) - i
+    {
+        let fname = node(p, invfns[i]).text
+        let c = call_on(&p, fname, sv, vparams, none(), line, col)
+        calls = push(calls, c)
+        i = i + 1
+    }
+    let all = conj(&p, calls, line, col)
+    let b = return_block(&p, all, line, col)
+    let sty = add(&p, mk("ty", name, line, col, none()))
+    let sp = add(&p, mk("param", "s", line, col, [sty]))
+    let bool1 = add(&p, mk("ty", "Bool", line, col, none()))
+    let f = gen_fn(&p, "spec", name + "@inv", line, col, [sp], bool1, none(), b, public)
+    p.decls = push(p.decls, f)
+}
+
+// For the action draft d of protocol `pname`: `pname@a@guard(state, own)`,
+// its ranges and guards, and `pname@a@enabled(s: pname, own)`, the same on
+// a state value (an actor assumes it of its view, V8).
+fn action_views(inout p: P, pname: Str, d: Int, vparams: [Int], public: Int)
+    requires tree(p) && ref(p, d) && refs(p, vparams)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+{
+    let dn = node(p, d)
+    let own = refs_of(p, node(p, child(p, d, 0)).kids)
+    let rq = refs_of(p, node(p, child(p, d, 1)).kids)
+    var gps = vparams
+    var i = 0
+    while i < len(own)
+        invariant 0 <= i && i <= len(own) && refs(p, gps) && refs(p, own)
+        decreases len(own) - i
+    {
+        gps = push(gps, own[i])
+        i = i + 1
+    }
+    let g = conj(&p, rq, dn.line, dn.col)
+    let gb = return_block(&p, g, dn.line, dn.col)
+    let bool1 = add(&p, mk("ty", "Bool", dn.line, dn.col, none()))
+    let gname = pname + "@" + dn.text + "@guard"
+    let gf = gen_fn(&p, "spec", gname, dn.line, dn.col, gps, bool1, none(), gb, public)
+    p.decls = push(p.decls, gf)
+    let sty = add(&p, mk("ty", pname, dn.line, dn.col, none()))
+    let sp = add(&p, mk("param", "s", dn.line, dn.col, [sty]))
+    var eps = [sp]
+    var j = 0
+    while j < len(own)
+        invariant 0 <= j && j <= len(own) && refs(p, eps) && refs(p, own)
+        decreases len(own) - j
+    {
+        eps = push(eps, own[j])
+        j = j + 1
+    }
+    let sv = add(&p, mk("var", "s", dn.line, dn.col, none()))
+    let c = call_on(&p, gname, sv, vparams, own, dn.line, dn.col)
+    let eb = return_block(&p, c, dn.line, dn.col)
+    let bool2 = add(&p, mk("ty", "Bool", dn.line, dn.col, none()))
+    let ef = gen_fn(&p, "spec", pname + "@" + dn.text + "@enabled", dn.line, dn.col, eps, bool2, none(), eb, public)
+    p.decls = push(p.decls, ef)
 }
 
 // `action a(params) requires g { body }` in protocol `pname`: a draft
@@ -2897,13 +3338,108 @@ fn gen_fn(inout p: P, kind: Str, name: Str, line: Int, col: Int, params: [Int], 
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
 {
+    let k = gen_fn_e(&p, kind, name, line, col, params, ret, reqs, none(), body, public)
+    return k
+}
+
+// A generated function node with ensures.
+fn gen_fn_e(inout p: P, kind: Str, name: Str, line: Int, col: Int, params: [Int], ret: Int, reqs: [Int], ens: [Int], body: Int, public: Int) -> Int
+    requires tree(p) && refs(p, params) && ref(p, ret) && refs(p, reqs) && refs(p, ens) && ref(p, body)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
     let pl = add(&p, mk("params", "", line, col, params))
     let rl = add(&p, mk("requires", "", line, col, reqs))
-    let el = add(&p, mk("ensures", "", line, col, none()))
+    let el = add(&p, mk("ensures", "", line, col, ens))
     var n = mk("fn", name, line, col, [pl, ret, rl, el, -1, body])
     n.aux = kind
     n.num = public
     let k = add(&p, n)
+    return k
+}
+
+// `e1 && e2 && ...`, or `true` for none.
+fn conj(inout p: P, xs: [Int], line: Int, col: Int) -> Int
+    requires tree(p) && refs(p, xs)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let pos0 = p.pos
+    let failed0 = p.failed
+    if len(xs) == 0 {
+        let t = add(&p, mk("bool", "true", line, col, none()))
+        return t
+    }
+    var e = xs[0]
+    var i = 1
+    while i < len(xs)
+        invariant 1 <= i && n0 <= len(p.nodes) && tree(p) && refs(p, xs) && ref(p, e)
+        invariant p.pos == pos0 && p.failed == failed0
+        decreases len(xs) - i
+    {
+        e = add(&p, mk("bin", "&&", line, col, [e, xs[i]]))
+        i = i + 1
+    }
+    return e
+}
+
+// The elements of ks that refer to nodes (in a tree, all of them).
+fn refs_of(p: P, ks: [Int]) -> [Int]
+    ensures refs(p, result)
+{
+    var r = none()
+    var i = 0
+    while i < len(ks)
+        invariant 0 <= i && i <= len(ks) && refs(p, r)
+        decreases len(ks) - i
+    {
+        if -1 <= ks[i] && ks[i] < len(p.nodes) {
+            r = push(r, ks[i])
+        }
+        i = i + 1
+    }
+    return r
+}
+
+// `f(s.x1, ..., s.xn, y1, ..., ym)`: a call of f on the fields of the
+// value s, named after the state parameters `vparams`, and the
+// parameters `own`.
+fn call_on(inout p: P, f: Str, s: Int, vparams: [Int], own: [Int], line: Int, col: Int) -> Int
+    requires tree(p) && ref(p, s) && refs(p, vparams) && refs(p, own)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let pos0 = p.pos
+    let failed0 = p.failed
+    var args = none()
+    var i = 0
+    while i < len(vparams)
+        invariant 0 <= i && i <= len(vparams) && n0 <= len(p.nodes) && tree(p) && refs(p, args) && refs(p, vparams) && refs(p, own) && ref(p, s)
+        invariant p.pos == pos0 && p.failed == failed0
+        decreases len(vparams) - i
+    {
+        let fname = node(p, vparams[i]).text
+        let a = add(&p, mk("field", fname, line, col, [s]))
+        args = push(args, a)
+        i = i + 1
+    }
+    var j = 0
+    while j < len(own)
+        invariant 0 <= j && j <= len(own) && n0 <= len(p.nodes) && tree(p) && refs(p, args) && refs(p, own)
+        invariant p.pos == pos0 && p.failed == failed0
+        decreases len(own) - j
+    {
+        let yname = node(p, own[j]).text
+        let a = add(&p, mk("var", yname, line, col, none()))
+        args = push(args, a)
+        j = j + 1
+    }
+    let k = add(&p, mk("call", f, line, col, args))
     return k
 }
 
@@ -3017,6 +3553,10 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         let k = protocol_decl(toks, &p, public)
         return k
     }
+    if is_sym(toks, p.pos, "actor") {
+        let k = actor_decl(toks, &p, public)
+        return k
+    }
     if is_sym(toks, p.pos, "opaque") || is_sym(toks, p.pos, "lemma") {
         // `opaque spec fn`: a definition the prover sees only after `reveal`;
         // `lemma fn`: a proof, erased from the program
@@ -3063,7 +3603,7 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         return k
     }
     let found = describe(toks[p.pos].tok)
-    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `protocol`, `type`, `struct` or `enum` at top level, found " + found)
+    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `protocol`, `actor`, `type`, `struct` or `enum` at top level, found " + found)
     return -1
 }
 
@@ -3527,6 +4067,26 @@ fn show_protocol(p: P, n: Node) -> Str {
     return o + " " + at(n) + ")\n"
 }
 
+// `(actor NAME PROTOCOL STATE INIT VIEW (action LABEL FN) ... (invariant
+// LABEL FN) ... @l:c)`
+fn show_actor(p: P, n: Node) -> Str {
+    var o = "(actor " + n.text + " " + n.aux + " " + node(p, kid(n, 0)).text + " " + node(p, kid(n, 1)).text + " " + node(p, kid(n, 2)).text
+    var i = 3
+    while i < len(n.kids)
+        invariant 3 <= i
+        decreases len(n.kids) - i
+    {
+        let c = node(p, n.kids[i])
+        if c.kind == "aaction" {
+            o = o + " (action " + c.text + " " + node(p, kid(c, 0)).text + ")"
+        } else {
+            o = o + " (invariant " + c.text + " " + node(p, kid(c, 0)).text + ")"
+        }
+        i = i + 1
+    }
+    return o + " " + at(n) + ")\n"
+}
+
 fn show_decl(p: P, k: Int, n: Node, fuel: Int) -> Str
     requires fuel >= 0 && fuel <= 2305843009213693951
 {
@@ -3572,6 +4132,9 @@ fn show_decl(p: P, k: Int, n: Node, fuel: Int) -> Str
             i = i + 1
         }
         return o + ") " + a + ")\n"
+    }
+    if n.kind == "actor" {
+        return show_actor(p, n)
     }
     if n.kind == "protocol" {
         return show_protocol(p, n)

@@ -165,7 +165,7 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "kei_check_protocol",
-            "description": "Explore the states of every `protocol` breadth first from its initial state: an invariant that fails or an action whose contract fails comes back as K0232 with the shortest trace of actions; an action never taken is K0233 (nothing about it was checked); a guard that no invariant needs is the warning K0234 (from a mutant that ignores the guard). Returns {ok, protocols, diagnostics}.",
+            "description": "Explore the states of every `protocol` breadth first from its initial state: an invariant that fails or an action whose contract fails comes back as K0232 with the shortest trace of actions; an action never taken is K0233 (nothing about it was checked); a guard that no invariant needs is the warning K0234 (from a mutant that ignores the guard). Every `actor ... implements P` is run on random action sequences that P allows, side by side with P: a sequence after which the actor's view differs from P's state, or an action fails, is K0236 with the shrunk trace and the variables that differ. Returns {ok, protocols, actors, diagnostics}.",
             "inputSchema": {"type": "object", "properties": {
                 "path": path_schema(),
                 "depth": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "Longest trace explored, in actions (default 10)."}

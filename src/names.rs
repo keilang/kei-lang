@@ -101,6 +101,20 @@ pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
                 span: pr.span,
             })
             .collect(),
+        actors: p
+            .actors
+            .iter()
+            .map(|a| Actor {
+                name: a.name.clone(),
+                protocol: a.protocol.clone(),
+                state: f(Kind::Type, &a.state),
+                init: f(Kind::Fn, &a.init),
+                view: f(Kind::Fn, &a.view),
+                actions: a.actions.iter().map(|x| ActorAction { label: x.label.clone(), func: f(Kind::Fn, &x.func) }).collect(),
+                invariants: a.invariants.iter().map(|i| ProtoInvariant { label: i.label.clone(), func: f(Kind::Fn, &i.func) }).collect(),
+                span: a.span,
+            })
+            .collect(),
     }
 }
 

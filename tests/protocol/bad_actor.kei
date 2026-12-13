@@ -1,0 +1,39 @@
+// Actors that do not match their protocol (K0235).
+protocol Lock {
+    var held: Bool = false
+
+    action acquire()
+        requires !held
+    {
+        held = true
+    }
+
+    action release()
+        requires held
+    {
+        held = false
+    }
+
+    invariant any: held || !held
+}
+
+actor Mutex implements Lock {
+    var owner: Int = 0
+
+    refines {
+        held: owner != 0,
+    }
+
+    // the protocol's acquire takes no parameter
+    action acquire(who: Int) {
+        owner = who
+    }
+
+    // not an action of Lock
+    action steal() {
+        owner = 1
+    }
+}
+
+fn main() {
+}
