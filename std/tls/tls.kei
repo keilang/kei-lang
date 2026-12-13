@@ -2,10 +2,13 @@
 // protection and a client (a pure state machine, plus blocking `dial`,
 // `write`, `read` and `shutdown` on top of `std/net`).
 //
-// For now the client offers TLS_CHACHA20_POLY1305_SHA256, X25519 and
-// Ed25519 signatures, and trusts a server only if it proves possession of a
-// pinned Ed25519 public key. Certificate chain validation, the server side
-// and resumption come later; there is no mode that skips authentication.
+// For now the client offers TLS_CHACHA20_POLY1305_SHA256 and X25519. `dial`
+// trusts a server whose certificate chain leads to a trusted root (see
+// `system_roots`) and is valid for the host name (`std/x509`, ADR 0023);
+// the server must then sign the handshake with Ed25519 or RSA-PSS with a
+// key of 3072 bits or more (ADR 0019). `dial_pinned` trusts a server that
+// proves possession of a pinned Ed25519 key instead. The server side and
+// resumption come later; there is no mode that skips authentication.
 //
 // Only what ADR 0006 allows is here: TLS 1.3, AEAD record protection and
 // HKDF with SHA-256 or SHA-384. The cryptography comes from `std/crypto`
@@ -15,6 +18,8 @@
 import "std/crypto"
 import "std/encoding"
 import "std/net"
+import "std/os"
+import "std/x509"
 
 // ---- key schedule (RFC 8446 section 7.1)
 
@@ -388,13 +393,20 @@ fn ext(t: Int, body: Str) -> Str
 // The ClientHello: TLS 1.3 only, TLS_CHACHA20_POLY1305_SHA256, X25519 and
 // Ed25519 signatures, with an empty legacy session id (so the server sends
 // no compatibility ChangeCipherSpec).
-fn client_hello_body(random: Str, share: Str, server_name: Str) -> Str
+fn client_hello_body(random: Str, share: Str, server_name: Str, pinned: Bool) -> Str
     requires len(random) == 32 && len(share) == 32 && len(server_name) <= 255
     ensures len(result) <= 1000
 {
     var exts = ext(43, from_byte(2) + u16(772))
     exts = exts + ext(10, u16(2) + u16(group_x25519()))
-    exts = exts + ext(13, u16(2) + u16(scheme_ed25519()))
+    if pinned {
+        exts = exts + ext(13, u16(2) + u16(scheme_ed25519()))
+    } else {
+        // handshake signatures (ADR 0019): Ed25519 and RSA-PSS; and what we
+        // accept in certificate chains
+        exts = exts + ext(13, u16(8) + u16(scheme_ed25519()) + u16(2052) + u16(2053) + u16(2054))
+        exts = exts + ext(50, u16(20) + u16(scheme_ed25519()) + u16(1027) + u16(1283) + u16(1539) + u16(2052) + u16(2053) + u16(2054) + u16(1025) + u16(1281) + u16(1537))
+    }
     exts = exts + ext(51, u16(36) + u16(group_x25519()) + u16(32) + share)
     if len(server_name) > 0 {
         let entry = from_byte(0) + u16(len(server_name)) + server_name
@@ -490,13 +502,21 @@ pub enum Phase {
 
 // A TLS 1.3 client connection, without I/O: feed it the bytes that arrive
 // with `client_input` and send what it returns. The server is trusted only
-// if it proves possession of the pinned Ed25519 key (certificate chain
-// validation comes later); there is no way to skip that check.
+// if its certificate chain leads to one of `roots` and is valid for `host`
+// at `now`, or, for a pinned client, if it proves possession of the pinned
+// Ed25519 key; there is no way to skip that check.
 pub struct Client {
     phase: Phase,
-    // our X25519 secret and the pinned server key
+    // our X25519 secret and the pinned server key (zeros unless pinned)
     secret: Str,
     pin: Str,
+    pinned: Bool,
+    // certificate validation: trusted roots, host name, time as
+    // YYYYMMDDHHMMSS, and the key of the validated server certificate
+    roots: [x509.Cert],
+    host: Str,
+    now: Int,
+    key: x509.PublicKey,
     // handshake messages so far, for the transcript hash
     transcript: Str,
     // traffic secrets: client and server, handshake then application
@@ -535,8 +555,26 @@ pub fn client(secret: Str, random: Str, pin: Str, server_name: Str) -> Start
     requires len(secret) == 32 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
     ensures client_ok(result.client)
 {
-    let hello = message(1, client_hello_body(random, crypto.x25519_public(secret), server_name))
-    let c = Client { phase: WaitServerHello, secret: secret, pin: pin, transcript: hello, c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "" }
+    var none: [x509.Cert] = []
+    return new_client(secret, random, pin, true, none, server_name, 0)
+}
+
+// A new client that validates the server's certificate chain against
+// `roots` for `server_name` at `now` (YYYYMMDDHHMMSS, see
+// `x509.time_of_unix`).
+pub fn client_roots(secret: Str, random: Str, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+    requires len(secret) == 32 && len(random) == 32 && len(server_name) <= 255
+    ensures client_ok(result.client)
+{
+    return new_client(secret, random, zeros(32), false, roots, server_name, now)
+}
+
+fn new_client(secret: Str, random: Str, pin: Str, pinned: Bool, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+    requires len(secret) == 32 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
+    ensures client_ok(result.client)
+{
+    let hello = message(1, client_hello_body(random, crypto.x25519_public(secret), server_name, pinned))
+    let c = Client { phase: WaitServerHello, secret: secret, pin: pin, pinned: pinned, roots: roots, host: server_name, now: now, key: x509.OtherKey, transcript: hello, c_secret: zeros(32), s_secret: zeros(32), read: no_keys(), read_seq: 0, write: no_keys(), write_seq: 0, inbuf: "", hsbuf: "", app: "", hs: "" }
     return Start { client: c, hello: plain_record(handshake(), hello) }
 }
 
@@ -820,6 +858,9 @@ fn on_message(c: Client, msg: Str) -> Step
             if t != 11 {
                 return Step { client: failed(c, "expected Certificate"), out: "" }
             }
+            if !c.pinned {
+                return Step { client: on_certificate(c, msg, body), out: "" }
+            }
             var d = c
             d.transcript = c.transcript + msg
             d.phase = WaitVerify
@@ -895,10 +936,128 @@ fn verify_content(transcript_hash: Str) -> Str {
     return o + "TLS 1.3, server CertificateVerify" + from_byte(0) + transcript_hash
 }
 
+// The DER certificates of a Certificate message body (RFC 8446 4.4.2),
+// leaf first. A server's request context is empty.
+fn cert_list(body: Str) -> Result<[Str], Str> {
+    var out: [Str] = []
+    if len(body) < 4 || body[0] != 0 || be24(body, 1) != len(body) - 4 {
+        return Err("bad Certificate message")
+    }
+    var at = 4
+    while at < len(body)
+        invariant 4 <= at && at <= len(body)
+        decreases len(body) - at
+    {
+        if len(body) - at < 3 {
+            return Err("bad Certificate message")
+        }
+        let n = be24(body, at)
+        if n < 1 || n > len(body) - at - 3 {
+            return Err("bad Certificate message")
+        }
+        out = push(out, substr(body, at + 3, at + 3 + n))
+        let e = at + 3 + n
+        if len(body) - e < 2 {
+            return Err("bad Certificate message")
+        }
+        let m = be16(body, e)
+        if m > len(body) - e - 2 {
+            return Err("bad Certificate message")
+        }
+        at = e + 2 + m
+    }
+    if len(out) == 0 {
+        return Err("the server sent no certificate")
+    }
+    return Ok(out)
+}
+
+fn parse_all(ders: [Str]) -> Result<[x509.Cert], Str> {
+    var out: [x509.Cert] = []
+    var i = 0
+    while i < len(ders)
+        invariant 0 <= i && i <= len(ders)
+        decreases len(ders) - i
+    {
+        let c = x509.parse(ders[i])?
+        out = push(out, c)
+        i = i + 1
+    }
+    return Ok(out)
+}
+
+// Validates the server's chain and keeps the leaf's key for
+// CertificateVerify.
+fn on_certificate(c: Client, msg: Str, body: Str) -> Client
+    requires client_ok(c)
+    ensures client_ok(result)
+{
+    match cert_list(body) {
+        Err(why) => { return failed(c, why) }
+        Ok(ders) => {
+            match parse_all(ders) {
+                Err(why) => { return failed(c, why) }
+                Ok(chain) => {
+                    if len(chain) == 0 {
+                        return failed(c, "the server sent no certificate")
+                    }
+                    match x509.verify(chain, c.roots, c.host, c.now) {
+                        Err(why) => { return failed(c, why) }
+                        Ok(depth) => {
+                            var d = c
+                            d.key = chain[0].key
+                            d.transcript = c.transcript + msg
+                            d.phase = WaitVerify
+                            return d
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Whether `sig` under scheme `scheme` is a valid handshake signature of
+// `content` by `key`. Only Ed25519 and RSA-PSS with keys of 3072 bits or
+// more are accepted here (ADR 0019).
+fn handshake_sig_ok(key: x509.PublicKey, scheme: Int, content: Str, sig: Str) -> Bool {
+    match key {
+        x509.Ed25519Key(k) => { return scheme == scheme_ed25519() && crypto.ed25519_verify(k, content, sig) }
+        x509.RsaKey(n, e) => {
+            if len(n) < 384 {
+                return false
+            }
+            if scheme == 2052 {
+                return crypto.rsa_pss_verify(crypto.Sha256, n, e, content, sig)
+            }
+            if scheme == 2053 {
+                return crypto.rsa_pss_verify(crypto.Sha384, n, e, content, sig)
+            }
+            if scheme == 2054 {
+                return crypto.rsa_pss_verify(crypto.Sha512, n, e, content, sig)
+            }
+            return false
+        }
+        _ => { return false }
+    }
+}
+
 fn on_verify(c: Client, msg: Str, body: Str) -> Client
     requires client_ok(c)
     ensures client_ok(result)
 {
+    if !c.pinned {
+        if len(body) < 4 || be16(body, 2) != len(body) - 4 {
+            return failed(c, "bad CertificateVerify")
+        }
+        if !handshake_sig_ok(c.key, be16(body, 0), verify_content(th(c)), substr(body, 4, len(body))) {
+            return failed(c, "the server's CertificateVerify is invalid or uses a signature scheme not accepted for handshakes")
+        }
+        var v = c
+        v.transcript = c.transcript + msg
+        v.phase = WaitFinished
+        return v
+    }
     if len(body) != 68 || be16(body, 0) != scheme_ed25519() || be16(body, 2) != 64 {
         return failed(c, "unsupported CertificateVerify")
     }
@@ -1039,10 +1198,98 @@ fn pump(io: Io, inout c: Conn, deadline: Int) -> Str
 }
 
 // Connects to host:port and completes a TLS 1.3 handshake, trusting the
-// server only if it proves possession of `pin` (its Ed25519 public key).
-// Everything, the TCP connection included, must finish within
-// `timeout_ms` milliseconds.
-pub fn dial(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
+// server only if its certificate chain leads to one of `roots` (for
+// example `system_roots(io)`) and is valid for `host` now. Everything, the
+// TCP connection included, must finish within `timeout_ms` milliseconds.
+pub fn dial(io: Io, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -> Result<Conn, Str>
+    requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures match result { Ok(c) => client_ok(c.client), _ => true }
+{
+    if len(host) > 255 || len(host) == 0 {
+        return Err("bad host name")
+    }
+    var t = net.unix_time(io)
+    if t < 0 || t > 253402300799 {
+        return Err("the system clock is out of range")
+    }
+    let now = x509.time_of_unix(t)
+    let deadline = net.now_ms(io) + timeout_ms
+    let secret = crypto.random(io, 32)
+    let random = crypto.random(io, 32)
+    if secret is None || random is None {
+        return Err("no randomness")
+    }
+    let sk = core_or(secret)
+    let rnd = core_or(random)
+    if len(sk) != 32 || len(rnd) != 32 {
+        return Err("no randomness")
+    }
+    let d = net.dial(io, host, port, timeout_ms)
+    match d {
+        Ok(tcp) => {
+            return handshake_on(io, tcp, client_roots(sk, rnd, roots, host, now), deadline)
+        }
+        Err(why) => {
+            return Err(why)
+        }
+    }
+}
+
+fn core_or(o: Option<Str>) -> Str {
+    match o {
+        Some(s) => { return s }
+        None => { return "" }
+    }
+}
+
+// The trusted roots of the operating system: the PEM bundle named by the
+// SSL_CERT_FILE environment variable, else the first bundle found at the
+// usual places (Debian, Ubuntu and Alpine; Fedora and RHEL; macOS and the
+// BSDs; openSUSE). Certificates that do not parse are skipped.
+pub fn system_roots(io: Io) -> Result<[x509.Cert], Str> {
+    var paths = ["/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem"]
+    let env = os.env(io, "SSL_CERT_FILE")
+    if env != "" {
+        paths = [env]
+    }
+    var i = 0
+    while i < len(paths)
+        invariant 0 <= i && i <= len(paths)
+        decreases len(paths) - i
+    {
+        match os.read_file(io, paths[i]) {
+            os.Content(pem) => { return roots_of(pem) }
+            os.ReadError(e) => {}
+        }
+        i = i + 1
+    }
+    return Err("no system root certificates found (set SSL_CERT_FILE)")
+}
+
+// The certificates of a PEM bundle; those that do not parse are skipped.
+pub fn roots_of(pem: Str) -> Result<[x509.Cert], Str> {
+    let ders = x509.pem_certs(pem)?
+    var out: [x509.Cert] = []
+    var i = 0
+    while i < len(ders)
+        invariant 0 <= i && i <= len(ders)
+        decreases len(ders) - i
+    {
+        match x509.parse(ders[i]) {
+            Ok(c) => { out = push(out, c) }
+            Err(e) => {}
+        }
+        i = i + 1
+    }
+    if len(out) == 0 {
+        return Err("no usable root certificate")
+    }
+    return Ok(out)
+}
+
+// Like `dial`, but trusts the server only if it proves possession of `pin`
+// (its Ed25519 public key); the certificate it sends is not examined.
+pub fn dial_pinned(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures match result { Ok(c) => client_ok(c.client), _ => true }
 {
