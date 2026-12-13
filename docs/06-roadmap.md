@@ -222,7 +222,7 @@ graph LR
 **V1 証明の安定性測定**
 - 内容: Z3 のランダムシードと宣言順を変えて N 回検証し、結果が揺れる関数を検出する `kei verify --stability N`（Mariposa 型の測定）。
 - 完了条件: compiler/・std/ 全体で N=5 の結果が全関数一致。CI に週次ジョブとして追加し、不安定関数は JSON で報告。
-- 実装: `kei verify --stability N` は、検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を回ごとに変えて証明し、関数を `stable`・`unstable`・`failed` に分類する。証明対象の std と `compiler/...` の全関数が、N=5・タイムアウト 3000 ms（既定の 1/3）で `stable`（5 回とも一致）になった。週次ジョブは `.github/workflows/stability.yml`（[ADR 0018](adr/0018-proof-stability.md)、`tests/stability.rs`）。
+- 実装: `kei verify --stability N` は、検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を回ごとに変えて証明し、関数を `stable`・`unstable`・`failed` に分類する。証明対象の std と `compiler/...` の全関数が、N=5・タイムアウト 3000 ms（既定の 1/3）で `stable`（5 回とも一致）になった。週次ジョブは `.github/workflows/stability.yml`（[ADR 0020](adr/0020-proof-stability.md)、`tests/stability.rs`）。
 
 **V2 増分検証キャッシュ**
 - 内容: 「関数本体 + 参照する契約・型・spec fn + ソルバ版」のハッシュをキーに結果を `~/.kei/cache` へ保存。

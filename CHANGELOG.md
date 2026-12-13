@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- `kei verify --stability N [--json]`（ロードマップ V1）: 検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を変えて N 回証明し、関数を `stable`・`unstable`・`failed` に分類する。`unstable` か `property` 以外の `failed` があれば終了コード 1 を返す。週次の CI ジョブ `stability.yml` が、証明対象の std と `compiler/...` を N=5・タイムアウト 3000 ms で測定する（ADR 0018）
+- `kei verify --stability N [--json]`（ロードマップ V1）: 検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を変えて N 回証明し、関数を `stable`・`unstable`・`failed` に分類する。`unstable` か `property` 以外の `failed` があれば終了コード 1 を返す。週次の CI ジョブ `stability.yml` が、証明対象の std と `compiler/...` を N=5・タイムアウト 3000 ms で測定する（ADR 0020）
 - 固定幅整数 `Byte`・`U16`・`U32`・`I32`: `std/core` の篩型としてプレリュードに入り、import なしで使える。狭い型への格納は証明義務で、黙ったラップや切り捨ては起こらない。ラップの組み込み関数 `wrap_byte`・`wrap_u16`・`wrap_u32`・`wrap_i32`・`wrapping_add`・`wrapping_sub`・`wrapping_mul`、ビット演算 `bit_and`・`bit_or`・`bit_xor`・`bit_not`・`shl`・`shr`・`rotl`・`rotr`（符号なし型のみ、シフト量の範囲は証明義務）を追加。検証器はビットベクタで表す。`U32` で書いた SHA-256（`tests/fixed/sha256.kei`）を証明済み（ADR 0017）
 - `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）: ハッシュマップ `Map<V>`（`new`・`put`・`get`・`contains`・`remove`・`size`・`key_at`・`value_at`）と集合 `Set`（`new_set`・`set_add`・`set_has`・`set_remove`・`set_size`・`set_at`）。挿入順の密な配列と開番地法の索引で実装し、キーが互いに異なること・探索の正しさを含む不変条件 `ok(m)` と各操作の契約を証明済み。ベンチ `bench/maps.kei` を追加し、Go の `map` 版より速く動作する（ADR 0014）
 - 仕様の中の `==`/`!=` がすべての型（構造体・列挙型・配列・型パラメータの値）で使えるようになった。意味は構造的等価で、`compiler/mono` が型ごとに比較用の `spec fn` を生成する。配列を通って自分自身に戻る型の比較は K0226（ADR 0013）
