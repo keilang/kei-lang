@@ -90,7 +90,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | C1 | 構造化並行 v1（scope/spawn/await/cancel） | C | V4, L6 | v0.4 | ✅ |
 | C2 | チャネルと select | C | C1 | v0.4 | ✅ |
 | C3 | ネットワーク I/O と並行の統合 | C | C2, N1 | v0.4 | ✅ |
-| S4 | std/http の完成（ルータ・クライアント・タイムアウト） | S | C3, S3 | v0.4 | ⬜ |
+| S4 | std/http の完成（ルータ・クライアント・タイムアウト） | S | C3, S3 | v0.4 | ✅ |
 | S5 | std/crypto と TLS | S | L5 | v0.4 | 🚧 |
 | S6 | 耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド TLS | S | S5 | v0.5 | 🚧 |
 | S7 | std/encoding 先行分（hex・base64・utf8・percent） | S | — | v0.2 | ✅ |
@@ -334,6 +334,7 @@ graph LR
 **S4 std/http の完成**
 - 内容: ルーティング、ミドルウェア、keep-alive、chunked、タイムアウト、HTTP クライアント。
 - 完了条件: h1spec 等の HTTP/1.1 準拠テストに合格。スローロリス等の負荷試験でワーカーが枯渇しない。JSON API の例題（CRUD）が std だけで書ける。
+- 実装: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`。タグはアプリケーションの列挙型で、`match` の網羅性で処理の書き忘れを防ぐ）と、ハンドラの中で呼ぶ補助関数 `security_headers`・`allow_origin`・`access_line`。h1spec は全 33 項目に合格し、同じ考え方の 32 項目と遅いクライアント 45 本の試験を、イベントループと 1 接続 1 タスクの両方で `tests/net.rs` に置いた。`examples/todo` の API をルーターで書き直した（[ADR 0053](adr/0053-http-router.md)）。
 
 **S5 std/crypto と TLS**
 - 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、SHA-1 は拒否。P-256・RSA PKCS#1 v1.5 は証明書チェーンでは受け入れ、ハンドシェイクの署名では拒否する。[ADR 0019](adr/0019-certificate-chain-signatures.md)）。

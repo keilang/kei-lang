@@ -27,6 +27,8 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`SafePath`](#safepath)
 - [`PathError`](#patherror)
 - [`Param`](#param)
+- [`Route`](#route)
+- [`Routed`](#routed)
 - [`Url`](#url)
 - [`ClientResponse`](#clientresponse)
 - [`ClientOptions`](#clientoptions)
@@ -82,6 +84,14 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`query_get`](#query_get)
 - [`query_or`](#query_or)
 - [`route_match`](#route_match)
+- [`route`](#route-1)
+- [`match_route`](#match_route)
+- [`not_found`](#not_found)
+- [`not_allowed`](#not_allowed)
+- [`allow`](#allow)
+- [`security_headers`](#security_headers)
+- [`allow_origin`](#allow_origin)
+- [`access_line`](#access_line)
 - [`content_type`](#content_type)
 - [`serve_file`](#serve_file)
 - [`static_file`](#static_file)
@@ -295,6 +305,31 @@ pub enum Param {
 ```
 
 A query parameter: found (decoded), missing, or present but malformed.
+
+### `Route`
+
+```kei
+pub struct Route<R> { method: Name, pattern: Str, tag: R }
+```
+
+A route: requests with this method whose path matches the pattern (see
+`route_match`) go to `tag`. A GET route also serves HEAD.
+
+### `Routed`
+
+```kei
+pub enum Routed<R> {
+    // the first route that matches, with the path's captures
+    Matched(R, [Str]),
+    // no route's pattern matches the path
+    NoRoute,
+    // patterns match the path, but none for this method: the methods
+    // that would be allowed (for the Allow header of a 405)
+    NotAllowed([Name]),
+}
+```
+
+What `match_route` found for a request.
 
 ### `Url`
 
@@ -862,6 +897,82 @@ captures one segment and a final `*` captures the rest (which may be
 empty). Captures are percent-decoded; a capture with a broken escape, or
 one that decodes to a string containing `/`, does not match. Returns the
 captures in order, or `None` when the path does not match.
+
+### `route`
+
+```kei
+pub fn route<R>(method: Name, pattern: Str, tag: R) -> Route<R> {
+    return Route { method: method, pattern: pattern, tag: tag }
+}
+```
+
+### `match_route`
+
+```kei
+pub fn match_route<R>(routes: [Route<R>], req: Request) -> Routed<R>
+```
+
+The first route (in table order) whose method and pattern match the
+request; HEAD requests also match GET routes.
+
+### `not_found`
+
+```kei
+pub fn not_found() -> Response {
+    return text(404, "not found\n")
+}
+```
+
+404 Not Found, as plain text.
+
+### `not_allowed`
+
+```kei
+pub fn not_allowed(methods: [Name]) -> Response {
+    return allow(text(405, "method not allowed\n"), methods)
+}
+```
+
+405 Method Not Allowed, as plain text, with the Allow header.
+
+### `allow`
+
+```kei
+pub fn allow(r: Response, methods: [Name]) -> Response
+```
+
+The response with an Allow header listing the methods.
+
+### `security_headers`
+
+```kei
+pub fn security_headers(r: Response) -> Response
+```
+
+Headers that make browsers stricter with the response: no MIME
+sniffing, no framing by other sites, and no Referer to other sites.
+
+### `allow_origin`
+
+```kei
+pub fn allow_origin(r: Response, origin: Value) -> Response
+```
+
+Allows the given origin (for example `https://example.com`, or `*`) to
+read the response from scripts (CORS).
+
+### `access_line`
+
+```kei
+pub fn access_line(req: Request, resp: Response, millis: Int) -> Str {
+    return log_safe(req.method) + " " + log_safe(req.path) + " " + to_str(resp.status) + " " + to_str(len(resp.body)) + " "
+        + to_str(millis) + "ms"
+}
+```
+
+One line for an access log: method, path, status, body length and the
+time taken. Bytes that could forge log lines (controls, non-ASCII) in the
+method or path are written as `%XX`.
 
 ### `content_type`
 
