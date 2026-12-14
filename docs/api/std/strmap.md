@@ -70,7 +70,7 @@ pub struct Set {
 
 ```kei
 pub spec fn hash_upto(s: Str, i: Int) -> Int decreases i {
-    return if i <= 0 { 0 } else { (hash_upto(s, i - 1) * 1000003 + s[i - 1] + 1) % 2147483647 }
+    return if i <= 0 || i > len(s) { 0 } else { (hash_upto(s, i - 1) * 1000003 + s[i - 1] + 1) % 2147483647 }
 }
 ```
 

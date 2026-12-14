@@ -4,7 +4,7 @@
 spec fn kept(xs: [Int], v: Int, n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { kept(xs, v, n - 1) + (if xs[n - 1] != v { 1 } else { 0 }) }
+    return if n <= 0 || n > len(xs) { 0 } else { kept(xs, v, n - 1) + (if xs[n - 1] != v { 1 } else { 0 }) }
 }
 
 pub fn remove_value(xs: [Int], v: Int) -> [Int]

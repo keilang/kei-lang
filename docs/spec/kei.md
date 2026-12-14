@@ -358,7 +358,7 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
 ```
 
 - `requires` clauses are obligations for every caller; `ensures` clauses are obligations for the body, with `result` naming the return value. Several clauses of a kind are joined by `&&`.
-- Specifications (`requires`, `ensures`, `invariant`, `assert`, `decreases` and `spec fn` bodies) may use `==>`, `forall i in lo..hi: P`, `exists i in lo..hi: P` (half-open ranges), `match`, `if`, `old`, `result` and structural `==`. Arithmetic in specifications is unbounded.
+- Specifications (`requires`, `ensures`, `invariant`, `assert`, `decreases` and `spec fn` bodies) may use `==>`, `forall i in lo..hi: P`, `exists i in lo..hi: P` (half-open ranges), `match`, `if`, `old`, `result` and structural `==`. Arithmetic in specifications is unbounded. Every index and `substr` range in `requires`, `ensures`, `invariant`, `assert` and a recursive `spec fn` body (for all its arguments) must be within its array or string; `&&`, `==>`, `||`, `if`, `match` and a quantifier's range guard it, as in code. A function called in a specification needs its `requires` and its parameter types, a `spec fn` that does not recurse is checked where it is applied, and a refinement predicate must read within bounds too. `ensures result[1] == 3` on `[3]` fails with `K0301` "specification reads within bounds".
 - Specifications can call `spec fn`s and pure functions whose body is exactly `{ return <expr> }`, whose definition is unfolded. Calling other code functions from a specification is `K0208`.
 - Calls in code are verified modularly: the caller proves the callee's `requires` and then knows only its `ensures` (plus the parameter and result types). Write each `ensures` in terms of the function's own parameters and `result`, so callers can use it.
 - `assert e` is an obligation at that point and a fact after it; use it to give the solver an intermediate step.
@@ -415,7 +415,7 @@ spec fn sorted(xs: [Int]) -> Bool {
 spec fn total(xs: [Int], n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { total(xs, n - 1) + xs[n - 1] }
+    return if n <= 0 || n > len(xs) { 0 } else { total(xs, n - 1) + xs[n - 1] }
 }
 ```
 

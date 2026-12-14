@@ -942,6 +942,155 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// What a specification needs to mean what it says: every index it
+    /// reads is within its array or string. Past the length an
+    /// element is whatever the array was built with, which the program never
+    /// sees: `ensures result[1] == 3` on `[3]` would otherwise be proved.
+    /// `substr` takes bounds within its string as in code, a function
+    /// needs its preconditions, and a `spec fn` that does not recurse is
+    /// checked here with its arguments (a recursive one, where it is
+    /// defined). `&&`, `==>`,
+    /// `||`, `if` and `match` guard what they guard, and a quantifier's
+    /// range bounds its variable.
+    fn spec_wf(&mut self, e: &Expr, env: &Env, assume: &mut Vec<FactId>) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        match &e.kind {
+            ExprKind::Index(arr, idx) => {
+                parts.push(self.spec_wf(arr, env, assume));
+                parts.push(self.spec_wf(idx, env, assume));
+                let (ta, ty) = self.eval(arr, env, assume, true);
+                let (ti, _) = self.eval(idx, env, assume, true);
+                let ln = if self.ctx.base(&ty) == TypeRef::Str {
+                    format!("(ln_Str {ta})")
+                } else {
+                    let elem = match self.ctx.top_array(&ty) {
+                        TypeRef::Array(e) => *e,
+                        _ => TypeRef::Int,
+                    };
+                    format!("(ln_{} {ta})", self.arr_name(&elem))
+                };
+                parts.push(format!("(and (<= 0 {ti}) (< {ti} {ln}))"));
+            }
+            ExprKind::Binary(op, a, b) => {
+                parts.push(self.spec_wf(a, env, assume));
+                let wb = self.spec_wf(b, env, assume);
+                if wb != "true" {
+                    match op {
+                        BinOp::And | BinOp::Implies => {
+                            let ta = self.eval(a, env, assume, true).0;
+                            parts.push(format!("(=> {ta} {wb})"));
+                        }
+                        BinOp::Or => {
+                            let ta = self.eval(a, env, assume, true).0;
+                            parts.push(format!("(or {ta} {wb})"));
+                        }
+                        _ => parts.push(wb),
+                    }
+                }
+            }
+            ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => parts.push(self.spec_wf(x, env, assume)),
+            ExprKind::Call(name, args) => {
+                for a in args {
+                    parts.push(self.spec_wf(a, env, assume));
+                }
+                if name == "substr" && args.len() == 3 {
+                    let t: Vec<String> = args.iter().map(|a| self.eval(a, env, assume, true).0).collect();
+                    parts.push(format!("(and (<= 0 {}) (<= {} {}) (<= {} (ln_Str {})))", t[1], t[1], t[2], t[2], t[0]));
+                } else if let Some(&f) = self.ctx.fns.get(name.as_str()) {
+                    let targs: Vec<(String, TypeRef)> = args.iter().map(|a| self.eval(a, env, assume, true)).collect();
+                    let mut cenv = Env::new();
+                    for (p, (t, _)) in f.params.iter().zip(&targs) {
+                        if !p.ty.is_cap() {
+                            cenv.insert(p.name.clone(), (t.clone(), p.ty.clone()));
+                        }
+                    }
+                    if f.kind == FnKind::Spec {
+                        // A recursive spec is checked where it is defined, for
+                        // all its arguments; any other is checked where it is
+                        // applied, as its definition unfolds there.
+                        if !self.ctx.groups.contains_key(name.as_str()) {
+                            if let Some(body) = f.expr_body() {
+                                parts.push(self.spec_wf(body, &cenv, assume));
+                            }
+                        }
+                    } else {
+                        // a function's definition (or contract) means
+                        // something only where its preconditions hold
+                        for (p, (t, _)) in f.params.iter().zip(&targs) {
+                            if !p.ty.is_cap() && self.ctx.refines(&p.ty) {
+                                parts.extend(self.type_facts_strings(&p.ty, t));
+                            }
+                        }
+                        for r in &f.requires {
+                            parts.push(self.eval(r, &cenv, assume, true).0);
+                        }
+                    }
+                }
+            }
+            ExprKind::ArrayLit(args) => {
+                for a in args {
+                    parts.push(self.spec_wf(a, env, assume));
+                }
+            }
+            ExprKind::StructLit(_, fields) => {
+                for (_, a) in fields {
+                    parts.push(self.spec_wf(a, env, assume));
+                }
+            }
+            ExprKind::Quant(_, v, lo, hi, body) => {
+                parts.push(self.spec_wf(lo, env, assume));
+                parts.push(self.spec_wf(hi, env, assume));
+                let tlo = self.eval(lo, env, assume, true).0;
+                let thi = self.eval(hi, env, assume, true).0;
+                let qv = format!("q${}", self.qdepth);
+                self.qdepth += 1;
+                let mut env2 = env.clone();
+                env2.insert(v.clone(), (qv.clone(), TypeRef::Int));
+                let mut scratch = Vec::new();
+                let wb = self.spec_wf(body, &env2, &mut scratch);
+                self.qdepth -= 1;
+                if wb != "true" {
+                    let inner: Vec<&str> = scratch.iter().map(|&id| self.facts[id as usize].text.as_str()).collect();
+                    let wb = if inner.is_empty() { wb } else { format!("(=> (and {}) {wb})", inner.join(" ")) };
+                    parts.push(format!("(forall (({qv} Int)) (=> (and (<= {tlo} {qv}) (< {qv} {thi})) {wb}))"));
+                }
+            }
+            ExprKind::Match(scrut, arms) => {
+                parts.push(self.spec_wf(scrut, env, assume));
+                let (ts, ty) = self.eval(scrut, env, assume, true);
+                let en = match self.ctx.base(&ty) {
+                    TypeRef::Named(n) => self.ctx.enums.get(n.as_str()).copied(),
+                    _ => None,
+                };
+                let mut prior: Vec<String> = Vec::new();
+                for (pat, body) in arms {
+                    let (cond, env2) = self.bind_pattern(en, pat, &ts, env, &prior);
+                    let wb = self.guarded(&cond, assume, |me, inner| me.spec_wf(body, &env2, inner));
+                    if wb != "true" {
+                        parts.push(format!("(=> {cond} {wb})"));
+                    }
+                    prior.push(cond);
+                }
+            }
+            _ => {}
+        }
+        parts.retain(|p| p != "true");
+        match parts.len() {
+            0 => "true".into(),
+            1 => parts.pop().unwrap_or_default(),
+            _ => format!("(and {})", parts.join(" ")),
+        }
+    }
+
+    /// The obligation that the specification `e` reads within bounds.
+    fn spec_wf_vc(&mut self, e: &Expr, env: &Env, assume: &[FactId]) {
+        let mut a = assume.to_vec();
+        let w = self.spec_wf(e, env, &mut a);
+        if w != "true" {
+            self.vc("specification reads within bounds", e.span, &a, w);
+        }
+    }
+
     /// Declare the pure functions applied so far, ahead of the recursive
     /// definitions that may use them.
     fn declare_fapps(&mut self) {
@@ -1304,6 +1453,14 @@ impl<'a> Gen<'a> {
                     let mut env = Env::new();
                     env.insert("self".to_string(), (t.to_string(), alias.base.clone()));
                     let mut scratch = Vec::new();
+                    // a value of the type also needs the predicate to read
+                    // within bounds: past the end it would say nothing
+                    if !self.wf_body {
+                        let w = self.spec_wf(&alias.pred, &env, &mut scratch);
+                        if w != "true" {
+                            out.push(w);
+                        }
+                    }
                     out.push(self.eval(&alias.pred, &env, &mut scratch, true).0);
                 } else if let Some(&s) = self.ctx.structs.get(n.as_str()) {
                     for (f, ft) in &s.fields {
@@ -2312,6 +2469,7 @@ impl<'a> Gen<'a> {
             self.check_refinement(&f.ret, r, "return value satisfies its type".into(), span, &st.assume);
         }
         for en in &f.ensures {
+            self.spec_wf_vc(en, &env, &st.assume);
             let mut a = st.assume.clone();
             let g = self.eval(en, &env, &mut a, true).0;
             self.vc("postcondition", en.span, &a, g);
@@ -2531,10 +2689,14 @@ impl<'a> Gen<'a> {
                     let (cond, env2) = self.bind_pattern(en, pat, &ts, &st.env, &prior);
                     let mut arm = st.clone();
                     self.push_fact(&mut arm.assume, cond.clone());
-                    // bind pattern variables to constants for readable counterexamples
-                    for (k, (t, bty)) in env2.iter() {
-                        if !st.env.contains_key(k) {
-                            self.bind(&mut arm, k, bty, t.clone());
+                    // bind pattern variables to constants for readable
+                    // counterexamples; a name an earlier match left in scope
+                    // is bound anew (the arm reads this match's value)
+                    if let Pattern::Variant { binds, .. } = pat {
+                        for k in binds {
+                            if let Some((t, bty)) = env2.get(k) {
+                                self.bind(&mut arm, k, bty, t.clone());
+                            }
                         }
                     }
                     prior.push(cond);
@@ -2559,6 +2721,7 @@ impl<'a> Gen<'a> {
                     }
                 }
                 for inv in invariants {
+                    self.spec_wf_vc(inv, &h.env, &h.assume);
                     let mut a = Vec::new();
                     let t = self.eval(inv, &h.env, &mut a, true).0;
                     h.assume.extend(a);
@@ -2620,6 +2783,7 @@ impl<'a> Gen<'a> {
                 vec![st]
             }
             StmtKind::Assert(e) => {
+                self.spec_wf_vc(e, &st.env, &st.assume);
                 let mut a = st.assume.clone();
                 self.in_assert = true;
                 let g = self.eval(e, &st.env, &mut a, true).0;
@@ -2740,6 +2904,7 @@ fn entry_state(g: &mut Gen, f: &FnDecl) -> (State, Vec<(String, String, TypeRef)
         params.push((p.name.clone(), c, p.ty.clone()));
     }
     for r in &f.requires {
+        g.spec_wf_vc(r, &st.env, &st.assume);
         let mut a = Vec::new();
         let t = g.eval(r, &st.env, &mut a, true).0;
         st.assume.extend(a);
@@ -3854,6 +4019,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
         vec![]
     } else if f.kind == FnKind::Spec {
         if let Some(b) = f.expr_body() {
+            g.spec_wf_vc(b, &st.env, &st.assume);
             let mut a = st.assume.clone();
             g.eval(b, &st.env, &mut a, true);
         }
