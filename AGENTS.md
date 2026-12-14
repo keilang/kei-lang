@@ -24,6 +24,7 @@ When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, 
 - **Always run in strict mode** (`KEI_STRICT=1`, or `--strict` on `check`, `verify`, `test`, `build` and `cert <path>`): it refuses `--no-verify`, `--allow-tested` and raised `--timeout` (`K0601`), and requires every `property` declaration to be proved (`K0602`).
 - **Frozen contracts are not yours to change.** When a package has a `kei.spec` (or `NAME.spec` beside a file), `kei spec-lock` has frozen what it promises: public contracts (parameter names included), public spec fns and types, properties, examples, protocols, and every definition and type they use; every command stops with `K0604` if they differ. Change the implementation and the proof only. Never run `kei spec-lock`, and never edit or delete the `.spec` file: if the contract itself must change, stop and ask a human. You may add a `decreases` clause and private helpers.
 - **Compare certificates before finishing:** capture `old.json` before editing, then run `kei cert <path> > new.json` and `kei cert --diff old.json new.json` afterward. A lowered assurance level, a removed function, a new escape or a new trusted `extern` fails (`K0603`); contract changes are listed for human review.
+- **A nonlinear fact the solver cannot decide can be proved in Lean 4.** When a `K0302` diagnostic carries `lean`, `kei export-lean <path>` writes the obligation as a theorem; prove it in `Proofs.lean` (only `import KeiObligations`; no `sorry`, `axiom`, new syntax, attributes or `set_option`), and `kei verify` checks it with Lean (`KEI_LEAN`) and counts it as `proved(lean)`. Try splitting the proof with `assert`s and lemmas first: `proved(lean)` ranks below `proved`, and a Lean toolchain becomes part of the build.
 - **If a counterexample looks impossible, strengthen the loop invariant.** After a loop, the prover knows only what the loop `invariant` states about modified variables. Add the missing facts (bounds, prefix properties, what has been seen so far).
 - **When a proof gets stuck, simplify the implementation** before adding more proof annotations. Straight-line code with small helper functions proves faster and more reliably than one large function.
 - **Keep contracts closed and local:** each function's `ensures` should state what callers need solely in terms of its own arguments and `result`.
@@ -95,7 +96,7 @@ Every diagnostic has a stable code. Run `kei explain <CODE>` (or call `kei_expla
 
 - `K01xx`: syntax
 - `K02xx`: names, types, capabilities, imports
-- `K03xx`: proofs (`K0301` counterexample found, `K0302` solver timeout, `K0303` solver not found, `K0304` contradictory `requires`, `K0305` trivial `ensures`, `K0306` surviving mutant)
+- `K03xx`: proofs (`K0301` counterexample found, `K0302` solver timeout, `K0303` solver not found, `K0304` contradictory `requires`, `K0305` trivial `ensures`, `K0306` surviving mutant, `K0307` Lean proofs not checked or a theorem not accepted)
 - `K04xx`: property-based tests
 - `K05xx`: C compilation
 - `K06xx`: assurance policy (`K0601` escape refused by `--strict`, `K0602` unproven `property` under `--strict`, `K0603` assurance lowered in `kei cert --diff`, `K0604` frozen contract changed)
