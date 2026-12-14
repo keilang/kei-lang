@@ -97,6 +97,13 @@ pub struct FnReport {
     pub status: Status,
     pub obligations: usize,
     pub proved: usize,
+    /// obligations proved in Lean 4 rather than by the SMT solver (roadmap V6)
+    #[serde(skip_serializing_if = "is_zero")]
+    pub lean: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 pub struct Outcome {
@@ -2830,6 +2837,17 @@ fn parse_sx(toks: &[String], i: &mut usize) -> Sx {
     }
 }
 
+/// One SMT term, or None if the text is not exactly one term.
+pub fn parse_term(s: &str) -> Option<Sx> {
+    let toks = tokenize(s);
+    if toks.is_empty() || toks.iter().filter(|t| *t == "(").count() != toks.iter().filter(|t| *t == ")").count() {
+        return None;
+    }
+    let mut i = 0;
+    let x = parse_sx(&toks, &mut i);
+    (i == toks.len()).then_some(x)
+}
+
 /// Parse the output of `(get-value (t1 t2 ...))` into the value s-expressions, in order.
 fn parse_values(s: &str) -> Vec<Sx> {
     let toks = tokenize(s);
@@ -3435,7 +3453,7 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
             if let Some(obligations) = crate::vcache::lookup(dir, &key, kind) {
                 cache_hits += 1;
                 *results[i].lock().unwrap() = Some(Ok((
-                    FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations, proved: obligations },
+                    FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations, proved: obligations, lean: 0 },
                     Vec::new(),
                 )));
                 continue;
@@ -3493,7 +3511,7 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
                 // (for example `kei build` erasing runtime checks), and show the
                 // solver error once.
                 let kind = report_kind(fns[i].kind);
-                reports.push(FnReport { name: fns[i].name.clone(), kind, status: Status::Unknown, obligations: 0, proved: 0 });
+                reports.push(FnReport { name: fns[i].name.clone(), kind, status: Status::Unknown, obligations: 0, proved: 0, lean: 0 });
                 if !solver_error {
                     diags.push(d);
                     solver_error = true;
@@ -3700,7 +3718,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
     g.declare_fapps();
     let kind = report_kind(f.kind);
     if g.vcs.is_empty() {
-        return Ok((FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations: 0, proved: 0 }, Vec::new()));
+        return Ok((FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations: 0, proved: 0, lean: 0 }, Vec::new()));
     }
 
     let n_vcs = g.vcs.len();
@@ -4186,12 +4204,18 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                     opaque_hint(&opaque_context(&g, vc), &g.revealed)
                         .unwrap_or_else(|| "add an intermediate `assert`, strengthen a loop invariant, or split the function".into()),
                 );
+                // the obligation as a Lean 4 theorem, when it translates exactly (roadmap V6)
+                let consts: Vec<(String, String)> = g.decls.iter().map(|(_, n, s, _)| (n.clone(), s.clone())).collect();
+                let facts: Vec<&str> = vc.assume.iter().map(|&id| g.facts[id as usize].text.as_str()).collect();
+                if let Some(st) = crate::lean::statement(&consts, &facts, &vc.goal) {
+                    d.lean = Some(serde_json::json!({ "name": crate::lean::theorem_name(&f.name, &vc.kind, &st), "statement": st }));
+                }
                 d.severity = severity;
                 diags.push(d);
             }
         }
     }
-    Ok((FnReport { name: f.name.clone(), kind, status, obligations: g.vcs.len(), proved }, diags))
+    Ok((FnReport { name: f.name.clone(), kind, status, obligations: g.vcs.len(), proved, lean: 0 }, diags))
 }
 
 /// The goal of an obligation, then its assumptions: where an unrevealed

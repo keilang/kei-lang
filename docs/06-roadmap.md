@@ -106,7 +106,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | X6 | 不変条件・補題の候補提示 | X | X2, V5 | v0.5 | ✅ |
 | X7 | `example` 宣言（受け入れ例） | X | L2 | v0.3 | ✅ |
 | X8 | `kei review`（人が読むべき変更の提示） | X | V10 | v0.3 | ✅ |
-| V6 | Lean 4 エクスポート | V | V5 | v0.5 | ⬜ |
+| V6 | Lean 4 エクスポート | V | V5 | v0.5 | ✅ |
 | V9 | extern の契約テスト必須化 | V | X2 | v0.5 | ⬜ |
 | V10 | 逃げ道ゼロの CI ゲートと保証レベルの差分検出 | V | — | v0.2 | ✅ |
 | R2 | 検証器の Kei 移植（Rust 不要の単一バイナリ） | R | R1, L3, L4 | v0.6 | ⬜ |
@@ -260,6 +260,7 @@ graph LR
 **V6 Lean 4 エクスポート**
 - 内容: `kei export-lean f` が証明義務を Lean 4 の定理として出力。Lean で証明したものを取り込むと `proved(lean)` になる。
 - 完了条件: SMT がタイムアウトする非線形算術の例 1 つを Lean で証明して取り込み、`kei cert` に `proved(lean)` が出る。Lean 側は `lake build` で再検査できる。
+- 実装: ソルバーが決められなかった義務（`K0302`）のうち、整数と真偽値の断片（`+ - *`、0 でないリテラルによる除算と剰余、比較、論理結合子、`if`）で正確に書けるものを、命題のハッシュを名前に含む定理として `lean/`（単一ファイルは `lean-NAME/`）の Lake プロジェクトに書き出す。`kei verify`・`build`・`cert` は、`Proofs.lean` を調べてから（`import KeiObligations` のみ、構文の追加・メタプログラム・`axiom`・属性・`set_option` は不可）、いま Kei が作った命題と一緒に隔離したディレクトリで `lake build` し、`leanchecker` でカーネルに通し直し、定理ごとに命題との一致と標準の公理だけへの依存を確かめる。受け入れなかった定理は理由付きの `K0307`。水準 `proved(lean)`・`proved(lean)+tested` は `proved` の下。`tests/lean/cube.kei`（`n * n * n - n` が 6 で割り切れる）を Lean で証明し、CI は Lean 4.36.0 で毎回検査する（[ADR 0044](adr/0044-lean-export.md)、`tests/lean.rs`）。
 
 **V7 `protocol` と有界モデル検査**
 - 内容: [02-concept.md §2.6](02-concept.md) の `protocol`。`kei check-protocol` で明示状態探索（有界）。不変条件違反は反例トレース（action の列）で返す。

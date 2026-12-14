@@ -69,7 +69,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 |---|---|
 | 🔒 **Proof by default** | Overflow, division by zero and bounds checks become proof obligations automatically, alongside refinement types, pre/postconditions, loop invariants and termination of loops and recursion |
 | 🧪 **Two pillars: proofs and tests** | Proofs check the meaning of the source; property-based tests check the compiled binary. Inputs are boundary values, SMT-solved values and random values, shrunk to a minimal counterexample |
-| 📜 **Certificates and review** | `kei cert` reports `proved+tested` / `proved` / `tested` / `failed` / `unverified` per function as JSON. `kei review` splits a PR's changes into what a human must read and what the machine has guaranteed |
+| 📜 **Certificates and review** | `kei cert` reports `proved+tested` / `proved` / `proved(lean)` / `tested` / `failed` / `unverified` per function as JSON. `kei review` splits a PR's changes into what a human must read and what the machine has guaranteed |
 | 🔁 **State machines checked** | Write a state machine as a `protocol` and `kei check-protocol` explores its reachable states, reporting a broken invariant with the shortest sequence of actions that leads to it. It also reports actions that are never taken and guards that no invariant needs. Each action is proved like any other function. An implementation written as an `actor ... implements` is proved to do what each protocol action does, and is run side by side with the protocol on random action sequences |
 | 🔍 **Checking the spec itself** | A proof means little if the spec is weak. `--spec-check` reports contradictory preconditions, trivial postconditions and mutants that still verify; `--stability` finds proofs that depend on the solver's seed |
 | 🤖 **AI-first diagnostics** | Stable error codes, the offending source line, counterexamples (arguments and locals) with replay results, and fix hints, all available as `--json`. Syntax from other languages and misspellings come with machine-readable fixes that `kei fix` applies. Agents can call everything through `kei mcp` |
@@ -116,6 +116,7 @@ kei review --markdown              # show what a human needs to review against m
 kei fix                            # apply the fixes suggested by diagnostics (--dry-run only lists them)
 kei explain K0301                  # explain an error code
 kei spec                           # the language reference for models, with proof patterns
+kei export-lean lib                # write the obligations the solver could not decide to lib/lean/ as Lean 4 theorems
 kei spec-lock lib                  # freeze the public contracts in lib/kei.spec (later differences are errors)
 ```
 
@@ -127,6 +128,7 @@ kei spec-lock lib                  # freeze the public contracts in lib/kei.spec
 | `kei build` | refuses unproved code; targets a CPU level that runs on other machines by default (`--cpu native` tunes for the build machine); `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
+| `kei export-lean` | writes the obligations the solver could not decide as Lean 4 theorems; with Lean available (`KEI_LEAN`, or `lake` on the PATH), `verify`, `build` and `cert` check the proofs and count them as `proved(lean)` |
 | `kei fix` | applies fixes attached to diagnostics (`let mut` → `var`, `x += 1`, misspelled names, missing `Io` arguments, and more); reverts any fix that does not reduce errors; `--dry-run` only lists them |
 | `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |
 | `kei review` | compares against the merge base with `main` and separates what needs human review (changed contracts and `spec fn` definitions, lowered assurance, escapes) from machine-checked changes (proved implementation changes under unchanged contracts); `--markdown` formats the output for a pull request |
@@ -149,6 +151,8 @@ claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
 [bench/ai](bench/ai) holds fifty tasks that give a model only the contracts and ask for the implementation and its proof, with a scoring script. Answers are scored from the `kei cert --strict` certificate, so an answer that weakens a contract or rewrites a definition a contract uses fails. In a 10-task pilot, Claude Sonnet 5.5 passed all ten ([results](bench/ai/results/README.md), [ADR 0041](docs/adr/0041-vericoding-benchmark.md), Japanese).
 
 When `kei verify` cannot prove a function with loops, it looks for the missing loop invariants and adds them to the diagnostic. It builds candidates from templates (bounds between variables, facts about a prefix of an array, and so on), drops those that contradict the loop-head states seen while testing, and has the prover check the rest. Only invariants proved to hold are shown, and when they make the function verify, a `fix` that inserts them comes along. With the loop invariants removed from ten functions in examples/, all ten get candidates that restore the proof ([ADR 0043](docs/adr/0043-invariant-candidates.md), Japanese).
+
+When the solver cannot decide an obligation (`K0302`) that can be written over integers and booleans, such as a nonlinear arithmetic fact, `kei export-lean` writes it out as a Lean 4 theorem. Write the proof in `Proofs.lean` under `lean/` (`lean-NAME/` for a single file), and `kei verify`, `kei build` and `kei cert` check it with Lean and count it, at the level `proved(lean)`. The check runs in an isolated directory against the statement Kei makes now, replays the declarations through the kernel, and refuses `sorry`, new axioms and new syntax ([ADR 0044](docs/adr/0044-lean-export.md), Japanese).
 
 `kei spec-lock` freezes reviewed contracts in `kei.spec`: public contracts, public spec fns and types, properties, examples, protocols, and every definition and type they use. From then on, weakening a contract or rewriting a definition stops every command (`kei check`, `kei verify`, `kei build`, ...) with `K0604`, so an agent can change only implementations and proofs. Updating the record is a human's job, and the MCP server does not offer the command; `kei review` always lists a changed `kei.spec` under "Read these" ([ADR 0042](docs/adr/0042-frozen-contracts.md), Japanese).
 
@@ -377,6 +381,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **X4** the AI benchmark `bench/ai` (fifty contract-only tasks, scored from certificates)
 - [x] **X5** frozen contracts with `kei spec-lock` (contracts, definitions and types recorded in `kei.spec`; any difference stops every command)
 - [x] **X6** loop invariant candidates (built from templates and test-run states, checked by the prover, shown with a `fix`)
+- [x] **V6** Lean 4 export (`kei export-lean`; obligations proved in Lean count as `proved(lean)`)
 - [x] **X7** acceptance examples with `example` (proved to follow from the contracts, telling a contradiction from an undecided case, and run by `kei test`)
 - [x] **V7** `protocol` with bounded model checking (`kei check-protocol`, shortest counterexample traces, detection of actions never taken and of guards no invariant needs)
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)
@@ -384,7 +389,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [ ] **M3** the rest of structured concurrency (I/O inside tasks)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
-- [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations, a "spec → AI implementation → verification" demo
+- [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations (done), a "spec → AI implementation → verification" demo
 
 ## Development
 

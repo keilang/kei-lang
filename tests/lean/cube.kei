@@ -1,0 +1,9 @@
+// n^3 - n is a product of three consecutive integers, so it is divisible
+// by 6. The solver cannot decide this nonlinear fact; lean/Proofs.lean
+// proves it in Lean 4 (roadmap V6).
+fn cube_diff(n: Int) -> Int
+    requires 0 <= n && n <= 1000000
+    ensures result % 6 == 0
+{
+    return n * n * n - n
+}

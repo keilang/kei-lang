@@ -270,10 +270,15 @@ fn strs(v: &Value) -> Vec<String> {
     v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
 }
 
-fn level_rank(l: &str) -> u8 {
+/// Assurance levels from strongest to weakest. A proof in Lean (V6) ranks
+/// below the solver's: its trusted base adds Lean and Kei's translation of
+/// the obligation, so `kei cert --diff` reports proved → proved(lean) as a drop.
+pub fn level_rank(l: &str) -> u8 {
     match l {
-        "proved+tested" => 4,
-        "proved" => 3,
+        "proved+tested" => 6,
+        "proved" => 5,
+        "proved(lean)+tested" => 4,
+        "proved(lean)" => 3,
         "tested" => 2,
         "unverified" => 1,
         _ => 0,

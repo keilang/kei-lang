@@ -13,6 +13,7 @@ mod fixes;
 mod fmt;
 mod front;
 mod infer;
+mod lean;
 mod lexer;
 mod loader;
 mod lsp;
@@ -72,6 +73,10 @@ build and check:
                                               --spec-check adds each function's spec quality
   kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;
                                               fails when a level drops or a new escape appears
+  kei export-lean [path]                      write the obligations the solver left undecided as Lean 4
+                                              theorems (lean/ beside the package); with KEI_LEAN or lake on
+                                              the PATH, verify/build/cert check the proofs and count them
+                                              as proved(lean)
   kei spec-lock [path] [--json]               freeze the contracts of public functions, examples, the
                                               definitions they use and public types in kei.spec
                                               (NAME.spec for a file); while it exists every command
@@ -447,6 +452,7 @@ fn main() {
         "cert" => cmd_cert(&path, &o),
         "fix" => cmd_fix(&path, &o),
         "spec-lock" => speclock::cmd(&path, &o),
+        "export-lean" => cmd_export_lean(&path, &o),
         "check-protocol" => match front(&path, &o) {
             Ok(c) => protocols::cmd(&c.prog, &c.files, &o.bounds(), o.json),
             Err(code) => code,
@@ -823,6 +829,7 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
     };
     let t1 = std::time::Instant::now();
     let mut out = verify::verify(&c.prog, o.timeout);
+    lean_discharge(path, &mut out);
     let t2 = std::time::Instant::now();
     if trace {
         eprintln!("trace cmd_verify {path}: front {:?}, verify {:?}, total {:?}", t1 - t0, t2 - t1, t2 - t0);
@@ -871,7 +878,8 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
                 (verify::Status::Failed, _) => "FAILED  ",
                 (verify::Status::Unknown, _) => "UNKNOWN ",
             };
-            eprintln!("  {mark} {} `{}` ({}/{} obligations)", r.kind, r.name, r.proved, r.obligations);
+            let lean = if r.lean > 0 { format!(", {} in Lean", r.lean) } else { String::new() };
+            eprintln!("  {mark} {} `{}` ({}/{} obligations{lean})", r.kind, r.name, r.proved, r.obligations);
         }
         if reports.iter().any(|r| r.kind == "property" && r.status != verify::Status::Proved) {
             eprintln!("note: unproven properties are not build errors; `kei test` checks them by property-based testing");
@@ -1065,6 +1073,7 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
     let mut mode = codegen::Mode::Checked;
     if !o.no_verify {
         let mut out = verify::verify(&c.prog, o.timeout);
+        lean_discharge(path, &mut out);
         let proved = functions_proved(&out);
         if proved {
             mode = codegen::Mode::Trusted;
@@ -1421,6 +1430,116 @@ fn suggest_invariants(prog: &Program, files: &[String], diags: &mut [Diag], targ
     }
 }
 
+/// The undecided obligations of `out` that can be stated in Lean (roadmap V6).
+fn lean_obligations(diags: &[Diag]) -> Vec<lean::Obligation> {
+    let mut obs: Vec<lean::Obligation> = Vec::new();
+    for d in diags {
+        let Some(l) = &d.lean else { continue };
+        let (Some(name), Some(st)) = (l["name"].as_str(), l["statement"].as_str()) else { continue };
+        if !obs.iter().any(|o| o.name == name) {
+            let what = d.message.replace("could not decide", "").replace("  ", " ");
+            obs.push(lean::Obligation { name: name.to_string(), statement: st.to_string(), what });
+        }
+    }
+    // two statements under one name (a hash collision) prove neither
+    let clash = |o: &lean::Obligation| {
+        diags.iter().filter_map(|d| d.lean.as_ref()).any(|l| l["name"] == o.name.as_str() && l["statement"] != o.statement.as_str())
+    };
+    obs.retain(|o| !clash(o));
+    obs
+}
+
+/// Accept the undecided obligations that the Lean project beside `path`
+/// proves (roadmap V6): their errors go, and their functions count them as
+/// proved in Lean. When the project cannot be checked, say so (`K0307`).
+fn lean_discharge(path: &str, out: &mut verify::Outcome) {
+    let obs = lean_obligations(&out.diags);
+    let dir = lean::project_dir(path);
+    if obs.is_empty() || !dir.join("Proofs.lean").exists() {
+        return;
+    }
+    let checked = match lean::check(&dir, &obs) {
+        Ok(c) => c,
+        Err(e) => {
+            let mut d = Diag::error("K0307", Default::default(), format!("the Lean proofs in {} could not be checked: {e}", dir.display()));
+            if e.starts_with("cannot run") {
+                d = d.with_hint(
+                    "install Lean 4 (`lake` on the PATH, or KEI_LEAN pointing at the toolchain); until then the obligations stay undecided",
+                );
+            }
+            out.diags.push(d);
+            return;
+        }
+    };
+    for (name, why) in &checked.rejected {
+        out.diags.push(Diag::error(
+            "K0307",
+            Default::default(),
+            format!("the Lean theorem `{name}` in {} was not accepted: {why}", dir.join("Proofs.lean").display()),
+        ));
+    }
+    let accepted = checked.accepted;
+    let fn_of = |d: &Diag| d.message.strip_prefix("in `").and_then(|m| m.split_once('`')).map(|x| x.0.to_string());
+    let mut gained: HashMap<String, usize> = HashMap::new();
+    out.diags.retain(|d| {
+        let ok = d.lean.as_ref().and_then(|l| l["name"].as_str()).is_some_and(|n| accepted.iter().any(|a| a == n));
+        if ok {
+            *gained.entry(fn_of(d).unwrap_or_default()).or_default() += 1;
+        }
+        !ok
+    });
+    for r in out.reports.iter_mut() {
+        let Some(n) = gained.get(&r.name) else { continue };
+        r.proved += n;
+        r.lean += n;
+        let failing = out.diags.iter().any(|d| d.severity == "error" && fn_of(d).as_deref() == Some(r.name.as_str()));
+        if !failing && r.proved == r.obligations {
+            r.status = verify::Status::Proved;
+        }
+    }
+}
+
+/// `kei export-lean [path]` (roadmap V6): write the obligations the solver
+/// cannot decide as Lean 4 statements, in a Lake project beside the package.
+fn cmd_export_lean(path: &str, o: &Opts) -> i32 {
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    let out = verify::verify(&c.prog, o.timeout);
+    let obs = lean_obligations(&out.diags);
+    let dir = lean::project_dir(path);
+    if obs.is_empty() {
+        eprintln!("no undecided obligation can be stated in Lean (only `K0302` obligations over integers and booleans can)");
+        return 0;
+    }
+    match lean::export(&dir, &obs) {
+        Ok(lean::Exported { missing, mut stale }) => {
+            eprintln!("wrote {} obligation(s) to {}", obs.len(), dir.join("KeiObligations.lean").display());
+            stale.sort();
+            stale.dedup();
+            if !stale.is_empty() {
+                eprintln!(
+                    "{} proves statements that changed or are no longer needed; delete these theorems: {}",
+                    dir.join("Proofs.lean").display(),
+                    stale.join(", ")
+                );
+            }
+            if missing.is_empty() {
+                eprintln!(
+                    "prove them in {}, then run `kei verify` (check the project with `lake build`)",
+                    dir.join("Proofs.lean").display()
+                );
+            } else {
+                eprintln!("{} lacks these theorems; add them:", dir.join("Proofs.lean").display());
+                print!("{}", lean::stubs(&missing));
+            }
+            0
+        }
+        Err(e) => fail(format!("{}: {e}", dir.display())),
+    }
+}
+
 /// `{"x": 1, "y": true}` as `x = 1, y = true`.
 fn render_input(v: &serde_json::Value) -> String {
     match v.as_object() {
@@ -1651,6 +1770,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         src.extend(std::fs::read(f).unwrap_or_default());
     }
     let mut out = verify::verify_fresh(&c.prog, o.timeout);
+    lean_discharge(path, &mut out);
     for d in out.diags.iter_mut() {
         d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
     }
@@ -1707,7 +1827,10 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         let t = tests.iter().find(|v| v["fn"] == f.name.as_str());
         let proved = rep.map(|r| r.status == verify::Status::Proved).unwrap_or(false);
         let tested = t.map(|v| v["status"] == "pass" || v["status"] == "weak");
+        let lean = rep.is_some_and(|r| r.lean > 0);
         let level = match (proved, tested) {
+            (true, Some(true)) if lean => "proved(lean)+tested",
+            (true, _) if lean => "proved(lean)",
             (true, Some(true)) => "proved+tested",
             (true, _) => "proved",
             (false, Some(true)) => "tested",
@@ -1760,6 +1883,9 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     }
     if c.prog.fns.iter().any(|f| f.kind == FnKind::Extern && codegen::is_mlkem_extern(f.name.rsplit('.').next().unwrap_or(&f.name))) {
         trusted_base.push("libcrux verified C for ML-KEM and SHA-3 in std/crypto (runtime/libcrux, see its header for the commit)");
+    }
+    if out.reports.iter().any(|r| r.lean > 0) {
+        trusted_base.push("Lean 4 kernel and Kei's translation of obligations to Lean (proved(lean), see src/lean.rs)");
     }
     let cert = json!({
         "kei_cert_version": 1,
@@ -2039,16 +2165,6 @@ fn read_certs(file: &str) -> Result<Vec<serde_json::Value>, String> {
         .map_err(|e| format!("{file}: not a certificate stream: {e}"))
 }
 
-fn level_rank(l: &str) -> u8 {
-    match l {
-        "proved+tested" => 4,
-        "proved" => 3,
-        "tested" => 2,
-        "unverified" => 1,
-        _ => 0, // failed
-    }
-}
-
 /// `kei cert --diff OLD NEW`: what changed in assurance between two
 /// certificate streams. Lowered levels, removed functions, new escapes and new
 /// trusted externs fail (K0603); contract changes are listed for review.
@@ -2086,9 +2202,9 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
         match (ofns.get(k), nfns.get(k)) {
             (Some(a), Some(b)) => {
                 let (la, lb) = (a["level"].as_str().unwrap_or(""), b["level"].as_str().unwrap_or(""));
-                if level_rank(lb) < level_rank(la) {
+                if review::level_rank(lb) < review::level_rank(la) {
                     changes.push(json!({"kind": "level_lowered", "name": k, "from": la, "to": lb, "fails": true}));
-                } else if level_rank(lb) > level_rank(la) {
+                } else if review::level_rank(lb) > review::level_rank(la) {
                     changes.push(json!({"kind": "level_raised", "name": k, "from": la, "to": lb, "fails": false}));
                 }
                 // a function that can now touch more of the outside world

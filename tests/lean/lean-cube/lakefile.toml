@@ -1,0 +1,8 @@
+name = "kei_proofs"
+defaultTargets = ["Proofs"]
+
+[[lean_lib]]
+name = "KeiObligations"
+
+[[lean_lib]]
+name = "Proofs"

@@ -174,7 +174,7 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "kei_cert",
-            "description": "Verification certificate: the assurance level of every function (proved+tested, proved, tested, failed, unverified) and the trusted base (externs).",
+            "description": "Verification certificate: the assurance level of every function (proved+tested, proved, proved(lean)+tested, proved(lean), tested, failed, unverified) and the trusted base (externs).",
             "inputSchema": {"type": "object", "properties": {"path": path_schema()}},
             "annotations": {"readOnlyHint": true}
         }),

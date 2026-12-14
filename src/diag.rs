@@ -37,6 +37,10 @@ pub struct Diag {
     /// A machine-applicable repair (roadmap D2): `kei fix` applies it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<crate::fixes::Fix>,
+    /// The undecided obligation as a Lean 4 theorem (roadmap V6):
+    /// `{"name": ..., "statement": ...}`; `kei export-lean` writes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lean: Option<serde_json::Value>,
     /// Candidate loop invariants that the prover checked (roadmap X6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<serde_json::Value>,
@@ -63,6 +67,7 @@ impl Diag {
             inputs: None,
             replay: None,
             fix: None,
+            lean: None,
             suggestion: None,
             suggestion_text: None,
             source_line: None,
@@ -94,6 +99,9 @@ impl Diag {
         }
         if let Some(h) = &self.hint {
             s.push_str(&format!("\n  hint: {h}"));
+        }
+        if let Some(n) = self.lean.as_ref().and_then(|l| l["name"].as_str()) {
+            s.push_str(&format!("\n  lean: this obligation can be proved in Lean 4 instead; `kei export-lean` writes it as `{n}`"));
         }
         if let Some(t) = &self.suggestion_text {
             s.push_str(t);
@@ -186,6 +194,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0304" => "Contradictory `requires` (`kei verify --spec-check`): no input satisfies the preconditions together with the parameter types, so every proof about the function holds vacuously and says nothing. Remove or fix the contradiction.",
         "K0305" => "Trivial `ensures` (`kei verify --spec-check`, warning): the clause follows from the `requires` and the types alone, so it asks nothing of the body. Relate `result` (or the final values of `inout` parameters) to the inputs, or drop a clause that only restates a type.",
         "K0306" => "Surviving mutant (`kei verify --spec-check`, warning): after a small change to the body (such as `<` to `<=`, `1` to `2`, or dropping an assignment) the function still verifies, so the contract does not decide that detail. Strengthen `ensures` until the change breaks the proof, or ignore it when both versions really behave the same (an equivalent mutant).",
+        "K0307" => "Lean proofs not accepted (`kei export-lean`, roadmap V6): the package has a `lean/Proofs.lean` (`lean-NAME/` beside a file) with theorems for undecided obligations, and either the project could not be checked (Lean not found: set KEI_LEAN to a Lean 4 toolchain directory or put `lake` on the PATH; `lake build` failed, often because a theorem proves a statement Kei no longer asks for, which `kei export-lean` lists; the kernel rejected a declaration; or Proofs.lean imports something other than KeiObligations or uses new syntax, metaprograms, `axiom`, attributes, `set_option`, string literals or foreign code), or one theorem was not accepted (it does not prove the statement Kei makes now, or it depends on `sorry` or an axiom beyond propext, Classical.choice and Quot.sound). The obligations stay undecided (`K0302`).",
         "K0401" => "Property-based test failed: a generated input violated the contract of the compiled program.",
         "K0501" => "C compiler failed.",
         "K0601" => "Escape hatch refused by --strict (or KEI_STRICT=1): --no-verify, --allow-tested and a solver timeout above the default lower the guarantee, so strict mode does not accept them. Prove the code instead, or drop --strict where weaker evidence is acceptable.",
