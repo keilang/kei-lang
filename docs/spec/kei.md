@@ -747,7 +747,8 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N]` | explore each `protocol`: violated invariants and failing actions with the shortest trace, actions never taken, guards no invariant needs; run random action sequences on each `actor` beside its protocol |
 | `kei build [path] [-o OUT] [--target T] [--cpu C]` | static binary; refused unless every function is proved (`--allow-tested` and `--no-verify` are escape hatches) |
 | `kei run [path]` | build and run |
-| `kei cert [path]` | JSON certificate: each function's level (`proved+tested`, `proved`, `tested`, `failed`, `unverified`), contract, capabilities, escapes and trusted externs |
+| `kei cert [path]` | JSON certificate: each function's level (`proved+tested`, `proved`, `proved(lean)+tested`, `proved(lean)`, `tested`, `failed`, `unverified`), contract, capabilities, escapes and trusted externs |
+| `kei export-lean [path]` | write the obligations the solver could not decide (`K0302` over integers and booleans, such as nonlinear arithmetic) as Lean 4 theorems in `lean/` (`lean-NAME/` beside a file). Prove them in `Proofs.lean` (import `KeiObligations` only; no new syntax, metaprograms, `axiom`, attributes or `set_option`); with Lean available (`KEI_LEAN` or `lake` on the PATH), `verify`, `build` and `cert` check each theorem against the statement Kei makes now and count it as `proved(lean)`, which ranks below `proved`. A diagnostic `K0302` carries `lean` (theorem name and statement) when it can be exported |
 | `kei cert --diff OLD NEW` | `K0603` when assurance drops, a function disappears, or an escape or trusted extern appears; lists contract changes for review |
 | `kei spec-lock [path]` | freeze what the package promises in `kei.spec` (`NAME.spec` for a file): public functions (signature with parameter names, `requires`, `ensures`, and a single-`return` body), public spec fns and types, every `property` and `example`, protocols and actor views, and everything those name, transitively; while it exists, every command stops on a difference (`K0604`). `decreases`, private helpers and lemmas stay free. Only a human runs it, after reviewing the change; MCP does not offer it |
 | `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base; a changed `kei.spec` is always listed |
@@ -811,6 +812,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0304` | contradictory `requires` (spec check) |
 | `K0305` | trivial `ensures` (spec check, warning) |
 | `K0306` | surviving mutant (spec check, warning) |
+| `K0307` | the Lean proofs of `kei export-lean` could not be checked, or a theorem was not accepted |
 | `K0401` | property-based test failed |
 | `K0501` | C compiler failed |
 | `K0601` | escape hatch refused by `--strict` |
