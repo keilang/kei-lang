@@ -97,7 +97,7 @@ flowchart LR
 
 ## Install and use
 
-Release archives include the Z3 solver and the Zig C compiler that `kei` uses. On Linux (x86_64, arm64; glibc) and macOS (arm64, x86_64), one line installs it; the only other requirement is git, for fetching dependencies:
+Release archives include the Z3 solver and the Zig C compiler that `kei` uses. On Linux (x86_64, arm64; glibc) and macOS (arm64, x86_64), a single command installs everything; the only other requirement is git, for fetching dependencies:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh

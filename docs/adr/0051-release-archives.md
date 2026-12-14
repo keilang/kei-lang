@@ -6,7 +6,7 @@
 
 ## 背景
 
-`kei` を使うには、本体のほかに SMT ソルバー Z3 と C コンパイラが要る。これまでは利用者が `pip install z3-solver ziglang` などで別々に用意しており、版が合わない、PATH に見つからない、C コンパイラがない、といった最初の一歩でのつまずきがあった。リリースの配布物も `kei` のバイナリだけだった。
+`kei` を使うには、本体のほかに SMT ソルバー Z3 と C コンパイラが要る。これまでは利用者が `pip install z3-solver ziglang` などで別々に用意しており、版が合わない、PATH に見つからない、C コンパイラがない、といった、使い始めの段階でのつまずきがあった。リリースの配布物も `kei` のバイナリだけだった。
 
 ロードマップ D5 の完了条件は、素の macOS と Linux のコンテナで 1 コマンドでインストールした後、`kei run examples/hello.kei` と `kei verify examples/verified.kei` が通ることを CI で確かめることである。
 

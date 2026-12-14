@@ -4,8 +4,8 @@
     python3 tools/homebrew.py VERSION DIST > kei.rb
 
 DIST holds the release archives and their .sha256 files (tools/package.py).
-The formula installs the whole archive, so kei keeps finding the Z3 and Zig
-it was released with.
+The formula installs the whole archive, so kei always finds the Z3 and Zig it
+was released with.
 """
 
 import os

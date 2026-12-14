@@ -1,8 +1,8 @@
 #!/bin/sh
 # Install a release archive with install.sh into the current $HOME and use
 # it as a new user would (roadmap D5). CI runs this in a bare container
-# (Linux) or with a bare PATH (macOS), so nothing but the archive provides
-# the solver and the C compiler.
+# (Linux) or with a bare PATH (macOS), so the solver and the C compiler can
+# come only from the archive.
 #
 #   sh tools/try-install.sh ARCHIVE REPO_DIR
 set -eu
