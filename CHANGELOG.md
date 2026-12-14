@@ -12,6 +12,7 @@
 
 ### 変更
 - 書き方を 1 つに戻した（ロードマップ L9）: `std/net` の `now_ms`・`unix_time` を削除し、時刻は `std/time` の `monotonic_millis`・`unix_seconds` に統一した（`monotonic_millis` は `0 <= result <= 2^62` を約束する）。std/http・std/tls・examples もそれに合わせた。`U64` の比較は `<`・`<=` などの演算子に統一し、`u64_lt`・`u64_le` は書けなくした（`K0201`。`kei fix` が `a < b` に書き換える）
+- 文書と実装のずれを止める（ロードマップ D6）: `docs/02-concept.md` を今の言語に合わせた（エフェクト行・`|r|` 形式のラムダ・メソッド呼び出しの `.map` をやめ、ケイパビリティ・構造化並行・`protocol` の現在の書き方と、保証レベル・`kei review`・`kei spec-lock` を反映）。`tests/docs.rs` が `docs/*.md` と README の ```` ```kei ```` のコード片をすべて `kei check` にかける（意図して不完全な片は ```` ```kei fragment ````）。ADR 0048 の `time.sleep_ms` を `time.sleep_millis` に直した
 - `kei review` の「機械が保証した変更」を、契約が結果を決めている関数に限った。`kei cert` は関数ごとに `determined`（戻り値と `inout` の最終値が契約で 1 つに決まるか。ケイパビリティを受け取る関数は常に偽）と `calls`（パッケージ内で呼ぶ関数）を記録する。証明済みで契約が変わらない本体の変更でも、ケイパビリティを受け取るインタフェースの関数は `io_changed`、結果が決まらないものは `behavior_open`、そうした関数から届く補助関数の変更は `helper_open` として「Read these」に挙がる（ADR 0053）
 
 ## [0.3.0] - 2026-12-14

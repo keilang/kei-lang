@@ -12,7 +12,7 @@ Kei 0.1（プロトタイプ）で実装済みの範囲をまとめます。設�
 import "std/math"              // 末尾の要素 `math` が別名になる
 import arr "std/arrays"        // 別名を付ける
 
-pub fn f(x: Int) -> Int { return math.abs(x) }
+pub fn has_abs(xs: [Int], x: Int) -> Bool { return arr.contains(xs, math.abs(x)) }
 ```
 
 ## 型
@@ -90,7 +90,7 @@ enum List<T> { Nil, Cons(T, List<T>) }
 
 `Str` は不変のバイト列です。`s[i]` は `i` バイト目（`Int`）、`'a'` は文字リテラル（`Int` の 97）です。文字列と文字のリテラルで使えるエスケープは `\n`・`\t`・`\r`・`\0`・`\\`・`\'`・`\"` だけで、それ以外（`\x00`・`\e` など）は K0101 になります。
 
-```kei
+```kei fragment
 let s = "hello, " + name          // 連結
 let n = len(s)                    // バイト数
 let c = s[0]                      // 添字は範囲内であることが証明義務
@@ -103,7 +103,7 @@ if w == "hello" { ... }           // 内容の比較
 
 ### 配列
 
-```kei
+```kei fragment
 let xs = [3, 1, 4]          // リテラル（`[]` は使う場所から型が決まる: `var ws: [Int] = []`）
 let ys = array(10, 0)       // 長さ 10、要素 0
 var zs = xs                 // コピー（実体は共有され、書き込み時に複製）
@@ -113,7 +113,7 @@ println(io, len(zs))
 
 ### 構造体と列挙型
 
-```kei
+```kei fragment
 struct Account { id: Int, balance: Int }
 enum Tx { Deposit(Int), Withdraw(Int), Freeze }
 
@@ -135,7 +135,7 @@ if t is Freeze { ... }
 
 `fn`・`struct`・`enum` は型パラメータを取れます。型パラメータは宣言名の直後に `<T, U>` のように書きます。
 
-```kei
+```kei fragment
 struct Pair<A, B> { a: A, b: B }
 enum Option<T> { Some(T), None }
 
@@ -160,7 +160,7 @@ let e: Option<Str> = None                // None だけでは T が決まらな�
 
 型パラメータに `Eq`（コードの中の `==`・`!=`）か `Ord`（`<`・`<=`・`>`・`>=` と `Eq`）を書くと、その値を比べられます。複数は `+` でつなぎます。
 
-```kei
+```kei fragment
 fn larger<T: Ord>(a: T, b: T) -> T {
     return if a < b { b } else { a }
 }
@@ -180,7 +180,7 @@ let v = larger(Version { major: 1, minor: 2 }, Version { major: 1, minor: 10 }) 
 
 関数型は `fn(A, B) -> R` と書きます。関数型の引数を持つ関数には、名前付きの関数かラムダを渡せます。
 
-```kei
+```kei fragment
 import "std/arrays"
 
 fn apply(f: fn(Int) -> Int, x: Int) -> Int
@@ -205,7 +205,7 @@ let odd = arrays.filter(xs, fn(x: Int) -> Bool { return x % 2 == 1 })
 
 `scope s { ... }` の中で `s.spawn(f, x, ...)` と書くと、呼び出し `f(x, ...)` がタスクとしてスレッドプールで並列に走ります。`t.await` でその結果を受け取ります。ブロックを抜けるときには、スコープのタスクはすべて終わっています。
 
-```kei
+```kei fragment
 fn total(xs: [Int]) -> Int
     requires ...
 {
@@ -230,7 +230,7 @@ fn total(xs: [Int]) -> Int
 
 スコープの中で `let ch: Chan<T> = s.channel(n)` と書くと、`T` の値を最大 `n` 個ためられるチャネルができます。タスクは、その端を `Send<T>`（送る）か `Recv<T>`（受け取る）型の引数で受け取ります。
 
-```kei
+```kei fragment
 fn produce(tx: Send<Small>, from: Int, n: Int) -> Int
     requires 0 <= from && 0 <= n && from + n <= 1000000
 {
@@ -366,7 +366,7 @@ fn main(io: Io) {
 
 ## 関数と契約
 
-```kei
+```kei fragment
 fn name(a: Int, b: Bool) -> Int
     requires <Bool式>      // 呼び出し側の証明義務
     ensures  <Bool式>      // `result` で戻り値を参照。本体の証明義務
@@ -395,7 +395,7 @@ fn digit_sum(n: Int) -> Int
 
 `decreases` には再帰型の値も書けます。再帰呼び出しでは引数の値の一部（`match` で取り出した子）を渡す必要があり、検証器は値の大きさで減少を確かめます。`spec fn` も `decreases` を付ければ再帰できます。帰納法が必要な性質は、`requires`/`ensures` と `decreases` を持つ関数（補題）として書き、呼び出して使います。
 
-```kei
+```kei fragment
 spec fn has(t: Tree, x: Int) -> Bool decreases t {
     return match t {
         Leaf => false,
@@ -425,7 +425,7 @@ fn outside(t: Tree, lo: Int, hi: Int, x: Int)
 
 `inout` を付けた引数は、呼び出し側の変数をその場で書き換えます。呼び出し側は `&x` で可変な変数（`var` か、自分の `inout` 引数）を渡します。大きな配列や構造体をコピーせずに更新できるので、`xs = f(xs)` の形で毎回作り直すより速くなります。
 
-```kei
+```kei fragment
 fn bump(inout c: Counter, by: Int)
     requires 0 <= by && by <= 100 && 0 <= c.n && c.n <= 1000000
     ensures c.n == old(c).n + by
@@ -457,7 +457,7 @@ spec fn sorted(xs: [Int]) -> Bool {
 
 ### property
 
-```kei
+```kei fragment
 property name(x: Int) requires <式> { assert <式> }
 ```
 
@@ -536,7 +536,7 @@ protocol Lock {
 
 `actor A implements P { ... }` は、プロトコル `P`（同じパッケージで宣言）を独自の状態で実装します。プロトコルと同じく `var` で状態を宣言し、`refines { x: 式, ... }` をちょうど 1 つ書きます。これは actor の各状態がどの `P` の状態に当たるか（ビュー）を与えるもので、`P` の状態変数ごとに 1 つずつ書きます。`action` は `P` の action と同じ名前・同じ引数（`x in lo..hi` は `Int`）で、`requires` は書きません。`invariant` は actor 自身の状態についての性質です。`P` の action をすべて実装する必要はありません。
 
-```kei
+```kei fragment
 // 保持者を番号で持つ実装（Lock は上の例）
 actor Mutex implements Lock {
     var owner: Int = -1
@@ -605,7 +605,7 @@ fn first_is_smallest(xs: [Int]) -> Int
 
 補題は、値を受け取って何も返さない、証明のための関数です。本体は通常の関数と同じく検証され、文として呼ぶと `requires` が呼び出し側の義務に、`ensures` が以後の事実になります。帰納法は、`decreases` 付きの再帰で書きます。
 
-```kei
+```kei fragment
 lemma fn sum_formula(n: Int)
     requires 0 <= n && n <= 1000
     ensures 2 * sum_to(n) == n * (n + 1)
@@ -634,7 +634,7 @@ fn triangle(n: Int) -> Int
 
 `let x = e` / `var x = e` / `x = e` / `x[i] = e` / `x.f = e` / `x.items[i].balance = e`（入れ子の代入）/ `if c { } else if c { } else { }` / `match e { P => { } }` / `return e` / `assert e` / 関数呼び出し
 
-```kei
+```kei fragment
 while cond
     invariant <Bool式>    // 0個以上
     decreases <Int式>     // 必須（停止性の証明）

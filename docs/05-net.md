@@ -90,7 +90,7 @@ fn main(io: Io) {
 | `security_headers(resp)`・`allow_origin(resp, origin)`・`access_line(req, resp, millis)` | ハンドラの中で呼ぶ補助関数です（隠れたミドルウェアの連鎖はありません）。順に、ブラウザーを厳しくするヘッダ（nosniff・`x-frame-options: DENY`・`referrer-policy: same-origin`）の付与、CORS の許可、アクセスログの 1 行（制御文字や非 ASCII は `%XX` にします）を作ります |
 | `route_match(pattern, path) -> Option<[Str]>` | `/users/:id/files/*` のようなパターンで `path` を照合します。`:name` は 1 セグメント、末尾の `*` は残りすべて（空も可）を取り出し、パーセント復号した値の配列を `Some([Str])` で返します。パターンに一致しない場合、取り出した部分の復号に失敗した場合、または `:name` が `/` を含む値に復号される場合は `None` を返します |
 
-```kei
+```kei fragment
 enum Page {
     UserPage,
     NewUser,
@@ -149,7 +149,7 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 - `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `Err(理由)` を返します。
 - 呼び出し元のプロセスをブロックします。`http.serve` のハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります。1 接続 1 タスクのサーバー（`http.listen`）でも、名前解決は軽量タスクに対応していないため、その間はそのスケジューラのほかのタスクが待たされます。
 
-```kei
+```kei fragment
 let r = http.get(io, "http://127.0.0.1:8080/health")
 match r {
     Ok(resp) => { os.print(io, to_str(resp.status) + " " + resp.body) },
