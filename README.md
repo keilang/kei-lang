@@ -97,9 +97,15 @@ flowchart LR
 
 ## インストールと使い方
 
-必要なもの: Rust、Z3、C コンパイラ（Zig 推奨）、依存の取得に git。
+リリースの配布物には、`kei` が使うソルバー Z3 と C コンパイラ Zig が同梱されています。Linux（x86_64・arm64、glibc）と macOS（arm64・x86_64）では、次の 1 行でインストールできます。ほかに必要なのは、依存を取得するときの git だけです。
 
-ビルド済みの `kei` は [Releases](https://github.com/kunihiko-t/kei-lang/releases) から入手できます（Linux x86_64/arm64、macOS arm64/x86_64）。ソースからは次のとおりです。
+```bash
+curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh
+```
+
+`install.sh` は OS と CPU に合った配布物を [Releases](https://github.com/kunihiko-t/kei-lang/releases) から取得し、SHA-256 を確かめてから `~/.kei/install` に展開し、`~/.local/bin/kei` にリンクします（`KEI_INSTALL`・`KEI_BIN`・`KEI_VERSION` で変更できます）。Homebrew 用の formula `kei.rb` もリリースに添付しています。`kei` は自分の隣にある Z3 と Zig を、PATH にあるものより先に使います（`KEI_Z3`・`KEI_CC` で上書き可）。
+
+ソースからビルドする場合は、Rust と Z3、C コンパイラ（Zig 推奨）を用意します。
 
 ```bash
 pip install z3-solver ziglang      # z3 と zig を用意（zig は `python -m ziglang` でも可）
@@ -394,6 +400,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **V8** `actor implements`（実装がプロトコルの精緻化であることの証明と、ランダムな操作列による状態付きテスト）
 - [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
 - [x] **D4** `kei doc`（契約付きの API ページ、std は [docs/api](docs/api/README.md)）とチュートリアル [Kei by Example](docs/by-example/README.md) 20 本
+- [x] **D5** Z3 と Zig を同梱した配布物と `install.sh`（素の Linux コンテナと macOS でのインストールを CI で確認）、Homebrew の formula
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
 - [ ] **M3** 構造化並行の残り（タスク内の I/O）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査

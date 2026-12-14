@@ -113,7 +113,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | R3 | コンパイラのファズと差分テスト | R | — | v0.6 | ⬜ |
 | P3 | 生成 C の最適化（アンボクシング・インライン・境界検査除去の拡大） | P | P2 | v0.6 | ⬜ |
 | D4 | `kei doc` とチュートリアル | D | D3 | v0.6 | ✅ |
-| D5 | インストール体験（Z3 同梱・Homebrew・install.sh） | D | — | v0.6 | ⬜ |
+| D5 | インストール体験（Z3 同梱・Homebrew・install.sh） | D | — | v0.6 | ✅ |
 | L7 | 制約付きジェネリクス（Eq/Ord/Hash/Show） | L | L1, L4 | v0.6 | ⬜ |
 | L8 | 言語仕様の凍結と互換性ポリシー | L | 上記すべての L | v1.0 | ⬜ |
 | R4 | リリース工学（署名・SBOM・再現ビルド） | R | D5 | v1.0 | ⬜ |
@@ -374,6 +374,7 @@ graph LR
 **D5 インストール体験**
 - 内容: Z3 を同梱（または静的リンク）した単一配布物、`install.sh`、Homebrew。
 - 完了条件: 素の macOS / Linux コンテナで 1 コマンドのインストール後、`kei run examples/hello.kei` と `kei verify examples/verified.kei` が通る（CI で確認）。
+- 実装: 配布物 `kei-VERSION-TARGET.tar.gz` に `bin/kei`、`libexec/kei/z3`（Z3）、`libexec/kei/zig/`（Zig）とそのライセンスを入れる。Z3 と Zig は PyPI の wheel から取り、版を固定し、PyPI が公開する SHA-256 で確かめる（`tools/package.py`）。`kei` は `KEI_Z3`・`KEI_CC` がなければ自分の隣の Z3 と Zig を PATH のものより先に使う。`install.sh` は OS と CPU を判定し、配布物を取得して SHA-256 を確かめ、`~/.kei/install` に展開して `~/.local/bin/kei` にリンクする。CI の `install` ジョブは、配布物を作って素の `ubuntu:24.04` コンテナと、PATH を `/usr/bin:/bin` だけにした macOS でインストールし、`kei run examples/hello.kei` と `kei verify examples/verified.kei` を実行する（`tools/try-install.sh`）。リリースのワークフローは対象ごとに同じ確認をし、Homebrew の formula `kei.rb` を添付する。Homebrew の tap リポジトリは未作成（[ADR 0051](adr/0051-release-archives.md)）。
 
 ### X AI 統合
 
