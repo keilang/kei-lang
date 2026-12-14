@@ -3006,7 +3006,7 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
 fn empty_p() -> parse.P {
     return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
         decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
-        tvars: array(0, ""), gdecl: array(0, 0), gparams: array(0, "") }
+        tvars: array(0, ""), gdecl: array(0, 0), gparams: array(0, ""), gbounds: array(0, "") }
 }
 
 // One indentation level deeper (saturating, so that nesting never overflows).

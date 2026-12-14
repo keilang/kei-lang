@@ -108,9 +108,10 @@ fn at(e: &Expr, p: u8) -> String {
             };
             (format!("{} {} {}", at(x, l), op_text(*op), at(y, r)), q)
         }
-        // generated structural equality in a contract prints as written
-        ExprKind::Call(n, args) if args.len() == 2 && (n.starts_with("__eq<") || n.starts_with("__ne<")) => {
-            let op = if n.starts_with("__eq<") { "==" } else { "!=" };
+        // a generated comparison (ADR 0013, 0052) prints as written; `a > b`
+        // arrives as `__lt<T>(b, a)` and prints as `b < a`
+        ExprKind::Call(n, args) if args.len() == 2 && crate::comparison_op(n).is_some() => {
+            let op = crate::comparison_op(n).unwrap_or("==");
             (format!("{} {op} {}", at(&args[0], 5), at(&args[1], 5)), 4)
         }
         ExprKind::Call(n, args) => (format!("{}({})", short(n), list(args)), 9),

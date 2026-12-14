@@ -44,6 +44,8 @@ pub struct P {
     // generic declarations and their type parameters, joined by ","
     gdecl: [Int],
     gparams: [Str],
+    // the constraints of each generic declaration's type parameters (see `tparams`)
+    gbounds: [Str],
 }
 
 pub enum ParseResult {
@@ -471,15 +473,20 @@ fn type_ref(toks: [lex.Token], inout p: P) -> Int
     return k
 }
 
-// Type parameters after a declaration's name: `<T, U>`, or none.
-fn tparams(toks: [lex.Token], inout p: P) -> [Str]
+// Type parameters after a declaration's name: `<T, U: Ord + Hash>`, or
+// none. `bounds` holds each parameter's constraints joined by "+", and the
+// parameters' joined by "," (so `<T, U: Ord>` gives ",Ord").
+struct TParams { names: [Str], bounds: Str }
+
+fn tparams(toks: [lex.Token], inout p: P) -> TParams
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures len(p.nodes) == len(old(p).nodes)
 {
     var ps = array(0, "")
+    var bs = array(0, "")
     if !is_sym(toks, p.pos, "<") {
-        return ps
+        return TParams { names: ps, bounds: "" }
     }
     let n0 = len(p.nodes)
     bump(toks, &p)
@@ -492,13 +499,51 @@ fn tparams(toks: [lex.Token], inout p: P) -> [Str]
     {
         let n = ident(toks, &p, "type parameter")
         if p.failed {
-            return ps
+            return TParams { names: ps, bounds: join(bs, ",") }
+        }
+        var b = ""
+        let colon = eat(toks, &p, ":")
+        if colon {
+            b = constraints(toks, &p)
+            if p.failed {
+                return TParams { names: ps, bounds: join(bs, ",") }
+            }
         }
         ps = push(ps, n)
+        bs = push(bs, b)
         more = eat(toks, &p, ",")
     }
     expect(toks, &p, ">", "`>`")
-    return ps
+    return TParams { names: ps, bounds: join(bs, ",") }
+}
+
+// Constraint names after `:`, as in `T: Ord + Hash` or `struct V: Ord`,
+// joined by "+".
+fn constraints(toks: [lex.Token], inout p: P) -> Str
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(p.nodes) == len(old(p).nodes)
+{
+    let n0 = len(p.nodes)
+    var o = ident(toks, &p, "constraint name")
+    if p.failed {
+        return o
+    }
+    let s2 = p.pos
+    var more = eat(toks, &p, "+")
+    while more
+        invariant good(toks, p) && !p.failed && s2 <= p.pos
+        invariant len(p.nodes) == n0
+        decreases len(toks) - p.pos
+    {
+        let c = ident(toks, &p, "constraint name")
+        if p.failed {
+            return o
+        }
+        o = o + "+" + c
+        more = eat(toks, &p, "+")
+    }
+    return o
 }
 
 fn join(xs: [Str], sep: Str) -> Str {
@@ -515,6 +560,22 @@ fn join(xs: [Str], sep: Str) -> Str {
         i = i + 1
     }
     return o
+}
+
+// The constraints of the type parameters of declaration k, as `tparams`
+// writes them ("" if it is not generic).
+pub fn generic_bounds(p: P, k: Int) -> Str {
+    var i = 0
+    while i < len(p.gdecl) && i < len(p.gbounds)
+        invariant 0 <= i
+        decreases len(p.gdecl) - i
+    {
+        if p.gdecl[i] == k {
+            return p.gbounds[i]
+        }
+        i = i + 1
+    }
+    return ""
 }
 
 // The type parameters of declaration k ("" if it is not generic).
@@ -2153,11 +2214,21 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     if p.failed {
         return -1
     }
-    let tps = tparams(toks, &p)
+    let tp = tparams(toks, &p)
     if p.failed {
         return -1
     }
+    let tps = tp.names
     p.tvars = tps
+    // `struct V: Ord { .. }`: the constraints the type declares
+    var derives = ""
+    let colon = eat(toks, &p, ":")
+    if colon {
+        derives = constraints(toks, &p)
+        if p.failed {
+            return -1
+        }
+    }
     expect(toks, &p, "{", "`{`")
     if p.failed {
         return -1
@@ -2193,10 +2264,12 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     }
     var n = mk("struct", name, t.line, t.col, fields)
     n.num = public
+    n.aux = derives
     let k = add(&p, n)
     if len(tps) > 0 {
         p.gdecl = push(p.gdecl, k)
         p.gparams = push(p.gparams, join(tps, ","))
+        p.gbounds = push(p.gbounds, tp.bounds)
     }
     p.tvars = array(0, "")
     return k
@@ -2219,11 +2292,21 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     if p.failed {
         return -1
     }
-    let tps = tparams(toks, &p)
+    let tp = tparams(toks, &p)
     if p.failed {
         return -1
     }
+    let tps = tp.names
     p.tvars = tps
+    // `struct V: Ord { .. }`: the constraints the type declares
+    var derives = ""
+    let colon = eat(toks, &p, ":")
+    if colon {
+        derives = constraints(toks, &p)
+        if p.failed {
+            return -1
+        }
+    }
     expect(toks, &p, "{", "`{`")
     if p.failed {
         return -1
@@ -2275,10 +2358,12 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     }
     var n = mk("enum", name, t.line, t.col, variants)
     n.num = public
+    n.aux = derives
     let k = add(&p, n)
     if len(tps) > 0 {
         p.gdecl = push(p.gdecl, k)
         p.gparams = push(p.gparams, join(tps, ","))
+        p.gbounds = push(p.gbounds, tp.bounds)
     }
     p.tvars = array(0, "")
     return k
@@ -2303,10 +2388,11 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
     if p.failed {
         return -1
     }
-    let tps = tparams(toks, &p)
+    let tp = tparams(toks, &p)
     if p.failed {
         return -1
     }
+    let tps = tp.names
     p.tvars = tps
     expect(toks, &p, "(", "`(`")
     if p.failed {
@@ -2400,6 +2486,7 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
     if len(tps) > 0 {
         p.gdecl = push(p.gdecl, k)
         p.gparams = push(p.gparams, join(tps, ","))
+        p.gbounds = push(p.gbounds, tp.bounds)
     }
     p.tvars = array(0, "")
     return k
@@ -3662,7 +3749,7 @@ pub fn parse(toks: [lex.Token]) -> ParseResult
 {
     var p = P { pos: 0, nodes: array(0, mk("", "", 0, 0, none())), decls: none(), pre: none(), temps: 0,
         aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
-        tvars: array(0, ""), gdecl: none(), gparams: array(0, "") }
+        tvars: array(0, ""), gdecl: none(), gparams: array(0, ""), gbounds: array(0, "") }
     if len(toks) == 0 || len(toks) > 4611686018427387904 {
         return ParseError("K0110", 0, 0, "bad token stream")
     }

@@ -26,23 +26,6 @@ fn is_ne(text: Str) -> Bool {
     return len(text) > 5 && substr(text, 0, 5) == "__ne<"
 }
 
-// A comparison marked by the checker (`==<T>` or `!=<T>` on a `bin` node)
-// becomes a call of the generated function.
-fn eq_call(n: parse.Node) -> parse.Node {
-    var m = n
-    if n.kind == "bin" && len(n.text) > 3 && n.text[len(n.text) - 1] == '>' {
-        let h = substr(n.text, 0, 3)
-        if h == "==<" {
-            m.kind = "call"
-            m.text = "__eq" + substr(n.text, 2, len(n.text))
-        } else if h == "!=<" {
-            m.kind = "call"
-            m.text = "__ne" + substr(n.text, 2, len(n.text))
-        }
-    }
-    return m
-}
-
 // The declaration (struct, enum or type alias) named t: (unit, node), or (-1, -1).
 struct Where { unit: Int, node: Int }
 
@@ -86,6 +69,10 @@ fn unalias(units: [load.Unit], t0: Str) -> Str {
         decreases 100 - steps
     {
         steps = steps + 1
+        // `U64` is a base type of its own, though declared over Int (ADR 0030)
+        if t == "std/core.U64" {
+            return t
+        }
         let w = find_decl(units, t)
         if w.unit < 0 || w.unit >= len(units) {
             return t
@@ -101,7 +88,7 @@ fn unalias(units: [load.Unit], t0: Str) -> Str {
 }
 
 fn simple(t: Str) -> Bool {
-    return t == "Int" || t == "F64" || t == "Bool" || t == "Str"
+    return t == "Int" || t == "F64" || t == "Bool" || t == "Str" || t == "std/core.U64"
 }
 
 // Nodes of the generated declarations, built in one node array.
@@ -150,8 +137,9 @@ fn and_n(inout g: Gen2, a: Int, b: Int) -> Int {
 }
 
 // `x == y` for a value of type t: the primitive comparison, or a call of
-// the generated function (whose type is then needed).
-fn cmp_n(inout g: Gen2, units: [load.Unit], t: Str, x: Int, y: Int, inout need: [Str]) -> Int {
+// the generated function (whose type is then needed): `__eq<T>`, or in code
+// (sfx "c") `__eqc<T>`.
+fn cmp_n(inout g: Gen2, units: [load.Unit], t: Str, x: Int, y: Int, inout need: [Str], sfx: Str) -> Int {
     let b = unalias(units, t)
     if simple(b) {
         let r = nd(&g, "bin", "==", [x, y])
@@ -160,12 +148,23 @@ fn cmp_n(inout g: Gen2, units: [load.Unit], t: Str, x: Int, y: Int, inout need: 
     if index_of(need, b) < 0 {
         need = push(need, b)
     }
-    let r = nd(&g, "call", "__eq<" + b + ">", [x, y])
+    let r = nd(&g, "call", "__eq" + sfx + "<" + b + ">", [x, y])
     return r
 }
 
 // The body expression of `__eq<t>(a, b)`.
 fn eq_body(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int {
+    let r = eq_body_s(&g, units, t, &need, "")
+    return r
+}
+
+// The body of `__eqc<t>(a, b)`, which runs (t has no arrays: compiler/check).
+fn eq_body_c(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int {
+    let r = eq_body_s(&g, units, t, &need, "c")
+    return r
+}
+
+fn eq_body_s(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str], sfx: Str) -> Int {
     if is_array(t) && len(t) >= 2 {
         let e = substr(t, 1, len(t) - 1)
         let va = var_n(&g, "a")
@@ -179,7 +178,7 @@ fn eq_body(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int 
         let vb2 = var_n(&g, "b")
         let vi2 = var_n(&g, "__i")
         let bi = nd(&g, "index", "", [vb2, vi2])
-        let c = cmp_n(&g, units, e, ai, bi, &need)
+        let c = cmp_n(&g, units, e, ai, bi, &need, sfx)
         let lo = nd(&g, "int", "", array(0, 0))
         let va3 = var_n(&g, "a")
         let hi = nd(&g, "call", "len", [va3])
@@ -208,7 +207,7 @@ fn eq_body(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int 
                 let fa = nd(&g, "field", f.text, [va])
                 let vb = var_n(&g, "b")
                 let fb = nd(&g, "field", f.text, [vb])
-                let c = cmp_n(&g, units, ty_of(p, f.kids[0]), fa, fb, &need)
+                let c = cmp_n(&g, units, ty_of(p, f.kids[0]), fa, fb, &need, sfx)
                 acc = and_n(&g, acc, c)
             }
             i = i + 1
@@ -245,7 +244,7 @@ fn eq_body(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int 
                 ys = push(ys, by)
                 let vx = var_n(&g, xn)
                 let vy = var_n(&g, yn)
-                let c = cmp_n(&g, units, ty_of(p, v.kids[j]), vx, vy, &need)
+                let c = cmp_n(&g, units, ty_of(p, v.kids[j]), vx, vy, &need, sfx)
                 acc = and_n(&g, acc, c)
                 j = j + 1
             }

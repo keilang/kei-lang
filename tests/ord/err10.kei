@@ -1,0 +1,2 @@
+struct Box<T: Ord> { v: T }
+fn main() {}

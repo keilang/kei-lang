@@ -1898,7 +1898,10 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         entries.push(json!({
             "name": f.name,
             "kind": kind_label(f),
-            "file": c.files.get(f.span.file as usize),
+            // a comparison generated from a type's structure (ADR 0052) has
+            // no source file of its own
+            "file": if generated_eq(&f.name) { None } else { c.files.get(f.span.file as usize) },
+            "generated": generated_eq(&f.name),
             "level": level,
             "proof": rep,
             "test": t,
@@ -2173,7 +2176,29 @@ fn calls_in(e: &ast::Expr, out: &mut Vec<String>) {
 /// The structural equality the front end generates for `==` on a type in a
 /// contract (ADR 0013): it follows the type, so it is not a definition to read.
 fn generated_eq(name: &str) -> bool {
-    name.starts_with("__eq<") || name.starts_with("__ne<")
+    comparison_op(name).is_some() || name.starts_with("__tag<") || name.starts_with("__tagc<")
+}
+
+/// The operator a generated comparison stands for (`__le<T>` is `<=`,
+/// `__eqc<T>` the `==` of code, `__str_le` the order of `Str`; ADR 0052),
+/// or None for other names.
+pub(crate) fn comparison_op(name: &str) -> Option<&'static str> {
+    match name {
+        "__str_le" => return Some("<="),
+        "__str_lt" => return Some("<"),
+        _ => {}
+    }
+    let kind = name.strip_prefix("__")?.split('<').next()?;
+    if !name.ends_with('>') {
+        return None;
+    }
+    match kind {
+        "eq" | "eqc" => Some("=="),
+        "ne" | "nec" => Some("!="),
+        "le" | "lec" => Some("<="),
+        "lt" | "ltc" => Some("<"),
+        _ => None,
+    }
 }
 
 /// The definitions that contracts of this package rely on (see

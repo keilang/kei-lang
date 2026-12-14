@@ -365,7 +365,9 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
     let (ofns, nfns) = (index(old, "functions"), index(Some(new), "functions"));
     let (odefs, ndefs) = (index(old, "definitions"), index(Some(new), "definitions"));
     let any_pub = nfns.values().chain(ofns.values()).chain(ndefs.values()).chain(odefs.values()).any(|f| f["public"] == true);
-    let interface = |f: &Value| !any_pub || f["public"] == true;
+    // a comparison generated from a type's structure (ADR 0052) is a helper:
+    // its contract only restates the operator
+    let interface = |f: &Value| f["generated"] != true && (!any_pub || f["public"] == true);
     // the contract leaves what callers observe open (ADR 0053); certificates
     // from before it carry no `determined` and keep the old reading
     let open = |f: &Value| f["determined"] == false;

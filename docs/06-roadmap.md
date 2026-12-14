@@ -114,7 +114,8 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | P3 | 生成 C の最適化（アンボクシング・インライン・境界検査除去の拡大） | P | P2 | v0.6 | ⬜ |
 | D4 | `kei doc` とチュートリアル | D | D3 | v0.6 | ✅ |
 | D5 | インストール体験（Z3 同梱・Homebrew・install.sh） | D | — | v0.6 | ✅ |
-| L7 | 制約付きジェネリクス（Eq/Ord/Hash/Show） | L | L1, L4 | v0.6 | ⬜ |
+| L7 | 制約付きジェネリクス（Eq/Ord） | L | L1, L4 | v0.6 | ✅ |
+| L7b | `Hash`・`Show` と任意のキー型の `Map<K, V>` | L | L7 | v0.6 | ⬜ |
 | L8 | 言語仕様の凍結と互換性ポリシー | L | 上記すべての L | v1.0 | ⬜ |
 | R4 | リリース工学（署名・SBOM・再現ビルド） | R | D5 | v1.0 | ⬜ |
 | R5 | v1.0 判定 | R | §1 の 6 条件 | v1.0 | ⬜ |
@@ -209,7 +210,7 @@ graph LR
 **L4 std/collections（Map・Set）**
 - 内容: 値セマンティクスの `Map<K, V>`・`Set<T>`（実装はハッシュ表または B 木、RC + COW）。検証用のモデルは SMT の配列（`K -> Option<V>`）で、各操作の契約をモデルで書く。
 - 完了条件: `get`/`insert`/`remove`/`len`/走査が契約付きで、実装がモデルに対して proved（または実装部分のみ `extern` として PBT 10 万件）。単語頻度カウントの例題が Go 版の 1.5 倍以内の速度。
-- 実装: キーの型ごとに `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）を用意し、それぞれ `Map<V>` と `Set` を持つ。挿入順の密な配列と開番地法の索引で実装し、索引の不変条件と各操作の契約まで proved。任意のキー型の `Map<K, V>` は L7 で入れる。前提として、仕様の中の構造的 `==`（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）、式としての `if`・`Bool` の `match`・`[]` の型推論（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）を追加した。単語頻度と整数キーのベンチ（`bench/maps.kei`）は Go 版より速い（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)、`tests/maps.rs`）。
+- 実装: キーの型ごとに `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）を用意し、それぞれ `Map<V>` と `Set` を持つ。挿入順の密な配列と開番地法の索引で実装し、索引の不変条件と各操作の契約まで proved。任意のキー型の `Map<K, V>` は L7b で入れる。前提として、仕様の中の構造的 `==`（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）、式としての `if`・`Bool` の `match`・`[]` の型推論（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）を追加した。単語頻度と整数キーのベンチ（`bench/maps.kei`）は Go 版より速い（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)、`tests/maps.rs`）。
 
 **L5 固定幅整数・`Byte`**
 - 内容: `I32`・`U32`・`U64`・`Byte`（= U8）、明示変換のみ。ビット演算は SMT のビットベクタで。`F64` は証明対象外の演算（`tested` 扱い）として導入し、`NaN` 比較等の落とし穴を診断で警告。
@@ -234,6 +235,11 @@ graph LR
 **L7 制約付きジェネリクス**
 - 内容: 小さなインターフェース機構（`Eq`・`Ord`・`Hash`・`Show` を中心に、ユーザー定義も可）。オーバーロードはしない（暗黙ゼロの原則）。
 - 完了条件: `sort<T: Ord>` が「結果がソート済みで、元の並べ替え（置換）である」ことを proved。
+- 実装: 制約は組み込みの `Eq`・`Ord` だけとし、型の構造から決める（ユーザーが実装を書くインターフェースは、オーバーロードになり、順序の法則を Kei の量化子では書けないため入れない）。基底型は両方を満たし、構造体・列挙型は部品がすべて満たせば `Eq`、`struct V: Ord` と宣言すればフィールドの宣言順の `Ord` を持つ。`compiler/mono` が比較を型ごとの補助関数（仕様用の `spec fn` と、それを計算すると証明する実行用の関数）に置き換えるので、順序は再帰のない式になり、推移律と全順序性を Z3 が自分で導く。`Str` の順序は「最初に異なる位置」を表す 2 つの公理で検証器に組み込んだ。置換は要素ごとの出現回数で定義し（`arrays.is_permutation`）、`arrays.sort`（挿入ソート）と `arrays.sort_by_key` を `Int`・`Str`・`F64`・`U64`・`Bool`・構造体・列挙型のインスタンスで proved（[ADR 0052](adr/0052-built-in-constraints-eq-ord.md)、`tests/ord.rs`）。`Hash`・`Show` と `Map<K, V>` は L7b。
+
+**L7b `Hash`・`Show` と `Map<K, V>`**
+- 内容: 構造から決まる `Hash`（`hash(x) -> U64`）と、宣言で選ぶ `Show`（秘密がログに出ないよう自動にしない）。任意のキー型の `Map<K: Hash, V>`、`Option<T>` の `Ord`。
+- 完了条件: `Map<K, V>` の各操作の契約が proved で、`std/strmap`・`std/intmap` と同等の速さ。
 
 **L8 言語仕様の凍結**
 - 完了条件: `kei spec` の出力（文法 + 意味論）が 30 ページ以内。互換性ポリシー（Go 1 互換の約束に相当）を `docs/` に明記。破壊的変更の移行は `kei fix` で自動化できる。

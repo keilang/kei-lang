@@ -1,0 +1,5 @@
+import "std/arrays"
+struct Account { id: Int, owner: Str }
+fn main() {
+    let xs = arrays.sort([Account { id: 2, owner: "b" }, Account { id: 1, owner: "a" }])
+}

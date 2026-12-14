@@ -34,6 +34,32 @@ const STR_PRELUDE: &str = "(define-fun str_eq ((a Str) (b Str)) Bool (and (= (ln
 (define-fun str_canon ((s Str)) Str (mk_Str (lambda ((i Int)) (ite (and (<= 0 i) (< i (ln_Str s))) (select (dat_Str s) i) 0)) (ln_Str s)))
 ";
 
+/// The string operations for the first, proof-only pass: the same
+/// definitions, except that `str_canon` is a function whose defining
+/// equation is instantiated for each application rather than expanded
+/// everywhere. Expanded, its lambda can keep Z3 from settling a fact that
+/// follows by congruence alone (equal elements counted alike in a recursive
+/// spec over an array of strings); a pass that must produce a model keeps
+/// the expanded form, which needs no quantifier.
+const STR_PRELUDE_PROOF: &str = "(define-fun str_eq ((a Str) (b Str)) Bool (and (= (ln_Str a) (ln_Str b)) (forall ((i Int)) (=> (and (<= 0 i) (< i (ln_Str a))) (= (select (dat_Str a) i) (select (dat_Str b) i))))))
+(define-fun str_cat ((a Str) (b Str)) Str (mk_Str (lambda ((i Int)) (ite (< i (ln_Str a)) (select (dat_Str a) i) (select (dat_Str b) (- i (ln_Str a))))) (+ (ln_Str a) (ln_Str b))))
+(define-fun str_sub ((s Str) (lo Int) (hi Int)) Str (mk_Str (lambda ((i Int)) (select (dat_Str s) (+ i lo))) (- hi lo)))
+(declare-fun str_of_int (Int) Str)
+(declare-fun str_canon (Str) Str)
+(assert (forall ((s Str)) (! (= (str_canon s) (mk_Str (lambda ((i Int)) (ite (and (<= 0 i) (< i (ln_Str s))) (select (dat_Str s) i) 0)) (ln_Str s))) :pattern ((str_canon s)))))
+";
+
+/// The bytewise order of strings (L7, ADR 0052). `str_fd a b` is the first
+/// position where a and b differ, or the length of the shorter one: the
+/// two axioms describe a value that always exists and is unique, so they
+/// add nothing false, and they make the order a formula without recursion,
+/// whose transitivity and totality the solver finds by instantiation.
+const STR_ORDER: &str = "(declare-fun str_fd (Str Str) Int)
+(assert (forall ((a Str) (b Str)) (! (let ((k (str_fd a b))) (and (<= 0 k) (<= k (ln_Str a)) (<= k (ln_Str b)) (or (= k (ln_Str a)) (= k (ln_Str b)) (not (= (select (dat_Str a) k) (select (dat_Str b) k)))))) :pattern ((str_fd a b)))))
+(assert (forall ((a Str) (b Str) (i Int)) (! (=> (and (<= 0 i) (< i (str_fd a b))) (= (select (dat_Str a) i) (select (dat_Str b) i))) :pattern ((str_fd a b) (select (dat_Str a) i)) :pattern ((str_fd a b) (select (dat_Str b) i)))))
+(define-fun str_le ((a Str) (b Str)) Bool (let ((k (str_fd a b))) (or (= k (ln_Str a)) (and (< k (ln_Str b)) (< (select (dat_Str a) k) (select (dat_Str b) k))))))
+";
+
 type FactId = u32;
 type VarSnapshot = Rc<Vec<(String, String, TypeRef)>>;
 
@@ -852,6 +878,8 @@ struct Gen<'a> {
     wf_body: bool,
     /// `define-funs-rec` for recursive types and specs (empty if none)
     rec_defs: String,
+    /// `rec_defs` for the proof-only first pass (see `prepare_rec`)
+    rec_defs_proof: String,
     /// pure functions applied as SMT functions (`|fa_NAME|`): name -> declaration
     fapps: std::collections::BTreeMap<String, String>,
     /// what is known about a task's result once it is awaited (its
@@ -904,6 +932,7 @@ impl<'a> Gen<'a> {
             unfold: false,
             wf_body: false,
             rec_defs: String::new(),
+            rec_defs_proof: String::new(),
             fapps: std::collections::BTreeMap::new(),
             spawn_facts: Vec::new(),
             task_facts: HashMap::new(),
@@ -921,6 +950,7 @@ impl<'a> Gen<'a> {
         }
         let decls: String = self.fapps.values().cloned().collect();
         self.rec_defs = format!("{decls}{}", self.rec_defs);
+        self.rec_defs_proof = format!("{decls}{}", self.rec_defs_proof);
     }
 
     /// Definitions for recursive types and `spec fn`s (roadmap L3): `wf_T`
@@ -950,6 +980,18 @@ impl<'a> Gen<'a> {
             let ks = ks_name(n);
             let _ = writeln!(axioms, "(assert (forall ((x$ {so})) (! (<= 0 ({ks} x$)) :pattern (({ks} x$)))))");
         }
+        // For the proof-only pass, a recursive spec with a Bool parameter is a
+        // function with its defining equation as an axiom, instantiated per
+        // application: as a recursive definition, Z3 fails to settle even
+        // facts that follow by congruence (a count over a [Bool] that two
+        // quantified facts give, std/arrays.occurrences_swap_all<Bool>). The
+        // equation is the definition, whose termination is proved, so both
+        // passes describe the same function; the pass that must produce a
+        // model keeps the recursive definition.
+        let mut eq_decls = String::new();
+        let mut eq_axioms = String::new();
+        let mut proof_decls = vec![];
+        let mut proof_bodies = vec![];
         let mut specs: Vec<&String> = self.ctx.rec_specs.iter().collect();
         specs.sort();
         for name in specs {
@@ -976,10 +1018,29 @@ impl<'a> Gen<'a> {
                 let fact = if name.starts_with("__eq<") { format!("({sf} x$ x$)") } else { format!("(not ({sf} x$ x$))") };
                 let _ = writeln!(axioms, "(assert (forall ((x$ {so})) (! {fact} :pattern (({sf} x$ x$)))))");
             }
-            decls.push(format!("({} ({}) {})", sf, ps.join(" "), self.ctx.sort(&f.ret)));
+            let decl = format!("({} ({}) {})", sf, ps.join(" "), self.ctx.sort(&f.ret));
+            if f.params.iter().any(|p| self.ctx.base(&p.ty) == TypeRef::Bool) {
+                let sorts: Vec<String> = f.params.iter().map(|p| self.ctx.sort(&p.ty)).collect();
+                let vars: Vec<String> = (0..f.params.len()).map(|i| format!("a${i}")).collect();
+                let app = format!("({sf} {})", vars.join(" "));
+                let _ = writeln!(eq_decls, "(declare-fun {sf} ({}) {})", sorts.join(" "), self.ctx.sort(&f.ret));
+                let _ = writeln!(eq_axioms, "(assert (forall ({}) (! (= {app} {body}) :pattern ({app}))))", ps.join(" "));
+            } else {
+                proof_decls.push(decl.clone());
+                proof_bodies.push(body.clone());
+            }
+            decls.push(decl);
             bodies.push(body);
         }
         self.rec_defs = format!("(define-funs-rec ({}) ({}))\n{axioms}", decls.join(" "), bodies.join(" "));
+        // the definitions of the recursive types come first in both lists
+        let n_types = 2 * rec_types.len();
+        let mut pd: Vec<String> = decls[..n_types].to_vec();
+        let mut pb: Vec<String> = bodies[..n_types].to_vec();
+        pd.extend(proof_decls);
+        pb.extend(proof_bodies);
+        let rec = if pd.is_empty() { String::new() } else { format!("(define-funs-rec ({}) ({}))\n", pd.join(" "), pb.join(" ")) };
+        self.rec_defs_proof = format!("{eq_decls}{rec}{eq_axioms}{axioms}");
     }
 
     /// The size of a value of recursive type n: 1 per enum value, plus the
@@ -1943,6 +2004,15 @@ impl<'a> Gen<'a> {
         }
         if is_f64_builtin(name) {
             return self.f64_call(name, args, &targs, assume, spec);
+        }
+        if name == "__str_le" || name == "__str_lt" {
+            // the bytewise order of strings, which `<=` and `<` on `Str`
+            // become (L7, ADR 0052)
+            self.fapps.entry("str_le".into()).or_insert_with(|| STR_ORDER.to_string());
+            let a = format!("(str_canon {})", targs[0].0);
+            let b = format!("(str_canon {})", targs[1].0);
+            let t = if name == "__str_le" { format!("(str_le {a} {b})") } else { format!("(not (str_le {b} {a}))") };
+            return (t, TypeRef::Bool);
         }
         match name {
             "old" => {
@@ -3883,9 +3953,9 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                 hdr.push_str(PRELUDE);
             }
             if need_str_prelude {
-                hdr.push_str(STR_PRELUDE);
+                hdr.push_str(STR_PRELUDE_PROOF);
             }
-            hdr.push_str(&g.rec_defs);
+            hdr.push_str(&g.rec_defs_proof);
             hdr.push_str(&decl_buf);
 
             // Emit VCs in chunks (keeps pipe buffers bounded with zero deadlock risk)

@@ -569,7 +569,7 @@ fn flatten(p0: parse.P, ks: [Int], texts: [Str]) -> parse.P {
         if 0 <= k && k < len(nodes) {
             var m = nodes[k]
             m.text = texts[i]
-            nodes[k] = eq_call(m)
+            nodes[k] = cmp_call(m)
         }
         i = i + 1
     }
@@ -978,7 +978,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         units = d0.units
         ds = cat_diags(ds, d0.diags)
         fill_empty_arrays(&units)
-        gen_eqs(&units, &ds)
+        gen_cmps(&units, &ds)
         box_recursive(&units)
         return Mono { units: units, diags: ds, unused: d0.unused }
     }
@@ -1024,7 +1024,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
     units = d.units
     ds = cat_diags(ds, d.diags)
     fill_empty_arrays(&units)
-    gen_eqs(&units, &ds)
+    gen_cmps(&units, &ds)
     box_recursive(&units)
     var unused = unused_fns(units0, gs, seen)
     var i = 0
