@@ -616,6 +616,41 @@ fn pem_der_hex(file: &std::path::Path, nth: usize) -> String {
     out.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Light tasks on one scheduler thread (`taskset -c 0` where it exists):
+/// a timed-out read reports Pending, two readers of one connection both
+/// wake, dialing reuses a closed descriptor number, and a task polling a
+/// channel lets the producer on its thread run.
+#[test]
+fn light_tasks_share_one_thread() {
+    let bin = build_pkg("tests/lighttask", "kei-lighttask");
+    let one_cpu = cfg!(target_os = "linux") && Command::new("taskset").arg("--version").output().is_ok();
+    let mut cmd = if one_cpu {
+        let mut c = Command::new("taskset");
+        c.args(["-c", "0"]).arg(&bin);
+        c
+    } else {
+        Command::new(&bin)
+    };
+    let mut child = cmd.stdout(std::process::Stdio::piped()).spawn().expect("start");
+    let t0 = std::time::Instant::now();
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(30), "light tasks hung");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.sort();
+    assert_eq!(lines.len(), 8, "{text}");
+    assert_eq!(&lines[..5], &["dial ok", "dial ok", "dial ok", "eof closed", "got 100"], "{text}");
+    assert_eq!(lines[5], "idle pending", "{text}");
+    assert!(lines[6].starts_with("r1 data ") && lines[7].starts_with("r2 data "), "{text}");
+}
+
 /// Roadmap C3: one task per connection. tests/tasknet accepts 40
 /// connections and starts a task for each (`s.spawn(serve, io, c)`); every
 /// task echoes with blocking-style I/O, and all of them run at once.

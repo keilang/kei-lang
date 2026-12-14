@@ -1016,11 +1016,18 @@ static int kei_net_acquire(int64_t h) {
     KEI_NET_UNLOCK();
     return fd;
 }
+/* Closes a descriptor of the runtime; light tasks forget it first. */
+static void kei_net_close_fd(int fd) {
+#ifdef KEI_FIBERS
+    kei_fiber_fd_closed(fd);
+#endif
+    close(fd);
+}
 static void kei_net_release(int fd) {
     KEI_NET_LOCK();
     if (--kei_net_busy[fd] == 0 && kei_net_closing[fd]) {
         kei_net_closing[fd] = 0;
-        close(fd);
+        kei_net_close_fd(fd);
     }
     KEI_NET_UNLOCK();
 }
@@ -1145,12 +1152,18 @@ static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) 
                 if (kei_net_status != 1) {
                     if (kei_net_status == 0) kei_fiber_fd_filled(fd);
                     kei_net_release(fd);
+                    if (kei_net_status == 0) {
+                        /* the status is per thread: keep it across the yield */
+                        kei_fiber_tick();
+                        kei_net_status = 0;
+                    }
                     return r;
                 }
             }
             int64_t left = until - kei_mono_ms();
             int w = left <= 0 ? 0 : kei_fiber_wait_fd(fd, gen, false, left);
-            if (w == 0) { kei_net_release(fd); return r; }
+            /* other tasks of this thread ran meanwhile: set the status again */
+            if (w == 0) { kei_net_release(fd); kei_net_status = 1; return r; }
             if (w < 0) break;
         }
     }
@@ -1195,6 +1208,9 @@ static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
     if (fd < 0) return -2;
     int64_t r = from == data->len ? 0 : kei_net_send_fd(fd, data, from);
     kei_net_release(fd);
+#ifdef KEI_FIBERS
+    if (r >= 0) kei_fiber_tick();
+#endif
     return r;
 }
 static void kei_x_sys_close(int64_t h) {
@@ -1216,7 +1232,7 @@ static void kei_x_sys_close(int64_t h) {
             kei_net_closing[fd] = 1;
             if (conn) shutdown(fd, SHUT_RDWR);
         } else {
-            close(fd);
+            kei_net_close_fd(fd);
         }
     }
     KEI_NET_UNLOCK();
@@ -1367,14 +1383,21 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
             p.fd = fd; p.events = POLLOUT; p.revents = 0;
             int pr = -2;
 #ifdef KEI_FIBERS
-            pr = kei_fiber_wait_fd(fd, 0, true, left < 0 ? 0 : left);
-            if (pr == 1) pr = poll(&p, 1, 0) > 0 ? 1 : 0;
+            /* woken by an edge that was not this connection's: wait on */
+            for (;;) {
+                pr = kei_fiber_wait_fd(fd, 0, true, left < 0 ? 0 : left);
+                if (pr != 1) break;
+                if (poll(&p, 1, 0) > 0) break;
+                clock_gettime(CLOCK_MONOTONIC, &now);
+                left = timeout_ms - ((int64_t)(now.tv_sec - t0.tv_sec) * 1000 + (now.tv_nsec - t0.tv_nsec) / 1000000);
+                if (left <= 0) { pr = 0; break; }
+            }
             if (pr == -1) pr = -2;
 #endif
             if (pr == -2) {
                 do { pr = poll(&p, 1, left < 0 ? 0 : left > 2147483647 ? 2147483647 : (int)left); } while (pr < 0 && errno == EINTR);
             }
-            if (pr == 0) { close(fd); fd = -1; err = ETIMEDOUT; break; }
+            if (pr == 0) { kei_net_close_fd(fd); fd = -1; err = ETIMEDOUT; break; }
             int e = 0;
             socklen_t l = sizeof e;
             if (pr < 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &l) < 0) e = errno;
@@ -1383,7 +1406,7 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
         } else if (r == 0) {
             break;
         }
-        err = errno; close(fd); fd = -1;
+        err = errno; kei_net_close_fd(fd); fd = -1;
     }
     freeaddrinfo(res);
     if (fd < 0) return -(int64_t)err;
@@ -1406,11 +1429,17 @@ static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
     if (kei_cur_fiber) {
         /* the poller reports edges: look at the descriptor's state first,
            and park only when it is not ready */
-        struct pollfd p0;
-        p0.fd = fd; p0.events = wr ? POLLOUT : POLLIN; p0.revents = 0;
-        if (poll(&p0, 1, 0) > 0) { kei_net_release(fd); return (p0.revents & POLLNVAL) ? -1 : 1; }
-        int w = kei_fiber_wait_fd(fd, (uint32_t)(h >> 32), wr, timeout_ms);
-        if (w >= 0) { kei_net_release(fd); return w; }
+        int64_t until = timeout_ms < 0 ? -1 : kei_mono_ms() + (timeout_ms > KEI_WAIT_MAX ? KEI_WAIT_MAX : timeout_ms);
+        for (;;) {
+            struct pollfd p0;
+            p0.fd = fd; p0.events = wr ? POLLOUT : POLLIN; p0.revents = 0;
+            if (poll(&p0, 1, 0) > 0) { kei_net_release(fd); kei_fiber_tick(); return (p0.revents & POLLNVAL) ? -1 : 1; }
+            int64_t left = until < 0 ? -1 : until - kei_mono_ms();
+            int w = left == 0 || (until >= 0 && left < 0) ? 0 : kei_fiber_wait_fd(fd, (uint32_t)(h >> 32), wr, left);
+            if (w == 0) { kei_net_release(fd); return 0; }
+            if (w < 0) break;
+            /* woken: look at the descriptor again (the edge may be stale) */
+        }
     }
 #endif
     struct pollfd p;
@@ -1460,6 +1489,11 @@ static int64_t kei_x_sys_workers(int64_t n) {
     if (n <= 1) return 0;
     if (n > 1024) n = 1024;
 #ifdef KEI_FIBERS
+    /* the schedulers' threads would not exist in the forked workers */
+    if (__atomic_load_n(&kei_nscheds, __ATOMIC_ACQUIRE) > 0) {
+        fputs("kei: net.workers must be called before any task that takes a capability starts\n", stderr);
+        exit(104);
+    }
     kei_sched_share = n;
 #endif
     pid_t *kids = (pid_t *)calloc((size_t)n, sizeof(pid_t));

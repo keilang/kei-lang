@@ -25,6 +25,7 @@ const POST_STAGE0: &[&str] = &[
     "tests/chan",
     "tests/tasknet",
     "tests/httptask",
+    "tests/lighttask",
     "tests/caps",
     "std/arrays",
     "tests/try",

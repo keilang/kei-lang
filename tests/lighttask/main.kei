@@ -1,0 +1,150 @@
+// Light tasks sharing one scheduler thread (run under `taskset -c 0` by
+// tests/net.rs): each part is a case the scheduler once got wrong.
+import "std/net"
+import "std/time"
+
+fn show(io: Io, name: Str, r: net.Recv) {
+    match r {
+        net.Data(s) => { println(io, name + " data " + s) }
+        net.Pending => { println(io, name + " pending") }
+        net.Closed => { println(io, name + " closed") }
+        net.RecvFailed => { println(io, name + " failed") }
+    }
+}
+
+// waits on a connection where nothing arrives: the timeout reports
+// Pending, whatever the other tasks of the thread saw meanwhile
+fn idle(io: Io, c: net.Conn) {
+    show(io, "idle", net.recv_wait(io, c, 100, 300))
+}
+
+fn eof(io: Io, c: net.Conn) {
+    show(io, "eof", net.recv_wait(io, c, 100, 2000))
+}
+
+fn closer(io: Io, c: net.Conn) {
+    time.sleep_millis(io, 100)
+    net.close(io, c)
+}
+
+// two tasks wait to read the same connection: both wake
+fn reader(io: Io, c: net.Conn, name: Str) {
+    show(io, name, net.recv_wait(io, c, 1, 3000))
+}
+
+fn sender(io: Io, c: net.Conn) {
+    time.sleep_millis(io, 200)
+    let a = net.send(io, c, "ab", 0)
+}
+
+// dials again on the descriptor number a closed connection used
+fn dialer(io: Io, port: Int)
+    requires 1 <= port && port <= 65535
+{
+    var i = 0
+    while i < 3
+        decreases 3 - i
+    {
+        match net.dial(io, "127.0.0.1", port, 3000) {
+            Err(m) => { println(io, "dial failed: " + m) }
+            Ok(c) => {
+                println(io, "dial ok")
+                net.close(io, c)
+            }
+        }
+        i = i + 1
+    }
+}
+
+fn producer(tx: Send<Int>) -> Int {
+    var i = 0
+    while i < 100
+        decreases 100 - i
+    {
+        if tx.send(i) {
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+// polls the channel with a zero time limit: the producer on the same
+// thread still runs
+fn consumer(io: Io, rx: Recv<Int>) -> Int {
+    var got = 0
+    while got < 100
+        decreases *
+    {
+        select {
+            let v = rx.recv() => {
+                match v {
+                    Some(x) => { got = got + 1 }
+                    None => { got = 100 }
+                }
+            }
+            after_millis(io, 0) => {}
+        }
+    }
+    return got
+}
+
+fn pair(io: Io, l: net.Listener, port: Int) -> Option<[net.Conn]>
+    requires 1 <= port && port <= 65535
+{
+    match net.dial(io, "127.0.0.1", port, 1000) {
+        Err(m) => { return None }
+        Ok(a) => {
+            let ready = net.accept_ready(io, l, 1000)
+            match net.accept(io, l) {
+                net.Accepted(b) => { return Some([a, b]) }
+                net.NoConn => { return None }
+                net.AcceptFailed(m) => { return None }
+            }
+        }
+    }
+}
+
+fn sockets(io: Io, l: net.Listener, port: Int)
+    requires 1 <= port && port <= 65535
+{
+    let p1 = pair(io, l, port)
+    let p2 = pair(io, l, port)
+    match p1 {
+        Some(a) => {
+            match p2 {
+                Some(b) => {
+                    if len(a) == 2 && len(b) == 2 {
+                        scope s {
+                            s.spawn(idle, io, a[1])
+                            s.spawn(eof, io, b[1])
+                            s.spawn(closer, io, b[0])
+                        }
+                        scope s2 {
+                            s2.spawn(reader, io, a[1], "r1")
+                            s2.spawn(reader, io, a[1], "r2")
+                            s2.spawn(sender, io, a[0])
+                        }
+                        scope s3 {
+                            s3.spawn(dialer, io, port)
+                        }
+                    }
+                }
+                None => { println(io, "no connection") }
+            }
+        }
+        None => { println(io, "no connection") }
+    }
+}
+
+fn main(io: Io) {
+    match net.listen(io, "127.0.0.1", 18208, 16, false) {
+        Err(m) => { println(io, m) }
+        Ok(l) => { sockets(io, l, 18208) }
+    }
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        let p = s.spawn(producer, ch)
+        let c = s.spawn(consumer, io, ch)
+        println(io, "got " + to_str(c.await))
+    }
+}
