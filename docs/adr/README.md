@@ -46,6 +46,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0040](0040-actor-refinement-and-stateful-testing.md) | actor の action がプロトコルの action の精緻化であることを証明し、ランダムな action 列でも確かめる | 採用 |
 | [0041](0041-vericoding-benchmark.md) | AI 向けベンチは契約だけを渡し、証明書で採点する | 採用 |
 | [0042](0042-frozen-contracts.md) | 契約を kei.spec に凍結し、食い違いですべてのコマンドを止める | 採用 |
+| [0043](0043-invariant-candidates.md) | 失敗したループに、証明済みの不変条件の候補を添える | 採用 |
 
 ## 書き方
 

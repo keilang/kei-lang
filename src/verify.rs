@@ -3506,6 +3506,27 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
 
 type OneResult = Result<(FnReport, Vec<Diag>), Diag>;
 
+/// Proves one function at a time on one solver process, without the cache:
+/// the candidate invariants of `kei verify` (roadmap X6) prove many
+/// variants of the same function in a row.
+pub struct Prover<'a> {
+    ctx: ProgCtx<'a>,
+    z3: Option<Z3Worker>,
+}
+
+impl<'a> Prover<'a> {
+    pub fn new(prog: &'a Program) -> Self {
+        Prover { ctx: ProgCtx::new(prog), z3: None }
+    }
+
+    /// Prove `f` (which may differ from the program's function of the same
+    /// name, such as by extra loop invariants): its report and diagnostics,
+    /// or the solver error.
+    pub fn prove(&mut self, f: &FnDecl, timeout_ms: u64) -> Result<(FnReport, Vec<Diag>), Diag> {
+        verify_probe_retry(&self.ctx, f, timeout_ms, &mut self.z3, Probe::None)
+    }
+}
+
 /// Result of one [`run_probes`] job.
 #[derive(Debug, Clone)]
 pub struct ProbeResult {
