@@ -837,6 +837,10 @@ static int64_t kei_x_time_mono_ms(void) {
 #endif
 }
 static void kei_x_time_sleep_ms(int64_t ms) {
+#ifdef KEI_FIBERS
+    /* a light task sleeps without holding its thread (roadmap C3c) */
+    if (kei_fiber_sleep(ms)) return;
+#endif
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #else
@@ -1124,6 +1128,33 @@ static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
 static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) {
     int fd = kei_net_acquire(h);
     if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
+#ifdef KEI_FIBERS
+    /* a light task: read if something is there, else park until the
+       scheduler's poller sees data (roadmap C3c) */
+    if (kei_cur_fiber) {
+        int64_t until = kei_mono_ms() + timeout_ms;
+        uint32_t gen = (uint32_t)(h >> 32);
+        for (;;) {
+            kei_arr *r;
+            if (kei_fiber_fd_empty(fd, gen)) {
+                /* nothing has arrived since the last read: wait first */
+                kei_net_status = 1;
+                r = kei_str_lit("", 0);
+            } else {
+                r = kei_net_recv_fd(fd, max, MSG_DONTWAIT);
+                if (kei_net_status != 1) {
+                    if (kei_net_status == 0) kei_fiber_fd_filled(fd);
+                    kei_net_release(fd);
+                    return r;
+                }
+            }
+            int64_t left = until - kei_mono_ms();
+            int w = left <= 0 ? 0 : kei_fiber_wait_fd(fd, gen, false, left);
+            if (w == 0) { kei_net_release(fd); return r; }
+            if (w < 0) break;
+        }
+    }
+#endif
     int32_t t = timeout_ms < 1 ? 1 : timeout_ms > 86400000 ? 86400000 : (int32_t)timeout_ms;
     /* the descriptor's mode is changed under the lock, and the cache only
        after both changes succeeded */
@@ -1334,8 +1365,15 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
             int64_t left = timeout_ms - ((int64_t)(now.tv_sec - t0.tv_sec) * 1000 + (now.tv_nsec - t0.tv_nsec) / 1000000);
             struct pollfd p;
             p.fd = fd; p.events = POLLOUT; p.revents = 0;
-            int pr;
-            do { pr = poll(&p, 1, left < 0 ? 0 : left > 2147483647 ? 2147483647 : (int)left); } while (pr < 0 && errno == EINTR);
+            int pr = -2;
+#ifdef KEI_FIBERS
+            pr = kei_fiber_wait_fd(fd, 0, true, left < 0 ? 0 : left);
+            if (pr == 1) pr = poll(&p, 1, 0) > 0 ? 1 : 0;
+            if (pr == -1) pr = -2;
+#endif
+            if (pr == -2) {
+                do { pr = poll(&p, 1, left < 0 ? 0 : left > 2147483647 ? 2147483647 : (int)left); } while (pr < 0 && errno == EINTR);
+            }
             if (pr == 0) { close(fd); fd = -1; err = ETIMEDOUT; break; }
             int e = 0;
             socklen_t l = sizeof e;
@@ -1364,6 +1402,17 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
 static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
     int fd = kei_net_acquire(h);
     if (fd < 0) return -1;
+#ifdef KEI_FIBERS
+    if (kei_cur_fiber) {
+        /* the poller reports edges: look at the descriptor's state first,
+           and park only when it is not ready */
+        struct pollfd p0;
+        p0.fd = fd; p0.events = wr ? POLLOUT : POLLIN; p0.revents = 0;
+        if (poll(&p0, 1, 0) > 0) { kei_net_release(fd); return (p0.revents & POLLNVAL) ? -1 : 1; }
+        int w = kei_fiber_wait_fd(fd, (uint32_t)(h >> 32), wr, timeout_ms);
+        if (w >= 0) { kei_net_release(fd); return w; }
+    }
+#endif
     struct pollfd p;
     p.fd = fd; p.events = wr ? POLLOUT : POLLIN; p.revents = 0;
     int t = timeout_ms < 0 ? -1 : timeout_ms > 2147483647 ? 2147483647 : (int)timeout_ms;
@@ -1410,6 +1459,9 @@ static int64_t kei_x_sys_workers(int64_t n) {
     kei_net_init();
     if (n <= 1) return 0;
     if (n > 1024) n = 1024;
+#ifdef KEI_FIBERS
+    kei_sched_share = n;
+#endif
     pid_t *kids = (pid_t *)calloc((size_t)n, sizeof(pid_t));
     fflush(stdout); fflush(stderr);
     for (int64_t i = 0; i < n; i++) {

@@ -305,13 +305,13 @@ fn main(io: Io) {
 - **事故の起きにくい API**: 静的ファイルは正規化済みのパスを表す篩型 `SafePath` を通じてしか配信できず、`/../` や `%2e%2e` によるディレクトリトラバーサルは書けません。`query_get` は `Found`・`Missing`・`Malformed` を、`route_match`（`/users/:id` など）は `Option` を返すため、`match` の網羅性により、欠落や不正な入力、不一致の見落としを防げます。
 - **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。`Result` を返し、失敗時は `Err(理由)` になります。`https://` にも対応し、既定ではサーバーの証明書を OS のルートストアで検証します（呼び出し元のプロセスをブロックします）。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
-- **1 接続 1 タスク**: `http.serve` の代わりに `http.listen` を使うと、`http.accept` で受け付けた接続ごとに `s.spawn(session, io, conn)` でタスクを始め、タスクの中で `http.receive` と `http.send` をブロッキング風に呼べます。上限・タイムアウト・HTTPS は同じ証明済みの状態遷移で処理し、`receive` は接続が終わると `None` を返して接続を閉じます（[ADR 0047](docs/adr/0047-http-task-per-connection.md)、例は `tests/httptask`）。現状は接続ごとに OS スレッドを使うため、性能はイベントループに及びません。イベントループとスケジューラの統合は進行中です。
+- **1 接続 1 タスク**: `http.serve` の代わりに `http.listen` を使うと、`http.accept` で受け付けた接続ごとに `s.spawn(session, io, conn)` でタスクを始め、タスクの中で `http.receive` と `http.send` をブロッキング風に呼べます。上限・タイムアウト・HTTPS は同じ証明済みの状態遷移で処理し、`receive` は接続が終わると `None` を返して接続を閉じます（[ADR 0047](docs/adr/0047-http-task-per-connection.md)）。I/O をするタスクは、CPU の数だけの OS スレッドの上で軽量タスクとして動き、ソケットを待つ間は epoll / kqueue に登録して止まります。同じ並列度ならイベントループと同等の性能です（[ADR 0048](docs/adr/0048-light-tasks.md)）。`examples/webserver` はこの形で書いています。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
 
 例は 2 つあります。
 
 - [`examples/todo`](examples/todo): JSON API（作成・一覧・取得・更新・削除）と、それを使う小さな Web ページ。`/api/todos/:id` のルーティング、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` で組み立てる JSON 出力、静的ファイルの配信、アクセスログを含みます。API は I/O を持たないパッケージとして切り出しているため全関数が証明済みで、プロパティテスト（どんな入力にも 2xx か 4xx を返し本文は正しい JSON になる、作成した項目を読み戻せる、など）でも確かめています。`kei build examples/todo -o todo && ./todo 8080` で起動し、http://localhost:8080/ を開きます。
-- [`examples/webserver`](examples/webserver/main.kei): ルーティング・クエリ・静的ファイルだけの最小のサーバー例です。
+- [`examples/webserver`](examples/webserver/main.kei): ルーティング・クエリ・静的ファイルだけの最小のサーバー例です（1 接続 1 タスク）。
 
 設計は [docs/05-net.md](docs/05-net.md) にあります。
 
@@ -390,7 +390,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **V8** `actor implements`（実装がプロトコルの精緻化であることの証明と、ランダムな操作列による状態付きテスト）
 - [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
-- [ ] **C3**（進行中）タスク内の I/O と 1 接続 1 タスク（言語とランタイムは実装済み。残りは std/http と Web サーバーの例・性能）
+- [x] **C3** タスク内の I/O と 1 接続 1 タスク（軽量タスク、`examples/webserver`）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート（実装済み）、「仕様 → AI 実装 → 検証」ループのデモ
 

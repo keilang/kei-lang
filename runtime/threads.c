@@ -6,6 +6,7 @@
    deadlock. Cancelling a scope skips its tasks that have not started.
    Without pthreads (Windows for now) every task runs when it is awaited. */
 #include <pthread.h>
+#include <sched.h>
 #include <errno.h>
 #include <time.h>
 /* live: tasks started without a handle that have not returned (roadmap C3) */
@@ -36,6 +37,606 @@ static void kei_task_exec(kei_task *t) {
     if (__atomic_load_n(&t->scope->cancelled, __ATOMIC_SEQ_CST)) { t->state = 3; return; }
     t->run(t);
 }
+/* ---- light tasks (roadmap C3c): tasks that may block (a capability or a
+   channel end) run as fibers, each on a stack of its own, on a few
+   scheduler threads (one per processor). A fiber that waits (a channel, a
+   task, a socket, a timer) parks and its thread runs another; sockets are
+   watched by the thread's epoll/kqueue. A fiber stays on the thread it
+   started on, so thread-local state never moves under it. Where fibers are
+   not available (other processors, Windows) such tasks keep threads of
+   their own. Blocking calls the runtime does not know about (files,
+   processes, name lookup) block the scheduler thread, and with it the other
+   fibers on that thread, until they return. */
+#if defined(KEI_THREADS) && !defined(_WIN32) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(KEI_NO_FIBERS)
+#define KEI_FIBERS 1
+#endif
+typedef struct kei_fiber kei_fiber;
+/* A condition that both threads and fibers can wait on: threads sleep on
+   cv, fibers are listed in fw. Every waker holds the mutex the waiter
+   passed, so a fiber cannot be woken before it has parked. */
+typedef struct kei_cond { pthread_cond_t cv; kei_fiber *fw; } kei_cond;
+#ifdef KEI_FIBERS
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#ifdef __linux__
+#include <sys/epoll.h>
+#else
+#include <sys/event.h>
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define KEI_TSAN_FIBERS 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define KEI_TSAN_FIBERS 1
+#endif
+#endif
+#ifdef KEI_TSAN_FIBERS
+void *__tsan_get_current_fiber(void);
+void *__tsan_create_fiber(unsigned flags);
+void __tsan_destroy_fiber(void *fiber);
+void __tsan_switch_to_fiber(void *fiber, unsigned flags);
+#endif
+/* kei_ctx_switch(save, to): saves the callee-saved registers on this stack,
+   stores the stack pointer in *save and resumes the context saved at `to`. */
+void kei_ctx_switch(void **save, void *to);
+#if defined(__APPLE__)
+#define KEI_SYM(n) "_" #n
+#else
+#define KEI_SYM(n) #n
+#endif
+#if defined(__x86_64__)
+__asm__(".text\n.globl " KEI_SYM(kei_ctx_switch) "\n" KEI_SYM(kei_ctx_switch) ":\n"
+        "pushq %rbp\npushq %rbx\npushq %r12\npushq %r13\npushq %r14\npushq %r15\n"
+        "movq %rsp, (%rdi)\nmovq %rsi, %rsp\n"
+        "popq %r15\npopq %r14\npopq %r13\npopq %r12\npopq %rbx\npopq %rbp\nret\n");
+#else
+__asm__(".text\n.globl " KEI_SYM(kei_ctx_switch) "\n.p2align 2\n" KEI_SYM(kei_ctx_switch) ":\n"
+        "sub sp, sp, #160\n"
+        "stp x19, x20, [sp, #0]\nstp x21, x22, [sp, #16]\nstp x23, x24, [sp, #32]\n"
+        "stp x25, x26, [sp, #48]\nstp x27, x28, [sp, #64]\nstp x29, x30, [sp, #80]\n"
+        "stp d8, d9, [sp, #96]\nstp d10, d11, [sp, #112]\nstp d12, d13, [sp, #128]\nstp d14, d15, [sp, #144]\n"
+        "mov x9, sp\nstr x9, [x0]\nmov sp, x1\n"
+        "ldp x19, x20, [sp, #0]\nldp x21, x22, [sp, #16]\nldp x23, x24, [sp, #32]\n"
+        "ldp x25, x26, [sp, #48]\nldp x27, x28, [sp, #64]\nldp x29, x30, [sp, #80]\n"
+        "ldp d8, d9, [sp, #96]\nldp d10, d11, [sp, #112]\nldp d12, d13, [sp, #128]\nldp d14, d15, [sp, #144]\n"
+        "add sp, sp, #160\nret\n");
+#endif
+/* a fiber's stack: reserved, not committed (pages are used as touched),
+   with a guard page below it */
+#define KEI_FIBER_STACK ((size_t)64 << 20)
+typedef struct kei_sched kei_sched;
+/* a fiber is queued or running (RUN), on its way out after asking to park
+   (PARKING), parked (PARKED), or woken while still on its way out (WOKEN:
+   its thread queues it once it has switched out) */
+enum { KEI_F_RUN, KEI_F_PARKING, KEI_F_PARKED, KEI_F_WOKEN };
+struct kei_fiber {
+    void *sp;
+    unsigned char *stack;
+    kei_task *task;
+    kei_sched *home;
+    kei_fiber *next;             /* run queue */
+    kei_fiber *cprev, *cnext;    /* waiters of a kei_cond */
+    kei_cond *wcond;             /* the condition it waits on, if any */
+    int pstate;                  /* KEI_F_* below, under home->mu */
+    pthread_mutex_t *wait_mu;    /* the mutex of its timed wait */
+    int64_t wake_at;             /* timer deadline (monotonic ms), -1: none */
+    int heap_i;                  /* index in its thread's timer heap, -1: none */
+    int wait_fd;                 /* the descriptor it waits on, -1: none */
+    int timed_out, done;
+#ifdef KEI_TSAN_FIBERS
+    void *tsan;
+#endif
+};
+struct kei_sched {
+    pthread_mutex_t mu;          /* guards the run queue and `sleeping` */
+    kei_fiber *rq_head, *rq_tail;
+    int sleeping;
+    int q;                       /* epoll / kqueue */
+    int wake_r, wake_w;          /* a pipe that wakes the poller */
+    void *sp;                    /* the scheduler's own context */
+    kei_fiber **heap;            /* fibers with a deadline, earliest first */
+    int nheap, capheap;
+    unsigned char *spare[16];    /* stacks kept for reuse */
+    int nspare;
+#ifdef KEI_TSAN_FIBERS
+    void *tsan;
+#endif
+};
+static kei_sched *kei_scheds = 0;
+static int kei_nscheds = 0;
+/* How many processes share the CPUs: net.workers sets it before it forks,
+   so each worker starts CPUs / workers schedulers (at least one). */
+static int64_t kei_sched_share = 1;
+static unsigned kei_sched_next = 0;
+static pthread_once_t kei_sched_once = PTHREAD_ONCE_INIT;
+static KEI_TLS kei_fiber *kei_cur_fiber = 0;
+static KEI_TLS kei_sched *kei_cur_sched = 0;
+static int64_t kei_mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+/* ---- the timer heap of a scheduler thread (only that thread touches it) */
+static void kei_heap_swap(kei_sched *s, int i, int j) {
+    kei_fiber *a = s->heap[i];
+    s->heap[i] = s->heap[j]; s->heap[j] = a;
+    s->heap[i]->heap_i = i; s->heap[j]->heap_i = j;
+}
+static void kei_heap_up(kei_sched *s, int i) {
+    while (i > 0 && s->heap[(i - 1) / 2]->wake_at > s->heap[i]->wake_at) { kei_heap_swap(s, i, (i - 1) / 2); i = (i - 1) / 2; }
+}
+static void kei_heap_down(kei_sched *s, int i) {
+    for (;;) {
+        int l = 2 * i + 1, r = l + 1, m = i;
+        if (l < s->nheap && s->heap[l]->wake_at < s->heap[m]->wake_at) m = l;
+        if (r < s->nheap && s->heap[r]->wake_at < s->heap[m]->wake_at) m = r;
+        if (m == i) return;
+        kei_heap_swap(s, i, m);
+        i = m;
+    }
+}
+static void kei_timer_set(kei_fiber *f, int64_t at) {
+    kei_sched *s = f->home;
+    if (s->nheap == s->capheap) {
+        int n = s->capheap ? s->capheap * 2 : 64;
+        kei_fiber **h = (kei_fiber **)realloc(s->heap, (size_t)n * sizeof *h);
+        if (!h) { fputs("kei: out of memory\n", stderr); exit(102); }
+        s->heap = h; s->capheap = n;
+    }
+    f->wake_at = at;
+    f->heap_i = s->nheap;
+    s->heap[s->nheap++] = f;
+    kei_heap_up(s, f->heap_i);
+}
+static void kei_timer_clear(kei_fiber *f) {
+    kei_sched *s = f->home;
+    int i = f->heap_i;
+    if (i < 0) return;
+    f->heap_i = -1;
+    s->nheap--;
+    if (i != s->nheap) {
+        s->heap[i] = s->heap[s->nheap];
+        s->heap[i]->heap_i = i;
+        kei_heap_down(s, i);
+        kei_heap_up(s, i);
+    }
+}
+/* ---- running and parking */
+static void kei_sched_poke(kei_sched *s) {
+    char b = 1;
+    ssize_t n = write(s->wake_w, &b, 1);
+    (void)n;
+}
+static void kei_rq_push(kei_sched *s, kei_fiber *f) {
+    f->pstate = KEI_F_RUN;
+    f->next = 0;
+    if (s->rq_tail) s->rq_tail->next = f; else s->rq_head = f;
+    s->rq_tail = f;
+}
+/* Makes a parked fiber runnable (from any thread, once per park). */
+static void kei_fiber_ready(kei_fiber *f) {
+    kei_sched *s = f->home;
+    pthread_mutex_lock(&s->mu);
+    if (f->pstate == KEI_F_PARKING) {
+        f->pstate = KEI_F_WOKEN;
+        pthread_mutex_unlock(&s->mu);
+        return;
+    }
+    kei_rq_push(s, f);
+    int poke = s->sleeping;
+    s->sleeping = 0;
+    pthread_mutex_unlock(&s->mu);
+    if (poke) kei_sched_poke(s);
+}
+static void kei_switch_to_sched(kei_fiber *f) {
+#ifdef KEI_TSAN_FIBERS
+    __tsan_switch_to_fiber(f->home->tsan, 0);
+#endif
+    kei_ctx_switch(&f->sp, f->home->sp);
+}
+/* Parks the running fiber and releases `m` (held, may be null). A waker
+   that comes before the fiber has switched out marks it WOKEN, and its
+   thread queues it again right after the switch. */
+static void kei_fiber_park(pthread_mutex_t *m) {
+    kei_fiber *f = kei_cur_fiber;
+    pthread_mutex_lock(&f->home->mu);
+    f->pstate = KEI_F_PARKING;
+    pthread_mutex_unlock(&f->home->mu);
+    if (m) pthread_mutex_unlock(m);
+    kei_switch_to_sched(f);
+}
+/* ---- conditions */
+static void kei_cond_init(kei_cond *c, pthread_condattr_t *at) { pthread_cond_init(&c->cv, at); c->fw = 0; }
+static void kei_cond_destroy(kei_cond *c) { pthread_cond_destroy(&c->cv); }
+static void kei_cond_unlink(kei_cond *c, kei_fiber *f) {
+    if (f->cprev) f->cprev->cnext = f->cnext; else c->fw = f->cnext;
+    if (f->cnext) f->cnext->cprev = f->cprev;
+    f->cprev = f->cnext = 0;
+    f->wcond = 0;
+}
+static void kei_cond_add(kei_cond *c, kei_fiber *f) {
+    f->cprev = 0;
+    f->cnext = c->fw;
+    if (c->fw) c->fw->cprev = f;
+    c->fw = f;
+    f->wcond = c;
+}
+static void kei_cond_wait(kei_cond *c, pthread_mutex_t *m) {
+    kei_fiber *f = kei_cur_fiber;
+    if (!f) { pthread_cond_wait(&c->cv, m); return; }
+    kei_cond_add(c, f);
+    kei_fiber_park(m);
+    pthread_mutex_lock(m);
+}
+static void kei_cond_broadcast(kei_cond *c) {
+    pthread_cond_broadcast(&c->cv);
+    while (c->fw) {
+        kei_fiber *f = c->fw;
+        kei_cond_unlink(c, f);
+        kei_fiber_ready(f);
+    }
+}
+static void kei_cond_signal(kei_cond *c) {
+    pthread_cond_signal(&c->cv);
+    if (c->fw) {
+        kei_fiber *f = c->fw;
+        kei_cond_unlink(c, f);
+        kei_fiber_ready(f);
+    }
+}
+/* Waits until signalled or until `until` (a time on `clk`, for threads)
+   / `at_ms` (monotonic ms, for fibers): ETIMEDOUT or 0. */
+static int kei_cond_timedwait(kei_cond *c, pthread_mutex_t *m, const struct timespec *until, int64_t at_ms) {
+    kei_fiber *f = kei_cur_fiber;
+    if (!f) return pthread_cond_timedwait(&c->cv, m, until);
+    kei_cond_add(c, f);
+    f->wait_mu = m;
+    f->timed_out = 0;
+    kei_timer_set(f, at_ms);
+    kei_fiber_park(m);
+    kei_timer_clear(f);
+    pthread_mutex_lock(m);
+    f->wait_mu = 0;
+    return f->timed_out ? ETIMEDOUT : 0;
+}
+/* ---- sockets: each scheduler thread watches, edge-triggered, the
+   descriptors its fibers have waited on. The table below says, per
+   descriptor, which thread watches it (for which generation of the handle)
+   and which fibers wait to read or write; an edge with no waiter is kept
+   as a flag, so a fiber that parks after it does not miss it. `empty`:
+   the last read found nothing, so until the next edge another read would
+   find nothing either. */
+typedef struct { kei_sched *s; uint32_t gen; uint8_t rd, wr, empty; kei_fiber *rf, *wf; } kei_fdw;
+static pthread_mutex_t kei_fdw_mu = PTHREAD_MUTEX_INITIALIZER;
+static kei_fdw *kei_fdws = 0;
+static int kei_nfdws = 0;
+static kei_fdw *kei_fdw_at(int fd) {
+    if (fd >= kei_nfdws) {
+        int n = kei_nfdws ? kei_nfdws : 1024;
+        while (n <= fd) n *= 2;
+        kei_fdw *p = (kei_fdw *)realloc(kei_fdws, (size_t)n * sizeof *p);
+        if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+        memset(p + kei_nfdws, 0, (size_t)(n - kei_nfdws) * sizeof *p);
+        kei_fdws = p; kei_nfdws = n;
+    }
+    return &kei_fdws[fd];
+}
+static bool kei_sched_watch(kei_sched *s, int fd, uint32_t gen) {
+#ifdef __linux__
+    struct epoll_event ev;
+    ev.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET;
+    ev.data.u64 = ((uint64_t)gen << 32) | (uint32_t)fd;
+    if (epoll_ctl(s->q, EPOLL_CTL_ADD, fd, &ev) == 0) return true;
+    return errno == EEXIST && epoll_ctl(s->q, EPOLL_CTL_MOD, fd, &ev) == 0;
+#else
+    struct kevent ch[2];
+    EV_SET(&ch[0], fd, EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, (void *)(uintptr_t)gen);
+    EV_SET(&ch[1], fd, EVFILT_WRITE, EV_ADD | EV_CLEAR, 0, 0, (void *)(uintptr_t)gen);
+    return kevent(s->q, ch, 2, 0, 0, 0) == 0;
+#endif
+}
+/* Waits, in a fiber, until fd (of handle generation gen) is readable (or
+   writable) or timeout_ms (< 0: no limit) has passed: 1 ready (or worth
+   trying again), 0 timed out, -1 not handled here (the caller polls). */
+static int kei_fiber_wait_fd(int fd, uint32_t gen, bool wr, int64_t timeout_ms) {
+    kei_fiber *f = kei_cur_fiber;
+    if (!f) return -1;
+    kei_sched *s = f->home;
+    pthread_mutex_lock(&kei_fdw_mu);
+    kei_fdw *w = kei_fdw_at(fd);
+    if (w->s != s || w->gen != gen) {
+        if (w->s && w->s != s && w->gen == gen && (w->rf || w->wf)) { pthread_mutex_unlock(&kei_fdw_mu); return -1; }
+        if (!kei_sched_watch(s, fd, gen)) { pthread_mutex_unlock(&kei_fdw_mu); return -1; }
+        w->s = s; w->gen = gen; w->rd = w->wr = w->empty = 0; w->rf = w->wf = 0;
+    }
+    uint8_t *flag = wr ? &w->wr : &w->rd;
+    if (*flag) { *flag = 0; pthread_mutex_unlock(&kei_fdw_mu); return 1; }
+    if (!wr) w->empty = 1; /* the caller's read found nothing, and no edge came since */
+    if (timeout_ms == 0) { pthread_mutex_unlock(&kei_fdw_mu); return 0; }
+    if (wr) w->wf = f; else w->rf = f;
+    f->wait_fd = fd;
+    f->timed_out = 0;
+    if (timeout_ms > 0) kei_timer_set(f, kei_mono_ms() + timeout_ms);
+    kei_fiber_park(&kei_fdw_mu);
+    kei_timer_clear(f);
+    f->wait_fd = -1;
+    return f->timed_out ? 0 : 1;
+}
+/* Whether a read on fd (watched by this fiber's scheduler) would find
+   nothing: the last one did, and no edge has arrived since. */
+static bool kei_fiber_fd_empty(int fd, uint32_t gen) {
+    kei_fiber *f = kei_cur_fiber;
+    if (!f) return false;
+    pthread_mutex_lock(&kei_fdw_mu);
+    bool e = fd < kei_nfdws && kei_fdws[fd].s == f->home && kei_fdws[fd].gen == gen && kei_fdws[fd].empty && !kei_fdws[fd].rd;
+    pthread_mutex_unlock(&kei_fdw_mu);
+    return e;
+}
+/* A read on fd found data. */
+static void kei_fiber_fd_filled(int fd) {
+    pthread_mutex_lock(&kei_fdw_mu);
+    if (fd < kei_nfdws) kei_fdws[fd].empty = 0;
+    pthread_mutex_unlock(&kei_fdw_mu);
+}
+/* An edge on fd reported to scheduler s. */
+static void kei_fdw_event(kei_sched *s, int fd, uint32_t gen, bool rd, bool wr) {
+    pthread_mutex_lock(&kei_fdw_mu);
+    if (fd < kei_nfdws) {
+        kei_fdw *w = &kei_fdws[fd];
+        if (w->s == s && w->gen == gen) {
+            if (rd) {
+                w->empty = 0;
+                if (w->rf) { kei_fiber *f = w->rf; w->rf = 0; kei_fiber_ready(f); } else w->rd = 1;
+            }
+            if (wr) { if (w->wf) { kei_fiber *f = w->wf; w->wf = 0; kei_fiber_ready(f); } else w->wr = 1; }
+        }
+    }
+    pthread_mutex_unlock(&kei_fdw_mu);
+}
+/* A deadline passed (on the fiber's own thread). */
+static void kei_timer_fire(kei_fiber *f) {
+    if (f->wait_fd >= 0) {
+        pthread_mutex_lock(&kei_fdw_mu);
+        kei_fdw *w = &kei_fdws[f->wait_fd];
+        if (w->rf == f || w->wf == f) {
+            if (w->rf == f) w->rf = 0; else w->wf = 0;
+            f->timed_out = 1;
+            kei_fiber_ready(f);
+        }
+        pthread_mutex_unlock(&kei_fdw_mu);
+    } else if (f->wait_mu) {
+        pthread_mutex_lock(f->wait_mu);
+        if (f->wcond) {
+            kei_cond_unlink(f->wcond, f);
+            f->timed_out = 1;
+            kei_fiber_ready(f);
+        }
+        pthread_mutex_unlock(f->wait_mu);
+    } else {
+        /* a sleep */
+        f->timed_out = 1;
+        kei_fiber_ready(f);
+    }
+}
+/* Sleeps for ms milliseconds in a fiber; false outside one. */
+static bool kei_fiber_sleep(int64_t ms) {
+    kei_fiber *f = kei_cur_fiber;
+    if (!f) return false;
+    f->wait_mu = 0;
+    f->wait_fd = -1;
+    kei_timer_set(f, kei_mono_ms() + (ms < 0 ? 0 : ms));
+    kei_fiber_park(0);
+    kei_timer_clear(f);
+    return true;
+}
+/* ---- the scheduler threads */
+static void kei_task_finished(kei_task *t);
+static void kei_fiber_entry(void) {
+    kei_fiber *f = kei_cur_fiber;
+    kei_task *t = f->task;
+    t->run(t);
+    kei_task_finished(t);
+    f->done = 1;
+    kei_switch_to_sched(f);
+}
+static void kei_sched_poll(kei_sched *s, int timeout_ms) {
+#ifdef __linux__
+    struct epoll_event ev[256];
+    int n = epoll_wait(s->q, ev, 256, timeout_ms);
+    for (int i = 0; i < n; i++) {
+        uint64_t d = ev[i].data.u64;
+        if (d == UINT64_MAX) { char b[64]; while (read(s->wake_r, b, sizeof b) > 0) {} continue; }
+        uint32_t e = ev[i].events;
+        kei_fdw_event(s, (int)(uint32_t)d, (uint32_t)(d >> 32), e & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR),
+                      e & (EPOLLOUT | EPOLLHUP | EPOLLERR));
+    }
+#else
+    struct kevent ev[256];
+    struct timespec ts, *tp = 0;
+    if (timeout_ms >= 0) { ts.tv_sec = timeout_ms / 1000; ts.tv_nsec = (long)(timeout_ms % 1000) * 1000000; tp = &ts; }
+    int n = kevent(s->q, 0, 0, ev, 256, tp);
+    for (int i = 0; i < n; i++) {
+        int fd = (int)ev[i].ident;
+        if (fd == s->wake_r && ev[i].filter == EVFILT_READ && ev[i].udata == (void *)UINTPTR_MAX) {
+            char b[64]; while (read(s->wake_r, b, sizeof b) > 0) {}
+            continue;
+        }
+        uint32_t gen = (uint32_t)(uintptr_t)ev[i].udata;
+        kei_fdw_event(s, fd, gen, ev[i].filter == EVFILT_READ, ev[i].filter == EVFILT_WRITE);
+    }
+#endif
+    int64_t now = kei_mono_ms();
+    while (s->nheap > 0 && s->heap[0]->wake_at <= now) {
+        kei_fiber *f = s->heap[0];
+        kei_timer_clear(f);
+        kei_timer_fire(f);
+    }
+}
+static void kei_fiber_free_stack(kei_sched *s, unsigned char *st) {
+    pthread_mutex_lock(&s->mu);
+    bool keep = s->nspare < 16;
+    if (keep) s->spare[s->nspare++] = st;
+    pthread_mutex_unlock(&s->mu);
+    if (!keep) munmap(st, KEI_FIBER_STACK + 4096);
+}
+static void *kei_sched_main(void *arg) {
+    kei_sched *s = (kei_sched *)arg;
+    kei_cur_sched = s;
+#ifdef KEI_TSAN_FIBERS
+    s->tsan = __tsan_get_current_fiber();
+#endif
+    int turns = 0;
+    for (;;) {
+        pthread_mutex_lock(&s->mu);
+        kei_fiber *f = s->rq_head;
+        if (f) {
+            s->rq_head = f->next;
+            if (!s->rq_head) s->rq_tail = 0;
+            pthread_mutex_unlock(&s->mu);
+            /* look at sockets and timers now and then even when busy */
+            if (++turns == 64) { turns = 0; kei_sched_poll(s, 0); }
+            kei_cur_fiber = f;
+#ifdef KEI_TSAN_FIBERS
+            __tsan_switch_to_fiber(f->tsan, 0);
+#endif
+            kei_ctx_switch(&s->sp, f->sp);
+            kei_cur_fiber = 0;
+            if (f->done) {
+#ifdef KEI_TSAN_FIBERS
+                __tsan_destroy_fiber(f->tsan);
+#endif
+                kei_fiber_free_stack(s, f->stack);
+                free(f);
+            } else {
+                pthread_mutex_lock(&s->mu);
+                if (f->pstate == KEI_F_WOKEN) kei_rq_push(s, f);
+                else if (f->pstate == KEI_F_PARKING) f->pstate = KEI_F_PARKED;
+                pthread_mutex_unlock(&s->mu);
+            }
+            continue;
+        }
+        int timeout = -1;
+        if (s->nheap > 0) {
+            int64_t d = s->heap[0]->wake_at - kei_mono_ms();
+            timeout = d < 0 ? 0 : d > 86400000 ? 86400000 : (int)d;
+        }
+        s->sleeping = 1;
+        pthread_mutex_unlock(&s->mu);
+        kei_sched_poll(s, timeout);
+        pthread_mutex_lock(&s->mu);
+        s->sleeping = 0;
+        pthread_mutex_unlock(&s->mu);
+    }
+    return 0;
+}
+static void kei_scheds_init(void) {
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+#ifdef __linux__
+    {   /* the CPUs this process may run on (taskset, container limits) */
+        cpu_set_t cs;
+        if (sched_getaffinity(0, sizeof cs, &cs) == 0 && CPU_COUNT(&cs) > 0) n = CPU_COUNT(&cs);
+    }
+#endif
+    /* the CPUs are shared among the worker processes (see net.workers) */
+    n /= kei_sched_share;
+    if (n < 1) n = 1;
+    if (n > 256) n = 256;
+    kei_scheds = (kei_sched *)calloc((size_t)n, sizeof(kei_sched));
+    if (!kei_scheds) { fputs("kei: out of memory\n", stderr); exit(102); }
+    for (long i = 0; i < n; i++) {
+        kei_sched *s = &kei_scheds[i];
+        pthread_mutex_init(&s->mu, 0);
+        int p[2];
+#ifdef __linux__
+        s->q = epoll_create1(EPOLL_CLOEXEC);
+#else
+        s->q = kqueue();
+#endif
+        if (s->q < 0 || pipe(p) != 0) { fputs("kei: cannot start the scheduler\n", stderr); exit(104); }
+        fcntl(p[0], F_SETFL, fcntl(p[0], F_GETFL, 0) | O_NONBLOCK);
+        fcntl(p[1], F_SETFL, fcntl(p[1], F_GETFL, 0) | O_NONBLOCK);
+        fcntl(p[0], F_SETFD, FD_CLOEXEC);
+        fcntl(p[1], F_SETFD, FD_CLOEXEC);
+        s->wake_r = p[0]; s->wake_w = p[1];
+#ifdef __linux__
+        struct epoll_event ev;
+        ev.events = EPOLLIN;
+        ev.data.u64 = UINT64_MAX;
+        epoll_ctl(s->q, EPOLL_CTL_ADD, p[0], &ev);
+#else
+        struct kevent ch;
+        EV_SET(&ch, p[0], EVFILT_READ, EV_ADD, 0, 0, (void *)UINTPTR_MAX);
+        kevent(s->q, &ch, 1, 0, 0, 0);
+#endif
+        pthread_t th;
+        pthread_attr_t at;
+        pthread_attr_init(&at);
+        pthread_attr_setstacksize(&at, (size_t)1 << 20);
+        pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+        if (pthread_create(&th, &at, kei_sched_main, s) != 0) { fputs("kei: cannot start a thread\n", stderr); exit(104); }
+        pthread_attr_destroy(&at);
+    }
+    __atomic_store_n(&kei_nscheds, (int)n, __ATOMIC_RELEASE);
+}
+/* Starts task t as a fiber. */
+static void kei_fiber_start(kei_task *t) {
+    pthread_once(&kei_sched_once, kei_scheds_init);
+    unsigned i = __atomic_fetch_add(&kei_sched_next, 1, __ATOMIC_RELAXED) % (unsigned)kei_nscheds;
+    kei_sched *s = &kei_scheds[i];
+    kei_fiber *f = (kei_fiber *)calloc(1, sizeof *f);
+    if (!f) { fputs("kei: out of memory\n", stderr); exit(102); }
+    unsigned char *st = 0;
+    pthread_mutex_lock(&s->mu);
+    if (s->nspare > 0) st = s->spare[--s->nspare];
+    pthread_mutex_unlock(&s->mu);
+    if (!st) {
+        void *m = mmap(0, KEI_FIBER_STACK + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON
+#ifdef MAP_NORESERVE
+                       | MAP_NORESERVE
+#endif
+                       , -1, 0);
+        if (m == MAP_FAILED) { fputs("kei: cannot allocate a task stack\n", stderr); exit(104); }
+        mprotect(m, 4096, PROT_NONE);
+        st = (unsigned char *)m;
+    }
+    f->stack = st;
+    f->task = t;
+    f->home = s;
+    f->wake_at = -1;
+    f->heap_i = -1;
+    f->wait_fd = -1;
+    f->pstate = KEI_F_PARKED;
+    uintptr_t top = ((uintptr_t)(st + 4096 + KEI_FIBER_STACK)) & ~(uintptr_t)15;
+#if defined(__x86_64__)
+    void **sp = (void **)top;
+    *--sp = 0;                          /* the entry's (absent) return address */
+    *--sp = (void *)kei_fiber_entry;    /* where kei_ctx_switch returns */
+    for (int k = 0; k < 6; k++) *--sp = 0; /* rbp rbx r12 r13 r14 r15 */
+    f->sp = sp;
+#else
+    void **sp = (void **)(top - 160);
+    memset(sp, 0, 160);
+    sp[11] = (void *)kei_fiber_entry;   /* x30 */
+    f->sp = sp;
+#endif
+#ifdef KEI_TSAN_FIBERS
+    f->tsan = __tsan_create_fiber(0);
+#endif
+    kei_fiber_ready(f);
+}
+#else
+static void kei_cond_init(kei_cond *c, pthread_condattr_t *at) { pthread_cond_init(&c->cv, at); c->fw = 0; }
+static void kei_cond_destroy(kei_cond *c) { pthread_cond_destroy(&c->cv); }
+static void kei_cond_wait(kei_cond *c, pthread_mutex_t *m) { pthread_cond_wait(&c->cv, m); }
+static void kei_cond_broadcast(kei_cond *c) { pthread_cond_broadcast(&c->cv); }
+static void kei_cond_signal(kei_cond *c) { pthread_cond_signal(&c->cv); }
+static int kei_cond_timedwait(kei_cond *c, pthread_mutex_t *m, const struct timespec *until, int64_t at_ms) {
+    (void)at_ms;
+    return pthread_cond_timedwait(&c->cv, m, until);
+}
+#endif
+#define KEI_COND_INIT { PTHREAD_COND_INITIALIZER, 0 }
 #if defined(_WIN32) || !defined(KEI_THREADS)
 static void kei_threads_start(void) {}
 static void kei_task_spawn(kei_task *t) { t->state = 0; t->next = 0; }
@@ -49,7 +650,7 @@ static void kei_scope_cancel(kei_scope *s) { __atomic_store_n(&s->cancelled, 1, 
 #include <unistd.h>
 static pthread_mutex_t kei_tq_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t kei_tq_work = PTHREAD_COND_INITIALIZER;
-static pthread_cond_t kei_tq_done = PTHREAD_COND_INITIALIZER;
+static kei_cond kei_tq_done = KEI_COND_INIT;
 static kei_task *kei_tq_head = 0, *kei_tq_tail = 0;
 static pthread_once_t kei_tq_once = PTHREAD_ONCE_INIT;
 /* Runs `t`, which the caller took off the queue (state 1). */
@@ -62,7 +663,7 @@ static void kei_task_run_taken(kei_task *t) {
     if (cancelled) st = 3; else t->run(t);
     pthread_mutex_lock(&kei_tq_mu);
     t->state = st;
-    pthread_cond_broadcast(&kei_tq_done);
+    kei_cond_broadcast(&kei_tq_done);
     pthread_mutex_unlock(&kei_tq_mu);
 }
 static void kei_tq_unlink(kei_task *t) {
@@ -127,7 +728,7 @@ static int kei_task_wait(kei_task *t) {
         kei_task_run_taken(t);
         pthread_mutex_lock(&kei_tq_mu);
     }
-    while (t->state == 1) pthread_cond_wait(&kei_tq_done, &kei_tq_mu);
+    while (t->state == 1) kei_cond_wait(&kei_tq_done, &kei_tq_mu);
     int ran = t->state == 2;
     pthread_mutex_unlock(&kei_tq_mu);
     return ran;
@@ -157,7 +758,7 @@ static void kei_scope_cancel(kei_scope *s) {
    on, the program stops with exit status 105 instead of hanging. Pool
    tasks never wait on channels and always finish, so they do not count. */
 static pthread_mutex_t kei_ch_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t kei_own_exit = PTHREAD_COND_INITIALIZER;
+static kei_cond kei_own_exit = KEI_COND_INIT;
 typedef struct kei_chan {
     int64_t cap, head, len, esz;
     unsigned char *buf;
@@ -165,7 +766,7 @@ typedef struct kei_chan {
         receives; body_send: it may still start tasks that send */
     int wait_send, wait_recv; /* threads waiting for room / for a value */
     void (*drop)(void *);
-    pthread_cond_t can_recv, can_send;
+    kei_cond can_recv, can_send;
     struct kei_chan *prev, *next; /* the live channels */
 } kei_chan;
 /* A thread waiting for a task on a thread of its own to finish. */
@@ -176,9 +777,9 @@ static kei_chan *kei_chans = 0;
 static kei_jwait *kei_jwaits = 0;
 /* threads waiting in a `select` sleep on one condition, woken whenever a
    channel changes */
-static pthread_cond_t kei_sel_cv;
+static kei_cond kei_sel_cv;
 static int kei_sel_waiting = 0;
-static void kei_sel_wake(void) { if (kei_sel_waiting) pthread_cond_broadcast(&kei_sel_cv); }
+static void kei_sel_wake(void) { if (kei_sel_waiting) kei_cond_broadcast(&kei_sel_cv); }
 /* threads that may wait on a channel or a task (the main thread and the
    tasks with channel ends), and how many of them are waiting */
 static int kei_dl_live = 1, kei_dl_blocked = 0;
@@ -200,10 +801,10 @@ static void kei_dl_check(void) {
     exit(105);
 }
 /* Waits on cv (kei_ch_mu held), stopping the program on a deadlock. */
-static void kei_ch_wait(pthread_cond_t *cv) {
+static void kei_ch_wait(kei_cond *cv) {
     kei_dl_blocked++;
     kei_dl_check();
-    pthread_cond_wait(cv, &kei_ch_mu);
+    kei_cond_wait(cv, &kei_ch_mu);
     kei_dl_blocked--;
 }
 static void kei_chan_init(kei_chan *c, int64_t cap, int64_t esz, void (*drop)(void *)) {
@@ -224,8 +825,8 @@ static void kei_chan_init(kei_chan *c, int64_t cap, int64_t esz, void (*drop)(vo
     c->body = 1;
     c->wait_send = c->wait_recv = 0;
     c->drop = drop;
-    pthread_cond_init(&c->can_recv, 0);
-    pthread_cond_init(&c->can_send, 0);
+    kei_cond_init(&c->can_recv, 0);
+    kei_cond_init(&c->can_send, 0);
     pthread_mutex_lock(&kei_ch_mu);
     c->prev = 0;
     c->next = kei_chans;
@@ -240,15 +841,15 @@ static void kei_chan_add(kei_chan *c, int sender) {
 }
 static void kei_chan_leave(kei_chan *c, int sender) {
     pthread_mutex_lock(&kei_ch_mu);
-    if (sender) { if (--c->senders == 0) pthread_cond_broadcast(&c->can_recv); }
-    else if (--c->receivers == 0) pthread_cond_broadcast(&c->can_send);
+    if (sender) { if (--c->senders == 0) kei_cond_broadcast(&c->can_recv); }
+    else if (--c->receivers == 0) kei_cond_broadcast(&c->can_send);
     kei_sel_wake();
     pthread_mutex_unlock(&kei_ch_mu);
 }
 /* The scope body passes the channel to no more tasks: once the tasks that
    send have returned, the channel closes (kei_ch_mu held). */
 static void kei_chan_body_spawned_locked(kei_chan *c) {
-    if (c->body_send) { c->body_send = 0; if (--c->senders == 0) pthread_cond_broadcast(&c->can_recv); }
+    if (c->body_send) { c->body_send = 0; if (--c->senders == 0) kei_cond_broadcast(&c->can_recv); }
 }
 static void kei_chan_body_spawned(kei_chan *c) {
     pthread_mutex_lock(&kei_ch_mu);
@@ -260,7 +861,7 @@ static void kei_chan_body_spawned(kei_chan *c) {
 static void kei_chan_body_done(kei_chan *c) {
     pthread_mutex_lock(&kei_ch_mu);
     kei_chan_body_spawned_locked(c);
-    if (c->body) { c->body = 0; if (--c->receivers == 0) pthread_cond_broadcast(&c->can_send); }
+    if (c->body) { c->body = 0; if (--c->receivers == 0) kei_cond_broadcast(&c->can_send); }
     kei_sel_wake();
     pthread_mutex_unlock(&kei_ch_mu);
 }
@@ -276,7 +877,7 @@ static bool kei_chan_send(kei_chan *c, const void *v) {
     if (c->receivers == 0) { pthread_mutex_unlock(&kei_ch_mu); return false; }
     memcpy(c->buf + ((c->head + c->len) % c->cap) * c->esz, v, (size_t)c->esz);
     c->len++;
-    pthread_cond_signal(&c->can_recv);
+    kei_cond_signal(&c->can_recv);
     kei_sel_wake();
     pthread_mutex_unlock(&kei_ch_mu);
     return true;
@@ -294,7 +895,7 @@ static bool kei_chan_recv(kei_chan *c, void *out) {
     memcpy(out, c->buf + c->head * c->esz, (size_t)c->esz);
     c->head = (c->head + 1) % c->cap;
     c->len--;
-    pthread_cond_signal(&c->can_send);
+    kei_cond_signal(&c->can_send);
     kei_sel_wake();
     pthread_mutex_unlock(&kei_ch_mu);
     return true;
@@ -313,7 +914,7 @@ static void kei_sel_init(void) {
 #if !defined(__APPLE__) && !defined(_WIN32)
     pthread_condattr_setclock(&at, CLOCK_MONOTONIC);
 #endif
-    pthread_cond_init(&kei_sel_cv, &at);
+    kei_cond_init(&kei_sel_cv, &at);
     pthread_condattr_destroy(&at);
 }
 /* One arm of a `select`: send the value at v, or receive into v. ok says
@@ -327,7 +928,7 @@ static bool kei_sel_try(kei_sel_arm *a) {
         if (c->len == c->cap) return false;
         memcpy(c->buf + ((c->head + c->len) % c->cap) * c->esz, a->v, (size_t)c->esz);
         c->len++;
-        pthread_cond_signal(&c->can_recv);
+        kei_cond_signal(&c->can_recv);
     } else {
         if (c->len == 0) {
             if (c->senders > 0) return false;
@@ -337,7 +938,7 @@ static bool kei_sel_try(kei_sel_arm *a) {
         memcpy(a->v, c->buf + c->head * c->esz, (size_t)c->esz);
         c->head = (c->head + 1) % c->cap;
         c->len--;
-        pthread_cond_signal(&c->can_send);
+        kei_cond_signal(&c->can_send);
     }
     kei_sel_wake();
     a->ok = true;
@@ -355,6 +956,10 @@ static int kei_select(kei_sel_arm *a, int n, int64_t ms) {
     int start = (int)(seed % (uint64_t)n);
     pthread_once(&kei_sel_once, kei_sel_init);
     struct timespec until;
+    int64_t at_ms = 0;
+#ifdef KEI_FIBERS
+    if (ms > 0) at_ms = kei_mono_ms() + ms;
+#endif
     if (ms > 0) {
         clock_gettime(KEI_SEL_CLOCK, &until);
         int64_t s = ms / 1000, ns = (ms % 1000) * 1000000 + until.tv_nsec;
@@ -374,7 +979,7 @@ static int kei_select(kei_sel_arm *a, int n, int64_t ms) {
             for (int i = 0; i < n; i++) { if (a[i].send) a[i].c->wait_send++; else a[i].c->wait_recv++; }
             kei_ch_wait(&kei_sel_cv);
             for (int i = 0; i < n; i++) { if (a[i].send) a[i].c->wait_send--; else a[i].c->wait_recv--; }
-        } else if (pthread_cond_timedwait(&kei_sel_cv, &kei_ch_mu, &until) == ETIMEDOUT) {
+        } else if (kei_cond_timedwait(&kei_sel_cv, &kei_ch_mu, &until, at_ms) == ETIMEDOUT) {
             expired = true;
         }
         kei_sel_waiting--;
@@ -395,8 +1000,8 @@ static void kei_chan_free(kei_chan *c) {
     pthread_mutex_unlock(&kei_ch_mu);
     if (c->drop) for (int64_t i = 0; i < c->len; i++) c->drop(c->buf + ((c->head + i) % c->cap) * c->esz);
     free(c->buf);
-    pthread_cond_destroy(&c->can_recv);
-    pthread_cond_destroy(&c->can_send);
+    kei_cond_destroy(&c->can_recv);
+    kei_cond_destroy(&c->can_send);
 }
 static pthread_once_t kei_own_once = PTHREAD_ONCE_INIT;
 static void kei_own_init(void) {
@@ -423,22 +1028,31 @@ static void kei_pool_drain(void) {
 static kei_task *kei_own_head = 0, *kei_own_tail = 0;
 static int kei_own_idle = 0, kei_own_queued = 0;
 static pthread_cond_t kei_own_work = PTHREAD_COND_INITIALIZER;
+/* A task with a thread (or fiber) of its own has returned (kei_ch_mu held). */
+static void kei_task_finished_locked(kei_task *t) {
+    if (t->detached) {
+        /* nobody waits for this record: the scope only counts it */
+        t->scope->live--;
+        free(t);
+    } else {
+        /* the record belongs to the waiter from here on */
+        t->state = 2;
+    }
+    kei_dl_live--;
+    kei_cond_broadcast(&kei_own_exit);
+    kei_dl_check();
+}
+static void kei_task_finished(kei_task *t) {
+    pthread_mutex_lock(&kei_ch_mu);
+    kei_task_finished_locked(t);
+    pthread_mutex_unlock(&kei_ch_mu);
+}
 static void *kei_own_main(void *arg) {
     kei_task *t = (kei_task *)arg;
     for (;;) {
         t->run(t);
         pthread_mutex_lock(&kei_ch_mu);
-        if (t->detached) {
-            /* nobody waits for this record: the scope only counts it */
-            t->scope->live--;
-            free(t);
-        } else {
-            /* the record belongs to the waiter from here on */
-            t->state = 2;
-        }
-        kei_dl_live--;
-        pthread_cond_broadcast(&kei_own_exit);
-        kei_dl_check();
+        kei_task_finished_locked(t);
         if (kei_own_idle >= KEI_OWN_IDLE) {
             pthread_mutex_unlock(&kei_ch_mu);
             break;
@@ -462,6 +1076,11 @@ static void kei_task_spawn_own(kei_task *t) {
     t->next = 0;
     pthread_mutex_lock(&kei_ch_mu);
     kei_dl_live++;
+#ifdef KEI_FIBERS
+    pthread_mutex_unlock(&kei_ch_mu);
+    kei_fiber_start(t);
+    return;
+#endif
     if (kei_own_idle > kei_own_queued) {
         /* an idle thread takes it */
         if (kei_own_tail) kei_own_tail->next = t; else kei_own_head = t;

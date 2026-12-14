@@ -2630,6 +2630,7 @@ pub fn close(io: Io, inout c: Conn) {
 fn conn_close(io: Io, inout c: Conn) {
     if c.s.st != 0 {
         var s = c.s
+        c.s = blank_slot()
         drop_conn(io, &s)
         c.s = s
     }
@@ -2641,7 +2642,10 @@ fn conn_step(io: Io, inout c: Conn, now: Int) -> Bool
     requires conn_ok(c) && now_ok(now)
 {
     let cfg = c.cfg
+    // The slot is moved out, not copied: a copy would share its buffers,
+    // and the first write would then copy them.
     var s = c.s
+    c.s = blank_slot()
     var alive = true
     if now >= s.deadline {
         alive = expire(io, &s, cfg, now, c.date)
@@ -2688,6 +2692,7 @@ pub fn receive(io: Io, inout c: Conn) -> Option<Request> {
         }
         if c.s.st == 4 {
             var s = c.s
+            c.s = blank_slot()
             fail(&s, 500, c.cfg, now, c.date)
             c.s = s
         }
@@ -2717,6 +2722,7 @@ pub fn send(io: Io, inout c: Conn, resp: Response) {
     c.date = k.date
     let now = k.now
     var s = c.s
+    c.s = blank_slot()
     let alive = send_response(io, &s, resp, net.stopping(io), c.cfg, now, c.date)
     c.s = s
     if !alive {

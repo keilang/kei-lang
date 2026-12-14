@@ -89,7 +89,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | V4 | エフェクト行と細分化ケイパビリティ | V | L1 | v0.4 | ✅ |
 | C1 | 構造化並行 v1（scope/spawn/await/cancel） | C | V4, L6 | v0.4 | ✅ |
 | C2 | チャネルと select | C | C1 | v0.4 | ✅ |
-| C3 | ネットワーク I/O と並行の統合 | C | C2, N1 | v0.4 | 🚧 |
+| C3 | ネットワーク I/O と並行の統合 | C | C2, N1 | v0.4 | ✅ |
 | S4 | std/http の完成（ルータ・クライアント・タイムアウト） | S | C3, S3 | v0.4 | ⬜ |
 | S5 | std/crypto と TLS | S | L5 | v0.4 | 🚧 |
 | S6 | 耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド TLS | S | S5 | v0.5 | 🚧 |
@@ -296,7 +296,7 @@ graph LR
 **C3 ネットワーク I/O と並行の統合**
 - 内容: N1 のイベントループを C1 のスケジューラに統合し、タスクから std/net をブロッキング風に書ける（色なし）。プリフォーク方式は残す。
 - 完了条件: examples/webserver を「1 接続 1 タスク」で書き直し、hey 64 並列で現行（約 96k req/s）以上。
-- 実装（言語とランタイム）: タスクがケイパビリティを受け取れるようにし、文として書いた `s.spawn(f, x)` をハンドルのないタスク（スコープの終わりで待つ）にした。I/O をするタスクは専用の OS スレッドで走り、std/net をスレッド安全にした。例は `tests/tasknet` のエコーサーバー（[ADR 0045](adr/0045-tasks-with-capabilities.md)、`tests/net.rs`）。std/http には 1 接続 1 タスク用の `listen`・`accept`・`receive`・`send`・`close` を加えた（例は `tests/httptask`、[ADR 0047](adr/0047-http-task-per-connection.md)）。ただし OS スレッドのままでは、1 リクエストあたりの CPU 時間がイベントループの約 2.5 倍あり、完了条件を満たさない。残りは、イベントループをスケジューラに統合して I/O タスクを少数のスレッド上の軽量タスクにすることと、examples/webserver の書き直し・計測。
+- 実装（言語とランタイム）: タスクがケイパビリティを受け取れるようにし、文として書いた `s.spawn(f, x)` をハンドルのないタスク（スコープの終わりで待つ）にした。I/O をするタスクは専用の OS スレッドで走り、std/net をスレッド安全にした。例は `tests/tasknet` のエコーサーバー（[ADR 0045](adr/0045-tasks-with-capabilities.md)、`tests/net.rs`）。std/http には 1 接続 1 タスク用の `listen`・`accept`・`receive`・`send`・`close` を加えた（例は `tests/httptask`、[ADR 0047](adr/0047-http-task-per-connection.md)）。OS スレッドのままでは 1 リクエストあたりの CPU 時間がイベントループの約 2.5 倍あったため、I/O をするタスクを CPU の数だけのスケジューラ上の軽量タスクにし、ソケットはスケジューラの epoll / kqueue で待つようにした。examples/webserver を 1 接続 1 タスクで書き直し、hey 64 並列・ワーカー 4 で現行のイベントループと同等（4 コアに hey も同居、約 7.5〜7.8 万 req/s 対 7.4〜8.0 万 req/s）。スケジューラ 1 本でも 1 ワーカーのイベントループと同等（[ADR 0048](adr/0048-light-tasks.md)）。
 
 **C4 決定的シミュレーションテスト**
 - 内容: スケジューラと時刻・ネットワークをシード固定の模擬実装に差し替えて並行プログラムをテストする（FoundationDB/TigerBeetle 型）。ケイパビリティ設計（`Clock`・`Net` を引数で渡す）がそのまま差し替え口になる。

@@ -305,13 +305,13 @@ fn main(io: Io) {
 - **APIs that prevent accidents**: static files are served only through a `SafePath` (a refinement type for normalized paths), so directory traversal via `/../` or `%2e%2e` cannot be written. `query_get` returns `Found`, `Missing` or `Malformed`, and `route_match` (such as `/users/:id`) returns an `Option`, so exhaustive `match` prevents missing, malformed or unmatched input from slipping through.
 - **HTTP client**: `http.get(io, url)` and `http.fetch(io, method, url, headers, body, opts)`. Responses are parsed with the same proved parser as the server, enforcing size limits and an overall timeout; calls return a `Result`, with `Err(reason)` on failure. `https://` is supported too, validating the server's certificate against the operating system's root store by default (blocks the calling process).
 - **Process model**: one event loop per process, with `workers` processes sharing the listen socket. A supervisor restarts crashed workers, and on SIGTERM workers finish in-flight requests before exiting.
-- **One task per connection**: with `http.listen` instead of `http.serve`, each connection taken with `http.accept` gets its own task (`s.spawn(session, io, conn)`), which calls `http.receive` and `http.send` in blocking style. Limits, timeouts and HTTPS go through the same proved state machine, and once the connection is finished, `receive` closes it and returns `None` ([ADR 0047](docs/adr/0047-http-task-per-connection.md), Japanese; example in `tests/httptask`). Each connection uses an OS thread for now, so this is slower than the event loop; integrating the event loop with the scheduler is in progress.
+- **One task per connection**: with `http.listen` instead of `http.serve`, each connection taken with `http.accept` gets its own task (`s.spawn(session, io, conn)`), which calls `http.receive` and `http.send` in blocking style. Limits, timeouts and HTTPS go through the same proved state machine, and once the connection is finished, `receive` closes it and returns `None` ([ADR 0047](docs/adr/0047-http-task-per-connection.md), Japanese). Tasks that do I/O run as light tasks on one OS thread per CPU and, while waiting for a socket, are parked on epoll / kqueue, so at the same parallelism this matches the event loop ([ADR 0048](docs/adr/0048-light-tasks.md), Japanese). `examples/webserver` is written this way.
 - **Performance**: in a local run (hey, 64 concurrent), one worker served about 96k req/s (Go net/http about 77k under the same conditions; both were client-bound).
 
 There are two examples:
 
 - [`examples/todo`](examples/todo): a JSON API (create, list, read, update, delete) with a small web page that uses it. It shows routing on `/api/todos/:id`, strict JSON input that reports unknown fields and wrong types with status 400, JSON output built with `json.encode`, static files and an access log. The API is a separate package without I/O, so every function is proved, and property tests check it further (every input gets a 2xx or 4xx with a valid JSON body, a created item can be read back, and so on). Run `kei build examples/todo -o todo && ./todo 8080` and open http://localhost:8080/.
-- [`examples/webserver`](examples/webserver/main.kei): a minimal server with routing, a query parameter and static files.
+- [`examples/webserver`](examples/webserver/main.kei): a minimal server with routing, a query parameter and static files (one task per connection).
 
 See [docs/05-net.md](docs/05-net.md) (Japanese) for the design.
 
@@ -388,7 +388,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
-- [ ] **C3** (in progress) I/O inside tasks and one task per connection (language and runtime done; std/http, the web server example and performance remain)
+- [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
 - [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations (done), a "spec → AI implementation → verification" demo
 
