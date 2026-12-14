@@ -285,6 +285,31 @@ fn whole(ls: [Str], starts_at: [Int], line: Int) -> Str
     return source_lines(ls, line, end)
 }
 
+// The byte offset of column `col` of a line: columns count characters, so
+// the continuation bytes of UTF-8 sequences are skipped.
+fn byte_of(line: Str, col: Int) -> Int
+    ensures 0 <= result && result <= len(line)
+{
+    if col <= 1 {
+        return 0
+    }
+    var seen = 0
+    var i = 0
+    while i < len(line)
+        invariant 0 <= i && i <= len(line) && 0 <= seen && seen <= i
+        decreases len(line) - i
+    {
+        if !(128 <= line[i] && line[i] < 192) {
+            seen = seen + 1
+            if seen == col {
+                return i
+            }
+        }
+        i = i + 1
+    }
+    return len(line)
+}
+
 // A function up to the `{` of its body at (`bl`, `bc`).
 fn header(ls: [Str], line: Int, bl: Int, bc: Int) -> Str
     requires fits(ls)
@@ -296,13 +321,7 @@ fn header(ls: [Str], line: Int, bl: Int, bc: Int) -> Str
         return source_lines(ls, line, line)
     }
     let last = line_at(ls, bl)
-    var cut = 0
-    if bc > 1 {
-        cut = bc - 1
-    }
-    if cut > len(last) {
-        cut = len(last)
-    }
+    let cut = byte_of(last, bc)
     let before = trim_right(substr(last, 0, cut))
     if bl == line {
         return before

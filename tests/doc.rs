@@ -103,7 +103,7 @@ fn html_pages_escape_the_source_and_link_the_index() {
 #[test]
 fn a_package_page_has_the_doc_comments_and_private_declarations_on_request() {
     let dir = scratch("pkg");
-    let src = "// shapes: areas of shapes.\n//\n// Nothing here allocates.\n\nimport \"std/math\"\n\n// A shape.\npub enum Shape {\n    Square(Int),\n    Dot,\n}\n\n// The area of s.\n// Squares are side * side.\npub fn area(s: Shape) -> Int\n    requires match s { Square(n) => 0 <= n && n <= 1000, Dot => true }\n    ensures result >= 0\n{\n    let a = match s {\n        Square(n) => n * n,\n        Dot => 0,\n    }\n    return a\n}\n\npub fn twice(x: Int) -> Int\n    requires 0 <= x && x <= 1000\n{\n    let y = math.max(x, 0)\n    return y + y\n}\n\nfn helper() -> Int {\n    return 1\n}\n";
+    let src = "// shapes: areas of shapes.\n//\n// Nothing here allocates.\n\nimport \"std/math\"\n\n// A shape.\npub enum Shape {\n    Square(Int),\n    Dot,\n}\n\n// The area of s.\n// Squares are side * side.\npub fn area(s: Shape) -> Int\n    requires match s { Square(n) => 0 <= n && n <= 1000, Dot => true }\n    ensures result >= 0\n{\n    let a = match s {\n        Square(n) => n * n,\n        Dot => 0,\n    }\n    return a\n}\n\npub fn twice(x: Int) -> Int\n    requires 0 <= x && x <= 1000\n{\n    let y = math.max(x, 0)\n    return y + y\n}\n\nfn helper() -> Int {\n    return 1\n}\n\npub fn named(s: Str) -> Bool\n    ensures result == (s == \"né\") {\n    let t = s == \"né\"\n    return t\n}\n";
     std::fs::write(dir.join("shapes.kei"), src).unwrap();
     let (code, out, err) = kei(&["doc", dir.to_str().unwrap()]);
     assert_eq!(code, 0, "{err}");
@@ -113,6 +113,8 @@ fn a_package_page_has_the_doc_comments_and_private_declarations_on_request() {
     assert!(out.contains("```kei\npub fn area(s: Shape) -> Int\n    requires match s { Square(n) => 0 <= n && n <= 1000, Dot => true }\n    ensures result >= 0\n```\n\nThe area of s.\nSquares are side * side."), "{out}");
     assert!(out.contains("pub fn twice(x: Int) -> Int\n    requires 0 <= x && x <= 1000\n```"), "{out}");
     assert!(!out.contains("helper"), "{out}");
+    // columns count characters: the cut before `{` is right after UTF-8 text
+    assert!(out.contains("```kei\npub fn named(s: Str) -> Bool\n    ensures result == (s == \"né\")\n```"), "{out}");
     let (code, out, err) = kei(&["doc", "--private", dir.to_str().unwrap()]);
     assert_eq!(code, 0, "{err}");
     // a single-return body is part of the contract, so it is shown
