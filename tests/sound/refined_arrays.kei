@@ -1,0 +1,77 @@
+// The type of `[T]` speaks of its elements only: an empty array of a
+// refinement type needs no element that satisfies it.
+type Pos = Int where self >= 1
+type Never = Int where self > 0 && self < 0
+
+fn empty() -> [Pos] {
+    var a: [Pos] = []
+    return a
+}
+
+fn none() -> [Never] {
+    return []
+}
+
+fn first_or_one(a: [Pos]) -> Int
+    ensures result >= 1
+{
+    if len(a) == 0 {
+        return 1
+    }
+    return a[0]
+}
+
+// unsound if proved: no element of an empty `[Never]` says anything
+fn bad(a: [Never]) -> Int
+    ensures false
+{
+    return 0
+}
+
+// unsound if proved: the facts stop at the end of the array
+spec fn past_end(a: [Pos]) -> Bool {
+    return a[len(a)] >= 1
+}
+
+fn bad_past(a: [Pos]) -> Int
+    ensures past_end(a)
+{
+    return 0
+}
+
+struct P {
+    x: Pos,
+}
+
+enum Tree {
+    Leaf(Pos),
+    Node([Tree]),
+}
+
+fn empty_structs() -> [P] {
+    var a: [P] = []
+    return a
+}
+
+fn empty_trees() -> [Tree] {
+    var a: [Tree] = []
+    return a
+}
+
+spec fn is_leaf(t: Tree) -> Bool {
+    return match t {
+        Leaf(x) => true,
+        Node(y) => false,
+    }
+}
+
+// unsound if proved: a specification may build values that break their
+// type, so reading one tells nothing about the function
+fn bad_spec_tree() -> Int
+    ensures result == 1
+{
+    assert is_leaf([Leaf(0)][0])
+    return 2
+}
+
+fn main() {}

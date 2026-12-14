@@ -157,6 +157,21 @@ fn soundness_spec_call_outside_precondition() {
 }
 
 #[test]
+fn refined_arrays_speak_of_their_elements_only() {
+    // `var a: [Pos] = []` is proved, and an empty `[Never]` proves nothing
+    let (_, out, err) = kei(&["verify", "tests/sound/refined_arrays.kei", "--json"]);
+    let v = json(&out);
+    for f in v["functions"].as_array().unwrap() {
+        let name = f["name"].as_str().unwrap();
+        if name.starts_with("bad") {
+            assert_ne!(f["status"], "proved", "unsound proof of {name}: {out}{err}");
+        } else {
+            assert_eq!(f["status"], "proved", "{name}: {out}{err}");
+        }
+    }
+}
+
+#[test]
 fn soundness_nontermination_is_rejected() {
     let (code, out, err) = kei(&["verify", "tests/sound/nonterminating.kei", "--json"]);
     assert_eq!(code, 1, "{out}{err}");
