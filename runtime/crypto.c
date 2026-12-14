@@ -103,7 +103,10 @@ errno_t rand_s(unsigned int *r);
 static kei_arr *kei_x_crypto_random(int64_t n) {
     if (n <= 0) return kei_str_lit("", 0);
     kei_arr *o = kei_crypto_out(n);
-#if defined(_WIN32)
+#if defined(KEI_SIM)
+    /* under `kei test --simulate` the bytes come from the run's seed */
+    for (int64_t i = 0; i < n; i++) o->data[i] = (unsigned char)(kei_sim_next(&kei_sim_rand_rng) >> 56);
+#elif defined(_WIN32)
     for (int64_t i = 0; i < n; i++) {
         unsigned int r;
         if (rand_s(&r) != 0) { kei_release(o, 0); return kei_str_lit("", 0); }

@@ -829,7 +829,8 @@ static int64_t kei_x_time_unix_ms(void) {
 #ifdef KEI_SIM
     /* a simulation starts at 2025-01-01T00:00:00Z on its virtual clock */
     KEI_SIM_POINT();
-    return INT64_C(1735689600000) + kei_sim_now;
+    /* within the dates std/time covers, like the real clock below */
+    return kei_sim_now > INT64_C(253402300799999) - INT64_C(1735689600000) ? INT64_C(253402300799999) : INT64_C(1735689600000) + kei_sim_now;
 #endif
     struct timespec ts;
     int64_t ms;
@@ -1632,7 +1633,17 @@ static int64_t kei_x_sys_conns(void) { return kei_sn_conns; }
 static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bool reuseport) {
     (void)host; (void)backlog; (void)reuseport;
     KEI_SIM_POINT();
-    if (port < 1 || port > 65535) return -EINVAL;
+    if (port < 0 || port > 65535) return -EINVAL;
+    if (port == 0) {
+        /* any free port, as the system would choose one */
+        for (port = 49152; port <= 65535; port++) {
+            bool used = false;
+            for (int64_t i = 0; i < kei_sn_n; i++)
+                if (kei_sn[i].kind == 1 && kei_sn[i].port == port) used = true;
+            if (!used) break;
+        }
+        if (port > 65535) return -EADDRINUSE;
+    }
     for (int64_t i = 0; i < kei_sn_n; i++)
         if (kei_sn[i].kind == 1 && kei_sn[i].port == port) return -EADDRINUSE;
     int64_t i = kei_sn_new(1);
@@ -1642,8 +1653,9 @@ static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bo
 static int64_t kei_x_sys_accept(int64_t l) {
     KEI_SIM_POINT();
     kei_sn_sock *s = kei_sn_at(l);
-    if (!s || s->kind != 1) return -EBADF;
-    if (s->nacc == 0) return -1;
+    if (!s) return -EBADF;
+    if (s->kind != 1) return -EINVAL;
+    if (s->nacc == 0) { KEI_SIM_POLLED(); return -1; }
     int64_t i = s->acc[0];
     memmove(s->acc, s->acc + 1, (size_t)(s->nacc - 1) * sizeof(int64_t));
     s->nacc--;
@@ -1665,7 +1677,9 @@ static kei_arr *kei_sn_recv(kei_sn_sock *s, int64_t max) {
 }
 static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
     KEI_SIM_POINT();
-    return kei_sn_recv(kei_sn_at(h), max);
+    kei_arr *r = kei_sn_recv(kei_sn_at(h), max);
+    if (kei_net_status == 1) KEI_SIM_POLLED();
+    return r;
 }
 static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) {
     KEI_SIM_POINT();
@@ -1673,7 +1687,14 @@ static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) 
     pthread_mutex_lock(&kei_sn_mu);
     for (;;) {
         kei_arr *r = kei_sn_recv(kei_sn_at(h), max);
-        if (kei_net_status != 1 || !kei_sn_wait(at)) { pthread_mutex_unlock(&kei_sn_mu); return r; }
+        if (kei_net_status != 1) { pthread_mutex_unlock(&kei_sn_mu); return r; }
+        if (at <= kei_sim_now || !kei_sn_wait(at)) {
+            /* timed out: other tasks may have set the status meanwhile */
+            pthread_mutex_unlock(&kei_sn_mu);
+            kei_net_status = 1;
+            KEI_SIM_POLLED();
+            return r;
+        }
         kei_release(r, 0);
     }
 }
@@ -1748,6 +1769,7 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
         if (timeout_ms == 0 || !kei_sn_wait(at)) break;
     }
     pthread_mutex_unlock(&kei_sn_mu);
+    if (timeout_ms == 0) KEI_SIM_POLLED();
     return KEI_EMPTY_ARR(sizeof(int64_t));
 }
 static int64_t kei_x_sys_now_ms(void) {
@@ -1791,6 +1813,7 @@ static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
         if (timeout_ms == 0 || !kei_sn_wait(at)) { r = 0; break; }
     }
     pthread_mutex_unlock(&kei_sn_mu);
+    if (r == 0 && timeout_ms == 0) KEI_SIM_POLLED();
     return r;
 }
 static kei_arr *kei_x_sys_strerror(int64_t code) {

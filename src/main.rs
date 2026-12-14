@@ -1811,11 +1811,11 @@ fn sim_run(bin: &Path, seed: u64) -> SimRun {
     }
     r.stdout = String::from_utf8_lossy(&to.join().unwrap_or_default()).into_owned();
     let stderr = String::from_utf8_lossy(&te.join().unwrap_or_default()).into_owned();
-    // the runtime's last line names the interleaving; the rest is the program's
-    let mut lines = Vec::new();
-    for l in stderr.lines() {
-        if let Some(rest) = l.strip_prefix("kei-sim: ") {
-            for kv in rest.split_whitespace() {
+    // the runtime's last line names the interleaving (after a newline of
+    // its own); what comes before it is the program's
+    match stderr.rfind("\nkei-sim: seed=") {
+        Some(at) => {
+            for kv in stderr[at + 1..].split_whitespace() {
                 match kv.split_once('=') {
                     Some(("steps", v)) => r.steps = v.parse().unwrap_or(0),
                     Some(("time_ms", v)) => r.time_ms = v.parse().unwrap_or(0),
@@ -1823,11 +1823,10 @@ fn sim_run(bin: &Path, seed: u64) -> SimRun {
                     _ => {}
                 }
             }
-        } else {
-            lines.push(l);
+            r.stderr = stderr[..at].trim_end_matches('\n').to_string();
         }
+        None => r.stderr = stderr.trim_end_matches('\n').to_string(),
     }
-    r.stderr = lines.join("\n");
     r
 }
 
@@ -1878,9 +1877,13 @@ fn cmd_simulate(path: &str, o: &Opts) -> i32 {
                 if k >= runs || k > fail_at.load(std::sync::atomic::Ordering::SeqCst) {
                     break;
                 }
-                let r = sim_run(&bin, first.wrapping_add(k));
+                let mut r = sim_run(&bin, first.wrapping_add(k));
                 if !r.ok() {
                     fail_at.fetch_min(k, std::sync::atomic::Ordering::SeqCst);
+                } else if runs > 1 {
+                    // only a failure's output (or a single run's) is shown
+                    r.stdout.clear();
+                    r.stderr.clear();
                 }
                 results.lock().unwrap().push(r);
             });

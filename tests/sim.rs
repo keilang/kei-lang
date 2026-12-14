@@ -100,6 +100,37 @@ fn a_server_and_its_clients_run_on_the_simulated_network() {
 }
 
 #[test]
+fn time_passes_while_every_task_only_polls() {
+    // the body polls a channel with a zero time limit while the producer
+    // sleeps; std/rand and std/crypto read the seed
+    let (code, out, err) = kei(&["test", "tests/sim/poll", "--simulate", "--seed", "1", "-n", "1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.starts_with("got 7 after 5 ms\nrand "), "{out}");
+    let (_, again, _) = kei(&["test", "tests/sim/poll", "--simulate", "--seed", "1", "-n", "1"]);
+    assert_eq!(out, again);
+    let (_, other, _) = kei(&["test", "tests/sim/poll", "--simulate", "--seed", "2", "-n", "1"]);
+    assert_ne!(out, other);
+    let (code, out, err) = kei(&["test", "tests/sim/poll", "--simulate", "-n", "200"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn light_task_cases_hold_for_every_seed() {
+    // the cases tests/lighttask checks on one real thread: a timed-out read
+    // is Pending whatever other tasks saw meanwhile, two readers both wake
+    for seed in 0..20u64 {
+        let s = seed.to_string();
+        let (code, out, err) = kei(&["test", "tests/lighttask", "--simulate", "--seed", &s, "-n", "1"]);
+        assert_eq!(code, 0, "{out}{err}");
+        let mut lines: Vec<&str> = out.lines().filter(|l| !l.starts_with("r1 ") && !l.starts_with("r2 ")).collect();
+        lines.sort();
+        assert_eq!(lines, ["dial ok", "dial ok", "dial ok", "eof closed", "got 100", "idle pending"], "seed {seed}: {out}");
+        // the sender ignores a short write, so a reader may see only one byte
+        assert!(out.contains("r1 ") && out.contains("r2 "), "{out}");
+    }
+}
+
+#[test]
 fn existing_concurrent_programs_run_unchanged() {
     // what a program prints does not depend on the interleaving here
     for p in ["tests/chan/ok.kei", "tests/chan/select.kei", "tests/scope/ok.kei"] {
@@ -127,6 +158,12 @@ fn deadlocks_and_endless_runs_fail() {
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("the program did not finish"), "{err}");
     assert!(err.contains("did not finish within 5000 scheduling steps"), "{err}");
+    // the run's report is found even after output without a newline
+    let f = dir.join("nonl.kei");
+    std::fs::write(&f, "import \"std/os\"\n\nfn main(io: Io) {\n    os.eprint(io, \"no newline\")\n}\n").unwrap();
+    let v = json(&["test", f.to_str().unwrap(), "--simulate", "-n", "1", "--json"]);
+    assert_eq!(v["run"]["stderr"], "no newline", "{v}");
+    assert_eq!(v["run"]["schedule"].as_str().map(|s| s.len()), Some(16), "{v}");
     std::fs::remove_dir_all(&dir).ok();
 }
 
