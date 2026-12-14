@@ -132,6 +132,47 @@ jobs:
 
   # The Rust front end (stage0, ADR 0001) must keep working: it builds the
   # Kei front end on first use, and KEI_STAGE0=1 selects it.
+  # roadmap D5: the release archive (kei with its Z3 and Zig) installs with
+  # install.sh on a bare system and proves and runs programs there
+  install:
+    name: install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install musl tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: python3 tools/package.py ${{ matrix.target }} v0.0.0-ci target/${{ matrix.target }}/release/kei dist
+      - name: Install the archive in a bare system and use it
+        run: |
+          archive="dist/kei-v0.0.0-ci-${{ matrix.target }}.tar.gz"
+          if [ "$RUNNER_OS" = Linux ]; then
+            docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 sh /src/tools/try-install.sh "/src/$archive" /src
+          else
+            mkdir -p "$RUNNER_TEMP/home"
+            env -i HOME="$RUNNER_TEMP/home" PATH=/usr/bin:/bin sh tools/try-install.sh "$archive" .
+          fi
+      - name: Homebrew formula
+        run: |
+          cp dist/*.sha256 "$RUNNER_TEMP/"
+          for t in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+            f="$RUNNER_TEMP/kei-v0.0.0-ci-$t.tar.gz.sha256"
+            [ -f "$f" ] || echo "0000  kei-v0.0.0-ci-$t.tar.gz" > "$f"
+          done
+          python3 tools/homebrew.py v0.0.0-ci "$RUNNER_TEMP" > kei.rb
+          ruby -c kei.rb
+
   stage0:
     runs-on: ubuntu-latest
     env:

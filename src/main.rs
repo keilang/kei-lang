@@ -924,6 +924,22 @@ fn is_exec(p: &Path) -> bool {
     }
 }
 
+/// A tool shipped with this `kei` in a release archive (roadmap D5, ADR
+/// 0051): `libexec/kei/z3` and `libexec/kei/zig/zig` beside the `bin`
+/// directory that holds the executable. Bundled tools come before those on
+/// the PATH, so a release always runs the versions it was tested with.
+pub(crate) fn bundled(tool: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let libexec = exe.parent()?.parent()?.join("libexec").join("kei");
+    let name = if cfg!(windows) { format!("{tool}.exe") } else { tool.to_string() };
+    let p = if tool == "zig" { libexec.join("zig").join(name) } else { libexec.join(name) };
+    if is_exec(&p) {
+        Some(p)
+    } else {
+        None
+    }
+}
+
 fn which(cmd: &str) -> bool {
     let Some(paths) = std::env::var_os("PATH") else { return false };
     for dir in std::env::split_paths(&paths) {
@@ -963,8 +979,8 @@ pub(crate) fn compile_c(c_path: &Path, out: &Path, target: Option<&str>, cpu: Op
         if let Some(t) = target {
             cmd.arg("-target").arg(t);
         }
-    } else if which("zig") {
-        cmd = Command::new("zig");
+    } else if let Some(zig) = bundled("zig").or_else(|| which("zig").then(|| PathBuf::from("zig"))) {
+        cmd = Command::new(zig);
         cmd.arg("cc");
         // Linux: fully static musl binaries. Elsewhere the native libc is used
         // (macOS has no static libc; Windows links statically by default).
@@ -1949,7 +1965,8 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "path": path,
         "files": c.files.iter().skip(1).collect::<Vec<_>>(),
         "source_hash_fnv1a64": format!("{:016x}", fnv1a(&src)),
-        "solver": verify::z3_path(),
+        // the bundled solver by name, not by where this machine installed it
+        "solver": if std::env::var_os("KEI_Z3").is_none() && bundled("z3").is_some() { "z3 (bundled)".to_string() } else { verify::z3_path() },
         "test_seed": o.seed,
         "test_iterations": o.n,
         "trusted_base": trusted_base,
