@@ -27,6 +27,7 @@ base listed by `kei cert`. Windows is not supported yet: every call fails.
 - [`peer`](#peer)
 - [`dial`](#dial)
 - [`ready`](#ready)
+- [`accept_ready`](#accept_ready)
 - [`watch`](#watch)
 - [`watch_listener`](#watch_listener)
 - [`unwatch_listener`](#unwatch_listener)
@@ -188,6 +189,21 @@ pub fn ready(net: Net, c: Conn, writable: Bool, timeout_ms: Int) -> Int
 Waits until c can be read (or written, with `writable`), at most
 `timeout_ms` milliseconds, without using the poller of `wait`: 1 when
 ready, 0 on timeout, -1 on error. For clients; a server should use `wait`.
+
+### `accept_ready`
+
+```kei
+pub fn accept_ready(net: Net, l: Listener, timeout_ms: Int) -> Int
+    requires 0 <= timeout_ms
+    ensures -1 <= result && result <= 1
+{
+    return sys_poll_one(net, l.h, false, timeout_ms)
+}
+```
+
+Waits until a connection is waiting on l, at most `timeout_ms`
+milliseconds: 1 when one is, 0 on timeout, -1 on error. With `accept`,
+this is how a task serves connections without the poller (roadmap C3).
 
 ### `watch`
 
