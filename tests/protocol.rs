@@ -54,6 +54,9 @@ fn two_phase_commit_holds_in_every_reachable_state() {
     // one more action reaches every state: the exploration is complete
     let (_, v) = check("examples/twophase.kei", &["--depth", "11"]);
     assert_eq!(v["protocols"][0]["complete"], true, "{v}");
+    // the invariants are inductive, so they hold whatever the depth (ADR 0054)
+    assert_eq!(p["assurance"], "proved", "{p}");
+    assert!(p["inductive"].as_object().unwrap().values().all(|x| x == true), "{p}");
     // the actions are ordinary functions: proved under their guards and the invariants
     let (code, _, err) = kei(&["verify", "examples/twophase.kei", "--strict"]);
     assert_eq!(code, 0, "{err}");
@@ -117,7 +120,7 @@ fn malformed_protocols_are_rejected() {
 fn test_and_cert_explore_protocols_too() {
     let (code, _, err) = kei(&["test", "examples/twophase.kei"]);
     assert_eq!(code, 0, "{err}");
-    assert!(err.contains("ok      protocol `TwoPhase`: invariants hold in 288 states within 10 actions"), "{err}");
+    assert!(err.contains("ok      protocol `TwoPhase`: invariants proved for every reachable state (by induction); explored 288 states within 10 actions"), "{err}");
     assert!(!err.contains("TwoPhase@init"), "the initial state is the explorer's to check: {err}");
     assert!(err.contains("ok      actor `Cluster` implements `TwoPhase`: 10000 random sequences"), "{err}");
     let (code, _, err) = kei(&["test", "tests/protocol/bug_commit.kei"]);
@@ -131,6 +134,7 @@ fn test_and_cert_explore_protocols_too() {
     assert_eq!(p["states"], 288);
     assert_eq!(p["depth"], 10);
     assert_eq!(p["mutants_caught"], 6);
+    assert_eq!(p["assurance"], "proved");
     let a = &c["actors"][0];
     assert_eq!(a["implements"], "TwoPhase");
     assert_eq!(a["status"], "tested");
@@ -219,5 +223,45 @@ fn a_cached_proof_is_redone_when_the_protocol_action_changes() {
     let (code, _, err) = kei(&["verify", path]);
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("the view's `n` is what `Counter.add` makes it"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn invariants_not_proved_by_induction_are_reported() {
+    // ADR 0054: `exclusive` holds in all 8 reachable states, but `acquire`
+    // breaks it from an unreachable one, so the proof by induction fails
+    let (code, v) = check("tests/protocol/not_inductive.kei", &[]);
+    assert_eq!(code, 0, "{v}");
+    let p = &v["protocols"][0];
+    assert_eq!(p["assurance"], "complete", "{p}");
+    assert_eq!(p["inductive"]["acquire"], false, "{p}");
+    assert_eq!(p["inductive"]["release"], true, "{p}");
+    assert!(codes(&v).contains(&"K0240".to_string()), "{v}");
+    let k = v["diagnostics"].as_array().unwrap().iter().find(|d| d["code"] == "K0240").unwrap();
+    assert!(k["hint"].as_str().unwrap().contains("`acquire`"), "{k}");
+    // fewer actions than the default do not reach every state: bounded
+    let (_, v) = check("tests/protocol/not_inductive.kei", &["--depth", "2"]);
+    assert_eq!(v["protocols"][0]["assurance"], "bounded", "{v}");
+    // exploring less than the defaults is an escape: refused under --strict,
+    // recorded in the certificate
+    let (code, _, err) = kei(&["check-protocol", "tests/protocol/not_inductive.kei", "--depth", "3", "--strict"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("K0601") && err.contains("--depth"), "{err}");
+    let (_, out, _) = kei(&["cert", "tests/protocol/not_inductive.kei", "--depth", "3"]);
+    let c: Value = serde_json::from_str(&out).unwrap();
+    assert!(c["escapes"].as_array().unwrap().iter().any(|e| e["kind"] == "protocol_bounds_lowered"), "{c}");
+    // and a protocol whose invariants were proved and no longer are is a
+    // lowered assurance for `kei cert --diff`
+    let dir = std::env::temp_dir().join(format!("kei-induction-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (_, old, _) = kei(&["cert", "examples/twophase.kei"]);
+    let mut lowered: Value = serde_json::from_str(&old).unwrap();
+    lowered["protocols"][0]["assurance"] = "bounded".into();
+    std::fs::write(dir.join("old.json"), &old).unwrap();
+    std::fs::write(dir.join("new.json"), lowered.to_string()).unwrap();
+    let (code, out, err) =
+        kei(&["cert", "--diff", dir.join("old.json").to_str().unwrap(), dir.join("new.json").to_str().unwrap(), "--json"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("protocol_assurance_lowered"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }

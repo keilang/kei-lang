@@ -42,7 +42,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0036](0036-opaque-reveal-and-lemmas.md) | 定義を隠す opaque spec fn と、ゴーストの補題 lemma fn を加える | 採用 |
 | [0037](0037-kei-spec-for-models.md) | モデル向けの言語仕様を英語で書き、コンパイラに埋め込んで kei spec で出す | 採用 |
 | [0038](0038-acceptance-examples.md) | 受け入れ例 example を、契約から結果が導けることの証明として加える | 採用 |
-| [0039](0039-protocols-and-bounded-model-checking.md) | protocol を通常の宣言に展開し、有界の明示状態探索で検査する | 採用 |
+| [0039](0039-protocols-and-bounded-model-checking.md) | protocol を通常の宣言に展開し、有界の明示状態探索で検査する | 採用（不変条件の帰納的証明を 0054 で追加） |
 | [0040](0040-actor-refinement-and-stateful-testing.md) | actor の action がプロトコルの action の精緻化であることを証明し、ランダムな action 列でも確かめる | 採用 |
 | [0041](0041-vericoding-benchmark.md) | AI 向けベンチは契約だけを渡し、証明書で採点する | 採用 |
 | [0042](0042-frozen-contracts.md) | 契約を kei.spec に凍結し、食い違いですべてのコマンドを止める | 採用 |
@@ -56,6 +56,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0051](0051-release-archives.md) | 配布物に Z3 と Zig を同梱し、`install.sh` で 1 行でインストールする | 採用 |
 | [0052](0052-built-in-constraints-eq-ord.md) | 制約は組み込みの `Eq` と `Ord` だけとし、型の構造から決める | 採用 |
 | [0053](0053-review-reads-what-contracts-leave-open.md) | `kei review` は、契約が決めていない挙動の変更を人に読ませる | 採用 |
+| [0054](0054-inductive-protocol-invariants.md) | プロトコルの不変条件を帰納法で証明し、できなければ探索した範囲までの保証として示す | 採用 |
 | [0056](0056-http-router.md) | std/http のルーターはタグを返し、ミドルウェアは関数呼び出しで書く | 採用 |
 
 ## 書き方

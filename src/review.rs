@@ -553,6 +553,31 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
     for e in list(Some(new), "escapes", &esc).difference(&oesc) {
         r.read.push(item("escape_added", "New escape hatch", e, "", vec![], "lowers the guarantee: check that it is needed".into()));
     }
+    // a protocol whose invariants were proved (or fully explored) and no
+    // longer are (ADR 0054)
+    let passur = |c: Option<&Value>| -> BTreeMap<String, String> {
+        c.and_then(|c| c["protocols"].as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|p| (p["name"].as_str().unwrap_or("").to_string(), p["assurance"].as_str().unwrap_or("").to_string()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let npa = passur(Some(new));
+    for (n, a) in passur(old) {
+        let b = npa.get(&n).cloned().unwrap_or_default();
+        if !a.is_empty() && crate::protocols::assurance_rank(&b) < crate::protocols::assurance_rank(&a) {
+            r.read.push(item(
+                "protocol_assurance_lowered",
+                &format!("Protocol assurance lowered: {a} -> {b}"),
+                &n,
+                "",
+                vec![],
+                "its invariants (which its actions and actors assume) are now known to hold in fewer states".into(),
+            ));
+        }
+    }
     let oext = list(old, "trusted_externs", &ext);
     for e in list(Some(new), "trusted_externs", &ext).difference(&oext) {
         r.read.push(item("extern_added", "New trusted extern", e, "", vec![], "its contract is trusted, not proved".into()));

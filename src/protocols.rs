@@ -55,9 +55,30 @@ pub struct Outcome {
     /// per action with guards: (action, whether some invariant or contract
     /// failed once the action ignored its guards)
     pub mutants: Vec<(String, bool)>,
+    /// The induction proof of the invariants (ADR 0054): per step (`init`
+    /// and each action), whether the prover showed that it establishes or
+    /// keeps every invariant. All true means the invariants hold in every
+    /// reachable state, whatever the depth explored.
+    pub inductive: Vec<(String, bool)>,
 }
 
 impl Outcome {
+    /// Every invariant is proved for every reachable state.
+    pub fn proved(&self) -> bool {
+        !self.inductive.is_empty() && self.inductive.iter().all(|(_, p)| *p)
+    }
+    /// How much the protocol's invariants are known to hold: `proved`
+    /// (induction), `complete` (every reachable state explored), or
+    /// `bounded` (only traces up to the depth explored).
+    pub fn assurance(&self) -> &'static str {
+        if self.proved() {
+            "proved"
+        } else if self.run["complete"] == true {
+            "complete"
+        } else {
+            "bounded"
+        }
+    }
     pub fn violated(&self) -> bool {
         self.run["status"] != "ok"
     }
@@ -116,7 +137,8 @@ pub fn run(prog: &Program, b: &Bounds, mutants: bool) -> Result<Report, String> 
                 }
             }
         }
-        res.push(Outcome { name: pr.name.clone(), span: pr.span, run: r, mutants: ms });
+        let inductive = if r["status"] == "ok" { induction(prog, pr) } else { vec![] };
+        res.push(Outcome { name: pr.name.clone(), span: pr.span, run: r, mutants: ms, inductive });
     }
     let mut actors = vec![];
     for (ai, a) in prog.actors.iter().enumerate() {
@@ -125,6 +147,56 @@ pub fn run(prog: &Program, b: &Bounds, mutants: bool) -> Result<Report, String> 
         actors.push(ActorOutcome { name: a.name.clone(), protocol: a.protocol.clone(), span: a.span, actions, run: r });
     }
     Ok(Report { protocols: res, actors })
+}
+
+/// Time for each induction step: one ordinary proof of an action.
+const INDUCTION_TIMEOUT: u64 = 10_000;
+
+/// Assurance ranks of a protocol, strongest first (for `kei cert --diff`).
+pub fn assurance_rank(a: &str) -> u8 {
+    match a {
+        "proved" => 3,
+        "complete" => 2,
+        "bounded" => 1,
+        _ => 0,
+    }
+}
+
+/// Try to prove the invariants of `pr` by induction (ADR 0054): `P@init`
+/// establishes each of them, and each action `P@a`, which already assumes
+/// them and its guards on entry, keeps each of them. The proof copies the
+/// generated functions with the invariants added to their `ensures`; the
+/// functions themselves stay as they are.
+fn induction(prog: &Program, pr: &Protocol) -> Vec<(String, bool)> {
+    let Some(st) = prog.find_struct(&pr.state) else { return vec![] };
+    let span = pr.span;
+    let ex = |kind: ExprKind| Expr { kind, span };
+    let fields: Vec<String> = st.fields.iter().map(|(f, _)| f.clone()).collect();
+    let inv_calls = |args: &dyn Fn(&str) -> Expr| -> Vec<Expr> {
+        pr.invariants.iter().map(|i| ex(ExprKind::Call(i.func.clone(), fields.iter().map(|f| args(f)).collect()))).collect()
+    };
+    let mut jobs: Vec<(FnDecl, crate::verify::Probe)> = vec![];
+    let mut labels = vec![];
+    if let Some(init) = prog.find_fn(&pr.init) {
+        let mut f = init.clone();
+        f.ensures.extend(inv_calls(&|x| ex(ExprKind::Field(Box::new(ex(ExprKind::Var("result".into()))), x.to_string()))));
+        jobs.push((f, crate::verify::Probe::None));
+        labels.push("init".to_string());
+    }
+    for a in &pr.actions {
+        let Some(af) = prog.find_fn(&a.func) else { continue };
+        let mut f = af.clone();
+        // the state variables are the action's first (inout) parameters
+        let names: Vec<String> = f.params.iter().take(fields.len()).map(|p| p.name.clone()).collect();
+        f.ensures.extend(inv_calls(&|x| {
+            let i = fields.iter().position(|g| g == x).unwrap_or(0);
+            ex(ExprKind::Var(names.get(i).cloned().unwrap_or_default()))
+        }));
+        jobs.push((f, crate::verify::Probe::None));
+        labels.push(a.label.clone());
+    }
+    let rs = crate::verify::run_probes(prog, &jobs, INDUCTION_TIMEOUT);
+    labels.into_iter().zip(rs).map(|(l, r)| (l, !r.solver_error && r.status == crate::verify::Status::Proved)).collect()
 }
 
 /// One step of a trace: `name(args)` and the state, or only what changed.
@@ -183,6 +255,26 @@ fn plain(v: &Value) -> String {
 pub fn diags(rep: &Report, b: &Bounds) -> Vec<Diag> {
     let depth = b.depth;
     let mut out = vec![];
+    // invariants that hold where explored but are not proved by induction
+    // (ADR 0054): known only up to the depth, unless every state was reached
+    for r in rep.protocols.iter().filter(|r| !r.violated() && r.untaken().is_empty() && !r.proved()) {
+        let open: Vec<String> = r.inductive.iter().filter(|(_, p)| !*p).map(|(l, _)| format!("`{l}`")).collect();
+        let reach = if r.run["complete"] == true {
+            "every reachable state was explored, so they hold".to_string()
+        } else {
+            format!("they are known to hold only for traces of up to {depth} actions")
+        };
+        let mut d = Diag::error("K0240", r.span, format!("protocol `{}`: the invariants are not proved by induction; {reach}", r.name));
+        d.severity = "warning";
+        out.push(
+            d.with_hint(
+                format!(
+                    "not proved to keep them: {}. Strengthen the invariants until every step keeps them; the actions, and actors that implement the protocol, are proved assuming them",
+                    open.join(", ")
+                ),
+            ),
+        );
+    }
     for r in &rep.actors {
         let v = &r.run;
         if v["status"] == "ok" {
@@ -323,6 +415,8 @@ pub fn summary(rep: &Report, depth: u64) -> Value {
                     "actions": v["actions"],
                     "mutants": r.mutants.len(),
                     "mutants_caught": r.mutants.iter().filter(|(_, c)| *c).count(),
+                    "assurance": r.assurance(),
+                    "inductive": r.inductive.iter().map(|(l, p)| (l.clone(), json!(p))).collect::<serde_json::Map<String, Value>>(),
                 })
             })
             .collect(),
@@ -361,6 +455,13 @@ fn line(r: &Outcome, depth: u64) -> String {
         format!("{} states within {depth} actions", v["states"])
     };
     let caught = r.mutants.iter().filter(|(_, c)| *c).count();
+    if r.proved() {
+        return format!(
+            "  ok      protocol `{}`: invariants proved for every reachable state (by induction); explored {reach}; guard mutants caught {caught}/{}",
+            r.name,
+            r.mutants.len()
+        );
+    }
     format!("  ok      protocol `{}`: invariants hold in {reach}; guard mutants caught {caught}/{}", r.name, r.mutants.len())
 }
 
