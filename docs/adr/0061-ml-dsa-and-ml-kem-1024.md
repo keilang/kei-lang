@@ -1,4 +1,4 @@
-# 0060. ML-DSA は mldsa-native の C を同梱し、ML-KEM-1024 を加える
+# 0061. ML-DSA は mldsa-native の C を同梱し、ML-KEM-1024 を加える
 
 ## 状態
 
