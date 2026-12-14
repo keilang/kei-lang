@@ -19,8 +19,16 @@ fn ordered_types_are_compared_and_sorted() {
     assert_eq!(out, EXPECTED, "{err}");
     let (code, out, err) = kei(&["verify", "tests/ord/ok.kei", "--json"]);
     assert_eq!(code, 0, "{err}");
-    for inst in ["sort<Int>", "sort<Str>", "sort<F64>", "sort<Bool>", "sort<Level>", "sort<Score>", "sort_by_key<Person,Int>", "sort_by_key<Person,Str>"]
-    {
+    for inst in [
+        "sort<Int>",
+        "sort<Str>",
+        "sort<F64>",
+        "sort<Bool>",
+        "sort<Level>",
+        "sort<Score>",
+        "sort_by_key<Person,Int>",
+        "sort_by_key<Person,Str>",
+    ] {
         assert!(out.contains(&format!("\"std/arrays.{inst}")), "{inst}: {out}");
     }
     // the generated comparisons are tested against their contracts too
