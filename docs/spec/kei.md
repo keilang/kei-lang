@@ -651,6 +651,10 @@ fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
 }
 ```
 
+### Simulation
+
+`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: every task is a fiber on one thread, and at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it stands still while a task can run and jumps to the next deadline when none can, or when every task that can run only polls and finds nothing (`select` with a zero limit, `recv` with no data, `accept` with no connection). `std/time`'s monotonic clock starts at 0 and its wall clock at 2025-01-01T00:00:00Z. A loop that only reads the clock until it moves never ends. `std/net` is an in-memory network (listeners are found by port; reads and writes move a random part of the data, so handle short writes), and `std/rand` and `std/crypto.random` are seeded. A run fails when it does not exit with status 0: a runtime check failed (101), the tasks deadlocked (105), it ran past 1,000,000 scheduling steps (106, `KEI_SIM_STEPS`), or `os.exit` with another status. The smallest failing seed is `K0402` with `reproduce: kei test PATH --simulate --seed S -n 1`; the same seed always gives the same interleaving with the same C compiler. Files, environment variables and `os.run` are not simulated. Write the check as code in `main` (compare the outcome and `os.exit(io, 1)` on a wrong one).
+
 ## Protocols
 
 A `protocol` describes a state machine: its state is the variables declared with `var` (each with a type and an initial value), its transitions are `action`s, and its `invariant`s must hold in every reachable state. `kei check-protocol PATH` (also run by `kei test` and `kei cert`) explores the states breadth first from the initial one, by default up to traces of 10 actions (`--depth N`). It reports:
@@ -792,6 +796,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei fix [path] [--dry-run]` | apply fixes one at a time, keeping only those that reduce errors |
 | `kei verify [path]` | prove; `--spec-check` checks the contracts, `--stability N` proves N times with different solver seeds, `--save-regressions` keeps reproduced counterexamples (run first by `kei test`), `--no-replay` skips running counterexamples, `--no-suggest` skips the loop invariant search |
 | `kei test [path] [-n N] [--seed S]` | property-based tests: boundary values, solver-found inputs and random inputs, shrunk on failure; also explores each protocol and tests each actor |
+| `kei test [path] --simulate [-n N] [--seed S]` | runs `main` once per seed (default 1000 seeds) on a deterministic single-threaded scheduler: seeded task order, virtual clock, in-memory network; a failing seed is `K0402` with the command that replays it |
 | `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N]` | explore each `protocol`: violated invariants and failing actions with the shortest trace, actions never taken, guards no invariant needs; run random action sequences on each `actor` beside its protocol |
 | `kei build [path] [-o OUT] [--target T] [--cpu C]` | static binary; refused unless every function is proved (`--allow-tested` and `--no-verify` are escape hatches) |
 | `kei run [path]` | build and run |
@@ -868,6 +873,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0308` | an `ensures` no result can meet: the function never returns, so the code after a call is proved vacuously (spec check, warning) |
 | `K0307` | the Lean proofs of `kei export-lean` could not be checked, or a theorem was not accepted |
 | `K0401` | property-based test failed |
+| `K0402` | simulation failed (`kei test --simulate`): a seed whose run did not exit with status 0 |
 | `K0501` | C compiler failed |
 | `K0601` | escape hatch refused by `--strict` |
 | `K0602` | unproved `property` under `--strict` |

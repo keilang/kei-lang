@@ -1,0 +1,59 @@
+// Roadmap C4: tests/sim/race with the race fixed. The account task checks
+// the balance and takes the money in one step, so no interleaving of the
+// two clients can overdraw it: `kei test --simulate` passes for every seed.
+import "std/os"
+import "std/strconv"
+
+// Serves withdrawals until both clients are done; the final balance.
+fn account(asks: Recv<Int>, to0: Send<Int>, to1: Send<Int>) -> Int {
+    var balance = 100
+    var go = true
+    while go
+        decreases *
+    {
+        match asks.recv() {
+            Some(who) => {
+                var took = 0
+                if balance >= 70 {
+                    balance = balance - 70
+                    took = 70
+                }
+                if who == 0 {
+                    let sent = to0.send(took)
+                } else {
+                    let sent = to1.send(took)
+                }
+            }
+            None => { go = false }
+        }
+    }
+    return balance
+}
+
+// Asks for 70: what the account gave.
+fn client(who: Int, asks: Send<Int>, reply: Recv<Int>) -> Int {
+    let asked = asks.send(who)
+    match reply.recv() {
+        Some(took) => { return took }
+        None => { return 0 }
+    }
+}
+
+fn main(io: Io) {
+    var out = 0
+    scope s {
+        let asks: Chan<Int> = s.channel(4)
+        let r0: Chan<Int> = s.channel(1)
+        let r1: Chan<Int> = s.channel(1)
+        let acct = s.spawn(account, asks, r0, r1)
+        let c0 = s.spawn(client, 0, asks, r0)
+        let c1 = s.spawn(client, 1, asks, r1)
+        out = c0.await + c1.await
+        let left = acct.await
+    }
+    if out > 100 {
+        os.eprint(io, "overdrawn: withdrew " + strconv.format_int(out) + " from an account of 100\n")
+        os.exit(io, 1)
+    }
+    os.print(io, "withdrew " + strconv.format_int(out) + "\n")
+}

@@ -1,0 +1,83 @@
+// Roadmap C4: a whole HTTP exchange inside one simulated process. A server
+// task (one task per connection, std/http) and three client tasks
+// (http.get) talk over the simulator's in-memory network, which splits
+// reads and writes at random points; the virtual clock drives the
+// timeouts. Every seed must see three correct answers.
+import "std/http"
+import "std/os"
+import "std/strconv"
+
+fn session(io: Io, c: http.Conn) {
+    var conn = c
+    var open = true
+    while open
+        decreases *
+    {
+        let next = http.receive(io, &conn)
+        match next {
+            Some(req) => {
+                http.send(io, &conn, http.text(200, "hello " + http.query_or(req.query, "name", "world") + "\n"))
+            },
+            None => { open = false },
+        }
+    }
+}
+
+// Accepts n connections, each served by a task of its own.
+fn server(io: Io, l: http.Server, n: Int) {
+    var srv = l
+    var left = n
+    scope s {
+        while left > 0 && http.running(srv)
+            decreases *
+        {
+            let next = http.accept(io, &srv)
+            match next {
+                Some(c) => {
+                    s.spawn(session, io, c)
+                    left = left - 1
+                },
+                None => {},
+            }
+        }
+    }
+}
+
+// 1 if the server greets `name` correctly.
+fn client(io: Io, name: Str) -> Int {
+    match http.get(io, "http://127.0.0.1:8080/hello?name=" + name) {
+        Ok(r) => {
+            if r.status == 200 && r.body == "hello " + name + "\n" {
+                return 1
+            }
+            os.eprint(io, "bad answer for " + name + ": " + strconv.format_int(r.status) + " " + r.body + "\n")
+            return 0
+        }
+        Err(e) => {
+            os.eprint(io, "request for " + name + " failed: " + e + "\n")
+            return 0
+        }
+    }
+}
+
+fn main(io: Io) {
+    var cfg = http.defaults("127.0.0.1", 8080)
+    cfg.idle_timeout_ms = 3000
+    let srv = http.listen(io, cfg)
+    if http.error(srv) != "" {
+        os.eprint(io, http.error(srv) + "\n")
+        os.exit(io, 1)
+    }
+    var ok = 0
+    scope s {
+        s.spawn(server, io, srv, 3)
+        let a = s.spawn(client, io, "ann")
+        let b = s.spawn(client, io, "bob")
+        let c = s.spawn(client, io, "cy")
+        ok = a.await + b.await + c.await
+    }
+    if ok != 3 {
+        os.exit(io, 1)
+    }
+    os.print(io, "3 answers\n")
+}
