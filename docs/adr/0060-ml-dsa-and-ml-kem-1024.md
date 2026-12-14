@@ -22,7 +22,7 @@ SLH-DSA は、同じ PQ Code Package の slhdsa-c を調べた。上流が「開
 2. **使うプログラムだけに入れる**: `crypto_mldsa*` の extern を呼ぶプログラムにだけ、この C を組み込む。`kei cert` の `trusted_base` には、HACL\* や libcrux とは別の項目として記載する。
 3. **API は純粋な ML-DSA だけ**: `std/crypto` に、パラメータセットを表す `MlDsa`（`MlDsa44`・`MlDsa65`・`MlDsa87`）と、`mldsa_keygen(p, seed)`（32 バイトの種から決定的に生成）、`mldsa_generate(p, rng)`、`mldsa_sign(p, secret, msg, ctx, rnd)`、`mldsa_sign_random(p, rng, secret, msg, ctx)`、`mldsa_verify(p, public, msg, ctx, sig)`、各長さを返す関数を加える。メッセージはそのまま署名し、鍵の用途を分けるための文脈文字列 `ctx`（255 バイト以下）を必ず取る。FIPS 204 の事前ハッシュ形式（HashML-DSA）、内部インターフェース、外部 μ の形式は提供しない。用途の多くは純粋な形式で足り、選択肢が増えると組み合わせの誤りが起きやすくなるためである。
 4. **乱数は呼び出し側が渡す**: 上流の乱数 API は使わず（`MLD_CONFIG_NO_RANDOMIZED_API`）、署名の 32 バイトの `rnd` を Kei から渡す。OS の乱数で署名するのが FIPS 204 の推奨する hedged 署名であり、`mldsa_sign_random` がそれを行う。`rnd` を固定すれば決定的な署名になり、既知解テストもこの形で行う。
-5. **失敗は値で返す**: 署名は、棄却サンプリングが試行回数の上限に達した場合（実際には起きない）に `None` を返す。検証は、長さの合わない鍵・署名・文脈を、例外ではなく単に不正な署名として扱う。
+5. **失敗は値で返す**: 署名は、棄却サンプリングが試行回数の上限に達した場合（実際にはまず起きない）に `None` を返す。検証は、長さの合わない鍵・署名・文脈を、エラーにはせず、不正な署名として扱う。
 6. **ML-KEM-1024 は libcrux から加える**: ADR 0026 と同じ commit の抽出コードから `libcrux_mlkem1024_portable.c` を加え、`mlkem1024_keygen`・`mlkem1024_generate`・`mlkem1024_encaps`・`mlkem1024_decaps` を ML-KEM-768 と同じ形で提供する。鍵の組は同じ `MlKemKeys` を使い、長さは `mlkem1024_keys_ok` で表す。
 7. **SLH-DSA は保留する**: 安定した検証済みの可搬な C 実装が出るまで入れない（AES-GCM と同じ扱い）。
 
