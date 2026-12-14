@@ -305,7 +305,7 @@ fn main(io: Io) {
 - **事故の起きにくい API**: 静的ファイルは正規化済みのパスを表す篩型 `SafePath` を通じてしか配信できず、`/../` や `%2e%2e` によるディレクトリトラバーサルは書けません。`query_get` は `Found`・`Missing`・`Malformed` を、`route_match`（`/users/:id` など）は `Option` を返すため、`match` の網羅性により、欠落や不正な入力、不一致の見落としを防げます。
 - **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。`Result` を返し、失敗時は `Err(理由)` になります。`https://` にも対応し、既定ではサーバーの証明書を OS のルートストアで検証します（呼び出し元のプロセスをブロックします）。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
-- **1 接続 1 タスク**: `http.serve` の代わりに `http.listen` を使うと、`http.accept` で受け付けた接続ごとに `s.spawn(session, io, conn)` でタスクを始め、タスクの中で `http.receive` と `http.send` をブロッキング風に呼べます。上限・タイムアウト・HTTPS は同じ証明済みの状態遷移で処理し、`receive` は接続が終わると `None` を返して接続を閉じます（[ADR 0046](docs/adr/0046-http-task-per-connection.md)、例は `tests/httptask`）。今は接続ごとに OS スレッドを使うので、性能はイベントループに及びません。イベントループとスケジューラの統合は進行中です。
+- **1 接続 1 タスク**: `http.serve` の代わりに `http.listen` を使うと、`http.accept` で受け付けた接続ごとに `s.spawn(session, io, conn)` でタスクを始め、タスクの中で `http.receive` と `http.send` をブロッキング風に呼べます。上限・タイムアウト・HTTPS は同じ証明済みの状態遷移で処理し、`receive` は接続が終わると `None` を返して接続を閉じます（[ADR 0046](docs/adr/0046-http-task-per-connection.md)、例は `tests/httptask`）。現状は接続ごとに OS スレッドを使うため、性能はイベントループに及びません。イベントループとスケジューラの統合は進行中です。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
 
 例は 2 つあります。
