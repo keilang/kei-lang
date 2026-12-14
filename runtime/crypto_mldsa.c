@@ -55,6 +55,22 @@ static kei_arr *kei_x_crypto_mldsa_sign(int64_t level, kei_arr *sk, kei_arr *msg
     memcpy(o->data, sig, (size_t)n);
     return o;
 }
+/* The public key that belongs to the secret key `sk`, or "" when `sk` is
+   not a well-formed secret key of this level (wrong length, coefficients
+   out of range, or a public-key hash tr that does not match). */
+static kei_arr *kei_x_crypto_mldsa_public_of(int64_t level, kei_arr *sk) {
+    int l = kei_mldsa_level(level);
+    if (sk->len != kei_mldsa_sk_len[l]) return kei_str_lit("", 0);
+    uint8_t pk[2592];
+    int r = l == 0 ? kei_mldsa44_pk_from_sk(pk, sk->data)
+          : l == 1 ? kei_mldsa65_pk_from_sk(pk, sk->data)
+                   : kei_mldsa87_pk_from_sk(pk, sk->data);
+    if (r != 0) return kei_str_lit("", 0);
+    int64_t n = kei_mldsa_pk_len[l];
+    kei_arr *o = kei_crypto_out(n);
+    memcpy(o->data, pk, (size_t)n);
+    return o;
+}
 /* Whether `sig` is a valid signature of `msg` under context `ctx` and the
    public key `pk`. Anything of the wrong length is simply invalid. */
 static bool kei_x_crypto_mldsa_verify(int64_t level, kei_arr *pk, kei_arr *msg, kei_arr *ctx, kei_arr *sig) {

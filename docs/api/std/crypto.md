@@ -56,16 +56,19 @@ are part of the trusted base listed by `kei cert`.
 - [`mlkem768_keygen`](#mlkem768_keygen)
 - [`mlkem768_generate`](#mlkem768_generate)
 - [`mlkem768_encaps`](#mlkem768_encaps)
+- [`mlkem768_encaps_random`](#mlkem768_encaps_random)
 - [`mlkem768_decaps`](#mlkem768_decaps)
 - [`mlkem1024_keygen`](#mlkem1024_keygen)
 - [`mlkem1024_generate`](#mlkem1024_generate)
 - [`mlkem1024_encaps`](#mlkem1024_encaps)
+- [`mlkem1024_encaps_random`](#mlkem1024_encaps_random)
 - [`mlkem1024_decaps`](#mlkem1024_decaps)
 - [`mldsa_public_size`](#mldsa_public_size)
 - [`mldsa_secret_size`](#mldsa_secret_size)
 - [`mldsa_signature_size`](#mldsa_signature_size)
 - [`mldsa_keygen`](#mldsa_keygen)
 - [`mldsa_generate`](#mldsa_generate)
+- [`mldsa_public_from_secret`](#mldsa_public_from_secret)
 - [`mldsa_sign`](#mldsa_sign)
 - [`mldsa_sign_random`](#mldsa_sign_random)
 - [`mldsa_verify`](#mldsa_verify)
@@ -434,8 +437,24 @@ pub fn mlkem768_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
 ```
 
 Encapsulates a fresh shared secret to `ek`, using 32 bytes of randomness.
+`rand` must be fresh, secret random bytes: whoever knows or can guess it
+can compute the shared secret from `ek` alone, so never pass a constant,
+a counter or a value derived from public data. `mlkem768_encaps_random`
+takes them from the operating system; this form is for known-answer
+tests and for callers that already hold fresh randomness.
 `None` when `ek` is not a valid encapsulation key (FIPS 203 input check:
 the wrong length, or a coefficient that is not reduced).
+
+### `mlkem768_encaps_random`
+
+```kei
+pub fn mlkem768_encaps_random(rng: Rand, ek: Str) -> Option<Encapsulated>
+    ensures match result { Some(e) => len(e.ct) == 1088 && len(e.secret) == 32, _ => true }
+```
+
+Encapsulates a fresh shared secret to `ek` with 32 bytes from the
+operating system's random number generator; `None` if it fails or `ek`
+is not a valid encapsulation key.
 
 ### `mlkem768_decaps`
 
@@ -481,7 +500,19 @@ pub fn mlkem1024_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
 ```
 
 Encapsulates a fresh shared secret to the ML-KEM-1024 key `ek`; `None`
-when `ek` is not a valid encapsulation key.
+when `ek` is not a valid encapsulation key. `rand` must be fresh, secret
+random bytes, as for `mlkem768_encaps`; `mlkem1024_encaps_random` takes
+them from the operating system.
+
+### `mlkem1024_encaps_random`
+
+```kei
+pub fn mlkem1024_encaps_random(rng: Rand, ek: Str) -> Option<Encapsulated>
+    ensures match result { Some(e) => len(e.ct) == 1568 && len(e.secret) == 32, _ => true }
+```
+
+Encapsulates to the ML-KEM-1024 key `ek` with 32 bytes from the operating
+system's random number generator; `None` if it fails or `ek` is invalid.
 
 ### `mlkem1024_decaps`
 
@@ -552,7 +583,22 @@ pub fn mldsa_generate(p: MlDsa, rng: Rand) -> Option<MlDsaKeys>
 ```
 
 A fresh key pair of `p` from the operating system's random number
-generator, or `None` if it fails.
+generator, or `None` if it fails. To keep a key in its compact form (the
+32-byte seed that FIPS 204 recommends storing), take the seed with
+`random` and call `mldsa_keygen` instead.
+
+### `mldsa_public_from_secret`
+
+```kei
+pub fn mldsa_public_from_secret(p: MlDsa, secret: Str) -> Option<Str>
+    ensures match result { Some(k) => len(k) == mldsa_public_size(p), _ => true }
+```
+
+The public key of the secret key `secret` of `p`, or `None` when
+`secret` is not a well-formed secret key (the wrong length, a coefficient
+out of range, or a stored public-key hash that does not match). Signing
+does not check the secret key, and a malformed one gives signatures that
+never verify; check a secret key read from storage with this first.
 
 ### `mldsa_sign`
 

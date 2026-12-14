@@ -54,3 +54,15 @@ property mldsa_deterministic(a: Str, msg: Str) {
     let s3 = crypto.mldsa_sign(p, k.secret, msg, "", crypto.sha256(a))
     assert s3 != s1
 }
+
+// A secret key gives back its public key; a damaged one is refused.
+property mldsa_public_from_secret(n: Int, a: Str) {
+    let m = if n < 0 { 0 - n % 3 } else { n % 3 }
+    let p = param(m)
+    let k = crypto.mldsa_keygen(p, crypto.sha256(a))
+    assert crypto.mldsa_public_from_secret(p, k.secret) == Some(k.public)
+    // the public-key hash tr (bytes 64..127) no longer matches
+    assert crypto.mldsa_public_from_secret(p, flip(k.secret, 64 + len(a) % 64)) is None
+    assert crypto.mldsa_public_from_secret(p, k.secret + "x") is None
+    assert crypto.mldsa_public_from_secret(param(m + 1), k.secret) is None
+}

@@ -84,6 +84,9 @@ extern fn crypto_mldsa_sign(level: Int, sk: Str, msg: Str, ctx: Str, rnd: Str) -
     ensures len(result) == 0 || len(result) == mldsa_sizes(level, 2)
 extern fn crypto_mldsa_verify(level: Int, pk: Str, msg: Str, ctx: Str, sig: Str) -> Bool
     requires 0 <= level && level <= 2
+extern fn crypto_mldsa_public_of(level: Int, sk: Str) -> Str
+    requires 0 <= level && level <= 2
+    ensures len(result) == 0 || len(result) == mldsa_sizes(level, 0)
 
 // ---- hashes
 
@@ -443,6 +446,11 @@ pub struct Encapsulated {
 }
 
 // Encapsulates a fresh shared secret to `ek`, using 32 bytes of randomness.
+// `rand` must be fresh, secret random bytes: whoever knows or can guess it
+// can compute the shared secret from `ek` alone, so never pass a constant,
+// a counter or a value derived from public data. `mlkem768_encaps_random`
+// takes them from the operating system; this form is for known-answer
+// tests and for callers that already hold fresh randomness.
 // `None` when `ek` is not a valid encapsulation key (FIPS 203 input check:
 // the wrong length, or a coefficient that is not reduced).
 pub fn mlkem768_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
@@ -454,6 +462,19 @@ pub fn mlkem768_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
         return None
     }
     return Some(Encapsulated { ct: substr(r, 0, 1088), secret: substr(r, 1088, 1120) })
+}
+
+// Encapsulates a fresh shared secret to `ek` with 32 bytes from the
+// operating system's random number generator; `None` if it fails or `ek`
+// is not a valid encapsulation key.
+pub fn mlkem768_encaps_random(rng: Rand, ek: Str) -> Option<Encapsulated>
+    ensures match result { Some(e) => len(e.ct) == 1088 && len(e.secret) == 32, _ => true }
+{
+    let rand = random(rng, 32)?
+    if len(rand) != 32 {
+        return None
+    }
+    return mlkem768_encaps(ek, rand)
 }
 
 // The shared secret in `ct`. A tampered ciphertext does not fail: it gives
@@ -496,7 +517,9 @@ pub fn mlkem1024_generate(rng: Rand) -> Option<MlKemKeys>
 }
 
 // Encapsulates a fresh shared secret to the ML-KEM-1024 key `ek`; `None`
-// when `ek` is not a valid encapsulation key.
+// when `ek` is not a valid encapsulation key. `rand` must be fresh, secret
+// random bytes, as for `mlkem768_encaps`; `mlkem1024_encaps_random` takes
+// them from the operating system.
 pub fn mlkem1024_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
     requires len(rand) == 32
     ensures match result { Some(e) => len(e.ct) == 1568 && len(e.secret) == 32, _ => true }
@@ -506,6 +529,18 @@ pub fn mlkem1024_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
         return None
     }
     return Some(Encapsulated { ct: substr(r, 0, 1568), secret: substr(r, 1568, 1600) })
+}
+
+// Encapsulates to the ML-KEM-1024 key `ek` with 32 bytes from the operating
+// system's random number generator; `None` if it fails or `ek` is invalid.
+pub fn mlkem1024_encaps_random(rng: Rand, ek: Str) -> Option<Encapsulated>
+    ensures match result { Some(e) => len(e.ct) == 1568 && len(e.secret) == 32, _ => true }
+{
+    let rand = random(rng, 32)?
+    if len(rand) != 32 {
+        return None
+    }
+    return mlkem1024_encaps(ek, rand)
 }
 
 // The shared secret in the ML-KEM-1024 ciphertext `ct` (implicit rejection,
@@ -592,7 +627,9 @@ pub fn mldsa_keygen(p: MlDsa, seed: Str) -> MlDsaKeys
 }
 
 // A fresh key pair of `p` from the operating system's random number
-// generator, or `None` if it fails.
+// generator, or `None` if it fails. To keep a key in its compact form (the
+// 32-byte seed that FIPS 204 recommends storing), take the seed with
+// `random` and call `mldsa_keygen` instead.
 pub fn mldsa_generate(p: MlDsa, rng: Rand) -> Option<MlDsaKeys>
     ensures match result { Some(k) => mldsa_keys_ok(p, k), _ => true }
 {
@@ -601,6 +638,21 @@ pub fn mldsa_generate(p: MlDsa, rng: Rand) -> Option<MlDsaKeys>
         return None
     }
     return Some(mldsa_keygen(p, seed))
+}
+
+// The public key of the secret key `secret` of `p`, or `None` when
+// `secret` is not a well-formed secret key (the wrong length, a coefficient
+// out of range, or a stored public-key hash that does not match). Signing
+// does not check the secret key, and a malformed one gives signatures that
+// never verify; check a secret key read from storage with this first.
+pub fn mldsa_public_from_secret(p: MlDsa, secret: Str) -> Option<Str>
+    ensures match result { Some(k) => len(k) == mldsa_public_size(p), _ => true }
+{
+    let k = crypto_mldsa_public_of(mldsa_level(p), secret)
+    if len(k) != mldsa_public_size(p) {
+        return None
+    }
+    return Some(k)
 }
 
 // The signature of `msg` under the context `ctx` with the secret key of
