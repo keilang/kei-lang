@@ -849,7 +849,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0304` | contradictory `requires` (spec check) |
 | `K0305` | trivial `ensures` (spec check, warning) |
 | `K0306` | surviving mutant (spec check, warning) |
-| `K0308` | an `ensures` no result can meet: the function never returns, so the code after a call is vacuous (spec check, warning) |
+| `K0308` | an `ensures` no result can meet: the function never returns, so the code after a call is proved vacuously (spec check, warning) |
 | `K0307` | the Lean proofs of `kei export-lean` could not be checked, or a theorem was not accepted |
 | `K0401` | property-based test failed |
 | `K0501` | C compiler failed |
