@@ -4,7 +4,7 @@
 spec fn sum_to(xs: [Int], n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+    return if n <= 0 || n > len(xs) { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
 }
 
 pub fn prefix_sums(xs: [Int]) -> [Int]

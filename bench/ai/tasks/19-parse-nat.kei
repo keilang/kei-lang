@@ -3,7 +3,7 @@
 spec fn value(s: Str, n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { value(s, n - 1) * 10 + (s[n - 1] - '0') }
+    return if n <= 0 || n > len(s) { 0 } else { value(s, n - 1) * 10 + (s[n - 1] - '0') }
 }
 
 spec fn pow10(n: Int) -> Int

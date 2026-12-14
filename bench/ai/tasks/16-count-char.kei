@@ -3,7 +3,7 @@
 spec fn occ(s: Str, c: Int, n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { occ(s, c, n - 1) + (if s[n - 1] == c { 1 } else { 0 }) }
+    return if n <= 0 || n > len(s) { 0 } else { occ(s, c, n - 1) + (if s[n - 1] == c { 1 } else { 0 }) }
 }
 
 pub fn count_byte(s: Str, c: Int) -> Int

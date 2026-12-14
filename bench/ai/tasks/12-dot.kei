@@ -4,7 +4,7 @@
 spec fn dot_to(a: [Int], b: [Int], n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { dot_to(a, b, n - 1) + a[n - 1] * b[n - 1] }
+    return if n <= 0 || n > len(a) || n > len(b) { 0 } else { dot_to(a, b, n - 1) + a[n - 1] * b[n - 1] }
 }
 
 pub fn dot(a: [Int], b: [Int]) -> Int

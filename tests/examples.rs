@@ -306,6 +306,14 @@ fn inout_parameters_are_verified_and_write_back() {
 }
 
 #[test]
+fn soundness_sibling_matches_bind_anew() {
+    let f = "tests/sound/sibling_match_binding.kei";
+    let (code, out, err) = kei(&["verify", f]);
+    assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
+    assert!(err.contains("cannot prove assertion"), "{f}: {err}");
+}
+
+#[test]
 fn missing_solver_never_counts_as_proved() {
     // Without z3 nothing is proved: `kei build` must refuse instead of
     // erasing the runtime checks, and `kei verify` must report the function

@@ -4,7 +4,7 @@
 spec fn check_to(xs: [Byte], n: Int) -> U32
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { wrap_u32(0) } else { bit_xor(rotl(check_to(xs, n - 1), 5), wrap_u32(xs[n - 1])) }
+    return if n <= 0 || n > len(xs) { wrap_u32(0) } else { bit_xor(rotl(check_to(xs, n - 1), 5), wrap_u32(xs[n - 1])) }
 }
 
 pub fn checksum(xs: [Byte]) -> U32
