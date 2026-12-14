@@ -131,7 +131,8 @@ fn main(io: Io) {
 ```
 - 既定は純粋です。I/O は、ケイパビリティ（`Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console`）を**引数で受け取らないと実行できません**。`main` だけが根の `Io` を受け取り、それを狭めて渡します。
 - エフェクト行は採用しませんでした。外界への作用は受け取るケイパビリティで、失敗は `Result` と `?` で、停止しない可能性は `decreases *` で表します（[ADR 0029](adr/0029-fine-grained-capabilities.md)）。
-- 「このモジュールはネットに触るか」がシグネチャで分かり、`kei cert` は関数ごとの `capabilities` を記録します。サプライチェーン対策にもなります。
+- 複数のケイパビリティを使う関数には、`capability Transport = Net + Clock` のように組に名前を付けて渡せます（[ADR 0057](adr/0057-named-capability-sets.md)）。
+- 「この関数はネットワークに触れるか」がシグネチャで分かり、`kei cert` は関数ごとの `capabilities` を記録します。サプライチェーン対策にもなります。
 
 ### 2.5 並行: 構造化並行 + チャネル
 ```kei
@@ -176,7 +177,7 @@ protocol Lock {
     invariant at_most_one: !(held[0] && held[1])
 }
 ```
-- `kei check-protocol` は初期状態から状態を幅優先で探索し、不変条件の違反を最短の反例の手順付きで報告します（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)）。
+- `kei check-protocol` は初期状態から状態を幅優先で探索し、不変条件の違反を最短の反例の手順付きで報告します（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)）。不変条件は帰納法でも証明し、証明できなければ探索した範囲までの保証として示します（[ADR 0054](adr/0054-inductive-protocol-invariants.md)）。
 - `actor A implements P` は、別のデータ表現で書いた実装が、プロトコルの各 action の精緻化であることを証明します。状態付き PBT も実装とプロトコルを並べて流します（[ADR 0040](adr/0040-actor-refinement-and-stateful-testing.md)）。→ **仕様と実装の乖離を構造的に防ぎます**（TLA+ や Quint では仕様と実装が別物になりがちです）。
 - 時相の性質（「いつか必ず決まる」など）はまだ書けません。
 
@@ -195,7 +196,7 @@ protocol Lock {
 | バックエンド | **C 生成 → `zig cc` で静的リンク** | 最短でネイティブ単一バイナリとクロスコンパイルを実現できる。リリースには Z3 と Zig を同梱する |
 | 検証 | 検証条件 → **SMT-LIB2 テキスト → Z3**（外部プロセス） | ソルバを差し替えられ、必要なのはコンパイル時だけ（実行バイナリには不要） |
 | 難所の証明 | Lean 4 へ義務を書き出し、証明を検査して取り込む（`kei export-lean`） | 表現力が要るときの逃げ道 |
-| モデル検査 | 自前の明示状態探索（有界、C で生成した探索器） | 小さく始めて後で強める |
+| モデル検査 | 自前の明示状態探索（有界、C で生成した探索器）と、不変条件の帰納的証明 | 小さく始め、探索の深さに依存しない保証へ強める |
 
 進み具合と今後の計画は [06-roadmap.md](06-roadmap.md) にあります。
 
