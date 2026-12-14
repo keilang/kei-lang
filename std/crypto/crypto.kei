@@ -4,7 +4,8 @@
 // The primitives are HACL* code (formally verified C from Project Everest,
 // bundled in runtime/hacl): SHA-2, ChaCha20-Poly1305, X25519 and Ed25519,
 // plus ECDSA P-256 and RSA for certificate verification. The post-quantum
-// ML-KEM-768 and SHA-3 are libcrux code (runtime/libcrux). HMAC, HKDF and
+// ML-KEM-768/1024 and SHA-3 are libcrux code (runtime/libcrux), and the
+// post-quantum signature ML-DSA is mldsa-native code (runtime/mldsa). HMAC, HKDF and
 // PKCS#1 v1.5 padding are written in Kei. Only modern algorithms are offered
 // (ADR 0006): there is no MD5, SHA-1, RC4 or CBC here, and none will be
 // added. P-256 and RSA verify signatures in certificate chains only
@@ -66,6 +67,23 @@ extern fn crypto_mlkem768_encaps(ek: Str, rand: Str) -> Str
 extern fn crypto_mlkem768_decaps(dk: Str, ct: Str) -> Str
     requires len(dk) == 2400 && len(ct) == 1088
     ensures len(result) == 32
+extern fn crypto_mlkem1024_keygen(seed: Str) -> Str
+    requires len(seed) == 64
+    ensures len(result) == 4736
+extern fn crypto_mlkem1024_encaps(ek: Str, rand: Str) -> Str
+    requires len(rand) == 32
+    ensures len(result) == 0 || len(result) == 1600
+extern fn crypto_mlkem1024_decaps(dk: Str, ct: Str) -> Str
+    requires len(dk) == 3168 && len(ct) == 1568
+    ensures len(result) == 32
+extern fn crypto_mldsa_keygen(level: Int, seed: Str) -> Str
+    requires 0 <= level && level <= 2 && len(seed) == 32
+    ensures len(result) == mldsa_sizes(level, 0) + mldsa_sizes(level, 1)
+extern fn crypto_mldsa_sign(level: Int, sk: Str, msg: Str, ctx: Str, rnd: Str) -> Str
+    requires 0 <= level && level <= 2 && len(ctx) <= 255 && len(rnd) == 32
+    ensures len(result) == 0 || len(result) == mldsa_sizes(level, 2)
+extern fn crypto_mldsa_verify(level: Int, pk: Str, msg: Str, ctx: Str, sig: Str) -> Bool
+    requires 0 <= level && level <= 2
 
 // ---- hashes
 
@@ -446,6 +464,181 @@ pub fn mlkem768_decaps(dk: Str, ct: Str) -> Str
     ensures len(result) == 32
 {
     return crypto_mlkem768_decaps(dk, ct)
+}
+
+// ML-KEM-1024: the same operations as ML-KEM-768 at the highest security
+// level (category 5), with larger keys and ciphertexts.
+
+// Whether `k` has the sizes of ML-KEM-1024 keys.
+pub spec fn mlkem1024_keys_ok(k: MlKemKeys) -> Bool {
+    return len(k.ek) == 1568 && len(k.dk) == 3168
+}
+
+// The ML-KEM-1024 key pair for a 64-byte seed (d and z of FIPS 203).
+pub fn mlkem1024_keygen(seed: Str) -> MlKemKeys
+    requires len(seed) == 64
+    ensures mlkem1024_keys_ok(result)
+{
+    let both = crypto_mlkem1024_keygen(seed)
+    return MlKemKeys { ek: substr(both, 0, 1568), dk: substr(both, 1568, 4736) }
+}
+
+// A fresh ML-KEM-1024 key pair from the operating system's random number
+// generator, or `None` if it fails.
+pub fn mlkem1024_generate(rng: Rand) -> Option<MlKemKeys>
+    ensures match result { Some(k) => mlkem1024_keys_ok(k), _ => true }
+{
+    let seed = random(rng, 64)?
+    if len(seed) != 64 {
+        return None
+    }
+    return Some(mlkem1024_keygen(seed))
+}
+
+// Encapsulates a fresh shared secret to the ML-KEM-1024 key `ek`; `None`
+// when `ek` is not a valid encapsulation key.
+pub fn mlkem1024_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
+    requires len(rand) == 32
+    ensures match result { Some(e) => len(e.ct) == 1568 && len(e.secret) == 32, _ => true }
+{
+    let r = crypto_mlkem1024_encaps(ek, rand)
+    if len(r) != 1600 {
+        return None
+    }
+    return Some(Encapsulated { ct: substr(r, 0, 1568), secret: substr(r, 1568, 1600) })
+}
+
+// The shared secret in the ML-KEM-1024 ciphertext `ct` (implicit rejection,
+// as for ML-KEM-768).
+pub fn mlkem1024_decaps(dk: Str, ct: Str) -> Str
+    requires len(dk) == 3168 && len(ct) == 1568
+    ensures len(result) == 32
+{
+    return crypto_mlkem1024_decaps(dk, ct)
+}
+
+// ---- ML-DSA (FIPS 204)
+//
+// Post-quantum signatures from mldsa-native (runtime/mldsa). Only the pure
+// form is offered: the message is signed as it is, under a context string
+// of at most 255 bytes that separates uses of one key ("" when there is
+// none). The pre-hash and "external mu" forms of FIPS 204 are not.
+
+// A parameter set: ML-DSA-44 (category 2), ML-DSA-65 (category 3) and
+// ML-DSA-87 (category 5).
+pub enum MlDsa { MlDsa44, MlDsa65, MlDsa87 }
+
+// The index of `p` that the runtime functions take.
+fn mldsa_level(p: MlDsa) -> Int
+    ensures 0 <= result && result <= 2
+{
+    return if p is MlDsa44 { 0 } else if p is MlDsa65 { 1 } else { 2 }
+}
+
+// The sizes in bytes for level 0, 1 or 2 (ML-DSA-44, -65, -87): what 0 is
+// the public key, 1 the secret key, 2 a signature.
+spec fn mldsa_sizes(level: Int, what: Int) -> Int {
+    return if what == 0 {
+        if level == 0 { 1312 } else if level == 1 { 1952 } else { 2592 }
+    } else if what == 1 {
+        if level == 0 { 2560 } else if level == 1 { 4032 } else { 4896 }
+    } else {
+        if level == 0 { 2420 } else if level == 1 { 3309 } else { 4627 }
+    }
+}
+
+// The length of a public key of `p`.
+pub fn mldsa_public_size(p: MlDsa) -> Int
+    ensures result == mldsa_sizes(mldsa_level(p), 0)
+{
+    return if p is MlDsa44 { 1312 } else if p is MlDsa65 { 1952 } else { 2592 }
+}
+
+// The length of a secret key of `p`.
+pub fn mldsa_secret_size(p: MlDsa) -> Int
+    ensures result == mldsa_sizes(mldsa_level(p), 1)
+{
+    return if p is MlDsa44 { 2560 } else if p is MlDsa65 { 4032 } else { 4896 }
+}
+
+// The length of a signature of `p`.
+pub fn mldsa_signature_size(p: MlDsa) -> Int
+    ensures result == mldsa_sizes(mldsa_level(p), 2)
+{
+    return if p is MlDsa44 { 2420 } else if p is MlDsa65 { 3309 } else { 4627 }
+}
+
+// An ML-DSA key pair: the public key verifies, the secret key signs.
+pub struct MlDsaKeys {
+    public: Str,
+    secret: Str,
+}
+
+// Whether `k` has the sizes of `p`'s keys.
+pub spec fn mldsa_keys_ok(p: MlDsa, k: MlDsaKeys) -> Bool {
+    return len(k.public) == mldsa_public_size(p) && len(k.secret) == mldsa_secret_size(p)
+}
+
+// The key pair of `p` for a 32-byte seed. The same seed always gives the
+// same keys; use `mldsa_generate` for fresh ones.
+pub fn mldsa_keygen(p: MlDsa, seed: Str) -> MlDsaKeys
+    requires len(seed) == 32
+    ensures mldsa_keys_ok(p, result)
+{
+    let l = mldsa_level(p)
+    let both = crypto_mldsa_keygen(l, seed)
+    let np = mldsa_public_size(p)
+    return MlDsaKeys { public: substr(both, 0, np), secret: substr(both, np, len(both)) }
+}
+
+// A fresh key pair of `p` from the operating system's random number
+// generator, or `None` if it fails.
+pub fn mldsa_generate(p: MlDsa, rng: Rand) -> Option<MlDsaKeys>
+    ensures match result { Some(k) => mldsa_keys_ok(p, k), _ => true }
+{
+    let seed = random(rng, 32)?
+    if len(seed) != 32 {
+        return None
+    }
+    return Some(mldsa_keygen(p, seed))
+}
+
+// The signature of `msg` under the context `ctx` with the secret key of
+// `p`. `rnd` is 32 bytes: fresh random bytes give the hedged signing that
+// FIPS 204 recommends (`mldsa_sign_random` fetches them), all zero bytes
+// the deterministic variant. `None` only if signing gives up after the
+// bounded number of attempts, which does not happen in practice.
+pub fn mldsa_sign(p: MlDsa, secret: Str, msg: Str, ctx: Str, rnd: Str) -> Option<Str>
+    requires len(secret) == mldsa_secret_size(p)
+    requires len(ctx) <= 255 && len(rnd) == 32
+    ensures match result { Some(s) => len(s) == mldsa_signature_size(p), _ => true }
+{
+    let s = crypto_mldsa_sign(mldsa_level(p), secret, msg, ctx, rnd)
+    if len(s) != mldsa_signature_size(p) {
+        return None
+    }
+    return Some(s)
+}
+
+// Hedged signing with 32 bytes from the operating system's random number
+// generator; `None` if it fails or signing gives up.
+pub fn mldsa_sign_random(p: MlDsa, rng: Rand, secret: Str, msg: Str, ctx: Str) -> Option<Str>
+    requires len(secret) == mldsa_secret_size(p)
+    requires len(ctx) <= 255
+    ensures match result { Some(s) => len(s) == mldsa_signature_size(p), _ => true }
+{
+    let rnd = random(rng, 32)?
+    if len(rnd) != 32 {
+        return None
+    }
+    return mldsa_sign(p, secret, msg, ctx, rnd)
+}
+
+// Whether `sig` is a valid signature of `msg` under the context `ctx` and
+// the public key of `p`. A key, signature or context of the wrong length is
+// simply invalid.
+pub fn mldsa_verify(p: MlDsa, public: Str, msg: Str, ctx: Str, sig: Str) -> Bool {
+    return crypto_mldsa_verify(mldsa_level(p), public, msg, ctx, sig)
 }
 
 // ---- helpers

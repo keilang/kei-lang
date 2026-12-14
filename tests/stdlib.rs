@@ -116,10 +116,45 @@ fn crypto_vectors_and_properties_hold() {
     let (code, out, err) = kei(&["test", "tests/crypto/props.kei", "-n", "100"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
-    // ML-KEM-768 (libcrux): the 100 NIST KAT cases and round trips
+    // ML-KEM-768/1024 (libcrux): the 100 NIST KAT cases and round trips
     let (code, out, err) = kei(&["test", "tests/crypto/mlkem/props.kei", "-n", "20"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+    // ML-DSA (mldsa-native): sign/verify round trips and tampering
+    let (code, out, err) = kei(&["test", "tests/crypto/mldsa/props.kei", "-n", "20"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("all property-based tests passed") || out.contains("all property-based tests passed"), "{out}{err}");
+}
+
+/// The NIST ACVP vectors for ML-DSA (key generation, signing, verification)
+/// and ML-KEM-768/1024 (key generation, encapsulation, decapsulation, the
+/// encapsulation key check): every case of the interfaces std/crypto offers
+/// (tests/crypto/acvp/gen.py says which).
+#[test]
+fn acvp_vectors_for_post_quantum_crypto() {
+    let bin = std::env::temp_dir().join(format!("acvptool-{}", std::process::id()));
+    let (code, out, err) = kei(&["build", "tests/crypto/acvp/tool", "-o", bin.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
+    for (file, n) in [("mldsa-keygen", 75), ("mldsa-sign", 90), ("mldsa-verify", 45), ("mlkem", 140)] {
+        let data = std::fs::read(format!("tests/crypto/acvp/data/{file}.txt")).unwrap();
+        let mut child = std::process::Command::new(&bin)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("run acvp tool");
+        // write from another thread: the tool reads all of stdin before it
+        // writes, but a pipe would still block on a large file
+        let mut stdin = child.stdin.take().unwrap();
+        let writer = std::thread::spawn(move || {
+            use std::io::Write;
+            stdin.write_all(&data).unwrap();
+        });
+        let out = child.wait_with_output().unwrap();
+        writer.join().unwrap();
+        let out = String::from_utf8_lossy(&out.stdout).to_string();
+        assert_eq!(out, format!("passed {n} of {n}\n"), "{file}");
+    }
+    let _ = std::fs::remove_file(&bin);
 }
 
 /// examples/todo: the server and its API package are fully proved, and the

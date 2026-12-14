@@ -6,7 +6,8 @@ signatures for TLS 1.3 and for applications.
 The primitives are HACL* code (formally verified C from Project Everest,
 bundled in runtime/hacl): SHA-2, ChaCha20-Poly1305, X25519 and Ed25519,
 plus ECDSA P-256 and RSA for certificate verification. The post-quantum
-ML-KEM-768 and SHA-3 are libcrux code (runtime/libcrux). HMAC, HKDF and
+ML-KEM-768/1024 and SHA-3 are libcrux code (runtime/libcrux), and the
+post-quantum signature ML-DSA is mldsa-native code (runtime/mldsa). HMAC, HKDF and
 PKCS#1 v1.5 padding are written in Kei. Only modern algorithms are offered
 (ADR 0006): there is no MD5, SHA-1, RC4 or CBC here, and none will be
 added. P-256 and RSA verify signatures in certificate chains only
@@ -25,7 +26,11 @@ are part of the trusted base listed by `kei cert`.
 - [`Hash`](#hash)
 - [`MlKemKeys`](#mlkemkeys)
 - [`Encapsulated`](#encapsulated)
+- [`MlDsa`](#mldsa)
+- [`MlDsaKeys`](#mldsakeys)
 - [`mlkem_keys_ok`](#mlkem_keys_ok)
+- [`mlkem1024_keys_ok`](#mlkem1024_keys_ok)
+- [`mldsa_keys_ok`](#mldsa_keys_ok)
 - [`size`](#size)
 - [`block_size`](#block_size)
 - [`hash`](#hash-1)
@@ -52,6 +57,18 @@ are part of the trusted base listed by `kei cert`.
 - [`mlkem768_generate`](#mlkem768_generate)
 - [`mlkem768_encaps`](#mlkem768_encaps)
 - [`mlkem768_decaps`](#mlkem768_decaps)
+- [`mlkem1024_keygen`](#mlkem1024_keygen)
+- [`mlkem1024_generate`](#mlkem1024_generate)
+- [`mlkem1024_encaps`](#mlkem1024_encaps)
+- [`mlkem1024_decaps`](#mlkem1024_decaps)
+- [`mldsa_public_size`](#mldsa_public_size)
+- [`mldsa_secret_size`](#mldsa_secret_size)
+- [`mldsa_signature_size`](#mldsa_signature_size)
+- [`mldsa_keygen`](#mldsa_keygen)
+- [`mldsa_generate`](#mldsa_generate)
+- [`mldsa_sign`](#mldsa_sign)
+- [`mldsa_sign_random`](#mldsa_sign_random)
+- [`mldsa_verify`](#mldsa_verify)
 - [`equal`](#equal)
 - [`random`](#random)
 
@@ -89,6 +106,26 @@ pub struct Encapsulated {
 A ciphertext for the holder of the decapsulation key, and the shared
 secret it carries.
 
+### `MlDsa`
+
+```kei
+pub enum MlDsa { MlDsa44, MlDsa65, MlDsa87 }
+```
+
+A parameter set: ML-DSA-44 (category 2), ML-DSA-65 (category 3) and
+ML-DSA-87 (category 5).
+
+### `MlDsaKeys`
+
+```kei
+pub struct MlDsaKeys {
+    public: Str,
+    secret: Str,
+}
+```
+
+An ML-DSA key pair: the public key verifies, the secret key signs.
+
 ## Specifications
 
 ### `mlkem_keys_ok`
@@ -100,6 +137,26 @@ pub spec fn mlkem_keys_ok(k: MlKemKeys) -> Bool {
 ```
 
 Whether `k` has the sizes of ML-KEM-768 keys.
+
+### `mlkem1024_keys_ok`
+
+```kei
+pub spec fn mlkem1024_keys_ok(k: MlKemKeys) -> Bool {
+    return len(k.ek) == 1568 && len(k.dk) == 3168
+}
+```
+
+Whether `k` has the sizes of ML-KEM-1024 keys.
+
+### `mldsa_keys_ok`
+
+```kei
+pub spec fn mldsa_keys_ok(p: MlDsa, k: MlDsaKeys) -> Bool {
+    return len(k.public) == mldsa_public_size(p) && len(k.secret) == mldsa_secret_size(p)
+}
+```
+
+Whether `k` has the sizes of `p`'s keys.
 
 ## Functions
 
@@ -394,6 +451,147 @@ pub fn mlkem768_decaps(dk: Str, ct: Str) -> Str
 The shared secret in `ct`. A tampered ciphertext does not fail: it gives
 an unrelated secret (implicit rejection), so whatever the secret protects
 fails to decrypt instead.
+
+### `mlkem1024_keygen`
+
+```kei
+pub fn mlkem1024_keygen(seed: Str) -> MlKemKeys
+    requires len(seed) == 64
+    ensures mlkem1024_keys_ok(result)
+```
+
+The ML-KEM-1024 key pair for a 64-byte seed (d and z of FIPS 203).
+
+### `mlkem1024_generate`
+
+```kei
+pub fn mlkem1024_generate(rng: Rand) -> Option<MlKemKeys>
+    ensures match result { Some(k) => mlkem1024_keys_ok(k), _ => true }
+```
+
+A fresh ML-KEM-1024 key pair from the operating system's random number
+generator, or `None` if it fails.
+
+### `mlkem1024_encaps`
+
+```kei
+pub fn mlkem1024_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
+    requires len(rand) == 32
+    ensures match result { Some(e) => len(e.ct) == 1568 && len(e.secret) == 32, _ => true }
+```
+
+Encapsulates a fresh shared secret to the ML-KEM-1024 key `ek`; `None`
+when `ek` is not a valid encapsulation key.
+
+### `mlkem1024_decaps`
+
+```kei
+pub fn mlkem1024_decaps(dk: Str, ct: Str) -> Str
+    requires len(dk) == 3168 && len(ct) == 1568
+    ensures len(result) == 32
+{
+    return crypto_mlkem1024_decaps(dk, ct)
+}
+```
+
+The shared secret in the ML-KEM-1024 ciphertext `ct` (implicit rejection,
+as for ML-KEM-768).
+
+### `mldsa_public_size`
+
+```kei
+pub fn mldsa_public_size(p: MlDsa) -> Int
+    ensures result == mldsa_sizes(mldsa_level(p), 0)
+{
+    return if p is MlDsa44 { 1312 } else if p is MlDsa65 { 1952 } else { 2592 }
+}
+```
+
+The length of a public key of `p`.
+
+### `mldsa_secret_size`
+
+```kei
+pub fn mldsa_secret_size(p: MlDsa) -> Int
+    ensures result == mldsa_sizes(mldsa_level(p), 1)
+{
+    return if p is MlDsa44 { 2560 } else if p is MlDsa65 { 4032 } else { 4896 }
+}
+```
+
+The length of a secret key of `p`.
+
+### `mldsa_signature_size`
+
+```kei
+pub fn mldsa_signature_size(p: MlDsa) -> Int
+    ensures result == mldsa_sizes(mldsa_level(p), 2)
+{
+    return if p is MlDsa44 { 2420 } else if p is MlDsa65 { 3309 } else { 4627 }
+}
+```
+
+The length of a signature of `p`.
+
+### `mldsa_keygen`
+
+```kei
+pub fn mldsa_keygen(p: MlDsa, seed: Str) -> MlDsaKeys
+    requires len(seed) == 32
+    ensures mldsa_keys_ok(p, result)
+```
+
+The key pair of `p` for a 32-byte seed. The same seed always gives the
+same keys; use `mldsa_generate` for fresh ones.
+
+### `mldsa_generate`
+
+```kei
+pub fn mldsa_generate(p: MlDsa, rng: Rand) -> Option<MlDsaKeys>
+    ensures match result { Some(k) => mldsa_keys_ok(p, k), _ => true }
+```
+
+A fresh key pair of `p` from the operating system's random number
+generator, or `None` if it fails.
+
+### `mldsa_sign`
+
+```kei
+pub fn mldsa_sign(p: MlDsa, secret: Str, msg: Str, ctx: Str, rnd: Str) -> Option<Str>
+    requires len(secret) == mldsa_secret_size(p)
+    requires len(ctx) <= 255 && len(rnd) == 32
+    ensures match result { Some(s) => len(s) == mldsa_signature_size(p), _ => true }
+```
+
+The signature of `msg` under the context `ctx` with the secret key of
+`p`. `rnd` is 32 bytes: fresh random bytes give the hedged signing that
+FIPS 204 recommends (`mldsa_sign_random` fetches them), all zero bytes
+the deterministic variant. `None` only if signing gives up after the
+bounded number of attempts, which does not happen in practice.
+
+### `mldsa_sign_random`
+
+```kei
+pub fn mldsa_sign_random(p: MlDsa, rng: Rand, secret: Str, msg: Str, ctx: Str) -> Option<Str>
+    requires len(secret) == mldsa_secret_size(p)
+    requires len(ctx) <= 255
+    ensures match result { Some(s) => len(s) == mldsa_signature_size(p), _ => true }
+```
+
+Hedged signing with 32 bytes from the operating system's random number
+generator; `None` if it fails or signing gives up.
+
+### `mldsa_verify`
+
+```kei
+pub fn mldsa_verify(p: MlDsa, public: Str, msg: Str, ctx: Str, sig: Str) -> Bool {
+    return crypto_mldsa_verify(mldsa_level(p), public, msg, ctx, sig)
+}
+```
+
+Whether `sig` is a valid signature of `msg` under the context `ctx` and
+the public key of `p`. A key, signature or context of the wrong length is
+simply invalid.
 
 ### `equal`
 

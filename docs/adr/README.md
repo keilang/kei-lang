@@ -62,6 +62,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0057](0057-named-capability-sets.md) | ケイパビリティの組に名前を付け、包含で受け渡す | 採用 |
 | [0058](0058-diagnostic-reasons.md) | 多義な診断コードに、安定した `reason` を付ける | 採用 |
 | [0059](0059-deterministic-simulation.md) | 決定的シミュレーションは main を単一スレッドのスケジューラで走らせる | 採用 |
+| [0060](0060-ml-dsa-and-ml-kem-1024.md) | ML-DSA は mldsa-native の C を同梱し、ML-KEM-1024 を加える | 採用 |
 
 ## 書き方
 
