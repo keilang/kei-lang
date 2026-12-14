@@ -1176,6 +1176,7 @@ fn seed_targets(n: usize, seed: u64) -> Vec<Vec<i64>> {
 }
 
 fn run_tests(prog: &Program, o: &Opts, regressions: &HashMap<String, Vec<Vec<i64>>>) -> Result<Vec<serde_json::Value>, String> {
+    let prog = &codegen::with_extern_tests(prog);
     let mut seeds = HashMap::new();
     for f in codegen::testable(prog) {
         let n = f.params.len();
@@ -1655,6 +1656,11 @@ fn run_harness(
         if let Some(f) = prog.find_fn(&name) {
             v["kind"] = json!(kind_label(f));
         }
+        // the test of an extern's contract reports the extern (roadmap V9)
+        if let Some(e) = name.strip_suffix(codegen::EXTERN_TEST) {
+            v["fn"] = json!(e);
+            v["kind"] = json!("extern");
+        }
     }
     Ok(res)
 }
@@ -1887,6 +1893,30 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     if out.reports.iter().any(|r| r.lean > 0) {
         trusted_base.push("Lean 4 kernel and Kei's translation of obligations to Lean (proved(lean), see src/lean.rs)");
     }
+    // the evidence for each trusted extern (roadmap V9): its contract
+    // tested against the C implementation, or why it cannot be
+    let externs: Vec<serde_json::Value> = c
+        .prog
+        .fns
+        .iter()
+        .filter(|f| f.kind == FnKind::Extern)
+        .map(|f| {
+            let row = tests.iter().find(|v| v["kind"] == "extern" && v["fn"] == f.name.as_str());
+            let evidence = match (codegen::extern_untestable(f), row) {
+                (Some(why), _) => format!("untested: {why}"),
+                (None, row) => match row {
+                    None => "untested: no test result".to_string(),
+                    Some(v) if v["status"] == "pass" || v["status"] == "weak" => format!("tested({}, {})", v["tests"], o.seed),
+                    Some(v) if v["status"] == "fail" => {
+                        ok = false;
+                        format!("failed: {} (input {})", v["message"].as_str().unwrap_or(""), v["input"])
+                    }
+                    Some(v) => format!("untested: {} after {} tests", v["status"].as_str().unwrap_or(""), v["tests"]),
+                },
+            };
+            json!({"name": f.name, "evidence": evidence})
+        })
+        .collect();
     let cert = json!({
         "kei_cert_version": 1,
         "kei_version": VERSION,
@@ -1897,7 +1927,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "test_seed": o.seed,
         "test_iterations": o.n,
         "trusted_base": trusted_base,
-        "trusted_externs": c.prog.fns.iter().filter(|f| f.kind == FnKind::Extern).map(|f| &f.name).collect::<Vec<_>>(),
+        "trusted_externs": externs,
         "assumed": [],
         "escapes": escapes,
         "functions": entries,
@@ -2187,7 +2217,7 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
                 escapes.push(format!("{path}::{}:{}", e["kind"].as_str().unwrap_or(""), e["name"].as_str().unwrap_or("")));
             }
             for e in c["trusted_externs"].as_array().into_iter().flatten() {
-                externs.push(format!("{path}::{}", e.as_str().unwrap_or("")));
+                externs.push(format!("{path}::{}", review::extern_name(e)));
             }
         }
         (fns, escapes, externs)
@@ -2579,4 +2609,34 @@ fn cmd_tidy() -> i32 {
         eprintln!("kei: kei.mod is tidy");
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ast::ExprKind;
+
+    /// Roadmap V9: the harness tests each extern's contract against its C
+    /// implementation, so a contract that the C code breaks fails.
+    #[test]
+    fn a_false_extern_contract_fails_its_test() {
+        let dir = std::env::temp_dir().join(format!("kei-v9-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.kei");
+        std::fs::write(&file, "import \"std/crypto\"\n\nfn main(io: Io) {\n    println(io, len(crypto.sha256(\"abc\")))\n}\n").unwrap();
+        let o = Opts { n: 100, ..Default::default() };
+        let mut c = front(file.to_str().unwrap(), &o).unwrap_or_else(|_| panic!("front"));
+        let ok = run_tests(&c.prog, &o, &HashMap::new()).unwrap();
+        let row = |res: &[serde_json::Value]| {
+            res.iter().find(|v| v["kind"] == "extern" && v["fn"] == "std/crypto.crypto_sha256").cloned().expect("a test of the extern")
+        };
+        assert_eq!(row(&ok)["status"], "pass");
+        // claim 31 bytes where SHA-256 gives 32
+        let f = c.prog.fns.iter_mut().find(|f| f.name == "std/crypto.crypto_sha256").unwrap();
+        let ExprKind::Binary(_, _, rhs) = &mut f.ensures[0].kind else { panic!("{:?}", f.ensures) };
+        rhs.kind = ExprKind::Int(31);
+        let bad = run_tests(&c.prog, &o, &HashMap::new()).unwrap();
+        assert_eq!(row(&bad)["status"], "fail", "{bad:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
