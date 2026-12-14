@@ -1283,8 +1283,10 @@ impl<'a> Gen<'a> {
                 self.qdepth += 1;
                 let inner = self.type_facts_strings(e, &format!("(select (dat_{a} {t}) {k})"));
                 self.qdepth -= 1;
+                // only the elements: an empty `[]` of a refinement type has
+                // no element, whatever its filler value is
                 for c in inner {
-                    out.push(format!("(forall (({k} Int)) {c})"));
+                    out.push(format!("(forall (({k} Int)) (=> (and (<= 0 {k}) (< {k} (ln_{a} {t}))) {c}))"));
                 }
             }
             TypeRef::Named(n) if self.ctx.is_rec(n) && !self.unfold => out.push(format!("({} {t})", wf_name(n))),
@@ -1349,7 +1351,7 @@ impl<'a> Gen<'a> {
                 let inner = self.type_facts_strings(e, &format!("(select (dat_{a} {t}) {k})"));
                 self.qdepth -= 1;
                 for c in inner {
-                    self.push_forall_fact(assume, format!("(forall (({k} Int)) {c})"));
+                    self.push_forall_fact(assume, format!("(forall (({k} Int)) (=> (and (<= 0 {k}) (< {k} (ln_{a} {t}))) {c}))"));
                 }
             }
             TypeRef::Named(n) if self.ctx.is_rec(n) => self.push_type_fact(assume, format!("({} {t})", wf_name(n))),
@@ -1644,10 +1646,10 @@ impl<'a> Gen<'a> {
                     terms.push(t);
                 }
                 let a = self.arr_name(&et);
-                // Every index outside the literal holds its first element, so
-                // the type facts of `[T]` (which speak of all indices) hold
-                // for a non-empty literal even when `T` is recursive and has
-                // no known default value.
+                // Every index outside the literal holds its first element (any
+                // filler would do: the type facts of `[T]` speak of the indices
+                // below the length only, so `[]` of a refinement type needs no
+                // value of it).
                 let d = match terms.first() {
                     Some(t) => t.clone(),
                     None => self.default_of(&et),
@@ -1679,9 +1681,12 @@ impl<'a> Gen<'a> {
                 let t = format!("(select (dat_{a} {ta}) {ti})");
                 // an element of a recursive type: its facts are not under the
                 // array's quantifier (see `wf_body`), so state them here
+                // Only in code, where the read is in bounds and the array was
+                // built by checked code; a specification may build arrays of
+                // values that break the type (`[Leaf(0)][0]`).
                 if let TypeRef::Named(n) = self.ctx.base(&elem) {
-                    if self.ctx.is_rec(&n) {
-                        self.push_type_fact(assume, format!("({} {t})", wf_name(&n)));
+                    if self.ctx.is_rec(&n) && !spec {
+                        self.push_type_fact(assume, format!("(=> (and (<= 0 {ti}) (< {ti} (ln_{a} {ta}))) ({} {t}))", wf_name(&n)));
                     }
                 }
                 (t, elem)
@@ -1995,7 +2000,11 @@ impl<'a> Gen<'a> {
     }
 
     fn call(&mut self, e: &Expr, name: &str, args: &[Expr], env: &Env, assume: &mut Vec<FactId>, spec: bool) -> (String, TypeRef) {
-        let targs: Vec<(String, TypeRef)> = args.iter().map(|a| self.eval(a, env, assume, spec)).collect();
+        // `array(0, x)` (what `[]` becomes) holds no element: its filler is
+        // never read in code, so it need not satisfy the element type
+        let empty = name == "array" && args.len() == 2 && matches!(args[0].kind, ExprKind::Int(0));
+        let targs: Vec<(String, TypeRef)> =
+            args.iter().enumerate().map(|(i, a)| self.eval(a, env, assume, spec || (empty && i == 1))).collect();
         if let Some((op, kind)) = fixed_builtin(name) {
             return self.fixed_call(op, kind, args, &targs, assume, spec);
         }
