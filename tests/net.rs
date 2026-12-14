@@ -761,3 +761,181 @@ fn http_server_with_one_task_per_connection() {
     drop(p);
     assert_eq!(srv.stop(), 0);
 }
+
+/// What a conformance case expects: a status in a range, or no answer yet
+/// (the server must wait for the rest of an incomplete request).
+enum Expect {
+    Status(u16, u16),
+    Wait,
+}
+
+/// HTTP/1.1 conformance (RFC 9110 / 9112), in the spirit of h1spec: each
+/// case is sent on its own connection, and the first status line (or the
+/// lack of one within 300 ms) is checked.
+fn conformance(port: u16) -> Vec<String> {
+    use std::io::{Read, Write};
+    use Expect::*;
+    let cases: Vec<(&str, &[u8], Expect)> = vec![
+        ("plain GET", b"GET /echo HTTP/1.1\r\nHost: x\r\n\r\n", Status(200, 299)),
+        ("HTTP/1.0 without Host", b"GET /echo HTTP/1.0\r\n\r\n", Status(200, 299)),
+        ("empty header value", b"GET /echo HTTP/1.1\r\nHost: x\r\nX-Empty:\r\n\r\n", Status(200, 299)),
+        ("tabs and spaces around a value", b"GET /echo HTTP/1.1\r\nHost: x\r\nX-A: \t v \t\r\n\r\n", Status(200, 299)),
+        ("POST with Content-Length", b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello", Status(200, 299)),
+        ("chunked body", b"POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n", Status(200, 299)),
+        ("Expect: 100-continue", b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n", Status(100, 100)),
+        ("missing Host", b"GET /echo HTTP/1.1\r\n\r\n", Status(400, 499)),
+        ("two Host fields", b"GET /echo HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", Status(400, 499)),
+        ("negative Content-Length", b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n", Status(400, 499)),
+        ("non-numeric Content-Length", b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 1x\r\n\r\nx", Status(400, 499)),
+        (
+            "Content-Length past 64 bits",
+            b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 99999999999999999999999\r\n\r\n",
+            Status(400, 499),
+        ),
+        (
+            "conflicting Content-Length values",
+            b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab",
+            Status(400, 499),
+        ),
+        (
+            "Transfer-Encoding with Content-Length",
+            b"POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\ncontent-length: 5\r\n\r\n0\r\n\r\n",
+            Status(400, 499),
+        ),
+        ("unknown Transfer-Encoding", b"POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\n\r\n", Status(400, 599)),
+        ("control byte in a value", b"GET /echo HTTP/1.1\r\nHost: x\r\nX-A: a\x01b\r\n\r\n", Status(400, 499)),
+        ("space before the colon", b"GET /echo HTTP/1.1\r\nHost : x\r\n\r\n", Status(400, 499)),
+        ("bad byte in a field name", b"GET /echo HTTP/1.1\r\nHost: x\r\nX(A): b\r\n\r\n", Status(400, 499)),
+        ("obsolete line folding", b"GET /echo HTTP/1.1\r\nHost: x\r\nX-A: a\r\n b\r\n\r\n", Status(400, 499)),
+        ("bare LF line ends", b"GET /echo HTTP/1.1\nHost: x\n\n", Status(400, 499)),
+        ("no HTTP version", b"GET /echo\r\nHost: x\r\n\r\n", Status(400, 599)),
+        ("unknown HTTP version", b"GET /echo HTTP/1.7\r\nHost: x\r\n\r\n", Status(400, 599)),
+        ("garbage before the method", b"\x00\x01GET /echo HTTP/1.1\r\nHost: x\r\n\r\n", Status(400, 599)),
+        ("incomplete method", b"GE", Wait),
+        ("incomplete target", b"GET /ec", Wait),
+        ("incomplete version", b"GET /echo HTTP/1", Wait),
+        ("incomplete request line", b"GET /echo HTTP/1.1\r", Wait),
+        ("incomplete field name", b"GET /echo HTTP/1.1\r\nHo", Wait),
+        ("incomplete field value", b"GET /echo HTTP/1.1\r\nHost: x", Wait),
+        ("head without the empty line", b"GET /echo HTTP/1.1\r\nHost: x\r\n", Wait),
+        ("incomplete body", b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhel", Wait),
+        ("incomplete chunk", b"POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel", Wait),
+    ];
+    let mut failed = Vec::new();
+    let threads: Vec<_> = cases
+        .into_iter()
+        .map(|(name, req, want)| {
+            std::thread::spawn(move || {
+                let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                s.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+                s.write_all(req).unwrap();
+                let mut buf = [0u8; 256];
+                let got = match s.read(&mut buf) {
+                    Ok(n) if n > 0 => {
+                        let line = String::from_utf8_lossy(&buf[..n]).to_string();
+                        line.get(9..12).and_then(|c| c.parse::<u16>().ok())
+                    }
+                    _ => None,
+                };
+                let ok = match (&want, got) {
+                    (Status(lo, hi), Some(c)) => *lo <= c && c <= *hi,
+                    (Wait, None) => true,
+                    _ => false,
+                };
+                if ok {
+                    None
+                } else {
+                    Some(format!("{name}: got {got:?}"))
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        if let Some(f) = t.join().unwrap() {
+            failed.push(f);
+        }
+    }
+    failed
+}
+
+#[test]
+fn http_server_conforms_to_http_1_1() {
+    let bin = build("kei-http-conformance");
+    for (mode, port) in [("5", 18209), ("6", 18210)] {
+        let srv = Server::start(&bin, mode, port);
+        let failed = conformance(port);
+        assert!(failed.is_empty(), "mode {mode}: {failed:?}");
+        assert_eq!(srv.stop(), 0);
+    }
+}
+
+/// Slow clients cannot starve the server: connections that trickle a head
+/// or a body a byte at a time, and connections that send nothing, are cut
+/// at the read timeout (400 ms here, counted from the first byte and not
+/// reset by each byte; the event loop looks at deadlines about once a
+/// second), while a normal client keeps being served.
+fn slow_clients(port: u16) {
+    use std::io::{Read, Write};
+    // 30 connections trickling a head, 10 trickling a body, 5 silent ones
+    let mut slow = Vec::new();
+    for k in 0..45 {
+        slow.push(std::thread::spawn(move || {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+            let t0 = Instant::now();
+            let msg: Vec<u8> = if k < 30 {
+                b"GET /echo HTTP/1.1\r\nHost: x\r\nX-Slow: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_vec()
+            } else if k < 40 {
+                let mut m = b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n".to_vec();
+                m.extend(std::iter::repeat_n(b'b', 1000));
+                m
+            } else {
+                Vec::new()
+            };
+            let mut i = 0;
+            let mut buf = [0u8; 512];
+            while t0.elapsed() < Duration::from_secs(4) {
+                if i < msg.len() && s.write_all(&msg[i..i + 1]).is_err() {
+                    return t0.elapsed();
+                }
+                i += 1;
+                match s.read(&mut buf) {
+                    // an answer (408 or 413) or the end: the server gave up
+                    Ok(_) => return t0.elapsed(),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut => {}
+                    Err(_) => return t0.elapsed(),
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            Duration::from_secs(99)
+        }));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    // meanwhile a normal client is answered promptly, again and again
+    for _ in 0..20 {
+        let t = Instant::now();
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(b"GET /echo HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+        assert!(t.elapsed() < Duration::from_millis(500), "a normal request took {:?}", t.elapsed());
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    for (k, h) in slow.into_iter().enumerate() {
+        let took = h.join().unwrap();
+        assert!(took < Duration::from_millis(2500), "slow connection {k} was kept for {took:?}");
+    }
+}
+
+#[test]
+fn slow_clients_do_not_starve_the_server() {
+    let bin = build("kei-http-slow");
+    // not the conformance test's ports: the two tests run in parallel
+    for (mode, port) in [("7", 18211), ("8", 18212)] {
+        let srv = Server::start(&bin, mode, port);
+        slow_clients(port);
+        assert_eq!(srv.stop(), 0);
+    }
+}

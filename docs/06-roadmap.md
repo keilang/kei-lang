@@ -90,7 +90,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | C1 | 構造化並行 v1（scope/spawn/await/cancel） | C | V4, L6 | v0.4 | ✅ |
 | C2 | チャネルと select | C | C1 | v0.4 | ✅ |
 | C3 | ネットワーク I/O と並行の統合 | C | C2, N1 | v0.4 | ✅ |
-| S4 | std/http の完成（ルータ・クライアント・タイムアウト） | S | C3, S3 | v0.4 | ⬜ |
+| S4 | std/http の完成（ルータ・クライアント・タイムアウト） | S | C3, S3 | v0.4 | ✅ |
 | S5 | std/crypto と TLS | S | L5 | v0.4 | 🚧 |
 | S6 | 耐量子暗号（ML-KEM・ML-DSA・SLH-DSA）とハイブリッド TLS | S | S5 | v0.5 | 🚧 |
 | S7 | std/encoding 先行分（hex・base64・utf8・percent） | S | — | v0.2 | ✅ |
@@ -98,7 +98,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | S9 | HTTP クライアント（平文 HTTP/1.1） | S | N1 | v0.2 | ✅ |
 | V5 | モジュラ検証（opaque/reveal・lemma・トリガ） | V | V1 | v0.4 | ✅ |
 | X3 | `kei spec`（LLM 用言語仕様）と skills | X | L2 | v0.4 | ✅ |
-| C4 | 決定的シミュレーションテスト | C | C2 | v0.5 | ⬜ |
+| C4 | 決定的シミュレーションテスト | C | C2 | v0.5 | ✅ |
 | V7 | `protocol` と有界モデル検査 | V | L4, C2 | v0.5 | ✅ |
 | V8 | `actor implements` と状態付き PBT | V | V7 | v0.5 | ✅ |
 | X4 | Kei 版 vericoding ベンチ | X | X1, X2 | v0.5 | ✅ |
@@ -120,6 +120,13 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | R4 | リリース工学（署名・SBOM・再現ビルド） | R | D5 | v1.0 | ⬜ |
 | R5 | v1.0 判定 | R | §1 の 6 条件 | v1.0 | ⬜ |
 | R6 | Rust コードの全撤去（CLI・コード生成・MCP の移植、stage0 の撤去） | R | R2 | v1.0 | ⬜ |
+| X9 | `kei review` の材料を増やす（受け入れ例と PBT で新旧の本体を比べ、最初の違いを示す） | X | X8 | v0.6 | ⬜ |
+| V11 | プロトコルの不変条件を帰納的に証明し、できなければ「深さ N までの保証」と示す | V | V7, V8 | v0.6 | ✅ |
+| V12 | `ensures` の充足可能性の検査（`decreases *` の関数と `extern` の空虚な契約） | V | V3 | v0.6 | ✅ |
+| S10 | std/http・std/tls の `Io` を細分化したケイパビリティに狭める | S | V4 | v0.6 | ✅ |
+| L9 | 書き方を 1 つに戻す（`net.now_ms`・`net.unix_time` と std/time、L7 後の `u64_lt`・`u64_le`） | L | L7 | v0.6 | ✅ |
+| D6 | ドキュメントと実装のずれを機械で止める（概念文書の更新、文書中のコード例の検査） | D | — | v0.6 | ✅ |
+| D7 | 多義の診断コードに安定した `reason` を付ける（K0229・K0208・K0202 など） | D | D2 | v0.6 | ⬜ |
 
 リリースの意味:
 - **v0.2「実用最小」**: ジェネリクスと `Result` で std を書き直せる。AI から MCP で使える。
@@ -308,6 +315,7 @@ graph LR
 **C4 決定的シミュレーションテスト**
 - 内容: スケジューラと時刻・ネットワークをシード固定の模擬実装に差し替えて並行プログラムをテストする（FoundationDB/TigerBeetle 型）。ケイパビリティ設計（`Clock`・`Net` を引数で渡す）がそのまま差し替え口になる。
 - 完了条件: `kei test --simulate --seed S` で同じシードなら同じインタリーブを再現。わざと競合のあるプロトコル実装のバグを 1 万シード以内で検出。
+- 実装: `kei test PATH --simulate [-n N] [--seed S]` は、パッケージの `main` を、すべてのタスクがメインスレッド上のファイバーとして走るスケジューラでビルドし、シードごとに実行する。タスクがチャネル・`select`・タスクの開始と待ち合わせ・ソケット・時計に触れるたびに、シード付きの生成器が次に走るタスクを選ぶ。時刻は仮想で、走れるタスクがなくなると次の期限まで進む。`std/net` はプロセス内のネットワークになり、読み書きはランダムな長さで分かれる。`std/rand` と `std/crypto.random` はシードから作った値を返す。失敗は最小のシードと再現コマンドを添えて `K0402` で報告する。`tests/sim/race`（2 人の客による二重引き出し）はシード 0 で見つかり、修正版の `tests/sim/atomic` は 1 万シードすべてに合格する。std/http のサーバーとクライアントも、1 つのプロセスの中でシミュレーションできる（`tests/sim/http`、[ADR 0059](adr/0059-deterministic-simulation.md)、`tests/sim.rs`）。
 
 ### S 標準ライブラリ
 
@@ -334,6 +342,7 @@ graph LR
 **S4 std/http の完成**
 - 内容: ルーティング、ミドルウェア、keep-alive、chunked、タイムアウト、HTTP クライアント。
 - 完了条件: h1spec 等の HTTP/1.1 準拠テストに合格。スローロリス等の負荷試験でワーカーが枯渇しない。JSON API の例題（CRUD）が std だけで書ける。
+- 実装: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`。タグはアプリケーションの列挙型で、`match` の網羅性で処理の書き忘れを防ぐ）と、ハンドラの中で呼ぶ補助関数 `security_headers`・`allow_origin`・`access_line`。h1spec は全 33 項目に合格し、同じ考え方による自前の 32 項目と、遅いクライアント 45 本の試験を、イベントループと 1 接続 1 タスクの両方で `tests/net.rs` に置いた。`examples/todo` の API をルーターで書き直した（[ADR 0056](adr/0056-http-router.md)）。
 
 **S5 std/crypto と TLS**
 - 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、SHA-1 は拒否。P-256・RSA PKCS#1 v1.5 は証明書チェーンでは受け入れ、ハンドシェイクの署名では拒否する。[ADR 0019](adr/0019-certificate-chain-signatures.md)）。
@@ -422,6 +431,18 @@ graph LR
 - 内容: `example withdraw_rejects_overdraft { given ... when ... then ... }` のように、要求の具体例を契約の隣に書く。`kei verify` は例が契約と矛盾しないこと（例が `requires` を満たし、`ensures` から結果が導けること）を証明し、`kei test` は例を実行する。例は「仕様が要求を表しているか」を人間が読んで確かめる入口になる。
 - 完了条件: examples/bank.kei に例を 5 つ書き、契約と矛盾する例はエラー（反例付き）になる。`kei cert` に関数ごとの例の数が出る。
 - 実装: 構文は given/when/then の語を足さず、`example 名前 { 文... }` とした（入力を作る文、呼び出し、`assert`）。呼び出しと `assert` のない例は K0230。検証は通常の呼び出し側と同じモジュラー検証で、失敗した `assert` については、契約が許すどの結果も満たさない（矛盾）か、別の結果も許す（契約が決めていない）かを追加の問い合わせで区別し、例を実行した結果（コードが例と一致するか）を添える。`kei test` は各例を 1 回実行し、`kei cert` に関数ごとの `examples` を加えた。examples/bank.kei に `withdraw`・`transfer` と例 5 つを加え、`credit` の契約を例が決まるところまで強めた（[ADR 0038](adr/0038-acceptance-examples.md)、`tests/example.rs`）。
+
+### 見直しで見つけた項目（コンセプト点検）
+
+設計の軸（ADR 0005）に照らして全体を見直したときに見つけた項目。`kei review` の判定は ADR 0053 で直した。残りの項目をここに挙げる。
+
+- **X9**: ADR 0053 で、契約が結果を決めない本体変更は人が読む側に入るようになった。次に、変更した関数を呼ぶ `example` を新旧の本体で実行し、PBT の入力でも新旧を比べて、最初に違いが出る入力（`fee(500): 5 → 10`）を添える。違いが見つからないことは保証ではないため、読む側からは外さない。
+- **V11**: action と actor の証明は、プロトコルの不変条件を前提にしている。しかしその前提は、有界の探索（既定の深さ 10）でしか確かめていない。そこで `P@init` と各 action の `ensures` に不変条件を入れて帰納的な証明を試み、通れば proved とする。通らなければ、証明書と `kei review` に「深さ N までの保証」（`complete` かどうかも）として示す。`--depth`・`--sequences` を既定より下げることは逃げ道として `escapes` に記録し、`--strict` で拒否する。
+- **V12**: `decreases *` の関数は `ensures false` を証明でき、呼び出しより後のコードが空虚に証明される。K0305 は自明な `ensures` しか見ないので、`kei verify --spec-check` に「`requires` と `ensures` を同時に満たす値があるか」の検査を加え、満たせなければエラーにする。信頼する `extern` の契約にも同じ検査をかける。
+- **S10**: std/http の公開関数 12 個と std/tls の 8 個が `Io` を受け取る。そのため http を使う関数は全権限を持ち、「どの外界に触るかがシグネチャで分かる」が崩れている。`Net`・`Clock`・`Proc` を複数の引数として受け取る形に狭める。あわせて、`main` 以外で `Io` を受け取る関数を `kei review` の対象にする。
+- **L9**: 同じことを書く方法が 2 つある。`net.now_ms`・`net.unix_time` を std/time に寄せ、L7 で `U64` に `<` が使えるようになった後は `u64_lt`・`u64_le` を廃止する。移行は `kei fix` のパッチで行う。
+- **D6**: `docs/02-concept.md` が、廃止したエフェクト行 `/ {async, net}`、`|r|` 形式のラムダ、メソッド呼び出しの `.map` などを使い、ADR 0028・0029・0031 と食い違っている。ADR 0048 と CHANGELOG は存在しない `time.sleep_ms` を参照している。概念文書を今の言語に合わせ、文書中の Kei のコード例を `kei check` にかけるテストを加える。
+- **D7**: `K0229` 1 つで、スコープ・タスク・チャネルの 6 種類ほどの誤用を表している。機械可読の原則に合わせ、番号は変えずに、診断の JSON に安定した `reason` の列挙を加える。
 
 ### P 性能（Gemini Neon 担当を想定）
 

@@ -65,6 +65,19 @@ protocol TwoPhase {
     invariant consistent: forall i in 0..3: forall j in 0..3: !(rm[i] is Committed && rm[j] is Aborted)
     // the TM counts an RM as prepared only after it said so
     invariant prepared_first: forall i in 0..3: tm_prepared[i] ==> prepared_msg[i] && !(rm[i] is Working)
+    // The invariants below make the ones above inductive: each action keeps
+    // all of them, so `kei check-protocol` proves them for every reachable
+    // state, not only for the states it explored.
+    // a decision is sent once, and only after the TM decided
+    invariant decided: (commit_msg ==> tm_done) && (abort_msg ==> tm_done) && !(commit_msg && abort_msg)
+    // an RM says it is prepared only after it stopped working
+    invariant said_prepared: forall i in 0..3: prepared_msg[i] ==> !(rm[i] is Working)
+    // an RM commits only after the TM said so
+    invariant committed: forall i in 0..3: rm[i] is Committed ==> commit_msg
+    // once the TM commits, every RM has prepared and none has aborted
+    invariant after_commit: commit_msg ==> (forall i in 0..3: !(rm[i] is Working) && !(rm[i] is Aborted))
+    // an RM that said it was prepared aborts only after the TM said so
+    invariant aborted_late: forall i in 0..3: rm[i] is Aborted && prepared_msg[i] ==> abort_msg
 }
 
 // The TM's decision.

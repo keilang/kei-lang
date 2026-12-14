@@ -334,7 +334,7 @@ fn header(ls: [Str], line: Int, bl: Int, bc: Int) -> Str
 }
 
 fn section_of(n: parse.Node) -> Int {
-    if n.kind == "type" || n.kind == "struct" || n.kind == "enum" {
+    if n.kind == "type" || n.kind == "struct" || n.kind == "enum" || n.kind == "capability" {
         return 0
     }
     if n.kind == "protocol" || n.kind == "actor" {

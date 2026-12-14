@@ -333,6 +333,46 @@ fn measure(cond: &str) -> Option<String> {
 }
 
 /// A fix for `d`, given the source of its file.
+/// `u64_lt(a, b)` (`u64_le`) to `a < b` (`a <= b`): the comparisons were
+/// removed once the operators compared `U64` values (ADR 0052). A call
+/// after `!` keeps parentheses, since `!a < b` would read differently.
+fn removed_u64_compare(d: &Diag, line: &str, l: usize) -> Option<Fix> {
+    let name = quoted(&d.message)?;
+    let op = if name == "u64_lt" { "<" } else { "<=" };
+    let cs: Vec<char> = line.chars().collect();
+    let start = word_cols(line, name).into_iter().next()?;
+    let open = start - 1 + name.chars().count();
+    if cs.get(open) != Some(&'(') {
+        return None;
+    }
+    // the two arguments: split at the top-level comma, up to the matching `)`
+    let (mut depth, mut comma, mut close) = (0i32, None, None);
+    let mut in_str = false;
+    for (i, &c) in cs.iter().enumerate().skip(open) {
+        match c {
+            '"' => in_str = !in_str,
+            _ if in_str => {}
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            ',' if depth == 1 => comma = Some(i),
+            _ => {}
+        }
+    }
+    let (comma, close) = (comma?, close?);
+    let a: String = cs[open + 1..comma].iter().collect();
+    let b: String = cs[comma + 1..close].iter().collect();
+    let negated = cs[..start - 1].iter().rev().find(|c| !c.is_whitespace()) == Some(&'!');
+    let text = format!("{} {op} {}", a.trim(), b.trim());
+    let text = if negated { format!("({text})") } else { text };
+    fix(format!("replace `{name}(a, b)` with `a {op} b`"), vec![edit(l + 1, start, close + 2, text)])
+}
+
 pub fn suggest(d: &Diag, src: &str) -> Option<Fix> {
     let lines: Vec<&str> = src.lines().collect();
     let l = (d.line as usize).checked_sub(1)?;
@@ -351,6 +391,7 @@ pub fn suggest(d: &Diag, src: &str) -> Option<Fix> {
             fix("write the NUL byte as `\\0`", vec![edit(l + 1, col, col + n, "\\0")])
         }
         "K0110" => syntax(d, &lines, l, col),
+        "K0201" if d.message.contains(" was removed: compare `U64` values") => removed_u64_compare(d, line, l),
         "K0201" => unknown_name(d, src, &lines, l, col),
         "K0202" => types(d, &lines, l, col),
         "K0203" => {

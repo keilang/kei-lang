@@ -1,0 +1,5 @@
+// A public set must not make a private function of the same name public.
+fn secret(n: Net) {
+}
+
+pub capability secret = Net

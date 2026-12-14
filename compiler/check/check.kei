@@ -614,8 +614,86 @@ fn chan_elem(t: Str) -> Str {
     return ""
 }
 
+// A capability narrower than `Io`: one of the seven (ADR 0029) or a set of
+// them, which the loader spells "Fs+Net+Clock" (ADR 0057).
 pub fn narrow_cap(t: Str) -> Bool {
-    return t == "Fs" || t == "Net" || t == "Clock" || t == "Rand" || t == "Env" || t == "Proc" || t == "Console"
+    return len(cap_flags(t)) == 7
+}
+
+// The members of a narrow capability as flags in the order of
+// `load.narrow_caps`; [] if `t` is not one. `Io` holds all seven.
+fn cap_flags(t: Str) -> [Bool] {
+    let ns = load.narrow_caps()
+    var set = array(len(ns), false)
+    let ps = load.cap_parts(t)
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i && i <= len(ps) && len(set) == len(ns)
+        decreases len(ps) - i
+    {
+        let b = index_of_str(ns, ps[i])
+        if b < 0 || b >= len(set) {
+            return array(0, false)
+        }
+        set[b] = true
+        i = i + 1
+    }
+    return set
+}
+
+fn index_of_str(xs: [Str], w: Str) -> Int
+    ensures -1 <= result && result < len(xs)
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == w {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// How to get a capability that holds `need`.
+fn cap_hint(need: Str) -> Str {
+    if need == "Io" {
+        return "a capability can be passed only for one it holds; take `Io` as a parameter and pass it down from `main`"
+    }
+    if find(need, '+') >= 0 {
+        return "a capability can be passed only for one it holds; take a set that holds " + mono.join(load.cap_parts(need), " + ")
+            + " (declare it with `capability Name = ...`) or `Io` as a parameter and pass it down from `main`"
+    }
+    return "a capability can be passed only for one it holds; take `" + need + "` (or `Io`, or a set that holds it) as a parameter and pass it down from `main`"
+}
+
+// Whether the capability `have` holds everything `need` does: `Io` holds
+// every capability, a set holds its members.
+pub fn cap_covers(have: Str, need: Str) -> Bool {
+    if have == "Io" {
+        return need == "Io" || narrow_cap(need)
+    }
+    if need == "Io" {
+        return have == "Io"
+    }
+    let h = cap_flags(have)
+    let n = cap_flags(need)
+    if len(h) != len(n) || len(h) == 0 {
+        return false
+    }
+    var k = 0
+    while k < len(n)
+        invariant 0 <= k && k <= len(n) && len(h) == len(n)
+        decreases len(n) - k
+    {
+        if n[k] && !h[k] {
+            return false
+        }
+        k = k + 1
+    }
+    return true
 }
 
 fn builtin_fn(n: Str) -> Bool {
@@ -734,9 +812,10 @@ fn base(g: Prog, t: Str) -> Str {
 }
 
 fn compatible(c: Ck, want: Str, got: Str) -> Bool {
-    // `Io` holds every capability, so it can be passed for a narrower one
-    if narrow_cap(want) && got == "Io" {
-        return true
+    // a capability can be passed for one it holds: `Io` for any, a set for
+    // any of its subsets (ADR 0029, 0057)
+    if narrow_cap(want) && (got == "Io" || narrow_cap(got)) {
+        return cap_covers(got, want)
     }
     // a task gets an end of the scope's channel
     // with exactly its element type: a refinement must not be lost or added
@@ -2971,11 +3050,11 @@ fn select_clock(inout c: Ck, k: Int) {
     let n = nd(c, k)
     if n.kind == "var" {
         let v = lookup(c, n.text)
-        if v.found && (v.ty == "Clock" || v.ty == "Io") {
+        if v.found && is_cap(v.ty) && !is_chan_end(v.ty) && cap_covers(v.ty, "Clock") {
             return
         }
     }
-    errh(&c, "K0209", k, "`after_millis` takes a `Clock` capability", "pass the function's `Clock` (or `Io`) parameter")
+    errh(&c, "K0209", k, "`after_millis` takes a `Clock` capability", "pass the function's `Clock` parameter (or `Io`, or a set that holds `Clock`)")
 }
 
 fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
@@ -3129,7 +3208,7 @@ fn mismatch(inout c: Ck, k: Int, want: Str, got: Str) {
             "F64 and Int never mix: convert with `f64_from(n)` or `f64_to_int(x)`, and write F64 literals with a fraction (`2.0`)")
     } else if has_u64(c.prog, want) != has_u64(c.prog, got) {
         errh(&c, "K0202", k, "expected " + want + ", found " + got,
-            "a U64 is a bit pattern, not an Int: convert with `u64_from`/`u64_to_int`, compare with `u64_lt`/`u64_le`, compute with `wrapping_add`, `bit_xor`, `rotr`, ...")
+            "a U64 is a bit pattern, not an Int: convert with `u64_from`/`u64_to_int`, compare with `<` and `<=` (unsigned), compute with `wrapping_add`, `bit_xor`, `rotr`, ...")
     } else {
         err(&c, "K0202", k, "expected " + want + ", found " + got)
     }
@@ -4660,8 +4739,8 @@ fn call_println(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
         return "()"
     }
     let t0 = expr(&c, args[0], md, g)
-    if t0 != "" && t0 != "Io" && t0 != "Console" {
-        errh(&c, "K0209", args[0], "println needs the `Console` (or `Io`) capability as its first argument", "take `io: Io` or `con: Console` as a parameter and pass it down from `main`")
+    if t0 != "" && !(is_cap(t0) && !is_chan_end(t0) && cap_covers(t0, "Console")) {
+        errh(&c, "K0209", args[0], "println needs a capability that holds `Console` as its first argument", "take `con: Console` (or `io: Io`, or a set that holds `Console`) as a parameter and pass it down from `main`")
     }
     let t1 = expr(&c, args[1], md, g)
     if t1 != "" {
@@ -4811,13 +4890,23 @@ fn call_fixed(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> S
 }
 
 // The U64 builtins (ADR 0030): conversions to and from `Int` and `U32`
-// halves, and unsigned comparisons.
+// halves. The unsigned comparisons `u64_lt` and `u64_le` cannot be written
+// since `<` and `<=` compare `U64` values (ADR 0052): one way to write each
+// thing. They remain the form that `compiler/mono` lowers those operators to.
 fn call_u64(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
 {
+    if name == "u64_lt" || name == "u64_le" {
+        var op = "<="
+        if name == "u64_lt" {
+            op = "<"
+        }
+        errh(&c, "K0201", k, q(name) + " was removed: compare `U64` values with `" + op + "`, which is unsigned", "write `a " + op + " b`; `kei fix` rewrites the call")
+        return "Bool"
+    }
     var n = 1
-    if name == "u64_of" || name == "u64_lt" || name == "u64_le" {
+    if name == "u64_of" {
         n = 2
     }
     if len(args) != n {
@@ -5072,7 +5161,7 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
     if t != "" && !compatible(c, p.ty, t) {
         if is_cap(p.ty) && is_cap(t) {
             errh(&c, "K0209", a, q(f.name) + " needs the capability " + q(p.ty) + ", but " + q(t) + " was passed",
-                "only `Io` can be passed for a narrower capability; take `" + p.ty + "` (or `Io`) as a parameter and pass it down from `main`")
+                cap_hint(p.ty))
         } else {
             err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
         }

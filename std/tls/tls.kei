@@ -27,6 +27,7 @@ import "std/crypto"
 import "std/encoding"
 import "std/net"
 import "std/os"
+import "std/time"
 import "std/x509"
 
 // ---- key schedule (RFC 8446 section 7.1)
@@ -1336,7 +1337,7 @@ pub fn server(id: Identity, secret: Str, kem_rand: Str, random: Str, salt: Str) 
 
 // A new server connection with fresh secrets from the operating system, or
 // `None` if there is no randomness.
-pub fn server_for(io: Io, id: Identity) -> Option<Session>
+pub fn server_for(io: Rand, id: Identity) -> Option<Session>
     ensures match result { Some(c) => session_ok(c), _ => true }
 {
     let r = core_or(crypto.random(io, 128))
@@ -1815,13 +1816,20 @@ fn on_client_finished(c: Session, msg: Str, body: Str) -> Step
 
 // ---- blocking connections
 
+// What each part of a connection may do (ADR 0057): moving bytes with a
+// deadline needs the network and the clock; a handshake also draws fresh
+// secrets; finding the system's roots reads a file named by the environment.
+pub capability Transport = Net + Clock
+pub capability Handshake = Transport + Rand
+pub capability TrustStore = Fs + Env
+
 // A TLS connection over TCP: the socket and the session state.
 pub struct Conn { tcp: net.Conn, session: Session }
 
-fn left_ms(io: Io, deadline: Int) -> Int
+fn left_ms(io: Clock, deadline: Int) -> Int
     ensures 0 <= result
 {
-    let now = net.now_ms(io)
+    let now = time.monotonic_millis(io)
     if deadline <= now {
         return 0
     }
@@ -1829,7 +1837,7 @@ fn left_ms(io: Io, deadline: Int) -> Int
 }
 
 // Sends all of `data`; "" on success, else why not.
-fn send_all(io: Io, tcp: net.Conn, data: Str, deadline: Int) -> Str {
+fn send_all(io: Transport, tcp: net.Conn, data: Str, deadline: Int) -> Str {
     var sent = 0
     while sent < len(data)
         invariant 0 <= sent && sent <= len(data)
@@ -1852,7 +1860,7 @@ fn send_all(io: Io, tcp: net.Conn, data: Str, deadline: Int) -> Str {
 
 // Waits for bytes and feeds them to the client; "" on progress, else why
 // the connection cannot go on.
-fn pump(io: Io, inout c: Conn, deadline: Int) -> Str
+fn pump(io: Transport, inout c: Conn, deadline: Int) -> Str
     requires session_ok(c.session)
     ensures session_ok(c.session)
 {
@@ -1886,19 +1894,19 @@ fn pump(io: Io, inout c: Conn, deadline: Int) -> Str
 // server only if its certificate chain leads to one of `roots` (for
 // example `system_roots(io)`) and is valid for `host` now. Everything, the
 // TCP connection included, must finish within `timeout_ms` milliseconds.
-pub fn dial(io: Io, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -> Result<Conn, Str>
+pub fn dial(io: Handshake, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
     if len(host) > 255 || len(host) == 0 {
         return Err("bad host name")
     }
-    var t = net.unix_time(io)
+    var t = time.unix_seconds(io)
     if t < 0 || t > 253402300799 {
         return Err("the system clock is out of range")
     }
     let now = x509.time_of_unix(t)
-    let deadline = net.now_ms(io) + timeout_ms
+    let deadline = time.monotonic_millis(io) + timeout_ms
     let r = core_or(crypto.random(io, 128))
     if len(r) != 128 {
         return Err("no randomness")
@@ -1925,7 +1933,7 @@ fn core_or(o: Option<Str>) -> Str {
 // SSL_CERT_FILE environment variable, else the first bundle found at the
 // usual places (Debian, Ubuntu and Alpine; Fedora and RHEL; macOS and the
 // BSDs; openSUSE). Certificates that do not parse are skipped.
-pub fn system_roots(io: Io) -> Result<[x509.Cert], Str> {
+pub fn system_roots(io: TrustStore) -> Result<[x509.Cert], Str> {
     var paths = ["/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem"]
     let env = os.env(io, "SSL_CERT_FILE")
     if env != "" {
@@ -1968,14 +1976,14 @@ pub fn roots_of(pem: Str) -> Result<[x509.Cert], Str> {
 
 // Like `dial`, but trusts the server only if it proves possession of `pin`
 // (its Ed25519 public key); the certificate it sends is not examined.
-pub fn dial_pinned(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
+pub fn dial_pinned(io: Handshake, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
     if len(pin) != 32 || len(host) > 255 {
         return Err("bad pin or host name")
     }
-    let deadline = net.now_ms(io) + timeout_ms
+    let deadline = time.monotonic_millis(io) + timeout_ms
     let r = core_or(crypto.random(io, 128))
     if len(r) != 128 {
         return Err("no randomness")
@@ -1991,7 +1999,7 @@ pub fn dial_pinned(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> R
     }
 }
 
-fn handshake_on(io: Io, tcp: net.Conn, st: Start, deadline: Int) -> Result<Conn, Str>
+fn handshake_on(io: Transport, tcp: net.Conn, st: Start, deadline: Int) -> Result<Conn, Str>
     requires session_ok(st.session)
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
@@ -2021,11 +2029,11 @@ fn handshake_on(io: Io, tcp: net.Conn, st: Start, deadline: Int) -> Result<Conn,
 // Completes the server side of a TLS 1.3 handshake on an accepted TCP
 // connection, presenting `id`, within `timeout_ms` milliseconds. On failure
 // the socket is closed (after an alert, where one can be sent).
-pub fn accept(io: Io, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Conn, Str>
+pub fn accept(io: Handshake, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= timeout_ms && timeout_ms <= 3600000
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
-    let deadline = net.now_ms(io) + timeout_ms
+    let deadline = time.monotonic_millis(io) + timeout_ms
     match server_for(io, id) {
         Some(sess) => { return handshake_server(io, tcp, sess, deadline) }
         None => {
@@ -2035,7 +2043,7 @@ pub fn accept(io: Io, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Co
     }
 }
 
-fn handshake_server(io: Io, tcp: net.Conn, sess: Session, deadline: Int) -> Result<Conn, Str>
+fn handshake_server(io: Transport, tcp: net.Conn, sess: Session, deadline: Int) -> Result<Conn, Str>
     requires session_ok(sess)
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
@@ -2058,7 +2066,7 @@ fn handshake_server(io: Io, tcp: net.Conn, sess: Session, deadline: Int) -> Resu
 }
 
 // Sends application data; "" on success, else why not.
-pub fn write(io: Io, inout c: Conn, data: Str, timeout_ms: Int) -> Str
+pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Str
     requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures session_ok(c.session)
 {
@@ -2067,16 +2075,16 @@ pub fn write(io: Io, inout c: Conn, data: Str, timeout_ms: Int) -> Str
     if is_done(c.session) {
         return error(c.session)
     }
-    return send_all(io, c.tcp, s.out, net.now_ms(io) + timeout_ms)
+    return send_all(io, c.tcp, s.out, time.monotonic_millis(io) + timeout_ms)
 }
 
 // Waits up to `timeout_ms` for application data. `Ok("")` means the peer
 // closed the connection cleanly (close_notify).
-pub fn read(io: Io, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
+pub fn read(io: Transport, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
     requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures session_ok(c.session)
 {
-    let deadline = net.now_ms(io) + timeout_ms
+    let deadline = time.monotonic_millis(io) + timeout_ms
     while len(c.session.app) == 0
         invariant session_ok(c.session)
         decreases *
@@ -2099,14 +2107,14 @@ pub fn read(io: Io, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
 }
 
 // Sends close_notify (best effort) and closes the socket.
-pub fn shutdown(io: Io, inout c: Conn)
+pub fn shutdown(io: Transport, inout c: Conn)
     requires session_ok(c.session)
     ensures session_ok(c.session)
 {
     let s = close(c.session)
     c.session = s.session
     if len(s.out) > 0 {
-        let ignored = send_all(io, c.tcp, s.out, net.now_ms(io) + 1000)
+        let ignored = send_all(io, c.tcp, s.out, time.monotonic_millis(io) + 1000)
     }
     net.close(io, c.tcp)
 }

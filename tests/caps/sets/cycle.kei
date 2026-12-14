@@ -1,0 +1,5 @@
+capability A = Net + B
+capability B = Clock + A
+
+fn main(io: Io) {
+}

@@ -4,7 +4,20 @@
 
 ## [Unreleased]
 
+### 追加
+- `std/http` の仕上げ（ロードマップ S4）: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`、HEAD は GET のルートにも一致）と `not_found`・`not_allowed`・`allow`、ハンドラの中で呼ぶ `security_headers`・`allow_origin`・`access_line` を追加。行末が CR のない LF の要求は、タイムアウトを待たずに 400 で返すようにした。HTTP/1.1 準拠テスト 32 項目と遅いクライアントの試験を、イベントループと 1 接続 1 タスクの両方で追加。`examples/todo` の API をルーターで書き直した（ADR 0056）
+- 決定的シミュレーション（ロードマップ C4）: `kei test PATH --simulate [-n N] [--seed S]` は、パッケージの `main` を、すべてのタスクが 1 スレッド上で走るスケジューラでシードごとに実行する。タスクがチャネル・`select`・タスクの開始と待ち合わせ・ソケット・時計に触れるたびに、シード付きの生成器が次に走るタスクを選ぶので、同じシードなら同じインタリーブになる。時刻は仮想（待ちは実時間をかけずに進む）、`std/net` はプロセス内のネットワーク（読み書きがランダムな長さで分かれる）、`std/rand` と `std/crypto.random` はシードから決まる。終了状態が 0 でない実行、デッドロック、終わらない実行は、最小の失敗シードと再現コマンドを添えて `K0402` で報告する（ADR 0059）
+- プロトコルの不変条件の帰納的証明（ロードマップ V11）: `kei check-protocol`・`kei test`・`kei cert` が、`P@init` がすべての不変条件を満たし、各 action が不変条件とガードを満たす状態から不変条件を保つことを証明する。すべて証明できれば、探索の深さによらず到達できる全状態で成り立つ（証明書の `assurance: proved`、手ごとの結果は `inductive`）。証明できなければ、全状態を探索したときは `complete`、そうでなければ `bounded` とし、保つと示せなかった手を警告 `K0240` で挙げる。`kei cert --diff` は保証の低下を `protocol_assurance_lowered` で失敗にし、`kei review` は読むべき変更に挙げる。`--depth`・`--max-states`・`--sequences`・`--steps` を既定より下げることは逃げ道 `protocol_bounds_lowered` として証明書に残り、`--strict` は拒否する（`K0601`）。`examples/twophase.kei` に不変条件を 5 つ足し、帰納法で証明できるようにした（ADR 0054）
+- 満たせない `ensures` の検査（ロードマップ V12）: `kei verify --spec-check` は、`requires` と型の下でどの結果も満たせない `ensures` を警告 `K0308` で報告する（関数ごとの `unsatisfiable`）。そのような関数は `decreases *` のループで戻らないことでしか証明できず、呼び出しより後のコードは空虚に証明される。`kei cert` は、信頼する `extern` の契約が満たせなければ証拠を `failed` にして `ok` を偽にする（ADR 0055）
+- ケイパビリティの組に名前を付ける（ロードマップ S10）: `capability Transport = Net + Clock` で組を宣言できる（メンバーは狭いケイパビリティか別の組、`pub` で公開）。渡せるかどうかは包含で決まり、`Io` はすべてを、組はそのメンバーとより小さい組を受け付ける引数に渡せる。`Io` をメンバーにすること、未知のメンバー、循環は `K0209`、名前の重複は `K0205`。`kei cert` の `capabilities` には組をメンバーに分けて載せる。std/tls の公開関数を `Io` から `Transport`・`Handshake`・`TrustStore`・`Rand` に、std/http の公開関数を `Serve`（接続の処理）・`Host`（ワーカーを起こす `serve`・`listen`）・`Client`・`Net`・`Fs` に狭めた。リクエストを処理するコードは `Proc` を持たないので、プログラムを起動できない。`net.stopping` は `Proc` ではなく `Net` を取る（呼び出し側は今までどおり `Io` を渡せる）（ADR 0057）
+
+### 変更
+- 書き方を 1 つに戻した（ロードマップ L9）: `std/net` の `now_ms`・`unix_time` を削除し、時刻は `std/time` の `monotonic_millis`・`unix_seconds` に統一した（`monotonic_millis` は `0 <= result <= 2^62` を約束する）。std/http・std/tls・examples もそれに合わせた。`U64` の比較は `<`・`<=` などの演算子に統一し、`u64_lt`・`u64_le` は書けなくした（`K0201`。`kei fix` が `a < b` に書き換える）
+- 文書と実装のずれを止める（ロードマップ D6）: `docs/02-concept.md` を今の言語に合わせた（エフェクト行・`|r|` 形式のラムダ・メソッド呼び出しの `.map` をやめ、ケイパビリティ・構造化並行・`protocol` の現在の書き方と、保証レベル・`kei review`・`kei spec-lock` を反映）。`tests/docs.rs` が `docs/*.md` と README の ```` ```kei ```` のコード片をすべて `kei check` にかける（意図して不完全な片は ```` ```kei fragment ````）。ADR 0048 の `time.sleep_ms` を `time.sleep_millis` に直した
+- `kei review` の「機械が保証した変更」を、契約が結果を決めている関数に限った。`kei cert` は関数ごとに `determined`（戻り値と `inout` の最終値が契約で 1 つに決まるか。ケイパビリティを受け取る関数は常に偽）と `calls`（パッケージ内で呼ぶ関数）を記録する。証明済みで契約が変わらない本体の変更でも、ケイパビリティを受け取るインタフェースの関数は `io_changed`、結果が決まらないものは `behavior_open`、そうした関数から届く補助関数の変更は `helper_open` として「Read these」に挙がる（ADR 0053）
+
 ### 修正
+- zig cc の `-O2` が、契約の中の文字列添字を含む量化子ループを誤ってコンパイルし、正しいプログラムの実行時検査が範囲外で失敗することがあった。配列と同じく、契約の中の文字列の読み取りをインライン化しない関数で行うようにした
 - 検証器: 配列の型が要素について述べる事実を、長さ未満の添字に限った。篩型を要素に持つ配列に `[]` を入れる（`var a: [Pos] = []`）と、空の配列なのに証明できなかった。篩型を含む構造体・列挙型を要素に持つ配列の `[]` も証明できるようになった。あわせて健全性の穴を 2 つ塞いだ。1 つは、空の `[Never]` のように、要素型を満たす値がない配列を受け取る関数で、偽の事後条件が証明できたこと。もう 1 つは、仕様の中で組み立てた再帰型の配列（`[Leaf(0)][0]`）を読むと、型に合わない値についての誤った事実が関数の前提に入ったことである
 
 ## [0.3.0] - 2026-12-14

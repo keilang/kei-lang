@@ -1431,6 +1431,14 @@ pub fn date_line(t: Int) -> Str {
 // its buffer), stops reading while a response is pending (backpressure), and
 // is closed when it exceeds a limit or a deadline.
 
+// What serving may do (ADR 0057). `Serve` is what handling connections
+// needs: sockets with deadlines and fresh secrets for HTTPS. `Host` adds
+// `Proc` for starting worker processes, which only `serve` and `listen` do;
+// request handlers get `Serve` and cannot run programs. Neither reads files:
+// `static_file` takes `Fs` separately.
+pub capability Serve = Net + Clock + Rand
+pub capability Host = Serve + Proc
+
 pub struct Config {
     host: Str,
     port: Int,
@@ -1545,7 +1553,7 @@ fn blank_slot() -> Slot {
 
 // A slot for a newly accepted connection, or None if its TLS session cannot
 // be set up.
-fn open_slot(io: Io, c: net.Conn, id: Int, cfg: Config, now: Int) -> Option<Slot>
+fn open_slot(io: Rand, c: net.Conn, id: Int, cfg: Config, now: Int) -> Option<Slot>
     requires config_ok(cfg) && now_ok(now)
 {
     var s = blank_slot()
@@ -1567,13 +1575,13 @@ fn open_slot(io: Io, c: net.Conn, id: Int, cfg: Config, now: Int) -> Option<Slot
 
 // Listens, starts the worker processes and returns the server of this
 // worker. If listening fails, `running` is false and `error` says why.
-pub fn serve(io: Io, cfg: Config) -> Server
+pub fn serve(io: Host, cfg: Config) -> Server
     requires config_ok(cfg)
     ensures server_ok(result)
 {
     var srv = Server { cfg: cfg, ok: false, err: "", lst: net.Listener { h: -1 }, watching: false,
         slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
-        now: net.now_ms(io), date_t: -1, date: "", sweep_at: 0 }
+        now: time.monotonic_millis(io), date_t: -1, date: "", sweep_at: 0 }
     match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
         Err(m) => {
             srv.err = "listen on " + cfg.host + ":" + to_str(cfg.port) + ": " + m
@@ -1722,6 +1730,12 @@ fn read_head(inout s: Slot, cfg: Config, now: Int, date: Str)
     }
     let end = head_end(s.inbuf, from)
     if end == -1 && len(s.inbuf) < lim.max_head {
+        // a line that ends in a bare LF can never make a valid head: say
+        // so now instead of waiting for the read timeout
+        if bare_lf(s.inbuf, from) {
+            fail(&s, 400, cfg, now, date)
+            return
+        }
         s.scanned = len(s.inbuf)
         return
     }
@@ -1753,6 +1767,23 @@ fn read_head(inout s: Slot, cfg: Config, now: Int, date: Str)
         },
         _ => {},
     }
+}
+
+// Whether buf has an LF without a CR before it, at or after `from`.
+fn bare_lf(buf: Str, from: Int) -> Bool
+    requires 0 <= from
+{
+    var i = from
+    while i < len(buf)
+        invariant from <= i
+        decreases len(buf) - i
+    {
+        if buf[i] == 10 && (i == 0 || buf[i - 1] != 13) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 fn read_body(inout s: Slot, cfg: Config, now: Int, date: Str)
@@ -1795,7 +1826,7 @@ fn read_body(inout s: Slot, cfg: Config, now: Int, date: Str)
 
 // Reads what has arrived on a connection in state 1 or 2. Returns false if
 // the connection is finished and must be closed.
-fn on_readable(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
+fn on_readable(io: Net, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
     requires slot_ok(s) && config_ok(cfg) && now_ok(now)
     ensures slot_ok(s)
 {
@@ -1874,7 +1905,7 @@ fn tls_feed(inout s: Slot, raw: Str) -> Str
 }
 
 // Sends queued bytes. Returns false if the connection is finished.
-fn flush(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
+fn flush(io: Net, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
     requires slot_ok(s) && config_ok(cfg) && now_ok(now)
     ensures slot_ok(s)
 {
@@ -1915,7 +1946,7 @@ fn flush(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
 }
 
 // Tells the poller what this connection waits for.
-fn rewatch(io: Io, inout s: Slot) {
+fn rewatch(io: Net, inout s: Slot) {
     var want = 0
     if s.st == 1 || s.st == 2 {
         want = 1
@@ -1931,7 +1962,7 @@ fn rewatch(io: Io, inout s: Slot) {
 
 // Closes a connection and frees its slot. An HTTPS connection whose output
 // is all sent first gets a close_notify alert (best effort, not waited for).
-fn drop_conn(io: Io, inout s: Slot) {
+fn drop_conn(io: Net, inout s: Slot) {
     match s.sess {
         Some(t) => {
             if tls.is_valid(t) && tls.is_connected(t) && s.sent >= len(s.out) {
@@ -1959,7 +1990,7 @@ fn take_slots(inout srv: Server) -> [Slot]
 
 // After handling a connection: frees it when it is finished (-1), reports
 // a completed request (1), and updates what the poller watches.
-fn finish(io: Io, inout s: Slot, alive: Bool) -> Int
+fn finish(io: Net, inout s: Slot, alive: Bool) -> Int
     ensures -1 <= result && result <= 1
 {
     if !alive || s.st == 0 {
@@ -1974,7 +2005,7 @@ fn finish(io: Io, inout s: Slot, alive: Bool) -> Int
 }
 
 // Handles readiness of one connection. Returns false if it is finished.
-fn on_event(io: Io, inout s: Slot, ev: net.Event, cfg: Config, now: Int, date: Str) -> Bool
+fn on_event(io: Net, inout s: Slot, ev: net.Event, cfg: Config, now: Int, date: Str) -> Bool
     requires config_ok(cfg) && now_ok(now)
 {
     if !slot_ok(s) {
@@ -1995,7 +2026,7 @@ fn on_event(io: Io, inout s: Slot, ev: net.Event, cfg: Config, now: Int, date: S
 
 // A connection whose deadline passed: a request that is too slow gets 408,
 // an idle or stuck connection is closed. Returns false to close it now.
-fn expire(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
+fn expire(io: Net, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
     requires config_ok(cfg) && now_ok(now)
 {
     if !slot_ok(s) || (s.st == 1 && len(s.inbuf) == 0) || s.st >= 5 {
@@ -2030,7 +2061,7 @@ fn take_ready(inout srv: Server) -> [Int]
     return r
 }
 
-fn accept_all_mut(io: Io, inout slots: [Slot], inout o: Books, lst: net.Listener, cfg: Config, now: Int)
+fn accept_all_mut(io: Serve, inout slots: [Slot], inout o: Books, lst: net.Listener, cfg: Config, now: Int)
     requires config_ok(cfg) && now_ok(now) && 0 <= o.active && o.active <= cfg.max_conns && len(slots) <= 16777216
     ensures 0 <= o.active && o.active <= cfg.max_conns && len(slots) <= 16777216
     ensures len(o.ready) == len(old(o).ready)
@@ -2076,7 +2107,7 @@ fn accept_all_mut(io: Io, inout slots: [Slot], inout o: Books, lst: net.Listener
     }
 }
 
-fn sweep_mut(io: Io, inout slots: [Slot], inout o: Books, cfg: Config, now: Int, date: Str, draining: Bool)
+fn sweep_mut(io: Net, inout slots: [Slot], inout o: Books, cfg: Config, now: Int, date: Str, draining: Bool)
     requires config_ok(cfg) && now_ok(now) && 0 <= o.active && o.active <= cfg.max_conns
     ensures 0 <= o.active && o.active <= cfg.max_conns && len(slots) == len(old(slots))
     ensures len(o.ready) >= len(old(o).ready)
@@ -2103,7 +2134,7 @@ fn sweep_mut(io: Io, inout slots: [Slot], inout o: Books, cfg: Config, now: Int,
     }
 }
 
-fn dispatch_mut(io: Io, inout slots: [Slot], inout o: Books, evs: [net.Event], lst: net.Listener, accepting: Bool, cfg: Config,
+fn dispatch_mut(io: Serve, inout slots: [Slot], inout o: Books, evs: [net.Event], lst: net.Listener, accepting: Bool, cfg: Config,
     now: Int, date: Str)
     requires config_ok(cfg) && now_ok(now) && 0 <= o.active && o.active <= cfg.max_conns
     ensures 0 <= o.active && o.active <= cfg.max_conns && len(o.ready) >= len(old(o).ready)
@@ -2147,7 +2178,7 @@ fn books(b: Books, delta: Int, k: Int) -> Books
 }
 
 // Closes connections whose deadline has passed (and, while draining, idle ones).
-fn sweep(io: Io, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str, draining: Bool) -> Books
+fn sweep(io: Net, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str, draining: Bool) -> Books
     requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
     ensures 0 <= result.active && result.active <= cfg.max_conns && len(slots) == len(old(slots))
     ensures len(result.ready) >= len(b.ready)
@@ -2176,7 +2207,7 @@ fn sweep(io: Io, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str
 }
 
 // Accepts waiting connections, up to the connection limit.
-fn accept_all(io: Io, inout slots: [Slot], b: Books, lst: net.Listener, cfg: Config, now: Int) -> Books
+fn accept_all(io: Serve, inout slots: [Slot], b: Books, lst: net.Listener, cfg: Config, now: Int) -> Books
     requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns && len(slots) <= 16777216
     ensures 0 <= result.active && result.active <= cfg.max_conns && len(slots) <= 16777216
     ensures len(result.ready) == len(b.ready)
@@ -2223,7 +2254,7 @@ fn accept_all(io: Io, inout slots: [Slot], b: Books, lst: net.Listener, cfg: Con
     return o
 }
 
-fn close_all(io: Io, inout slots: [Slot])
+fn close_all(io: Net, inout slots: [Slot])
     ensures len(slots) == len(old(slots))
 {
     let n0 = len(slots)
@@ -2272,12 +2303,12 @@ fn pop_ready(inout srv: Server) -> Next
 }
 
 // Refreshes the clock and the cached Date line.
-fn tick(io: Io, inout srv: Server)
+fn tick(io: Clock, inout srv: Server)
     requires server_ok(srv)
     ensures server_ok(srv)
 {
-    srv.now = net.now_ms(io)
-    let t = net.unix_time(io)
+    srv.now = time.monotonic_millis(io)
+    let t = time.unix_seconds(io)
     if t != srv.date_t {
         srv.date_t = t
         srv.date = date_line(t)
@@ -2285,7 +2316,7 @@ fn tick(io: Io, inout srv: Server)
 }
 
 // Handles the events of one wait.
-fn dispatch(io: Io, inout slots: [Slot], b: Books, evs: [net.Event], lst: net.Listener, accepting: Bool, cfg: Config, now: Int,
+fn dispatch(io: Serve, inout slots: [Slot], b: Books, evs: [net.Event], lst: net.Listener, accepting: Bool, cfg: Config, now: Int,
     date: Str) -> Books
     requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
     ensures 0 <= result.active && result.active <= cfg.max_conns && len(result.ready) >= len(b.ready)
@@ -2318,7 +2349,7 @@ fn dispatch(io: Io, inout slots: [Slot], b: Books, evs: [net.Event], lst: net.Li
     return o
 }
 
-fn sweep_if_due(io: Io, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str, draining: Bool) -> Books
+fn sweep_if_due(io: Net, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str, draining: Bool) -> Books
     requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
     ensures 0 <= result.active && result.active <= cfg.max_conns && len(result.ready) >= len(b.ready)
 {
@@ -2333,7 +2364,7 @@ fn sweep_if_due(io: Io, inout slots: [Slot], b: Books, cfg: Config, now: Int, da
 // The listener and shutdown state after a round.
 struct Ctl { accepting: Bool, draining: Bool, drain_until: Int, stop: Bool }
 
-fn control(io: Io, lst: net.Listener, c: Ctl, active: Int, cfg: Config, now: Int) -> Ctl
+fn control(io: Net, lst: net.Listener, c: Ctl, active: Int, cfg: Config, now: Int) -> Ctl
     requires config_ok(cfg) && now_ok(now)
 {
     var o = c
@@ -2358,7 +2389,7 @@ fn control(io: Io, lst: net.Listener, c: Ctl, active: Int, cfg: Config, now: Int
 
 // One round of the event loop: waits for I/O (at most a second) and
 // processes it.
-fn pump(io: Io, inout srv: Server)
+fn pump(io: Serve, inout srv: Server)
     requires server_ok(srv)
     ensures server_ok(srv)
 {
@@ -2394,7 +2425,7 @@ fn pump(io: Io, inout srv: Server)
 // Waits for and processes I/O until a request is ready, then returns it.
 // Returns Idle after about a second without a request, so the loop can do
 // other work, and when the server has stopped.
-pub fn next(io: Io, inout srv: Server) -> Next {
+pub fn next(io: Serve, inout srv: Server) -> Next {
     if !server_ok(srv) {
         return Idle
     }
@@ -2411,7 +2442,7 @@ pub fn next(io: Io, inout srv: Server) -> Next {
 // waiting for a response (already answered, or its connection closed) is
 // ignored. The connection is kept alive if the client allows it and the
 // server is not stopping.
-pub fn reply(io: Io, inout srv: Server, ticket: Int, resp: Response) {
+pub fn reply(io: Serve, inout srv: Server, ticket: Int, resp: Response) {
     if !server_ok(srv) {
         return
     }
@@ -2442,7 +2473,7 @@ pub fn reply(io: Io, inout srv: Server, ticket: Int, resp: Response) {
     }
 }
 
-fn send_response(io: Io, inout s: Slot, resp: Response, draining: Bool, cfg: Config, now: Int, date: Str) -> Bool
+fn send_response(io: Serve, inout s: Slot, resp: Response, draining: Bool, cfg: Config, now: Int, date: Str) -> Bool
     requires config_ok(cfg) && now_ok(now)
 {
     if !slot_ok(s) {
@@ -2511,13 +2542,13 @@ pub struct Conn {
 
 // Listens and starts the worker processes, like `serve`, for a server that
 // takes its connections with `accept`.
-pub fn listen(io: Io, cfg: Config) -> Server
+pub fn listen(io: Host, cfg: Config) -> Server
     requires config_ok(cfg)
     ensures server_ok(result)
 {
     var srv = Server { cfg: cfg, ok: false, err: "", lst: net.Listener { h: -1 }, watching: false,
         slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
-        now: net.now_ms(io), date_t: -1, date: "", sweep_at: 0 }
+        now: time.monotonic_millis(io), date_t: -1, date: "", sweep_at: 0 }
     match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
         Err(m) => {
             srv.err = "listen on " + cfg.host + ":" + to_str(cfg.port) + ": " + m
@@ -2536,7 +2567,7 @@ pub fn listen(io: Io, cfg: Config) -> Server
 // At the connection limit it waits for connections to close instead. Once
 // the server is asked to stop, it closes the listening socket and
 // `running` becomes false.
-pub fn accept(io: Io, inout srv: Server) -> Option<Conn> {
+pub fn accept(io: Serve, inout srv: Server) -> Option<Conn> {
     if !server_ok(srv) || !srv.ok {
         return None
     }
@@ -2590,10 +2621,10 @@ fn conn_ok(c: Conn) -> Bool {
 // the second changes).
 struct Tick { now: Int, t: Int, date: Str }
 
-fn tick_of(io: Io, date_t: Int, date: Str) -> Tick
+fn tick_of(io: Clock, date_t: Int, date: Str) -> Tick
     ensures now_ok(result.now)
 {
-    var o = Tick { now: net.now_ms(io), t: net.unix_time(io), date: date }
+    var o = Tick { now: time.monotonic_millis(io), t: time.unix_seconds(io), date: date }
     if o.t != date_t {
         o.date = date_line(o.t)
     }
@@ -2623,11 +2654,11 @@ fn wait_ms(deadline: Int, now: Int) -> Int
 // Closes the connection; `receive` then returns None. A task that stops
 // serving before `receive` returned None must call this, or the connection
 // stays open (and counts against `max_conns`).
-pub fn close(io: Io, inout c: Conn) {
+pub fn close(io: Net, inout c: Conn) {
     conn_close(io, &c)
 }
 
-fn conn_close(io: Io, inout c: Conn) {
+fn conn_close(io: Net, inout c: Conn) {
     if c.s.st != 0 {
         var s = c.s
         c.s = blank_slot()
@@ -2638,7 +2669,7 @@ fn conn_close(io: Io, inout c: Conn) {
 
 // One wait on the connection: sends what is queued, or reads what arrives,
 // or handles a passed deadline. Returns false if the connection is finished.
-fn conn_step(io: Io, inout c: Conn, now: Int) -> Bool
+fn conn_step(io: Net, inout c: Conn, now: Int) -> Bool
     requires conn_ok(c) && now_ok(now)
 {
     let cfg = c.cfg
@@ -2674,7 +2705,7 @@ fn conn_step(io: Io, inout c: Conn, now: Int) -> Bool
 // once the connection is finished (it is then closed). Answer each request
 // with `send` before asking for the next; a request left unanswered gets
 // 500 and the connection is closed.
-pub fn receive(io: Io, inout c: Conn) -> Option<Request> {
+pub fn receive(io: Serve, inout c: Conn) -> Option<Request> {
     while true
         decreases *
     {
@@ -2713,7 +2744,7 @@ pub fn receive(io: Io, inout c: Conn) -> Option<Request> {
 // it is written (within the write timeout). The connection is kept alive if
 // the client allows it and the server is not stopping. Does nothing if no
 // request is waiting for a response.
-pub fn send(io: Io, inout c: Conn, resp: Response) {
+pub fn send(io: Serve, inout c: Conn, resp: Response) {
     if !conn_ok(c) || c.s.st != 4 {
         return
     }
@@ -3116,6 +3147,152 @@ fn has_slash(s: Str) -> Bool {
     return false
 }
 
+// ---- routing: a table of routes, matched in order. Handlers are not
+// stored in the table (function values are arguments only): a route carries
+// a tag of the application's own type, usually an enum, and the
+// application matches on the tag, so the compiler checks that every route
+// is handled.
+
+// A route: requests with this method whose path matches the pattern (see
+// `route_match`) go to `tag`. A GET route also serves HEAD.
+pub struct Route<R> { method: Name, pattern: Str, tag: R }
+
+pub fn route<R>(method: Name, pattern: Str, tag: R) -> Route<R> {
+    return Route { method: method, pattern: pattern, tag: tag }
+}
+
+// What `match_route` found for a request.
+pub enum Routed<R> {
+    // the first route that matches, with the path's captures
+    Matched(R, [Str]),
+    // no route's pattern matches the path
+    NoRoute,
+    // patterns match the path, but none for this method: the methods
+    // that would be allowed (for the Allow header of a 405)
+    NotAllowed([Name]),
+}
+
+// The first route (in table order) whose method and pattern match the
+// request; HEAD requests also match GET routes.
+pub fn match_route<R>(routes: [Route<R>], req: Request) -> Routed<R> {
+    var allowed: [Name] = array(0, "GET")
+    var i = 0
+    while i < len(routes)
+        invariant 0 <= i && i <= len(routes)
+        decreases len(routes) - i
+    {
+        let r = routes[i]
+        let m = route_match(r.pattern, req.path)
+        match m {
+            Some(caps) => {
+                if r.method == req.method || (req.method == "HEAD" && r.method == "GET") {
+                    return Matched(r.tag, caps)
+                }
+                allowed = add_method(allowed, r.method)
+                if r.method == "GET" {
+                    allowed = add_method(allowed, "HEAD")
+                }
+            },
+            None => {},
+        }
+        i = i + 1
+    }
+    if len(allowed) == 0 {
+        return NoRoute
+    }
+    return NotAllowed(allowed)
+}
+
+// The list with m added, unless it is there already.
+fn add_method(ms: [Name], m: Name) -> [Name] {
+    var i = 0
+    while i < len(ms)
+        invariant 0 <= i && i <= len(ms)
+        decreases len(ms) - i
+    {
+        if ms[i] == m {
+            return ms
+        }
+        i = i + 1
+    }
+    return push(ms, m)
+}
+
+// 404 Not Found, as plain text.
+pub fn not_found() -> Response {
+    return text(404, "not found\n")
+}
+
+// 405 Method Not Allowed, as plain text, with the Allow header.
+pub fn not_allowed(methods: [Name]) -> Response {
+    return allow(text(405, "method not allowed\n"), methods)
+}
+
+// The response with an Allow header listing the methods.
+pub fn allow(r: Response, methods: [Name]) -> Response {
+    var list = ""
+    var i = 0
+    while i < len(methods)
+        invariant 0 <= i && i <= len(methods)
+        decreases len(methods) - i
+    {
+        if i > 0 {
+            list = list + ", "
+        }
+        list = list + methods[i]
+        i = i + 1
+    }
+    // always true (tokens joined by ", "); checked rather than proved
+    if is_field_value(list) {
+        return with_header(r, "allow", list)
+    }
+    return r
+}
+
+// ---- response helpers that a handler applies itself (there is no hidden
+// middleware chain: each step is a call in the handler)
+
+// Headers that make browsers stricter with the response: no MIME
+// sniffing, no framing by other sites, and no Referer to other sites.
+pub fn security_headers(r: Response) -> Response {
+    let a = with_header(r, "x-content-type-options", "nosniff")
+    let b = with_header(a, "x-frame-options", "DENY")
+    return with_header(b, "referrer-policy", "same-origin")
+}
+
+// Allows the given origin (for example `https://example.com`, or `*`) to
+// read the response from scripts (CORS).
+pub fn allow_origin(r: Response, origin: Value) -> Response {
+    let a = with_header(r, "access-control-allow-origin", origin)
+    return with_header(a, "vary", "origin")
+}
+
+// One line for an access log: method, path, status, body length and the
+// time taken. Bytes that could forge log lines (controls, non-ASCII) in the
+// method or path are written as `%XX`.
+pub fn access_line(req: Request, resp: Response, millis: Int) -> Str {
+    return log_safe(req.method) + " " + log_safe(req.path) + " " + to_str(resp.status) + " " + to_str(len(resp.body)) + " "
+        + to_str(millis) + "ms"
+}
+
+fn log_safe(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if 33 <= c && c <= 126 && c != '%' {
+            o = o + from_byte(c)
+        } else {
+            o = o + "%" + encoding.hex_encode(from_byte(c))
+        }
+        i = i + 1
+    }
+    return o
+}
+
 fn ends_with(s: Str, suffix: Str) -> Bool {
     return len(s) >= len(suffix) && substr(s, len(s) - len(suffix), len(s)) == suffix
 }
@@ -3149,7 +3326,7 @@ pub fn content_type(name: Str) -> Str
 // `x-content-type-options: nosniff`. A missing or unreadable file is 404.
 // Symbolic links inside `root` are followed, so keep `root` free of links
 // that point outside it.
-pub fn serve_file(io: Io, root: Str, path: SafePath) -> Response {
+pub fn serve_file(io: Fs, root: Str, path: SafePath) -> Response {
     var p = path
     if p[len(p) - 1] == '/' {
         p = p + "index.html"
@@ -3171,7 +3348,7 @@ pub fn serve_file(io: Io, root: Str, path: SafePath) -> Response {
 // only then matched against the prefix, so `/static/../secret` is `/secret`
 // and does not match; a path that cannot be made safe (a broken escape, NUL
 // or backslash) is 400, and a path outside the prefix is 404.
-pub fn static_file(io: Io, prefix: Str, root: Str, req: Request) -> Response {
+pub fn static_file(io: Fs, prefix: Str, root: Str, req: Request) -> Response {
     if req.method != "GET" && req.method != "HEAD" {
         return with_header(text(405, "method not allowed\n"), "allow", "GET, HEAD")
     }
@@ -3186,7 +3363,7 @@ pub fn static_file(io: Io, prefix: Str, root: Str, req: Request) -> Response {
     }
 }
 
-fn serve_under(io: Io, prefix: Str, root: Str, c: Result<SafePath, PathError>) -> Response {
+fn serve_under(io: Fs, prefix: Str, root: Str, c: Result<SafePath, PathError>) -> Response {
     match c {
         Ok(p) => {
             let rest = strip_prefix(p, prefix)
@@ -3236,6 +3413,10 @@ fn strip_prefix(p: Str, prefix: Str) -> Str {
 // limits apply. `https://` uses `std/tls`: the server's certificate chain
 // is validated against `ClientOptions.roots`, or the system's root store
 // (`tls.system_roots`) when empty.
+
+// What a request may do: the network with a deadline, a handshake for
+// `https://`, and the system's trusted roots (a file named by the environment).
+pub capability Client = tls.Handshake + tls.TrustStore
 
 pub struct Url {
     // whether the scheme is https
@@ -3382,7 +3563,7 @@ pub fn client_defaults() -> ClientOptions {
 }
 
 // GET with the default options.
-pub fn get(io: Io, url: Str) -> Result<ClientResponse, Str> {
+pub fn get(io: Client, url: Str) -> Result<ClientResponse, Str> {
     return fetch(io, "GET", url, array(0, Header { name: "x", value: "" }), "", client_defaults())
 }
 
@@ -3418,7 +3599,7 @@ fn request_bytes(method: Str, u: Url, headers: [Header], body: Str) -> Str {
 // every header a valid field; otherwise nothing is sent. `Err(why)` explains
 // why there is no response: a bad URL or header, a connection error, a
 // timeout, or a response that is malformed or over the limits.
-pub fn fetch(io: Io, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<ClientResponse, Str> {
+pub fn fetch(io: Client, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<ClientResponse, Str> {
     if !is_token(method) {
         return Err("invalid method")
     }
@@ -3446,7 +3627,7 @@ pub fn fetch(io: Io, method: Str, url: Str, headers: [Header], body: Str, opt: C
     }
 }
 
-fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
+fn exchange(io: Client, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
     requires 1 <= opt.timeout_ms && opt.timeout_ms <= 86400000 && limits_ok(opt.limits)
 {
     if u.port < 0 || u.port > 65535 {
@@ -3455,7 +3636,7 @@ fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Re
     if u.secure {
         return exchange_tls(io, u, req, head_only, opt)
     }
-    let deadline = net.now_ms(io) + opt.timeout_ms
+    let deadline = time.monotonic_millis(io) + opt.timeout_ms
     let d = net.dial(io, u.host, u.port, opt.timeout_ms)
     match d {
         Ok(c) => {
@@ -3476,14 +3657,14 @@ fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Re
 
 // The same over TLS: the server's chain is validated against `opt.roots`,
 // or the system's roots when there are none.
-fn exchange_tls(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
+fn exchange_tls(io: Client, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
     requires 1 <= opt.timeout_ms && opt.timeout_ms <= 86400000 && limits_ok(opt.limits) && 0 <= u.port && u.port <= 65535
 {
     var roots = opt.roots
     if len(roots) == 0 {
         roots = tls.system_roots(io)?
     }
-    let deadline = net.now_ms(io) + opt.timeout_ms
+    let deadline = time.monotonic_millis(io) + opt.timeout_ms
     let budget = if opt.timeout_ms > 3600000 { 3600000 } else { opt.timeout_ms }
     var c = tls.dial(io, u.host, u.port, roots, budget)?
     let e = tls.write(io, &c, req, budget)
@@ -3496,7 +3677,7 @@ fn exchange_tls(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -
     return r
 }
 
-fn receive_tls(io: Io, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
+fn receive_tls(io: tls.Transport, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
     requires limits_ok(lim) && tls.session_ok(c.session)
     ensures tls.session_ok(c.session)
 {
@@ -3537,10 +3718,10 @@ fn receive_tls(io: Io, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline
 }
 
 // Milliseconds left before the deadline (0 when it has passed).
-fn left(io: Io, deadline: Int) -> Int
+fn left(io: Clock, deadline: Int) -> Int
     ensures 0 <= result
 {
-    let now = net.now_ms(io)
+    let now = time.monotonic_millis(io)
     if deadline <= now {
         return 0
     }
@@ -3548,7 +3729,7 @@ fn left(io: Io, deadline: Int) -> Int
 }
 
 // "" when all of data was sent, else why not.
-fn send_all(io: Io, c: net.Conn, data: Str, deadline: Int) -> Str {
+fn send_all(io: tls.Transport, c: net.Conn, data: Str, deadline: Int) -> Str {
     var sent = 0
     while sent < len(data)
         invariant 0 <= sent && sent <= len(data)
@@ -3571,7 +3752,7 @@ fn send_all(io: Io, c: net.Conn, data: Str, deadline: Int) -> Str {
 
 // Reads until the response is complete (or the peer closes, or a limit or
 // the deadline is hit) and parses it.
-fn receive_response(io: Io, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
+fn receive_response(io: tls.Transport, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
     requires limits_ok(lim)
 {
     var buf = ""

@@ -1,6 +1,6 @@
 // Fine-grained capabilities (roadmap V4, ADR 0029).
 import "std/os"
-import "std/net"
+import "std/time"
 
 // Needs only the console: it cannot read files or open sockets.
 fn greet(con: Console, name: Str) {
@@ -9,7 +9,7 @@ fn greet(con: Console, name: Str) {
 
 // Two capabilities: the clock and the console.
 fn stamp(clk: Clock, con: Console) {
-    let t = net.now_ms(clk)
+    let t = time.monotonic_millis(clk)
     if t >= 0 {
         greet(con, "clock")
     }

@@ -86,18 +86,32 @@ fn main(io: Io) {
 | `serve_file(io, root, path: SafePath)` | `root` ディレクトリ配下のファイルを返します。`SafePath` しか受け取らないため、ディレクトリトラバーサルを起こすコードは型検査・証明を通りません。末尾が `/` のときは `index.html` を補い、Content-Type を拡張子から推定して `x-content-type-options: nosniff` を付与します。ファイルが存在しない・読めない場合は 404 を返します |
 | `static_file(io, prefix, root, req)` | URL パスの `prefix`（例: `"/static/"`）配下を `root` ディレクトリから配信します。パス全体をパーセント復号・正規化して**から** `prefix` と照合するため、`/static/../secret` は `/secret` になり一致せず 404 を返します。GET・HEAD 以外は 405、パーセント復号できないパスや安全にできないパス（NUL・`\` を含むなど）は 400 を返します |
 | `query_get(q, key) -> Param` | `application/x-www-form-urlencoded` 形式のクエリ `q` から `key` に一致する最初の値を復号して取り出します（`+` は空白として扱います）。`Found(Str)`・`Missing`・`Malformed` を返すため、不正な入力の見落としを防げます。欠落や不正な入力のときに `default` を返す簡易版 `query_or(q, key, default)` もあります |
+| `route(method, pattern, tag)` と `match_route(routes, req) -> Routed<R>` | ルートの表を先頭から照合します。一致したら `Matched(tag, captures)`、パスに一致するパターンがなければ `NoRoute`（404）、パスは一致してもメソッドが合わなければ `NotAllowed(methods)`（405。Allow ヘッダに載せるメソッドの一覧）を返します。HEAD は GET のルートにも一致します。`tag` にはアプリケーションの列挙型を使い、返ったタグを `match` で分岐させると、ルートの処理の書き忘れを網羅性の検査で防げます。405 の応答は `not_allowed(methods)`、またはエラー応答に `allow(resp, methods)` で Allow ヘッダを足して作ります（[ADR 0056](adr/0056-http-router.md)） |
+| `security_headers(resp)`・`allow_origin(resp, origin)`・`access_line(req, resp, millis)` | ハンドラの中で呼ぶ補助関数です（隠れたミドルウェアの連鎖はありません）。順に、ブラウザーを厳しくするヘッダ（nosniff・`x-frame-options: DENY`・`referrer-policy: same-origin`）の付与、CORS の許可、アクセスログの 1 行（制御文字や非 ASCII は `%XX` にします）を作ります |
 | `route_match(pattern, path) -> Option<[Str]>` | `/users/:id/files/*` のようなパターンで `path` を照合します。`:name` は 1 セグメント、末尾の `*` は残りすべて（空も可）を取り出し、パーセント復号した値の配列を `Some([Str])` で返します。パターンに一致しない場合、取り出した部分の復号に失敗した場合、または `:name` が `/` を含む値に復号される場合は `None` を返します |
 
-```kei
+```kei fragment
+enum Page {
+    UserPage,
+    NewUser,
+}
+
 fn handle(io: Io, req: http.Request) -> http.Response {
-    let m = http.route_match("/users/:id", req.path)
-    match m {
-        Some(caps) => {
-            if len(caps) == 1 {
-                return http.text(200, "user " + caps[0])
+    let routes = [http.route("GET", "/users/:id", UserPage), http.route("POST", "/users", NewUser)]
+    let found = http.match_route(routes, req)
+    match found {
+        http.Matched(page, caps) => {
+            match page {
+                UserPage => {
+                    if len(caps) == 1 {
+                        return http.text(200, "user " + caps[0])
+                    }
+                },
+                NewUser => { return http.text(201, "created\n") },
             }
         },
-        None => {},
+        http.NotAllowed(methods) => { return http.not_allowed(methods) },
+        http.NoRoute => {},
     }
     return http.static_file(io, "/", "public", req)   // /../ や %2e%2e では外に出られない
 }
@@ -135,7 +149,7 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 - `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `Err(理由)` を返します。
 - 呼び出し元のプロセスをブロックします。`http.serve` のハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります。1 接続 1 タスクのサーバー（`http.listen`）でも、名前解決は軽量タスクに対応していないため、その間はそのスケジューラのほかのタスクが待たされます。
 
-```kei
+```kei fragment
 let r = http.get(io, "http://127.0.0.1:8080/health")
 match r {
     Ok(resp) => { os.print(io, to_str(resp.status) + " " + resp.body) },
@@ -148,7 +162,7 @@ match r {
 ノンブロッキングのソケットと、それを待つポーラーです。ハンドルには世代番号が入っていて、`close` 後のハンドルは
 OS が同じ番号の fd を再利用していても拒否されます。
 
-`listen` / `accept` / `recv` / `send` / `close` / `peer` / `watch` / `wait` / `now_ms` / `unix_time` / `workers` / `stopping`、クライアント用の `dial`（タイムアウト付き接続）と `ready`（共有ポーラーを使わない単一ソケットの待機）。`listen` と `dial` は `Result` を返し、失敗時は理由（OS のエラーメッセージ）を持つ `Err` になります。
+`listen` / `accept` / `recv` / `send` / `close` / `peer` / `watch` / `wait` / `workers` / `stopping`、クライアント用の `dial`（タイムアウト付き接続）と `ready`（共有ポーラーを使わない単一ソケットの待機）。`listen` と `dial` は `Result` を返し、失敗時は理由（OS のエラーメッセージ）を持つ `Err` になります。
 
 ## 性能の目安
 

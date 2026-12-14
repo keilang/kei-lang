@@ -1,0 +1,50 @@
+// Roadmap C4: time passes when every task that can run is only polling.
+// A producer sleeps before it sends; the body polls the channel with a
+// zero time limit until the value comes. The clock stands still while a
+// task can run, so without this rule the poller would wait for ever. The random bytes of std/rand and std/crypto
+// come from the seed: the same seed prints the same bytes.
+import "std/crypto"
+import "std/encoding"
+import "std/os"
+import "std/rand"
+import "std/strconv"
+import "std/time"
+
+fn late(clk: Clock, out: Send<Int>) {
+    time.sleep_millis(clk, 5)
+    let sent = out.send(7)
+}
+
+fn main(io: Io) {
+    let start = time.monotonic_millis(io)
+    var got = 0
+    var polls = 0
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        s.spawn(late, io, ch)
+        while got == 0
+            decreases *
+        {
+            select {
+                let v = ch.recv() => {
+                    match v {
+                        Some(x) => { got = x }
+                        None => { got = -1 }
+                    }
+                }
+                after_millis(io, 0) => {
+                    if polls < 1000000 {
+                        polls = polls + 1
+                    }
+                }
+            }
+        }
+    }
+    os.print(io, "got " + strconv.format_int(got) + " after " + strconv.format_int(time.monotonic_millis(io) - start) + " ms\n")
+    var c = "none"
+    match crypto.random(io, 4) {
+        Some(b) => { c = encoding.hex_encode(b) }
+        None => {}
+    }
+    os.print(io, "rand " + encoding.hex_encode(rand.bytes(io, 4)) + " crypto " + c + "\n")
+}

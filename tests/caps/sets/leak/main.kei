@@ -1,0 +1,8 @@
+import "example.com/leak/lib"
+
+// The main package's names do not reach into the packages it imports.
+capability Ghost = Fs
+
+fn main(io: Io) {
+    lib.wipe(io)
+}

@@ -1,0 +1,37 @@
+// The lock of `kei spec` without the invariant that ties `held` to the
+// clients: `exclusive` holds in every reachable state, but an action run
+// from an unreachable state (`held` false while a client holds the lock)
+// breaks it, so it is not proved by induction (K0240).
+enum Client { Idle, Waiting, Holding }
+
+protocol Lock {
+    var clients: [Client] = [Idle, Idle]
+    var held: Bool = false
+
+    action request(c in 0..2)
+        requires clients[c] is Idle
+    {
+        clients[c] = Waiting
+    }
+
+    action acquire(c in 0..2)
+        requires clients[c] is Waiting && !held
+    {
+        clients[c] = Holding
+        held = true
+    }
+
+    action release(c in 0..2)
+        requires clients[c] is Holding
+    {
+        clients[c] = Idle
+        held = false
+    }
+
+    invariant two: len(clients) == 2
+    invariant exclusive: !(clients[0] is Holding && clients[1] is Holding)
+}
+
+fn main(io: Io) {
+    println(io, 1)
+}

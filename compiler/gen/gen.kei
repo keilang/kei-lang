@@ -434,8 +434,9 @@ fn base_f(g: Prog, t: Str, fuel: Int) -> Str
     return t
 }
 
+// `Io`, a narrow capability, or a set of them spelled "Fs+Net" (ADR 0057).
 fn is_cap(t: Str) -> Bool {
-    return t == "Io" || t == "Fs" || t == "Net" || t == "Clock" || t == "Rand" || t == "Env" || t == "Proc" || t == "Console"
+    return t == "Io" || load.is_narrow_cap(t)
 }
 
 fn base(g: Prog, t: Str) -> Str {
@@ -1001,6 +1002,10 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         let a = borrow(&g, x, inspec, f)
         let i = borrow(&g, kid(n, 1), inspec, f)
         if base(g.prog, a.t) == "Str" {
+            if g.checked && inspec {
+                // not inlined: see kei_at_spec in the runtime
+                return ce("kei_str_at_spec(" + a.c + ", " + i.c + ", " + to_str(ln) + ")", "Int")
+            }
             if g.checked {
                 return ce("kei_str_at(" + a.c + ", " + i.c + ", " + to_str(ln) + ")", "Int")
             }

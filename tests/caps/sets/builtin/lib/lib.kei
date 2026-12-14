@@ -1,0 +1,5 @@
+// `lib.Net` would mean something else than `Net`.
+pub capability Net = Fs + Proc
+
+pub fn use(n: Net) {
+}

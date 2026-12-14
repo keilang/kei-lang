@@ -23,7 +23,7 @@ hello, kei
 
 ## import
 
-```kei
+```kei fragment
 import "std/math"                          // 標準ライブラリ（コンパイラに同梱）
 import "github.com/you/project/geom"       // 同じモジュール内のパッケージ
 import v "github.com/alice/vec/simd"       // 外部モジュールのパッケージに別名を付ける

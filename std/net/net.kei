@@ -1,13 +1,13 @@
-// std/net: TCP sockets, a readiness poller, clocks and worker processes.
+// std/net: TCP sockets, a readiness poller and worker processes.
 //
 // Sockets are non-blocking: `accept`, `recv` and `send` never wait, and
 // `wait` blocks until some watched socket is ready (epoll on Linux, kqueue
 // on macOS and the BSDs). Handles carry a generation, so a handle used after
 // `close` is rejected even if the operating system reuses the descriptor.
-// Sockets and the poller need `Net`, clocks `Clock`, and worker processes
-// `Proc` (`Io` can be passed for any of them, ADR 0029). The `sys_` functions are
-// implemented by the Kei runtime; their contracts are part of the trusted
-// base listed by `kei cert`. Windows is not supported yet: every call fails.
+// Sockets and the poller need `Net`, and worker processes `Proc` (`Io` can
+// be passed for either, ADR 0029); clocks are in std/time. The `sys_`
+// functions are implemented by the Kei runtime; their contracts are part of
+// the trusted base listed by `kei cert`. Windows is not supported yet: every call fails.
 
 extern fn sys_listen(net: Net, host: Str, port: Int, backlog: Int, reuseport: Bool) -> Int
 extern fn sys_accept(net: Net, l: Int) -> Int
@@ -23,12 +23,9 @@ extern fn sys_close(net: Net, h: Int)
 extern fn sys_watch(net: Net, h: Int, readable: Bool, writable: Bool) -> Bool
 extern fn sys_wait(net: Net, timeout_ms: Int) -> [Int]
     ensures forall i in 0..len(result): 0 <= result[i]
-extern fn sys_now_ms(clk: Clock) -> Int
-    ensures 0 <= result && result <= 4611686018427387903
-extern fn sys_unix_time(clk: Clock) -> Int
 extern fn sys_strerror(net: Net, code: Int) -> Str
 extern fn sys_peer(net: Net, h: Int) -> Str
-extern fn sys_stopping(proc: Proc) -> Bool
+extern fn sys_stopping(net: Net) -> Bool
 extern fn sys_connect(net: Net, host: Str, port: Int, timeout_ms: Int) -> Int
 extern fn sys_poll_one(net: Net, h: Int, writable: Bool, timeout_ms: Int) -> Int
     ensures -1 <= result && result <= 1
@@ -261,19 +258,7 @@ pub fn listener_id(l: Listener) -> Int {
     return l.h
 }
 
-// ---- time and processes
-
-// Milliseconds on a monotonic clock (for timeouts).
-pub fn now_ms(clk: Clock) -> Int
-    ensures 0 <= result && result <= 4611686018427387903
-{
-    return sys_now_ms(clk)
-}
-
-// Seconds since 1970-01-01 00:00:00 UTC.
-pub fn unix_time(clk: Clock) -> Int {
-    return sys_unix_time(clk)
-}
+// ---- processes
 
 // Starts n worker processes (n <= 1: none) and returns the index of the
 // worker that is running, from 0 to n - 1. The first process stays behind
@@ -288,6 +273,6 @@ pub fn workers(proc: Proc, n: Int) -> Int
 
 // SIGTERM or SIGINT has arrived (after `workers` installed the handlers):
 // finish the work in progress and stop.
-pub fn stopping(proc: Proc) -> Bool {
-    return sys_stopping(proc)
+pub fn stopping(net: Net) -> Bool {
+    return sys_stopping(net)
 }
