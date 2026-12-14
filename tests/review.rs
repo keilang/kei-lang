@@ -45,9 +45,25 @@ fn review_separates_what_to_read_from_what_is_proved() {
         v
     };
     let pairs = |xs: &[(&str, &str)]| -> Vec<(String, String)> { xs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() };
-    // a changed public spec, a new public function and a removed one need a human ...
-    assert_eq!(kinds("read"), pairs(&[("added", "dec"), ("definition_changed", "pos"), ("removed", "gone")]));
-    // ... a proved implementation change and proved helpers do not
+    // a changed public spec, a new public function and a removed one need a
+    // human; so do proved changes the contracts do not decide (ADR 0053): a
+    // body under a contract that allows other results, a helper reached from
+    // such a contract, and a body that prints ...
+    assert_eq!(
+        kinds("read"),
+        pairs(&[
+            ("added", "dec"),
+            ("behavior_open", "fee"),
+            ("definition_changed", "pos"),
+            ("helper_open", "part"),
+            ("io_changed", "report"),
+            ("removed", "gone")
+        ])
+    );
+    let part = r["read"].as_array().unwrap().iter().find(|i| i["name"] == "part").unwrap();
+    assert!(part["note"].as_str().unwrap().contains("`discount`"), "{part}");
+    // ... a proved implementation change under a contract that decides the
+    // result, and proved helpers reached only from such contracts, do not
     assert_eq!(kinds("machine_checked"), pairs(&[("added", "h2"), ("body_changed", "twice"), ("contract_changed", "helper")]));
     let pos = r["read"].as_array().unwrap().iter().find(|i| i["name"] == "pos").unwrap();
     assert!(pos["note"].as_str().unwrap().contains("`inc`"), "{pos}");
@@ -55,7 +71,7 @@ fn review_separates_what_to_read_from_what_is_proved() {
 
     let (code, md, err) = run(&dir, kei, &["review", "--base", "HEAD", "--markdown"]);
     assert_eq!(code, 0, "{err}");
-    assert!(md.starts_with("## kei review\n\n**3 items need a human; 3 changes are machine-checked"), "{md}");
+    assert!(md.starts_with("## kei review\n\n**6 items need a human; 3 changes are machine-checked"), "{md}");
     assert!(md.contains("### Read these") && md.contains("### Machine-checked: no need to read"), "{md}");
 
     // nothing changed: nothing to read

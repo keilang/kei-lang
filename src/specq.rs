@@ -168,6 +168,34 @@ pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet
     (reports, solver_missing)
 }
 
+/// Whether each function's contract decides what a caller can observe of
+/// it (ADR 0053): its result and the final values of its `inout`
+/// parameters. A function that takes a capability is never decided, since
+/// the verifier does not model the outside world it acts on; one with no
+/// `ensures` is decided only when it returns nothing to observe. Otherwise
+/// the solver must prove that two results allowed by the contract are
+/// equal; a timeout counts as not decided.
+pub fn determined(prog: &Program, timeout_ms: u64) -> std::collections::HashMap<String, bool> {
+    let mut out = std::collections::HashMap::new();
+    let mut jobs: Vec<(FnDecl, Probe)> = Vec::new();
+    for f in targets(prog) {
+        let observable = f.ret != TypeRef::Unit || f.params.iter().any(|p| p.inout && !p.ty.is_cap());
+        if f.params.iter().any(|p| p.ty.is_cap()) {
+            out.insert(f.name.clone(), false);
+        } else if !observable {
+            out.insert(f.name.clone(), true);
+        } else if f.ensures.is_empty() {
+            out.insert(f.name.clone(), false);
+        } else {
+            jobs.push((f.clone(), Probe::Determined));
+        }
+    }
+    for ((f, _), r) in jobs.iter().zip(verify::run_probes(prog, &jobs, timeout_ms)) {
+        out.insert(f.name.clone(), !r.solver_error && r.status == Status::Proved);
+    }
+    out
+}
+
 /// Diagnostics for the reports: vacuous `requires` are errors, trivial
 /// `ensures` and surviving mutants are warnings.
 pub fn diags(reports: &[FnSpecReport]) -> Vec<Diag> {
