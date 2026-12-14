@@ -281,7 +281,9 @@ fn log(c: Clocked, msg: Str) {
 fn main(io: Io) {
     log(io, "started")
 }
-``` A function without capability parameters is pure. Take the narrowest capability: `kei cert` lists each function's capabilities and `kei review` flags functions that gain one.
+```
+
+A function without capability parameters is pure. Take the narrowest capability: `kei cert` lists each function's capabilities and `kei review` flags functions that gain one.
 
 ```kei
 import "std/os"
