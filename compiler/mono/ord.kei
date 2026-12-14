@@ -1,0 +1,621 @@
+// ---- comparisons of constrained types (L7, ADR 0052)
+//
+// The checker marks every comparison that is not a primitive one with its
+// type: `==<T>` and `<=<T>` in a contract, `c==<T>` and `c<=<T>` in code
+// (where it must run). `cmp_call` turns each into a call of a helper:
+//
+//   a == b  ->  __eq<T>(a, b)      a != b  ->  __ne<T>(a, b)
+//   a <= b  ->  __le<T>(a, b)      a >= b  ->  __le<T>(b, a)
+//   a < b   ->  __lt<T>(a, b)      a > b   ->  __lt<T>(b, a)
+//
+// with `__eqc`, `__nec`, `__lec` and `__ltc` in code. After instantiation,
+// `lower_prims` turns the helpers of base types back into operators
+// (`__le<Int>` is `<=`, `__lt<Str>` is the builtin `__str_lt`), and
+// `gen_cmps` adds a declaration for each helper that remains: a spec fn
+// for contracts, and for code a function with the same body whose
+// contract says it computes the spec fn. A struct is ordered by its fields
+// in declaration order, an enum by its variants in declaration order and
+// then by their payloads (`__tag<E>` is the variant's index).
+
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+fn helper(kind: Str, t: Str) -> Str {
+    return "__" + kind + "<" + t + ">"
+}
+
+fn helper_kind(k: Str) -> Bool {
+    return k == "eq" || k == "ne" || k == "eqc" || k == "nec" || k == "le" || k == "lt" || k == "lec" || k == "ltc" || k == "tag" || k == "tagc"
+}
+
+// A helper's kind and type, from its name `__KIND<T>`; kind "" if the name
+// is not a helper's.
+struct Helper { kind: Str, ty: Str }
+
+fn helper_of(text: Str) -> Helper {
+    let none = Helper { kind: "", ty: "" }
+    if len(text) < 6 || substr(text, 0, 2) != "__" || text[len(text) - 1] != '>' {
+        return none
+    }
+    var j = 2
+    while j < len(text) && text[j] != '<'
+        invariant 2 <= j && j <= len(text)
+        decreases len(text) - j
+    {
+        j = j + 1
+    }
+    if j >= len(text) - 1 {
+        return none
+    }
+    let k = substr(text, 2, j)
+    if !helper_kind(k) {
+        return none
+    }
+    return Helper { kind: k, ty: substr(text, j + 1, len(text) - 1) }
+}
+
+// A comparison marked by the checker becomes a call of its helper.
+fn cmp_call(n: parse.Node) -> parse.Node {
+    if n.kind != "bin" || len(n.text) < 4 || n.text[len(n.text) - 1] != '>' || len(n.kids) != 2 {
+        return n
+    }
+    var t = n.text
+    var sfx = ""
+    if t[0] == 'c' {
+        sfx = "c"
+        t = substr(t, 1, len(t))
+    }
+    var op = ""
+    if len(t) > 3 && t[2] == '<' {
+        let two = substr(t, 0, 2)
+        if two == "==" || two == "!=" || two == "<=" || two == ">=" {
+            op = two
+        }
+    }
+    if op == "" && len(t) > 2 && t[1] == '<' && (t[0] == '<' || t[0] == '>') {
+        op = substr(t, 0, 1)
+    }
+    if op == "" {
+        return n
+    }
+    let ty = substr(t, len(op) + 1, len(t) - 1)
+    var kind = "lt"
+    if op == "==" {
+        kind = "eq"
+    } else if op == "!=" {
+        kind = "ne"
+    } else if op == "<=" || op == ">=" {
+        kind = "le"
+    }
+    var m = n
+    m.kind = "call"
+    m.text = helper(kind + sfx, ty)
+    if op == ">" || op == ">=" {
+        m.kids = [n.kids[1], n.kids[0]]
+    }
+    return m
+}
+
+// The kind without the `c` of code (`lec` -> `le`).
+fn spec_kind(k: Str) -> Str {
+    if len(k) == 4 || k == "eqc" || k == "nec" || k == "lec" || k == "ltc" {
+        return substr(k, 0, len(k) - 1)
+    }
+    return k
+}
+
+fn is_code(k: Str) -> Bool {
+    return k == "eqc" || k == "nec" || k == "lec" || k == "ltc" || k == "tagc"
+}
+
+fn is_u64(t: Str) -> Bool {
+    return t == "std/core.U64"
+}
+
+// The helpers of base types are operators or builtins: rewrite those calls
+// in place, and name the others by the type's base.
+fn lower_prims(inout units: [load.Unit]) {
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        var x = units[u]
+        var nodes = x.p.nodes
+        var k = 0
+        while k < len(nodes)
+            invariant 0 <= k
+            decreases len(nodes) - k
+        {
+            let n = nodes[k]
+            if n.kind == "call" {
+                let h = helper_of(n.text)
+                if h.kind != "" {
+                    nodes[k] = lower_one(units, n, h)
+                }
+            }
+            k = k + 1
+        }
+        x.p.nodes = nodes
+        units[u] = x
+        u = u + 1
+    }
+}
+
+fn lower_one(units: [load.Unit], n: parse.Node, h: Helper) -> parse.Node {
+    let b = unalias(units, h.ty)
+    let k = spec_kind(h.kind)
+    var m = n
+    if k == "eq" && (simple(b) || is_u64(b)) {
+        m.kind = "bin"
+        m.text = "=="
+    } else if k == "ne" && (simple(b) || is_u64(b)) {
+        m.kind = "bin"
+        m.text = "!="
+    } else if (k == "le" || k == "lt") && (b == "Int" || b == "F64") {
+        m.kind = "bin"
+        m.text = "<="
+        if k == "lt" {
+            m.text = "<"
+        }
+    } else if (k == "le" || k == "lt") && b == "Str" {
+        m.text = "__str_" + k
+    } else if (k == "le" || k == "lt") && is_u64(b) {
+        m.text = "u64_" + k
+    } else {
+        m.text = helper(h.kind, b)
+    }
+    return m
+}
+
+// Calls of helpers (other than `__eq`/`__ne`, which `gen_eqs` adds) in the
+// declarations that remain.
+fn helper_uses(units: [load.Unit]) -> [Str] {
+    var out = array(0, "")
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let nodes = units[u].p.nodes
+        let live = subtrees(units[u].p, units[u].p.decls)
+        var k = 0
+        while k < len(nodes)
+            invariant 0 <= k && k <= len(nodes)
+            decreases len(nodes) - k
+        {
+            let n = nodes[k]
+            if n.kind == "call" && k < len(live) && live[k] {
+                let h = helper_of(n.text)
+                if h.kind != "" && h.kind != "eq" && h.kind != "ne" && index_of(out, n.text) < 0 {
+                    out = push(out, n.text)
+                }
+            }
+            k = k + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+// `__KIND<t>(x, y)` (or `__KIND<t>(x)` for a tag), noting that the helper is
+// needed.
+fn call2(inout g: Gen2, kind: Str, t: Str, x: Int, y: Int, inout need: [Str]) -> Int {
+    let name = helper(kind, t)
+    if kind != "eq" && kind != "ne" && index_of(need, name) < 0 {
+        need = push(need, name)
+    }
+    if y < 0 {
+        let r = nd(&g, "call", name, [x])
+        return r
+    }
+    let r = nd(&g, "call", name, [x, y])
+    return r
+}
+
+fn not_n(inout g: Gen2, a: Int) -> Int {
+    let r = nd(&g, "not", "", [a])
+    return r
+}
+
+fn or_n(inout g: Gen2, a: Int, b: Int) -> Int {
+    let r = nd(&g, "bin", "||", [a, b])
+    return r
+}
+
+// `x == y`, `x <= y` or `x < y` (rel "eq", "le", "lt") on values of type
+// t, in code when sfx is "c".
+fn rel_n(inout g: Gen2, units: [load.Unit], rel: Str, sfx: Str, t: Str, x: Int, y: Int, inout need: [Str], inout eqs: [Str]) -> Int {
+    let b = unalias(units, t)
+    if rel == "eq" {
+        if simple(b) || is_u64(b) {
+            let r = nd(&g, "bin", "==", [x, y])
+            return r
+        }
+        if sfx == "" {
+            if index_of(eqs, b) < 0 {
+                eqs = push(eqs, b)
+            }
+            let r = nd(&g, "call", helper("eq", b), [x, y])
+            return r
+        }
+        let r = call2(&g, "eqc", b, x, y, &need)
+        return r
+    }
+    if b == "Int" || b == "F64" {
+        var op = "<="
+        if rel == "lt" {
+            op = "<"
+        }
+        let r = nd(&g, "bin", op, [x, y])
+        return r
+    }
+    if b == "Str" {
+        let r = nd(&g, "call", "__str_" + rel, [x, y])
+        return r
+    }
+    if is_u64(b) {
+        let r = nd(&g, "call", "u64_" + rel, [x, y])
+        return r
+    }
+    if b == "Bool" {
+        // false < true
+        let nx = not_n(&g, x)
+        if rel == "le" {
+            let r = or_n(&g, nx, y)
+            return r
+        }
+        let r = and_n(&g, nx, y)
+        return r
+    }
+    let r = call2(&g, rel + sfx, b, x, y, &need)
+    return r
+}
+
+// The lexicographic order of two sequences of values: xs[0] < ys[0] ||
+// (xs[0] == ys[0] && (..)), ending in `<=` (rel "le") or `<` (rel "lt") on
+// the last pair; true (or false for `<`) for empty sequences. Each value is
+// built twice per use, so the sequences are given as variable names.
+fn lex_n(inout g: Gen2, units: [load.Unit], rel: Str, sfx: Str, tys: [Str], xs: [Str], ys: [Str], inout need: [Str], inout eqs: [Str]) -> Int {
+    let n = len(tys)
+    if n == 0 || len(xs) != n || len(ys) != n {
+        let r = bool_n(&g, rel == "le")
+        return r
+    }
+    let lx = vf(&g, xs[n - 1])
+    let ly = vf(&g, ys[n - 1])
+    var acc = rel_n(&g, units, rel, sfx, tys[n - 1], lx, ly, &need, &eqs)
+    var i = n - 1
+    while i > 0
+        invariant 0 <= i && i < n && n == len(tys) && n == len(xs) && n == len(ys)
+        decreases i
+    {
+        i = i - 1
+        let ax = vf(&g, xs[i])
+        let ay = vf(&g, ys[i])
+        let lt = rel_n(&g, units, "lt", sfx, tys[i], ax, ay, &need, &eqs)
+        let bx = vf(&g, xs[i])
+        let by = vf(&g, ys[i])
+        let eq = rel_n(&g, units, "eq", sfx, tys[i], bx, by, &need, &eqs)
+        let rest = and_n(&g, eq, acc)
+        acc = or_n(&g, lt, rest)
+    }
+    return acc
+}
+
+// A variable, or a field of one when the name is "v.f".
+fn vf(inout g: Gen2, name: Str) -> Int {
+    var j = 0
+    while j < len(name) && name[j] != '.'
+        invariant 0 <= j && j <= len(name)
+        decreases len(name) - j
+    {
+        j = j + 1
+    }
+    if j >= len(name) {
+        let r = var_n(&g, name)
+        return r
+    }
+    let v = var_n(&g, substr(name, 0, j))
+    let r = nd(&g, "field", substr(name, j + 1, len(name)), [v])
+    return r
+}
+
+// The body of `__le<t>(a, b)` (or `__lec`), for a struct or enum t.
+fn le_body(inout g: Gen2, units: [load.Unit], t: Str, sfx: Str, inout need: [Str], inout eqs: [Str]) -> Int {
+    let w = find_decl(units, t)
+    if w.unit < 0 || w.unit >= len(units) {
+        let r = bool_n(&g, true)
+        return r
+    }
+    let p = units[w.unit].p
+    let d = parse.node(p, w.node)
+    if d.kind == "struct" {
+        var tys = array(0, "")
+        var xs = array(0, "")
+        var ys = array(0, "")
+        var i = 0
+        while i < len(d.kids)
+            invariant 0 <= i && i <= len(d.kids)
+            decreases len(d.kids) - i
+        {
+            let f = parse.node(p, d.kids[i])
+            if len(f.kids) > 0 {
+                tys = push(tys, ty_of(p, f.kids[0]))
+                xs = push(xs, "a." + f.text)
+                ys = push(ys, "b." + f.text)
+            }
+            i = i + 1
+        }
+        let r = lex_n(&g, units, "le", sfx, tys, xs, ys, &need, &eqs)
+        return r
+    }
+    // __tag(a) < __tag(b) || (__tag(a) == __tag(b) && <payloads in order>)
+    let ta = var_n(&g, "a")
+    let tb = var_n(&g, "b")
+    let ca = call2(&g, "tag" + sfx, t, ta, -1, &need)
+    let cb = call2(&g, "tag" + sfx, t, tb, -1, &need)
+    if !has_payload(p, d) {
+        let r = nd(&g, "bin", "<=", [ca, cb])
+        return r
+    }
+    let lt = nd(&g, "bin", "<", [ca, cb])
+    let ta2 = var_n(&g, "a")
+    let tb2 = var_n(&g, "b")
+    let ca2 = call2(&g, "tag" + sfx, t, ta2, -1, &need)
+    let cb2 = call2(&g, "tag" + sfx, t, tb2, -1, &need)
+    let same = nd(&g, "bin", "==", [ca2, cb2])
+    let scrut = var_n(&g, "a")
+    var arms = [scrut]
+    var i = 0
+    while i < len(d.kids)
+        invariant 0 <= i && i <= len(d.kids) && len(arms) >= 1
+        decreases len(d.kids) - i
+    {
+        let v = parse.node(p, d.kids[i])
+        var bx = array(0, 0)
+        var by = array(0, 0)
+        var tys = array(0, "")
+        var xs = array(0, "")
+        var ys = array(0, "")
+        var j = 0
+        while j < len(v.kids)
+            invariant 0 <= j && j <= len(v.kids)
+            decreases len(v.kids) - j
+        {
+            let xn = "__x" + to_str(j)
+            let yn = "__y" + to_str(j)
+            let kx = nd(&g, "bind", xn, array(0, 0))
+            bx = push(bx, kx)
+            let ky = nd(&g, "bind", yn, array(0, 0))
+            by = push(by, ky)
+            tys = push(tys, ty_of(p, v.kids[j]))
+            xs = push(xs, xn)
+            ys = push(ys, yn)
+            j = j + 1
+        }
+        var val = -1
+        if len(v.kids) == 0 {
+            val = bool_n(&g, true)
+        } else {
+            let body = lex_n(&g, units, "le", sfx, tys, xs, ys, &need, &eqs)
+            let pb = nd(&g, "pat", v.text, by)
+            let hit = nd(&g, "arm", "", [pb, body])
+            let sb = var_n(&g, "b")
+            if len(d.kids) == 1 {
+                val = nd(&g, "match", "", [sb, hit])
+            } else {
+                // the tags are equal, so this arm is never taken
+                let wild = nd(&g, "wild", "_", array(0, 0))
+                let yes = bool_n(&g, true)
+                let miss = nd(&g, "arm", "", [wild, yes])
+                val = nd(&g, "match", "", [sb, hit, miss])
+            }
+        }
+        let pa = nd(&g, "pat", v.text, bx)
+        let arm = nd(&g, "arm", "", [pa, val])
+        arms = push(arms, arm)
+        i = i + 1
+    }
+    let m = nd(&g, "match", "", arms)
+    let rest = and_n(&g, same, m)
+    let r = or_n(&g, lt, rest)
+    return r
+}
+
+fn has_payload(p: parse.P, d: parse.Node) -> Bool {
+    var i = 0
+    while i < len(d.kids)
+        invariant 0 <= i && i <= len(d.kids)
+        decreases len(d.kids) - i
+    {
+        if len(parse.node(p, d.kids[i]).kids) > 0 {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The body of `__tag<t>(a)`: the index of a's variant.
+fn tag_body(inout g: Gen2, units: [load.Unit], t: Str) -> Int {
+    let w = find_decl(units, t)
+    if w.unit < 0 || w.unit >= len(units) {
+        let r = nd(&g, "int", "", array(0, 0))
+        return r
+    }
+    let p = units[w.unit].p
+    let d = parse.node(p, w.node)
+    let scrut = var_n(&g, "a")
+    var arms = [scrut]
+    var i = 0
+    while i < len(d.kids)
+        invariant 0 <= i && i <= len(d.kids) && len(arms) >= 1
+        decreases len(d.kids) - i
+    {
+        let v = parse.node(p, d.kids[i])
+        var bs = array(0, 0)
+        var j = 0
+        while j < len(v.kids)
+            invariant 0 <= j && j <= len(v.kids)
+            decreases len(v.kids) - j
+        {
+            let b = nd(&g, "bind", "__x" + to_str(j), array(0, 0))
+            bs = push(bs, b)
+            j = j + 1
+        }
+        let pa = nd(&g, "pat", v.text, bs)
+        var lit = mk_node("int", "", g.line, 0, array(0, 0))
+        lit.num = i
+        var ns = g.nodes
+        let li = add_node(&ns, lit)
+        g.nodes = ns
+        let arm = nd(&g, "arm", "", [pa, li])
+        arms = push(arms, arm)
+        i = i + 1
+    }
+    let r = nd(&g, "match", "", arms)
+    return r
+}
+
+// `fn NAME(a: t[, b: t]) -> RET { return BODY }`: a spec fn, or for code a
+// function whose contract says that it computes the spec fn `sp`.
+fn helper_decl(inout g: Gen2, name: Str, t: Str, two: Bool, ret: Str, body: Int, sp: Str) -> Int {
+    let ta = ty_n(&g, t)
+    let pa = nd(&g, "param", "a", [ta])
+    var ps = [pa]
+    if two {
+        let tb = ty_n(&g, t)
+        let pb = nd(&g, "param", "b", [tb])
+        ps = push(ps, pb)
+    }
+    let pl = nd(&g, "params", "", ps)
+    let rt = nd(&g, "ty", ret, array(0, 0))
+    let rl = nd(&g, "requires", "", array(0, 0))
+    var el = -1
+    if sp == "" {
+        el = nd(&g, "ensures", "", array(0, 0))
+    } else {
+        let va = var_n(&g, "a")
+        var args = [va]
+        if two {
+            let vb = var_n(&g, "b")
+            args = push(args, vb)
+        }
+        let sc = nd(&g, "call", sp, args)
+        let res = var_n(&g, "result")
+        let en = nd(&g, "bin", "==", [res, sc])
+        el = nd(&g, "ensures", "", [en])
+    }
+    let r = nd(&g, "return", "", [body])
+    let blk = nd(&g, "block", "", [r])
+    var n = mk_node("fn", name, g.line, 0, [pl, rt, rl, el, -1, blk])
+    if sp == "" {
+        n.aux = "spec"
+    } else {
+        n.aux = "function"
+    }
+    var ns = g.nodes
+    let k = add_node(&ns, n)
+    g.nodes = ns
+    return k
+}
+
+// Add the helpers that the program calls, other than the spec equalities
+// (`gen_eqs` adds those, including the ones these helpers call).
+fn gen_helpers(inout units: [load.Unit]) {
+    if len(units) == 0 {
+        return
+    }
+    var need = helper_uses(units)
+    if len(need) == 0 {
+        return
+    }
+    var p = units[0].p
+    var g = Gen2 { nodes: p.nodes, line: 0 }
+    var eqs = array(0, "")
+    var qi = 0
+    while qi < len(need) && qi < 10000
+        invariant 0 <= qi
+        decreases 10000 - qi
+    {
+        let name = need[qi]
+        let d = gen_one(&g, units, name, &need, &eqs)
+        p.decls = push(p.decls, d)
+        qi = qi + 1
+    }
+    p.nodes = g.nodes
+    var x = units[0]
+    x.p = p
+    units[0] = x
+}
+
+// The declaration of helper `name`, noting the helpers it needs.
+fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inout eqs: [Str]) -> Int {
+    let h = helper_of(name)
+    let k = spec_kind(h.kind)
+    var sfx = ""
+    var sp = ""
+    if is_code(h.kind) {
+        // the code helper computes the spec helper
+        sfx = "c"
+        sp = helper(k, h.ty)
+        if k != "eq" && k != "ne" && index_of(need, sp) < 0 {
+            need = push(need, sp)
+        }
+    }
+    var body = -1
+    var ret = "Bool"
+    var two = true
+    if k == "eq" {
+        var tneed = array(0, "")
+        body = eq_body_c(&g, units, h.ty, &tneed)
+        add_eqcs(tneed, &need)
+    } else if k == "ne" {
+        let va = var_n(&g, "a")
+        let vb = var_n(&g, "b")
+        let c = call2(&g, "eq" + sfx, h.ty, va, vb, &need)
+        body = not_n(&g, c)
+    } else if k == "lt" {
+        // a < b is !(b <= a)
+        let va = var_n(&g, "a")
+        let vb = var_n(&g, "b")
+        let c = call2(&g, "le" + sfx, h.ty, vb, va, &need)
+        body = not_n(&g, c)
+    } else if k == "le" && h.ty == "Bool" {
+        // false < true
+        let va = var_n(&g, "a")
+        let vb = var_n(&g, "b")
+        body = rel_n(&g, units, "le", sfx, h.ty, va, vb, &need, &eqs)
+    } else if k == "le" {
+        body = le_body(&g, units, h.ty, sfx, &need, &eqs)
+    } else {
+        body = tag_body(&g, units, h.ty)
+        ret = "Int"
+        two = false
+    }
+    let d = helper_decl(&g, name, h.ty, two, ret, body, sp)
+    return d
+}
+
+fn add_eqcs(ts: [Str], inout need: [Str]) {
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i && i <= len(ts)
+        decreases len(ts) - i
+    {
+        let name = helper("eqc", ts[i])
+        if index_of(need, name) < 0 {
+            need = push(need, name)
+        }
+        i = i + 1
+    }
+}
+
+// Comparisons of every kind: helpers of base types become operators, then
+// the code helpers and orders are added, then the spec equalities.
+fn gen_cmps(inout units: [load.Unit], inout ds: [load.Diag]) {
+    lower_prims(&units)
+    gen_helpers(&units)
+    gen_eqs(&units, &ds)
+}

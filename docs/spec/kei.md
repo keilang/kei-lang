@@ -142,7 +142,7 @@ A recursive function names the value in `decreases` and recurses only on parts t
 
 ### Generics
 
-`fn`, `struct` and `enum` take type parameters written after the name. Type arguments are never written in expressions: they are inferred from the arguments and from the expected type (the annotation of a `let`, a parameter, a return value, a field or an assignment target), otherwise `K0219`. A value of a type parameter can be passed, stored and taken out of a `match`; `==` and arithmetic on it are not available in code. The compiler copies each generic declaration for every type argument it is used with and proves each copy; a generic function that is never used is not verified.
+`fn`, `struct` and `enum` take type parameters written after the name. Type arguments are never written in expressions: they are inferred from the arguments and from the expected type (the annotation of a `let`, a parameter, a return value, a field or an assignment target), otherwise `K0219`. A value of a type parameter can be passed, stored and taken out of a `match`; comparing it needs a constraint (see Constraints), and arithmetic on it is not available. The compiler copies each generic declaration for every type argument it is used with and proves each copy; a generic function that is never used is not verified.
 
 ```kei
 struct Pair<A, B> { a: A, b: B }
@@ -161,6 +161,38 @@ fn main(io: Io) {
     println(io, e is None)
 }
 ```
+
+### Constraints
+
+`Eq` (`==` and `!=` in code) and `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`) are the only constraints, and types have them by their structure; no code implements them. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`, `<T: Ord + Eq>`. Without a constraint, comparing values of a type parameter is `K0237`; a type argument that lacks a constraint its parameter asks for is `K0238`.
+
+- `Int`, `F64`, `Bool` (`false < true`), `Str` (bytewise, which for UTF-8 is code point order), `U64` (unsigned) and their refinements have both.
+- A struct or enum has `Eq` when every field and payload has it. It has `Ord` only when it declares it, `struct Version: Ord { .. }`: values are ordered by the fields in declaration order, an enum's by its variants in declaration order and then their payloads. Every part must be ordered (`K0239`). A generic type that declares `Ord` has it for the instances whose type arguments have it.
+- Arrays, function values and recursive types have neither in code. Specifications compare every type with structural `==`.
+- Each type has one order. For another order, sort by a key: `arrays.sort_by_key(people, fn(p: Person) -> Int { return p.age })`; for several keys, use a key struct that declares `Ord`.
+
+```kei
+import "std/arrays"
+
+struct Version: Ord { major: Int, minor: Int }
+
+fn larger<T: Ord>(a: T, b: T) -> T
+    ensures a <= result && b <= result
+{
+    if a < b {
+        return b
+    }
+    return a
+}
+
+fn main(io: Io) {
+    let v = larger(Version { major: 1, minor: 2 }, Version { major: 1, minor: 10 })
+    println(io, v.minor)
+    println(io, arrays.sort(["pear", "fig"])[0])
+}
+```
+
+`arrays.sort(xs)` proves `sorted(result)` and `is_permutation(result, xs)` (each element occurs as often as in `xs`; `is_permutation` is opaque, so `reveal is_permutation` where its definition is needed).
 
 ### Strings
 
@@ -258,7 +290,7 @@ fn main(io: Io) {
 - `/` and `%` truncate toward zero, as in C; a zero divisor and `MIN / -1` are obligations.
 - `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe.
 - `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and `match` is an expression whose arms are `Pattern => expression,`.
-- In code, `==` and `!=` work on `Int`, `F64`, `U64`, `Bool` and `Str`. In specifications they compare any two values of the same type structurally (fields, elements, variants).
+- In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
 - `old(p)` (in `ensures`) is the entry value of an `inout` parameter `p`.
 
 ## Statements
@@ -718,7 +750,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 |---|---|
 | `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok_or`, `ok`, `some_or`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
 | `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `gcd` |
-| `std/arrays` | `sorted`, `contains_spec` (spec), `contains`, `index_of`, `fill`, `slice`, `concat`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
+| `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec` (spec), `contains`, `index_of`, `fill`, `slice`, `concat`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int` (strict, `Result<Int, ParseError>`), `format_int`, `parse_bool`, `quote`, `unquote` |
 | `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` (no format strings) |
@@ -807,6 +839,9 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0234` | a guard that no protocol invariant needs (warning) |
 | `K0235` | an actor that does not match its protocol (no protocol of that name in its package, an unknown action, other parameters or parameter types, no action) |
 | `K0236` | an actor whose view parts from its protocol's state, or whose action fails, on a random action sequence |
+| `K0237` | a comparison on a type parameter without the constraint it needs (`T: Ord`, `T: Eq`) |
+| `K0238` | a comparison or a type argument whose type lacks `Eq` or `Ord` |
+| `K0239` | a malformed constraint (unknown name, `Eq` declared, a part without an order, a recursive type declared `Ord`) |
 | `K0301` | counterexample found |
 | `K0302` | solver timeout or unknown |
 | `K0303` | solver not found or failed |

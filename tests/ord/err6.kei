@@ -1,0 +1,2 @@
+struct P: Eq { x: Int }
+fn main() {}

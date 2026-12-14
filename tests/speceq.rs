@@ -30,7 +30,7 @@ fn contracts_compare_structs_enums_arrays_and_instances() {
 fn equality_mistakes_are_reported() {
     let (code, _, err) = kei(&["check", "tests/speceq/err1.kei"]);
     assert_eq!(code, 1, "{err}");
-    assert!(err.contains("error[K0202]") && err.contains("cannot compare Point with Point"), "{err}");
+    assert!(err.contains("error[K0202]") && err.contains("cannot compare Point with Int"), "{err}");
     let (code, _, err) = kei(&["check", "tests/speceq/err2.kei"]);
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("error[K0226]") && err.contains("`==` on Rose"), "{err}");

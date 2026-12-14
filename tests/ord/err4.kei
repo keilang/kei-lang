@@ -1,0 +1,4 @@
+struct Bag { items: [Int] }
+fn main() {
+    let same = Bag { items: [1] } == Bag { items: [1] }
+}

@@ -8,6 +8,9 @@ std/arrays: verified helpers for arrays.
 - [`contains_spec`](#contains_spec)
 - [`count_where`](#count_where)
 - [`folded`](#folded)
+- [`occurrences`](#occurrences)
+- [`is_permutation`](#is_permutation)
+- [`sorted_by`](#sorted_by)
 - [`contains`](#contains)
 - [`index_of`](#index_of)
 - [`fill`](#fill)
@@ -19,16 +22,20 @@ std/arrays: verified helpers for arrays.
 - [`slice`](#slice)
 - [`concat`](#concat)
 - [`par_map`](#par_map)
+- [`sort`](#sort)
+- [`sort_by_key`](#sort_by_key)
 
 ## Specifications
 
 ### `sorted`
 
 ```kei
-pub spec fn sorted(xs: [Int]) -> Bool {
+pub spec fn sorted<T: Ord>(xs: [T]) -> Bool {
     return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
 }
 ```
+
+Are the elements in order? (`T: Ord`, ADR 0052)
 
 ### `contains_spec`
 
@@ -61,6 +68,41 @@ pub spec fn folded<T, A>(xs: [T], n: Int, init: A, f: fn(A, T) -> A) -> A
 ```
 
 init combined with the first n elements from the left: f(...f(f(init, xs[0]), xs[1])..., xs[n - 1]).
+
+### `occurrences`
+
+```kei
+pub spec fn occurrences<T>(xs: [T], x: T, n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 || n > len(xs) { 0 } else if xs[n - 1] == x { occurrences(xs, x, n - 1) + 1 } else { occurrences(xs, x, n - 1) }
+}
+```
+
+The number of times x occurs among the first n elements.
+
+### `is_permutation`
+
+```kei
+pub opaque spec fn is_permutation<T>(ys: [T], xs: [T]) -> Bool {
+    return len(ys) == len(xs) && (forall k in 0..len(xs): occurrences(ys, xs[k], len(ys)) == occurrences(xs, xs[k], len(xs)))
+}
+```
+
+ys holds the elements of xs, each as many times, in some order. (Every
+element of xs occurs in ys as often as in xs, and the lengths are
+equal, which leaves no room for anything else.) Opaque: a function that
+needs the definition writes `reveal is_permutation`.
+
+### `sorted_by`
+
+```kei
+pub spec fn sorted_by<T, K: Ord>(xs: [T], key: fn(T) -> K) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): key(xs[i]) <= key(xs[j])
+}
+```
+
+Are the elements in the order of their keys?
 
 ## Functions
 
@@ -180,3 +222,29 @@ pub fn par_map<T, U>(xs: [T], f: fn(T) -> U, grain: Int) -> [U]
 map with the work split across threads (roadmap C1): while xs is longer
 than `grain`, its first half runs as a task and the second half here.
 The result is the same as map's.
+
+### `sort`
+
+```kei
+pub fn sort<T: Ord>(xs: [T]) -> [T]
+    ensures len(result) == len(xs)
+    ensures sorted(result)
+    ensures is_permutation(result, xs)
+```
+
+The elements in order. (Insertion sort: equal elements keep their
+order, though the contract does not promise it.)
+
+### `sort_by_key`
+
+```kei
+pub fn sort_by_key<T, K: Ord>(xs: [T], key: fn(T) -> K) -> [T]
+    requires forall i in 0..len(xs): pre(key, xs[i])
+    ensures len(result) == len(xs)
+    ensures sorted_by(result, key)
+    ensures is_permutation(result, xs)
+```
+
+The elements in the order of their keys, for an order other than the
+type's own: `sort_by_key(people, fn(p: Person) -> Int { return p.age })`.
+Several keys are one key of a struct type that declares `Ord`.

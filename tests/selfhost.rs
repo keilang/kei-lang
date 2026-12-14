@@ -21,6 +21,7 @@ const POST_STAGE0: &[&str] = &[
     "docs/spec/patterns",
     "docs/by-example",
     "tests/generics",
+    "tests/ord",
     "tests/closures",
     "tests/scope",
     "tests/chan",

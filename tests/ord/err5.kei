@@ -1,0 +1,2 @@
+struct Bag: Ord { items: [Int] }
+fn main() {}

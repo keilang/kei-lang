@@ -1,0 +1,2 @@
+enum Tree: Ord { Leaf, Node(Tree, Int) }
+fn main() {}

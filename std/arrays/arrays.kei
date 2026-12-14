@@ -1,6 +1,7 @@
 // std/arrays: verified helpers for arrays.
 
-pub spec fn sorted(xs: [Int]) -> Bool {
+// Are the elements in order? (`T: Ord`, ADR 0052)
+pub spec fn sorted<T: Ord>(xs: [T]) -> Bool {
     return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
 }
 
@@ -228,4 +229,132 @@ pub fn par_map<T, U>(xs: [T], f: fn(T) -> U, grain: Int) -> [U]
         let right = par_map(slice(xs, mid, len(xs)), f, grain)
         return concat(left.await, right)
     }
+}
+
+// ---- sorting (ADR 0052)
+
+// The number of times x occurs among the first n elements.
+pub spec fn occurrences<T>(xs: [T], x: T, n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 || n > len(xs) { 0 } else if xs[n - 1] == x { occurrences(xs, x, n - 1) + 1 } else { occurrences(xs, x, n - 1) }
+}
+
+// ys holds the elements of xs, each as many times, in some order. (Every
+// element of xs occurs in ys as often as in xs, and the lengths are
+// equal, which leaves no room for anything else.) Opaque: a function that
+// needs the definition writes `reveal is_permutation`.
+pub opaque spec fn is_permutation<T>(ys: [T], xs: [T]) -> Bool {
+    return len(ys) == len(xs) && (forall k in 0..len(xs): occurrences(ys, xs[k], len(ys)) == occurrences(xs, xs[k], len(xs)))
+}
+
+// b is a with the elements at i and i + 1 swapped.
+spec fn swapped<T>(a: [T], b: [T], i: Int) -> Bool {
+    return len(b) == len(a) && 0 <= i && i + 1 < len(a) && b[i] == a[i + 1] && b[i + 1] == a[i] && (forall k in 0..len(a): k == i || k == i + 1 || b[k] == a[k])
+}
+
+// Swapping two neighbours keeps the number of times x occurs in every
+// prefix that holds both or neither of them.
+lemma fn occurrences_swap<T>(a: [T], b: [T], i: Int, x: T, n: Int)
+    requires swapped(a, b, i) && 0 <= n && n <= len(a) && n != i + 1
+    ensures occurrences(b, x, n) == occurrences(a, x, n)
+    decreases n
+{
+    if n == i + 2 {
+        occurrences_swap(a, b, i, x, i)
+    } else if n > 0 {
+        occurrences_swap(a, b, i, x, n - 1)
+    }
+}
+
+lemma fn occurrences_swap_all<T>(a: [T], b: [T], i: Int, ys: [T], m: Int)
+    requires swapped(a, b, i) && 0 <= m && m <= len(ys)
+    ensures forall k in 0..m: occurrences(b, ys[k], len(a)) == occurrences(a, ys[k], len(a))
+    decreases m
+{
+    if m > 0 {
+        occurrences_swap(a, b, i, ys[m - 1], len(a))
+        occurrences_swap_all(a, b, i, ys, m - 1)
+    }
+}
+
+// The elements in order. (Insertion sort: equal elements keep their
+// order, though the contract does not promise it.)
+pub fn sort<T: Ord>(xs: [T]) -> [T]
+    ensures len(result) == len(xs)
+    ensures sorted(result)
+    ensures is_permutation(result, xs)
+{
+    reveal is_permutation
+    var a = xs
+    var i = 1
+    while i < len(a)
+        invariant 1 <= i && len(a) == len(xs) && (i <= len(a) || len(a) == 0)
+        invariant forall p in 0..i: forall q in p..i: p >= len(a) || q >= len(a) || a[p] <= a[q]
+        invariant forall k in 0..len(xs): occurrences(a, xs[k], len(a)) == occurrences(xs, xs[k], len(xs))
+        decreases len(a) - i
+    {
+        var j = i
+        while j > 0 && a[j] < a[j - 1]
+            invariant 0 <= j && j <= i && i < len(a) && len(a) == len(xs)
+            invariant forall p in 0..i + 1: forall q in p..i + 1: p == j || q == j || a[p] <= a[q]
+            invariant forall q in j + 1..i + 1: a[j] < a[q]
+            invariant forall k in 0..len(xs): occurrences(a, xs[k], len(a)) == occurrences(xs, xs[k], len(xs))
+            decreases j
+        {
+            let before = a
+            let t = a[j]
+            a[j] = a[j - 1]
+            a[j - 1] = t
+            occurrences_swap_all(before, a, j - 1, xs, len(xs))
+            j = j - 1
+        }
+        i = i + 1
+    }
+    return a
+}
+
+// Are the elements in the order of their keys?
+pub spec fn sorted_by<T, K: Ord>(xs: [T], key: fn(T) -> K) -> Bool {
+    return forall i in 0..len(xs): forall j in i..len(xs): key(xs[i]) <= key(xs[j])
+}
+
+// The elements in the order of their keys, for an order other than the
+// type's own: `sort_by_key(people, fn(p: Person) -> Int { return p.age })`.
+// Several keys are one key of a struct type that declares `Ord`.
+pub fn sort_by_key<T, K: Ord>(xs: [T], key: fn(T) -> K) -> [T]
+    requires forall i in 0..len(xs): pre(key, xs[i])
+    ensures len(result) == len(xs)
+    ensures sorted_by(result, key)
+    ensures is_permutation(result, xs)
+{
+    reveal is_permutation
+    var a = xs
+    var i = 1
+    while i < len(a)
+        invariant 1 <= i && len(a) == len(xs) && (i <= len(a) || len(a) == 0)
+        invariant forall k in 0..len(a): pre(key, a[k])
+        invariant forall p in 0..i: forall q in p..i: p >= len(a) || q >= len(a) || key(a[p]) <= key(a[q])
+        invariant forall k in 0..len(xs): occurrences(a, xs[k], len(a)) == occurrences(xs, xs[k], len(xs))
+        decreases len(a) - i
+    {
+        var j = i
+        while j > 0 && key(a[j]) < key(a[j - 1])
+            invariant 0 <= j && j <= i && i < len(a) && len(a) == len(xs)
+            invariant forall k in 0..len(a): pre(key, a[k])
+            invariant forall p in 0..i + 1: forall q in p..i + 1: p == j || q == j || key(a[p]) <= key(a[q])
+            invariant forall q in j + 1..i + 1: key(a[j]) < key(a[q])
+            invariant forall k in 0..len(xs): occurrences(a, xs[k], len(a)) == occurrences(xs, xs[k], len(xs))
+            decreases j
+        {
+            let before = a
+            let t = a[j]
+            a[j] = a[j - 1]
+            a[j - 1] = t
+            occurrences_swap_all(before, a, j - 1, xs, len(xs))
+            j = j - 1
+        }
+        i = i + 1
+    }
+    return a
 }
