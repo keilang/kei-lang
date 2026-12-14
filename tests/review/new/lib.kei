@@ -34,3 +34,33 @@ pub fn dec(x: Int) -> Int
 {
     return x - 1
 }
+
+// the contract allows any fee up to the amount: a new rate is behaviour
+// the contract does not decide
+pub fn fee(amount: Int) -> Int
+    requires 0 <= amount && amount <= 1000000
+    ensures 0 <= result && result <= amount
+{
+    return amount / 50
+}
+
+fn part(x: Int) -> Int
+    requires 0 <= x && x <= 1000000
+    ensures 0 <= result && result <= x
+{
+    return x / 3
+}
+
+pub fn discount(x: Int) -> Int
+    requires 0 <= x && x <= 1000000
+    ensures 0 <= result && result <= x
+{
+    return x - part(x)
+}
+
+// prints: no contract describes what it writes
+pub fn report(con: Console, x: Int)
+    requires x < 1000
+{
+    println(con, x + 1)
+}

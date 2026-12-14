@@ -14,7 +14,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0008](0008-option-result-and-question-mark.md) | `Option`・`Result` は `std/core` に置いて import なしで使えるようにし、`?` は文の値に限定する | 採用 |
 | [0009](0009-kei-fmt-token-layout.md) | `kei fmt` はトークン列の空白だけを整え、改行は書き手に任せる | 採用 |
 | [0010](0010-recursive-types-by-boxing.md) | 再帰型は箱に包んで実装し、検証では再帰定義と大きさで扱う | 採用 |
-| [0011](0011-kei-review-what-humans-read.md) | `kei review` で、人が読むべき変更と機械が保証した変更を分けて示す | 採用 |
+| [0011](0011-kei-review-what-humans-read.md) | `kei review` で、人が読むべき変更と機械が保証した変更を分けて示す | 採用（機械が保証した変更の条件は 0053 で変更） |
 | [0012](0012-portable-cpu-by-default.md) | `kei build` は既定で、別のマシンでも動く CPU 水準のコードを生成する | 採用 |
 | [0013](0013-structural-equality-in-contracts.md) | 仕様の中の `==` はすべての型で構造的等価とし、フロントエンドが比較関数を生成する | 採用 |
 | [0014](0014-hash-maps-strmap-intmap.md) | Map と Set は、キーの型ごとのパッケージとして Kei で実装し、索引の不変条件まで証明する | 採用 |
@@ -54,6 +54,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0048](0048-light-tasks.md) | I/O をするタスクを、少数の OS スレッドの上の軽量タスクとして動かす | 採用 |
 | [0049](0049-kei-doc.md) | `kei doc` は宣言を書かれたとおりに示し、Kei 製のフロントエンドで作る | 採用 |
 | [0051](0051-release-archives.md) | 配布物に Z3 と Zig を同梱し、`install.sh` で 1 行でインストールする | 採用 |
+| [0053](0053-review-reads-what-contracts-leave-open.md) | `kei review` は、契約が決めていない挙動の変更を人に読ませる | 採用 |
 
 ## 書き方
 

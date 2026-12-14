@@ -10,8 +10,12 @@
 //!   contracts their meaning (with the contracts that use them), removed interface functions, lowered assurance,
 //!   new escapes and trusted externs, changed code that is not proved, and
 //!   a changed `kei spec-lock` record (`kei.spec`);
-//! - **machine-checked**: implementation changes under an unchanged contract
-//!   that are proved, and changes to private helpers whose callers are proved.
+//! - **machine-checked**: proved implementation changes under an unchanged
+//!   contract that decides the result (`determined` in the certificate), and
+//!   changes to proved private helpers that reach no interface function
+//!   whose contract leaves the result open (ADR 0053). A changed body that
+//!   takes a capability, or whose contract leaves the result open, is for a
+//!   human: the proof cannot show that its behaviour stayed the same.
 //!
 //! The interface of a package is its `pub` functions, or every function when
 //! nothing is `pub` (a program's contracts are its specification).
@@ -362,6 +366,9 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
     let (odefs, ndefs) = (index(old, "definitions"), index(Some(new), "definitions"));
     let any_pub = nfns.values().chain(ofns.values()).chain(ndefs.values()).chain(odefs.values()).any(|f| f["public"] == true);
     let interface = |f: &Value| !any_pub || f["public"] == true;
+    // the contract leaves what callers observe open (ADR 0053); certificates
+    // from before it carry no `determined` and keep the old reading
+    let open = |f: &Value| f["determined"] == false;
     // which interface contracts rely on each definition
     let mut users: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (n, f) in nfns.iter().chain(ofns.iter()) {
@@ -409,6 +416,44 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
             r.read.push(item("definition_removed", "Public definition removed", n, "", minus(&strs(&o["text"])), String::new()));
         }
     }
+    // ADR 0053: a proved body under an unchanged contract is machine-checked
+    // only where the contract decides what callers observe. Each interface
+    // function whose contract leaves the outcome open (or that acts on the
+    // outside world) is told about every changed helper it reaches.
+    let mut callers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (n, f) in &nfns {
+        for c in strs(&f["calls"]) {
+            callers.entry(c).or_default().push(n.clone());
+        }
+    }
+    let open_users = |helper: &str| -> Vec<String> {
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut todo = vec![helper.to_string()];
+        while let Some(x) = todo.pop() {
+            for c in callers.get(&x).into_iter().flatten() {
+                if seen.insert(c.clone()) {
+                    todo.push(c.clone());
+                }
+            }
+        }
+        seen.into_iter().filter(|u| nfns.get(u).is_some_and(|f| interface(f) && open(f))).collect()
+    };
+    let names = |v: &[String]| v.iter().map(|u| format!("`{u}`")).collect::<Vec<_>>().join(", ");
+    let helper_item = |r: &mut Review, kind: &'static str, done: &str, n: &str, level: &str, diff: Vec<String>| {
+        let users = open_users(n);
+        if users.is_empty() {
+            r.checked.push(item(kind, done, n, level, diff, String::new()));
+        } else {
+            r.read.push(item(
+                "helper_open",
+                "Helper changed under contracts that do not decide the outcome",
+                n,
+                level,
+                diff,
+                format!("reached from {}, whose contracts allow other behaviour: read what changed", names(&users)),
+            ));
+        }
+    };
     for (n, f) in &nfns {
         let level = f["level"].as_str().unwrap_or("").to_string();
         let text = strs(&f["contract"]["text"]);
@@ -446,7 +491,7 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
             } else if interface(f) {
                 r.read.push(item("contract_changed", "Contract changed", n, &level, diff, String::new()));
             } else if proved(&level) {
-                r.checked.push(item("contract_changed", "helper contract changed, callers re-proved", n, &level, diff, String::new()));
+                helper_item(r, "contract_changed", "helper contract changed, callers re-proved", n, &level, diff);
             } else {
                 r.read.push(item(
                     "contract_changed",
@@ -459,10 +504,31 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
             }
         }
         if body_changed && !contract_changed {
-            if proved(&level) {
-                r.checked.push(item("body_changed", "implementation changed, contract unchanged", n, &level, vec![], String::new()));
-            } else {
+            let caps = strs(&f["capabilities"]);
+            if !proved(&level) {
                 r.read.push(item("not_proved", "Implementation changed and is not proved", n, &level, vec![], String::new()));
+            } else if !interface(f) {
+                helper_item(r, "body_changed", "implementation changed, contract unchanged", n, &level, vec![]);
+            } else if !caps.is_empty() {
+                r.read.push(item(
+                    "io_changed",
+                    "Implementation changed where it acts on the outside world",
+                    n,
+                    &level,
+                    vec![],
+                    format!("it takes {}; no contract describes what it does with them: read the body", caps.join(", ")),
+                ));
+            } else if open(f) {
+                r.read.push(item(
+                    "behavior_open",
+                    "Implementation changed where the contract does not decide the result",
+                    n,
+                    &level,
+                    vec![],
+                    "the contract allows more than one outcome for some input: read the body, or strengthen the ensures".into(),
+                ));
+            } else {
+                r.checked.push(item("body_changed", "implementation changed, contract unchanged", n, &level, vec![], String::new()));
             }
         }
     }

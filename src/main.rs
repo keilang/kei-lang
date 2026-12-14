@@ -1850,6 +1850,9 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         }
         reps
     });
+    // whether each contract decides the function's observable behaviour,
+    // so that `kei review` knows when a changed body needs a reader (ADR 0053)
+    let determined = specq::determined(&c.prog, probe_timeout(o));
     let mut entries = Vec::new();
     let mut escapes = Vec::new();
     if o.timeout > DEFAULT_TIMEOUT {
@@ -1911,6 +1914,8 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             "examples": examples.get(f.name.as_str()).copied().unwrap_or(0),
             "diverges": diverges,
             "capabilities": capabilities(f),
+            "determined": determined.get(&f.name),
+            "calls": calls_of(&c.prog, &graph, f),
         }));
         if let Some(reps) = &spec {
             let e = entries.last_mut().unwrap();
@@ -2019,6 +2024,22 @@ fn kind_label(f: &ast::FnDecl) -> &'static str {
         FnKind::Spec => "spec",
         FnKind::Extern => "extern",
     }
+}
+
+/// The functions of the package that `f` calls, sorted, each once.
+fn calls_of(prog: &ast::Program, graph: &[Vec<usize>], f: &ast::FnDecl) -> Vec<String> {
+    let Some(i) = prog.fns.iter().position(|g| std::ptr::eq(g, f)) else { return Vec::new() };
+    // code only: spec fns (and the generated comparisons) are definitions,
+    // which `kei review` follows through `contract.uses`
+    let mut v: Vec<String> = graph[i]
+        .iter()
+        .map(|&j| &prog.fns[j])
+        .filter(|g| g.kind == FnKind::Function && !g.name.contains('.'))
+        .map(|g| g.name.clone())
+        .collect();
+    v.sort();
+    v.dedup();
+    v
 }
 
 fn contract_hash(f: &ast::FnDecl) -> String {
