@@ -1948,7 +1948,11 @@ fn cmd_simulate(path: &str, o: &Opts) -> i32 {
             if runs == 1 { "" } else { "s" }
         );
     }
-    if failed.is_some() { 1 } else { 0 }
+    if failed.is_some() {
+        1
+    } else {
+        0
+    }
 }
 
 fn cmd_test(path: &str, o: &Opts) -> i32 {
