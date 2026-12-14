@@ -1,0 +1,19 @@
+import "std/time"
+
+// A server needs the network, the clock and the console, and nothing else.
+capability Clocked = Clock + Console
+capability Server = Net + Clocked
+
+// A set can be passed for any capability it holds, or for a smaller set.
+fn log(c: Clocked, msg: Str) {
+    println(c, to_str(time.monotonic_millis(c) * 0) + " " + msg)
+}
+
+fn serve(s: Server) {
+    log(s, "serving")
+    println(s, "done")
+}
+
+fn main(io: Io) {
+    serve(io)
+}

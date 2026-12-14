@@ -1,0 +1,5 @@
+import "example.com/clash/lib"
+
+fn main(io: Io) {
+    lib.secret(io)
+}

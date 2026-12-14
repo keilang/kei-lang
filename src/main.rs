@@ -2130,7 +2130,16 @@ fn example_source(file: Option<&String>, line: u32) -> Vec<String> {
 /// The capabilities a function takes (ADR 0029): `["Io"]` means all of them,
 /// `[]` a function that cannot touch the outside world.
 fn capabilities(f: &ast::FnDecl) -> Vec<String> {
-    let mut caps: Vec<String> = f.params.iter().filter(|p| p.ty.is_cap() || p.ty.is_chan()).map(|p| ast::type_name(&p.ty)).collect();
+    // a named set (ADR 0057) is listed by its members
+    let mut caps: Vec<String> = f
+        .params
+        .iter()
+        .filter(|p| p.ty.is_cap() || p.ty.is_chan())
+        .flat_map(|p| match &p.ty {
+            ast::TypeRef::Cap(c) => ast::cap_members(c).map(String::from).collect(),
+            t => vec![ast::type_name(t)],
+        })
+        .collect();
     caps.sort();
     caps.dedup();
     caps

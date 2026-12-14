@@ -3886,7 +3886,7 @@ pub fn extern_untestable(f: &FnDecl) -> Option<&'static str> {
         return Some("takes a channel end or an inout argument");
     }
     // reading randomness or the clock changes nothing outside the process
-    if !caps.iter().all(|t| matches!(t, TypeRef::Cap(c) if c == "Rand" || c == "Clock")) {
+    if !caps.iter().all(|t| matches!(t, TypeRef::Cap(c) if crate::ast::cap_members(c).all(|m| m == "Rand" || m == "Clock"))) {
         return Some("takes a capability that acts outside the process (files, network, console, processes)");
     }
     // an extern of the clock that returns nothing waits: it only takes time

@@ -429,6 +429,18 @@ impl Program {
 /// The capabilities narrower than `Io` (ADR 0029).
 pub const CAPS: [&str; 7] = ["Fs", "Net", "Clock", "Rand", "Env", "Proc", "Console"];
 
+/// Whether `s` spells a narrow capability or a set of them: the Kei front
+/// end writes a named set (`capability Server = Net + Clock`) as its
+/// members joined by `+`, e.g. "Net+Clock" (ADR 0057).
+pub fn is_cap_name(s: &str) -> bool {
+    !s.is_empty() && s.split('+').all(|m| CAPS.contains(&m))
+}
+
+/// The members of a narrow capability or set ("Net+Clock" → Net, Clock).
+pub fn cap_members(s: &str) -> impl Iterator<Item = &str> {
+    s.split('+')
+}
+
 impl TypeRef {
     /// `Io` or a narrower capability: a parameter without a run-time value.
     pub fn is_cap(&self) -> bool {
