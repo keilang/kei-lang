@@ -662,3 +662,67 @@ fn one_task_per_connection_serves_clients_in_parallel() {
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), format!("served {n}\n"));
 }
+
+#[test]
+fn http_server_with_one_task_per_connection() {
+    use std::io::{Read, Write};
+    let bin = build_pkg("tests/httptask", "kei-httptask");
+    let srv = Server::start(&bin, "18207", 18207);
+    // a client that sends half a request head holds up nobody
+    let mut slow = srv.conn();
+    slow.write_all(b"GET /hello HTTP/1.1\r\nHo").unwrap();
+    // many keep-alive clients at once; each waits, after its first answer,
+    // until all have had one, so their tasks must run side by side
+    let n = 30;
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(n));
+    let clients: Vec<_> = (0..n)
+        .map(|i| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let mut s = TcpStream::connect(("127.0.0.1", 18207)).unwrap();
+                s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                for k in 0..5 {
+                    let body = format!("client {i} request {k} {}", "y".repeat(k * 900));
+                    let req = format!("POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                    s.write_all(req.as_bytes()).unwrap();
+                    let r = response(&mut s);
+                    assert!(r.starts_with("HTTP/1.1 200"), "{r}");
+                    assert!(r.ends_with(&body), "{r}");
+                    if k == 0 {
+                        barrier.wait();
+                    }
+                }
+            })
+        })
+        .collect();
+    for c in clients {
+        c.join().unwrap();
+    }
+    // pipelined requests are answered in order on one connection
+    let mut p = srv.conn();
+    p.write_all(b"GET /hello?name=a HTTP/1.1\r\nHost: x\r\n\r\nGET /hello?name=b HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    PENDING.with(|q| q.borrow_mut().clear());
+    let first = response(&mut p);
+    let rest = PENDING.with(|q| std::mem::take(&mut *q.borrow_mut()));
+    let second = if rest.is_empty() { response(&mut p) } else { String::from_utf8_lossy(&rest).into_owned() };
+    assert!(first.ends_with("hello a\n"), "{first}");
+    assert!(second.ends_with("hello b\n"), "{second}");
+    // a task that stops serving closes its connection with http.close
+    let mut c = srv.conn();
+    c.write_all(b"GET /close HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    let mut all = String::new();
+    c.read_to_string(&mut all).unwrap();
+    assert!(all.starts_with("HTTP/1.1 404"), "{all}");
+    // a bad request gets 400 and the connection is closed
+    let mut b = srv.conn();
+    b.write_all(b"BAD\r\n\r\n").unwrap();
+    let mut all = String::new();
+    b.read_to_string(&mut all).unwrap();
+    assert!(all.starts_with("HTTP/1.1 400"), "{all}");
+    // the slow client finishes its request and is answered
+    slow.write_all(b"st: x\r\n\r\n").unwrap();
+    assert!(response(&mut slow).ends_with("hello world\n"));
+    // SIGTERM: idle connections close and the server exits cleanly
+    drop(p);
+    assert_eq!(srv.stop(), 0);
+}

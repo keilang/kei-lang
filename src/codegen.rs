@@ -911,6 +911,15 @@ static uint32_t *kei_net_gen = 0;
 static uint8_t *kei_net_cur = 0;
 static uint8_t *kei_net_want = 0;
 static uint8_t *kei_net_in_dirty = 0;
+static uint8_t *kei_net_isconn = 0;
+/* calls in progress on each descriptor, and whether its handle was closed
+   meanwhile (the descriptor is then closed when the last call ends) */
+static uint32_t *kei_net_busy = 0;
+static uint8_t *kei_net_closing = 0;
+/* the receive timeout set on a descriptor read by sys_recv_wait (0: none,
+   the descriptor is still non-blocking) */
+static int32_t *kei_net_rcvto = 0;
+static int64_t kei_net_nconn = 0;
 static int *kei_net_dirty = 0;
 static int kei_net_ndirty = 0;
 static int kei_net_capdirty = 0;
@@ -928,7 +937,7 @@ static pthread_mutex_t kei_net_mu = PTHREAD_MUTEX_INITIALIZER;
 #define KEI_NET_UNLOCK() ((void)0)
 #endif
 static volatile sig_atomic_t kei_net_stop = 0;
-static void kei_net_on_stop(int s) { (void)s; kei_net_stop = 1; }
+static void kei_net_on_stop(int s) { (void)s; __atomic_store_n(&kei_net_stop, 1, __ATOMIC_SEQ_CST); }
 static int64_t kei_net_handle_locked(int fd) {
     if (fd >= kei_net_ngen) {
         int n = kei_net_ngen ? kei_net_ngen : 1024;
@@ -937,18 +946,28 @@ static int64_t kei_net_handle_locked(int fd) {
         uint8_t *c = (uint8_t *)realloc(kei_net_cur, (size_t)n);
         uint8_t *w = (uint8_t *)realloc(kei_net_want, (size_t)n);
         uint8_t *d = (uint8_t *)realloc(kei_net_in_dirty, (size_t)n);
-        if (!g || !c || !w || !d) { fputs("kei: out of memory\n", stderr); exit(102); }
+        uint8_t *k = (uint8_t *)realloc(kei_net_isconn, (size_t)n);
+        uint32_t *b = (uint32_t *)realloc(kei_net_busy, (size_t)n * sizeof(uint32_t));
+        uint8_t *z = (uint8_t *)realloc(kei_net_closing, (size_t)n);
+        int32_t *t = (int32_t *)realloc(kei_net_rcvto, (size_t)n * sizeof(int32_t));
+        if (!g || !c || !w || !d || !k || !b || !z || !t) { fputs("kei: out of memory\n", stderr); exit(102); }
         memset(g + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(uint32_t));
         memset(c + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
         memset(w + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
         memset(d + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
-        kei_net_gen = g; kei_net_cur = c; kei_net_want = w; kei_net_in_dirty = d;
+        memset(k + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
+        memset(b + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(uint32_t));
+        memset(z + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
+        memset(t + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(int32_t));
+        kei_net_gen = g; kei_net_cur = c; kei_net_want = w; kei_net_in_dirty = d; kei_net_isconn = k;
+        kei_net_busy = b; kei_net_closing = z; kei_net_rcvto = t;
         kei_net_ngen = n;
     }
     kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
     if (!kei_net_gen[fd]) kei_net_gen[fd] = 1;
     kei_net_cur[fd] = 0;
     kei_net_want[fd] = 0;
+    kei_net_rcvto[fd] = 0;
     return ((int64_t)kei_net_gen[fd] << 32) | fd;
 }
 static int64_t kei_net_handle(int fd) {
@@ -956,6 +975,19 @@ static int64_t kei_net_handle(int fd) {
     int64_t h = kei_net_handle_locked(fd);
     KEI_NET_UNLOCK();
     return h;
+}
+/* A handle for a connection: accepted (counted in sys_conns) or dialed. */
+static int64_t kei_net_conn_handle_locked(int fd, bool accepted) {
+    int64_t h = kei_net_handle_locked(fd);
+    kei_net_isconn[fd] = accepted ? 2 : 1;
+    if (accepted) kei_net_nconn++;
+    return h;
+}
+static int64_t kei_x_sys_conns(void) {
+    KEI_NET_LOCK();
+    int64_t n = kei_net_nconn;
+    KEI_NET_UNLOCK();
+    return n;
 }
 static int kei_net_fd_locked(int64_t h) {
     if (h < 0) return -1;
@@ -968,6 +1000,25 @@ static int kei_net_fd(int64_t h) {
     int fd = kei_net_fd_locked(h);
     KEI_NET_UNLOCK();
     return fd;
+}
+/* The descriptor of h for one system call, or -1. While the call runs the
+   descriptor stays open even if another thread closes h, so its number
+   cannot be reused for a new connection under the call (roadmap C3); the
+   lock is not held during the call. Pair with kei_net_release. */
+static int kei_net_acquire(int64_t h) {
+    KEI_NET_LOCK();
+    int fd = kei_net_fd_locked(h);
+    if (fd >= 0) kei_net_busy[fd]++;
+    KEI_NET_UNLOCK();
+    return fd;
+}
+static void kei_net_release(int fd) {
+    KEI_NET_LOCK();
+    if (--kei_net_busy[fd] == 0 && kei_net_closing[fd]) {
+        kei_net_closing[fd] = 0;
+        close(fd);
+    }
+    KEI_NET_UNLOCK();
 }
 static void kei_net_init(void) {
     static int done = 0;
@@ -1010,9 +1061,7 @@ static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bo
     return kei_net_handle(fd);
 }
 /* A new connection, -1 if none is waiting, or another negative errno. */
-static int64_t kei_net_accept_locked(int64_t l) {
-    int lfd = kei_net_fd_locked(l);
-    if (lfd < 0) return -EBADF;
+static int64_t kei_net_accept_fd(int lfd) {
     for (;;) {
 #ifdef __linux__
         int fd = accept4(lfd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
@@ -1033,25 +1082,27 @@ static int64_t kei_net_accept_locked(int64_t l) {
 #ifdef SO_NOSIGPIPE
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-        return kei_net_handle_locked(fd);
+        KEI_NET_LOCK();
+        int64_t h = kei_net_conn_handle_locked(fd, true);
+        KEI_NET_UNLOCK();
+        return h;
     }
 }
 static int64_t kei_x_sys_accept(int64_t l) {
-    KEI_NET_LOCK();
-    int64_t r = kei_net_accept_locked(l);
-    KEI_NET_UNLOCK();
+    int lfd = kei_net_acquire(l);
+    if (lfd < 0) return -EBADF;
+    int64_t r = kei_net_accept_fd(lfd);
+    kei_net_release(lfd);
     return r;
 }
 /* Up to max bytes; when the result is empty, sys_status says why:
    1 = nothing to read yet, 2 = end of stream, 3 = error. */
-static kei_arr *kei_net_recv_locked(int64_t h, int64_t max) {
+static kei_arr *kei_net_recv_fd(int fd, int64_t max, int flags) {
     static KEI_TLS unsigned char buf[65536];
-    int fd = kei_net_fd_locked(h);
-    if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
     if (max > (int64_t)sizeof buf) max = (int64_t)sizeof buf;
     if (max < 1) max = 1;
     for (;;) {
-        ssize_t n = recv(fd, buf, (size_t)max, 0);
+        ssize_t n = recv(fd, buf, (size_t)max, flags);
         if (n > 0) { kei_net_status = 0; return kei_str_lit((const char *)buf, (int64_t)n); }
         if (n == 0) { kei_net_status = 2; return kei_str_lit("", 0); }
         if (errno == EINTR) continue;
@@ -1060,22 +1111,45 @@ static kei_arr *kei_net_recv_locked(int64_t h, int64_t max) {
     }
 }
 static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
+    int fd = kei_net_acquire(h);
+    if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
+    kei_arr *r = kei_net_recv_fd(fd, max, MSG_DONTWAIT);
+    kei_net_release(fd);
+    return r;
+}
+/* Like sys_recv, but sleeps in recv for at most timeout_ms: the descriptor
+   becomes blocking with that receive timeout (set again only when it
+   changes). Every other call keeps non-blocking behaviour with
+   MSG_DONTWAIT. A timeout reads as "nothing yet" (status 1). */
+static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) {
+    int fd = kei_net_acquire(h);
+    if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
+    int32_t t = timeout_ms < 1 ? 1 : timeout_ms > 86400000 ? 86400000 : (int32_t)timeout_ms;
+    /* the descriptor's mode is changed under the lock, and the cache only
+       after both changes succeeded */
     KEI_NET_LOCK();
-    kei_arr *r = kei_net_recv_locked(h, max);
+    bool ok = kei_net_rcvto[fd] == t;
+    if (!ok) {
+        struct timeval tv;
+        tv.tv_sec = t / 1000;
+        tv.tv_usec = (t % 1000) * 1000;
+        ok = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv) == 0;
+        if (ok && kei_net_rcvto[fd] == 0) ok = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) & ~O_NONBLOCK) == 0;
+        kei_net_rcvto[fd] = ok ? t : 0;
+    }
     KEI_NET_UNLOCK();
+    kei_arr *r = ok ? kei_net_recv_fd(fd, max, 0) : kei_net_recv_fd(fd, max, MSG_DONTWAIT);
+    kei_net_release(fd);
     return r;
 }
 static int64_t kei_x_sys_status(void) { return kei_net_status; }
 /* Writes data[from..]; the number of bytes written, -1 if none could be
    written yet, -2 on error. */
-static int64_t kei_net_send_locked(int64_t h, kei_arr *data, int64_t from) {
-    int fd = kei_net_fd_locked(h);
-    if (fd < 0 || from < 0 || from > data->len) return -2;
-    if (from == data->len) return 0;
+static int64_t kei_net_send_fd(int fd, kei_arr *data, int64_t from) {
 #ifdef MSG_NOSIGNAL
-    int flags = MSG_NOSIGNAL;
+    int flags = MSG_NOSIGNAL | MSG_DONTWAIT;
 #else
-    int flags = 0;
+    int flags = MSG_DONTWAIT;
 #endif
     for (;;) {
         ssize_t n = send(fd, data->data + from, (size_t)(data->len - from), flags);
@@ -1085,9 +1159,11 @@ static int64_t kei_net_send_locked(int64_t h, kei_arr *data, int64_t from) {
     }
 }
 static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
-    KEI_NET_LOCK();
-    int64_t r = kei_net_send_locked(h, data, from);
-    KEI_NET_UNLOCK();
+    if (from < 0 || from > data->len) return -2;
+    int fd = kei_net_acquire(h);
+    if (fd < 0) return -2;
+    int64_t r = from == data->len ? 0 : kei_net_send_fd(fd, data, from);
+    kei_net_release(fd);
     return r;
 }
 static void kei_x_sys_close(int64_t h) {
@@ -1097,9 +1173,20 @@ static void kei_x_sys_close(int64_t h) {
         kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
         kei_net_cur[fd] = 0;
         kei_net_want[fd] = 0;
-        /* closed under the lock: the number is reused only after the old
-           handle stopped naming it */
-        close(fd);
+        uint8_t conn = kei_net_isconn[fd];
+        if (conn == 2) kei_net_nconn--;
+        kei_net_isconn[fd] = 0;
+        /* the handle stops naming the descriptor before it is closed, so the
+           number is reused only for a new handle; a call in progress on it
+           closes it when it ends. A connection is shut down at once: that
+           wakes a task waiting on it and sends the FIN now (not done for a
+           listener, which forked workers share). */
+        if (kei_net_busy[fd]) {
+            kei_net_closing[fd] = 1;
+            if (conn) shutdown(fd, SHUT_RDWR);
+        } else {
+            close(fd);
+        }
     }
     KEI_NET_UNLOCK();
 }
@@ -1267,30 +1354,34 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
 #ifdef SO_NOSIGPIPE
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-    return kei_net_handle(fd);
+    KEI_NET_LOCK();
+    int64_t ch = kei_net_conn_handle_locked(fd, false);
+    KEI_NET_UNLOCK();
+    return ch;
 }
 /* Waits (outside the shared poller) until h is readable or writable:
    1 ready, 0 timed out, -1 error. */
 static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
-    int fd = kei_net_fd(h);
+    int fd = kei_net_acquire(h);
     if (fd < 0) return -1;
     struct pollfd p;
     p.fd = fd; p.events = wr ? POLLOUT : POLLIN; p.revents = 0;
     int t = timeout_ms < 0 ? -1 : timeout_ms > 2147483647 ? 2147483647 : (int)timeout_ms;
+    int64_t res;
     for (;;) {
         int r = poll(&p, 1, t);
         if (r < 0 && errno == EINTR) continue;
-        if (r < 0) return -1;
-        if (r == 0) return 0;
-        return (p.revents & POLLNVAL) ? -1 : 1;
+        res = r < 0 ? -1 : r == 0 ? 0 : (p.revents & POLLNVAL) ? -1 : 1;
+        break;
     }
+    kei_net_release(fd);
+    return res;
 }
 static kei_arr *kei_x_sys_strerror(int64_t code) {
     const char *m = strerror((int)(code < 0 ? -code : code));
     return kei_str_lit(m, (int64_t)strlen(m));
 }
-static kei_arr *kei_net_peer_locked(int64_t h) {
-    int fd = kei_net_fd_locked(h);
+static kei_arr *kei_net_peer_fd(int fd) {
     struct sockaddr_storage ss;
     socklen_t sl = sizeof ss;
     char b[INET6_ADDRSTRLEN] = "";
@@ -1301,12 +1392,12 @@ static kei_arr *kei_net_peer_locked(int64_t h) {
     return kei_str_lit(b, (int64_t)strlen(b));
 }
 static kei_arr *kei_x_sys_peer(int64_t h) {
-    KEI_NET_LOCK();
-    kei_arr *r = kei_net_peer_locked(h);
-    KEI_NET_UNLOCK();
+    int fd = kei_net_acquire(h);
+    kei_arr *r = kei_net_peer_fd(fd);
+    if (fd >= 0) kei_net_release(fd);
     return r;
 }
-static bool kei_x_sys_stopping(void) { return kei_net_stop != 0; }
+static bool kei_x_sys_stopping(void) { return __atomic_load_n(&kei_net_stop, __ATOMIC_SEQ_CST) != 0; }
 /* Runs n worker processes. Each returns from here with its index; the parent
    restarts workers that die, and on SIGTERM / SIGINT forwards the signal,
    waits for the workers to finish and exits. With n <= 1 there is no fork. */
@@ -1374,6 +1465,8 @@ static int64_t kei_x_sys_now_ms(void) { return (int64_t)clock() * 1000 / CLOCKS_
 static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
 static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms) { (void)host; (void)port; (void)timeout_ms; return -ENOSYS; }
 static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) { (void)h; (void)wr; (void)timeout_ms; return -1; }
+static int64_t kei_x_sys_conns(void) { return 0; }
+static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) { (void)h; (void)max; (void)timeout_ms; return kei_str_lit("", 0); }
 static kei_arr *kei_x_sys_strerror(int64_t code) { (void)code; return kei_str_lit("networking is not supported on this platform", 44); }
 static kei_arr *kei_x_sys_peer(int64_t h) { (void)h; return kei_str_lit("", 0); }
 static bool kei_x_sys_stopping(void) { return false; }

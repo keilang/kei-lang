@@ -296,7 +296,7 @@ graph LR
 **C3 ネットワーク I/O と並行の統合**
 - 内容: N1 のイベントループを C1 のスケジューラに統合し、タスクから std/net をブロッキング風に書ける（色なし）。プリフォーク方式は残す。
 - 完了条件: examples/webserver を「1 接続 1 タスク」で書き直し、hey 64 並列で現行（約 96k req/s）以上。
-- 実装（言語とランタイム）: タスクがケイパビリティを受け取れるようにし、文として書いた `s.spawn(f, x)` をハンドルのないタスク（スコープの終わりで待つ）にした。I/O をするタスクは専用の OS スレッドで走り、std/net をスレッド安全にした。例は `tests/tasknet` のエコーサーバー（[ADR 0045](adr/0045-tasks-with-capabilities.md)、`tests/net.rs`）。残りは std/http の 1 接続処理と examples/webserver の書き直し・計測。
+- 実装（言語とランタイム）: タスクがケイパビリティを受け取れるようにし、文として書いた `s.spawn(f, x)` をハンドルのないタスク（スコープの終わりで待つ）にした。I/O をするタスクは専用の OS スレッドで走り、std/net をスレッド安全にした。例は `tests/tasknet` のエコーサーバー（[ADR 0045](adr/0045-tasks-with-capabilities.md)、`tests/net.rs`）。std/http には 1 接続 1 タスク用の `listen`・`accept`・`receive`・`send` を加えた（例は `tests/httptask`、[ADR 0046](adr/0046-http-task-per-connection.md)）。OS スレッドのままでは 1 リクエストあたりの CPU 時間がイベントループの約 2.5 倍で、完了条件を満たさない。残りは、イベントループをスケジューラに統合して I/O タスクを少数のスレッド上の軽量タスクにすることと、examples/webserver の書き直し・計測。
 
 **C4 決定的シミュレーションテスト**
 - 内容: スケジューラと時刻・ネットワークをシード固定の模擬実装に差し替えて並行プログラムをテストする（FoundationDB/TigerBeetle 型）。ケイパビリティ設計（`Clock`・`Net` を引数で渡す）がそのまま差し替え口になる。
