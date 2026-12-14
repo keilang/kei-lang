@@ -1,0 +1,4 @@
+capability Web = Net + Http
+
+fn main(io: Io) {
+}

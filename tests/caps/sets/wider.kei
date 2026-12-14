@@ -1,0 +1,13 @@
+capability Console2 = Console
+
+fn write_note(f: Fs) {
+}
+
+// `Console2` does not hold `Fs`.
+fn note(c: Console2) {
+    write_note(c)
+}
+
+fn main(io: Io) {
+    note(io)
+}

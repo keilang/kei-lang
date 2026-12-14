@@ -384,7 +384,7 @@ fn ty_str(a: &str) -> TypeRef {
         "Io" => TypeRef::Io,
         "Str" => TypeRef::Str,
         "()" => TypeRef::Unit,
-        c if crate::ast::CAPS.contains(&c) => TypeRef::Cap(c.into()),
+        c if crate::ast::is_cap_name(c) => TypeRef::Cap(c.into()),
         _ if a.ends_with('>') && (a.starts_with("Chan<") || a.starts_with("Send<") || a.starts_with("Recv<")) => {
             let end = match &a[..4] {
                 "Chan" => crate::ast::ChanEnd::Both,

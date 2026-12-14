@@ -2197,6 +2197,53 @@ fn type_alias(toks: [lex.Token], inout p: P, public: Int) -> Int
     return k
 }
 
+// `capability Server = Net + Clock + Fs`: a name for a set of capabilities
+// (ADR 0057). The "capability" node's children are `ty` nodes, one per
+// member; the loader replaces every use of the name with the set.
+fn capability_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let t = toks[p.pos]
+    expect(toks, &p, "capability", "`capability`")
+    if p.failed {
+        return -1
+    }
+    let name = ident(toks, &p, "capability name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "=", "`=`")
+    if p.failed {
+        return -1
+    }
+    var members = none()
+    let start = p.pos
+    var more = true
+    while more
+        invariant n0 <= len(p.nodes) && refs(p, members)
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let mt = toks[p.pos]
+        let m = qident(toks, &p, "capability")
+        if p.failed {
+            return -1
+        }
+        let mk_ = add(&p, mk("ty", m, mt.line, mt.col, none()))
+        members = push(members, mk_)
+        more = eat(toks, &p, "+")
+    }
+    var n = mk("capability", name, t.line, t.col, members)
+    n.num = public
+    let k = add(&p, n)
+    return k
+}
+
 fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -3681,6 +3728,10 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         let k = type_alias(toks, &p, public)
         return k
     }
+    if is_sym(toks, p.pos, "capability") {
+        let k = capability_decl(toks, &p, public)
+        return k
+    }
     if is_sym(toks, p.pos, "struct") {
         let k = struct_decl(toks, &p, public)
         return k
@@ -3690,7 +3741,7 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         return k
     }
     let found = describe(toks[p.pos].tok)
-    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `protocol`, `actor`, `type`, `struct` or `enum` at top level, found " + found)
+    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `protocol`, `actor`, `type`, `capability`, `struct` or `enum` at top level, found " + found)
     return -1
 }
 

@@ -309,8 +309,8 @@ SIGINT handlers that `stopping` reports, also when n <= 1.
 ### `stopping`
 
 ```kei
-pub fn stopping(proc: Proc) -> Bool {
-    return sys_stopping(proc)
+pub fn stopping(net: Net) -> Bool {
+    return sys_stopping(net)
 }
 ```
 

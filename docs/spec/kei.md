@@ -19,7 +19,7 @@ Rules: never weaken a contract to make a proof pass (say the contract is wrong a
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line; there are no block comments.
 - Names are ASCII letters, digits and `_`, starting with a letter or `_`. Shadowing is not allowed: a name is declared once in a function, and a local cannot reuse a parameter's name.
-- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`); there are no hex, octal or binary literals. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `2.0`, `0.5`, `1.0e-9`, `6.02e23`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
@@ -73,7 +73,7 @@ replace github.com/alice/vec => ../vec
 | `U64` | 64-bit unsigned integer stored as a bit pattern; a separate base type, never an `Int`. |
 | `Option<T>`, `Result<T, E>` | From `std/core`, available without import: `Some(x)`, `None`, `Ok(x)`, `Err(e)`. |
 | `fn(A, B) -> R` | Function type, only for parameters. |
-| `Io`, `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console` | Capabilities, only as parameters. |
+| `Io`, `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console` | Capabilities, only as parameters (and named sets of them, `capability T = Net + Clock`). |
 | `Chan<T>`, `Send<T>`, `Recv<T>` | Channel and its ends, inside a `scope`. |
 
 There are no implicit conversions: `Int`, `F64` and `U64` never mix (`K0202`), and the error hint names the conversion function.
@@ -267,7 +267,23 @@ fn two(s: Str) -> Result<Int, Str>
 
 ### Capabilities
 
-A function that touches the outside world receives a capability parameter: `Fs` (files), `Net` (sockets), `Clock` (time), `Rand` (OS randomness), `Env` (arguments and environment), `Proc` (exit, external programs, worker processes) or `Console` (standard input, output and error, `println`). `main(io: Io)` receives the root capability `Io`, which can be passed for any of them. A narrow capability cannot be widened or passed for another one, and capabilities cannot be created, stored, returned or captured (`K0209`). A function without capability parameters is pure. Take the narrowest capability: `kei cert` lists each function's capabilities and `kei review` flags functions that gain one.
+A function that touches the outside world receives a capability parameter: `Fs` (files), `Net` (sockets), `Clock` (time), `Rand` (OS randomness), `Env` (arguments and environment), `Proc` (exit, external programs, worker processes) or `Console` (standard input, output and error, `println`). `main(io: Io)` receives the root capability `Io`, which can be passed for any of them. A narrow capability cannot be widened or passed for another one, and capabilities cannot be created, stored, returned or captured (`K0209`).
+
+`capability Transport = Net + Clock` names a set of capabilities; members are narrow capabilities or other sets (`pub` exports the name). A capability can be passed for any parameter whose members it holds: `Io` for anything, a set for one of its members or a smaller set. `Io` cannot be a member, and unknown members and cycles are rejected (`K0209`). `kei cert` lists a set by its members.
+
+```kei
+capability Clocked = Clock + Console
+
+fn log(c: Clocked, msg: Str) {
+    println(c, msg)
+}
+
+fn main(io: Io) {
+    log(io, "started")
+}
+```
+
+A function without capability parameters is pure. Take the narrowest capability: `kei cert` lists each function's capabilities and `kei review` flags functions that gain one.
 
 ```kei
 import "std/os"

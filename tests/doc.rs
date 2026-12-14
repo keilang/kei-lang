@@ -28,7 +28,7 @@ fn public_names(src: &str) -> Vec<String> {
     let mut out = vec![];
     for line in src.lines().filter(|l| l.starts_with("pub ")) {
         let words: Vec<&str> = line.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect();
-        let kw = ["pub", "fn", "spec", "opaque", "lemma", "extern", "type", "struct", "enum", "protocol", "actor"];
+        let kw = ["pub", "fn", "spec", "opaque", "lemma", "extern", "type", "capability", "struct", "enum", "protocol", "actor"];
         let name = words.iter().find(|w| !kw.contains(w)).expect("a declared name");
         out.push(name.to_string());
     }

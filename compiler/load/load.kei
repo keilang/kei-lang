@@ -54,6 +54,8 @@ pub struct L {
     pkgs: [PkgInfo],
     stack: [Str],
     diags: [Diag],
+    // the units of the main package are units[main_from..]
+    main_from: Int,
 }
 
 pub enum LoadResult {
@@ -391,7 +393,7 @@ fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
         {
             let n = parse.node(p, p.decls[i])
             let public = n.num == 1
-            if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" {
+            if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" || n.kind == "capability" {
                 info.decls = push(info.decls, n.text)
                 info.decl_pub = push(info.decl_pub, public)
             }
@@ -608,7 +610,7 @@ fn name_kind(kind: Str, text: Str) -> Str {
     if kind == "fn" {
         return "fn"
     }
-    if kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" {
+    if kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "capability" {
         return "type"
     }
     if kind == "ty" && !is_builtin_type(text) {
@@ -775,6 +777,9 @@ fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
         }
     }
     // qualify names and link
+    if is_main {
+        l.main_from = len(l.units)
+    }
     var g = 0
     while g < len(parsed)
         invariant 0 <= g && g <= len(parsed) && len(parsed) == len(files)
@@ -825,7 +830,7 @@ pub fn load(io: Io, input: Str) -> LoadResult {
 // requirements is accepted.
 pub fn load_with(io: Io, input: Str, deps: [Dep], resolved: Bool) -> LoadResult {
     var l = L { root: "", module: "", deps: deps, resolved: resolved, units: array(0, Unit { file: "", p: empty_p() }), pkgs: array(0, pkg_info("", array(0, empty_p()))),
-        stack: array(0, ""), diags: array(0, diag("", "", 0, 0, "")) }
+        stack: array(0, ""), diags: array(0, diag("", "", 0, 0, "")), main_from: 0 }
     let found = find_module(io, &l, input)
     if !found {
         return LoadFailed(l.diags)
@@ -851,7 +856,454 @@ pub fn load_with(io: Io, input: Str, deps: [Dep], resolved: Bool) -> LoadResult 
     if len(l.diags) > 0 {
         return LoadFailed(l.diags)
     }
+    expand_capabilities(&l)
+    if len(l.diags) > 0 {
+        return LoadFailed(l.diags)
+    }
     return Loaded(l.units)
+}
+
+// ---- named capability sets (ADR 0057)
+//
+// `capability Server = Net + Clock + Fs` names a set of the narrow
+// capabilities. After loading, every use of the (qualified) name becomes the
+// set itself, spelled with its members in the order of `narrow_caps` and
+// joined by `+` ("Fs+Net+Clock"), so the checker, the generator and the
+// verifier see one spelling per set whatever it is called.
+
+// The narrow capabilities, in their canonical order (ADR 0029).
+pub fn narrow_caps() -> [Str] {
+    return ["Fs", "Net", "Clock", "Rand", "Env", "Proc", "Console"]
+}
+
+// The parts of a spelling such as "Fs+Net" ("" parts included).
+pub fn cap_parts(t: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && 0 <= start && start <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        if t[i] == '+' {
+            out = push(out, substr(t, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return push(out, substr(t, start, len(t)))
+}
+
+// Whether `t` spells a narrow capability or a set of them.
+pub fn is_narrow_cap(t: Str) -> Bool {
+    let ps = cap_parts(t)
+    let ns = narrow_caps()
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i && i <= len(ps)
+        decreases len(ps) - i
+    {
+        if index_of(ns, ps[i]) < 0 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// A `capability` declaration: its (qualified) name and where it is.
+struct CapDecl {
+    name: Str,
+    unit: Int,
+    node: Int,
+}
+
+fn cap_decls(units: [Unit]) -> [CapDecl] {
+    var out = array(0, CapDecl { name: "", unit: 0, node: 0 })
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "capability" {
+                out = push(out, CapDecl { name: n.text, unit: u, node: p.decls[i] })
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+// The member nodes of declaration i.
+fn cap_members(units: [Unit], ds: [CapDecl], i: Int) -> [parse.Node] {
+    var out = array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) })
+    if i < 0 || i >= len(ds) || ds[i].unit < 0 || ds[i].unit >= len(units) {
+        return out
+    }
+    let p = units[ds[i].unit].p
+    let n = parse.node(p, ds[i].node)
+    var j = 0
+    while j < len(n.kids)
+        invariant 0 <= j && j <= len(n.kids)
+        decreases len(n.kids) - j
+    {
+        out = push(out, parse.node(p, n.kids[j]))
+        j = j + 1
+    }
+    return out
+}
+
+// The declaration a name in unit `u` refers to, or -1. Names of the main
+// package are unqualified (its units are those from `main_from` on), so an
+// unqualified name means a declaration of the main package only there; in
+// an imported package every name it declares or imports is qualified.
+fn cap_ref(ds: [CapDecl], main_from: Int, u: Int, name: Str) -> Int
+    ensures -1 <= result && result < len(ds)
+{
+    if find(name, '.') < 0 && u < main_from {
+        return -1
+    }
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i && i <= len(ds)
+        decreases len(ds) - i
+    {
+        if ds[i].name == name && (find(name, '.') >= 0 || ds[i].unit >= main_from) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The member links between declarations: declaration from[k] names
+// declaration to[k] as a member.
+struct CapEdges {
+    from: [Int],
+    to: [Int],
+}
+
+fn cap_edges(units: [Unit], ds: [CapDecl], main_from: Int) -> CapEdges {
+    var es = CapEdges { from: array(0, 0), to: array(0, 0) }
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i && i <= len(ds)
+        decreases len(ds) - i
+    {
+        let ms = cap_members(units, ds, i)
+        var j = 0
+        while j < len(ms)
+            invariant 0 <= j && j <= len(ms)
+            decreases len(ms) - j
+        {
+            let e = cap_ref(ds, main_from, ds[i].unit, ms[j].text)
+            if e >= 0 {
+                es.from = push(es.from, i)
+                es.to = push(es.to, e)
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return es
+}
+
+// reach[i * n + j]: declaration j is reached from declaration i through one
+// or more members (n declarations). Each round composes the relation with
+// itself, doubling the length of the paths followed, until it covers n steps.
+fn cap_reach(es: CapEdges, n: Int) -> [Bool]
+    requires 0 <= n && n <= 1000000
+    ensures len(result) == n * n
+{
+    var r = array(n * n, false)
+    var k = 0
+    while k < len(es.from) && k < len(es.to)
+        invariant 0 <= k && len(r) == n * n
+        decreases len(es.from) - k
+    {
+        let a = es.from[k]
+        let b = es.to[k]
+        if 0 <= a && a < n && 0 <= b && b < n {
+            r[a * n + b] = true
+        }
+        k = k + 1
+    }
+    var span = 1
+    while span < n
+        invariant 1 <= span && len(r) == n * n
+        decreases n - span
+    {
+        var a = 0
+        while a < n
+            invariant 0 <= a && a <= n && len(r) == n * n
+            decreases n - a
+        {
+            var b = 0
+            while b < n
+                invariant 0 <= b && b <= n && 0 <= a && a < n && len(r) == n * n
+                decreases n - b
+            {
+                if r[a * n + b] {
+                    var c = 0
+                    while c < n
+                        invariant 0 <= c && c <= n && 0 <= a && a < n && 0 <= b && b < n && len(r) == n * n
+                        decreases n - c
+                    {
+                        if r[b * n + c] {
+                            r[a * n + c] = true
+                        }
+                        c = c + 1
+                    }
+                }
+                b = b + 1
+            }
+            a = a + 1
+        }
+        span = span * 2
+    }
+    return r
+}
+
+// The narrow members of declaration i, as flags in the order of `narrow_caps`.
+fn cap_own(units: [Unit], ds: [CapDecl], i: Int) -> [Bool]
+    ensures len(result) == 7
+{
+    var set = array(7, false)
+    let ms = cap_members(units, ds, i)
+    var j = 0
+    while j < len(ms)
+        invariant 0 <= j && j <= len(ms) && len(set) == 7
+        decreases len(ms) - j
+    {
+        let b = index_of(narrow_caps(), ms[j].text)
+        if 0 <= b && b < 7 {
+            set[b] = true
+        }
+        j = j + 1
+    }
+    return set
+}
+
+// The set declaration i names: its own narrow members and those of every
+// declaration it reaches.
+fn cap_set(units: [Unit], ds: [CapDecl], reach: [Bool], i: Int) -> [Bool]
+    requires len(reach) == len(ds) * len(ds) && 0 <= i && i < len(ds)
+    ensures len(result) == 7
+{
+    let n = len(ds)
+    var set = cap_own(units, ds, i)
+    var e = 0
+    while e < n
+        invariant 0 <= e && e <= n && len(set) == 7
+        decreases n - e
+    {
+        if reach[i * n + e] {
+            let o = cap_own(units, ds, e)
+            var k = 0
+            while k < 7
+                invariant 0 <= k && k <= 7 && len(set) == 7
+                decreases 7 - k
+            {
+                if o[k] {
+                    set[k] = true
+                }
+                k = k + 1
+            }
+        }
+        e = e + 1
+    }
+    return set
+}
+
+// The names of the other top-level declarations of the program (functions,
+// types, structs and enums), qualified like capability names.
+fn decl_names(units: [Unit]) -> [Str] {
+    var out = array(0, "")
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" {
+                out = push(out, n.text)
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+// The name without its package: "Io" for "std/x.Io".
+fn last_name(n: Str) -> Str {
+    var i = len(n)
+    while i > 0
+        invariant 0 <= i && i <= len(n)
+        decreases i
+    {
+        if n[i - 1] == '.' {
+            return substr(n, i, len(n))
+        }
+        i = i - 1
+    }
+    return n
+}
+
+fn first_index(ds: [CapDecl], name: Str) -> Int {
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i && i <= len(ds)
+        decreases len(ds) - i
+    {
+        if ds[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The errors in the `capability` declarations: unknown members, `Io` as a
+// member, cycles and names that are already taken.
+fn cap_errors(units: [Unit], ds: [CapDecl], main_from: Int, reach: [Bool]) -> [Diag]
+    requires len(reach) == len(ds) * len(ds)
+{
+    var out = array(0, diag("", "", 0, 0, ""))
+    let others = decl_names(units)
+    let n = len(ds)
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        let at = ds[i].unit
+        if 0 <= at && at < len(units) {
+            let file = units[at].file
+            let ms = cap_members(units, ds, i)
+            var j = 0
+            while j < len(ms)
+                invariant 0 <= j && j <= len(ms) && 0 <= i && i < n
+                decreases len(ms) - j
+            {
+                let m = ms[j]
+                if m.text == "Io" {
+                    var d = diag("K0209", file, m.line, m.col, "`Io` cannot be a member of a capability set: it already holds every capability")
+                    d.hint = "use `Io` itself, or list the narrow capabilities the set needs"
+                    out = push(out, d)
+                } else if index_of(narrow_caps(), m.text) < 0 && cap_ref(ds, main_from, at, m.text) < 0 {
+                    var d = diag("K0209", file, m.line, m.col, "unknown capability `" + m.text + "`")
+                    d.hint = "members are " + join_strs(narrow_caps(), ", ") + ", or a `capability` set (`pub capability` to use it from another package)"
+                    out = push(out, d)
+                }
+                j = j + 1
+            }
+            let nd = parse.node(units[at].p, ds[i].node)
+            if first_index(ds, ds[i].name) != i || index_of(others, ds[i].name) >= 0 || is_builtin_type(last_name(ds[i].name)) {
+                out = push(out, diag("K0205", file, nd.line, nd.col, "duplicate name `" + last_name(ds[i].name) + "`"))
+            }
+            if reach[i * n + i] {
+                out = push(out, diag("K0209", file, nd.line, nd.col, "capability `" + last_name(ds[i].name) + "` is defined in terms of itself"))
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// A unit with every use of a set's name replaced by its spelling.
+fn cap_rewrite(ds: [CapDecl], main_from: Int, u: Int, p: parse.P, spell: [Str]) -> parse.P {
+    var q = p
+    var nodes = p.nodes
+    var k = 0
+    while k < len(nodes)
+        invariant 0 <= k
+        decreases len(nodes) - k
+    {
+        let n = nodes[k]
+        if n.kind == "ty" && len(n.kids) == 0 {
+            let e = cap_ref(ds, main_from, u, n.text)
+            if e >= 0 && e < len(spell) {
+                var m = n
+                m.text = spell[e]
+                nodes[k] = m
+            }
+        }
+        k = k + 1
+    }
+    q.nodes = nodes
+    return q
+}
+
+// Check every `capability` declaration and replace each use of its name by
+// the set it names.
+fn expand_capabilities(inout l: L) {
+    let units = l.units
+    let ds = cap_decls(units)
+    if len(ds) == 0 {
+        return
+    }
+    if len(ds) > 1000000 {
+        return
+    }
+    let reach = cap_reach(cap_edges(units, ds, l.main_from), len(ds))
+    let errs = cap_errors(units, ds, l.main_from, reach)
+    if len(errs) > 0 {
+        l.diags = errs
+        return
+    }
+    var spell = array(0, "")
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i && i <= len(ds)
+        decreases len(ds) - i
+    {
+        spell = push(spell, cap_spelling(cap_set(units, ds, reach, i)))
+        i = i + 1
+    }
+    var out = array(0, Unit { file: "", p: empty_p() })
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        out = push(out, Unit { file: units[u].file, p: cap_rewrite(ds, l.main_from, u, units[u].p, spell) })
+        u = u + 1
+    }
+    l.units = out
+}
+
+fn cap_spelling(set: [Bool]) -> Str {
+    let ns = narrow_caps()
+    var o = ""
+    var k = 0
+    while k < len(set) && k < len(ns)
+        invariant 0 <= k
+        decreases len(set) - k
+    {
+        if set[k] {
+            if o != "" {
+                o = o + "+"
+            }
+            o = o + ns[k]
+        }
+        k = k + 1
+    }
+    return o
 }
 
 fn empty_p() -> parse.P {

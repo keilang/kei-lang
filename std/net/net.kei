@@ -25,7 +25,7 @@ extern fn sys_wait(net: Net, timeout_ms: Int) -> [Int]
     ensures forall i in 0..len(result): 0 <= result[i]
 extern fn sys_strerror(net: Net, code: Int) -> Str
 extern fn sys_peer(net: Net, h: Int) -> Str
-extern fn sys_stopping(proc: Proc) -> Bool
+extern fn sys_stopping(net: Net) -> Bool
 extern fn sys_connect(net: Net, host: Str, port: Int, timeout_ms: Int) -> Int
 extern fn sys_poll_one(net: Net, h: Int, writable: Bool, timeout_ms: Int) -> Int
     ensures -1 <= result && result <= 1
@@ -273,6 +273,6 @@ pub fn workers(proc: Proc, n: Int) -> Int
 
 // SIGTERM or SIGINT has arrived (after `workers` installed the handlers):
 // finish the work in progress and stop.
-pub fn stopping(proc: Proc) -> Bool {
-    return sys_stopping(proc)
+pub fn stopping(net: Net) -> Bool {
+    return sys_stopping(net)
 }

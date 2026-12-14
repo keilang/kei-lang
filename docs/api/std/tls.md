@@ -35,6 +35,9 @@ contracts (lengths, the nonce construction, record size limits) are proved.
 - [`Start`](#start)
 - [`Step`](#step)
 - [`Identity`](#identity)
+- [`Transport`](#transport)
+- [`Handshake`](#handshake)
+- [`TrustStore`](#truststore)
 - [`Conn`](#conn)
 - [`session_ok`](#session_ok)
 - [`expand_label`](#expand_label)
@@ -46,7 +49,7 @@ contracts (lengths, the nonce construction, record size limits) are proved.
 - [`finished`](#finished)
 - [`traffic_keys`](#traffic_keys)
 - [`alert`](#alert)
-- [`handshake`](#handshake)
+- [`handshake`](#handshake-1)
 - [`application_data`](#application_data)
 - [`max_plaintext`](#max_plaintext)
 - [`max_ciphertext`](#max_ciphertext)
@@ -224,6 +227,28 @@ pub struct Identity { chain: [Str], key: x509.PrivateKey }
 What a server presents: its certificate chain (DER, leaf first) and the
 private key of the leaf. Build it with `identity`, which checks that the
 two belong together.
+
+### `Transport`
+
+```kei
+pub capability Transport = Net + Clock
+```
+
+What each part of a connection may do (ADR 0057): moving bytes with a
+deadline needs the network and the clock; a handshake also draws fresh
+secrets; finding the system's roots reads a file named by the environment.
+
+### `Handshake`
+
+```kei
+pub capability Handshake = Transport + Rand
+```
+
+### `TrustStore`
+
+```kei
+pub capability TrustStore = Fs + Env
+```
 
 ### `Conn`
 
@@ -596,7 +621,7 @@ RSA-PSS signature (all independent, from `crypto.random`).
 ### `server_for`
 
 ```kei
-pub fn server_for(io: Io, id: Identity) -> Option<Session>
+pub fn server_for(io: Rand, id: Identity) -> Option<Session>
     ensures match result { Some(c) => session_ok(c), _ => true }
 ```
 
@@ -619,7 +644,7 @@ the invariant cannot be carried (inside an `Option` in a table).
 ### `dial`
 
 ```kei
-pub fn dial(io: Io, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -> Result<Conn, Str>
+pub fn dial(io: Handshake, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 ```
@@ -632,7 +657,7 @@ TCP connection included, must finish within `timeout_ms` milliseconds.
 ### `system_roots`
 
 ```kei
-pub fn system_roots(io: Io) -> Result<[x509.Cert], Str>
+pub fn system_roots(io: TrustStore) -> Result<[x509.Cert], Str>
 ```
 
 The trusted roots of the operating system: the PEM bundle named by the
@@ -651,7 +676,7 @@ The certificates of a PEM bundle; those that do not parse are skipped.
 ### `dial_pinned`
 
 ```kei
-pub fn dial_pinned(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
+pub fn dial_pinned(io: Handshake, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 ```
@@ -662,7 +687,7 @@ Like `dial`, but trusts the server only if it proves possession of `pin`
 ### `accept`
 
 ```kei
-pub fn accept(io: Io, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Conn, Str>
+pub fn accept(io: Handshake, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= timeout_ms && timeout_ms <= 3600000
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 ```
@@ -674,7 +699,7 @@ the socket is closed (after an alert, where one can be sent).
 ### `write`
 
 ```kei
-pub fn write(io: Io, inout c: Conn, data: Str, timeout_ms: Int) -> Str
+pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Str
     requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures session_ok(c.session)
 ```
@@ -684,7 +709,7 @@ Sends application data; "" on success, else why not.
 ### `read`
 
 ```kei
-pub fn read(io: Io, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
+pub fn read(io: Transport, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
     requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures session_ok(c.session)
 ```
@@ -695,7 +720,7 @@ closed the connection cleanly (close_notify).
 ### `shutdown`
 
 ```kei
-pub fn shutdown(io: Io, inout c: Conn)
+pub fn shutdown(io: Transport, inout c: Conn)
     requires session_ok(c.session)
     ensures session_ok(c.session)
 ```
