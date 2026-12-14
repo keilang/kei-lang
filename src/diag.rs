@@ -20,6 +20,10 @@ pub struct Diag {
     pub file: String,
     pub line: u32,
     pub col: u32,
+    /// For a code that covers several kinds of error, the stable name of
+    /// this one (one of `REASONS`, ADR 0058).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
     #[serde(skip)]
@@ -61,6 +65,7 @@ impl Diag {
             file: String::new(),
             line: span.line,
             col: span.col,
+            reason: None,
             hint: None,
             file_id: span.file,
             counterexample: None,
@@ -145,6 +150,31 @@ fn excerpt(src: &str, line: u32, col: u32) -> String {
 }
 
 /// Explanations for `kei explain <code>`.
+/// The `reason` values of the codes that cover several kinds of error
+/// (ADR 0058): (code, reason, meaning). The names are stable: tools may
+/// match on them. The Kei front end (compiler/check) sets them.
+pub const REASONS: &[(&str, &str, &str)] = &[
+    ("K0208", "spec_only_in_code", "a specification-only construct (`spec fn`, `pre`) used in code"),
+    ("K0208", "impure_in_spec", "a function or `println` that is not pure, or changes its `inout` arguments, used in a specification"),
+    ("K0208", "lemma_call", "a lemma called inside an expression instead of as a statement"),
+    ("K0229", "binding", "a scope, task or channel bound the wrong way (`var` instead of `let`, a spawn or `channel` not in a `let` of its own, `cancel()` not a statement)"),
+    ("K0229", "used_as_value", "a scope, task or channel stored, returned, passed or used other than as intended"),
+    ("K0229", "in_specification", "a scope, task or channel used in a specification"),
+    ("K0229", "in_function_literal", "a function literal that makes or uses a channel or awaits a task"),
+    ("K0229", "needs_scope", "`spawn`, `channel` or `cancel` without a scope"),
+    ("K0229", "needs_channel", "`send` or `recv` on something that is not a channel end"),
+    ("K0229", "not_a_task", "`await` on something that is not a task"),
+    ("K0229", "task_function", "the function given to `spawn` cannot run as that kind of task"),
+    ("K0229", "channel_direction", "sending on a `Recv` end, receiving on a `Send` end, or sending outside a task"),
+    ("K0229", "channel_lifetime", "a channel passed to a task that may outlive it"),
+    ("K0229", "select_arm", "a malformed `select`"),
+];
+
+/// The reasons of a code, for `kei explain`.
+pub fn reasons(code: &str) -> Vec<(&'static str, &'static str)> {
+    REASONS.iter().filter(|(c, _, _)| *c == code).map(|(_, r, m)| (*r, *m)).collect()
+}
+
 pub fn explain(code: &str) -> Option<&'static str> {
     Some(match code {
         "K0101" => "Unexpected character in source.",
@@ -177,7 +207,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "K0223" => "Unused import. Remove it; every dependency of a package must be used.",
         "K0226" => "`==` in a specification on a type whose equality recurses through an array (an enum holding an array of itself). Its termination cannot be shown yet; compare the parts you need with a recursive spec fn of your own.",
         "K0227" => "Misused function value. A function type `fn(A) -> R` can only be the type of a parameter of an ordinary function or spec fn; a function literal `fn(x: A) -> R { return e }` or a function's name can only be passed as an argument for such a parameter, and a parameter of function type can only be called or passed on. Function literals are pure: they cannot use `Io` or another function value. Generic functions and functions with `inout` parameters cannot be passed; wrap the call in a function literal.",
-        "K0229" => "Misused scope or task: `s.spawn(f, x)` starts a task inside `scope s { ... }` and must be the value of a `let`; `f` must name a function without capabilities or `inout` parameters (I/O happens outside the scope); a task can only be awaited (`t.await`) and a scope only used as `s.spawn(...)` or `s.cancel()`: neither can be stored, returned, passed or captured, so no task outlives its scope. Tasks and scopes cannot appear in specifications.",
+        "K0229" => "Misused scope, task or channel: inside `scope s { ... }`, `let t = s.spawn(f, x)` starts a task whose `f` returns a value, and the statement `s.spawn(f, x)` starts a task without a handle whose `f` returns nothing; `f` must name a function without `inout` parameters (it may take capabilities the spawner holds), and a channel given to a task without a handle must be made directly in the scope's body or outside it; a task can only be awaited (`t.await`) and a scope only used as `s.spawn(...)` or `s.cancel()`: neither can be stored, returned, passed or captured, so no task outlives its scope. Tasks and scopes cannot appear in specifications.",
         "K0228" => "Recursion through a function value: a function passed as a value ends up calling itself through the function it was passed to. Its termination cannot be checked (`decreases` belongs to direct recursion); write the recursion in a named function with `decreases`.",
         "K0225" => "Invalid `?`. `e?` takes the value out of `Ok`/`Some` and otherwise returns the `Err`/`None` from the function, so the function must return `Result<_, E>` with the same error type (or `Option<_>`). It is only allowed as the whole value of a `let`, an assignment, a `return` or a call statement; bind the value first (`let v = f()?`) to use it in a larger expression.",
         "K0224" => "Module error: kei.mod is invalid, a dependency could not be resolved, or a checksum in kei.sum does not match.",

@@ -39,7 +39,7 @@ fn print_all(io: Io, ds: [load.Diag]) {
     {
         let d = ds[i]
         o = o + "(diag " + d.code + " " + to_str(d.line) + " " + to_str(d.col) + " " + parse.quote(d.file) + " " + parse.quote(d.msg)
-            + " " + parse.quote(d.hint) + ")\n"
+            + " " + parse.quote(d.hint) + " " + parse.quote(d.reason) + ")\n"
         i = i + 1
     }
     os.print(io, o)

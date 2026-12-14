@@ -335,7 +335,7 @@ fn eq_uses(units: [load.Unit], inout eqs: [Str], inout nes: [Str], inout at: [lo
                     }
                     if index_of(eqs, t) < 0 {
                         eqs = push(eqs, t)
-                        at = push(at, load.Diag { code: "K0226", file: units[u].file, line: n.line, col: n.col, msg: "", hint: "" })
+                        at = push(at, load.Diag { code: "K0226", file: units[u].file, line: n.line, col: n.col, msg: "", hint: "", reason: "" })
                     }
                 }
             }
@@ -358,7 +358,7 @@ fn gen_eqs(inout units: [load.Unit], inout ds: [load.Diag]) {
     var eqs = array(0, "")
     var nes = array(0, "")
     // where each type's comparison comes from, for diagnostics
-    var at = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" })
+    var at = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" })
     eq_uses(units, &eqs, &nes, &at)
     if len(eqs) == 0 || len(units) == 0 {
         return

@@ -988,7 +988,7 @@ pub fn defun(units0: [load.Unit]) -> Defun {
     let tpls = templates(units)
     var st = Df { tpls: tpls, keys: array(0, ""), insts: array(0, ""), work: array(0, Req { tpl: 0, inst: "", targets: array(0, ""), captys: array(0, "") }),
         names: all_names(units), vals: array(0, ""), val_u: array(0, 0), val_k: array(0, 0), pres: array(0, ""),
-        diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }) }
+        diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }) }
     if len(tpls) == 0 {
         return Defun { units: units, diags: st.diags, unused: array(0, "") }
     }
@@ -1024,7 +1024,7 @@ pub fn defun(units0: [load.Unit]) -> Defun {
     }
     if qi < len(st.work) {
         st.diags = push(st.diags, load.Diag { code: "K0220", file: "", line: 0, col: 0,
-            msg: "more than " + to_str(max_instances()) + " copies of functions that take functions", hint: "" })
+            msg: "more than " + to_str(max_instances()) + " copies of functions that take functions", hint: "", reason: "" })
     }
     // recursion through a function value has no `decreases` to check
     let g = graph(units)
@@ -1038,7 +1038,7 @@ pub fn defun(units0: [load.Unit]) -> Defun {
             let n = parse.node(units[vu].p, st.val_k[i])
             st.diags = push(st.diags, load.Diag { code: "K0228", file: units[vu].file, line: n.line, col: n.col,
                 msg: q(short_name(st.vals[i])) + " is passed as a function value and calls itself through it",
-                hint: "recursion through function values cannot be checked for termination; write the recursion in a named function with `decreases`" })
+                hint: "recursion through function values cannot be checked for termination; write the recursion in a named function with `decreases`", reason: "" })
         }
         i = i + 1
     }

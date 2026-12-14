@@ -77,6 +77,9 @@ pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
                 if !d.hint.is_empty() {
                     x = x.with_hint(d.hint);
                 }
+                if !d.reason.is_empty() {
+                    x.reason = Some(d.reason);
+                }
                 diags.push(x);
             }
             Err((diags, files))

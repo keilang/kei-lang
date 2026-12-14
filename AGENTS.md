@@ -93,7 +93,7 @@ Maps and sets: `std/strmap` (`Str` keys) and `std/intmap` (`Int` keys) provide `
 Things that do not exist, on purpose: null, exceptions, implicit conversions, overloading, macros, global mutable state and shadowing. There is one way to write each thing.
 
 ## Reading diagnostics
-
+Every diagnostic has a stable code. Run `kei explain <CODE>` (or call `kei_explain`), for example `kei explain K0301`. A code that covers several kinds of error (`K0208`, `K0229`) adds a stable `reason` in `--json` (such as `channel_direction`); `kei explain` lists them.
 Every diagnostic has a stable code. Run `kei explain <CODE>` (or call `kei_explain`), for example `kei explain K0301`.
 
 - `K01xx`: syntax
