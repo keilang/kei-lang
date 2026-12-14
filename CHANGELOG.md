@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 追加
+- `std/http` の仕上げ（ロードマップ S4）: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`、HEAD は GET のルートにも一致）と `not_found`・`not_allowed`・`allow`、ハンドラの中で呼ぶ `security_headers`・`allow_origin`・`access_line` を追加。行末が CR のない LF の要求は、タイムアウトを待たずに 400 で返すようにした。HTTP/1.1 準拠テスト 32 項目と遅いクライアントの試験を、イベントループと 1 接続 1 タスクの両方で追加。`examples/todo` の API をルーターで書き直した（ADR 0056）
+
 ### 変更
 - `kei review` の「機械が保証した変更」を、契約が結果を決めている関数に限った。`kei cert` は関数ごとに `determined`（戻り値と `inout` の最終値が契約で 1 つに決まるか。ケイパビリティを受け取る関数は常に偽）と `calls`（パッケージ内で呼ぶ関数）を記録する。証明済みで契約が変わらない本体の変更でも、ケイパビリティを受け取るインタフェースの関数は `io_changed`、結果が決まらないものは `behavior_open`、そうした関数から届く補助関数の変更は `helper_open` として「Read these」に挙がる（ADR 0053）
 

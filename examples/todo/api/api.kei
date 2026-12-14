@@ -277,10 +277,6 @@ fn delete(inout app: App, id: Int) -> http.Response
     return http.Response { status: 204, headers: [], body: "" }
 }
 
-pub fn not_allowed(allow: Str) -> http.Response {
-    return with_header(error(405, "method not allowed"), "allow", allow)
-}
-
 // Adds a header whose value is checked at run time: `http.with_header` only
 // takes a proved `http.Value`, so no CR/LF can ever be injected.
 fn with_header(r: http.Response, name: http.Name, value: Str) -> http.Response {
@@ -308,46 +304,90 @@ fn id_of(s: Str) -> Int
     }
 }
 
+// The API's endpoints: the router hands back one of these, and `api`
+// matches on it, so every route is handled.
+enum Endpoint {
+    ListTodos,
+    CreateTodo,
+    ShowTodo,
+    UpdateTodo,
+    DeleteTodo,
+}
+
+fn routes() -> [http.Route<Endpoint>] {
+    return [
+        http.route("GET", "/api/todos", ListTodos),
+        http.route("POST", "/api/todos", CreateTodo),
+        http.route("GET", "/api/todos/:id", ShowTodo),
+        http.route("PATCH", "/api/todos/:id", UpdateTodo),
+        http.route("DELETE", "/api/todos/:id", DeleteTodo)
+    ]
+}
+
 // Everything under /api/.
 pub fn api(inout app: App, req: http.Request) -> http.Response
     requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
     ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
 {
-    if req.path == "/api/todos" {
-        if req.method == "GET" || req.method == "HEAD" {
+    let found = http.match_route(routes(), req)
+    match found {
+        http.Matched(e, caps) => {
+            let r = endpoint(&app, e, caps, req)
+            return r
+        },
+        http.NoRoute => {
+            return error(404, "not found")
+        },
+        http.NotAllowed(methods) => {
+            return http.allow(error(405, "method not allowed"), methods)
+        },
+    }
+}
+
+fn endpoint(inout app: App, e: Endpoint, caps: [Str], req: http.Request) -> http.Response
+    requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
+    ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
+{
+    match e {
+        ListTodos => {
             return list(app)
-        }
-        if req.method == "POST" {
+        },
+        CreateTodo => {
             let r = create(&app, req)
             return r
-        }
-        return not_allowed("GET, HEAD, POST")
-    }
-    let m = http.route_match("/api/todos/:id", req.path)
-    match m {
-        Some(caps) => {
-            if len(caps) != 1 {
-                return error(404, "not found")
-            }
-            let id = id_of(caps[0])
+        },
+        ShowTodo => {
+            let id = id_arg(caps)
             if id < 0 {
                 return error(404, "no such item")
             }
-            if req.method == "GET" || req.method == "HEAD" {
-                return show(app, id)
+            return show(app, id)
+        },
+        UpdateTodo => {
+            let id = id_arg(caps)
+            if id < 0 {
+                return error(404, "no such item")
             }
-            if req.method == "PATCH" {
-                let r = update(&app, id, req)
-                return r
+            let r = update(&app, id, req)
+            return r
+        },
+        DeleteTodo => {
+            let id = id_arg(caps)
+            if id < 0 {
+                return error(404, "no such item")
             }
-            if req.method == "DELETE" {
-                let r = delete(&app, id)
-                return r
-            }
-            return not_allowed("GET, HEAD, PATCH, DELETE")
-        }
-        None => {
-            return error(404, "not found")
-        }
+            let r = delete(&app, id)
+            return r
+        },
     }
+}
+
+// The id captured from /api/todos/:id, or -1.
+fn id_arg(caps: [Str]) -> Int
+    ensures result == -1 || 1 <= result
+{
+    if len(caps) != 1 {
+        return -1
+    }
+    return id_of(caps[0])
 }

@@ -8,8 +8,8 @@
 //   curl -i -X DELETE localhost:8080/api/todos/1
 //
 // What it shows:
-// - routing with `http.route_match` (`/api/todos/:id`), returning 404 or 405
-//   (with an `Allow` header) for everything else;
+// - routing with a table of `http.route`s and `http.match_route`, which
+//   also tells 404 from 405 (answered with an `Allow` header);
 // - strict JSON input: `json.parse` rejects malformed text, and the handlers
 //   reject unknown fields, wrong types and overly long titles with a JSON
 //   error, so a typo in a client is reported instead of silently ignored;
@@ -52,7 +52,7 @@ fn handle(io: Io, inout app: api.App, req: http.Request) -> http.Response
         return api.reply_json(200, json.Obj([api.member("ok", json.Bool(true))]))
     }
     if req.method != "GET" && req.method != "HEAD" {
-        return api.not_allowed("GET, HEAD")
+        return http.allow(api.error(405, "method not allowed"), ["GET", "HEAD"])
     }
     if req.path == "/" {
         var r = req
