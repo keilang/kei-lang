@@ -111,8 +111,12 @@ pub struct Outcome {
     pub diags: Vec<Diag>,
 }
 
+/// The solver: `$KEI_Z3`, the one bundled with a release, or `z3` on the PATH.
 pub fn z3_path() -> String {
-    std::env::var("KEI_Z3").unwrap_or_else(|_| "z3".to_string())
+    if let Ok(p) = std::env::var("KEI_Z3") {
+        return p;
+    }
+    crate::bundled("z3").map(|p| p.display().to_string()).unwrap_or_else(|| "z3".to_string())
 }
 
 /// Mangled name of a (base) value type, used for SMT sorts and C helpers.

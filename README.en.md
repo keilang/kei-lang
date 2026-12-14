@@ -97,9 +97,15 @@ flowchart LR
 
 ## Install and use
 
-Requirements: Rust, Z3, a C compiler (Zig recommended), and git for fetching dependencies.
+Release archives include the Z3 solver and the Zig C compiler that `kei` uses. On Linux (x86_64, arm64; glibc) and macOS (arm64, x86_64), a single command installs everything; the only other requirement is git, for fetching dependencies:
 
-Prebuilt `kei` binaries are on the [Releases](https://github.com/kunihiko-t/kei-lang/releases) page (Linux x86_64/arm64, macOS arm64/x86_64). From source:
+```bash
+curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh
+```
+
+`install.sh` downloads the archive for your system from [Releases](https://github.com/kunihiko-t/kei-lang/releases), checks its SHA-256, unpacks it into `~/.kei/install` and links `~/.local/bin/kei` (change these with `KEI_INSTALL`, `KEI_BIN` and `KEI_VERSION`). Each release also carries a Homebrew formula, `kei.rb`. `kei` uses the Z3 and Zig beside it before any on the PATH (`KEI_Z3` and `KEI_CC` override them).
+
+To build from source, you need Rust, Z3 and a C compiler (Zig recommended):
 
 ```bash
 pip install z3-solver ziglang      # z3 and zig (zig also works as `python -m ziglang`)
@@ -393,6 +399,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
 - [x] **D4** `kei doc` (API pages with contracts; the standard library's are in [docs/api](docs/api/README.md)) and the tutorial [Kei by Example](docs/by-example/README.md), 20 programs
+- [x] **D5** release archives with Z3 and Zig inside, `install.sh` (CI installs them on a bare Linux container and on macOS), a Homebrew formula
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
