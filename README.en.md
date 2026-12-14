@@ -116,6 +116,7 @@ kei review --markdown              # show what a human needs to review against m
 kei fix                            # apply the fixes suggested by diagnostics (--dry-run only lists them)
 kei explain K0301                  # explain an error code
 kei spec                           # the language reference for models, with proof patterns
+kei spec-lock lib                  # freeze the public contracts in lib/kei.spec (later differences are errors)
 ```
 
 | Command | What it does |
@@ -146,6 +147,8 @@ claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
 `kei spec` prints the complete language reference written for models (about 20k tokens) followed by worked proof patterns; over MCP it is the resource `kei://spec`. CI proves every code block in it, so a model that imitates the examples does not learn code that fails. `kei spec --skill` prints an agent skill (for example `mkdir -p .claude/skills/kei && kei spec --skill > .claude/skills/kei/SKILL.md`). The skill only tells the agent to read `kei spec`, so it stays correct when the compiler is updated ([ADR 0037](docs/adr/0037-kei-spec-for-models.md), Japanese).
 
 [bench/ai](bench/ai) holds fifty tasks that give a model only the contracts and ask for the implementation and its proof, with a scoring script. Answers are scored from the `kei cert --strict` certificate, so an answer that weakens a contract or rewrites a definition a contract uses fails. In a 10-task pilot, Claude Sonnet 5.5 passed all ten ([results](bench/ai/results/README.md), [ADR 0041](docs/adr/0041-vericoding-benchmark.md), Japanese).
+
+`kei spec-lock` freezes reviewed contracts in `kei.spec`: public contracts, public spec fns and types, properties, examples, protocols, and every definition and type they use. From then on, weakening a contract or rewriting a definition stops every command (`kei check`, `kei verify`, `kei build`, ...) with `K0604`, so an agent can change only implementations and proofs. Updating the record is a human's job, and the MCP server does not offer the command; `kei review` always lists a changed `kei.spec` under "Read these" ([ADR 0042](docs/adr/0042-frozen-contracts.md), Japanese).
 
 ## Editors (LSP)
 
@@ -370,6 +373,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V5** modular verification (`opaque spec fn` with `reveal` to hide definitions, ghost `lemma fn`)
 - [x] **X3** `kei spec` (the language reference for models and proof patterns, every code block proved) and an agent skill
 - [x] **X4** the AI benchmark `bench/ai` (fifty contract-only tasks, scored from certificates)
+- [x] **X5** frozen contracts with `kei spec-lock` (contracts, definitions and types recorded in `kei.spec`; any difference stops every command)
 - [x] **X7** acceptance examples with `example` (proved to follow from the contracts, telling a contradiction from an undecided case, and run by `kei test`)
 - [x] **V7** `protocol` with bounded model checking (`kei check-protocol`, shortest counterexample traces, detection of actions never taken and of guards no invariant needs)
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)

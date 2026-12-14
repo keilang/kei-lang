@@ -23,6 +23,7 @@ mod pretty;
 mod protocols;
 mod review;
 mod spec;
+mod speclock;
 mod specq;
 mod typeck;
 mod vcache;
@@ -69,6 +70,11 @@ build and check:
                                               --spec-check adds each function's spec quality
   kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;
                                               fails when a level drops or a new escape appears
+  kei spec-lock [path] [--json]               freeze the contracts of public functions, examples, the
+                                              definitions they use and public types in kei.spec
+                                              (NAME.spec for a file); while it exists every command
+                                              stops on a difference (K0604). Run it only after a
+                                              human has reviewed the change
   kei review [PATH...] [--base REF] [--markdown | --json]
                                               what a human must read in a change (contract and
                                               spec changes, lowered assurance, escapes) and what
@@ -434,6 +440,7 @@ fn main() {
         "run" => cmd_build(&path, &o, true),
         "cert" => cmd_cert(&path, &o),
         "fix" => cmd_fix(&path, &o),
+        "spec-lock" => speclock::cmd(&path, &o),
         "check-protocol" => match front(&path, &o) {
             Ok(c) => protocols::cmd(&c.prog, &c.files, &o.bounds(), o.json),
             Err(code) => code,
@@ -509,7 +516,15 @@ pub(crate) fn emit(diags: &mut [Diag], files: &[String], json: bool, extra: serd
 /// Load packages and type-check. Prints diagnostics on failure.
 fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
     match front::load_checked(path) {
-        Ok((prog, files)) => Ok(Ctx { prog, files }),
+        Ok((prog, files)) => {
+            // frozen contracts (roadmap X5): any difference stops every command
+            let mut d = speclock::check(path, &prog, &files);
+            if !d.is_empty() {
+                emit(&mut d, &files, o.json, json!({"ok": false}));
+                return Err(1);
+            }
+            Ok(Ctx { prog, files })
+        }
         Err((mut d, files)) => {
             emit(&mut d, &files, o.json, json!({"ok": false}));
             Err(1)
@@ -680,7 +695,14 @@ fn cmd_spec_check(path: &str, o: &Opts) -> i32 {
 /// The errors of loading and checking `path`, with files and fixes filled in.
 fn check_errors(path: &str) -> Vec<Diag> {
     match front::load_checked(path) {
-        Ok(_) => Vec::new(),
+        // frozen contracts (roadmap X5) are errors that no fix may remove
+        Ok((prog, files)) => {
+            let mut ds = speclock::check(path, &prog, &files);
+            for d in ds.iter_mut() {
+                d.file = files.get(d.file_id as usize).cloned().unwrap_or_default();
+            }
+            ds
+        }
         Err((mut ds, files)) => {
             let mut srcs: HashMap<String, String> = HashMap::new();
             for d in ds.iter_mut() {
@@ -1665,6 +1687,9 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         "protocols": protocols::summary(&protos, o.depth),
         "actors": protocols::actor_summary(&protos),
         "definitions": definitions(&c.prog, &c.files),
+        // the contracts are frozen and match (roadmap X5); otherwise
+        // loading would have stopped with K0604
+        "spec_lock": speclock::summary(path),
         "ok": ok && !out.diags.iter().any(|d| d.severity == "error"),
         "diagnostics": out.diags,
     });
@@ -1867,12 +1892,36 @@ fn definitions(prog: &Program, files: &[String]) -> Vec<serde_json::Value> {
     out
 }
 
-/// Remove the `@line:col` markers that astdump puts on every node.
+/// Remove the `@line:col` markers that astdump puts on every node (not
+/// the text of string literals, which may contain `@1`).
 fn strip_positions(s: &str) -> String {
     let b = s.as_bytes();
     let mut o = String::with_capacity(s.len());
     let mut i = 0;
+    let mut in_str = false;
     while i < b.len() {
+        if in_str {
+            if b[i] == b'\\' && i + 1 < b.len() {
+                // the escaped character, whatever its length
+                let n = 1 + s[i + 1..].chars().next().map(char::len_utf8).unwrap_or(1);
+                o.push_str(&s[i..i + n]);
+                i += n;
+                continue;
+            }
+            if b[i] == b'"' {
+                in_str = false;
+            }
+            let n = s[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+            o.push_str(&s[i..i + n]);
+            i += n;
+            continue;
+        }
+        if b[i] == b'"' {
+            in_str = true;
+            o.push('"');
+            i += 1;
+            continue;
+        }
         if b[i] == b'@' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
             i += 1;
             while i < b.len() && (b[i].is_ascii_digit() || b[i] == b':') {
@@ -1883,8 +1932,9 @@ fn strip_positions(s: &str) -> String {
             }
             continue;
         }
-        o.push(b[i] as char);
-        i += 1;
+        let n = s[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+        o.push_str(&s[i..i + n]);
+        i += n;
     }
     o
 }
@@ -1973,6 +2023,26 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
             }
             (None, None) => {}
         }
+    }
+    // frozen contracts (roadmap X5): a record that disappears lowers the
+    // assurance; a changed one changes what is frozen and needs review
+    let locks = |certs: &[serde_json::Value]| -> std::collections::BTreeMap<String, serde_json::Value> {
+        certs
+            .iter()
+            .filter(|c| !c["spec_lock"].is_null())
+            .map(|c| (c["path"].as_str().unwrap_or("").to_string(), c["spec_lock"]["hash"].clone()))
+            .collect()
+    };
+    let (olocks, nlocks) = (locks(&old), locks(&new));
+    for (p, h) in &olocks {
+        match nlocks.get(p) {
+            None => changes.push(json!({"kind": "spec_lock_removed", "name": p, "fails": true, "note": "the contracts are no longer frozen"})),
+            Some(n) if n != h => changes.push(json!({"kind": "spec_lock_changed", "name": p, "fails": false, "note": "the frozen contracts changed: check that a human accepted them"})),
+            _ => {}
+        }
+    }
+    for p in nlocks.keys().filter(|p| !olocks.contains_key(*p)) {
+        changes.push(json!({"kind": "spec_lock_added", "name": p, "fails": false, "note": "the contracts are now frozen"}));
     }
     // a changed `spec fn` (or expression function used in contracts) changes
     // what the contracts that use it mean, although their text stays the same

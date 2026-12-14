@@ -1,7 +1,8 @@
 //! Roadmap X4: the AI benchmark in bench/ai. Every reference solution must
 //! pass its own scorer (proved and tested under --strict, contracts intact),
 //! and the scorer must reject answers that change a contract or a given
-//! definition (ADR 0041).
+//! definition, also when only `kei spec-lock` checks the contracts (ADR 0041,
+//! ADR 0042).
 
 use std::path::Path;
 use std::process::Command;
@@ -22,12 +23,14 @@ fn score(args: &[&str]) -> (bool, String) {
 }
 
 #[test]
-fn every_reference_passes_and_there_are_fifty_tasks() {
+fn every_reference_passes_also_when_its_contracts_are_frozen() {
     let (_, list) = score(&["list"]);
     assert_eq!(list.lines().count(), 50, "{list}");
-    let (ok, out) = score(&["selftest"]);
-    assert!(ok, "{out}");
-    assert!(out.contains("50/50 references pass"), "{out}");
+    // one after the other: both prove all fifty tasks
+    for mode in [None, Some("--frozen")] {
+        let (ok, out) = score(&["selftest"].into_iter().chain(mode).collect::<Vec<_>>());
+        assert!(ok && out.contains("50/50 references pass"), "{mode:?}: {out}");
+    }
 }
 
 #[test]
@@ -58,6 +61,11 @@ fn answers_that_change_the_task_fail() {
         std::fs::write(&f, text).unwrap();
         let (ok, out) = score(&["score", "02-count", f.to_str().unwrap()]);
         assert!(!ok && out.contains(why), "{name}: {out}");
+        // frozen mode (roadmap X5): `kei spec-lock` alone refuses the same
+        // answers, without the scorer's own contract checks
+        let (ok, out) = score(&["score", "02-count", f.to_str().unwrap(), "--frozen"]);
+        let want = if name == "wrong" { "kei cert --strict is not ok" } else { "K0604" };
+        assert!(!ok && out.contains(want), "{name} (frozen): {out}");
     }
     let rec = src
         .replace("    ensures result == count_to(xs, v, len(xs))\n", "    ensures result == count_to(xs, v, len(xs))\n    decreases 0\n");
@@ -65,5 +73,7 @@ fn answers_that_change_the_task_fail() {
     std::fs::write(&f, rec).unwrap();
     let (ok, out) = score(&["score", "02-count", f.to_str().unwrap()]);
     assert!(ok, "an added decreases clause is allowed: {out}");
+    let (ok, out) = score(&["score", "02-count", f.to_str().unwrap(), "--frozen"]);
+    assert!(ok, "an added decreases clause is allowed when frozen: {out}");
     let _ = std::fs::remove_dir_all(&dir);
 }

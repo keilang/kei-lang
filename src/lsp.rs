@@ -227,6 +227,11 @@ fn analyze(target: &Path) -> (Vec<Diag>, Vec<String>, Fresh) {
     match crate::front::load_checked(&path) {
         Err((diags, files)) => (diags, files, None),
         Ok((prog, files)) => {
+            // frozen contracts (roadmap X5) stop here, as on the command line
+            let locked = crate::speclock::check(&path, &prog, &files);
+            if !locked.is_empty() {
+                return (locked, files, None);
+            }
             let mut out = verify::verify(&prog, crate::DEFAULT_TIMEOUT);
             crate::replay_counterexamples(&prog, &mut out.diags, &crate::Opts::default());
             let mut status: HashMap<String, Status> = HashMap::new();

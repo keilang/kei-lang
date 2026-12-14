@@ -681,6 +681,7 @@ while cond
 | `kei verify [path] --spec-check` | 契約そのものを調べる。満たす入力のない `requires`（`K0304`、エラー）、`requires` と型だけから導ける `ensures`（`K0305`、警告）、本体に小さな変異（`<` と `<=` の入れ替え、`1` の `2` への変更、代入の削除など）を入れても証明が通る箇所（`K0306`、警告）を報告し、関数ごとの `spec_strength`（変異を検出できた割合）を出力する（[ADR 0022](adr/0022-spec-quality-check.md)） |
 | `kei cert [path]` | 関数ごとの保証レベル（`proved+tested` / `proved` / `tested` / `failed` / `unverified`）を JSON で出力。`--spec-check` を付けると、関数ごとに `spec_strength` と仕様品質の詳細を加える |
 | `kei cert --diff OLD NEW` | 2 つの証明書を比較し、保証レベルの低下・関数の削除・逃げ道や信頼する `extern` の追加をエラー（`K0603`）とし、契約や `spec fn` 定義の変更をレビュー対象として列挙 |
+| `kei spec-lock [path]` | 契約を凍結する。公開関数（引数の名前を含むシグネチャ・`requires`・`ensures`、本体が `return` 1 つならその本体）、公開の `spec fn` と型、すべての `property` と `example`、プロトコルと actor のビュー、そしてそれらが名指す定義と型（private や import したものも推移的に）を `kei.spec`（単一ファイルは `NAME.spec`）に記録し、以後このファイルがある間は、パッケージを読み込むすべてのコマンドが食い違いで止まる（`K0604`）。実装と証明（`decreases`・private な補助関数・補題を含む）は自由に変えられる。人が変更をレビューしてから実行するコマンドで、MCP には提供しない（[ADR 0042](adr/0042-frozen-contracts.md)） |
 | `kei review [PATH...] [--base REF] [--markdown \| --json]` | `REF`（既定 `origin/main`）とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更など）に分けて示す。未コミットの変更も対象（[ADR 0011](adr/0011-kei-review-what-humans-read.md)） |
 | `kei explain K0301` | エラーコードの説明 |
 | `kei spec [--skill] [--json]` | AI 向けの英語の言語仕様と証明パターン集（`docs/spec/`）を出力。`--skill` はエージェント用の skill を出力する（[ADR 0037](adr/0037-kei-spec-for-models.md)） |
@@ -699,7 +700,7 @@ while cond
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし、`K0304` 矛盾した `requires`、`K0305` 自明な `ensures`、`K0306` 生き残った変異体） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |
-| `K06xx` | 保証の方針（`K0601` 厳格モードが拒否した逃げ道、`K0602` 厳格モードで証明されていない `property`、`K0603` 証明書の差分で保証が低下した） |
+| `K06xx` | 保証の方針（`K0601` 厳格モードが拒否した逃げ道、`K0602` 厳格モードで証明されていない `property`、`K0603` 証明書の差分で保証が低下した、`K0604` 凍結した契約が `kei.spec` と食い違う） |
 
 `kei explain <CODE>` で説明を表示します。
 

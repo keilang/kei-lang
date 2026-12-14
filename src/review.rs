@@ -8,7 +8,8 @@
 //! - **read these**: changed or new contracts of the package interface,
 //!   changed definitions (`spec fn` and expression functions) that give those
 //!   contracts their meaning (with the contracts that use them), removed interface functions, lowered assurance,
-//!   new escapes and trusted externs, and changed code that is not proved;
+//!   new escapes and trusted externs, changed code that is not proved, and
+//!   a changed `kei spec-lock` record (`kei.spec`);
 //! - **machine-checked**: implementation changes under an unchanged contract
 //!   that are proved, and changes to private helpers whose callers are proved.
 //!
@@ -112,7 +113,8 @@ fn run(o: &Opts) -> Result<Review, String> {
         None => "main".into(),
     };
     let base = git(&root, &["merge-base", "HEAD", &base_ref])?.trim().to_string();
-    let pkgs = if o.paths.is_empty() { changed_packages(&root, &base)? } else { o.paths.clone() };
+    let files = changed_files(&root, &base)?;
+    let pkgs = if o.paths.is_empty() { changed_packages(&files, &root)? } else { o.paths.clone() };
     let tmp = std::env::temp_dir().join(format!("kei-review-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     git(&root, &["worktree", "add", "--detach", "--quiet", &tmp.display().to_string(), &base])?;
@@ -123,13 +125,14 @@ fn run(o: &Opts) -> Result<Review, String> {
         let old = if wt.dir.join(p).exists() { cert(&wt.dir, p) } else { None };
         compare(p, old.as_ref(), new.as_ref(), &mut r);
     }
+    spec_locks(&root, &base, &files, &mut r);
     Ok(r)
 }
 
 /// Packages that contain a `.kei` file changed since `base` (committed,
 /// staged, unstaged or untracked). A directory of separate programs (more
 /// than one `fn main`) is reviewed file by file.
-fn changed_packages(root: &Path, base: &str) -> Result<Vec<String>, String> {
+fn changed_files(root: &Path, base: &str) -> Result<BTreeSet<String>, String> {
     let mut files: BTreeSet<String> = BTreeSet::new();
     for l in git(root, &["diff", "--name-only", base])?.lines() {
         files.insert(l.to_string());
@@ -137,6 +140,88 @@ fn changed_packages(root: &Path, base: &str) -> Result<Vec<String>, String> {
     for l in git(root, &["ls-files", "--others", "--exclude-standard"])?.lines() {
         files.insert(l.to_string());
     }
+    Ok(files)
+}
+
+/// A changed `kei spec-lock` record (roadmap X5, ADR 0042): `kei verify`
+/// accepts whatever contracts the record holds, so a change to it is a
+/// change to what is frozen, and a human must read it.
+fn spec_locks(root: &Path, base: &str, files: &BTreeSet<String>, r: &mut Review) {
+    for f in files {
+        let p = Path::new(f);
+        let kei_then = |k: &Path| git(root, &["cat-file", "-e", &format!("{base}:{}", k.display())]).is_ok();
+        let pkg = if p.file_name().is_some_and(|n| n == "kei.spec") {
+            p.parent().map(|d| d.display().to_string()).filter(|d| !d.is_empty()).unwrap_or_else(|| ".".into())
+        } else if p.extension().is_some_and(|e| e == "spec")
+            && (root.join(p.with_extension("kei")).exists() || kei_then(&p.with_extension("kei")))
+        {
+            p.with_extension("kei").display().to_string()
+        } else {
+            continue;
+        };
+        let new = std::fs::read_to_string(root.join(p)).unwrap_or_default();
+        let old = git(root, &["show", &format!("{base}:{f}")]).unwrap_or_default();
+        if new == old {
+            continue;
+        }
+        let note = match (old.is_empty(), new.is_empty()) {
+            (true, _) => format!("`{f}` was added: from now on these contracts are frozen; check that they are the intended ones"),
+            (_, true) => format!("`{f}` was removed: the contracts are no longer frozen"),
+            _ => format!("`{f}` changed: the frozen contracts were changed, which `kei spec-lock` should do only after a human review"),
+        };
+        let diff = record_diff(&old, &new);
+        r.read.push(Item {
+            kind: "spec_lock_changed",
+            title: "Frozen contracts changed".into(),
+            pkg: pkg.clone(),
+            name: String::new(),
+            level: String::new(),
+            diff,
+            note,
+        });
+        if !r.packages.contains(&pkg) {
+            r.packages.push(pkg);
+        }
+    }
+}
+
+/// The entries of two records that differ, by name: what was frozen before
+/// (`-`) and after (`+`). A record that does not parse is shown whole.
+fn record_diff(old: &str, new: &str) -> Vec<String> {
+    let entries = |t: &str| -> Option<BTreeMap<String, Vec<String>>> {
+        if t.is_empty() {
+            return Some(BTreeMap::new());
+        }
+        let v: Value = serde_json::from_str(t).ok()?;
+        let mut m = BTreeMap::new();
+        for g in ["functions", "definitions", "types"] {
+            for it in v[g].as_array()? {
+                let mut text = vec![format!("{} (hash {})", it["name"].as_str()?, it["hash"].as_str().unwrap_or("?"))];
+                text.extend(strs(&it["text"]).into_iter().map(|l| format!("    {l}")));
+                m.insert(it["name"].as_str()?.to_string(), text);
+            }
+        }
+        Some(m)
+    };
+    let (Some(a), Some(b)) = (entries(old), entries(new)) else {
+        let lines = |t: &str| t.lines().map(|l| l.to_string()).collect::<Vec<_>>();
+        return minus(&lines(old)).into_iter().chain(plus(&lines(new))).take(400).collect();
+    };
+    let mut out = vec![];
+    let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+    for n in names {
+        match (a.get(n), b.get(n)) {
+            (Some(x), Some(y)) if x == y => {}
+            (x, y) => {
+                out.extend(x.map(|x| minus(x)).unwrap_or_default());
+                out.extend(y.map(|y| plus(y)).unwrap_or_default());
+            }
+        }
+    }
+    out
+}
+
+fn changed_packages(files: &BTreeSet<String>, root: &Path) -> Result<Vec<String>, String> {
     let mut pkgs = BTreeSet::new();
     for f in files.iter().filter(|f| f.ends_with(".kei")) {
         let dir = Path::new(f).parent().map(|d| d.to_path_buf()).unwrap_or_default();

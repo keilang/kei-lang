@@ -116,6 +116,7 @@ kei review --markdown              # main との差分のうち、人が読む�
 kei fix                            # 診断に付いた修正案を適用する（--dry-run で一覧のみ）
 kei explain K0301                  # エラーコードの説明
 kei spec                           # AI 向けの言語仕様（英語）と証明パターン集
+kei spec-lock lib                  # 公開の契約を lib/kei.spec に凍結（以後、食い違いはエラー）
 ```
 
 | コマンド | 内容 |
@@ -146,6 +147,8 @@ claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトの
 `kei spec` は、モデルが一度に読める英語の言語仕様（約 2 万トークン）と、証明が通る書き方のパターン集を出力します。MCP ではリソース `kei://spec` として読めます。仕様のコード片はすべて CI で証明しているので、モデルが例を真似ても通らないコードにはなりません。`kei spec --skill` はエージェント用の skill を出力します（例: `mkdir -p .claude/skills/kei && kei spec --skill > .claude/skills/kei/SKILL.md`）。skill は `kei spec` を読むよう指示するだけなので、コンパイラを更新しても内容がずれません（[ADR 0037](docs/adr/0037-kei-spec-for-models.md)）。
 
 [bench/ai](bench/ai) は、契約だけを渡して実装と証明を書かせる課題 50 問と採点スクリプトです。採点は `kei cert --strict` の証明書で行い、契約を弱めた答えや、契約が使う定義を書き換えた答えは落とします。Claude Sonnet 5.5 による 10 問のパイロットでは 10 問すべてが合格しました（[結果](bench/ai/results/README.md)、[ADR 0041](docs/adr/0041-vericoding-benchmark.md)）。
+
+`kei spec-lock` は、人がレビューした契約を `kei.spec` に凍結します。対象は公開関数の契約、公開の `spec fn` と型、`property`・`example`・プロトコル、そしてそれらが使う定義と型です。凍結した後は、契約を弱めたり定義を書き換えたりすると、`kei check`・`kei verify`・`kei build` などすべてのコマンドが `K0604` で止まります。エージェントが変えられるのは実装と証明だけです。凍結を更新するのは人の役目で、MCP にはこのコマンドを入れていません。`kei.spec` の変更は `kei review` が必ず「Read these」に挙げます（[ADR 0042](docs/adr/0042-frozen-contracts.md)）。
 
 ## エディタ（LSP）
 
@@ -372,6 +375,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **V5** モジュラ検証（定義を隠す `opaque spec fn` と `reveal`、ゴーストの補題 `lemma fn`）
 - [x] **X3** `kei spec`（AI 向けの言語仕様と証明パターン集、全コード片を証明済み）とエージェント用 skill
 - [x] **X4** AI 向けベンチ `bench/ai`（契約だけを渡す課題 50 問と、証明書で採点するスクリプト）
+- [x] **X5** 仕様の凍結 `kei spec-lock`（契約・定義・型を `kei.spec` に記録し、食い違いはすべてのコマンドでエラー）
 - [x] **X7** 受け入れ例 `example`（契約から結果が導けることを証明し、矛盾と「契約が決めていない」を区別、`kei test` で実行）
 - [x] **V7** `protocol` と有界モデル検査（`kei check-protocol`、最短の反例列、実行されない action とどの不変条件も必要としないガードの検出）
 - [x] **V8** `actor implements`（実装がプロトコルの精緻化であることの証明と、ランダムな操作列による状態付きテスト）

@@ -749,7 +749,8 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei run [path]` | build and run |
 | `kei cert [path]` | JSON certificate: each function's level (`proved+tested`, `proved`, `tested`, `failed`, `unverified`), contract, capabilities, escapes and trusted externs |
 | `kei cert --diff OLD NEW` | `K0603` when assurance drops, a function disappears, or an escape or trusted extern appears; lists contract changes for review |
-| `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base |
+| `kei spec-lock [path]` | freeze what the package promises in `kei.spec` (`NAME.spec` for a file): public functions (signature with parameter names, `requires`, `ensures`, and a single-`return` body), public spec fns and types, every `property` and `example`, protocols and actor views, and everything those name, transitively; while it exists, every command stops on a difference (`K0604`). `decreases`, private helpers and lemmas stay free. Only a human runs it, after reviewing the change; MCP does not offer it |
+| `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base; a changed `kei.spec` is always listed |
 | `kei fmt [path] [--check]` | format in place (whitespace only) |
 | `kei explain CODE` | explain a diagnostic code |
 | `kei spec [--skill]` | this document and the proof patterns; `--skill` prints an agent skill file |
@@ -815,6 +816,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0601` | escape hatch refused by `--strict` |
 | `K0602` | unproved `property` under `--strict` |
 | `K0603` | assurance lowered in `kei cert --diff` |
+| `K0604` | something frozen by `kei spec-lock` differs from `kei.spec` |
 
 ## Not in the language, on purpose
 

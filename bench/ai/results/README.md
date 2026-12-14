@@ -32,3 +32,9 @@ and rejected it; the scorer now ignores an added `decreases`.
 The ten tasks were picked to cover each category once or twice and include
 the ones whose reference needs a lemma (19, 35, 50). The full fifty have not
 yet been run with a model.
+
+Two tasks were changed after this pilot, before any model was scored on
+them, because their reference proofs were unstable under load:
+32-fib now asks for the Fibonacci number modulo 1000000007, and
+48-xor-cipher became 48-xor-pad (a one-time pad, with no `%` inside a
+quantifier).
