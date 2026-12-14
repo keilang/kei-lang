@@ -8,6 +8,7 @@ mod astdump;
 mod astparse;
 mod codegen;
 mod diag;
+mod doc;
 mod explore;
 mod fixes;
 mod fmt;
@@ -90,6 +91,9 @@ build and check:
                                               `var`, a misspelled name, a missing `decreases`, ...)
   kei fmt    [PATH...] [--check] [--json]     lay out source files in the one Kei style
                                               (--check lists files that need it; --stdout FILE prints)
+  kei doc    [PATH...] [--html] [-o DIR]      API pages: each declaration with its contract and comment
+                                              (std for the standard library; --private adds non-pub
+                                              declarations; --check compares with the pages in DIR)
   kei explain <CODE>                          explain a diagnostic code
   kei spec   [--skill] [--json]               the language reference for models and worked proof
                                               patterns (--skill prints an agent skill file)
@@ -340,6 +344,7 @@ fn main() {
         "lsp" => exit(lsp::serve()),
         "spec" => exit(spec::cmd(&args[1..])),
         "fmt" => exit(fmt::cmd(&args[1..])),
+        "doc" => exit(doc::cmd(&args[1..])),
         "review" => exit(review::cmd(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files

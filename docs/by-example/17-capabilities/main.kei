@@ -1,0 +1,43 @@
+// Kei by Example: Capabilities
+//
+// `main` receives `Io`, the root capability. A function that needs the
+// outside world takes the narrowest capability it needs (`Console`, `Env`,
+// `Fs`, `Net`, `Clock`, `Rand`, `Proc`), and `Io` can be passed for any of
+// them. A function without one is pure: it cannot print, read files or
+// see the clock, whatever its body says, and `kei cert` lists what each
+// function can do. Keep the logic pure and the shell thin.
+
+import "std/os"
+
+// pure: proved and property-tested in full
+fn greeting(names: [Str]) -> Str {
+    if len(names) == 0 {
+        return "hello, world"
+    }
+    var out = "hello"
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        out = out + ", " + names[i]
+        i = i + 1
+    }
+    return out
+}
+
+// can print, and nothing else
+fn say(con: Console, line: Str) {
+    os.print(con, line + "\n")
+}
+
+fn main(io: Io) {
+    // os.args needs Env; the arguments come without the program name
+    let args = os.args(io)
+    say(io, greeting(args))
+    say(io, greeting(["ada", "alan"]))
+}
+
+// Output:
+// hello, world
+// hello, ada, alan

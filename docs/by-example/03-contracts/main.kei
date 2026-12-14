@@ -1,0 +1,32 @@
+// Kei by Example: Contracts
+//
+// A function states what callers must guarantee (`requires`) and what it
+// promises (`ensures`, where `result` is the return value). The compiler
+// proves the body keeps the promise for every input the `requires` allow,
+// and proves every call meets the `requires`. Here a caller that passes
+// `lo > hi` would not compile.
+
+fn clamp(x: Int, lo: Int, hi: Int) -> Int
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+    ensures lo <= x && x <= hi ==> result == x
+{
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+fn main(io: Io) {
+    println(io, clamp(15, 0, 10))
+    println(io, clamp(-3, 0, 10))
+    println(io, clamp(7, 0, 10))
+}
+
+// Output:
+// 10
+// 0
+// 7

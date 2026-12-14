@@ -1,0 +1,34 @@
+// Kei by Example: Structs and inout
+//
+// A struct is a value: copying it copies the fields. A function changes a
+// caller's variable only through an `inout` parameter, which the caller
+// marks with `&`, so every change is visible at the call. In `ensures`,
+// `old(a)` is the value on entry.
+
+struct Account {
+    owner: Str,
+    balance: Int,
+}
+
+fn deposit(inout a: Account, amount: Int)
+    requires 0 < amount && amount <= 1000000
+    requires 0 <= a.balance && a.balance <= 1000000000
+    ensures a.balance == old(a).balance + amount
+    ensures a.owner == old(a).owner
+{
+    a.balance = a.balance + amount
+}
+
+fn main(io: Io) {
+    var a = Account { owner: "kuni", balance: 10 }
+    let before = a
+    deposit(&a, 5)
+    println(io, a.owner)
+    println(io, a.balance)
+    println(io, before.balance)
+}
+
+// Output:
+// kuni
+// 15
+// 10

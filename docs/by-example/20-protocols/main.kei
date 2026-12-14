@@ -1,0 +1,50 @@
+// Kei by Example: Protocols
+//
+// A `protocol` describes a state machine: state variables, `action`s
+// guarded by `requires`, and named `invariant`s. `kei check-protocol`
+// (also run by `kei test`) visits every reachable state up to a depth and
+// reports a broken invariant with the shortest trace of actions that
+// leads to it. Try deleting `&& !held` from `acquire`: the check finds two
+// clients holding the lock after four actions.
+
+enum Client {
+    Idle,
+    Waiting,
+    Holding,
+}
+
+protocol Lock {
+    var clients: [Client] = [Idle, Idle]
+    var held: Bool = false
+
+    action request(c in 0..2)
+        requires clients[c] is Idle
+    {
+        clients[c] = Waiting
+    }
+
+    action acquire(c in 0..2)
+        requires clients[c] is Waiting && !held
+    {
+        clients[c] = Holding
+        held = true
+    }
+
+    action release(c in 0..2)
+        requires clients[c] is Holding
+    {
+        clients[c] = Idle
+        held = false
+    }
+
+    invariant two: len(clients) == 2
+    invariant exclusive: !(clients[0] is Holding && clients[1] is Holding)
+    invariant held_by_one: held == (clients[0] is Holding || clients[1] is Holding)
+}
+
+fn main(io: Io) {
+    println(io, "run `kei check-protocol docs/by-example/20-protocols`")
+}
+
+// Output:
+// run `kei check-protocol docs/by-example/20-protocols`
