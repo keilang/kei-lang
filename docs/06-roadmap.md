@@ -334,7 +334,7 @@ graph LR
 **S4 std/http の完成**
 - 内容: ルーティング、ミドルウェア、keep-alive、chunked、タイムアウト、HTTP クライアント。
 - 完了条件: h1spec 等の HTTP/1.1 準拠テストに合格。スローロリス等の負荷試験でワーカーが枯渇しない。JSON API の例題（CRUD）が std だけで書ける。
-- 実装: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`。タグはアプリケーションの列挙型で、`match` の網羅性で処理の書き忘れを防ぐ）と、ハンドラの中で呼ぶ補助関数 `security_headers`・`allow_origin`・`access_line`。h1spec は全 33 項目に合格し、同じ考え方による自前の 32 項目と、遅いクライアント 45 本の試験を、イベントループと 1 接続 1 タスクの両方で `tests/net.rs` に置いた。`examples/todo` の API をルーターで書き直した（[ADR 0053](adr/0053-http-router.md)）。
+- 実装: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`。タグはアプリケーションの列挙型で、`match` の網羅性で処理の書き忘れを防ぐ）と、ハンドラの中で呼ぶ補助関数 `security_headers`・`allow_origin`・`access_line`。h1spec は全 33 項目に合格し、同じ考え方による自前の 32 項目と、遅いクライアント 45 本の試験を、イベントループと 1 接続 1 タスクの両方で `tests/net.rs` に置いた。`examples/todo` の API をルーターで書き直した（[ADR 0056](adr/0056-http-router.md)）。
 
 **S5 std/crypto と TLS**
 - 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、SHA-1 は拒否。P-256・RSA PKCS#1 v1.5 は証明書チェーンでは受け入れ、ハンドシェイクの署名では拒否する。[ADR 0019](adr/0019-certificate-chain-signatures.md)）。

@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- `std/http` の仕上げ（ロードマップ S4）: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`、HEAD は GET のルートにも一致）と `not_found`・`not_allowed`・`allow`、ハンドラの中で呼ぶ `security_headers`・`allow_origin`・`access_line` を追加。行末が CR のない LF の要求は、タイムアウトを待たずに 400 で返すようにした。HTTP/1.1 準拠テスト 32 項目と遅いクライアントの試験を、イベントループと 1 接続 1 タスクの両方で追加。`examples/todo` の API をルーターで書き直した（ADR 0053）
+- `std/http` の仕上げ（ロードマップ S4）: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`、HEAD は GET のルートにも一致）と `not_found`・`not_allowed`・`allow`、ハンドラの中で呼ぶ `security_headers`・`allow_origin`・`access_line` を追加。行末が CR のない LF の要求は、タイムアウトを待たずに 400 で返すようにした。HTTP/1.1 準拠テスト 32 項目と遅いクライアントの試験を、イベントループと 1 接続 1 タスクの両方で追加。`examples/todo` の API をルーターで書き直した（ADR 0056）
 - 制約付きジェネリクス（ロードマップ L7）: 型パラメータに `Eq`（コードの中の `==`・`!=`）と `Ord`（`<`・`<=`・`>`・`>=` と `Eq`）を `fn larger<T: Ord>(a: T, b: T) -> T`、`<T: Ord + Eq>` のように書ける。制約はユーザーが実装するものではなく型の構造から決まる。`Int`・`F64`・`Bool`（`false < true`）・`Str`（バイト列の辞書順）・`U64`（符号なし）とその篩型は両方を満たし、構造体・列挙型は部品がすべて満たせば `Eq` を、`struct Version: Ord { .. }` と宣言すればフィールドの宣言順（列挙型はバリアントの宣言順、次にペイロード）の `Ord` を持つ。配列・関数値・再帰型はどちらも持たない。制約のない型パラメータの比較は K0237、制約を満たさない型は K0238、制約の書き方の誤りは K0239。コードの中で構造体・列挙型を `==` で、`U64` を `<` で比べられるようになった。`std/arrays` に `sort`・`sort_by_key` と仕様 `sorted_by`・`is_permutation`（要素ごとの出現回数で定義、opaque）・`occurrences` を加え、`sort` と `sort_by_key` は結果が整列済みで置換であることをインスタンスごとに証明する。`sorted` はジェネリックになった。検証器に `Str` の順序を加え、証明だけを目的とする最初のパスでは `str_canon` と `Bool` の引数を持つ再帰 `spec fn` を定義式の公理で与えるようにした（ADR 0052）
 
 ## [0.2.0] - 2026-12-14
