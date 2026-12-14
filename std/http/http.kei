@@ -1722,6 +1722,12 @@ fn read_head(inout s: Slot, cfg: Config, now: Int, date: Str)
     }
     let end = head_end(s.inbuf, from)
     if end == -1 && len(s.inbuf) < lim.max_head {
+        // a line that ends in a bare LF can never make a valid head: say
+        // so now instead of waiting for the read timeout
+        if bare_lf(s.inbuf, from) {
+            fail(&s, 400, cfg, now, date)
+            return
+        }
         s.scanned = len(s.inbuf)
         return
     }
@@ -1753,6 +1759,23 @@ fn read_head(inout s: Slot, cfg: Config, now: Int, date: Str)
         },
         _ => {},
     }
+}
+
+// Whether buf has an LF without a CR before it, at or after `from`.
+fn bare_lf(buf: Str, from: Int) -> Bool
+    requires 0 <= from
+{
+    var i = from
+    while i < len(buf)
+        invariant from <= i
+        decreases len(buf) - i
+    {
+        if buf[i] == 10 && (i == 0 || buf[i - 1] != 13) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 fn read_body(inout s: Slot, cfg: Config, now: Int, date: Str)
@@ -3114,6 +3137,152 @@ fn has_slash(s: Str) -> Bool {
         i = i + 1
     }
     return false
+}
+
+// ---- routing: a table of routes, matched in order. Handlers are not
+// stored in the table (function values are arguments only): a route carries
+// a tag of the application's own type, usually an enum, and the
+// application matches on the tag, so the compiler checks that every route
+// is handled.
+
+// A route: requests with this method whose path matches the pattern (see
+// `route_match`) go to `tag`. A GET route also serves HEAD.
+pub struct Route<R> { method: Name, pattern: Str, tag: R }
+
+pub fn route<R>(method: Name, pattern: Str, tag: R) -> Route<R> {
+    return Route { method: method, pattern: pattern, tag: tag }
+}
+
+// What `match_route` found for a request.
+pub enum Routed<R> {
+    // the first route that matches, with the path's captures
+    Matched(R, [Str]),
+    // no route's pattern matches the path
+    NoRoute,
+    // patterns match the path, but none for this method: the methods
+    // that would be allowed (for the Allow header of a 405)
+    NotAllowed([Name]),
+}
+
+// The first route (in table order) whose method and pattern match the
+// request; HEAD requests also match GET routes.
+pub fn match_route<R>(routes: [Route<R>], req: Request) -> Routed<R> {
+    var allowed: [Name] = array(0, "GET")
+    var i = 0
+    while i < len(routes)
+        invariant 0 <= i && i <= len(routes)
+        decreases len(routes) - i
+    {
+        let r = routes[i]
+        let m = route_match(r.pattern, req.path)
+        match m {
+            Some(caps) => {
+                if r.method == req.method || (req.method == "HEAD" && r.method == "GET") {
+                    return Matched(r.tag, caps)
+                }
+                allowed = add_method(allowed, r.method)
+                if r.method == "GET" {
+                    allowed = add_method(allowed, "HEAD")
+                }
+            },
+            None => {},
+        }
+        i = i + 1
+    }
+    if len(allowed) == 0 {
+        return NoRoute
+    }
+    return NotAllowed(allowed)
+}
+
+// The list with m added, unless it is there already.
+fn add_method(ms: [Name], m: Name) -> [Name] {
+    var i = 0
+    while i < len(ms)
+        invariant 0 <= i && i <= len(ms)
+        decreases len(ms) - i
+    {
+        if ms[i] == m {
+            return ms
+        }
+        i = i + 1
+    }
+    return push(ms, m)
+}
+
+// 404 Not Found, as plain text.
+pub fn not_found() -> Response {
+    return text(404, "not found\n")
+}
+
+// 405 Method Not Allowed, as plain text, with the Allow header.
+pub fn not_allowed(methods: [Name]) -> Response {
+    return allow(text(405, "method not allowed\n"), methods)
+}
+
+// The response with an Allow header listing the methods.
+pub fn allow(r: Response, methods: [Name]) -> Response {
+    var list = ""
+    var i = 0
+    while i < len(methods)
+        invariant 0 <= i && i <= len(methods)
+        decreases len(methods) - i
+    {
+        if i > 0 {
+            list = list + ", "
+        }
+        list = list + methods[i]
+        i = i + 1
+    }
+    // always true (tokens joined by ", "); checked rather than proved
+    if is_field_value(list) {
+        return with_header(r, "allow", list)
+    }
+    return r
+}
+
+// ---- response helpers that a handler applies itself (there is no hidden
+// middleware chain: each step is a call in the handler)
+
+// Headers that make browsers stricter with the response: no MIME
+// sniffing, no framing by other sites, and no Referer to other sites.
+pub fn security_headers(r: Response) -> Response {
+    let a = with_header(r, "x-content-type-options", "nosniff")
+    let b = with_header(a, "x-frame-options", "DENY")
+    return with_header(b, "referrer-policy", "same-origin")
+}
+
+// Allows the given origin (for example `https://example.com`, or `*`) to
+// read the response from scripts (CORS).
+pub fn allow_origin(r: Response, origin: Value) -> Response {
+    let a = with_header(r, "access-control-allow-origin", origin)
+    return with_header(a, "vary", "origin")
+}
+
+// One line for an access log: method, path, status, body length and the
+// time taken. Bytes that could forge log lines (controls, non-ASCII) in the
+// method or path are written as `%XX`.
+pub fn access_line(req: Request, resp: Response, millis: Int) -> Str {
+    return log_safe(req.method) + " " + log_safe(req.path) + " " + to_str(resp.status) + " " + to_str(len(resp.body)) + " "
+        + to_str(millis) + "ms"
+}
+
+fn log_safe(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if 33 <= c && c <= 126 && c != '%' {
+            o = o + from_byte(c)
+        } else {
+            o = o + "%" + encoding.hex_encode(from_byte(c))
+        }
+        i = i + 1
+    }
+    return o
 }
 
 fn ends_with(s: Str, suffix: Str) -> Bool {
