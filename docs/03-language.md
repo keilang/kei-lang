@@ -42,7 +42,7 @@ pub fn f(x: Int) -> Int { return math.abs(x) }
 | `shl(x, n)`・`shr(x, n)`・`rotl(x, n)`・`rotr(x, n)` | シフトと回転（符号なしの `Byte`・`U16`・`U32`・`U64` のみ。`shl` は幅を超えたビットを捨てる）。`0 <= n < 幅` が証明義務 |
 | `u64_from(n)`・`u64_to_int(x)` | `Int` と `U64` の変換。`u64_from` は `0 <= n`、`u64_to_int` は `x` が 2^63 未満であることが証明義務 |
 | `u64_of(hi, lo)`・`u64_hi(x)`・`u64_lo(x)` | 上位・下位の 32 ビット（`U32`）から `U64` を作る、または取り出す。2^63 以上の定数は `u64_of` で書く |
-| `u64_lt(a, b)`・`u64_le(a, b)` | 符号なしとしての比較 |
+| `<`・`<=`・`>`・`>=`・`==`・`!=` | `U64` どうしの比較は符号なしとして行う（`u64_lt`・`u64_le` は廃止し、`kei fix` が演算子に書き換える） |
 
 ```kei
 fn big0(x: U32) -> U32 {
@@ -343,14 +343,14 @@ fn two(s: Str) -> Result<Int, Str>
 
 ```kei
 import "std/os"
-import "std/net"
+import "std/time"
 
 fn greet(con: Console, name: Str) {           // 標準出力だけ。ファイルにもネットにも触れない
     os.print(con, "hello, " + name + "\n")
 }
 
 fn stamp(clk: Clock, con: Console) {          // 時刻と標準出力
-    if net.now_ms(clk) >= 0 { greet(con, "clock") }
+    if time.monotonic_millis(clk) >= 0 { greet(con, "clock") }
 }
 
 fn main(io: Io) {
@@ -672,7 +672,7 @@ while cond
 | `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill`、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
-| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`now_ms`、`unix_time`、`workers`、`stopping`。ソケットとポーラーは `Net`、`now_ms`・`unix_time` は `Clock`、`workers`・`stopping` は `Proc` が必要。[05-net.md](05-net.md) |
+| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`workers`、`stopping`。ソケットとポーラーは `Net`、`workers`・`stopping` は `Proc` が必要（時刻は `std/time`）。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
 | `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |

@@ -162,7 +162,7 @@ match r {
 ノンブロッキングのソケットと、それを待つポーラーです。ハンドルには世代番号が入っていて、`close` 後のハンドルは
 OS が同じ番号の fd を再利用していても拒否されます。
 
-`listen` / `accept` / `recv` / `send` / `close` / `peer` / `watch` / `wait` / `now_ms` / `unix_time` / `workers` / `stopping`、クライアント用の `dial`（タイムアウト付き接続）と `ready`（共有ポーラーを使わない単一ソケットの待機）。`listen` と `dial` は `Result` を返し、失敗時は理由（OS のエラーメッセージ）を持つ `Err` になります。
+`listen` / `accept` / `recv` / `send` / `close` / `peer` / `watch` / `wait` / `workers` / `stopping`、クライアント用の `dial`（タイムアウト付き接続）と `ready`（共有ポーラーを使わない単一ソケットの待機）。`listen` と `dial` は `Result` を返し、失敗時は理由（OS のエラーメッセージ）を持つ `Err` になります。
 
 ## 性能の目安
 

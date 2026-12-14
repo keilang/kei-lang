@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 変更
+- 書き方を 1 つに戻した（ロードマップ L9）: `std/net` の `now_ms`・`unix_time` を削除し、時刻は `std/time` の `monotonic_millis`・`unix_seconds` に統一した（`monotonic_millis` は `0 <= result <= 2^62` を約束する）。std/http・std/tls・examples もそれに合わせた。`U64` の比較は `<`・`<=` などの演算子に統一し、`u64_lt`・`u64_le` は書けなくした（`K0201`。`kei fix` が `a < b` に書き換える）
+
 ### 追加
 - `std/http` の仕上げ（ロードマップ S4）: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`、HEAD は GET のルートにも一致）と `not_found`・`not_allowed`・`allow`、ハンドラの中で呼ぶ `security_headers`・`allow_origin`・`access_line` を追加。行末が CR のない LF の要求は、タイムアウトを待たずに 400 で返すようにした。HTTP/1.1 準拠テスト 32 項目と遅いクライアントの試験を、イベントループと 1 接続 1 タスクの両方で追加。`examples/todo` の API をルーターで書き直した（ADR 0056）
 - プロトコルの不変条件の帰納的証明（ロードマップ V11）: `kei check-protocol`・`kei test`・`kei cert` が、`P@init` がすべての不変条件を満たし、各 action が不変条件とガードを満たす状態から不変条件を保つことを証明する。すべて証明できれば、探索の深さによらず到達できる全状態で成り立つ（証明書の `assurance: proved`、手ごとの結果は `inductive`）。証明できなければ、全状態を探索したときは `complete`、そうでなければ `bounded` とし、保つと示せなかった手を警告 `K0240` で挙げる。`kei cert --diff` は保証の低下を `protocol_assurance_lowered` で失敗にし、`kei review` は読むべき変更に挙げる。`--depth`・`--max-states`・`--sequences`・`--steps` を既定より下げることは逃げ道 `protocol_bounds_lowered` として証明書に残り、`--strict` は拒否する（`K0601`）。`examples/twophase.kei` に不変条件を 5 つ足し、帰納法で証明できるようにした（ADR 0054）

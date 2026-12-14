@@ -1345,12 +1345,6 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
     memcpy(a->data, out, (size_t)k * sizeof(int64_t));
     return a;
 }
-static int64_t kei_x_sys_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
 /* Connects to host:port (resolved with getaddrinfo, which may block),
    trying each address in turn and waiting at most timeout_ms in total.
    The handle of a connected non-blocking socket, -ETIMEDOUT, or another
@@ -1547,8 +1541,6 @@ static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) { (void)h;
 static void kei_x_sys_close(int64_t h) { (void)h; }
 static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) { (void)h; (void)rd; (void)wr; return false; }
 static kei_arr *kei_x_sys_wait(int64_t timeout_ms) { (void)timeout_ms; return kei_arr_alloc(0, sizeof(int64_t), 0); }
-static int64_t kei_x_sys_now_ms(void) { return (int64_t)clock() * 1000 / CLOCKS_PER_SEC; }
-static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
 static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms) { (void)host; (void)port; (void)timeout_ms; return -ENOSYS; }
 static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) { (void)h; (void)wr; (void)timeout_ms; return -1; }
 static int64_t kei_x_sys_conns(void) { return 0; }

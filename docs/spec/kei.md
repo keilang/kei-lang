@@ -214,7 +214,7 @@ fn main(io: Io) {
 | `shl(x, n)`, `shr(x, n)`, `rotl(x, n)`, `rotr(x, n)` | unsigned types only; `0 <= n < width` is an obligation |
 | `u64_from(n)`, `u64_to_int(x)` | `Int` to `U64` (`0 <= n`) and back (`x < 2^63`) |
 | `u64_of(hi, lo)`, `u64_hi(x)`, `u64_lo(x)` | build or split a `U64` from two `U32` halves |
-| `u64_lt(a, b)`, `u64_le(a, b)` | unsigned comparison (`==` and `!=` also work on `U64`) |
+| `<`, `<=`, `>`, `>=`, `==`, `!=` | compare two `U64` values as unsigned (`u64_lt` and `u64_le` are gone; `kei fix` rewrites them) |
 
 ```kei
 fn big0(x: U32) -> U32 {
@@ -762,7 +762,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis` (`Clock`); `utc`, `unix_of`, `weekday`, `format`, `parse` (strict RFC 3339) |
 | `std/rand` | `bytes`, `below`, `range`, `shuffle` (`Rand`, OS cryptographic randomness) |
 | `std/os` | `read_file`, `write_file`, `read_stdin`, `print`, `eprint`, `args` (without the program name), `exit`, `list_dir`, `real_path`, `run`, `env` |
-| `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `now_ms`, `unix_time`, `workers`, `stopping` |
+| `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `workers`, `stopping` (clocks are in `std/time`) |
 | `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, `https://` with certificate verification) |
 | `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768, certificate signature checks (P-256, RSA-PSS, RSA PKCS#1 v1.5), `rsa_pss_sign`, constant-time `equal`, `random` (`Rand`) |
 | `std/tls` | TLS 1.3 only, ChaCha20-Poly1305, X25519MLKEM768 preferred with X25519 fallback; client `dial` (certificate chain verified), `dial_pinned`, server `identity`, `accept`; the protocol is a pure state machine `Session` |
