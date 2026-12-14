@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（比較の `u64_lt`・`u64_le` は、[ADR 0052](0052-built-in-constraints-eq-ord.md) で `<`・`<=` が使えるようになった後に廃止した）。[ADR 0017](0017-fixed-width-integers.md) の固定幅整数を 64 ビットに広げる。関連: ロードマップ L5b、[ADR 0005](0005-ai-friendly-accident-resistant.md)
+採用（比較用の `u64_lt`・`u64_le` は、[ADR 0052](0052-built-in-constraints-eq-ord.md) で `<`・`<=` が使えるようになったため、ロードマップ L9 で廃止した）。[ADR 0017](0017-fixed-width-integers.md) の固定幅整数を 64 ビットに広げる。関連: ロードマップ L5b、[ADR 0005](0005-ai-friendly-accident-resistant.md)
 
 ## 背景
 
