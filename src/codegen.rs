@@ -2420,6 +2420,18 @@ impl<'a> Cg<'a> {
         if crate::verify::is_u64_builtin(name) {
             return self.u64_conv(name, args, spec, line);
         }
+        if name == "__str_le" || name == "__str_lt" {
+            // the bytewise order of strings (L7, ADR 0052)
+            let x = self.borrow(&args[0], spec).0;
+            let y = self.borrow(&args[1], spec).0;
+            let last = if name == "__str_le" { "<=" } else { "<" };
+            return (
+                format!(
+                    "({{ kei_arr *k_x = {x}, *k_y = {y}; int64_t k_n = k_x->len < k_y->len ? k_x->len : k_y->len; int k_c = k_n ? memcmp(k_x->data, k_y->data, (size_t)k_n) : 0; k_c < 0 || (k_c == 0 && k_x->len {last} k_y->len); }})"
+                ),
+                TypeRef::Bool,
+            );
+        }
         if crate::verify::is_f64_builtin(name) {
             let checked = !spec && self.mode == Mode::Checked;
             let x = self.borrow(&args[0], spec).0;

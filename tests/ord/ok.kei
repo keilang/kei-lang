@@ -1,0 +1,118 @@
+// Constrained generics (roadmap L7): `Eq` and `Ord` from a type's structure,
+// and the proved sort of std/arrays.
+import "std/arrays"
+
+struct Version: Ord { major: Int, minor: Int, patch: Int }
+enum Level: Ord { Debug, Info, Warn(Int), Error(Str, Int) }
+struct Point { x: Int, y: Int }
+enum Shape { Dot(Point), Line(Point, Point) }
+struct Person { name: Str, age: Int }
+struct Score: Ord { points: Int, name: Str, done: Bool }
+
+// The larger of two values of any ordered type.
+fn larger<T: Ord>(a: T, b: T) -> T
+    ensures a <= result && b <= result
+    ensures result == a || result == b
+{
+    if a < b {
+        return b
+    }
+    return a
+}
+
+// Does xs hold x? (`Eq` is enough for `==` in code.)
+fn has<T: Eq>(xs: [T], x: T) -> Bool
+    ensures result == (exists i in 0..len(xs): xs[i] == x)
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        invariant forall j in 0..i: xs[j] != x
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn str_order(a: Str, b: Str, c: Str)
+    requires a <= b && b <= c
+    ensures a <= c
+    ensures !(c < a)
+{
+}
+
+fn main(io: Io) {
+    comparisons(io)
+    sorts(io)
+    sorts_by_key(io)
+}
+
+fn comparisons(io: Io) {
+    let v = larger(Version { major: 1, minor: 2, patch: 0 }, Version { major: 1, minor: 10, patch: 0 })
+    println(io, v.minor)
+    println(io, larger("apple", "apricot"))
+    println(io, larger(Warn(2), Error("disk", 1)) is Error)
+    println(io, Version { major: 2, minor: 0, patch: 0 } > Version { major: 1, minor: 9, patch: 9 })
+    println(io, Info >= Debug)
+    println(io, u64_of(4294967295, 0) > u64_from(1))
+    println(io, p1() == Point { x: 1, y: 2 })
+    println(io, Line(p1(), p1()) != Dot(p1()))
+    println(io, has([Dot(p1())], Dot(p1())))
+}
+
+fn sorts(io: Io) {
+    sort_ints(io)
+    sort_strs(io)
+    sort_levels(io)
+    sort_scores(io)
+    sort_floats(io)
+    sort_bools(io)
+}
+
+// one sort per function: each call adds its contract's quantifiers to
+// every later obligation of the function
+fn sort_ints(io: Io) {
+    println(io, arrays.sort([3, 1, 2, 1]))
+}
+
+fn sort_strs(io: Io) {
+    let words = arrays.sort(["pear", "apple", "fig", "app"])
+    println(io, words[0] + " " + words[1] + " " + words[2] + " " + words[3])
+}
+
+fn sort_levels(io: Io) {
+    let levels = arrays.sort([Error("x", 1), Warn(3), Debug, Warn(1), Info])
+    println(io, levels[0] is Debug && levels[4] is Error)
+}
+
+fn sort_scores(io: Io) {
+    let scores = arrays.sort([Score { points: 3, name: "b", done: true }, Score { points: 3, name: "b", done: false }, Score { points: 1, name: "z", done: true }])
+    println(io, scores[0].points + scores[1].points)
+    println(io, scores[1].done)
+}
+
+fn sort_floats(io: Io) {
+    let fs = arrays.sort([2.5, -1.0, 0.0])
+    println(io, fs[0])
+}
+
+fn sort_bools(io: Io) {
+    let bs = arrays.sort([true, false, true])
+    println(io, bs[0])
+}
+
+fn sorts_by_key(io: Io) {
+    let people = [Person { name: "kei", age: 30 }, Person { name: "ada", age: 36 }, Person { name: "bo", age: 3 }]
+    let by_age = arrays.sort_by_key(people, fn(p: Person) -> Int { return p.age })
+    println(io, by_age[0].name + " " + by_age[1].name + " " + by_age[2].name)
+    let by_name = arrays.sort_by_key(people, fn(p: Person) -> Str { return p.name })
+    println(io, by_name[0].name)
+}
+
+fn p1() -> Point {
+    return Point { x: 1, y: 2 }
+}

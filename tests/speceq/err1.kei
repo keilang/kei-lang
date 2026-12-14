@@ -1,10 +1,10 @@
-// in code, `==` works on Int, Bool and Str only
+// `==` compares two values of the same type only
 struct Point {
     x: Int,
     y: Int,
 }
 
-fn eq(a: Point, b: Point) -> Bool {
+fn eq(a: Point, b: Int) -> Bool {
     return a == b
 }
 
