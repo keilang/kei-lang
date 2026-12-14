@@ -932,7 +932,8 @@ fn slow_clients(port: u16) {
 #[test]
 fn slow_clients_do_not_starve_the_server() {
     let bin = build("kei-http-slow");
-    for (mode, port) in [("5", 18209), ("6", 18210)] {
+    // not the conformance test's ports: the two tests run in parallel
+    for (mode, port) in [("5", 18211), ("6", 18212)] {
         let srv = Server::start(&bin, mode, port);
         slow_clients(port);
         assert_eq!(srv.stop(), 0);
