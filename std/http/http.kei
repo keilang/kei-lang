@@ -3175,7 +3175,7 @@ pub enum Routed<R> {
 // The first route (in table order) whose method and pattern match the
 // request; HEAD requests also match GET routes.
 pub fn match_route<R>(routes: [Route<R>], req: Request) -> Routed<R> {
-    var allowed: [Name] = array(0, "GET")
+    var allowed: [Name] = []
     var i = 0
     while i < len(routes)
         invariant 0 <= i && i <= len(routes)
