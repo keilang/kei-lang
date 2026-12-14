@@ -46,6 +46,10 @@ pub struct Cg<'a> {
     /// the scope whose body `stmts` emits next, when it starts tasks
     /// without a handle
     scope_body: Option<String>,
+    /// where the scope body passes a channel to its last task: after the
+    /// statement at this address, or at the start of the block at it
+    spawned_after: HashMap<usize, Vec<String>>,
+    spawned_start: HashMap<usize, Vec<String>>,
     /// tasks bound in the function being emitted: variable -> (spawned
     /// function, its result type)
     tasks: HashMap<String, (String, TypeRef)>,
@@ -530,9 +534,17 @@ static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
 }
 static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
 static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
-static void kei_println_s(kei_arr *s) { fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); }
+/* a line from one task is never split by a line from another */
+#if defined(KEI_THREADS) && !defined(_WIN32)
+#define KEI_OUT_LOCK() flockfile(stdout)
+#define KEI_OUT_UNLOCK() funlockfile(stdout)
+#else
+#define KEI_OUT_LOCK() ((void)0)
+#define KEI_OUT_UNLOCK() ((void)0)
+#endif
+static void kei_println_s(kei_arr *s) { KEI_OUT_LOCK(); fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); KEI_OUT_UNLOCK(); }
 
-static void kei_println_int(int64_t v) { kei_write_i64(stdout, v); putchar('\n'); }
+static void kei_println_int(int64_t v) { KEI_OUT_LOCK(); kei_write_i64(stdout, v); putchar('\n'); KEI_OUT_UNLOCK(); }
 static void kei_println_bool(bool v) { puts(v ? "true" : "false"); }
 /* The shortest digits that read back as v, written as a Kei literal the way
    the compiler writes one: plain between 1e-4 and 1e16, otherwise with an
@@ -998,8 +1010,8 @@ static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bo
     return kei_net_handle(fd);
 }
 /* A new connection, -1 if none is waiting, or another negative errno. */
-static int64_t kei_x_sys_accept(int64_t l) {
-    int lfd = kei_net_fd(l);
+static int64_t kei_net_accept_locked(int64_t l) {
+    int lfd = kei_net_fd_locked(l);
     if (lfd < 0) return -EBADF;
     for (;;) {
 #ifdef __linux__
@@ -1021,14 +1033,20 @@ static int64_t kei_x_sys_accept(int64_t l) {
 #ifdef SO_NOSIGPIPE
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-        return kei_net_handle(fd);
+        return kei_net_handle_locked(fd);
     }
+}
+static int64_t kei_x_sys_accept(int64_t l) {
+    KEI_NET_LOCK();
+    int64_t r = kei_net_accept_locked(l);
+    KEI_NET_UNLOCK();
+    return r;
 }
 /* Up to max bytes; when the result is empty, sys_status says why:
    1 = nothing to read yet, 2 = end of stream, 3 = error. */
-static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
+static kei_arr *kei_net_recv_locked(int64_t h, int64_t max) {
     static KEI_TLS unsigned char buf[65536];
-    int fd = kei_net_fd(h);
+    int fd = kei_net_fd_locked(h);
     if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
     if (max > (int64_t)sizeof buf) max = (int64_t)sizeof buf;
     if (max < 1) max = 1;
@@ -1041,11 +1059,17 @@ static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
         return kei_str_lit("", 0);
     }
 }
+static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
+    KEI_NET_LOCK();
+    kei_arr *r = kei_net_recv_locked(h, max);
+    KEI_NET_UNLOCK();
+    return r;
+}
 static int64_t kei_x_sys_status(void) { return kei_net_status; }
 /* Writes data[from..]; the number of bytes written, -1 if none could be
    written yet, -2 on error. */
-static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
-    int fd = kei_net_fd(h);
+static int64_t kei_net_send_locked(int64_t h, kei_arr *data, int64_t from) {
+    int fd = kei_net_fd_locked(h);
     if (fd < 0 || from < 0 || from > data->len) return -2;
     if (from == data->len) return 0;
 #ifdef MSG_NOSIGNAL
@@ -1059,6 +1083,12 @@ static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
         if (errno == EINTR) continue;
         return (errno == EAGAIN || errno == EWOULDBLOCK) ? -1 : -2;
     }
+}
+static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
+    KEI_NET_LOCK();
+    int64_t r = kei_net_send_locked(h, data, from);
+    KEI_NET_UNLOCK();
+    return r;
 }
 static void kei_x_sys_close(int64_t h) {
     KEI_NET_LOCK();
@@ -1162,10 +1192,13 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
             kei_net_cur[fd] = want;
         }
         kei_net_ndirty = 0;
+        /* the changes are applied under the lock, so that a handle closed
+           meanwhile is not registered again */
+        if (nchg) kevent(kei_net_q, chg, nchg, NULL, 0, NULL);
         KEI_NET_UNLOCK();
         struct kevent evs[N];
         struct timespec ts = { t / 1000, (long)(t % 1000) * 1000000L };
-        int n = kevent(kei_net_q, nchg ? chg : NULL, nchg, evs, N, t < 0 ? NULL : &ts);
+        int n = kevent(kei_net_q, NULL, 0, evs, N, t < 0 ? NULL : &ts);
         for (int i = 0; i < n; i++) {
             if (evs[i].flags & EV_ERROR) continue;
             int64_t bits = evs[i].filter == EVFILT_WRITE ? 2 : 1;
@@ -1256,8 +1289,8 @@ static kei_arr *kei_x_sys_strerror(int64_t code) {
     const char *m = strerror((int)(code < 0 ? -code : code));
     return kei_str_lit(m, (int64_t)strlen(m));
 }
-static kei_arr *kei_x_sys_peer(int64_t h) {
-    int fd = kei_net_fd(h);
+static kei_arr *kei_net_peer_locked(int64_t h) {
+    int fd = kei_net_fd_locked(h);
     struct sockaddr_storage ss;
     socklen_t sl = sizeof ss;
     char b[INET6_ADDRSTRLEN] = "";
@@ -1266,6 +1299,12 @@ static kei_arr *kei_x_sys_peer(int64_t h) {
         else if (ss.ss_family == AF_INET6) inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&ss)->sin6_addr, b, sizeof b);
     }
     return kei_str_lit(b, (int64_t)strlen(b));
+}
+static kei_arr *kei_x_sys_peer(int64_t h) {
+    KEI_NET_LOCK();
+    kei_arr *r = kei_net_peer_locked(h);
+    KEI_NET_UNLOCK();
+    return r;
 }
 static bool kei_x_sys_stopping(void) { return kei_net_stop != 0; }
 /* Runs n worker processes. Each returns from here with its index; the parent
@@ -1516,6 +1555,8 @@ impl<'a> Cg<'a> {
             temps: Vec::new(),
             owned_frames: Vec::new(),
             scope_body: None,
+            spawned_after: HashMap::new(),
+            spawned_start: HashMap::new(),
             tasks: HashMap::new(),
             no_hoist: 0,
             in_pre: false,
@@ -2366,10 +2407,21 @@ impl<'a> Cg<'a> {
         // ... and it may still start tasks that send on it up to the last
         // statement that passes it to a task: the channel cannot close
         // before (roadmap C3)
-        let spawned: Vec<(usize, &str)> = chans_declared(stmts).into_iter().map(|c| (last_spawn(stmts, c), c)).collect();
+        for c in chans_declared(stmts) {
+            let at = last_spawn(stmts, c);
+            match stmts.get(at) {
+                Some(s) if at > 0 || !declares(s, c) => close_points(s, c, &mut self.spawned_after, &mut self.spawned_start),
+                _ => self.spawned_after.entry(stmts.as_ptr() as usize + at * std::mem::size_of::<Stmt>()).or_default().push(c.to_string()),
+            }
+        }
+        if !stmts.is_empty() {
+            for c in self.spawned_start.remove(&(stmts.as_ptr() as usize)).unwrap_or_default() {
+                self.line(indent, &format!("kei_chan_body_spawned(&k_chs_{c});"));
+            }
+        }
         for (i, s) in stmts.iter().enumerate() {
             self.stmt(f, s, indent);
-            for (_, c) in spawned.iter().filter(|(u, _)| *u == i) {
+            for c in self.spawned_after.remove(&(s as *const Stmt as usize)).unwrap_or_default() {
                 self.line(indent, &format!("kei_chan_body_spawned(&k_chs_{c});"));
             }
             for (_, c) in ends.iter().filter(|(u, _)| *u == i) {
@@ -4125,6 +4177,38 @@ fn declares(s: &Stmt, name: &str) -> bool {
 fn last_use(stmts: &[Stmt], name: &str) -> usize {
     let decl = stmts.iter().position(|s| declares(s, name)).unwrap_or(0);
     stmts.iter().rposition(|s| !declares(s, name) && stmt_names(s, name)).filter(|&u| u > decl).unwrap_or(decl)
+}
+
+/// Where the scope body has passed the channel `name` to its last task, for
+/// `s`, the last statement of its block that does (roadmap C3): right after
+/// it, or, when it branches (and does not loop), in each branch after that
+/// branch's last such statement (at its start if it has none). Inside a
+/// loop a later round may start another task, so the point is after the
+/// loop. Marking a point more than once is harmless: the runtime counts the
+/// body once.
+fn close_points(s: &Stmt, name: &str, after: &mut HashMap<usize, Vec<String>>, start: &mut HashMap<usize, Vec<String>>) {
+    let mut block = |b: &[Stmt]| match b.iter().rposition(|x| stmt_spawns_with(x, name)) {
+        Some(j) => close_points(&b[j], name, after, start),
+        None if !b.is_empty() => start.entry(b.as_ptr() as usize).or_default().push(name.to_string()),
+        None => {}
+    };
+    match &s.kind {
+        StmtKind::If { then_b, else_b, .. } => {
+            block(then_b);
+            block(else_b);
+        }
+        StmtKind::Match { arms, .. } => arms.iter().for_each(|(_, b)| block(b)),
+        StmtKind::Select { arms, after: af } => {
+            arms.iter().for_each(|(_, b)| block(b));
+            if let Some(a) = af {
+                block(&a.body);
+            }
+        }
+        StmtKind::Scope { body, .. } => block(body),
+        _ => {}
+    }
+    // also right after the statement itself: covers empty branches
+    after.entry(s as *const Stmt as usize).or_default().push(name.to_string());
 }
 
 /// The index of the last statement that passes the channel declared in

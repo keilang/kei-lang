@@ -191,6 +191,12 @@ static void kei_dl_check(void) {
     for (kei_jwait *w = kei_jwaits; w; w = w->next)
         if (w->t ? w->t->state != 1 : w->s->live == 0) return;
     fputs("kei: deadlock: every task is waiting on a channel or on another task\n", stderr);
+    for (kei_chan *c = kei_chans; c; c = c->next)
+        if (c->wait_recv && c->body_send) {
+            fputs("  a channel stays open while the scope body can still pass it to a task: it closes only after the\n"
+                  "  body's last statement that does (make the channel inside the loop, or count the values to receive)\n", stderr);
+            break;
+        }
     exit(105);
 }
 /* Waits on cv (kei_ch_mu held), stopping the program on a deadlock. */
@@ -497,6 +503,9 @@ static void *kei_task_alloc(size_t n) {
     return p;
 }
 static void kei_task_start(kei_task *t) {
+    /* the property-test harness runs a task on its own thread, where a
+       failure can return to the harness */
+    if (kei_testing) { t->run(t); free(t); return; }
     t->detached = 1;
     pthread_mutex_lock(&kei_ch_mu);
     t->scope->live++;

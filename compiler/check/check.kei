@@ -120,6 +120,12 @@ struct Ck {
     // channels declared so far and the scope each belongs to
     ch_names: [Str],
     ch_scopes: [Str],
+    // the frames enclosing each channel's declaration, and the frames
+    // enclosing the body of each scope in `scopes` (the body's own frame
+    // not counted, so a channel made directly in the body has the same
+    // number as its scope)
+    ch_depths: [Int],
+    scope_depths: [Int],
 }
 
 fn kid(n: parse.Node, i: Int) -> Int {
@@ -2295,6 +2301,7 @@ fn stmt_channel(inout c: Ck, k: Int, s: parse.Node, init: Int, h: Int)
     }
     c.ch_names = push(c.ch_names, s.text)
     c.ch_scopes = push(c.ch_scopes, sname)
+    c.ch_depths = push(c.ch_depths, len(c.vars) - 1)
     declare(&c, s.text, ty, false, k)
 }
 
@@ -2311,6 +2318,36 @@ fn chan_scope(c: Ck, name: Str) -> Str {
         }
     }
     return ""
+}
+
+// The number of frames where the channel `name` was declared.
+fn chan_depth(c: Ck, name: Str) -> Int {
+    var i = len(c.ch_names)
+    while i > 0
+        invariant 0 <= i && i <= len(c.ch_names)
+        decreases i
+    {
+        i = i - 1
+        if c.ch_names[i] == name && i < len(c.ch_depths) {
+            return c.ch_depths[i]
+        }
+    }
+    return 0
+}
+
+// The number of frames of the body of the scope `name`.
+fn scope_depth(c: Ck, name: Str) -> Int {
+    var i = len(c.scopes)
+    while i > 0
+        invariant 0 <= i && i <= len(c.scopes)
+        decreases i
+    {
+        i = i - 1
+        if c.scopes[i] == name && i < len(c.scope_depths) {
+            return c.scope_depths[i]
+        }
+    }
+    return 0
 }
 
 // Is the scope `inner` the scope `outer` or nested in it?
@@ -2504,7 +2541,9 @@ fn stmt_scope(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     }
     c.scopes = push(c.scopes, s.text)
     c.scope_cancel = push(c.scope_cancel, cancels)
+    c.scope_depths = push(c.scope_depths, len(c.vars))
     block(&c, kid(s, 0), ret, h - 1)
+    c.scope_depths = take_ints(c.scope_depths, len(c.scope_depths) - 1)
     c.scopes = take_strs(c.scopes, len(c.scopes) - 1)
     c.scope_cancel = take_ints(c.scope_cancel, len(c.scope_cancel) - 1)
     pop_frame(&c)
@@ -2655,7 +2694,7 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         args = push(args, n.kids[i])
         i = i + 1
     }
-    let chans = spawn_chans(&c, sname, args)
+    let chans = spawn_chans(&c, sname, args, as_stmt)
     c.chan_args = chans
     let r = call(&c, fk, fname, args, md, g - 1)
     c.chan_args = array(0, 0)
@@ -2682,7 +2721,7 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
 
 // The spawn arguments that name a channel. A task may only get the channel
 // of its own scope or of a scope around it, which outlives the task.
-fn spawn_chans(inout c: Ck, sname: Str, args: [Int]) -> [Int] {
+fn spawn_chans(inout c: Ck, sname: Str, args: [Int], as_stmt: Bool) -> [Int] {
     var out = array(0, 0)
     var i = 0
     while i < len(args)
@@ -2697,6 +2736,11 @@ fn spawn_chans(inout c: Ck, sname: Str, args: [Int]) -> [Int] {
                 if !scope_within(c, sname, cs) {
                     errh(&c, "K0229", args[i], "the channel " + q(a.text) + " belongs to the scope " + q(cs) + ", which ends before the tasks of " + q(sname),
                         "make the channel with `" + sname + ".channel(n)`")
+                } else if as_stmt && chan_depth(c, a.text) > scope_depth(c, sname) {
+                    // a task without a handle runs until its scope's body
+                    // ends, after the block that holds the channel
+                    errh(&c, "K0229", args[i], "the channel " + q(a.text) + " ends with its block, before the scope " + q(sname) + " waits for the task",
+                        "make the channel directly in the body of `scope " + sname + "` (or around it)")
                 }
                 out = push(out, args[i])
             }
@@ -4874,7 +4918,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
-        chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, "") }
+        chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0) }
     check_type_names(&c)
     check_generics(&c)
     check_aliases(&c)

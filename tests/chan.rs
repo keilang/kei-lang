@@ -121,6 +121,8 @@ fn misused_channels_are_reported() {
         ("err18.kei", "K0229", "an arm of `select` binds with `let`, not `var`"),
         // every value is made before waiting, so it cannot touch a channel
         ("err19.kei", "K0229", "a value sent by `select` cannot use a channel or a task"),
+        // a task without a handle outlives the block that holds the channel
+        ("err20.kei", "K0229", "the channel `ch` ends with its block, before the scope `s` waits for the task"),
     ];
     for (file, code, msg) in cases {
         let path = format!("tests/chan/{file}");

@@ -1,0 +1,15 @@
+// The channel's block ends (and frees it) before the scope waits for the
+// task started without a handle.
+fn prod(n: Int, tx: Send<Int>) {
+    let ok = tx.send(n)
+}
+
+fn main(io: Io) {
+    scope s {
+        if true {
+            let ch: Chan<Int> = s.channel(1)
+            s.spawn(prod, 1, ch)
+        }
+    }
+    println(io, "done")
+}
