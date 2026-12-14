@@ -2159,8 +2159,14 @@ fn generated_eq(name: &str) -> bool {
 }
 
 /// The operator a generated comparison stands for (`__le<T>` is `<=`,
-/// `__eqc<T>` the `==` of code; ADR 0052), or None for other names.
+/// `__eqc<T>` the `==` of code, `__str_le` the order of `Str`; ADR 0052),
+/// or None for other names.
 pub(crate) fn comparison_op(name: &str) -> Option<&'static str> {
+    match name {
+        "__str_le" => return Some("<="),
+        "__str_lt" => return Some("<"),
+        _ => {}
+    }
     let kind = name.strip_prefix("__")?.split('<').next()?;
     if !name.ends_with('>') {
         return None;
