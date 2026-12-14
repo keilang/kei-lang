@@ -624,6 +624,8 @@ pub struct FrontDiag {
     pub file: String,
     pub msg: String,
     pub hint: String,
+    /// The kind of error within the code ("" if the code says it; ADR 0058).
+    pub reason: String,
 }
 
 pub fn diags(src: &str) -> R<Vec<FrontDiag>> {
@@ -647,6 +649,10 @@ fn diag(x: &Sx) -> R<FrontDiag> {
         file: s(get(r, 3)?)?,
         msg: s(get(r, 4)?)?,
         hint: s(get(r, 5)?)?,
+        reason: match r.get(6) {
+            Some(x) => s(x)?,
+            None => String::new(),
+        },
     })
 }
 

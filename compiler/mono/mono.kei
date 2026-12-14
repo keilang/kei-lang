@@ -834,7 +834,7 @@ fn instantiate(inout units: [load.Unit], g: Gen, inst: Str) -> Int {
 }
 
 fn diag(file: Str, n: parse.Node, code: Str, msg: Str) -> load.Diag {
-    return load.Diag { code: code, file: file, line: n.line, col: n.col, msg: msg, hint: "" }
+    return load.Diag { code: code, file: file, line: n.line, col: n.col, msg: msg, hint: "", reason: "" }
 }
 
 // Report instances whose types became nested arrays (`[T]` with T = [Int]).
@@ -947,7 +947,7 @@ fn unused_fns(units: [load.Unit], gs: [Gen], seen: [Str]) -> [Str] {
 // instance names the checker chose for nodes (unit, node, name).
 pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mono {
     var units = units0
-    var ds = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" })
+    var ds = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" })
     let gs = generics(units)
     // apply the annotations and flatten type nodes, unit by unit
     var u = 0
@@ -1016,7 +1016,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
     }
     if qi < len(work) {
         ds = push(ds, load.Diag { code: "K0220", file: "", line: 0, col: 0,
-            msg: "more than " + to_str(max_instances()) + " generic instances (does a generic function call itself with a larger type argument?)", hint: "" })
+            msg: "more than " + to_str(max_instances()) + " generic instances (does a generic function call itself with a larger type argument?)", hint: "", reason: "" })
         return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     drop_generics(&units)

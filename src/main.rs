@@ -340,7 +340,16 @@ fn main() {
         "explain" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
             match diag::explain(code) {
-                Some(t) => println!("{code}: {t}"),
+                Some(t) => {
+                    println!("{code}: {t}");
+                    let rs = diag::reasons(code);
+                    if !rs.is_empty() {
+                        println!("\nreasons (the `reason` field of the JSON diagnostic):");
+                        for (r, m) in rs {
+                            println!("  {r}: {m}");
+                        }
+                    }
+                }
                 None => {
                     eprintln!("unknown code `{code}`");
                     exit(2);

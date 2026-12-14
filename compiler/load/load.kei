@@ -25,6 +25,9 @@ pub struct Diag {
     col: Int,
     msg: Str,
     hint: Str,
+    // a stable name for the kind of error, for codes that cover several
+    // ("" when the code alone says it; ADR 0058)
+    reason: Str,
 }
 
 // The top-level names of a package and whether each is public.
@@ -70,7 +73,7 @@ struct Src {
 }
 
 fn diag(code: Str, file: Str, line: Int, col: Int, msg: Str) -> Diag {
-    return Diag { code: code, file: file, line: line, col: col, msg: msg, hint: "" }
+    return Diag { code: code, file: file, line: line, col: col, msg: msg, hint: "", reason: "" }
 }
 
 fn add_diag(inout l: L, d: Diag) {

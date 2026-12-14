@@ -1042,9 +1042,20 @@ fn auto_hint(msg: Str) -> Str {
 
 // An error at node k of the current unit, with an explicit hint ("" for none).
 fn errh(inout c: Ck, code: Str, k: Int, msg: Str, hint: Str) {
+    errr(&c, code, "", k, msg, hint)
+}
+
+// An error with a `reason`: the stable name of its kind within `code`
+// (ADR 0058). The names are listed in src/diag.rs (`REASONS`).
+fn errr(inout c: Ck, code: Str, reason: Str, k: Int, msg: Str, hint: Str) {
     let n = nd(c, k)
     let file = unit_file(c)
-    c.diags = push(c.diags, load.Diag { code: code, file: file, line: n.line, col: n.col, msg: msg, hint: hint })
+    c.diags = push(c.diags, load.Diag { code: code, file: file, line: n.line, col: n.col, msg: msg, hint: hint, reason: reason })
+}
+
+// `errr` with the hint `err` would give.
+fn errq(inout c: Ck, code: Str, reason: Str, k: Int, msg: Str) {
+    errr(&c, code, reason, k, msg, auto_hint(msg))
 }
 
 fn err(inout c: Ck, code: Str, k: Int, msg: Str) {
@@ -1431,7 +1442,7 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
         errh(&c, "K0227", k, "a function type can only be the type of a parameter, not of " + q(show_type(t0)),
             "pass functions to functions as arguments; store data, not functions, in variables and fields")
     } else if is_chan(t) || is_chan_end(t) {
-        errh(&c, "K0229", k, "a channel cannot be stored or passed as " + q(show_type(t0)),
+        errr(&c, "K0229", "used_as_value", k, "a channel cannot be stored or passed as " + q(show_type(t0)),
             "declare it with `let ch: Chan<T> = s.channel(n)` inside `scope s { ... }` and give tasks its ends as `Send<T>` / `Recv<T>` parameters")
     } else if is_cap(t) || t == "()" {
         err(&c, "K0202", k, q(t) + " cannot be stored in data")
@@ -2348,7 +2359,7 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     let it = stmt_call(&c, init, h)
     c.spawn_ok = false
     if is_task(it) && s.kind == "var" {
-        errh(&c, "K0229", k, "a task is bound with `let`, not `var`", "write `let " + s.text + " = ...`")
+        errr(&c, "K0229", "binding", k, "a task is bound with `let`, not `var`", "write `let " + s.text + " = ...`")
     }
     if it != "" {
         if is_cap(it) || it == "()" {
@@ -2384,16 +2395,16 @@ fn stmt_channel(inout c: Ck, k: Int, s: parse.Node, init: Int, h: Int)
         ty = tstr(cur_p(c), kid(s, 0))
     }
     if !is_chan(ty) {
-        errh(&c, "K0229", k, "a channel is declared with its type",
+        errr(&c, "K0229", "binding", k, "a channel is declared with its type",
             "write `let " + s.text + ": Chan<T> = " + sname + ".channel(n)`, where T is the type of the values it carries")
         return
     }
     chan_type(&c, ty, k)
     if s.kind == "var" {
-        errh(&c, "K0229", k, "a channel is bound with `let`, not `var`", "write `let " + s.text + ": " + show_type(ty) + " = ...`")
+        errr(&c, "K0229", "binding", k, "a channel is bound with `let`, not `var`", "write `let " + s.text + ": " + show_type(ty) + " = ...`")
     }
     if len(c.lam_base) > 0 {
-        err(&c, "K0229", k, "a function literal cannot make a channel")
+        errq(&c, "K0229", "in_function_literal", k, "a function literal cannot make a channel")
     }
     if !c.io_fn {
         errh(&c, "K0218", k, "channels can only be made in functions that take a capability (`Io`, `Net`, ...)",
@@ -2478,11 +2489,11 @@ fn scope_within(c: Ck, inner: Str, outer: Str) -> Bool {
 // names, or "" (an error is reported).
 fn chan_end(inout c: Ck, k: Int, n: parse.Node, what: Str, md: Int) -> Str {
     if md != 0 {
-        err(&c, "K0229", k, "channels cannot be used in specifications")
+        errq(&c, "K0229", "in_specification", k, "channels cannot be used in specifications")
         return ""
     }
     if len(c.lam_base) > 0 {
-        err(&c, "K0229", k, "a function literal cannot use a channel")
+        errq(&c, "K0229", "in_function_literal", k, "a function literal cannot use a channel")
         return ""
     }
     let r = nd(c, kid(n, 0))
@@ -2492,7 +2503,7 @@ fn chan_end(inout c: Ck, k: Int, n: parse.Node, what: Str, md: Int) -> Str {
             return v.ty
         }
     }
-    errh(&c, "K0229", k, q(what) + " needs a channel",
+    errr(&c, "K0229", "needs_channel", k, q(what) + " needs a channel",
         "make one with `let ch: Chan<T> = s.channel(n)`; tasks take its ends as `Send<T>` / `Recv<T>` parameters")
     return ""
 }
@@ -2509,10 +2520,10 @@ fn expr_send(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     }
     if mono.head(t) != "Send" {
         if is_chan(t) {
-            errh(&c, "K0229", k, "only tasks send on a channel",
+            errr(&c, "K0229", "channel_direction", k, "only tasks send on a channel",
                 "pass the channel to a task that takes `Send<" + show_type(chan_elem(t)) + ">`; the channel closes when every such task has returned")
         } else {
-            errh(&c, "K0229", k, "cannot send on a receiving end", "take `Send<" + show_type(chan_elem(t)) + ">` to send")
+            errr(&c, "K0229", "channel_direction", k, "cannot send on a receiving end", "take `Send<" + show_type(chan_elem(t)) + ">` to send")
         }
         return ""
     }
@@ -2531,7 +2542,7 @@ fn expr_recv(inout c: Ck, k: Int, n: parse.Node, md: Int) -> Str {
         return ""
     }
     if mono.head(t) == "Send" {
-        errh(&c, "K0229", k, "cannot receive on a sending end", "take `Recv<" + show_type(chan_elem(t)) + ">` to receive")
+        errr(&c, "K0229", "channel_direction", k, "cannot receive on a sending end", "take `Recv<" + show_type(chan_elem(t)) + ">` to receive")
         return ""
     }
     if len(n.kids) != 1 {
@@ -2729,7 +2740,7 @@ fn scope_of_expr(inout c: Ck, k: Int, what: Str) -> Str {
             return r.text
         }
     }
-    errh(&c, "K0229", k, q(what) + " needs a scope", "write it inside `scope s { ... }` as `s." + what + "(...)`")
+    errr(&c, "K0229", "needs_scope", k, q(what) + " needs a scope", "write it inside `scope s { ... }` as `s." + what + "(...)`")
     return ""
 }
 
@@ -2749,11 +2760,11 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         return ""
     }
     if md != 0 {
-        err(&c, "K0229", k, "scopes and tasks cannot be used in specifications")
+        errq(&c, "K0229", "in_specification", k, "scopes and tasks cannot be used in specifications")
         return ""
     }
     if !spawn_ok {
-        errh(&c, "K0229", k, q(sname + ".spawn(...)") + " must be the value of a `let` or a statement of its own",
+        errr(&c, "K0229", "binding", k, q(sname + ".spawn(...)") + " must be the value of a `let` or a statement of its own",
             "write `let t = " + sname + ".spawn(f, x)` and use `t.await`, or start a task that returns nothing with `" + sname + ".spawn(f, x)`")
         return ""
     }
@@ -2764,13 +2775,13 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     let fk = n.kids[1]
     let f0 = nd(c, fk)
     if f0.kind != "var" {
-        errh(&c, "K0229", fk, "the first argument of " + q(sname + ".spawn") + " must name a function",
+        errr(&c, "K0229", "task_function", fk, "the first argument of " + q(sname + ".spawn") + " must name a function",
             "declare the task as `fn name(...) -> R { ... }` and pass `name`")
         return ""
     }
     let lv = lookup(c, f0.text)
     if lv.found && !is_fn_type(lv.ty) {
-        err(&c, "K0229", fk, q(f0.text) + " is not a function")
+        errq(&c, "K0229", "task_function", fk, q(f0.text) + " is not a function")
         return ""
     }
     var fname = f0.text
@@ -2782,7 +2793,7 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         }
         let fd = c.prog.fns[fi]
         if has_inout(fd) || fd.kind != "function" {
-            errh(&c, "K0229", fk, q(f0.text) + " cannot run as a task: tasks run functions without `inout` parameters",
+            errr(&c, "K0229", "task_function", fk, q(f0.text) + " cannot run as a task: tasks run functions without `inout` parameters",
                 "pass the values to the task and use its result, or send them on a channel")
             return ""
         }
@@ -2808,13 +2819,13 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     }
     if as_stmt {
         if r != "()" {
-            errh(&c, "K0229", fk, q(f0.text) + " returns a value: a task started without a handle returns nothing",
+            errr(&c, "K0229", "task_function", fk, q(f0.text) + " returns a value: a task started without a handle returns nothing",
                 "write `let t = " + sname + ".spawn(...)` and use `t.await`")
         }
         return "()"
     }
     if r == "()" {
-        errh(&c, "K0229", fk, q(f0.text) + " returns nothing: a task bound with `let` must return a value",
+        errr(&c, "K0229", "task_function", fk, q(f0.text) + " returns nothing: a task bound with `let` must return a value",
             "start it as a statement, `" + sname + ".spawn(...)`; the scope waits for it at its end")
         return ""
     }
@@ -2839,12 +2850,12 @@ fn spawn_chans(inout c: Ck, sname: Str, args: [Int], as_stmt: Bool) -> [Int] {
             if v.found && is_chan(v.ty) {
                 let cs = chan_scope(c, a.text)
                 if !scope_within(c, sname, cs) {
-                    errh(&c, "K0229", args[i], "the channel " + q(a.text) + " belongs to the scope " + q(cs) + ", which ends before the tasks of " + q(sname),
+                    errr(&c, "K0229", "channel_lifetime", args[i], "the channel " + q(a.text) + " belongs to the scope " + q(cs) + ", which ends before the tasks of " + q(sname),
                         "make the channel with `" + sname + ".channel(n)`")
                 } else if as_stmt && chan_depth(c, a.text) > scope_depth(c, sname) {
                     // a task without a handle runs until its scope's body
                     // ends, after the block that holds the channel
-                    errh(&c, "K0229", args[i], "the channel " + q(a.text) + " ends with its block, before the scope " + q(sname) + " waits for the task",
+                    errr(&c, "K0229", "channel_lifetime", args[i], "the channel " + q(a.text) + " ends with its block, before the scope " + q(sname) + " waits for the task",
                         "make the channel directly in the body of `scope " + sname + "` (or around it)")
                 }
                 out = push(out, args[i])
@@ -2858,11 +2869,11 @@ fn spawn_chans(inout c: Ck, sname: Str, args: [Int], as_stmt: Bool) -> [Int] {
 // `t.await`: the task's result (an Option when its scope can cancel).
 fn expr_await(inout c: Ck, k: Int, t: Str, md: Int) -> Str {
     if md != 0 {
-        err(&c, "K0229", k, "scopes and tasks cannot be used in specifications")
+        errq(&c, "K0229", "in_specification", k, "scopes and tasks cannot be used in specifications")
         return ""
     }
     if len(c.lam_base) > 0 {
-        err(&c, "K0229", k, "a function literal cannot await a task")
+        errq(&c, "K0229", "in_function_literal", k, "a function literal cannot await a task")
         return ""
     }
     if len(t) < 7 {
@@ -2963,13 +2974,13 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         push_frame(&c)
         if hd.kind == "after" {
             if has_after {
-                err(&c, "K0229", hk, "a `select` has at most one `after_millis` arm")
+                errq(&c, "K0229", "select_arm", hk, "a `select` has at most one `after_millis` arm")
             }
             has_after = true
             select_clock(&c, kid(hd, 0))
             expect_ty(&c, kid(hd, 1), "Int", 0, h)
             if waits_in(c, cur_p(c), kid(hd, 1), fuel_of(c)) {
-                err(&c, "K0229", kid(hd, 1), "the waiting time of `select` cannot use a channel or a task")
+                errq(&c, "K0229", "select_arm", kid(hd, 1), "the waiting time of `select` cannot use a channel or a task")
             }
         } else {
             var op = kid(hd, 0)
@@ -2979,17 +2990,17 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
             let ok_head = hd.kind == "let" || hd.kind == "var" || hd.kind == "expr"
             let opk = nd(c, op).kind
             if !ok_head || (opk != "send" && opk != "recv") {
-                errh(&c, "K0229", hk, "each arm of `select` sends, receives, or waits",
+                errr(&c, "K0229", "select_arm", hk, "each arm of `select` sends, receives, or waits",
                     "write `let v = rx.recv() => { ... }`, `tx.send(x) => { ... }` or `after_millis(clock, ms) => { ... }`")
             } else {
                 has_op = true
                 let t = expr(&c, op, 0, h)
                 if opk == "send" && waits_in(c, cur_p(c), kid(nd(c, op), 1), fuel_of(c)) {
-                    errh(&c, "K0229", op, "a value sent by `select` cannot use a channel or a task",
+                    errr(&c, "K0229", "select_arm", op, "a value sent by `select` cannot use a channel or a task",
                         "every value is made before the select waits, also for the arms that do not run; receive or await before the select")
                 }
                 if hd.kind == "var" {
-                    errh(&c, "K0229", hk, "an arm of `select` binds with `let`, not `var`", "write `let " + hd.text + " = ...`")
+                    errr(&c, "K0229", "select_arm", hk, "an arm of `select` binds with `let`, not `var`", "write `let " + hd.text + " = ...`")
                 }
                 if hd.kind != "expr" && t != "" {
                     var ty = t
@@ -3008,7 +3019,7 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         i = i + 1
     }
     if !has_op {
-        errh(&c, "K0229", k, "a `select` needs an arm that sends or receives",
+        errr(&c, "K0229", "select_arm", k, "a `select` needs an arm that sends or receives",
             "to wait for a while, call `time.sleep_millis`")
     }
 }
@@ -3323,7 +3334,7 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         let tn = nd(c, kid(n, 0))
         let tv = lookup(c, tn.text)
         if tn.kind != "var" || !tv.found || !is_task(tv.ty) {
-            errh(&c, "K0229", k, "only a task can be awaited", "start one with `let t = s.spawn(f, x)` inside `scope s { ... }`")
+            errr(&c, "K0229", "not_a_task", k, "only a task can be awaited", "start one with `let t = s.spawn(f, x)` inside `scope s { ... }`")
             return ""
         }
         let t = expr_await(&c, k, tv.ty, md)
@@ -3342,11 +3353,11 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return t
     }
     if n.kind == "channel" {
-        errh(&c, "K0229", k, "a channel is made by a `let` of its own", "write `let ch: Chan<T> = s.channel(n)`")
+        errr(&c, "K0229", "binding", k, "a channel is made by a `let` of its own", "write `let ch: Chan<T> = s.channel(n)`")
         return ""
     }
     if n.kind == "cancel" {
-        errh(&c, "K0229", k, "`cancel()` is a statement of its own", "write `s.cancel()` on its own line")
+        errr(&c, "K0229", "binding", k, "`cancel()` is a statement of its own", "write `s.cancel()` on its own line")
         return ""
     }
     if n.kind == "field" {
@@ -3459,16 +3470,16 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: 
     }
     let v = lookup(c, name)
     if v.found && is_task(v.ty) {
-        errh(&c, "K0229", k, "the task " + q(name) + " can only be awaited", "write `" + name + ".await`")
+        errr(&c, "K0229", "used_as_value", k, "the task " + q(name) + " can only be awaited", "write `" + name + ".await`")
         return ""
     }
     if v.found && is_chan(v.ty) && !contains_int(c.chan_args, k) {
-        errh(&c, "K0229", k, "the channel " + q(name) + " can only be received from or passed to a task",
+        errr(&c, "K0229", "used_as_value", k, "the channel " + q(name) + " can only be received from or passed to a task",
             "write `" + name + ".recv()`, or pass it to a task that takes `Send<T>` / `Recv<T>`")
         return ""
     }
     if v.found && v.ty == "Scope" {
-        errh(&c, "K0229", k, "the scope " + q(name) + " cannot be used as a value",
+        errr(&c, "K0229", "used_as_value", k, "the scope " + q(name) + " cannot be used as a value",
             "use `" + name + ".spawn(f, x)` or `" + name + ".cancel()` inside its block")
         return ""
     }
@@ -4333,7 +4344,7 @@ fn record_variant(inout c: Ck, k: Int, v: Str, en: Str) {
 }
 
 fn take_diags(xs: [load.Diag], n: Int) -> [load.Diag] {
-    var out = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" })
+    var out = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" })
     var i = 0
     while i < n && i < len(xs)
         invariant 0 <= i
@@ -4600,7 +4611,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let fv = lookup(c, a0.text)
         if a0.kind == "var" && fv.found && is_fn_type(fv.ty) {
             if md == 0 {
-                errh(&c, "K0208", k, "`pre` can only be used in specifications",
+                errr(&c, "K0208", "spec_only_in_code", k, "`pre` can only be used in specifications",
                     "`pre(f, x)` is the precondition of the function value `f` for the argument `x`")
             }
             let t = call_value(&c, k, a0.text, fv.ty, args, 1, md, g)
@@ -4731,7 +4742,7 @@ fn call_println(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
     decreases g * 8 + 9
 {
     if md != 0 {
-        err(&c, "K0208", k, "`println` cannot be used in specifications")
+        errq(&c, "K0208", "impure_in_spec", k, "`println` cannot be used in specifications")
         return ""
     }
     if len(args) != 2 {
@@ -5056,11 +5067,11 @@ fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
         // checked by `call_fn`
     } else if md == 0 {
         if is_spec(f.kind) && !c.ghost {
-            err(&c, "K0208", k, "spec fn " + q(name) + " can only be used in specifications")
+            errq(&c, "K0208", "spec_only_in_code", k, "spec fn " + q(name) + " can only be used in specifications")
         }
     } else if md == 1 {
         if (f.kind == "extern" && !pure) || (f.kind == "function" && (f.ebody < 0 || !pure)) {
-            errh(&c, "K0208", k, q(name) + " cannot be used in a specification",
+            errr(&c, "K0208", "impure_in_spec", k, q(name) + " cannot be used in a specification",
                 "only `spec fn`s and pure functions whose body is `{ return <expr> }` can appear in contracts")
         }
     } else if !pure {
@@ -5070,7 +5081,7 @@ fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
         err(&c, "K0204", k, q(name) + " expects " + to_str(len(f.params)) + " arguments, got " + to_str(nargs))
     }
     if has_inout(f) && md != 0 {
-        err(&c, "K0208", k, q(name) + " changes its `inout` arguments and cannot be used in a specification")
+        errq(&c, "K0208", "impure_in_spec", k, q(name) + " changes its `inout` arguments and cannot be used in a specification")
     }
 }
 
@@ -5084,7 +5095,7 @@ fn call_fn(inout c: Ck, k: Int, f: FDecl, args: [Int], md: Int, ok_inout: Bool, 
     var amd = md
     if f.kind == "lemma" {
         if md != 0 || !ok_inout {
-            errh(&c, "K0208", k, "lemma " + q(f.name) + " can only be called as a statement",
+            errr(&c, "K0208", "lemma_call", k, "lemma " + q(f.name) + " can only be called as a statement",
                 "write `" + f.name + "(...)` on its own line where its `ensures` is needed")
         }
         amd = 2
@@ -5442,7 +5453,7 @@ fn finite_type(g: Prog, t: Str) -> Bool {
 
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
-    var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "" }), vars: array(0, frame()),
+    var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false,
         tvars: array(0, ""), tbounds: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),

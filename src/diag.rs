@@ -20,6 +20,10 @@ pub struct Diag {
     pub file: String,
     pub line: u32,
     pub col: u32,
+    /// For a code that covers several kinds of error, the stable name of
+    /// this one (one of `REASONS`, ADR 0058).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
     #[serde(skip)]
@@ -61,6 +65,7 @@ impl Diag {
             file: String::new(),
             line: span.line,
             col: span.col,
+            reason: None,
             hint: None,
             file_id: span.file,
             counterexample: None,
@@ -145,6 +150,31 @@ fn excerpt(src: &str, line: u32, col: u32) -> String {
 }
 
 /// Explanations for `kei explain <code>`.
+/// The `reason` values of the codes that cover several kinds of error
+/// (ADR 0058): (code, reason, meaning). The names are stable: tools may
+/// match on them. The Kei front end (compiler/check) sets them.
+pub const REASONS: &[(&str, &str, &str)] = &[
+    ("K0208", "spec_only_in_code", "a specification-only construct (`spec fn`, `pre`) used in code"),
+    ("K0208", "impure_in_spec", "a function or `println` that is not pure, or changes its `inout` arguments, used in a specification"),
+    ("K0208", "lemma_call", "a lemma called inside an expression instead of as a statement"),
+    ("K0229", "binding", "a scope, task or channel bound the wrong way (`var` instead of `let`, a spawn or `channel` not in a `let` of its own, `cancel()` not a statement)"),
+    ("K0229", "used_as_value", "a scope, task or channel stored, returned, passed or used other than as intended"),
+    ("K0229", "in_specification", "a scope, task or channel used in a specification"),
+    ("K0229", "in_function_literal", "a function literal that makes or uses a channel or awaits a task"),
+    ("K0229", "needs_scope", "`spawn`, `channel` or `cancel` without a scope"),
+    ("K0229", "needs_channel", "`send` or `recv` on something that is not a channel end"),
+    ("K0229", "not_a_task", "`await` on something that is not a task"),
+    ("K0229", "task_function", "the function given to `spawn` cannot run as that kind of task"),
+    ("K0229", "channel_direction", "sending on a `Recv` end, receiving on a `Send` end, or sending outside a task"),
+    ("K0229", "channel_lifetime", "a channel passed to a task that may outlive it"),
+    ("K0229", "select_arm", "a malformed `select`"),
+];
+
+/// The reasons of a code, for `kei explain`.
+pub fn reasons(code: &str) -> Vec<(&'static str, &'static str)> {
+    REASONS.iter().filter(|(c, _, _)| *c == code).map(|(_, r, m)| (*r, *m)).collect()
+}
+
 pub fn explain(code: &str) -> Option<&'static str> {
     Some(match code {
         "K0101" => "Unexpected character in source.",
