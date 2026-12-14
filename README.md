@@ -148,7 +148,7 @@ claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトの
 
 [bench/ai](bench/ai) は、契約だけを渡して実装と証明を書かせる課題 50 問と採点スクリプトです。採点は `kei cert --strict` の証明書で行い、契約を弱めた答えや、契約が使う定義を書き換えた答えは落とします。Claude Sonnet 5.5 による 10 問のパイロットでは 10 問すべてが合格しました（[結果](bench/ai/results/README.md)、[ADR 0041](docs/adr/0041-vericoding-benchmark.md)）。
 
-`kei spec-lock` は、人がレビューした契約を `kei.spec` に凍結します。対象は公開関数の契約、公開の `spec fn` と型、`property`・`example`・プロトコル、そしてそれらが使う定義と型です。凍結した後は、契約を弱めたり定義を書き換えたりすると、`kei check`・`kei verify`・`kei build` などすべてのコマンドが `K0604` で止まります。エージェントが変えられるのは実装と証明だけです。凍結を更新するのは人の役目で、MCP にはこのコマンドを入れていません。`kei.spec` の変更は `kei review` が必ず「Read these」に挙げます（[ADR 0042](docs/adr/0042-frozen-contracts.md)）。
+`kei spec-lock` は、人がレビューした契約を `kei.spec` に凍結します。対象は公開関数の契約、公開の `spec fn` と型、`property`・`example`・プロトコル、そしてそれらが使う定義と型です。凍結した後は、契約を弱めたり定義を書き換えたりすると、`kei check`・`kei verify`・`kei build` などすべてのコマンドが `K0604` で止まります。エージェントが変えられるのは実装と証明だけです。凍結を更新するのは人の役目で、このコマンドは MCP からは実行できません。`kei.spec` の変更は `kei review` が必ず「Read these」に挙げます（[ADR 0042](docs/adr/0042-frozen-contracts.md)）。
 
 ## エディタ（LSP）
 
