@@ -1,0 +1,34 @@
+// Kei by Example: Loops
+//
+// `while` is the only loop. Each loop says why it stops (`decreases`: a
+// number that stays non-negative and shrinks on every iteration) and what
+// stays true while it runs (`invariant`). After the loop the prover knows
+// only the invariants and that the condition is false, so the invariant
+// carries everything the rest of the function needs.
+
+// 1 + 2 + ... + n, with the formula as the contract.
+fn sum_to(n: Int) -> Int
+    requires 0 <= n && n <= 1000000
+    ensures result == n * (n + 1) / 2
+{
+    var total = 0
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant total == i * (i + 1) / 2
+        decreases n - i
+    {
+        i = i + 1
+        total = total + i
+    }
+    return total
+}
+
+fn main(io: Io) {
+    println(io, sum_to(10))
+    println(io, sum_to(1000))
+}
+
+// Output:
+// 55
+// 500500

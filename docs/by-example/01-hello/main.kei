@@ -1,0 +1,15 @@
+// Kei by Example: Hello
+//
+// A program is a package with a `main` function. `main` may take the `Io`
+// capability: without it, a function cannot touch the outside world, so a
+// function's parameters tell you everything it can do.
+//
+// Run it with `kei run docs/by-example/01-hello`. `kei run` proves the
+// program first and builds it only when every function is proved.
+
+fn main(io: Io) {
+    println(io, "hello, kei")
+}
+
+// Output:
+// hello, kei

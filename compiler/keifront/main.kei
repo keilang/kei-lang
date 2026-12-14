@@ -16,7 +16,14 @@
 // `(changed "file")` for each file whose layout differs (write also rewrites
 // it); stdout prints the formatted text of one file. Files that do not
 // parse are reported as diagnostics and exit with status 1.
+//
+//   keifront --doc (md|html) [--private] OUT (--page REL NAME FILE...)...
+//
+// writes the documentation of each package NAME, made of the FILEs
+// (package compiler/doc), to OUT/REL, and an index of the pages to
+// OUT/README.md or OUT/index.html; with OUT `-` it prints the pages instead.
 import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/doc"
 import "github.com/kunihiko-t/kei-lang/compiler/fmt"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
@@ -98,10 +105,150 @@ fn fmt_main(io: Io, argv: [Str]) {
     }
 }
 
+// One page of `keifront --doc`: the documentation of the files of one
+// package. Returns false after printing a diagnostic.
+fn doc_page(io: Io, html: Bool, private: Bool, out: Str, rel: Str, name: Str, files: [Str], inout summaries: [Str]) -> Bool {
+    var pkg_doc = ""
+    var items = array(0, doc.Item { section: 0, name: "", sig: "", doc: "" })
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i
+        decreases len(files) - i
+    {
+        match os.read_file(io, files[i]) {
+            os.Content(src) => {
+                if len(src) > 4611686018427387904 {
+                    os.print(io, diag_line("K0110", 1, 1, files[i], "file too large"))
+                    return false
+                }
+                match doc.extract(src, private) {
+                    doc.Extracted(fd) => {
+                        if fd.doc != "" {
+                            if pkg_doc != "" {
+                                pkg_doc = pkg_doc + "\n\n"
+                            }
+                            pkg_doc = pkg_doc + fd.doc
+                        }
+                        var j = 0
+                        while j < len(fd.items)
+                            invariant 0 <= j
+                            decreases len(fd.items) - j
+                        {
+                            items = push(items, fd.items[j])
+                            j = j + 1
+                        }
+                    }
+                    doc.NotParsed(code, line, col, msg) => {
+                        os.print(io, diag_line(code, line, col, files[i], msg))
+                        return false
+                    }
+                }
+            }
+            os.ReadError(msg) => {
+                os.print(io, diag_line("K0110", 1, 1, files[i], "cannot read the file: " + msg))
+                return false
+            }
+        }
+        i = i + 1
+    }
+    var page = ""
+    if html {
+        page = doc.html(name, pkg_doc, items)
+    } else {
+        page = doc.markdown(name, pkg_doc, items)
+    }
+    summaries = push(summaries, doc.summary(name, pkg_doc))
+    if out == "-" {
+        os.print(io, page)
+        return true
+    }
+    if !os.write_file(io, out + "/" + rel, page) {
+        os.print(io, diag_line("K0110", 1, 1, out + "/" + rel, "cannot write the file"))
+        return false
+    }
+    return true
+}
+
+fn doc_usage(io: Io) {
+    os.eprint(io, "usage: keifront --doc (md|html) [--private] OUT (--page REL NAME FILE...)...\n")
+    os.exit(io, 2)
+}
+
+fn doc_main(io: Io, argv: [Str]) {
+    if len(argv) < 2 || len(argv) > 1000000 || !(argv[1] == "md" || argv[1] == "html") {
+        doc_usage(io)
+        return
+    }
+    let html = argv[1] == "html"
+    var i = 2
+    var private = false
+    if i < len(argv) && argv[i] == "--private" {
+        private = true
+        i = i + 1
+    }
+    if i >= len(argv) {
+        doc_usage(io)
+        return
+    }
+    let out = argv[i]
+    i = i + 1
+    var names = array(0, "")
+    var rels = array(0, "")
+    var summaries = array(0, "")
+    while i < len(argv)
+        invariant 0 <= i && i <= len(argv)
+        decreases len(argv) - i
+    {
+        if argv[i] != "--page" || i + 2 >= len(argv) {
+            doc_usage(io)
+            return
+        }
+        let rel = argv[i + 1]
+        let name = argv[i + 2]
+        var j = i + 3
+        var files = array(0, "")
+        while j < len(argv) && argv[j] != "--page"
+            invariant i + 3 <= j && j <= len(argv)
+            decreases len(argv) - j
+        {
+            files = push(files, argv[j])
+            j = j + 1
+        }
+        let ok = doc_page(io, html, private, out, rel, name, files, &summaries)
+        if !ok {
+            os.exit(io, 1)
+            return
+        }
+        names = push(names, name)
+        rels = push(rels, rel)
+        i = j
+    }
+    if out == "-" {
+        return
+    }
+    var index = ""
+    var file = ""
+    if html {
+        index = doc.html_index(names, rels, summaries)
+        file = out + "/index.html"
+    } else {
+        index = doc.markdown_index(names, rels, summaries)
+        file = out + "/README.md"
+    }
+    if !os.write_file(io, file, index) {
+        os.print(io, diag_line("K0110", 1, 1, file, "cannot write the file"))
+        os.exit(io, 1)
+    }
+}
+
 fn main(io: Io) {
     let argv = os.args(io)
     if len(argv) > 0 && argv[0] == "--fmt" {
         fmt_main(io, argv)
+        return
+    }
+    if len(argv) > 0 && argv[0] == "--doc" {
+        doc_main(io, argv)
         return
     }
     if len(argv) == 0 || len(argv) > 1000000 {

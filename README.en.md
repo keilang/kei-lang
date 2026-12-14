@@ -116,6 +116,7 @@ kei review --markdown              # show what a human needs to review against m
 kei fix                            # apply the fixes suggested by diagnostics (--dry-run only lists them)
 kei explain K0301                  # explain an error code
 kei spec                           # the language reference for models, with proof patterns
+kei doc std -o api                 # API pages of the standard library, contracts included, in api/ (--html for HTML)
 kei export-lean lib                # write the obligations the solver could not decide to lib/lean/ as Lean 4 theorems
 kei spec-lock lib                  # freeze the public contracts in lib/kei.spec (later differences are errors)
 ```
@@ -131,6 +132,7 @@ kei spec-lock lib                  # freeze the public contracts in lib/kei.spec
 | `kei export-lean` | writes the obligations the solver could not decide as Lean 4 theorems; with Lean available (`KEI_LEAN`, or `lake` on the PATH), `verify`, `build` and `cert` check the proofs and count them as `proved(lean)` |
 | `kei fix` | applies fixes attached to diagnostics (`let mut` → `var`, `x += 1`, misspelled names, missing `Io` arguments, and more); reverts any fix that does not reduce errors; `--dry-run` only lists them |
 | `kei fmt` | formats white space and indentation only (comments and line breaks are kept); `--check` only lists files that need formatting |
+| `kei doc` | writes API pages for packages, in Markdown or HTML (`--html`): each declaration exactly as written, contract included, with the comment above it as its description. `std` documents the standard library, `--private` adds declarations without `pub`, and `-o DIR --check` checks that the pages in DIR are up to date |
 | `kei review` | compares against the merge base with `main` and separates what needs human review (changed contracts and `spec fn` definitions, lowered assurance, escapes) from machine-checked changes (proved implementation changes under unchanged contracts); `--markdown` formats the output for a pull request |
 | `kei new` / `kei mod init` | create a module |
 | `kei get <module>[@version]` | add, upgrade or downgrade a dependency |
@@ -153,6 +155,8 @@ claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
 When `kei verify` cannot prove a function with loops, it looks for the missing loop invariants and adds them to the diagnostic. It builds candidates from templates (bounds between variables, facts about a prefix of an array, and so on), drops those that contradict the loop-head states seen while testing, and has the prover check the rest. Only invariants proved to hold are shown, and when they make the function verify, a `fix` that inserts them comes along. With the loop invariants removed from ten functions in examples/, all ten get candidates that restore the proof ([ADR 0043](docs/adr/0043-invariant-candidates.md), Japanese).
 
 When the solver cannot decide an obligation (`K0302`) that can be written over integers and booleans, such as a nonlinear arithmetic fact, `kei export-lean` writes it out as a Lean 4 theorem. Write the proof in `Proofs.lean` under `lean/` (`lean-NAME/` for a single file), and `kei verify`, `kei build` and `kei cert` check it with Lean and count it, at the level `proved(lean)`. The check runs in an isolated directory against the statement Kei makes now, replays the declarations through the kernel, and refuses `sorry`, new axioms and new syntax ([ADR 0044](docs/adr/0044-lean-export.md), Japanese).
+
+The contract of an `extern fn` (cryptography and OS code written in C) is an assumption the verifier trusts. `kei test` and `kei cert` call every extern that changes nothing outside the process (no capability, or one that only reads randomness or the clock) with property-based tests and check that the C implementation keeps its contract. In the certificate, each entry of `trusted_externs` carries its evidence, such as `tested(1000, 42)`, or the reason it is not tested. When this was introduced, it found eight cryptographic externs whose C code required input lengths (keys, nonces and more) that their contracts did not state; the contracts now state them ([ADR 0046](docs/adr/0046-tested-externs.md), Japanese).
 
 `kei spec-lock` freezes reviewed contracts in `kei.spec`: public contracts, public spec fns and types, properties, examples, protocols, and every definition and type they use. From then on, weakening a contract or rewriting a definition stops every command (`kei check`, `kei verify`, `kei build`, ...) with `K0604`, so an agent can change only implementations and proofs. Updating the record is a human's job, and the MCP server does not offer the command; `kei review` always lists a changed `kei.spec` under "Read these" ([ADR 0042](docs/adr/0042-frozen-contracts.md), Japanese).
 
@@ -252,11 +256,11 @@ fn main(io: Io) {
 ```
 
 More examples are in [`examples/`](examples) (`search.kei` binary search, `ledger.kei` structs and enums, `bank.kei` nested updates, `recursion.kei` recursion and termination, `strings.kei` strings, `wc/` files and arguments, `du/` directory walking and dates, `modules/` package layout, `todo/` and `webserver/` web servers).
-See the [language reference](docs/03-language.md) (Japanese) for details.
+To learn Kei step by step, start with [Kei by Example](docs/by-example/README.md): 20 short programs whose proofs and output CI checks (the explanations are in the programs, in English). See the [language reference](docs/03-language.md) (Japanese) for details.
 
 ## Standard library
 
-The standard library ([`std/`](std)) is written in Kei too, and every function is proved except for the OS calls in `std/os`, `std/net`, `std/fs`, `std/time` and `std/rand`, and the bundled verified cryptographic code. `Option`, `Result` and the fixed-width integers need no import.
+The standard library ([`std/`](std)) is written in Kei too, and every function is proved except for the OS calls in `std/os`, `std/net`, `std/fs`, `std/time` and `std/rand`, and the bundled verified cryptographic code. `Option`, `Result` and the fixed-width integers need no import. The API of every package, with each function's contract, is in [docs/api](docs/api/README.md), generated by `kei doc std -o docs/api` ([ADR 0049](docs/adr/0049-kei-doc.md)).
 
 - **Strings and numbers**: `std/strings` (`split`, `cut`, `trim_space`, `replace_all`, ...), `std/strconv` (a strict `parse_int` that returns a `Result`, and `quote`, which always escapes control bytes to prevent log injection) and `std/fmt` (padding and column alignment). There are deliberately no format strings.
 - **Fixed-width integers**: `Byte`, `U16`, `U32` and `I32` are `Int` values with a range, usable without an import. Nothing wraps or truncates silently: storing a value in a narrower type is a proof obligation. Wrapping is spelled out (`wrap_u32(x)`, `wrapping_add(a, b)`), and bit operations are functions such as `bit_xor`, `shl` and `rotr`, so operator precedence cannot be misread. A SHA-256 implementation written with `U32` is fully proved. `U64` is a 64-bit pattern that never mixes with `Int`; conversions are explicit (`u64_from`, `u64_to_int`), and a SHA-512 implementation written with `U64` is fully proved too.
@@ -383,10 +387,12 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **X5** frozen contracts with `kei spec-lock` (contracts, definitions and types recorded in `kei.spec`; any difference stops every command)
 - [x] **X6** loop invariant candidates (built from templates and test-run states, checked by the prover, shown with a `fix`)
 - [x] **V6** Lean 4 export (`kei export-lean`; obligations proved in Lean count as `proved(lean)`)
+- [x] **V9** tested extern contracts (the C implementation is called by property-based tests; `trusted_externs` in the certificate records `tested(n, seed)`)
 - [x] **X7** acceptance examples with `example` (proved to follow from the contracts, telling a contradiction from an undecided case, and run by `kei test`)
 - [x] **V7** `protocol` with bounded model checking (`kei check-protocol`, shortest counterexample traces, detection of actions never taken and of guards no invariant needs)
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
+- [x] **D4** `kei doc` (API pages with contracts; the standard library's are in [docs/api](docs/api/README.md)) and the tutorial [Kei by Example](docs/by-example/README.md), 20 programs
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768 with ML-KEM-768 (bundled libcrux) are done; AES-GCM, ML-DSA, SLH-DSA and more remain
 - [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance

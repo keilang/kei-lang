@@ -3841,17 +3841,93 @@ pub fn erase_ghosts(prog: &Program) -> Program {
     p
 }
 
+/// The suffix of the test wrapper of an `extern fn` (roadmap V9).
+pub const EXTERN_TEST: &str = "@extern";
+
+/// Whether a function is the test wrapper of an extern (in the Kei program
+/// or in its C-named copy). Decided by what it is, not by its name alone: a
+/// function whose body only calls a testable extern with its own
+/// parameters, so even a user function that happened to look like one
+/// would be just as harmless to run.
+pub fn is_extern_test(prog: &Program, f: &FnDecl) -> bool {
+    let Some(base) = f.name.strip_suffix(EXTERN_TEST).or_else(|| f.name.strip_suffix("_x40_extern")) else { return false };
+    let Some(e) = prog.fns.iter().find(|e| e.name == base && extern_testable(e)) else { return false };
+    let call = match f.body.as_slice() {
+        [Stmt { kind: StmtKind::Return(Some(c)) | StmtKind::Expr(c), .. }] => c,
+        _ => return false,
+    };
+    let ExprKind::Call(callee, args) = &call.kind else { return false };
+    f.kind == FnKind::Function
+        && callee == &e.name
+        && f.params.len() == e.params.len()
+        && f.params.iter().zip(&e.params).all(|(a, b)| a.name == b.name && a.ty == b.ty && !a.inout)
+        && args.len() == f.params.len()
+        && args.iter().zip(&f.params).all(|(a, p)| matches!(&a.kind, ExprKind::Var(v) if *v == p.name))
+}
+
+/// Whether property-based testing can call this `extern fn`: no channel or
+/// `inout` parameter, and no capability beyond `Rand` and `Clock`, so a call
+/// has no effect outside the process.
+pub fn extern_testable(f: &FnDecl) -> bool {
+    extern_untestable(f).is_none()
+}
+
+/// Why property-based testing does not call this `extern fn`, if it does not.
+pub fn extern_untestable(f: &FnDecl) -> Option<&'static str> {
+    let caps: Vec<&TypeRef> = f.params.iter().map(|p| &p.ty).filter(|t| t.is_cap()).collect();
+    if f.kind != FnKind::Extern {
+        return Some("not an extern");
+    }
+    if f.params.iter().any(|p| p.ty.is_chan() || p.inout) {
+        return Some("takes a channel end or an inout argument");
+    }
+    // reading randomness or the clock changes nothing outside the process
+    if !caps.iter().all(|t| matches!(t, TypeRef::Cap(c) if c == "Rand" || c == "Clock")) {
+        return Some("takes a capability that acts outside the process (files, network, console, processes)");
+    }
+    // an extern of the clock that returns nothing waits: it only takes time
+    if !caps.is_empty() && f.ret == TypeRef::Unit {
+        return Some("only waits and returns nothing to check");
+    }
+    None
+}
+
+/// The program with a test wrapper `NAME@extern` for every testable `extern
+/// fn`, imported ones included (roadmap V9): same parameters and contract,
+/// and a body that calls the C implementation, so the harness generates
+/// inputs that satisfy `requires` and checks `ensures` on what the trusted
+/// code returns. Only the test harness uses it; nothing proves the wrappers.
+pub fn with_extern_tests(prog: &Program) -> Program {
+    let mut p = prog.clone();
+    for f in prog.fns.iter().filter(|f| extern_testable(f)) {
+        let span = f.span;
+        let call = Expr {
+            kind: ExprKind::Call(f.name.clone(), f.params.iter().map(|q| Expr { kind: ExprKind::Var(q.name.clone()), span }).collect()),
+            span,
+        };
+        let body = if f.ret == TypeRef::Unit {
+            vec![Stmt { kind: StmtKind::Expr(call), span }]
+        } else {
+            vec![Stmt { kind: StmtKind::Return(Some(call)), span }]
+        };
+        p.fns.push(FnDecl { name: format!("{}{EXTERN_TEST}", f.name), kind: FnKind::Function, body, public: false, ..f.clone() });
+    }
+    p
+}
+
 /// Functions eligible for property-based testing: no capabilities.
 pub fn testable(prog: &Program) -> Vec<&FnDecl> {
     prog.fns
         .iter()
         .filter(|f| f.name != "main" && !matches!(f.kind, FnKind::Spec | FnKind::Extern | FnKind::Lemma))
-        // Imported packages are tested in their own module, not by importers.
-        .filter(|f| !f.name.contains('.') && !f.name.contains("_x2e_"))
+        // Imported packages are tested in their own module, not by importers;
+        // the wrappers of their externs are tested everywhere (they are the
+        // evidence for the trusted base of this program).
+        .filter(|f| is_extern_test(prog, f) || (!f.name.contains('.') && !f.name.contains("_x2e_")))
         // initial states are checked by the protocol explorer and by
         // stateful testing of actors
         .filter(|f| !prog.protocols.iter().any(|p| p.init == f.name) && !prog.actors.iter().any(|a| a.init == f.name))
-        .filter(|f| f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout))
+        .filter(|f| is_extern_test(prog, f) || f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout))
         .collect()
 }
 
@@ -3920,6 +3996,13 @@ static kei_arr *kg_str_(void) {
     uint64_t c = kr_next() % 10; int64_t n = c == 0 ? 0 : (int64_t)(kr_next() % (c < 8 ? 6 : 24));
     kei_arr *a = kei_arr_alloc(n, 1, 0);
     for (int64_t i = 0; i < n; i++) a->data[i] = (kr_next() % 8 == 0) ? (unsigned char)(kr_next() % 256) : (unsigned char)pool[kr_next() % (sizeof pool - 1)];
+    return a;
+}
+/* a string of exactly n random bytes, for a parameter whose `requires` fixes
+   its length (a key, a nonce) */
+static kei_arr *kg_str_len(int64_t n) {
+    kei_arr *a = kei_arr_alloc(n, 1, 0);
+    for (int64_t i = 0; i < n; i++) a->data[i] = (unsigned char)(kr_next() % 256);
     return a;
 }
 static void kp_str_(kei_arr *s) {
@@ -4168,6 +4251,80 @@ static int kr_skipped(int argc, char **argv, const char *fn) { for (int i = 1; i
 "#;
 
 /// Generate a test-harness `main` that runs property-based tests.
+/// `Str` parameters whose length a `requires` conjunct fixes (`len(key) ==
+/// 32`): random strings almost never have it, so the harness generates
+/// strings of that length instead of discarding nearly every case.
+fn fixed_lengths(prog: &Program, f: &FnDecl) -> Vec<(String, i64)> {
+    fn conjuncts<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+        match &e.kind {
+            ExprKind::Binary(BinOp::And, a, b) => {
+                conjuncts(a, out);
+                conjuncts(b, out);
+            }
+            _ => out.push(e),
+        }
+    }
+    let mut cs = Vec::new();
+    for r in &f.requires {
+        conjuncts(r, &mut cs);
+    }
+    let mut out = Vec::new();
+    for c in cs {
+        let ExprKind::Binary(BinOp::Eq, a, b) = &c.kind else { continue };
+        for (l, k) in [(a, b), (b, a)] {
+            if let (ExprKind::Call(n, args), ExprKind::Int(k)) = (&l.kind, &k.kind) {
+                if let (true, [Expr { kind: ExprKind::Var(v), .. }]) = (n == "len", args.as_slice()) {
+                    let is_str = f.params.iter().any(|p| p.name == *v && prog.base(&p.ty) == TypeRef::Str);
+                    if is_str && (0..=1 << 20).contains(k) && !out.iter().any(|(n, _)| n == v) {
+                        out.push((v.clone(), *k));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// String lengths that the contracts of an extern's package compare with
+/// `len(..)` (`len(key) == 32`, `len(result) == 1120`), and a few lengths
+/// past a hash block.
+fn length_hints(prog: &Program, f: &FnDecl) -> Vec<i64> {
+    fn walk(e: &Expr, out: &mut Vec<i64>) {
+        match &e.kind {
+            ExprKind::Binary(op, a, b) => {
+                if matches!(op, BinOp::Eq | BinOp::Le | BinOp::Lt | BinOp::Ge | BinOp::Gt) {
+                    for (l, k) in [(a, b), (b, a)] {
+                        if let (ExprKind::Call(n, _), ExprKind::Int(k)) = (&l.kind, &k.kind) {
+                            if n == "len" && (1..=1 << 16).contains(k) && !out.contains(k) {
+                                out.push(*k);
+                            }
+                        }
+                    }
+                }
+                walk(a, out);
+                walk(b, out);
+            }
+            ExprKind::Unary(_, a) => walk(a, out),
+            _ => {}
+        }
+    }
+    let pkg = |n: &str| n.rfind("_x2e_").or_else(|| n.rfind('.')).map(|i| n[..i].to_string());
+    let Some(own) = pkg(&f.name) else { return vec![200, 1000] };
+    let mut out = Vec::new();
+    for g in prog.fns.iter().filter(|g| pkg(&g.name).as_deref() == Some(own.as_str())) {
+        for e in g.requires.iter().chain(&g.ensures) {
+            walk(e, &mut out);
+        }
+    }
+    for k in [200, 1000] {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
 pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iterations: u64, seed: u64) -> String {
     let mut o = String::from(HARNESS_PRELUDE);
     o.push_str(&harness_types(prog));
@@ -4182,11 +4339,32 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
         let _ = writeln!(o, "typedef struct {{{fields} }} ka_{name};");
         let args: Vec<String> = f.params.iter().map(|p| format!("a->{}", p.name)).collect();
         let args = args.join(", ");
-        let gen: String =
-            f.params.iter().map(|p| format!("a.{} = kg_{}_{}(); ", p.name, tid(prog, &p.ty), alias_suffix(prog, &p.ty))).collect();
+        let fixed = fixed_lengths(prog, f);
+        // the test of an extern also tries the string lengths its package's
+        // contracts name (keys, nonces, ciphertexts), which random lengths
+        // would never reach, so the checks behind them run too
+        let hints = if is_extern_test(prog, f) { length_hints(prog, f) } else { Vec::new() };
+        // a capability (only an extern's test wrapper has one) is a token
+        // with no value: zero, and nothing to print or shrink
+        let gen: String = f
+            .params
+            .iter()
+            .filter(|p| !p.ty.is_cap())
+            .map(|p| match fixed.iter().find(|(n, _)| *n == p.name) {
+                Some((_, k)) => format!("a.{} = kg_str_len({k}); ", p.name),
+                None if !hints.is_empty() && prog.base(&p.ty) == TypeRef::Str => format!(
+                    "{{ static const int64_t h[] = {{ {} }}; a.{} = kr_next() % 2 ? kg_str_len(h[kr_next() % {}]) : kg_str_(); }} ",
+                    hints.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(", "),
+                    p.name,
+                    hints.len()
+                ),
+                None => format!("a.{} = kg_{}_{}(); ", p.name, tid(prog, &p.ty), alias_suffix(prog, &p.ty)),
+            })
+            .collect();
         let print: String = f
             .params
             .iter()
+            .filter(|p| !p.ty.is_cap())
             .enumerate()
             .map(|(i, p)| {
                 format!(
@@ -4202,6 +4380,7 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
         let shrink: String = f
             .params
             .iter()
+            .filter(|p| !p.ty.is_cap())
             .map(|p| {
                 format!(
                     "    for (int k = 0; k < 4096; k++) {{ ka_{name} c = *a; if (!ks_{}_{}(a->{p}, k, &c.{p})) break; if (krun_{name}(&c) == 1) {{ *a = c; return 1; }} }}\n",

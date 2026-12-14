@@ -1,0 +1,55 @@
+// Kei by Example: Recursion and recursive types
+//
+// A recursive function says what gets smaller at each call (`decreases`),
+// so every call returns. A recursive type goes through an enum variant; a
+// function over it names the value in `decreases` and recurses on the
+// parts that `match` takes out.
+
+enum Tree {
+    Leaf,
+    Node(Tree, Int, Tree),
+}
+
+spec fn has(t: Tree, x: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+// Whether x is in t.
+fn contains(t: Tree, x: Int) -> Bool
+    ensures result == has(t, x)
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || contains(l, x) || contains(r, x),
+    }
+}
+
+// Euclid's algorithm.
+fn gcd(a: Int, b: Int) -> Int
+    requires 0 <= a && 0 <= b
+    ensures 0 <= result
+    decreases b
+{
+    if b == 0 {
+        return a
+    }
+    return gcd(b, a % b)
+}
+
+fn main(io: Io) {
+    let t = Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 3, Leaf))
+    println(io, contains(t, 3))
+    println(io, contains(t, 4))
+    println(io, gcd(84, 36))
+}
+
+// Output:
+// true
+// false
+// 12

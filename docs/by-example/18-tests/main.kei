@@ -1,0 +1,37 @@
+// Kei by Example: Properties and examples
+//
+// A `property` states a fact over all inputs with `assert`s; it is proved,
+// and `kei test` also runs it on generated inputs. An `example` is one
+// concrete case written for people to check against the requirements:
+// `kei verify` proves it from the contracts alone, so a proved example
+// shows that the contracts decide that case. `kei test` also runs every
+// contract as a property-based test of the compiled code.
+
+fn abs(x: Int) -> Int
+    requires x != -9223372036854775808
+    ensures result >= 0
+    ensures result == x || result == -x
+{
+    if x < 0 {
+        return -x
+    }
+    return x
+}
+
+property abs_is_idempotent(x: Int)
+    requires x != -9223372036854775808
+{
+    assert abs(abs(x)) == abs(x)
+}
+
+example abs_of_negative {
+    let y = abs(-5)
+    assert y == 5
+}
+
+fn main(io: Io) {
+    println(io, abs(-12))
+}
+
+// Output:
+// 12

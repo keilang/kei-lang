@@ -107,12 +107,12 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | X7 | `example` 宣言（受け入れ例） | X | L2 | v0.3 | ✅ |
 | X8 | `kei review`（人が読むべき変更の提示） | X | V10 | v0.3 | ✅ |
 | V6 | Lean 4 エクスポート | V | V5 | v0.5 | ✅ |
-| V9 | extern の契約テスト必須化 | V | X2 | v0.5 | ⬜ |
+| V9 | extern の契約テスト必須化 | V | X2 | v0.5 | ✅ |
 | V10 | 逃げ道ゼロの CI ゲートと保証レベルの差分検出 | V | — | v0.2 | ✅ |
 | R2 | 検証器の Kei 移植（Rust 不要の単一バイナリ） | R | R1, L3, L4 | v0.6 | ⬜ |
 | R3 | コンパイラのファズと差分テスト | R | — | v0.6 | ⬜ |
 | P3 | 生成 C の最適化（アンボクシング・インライン・境界検査除去の拡大） | P | P2 | v0.6 | ⬜ |
-| D4 | `kei doc` とチュートリアル | D | D3 | v0.6 | ⬜ |
+| D4 | `kei doc` とチュートリアル | D | D3 | v0.6 | ✅ |
 | D5 | インストール体験（Z3 同梱・Homebrew・install.sh） | D | — | v0.6 | ⬜ |
 | L7 | 制約付きジェネリクス（Eq/Ord/Hash/Show） | L | L1, L4 | v0.6 | ⬜ |
 | L8 | 言語仕様の凍結と互換性ポリシー | L | 上記すべての L | v1.0 | ⬜ |
@@ -275,6 +275,7 @@ graph LR
 **V9 extern の契約テスト必須化**
 - 内容: `extern fn` に `ensures` を書いた場合、それを PBT で必ず検査する（信頼基盤を「信じる」から「テストで裏付ける」へ）。
 - 完了条件: std の全 `extern` に契約と PBT があり、`kei cert` の `trusted_externs` に `tested(n, seed)` が載る。
+- 実装: テストのときだけ、extern ごとに同じ契約で本体が呼び出しだけのラッパー `NAME@extern` を作り、PBT ハーネスで C の実装に対して `ensures` を検査する（import した std の extern も対象、`requires` が固定する `Str` の長さはその長さで生成）。対象は外の世界を変えない extern（ケイパビリティなし、`Rand`・`Clock`）。`trusted_externs` は `{"name", "evidence"}` の列になり、証拠は `tested(n, seed)`・`failed: ...`・`untested: 理由`。導入時に、暗号 extern 8 つの `requires` から C 側が要求する長さが抜けていたのを見つけて補った。`Fs`・`Net`・`Console`・`Proc`・`Env` の extern は理由付きで `untested` のまま残る。一時ディレクトリに閉じ込めた `Fs` のテストは今後の課題（[ADR 0046](adr/0046-tested-externs.md)、`src/main.rs` の単体テスト）。
 
 **V10 逃げ道ゼロの CI ゲートと保証レベルの差分検出**
 - 内容: `kei verify --strict` は `assume`・`--allow-tested`・`--no-verify`・既定より長いタイムアウト・`trusted` 指定を 1 つでも含むと失敗する。`kei cert --diff <base>` は 2 つの証明書を比べ、保証レベルの低下（proved → tested など）、逃げ道の追加、契約の変更を JSON で列挙する。リポジトリの CI に両方を入れる。
@@ -369,6 +370,7 @@ graph LR
 
 **D4 `kei doc` とチュートリアル**
 - 完了条件: std の全 `pub` について契約付きの HTML/Markdown が生成される。「Kei by Example」20 本がすべて CI で検証・実行される。
+- 実装: `kei doc [PATH...] [--html] [--private] [-o DIR [--check]]`。ページを作るのは Kei 製の `compiler/doc`（全関数を証明済み、`keifront --doc` から実行）で、宣言を書かれたとおりに示す。関数は本体の手前まで（シグネチャと `requires`・`ensures`・`decreases`）、型・`spec fn`・本体が `return` 1 つの関数・プロトコルは全体を示し、直前のコメントを説明として添える。std の 20 パッケージのページを `docs/api` に置き、`tests/doc.rs` が全 `pub` 宣言と契約の各行がページにあること、置いたページが最新であることを確かめる。チュートリアルは `docs/by-example` の 20 本で、同じテストが各プログラムを `--strict` で証明・テスト・ビルドし、出力が末尾の `// Output:` と一致することを確かめる（[ADR 0049](adr/0049-kei-doc.md)）。
 
 **D5 インストール体験**
 - 内容: Z3 を同梱（または静的リンク）した単一配布物、`install.sh`、Homebrew。

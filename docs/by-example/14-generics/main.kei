@@ -1,0 +1,41 @@
+// Kei by Example: Generics
+//
+// Functions, structs and enums take type parameters. You never write type
+// arguments in expressions: they come from the arguments and from the
+// expected type. The compiler makes a copy of each generic declaration for
+// every type it is used with and proves each copy.
+
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> {
+    return Pair { first: p.second, second: p.first }
+}
+
+// The last element, if there is one.
+fn last<T>(xs: [T]) -> Option<T> {
+    if len(xs) == 0 {
+        return None
+    }
+    return Some(xs[len(xs) - 1])
+}
+
+fn main(io: Io) {
+    let p = swap(Pair { first: 1, second: "one" })
+    println(io, p.first)
+    println(io, p.second)
+    match last(["a", "b", "c"]) {
+        Some(s) => { println(io, s) }
+        None => { println(io, "empty") }
+    }
+    let none: [Int] = []
+    println(io, last(none) is None)
+}
+
+// Output:
+// one
+// 1
+// c
+// true

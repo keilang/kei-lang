@@ -116,6 +116,7 @@ kei review --markdown              # main との差分のうち、人が読む�
 kei fix                            # 診断に付いた修正案を適用する（--dry-run で一覧のみ）
 kei explain K0301                  # エラーコードの説明
 kei spec                           # AI 向けの言語仕様（英語）と証明パターン集
+kei doc std -o api                 # 標準ライブラリの API ページ（契約付き）を api/ に生成（--html で HTML）
 kei export-lean lib                # ソルバーが決められなかった義務を lib/lean/ に Lean 4 の定理として書き出す
 kei spec-lock lib                  # 公開の契約を lib/kei.spec に凍結（以後、食い違いはエラー）
 ```
@@ -131,6 +132,7 @@ kei spec-lock lib                  # 公開の契約を lib/kei.spec に凍結�
 | `kei export-lean` | ソルバーが決められなかった義務を Lean 4 の定理として書き出す。Lean（`KEI_LEAN` か PATH の `lake`）があれば、`verify`・`build`・`cert` が証明を検査して `proved(lean)` として取り込む |
 | `kei fix` | 診断に付いた修正案（`let mut` → `var`、`x += 1`、綴りの誤り、`Io` の渡し忘れなど）を適用。誤りが減らない修正は元に戻す。`--dry-run` は修正案の一覧を表示するのみ |
 | `kei fmt` | 空白とインデントだけを整形（コメントと改行位置は保持）。`--check` は整形が必要なファイルを列挙するのみ |
+| `kei doc` | パッケージの API ページを Markdown か HTML（`--html`）で生成。各宣言を契約も含めて書かれたとおりに示し、直前のコメントを説明として添える。`std` で標準ライブラリ、`--private` で `pub` でない宣言も含める。`-o DIR --check` は生成済みのページが最新かを確かめる |
 | `kei review` | main とのマージベースと比べ、人が読むべき変更（契約や `spec fn` の定義変更、保証の低下、逃げ道）と、機械が保証済みの変更（契約が変わっていない証明済みの実装変更）を分けて表示。`--markdown` で PR に貼れる形式で出力 |
 | `kei new` / `kei mod init` | モジュールの作成 |
 | `kei get <module>[@version]` | 依存の追加・アップグレード/ダウングレード |
@@ -153,6 +155,8 @@ claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトの
 `kei verify` がループを含む関数を証明できないときは、足りないループ不変条件の候補を探して診断に添えます。変数の上下関係や配列の先頭部分についての性質などのひな型から候補を作り、テスト実行で観察したループ先頭の状態に反するものを捨て、残りを検証器で確かめます。示すのは成り立つことが証明できた不変条件だけで、それで関数が証明できるときは、不変条件を挿入する `fix` も付きます。examples/ の 10 関数で不変条件を外して試すと、10 関数すべてで元の証明を取り戻せる候補が出ます（[ADR 0043](docs/adr/0043-invariant-candidates.md)）。
 
 ソルバーが決められなかった義務（`K0302`）のうち、整数と真偽値で書けるもの（非線形の算術など）は、`kei export-lean` で Lean 4 の定理として書き出せます。`lean/`（単一ファイルでは `lean-NAME/`）の `Proofs.lean` に証明を書くと、`kei verify`・`kei build`・`kei cert` が Lean で検査して取り込み、証明書の水準は `proved(lean)` になります。検査は Kei がいま作った命題に対して隔離したディレクトリで行い、カーネルで宣言を検査し直し、`sorry` や独自の公理、構文の追加を拒否します（[ADR 0044](docs/adr/0044-lean-export.md)）。
+
+`extern fn`（C で書かれた暗号や OS の実装）の契約は、検証器が信じる前提です。`kei test` と `kei cert` は、外の世界を変えない extern（ケイパビリティを受け取らないものと、乱数や時刻を読むだけのもの）を PBT で呼び、C の実装が契約を守ることを確かめます。証明書の `trusted_externs` には、extern ごとに `tested(1000, 42)` のような証拠か、テストしない理由が載ります。導入時には、C 側では鍵などの長さを要求しているのに契約に書かれていなかった暗号 extern 8 つを見つけ、その条件を契約に加えました（[ADR 0046](docs/adr/0046-tested-externs.md)）。
 
 `kei spec-lock` は、人がレビューした契約を `kei.spec` に凍結します。対象は公開関数の契約、公開の `spec fn` と型、`property`・`example`・プロトコル、そしてそれらが使う定義と型です。凍結した後は、契約を弱めたり定義を書き換えたりすると、`kei check`・`kei verify`・`kei build` などすべてのコマンドが `K0604` で止まります。エージェントが変えられるのは実装と証明だけです。凍結を更新するのは人の役目で、このコマンドは MCP からは実行できません。`kei.spec` の変更は `kei review` が必ず「Read these」に挙げます（[ADR 0042](docs/adr/0042-frozen-contracts.md)）。
 
@@ -252,11 +256,11 @@ fn main(io: Io) {
 ```
 
 例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`strings.kei` 文字列、`wc/` ファイルと引数、`du/` ディレクトリの走査と日時、`modules/` パッケージ構成、`todo/`・`webserver/` Web サーバー）。
-詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
+Kei を順を追って学ぶには、証明と実行を CI で確かめている 20 本の短いプログラム [Kei by Example](docs/by-example/README.md) から始めてください。詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
 
 ## 標準ライブラリ
 
-標準ライブラリ（[`std/`](std)）も Kei で書かれており、`std/os`・`std/net`・`std/fs`・`std/time`・`std/rand` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。
+標準ライブラリ（[`std/`](std)）も Kei で書かれており、`std/os`・`std/net`・`std/fs`・`std/time`・`std/rand` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。全パッケージの API（各関数の契約付き）は [docs/api](docs/api/README.md) にあり、`kei doc std -o docs/api` で生成しています（[ADR 0049](docs/adr/0049-kei-doc.md)）。
 
 - **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。`U64` は 64 ビットのビット列で `Int` とは混ぜられず、変換は `u64_from`・`u64_to_int` で明示します。`U64` で書いた SHA-512 も全義務を証明済みです。
@@ -385,10 +389,12 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **X5** 仕様の凍結 `kei spec-lock`（契約・定義・型を `kei.spec` に記録し、食い違いはすべてのコマンドでエラー）
 - [x] **X6** ループ不変条件の候補提示（ひな型とテスト実行の状態から候補を作り、検証器で確かめてから `fix` 付きで示す）
 - [x] **V6** Lean 4 エクスポート（`kei export-lean`、Lean で証明した義務を `proved(lean)` として取り込む）
+- [x] **V9** extern の契約テスト（C の実装を PBT で呼び、証明書の `trusted_externs` に `tested(n, seed)` を記録）
 - [x] **X7** 受け入れ例 `example`（契約から結果が導けることを証明し、矛盾と「契約が決めていない」を区別、`kei test` で実行）
 - [x] **V7** `protocol` と有界モデル検査（`kei check-protocol`、最短の反例列、実行されない action とどの不変条件も必要としないガードの検出）
 - [x] **V8** `actor implements`（実装がプロトコルの精緻化であることの証明と、ランダムな操作列による状態付きテスト）
 - [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
+- [x] **D4** `kei doc`（契約付きの API ページ、std は [docs/api](docs/api/README.md)）とチュートリアル [Kei by Example](docs/by-example/README.md) 20 本
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
 - [x] **C3** タスク内の I/O と 1 接続 1 タスク（軽量タスク、`examples/webserver`）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
