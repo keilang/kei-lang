@@ -1,0 +1,35 @@
+// Kei by Example: Function values
+//
+// A parameter can take a function: a named one, or a lambda whose body is
+// a single `return`. A lambda copies the outer values it uses, and is proved
+// for every value its `requires` allows, captured ones included. `std/arrays`
+// has `map`, `filter`, `fold`, `any` and `all`. In a contract, `pre(f, x)`
+// says that `f` accepts `x`.
+
+import "std/arrays"
+
+fn twice(f: fn(Int) -> Int, x: Int) -> Int
+    requires pre(f, x) && pre(f, f(x))
+    ensures result == f(f(x))
+{
+    return f(f(x))
+}
+
+fn inc(x: Int) -> Int
+    requires x < 1000000
+{
+    return x + 1
+}
+
+fn main(io: Io) {
+    println(io, twice(inc, 5))
+    let k = 10
+    let xs = [1, 2, 3, 4]
+    println(io, arrays.map(xs, fn(x: Int) -> Int requires 0 <= x && x <= 100 && 0 <= k && k <= 100 { return x * k }))
+    println(io, arrays.filter(xs, fn(x: Int) -> Bool { return x % 2 == 0 }))
+}
+
+// Output:
+// 7
+// [10, 20, 30, 40]
+// [2, 4]

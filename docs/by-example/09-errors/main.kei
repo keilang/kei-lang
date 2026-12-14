@@ -1,0 +1,44 @@
+// Kei by Example: Option, Result and ?
+//
+// Kei has no null and no exceptions. A value that may be missing is an
+// `Option<T>` (`Some(x)` or `None`); an operation that may fail returns a
+// `Result<T, E>` (`Ok(x)` or `Err(e)`). Both come with the language. `e?`
+// takes the value out of `Ok`/`Some`, or returns the `Err`/`None` from the
+// current function at once.
+
+import "std/strconv"
+
+// Adds two decimal numbers given as text.
+fn add(a: Str, b: Str) -> Result<Int, Str> {
+    let x = parse(a)?
+    let y = parse(b)?
+    if x > 1000000000 || x < -1000000000 || y > 1000000000 || y < -1000000000 {
+        return Err("too large")
+    }
+    return Ok(x + y)
+}
+
+fn parse(s: Str) -> Result<Int, Str> {
+    match strconv.parse_int(s) {
+        Ok(n) => { return Ok(n) }
+        Err(e) => { return Err("not a number: " + s) }
+    }
+}
+
+fn show(r: Result<Int, Str>) -> Str {
+    return match r {
+        Ok(n) => "ok " + to_str(n),
+        Err(m) => "error: " + m,
+    }
+}
+
+fn main(io: Io) {
+    println(io, show(add("40", "2")))
+    println(io, show(add("40", "two")))
+    println(io, show(add("9999999999", "1")))
+}
+
+// Output:
+// ok 42
+// error: not a number: two
+// error: too large

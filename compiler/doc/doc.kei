@@ -1,0 +1,855 @@
+// Package doc: API documentation from Kei source, for `kei doc`.
+//
+// A declaration's documentation is the run of `//` comment lines directly
+// above it; a package's is the comment block that opens a file and is
+// followed by a blank line. Each entry shows the declaration as written:
+// a function up to its body, so the reader sees the signature and the whole
+// contract (`requires`, `ensures`, `decreases`), and a type, a `spec fn`, a
+// function whose body is a single `return`, or a protocol in full, because
+// their definitions are what callers rely on.
+// Pages are Markdown or HTML; nothing is reformatted or summarized, so the
+// documentation cannot disagree with the code.
+//
+// Every function is proved free of out-of-bounds accesses and overflow, and
+// every loop terminates.
+import "github.com/kunihiko-t/kei-lang/compiler/lex"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+// One documented declaration. `section` orders the page: 0 types, 1 spec
+// functions, 2 functions, 3 lemmas, 4 properties and examples, 5 protocols
+// and actors.
+pub struct Item {
+    section: Int,
+    name: Str,
+    sig: Str,
+    doc: Str,
+}
+
+// The documentation of one file: the package comment and the declarations.
+pub struct FileDoc {
+    doc: Str,
+    items: [Item],
+}
+
+pub enum Extracted {
+    Extracted(FileDoc),
+    // error code, line, column, message
+    NotParsed(Str, Int, Int, Str),
+}
+
+// Files of more lines than this are not documented, so line numbers never
+// overflow.
+spec fn fits(ls: [Str]) -> Bool {
+    return len(ls) <= 1000000000
+}
+
+// The lines of `s`, without their line breaks (and without a final `\r`).
+pub fn lines(s: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == 10 {
+            out = push(out, chomp(substr(s, start, i)))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if start < len(s) {
+        out = push(out, chomp(substr(s, start, len(s))))
+    }
+    return out
+}
+
+fn chomp(s: Str) -> Str {
+    if len(s) > 0 && s[len(s) - 1] == 13 {
+        return substr(s, 0, len(s) - 1)
+    }
+    return s
+}
+
+fn is_space(c: Int) -> Bool {
+    return c == 32 || c == 9
+}
+
+// `s` without leading spaces and tabs.
+pub fn trim_left(s: Str) -> Str {
+    var i = 0
+    while i < len(s) && is_space(s[i])
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    return substr(s, i, len(s))
+}
+
+// `s` without trailing spaces and tabs.
+pub fn trim_right(s: Str) -> Str {
+    var n = len(s)
+    while n > 0 && is_space(s[n - 1])
+        invariant 0 <= n && n <= len(s)
+        decreases n
+    {
+        n = n - 1
+    }
+    return substr(s, 0, n)
+}
+
+fn starts(s: Str, p: Str) -> Bool {
+    return len(p) <= len(s) && substr(s, 0, len(p)) == p
+}
+
+fn is_blank(line: Str) -> Bool {
+    return trim_left(line) == ""
+}
+
+fn is_comment(line: Str) -> Bool {
+    return starts(trim_left(line), "//")
+}
+
+// The text of a comment line: after `//` and one space.
+fn comment_text(line: Str) -> Str {
+    let t = trim_left(line)
+    if !starts(t, "//") {
+        return t
+    }
+    let rest = substr(t, 2, len(t))
+    if starts(rest, " ") {
+        return trim_right(substr(rest, 1, len(rest)))
+    }
+    return trim_right(rest)
+}
+
+// Line `n` (counting from 1), or "" outside the file.
+fn line_at(ls: [Str], n: Int) -> Str {
+    if 1 <= n && n <= len(ls) {
+        return ls[n - 1]
+    }
+    return ""
+}
+
+fn has_at(s: Str) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '@' {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn kid(n: parse.Node, i: Int) -> Int {
+    if 0 <= i && i < len(n.kids) {
+        return n.kids[i]
+    }
+    return -1
+}
+
+// The comment lines directly above line `n`, as text.
+fn doc_above(ls: [Str], n: Int) -> Str
+    requires fits(ls)
+{
+    if n < 1 || n > len(ls) + 1 {
+        return ""
+    }
+    var first = n
+    while first > 1 && is_comment(ls[first - 2])
+        invariant 1 <= first && first <= n
+        decreases first
+    {
+        first = first - 1
+    }
+    return comment_lines(ls, first, n - 1)
+}
+
+// The text of comment lines `from` to `to`, one per line.
+fn comment_lines(ls: [Str], from: Int, to: Int) -> Str
+    requires fits(ls)
+{
+    var lo = from
+    if lo < 1 {
+        lo = 1
+    }
+    var hi = to
+    if hi > len(ls) {
+        hi = len(ls)
+    }
+    var o = ""
+    var i = lo
+    while i <= hi
+        invariant lo <= i
+        decreases hi - i + 1
+    {
+        if i > lo {
+            o = o + "\n"
+        }
+        o = o + comment_text(line_at(ls, i))
+        i = i + 1
+    }
+    return o
+}
+
+// Lines `from` to `to`, joined.
+fn source_lines(ls: [Str], from: Int, to: Int) -> Str
+    requires fits(ls)
+{
+    var lo = from
+    if lo < 1 {
+        lo = 1
+    }
+    var hi = to
+    if hi > len(ls) {
+        hi = len(ls)
+    }
+    var o = ""
+    var i = lo
+    while i <= hi
+        invariant lo <= i
+        decreases hi - i + 1
+    {
+        if i > lo {
+            o = o + "\n"
+        }
+        o = o + trim_right(line_at(ls, i))
+        i = i + 1
+    }
+    return o
+}
+
+// The package comment: the comment block at the top of the file, when a
+// blank line or the imports follow it (otherwise it documents the first
+// declaration).
+fn package_doc(ls: [Str]) -> Str
+    requires fits(ls)
+{
+    var n = 0
+    while n < len(ls) && is_comment(ls[n])
+        invariant 0 <= n && n <= len(ls)
+        decreases len(ls) - n
+    {
+        n = n + 1
+    }
+    if n == 0 {
+        return ""
+    }
+    let next = line_at(ls, n + 1)
+    if n == len(ls) || is_blank(next) || starts(next, "import") {
+        return comment_lines(ls, 1, n)
+    }
+    return ""
+}
+
+// The first line of a declaration after line `line`: the next start, or the
+// end of the file.
+fn next_start(starts_at: [Int], line: Int, last: Int) -> Int
+    requires 0 <= last && last <= 1000000000
+    ensures result <= last + 1 && (result > line || result == last + 1)
+{
+    var best = last + 1
+    var i = 0
+    while i < len(starts_at)
+        invariant 0 <= i && i <= len(starts_at)
+        invariant best <= last + 1 && (best > line || best == last + 1)
+        decreases len(starts_at) - i
+    {
+        if starts_at[i] > line && starts_at[i] < best {
+            best = starts_at[i]
+        }
+        i = i + 1
+    }
+    return best
+}
+
+// The whole declaration that starts at `line`: up to the next declaration,
+// without the blank and comment lines in between.
+fn whole(ls: [Str], starts_at: [Int], line: Int) -> Str
+    requires fits(ls)
+{
+    if line < 1 || line > len(ls) {
+        return ""
+    }
+    var end = next_start(starts_at, line, len(ls)) - 1
+    while end > line && (is_blank(line_at(ls, end)) || is_comment(line_at(ls, end)))
+        decreases end - line
+    {
+        end = end - 1
+    }
+    return source_lines(ls, line, end)
+}
+
+// A function up to the `{` of its body at (`bl`, `bc`).
+fn header(ls: [Str], line: Int, bl: Int, bc: Int) -> Str
+    requires fits(ls)
+{
+    if line < 1 || line > len(ls) {
+        return ""
+    }
+    if bl < line {
+        return source_lines(ls, line, line)
+    }
+    let last = line_at(ls, bl)
+    var cut = 0
+    if bc > 1 {
+        cut = bc - 1
+    }
+    if cut > len(last) {
+        cut = len(last)
+    }
+    let before = trim_right(substr(last, 0, cut))
+    if bl == line {
+        return before
+    }
+    let head = source_lines(ls, line, bl - 1)
+    if trim_left(before) == "" {
+        return head
+    }
+    return head + "\n" + before
+}
+
+fn section_of(n: parse.Node) -> Int {
+    if n.kind == "type" || n.kind == "struct" || n.kind == "enum" {
+        return 0
+    }
+    if n.kind == "protocol" || n.kind == "actor" {
+        return 5
+    }
+    if n.aux == "spec" || n.aux == "opaque" {
+        return 1
+    }
+    if n.aux == "lemma" {
+        return 3
+    }
+    if n.aux == "property" || n.aux == "example" {
+        return 4
+    }
+    return 2
+}
+
+// Whether the entry shows the declaration in full: types, spec functions,
+// externs (which have no body) and protocols.
+fn shown_whole(n: parse.Node) -> Bool {
+    return n.kind != "fn" || n.aux == "spec" || n.aux == "opaque" || n.aux == "extern"
+}
+
+// Whether a function body is a single `return` of a value: such a
+// definition is part of the contract (callers and specifications see it),
+// so the entry shows it.
+fn transparent(p: parse.P, body: parse.Node) -> Bool {
+    if body.kind != "block" || len(body.kids) != 1 {
+        return false
+    }
+    let r = parse.node(p, body.kids[0])
+    return r.kind == "return" && kid(r, 0) >= 0
+}
+
+fn contains_int(xs: [Int], x: Int) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The lines where protocols and actors start: the struct the parser makes
+// of their state is not documented separately.
+fn machine_lines(p: parse.P) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i && i <= len(p.decls)
+        decreases len(p.decls) - i
+    {
+        let n = parse.node(p, p.decls[i])
+        if n.kind == "protocol" || n.kind == "actor" {
+            out = push(out, n.line)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Whether a declaration of the parse result is one the reader wrote (not
+// an import, nor a declaration made from a protocol or actor).
+fn written(n: parse.Node, machines: [Int]) -> Bool {
+    if n.kind == "import" || n.kind == "" || has_at(n.text) {
+        return false
+    }
+    return !(n.kind == "struct" && contains_int(machines, n.line))
+}
+
+fn start_lines(p: parse.P, machines: [Int]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i && i <= len(p.decls)
+        decreases len(p.decls) - i
+    {
+        let n = parse.node(p, p.decls[i])
+        if written(n, machines) {
+            out = push(out, n.line)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn items_of(p: parse.P, ls: [Str], private: Bool) -> [Item]
+    requires fits(ls)
+{
+    let machines = machine_lines(p)
+    let starts_at = start_lines(p, machines)
+    var out = array(0, Item { section: 0, name: "", sig: "", doc: "" })
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i && i <= len(p.decls)
+        decreases len(p.decls) - i
+    {
+        let n = parse.node(p, p.decls[i])
+        if written(n, machines) && (private || n.num == 1) {
+            var sig = ""
+            let b = parse.node(p, kid(n, 5))
+            if shown_whole(n) || transparent(p, b) {
+                sig = whole(ls, starts_at, n.line)
+            } else {
+                sig = header(ls, n.line, b.line, b.col)
+            }
+            out = push(out, Item { section: section_of(n), name: n.text, sig: sig, doc: doc_above(ls, n.line) })
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The documentation of one source file; `private` also includes the
+// declarations without `pub`.
+pub fn extract(text: Str, private: Bool) -> Extracted
+    requires lex.small(text)
+{
+    match lex.lex(text) {
+        lex.Tokens(toks) => {
+            match parse.parse(toks) {
+                parse.Parsed(p) => {
+                    let ls = lines(text)
+                    if len(ls) > 1000000000 {
+                        return NotParsed("K0110", 1, 1, "too many lines to document")
+                    }
+                    return Extracted(FileDoc { doc: package_doc(ls), items: items_of(p, ls, private) })
+                }
+                parse.ParseError(code, line, col, msg) => {
+                    return NotParsed(code, line, col, msg)
+                }
+            }
+        }
+        lex.LexError(code, line, col, msg) => {
+            return NotParsed(code, line, col, msg)
+        }
+    }
+}
+
+fn section_title(s: Int) -> Str {
+    if s == 0 {
+        return "Types"
+    }
+    if s == 1 {
+        return "Specifications"
+    }
+    if s == 2 {
+        return "Functions"
+    }
+    if s == 3 {
+        return "Lemmas"
+    }
+    if s == 4 {
+        return "Properties and examples"
+    }
+    return "Protocols and actors"
+}
+
+fn lower(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if 'A' <= c && c <= 'Z' {
+            o = o + from_byte(c + 32)
+        } else if 0 <= c && c <= 255 {
+            o = o + from_byte(c)
+        }
+        i = i + 1
+    }
+    return o
+}
+
+fn count_section(items: [Item], s: Int) -> Int {
+    var n = 0
+    var i = 0
+    while i < len(items)
+        invariant 0 <= i && i <= len(items) && 0 <= n && n <= i
+        decreases len(items) - i
+    {
+        if items[i].section == s {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn section_slug(s: Int) -> Str {
+    if s == 4 {
+        return "properties-and-examples"
+    }
+    if s == 5 {
+        return "protocols-and-actors"
+    }
+    return lower(section_title(s))
+}
+
+fn occurrences(xs: [Str], x: Str) -> Int {
+    var n = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && 0 <= n && n <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+// The anchor of slug `base` after the headings `used`, as GitHub makes it:
+// a repeated heading gets `-1`, `-2`, ...
+fn unique(used: [Str], base: Str) -> Str {
+    let k = occurrences(used, base)
+    if k == 0 {
+        return base
+    }
+    return base + "-" + to_str(k)
+}
+
+// The anchor of each item's heading on the Markdown page, in the order of
+// `items`. The headings come in page order: "Contents", then each
+// section's title and items.
+fn anchors(items: [Item]) -> [Str] {
+    var out = array(len(items), "")
+    var used = ["contents"]
+    var s = 0
+    while s < 6
+        invariant 0 <= s && len(out) == len(items)
+        decreases 6 - s
+    {
+        if count_section(items, s) > 0 {
+            used = push(used, section_slug(s))
+            var i = 0
+            while i < len(items)
+                invariant 0 <= i && i <= len(items) && len(out) == len(items)
+                decreases len(items) - i
+            {
+                if items[i].section == s {
+                    let base = lower(items[i].name)
+                    out[i] = unique(used, base)
+                    used = push(used, base)
+                }
+                i = i + 1
+            }
+        }
+        s = s + 1
+    }
+    return out
+}
+
+// The page of a package in Markdown.
+pub fn markdown(name: Str, doc: Str, items: [Item]) -> Str {
+    var o = "# Package `" + name + "`\n\n"
+    if doc != "" {
+        o = o + doc + "\n\n"
+    }
+    if len(items) == 0 {
+        return o + "This package has no public declarations.\n"
+    }
+    o = o + "## Contents\n\n"
+    let anchor = anchors(items)
+    var s = 0
+    while s < 6
+        invariant 0 <= s
+        decreases 6 - s
+    {
+        var i = 0
+        while i < len(items)
+            invariant 0 <= i && i <= len(items)
+            decreases len(items) - i
+        {
+            if items[i].section == s && i < len(anchor) {
+                o = o + "- [`" + items[i].name + "`](#" + anchor[i] + ")\n"
+            }
+            i = i + 1
+        }
+        s = s + 1
+    }
+    s = 0
+    while s < 6
+        invariant 0 <= s
+        decreases 6 - s
+    {
+        if count_section(items, s) > 0 {
+            o = o + "\n## " + section_title(s) + "\n"
+            var i = 0
+            while i < len(items)
+                invariant 0 <= i && i <= len(items)
+                decreases len(items) - i
+            {
+                let it = items[i]
+                if it.section == s {
+                    o = o + "\n### `" + it.name + "`\n\n```kei\n" + it.sig + "\n```\n"
+                    if it.doc != "" {
+                        o = o + "\n" + it.doc + "\n"
+                    }
+                }
+                i = i + 1
+            }
+        }
+        s = s + 1
+    }
+    return o
+}
+
+// `s` with `&`, `<`, `>` and `"` written as HTML entities.
+pub fn escape(s: Str) -> Str {
+    var o = ""
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        var rep = ""
+        if c == '&' {
+            rep = "&amp;"
+        } else if c == '<' {
+            rep = "&lt;"
+        } else if c == '>' {
+            rep = "&gt;"
+        } else if c == '"' {
+            rep = "&quot;"
+        }
+        if rep != "" {
+            o = o + substr(s, start, i) + rep
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return o + substr(s, start, len(s))
+}
+
+// Escaped text with each `code` span in a <code> element.
+fn inline(s: Str) -> Str {
+    var o = ""
+    var open = false
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '`' {
+            o = o + escape(substr(s, start, i))
+            if open {
+                o = o + "</code>"
+            } else {
+                o = o + "<code>"
+            }
+            open = !open
+            start = i + 1
+        }
+        i = i + 1
+    }
+    o = o + escape(substr(s, start, len(s)))
+    if open {
+        o = o + "</code>"
+    }
+    return o
+}
+
+// Documentation text as HTML paragraphs (a blank line ends a paragraph).
+fn paragraphs(doc: Str) -> Str {
+    let ls = lines(doc)
+    var o = ""
+    var para = ""
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i && i <= len(ls)
+        decreases len(ls) - i
+    {
+        if is_blank(ls[i]) {
+            if para != "" {
+                o = o + "<p>" + inline(para) + "</p>\n"
+                para = ""
+            }
+        } else if para == "" {
+            para = ls[i]
+        } else {
+            para = para + "\n" + ls[i]
+        }
+        i = i + 1
+    }
+    if para != "" {
+        o = o + "<p>" + inline(para) + "</p>\n"
+    }
+    return o
+}
+
+fn html_head(title: Str) -> Str {
+    return "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" + escape(title) + "</title>\n<style>\n" + style() + "</style>\n</head>\n<body>\n<main>\n"
+}
+
+fn style() -> Str {
+    return ":root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fdfdfc; --muted: #5f6368; --code: #f3f2ef; --rule: #e2e0db; }\n@media (prefers-color-scheme: dark) { :root { --fg: #e8e6e3; --bg: #161615; --muted: #a09d98; --code: #23221f; --rule: #34322e; } }\nbody { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, sans-serif; }\nmain { max-width: 52rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }\nh1 { font-size: 1.75rem; margin: 0 0 1rem; }\nh2 { font-size: 1.25rem; margin: 2.5rem 0 0.5rem; padding-bottom: 0.25rem; border-bottom: 1px solid var(--rule); }\nh3 { font-size: 1rem; margin: 1.75rem 0 0.5rem; }\ncode, pre { font: 0.875rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }\nh1 code, h3 code { font-size: 1em; font-weight: 600; }\np code { background: var(--code); padding: 0.1em 0.3em; border-radius: 3px; }\npre { background: var(--code); padding: 0.75rem 1rem; border-radius: 6px; overflow-x: auto; }\nnav ul { columns: 14rem; padding-left: 1.25rem; }\na { color: inherit; text-underline-offset: 2px; }\n.summary { color: var(--muted); }\n"
+}
+
+// The page of a package in HTML.
+pub fn html(name: Str, doc: Str, items: [Item]) -> Str {
+    var o = html_head(name) + "<h1>Package <code>" + escape(name) + "</code></h1>\n" + paragraphs(doc)
+    if len(items) == 0 {
+        return o + "<p>This package has no public declarations.</p>\n</main>\n</body>\n</html>\n"
+    }
+    o = o + "<nav>\n<h2>Contents</h2>\n<ul>\n"
+    var s = 0
+    while s < 6
+        invariant 0 <= s
+        decreases 6 - s
+    {
+        var i = 0
+        while i < len(items)
+            invariant 0 <= i && i <= len(items)
+            decreases len(items) - i
+        {
+            if items[i].section == s {
+                o = o + "<li><a href=\"#" + escape(items[i].name) + "\"><code>" + escape(items[i].name) + "</code></a></li>\n"
+            }
+            i = i + 1
+        }
+        s = s + 1
+    }
+    o = o + "</ul>\n</nav>\n"
+    s = 0
+    while s < 6
+        invariant 0 <= s
+        decreases 6 - s
+    {
+        if count_section(items, s) > 0 {
+            o = o + "<h2>" + section_title(s) + "</h2>\n"
+            var i = 0
+            while i < len(items)
+                invariant 0 <= i && i <= len(items)
+                decreases len(items) - i
+            {
+                let it = items[i]
+                if it.section == s {
+                    o = o + "<section id=\"" + escape(it.name) + "\">\n<h3><code>" + escape(it.name) + "</code></h3>\n<pre><code>" + escape(it.sig) + "</code></pre>\n" + paragraphs(it.doc) + "</section>\n"
+                }
+                i = i + 1
+            }
+        }
+        s = s + 1
+    }
+    return o + "</main>\n</body>\n</html>\n"
+}
+
+// The first sentence of a package comment, on one line, without a leading
+// "NAME: ".
+pub fn summary(name: Str, doc: Str) -> Str {
+    var o = ""
+    let ls = lines(doc)
+    var i = 0
+    var done = false
+    while i < len(ls) && !done
+        invariant 0 <= i && i <= len(ls)
+        decreases len(ls) - i
+    {
+        if is_blank(ls[i]) {
+            done = true
+        } else {
+            if o != "" {
+                o = o + " "
+            }
+            o = o + trim_left(ls[i])
+        }
+        i = i + 1
+    }
+    var j = 0
+    var end = len(o)
+    while j < len(o)
+        invariant 0 <= j && j <= len(o) && 0 <= end && end <= len(o)
+        decreases len(o) - j
+    {
+        if o[j] == '.' && (j + 1 == len(o) || o[j + 1] == ' ') {
+            end = j + 1
+            j = len(o)
+        } else {
+            j = j + 1
+        }
+    }
+    let first = substr(o, 0, end)
+    let lead = name + ": "
+    if starts(first, lead) {
+        return substr(first, len(lead), len(first))
+    }
+    return first
+}
+
+// The index of the packages in Markdown: each name links to its page.
+pub fn markdown_index(names: [Str], pages: [Str], summaries: [Str]) -> Str {
+    var o = "# API reference\n\nGenerated by `kei doc` from the source: each entry shows the declaration with its contract and the comment above it.\n\n"
+    var i = 0
+    while i < len(names) && i < len(pages) && i < len(summaries)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        o = o + "- [`" + names[i] + "`](" + pages[i] + ")"
+        if summaries[i] != "" {
+            o = o + ": " + summaries[i]
+        }
+        o = o + "\n"
+        i = i + 1
+    }
+    return o
+}
+
+// The index of the packages in HTML.
+pub fn html_index(names: [Str], pages: [Str], summaries: [Str]) -> Str {
+    var o = html_head("API reference") + "<h1>API reference</h1>\n<p class=\"summary\">Generated by <code>kei doc</code> from the source: each entry shows the declaration with its contract and the comment above it.</p>\n<ul>\n"
+    var i = 0
+    while i < len(names) && i < len(pages) && i < len(summaries)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        o = o + "<li><a href=\"" + escape(pages[i]) + "\"><code>" + escape(names[i]) + "</code></a>"
+        if summaries[i] != "" {
+            o = o + ": " + inline(summaries[i])
+        }
+        o = o + "</li>\n"
+        i = i + 1
+    }
+    return o + "</ul>\n</main>\n</body>\n</html>\n"
+}

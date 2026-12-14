@@ -1,0 +1,49 @@
+// Kei by Example: Strings
+//
+// A `Str` is an immutable byte string: `len` counts bytes, `s[i]` is the byte
+// at `i` as an `Int`, and `substr(s, lo, hi)` is the bytes in `[lo, hi)`.
+// Bounds are proof obligations. `std/strings` has the usual searching and
+// splitting; a search returns `Option<Int>`, so "not found" can never be
+// used as a position by mistake.
+
+import "std/strings"
+
+// The number of ASCII digits in s.
+fn digits(s: Str) -> Int
+    ensures 0 <= result && result <= len(s)
+{
+    var n = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= n && n <= i
+        decreases len(s) - i
+    {
+        if '0' <= s[i] && s[i] <= '9' {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn main(io: Io) {
+    let s = "kei 0.1, proved"
+    println(io, digits(s))
+    println(io, substr(s, 0, 3))
+    let parts = strings.split("a,b,c", ",")
+    println(io, len(parts))
+    println(io, strings.join(parts, " + "))
+    match strings.index(s, "proved") {
+        Some(i) => { println(io, i) }
+        None => { println(io, "not found") }
+    }
+    println(io, strings.to_upper("kei"))
+}
+
+// Output:
+// 2
+// kei
+// 3
+// a + b + c
+// 9
+// KEI

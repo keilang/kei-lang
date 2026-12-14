@@ -1,0 +1,35 @@
+// Kei by Example: Refinement types
+//
+// `type T = B where P` is the base type `B` restricted to the values that
+// satisfy `P` (`self` is the value). Every place that stores a value into
+// a `T` is a proof obligation, so a `Port` is always in range and code that
+// receives one does not check again.
+
+type Port = Int where 1 <= self && self <= 65535
+type Percent = Int where 0 <= self && self <= 100
+
+// The port 80 above base: the prover checks that it is still a Port.
+fn http_alt(base: Port) -> Port
+    requires base <= 65000
+{
+    return base + 80
+}
+
+// What share of total is part, in whole percent.
+fn share(part: Int, total: Int) -> Percent
+    requires 0 <= part && part <= total && 0 < total && total <= 1000000000
+{
+    return part * 100 / total
+}
+
+fn main(io: Io) {
+    let p: Port = 8000
+    println(io, http_alt(p))
+    println(io, share(1, 3))
+    println(io, share(3, 3))
+}
+
+// Output:
+// 8080
+// 33
+// 100

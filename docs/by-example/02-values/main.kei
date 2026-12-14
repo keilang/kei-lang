@@ -1,0 +1,31 @@
+// Kei by Example: Values
+//
+// `let` names a value that never changes; `var` names one that does. The
+// basic types are `Int` (64-bit, and overflow is a proof obligation, not a
+// wraparound), `Bool`, `Str` (bytes) and `F64`. Nothing converts
+// implicitly: `to_str` turns an `Int` into text, `f64_from` into an `F64`.
+
+fn main(io: Io) {
+    let answer = 42
+    var count = 0
+    count = count + 1
+    let ok = count == 1 && answer > 40
+    let name = "kei"
+    let half = f64_from(answer) / 2.0
+
+    println(io, answer + count)
+    println(io, ok)
+    println(io, name + " " + to_str(len(name)))
+    println(io, half)
+    // `/` and `%` truncate toward zero, as in C
+    println(io, -7 / 2)
+    println(io, -7 % 2)
+}
+
+// Output:
+// 43
+// true
+// kei 3
+// 21.0
+// -3
+// -1

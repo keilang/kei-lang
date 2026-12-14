@@ -1,0 +1,55 @@
+// Kei by Example: Maps
+//
+// `std/strmap` maps `Str` keys to values (`std/intmap` does the same for
+// `Int` keys). Every operation requires and keeps the map's invariant
+// `ok(m)`, so a loop that changes a map states it as a loop invariant.
+// `get` returns an `Option`: a missing key is a value, not a crash.
+
+import "std/strings"
+import "std/strmap"
+
+fn word_counts(text: Str) -> strmap.Map<Int>
+    ensures strmap.ok(result)
+{
+    let words = strings.fields(text)
+    var m: strmap.Map<Int> = strmap.new()
+    var i = 0
+    while i < len(words)
+        invariant 0 <= i && i <= len(words) && strmap.ok(m)
+        decreases len(words) - i
+    {
+        match strmap.get(m, words[i]) {
+            Some(n) => {
+                if n < 1000000 {
+                    strmap.put(&m, words[i], n + 1)
+                }
+            }
+            None => { strmap.put(&m, words[i], 1) }
+        }
+        i = i + 1
+    }
+    return m
+}
+
+fn count_of(m: strmap.Map<Int>, w: Str) -> Int
+    requires strmap.ok(m)
+{
+    return match strmap.get(m, w) {
+        Some(n) => n,
+        None => 0,
+    }
+}
+
+fn main(io: Io) {
+    let m = word_counts("the cat saw the other cat and the dog")
+    println(io, strmap.size(m))
+    println(io, count_of(m, "the"))
+    println(io, count_of(m, "cat"))
+    println(io, count_of(m, "bird"))
+}
+
+// Output:
+// 6
+// 3
+// 2
+// 0
