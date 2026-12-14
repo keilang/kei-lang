@@ -157,7 +157,7 @@ pub fn ready(net: Net, c: Conn, writable: Bool, timeout_ms: Int) -> Int
     requires 0 <= timeout_ms
     ensures -1 <= result && result <= 1
 {
-    return poll_result(sys_poll_one(net, c.h, writable, timeout_ms))
+    return sys_poll_one(net, c.h, writable, timeout_ms)
 }
 
 // Waits until a connection is waiting on l, at most `timeout_ms`
@@ -167,19 +167,7 @@ pub fn accept_ready(net: Net, l: Listener, timeout_ms: Int) -> Int
     requires 0 <= timeout_ms
     ensures -1 <= result && result <= 1
 {
-    return poll_result(sys_poll_one(net, l.h, false, timeout_ms))
-}
-
-fn poll_result(r: Int) -> Int
-    ensures -1 <= result && result <= 1
-{
-    if r > 0 {
-        return 1
-    }
-    if r < 0 {
-        return -1
-    }
-    return 0
+    return sys_poll_one(net, l.h, false, timeout_ms)
 }
 
 // ---- the poller
