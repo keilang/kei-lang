@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### 追加
 - 軽量タスク（ロードマップ C3c、C3 完了）: ケイパビリティを受け取るタスクを、専用の OS スレッドではなく、CPU の数だけのスケジューラ上の軽量タスクとして動かす（x86-64 と AArch64。ほかは従来どおり専用スレッド）。ソケットの準備・`net.recv_wait`・`time.sleep_ms`・チャネル・`select`・スコープの待ちでは、スレッドを眠らせずタスクだけを止め、ソケットはスケジューラの epoll / kqueue にエッジトリガーで登録する。CPU の数は `taskset` やコンテナの制限に従い、`net.workers` のワーカーで分け合う。`examples/webserver` を 1 接続 1 タスクで書き直し、hey 64 並列で `http.serve` と同等の性能になった（ADR 0048）
 - インストール体験（ロードマップ D5）: リリースの配布物に、`kei` が使う Z3（5.5.0）と Zig（0.17.1）を同梱した（`bin/kei`・`libexec/kei/`・`licenses/`）。どちらも PyPI の wheel から取り、PyPI が公開する SHA-256 で確かめる（`tools/package.py`）。`kei` は `KEI_Z3`・`KEI_CC` がなければ、自分の隣の Z3 と Zig を PATH のものより先に使う。証明書の `solver` には、同梱の Z3 を `z3 (bundled)` と記録する（インストール先のパスを残さない）。`install.sh` は OS と CPU に合った配布物を取得して SHA-256 を確かめ、`~/.kei/install` に展開し、`~/.local/bin/kei` にリンクする（`KEI_INSTALL`・`KEI_BIN`・`KEI_VERSION`・`KEI_ARCHIVE`）。CI は配布物を素の `ubuntu:24.04` コンテナと PATH を絞った macOS でインストールし、`examples/hello.kei` の実行と `examples/verified.kei` の証明を確かめる。リリースには Homebrew の formula `kei.rb` を添付する（ADR 0051）
@@ -166,4 +168,5 @@
 - 標準ライブラリ `std/math`、`std/arrays`
 - `zig cc` による静的単一バイナリとクロスコンパイル
 
+[0.2.0]: https://github.com/kunihiko-t/kei-lang/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kunihiko-t/kei-lang/releases/tag/v0.1.0
