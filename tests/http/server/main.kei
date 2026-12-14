@@ -99,13 +99,21 @@ fn main(io: Io) {
     if len(a) >= 1 && a[0] == "4" {
         port = 18205
     }
-    // modes 5 and 6: the same server for the conformance and slow-client
-    // tests, on the event loop (5) and with one task per connection (6)
+    // modes 5 and 6: the server of the conformance test, on the event loop
+    // (5) and with one task per connection (6); 7 and 8 are the same for the
+    // slow-client test, on ports of its own since the two tests run in
+    // parallel
     if len(a) >= 1 && a[0] == "5" {
         port = 18209
     }
     if len(a) >= 1 && a[0] == "6" {
         port = 18210
+    }
+    if len(a) >= 1 && a[0] == "7" {
+        port = 18211
+    }
+    if len(a) >= 1 && a[0] == "8" {
+        port = 18212
     }
     var cfg = http.defaults("127.0.0.1", port)
     cfg.limits = http.Limits { max_head: 1024, max_headers: 10, max_body: 4096 }
@@ -127,7 +135,7 @@ fn main(io: Io) {
             }
         }
     }
-    if len(a) >= 1 && a[0] == "6" {
+    if len(a) >= 1 && (a[0] == "6" || a[0] == "8") {
         var ts = http.listen(io, cfg)
         scope s {
             while http.running(ts)

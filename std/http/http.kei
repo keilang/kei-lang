@@ -1573,7 +1573,7 @@ pub fn serve(io: Io, cfg: Config) -> Server
 {
     var srv = Server { cfg: cfg, ok: false, err: "", lst: net.Listener { h: -1 }, watching: false,
         slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
-        now: net.now_ms(io), date_t: -1, date: "", sweep_at: 0 }
+        now: time.monotonic_millis(io), date_t: -1, date: "", sweep_at: 0 }
     match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
         Err(m) => {
             srv.err = "listen on " + cfg.host + ":" + to_str(cfg.port) + ": " + m
@@ -2299,8 +2299,8 @@ fn tick(io: Io, inout srv: Server)
     requires server_ok(srv)
     ensures server_ok(srv)
 {
-    srv.now = net.now_ms(io)
-    let t = net.unix_time(io)
+    srv.now = time.monotonic_millis(io)
+    let t = time.unix_seconds(io)
     if t != srv.date_t {
         srv.date_t = t
         srv.date = date_line(t)
@@ -2540,7 +2540,7 @@ pub fn listen(io: Io, cfg: Config) -> Server
 {
     var srv = Server { cfg: cfg, ok: false, err: "", lst: net.Listener { h: -1 }, watching: false,
         slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
-        now: net.now_ms(io), date_t: -1, date: "", sweep_at: 0 }
+        now: time.monotonic_millis(io), date_t: -1, date: "", sweep_at: 0 }
     match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
         Err(m) => {
             srv.err = "listen on " + cfg.host + ":" + to_str(cfg.port) + ": " + m
@@ -2616,7 +2616,7 @@ struct Tick { now: Int, t: Int, date: Str }
 fn tick_of(io: Io, date_t: Int, date: Str) -> Tick
     ensures now_ok(result.now)
 {
-    var o = Tick { now: net.now_ms(io), t: net.unix_time(io), date: date }
+    var o = Tick { now: time.monotonic_millis(io), t: time.unix_seconds(io), date: date }
     if o.t != date_t {
         o.date = date_line(o.t)
     }
@@ -3624,7 +3624,7 @@ fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Re
     if u.secure {
         return exchange_tls(io, u, req, head_only, opt)
     }
-    let deadline = net.now_ms(io) + opt.timeout_ms
+    let deadline = time.monotonic_millis(io) + opt.timeout_ms
     let d = net.dial(io, u.host, u.port, opt.timeout_ms)
     match d {
         Ok(c) => {
@@ -3652,7 +3652,7 @@ fn exchange_tls(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -
     if len(roots) == 0 {
         roots = tls.system_roots(io)?
     }
-    let deadline = net.now_ms(io) + opt.timeout_ms
+    let deadline = time.monotonic_millis(io) + opt.timeout_ms
     let budget = if opt.timeout_ms > 3600000 { 3600000 } else { opt.timeout_ms }
     var c = tls.dial(io, u.host, u.port, roots, budget)?
     let e = tls.write(io, &c, req, budget)
@@ -3709,7 +3709,7 @@ fn receive_tls(io: Io, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline
 fn left(io: Io, deadline: Int) -> Int
     ensures 0 <= result
 {
-    let now = net.now_ms(io)
+    let now = time.monotonic_millis(io)
     if deadline <= now {
         return 0
     }

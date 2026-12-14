@@ -115,13 +115,16 @@ Milliseconds since 1970-01-01T00:00:00Z on the wall clock.
 ### `monotonic_millis`
 
 ```kei
-pub fn monotonic_millis(clk: Clock) -> Int {
+pub fn monotonic_millis(clk: Clock) -> Int
+    ensures 0 <= result && result <= 4611686018427387903
+{
     return time_mono_ms(clk)
 }
 ```
 
 Milliseconds on a clock that never goes backwards, for measuring how long
-something took. Its zero is arbitrary.
+something took, and for deadlines. Its zero is arbitrary; it stays below
+2^62, so adding a timeout of at most a day cannot overflow.
 
 ### `sleep_millis`
 

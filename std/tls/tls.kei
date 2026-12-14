@@ -27,6 +27,7 @@ import "std/crypto"
 import "std/encoding"
 import "std/net"
 import "std/os"
+import "std/time"
 import "std/x509"
 
 // ---- key schedule (RFC 8446 section 7.1)
@@ -1821,7 +1822,7 @@ pub struct Conn { tcp: net.Conn, session: Session }
 fn left_ms(io: Io, deadline: Int) -> Int
     ensures 0 <= result
 {
-    let now = net.now_ms(io)
+    let now = time.monotonic_millis(io)
     if deadline <= now {
         return 0
     }
@@ -1893,12 +1894,12 @@ pub fn dial(io: Io, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -
     if len(host) > 255 || len(host) == 0 {
         return Err("bad host name")
     }
-    var t = net.unix_time(io)
+    var t = time.unix_seconds(io)
     if t < 0 || t > 253402300799 {
         return Err("the system clock is out of range")
     }
     let now = x509.time_of_unix(t)
-    let deadline = net.now_ms(io) + timeout_ms
+    let deadline = time.monotonic_millis(io) + timeout_ms
     let r = core_or(crypto.random(io, 128))
     if len(r) != 128 {
         return Err("no randomness")
@@ -1975,7 +1976,7 @@ pub fn dial_pinned(io: Io, host: Str, port: Int, pin: Str, timeout_ms: Int) -> R
     if len(pin) != 32 || len(host) > 255 {
         return Err("bad pin or host name")
     }
-    let deadline = net.now_ms(io) + timeout_ms
+    let deadline = time.monotonic_millis(io) + timeout_ms
     let r = core_or(crypto.random(io, 128))
     if len(r) != 128 {
         return Err("no randomness")
@@ -2025,7 +2026,7 @@ pub fn accept(io: Io, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Co
     requires 0 <= timeout_ms && timeout_ms <= 3600000
     ensures match result { Ok(c) => session_ok(c.session), _ => true }
 {
-    let deadline = net.now_ms(io) + timeout_ms
+    let deadline = time.monotonic_millis(io) + timeout_ms
     match server_for(io, id) {
         Some(sess) => { return handshake_server(io, tcp, sess, deadline) }
         None => {
@@ -2067,7 +2068,7 @@ pub fn write(io: Io, inout c: Conn, data: Str, timeout_ms: Int) -> Str
     if is_done(c.session) {
         return error(c.session)
     }
-    return send_all(io, c.tcp, s.out, net.now_ms(io) + timeout_ms)
+    return send_all(io, c.tcp, s.out, time.monotonic_millis(io) + timeout_ms)
 }
 
 // Waits up to `timeout_ms` for application data. `Ok("")` means the peer
@@ -2076,7 +2077,7 @@ pub fn read(io: Io, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
     requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures session_ok(c.session)
 {
-    let deadline = net.now_ms(io) + timeout_ms
+    let deadline = time.monotonic_millis(io) + timeout_ms
     while len(c.session.app) == 0
         invariant session_ok(c.session)
         decreases *
@@ -2106,7 +2107,7 @@ pub fn shutdown(io: Io, inout c: Conn)
     let s = close(c.session)
     c.session = s.session
     if len(s.out) > 0 {
-        let ignored = send_all(io, c.tcp, s.out, net.now_ms(io) + 1000)
+        let ignored = send_all(io, c.tcp, s.out, time.monotonic_millis(io) + 1000)
     }
     net.close(io, c.tcp)
 }
