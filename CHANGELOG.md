@@ -6,7 +6,13 @@
 
 ### 追加
 - `std/http` の仕上げ（ロードマップ S4）: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`、HEAD は GET のルートにも一致）と `not_found`・`not_allowed`・`allow`、ハンドラの中で呼ぶ `security_headers`・`allow_origin`・`access_line` を追加。行末が CR のない LF の要求は、タイムアウトを待たずに 400 で返すようにした。HTTP/1.1 準拠テスト 32 項目と遅いクライアントの試験を、イベントループと 1 接続 1 タスクの両方で追加。`examples/todo` の API をルーターで書き直した（ADR 0056）
-- 決定的シミュレーション（ロードマップ C4）: `kei test PATH --simulate [-n N] [--seed S]` は、パッケージの `main` を、すべてのタスクが 1 スレッド上で走るスケジューラでシードごとに実行する。タスクがチャネル・`select`・タスクの開始と待ち合わせ・ソケット・時計に触れるたびに、シード付きの生成器が次に走るタスクを選ぶので、同じシードなら同じインタリーブになる。時刻は仮想（待ちは実時間をかけずに進む）、`std/net` はプロセス内のネットワーク（読み書きがランダムな長さで分かれる）、`std/rand` と `std/crypto.random` はシードから決まる。終了状態が 0 でない実行、デッドロック、終わらない実行は、最小の失敗シードと再現コマンドを添えて `K0402` で報告する（ADR 0057）
+- 決定的シミュレーション（ロードマップ C4）: `kei test PATH --simulate [-n N] [--seed S]` は、パッケージの `main` を、すべてのタスクが 1 スレッド上で走るスケジューラでシードごとに実行する。タスクがチャネル・`select`・タスクの開始と待ち合わせ・ソケット・時計に触れるたびに、シード付きの生成器が次に走るタスクを選ぶので、同じシードなら同じインタリーブになる。時刻は仮想（待ちは実時間をかけずに進む）、`std/net` はプロセス内のネットワーク（読み書きがランダムな長さで分かれる）、`std/rand` と `std/crypto.random` はシードから決まる。終了状態が 0 でない実行、デッドロック、終わらない実行は、最小の失敗シードと再現コマンドを添えて `K0402` で報告する（ADR 0059）
+- プロトコルの不変条件の帰納的証明（ロードマップ V11）: `kei check-protocol`・`kei test`・`kei cert` が、`P@init` がすべての不変条件を満たし、各 action が不変条件とガードを満たす状態から不変条件を保つことを証明する。すべて証明できれば、探索の深さによらず到達できる全状態で成り立つ（証明書の `assurance: proved`、手ごとの結果は `inductive`）。証明できなければ、全状態を探索したときは `complete`、そうでなければ `bounded` とし、保つと示せなかった手を警告 `K0240` で挙げる。`kei cert --diff` は保証の低下を `protocol_assurance_lowered` で失敗にし、`kei review` は読むべき変更に挙げる。`--depth`・`--max-states`・`--sequences`・`--steps` を既定より下げることは逃げ道 `protocol_bounds_lowered` として証明書に残り、`--strict` は拒否する（`K0601`）。`examples/twophase.kei` に不変条件を 5 つ足し、帰納法で証明できるようにした（ADR 0054）
+- 満たせない `ensures` の検査（ロードマップ V12）: `kei verify --spec-check` は、`requires` と型の下でどの結果も満たせない `ensures` を警告 `K0308` で報告する（関数ごとの `unsatisfiable`）。そのような関数は `decreases *` のループで戻らないことでしか証明できず、呼び出しより後のコードは空虚に証明される。`kei cert` は、信頼する `extern` の契約が満たせなければ証拠を `failed` にして `ok` を偽にする（ADR 0055）
+
+### 変更
+- 書き方を 1 つに戻した（ロードマップ L9）: `std/net` の `now_ms`・`unix_time` を削除し、時刻は `std/time` の `monotonic_millis`・`unix_seconds` に統一した（`monotonic_millis` は `0 <= result <= 2^62` を約束する）。std/http・std/tls・examples もそれに合わせた。`U64` の比較は `<`・`<=` などの演算子に統一し、`u64_lt`・`u64_le` は書けなくした（`K0201`。`kei fix` が `a < b` に書き換える）
+- `kei review` の「機械が保証した変更」を、契約が結果を決めている関数に限った。`kei cert` は関数ごとに `determined`（戻り値と `inout` の最終値が契約で 1 つに決まるか。ケイパビリティを受け取る関数は常に偽）と `calls`（パッケージ内で呼ぶ関数）を記録する。証明済みで契約が変わらない本体の変更でも、ケイパビリティを受け取るインタフェースの関数は `io_changed`、結果が決まらないものは `behavior_open`、そうした関数から届く補助関数の変更は `helper_open` として「Read these」に挙がる（ADR 0053）
 
 ### 修正
 - zig cc の `-O2` が、契約の中の文字列添字を含む量化子ループを誤ってコンパイルし、正しいプログラムの実行時検査が範囲外で失敗することがあった。配列と同じく、契約の中の文字列の読み取りをインライン化しない関数で行うようにした

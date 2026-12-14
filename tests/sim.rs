@@ -1,4 +1,4 @@
-//! Roadmap C4: deterministic simulation (ADR 0057). `kei test --simulate`
+//! Roadmap C4: deterministic simulation (ADR 0059). `kei test --simulate`
 //! builds the package's `main` for a scheduler that runs every task as a
 //! fiber on one thread and picks the next one with a seeded generator, with
 //! a virtual clock and an in-memory network, and runs it once per seed. The

@@ -14,7 +14,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0008](0008-option-result-and-question-mark.md) | `Option`・`Result` は `std/core` に置いて import なしで使えるようにし、`?` は文の値に限定する | 採用 |
 | [0009](0009-kei-fmt-token-layout.md) | `kei fmt` はトークン列の空白だけを整え、改行は書き手に任せる | 採用 |
 | [0010](0010-recursive-types-by-boxing.md) | 再帰型は箱に包んで実装し、検証では再帰定義と大きさで扱う | 採用 |
-| [0011](0011-kei-review-what-humans-read.md) | `kei review` で、人が読むべき変更と機械が保証した変更を分けて示す | 採用 |
+| [0011](0011-kei-review-what-humans-read.md) | `kei review` で、人が読むべき変更と機械が保証した変更を分けて示す | 採用（機械が保証した変更の条件は 0053 で変更） |
 | [0012](0012-portable-cpu-by-default.md) | `kei build` は既定で、別のマシンでも動く CPU 水準のコードを生成する | 採用 |
 | [0013](0013-structural-equality-in-contracts.md) | 仕様の中の `==` はすべての型で構造的等価とし、フロントエンドが比較関数を生成する | 採用 |
 | [0014](0014-hash-maps-strmap-intmap.md) | Map と Set は、キーの型ごとのパッケージとして Kei で実装し、索引の不変条件まで証明する | 採用 |
@@ -25,7 +25,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0019](0019-certificate-chain-signatures.md) | 証明書チェーンの署名は WebPKI に合わせて受け入れ、ハンドシェイクの署名は現代的な方式だけにする | 採用 |
 | [0020](0020-proof-stability.md) | 証明の安定性は、Z3 のシードと事実の並び順を変えて繰り返し証明して測る | 採用 |
 | [0021](0021-tls-protocol-in-kei.md) | TLS 1.3 のプロトコルは Kei で書いて証明し、暗号だけを検証済みの C に任せる | 採用 |
-| [0022](0022-spec-quality-check.md) | 仕様の品質は、前提の矛盾・自明な事後条件・変異テストの 3 つで調べる | 採用 |
+| [0022](0022-spec-quality-check.md) | 仕様の品質は、前提の矛盾・自明な事後条件・変異テストの 3 つで調べる | 採用（満たせない事後条件の検査を 0055 で追加） |
 | [0023](0023-x509-validation.md) | 証明書は厳格に解析し、チェーンは理解できる規則だけで検証する | 採用 |
 | [0024](0024-replay-counterexamples.md) | 反例は実行して確かめてから「バグ」と呼び、確かめた入力を回帰テストとして残す | 採用 |
 | [0025](0025-tls-server.md) | TLS サーバーはクライアントと同じ状態機械で書き、署名は Ed25519 と RSA-PSS に限る | 採用 |
@@ -42,7 +42,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0036](0036-opaque-reveal-and-lemmas.md) | 定義を隠す opaque spec fn と、ゴーストの補題 lemma fn を加える | 採用 |
 | [0037](0037-kei-spec-for-models.md) | モデル向けの言語仕様を英語で書き、コンパイラに埋め込んで kei spec で出す | 採用 |
 | [0038](0038-acceptance-examples.md) | 受け入れ例 example を、契約から結果が導けることの証明として加える | 採用 |
-| [0039](0039-protocols-and-bounded-model-checking.md) | protocol を通常の宣言に展開し、有界の明示状態探索で検査する | 採用 |
+| [0039](0039-protocols-and-bounded-model-checking.md) | protocol を通常の宣言に展開し、有界の明示状態探索で検査する | 採用（不変条件の帰納的証明を 0054 で追加） |
 | [0040](0040-actor-refinement-and-stateful-testing.md) | actor の action がプロトコルの action の精緻化であることを証明し、ランダムな action 列でも確かめる | 採用 |
 | [0041](0041-vericoding-benchmark.md) | AI 向けベンチは契約だけを渡し、証明書で採点する | 採用 |
 | [0042](0042-frozen-contracts.md) | 契約を kei.spec に凍結し、食い違いですべてのコマンドを止める | 採用 |
@@ -55,8 +55,11 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0049](0049-kei-doc.md) | `kei doc` は宣言を書かれたとおりに示し、Kei 製のフロントエンドで作る | 採用 |
 | [0051](0051-release-archives.md) | 配布物に Z3 と Zig を同梱し、`install.sh` で 1 行でインストールする | 採用 |
 | [0052](0052-built-in-constraints-eq-ord.md) | 制約は組み込みの `Eq` と `Ord` だけとし、型の構造から決める | 採用 |
+| [0053](0053-review-reads-what-contracts-leave-open.md) | `kei review` は、契約が決めていない挙動の変更を人に読ませる | 採用 |
+| [0054](0054-inductive-protocol-invariants.md) | プロトコルの不変条件を帰納法で証明し、できなければ探索した範囲までの保証として示す | 採用 |
+| [0055](0055-unsatisfiable-ensures.md) | どの結果も満たせない `ensures` を仕様品質の検査で報告し、`extern` では証拠の失敗とする | 採用 |
 | [0056](0056-http-router.md) | std/http のルーターはタグを返し、ミドルウェアは関数呼び出しで書く | 採用 |
-| [0057](0057-deterministic-simulation.md) | 決定的シミュレーションは main を単一スレッドのスケジューラで走らせる | 採用 |
+| [0059](0059-deterministic-simulation.md) | 決定的シミュレーションは main を単一スレッドのスケジューラで走らせる | 採用 |
 
 ## 書き方
 

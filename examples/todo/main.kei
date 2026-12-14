@@ -30,9 +30,9 @@ import "example.com/todo/api"
 import "std/http"
 import "std/intmap"
 import "std/json"
-import "std/net"
 import "std/os"
 import "std/strconv"
+import "std/time"
 
 // ---- the server
 
@@ -100,13 +100,13 @@ fn main(io: Io) {
         let ev = http.next(io, &srv)
         match ev {
             http.Incoming(t, req) => {
-                let start = net.now_ms(io)
+                let start = time.monotonic_millis(io)
                 if app.next_id > 4611686018427387903 {
                     app = api.new_app()
                 }
                 let resp = handle(io, &app, req)
                 http.reply(io, &srv, t, resp)
-                let ms = net.now_ms(io) - start
+                let ms = time.monotonic_millis(io) - start
                 os.eprint(io, req.method + " " + strconv.quote(req.target) + " " + to_str(resp.status) + " " + to_str(ms) + "ms\n")
             },
             http.Idle => {},

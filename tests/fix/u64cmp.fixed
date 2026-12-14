@@ -1,0 +1,8 @@
+// `u64_lt` and `u64_le` were removed: `<` and `<=` compare U64 values
+fn below(a: U64, b: U64) -> Bool {
+    return a < b && !(b <= u64_from(3))
+}
+
+fn main(io: Io) {
+    println(io, below(u64_from(1), u64_from(2)))
+}

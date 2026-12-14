@@ -1,15 +1,15 @@
 # Package `std/net`
 
-std/net: TCP sockets, a readiness poller, clocks and worker processes.
+std/net: TCP sockets, a readiness poller and worker processes.
 
 Sockets are non-blocking: `accept`, `recv` and `send` never wait, and
 `wait` blocks until some watched socket is ready (epoll on Linux, kqueue
 on macOS and the BSDs). Handles carry a generation, so a handle used after
 `close` is rejected even if the operating system reuses the descriptor.
-Sockets and the poller need `Net`, clocks `Clock`, and worker processes
-`Proc` (`Io` can be passed for any of them, ADR 0029). The `sys_` functions are
-implemented by the Kei runtime; their contracts are part of the trusted
-base listed by `kei cert`. Windows is not supported yet: every call fails.
+Sockets and the poller need `Net`, and worker processes `Proc` (`Io` can
+be passed for either, ADR 0029); clocks are in std/time. The `sys_`
+functions are implemented by the Kei runtime; their contracts are part of
+the trusted base listed by `kei cert`. Windows is not supported yet: every call fails.
 
 ## Contents
 
@@ -37,8 +37,6 @@ base listed by `kei cert`. Windows is not supported yet: every call fails.
 - [`wait`](#wait)
 - [`conn_id`](#conn_id)
 - [`listener_id`](#listener_id)
-- [`now_ms`](#now_ms)
-- [`unix_time`](#unix_time)
 - [`workers`](#workers)
 - [`stopping`](#stopping)
 
@@ -291,28 +289,6 @@ pub fn listener_id(l: Listener) -> Int {
     return l.h
 }
 ```
-
-### `now_ms`
-
-```kei
-pub fn now_ms(clk: Clock) -> Int
-    ensures 0 <= result && result <= 4611686018427387903
-{
-    return sys_now_ms(clk)
-}
-```
-
-Milliseconds on a monotonic clock (for timeouts).
-
-### `unix_time`
-
-```kei
-pub fn unix_time(clk: Clock) -> Int {
-    return sys_unix_time(clk)
-}
-```
-
-Seconds since 1970-01-01 00:00:00 UTC.
 
 ### `workers`
 

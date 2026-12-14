@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用
+採用（「機械が保証した変更」の条件は [ADR 0053](0053-review-reads-what-contracts-leave-open.md) で変更）
 
 ## 背景
 

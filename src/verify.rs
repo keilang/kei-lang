@@ -3691,6 +3691,17 @@ pub enum Probe {
     /// "`ensures[k]` follows from the `requires` alone": proved means the
     /// clause asks nothing of the body.
     Trivial(usize),
+    /// "the contract decides the outcome": two runs on the same input
+    /// whose results (and final `inout` values) both satisfy the
+    /// `ensures` give equal results. Proved means any body the contract
+    /// accepts behaves the same, so a change of body changes nothing a
+    /// caller can observe (`kei review`, ADR 0053).
+    Determined,
+    /// "the `ensures` can never be met": with the `requires`, the types and
+    /// any result, the `ensures` are contradictory. Proved means a caller
+    /// learns `false` after every call: the code after it is unreachable and
+    /// proved vacuously (ADR 0055).
+    Unsatisfiable,
     /// The ordinary proof of a mutated body: only whether it fails, and
     /// first whether a contract obligation fails, matters, so the solver
     /// stops at the first counterexample.
@@ -3700,7 +3711,7 @@ pub enum Probe {
 impl Probe {
     /// The probe looks at the contract only, not at the body.
     fn contract_only(self) -> bool {
-        matches!(self, Probe::Vacuity | Probe::Trivial(_))
+        matches!(self, Probe::Vacuity | Probe::Trivial(_) | Probe::Determined | Probe::Unsatisfiable)
     }
 }
 
@@ -3755,6 +3766,61 @@ fn probe_vc(g: &mut Gen, f: &FnDecl, st: &State, probe: Probe) {
             }
             let goal = g.eval(en, &env, &mut a, true).0;
             g.vc("ensures follows from requires", en.span, &a, goal);
+        }
+        Probe::Determined => {
+            // two unknown bodies: each run ends with its own `result` and
+            // `inout` values (`old(p)` stays the shared entry value), and
+            // both satisfy every `ensures`
+            let mut a = st.assume.clone();
+            let mut outs: Vec<(String, TypeRef)> = Vec::new();
+            for p in f.params.iter().filter(|p| p.inout && !p.ty.is_cap()) {
+                outs.push((p.name.clone(), p.ty.clone()));
+            }
+            if f.ret != TypeRef::Unit {
+                outs.push(("result".into(), f.ret.clone()));
+            }
+            let mut ends: Vec<Vec<String>> = Vec::new();
+            for _ in 0..2 {
+                let mut env = st.env.clone();
+                let mut cs = Vec::new();
+                for (name, ty) in &outs {
+                    let c = g.fresh_const(name, ty);
+                    g.push_type_facts(&mut a, ty, &c);
+                    env.insert(name.clone(), (c.clone(), ty.clone()));
+                    cs.push(c);
+                }
+                for en in &f.ensures {
+                    let fact = g.eval(en, &env, &mut a, true).0;
+                    g.push_fact(&mut a, fact);
+                }
+                ends.push(cs);
+            }
+            let eqs: Vec<String> = outs.iter().enumerate().map(|(i, (_, ty))| g.value_eq(&ends[0][i], &ends[1][i], ty, 0)).collect();
+            let goal = match eqs.len() {
+                0 => "true".to_string(),
+                1 => eqs[0].clone(),
+                _ => format!("(and {})", eqs.join(" ")),
+            };
+            g.vc("the contract decides the result", f.span, &a, goal);
+        }
+        Probe::Unsatisfiable => {
+            let mut env = st.env.clone();
+            let mut a = st.assume.clone();
+            for p in f.params.iter().filter(|p| p.inout && !p.ty.is_cap()) {
+                let c = g.fresh_const(&p.name, &p.ty);
+                g.push_type_facts(&mut a, &p.ty, &c);
+                env.insert(p.name.clone(), (c, p.ty.clone()));
+            }
+            if f.ret != TypeRef::Unit {
+                let c = g.fresh_const("result", &f.ret);
+                g.push_type_facts(&mut a, &f.ret, &c);
+                env.insert("result".into(), (c, f.ret.clone()));
+            }
+            for en in &f.ensures {
+                let fact = g.eval(en, &env, &mut a, true).0;
+                g.push_fact(&mut a, fact);
+            }
+            g.vc("ensures can never be met", f.span, &a, "false".into());
         }
     }
 }

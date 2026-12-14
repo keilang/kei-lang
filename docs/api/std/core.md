@@ -67,7 +67,7 @@ A 64-bit unsigned value, kept as its bit pattern (values >= 2^63 are
 stored as negative `Int`s). The declaration only says that it is stored
 like an `Int`: the type checker treats `U64` as a base type of its own, never
 as an `Int`. Convert with `u64_from` and `u64_to_int`, compare with
-`u64_lt`/`u64_le` (or `==`), and compute with the wrapping and bit
+`<`, `<=`, `>`, `>=` and `==` (unsigned), and compute with the wrapping and bit
 operations (ADR 0030).
 
 ### `Option`

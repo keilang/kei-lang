@@ -66,6 +66,19 @@ fn surviving_mutants_point_at_weak_contracts() {
 }
 
 #[test]
+fn ensures_that_no_result_can_meet_are_flagged() {
+    // ADR 0055: proved only by never returning, which makes the code after
+    // each call vacuous
+    let (code, v) = check("never_returns.kei");
+    assert_eq!(code, 0, "warnings do not fail: {v}");
+    assert_eq!(func(&v, "wait_forever")["unsatisfiable"], true, "{v}");
+    assert_eq!(codes(&v), vec!["K0308"], "{v}");
+    // an ensures that some result meets is not flagged
+    let (_, v) = check("strong.kei");
+    assert_eq!(func(&v, "next")["unsatisfiable"], false, "{v}");
+}
+
+#[test]
 fn exact_contracts_kill_every_mutant() {
     let (code, v) = check("strong.kei");
     assert_eq!(code, 0, "{v}");

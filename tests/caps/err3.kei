@@ -1,8 +1,8 @@
-import "std/net"
+import "std/time"
 
-// A pure function has no capability to pass to the network.
+// A pure function has no capability to pass to the clock.
 fn pure_time() -> Int {
-    return net.now_ms(io)
+    return time.monotonic_millis(io)
 }
 
 fn main(io: Io) {

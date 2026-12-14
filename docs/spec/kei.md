@@ -7,7 +7,7 @@ Kei is a programming language whose compiler proves programs correct. You write 
 1. Write the signature and the contract first, then the body. Add `example`s for the concrete cases a reader should check against the requirements, and describe a state machine as a `protocol` whose invariants `kei check-protocol` checks, and its implementation as an `actor` that `implements` it.
 2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count.
 3. `kei verify PATH --strict --json`: proofs. A failed obligation (`K0301`) carries a counterexample, and `kei verify` runs it. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), or `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function). For a function with loops, the first error may carry a `suggestion`: loop invariants the prover has shown to hold, with `proves: true` and a `fix` (edits inserting the `invariant` lines) when they make the function verify. Apply the fix, or use the invariants as a start.
-4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak.
+4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak; `K0308` (an `ensures` no result can meet) means the function never returns and the code after each call to it is proved vacuously.
 5. `kei test PATH --strict`: property-based tests of the compiled program, generated from the contracts.
 6. `kei build PATH --strict`: a binary without runtime checks, refused unless every function is proved.
 7. `kei fmt PATH`: the one standard layout (CI runs `kei fmt --check .`).
@@ -214,7 +214,7 @@ fn main(io: Io) {
 | `shl(x, n)`, `shr(x, n)`, `rotl(x, n)`, `rotr(x, n)` | unsigned types only; `0 <= n < width` is an obligation |
 | `u64_from(n)`, `u64_to_int(x)` | `Int` to `U64` (`0 <= n`) and back (`x < 2^63`) |
 | `u64_of(hi, lo)`, `u64_hi(x)`, `u64_lo(x)` | build or split a `U64` from two `U32` halves |
-| `u64_lt(a, b)`, `u64_le(a, b)` | unsigned comparison (`==` and `!=` also work on `U64`) |
+| `<`, `<=`, `>`, `>=`, `==`, `!=` | compare two `U64` values as unsigned (`u64_lt` and `u64_le` are gone; `kei fix` rewrites them) |
 
 ```kei
 fn big0(x: U32) -> U32 {
@@ -649,7 +649,7 @@ A `protocol` describes a state machine: its state is the variables declared with
 
 An action's parameters are `x in lo..hi` (an `Int` range whose bounds may use the state and earlier parameters) or have a type whose values can be tried one by one: `Bool`, or an enum without fields (`K0231` otherwise). Its `requires` are its guards: the action is taken only in states where they hold. In the body, the state variables are assigned like local variables. Each invariant has a name: `invariant name: expression`. An invariant is a specification, so `forall`, `==>` and structural `==` are allowed. A protocol needs at least one action (`K0231`).
 
-The protocol becomes ordinary declarations, which `kei verify` proves like any other code: the struct `P` of the state variables, the function `P@init` that returns the initial state, a function `P@a` per action whose `inout` parameters are the state variables, and a `spec fn P@i` per invariant. An action is proved assuming its guards and every invariant, so state the sizes of arrays in an invariant (`len(clients) == 2`) and the action can index them. The exploration is bounded: when it reaches every state before the depth runs out, `kei check-protocol` says so (`complete` in `--json`); otherwise the invariants are known to hold only for traces up to that depth.
+The protocol becomes ordinary declarations, which `kei verify` proves like any other code: the struct `P` of the state variables, the function `P@init` that returns the initial state, a function `P@a` per action whose `inout` parameters are the state variables, and a `spec fn P@i` per invariant. An action is proved assuming its guards and every invariant, so state the sizes of arrays in an invariant (`len(clients) == 2`) and the action can index them. The exploration is bounded: when it reaches every state before the depth runs out, `kei check-protocol` says so (`complete` in `--json`); otherwise the invariants are known to hold only for traces up to that depth. `kei check-protocol` also tries to prove the invariants by induction: `P@init` establishes every invariant, and every action, run from a state that satisfies the invariants and its guards, keeps them. When each step is proved, the invariants hold in every reachable state whatever the depth (`assurance: proved`); otherwise the assurance is `complete` (every state was explored) or `bounded`, and the warning `K0240` names the steps that are not proved to keep the invariants. Strengthen the invariants until every step keeps them: state what every reachable state satisfies, such as how the variables relate (`examples/twophase.kei` does this). `kei cert --diff` fails when a protocol's assurance drops, and exploring or testing less than the defaults (`--depth`, `--max-states`, `--sequences`, `--steps`) is an escape that `--strict` refuses.
 
 ### Actors
 
@@ -660,7 +660,7 @@ Two checks tie the actor to its protocol:
 - `kei verify` proves each action. The action starts in a state that satisfies the actor's invariants, whose view satisfies `P`'s invariants, and in which `P`'s action may run (its ranges and guards hold). It must keep the actor's invariants and leave the view equal to what `P`'s action makes of the old view. `kei verify` also proves that the initial view is `P`'s initial state. A failure names the state variable of `P` that differs ("the view's `x` is what `P.a` makes it").
 - `kei check-protocol` (also run by `kei test` and `kei cert`) generates random sequences of actions that `P` allows, runs each one on `P` and on the actor side by side, and compares the view with `P`'s state after each action. By default it runs 10000 sequences of up to 20 actions (`--sequences N`, `--steps N`, `--seed S`). A difference, a failing action or a view that cannot be computed (an index out of range in `refines`) is `K0236`; the sequence is shrunk, and its last line shows the variables that differ. An action of the actor that never ran is `K0233`.
 
-`K0235` reports an actor that does not match its protocol: the parameter types must be the protocol's exactly (a narrower refinement type would be assumed and never checked), and an actor needs at least one action. The proof assumes `P`'s invariants, which `kei check-protocol` checks only up to its depth; the random sequences assume nothing. The actor also becomes ordinary declarations: the struct `A`, `A@init`, the `spec fn A@abs` of its view, and a function `A@a` per action whose `inout` parameters are the actor's state.
+`K0235` reports an actor that does not match its protocol: the parameter types must be the protocol's exactly (a narrower refinement type would be assumed and never checked), and an actor needs at least one action. The proof assumes `P`'s invariants, which hold in every reachable state only when `kei check-protocol` proves them by induction (otherwise only as far as it explored); the random sequences assume nothing. The actor also becomes ordinary declarations: the struct `A`, `A@init`, the `spec fn A@abs` of its view, and a function `A@a` per action whose `inout` parameters are the actor's state.
 
 The example has a protocol and an actor that implements it.
 
@@ -766,7 +766,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis` (`Clock`); `utc`, `unix_of`, `weekday`, `format`, `parse` (strict RFC 3339) |
 | `std/rand` | `bytes`, `below`, `range`, `shuffle` (`Rand`, OS cryptographic randomness) |
 | `std/os` | `read_file`, `write_file`, `read_stdin`, `print`, `eprint`, `args` (without the program name), `exit`, `list_dir`, `real_path`, `run`, `env` |
-| `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `now_ms`, `unix_time`, `workers`, `stopping` |
+| `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `workers`, `stopping` (clocks are in `std/time`) |
 | `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, `https://` with certificate verification) |
 | `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768, certificate signature checks (P-256, RSA-PSS, RSA PKCS#1 v1.5), `rsa_pss_sign`, constant-time `equal`, `random` (`Rand`) |
 | `std/tls` | TLS 1.3 only, ChaCha20-Poly1305, X25519MLKEM768 preferred with X25519 fallback; client `dial` (certificate chain verified), `dial_pinned`, server `identity`, `accept`; the protocol is a pure state machine `Session` |
@@ -788,7 +788,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei export-lean [path]` | write the obligations the solver could not decide (`K0302` over integers and booleans, such as nonlinear arithmetic) as Lean 4 theorems in `lean/` (`lean-NAME/` beside a file). Prove them in `Proofs.lean` (import `KeiObligations` only; no new syntax, metaprograms, `axiom`, attributes or `set_option`); with Lean available (`KEI_LEAN` or `lake` on the PATH), `verify`, `build` and `cert` check each theorem against the statement Kei makes now and count it as `proved(lean)`, which ranks below `proved`. A diagnostic `K0302` carries `lean` (theorem name and statement) when it can be exported |
 | `kei cert --diff OLD NEW` | `K0603` when assurance drops, a function disappears, or an escape or trusted extern appears; lists contract changes for review |
 | `kei spec-lock [path]` | freeze what the package promises in `kei.spec` (`NAME.spec` for a file): public functions (signature with parameter names, `requires`, `ensures`, and a single-`return` body), public spec fns and types, every `property` and `example`, protocols and actor views, and everything those name, transitively; while it exists, every command stops on a difference (`K0604`). `decreases`, private helpers and lemmas stay free. Only a human runs it, after reviewing the change; MCP does not offer it |
-| `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base; a changed `kei.spec` is always listed |
+| `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base; a changed `kei.spec` is always listed. A proved body under an unchanged contract counts as machine-checked only when the contract decides the result (`determined` in `kei cert`); bodies that take a capability, and helpers reached from functions whose contracts leave the result open, are listed for a reader |
 | `kei fmt [path] [--check]` | format in place (whitespace only) |
 | `kei doc [path] [--html] [--private] [-o DIR]` | API pages: each declaration as written (a function up to its body, with its contract; types, spec fns and single-`return` functions in full) and the `//` comment above it; `std` for the standard library |
 | `kei explain CODE` | explain a diagnostic code |
@@ -847,12 +847,14 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0237` | a comparison on a type parameter without the constraint it needs (`T: Ord`, `T: Eq`) |
 | `K0238` | a comparison or a type argument whose type lacks `Eq` or `Ord` |
 | `K0239` | a malformed constraint (unknown name, `Eq` declared, a part without an order, a recursive type declared `Ord`) |
+| `K0240` | protocol invariants not proved by induction: known only for the explored states (warning) |
 | `K0301` | counterexample found |
 | `K0302` | solver timeout or unknown |
 | `K0303` | solver not found or failed |
 | `K0304` | contradictory `requires` (spec check) |
 | `K0305` | trivial `ensures` (spec check, warning) |
 | `K0306` | surviving mutant (spec check, warning) |
+| `K0308` | an `ensures` no result can meet: the function never returns, so the code after a call is proved vacuously (spec check, warning) |
 | `K0307` | the Lean proofs of `kei export-lean` could not be checked, or a theorem was not accepted |
 | `K0401` | property-based test failed |
 | `K0402` | simulation failed (`kei test --simulate`): a seed whose run did not exit with status 0 |
