@@ -154,6 +154,8 @@ When `kei verify` cannot prove a function with loops, it looks for the missing l
 
 When the solver cannot decide an obligation (`K0302`) that can be written over integers and booleans, such as a nonlinear arithmetic fact, `kei export-lean` writes it out as a Lean 4 theorem. Write the proof in `Proofs.lean` under `lean/` (`lean-NAME/` for a single file), and `kei verify`, `kei build` and `kei cert` check it with Lean and count it, at the level `proved(lean)`. The check runs in an isolated directory against the statement Kei makes now, replays the declarations through the kernel, and refuses `sorry`, new axioms and new syntax ([ADR 0044](docs/adr/0044-lean-export.md), Japanese).
 
+The contract of an `extern fn` (cryptography and OS code written in C) is an assumption the verifier trusts. `kei test` and `kei cert` call every extern that changes nothing outside the process (no capability, or one that only reads randomness or the clock) with property-based tests and check that the C implementation keeps its contract. In the certificate, each entry of `trusted_externs` carries its evidence, such as `tested(1000, 42)`, or the reason it is not tested. When this was introduced, it found eight cryptographic externs whose C code required input lengths (keys, nonces and more) that their contracts did not state; the contracts now state them ([ADR 0046](docs/adr/0046-tested-externs.md), Japanese).
+
 `kei spec-lock` freezes reviewed contracts in `kei.spec`: public contracts, public spec fns and types, properties, examples, protocols, and every definition and type they use. From then on, weakening a contract or rewriting a definition stops every command (`kei check`, `kei verify`, `kei build`, ...) with `K0604`, so an agent can change only implementations and proofs. Updating the record is a human's job, and the MCP server does not offer the command; `kei review` always lists a changed `kei.spec` under "Read these" ([ADR 0042](docs/adr/0042-frozen-contracts.md), Japanese).
 
 ## Editors (LSP)
@@ -382,6 +384,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **X5** frozen contracts with `kei spec-lock` (contracts, definitions and types recorded in `kei.spec`; any difference stops every command)
 - [x] **X6** loop invariant candidates (built from templates and test-run states, checked by the prover, shown with a `fix`)
 - [x] **V6** Lean 4 export (`kei export-lean`; obligations proved in Lean count as `proved(lean)`)
+- [x] **V9** tested extern contracts (the C implementation is called by property-based tests; `trusted_externs` in the certificate records `tested(n, seed)`)
 - [x] **X7** acceptance examples with `example` (proved to follow from the contracts, telling a contradiction from an undecided case, and run by `kei test`)
 - [x] **V7** `protocol` with bounded model checking (`kei check-protocol`, shortest counterexample traces, detection of actions never taken and of guards no invariant needs)
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)

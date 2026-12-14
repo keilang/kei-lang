@@ -12,10 +12,12 @@
 extern fn sys_listen(net: Net, host: Str, port: Int, backlog: Int, reuseport: Bool) -> Int
 extern fn sys_accept(net: Net, l: Int) -> Int
 extern fn sys_recv(net: Net, h: Int, max: Int) -> Str
+    requires 1 <= max
     ensures len(result) <= max
 extern fn sys_status(net: Net) -> Int
     ensures 0 <= result && result <= 3
 extern fn sys_send(net: Net, h: Int, data: Str, from: Int) -> Int
+    requires 0 <= from && from <= len(data)
     ensures -2 <= result && result <= len(data) - from
 extern fn sys_close(net: Net, h: Int)
 extern fn sys_watch(net: Net, h: Int, readable: Bool, writable: Bool) -> Bool

@@ -270,6 +270,12 @@ fn strs(v: &Value) -> Vec<String> {
     v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
 }
 
+/// The name of a `trusted_externs` entry: `{"name", "evidence"}` since
+/// roadmap V9, a bare string in older certificates.
+pub fn extern_name(e: &Value) -> &str {
+    e.as_str().or_else(|| e["name"].as_str()).unwrap_or("")
+}
+
 /// Assurance levels from strongest to weakest. A proof in Lean (V6) ranks
 /// below the solver's: its trusted base adds Lean and Kei's translation of
 /// the obligation, so `kei cert --diff` reports proved → proved(lean) as a drop.
@@ -474,7 +480,7 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         c.and_then(|c| c[key].as_array()).map(|a| a.iter().map(f).collect()).unwrap_or_default()
     };
     let esc = |e: &Value| format!("{} {}", e["kind"].as_str().unwrap_or(""), e["name"].as_str().unwrap_or(""));
-    let ext = |e: &Value| e.as_str().unwrap_or("").to_string();
+    let ext = |e: &Value| extern_name(e).to_string();
     let oesc = list(old, "escapes", &esc);
     for e in list(Some(new), "escapes", &esc).difference(&oesc) {
         r.read.push(item("escape_added", "New escape hatch", e, "", vec![], "lowers the guarantee: check that it is needed".into()));

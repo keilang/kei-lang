@@ -223,7 +223,7 @@ fn std_os_files_args_and_exit_codes() {
     assert_eq!(o.status.code(), Some(2));
     let (code, out, _) = kei(&["cert", "examples/wc"]);
     assert_eq!(code, 0);
-    assert!(json(&out)["trusted_externs"].as_array().unwrap().iter().any(|x| x == "std/os.read_file"), "{out}");
+    assert!(json(&out)["trusted_externs"].as_array().unwrap().iter().any(|x| x["name"] == "std/os.read_file"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

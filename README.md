@@ -154,6 +154,8 @@ claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトの
 
 ソルバーが決められなかった義務（`K0302`）のうち、整数と真偽値で書けるもの（非線形の算術など）は、`kei export-lean` で Lean 4 の定理として書き出せます。`lean/`（単一ファイルでは `lean-NAME/`）の `Proofs.lean` に証明を書くと、`kei verify`・`kei build`・`kei cert` が Lean で検査して取り込み、証明書の水準は `proved(lean)` になります。検査は Kei がいま作った命題に対して隔離したディレクトリで行い、カーネルで宣言を検査し直し、`sorry` や独自の公理、構文の追加を拒否します（[ADR 0044](docs/adr/0044-lean-export.md)）。
 
+`extern fn`（C で書かれた暗号や OS の実装）の契約は、検証器が信じる前提です。`kei test` と `kei cert` は、外の世界を変えない extern（ケイパビリティを受け取らないものと、乱数や時刻を読むだけのもの）を PBT で呼び、C の実装が契約を守ることを確かめます。証明書の `trusted_externs` には、extern ごとに `tested(1000, 42)` のような証拠か、テストしない理由が載ります。導入時には、C 側では鍵などの長さを要求しているのに契約に書かれていなかった暗号 extern 8 つを見つけ、その条件を契約に加えました（[ADR 0046](docs/adr/0046-tested-externs.md)）。
+
 `kei spec-lock` は、人がレビューした契約を `kei.spec` に凍結します。対象は公開関数の契約、公開の `spec fn` と型、`property`・`example`・プロトコル、そしてそれらが使う定義と型です。凍結した後は、契約を弱めたり定義を書き換えたりすると、`kei check`・`kei verify`・`kei build` などすべてのコマンドが `K0604` で止まります。エージェントが変えられるのは実装と証明だけです。凍結を更新するのは人の役目で、このコマンドは MCP からは実行できません。`kei.spec` の変更は `kei review` が必ず「Read these」に挙げます（[ADR 0042](docs/adr/0042-frozen-contracts.md)）。
 
 ## エディタ（LSP）
@@ -384,6 +386,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **X5** 仕様の凍結 `kei spec-lock`（契約・定義・型を `kei.spec` に記録し、食い違いはすべてのコマンドでエラー）
 - [x] **X6** ループ不変条件の候補提示（ひな型とテスト実行の状態から候補を作り、検証器で確かめてから `fix` 付きで示す）
 - [x] **V6** Lean 4 エクスポート（`kei export-lean`、Lean で証明した義務を `proved(lean)` として取り込む）
+- [x] **V9** extern の契約テスト（C の実装を PBT で呼び、証明書の `trusted_externs` に `tested(n, seed)` を記録）
 - [x] **X7** 受け入れ例 `example`（契約から結果が導けることを証明し、矛盾と「契約が決めていない」を区別、`kei test` で実行）
 - [x] **V7** `protocol` と有界モデル検査（`kei check-protocol`、最短の反例列、実行されない action とどの不変条件も必要としないガードの検出）
 - [x] **V8** `actor implements`（実装がプロトコルの精緻化であることの証明と、ランダムな操作列による状態付きテスト）
