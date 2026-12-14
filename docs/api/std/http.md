@@ -20,6 +20,8 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`Body`](#body)
 - [`Status`](#status)
 - [`Response`](#response)
+- [`Serve`](#serve)
+- [`Host`](#host)
 - [`Config`](#config)
 - [`Server`](#server)
 - [`Next`](#next)
@@ -29,6 +31,7 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`Param`](#param)
 - [`Route`](#route)
 - [`Routed`](#routed)
+- [`Client`](#client)
 - [`Url`](#url)
 - [`ClientResponse`](#clientresponse)
 - [`ClientOptions`](#clientoptions)
@@ -65,7 +68,7 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`defaults`](#defaults)
 - [`with_tls`](#with_tls)
 - [`server_ok`](#server_ok)
-- [`serve`](#serve)
+- [`serve`](#serve-1)
 - [`running`](#running)
 - [`error`](#error)
 - [`worker`](#worker)
@@ -202,6 +205,24 @@ pub struct Response {
 }
 ```
 
+### `Serve`
+
+```kei
+pub capability Serve = Net + Clock + Rand
+```
+
+What serving may do (ADR 0057). `Serve` is what handling connections
+needs: sockets with deadlines and fresh secrets for HTTPS. `Host` adds
+`Proc` for starting worker processes, which only `serve` and `listen` do;
+request handlers get `Serve` and cannot run programs. Neither reads files:
+`static_file` takes `Fs` separately.
+
+### `Host`
+
+```kei
+pub capability Host = Serve + Proc
+```
+
 ### `Config`
 
 ```kei
@@ -330,6 +351,15 @@ pub enum Routed<R> {
 ```
 
 What `match_route` found for a request.
+
+### `Client`
+
+```kei
+pub capability Client = tls.Handshake + tls.TrustStore
+```
+
+What a request may do: the network with a deadline, a handshake for
+`https://`, and the system's trusted roots (a file named by the environment).
 
 ### `Url`
 
@@ -702,7 +732,7 @@ pub fn server_ok(s: Server) -> Bool {
 ### `serve`
 
 ```kei
-pub fn serve(io: Io, cfg: Config) -> Server
+pub fn serve(io: Host, cfg: Config) -> Server
     requires config_ok(cfg)
     ensures server_ok(result)
 ```
@@ -745,7 +775,7 @@ The index of this worker process, from 0.
 ### `next`
 
 ```kei
-pub fn next(io: Io, inout srv: Server) -> Next
+pub fn next(io: Serve, inout srv: Server) -> Next
 ```
 
 Waits for and processes I/O until a request is ready, then returns it.
@@ -755,7 +785,7 @@ other work, and when the server has stopped.
 ### `reply`
 
 ```kei
-pub fn reply(io: Io, inout srv: Server, ticket: Int, resp: Response)
+pub fn reply(io: Serve, inout srv: Server, ticket: Int, resp: Response)
 ```
 
 Sends the response to the request with this ticket. A ticket that is not
@@ -766,7 +796,7 @@ server is not stopping.
 ### `listen`
 
 ```kei
-pub fn listen(io: Io, cfg: Config) -> Server
+pub fn listen(io: Host, cfg: Config) -> Server
     requires config_ok(cfg)
     ensures server_ok(result)
 ```
@@ -777,7 +807,7 @@ takes its connections with `accept`.
 ### `accept`
 
 ```kei
-pub fn accept(io: Io, inout srv: Server) -> Option<Conn>
+pub fn accept(io: Serve, inout srv: Server) -> Option<Conn>
 ```
 
 Waits (about a second at most) for a connection and returns it, or None.
@@ -788,7 +818,7 @@ the server is asked to stop, it closes the listening socket and
 ### `close`
 
 ```kei
-pub fn close(io: Io, inout c: Conn)
+pub fn close(io: Net, inout c: Conn)
 ```
 
 Closes the connection; `receive` then returns None. A task that stops
@@ -798,7 +828,7 @@ stays open (and counts against `max_conns`).
 ### `receive`
 
 ```kei
-pub fn receive(io: Io, inout c: Conn) -> Option<Request>
+pub fn receive(io: Serve, inout c: Conn) -> Option<Request>
 ```
 
 Waits for the next request on the connection and returns it, or None
@@ -809,7 +839,7 @@ with `send` before asking for the next; a request left unanswered gets
 ### `send`
 
 ```kei
-pub fn send(io: Io, inout c: Conn, resp: Response)
+pub fn send(io: Serve, inout c: Conn, resp: Response)
 ```
 
 Sends the response to the request `receive` returned last, waiting until
@@ -986,7 +1016,7 @@ The Content-Type for a file name, by extension (lowercase).
 ### `serve_file`
 
 ```kei
-pub fn serve_file(io: Io, root: Str, path: SafePath) -> Response
+pub fn serve_file(io: Fs, root: Str, path: SafePath) -> Response
 ```
 
 Serves the file at `path` under the directory `root` (a path ending in
@@ -998,7 +1028,7 @@ that point outside it.
 ### `static_file`
 
 ```kei
-pub fn static_file(io: Io, prefix: Str, root: Str, req: Request) -> Response
+pub fn static_file(io: Fs, prefix: Str, root: Str, req: Request) -> Response
 ```
 
 Serves the files under the directory `root` at the URL prefix `prefix`
@@ -1030,7 +1060,7 @@ and 16 MiB of body; the system's roots for https://.
 ### `get`
 
 ```kei
-pub fn get(io: Io, url: Str) -> Result<ClientResponse, Str> {
+pub fn get(io: Client, url: Str) -> Result<ClientResponse, Str> {
     return fetch(io, "GET", url, array(0, Header { name: "x", value: "" }), "", client_defaults())
 }
 ```
@@ -1040,7 +1070,7 @@ GET with the default options.
 ### `fetch`
 
 ```kei
-pub fn fetch(io: Io, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<ClientResponse, Str>
+pub fn fetch(io: Client, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<ClientResponse, Str>
 ```
 
 Sends one request and reads the response. The method must be a token and
