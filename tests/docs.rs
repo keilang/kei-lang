@@ -69,5 +69,9 @@ fn kei_code_in_the_documentation_type_checks() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(checked >= 20, "only {checked} blocks found");
-    assert!(failures.is_empty(), "blocks that do not type-check (fence them as ```kei fragment if they are partial):\n{}", failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "blocks that do not type-check (fence them as ```kei fragment if they are partial):\n{}",
+        failures.join("\n")
+    );
 }
