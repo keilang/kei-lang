@@ -753,6 +753,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei spec-lock [path]` | freeze what the package promises in `kei.spec` (`NAME.spec` for a file): public functions (signature with parameter names, `requires`, `ensures`, and a single-`return` body), public spec fns and types, every `property` and `example`, protocols and actor views, and everything those name, transitively; while it exists, every command stops on a difference (`K0604`). `decreases`, private helpers and lemmas stay free. Only a human runs it, after reviewing the change; MCP does not offer it |
 | `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base; a changed `kei.spec` is always listed |
 | `kei fmt [path] [--check]` | format in place (whitespace only) |
+| `kei doc [path] [--html] [--private] [-o DIR]` | API pages: each declaration as written (a function up to its body, with its contract; types, spec fns and single-`return` functions in full) and the `//` comment above it; `std` for the standard library |
 | `kei explain CODE` | explain a diagnostic code |
 | `kei spec [--skill]` | this document and the proof patterns; `--skill` prints an agent skill file |
 | `kei mcp` | MCP server for agents (`kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain`, all strict) |

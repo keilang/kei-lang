@@ -26,6 +26,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("mono/defun.kei", include_str!("../compiler/mono/defun.kei")),
     ("check/check.kei", include_str!("../compiler/check/check.kei")),
     ("fmt/fmt.kei", include_str!("../compiler/fmt/fmt.kei")),
+    ("doc/doc.kei", include_str!("../compiler/doc/doc.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 

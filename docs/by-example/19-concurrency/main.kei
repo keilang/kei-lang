@@ -1,0 +1,44 @@
+// Kei by Example: Structured concurrency
+//
+// Inside `scope s { ... }`, `s.spawn(f, args...)` runs `f` as a task and
+// `t.await` gives its result; every task has finished when the block ends.
+// Tasks take no capabilities and share nothing (their arguments are moved
+// or copied), so the result is the same as running them one after another,
+// and the prover treats a spawn as an ordinary call.
+
+fn sum(xs: [Int], lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(xs) && len(xs) <= 1000000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+    ensures 0 <= result && result <= (hi - lo) * 1000
+{
+    var t = 0
+    var i = lo
+    while i < hi
+        invariant lo <= i && i <= hi && 0 <= t && t <= (i - lo) * 1000
+        decreases hi - i
+    {
+        t = t + xs[i]
+        i = i + 1
+    }
+    return t
+}
+
+// The sum of xs, the two halves in parallel.
+fn total(xs: [Int]) -> Int
+    requires len(xs) <= 1000000
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+{
+    let mid = len(xs) / 2
+    scope s {
+        let a = s.spawn(sum, xs, 0, mid)
+        let b = sum(xs, mid, len(xs))
+        return a.await + b
+    }
+}
+
+fn main(io: Io) {
+    println(io, total([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]))
+}
+
+// Output:
+// 55
