@@ -1,0 +1,76 @@
+// Roadmap C4: a race that `kei test --simulate` finds. An account task owns
+// a balance of 100; two clients each want to withdraw 70. A client reads the
+// balance, and if it is enough, writes back the balance minus 70: between
+// the read and the write the other client can read the same balance, and
+// both withdraw (140 out of an account of 100). Most interleavings are
+// fine; the simulator tries one per seed until it meets a bad one.
+//
+// tests/sim/atomic is the same program with the check and the update done
+// by the account task in one step, so it never overdraws.
+import "std/os"
+import "std/strconv"
+
+enum Op {
+    Read(Int),
+    Write(Int, Int),
+}
+
+// Serves reads and writes until both clients are done; the final balance.
+fn account(ops: Recv<Op>, to0: Send<Int>, to1: Send<Int>) -> Int {
+    var balance = 100
+    var go = true
+    while go
+        decreases *
+    {
+        match ops.recv() {
+            Some(op) => {
+                match op {
+                    Read(who) => {
+                        if who == 0 {
+                            let sent = to0.send(balance)
+                        } else {
+                            let sent = to1.send(balance)
+                        }
+                    }
+                    Write(who, b) => { balance = b }
+                }
+            }
+            None => { go = false }
+        }
+    }
+    return balance
+}
+
+// Withdraws 70 if the balance allows it: what it took out.
+fn client(who: Int, ops: Send<Op>, reply: Recv<Int>) -> Int {
+    let asked = ops.send(Read(who))
+    match reply.recv() {
+        Some(b) => {
+            if b >= 70 {
+                let wrote = ops.send(Write(who, b - 70))
+                return 70
+            }
+            return 0
+        }
+        None => { return 0 }
+    }
+}
+
+fn main(io: Io) {
+    var out = 0
+    scope s {
+        let ops: Chan<Op> = s.channel(4)
+        let r0: Chan<Int> = s.channel(1)
+        let r1: Chan<Int> = s.channel(1)
+        let acct = s.spawn(account, ops, r0, r1)
+        let c0 = s.spawn(client, 0, ops, r0)
+        let c1 = s.spawn(client, 1, ops, r1)
+        out = c0.await + c1.await
+        let left = acct.await
+    }
+    if out > 100 {
+        os.eprint(io, "overdrawn: withdrew " + strconv.format_int(out) + " from an account of 100\n")
+        os.exit(io, 1)
+    }
+    os.print(io, "withdrew " + strconv.format_int(out) + "\n")
+}

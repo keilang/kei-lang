@@ -1,0 +1,49 @@
+// Roadmap C4: the virtual clock of `kei test --simulate`. Time stands still
+// while a task can run and jumps to the next deadline when none can, so
+// hours of sleeping take no real time and every duration is exact.
+import "std/os"
+import "std/strconv"
+import "std/time"
+
+fn sleeper(clk: Clock, ms: Int, out: Send<Int>)
+    requires 0 <= ms && ms <= 86400000
+{
+    time.sleep_millis(clk, ms)
+    let sent = out.send(ms)
+}
+
+fn main(io: Io) {
+    let start = time.monotonic_millis(io)
+    let wall = time.unix_millis(io)
+    var order = ""
+    scope s {
+        let woke: Chan<Int> = s.channel(4)
+        s.spawn(sleeper, io, 3600000, woke)
+        s.spawn(sleeper, io, 1000, woke)
+        s.spawn(sleeper, io, 60000, woke)
+        var n = 0
+        while n < 3
+            decreases 3 - n
+        {
+            match woke.recv() {
+                Some(ms) => { order = order + " " + strconv.format_int(ms) }
+                None => {}
+            }
+            n = n + 1
+        }
+        // nothing arrives for two hours: the time limit ends the wait
+        let late: Chan<Int> = s.channel(1)
+        s.spawn(sleeper, io, 7200000, late)
+        select {
+            let v = late.recv() => { order = order + " late" }
+            after_millis(io, 500) => { order = order + " timeout@" + strconv.format_int(time.monotonic_millis(io) - start) }
+        }
+    }
+    let took = time.monotonic_millis(io) - start
+    os.print(io, "woke:" + order + "\n")
+    os.print(io, "took " + strconv.format_int(took) + " ms\n")
+    os.print(io, "wall advanced " + strconv.format_int(time.unix_millis(io) - wall) + " ms\n")
+    if order != " 1000 60000 3600000 timeout@3600500" || took != 10800000 {
+        os.exit(io, 1)
+    }
+}

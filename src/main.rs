@@ -59,6 +59,10 @@ build and check:
                                               ensures that ask nothing, body mutations that still verify
   kei test   [path] [--json] [-n N] [--seed S]
                                               property-based tests generated from contracts
+  kei test   [path] --simulate [-n N] [--seed S] [--json]
+                                              run main N times (default 1000) on a deterministic
+                                              scheduler: seeded task order, virtual clock, in-memory
+                                              network; a failing seed replays the same interleaving
   kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N] [--seed S] [--json]
                                               explore the states of each `protocol` (default 10
                                               actions deep): invariants, actions never taken, and
@@ -150,6 +154,8 @@ struct Opts {
     /// `--sequences N --steps N`: stateful testing of actors (roadmap V8)
     sequences: u64,
     steps: u64,
+    /// `kei test --simulate`: run main under the deterministic scheduler (roadmap C4)
+    simulate: bool,
 }
 
 impl Opts {
@@ -189,6 +195,7 @@ impl Default for Opts {
             max_states: protocols::DEFAULT_MAX_STATES,
             sequences: protocols::DEFAULT_SEQUENCES,
             steps: protocols::DEFAULT_STEPS,
+            simulate: false,
             strict: std::env::var("KEI_STRICT").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
         }
     }
@@ -395,6 +402,7 @@ fn main() {
             "--strict" => o.strict = true,
             "--spec-check" => o.spec_check = true,
             "--no-replay" => o.no_replay = true,
+            "--simulate" => o.simulate = true,
             "--no-suggest" => o.no_suggest = true,
             "--save-regressions" => o.save_regressions = true,
             "--dry-run" => o.dry_run = true,
@@ -473,6 +481,7 @@ fn main() {
     let code = match cmd {
         "check" => cmd_check(&path, &o),
         "verify" => cmd_verify(&path, &o),
+        "test" if o.simulate => cmd_simulate(&path, &o),
         "test" => cmd_test(&path, &o),
         "build" => cmd_build(&path, &o, false),
         "run" => cmd_build(&path, &o, true),
@@ -1724,6 +1733,235 @@ fn run_harness(
         }
     }
     Ok(res)
+}
+
+/// One run of a simulation: the seed, how it ended, and what it printed.
+struct SimRun {
+    seed: u64,
+    status: Option<i32>,
+    signal: Option<i32>,
+    timed_out: bool,
+    stdout: String,
+    stderr: String,
+    steps: u64,
+    time_ms: i64,
+    schedule: String,
+}
+
+impl SimRun {
+    fn ok(&self) -> bool {
+        self.status == Some(0) && !self.timed_out
+    }
+    fn reason(&self) -> String {
+        if self.timed_out {
+            return format!("the run did not end within {SIM_WALL_SECS} s of real time");
+        }
+        match (self.status, self.signal) {
+            (Some(101), _) => "a runtime check failed".into(),
+            (Some(105), _) => "every task waits for another (deadlock)".into(),
+            (Some(106), _) => "the program did not finish (livelock, or a loop that never ends)".into(),
+            (Some(c), _) => format!("the program exited with status {c}"),
+            (None, Some(s)) => format!("the program was killed by signal {s}"),
+            _ => "the program did not run".into(),
+        }
+    }
+    fn json(&self) -> serde_json::Value {
+        json!({
+            "seed": self.seed, "ok": self.ok(), "status": self.status, "signal": self.signal,
+            "steps": self.steps, "time_ms": self.time_ms, "schedule": self.schedule,
+            "stdout": self.stdout, "stderr": self.stderr,
+        })
+    }
+}
+
+/// Wall-clock limit for one simulated run (its virtual time is not limited).
+const SIM_WALL_SECS: u64 = 60;
+
+fn sim_run(bin: &Path, seed: u64) -> SimRun {
+    let mut r = SimRun {
+        seed,
+        status: None,
+        signal: None,
+        timed_out: false,
+        stdout: String::new(),
+        stderr: String::new(),
+        steps: 0,
+        time_ms: 0,
+        schedule: String::new(),
+    };
+    let child = Command::new(bin)
+        .env("KEI_SIM_SEED", seed.to_string())
+        .env("KEI_SIM_REPORT", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else { return r };
+    // read both pipes while the program runs, so that a full pipe cannot stall it
+    let mut out = child.stdout.take().unwrap();
+    let mut err = child.stderr.take().unwrap();
+    let to = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut out, &mut b);
+        b
+    });
+    let te = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut err, &mut b);
+        b
+    });
+    let start = std::time::Instant::now();
+    let st = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if start.elapsed().as_secs() >= SIM_WALL_SECS => {
+                let _ = child.kill();
+                r.timed_out = true;
+                break child.wait().ok();
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(2)),
+            Err(_) => break None,
+        }
+    };
+    if let Some(st) = st {
+        r.status = st.code();
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            r.signal = st.signal();
+        }
+    }
+    r.stdout = String::from_utf8_lossy(&to.join().unwrap_or_default()).into_owned();
+    let stderr = String::from_utf8_lossy(&te.join().unwrap_or_default()).into_owned();
+    // the runtime's last line names the interleaving (after a newline of
+    // its own); what comes before it is the program's
+    match stderr.rfind("\nkei-sim: seed=") {
+        Some(at) => {
+            for kv in stderr[at + 1..].split_whitespace() {
+                match kv.split_once('=') {
+                    Some(("steps", v)) => r.steps = v.parse().unwrap_or(0),
+                    Some(("time_ms", v)) => r.time_ms = v.parse().unwrap_or(0),
+                    Some(("schedule", v)) => r.schedule = v.to_string(),
+                    _ => {}
+                }
+            }
+            r.stderr = stderr[..at].trim_end_matches('\n').to_string();
+        }
+        None => r.stderr = stderr.trim_end_matches('\n').to_string(),
+    }
+    r
+}
+
+/// `kei test --simulate`: builds the package's main for the deterministic
+/// scheduler (roadmap C4) and runs it once per seed, from --seed on, -n
+/// times. A run fails when it does not exit with status 0; the smallest
+/// failing seed is reported, with the command that replays it.
+fn cmd_simulate(path: &str, o: &Opts) -> i32 {
+    let mut c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    if c.prog.find_fn("main").is_none() {
+        let mut d = [Diag::error("K0211", Default::default(), "no `main` function in the main package")
+            .with_hint("`kei test --simulate` runs the package's `main` under the deterministic scheduler")];
+        emit(&mut d, &c.files, o.json, json!({}));
+        return 1;
+    }
+    c.prog = codegen::erase_ghosts(&c.prog);
+    names::rename_program(&mut c.prog, &mut |_, s| names::c_ident_in_place(s));
+    // runtime checks stay on: a simulation is a test
+    let mut cg = codegen::Cg::new(&c.prog, codegen::Mode::Checked);
+    cg.set_prune_dead(true);
+    cg.set_simulate(true);
+    cg.program();
+    cg.c_main();
+    let csrc = cg.finish();
+    let stem = format!("{}-sim", output_name(path));
+    let c_path = write_temp_c(&csrc, &stem);
+    let bin = work_dir().join(&stem);
+    if let Err(e) = compile_c(&c_path, &bin, None, None, "-O2") {
+        let mut d = [Diag::error("K0501", Default::default(), format!("C compiler failed:\n{e}"))];
+        emit(&mut d, &c.files, o.json, json!({}));
+        return 1;
+    }
+    let runs = o.n.max(1);
+    let first = o.seed;
+    // seeds run in parallel; the report names the smallest failing seed, so
+    // it does not depend on how many run at once
+    let next = std::sync::atomic::AtomicU64::new(0);
+    let fail_at = std::sync::atomic::AtomicU64::new(u64::MAX);
+    let results: std::sync::Mutex<Vec<SimRun>> = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(runs as usize);
+    std::thread::scope(|sc| {
+        for _ in 0..workers {
+            sc.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if k >= runs || k > fail_at.load(std::sync::atomic::Ordering::SeqCst) {
+                    break;
+                }
+                let mut r = sim_run(&bin, first.wrapping_add(k));
+                if !r.ok() {
+                    fail_at.fetch_min(k, std::sync::atomic::Ordering::SeqCst);
+                } else if runs > 1 {
+                    // only a failure's output (or a single run's) is shown
+                    r.stdout.clear();
+                    r.stderr.clear();
+                }
+                results.lock().unwrap().push(r);
+            });
+        }
+    });
+    let _ = std::fs::remove_file(&bin);
+    let mut results = results.into_inner().unwrap();
+    results.sort_by_key(|r| r.seed.wrapping_sub(first));
+    let failed = results.iter().find(|r| !r.ok());
+    let done = match failed {
+        Some(f) => f.seed.wrapping_sub(first) + 1,
+        None => runs,
+    };
+    let max_steps = results.iter().map(|r| r.steps).max().unwrap_or(0);
+    let max_time = results.iter().map(|r| r.time_ms).max().unwrap_or(0);
+    if o.json {
+        let mut out = json!({
+            "path": path, "simulate": true, "seed": first, "runs": done, "ok": failed.is_none(),
+            "max_steps": max_steps, "max_time_ms": max_time,
+        });
+        if let Some(f) = failed {
+            out["failure"] = f.json();
+        } else if runs == 1 {
+            out["run"] = results[0].json();
+        }
+        println!("{}", serde_json::to_string_pretty(&out).unwrap());
+    } else if let Some(f) = failed {
+        if !f.stdout.is_empty() && runs == 1 {
+            print!("{}", f.stdout);
+        }
+        let mut msg = format!(
+            "{path}: error[K0402]: simulation failed with seed {} (run {} of {runs}): {}",
+            f.seed,
+            f.seed.wrapping_sub(first) + 1,
+            f.reason()
+        );
+        for l in f.stderr.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev() {
+            msg.push_str("\n    ");
+            msg.push_str(l);
+        }
+        msg.push_str(&format!("\n  reproduce: kei test {path} --simulate --seed {} -n 1", f.seed));
+        eprintln!("{msg}");
+    } else {
+        if runs == 1 {
+            print!("{}", results[0].stdout);
+        }
+        eprintln!(
+            "  pass    simulation of `main` ({runs} seed{} from {first}; at most {max_steps} scheduling steps and {max_time} ms of virtual time)",
+            if runs == 1 { "" } else { "s" }
+        );
+    }
+    if failed.is_some() {
+        1
+    } else {
+        0
+    }
 }
 
 fn cmd_test(path: &str, o: &Opts) -> i32 {
