@@ -124,8 +124,12 @@ pub fn keifront() -> Result<PathBuf, String> {
         return Ok(bin);
     }
     // Build in a private directory and rename into place, so concurrent
-    // first runs never see a half-written executable.
-    let tmp = crate::modsys::kei_home().join("front").join(format!("tmp-{key}-{}", std::process::id()));
+    // first runs never see a half-written executable. The directory is
+    // private to this call, not just this process: threads (the unit tests)
+    // may build at the same time.
+    static BUILDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = crate::modsys::kei_home().join("front").join(format!("tmp-{key}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let src = tmp.join("compiler");
     for (p, s) in SOURCES {

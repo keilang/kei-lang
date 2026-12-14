@@ -893,8 +893,16 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
     }
 }
 
+/// Scratch directory for generated C and harness binaries, private to this
+/// thread: the unit tests run in parallel inside one process, and two
+/// programs with the same stem would overwrite each other's files.
 pub(crate) fn work_dir() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("kei-{}", std::process::id()));
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    thread_local!(static SLOT: usize = NEXT.fetch_add(1, Ordering::Relaxed));
+    let slot = SLOT.with(|s| *s);
+    let name = if slot == 0 { format!("kei-{}", std::process::id()) } else { format!("kei-{}-{slot}", std::process::id()) };
+    let d = std::env::temp_dir().join(name);
     std::fs::create_dir_all(&d).ok();
     d
 }
