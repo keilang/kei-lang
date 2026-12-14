@@ -1,8 +1,8 @@
 // Kei by Example: Enums and match
 //
 // An enum is a choice between variants, each with its own fields. `match`
-// must handle every variant (or end with `_`), so adding a variant shows
-// every place that must change. `e is V` tests the variant without taking
+// must handle every variant (or end with `_`), so adding a variant points
+// to every place that must change. `e is V` tests the variant without taking
 // the value apart.
 
 // A length from 0 to 1000 (refinement types are example 10).

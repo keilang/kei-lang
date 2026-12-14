@@ -1,7 +1,7 @@
 // Kei by Example: Loops
 //
 // `while` is the only loop. Each loop says why it stops (`decreases`: a
-// number that stays non-negative and shrinks every time round) and what
+// number that stays non-negative and shrinks on every iteration) and what
 // stays true while it runs (`invariant`). After the loop the prover knows
 // only the invariants and that the condition is false, so the invariant
 // carries everything the rest of the function needs.

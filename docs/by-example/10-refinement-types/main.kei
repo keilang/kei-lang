@@ -3,7 +3,7 @@
 // `type T = B where P` is the base type `B` restricted to the values that
 // satisfy `P` (`self` is the value). Every place that stores a value into
 // a `T` is a proof obligation, so a `Port` is always in range and code that
-// receives one does not check again.
+// receives one need not check it again.
 
 type Port = Int where 1 <= self && self <= 65535
 type Percent = Int where 0 <= self && self <= 100
@@ -15,7 +15,7 @@ fn http_alt(base: Port) -> Port
     return base + 80
 }
 
-// What share of total is part, in whole percent.
+// part as a whole-number percentage of total.
 fn share(part: Int, total: Int) -> Percent
     requires 0 <= part && part <= total && 0 < total && total <= 1000000000
 {

@@ -2,7 +2,7 @@
 //
 // `std/strmap` maps `Str` keys to values (`std/intmap` does the same for
 // `Int` keys). Every operation requires and keeps the map's invariant
-// `ok(m)`, so a loop that changes a map states it as a loop invariant.
+// `ok(m)`, so a loop that changes a map must state it as a loop invariant.
 // `get` returns an `Option`: a missing key is a value, not a crash.
 
 import "std/strings"

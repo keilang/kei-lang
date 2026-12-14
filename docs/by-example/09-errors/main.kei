@@ -2,7 +2,7 @@
 //
 // Kei has no null and no exceptions. A value that may be missing is an
 // `Option<T>` (`Some(x)` or `None`); an operation that may fail returns a
-// `Result<T, E>` (`Ok(x)` or `Err(e)`). Both come with the language. `e?`
+// `Result<T, E>` (`Ok(x)` or `Err(e)`). Both are built in. `e?`
 // takes the value out of `Ok`/`Some`, or returns the `Err`/`None` from the
 // current function at once.
 
