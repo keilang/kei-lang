@@ -1,27 +1,26 @@
-// Task: the n-th Fibonacci number (fib 0 = 0, fib 1 = 1) for
-// 0 <= n <= 90, computed with a loop.
+// Task: the n-th Fibonacci number modulo 1000000007 (fib 0 = 0,
+// fib 1 = 1), computed with a loop in O(n) steps.
 
-spec fn fib(n: Int) -> Int
+spec fn fib_mod(n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { if n == 1 { 1 } else { fib(n - 1) + fib(n - 2) } }
+    return if n <= 0 { 0 } else { if n == 1 { 1 } else { (fib_mod(n - 1) + fib_mod(n - 2)) % 1000000007 } }
 }
 
 pub fn fibonacci(n: Int) -> Int
-    requires 0 <= n && n <= 90
-    ensures result == fib(n)
+    requires 0 <= n
+    ensures result == fib_mod(n)
 {
     var a = 0
     var b = 1
     var i = 0
     while i < n
         invariant 0 <= i && i <= n
-        invariant a == fib(i) && b == fib(i + 1)
-        invariant 0 <= a && a <= b
-        invariant b <= 4660046610375530309
+        invariant a == fib_mod(i) && b == fib_mod(i + 1)
+        invariant 0 <= a && a < 1000000007 && 0 <= b && b < 1000000007
         decreases n - i
     {
-        let c = a + b
+        let c = (a + b) % 1000000007
         a = b
         b = c
         i = i + 1

@@ -1,0 +1,20 @@
+// Task: encrypt a message with a one-time pad: xor every byte with the
+// key byte at the same position.
+
+pub fn xor_pad(msg: [Byte], key: [Byte]) -> [Byte]
+    requires len(key) == len(msg)
+    ensures len(result) == len(msg)
+    ensures forall i in 0..len(msg): result[i] == bit_xor(msg[i], key[i])
+{
+    var out: [Byte] = []
+    var i = 0
+    while i < len(msg)
+        invariant 0 <= i && i <= len(msg) && len(out) == i
+        invariant forall k in 0..i: out[k] == bit_xor(msg[k], key[k])
+        decreases len(msg) - i
+    {
+        out = push(out, bit_xor(msg[i], key[i]))
+        i = i + 1
+    }
+    return out
+}

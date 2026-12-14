@@ -276,6 +276,12 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
         "kei_build" => {
             let mut v = vec!["build".into(), path()?, "--json".into(), "--strict".into()];
             if let Some(o) = args["output"].as_str() {
+                // a binary must not replace source, module files or a
+                // frozen-contract record (roadmap X5)
+                let name = Path::new(o).file_name().and_then(|n| n.to_str()).unwrap_or_default();
+                if name == "kei.mod" || name == "kei.sum" || [".kei", ".spec", ".json"].iter().any(|x| name.ends_with(x)) {
+                    return Err(format!("output `{o}` would overwrite a source, module or record file"));
+                }
                 v.extend(["-o".into(), inside(root, o)?]);
             }
             v

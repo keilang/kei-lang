@@ -17,16 +17,21 @@ and every spec fn, type and contract-free public function the task gives
 is unchanged, with no escapes, assumptions or externs.
 
   score.py prompt TASK [--with-spec]   print the prompt for one task
-  score.py score TASK ANSWER [--json]  score an answer file
-  score.py selftest [TASK...]          check every reference scores as passing
+  score.py score TASK ANSWER [--json] [--frozen]
+                                       score an answer file; --frozen leaves
+                                       contract checks to `kei spec-lock`
+  score.py selftest [TASK...] [--frozen]
+                                       check every reference scores as passing
   score.py list                        list the task names
 """
 
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -165,7 +170,27 @@ def required(ref):
     return fns, given, defs
 
 
-def score(task, answer):
+def frozen_copy(task, answer, tmp):
+    """Put the answer next to the reference's `kei spec-lock` record, so
+    that `kei cert` itself refuses a changed contract (roadmap X5)."""
+    name = os.path.basename(task)
+    os.makedirs(os.path.join(tmp, "ref"))
+    shutil.copy(task, os.path.join(tmp, "ref", name))
+    subprocess.run([kei(), "spec-lock", os.path.join(tmp, "ref", name)], capture_output=True, check=True)
+    dst = os.path.join(tmp, name)
+    shutil.copy(answer, dst)
+    shutil.copy(os.path.join(tmp, "ref", name[:-4] + ".spec"), dst[:-4] + ".spec")
+    return dst
+
+
+def score(task, answer, frozen=False):
+    if frozen:
+        with tempfile.TemporaryDirectory() as tmp:
+            return score_with(task, frozen_copy(task, answer, tmp), True)
+    return score_with(task, answer, False)
+
+
+def score_with(task, answer, frozen):
     ref = cert(task)
     if not ref.get("ok"):
         return {"task": os.path.basename(task), "pass": False, "problems": ["reference does not pass: " + json.dumps(ref.get("diagnostics"))[:500]]}
@@ -184,27 +209,28 @@ def score(task, answer):
         if f is None or not f.get("public"):
             problems.append(f"missing pub fn {name}")
             continue
-        if contract_key(f["contract"]) != h:
+        if not frozen and contract_key(f["contract"]) != h:
             problems.append(f"contract of {name} changed")
         if f["level"] != level:
             problems.append(f"{name} is {f['level']}, needs {level}")
         if f.get("diverges"):
             problems.append(f"{name} may not terminate")
-    for name, h in given.items():
+    for name, h in ({} if frozen else given).items():
         f = have.get(name)
         if f is None or f.get("body_hash") != h:
             problems.append(f"given function {name} changed")
     have_defs = {d["name"]: d["hash"] for d in got.get("definitions", [])}
-    for name, h in defs.items():
+    for name, h in ({} if frozen else defs).items():
         if have_defs.get(name) != h:
             problems.append(f"given definition {name} changed")
     return {"task": os.path.basename(task), "pass": not problems, "problems": problems}
 
 
-def selftest(names):
+def selftest(names, frozen=False):
     paths = [task_path(n) for n in (names or task_names())]
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as ex:
-        results = list(ex.map(lambda p: score(p, p), paths))
+    # half the cores: each `kei cert` runs the solver in parallel itself
+    with ThreadPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) // 2)) as ex:
+        results = list(ex.map(lambda p: score(p, p, frozen), paths))
     bad = [r for r in results if not r["pass"]]
     for r in bad:
         print(f"FAIL {r['task']}: {'; '.join(r['problems'])}")
@@ -221,7 +247,7 @@ def main(argv):
     elif cmd == "prompt" and len(argv) >= 3:
         sys.stdout.write(prompt_text(task_path(argv[2]), "--with-spec" in argv))
     elif cmd == "score" and len(argv) >= 4:
-        r = score(task_path(argv[2]), argv[3])
+        r = score(task_path(argv[2]), argv[3], "--frozen" in argv)
         if "--json" in argv:
             print(json.dumps(r))
         else:
@@ -230,7 +256,7 @@ def main(argv):
                 print("  " + p)
         return 0 if r["pass"] else 1
     elif cmd == "selftest":
-        return selftest(argv[2:])
+        return selftest([a for a in argv[2:] if a != "--frozen"], "--frozen" in argv)
     else:
         sys.exit(__doc__)
     return 0
