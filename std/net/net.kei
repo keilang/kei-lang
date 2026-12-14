@@ -32,6 +32,9 @@ extern fn sys_stopping(proc: Proc) -> Bool
 extern fn sys_connect(net: Net, host: Str, port: Int, timeout_ms: Int) -> Int
 extern fn sys_poll_one(net: Net, h: Int, writable: Bool, timeout_ms: Int) -> Int
     ensures -1 <= result && result <= 1
+extern fn sys_conns(net: Net) -> Int
+extern fn sys_recv_wait(net: Net, h: Int, max: Int, timeout_ms: Int) -> Str
+    ensures len(result) <= max
 extern fn sys_workers(proc: Proc, n: Int) -> Int
     ensures 0 <= result && (n <= 1 ==> result == 0) && (n > 1 ==> result < n)
 
@@ -106,6 +109,29 @@ pub fn recv(net: Net, c: Conn, max: Int) -> Recv
     return RecvFailed
 }
 
+// Waits at most `timeout_ms` milliseconds for bytes to arrive, then reads
+// up to `max` of them (at most 64 KiB at a time): Pending if nothing came in
+// time. For a task that owns the connection (roadmap C3): the task sleeps in
+// the read itself, with no separate wait for readiness. A connection read
+// this way must not also be watched by `wait`.
+pub fn recv_wait(net: Net, c: Conn, max: Int, timeout_ms: Int) -> Recv
+    requires 1 <= max && 1 <= timeout_ms && timeout_ms <= 86400000
+    ensures match result { Data(s) => 1 <= len(s) && len(s) <= max, _ => true }
+{
+    let s = sys_recv_wait(net, c.h, max, timeout_ms)
+    if len(s) > 0 {
+        return Data(s)
+    }
+    let st = sys_status(net)
+    if st == 1 {
+        return Pending
+    }
+    if st == 2 {
+        return Closed
+    }
+    return RecvFailed
+}
+
 // Writes as much of data[from..] as the socket accepts without blocking.
 // Returns the number of bytes written (0 if none fit now), or -1 if the
 // connection failed.
@@ -160,6 +186,29 @@ pub fn ready(net: Net, c: Conn, writable: Bool, timeout_ms: Int) -> Int
     ensures -1 <= result && result <= 1
 {
     return sys_poll_one(net, c.h, writable, timeout_ms)
+}
+
+// Waits until a connection is waiting on l, at most `timeout_ms`
+// milliseconds: 1 when one is, 0 on timeout, -1 on error. With `accept`,
+// this is how a task serves connections without the poller (roadmap C3).
+pub fn accept_ready(net: Net, l: Listener, timeout_ms: Int) -> Int
+    requires 0 <= timeout_ms
+    ensures -1 <= result && result <= 1
+{
+    return sys_poll_one(net, l.h, false, timeout_ms)
+}
+
+// The connections this process accepted and has not closed yet (dialed
+// ones are not counted). A server that starts a task per connection
+// compares it with its limit before accepting another.
+pub fn accepted_conns(net: Net) -> Int
+    ensures 0 <= result
+{
+    let n = sys_conns(net)
+    if n < 0 {
+        return 0
+    }
+    return n
 }
 
 // ---- the poller

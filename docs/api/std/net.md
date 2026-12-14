@@ -21,12 +21,15 @@ base listed by `kei cert`. Windows is not supported yet: every call fails.
 - [`listen`](#listen)
 - [`accept`](#accept-1)
 - [`recv`](#recv-1)
+- [`recv_wait`](#recv_wait)
 - [`send`](#send)
 - [`close`](#close)
 - [`close_listener`](#close_listener)
 - [`peer`](#peer)
 - [`dial`](#dial)
 - [`ready`](#ready)
+- [`accept_ready`](#accept_ready)
+- [`accepted_conns`](#accepted_conns)
 - [`watch`](#watch)
 - [`watch_listener`](#watch_listener)
 - [`unwatch_listener`](#unwatch_listener)
@@ -125,6 +128,20 @@ pub fn recv(net: Net, c: Conn, max: Int) -> Recv
 Reads what has arrived, up to `max` bytes (at most 64 KiB at a time),
 without blocking.
 
+### `recv_wait`
+
+```kei
+pub fn recv_wait(net: Net, c: Conn, max: Int, timeout_ms: Int) -> Recv
+    requires 1 <= max && 1 <= timeout_ms && timeout_ms <= 86400000
+    ensures match result { Data(s) => 1 <= len(s) && len(s) <= max, _ => true }
+```
+
+Waits at most `timeout_ms` milliseconds for bytes to arrive, then reads
+up to `max` of them (at most 64 KiB at a time): Pending if nothing came in
+time. For a task that owns the connection (roadmap C3): the task sleeps in
+the read itself, with no separate wait for readiness. A connection read
+this way must not also be watched by `wait`.
+
 ### `send`
 
 ```kei
@@ -188,6 +205,32 @@ pub fn ready(net: Net, c: Conn, writable: Bool, timeout_ms: Int) -> Int
 Waits until c can be read (or written, with `writable`), at most
 `timeout_ms` milliseconds, without using the poller of `wait`: 1 when
 ready, 0 on timeout, -1 on error. For clients; a server should use `wait`.
+
+### `accept_ready`
+
+```kei
+pub fn accept_ready(net: Net, l: Listener, timeout_ms: Int) -> Int
+    requires 0 <= timeout_ms
+    ensures -1 <= result && result <= 1
+{
+    return sys_poll_one(net, l.h, false, timeout_ms)
+}
+```
+
+Waits until a connection is waiting on l, at most `timeout_ms`
+milliseconds: 1 when one is, 0 on timeout, -1 on error. With `accept`,
+this is how a task serves connections without the poller (roadmap C3).
+
+### `accepted_conns`
+
+```kei
+pub fn accepted_conns(net: Net) -> Int
+    ensures 0 <= result
+```
+
+The connections this process accepted and has not closed yet (dialed
+ones are not counted). A server that starts a task per connection
+compares it with its limit before accepting another.
 
 ### `watch`
 

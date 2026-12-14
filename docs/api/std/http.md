@@ -23,6 +23,7 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`Config`](#config)
 - [`Server`](#server)
 - [`Next`](#next)
+- [`Conn`](#conn)
 - [`SafePath`](#safepath)
 - [`PathError`](#patherror)
 - [`Param`](#param)
@@ -68,6 +69,11 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`worker`](#worker)
 - [`next`](#next-1)
 - [`reply`](#reply)
+- [`listen`](#listen)
+- [`accept`](#accept)
+- [`close`](#close)
+- [`receive`](#receive)
+- [`send`](#send)
 - [`bad_segment_at`](#bad_segment_at)
 - [`is_path_poison`](#is_path_poison)
 - [`path_byte_ok`](#path_byte_ok)
@@ -246,6 +252,20 @@ pub enum Next {
     Idle,
 }
 ```
+
+### `Conn`
+
+```kei
+pub struct Conn {
+    s: Slot,
+    cfg: Config,
+    // the Date header and the second it was made for
+    date_t: Int,
+    date: Str,
+}
+```
+
+A connection served by its own task.
 
 ### `SafePath`
 
@@ -707,6 +727,60 @@ Sends the response to the request with this ticket. A ticket that is not
 waiting for a response (already answered, or its connection closed) is
 ignored. The connection is kept alive if the client allows it and the
 server is not stopping.
+
+### `listen`
+
+```kei
+pub fn listen(io: Io, cfg: Config) -> Server
+    requires config_ok(cfg)
+    ensures server_ok(result)
+```
+
+Listens and starts the worker processes, like `serve`, for a server that
+takes its connections with `accept`.
+
+### `accept`
+
+```kei
+pub fn accept(io: Io, inout srv: Server) -> Option<Conn>
+```
+
+Waits (about a second at most) for a connection and returns it, or None.
+At the connection limit it waits for connections to close instead. Once
+the server is asked to stop, it closes the listening socket and
+`running` becomes false.
+
+### `close`
+
+```kei
+pub fn close(io: Io, inout c: Conn)
+```
+
+Closes the connection; `receive` then returns None. A task that stops
+serving before `receive` returned None must call this, or the connection
+stays open (and counts against `max_conns`).
+
+### `receive`
+
+```kei
+pub fn receive(io: Io, inout c: Conn) -> Option<Request>
+```
+
+Waits for the next request on the connection and returns it, or None
+once the connection is finished (it is then closed). Answer each request
+with `send` before asking for the next; a request left unanswered gets
+500 and the connection is closed.
+
+### `send`
+
+```kei
+pub fn send(io: Io, inout c: Conn, resp: Response)
+```
+
+Sends the response to the request `receive` returned last, waiting until
+it is written (within the write timeout). The connection is kept alive if
+the client allows it and the server is not stopping. Does nothing if no
+request is waiting for a response.
 
 ### `bad_segment_at`
 

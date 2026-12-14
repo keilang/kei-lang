@@ -121,6 +121,8 @@ fn misused_channels_are_reported() {
         ("err18.kei", "K0229", "an arm of `select` binds with `let`, not `var`"),
         // every value is made before waiting, so it cannot touch a channel
         ("err19.kei", "K0229", "a value sent by `select` cannot use a channel or a task"),
+        // a task without a handle outlives the block that holds the channel
+        ("err20.kei", "K0229", "the channel `ch` ends with its block, before the scope `s` waits for the task"),
     ];
     for (file, code, msg) in cases {
         let path = format!("tests/chan/{file}");
@@ -195,4 +197,14 @@ fn a_select_binding_with_a_refined_type_is_checked() {
     let (code, _, err) = kei(&["run", src.to_str().unwrap(), "--no-verify"]);
     assert!(code == 0 || (code == 101 && err.contains("`ok` satisfies its type")), "{code} {err}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_channel_stays_open_while_the_body_can_still_start_senders() {
+    // the first tasks often return before the last one starts
+    for _ in 0..5 {
+        let (code, out, err) = kei(&["run", "tests/chan/spawnloop.kei", "--strict"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "328350\n-1\n");
+    }
 }

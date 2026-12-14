@@ -272,7 +272,7 @@ Kei を順を追って学ぶには、証明と実行を CI で確かめている
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。`U64` は 64 ビットのビット列で `Int` とは混ぜられず、変換は `u64_from`・`u64_to_int` で明示します。`U64` で書いた SHA-512 も全義務を証明済みです。
 - **浮動小数点数**: `F64` は有限の IEEE 754 倍精度で、`NaN` と無限大を値に含みません。演算の結果が有限であることを証明するので、0 による除算やあふれは `Int` のオーバーフローと同じく反例付きで見つかり、`==` は同値関係のまま使えます。`Int` とは混ぜず、`f64_from`・`f64_to_int` で明示的に変換します（[ADR 0033](docs/adr/0033-f64-finite-values.md)）。
 - **配列と関数値**: `std/arrays` の `map`・`filter`・`fold`・`any`・`all` に、名前付きの関数やラムダ（`fn(x: Int) -> Bool { return x > k }`）を渡せます。コンパイラは渡された関数ごとに呼び出し先を複製するため、実行時に関数ポインタはなく、`map` の結果が各要素に関数を適用したものであることまでインスタンスごとに証明されます（[ADR 0028](docs/adr/0028-function-values-by-defunctionalization.md)）。
-- **構造化並行**: `scope s { let t = s.spawn(f, x) ... t.await }` で純粋な関数をスレッドプールで並列に実行します。タスクは `scope` の外に出られず、ブロックを抜ける前に必ず終わります。引数は渡す時点でタスクに移される（共有されていれば複製される）ので、タスク間でデータ競合は起きず、検証器は `s.spawn(f, x)` を `f(x)` と同じに扱うため、逐次版と同じ契約が証明できます。`Err` を返したタスクは同じスコープの未開始のタスクを取り消し、取り消しがありうるタスクの `await` は `Option` を返します。`std/arrays.par_map(xs, f, grain)` は 4 コアで `map` の約 3.6 倍の速さです（[ADR 0031](docs/adr/0031-structured-concurrency.md)）。
+- **構造化並行**: `scope s { let t = s.spawn(f, x) ... t.await }` で純粋な関数をスレッドプールで並列に実行します。タスクは `scope` の外に出られず、ブロックを抜ける前に必ず終わります。引数は渡す時点でタスクに移される（共有されていれば複製される）ので、タスク間でデータ競合は起きず、検証器は `s.spawn(f, x)` を `f(x)` と同じに扱うため、逐次版と同じ契約が証明できます。`Err` を返したタスクは同じスコープの未開始のタスクを取り消し、取り消しがありうるタスクの `await` は `Option` を返します。`std/arrays.par_map(xs, f, grain)` は 4 コアで `map` の約 3.6 倍の速さです（[ADR 0031](docs/adr/0031-structured-concurrency.md)）。タスクは `Net` などのケイパビリティを受け取って I/O もでき、`s.spawn(serve, io, c)` と文で書くと、ハンドルのない（スコープの終わりで待たれる）タスクになります。1 接続 1 タスクのサーバーはこの形で書けます（[ADR 0045](docs/adr/0045-tasks-with-capabilities.md)）。
 - **チャネル**: `let ch: Chan<T> = s.channel(n)` で、スコープのタスク同士を容量 `n` のチャネルでつなぎます。タスクは端を `Send<T>`・`Recv<T>` 型の引数で受け取り、送れるのはタスクだけです。送り手のタスクがすべて返るとチャネルは閉じて `recv()` が `None` を返し、受け手がいなくなると `send` が `false` を返すため、`close` の書き忘れや相手の消失で永遠に待つことはありません。検証器は送る値が `T` を満たすことを証明します。`select` は複数の送受信のうち先に進めるものを実行し、`after_millis(clock, ms)` で時間を区切れます。タスクが互いを待って先に進めなくなったときは、固まらずに `kei: deadlock` を表示して止まります（[ADR 0034](docs/adr/0034-channels.md)）。
 - **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
 - **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
@@ -315,12 +315,13 @@ fn main(io: Io) {
 - **事故の起きにくい API**: 静的ファイルは正規化済みのパスを表す篩型 `SafePath` を通じてしか配信できず、`/../` や `%2e%2e` によるディレクトリトラバーサルは書けません。`query_get` は `Found`・`Missing`・`Malformed` を、`route_match`（`/users/:id` など）は `Option` を返すため、`match` の網羅性により、欠落や不正な入力、不一致の見落としを防げます。
 - **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。`Result` を返し、失敗時は `Err(理由)` になります。`https://` にも対応し、既定ではサーバーの証明書を OS のルートストアで検証します（呼び出し元のプロセスをブロックします）。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
+- **1 接続 1 タスク**: `http.serve` の代わりに `http.listen` を使うと、`http.accept` で受け付けた接続ごとに `s.spawn(session, io, conn)` でタスクを始め、タスクの中で `http.receive` と `http.send` をブロッキング風に呼べます。上限・タイムアウト・HTTPS は同じ証明済みの状態遷移で処理し、`receive` は接続が終わると `None` を返して接続を閉じます（[ADR 0047](docs/adr/0047-http-task-per-connection.md)）。I/O をするタスクは、CPU の数だけの OS スレッドの上で軽量タスクとして動き、ソケットを待つ間は epoll / kqueue に登録して止まります。同じ並列度ならイベントループと同等の性能です（[ADR 0048](docs/adr/0048-light-tasks.md)）。`examples/webserver` はこの形で書いています。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
 
 例は 2 つあります。
 
 - [`examples/todo`](examples/todo): JSON API（作成・一覧・取得・更新・削除）と、それを使う小さな Web ページ。`/api/todos/:id` のルーティング、未知のフィールドや型の誤りを 400 で知らせる厳格な JSON 入力、`json.encode` で組み立てる JSON 出力、静的ファイルの配信、アクセスログを含みます。API は I/O を持たないパッケージとして切り出しているため全関数が証明済みで、プロパティテスト（どんな入力にも 2xx か 4xx を返し本文は正しい JSON になる、作成した項目を読み戻せる、など）でも確かめています。`kei build examples/todo -o todo && ./todo 8080` で起動し、http://localhost:8080/ を開きます。
-- [`examples/webserver`](examples/webserver/main.kei): ルーティング・クエリ・静的ファイルだけの最小のサーバー例です。
+- [`examples/webserver`](examples/webserver/main.kei): ルーティング・クエリ・静的ファイルだけの最小のサーバー例です（1 接続 1 タスク）。
 
 設計は [docs/05-net.md](docs/05-net.md) にあります。
 
@@ -351,7 +352,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
 
 - 制約付きジェネリクス（`==` などが使える型パラメータ）、任意のキー型の Map、直接の入れ子配列（`[[T]]`）は未対応です（Map のキーは現在のところ `Str` か `Int`）
-- 並行タスクは純粋な関数に限られます（チャネルの端は受け取れます）。タスク内の I/O と `protocol` はロードマップ上の機能です
+- I/O をするタスクは、1 つのタスクに 1 つの OS スレッドを使います。数万の同時接続には、イベントループの `http.serve` を使ってください
 - 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\*（ML-KEM や SHA-3 を使う場合は libcrux も）がここに加わります
 
 詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限v01) を参照してください。
@@ -402,7 +403,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **D4** `kei doc`（契約付きの API ページ、std は [docs/api](docs/api/README.md)）とチュートリアル [Kei by Example](docs/by-example/README.md) 20 本
 - [x] **D5** Z3 と Zig を同梱した配布物と `install.sh`（素の Linux コンテナと macOS でのインストールを CI で確認）、Homebrew の formula
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
-- [ ] **M3** 構造化並行の残り（タスク内の I/O）
+- [x] **C3** タスク内の I/O と 1 接続 1 タスク（軽量タスク、`examples/webserver`）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート（実装済み）、「仕様 → AI 実装 → 検証」ループのデモ
 

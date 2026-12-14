@@ -10,6 +10,7 @@
 import "std/encoding"
 import "std/net"
 import "std/os"
+import "std/time"
 import "std/tls"
 import "std/x509"
 
@@ -1798,8 +1799,19 @@ fn on_readable(io: Io, inout s: Slot, cfg: Config, now: Int, date: Str) -> Bool
     requires slot_ok(s) && config_ok(cfg) && now_ok(now)
     ensures slot_ok(s)
 {
+    let got = net.recv(io, s.conn, 65536)
+    let alive = on_recv(&s, got, cfg, now, date)
+    return alive
+}
+
+// Takes in what a read returned. Returns false if the connection is
+// finished and must be closed.
+fn on_recv(inout s: Slot, got: net.Recv, cfg: Config, now: Int, date: Str) -> Bool
+    requires slot_ok(s) && config_ok(cfg) && now_ok(now)
+    ensures slot_ok(s)
+{
     let lim = cfg.limits
-    match net.recv(io, s.conn, 65536) {
+    match got {
         net.Data(raw) => {
             let d = tls_feed(&s, raw)
             if s.st == 6 {
@@ -2447,6 +2459,288 @@ fn send_response(io: Io, inout s: Slot, resp: Response, draining: Bool, cfg: Con
     s.deadline = after(now, cfg.write_timeout_ms)
     let alive = flush(io, &s, cfg, now, date)
     return alive
+}
+
+// ---- one task per connection (roadmap C3)
+//
+// The other way to run a server: `listen` instead of `serve`, then a loop
+// that takes connections with `accept` and starts a task for each. The task
+// reads requests with `receive` and answers each with `send`, in plain
+// blocking style; it waits only for its own connection, so a slow client
+// holds up nobody else. Limits, timeouts and HTTPS work as with `serve`.
+//
+//     fn session(io: Io, c: http.Conn) {
+//         var conn = c
+//         var open = true
+//         while open decreases * {
+//             let next = http.receive(io, &conn)
+//             match next {
+//                 Some(req) => { http.send(io, &conn, route(req)) },
+//                 None => { open = false },
+//             }
+//         }
+//     }
+//
+//     var srv = http.listen(io, http.defaults("0.0.0.0", 8080))
+//     scope s {
+//         while http.running(srv) decreases * {
+//             let next = http.accept(io, &srv)
+//             match next {
+//                 Some(c) => { s.spawn(session, io, c) },
+//                 None => {},
+//             }
+//         }
+//     }
+//
+// `receive` returns None once the connection is finished (closed by the
+// client, an error answered, a deadline passed, or the server stopping),
+// and has then closed it; a task that stops earlier calls `http.close`.
+// Each connection runs on an OS thread for now (roadmap C3c moves them onto
+// a few threads), so keep `max_conns` within what the system allows. On SIGTERM / SIGINT, `accept` stops taking
+// connections and `running` becomes false; each connection finishes the
+// request in progress and closes, so the scope ends within the timeouts.
+
+// A connection served by its own task.
+pub struct Conn {
+    s: Slot,
+    cfg: Config,
+    // the Date header and the second it was made for
+    date_t: Int,
+    date: Str,
+}
+
+// Listens and starts the worker processes, like `serve`, for a server that
+// takes its connections with `accept`.
+pub fn listen(io: Io, cfg: Config) -> Server
+    requires config_ok(cfg)
+    ensures server_ok(result)
+{
+    var srv = Server { cfg: cfg, ok: false, err: "", lst: net.Listener { h: -1 }, watching: false,
+        slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
+        now: net.now_ms(io), date_t: -1, date: "", sweep_at: 0 }
+    match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
+        Err(m) => {
+            srv.err = "listen on " + cfg.host + ":" + to_str(cfg.port) + ": " + m
+            return srv
+        },
+        Ok(l) => {
+            srv.lst = l
+        },
+    }
+    srv.worker = net.workers(io, cfg.workers)
+    srv.ok = true
+    return srv
+}
+
+// Waits (about a second at most) for a connection and returns it, or None.
+// At the connection limit it waits for connections to close instead. Once
+// the server is asked to stop, it closes the listening socket and
+// `running` becomes false.
+pub fn accept(io: Io, inout srv: Server) -> Option<Conn> {
+    if !server_ok(srv) || !srv.ok {
+        return None
+    }
+    if net.stopping(io) {
+        net.close_listener(io, srv.lst)
+        srv.ok = false
+        return None
+    }
+    if net.accepted_conns(io) >= srv.cfg.max_conns {
+        time.sleep_millis(io, 10)
+        return None
+    }
+    let r = net.accept_ready(io, srv.lst, 1000)
+    if r < 0 {
+        // pause rather than spin while the listener keeps failing
+        time.sleep_millis(io, 50)
+        return None
+    }
+    if r == 0 {
+        return None
+    }
+    match net.accept(io, srv.lst) {
+        net.Accepted(c) => {
+            tick(io, &srv)
+            match open_slot(io, c, net.conn_id(c), srv.cfg, srv.now) {
+                Some(s) => {
+                    return Some(Conn { s: s, cfg: srv.cfg, date_t: srv.date_t, date: srv.date })
+                }
+                None => {
+                    net.close(io, c)
+                    return None
+                }
+            }
+        },
+        net.NoConn => {
+            return None
+        },
+        net.AcceptFailed(why) => {
+            // out of descriptors, for example: pause rather than spin
+            time.sleep_millis(io, 50)
+            return None
+        },
+    }
+}
+
+fn conn_ok(c: Conn) -> Bool {
+    return slot_ok(c.s) && config_ok(c.cfg)
+}
+
+// The time now, and the Date header for this second (made again only when
+// the second changes).
+struct Tick { now: Int, t: Int, date: Str }
+
+fn tick_of(io: Io, date_t: Int, date: Str) -> Tick
+    ensures now_ok(result.now)
+{
+    var o = Tick { now: net.now_ms(io), t: net.unix_time(io), date: date }
+    if o.t != date_t {
+        o.date = date_line(o.t)
+    }
+    if o.now < 0 {
+        o.now = 0
+    } else if o.now > 4611686018427387903 {
+        o.now = 4611686018427387903
+    }
+    return o
+}
+
+// How long to wait for the connection: until its deadline, and at most a
+// second, so a stop request is noticed.
+fn wait_ms(deadline: Int, now: Int) -> Int
+    requires now_ok(now)
+    ensures 0 <= result && result <= 1000 && (deadline > now ==> result >= 1)
+{
+    if deadline <= now {
+        return 0
+    }
+    if deadline - now > 1000 {
+        return 1000
+    }
+    return deadline - now
+}
+
+// Closes the connection; `receive` then returns None. A task that stops
+// serving before `receive` returned None must call this, or the connection
+// stays open (and counts against `max_conns`).
+pub fn close(io: Io, inout c: Conn) {
+    conn_close(io, &c)
+}
+
+fn conn_close(io: Io, inout c: Conn) {
+    if c.s.st != 0 {
+        var s = c.s
+        c.s = blank_slot()
+        drop_conn(io, &s)
+        c.s = s
+    }
+}
+
+// One wait on the connection: sends what is queued, or reads what arrives,
+// or handles a passed deadline. Returns false if the connection is finished.
+fn conn_step(io: Io, inout c: Conn, now: Int) -> Bool
+    requires conn_ok(c) && now_ok(now)
+{
+    let cfg = c.cfg
+    // The slot is moved out, not copied: a copy would share its buffers,
+    // and the first write would then copy them.
+    var s = c.s
+    c.s = blank_slot()
+    var alive = true
+    if now >= s.deadline {
+        alive = expire(io, &s, cfg, now, c.date)
+    } else if s.sent < len(s.out) {
+        let r = net.ready(io, s.conn, true, wait_ms(s.deadline, now))
+        if r < 0 {
+            alive = false
+        } else if r == 1 {
+            alive = flush(io, &s, cfg, now, c.date)
+        }
+    } else if s.st == 1 || s.st == 2 {
+        // sleeps in the read itself: one system call per arrival
+        let got = net.recv_wait(io, s.conn, 65536, wait_ms(s.deadline, now))
+        alive = on_recv(&s, got, cfg, now, c.date)
+        if alive && slot_ok(s) && s.sent < len(s.out) {
+            alive = flush(io, &s, cfg, now, c.date)
+        }
+    } else {
+        alive = flush(io, &s, cfg, now, c.date)
+    }
+    c.s = s
+    return alive
+}
+
+// Waits for the next request on the connection and returns it, or None
+// once the connection is finished (it is then closed). Answer each request
+// with `send` before asking for the next; a request left unanswered gets
+// 500 and the connection is closed.
+pub fn receive(io: Io, inout c: Conn) -> Option<Request> {
+    while true
+        decreases *
+    {
+        if !conn_ok(c) || c.s.st == 0 {
+            conn_close(io, &c)
+            return None
+        }
+        let k = tick_of(io, c.date_t, c.date)
+        c.date_t = k.t
+        c.date = k.date
+        let now = k.now
+        if c.s.st == 3 {
+            c.s.st = 4
+            return Some(c.s.req)
+        }
+        if c.s.st == 4 {
+            var s = c.s
+            c.s = blank_slot()
+            fail(&s, 500, c.cfg, now, c.date)
+            c.s = s
+        }
+        if c.s.st == 1 && len(c.s.inbuf) == 0 && c.s.sent >= len(c.s.out) && net.stopping(io) {
+            conn_close(io, &c)
+            return None
+        }
+        let alive = conn_step(io, &c, now)
+        if !alive {
+            conn_close(io, &c)
+            return None
+        }
+    }
+    return None
+}
+
+// Sends the response to the request `receive` returned last, waiting until
+// it is written (within the write timeout). The connection is kept alive if
+// the client allows it and the server is not stopping. Does nothing if no
+// request is waiting for a response.
+pub fn send(io: Io, inout c: Conn, resp: Response) {
+    if !conn_ok(c) || c.s.st != 4 {
+        return
+    }
+    let k = tick_of(io, c.date_t, c.date)
+    c.date_t = k.t
+    c.date = k.date
+    let now = k.now
+    var s = c.s
+    c.s = blank_slot()
+    let alive = send_response(io, &s, resp, net.stopping(io), c.cfg, now, c.date)
+    c.s = s
+    if !alive {
+        conn_close(io, &c)
+        return
+    }
+    while conn_ok(c) && c.s.sent < len(c.s.out)
+        decreases *
+    {
+        let k2 = tick_of(io, c.date_t, c.date)
+        c.date_t = k2.t
+        c.date = k2.date
+        let more = conn_step(io, &c, k2.now)
+        if !more {
+            conn_close(io, &c)
+            return
+        }
+    }
 }
 
 // ---- paths, queries, routes and static files
@@ -3170,7 +3464,7 @@ fn exchange(io: Io, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Re
                 net.close(io, c)
                 return Err(sent)
             }
-            let r = receive(io, c, head_only, opt.limits, deadline)
+            let r = receive_response(io, c, head_only, opt.limits, deadline)
             net.close(io, c)
             return r
         },
@@ -3277,7 +3571,7 @@ fn send_all(io: Io, c: net.Conn, data: Str, deadline: Int) -> Str {
 
 // Reads until the response is complete (or the peer closes, or a limit or
 // the deadline is hit) and parses it.
-fn receive(io: Io, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
+fn receive_response(io: Io, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
     requires limits_ok(lim)
 {
     var buf = ""

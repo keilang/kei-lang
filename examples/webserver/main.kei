@@ -1,6 +1,7 @@
 // A small web server: verified request parsing, limits and timeouts from
-// std/http, and a pure routing function that is proved and property-tested
-// like any other code.
+// std/http, a pure routing function that is proved and property-tested like
+// any other code, and one task per connection (light tasks: each worker
+// process runs its connections on a few threads).
 //
 //   kei build examples/webserver -o webserver && ./webserver 8080 4
 //   curl -i localhost:8080/hello?name=kei
@@ -71,6 +72,22 @@ fn handle(io: Io, req: http.Request) -> http.Response {
     return route(req)
 }
 
+// Serves one connection: each request in turn, until the client closes it
+// (or a limit, a deadline or a stop request ends it).
+fn session(io: Io, c: http.Conn) {
+    var conn = c
+    var open = true
+    while open
+        decreases *
+    {
+        let next = http.receive(io, &conn)
+        match next {
+            Some(req) => { http.send(io, &conn, handle(io, req)) },
+            None => { open = false },
+        }
+    }
+}
+
 fn port_arg(io: Io, i: Int, default: Int) -> Int
     requires 0 <= i && 0 <= default && default <= 65535
     ensures 0 <= result && result <= 65535
@@ -123,19 +140,21 @@ fn main(io: Io) {
             }
         }
     }
-    var srv = http.serve(io, cfg)
+    var srv = http.listen(io, cfg)
     if http.worker(srv) == 0 && http.running(srv) {
         os.eprint(io, "listening on port " + to_str(cfg.port) + "\n")
     }
-    while http.running(srv)
-        decreases *
-    {
-        let ev = http.next(io, &srv)
-        match ev {
-            http.Incoming(t, req) => {
-                http.reply(io, &srv, t, handle(io, req))
-            },
-            http.Idle => {},
+    // one task per connection; the scope waits for them all when the
+    // server stops
+    scope s {
+        while http.running(srv)
+            decreases *
+        {
+            let next = http.accept(io, &srv)
+            match next {
+                Some(c) => { s.spawn(session, io, c) },
+                None => {},
+            }
         }
     }
     if http.error(srv) != "" {

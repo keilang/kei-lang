@@ -48,7 +48,10 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0042](0042-frozen-contracts.md) | 契約を kei.spec に凍結し、食い違いですべてのコマンドを止める | 採用 |
 | [0043](0043-invariant-candidates.md) | 失敗したループに、証明済みの不変条件の候補を添える | 採用 |
 | [0044](0044-lean-export.md) | SMT が決められない義務を Lean 4 で証明して取り込む | 採用 |
+| [0045](0045-tasks-with-capabilities.md) | タスクはケイパビリティを受け取れ、ハンドルのないタスクはスコープの終わりで待つ | 採用 |
 | [0046](0046-tested-externs.md) | extern の契約を、C の実装に対するテストで裏付ける | 採用 |
+| [0047](0047-http-task-per-connection.md) | std/http に 1 接続 1 タスクの API を加え、実行時は OS スレッドのまま計測する | 採用 |
+| [0048](0048-light-tasks.md) | I/O をするタスクを、少数の OS スレッドの上の軽量タスクとして動かす | 採用 |
 | [0049](0049-kei-doc.md) | `kei doc` は宣言を書かれたとおりに示し、Kei 製のフロントエンドで作る | 採用 |
 | [0051](0051-release-archives.md) | 配布物に Z3 と Zig を同梱し、`install.sh` で 1 行でインストールする | 採用 |
 

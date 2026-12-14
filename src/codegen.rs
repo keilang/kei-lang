@@ -43,6 +43,13 @@ pub struct Cg<'a> {
     temps: Vec<(String, TypeRef)>,
     /// owned locals per block, released when the block ends or on `return`
     owned_frames: Vec<Vec<Owned>>,
+    /// the scope whose body `stmts` emits next, when it starts tasks
+    /// without a handle
+    scope_body: Option<String>,
+    /// where the scope body passes a channel to its last task: after the
+    /// statement at this address, or at the start of the block at it
+    spawned_after: HashMap<usize, Vec<String>>,
+    spawned_start: HashMap<usize, Vec<String>>,
     /// tasks bound in the function being emitted: variable -> (spawned
     /// function, its result type)
     tasks: HashMap<String, (String, TypeRef)>,
@@ -527,9 +534,17 @@ static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
 }
 static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
 static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
-static void kei_println_s(kei_arr *s) { fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); }
+/* a line from one task is never split by a line from another */
+#if defined(KEI_THREADS) && !defined(_WIN32)
+#define KEI_OUT_LOCK() flockfile(stdout)
+#define KEI_OUT_UNLOCK() funlockfile(stdout)
+#else
+#define KEI_OUT_LOCK() ((void)0)
+#define KEI_OUT_UNLOCK() ((void)0)
+#endif
+static void kei_println_s(kei_arr *s) { KEI_OUT_LOCK(); fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); KEI_OUT_UNLOCK(); }
 
-static void kei_println_int(int64_t v) { kei_write_i64(stdout, v); putchar('\n'); }
+static void kei_println_int(int64_t v) { KEI_OUT_LOCK(); kei_write_i64(stdout, v); putchar('\n'); KEI_OUT_UNLOCK(); }
 static void kei_println_bool(bool v) { puts(v ? "true" : "false"); }
 /* The shortest digits that read back as v, written as a Kei literal the way
    the compiler writes one: plain between 1e-4 and 1e16, otherwise with an
@@ -822,6 +837,10 @@ static int64_t kei_x_time_mono_ms(void) {
 #endif
 }
 static void kei_x_time_sleep_ms(int64_t ms) {
+#ifdef KEI_FIBERS
+    /* a light task sleeps without holding its thread (roadmap C3c) */
+    if (kei_fiber_sleep(ms)) return;
+#endif
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #else
@@ -896,15 +915,34 @@ static uint32_t *kei_net_gen = 0;
 static uint8_t *kei_net_cur = 0;
 static uint8_t *kei_net_want = 0;
 static uint8_t *kei_net_in_dirty = 0;
+static uint8_t *kei_net_isconn = 0;
+/* calls in progress on each descriptor, and whether its handle was closed
+   meanwhile (the descriptor is then closed when the last call ends) */
+static uint32_t *kei_net_busy = 0;
+static uint8_t *kei_net_closing = 0;
+/* the receive timeout set on a descriptor read by sys_recv_wait (0: none,
+   the descriptor is still non-blocking) */
+static int32_t *kei_net_rcvto = 0;
+static int64_t kei_net_nconn = 0;
 static int *kei_net_dirty = 0;
 static int kei_net_ndirty = 0;
 static int kei_net_capdirty = 0;
 static int kei_net_ngen = 0;
 static int kei_net_q = -1;
-static int64_t kei_net_status = 0;
+static KEI_TLS int64_t kei_net_status = 0;
+/* With tasks (roadmap C3) several threads use sockets: the handle table and
+   the poller's bookkeeping are guarded by one lock. */
+#ifdef KEI_THREADS
+static pthread_mutex_t kei_net_mu = PTHREAD_MUTEX_INITIALIZER;
+#define KEI_NET_LOCK() pthread_mutex_lock(&kei_net_mu)
+#define KEI_NET_UNLOCK() pthread_mutex_unlock(&kei_net_mu)
+#else
+#define KEI_NET_LOCK() ((void)0)
+#define KEI_NET_UNLOCK() ((void)0)
+#endif
 static volatile sig_atomic_t kei_net_stop = 0;
-static void kei_net_on_stop(int s) { (void)s; kei_net_stop = 1; }
-static int64_t kei_net_handle(int fd) {
+static void kei_net_on_stop(int s) { (void)s; __atomic_store_n(&kei_net_stop, 1, __ATOMIC_SEQ_CST); }
+static int64_t kei_net_handle_locked(int fd) {
     if (fd >= kei_net_ngen) {
         int n = kei_net_ngen ? kei_net_ngen : 1024;
         while (n <= fd) n *= 2;
@@ -912,30 +950,90 @@ static int64_t kei_net_handle(int fd) {
         uint8_t *c = (uint8_t *)realloc(kei_net_cur, (size_t)n);
         uint8_t *w = (uint8_t *)realloc(kei_net_want, (size_t)n);
         uint8_t *d = (uint8_t *)realloc(kei_net_in_dirty, (size_t)n);
-        if (!g || !c || !w || !d) { fputs("kei: out of memory\n", stderr); exit(102); }
+        uint8_t *k = (uint8_t *)realloc(kei_net_isconn, (size_t)n);
+        uint32_t *b = (uint32_t *)realloc(kei_net_busy, (size_t)n * sizeof(uint32_t));
+        uint8_t *z = (uint8_t *)realloc(kei_net_closing, (size_t)n);
+        int32_t *t = (int32_t *)realloc(kei_net_rcvto, (size_t)n * sizeof(int32_t));
+        if (!g || !c || !w || !d || !k || !b || !z || !t) { fputs("kei: out of memory\n", stderr); exit(102); }
         memset(g + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(uint32_t));
         memset(c + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
         memset(w + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
         memset(d + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
-        kei_net_gen = g; kei_net_cur = c; kei_net_want = w; kei_net_in_dirty = d;
+        memset(k + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
+        memset(b + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(uint32_t));
+        memset(z + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
+        memset(t + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(int32_t));
+        kei_net_gen = g; kei_net_cur = c; kei_net_want = w; kei_net_in_dirty = d; kei_net_isconn = k;
+        kei_net_busy = b; kei_net_closing = z; kei_net_rcvto = t;
         kei_net_ngen = n;
     }
     kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
     if (!kei_net_gen[fd]) kei_net_gen[fd] = 1;
     kei_net_cur[fd] = 0;
     kei_net_want[fd] = 0;
+    kei_net_rcvto[fd] = 0;
     return ((int64_t)kei_net_gen[fd] << 32) | fd;
 }
-static int kei_net_fd(int64_t h) {
+static int64_t kei_net_handle(int fd) {
+    KEI_NET_LOCK();
+    int64_t h = kei_net_handle_locked(fd);
+    KEI_NET_UNLOCK();
+    return h;
+}
+/* A handle for a connection: accepted (counted in sys_conns) or dialed. */
+static int64_t kei_net_conn_handle_locked(int fd, bool accepted) {
+    int64_t h = kei_net_handle_locked(fd);
+    kei_net_isconn[fd] = accepted ? 2 : 1;
+    if (accepted) kei_net_nconn++;
+    return h;
+}
+static int64_t kei_x_sys_conns(void) {
+    KEI_NET_LOCK();
+    int64_t n = kei_net_nconn;
+    KEI_NET_UNLOCK();
+    return n;
+}
+static int kei_net_fd_locked(int64_t h) {
     if (h < 0) return -1;
     int fd = (int)(h & 0xffffffff);
     if (fd >= kei_net_ngen || (int64_t)kei_net_gen[fd] != (h >> 32)) return -1;
     return fd;
 }
+static int kei_net_fd(int64_t h) {
+    KEI_NET_LOCK();
+    int fd = kei_net_fd_locked(h);
+    KEI_NET_UNLOCK();
+    return fd;
+}
+/* The descriptor of h for one system call, or -1. While the call runs the
+   descriptor stays open even if another thread closes h, so its number
+   cannot be reused for a new connection under the call (roadmap C3); the
+   lock is not held during the call. Pair with kei_net_release. */
+static int kei_net_acquire(int64_t h) {
+    KEI_NET_LOCK();
+    int fd = kei_net_fd_locked(h);
+    if (fd >= 0) kei_net_busy[fd]++;
+    KEI_NET_UNLOCK();
+    return fd;
+}
+/* Closes a descriptor of the runtime; light tasks forget it first. */
+static void kei_net_close_fd(int fd) {
+#ifdef KEI_FIBERS
+    kei_fiber_fd_closed(fd);
+#endif
+    close(fd);
+}
+static void kei_net_release(int fd) {
+    KEI_NET_LOCK();
+    if (--kei_net_busy[fd] == 0 && kei_net_closing[fd]) {
+        kei_net_closing[fd] = 0;
+        kei_net_close_fd(fd);
+    }
+    KEI_NET_UNLOCK();
+}
 static void kei_net_init(void) {
     static int done = 0;
-    if (done) return;
-    done = 1;
+    if (__atomic_exchange_n(&done, 1, __ATOMIC_SEQ_CST)) return;
     signal(SIGPIPE, SIG_IGN);
 }
 static void kei_fmt_u32(char *out, int v) {
@@ -974,9 +1072,7 @@ static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bo
     return kei_net_handle(fd);
 }
 /* A new connection, -1 if none is waiting, or another negative errno. */
-static int64_t kei_x_sys_accept(int64_t l) {
-    int lfd = kei_net_fd(l);
-    if (lfd < 0) return -EBADF;
+static int64_t kei_net_accept_fd(int lfd) {
     for (;;) {
 #ifdef __linux__
         int fd = accept4(lfd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
@@ -997,19 +1093,27 @@ static int64_t kei_x_sys_accept(int64_t l) {
 #ifdef SO_NOSIGPIPE
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-        return kei_net_handle(fd);
+        KEI_NET_LOCK();
+        int64_t h = kei_net_conn_handle_locked(fd, true);
+        KEI_NET_UNLOCK();
+        return h;
     }
+}
+static int64_t kei_x_sys_accept(int64_t l) {
+    int lfd = kei_net_acquire(l);
+    if (lfd < 0) return -EBADF;
+    int64_t r = kei_net_accept_fd(lfd);
+    kei_net_release(lfd);
+    return r;
 }
 /* Up to max bytes; when the result is empty, sys_status says why:
    1 = nothing to read yet, 2 = end of stream, 3 = error. */
-static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
-    static unsigned char buf[65536];
-    int fd = kei_net_fd(h);
-    if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
+static kei_arr *kei_net_recv_fd(int fd, int64_t max, int flags) {
+    static KEI_TLS unsigned char buf[65536];
     if (max > (int64_t)sizeof buf) max = (int64_t)sizeof buf;
     if (max < 1) max = 1;
     for (;;) {
-        ssize_t n = recv(fd, buf, (size_t)max, 0);
+        ssize_t n = recv(fd, buf, (size_t)max, flags);
         if (n > 0) { kei_net_status = 0; return kei_str_lit((const char *)buf, (int64_t)n); }
         if (n == 0) { kei_net_status = 2; return kei_str_lit("", 0); }
         if (errno == EINTR) continue;
@@ -1017,17 +1121,79 @@ static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
         return kei_str_lit("", 0);
     }
 }
+static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
+    int fd = kei_net_acquire(h);
+    if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
+    kei_arr *r = kei_net_recv_fd(fd, max, MSG_DONTWAIT);
+    kei_net_release(fd);
+    return r;
+}
+/* Like sys_recv, but sleeps in recv for at most timeout_ms: the descriptor
+   becomes blocking with that receive timeout (set again only when it
+   changes). Every other call keeps non-blocking behaviour with
+   MSG_DONTWAIT. A timeout reads as "nothing yet" (status 1). */
+static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) {
+    int fd = kei_net_acquire(h);
+    if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
+#ifdef KEI_FIBERS
+    /* a light task: read if something is there, else park until the
+       scheduler's poller sees data (roadmap C3c) */
+    if (kei_cur_fiber) {
+        int64_t until = kei_mono_ms() + timeout_ms;
+        uint32_t gen = (uint32_t)(h >> 32);
+        for (;;) {
+            kei_arr *r;
+            if (kei_fiber_fd_empty(fd, gen)) {
+                /* nothing has arrived since the last read: wait first */
+                kei_net_status = 1;
+                r = kei_str_lit("", 0);
+            } else {
+                r = kei_net_recv_fd(fd, max, MSG_DONTWAIT);
+                if (kei_net_status != 1) {
+                    if (kei_net_status == 0) kei_fiber_fd_filled(fd);
+                    kei_net_release(fd);
+                    if (kei_net_status == 0) {
+                        /* the status is per thread: keep it across the yield */
+                        kei_fiber_tick();
+                        kei_net_status = 0;
+                    }
+                    return r;
+                }
+            }
+            int64_t left = until - kei_mono_ms();
+            int w = left <= 0 ? 0 : kei_fiber_wait_fd(fd, gen, false, left);
+            /* other tasks of this thread ran meanwhile: set the status again */
+            if (w == 0) { kei_net_release(fd); kei_net_status = 1; return r; }
+            if (w < 0) break;
+        }
+    }
+#endif
+    int32_t t = timeout_ms < 1 ? 1 : timeout_ms > 86400000 ? 86400000 : (int32_t)timeout_ms;
+    /* the descriptor's mode is changed under the lock, and the cache only
+       after both changes succeeded */
+    KEI_NET_LOCK();
+    bool ok = kei_net_rcvto[fd] == t;
+    if (!ok) {
+        struct timeval tv;
+        tv.tv_sec = t / 1000;
+        tv.tv_usec = (t % 1000) * 1000;
+        ok = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv) == 0;
+        if (ok && kei_net_rcvto[fd] == 0) ok = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) & ~O_NONBLOCK) == 0;
+        kei_net_rcvto[fd] = ok ? t : 0;
+    }
+    KEI_NET_UNLOCK();
+    kei_arr *r = ok ? kei_net_recv_fd(fd, max, 0) : kei_net_recv_fd(fd, max, MSG_DONTWAIT);
+    kei_net_release(fd);
+    return r;
+}
 static int64_t kei_x_sys_status(void) { return kei_net_status; }
 /* Writes data[from..]; the number of bytes written, -1 if none could be
    written yet, -2 on error. */
-static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
-    int fd = kei_net_fd(h);
-    if (fd < 0 || from < 0 || from > data->len) return -2;
-    if (from == data->len) return 0;
+static int64_t kei_net_send_fd(int fd, kei_arr *data, int64_t from) {
 #ifdef MSG_NOSIGNAL
-    int flags = MSG_NOSIGNAL;
+    int flags = MSG_NOSIGNAL | MSG_DONTWAIT;
 #else
-    int flags = 0;
+    int flags = MSG_DONTWAIT;
 #endif
     for (;;) {
         ssize_t n = send(fd, data->data + from, (size_t)(data->len - from), flags);
@@ -1036,13 +1202,40 @@ static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
         return (errno == EAGAIN || errno == EWOULDBLOCK) ? -1 : -2;
     }
 }
+static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
+    if (from < 0 || from > data->len) return -2;
+    int fd = kei_net_acquire(h);
+    if (fd < 0) return -2;
+    int64_t r = from == data->len ? 0 : kei_net_send_fd(fd, data, from);
+    kei_net_release(fd);
+#ifdef KEI_FIBERS
+    if (r >= 0) kei_fiber_tick();
+#endif
+    return r;
+}
 static void kei_x_sys_close(int64_t h) {
-    int fd = kei_net_fd(h);
-    if (fd < 0) return;
-    kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
-    kei_net_cur[fd] = 0;
-    kei_net_want[fd] = 0;
-    close(fd);
+    KEI_NET_LOCK();
+    int fd = kei_net_fd_locked(h);
+    if (fd >= 0) {
+        kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
+        kei_net_cur[fd] = 0;
+        kei_net_want[fd] = 0;
+        uint8_t conn = kei_net_isconn[fd];
+        if (conn == 2) kei_net_nconn--;
+        kei_net_isconn[fd] = 0;
+        /* the handle stops naming the descriptor before it is closed, so the
+           number is reused only for a new handle; a call in progress on it
+           closes it when it ends. A connection is shut down at once: that
+           wakes a task waiting on it and sends the FIN now (not done for a
+           listener, which forked workers share). */
+        if (kei_net_busy[fd]) {
+            kei_net_closing[fd] = 1;
+            if (conn) shutdown(fd, SHUT_RDWR);
+        } else {
+            kei_net_close_fd(fd);
+        }
+    }
+    KEI_NET_UNLOCK();
 }
 static bool kei_net_queue(void) {
     if (kei_net_q >= 0) return true;
@@ -1056,8 +1249,9 @@ static bool kei_net_queue(void) {
 /* Sets which readiness of h the poller reports (both false: none).
    Changes are coalesced and flushed in kei_x_sys_wait. */
 static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) {
-    int fd = kei_net_fd(h);
-    if (fd < 0 || !kei_net_queue()) return false;
+    KEI_NET_LOCK();
+    int fd = kei_net_fd_locked(h);
+    if (fd < 0 || !kei_net_queue()) { KEI_NET_UNLOCK(); return false; }
     uint8_t want = (uint8_t)((rd ? 1 : 0) | (wr ? 2 : 0));
     kei_net_want[fd] = want;
     if (want != kei_net_cur[fd] && !kei_net_in_dirty[fd]) {
@@ -1070,6 +1264,7 @@ static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) {
         kei_net_dirty[kei_net_ndirty++] = fd;
         kei_net_in_dirty[fd] = 1;
     }
+    KEI_NET_UNLOCK();
     return true;
 }
 /* Ready handles, as handle * 4 + 1 (readable) + 2 (writable), waiting at most
@@ -1078,7 +1273,10 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
     enum { N = 1024 };
     int64_t out[N];
     int k = 0;
-    if (kei_net_queue()) {
+    KEI_NET_LOCK();
+    bool q = kei_net_queue();
+    if (!q) KEI_NET_UNLOCK();
+    if (q) {
         int t = timeout_ms < 0 ? -1 : timeout_ms > 86400000 ? 86400000 : (int)timeout_ms;
 #ifdef __linux__
         for (int i = 0; i < kei_net_ndirty; i++) {
@@ -1099,6 +1297,7 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
             }
         }
         kei_net_ndirty = 0;
+        KEI_NET_UNLOCK();
         struct epoll_event evs[N];
         int n = epoll_wait(kei_net_q, evs, N, t);
         for (int i = 0; i < n; i++) {
@@ -1127,9 +1326,13 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
             kei_net_cur[fd] = want;
         }
         kei_net_ndirty = 0;
+        /* the changes are applied under the lock, so that a handle closed
+           meanwhile is not registered again */
+        if (nchg) kevent(kei_net_q, chg, nchg, NULL, 0, NULL);
+        KEI_NET_UNLOCK();
         struct kevent evs[N];
         struct timespec ts = { t / 1000, (long)(t % 1000) * 1000000L };
-        int n = kevent(kei_net_q, nchg ? chg : NULL, nchg, evs, N, t < 0 ? NULL : &ts);
+        int n = kevent(kei_net_q, NULL, 0, evs, N, t < 0 ? NULL : &ts);
         for (int i = 0; i < n; i++) {
             if (evs[i].flags & EV_ERROR) continue;
             int64_t bits = evs[i].filter == EVFILT_WRITE ? 2 : 1;
@@ -1178,9 +1381,23 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
             int64_t left = timeout_ms - ((int64_t)(now.tv_sec - t0.tv_sec) * 1000 + (now.tv_nsec - t0.tv_nsec) / 1000000);
             struct pollfd p;
             p.fd = fd; p.events = POLLOUT; p.revents = 0;
-            int pr;
-            do { pr = poll(&p, 1, left < 0 ? 0 : left > 2147483647 ? 2147483647 : (int)left); } while (pr < 0 && errno == EINTR);
-            if (pr == 0) { close(fd); fd = -1; err = ETIMEDOUT; break; }
+            int pr = -2;
+#ifdef KEI_FIBERS
+            /* woken by an edge that was not this connection's: wait on */
+            for (;;) {
+                pr = kei_fiber_wait_fd(fd, 0, true, left < 0 ? 0 : left);
+                if (pr != 1) break;
+                if (poll(&p, 1, 0) > 0) break;
+                clock_gettime(CLOCK_MONOTONIC, &now);
+                left = timeout_ms - ((int64_t)(now.tv_sec - t0.tv_sec) * 1000 + (now.tv_nsec - t0.tv_nsec) / 1000000);
+                if (left <= 0) { pr = 0; break; }
+            }
+            if (pr == -1) pr = -2;
+#endif
+            if (pr == -2) {
+                do { pr = poll(&p, 1, left < 0 ? 0 : left > 2147483647 ? 2147483647 : (int)left); } while (pr < 0 && errno == EINTR);
+            }
+            if (pr == 0) { kei_net_close_fd(fd); fd = -1; err = ETIMEDOUT; break; }
             int e = 0;
             socklen_t l = sizeof e;
             if (pr < 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &l) < 0) e = errno;
@@ -1189,7 +1406,7 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
         } else if (r == 0) {
             break;
         }
-        err = errno; close(fd); fd = -1;
+        err = errno; kei_net_close_fd(fd); fd = -1;
     }
     freeaddrinfo(res);
     if (fd < 0) return -(int64_t)err;
@@ -1198,30 +1415,51 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
 #ifdef SO_NOSIGPIPE
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-    return kei_net_handle(fd);
+    KEI_NET_LOCK();
+    int64_t ch = kei_net_conn_handle_locked(fd, false);
+    KEI_NET_UNLOCK();
+    return ch;
 }
 /* Waits (outside the shared poller) until h is readable or writable:
    1 ready, 0 timed out, -1 error. */
 static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
-    int fd = kei_net_fd(h);
+    int fd = kei_net_acquire(h);
     if (fd < 0) return -1;
+#ifdef KEI_FIBERS
+    if (kei_cur_fiber) {
+        /* the poller reports edges: look at the descriptor's state first,
+           and park only when it is not ready */
+        int64_t until = timeout_ms < 0 ? -1 : kei_mono_ms() + (timeout_ms > KEI_WAIT_MAX ? KEI_WAIT_MAX : timeout_ms);
+        for (;;) {
+            struct pollfd p0;
+            p0.fd = fd; p0.events = wr ? POLLOUT : POLLIN; p0.revents = 0;
+            if (poll(&p0, 1, 0) > 0) { kei_net_release(fd); kei_fiber_tick(); return (p0.revents & POLLNVAL) ? -1 : 1; }
+            int64_t left = until < 0 ? -1 : until - kei_mono_ms();
+            int w = left == 0 || (until >= 0 && left < 0) ? 0 : kei_fiber_wait_fd(fd, (uint32_t)(h >> 32), wr, left);
+            if (w == 0) { kei_net_release(fd); return 0; }
+            if (w < 0) break;
+            /* woken: look at the descriptor again (the edge may be stale) */
+        }
+    }
+#endif
     struct pollfd p;
     p.fd = fd; p.events = wr ? POLLOUT : POLLIN; p.revents = 0;
     int t = timeout_ms < 0 ? -1 : timeout_ms > 2147483647 ? 2147483647 : (int)timeout_ms;
+    int64_t res;
     for (;;) {
         int r = poll(&p, 1, t);
         if (r < 0 && errno == EINTR) continue;
-        if (r < 0) return -1;
-        if (r == 0) return 0;
-        return (p.revents & POLLNVAL) ? -1 : 1;
+        res = r < 0 ? -1 : r == 0 ? 0 : (p.revents & POLLNVAL) ? -1 : 1;
+        break;
     }
+    kei_net_release(fd);
+    return res;
 }
 static kei_arr *kei_x_sys_strerror(int64_t code) {
     const char *m = strerror((int)(code < 0 ? -code : code));
     return kei_str_lit(m, (int64_t)strlen(m));
 }
-static kei_arr *kei_x_sys_peer(int64_t h) {
-    int fd = kei_net_fd(h);
+static kei_arr *kei_net_peer_fd(int fd) {
     struct sockaddr_storage ss;
     socklen_t sl = sizeof ss;
     char b[INET6_ADDRSTRLEN] = "";
@@ -1231,7 +1469,13 @@ static kei_arr *kei_x_sys_peer(int64_t h) {
     }
     return kei_str_lit(b, (int64_t)strlen(b));
 }
-static bool kei_x_sys_stopping(void) { return kei_net_stop != 0; }
+static kei_arr *kei_x_sys_peer(int64_t h) {
+    int fd = kei_net_acquire(h);
+    kei_arr *r = kei_net_peer_fd(fd);
+    if (fd >= 0) kei_net_release(fd);
+    return r;
+}
+static bool kei_x_sys_stopping(void) { return __atomic_load_n(&kei_net_stop, __ATOMIC_SEQ_CST) != 0; }
 /* Runs n worker processes. Each returns from here with its index; the parent
    restarts workers that die, and on SIGTERM / SIGINT forwards the signal,
    waits for the workers to finish and exits. With n <= 1 there is no fork. */
@@ -1244,6 +1488,14 @@ static int64_t kei_x_sys_workers(int64_t n) {
     kei_net_init();
     if (n <= 1) return 0;
     if (n > 1024) n = 1024;
+#ifdef KEI_FIBERS
+    /* the schedulers' threads would not exist in the forked workers */
+    if (__atomic_load_n(&kei_nscheds, __ATOMIC_ACQUIRE) > 0) {
+        fputs("kei: net.workers must be called before any task that takes a capability starts\n", stderr);
+        exit(104);
+    }
+    kei_sched_share = n;
+#endif
     pid_t *kids = (pid_t *)calloc((size_t)n, sizeof(pid_t));
     fflush(stdout); fflush(stderr);
     for (int64_t i = 0; i < n; i++) {
@@ -1299,6 +1551,8 @@ static int64_t kei_x_sys_now_ms(void) { return (int64_t)clock() * 1000 / CLOCKS_
 static int64_t kei_x_sys_unix_time(void) { return (int64_t)time(NULL); }
 static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms) { (void)host; (void)port; (void)timeout_ms; return -ENOSYS; }
 static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) { (void)h; (void)wr; (void)timeout_ms; return -1; }
+static int64_t kei_x_sys_conns(void) { return 0; }
+static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) { (void)h; (void)max; (void)timeout_ms; return kei_str_lit("", 0); }
 static kei_arr *kei_x_sys_strerror(int64_t code) { (void)code; return kei_str_lit("networking is not supported on this platform", 44); }
 static kei_arr *kei_x_sys_peer(int64_t h) { (void)h; return kei_str_lit("", 0); }
 static bool kei_x_sys_stopping(void) { return false; }
@@ -1347,13 +1601,31 @@ enum Owned {
     /// a channel (its storage): the body stops receiving before the tasks
     /// are waited for, and it is freed after them
     Chan(String),
+    /// a scope whose tasks without a handle are waited for when its body
+    /// ends (roadmap C3)
+    Started(String),
+}
+
+/// Does the body of scope `scope` start a task without a handle?
+fn starts_in(stmts: &[Stmt], scope: &str) -> bool {
+    stmts.iter().any(|s| match &s.kind {
+        StmtKind::Expr(Expr { kind: ExprKind::Spawn(sc, _), .. }) => sc == scope,
+        StmtKind::If { then_b, else_b, .. } => starts_in(then_b, scope) || starts_in(else_b, scope),
+        StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => starts_in(body, scope),
+        StmtKind::Match { arms, .. } => arms.iter().any(|(_, b)| starts_in(b, scope)),
+        StmtKind::Select { arms, after } => {
+            arms.iter().any(|(_, b)| starts_in(b, scope)) || after.as_ref().is_some_and(|a| starts_in(&a.body, scope))
+        }
+        _ => false,
+    })
 }
 
 /// The functions that `let t = s.spawn(...)` runs in these statements.
 fn spawned_in<'a>(stmts: &'a [Stmt], out: &mut Vec<&'a str>) {
     for s in stmts {
         match &s.kind {
-            StmtKind::Let { init: Expr { kind: ExprKind::Spawn(_, call), .. }, .. } => {
+            StmtKind::Let { init: Expr { kind: ExprKind::Spawn(_, call), .. }, .. }
+            | StmtKind::Expr(Expr { kind: ExprKind::Spawn(_, call), .. }) => {
                 if let ExprKind::Call(g, _) = &call.kind {
                     out.push(g.as_str());
                 }
@@ -1461,6 +1733,9 @@ impl<'a> Cg<'a> {
             tmp: 0,
             temps: Vec::new(),
             owned_frames: Vec::new(),
+            scope_body: None,
+            spawned_after: HashMap::new(),
+            spawned_start: HashMap::new(),
             tasks: HashMap::new(),
             no_hoist: 0,
             in_pre: false,
@@ -1657,6 +1932,7 @@ impl<'a> Cg<'a> {
         for o in owned {
             match o {
                 Owned::Chan(_) => {}
+                Owned::Started(sc) => self.line(indent, &format!("kei_scope_join(&k_sc_{sc});")),
                 Owned::Value(n, t) => {
                     if let Some(r) = self.release(n, t) {
                         self.line(indent, &r);
@@ -1713,13 +1989,41 @@ impl<'a> Cg<'a> {
             fields.push(format!(".a{i} = {}", self.unshare(v, &p.ty)));
         }
         // a task with a channel end may block, so it gets a thread of its own
-        let start = if fd.params.iter().any(|p| p.ty.is_chan()) { "kei_task_spawn_own" } else { "kei_task_spawn" };
+        // so does a task with a capability: its I/O may block (roadmap C3)
+        let start = if fd.params.iter().any(|p| p.ty.is_chan() || matches!(p.ty, TypeRef::Io | TypeRef::Cap(_))) {
+            "kei_task_spawn_own"
+        } else {
+            "kei_task_spawn"
+        };
         let s = format!("k_tk_{g} v_{name} = {{ {} }}; {joins}{start}(&v_{name}.t);", fields.join(", "));
         self.emit(ind, &s);
         self.tasks.insert(name.to_string(), (g.clone(), fd.ret.clone()));
         if let Some(f) = self.owned_frames.last_mut() {
             f.push(Owned::Task(format!("v_{name}"), fd.ret.clone()));
         }
+    }
+
+    /// `s.spawn(f, x)` as a statement (roadmap C3): the task's record lives
+    /// on the heap and is freed by the task's thread when it returns; the
+    /// scope waits for every such task when its body ends.
+    fn start(&mut self, ind: usize, scope: &str, call: &Expr) {
+        let ExprKind::Call(g, args) = &call.kind else { return };
+        let Some(&fd) = self.fns.get(g.as_str()) else { return };
+        let p = self.fresh("k_st");
+        let mut fields = vec![format!(".t = {{ .run = k_tkrun_{g}, .scope = &k_sc_{scope} }}")];
+        let mut joins = String::new();
+        for (i, (a, pm)) in args.iter().zip(&fd.params).enumerate() {
+            let (v, _) = self.owned(a, false);
+            if let TypeRef::Chan(end, _) = &pm.ty {
+                let _ = write!(joins, "kei_chan_add({v}, {}); ", (*end == ChanEnd::Send) as u8);
+            }
+            fields.push(format!(".a{i} = {}", self.unshare(v, &pm.ty)));
+        }
+        let s = format!(
+            "{{ k_tk_{g} *{p} = (k_tk_{g} *)kei_task_alloc(sizeof(k_tk_{g})); *{p} = (k_tk_{g}){{ {} }}; {joins}kei_task_start(&{p}->t); }}",
+            fields.join(", ")
+        );
+        self.emit(ind, &s);
     }
 
     /// Expression in a copy context (binding, storing, returning).
@@ -2272,13 +2576,33 @@ impl<'a> Cg<'a> {
 
     fn stmts(&mut self, f: &FnDecl, stmts: &[Stmt], indent: usize) {
         self.vars.push(HashMap::new());
-        self.owned_frames.push(Vec::new());
+        // the body of a scope that starts tasks without a handle waits for
+        // them first when it ends
+        self.owned_frames.push(self.scope_body.take().map(|sc| vec![Owned::Started(sc)]).unwrap_or_default());
         // the scope body receives on a channel up to its last use of it
         // (roadmap C2): after that statement, sends fail once no receiving
         // task is left
         let ends: Vec<(usize, &str)> = chans_declared(stmts).into_iter().map(|c| (last_use(stmts, c), c)).collect();
+        // ... and it may still start tasks that send on it up to the last
+        // statement that passes it to a task: the channel cannot close
+        // before (roadmap C3)
+        for c in chans_declared(stmts) {
+            let at = last_spawn(stmts, c);
+            match stmts.get(at) {
+                Some(s) if at > 0 || !declares(s, c) => close_points(s, c, &mut self.spawned_after, &mut self.spawned_start),
+                _ => self.spawned_after.entry(stmts.as_ptr() as usize + at * std::mem::size_of::<Stmt>()).or_default().push(c.to_string()),
+            }
+        }
+        if !stmts.is_empty() {
+            for c in self.spawned_start.remove(&(stmts.as_ptr() as usize)).unwrap_or_default() {
+                self.line(indent, &format!("kei_chan_body_spawned(&k_chs_{c});"));
+            }
+        }
         for (i, s) in stmts.iter().enumerate() {
             self.stmt(f, s, indent);
+            for c in self.spawned_after.remove(&(s as *const Stmt as usize)).unwrap_or_default() {
+                self.line(indent, &format!("kei_chan_body_spawned(&k_chs_{c});"));
+            }
             for (_, c) in ends.iter().filter(|(u, _)| *u == i) {
                 self.line(indent, &format!("kei_chan_body_done(&k_chs_{c});"));
             }
@@ -2585,6 +2909,7 @@ impl<'a> Cg<'a> {
                     self.check(ind, &c, "assertion", e.span.line);
                 }
             }
+            StmtKind::Expr(Expr { kind: ExprKind::Spawn(scope, call), .. }) => self.start(ind, scope, call),
             StmtKind::Expr(e) => {
                 let (x, _) = self.borrow(e, false);
                 self.emit(ind, &format!("(void)({x});"));
@@ -2592,6 +2917,9 @@ impl<'a> Cg<'a> {
             StmtKind::Scope { name, body } => {
                 self.line(ind, "{");
                 self.line(ind + 1, &format!("kei_scope k_sc_{name} = {{0}};"));
+                if starts_in(body, name) {
+                    self.scope_body = Some(name.clone());
+                }
                 self.stmts(f, body, ind + 1);
                 self.line(ind, "}");
             }
@@ -2942,9 +3270,15 @@ impl<'a> Cg<'a> {
         for (i, p) in fd.params.iter().enumerate() {
             let _ = write!(s, " {} a{i};", self.cty(&p.ty));
         }
-        let _ = writeln!(s, " {} r; }} k_tk_{g};", self.cty(&fd.ret));
+        let unit = matches!(fd.ret, TypeRef::Unit);
+        if unit {
+            let _ = writeln!(s, " }} k_tk_{g};");
+        } else {
+            let _ = writeln!(s, " {} r; }} k_tk_{g};", self.cty(&fd.ret));
+        }
         let args: Vec<String> = (0..fd.params.len()).map(|i| format!("x->a{i}")).collect();
-        let _ = write!(s, "static void k_tkrun_{g}(kei_task *tp) {{ k_tk_{g} *x = (k_tk_{g} *)tp; x->r = k_{g}({}); ", args.join(", "));
+        let set = if unit { "" } else { "x->r = " };
+        let _ = write!(s, "static void k_tkrun_{g}(kei_task *tp) {{ k_tk_{g} *x = (k_tk_{g} *)tp; {set}k_{g}({}); ", args.join(", "));
         for (i, p) in fd.params.iter().enumerate() {
             if let TypeRef::Chan(end, _) = &p.ty {
                 let _ = write!(s, "kei_chan_leave(x->a{i}, {}); ", (*end == ChanEnd::Send) as u8);
@@ -4201,6 +4535,58 @@ fn declares(s: &Stmt, name: &str) -> bool {
 fn last_use(stmts: &[Stmt], name: &str) -> usize {
     let decl = stmts.iter().position(|s| declares(s, name)).unwrap_or(0);
     stmts.iter().rposition(|s| !declares(s, name) && stmt_names(s, name)).filter(|&u| u > decl).unwrap_or(decl)
+}
+
+/// Where the scope body has passed the channel `name` to its last task, for
+/// `s`, the last statement of its block that does (roadmap C3): right after
+/// it, or, when it branches (and does not loop), in each branch after that
+/// branch's last such statement (at its start if it has none). Inside a
+/// loop a later round may start another task, so the point is after the
+/// loop. Marking a point more than once is harmless: the runtime counts the
+/// body once.
+fn close_points(s: &Stmt, name: &str, after: &mut HashMap<usize, Vec<String>>, start: &mut HashMap<usize, Vec<String>>) {
+    let mut block = |b: &[Stmt]| match b.iter().rposition(|x| stmt_spawns_with(x, name)) {
+        Some(j) => close_points(&b[j], name, after, start),
+        None if !b.is_empty() => start.entry(b.as_ptr() as usize).or_default().push(name.to_string()),
+        None => {}
+    };
+    match &s.kind {
+        StmtKind::If { then_b, else_b, .. } => {
+            block(then_b);
+            block(else_b);
+        }
+        StmtKind::Match { arms, .. } => arms.iter().for_each(|(_, b)| block(b)),
+        StmtKind::Select { arms, after: af } => {
+            arms.iter().for_each(|(_, b)| block(b));
+            if let Some(a) = af {
+                block(&a.body);
+            }
+        }
+        StmtKind::Scope { body, .. } => block(body),
+        _ => {}
+    }
+    // also right after the statement itself: covers empty branches
+    after.entry(s as *const Stmt as usize).or_default().push(name.to_string());
+}
+
+/// The index of the last statement that passes the channel declared in
+/// these statements to a task: its declaration if none does.
+fn last_spawn(stmts: &[Stmt], name: &str) -> usize {
+    let decl = stmts.iter().position(|s| declares(s, name)).unwrap_or(0);
+    stmts.iter().rposition(|s| !declares(s, name) && stmt_spawns_with(s, name)).filter(|&u| u > decl).unwrap_or(decl)
+}
+
+fn stmt_spawns_with(s: &Stmt, name: &str) -> bool {
+    let b = |xs: &[Stmt]| xs.iter().any(|s| stmt_spawns_with(s, name));
+    let sp = |e: &Expr| matches!(&e.kind, ExprKind::Spawn(_, call) if expr_names(call, name));
+    match &s.kind {
+        StmtKind::Let { init, .. } | StmtKind::Expr(init) => sp(init),
+        StmtKind::If { then_b, else_b, .. } => b(then_b) || b(else_b),
+        StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => b(body),
+        StmtKind::Match { arms, .. } => arms.iter().any(|(_, x)| b(x)),
+        StmtKind::Select { arms, after } => arms.iter().any(|(_, x)| b(x)) || after.as_ref().is_some_and(|a| b(&a.body)),
+        _ => false,
+    }
 }
 
 fn stmt_names(s: &Stmt, name: &str) -> bool {
