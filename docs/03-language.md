@@ -373,7 +373,7 @@ fn name(a: Int, b: Bool) -> Int
 { ... }
 ```
 
-- 仕様式（`requires` / `ensures` / `invariant` / `assert`）では `==>`、`forall i in lo..hi: e`、`exists`、`match` 式が使えます。仕様の算術は数学的整数（上限なし）です。仕様の中で読む添字や `substr` の範囲も（再帰する `spec fn` の本体ではどの引数に対しても）配列や文字列の範囲内でなければなりません。コードと同じく `&&`・`==>`・`||`・`if`・`match` と量化子の範囲がその条件になり、仕様の中で呼ぶ関数はその `requires` と引数の型を満たす必要があり、再帰しない `spec fn` は使った場所で調べます。篩型の述語も範囲内で読む必要があります。`[3]` に対する `ensures result[1] == 3` は「specification reads within bounds」の誤りです。
+- 仕様式（`requires` / `ensures` / `invariant` / `assert`）では `==>`、`forall i in lo..hi: e`、`exists`、`match` 式が使えます。仕様の算術は数学的整数（上限なし）です。仕様の中で読む添字や `substr` の範囲も（再帰する `spec fn` の本体ではどの引数に対しても）配列や文字列の範囲内でなければなりません。コードと同じく、`&&`・`==>`・`||`・`if`・`match` と量化子の範囲がその前提になります。仕様の中で呼ぶ関数は、その `requires` と引数の型を満たす必要があります。再帰しない `spec fn` は使った場所で調べます。篩型の述語も範囲内で読む必要があります。たとえば `[3]` を返す関数の `ensures result[1] == 3` は、「specification reads within bounds」を証明できない誤り（`K0301`）になります。
 - 式としての `if c { a } else { b }`（`else` は必須、`else if` で続けられる）と、`Bool` に対する `match b { true => ..., false => ... }` は、通常の式でも再帰 `spec fn` の場合分けでも使えます（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）。
 - 仕様から呼べるのは `spec fn` と、本体が `{ return <式> }` だけの純粋関数です。後者は仕様の中で定義が展開されます。
 - 実行コードからの呼び出しはモジュラーに検証されます（呼び出し先の `requires` を証明し、`ensures` を仮定します）。
