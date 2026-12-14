@@ -154,7 +154,7 @@ claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトの
 
 ソルバーが決められなかった義務（`K0302`）のうち、整数と真偽値で書けるもの（非線形の算術など）は、`kei export-lean` で Lean 4 の定理として書き出せます。`lean/`（単一ファイルでは `lean-NAME/`）の `Proofs.lean` に証明を書くと、`kei verify`・`kei build`・`kei cert` が Lean で検査して取り込み、証明書の水準は `proved(lean)` になります。検査は Kei がいま作った命題に対して隔離したディレクトリで行い、カーネルで宣言を検査し直し、`sorry` や独自の公理、構文の追加を拒否します（[ADR 0044](docs/adr/0044-lean-export.md)）。
 
-`extern fn`（C で書かれた暗号や OS の実装）の契約は、検証器が信じる前提です。`kei test` と `kei cert` は、外の世界を変えない extern（ケイパビリティなし、乱数や時刻を読むだけのもの）を PBT で呼び、C の実装が契約を守ることを確かめます。証明書の `trusted_externs` には、extern ごとに `tested(1000, 42)` のような証拠か、テストしない理由が載ります。導入時には、C 側だけが鍵の長さを要求していた暗号 extern 8 つを見つけて契約に加えました（[ADR 0046](docs/adr/0046-tested-externs.md)）。
+`extern fn`（C で書かれた暗号や OS の実装）の契約は、検証器が信じる前提です。`kei test` と `kei cert` は、外の世界を変えない extern（ケイパビリティを受け取らないものと、乱数や時刻を読むだけのもの）を PBT で呼び、C の実装が契約を守ることを確かめます。証明書の `trusted_externs` には、extern ごとに `tested(1000, 42)` のような証拠か、テストしない理由が載ります。導入時には、C 側では鍵などの長さを要求しているのに契約に書かれていなかった暗号 extern 8 つを見つけ、その条件を契約に加えました（[ADR 0046](docs/adr/0046-tested-externs.md)）。
 
 `kei spec-lock` は、人がレビューした契約を `kei.spec` に凍結します。対象は公開関数の契約、公開の `spec fn` と型、`property`・`example`・プロトコル、そしてそれらが使う定義と型です。凍結した後は、契約を弱めたり定義を書き換えたりすると、`kei check`・`kei verify`・`kei build` などすべてのコマンドが `K0604` で止まります。エージェントが変えられるのは実装と証明だけです。凍結を更新するのは人の役目で、このコマンドは MCP からは実行できません。`kei.spec` の変更は `kei review` が必ず「Read these」に挙げます（[ADR 0042](docs/adr/0042-frozen-contracts.md)）。
 

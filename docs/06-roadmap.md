@@ -275,7 +275,7 @@ graph LR
 **V9 extern の契約テスト必須化**
 - 内容: `extern fn` に `ensures` を書いた場合、それを PBT で必ず検査する（信頼基盤を「信じる」から「テストで裏付ける」へ）。
 - 完了条件: std の全 `extern` に契約と PBT があり、`kei cert` の `trusted_externs` に `tested(n, seed)` が載る。
-- 実装: テストのときだけ、extern ごとに同じ契約で本体が呼び出しだけのラッパー `NAME@extern` を作り、PBT ハーネスで C の実装に対して `ensures` を検査する（import した std の extern も対象、`requires` が固定する `Str` の長さはその長さで生成）。対象は外の世界を変えない extern（ケイパビリティなし、`Rand`・`Clock`）。`trusted_externs` は `{"name", "evidence"}` の列になり、証拠は `tested(n, seed)`・`failed: ...`・`untested: 理由`。導入時に暗号 extern 8 つの `requires` に C 側が要求する長さが抜けていたのを見つけて補った。`Fs`・`Net`・`Console`・`Proc`・`Env` の extern は理由付きで `untested` のまま残り、一時ディレクトリに閉じ込めた `Fs` のテストは今後（[ADR 0046](adr/0046-tested-externs.md)、`src/main.rs` の単体テスト）。
+- 実装: テストのときだけ、extern ごとに同じ契約で本体が呼び出しだけのラッパー `NAME@extern` を作り、PBT ハーネスで C の実装に対して `ensures` を検査する（import した std の extern も対象、`requires` が固定する `Str` の長さはその長さで生成）。対象は外の世界を変えない extern（ケイパビリティなし、`Rand`・`Clock`）。`trusted_externs` は `{"name", "evidence"}` の列になり、証拠は `tested(n, seed)`・`failed: ...`・`untested: 理由`。導入時に、暗号 extern 8 つの `requires` から C 側が要求する長さが抜けていたのを見つけて補った。`Fs`・`Net`・`Console`・`Proc`・`Env` の extern は理由付きで `untested` のまま残る。一時ディレクトリに閉じ込めた `Fs` のテストは今後の課題（[ADR 0046](adr/0046-tested-externs.md)、`src/main.rs` の単体テスト）。
 
 **V10 逃げ道ゼロの CI ゲートと保証レベルの差分検出**
 - 内容: `kei verify --strict` は `assume`・`--allow-tested`・`--no-verify`・既定より長いタイムアウト・`trusted` 指定を 1 つでも含むと失敗する。`kei cert --diff <base>` は 2 つの証明書を比べ、保証レベルの低下（proved → tested など）、逃げ道の追加、契約の変更を JSON で列挙する。リポジトリの CI に両方を入れる。
