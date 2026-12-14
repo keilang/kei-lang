@@ -28,6 +28,7 @@ extern fn crypto_chacha20poly1305_seal(key: Str, nonce: Str, aad: Str, plain: St
     requires len(key) == 32 && len(nonce) == 12
     ensures len(result) == len(plain) + 16
 extern fn crypto_chacha20poly1305_open(key: Str, nonce: Str, aad: Str, sealed: Str) -> Str
+    requires len(key) == 32 && len(nonce) == 12
     ensures 1 <= len(result)
     ensures result[0] != 1 || len(result) == len(sealed) - 15
 extern fn crypto_x25519_public(secret: Str) -> Str
@@ -46,6 +47,7 @@ extern fn crypto_ed25519_verify(public: Str, msg: Str, sig: Str) -> Bool
 extern fn crypto_equal(a: Str, b: Str) -> Bool
     ensures result ==> len(a) == len(b)
 extern fn crypto_random(rng: Rand, n: Int) -> Str
+    requires 0 <= n && n <= 1048576
     ensures len(result) == 0 || len(result) == n
 extern fn crypto_p256_verify(h: Int, public: Str, msg: Str, sig: Str) -> Bool
 extern fn crypto_rsa_pss_verify(h: Int, n: Str, e: Str, salt: Int, sig: Str, msg: Str) -> Bool

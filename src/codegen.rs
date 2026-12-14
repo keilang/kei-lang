@@ -3510,10 +3510,25 @@ pub fn erase_ghosts(prog: &Program) -> Program {
 /// The suffix of the test wrapper of an `extern fn` (roadmap V9).
 pub const EXTERN_TEST: &str = "@extern";
 
-/// Whether a function is the test wrapper of an extern, by its Kei or its C
-/// name.
-pub fn is_extern_test(name: &str) -> bool {
-    name.ends_with(EXTERN_TEST) || name.ends_with("_x40_extern")
+/// Whether a function is the test wrapper of an extern (in the Kei program
+/// or in its C-named copy). Decided by what it is, not by its name alone: a
+/// function whose body only calls a testable extern with its own
+/// parameters, so even a user function that happened to look like one
+/// would be just as harmless to run.
+pub fn is_extern_test(prog: &Program, f: &FnDecl) -> bool {
+    let Some(base) = f.name.strip_suffix(EXTERN_TEST).or_else(|| f.name.strip_suffix("_x40_extern")) else { return false };
+    let Some(e) = prog.fns.iter().find(|e| e.name == base && extern_testable(e)) else { return false };
+    let call = match f.body.as_slice() {
+        [Stmt { kind: StmtKind::Return(Some(c)) | StmtKind::Expr(c), .. }] => c,
+        _ => return false,
+    };
+    let ExprKind::Call(callee, args) = &call.kind else { return false };
+    f.kind == FnKind::Function
+        && callee == &e.name
+        && f.params.len() == e.params.len()
+        && f.params.iter().zip(&e.params).all(|(a, b)| a.name == b.name && a.ty == b.ty && !a.inout)
+        && args.len() == f.params.len()
+        && args.iter().zip(&f.params).all(|(a, p)| matches!(&a.kind, ExprKind::Var(v) if *v == p.name))
 }
 
 /// Whether property-based testing can call this `extern fn`: no channel or
@@ -3574,11 +3589,11 @@ pub fn testable(prog: &Program) -> Vec<&FnDecl> {
         // Imported packages are tested in their own module, not by importers;
         // the wrappers of their externs are tested everywhere (they are the
         // evidence for the trusted base of this program).
-        .filter(|f| is_extern_test(&f.name) || (!f.name.contains('.') && !f.name.contains("_x2e_")))
+        .filter(|f| is_extern_test(prog, f) || (!f.name.contains('.') && !f.name.contains("_x2e_")))
         // initial states are checked by the protocol explorer and by
         // stateful testing of actors
         .filter(|f| !prog.protocols.iter().any(|p| p.init == f.name) && !prog.actors.iter().any(|a| a.init == f.name))
-        .filter(|f| is_extern_test(&f.name) || f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout))
+        .filter(|f| is_extern_test(prog, f) || f.params.iter().all(|p| !p.ty.is_cap() && !p.ty.is_chan() && !p.inout))
         .collect()
 }
 
@@ -3936,6 +3951,46 @@ fn fixed_lengths(prog: &Program, f: &FnDecl) -> Vec<(String, i64)> {
     out
 }
 
+/// String lengths that the contracts of an extern's package compare with
+/// `len(..)` (`len(key) == 32`, `len(result) == 1120`), and a few lengths
+/// past a hash block.
+fn length_hints(prog: &Program, f: &FnDecl) -> Vec<i64> {
+    fn walk(e: &Expr, out: &mut Vec<i64>) {
+        match &e.kind {
+            ExprKind::Binary(op, a, b) => {
+                if matches!(op, BinOp::Eq | BinOp::Le | BinOp::Lt | BinOp::Ge | BinOp::Gt) {
+                    for (l, k) in [(a, b), (b, a)] {
+                        if let (ExprKind::Call(n, _), ExprKind::Int(k)) = (&l.kind, &k.kind) {
+                            if n == "len" && (1..=1 << 16).contains(k) && !out.contains(k) {
+                                out.push(*k);
+                            }
+                        }
+                    }
+                }
+                walk(a, out);
+                walk(b, out);
+            }
+            ExprKind::Unary(_, a) => walk(a, out),
+            _ => {}
+        }
+    }
+    let pkg = |n: &str| n.rfind("_x2e_").or_else(|| n.rfind('.')).map(|i| n[..i].to_string());
+    let Some(own) = pkg(&f.name) else { return vec![200, 1000] };
+    let mut out = Vec::new();
+    for g in prog.fns.iter().filter(|g| pkg(&g.name).as_deref() == Some(own.as_str())) {
+        for e in g.requires.iter().chain(&g.ensures) {
+            walk(e, &mut out);
+        }
+    }
+    for k in [200, 1000] {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
 pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iterations: u64, seed: u64) -> String {
     let mut o = String::from(HARNESS_PRELUDE);
     o.push_str(&harness_types(prog));
@@ -3951,6 +4006,10 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
         let args: Vec<String> = f.params.iter().map(|p| format!("a->{}", p.name)).collect();
         let args = args.join(", ");
         let fixed = fixed_lengths(prog, f);
+        // the test of an extern also tries the string lengths its package's
+        // contracts name (keys, nonces, ciphertexts), which random lengths
+        // would never reach, so the checks behind them run too
+        let hints = if is_extern_test(prog, f) { length_hints(prog, f) } else { Vec::new() };
         // a capability (only an extern's test wrapper has one) is a token
         // with no value: zero, and nothing to print or shrink
         let gen: String = f
@@ -3959,6 +4018,12 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
             .filter(|p| !p.ty.is_cap())
             .map(|p| match fixed.iter().find(|(n, _)| *n == p.name) {
                 Some((_, k)) => format!("a.{} = kg_str_len({k}); ", p.name),
+                None if !hints.is_empty() && prog.base(&p.ty) == TypeRef::Str => format!(
+                    "{{ static const int64_t h[] = {{ {} }}; a.{} = kr_next() % 2 ? kg_str_len(h[kr_next() % {}]) : kg_str_(); }} ",
+                    hints.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(", "),
+                    p.name,
+                    hints.len()
+                ),
                 None => format!("a.{} = kg_{}_{}(); ", p.name, tid(prog, &p.ty), alias_suffix(prog, &p.ty)),
             })
             .collect();

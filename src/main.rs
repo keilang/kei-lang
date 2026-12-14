@@ -1084,7 +1084,12 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
         } else if o.allow_tested {
             let results = run_tests(&c.prog, o, &load_regressions(path, &c.prog));
             let failed = match &results {
-                Ok(r) => r.iter().any(|x| x["status"] != "pass" && x["status"] != "weak"),
+                // an extern's test that did not finish (timeout, too many
+                // discards) says nothing about this program's code; a failure
+                // does
+                Ok(r) => {
+                    r.iter().any(|x| x["status"] != "pass" && x["status"] != "weak" && (x["kind"] != "extern" || x["status"] == "fail"))
+                }
                 Err(_) => true,
             };
             if failed {
@@ -1189,7 +1194,10 @@ fn run_tests(prog: &Program, o: &Opts, regressions: &HashMap<String, Vec<Vec<i64
     }
     let mut res = run_harness(prog, &seeds, o.n, o.seed, &[], Run::TESTS)?;
     for v in res.iter_mut() {
-        if let Some(name) = v["fn"].as_str().map(str::to_string) {
+        if let Some(mut name) = v["fn"].as_str().map(str::to_string) {
+            if v["kind"] == "extern" {
+                name = format!("{name}{}", codegen::EXTERN_TEST);
+            }
             let r = regressions.get(&name).map(|r| r.len()).unwrap_or(0);
             v["smt_seeds"] = json!(seeds.get(&names::c_ident(&name)).map(|s| s.len() - r).unwrap_or(0));
             if r > 0 {
@@ -1628,8 +1636,10 @@ fn run_harness(
                 res.push(v);
             }
         }
-        // a crash (a signal, no exit code) must not read as "all passed"
-        if out.status.code().is_none() {
+        // a crash (a signal, or an exit status other than 0 for all passed, 1
+        // for a failure and 124 for a timeout, such as the runtime giving up
+        // on an allocation) must not read as "all passed"
+        if !matches!(out.status.code(), Some(0 | 1 | 124)) {
             return Err(format!(
                 "the property-based test harness crashed ({}) after {} result(s); not every function was tested",
                 out.status,
@@ -1905,7 +1915,10 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             let evidence = match (codegen::extern_untestable(f), row) {
                 (Some(why), _) => format!("untested: {why}"),
                 (None, row) => match row {
-                    None => "untested: no test result".to_string(),
+                    None => {
+                        ok = false;
+                        "untested: no test result".to_string()
+                    }
                     Some(v) if v["status"] == "pass" || v["status"] == "weak" => format!("tested({}, {})", v["tests"], o.seed),
                     Some(v) if v["status"] == "fail" => {
                         ok = false;
@@ -2313,6 +2326,29 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
     for e in next.iter().filter(|e| !old_externs.contains(&extern_name(e))) {
         changes.push(json!({"kind": "trusted_extern_added", "name": e, "fails": true}));
     }
+    // the evidence for a trusted extern (roadmap V9): tested before and
+    // failed or untested now lowers the assurance
+    let evidence = |certs: &[serde_json::Value]| -> HashMap<String, String> {
+        let mut m = HashMap::new();
+        for e in certs.iter().flat_map(|c| c["trusted_externs"].as_array().cloned().unwrap_or_default()) {
+            if let Some(ev) = e["evidence"].as_str() {
+                m.insert(review::extern_name(&e).to_string(), ev.to_string());
+            }
+        }
+        m
+    };
+    let (oev, nev) = (evidence(&old), evidence(&new));
+    let mut ekeys: Vec<&String> = nev.keys().collect();
+    ekeys.sort();
+    for k in ekeys {
+        let (Some(a), b) = (oev.get(k), &nev[k]) else { continue };
+        if a.starts_with("tested") && !b.starts_with("tested") {
+            changes.push(json!({"kind": "extern_evidence_lowered", "name": k, "from": a, "to": b, "fails": true}));
+        }
+    }
+    for k in nev.iter().filter(|(k, v)| v.starts_with("failed") && !oev.contains_key(*k)).map(|x| x.0) {
+        changes.push(json!({"kind": "extern_test_failed", "name": k, "to": nev[k], "fails": true}));
+    }
     let failing = changes.iter().filter(|c| c["fails"] == true).count();
     if as_json {
         println!("{}", serde_json::to_string_pretty(&json!({"ok": failing == 0, "changes": changes})).unwrap());
@@ -2637,6 +2673,25 @@ mod tests {
         rhs.kind = ExprKind::Int(31);
         let bad = run_tests(&c.prog, &o, &HashMap::new()).unwrap();
         assert_eq!(row(&bad)["status"], "fail", "{bad:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only real wrappers are tested with their capabilities: a user
+    /// function whose C name looks like one is not run.
+    #[test]
+    fn a_lookalike_of_an_extern_test_is_not_run() {
+        let dir = std::env::temp_dir().join(format!("kei-v9-lookalike-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.kei");
+        std::fs::write(
+            &file,
+            "fn log_x40_extern(io: Io, n: Int) -> Int {\n    println(io, n)\n    return n\n}\n\nfn main(io: Io) {\n    let x = log_x40_extern(io, 1)\n}\n",
+        )
+        .unwrap();
+        let o = Opts { n: 10, ..Default::default() };
+        let c = front(file.to_str().unwrap(), &o).unwrap_or_else(|_| panic!("front"));
+        let res = run_tests(&c.prog, &o, &HashMap::new()).unwrap();
+        assert!(res.iter().all(|v| v["fn"] != "log_x40_extern"), "{res:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
