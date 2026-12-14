@@ -1,0 +1,29 @@
+// Roadmap C4: the order in which three tasks reach a channel depends on the
+// seed, and only on the seed. `kei test --simulate --seed S -n 1` prints
+// the same order every time for the same S.
+import "std/os"
+import "std/strconv"
+
+fn report(id: Int, out: Send<Int>) {
+    let sent = out.send(id)
+}
+
+fn main(io: Io) {
+    var order = ""
+    scope s {
+        let ch: Chan<Int> = s.channel(3)
+        s.spawn(report, 1, ch)
+        s.spawn(report, 2, ch)
+        s.spawn(report, 3, ch)
+        var go = true
+        while go
+            decreases *
+        {
+            match ch.recv() {
+                Some(id) => { order = order + strconv.format_int(id) }
+                None => { go = false }
+            }
+        }
+    }
+    os.print(io, order + "\n")
+}

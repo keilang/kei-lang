@@ -63,6 +63,9 @@ pub struct Cg<'a> {
     /// When true (executable builds with `main`), emit only functions reachable
     /// from `main` (and refinement predicates in Checked mode).
     prune_dead: bool,
+    /// a build for `kei test --simulate` (roadmap C4): every task, main
+    /// included, runs on the deterministic scheduler of runtime/threads.c
+    simulate: bool,
     /// helpers for channels (roadmap C2), made as channels are emitted and
     /// placed before the function bodies (at `chan_at`)
     chan_out: String,
@@ -532,6 +535,10 @@ static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
     if (i < 0 || i >= s->len) kei_fail("string index out of bounds", line);
     return s->data[i];
 }
+/* kei_str_at for string reads inside contracts: out of line, like kei_at_spec */
+static KEI_NOINLINE int64_t kei_str_at_spec(kei_arr *s, int64_t i, int line) {
+    return kei_str_at(s, i, line);
+}
 static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
 static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
 /* a line from one task is never split by a line from another */
@@ -819,6 +826,11 @@ static kei_arr *kei_x_fs_list(kei_arr *path) {
 /* Wall-clock milliseconds, kept within the dates std/time covers
    (0001-01-01 to 9999-12-31), as its extern contract promises. */
 static int64_t kei_x_time_unix_ms(void) {
+#ifdef KEI_SIM
+    /* a simulation starts at 2025-01-01T00:00:00Z on its virtual clock */
+    KEI_SIM_POINT();
+    return INT64_C(1735689600000) + kei_sim_now;
+#endif
     struct timespec ts;
     int64_t ms;
     if (timespec_get(&ts, TIME_UTC) != TIME_UTC) ms = (int64_t)time(NULL) * 1000;
@@ -828,6 +840,10 @@ static int64_t kei_x_time_unix_ms(void) {
     return ms;
 }
 static int64_t kei_x_time_mono_ms(void) {
+#ifdef KEI_SIM
+    KEI_SIM_POINT();
+    return kei_sim_now;
+#endif
 #ifdef _WIN32
     return (int64_t)GetTickCount64();
 #else
@@ -853,7 +869,10 @@ static void kei_x_time_sleep_ms(int64_t ms) {
 static kei_arr *kei_x_rand_bytes(int64_t n) {
     kei_arr *o = kei_arr_alloc(n, 1, 0);
     int ok = 1;
-#if defined(_WIN32)
+#if defined(KEI_SIM)
+    /* under simulation the bytes come from the run's seed */
+    for (int64_t i = 0; i < n; i++) o->data[i] = (unsigned char)(kei_sim_next(&kei_sim_rand_rng) >> 56);
+#elif defined(_WIN32)
     for (int64_t i = 0; i < n && ok; i++) {
         unsigned int r;
         if (rand_s(&r) != 0) ok = 0;
@@ -896,7 +915,7 @@ const RUNTIME_MLKEM: &str = concat!(include_str!("../runtime/libcrux/mlkem.c"), 
 const RUNTIME_NET: &str = r#"/* ---- std/net: TCP sockets, a readiness poller (epoll / kqueue), clocks and
    worker processes. A handle is (generation << 32) | fd: a handle used after
    its socket was closed (even if the fd number was reused) is rejected. */
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(KEI_SIM)
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -1535,6 +1554,255 @@ static int64_t kei_x_sys_workers(int64_t n) {
     }
     exit(0);
 }
+#elif defined(KEI_SIM)
+/* ---- std/net under `kei test --simulate` (roadmap C4): an in-memory
+   network in the one process. A listener is known by its port (the host is
+   not looked at); a connection is a pair of sockets, each with a receive
+   buffer of KEI_SN_BUF bytes. Reads and writes move a random part of what
+   they could (seeded, like the scheduler), so a program meets short reads
+   and short writes; a closed side reads as the end of the stream on the
+   other. Every call is a point where the scheduler may switch tasks, and a
+   wait parks the task until a socket changes or its virtual deadline
+   passes. A handle is (1 << 32) | index; indices are not reused. */
+#include <time.h>
+#define KEI_SN_BUF 65536
+typedef struct {
+    uint8_t kind;      /* 0 closed, 1 listener, 2 connection */
+    uint8_t eof;       /* the other side has closed */
+    uint8_t accepted;  /* counted in sys_conns */
+    uint8_t want;      /* readiness sys_wait reports: 1 read, 2 write */
+    int64_t port;
+    int64_t peer;      /* the other side's index, -1 once it closed */
+    int64_t *acc;      /* a listener's connections not yet accepted */
+    int64_t nacc, capacc;
+    unsigned char *buf;
+    int64_t len;
+} kei_sn_sock;
+static kei_sn_sock *kei_sn = 0;
+static int64_t kei_sn_n = 0, kei_sn_cap = 0, kei_sn_conns = 0;
+static pthread_mutex_t kei_sn_mu = PTHREAD_MUTEX_INITIALIZER;
+static kei_cond kei_sn_cv = KEI_COND_INIT;
+static KEI_TLS int64_t kei_net_status = 0;
+static int64_t kei_sn_new(uint8_t kind) {
+    if (kei_sn_n == kei_sn_cap) {
+        int64_t n = kei_sn_cap ? kei_sn_cap * 2 : 64;
+        kei_sn_sock *p = (kei_sn_sock *)realloc(kei_sn, (size_t)n * sizeof *p);
+        if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+        kei_sn = p; kei_sn_cap = n;
+    }
+    kei_sn_sock *s = &kei_sn[kei_sn_n];
+    memset(s, 0, sizeof *s);
+    s->kind = kind;
+    s->peer = -1;
+    return kei_sn_n++;
+}
+static int64_t kei_sn_handle(int64_t i) { return ((int64_t)1 << 32) | i; }
+static kei_sn_sock *kei_sn_at(int64_t h) {
+    if (h < 0 || (h >> 32) != 1) return 0;
+    int64_t i = h & 0xffffffff;
+    if (i >= kei_sn_n || kei_sn[i].kind == 0) return 0;
+    return &kei_sn[i];
+}
+static kei_sn_sock *kei_sn_peer(kei_sn_sock *s) { return s->peer < 0 ? 0 : &kei_sn[s->peer]; }
+/* a random amount from 1 to n (half the time all of it) */
+static int64_t kei_sn_part(int64_t n) {
+    if (n <= 1 || (kei_sim_next(&kei_sim_sched_rng) & 1)) return n;
+    return 1 + (int64_t)(kei_sim_next(&kei_sim_sched_rng) % (uint64_t)n);
+}
+static void kei_sn_changed(void) { kei_cond_broadcast(&kei_sn_cv); }
+/* Waits for a change on the network until at_ms (-1: no limit): false
+   once the deadline has passed. */
+static bool kei_sn_wait(int64_t at_ms) {
+    if (at_ms < 0) { kei_cond_wait(&kei_sn_cv, &kei_sn_mu); return true; }
+    if (at_ms <= kei_sim_now) return false;
+    struct timespec unused = { 0, 0 };
+    return kei_cond_timedwait(&kei_sn_cv, &kei_sn_mu, &unused, at_ms) != ETIMEDOUT;
+}
+static int64_t kei_sn_deadline(int64_t timeout_ms) {
+    if (timeout_ms < 0) return -1;
+    return kei_sim_now + (timeout_ms > KEI_WAIT_MAX ? KEI_WAIT_MAX : timeout_ms);
+}
+/* readiness of a socket: 1 readable, 2 writable */
+static int kei_sn_ready(kei_sn_sock *s) {
+    if (s->kind == 1) return s->nacc > 0 ? 1 : 0;
+    kei_sn_sock *p = kei_sn_peer(s);
+    return ((s->len > 0 || s->eof) ? 1 : 0) | ((!p || p->len < KEI_SN_BUF) ? 2 : 0);
+}
+static int64_t kei_x_sys_conns(void) { return kei_sn_conns; }
+static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bool reuseport) {
+    (void)host; (void)backlog; (void)reuseport;
+    KEI_SIM_POINT();
+    if (port < 1 || port > 65535) return -EINVAL;
+    for (int64_t i = 0; i < kei_sn_n; i++)
+        if (kei_sn[i].kind == 1 && kei_sn[i].port == port) return -EADDRINUSE;
+    int64_t i = kei_sn_new(1);
+    kei_sn[i].port = port;
+    return kei_sn_handle(i);
+}
+static int64_t kei_x_sys_accept(int64_t l) {
+    KEI_SIM_POINT();
+    kei_sn_sock *s = kei_sn_at(l);
+    if (!s || s->kind != 1) return -EBADF;
+    if (s->nacc == 0) return -1;
+    int64_t i = s->acc[0];
+    memmove(s->acc, s->acc + 1, (size_t)(s->nacc - 1) * sizeof(int64_t));
+    s->nacc--;
+    kei_sn[i].accepted = 1;
+    kei_sn_conns++;
+    return kei_sn_handle(i);
+}
+static kei_arr *kei_sn_recv(kei_sn_sock *s, int64_t max) {
+    if (!s || s->kind != 2) { kei_net_status = 3; return kei_str_lit("", 0); }
+    if (s->len == 0) { kei_net_status = s->eof ? 2 : 1; return kei_str_lit("", 0); }
+    if (max < 1) max = 1;
+    int64_t k = kei_sn_part(s->len < max ? s->len : max);
+    kei_arr *r = kei_str_lit((const char *)s->buf, k);
+    memmove(s->buf, s->buf + k, (size_t)(s->len - k));
+    s->len -= k;
+    kei_net_status = 0;
+    kei_sn_changed();
+    return r;
+}
+static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
+    KEI_SIM_POINT();
+    return kei_sn_recv(kei_sn_at(h), max);
+}
+static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) {
+    KEI_SIM_POINT();
+    int64_t at = kei_sn_deadline(timeout_ms < 0 ? 0 : timeout_ms);
+    pthread_mutex_lock(&kei_sn_mu);
+    for (;;) {
+        kei_arr *r = kei_sn_recv(kei_sn_at(h), max);
+        if (kei_net_status != 1 || !kei_sn_wait(at)) { pthread_mutex_unlock(&kei_sn_mu); return r; }
+        kei_release(r, 0);
+    }
+}
+static int64_t kei_x_sys_status(void) { return kei_net_status; }
+static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
+    KEI_SIM_POINT();
+    if (from < 0 || from > data->len) return -2;
+    kei_sn_sock *s = kei_sn_at(h);
+    if (!s || s->kind != 2) return -2;
+    if (from == data->len) return 0;
+    kei_sn_sock *p = kei_sn_peer(s);
+    if (!p) return -2;
+    int64_t room = KEI_SN_BUF - p->len;
+    if (room <= 0) return -1;
+    int64_t want = data->len - from;
+    int64_t k = kei_sn_part(want < room ? want : room);
+    if (!p->buf) {
+        p->buf = (unsigned char *)malloc(KEI_SN_BUF);
+        if (!p->buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    }
+    memcpy(p->buf + p->len, data->data + from, (size_t)k);
+    p->len += k;
+    kei_sn_changed();
+    return k;
+}
+static void kei_sn_close(int64_t i) {
+    kei_sn_sock *s = &kei_sn[i];
+    if (s->kind == 2) {
+        if (s->accepted) kei_sn_conns--;
+        kei_sn_sock *p = kei_sn_peer(s);
+        if (p) { p->eof = 1; p->peer = -1; }
+    } else if (s->kind == 1) {
+        /* connections nobody accepted: the clients see them close */
+        for (int64_t j = 0; j < s->nacc; j++) kei_sn_close(s->acc[j]);
+        free(s->acc);
+    }
+    free(s->buf);
+    memset(s, 0, sizeof *s);
+    s->peer = -1;
+}
+static void kei_x_sys_close(int64_t h) {
+    KEI_SIM_POINT();
+    kei_sn_sock *s = kei_sn_at(h);
+    if (!s) return;
+    kei_sn_close(h & 0xffffffff);
+    kei_sn_changed();
+}
+static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) {
+    kei_sn_sock *s = kei_sn_at(h);
+    if (!s) return false;
+    s->want = (uint8_t)((rd ? 1 : 0) | (wr ? 2 : 0));
+    return true;
+}
+static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
+    KEI_SIM_POINT();
+    int64_t at = kei_sn_deadline(timeout_ms);
+    pthread_mutex_lock(&kei_sn_mu);
+    for (;;) {
+        int64_t k = 0;
+        for (int64_t i = 0; i < kei_sn_n; i++)
+            if (kei_sn[i].kind && (kei_sn_ready(&kei_sn[i]) & kei_sn[i].want)) k++;
+        if (k > 0) {
+            kei_arr *a = kei_arr_alloc(k, sizeof(int64_t), 0);
+            int64_t *o = (int64_t *)a->data;
+            for (int64_t i = 0; i < kei_sn_n; i++) {
+                int b = kei_sn[i].kind ? kei_sn_ready(&kei_sn[i]) & kei_sn[i].want : 0;
+                if (b) *o++ = kei_sn_handle(i) * 4 + b;
+            }
+            pthread_mutex_unlock(&kei_sn_mu);
+            return a;
+        }
+        if (timeout_ms == 0 || !kei_sn_wait(at)) break;
+    }
+    pthread_mutex_unlock(&kei_sn_mu);
+    return KEI_EMPTY_ARR(sizeof(int64_t));
+}
+static int64_t kei_x_sys_now_ms(void) {
+    KEI_SIM_POINT();
+    return kei_sim_now;
+}
+static int64_t kei_x_sys_unix_time(void) {
+    KEI_SIM_POINT();
+    return INT64_C(1735689600) + kei_sim_now / 1000;
+}
+static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms) {
+    (void)host; (void)timeout_ms;
+    KEI_SIM_POINT();
+    int64_t l = -1;
+    for (int64_t i = 0; i < kei_sn_n; i++)
+        if (kei_sn[i].kind == 1 && kei_sn[i].port == port) l = i;
+    if (l < 0 || kei_sn[l].nacc >= 4096) return -ECONNREFUSED;
+    int64_t a = kei_sn_new(2), b = kei_sn_new(2);
+    kei_sn[a].peer = b; kei_sn[b].peer = a;
+    kei_sn[a].port = kei_sn[b].port = port;
+    kei_sn_sock *s = &kei_sn[l];
+    if (s->nacc == s->capacc) {
+        int64_t n = s->capacc ? s->capacc * 2 : 16;
+        int64_t *p = (int64_t *)realloc(s->acc, (size_t)n * sizeof(int64_t));
+        if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+        s->acc = p; s->capacc = n;
+    }
+    s->acc[s->nacc++] = b;
+    kei_sn_changed();
+    return kei_sn_handle(a);
+}
+static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
+    KEI_SIM_POINT();
+    int64_t at = kei_sn_deadline(timeout_ms);
+    pthread_mutex_lock(&kei_sn_mu);
+    int64_t r;
+    for (;;) {
+        kei_sn_sock *s = kei_sn_at(h);
+        if (!s) { r = -1; break; }
+        if (kei_sn_ready(s) & (wr ? 2 : 1)) { r = 1; break; }
+        if (timeout_ms == 0 || !kei_sn_wait(at)) { r = 0; break; }
+    }
+    pthread_mutex_unlock(&kei_sn_mu);
+    return r;
+}
+static kei_arr *kei_x_sys_strerror(int64_t code) {
+    const char *m = strerror((int)(code < 0 ? -code : code));
+    return kei_str_lit(m, (int64_t)strlen(m));
+}
+static kei_arr *kei_x_sys_peer(int64_t h) {
+    return kei_sn_at(h) && kei_sn_at(h)->kind == 2 ? kei_str_lit("127.0.0.1", 9) : kei_str_lit("", 0);
+}
+static bool kei_x_sys_stopping(void) { return false; }
+/* one process: a simulation does not fork */
+static int64_t kei_x_sys_workers(int64_t n) { (void)n; return 0; }
 #else
 /* Windows: networking is not supported yet; every call fails. */
 #include <time.h>
@@ -1741,6 +2009,7 @@ impl<'a> Cg<'a> {
             in_pre: false,
             unique_vars: Vec::new(),
             prune_dead: false,
+            simulate: false,
             chan_out: String::new(),
             chan_at: 0,
             chan_done: std::collections::HashSet::new(),
@@ -1750,6 +2019,10 @@ impl<'a> Cg<'a> {
 
     pub fn set_prune_dead(&mut self, prune: bool) {
         self.prune_dead = prune;
+    }
+
+    pub fn set_simulate(&mut self, on: bool) {
+        self.simulate = on;
     }
 
     fn base(&self, t: &TypeRef) -> TypeRef {
@@ -2186,7 +2459,10 @@ impl<'a> Cg<'a> {
                 let (ta, ty) = self.borrow(a, spec);
                 let ti = self.borrow(i, spec).0;
                 if self.base(&ty) == TypeRef::Str {
-                    let c = if self.mode == Mode::Checked {
+                    let c = if self.mode == Mode::Checked && spec {
+                        // not inlined: see kei_at_spec in the runtime
+                        format!("kei_str_at_spec({ta}, {ti}, {line})")
+                    } else if self.mode == Mode::Checked {
                         format!("kei_str_at({ta}, {ti}, {line})")
                     } else {
                         format!("((int64_t)({ta})->data[{ti}])")
@@ -3519,7 +3795,10 @@ impl<'a> Cg<'a> {
             .fns
             .iter()
             .any(|f| self.include_fn(f) && is_reach(f) && (f.params.iter().any(|p| p.ty.is_chan()) || chans_in(&f.body)));
-        let threads = !spawned.is_empty() || chans;
+        let threads = !spawned.is_empty() || chans || self.simulate;
+        if self.simulate {
+            self.out.push_str("#define KEI_SIM 1\n");
+        }
         if threads {
             self.out.push_str("#define KEI_THREADS 1\n");
         }
@@ -3755,6 +4034,13 @@ impl<'a> Cg<'a> {
     pub fn c_main(&mut self) {
         let has_io = self.prog.find_fn("main").map(|m| !m.params.is_empty()).unwrap_or(false);
         let call = if has_io { "kei_io io = {0}; k_main(io);" } else { "k_main();" };
+        if self.simulate {
+            let s = format!(
+                "static void kei_sim_main(kei_task *t) {{ (void)t; {call} exit(0); }}\nint main(int argc, char **argv) {{ kei_argc = argc; kei_argv = argv; kei_sim_run(kei_sim_main); return 0; }}\n"
+            );
+            self.out.push_str(&s);
+            return;
+        }
         let s = format!("int main(int argc, char **argv) {{ kei_argc = argc; kei_argv = argv; {call} return 0; }}\n");
         self.out.push_str(&s);
     }

@@ -131,7 +131,7 @@ kei spec-lock lib                  # 公開の契約を lib/kei.spec に凍結�
 |---|---|
 | `kei check` | 構文・型検査 |
 | `kei verify` | SMT で証明。失敗時は反例とヒントを示し、反例を実行して本当に失敗するかを確かめる。`--save-regressions` で再現した入力を回帰テストとして保存し、`--spec-check` で仕様の品質、`--stability N` で証明の安定性を調べる |
-| `kei test` | PBT の実行（`-n` で件数指定、`--seed` で再現） |
+| `kei test` | PBT の実行（`-n` で件数指定、`--seed` で再現）。`--simulate` は `main` を決定的なスケジューラでシードごとに実行する |
 | `kei build` | 証明できなければビルド拒否。既定では別のマシンでも動く CPU 水準向けに生成（`--cpu native` でビルドしたマシン向けに最適化）。`--allow-tested` で PBT 合格を条件に許可（実行時チェックは残す）、`--no-verify` で検証なし |
 | `kei run` | ビルドして実行 |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
@@ -275,6 +275,7 @@ Kei を順を追って学ぶには、証明と実行を CI で確かめている
 - **整列と比較の制約**: 型パラメータに `fn larger<T: Ord>(a: T, b: T) -> T` のように `Eq`・`Ord` を書くと、その値を `==`・`<` で比べられます。制約はユーザーが実装するものではなく型の構造から決まり、構造体・列挙型は `struct Version: Ord { .. }` と宣言するとフィールドの宣言順に並びます。`std/arrays` の `sort` と `sort_by_key` は、結果が整列済みで元の配列の並べ替え（各要素の出現回数が同じ）であることを、`Int`・`Str`・`F64`・構造体などのインスタンスごとに証明します（[ADR 0052](docs/adr/0052-built-in-constraints-eq-ord.md)）。
 - **構造化並行**: `scope s { let t = s.spawn(f, x) ... t.await }` で純粋な関数をスレッドプールで並列に実行します。タスクは `scope` の外に出られず、ブロックを抜ける前に必ず終わります。引数は渡す時点でタスクに移される（共有されていれば複製される）ので、タスク間でデータ競合は起きず、検証器は `s.spawn(f, x)` を `f(x)` と同じに扱うため、逐次版と同じ契約が証明できます。`Err` を返したタスクは同じスコープの未開始のタスクを取り消し、取り消しがありうるタスクの `await` は `Option` を返します。`std/arrays.par_map(xs, f, grain)` は 4 コアで `map` の約 3.6 倍の速さです（[ADR 0031](docs/adr/0031-structured-concurrency.md)）。タスクは `Net` などのケイパビリティを受け取って I/O もでき、`s.spawn(serve, io, c)` と文で書くと、ハンドルのない（スコープの終わりで待たれる）タスクになります。1 接続 1 タスクのサーバーはこの形で書けます（[ADR 0045](docs/adr/0045-tasks-with-capabilities.md)）。
 - **チャネル**: `let ch: Chan<T> = s.channel(n)` で、スコープのタスク同士を容量 `n` のチャネルでつなぎます。タスクは端を `Send<T>`・`Recv<T>` 型の引数で受け取り、送れるのはタスクだけです。送り手のタスクがすべて返るとチャネルは閉じて `recv()` が `None` を返し、受け手がいなくなると `send` が `false` を返すため、`close` の書き忘れや相手の消失で永遠に待つことはありません。検証器は送る値が `T` を満たすことを証明します。`select` は複数の送受信のうち先に進めるものを実行し、`after_millis(clock, ms)` で時間を区切れます。タスクが互いを待って先に進めなくなったときは、固まらずに `kei: deadlock` を表示して止まります（[ADR 0034](docs/adr/0034-channels.md)）。
+- **決定的シミュレーション**: `kei test PATH --simulate -n 10000` は、`main` を 1 スレッドのスケジューラでシードごとに実行します。タスクがチャネル・`select`・ソケット・時計などで他と関わるたびに、シードで決まる順番でタスクを切り替えます。時刻は仮想で（何時間の待ちも一瞬で、計った時間は毎回同じ）、`std/net` はプロセス内のネットワークになり、読み書きはランダムな長さで分かれます。競合で失敗した実行は、最小のシードと再現コマンド `kei test PATH --simulate --seed S -n 1` を添えて報告され、同じシードなら同じインタリーブを再現します（[ADR 0057](docs/adr/0057-deterministic-simulation.md)）。
 - **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
 - **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
 - **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。証明書検証用として、ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 の署名検証も備えています（2048 ビット未満の RSA 鍵は拒否し、PKCS#1 v1.5 のパディングは Kei で組み立て直して全体を比較します）。これらは証明書チェーンの検証専用で、TLS ハンドシェイクの署名には使いません（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。TLS サーバーのハンドシェイク署名用に、RSA-PSS 署名（`rsa_pss_sign`）も備えています。耐量子暗号として、ML-KEM-768（FIPS 203、`mlkem768_keygen`・`mlkem768_encaps`・`mlkem768_decaps`）と SHA3-256 も提供しています。こちらは形式検証済みの libcrux を同梱しており、使うプログラムにだけ組み込まれます（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。
@@ -405,6 +406,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **D5** Z3 と Zig を同梱した配布物と `install.sh`（素の Linux コンテナと macOS でのインストールを CI で確認）、Homebrew の formula
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768 と ML-KEM-768（libcrux 同梱）は実装済み。残りは AES-GCM、ML-DSA・SLH-DSA など
 - [x] **C3** タスク内の I/O と 1 接続 1 タスク（軽量タスク、`examples/webserver`）
+- [x] **C4** 決定的シミュレーション（`kei test --simulate`、仮想時計、プロセス内ネットワーク）
 - [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
 - [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート（実装済み）、「仕様 → AI 実装 → 検証」ループのデモ
 

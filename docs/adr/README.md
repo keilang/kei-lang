@@ -56,6 +56,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0051](0051-release-archives.md) | 配布物に Z3 と Zig を同梱し、`install.sh` で 1 行でインストールする | 採用 |
 | [0052](0052-built-in-constraints-eq-ord.md) | 制約は組み込みの `Eq` と `Ord` だけとし、型の構造から決める | 採用 |
 | [0056](0056-http-router.md) | std/http のルーターはタグを返し、ミドルウェアは関数呼び出しで書く | 採用 |
+| [0057](0057-deterministic-simulation.md) | 決定的シミュレーションは main を単一スレッドのスケジューラで走らせる | 採用 |
 
 ## 書き方
 
