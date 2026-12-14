@@ -15,6 +15,7 @@
 //! count live buffers at exit.
 
 use crate::ast::*;
+use crate::diag::Span;
 use crate::verify::tid;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -58,6 +59,10 @@ pub struct Cg<'a> {
     /// helpers for channels (roadmap C2), made as channels are emitted and
     /// placed before the function bodies (at `chan_at`)
     chan_out: String,
+    /// functions whose loops print the variables at every loop head while
+    /// testing (the property-based test harness of `kei verify`, which
+    /// infers candidate invariants from them: roadmap X6)
+    pub trace: Vec<String>,
     chan_at: usize,
     chan_done: std::collections::HashSet<String>,
 }
@@ -1464,6 +1469,7 @@ impl<'a> Cg<'a> {
             chan_out: String::new(),
             chan_at: 0,
             chan_done: std::collections::HashSet::new(),
+            trace: Vec::new(),
         }
     }
 
@@ -2535,6 +2541,9 @@ impl<'a> Cg<'a> {
                     }
                 }
                 self.line(ind, "for (;;) {");
+                if self.trace.contains(&f.name) {
+                    self.trace_loop(ind + 1, &f.name, s.span);
+                }
                 if self.mode == Mode::Checked {
                     for inv in invariants {
                         let c = self.expr(inv, true).0;
@@ -3203,6 +3212,13 @@ impl<'a> Cg<'a> {
         for g in &spawned {
             self.task_decl(g);
         }
+        if !self.trace.is_empty() {
+            // the printers come with the harness (see `harness_types`)
+            self.out.push_str(
+                "static void kp_int_(int64_t v); static void kp_bool_(bool v); static void kp_str_(kei_arr *v);\n\
+                 static void kp_arr_int_(kei_arr *v); static void kp_arr_bool_(kei_arr *v); static void kp_arr_str_(kei_arr *v);\n",
+            );
+        }
         // refinement predicates, after the prototypes because they may call
         // functions (only checked code tests them; in trusted code they
         // could name spec functions, which are not emitted)
@@ -3395,6 +3411,50 @@ impl<'a> Cg<'a> {
         let call = if has_io { "kei_io io = {0}; k_main(io);" } else { "k_main();" };
         let s = format!("int main(int argc, char **argv) {{ kei_argc = argc; kei_argv = argv; {call} return 0; }}\n");
         self.out.push_str(&s);
+    }
+
+    /// Print the variables in scope that hold integers, booleans, strings or
+    /// arrays of them, as one JSON line: a state at the head of this loop.
+    fn trace_loop(&mut self, ind: usize, fname: &str, span: Span) {
+        let mut vars: Vec<(String, &'static str)> = Vec::new();
+        for scope in &self.vars {
+            for (n, t) in scope {
+                let p = match self.base(t) {
+                    TypeRef::Int => "int",
+                    TypeRef::Bool => "bool",
+                    TypeRef::Str => "str",
+                    TypeRef::Array(e) => match self.base(&e) {
+                        TypeRef::Int => "arr_int",
+                        TypeRef::Bool => "arr_bool",
+                        TypeRef::Str => "arr_str",
+                        _ => continue,
+                    },
+                    _ => continue,
+                };
+                if n != "result" && n != "self" {
+                    vars.push((n.clone(), p));
+                }
+            }
+        }
+        vars.sort();
+        // at most 2000 states per loop, and no array or string longer than
+        // 64 (a state without it is still useful): the output stays small
+        let mut c = format!(
+            "{{ static long kr_n; if (kei_testing && kr_n < 2000) {{ kr_n++; printf(\"{{\\\"loop_trace\\\":\\\"{}\\\",\\\"line\\\":{},\\\"col\\\":{},\\\"vars\\\":{{\\\"_\\\":0\");",
+            crate::names::c_ident(fname),
+            span.line,
+            span.col
+        );
+        for (n, p) in &vars {
+            let print = format!("printf(\",\\\"{n}\\\":\"); kp_{p}_(v_{n});");
+            if matches!(*p, "int" | "bool") {
+                let _ = write!(c, " {print}");
+            } else {
+                let _ = write!(c, " if (v_{n}->len <= 64) {{ {print} }}");
+            }
+        }
+        c.push_str(" printf(\"}}\\n\"); } }");
+        self.line(ind, &c);
     }
 
     pub fn finish(self) -> String {

@@ -6,7 +6,7 @@ Kei is a programming language whose compiler proves programs correct. You write 
 
 1. Write the signature and the contract first, then the body. Add `example`s for the concrete cases a reader should check against the requirements, and describe a state machine as a `protocol` whose invariants `kei check-protocol` checks, and its implementation as an `actor` that `implements` it.
 2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count.
-3. `kei verify PATH --strict --json`: proofs. A failed obligation (`K0301`) carries a counterexample, and `kei verify` runs it. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), or `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function).
+3. `kei verify PATH --strict --json`: proofs. A failed obligation (`K0301`) carries a counterexample, and `kei verify` runs it. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), or `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function). For a function with loops, the first error may carry a `suggestion`: loop invariants the prover has shown to hold, with `proves: true` and a `fix` (edits inserting the `invariant` lines) when they make the function verify. Apply the fix, or use the invariants as a start.
 4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak.
 5. `kei test PATH --strict`: property-based tests of the compiled program, generated from the contracts.
 6. `kei build PATH --strict`: a binary without runtime checks, refused unless every function is proved.
@@ -742,7 +742,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 |---|---|
 | `kei check [path]` | syntax and types; diagnostics show the source line and may carry a `fix` |
 | `kei fix [path] [--dry-run]` | apply fixes one at a time, keeping only those that reduce errors |
-| `kei verify [path]` | prove; `--spec-check` checks the contracts, `--stability N` proves N times with different solver seeds, `--save-regressions` keeps reproduced counterexamples (run first by `kei test`), `--no-replay` skips running counterexamples |
+| `kei verify [path]` | prove; `--spec-check` checks the contracts, `--stability N` proves N times with different solver seeds, `--save-regressions` keeps reproduced counterexamples (run first by `kei test`), `--no-replay` skips running counterexamples, `--no-suggest` skips the loop invariant search |
 | `kei test [path] [-n N] [--seed S]` | property-based tests: boundary values, solver-found inputs and random inputs, shrunk on failure; also explores each protocol and tests each actor |
 | `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N]` | explore each `protocol`: violated invariants and failing actions with the shortest trace, actions never taken, guards no invariant needs; run random action sequences on each `actor` beside its protocol |
 | `kei build [path] [-o OUT] [--target T] [--cpu C]` | static binary; refused unless every function is proved (`--allow-tested` and `--no-verify` are escape hatches) |

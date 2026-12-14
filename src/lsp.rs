@@ -233,7 +233,9 @@ fn analyze(target: &Path) -> (Vec<Diag>, Vec<String>, Fresh) {
                 return (locked, files, None);
             }
             let mut out = verify::verify(&prog, crate::DEFAULT_TIMEOUT);
-            crate::replay_counterexamples(&prog, &mut out.diags, &crate::Opts::default());
+            // loop invariant candidates (roadmap X6) are left to `kei verify`:
+            // the search can take seconds, and diagnostics must not wait on it
+            crate::replay_counterexamples(&prog, &mut out.diags, &crate::Opts::default(), &[]);
             let mut status: HashMap<String, Status> = HashMap::new();
             for r in &out.reports {
                 let s = status.entry(base_name(&r.name).to_string()).or_default();

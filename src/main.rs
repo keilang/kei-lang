@@ -12,6 +12,7 @@ mod explore;
 mod fixes;
 mod fmt;
 mod front;
+mod infer;
 mod lexer;
 mod loader;
 mod lsp;
@@ -48,7 +49,8 @@ build and check:
   kei check  [path] [--json]                  parse and type-check
   kei verify [path] [--json] [--timeout MS]   prove contracts with the SMT solver
                                               (each counterexample is run to confirm it; --no-replay skips,
-                                              --save-regressions keeps confirmed inputs for `kei test`)
+                                              --save-regressions keeps confirmed inputs for `kei test`;
+                                              failing loops get proved invariant candidates, --no-suggest skips)
   kei verify [path] --stability N [--json]    prove N times under different solver seeds and fact
                                               orders; fails when a result changes between runs
   kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,
@@ -127,6 +129,8 @@ struct Opts {
     spec_check: bool,
     /// `kei verify --no-replay`: do not run counterexamples (roadmap X2)
     no_replay: bool,
+    /// `kei verify --no-suggest`: do not look for loop invariants (roadmap X6)
+    no_suggest: bool,
     /// `kei verify --save-regressions`: keep confirmed failing inputs
     save_regressions: bool,
     /// `kei fix --dry-run`: show the fixes without writing them
@@ -161,6 +165,7 @@ impl Default for Opts {
             stability: 0,
             spec_check: false,
             no_replay: false,
+            no_suggest: false,
             save_regressions: false,
             dry_run: false,
             depth: protocols::DEFAULT_DEPTH,
@@ -363,6 +368,7 @@ fn main() {
             "--strict" => o.strict = true,
             "--spec-check" => o.spec_check = true,
             "--no-replay" => o.no_replay = true,
+            "--no-suggest" => o.no_suggest = true,
             "--save-regressions" => o.save_regressions = true,
             "--dry-run" => o.dry_run = true,
             "--stability" => o.stability = val().parse().unwrap_or(5).clamp(1, 100),
@@ -832,7 +838,13 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
             ok = false;
         }
     }
-    let confirmed = if o.no_replay { Vec::new() } else { replay_counterexamples(&c.prog, &mut out.diags, o) };
+    // functions with loops that failed get candidate invariants (roadmap X6),
+    // filtered by the loop-head states of the same test run that replays
+    // the counterexamples
+    let suggest = if o.no_suggest { Vec::new() } else { infer::targets(&c.prog, &out.diags) };
+    let (confirmed, traces) =
+        if o.no_replay { (Vec::new(), Vec::new()) } else { replay_counterexamples(&c.prog, &mut out.diags, o, &suggest) };
+    suggest_invariants(&c.prog, &c.files, &mut out.diags, &suggest, &traces, o);
     let mut saved = serde_json::Value::Null;
     if o.save_regressions && !confirmed.is_empty() {
         match save_regressions(path, &confirmed) {
@@ -1165,7 +1177,7 @@ fn run_tests(prog: &Program, o: &Opts, regressions: &HashMap<String, Vec<Vec<i64
             seeds.insert(names::c_ident(&f.name), s);
         }
     }
-    let mut res = run_harness(prog, &seeds, o.n, o.seed, &[], false)?;
+    let mut res = run_harness(prog, &seeds, o.n, o.seed, &[], Run::TESTS)?;
     for v in res.iter_mut() {
         if let Some(name) = v["fn"].as_str().map(str::to_string) {
             let r = regressions.get(&name).map(|r| r.len()).unwrap_or(0);
@@ -1245,7 +1257,15 @@ fn load_regressions(path: &str, prog: &Program) -> HashMap<String, Vec<Vec<i64>>
 /// really breaks the contract (`reproduced`) or not (`not_reproduced`: the
 /// proof is missing a fact, often a loop invariant, which is not
 /// necessarily a bug in the code).
-fn replay_counterexamples(prog: &Program, diags: &mut [Diag], o: &Opts) -> Vec<serde_json::Value> {
+/// Run the counterexamples of `diags` (roadmap X2) and test the functions
+/// in `trace` while printing their loop-head states (roadmap X6): the
+/// confirmed failing inputs, and the trace lines.
+fn replay_counterexamples(
+    prog: &Program,
+    diags: &mut [Diag],
+    o: &Opts,
+    trace: &[String],
+) -> (Vec<serde_json::Value>, Vec<serde_json::Value>) {
     let fn_of = |d: &Diag| d.message.strip_prefix("in `").and_then(|m| m.split_once('`')).map(|x| x.0.to_string());
     let mut targets: Vec<String> = Vec::new();
     let mut seeds: HashMap<String, Vec<Vec<i64>>> = HashMap::new();
@@ -1278,12 +1298,34 @@ fn replay_counterexamples(prog: &Program, diags: &mut [Diag], o: &Opts) -> Vec<s
             }
         }
     }
-    if targets.is_empty() {
-        return Vec::new();
+    let testable: Vec<String> = codegen::testable(prog).iter().map(|f| f.name.clone()).collect();
+    let trace: Vec<String> = trace.iter().filter(|t| testable.contains(t)).cloned().collect();
+    if targets.is_empty() && trace.is_empty() {
+        return (Vec::new(), Vec::new());
     }
-    let skip: Vec<String> =
-        codegen::testable(prog).iter().filter(|f| !targets.contains(&f.name)).map(|f| names::c_ident(&f.name)).collect();
-    let results = run_harness(prog, &seeds, o.n, o.seed, &skip, true);
+    // the loop-head states come from a harness of their own, built and run
+    // beside the replay: printing them changes how the compiled loops run,
+    // and must not change what the replay reports
+    let (results, traces) = std::thread::scope(|sc| {
+        let traced = (!trace.is_empty()).then(|| {
+            let skip: Vec<String> = testable.iter().filter(|f| !trace.contains(f)).map(|f| names::c_ident(f)).collect();
+            let n = o.n.min(300);
+            let trace = &trace;
+            sc.spawn(move || run_harness(prog, &HashMap::new(), n, o.seed, &skip, Run { name: "trace", replay: false, trace }))
+        });
+        let results = if targets.is_empty() {
+            Ok(Vec::new())
+        } else {
+            let skip: Vec<String> = testable.iter().filter(|f| !targets.contains(f)).map(|f| names::c_ident(f)).collect();
+            run_harness(prog, &seeds, o.n, o.seed, &skip, Run { replay: true, ..Run::TESTS })
+        };
+        let traces: Vec<serde_json::Value> = traced
+            .and_then(|h| h.join().ok())
+            .and_then(Result::ok)
+            .map(|res| res.into_iter().filter(|v| v.get("loop_trace").is_some()).collect())
+            .unwrap_or_default();
+        (results, traces)
+    });
     let mut confirmed = Vec::new();
     for (i, d) in diags.iter_mut().enumerate() {
         let Some(name) = fn_of(d).filter(|n| targets.contains(n)) else { continue };
@@ -1346,7 +1388,37 @@ fn replay_counterexamples(prog: &Program, diags: &mut [Diag], o: &Opts) -> Vec<s
         }
         d.replay = Some(replay);
     }
-    confirmed
+    (confirmed, traces)
+}
+
+/// Attach candidate loop invariants (roadmap X6) to the first error of each
+/// function in `targets`, with a fix when they make the function verify.
+fn suggest_invariants(prog: &Program, files: &[String], diags: &mut [Diag], targets: &[String], traces: &[serde_json::Value], o: &Opts) {
+    if targets.is_empty() {
+        return;
+    }
+    let t0 = std::time::Instant::now();
+    let traces = infer::parse_traces(traces);
+    if std::env::var("KEI_TRACE").is_ok() {
+        eprintln!("trace infer: {} loop-head states read in {:?}", traces.len(), t0.elapsed());
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let fn_of = |d: &Diag| d.message.strip_prefix("in `").and_then(|m| m.split_once('`')).map(|x| x.0.to_string());
+    let failing = |d: &Diag| (d.code == "K0301" || d.code == "K0302") && d.severity == "error";
+    for name in targets {
+        let Some(f) = prog.find_fn(name) else { continue };
+        let failures = diags.iter().filter(|d| failing(d) && fn_of(d).as_deref() == Some(name)).count();
+        let Some(s) = infer::suggest(prog, f, &traces, failures, o.timeout.min(1000), deadline) else { continue };
+        let Some(d) = diags.iter_mut().find(|d| failing(d) && fn_of(d).as_deref() == Some(name)) else { continue };
+        d.suggestion = Some(s.to_json());
+        d.suggestion_text = Some(s.render(name));
+        if s.proves {
+            // the loops are in the function's file
+            if let Some(src) = files.get(f.span.file as usize).and_then(|p| std::fs::read_to_string(p).ok()) {
+                d.fix = s.fix(&src);
+            }
+        }
+    }
 }
 
 /// `{"x": 1, "y": true}` as `x = 1, y = true`.
@@ -1379,6 +1451,20 @@ fn save_regressions(path: &str, confirmed: &[serde_json::Value]) -> Result<PathB
     Ok(file)
 }
 
+/// How a test harness runs: its file name in the work directory, whether it
+/// first replays the seeds on their own (`KEI_REPLAY`, roadmap X2), and the
+/// functions whose loop heads print their variables (roadmap X6).
+#[derive(Clone, Copy)]
+struct Run<'a> {
+    name: &'a str,
+    replay: bool,
+    trace: &'a [String],
+}
+
+impl Run<'_> {
+    const TESTS: Run<'static> = Run { name: "harness", replay: false, trace: &[] };
+}
+
 /// Build the property-based test harness with `seeds` (per C identifier, run
 /// before the random inputs), run it for every testable function except
 /// `skip`, and return one JSON result per function, named in Kei.
@@ -1388,16 +1474,18 @@ fn run_harness(
     iterations: u64,
     seed: u64,
     skip: &[String],
-    replay: bool,
+    run: Run,
 ) -> Result<Vec<serde_json::Value>, String> {
+    let Run { name, replay, trace } = run;
     let cprog = c_program(&codegen::erase_ghosts(prog));
     let mut cg = codegen::Cg::new(&cprog, codegen::Mode::Checked);
+    cg.trace = trace.to_vec();
     cg.program();
     let mut c = cg.finish();
     c.push_str(&codegen::harness(&cprog, seeds, iterations, seed));
     let dir = work_dir();
-    let c_path = dir.join("harness.c");
-    let exe = dir.join("harness");
+    let c_path = dir.join(format!("{name}.c"));
+    let exe = dir.join(name);
     std::fs::write(&c_path, c).map_err(|e| e.to_string())?;
     compile_c(&c_path, &exe, None, None, "-O1")?;
     // A case that runs too long ends the harness with 124 after reporting
@@ -1413,7 +1501,8 @@ fn run_harness(
             cmd.env("KEI_REPLAY", "1");
         }
         let out = cmd.args(&done).output().map_err(|e| e.to_string())?;
-        let before = res.len();
+        let finished = |res: &[serde_json::Value]| res.iter().filter(|v| v.get("fn").is_some()).count();
+        let before = finished(&res);
         for line in String::from_utf8_lossy(&out.stdout).lines() {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
                 res.push(v);
@@ -1427,7 +1516,9 @@ fn run_harness(
                 res.len()
             ));
         }
-        if out.status.code() != Some(124) || res.len() == before {
+        // loop-head states are not results: a round that finished no
+        // function must end the loop
+        if out.status.code() != Some(124) || finished(&res) == before {
             break;
         }
     }

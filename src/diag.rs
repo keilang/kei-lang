@@ -37,6 +37,12 @@ pub struct Diag {
     /// A machine-applicable repair (roadmap D2): `kei fix` applies it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<crate::fixes::Fix>,
+    /// Candidate loop invariants that the prover checked (roadmap X6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<serde_json::Value>,
+    /// The same, as lines for the text rendering.
+    #[serde(skip)]
+    pub suggestion_text: Option<String>,
     /// The source line the diagnostic points at, for the text rendering.
     #[serde(skip)]
     pub source_line: Option<String>,
@@ -57,6 +63,8 @@ impl Diag {
             inputs: None,
             replay: None,
             fix: None,
+            suggestion: None,
+            suggestion_text: None,
             source_line: None,
         }
     }
@@ -87,8 +95,16 @@ impl Diag {
         if let Some(h) = &self.hint {
             s.push_str(&format!("\n  hint: {h}"));
         }
+        if let Some(t) = &self.suggestion_text {
+            s.push_str(t);
+        }
         if let Some(f) = &self.fix {
-            s.push_str(&format!("\n  fix: {} (`kei fix` applies it)", f.description));
+            if self.suggestion.is_some() {
+                // `kei fix` repairs what fails to load; proofs stay a decision
+                s.push_str(&format!("\n  fix: {} (the `fix` edits in --json output, or a quick fix in the editor)", f.description));
+            } else {
+                s.push_str(&format!("\n  fix: {} (`kei fix` applies it)", f.description));
+            }
         }
         s
     }

@@ -148,6 +148,8 @@ claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
 
 [bench/ai](bench/ai) holds fifty tasks that give a model only the contracts and ask for the implementation and its proof, with a scoring script. Answers are scored from the `kei cert --strict` certificate, so an answer that weakens a contract or rewrites a definition a contract uses fails. In a 10-task pilot, Claude Sonnet 5.5 passed all ten ([results](bench/ai/results/README.md), [ADR 0041](docs/adr/0041-vericoding-benchmark.md), Japanese).
 
+When `kei verify` cannot prove a function with loops, it looks for the missing loop invariants and adds them to the diagnostic. It builds candidates from templates (bounds between variables, facts about a prefix of an array, and so on), drops those that contradict the loop-head states seen while testing, and has the prover check the rest. Only invariants proved to hold are shown, and when they make the function verify, a `fix` that inserts them comes along. With the loop invariants removed from ten functions in examples/, all ten get candidates that restore the proof ([ADR 0043](docs/adr/0043-invariant-candidates.md), Japanese).
+
 `kei spec-lock` freezes reviewed contracts in `kei.spec`: public contracts, public spec fns and types, properties, examples, protocols, and every definition and type they use. From then on, weakening a contract or rewriting a definition stops every command (`kei check`, `kei verify`, `kei build`, ...) with `K0604`, so an agent can change only implementations and proofs. Updating the record is a human's job, and the MCP server does not offer the command; `kei review` always lists a changed `kei.spec` under "Read these" ([ADR 0042](docs/adr/0042-frozen-contracts.md), Japanese).
 
 ## Editors (LSP)
@@ -374,6 +376,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **X3** `kei spec` (the language reference for models and proof patterns, every code block proved) and an agent skill
 - [x] **X4** the AI benchmark `bench/ai` (fifty contract-only tasks, scored from certificates)
 - [x] **X5** frozen contracts with `kei spec-lock` (contracts, definitions and types recorded in `kei.spec`; any difference stops every command)
+- [x] **X6** loop invariant candidates (built from templates and test-run states, checked by the prover, shown with a `fix`)
 - [x] **X7** acceptance examples with `example` (proved to follow from the contracts, telling a contradiction from an undecided case, and run by `kei test`)
 - [x] **V7** `protocol` with bounded model checking (`kei check-protocol`, shortest counterexample traces, detection of actions never taken and of guards no invariant needs)
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)
