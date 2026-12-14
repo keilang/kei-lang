@@ -114,7 +114,7 @@ modules and packages:
   kei mod graph                               print the module requirement graph
 
 strict mode: --strict (or KEI_STRICT=1) refuses --no-verify, --allow-tested, a raised --timeout,
-             and unproven properties
+             protocol bounds below the defaults, and unproven properties
 
 environment: KEI_Z3 (solver), KEI_CC (C compiler), KEI_CPU (default for --cpu),
              KEI_HOME (module cache, default ~/.kei),
@@ -153,6 +153,14 @@ struct Opts {
 }
 
 impl Opts {
+    /// Protocol or actor bounds below the defaults: an escape (ADR 0054).
+    fn lowered_bounds(&self) -> bool {
+        self.depth < protocols::DEFAULT_DEPTH
+            || self.max_states < protocols::DEFAULT_MAX_STATES
+            || self.sequences < protocols::DEFAULT_SEQUENCES
+            || self.steps < protocols::DEFAULT_STEPS
+    }
+
     fn bounds(&self) -> protocols::Bounds {
         protocols::Bounds { depth: self.depth, max_states: self.max_states, sequences: self.sequences, steps: self.steps, seed: self.seed }
     }
@@ -413,6 +421,11 @@ fn main() {
         }
         if o.timeout > DEFAULT_TIMEOUT {
             refused.push("--timeout above the default");
+        }
+        // exploring or testing less than the defaults lowers what a passing
+        // protocol or actor is known to satisfy (ADR 0054)
+        if o.lowered_bounds() {
+            refused.push("--depth, --max-states, --sequences or --steps below the default");
         }
         if !refused.is_empty() {
             let mut d = [Diag::error("K0601", Default::default(), format!("strict mode refuses {}", refused.join(", ")))
@@ -1858,6 +1871,11 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     if o.timeout > DEFAULT_TIMEOUT {
         escapes.push(json!({"kind": "timeout_raised", "name": format!("{} ms", o.timeout)}));
     }
+    if o.lowered_bounds() && !protos.is_empty() {
+        let b = o.bounds();
+        escapes.push(json!({"kind": "protocol_bounds_lowered",
+            "name": format!("depth {}, max-states {}, sequences {}, steps {}", b.depth, b.max_states, b.sequences, b.steps)}));
+    }
     // how many examples call each function (roadmap X7)
     let graph = ast::call_graph(&c.prog);
     let mut examples: HashMap<&str, usize> = HashMap::new();
@@ -2389,6 +2407,29 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
         changes.push(
             json!({"kind": "definition_changed", "name": k, "fails": false, "note": "contracts that use it now mean something else"}),
         );
+    }
+    // the assurance of each protocol's invariants (ADR 0054): proved by
+    // induction, every reachable state explored, or only up to a depth
+    let passur = |certs: &[serde_json::Value]| -> HashMap<String, String> {
+        let mut m = HashMap::new();
+        for c in certs {
+            let path = c["path"].as_str().unwrap_or("");
+            for pr in c["protocols"].as_array().into_iter().flatten() {
+                if let Some(a) = pr["assurance"].as_str() {
+                    m.insert(format!("{path}::{}", pr["name"].as_str().unwrap_or("")), a.to_string());
+                }
+            }
+        }
+        m
+    };
+    let (opa, npa) = (passur(&old), passur(&new));
+    let mut pkeys: Vec<&String> = opa.keys().collect();
+    pkeys.sort();
+    for k in pkeys {
+        let (a, b) = (&opa[k], npa.get(k).cloned().unwrap_or_default());
+        if protocols::assurance_rank(&b) < protocols::assurance_rank(a) {
+            changes.push(json!({"kind": "protocol_assurance_lowered", "name": k, "from": a, "to": b, "fails": true}));
+        }
     }
     // certificates older than V10 do not list escapes: nothing to compare with
     let old_lists_escapes = old.iter().all(|c| c.get("escapes").is_some());
