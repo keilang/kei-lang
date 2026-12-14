@@ -172,7 +172,7 @@ The contract of an `extern fn` (cryptography and OS code written in C) is an ass
 
 ## Packages and imports
 
-```kei
+```kei fragment
 import "std/arrays"                        // standard library (bundled)
 import "example.com/shapes/geom"           // a package in the same module
 import m "github.com/alice/mathx"          // an external module, fetched with git
@@ -230,7 +230,7 @@ fn binary_search(xs: [Int], key: Int) -> Found
 }
 ```
 
-```kei
+```kei fragment
 type Percent = Int where 0 <= self && self <= 100
 
 fn triangle(n: Int) -> Int

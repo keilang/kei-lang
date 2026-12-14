@@ -172,7 +172,7 @@ claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトの
 
 ## パッケージと import
 
-```kei
+```kei fragment
 import "std/arrays"                        // 標準ライブラリ（同梱）
 import "example.com/shapes/geom"           // 同じモジュールのパッケージ
 import m "github.com/alice/mathx"          // 外部モジュール（git から取得）
@@ -230,7 +230,7 @@ fn binary_search(xs: [Int], key: Int) -> Found
 }
 ```
 
-```kei
+```kei fragment
 type Percent = Int where 0 <= self && self <= 100
 
 fn triangle(n: Int) -> Int
