@@ -1,0 +1,9 @@
+fn count(x: Int) -> Int {
+    return x
+}
+
+fn main(io: Io) {
+    scope s {
+        s.spawn(count, 3)
+    }
+}

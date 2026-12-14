@@ -196,3 +196,13 @@ fn a_select_binding_with_a_refined_type_is_checked() {
     assert!(code == 0 || (code == 101 && err.contains("`ok` satisfies its type")), "{code} {err}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_channel_stays_open_while_the_body_can_still_start_senders() {
+    // the first tasks often return before the last one starts
+    for _ in 0..5 {
+        let (code, out, err) = kei(&["run", "tests/chan/spawnloop.kei", "--strict"]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "328350\n-1\n");
+    }
+}

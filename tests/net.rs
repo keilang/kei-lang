@@ -615,3 +615,50 @@ fn pem_der_hex(file: &std::path::Path, nth: usize) -> String {
     }
     out.iter().map(|b| format!("{b:02x}")).collect()
 }
+
+/// Roadmap C3: one task per connection. tests/tasknet accepts 40
+/// connections and starts a task for each (`s.spawn(serve, io, c)`); every
+/// task echoes with blocking-style I/O, and all of them run at once.
+#[test]
+fn one_task_per_connection_serves_clients_in_parallel() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let bin = build_pkg("tests/tasknet", "kei-tasknet");
+    let n = 40;
+    let mut child = Command::new(&bin)
+        .args(["18206", &n.to_string()])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("start server");
+    let mut ready = String::new();
+    BufReader::new(child.stderr.take().unwrap()).read_line(&mut ready).unwrap();
+    assert_eq!(ready, "ready\n");
+    // every client waits, after its first answer, until all have had one:
+    // the server can only answer them all if their tasks run at once
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(n));
+    let clients: Vec<_> = (0..n)
+        .map(|i| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let mut s = TcpStream::connect(("127.0.0.1", 18206)).unwrap();
+                s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                for k in 0..10 {
+                    let msg = format!("conn {i} line {k} {}\n", "x".repeat(k * 700));
+                    s.write_all(msg.as_bytes()).unwrap();
+                    let mut got = vec![0u8; msg.len()];
+                    s.read_exact(&mut got).unwrap();
+                    assert_eq!(got, msg.as_bytes());
+                    if k == 0 {
+                        barrier.wait();
+                    }
+                }
+            })
+        })
+        .collect();
+    for c in clients {
+        c.join().unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), format!("served {n}\n"));
+}

@@ -160,6 +160,16 @@ pub fn ready(net: Net, c: Conn, writable: Bool, timeout_ms: Int) -> Int
     return sys_poll_one(net, c.h, writable, timeout_ms)
 }
 
+// Waits until a connection is waiting on l, at most `timeout_ms`
+// milliseconds: 1 when one is, 0 on timeout, -1 on error. With `accept`,
+// this is how a task serves connections without the poller (roadmap C3).
+pub fn accept_ready(net: Net, l: Listener, timeout_ms: Int) -> Int
+    requires 0 <= timeout_ms
+    ensures -1 <= result && result <= 1
+{
+    return sys_poll_one(net, l.h, false, timeout_ms)
+}
+
 // ---- the poller
 
 // Which readiness of a connection `wait` reports.

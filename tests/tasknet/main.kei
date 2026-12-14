@@ -1,0 +1,110 @@
+// Roadmap C3: one task per connection. The scope body accepts connections
+// and starts a task for each with `s.spawn(serve, io, c)`; the task does
+// blocking-style I/O (wait until readable, read, write back) and the scope
+// waits for every task when it ends.
+//
+//   main PORT N: echoes on PORT, serving N connections, then exits
+import "std/net"
+import "std/os"
+import "std/strconv"
+
+// Writes all of data, waiting while the socket is full; false on an error.
+fn send_all(nw: Net, c: net.Conn, data: Str) -> Bool {
+    var from = 0
+    var ok = true
+    while ok && from < len(data)
+        invariant 0 <= from && from <= len(data)
+        decreases *
+    {
+        let n = net.send(nw, c, data, from)
+        if n < 0 {
+            ok = false
+        } else if n == 0 {
+            if net.ready(nw, c, true, 5000) != 1 {
+                ok = false
+            }
+        } else if n <= len(data) - from {
+            from = from + n
+        } else {
+            ok = false
+        }
+    }
+    return ok
+}
+
+// Echoes what arrives until the peer closes (or is silent for 5 seconds).
+fn serve(nw: Net, c: net.Conn) {
+    var go = true
+    while go
+        decreases *
+    {
+        if net.ready(nw, c, false, 5000) != 1 {
+            go = false
+        } else {
+            match net.recv(nw, c, 4096) {
+                net.Data(s) => {
+                    if !send_all(nw, c, s) {
+                        go = false
+                    }
+                }
+                net.Pending => {}
+                net.Closed => { go = false }
+                net.RecvFailed => { go = false }
+            }
+        }
+    }
+    net.close(nw, c)
+}
+
+fn arg(io: Io, i: Int) -> Int
+    requires 0 <= i
+{
+    let a = os.args(io)
+    if i >= len(a) {
+        return 0
+    }
+    match strconv.parse_int(a[i]) {
+        Ok(n) => { return n }
+        Err(e) => { return 0 }
+    }
+}
+
+fn main(io: Io) {
+    let port = arg(io, 0)
+    let want = arg(io, 1)
+    if port < 1 || port > 65535 {
+        os.eprint(io, "usage: main PORT N\n")
+        return
+    }
+    match net.listen(io, "127.0.0.1", port, 128, false) {
+        Ok(l) => {
+            os.eprint(io, "ready\n")
+            var served = 0
+            scope s {
+                var go = served < want
+                while go
+                    invariant 0 <= served
+                    decreases *
+                {
+                    if net.accept_ready(io, l, 10000) != 1 {
+                        go = false
+                    } else {
+                        match net.accept(io, l) {
+                            net.Accepted(c) => {
+                                s.spawn(serve, io, c)
+                                if served < want {
+                                    served = served + 1
+                                }
+                                go = served < want
+                            }
+                            net.NoConn => {}
+                            net.AcceptFailed(m) => { go = false }
+                        }
+                    }
+                }
+            }
+            println(io, "served " + to_str(served))
+        }
+        Err(m) => { os.eprint(io, "listen failed: " + m + "\n") }
+    }
+}

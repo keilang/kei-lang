@@ -58,6 +58,8 @@ int main(void) {
             kei_chan_add(&ch, 1);
             kei_task_spawn_own(&ps[i].t);
         }
+        /* the body starts no more senders: the channel may close */
+        kei_chan_body_spawned(&ch);
         int64_t next[PMAX] = {0}, got = 0;
         int64_t v;
         while (kei_chan_recv(&ch, &v)) {
@@ -94,6 +96,7 @@ int main(void) {
             kei_chan_add(&b, 1);
             kei_task_spawn_own(&ws[i].t);
         }
+        kei_chan_body_spawned(&b);
         /* the body only receives from b */
         kei_chan_body_done(&a);
         int64_t n = 0, bang = 0;
@@ -117,6 +120,7 @@ int main(void) {
             kei_chan_add(&a, 1);
             kei_task_spawn_own(&ps[i].t);
         }
+        kei_chan_body_spawned(&a);
         kei_arr *s;
         for (int i = 0; i < 10 && kei_chan_recv(&a, &s); i++) kei_release(s, 0);
         kei_chan_body_done(&a);

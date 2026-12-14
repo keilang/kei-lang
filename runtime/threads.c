@@ -8,13 +8,15 @@
 #include <pthread.h>
 #include <errno.h>
 #include <time.h>
-typedef struct kei_scope { int cancelled; } kei_scope;
+/* live: tasks started without a handle that have not returned (roadmap C3) */
+typedef struct kei_scope { int cancelled; int live; } kei_scope;
 typedef struct kei_task {
     void (*run)(struct kei_task *);
     kei_scope *scope;
     struct kei_task *next;
     int state; /* 0 queued, 1 running, 2 done, 3 skipped (cancelled) */
     int own; /* runs on a thread of its own (it may block on a channel) */
+    int detached; /* started without a handle: its thread frees the record */
 } kei_task;
 static int kei_task_join_own(kei_task *t);
 /* Make every buffer reachable from `a` (one reference, consumed) owned by
@@ -159,14 +161,17 @@ static pthread_cond_t kei_own_exit = PTHREAD_COND_INITIALIZER;
 typedef struct kei_chan {
     int64_t cap, head, len, esz;
     unsigned char *buf;
-    int senders, receivers, body;
+    int senders, receivers, body, body_send; /* body: the scope body still
+        receives; body_send: it may still start tasks that send */
     int wait_send, wait_recv; /* threads waiting for room / for a value */
     void (*drop)(void *);
     pthread_cond_t can_recv, can_send;
     struct kei_chan *prev, *next; /* the live channels */
 } kei_chan;
 /* A thread waiting for a task on a thread of its own to finish. */
-typedef struct kei_jwait { kei_task *t; struct kei_jwait *next; } kei_jwait;
+/* A thread waiting for a task on a thread of its own to finish (t), or for
+   the tasks a scope started without a handle (s). */
+typedef struct kei_jwait { kei_task *t; kei_scope *s; struct kei_jwait *next; } kei_jwait;
 static kei_chan *kei_chans = 0;
 static kei_jwait *kei_jwaits = 0;
 /* threads waiting in a `select` sleep on one condition, woken whenever a
@@ -184,7 +189,7 @@ static void kei_dl_check(void) {
         if (c->wait_recv && (c->len > 0 || c->senders == 0)) return;
     }
     for (kei_jwait *w = kei_jwaits; w; w = w->next)
-        if (w->t->state != 1) return;
+        if (w->t ? w->t->state != 1 : w->s->live == 0) return;
     fputs("kei: deadlock: every task is waiting on a channel or on another task\n", stderr);
     exit(105);
 }
@@ -207,7 +212,8 @@ static void kei_chan_init(kei_chan *c, int64_t cap, int64_t esz, void (*drop)(vo
     }
     c->buf = (unsigned char *)malloc((size_t)(cap * esz));
     if (!c->buf) { fputs("kei: out of memory\n", stderr); exit(102); }
-    c->senders = 0;
+    c->senders = 1; /* until the body has started its sending tasks */
+    c->body_send = 1;
     c->receivers = 1; /* the scope body */
     c->body = 1;
     c->wait_send = c->wait_recv = 0;
@@ -233,9 +239,21 @@ static void kei_chan_leave(kei_chan *c, int sender) {
     kei_sel_wake();
     pthread_mutex_unlock(&kei_ch_mu);
 }
+/* The scope body passes the channel to no more tasks: once the tasks that
+   send have returned, the channel closes (kei_ch_mu held). */
+static void kei_chan_body_spawned_locked(kei_chan *c) {
+    if (c->body_send) { c->body_send = 0; if (--c->senders == 0) pthread_cond_broadcast(&c->can_recv); }
+}
+static void kei_chan_body_spawned(kei_chan *c) {
+    pthread_mutex_lock(&kei_ch_mu);
+    kei_chan_body_spawned_locked(c);
+    kei_sel_wake();
+    pthread_mutex_unlock(&kei_ch_mu);
+}
 /* The scope body is done receiving (it ends, or returns from inside). */
 static void kei_chan_body_done(kei_chan *c) {
     pthread_mutex_lock(&kei_ch_mu);
+    kei_chan_body_spawned_locked(c);
     if (c->body) { c->body = 0; if (--c->receivers == 0) pthread_cond_broadcast(&c->can_send); }
     kei_sel_wake();
     pthread_mutex_unlock(&kei_ch_mu);
@@ -404,8 +422,14 @@ static void *kei_own_main(void *arg) {
     for (;;) {
         t->run(t);
         pthread_mutex_lock(&kei_ch_mu);
-        /* the record belongs to the waiter from here on */
-        t->state = 2;
+        if (t->detached) {
+            /* nobody waits for this record: the scope only counts it */
+            t->scope->live--;
+            free(t);
+        } else {
+            /* the record belongs to the waiter from here on */
+            t->state = 2;
+        }
         kei_dl_live--;
         pthread_cond_broadcast(&kei_own_exit);
         kei_dl_check();
@@ -454,7 +478,7 @@ static void kei_task_spawn_own(kei_task *t) {
 static int kei_task_join_own(kei_task *t) {
     pthread_mutex_lock(&kei_ch_mu);
     if (t->state == 1) {
-        kei_jwait w = { t, kei_jwaits };
+        kei_jwait w = { t, 0, kei_jwaits };
         kei_jwaits = &w;
         while (t->state == 1) kei_ch_wait(&kei_own_exit);
         kei_jwait **pp = &kei_jwaits;
@@ -463,4 +487,31 @@ static int kei_task_join_own(kei_task *t) {
     }
     pthread_mutex_unlock(&kei_ch_mu);
     return 1;
+}
+/* A task started without a handle (roadmap C3): its record comes from
+   kei_task_alloc and its thread frees it. kei_scope_join waits for all of
+   a scope's such tasks. */
+static void *kei_task_alloc(size_t n) {
+    void *p = malloc(n);
+    if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+    return p;
+}
+static void kei_task_start(kei_task *t) {
+    t->detached = 1;
+    pthread_mutex_lock(&kei_ch_mu);
+    t->scope->live++;
+    pthread_mutex_unlock(&kei_ch_mu);
+    kei_task_spawn_own(t);
+}
+static void kei_scope_join(kei_scope *s) {
+    pthread_mutex_lock(&kei_ch_mu);
+    if (s->live > 0) {
+        kei_jwait w = { 0, s, kei_jwaits };
+        kei_jwaits = &w;
+        while (s->live > 0) kei_ch_wait(&kei_own_exit);
+        kei_jwait **pp = &kei_jwaits;
+        while (*pp != &w) pp = &(*pp)->next;
+        *pp = w.next;
+    }
+    pthread_mutex_unlock(&kei_ch_mu);
 }

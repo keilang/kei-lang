@@ -1,7 +1,12 @@
-fn greet(c: Console, x: Int) -> Int { return x }
-fn f(c: Console, x: Int) -> Int {
+fn bump(inout x: Int) -> Int {
+    x = x + 1
+    return x
+}
+
+fn f(x: Int) -> Int {
+    var y = x
     scope s {
-        let t = s.spawn(greet, c, x)
+        let t = s.spawn(bump, &y)
         return t.await
     }
 }

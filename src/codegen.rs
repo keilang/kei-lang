@@ -43,6 +43,9 @@ pub struct Cg<'a> {
     temps: Vec<(String, TypeRef)>,
     /// owned locals per block, released when the block ends or on `return`
     owned_frames: Vec<Vec<Owned>>,
+    /// the scope whose body `stmts` emits next, when it starts tasks
+    /// without a handle
+    scope_body: Option<String>,
     /// tasks bound in the function being emitted: variable -> (spawned
     /// function, its result type)
     tasks: HashMap<String, (String, TypeRef)>,
@@ -901,10 +904,20 @@ static int kei_net_ndirty = 0;
 static int kei_net_capdirty = 0;
 static int kei_net_ngen = 0;
 static int kei_net_q = -1;
-static int64_t kei_net_status = 0;
+static KEI_TLS int64_t kei_net_status = 0;
+/* With tasks (roadmap C3) several threads use sockets: the handle table and
+   the poller's bookkeeping are guarded by one lock. */
+#ifdef KEI_THREADS
+static pthread_mutex_t kei_net_mu = PTHREAD_MUTEX_INITIALIZER;
+#define KEI_NET_LOCK() pthread_mutex_lock(&kei_net_mu)
+#define KEI_NET_UNLOCK() pthread_mutex_unlock(&kei_net_mu)
+#else
+#define KEI_NET_LOCK() ((void)0)
+#define KEI_NET_UNLOCK() ((void)0)
+#endif
 static volatile sig_atomic_t kei_net_stop = 0;
 static void kei_net_on_stop(int s) { (void)s; kei_net_stop = 1; }
-static int64_t kei_net_handle(int fd) {
+static int64_t kei_net_handle_locked(int fd) {
     if (fd >= kei_net_ngen) {
         int n = kei_net_ngen ? kei_net_ngen : 1024;
         while (n <= fd) n *= 2;
@@ -926,16 +939,27 @@ static int64_t kei_net_handle(int fd) {
     kei_net_want[fd] = 0;
     return ((int64_t)kei_net_gen[fd] << 32) | fd;
 }
-static int kei_net_fd(int64_t h) {
+static int64_t kei_net_handle(int fd) {
+    KEI_NET_LOCK();
+    int64_t h = kei_net_handle_locked(fd);
+    KEI_NET_UNLOCK();
+    return h;
+}
+static int kei_net_fd_locked(int64_t h) {
     if (h < 0) return -1;
     int fd = (int)(h & 0xffffffff);
     if (fd >= kei_net_ngen || (int64_t)kei_net_gen[fd] != (h >> 32)) return -1;
     return fd;
 }
+static int kei_net_fd(int64_t h) {
+    KEI_NET_LOCK();
+    int fd = kei_net_fd_locked(h);
+    KEI_NET_UNLOCK();
+    return fd;
+}
 static void kei_net_init(void) {
     static int done = 0;
-    if (done) return;
-    done = 1;
+    if (__atomic_exchange_n(&done, 1, __ATOMIC_SEQ_CST)) return;
     signal(SIGPIPE, SIG_IGN);
 }
 static void kei_fmt_u32(char *out, int v) {
@@ -1003,7 +1027,7 @@ static int64_t kei_x_sys_accept(int64_t l) {
 /* Up to max bytes; when the result is empty, sys_status says why:
    1 = nothing to read yet, 2 = end of stream, 3 = error. */
 static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) {
-    static unsigned char buf[65536];
+    static KEI_TLS unsigned char buf[65536];
     int fd = kei_net_fd(h);
     if (fd < 0) { kei_net_status = 3; return kei_str_lit("", 0); }
     if (max > (int64_t)sizeof buf) max = (int64_t)sizeof buf;
@@ -1037,12 +1061,17 @@ static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
     }
 }
 static void kei_x_sys_close(int64_t h) {
-    int fd = kei_net_fd(h);
-    if (fd < 0) return;
-    kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
-    kei_net_cur[fd] = 0;
-    kei_net_want[fd] = 0;
-    close(fd);
+    KEI_NET_LOCK();
+    int fd = kei_net_fd_locked(h);
+    if (fd >= 0) {
+        kei_net_gen[fd] = (kei_net_gen[fd] + 1) & 0x7fffffff;
+        kei_net_cur[fd] = 0;
+        kei_net_want[fd] = 0;
+        /* closed under the lock: the number is reused only after the old
+           handle stopped naming it */
+        close(fd);
+    }
+    KEI_NET_UNLOCK();
 }
 static bool kei_net_queue(void) {
     if (kei_net_q >= 0) return true;
@@ -1056,8 +1085,9 @@ static bool kei_net_queue(void) {
 /* Sets which readiness of h the poller reports (both false: none).
    Changes are coalesced and flushed in kei_x_sys_wait. */
 static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) {
-    int fd = kei_net_fd(h);
-    if (fd < 0 || !kei_net_queue()) return false;
+    KEI_NET_LOCK();
+    int fd = kei_net_fd_locked(h);
+    if (fd < 0 || !kei_net_queue()) { KEI_NET_UNLOCK(); return false; }
     uint8_t want = (uint8_t)((rd ? 1 : 0) | (wr ? 2 : 0));
     kei_net_want[fd] = want;
     if (want != kei_net_cur[fd] && !kei_net_in_dirty[fd]) {
@@ -1070,6 +1100,7 @@ static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) {
         kei_net_dirty[kei_net_ndirty++] = fd;
         kei_net_in_dirty[fd] = 1;
     }
+    KEI_NET_UNLOCK();
     return true;
 }
 /* Ready handles, as handle * 4 + 1 (readable) + 2 (writable), waiting at most
@@ -1078,7 +1109,10 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
     enum { N = 1024 };
     int64_t out[N];
     int k = 0;
-    if (kei_net_queue()) {
+    KEI_NET_LOCK();
+    bool q = kei_net_queue();
+    if (!q) KEI_NET_UNLOCK();
+    if (q) {
         int t = timeout_ms < 0 ? -1 : timeout_ms > 86400000 ? 86400000 : (int)timeout_ms;
 #ifdef __linux__
         for (int i = 0; i < kei_net_ndirty; i++) {
@@ -1099,6 +1133,7 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
             }
         }
         kei_net_ndirty = 0;
+        KEI_NET_UNLOCK();
         struct epoll_event evs[N];
         int n = epoll_wait(kei_net_q, evs, N, t);
         for (int i = 0; i < n; i++) {
@@ -1127,6 +1162,7 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
             kei_net_cur[fd] = want;
         }
         kei_net_ndirty = 0;
+        KEI_NET_UNLOCK();
         struct kevent evs[N];
         struct timespec ts = { t / 1000, (long)(t % 1000) * 1000000L };
         int n = kevent(kei_net_q, nchg ? chg : NULL, nchg, evs, N, t < 0 ? NULL : &ts);
@@ -1347,13 +1383,31 @@ enum Owned {
     /// a channel (its storage): the body stops receiving before the tasks
     /// are waited for, and it is freed after them
     Chan(String),
+    /// a scope whose tasks without a handle are waited for when its body
+    /// ends (roadmap C3)
+    Started(String),
+}
+
+/// Does the body of scope `scope` start a task without a handle?
+fn starts_in(stmts: &[Stmt], scope: &str) -> bool {
+    stmts.iter().any(|s| match &s.kind {
+        StmtKind::Expr(Expr { kind: ExprKind::Spawn(sc, _), .. }) => sc == scope,
+        StmtKind::If { then_b, else_b, .. } => starts_in(then_b, scope) || starts_in(else_b, scope),
+        StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => starts_in(body, scope),
+        StmtKind::Match { arms, .. } => arms.iter().any(|(_, b)| starts_in(b, scope)),
+        StmtKind::Select { arms, after } => {
+            arms.iter().any(|(_, b)| starts_in(b, scope)) || after.as_ref().is_some_and(|a| starts_in(&a.body, scope))
+        }
+        _ => false,
+    })
 }
 
 /// The functions that `let t = s.spawn(...)` runs in these statements.
 fn spawned_in<'a>(stmts: &'a [Stmt], out: &mut Vec<&'a str>) {
     for s in stmts {
         match &s.kind {
-            StmtKind::Let { init: Expr { kind: ExprKind::Spawn(_, call), .. }, .. } => {
+            StmtKind::Let { init: Expr { kind: ExprKind::Spawn(_, call), .. }, .. }
+            | StmtKind::Expr(Expr { kind: ExprKind::Spawn(_, call), .. }) => {
                 if let ExprKind::Call(g, _) = &call.kind {
                     out.push(g.as_str());
                 }
@@ -1461,6 +1515,7 @@ impl<'a> Cg<'a> {
             tmp: 0,
             temps: Vec::new(),
             owned_frames: Vec::new(),
+            scope_body: None,
             tasks: HashMap::new(),
             no_hoist: 0,
             in_pre: false,
@@ -1657,6 +1712,7 @@ impl<'a> Cg<'a> {
         for o in owned {
             match o {
                 Owned::Chan(_) => {}
+                Owned::Started(sc) => self.line(indent, &format!("kei_scope_join(&k_sc_{sc});")),
                 Owned::Value(n, t) => {
                     if let Some(r) = self.release(n, t) {
                         self.line(indent, &r);
@@ -1713,13 +1769,41 @@ impl<'a> Cg<'a> {
             fields.push(format!(".a{i} = {}", self.unshare(v, &p.ty)));
         }
         // a task with a channel end may block, so it gets a thread of its own
-        let start = if fd.params.iter().any(|p| p.ty.is_chan()) { "kei_task_spawn_own" } else { "kei_task_spawn" };
+        // so does a task with a capability: its I/O may block (roadmap C3)
+        let start = if fd.params.iter().any(|p| p.ty.is_chan() || matches!(p.ty, TypeRef::Io | TypeRef::Cap(_))) {
+            "kei_task_spawn_own"
+        } else {
+            "kei_task_spawn"
+        };
         let s = format!("k_tk_{g} v_{name} = {{ {} }}; {joins}{start}(&v_{name}.t);", fields.join(", "));
         self.emit(ind, &s);
         self.tasks.insert(name.to_string(), (g.clone(), fd.ret.clone()));
         if let Some(f) = self.owned_frames.last_mut() {
             f.push(Owned::Task(format!("v_{name}"), fd.ret.clone()));
         }
+    }
+
+    /// `s.spawn(f, x)` as a statement (roadmap C3): the task's record lives
+    /// on the heap and is freed by the task's thread when it returns; the
+    /// scope waits for every such task when its body ends.
+    fn start(&mut self, ind: usize, scope: &str, call: &Expr) {
+        let ExprKind::Call(g, args) = &call.kind else { return };
+        let Some(&fd) = self.fns.get(g.as_str()) else { return };
+        let p = self.fresh("k_st");
+        let mut fields = vec![format!(".t = {{ .run = k_tkrun_{g}, .scope = &k_sc_{scope} }}")];
+        let mut joins = String::new();
+        for (i, (a, pm)) in args.iter().zip(&fd.params).enumerate() {
+            let (v, _) = self.owned(a, false);
+            if let TypeRef::Chan(end, _) = &pm.ty {
+                let _ = write!(joins, "kei_chan_add({v}, {}); ", (*end == ChanEnd::Send) as u8);
+            }
+            fields.push(format!(".a{i} = {}", self.unshare(v, &pm.ty)));
+        }
+        let s = format!(
+            "{{ k_tk_{g} *{p} = (k_tk_{g} *)kei_task_alloc(sizeof(k_tk_{g})); *{p} = (k_tk_{g}){{ {} }}; {joins}kei_task_start(&{p}->t); }}",
+            fields.join(", ")
+        );
+        self.emit(ind, &s);
     }
 
     /// Expression in a copy context (binding, storing, returning).
@@ -2272,13 +2356,22 @@ impl<'a> Cg<'a> {
 
     fn stmts(&mut self, f: &FnDecl, stmts: &[Stmt], indent: usize) {
         self.vars.push(HashMap::new());
-        self.owned_frames.push(Vec::new());
+        // the body of a scope that starts tasks without a handle waits for
+        // them first when it ends
+        self.owned_frames.push(self.scope_body.take().map(|sc| vec![Owned::Started(sc)]).unwrap_or_default());
         // the scope body receives on a channel up to its last use of it
         // (roadmap C2): after that statement, sends fail once no receiving
         // task is left
         let ends: Vec<(usize, &str)> = chans_declared(stmts).into_iter().map(|c| (last_use(stmts, c), c)).collect();
+        // ... and it may still start tasks that send on it up to the last
+        // statement that passes it to a task: the channel cannot close
+        // before (roadmap C3)
+        let spawned: Vec<(usize, &str)> = chans_declared(stmts).into_iter().map(|c| (last_spawn(stmts, c), c)).collect();
         for (i, s) in stmts.iter().enumerate() {
             self.stmt(f, s, indent);
+            for (_, c) in spawned.iter().filter(|(u, _)| *u == i) {
+                self.line(indent, &format!("kei_chan_body_spawned(&k_chs_{c});"));
+            }
             for (_, c) in ends.iter().filter(|(u, _)| *u == i) {
                 self.line(indent, &format!("kei_chan_body_done(&k_chs_{c});"));
             }
@@ -2585,6 +2678,7 @@ impl<'a> Cg<'a> {
                     self.check(ind, &c, "assertion", e.span.line);
                 }
             }
+            StmtKind::Expr(Expr { kind: ExprKind::Spawn(scope, call), .. }) => self.start(ind, scope, call),
             StmtKind::Expr(e) => {
                 let (x, _) = self.borrow(e, false);
                 self.emit(ind, &format!("(void)({x});"));
@@ -2592,6 +2686,9 @@ impl<'a> Cg<'a> {
             StmtKind::Scope { name, body } => {
                 self.line(ind, "{");
                 self.line(ind + 1, &format!("kei_scope k_sc_{name} = {{0}};"));
+                if starts_in(body, name) {
+                    self.scope_body = Some(name.clone());
+                }
                 self.stmts(f, body, ind + 1);
                 self.line(ind, "}");
             }
@@ -2942,9 +3039,15 @@ impl<'a> Cg<'a> {
         for (i, p) in fd.params.iter().enumerate() {
             let _ = write!(s, " {} a{i};", self.cty(&p.ty));
         }
-        let _ = writeln!(s, " {} r; }} k_tk_{g};", self.cty(&fd.ret));
+        let unit = matches!(fd.ret, TypeRef::Unit);
+        if unit {
+            let _ = writeln!(s, " }} k_tk_{g};");
+        } else {
+            let _ = writeln!(s, " {} r; }} k_tk_{g};", self.cty(&fd.ret));
+        }
         let args: Vec<String> = (0..fd.params.len()).map(|i| format!("x->a{i}")).collect();
-        let _ = write!(s, "static void k_tkrun_{g}(kei_task *tp) {{ k_tk_{g} *x = (k_tk_{g} *)tp; x->r = k_{g}({}); ", args.join(", "));
+        let set = if unit { "" } else { "x->r = " };
+        let _ = write!(s, "static void k_tkrun_{g}(kei_task *tp) {{ k_tk_{g} *x = (k_tk_{g} *)tp; {set}k_{g}({}); ", args.join(", "));
         for (i, p) in fd.params.iter().enumerate() {
             if let TypeRef::Chan(end, _) = &p.ty {
                 let _ = write!(s, "kei_chan_leave(x->a{i}, {}); ", (*end == ChanEnd::Send) as u8);
@@ -4022,6 +4125,26 @@ fn declares(s: &Stmt, name: &str) -> bool {
 fn last_use(stmts: &[Stmt], name: &str) -> usize {
     let decl = stmts.iter().position(|s| declares(s, name)).unwrap_or(0);
     stmts.iter().rposition(|s| !declares(s, name) && stmt_names(s, name)).filter(|&u| u > decl).unwrap_or(decl)
+}
+
+/// The index of the last statement that passes the channel declared in
+/// these statements to a task: its declaration if none does.
+fn last_spawn(stmts: &[Stmt], name: &str) -> usize {
+    let decl = stmts.iter().position(|s| declares(s, name)).unwrap_or(0);
+    stmts.iter().rposition(|s| !declares(s, name) && stmt_spawns_with(s, name)).filter(|&u| u > decl).unwrap_or(decl)
+}
+
+fn stmt_spawns_with(s: &Stmt, name: &str) -> bool {
+    let b = |xs: &[Stmt]| xs.iter().any(|s| stmt_spawns_with(s, name));
+    let sp = |e: &Expr| matches!(&e.kind, ExprKind::Spawn(_, call) if expr_names(call, name));
+    match &s.kind {
+        StmtKind::Let { init, .. } | StmtKind::Expr(init) => sp(init),
+        StmtKind::If { then_b, else_b, .. } => b(then_b) || b(else_b),
+        StmtKind::While { body, .. } | StmtKind::Scope { body, .. } => b(body),
+        StmtKind::Match { arms, .. } => arms.iter().any(|(_, x)| b(x)),
+        StmtKind::Select { arms, after } => arms.iter().any(|(_, x)| b(x)) || after.as_ref().is_some_and(|a| b(&a.body)),
+        _ => false,
+    }
 }
 
 fn stmt_names(s: &Stmt, name: &str) -> bool {

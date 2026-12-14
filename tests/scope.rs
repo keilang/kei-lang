@@ -41,14 +41,17 @@ fn injected_failures_cancel_and_every_scope_ends() {
 #[test]
 fn misused_scopes_and_tasks_are_reported() {
     let cases = [
-        ("err1.kei", "`s.spawn(...)` must be the value of a `let`"),
+        ("err1.kei", "`s.spawn(...)` must be the value of a `let` or a statement of its own"),
         ("err2.kei", "the task `t` can only be awaited"),
-        ("err3.kei", "`greet` cannot run as a task"),
+        ("err3.kei", "`bump` cannot run as a task"),
         ("err4.kei", "the scope `s` cannot be used as a value"),
         ("err5.kei", "only a task can be awaited"),
         ("err6.kei", "the first argument of `s.spawn` must name a function"),
         ("err7.kei", "a task is bound with `let`, not `var`"),
         ("err8.kei", "`spawn` needs a scope"),
+        // roadmap C3: a task without a handle returns nothing, one with a handle returns a value
+        ("err9.kei", "`count` returns a value: a task started without a handle returns nothing"),
+        ("err10.kei", "`log` returns nothing: a task bound with `let` must return a value"),
     ];
     for (file, msg) in cases {
         let path = format!("tests/scope/{file}");

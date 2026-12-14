@@ -2542,6 +2542,9 @@ impl<'a> Gen<'a> {
             StmtKind::Expr(e) => {
                 let env = st.env.clone();
                 self.eval(e, &env, &mut st.assume, false);
+                // a task started without a handle: nothing is ever known of
+                // what it ensures (roadmap C3)
+                self.spawn_facts.clear();
                 self.apply_pending(&mut st);
                 vec![st]
             }

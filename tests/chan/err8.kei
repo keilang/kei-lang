@@ -1,10 +1,11 @@
-fn f(c: Console, tx: Send<Int>) -> Int {
+fn f(tx: Send<Int>, inout n: Int) -> Int {
     return 0
 }
 
 fn main(io: Io) {
+    var n = 0
     scope s {
         let ch: Chan<Int> = s.channel(1)
-        let t = s.spawn(f, io, ch)
+        let t = s.spawn(f, ch, &n)
     }
 }

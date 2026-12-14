@@ -113,6 +113,8 @@ struct Ck {
     scope_cancel: [Int],
     // the call being checked is the value of a `let`, where `s.spawn` is allowed
     spawn_ok: Bool,
+    // ... or a statement of its own: a task without a handle (roadmap C3)
+    spawn_stmt: Bool,
     // spawn arguments that may name a channel (roadmap C2)
     chan_args: [Int],
     // channels declared so far and the scope each belongs to
@@ -2191,10 +2193,14 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     } else if s.kind == "expr" {
         let e = kid(s, 0)
         let en = nd(c, e)
-        if en.kind != "call" && en.kind != "send" && !(en.kind == "try" && nd(c, kid(en, 0)).kind == "call") {
+        if en.kind != "call" && en.kind != "send" && en.kind != "spawn" && !(en.kind == "try" && nd(c, kid(en, 0)).kind == "call") {
             err(&c, "K0202", e, "only calls can be used as statements")
         }
+        c.spawn_ok = en.kind == "spawn"
+        c.spawn_stmt = en.kind == "spawn"
         let t = stmt_call(&c, e, h)
+        c.spawn_ok = false
+        c.spawn_stmt = false
     }
 }
 
@@ -2591,7 +2597,9 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     decreases g * 8 + 9
 {
     let spawn_ok = c.spawn_ok
+    let as_stmt = c.spawn_stmt
     c.spawn_ok = false
+    c.spawn_stmt = false
     let sname = scope_of_expr(&c, kid(n, 0), "spawn")
     if sname == "" {
         return ""
@@ -2601,8 +2609,8 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         return ""
     }
     if !spawn_ok {
-        errh(&c, "K0229", k, q(sname + ".spawn(...)") + " must be the value of a `let`",
-            "write `let t = " + sname + ".spawn(f, x)` and use `t.await`")
+        errh(&c, "K0229", k, q(sname + ".spawn(...)") + " must be the value of a `let` or a statement of its own",
+            "write `let t = " + sname + ".spawn(f, x)` and use `t.await`, or start a task that returns nothing with `" + sname + ".spawn(f, x)`")
         return ""
     }
     if len(n.kids) < 2 || g == 0 {
@@ -2629,9 +2637,9 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
             return ""
         }
         let fd = c.prog.fns[fi]
-        if !task_params(fd) || has_inout(fd) || fd.kind != "function" {
-            errh(&c, "K0229", fk, q(f0.text) + " cannot run as a task: tasks run functions without capabilities (other than channel ends) or `inout` parameters",
-                "do the I/O outside the scope and pass the values to the task, or send them on a channel")
+        if has_inout(fd) || fd.kind != "function" {
+            errh(&c, "K0229", fk, q(f0.text) + " cannot run as a task: tasks run functions without `inout` parameters",
+                "pass the values to the task and use its result, or send them on a channel")
             return ""
         }
         // the spawned call names the function in full (compiler/mono builds it from this node)
@@ -2654,8 +2662,16 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     if r == "" {
         return ""
     }
+    if as_stmt {
+        if r != "()" {
+            errh(&c, "K0229", fk, q(f0.text) + " returns a value: a task started without a handle returns nothing",
+                "write `let t = " + sname + ".spawn(...)` and use `t.await`")
+        }
+        return "()"
+    }
     if r == "()" {
-        err(&c, "K0229", fk, q(f0.text) + " returns nothing: a task must return a value")
+        errh(&c, "K0229", fk, q(f0.text) + " returns nothing: a task bound with `let` must return a value",
+            "start it as a statement, `" + sname + ".spawn(...)`; the scope waits for it at its end")
         return ""
     }
     if scope_can_cancel(c, sname) {
@@ -2688,21 +2704,6 @@ fn spawn_chans(inout c: Ck, sname: Str, args: [Int]) -> [Int] {
         i = i + 1
     }
     return out
-}
-
-// Can the function run as a task? Its only capabilities are channel ends.
-fn task_params(f: FDecl) -> Bool {
-    var i = 0
-    while i < len(f.params)
-        invariant 0 <= i && i <= len(f.params)
-        decreases len(f.params) - i
-    {
-        if is_cap(f.params[i].ty) && !is_chan_end(f.params[i].ty) {
-            return false
-        }
-        i = i + 1
-    }
-    return true
 }
 
 // `t.await`: the task's result (an Option when its scope can cancel).
@@ -4027,6 +4028,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     let want = c.want
     c.want = ""
     c.spawn_ok = false
+    c.spawn_stmt = false
     let lv = lookup(c, name)
     if lv.found && is_fn_type(lv.ty) {
         capture(&c, k, name, lv.ty)
@@ -4871,7 +4873,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         tvars: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
-        scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false,
+        scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
         chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, "") }
     check_type_names(&c)
     check_generics(&c)

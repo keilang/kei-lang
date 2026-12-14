@@ -1,0 +1,10 @@
+fn log(c: Console, x: Int) {
+    println(c, x)
+}
+
+fn main(io: Io) {
+    scope s {
+        let t = s.spawn(log, io, 3)
+        println(io, t.await)
+    }
+}

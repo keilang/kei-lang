@@ -1,0 +1,53 @@
+// Roadmap C3: tasks without a handle, started in a loop, send on a channel.
+// The channel must not close before the body has started the last of them,
+// even if the first ones have already returned.
+fn work(c: Console, n: Int, tx: Send<Int>)
+    requires 0 <= n && n <= 1000
+{
+    let ok = tx.send(n * n)
+}
+
+fn sum(rx: Recv<Int>) -> Int
+    ensures 0 <= result
+{
+    var t = 0
+    var go = true
+    while go
+        invariant 0 <= t
+        decreases *
+    {
+        match rx.recv() {
+            Some(x) => {
+                if 0 <= x && x <= 1000000 && t <= 1000000000 {
+                    t = t + x
+                }
+            }
+            None => { go = false }
+        }
+    }
+    return t
+}
+
+fn run(io: Io, early: Bool) -> Int {
+    scope s {
+        let ch: Chan<Int> = s.channel(2)
+        let total = s.spawn(sum, ch)
+        var i = 0
+        while i < 100
+            invariant 0 <= i && i <= 100
+            decreases 100 - i
+        {
+            s.spawn(work, io, i, ch)
+            i = i + 1
+        }
+        if early {
+            return 0 - 1
+        }
+        return total.await
+    }
+}
+
+fn main(io: Io) {
+    println(io, run(io, false))
+    println(io, run(io, true))
+}
