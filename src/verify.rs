@@ -3697,6 +3697,11 @@ pub enum Probe {
     /// accepts behaves the same, so a change of body changes nothing a
     /// caller can observe (`kei review`, ADR 0053).
     Determined,
+    /// "the `ensures` can never be met": with the `requires`, the types and
+    /// any result, the `ensures` are contradictory. Proved means a caller
+    /// learns `false` after every call: the code after it is unreachable and
+    /// proved vacuously (ADR 0055).
+    Unsatisfiable,
     /// The ordinary proof of a mutated body: only whether it fails, and
     /// first whether a contract obligation fails, matters, so the solver
     /// stops at the first counterexample.
@@ -3706,7 +3711,7 @@ pub enum Probe {
 impl Probe {
     /// The probe looks at the contract only, not at the body.
     fn contract_only(self) -> bool {
-        matches!(self, Probe::Vacuity | Probe::Trivial(_) | Probe::Determined)
+        matches!(self, Probe::Vacuity | Probe::Trivial(_) | Probe::Determined | Probe::Unsatisfiable)
     }
 }
 
@@ -3797,6 +3802,25 @@ fn probe_vc(g: &mut Gen, f: &FnDecl, st: &State, probe: Probe) {
                 _ => format!("(and {})", eqs.join(" ")),
             };
             g.vc("the contract decides the result", f.span, &a, goal);
+        }
+        Probe::Unsatisfiable => {
+            let mut env = st.env.clone();
+            let mut a = st.assume.clone();
+            for p in f.params.iter().filter(|p| p.inout && !p.ty.is_cap()) {
+                let c = g.fresh_const(&p.name, &p.ty);
+                g.push_type_facts(&mut a, &p.ty, &c);
+                env.insert(p.name.clone(), (c, p.ty.clone()));
+            }
+            if f.ret != TypeRef::Unit {
+                let c = g.fresh_const("result", &f.ret);
+                g.push_type_facts(&mut a, &f.ret, &c);
+                env.insert("result".into(), (c, f.ret.clone()));
+            }
+            for en in &f.ensures {
+                let fact = g.eval(en, &env, &mut a, true).0;
+                g.push_fact(&mut a, fact);
+            }
+            g.vc("ensures can never be met", f.span, &a, "false".into());
         }
     }
 }

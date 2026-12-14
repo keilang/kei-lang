@@ -1,0 +1,20 @@
+// A function whose `ensures` no result can meet: it is proved only because
+// its loop never ends, and the code after each call to it is proved
+// vacuously (K0308, ADR 0055).
+fn wait_forever(io: Io, n: Int) -> Int
+    ensures result > n && result < n
+{
+    var go = true
+    while go
+        invariant go
+        decreases *
+    {
+        println(io, n)
+    }
+    return n
+}
+
+fn main(io: Io) {
+    let x = wait_forever(io, 1)
+    println(io, x)
+}
