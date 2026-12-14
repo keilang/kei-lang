@@ -1,0 +1,4 @@
+capability All = Io + Net
+
+fn main(io: Io) {
+}

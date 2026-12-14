@@ -434,8 +434,9 @@ fn base_f(g: Prog, t: Str, fuel: Int) -> Str
     return t
 }
 
+// `Io`, a narrow capability, or a set of them spelled "Fs+Net" (ADR 0057).
 fn is_cap(t: Str) -> Bool {
-    return t == "Io" || t == "Fs" || t == "Net" || t == "Clock" || t == "Rand" || t == "Env" || t == "Proc" || t == "Console"
+    return t == "Io" || load.is_narrow_cap(t)
 }
 
 fn base(g: Prog, t: Str) -> Str {

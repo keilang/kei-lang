@@ -359,6 +359,7 @@ fn main(io: Io) {
 }
 ```
 
+- 複数のケイパビリティを使う関数には、組に名前を付けて渡します。`capability Transport = Net + Clock` のように、メンバーは狭いケイパビリティか別の組です（`pub` で公開）。組は、そのメンバーや、より小さい組を求める引数に渡せます。渡せるかどうかは包含で決まり、`Io` はすべてを持ちます。`Io` をメンバーにすること、未知のメンバー、循環は K0209 です（[ADR 0057](adr/0057-named-capability-sets.md)）。std/tls は `Transport`（送受信）・`Handshake`（`Transport + Rand`）・`TrustStore`（`Fs + Env`）を、std/http は `Serve`（`Net + Clock + Rand`、接続の処理）・`Host`（`Serve + Proc`、ワーカーを起こす `serve`・`listen`）・`Client`（`tls.Handshake + tls.TrustStore`）を使います。
 - `Console` を受け取った関数は、`Fs` や `Net` を求める関数を呼べません（渡す値がないため）。狭いケイパビリティを `Io` に戻すこともできません（K0209）。ケイパビリティを受け取らない関数は純粋です。
 - エフェクトに別の構文はありません。外界への作用は受け取るケイパビリティ、失敗は `Result`、停止しない可能性は `decreases *` で表します。
 - `kei cert` は関数ごとに `capabilities`（受け取るケイパビリティ）と `diverges`（`decreases *` の有無）を記録し、`kei cert --diff` と `kei review` はケイパビリティが増えた関数を示します。
@@ -672,7 +673,7 @@ while cond
 | `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill`、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
-| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`workers`、`stopping`。ソケットとポーラーは `Net`、`workers`・`stopping` は `Proc` が必要（時刻は `std/time`）。[05-net.md](05-net.md) |
+| `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`workers`、`stopping`。ソケット・ポーラー・`stopping` は `Net`、`workers` は `Proc` が必要（時刻は `std/time`）。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
 | `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |
