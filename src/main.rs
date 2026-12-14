@@ -1960,13 +1960,18 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     }
     // the evidence for each trusted extern (roadmap V9): its contract
     // tested against the C implementation, or why it cannot be
-    let externs: Vec<serde_json::Value> = c
-        .prog
-        .fns
+    // ... and a contract no result can meet is never good evidence: were
+    // the C code to return, every caller's later code would be vacuous (ADR 0055)
+    let extern_fns: Vec<&ast::FnDecl> = c.prog.fns.iter().filter(|f| f.kind == FnKind::Extern).collect();
+    let impossible = specq::unsatisfiable(&c.prog, &extern_fns, probe_timeout(o));
+    let externs: Vec<serde_json::Value> = extern_fns
         .iter()
-        .filter(|f| f.kind == FnKind::Extern)
         .map(|f| {
             let row = tests.iter().find(|v| v["kind"] == "extern" && v["fn"] == f.name.as_str());
+            if impossible.contains(&f.name) {
+                ok = false;
+                return json!({"name": f.name, "evidence": "failed: no result can meet its ensures"});
+            }
             let evidence = match (codegen::extern_untestable(f), row) {
                 (Some(why), _) => format!("untested: {why}"),
                 (None, row) => match row {

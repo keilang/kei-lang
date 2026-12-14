@@ -46,6 +46,10 @@ pub struct FnSpecReport {
     pub vacuous: Option<bool>,
     /// Indices of `ensures` clauses that follow from the `requires` alone.
     pub trivial_ensures: Vec<usize>,
+    /// No result satisfies the `ensures` (with the `requires` and types):
+    /// every caller learns `false`, so the code after a call is proved
+    /// vacuously (ADR 0055).
+    pub unsatisfiable: bool,
     pub mutants: Vec<MutantReport>,
     /// killed / (killed + survived); `None` when no mutant was decided.
     pub spec_strength: Option<f64>,
@@ -77,7 +81,7 @@ pub fn targets(prog: &Program) -> Vec<&FnDecl> {
 /// functions in `proved`.
 pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet<String>) -> (Vec<FnSpecReport>, bool) {
     let fns = targets(prog);
-    // job kinds: 0 vacuity, 1 trivial(k), 2 mutant(m)
+    // job kinds: 0 vacuity, 1 trivial(k), 2 mutant(m), 3 unsatisfiable
     let mut jobs: Vec<(FnDecl, Probe)> = Vec::new();
     let mut tags: Vec<(usize, u8, usize)> = Vec::new();
     let mut all_mutants: Vec<Vec<(String, Span)>> = Vec::new();
@@ -95,6 +99,10 @@ pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet
         for k in 0..f.ensures.len() {
             jobs.push(((*f).clone(), Probe::Trivial(k)));
             tags.push((fi, 1, k));
+        }
+        if !f.ensures.is_empty() {
+            jobs.push(((*f).clone(), Probe::Unsatisfiable));
+            tags.push((fi, 3, 0));
         }
         let mut info = Vec::new();
         // a function without `ensures` promises nothing (every mutant would
@@ -116,6 +124,7 @@ pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet
             name: f.name.clone(),
             vacuous: None,
             trivial_ensures: Vec::new(),
+            unsatisfiable: false,
             mutants: Vec::new(),
             spec_strength: None,
             span: f.span,
@@ -137,6 +146,7 @@ pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet
                     rep.trivial_ensures.push(k)
                 }
             }
+            3 => rep.unsatisfiable = !r.solver_error && r.status == Status::Proved,
             _ => {
                 let (what, span) = all_mutants[fi][k].clone();
                 let result = if r.solver_error {
@@ -158,6 +168,7 @@ pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet
         // with contradictory `requires` everything else is vacuous too
         if rep.vacuous == Some(true) {
             rep.trivial_ensures.clear();
+            rep.unsatisfiable = false;
             rep.mutants.clear();
         }
         let (k, s) = (rep.count("killed"), rep.count("survived"));
@@ -196,6 +207,15 @@ pub fn determined(prog: &Program, timeout_ms: u64) -> std::collections::HashMap<
     out
 }
 
+/// The functions of `fns` whose `ensures` no result can meet (ADR 0055):
+/// for a trusted `extern`, a contract that would make every caller's later
+/// code vacuous if the C implementation ever returned.
+pub fn unsatisfiable(prog: &Program, fns: &[&FnDecl], timeout_ms: u64) -> std::collections::HashSet<String> {
+    let jobs: Vec<(FnDecl, Probe)> = fns.iter().filter(|f| !f.ensures.is_empty()).map(|f| ((*f).clone(), Probe::Unsatisfiable)).collect();
+    let rs = verify::run_probes(prog, &jobs, timeout_ms);
+    jobs.iter().zip(rs).filter(|(_, r)| !r.solver_error && r.status == Status::Proved).map(|((f, _), _)| f.name.clone()).collect()
+}
+
 /// Diagnostics for the reports: vacuous `requires` are errors, trivial
 /// `ensures` and surviving mutants are warnings.
 pub fn diags(reports: &[FnSpecReport]) -> Vec<Diag> {
@@ -206,6 +226,16 @@ pub fn diags(reports: &[FnSpecReport]) -> Vec<Diag> {
                 Diag::error("K0304", r.span, format!("the `requires` of `{}` admit no input: every proof about it is vacuous", r.name))
                     .with_hint("the preconditions contradict each other or the parameter types; remove or fix the contradiction"),
             );
+        }
+        if r.unsatisfiable {
+            let mut d = Diag::error(
+                "K0308",
+                r.span,
+                format!("the `ensures` of `{}` can never be met: a call to it never returns, so the code after each call is proved vacuously", r.name),
+            )
+            .with_hint("a function that may return must promise something it can deliver; if it truly never returns, keep the code after its calls trivial, since nothing there is checked");
+            d.severity = "warning";
+            out.push(d);
         }
         for &k in &r.trivial_ensures {
             let mut d = Diag::error(
