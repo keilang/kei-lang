@@ -26,6 +26,7 @@ import os
 import shutil
 import sys
 import tarfile
+import time
 import urllib.request
 import zipfile
 
@@ -45,15 +46,26 @@ PLATFORMS = {
 }
 
 
+def download(url):
+    """The body at url; a dropped connection is tried again, up to 4 times."""
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r:
+                return r.read()
+        except OSError as e:
+            if attempt == 3:
+                raise
+            print(f"package.py: {url}: {e}; trying again", file=sys.stderr)
+            time.sleep(2 ** (attempt + 1))
+
+
 def wheel(project, version, platform):
     """The bytes of the project's wheel for the platform, checked."""
-    with urllib.request.urlopen(f"https://pypi.org/pypi/{project}/{version}/json") as r:
-        files = json.load(r)["urls"]
+    files = json.loads(download(f"https://pypi.org/pypi/{project}/{version}/json"))["urls"]
     for f in files:
         name = f["filename"]
         if name.endswith(".whl") and f"-py3-none-{platform}" in name:
-            with urllib.request.urlopen(f["url"]) as r:
-                data = r.read()
+            data = download(f["url"])
             got = hashlib.sha256(data).hexdigest()
             if got != f["digests"]["sha256"]:
                 sys.exit(f"package.py: {name}: SHA-256 {got} is not the published {f['digests']['sha256']}")
@@ -92,8 +104,7 @@ def main():
     extract(z3, solver[0], os.path.join(root, "libexec", "kei", "z3"))
     os.chmod(os.path.join(root, "libexec", "kei", "z3"), 0o755)
     # the wheel carries no license file: take Z3's from the same release
-    with urllib.request.urlopen(Z3_LICENSE[0]) as r:
-        text = r.read()
+    text = download(Z3_LICENSE[0])
     if hashlib.sha256(text).hexdigest() != Z3_LICENSE[1]:
         sys.exit("package.py: Z3's LICENSE.txt is not the pinned one")
     os.makedirs(os.path.join(root, "licenses"))
