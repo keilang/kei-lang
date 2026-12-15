@@ -47,13 +47,13 @@ fn proofs_see_only_a_string() {
 #[test]
 fn show_mistakes_are_reported() {
     let cases = [
-        ("err1.kei", "K0238", "`to_str` needs `Show`, which `Secret` does not declare"),
+        ("err1.kei", "K0238", "`to_str` needs `Show`, which `ApiKey` does not declare"),
         ("err2.kei", "K0239", "`Outer` declares `Show`, but its part of type `Inner` does not declare `Show`"),
         ("err3.kei", "K0202", "`to_str` in a specification (a contract, `assert` or invariant) takes an `Int`, found `Str`"),
         ("err4.kei", "K0237", "`to_str` on type parameter `T` needs `T: Show`"),
         ("err5.kei", "K0238", "`to_str` needs `Show`, and arrays have no `Show`"),
         ("err6.kei", "K0239", "`Tree` declares `Show`, but a recursive type has no `Show`"),
-        ("err7.kei", "K0239", "`S` declares `Show`, but its part of type `Box<Secret>` has no `Show`"),
+        ("err7.kei", "K0239", "`S` declares `Show`, but its part of type `Box<ApiKey>` has no `Show`"),
         ("err8.kei", "K0239", "`Show` is declared twice on `Q`"),
         ("err9.kei", "K0205", "function name `__show_u64` starts with `__`"),
     ];

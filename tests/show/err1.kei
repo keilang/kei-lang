@@ -1,4 +1,4 @@
-struct Secret { key: Str }
+struct ApiKey { key: Str }
 fn main(io: Io) {
-    println(io, to_str(Secret { key: "k" }))
+    println(io, to_str(ApiKey { key: "k" }))
 }

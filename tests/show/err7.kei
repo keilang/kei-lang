@@ -1,4 +1,4 @@
-struct Secret { key: Str }
+struct ApiKey { key: Str }
 struct Box<T>: Show { v: T }
-struct S: Show { b: Box<Secret> }
+struct S: Show { b: Box<ApiKey> }
 fn main() {}
