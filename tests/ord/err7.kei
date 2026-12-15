@@ -1,4 +1,4 @@
-fn f<T: Hash>(a: T) -> T {
+fn f<T: Default>(a: T) -> T {
     return a
 }
 fn main() {}

@@ -1,0 +1,4 @@
+fn f<T>(a: T) -> Int {
+    return hash_of(a)
+}
+fn main() {}

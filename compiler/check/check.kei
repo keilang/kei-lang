@@ -697,7 +697,7 @@ pub fn cap_covers(have: Str, need: Str) -> Bool {
 }
 
 fn builtin_fn(n: Str) -> Bool {
-    return n == "println" || n == "len" || n == "array" || n == "to_str" || n == "from_byte" || n == "substr" || n == "push"
+    return n == "println" || n == "len" || n == "hash_of" || n == "array" || n == "to_str" || n == "from_byte" || n == "substr" || n == "push"
         || n == "old" || fixed_fn(n) != 0 || load.is_u64_fn(n) || is_f64_fn(n)
 }
 
@@ -3787,17 +3787,18 @@ fn short_name(n: Str) -> Str {
 }
 
 fn constraint_names() -> Str {
-    return "`Eq` and `Ord`"
+    return "`Eq`, `Ord` and `Hash`"
 }
 
 fn is_constraint(n: Str) -> Bool {
-    return n == "Eq" || n == "Ord"
+    return n == "Eq" || n == "Ord" || n == "Hash"
 }
 
-// Does the "+"-joined list of constraints bs give `cons`? (`Ord` gives `Eq`.)
+// Does the "+"-joined list of constraints bs give `cons`? (`Ord` and
+// `Hash` give `Eq`.)
 fn gives(bs: Str, cons: Str) -> Bool {
     let xs = split_plus(bs)
-    return contains(xs, cons) || (cons == "Eq" && contains(xs, "Ord"))
+    return contains(xs, cons) || (cons == "Eq" && (contains(xs, "Ord") || contains(xs, "Hash")))
 }
 
 fn split_plus(s: Str) -> [Str] {
@@ -3829,7 +3830,7 @@ fn declared(c: Ck, unit: Int, node: Int) -> Str {
     return parse.node(c.prog.units[unit].p, node).aux
 }
 
-// Does type t have constraint `cons` ("Eq" or "Ord")? `seen` holds the
+// Does type t have constraint `cons` ("Eq", "Ord" or "Hash")? `seen` holds the
 // declared types being looked into: reaching one again means the type is
 // recursive, which has neither constraint in code.
 fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
@@ -3844,7 +3845,11 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
         return ti < len(c.tbounds) && gives(c.tbounds[ti], cons)
     }
     let b = base(c.prog, t)
-    if b == "Int" || b == "F64" || b == "Bool" || b == "Str" || b == "std/core.U64" {
+    if b == "F64" {
+        // equal floats can differ in their bits (0.0 and -0.0)
+        return cons != "Hash"
+    }
+    if b == "Int" || b == "Bool" || b == "Str" || b == "std/core.U64" {
         return true
     }
     if !is_named(b) || is_array(b) || is_fn_type(b) || is_cap(b) || is_chan(b) || contains(seen, b) {
@@ -3926,6 +3931,8 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
     if is_array(t) {
         if cons == "Ord" {
             errh(&c, "K0238", k, what + " needs `Ord`, and arrays have no order", "compare the elements you mean, or sort by a key")
+        } else if cons == "Hash" {
+            errh(&c, "K0238", k, what + " needs `Hash`, and arrays have no hash", "key by a struct of the parts you mean, or by a `Str` built from them")
         } else {
             errh(&c, "K0238", k, what + " needs `Eq`, and arrays have no `==` in code",
                 "compare arrays element-wise in a loop, or with `==` in a contract")
@@ -3949,8 +3956,18 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
             "declare `" + kind + " " + mono.head(show_type(t)) + ": Ord` to order by " + by + ", or sort by a key with `arrays.sort_by_key`")
         return
     }
-    errh(&c, "K0238", k, what + " needs `" + cons + "`, which " + q(show_type(t)) + " does not have",
-        "a type has `" + cons + "` when every field and payload has it; arrays, function values and recursive types do not (contracts compare every type with `==`)")
+    if cons == "Hash" && t == "F64" {
+        errh(&c, "K0238", k, what + " needs `Hash`, which `F64` does not have",
+            "equal floats can differ in their bits (`0.0 == -0.0`); key by an `Int` or `Str` you derive from the value")
+        return
+    }
+    var hint = "a type has `Eq` when every field and payload has it; arrays, function values and recursive types do not (contracts compare every type with `==`)"
+    if cons == "Hash" {
+        hint = "a type has `Hash` when every field and payload has it; `F64`, arrays, function values and recursive types do not"
+    } else if cons == "Ord" {
+        hint = "a type that declares `Ord` has it when every field and payload has `Ord` too; arrays, function values and recursive types do not"
+    }
+    errh(&c, "K0238", k, what + " needs `" + cons + "`, which " + q(show_type(t)) + " does not have", hint)
 }
 
 // How a struct or enum declared `Ord` would be ordered, for a hint.
@@ -4100,6 +4117,9 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
         if x == "Eq" {
             errh(&c, "K0239", node, "`Eq` is not declared: every type whose parts have `==` has it",
                 "remove `: Eq`")
+        } else if x == "Hash" {
+            errh(&c, "K0239", node, "`Hash` is not declared: every type whose parts have a hash has it",
+                "remove `: Hash`")
         } else if x != "Ord" {
             errh(&c, "K0239", node, "unknown constraint " + q(x) + " on " + q(name), "a struct or enum can declare `Ord`")
         } else {
@@ -4630,6 +4650,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_len(&c, k, args, md, g)
         return t
     }
+    if name == "hash_of" {
+        let t = call_hash(&c, k, args, md, g)
+        return t
+    }
     if name == "push" {
         let t = call_push(&c, k, args, md, g)
         return t
@@ -4779,6 +4803,34 @@ fn call_len(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
         if !(is_array(b) || b == "Str") {
             err(&c, "K0202", args[0], "len expects an array or a Str, found " + t)
         }
+    }
+    return "Int"
+}
+
+// `hash_of(x)`: a hash of x, for a type with `Hash` (L7b). The checker
+// marks the call with the type for compiler/mono, which turns it into the
+// hash of that type (`__hashc<T>` in code, `__hash<T>` in a contract).
+fn call_hash(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if len(args) != 1 {
+        err(&c, "K0204", k, "hash_of expects 1 argument")
+        return "Int"
+    }
+    let t = expr(&c, args[0], md, g)
+    if t == "" {
+        return "Int"
+    }
+    let b = base(c.prog, t)
+    if !has_con(c, b, "Hash", array(0, ""), con_fuel(c)) {
+        lacks(&c, k, "`hash_of`", b, "Hash")
+        return "Int"
+    }
+    if md == 0 {
+        record(&c, k, "__hashc<" + b + ">")
+    } else {
+        record(&c, k, "__hash<" + b + ">")
     }
     return "Int"
 }

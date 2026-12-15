@@ -272,11 +272,11 @@ Kei を順を追って学ぶには、証明と実行を CI で確かめている
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。`U64` は 64 ビットのビット列で `Int` とは混ぜられず、変換は `u64_from`・`u64_to_int` で明示します。`U64` で書いた SHA-512 も全義務を証明済みです。
 - **浮動小数点数**: `F64` は有限の IEEE 754 倍精度で、`NaN` と無限大を値に含みません。演算の結果が有限であることを証明するので、0 による除算やあふれは `Int` のオーバーフローと同じく反例付きで見つかり、`==` は同値関係のまま使えます。`Int` とは混ぜず、`f64_from`・`f64_to_int` で明示的に変換します（[ADR 0033](docs/adr/0033-f64-finite-values.md)）。
 - **配列と関数値**: `std/arrays` の `map`・`filter`・`fold`・`any`・`all` に、名前付きの関数やラムダ（`fn(x: Int) -> Bool { return x > k }`）を渡せます。コンパイラは渡された関数ごとに呼び出し先を複製するため、実行時に関数ポインタはなく、`map` の結果が各要素に関数を適用したものであることまでインスタンスごとに証明されます（[ADR 0028](docs/adr/0028-function-values-by-defunctionalization.md)）。
-- **整列と比較の制約**: 型パラメータに `fn larger<T: Ord>(a: T, b: T) -> T` のように `Eq`・`Ord` を書くと、その値を `==`・`<` で比べられます。制約はユーザーが実装するものではなく型の構造から決まり、構造体・列挙型は `struct Version: Ord { .. }` と宣言するとフィールドの宣言順に並びます。`std/arrays` の `sort` と `sort_by_key` は、結果が整列済みで元の配列の並べ替え（各要素の出現回数が同じ）であることを、`Int`・`Str`・`F64`・構造体などのインスタンスごとに証明します（[ADR 0052](docs/adr/0052-built-in-constraints-eq-ord.md)）。
+- **整列と比較の制約**: 型パラメータに `fn larger<T: Ord>(a: T, b: T) -> T` のように `Eq`・`Ord` を書くと、その値を `==`・`<` で比べられます。制約はユーザーが実装するものではなく型の構造から決まり、構造体・列挙型は `struct Version: Ord { .. }` と宣言するとフィールドの宣言順に並びます。`std/arrays` の `sort` と `sort_by_key` は、結果が整列済みで元の配列の並べ替え（各要素の出現回数が同じ）であることを、`Int`・`Str`・`F64`・構造体などのインスタンスごとに証明します（[ADR 0052](docs/adr/0052-built-in-constraints-eq-ord.md)）。`Hash` も同じく構造から決まり、`hash_of(x)` でハッシュを取れます（[ADR 0062](docs/adr/0062-hash-and-generic-maps.md)）。
 - **構造化並行**: `scope s { let t = s.spawn(f, x) ... t.await }` で純粋な関数をスレッドプールで並列に実行します。タスクは `scope` の外に出られず、ブロックを抜ける前に必ず終わります。引数は渡す時点でタスクに移される（共有されていれば複製される）ので、タスク間でデータ競合は起きず、検証器は `s.spawn(f, x)` を `f(x)` と同じに扱うため、逐次版と同じ契約が証明できます。`Err` を返したタスクは同じスコープの未開始のタスクを取り消し、取り消しがありうるタスクの `await` は `Option` を返します。`std/arrays.par_map(xs, f, grain)` は 4 コアで `map` の約 3.6 倍の速さです（[ADR 0031](docs/adr/0031-structured-concurrency.md)）。タスクは `Net` などのケイパビリティを受け取って I/O もでき、`s.spawn(serve, io, c)` と文で書くと、ハンドルのない（スコープの終わりで待たれる）タスクになります。1 接続 1 タスクのサーバーはこの形で書けます（[ADR 0045](docs/adr/0045-tasks-with-capabilities.md)）。
 - **チャネル**: `let ch: Chan<T> = s.channel(n)` で、スコープのタスク同士を容量 `n` のチャネルでつなぎます。タスクは端を `Send<T>`・`Recv<T>` 型の引数で受け取り、送れるのはタスクだけです。送り手のタスクがすべて返るとチャネルは閉じて `recv()` が `None` を返し、受け手がいなくなると `send` が `false` を返すため、`close` の書き忘れや相手の消失で永遠に待つことはありません。検証器は送る値が `T` を満たすことを証明します。`select` は複数の送受信のうち先に進めるものを実行し、`after_millis(clock, ms)` で時間を区切れます。タスクが互いを待って先に進めなくなったときは、固まらずに `kei: deadlock` を表示して止まります（[ADR 0034](docs/adr/0034-channels.md)）。
 - **決定的シミュレーション**: `kei test PATH --simulate -n 10000` は、`main` を 1 スレッドのスケジューラでシードごとに実行します。タスクがチャネル・`select`・ソケット・時計などで他と関わるたびに、シードで決まる順番でタスクを切り替えます。時刻は仮想で（何時間の待ちも一瞬で、計った時間は毎回同じ）、`std/net` はプロセス内のネットワークになり、読み書きはランダムな長さで分かれます。失敗した実行は、最小のシードと再現コマンド `kei test PATH --simulate --seed S -n 1` を添えて報告され、同じシードなら同じインタリーブを再現します（[ADR 0059](docs/adr/0059-deterministic-simulation.md)）。
-- **Map と Set**: `std/strmap`（文字列キー）と `std/intmap`（整数キー）の `Map<V>` と `Set`。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
+- **Map と Set**: `std/hashmap` の `Map<K, V>` と `Set<K>` は、`Hash` を持つどの型（文字列・整数・構造体・列挙型）もキーにできます。`std/strmap`（文字列キー）と `std/intmap`（整数キー）にも `Map<V>` と `Set` があります。挿入順を保ち、`get` は `Option<V>` を返します。キーが重複しないことや探索の正しさといった内部の不変条件と、`put`・`get`・`remove` の契約まで証明済みです。単語頻度のベンチでは Go の `map` より速く動きます。
 - **JSON**: `std/json` の `parse` は不正な UTF-8・重複キー・深すぎる入れ子を位置付きで拒否し、`encode` の出力は必ず同じ値に解析し直せます。数値はテキストのまま保持するので丸め誤差がありません。
 - **暗号**: `std/crypto` は SHA-2・HMAC・HKDF・ChaCha20-Poly1305・X25519・Ed25519・OS の乱数を提供します。プリミティブは形式検証済みの HACL\* を同梱し、HMAC と HKDF は Kei で書いて証明しています。鍵や nonce の長さを誤ると証明に失敗し、改ざんされた暗号文は `None` になるため、認証前の平文を使ってしまうことはありません。MD5・SHA-1・CBC などの古い方式はあえて入れていません。証明書検証用として、ECDSA P-256・RSA-PSS・RSA PKCS#1 v1.5 の署名検証も備えています（2048 ビット未満の RSA 鍵は拒否し、PKCS#1 v1.5 のパディングは Kei で組み立て直して全体を比較します）。これらは証明書チェーンの検証専用で、TLS ハンドシェイクの署名には使いません（[ADR 0019](docs/adr/0019-certificate-chain-signatures.md)）。TLS サーバーのハンドシェイク署名用に、RSA-PSS 署名（`rsa_pss_sign`）も備えています。耐量子暗号として、ML-KEM-768（FIPS 203、`mlkem768_keygen`・`mlkem768_encaps`・`mlkem768_decaps`）と SHA3-256 も提供しています。こちらは形式検証済みの libcrux を同梱しており、使うプログラムにだけ組み込まれます（[ADR 0026](docs/adr/0026-hybrid-key-exchange.md)）。
 - **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
@@ -353,7 +353,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 
 Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
 
-- 制約は `Eq` と `Ord` だけで、`Hash`・`Show`、任意のキー型の Map、直接の入れ子配列（`[[T]]`）は未対応です（Map のキーは現在のところ `Str` か `Int`）
+- 制約は `Eq`・`Ord`・`Hash` だけで、`Show` と直接の入れ子配列（`[[T]]`）は未対応です
 - I/O をするタスクは、1 つのタスクに 1 つの OS スレッドを使います。数万の同時接続には、イベントループの `http.serve` を使ってください
 - 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\*（ML-KEM や SHA-3 を使う場合は libcrux も）がここに加わります
 
@@ -440,7 +440,7 @@ src/
   mcp.rs                        kei mcp（MCP サーバー）
   spec.rs                       kei spec（モデル向けの言語仕様、本文は docs/spec/）
   main.rs                       CLI
-std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/json・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
+std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/hashmap・std/json・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 ```
 

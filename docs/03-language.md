@@ -137,7 +137,7 @@ if t is Freeze { ... }
 
 ```kei fragment
 struct Pair<A, B> { a: A, b: B }
-enum Option<T> { Some(T), None }
+enum Option<T> { None, Some(T) }
 
 fn unwrap_or<T>(o: Option<T>, d: T) -> T {
     return match o {
@@ -158,7 +158,7 @@ let e: Option<Str> = None                // None だけでは T が決まらな�
 
 ### 制約
 
-型パラメータに `Eq`（コードの中の `==`・`!=`）か `Ord`（`<`・`<=`・`>`・`>=` と `Eq`）を書くと、その値を比べられます。複数は `+` でつなぎます。
+型パラメータに `Eq`（コードの中の `==`・`!=`）か `Ord`（`<`・`<=`・`>`・`>=` と `Eq`）を書くと、その値を比べられます。`Hash`（`hash_of(x)` と `Eq`）を書くと、ハッシュを取れます。複数は `+` でつなぎます。
 
 ```kei fragment
 fn larger<T: Ord>(a: T, b: T) -> T {
@@ -170,11 +170,13 @@ struct Version: Ord { major: Int, minor: Int }
 let v = larger(Version { major: 1, minor: 2 }, Version { major: 1, minor: 10 })   // minor が 10 の方
 ```
 
-- 制約はユーザーが実装するものではなく、型の構造から決まります。`Int`・`F64`・`Bool`（`false < true`）・`Str`（バイト列の辞書順）・`U64`（符号なし）とその篩型は両方を満たします。
-- 構造体・列挙型は、部品がすべて `Eq` なら `Eq` です。`Ord` は `struct Version: Ord { .. }` のように宣言したときだけ持ち、フィールドの宣言順の辞書式順序（列挙型はバリアントの宣言順、次にペイロード）になります。部品が `Ord` でなければ宣言の誤りです（K0239）。
-- 配列・関数値・再帰型はどちらも持ちません。
+- 制約はユーザーが実装するものではなく、型の構造から決まります。`Int`・`F64`・`Bool`（`false < true`）・`Str`（バイト列の辞書順）・`U64`（符号なし）とその篩型は `Eq` と `Ord` を満たし、`F64` 以外は `Hash` も満たします（等しい浮動小数点数でもビット列が違うことがあるため）。
+- 構造体・列挙型は、部品がすべて `Eq` なら `Eq`、すべて `Hash` なら `Hash` です。どちらも宣言しません。`Ord` は `struct Version: Ord { .. }` のように宣言したときだけ持ち、フィールドの宣言順の辞書式順序（列挙型はバリアントの宣言順、次にペイロード）になります。部品が `Ord` でなければ宣言の誤りです（K0239）。
+- `Option<T>` は `Ord` を宣言しています。`None` が先で、`Some` は中身の順に並びます。
+- `hash_of(x)` は `0..2^31` の `Int` で、等しい値には同じ値を返します。それ以外は決めていないので、証明はハッシュの値に頼れません。`std/hashmap` の `Map<K, V>` と `Set<K>` は、`Hash` を持つどの型もキーにできます。
+- 配列・関数値・再帰型はどれも持ちません。
 - 制約のない型パラメータを比べると K0237、制約を満たさない型を渡すと K0238 になります。メッセージは、宣言する `Ord` か `arrays.sort_by_key` のような代わりを示します。
-- 比較はインスタンスごとに通常の関数になり、検証器はその定義で証明します。`std/arrays` の `sort` と `sort_by_key` は、結果が整列済みで元の配列の並べ替えであることをインスタンスごとに証明します（[ADR 0052](adr/0052-built-in-constraints-eq-ord.md)）。
+- 比較はインスタンスごとに通常の関数になり、検証器はその定義で証明します。`std/arrays` の `sort` と `sort_by_key` は、結果が整列済みで元の配列の並べ替えであることをインスタンスごとに証明します（[ADR 0052](adr/0052-built-in-constraints-eq-ord.md)、`Hash` は [ADR 0062](adr/0062-hash-and-generic-maps.md)）。
 
 ### 関数値（クロージャ）
 

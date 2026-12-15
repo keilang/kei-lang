@@ -28,6 +28,7 @@ pub const STD: &[(&str, &str, &str)] = &[
     ("std/strings", "strings.kei", include_str!("../std/strings/strings.kei")),
     ("std/strmap", "strmap.kei", include_str!("../std/strmap/strmap.kei")),
     ("std/intmap", "intmap.kei", include_str!("../std/intmap/intmap.kei")),
+    ("std/hashmap", "hashmap.kei", include_str!("../std/hashmap/hashmap.kei")),
     ("std/strconv", "strconv.kei", include_str!("../std/strconv/strconv.kei")),
     ("std/fmt", "fmt.kei", include_str!("../std/fmt/fmt.kei")),
     ("std/json", "json.kei", include_str!("../std/json/json.kei")),

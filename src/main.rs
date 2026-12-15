@@ -2455,7 +2455,13 @@ fn calls_in(e: &ast::Expr, out: &mut Vec<String>) {
 /// The structural equality the front end generates for `==` on a type in a
 /// contract (ADR 0013): it follows the type, so it is not a definition to read.
 fn generated_eq(name: &str) -> bool {
-    comparison_op(name).is_some() || name.starts_with("__tag<") || name.starts_with("__tagc<")
+    comparison_op(name).is_some() || name.starts_with("__tag<") || name.starts_with("__tagc<") || is_hash_helper(name)
+}
+
+/// A generated hash (L7b): `__hash<T>`, `__hashc<T>` or the builtin of a
+/// base type, which all stand for `hash_of(x)`.
+pub(crate) fn is_hash_helper(name: &str) -> bool {
+    name.starts_with("__hash<") || name.starts_with("__hashc<") || name == "__hash_mix" || crate::verify::prim_hash(name).is_some()
 }
 
 /// The operator a generated comparison stands for (`__le<T>` is `<=`,

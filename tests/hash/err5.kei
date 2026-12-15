@@ -1,0 +1,10 @@
+import "std/hashmap"
+
+struct Reading {
+    at: Int,
+    value: F64,
+}
+
+fn main() {
+    var m: hashmap.Map<Reading, Int> = hashmap.new()
+}
