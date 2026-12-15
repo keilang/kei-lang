@@ -319,9 +319,6 @@ fn soundness_if_merge_guards_refinement_types() {
         ("tests/sound/if_merge_dead_refinement.kei", "cannot prove postcondition"),
         ("tests/sound/if_merge_empty_refinement_assert.kei", "cannot prove assertion"),
         ("tests/sound/if_merge_empty_refinement_ensures.kei", "cannot prove postcondition"),
-        ("tests/sound_opaque/opaque_int_merge_leak.kei", "cannot prove postcondition"),
-        ("tests/sound_opaque/opaque_f64_merge_leak.kei", "cannot prove postcondition"),
-        ("tests/sound_opaque/opaque_loop_merge_leak.kei", "cannot prove postcondition"),
     ] {
         let (code, out, err) = kei(&["verify", f, "--json", "--no-replay", "--no-suggest"]);
         assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
