@@ -29,6 +29,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("fmt/fmt.kei", include_str!("../compiler/fmt/fmt.kei")),
     ("doc/doc.kei", include_str!("../compiler/doc/doc.kei")),
     ("verify/verify.kei", include_str!("../compiler/verify/verify.kei")),
+    ("verify/smt.kei", include_str!("../compiler/verify/smt.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -105,11 +106,12 @@ fn front_command(bin: &Path, path: &str, mode: &[&str]) -> Result<Command, Faile
 }
 
 /// The verification conditions compiler/verify generates for `path`
-/// (`keifront --vcs`, roadmap R2), in the format of `kei __vcs`.
-pub fn kei_vcs(path: &str) -> Result<String, String> {
+/// (`keifront --vcs`, roadmap R2), in the format of `kei __vcs`, or with
+/// `smt` its solver scripts (`keifront --smt`, as `kei __vcs --smt`).
+pub fn kei_vcs(path: &str, smt: bool) -> Result<String, String> {
     let bin = keifront()?;
-    let mut cmd =
-        front_command(&bin, path, &["--vcs"]).map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))?;
+    let mut cmd = front_command(&bin, path, &[if smt { "--smt" } else { "--vcs" }])
+        .map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))?;
     let out = cmd.output().map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
     if !out.status.success() {
         return Err(format!("{}{}", String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim()));

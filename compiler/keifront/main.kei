@@ -18,9 +18,11 @@
 // parse are reported as diagnostics and exit with status 1.
 //
 //   keifront --vcs [--resolved] [--dep MODULE DIR]... PATH
+//   keifront --smt [--resolved] [--dep MODULE DIR]... PATH
 //
 // prints the verification conditions of every function instead of the
-// program (package compiler/verify, roadmap R2), as `kei __vcs` does.
+// program (package compiler/verify, roadmap R2), as `kei __vcs` does, or
+// the solver scripts made from them, as `kei __vcs --smt` does.
 //
 //   keifront --doc (md|html) [--private] OUT (--page REL NAME FILE...)...
 //
@@ -258,9 +260,13 @@ fn main(io: Io) {
         return
     }
     var vcs = false
+    var smt = false
     var i = 0
     if len(argv) > 0 && argv[0] == "--vcs" {
         vcs = true
+        i = 1
+    } else if len(argv) > 0 && argv[0] == "--smt" {
+        smt = true
         i = 1
     }
     if len(argv) == 0 || len(argv) > 1000000 {
@@ -318,6 +324,8 @@ fn main(io: Io) {
             }
             if vcs {
                 os.print(io, verify.vcs(m.units))
+            } else if smt {
+                os.print(io, verify.smt(m.units))
             } else {
                 os.print(io, load.dump_core(path, m.units) + notes)
             }
