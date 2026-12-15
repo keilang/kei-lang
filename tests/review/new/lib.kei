@@ -44,6 +44,12 @@ pub fn fee(amount: Int) -> Int
     return amount / 50
 }
 
+// an acceptance example: `kei review` gives its call to the old and the
+// new body first (roadmap X9)
+example fees {
+    assert fee(500) <= 500
+}
+
 fn part(x: Int) -> Int
     requires 0 <= x && x <= 1000000
     ensures 0 <= result && result <= x

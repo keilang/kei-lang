@@ -370,6 +370,7 @@ fn main() {
         "fmt" => exit(fmt::cmd(&args[1..])),
         "doc" => exit(doc::cmd(&args[1..])),
         "review" => exit(review::cmd(&args[1..])),
+        "__outputs" => exit(cmd_outputs(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -1653,6 +1654,164 @@ impl Run<'_> {
     const TESTS: Run<'static> = Run { name: "harness", replay: false, trace: &[] };
 }
 
+/// Compile the test harness of `prog` into the work directory as `name`.
+fn build_harness(
+    prog: &Program,
+    seeds: &HashMap<String, Vec<Vec<i64>>>,
+    iterations: u64,
+    seed: u64,
+    name: &str,
+    trace: &[String],
+) -> Result<PathBuf, String> {
+    let cprog = c_program(&codegen::erase_ghosts(prog));
+    let mut cg = codegen::Cg::new(&cprog, codegen::Mode::Checked);
+    cg.trace = trace.to_vec();
+    cg.program();
+    let mut c = cg.finish();
+    c.push_str(&codegen::harness(&cprog, seeds, iterations, seed));
+    let dir = work_dir();
+    let c_path = dir.join(format!("{name}.c"));
+    let exe = dir.join(name);
+    std::fs::write(&c_path, c).map_err(|e| e.to_string())?;
+    compile_c(&c_path, &exe, None, None, "-O1")?;
+    Ok(exe)
+}
+
+/// How many inputs `kei review` gives the old and the new body (roadmap X9).
+pub(crate) const OUTPUT_INPUTS: u64 = 500;
+
+/// `kei __outputs PATH [--seeds FILE] NAME...`, which `kei review` runs in
+/// the old and the new tree (roadmap X9): for each named function, one JSON
+/// line per input with what the function returned (`out`), the message it
+/// failed with (`fail`), or that it ran too long (`timeout`); inputs that
+/// the precondition rejects are `discard`. The inputs are the arguments of
+/// the calls in the program's examples (in the old tree, those of the new
+/// one, read from FILE), then random ones from a fixed seed. The first line
+/// gives the seeds used; a function that cannot be run gets a `not_run` line.
+fn cmd_outputs(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        eprintln!("usage: kei __outputs PATH [--seeds FILE] NAME...");
+        return 2;
+    };
+    let mut rest = &args[1..];
+    let mut seed_file = None;
+    if rest.first().map(String::as_str) == Some("--seeds") {
+        seed_file = rest.get(1);
+        rest = rest.get(2..).unwrap_or(&[]);
+    }
+    let Ok((prog, _)) = front::load_checked(path) else {
+        println!("{}", json!({"error": "the package does not load"}));
+        return 1;
+    };
+    let testable: Vec<&ast::FnDecl> = codegen::testable(&prog).into_iter().filter(|f| rest.contains(&f.name)).collect();
+    let mut seeds: HashMap<String, Vec<Vec<i64>>> = match seed_file {
+        Some(file) => match std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()) {
+            Some(s) => s,
+            None => {
+                println!("{}", json!({"error": format!("cannot read the seeds in {file}")}));
+                return 1;
+            }
+        },
+        None => testable.iter().map(|f| (f.name.clone(), example_seeds(&prog, f))).collect(),
+    };
+    seeds.retain(|_, rows| !rows.is_empty());
+    println!("{}", json!({ "seeds": seeds }));
+    for n in rest.iter().filter(|n| !testable.iter().any(|f| &f.name == *n)) {
+        println!("{}", json!({"fn": n, "not_run": "its inputs cannot be generated (a capability, channel or inout parameter)"}));
+    }
+    if testable.is_empty() {
+        return 0;
+    }
+    // seeds of the old tree's function only when they fit its parameters
+    let by_c: HashMap<String, Vec<Vec<i64>>> = testable
+        .iter()
+        .filter_map(|f| {
+            let rows: Vec<Vec<i64>> = seeds.get(&f.name)?.iter().filter(|r| r.len() == f.params.len()).cloned().collect();
+            Some((names::c_ident(&f.name), rows))
+        })
+        .collect();
+    let exe = match build_harness(&prog, &by_c, OUTPUT_INPUTS, 1, "outputs", &[]) {
+        Ok(e) => e,
+        Err(e) => {
+            println!("{}", json!({"error": format!("the test harness does not build: {e}")}));
+            return 1;
+        }
+    };
+    let kei_names: HashMap<String, &str> = testable.iter().map(|f| (names::c_ident(&f.name), f.name.as_str())).collect();
+    // a function that runs too long ends the harness (status 124) on its
+    // `timeout` row; run it again for the functions that have no rows yet
+    let mut todo: Vec<String> = testable.iter().map(|f| names::c_ident(&f.name)).collect();
+    while !todo.is_empty() {
+        let Ok(out) = Command::new(&exe).arg("--outputs").args(&todo).output() else { return 1 };
+        let mut seen: Vec<String> = Vec::new();
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let Ok(mut v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+            let Some(c) = v["fn"].as_str().map(str::to_string) else { continue };
+            if v.get("status").is_some() {
+                // the timeout of a precondition: no row to attach it to
+                v = json!({"fn": c, "not_run": "its precondition ran too long"});
+            }
+            if let Some(n) = kei_names.get(&c) {
+                v["fn"] = json!(n);
+            }
+            if !seen.contains(&c) {
+                seen.push(c);
+            }
+            println!("{v}");
+        }
+        match out.status.code() {
+            Some(0) => break,
+            Some(124) if !seen.is_empty() => todo.retain(|c| !seen.contains(c)),
+            _ => {
+                println!("{}", json!({"error": format!("the test harness stopped ({})", out.status)}));
+                return 1;
+            }
+        }
+    }
+    0
+}
+
+/// The arguments of the calls of `f` in the program's examples whose
+/// arguments are all literals of a scalar type (`fee(500)`), as harness seeds.
+fn example_seeds(prog: &Program, f: &ast::FnDecl) -> Vec<Vec<i64>> {
+    fn lit(e: &ast::Expr) -> Option<i64> {
+        use ast::ExprKind as K;
+        match &e.kind {
+            K::Int(v) => Some(*v),
+            K::Bool(b) => Some(*b as i64),
+            K::Float(x) => Some(x.to_bits() as i64),
+            K::Unary(ast::UnOp::Neg, x) => match x.kind {
+                K::Int(v) => v.checked_neg(),
+                K::Float(y) => Some((-y).to_bits() as i64),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    fn walk(e: &ast::Expr, f: &ast::FnDecl, out: &mut Vec<Vec<i64>>) {
+        use ast::ExprKind as K;
+        if let K::Call(n, args) = &e.kind {
+            if *n == f.name && args.len() == f.params.len() {
+                if let Some(row) = args.iter().map(lit).collect::<Option<Vec<i64>>>() {
+                    if !out.contains(&row) {
+                        out.push(row);
+                    }
+                }
+            }
+        }
+        ast::for_each_child(e, &mut |c| walk(c, f, out));
+    }
+    let scalar = f.params.iter().all(|p| matches!(prog.base(&p.ty), ast::TypeRef::Int | ast::TypeRef::Bool | ast::TypeRef::F64));
+    let mut out = Vec::new();
+    if !scalar {
+        return out;
+    }
+    for g in prog.fns.iter().filter(|g| g.kind == FnKind::Example) {
+        ast::for_each_expr(&g.body, &mut |e| walk(e, f, &mut out));
+    }
+    out
+}
+
 /// Build the property-based test harness with `seeds` (per C identifier, run
 /// before the random inputs), run it for every testable function except
 /// `skip`, and return one JSON result per function, named in Kei.
@@ -1665,17 +1824,7 @@ fn run_harness(
     run: Run,
 ) -> Result<Vec<serde_json::Value>, String> {
     let Run { name, replay, trace } = run;
-    let cprog = c_program(&codegen::erase_ghosts(prog));
-    let mut cg = codegen::Cg::new(&cprog, codegen::Mode::Checked);
-    cg.trace = trace.to_vec();
-    cg.program();
-    let mut c = cg.finish();
-    c.push_str(&codegen::harness(&cprog, seeds, iterations, seed));
-    let dir = work_dir();
-    let c_path = dir.join(format!("{name}.c"));
-    let exe = dir.join(name);
-    std::fs::write(&c_path, c).map_err(|e| e.to_string())?;
-    compile_c(&c_path, &exe, None, None, "-O1")?;
+    let exe = build_harness(prog, seeds, iterations, seed, name, trace)?;
     // A case that runs too long ends the harness with 124 after reporting
     // "timeout" for its function; run it again without the functions that
     // already have a result (each round finishes at least one function).

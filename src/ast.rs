@@ -716,3 +716,58 @@ pub fn index_variants(enums: &[EnumDecl]) -> std::collections::HashMap<&str, (&E
 pub fn is_diverging(d: &Expr) -> bool {
     matches!(&d.kind, ExprKind::Var(n) if n == "*")
 }
+
+/// Calls `f` on each direct subexpression of `e`.
+pub fn for_each_child(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+    use ExprKind as K;
+    match &e.kind {
+        K::Unary(_, x) | K::Field(x, _) | K::Is(x, _) | K::Spawn(_, x) | K::Channel(_, x) | K::Send(_, x) => f(x),
+        K::Binary(_, x, y) | K::Index(x, y) => {
+            f(x);
+            f(y);
+        }
+        K::Call(_, xs) | K::ArrayLit(xs) => xs.iter().for_each(&mut *f),
+        K::Quant(_, _, lo, hi, b) => {
+            f(lo);
+            f(hi);
+            f(b);
+        }
+        K::StructLit(_, fs) => fs.iter().for_each(|(_, x)| f(x)),
+        K::Match(s, arms) => {
+            f(s);
+            arms.iter().for_each(|(_, x)| f(x));
+        }
+        _ => {}
+    }
+}
+
+/// Calls `f` on each expression at the top of the statements (and of the
+/// statements nested in them); `f` descends into subexpressions itself.
+pub fn for_each_expr(stmts: &[Stmt], f: &mut dyn FnMut(&Expr)) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Let { init, .. } => f(init),
+            StmtKind::Assign { value, .. } | StmtKind::AssignField { value, .. } => f(value),
+            StmtKind::AssignIndex { index, value, .. } => {
+                f(index);
+                f(value);
+            }
+            StmtKind::If { cond, then_b, else_b } => {
+                f(cond);
+                for_each_expr(then_b, f);
+                for_each_expr(else_b, f);
+            }
+            StmtKind::While { cond, body, .. } => {
+                f(cond);
+                for_each_expr(body, f);
+            }
+            StmtKind::Match { scrut, arms } => {
+                f(scrut);
+                arms.iter().for_each(|(_, b)| for_each_expr(b, f));
+            }
+            StmtKind::Return(Some(e)) | StmtKind::Assert(e) | StmtKind::Expr(e) => f(e),
+            StmtKind::Scope { body, .. } => for_each_expr(body, f),
+            _ => {}
+        }
+    }
+}
