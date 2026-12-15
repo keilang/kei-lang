@@ -36,12 +36,12 @@ fn kat(seed: Str, hpk: Str, hsk: Str, eseed: Str, hct: Str, ss: Str) -> Bool {
         return false
     }
     let k = crypto.mlkem768_keygen(d)
-    if hex(crypto.sha3_256(k.ek)) != hpk || hex(crypto.sha3_256(k.dk)) != hsk {
+    if hex(crypto.sha3_256(k.ek)) != hpk || hex(crypto.sha3_256(declassify(k.dk))) != hsk {
         return false
     }
     match crypto.mlkem768_encaps(k.ek, m) {
         Some(e) => {
-            return hex(crypto.sha3_256(e.ct)) == hct && hex(e.secret) == ss && crypto.mlkem768_decaps(k.dk, e.ct) == e.secret
+            return hex(crypto.sha3_256(e.ct)) == hct && hex(declassify(e.secret)) == ss && crypto.equal(crypto.mlkem768_decaps(k.dk, e.ct), e.secret)
         }
         _ => {
             return false

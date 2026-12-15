@@ -190,6 +190,94 @@ pub fn subst(t: Str, ps: [Str], args: [Str]) -> Str {
     return subst_f(t, ps, args, small(len(t)) + 1)
 }
 
+// ---- secrets (roadmap S6, ADR 0063)
+//
+// `Secret<T>` exists only for the checker: once the program has been
+// checked, every `Secret<T>` is a `T`. The verifier and the C code see the
+// value itself, and `declassify(x)` stays as a mark that the certificate
+// counts.
+
+fn ident_char(ch: Int) -> Bool {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '/' || ch == '.'
+}
+
+// t with every `Secret<X>` replaced by X, wherever it occurs:
+// `Option<Secret<Str>>` -> `Option<Str>`, also inside annotations such as
+// `f<Secret<Int>>`.
+pub fn public_type(t: Str) -> Str {
+    if !mentions_secret(t) {
+        return t
+    }
+    var out = ""
+    // for each `<` still open: 1 if it opened a `Secret<`, whose `>` is dropped
+    var open = array(0, 0)
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        let ch = t[i]
+        if ch == 'S' && i <= len(t) - 7 && substr(t, i, i + 7) == "Secret<" && (i == 0 || !ident_char(t[i - 1])) {
+            open = push(open, 1)
+            i = i + 7
+        } else {
+            if ch == '<' {
+                open = push(open, 0)
+                out = out + "<"
+            } else if ch == '>' && len(open) > 0 {
+                let top = open[len(open) - 1]
+                open = pop(open)
+                if top == 0 {
+                    out = out + ">"
+                }
+            } else {
+                out = out + from_byte(ch)
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
+// Whether "Secret<" occurs in t (most types have no secret part).
+fn mentions_secret(t: Str) -> Bool {
+    var i = 0
+    while i < len(t) - 6
+        invariant 0 <= i
+        decreases len(t) - i
+    {
+        if t[i] == 'S' && t[i + 6] == '<' {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The tree with every type node `Secret<T>` replaced by its argument.
+fn erase_secrets(p0: parse.P) -> parse.P {
+    var p = p0
+    var k = 0
+    while k < len(p.nodes)
+        invariant 0 <= k
+        decreases len(p.nodes) - k
+    {
+        var n = p.nodes[k]
+        var steps = 0
+        while n.kind == "ty" && n.text == "Secret" && len(n.kids) == 1 && 0 <= n.kids[0] && n.kids[0] < len(p.nodes) && steps < 1000
+            decreases 1000 - steps
+        {
+            n = p.nodes[n.kids[0]]
+            steps = steps + 1
+        }
+        if steps > 0 {
+            p.nodes[k] = n
+        }
+        k = k + 1
+    }
+    return p
+}
+
 // The names in a type string: `Pair<[T],Int>` -> Pair, T, Int.
 pub fn names(t: Str) -> [Str] {
     var out = array(0, "")
@@ -964,12 +1052,12 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         {
             if ann_u[i] == u {
                 ks = push(ks, ann_k[i])
-                ts = push(ts, ann_t[i])
+                ts = push(ts, public_type(ann_t[i]))
             }
             i = i + 1
         }
         var x = units[u]
-        x.p = lower_tries(lower_spawns(flatten(x.p, ks, ts)))
+        x.p = lower_tries(lower_spawns(flatten(erase_secrets(x.p), ks, ts)))
         units[u] = x
         u = u + 1
     }

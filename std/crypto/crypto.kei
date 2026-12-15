@@ -12,79 +12,82 @@
 // (ADR 0019); RSA-PSS can also sign, for TLS servers. There is no RSA
 // encryption, no PKCS#1 v1.5 signing and no P-256 signing.
 //
-// Byte strings are `Str`. Lengths are part of every contract, so a key or
-// nonce of the wrong size is a proof failure at the call site, not a
-// runtime surprise. Failures that depend on data (a forged tag, a bad
+// Byte strings are `Str`, and secret ones (keys, shared secrets, seeds,
+// plaintexts) are `Secret<Str>` (ADR 0063): code that holds one cannot
+// branch on it, index with it, compare it with `==` or print it, and only
+// `declassify` makes it public. Lengths are public and part of every
+// contract, so a key or nonce of the wrong size is a proof failure at the
+// call site, not a runtime surprise. Failures that depend on data (a forged tag, a bad
 // public key) come back as `None` or `false`, never as an exception.
 // The `crypto_` functions are implemented by the runtime; their contracts
 // are part of the trusted base listed by `kei cert`.
 
-extern fn crypto_sha256(data: Str) -> Str
+extern fn crypto_sha256(data: Secret<Str>) -> Secret<Str>
     ensures len(result) == 32
-extern fn crypto_sha384(data: Str) -> Str
+extern fn crypto_sha384(data: Secret<Str>) -> Secret<Str>
     ensures len(result) == 48
-extern fn crypto_sha512(data: Str) -> Str
+extern fn crypto_sha512(data: Secret<Str>) -> Secret<Str>
     ensures len(result) == 64
-extern fn crypto_chacha20poly1305_seal(key: Str, nonce: Str, aad: Str, plain: Str) -> Str
+extern fn crypto_chacha20poly1305_seal(key: Secret<Str>, nonce: Str, aad: Str, plain: Secret<Str>) -> Str
     requires len(key) == 32 && len(nonce) == 12
     ensures len(result) == len(plain) + 16
-extern fn crypto_chacha20poly1305_open(key: Str, nonce: Str, aad: Str, sealed: Str) -> Str
+extern fn crypto_chacha20poly1305_open(key: Secret<Str>, nonce: Str, aad: Str, sealed: Str) -> Secret<Str>
     requires len(key) == 32 && len(nonce) == 12
     ensures 1 <= len(result)
     ensures result[0] != 1 || len(result) == len(sealed) - 15
-extern fn crypto_x25519_public(secret: Str) -> Str
+extern fn crypto_x25519_public(secret: Secret<Str>) -> Str
     requires len(secret) == 32
     ensures len(result) == 32
-extern fn crypto_x25519(secret: Str, peer: Str) -> Str
+extern fn crypto_x25519(secret: Secret<Str>, peer: Str) -> Secret<Str>
     requires len(secret) == 32 && len(peer) == 32
     ensures len(result) == 0 || len(result) == 32
-extern fn crypto_ed25519_public(secret: Str) -> Str
+extern fn crypto_ed25519_public(secret: Secret<Str>) -> Str
     requires len(secret) == 32
     ensures len(result) == 32
-extern fn crypto_ed25519_sign(secret: Str, msg: Str) -> Str
+extern fn crypto_ed25519_sign(secret: Secret<Str>, msg: Str) -> Str
     requires len(secret) == 32
     ensures len(result) == 64
 extern fn crypto_ed25519_verify(public: Str, msg: Str, sig: Str) -> Bool
-extern fn crypto_equal(a: Str, b: Str) -> Bool
+extern fn crypto_equal(a: Secret<Str>, b: Secret<Str>) -> Bool
     ensures result ==> len(a) == len(b)
-extern fn crypto_random(rng: Rand, n: Int) -> Str
+extern fn crypto_random(rng: Rand, n: Int) -> Secret<Str>
     requires 0 <= n && n <= 1048576
     ensures len(result) == 0 || len(result) == n
 extern fn crypto_p256_verify(h: Int, public: Str, msg: Str, sig: Str) -> Bool
 extern fn crypto_rsa_pss_verify(h: Int, n: Str, e: Str, salt: Int, sig: Str, msg: Str) -> Bool
 extern fn crypto_rsa_public(n: Str, e: Str, sig: Str) -> Str
     ensures len(result) == 0 || len(result) == len(n)
-extern fn crypto_rsa_pss_sign(h: Int, n: Str, e: Str, d: Str, salt: Str, msg: Str) -> Str
+extern fn crypto_rsa_pss_sign(h: Int, n: Str, e: Str, d: Secret<Str>, salt: Str, msg: Str) -> Str
     ensures len(result) == 0 || len(result) == len(n)
 extern fn crypto_sha3_256(data: Str) -> Str
     ensures len(result) == 32
-extern fn crypto_mlkem768_keygen(seed: Str) -> Str
+extern fn crypto_mlkem768_keygen(seed: Secret<Str>) -> Secret<Str>
     requires len(seed) == 64
     ensures len(result) == 3584
-extern fn crypto_mlkem768_encaps(ek: Str, rand: Str) -> Str
+extern fn crypto_mlkem768_encaps(ek: Str, rand: Secret<Str>) -> Secret<Str>
     requires len(rand) == 32
     ensures len(result) == 0 || len(result) == 1120
-extern fn crypto_mlkem768_decaps(dk: Str, ct: Str) -> Str
+extern fn crypto_mlkem768_decaps(dk: Secret<Str>, ct: Str) -> Secret<Str>
     requires len(dk) == 2400 && len(ct) == 1088
     ensures len(result) == 32
-extern fn crypto_mlkem1024_keygen(seed: Str) -> Str
+extern fn crypto_mlkem1024_keygen(seed: Secret<Str>) -> Secret<Str>
     requires len(seed) == 64
     ensures len(result) == 4736
-extern fn crypto_mlkem1024_encaps(ek: Str, rand: Str) -> Str
+extern fn crypto_mlkem1024_encaps(ek: Str, rand: Secret<Str>) -> Secret<Str>
     requires len(rand) == 32
     ensures len(result) == 0 || len(result) == 1600
-extern fn crypto_mlkem1024_decaps(dk: Str, ct: Str) -> Str
+extern fn crypto_mlkem1024_decaps(dk: Secret<Str>, ct: Str) -> Secret<Str>
     requires len(dk) == 3168 && len(ct) == 1568
     ensures len(result) == 32
-extern fn crypto_mldsa_keygen(level: Int, seed: Str) -> Str
+extern fn crypto_mldsa_keygen(level: Int, seed: Secret<Str>) -> Secret<Str>
     requires 0 <= level && level <= 2 && len(seed) == 32
     ensures len(result) == mldsa_sizes(level, 0) + mldsa_sizes(level, 1)
-extern fn crypto_mldsa_sign(level: Int, sk: Str, msg: Str, ctx: Str, rnd: Str) -> Str
+extern fn crypto_mldsa_sign(level: Int, sk: Secret<Str>, msg: Str, ctx: Str, rnd: Secret<Str>) -> Str
     requires 0 <= level && level <= 2 && len(ctx) <= 255 && len(rnd) == 32
     ensures len(result) == 0 || len(result) == mldsa_sizes(level, 2)
 extern fn crypto_mldsa_verify(level: Int, pk: Str, msg: Str, ctx: Str, sig: Str) -> Bool
     requires 0 <= level && level <= 2
-extern fn crypto_mldsa_public_of(level: Int, sk: Str) -> Str
+extern fn crypto_mldsa_public_of(level: Int, sk: Secret<Str>) -> Str
     requires 0 <= level && level <= 2
     ensures len(result) == 0 || len(result) == mldsa_sizes(level, 0)
 
@@ -107,6 +110,14 @@ pub fn block_size(h: Hash) -> Int {
 pub fn hash(h: Hash, data: Str) -> Str
     ensures len(result) == size(h)
 {
+    // the digest of public data is public
+    return declassify(digest(h, data))
+}
+
+// The digest of secret data (a key, for HMAC), which stays secret.
+fn digest(h: Hash, data: Secret<Str>) -> Secret<Str>
+    ensures len(result) == size(h)
+{
     match h {
         Sha256 => { return crypto_sha256(data) }
         Sha384 => { return crypto_sha384(data) }
@@ -117,35 +128,35 @@ pub fn hash(h: Hash, data: Str) -> Str
 pub fn sha256(data: Str) -> Str
     ensures len(result) == 32
 {
-    return crypto_sha256(data)
+    return hash(Sha256, data)
 }
 
 pub fn sha384(data: Str) -> Str
     ensures len(result) == 48
 {
-    return crypto_sha384(data)
+    return hash(Sha384, data)
 }
 
 pub fn sha512(data: Str) -> Str
     ensures len(result) == 64
 {
-    return crypto_sha512(data)
+    return hash(Sha512, data)
 }
 
 // ---- HMAC (RFC 2104) and HKDF (RFC 5869)
 
 // `k` zero-padded to `n` bytes, each byte xored with `c`.
-fn padded(k: Str, n: Int, c: Byte) -> Str
+fn padded(k: Secret<Str>, n: Int, c: Byte) -> Secret<Str>
     requires len(k) <= n
     ensures len(result) == n
 {
-    var o = ""
+    var o: Secret<Str> = ""
     var i = 0
     while i < n
         invariant 0 <= i && i <= n && len(o) == i
         decreases n - i
     {
-        var x: Byte = 0
+        var x: Secret<Byte> = 0
         if i < len(k) {
             x = k[i]
         }
@@ -156,22 +167,24 @@ fn padded(k: Str, n: Int, c: Byte) -> Str
 }
 
 // HMAC of `msg` under `key`. Keys longer than the block are hashed first,
-// as the RFC says; any key length is accepted.
-pub fn hmac(h: Hash, key: Str, msg: Str) -> Str
+// as the RFC says; any key length is accepted. The MAC is secret: it is a
+// key in HKDF; a tag that is sent (TLS Finished) is declassified by the
+// caller, and a received tag is compared with `equal`.
+pub fn hmac(h: Hash, key: Secret<Str>, msg: Secret<Str>) -> Secret<Str>
     ensures len(result) == size(h)
 {
     let b = block_size(h)
     var k = key
     if len(k) > b {
-        k = hash(h, k)
+        k = digest(h, k)
     }
-    let inner = hash(h, padded(k, b, 54) + msg)
-    return hash(h, padded(k, b, 92) + inner)
+    let inner = digest(h, padded(k, b, 54) + msg)
+    return digest(h, padded(k, b, 92) + inner)
 }
 
 // HKDF-Extract: a pseudorandom key from input keying material and a salt.
 // An empty salt means a block of zeros, as the RFC says.
-pub fn hkdf_extract(h: Hash, salt: Str, ikm: Str) -> Str
+pub fn hkdf_extract(h: Hash, salt: Secret<Str>, ikm: Secret<Str>) -> Secret<Str>
     ensures len(result) == size(h)
 {
     return hmac(h, salt, ikm)
@@ -179,13 +192,13 @@ pub fn hkdf_extract(h: Hash, salt: Str, ikm: Str) -> Str
 
 // HKDF-Expand: `n` bytes of output keying material from `prk` and `info`.
 // The RFC allows at most 255 blocks.
-pub fn hkdf_expand(h: Hash, prk: Str, info: Str, n: Int) -> Str
+pub fn hkdf_expand(h: Hash, prk: Secret<Str>, info: Str, n: Int) -> Secret<Str>
     requires 0 <= n && n <= 255 * size(h)
     ensures len(result) == n
 {
     let hl = size(h)
-    var okm = ""
-    var t = ""
+    var okm: Secret<Str> = ""
+    var t: Secret<Str> = ""
     var i = 1
     while len(okm) < n
         invariant 1 <= i && i <= 256 && len(okm) == (i - 1) * hl && (i - 1) * hl <= n + hl - 1
@@ -203,7 +216,7 @@ pub fn hkdf_expand(h: Hash, prk: Str, info: Str, n: Int) -> Str
 // Encrypts and authenticates `plain`, and authenticates `aad`. The result is
 // the ciphertext followed by the 16-byte tag. A nonce must never be reused
 // with the same key.
-pub fn seal(key: Str, nonce: Str, aad: Str, plain: Str) -> Str
+pub fn seal(key: Secret<Str>, nonce: Str, aad: Str, plain: Secret<Str>) -> Str
     requires len(key) == 32 && len(nonce) == 12
     ensures len(result) == len(plain) + 16
 {
@@ -211,12 +224,14 @@ pub fn seal(key: Str, nonce: Str, aad: Str, plain: Str) -> Str
 }
 
 // The plaintext of `sealed` if its tag is valid for `key`, `nonce` and
-// `aad`; `None` otherwise. Nothing of a forged message is returned.
-pub fn open(key: Str, nonce: Str, aad: Str, sealed: Str) -> Option<Str>
+// `aad`; `None` otherwise. Nothing of a forged message is returned. The
+// plaintext stays secret until the caller declassifies what it reads.
+pub fn open(key: Secret<Str>, nonce: Str, aad: Str, sealed: Str) -> Option<Secret<Str>>
     requires len(key) == 32 && len(nonce) == 12
 {
     let r = crypto_chacha20poly1305_open(key, nonce, aad, sealed)
-    if r[0] != 1 {
+    // whether the tag was valid is public: a forgery is rejected either way
+    if declassify(r[0]) != 1 {
         return None
     }
     return Some(substr(r, 1, len(r)))
@@ -225,7 +240,7 @@ pub fn open(key: Str, nonce: Str, aad: Str, sealed: Str) -> Option<Str>
 // ---- X25519 (RFC 7748)
 
 // The public key for a 32-byte secret.
-pub fn x25519_public(secret: Str) -> Str
+pub fn x25519_public(secret: Secret<Str>) -> Str
     requires len(secret) == 32
     ensures len(result) == 32
 {
@@ -234,7 +249,7 @@ pub fn x25519_public(secret: Str) -> Str
 
 // The shared secret with `peer`, or `None` when it would be all zeros (a
 // low-order public key, which TLS 1.3 must reject).
-pub fn x25519(secret: Str, peer: Str) -> Option<Str>
+pub fn x25519(secret: Secret<Str>, peer: Str) -> Option<Secret<Str>>
     requires len(secret) == 32 && len(peer) == 32
 {
     let s = crypto_x25519(secret, peer)
@@ -247,7 +262,7 @@ pub fn x25519(secret: Str, peer: Str) -> Option<Str>
 // ---- Ed25519 (RFC 8032)
 
 // The public key for a 32-byte secret seed.
-pub fn ed25519_public(secret: Str) -> Str
+pub fn ed25519_public(secret: Secret<Str>) -> Str
     requires len(secret) == 32
     ensures len(result) == 32
 {
@@ -255,7 +270,7 @@ pub fn ed25519_public(secret: Str) -> Str
 }
 
 // The 64-byte signature of `msg`.
-pub fn ed25519_sign(secret: Str, msg: Str) -> Str
+pub fn ed25519_sign(secret: Secret<Str>, msg: Str) -> Str
     requires len(secret) == 32
     ensures len(result) == 64
 {
@@ -377,7 +392,7 @@ pub fn rsa_pss_verify(h: Hash, n: Str, e: Str, msg: Str, sig: Str) -> Bool {
 // digest), or `None` if the key is not one `rsa_key_ok` accepts or does not
 // work. This is what a TLS server signs its handshake with (ADR 0019 accepts
 // RSA-PSS there); there is no PKCS#1 v1.5 signing.
-pub fn rsa_pss_sign(h: Hash, n: Str, e: Str, d: Str, salt: Str, msg: Str) -> Option<Str>
+pub fn rsa_pss_sign(h: Hash, n: Str, e: Str, d: Secret<Str>, salt: Str, msg: Str) -> Option<Str>
     ensures match result { Some(s) => len(s) == len(n), _ => true }
 {
     if !rsa_key_ok(n, e) || len(d) < 1 || len(d) > len(n) || len(salt) != size(h) {
@@ -408,7 +423,7 @@ pub fn sha3_256(data: Str) -> Str
 // decapsulation key is secret.
 pub struct MlKemKeys {
     ek: Str,
-    dk: Str,
+    dk: Secret<Str>,
 }
 
 // Whether `k` has the sizes of ML-KEM-768 keys.
@@ -418,12 +433,13 @@ pub spec fn mlkem_keys_ok(k: MlKemKeys) -> Bool {
 
 // The key pair for a 64-byte seed (d and z of FIPS 203). The same seed
 // always gives the same keys; use `mlkem768_generate` for fresh ones.
-pub fn mlkem768_keygen(seed: Str) -> MlKemKeys
+pub fn mlkem768_keygen(seed: Secret<Str>) -> MlKemKeys
     requires len(seed) == 64
     ensures mlkem_keys_ok(result)
 {
     let both = crypto_mlkem768_keygen(seed)
-    return MlKemKeys { ek: substr(both, 0, 1184), dk: substr(both, 1184, 3584) }
+    // the encapsulation key is public by design
+    return MlKemKeys { ek: declassify(substr(both, 0, 1184)), dk: substr(both, 1184, 3584) }
 }
 
 // A fresh key pair from the operating system's random number generator,
@@ -442,7 +458,7 @@ pub fn mlkem768_generate(rng: Rand) -> Option<MlKemKeys>
 // secret it carries.
 pub struct Encapsulated {
     ct: Str,
-    secret: Str,
+    secret: Secret<Str>,
 }
 
 // Encapsulates a fresh shared secret to `ek`, using 32 bytes of randomness.
@@ -453,7 +469,7 @@ pub struct Encapsulated {
 // tests and for callers that already hold fresh randomness.
 // `None` when `ek` is not a valid encapsulation key (FIPS 203 input check:
 // the wrong length, or a coefficient that is not reduced).
-pub fn mlkem768_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
+pub fn mlkem768_encaps(ek: Str, rand: Secret<Str>) -> Option<Encapsulated>
     requires len(rand) == 32
     ensures match result { Some(e) => len(e.ct) == 1088 && len(e.secret) == 32, _ => true }
 {
@@ -461,7 +477,8 @@ pub fn mlkem768_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
     if len(r) != 1120 {
         return None
     }
-    return Some(Encapsulated { ct: substr(r, 0, 1088), secret: substr(r, 1088, 1120) })
+    // the ciphertext is public by design
+    return Some(Encapsulated { ct: declassify(substr(r, 0, 1088)), secret: substr(r, 1088, 1120) })
 }
 
 // Encapsulates a fresh shared secret to `ek` with 32 bytes from the
@@ -480,7 +497,7 @@ pub fn mlkem768_encaps_random(rng: Rand, ek: Str) -> Option<Encapsulated>
 // The shared secret in `ct`. A tampered ciphertext does not fail: it gives
 // an unrelated secret (implicit rejection), so whatever the secret protects
 // fails to decrypt instead.
-pub fn mlkem768_decaps(dk: Str, ct: Str) -> Str
+pub fn mlkem768_decaps(dk: Secret<Str>, ct: Str) -> Secret<Str>
     requires len(dk) == 2400 && len(ct) == 1088
     ensures len(result) == 32
 {
@@ -496,12 +513,13 @@ pub spec fn mlkem1024_keys_ok(k: MlKemKeys) -> Bool {
 }
 
 // The ML-KEM-1024 key pair for a 64-byte seed (d and z of FIPS 203).
-pub fn mlkem1024_keygen(seed: Str) -> MlKemKeys
+pub fn mlkem1024_keygen(seed: Secret<Str>) -> MlKemKeys
     requires len(seed) == 64
     ensures mlkem1024_keys_ok(result)
 {
     let both = crypto_mlkem1024_keygen(seed)
-    return MlKemKeys { ek: substr(both, 0, 1568), dk: substr(both, 1568, 4736) }
+    // the encapsulation key is public by design
+    return MlKemKeys { ek: declassify(substr(both, 0, 1568)), dk: substr(both, 1568, 4736) }
 }
 
 // A fresh ML-KEM-1024 key pair from the operating system's random number
@@ -520,7 +538,7 @@ pub fn mlkem1024_generate(rng: Rand) -> Option<MlKemKeys>
 // when `ek` is not a valid encapsulation key. `rand` must be fresh, secret
 // random bytes, as for `mlkem768_encaps`; `mlkem1024_encaps_random` takes
 // them from the operating system.
-pub fn mlkem1024_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
+pub fn mlkem1024_encaps(ek: Str, rand: Secret<Str>) -> Option<Encapsulated>
     requires len(rand) == 32
     ensures match result { Some(e) => len(e.ct) == 1568 && len(e.secret) == 32, _ => true }
 {
@@ -528,7 +546,8 @@ pub fn mlkem1024_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
     if len(r) != 1600 {
         return None
     }
-    return Some(Encapsulated { ct: substr(r, 0, 1568), secret: substr(r, 1568, 1600) })
+    // the ciphertext is public by design
+    return Some(Encapsulated { ct: declassify(substr(r, 0, 1568)), secret: substr(r, 1568, 1600) })
 }
 
 // Encapsulates to the ML-KEM-1024 key `ek` with 32 bytes from the operating
@@ -545,7 +564,7 @@ pub fn mlkem1024_encaps_random(rng: Rand, ek: Str) -> Option<Encapsulated>
 
 // The shared secret in the ML-KEM-1024 ciphertext `ct` (implicit rejection,
 // as for ML-KEM-768).
-pub fn mlkem1024_decaps(dk: Str, ct: Str) -> Str
+pub fn mlkem1024_decaps(dk: Secret<Str>, ct: Str) -> Secret<Str>
     requires len(dk) == 3168 && len(ct) == 1568
     ensures len(result) == 32
 {
@@ -606,7 +625,7 @@ pub fn mldsa_signature_size(p: MlDsa) -> Int
 // An ML-DSA key pair: the public key verifies, the secret key signs.
 pub struct MlDsaKeys {
     public: Str,
-    secret: Str,
+    secret: Secret<Str>,
 }
 
 // Whether `k` has the sizes of `p`'s keys.
@@ -616,14 +635,15 @@ pub spec fn mldsa_keys_ok(p: MlDsa, k: MlDsaKeys) -> Bool {
 
 // The key pair of `p` for a 32-byte seed. The same seed always gives the
 // same keys; use `mldsa_generate` for fresh ones.
-pub fn mldsa_keygen(p: MlDsa, seed: Str) -> MlDsaKeys
+pub fn mldsa_keygen(p: MlDsa, seed: Secret<Str>) -> MlDsaKeys
     requires len(seed) == 32
     ensures mldsa_keys_ok(p, result)
 {
     let l = mldsa_level(p)
     let both = crypto_mldsa_keygen(l, seed)
     let np = mldsa_public_size(p)
-    return MlDsaKeys { public: substr(both, 0, np), secret: substr(both, np, len(both)) }
+    // the public key is public by design
+    return MlDsaKeys { public: declassify(substr(both, 0, np)), secret: substr(both, np, len(both)) }
 }
 
 // A fresh key pair of `p` from the operating system's random number
@@ -645,7 +665,7 @@ pub fn mldsa_generate(p: MlDsa, rng: Rand) -> Option<MlDsaKeys>
 // out of range, or a stored public-key hash that does not match). Signing
 // does not check the secret key, and a malformed one gives signatures that
 // never verify; check a secret key read from storage with this first.
-pub fn mldsa_public_from_secret(p: MlDsa, secret: Str) -> Option<Str>
+pub fn mldsa_public_from_secret(p: MlDsa, secret: Secret<Str>) -> Option<Str>
     ensures match result { Some(k) => len(k) == mldsa_public_size(p), _ => true }
 {
     let k = crypto_mldsa_public_of(mldsa_level(p), secret)
@@ -660,7 +680,7 @@ pub fn mldsa_public_from_secret(p: MlDsa, secret: Str) -> Option<Str>
 // FIPS 204 recommends (`mldsa_sign_random` fetches them), all zero bytes
 // the deterministic variant. `None` only if signing gives up after the
 // bounded number of attempts, which does not happen in practice.
-pub fn mldsa_sign(p: MlDsa, secret: Str, msg: Str, ctx: Str, rnd: Str) -> Option<Str>
+pub fn mldsa_sign(p: MlDsa, secret: Secret<Str>, msg: Str, ctx: Str, rnd: Secret<Str>) -> Option<Str>
     requires len(secret) == mldsa_secret_size(p)
     requires len(ctx) <= 255 && len(rnd) == 32
     ensures match result { Some(s) => len(s) == mldsa_signature_size(p), _ => true }
@@ -674,7 +694,7 @@ pub fn mldsa_sign(p: MlDsa, secret: Str, msg: Str, ctx: Str, rnd: Str) -> Option
 
 // Hedged signing with 32 bytes from the operating system's random number
 // generator; `None` if it fails or signing gives up.
-pub fn mldsa_sign_random(p: MlDsa, rng: Rand, secret: Str, msg: Str, ctx: Str) -> Option<Str>
+pub fn mldsa_sign_random(p: MlDsa, rng: Rand, secret: Secret<Str>, msg: Str, ctx: Str) -> Option<Str>
     requires len(secret) == mldsa_secret_size(p)
     requires len(ctx) <= 255
     ensures match result { Some(s) => len(s) == mldsa_signature_size(p), _ => true }
@@ -696,17 +716,18 @@ pub fn mldsa_verify(p: MlDsa, public: Str, msg: Str, ctx: Str, sig: Str) -> Bool
 // ---- helpers
 
 // Equality whose running time depends only on the lengths, for comparing
-// MACs and other secrets. `==` stops at the first difference and must not be
-// used for that.
-pub fn equal(a: Str, b: Str) -> Bool
+// MACs and other secrets. `==` stops at the first difference, which is why
+// the checker refuses it on a `Secret`. The answer is public.
+pub fn equal(a: Secret<Str>, b: Secret<Str>) -> Bool
     ensures result ==> len(a) == len(b)
 {
     return crypto_equal(a, b)
 }
 
 // `n` bytes from the operating system's random number generator, or `None`
-// if it fails.
-pub fn random(rng: Rand, n: Int) -> Option<Str>
+// if it fails. They are secret: declassify those meant to be public (a
+// nonce or a TLS random).
+pub fn random(rng: Rand, n: Int) -> Option<Secret<Str>>
     requires 0 <= n && n <= 1048576
 {
     let r = crypto_random(rng, n)

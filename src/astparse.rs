@@ -84,6 +84,8 @@ fn tokenize(src: &str) -> Result<Vec<Sx>, String> {
 
 struct Rd {
     file: u16,
+    /// `declassify(x)` calls read so far in the current function body
+    declass: Vec<Span>,
 }
 
 type R<T> = Result<T, String>;
@@ -175,7 +177,12 @@ impl Rd {
             }
             "call" => {
                 let name = atom(get(body, 0)?)?.to_string();
-                let args = body[1..].iter().map(|a| self.expr(a)).collect::<R<Vec<_>>>()?;
+                let mut args = body[1..].iter().map(|a| self.expr(a)).collect::<R<Vec<_>>>()?;
+                if name == "declassify" && args.len() == 1 {
+                    // `Secret<T>` is erased: the value itself, noted for the certificate
+                    self.declass.push(span);
+                    return Ok(args.remove(0));
+                }
                 ExprKind::Call(name, args)
             }
             "forall" | "exists" => {
@@ -423,7 +430,7 @@ pub fn notes(src: &str) -> Vec<String> {
 
 pub fn core(src: &str) -> R<(Program, Vec<String>)> {
     let top = tokenize(src)?;
-    let mut rd = Rd { file: 0 };
+    let mut rd = Rd { file: 0, declass: vec![] };
     let mut p = Program::default();
     let mut files: Vec<String> = vec![];
     let mut i = 0;
@@ -535,7 +542,9 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
                 let requires = rl.iter().map(|x| rd.expr(x)).collect::<R<Vec<_>>>()?;
                 let ensures = el.iter().map(|x| rd.expr(x)).collect::<R<Vec<_>>>()?;
                 let decreases = rd.opt(get(r, 7)?)?;
+                rd.declass.clear();
                 let body = rd.block(&r[9..])?;
+                let declassifies = std::mem::take(&mut rd.declass);
                 p.fns.push(FnDecl {
                     public: public(get(r, 0)?)?,
                     name: atom(get(r, 2)?)?.into(),
@@ -548,6 +557,7 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
                     body,
                     span,
                     opaque: atom(get(r, 1)?)? == "opaque",
+                    declassifies,
                 });
             }
             "protocol" => {

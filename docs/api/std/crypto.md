@@ -14,9 +14,12 @@ added. P-256 and RSA verify signatures in certificate chains only
 (ADR 0019); RSA-PSS can also sign, for TLS servers. There is no RSA
 encryption, no PKCS#1 v1.5 signing and no P-256 signing.
 
-Byte strings are `Str`. Lengths are part of every contract, so a key or
-nonce of the wrong size is a proof failure at the call site, not a
-runtime surprise. Failures that depend on data (a forged tag, a bad
+Byte strings are `Str`, and secret ones (keys, shared secrets, seeds,
+plaintexts) are `Secret<Str>` (ADR 0063): code that holds one cannot
+branch on it, index with it, compare it with `==` or print it, and only
+`declassify` makes it public. Lengths are public and part of every
+contract, so a key or nonce of the wrong size is a proof failure at the
+call site, not a runtime surprise. Failures that depend on data (a forged tag, a bad
 public key) come back as `None` or `false`, never as an exception.
 The `crypto_` functions are implemented by the runtime; their contracts
 are part of the trusted base listed by `kei cert`.
@@ -90,7 +93,7 @@ A hash function of the SHA-2 family.
 ```kei
 pub struct MlKemKeys {
     ek: Str,
-    dk: Str,
+    dk: Secret<Str>,
 }
 ```
 
@@ -102,7 +105,7 @@ decapsulation key is secret.
 ```kei
 pub struct Encapsulated {
     ct: Str,
-    secret: Str,
+    secret: Secret<Str>,
 }
 ```
 
@@ -123,7 +126,7 @@ ML-DSA-87 (category 5).
 ```kei
 pub struct MlDsaKeys {
     public: Str,
-    secret: Str,
+    secret: Secret<Str>,
 }
 ```
 
@@ -188,6 +191,10 @@ The block length in bytes (what HMAC pads keys to).
 ```kei
 pub fn hash(h: Hash, data: Str) -> Str
     ensures len(result) == size(h)
+{
+    // the digest of public data is public
+    return declassify(digest(h, data))
+}
 ```
 
 The digest of `data`.
@@ -198,7 +205,7 @@ The digest of `data`.
 pub fn sha256(data: Str) -> Str
     ensures len(result) == 32
 {
-    return crypto_sha256(data)
+    return hash(Sha256, data)
 }
 ```
 
@@ -208,7 +215,7 @@ pub fn sha256(data: Str) -> Str
 pub fn sha384(data: Str) -> Str
     ensures len(result) == 48
 {
-    return crypto_sha384(data)
+    return hash(Sha384, data)
 }
 ```
 
@@ -218,24 +225,26 @@ pub fn sha384(data: Str) -> Str
 pub fn sha512(data: Str) -> Str
     ensures len(result) == 64
 {
-    return crypto_sha512(data)
+    return hash(Sha512, data)
 }
 ```
 
 ### `hmac`
 
 ```kei
-pub fn hmac(h: Hash, key: Str, msg: Str) -> Str
+pub fn hmac(h: Hash, key: Secret<Str>, msg: Secret<Str>) -> Secret<Str>
     ensures len(result) == size(h)
 ```
 
 HMAC of `msg` under `key`. Keys longer than the block are hashed first,
-as the RFC says; any key length is accepted.
+as the RFC says; any key length is accepted. The MAC is secret: it is a
+key in HKDF; a tag that is sent (TLS Finished) is declassified by the
+caller, and a received tag is compared with `equal`.
 
 ### `hkdf_extract`
 
 ```kei
-pub fn hkdf_extract(h: Hash, salt: Str, ikm: Str) -> Str
+pub fn hkdf_extract(h: Hash, salt: Secret<Str>, ikm: Secret<Str>) -> Secret<Str>
     ensures len(result) == size(h)
 {
     return hmac(h, salt, ikm)
@@ -248,7 +257,7 @@ An empty salt means a block of zeros, as the RFC says.
 ### `hkdf_expand`
 
 ```kei
-pub fn hkdf_expand(h: Hash, prk: Str, info: Str, n: Int) -> Str
+pub fn hkdf_expand(h: Hash, prk: Secret<Str>, info: Str, n: Int) -> Secret<Str>
     requires 0 <= n && n <= 255 * size(h)
     ensures len(result) == n
 ```
@@ -259,7 +268,7 @@ The RFC allows at most 255 blocks.
 ### `seal`
 
 ```kei
-pub fn seal(key: Str, nonce: Str, aad: Str, plain: Str) -> Str
+pub fn seal(key: Secret<Str>, nonce: Str, aad: Str, plain: Secret<Str>) -> Str
     requires len(key) == 32 && len(nonce) == 12
     ensures len(result) == len(plain) + 16
 {
@@ -274,17 +283,18 @@ with the same key.
 ### `open`
 
 ```kei
-pub fn open(key: Str, nonce: Str, aad: Str, sealed: Str) -> Option<Str>
+pub fn open(key: Secret<Str>, nonce: Str, aad: Str, sealed: Str) -> Option<Secret<Str>>
     requires len(key) == 32 && len(nonce) == 12
 ```
 
 The plaintext of `sealed` if its tag is valid for `key`, `nonce` and
-`aad`; `None` otherwise. Nothing of a forged message is returned.
+`aad`; `None` otherwise. Nothing of a forged message is returned. The
+plaintext stays secret until the caller declassifies what it reads.
 
 ### `x25519_public`
 
 ```kei
-pub fn x25519_public(secret: Str) -> Str
+pub fn x25519_public(secret: Secret<Str>) -> Str
     requires len(secret) == 32
     ensures len(result) == 32
 {
@@ -297,7 +307,7 @@ The public key for a 32-byte secret.
 ### `x25519`
 
 ```kei
-pub fn x25519(secret: Str, peer: Str) -> Option<Str>
+pub fn x25519(secret: Secret<Str>, peer: Str) -> Option<Secret<Str>>
     requires len(secret) == 32 && len(peer) == 32
 ```
 
@@ -307,7 +317,7 @@ low-order public key, which TLS 1.3 must reject).
 ### `ed25519_public`
 
 ```kei
-pub fn ed25519_public(secret: Str) -> Str
+pub fn ed25519_public(secret: Secret<Str>) -> Str
     requires len(secret) == 32
     ensures len(result) == 32
 {
@@ -320,7 +330,7 @@ The public key for a 32-byte secret seed.
 ### `ed25519_sign`
 
 ```kei
-pub fn ed25519_sign(secret: Str, msg: Str) -> Str
+pub fn ed25519_sign(secret: Secret<Str>, msg: Str) -> Str
     requires len(secret) == 32
     ensures len(result) == 64
 {
@@ -385,7 +395,7 @@ Whether `sig` is a valid RSASSA-PSS signature of `msg` under the key
 ### `rsa_pss_sign`
 
 ```kei
-pub fn rsa_pss_sign(h: Hash, n: Str, e: Str, d: Str, salt: Str, msg: Str) -> Option<Str>
+pub fn rsa_pss_sign(h: Hash, n: Str, e: Str, d: Secret<Str>, salt: Str, msg: Str) -> Option<Str>
     ensures match result { Some(s) => len(s) == len(n), _ => true }
 ```
 
@@ -410,7 +420,7 @@ The SHA3-256 digest of `data`.
 ### `mlkem768_keygen`
 
 ```kei
-pub fn mlkem768_keygen(seed: Str) -> MlKemKeys
+pub fn mlkem768_keygen(seed: Secret<Str>) -> MlKemKeys
     requires len(seed) == 64
     ensures mlkem_keys_ok(result)
 ```
@@ -431,7 +441,7 @@ or `None` if it fails.
 ### `mlkem768_encaps`
 
 ```kei
-pub fn mlkem768_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
+pub fn mlkem768_encaps(ek: Str, rand: Secret<Str>) -> Option<Encapsulated>
     requires len(rand) == 32
     ensures match result { Some(e) => len(e.ct) == 1088 && len(e.secret) == 32, _ => true }
 ```
@@ -459,7 +469,7 @@ is not a valid encapsulation key.
 ### `mlkem768_decaps`
 
 ```kei
-pub fn mlkem768_decaps(dk: Str, ct: Str) -> Str
+pub fn mlkem768_decaps(dk: Secret<Str>, ct: Str) -> Secret<Str>
     requires len(dk) == 2400 && len(ct) == 1088
     ensures len(result) == 32
 {
@@ -474,7 +484,7 @@ fails to decrypt instead.
 ### `mlkem1024_keygen`
 
 ```kei
-pub fn mlkem1024_keygen(seed: Str) -> MlKemKeys
+pub fn mlkem1024_keygen(seed: Secret<Str>) -> MlKemKeys
     requires len(seed) == 64
     ensures mlkem1024_keys_ok(result)
 ```
@@ -494,7 +504,7 @@ generator, or `None` if it fails.
 ### `mlkem1024_encaps`
 
 ```kei
-pub fn mlkem1024_encaps(ek: Str, rand: Str) -> Option<Encapsulated>
+pub fn mlkem1024_encaps(ek: Str, rand: Secret<Str>) -> Option<Encapsulated>
     requires len(rand) == 32
     ensures match result { Some(e) => len(e.ct) == 1568 && len(e.secret) == 32, _ => true }
 ```
@@ -517,7 +527,7 @@ system's random number generator; `None` if it fails or `ek` is invalid.
 ### `mlkem1024_decaps`
 
 ```kei
-pub fn mlkem1024_decaps(dk: Str, ct: Str) -> Str
+pub fn mlkem1024_decaps(dk: Secret<Str>, ct: Str) -> Secret<Str>
     requires len(dk) == 3168 && len(ct) == 1568
     ensures len(result) == 32
 {
@@ -567,7 +577,7 @@ The length of a signature of `p`.
 ### `mldsa_keygen`
 
 ```kei
-pub fn mldsa_keygen(p: MlDsa, seed: Str) -> MlDsaKeys
+pub fn mldsa_keygen(p: MlDsa, seed: Secret<Str>) -> MlDsaKeys
     requires len(seed) == 32
     ensures mldsa_keys_ok(p, result)
 ```
@@ -590,7 +600,7 @@ generator, or `None` if it fails. To keep a key in its compact form (the
 ### `mldsa_public_from_secret`
 
 ```kei
-pub fn mldsa_public_from_secret(p: MlDsa, secret: Str) -> Option<Str>
+pub fn mldsa_public_from_secret(p: MlDsa, secret: Secret<Str>) -> Option<Str>
     ensures match result { Some(k) => len(k) == mldsa_public_size(p), _ => true }
 ```
 
@@ -603,7 +613,7 @@ never verify; check a secret key read from storage with this first.
 ### `mldsa_sign`
 
 ```kei
-pub fn mldsa_sign(p: MlDsa, secret: Str, msg: Str, ctx: Str, rnd: Str) -> Option<Str>
+pub fn mldsa_sign(p: MlDsa, secret: Secret<Str>, msg: Str, ctx: Str, rnd: Secret<Str>) -> Option<Str>
     requires len(secret) == mldsa_secret_size(p)
     requires len(ctx) <= 255 && len(rnd) == 32
     ensures match result { Some(s) => len(s) == mldsa_signature_size(p), _ => true }
@@ -618,7 +628,7 @@ bounded number of attempts, which does not happen in practice.
 ### `mldsa_sign_random`
 
 ```kei
-pub fn mldsa_sign_random(p: MlDsa, rng: Rand, secret: Str, msg: Str, ctx: Str) -> Option<Str>
+pub fn mldsa_sign_random(p: MlDsa, rng: Rand, secret: Secret<Str>, msg: Str, ctx: Str) -> Option<Str>
     requires len(secret) == mldsa_secret_size(p)
     requires len(ctx) <= 255
     ensures match result { Some(s) => len(s) == mldsa_signature_size(p), _ => true }
@@ -642,7 +652,7 @@ simply invalid.
 ### `equal`
 
 ```kei
-pub fn equal(a: Str, b: Str) -> Bool
+pub fn equal(a: Secret<Str>, b: Secret<Str>) -> Bool
     ensures result ==> len(a) == len(b)
 {
     return crypto_equal(a, b)
@@ -650,15 +660,16 @@ pub fn equal(a: Str, b: Str) -> Bool
 ```
 
 Equality whose running time depends only on the lengths, for comparing
-MACs and other secrets. `==` stops at the first difference and must not be
-used for that.
+MACs and other secrets. `==` stops at the first difference, which is why
+the checker refuses it on a `Secret`. The answer is public.
 
 ### `random`
 
 ```kei
-pub fn random(rng: Rand, n: Int) -> Option<Str>
+pub fn random(rng: Rand, n: Int) -> Option<Secret<Str>>
     requires 0 <= n && n <= 1048576
 ```
 
 `n` bytes from the operating system's random number generator, or `None`
-if it fails.
+if it fails. They are secret: declassify those meant to be public (a
+nonce or a TLS random).

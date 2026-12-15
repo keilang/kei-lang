@@ -232,6 +232,10 @@ pub struct FnDecl {
     /// `opaque spec fn` (roadmap V5): the prover sees the definition only
     /// after `reveal`.
     pub opaque: bool,
+    /// Where the body makes a secret public with `declassify(x)` (roadmap
+    /// S6, ADR 0063). The front end has erased `Secret<T>`, so `declassify`
+    /// is the identity here; the certificate lists these for review.
+    pub declassifies: Vec<Span>,
 }
 
 impl FnDecl {

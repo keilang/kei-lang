@@ -43,7 +43,7 @@ fn main(io: Io) {
     os.print(io, "got " + strconv.format_int(got) + " after " + strconv.format_int(time.monotonic_millis(io) - start) + " ms\n")
     var c = "none"
     match crypto.random(io, 4) {
-        Some(b) => { c = encoding.hex_encode(b) }
+        Some(b) => { c = encoding.hex_encode(declassify(b)) }
         None => {}
     }
     os.print(io, "rand " + encoding.hex_encode(rand.bytes(io, 4)) + " crypto " + c + "\n")

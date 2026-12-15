@@ -614,6 +614,41 @@ fn chan_elem(t: Str) -> Str {
     return ""
 }
 
+// ---- secrets (roadmap S6, ADR 0063)
+//
+// A `Secret<T>` (T is Int, Bool or Str, or a refinement of one) must not
+// decide anything the program does that an observer can time: a branch,
+// an index, an early exit of a comparison, a division, or where it goes
+// (a public parameter, field or result, printing). The executable code
+// that may touch one is `+ - *`, `!`, concatenation, `substr` and
+// indexing at public positions, and `len` (lengths are public).
+// `declassify(x)` is the one way back to T; the certificate lists every
+// function that uses it. Specifications see T itself, and compiler/mono
+// erases the type after checking.
+
+pub fn is_secret(t: Str) -> Bool {
+    return mono.has_args(t) && mono.head(t) == "Secret"
+}
+
+fn secret_inner(t: Str) -> Str {
+    let xs = mono.targs(t)
+    if len(xs) == 1 {
+        return xs[0]
+    }
+    return ""
+}
+
+fn secret_of(t: Str) -> Str {
+    if is_secret(t) {
+        return t
+    }
+    return "Secret<" + t + ">"
+}
+
+fn declassify_hint() -> Str {
+    return "if the value is public by design, write `declassify(x)` and say why in a comment"
+}
+
 // A capability narrower than `Io`: one of the seven (ADR 0029) or a set of
 // them, which the loader spells "Fs+Net+Clock" (ADR 0057).
 pub fn narrow_cap(t: Str) -> Bool {
@@ -698,7 +733,7 @@ pub fn cap_covers(have: Str, need: Str) -> Bool {
 
 fn builtin_fn(n: Str) -> Bool {
     return n == "println" || n == "len" || n == "array" || n == "to_str" || n == "from_byte" || n == "substr" || n == "push"
-        || n == "old" || fixed_fn(n) != 0 || load.is_u64_fn(n) || is_f64_fn(n)
+        || n == "old" || n == "declassify" || fixed_fn(n) != 0 || load.is_u64_fn(n) || is_f64_fn(n)
 }
 
 // ---- fixed-width integers (ADR 0017)
@@ -821,6 +856,14 @@ fn compatible(c: Ck, want: Str, got: Str) -> Bool {
     // with exactly its element type: a refinement must not be lost or added
     if is_chan_end(want) && is_chan(got) {
         return chan_elem(want) == chan_elem(got)
+    }
+    // a public value can go where a secret is expected, never the reverse
+    if is_secret(want) {
+        var g = got
+        if is_secret(got) {
+            g = secret_inner(got)
+        }
+        return base(c.prog, secret_inner(want)) == base(c.prog, g)
     }
     return base(c.prog, want) == base(c.prog, got)
 }
@@ -1446,8 +1489,29 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
             "declare it with `let ch: Chan<T> = s.channel(n)` inside `scope s { ... }` and give tasks its ends as `Send<T>` / `Recv<T>` parameters")
     } else if is_cap(t) || t == "()" {
         err(&c, "K0202", k, q(t) + " cannot be stored in data")
+    } else if is_secret(t) {
+        secret_type(&c, t, k, fuel)
     } else if is_named(t) {
         named_type(&c, t, k, fuel)
+    }
+}
+
+fn secret_type(inout c: Ck, t: Str, k: Int, fuel: Int)
+    requires fuel >= 0
+    decreases fuel * 2
+{
+    let e = secret_inner(t)
+    if e == "" {
+        err(&c, "K0204", k, "`Secret` takes one type argument, the type of the value it holds")
+        return
+    }
+    if is_named(e) && !is_secret(e) && fuel > 0 {
+        named_type(&c, e, k, fuel - 1)
+    }
+    let b = base(c.prog, e)
+    if !(b == "Int" || b == "Bool" || b == "Str") {
+        errr(&c, "K0241", "secret_type", k, "a Secret holds an Int, a Bool or a Str (or a refinement of one), not " + q(e),
+            "keep each secret part of a struct or an array in a `Secret` field or element: `struct Keys { key: Secret<Str> }`, `[Secret<Int>]`")
     }
 }
 
@@ -3194,7 +3258,10 @@ fn bool_expr(inout c: Ck, k: Int, md: Int, g: Int)
     decreases g * 8 + 8
 {
     let t = expr(&c, k, md, g)
-    if t != "" && !compatible(c, "Bool", t) {
+    if is_secret(t) {
+        errr(&c, "K0241", "branch", k, "a secret value decides a branch",
+            "the time a branch takes shows which way it went; compute both sides without branching, or " + declassify_hint())
+    } else if t != "" && !compatible(c, "Bool", t) {
         err(&c, "K0202", k, "expected Bool, found " + t)
     }
 }
@@ -3212,6 +3279,11 @@ fn expect_ty(inout c: Ck, k: Int, want: Str, md: Int, g: Int)
 
 // "expected X, found Y", with a hint when a U64 or an F64 meets an Int.
 fn mismatch(inout c: Ck, k: Int, want: Str, got: Str) {
+    if is_secret(got) && !is_secret(want) {
+        errr(&c, "K0241", "public_place", k, "a secret value (" + got + ") cannot go where a public " + want + " is expected",
+            "keep it secret: give the parameter, field or result the type `Secret<" + mono.public_type(want) + ">`; " + declassify_hint())
+        return
+    }
     let fw = base(c.prog, want) == "F64"
     let fg = base(c.prog, got) == "F64"
     if fw != fg {
@@ -3232,6 +3304,11 @@ fn scrut_enum(inout c: Ck, k: Int, md: Int, g: Int) -> Str
 {
     let t = expr(&c, k, md, g)
     if t == "" {
+        return ""
+    }
+    if is_secret(t) {
+        errr(&c, "K0241", "branch", k, "a secret value decides a branch of a `match`",
+            "the time a branch takes shows which way it went; " + declassify_hint())
         return ""
     }
     let b = base(c.prog, t)
@@ -3267,9 +3344,22 @@ fn field_type(inout c: Ck, t: Str, field: Str, k: Int) -> Str {
     return ""
 }
 
+// The type of expression k. A specification is never executed, so there a
+// `Secret<T>` is a T.
 fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
     requires fuel >= 0
     decreases fuel * 8 + 7
+{
+    let t = expr0(&c, k, md, fuel)
+    if md != 0 {
+        return mono.public_type(t)
+    }
+    return t
+}
+
+fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel * 8 + 6
 {
     if fuel == 0 {
         return ""
@@ -3302,6 +3392,12 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
     }
     if n.kind == "neg" {
         let t = expr(&c, kid(n, 0), md, f)
+        if is_secret(t) {
+            if !compatible(c, "Int", secret_inner(t)) {
+                mismatch(&c, kid(n, 0), "Secret<Int>", t)
+            }
+            return "Secret<Int>"
+        }
         if t != "" && base(c.prog, t) == "F64" {
             return "F64"
         }
@@ -3311,7 +3407,17 @@ fn expr(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return "Int"
     }
     if n.kind == "not" {
-        expect_ty(&c, kid(n, 0), "Bool", md, f)
+        c.want = "Bool"
+        let t = expr(&c, kid(n, 0), md, f)
+        if is_secret(t) {
+            if !compatible(c, "Bool", secret_inner(t)) {
+                mismatch(&c, kid(n, 0), "Secret<Bool>", t)
+            }
+            return "Secret<Bool>"
+        }
+        if t != "" && !compatible(c, "Bool", t) {
+            mismatch(&c, kid(n, 0), "Bool", t)
+        }
         return "Bool"
     }
     if n.kind == "bin" {
@@ -3691,6 +3797,10 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         c.want = ta
     }
     let tb = expr(&c, b, md, g)
+    if is_secret(ta) || is_secret(tb) {
+        let st = secret_bin(&c, k, op, a, b, ta, tb)
+        return st
+    }
     // `+` on strings is concatenation
     if op == "+" && ta != "" && tb != "" {
         let ba = base(c.prog, ta)
@@ -3757,6 +3867,47 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         }
     }
     return out
+}
+
+// `a op b` in code where a or b is secret: `+` concatenates two Str or adds
+// two Int, `-` and `*` take two Int; the result is secret. Comparisons,
+// `/`, `%`, `&&` and `||` take time that depends on the values (or skip the
+// right side), so they are refused.
+fn secret_bin(inout c: Ck, k: Int, op: Str, a: Int, b: Int, ta: Str, tb: Str) -> Str {
+    if ta == "" || tb == "" {
+        return ""
+    }
+    let pa = mono.public_type(ta)
+    let pb = mono.public_type(tb)
+    if op == "+" && (base(c.prog, pa) == "Str" || base(c.prog, pb) == "Str") {
+        if base(c.prog, pa) != "Str" || base(c.prog, pb) != "Str" {
+            err(&c, "K0202", k, "cannot concatenate " + ta + " with " + tb)
+            return ""
+        }
+        return "Secret<Str>"
+    }
+    if op == "+" || op == "-" || op == "*" {
+        if base(c.prog, pa) != "Int" {
+            mismatch(&c, a, "Secret<Int>", ta)
+            return ""
+        }
+        if base(c.prog, pb) != "Int" {
+            mismatch(&c, b, "Secret<Int>", tb)
+            return ""
+        }
+        return "Secret<Int>"
+    }
+    if op == "/" || op == "%" {
+        errr(&c, "K0241", "divide", k, "`" + op + "` on a secret value",
+            "division takes time that depends on its operands; " + declassify_hint())
+    } else if op == "&&" || op == "||" {
+        errr(&c, "K0241", "branch", k, "`" + op + "` on a secret value: the right side is skipped depending on the left",
+            "a secret Bool decides nothing in code; " + declassify_hint())
+    } else {
+        errr(&c, "K0241", "compare", k, "`" + op + "` on a secret value",
+            "comparisons stop at the first difference; compare secret strings with `crypto.equal(a, b)`, which takes the same time for every input, or " + declassify_hint())
+    }
+    return ""
 }
 
 // ---- constraints (L7, ADR 0052)
@@ -4227,9 +4378,20 @@ fn expr_index(inout c: Ck, n: parse.Node, md: Int, g: Int) -> Str
 {
     let a = kid(n, 0)
     let ta = expr(&c, a, md, g)
-    expect_ty(&c, kid(n, 1), "Int", md, g)
+    c.want = "Int"
+    let ti = expr(&c, kid(n, 1), md, g)
+    if is_secret(ti) {
+        errr(&c, "K0241", "index", kid(n, 1), "a secret value is used as an index",
+            "the memory a program reads shows in its timing (caches); read every element and select without branching, or " + declassify_hint())
+    } else if ti != "" && !compatible(c, "Int", ti) {
+        mismatch(&c, kid(n, 1), "Int", ti)
+    }
     if ta == "" {
         return ""
+    }
+    if is_secret(ta) && base(c.prog, secret_inner(ta)) == "Str" {
+        // a byte of a secret string
+        return "Secret<Int>"
     }
     let b = base(c.prog, ta)
     if is_array(b) {
@@ -4630,6 +4792,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_len(&c, k, args, md, g)
         return t
     }
+    if name == "declassify" {
+        let t = call_declassify(&c, k, args, md, g)
+        return t
+    }
     if name == "push" {
         let t = call_push(&c, k, args, md, g)
         return t
@@ -4754,7 +4920,9 @@ fn call_println(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
         errh(&c, "K0209", args[0], "println needs a capability that holds `Console` as its first argument", "take `con: Console` (or `io: Io`, or a set that holds `Console`) as a parameter and pass it down from `main`")
     }
     let t1 = expr(&c, args[1], md, g)
-    if t1 != "" {
+    if is_secret(t1) {
+        errr(&c, "K0241", "public_place", args[1], "cannot print a secret value", "printing makes it public; " + declassify_hint())
+    } else if t1 != "" {
         let b = base(c.prog, t1)
         if b == "std/core.U64" {
             errh(&c, "K0202", args[1], "cannot print a value of type " + t1, "print `u64_hi(x)` and `u64_lo(x)`, or `u64_to_int(x)` for values below 2^63")
@@ -4773,11 +4941,16 @@ fn call_len(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
         err(&c, "K0204", k, "len expects 1 argument")
         return "Int"
     }
-    let t = expr(&c, args[0], md, g)
+    let t0 = expr(&c, args[0], md, g)
+    // the length of a secret string is public
+    var t = t0
+    if is_secret(t0) {
+        t = secret_inner(t0)
+    }
     if t != "" {
         let b = base(c.prog, t)
         if !(is_array(b) || b == "Str") {
-            err(&c, "K0202", args[0], "len expects an array or a Str, found " + t)
+            err(&c, "K0202", args[0], "len expects an array or a Str, found " + t0)
         }
     }
     return "Int"
@@ -4816,26 +4989,77 @@ fn call_str(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         err(&c, "K0204", k, q(name) + " expects " + to_str(len(params)) + " argument(s)")
         return "Str"
     }
+    // `substr` of a secret string and `from_byte` of a secret byte are secret
+    var secret = false
     var i = 0
     while i < len(args) && i < len(params)
         invariant 0 <= i
         decreases len(args) - i
     {
-        expect_ty(&c, args[i], params[i], md, g)
+        if i == 0 && name != "to_str" {
+            c.want = params[0]
+            let t = expr(&c, args[0], md, g)
+            if is_secret(t) && compatible(c, params[0], secret_inner(t)) {
+                secret = true
+            } else if t != "" && !compatible(c, params[0], t) {
+                mismatch(&c, args[0], params[0], t)
+            }
+        } else if i > 0 {
+            c.want = params[i]
+            let t = expr(&c, args[i], md, g)
+            if is_secret(t) {
+                errr(&c, "K0241", "index", args[i], "a secret value is used as a position in a string",
+                    "the memory a program reads shows in its timing (caches); " + declassify_hint())
+            } else if t != "" && !compatible(c, params[i], t) {
+                mismatch(&c, args[i], params[i], t)
+            }
+        } else {
+            expect_ty(&c, args[i], params[i], md, g)
+        }
         i = i + 1
+    }
+    if secret {
+        return "Secret<Str>"
     }
     return "Str"
 }
 
+// `declassify(x)`: the value of a secret, made public on purpose.
+fn call_declassify(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    if len(args) != 1 {
+        err(&c, "K0204", k, "declassify expects 1 argument")
+        return ""
+    }
+    let t = expr(&c, args[0], md, g)
+    if md != 0 {
+        return t
+    }
+    if t != "" && !is_secret(t) {
+        errr(&c, "K0241", "not_secret", args[0], "`declassify` of a value that is not secret (" + t + ")", "remove `declassify`")
+        return t
+    }
+    return secret_inner(t)
+}
+
 // The integer operand of a fixed-width builtin: its fixed-width type, or ""
 // for a plain `Int` (the verifier proves that it fits), or "!" on an error.
-fn fixed_operand(inout c: Ck, k: Int, md: Int, g: Int) -> Str
+fn fixed_operand(inout c: Ck, k: Int, md: Int, g: Int, inout secret: Bool) -> Str
     requires g >= 0
     decreases g * 8 + 8
 {
-    let t = expr(&c, k, md, g)
-    if t == "" {
+    let t0 = expr(&c, k, md, g)
+    if t0 == "" {
         return "!"
+    }
+    // bit operations and wrapping arithmetic take the same time for every
+    // value: a secret operand gives a secret result
+    var t = t0
+    if is_secret(t0) {
+        secret = true
+        t = secret_inner(t0)
     }
     let b = base(c.prog, t)
     if b != "Int" && b != "std/core.U64" {
@@ -4858,16 +5082,31 @@ fn call_fixed(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> S
         err(&c, "K0204", k, q(name) + " expects " + to_str(n) + " argument(s)")
         return ""
     }
+    var secret = false
     if kind == 1 {
-        expect_ty(&c, args[0], "Int", md, g)
+        c.want = "Int"
+        let ta = expr(&c, args[0], md, g)
+        if is_secret(ta) && compatible(c, "Int", secret_inner(ta)) {
+            return "Secret<std/core." + wrap_target(name) + ">"
+        }
+        if ta != "" && !compatible(c, "Int", ta) {
+            mismatch(&c, args[0], "Int", ta)
+        }
         return "std/core." + wrap_target(name)
     }
-    let t0 = fixed_operand(&c, args[0], md, g)
+    let t0 = fixed_operand(&c, args[0], md, g, &secret)
     var t1 = ""
     if kind == 5 {
-        expect_ty(&c, args[1], "Int", md, g)
+        c.want = "Int"
+        let ts = expr(&c, args[1], md, g)
+        if is_secret(ts) {
+            errr(&c, "K0241", "shift", args[1], "a secret value is used as a shift amount",
+                "shifts by a variable amount take different times on some processors; shift by a public amount, or " + declassify_hint())
+        } else if ts != "" && !compatible(c, "Int", ts) {
+            mismatch(&c, args[1], "Int", ts)
+        }
     } else if n == 2 {
-        t1 = fixed_operand(&c, args[1], md, g)
+        t1 = fixed_operand(&c, args[1], md, g, &secret)
     }
     if t0 == "!" || t1 == "!" {
         return ""
@@ -4897,6 +5136,9 @@ fn call_fixed(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> S
         return ""
     }
     record(&c, k, name + "<" + w + ">")
+    if secret {
+        return "Secret<std/core." + w + ">"
+    }
     return "std/core." + w
 }
 
@@ -5173,6 +5415,9 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
         if is_cap(p.ty) && is_cap(t) {
             errh(&c, "K0209", a, q(f.name) + " needs the capability " + q(p.ty) + ", but " + q(t) + " was passed",
                 cap_hint(p.ty))
+        } else if is_secret(t) && !is_secret(p.ty) {
+            errr(&c, "K0241", "public_place", a, "argument " + q(p.name) + " of " + q(short_name(f.name)) + " is public (" + show_type(p.ty) + "), but a secret value (" + t + ") was passed",
+                "pass a public value, or give the parameter the type `Secret<" + mono.public_type(p.ty) + ">`; " + declassify_hint())
         } else {
             err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
         }

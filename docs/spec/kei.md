@@ -75,6 +75,7 @@ replace github.com/alice/vec => ../vec
 | `fn(A, B) -> R` | Function type, only for parameters. |
 | `Io`, `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console` | Capabilities, only as parameters (and named sets of them, `capability T = Net + Clock`). |
 | `Chan<T>`, `Send<T>`, `Recv<T>` | Channel and its ends, inside a `scope`. |
+| `Secret<T>` | A secret `Int`, `Bool` or `Str` (or a refinement of one): code cannot branch on it, index with it, compare or print it (see Secrets). |
 
 There are no implicit conversions: `Int`, `F64` and `U64` never mix (`K0202`), and the error hint names the conversion function.
 
@@ -299,6 +300,32 @@ fn main(io: Io) {
     }
 }
 ```
+
+### Secrets
+
+A key, a shared secret or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool` or `Str` or a refinement of one (`Secret<Byte>`). Keep the secret parts of a struct or an array in `Secret` fields or elements. In code, a secret value may be added, subtracted, multiplied and negated, combined with the fixed-width bit operations and wrapping arithmetic (not shifted or rotated by a secret amount), concatenated, cut with `substr` and indexed at public positions; the result is secret. `len` of a secret string is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected: a parameter, field, result or variable that is not `Secret`, or `println` (`K0241`). A public value goes where a secret is expected without a conversion.
+
+`declassify(x)` returns the value of a secret on purpose: a tag check's outcome, a public key computed with a secret, a message the caller asked to decrypt. `kei cert` lists the lines of each function that does (`declassifies`), and `kei review` asks a person to read them. Specifications see the values themselves. Compare secret strings with `crypto.equal`, which takes the same time for every input.
+
+```kei
+fn mask(k: Secret<Str>, c: Byte) -> Secret<Str>
+    ensures len(result) == len(k)
+{
+    var o: Secret<Str> = ""
+    var i = 0
+    while i < len(k)
+        invariant 0 <= i && i <= len(k) && len(o) == i
+        decreases len(k) - i
+    {
+        let b: Secret<Byte> = k[i]
+        o = o + from_byte(bit_xor(b, c))
+        i = i + 1
+    }
+    return o
+}
+```
+
+The check covers the Kei source: what the C compiler and the processor make of it, and leaks other than timing, are outside it.
 
 ## Expressions
 
@@ -760,6 +787,7 @@ Integer overflow of `+ - *` and unary `-`; division and remainder by zero and `M
 | `to_str(n)`, `from_byte(b)`, `substr(s, lo, hi)` | string construction |
 | `old(p)` | entry value of `inout` parameter `p` (in `ensures`) |
 | `pre(f, x)` | `f`'s `requires` holds for `x` (in specifications) |
+| `declassify(x)` | the value of a `Secret<T>`, made public on purpose (listed by `kei cert`) |
 | fixed-width, `U64` and `F64` functions | listed in the sections above |
 
 ## Standard library
@@ -784,7 +812,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/os` | `read_file`, `write_file`, `read_stdin`, `print`, `eprint`, `args` (without the program name), `exit`, `list_dir`, `real_path`, `run`, `env` |
 | `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `workers`, `stopping` (clocks are in `std/time`) |
 | `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, `https://` with certificate verification) |
-| `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768/1024, ML-DSA-44/65/87 (`MlDsa`, `mldsa_sign`, `mldsa_verify`), certificate signature checks (P-256, RSA-PSS, RSA PKCS#1 v1.5), `rsa_pss_sign`, constant-time `equal`, `random` (`Rand`) |
+| `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768/1024, ML-DSA-44/65/87 (`MlDsa`, `mldsa_sign`, `mldsa_verify`), certificate signature checks (P-256, RSA-PSS, RSA PKCS#1 v1.5), `rsa_pss_sign`, constant-time `equal`, `random` (`Rand`); keys, shared secrets, plaintexts and random bytes are `Secret<Str>` |
 | `std/tls` | TLS 1.3 only, ChaCha20-Poly1305, X25519MLKEM768 preferred with X25519 fallback; client `dial` (certificate chain verified), `dial_pinned`, server `identity`, `accept`; the protocol is a pure state machine `Session` |
 | `std/x509` | strict DER certificate parsing, PEM, private keys, `verify(chain, roots, host, now)` |
 
@@ -864,6 +892,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0238` | a comparison or a type argument whose type lacks `Eq` or `Ord` |
 | `K0239` | a malformed constraint (unknown name, `Eq` declared, a part without an order, a recursive type declared `Ord`) |
 | `K0240` | protocol invariants not proved by induction: known only for the explored states (warning) |
+| `K0241` | a secret value decides a branch, an index, a comparison or a division, or goes where a public value is expected |
 | `K0301` | counterexample found |
 | `K0302` | solver timeout or unknown |
 | `K0303` | solver not found or failed |
