@@ -80,6 +80,7 @@ const POST_STAGE0: &[&str] = &[
     "examples/du",
     "bench/maps.kei",
     "bench/hashmap.kei",
+    "tests/sound_opaque",
     "bench/ai",
 ];
 

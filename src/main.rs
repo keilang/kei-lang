@@ -365,7 +365,11 @@ fn main() {
             return;
         }
         "mcp" => exit(mcp::serve()),
-        "lsp" => exit(lsp::serve()),
+        "lsp" => {
+            let code = lsp::serve();
+            verify::shutdown_workers();
+            exit(code);
+        }
         "spec" => exit(spec::cmd(&args[1..])),
         "fmt" => exit(fmt::cmd(&args[1..])),
         "doc" => exit(doc::cmd(&args[1..])),
@@ -464,6 +468,11 @@ fn main() {
             eprintln!("no packages under {root}");
             exit(1);
         }
+        if cmd == "verify" && o.stability == 0 && !o.spec_check && pkgs.len() > 1 {
+            let code = cmd_verify_many(&pkgs, &o);
+            verify::shutdown_workers();
+            exit(code);
+        }
         let mut code = 0;
         for p in pkgs {
             let p = p.display().to_string();
@@ -478,6 +487,7 @@ fn main() {
             };
             code = code.max(c);
         }
+        verify::shutdown_workers();
         exit(code);
     }
     let code = match cmd {
@@ -500,6 +510,7 @@ fn main() {
             2
         }
     };
+    verify::shutdown_workers();
     exit(code);
 }
 
@@ -564,17 +575,25 @@ pub(crate) fn emit(diags: &mut [Diag], files: &[String], json: bool, extra: serd
 }
 
 /// Load packages and type-check. Prints diagnostics on failure.
-fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
+type FrontResult = Result<Ctx, (Vec<Diag>, Vec<String>)>;
+
+fn front_raw(path: &str) -> FrontResult {
     match front::load_checked(path) {
         Ok((prog, files)) => {
             // frozen contracts (roadmap X5): any difference stops every command
-            let mut d = speclock::check(path, &prog, &files);
+            let d = speclock::check(path, &prog, &files);
             if !d.is_empty() {
-                emit(&mut d, &files, o.json, json!({"ok": false}));
-                return Err(1);
+                return Err((d, files));
             }
             Ok(Ctx { prog, files })
         }
+        Err(e) => Err(e),
+    }
+}
+
+fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
+    match front_raw(path) {
+        Ok(c) => Ok(c),
         Err((mut d, files)) => {
             emit(&mut d, &files, o.json, json!({"ok": false}));
             Err(1)
@@ -852,6 +871,66 @@ fn cmd_fix(path: &str, o: &Opts) -> i32 {
     }
 }
 
+fn cmd_verify_many(pkgs: &[PathBuf], o: &Opts) -> i32 {
+    let trace = std::env::var("KEI_TRACE").is_ok();
+    let t0 = std::time::Instant::now();
+    // Ensure keifront is built once before loading packages in parallel.
+    if !front::stage0() {
+        let _ = front::keifront();
+    }
+    let paths: Vec<String> = pkgs.iter().map(|p| p.display().to_string()).collect();
+    let loaded: Vec<std::sync::Mutex<Option<FrontResult>>> = paths.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(paths.len());
+    std::thread::scope(|sc| {
+        for _ in 0..workers {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= paths.len() {
+                    break;
+                }
+                *loaded[i].lock().unwrap() = Some(front_raw(&paths[i]));
+            });
+        }
+    });
+    let loaded: Vec<FrontResult> = loaded.into_iter().map(|m| m.into_inner().unwrap().expect("package loaded")).collect();
+    let t1 = std::time::Instant::now();
+
+    let mut ok_indices = Vec::new();
+    let mut ok_progs = Vec::new();
+    for (i, r) in loaded.iter().enumerate() {
+        if let Ok(c) = r {
+            ok_indices.push(i);
+            ok_progs.push(&c.prog);
+        }
+    }
+    let outcomes = verify::verify_many(&ok_progs, o.timeout);
+    let mut out_slots: Vec<Option<verify::Outcome>> = (0..paths.len()).map(|_| None).collect();
+    for (i, out) in ok_indices.into_iter().zip(outcomes) {
+        out_slots[i] = Some(out);
+    }
+    let t2 = std::time::Instant::now();
+    if trace {
+        eprintln!("trace cmd_verify_many ({} pkgs): front {:?}, verify {:?}, total {:?}", paths.len(), t1 - t0, t2 - t1, t2 - t0);
+    }
+
+    let mut code = 0;
+    for ((path, res), out_opt) in paths.iter().zip(loaded).zip(out_slots) {
+        if !o.json {
+            eprintln!("== {path}");
+        }
+        let c = match res {
+            Ok(c) => finish_verify(path, &c, out_opt.expect("outcome"), o),
+            Err((mut d, files)) => {
+                emit(&mut d, &files, o.json, json!({"ok": false}));
+                1
+            }
+        };
+        code = code.max(c);
+    }
+    code
+}
+
 fn cmd_verify(path: &str, o: &Opts) -> i32 {
     if o.stability > 0 {
         return cmd_stability(path, o);
@@ -866,12 +945,16 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
         Err(code) => return code,
     };
     let t1 = std::time::Instant::now();
-    let mut out = verify::verify(&c.prog, o.timeout);
-    lean_discharge(path, &mut out);
+    let out = verify::verify(&c.prog, o.timeout);
     let t2 = std::time::Instant::now();
     if trace {
         eprintln!("trace cmd_verify {path}: front {:?}, verify {:?}, total {:?}", t1 - t0, t2 - t1, t2 - t0);
     }
+    finish_verify(path, &c, out, o)
+}
+
+fn finish_verify(path: &str, c: &Ctx, mut out: verify::Outcome, o: &Opts) -> i32 {
+    lean_discharge(path, &mut out);
     let mut ok = functions_proved(&out) && !out.diags.iter().any(|d| d.code == "K0303");
     if o.strict {
         for r in out.reports.iter().filter(|r| r.kind == "property" && r.status != verify::Status::Proved) {

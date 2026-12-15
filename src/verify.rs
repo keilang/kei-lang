@@ -96,6 +96,16 @@ struct Fact {
     /// True for type-invariant / length-bound facts (as opposed to program
     /// guards, contracts, or assertions).
     is_type_fact: bool,
+    /// True for built-in field/length bounds (`0 <= ln_*(x) <= MAX`, `MIN <= x.f <= MAX`)
+    /// that only bound selectors already referenced by non-type facts; checked in
+    /// the post-fixpoint pass so unread struct fields do not pollute `needed_sels`.
+    is_sel_bound: bool,
+    /// True ONLY for universally inhabited built-in range facts (Int range, F64
+    /// finite, Str/Array length bounds, Str byte range, and element quantifiers
+    /// whose element type contains no refinement/recursive type). Alias predicates,
+    /// recursive `wf_T`, and enum variant facts leave this false so `try_merge_if`
+    /// always guards them under the branch condition.
+    is_builtin_range: bool,
     /// For quantified element invariants from `push_type_facts` (and `str_cat`
     /// definitions), the selector tokens that must ALL be needed before COI
     /// keeps this fact in the fast pass.
@@ -177,18 +187,6 @@ pub fn tid(prog: &Program, t: &TypeRef) -> String {
         TypeRef::Named(n) => n,
         TypeRef::Array(e) => format!("arr_{}", tid(prog, &e)),
         _ => "unit".into(),
-    }
-}
-
-fn sort(prog: &Program, t: &TypeRef) -> String {
-    match prog.base(t) {
-        TypeRef::Int => "Int".into(),
-        TypeRef::F64 => "Float64".into(),
-        TypeRef::Bool => "Bool".into(),
-        TypeRef::Str => "Str".into(),
-        TypeRef::Named(n) => format!("T_{n}"),
-        TypeRef::Array(e) => format!("Arr_{}", tid(prog, &e)),
-        _ => "Int".into(),
     }
 }
 
@@ -283,6 +281,10 @@ pub(crate) struct ProgCtx<'a> {
     rec_types: Vec<String>,
     /// recursive `spec fn`s: defined with `define-funs-rec`
     rec_specs: HashSet<String>,
+    /// Short SMT names for module-qualified / generic struct and enum types,
+    /// avoiding repeating 45-character module paths on every selector/sort.
+    smt_names: HashMap<&'a str, String>,
+    rev_smt_names: HashMap<String, &'a str>,
     /// the actions of actors (roadmap V8): each must do to its view what
     /// the protocol's action does to the protocol's state
     pub(crate) steps: HashMap<&'a str, Step<'a>>,
@@ -322,6 +324,33 @@ impl<'a> ProgCtx<'a> {
                 }
             }
         }
+        let mut used_smt: HashSet<String> = ["int", "bool", "str", "f64", "unit", "Str"].iter().map(|s| s.to_string()).collect();
+        for s in &prog.structs {
+            if !s.name.contains('/') && !s.name.contains('.') && !s.name.contains('<') {
+                used_smt.insert(s.name.clone());
+            }
+        }
+        for e in &prog.enums {
+            if !e.name.contains('/') && !e.name.contains('.') && !e.name.contains('<') {
+                used_smt.insert(e.name.clone());
+            }
+        }
+        let mut smt_names: HashMap<&'a str, String> = HashMap::new();
+        let mut rev_smt_names: HashMap<String, &'a str> = HashMap::new();
+        let mut next_tid = 0usize;
+        for name in prog.structs.iter().map(|s| s.name.as_str()).chain(prog.enums.iter().map(|e| e.name.as_str())) {
+            if name.contains('/') || name.contains('.') || name.contains('<') {
+                let short = loop {
+                    let cand = format!("t{next_tid}");
+                    next_tid += 1;
+                    if used_smt.insert(cand.clone()) {
+                        break cand;
+                    }
+                };
+                rev_smt_names.insert(short.clone(), name);
+                smt_names.insert(name, short);
+            }
+        }
         let mut ctx = ProgCtx {
             steps,
             prog,
@@ -335,6 +364,8 @@ impl<'a> ProgCtx<'a> {
             datatypes_full: std::sync::OnceLock::new(),
             rec_types,
             rec_specs,
+            smt_names,
+            rev_smt_names,
         };
         let mut rc = HashMap::new();
         for t in &prog.types {
@@ -350,8 +381,57 @@ impl<'a> ProgCtx<'a> {
         ctx
     }
 
+    fn smt_type<'b>(&'b self, n: &'b str) -> &'b str {
+        self.smt_names.get(n).map(String::as_str).unwrap_or(n)
+    }
+
+    fn kei_type<'b>(&'b self, smt: &'b str) -> &'b str {
+        self.rev_smt_names.get(smt).copied().unwrap_or(smt)
+    }
+
     fn datatypes_full(&self) -> &str {
-        self.datatypes_full.get_or_init(|| datatypes_all(self.prog))
+        self.datatypes_full.get_or_init(|| self.datatypes_all())
+    }
+
+    fn datatypes_all(&self) -> String {
+        let mut names = Vec::new();
+        let mut bodies = Vec::new();
+        for s in &self.prog.structs {
+            let sn = self.smt_type(&s.name);
+            names.push(format!("(T_{sn} 0)"));
+            let fs: Vec<String> = s.fields.iter().map(|(f, t)| format!("({sn}__{f} {})", self.sort(t))).collect();
+            bodies.push(format!("((mk_{sn} {}))", fs.join(" ")));
+        }
+        for e in &self.prog.enums {
+            let en = self.smt_type(&e.name);
+            names.push(format!("(T_{en} 0)"));
+            let vs: Vec<String> = e
+                .variants
+                .iter()
+                .map(|v| {
+                    if v.fields.is_empty() {
+                        format!("(V_{})", v.name)
+                    } else {
+                        let fs: Vec<String> =
+                            v.fields.iter().enumerate().map(|(i, t)| format!("(V_{}__{} {})", v.name, i, self.sort(t))).collect();
+                        format!("(V_{} {})", v.name, fs.join(" "))
+                    }
+                })
+                .collect();
+            bodies.push(format!("({})", vs.join(" ")));
+        }
+        // Str: a byte string, modelled like an array of bytes
+        names.push("(Str 0)".into());
+        bodies.push("((mk_Str (dat_Str (Array Int Int)) (ln_Str Int)))".into());
+        let mut elems: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str, TypeRef::F64];
+        elems.extend(self.prog.structs.iter().map(|s| TypeRef::Named(s.name.clone())));
+        elems.extend(self.prog.enums.iter().map(|e| TypeRef::Named(e.name.clone())));
+        for et in elems {
+            let a = format!("Arr_{}", self.tid(&et));
+            names.push(format!("({a} 0)"));
+            bodies.push(format!("((mk_{a} (dat_{a} (Array Int {})) (ln_{a} Int)))", self.sort(&et)));
+        }
+        format!("(declare-datatypes ({}) ({}))\n", names.join(" "), bodies.join(" "))
     }
 
     fn base(&self, t: &TypeRef) -> TypeRef {
@@ -382,7 +462,7 @@ impl<'a> ProgCtx<'a> {
             TypeRef::F64 => "f64".into(),
             TypeRef::Bool => "bool".into(),
             TypeRef::Str => "str".into(),
-            TypeRef::Named(n) => n,
+            TypeRef::Named(n) => self.smt_type(&n).to_string(),
             TypeRef::Array(e) => format!("arr_{}", self.tid(&e)),
             _ => "unit".into(),
         }
@@ -394,7 +474,7 @@ impl<'a> ProgCtx<'a> {
             TypeRef::F64 => "Float64".into(),
             TypeRef::Bool => "Bool".into(),
             TypeRef::Str => "Str".into(),
-            TypeRef::Named(n) => format!("T_{n}"),
+            TypeRef::Named(n) => format!("T_{}", self.smt_type(&n)),
             TypeRef::Array(e) => format!("Arr_{}", self.tid(&e)),
             _ => "Int".into(),
         }
@@ -495,10 +575,15 @@ impl<'a> ProgCtx<'a> {
                         "int" => Some(TypeRef::Int),
                         "bool" => Some(TypeRef::Bool),
                         "str" => Some(TypeRef::Str),
-                        other if self.structs.contains_key(other) || self.enums.contains_key(other) => {
-                            Some(TypeRef::Named(other.to_string()))
+                        "f64" => Some(TypeRef::F64),
+                        other => {
+                            let orig = self.kei_type(other);
+                            if self.structs.contains_key(orig) || self.enums.contains_key(orig) {
+                                Some(TypeRef::Named(orig.to_string()))
+                            } else {
+                                None
+                            }
                         }
-                        _ => None,
                     };
                     if let Some(et) = et {
                         mark_type(self, &TypeRef::Array(Box::new(et)), &mut need_str, &mut need_structs, &mut need_enums, &mut need_arrs);
@@ -509,10 +594,11 @@ impl<'a> ProgCtx<'a> {
                         mark_type(self, &TypeRef::Named(e.name.clone()), &mut need_str, &mut need_structs, &mut need_enums, &mut need_arrs);
                     }
                 } else if let Some(rest) = tok.strip_prefix("mk_").or_else(|| tok.strip_prefix("T_")) {
-                    if self.structs.contains_key(rest) || self.enums.contains_key(rest) {
+                    let orig = self.kei_type(rest);
+                    if self.structs.contains_key(orig) || self.enums.contains_key(orig) {
                         mark_type(
                             self,
-                            &TypeRef::Named(rest.to_string()),
+                            &TypeRef::Named(orig.to_string()),
                             &mut need_str,
                             &mut need_structs,
                             &mut need_enums,
@@ -520,10 +606,11 @@ impl<'a> ProgCtx<'a> {
                         );
                     }
                 } else if let Some((sname, _)) = tok.split_once("__") {
-                    if self.structs.contains_key(sname) {
+                    let orig = self.kei_type(sname);
+                    if self.structs.contains_key(orig) {
                         mark_type(
                             self,
-                            &TypeRef::Named(sname.to_string()),
+                            &TypeRef::Named(orig.to_string()),
                             &mut need_str,
                             &mut need_structs,
                             &mut need_enums,
@@ -544,15 +631,17 @@ impl<'a> ProgCtx<'a> {
             if !need_structs.contains(s.name.as_str()) {
                 continue;
             }
-            names.push(format!("(T_{} 0)", s.name));
-            let fs: Vec<String> = s.fields.iter().map(|(f, t)| format!("({}__{} {})", s.name, f, self.sort(t))).collect();
-            bodies.push(format!("((mk_{} {}))", s.name, fs.join(" ")));
+            let sn = self.smt_type(&s.name);
+            names.push(format!("(T_{sn} 0)"));
+            let fs: Vec<String> = s.fields.iter().map(|(f, t)| format!("({sn}__{f} {})", self.sort(t))).collect();
+            bodies.push(format!("((mk_{sn} {}))", fs.join(" ")));
         }
         for e in &self.prog.enums {
             if !need_enums.contains(e.name.as_str()) {
                 continue;
             }
-            names.push(format!("(T_{} 0)", e.name));
+            let en = self.smt_type(&e.name);
+            names.push(format!("(T_{en} 0)"));
             let vs: Vec<String> = e
                 .variants
                 .iter()
@@ -643,45 +732,6 @@ fn recursive_types(prog: &Program) -> Vec<String> {
 }
 
 /// `declare-datatypes` for every struct, enum, and array-of-T used by the program.
-fn datatypes_all(prog: &Program) -> String {
-    let mut names = Vec::new();
-    let mut bodies = Vec::new();
-    for s in &prog.structs {
-        names.push(format!("(T_{} 0)", s.name));
-        let fs: Vec<String> = s.fields.iter().map(|(f, t)| format!("({}__{} {})", s.name, f, sort(prog, t))).collect();
-        bodies.push(format!("((mk_{} {}))", s.name, fs.join(" ")));
-    }
-    for e in &prog.enums {
-        names.push(format!("(T_{} 0)", e.name));
-        let vs: Vec<String> = e
-            .variants
-            .iter()
-            .map(|v| {
-                if v.fields.is_empty() {
-                    format!("(V_{})", v.name)
-                } else {
-                    let fs: Vec<String> =
-                        v.fields.iter().enumerate().map(|(i, t)| format!("(V_{}__{} {})", v.name, i, sort(prog, t))).collect();
-                    format!("(V_{} {})", v.name, fs.join(" "))
-                }
-            })
-            .collect();
-        bodies.push(format!("({})", vs.join(" ")));
-    }
-    // Str: a byte string, modelled like an array of bytes
-    names.push("(Str 0)".into());
-    bodies.push("((mk_Str (dat_Str (Array Int Int)) (ln_Str Int)))".into());
-    let mut elems: Vec<TypeRef> = vec![TypeRef::Int, TypeRef::Bool, TypeRef::Str, TypeRef::F64];
-    elems.extend(prog.structs.iter().map(|s| TypeRef::Named(s.name.clone())));
-    elems.extend(prog.enums.iter().map(|e| TypeRef::Named(e.name.clone())));
-    for et in elems {
-        let a = format!("Arr_{}", tid(prog, &et));
-        names.push(format!("({a} 0)"));
-        bodies.push(format!("((mk_{a} (dat_{a} (Array Int {})) (ln_{a} Int)))", sort(prog, &et)));
-    }
-    format!("(declare-datatypes ({}) ({}))\n", names.join(" "), bodies.join(" "))
-}
-
 /// Iterate whitespace/paren-delimited SMT-LIB2 tokens (fast zero-alloc iterator).
 fn smt_tokens(s: &str) -> impl Iterator<Item = &str> {
     s.split(|c: char| c.is_ascii_whitespace() || c == '(' || c == ')').filter(|t| !t.is_empty())
@@ -874,12 +924,19 @@ struct Gen<'a> {
     qdepth: u32,
     /// `(const_id, name, sort, base_type)`
     decls: Vec<(u32, String, String, TypeRef)>,
+    /// Parallel to `decls`: whether the declared pre-`base()` type contains any
+    /// refinement alias or recursive type.
+    decl_refines: Vec<bool>,
     /// `is_const[id] == true` iff `id` is a declared constant (not a bound quantifier var).
     is_const: Vec<bool>,
     /// Interned facts referenced by `FactId`.
     facts: Vec<Fact>,
-    /// Deduplication table for plain (non-def, non-forall) interned facts.
-    fact_cache: HashMap<(String, bool), FactId>,
+    /// Deduplication table for plain (non-def, non-forall) interned facts:
+    /// `(text, is_type_fact, is_builtin_range)`.
+    fact_cache: HashMap<(String, bool, bool), FactId>,
+    /// Deduplication table for quantified type-invariant facts (`push_forall_fact`):
+    /// `(text, is_builtin_range)`.
+    forall_cache: HashMap<(String, bool), FactId>,
     /// Long string literals hoisted to constants: `text -> (const_name, const_id)`.
     str_lits: HashMap<String, (String, u32)>,
     /// Global facts for hoisted string literals: `(const_id, len_fact_id, full_def_fact_id)`.
@@ -941,9 +998,11 @@ impl<'a> Gen<'a> {
             fresh: 0,
             qdepth: 0,
             decls: Vec::new(),
+            decl_refines: Vec::new(),
             is_const: vec![false],
             facts: Vec::new(),
             fact_cache: HashMap::new(),
+            forall_cache: HashMap::new(),
             str_lits: HashMap::new(),
             str_lit_facts: Vec::new(),
             vcs: Vec::new(),
@@ -975,11 +1034,16 @@ impl<'a> Gen<'a> {
     /// `||`, `if` and `match` guard what they guard, and a quantifier's
     /// range bounds its variable.
     fn spec_wf(&mut self, e: &Expr, env: &Env, assume: &mut Vec<FactId>) -> String {
+        let mut guards = Vec::new();
+        self.spec_wf_in(e, env, assume, &mut guards)
+    }
+
+    fn spec_wf_in(&mut self, e: &Expr, env: &Env, assume: &mut Vec<FactId>, guards: &mut Vec<String>) -> String {
         let mut parts: Vec<String> = Vec::new();
         match &e.kind {
             ExprKind::Index(arr, idx) => {
-                parts.push(self.spec_wf(arr, env, assume));
-                parts.push(self.spec_wf(idx, env, assume));
+                parts.push(self.spec_wf_in(arr, env, assume, guards));
+                parts.push(self.spec_wf_in(idx, env, assume, guards));
                 let (ta, ty) = self.eval(arr, env, assume, true);
                 let (ti, _) = self.eval(idx, env, assume, true);
                 let ln = if self.ctx.base(&ty) == TypeRef::Str {
@@ -991,11 +1055,14 @@ impl<'a> Gen<'a> {
                     };
                     format!("(ln_{} {ta})", self.arr_name(&elem))
                 };
-                parts.push(format!("(and (<= 0 {ti}) (< {ti} {ln}))"));
+                let check = format!("(and (<= 0 {ti}) (< {ti} {ln}))");
+                if !guards.iter().any(|g| g == &check) {
+                    parts.push(check);
+                }
             }
             ExprKind::Binary(op, a, b) => {
-                parts.push(self.spec_wf(a, env, assume));
-                let wb = self.spec_wf(b, env, assume);
+                parts.push(self.spec_wf_in(a, env, assume, guards));
+                let wb = self.spec_wf_in(b, env, assume, guards);
                 if wb != "true" {
                     match op {
                         BinOp::And | BinOp::Implies => {
@@ -1010,10 +1077,10 @@ impl<'a> Gen<'a> {
                     }
                 }
             }
-            ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => parts.push(self.spec_wf(x, env, assume)),
+            ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Is(x, _) => parts.push(self.spec_wf_in(x, env, assume, guards)),
             ExprKind::Call(name, args) => {
                 for a in args {
-                    parts.push(self.spec_wf(a, env, assume));
+                    parts.push(self.spec_wf_in(a, env, assume, guards));
                 }
                 if name == "substr" && args.len() == 3 {
                     let t: Vec<String> = args.iter().map(|a| self.eval(a, env, assume, true).0).collect();
@@ -1032,7 +1099,7 @@ impl<'a> Gen<'a> {
                         // applied, as its definition unfolds there.
                         if !self.ctx.groups.contains_key(name.as_str()) {
                             if let Some(body) = f.expr_body() {
-                                parts.push(self.spec_wf(body, &cenv, assume));
+                                parts.push(self.spec_wf_in(body, &cenv, assume, guards));
                             }
                         }
                     } else {
@@ -1051,17 +1118,17 @@ impl<'a> Gen<'a> {
             }
             ExprKind::ArrayLit(args) => {
                 for a in args {
-                    parts.push(self.spec_wf(a, env, assume));
+                    parts.push(self.spec_wf_in(a, env, assume, guards));
                 }
             }
             ExprKind::StructLit(_, fields) => {
                 for (_, a) in fields {
-                    parts.push(self.spec_wf(a, env, assume));
+                    parts.push(self.spec_wf_in(a, env, assume, guards));
                 }
             }
             ExprKind::Quant(_, v, lo, hi, body) => {
-                parts.push(self.spec_wf(lo, env, assume));
-                parts.push(self.spec_wf(hi, env, assume));
+                parts.push(self.spec_wf_in(lo, env, assume, guards));
+                parts.push(self.spec_wf_in(hi, env, assume, guards));
                 let tlo = self.eval(lo, env, assume, true).0;
                 let thi = self.eval(hi, env, assume, true).0;
                 let qv = format!("q${}", self.qdepth);
@@ -1069,16 +1136,19 @@ impl<'a> Gen<'a> {
                 let mut env2 = env.clone();
                 env2.insert(v.clone(), (qv.clone(), TypeRef::Int));
                 let mut scratch = Vec::new();
-                let wb = self.spec_wf(body, &env2, &mut scratch);
+                let range_guard = format!("(and (<= {tlo} {qv}) (< {qv} {thi}))");
+                guards.push(range_guard.clone());
+                let wb = self.spec_wf_in(body, &env2, &mut scratch, guards);
+                guards.pop();
                 self.qdepth -= 1;
                 if wb != "true" {
                     let inner: Vec<&str> = scratch.iter().map(|&id| self.facts[id as usize].text.as_str()).collect();
                     let wb = if inner.is_empty() { wb } else { format!("(=> (and {}) {wb})", inner.join(" ")) };
-                    parts.push(format!("(forall (({qv} Int)) (=> (and (<= {tlo} {qv}) (< {qv} {thi})) {wb}))"));
+                    parts.push(format!("(forall (({qv} Int)) (=> {range_guard} {wb}))"));
                 }
             }
             ExprKind::Match(scrut, arms) => {
-                parts.push(self.spec_wf(scrut, env, assume));
+                parts.push(self.spec_wf_in(scrut, env, assume, guards));
                 let (ts, ty) = self.eval(scrut, env, assume, true);
                 let en = match self.ctx.base(&ty) {
                     TypeRef::Named(n) => self.ctx.enums.get(n.as_str()).copied(),
@@ -1087,7 +1157,7 @@ impl<'a> Gen<'a> {
                 let mut prior: Vec<String> = Vec::new();
                 for (pat, body) in arms {
                     let (cond, env2) = self.bind_pattern(en, pat, &ts, env, &prior);
-                    let wb = self.guarded(&cond, assume, |me, inner| me.spec_wf(body, &env2, inner));
+                    let wb = self.guarded(&cond, assume, |me, inner| me.spec_wf_in(body, &env2, inner, guards));
                     if wb != "true" {
                         parts.push(format!("(=> {cond} {wb})"));
                     }
@@ -1233,7 +1303,8 @@ impl<'a> Gen<'a> {
             }
         };
         if let Some(st) = self.ctx.structs.get(n) {
-            let parts: Vec<String> = st.fields.iter().filter_map(|(f, ft)| child(ft, format!("({}__{} {x})", st.name, f))).collect();
+            let sn = self.ctx.smt_type(&st.name);
+            let parts: Vec<String> = st.fields.iter().filter_map(|(f, ft)| child(ft, format!("({sn}__{} {x})", f))).collect();
             return sum(0, parts);
         }
         if let Some(en) = self.ctx.enums.get(n) {
@@ -1269,9 +1340,11 @@ impl<'a> Gen<'a> {
 
     fn fresh_const_with_id(&mut self, base: &str, ty: &TypeRef) -> (String, u32) {
         let id = self.next_id(true);
-        let n = format!("{base}@{id}");
+        let short = if base.contains('/') || base.contains('.') { "r" } else { base };
+        let n = format!("{short}@{id}");
         let s = self.ctx.sort(ty);
         self.decls.push((id, n.clone(), s, self.ctx.base(ty)));
+        self.decl_refines.push(self.ctx.refines(ty));
         (n, id)
     }
 
@@ -1280,9 +1353,20 @@ impl<'a> Gen<'a> {
     }
 
     fn intern_fact(&mut self, text: String, def_lhs: Option<u32>, is_type_fact: bool, forall_sels: Vec<String>) -> FactId {
+        self.intern_fact_ex(text, def_lhs, is_type_fact, false, forall_sels)
+    }
+
+    fn intern_fact_ex(
+        &mut self,
+        text: String,
+        def_lhs: Option<u32>,
+        is_type_fact: bool,
+        is_builtin_range: bool,
+        forall_sels: Vec<String>,
+    ) -> FactId {
         let cacheable = def_lhs.is_none() && forall_sels.is_empty();
         if cacheable {
-            if let Some(&id) = self.fact_cache.get(&(text.clone(), is_type_fact)) {
+            if let Some(&id) = self.fact_cache.get(&(text.clone(), is_type_fact, is_builtin_range)) {
                 return id;
             }
         }
@@ -1292,27 +1376,84 @@ impl<'a> Gen<'a> {
         let imp = if def_lhs.is_none() && forall_sels.is_empty() { parse_top_implies(&text) } else { None };
         let id = self.facts.len() as FactId;
         if cacheable {
-            self.fact_cache.insert((text.clone(), is_type_fact), id);
+            self.fact_cache.insert((text.clone(), is_type_fact, is_builtin_range), id);
         }
-        self.facts.push(Fact { text, syms, def_lhs, is_type_fact, forall_sels, gated_forall, sels, dat_syms, imp });
+        self.facts.push(Fact {
+            text,
+            syms,
+            def_lhs,
+            is_type_fact,
+            is_sel_bound: false,
+            is_builtin_range,
+            forall_sels,
+            gated_forall,
+            sels,
+            dat_syms,
+            imp,
+        });
         id
+    }
+
+    fn push_sel_bound(&mut self, assume: &mut Vec<FactId>, text: String) {
+        let mut parts = Vec::new();
+        split_top_and(&text, &mut parts);
+        let items: Vec<String> =
+            if parts.len() == 1 && parts[0] == text.as_str() { vec![text] } else { parts.into_iter().map(|p| p.to_string()).collect() };
+        for p in items {
+            let id = self.intern_fact_ex(p, None, true, true, Vec::new());
+            if !self.facts[id as usize].sels.is_empty() && self.facts[id as usize].imp.is_none() {
+                self.facts[id as usize].is_sel_bound = true;
+            }
+            if assume.last() != Some(&id) {
+                assume.push(id);
+            }
+        }
+    }
+
+    fn fact_in_assume(&self, assume: &[FactId], text: &str) -> bool {
+        if is_trivial_atom(text) {
+            return true;
+        }
+        for key in [(text.to_string(), false, false), (text.to_string(), true, false), (text.to_string(), true, true)] {
+            if let Some(&id) = self.fact_cache.get(&key) {
+                if assume.contains(&id) {
+                    return true;
+                }
+            }
+        }
+        for br in [true, false] {
+            if let Some(&id) = self.forall_cache.get(&(text.to_string(), br)) {
+                if assume.contains(&id) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     fn push_fact(&mut self, assume: &mut Vec<FactId>, text: String) {
         let mut parts = Vec::new();
         split_top_and(&text, &mut parts);
-        if parts.len() == 1 && parts[0] == text.as_str() {
-            let id = self.intern_fact(text, None, false, Vec::new());
+        let items: Vec<String> =
+            if parts.len() == 1 && parts[0] == text.as_str() { vec![text] } else { parts.into_iter().map(|p| p.to_string()).collect() };
+        for p in items {
+            // Exact Modus Ponens: when `(=> A B)` is asserted and every conjunct of `A`
+            // is already in `assume`, `assume /\ (=> A B)` is logically equivalent to
+            // `assume /\ B`. Reducing avoids quantified-implication chains like
+            // `tree(p@2) ==> tree(p@6) ==> ...` that trigger thousands of SAT splits.
+            if let Some((a_s, a_e, b_s, b_e)) = parse_top_implies(&p) {
+                let a = &p[a_s as usize..a_e as usize];
+                let mut a_parts = Vec::new();
+                split_top_and(a, &mut a_parts);
+                if a_parts.iter().all(|ap| self.fact_in_assume(assume, ap)) {
+                    let b = p[b_s as usize..b_e as usize].to_string();
+                    self.push_fact(assume, b);
+                    continue;
+                }
+            }
+            let id = self.intern_fact(p, None, false, Vec::new());
             if assume.last() != Some(&id) {
                 assume.push(id);
-            }
-        } else {
-            let owned: Vec<String> = parts.into_iter().map(|p| p.to_string()).collect();
-            for p in owned {
-                let id = self.intern_fact(p, None, false, Vec::new());
-                if assume.last() != Some(&id) {
-                    assume.push(id);
-                }
             }
         }
     }
@@ -1341,14 +1482,23 @@ impl<'a> Gen<'a> {
         assume.push(id);
     }
 
-    fn push_forall_fact(&mut self, assume: &mut Vec<FactId>, text: String) {
+    fn push_forall_fact(&mut self, assume: &mut Vec<FactId>, text: String, is_builtin_range: bool) {
+        if let Some(&id) = self.forall_cache.get(&(text.clone(), is_builtin_range)) {
+            if assume.last() != Some(&id) {
+                assume.push(id);
+            }
+            return;
+        }
         let (syms, req_sels, dat_syms) = extract_syms_and_sels(&text, &self.is_const, true);
         let id = self.facts.len() as FactId;
+        self.forall_cache.insert((text.clone(), is_builtin_range), id);
         self.facts.push(Fact {
             text,
             syms,
             def_lhs: None,
             is_type_fact: true,
+            is_sel_bound: false,
+            is_builtin_range,
             forall_sels: req_sels,
             gated_forall: false,
             sels: Vec::new(),
@@ -1485,8 +1635,9 @@ impl<'a> Gen<'a> {
                     }
                     out.push(self.eval(&alias.pred, &env, &mut scratch, true).0);
                 } else if let Some(&s) = self.ctx.structs.get(n.as_str()) {
+                    let sn = self.ctx.smt_type(&s.name).to_string();
                     for (f, ft) in &s.fields {
-                        let sel = format!("({}__{} {t})", s.name, f);
+                        let sel = format!("({sn}__{} {t})", f);
                         out.extend(self.type_facts_strings(ft, &sel));
                     }
                 } else if let Some(&en) = self.ctx.enums.get(n.as_str()) {
@@ -1508,29 +1659,35 @@ impl<'a> Gen<'a> {
     /// tagging quantified array/string element invariants with their `dat_*` selector.
     fn push_type_facts(&mut self, assume: &mut Vec<FactId>, ty: &TypeRef, t: &str) {
         match ty {
-            TypeRef::Int => self.push_type_fact(assume, in_range(t)),
-            TypeRef::F64 => self.push_type_fact(assume, finite(t)),
+            TypeRef::Int => self.push_sel_bound(assume, in_range(t)),
+            TypeRef::F64 => self.push_sel_bound(assume, finite(t)),
             TypeRef::Str => {
-                self.push_type_fact(assume, format!("(<= 0 (ln_Str {t}))"));
-                self.push_type_fact(assume, format!("(<= (ln_Str {t}) {MAX})"));
+                self.push_sel_bound(assume, format!("(<= 0 (ln_Str {t}))"));
+                self.push_sel_bound(assume, format!("(<= (ln_Str {t}) {MAX})"));
                 let k = format!("k${}", self.qdepth);
                 self.qdepth += 1;
                 self.push_forall_fact(
                     assume,
                     format!("(forall (({k} Int)) (and (<= 0 (select (dat_Str {t}) {k})) (<= (select (dat_Str {t}) {k}) 255)))"),
+                    true,
                 );
                 self.qdepth -= 1;
             }
             TypeRef::Array(e) => {
                 let a = self.arr_name(e);
-                self.push_type_fact(assume, format!("(<= 0 (ln_{a} {t}))"));
-                self.push_type_fact(assume, format!("(<= (ln_{a} {t}) {MAX})"));
+                self.push_sel_bound(assume, format!("(<= 0 (ln_{a} {t}))"));
+                self.push_sel_bound(assume, format!("(<= (ln_{a} {t}) {MAX})"));
                 let k = format!("k${}", self.qdepth);
                 self.qdepth += 1;
                 let inner = self.type_facts_strings(e, &format!("(select (dat_{a} {t}) {k})"));
                 self.qdepth -= 1;
+                let builtin_elem = !self.ctx.refines(e);
                 for c in inner {
-                    self.push_forall_fact(assume, format!("(forall (({k} Int)) (=> (and (<= 0 {k}) (< {k} (ln_{a} {t}))) {c}))"));
+                    self.push_forall_fact(
+                        assume,
+                        format!("(forall (({k} Int)) (=> (and (<= 0 {k}) (< {k} (ln_{a} {t}))) {c}))"),
+                        builtin_elem,
+                    );
                 }
             }
             TypeRef::Named(n) if self.ctx.is_rec(n) => self.push_type_fact(assume, format!("({} {t})", wf_name(n))),
@@ -1543,8 +1700,9 @@ impl<'a> Gen<'a> {
                     let p = self.eval(&alias.pred, &env, &mut scratch, true).0;
                     self.push_type_fact(assume, p);
                 } else if let Some(&s) = self.ctx.structs.get(n.as_str()) {
+                    let sn = self.ctx.smt_type(&s.name).to_string();
                     for (f, ft) in &s.fields {
-                        let sel = format!("({}__{} {t})", s.name, f);
+                        let sel = format!("({sn}__{} {t})", f);
                         self.push_type_facts(assume, ft, &sel);
                     }
                 } else if let Some(&en) = self.ctx.enums.get(n.as_str()) {
@@ -1882,7 +2040,8 @@ impl<'a> Gen<'a> {
                     .get(sname.as_str())
                     .and_then(|s| s.fields.iter().find(|(n, _)| n == f).map(|x| x.1.clone()))
                     .unwrap_or(TypeRef::Int);
-                (format!("({sname}__{f} {tx})"), fty)
+                let sn = self.ctx.smt_type(&sname);
+                (format!("({sn}__{f} {tx})"), fty)
             }
             ExprKind::StructLit(name, fields) => {
                 let s = self.ctx.structs[name.as_str()];
@@ -1896,7 +2055,8 @@ impl<'a> Gen<'a> {
                     }
                     vals.push(t);
                 }
-                let t = if vals.is_empty() { format!("mk_{name}") } else { format!("(mk_{name} {})", vals.join(" ")) };
+                let sn = self.ctx.smt_type(name);
+                let t = if vals.is_empty() { format!("mk_{sn}") } else { format!("(mk_{sn} {})", vals.join(" ")) };
                 (t, TypeRef::Named(name.clone()))
             }
             ExprKind::Is(x, v) => {
@@ -2554,10 +2714,11 @@ impl<'a> Gen<'a> {
             }
             TypeRef::Named(n) if self.ctx.structs.contains_key(n.as_str()) => {
                 let st = self.ctx.structs[n.as_str()];
+                let sn = self.ctx.smt_type(&st.name).to_string();
                 let parts: Vec<String> = st
                     .fields
                     .iter()
-                    .map(|(f, ft)| self.value_eq(&format!("({}__{f} {a})", st.name), &format!("({}__{f} {b})", st.name), ft, depth))
+                    .map(|(f, ft)| self.value_eq(&format!("({sn}__{f} {a})"), &format!("({sn}__{f} {b})"), ft, depth))
                     .collect();
                 if parts.is_empty() {
                     "true".into()
@@ -2642,6 +2803,131 @@ impl<'a> Gen<'a> {
         states
     }
 
+    /// Soundly merge the two live continuation states of an `if` when neither
+    /// branch introduces quantified non-type facts or refinement/recursive decls.
+    /// Avoids exponential path explosion across sequential `if` guards (e.g.
+    /// `if bad { err(&c, ...); }` chains) while staying logically equivalent.
+    #[allow(clippy::too_many_arguments)]
+    fn try_merge_if(
+        &mut self,
+        c: &str,
+        base_assume_len: usize,
+        then_start: usize,
+        else_start: usize,
+        base_const_id: u32,
+        base_decls_len: usize,
+        base_env: &Env,
+        then_out: &[State],
+        else_out: &[State],
+    ) -> Option<Vec<State>> {
+        let mut live_t: Option<&State> = None;
+        let mut live_e: Option<&State> = None;
+        for s in then_out {
+            if !s.returned {
+                if live_t.is_some() {
+                    return None;
+                }
+                live_t = Some(s);
+            }
+        }
+        for s in else_out {
+            if !s.returned {
+                if live_e.is_some() {
+                    return None;
+                }
+                live_e = Some(s);
+            }
+        }
+        let (s1, s2) = (live_t?, live_e?);
+        if s1.assume.len() < then_start || s2.assume.len() < else_start {
+            return None;
+        }
+        // Conservative: skip if either branch declared constants whose pre-`base()`
+        // type contains any refinement alias or recursive type.
+        if self.decl_refines[base_decls_len..].iter().any(|&r| r) {
+            return None;
+        }
+        let b1 = &s1.assume[then_start..];
+        let b2 = &s2.assume[else_start..];
+        let mut defined_ids: HashSet<u32> = HashSet::new();
+        for &fid in b1.iter().chain(b2.iter()) {
+            let fact = &self.facts[fid as usize];
+            if let Some(lhs) = fact.def_lhs {
+                if lhs < base_const_id {
+                    return None;
+                }
+                defined_ids.insert(lhs);
+            }
+        }
+        // Only universally inhabited built-in range facts on unconstrained fresh
+        // constants may stay unguarded; alias predicates, recursive `wf_T`, enum
+        // variant facts, and facts on defined constants are always guarded by `(=> c ...)`.
+        // A range fact on an opaque application (`|op_f| x`) is not about a free constant:
+        // `reveal` equates the application with the body for every later VC, so it stays guarded.
+        let is_unguarded_fresh_type = |fact: &Fact| -> bool {
+            fact.is_builtin_range
+                && !fact.syms.is_empty()
+                && !fact.text.contains("|op_")
+                && fact.syms.iter().all(|id| *id >= base_const_id && !defined_ids.contains(id))
+        };
+        for &fid in b1.iter().chain(b2.iter()) {
+            let fact = &self.facts[fid as usize];
+            if fact.def_lhs.is_some() || is_unguarded_fresh_type(fact) {
+                continue;
+            }
+            if fact.text.contains("(forall ") || fact.text.contains("(exists ") {
+                return None;
+            }
+        }
+
+        let mut sm = State { env: Env::new(), assume: s1.assume[..base_assume_len].to_vec(), returned: false };
+        let guard_t = if c.len() > 24 || c.contains(' ') {
+            let (cb, cb_id) = self.fresh_const_with_id("br", &TypeRef::Bool);
+            self.push_def(&mut sm.assume, cb_id, format!("(= {cb} {c})"));
+            cb
+        } else {
+            c.to_string()
+        };
+        let guard_e = format!("(not {guard_t})");
+
+        for (branch, guard) in [(b1, &guard_t), (b2, &guard_e)] {
+            for &fid in branch {
+                let (keep_raw, text) = {
+                    let fact = &self.facts[fid as usize];
+                    if fact.def_lhs.is_some() || is_unguarded_fresh_type(fact) {
+                        (true, String::new())
+                    } else {
+                        (false, fact.text.clone())
+                    }
+                };
+                if keep_raw {
+                    sm.assume.push(fid);
+                } else {
+                    self.push_fact(&mut sm.assume, format!("(=> {guard} {text})"));
+                }
+            }
+        }
+
+        let mut keys: Vec<&String> = base_env.keys().collect();
+        keys.sort();
+        for name in keys {
+            let (_, ty) = &base_env[name];
+            let t1 = s1.env.get(name).map(|x| x.0.as_str()).unwrap_or("");
+            let t2 = s2.env.get(name).map(|x| x.0.as_str()).unwrap_or("");
+            if t1 == t2 {
+                sm.env.insert(name.clone(), (t1.to_string(), ty.clone()));
+            } else {
+                let (mvar, mid) = self.fresh_const_with_id(name, ty);
+                self.push_def(&mut sm.assume, mid, format!("(= {mvar} (ite {guard_t} {t1} {t2}))"));
+                sm.env.insert(name.clone(), (mvar, ty.clone()));
+            }
+        }
+
+        let mut out: Vec<State> = then_out.iter().chain(else_out.iter()).filter(|s| s.returned).cloned().collect();
+        out.push(sm);
+        Some(out)
+    }
+
     fn snapshot(&mut self, st: &State, f: &FnDecl) {
         let mut v = Vec::with_capacity(st.env.len());
         for p in &f.params {
@@ -2716,24 +3002,72 @@ impl<'a> Gen<'a> {
                     _ => String::new(),
                 };
                 let sd = self.ctx.structs[sname.as_str()];
+                let sn = self.ctx.smt_type(&sname).to_string();
                 let vals: Vec<String> =
-                    sd.fields.iter().map(|(f, _)| if f == field { tv.clone() } else { format!("({sname}__{f} {ts})") }).collect();
+                    sd.fields.iter().map(|(f, _)| if f == field { tv.clone() } else { format!("({sn}__{f} {ts})") }).collect();
                 if let Some((_, ft)) = sd.fields.iter().find(|(f, _)| f == field) {
                     let a_snap = st.assume.clone();
                     self.check_refinement(ft, &tv, format!("field `{field}` satisfies its type"), s.span, &a_snap);
                 }
-                self.bind(&mut st, name, &ty, format!("(mk_{sname} {})", vals.join(" ")));
+                let (c, cid) = self.fresh_const_with_id(name, &ty);
+                let text = format!("(= {c} (mk_{sn} {}))", vals.join(" "));
+                // Only extract `sels` and `dat_syms` from the updated value `tv`, not
+                // from the pass-through `(sname__f ts)` copies, so updating one field
+                // does not pull in quantified element invariants of untouched fields.
+                let (mut syms, sels, dat_syms) = extract_syms_and_sels(&tv, &self.is_const, true);
+                let (ts_syms, _, _) = extract_syms_and_sels(&ts, &self.is_const, false);
+                syms.push(cid);
+                syms.extend(ts_syms);
+                syms.sort_unstable();
+                syms.dedup();
+                let fid = self.facts.len() as FactId;
+                self.facts.push(Fact {
+                    text,
+                    syms,
+                    def_lhs: Some(cid),
+                    is_type_fact: false,
+                    is_sel_bound: false,
+                    is_builtin_range: false,
+                    forall_sels: Vec::new(),
+                    gated_forall: false,
+                    sels,
+                    dat_syms,
+                    imp: None,
+                });
+                st.assume.push(fid);
+                st.env.insert(name.to_string(), (c, ty));
                 vec![st]
             }
             StmtKind::If { cond, then_b, else_b } => {
                 let env = st.env.clone();
                 let (c, _) = self.eval(cond, &env, &mut st.assume, false);
+                let base_assume_len = st.assume.len();
+                let base_const_id = self.fresh + 1;
+                let base_decls_len = self.decls.len();
+                let base_env = st.env.clone();
                 let mut ts = st.clone();
                 self.push_fact(&mut ts.assume, c.clone());
+                let then_start = ts.assume.len();
                 let mut es = st;
                 self.push_fact(&mut es.assume, format!("(not {c})"));
-                let mut out = self.exec(f, then_b, vec![ts]);
-                out.extend(self.exec(f, else_b, vec![es]));
+                let else_start = es.assume.len();
+                let then_out = self.exec(f, then_b, vec![ts]);
+                let else_out = self.exec(f, else_b, vec![es]);
+                if let Some(merged) = self.try_merge_if(
+                    &c,
+                    base_assume_len,
+                    then_start,
+                    else_start,
+                    base_const_id,
+                    base_decls_len,
+                    &base_env,
+                    &then_out,
+                    &else_out,
+                ) {
+                    return merged;
+                }
+                let mut out = then_out;
+                out.extend(else_out);
                 out
             }
             StmtKind::Match { scrut, arms } => {
@@ -3068,7 +3402,36 @@ fn from_smt_symbols(out: &str) -> String {
 impl Drop for Z3Worker {
     fn drop(&mut self) {
         drop(self.stdin.take());
+        let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+fn z3_pool() -> &'static std::sync::Mutex<Vec<(String, Z3Worker)>> {
+    static POOL: std::sync::OnceLock<std::sync::Mutex<Vec<(String, Z3Worker)>>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+fn take_pooled_worker() -> Option<Z3Worker> {
+    let want = z3_path();
+    let mut pool = z3_pool().lock().ok()?;
+    let pos = pool.iter().position(|(p, _)| *p == want)?;
+    Some(pool.swap_remove(pos).1)
+}
+
+fn return_pooled_worker(w: Z3Worker) {
+    let cap = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let path = z3_path();
+    if let Ok(mut pool) = z3_pool().lock() {
+        if pool.len() < cap {
+            pool.push((path, w));
+        }
+    }
+}
+
+pub fn shutdown_workers() {
+    if let Ok(mut pool) = z3_pool().lock() {
+        pool.clear();
     }
 }
 
@@ -3519,9 +3882,10 @@ fn prune_vc(g: &Gen, vc: &Vc, goal: &str) -> (Vec<FactId>, Vec<u32>) {
         changed = false;
         for (idx, &fid) in vc.assume.iter().enumerate() {
             let fact = &g.facts[fid as usize];
-            if fact.is_type_fact && !fact.forall_sels.is_empty() {
-                // Quantified element type invariants never add new needed symbols;
-                // checked in a single pass after the fixpoint converges.
+            if fact.is_type_fact && (!fact.forall_sels.is_empty() || fact.is_sel_bound) {
+                // Quantified element type invariants and built-in field/length bounds
+                // never add new needed symbols or selectors; checked in a single pass
+                // after the fixpoint converges.
                 continue;
             }
             if keep[idx] {
@@ -3561,9 +3925,16 @@ fn prune_vc(g: &Gen, vc: &Vc, goal: &str) -> (Vec<FactId>, Vec<u32>) {
                 }
             } else if fact.gated_forall {
                 // Keep non-type quantified facts with `dat_*` selectors when at least one
-                // of their `dat_*` selectors is needed and a symbol is needed.
+                // of their `dat_*` selectors is needed and a `dat_*`-referenced symbol is
+                // `dat_needed` (so length-only chains like `len(p1.nodes) <= len(p2.nodes)`
+                // do not drag in quantified invariants of dead intermediate states).
                 let dat_hit = fact.sels.iter().filter(|s| s.starts_with("dat_")).any(|s| needed_sels.contains(s.as_str()));
-                if dat_hit && (fact.syms.is_empty() || fact.syms.iter().any(|&id| needed[id as usize])) {
+                let sym_hit = if fact.dat_syms.is_empty() {
+                    fact.syms.is_empty() || fact.syms.iter().any(|&id| needed[id as usize])
+                } else {
+                    fact.dat_syms.iter().any(|&id| dat_needed[id as usize])
+                };
+                if dat_hit && sym_hit {
                     keep[idx] = true;
                     for &id in &fact.syms {
                         if !needed[id as usize] {
@@ -3648,10 +4019,20 @@ fn prune_vc(g: &Gen, vc: &Vc, goal: &str) -> (Vec<FactId>, Vec<u32>) {
         }
     }
 
-    // Single pass for quantified element type invariants after fixpoint convergence.
+    // Single pass for built-in field/length bounds and quantified element type
+    // invariants after fixpoint convergence.
     for (idx, &fid) in vc.assume.iter().enumerate() {
         let fact = &g.facts[fid as usize];
-        if fact.is_type_fact
+        if fact.is_sel_bound {
+            if fact.syms.iter().any(|&id| needed[id as usize])
+                && fact.sels.iter().all(|s| {
+                    needed_sels.contains(s.as_str())
+                        || s.strip_prefix("ln_").is_some_and(|rest| needed_sels.contains(format!("dat_{rest}").as_str()))
+                })
+            {
+                keep[idx] = true;
+            }
+        } else if fact.is_type_fact
             && !fact.forall_sels.is_empty()
             && fact.syms.iter().any(|&id| dat_needed[id as usize])
             && fact.forall_sels.iter().all(|s| needed_sels.contains(s.as_str()))
@@ -3729,6 +4110,171 @@ pub fn verify(prog: &Program, timeout_ms: u64) -> Outcome {
     verify_with(prog, timeout_ms, true)
 }
 
+/// Verify multiple packages in one unified LPT-scheduled work queue so all CPU
+/// cores stay busy without per-package tail-latency barriers. Each package's
+/// `Outcome` is returned in the exact input order; cache semantics (including
+/// `KEI_NO_CACHE=1`) are identical to calling `verify` on each package.
+pub fn verify_many(progs: &[&Program], timeout_ms: u64) -> Vec<Outcome> {
+    if progs.len() <= 1 {
+        return progs.iter().map(|p| verify_with(p, timeout_ms, true)).collect();
+    }
+    let t_start = std::time::Instant::now();
+    let trace = std::env::var("KEI_TRACE").is_ok();
+    let only: Vec<String> = std::env::var("KEI_ONLY").map(|v| v.split(',').map(|x| x.to_string()).collect()).unwrap_or_default();
+    let ctxs: Vec<ProgCtx> = progs.iter().map(|p| ProgCtx::new(p)).collect();
+    let per_pkg_fns: Vec<Vec<&FnDecl>> = progs
+        .iter()
+        .zip(&ctxs)
+        .map(|(prog, ctx)| {
+            prog.fns
+                .iter()
+                .filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name))
+                .filter(|f| only.is_empty() || only.iter().any(|o| f.name == *o || f.name.ends_with(&format!(".{o}"))))
+                .collect()
+        })
+        .collect();
+    let total_fns: usize = per_pkg_fns.iter().map(Vec::len).sum();
+    let cache_info = if total_fns == 0 { None } else { crate::vcache::cache_dir().zip(crate::vcache::z3_version()) };
+
+    let results: Vec<Vec<std::sync::Mutex<Option<OneResult>>>> =
+        per_pkg_fns.iter().map(|fns| fns.iter().map(|_| std::sync::Mutex::new(None)).collect()).collect();
+    let mut todo: Vec<(usize, usize, Option<String>)> = Vec::with_capacity(total_fns);
+    // When the verification cache is enabled, identical functions appearing across
+    // multiple packages share one proof job (matching sequential cold-cache hits);
+    // when `KEI_NO_CACHE=1`, `cache_info` is `None` and every job runs fresh in Z3.
+    let mut key_waiters: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+    let mut cache_hits = 0usize;
+    for (pi, (ctx, fns)) in ctxs.iter().zip(&per_pkg_fns).enumerate() {
+        for (fi, f) in fns.iter().enumerate() {
+            let kind = report_kind(f.kind);
+            if let Some((ref dir, ref z3_ver)) = cache_info {
+                let key = crate::vcache::fn_cache_key(ctx, f, z3_ver, timeout_ms);
+                if let Some(obligations) = crate::vcache::lookup(dir, &key, kind) {
+                    cache_hits += 1;
+                    *results[pi][fi].lock().unwrap() = Some(Ok((
+                        FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations, proved: obligations, lean: 0 },
+                        Vec::new(),
+                    )));
+                    continue;
+                }
+                if let Some(waiters) = key_waiters.get_mut(&key) {
+                    waiters.push((pi, fi));
+                    continue;
+                }
+                key_waiters.insert(key.clone(), Vec::new());
+                todo.push((pi, fi, Some(key)));
+            } else {
+                todo.push((pi, fi, None));
+            }
+        }
+    }
+
+    if !todo.is_empty() {
+        todo.sort_by(|&(pa, fa, _), &(pb, fb, _)| {
+            fn_weight(per_pkg_fns[pb][fb]).cmp(&fn_weight(per_pkg_fns[pa][fa])).then_with(|| pa.cmp(&pb)).then_with(|| fa.cmp(&fb))
+        });
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(todo.len());
+        let cache_dir = cache_info.as_ref().map(|(d, _)| d.as_path());
+        std::thread::scope(|sc| {
+            for _ in 0..workers {
+                sc.spawn(|| {
+                    let mut z3: Option<Z3Worker> = take_pooled_worker();
+                    loop {
+                        let pos = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if pos >= todo.len() {
+                            break;
+                        }
+                        let (pi, fi, ref key) = todo[pos];
+                        let r = verify_probe_retry(&ctxs[pi], per_pkg_fns[pi][fi], timeout_ms, &mut z3, Probe::None);
+                        if let (Some(dir), Some(k), Ok((ref rep, ref ds))) = (cache_dir, key.as_deref(), &r) {
+                            if rep.status == Status::Proved && ds.is_empty() {
+                                crate::vcache::store(dir, k, rep.kind, rep.obligations);
+                                if let Some(waiters) = key_waiters.get(k) {
+                                    for &(wpi, wfi) in waiters {
+                                        let wf = per_pkg_fns[wpi][wfi];
+                                        *results[wpi][wfi].lock().unwrap() = Some(Ok((
+                                            FnReport {
+                                                name: wf.name.clone(),
+                                                kind: report_kind(wf.kind),
+                                                status: Status::Proved,
+                                                obligations: rep.obligations,
+                                                proved: rep.obligations,
+                                                lean: 0,
+                                            },
+                                            Vec::new(),
+                                        )));
+                                    }
+                                }
+                            } else if let Some(waiters) = key_waiters.get(k) {
+                                // Non-proved functions run fresh per package for exact spans/diags.
+                                for &(wpi, wfi) in waiters {
+                                    let wr = verify_probe_retry(&ctxs[wpi], per_pkg_fns[wpi][wfi], timeout_ms, &mut z3, Probe::None);
+                                    *results[wpi][wfi].lock().unwrap() = Some(wr);
+                                }
+                            }
+                        } else if let Some(k) = key.as_deref() {
+                            if let Some(waiters) = key_waiters.get(k) {
+                                for &(wpi, wfi) in waiters {
+                                    let wr = verify_probe_retry(&ctxs[wpi], per_pkg_fns[wpi][wfi], timeout_ms, &mut z3, Probe::None);
+                                    *results[wpi][wfi].lock().unwrap() = Some(wr);
+                                }
+                            }
+                        }
+                        *results[pi][fi].lock().unwrap() = Some(r);
+                    }
+                    if let Some(w) = z3 {
+                        return_pooled_worker(w);
+                    }
+                });
+            }
+        });
+    }
+    if trace {
+        eprintln!(
+            "trace verify_many: {}/{} cached, {} solved across {} packages in {:?}",
+            cache_hits,
+            total_fns,
+            todo.len(),
+            progs.len(),
+            t_start.elapsed()
+        );
+    }
+    results
+        .into_iter()
+        .enumerate()
+        .map(|(pi, pkg_res)| {
+            let mut reports = Vec::new();
+            let mut diags = Vec::new();
+            let mut solver_error = false;
+            for (fi, r) in pkg_res.into_iter().enumerate() {
+                match r.into_inner().unwrap().expect("every function was verified") {
+                    Ok((rep, ds)) => {
+                        reports.push(rep);
+                        diags.extend(ds);
+                    }
+                    Err(d) => {
+                        let kind = report_kind(per_pkg_fns[pi][fi].kind);
+                        reports.push(FnReport {
+                            name: per_pkg_fns[pi][fi].name.clone(),
+                            kind,
+                            status: Status::Unknown,
+                            obligations: 0,
+                            proved: 0,
+                            lean: 0,
+                        });
+                        if !solver_error {
+                            diags.push(d);
+                            solver_error = true;
+                        }
+                    }
+                }
+            }
+            Outcome { reports, diags }
+        })
+        .collect()
+}
+
 /// Like [`verify`], but never reads or writes the verification cache: every
 /// function is proved by Z3 in this run. `kei cert` uses this so a certificate
 /// never rests on files outside the build.
@@ -3785,7 +4331,7 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
         std::thread::scope(|sc| {
             for _ in 0..workers {
                 sc.spawn(|| {
-                    let mut z3: Option<Z3Worker> = None;
+                    let mut z3: Option<Z3Worker> = take_pooled_worker();
                     loop {
                         let pos = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         if pos >= todo.len() {
@@ -3799,6 +4345,9 @@ fn verify_with(prog: &Program, timeout_ms: u64, use_cache: bool) -> Outcome {
                             }
                         }
                         *results[i].lock().unwrap() = Some(r);
+                    }
+                    if let Some(w) = z3 {
+                        return_pooled_worker(w);
                     }
                 });
             }
