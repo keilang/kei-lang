@@ -4059,11 +4059,8 @@ fn probe_vc(g: &mut Gen, f: &FnDecl, st: &State, probe: Probe) {
     }
 }
 
-fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3Worker>, probe: Probe) -> OneResult {
-    let mut diags = Vec::new();
-    let trace = std::env::var("KEI_TRACE").is_ok();
-    let dump_smt = std::env::var("KEI_DUMP_SMT").is_ok();
-    let t0 = std::time::Instant::now();
+/// Symbolically executes one function and collects its obligations.
+fn gen_vcs<'a>(ctx: &'a ProgCtx<'a>, f: &FnDecl, probe: Probe) -> (Gen<'a>, Vec<(String, String, TypeRef)>) {
     let mut g = Gen::new(ctx);
     g.prepare_rec();
     let (st, params) = entry_state(&mut g, f);
@@ -4094,6 +4091,57 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
         }
     }
     g.declare_fapps();
+    (g, params)
+}
+
+/// The symbolic execution of every function, written out before any
+/// pruning or solving: `kei __vcs` (roadmap R2), which the Kei port of
+/// the verifier (compiler/verify) must reproduce exactly.
+pub fn dump_vcs(prog: &Program) -> String {
+    let ctx = ProgCtx::new(prog);
+    let mut o = String::new();
+    for f in prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name)) {
+        let (g, _) = gen_vcs(&ctx, f, Probe::None);
+        let _ = writeln!(o, "(fn {})", f.name);
+        for (id, name, so, _) in &g.decls {
+            let _ = writeln!(o, "(decl {id} {name} {so})");
+        }
+        for (i, x) in g.facts.iter().enumerate() {
+            let mut flags = String::new();
+            if let Some(l) = x.def_lhs {
+                let _ = write!(flags, "d{l}");
+            }
+            if x.is_type_fact {
+                flags.push('t');
+            }
+            for sel in &x.forall_sels {
+                let _ = write!(flags, ":{sel}");
+            }
+            if flags.is_empty() {
+                flags.push('-');
+            }
+            let _ = writeln!(o, "(fact {i} {flags} {})", x.text);
+        }
+        for d in g.fapps.values() {
+            let _ = writeln!(o, "(fapp {})", d.trim_end());
+        }
+        if !g.rec_defs.is_empty() {
+            let _ = writeln!(o, "(recdefs {})", g.rec_defs.replace('\n', " "));
+        }
+        for vc in &g.vcs {
+            let ids: Vec<String> = vc.assume.iter().map(|a| a.to_string()).collect();
+            let _ = writeln!(o, "(vc \"{}\" {}:{} ({}) {})", vc.kind, vc.span.line, vc.span.col, ids.join(" "), vc.goal);
+        }
+    }
+    o
+}
+
+fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3Worker>, probe: Probe) -> OneResult {
+    let mut diags = Vec::new();
+    let trace = std::env::var("KEI_TRACE").is_ok();
+    let dump_smt = std::env::var("KEI_DUMP_SMT").is_ok();
+    let t0 = std::time::Instant::now();
+    let (g, params) = gen_vcs(ctx, f, probe);
     let kind = report_kind(f.kind);
     if g.vcs.is_empty() {
         return Ok((FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations: 0, proved: 0, lean: 0 }, Vec::new()));

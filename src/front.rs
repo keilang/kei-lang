@@ -28,6 +28,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("check/check.kei", include_str!("../compiler/check/check.kei")),
     ("fmt/fmt.kei", include_str!("../compiler/fmt/fmt.kei")),
     ("doc/doc.kei", include_str!("../compiler/doc/doc.kei")),
+    ("verify/verify.kei", include_str!("../compiler/verify/verify.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -44,15 +45,8 @@ pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
         return load_stage0(path);
     }
     let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
-    let (module, bl) = loader::resolve(Path::new(path))?;
-    let mut cmd = Command::new(&bin);
-    if module.is_some() {
-        cmd.arg("--resolved");
-    }
-    for (m, (_, dir)) in &bl.modules {
-        cmd.arg("--dep").arg(m).arg(dir);
-    }
-    let out = cmd.arg(path).output().map_err(|e| {
+    let mut cmd = front_command(&bin, path, &[])?;
+    let out = cmd.output().map_err(|e| {
         (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
     })?;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -93,6 +87,34 @@ pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
             vec![],
         )),
     }
+}
+
+/// keifront with the build list of `path` (`--resolved`, `--dep` pairs), then `mode` and `path`.
+fn front_command(bin: &Path, path: &str, mode: &[&str]) -> Result<Command, Failed> {
+    let (module, bl) = loader::resolve(Path::new(path))?;
+    let mut cmd = Command::new(bin);
+    cmd.args(mode);
+    if module.is_some() {
+        cmd.arg("--resolved");
+    }
+    for (m, (_, dir)) in &bl.modules {
+        cmd.arg("--dep").arg(m).arg(dir);
+    }
+    cmd.arg(path);
+    Ok(cmd)
+}
+
+/// The verification conditions compiler/verify generates for `path`
+/// (`keifront --vcs`, roadmap R2), in the format of `kei __vcs`.
+pub fn kei_vcs(path: &str) -> Result<String, String> {
+    let bin = keifront()?;
+    let mut cmd =
+        front_command(&bin, path, &["--vcs"]).map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))?;
+    let out = cmd.output().map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
+    if !out.status.success() {
+        return Err(format!("{}{}", String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn load_stage0(path: &str) -> Result<Loaded, Failed> {

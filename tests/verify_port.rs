@@ -1,0 +1,126 @@
+//! Roadmap R2: the verifier written in Kei (compiler/verify) must produce
+//! exactly the obligations of the Rust verifier. `kei __vcs PATH` writes
+//! what src/verify.rs generates for each function (declarations, facts and
+//! verification conditions, before pruning and solving); `kei __vcs --kei
+//! PATH` writes what compiler/verify generates. A function the port does
+//! not handle yet is `(skip NAME "reason")` and left out; every other one
+//! must be identical, line for line.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::process::Command;
+
+fn vcs(kei: &str, root: &Path, path: &str, port: bool) -> Option<String> {
+    let mut cmd = Command::new(kei);
+    cmd.current_dir(root).arg("__vcs");
+    if port {
+        cmd.arg("--kei");
+    }
+    let out = cmd.arg(path).output().expect("run kei");
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The output of each function, by name, in order.
+fn blocks(text: &str) -> Vec<(String, Vec<&str>)> {
+    let mut out: Vec<(String, Vec<&str>)> = Vec::new();
+    for l in text.lines() {
+        let head = l.strip_prefix("(fn ").or_else(|| l.strip_prefix("(skip "));
+        match head {
+            Some(rest) => {
+                let name: String = rest.chars().take_while(|c| *c != ' ' && *c != ')').collect();
+                out.push((name, vec![l]));
+            }
+            None => {
+                if let Some(b) = out.last_mut() {
+                    b.1.push(l);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn paths(root: &Path) -> Vec<String> {
+    let mut v = Vec::new();
+    let list = |dir: &str| -> Vec<std::path::PathBuf> {
+        let mut xs: Vec<_> = std::fs::read_dir(root.join(dir)).unwrap().map(|e| e.unwrap().path()).collect();
+        xs.sort();
+        xs
+    };
+    let rel = |p: &Path| p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+    for p in list("examples") {
+        if p.is_dir() || p.extension().is_some_and(|e| e == "kei") {
+            v.push(rel(&p));
+        }
+    }
+    for p in list("std") {
+        v.push(rel(&p));
+    }
+    for d in list("tests") {
+        if d.is_dir() {
+            for p in list(&rel(&d)) {
+                if p.extension().is_some_and(|e| e == "kei") {
+                    v.push(rel(&p));
+                }
+            }
+        }
+    }
+    v
+}
+
+#[test]
+fn kei_verifier_generates_the_same_obligations() {
+    let kei = env!("CARGO_BIN_EXE_kei");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let all = paths(root);
+    let results: Vec<(String, Option<String>, Option<String>)> = std::thread::scope(|s| {
+        let chunks: Vec<&[String]> = all.chunks(all.len().div_ceil(4).max(1)).collect();
+        let hs: Vec<_> = chunks
+            .into_iter()
+            .map(|c| s.spawn(move || c.iter().map(|p| (p.clone(), vcs(kei, root, p, false), vcs(kei, root, p, true))).collect::<Vec<_>>()))
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let (mut same, mut skipped) = (0usize, 0usize);
+    let mut reasons: HashMap<String, usize> = HashMap::new();
+    let mut bad = Vec::new();
+    for (path, rust, port) in &results {
+        // programs with errors have no obligations
+        let Some(rust) = rust else { continue };
+        let Some(port) = port else {
+            bad.push(format!("{path}: compiler/verify failed"));
+            continue;
+        };
+        let (r, k) = (blocks(rust), blocks(port));
+        let rn: Vec<&String> = r.iter().map(|b| &b.0).collect();
+        let kn: Vec<&String> = k.iter().map(|b| &b.0).collect();
+        if rn != kn {
+            bad.push(format!("{path}: the functions differ: {rn:?} / {kn:?}"));
+            continue;
+        }
+        for ((name, rl), (_, kl)) in r.iter().zip(&k) {
+            if kl[0].starts_with("(skip ") {
+                skipped += 1;
+                *reasons.entry(kl[0].splitn(3, ' ').nth(2).unwrap_or("").to_string()).or_default() += 1;
+            } else if rl == kl {
+                same += 1;
+            } else {
+                let at = rl.iter().zip(kl).position(|(a, b)| a != b).unwrap_or(rl.len().min(kl.len()));
+                bad.push(format!(
+                    "{path}: `{name}` differs at line {at}:\n  rust: {}\n  kei:  {}",
+                    rl.get(at).unwrap_or(&"<end>"),
+                    kl.get(at).unwrap_or(&"<end>")
+                ));
+            }
+        }
+    }
+    let mut top: Vec<_> = reasons.into_iter().collect();
+    top.sort_by(|a, b| b.1.cmp(&a.1));
+    eprintln!("identical: {same}, not ported yet: {skipped}");
+    for (r, n) in top.iter().take(10) {
+        eprintln!("  {n} {r}");
+    }
+    assert!(bad.is_empty(), "{} difference(s):\n{}", bad.len(), bad.join("\n"));
+    // the port only grows: raise this as stages land
+    assert!(same >= 530, "only {same} functions compared");
+}

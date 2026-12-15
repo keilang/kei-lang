@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 検証器の Kei 移植を始めた（ロードマップ R2 の第 1 段階）: `compiler/verify` が、`Int`・`Bool` とその篩型、`let`・代入・`if`・`while`・`return`・`assert`、関数呼び出し（契約・式本体の展開・`inout`・再帰の停止性）について、Rust 版と同じ宣言・事実・義務を作る。`tests/verify_port.rs` が `examples/`・`std/`・`tests/` の全プログラムで両者の出力（隠しコマンド `kei __vcs`）を比べ、移植済みの 539 関数で完全に一致することを確かめる。判定は引き続き Rust 版が出す（ADR 0066）
 - `kei review` が新旧の本体を比べる（ロードマップ X9）: 契約が結果を決めていない関数と、そこから届く補助関数について、新しい `example` の中の呼び出しの引数と、固定した種の乱数 500 件で新旧の本体を実行し、最初に結果が違った入力（`fee(amount = 500)`: 5 -> 10）か、同じだった入力の数を注記に添える（JSON では `outputs`）。違いが見つからなくても人が読む側に残る（ADR 0065）
 - 秘密値の型 `Secret<T>`（ロードマップ S6）: `T` は `Int`・`Bool`・`Str` かその篩型。コードの中では、秘密値を `if`・`while`・`match`・`&&`・`||` の条件にすること、添字や `substr` の位置に使うこと、`==` などで比べること、`/`・`%`、秘密の量でのシフト、公開の引数・フィールド・戻り値・変数への受け渡し、`println` を `K0241` で拒否する（JSON 診断の `reason` は `branch`・`index`・`compare`・`divide`・`shift`・`public_place`・`secret_type`・`not_secret`）。`+`・`-`・`*`・ビット演算・連結・公開位置での `substr` と添字は秘密のまま計算でき、`len` は公開。公開値は秘密の場所へそのまま入り、逆向きは `declassify(x)` だけで、`kei cert` が関数ごとの `declassifies`（行）に記録し、`kei review` と `kei cert --diff`（`declassify_added`）が人に読ませる。仕様の中では値そのものとして扱い、型検査のあとで消すので証明と生成コードは変わらない（ADR 0064）
 - 制約 `Show`（ロードマップ L7b の残り）: 構造体・列挙型は `struct Point: Show { .. }` と宣言したときだけ持ち（秘密を持つ型がうっかりログに出ないように）、基本型は宣言なしで持つ。`to_str(x)` が `Show` を持つすべての型を受け取り、値を Kei のリテラルの形（`Point { x: 1, y: 2 }`・`Some("a")`・`None`、文字列は引用符とエスケープ付き）で書く。コードの中だけで使え、契約の中では `Int` だけを受け取る。`Option` と `Result` は `Show` を宣言した（ADR 0063）

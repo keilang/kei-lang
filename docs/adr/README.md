@@ -68,6 +68,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0063](0063-show.md) | `Show` は宣言で持ち、`to_str` は値を Kei のリテラルで書く | 採用 |
 | [0064](0064-secret-values.md) | 秘密値の型 `Secret<T>` で、秘密に依存する分岐・添字・比較を型検査で止める | 採用 |
 | [0065](0065-review-runs-old-and-new-bodies.md) | `kei review` は、契約が決めていない本体の新旧を同じ入力で実行して比べる | 採用 |
+| [0066](0066-verifier-port-by-identical-obligations.md) | 検証器の Kei 移植は、Rust 版と一字一句同じ義務を出すことで確かめる | 採用 |
 
 ## 書き方
 

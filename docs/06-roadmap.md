@@ -109,7 +109,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | V6 | Lean 4 エクスポート | V | V5 | v0.5 | ✅ |
 | V9 | extern の契約テスト必須化 | V | X2 | v0.5 | ✅ |
 | V10 | 逃げ道ゼロの CI ゲートと保証レベルの差分検出 | V | — | v0.2 | ✅ |
-| R2 | 検証器の Kei 移植（Rust 不要の単一バイナリ） | R | R1, L3, L4 | v0.6 | ⬜ |
+| R2 | 検証器の Kei 移植（Rust 不要の単一バイナリ） | R | R1, L3, L4 | v0.6 | 🚧 |
 | R3 | コンパイラのファズと差分テスト | R | — | v0.6 | ⬜ |
 | P3 | 生成 C の最適化（アンボクシング・インライン・境界検査除去の拡大） | P | P2 | v0.6 | ⬜ |
 | D4 | `kei doc` とチュートリアル | D | D3 | v0.6 | ✅ |
@@ -177,6 +177,8 @@ graph LR
 **R2 検証器の Kei 移植**
 - 内容: `src/verify.rs`（記号実行・VC 生成・SMT-LIB2 出力）を `compiler/verify` に移植し、Z3 は外部プロセスのまま。これで Rust ツールチェインなしに Kei だけで kei をビルドできる。
 - 完了条件: `compiler/verify` 自身が全関数 proved。examples/・std/・compiler/ の全関数について Rust 版と同じ判定（proved/failed）。`kei` 単一バイナリが Rust ランタイムを含まない。
+- 進め方: Rust 版と一字一句同じ宣言・事実・義務を出すことを `tests/verify_port.rs` で確かめながら、段階ごとに広げる（[ADR 0066](adr/0066-verifier-port-by-identical-obligations.md)）。R2a: `Int`・`Bool` とその篩型、文、関数呼び出し、停止性。R2b: 配列・文字列・構造体・列挙型・`match`。R2c: 量化子・`spec fn`・再帰型・`opaque`・`lemma`。R2d: 固定幅整数・`F64`・`Hash`/`Show`・並行・プロトコル精緻化。R2e: 刈り込み・Z3 の駆動・反例・キャッシュ・probe を移し、判定を比べて既定を切り替える。
+- 進捗: R2a 完了（539 関数で一致、違い 0 件）。
 
 **R6 Rust コードの全撤去**
 - 内容: R2 の後に残る Rust のコード（CLI と各コマンド、C コード生成と PBT ハーネス、MCP サーバー、パッケージ管理）を `compiler/` へ移植し、凍結した stage0（Rust 版の parse/check/codegen）を撤去する。ブートストラップは、リポジトリに置いた生成済みの C か、リリース済みの Kei バイナリから行う。
