@@ -7,12 +7,21 @@ import "std/core"
 import "std/crypto"
 import "std/encoding"
 
-fn hex(s: Str) -> Str {
-    return encoding.hex_encode(s)
+fn hex_eq(s: Str, want: Str) -> Bool {
+    let h = encoding.hex_encode(s)
+    return h == want
 }
 
 fn bytes(h: Str) -> Str {
-    return core.ok_or(encoding.hex_decode(h), "")
+    let r = encoding.hex_decode(h)
+    return core.ok_or(r, "")
+}
+
+fn bump_byte(s: Str, i: Int) -> Str
+    requires 0 <= i && i < len(s)
+{
+    let b = s[i]
+    return substr(s, 0, i) + from_byte((b + 1) % 256) + substr(s, i + 1, len(s))
 }
 
 fn repeat(c: Int, n: Int) -> Str
@@ -34,26 +43,29 @@ fn repeat(c: Int, n: Int) -> Str
 fn key_of(s: Str) -> Str
     ensures len(result) == 32
 {
-    return crypto.sha256(s)
+    let d = crypto.sha256(s)
+    return d
 }
 
 fn nonce_of(s: Str) -> Str
     ensures len(result) == 12
 {
-    return substr(crypto.sha256("nonce" + s), 0, 12)
+    let d = crypto.sha256("nonce" + s)
+    return substr(d, 0, 12)
 }
 
 fn opened(o: Option<Str>) -> Str {
-    return core.unwrap_or(o, "<none>")
+    let s = core.unwrap_or(o, "<none>")
+    return s
 }
 
 property sha2_vectors(n: Int)
     requires 0 <= n && n <= 1
 {
-    assert hex(crypto.sha256("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    assert hex(crypto.sha256("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    assert hex(crypto.sha384("abc")) == "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"
-    assert hex(crypto.sha512("abc")) == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+    assert hex_eq(crypto.sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    assert hex_eq(crypto.sha256(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    assert hex_eq(crypto.sha384("abc"), "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7")
+    assert hex_eq(crypto.sha512("abc"), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
     assert crypto.hash(crypto.Sha384, "abc") == crypto.sha384("abc")
 }
 
@@ -61,25 +73,25 @@ property hmac_vectors(n: Int)
     requires 0 <= n && n <= 1
 {
     let k = repeat(11, 20)
-    assert hex(crypto.hmac(crypto.Sha256, k, "Hi There")) == "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
-    assert hex(crypto.hmac(crypto.Sha384, k, "Hi There")) == "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6"
-    assert hex(crypto.hmac(crypto.Sha512, k, "Hi There")) == "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854"
+    assert hex_eq(crypto.hmac(crypto.Sha256, k, "Hi There"), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7")
+    assert hex_eq(crypto.hmac(crypto.Sha384, k, "Hi There"), "afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6")
+    assert hex_eq(crypto.hmac(crypto.Sha512, k, "Hi There"), "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854")
     // a key longer than the block is hashed first
     let big = repeat(170, 131)
     let m = "Test Using Larger Than Block-Size Key - Hash Key First"
-    assert hex(crypto.hmac(crypto.Sha256, big, m)) == "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
-    assert hex(crypto.hmac(crypto.Sha384, big, m)) == "4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952"
+    assert hex_eq(crypto.hmac(crypto.Sha256, big, m), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54")
+    assert hex_eq(crypto.hmac(crypto.Sha384, big, m), "4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952")
 }
 
 property hkdf_vectors(n: Int)
     requires 0 <= n && n <= 1
 {
     let prk = crypto.hkdf_extract(crypto.Sha256, bytes("000102030405060708090a0b0c"), repeat(11, 22))
-    assert hex(prk) == "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5"
-    assert hex(crypto.hkdf_expand(crypto.Sha256, prk, bytes("f0f1f2f3f4f5f6f7f8f9"), 42)) == "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+    assert hex_eq(prk, "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5")
+    assert hex_eq(crypto.hkdf_expand(crypto.Sha256, prk, bytes("f0f1f2f3f4f5f6f7f8f9"), 42), "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
     let prk3 = crypto.hkdf_extract(crypto.Sha256, "", repeat(11, 22))
-    assert hex(prk3) == "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04"
-    assert hex(crypto.hkdf_expand(crypto.Sha256, prk3, "", 42)) == "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+    assert hex_eq(prk3, "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04")
+    assert hex_eq(crypto.hkdf_expand(crypto.Sha256, prk3, "", 42), "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8")
     assert crypto.hkdf_expand(crypto.Sha256, prk3, "", 0) == ""
 }
 
@@ -93,7 +105,8 @@ property aead_vectors(n: Int)
     let pt = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
     if len(k) == 32 && len(nonce) == 12 {
         let ct = crypto.seal(k, nonce, aad, pt)
-        assert hex(ct) == "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd0600691"
+        let ct_ok = hex_eq(ct, "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd0600691")
+        assert ct_ok
         assert opened(crypto.open(k, nonce, aad, ct)) == pt
         assert crypto.open(k, nonce, "", ct) is None
         assert crypto.open(key, nonce, aad, ct) is None
@@ -112,10 +125,10 @@ property x25519_vectors(n: Int)
     if len(a) == 32 && len(b) == 32 {
         let pa = crypto.x25519_public(a)
         let pb = crypto.x25519_public(b)
-        assert hex(pa) == "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
-        assert hex(pb) == "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
-        assert hex(opened(crypto.x25519(a, pb))) == "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
-        assert hex(opened(crypto.x25519(b, pa))) == "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+        assert hex_eq(pa, "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+        assert hex_eq(pb, "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+        assert hex_eq(opened(crypto.x25519(a, pb)), "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
+        assert hex_eq(opened(crypto.x25519(b, pa)), "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
         // a low-order point gives an all-zero secret, which is refused
         assert crypto.x25519(a, repeat(0, 32)) is None
     } else {
@@ -131,13 +144,13 @@ property ed25519_vectors(n: Int)
     if len(s1) == 32 && len(s2) == 32 {
         let p1 = crypto.ed25519_public(s1)
         let sig1 = crypto.ed25519_sign(s1, "")
-        assert hex(p1) == "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-        assert hex(sig1) == "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+        assert hex_eq(p1, "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        assert hex_eq(sig1, "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b")
         assert crypto.ed25519_verify(p1, "", sig1)
         let p2 = crypto.ed25519_public(s2)
         let sig2 = crypto.ed25519_sign(s2, bytes("72"))
-        assert hex(p2) == "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
-        assert hex(sig2) == "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
+        assert hex_eq(p2, "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c")
+        assert hex_eq(sig2, "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")
         assert crypto.ed25519_verify(p2, bytes("72"), sig2)
         assert !crypto.ed25519_verify(p2, bytes("73"), sig2)
         assert !crypto.ed25519_verify(p1, bytes("72"), sig2)
@@ -155,10 +168,13 @@ property seal_open(k: Str, nc: Str, aad: Str, pt: Str)
     let key = key_of(k)
     let nonce = nonce_of(nc)
     let ct = crypto.seal(key, nonce, aad, pt)
+    let other_key = key_of(k + "x")
+    let other_nonce = nonce_of(nc + "x")
+    let other_aad = aad + "x"
     assert opened(crypto.open(key, nonce, aad, ct)) == pt
-    assert crypto.open(key_of(k + "x"), nonce, aad, ct) is None
-    assert crypto.open(key, nonce_of(nc + "x"), aad, ct) is None
-    assert crypto.open(key, nonce, aad + "x", ct) is None
+    assert crypto.open(other_key, nonce, aad, ct) is None
+    assert crypto.open(key, other_nonce, aad, ct) is None
+    assert crypto.open(key, nonce, other_aad, ct) is None
 }
 
 // Flipping any byte of a sealed message makes it fail to open.
@@ -168,8 +184,7 @@ property tamper(pt: Str, at: Int)
     let key = key_of("tamper")
     let nonce = nonce_of("tamper")
     let ct = crypto.seal(key, nonce, "", pt)
-    let b = ct[at]
-    let bad = substr(ct, 0, at) + from_byte((b + 1) % 256) + substr(ct, at + 1, len(ct))
+    let bad = bump_byte(ct, at)
     assert crypto.open(key, nonce, "", bad) is None
 }
 
@@ -363,11 +378,13 @@ property signatures_reject_junk(k: Str, s: Str, m: Str)
 // what `rsa_pss_sign` produces verifies, with any salt and message, and a
 // wrong private exponent fails instead of producing a bad signature.
 fn test_n() -> Str {
-    return bytes("e23c14e6785ccad030e19e5d1545096b425e1d66b0bbd03ad6d43045d20e472092998e1318c9a46335336f056467f1a9e3be9578f2ad62d06fc4c81a6599de90ae32f18e6468debef22f4c8a015e12bfa44119d967fa227066e98fe15bb2a3240e60e217170f2e9691be0f1c221909450dededce62d5c77e1fb7259950c9cd4db82aa5c6210f6b59346a7b089e41ebd0936831b3198e8ea9f052a4b292dbc6a895490a0731f027501d57605f66a1067113a27e5730c0ce29897b705247aa09ca2625df7e9f67349f611391b218230bca2e91a8857d455c8965ed412817e34e7526f1a377767b83942eaacd0fdcf74a6234efc9e5c2a0bcf0c92ab279c0c4b7405c21785cef5037d801872920cd3baa16495b27b9fbb0edafb2ad683c8a8238dfb90ad3e12305022e651d67ff9f0772f7a88ff01107570ddeecd907b7df4895f0d354d9a4ebe45ed128dda09078e9e7067ae531739be4bd7e4efcfc9429df96f8300bfcdb62dff3346d7692d00aa4a7d5302e16c4f0ef371852e8cda39e91c867")
+    let s = bytes("e23c14e6785ccad030e19e5d1545096b425e1d66b0bbd03ad6d43045d20e472092998e1318c9a46335336f056467f1a9e3be9578f2ad62d06fc4c81a6599de90ae32f18e6468debef22f4c8a015e12bfa44119d967fa227066e98fe15bb2a3240e60e217170f2e9691be0f1c221909450dededce62d5c77e1fb7259950c9cd4db82aa5c6210f6b59346a7b089e41ebd0936831b3198e8ea9f052a4b292dbc6a895490a0731f027501d57605f66a1067113a27e5730c0ce29897b705247aa09ca2625df7e9f67349f611391b218230bca2e91a8857d455c8965ed412817e34e7526f1a377767b83942eaacd0fdcf74a6234efc9e5c2a0bcf0c92ab279c0c4b7405c21785cef5037d801872920cd3baa16495b27b9fbb0edafb2ad683c8a8238dfb90ad3e12305022e651d67ff9f0772f7a88ff01107570ddeecd907b7df4895f0d354d9a4ebe45ed128dda09078e9e7067ae531739be4bd7e4efcfc9429df96f8300bfcdb62dff3346d7692d00aa4a7d5302e16c4f0ef371852e8cda39e91c867")
+    return s
 }
 
 fn test_d() -> Str {
-    return bytes("3f91a051ce3a4ca6c9456c493d83c38cc6fe4906a4dc713b474822344c3cc4d1ab3fc8832730e9a712b8dc1648cb4845738006e2105695f079a7728eb043d71d1245b0485180822e6740d121ea1673f03388336a3a6437af1bcbbf2914aa125b3c4b0edc6c175100effcd6a41214b4dd1977e49d5c7a336f061c614d3e3d261a1388b04206e21d48d8889effa1f066019a99e97528d63cd2157c33591618f92e3f9c615bfa353fe6ac07f4457a41fedc612704971d54dfd91e0f7855365bda19d2edec7a986537a022057565f90f770ebbe93bbb66ac29ecfe696a8d16b5d39867cd440add9f2bd08367e4a46883109bfb770ac6802c43c9cf994860b70cd68233e7a3d4b7c56b89e01b01ded0e6342ce012485e2b43e126ecaa06d7e6aa660ccc7fe9c1d34172caee0f83f4e1b6fcce7d6304aa45bd5a2d00a80507da334af8f2f414b44e2913346623bbc2ac42c58c468603156b0a6700f9423de4a889ef75b56d5f9bd8ebb2dcec99027a0c8714527e51944a9666d8140a3e0c726b911bc9")
+    let s = bytes("3f91a051ce3a4ca6c9456c493d83c38cc6fe4906a4dc713b474822344c3cc4d1ab3fc8832730e9a712b8dc1648cb4845738006e2105695f079a7728eb043d71d1245b0485180822e6740d121ea1673f03388336a3a6437af1bcbbf2914aa125b3c4b0edc6c175100effcd6a41214b4dd1977e49d5c7a336f061c614d3e3d261a1388b04206e21d48d8889effa1f066019a99e97528d63cd2157c33591618f92e3f9c615bfa353fe6ac07f4457a41fedc612704971d54dfd91e0f7855365bda19d2edec7a986537a022057565f90f770ebbe93bbb66ac29ecfe696a8d16b5d39867cd440add9f2bd08367e4a46883109bfb770ac6802c43c9cf994860b70cd68233e7a3d4b7c56b89e01b01ded0e6342ce012485e2b43e126ecaa06d7e6aa660ccc7fe9c1d34172caee0f83f4e1b6fcce7d6304aa45bd5a2d00a80507da334af8f2f414b44e2913346623bbc2ac42c58c468603156b0a6700f9423de4a889ef75b56d5f9bd8ebb2dcec99027a0c8714527e51944a9666d8140a3e0c726b911bc9")
+    return s
 }
 
 property rsa_pss_signs(m: Str, seed: Str) {

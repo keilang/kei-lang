@@ -4808,6 +4808,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
             hdr.push_str(&perturb_options(perturb_seed()));
             let fast_timeout = timeout_ms.min(2000);
             let _ = writeln!(hdr, "(set-option :timeout {fast_timeout})");
+            let has_str_ops = need_str_prelude;
             if g.rec_defs.is_empty() {
                 hdr.push_str(&ctx.datatypes_subset(&used_types, &scan_texts, need_str_prelude));
             } else {
@@ -4819,6 +4820,15 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                 hdr.push_str(PRELUDE);
             }
             if need_str_prelude {
+                if has_str_ops {
+                    // Step 2 only accepts `unsat`; when string lambdas (`str_canon`,
+                    // `str_cat`, `str_sub`) are actually used in this function's VCs,
+                    // disabling MBQI and array extensionality avoids multi-second
+                    // loops on unprovable VCs (any VC that genuinely needs them falls
+                    // through to Step 3).
+                    hdr.push_str("(set-option :smt.mbqi false)\n");
+                    hdr.push_str("(set-option :smt.array.extensional false)\n");
+                }
                 hdr.push_str(STR_PRELUDE_PROOF);
             }
             hdr.push_str(&g.rec_defs_proof);
@@ -5012,27 +5022,42 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
         for (_, name, so, _) in &g.decls {
             let _ = writeln!(base_hdr, "(declare-const {name} {so})");
         }
-        // Assert exact definitions of any hoisted long string literals.
-        for &(_, _, full_fid) in &g.str_lit_facts {
-            base_hdr.push_str("(assert ");
-            base_hdr.push_str(&g.facts[full_fid as usize].text);
-            base_hdr.push_str(")\n");
-        }
 
         for &i in &need_fallback {
             let vc = &g.vcs[i];
+            // Assert exact definitions only for hoisted long string literals
+            // actually referenced by this VC's assumptions or goal.
+            let mut slit_buf = String::new();
+            if !g.str_lit_facts.is_empty() {
+                let mut used_cids: HashSet<u32> = HashSet::new();
+                for &fid in &vc.assume {
+                    used_cids.extend(g.facts[fid as usize].syms.iter().copied());
+                }
+                let (gsyms, _, _) = extract_syms_and_sels(&vc.goal, &g.is_const, false);
+                used_cids.extend(gsyms);
+                for &(cid, _, full_fid) in &g.str_lit_facts {
+                    if used_cids.contains(&cid) {
+                        slit_buf.push_str("(assert ");
+                        slit_buf.push_str(&g.facts[full_fid as usize].text);
+                        slit_buf.push_str(")\n");
+                    }
+                }
+            }
             // Z3's non-incremental and incremental solvers each give up (`unknown`) on
             // queries the other decides, so an undecided query is asked once more inside
-            // `(push 1)`, which selects the incremental solver.
+            // `(push 1)`, which selects the incremental solver — unless the first call
+            // already reported array-lambda incompleteness (`incomplete (theory array)`),
+            // where the incremental solver cannot produce a model either.
             let mut res = String::new();
             // a contract probe asks once: undecided is an answer there
             let modes: &[bool] = if probe == Probe::None { &[false, true] } else { &[false] };
             for &scoped in modes {
-                let mut q = String::with_capacity(base_hdr.len() + vc.assume.len() * 64 + vc.goal.len() + 64);
+                let mut q = String::with_capacity(base_hdr.len() + slit_buf.len() + vc.assume.len() * 64 + vc.goal.len() + 64);
                 q.push_str(&base_hdr);
                 if scoped {
                     q.push_str("(push 1)\n");
                 }
+                q.push_str(&slit_buf);
                 for &fid in &vc.assume {
                     q.push_str("(assert ");
                     q.push_str(&g.facts[fid as usize].text);
@@ -5057,6 +5082,13 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                 res = out.lines().find(|l| !l.trim().is_empty() && !l.starts_with("(error")).unwrap_or("").trim().to_string();
                 if res == "sat" || res == "unsat" {
                     break;
+                }
+                if !scoped && modes.len() > 1 && res == "unknown" {
+                    if let Ok(reason) = w.send_and_read_until("(get-info :reason-unknown)\n", "@@FB_WHY") {
+                        if reason.contains("incomplete (theory array)") {
+                            break;
+                        }
+                    }
                 }
             }
             let w = ensure_worker(worker)
@@ -5089,6 +5121,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                 if f.kind == FnKind::Example && vc.kind == "assertion" {
                     // the contracts allow another outcome; do they allow this one at all?
                     let mut q = base_hdr.clone();
+                    q.push_str(&slit_buf);
                     for &fid in &vc.assume {
                         q.push_str("(assert ");
                         q.push_str(&g.facts[fid as usize].text);
