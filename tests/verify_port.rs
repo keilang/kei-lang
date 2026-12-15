@@ -1,7 +1,8 @@
 //! Roadmap R2: the verifier written in Kei (compiler/verify) must produce
 //! exactly the obligations of the Rust verifier. `kei __vcs PATH` writes
-//! what src/verify.rs generates for each function (declarations, facts and
-//! verification conditions, before pruning and solving); `kei __vcs --kei
+//! what src/verify.rs generates for each function (declarations, facts,
+//! verification conditions, and what is left of each condition after its
+//! goal is simplified and its facts pruned, before solving); `kei __vcs --kei
 //! PATH` writes what compiler/verify generates. Every function must be
 //! identical, line for line; one the port does not handle would be
 //! `(skip NAME "reason")`, and there must be none.

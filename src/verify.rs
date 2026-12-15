@@ -4647,9 +4647,10 @@ fn gen_vcs<'a>(ctx: &'a ProgCtx<'a>, f: &FnDecl, probe: Probe) -> (Gen<'a>, Vec<
     (g, params)
 }
 
-/// The symbolic execution of every function, written out before any
-/// pruning or solving: `kei __vcs` (roadmap R2), which the Kei port of
-/// the verifier (compiler/verify) must reproduce exactly.
+/// The symbolic execution of every function, then what simplifying the goal
+/// and pruning the facts leave of each obligation (`(pvc)` when nothing),
+/// before solving: `kei __vcs` (roadmap R2), which the Kei port of the
+/// verifier (compiler/verify) must reproduce exactly.
 pub fn dump_vcs(prog: &Program) -> String {
     let ctx = ProgCtx::new(prog);
     let mut o = String::new();
@@ -4690,6 +4691,18 @@ pub fn dump_vcs(prog: &Program) -> String {
         for vc in &g.vcs {
             let ids: Vec<String> = vc.assume.iter().map(|a| a.to_string()).collect();
             let _ = writeln!(o, "(vc \"{}\" {}:{} ({}) {})", vc.kind, vc.span.line, vc.span.col, ids.join(" "), vc.goal);
+        }
+        // what is left to prove after the goal is simplified and the facts pruned
+        for vc in &g.vcs {
+            match simplify_goal(&g, vc) {
+                None => o.push_str("(pvc)\n"),
+                Some(goal) => {
+                    let (facts, used) = prune_vc(&g, vc, &goal);
+                    let facts: Vec<String> = facts.iter().map(|a| a.to_string()).collect();
+                    let used: Vec<String> = used.iter().map(|a| a.to_string()).collect();
+                    let _ = writeln!(o, "(pvc ({}) ({}) {goal})", facts.join(" "), used.join(" "));
+                }
+            }
         }
     }
     o

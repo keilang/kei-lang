@@ -178,7 +178,7 @@ graph LR
 - 内容: `src/verify.rs`（記号実行・VC 生成・SMT-LIB2 出力）を `compiler/verify` に移植し、Z3 は外部プロセスのまま。これで Rust ツールチェインなしに Kei だけで kei をビルドできる。
 - 完了条件: `compiler/verify` 自身が全関数 proved。examples/・std/・compiler/ の全関数について Rust 版と同じ判定（proved/failed）。`kei` 単一バイナリが Rust ランタイムを含まない。
 - 進め方: Rust 版と一字一句同じ宣言・事実・義務を出すことを `tests/verify_port.rs` で確かめながら、段階ごとに広げる（[ADR 0066](adr/0066-verifier-port-by-identical-obligations.md)）。R2a: `Int`・`Bool` とその篩型、文、関数呼び出し、停止性。R2b: 配列・文字列・構造体・列挙型・`match`。R2c: 量化子・`spec fn`・再帰型・`opaque`・`lemma`。R2d: 固定幅整数・`F64`・`Hash`/`Show`・並行・プロトコル精緻化。R2e: 刈り込み・Z3 の駆動・反例・キャッシュ・probe を移し、判定を比べて既定を切り替える。
-- 進捗: R2a 完了（539 関数で一致、違い 0 件）。その後、Rust 版の検証高速化（`if` の併合・含意の簡約・範囲事実のフラグ）を移植し、R2b（文字列・配列・構造体・列挙型・`match`）、R2c（量化子・再帰型・再帰する `spec fn`・`opaque`/`reveal`）、R2d（固定幅整数・`F64`・`Hash`/`Show`・並行・プロトコル精緻化）も完了した。全 4994 関数で一致し（違い 0 件）、未移植の関数はない。次は R2e。
+- 進捗: R2a 完了（539 関数で一致、違い 0 件）。その後、Rust 版の検証高速化（`if` の併合・含意の簡約・範囲事実のフラグ）を移植し、R2b（文字列・配列・構造体・列挙型・`match`）、R2c（量化子・再帰型・再帰する `spec fn`・`opaque`/`reveal`）、R2d（固定幅整数・`F64`・`Hash`/`Show`・並行・プロトコル精緻化）も完了した。全 4995 関数で一致し（違い 0 件）、未移植の関数はない。R2e はゴールの簡約と事実の刈り込みを移植済み（同じく全関数で一致）で、次は SMT スクリプトの組み立てと Z3 の駆動。
 
 **R6 Rust コードの全撤去**
 - 内容: R2 の後に残る Rust のコード（CLI と各コマンド、C コード生成と PBT ハーネス、MCP サーバー、パッケージ管理）を `compiler/` へ移植し、凍結した stage0（Rust 版の parse/check/codegen）を撤去する。ブートストラップは、リポジトリに置いた生成済みの C か、リリース済みの Kei バイナリから行う。
