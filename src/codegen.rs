@@ -4597,6 +4597,8 @@ static void kr_json_str(const char *s) { putchar('"'); for (; s && *s; s++) { if
    case may have been interrupted inside malloc or stdio. POSIX only. */
 #define KR_CASE_SECONDS 2
 static const char *kr_cur_fn = "";
+/* outputs mode (roadmap X9): a row is open between its input and its result */
+static int kr_out_open = 0;
 static uint64_t kr_cur_tests = 0, kr_cur_discarded = 0;
 #if defined(__unix__) || defined(__APPLE__)
 #include <signal.h>
@@ -4605,6 +4607,7 @@ static void kr_put(char *b, int *n, const char *s) { while (*s && *n < 480) b[(*
 static void kr_put_u(char *b, int *n, uint64_t v) { char t[24]; int k = 0; do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v); while (k && *n < 480) b[(*n)++] = t[--k]; }
 static void kr_on_alarm(int sig) {
     (void)sig;
+    if (kr_out_open) { ssize_t w = write(1, ",\"timeout\":true}\n", 17); (void)w; _exit(124); }
     char b[512]; int n = 0;
     kr_put(b, &n, "{\"fn\":\""); kr_put(b, &n, kr_cur_fn); kr_put(b, &n, "\",\"status\":\"timeout\",\"tests\":");
     kr_put_u(b, &n, kr_cur_tests); kr_put(b, &n, ",\"discarded\":"); kr_put_u(b, &n, kr_cur_discarded);
@@ -4623,6 +4626,9 @@ static void kr_arm(void) { }
 static void kr_disarm(void) { }
 #endif
 static int kr_skipped(int argc, char **argv, const char *fn) { for (int i = 1; i < argc; i++) if (strcmp(argv[i], fn) == 0) return 1; return 0; }
+/* `--outputs NAME...` (roadmap X9): the named functions print what they
+   return for each input instead of being tested */
+static int kr_outputs(int argc, char **argv) { return argc > 1 && strcmp(argv[1], "--outputs") == 0; }
 "#;
 
 /// Generate a test-harness `main` that runs property-based tests.
@@ -4765,6 +4771,12 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
                 )
             })
             .collect();
+        // what the function returns, printed (`--outputs`)
+        let (keep, show) = if prog.base(&f.ret) == TypeRef::Unit {
+            ("(void)".to_string(), "printf(\"null\");".to_string())
+        } else {
+            (format!("{} r = ", cty(prog, &f.ret)), format!("kp_{}_{}(r);", tid(prog, &f.ret), alias_suffix(prog, &f.ret)))
+        };
         let _ = write!(
             o,
             r#"static ka_{name} kgen_{name}(void) {{ ka_{name} a; memset(&a, 0, sizeof a); {gen}return a; }}
@@ -4780,6 +4792,24 @@ static int krun_{name}(const ka_{name} *a) {{
     return 0;
 }}
 static void kprint_{name}(const ka_{name} *a) {{ (void)a; printf("{{"); {print}printf("}}"); }}
+static int kout_{name}(const ka_{name} *a, uint64_t it) {{
+    (void)a;
+    if (setjmp(kei_jb)) {{ kei_testing = 0; kr_disarm(); kr_out_open = 0; printf(",\"fail\":"); kr_json_str(kei_fail_msg); printf("}}\n"); return 1; }}
+    kr_arm();
+    if (!k_{name}__pre({args})) {{ kr_disarm(); printf("{{\"fn\":\"{name}\",\"i\":%llu,\"discard\":true}}\n", (unsigned long long)it); return 2; }}
+    kr_disarm();
+    printf("{{\"fn\":\"{name}\",\"i\":%llu,\"input\":", (unsigned long long)it); kprint_{name}(a);
+    fflush(stdout);
+    kr_out_open = 1;
+    kr_arm();
+    kei_testing = 1;
+    {keep}k_{name}({args});
+    kei_testing = 0;
+    kr_disarm();
+    kr_out_open = 0;
+    printf(",\"out\":"); {show} printf("}}\n");
+    return 0;
+}}
 static int kshrink_{name}(ka_{name} *a) {{
 {shrink}    return 0;
 }}
@@ -4817,6 +4847,26 @@ static int kshrink_{name}(ka_{name} *a) {{
         let _ = writeln!(o, "static const ka_{name} kseeds_{name}[] = {{ {rows} }};\nstatic const int knseeds_{name} = {nseeds};");
     }
     let _ = write!(o, "int main(int argc, char **argv) {{\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    const uint64_t iterations = {iterations}ULL;\n    int failures = 0;\n");
+    // `--outputs NAME...`: the seeds and then the random inputs of each
+    // named function, one line each with what it returned (roadmap X9)
+    o.push_str("    if (kr_outputs(argc, argv)) {\n");
+    for f in &fns {
+        let name = &f.name;
+        let iters = if f.params.is_empty() { 1 } else { iterations };
+        let _ = write!(
+            o,
+            r#"        if (kr_skipped(argc, argv, "{name}")) {{
+            kr_state = {seed}ULL ^ 0x9E3779B97F4A7C15ULL;
+            kr_cur_fn = "{name}";
+            for (uint64_t it = 0, ran = 0; ran < {iters}ULL && it < {iters}ULL * 20; it++) {{
+                ka_{name} a = it < (uint64_t)knseeds_{name} ? kseeds_{name}[it] : kgen_{name}();
+                if (kout_{name}(&a, it) != 2) ran++;
+            }}
+        }}
+"#
+        );
+    }
+    o.push_str("        return 0;\n    }\n");
     for f in &fns {
         let name = &f.name;
         // a function without parameters (an `example`, say) behaves the same every run

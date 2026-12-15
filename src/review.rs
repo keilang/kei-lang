@@ -127,10 +127,233 @@ fn run(o: &Opts) -> Result<Review, String> {
     for p in &pkgs {
         let new = cert(&root, p);
         let old = if wt.dir.join(p).exists() { cert(&wt.dir, p) } else { None };
+        let start = r.read.len();
         compare(p, old.as_ref(), new.as_ref(), &mut r);
+        if old.is_some() {
+            compare_outputs(&root, &wt.dir, p, &mut r.read[start..]);
+        }
     }
     spec_locks(&root, &base, &files, &mut r);
     Ok(r)
+}
+
+/// The kinds of item whose new body the contract does not pin down, which
+/// `compare_outputs` runs against the old one.
+const OPEN_KINDS: [&str; 2] = ["behavior_open", "helper_open"];
+
+/// Run the old and the new body of each function in `items` whose contract
+/// does not decide its result on the same inputs (roadmap X9): the calls in
+/// the new examples, then random ones. A helper's item also runs the
+/// functions that reach it. The first input where old and new differ goes
+/// in the item's note (`fee(amount = 500)`: 5 -> 10) and, with the counts,
+/// in its JSON `outputs`. Finding no difference is not a proof, so the item
+/// stays for a human either way.
+fn compare_outputs(root: &Path, old_dir: &Path, pkg: &str, items: &mut [Item]) {
+    let open: Vec<usize> = (0..items.len()).filter(|&k| OPEN_KINDS.contains(&items[k].kind)).collect();
+    if open.is_empty() {
+        return;
+    }
+    let mut names: Vec<String> = Vec::new();
+    for &k in &open {
+        for n in std::iter::once(&items[k].name).chain(&items[k].reached) {
+            if !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+    }
+    let Some(exe) = std::env::current_exe().ok() else { return };
+    let run = |dir: &Path, seeds: Option<&Path>| -> Vec<Value> {
+        let mut c = Command::new(&exe);
+        c.args(["__outputs", pkg]).current_dir(dir);
+        if let Some(s) = seeds {
+            c.arg("--seeds").arg(s);
+        }
+        c.args(&names)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
+            .unwrap_or_default()
+    };
+    let new = run(root, None);
+    let seeds = new.iter().find(|v| v.get("seeds").is_some()).map(|v| v["seeds"].clone());
+    // the seeds go to the old tree in a file of the worktree's own directory
+    let seed_file = old_dir.join(".kei-review-seeds.json");
+    let old = match &seeds {
+        Some(sd) if std::fs::write(&seed_file, sd.to_string()).is_ok() => run(old_dir, Some(&seed_file)),
+        _ => Vec::new(),
+    };
+    let _ = std::fs::remove_file(&seed_file);
+    let examples = seeds.as_ref().and_then(|s| s.as_object()).is_some_and(|m| !m.is_empty());
+    let results: BTreeMap<String, Compared> = names.iter().map(|n| (n.clone(), compare_rows(n, &new, &old, examples))).collect();
+    for k in open {
+        let item = &mut items[k];
+        let Some(own) = results.get(&item.name) else { continue };
+        let mut notes = vec![own.note.clone()];
+        let mut reached = serde_json::Map::new();
+        for u in &item.reached {
+            if let Some(c) = results.get(u) {
+                notes.push(format!("through `{}`: {}", short_name(u), c.note));
+                reached.insert(u.clone(), c.json.clone());
+            }
+        }
+        item.outputs = own.json.clone();
+        if !reached.is_empty() {
+            item.outputs["reached"] = Value::Object(reached);
+        }
+        let found = notes.join("; ");
+        item.note = if item.note.is_empty() { found } else { format!("{}; {found}", item.note) };
+    }
+}
+
+/// What the comparison of one function found: a note for people and the
+/// same in JSON.
+struct Compared {
+    note: String,
+    json: Value,
+}
+
+/// Compare the rows of function `name` from the new and the old tree. Rows
+/// match by their arguments (in parameter order, whatever the parameters
+/// are called), and only when both bodies accepted the input.
+fn compare_rows(name: &str, new: &[Value], old: &[Value], examples: bool) -> Compared {
+    let not_run =
+        |why: String| Compared { note: format!("not run old against new: {why}"), json: json!({"status": "not_run", "reason": why}) };
+    let mine = |v: &[Value]| -> Vec<Value> { v.iter().filter(|x| x["fn"] == name).cloned().collect() };
+    let (n, o) = (mine(new), mine(old));
+    if let Some(why) = n.iter().chain(&o).find_map(|x| x["not_run"].as_str()) {
+        return not_run(why.to_string());
+    }
+    if let Some(e) = new.iter().chain(old).find_map(|x| x["error"].as_str()) {
+        return not_run(e.to_string());
+    }
+    if n.is_empty() || o.is_empty() {
+        return not_run(format!("no result from the {} tree", if n.is_empty() { "new" } else { "old" }));
+    }
+    let args = |x: &Value| -> Option<Vec<Value>> { Some(x["input"].as_object()?.values().cloned().collect()) };
+    let mut by_args: Vec<(Vec<Value>, &Value)> = Vec::new();
+    for y in &o {
+        if let Some(a) = args(y) {
+            by_args.push((a, y));
+        }
+    }
+    let (mut compared, mut differ) = (0u64, 0u64);
+    let mut first: Option<(Value, Value, Value)> = None;
+    for x in &n {
+        let Some(a) = args(x) else { continue };
+        let Some((_, y)) = by_args.iter().find(|(b, _)| *b == a) else { continue };
+        compared += 1;
+        let (was, now) = (outcome(y), outcome(x));
+        if was != now {
+            differ += 1;
+            if first.is_none() {
+                first = Some((x["input"].clone(), was, now));
+            }
+        }
+    }
+    let from = if examples { "the examples' calls and random ones" } else { "random ones" };
+    match first {
+        Some((input, was, now)) => Compared {
+            note: format!(
+                "old and new differ on {differ} of {compared} inputs; first: `{}({})`: `{}` -> `{}`",
+                short_name(name),
+                clip(&args_text(&input)),
+                clip(&outcome_text(&was)),
+                clip(&outcome_text(&now))
+            ),
+            json: json!({"status": "differ", "compared": compared, "differ": differ,
+                         "first_difference": {"input": clip_json(&input), "old": clip_json(&was), "new": clip_json(&now)}}),
+        },
+        None if compared > 0 => Compared {
+            note: format!("old and new gave the same on {compared} inputs ({from}); that is not a proof"),
+            json: json!({"status": "same", "compared": compared}),
+        },
+        None => not_run("no input that both bodies accept".into()),
+    }
+}
+
+/// How a call ended: `{"returned": v}`, `{"failed": message}` or
+/// `{"timeout": true}`.
+fn outcome(v: &Value) -> Value {
+    if v.get("timeout").is_some() {
+        json!({"timeout": true})
+    } else if let Some(f) = v.get("fail") {
+        json!({"failed": f})
+    } else {
+        json!({"returned": v.get("out").cloned().unwrap_or(Value::Null)})
+    }
+}
+
+fn outcome_text(o: &Value) -> String {
+    if o.get("timeout").is_some() {
+        "did not finish".into()
+    } else if let Some(f) = o.get("failed") {
+        format!("fails ({})", f.as_str().unwrap_or(""))
+    } else {
+        demangle(&o["returned"].to_string())
+    }
+}
+
+/// `{"x": 1, "y": true}` as `x = 1, y = true`.
+fn args_text(v: &Value) -> String {
+    match v.as_object() {
+        Some(m) => m.iter().map(|(k, v)| format!("{k} = {}", demangle(&v.to_string()))).collect::<Vec<_>>().join(", "),
+        None => demangle(&v.to_string()),
+    }
+}
+
+/// Variant and type names as Kei writes them: the test harness prints C
+/// identifiers (`std_x2f_core_x2e_Some_x3c_Int_x3e_` is `std/core.Some<Int>`).
+fn demangle(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'_' && i + 5 <= b.len() && b[i + 1] == b'x' && b[i + 4] == b'_' {
+            if let Some(c) = std::str::from_utf8(&b[i + 2..i + 4]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                if c.is_ascii_graphic() {
+                    out.push(c);
+                    i += 5;
+                    continue;
+                }
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A value for a note: at most 120 characters, without backticks.
+fn clip(s: &str) -> String {
+    let s = s.replace('`', "'");
+    if s.chars().count() <= 120 {
+        return s;
+    }
+    format!("{}…", s.chars().take(120).collect::<String>())
+}
+
+/// A value for JSON, with names as Kei writes them: kept when short, else
+/// its text cut to 1000 characters.
+fn clip_json(v: &Value) -> Value {
+    fn names(v: &Value) -> Value {
+        match v {
+            Value::String(s) => Value::String(demangle(s)),
+            Value::Array(xs) => Value::Array(xs.iter().map(names).collect()),
+            Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (demangle(k), names(x))).collect()),
+            x => x.clone(),
+        }
+    }
+    let t = v.to_string();
+    if t.len() <= 1000 {
+        return names(v);
+    }
+    json!({"truncated": demangle(&t.chars().take(1000).collect::<String>())})
+}
+
+/// A function's name without its package.
+fn short_name(n: &str) -> &str {
+    let base = n.split('<').next().unwrap_or(n);
+    let cut = base.rfind('.').map(|k| k + 1).unwrap_or(0);
+    &n[cut..]
 }
 
 /// Packages that contain a `.kei` file changed since `base` (committed,
@@ -182,6 +405,8 @@ fn spec_locks(root: &Path, base: &str, files: &BTreeSet<String>, r: &mut Review)
             level: String::new(),
             diff,
             note,
+            outputs: Value::Null,
+            reached: vec![],
         });
         if !r.packages.contains(&pkg) {
             r.packages.push(pkg);
@@ -260,6 +485,12 @@ struct Item {
     /// lines prefixed with ' ', '-' or '+'
     diff: Vec<String>,
     note: String,
+    /// the old and the new body run on the same inputs (roadmap X9):
+    /// `{"compared": N, "first_difference": {"input", "old", "new"}}`
+    outputs: Value,
+    /// for a helper: the functions whose contracts leave the result open
+    /// that reach it
+    reached: Vec<String>,
 }
 
 struct Review {
@@ -348,6 +579,8 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         level: level.to_string(),
         diff,
         note,
+        outputs: Value::Null,
+        reached: vec![],
     };
     let Some(new) = new else {
         if old.is_some() {
@@ -446,14 +679,16 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         if users.is_empty() {
             r.checked.push(item(kind, done, n, level, diff, String::new()));
         } else {
-            r.read.push(item(
+            let mut i = item(
                 "helper_open",
                 "Helper changed under contracts that do not decide the outcome",
                 n,
                 level,
                 diff,
                 format!("reached from {}, whose contracts allow other behaviour: read what changed", names(&users)),
-            ));
+            );
+            i.reached = users;
+            r.read.push(i);
         }
     };
     for (n, f) in &nfns {
@@ -626,7 +861,7 @@ impl Review {
             v.iter()
                 .map(|i| {
                     json!({"kind": i.kind, "title": i.title, "package": i.pkg, "name": i.name, "level": i.level,
-                           "diff": i.diff, "note": i.note})
+                           "diff": i.diff, "note": i.note, "outputs": i.outputs})
                 })
                 .collect()
         };

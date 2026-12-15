@@ -53,6 +53,7 @@ fn review_separates_what_to_read_from_what_is_proved() {
         kinds("read"),
         pairs(&[
             ("added", "dec"),
+            ("added", "fees"),
             ("behavior_open", "fee"),
             ("definition_changed", "pos"),
             ("helper_open", "part"),
@@ -62,6 +63,18 @@ fn review_separates_what_to_read_from_what_is_proved() {
     );
     let part = r["read"].as_array().unwrap().iter().find(|i| i["name"] == "part").unwrap();
     assert!(part["note"].as_str().unwrap().contains("`discount`"), "{part}");
+    // the old and the new body ran on the same inputs (roadmap X9): the
+    // example's call comes first and shows the new rate
+    let fee = r["read"].as_array().unwrap().iter().find(|i| i["name"] == "fee").unwrap();
+    assert_eq!(
+        fee["outputs"]["first_difference"],
+        serde_json::json!({"input": {"amount": 500}, "old": {"returned": 5}, "new": {"returned": 10}}),
+        "{fee}"
+    );
+    assert!(fee["note"].as_str().unwrap().contains("first: `fee(amount = 500)`: `5` -> `10`"), "{fee}");
+    // a helper's change also runs the function that reaches it
+    assert_eq!(part["outputs"]["status"], "differ", "{part}");
+    assert_eq!(part["outputs"]["reached"]["discount"]["status"], "differ", "{part}");
     // ... a proved implementation change under a contract that decides the
     // result, and proved helpers reached only from such contracts, do not
     assert_eq!(kinds("machine_checked"), pairs(&[("added", "h2"), ("body_changed", "twice"), ("contract_changed", "helper")]));
@@ -71,7 +84,7 @@ fn review_separates_what_to_read_from_what_is_proved() {
 
     let (code, md, err) = run(&dir, kei, &["review", "--base", "HEAD", "--markdown"]);
     assert_eq!(code, 0, "{err}");
-    assert!(md.starts_with("## kei review\n\n**6 items need a human; 3 changes are machine-checked"), "{md}");
+    assert!(md.starts_with("## kei review\n\n**7 items need a human; 3 changes are machine-checked"), "{md}");
     assert!(md.contains("### Read these") && md.contains("### Machine-checked: no need to read"), "{md}");
 
     // nothing changed: nothing to read
