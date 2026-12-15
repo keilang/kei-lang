@@ -1,0 +1,44 @@
+// tests/proc: std/os run_io against real programs. Each step prints one
+// line; tests/sys.rs compares them with the expected outcome.
+import "std/os"
+
+// `n` copies of `c`.
+fn copies(c: Str, n: Int) -> Str
+    requires 0 <= n && n <= 1000000
+{
+    var s = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        s = s + c
+        i = i + 1
+    }
+    return s
+}
+
+fn show(io: Io, label: Str, r: os.Output) {
+    os.print(io, label + " " + to_str(r.status) + " " + r.out)
+}
+
+fn main(io: Io) {
+    // input goes in, output comes back
+    show(io, "cat", os.run_io(io, ["cat"], "hello\n"))
+    // output larger than a pipe buffer while input is still being written
+    let big = copies("x", 300000)
+    let echoed = os.run_io(io, ["cat"], big)
+    os.print(io, "big " + to_str(echoed.status) + " " + to_str(len(echoed.out) == len(big) && echoed.out == big) + "\n")
+    // the exit status is reported with the output
+    show(io, "status", os.run_io(io, ["sh", "-c", "wc -c | tr -d ' '; exit 3"], "abcd"))
+    // a program that exits without reading its input does not stop this one
+    show(io, "unread", os.run_io(io, ["sh", "-c", "echo done"], big))
+    // no input: the program sees end of input at once
+    show(io, "empty", os.run_io(io, ["sh", "-c", "cat; echo end"], ""))
+    // a program that cannot be found
+    show(io, "missing", os.run_io(io, ["kei-no-such-program"], "x"))
+    os.print(io, "\n")
+    // no program at all
+    show(io, "none", os.run_io(io, [], "x"))
+    os.print(io, "\n")
+}

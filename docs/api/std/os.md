@@ -10,6 +10,8 @@ part of the trusted base listed by `kei cert`.
 
 - [`ReadResult`](#readresult)
 - [`DirResult`](#dirresult)
+- [`Status`](#status)
+- [`Output`](#output)
 - [`read_file`](#read_file)
 - [`write_file`](#write_file)
 - [`read_stdin`](#read_stdin)
@@ -20,6 +22,7 @@ part of the trusted base listed by `kei cert`.
 - [`list_dir`](#list_dir)
 - [`real_path`](#real_path)
 - [`run`](#run)
+- [`run_io`](#run_io)
 - [`env`](#env)
 
 ## Types
@@ -45,6 +48,26 @@ pub enum DirResult {
 ```
 
 The entries of a directory.
+
+### `Status`
+
+```kei
+pub type Status = Int where -1 <= self && self <= 255
+```
+
+An exit status, or -1 if the program could not be run or was killed.
+
+### `Output`
+
+```kei
+pub struct Output {
+    status: Status,
+    out: Str,
+}
+```
+
+What a program run by `run_io` wrote to standard output, and its exit
+status.
 
 ## Functions
 
@@ -130,6 +153,16 @@ pub extern fn run(proc: Proc, argv: [Str]) -> Int
 
 Runs a program (searched in PATH) with arguments and waits for it. The
 result is its exit status, or -1 if it could not be run or was killed.
+
+### `run_io`
+
+```kei
+pub fn run_io(proc: Proc, argv: [Str], input: Str) -> Output
+```
+
+Runs a program (searched in PATH) with arguments, gives it `input` on
+standard input, and waits for it. Its standard error goes to this
+program's standard error.
 
 ### `env`
 

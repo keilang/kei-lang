@@ -202,6 +202,16 @@ fn fs_operations_report_errors_as_values() {
 }
 
 #[test]
+fn run_io_exchanges_input_and_output_with_a_program() {
+    let bin = build_pkg("tests/proc", "kei-proc");
+    let out = Command::new(&bin).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let want = "cat 0 hello\nbig 0 true\nstatus 3 4\nunread 0 done\nempty 0 end\nmissing 127 \nnone -1 \n";
+    assert_eq!(String::from_utf8_lossy(&out.stdout), want);
+    let _ = std::fs::remove_file(&bin);
+}
+
+#[test]
 fn rand_draws_are_in_range_and_uniform() {
     let bin = build_pkg("tests/rand/props.kei", "kei-rand");
     let out = Command::new(&bin).output().unwrap();
