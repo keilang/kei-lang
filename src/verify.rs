@@ -4663,6 +4663,12 @@ pub fn dump_vcs(prog: &Program) -> String {
             if x.is_type_fact {
                 flags.push('t');
             }
+            if x.is_builtin_range {
+                flags.push('b');
+            }
+            if x.is_sel_bound {
+                flags.push('s');
+            }
             for sel in &x.forall_sels {
                 let _ = write!(flags, ":{sel}");
             }
