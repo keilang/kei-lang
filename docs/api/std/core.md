@@ -73,16 +73,17 @@ operations (ADR 0030).
 ### `Option`
 
 ```kei
-pub enum Option<T>: Ord { None, Some(T) }
+pub enum Option<T>: Ord + Show { None, Some(T) }
 ```
 
 `None` comes before every `Some`, and `Some` values are ordered by their
-contents, when the contents have an order.
+contents, when the contents have an order. Both show as written
+(`to_str(Some(3))` is "Some(3)") when the contents have `Show`.
 
 ### `Result`
 
 ```kei
-pub enum Result<T, E> { Ok(T), Err(E) }
+pub enum Result<T, E>: Show { Ok(T), Err(E) }
 ```
 
 ## Functions

@@ -1,0 +1,4 @@
+struct ApiKey { key: Str }
+fn main(io: Io) {
+    println(io, to_str(ApiKey { key: "k" }))
+}

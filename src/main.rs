@@ -2182,7 +2182,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             "examples": examples.get(f.name.as_str()).copied().unwrap_or(0),
             "diverges": diverges,
             "capabilities": capabilities(f),
-            // lines where the body makes a secret public (ADR 0063)
+            // lines where the body makes a secret public (ADR 0064)
             "declassifies": f.declassifies.iter().map(|s| s.line).collect::<Vec<_>>(),
             "determined": determined.get(&f.name),
             "calls": calls_of(&c.prog, &graph, f),
@@ -2460,7 +2460,16 @@ fn calls_in(e: &ast::Expr, out: &mut Vec<String>) {
 /// The structural equality the front end generates for `==` on a type in a
 /// contract (ADR 0013): it follows the type, so it is not a definition to read.
 fn generated_eq(name: &str) -> bool {
-    comparison_op(name).is_some() || name.starts_with("__tag<") || name.starts_with("__tagc<") || is_hash_helper(name)
+    comparison_op(name).is_some()
+        || name.starts_with("__tag<")
+        || name.starts_with("__tagc<")
+        || is_hash_helper(name)
+        || is_show_helper(name)
+}
+
+/// A generated `to_str` (L7b): `__showc<T>` or the builtin of a base type.
+pub(crate) fn is_show_helper(name: &str) -> bool {
+    name.starts_with("__showc<") || crate::verify::show_builtin(name).is_some()
 }
 
 /// A generated hash (L7b): `__hash<T>`, `__hashc<T>` or the builtin of a
@@ -2626,7 +2635,7 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
                     let list: Vec<&str> = added.iter().map(|c| c.as_str()).collect();
                     changes.push(json!({"kind": "capabilities_added", "name": k, "to": list.join(", "), "fails": false, "note": "the function can now touch more of the outside world"}));
                 }
-                // a function that makes more secrets public (ADR 0063)
+                // a function that makes more secrets public (ADR 0064)
                 let count = |f: &serde_json::Value| f["declassifies"].as_array().map_or(0, |v| v.len());
                 if count(b) > count(a) {
                     changes.push(json!({"kind": "declassify_added", "name": k, "to": count(b), "fails": false, "note": "the function makes more secret values public: read each `declassify`"}));

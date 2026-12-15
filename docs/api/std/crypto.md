@@ -15,7 +15,7 @@ added. P-256 and RSA verify signatures in certificate chains only
 encryption, no PKCS#1 v1.5 signing and no P-256 signing.
 
 Byte strings are `Str`, and secret ones (keys, shared secrets, seeds,
-plaintexts) are `Secret<Str>` (ADR 0063): code that holds one cannot
+plaintexts) are `Secret<Str>` (ADR 0064): code that holds one cannot
 branch on it, index with it, compare it with `==` or print it, and only
 `declassify` makes it public. Lengths are public and part of every
 contract, so a key or nonce of the wrong size is a proof failure at the

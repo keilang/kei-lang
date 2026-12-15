@@ -461,7 +461,7 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         let text = strs(&f["contract"]["text"]);
         // an example's body is what it states (ADR 0038): always for a human
         let example = f["kind"] == "example";
-        // `declassify` makes a secret public: always for a human (ADR 0063)
+        // `declassify` makes a secret public: always for a human (ADR 0064)
         let lines =
             |f: &serde_json::Value| -> Vec<u64> { f["declassifies"].as_array().into_iter().flatten().filter_map(|l| l.as_u64()).collect() };
         let (nd, od) = (lines(f), ofns.get(n).map(lines).unwrap_or_default());
@@ -490,6 +490,16 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         let Some(o) = ofns.get(n) else {
             if example {
                 r.read.push(item("added", "New example: check it states what you intend", n, &level, plus(&text), String::new()));
+            } else if n.starts_with("__showc<") {
+                // a type turned into text for the first time (ADR 0063)
+                r.read.push(item(
+                    "shown",
+                    "A type is now shown with `to_str`: check that it holds no secret",
+                    n,
+                    &level,
+                    vec![],
+                    String::new(),
+                ));
             } else if interface(f) {
                 r.read.push(item("added", "New function: read its contract", n, &level, plus(&text), String::new()));
             } else if proved(&level) {

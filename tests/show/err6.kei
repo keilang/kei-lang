@@ -1,0 +1,2 @@
+enum Tree: Show { Leaf, Node(Tree, Int, Tree) }
+fn main() {}

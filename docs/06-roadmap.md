@@ -115,7 +115,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | D4 | `kei doc` とチュートリアル | D | D3 | v0.6 | ✅ |
 | D5 | インストール体験（Z3 同梱・Homebrew・install.sh） | D | — | v0.6 | ✅ |
 | L7 | 制約付きジェネリクス（Eq/Ord） | L | L1, L4 | v0.6 | ✅ |
-| L7b | `Hash`・`Show` と任意のキー型の `Map<K, V>` | L | L7 | v0.6 | ⬜ |
+| L7b | `Hash`・`Show` と任意のキー型の `Map<K, V>` | L | L7 | v0.6 | ✅ |
 | L8 | 言語仕様の凍結と互換性ポリシー | L | 上記すべての L | v1.0 | ⬜ |
 | R4 | リリース工学（署名・SBOM・再現ビルド） | R | D5 | v1.0 | ⬜ |
 | R5 | v1.0 判定 | R | §1 の 6 条件 | v1.0 | ⬜ |
@@ -240,7 +240,8 @@ graph LR
 **L7b `Hash`・`Show` と `Map<K, V>`**
 - 内容: 構造から決まる `Hash`（`hash(x) -> U64`）と、宣言で選ぶ `Show`（秘密がログに出ないよう自動にしない）。任意のキー型の `Map<K: Hash, V>`、`Option<T>` の `Ord`。
 - 完了条件: `Map<K, V>` の各操作の契約が proved で、`std/strmap`・`std/intmap` と同等の速さ。
-- 実装（`Hash` と `Map<K, V>`）: `Hash` は `Eq` と同じく型の構造から決まり（`F64` は持たない）、`hash_of(x)` は値を決めない `Int` とした。証明はハッシュの値に頼れない。`std/hashmap` の `Map<K, V>` と `Set<K>` は全操作の契約が proved で、文字列キーは `std/strmap` より速く、整数キーは `std/intmap` と同じ速さ。`Option<T>` は `Ord` を宣言した（[ADR 0062](adr/0062-hash-and-generic-maps.md)、`tests/hash.rs`）。`Show` は未着手。
+- 実装（`Hash` と `Map<K, V>`）: `Hash` は `Eq` と同じく型の構造から決まり（`F64` は持たない）、`hash_of(x)` は値を決めない `Int` とした。証明はハッシュの値に頼れない。`std/hashmap` の `Map<K, V>` と `Set<K>` は全操作の契約が proved で、文字列キーは `std/strmap` より速く、整数キーは `std/intmap` と同じ速さ。`Option<T>` は `Ord` を宣言した（[ADR 0062](adr/0062-hash-and-generic-maps.md)、`tests/hash.rs`）。
+- 実装（`Show`）: `Show` は `Ord` と同じく構造体・列挙型が宣言したときだけ持ち（基本型は宣言なしで持つ）、`to_str(x)` が値を Kei のリテラルの形で書く。`compiler/mono` が型ごとに契約のない実行用の関数を作る。`to_str` を使えるのはコードの中だけで、契約の中で使えるのは `Int` だけ。`Option` と `Result` は `Show` を宣言した（[ADR 0063](adr/0063-show.md)、`tests/show.rs`）。
 
 **L8 言語仕様の凍結**
 - 完了条件: `kei spec` の出力（文法 + 意味論）が 30 ページ以内。互換性ポリシー（Go 1 互換の約束に相当）を `docs/` に明記。破壊的変更の移行は `kei fix` で自動化できる。
@@ -353,7 +354,7 @@ graph LR
 **S6 耐量子暗号（PQC）とハイブリッド TLS**
 - 内容: `std/crypto/mlkem`（FIPS 203、ML-KEM-768/1024）、`std/crypto/mldsa`（FIPS 204）、`std/crypto/slhdsa`（FIPS 205）。実装は形式検証済みのもの（ML-KEM は libcrux、ML-DSA は mldsa-native）を C で同梱して `extern` にし、API 側の契約（鍵・暗号文・署名の長さ、`decaps(encaps(pk)) の共有鍵一致` など）を Kei で書いて PBT で裏付ける。TLS は X25519MLKEM768 のハイブリッド鍵交換を既定で有効にする。秘密データを扱う関数は定数時間であることを要件にし、分岐・添字に秘密値を使うと警告する検査（秘密値の型 `Secret<T>` 案）を本項で設計する。
 - 完了条件: NIST ACVP の既知ベクタで ML-KEM・ML-DSA・SLH-DSA の全ケースが一致。encaps/decaps・sign/verify の往復を PBT 10 万件。S5 の TLS で X25519MLKEM768 による接続が Go 1.27 の `crypto/tls` と相互接続できる。信頼基盤の一覧に各実装の出自と検証範囲を明記。
-- 進捗: ML-KEM-768 と SHA3-256 を `std/crypto` に追加し、libcrux の検証済み C を同梱した。ML-KEM-768 は NIST の KAT 100 件と一致する。TLS の鍵交換は X25519MLKEM768 を優先する形になり、Go 1.24・1.27 の `crypto/tls` とクライアント・サーバーの両方で相互接続できる（[ADR 0026](adr/0026-hybrid-key-exchange.md)）。ML-KEM-1024 と ML-DSA（mldsa-native の C を同梱、44・65・87）も加え、NIST ACVP のベクタで提供するインターフェースの全ケースが一致する（[ADR 0061](adr/0061-ml-dsa-and-ml-kem-1024.md)）。SLH-DSA は、安定した検証済みの可搬な C 実装が出るまで保留する。秘密値の型 `Secret<T>` も入り、秘密値に依存する分岐・添字・比較・除算と、公開の場所への流出は、型検査で `K0241` になる（警告ではなくエラー）。公開は `declassify` で明示し、`kei cert` と `kei review` に載る。`std/crypto`・`std/tls`・`std/x509` の秘密はこの型に移した（[ADR 0063](adr/0063-secret-values.md)）。
+- 進捗: ML-KEM-768 と SHA3-256 を `std/crypto` に追加し、libcrux の検証済み C を同梱した。ML-KEM-768 は NIST の KAT 100 件と一致する。TLS の鍵交換は X25519MLKEM768 を優先する形になり、Go 1.24・1.27 の `crypto/tls` とクライアント・サーバーの両方で相互接続できる（[ADR 0026](adr/0026-hybrid-key-exchange.md)）。ML-KEM-1024 と ML-DSA（mldsa-native の C を同梱、44・65・87）も加え、NIST ACVP のベクタで提供するインターフェースの全ケースが一致する（[ADR 0061](adr/0061-ml-dsa-and-ml-kem-1024.md)）。SLH-DSA は、安定した検証済みの可搬な C 実装が出るまで保留する。秘密値の型 `Secret<T>` も入り、秘密値に依存する分岐・添字・比較・除算と、公開の場所への流出は、型検査で `K0241` になる（警告ではなくエラー）。公開は `declassify` で明示し、`kei cert` と `kei review` に載る。`std/crypto`・`std/tls`・`std/x509` の秘密はこの型に移した（[ADR 0064](adr/0064-secret-values.md)）。
 
 **S7 std/encoding 先行分**（言語コアを待たずに書ける部分。JSON は S3 で）
 - 内容: `std/encoding`（今の言語でバイト列は `Str`、1 バイトは 0〜255 の `Int`）に `hex`・`base64`（標準と URL セーフ）・`utf8` 検証・パーセントエンコーディング（RFC 3986）。復号は失敗を列挙型で返し、例外的な入力を黙って通さない（不正な文字・パディング・非最短の UTF-8・サロゲートは拒否）。

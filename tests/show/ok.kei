@@ -1,0 +1,46 @@
+// `to_str` of types with `Show` (L7b): values written as Kei literals.
+
+struct Point: Show { x: Int, y: Int }
+
+struct Label: Show { name: Str, alt: Option<Str>, on: Bool }
+
+struct Empty: Show {}
+
+enum Shape: Show { Dot, Circle(Point, Int), Named(Str) }
+
+struct Pair<A, B>: Show { a: A, b: B }
+
+fn show_all<T: Show>(xs: [T]) -> Str {
+    var out = "["
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            out = out + ", "
+        }
+        out = out + to_str(xs[i])
+        i = i + 1
+    }
+    return out + "]"
+}
+
+fn main(io: Io) {
+    println(io, to_str(42))
+    println(io, to_str("a\"b\\c\nd"))
+    println(io, to_str(true))
+    println(io, to_str(1.5))
+    println(io, to_str(u64_of(4294967295, 4294967295)))
+    println(io, to_str(Point { x: 1, y: -2 }))
+    println(io, to_str(Label { name: "k", alt: None, on: false }))
+    println(io, to_str(Label { name: "k", alt: Some("v"), on: true }))
+    println(io, to_str(Empty {}))
+    println(io, to_str(Circle(Point { x: 0, y: 0 }, 3)))
+    println(io, to_str(Dot))
+    println(io, to_str(Named("n")))
+    println(io, to_str(Pair { a: Some(1), b: "z" }))
+    let r: Result<Int, Str> = Err("no")
+    println(io, to_str(r))
+    println(io, show_all([Some(1), None]))
+}

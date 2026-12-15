@@ -1,4 +1,4 @@
-//! Roadmap S6: `Secret<T>` (ADR 0063). A secret value cannot decide a
+//! Roadmap S6: `Secret<T>` (ADR 0064). A secret value cannot decide a
 //! branch, an index, a comparison or a division, nor go where a public value
 //! is expected; `declassify` makes one public on purpose, and the
 //! certificate lists where.
@@ -28,6 +28,7 @@ fn secrets_cannot_decide_what_the_program_does() {
         ("err11.kei", "branch", "`&&` on a secret value"),
         ("err12.kei", "branch", "a secret value decides a branch of a `match`"),
         ("err14.kei", "branch", "a secret value decides a branch"),
+        ("err15.kei", "public_place", "cannot turn a secret value into text with `to_str`"),
     ];
     for (file, reason, msg) in cases {
         let path = format!("tests/secret/{file}");
@@ -98,6 +99,13 @@ fn the_certificate_lists_each_declassify() {
     let (_, e, err) = kei(&["cert", prog.to_str().unwrap()]);
     assert_eq!(declassifies(&e, "leak"), [6], "{err}");
     assert!(diff(&a, &e).contains("declassify_added"));
+}
+
+#[test]
+fn a_type_that_holds_a_secret_has_no_show() {
+    let (status, _, err) = kei(&["check", "tests/secret/err16.kei"]);
+    assert_eq!(status, 1, "{err}");
+    assert!(err.contains("error[K0239]") && err.contains("`Secret<Str>` has no `Show`"), "{err}");
 }
 
 #[test]

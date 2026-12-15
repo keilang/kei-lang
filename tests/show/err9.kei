@@ -1,0 +1,4 @@
+fn __show_u64(s: Int) -> Str {
+    return "a"
+}
+fn main() {}

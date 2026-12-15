@@ -190,7 +190,7 @@ pub fn subst(t: Str, ps: [Str], args: [Str]) -> Str {
     return subst_f(t, ps, args, small(len(t)) + 1)
 }
 
-// ---- secrets (roadmap S6, ADR 0063)
+// ---- secrets (roadmap S6, ADR 0064)
 //
 // `Secret<T>` exists only for the checker: once the program has been
 // checked, every `Secret<T>` is a `T`. The verifier and the C code see the

@@ -1,4 +1,4 @@
-# 0063. 秘密値の型 `Secret<T>` で、秘密に依存する分岐・添字・比較を型検査で止める
+# 0064. 秘密値の型 `Secret<T>` で、秘密に依存する分岐・添字・比較を型検査で止める
 
 ## 状態
 
@@ -21,9 +21,9 @@ A を採る。HACL\* の秘密整数型と同じ考え方である。秘密整�
 ## 決定
 
 1. **型**: `Secret<T>` は組み込みの型で、`T` は `Int`・`Bool`・`Str`、またはそれらの篩型（`Byte` など）に限る。構造体や配列そのものは `Secret` にできない。秘密の部分を `Secret` のフィールドや要素にする（`struct Keys { key: Secret<Str> }`、`[Secret<Int>]`）。`Secret` という名前の型は宣言できない（K0205）。利用者の `struct Secret<T>` が組み込みの型と取り違えられるのを防ぐためである。
-2. **公開値は秘密の場所へそのまま入る**: `Secret<Str>` の引数・フィールド・変数・戻り値には `Str` をそのまま渡せる。逆向きは `declassify(x)` だけである。`Secret<T>` は `Eq`・`Ord` を持たないので、制約付きの型パラメータには渡せない（K0238）。制約のないジェネリクス（`Option<Secret<Str>>` など）には渡せる。型パラメータの値は分岐にも比較にも使えないので、新しい規則は要らない。
+2. **公開値は秘密の場所へそのまま入る**: `Secret<Str>` の引数・フィールド・変数・戻り値には `Str` をそのまま渡せる。逆向きは `declassify(x)` だけである。`Secret<T>` は `Eq`・`Ord`・`Show`（[ADR 0063](0063-show.md)）を持たないので、制約付きの型パラメータには渡せない（K0238）。秘密を持つ構造体や列挙型は `Show` を宣言できない（K0239）。制約のないジェネリクス（`Option<Secret<Str>>` など）には渡せる。型パラメータの値は分岐にも比較にも使えないので、新しい規則は要らない。
 3. **コードで許す操作**: `+`・`-`・`*`・単項の `-`・`!`、固定幅整数のビット演算とラップ算術、文字列の連結、公開位置での `substr` と添字。結果は秘密になる。`len` の結果は公開である。鍵や暗号文の長さを公開情報として扱うのは、どの暗号ライブラリでも同じである。
-4. **K0241 で止めるもの**: 秘密値を `if`・`while`・`match`・`&&`・`||` の条件に使うこと（理由 `branch`）、添字や `substr` の位置に使うこと（`index`）、`==` などで比較すること（`compare`）、`/` と `%`（`divide`）、秘密の量でのシフトと回転（`shift`）、公開の引数・フィールド・戻り値・変数への受け渡しと `println`（`public_place`）、許されない `T`（`secret_type`）、秘密でない値の `declassify`（`not_secret`）。警告ではなくエラーにする。ヒントは `crypto.equal` と `declassify` を示す。`crypto.equal` の答えも `Secret<Bool>` である。2 つの秘密が一致するかどうかも秘密についての情報なので、MAC や Finished の検査では `declassify(crypto.equal(a, b))` と書き、その行をレビューの対象にする。
+4. **K0241 で止めるもの**: 秘密値を `if`・`while`・`match`・`&&`・`||` の条件に使うこと（理由 `branch`）、添字や `substr` の位置に使うこと（`index`）、`==` などで比較すること（`compare`）、`/` と `%`（`divide`）、秘密の量でのシフトと回転（`shift`）、公開の引数・フィールド・戻り値・変数への受け渡し、`println` と `to_str`（`public_place`）、許されない `T`（`secret_type`）、秘密でない値の `declassify`（`not_secret`）。警告ではなくエラーにする。ヒントは `crypto.equal` と `declassify` を示す。`crypto.equal` の答えも `Secret<Bool>` である。2 つの秘密が一致するかどうかも秘密についての情報なので、MAC や Finished の検査では `declassify(crypto.equal(a, b))` と書き、その行をレビューの対象にする。
 5. **declassify はレビューの対象にする**: `declassify(x)` を書いた行は、`kei cert` の関数ごとの `declassifies` に記録する。`kei review` は、declassify が増えた関数と新しく足された関数を「Read these」に出す。数が同じでも本体が変わった関数は、公開するものが変わりうるので `declassify_changed` として出す。`kei cert --diff` も同じ区別で `declassify_added` と `declassify_changed` を報告する。
 6. **仕様では値そのもの**: `requires`・`ensures`・`invariant`・`assert`・`spec fn` は実行されないので、その中では `Secret<T>` を `T` として扱う。`len(k) == 32` も `==` も書ける。
 7. **検査のあとで型を消す**: Kei の型検査が検査を終えると、compiler/mono が `Secret<T>` を `T` に置き換えてから core 形式を出す。`declassify(x)` は core 形式に呼び出しとして残す。Rust 側はそれを恒等として読み、位置だけを記録する。検証器と C 生成は従来どおりで、証明の義務も生成される C も変わらない。凍結した Rust の型検査（R1）は触らない。
