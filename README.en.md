@@ -402,7 +402,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
 - [x] **D4** `kei doc` (API pages with contracts; the standard library's are in [docs/api](docs/api/README.md)) and the tutorial [Kei by Example](docs/by-example/README.md), 20 programs
 - [x] **D5** release archives with Z3 and Zig inside, `install.sh` (CI installs them on a bare Linux container and on macOS), a Homebrew formula
-- [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768, ML-KEM-768 and -1024 (bundled libcrux) and ML-DSA (bundled mldsa-native) and the secret type `Secret<T>` are done; AES-GCM and SLH-DSA wait for a portable verified C implementation
+- [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768, ML-KEM-768 and -1024 (bundled libcrux), ML-DSA (bundled mldsa-native) and the secret type `Secret<T>` are done; AES-GCM and SLH-DSA wait for a portable verified C implementation
 - [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)
 - [x] **C4** deterministic simulation (`kei test --simulate`, a virtual clock, an in-memory network)
 - [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
