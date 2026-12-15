@@ -1172,7 +1172,10 @@ fn push_fact(inout g: G, inout assume: [Int], text: Str) {
     push_fact_n(&g, &assume, text, len(text))
 }
 
-fn push_type_fact(inout g: G, inout assume: [Int], text: Str) {
+// Assumes each conjunct of `text` as it is: a type fact (`tf`), or a
+// built-in range fact (`br`, src/verify.rs push_sel_bound); a range fact
+// that bounds a selector is marked so that pruning checks it last.
+fn push_fact_as(inout g: G, inout assume: [Int], text: Str, tf: Bool, br: Bool) {
     var parts = array(0, "")
     split_and(text, &parts, len(text))
     var i = 0
@@ -1180,30 +1183,22 @@ fn push_type_fact(inout g: G, inout assume: [Int], text: Str) {
         invariant 0 <= i && i <= len(parts)
         decreases len(parts) - i
     {
-        let id = intern(&g, parts[i], -1, true, false, array(0, ""))
-        push_unless_last(&assume, id)
-        i = i + 1
-    }
-}
-
-// A built-in range fact (src/verify.rs push_sel_bound); one that bounds a
-// selector is marked so that pruning checks it last.
-fn push_sel_bound(inout g: G, inout assume: [Int], text: Str) {
-    var parts = array(0, "")
-    split_and(text, &parts, len(text))
-    var i = 0
-    while i < len(parts)
-        invariant 0 <= i && i <= len(parts)
-        decreases len(parts) - i
-    {
-        let id = intern(&g, parts[i], -1, true, true, array(0, ""))
-        if 0 <= id && id < len(g.facts) && len(g.facts[id].tsels) > 0 && !g.facts[id].imp {
+        let id = intern(&g, parts[i], -1, tf, br, array(0, ""))
+        if br && 0 <= id && id < len(g.facts) && len(g.facts[id].tsels) > 0 && !g.facts[id].imp {
             let fx = g.facts[id]
             g.facts[id] = Fact { text: fx.text, lhs: fx.lhs, tf: fx.tf, br: fx.br, sb: true, sels: fx.sels, syms: fx.syms, tsels: fx.tsels, imp: fx.imp }
         }
         push_unless_last(&assume, id)
         i = i + 1
     }
+}
+
+fn push_type_fact(inout g: G, inout assume: [Int], text: Str) {
+    push_fact_as(&g, &assume, text, true, false)
+}
+
+fn push_sel_bound(inout g: G, inout assume: [Int], text: Str) {
+    push_fact_as(&g, &assume, text, true, true)
 }
 
 fn push_def(inout g: G, inout assume: [Int], lhs: Int, text: Str) {
