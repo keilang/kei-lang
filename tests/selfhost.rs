@@ -15,6 +15,7 @@ const POST_STAGE0: &[&str] = &[
     "tests/arrays",
     "tests/float",
     "tests/modular",
+    "tests/sound_opaque",
     "tests/example",
     "examples/bank.kei",
     "tests/protocol",
@@ -80,7 +81,6 @@ const POST_STAGE0: &[&str] = &[
     "examples/du",
     "bench/maps.kei",
     "bench/hashmap.kei",
-    "tests/sound_opaque",
     "bench/ai",
 ];
 

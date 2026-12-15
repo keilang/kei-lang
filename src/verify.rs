@@ -1535,7 +1535,11 @@ impl<'a> Gen<'a> {
             .map(|(p, (x, _))| if self.ctx.base(&p.ty) == TypeRef::Str { format!("(str_canon {x})") } else { x.clone() })
             .collect();
         let app = if args.is_empty() { op } else { format!("({op} {})", args.join(" ")) };
-        self.push_type_facts(assume, &f.ret, &app);
+        // No facts of the return type: a spec fn's body is mathematics and is
+        // never checked against that type (an `Int` body may leave the 64-bit
+        // range), so after `reveal` such a fact could contradict the
+        // definition and make everything after it vacuous. An unfolded spec
+        // fn gets none either.
         let entry = (decl_name(name).to_string(), app.clone(), name.to_string(), cenv);
         if self.revealed.contains(&entry.0) {
             self.reveal_app(&entry, assume);

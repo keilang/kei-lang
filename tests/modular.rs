@@ -71,7 +71,15 @@ fn misused_opaque_functions_and_lemmas_are_reported() {
     }
 }
 
-// stage0 cannot read `opaque`, so these live here rather than in tests/examples.rs
+// stage0 cannot read `opaque`, so this lives here rather than in tests/examples.rs
+#[test]
+fn soundness_opaque_results_have_no_range() {
+    let f = "tests/sound_opaque/opaque_return_range.kei";
+    let (code, out, err) = kei(&["verify", f]);
+    assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
+    assert!(err.contains("in `bad`: cannot prove postcondition"), "{f}: {err}");
+}
+
 #[test]
 fn soundness_if_merge_guards_opaque_applications() {
     for f in [
