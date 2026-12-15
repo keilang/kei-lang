@@ -1,0 +1,557 @@
+// std/hashmap: a hash map from keys of any type with `Hash` to values, and
+// a set of such keys, written in Kei and proved.
+//
+// A `Map<K, V>` keeps its entries in dense arrays in insertion order
+// (`key_at`, `value_at` walk them by position) and finds them through an
+// open addressing index over `hash_of(k)`. `remove` moves the last entry
+// into the hole, so it changes the position of one entry. A `Set<K>` is a
+// `Map<K, Bool>` behind functions named `set_*`. For `Str` and `Int` keys,
+// `std/strmap` and `std/intmap` do the same with a hash they define.
+//
+// Every operation requires `ok(m)` and keeps it. Build maps with `new()`,
+// change them only through this package, and carry `ok(m)` in the
+// invariants of loops that change a map.
+
+pub struct Map<K, V> {
+    n: Int,
+    keys: [K],
+    vals: [V],
+    hs: [Int],
+    hm: [Int],
+    pos: [Int],
+    slots: [Int],
+    cap: Int,
+    used: Int,
+}
+
+// The map's invariant. Entries 0..n are live: their keys are distinct, hs
+// holds their hashes and hm their home slots (hs[e] % cap), and entry e sits
+// in slot pos[e], at or after its home slot with no empty slot (-1) in
+// between. A slot holds an
+// entry, -1 (empty) or -2 (removed). Entries past n are stale.
+pub spec fn ok<K: Hash, V>(m: Map<K, V>) -> Bool {
+    return shaped(m) && distinct(m) && hashed(m) && homed(m) && placed(m) && probed(m) && slotted(m)
+}
+
+spec fn shaped<K: Hash, V>(m: Map<K, V>) -> Bool {
+    return 0 <= m.n && m.n <= len(m.keys) && len(m.vals) == len(m.keys) && len(m.hs) == len(m.keys) && len(m.hm) == len(m.keys) && len(m.pos) == len(m.keys)
+        && 1 <= m.cap && m.cap <= len(m.slots) && 0 <= m.used
+}
+
+spec fn distinct<K: Hash, V>(m: Map<K, V>) -> Bool {
+    return forall a in 0..m.n: forall b in 0..m.n: a != b ==> m.keys[a] != m.keys[b]
+}
+
+spec fn hashed<K: Hash, V>(m: Map<K, V>) -> Bool {
+    return forall e in 0..m.n: m.hs[e] == hash_of(m.keys[e]) && 0 <= m.hs[e]
+}
+
+spec fn homed<K: Hash, V>(m: Map<K, V>) -> Bool {
+    return forall e in 0..m.n: m.hm[e] == home(m.hs[e], m.cap)
+}
+
+// The home slot of hash h in an index of c slots: h % c. It is written as
+// a recursive spec fn so that the verifier keeps it as a function inside
+// quantifiers instead of expanding the division.
+spec fn home(h: Int, c: Int) -> Int decreases if c > 0 { 0 } else { 1 } {
+    return if c > 0 { h % c } else { home(h, 1) }
+}
+
+fn home_of(h: Int, c: Int) -> Int
+    requires 0 <= h && 1 <= c
+    ensures result == home(h, c) && 0 <= result && result < c
+{
+    return h % c
+}
+
+spec fn placed<K: Hash, V>(m: Map<K, V>) -> Bool {
+    return forall e in 0..m.n: 0 <= m.hm[e] && m.hm[e] <= m.pos[e] && m.pos[e] < len(m.slots) && m.slots[m.pos[e]] == e
+}
+
+spec fn probed<K: Hash, V>(m: Map<K, V>) -> Bool {
+    return forall e in 0..m.n: forall j in m.hm[e]..m.pos[e]: m.slots[j] != -1
+}
+
+spec fn slotted<K: Hash, V>(m: Map<K, V>) -> Bool {
+    return forall j in 0..len(m.slots): -2 <= m.slots[j] && m.slots[j] < m.n && (m.slots[j] >= 0 ==> m.pos[m.slots[j]] == j)
+}
+
+// k is a key of m.
+pub spec fn has<K: Hash, V>(m: Map<K, V>, k: K) -> Bool {
+    return exists e in 0..m.n: m.keys[e] == k
+}
+
+// An empty map.
+pub fn new<K: Hash, V>() -> Map<K, V>
+    ensures ok(result) && result.n == 0
+{
+    return Map { n: 0, keys: [], vals: [], hs: [], hm: [], pos: [], slots: array(8, -1), cap: 8, used: 0 }
+}
+
+// The number of entries.
+pub fn size<K: Hash, V>(m: Map<K, V>) -> Int
+    requires ok(m)
+    ensures result == m.n && 0 <= result
+{
+    return m.n
+}
+
+// The key of entry i (0 <= i < size(m)), in insertion order.
+pub fn key_at<K: Hash, V>(m: Map<K, V>, i: Int) -> K
+    requires ok(m) && 0 <= i && i < m.n
+    ensures result == m.keys[i]
+{
+    return m.keys[i]
+}
+
+// The value of entry i (0 <= i < size(m)).
+pub fn value_at<K: Hash, V>(m: Map<K, V>, i: Int) -> V
+    requires ok(m) && 0 <= i && i < m.n
+    ensures result == m.vals[i]
+{
+    return m.vals[i]
+}
+
+// The entry holding k, or -1. hf is the hash of k and h its home slot.
+fn find<K: Hash, V>(m: Map<K, V>, k: K, hf: Int, h: Int) -> Int
+    requires shaped(m) && placed(m) && probed(m) && 0 <= h && h < m.cap
+    requires forall j in 0..len(m.slots): -2 <= m.slots[j] && m.slots[j] < m.n
+    requires forall e in 0..m.n: m.keys[e] == k ==> m.hm[e] == h && m.hs[e] == hf
+    ensures -1 <= result && result < m.n
+    ensures result >= 0 ==> m.keys[result] == k
+    ensures result == -1 ==> !has(m, k)
+{
+    let slots = m.slots
+    var j = h
+    while j < len(slots)
+        invariant h <= j && j <= len(slots)
+        invariant forall e in 0..m.n: m.keys[e] == k ==> j <= m.pos[e]
+        decreases len(slots) - j
+    {
+        let s = slots[j]
+        if s == -1 {
+            return -1
+        }
+        if s >= 0 {
+            if m.hs[s] == hf && m.keys[s] == k {
+                return s
+            }
+        }
+        j = j + 1
+    }
+    return -1
+}
+
+// k is a key of m.
+pub fn contains<K: Hash, V>(m: Map<K, V>, k: K) -> Bool
+    requires ok(m)
+    ensures result == has(m, k)
+{
+    let h = hash_of(k)
+    let e = find(m, k, h, home_of(h, m.cap))
+    return e >= 0
+}
+
+// The value for k, or None.
+pub fn get<K: Hash, V>(m: Map<K, V>, k: K) -> Option<V>
+    requires ok(m)
+    ensures match result { Some(v) => exists e in 0..m.n: m.keys[e] == k && m.vals[e] == v, None => !has(m, k) }
+{
+    let h = hash_of(k)
+    let e = find(m, k, h, home_of(h, m.cap))
+    if e < 0 {
+        return None
+    }
+    return Some(m.vals[e])
+}
+
+// xs with x at i: written in place, or appended when i == len(xs).
+fn place<T>(inout xs: [T], i: Int, x: T)
+    requires 0 <= i && i <= len(xs)
+    ensures len(xs) == if i == len(old(xs)) { i + 1 } else { len(old(xs)) }
+    ensures xs[i] == x
+    ensures forall j in 0..len(old(xs)): j != i ==> xs[j] == old(xs)[j]
+{
+    if i == len(xs) {
+        xs = push(xs, x)
+    } else {
+        xs[i] = x
+    }
+}
+
+// The first slot at or after h that holds no entry, or len(slots).
+fn free_slot(slots: [Int], h: Int) -> Int
+    requires 0 <= h && h <= len(slots)
+    ensures h <= result && result <= len(slots)
+    ensures result < len(slots) ==> slots[result] < 0
+    ensures forall j in h..result: slots[j] >= 0
+{
+    var j = h
+    while j < len(slots) && slots[j] >= 0
+        invariant h <= j && j <= len(slots)
+        invariant forall i in h..j: slots[i] >= 0
+        decreases len(slots) - j
+    {
+        j = j + 1
+    }
+    return j
+}
+
+// Set or add the value for k.
+pub fn put<K: Hash, V>(inout m: Map<K, V>, k: K, v: V)
+    requires ok(m)
+    ensures ok(m) && has(m, k)
+    ensures (m.n == old(m).n) == has(old(m), k)
+    ensures m.n == old(m).n || (m.n == old(m).n + 1 && m.keys[old(m).n] == k && m.vals[old(m).n] == v)
+    ensures forall f in 0..old(m).n: m.keys[f] == old(m).keys[f] && (m.vals[f] == old(m).vals[f] || (m.keys[f] == k && m.vals[f] == v))
+    ensures forall f in 0..m.n: m.keys[f] == k ==> m.vals[f] == v
+{
+    let h = hash_of(k)
+    let e = find(m, k, h, home_of(h, m.cap))
+    if e >= 0 {
+        set_value(&m, e, v)
+        return
+    }
+    if m.used >= m.cap / 2 {
+        grow(&m)
+    }
+    insert_new(&m, k, v, h)
+}
+
+// Replace the value of entry e.
+fn set_value<K: Hash, V>(inout m: Map<K, V>, e: Int, v: V)
+    requires ok(m) && 0 <= e && e < m.n
+    ensures ok(m) && m.n == old(m).n
+    ensures forall f in 0..len(m.keys): m.keys[f] == old(m).keys[f]
+    ensures m.vals[e] == v
+    ensures forall f in 0..m.n: f != e ==> m.vals[f] == old(m).vals[f]
+{
+    var vals = m.vals
+    m.vals = []
+    vals[e] = v
+    m.vals = vals
+}
+
+// Put key k with hash h at entry n: entries 0..n+1 then have their hashes.
+fn add_hashed<K: Hash>(inout keys: [K], inout hs: [Int], n: Int, k: K, h: Int)
+    requires 0 <= n && n <= len(keys) && len(hs) == len(keys)
+    requires forall f in 0..n: hs[f] == hash_of(keys[f]) && 0 <= hs[f]
+    requires h == hash_of(k) && 0 <= h
+    ensures len(keys) == if n == len(old(keys)) { n + 1 } else { len(old(keys)) }
+    ensures len(hs) == len(keys)
+    ensures keys[n] == k && hs[n] == h
+    ensures forall f in 0..len(old(keys)): f != n ==> keys[f] == old(keys)[f]
+    ensures forall f in 0..n + 1: hs[f] == hash_of(keys[f]) && 0 <= hs[f]
+{
+    place(&keys, n, k)
+    place(&hs, n, h)
+}
+
+// Add k (not yet a key, with hash h) as entry n.
+fn insert_new<K: Hash, V>(inout m: Map<K, V>, k: K, v: V, h: Int)
+    requires ok(m) && !has(m, k) && h == hash_of(k) && 0 <= h
+    ensures shaped(m)
+    ensures distinct(m)
+    ensures hashed(m)
+    ensures homed(m)
+    ensures placed(m)
+    ensures probed(m)
+    ensures slotted(m)
+    ensures m.n == old(m).n + 1
+    ensures m.keys[old(m).n] == k && m.vals[old(m).n] == v
+    ensures forall f in 0..old(m).n: m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
+{
+    let hm = home_of(h, m.cap)
+    let j = free_slot(m.slots, hm)
+    let n = m.n
+    var keys = m.keys
+    m.keys = []
+    var hs = m.hs
+    m.hs = []
+    add_hashed(&keys, &hs, n, k, h)
+    var vals = m.vals
+    m.vals = []
+    place(&vals, n, v)
+    var hms = m.hm
+    m.hm = []
+    place(&hms, n, hm)
+    var pos = m.pos
+    m.pos = []
+    place(&pos, n, j)
+    var slots = m.slots
+    m.slots = []
+    if (j == len(slots) || slots[j] == -1) && m.used < 1000000000000000000 {
+        m.used = m.used + 1
+    }
+    place(&slots, j, n)
+    m.keys = keys
+    m.vals = vals
+    m.hs = hs
+    m.hm = hms
+    m.pos = pos
+    m.slots = slots
+    m.n = n + 1
+}
+
+// Rebuild the index with a capacity for more entries, dropping removed
+// slots and stale entries.
+fn grow<K: Hash, V>(inout m: Map<K, V>)
+    requires ok(m)
+    ensures ok(m) && m.n == old(m).n
+    ensures forall f in 0..m.n: m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
+{
+    var c = m.n
+    if m.n < 1000000000000 {
+        c = m.n * 4 + 8
+    }
+    rebuild(&m, c)
+}
+
+fn rebuild<K: Hash, V>(inout m: Map<K, V>, c: Int)
+    requires ok(m) && 1 <= c
+    ensures shaped(m)
+    ensures distinct(m)
+    ensures hashed(m)
+    ensures homed(m)
+    ensures placed(m)
+    ensures probed(m)
+    ensures slotted(m)
+    ensures m.n == old(m).n
+    ensures forall f in 0..m.n: m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
+{
+    let n = m.n
+    let keys = prefix(m.keys, n)
+    let vals = prefix(m.vals, n)
+    let hs = prefix(m.hs, n)
+    var slots = array(c, -1)
+    var hm: [Int] = []
+    var pos: [Int] = []
+    index_all(hs, c, &slots, &hm, &pos)
+    m.keys = keys
+    m.vals = vals
+    m.hs = hs
+    m.hm = hm
+    m.pos = pos
+    m.slots = slots
+    m.cap = c
+    m.used = n
+}
+
+// The first n elements of xs.
+fn prefix<T>(xs: [T], n: Int) -> [T]
+    requires 0 <= n && n <= len(xs)
+    ensures len(result) == n
+    ensures forall d in 0..n: result[d] == xs[d]
+{
+    var out: [T] = []
+    var e = 0
+    while e < n
+        invariant 0 <= e && e <= n && len(out) == e
+        invariant forall d in 0..e: out[d] == xs[d]
+        decreases n - e
+    {
+        out = push(out, xs[e])
+        e = e + 1
+    }
+    return out
+}
+
+// An index of capacity c over entries with hashes hs, from an empty one.
+fn index_all(hs: [Int], c: Int, inout slots: [Int], inout hm: [Int], inout pos: [Int])
+    requires 1 <= c && len(slots) == c && len(hm) == 0 && len(pos) == 0
+    requires forall j in 0..c: slots[j] == -1
+    requires forall d in 0..len(hs): 0 <= hs[d]
+    ensures indexed(slots, hm, pos, len(hs)) && len(hm) == len(hs) && len(pos) == len(hs) && c <= len(slots)
+    ensures forall d in 0..len(hs): hm[d] == home(hs[d], c)
+{
+    var e = 0
+    while e < len(hs)
+        invariant 0 <= e && e <= len(hs) && len(hm) == e && len(pos) == e && c <= len(slots)
+        invariant forall d in 0..e: hm[d] == home(hs[d], c)
+        invariant indexed(slots, hm, pos, e)
+        decreases len(hs) - e
+    {
+        let h = home_of(hs[e], c)
+        link(&slots, &hm, &pos, h)
+        e = e + 1
+    }
+}
+
+// The index over entries 0..e as `rebuild` builds it: no slot is removed (-2).
+spec fn indexed(slots: [Int], hm: [Int], pos: [Int], e: Int) -> Bool {
+    return 0 <= e && e <= len(hm) && e <= len(pos)
+        && (forall d in 0..e: 0 <= hm[d] && hm[d] <= pos[d] && pos[d] < len(slots) && slots[pos[d]] == d)
+        && (forall d in 0..e: forall j in hm[d]..pos[d]: slots[j] != -1)
+        && (forall j in 0..len(slots): -1 <= slots[j] && slots[j] < e && (slots[j] >= 0 ==> pos[slots[j]] == j))
+}
+
+// Add the next entry, whose home slot is h, to the index.
+fn link(inout slots: [Int], inout hm: [Int], inout pos: [Int], h: Int)
+    requires len(hm) == len(pos) && indexed(slots, hm, pos, len(hm)) && 0 <= h && h <= len(slots)
+    ensures len(hm) == len(old(hm)) + 1 && len(pos) == len(hm) && len(old(slots)) <= len(slots)
+    ensures hm[len(old(hm))] == h
+    ensures forall d in 0..len(old(hm)): hm[d] == old(hm)[d]
+    ensures forall d in 0..len(hm): 0 <= hm[d] && hm[d] <= pos[d] && pos[d] < len(slots) && slots[pos[d]] == d
+    ensures forall d in 0..len(old(hm)): forall j in hm[d]..pos[d]: slots[j] != -1
+    ensures forall j in hm[len(old(hm))]..pos[len(old(hm))]: slots[j] != -1
+    ensures forall j in 0..len(slots): -1 <= slots[j] && slots[j] < len(hm) && (slots[j] >= 0 ==> pos[slots[j]] == j)
+    ensures indexed(slots, hm, pos, len(hm))
+{
+    let e = len(hm)
+    var j = h
+    while j < len(slots) && slots[j] != -1
+        invariant h <= j && j <= len(slots)
+        invariant forall i in h..j: slots[i] != -1
+        decreases len(slots) - j
+    {
+        j = j + 1
+    }
+    assert forall d in 0..e: pos[d] != j
+    assert forall d in 0..e: forall i in hm[d]..pos[d]: slots[i] != -1
+    place(&slots, j, e)
+    assert forall d in 0..e: slots[pos[d]] == d && pos[d] < len(slots)
+    assert forall d in 0..e: forall i in hm[d]..pos[d]: slots[i] != -1
+    assert forall i in h..j: slots[i] != -1
+    hm = push(hm, h)
+    pos = push(pos, j)
+}
+
+// Remove k. The last entry moves into its place. Returns whether k was a key.
+pub fn remove<K: Hash, V>(inout m: Map<K, V>, k: K) -> Bool
+    requires ok(m)
+    ensures ok(m) && !has(m, k)
+    ensures result == has(old(m), k)
+    ensures result ==> m.n == old(m).n - 1
+    ensures !result ==> m.n == old(m).n
+    ensures forall f in 0..m.n: (m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]) || (old(m).keys[f] == k && m.keys[f] == old(m).keys[m.n] && m.vals[f] == old(m).vals[m.n])
+{
+    let h = hash_of(k)
+    let e = find(m, k, h, home_of(h, m.cap))
+    if e < 0 {
+        return false
+    }
+    drop_entry(&m, e)
+    return true
+}
+
+// Remove entry e, moving the last entry into its place.
+fn drop_entry<K: Hash, V>(inout m: Map<K, V>, e: Int)
+    requires ok(m) && 0 <= e && e < m.n
+    ensures shaped(m)
+    ensures distinct(m)
+    ensures hashed(m)
+    ensures homed(m)
+    ensures placed(m)
+    ensures probed(m)
+    ensures slotted(m)
+    ensures m.n == old(m).n - 1
+    ensures forall f in 0..m.n: f != e ==> m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
+    ensures e < m.n ==> m.keys[e] == old(m).keys[m.n] && m.vals[e] == old(m).vals[m.n]
+{
+    let last = m.n - 1
+    let pe = m.pos[e]
+    var slots = m.slots
+    m.slots = []
+    slots[pe] = -2
+    if e != last {
+        let pl = m.pos[last]
+        slots[pl] = e
+        var keys = m.keys
+        m.keys = []
+        keys[e] = keys[last]
+        m.keys = keys
+        var vals = m.vals
+        m.vals = []
+        vals[e] = vals[last]
+        m.vals = vals
+        var hs = m.hs
+        m.hs = []
+        hs[e] = hs[last]
+        m.hs = hs
+        var hms = m.hm
+        m.hm = []
+        hms[e] = hms[last]
+        m.hm = hms
+        var pos = m.pos
+        m.pos = []
+        pos[e] = pl
+        m.pos = pos
+    }
+    m.slots = slots
+    m.n = last
+}
+
+// ---- sets
+
+pub struct Set<K> {
+    m: Map<K, Bool>,
+}
+
+pub spec fn set_ok<K: Hash>(s: Set<K>) -> Bool {
+    return ok(s.m)
+}
+
+// k is in s.
+pub spec fn set_holds<K: Hash>(s: Set<K>, k: K) -> Bool {
+    return has(s.m, k)
+}
+
+// An empty set.
+pub fn new_set<K: Hash>() -> Set<K>
+    ensures set_ok(result) && set_size(result) == 0
+{
+    return Set { m: new() }
+}
+
+// The number of elements.
+pub fn set_size<K: Hash>(s: Set<K>) -> Int
+    requires set_ok(s)
+    ensures result == s.m.n && 0 <= result
+{
+    return size(s.m)
+}
+
+// Is k in s?
+pub fn set_has<K: Hash>(s: Set<K>, k: K) -> Bool
+    requires set_ok(s)
+    ensures result == set_holds(s, k)
+{
+    let r = contains(s.m, k)
+    return r
+}
+
+// Add k. Returns whether it was new.
+pub fn set_add<K: Hash>(inout s: Set<K>, k: K) -> Bool
+    requires set_ok(s)
+    ensures set_ok(s) && set_holds(s, k)
+    ensures result == !set_holds(old(s), k)
+    ensures forall f in 0..old(s).m.n: s.m.keys[f] == old(s).m.keys[f]
+{
+    let had = contains(s.m, k)
+    var m = s.m
+    s.m = new()
+    put(&m, k, true)
+    s.m = m
+    return !had
+}
+
+// Remove k. Returns whether it was in s.
+pub fn set_remove<K: Hash>(inout s: Set<K>, k: K) -> Bool
+    requires set_ok(s)
+    ensures set_ok(s) && !set_holds(s, k)
+    ensures result == set_holds(old(s), k)
+{
+    var m = s.m
+    s.m = new()
+    let r = remove(&m, k)
+    s.m = m
+    return r
+}
+
+// Element i (0 <= i < set_size(s)), in insertion order.
+pub fn set_at<K: Hash>(s: Set<K>, i: Int) -> K
+    requires set_ok(s) && 0 <= i && i < s.m.n
+    ensures result == s.m.keys[i]
+{
+    return key_at(s.m, i)
+}

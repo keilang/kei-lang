@@ -1,0 +1,55 @@
+// `hash_of` on types with `Hash`, and the order of `Option` (L7b).
+import "std/arrays"
+
+struct Point {
+    x: Int,
+    name: Str,
+}
+
+enum Shape {
+    Dot,
+    Box(Int, Bool),
+}
+
+type Small = Int where 0 <= self && self < 10
+
+fn hash_key<K: Hash>(k: K) -> Int
+    ensures 0 <= result
+{
+    return hash_of(k)
+}
+
+// equal values have equal hashes, which is all a hash promises
+fn same(a: Point, b: Point) -> Bool
+    requires a == b
+    ensures result
+{
+    return hash_of(a) == hash_of(b)
+}
+
+fn same_shape(a: Shape, b: Shape) -> Bool
+    requires a == b
+    ensures result
+{
+    return hash_key(a) == hash_key(b)
+}
+
+fn later(a: Option<Int>, b: Option<Int>) -> Option<Int>
+    ensures result >= a && result >= b
+{
+    return if a < b { b } else { a }
+}
+
+fn main(io: Io) {
+    let p = Point { x: 3, name: "ab" }
+    println(io, same(p, Point { x: 3, name: "ab" }))
+    println(io, same_shape(Box(1, true), Box(1, true)))
+    println(io, hash_key("hello") == hash_of("hello"))
+    let s: Small = 7
+    println(io, hash_of(s) == hash_of(7))
+    println(io, hash_key(Some(Dot)) >= 0)
+    let none: Option<Int> = None
+    println(io, later(none, Some(3)) == Some(3))
+    let xs = arrays.sort([Some(2), None, Some(1)])
+    println(io, xs[0] == None && xs[1] == Some(1) && xs[2] == Some(2))
+}

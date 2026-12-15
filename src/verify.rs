@@ -49,6 +49,16 @@ const STR_PRELUDE_PROOF: &str = "(define-fun str_eq ((a Str) (b Str)) Bool (and 
 (assert (forall ((s Str)) (! (= (str_canon s) (mk_Str (lambda ((i Int)) (ite (and (<= 0 i) (< i (ln_Str s))) (select (dat_Str s) i) 0)) (ln_Str s))) :pattern ((str_canon s)))))
 ";
 
+/// The builtin hash of a base type (L7b) and the sort of its argument.
+pub(crate) fn prim_hash(name: &str) -> Option<&'static str> {
+    match name {
+        "__hash_int" => Some("Int"),
+        "__hash_str" => Some("Str"),
+        "__hash_bool" => Some("Bool"),
+        _ => None,
+    }
+}
+
 /// The bytewise order of strings (L7, ADR 0052). `str_fd a b` is the first
 /// position where a and b differ, or the length of the shorter one: the
 /// two axioms describe a value that always exists and is unique, so they
@@ -1924,8 +1934,17 @@ impl<'a> Gen<'a> {
                 self.task_known(t, assume);
                 // in a scope that can cancel, the task may not have run:
                 // Some(its value) or None, either may happen
-                let some_none: Vec<String> =
-                    self.ctx.enums.get(opt.as_str()).map(|en| en.variants.iter().map(|v| v.name.clone()).collect()).unwrap_or_default();
+                // Some is the variant with a payload, None the one without
+                let some_none: Vec<String> = self
+                    .ctx
+                    .enums
+                    .get(opt.as_str())
+                    .map(|en| {
+                        let mut vs: Vec<&crate::ast::Variant> = en.variants.iter().collect();
+                        vs.sort_by_key(|v| v.fields.is_empty());
+                        vs.iter().map(|v| v.name.clone()).collect()
+                    })
+                    .unwrap_or_default();
                 if some_none.len() != 2 {
                     return ("0".into(), TypeRef::Named(opt.clone()));
                 }
@@ -2179,6 +2198,25 @@ impl<'a> Gen<'a> {
             let b = format!("(str_canon {})", targs[1].0);
             let t = if name == "__str_le" { format!("(str_le {a} {b})") } else { format!("(not (str_le {b} {a}))") };
             return (t, TypeRef::Bool);
+        }
+        if name == "__hash_mix" {
+            // a hash of a struct or enum takes its parts through this, so
+            // their combination is not specified either
+            self.fapps.entry("hash_mix".into()).or_insert_with(|| {
+                "(declare-fun hash_mix (Int Int) Int)\n(assert (forall ((a Int) (h Int)) (! (and (<= 0 (hash_mix a h)) (< (hash_mix a h) 2147483648)) :pattern ((hash_mix a h)))))\n".to_string()
+            });
+            return (format!("(hash_mix {} {})", targs[0].0, targs[1].0), TypeRef::Int);
+        }
+        if let Some(sort) = prim_hash(name) {
+            // a hash of a base type (L7b): any function into 0..2^31, the
+            // same for equal values (strings by their contents) and
+            // nothing more, so no proof can depend on which one it is
+            let f = name.trim_start_matches("__");
+            self.fapps.entry(f.into()).or_insert_with(|| {
+                format!("(declare-fun {f} ({sort}) Int)\n(assert (forall ((x {sort})) (! (and (<= 0 ({f} x)) (< ({f} x) 2147483648)) :pattern (({f} x)))))\n")
+            });
+            let x = if sort == "Str" { format!("(str_canon {})", targs[0].0) } else { targs[0].0.clone() };
+            return (format!("({f} {x})"), TypeRef::Int);
         }
         match name {
             "old" => {

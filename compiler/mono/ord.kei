@@ -26,6 +26,7 @@ fn helper(kind: Str, t: Str) -> Str {
 
 fn helper_kind(k: Str) -> Bool {
     return k == "eq" || k == "ne" || k == "eqc" || k == "nec" || k == "le" || k == "lt" || k == "lec" || k == "ltc" || k == "tag" || k == "tagc"
+        || k == "hash" || k == "hashc"
 }
 
 // A helper's kind and type, from its name `__KIND<T>`; kind "" if the name
@@ -98,14 +99,14 @@ fn cmp_call(n: parse.Node) -> parse.Node {
 
 // The kind without the `c` of code (`lec` -> `le`).
 fn spec_kind(k: Str) -> Str {
-    if len(k) == 4 || k == "eqc" || k == "nec" || k == "lec" || k == "ltc" {
+    if is_code(k) {
         return substr(k, 0, len(k) - 1)
     }
     return k
 }
 
 fn is_code(k: Str) -> Bool {
-    return k == "eqc" || k == "nec" || k == "lec" || k == "ltc" || k == "tagc"
+    return k == "eqc" || k == "nec" || k == "lec" || k == "ltc" || k == "tagc" || k == "hashc"
 }
 
 fn is_u64(t: Str) -> Bool {
@@ -162,10 +163,140 @@ fn lower_one(units: [load.Unit], n: parse.Node, h: Helper) -> parse.Node {
         m.text = "__str_" + k
     } else if (k == "le" || k == "lt") && is_u64(b) {
         m.text = "u64_" + k
+    } else if k == "hash" && prim_hash(b) != "" {
+        m.text = prim_hash(b)
     } else {
         m.text = helper(h.kind, b)
     }
     return m
+}
+
+// The builtin hash of a base type (L7b): `__hash_int` (also for `U64`,
+// stored as an `Int`), `__hash_str` and `__hash_bool`; "" for other types.
+fn prim_hash(b: Str) -> Str {
+    if b == "Int" || is_u64(b) {
+        return "__hash_int"
+    }
+    if b == "Str" {
+        return "__hash_str"
+    }
+    if b == "Bool" {
+        return "__hash_bool"
+    }
+    return ""
+}
+
+// The hash of a value of type t (a variable or field name, as in `vf`).
+fn hash_n(inout g: Gen2, units: [load.Unit], sfx: Str, t: Str, x: Str, inout need: [Str]) -> Int {
+    let b = unalias(units, t)
+    let v = vf(&g, x)
+    let ph = prim_hash(b)
+    if ph != "" {
+        let r = nd(&g, "call", ph, [v])
+        return r
+    }
+    let r = call2(&g, "hash" + sfx, b, v, -1, &need)
+    return r
+}
+
+fn int_n(inout g: Gen2, v: Int) -> Int {
+    var lit = mk_node("int", "", g.line, 0, array(0, 0))
+    lit.num = v
+    var ns = g.nodes
+    let r = add_node(&ns, lit)
+    g.nodes = ns
+    return r
+}
+
+// `__hash_mix(acc, h)`: a hash that takes one more part. Like the hashes of
+// base types it is a builtin whose value is not specified, so no proof
+// depends on how the parts are combined.
+fn mix_n(inout g: Gen2, acc: Int, h: Int) -> Int {
+    let r = nd(&g, "call", "__hash_mix", [acc, h])
+    return r
+}
+
+// The hashes of the values xs (of types tys) folded into acc.
+fn fold_n(inout g: Gen2, units: [load.Unit], sfx: Str, tys: [Str], xs: [Str], acc0: Int, inout need: [Str]) -> Int {
+    var acc = acc0
+    var i = 0
+    while i < len(tys) && i < len(xs)
+        invariant 0 <= i
+        decreases len(tys) - i
+    {
+        let h = hash_n(&g, units, sfx, tys[i], xs[i], &need)
+        acc = mix_n(&g, acc, h)
+        i = i + 1
+    }
+    return acc
+}
+
+// The body of `__hash<t>(a)` (or `__hashc`), for a struct or enum t: the
+// fields folded in declaration order, or the variant's index and then its
+// payloads.
+fn hash_body(inout g: Gen2, units: [load.Unit], t: Str, sfx: Str, inout need: [Str]) -> Int {
+    let w = find_decl(units, t)
+    if w.unit < 0 || w.unit >= len(units) {
+        let r = int_n(&g, 0)
+        return r
+    }
+    let p = units[w.unit].p
+    let d = parse.node(p, w.node)
+    if d.kind == "struct" {
+        var tys = array(0, "")
+        var xs = array(0, "")
+        var i = 0
+        while i < len(d.kids)
+            invariant 0 <= i && i <= len(d.kids)
+            decreases len(d.kids) - i
+        {
+            let f = parse.node(p, d.kids[i])
+            if len(f.kids) > 0 {
+                tys = push(tys, ty_of(p, f.kids[0]))
+                xs = push(xs, "a." + f.text)
+            }
+            i = i + 1
+        }
+        let z = int_n(&g, 0)
+        let z2 = int_n(&g, 0)
+        let start = mix_n(&g, z, z2)
+        let r = fold_n(&g, units, sfx, tys, xs, start, &need)
+        return r
+    }
+    let scrut = var_n(&g, "a")
+    var arms = [scrut]
+    var i = 0
+    while i < len(d.kids)
+        invariant 0 <= i && i <= len(d.kids) && len(arms) >= 1
+        decreases len(d.kids) - i
+    {
+        let v = parse.node(p, d.kids[i])
+        var bs = array(0, 0)
+        var tys = array(0, "")
+        var xs = array(0, "")
+        var j = 0
+        while j < len(v.kids)
+            invariant 0 <= j && j <= len(v.kids)
+            decreases len(v.kids) - j
+        {
+            let xn = "__x" + to_str(j)
+            let b = nd(&g, "bind", xn, array(0, 0))
+            bs = push(bs, b)
+            tys = push(tys, ty_of(p, v.kids[j]))
+            xs = push(xs, xn)
+            j = j + 1
+        }
+        let pa = nd(&g, "pat", v.text, bs)
+        let z = int_n(&g, 0)
+        let tag = int_n(&g, i)
+        let start = mix_n(&g, z, tag)
+        let val = fold_n(&g, units, sfx, tys, xs, start, &need)
+        let arm = nd(&g, "arm", "", [pa, val])
+        arms = push(arms, arm)
+        i = i + 1
+    }
+    let r = nd(&g, "match", "", arms)
+    return r
 }
 
 // Calls of helpers (other than `__eq`/`__ne`, which `gen_eqs` adds) in the
@@ -589,6 +720,10 @@ fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inou
         body = rel_n(&g, units, "le", sfx, h.ty, va, vb, &need, &eqs)
     } else if k == "le" {
         body = le_body(&g, units, h.ty, sfx, &need, &eqs)
+    } else if k == "hash" {
+        body = hash_body(&g, units, h.ty, sfx, &need)
+        ret = "Int"
+        two = false
     } else {
         body = tag_body(&g, units, h.ty)
         ret = "Int"
