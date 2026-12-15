@@ -1,0 +1,18 @@
+// A spec fn's body is mathematics: it may leave the range of its declared
+// `Int` result. An opaque application must not assume that range, or the
+// revealed definition contradicts it and the rest is proved vacuously.
+opaque spec fn big(x: Int) -> Int {
+    return x + 9223372036854775807 + 1
+}
+
+fn bad(n: Int) -> Int
+    ensures result == 1
+{
+    reveal big
+    assert big(0) > 9223372036854775807
+    return 0
+}
+
+fn main(io: Io) {
+    println(io, bad(0))
+}
