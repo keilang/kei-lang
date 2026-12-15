@@ -23,7 +23,7 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BENCHES = ["sieve", "records", "strings", "maps"]
+BENCHES = ["sieve", "records", "strings", "maps", "hashmap"]
 
 # Thresholds: relative slowdown and absolute floor.
 RUN_REL, RUN_ABS = 0.20, 0.010  # run time: +20% and +10 ms

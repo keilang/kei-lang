@@ -696,6 +696,32 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
         let text = strs(&f["contract"]["text"]);
         // an example's body is what it states (ADR 0038): always for a human
         let example = f["kind"] == "example";
+        // `declassify` makes a secret public: always for a human (ADR 0064)
+        let lines =
+            |f: &serde_json::Value| -> Vec<u64> { f["declassifies"].as_array().into_iter().flatten().filter_map(|l| l.as_u64()).collect() };
+        let (nd, od) = (lines(f), ofns.get(n).map(lines).unwrap_or_default());
+        if nd.len() > od.len() {
+            let at = nd.iter().map(|l| format!("line {l}")).collect::<Vec<_>>().join(", ");
+            r.read.push(item(
+                "declassify_added",
+                "Makes a secret value public",
+                n,
+                &level,
+                vec![],
+                format!("`declassify` at {at}: check that each value is public by design"),
+            ));
+        } else if !nd.is_empty() && ofns.get(n).is_some_and(|o| o["body_hash"] != f["body_hash"]) {
+            // the same number of `declassify`, but what they make public may differ
+            let at = nd.iter().map(|l| format!("line {l}")).collect::<Vec<_>>().join(", ");
+            r.read.push(item(
+                "declassify_changed",
+                "Changed a function that makes a secret value public",
+                n,
+                &level,
+                vec![],
+                format!("`declassify` at {at}: check that each value is still public by design"),
+            ));
+        }
         let Some(o) = ofns.get(n) else {
             if example {
                 r.read.push(item("added", "New example: check it states what you intend", n, &level, plus(&text), String::new()));

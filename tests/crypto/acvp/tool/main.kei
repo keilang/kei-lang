@@ -31,7 +31,7 @@ fn mldsa_keygen(f: [Str]) -> Bool
         return false
     }
     let k = crypto.mldsa_keygen(param(f[2]), seed)
-    return digest(k.public) == f[4] && digest(k.secret) == f[5]
+    return digest(k.public) == f[4] && digest(declassify(k.secret)) == f[5]
 }
 
 // mldsa-sign ID LEVEL SK MSG CTX RND SHA3(SIG)
@@ -84,7 +84,7 @@ fn mlkem_keygen(f: [Str]) -> Bool
         return false
     }
     let k = kem_keys(f[2], seed)
-    return digest(k.ek) == f[4] && digest(k.dk) == f[5]
+    return digest(k.ek) == f[4] && digest(declassify(k.dk)) == f[5]
 }
 
 // mlkem-encaps ID LEVEL EK M SHA3(C) K
@@ -97,7 +97,7 @@ fn mlkem_encaps(f: [Str]) -> Bool
     }
     match kem_encaps(f[2], bytes(f[3]), m) {
         Some(e) => {
-            return digest(e.ct) == f[5] && encoding.hex_encode(e.secret) == f[6]
+            return digest(e.ct) == f[5] && encoding.hex_encode(declassify(e.secret)) == f[6]
         }
         _ => {
             return false
@@ -112,10 +112,10 @@ fn mlkem_decaps(f: [Str]) -> Bool
     let dk = bytes(f[3])
     let c = bytes(f[4])
     if f[2] == "768" && len(dk) == 2400 && len(c) == 1088 {
-        return encoding.hex_encode(crypto.mlkem768_decaps(dk, c)) == f[5]
+        return encoding.hex_encode(declassify(crypto.mlkem768_decaps(dk, c))) == f[5]
     }
     if f[2] == "1024" && len(dk) == 3168 && len(c) == 1568 {
-        return encoding.hex_encode(crypto.mlkem1024_decaps(dk, c)) == f[5]
+        return encoding.hex_encode(declassify(crypto.mlkem1024_decaps(dk, c))) == f[5]
     }
     return false
 }

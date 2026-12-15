@@ -2331,6 +2331,8 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
             "examples": examples.get(f.name.as_str()).copied().unwrap_or(0),
             "diverges": diverges,
             "capabilities": capabilities(f),
+            // lines where the body makes a secret public (ADR 0064)
+            "declassifies": f.declassifies.iter().map(|s| s.line).collect::<Vec<_>>(),
             "determined": determined.get(&f.name),
             "calls": calls_of(&c.prog, &graph, f),
         }));
@@ -2782,6 +2784,13 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
                     let list: Vec<&str> = added.iter().map(|c| c.as_str()).collect();
                     changes.push(json!({"kind": "capabilities_added", "name": k, "to": list.join(", "), "fails": false, "note": "the function can now touch more of the outside world"}));
                 }
+                // a function that makes more secrets public (ADR 0064)
+                let count = |f: &serde_json::Value| f["declassifies"].as_array().map_or(0, |v| v.len());
+                if count(b) > count(a) {
+                    changes.push(json!({"kind": "declassify_added", "name": k, "to": count(b), "fails": false, "note": "the function makes more secret values public: read each `declassify`"}));
+                } else if count(b) > 0 && a["body_hash"] != b["body_hash"] {
+                    changes.push(json!({"kind": "declassify_changed", "name": k, "to": count(b), "fails": false, "note": "the body of a function that makes secret values public changed: read each `declassify`"}));
+                }
                 // certificates older than V10 carry no contract hash
                 if !a["contract"]["hash"].is_null() && a["contract"]["hash"] != b["contract"]["hash"] {
                     changes.push(json!({"kind": "contract_changed", "name": k, "fails": false, "note": "review the new contract"}));
@@ -2792,6 +2801,10 @@ fn cert_diff(old: &str, new: &str, as_json: bool) -> i32 {
             }
             (None, Some(b)) => {
                 changes.push(json!({"kind": "added", "name": k, "to": b["level"], "fails": false}));
+                let n = b["declassifies"].as_array().map_or(0, |v| v.len());
+                if n > 0 {
+                    changes.push(json!({"kind": "declassify_added", "name": k, "to": n, "fails": false, "note": "the new function makes secret values public: read each `declassify`"}));
+                }
             }
             (None, None) => {}
         }

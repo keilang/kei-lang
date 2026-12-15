@@ -7,7 +7,9 @@ static void run_job(kei_task *tt) {
     kei_arr *s = KEI_LIT("", 0);
     kei_arr *xs = kei_arr_alloc(0, 8, 0);
     for (int64_t i = 0; i < 2000; i++) {
-        kei_str_append(&s, kei_str_byte('a' + (j->seed + i) % 26, 0), 0);
+        kei_arr *b = kei_str_byte('a' + (j->seed + i) % 26, 0);
+        kei_str_append(&s, b, 0);
+        kei_release(b, 0);
         kei_str_append(&s, KEI_LIT("xy", 2), 0);
         kei_arr *n = kei_str_of_int(i * j->seed);
         kei_str_append(&s, n, 0);

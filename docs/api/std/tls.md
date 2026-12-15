@@ -89,7 +89,7 @@ contracts (lengths, the nonce construction, record size limits) are proved.
 ### `Keys`
 
 ```kei
-pub struct Keys { key: Str, iv: Str }
+pub struct Keys { key: Secret<Str>, iv: Str }
 ```
 
 A record protection key and IV.
@@ -145,7 +145,7 @@ Where a client is in the handshake.
 pub struct Session {
     phase: Phase,
     // our X25519 secret and the pinned server key (zeros unless pinned)
-    secret: Str,
+    secret: Secret<Str>,
     pin: Str,
     pinned: Bool,
     // certificate validation: trusted roots, host name, time as
@@ -157,8 +157,8 @@ pub struct Session {
     // handshake messages so far, for the transcript hash
     transcript: Str,
     // traffic secrets: client and server, handshake then application
-    c_secret: Str,
-    s_secret: Str,
+    c_secret: Secret<Str>,
+    s_secret: Secret<Str>,
     read: Keys,
     read_seq: Int,
     write: Keys,
@@ -170,7 +170,7 @@ pub struct Session {
     // application data received and not yet taken
     app: Str,
     // the handshake secret, kept until the master secret is derived
-    hs: Str,
+    hs: Secret<Str>,
     // the server side: whether this is a server, the certificate chain it
     // presents (DER, leaf first) and its signing key, the random bytes and
     // PSS salt for this handshake, the name the client asked for, and how
@@ -188,7 +188,7 @@ pub struct Session {
     group: Int,
     // ML-KEM: a client's decapsulation key (2400 bytes); a server's 32
     // random bytes for encapsulation
-    kem: Str,
+    kem: Secret<Str>,
 }
 ```
 
@@ -273,7 +273,7 @@ pub spec fn session_ok(c: Session) -> Bool {
 ### `expand_label`
 
 ```kei
-pub fn expand_label(h: crypto.Hash, secret: Str, label: Str, context: Str, n: Int) -> Str
+pub fn expand_label(h: crypto.Hash, secret: Secret<Str>, label: Str, context: Str, n: Int) -> Secret<Str>
     requires len(label) <= 249 && len(context) <= 255
     requires 0 <= n && n <= 255 * crypto.size(h)
     ensures len(result) == n
@@ -285,7 +285,7 @@ HkdfLabel structure, whose label is "tls13 " followed by `label`.
 ### `derive_secret`
 
 ```kei
-pub fn derive_secret(h: crypto.Hash, secret: Str, label: Str, transcript: Str) -> Str
+pub fn derive_secret(h: crypto.Hash, secret: Secret<Str>, label: Str, transcript: Str) -> Secret<Str>
     requires len(label) <= 249 && len(transcript) <= 255
     ensures len(result) == crypto.size(h)
 {
@@ -299,7 +299,7 @@ messages (the hash of their concatenation).
 ### `early_secret`
 
 ```kei
-pub fn early_secret(h: crypto.Hash, psk: Str) -> Str
+pub fn early_secret(h: crypto.Hash, psk: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 ```
 
@@ -309,7 +309,7 @@ zeros, as the RFC says).
 ### `handshake_secret`
 
 ```kei
-pub fn handshake_secret(h: crypto.Hash, early: Str, shared: Str) -> Str
+pub fn handshake_secret(h: crypto.Hash, early: Secret<Str>, shared: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     return crypto.hkdf_extract(h, derived(h, early), shared)
@@ -321,7 +321,7 @@ The handshake secret, from the early secret and the (EC)DHE shared secret.
 ### `master_secret`
 
 ```kei
-pub fn master_secret(h: crypto.Hash, handshake: Str) -> Str
+pub fn master_secret(h: crypto.Hash, handshake: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     return crypto.hkdf_extract(h, derived(h, handshake), zeros(crypto.size(h)))
@@ -333,7 +333,7 @@ The master secret, from the handshake secret.
 ### `next_traffic_secret`
 
 ```kei
-pub fn next_traffic_secret(h: crypto.Hash, secret: Str) -> Str
+pub fn next_traffic_secret(h: crypto.Hash, secret: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     return expand_label(h, secret, "traffic upd", "", crypto.size(h))
@@ -345,21 +345,24 @@ The next generation of a traffic secret (KeyUpdate).
 ### `finished`
 
 ```kei
-pub fn finished(h: crypto.Hash, secret: Str, transcript: Str) -> Str
+pub fn finished(h: crypto.Hash, secret: Secret<Str>, transcript: Str) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 ```
 
 The verify_data of a Finished message: HMAC over the transcript hash with
-a key derived from the sender's handshake traffic secret.
+a key derived from the sender's handshake traffic secret. It stays secret
+until it is sent; a received one is compared with `crypto.equal`.
 
 ### `traffic_keys`
 
 ```kei
-pub fn traffic_keys(h: crypto.Hash, secret: Str, key_len: Int) -> Keys
+pub fn traffic_keys(h: crypto.Hash, secret: Secret<Str>, key_len: Int) -> Keys
     requires 0 <= key_len && key_len <= 255
     ensures len(result.key) == key_len && len(result.iv) == 12
 {
-    return Keys { key: expand_label(h, secret, "key", "", key_len), iv: expand_label(h, secret, "iv", "", 12) }
+    // the IV only keeps the per-record nonces distinct: the AEAD takes the
+    // nonce as a public input, and its security rests on the key alone
+    return Keys { key: expand_label(h, secret, "key", "", key_len), iv: declassify(expand_label(h, secret, "iv", "", 12)) }
 }
 ```
 
@@ -487,7 +490,7 @@ The largest handshake message accepted (certificate chains included).
 ### `client`
 
 ```kei
-pub fn client(secret: Str, kem_seed: Str, random: Str, pin: Str, server_name: Str) -> Start
+pub fn client(secret: Secret<Str>, kem_seed: Secret<Str>, random: Str, pin: Str, server_name: Str) -> Start
     requires len(secret) == 32 && len(kem_seed) == 64 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
     ensures session_ok(result.session)
 ```
@@ -495,7 +498,7 @@ pub fn client(secret: Str, kem_seed: Str, random: Str, pin: Str, server_name: St
 ### `client_roots`
 
 ```kei
-pub fn client_roots(secret: Str, kem_seed: Str, random: Str, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+pub fn client_roots(secret: Secret<Str>, kem_seed: Secret<Str>, random: Str, roots: [x509.Cert], server_name: Str, now: Int) -> Start
     requires len(secret) == 32 && len(kem_seed) == 64 && len(random) == 32 && len(server_name) <= 255
     ensures session_ok(result.session)
 {
@@ -608,7 +611,7 @@ with a message when they do not match or the key cannot sign handshakes.
 ### `server`
 
 ```kei
-pub fn server(id: Identity, secret: Str, kem_rand: Str, random: Str, salt: Str) -> Session
+pub fn server(id: Identity, secret: Secret<Str>, kem_rand: Secret<Str>, random: Str, salt: Str) -> Session
     requires len(secret) == 32 && len(kem_rand) == 32 && len(random) == 32 && len(salt) == 32
     ensures session_ok(result)
 ```

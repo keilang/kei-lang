@@ -3560,9 +3560,9 @@ fn prune_vc(g: &Gen, vc: &Vc, goal: &str) -> (Vec<FactId>, Vec<u32>) {
                     }
                 }
             } else if fact.gated_forall {
-                // Keep non-type quantified facts with `dat_*` selectors iff ALL of
-                // their `dat_*` selectors are needed and a symbol is needed.
-                let dat_hit = fact.sels.iter().filter(|s| s.starts_with("dat_")).all(|s| needed_sels.contains(s.as_str()));
+                // Keep non-type quantified facts with `dat_*` selectors when at least one
+                // of their `dat_*` selectors is needed and a symbol is needed.
+                let dat_hit = fact.sels.iter().filter(|s| s.starts_with("dat_")).any(|s| needed_sels.contains(s.as_str()));
                 if dat_hit && (fact.syms.is_empty() || fact.syms.iter().any(|&id| needed[id as usize])) {
                     keep[idx] = true;
                     for &id in &fact.syms {
