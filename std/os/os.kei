@@ -60,8 +60,8 @@ pub struct Output {
 }
 
 // Runs a program (searched in PATH) with arguments, gives it `input` on
-// standard input, and waits for it. Its standard error goes to this
-// program's standard error.
+// standard input, and waits for it. Its standard error is inherited from
+// the current process.
 pub fn run_io(proc: Proc, argv: [Str], input: Str) -> Output {
     let out = sys_run_io(proc, argv, input)
     let status = sys_run_status(proc)
