@@ -72,6 +72,7 @@ pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
                 body: map_stmts(&d.body, f),
                 span: d.span,
                 opaque: d.opaque,
+                declassifies: d.declassifies.clone(),
             })
             .collect(),
         protocols: p

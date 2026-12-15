@@ -809,8 +809,11 @@ fn strip_space(s: Str) -> Str {
 
 // A private key for signing TLS handshakes: an Ed25519 seed, or an RSA key
 // (modulus, public exponent, private exponent, big-endian without leading
-// zeros). Only the kinds a Kei server can sign with are read.
-pub enum PrivateKey { Ed25519Secret(Str), RsaSecret(Str, Str, Str) }
+// zeros). Only the kinds a Kei server can sign with are read. The seed and
+// the private exponent are secret once read (ADR 0064); reading the PEM
+// text and its DER structure is not constant-time, so load keys at start-up,
+// not on input an attacker can time.
+pub enum PrivateKey { Ed25519Secret(Secret<Str>), RsaSecret(Str, Str, Secret<Str>) }
 
 // The private key in PEM text `s`: a PKCS#8 `PRIVATE KEY` block (Ed25519 or
 // RSA) or a PKCS#1 `RSA PRIVATE KEY` block. Encrypted keys, EC keys and

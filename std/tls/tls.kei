@@ -42,7 +42,7 @@ fn u16(n: Int) -> Str
 
 // HKDF-Expand-Label(secret, label, context, n): HKDF-Expand with the
 // HkdfLabel structure, whose label is "tls13 " followed by `label`.
-pub fn expand_label(h: crypto.Hash, secret: Str, label: Str, context: Str, n: Int) -> Str
+pub fn expand_label(h: crypto.Hash, secret: Secret<Str>, label: Str, context: Str, n: Int) -> Secret<Str>
     requires len(label) <= 249 && len(context) <= 255
     requires 0 <= n && n <= 255 * crypto.size(h)
     ensures len(result) == n
@@ -54,7 +54,7 @@ pub fn expand_label(h: crypto.Hash, secret: Str, label: Str, context: Str, n: In
 
 // Derive-Secret(secret, label, messages), given the transcript hash of the
 // messages (the hash of their concatenation).
-pub fn derive_secret(h: crypto.Hash, secret: Str, label: Str, transcript: Str) -> Str
+pub fn derive_secret(h: crypto.Hash, secret: Secret<Str>, label: Str, transcript: Str) -> Secret<Str>
     requires len(label) <= 249 && len(transcript) <= 255
     ensures len(result) == crypto.size(h)
 {
@@ -79,7 +79,7 @@ fn zeros(n: Int) -> Str
 
 // The early secret, from a pre-shared key, or "" for none (a block of
 // zeros, as the RFC says).
-pub fn early_secret(h: crypto.Hash, psk: Str) -> Str
+pub fn early_secret(h: crypto.Hash, psk: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     var ikm = psk
@@ -90,36 +90,37 @@ pub fn early_secret(h: crypto.Hash, psk: Str) -> Str
 }
 
 // The secret that feeds the next stage: Derive-Secret(s, "derived", "").
-fn derived(h: crypto.Hash, s: Str) -> Str
+fn derived(h: crypto.Hash, s: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     return derive_secret(h, s, "derived", crypto.hash(h, ""))
 }
 
 // The handshake secret, from the early secret and the (EC)DHE shared secret.
-pub fn handshake_secret(h: crypto.Hash, early: Str, shared: Str) -> Str
+pub fn handshake_secret(h: crypto.Hash, early: Secret<Str>, shared: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     return crypto.hkdf_extract(h, derived(h, early), shared)
 }
 
 // The master secret, from the handshake secret.
-pub fn master_secret(h: crypto.Hash, handshake: Str) -> Str
+pub fn master_secret(h: crypto.Hash, handshake: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     return crypto.hkdf_extract(h, derived(h, handshake), zeros(crypto.size(h)))
 }
 
 // The next generation of a traffic secret (KeyUpdate).
-pub fn next_traffic_secret(h: crypto.Hash, secret: Str) -> Str
+pub fn next_traffic_secret(h: crypto.Hash, secret: Secret<Str>) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     return expand_label(h, secret, "traffic upd", "", crypto.size(h))
 }
 
 // The verify_data of a Finished message: HMAC over the transcript hash with
-// a key derived from the sender's handshake traffic secret.
-pub fn finished(h: crypto.Hash, secret: Str, transcript: Str) -> Str
+// a key derived from the sender's handshake traffic secret. It stays secret
+// until it is sent; a received one is compared with `crypto.equal`.
+pub fn finished(h: crypto.Hash, secret: Secret<Str>, transcript: Str) -> Secret<Str>
     ensures len(result) == crypto.size(h)
 {
     let key = expand_label(h, secret, "finished", "", crypto.size(h))
@@ -127,14 +128,16 @@ pub fn finished(h: crypto.Hash, secret: Str, transcript: Str) -> Str
 }
 
 // A record protection key and IV.
-pub struct Keys { key: Str, iv: Str }
+pub struct Keys { key: Secret<Str>, iv: Str }
 
 // The write key (`key_len` bytes) and the 12-byte IV for a traffic secret.
-pub fn traffic_keys(h: crypto.Hash, secret: Str, key_len: Int) -> Keys
+pub fn traffic_keys(h: crypto.Hash, secret: Secret<Str>, key_len: Int) -> Keys
     requires 0 <= key_len && key_len <= 255
     ensures len(result.key) == key_len && len(result.iv) == 12
 {
-    return Keys { key: expand_label(h, secret, "key", "", key_len), iv: expand_label(h, secret, "iv", "", 12) }
+    // the IV only keeps the per-record nonces distinct: the AEAD takes the
+    // nonce as a public input, and its security rests on the key alone
+    return Keys { key: expand_label(h, secret, "key", "", key_len), iv: declassify(expand_label(h, secret, "iv", "", 12)) }
 }
 
 // ---- record protection (RFC 8446 section 5)
@@ -309,7 +312,10 @@ pub fn open_record(k: Keys, seq: Int, record: Str) -> Result<Plain, RecordError>
     let head = substr(record, 0, 5)
     let opened = crypto.open(k.key, nonce(k.iv, seq), head, substr(record, 5, len(record)))
     match opened {
-        Some(inner) => {
+        Some(sealed) => {
+            // the record passed its tag check and the protocol reads it:
+            // from here on its plaintext is public to this connection
+            let inner = declassify(sealed)
             if len(inner) > max_plaintext() + 1 {
                 return Err(Overflow)
             }
@@ -530,7 +536,7 @@ pub enum Phase {
 pub struct Session {
     phase: Phase,
     // our X25519 secret and the pinned server key (zeros unless pinned)
-    secret: Str,
+    secret: Secret<Str>,
     pin: Str,
     pinned: Bool,
     // certificate validation: trusted roots, host name, time as
@@ -542,8 +548,8 @@ pub struct Session {
     // handshake messages so far, for the transcript hash
     transcript: Str,
     // traffic secrets: client and server, handshake then application
-    c_secret: Str,
-    s_secret: Str,
+    c_secret: Secret<Str>,
+    s_secret: Secret<Str>,
     read: Keys,
     read_seq: Int,
     write: Keys,
@@ -555,7 +561,7 @@ pub struct Session {
     // application data received and not yet taken
     app: Str,
     // the handshake secret, kept until the master secret is derived
-    hs: Str,
+    hs: Secret<Str>,
     // the server side: whether this is a server, the certificate chain it
     // presents (DER, leaf first) and its signing key, the random bytes and
     // PSS salt for this handshake, the name the client asked for, and how
@@ -573,7 +579,7 @@ pub struct Session {
     group: Int,
     // ML-KEM: a client's decapsulation key (2400 bytes); a server's 32
     // random bytes for encapsulation
-    kem: Str,
+    kem: Secret<Str>,
 }
 
 pub spec fn session_ok(c: Session) -> Bool {
@@ -592,7 +598,7 @@ fn no_keys() -> Keys
 // the server's Ed25519 public key.
 pub struct Start { session: Session, hello: Str }
 
-pub fn client(secret: Str, kem_seed: Str, random: Str, pin: Str, server_name: Str) -> Start
+pub fn client(secret: Secret<Str>, kem_seed: Secret<Str>, random: Str, pin: Str, server_name: Str) -> Start
     requires len(secret) == 32 && len(kem_seed) == 64 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
     ensures session_ok(result.session)
 {
@@ -603,14 +609,14 @@ pub fn client(secret: Str, kem_seed: Str, random: Str, pin: Str, server_name: St
 // A new client that validates the server's certificate chain against
 // `roots` for `server_name` at `now` (YYYYMMDDHHMMSS, see
 // `x509.time_of_unix`).
-pub fn client_roots(secret: Str, kem_seed: Str, random: Str, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+pub fn client_roots(secret: Secret<Str>, kem_seed: Secret<Str>, random: Str, roots: [x509.Cert], server_name: Str, now: Int) -> Start
     requires len(secret) == 32 && len(kem_seed) == 64 && len(random) == 32 && len(server_name) <= 255
     ensures session_ok(result.session)
 {
     return new_client(secret, kem_seed, random, zeros(32), false, roots, server_name, now)
 }
 
-fn new_client(secret: Str, kem_seed: Str, random: Str, pin: Str, pinned: Bool, roots: [x509.Cert], server_name: Str, now: Int) -> Start
+fn new_client(secret: Secret<Str>, kem_seed: Secret<Str>, random: Str, pin: Str, pinned: Bool, roots: [x509.Cert], server_name: Str, now: Int) -> Start
     requires len(secret) == 32 && len(kem_seed) == 64 && len(random) == 32 && len(pin) == 32 && len(server_name) <= 255
     ensures session_ok(result.session)
 {
@@ -1032,7 +1038,7 @@ fn on_server_hello(c: Session, msg: Str, body: Str) -> Session
 
 // The shared secret from the server's key share: X25519, or for
 // X25519MLKEM768 the ML-KEM secret followed by the X25519 one.
-fn client_shared(c: Session, share: Str) -> Option<Str>
+fn client_shared(c: Session, share: Str) -> Option<Secret<Str>>
     requires session_ok(c) && (len(share) == 32 || len(share) == 1120)
 {
     if len(share) == 32 {
@@ -1199,13 +1205,15 @@ fn on_finished(c: Session, msg: Str, body: Str) -> Step
     ensures session_ok(result.session)
 {
     let h = crypto.Sha256
-    if !crypto.equal(body, finished(h, c.s_secret, th(c))) {
+    // whether the peer knew the handshake secret decides the handshake
+    if !declassify(crypto.equal(body, finished(h, c.s_secret, th(c)))) {
         return Step { session: failed(c, "bad server Finished"), out: "" }
     }
     var d = c
     d.transcript = c.transcript + msg
     let upto = th(d)
-    let mine = message(20, finished(h, c.c_secret, upto))
+    // a Finished message is sent: its verify_data is public from here on
+    let mine = message(20, declassify(finished(h, c.c_secret, upto)))
     let s = protect(d, handshake(), mine)
     d = s.session
     if is_done(d) {
@@ -1327,7 +1335,7 @@ pub fn identity(cert_pem: Str, key_pem: Str) -> Result<Identity, Str> {
 // X25519 secret, `kem_rand` 32 fresh random bytes for ML-KEM encapsulation,
 // `random` 32 fresh random bytes and `salt` 32 fresh random bytes for an
 // RSA-PSS signature (all independent, from `crypto.random`).
-pub fn server(id: Identity, secret: Str, kem_rand: Str, random: Str, salt: Str) -> Session
+pub fn server(id: Identity, secret: Secret<Str>, kem_rand: Secret<Str>, random: Str, salt: Str) -> Session
     requires len(secret) == 32 && len(kem_rand) == 32 && len(random) == 32 && len(salt) == 32
     ensures session_ok(result)
 {
@@ -1344,7 +1352,8 @@ pub fn server_for(io: Rand, id: Identity) -> Option<Session>
     if len(r) != 128 {
         return None
     }
-    return Some(server(id, substr(r, 0, 32), substr(r, 32, 64), substr(r, 64, 96), substr(r, 96, 128)))
+    // the ServerHello random and the PSS salt are sent in the clear
+    return Some(server(id, substr(r, 0, 32), substr(r, 32, 64), declassify(substr(r, 64, 96)), declassify(substr(r, 96, 128))))
 }
 
 // The run-time form of `session_ok`, for callers that keep sessions where
@@ -1697,7 +1706,7 @@ fn hrr_random() -> Str
 
 // The server's side of the key exchange: the group, the key share to send
 // and the shared secret.
-struct KeyShare { group: Int, share: Str, secret: Str }
+struct KeyShare { group: Int, share: Str, secret: Secret<Str> }
 
 fn server_key_share(c: Session, h: Hello) -> Option<KeyShare>
     requires session_ok(c)
@@ -1774,7 +1783,7 @@ fn server_flight(c: Session, msg: Str, h: Hello) -> Step
         Ok(vb) => {
             let cv = message(15, vb)
             d.transcript = d.transcript + cv
-            let fin = message(20, finished(g, d.s_secret, th(d)))
+            let fin = message(20, declassify(finished(g, d.s_secret, th(d))))
             d.transcript = d.transcript + fin
             let s = protect_split(d, handshake(), ee + ct + cv + fin)
             d = s.session
@@ -1799,7 +1808,8 @@ fn on_client_finished(c: Session, msg: Str, body: Str) -> Step
     ensures session_ok(result.session)
 {
     let g = crypto.Sha256
-    if !crypto.equal(body, finished(g, c.c_secret, th(c))) {
+    // whether the peer knew the handshake secret decides the handshake
+    if !declassify(crypto.equal(body, finished(g, c.c_secret, th(c)))) {
         return Step { session: failed(c, "bad client Finished"), out: "" }
     }
     var d = c
@@ -1914,7 +1924,7 @@ pub fn dial(io: Handshake, host: Str, port: Int, roots: [x509.Cert], timeout_ms:
     let d = net.dial(io, host, port, timeout_ms)
     match d {
         Ok(tcp) => {
-            return handshake_on(io, tcp, client_roots(substr(r, 0, 32), substr(r, 32, 96), substr(r, 96, 128), roots, host, now), deadline)
+            return handshake_on(io, tcp, client_roots(substr(r, 0, 32), substr(r, 32, 96), declassify(substr(r, 96, 128)), roots, host, now), deadline)
         }
         Err(why) => {
             return Err(why)
@@ -1922,7 +1932,8 @@ pub fn dial(io: Handshake, host: Str, port: Int, roots: [x509.Cert], timeout_ms:
     }
 }
 
-fn core_or(o: Option<Str>) -> Str {
+// Random bytes from `crypto.random`, or "" if there were none.
+fn core_or(o: Option<Secret<Str>>) -> Secret<Str> {
     match o {
         Some(s) => { return s }
         None => { return "" }
@@ -1991,7 +2002,7 @@ pub fn dial_pinned(io: Handshake, host: Str, port: Int, pin: Str, timeout_ms: In
     let d = net.dial(io, host, port, timeout_ms)
     match d {
         Ok(tcp) => {
-            return handshake_on(io, tcp, client(substr(r, 0, 32), substr(r, 32, 96), substr(r, 96, 128), pin, host), deadline)
+            return handshake_on(io, tcp, client(substr(r, 0, 32), substr(r, 32, 96), declassify(substr(r, 96, 128)), pin, host), deadline)
         }
         Err(why) => {
             return Err(why)

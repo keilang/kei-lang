@@ -368,6 +368,34 @@ fn main(io: Io) {
 - エフェクトに別の構文はありません。外界への作用は受け取るケイパビリティ、失敗は `Result`、停止しない可能性は `decreases *` で表します。
 - `kei cert` は関数ごとに `capabilities`（受け取るケイパビリティ）と `diverges`（`decreases *` の有無）を記録し、`kei cert --diff` と `kei review` はケイパビリティが増えた関数を示します。
 
+### 秘密値（Secret）
+
+鍵や共有秘密のように、値が処理時間に表れてはいけないものは `Secret<T>` で表します。`T` は `Int`・`Bool`・`Str` かその篩型です。構造体や配列の秘密の部分は、`Secret` のフィールドや要素にします。
+
+```kei
+// 鍵の各バイトを公開の値 c と xor する。分岐も添字も鍵に依存しない
+fn mask(k: Secret<Str>, c: Byte) -> Secret<Str>
+    ensures len(result) == len(k)
+{
+    var o: Secret<Str> = ""
+    var i = 0
+    while i < len(k)
+        invariant 0 <= i && i <= len(k) && len(o) == i
+        decreases len(k) - i
+    {
+        let b: Secret<Byte> = k[i]
+        o = o + from_byte(bit_xor(b, c))
+        i = i + 1
+    }
+    return o
+}
+```
+
+- 秘密のまま計算できる操作は次のとおりです。`+`・`-`・`*`・単項の `-`・`!`、固定幅整数のビット演算とラップ算術、連結、公開位置での `substr` と添字。結果は秘密になります。`len` の結果は公開です。
+- 次の使い方は K0241 です。`if`・`while`・`match`・`&&`・`||` の条件にすること。添字や `substr` の位置にすること。`==` などで比べること。`/`・`%`。秘密の量でのシフト。公開の引数・フィールド・戻り値・変数に渡すこと。`println` で表示すること。`to_str` で文字列にすること。`Secret` は `Show` を持たないので、秘密値を持つ構造体は `Show` を宣言できません。秘密の文字列は `crypto.equal` で比べます。答えも `Secret<Bool>` なので、MAC の検査は `declassify(crypto.equal(a, b))` と書きます。`Secret` という名前の型は宣言できません。
+- 公開値は、秘密を求める場所にそのまま渡せます。秘密を公開値に戻せるのは `declassify(x)` だけです。`kei cert` は declassify の行を関数ごとの `declassifies` に記録し、`kei review` はそれが増えた関数を人が読む項目に挙げます。
+- 仕様（`requires`・`ensures` など）の中では、`Secret<T>` は `T` そのものです。型は検査のあとで消えるので、証明の義務も生成される C も変わりません。保証するのは Kei のソースに秘密依存の分岐・添字がないことまでで、C コンパイラやプロセッサの振る舞いは対象外です（[ADR 0064](adr/0064-secret-values.md)）。
+
 ## 関数と契約
 
 ```kei fragment
@@ -669,6 +697,7 @@ while cond
 | `array(n, v)` | 長さ `n`、全要素 `v` の配列（`n >= 0` が証明義務） |
 | `push(xs, v)` | 末尾に `v` を足した配列。`xs = push(xs, v)` と書くとその場で追記（償却 O(1)） |
 | `old(p)` | `inout` 引数 `p` の呼び出し時の値（`ensures` 専用） |
+| `declassify(x)` | `Secret<T>` の値を意図して公開する（`kei cert` が行を記録） |
 
 ## 標準ライブラリ（コンパイラに同梱）
 
@@ -685,7 +714,7 @@ while cond
 | `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`contains`、`remove`、`size`、`key_at`、`value_at`）と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。各操作が不変条件 `ok(m)`（Set は `set_ok(s)`）を前提として保つため、Map を変更するループの不変条件には `strmap.ok(m)` を書く（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
 | `std/intmap` | `Int` キー版（API は `std/strmap` と同じ） |
 | `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, JsonError>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, JsonError>`。出力は必ず同じ値に解析し直せる）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)） |
-| `std/crypto` | `sha256`・`sha384`・`sha512`・`hash`（`Hash` は `Sha256`・`Sha384`・`Sha512`）、`hmac`、`hkdf_extract`/`hkdf_expand`、ChaCha20-Poly1305 の `seal`/`open`（`open` は改ざんを検出すると `None`）、`x25519_public`/`x25519`（全ゼロの共有鍵は `None`）、`ed25519_public`/`ed25519_sign`/`ed25519_verify`、証明書チェーンの署名検証用の `p256_verify`・`rsa_pss_verify`・`rsa_pkcs1_verify`・`rsa_key_ok`（RSA は 2048〜8192 ビット、[ADR 0019](adr/0019-certificate-chain-signatures.md)）、TLS サーバーの署名用の `rsa_pss_sign`、耐量子の鍵カプセル化 ML-KEM-768（`mlkem768_keygen`/`mlkem768_generate`/`mlkem768_encaps`/`mlkem768_decaps`）と `sha3_256`、定数時間の `equal`、`random(rng, n)`（`Rand` が必要）。鍵と nonce の長さは `requires` の証明義務。プリミティブは同梱の HACL\*（検証済み C）、ML-KEM と SHA-3 は同梱の libcrux（検証済み C）、HMAC・HKDF は Kei 製（[ADR 0018](adr/0018-bundled-hacl-crypto.md)、[ADR 0026](adr/0026-hybrid-key-exchange.md)） |
+| `std/crypto` | `sha256`・`sha384`・`sha512`・`hash`（`Hash` は `Sha256`・`Sha384`・`Sha512`）、`hmac`、`hkdf_extract`/`hkdf_expand`、ChaCha20-Poly1305 の `seal`/`open`（`open` は改ざんを検出すると `None`）、`x25519_public`/`x25519`（全ゼロの共有鍵は `None`）、`ed25519_public`/`ed25519_sign`/`ed25519_verify`、証明書チェーンの署名検証用の `p256_verify`・`rsa_pss_verify`・`rsa_pkcs1_verify`・`rsa_key_ok`（RSA は 2048〜8192 ビット、[ADR 0019](adr/0019-certificate-chain-signatures.md)）、TLS サーバーの署名用の `rsa_pss_sign`、耐量子の鍵カプセル化 ML-KEM-768（`mlkem768_keygen`/`mlkem768_generate`/`mlkem768_encaps`/`mlkem768_decaps`）と `sha3_256`、定数時間の `equal`、`random(rng, n)`（`Rand` が必要）。鍵・共有秘密・平文・乱数は `Secret<Str>`。鍵と nonce の長さは `requires` の証明義務。プリミティブは同梱の HACL\*（検証済み C）、ML-KEM と SHA-3 は同梱の libcrux（検証済み C）、HMAC・HKDF は Kei 製（[ADR 0018](adr/0018-bundled-hacl-crypto.md)、[ADR 0026](adr/0026-hybrid-key-exchange.md)） |
 | `std/tls` | TLS 1.3（RFC 8446）の鍵スケジュール（`expand_label`、`derive_secret`、`early_secret`/`handshake_secret`/`master_secret`、`traffic_keys`、`finished`、`next_traffic_secret`）、レコード保護（`seal_record`/`open_record`（ChaCha20-Poly1305）、`record_length`、`nonce`、`alert_for`）、クライアントとサーバー（純粋な状態機械 `Session`（`client_roots`/`client`/`server`/`input`/`seal`/`close`）と、ブロッキングの `dial`/`dial_pinned`/`accept`/`write`/`read`/`shutdown`）、サーバーの身元 `identity`、ルートストア `system_roots`/`roots_of`、使われた鍵交換 `key_exchange`。暗号スイートは現在 `TLS_CHACHA20_POLY1305_SHA256` のみ。鍵交換は X25519MLKEM768 を優先し、相手が対応しなければ X25519 にフォールバック（[ADR 0026](adr/0026-hybrid-key-exchange.md)）。`dial` はサーバーの証明書チェーンを `std/x509` で検証し、ハンドシェイクの署名は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れる（[ADR 0019](adr/0019-certificate-chain-signatures.md)）。`dial_pinned` は固定した Ed25519 公開鍵（ピン）でサーバーを信頼する。サーバーも Ed25519 と 3072 ビット以上の RSA-PSS だけで署名する（[ADR 0025](adr/0025-tls-server.md)）。セッション再開・クライアント証明書は今後（[ADR 0021](adr/0021-tls-protocol-in-kei.md)） |
 | `std/x509` | X.509 証明書（RFC 5280）: 厳格な DER 解析 `parse`（`Cert`: 署名対象部分・署名アルゴリズム `SigAlg`・発行者と主体の DER・有効期間・公開鍵 `PublicKey`・拡張 `Ext`）、`pem_certs`/`pem_blocks`、秘密鍵の `private_key`（`PrivateKey`）/`key_matches`、`check_signature`（[ADR 0019](adr/0019-certificate-chain-signatures.md) の一覧）、SAN の DNS 名による `matches_host`、チェーン検証 `verify(chain, roots, host, now)`、`time_of_unix`、`der_read`。I/O を持たず全関数を証明済み（[ADR 0023](adr/0023-x509-validation.md)） |
 | `std/encoding` | `hex_encode`/`hex_decode`、`base64_encode`/`base64_decode`（`=` パディング必須）、`base64url_encode`/`base64url_decode`（パディングなし、`=` は拒否）、`utf8_error`/`is_utf8`（UTF-8 検証）、`percent_encode`/`percent_decode`。復号関数は `Result<Str, DecodeError>`（成功時は `Ok(バイト列)`、失敗時は最初の不正バイト位置を `at` フィールドに持つ `Err(DecodeError)`）を返し、非正規形は拒否 |
@@ -724,7 +753,7 @@ while cond
 | 範囲 | 種類 |
 |---|---|
 | `K01xx` | 字句・構文 |
-| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` ケイパビリティのない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰、`K0229` スコープとタスクの誤用、`K0230` 呼び出しか `assert` のない `example`、`K0231` action のないプロトコルや値を 1 つずつ試せない action の引数、`K0232` プロトコルの不変条件の違反や action の失敗、`K0233` 一度も実行されない action、`K0234` どの不変条件も必要としないガード（警告）、`K0235` プロトコルと合わない actor、`K0236` ランダムな action の列でプロトコルから外れる actor、`K0240` 帰納法で証明できないプロトコルの不変条件（警告）） |
+| `K02xx` | 名前・型・ケイパビリティ・import（`K0217` `inout` の誤用、`K0218` ケイパビリティのない関数での `decreases *`、`K0219` ジェネリクスの誤用（型引数を推論できないなど）、`K0220` ジェネリクスのインスタンスが多すぎる、`K0221` 循環 import、`K0222` パッケージなし、`K0223` 未使用 import、`K0224` モジュール/チェックサム、`K0225` `?` の誤用、`K0227` 関数値の誤用、`K0228` 関数値を経由した再帰、`K0229` スコープとタスクの誤用、`K0230` 呼び出しか `assert` のない `example`、`K0231` action のないプロトコルや値を 1 つずつ試せない action の引数、`K0232` プロトコルの不変条件の違反や action の失敗、`K0233` 一度も実行されない action、`K0234` どの不変条件も必要としないガード（警告）、`K0235` プロトコルと合わない actor、`K0236` ランダムな action の列でプロトコルから外れる actor、`K0240` 帰納法で証明できないプロトコルの不変条件（警告）、`K0241` 秘密値に依存する分岐・添字・比較・除算や、公開の場所への受け渡し） |
 | `K03xx` | 証明（`K0301` 反例あり、`K0302` タイムアウト、`K0303` ソルバなし、`K0304` 矛盾した `requires`、`K0305` 自明な `ensures`、`K0306` 生き残った変異体、`K0308` どの結果も満たせない `ensures`） |
 | `K04xx` | プロパティベーステスト |
 | `K05xx` | C コンパイル |
