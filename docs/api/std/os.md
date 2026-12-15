@@ -161,8 +161,8 @@ pub fn run_io(proc: Proc, argv: [Str], input: Str) -> Output
 ```
 
 Runs a program (searched in PATH) with arguments, gives it `input` on
-standard input, and waits for it. Its standard error goes to this
-program's standard error.
+standard input, and waits for it. Its standard error is inherited from
+the current process.
 
 ### `env`
 
