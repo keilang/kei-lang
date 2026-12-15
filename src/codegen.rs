@@ -906,12 +906,20 @@ pub fn is_mlkem_extern(short: &str) -> bool {
     short.starts_with("crypto_mlkem") || short.starts_with("crypto_sha3")
 }
 
+/// Whether a `crypto_` extern is implemented by mldsa-native (runtime/mldsa).
+pub fn is_mldsa_extern(short: &str) -> bool {
+    short.starts_with("crypto_mldsa")
+}
+
 /// The worker pool for `scope` (programs built with KEI_THREADS).
 const RUNTIME_THREADS: &str = include_str!("../runtime/threads.c");
 
-/// libcrux's ML-KEM-768 and SHA-3, only for programs that call them (the
+/// libcrux's ML-KEM-768/1024 and SHA-3, only for programs that call them (the
 /// file is large and adds seconds to every C build).
 const RUNTIME_MLKEM: &str = concat!(include_str!("../runtime/libcrux/mlkem.c"), include_str!("../runtime/crypto_mlkem.c"));
+/// mldsa-native's ML-DSA-44/65/87, only for programs that call them, for
+/// the same reason.
+const RUNTIME_MLDSA: &str = concat!(include_str!("../runtime/mldsa/mldsa.c"), include_str!("../runtime/crypto_mldsa.c"));
 
 const RUNTIME_NET: &str = r#"/* ---- std/net: TCP sockets, a readiness poller (epoll / kqueue), clocks and
    worker processes. A handle is (generation << 32) | fd: a handle used after
@@ -3794,7 +3802,7 @@ impl<'a> Cg<'a> {
     pub fn program(&mut self) {
         let reach = self.reachable_fns();
         let is_reach = |f: &FnDecl| reach.as_ref().is_none_or(|r| r.contains(f.name.as_str()));
-        let (mut need_os, mut need_net, mut need_crypto, mut need_mlkem) = (false, false, false, false);
+        let (mut need_os, mut need_net, mut need_crypto, mut need_mlkem, mut need_mldsa) = (false, false, false, false, false);
         for f in &self.prog.fns {
             if f.kind == FnKind::Extern && is_reach(f) {
                 let short = f.name.rsplit("_x2e_").next().unwrap_or(&f.name);
@@ -3810,6 +3818,7 @@ impl<'a> Cg<'a> {
                         need_os = true;
                         need_crypto = true;
                         need_mlkem |= is_mlkem_extern(c);
+                        need_mldsa |= is_mldsa_extern(c);
                     }
                     _ => {
                         need_os = true;
@@ -3856,6 +3865,9 @@ impl<'a> Cg<'a> {
         }
         if need_mlkem {
             self.out.push_str(RUNTIME_MLKEM);
+        }
+        if need_mldsa {
+            self.out.push_str(RUNTIME_MLDSA);
         }
         self.out.push('\n');
         self.type_decls();

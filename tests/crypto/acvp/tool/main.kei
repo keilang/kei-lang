@@ -1,0 +1,188 @@
+// Runs the NIST ACVP test vectors on stdin (written by tests/crypto/acvp/gen.py)
+// against std/crypto and prints `fail KIND ID` for each case that does not
+// match, then `passed N of M`. Used by tests/stdlib.rs.
+import "std/core"
+import "std/crypto"
+import "std/encoding"
+import "std/os"
+import "std/strings"
+
+fn bytes(h: Str) -> Str {
+    if h == "-" {
+        return ""
+    }
+    return core.ok_or(encoding.hex_decode(h), "")
+}
+
+fn digest(s: Str) -> Str {
+    return encoding.hex_encode(crypto.sha3_256(s))
+}
+
+fn param(l: Str) -> crypto.MlDsa {
+    return if l == "44" { crypto.MlDsa44 } else if l == "65" { crypto.MlDsa65 } else { crypto.MlDsa87 }
+}
+
+// mldsa-keygen ID LEVEL SEED SHA3(PK) SHA3(SK)
+fn mldsa_keygen(f: [Str]) -> Bool
+    requires len(f) == 6
+{
+    let seed = bytes(f[3])
+    if len(seed) != 32 {
+        return false
+    }
+    let k = crypto.mldsa_keygen(param(f[2]), seed)
+    return digest(k.public) == f[4] && digest(k.secret) == f[5]
+}
+
+// mldsa-sign ID LEVEL SK MSG CTX RND SHA3(SIG)
+fn mldsa_sign(f: [Str]) -> Bool
+    requires len(f) == 8
+{
+    let p = param(f[2])
+    let sk = bytes(f[3])
+    let ctx = bytes(f[5])
+    let rnd = bytes(f[6])
+    if len(sk) != crypto.mldsa_secret_size(p) || len(ctx) > 255 || len(rnd) != 32 {
+        return false
+    }
+    match crypto.mldsa_sign(p, sk, bytes(f[4]), ctx, rnd) {
+        Some(s) => {
+            return digest(s) == f[7]
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+// mldsa-verify ID LEVEL PK MSG CTX SIG OK
+fn mldsa_verify(f: [Str]) -> Bool
+    requires len(f) == 8
+{
+    let ok = crypto.mldsa_verify(param(f[2]), bytes(f[3]), bytes(f[4]), bytes(f[5]), bytes(f[6]))
+    return ok == (f[7] == "1")
+}
+
+fn kem_keys(l: Str, seed: Str) -> crypto.MlKemKeys
+    requires len(seed) == 64
+{
+    return if l == "768" { crypto.mlkem768_keygen(seed) } else { crypto.mlkem1024_keygen(seed) }
+}
+
+fn kem_encaps(l: Str, ek: Str, m: Str) -> Option<crypto.Encapsulated>
+    requires len(m) == 32
+{
+    return if l == "768" { crypto.mlkem768_encaps(ek, m) } else { crypto.mlkem1024_encaps(ek, m) }
+}
+
+// mlkem-keygen ID LEVEL D||Z SHA3(EK) SHA3(DK)
+fn mlkem_keygen(f: [Str]) -> Bool
+    requires len(f) == 6
+{
+    let seed = bytes(f[3])
+    if len(seed) != 64 {
+        return false
+    }
+    let k = kem_keys(f[2], seed)
+    return digest(k.ek) == f[4] && digest(k.dk) == f[5]
+}
+
+// mlkem-encaps ID LEVEL EK M SHA3(C) K
+fn mlkem_encaps(f: [Str]) -> Bool
+    requires len(f) == 7
+{
+    let m = bytes(f[4])
+    if len(m) != 32 {
+        return false
+    }
+    match kem_encaps(f[2], bytes(f[3]), m) {
+        Some(e) => {
+            return digest(e.ct) == f[5] && encoding.hex_encode(e.secret) == f[6]
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+// mlkem-decaps ID LEVEL DK C K
+fn mlkem_decaps(f: [Str]) -> Bool
+    requires len(f) == 6
+{
+    let dk = bytes(f[3])
+    let c = bytes(f[4])
+    if f[2] == "768" && len(dk) == 2400 && len(c) == 1088 {
+        return encoding.hex_encode(crypto.mlkem768_decaps(dk, c)) == f[5]
+    }
+    if f[2] == "1024" && len(dk) == 3168 && len(c) == 1568 {
+        return encoding.hex_encode(crypto.mlkem1024_decaps(dk, c)) == f[5]
+    }
+    return false
+}
+
+// mlkem-ekcheck ID LEVEL EK OK: encapsulation accepts exactly the valid keys
+fn mlkem_ekcheck(f: [Str]) -> Bool
+    requires len(f) == 5
+{
+    let m = bytes("0000000000000000000000000000000000000000000000000000000000000000")
+    if len(m) != 32 {
+        return false
+    }
+    let accepted = kem_encaps(f[2], bytes(f[3]), m) is Some
+    return accepted == (f[4] == "1")
+}
+
+fn check(f: [Str]) -> Bool {
+    let n = len(f)
+    if n == 0 {
+        return false
+    }
+    let k = f[0]
+    if k == "mldsa-keygen" && n == 6 {
+        return mldsa_keygen(f)
+    }
+    if k == "mldsa-sign" && n == 8 {
+        return mldsa_sign(f)
+    }
+    if k == "mldsa-verify" && n == 8 {
+        return mldsa_verify(f)
+    }
+    if k == "mlkem-keygen" && n == 6 {
+        return mlkem_keygen(f)
+    }
+    if k == "mlkem-encaps" && n == 7 {
+        return mlkem_encaps(f)
+    }
+    if k == "mlkem-decaps" && n == 6 {
+        return mlkem_decaps(f)
+    }
+    if k == "mlkem-ekcheck" && n == 5 {
+        return mlkem_ekcheck(f)
+    }
+    return false
+}
+
+fn main(io: Io) {
+    let lines = strings.split(os.read_stdin(io), "\n")
+    var passed = 0
+    var total = 0
+    var i = 0
+    while i < len(lines)
+        invariant 0 <= i && i <= len(lines)
+        invariant 0 <= passed && passed <= total && total <= i
+        decreases len(lines) - i
+    {
+        let f = strings.fields(lines[i])
+        if len(f) > 0 && !strings.has_prefix(f[0], "#") {
+            total = total + 1
+            if check(f) {
+                passed = passed + 1
+            } else {
+                let id = if len(f) > 1 { f[1] } else { "?" }
+                println(io, "fail " + f[0] + " " + id)
+            }
+        }
+        i = i + 1
+    }
+    println(io, "passed " + to_str(passed) + " of " + to_str(total))
+}

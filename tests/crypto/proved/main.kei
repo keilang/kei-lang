@@ -1,7 +1,8 @@
 // Imports std/crypto so that `kei verify --strict` proves every function of
 // the package (std packages are proved through a program that uses them).
 // It also calls the signature checks so that cross builds compile the
-// HACL* P-256 and RSA code, and ML-KEM so that they compile libcrux.
+// HACL* P-256 and RSA code, ML-KEM so that they compile libcrux, and ML-DSA
+// so that they compile mldsa-native.
 import "std/crypto"
 import "std/os"
 
@@ -19,6 +20,29 @@ fn main(io: Io) {
         }
         _ => {
             os.print(io, "kem refused\n")
+        }
+    }
+    match crypto.mlkem1024_encaps_random(io, crypto.mlkem1024_keygen(h).ek) {
+        Some(e2) => {
+            os.print(io, "kem1024 ok\n")
+        }
+        _ => {
+            os.print(io, "kem1024 refused\n")
+        }
+    }
+    match crypto.mldsa_generate(crypto.MlDsa87, io) {
+        Some(dk) => {
+            match crypto.mldsa_sign_random(crypto.MlDsa87, io, dk.secret, "m", "") {
+                Some(s) => {
+                    os.print(io, if crypto.mldsa_verify(crypto.MlDsa87, dk.public, "m", "", s) { "dsa ok\n" } else { "dsa invalid\n" })
+                }
+                _ => {
+                    os.print(io, "dsa refused\n")
+                }
+            }
+        }
+        _ => {
+            os.print(io, "no randomness\n")
         }
     }
 }

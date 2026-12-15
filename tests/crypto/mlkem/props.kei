@@ -1,4 +1,4 @@
-// ML-KEM-768 and SHA3-256 in std/crypto, checked by `kei test`. The
+// ML-KEM-768/1024 and SHA3-256 in std/crypto, checked by `kei test`. The
 // known-answer vectors are the 100 NIST KAT cases for FIPS 203 ML-KEM-768,
 // as libcrux publishes them (libcrux-ml-kem/extracts/c/generated/tests/
 // mlkem768_nistkats.json): the keys and ciphertext are compared through
@@ -81,6 +81,21 @@ property mlkem768_round_trip(a: Str, b: Str) {
             assert crypto.mlkem768_decaps(k.dk, e.ct) == e.secret
             // a tampered ciphertext gives an unrelated secret, not an error
             assert crypto.mlkem768_decaps(k.dk, flip(e.ct, len(a) % 1088)) != e.secret
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+property mlkem1024_round_trip(a: Str, b: Str) {
+    let k = crypto.mlkem1024_keygen(crypto.sha512(a))
+    match crypto.mlkem1024_encaps(k.ek, crypto.sha256(b)) {
+        Some(e) => {
+            assert crypto.mlkem1024_decaps(k.dk, e.ct) == e.secret
+            assert crypto.mlkem1024_decaps(k.dk, flip(e.ct, len(a) % 1568)) != e.secret
+            // a 768 key is not a 1024 key
+            assert crypto.mlkem1024_encaps(crypto.mlkem768_keygen(crypto.sha512(a)).ek, crypto.sha256(b)) is None
         }
         _ => {
             assert false

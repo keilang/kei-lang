@@ -2202,6 +2202,9 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     if c.prog.fns.iter().any(|f| f.kind == FnKind::Extern && codegen::is_mlkem_extern(f.name.rsplit('.').next().unwrap_or(&f.name))) {
         trusted_base.push("libcrux verified C for ML-KEM and SHA-3 in std/crypto (runtime/libcrux, see its header for the commit)");
     }
+    if c.prog.fns.iter().any(|f| f.kind == FnKind::Extern && codegen::is_mldsa_extern(f.name.rsplit('.').next().unwrap_or(&f.name))) {
+        trusted_base.push("mldsa-native C (CBMC-proved free of undefined behaviour) for ML-DSA in std/crypto (runtime/mldsa, see its header for the version)");
+    }
     if out.reports.iter().any(|r| r.lean > 0) {
         trusted_base.push("Lean 4 kernel and Kei's translation of obligations to Lean (proved(lean), see src/lean.rs)");
     }

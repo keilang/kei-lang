@@ -1,0 +1,68 @@
+// ML-DSA in std/crypto, checked by `kei test`: what is signed verifies, and
+// a changed message, context, signature or key does not. The NIST ACVP
+// vectors are checked by tests/crypto/acvp.
+import "std/crypto"
+
+// ML-DSA-44, -65 and -87 for 0, 1 and 2 (and so on, modulo 3).
+fn param(n: Int) -> crypto.MlDsa
+    requires 0 <= n
+{
+    let k = n % 3
+    return if k == 0 { crypto.MlDsa44 } else if k == 1 { crypto.MlDsa65 } else { crypto.MlDsa87 }
+}
+
+fn flip(s: Str, i: Int) -> Str
+    requires 0 <= i && i < len(s)
+{
+    let one: Byte = 1
+    return substr(s, 0, i) + from_byte(bit_xor(s[i], one)) + substr(s, i + 1, len(s))
+}
+
+property mldsa_round_trip(n: Int, a: Str, msg: Str, c: Str) {
+    let m = if n < 0 { 0 - n % 3 } else { n % 3 }
+    let p = param(m)
+    let k = crypto.mldsa_keygen(p, crypto.sha256(a))
+    let ctx = substr(c, 0, if len(c) < 255 { len(c) } else { 255 })
+    match crypto.mldsa_sign(p, k.secret, msg, ctx, crypto.sha256(msg)) {
+        Some(s) => {
+            assert crypto.mldsa_verify(p, k.public, msg, ctx, s)
+            assert !crypto.mldsa_verify(p, k.public, msg + "x", ctx, s)
+            assert !crypto.mldsa_verify(p, k.public, msg, ctx + "x", s)
+            assert !crypto.mldsa_verify(p, k.public, msg, ctx, flip(s, len(a) % len(s)))
+            let other = crypto.mldsa_keygen(p, crypto.sha256(a + "x"))
+            assert !crypto.mldsa_verify(p, other.public, msg, ctx, s)
+            // a signature of another parameter set is the wrong length
+            assert !crypto.mldsa_verify(param(m + 1), k.public, msg, ctx, s)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+// The same seed gives the same keys, the same `rnd` gives the same
+// signature, and another `rnd` a different one.
+property mldsa_deterministic(a: Str, msg: Str) {
+    let p = crypto.MlDsa44
+    let k = crypto.mldsa_keygen(p, crypto.sha256(a))
+    let k2 = crypto.mldsa_keygen(p, crypto.sha256(a))
+    assert k.public == k2.public && k.secret == k2.secret
+    let rnd0 = "00000000000000000000000000000000"
+    let s1 = crypto.mldsa_sign(p, k.secret, msg, "", rnd0)
+    let s2 = crypto.mldsa_sign(p, k.secret, msg, "", rnd0)
+    assert s1 == s2
+    let s3 = crypto.mldsa_sign(p, k.secret, msg, "", crypto.sha256(a))
+    assert s3 != s1
+}
+
+// A secret key gives back its public key; a damaged one is refused.
+property mldsa_public_from_secret(n: Int, a: Str) {
+    let m = if n < 0 { 0 - n % 3 } else { n % 3 }
+    let p = param(m)
+    let k = crypto.mldsa_keygen(p, crypto.sha256(a))
+    assert crypto.mldsa_public_from_secret(p, k.secret) == Some(k.public)
+    // the public-key hash tr (bytes 64..127) no longer matches
+    assert crypto.mldsa_public_from_secret(p, flip(k.secret, 64 + len(a) % 64)) is None
+    assert crypto.mldsa_public_from_secret(p, k.secret + "x") is None
+    assert crypto.mldsa_public_from_secret(param(m + 1), k.secret) is None
+}
