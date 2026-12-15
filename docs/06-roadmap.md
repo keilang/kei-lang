@@ -240,6 +240,7 @@ graph LR
 **L7b `Hash`・`Show` と `Map<K, V>`**
 - 内容: 構造から決まる `Hash`（`hash(x) -> U64`）と、宣言で選ぶ `Show`（秘密がログに出ないよう自動にしない）。任意のキー型の `Map<K: Hash, V>`、`Option<T>` の `Ord`。
 - 完了条件: `Map<K, V>` の各操作の契約が proved で、`std/strmap`・`std/intmap` と同等の速さ。
+- 実装（`Hash` と `Map<K, V>`）: `Hash` は `Eq` と同じく型の構造から決まり（`F64` は持たない）、`hash_of(x)` は値を決めない `Int` とした。証明はハッシュの値に頼れない。`std/hashmap` の `Map<K, V>` と `Set<K>` は全操作の契約が proved で、文字列キーは `std/strmap` より速く、整数キーは `std/intmap` と同じ速さ。`Option<T>` は `Ord` を宣言した（[ADR 0062](adr/0062-hash-and-generic-maps.md)、`tests/hash.rs`）。`Show` は未着手。
 
 **L8 言語仕様の凍結**
 - 完了条件: `kei spec` の出力（文法 + 意味論）が 30 ページ以内。互換性ポリシー（Go 1 互換の約束に相当）を `docs/` に明記。破壊的変更の移行は `kei fix` で自動化できる。

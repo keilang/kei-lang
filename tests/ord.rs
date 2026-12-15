@@ -47,7 +47,7 @@ fn constraint_mistakes_are_reported() {
         ("err4.kei", "K0238", "`==` in code needs `Eq`, which `Bag` does not have"),
         ("err5.kei", "K0239", "`Bag` declares `Ord`, but its part of type `[Int]` has no order"),
         ("err6.kei", "K0239", "`Eq` is not declared"),
-        ("err7.kei", "K0239", "unknown constraint `Hash`"),
+        ("err7.kei", "K0239", "unknown constraint `Default`"),
         ("err8.kei", "K0239", "`Tree` declares `Ord`, but a recursive type has no order"),
         ("err9.kei", "K0238", "`<` needs `Ord`, and arrays have no order"),
         ("err10.kei", "K0239", "a type's parameters take no constraints"),

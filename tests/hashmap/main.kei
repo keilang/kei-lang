@@ -1,0 +1,70 @@
+// Maps and sets keyed by values of any type with `Hash` (L7b).
+
+import "std/hashmap"
+
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+// a key whose hash mixes a string with other parts
+struct Label {
+    name: Str,
+    alt: Option<Str>,
+    on: Bool,
+}
+
+enum Color {
+    Red,
+    Rgb(Int, Int, Int),
+}
+
+fn count_words(words: [Str]) -> hashmap.Map<Str, Int>
+    ensures hashmap.ok(result)
+{
+    var m: hashmap.Map<Str, Int> = hashmap.new()
+    var i = 0
+    while i < len(words)
+        invariant 0 <= i && i <= len(words) && hashmap.ok(m)
+        decreases len(words) - i
+    {
+        let c = hashmap.get(m, words[i])
+        match c {
+            Some(n) => {
+                if n < 1000000 {
+                    hashmap.put(&m, words[i], n + 1)
+                }
+            }
+            None => {
+                hashmap.put(&m, words[i], 1)
+            }
+        }
+        i = i + 1
+    }
+    return m
+}
+
+fn main(io: Io) {
+    let m = count_words(["a", "b", "a", "c", "a"])
+    println(io, hashmap.size(m))
+    println(io, hashmap.get(m, "a") == Some(3))
+    var grid: hashmap.Map<Point, Str> = hashmap.new()
+    hashmap.put(&grid, Point { x: 1, y: 2 }, "rock")
+    hashmap.put(&grid, Point { x: 2, y: 1 }, "tree")
+    println(io, hashmap.contains(grid, Point { x: 1, y: 2 }))
+    let removed = hashmap.remove(&grid, Point { x: 1, y: 2 })
+    println(io, removed)
+    println(io, hashmap.contains(grid, Point { x: 1, y: 2 }))
+    var seen: hashmap.Set<Color> = hashmap.new_set()
+    let a = hashmap.set_add(&seen, Rgb(1, 2, 3))
+    let b = hashmap.set_add(&seen, Red)
+    let c = hashmap.set_add(&seen, Rgb(1, 2, 3))
+    println(io, a && b && !c)
+    println(io, hashmap.set_size(seen))
+    var labels: hashmap.Map<Label, Int> = hashmap.new()
+    hashmap.put(&labels, Label { name: "a", alt: None, on: true }, 1)
+    hashmap.put(&labels, Label { name: "a", alt: Some("b"), on: true }, 2)
+    hashmap.put(&labels, Label { name: "a", alt: None, on: true }, 3)
+    println(io, hashmap.size(labels))
+    println(io, hashmap.get(labels, Label { name: "a", alt: None, on: true }) == Some(3))
+}

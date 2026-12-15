@@ -2569,10 +2569,11 @@ impl<'a> Cg<'a> {
                     None => (format!("(kei_task_wait(&v_{t}.t), v_{t}.r)"), rt),
                     Some(o) => {
                         // Some(result) if the task ran, None if its scope cancelled it first
-                        let some = self.enums.get(o.as_str()).map(|en| en.variants[0].name.clone()).unwrap_or_default();
+                        let (some, ts, tn) = self.option_tags(o);
                         let shared = self.share(format!("v_{t}.r"), &rt);
-                        let c =
-                            format!("(kei_task_wait(&v_{t}.t) ? ((k_{o}){{ .tag = 0, .{some}__0 = {shared} }}) : ((k_{o}){{ .tag = 1 }}))");
+                        let c = format!(
+                            "(kei_task_wait(&v_{t}.t) ? ((k_{o}){{ .tag = {ts}, .{some}__0 = {shared} }}) : ((k_{o}){{ .tag = {tn} }}))"
+                        );
                         (c, TypeRef::Named(o.clone()))
                     }
                 }
@@ -2710,6 +2711,28 @@ impl<'a> Cg<'a> {
         }
         if crate::verify::is_u64_builtin(name) {
             return self.u64_conv(name, args, spec, line);
+        }
+        if name == "__hash_mix" {
+            // a struct's or enum's hash takes one more part (L7b)
+            let a = self.borrow(&args[0], spec).0;
+            let h = self.borrow(&args[1], spec).0;
+            return (format!("((int64_t)(((uint64_t)({a}) * 31u + (uint64_t)({h})) % 2147483647u))"), TypeRef::Int);
+        }
+        if crate::verify::prim_hash(name).is_some() {
+            // a hash of a base type (L7b): any value in 0..2^31 that equal
+            // values share. These are the hashes of std/intmap and
+            // std/strmap (the string's polynomial wraps in 64 bits and is
+            // reduced once), which spread keys that differ in their last
+            // digits over neighboring slots.
+            let x = self.borrow(&args[0], spec).0;
+            let t = match name {
+                "__hash_str" => format!(
+                    "({{ kei_arr *k_hs = {x}; uint64_t k_h = 0; for (int64_t k_i = 0; k_i < k_hs->len; k_i++) k_h = k_h * 1000003u + k_hs->data[k_i] + 1u; (int64_t)(k_h % 2147483647u); }})"
+                ),
+                "__hash_bool" => format!("(({x}) ? INT64_C(1) : INT64_C(0))"),
+                _ => format!("({{ int64_t k_m = ({x}) % INT64_C(2147483647); if (k_m < 0) k_m += INT64_C(2147483647); k_m * INT64_C(48271) % INT64_C(2147483647); }})"),
+            };
+            return (t, TypeRef::Int);
         }
         if name == "__str_le" || name == "__str_lt" {
             // the bytewise order of strings (L7, ADR 0052)
@@ -3308,10 +3331,10 @@ impl<'a> Cg<'a> {
                 let (_, send, sv, _) = &slots[i];
                 let (t, v) = match &init.kind {
                     ExprKind::Recv(_, o) => {
-                        let some = self.enums.get(o.as_str()).map(|en| en.variants[0].name.clone()).unwrap_or_default();
+                        let (some, ts, tn) = self.option_tags(o);
                         let t = ty.clone().unwrap_or(TypeRef::Named(o.clone()));
                         let ct = self.cty(&t);
-                        (t, format!("{ks}[{i}].ok ? ({ct}){{ .tag = 0, .{some}__0 = {sv} }} : ({ct}){{ .tag = 1 }}"))
+                        (t, format!("{ks}[{i}].ok ? ({ct}){{ .tag = {ts}, .{some}__0 = {sv} }} : ({ct}){{ .tag = {tn} }}"))
                     }
                     _ => {
                         debug_assert!(*send);
@@ -3549,15 +3572,24 @@ impl<'a> Cg<'a> {
         n
     }
 
+    /// The `Some` variant of Option instance `o`, its tag and `None`'s tag
+    /// (found by their shapes, not by their order).
+    fn option_tags(&self, o: &str) -> (String, usize, usize) {
+        let Some(en) = self.enums.get(o) else { return (String::new(), 0, 1) };
+        let ts = en.variants.iter().position(|v| !v.fields.is_empty()).unwrap_or(0);
+        let tn = en.variants.iter().position(|v| v.fields.is_empty()).unwrap_or(1);
+        (en.variants[ts].name.clone(), ts, tn)
+    }
+
     /// `c.recv()`: Some(the oldest value), or None once the channel is
     /// closed and empty (`o` is the Option instance).
     fn chan_recv_fn(&mut self, elem: &TypeRef, o: &str) -> String {
         let n = format!("kcr_{o}");
         if self.chan_done.insert(n.clone()) {
-            let some = self.enums.get(o).map(|en| en.variants[0].name.clone()).unwrap_or_default();
+            let (some, ts, tn) = self.option_tags(o);
             let _ = writeln!(
                 self.chan_out,
-                "static k_{o} {n}(kei_chan *c) {{ {} v; if (kei_chan_recv(c, &v)) return (k_{o}){{ .tag = 0, .{some}__0 = v }}; return (k_{o}){{ .tag = 1 }}; }}",
+                "static k_{o} {n}(kei_chan *c) {{ {} v; if (kei_chan_recv(c, &v)) return (k_{o}){{ .tag = {ts}, .{some}__0 = v }}; return (k_{o}){{ .tag = {tn} }}; }}",
                 self.cty(elem)
             );
         }

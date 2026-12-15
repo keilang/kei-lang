@@ -165,11 +165,13 @@ fn main(io: Io) {
 
 ### Constraints
 
-`Eq` (`==` and `!=` in code) and `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`) are the only constraints, and types have them by their structure; no code implements them. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`, `<T: Ord + Eq>`. Without a constraint, comparing values of a type parameter is `K0237`; a type argument that lacks a constraint its parameter asks for is `K0238`.
+`Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`) and `Hash` (`hash_of(x)`, and `Eq`) are the only constraints, and types have them by their structure; no code implements them. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`, `<K: Hash, V>`. Without a constraint, comparing values of a type parameter is `K0237`; a type argument that lacks a constraint its parameter asks for is `K0238`.
 
-- `Int`, `F64`, `Bool` (`false < true`), `Str` (bytewise, which for UTF-8 is code point order), `U64` (unsigned) and their refinements have both.
-- A struct or enum has `Eq` when every field and payload has it. It has `Ord` only when it declares it, `struct Version: Ord { .. }`: values are ordered by the fields in declaration order, an enum's by its variants in declaration order and then their payloads. Every part must be ordered (`K0239`). A generic type that declares `Ord` has it for the instances whose type arguments have it.
-- Arrays, function values and recursive types have neither in code. Specifications compare every type with structural `==`.
+- `Int`, `F64`, `Bool` (`false < true`), `Str` (bytewise, which for UTF-8 is code point order), `U64` (unsigned) and their refinements have `Eq` and `Ord`. All but `F64` have `Hash` (equal floats can differ in their bits).
+- A struct or enum has `Eq` (and `Hash`) when every field and payload has it; neither is declared. It has `Ord` only when it declares it, `struct Version: Ord { .. }`: values are ordered by the fields in declaration order, an enum's by its variants in declaration order and then their payloads. Every part must be ordered (`K0239`). A generic type that declares `Ord` has it for the instances whose type arguments have it.
+- `Option<T>` declares `Ord`: `None` comes first, then `Some` values by their contents.
+- `hash_of(x)` is an `Int` in `0..2^31`, the same for equal values. Nothing else about it is specified, so no proof can depend on its value.
+- Arrays, function values and recursive types have none of them in code. Specifications compare every type with structural `==`.
 - Each type has one order. For another order, sort by a key: `arrays.sort_by_key(people, fn(p: Person) -> Int { return p.age })`; for several keys, use a key struct that declares `Ord`.
 
 ```kei
@@ -802,6 +804,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int` (strict, `Result<Int, ParseError>`), `format_int`, `parse_bool`, `quote`, `unquote` |
 | `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` (no format strings) |
+| `std/hashmap` | `Map<K, V>` for any key type with `Hash` and `Set<K>`, with the same functions and `ok(m)` as `std/strmap` (`hashmap.Map<Point, Str>`, `hashmap.new()`). |
 | `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `contains`, `remove`, `size`, `key_at`, `value_at`; `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_at`. Every operation requires and preserves `ok(m)` (`set_ok(s)`), so loops that change a map need `invariant strmap.ok(m)`. |
 | `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (rejects invalid UTF-8, duplicate keys, lone surrogates, deep nesting), `encode`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
 | `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` and reject non-canonical input |
@@ -888,9 +891,9 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0234` | a guard that no protocol invariant needs (warning) |
 | `K0235` | an actor that does not match its protocol (no protocol of that name in its package, an unknown action, other parameters or parameter types, no action) |
 | `K0236` | an actor whose view parts from its protocol's state, or whose action fails, on a random action sequence |
-| `K0237` | a comparison on a type parameter without the constraint it needs (`T: Ord`, `T: Eq`) |
-| `K0238` | a comparison or a type argument whose type lacks `Eq` or `Ord` |
-| `K0239` | a malformed constraint (unknown name, `Eq` declared, a part without an order, a recursive type declared `Ord`) |
+| `K0237` | a comparison or `hash_of` on a type parameter without the constraint it needs (`T: Ord`, `T: Eq`, `T: Hash`) |
+| `K0238` | a comparison, `hash_of` or a type argument whose type lacks `Eq`, `Ord` or `Hash` |
+| `K0239` | a malformed constraint (unknown name, `Eq` or `Hash` declared, a part without an order, a recursive type declared `Ord`) |
 | `K0240` | protocol invariants not proved by induction: known only for the explored states (warning) |
 | `K0241` | a secret value decides a branch, an index, a comparison or a division, or goes where a public value is expected |
 | `K0301` | counterexample found |

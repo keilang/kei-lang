@@ -26,7 +26,9 @@ pub type I32 = Int where -2147483648 <= self && self < 2147483648
 // operations (ADR 0030).
 pub type U64 = Int where true
 
-pub enum Option<T> { Some(T), None }
+// `None` comes before every `Some`, and `Some` values are ordered by their
+// contents, when the contents have an order.
+pub enum Option<T>: Ord { None, Some(T) }
 
 pub enum Result<T, E> { Ok(T), Err(E) }
 

@@ -1,0 +1,4 @@
+struct Key: Hash {
+    a: Int,
+}
+fn main() {}

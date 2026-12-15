@@ -73,8 +73,11 @@ operations (ADR 0030).
 ### `Option`
 
 ```kei
-pub enum Option<T> { Some(T), None }
+pub enum Option<T>: Ord { None, Some(T) }
 ```
+
+`None` comes before every `Some`, and `Some` values are ordered by their
+contents, when the contents have an order.
 
 ### `Result`
 
