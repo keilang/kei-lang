@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds runtime/libcrux/mlkem.c: the portable ML-KEM-768 of libcrux
+"""Builds runtime/libcrux/mlkem.c: the portable ML-KEM-768 and -1024 of libcrux
 (formally verified in F* via hax, extracted to C with Charon/Eurydice/KaRaMeL),
 with its local headers inlined, as one C file that `kei` appends to programs
 that call the ML-KEM functions of std/crypto.
@@ -17,6 +17,7 @@ SOURCES = [
     "libcrux_sha3_portable.c",
     "libcrux_mlkem_portable.c",
     "libcrux_mlkem768_portable.c",
+    "libcrux_mlkem1024_portable.c",
 ]
 
 root, commit = sys.argv[1], sys.argv[2]

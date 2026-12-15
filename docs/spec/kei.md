@@ -784,7 +784,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/os` | `read_file`, `write_file`, `read_stdin`, `print`, `eprint`, `args` (without the program name), `exit`, `list_dir`, `real_path`, `run`, `env` |
 | `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `workers`, `stopping` (clocks are in `std/time`) |
 | `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, `https://` with certificate verification) |
-| `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768, certificate signature checks (P-256, RSA-PSS, RSA PKCS#1 v1.5), `rsa_pss_sign`, constant-time `equal`, `random` (`Rand`) |
+| `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768/1024, ML-DSA-44/65/87 (`MlDsa`, `mldsa_sign`, `mldsa_verify`), certificate signature checks (P-256, RSA-PSS, RSA PKCS#1 v1.5), `rsa_pss_sign`, constant-time `equal`, `random` (`Rand`) |
 | `std/tls` | TLS 1.3 only, ChaCha20-Poly1305, X25519MLKEM768 preferred with X25519 fallback; client `dial` (certificate chain verified), `dial_pinned`, server `identity`, `accept`; the protocol is a pure state machine `Session` |
 | `std/x509` | strict DER certificate parsing, PEM, private keys, `verify(chain, roots, host, now)` |
 

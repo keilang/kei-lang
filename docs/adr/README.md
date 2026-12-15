@@ -63,6 +63,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0058](0058-diagnostic-reasons.md) | 多義な診断コードに、安定した `reason` を付ける | 採用 |
 | [0059](0059-deterministic-simulation.md) | 決定的シミュレーションは main を単一スレッドのスケジューラで走らせる | 採用 |
 | [0060](0060-specification-reads-within-bounds.md) | 仕様の中の添字・`substr`・関数呼び出しにもコードと同じ前提を課す | 採用 |
+| [0061](0061-ml-dsa-and-ml-kem-1024.md) | ML-DSA は mldsa-native の C を同梱し、ML-KEM-1024 を加える | 採用 |
 
 ## 書き方
 
