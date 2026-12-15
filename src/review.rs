@@ -466,7 +466,14 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
                 r.read.push(item("added", "New example: check it states what you intend", n, &level, plus(&text), String::new()));
             } else if n.starts_with("__showc<") {
                 // a type turned into text for the first time (ADR 0063)
-                r.read.push(item("shown", "A type is now shown with `to_str`: check that it holds no secret", n, &level, vec![], String::new()));
+                r.read.push(item(
+                    "shown",
+                    "A type is now shown with `to_str`: check that it holds no secret",
+                    n,
+                    &level,
+                    vec![],
+                    String::new(),
+                ));
             } else if interface(f) {
                 r.read.push(item("added", "New function: read its contract", n, &level, plus(&text), String::new()));
             } else if proved(&level) {
