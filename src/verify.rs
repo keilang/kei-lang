@@ -4708,6 +4708,343 @@ pub fn dump_vcs(prog: &Program) -> String {
     o
 }
 
+/// MBQI and array extensionality, on or off. Every script sets both: z3
+/// keeps them across `(reset)`, so a script that left them to the previous
+/// one would get whatever the solver process ran before (an obligation
+/// proved after one function and not after another). The fast pass turns
+/// them off when string lambdas (`str_canon`, `str_cat`, `str_sub`)
+/// occur, which avoids multi-second loops on unprovable obligations (any
+/// that needs them falls through to the exact pass).
+fn solver_options(on: bool) -> &'static str {
+    if on {
+        "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional true)\n"
+    } else {
+        "(set-option :smt.mbqi false)\n(set-option :smt.array.extensional false)\n"
+    }
+}
+
+/// The exact pass's header: every datatype, both preludes, the recursive
+/// definitions and every constant, with models on.
+fn exact_header(ctx: &ProgCtx, g: &Gen, timeout_ms: u64) -> String {
+    let mut h = String::new();
+    h.push_str("(reset)\n");
+    h.push_str("(set-option :produce-models true)\n");
+    h.push_str(&perturb_options(perturb_seed()));
+    let _ = writeln!(h, "(set-option :timeout {timeout_ms})");
+    // MBQI finds counterexamples; array extensionality is left off, which
+    // only weakens the theory (an `unsat` stays sound) and keeps queries
+    // that compare arrays built from lambdas from timing out
+    h.push_str("(set-option :smt.mbqi true)\n(set-option :smt.array.extensional false)\n");
+    h.push_str(ctx.datatypes_full());
+    h.push_str(PRELUDE);
+    h.push_str(STR_PRELUDE);
+    h.push_str(&g.rec_defs);
+    for (_, name, so, _) in &g.decls {
+        let _ = writeln!(h, "(declare-const {name} {so})");
+    }
+    h
+}
+
+/// The exact pass's assertions for an obligation: the full definitions of
+/// the long string literals it mentions, then all its facts.
+fn exact_assumptions(g: &Gen, vc: &Vc) -> String {
+    let mut out = String::new();
+    if !g.str_lit_facts.is_empty() {
+        let mut used_cids: HashSet<u32> = HashSet::new();
+        for &fid in &vc.assume {
+            used_cids.extend(g.facts[fid as usize].syms.iter().copied());
+        }
+        let (gsyms, _, _) = extract_syms_and_sels(&vc.goal, &g.is_const, false);
+        used_cids.extend(gsyms);
+        for &(cid, _, full_fid) in &g.str_lit_facts {
+            if used_cids.contains(&cid) {
+                out.push_str("(assert ");
+                out.push_str(&g.facts[full_fid as usize].text);
+                out.push_str(")\n");
+            }
+        }
+    }
+    for &fid in &vc.assume {
+        out.push_str("(assert ");
+        out.push_str(&g.facts[fid as usize].text);
+        out.push_str(")\n");
+    }
+    out
+}
+
+/// What is left for the fast pass: the obligations whose simplified goal
+/// is trivial, the others with their pruned facts (each distinct one once),
+/// the obligation each duplicate repeats, and the constants they use.
+struct Pruning {
+    trivial: Vec<bool>,
+    pruned: Vec<(usize, Vec<FactId>, String)>,
+    dup_of: Vec<Option<usize>>,
+    used: HashSet<u32>,
+}
+
+impl Pruning {
+    fn none(n: usize) -> Pruning {
+        Pruning { trivial: vec![false; n], pruned: Vec::new(), dup_of: vec![None; n], used: HashSet::new() }
+    }
+}
+
+fn pruning(g: &Gen) -> Pruning {
+    let mut p = Pruning::none(g.vcs.len());
+    let mut dedup_map: HashMap<(Vec<FactId>, String), usize> = HashMap::new();
+    for (i, vc) in g.vcs.iter().enumerate() {
+        let Some(goal) = simplify_goal(g, vc) else {
+            p.trivial[i] = true;
+            continue;
+        };
+        let (pruned, used_ids) = prune_vc(g, vc, &goal);
+        if let Some(&orig) = dedup_map.get(&(pruned.clone(), goal.clone())) {
+            p.dup_of[i] = Some(orig);
+            continue;
+        }
+        p.used.extend(used_ids);
+        dedup_map.insert((pruned.clone(), goal.clone()), i);
+        p.pruned.push((i, pruned, goal));
+    }
+    p
+}
+
+/// The fast pass's scripts for the pruned obligations, in the chunks they
+/// are sent in: a minimal header (the datatypes and preludes the facts
+/// use), then the obligations in a trie of `(push 1)`/`(pop 1)` scopes so
+/// facts they share are asserted once. Each obligation answers after an
+/// `(echo "@@VC i")`.
+fn fast_chunks(
+    ctx: &ProgCtx,
+    g: &Gen,
+    pruned_vcs: &mut [(usize, Vec<FactId>, String)],
+    all_used_ids: &HashSet<u32>,
+    timeout_ms: u64,
+    limit: usize,
+) -> Vec<String> {
+    let mut used_types: HashSet<TypeRef> = HashSet::new();
+    let mut decl_buf = String::new();
+    for (id, name, so, ty) in &g.decls {
+        if all_used_ids.contains(id) {
+            used_types.insert(ty.clone());
+            let _ = writeln!(decl_buf, "(declare-const {name} {so})");
+        }
+    }
+    let mut need_prelude = false;
+    let mut need_str_prelude = false;
+    let mut scan_texts: Vec<&str> = Vec::new();
+    let mut seen_facts: HashSet<FactId> = HashSet::new();
+    let str_ops = |t: &str| {
+        t.contains("str_eq") || t.contains("str_canon") || t.contains("str_cat") || t.contains("str_sub") || t.contains("str_of_int")
+    };
+    for (_, facts, goal) in pruned_vcs.iter() {
+        let goal = goal.as_str();
+        scan_texts.push(goal);
+        if goal.contains("tdiv") || goal.contains("tmod") {
+            need_prelude = true;
+        }
+        if str_ops(goal) {
+            need_str_prelude = true;
+        }
+        for &fid in facts {
+            if seen_facts.insert(fid) {
+                let t = g.facts[fid as usize].text.as_str();
+                scan_texts.push(t);
+                if t.contains("tdiv") || t.contains("tmod") {
+                    need_prelude = true;
+                }
+                if str_ops(t) {
+                    need_str_prelude = true;
+                }
+            }
+        }
+    }
+
+    let mut hdr = String::new();
+    hdr.push_str("(reset)\n");
+    hdr.push_str("(set-option :produce-models false)\n");
+    hdr.push_str(&perturb_options(perturb_seed()));
+    let fast_timeout = timeout_ms.min(2000);
+    let _ = writeln!(hdr, "(set-option :timeout {fast_timeout})");
+    let has_str_ops = need_str_prelude;
+    hdr.push_str(solver_options(!has_str_ops));
+    if g.rec_defs.is_empty() {
+        hdr.push_str(&ctx.datatypes_subset(&used_types, &scan_texts, need_str_prelude));
+    } else {
+        hdr.push_str(ctx.datatypes_full());
+        need_prelude = true;
+        need_str_prelude = true;
+    }
+    if need_prelude {
+        hdr.push_str(PRELUDE);
+    }
+    if need_str_prelude {
+        hdr.push_str(STR_PRELUDE_PROOF);
+    }
+    hdr.push_str(&g.rec_defs_proof);
+    hdr.push_str(&decl_buf);
+
+    let mut chunks = Vec::new();
+    let mut chunk = hdr;
+    if pruned_vcs.len() == 1 {
+        // a single obligation: no `(push 1)`/`(pop 1)`, so Z3 uses its full
+        // non-incremental solver
+        let (i, ref facts, ref goal) = pruned_vcs[0];
+        let mut facts = facts.clone();
+        let seed = perturb_seed();
+        if seed != 0 {
+            facts.sort_unstable_by_key(|&a| mix(seed, a as u64));
+        }
+        for &fid in &facts {
+            chunk.push_str("(assert ");
+            chunk.push_str(&g.facts[fid as usize].text);
+            chunk.push_str(")\n");
+        }
+        chunk.push_str("(assert (not ");
+        chunk.push_str(goal);
+        chunk.push_str("))\n");
+        let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)");
+        chunks.push(chunk);
+        return chunks;
+    }
+    // Order each obligation's facts by descending frequency across
+    // obligations so shared assumptions float to the root of the trie and
+    // are asserted once instead of once per branch.
+    let mut freq: Vec<u32> = vec![0; g.facts.len()];
+    for (_, facts, _) in pruned_vcs.iter() {
+        for &fid in facts {
+            freq[fid as usize] += 1;
+        }
+    }
+    for (_, facts, _) in pruned_vcs.iter_mut() {
+        let seed = perturb_seed();
+        facts.sort_unstable_by(|&a, &b| {
+            let tie = if seed == 0 { a.cmp(&b) } else { mix(seed, a as u64).cmp(&mix(seed, b as u64)) };
+            freq[b as usize].cmp(&freq[a as usize]).then(tie)
+        });
+    }
+    pruned_vcs.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+
+    struct Trie<'g> {
+        g: &'g Gen<'g>,
+        chunk: String,
+        in_chunk: usize,
+        limit: usize,
+        chunks: Vec<String>,
+    }
+    fn emit(t: &mut Trie, slice: &[(usize, Vec<FactId>, String)], depth: usize, is_root: bool) {
+        if slice.is_empty() {
+            return;
+        }
+        let first = &slice[0].1;
+        let last = &slice[slice.len() - 1].1;
+        let mut common = depth;
+        while common < first.len() && common < last.len() && first[common] == last[common] {
+            common += 1;
+        }
+        let pushed = !is_root && common > depth;
+        if pushed {
+            t.chunk.push_str("(push 1)\n");
+        }
+        for &fid in &first[depth..common] {
+            t.chunk.push_str("(assert ");
+            t.chunk.push_str(&t.g.facts[fid as usize].text);
+            t.chunk.push_str(")\n");
+        }
+        let mut pos = 0usize;
+        while pos < slice.len() && slice[pos].1.len() == common {
+            let i = slice[pos].0;
+            t.chunk.push_str("(push 1)\n(assert (not ");
+            t.chunk.push_str(&slice[pos].2);
+            t.chunk.push_str("))\n");
+            let _ = writeln!(t.chunk, "(echo \"@@VC {i}\")\n(check-sat)\n(pop 1)");
+            t.in_chunk += 1;
+            if t.in_chunk >= t.limit {
+                t.chunks.push(std::mem::take(&mut t.chunk));
+                t.in_chunk = 0;
+            }
+            pos += 1;
+        }
+        while pos < slice.len() {
+            let key = slice[pos].1[common];
+            let mut end = pos + 1;
+            while end < slice.len() && slice[end].1[common] == key {
+                end += 1;
+            }
+            emit(t, &slice[pos..end], common, false);
+            pos = end;
+        }
+        if pushed {
+            t.chunk.push_str("(pop 1)\n");
+        }
+    }
+    let mut t = Trie { g, chunk, in_chunk: 0, limit, chunks };
+    emit(&mut t, pruned_vcs, 0, true);
+    // the scopes left open after the last obligation need not be closed:
+    // the next pass starts with `(reset)`
+    if t.in_chunk > 0 {
+        t.chunks.push(t.chunk);
+    }
+    t.chunks
+}
+
+/// The verdict on each function, with a 10-second timeout: `(verdict NAME
+/// STATUS PROVED TOTAL)`, or `(verdict NAME error)` when the solver could
+/// not be run. `kei __vcs --verdicts` (roadmap R2e), which compiler/verify
+/// must reach by driving Z3 itself.
+pub fn dump_verdicts(prog: &Program) -> String {
+    let ctx = ProgCtx::new(prog);
+    let mut worker = None;
+    let mut o = String::new();
+    for f in prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name)) {
+        match verify_probe_retry(&ctx, f, 10_000, &mut worker, Probe::None) {
+            Ok((r, _)) => {
+                let st = match r.status {
+                    Status::Proved => "proved",
+                    Status::Failed => "failed",
+                    Status::Unknown => "unknown",
+                };
+                let _ = writeln!(o, "(verdict {} {st} {} {})", f.name, r.proved, r.obligations);
+            }
+            Err(_) => {
+                let _ = writeln!(o, "(verdict {} error)", f.name);
+            }
+        }
+    }
+    o
+}
+
+/// The scripts the solver would be sent for each function, with a fixed
+/// 10-second timeout and no perturbation: the fast pass's chunks
+/// (`;; chunk`), then the exact pass's header (`;; exact`) and the query of
+/// every obligation (`;; vc I`), as if each fell through to it. `kei __vcs
+/// --smt` (roadmap R2e), which compiler/verify must reproduce exactly.
+pub fn dump_smt(prog: &Program) -> String {
+    let ctx = ProgCtx::new(prog);
+    let mut o = String::new();
+    for f in prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name)) {
+        let (g, _) = gen_vcs(&ctx, f, Probe::None);
+        let _ = writeln!(o, ";; fn {}", f.name);
+        if g.vcs.is_empty() {
+            continue;
+        }
+        let mut p = pruning(&g);
+        if !p.pruned.is_empty() {
+            for chunk in fast_chunks(&ctx, &g, &mut p.pruned, &p.used, 10_000, 64) {
+                o.push_str(";; chunk\n");
+                o.push_str(&chunk);
+            }
+        }
+        o.push_str(";; exact\n");
+        o.push_str(&exact_header(&ctx, &g, 10_000));
+        for (i, vc) in g.vcs.iter().enumerate() {
+            let _ = writeln!(o, ";; vc {i}");
+            o.push_str(&exact_assumptions(&g, vc));
+            let _ = writeln!(o, "(assert (not {}))\n(check-sat)", vc.goal);
+        }
+    }
+    o
+}
+
 fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<Z3Worker>, probe: Probe) -> OneResult {
     let mut diags = Vec::new();
     let trace = std::env::var("KEI_TRACE").is_ok();
@@ -4726,31 +5063,14 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
     let mut vc_contradicts: Vec<bool> = vec![false; n_vcs];
 
     // Step 1: trivial syntactic discharge + Modus Ponens goal reduction + COI pruning + dedup.
-    let mut pruned_vcs: Vec<(usize, Vec<FactId>, String)> = Vec::new();
-    let mut dedup_map: HashMap<(Vec<FactId>, String), usize> = HashMap::new();
-    let mut dup_of: Vec<Option<usize>> = vec![None; n_vcs];
-    let mut all_used_ids: HashSet<u32> = HashSet::new();
-
-    for (i, vc) in g.vcs.iter().enumerate() {
-        // a probe goes straight to the exact pass: its goal (`false` for
-        // vacuity) names no symbols, so pruning would drop every fact
-        if probe.contract_only() {
-            continue;
-        }
-        let Some(goal) = simplify_goal(&g, vc) else {
+    // A probe goes straight to the exact pass: its goal (`false` for
+    // vacuity) names no symbols, so pruning would drop every fact.
+    let Pruning { trivial, pruned: pruned_vcs, dup_of, used: all_used_ids } =
+        if probe.contract_only() { Pruning::none(n_vcs) } else { pruning(&g) };
+    for (i, t) in trivial.iter().enumerate() {
+        if *t {
             vc_status[i] = Some("unsat".to_string());
-            continue;
-        };
-        let (pruned, used_ids) = prune_vc(&g, vc, &goal);
-        if let Some(&orig) = dedup_map.get(&(pruned.clone(), goal.clone())) {
-            dup_of[i] = Some(orig);
-            continue;
         }
-        for id in used_ids {
-            all_used_ids.insert(id);
-        }
-        dedup_map.insert((pruned.clone(), goal.clone()), i);
-        pruned_vcs.push((i, pruned, goal));
     }
 
     let t1 = std::time::Instant::now();
@@ -4770,117 +5090,26 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
         }
         // Step 2: Fast pass with COI-pruned incremental push/pop and minimal header.
         if !pruned_vcs.is_empty() {
-            let mut used_types: HashSet<TypeRef> = HashSet::new();
-            let mut decl_buf = String::new();
-            for (id, name, so, ty) in &g.decls {
-                if all_used_ids.contains(id) {
-                    used_types.insert(ty.clone());
-                    let _ = writeln!(decl_buf, "(declare-const {name} {so})");
-                }
-            }
-            let mut need_prelude = false;
-            let mut need_str_prelude = false;
-            let mut scan_texts: Vec<&str> = Vec::new();
-            let mut seen_facts: HashSet<FactId> = HashSet::new();
-            for (_, facts, goal) in &pruned_vcs {
-                let goal = goal.as_str();
-                scan_texts.push(goal);
-                if goal.contains("tdiv") || goal.contains("tmod") {
-                    need_prelude = true;
-                }
-                if goal.contains("str_eq")
-                    || goal.contains("str_canon")
-                    || goal.contains("str_cat")
-                    || goal.contains("str_sub")
-                    || goal.contains("str_of_int")
-                {
-                    need_str_prelude = true;
-                }
-                for &fid in facts {
-                    if seen_facts.insert(fid) {
-                        let t = g.facts[fid as usize].text.as_str();
-                        scan_texts.push(t);
-                        if t.contains("tdiv") || t.contains("tmod") {
-                            need_prelude = true;
-                        }
-                        if t.contains("str_eq")
-                            || t.contains("str_canon")
-                            || t.contains("str_cat")
-                            || t.contains("str_sub")
-                            || t.contains("str_of_int")
-                        {
-                            need_str_prelude = true;
-                        }
-                    }
-                }
-            }
-
-            let mut hdr = String::new();
-            hdr.push_str("(reset)\n");
-            hdr.push_str("(set-option :produce-models false)\n");
-            hdr.push_str(&perturb_options(perturb_seed()));
-            let fast_timeout = timeout_ms.min(2000);
-            let _ = writeln!(hdr, "(set-option :timeout {fast_timeout})");
-            let has_str_ops = need_str_prelude;
-            if g.rec_defs.is_empty() {
-                hdr.push_str(&ctx.datatypes_subset(&used_types, &scan_texts, need_str_prelude));
-            } else {
-                hdr.push_str(ctx.datatypes_full());
-                need_prelude = true;
-                need_str_prelude = true;
-            }
-            if need_prelude {
-                hdr.push_str(PRELUDE);
-            }
-            if need_str_prelude {
-                if has_str_ops {
-                    // Step 2 only accepts `unsat`; when string lambdas (`str_canon`,
-                    // `str_cat`, `str_sub`) are actually used in this function's VCs,
-                    // disabling MBQI and array extensionality avoids multi-second
-                    // loops on unprovable VCs (any VC that genuinely needs them falls
-                    // through to Step 3).
-                    hdr.push_str("(set-option :smt.mbqi false)\n");
-                    hdr.push_str("(set-option :smt.array.extensional false)\n");
-                }
-                hdr.push_str(STR_PRELUDE_PROOF);
-            }
-            hdr.push_str(&g.rec_defs_proof);
-            hdr.push_str(&decl_buf);
-
-            // Emit VCs in chunks (keeps pipe buffers bounded with zero deadlock risk)
-            // while keeping the incremental push/pop stack alive across chunks.
-            let mut chunk = hdr;
-            let mut in_chunk = 0usize;
-            let mut batch_idx = 0usize;
-
-            let flush_chunk = |worker: &mut Option<Z3Worker>,
-                               chunk: &mut String,
-                               batch_idx: &mut usize,
-                               vc_status: &mut [Option<String>],
-                               total_bytes: &mut usize|
-             -> Result<(), Diag> {
-                if chunk.is_empty() {
-                    return Ok(());
-                }
+            // a mutant flushes often so its deadline is checked often
+            let limit = if probe == Probe::Mutant { 8 } else { 64 };
+            for (batch_idx, chunk) in fast_chunks(ctx, &g, &mut pruned_vcs, &all_used_ids, timeout_ms, limit).into_iter().enumerate() {
                 if probe == Probe::Mutant && t0.elapsed() > MUTANT_DEADLINE {
                     return Err(Diag::error("K0302", f.span, "mutant ran out of time".to_string()));
                 }
-                *total_bytes += chunk.len();
+                total_script_bytes += chunk.len();
                 if dump_smt {
-                    eprintln!(";; ---- {} (fast batch {}) ----\n{chunk}", f.name, *batch_idx);
+                    eprintln!(";; ---- {} (fast batch {batch_idx}) ----\n{chunk}", f.name);
                 }
-                let sentinel = format!("@@DONE_{}", *batch_idx);
-                *batch_idx += 1;
+                let sentinel = format!("@@DONE_{batch_idx}");
                 let w = ensure_worker(worker)
                     .map_err(|e| Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"))?;
-                let out = match w.send_and_read_until(chunk, &sentinel) {
+                let out = match w.send_and_read_until(&chunk, &sentinel) {
                     Ok(o) => o,
                     Err(e) => {
                         *worker = None;
                         return Err(Diag::error("K0303", f.span, e).with_hint("install z3 (e.g. `pip install z3-solver`) or set KEI_Z3"));
                     }
                 };
-                chunk.clear();
                 let mut cur: Option<usize> = None;
                 for line in out.lines() {
                     if let Some(rest) = line.strip_prefix("@@VC ") {
@@ -4890,113 +5119,6 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                     if let Some(idx) = cur.take() {
                         vc_status[idx] = Some(line.trim().to_string());
                     }
-                }
-                Ok(())
-            };
-
-            if pruned_vcs.len() == 1 {
-                // Single VC: avoid `(push 1)`/`(pop 1)` so Z3 uses its full non-incremental solver.
-                let (i, ref facts, ref goal) = pruned_vcs[0];
-                let mut facts = facts.clone();
-                let seed = perturb_seed();
-                if seed != 0 {
-                    facts.sort_unstable_by_key(|&a| mix(seed, a as u64));
-                }
-                for &fid in &facts {
-                    chunk.push_str("(assert ");
-                    chunk.push_str(&g.facts[fid as usize].text);
-                    chunk.push_str(")\n");
-                }
-                chunk.push_str("(assert (not ");
-                chunk.push_str(goal);
-                chunk.push_str("))\n");
-                let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)");
-                flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
-            } else {
-                // Order each VC's facts by descending frequency across VCs so shared
-                // assumptions float to the root of the incremental push/pop trie and
-                // are asserted once instead of once per branch.
-                let mut freq: Vec<u32> = vec![0; g.facts.len()];
-                for (_, facts, _) in &pruned_vcs {
-                    for &fid in facts {
-                        freq[fid as usize] += 1;
-                    }
-                }
-                for (_, facts, _) in &mut pruned_vcs {
-                    let seed = perturb_seed();
-                    facts.sort_unstable_by(|&a, &b| {
-                        let tie = if seed == 0 { a.cmp(&b) } else { mix(seed, a as u64).cmp(&mix(seed, b as u64)) };
-                        freq[b as usize].cmp(&freq[a as usize]).then(tie)
-                    });
-                }
-                pruned_vcs.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-
-                #[allow(clippy::too_many_arguments)]
-                fn emit_trie(
-                    g: &Gen,
-                    slice: &[(usize, Vec<FactId>, String)],
-                    depth: usize,
-                    is_root: bool,
-                    chunk: &mut String,
-                    in_chunk: &mut usize,
-                    limit: usize,
-                    flush: &mut dyn FnMut(&mut String) -> Result<(), Diag>,
-                ) -> Result<(), Diag> {
-                    if slice.is_empty() {
-                        return Ok(());
-                    }
-                    let first = &slice[0].1;
-                    let last = &slice[slice.len() - 1].1;
-                    let mut common = depth;
-                    while common < first.len() && common < last.len() && first[common] == last[common] {
-                        common += 1;
-                    }
-                    let pushed = !is_root && common > depth;
-                    if pushed {
-                        chunk.push_str("(push 1)\n");
-                    }
-                    for &fid in &first[depth..common] {
-                        chunk.push_str("(assert ");
-                        chunk.push_str(&g.facts[fid as usize].text);
-                        chunk.push_str(")\n");
-                    }
-                    let mut pos = 0usize;
-                    while pos < slice.len() && slice[pos].1.len() == common {
-                        let i = slice[pos].0;
-                        chunk.push_str("(push 1)\n(assert (not ");
-                        chunk.push_str(&slice[pos].2);
-                        chunk.push_str("))\n");
-                        let _ = writeln!(chunk, "(echo \"@@VC {i}\")\n(check-sat)\n(pop 1)");
-                        *in_chunk += 1;
-                        if *in_chunk >= limit {
-                            flush(chunk)?;
-                            *in_chunk = 0;
-                        }
-                        pos += 1;
-                    }
-                    while pos < slice.len() {
-                        let key = slice[pos].1[common];
-                        let mut end = pos + 1;
-                        while end < slice.len() && slice[end].1[common] == key {
-                            end += 1;
-                        }
-                        emit_trie(g, &slice[pos..end], common, false, chunk, in_chunk, limit, flush)?;
-                        pos = end;
-                    }
-                    if pushed {
-                        chunk.push_str("(pop 1)\n");
-                    }
-                    Ok(())
-                }
-
-                {
-                    let mut flush = |c: &mut String| flush_chunk(worker, c, &mut batch_idx, &mut vc_status, &mut total_script_bytes);
-                    // a mutant flushes often so its deadline is checked often
-                    let limit = if probe == Probe::Mutant { 8 } else { 64 };
-                    emit_trie(&g, &pruned_vcs, 0, true, &mut chunk, &mut in_chunk, limit, &mut flush)?;
-                }
-                if in_chunk > 0 {
-                    flush_chunk(worker, &mut chunk, &mut batch_idx, &mut vc_status, &mut total_script_bytes)?;
                 }
             }
         }
@@ -5023,39 +5145,11 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
         need_fallback.clear();
     }
     if !need_fallback.is_empty() {
-        let mut base_hdr = String::new();
-        base_hdr.push_str("(reset)\n");
-        base_hdr.push_str("(set-option :produce-models true)\n");
-        base_hdr.push_str(&perturb_options(perturb_seed()));
-        let _ = writeln!(base_hdr, "(set-option :timeout {timeout_ms})");
-        base_hdr.push_str(ctx.datatypes_full());
-        base_hdr.push_str(PRELUDE);
-        base_hdr.push_str(STR_PRELUDE);
-        base_hdr.push_str(&g.rec_defs);
-        for (_, name, so, _) in &g.decls {
-            let _ = writeln!(base_hdr, "(declare-const {name} {so})");
-        }
+        let base_hdr = exact_header(ctx, &g, timeout_ms);
 
         for &i in &need_fallback {
             let vc = &g.vcs[i];
-            // Assert exact definitions only for hoisted long string literals
-            // actually referenced by this VC's assumptions or goal.
-            let mut slit_buf = String::new();
-            if !g.str_lit_facts.is_empty() {
-                let mut used_cids: HashSet<u32> = HashSet::new();
-                for &fid in &vc.assume {
-                    used_cids.extend(g.facts[fid as usize].syms.iter().copied());
-                }
-                let (gsyms, _, _) = extract_syms_and_sels(&vc.goal, &g.is_const, false);
-                used_cids.extend(gsyms);
-                for &(cid, _, full_fid) in &g.str_lit_facts {
-                    if used_cids.contains(&cid) {
-                        slit_buf.push_str("(assert ");
-                        slit_buf.push_str(&g.facts[full_fid as usize].text);
-                        slit_buf.push_str(")\n");
-                    }
-                }
-            }
+            let assumed = exact_assumptions(&g, vc);
             // Z3's non-incremental and incremental solvers each give up (`unknown`) on
             // queries the other decides, so an undecided query is asked once more inside
             // `(push 1)`, which selects the incremental solver — unless the first call
@@ -5065,17 +5159,12 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
             // a contract probe asks once: undecided is an answer there
             let modes: &[bool] = if probe == Probe::None { &[false, true] } else { &[false] };
             for &scoped in modes {
-                let mut q = String::with_capacity(base_hdr.len() + slit_buf.len() + vc.assume.len() * 64 + vc.goal.len() + 64);
+                let mut q = String::with_capacity(base_hdr.len() + assumed.len() + vc.goal.len() + 64);
                 q.push_str(&base_hdr);
                 if scoped {
                     q.push_str("(push 1)\n");
                 }
-                q.push_str(&slit_buf);
-                for &fid in &vc.assume {
-                    q.push_str("(assert ");
-                    q.push_str(&g.facts[fid as usize].text);
-                    q.push_str(")\n");
-                }
+                q.push_str(&assumed);
                 q.push_str("(assert (not ");
                 q.push_str(&vc.goal);
                 q.push_str("))\n(check-sat)\n");
@@ -5134,12 +5223,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
                 if f.kind == FnKind::Example && vc.kind == "assertion" {
                     // the contracts allow another outcome; do they allow this one at all?
                     let mut q = base_hdr.clone();
-                    q.push_str(&slit_buf);
-                    for &fid in &vc.assume {
-                        q.push_str("(assert ");
-                        q.push_str(&g.facts[fid as usize].text);
-                        q.push_str(")\n");
-                    }
+                    q.push_str(&assumed);
                     q.push_str("(assert ");
                     q.push_str(&vc.goal);
                     q.push_str(")\n(check-sat)\n");

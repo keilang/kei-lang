@@ -1764,20 +1764,28 @@ fn build_harness(
 /// How many inputs `kei review` gives the old and the new body (roadmap X9).
 pub(crate) const OUTPUT_INPUTS: u64 = 500;
 
-/// `kei __vcs [--kei] PATH`: the verifier's obligations before solving, in
-/// the form compiler/verify reproduces (roadmap R2); with `--kei`, those
-/// of compiler/verify.
+/// `kei __vcs [--smt | --verdicts] [--kei] PATH`: the verifier's
+/// obligations before solving, in the form compiler/verify reproduces
+/// (roadmap R2), or with `--smt` the solver scripts made from them, or with
+/// `--verdicts` the verdict on each function; with `--kei`, those of
+/// compiler/verify.
 fn cmd_vcs(args: &[String]) -> i32 {
+    let mode = match args.first().map(String::as_str) {
+        Some("--smt") => "smt",
+        Some("--verdicts") => "verdicts",
+        _ => "vcs",
+    };
+    let args = if mode == "vcs" { args } else { &args[1..] };
     let (kei, path) = match args {
         [k, p] if k == "--kei" => (true, p),
         [p] => (false, p),
         _ => {
-            eprintln!("usage: kei __vcs [--kei] PATH");
+            eprintln!("usage: kei __vcs [--smt | --verdicts] [--kei] PATH");
             return 2;
         }
     };
     if kei {
-        return match front::kei_vcs(path) {
+        return match front::kei_vcs(path, mode) {
             Ok(t) => {
                 print!("{t}");
                 0
@@ -1790,7 +1798,14 @@ fn cmd_vcs(args: &[String]) -> i32 {
     }
     match front::load_checked(path) {
         Ok((prog, _)) => {
-            print!("{}", verify::dump_vcs(&prog));
+            print!(
+                "{}",
+                match mode {
+                    "smt" => verify::dump_smt(&prog),
+                    "verdicts" => verify::dump_verdicts(&prog),
+                    _ => verify::dump_vcs(&prog),
+                }
+            );
             0
         }
         Err(_) => {

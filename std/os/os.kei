@@ -49,5 +49,30 @@ pub extern fn real_path(fs: Fs, path: Str) -> Str
 pub extern fn run(proc: Proc, argv: [Str]) -> Int
     ensures -1 <= result && result <= 255
 
+// An exit status, or -1 if the program could not be run or was killed.
+pub type Status = Int where -1 <= self && self <= 255
+
+// What a program run by `run_io` wrote to standard output, and its exit
+// status.
+pub struct Output {
+    status: Status,
+    out: Str,
+}
+
+// Runs a program (searched in PATH) with arguments, gives it `input` on
+// standard input, and waits for it. Its standard error is inherited from
+// the current process.
+pub fn run_io(proc: Proc, argv: [Str], input: Str) -> Output {
+    let out = sys_run_io(proc, argv, input)
+    let status = sys_run_status(proc)
+    return Output { status: status, out: out }
+}
+
+extern fn sys_run_io(proc: Proc, argv: [Str], input: Str) -> Str
+
+// The exit status of the last `sys_run_io` call on this thread.
+extern fn sys_run_status(proc: Proc) -> Int
+    ensures -1 <= result && result <= 255
+
 // The value of an environment variable, or "" if it is not set.
 pub extern fn env(vars: Env, name: Str) -> Str

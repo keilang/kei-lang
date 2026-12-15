@@ -5,15 +5,22 @@
 //! goal is simplified and its facts pruned, before solving); `kei __vcs --kei
 //! PATH` writes what compiler/verify generates. Every function must be
 //! identical, line for line; one the port does not handle would be
-//! `(skip NAME "reason")`, and there must be none.
+//! `(skip NAME "reason")`, and there must be none. `kei __vcs --smt` writes
+//! the solver scripts made from them (the fast pass's chunks and the exact
+//! pass's queries), which must be identical too. `kei __vcs --verdicts
+//! --kei` verifies with compiler/verify driving Z3 itself; its verdicts
+//! must be those of src/verify.rs.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 
-fn vcs(kei: &str, root: &Path, path: &str, port: bool) -> Option<String> {
+fn vcs(kei: &str, root: &Path, path: &str, smt: bool, port: bool) -> Option<String> {
     let mut cmd = Command::new(kei);
     cmd.current_dir(root).arg("__vcs");
+    if smt {
+        cmd.arg("--smt");
+    }
     if port {
         cmd.arg("--kei");
     }
@@ -25,7 +32,7 @@ fn vcs(kei: &str, root: &Path, path: &str, port: bool) -> Option<String> {
 fn blocks(text: &str) -> Vec<(String, Vec<&str>)> {
     let mut out: Vec<(String, Vec<&str>)> = Vec::new();
     for l in text.lines() {
-        let head = l.strip_prefix("(fn ").or_else(|| l.strip_prefix("(skip "));
+        let head = l.strip_prefix("(fn ").or_else(|| l.strip_prefix("(skip ")).or_else(|| l.strip_prefix(";; fn "));
         match head {
             Some(rest) => {
                 let name: String = rest.chars().take_while(|c| *c != ' ' && *c != ')').collect();
@@ -71,6 +78,60 @@ fn paths(root: &Path) -> Vec<String> {
 
 #[test]
 fn kei_verifier_generates_the_same_obligations() {
+    let same = compare(false);
+    assert!(same >= 4950, "only {same} functions compared");
+}
+
+#[test]
+fn kei_verifier_writes_the_same_solver_scripts() {
+    let same = compare(true);
+    assert!(same >= 4950, "only {same} functions compared");
+}
+
+/// Verdicts take a solver run per obligation, so they are compared on a
+/// sample: the examples (proved, failing and tested functions alike), the
+/// examples' assertions that contradict or do not decide the contracts,
+/// failing protocol actions, and the standard library's strings.
+#[test]
+fn kei_verifier_reaches_the_same_verdicts() {
+    let kei = env!("CARGO_BIN_EXE_kei");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut sample: Vec<String> = paths(root).into_iter().filter(|p| p.starts_with("examples/") && p.ends_with(".kei")).collect();
+    for p in [
+        "tests/example/contradicts.kei",
+        "tests/example/undecided.kei",
+        "tests/protocol/action_fails.kei",
+        "std/strings",
+        "tests/ord/ok.kei",
+    ] {
+        sample.push(p.to_string());
+    }
+    let verdicts = |p: &str, port: bool| {
+        let mut cmd = Command::new(kei);
+        cmd.current_dir(root).args(["__vcs", "--verdicts"]);
+        if port {
+            cmd.arg("--kei");
+        }
+        let out = cmd.arg(p).output().expect("run kei");
+        assert!(out.status.success(), "{p}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let results: Vec<(String, String, String)> = std::thread::scope(|s| {
+        let hs: Vec<_> = sample.iter().map(|p| s.spawn(move || (p.clone(), verdicts(p, false), verdicts(p, true)))).collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut functions = 0;
+    for (p, rust, port) in &results {
+        assert_eq!(rust, port, "{p}: the verdicts differ");
+        functions += rust.lines().count();
+    }
+    assert!(functions >= 60, "only {functions} functions compared");
+    assert!(results.iter().any(|r| r.1.contains(" failed ")), "no failing function in the sample");
+}
+
+/// Compares the Rust and Kei outputs of every program; the number of
+/// identical functions.
+fn compare(smt: bool) -> usize {
     let kei = env!("CARGO_BIN_EXE_kei");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let all = paths(root);
@@ -78,7 +139,11 @@ fn kei_verifier_generates_the_same_obligations() {
         let chunks: Vec<&[String]> = all.chunks(all.len().div_ceil(4).max(1)).collect();
         let hs: Vec<_> = chunks
             .into_iter()
-            .map(|c| s.spawn(move || c.iter().map(|p| (p.clone(), vcs(kei, root, p, false), vcs(kei, root, p, true))).collect::<Vec<_>>()))
+            .map(|c| {
+                s.spawn(move || {
+                    c.iter().map(|p| (p.clone(), vcs(kei, root, p, smt, false), vcs(kei, root, p, smt, true))).collect::<Vec<_>>()
+                })
+            })
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
@@ -116,7 +181,7 @@ fn kei_verifier_generates_the_same_obligations() {
         }
     }
     let mut top: Vec<_> = reasons.into_iter().collect();
-    top.sort_by(|a, b| b.1.cmp(&a.1));
+    top.sort_by_key(|b| std::cmp::Reverse(b.1));
     eprintln!("identical: {same}, not ported yet: {skipped}");
     for (r, n) in top.iter().take(10) {
         eprintln!("  {n} {r}");
@@ -125,5 +190,5 @@ fn kei_verifier_generates_the_same_obligations() {
     // every function is ported (R2d): a change to the Rust generator must
     // come with the same change to compiler/verify
     assert!(skipped == 0, "{skipped} function(s) not ported");
-    assert!(same >= 4950, "only {same} functions compared");
+    same
 }

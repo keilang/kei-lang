@@ -61,6 +61,7 @@ const POST_STAGE0: &[&str] = &[
     "std/rand",
     "tests/stdref",
     "tests/fs",
+    "tests/proc",
     "tests/rand",
     "tests/tls",
     "tests/x509",

@@ -1035,7 +1035,7 @@ fn refined(g: Prog, t: Str) -> Bool {
 // over `dat_*` selectors that is not a type fact.
 struct Fact { text: Str, lhs: Int, tf: Bool, br: Bool, sb: Bool, sels: [Str], syms: [Int], tsels: [Str], imp: Bool, dat: [Int], gated: Bool }
 struct Vc { kind: Str, line: Int, col: Int, assume: [Int], goal: Str }
-struct Decl { name: Str, sort: Str }
+struct Decl { name: Str, sort: Str, ty: Str }
 struct Bind { name: Str, t: Str, ty: Str }
 // A term and its type.
 struct T2 { t: Str, ty: Str }
@@ -1071,8 +1071,11 @@ struct G {
     // unfolded one level (`unfold`), and elements carry none (`wf_body`)
     unfold: Bool,
     wf_body: Bool,
-    // the definitions of recursive types and spec fns (src/verify.rs prepare_rec)
+    // the definitions of recursive types and spec fns (src/verify.rs
+    // prepare_rec), and those for the proof-only pass, where a spec fn with
+    // a Bool parameter is a function with its defining equation as an axiom
     rec_defs: Str,
+    rec_defs_proof: Str,
     // opaque spec fns revealed so far, by declaration name; applications not
     // revealed yet; the definitions of revealed applications, given to every
     // later obligation
@@ -1094,9 +1097,9 @@ struct TaskF { name: Str, facts: [Int] }
 struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
-    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
+    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
         cache: ix_new(), fcache: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", line: 0, col: 0, assume: array(0, 0), goal: "" }), in_assert: false, mgrp: -1, mterm: "",
-        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "",
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "", rec_defs_proof: "",
         revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "" }
 }
@@ -1190,7 +1193,7 @@ fn fresh_const(inout g: G, base_name: Str, ty: Str) -> Str {
         short = "r"
     }
     let n = short + "@" + to_str(len(g.decls))
-    g.decls = push(g.decls, Decl { name: n, sort: sort(g.prog, ty) })
+    g.decls = push(g.decls, Decl { name: n, sort: sort(g.prog, ty), ty: ty })
     g.drefs = push(g.drefs, refined(g.prog, ty))
     return n
 }
@@ -6274,6 +6277,14 @@ fn prepare_rec(inout g: G, fuel: Int)
         axioms = axioms + "(assert (forall ((x$ " + so + ")) (! (<= 0 (" + ks + " x$)) :pattern ((" + ks + " x$)))))\n"
         i = i + 1
     }
+    // the proof-only pass: the types' definitions, then each spec fn's,
+    // except that one with a Bool parameter is a function whose defining
+    // equation is an axiom instantiated per application (as a recursive
+    // definition, Z3 fails to settle facts that follow by congruence)
+    var pdecls = decls
+    var pbodies = bodies
+    var eq_decls = ""
+    var eq_axioms = ""
     i = 0
     while i < len(specs)
         invariant 0 <= i && i <= len(specs)
@@ -6313,13 +6324,55 @@ fn prepare_rec(inout g: G, fuel: Int)
                     }
                     axioms = axioms + "(assert (forall ((x$ " + so + ")) (! " + fact + " :pattern ((" + sf + " x$ x$)))))\n"
                 }
-                decls = decls + " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")"
+                let decl = " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")"
+                if bool_param(g.prog, f.params) {
+                    var sorts = ""
+                    var vars = ""
+                    var k = 0
+                    while k < len(f.params)
+                        invariant 0 <= k && k <= len(f.params)
+                        decreases len(f.params) - k
+                    {
+                        if k > 0 {
+                            sorts = sorts + " "
+                        }
+                        sorts = sorts + sort(g.prog, f.params[k].ty)
+                        vars = vars + " a$" + to_str(k)
+                        k = k + 1
+                    }
+                    let app = "(" + sf + vars + ")"
+                    eq_decls = eq_decls + "(declare-fun " + sf + " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n"
+                    eq_axioms = eq_axioms + "(assert (forall (" + ps + ") (! (= " + app + " " + body.t + ") :pattern (" + app + "))))\n"
+                } else {
+                    pdecls = pdecls + decl
+                    pbodies = pbodies + " " + body.t
+                }
+                decls = decls + decl
                 bodies = bodies + " " + body.t
             }
         }
         i = i + 1
     }
     g.rec_defs = "(define-funs-rec (" + substr_from(decls, 1) + ") (" + substr_from(bodies, 1) + "))\n" + axioms
+    var rec = ""
+    if pdecls != "" {
+        rec = "(define-funs-rec (" + substr_from(pdecls, 1) + ") (" + substr_from(pbodies, 1) + "))\n"
+    }
+    g.rec_defs_proof = eq_decls + rec + eq_axioms + axioms
+}
+
+fn bool_param(g: Prog, ps: [Param]) -> Bool {
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i && i <= len(ps)
+        decreases len(ps) - i
+    {
+        if tbase(g, ps[i].ty) == "Bool" {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 fn substr_from(s: Str, i: Int) -> Str {
@@ -6411,6 +6464,47 @@ fn replace_nl(s: Str) -> Str {
     return o
 }
 
+// The pure functions applied, as indices into fa_keys sorted by name.
+fn fapp_order(g: G) -> [Int] {
+    var order = array(0, 0)
+    var i = 0
+    while i < len(g.fa_keys)
+        invariant 0 <= i && i <= len(g.fa_keys)
+        decreases len(g.fa_keys) - i
+    {
+        var pos = len(order)
+        var j = 0
+        while j < len(order)
+            invariant 0 <= j && j <= len(order)
+            decreases len(order) - j
+        {
+            let oj = order[j]
+            if pos == len(order) && 0 <= oj && oj < len(g.fa_keys) && str_less(g.fa_keys[i], g.fa_keys[oj]) {
+                pos = j
+            }
+            j = j + 1
+        }
+        var next = array(0, 0)
+        j = 0
+        while j < len(order)
+            invariant 0 <= j && j <= len(order)
+            decreases len(order) - j
+        {
+            if j == pos {
+                next = push(next, i)
+            }
+            next = push(next, order[j])
+            j = j + 1
+        }
+        if pos >= len(order) {
+            next = push(next, i)
+        }
+        order = next
+        i = i + 1
+    }
+    return order
+}
+
 fn dump_fn(g: G, name: Str) -> Str {
     if g.skip != "" {
         return "(skip " + name + " " + parse.quote(g.skip) + ")\n"
@@ -6457,43 +6551,7 @@ fn dump_fn(g: G, name: Str) -> Str {
         o = o + "(fact " + to_str(i) + " " + fl + " " + x.text + ")\n"
         i = i + 1
     }
-    // the pure functions, by name
-    var order = array(0, 0)
-    i = 0
-    while i < len(g.fa_keys)
-        invariant 0 <= i && i <= len(g.fa_keys)
-        decreases len(g.fa_keys) - i
-    {
-        var pos = len(order)
-        var j = 0
-        while j < len(order)
-            invariant 0 <= j && j <= len(order)
-            decreases len(order) - j
-        {
-            let oj = order[j]
-            if pos == len(order) && 0 <= oj && oj < len(g.fa_keys) && str_less(g.fa_keys[i], g.fa_keys[oj]) {
-                pos = j
-            }
-            j = j + 1
-        }
-        var next = array(0, 0)
-        j = 0
-        while j < len(order)
-            invariant 0 <= j && j <= len(order)
-            decreases len(order) - j
-        {
-            if j == pos {
-                next = push(next, i)
-            }
-            next = push(next, order[j])
-            j = j + 1
-        }
-        if pos >= len(order) {
-            next = push(next, i)
-        }
-        order = next
-        i = i + 1
-    }
+    let order = fapp_order(g)
     var recdefs = ""
     i = 0
     while i < len(order)

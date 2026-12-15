@@ -1,0 +1,952 @@
+// ---- the solver scripts (roadmap R2e)
+//
+// What src/verify.rs sends Z3 for a function: the fast pass asks every
+// obligation left after the goal is simplified and the facts pruned, under
+// a header with only the datatypes and preludes they use, in a trie of
+// `(push 1)`/`(pop 1)` scopes so shared facts are asserted once; the exact
+// pass asks an obligation the fast pass did not prove on its own, with
+// every definition and with models on. `smt` writes both in the format of
+// `kei __vcs --smt`, which tests/verify_port.rs compares with the Rust one.
+
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+fn prelude() -> Str {
+    return "(define-fun tdiv ((a Int) (b Int)) Int (ite (>= a 0) (ite (> b 0) (div a b) (- (div a (- b)))) (ite (> b 0) (- (div (- a) b)) (div (- a) (- b)))))\n(define-fun tmod ((a Int) (b Int)) Int (- a (* b (tdiv a b))))\n"
+}
+
+// The string operations shared by both passes.
+fn str_ops_prelude() -> Str {
+    return "(define-fun str_eq ((a Str) (b Str)) Bool (and (= (ln_Str a) (ln_Str b)) (forall ((i Int)) (=> (and (<= 0 i) (< i (ln_Str a))) (= (select (dat_Str a) i) (select (dat_Str b) i))))))\n(define-fun str_cat ((a Str) (b Str)) Str (mk_Str (lambda ((i Int)) (ite (< i (ln_Str a)) (select (dat_Str a) i) (select (dat_Str b) (- i (ln_Str a))))) (+ (ln_Str a) (ln_Str b))))\n(define-fun str_sub ((s Str) (lo Int) (hi Int)) Str (mk_Str (lambda ((i Int)) (select (dat_Str s) (+ i lo))) (- hi lo)))\n(declare-fun str_of_int (Int) Str)\n"
+}
+
+// The string operations for the exact pass: `str_canon` expanded.
+fn str_prelude() -> Str {
+    return str_ops_prelude() + "(define-fun str_canon ((s Str)) Str (mk_Str (lambda ((i Int)) (ite (and (<= 0 i) (< i (ln_Str s))) (select (dat_Str s) i) 0)) (ln_Str s)))\n"
+}
+
+// The string operations for the fast pass: `str_canon` is a function whose
+// defining equation is instantiated per application, so its lambda does not
+// keep Z3 from settling facts that follow by congruence.
+fn str_prelude_proof() -> Str {
+    return str_ops_prelude() + "(declare-fun str_canon (Str) Str)\n(assert (forall ((s Str)) (! (= (str_canon s) (mk_Str (lambda ((i Int)) (ite (and (<= 0 i) (< i (ln_Str s))) (select (dat_Str s) i) 0)) (ln_Str s))) :pattern ((str_canon s)))))\n"
+}
+
+// The declarations of the pure functions applied, by name.
+fn fapp_decls(g: G) -> Str {
+    let order = fapp_order(g)
+    var out = ""
+    var i = 0
+    while i < len(order)
+        invariant 0 <= i && i <= len(order)
+        decreases len(order) - i
+    {
+        let oi = order[i]
+        if 0 <= oi && oi < len(g.fa_vals) {
+            out = out + g.fa_vals[oi]
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The datatypes a script declares: all of them, or those of the marked
+// structs, enums, Str and arrays (src/verify.rs datatypes_all/_subset).
+struct Need { all: Bool, str: Bool, structs: [Bool], enums: [Bool], arrs: [Str] }
+
+fn need_none(g: Prog) -> Need {
+    return Need { all: false, str: false, structs: array(len(g.structs), false), enums: array(len(g.enums), false), arrs: array(0, "") }
+}
+
+fn datatypes(g: Prog, nd: Need) -> Str {
+    var names = ""
+    var bodies = ""
+    var i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        if nd.all || (i < len(nd.structs) && nd.structs[i]) {
+            let sd = g.structs[i]
+            let sn = sd.smt
+            names = names + " (T_" + sn + " 0)"
+            var fs = ""
+            var j = 0
+            while j < len(sd.fields)
+                invariant 0 <= j && j <= len(sd.fields)
+                decreases len(sd.fields) - j
+            {
+                if j > 0 {
+                    fs = fs + " "
+                }
+                fs = fs + "(" + sn + "__" + sd.fields[j].name + " " + sort(g, sd.fields[j].ty) + ")"
+                j = j + 1
+            }
+            bodies = bodies + " ((mk_" + sn + " " + fs + "))"
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        if nd.all || (i < len(nd.enums) && nd.enums[i]) {
+            let ed = g.enums[i]
+            names = names + " (T_" + ed.smt + " 0)"
+            var vs = ""
+            var j = 0
+            while j < len(ed.vars)
+                invariant 0 <= j && j <= len(ed.vars)
+                decreases len(ed.vars) - j
+            {
+                let v = ed.vars[j]
+                if j > 0 {
+                    vs = vs + " "
+                }
+                if len(v.fields) == 0 {
+                    vs = vs + "(V_" + v.name + ")"
+                } else {
+                    var fs = ""
+                    var k = 0
+                    while k < len(v.fields)
+                        invariant 0 <= k && k <= len(v.fields)
+                        decreases len(v.fields) - k
+                    {
+                        if k > 0 {
+                            fs = fs + " "
+                        }
+                        fs = fs + "(V_" + v.name + "__" + to_str(k) + " " + sort(g, v.fields[k]) + ")"
+                        k = k + 1
+                    }
+                    vs = vs + "(V_" + v.name + " " + fs + ")"
+                }
+                j = j + 1
+            }
+            bodies = bodies + " (" + vs + ")"
+        }
+        i = i + 1
+    }
+    if nd.all || nd.str {
+        names = names + " (Str 0)"
+        bodies = bodies + " ((mk_Str (dat_Str (Array Int Int)) (ln_Str Int)))"
+    }
+    // arrays of the base types, then of each struct and enum
+    var elems = ["Int"]
+    elems = push(elems, "Bool")
+    elems = push(elems, "Str")
+    elems = push(elems, "F64")
+    i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        elems = push(elems, g.structs[i].name)
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        elems = push(elems, g.enums[i].name)
+        i = i + 1
+    }
+    i = 0
+    while i < len(elems)
+        invariant 0 <= i && i <= len(elems)
+        decreases len(elems) - i
+    {
+        let et = elems[i]
+        if nd.all || has(nd.arrs, et) {
+            let a = "Arr_" + tid_of(g, tbase(g, et))
+            names = names + " (" + a + " 0)"
+            bodies = bodies + " ((mk_" + a + " (dat_" + a + " (Array Int " + sort(g, et) + ")) (ln_" + a + " Int)))"
+        }
+        i = i + 1
+    }
+    if !nd.all && !nd.str && !any_true(nd.structs) && !any_true(nd.enums) && len(nd.arrs) == 0 {
+        return ""
+    }
+    return "(declare-datatypes (" + substr_from(names, 1) + ") (" + substr_from(bodies, 1) + "))\n"
+}
+
+fn any_true(xs: [Bool]) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Marks the datatypes values of type t need (src/verify.rs mark_type).
+fn mark_type(g: Prog, t: Str, inout nd: Need, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    let b = tbase(g, t)
+    if b == "Str" {
+        nd.str = true
+        return
+    }
+    let si = struct_of(g, b)
+    if si >= 0 {
+        if si < len(nd.structs) && !nd.structs[si] {
+            nd.structs[si] = true
+            let fs = g.structs[si].fields
+            var i = 0
+            while i < len(fs)
+                invariant 0 <= i && i <= len(fs)
+                decreases len(fs) - i
+            {
+                mark_type(g, fs[i].ty, &nd, fuel - 1)
+                i = i + 1
+            }
+        }
+        return
+    }
+    let ei = enum_of(g, b)
+    if ei >= 0 {
+        if ei < len(nd.enums) && !nd.enums[ei] {
+            nd.enums[ei] = true
+            let vs = g.enums[ei].vars
+            var i = 0
+            while i < len(vs)
+                invariant 0 <= i && i <= len(vs)
+                decreases len(vs) - i
+            {
+                let fs = vs[i].fields
+                var j = 0
+                while j < len(fs)
+                    invariant 0 <= j && j <= len(fs)
+                    decreases len(fs) - j
+                {
+                    mark_type(g, fs[j], &nd, fuel - 1)
+                    j = j + 1
+                }
+                i = i + 1
+            }
+        }
+        return
+    }
+    if is_arr(b) {
+        let eb = tbase(g, arr_elem(b))
+        if !has(nd.arrs, eb) {
+            nd.arrs = push(nd.arrs, eb)
+            mark_type(g, eb, &nd, fuel - 1)
+        }
+    }
+}
+
+// The Kei name of the struct or enum with SMT name n, or n itself
+// (src/verify.rs kei_type).
+fn kei_type(g: Prog, n: Str) -> Str {
+    var i = 0
+    while i < len(g.structs)
+        invariant 0 <= i && i <= len(g.structs)
+        decreases len(g.structs) - i
+    {
+        if g.structs[i].smt == n {
+            return g.structs[i].name
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.enums)
+        invariant 0 <= i && i <= len(g.enums)
+        decreases len(g.enums) - i
+    {
+        if g.enums[i].smt == n {
+            return g.enums[i].name
+        }
+        i = i + 1
+    }
+    return n
+}
+
+// The rest of s after the first prefix of ps it starts with, or "" if none.
+fn after_prefix(s: Str, ps: [Str]) -> Str {
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i && i <= len(ps)
+        decreases len(ps) - i
+    {
+        if len(ps[i]) < len(s) && starts(s, ps[i]) {
+            return substr(s, len(ps[i]), len(s))
+        }
+        if len(ps[i]) == len(s) && s == ps[i] {
+            return "\n"
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// The part of s before the first `__`, or s.
+fn before_sep(s: Str) -> Str {
+    var i = 0
+    while i < len(s) - 1
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if s[i] == '_' && s[i + 1] == '_' {
+            return substr(s, 0, i)
+        }
+        i = i + 1
+    }
+    return s
+}
+
+fn has_sep(s: Str) -> Bool {
+    return before_sep(s) != s || (len(s) >= 2 && s[0] == '_' && s[1] == '_')
+}
+
+// Marks what an SMT token names (src/verify.rs datatypes_subset): `Str`,
+// an array, a variant, a struct or enum by constructor or sort, or a field.
+fn mark_token(g: Prog, tok: Str, inout nd: Need) {
+    if tok == "Str" || tok == "mk_Str" || tok == "dat_Str" || tok == "ln_Str" {
+        nd.str = true
+        return
+    }
+    var arr_pre = ["Arr_"]
+    arr_pre = push(arr_pre, "mk_Arr_")
+    arr_pre = push(arr_pre, "dat_Arr_")
+    arr_pre = push(arr_pre, "ln_Arr_")
+    let ar = after_prefix(tok, arr_pre)
+    if ar != "" {
+        // "\n": the token is a prefix itself, with nothing after it
+        var rest = ar
+        if ar == "\n" {
+            rest = ""
+        }
+        var et = ""
+        if rest == "int" {
+            et = "Int"
+        } else if rest == "bool" {
+            et = "Bool"
+        } else if rest == "str" {
+            et = "Str"
+        } else if rest == "f64" {
+            et = "F64"
+        } else {
+            let orig = kei_type(g, rest)
+            if struct_of(g, orig) >= 0 || enum_of(g, orig) >= 0 {
+                et = orig
+            }
+        }
+        if et != "" {
+            mark_type(g, "[" + et + "]", &nd, 1000000)
+        }
+        return
+    }
+    if len(tok) >= 2 && starts(tok, "V_") {
+        let vname = before_sep(substr(tok, 2, len(tok)))
+        let ei = ix_get(g.variants, vname)
+        if 0 <= ei && ei < len(g.enums) {
+            mark_type(g, g.enums[ei].name, &nd, 1000000)
+        }
+        return
+    }
+    var ty_pre = ["mk_"]
+    ty_pre = push(ty_pre, "T_")
+    let tr = after_prefix(tok, ty_pre)
+    if tr != "" {
+        var rest = tr
+        if tr == "\n" {
+            rest = ""
+        }
+        let orig = kei_type(g, rest)
+        if struct_of(g, orig) >= 0 || enum_of(g, orig) >= 0 {
+            mark_type(g, orig, &nd, 1000000)
+        }
+        return
+    }
+    if has_sep(tok) {
+        let orig = kei_type(g, before_sep(tok))
+        if struct_of(g, orig) >= 0 {
+            mark_type(g, orig, &nd, 1000000)
+        }
+    }
+}
+
+fn tok_sep(c: Int) -> Bool {
+    return c == '(' || c == ')' || c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 12 || c == 11
+}
+
+// Marks what every token of an SMT text names.
+fn mark_text(g: Prog, text: Str, inout nd: Need) {
+    var i = 0
+    while i < len(text)
+        invariant 0 <= i && i <= len(text)
+        decreases len(text) - i
+    {
+        if tok_sep(text[i]) {
+            i = i + 1
+        } else {
+            var j = i
+            while j < len(text) && !tok_sep(text[j])
+                invariant i <= j && j <= len(text)
+                decreases len(text) - j
+            {
+                j = j + 1
+            }
+            mark_token(g, substr(text, i, j), &nd)
+            i = j
+        }
+    }
+}
+
+// An obligation for the fast pass: its index, pruned facts and goal.
+struct PV { i: Int, facts: [Int], goal: Str }
+
+// What is left for the fast pass (src/verify.rs pruning): the obligations
+// whose simplified goal is trivial, the others with their pruned facts
+// (each distinct one once), and the constants they use.
+struct Pruning { trivial: [Bool], pruned: [PV], dup_of: [Int], used: [Bool] }
+
+fn same_ints(a: [Int], b: [Int]) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a) && len(a) == len(b)
+        decreases len(a) - i
+    {
+        if a[i] != b[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn pruning(g: G) -> Pruning {
+    let n = len(g.vcs)
+    var trivial = array(n, false)
+    var dup_of = array(n, -1)
+    var used = array(len(g.decls), false)
+    var pruned = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+    // the obligations kept so far, by goal
+    var by_goal = ix_new()
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && n == len(g.vcs) && len(trivial) == n && len(dup_of) == n
+        decreases n - i
+    {
+        let sg = simplify_goal(g, g.vcs[i])
+        if !sg.some {
+            trivial[i] = true
+        } else {
+            let pr = prune_vc(g, g.vcs[i], sg.goal)
+            var orig = -1
+            let k = ix_get(by_goal, sg.goal)
+            if k >= 0 {
+                // the kept obligations with this goal follow `same` links
+                var j = k
+                var steps = 0
+                while 0 <= j && j < len(pruned) && orig < 0 && steps < len(pruned)
+                    invariant 0 <= steps
+                    decreases len(pruned) - steps
+                {
+                    if pruned[j].goal == sg.goal && same_ints(pruned[j].facts, pr.facts) {
+                        orig = pruned[j].i
+                    }
+                    j = j + 1
+                    steps = steps + 1
+                }
+            }
+            if orig >= 0 {
+                dup_of[i] = orig
+            } else {
+                var u = 0
+                while u < len(pr.used)
+                    invariant 0 <= u && u <= len(pr.used)
+                    decreases len(pr.used) - u
+                {
+                    let id = pr.used[u]
+                    if 0 <= id && id < len(used) {
+                        used[id] = true
+                    }
+                    u = u + 1
+                }
+                if k < 0 {
+                    ix_put(&by_goal, sg.goal, len(pruned))
+                }
+                pruned = push(pruned, PV { i: i, facts: pr.facts, goal: sg.goal })
+            }
+        }
+        i = i + 1
+    }
+    return Pruning { trivial: trivial, pruned: pruned, dup_of: dup_of, used: used }
+}
+
+// Whether a text uses the string operations.
+fn uses_str_ops(t: Str) -> Bool {
+    return contains(t, "str_eq") || contains(t, "str_canon") || contains(t, "str_cat") || contains(t, "str_sub") || contains(t, "str_of_int")
+}
+
+fn fact_text(g: G, id: Int) -> Str {
+    if 0 <= id && id < len(g.facts) {
+        return g.facts[id].text
+    }
+    return "true"
+}
+
+// Whether fact a comes before fact b in an obligation's fact list: more
+// frequent first, then by id.
+fn fact_before(freq: [Int], a: Int, b: Int) -> Bool {
+    var fa = 0
+    var fb = 0
+    if 0 <= a && a < len(freq) {
+        fa = freq[a]
+    }
+    if 0 <= b && b < len(freq) {
+        fb = freq[b]
+    }
+    return fa > fb || (fa == fb && a < b)
+}
+
+fn sort_facts(xs: [Int], freq: [Int]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        var pos = len(out)
+        var j = 0
+        while j < len(out)
+            invariant 0 <= j && j <= len(out)
+            decreases len(out) - j
+        {
+            if pos == len(out) && fact_before(freq, xs[i], out[j]) {
+                pos = j
+            }
+            j = j + 1
+        }
+        out = insert_at(out, pos, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn insert_at(xs: [Int], pos: Int, x: Int) -> [Int] {
+    var out = array(0, 0)
+    var j = 0
+    while j < len(xs)
+        invariant 0 <= j && j <= len(xs)
+        decreases len(xs) - j
+    {
+        if j == pos {
+            out = push(out, x)
+        }
+        out = push(out, xs[j])
+        j = j + 1
+    }
+    if pos >= len(xs) {
+        out = push(out, x)
+    }
+    return out
+}
+
+// Lexicographic order of fact lists, then by obligation.
+fn pv_before(a: PV, b: PV) -> Bool {
+    var i = 0
+    while i < len(a.facts) && i < len(b.facts)
+        invariant 0 <= i
+        decreases len(a.facts) - i
+    {
+        if a.facts[i] != b.facts[i] {
+            return a.facts[i] < b.facts[i]
+        }
+        i = i + 1
+    }
+    if len(a.facts) != len(b.facts) {
+        return len(a.facts) < len(b.facts)
+    }
+    return a.i < b.i
+}
+
+fn sort_pvs(xs: [PV]) -> [PV] {
+    var out = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        // binary search for the first element after xs[i]
+        var lo = 0
+        var hi = len(out)
+        while lo < hi
+            invariant 0 <= lo && lo <= hi && hi <= len(out)
+            decreases hi - lo
+        {
+            let mid = lo + (hi - lo) / 2
+            if pv_before(xs[i], out[mid]) {
+                hi = mid
+            } else {
+                lo = mid + 1
+            }
+        }
+        var next = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+        var j = 0
+        while j < len(out)
+            invariant 0 <= j && j <= len(out)
+            decreases len(out) - j
+        {
+            if j == lo {
+                next = push(next, xs[i])
+            }
+            next = push(next, out[j])
+            j = j + 1
+        }
+        if lo >= len(out) {
+            next = push(next, xs[i])
+        }
+        out = next
+        i = i + 1
+    }
+    return out
+}
+
+fn int_at(xs: [Int], i: Int) -> Int {
+    if 0 <= i && i < len(xs) {
+        return xs[i]
+    }
+    return -1
+}
+
+// The chunks being written: the current one, how many obligations it
+// asks, and those already full.
+struct Chunks { cur: Str, asked: Int, limit: Int, done: [Str] }
+
+// Writes the obligations pvs[lo..hi], which share their first `depth`
+// facts, as a trie of scopes (src/verify.rs fast_chunks).
+fn emit_trie(g: G, pvs: [PV], lo: Int, hi: Int, depth: Int, root: Bool, inout c: Chunks, fuel: Int)
+    requires fuel >= 0 && 0 <= lo && lo <= hi && hi <= len(pvs) && depth >= 0
+    decreases fuel
+{
+    if lo == hi || fuel == 0 {
+        return
+    }
+    let first = pvs[lo].facts
+    let last = pvs[hi - 1].facts
+    var common = depth
+    while common < len(first) && common < len(last) && first[common] == last[common]
+        invariant depth <= common
+        decreases len(first) - common
+    {
+        common = common + 1
+    }
+    let pushed = !root && common > depth
+    if pushed {
+        c.cur = c.cur + "(push 1)\n"
+    }
+    var k = depth
+    while k < common && k < len(first)
+        invariant depth <= k
+        decreases common - k
+    {
+        c.cur = c.cur + "(assert " + fact_text(g, first[k]) + ")\n"
+        k = k + 1
+    }
+    var pos = lo
+    while pos < hi && len(pvs[pos].facts) == common
+        invariant lo <= pos && pos <= hi
+        decreases hi - pos
+    {
+        c.cur = c.cur + "(push 1)\n(assert (not " + pvs[pos].goal + "))\n(echo \"@@VC " + to_str(pvs[pos].i) + "\")\n(check-sat)\n(pop 1)\n"
+        if c.asked < 1000000000 {
+            c.asked = c.asked + 1
+        }
+        if c.asked >= c.limit {
+            c.done = push(c.done, c.cur)
+            c.cur = ""
+            c.asked = 0
+        }
+        pos = pos + 1
+    }
+    while pos < hi
+        invariant lo <= pos && pos <= hi
+        decreases hi - pos
+    {
+        let key = int_at(pvs[pos].facts, common)
+        var end = pos + 1
+        while end < hi && int_at(pvs[end].facts, common) == key
+            invariant pos < end && end <= hi
+            decreases hi - end
+        {
+            end = end + 1
+        }
+        emit_trie(g, pvs, pos, end, common, false, &c, fuel - 1)
+        pos = end
+    }
+    if pushed {
+        c.cur = c.cur + "(pop 1)\n"
+    }
+}
+
+// The fast pass's scripts for the pruned obligations, in the chunks they
+// are sent in (src/verify.rs fast_chunks).
+fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [Str] {
+    var nd = need_none(g.prog)
+    var decl_buf = ""
+    var i = 1
+    while i < len(g.decls)
+        invariant 1 <= i
+        decreases len(g.decls) - i
+    {
+        if i < len(used) && used[i] {
+            mark_type(g.prog, g.decls[i].ty, &nd, 1000000)
+            decl_buf = decl_buf + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
+        }
+        i = i + 1
+    }
+    var need_prelude = false
+    var need_str = false
+    var seen = array(len(g.facts), false)
+    var freq = array(len(g.facts), 0)
+    var texts = array(0, "")
+    i = 0
+    while i < len(pvs0)
+        invariant 0 <= i && i <= len(pvs0) && len(seen) == len(g.facts) && len(freq) == len(g.facts)
+        decreases len(pvs0) - i
+    {
+        let goal = pvs0[i].goal
+        texts = push(texts, goal)
+        if contains(goal, "tdiv") || contains(goal, "tmod") {
+            need_prelude = true
+        }
+        if uses_str_ops(goal) {
+            need_str = true
+        }
+        let fs = pvs0[i].facts
+        var j = 0
+        while j < len(fs)
+            invariant 0 <= j && j <= len(fs) && len(seen) == len(g.facts) && len(freq) == len(g.facts)
+            decreases len(fs) - j
+        {
+            let fid = fs[j]
+            if 0 <= fid && fid < len(seen) {
+                if freq[fid] < 1000000000 {
+                    freq[fid] = freq[fid] + 1
+                }
+                if !seen[fid] {
+                    seen[fid] = true
+                    let t = fact_text(g, fid)
+                    texts = push(texts, t)
+                    if contains(t, "tdiv") || contains(t, "tmod") {
+                        need_prelude = true
+                    }
+                    if uses_str_ops(t) {
+                        need_str = true
+                    }
+                }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    var hdr = "(reset)\n(set-option :produce-models false)\n"
+    var ft = timeout_ms
+    if ft > 2000 {
+        ft = 2000
+    }
+    hdr = hdr + "(set-option :timeout " + to_str(ft) + ")\n"
+    let has_str_ops = need_str
+    // z3 keeps these across `(reset)`: every script sets them
+    if has_str_ops {
+        hdr = hdr + "(set-option :smt.mbqi false)\n(set-option :smt.array.extensional false)\n"
+    } else {
+        hdr = hdr + "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional true)\n"
+    }
+    let rec_proof = fapp_decls(g) + g.rec_defs_proof
+    let rec_full = fapp_decls(g) + g.rec_defs
+    if rec_full == "" {
+        nd.str = nd.str || need_str
+        i = 0
+        while i < len(texts)
+            invariant 0 <= i && i <= len(texts)
+            decreases len(texts) - i
+        {
+            mark_text(g.prog, texts[i], &nd)
+            i = i + 1
+        }
+        hdr = hdr + datatypes(g.prog, nd)
+    } else {
+        var all = need_none(g.prog)
+        all.all = true
+        hdr = hdr + datatypes(g.prog, all)
+        need_prelude = true
+        need_str = true
+    }
+    if need_prelude {
+        hdr = hdr + prelude()
+    }
+    if need_str {
+        hdr = hdr + str_prelude_proof()
+    }
+    hdr = hdr + rec_proof + decl_buf
+    if len(pvs0) == 1 {
+        var one = hdr
+        let fs = pvs0[0].facts
+        var j = 0
+        while j < len(fs)
+            invariant 0 <= j && j <= len(fs)
+            decreases len(fs) - j
+        {
+            one = one + "(assert " + fact_text(g, fs[j]) + ")\n"
+            j = j + 1
+        }
+        one = one + "(assert (not " + pvs0[0].goal + "))\n(echo \"@@VC " + to_str(pvs0[0].i) + "\")\n(check-sat)\n"
+        return [one]
+    }
+    var pvs = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+    var maxlen = 0
+    i = 0
+    while i < len(pvs0)
+        invariant 0 <= i && i <= len(pvs0) && 0 <= maxlen
+        decreases len(pvs0) - i
+    {
+        let fs = sort_facts(pvs0[i].facts, freq)
+        if len(fs) > maxlen {
+            maxlen = len(fs)
+        }
+        pvs = push(pvs, PV { i: pvs0[i].i, facts: fs, goal: pvs0[i].goal })
+        i = i + 1
+    }
+    let sorted = sort_pvs(pvs)
+    var c = Chunks { cur: hdr, asked: 0, limit: limit, done: array(0, "") }
+    // each level of the trie shares at least one more fact
+    var fuel = 1000000000
+    if maxlen < fuel {
+        fuel = maxlen + 2
+    }
+    emit_trie(g, sorted, 0, len(sorted), 0, true, &c, fuel)
+    var out = c.done
+    if c.asked > 0 {
+        out = push(out, c.cur)
+    }
+    return out
+}
+
+// The exact pass's header: every datatype, both preludes, the recursive
+// definitions and every constant, with models on.
+fn exact_header(g: G, timeout_ms: Int) -> Str {
+    var all = need_none(g.prog)
+    all.all = true
+    var h = "(reset)\n(set-option :produce-models true)\n(set-option :timeout " + to_str(timeout_ms) + ")\n"
+    h = h + "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional false)\n"
+    h = h + datatypes(g.prog, all) + prelude() + str_prelude() + fapp_decls(g) + g.rec_defs
+    var i = 1
+    while i < len(g.decls)
+        invariant 1 <= i
+        decreases len(g.decls) - i
+    {
+        h = h + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
+        i = i + 1
+    }
+    return h
+}
+
+// The exact pass's assertions for an obligation: the full definitions of
+// the long string literals it mentions, then all its facts.
+fn exact_assumptions(g: G, v: Vc) -> Str {
+    var out = ""
+    if len(g.slit_facts) > 0 {
+        var used = array(len(g.decls), false)
+        var i = 0
+        while i < len(v.assume)
+            invariant 0 <= i && i <= len(v.assume)
+            decreases len(v.assume) - i
+        {
+            let fid = v.assume[i]
+            if 0 <= fid && fid < len(g.facts) {
+                let d1 = set_flags(&used, g.facts[fid].syms)
+            }
+            i = i + 1
+        }
+        let gs = extract(v.goal, len(g.decls), false)
+        let d2 = set_flags(&used, gs.syms)
+        i = 0
+        while i < len(g.slit_facts)
+            invariant 0 <= i && i <= len(g.slit_facts)
+            decreases len(g.slit_facts) - i
+        {
+            let sf = g.slit_facts[i]
+            if 0 <= sf.cid && sf.cid < len(used) && used[sf.cid] {
+                out = out + "(assert " + fact_text(g, sf.full) + ")\n"
+            }
+            i = i + 1
+        }
+    }
+    var k = 0
+    while k < len(v.assume)
+        invariant 0 <= k && k <= len(v.assume)
+        decreases len(v.assume) - k
+    {
+        out = out + "(assert " + fact_text(g, v.assume[k]) + ")\n"
+        k = k + 1
+    }
+    return out
+}
+
+fn smt_fn(g: G, name: Str) -> Str {
+    var o = ";; fn " + name + "\n"
+    if g.skip != "" {
+        return o + ";; skip\n"
+    }
+    if len(g.vcs) == 0 {
+        return o
+    }
+    let p = pruning(g)
+    if len(p.pruned) > 0 {
+        let chunks = fast_chunks(g, p.pruned, p.used, 10000, 64)
+        var c = 0
+        while c < len(chunks)
+            invariant 0 <= c && c <= len(chunks)
+            decreases len(chunks) - c
+        {
+            o = o + ";; chunk\n" + chunks[c]
+            c = c + 1
+        }
+    }
+    o = o + ";; exact\n" + exact_header(g, 10000)
+    var i = 0
+    while i < len(g.vcs)
+        invariant 0 <= i && i <= len(g.vcs)
+        decreases len(g.vcs) - i
+    {
+        o = o + ";; vc " + to_str(i) + "\n" + exact_assumptions(g, g.vcs[i]) + "(assert (not " + g.vcs[i].goal + "))\n(check-sat)\n"
+        i = i + 1
+    }
+    return o
+}
+
+// The solver scripts of every function, in the format of `kei __vcs --smt`.
+pub fn smt(units: [load.Unit]) -> Str {
+    let prog = program_of(units)
+    var o = ""
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i && i <= len(prog.fns)
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
+        if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
+            o = o + smt_fn(gen_fn(prog, i), f.name)
+        }
+        i = i + 1
+    }
+    return o
+}

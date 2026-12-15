@@ -635,6 +635,9 @@ const RUNTIME_OS: &str = r#"#include <errno.h>
 #else
 #include <unistd.h>
 #include <sys/wait.h>
+#include <poll.h>
+#include <fcntl.h>
+#include <signal.h>
 #endif
 static char *kei_cstr(kei_arr *s) {
     char *p = (char *)malloc((size_t)s->len + 1);
@@ -733,6 +736,100 @@ static kei_arr *kei_getenv(kei_arr *name) {
     free(p);
     if (!e) return kei_str_lit("", 0);
     return kei_str_lit(e, (int64_t)strlen(e));
+}
+/* std/os run_io: runs argv with `input` on its standard input and returns
+   what it wrote to standard output; its standard error is inherited. The
+   exit status (-1 if it could not be run or was killed) is kept for the
+   next sys_run_status call. Input is written while output is read, so a
+   program that answers before it has read everything does not deadlock. */
+static KEI_TLS int64_t kei_run_status;
+static int64_t kei_x_sys_run_status(void) { return kei_run_status; }
+static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
+    kei_run_status = -1;
+#ifdef _WIN32
+    (void)argv; (void)input;
+    return kei_str_lit("", 0);
+#else
+    int64_t n = argv->len;
+    if (n == 0) return kei_str_lit("", 0);
+    char **a = malloc((size_t)(n + 1) * sizeof(char *));
+    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
+    a[n] = NULL;
+    int in[2], out[2];
+    if (pipe(in) != 0) { in[0] = in[1] = -1; }
+    if (in[0] < 0 || pipe(out) != 0) {
+        if (in[0] >= 0) { close(in[0]); close(in[1]); }
+        for (int64_t i = 0; i < n; i++) free(a[i]);
+        free(a);
+        return kei_str_lit("", 0);
+    }
+    fflush(stdout);
+    fflush(stderr);
+    /* a child that exits without reading its input must not stop this program */
+    struct sigaction ign, prev;
+    memset(&ign, 0, sizeof ign);
+    ign.sa_handler = SIG_IGN;
+    sigemptyset(&ign.sa_mask);
+    sigaction(SIGPIPE, &ign, &prev);
+    pid_t pid = fork();
+    if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);
+        dup2(in[0], 0);
+        dup2(out[1], 1);
+        close(in[0]); close(in[1]); close(out[0]); close(out[1]);
+        execvp(a[0], a);
+        _exit(127);
+    }
+    close(in[0]);
+    close(out[1]);
+    for (int64_t i = 0; i < n; i++) free(a[i]);
+    free(a);
+    size_t cap = 4096, got = 0;
+    unsigned char *buf = (unsigned char *)malloc(cap);
+    if (!buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (pid > 0) {
+        int wfd = in[1];
+        int64_t sent = 0;
+        fcntl(wfd, F_SETFL, fcntl(wfd, F_GETFL) | O_NONBLOCK);
+        if (input->len == 0) { close(wfd); wfd = -1; }
+        for (;;) {
+            struct pollfd fds[2];
+            int k = 0;
+            fds[k].fd = out[0]; fds[k].events = POLLIN; fds[k].revents = 0; k++;
+            if (wfd >= 0) { fds[k].fd = wfd; fds[k].events = POLLOUT; fds[k].revents = 0; k++; }
+            if (poll(fds, (nfds_t)k, -1) < 0) { if (errno == EINTR) continue; break; }
+            if (wfd >= 0 && fds[1].revents) {
+                ssize_t w = write(wfd, input->data + sent, (size_t)(input->len - sent));
+                if (w > 0) sent += w;
+                if ((w < 0 && errno != EAGAIN && errno != EINTR) || sent == input->len) { close(wfd); wfd = -1; }
+            }
+            if (fds[0].revents) {
+                if (got == cap) {
+                    cap *= 2;
+                    unsigned char *nb = (unsigned char *)realloc(buf, cap);
+                    if (!nb) { fputs("kei: out of memory\n", stderr); exit(102); }
+                    buf = nb;
+                }
+                ssize_t r = read(out[0], buf + got, cap - got);
+                if (r > 0) got += (size_t)r;
+                else if (r == 0 || (errno != EINTR && errno != EAGAIN)) break;
+            }
+        }
+        if (wfd >= 0) close(wfd);
+        int st = 0;
+        pid_t w;
+        while ((w = waitpid(pid, &st, 0)) < 0 && errno == EINTR) {}
+        if (w == pid && WIFEXITED(st)) kei_run_status = WEXITSTATUS(st);
+    } else {
+        close(in[1]);
+    }
+    close(out[0]);
+    sigaction(SIGPIPE, &prev, NULL);
+    kei_arr *r = kei_str_lit((const char *)buf, (int64_t)got);
+    free(buf);
+    return r;
+#endif
 }
 /* ---- std/fs, std/time and std/rand. File operations return an errno value
    (0 on success) or keep it in kei_fs_err for the next fs_error call, so the
