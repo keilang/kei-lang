@@ -70,3 +70,12 @@ fn misused_opaque_functions_and_lemmas_are_reported() {
         assert!(err.contains(&format!("error[{code}]")) && err.contains(msg), "{file}: {err}");
     }
 }
+
+// stage0 cannot read `opaque`, so this lives here rather than in tests/examples.rs
+#[test]
+fn soundness_opaque_results_have_no_range() {
+    let f = "tests/sound_opaque/opaque_return_range.kei";
+    let (code, out, err) = kei(&["verify", f]);
+    assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
+    assert!(err.contains("in `bad`: cannot prove postcondition"), "{f}: {err}");
+}

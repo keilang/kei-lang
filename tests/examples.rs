@@ -306,14 +306,6 @@ fn inout_parameters_are_verified_and_write_back() {
 }
 
 #[test]
-fn soundness_opaque_results_have_no_range() {
-    let f = "tests/sound_opaque/opaque_return_range.kei";
-    let (code, out, err) = kei(&["verify", f]);
-    assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
-    assert!(err.contains("in `bad`: cannot prove postcondition"), "{f}: {err}");
-}
-
-#[test]
 fn soundness_sibling_matches_bind_anew() {
     let f = "tests/sound/sibling_match_binding.kei";
     let (code, out, err) = kei(&["verify", f]);
