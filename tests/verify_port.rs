@@ -2,9 +2,9 @@
 //! exactly the obligations of the Rust verifier. `kei __vcs PATH` writes
 //! what src/verify.rs generates for each function (declarations, facts and
 //! verification conditions, before pruning and solving); `kei __vcs --kei
-//! PATH` writes what compiler/verify generates. A function the port does
-//! not handle yet is `(skip NAME "reason")` and left out; every other one
-//! must be identical, line for line.
+//! PATH` writes what compiler/verify generates. Every function must be
+//! identical, line for line; one the port does not handle would be
+//! `(skip NAME "reason")`, and there must be none.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -121,6 +121,8 @@ fn kei_verifier_generates_the_same_obligations() {
         eprintln!("  {n} {r}");
     }
     assert!(bad.is_empty(), "{} difference(s):\n{}", bad.len(), bad.join("\n"));
-    // the port only grows: raise this as stages land
-    assert!(same >= 4650, "only {same} functions compared");
+    // every function is ported (R2d): a change to the Rust generator must
+    // come with the same change to compiler/verify
+    assert!(skipped == 0, "{skipped} function(s) not ported");
+    assert!(same >= 4950, "only {same} functions compared");
 }

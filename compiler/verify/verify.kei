@@ -102,6 +102,8 @@ struct FDecl {
     body: Int,
 }
 struct TDecl { name: Str, base: Str, unit: Int, pred: Int }
+struct FixedOp { op: Str, kind: Str }
+struct Width { w: Int, m: Str, half: Str, top: Str }
 // A struct and an enum; `smt` is the name of the SMT datatype.
 struct SDecl { name: Str, smt: Str, fields: [Param] }
 struct VDecl { name: Str, fields: [Str] }
@@ -125,8 +127,17 @@ pub struct Prog {
     grp: [Int],
     rec_types: [Str],
     rec_specs: Bool,
-    actors: Bool,
+    // the actions of actors (roadmap V8): each must do to its view what the
+    // protocol's action does to the protocol's state
+    steps: [Step],
 }
+
+// An action `A@a` of an actor, the protocol action `P@a` that it
+// implements, the actor's view `A@abs`, the label a and the protocol P.
+struct Step { fname: Str, act: Str, view: Str, label: Str, proto: Str }
+
+// A declaration node: its unit and its index there.
+struct UK { u: Int, k: Int }
 
 fn kid(n: parse.Node, i: Int) -> Int {
     if 0 <= i && i < len(n.kids) {
@@ -218,7 +229,10 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         types: array(0, TDecl { name: "", base: "", unit: 0, pred: -1 }), tix: ix_new(), variants: ix_new(),
         structs: array(0, SDecl { name: "", smt: "", fields: array(0, Param { name: "", ty: "", byref: false }) }), six: ix_new(),
         enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), grp: array(0, 0),
-        rec_types: array(0, ""), rec_specs: false, actors: false }
+        rec_types: array(0, ""), rec_specs: false,
+        steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }) }
+    var actors = array(0, UK { u: 0, k: 0 })
+    var protocols = array(0, UK { u: 0, k: 0 })
     var trefs = array(0, TRefs { name: "", refs: array(0, ""), data: false })
     var fix = ix_new()
     var tix = ix_new()
@@ -291,13 +305,16 @@ pub fn program_of(units: [load.Unit]) -> Prog {
                 ix_put(&fix, n.text, len(g.fns))
                 g.fns = push(g.fns, fn_of(p, ui, k, n))
             } else if n.kind == "actor" {
-                g.actors = true
+                actors = push(actors, UK { u: ui, k: k })
+            } else if n.kind == "protocol" {
+                protocols = push(protocols, UK { u: ui, k: k })
             }
             i = i + 1
         }
         ui = ui + 1
     }
     g.fix = fix
+    g.steps = steps_of(g, actors, protocols)
     g.tix = tix
     g.variants = vix
     g.six = six
@@ -316,6 +333,80 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         f = f + 1
     }
     return g
+}
+
+// The actions of the actors: an actor node's kids are its state struct,
+// `A@init`, the view `A@abs`, then an "aaction" node over each action
+// `A@a`; a protocol node's kids are its state struct (named as the
+// protocol), `P@init`, then a "paction" node over each action `P@a`.
+fn steps_of(g: Prog, actors: [UK], protocols: [UK]) -> [Step] {
+    var out = array(0, Step { fname: "", act: "", view: "", label: "", proto: "" })
+    var i = 0
+    while i < len(actors)
+        invariant 0 <= i && i <= len(actors)
+        decreases len(actors) - i
+    {
+        let ap = unit_p(g, actors[i].u)
+        let an = parse.node(ap, actors[i].k)
+        let view = parse.node(ap, kid(an, 2)).text
+        let vi = find_fn(g, view)
+        if vi >= 0 {
+            let pr = protocol_of(g, protocols, g.fns[vi].ret)
+            if pr.k >= 0 {
+                let pp = unit_p(g, pr.u)
+                let pn = parse.node(pp, pr.k)
+                var j = 0
+                while j < len(an.kids)
+                    invariant 0 <= j && j <= len(an.kids)
+                    decreases len(an.kids) - j
+                {
+                    let h = parse.node(ap, an.kids[j])
+                    if h.kind == "aaction" {
+                        let act = paction_fn(pp, pn, h.text)
+                        if act != "" {
+                            out = push(out, Step { fname: parse.node(ap, kid(h, 0)).text, act: act, view: view, label: h.text, proto: pn.text })
+                        }
+                    }
+                    j = j + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The protocol whose state is the type st, or k = -1.
+fn protocol_of(g: Prog, protocols: [UK], st: Str) -> UK {
+    var i = 0
+    while i < len(protocols)
+        invariant 0 <= i && i <= len(protocols)
+        decreases len(protocols) - i
+    {
+        let pp = unit_p(g, protocols[i].u)
+        let pn = parse.node(pp, protocols[i].k)
+        if parse.node(pp, kid(pn, 0)).text == st {
+            return protocols[i]
+        }
+        i = i + 1
+    }
+    return UK { u: -1, k: -1 }
+}
+
+// The function `P@a` of the protocol node pn's action labelled a, or "".
+fn paction_fn(pp: parse.P, pn: parse.Node, a: Str) -> Str {
+    var i = 0
+    while i < len(pn.kids)
+        invariant 0 <= i && i <= len(pn.kids)
+        decreases len(pn.kids) - i
+    {
+        let x = parse.node(pp, pn.kids[i])
+        if x.kind == "paction" && x.text == a {
+            return parse.node(pp, kid(x, 0)).text
+        }
+        i = i + 1
+    }
+    return ""
 }
 
 // The names in `set`: the structs first, then the enums, each in declaration order.
@@ -779,6 +870,9 @@ fn sort(g: Prog, t: Str) -> Str {
     if b == "Int" || b == "Bool" || b == "Str" {
         return b
     }
+    if b == "F64" {
+        return "Float64"
+    }
     if is_arr(b) {
         return "Arr_" + tid_of(g, substr(b, 1, len(b) - 1))
     }
@@ -841,7 +935,28 @@ fn ported_n(g: Prog, t: Str, fuel: Int) -> Bool
         }
         return true
     }
-    return b == "Int" || b == "Bool" || b == "Str" || b == "()"
+    return b == "Int" || b == "Bool" || b == "Str" || b == "F64" || no_facts(b)
+}
+
+// A type whose values carry nothing a proof can use: channels and their
+// ends (roadmap C2) and ().
+fn no_facts(t: Str) -> Bool {
+    if t == "()" {
+        return true
+    }
+    if len(t) < 6 || t[len(t) - 1] != '>' {
+        return false
+    }
+    let h = substr(t, 0, 5)
+    return h == "Chan<" || h == "Send<" || h == "Recv<"
+}
+
+// The element type of a channel type, or "" for any other type.
+fn chan_elem(t: Str) -> Str {
+    if no_facts(t) && len(t) >= 6 {
+        return substr(t, 5, len(t) - 1)
+    }
+    return ""
 }
 
 // A type the port handles so far: Int, Bool, Str, arrays and structs of
@@ -958,6 +1073,10 @@ struct G {
     revealed: [Str],
     oapps: [OApp],
     reveal_facts: [Int],
+    // the facts a `spawn` call produced, and those of each task by name:
+    // what a task ensures is known only at its `await`
+    spawn_facts: [Int],
+    tasks: [TaskF],
     // why this function is not ported yet ("" if it is)
     skip: Str,
 }
@@ -965,12 +1084,14 @@ struct G {
 struct State { env: [Bind], assume: [Int], returned: Bool }
 // An application of an opaque spec fn not revealed yet.
 struct OApp { decl: Str, app: Str, name: Str, env: [Bind] }
+struct TaskF { name: Str, facts: [Int] }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false }),
         cache: ix_new(), fcache: ix_new(), slits: ix_new(), slit_names: array(0, ""), vcs: array(0, Vc { kind: "", line: 0, col: 0, assume: array(0, 0), goal: "" }), in_assert: false, mgrp: -1, mterm: "",
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "",
-        revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0), skip: "" }
+        revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
+        spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "" }
 }
 
 fn unported(inout g: G, why: Str) {
@@ -1713,6 +1834,9 @@ fn default_of(inout g: G, t: Str) -> Str {
     if b == "Int" {
         return "0"
     }
+    if b == "F64" {
+        return "(_ +zero 11 53)"
+    }
     if b == "Bool" {
         return "false"
     }
@@ -1781,6 +1905,10 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
     }
     if ty == "Int" {
         out = push(out, in_range(t))
+        return out
+    }
+    if ty == "F64" {
+        out = push(out, finite(t))
         return out
     }
     if ty == "Str" {
@@ -1907,6 +2035,9 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         }
         return out
     }
+    if no_facts(ty) {
+        return out
+    }
     unported(&g, "values of type " + ty)
     return out
 }
@@ -1921,6 +2052,10 @@ fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
     }
     if ty == "Int" {
         push_sel_bound(&g, &assume, in_range(t))
+        return
+    }
+    if ty == "F64" {
+        push_sel_bound(&g, &assume, finite(t))
         return
     }
     if ty == "Str" {
@@ -2018,6 +2153,9 @@ fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
             }
             j = j + 1
         }
+        return
+    }
+    if no_facts(ty) {
         return
     }
     unported(&g, "values of type " + ty)
@@ -2723,8 +2861,14 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         let x = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
         return t2("(not " + x.t + ")", "Bool")
     }
+    if n.kind == "float" {
+        return t2(fp_lit(n.text), "F64")
+    }
     if n.kind == "neg" {
         let x = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
+        if tbase(g.prog, x.ty) == "F64" {
+            return t2("(fp.neg " + x.t + ")", "F64")
+        }
         if !ported(g.prog, x.ty) {
             unported(&g, "values of type " + x.ty)
         }
@@ -2761,6 +2905,11 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             // a result longer than memory cannot exist: the runtime aborts first
             push_type_fact(&g, &assume, "(<= (ln_Str " + c + ") 9223372036854775807)")
             return t2(c, "Str")
+        }
+        if tbase(g.prog, a.ty) == "F64" {
+            let b = eval(&g, u, kid(n, 1), env, &assume, inspec, fuel - 1)
+            let x = f64_bin(&g, op, a.t, b.t, n.line, n.col, &assume, inspec)
+            return x
         }
         var tb = ""
         if op == "&&" || op == "==>" || op == "||" {
@@ -2804,6 +2953,10 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         }
         return t2(t, "Bool")
     }
+    if n.kind == "spawn" || n.kind == "await" || n.kind == "channel" || n.kind == "send" || n.kind == "recv" {
+        let x = task_expr(&g, u, k, env, &assume, inspec, fuel - 1)
+        return x
+    }
     if n.kind == "call" {
         if n.text == "declassify" && len(n.kids) == 1 {
             let x = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
@@ -2814,6 +2967,1020 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     }
     unported(&g, "`" + n.kind + "` expressions")
     return t2("0", "Int")
+}
+
+// ---- structured concurrency (roadmap C1, C2)
+
+// `s.spawn(f, x)` is the call `f(x)`, and `t.await` its value. The call's
+// obligations are checked at the spawn, but what it ensures is known only
+// at the await: a task with a channel end may never return, and then
+// nothing after its await runs.
+fn task_expr(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    if n.kind == "spawn" {
+        var facts = assume
+        let r = eval(&g, u, kid(n, 1), env, &facts, inspec, fuel - 1)
+        var fs = array(0, 0)
+        var i = len(assume)
+        while i < len(facts)
+            invariant 0 <= i
+            decreases len(facts) - i
+        {
+            fs = push(fs, facts[i])
+            i = i + 1
+        }
+        g.spawn_facts = fs
+        return r
+    }
+    if n.kind == "await" {
+        let tn = parse.node(p, kid(n, 0))
+        task_known(&g, &assume, tn.text)
+        let ti = env_get(env, tn.text)
+        if n.text == "" {
+            if ti >= 0 {
+                return t2(env[ti].t, env[ti].ty)
+            }
+            return t2("0", "Int")
+        }
+        // in a scope that can cancel, the task may not have run: Some(its
+        // value) or None, either may happen
+        var tv = t2("0", "Int")
+        if ti >= 0 {
+            tv = t2(env[ti].t, env[ti].ty)
+        }
+        let x = cancellable(&g, n, tv, assume, inspec, fuel - 1)
+        return x
+    }
+    if n.kind == "channel" {
+        // the channel has no value that a proof can use, and it holds at
+        // least one value (the `let` that binds it gives the type)
+        let x = eval(&g, u, kid(n, 1), env, &assume, inspec, fuel - 1)
+        if !inspec {
+            let cn = parse.node(p, kid(n, 1))
+            vc(&g, "channel capacity is at least 1", cn.line, cn.col, assume, "(>= " + x.t + " 1)")
+        }
+        return t2("0", "Int")
+    }
+    if n.kind == "send" {
+        // the value must be a T; whether anyone received it depends on the
+        // other tasks
+        let x = eval(&g, u, kid(n, 1), env, &assume, inspec, fuel - 1)
+        let cn = parse.node(p, kid(n, 0))
+        let ci = env_get(env, cn.text)
+        if ci >= 0 && !inspec {
+            let elem = chan_elem(env[ci].ty)
+            if elem != "" {
+                let vn = parse.node(p, kid(n, 1))
+                let a_snap = assume
+                check_refinement(&g, elem, x.t, "sent value satisfies its type", vn.line, vn.col, a_snap, fuel - 1)
+            }
+        }
+        let c = fresh_const(&g, "sent", "Bool")
+        return t2(c, "Bool")
+    }
+    // `c.recv()`: any value of the type (every send was checked), or None
+    let r = fresh_const(&g, "recv", n.text)
+    push_type_facts(&g, &assume, n.text, r, fuel - 1)
+    return t2(r, n.text)
+}
+
+// The value of a cancellable `t.await`: (ite ran Some(t) None) in the
+// Option instance that the await names.
+fn cancellable(inout g: G, n: parse.Node, tv: T2, assume: [Int], inspec: Bool, fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    let e = enum_of(g.prog, n.text)
+    if e < 0 || fuel == 0 {
+        return t2("0", n.text)
+    }
+    let ename = g.prog.enums[e].name
+    let vs = g.prog.enums[e].vars
+    if len(vs) != 2 {
+        return t2("0", n.text)
+    }
+    // Some is the variant with a payload, None the one without
+    var si = 0
+    if len(vs[0].fields) == 0 && len(vs[1].fields) > 0 {
+        si = 1
+    }
+    let some = vs[si]
+    let none = vs[1 - si]
+    if !inspec && len(some.fields) > 0 {
+        check_refinement(&g, some.fields[0], tv.t, "argument of `" + some.name + "` satisfies its type", n.line, n.col, assume, fuel - 1)
+    }
+    var st = "V_" + some.name
+    if len(some.fields) > 0 {
+        st = "(V_" + some.name + " " + tv.t + ")"
+    }
+    var nt = "V_" + none.name
+    if len(none.fields) > 0 {
+        nt = "(V_" + none.name + ")"
+    }
+    let ran = fresh_const(&g, "ran", "Bool")
+    return t2("(ite " + ran + " " + st + " " + nt + ")", ename)
+}
+
+// What the task t ensures, once it is awaited.
+fn task_known(inout g: G, inout assume: [Int], t: Str) {
+    var i = 0
+    while i < len(g.tasks)
+        invariant 0 <= i && i <= len(g.tasks)
+        decreases len(g.tasks) - i
+    {
+        if g.tasks[i].name == t {
+            let fs = g.tasks[i].facts
+            var j = 0
+            while j < len(fs)
+                invariant 0 <= j && j <= len(fs)
+                decreases len(fs) - j
+            {
+                if !has_int(assume, fs[j]) {
+                    assume = push(assume, fs[j])
+                }
+                j = j + 1
+            }
+            return
+        }
+        i = i + 1
+    }
+}
+
+// Remember the facts of the spawn just evaluated as those of the task t.
+fn bind_task(inout g: G, t: Str) {
+    let fs = g.spawn_facts
+    g.spawn_facts = array(0, 0)
+    var i = 0
+    while i < len(g.tasks)
+        invariant 0 <= i && i <= len(g.tasks)
+        decreases len(g.tasks) - i
+    {
+        if g.tasks[i].name == t {
+            var ts = g.tasks
+            ts[i] = TaskF { name: t, facts: fs }
+            g.tasks = ts
+            return
+        }
+        i = i + 1
+    }
+    g.tasks = push(g.tasks, TaskF { name: t, facts: fs })
+}
+
+// ---- F64 (ADR 0033)
+
+// An F64 is finite: never NaN or an infinity.
+fn finite(t: Str) -> Str {
+    return "(not (or (fp.isNaN " + t + ") (fp.isInfinite " + t + ")))"
+}
+
+fn is_f64_builtin(name: Str) -> Bool {
+    return name == "f64_from" || name == "f64_to_int" || name == "f64_floor" || name == "f64_ceil" || name == "f64_sqrt" || name == "f64_abs"
+}
+
+// IEEE 754 arithmetic (round to nearest, ties to even) and comparison on
+// F64. A result must be finite, as an Int result must fit.
+fn f64_bin(inout g: G, op: Str, ta: Str, tb: Str, line: Int, col: Int, inout assume: [Int], inspec: Bool) -> T2 {
+    var t = ""
+    if op == "+" {
+        t = "(fp.add RNE " + ta + " " + tb + ")"
+    } else if op == "-" {
+        t = "(fp.sub RNE " + ta + " " + tb + ")"
+    } else if op == "*" {
+        t = "(fp.mul RNE " + ta + " " + tb + ")"
+    } else if op == "/" {
+        t = "(fp.div RNE " + ta + " " + tb + ")"
+    } else if op == "<" {
+        return t2("(fp.lt " + ta + " " + tb + ")", "Bool")
+    } else if op == "<=" {
+        return t2("(fp.leq " + ta + " " + tb + ")", "Bool")
+    } else if op == ">" {
+        return t2("(fp.gt " + ta + " " + tb + ")", "Bool")
+    } else if op == ">=" {
+        return t2("(fp.geq " + ta + " " + tb + ")", "Bool")
+    } else if op == "==" {
+        return t2("(fp.eq " + ta + " " + tb + ")", "Bool")
+    } else {
+        return t2("(not (fp.eq " + ta + " " + tb + "))", "Bool")
+    }
+    if inspec {
+        return t2(t, "F64")
+    }
+    vc(&g, "floating-point result is finite", line, col, assume, finite(t))
+    let c = f64_result(&g, &assume, t)
+    return t2(c, "F64")
+}
+
+// A fresh constant defined as the F64 term t, which is finite.
+fn f64_result(inout g: G, inout assume: [Int], t: Str) -> Str {
+    let cid = next_id(g)
+    let c = fresh_const(&g, "fl", "F64")
+    push_def(&g, &assume, cid, "(= " + c + " " + t + ")")
+    push_type_fact(&g, &assume, finite(c))
+    return c
+}
+
+// The F64 builtins: conversions to and from Int (rounding to nearest, and
+// truncating toward zero), floor, ceiling, square root and absolute value,
+// all exact in IEEE 754.
+fn f64_call(inout g: G, u: Int, k: Int, targs: [T2], inout assume: [Int], inspec: Bool) -> T2 {
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    let op = n.text
+    if len(targs) == 0 || len(n.kids) == 0 {
+        unported(&g, "the built-in function `" + op + "`")
+        return t2("0", "Int")
+    }
+    let x = targs[0].t
+    if !inspec {
+        let an = parse.node(p, n.kids[0])
+        if op == "f64_to_int" {
+            let r = "(fp.roundToIntegral RTZ " + x + ")"
+            // -2^63 and 2^63
+            let lo = "(fp #b1 #b10000111110 #b0000000000000000000000000000000000000000000000000000)"
+            let hi = "(fp #b0 #b10000111110 #b0000000000000000000000000000000000000000000000000000)"
+            vc(&g, "`f64_to_int` of a value that fits in Int", an.line, an.col, assume, "(and (fp.leq " + lo + " " + r + ") (fp.lt " + r + " " + hi + "))")
+        } else if op == "f64_sqrt" {
+            let zero = "(fp #b0 #b00000000000 #b0000000000000000000000000000000000000000000000000000)"
+            vc(&g, "`f64_sqrt` of a non-negative value", an.line, an.col, assume, "(fp.leq " + zero + " " + x + ")")
+        }
+    }
+    var t = "(fp.abs " + x + ")"
+    if op == "f64_from" {
+        t = "((_ to_fp 11 53) RNE (to_real " + x + "))"
+    } else if op == "f64_to_int" {
+        return t2("(to_int (fp.to_real (fp.roundToIntegral RTZ " + x + ")))", "Int")
+    } else if op == "f64_floor" {
+        t = "(fp.roundToIntegral RTN " + x + ")"
+    } else if op == "f64_ceil" {
+        t = "(fp.roundToIntegral RTP " + x + ")"
+    } else if op == "f64_sqrt" {
+        t = "(fp.sqrt RNE " + x + ")"
+    }
+    if inspec {
+        return t2(t, "F64")
+    }
+    let c = f64_result(&g, &assume, t)
+    return t2(c, "F64")
+}
+
+// ---- the exact value of a decimal F64 literal
+
+// Natural numbers as base-2^24 digits, least significant first.
+type Limb = Int where 0 <= self && self < 16777216
+
+fn big_of(n: Int) -> [Limb]
+    requires 0 <= n && n < 16777216
+{
+    let out: [Limb] = [n]
+    return out
+}
+
+// a * 10 + c
+fn big_mul10_add(a: [Limb], c: Int) -> [Limb]
+    requires 0 <= c && c < 10
+    ensures len(result) <= len(a) + 1
+{
+    var out: [Limb] = array(0, 0)
+    var carry = c
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a) && len(out) == i && 0 <= carry && carry < 16
+        decreases len(a) - i
+    {
+        let x = a[i] * 10 + carry
+        out = push(out, x % 16777216)
+        carry = x / 16777216
+        i = i + 1
+    }
+    if carry > 0 {
+        out = push(out, carry)
+    }
+    return out
+}
+
+// a * 2^k for 0 <= k <= 16
+fn big_shl_small(a: [Limb], k: Int) -> [Limb]
+    requires 0 <= k && k <= 16
+    ensures len(result) <= len(a) + 1
+{
+    var m = 1
+    var j = 0
+    while j < k
+        invariant 0 <= j && j <= k && 1 <= m && m <= 65536
+        decreases k - j
+    {
+        if m <= 32768 {
+            m = m * 2
+        }
+        j = j + 1
+    }
+    var out: [Limb] = array(0, 0)
+    var carry = 0
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a) && len(out) == i && 0 <= carry && carry < 65536
+        decreases len(a) - i
+    {
+        let x = a[i] * m + carry
+        assert x <= 16777215 * 65536 + 65535
+        out = push(out, x % 16777216)
+        carry = x / 16777216
+        i = i + 1
+    }
+    if carry > 0 {
+        out = push(out, carry)
+    }
+    return out
+}
+
+// a * 2^k
+fn big_shl(a: [Limb], k: Int) -> [Limb]
+    requires 0 <= k
+{
+    var out = a
+    var r = k
+    while r > 0
+        invariant 0 <= r && r <= k
+        decreases r
+    {
+        var s = r
+        if s > 16 {
+            s = 16
+        }
+        out = big_shl_small(out, s)
+        r = r - s
+    }
+    return out
+}
+
+// floor(a / 2)
+fn big_half(a: [Limb]) -> [Limb]
+    ensures len(result) == len(a)
+{
+    var out: [Limb] = array(0, 0)
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a) && len(out) == i
+        decreases len(a) - i
+    {
+        var hi = 0
+        if i + 1 < len(a) {
+            hi = a[i + 1] % 2
+        }
+        out = push(out, a[i] / 2 + hi * 8388608)
+        i = i + 1
+    }
+    return out
+}
+
+fn limb(a: [Limb], i: Int) -> Int
+    ensures 0 <= result && result < 16777216
+{
+    if 0 <= i && i < len(a) {
+        return a[i]
+    }
+    return 0
+}
+
+// -1, 0 or 1 as a < b, a == b or a > b
+fn big_cmp(a: [Limb], b: [Limb]) -> Int {
+    var i = len(a)
+    if len(b) > i {
+        i = len(b)
+    }
+    while i > 0
+        invariant 0 <= i
+        decreases i
+    {
+        i = i - 1
+        let x = limb(a, i)
+        let y = limb(b, i)
+        if x < y {
+            return -1
+        }
+        if x > y {
+            return 1
+        }
+    }
+    return 0
+}
+
+// a - b, for a >= b
+fn big_sub(a: [Limb], b: [Limb]) -> [Limb] {
+    var out: [Limb] = array(0, 0)
+    var borrow = 0
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a) && 0 <= borrow && borrow <= 1
+        decreases len(a) - i
+    {
+        var x = a[i] - limb(b, i) - borrow
+        borrow = 0
+        if x < 0 {
+            x = x + 16777216
+            borrow = 1
+        }
+        out = push(out, x)
+        i = i + 1
+    }
+    return out
+}
+
+fn big_zero(a: [Limb]) -> Bool {
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a)
+        decreases len(a) - i
+    {
+        if a[i] != 0 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// The number of bits of a (0 for zero).
+fn big_bits(a: [Limb]) -> Int
+    ensures 0 <= result && result <= 24000000
+{
+    if len(a) > 1000000 {
+        return 0
+    }
+    var i = len(a)
+    while i > 0
+        invariant 0 <= i && i <= len(a)
+        decreases i
+    {
+        i = i - 1
+        var v = a[i]
+        if v > 0 {
+            var n = 0
+            while v > 0
+                invariant 0 <= v && 0 <= n && n <= 24
+                decreases v
+            {
+                v = v / 2
+                if n < 24 {
+                    n = n + 1
+                }
+            }
+            return i * 24 + n
+        }
+    }
+    return 0
+}
+
+// 10^e
+fn big_pow10(e: Int) -> [Limb]
+    requires 0 <= e
+{
+    var out = big_of(1)
+    var i = 0
+    while i < e
+        invariant 0 <= i && i <= e
+        decreases e - i
+    {
+        out = big_mul10_add(out, 0)
+        i = i + 1
+    }
+    return out
+}
+
+// floor(n / d) for a quotient below 2^55, and the remainder.
+struct QR { q: Int, r: [Limb] }
+
+fn big_divmod(n: [Limb], d: [Limb]) -> QR
+    ensures 0 <= result.q
+{
+    var r = n
+    var q = 0
+    var t = big_shl(d, 55)
+    var i = 55
+    while i >= 0
+        invariant -1 <= i && i <= 55 && 0 <= q && q < 72057594037927936
+        decreases i + 1
+    {
+        if big_cmp(r, t) >= 0 {
+            r = big_sub(r, t)
+            let b = pow2_of(i)
+            if q + b < 72057594037927936 {
+                q = q + b
+            }
+        }
+        t = big_half(t)
+        i = i - 1
+    }
+    return QR { q: q, r: r }
+}
+
+// 2^i for 0 <= i <= 62, else 0
+fn pow2_of(i: Int) -> Int
+    ensures 0 <= result && result <= 4611686018427387904
+{
+    if i < 0 || i > 62 {
+        return 0
+    }
+    var v = 1
+    var j = 0
+    while j < i
+        invariant 0 <= j && j <= i && 1 <= v && v <= 4611686018427387904
+        decreases i - j
+    {
+        if v <= 2305843009213693952 {
+            v = v * 2
+        }
+        j = j + 1
+    }
+    return v
+}
+
+// The low w bits of v (v >= 0) in binary, the most significant first.
+fn bin_of(v0: Int, w: Int) -> Str
+    requires 0 <= v0
+{
+    var v = v0
+    var out = ""
+    var i = 0
+    while i < w
+        invariant 0 <= i && 0 <= v
+        decreases w - i
+    {
+        if v % 2 == 1 {
+            out = "1" + out
+        } else {
+            out = "0" + out
+        }
+        v = v / 2
+        i = i + 1
+    }
+    return out
+}
+
+fn fp_bits(e: Int, f: Int) -> Str
+    requires 0 <= e && 0 <= f
+{
+    return "(fp #b0 #b" + bin_of(e, 11) + " #b" + bin_of(f, 52) + ")"
+}
+
+// The exact SMT term of the F64 nearest to a decimal literal (digits, an
+// optional fraction and an optional exponent), rounding ties to even, as
+// src/verify.rs fp_lit writes the value Rust parses.
+fn fp_lit(text: Str) -> Str {
+    if len(text) > 100000000 {
+        return fp_bits(0, 0)
+    }
+    var d: [Limb] = array(0, 0)
+    var frac = 0
+    var seen_dot = false
+    var i = 0
+    while i < len(text) && text[i] != 'e' && text[i] != 'E'
+        invariant 0 <= i && i <= len(text) && 0 <= frac && frac <= i
+        decreases len(text) - i
+    {
+        let c = text[i]
+        if c == '.' {
+            seen_dot = true
+        } else if '0' <= c && c <= '9' {
+            d = big_mul10_add(d, c - '0')
+            if seen_dot {
+                frac = frac + 1
+            }
+        }
+        i = i + 1
+    }
+    var ex = 0
+    var neg = false
+    if i < len(text) {
+        i = i + 1
+        if i < len(text) && (text[i] == '-' || text[i] == '+') {
+            neg = text[i] == '-'
+            i = i + 1
+        }
+        while i < len(text)
+            invariant 0 <= i && 0 <= ex && ex <= 100000
+            decreases len(text) - i
+        {
+            let c = text[i]
+            if '0' <= c && c <= '9' && ex <= 9999 {
+                ex = ex * 10 + (c - '0')
+            }
+            i = i + 1
+        }
+    }
+    if neg {
+        ex = 0 - ex
+    }
+    let zero = fp_bits(0, 0)
+    let inf = fp_bits(2047, 0)
+    if big_zero(d) {
+        return zero
+    }
+    // the value is d * 10^ex
+    ex = ex - frac
+    let nd = big_bits(d)
+    if ex > 400 {
+        return inf
+    }
+    if ex < -2000000 || nd + ex * 3 < -1200 {
+        return zero
+    }
+    var num = d
+    var den = big_of(1)
+    if ex >= 0 {
+        var j = 0
+        while j < ex
+            invariant 0 <= j && j <= ex
+            decreases ex - j
+        {
+            num = big_mul10_add(num, 0)
+            j = j + 1
+        }
+    } else {
+        den = big_pow10(0 - ex)
+    }
+    // 2^e2 <= value < 2^(e2 + 1)
+    var e2 = big_bits(num) - big_bits(den)
+    if e2 < -1000000 || e2 > 1000000 {
+        return zero
+    }
+    var ln = num
+    var ld = den
+    if e2 >= 0 {
+        ld = big_shl(den, e2)
+    } else {
+        ln = big_shl(num, 0 - e2)
+    }
+    if big_cmp(ln, ld) < 0 {
+        e2 = e2 - 1
+    }
+    if e2 > 1023 {
+        return inf
+    }
+    // the place of the last bit kept: 2^s
+    var s = e2
+    if s < -1022 {
+        s = -1022
+    }
+    s = s - 52
+    var nn = num
+    var dd = den
+    if s >= 0 {
+        dd = big_shl(den, s)
+    } else {
+        nn = big_shl(num, 0 - s)
+    }
+    let qr = big_divmod(nn, dd)
+    var q = qr.q
+    let c = big_cmp(big_shl_small(qr.r, 1), dd)
+    if (c > 0 || (c == 0 && q % 2 == 1)) && q < 72057594037927935 {
+        q = q + 1
+    }
+    let two52 = 4503599627370496
+    if q >= two52 * 2 {
+        q = q / 2
+        s = s + 1
+    }
+    if q >= two52 {
+        let be = s + 52 + 1023
+        if be >= 2047 {
+            return inf
+        }
+        if be < 0 {
+            return zero
+        }
+        return fp_bits(be, q - two52)
+    }
+    return fp_bits(0, q)
+}
+
+// ---- fixed-width integers (ADR 0017, 0030)
+
+// The operation and the kind of a fixed-width builtin (`wrap_u32` is
+// "wrap" of U32, `rotr<U32>` is "rotr" of U32), or "" for the operation.
+fn fixed_builtin(name: Str) -> FixedOp {
+    if name == "wrap_byte" {
+        return FixedOp { op: "wrap", kind: "Byte" }
+    }
+    if name == "wrap_u16" {
+        return FixedOp { op: "wrap", kind: "U16" }
+    }
+    if name == "wrap_u32" {
+        return FixedOp { op: "wrap", kind: "U32" }
+    }
+    if name == "wrap_i32" {
+        return FixedOp { op: "wrap", kind: "I32" }
+    }
+    let none = FixedOp { op: "", kind: "" }
+    var i = 0
+    while i < len(name) && name[i] != '<'
+        invariant 0 <= i && i <= len(name)
+        decreases len(name) - i
+    {
+        i = i + 1
+    }
+    if len(name) - i < 2 || name[len(name) - 1] != '>' {
+        return none
+    }
+    let op = substr(name, 0, i)
+    let kind = substr(name, i + 1, len(name) - 1)
+    let ops = ["wrapping_add", "wrapping_sub", "wrapping_mul", "bit_and", "bit_or", "bit_xor", "bit_not", "shl", "shr", "rotl", "rotr"]
+    let kinds = ["Byte", "U16", "U32", "I32", "U64"]
+    if has(ops, op) && has(kinds, kind) {
+        return FixedOp { op: op, kind: kind }
+    }
+    return none
+}
+
+fn is_u64_builtin(name: Str) -> Bool {
+    return name == "u64_from" || name == "u64_to_int" || name == "u64_of" || name == "u64_hi" || name == "u64_lo" || name == "u64_lt" || name == "u64_le"
+}
+
+// The width of a kind, and 2^w and 2^(w-1) in decimal (2^64 is past Int).
+fn width_of(kind: Str) -> Width {
+    if kind == "Byte" {
+        return Width { w: 8, m: "256", half: "128", top: "255" }
+    }
+    if kind == "U16" {
+        return Width { w: 16, m: "65536", half: "32768", top: "65535" }
+    }
+    if kind == "U64" {
+        return Width { w: 64, m: "18446744073709551616", half: "9223372036854775808", top: "18446744073709551615" }
+    }
+    return Width { w: 32, m: "4294967296", half: "2147483648", top: "4294967295" }
+}
+
+// A fresh constant defined as t, with the range fact lo <= c < hi, so
+// later obligations need neither the bit-vector term nor reasoning about `mod`.
+fn named_result(inout g: G, inout assume: [Int], t: Str, ty: Str, lo: Str, hi: Str) -> Str {
+    let cid = next_id(g)
+    let c = fresh_const(&g, "fx", ty)
+    push_def(&g, &assume, cid, "(= " + c + " " + t + ")")
+    push_type_fact(&g, &assume, "(and (<= " + lo + " " + c + ") (< " + c + " " + hi + "))")
+    return c
+}
+
+// A fixed-width builtin. A kind is a width and a storage: Byte, U16 and
+// U32 hold their value, I32 and U64 their w-bit two's-complement pattern
+// in an Int. Wrapping is `mod 2^w` into the stored range; bit operations
+// go through w-bit bit-vectors.
+fn fixed_call(inout g: G, u: Int, k: Int, fo: FixedOp, targs: [T2], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    let op = fo.op
+    let kind = fo.kind
+    let wd = width_of(kind)
+    let pattern = kind == "U64" || kind == "I32"
+    let ty = "std/core." + kind
+    let shift = op == "shl" || op == "shr" || op == "rotl" || op == "rotr"
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    if len(targs) == 0 || (op != "wrap" && op != "bit_not" && len(targs) < 2) || fuel == 0 {
+        unported(&g, "the built-in function `" + n.text + "`")
+        return t2("0", "Int")
+    }
+    if !inspec {
+        let snap = assume
+        // every Int is a U64 pattern, so U64 operands carry no obligation
+        if op != "wrap" && kind != "U64" {
+            var cnt = len(targs)
+            if shift {
+                cnt = 1
+            }
+            var i = 0
+            while i < cnt && i < len(targs) && i < len(n.kids)
+                invariant 0 <= i
+                decreases len(targs) - i
+            {
+                let an = parse.node(p, n.kids[i])
+                check_refinement(&g, ty, targs[i].t, "operand of `" + op + "` fits in " + kind, an.line, an.col, snap, fuel - 1)
+                i = i + 1
+            }
+        }
+        if shift && len(n.kids) >= 2 {
+            let an = parse.node(p, n.kids[1])
+            let sh = targs[1].t
+            vc(&g, "shift amount in 0.." + to_str(wd.w), an.line, an.col, snap, "(and (<= 0 " + sh + ") (< " + sh + " " + to_str(wd.w) + "))")
+        }
+    }
+    let a = targs[0].t
+    var b = ""
+    if len(targs) >= 2 {
+        b = targs[1].t
+    }
+    let w = to_str(wd.w)
+    // `int2bv` is already `mod 2^w`, so a stored pattern converts as it is
+    let ba = "((_ int2bv " + w + ") " + a + ")"
+    let bb = "((_ int2bv " + w + ") " + b + ")"
+    var t = ""
+    var bits = ""
+    if op == "wrap" {
+        t = wrap_w(a, wd, pattern)
+    } else if op == "wrapping_add" {
+        t = wrap_w("(+ " + a + " " + b + ")", wd, pattern)
+    } else if op == "wrapping_sub" {
+        t = wrap_w("(- " + a + " " + b + ")", wd, pattern)
+    } else if op == "wrapping_mul" {
+        t = wrap_w("(* " + a + " " + b + ")", wd, pattern)
+    } else if op == "bit_not" {
+        if pattern {
+            t = "(- (- 1) " + a + ")"
+        } else {
+            t = "(- " + wd.top + " " + a + ")"
+        }
+    } else if op == "bit_and" {
+        bits = "(bvand " + ba + " " + bb + ")"
+    } else if op == "bit_or" {
+        bits = "(bvor " + ba + " " + bb + ")"
+    } else if op == "bit_xor" {
+        bits = "(bvxor " + ba + " " + bb + ")"
+    } else if op == "shl" {
+        bits = "(bvshl " + ba + " " + bb + ")"
+    } else if op == "shr" {
+        bits = "(bvlshr " + ba + " " + bb + ")"
+    } else if op == "rotl" {
+        bits = "(bvor (bvshl " + ba + " " + bb + ") (bvlshr " + ba + " (bvsub (_ bv" + w + " " + w + ") " + bb + ")))"
+    } else {
+        bits = "(bvor (bvlshr " + ba + " " + bb + ") (bvshl " + ba + " (bvsub (_ bv" + w + " " + w + ") " + bb + ")))"
+    }
+    if bits != "" {
+        t = "(bv2nat " + bits + ")"
+        if pattern {
+            t = wrap_w(t, wd, true)
+        }
+    }
+    if inspec {
+        return t2(t, ty)
+    }
+    if pattern {
+        let c = named_result(&g, &assume, t, ty, "(- " + wd.half + ")", wd.half)
+        return t2(c, ty)
+    }
+    let c = named_result(&g, &assume, t, ty, "0", wd.m)
+    return t2(c, ty)
+}
+
+// x into the stored range: the value itself, or the two's-complement pattern
+fn wrap_w(x: Str, wd: Width, pattern: Bool) -> Str {
+    if pattern {
+        return "(- (mod (+ " + x + " " + wd.half + ") " + wd.m + ") " + wd.half + ")"
+    }
+    return "(mod " + x + " " + wd.m + ")"
+}
+
+// The conversions between U64 and Int/U32, and the unsigned comparisons.
+// A U64 is its bit pattern; `mod 2^64` of it is its value.
+fn u64_conv(inout g: G, u: Int, k: Int, targs: [T2], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    let u64t = "std/core.U64"
+    let u32t = "std/core.U32"
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    let op = n.text
+    let two = op == "u64_of" || op == "u64_lt" || op == "u64_le"
+    if len(targs) == 0 || len(n.kids) == 0 || (two && (len(targs) < 2 || len(n.kids) < 2)) || fuel == 0 {
+        unported(&g, "the built-in function `" + op + "`")
+        return t2("0", "Int")
+    }
+    let a = targs[0].t
+    var b = ""
+    if len(targs) >= 2 {
+        b = targs[1].t
+    }
+    if !inspec {
+        let snap = assume
+        let an = parse.node(p, n.kids[0])
+        if op == "u64_from" {
+            vc(&g, "`u64_from` of a non-negative Int", an.line, an.col, snap, "(<= 0 " + a + ")")
+        } else if op == "u64_to_int" {
+            vc(&g, "`u64_to_int` of a value below 2^63", an.line, an.col, snap, "(<= 0 " + a + ")")
+        } else if op == "u64_of" && len(n.kids) >= 2 {
+            check_refinement(&g, u32t, a, "high half fits in U32", an.line, an.col, snap, fuel - 1)
+            let bn = parse.node(p, n.kids[1])
+            check_refinement(&g, u32t, b, "low half fits in U32", bn.line, bn.col, snap, fuel - 1)
+        }
+    }
+    let two64 = "18446744073709551616"
+    let two63 = "9223372036854775808"
+    if op == "u64_from" {
+        // the pattern of a non-negative Int below 2^63 is the Int itself
+        return t2(a, u64t)
+    }
+    if op == "u64_to_int" {
+        return t2(a, "Int")
+    }
+    if op == "u64_lt" {
+        return t2("(< (mod " + a + " " + two64 + ") (mod " + b + " " + two64 + "))", "Bool")
+    }
+    if op == "u64_le" {
+        return t2("(<= (mod " + a + " " + two64 + ") (mod " + b + " " + two64 + "))", "Bool")
+    }
+    if op == "u64_of" {
+        let t = "(- (mod (+ (* " + a + " 4294967296) " + b + " " + two63 + ") " + two64 + ") " + two63 + ")"
+        if inspec {
+            return t2(t, u64t)
+        }
+        let c = named_result(&g, &assume, t, u64t, "(- " + two63 + ")", two63)
+        return t2(c, u64t)
+    }
+    var t = "(mod " + a + " 4294967296)"
+    if op == "u64_hi" {
+        t = "(div (mod " + a + " " + two64 + ") 4294967296)"
+    }
+    if inspec {
+        return t2(t, u32t)
+    }
+    let c = named_result(&g, &assume, t, u32t, "0", "4294967296")
+    return t2(c, u32t)
+}
+
+// the sort of the argument of a builtin hash of a base type, or ""
+fn prim_hash(name: Str) -> Str {
+    if name == "__hash_int" {
+        return "Int"
+    }
+    if name == "__hash_str" {
+        return "Str"
+    }
+    if name == "__hash_bool" {
+        return "Bool"
+    }
+    return ""
+}
+
+// the sort of the argument of a builtin that shows a base type other than
+// Int (U64 is an Int), or ""
+fn show_builtin(name: Str) -> Str {
+    if name == "__show_str" {
+        return "Str"
+    }
+    if name == "__show_bool" {
+        return "Bool"
+    }
+    if name == "__show_f64" {
+        return "Float64"
+    }
+    if name == "__show_u64" {
+        return "Int"
+    }
+    return ""
+}
+
+// a builtin hash or show of a base type, or a T2 with no type if `name`
+// is neither (the caller adds the facts of a shown string's type)
+fn hash_show(inout g: G, name: Str, targs: [T2]) -> T2 {
+    if name == "__hash_mix" && len(targs) == 2 {
+        // a hash of a struct or enum takes its parts through this, so
+        // their combination is not specified either
+        add_fapp(&g, "hash_mix", "(declare-fun hash_mix (Int Int) Int)\n(assert (forall ((a Int) (h Int)) (! (and (<= 0 (hash_mix a h)) (< (hash_mix a h) 2147483648)) :pattern ((hash_mix a h)))))\n")
+        return t2("(hash_mix " + targs[0].t + " " + targs[1].t + ")", "Int")
+    }
+    if len(targs) != 1 || len(name) < 2 {
+        return t2("", "")
+    }
+    let f = substr(name, 2, len(name))
+    var x = targs[0].t
+    let hs = prim_hash(name)
+    if hs != "" {
+        // a hash of a base type: any function into 0..2^31, the same for
+        // equal values (strings by their contents) and nothing more, so no
+        // proof can depend on which one it is
+        add_fapp(&g, f, "(declare-fun " + f + " (" + hs + ") Int)\n(assert (forall ((x " + hs + ")) (! (and (<= 0 (" + f + " x)) (< (" + f + " x) 2147483648)) :pattern ((" + f + " x)))))\n")
+        if hs == "Str" {
+            x = "(str_canon " + x + ")"
+        }
+        return t2("(" + f + " " + x + ")", "Int")
+    }
+    let ss = show_builtin(name)
+    if ss != "" {
+        // the text of a value: a string, and nothing more is known of it,
+        // so no proof depends on how values are written
+        add_fapp(&g, f, "(declare-fun " + f + " (" + ss + ") Str)\n")
+        if ss == "Str" {
+            x = "(str_canon " + x + ")"
+        }
+        return t2("(" + f + " " + x + ")", "Str")
+    }
+    return t2("", "")
+}
+
+// declares an application the first time it is used
+fn add_fapp(inout g: G, key: Str, decl: Str) {
+    if !has(g.fa_keys, key) {
+        g.fa_keys = push(g.fa_keys, key)
+        g.fa_vals = push(g.fa_vals, decl)
+    }
 }
 
 fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
@@ -2844,6 +4011,19 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         targs = push(targs, x)
         i = i + 1
     }
+    let fo = fixed_builtin(name)
+    if fo.op != "" {
+        let x = fixed_call(&g, u, k, fo, targs, &assume, inspec, fuel - 1)
+        return x
+    }
+    if is_u64_builtin(name) {
+        let x = u64_conv(&g, u, k, targs, &assume, inspec, fuel - 1)
+        return x
+    }
+    if is_f64_builtin(name) {
+        let x = f64_call(&g, u, k, targs, &assume, inspec)
+        return x
+    }
     if name == "old" && len(n.kids) == 1 {
         let a = parse.node(p, n.kids[0])
         if a.kind == "var" {
@@ -2869,6 +4049,13 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             return t2("(str_le " + a + " " + b + ")", "Bool")
         }
         return t2("(not (str_le " + b + " " + a + "))", "Bool")
+    }
+    let hb = hash_show(&g, name, targs)
+    if hb.ty != "" {
+        if hb.ty == "Str" {
+            push_type_facts(&g, &assume, "Str", hb.t, fuel - 1)
+        }
+        return hb
     }
     if name == "println" {
         return t2("0", "()")
@@ -3283,6 +4470,200 @@ fn check_ensures(inout g: G, f: FDecl, st: State, res: Str, has_result: Bool, li
         vc(&g, "postcondition", en.line, en.col, a, x.t)
         i = i + 1
     }
+    let si = step_of(g.prog, f.name)
+    if si >= 0 {
+        let step = g.prog.steps[si]
+        refinement(&g, f, st, step, fuel - 1)
+    }
+}
+
+fn step_of(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.steps)
+{
+    var i = 0
+    while i < len(g.steps)
+        invariant 0 <= i && i <= len(g.steps)
+        decreases len(g.steps) - i
+    {
+        if g.steps[i].fname == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The obligation of an actor's action (roadmap V8, ADR 0040): run the
+// protocol's action on the view of the entry state; the view of the end
+// state `st` must be the state it leaves. The protocol's action is run as
+// written (its body, not a contract), from the facts of this path, so each
+// of its own paths gives one obligation per state variable.
+fn refinement(inout g: G, f: FDecl, st: State, step: Step, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    let ai = find_fn(g.prog, step.act)
+    let vi = find_fn(g.prog, step.view)
+    if ai < 0 {
+        return
+    }
+    let act = g.prog.fns[ai]
+    var nvars = 0
+    if vi >= 0 {
+        nvars = len(g.prog.fns[vi].params)
+    }
+    let fnode = parse.node(unit_p(g.prog, f.unit), f.node)
+    let line = fnode.line
+    let col = fnode.col
+    var nown = len(f.params) - nvars
+    if nown < 0 {
+        nown = 0
+    }
+    var pvars = len(act.params) - nown
+    if pvars < 0 {
+        pvars = 0
+    }
+    // the protocol's state variables start as the fields of the old view
+    var a = st.assume
+    var aenv = array(0, Bind { name: "", t: "", ty: "" })
+    var i = 0
+    while i < pvars && i < len(act.params)
+        invariant 0 <= i
+        decreases len(act.params) - i
+    {
+        let fk = view_field(&g, f, nvars, step.view, act.params[i].name, true, line, col)
+        let x = eval(&g, f.unit, fk, st.env, &a, true, fuel - 1)
+        env_set(&aenv, act.params[i].name, x.t, act.params[i].ty)
+        i = i + 1
+    }
+    var j = 0
+    while j < len(act.params) - pvars && j < len(f.params) - nvars
+        invariant 0 <= j
+        decreases len(act.params) - j
+    {
+        let pn = f.params[nvars + j].name
+        var bi = env_get(st.env, old_key(pn))
+        if bi < 0 {
+            bi = env_get(st.env, pn)
+        }
+        if bi >= 0 {
+            env_set(&aenv, act.params[pvars + j].name, st.env[bi].t, st.env[bi].ty)
+        }
+        j = j + 1
+    }
+    let ends = exec(&g, act, act.body, one(State { env: aenv, assume: a, returned: false }), fuel - 1)
+    var e = 0
+    while e < len(ends)
+        invariant 0 <= e && e <= len(ends)
+        decreases len(ends) - e
+    {
+        i = 0
+        while i < pvars && i < len(act.params)
+            invariant 0 <= i
+            decreases len(act.params) - i
+        {
+            let ap = act.params[i]
+            let fi = env_get(ends[e].env, ap.name)
+            if fi >= 0 {
+                let fin = ends[e].env[fi].t
+                let fk = view_field(&g, f, nvars, step.view, ap.name, false, line, col)
+                var a2 = ends[e].assume
+                let now = eval(&g, f.unit, fk, st.env, &a2, true, fuel - 1)
+                let goal = value_eq(g.prog, now.t, fin, ap.ty, 0, 64)
+                vc(&g, "the view's `" + ap.name + "` is what `" + step.proto + "." + step.label + "` makes it", line, col, a2, goal)
+            }
+            i = i + 1
+        }
+        e = e + 1
+    }
+}
+
+// The expression `A@abs(old(x), ..).name` (or without `old`) over the first
+// nvars parameters of f, added to f's unit; its node.
+fn view_field(inout g: G, f: FDecl, nvars: Int, view: Str, name: Str, at_entry: Bool, line: Int, col: Int) -> Int {
+    var args = array(0, 0)
+    var i = 0
+    while i < nvars && i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        var v = synth(&g, f.unit, "var", f.params[i].name, line, col, array(0, 0))
+        if at_entry {
+            v = synth(&g, f.unit, "call", "old", line, col, [v])
+        }
+        args = push(args, v)
+        i = i + 1
+    }
+    let c = synth(&g, f.unit, "call", view, line, col, args)
+    let fk = synth(&g, f.unit, "field", name, line, col, [c])
+    return fk
+}
+
+// A node made by the verifier, added to unit u; its index.
+fn synth(inout g: G, u: Int, kind: Str, text: Str, line: Int, col: Int, kids: [Int]) -> Int {
+    if u < 0 || u >= len(g.prog.units) {
+        return -1
+    }
+    var prog = g.prog
+    var units = prog.units
+    var un = units[u]
+    var p = un.p
+    let k = len(p.nodes)
+    p.nodes = push(p.nodes, parse.Node { kind: kind, text: text, aux: "", num: 0, line: line, col: col, kids: kids })
+    un.p = p
+    units[u] = un
+    prog.units = units
+    g.prog = prog
+    return k
+}
+
+// Structural equality of two values of type t, as `==` in a
+// specification: arrays by length and elements (not beyond the length),
+// structs field by field, strings by their characters.
+fn value_eq(g: Prog, a: Str, b: Str, t: Str, depth: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    let bt = tbase(g, t)
+    if fuel == 0 || depth < 0 || depth > 1000000 {
+        return "(= " + a + " " + b + ")"
+    }
+    if bt == "F64" {
+        return "(fp.eq " + a + " " + b + ")"
+    }
+    if bt == "Str" {
+        return "(= (str_canon " + a + ") (str_canon " + b + "))"
+    }
+    if is_arr(bt) {
+        let e = arr_elem(bt)
+        let an = arr_name(g, e)
+        let iv = "i$eq" + to_str(depth)
+        let inner = value_eq(g, "(select (dat_" + an + " " + a + ") " + iv + ")", "(select (dat_" + an + " " + b + ") " + iv + ")", e, depth + 1, fuel - 1)
+        return "(and (= (ln_" + an + " " + a + ") (ln_" + an + " " + b + ")) (forall ((" + iv + " Int)) (=> (and (<= 0 " + iv + ") (< " + iv + " (ln_" + an + " " + a + "))) " + inner + ")))"
+    }
+    let si = struct_of(g, bt)
+    if si >= 0 {
+        let sd = g.structs[si]
+        var parts = ""
+        var i = 0
+        while i < len(sd.fields)
+            invariant 0 <= i && i <= len(sd.fields)
+            decreases len(sd.fields) - i
+        {
+            let fd = sd.fields[i]
+            parts = parts + " " + value_eq(g, "(" + sd.smt + "__" + fd.name + " " + a + ")", "(" + sd.smt + "__" + fd.name + " " + b + ")", fd.ty, depth, fuel - 1)
+            i = i + 1
+        }
+        if parts == "" {
+            return "true"
+        }
+        return "(and" + parts + ")"
+    }
+    return "(= " + a + " " + b + ")"
 }
 
 // Variables a block assigns, directly or through `&x` (src/verify.rs assigned_vars).
@@ -3330,9 +4711,42 @@ fn assigned_vars(p: parse.P, k: Int, inout out: [Str], fuel: Int)
                 j = j + 1
             }
         } else if s.kind == "select" {
-            // not ported yet: the statement itself is reported
+            assigned_select(p, s, &out, fuel - 1)
         }
         i = i + 1
+    }
+}
+
+fn assigned_select(p: parse.P, s: parse.Node, inout out: [Str], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    var after = -1
+    var i = 0
+    while i < len(s.kids)
+        invariant 0 <= i && i <= len(s.kids)
+        decreases len(s.kids) - i
+    {
+        let arm = parse.node(p, s.kids[i])
+        let h = parse.node(p, kid(arm, 0))
+        if h.kind == "after" {
+            after = kid(arm, 1)
+        } else {
+            // an arm's head is a `let` or an expression statement
+            if h.kind == "let" || h.kind == "var" {
+                inout_args(p, kid(h, 1), &out)
+            } else if h.kind == "expr" {
+                inout_args(p, kid(h, 0), &out)
+            }
+            assigned_vars(p, kid(arm, 1), &out, fuel - 1)
+        }
+        i = i + 1
+    }
+    if after >= 0 {
+        assigned_vars(p, after, &out, fuel - 1)
     }
 }
 
@@ -3663,6 +5077,10 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         var a = st.assume
         let x = eval(&g, u, kid(s, 1), st.env, &a, false, fuel - 1)
         st.assume = a
+        let task = parse.node(p, kid(s, 1)).kind == "spawn"
+        if task {
+            bind_task(&g, s.text)
+        }
         apply_pending(&g, &st)
         var ty = x.ty
         if kid(s, 0) >= 0 {
@@ -3671,7 +5089,9 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         if !ported(g.prog, ty) {
             unported(&g, "values of type " + ty)
         }
-        check_refinement(&g, ty, x.t, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        if !task {
+            check_refinement(&g, ty, x.t, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        }
         bind(&g, &st, s.text, ty, x.t)
         return one(st)
     }
@@ -3910,11 +5330,85 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         var a = st.assume
         let x = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
         st.assume = a
+        // a task started without a handle: nothing is ever known of what
+        // it ensures
+        g.spawn_facts = array(0, 0)
         apply_pending(&g, &st)
         return one(st)
     }
+    // tasks run pure functions on values moved to them, so running them in
+    // parallel gives the results of running them in order (ADR 0031): the
+    // block is verified as sequential code
+    if s.kind == "scope" {
+        let out = exec(&g, f, kid(s, 0), one(st), fuel - 1)
+        return out
+    }
+    if s.kind == "cancel" {
+        return one(st)
+    }
+    if s.kind == "select" {
+        let out = select_stmt(&g, f, s, st, fuel - 1)
+        return out
+    }
     unported(&g, "`" + s.kind + "` statements")
     return one(st)
+}
+
+// Any arm of a `select` may be the one that runs. Values sent by an arm
+// come from pure code that uses no channel or task, so evaluating them in
+// the arm is the same as evaluating them all before waiting.
+fn select_stmt(inout g: G, f: FDecl, s: parse.Node, st0: State, fuel: Int) -> [State]
+    requires fuel >= 0
+    decreases fuel
+{
+    var st = st0
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return one(st)
+    }
+    let u = f.unit
+    let p = unit_p(g.prog, u)
+    var after = -1
+    var i = 0
+    while i < len(s.kids)
+        invariant 0 <= i && i <= len(s.kids)
+        decreases len(s.kids) - i
+    {
+        let arm = parse.node(p, s.kids[i])
+        if parse.node(p, kid(arm, 0)).kind == "after" {
+            after = s.kids[i]
+        }
+        i = i + 1
+    }
+    if after >= 0 {
+        let h = parse.node(p, kid(parse.node(p, after), 0))
+        let msk = kid(h, 1)
+        var a = st.assume
+        let ms = eval(&g, u, msk, st.env, &a, false, fuel - 1)
+        st.assume = a
+        let mn = parse.node(p, msk)
+        vc(&g, "waiting time is not negative", mn.line, mn.col, st.assume, "(>= " + ms.t + " 0)")
+        apply_pending(&g, &st)
+    }
+    var out = no_states()
+    i = 0
+    while i < len(s.kids)
+        invariant 0 <= i && i <= len(s.kids)
+        decreases len(s.kids) - i
+    {
+        if s.kids[i] != after {
+            let arm = parse.node(p, s.kids[i])
+            let hs = stmt(&g, f, kid(arm, 0), st, fuel - 1)
+            let r = exec(&g, f, kid(arm, 1), hs, fuel - 1)
+            out = append_states(out, r)
+        }
+        i = i + 1
+    }
+    if after >= 0 {
+        let r = exec(&g, f, kid(parse.node(p, after), 1), one(st), fuel - 1)
+        out = append_states(out, r)
+    }
+    return out
 }
 
 fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [State]
@@ -4274,10 +5768,6 @@ fn gen_fn(prog: Prog, fi: Int) -> G {
         return g
     }
     let f = prog.fns[fi]
-    if prog.actors {
-        unported(&g, "a program with actors")
-        return g
-    }
     if !ported(prog, f.ret) {
         unported(&g, "values of type " + f.ret)
         return g
