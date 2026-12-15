@@ -371,6 +371,7 @@ fn main() {
         "doc" => exit(doc::cmd(&args[1..])),
         "review" => exit(review::cmd(&args[1..])),
         "__outputs" => exit(cmd_outputs(&args[1..])),
+        "__vcs" => exit(cmd_vcs(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -1679,6 +1680,42 @@ fn build_harness(
 
 /// How many inputs `kei review` gives the old and the new body (roadmap X9).
 pub(crate) const OUTPUT_INPUTS: u64 = 500;
+
+/// `kei __vcs [--kei] PATH`: the verifier's obligations before solving, in
+/// the form compiler/verify reproduces (roadmap R2); with `--kei`, those
+/// of compiler/verify.
+fn cmd_vcs(args: &[String]) -> i32 {
+    let (kei, path) = match args {
+        [k, p] if k == "--kei" => (true, p),
+        [p] => (false, p),
+        _ => {
+            eprintln!("usage: kei __vcs [--kei] PATH");
+            return 2;
+        }
+    };
+    if kei {
+        return match front::kei_vcs(path) {
+            Ok(t) => {
+                print!("{t}");
+                0
+            }
+            Err(e) => {
+                eprintln!("kei __vcs: {e}");
+                1
+            }
+        };
+    }
+    match front::load_checked(path) {
+        Ok((prog, _)) => {
+            print!("{}", verify::dump_vcs(&prog));
+            0
+        }
+        Err(_) => {
+            eprintln!("kei __vcs: {path} does not load");
+            1
+        }
+    }
+}
 
 /// `kei __outputs PATH [--seeds FILE] NAME...`, which `kei review` runs in
 /// the old and the new tree (roadmap X9): for each named function, one JSON

@@ -1,0 +1,2183 @@
+// Package verify: the SMT verifier, written in Kei (roadmap R2).
+//
+// It is a port of src/verify.rs that is checked against it obligation by
+// obligation: `vcs` writes what the symbolic execution of each function
+// produces (declarations, facts and verification conditions, before any
+// pruning or solving) in the format of `kei __vcs`, and tests/verify_port.rs
+// requires the two to be identical. The port grows in stages (see
+// docs/06-roadmap.md, R2); a function that uses what is not ported yet is
+// written as `(skip NAME "reason")` and left out of the comparison.
+//
+// Terms are SMT-LIB2 text and types are strings, as in compiler/check
+// ("Int", "Bool", "()", "[T]" or a declared name). Facts are interned: an
+// assumption list is a list of fact ids, so equal facts are stored once.
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/kunihiko-t/kei-lang/compiler/check"
+
+// ---- an index from strings to ints (first entry wins)
+
+struct Ix { keys: [Str], vals: [Int], heads: [Int], nexts: [Int] }
+
+fn ix_new() -> Ix {
+    return Ix { keys: array(0, ""), vals: array(0, 0), heads: array(4096, -1), nexts: array(0, 0) }
+}
+
+fn ix_none() -> Ix {
+    return Ix { keys: array(0, ""), vals: array(0, 0), heads: array(0, 0), nexts: array(0, 0) }
+}
+
+fn str_hash(s: Str) -> Int
+    ensures 0 <= result && result < 4096
+{
+    var h = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= h && h < 4096
+        decreases len(s) - i
+    {
+        h = (h * 31 + s[i]) % 4096
+        i = i + 1
+    }
+    return h
+}
+
+// The value stored under k, or -1.
+fn ix_get(ix: Ix, k: Str) -> Int {
+    let h = str_hash(k)
+    if h >= len(ix.heads) {
+        return -1
+    }
+    var j = ix.heads[h]
+    var steps = 0
+    while 0 <= j && j < len(ix.keys) && steps < len(ix.keys)
+        invariant 0 <= steps
+        decreases len(ix.keys) - steps
+    {
+        if ix.keys[j] == k {
+            if j < len(ix.vals) {
+                return ix.vals[j]
+            }
+            return -1
+        }
+        if j < len(ix.nexts) {
+            j = ix.nexts[j]
+        } else {
+            j = -1
+        }
+        steps = steps + 1
+    }
+    return -1
+}
+
+// Stores v under k unless k is there already.
+fn ix_put(inout ix: Ix, k: Str, v: Int) {
+    if ix_get(ix, k) >= 0 {
+        return
+    }
+    let h = str_hash(k)
+    if h >= len(ix.heads) {
+        return
+    }
+    ix.nexts = push(ix.nexts, ix.heads[h])
+    ix.heads[h] = len(ix.keys)
+    ix.keys = push(ix.keys, k)
+    ix.vals = push(ix.vals, v)
+}
+
+// ---- the program, indexed by name
+
+struct Param { name: Str, ty: Str, byref: Bool }
+struct FDecl {
+    name: Str,
+    // function, inspec, opaque, extern, lemma, example or property
+    kind: Str,
+    unit: Int,
+    node: Int,
+    params: [Param],
+    ret: Str,
+    pres: [Int],
+    posts: [Int],
+    dec: Int,
+    body: Int,
+}
+struct TDecl { name: Str, base: Str, unit: Int, pred: Int }
+// The type names a struct, enum or type alias mentions (arrays unwrapped).
+struct TRefs { name: Str, refs: [Str], data: Bool }
+
+pub struct Prog {
+    units: [load.Unit],
+    fns: [FDecl],
+    fix: Ix,
+    types: [TDecl],
+    tix: Ix,
+    variants: Ix,
+    // the recursion group of each function (an index of one of its members), -1 if none
+    grp: [Int],
+    rec_types: [Str],
+    rec_specs: Bool,
+    actors: Bool,
+}
+
+fn kid(n: parse.Node, i: Int) -> Int {
+    if 0 <= i && i < len(n.kids) {
+        return n.kids[i]
+    }
+    return -1
+}
+
+fn ty_str(p: parse.P, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if fuel == 0 {
+        return n.text
+    }
+    if n.kind == "tarr" {
+        return "[" + ty_str(p, kid(n, 0), fuel - 1) + "]"
+    }
+    if n.kind == "ty" && len(n.kids) > 0 {
+        var o = n.text + "<"
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            if i > 0 {
+                o = o + ","
+            }
+            o = o + ty_str(p, n.kids[i], fuel - 1)
+            i = i + 1
+        }
+        return o + ">"
+    }
+    return n.text
+}
+
+fn tstr(p: parse.P, k: Int) -> Str {
+    return ty_str(p, k, len(p.nodes))
+}
+
+// The named type an array type is made of: "[[T]]" -> "T".
+fn elem_name(t: Str) -> Str {
+    var a = 0
+    var b = len(t)
+    while a < b && t[a] == '[' && t[b - 1] == ']'
+        invariant 0 <= a && a <= b && b <= len(t)
+        decreases b - a
+    {
+        a = a + 1
+        b = b - 1
+    }
+    return substr(t, a, b)
+}
+
+fn fn_of(p: parse.P, ui: Int, k: Int, n: parse.Node) -> FDecl {
+    let pl = parse.node(p, kid(n, 0))
+    var ps = array(0, Param { name: "", ty: "", byref: false })
+    var j = 0
+    while j < len(pl.kids)
+        invariant 0 <= j && j <= len(pl.kids)
+        decreases len(pl.kids) - j
+    {
+        let pn = parse.node(p, pl.kids[j])
+        ps = push(ps, Param { name: pn.text, ty: tstr(p, kid(pn, 0)), byref: pn.num == 1 })
+        j = j + 1
+    }
+    return FDecl { name: n.text, kind: n.aux, unit: ui, node: k, params: ps, ret: tstr(p, kid(n, 1)),
+        pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, dec: kid(n, 4), body: kid(n, 5) }
+}
+
+fn has(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn program_of(units: [load.Unit]) -> Prog {
+    var g = Prog { units: units, fns: array(0, FDecl { name: "", kind: "", unit: 0, node: -1, params: array(0, Param { name: "", ty: "", byref: false }),
+        ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1 }), fix: ix_new(),
+        types: array(0, TDecl { name: "", base: "", unit: 0, pred: -1 }), tix: ix_new(), variants: ix_new(), grp: array(0, 0),
+        rec_types: array(0, ""), rec_specs: false, actors: false }
+    var trefs = array(0, TRefs { name: "", refs: array(0, ""), data: false })
+    var fix = ix_new()
+    var tix = ix_new()
+    var vix = ix_new()
+    var ui = 0
+    while ui < len(units)
+        invariant 0 <= ui && ui <= len(units)
+        decreases len(units) - ui
+    {
+        let p = units[ui].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && i <= len(p.decls)
+            decreases len(p.decls) - i
+        {
+            let k = p.decls[i]
+            let n = parse.node(p, k)
+            if n.kind == "type" {
+                let base = tstr(p, kid(n, 0))
+                ix_put(&tix, n.text, len(g.types))
+                g.types = push(g.types, TDecl { name: n.text, base: base, unit: ui, pred: kid(n, 1) })
+                trefs = push(trefs, TRefs { name: n.text, refs: [elem_name(base)], data: false })
+            } else if n.kind == "struct" {
+                var rs = array(0, "")
+                var j = 0
+                while j < len(n.kids)
+                    invariant 0 <= j && j <= len(n.kids)
+                    decreases len(n.kids) - j
+                {
+                    rs = push(rs, elem_name(tstr(p, kid(parse.node(p, n.kids[j]), 0))))
+                    j = j + 1
+                }
+                trefs = push(trefs, TRefs { name: n.text, refs: rs, data: true })
+            } else if n.kind == "enum" {
+                var rs = array(0, "")
+                var j = 0
+                while j < len(n.kids)
+                    invariant 0 <= j && j <= len(n.kids)
+                    decreases len(n.kids) - j
+                {
+                    let vd = parse.node(p, n.kids[j])
+                    ix_put(&vix, vd.text, 0)
+                    var m = 0
+                    while m < len(vd.kids)
+                        invariant 0 <= m && m <= len(vd.kids)
+                        decreases len(vd.kids) - m
+                    {
+                        rs = push(rs, elem_name(tstr(p, vd.kids[m])))
+                        m = m + 1
+                    }
+                    j = j + 1
+                }
+                trefs = push(trefs, TRefs { name: n.text, refs: rs, data: true })
+            } else if n.kind == "fn" {
+                ix_put(&fix, n.text, len(g.fns))
+                g.fns = push(g.fns, fn_of(p, ui, k, n))
+            } else if n.kind == "actor" {
+                g.actors = true
+            }
+            i = i + 1
+        }
+        ui = ui + 1
+    }
+    g.fix = fix
+    g.tix = tix
+    g.variants = vix
+    g.rec_types = recursive_types(trefs)
+    g.grp = groups(g)
+    var f = 0
+    while f < len(g.fns) && f < len(g.grp)
+        invariant 0 <= f
+        decreases len(g.fns) - f
+    {
+        if g.grp[f] >= 0 && (g.fns[f].kind == "spec" || g.fns[f].kind == "opaque") {
+            g.rec_specs = true
+        }
+        f = f + 1
+    }
+    return g
+}
+
+fn tref_index(ts: [TRefs], n: Str) -> Int
+    ensures -1 <= result && result < len(ts)
+{
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i && i <= len(ts)
+        decreases len(ts) - i
+    {
+        if ts[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// Structs and enums that contain themselves (src/verify.rs recursive_types):
+// the names reachable from a type's fields include its own.
+fn recursive_types(ts: [TRefs]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i && i <= len(ts)
+        decreases len(ts) - i
+    {
+        if ts[i].data {
+            let n = ts[i].name
+            var seen = array(len(ts), false)
+            var queue = [i]
+            var found = false
+            var q = 0
+            while q < len(queue) && q <= len(ts) && !found
+                invariant 0 <= q && len(seen) == len(ts)
+                decreases len(ts) + 1 - q
+            {
+                let v = queue[q]
+                if 0 <= v && v < len(ts) {
+                    let refs = ts[v].refs
+                    var r = 0
+                    while r < len(refs)
+                        invariant 0 <= r && r <= len(refs) && len(seen) == len(ts)
+                        decreases len(refs) - r
+                    {
+                        if refs[r] == n {
+                            found = true
+                        }
+                        let w = tref_index(ts, refs[r])
+                        if w >= 0 && !seen[w] {
+                            seen[w] = true
+                            queue = push(queue, w)
+                        }
+                        r = r + 1
+                    }
+                }
+                q = q + 1
+            }
+            if found {
+                out = push(out, n)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- recursion groups
+
+struct Adj { to: [Int] }
+
+// Calls in the subtree of node k of unit u (src/ast.rs call_graph; a
+// `declassify` is its argument).
+fn calls_in(g: Prog, p: parse.P, k: Int, inout out: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 || k >= len(p.nodes) {
+        return
+    }
+    let n = p.nodes[k]
+    if n.kind == "call" {
+        let t = ix_get(g.fix, n.text)
+        if t >= 0 {
+            out = push(out, t)
+        }
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        calls_in(g, p, n.kids[i], &out, fuel - 1)
+        i = i + 1
+    }
+}
+
+fn reach(adj: [Adj], s: Int) -> [Bool]
+    ensures len(result) == len(adj)
+{
+    let n = len(adj)
+    var seen = array(n, false)
+    if s < 0 || s >= n {
+        return seen
+    }
+    var queue = [s]
+    var i = 0
+    while i < len(queue) && i <= n
+        invariant 0 <= i && len(seen) == n
+        decreases n + 1 - i
+    {
+        let v = queue[i]
+        if 0 <= v && v < n {
+            let to = adj[v].to
+            var j = 0
+            while j < len(to)
+                invariant 0 <= j && j <= len(to) && len(seen) == n
+                decreases len(to) - j
+            {
+                let w = to[j]
+                if 0 <= w && w < n && !seen[w] {
+                    seen[w] = true
+                    queue = push(queue, w)
+                }
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return seen
+}
+
+// The recursion group of each function: the first function of its strongly
+// connected component of the call graph, or -1 if it is not recursive.
+fn groups(g: Prog) -> [Int] {
+    var adj = array(0, Adj { to: array(0, 0) })
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i && i <= len(g.fns)
+        decreases len(g.fns) - i
+    {
+        let f = g.fns[i]
+        var to = array(0, 0)
+        if 0 <= f.unit && f.unit < len(g.units) {
+            let p = g.units[f.unit].p
+            let fuel = len(p.nodes)
+            calls_in(g, p, f.body, &to, fuel)
+            calls_in(g, p, f.dec, &to, fuel)
+            var r = 0
+            while r < len(f.pres)
+                invariant 0 <= r && r <= len(f.pres)
+                decreases len(f.pres) - r
+            {
+                calls_in(g, p, f.pres[r], &to, fuel)
+                r = r + 1
+            }
+            r = 0
+            while r < len(f.posts)
+                invariant 0 <= r && r <= len(f.posts)
+                decreases len(f.posts) - r
+            {
+                calls_in(g, p, f.posts[r], &to, fuel)
+                r = r + 1
+            }
+        }
+        adj = push(adj, Adj { to: to })
+        i = i + 1
+    }
+    let n = len(adj)
+    var rs = array(0, Adj { to: array(0, 0) })
+    var cyc = array(0, false)
+    var v = 0
+    while v < n
+        invariant 0 <= v && v <= n
+        decreases n - v
+    {
+        let r = reach(adj, v)
+        cyc = push(cyc, v < len(r) && r[v])
+        var keep = array(0, 0)
+        if v < len(r) && r[v] {
+            var w = 0
+            while w < len(r)
+                invariant 0 <= w && w <= len(r)
+                decreases len(r) - w
+            {
+                if r[w] {
+                    keep = push(keep, w)
+                }
+                w = w + 1
+            }
+        }
+        rs = push(rs, Adj { to: keep })
+        v = v + 1
+    }
+    var out = array(0, 0)
+    v = 0
+    while v < n
+        invariant 0 <= v && v <= n
+        decreases n - v
+    {
+        var gid = -1
+        if v < len(cyc) && cyc[v] && v < len(rs) {
+            // the first member: a function that reaches v and that v reaches
+            let mine = rs[v].to
+            var j = 0
+            while j < len(mine) && gid < 0
+                invariant 0 <= j && j <= len(mine)
+                decreases len(mine) - j
+            {
+                let w = mine[j]
+                if 0 <= w && w < len(rs) && has_int(rs[w].to, v) {
+                    gid = w
+                }
+                j = j + 1
+            }
+        }
+        out = push(out, gid)
+        v = v + 1
+    }
+    return out
+}
+
+fn has_int(xs: [Int], x: Int) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// ---- types
+
+fn is_cap(t: Str) -> Bool {
+    return t == "Io" || check.narrow_cap(t)
+}
+
+// The type t refines, with every alias replaced by its base.
+fn base(g: Prog, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return t
+    }
+    if len(t) >= 2 && t[0] == '[' && t[len(t) - 1] == ']' {
+        return "[" + base(g, substr(t, 1, len(t) - 1), fuel - 1) + "]"
+    }
+    let i = ix_get(g.tix, t)
+    if 0 <= i && i < len(g.types) {
+        return base(g, g.types[i].base, fuel - 1)
+    }
+    return t
+}
+
+fn tbase(g: Prog, t: Str) -> Str {
+    return base(g, t, 1000000)
+}
+
+// The SMT sort of values of type t.
+fn sort(g: Prog, t: Str) -> Str {
+    let b = tbase(g, t)
+    if b == "Int" || b == "Bool" {
+        return b
+    }
+    return "Int"
+}
+
+// A type the port handles so far: Int, Bool and their aliases.
+fn ported(g: Prog, t: Str) -> Bool {
+    let b = tbase(g, t)
+    return b == "Int" || b == "Bool" || b == "()"
+}
+
+fn refined(g: Prog, t: Str) -> Bool {
+    return ix_get(g.tix, t) >= 0
+}
+
+// ---- the generator
+
+struct Fact { text: Str, lhs: Int, tf: Bool, sels: [Str] }
+struct Vc { kind: Str, line: Int, col: Int, assume: [Int], goal: Str }
+struct Decl { name: Str, sort: Str }
+struct Bind { name: Str, t: Str, ty: Str }
+// A term and its type.
+struct T2 { t: Str, ty: Str }
+
+struct G {
+    prog: Prog,
+    qdepth: Int,
+    // declared constants: the id of decls[i] is i (decls[0] is not one)
+    decls: [Decl],
+    facts: [Fact],
+    // interned facts without a definition or selectors: text + "\n" + flag -> id
+    cache: Ix,
+    vcs: [Vc],
+    in_assert: Bool,
+    // the recursion group and the measure of the function being verified
+    mgrp: Int,
+    mterm: Str,
+    // new values of `&x` arguments, applied once the statement is evaluated
+    pending: [Bind],
+    // pure functions applied as SMT functions: name -> declaration
+    fa_keys: [Str],
+    fa_vals: [Str],
+    // why this function is not ported yet ("" if it is)
+    skip: Str,
+}
+
+struct State { env: [Bind], assume: [Int], returned: Bool }
+
+fn new_gen(prog: Prog) -> G {
+    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "" }), facts: array(0, Fact { text: "", lhs: -1, tf: false, sels: array(0, "") }),
+        cache: ix_new(), vcs: array(0, Vc { kind: "", line: 0, col: 0, assume: array(0, 0), goal: "" }), in_assert: false, mgrp: -1, mterm: "",
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), skip: "" }
+}
+
+fn unported(inout g: G, why: Str) {
+    if g.skip == "" {
+        g.skip = why
+    }
+}
+
+fn t2(t: Str, ty: Str) -> T2 {
+    return T2 { t: t, ty: ty }
+}
+
+fn env_get(env: [Bind], n: Str) -> Int
+    ensures -1 <= result && result < len(env)
+{
+    var i = 0
+    while i < len(env)
+        invariant 0 <= i && i <= len(env)
+        decreases len(env) - i
+    {
+        if env[i].name == n {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn env_set(inout env: [Bind], n: Str, t: Str, ty: Str) {
+    let i = env_get(env, n)
+    if i >= 0 {
+        env[i] = Bind { name: n, t: t, ty: ty }
+    } else {
+        env = push(env, Bind { name: n, t: t, ty: ty })
+    }
+}
+
+fn old_key(p: Str) -> Str {
+    return "'old " + p
+}
+
+fn int_lit(v: Int) -> Str {
+    let s = to_str(v)
+    if v < 0 && len(s) >= 1 {
+        return "(- " + substr(s, 1, len(s)) + ")"
+    }
+    return s
+}
+
+fn in_range(t: Str) -> Str {
+    return "(and (<= (- 9223372036854775808) " + t + ") (<= " + t + " 9223372036854775807))"
+}
+
+fn fresh_const(inout g: G, base_name: Str, ty: Str) -> Str {
+    let n = base_name + "@" + to_str(len(g.decls))
+    g.decls = push(g.decls, Decl { name: n, sort: sort(g.prog, ty) })
+    return n
+}
+
+// The id the next fresh constant will get.
+fn next_id(g: G) -> Int {
+    return len(g.decls)
+}
+
+fn ws(c: Int) -> Bool {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 12 || c == 11
+}
+
+fn trim(s: Str) -> Str {
+    var a = 0
+    var b = len(s)
+    while a < b && ws(s[a])
+        invariant 0 <= a && a <= b && b <= len(s)
+        decreases b - a
+    {
+        a = a + 1
+    }
+    while a < b && ws(s[b - 1])
+        invariant 0 <= a && a <= b && b <= len(s)
+        decreases b
+    {
+        b = b - 1
+    }
+    return substr(s, a, b)
+}
+
+fn starts(s: Str, pre: Str) -> Bool {
+    return len(pre) <= len(s) && substr(s, 0, len(pre)) == pre
+}
+
+// The conjuncts of a top-level `(and A B ...)`, split recursively
+// (src/verify.rs split_top_and).
+fn split_and(s0: Str, inout out: [Str], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let s = trim(s0)
+    if fuel == 0 || !(starts(s, "(and ") && len(s) >= 6 && s[len(s) - 1] == ')') {
+        out = push(out, s)
+        return
+    }
+    let rest = substr(s, 5, len(s) - 1)
+    let n = len(rest)
+    var parts = array(0, "")
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && n == len(rest)
+        decreases n - i
+    {
+        let i0 = i
+        while i < n && ws(rest[i])
+            invariant i0 <= i && i <= n
+            decreases n - i
+        {
+            i = i + 1
+        }
+        if i < n {
+            let start = i
+            if rest[i] == '(' {
+                var d = 1
+                var closed = false
+                i = i + 1
+                while i < n && !closed
+                    invariant start < i && i <= n && 0 <= d && d <= i - start && (closed || d >= 1)
+                    decreases n - i
+                {
+                    if rest[i] == '(' {
+                        d = d + 1
+                    } else if rest[i] == ')' {
+                        d = d - 1
+                        if d == 0 {
+                            closed = true
+                        }
+                    }
+                    i = i + 1
+                }
+                if !closed {
+                    out = push(out, s)
+                    return
+                }
+            } else {
+                while i < n && !ws(rest[i]) && rest[i] != '(' && rest[i] != ')'
+                    invariant 0 <= i && i <= n && start <= i
+                    decreases n - i
+                {
+                    i = i + 1
+                }
+                if i == start {
+                    // a stray `)`: not a conjunction
+                    out = push(out, s)
+                    return
+                }
+            }
+            parts = push(parts, substr(rest, start, i))
+        }
+        assert i > i0
+    }
+    if len(parts) == 0 {
+        out = push(out, s)
+        return
+    }
+    var j = 0
+    while j < len(parts)
+        invariant 0 <= j && j <= len(parts)
+        decreases len(parts) - j
+    {
+        split_and(parts[j], &out, fuel - 1)
+        j = j + 1
+    }
+}
+
+fn flag(tf: Bool) -> Str {
+    if tf {
+        return "t"
+    }
+    return "f"
+}
+
+fn intern(inout g: G, text: Str, lhs: Int, tf: Bool, sels: [Str]) -> Int {
+    let cacheable = lhs < 0 && len(sels) == 0
+    let key = text + "\n" + flag(tf)
+    if cacheable {
+        let id = ix_get(g.cache, key)
+        if id >= 0 {
+            return id
+        }
+    }
+    let id = len(g.facts)
+    g.facts = push(g.facts, Fact { text: text, lhs: lhs, tf: tf, sels: sels })
+    if cacheable {
+        // moved out so that the table is updated in place
+        var c = g.cache
+        g.cache = ix_none()
+        ix_put(&c, key, id)
+        g.cache = c
+    }
+    return id
+}
+
+fn push_unless_last(inout assume: [Int], id: Int) {
+    if len(assume) == 0 || assume[len(assume) - 1] != id {
+        assume = push(assume, id)
+    }
+}
+
+fn push_fact_as(inout g: G, inout assume: [Int], text: Str, tf: Bool) {
+    var parts = array(0, "")
+    split_and(text, &parts, len(text))
+    var i = 0
+    while i < len(parts)
+        invariant 0 <= i && i <= len(parts)
+        decreases len(parts) - i
+    {
+        let id = intern(&g, parts[i], -1, tf, array(0, ""))
+        push_unless_last(&assume, id)
+        i = i + 1
+    }
+}
+
+fn push_fact(inout g: G, inout assume: [Int], text: Str) {
+    push_fact_as(&g, &assume, text, false)
+}
+
+fn push_type_fact(inout g: G, inout assume: [Int], text: Str) {
+    push_fact_as(&g, &assume, text, true)
+}
+
+fn push_def(inout g: G, inout assume: [Int], lhs: Int, text: Str) {
+    let id = intern(&g, text, lhs, false, array(0, ""))
+    assume = push(assume, id)
+}
+
+fn vc(inout g: G, kind: Str, line: Int, col: Int, assume: [Int], goal: Str) {
+    g.vcs = push(g.vcs, Vc { kind: kind, line: line, col: col, assume: assume, goal: goal })
+}
+
+fn append(xs: [Int], ys: [Int]) -> [Int] {
+    var o = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i && i <= len(ys)
+        decreases len(ys) - i
+    {
+        o = push(o, ys[i])
+        i = i + 1
+    }
+    return o
+}
+
+fn find_fn(g: Prog, n: Str) -> Int
+    ensures -1 <= result && result < len(g.fns)
+{
+    let i = ix_get(g.fix, n)
+    if 0 <= i && i < len(g.fns) {
+        return i
+    }
+    return -1
+}
+
+fn group_of(g: Prog, n: Str) -> Int {
+    let i = find_fn(g, n)
+    if 0 <= i && i < len(g.grp) {
+        return g.grp[i]
+    }
+    return -1
+}
+
+fn unit_p(g: Prog, u: Int) -> parse.P {
+    if 0 <= u && u < len(g.units) {
+        return g.units[u].p
+    }
+    return empty_p()
+}
+
+fn empty_p() -> parse.P {
+    return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
+        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
+        tvars: array(0, ""), gdecl: array(0, 0), gparams: array(0, ""), gbounds: array(0, "") }
+}
+
+// The expression of a body that is a single `return e`, or -1.
+fn expr_body(g: Prog, f: FDecl) -> Int {
+    let p = unit_p(g, f.unit)
+    let b = parse.node(p, f.body)
+    if len(b.kids) == 1 {
+        let s = parse.node(p, b.kids[0])
+        if s.kind == "return" {
+            return kid(s, 0)
+        }
+    }
+    return -1
+}
+
+fn measure(inout g: G, t: Str, ty: Str) -> Str {
+    let b = tbase(g.prog, ty)
+    if b == "Int" {
+        return t
+    }
+    unported(&g, "a `decreases` of type " + ty)
+    return "0"
+}
+
+// ---- type facts
+
+// The predicates a value t of type ty satisfies.
+fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
+    requires fuel >= 0
+    decreases fuel
+{
+    var out = array(0, "")
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return out
+    }
+    if ty == "Int" {
+        out = push(out, in_range(t))
+        return out
+    }
+    if ty == "Bool" || ty == "()" || is_cap(ty) {
+        return out
+    }
+    let i = ix_get(g.prog.tix, ty)
+    if 0 <= i && i < len(g.prog.types) {
+        let a = g.prog.types[i]
+        let inner = type_facts_strings(&g, a.base, t, fuel - 1)
+        var j = 0
+        while j < len(inner)
+            invariant 0 <= j && j <= len(inner)
+            decreases len(inner) - j
+        {
+            out = push(out, inner[j])
+            j = j + 1
+        }
+        var env = array(0, Bind { name: "", t: "", ty: "" })
+        env = push(env, Bind { name: "self", t: t, ty: a.base })
+        var scratch = array(0, 0)
+        let w = spec_wf(&g, a.unit, a.pred, env, &scratch, fuel - 1)
+        if w != "true" {
+            out = push(out, w)
+        }
+        let pr = eval(&g, a.unit, a.pred, env, &scratch, true, fuel - 1)
+        out = push(out, pr.t)
+        return out
+    }
+    unported(&g, "values of type " + ty)
+    return out
+}
+
+fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    if ty == "Int" {
+        push_type_fact(&g, &assume, in_range(t))
+        return
+    }
+    if ty == "Bool" || ty == "()" || is_cap(ty) {
+        return
+    }
+    let i = ix_get(g.prog.tix, ty)
+    if 0 <= i && i < len(g.prog.types) {
+        let a = g.prog.types[i]
+        push_type_facts(&g, &assume, a.base, t, fuel - 1)
+        var env = array(0, Bind { name: "", t: "", ty: "" })
+        env = push(env, Bind { name: "self", t: t, ty: a.base })
+        var scratch = array(0, 0)
+        let pr = eval(&g, a.unit, a.pred, env, &scratch, true, fuel - 1)
+        push_type_fact(&g, &assume, pr.t)
+        return
+    }
+    unported(&g, "values of type " + ty)
+}
+
+fn check_refinement(inout g: G, want: Str, term: Str, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    if refined(g.prog, want) {
+        let facts = type_facts_strings(&g, want, term, fuel - 1)
+        var i = 0
+        while i < len(facts)
+            invariant 0 <= i && i <= len(facts)
+            decreases len(facts) - i
+        {
+            vc(&g, what, line, col, assume, facts[i])
+            i = i + 1
+        }
+    }
+}
+
+// ---- specifications read within bounds
+
+fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return "true"
+    }
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    var parts = array(0, "")
+    if n.kind == "bin" {
+        let a = kid(n, 0)
+        let b = kid(n, 1)
+        let wa = spec_wf(&g, u, a, env, &assume, fuel - 1)
+        parts = push(parts, wa)
+        let wb = spec_wf(&g, u, b, env, &assume, fuel - 1)
+        if wb != "true" {
+            if n.text == "&&" || n.text == "==>" {
+                let ta = eval(&g, u, a, env, &assume, true, fuel - 1)
+                parts = push(parts, "(=> " + ta.t + " " + wb + ")")
+            } else if n.text == "||" {
+                let ta = eval(&g, u, a, env, &assume, true, fuel - 1)
+                parts = push(parts, "(or " + ta.t + " " + wb + ")")
+            } else {
+                parts = push(parts, wb)
+            }
+        }
+    } else if n.kind == "neg" || n.kind == "not" {
+        let w = spec_wf(&g, u, kid(n, 0), env, &assume, fuel - 1)
+        parts = push(parts, w)
+    } else if n.kind == "call" && n.text == "declassify" && len(n.kids) == 1 {
+        let w = spec_wf(&g, u, kid(n, 0), env, &assume, fuel - 1)
+        return w
+    } else if n.kind == "call" {
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            let w = spec_wf(&g, u, n.kids[i], env, &assume, fuel - 1)
+            parts = push(parts, w)
+            i = i + 1
+        }
+        let fi = find_fn(g.prog, n.text)
+        if n.text == "substr" && len(n.kids) == 3 {
+            unported(&g, "substr")
+        } else if fi >= 0 {
+            let f = g.prog.fns[fi]
+            var targs = array(0, T2 { t: "", ty: "" })
+            i = 0
+            while i < len(n.kids)
+                invariant 0 <= i && i <= len(n.kids)
+                decreases len(n.kids) - i
+            {
+                let x = eval(&g, u, n.kids[i], env, &assume, true, fuel - 1)
+                targs = push(targs, x)
+                i = i + 1
+            }
+            let cenv = callee_env(f, targs)
+            if f.kind == "spec" || f.kind == "opaque" {
+                if group_of(g.prog, n.text) < 0 {
+                    let body = expr_body(g.prog, f)
+                    if body >= 0 {
+                        let w = spec_wf(&g, f.unit, body, cenv, &assume, fuel - 1)
+                        parts = push(parts, w)
+                    }
+                }
+            } else {
+                var j = 0
+                while j < len(f.params) && j < len(targs)
+                    invariant 0 <= j
+                    decreases len(f.params) - j
+                {
+                    let pt = f.params[j].ty
+                    if !is_cap(pt) && refined(g.prog, pt) {
+                        let fs = type_facts_strings(&g, pt, targs[j].t, fuel - 1)
+                        var m = 0
+                        while m < len(fs)
+                            invariant 0 <= m && m <= len(fs)
+                            decreases len(fs) - m
+                        {
+                            parts = push(parts, fs[m])
+                            m = m + 1
+                        }
+                    }
+                    j = j + 1
+                }
+                j = 0
+                while j < len(f.pres)
+                    invariant 0 <= j && j <= len(f.pres)
+                    decreases len(f.pres) - j
+                {
+                    let r = eval(&g, f.unit, f.pres[j], cenv, &assume, true, fuel - 1)
+                    parts = push(parts, r.t)
+                    j = j + 1
+                }
+            }
+        }
+    } else if n.kind == "index" || n.kind == "field" || n.kind == "is" || n.kind == "array" || n.kind == "lit"
+        || n.kind == "forall" || n.kind == "exists" || n.kind == "match" {
+        unported(&g, "`" + n.kind + "` in a specification")
+    }
+    var kept = array(0, "")
+    var i = 0
+    while i < len(parts)
+        invariant 0 <= i && i <= len(parts)
+        decreases len(parts) - i
+    {
+        if parts[i] != "true" {
+            kept = push(kept, parts[i])
+        }
+        i = i + 1
+    }
+    if len(kept) == 0 {
+        return "true"
+    }
+    if len(kept) == 1 {
+        return kept[0]
+    }
+    var o = "(and"
+    i = 0
+    while i < len(kept)
+        invariant 0 <= i && i <= len(kept)
+        decreases len(kept) - i
+    {
+        o = o + " " + kept[i]
+        i = i + 1
+    }
+    return o + ")"
+}
+
+fn spec_wf_vc(inout g: G, u: Int, k: Int, env: [Bind], assume: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    var a = assume
+    let w = spec_wf(&g, u, k, env, &a, fuel - 1)
+    if w != "true" {
+        let n = parse.node(unit_p(g.prog, u), k)
+        vc(&g, "specification reads within bounds", n.line, n.col, a, w)
+    }
+}
+
+// The environment of a callee: its parameters bound to the arguments.
+fn callee_env(f: FDecl, targs: [T2]) -> [Bind] {
+    var cenv = array(0, Bind { name: "", t: "", ty: "" })
+    var j = 0
+    while j < len(f.params) && j < len(targs)
+        invariant 0 <= j
+        decreases len(f.params) - j
+    {
+        if !is_cap(f.params[j].ty) {
+            env_set(&cenv, f.params[j].name, targs[j].t, f.params[j].ty)
+        }
+        j = j + 1
+    }
+    return cenv
+}
+
+// ---- expressions
+
+fn bin_term(op: Str, ta: Str, tb: Str) -> Str {
+    if op == "+" {
+        return "(+ " + ta + " " + tb + ")"
+    }
+    if op == "-" {
+        return "(- " + ta + " " + tb + ")"
+    }
+    if op == "*" {
+        return "(* " + ta + " " + tb + ")"
+    }
+    if op == "/" {
+        return "(tdiv " + ta + " " + tb + ")"
+    }
+    if op == "%" {
+        return "(tmod " + ta + " " + tb + ")"
+    }
+    if op == "<" {
+        return "(< " + ta + " " + tb + ")"
+    }
+    if op == "<=" {
+        return "(<= " + ta + " " + tb + ")"
+    }
+    if op == ">" {
+        return "(> " + ta + " " + tb + ")"
+    }
+    if op == ">=" {
+        return "(>= " + ta + " " + tb + ")"
+    }
+    if op == "==" {
+        return "(= " + ta + " " + tb + ")"
+    }
+    if op == "!=" {
+        return "(not (= " + ta + " " + tb + "))"
+    }
+    if op == "&&" {
+        return "(and " + ta + " " + tb + ")"
+    }
+    if op == "||" {
+        return "(or " + ta + " " + tb + ")"
+    }
+    return "(=> " + ta + " " + tb + ")"
+}
+
+fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    if n.kind == "int" {
+        return t2(int_lit(n.num), "Int")
+    }
+    if n.kind == "bool" {
+        return t2(n.text, "Bool")
+    }
+    if n.kind == "var" || n.kind == "inout" {
+        let i = env_get(env, n.text)
+        if i >= 0 {
+            return t2(env[i].t, env[i].ty)
+        }
+        if n.kind == "var" && ix_get(g.prog.variants, n.text) >= 0 {
+            unported(&g, "enum values")
+        }
+        return t2("0", "Int")
+    }
+    if n.kind == "not" {
+        let x = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
+        return t2("(not " + x.t + ")", "Bool")
+    }
+    if n.kind == "neg" {
+        let x = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
+        if !ported(g.prog, x.ty) {
+            unported(&g, "values of type " + x.ty)
+        }
+        let t = "(- " + x.t + ")"
+        if !inspec {
+            vc(&g, "integer overflow in negation", n.line, n.col, assume, in_range(t))
+        }
+        return t2(t, "Int")
+    }
+    if n.kind == "bin" {
+        let a = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
+        if !ported(g.prog, a.ty) {
+            unported(&g, "values of type " + a.ty)
+            return t2("0", "Int")
+        }
+        let op = n.text
+        var tb = ""
+        if op == "&&" || op == "==>" || op == "||" {
+            var guard = a.t
+            if op == "||" {
+                guard = "(not " + a.t + ")"
+            }
+            // facts of the right operand hold where the guard does
+            var inner = assume
+            push_fact(&g, &inner, guard)
+            let base_len = len(inner)
+            let b = eval(&g, u, kid(n, 1), env, &inner, inspec, fuel - 1)
+            tb = b.t
+            var j = base_len
+            while j < len(inner)
+                invariant base_len <= j
+                decreases len(inner) - j
+            {
+                let fid = inner[j]
+                if 0 <= fid && fid < len(g.facts) {
+                    let fx = g.facts[fid]
+                    let id = intern(&g, "(=> " + guard + " " + fx.text + ")", -1, fx.tf, fx.sels)
+                    assume = push(assume, id)
+                }
+                j = j + 1
+            }
+        } else {
+            let b = eval(&g, u, kid(n, 1), env, &assume, inspec, fuel - 1)
+            tb = b.t
+        }
+        let t = bin_term(op, a.t, tb)
+        if (op == "/" || op == "%") && !inspec {
+            vc(&g, "division by zero", n.line, n.col, assume, "(not (= " + tb + " 0))")
+            vc(&g, "division overflow (MIN / -1)", n.line, n.col, assume, "(not (and (= " + a.t + " (- 9223372036854775808)) (= " + tb + " (- 1))))")
+        }
+        if (op == "+" || op == "-" || op == "*") && !inspec {
+            vc(&g, "integer overflow", n.line, n.col, assume, in_range(t))
+        }
+        if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
+            return t2(t, "Int")
+        }
+        return t2(t, "Bool")
+    }
+    if n.kind == "call" {
+        if n.text == "declassify" && len(n.kids) == 1 {
+            let x = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
+            return x
+        }
+        let x = call(&g, u, k, env, &assume, inspec, fuel - 1)
+        return x
+    }
+    unported(&g, "`" + n.kind + "` expressions")
+    return t2("0", "Int")
+}
+
+fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    let name = n.text
+    var targs = array(0, T2 { t: "", ty: "" })
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        let x = eval(&g, u, n.kids[i], env, &assume, inspec, fuel - 1)
+        targs = push(targs, x)
+        i = i + 1
+    }
+    if name == "old" && len(n.kids) == 1 {
+        let a = parse.node(p, n.kids[0])
+        if a.kind == "var" {
+            let j = env_get(env, old_key(a.text))
+            if j >= 0 {
+                return t2(env[j].t, env[j].ty)
+            }
+        }
+        if len(targs) > 0 {
+            return targs[0]
+        }
+    }
+    let fi = find_fn(g.prog, name)
+    if fi < 0 {
+        unported(&g, "the built-in function `" + name + "`")
+        return t2("0", "Int")
+    }
+    let f = g.prog.fns[fi]
+    if !ported(g.prog, f.ret) {
+        unported(&g, "values of type " + f.ret)
+    }
+    var cenv = callee_env(f, targs)
+    let recursive = group_of(g.prog, name) >= 0
+    if f.kind == "opaque" {
+        unported(&g, "opaque spec fns")
+        return t2("0", "Int")
+    }
+    let is_spec = f.kind == "spec"
+    let body = expr_body(g.prog, f)
+    // definitions are unfolded inside specifications
+    if inspec && !recursive && (is_spec || !g.in_assert) && body >= 0 {
+        var scratch = array(0, 0)
+        let r = eval(&g, f.unit, body, cenv, &scratch, true, fuel - 1)
+        return t2(r.t, f.ret)
+    }
+    // safety obligations belong to executable calls
+    if !inspec {
+        let a_snap = assume
+        var j = 0
+        while j < len(f.params) && j < len(targs)
+            invariant 0 <= j
+            decreases len(f.params) - j
+        {
+            if !is_cap(f.params[j].ty) {
+                check_refinement(&g, f.params[j].ty, targs[j].t, "argument `" + f.params[j].name + "` of `" + name + "` satisfies its type", n.line, n.col, a_snap, fuel - 1)
+            }
+            j = j + 1
+        }
+        j = 0
+        while j < len(f.pres)
+            invariant 0 <= j && j <= len(f.pres)
+            decreases len(f.pres) - j
+        {
+            var scratch = array(0, 0)
+            let r = eval(&g, f.unit, f.pres[j], cenv, &scratch, true, fuel - 1)
+            vc(&g, "precondition of `" + name + "`", n.line, n.col, assume, r.t)
+            j = j + 1
+        }
+        // termination: the measure decreases at every call within the recursion group
+        if g.mgrp >= 0 && f.dec >= 0 && group_of(g.prog, name) == g.mgrp {
+            var scratch = array(0, 0)
+            let d = eval(&g, f.unit, f.dec, cenv, &scratch, true, fuel - 1)
+            let callee = measure(&g, d.t, d.ty)
+            let a = append(assume, scratch)
+            let m = g.mterm
+            vc(&g, "termination: `decreases` of `" + name + "` gets smaller", n.line, n.col, a, "(and (<= 0 " + m + ") (< " + callee + " " + m + "))")
+        }
+    }
+    if is_spec && recursive {
+        unported(&g, "recursive spec fns")
+        return t2("0", "Int")
+    }
+    // `inout` arguments: the callee leaves an unknown value of the parameter's type
+    var j = 0
+    while j < len(f.params) && j < len(n.kids)
+        invariant 0 <= j
+        decreases len(f.params) - j
+    {
+        let a = parse.node(p, n.kids[j])
+        if f.params[j].byref && a.kind == "inout" {
+            let pn = f.params[j].name
+            let e = env_get(cenv, pn)
+            if e >= 0 {
+                let entry = cenv[e]
+                let c = fresh_const(&g, a.text, f.params[j].ty)
+                push_type_facts(&g, &assume, f.params[j].ty, c, fuel - 1)
+                env_set(&cenv, old_key(pn), entry.t, entry.ty)
+                env_set(&cenv, pn, c, f.params[j].ty)
+                g.pending = push(g.pending, Bind { name: a.text, t: c, ty: "" })
+            }
+        }
+        j = j + 1
+    }
+    // a deterministic function applied in a specification is one SMT function
+    var pure_app = inspec && f.kind == "function" && f.ret != "()" && len(f.params) > 0
+    j = 0
+    while j < len(f.params)
+        invariant 0 <= j && j <= len(f.params)
+        decreases len(f.params) - j
+    {
+        let pt = f.params[j].ty
+        if is_cap(pt) || f.params[j].byref || pt == "()" || !ported(g.prog, pt) {
+            pure_app = false
+        }
+        j = j + 1
+    }
+    var app = ""
+    if pure_app {
+        let fa = "|fa_" + name + "|"
+        var sorts = ""
+        var args = ""
+        j = 0
+        while j < len(f.params)
+            invariant 0 <= j && j <= len(f.params)
+            decreases len(f.params) - j
+        {
+            if j > 0 {
+                sorts = sorts + " "
+                args = args + " "
+            }
+            sorts = sorts + sort(g.prog, f.params[j].ty)
+            if j < len(targs) {
+                args = args + targs[j].t
+            }
+            j = j + 1
+        }
+        if !has(g.fa_keys, fa) {
+            g.fa_keys = push(g.fa_keys, fa)
+            g.fa_vals = push(g.fa_vals, "(declare-fun " + fa + " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n")
+        }
+        app = "(" + fa + " " + args + ")"
+    }
+    var r = "0"
+    var rid = -1
+    if f.ret == "()" {
+        r = "0"
+    } else if inspec && pure_app {
+        push_type_facts(&g, &assume, f.ret, app, fuel - 1)
+        env_set(&cenv, "result", app, f.ret)
+        r = app
+    } else {
+        rid = next_id(g)
+        r = fresh_const(&g, name + "_result", f.ret)
+        push_type_facts(&g, &assume, f.ret, r, fuel - 1)
+        env_set(&cenv, "result", r, f.ret)
+    }
+    // in specifications the precondition was not checked: the
+    // postcondition holds where it does
+    var pre = ""
+    if inspec && len(f.pres) > 0 {
+        var scratch = array(0, 0)
+        var gs = ""
+        j = 0
+        while j < len(f.pres)
+            invariant 0 <= j && j <= len(f.pres)
+            decreases len(f.pres) - j
+        {
+            let x = eval(&g, f.unit, f.pres[j], cenv, &scratch, true, fuel - 1)
+            gs = gs + " " + x.t
+            j = j + 1
+        }
+        assume = append(assume, scratch)
+        pre = "(and true" + gs + ")"
+    }
+    j = 0
+    while j < len(f.posts)
+        invariant 0 <= j && j <= len(f.posts)
+        decreases len(f.posts) - j
+    {
+        var scratch = array(0, 0)
+        let x = eval(&g, f.unit, f.posts[j], cenv, &scratch, true, fuel - 1)
+        assume = append(assume, scratch)
+        if pre != "" {
+            push_fact(&g, &assume, "(=> " + pre + " " + x.t + ")")
+        } else {
+            push_fact(&g, &assume, x.t)
+        }
+        j = j + 1
+    }
+    if f.ret == "()" {
+        return t2(r, "()")
+    }
+    // a call to an expression function also yields its definition
+    if body >= 0 && !recursive {
+        var scratch = array(0, 0)
+        let x = eval(&g, f.unit, body, cenv, &scratch, true, fuel - 1)
+        assume = append(assume, scratch)
+        if rid >= 0 {
+            push_def(&g, &assume, rid, "(= " + r + " " + x.t + ")")
+        } else {
+            push_fact(&g, &assume, "(= " + r + " " + x.t + ")")
+        }
+    }
+    return t2(r, f.ret)
+}
+
+// ---- statements
+
+fn apply_pending(inout g: G, inout st: State) {
+    var i = 0
+    while i < len(g.pending)
+        invariant 0 <= i && i <= len(g.pending)
+        decreases len(g.pending) - i
+    {
+        let x = g.pending[i]
+        let j = env_get(st.env, x.name)
+        if j >= 0 {
+            st.env[j] = Bind { name: x.name, t: x.t, ty: st.env[j].ty }
+        }
+        i = i + 1
+    }
+    g.pending = array(0, Bind { name: "", t: "", ty: "" })
+}
+
+fn bind(inout g: G, inout st: State, name: Str, ty: Str, term: Str) {
+    let cid = next_id(g)
+    let c = fresh_const(&g, name, ty)
+    var a = st.assume
+    push_def(&g, &a, cid, "(= " + c + " " + term + ")")
+    st.assume = a
+    var env = st.env
+    env_set(&env, name, c, ty)
+    st.env = env
+}
+
+fn check_ensures(inout g: G, f: FDecl, st: State, res: Str, has_result: Bool, line: Int, col: Int, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    var env = st.env
+    if has_result {
+        env_set(&env, "result", res, f.ret)
+        check_refinement(&g, f.ret, res, "return value satisfies its type", line, col, st.assume, fuel - 1)
+    }
+    var i = 0
+    while i < len(f.posts)
+        invariant 0 <= i && i <= len(f.posts)
+        decreases len(f.posts) - i
+    {
+        spec_wf_vc(&g, f.unit, f.posts[i], env, st.assume, fuel - 1)
+        var a = st.assume
+        let x = eval(&g, f.unit, f.posts[i], env, &a, true, fuel - 1)
+        let en = parse.node(unit_p(g.prog, f.unit), f.posts[i])
+        vc(&g, "postcondition", en.line, en.col, a, x.t)
+        i = i + 1
+    }
+}
+
+// Variables a block assigns, directly or through `&x` (src/verify.rs assigned_vars).
+fn assigned_vars(p: parse.P, k: Int, inout out: [Str], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    let b = parse.node(p, k)
+    var i = 0
+    while i < len(b.kids)
+        invariant 0 <= i && i <= len(b.kids)
+        decreases len(b.kids) - i
+    {
+        let s = parse.node(p, b.kids[i])
+        if s.kind == "assign" {
+            if !has(out, s.text) {
+                out = push(out, s.text)
+            }
+            inout_args(p, kid(s, 0), &out)
+        } else if s.kind == "assign-index" || s.kind == "assign-field" {
+            if !has(out, s.text) {
+                out = push(out, s.text)
+            }
+        } else if s.kind == "if" {
+            assigned_vars(p, kid(s, 1), &out, fuel - 1)
+            assigned_vars(p, kid(s, 2), &out, fuel - 1)
+        } else if s.kind == "while" {
+            assigned_vars(p, kid(s, 3), &out, fuel - 1)
+        } else if s.kind == "scope" {
+            assigned_vars(p, kid(s, 0), &out, fuel - 1)
+        } else if s.kind == "let" || s.kind == "var" {
+            inout_args(p, kid(s, 1), &out)
+        } else if s.kind == "expr" {
+            inout_args(p, kid(s, 0), &out)
+        } else if s.kind == "smatch" || s.kind == "select" {
+            // not ported yet: the statement itself is reported
+        }
+        i = i + 1
+    }
+}
+
+fn inout_args(p: parse.P, k: Int, inout out: [Str]) {
+    let e = parse.node(p, k)
+    if e.kind != "call" {
+        return
+    }
+    var i = 0
+    while i < len(e.kids)
+        invariant 0 <= i && i <= len(e.kids)
+        decreases len(e.kids) - i
+    {
+        let a = parse.node(p, e.kids[i])
+        if a.kind == "inout" && !has(out, a.text) {
+            out = push(out, a.text)
+        }
+        i = i + 1
+    }
+}
+
+fn exec(inout g: G, f: FDecl, blk: Int, states: [State], fuel: Int) -> [State]
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return states
+    }
+    let p = unit_p(g.prog, f.unit)
+    let b = parse.node(p, blk)
+    var cur = states
+    var i = 0
+    while i < len(b.kids)
+        invariant 0 <= i && i <= len(b.kids)
+        decreases len(b.kids) - i
+    {
+        var next = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
+        var j = 0
+        while j < len(cur)
+            invariant 0 <= j && j <= len(cur)
+            decreases len(cur) - j
+        {
+            if cur[j].returned {
+                next = push(next, cur[j])
+            } else {
+                let out = stmt(&g, f, b.kids[i], cur[j], fuel - 1)
+                var m = 0
+                while m < len(out)
+                    invariant 0 <= m && m <= len(out)
+                    decreases len(out) - m
+                {
+                    next = push(next, out[m])
+                    m = m + 1
+                }
+            }
+            j = j + 1
+        }
+        cur = next
+        i = i + 1
+    }
+    return cur
+}
+
+fn one(st: State) -> [State] {
+    return [st]
+}
+
+fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
+    requires fuel >= 0
+    decreases fuel
+{
+    var st = st0
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return one(st)
+    }
+    let u = f.unit
+    let p = unit_p(g.prog, u)
+    let s = parse.node(p, k)
+    if s.kind == "let" || s.kind == "var" {
+        var a = st.assume
+        let x = eval(&g, u, kid(s, 1), st.env, &a, false, fuel - 1)
+        st.assume = a
+        apply_pending(&g, &st)
+        var ty = x.ty
+        if kid(s, 0) >= 0 {
+            ty = tstr(p, kid(s, 0))
+        }
+        if !ported(g.prog, ty) {
+            unported(&g, "values of type " + ty)
+        }
+        check_refinement(&g, ty, x.t, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        bind(&g, &st, s.text, ty, x.t)
+        return one(st)
+    }
+    if s.kind == "assign" {
+        var a = st.assume
+        let x = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+        st.assume = a
+        apply_pending(&g, &st)
+        var ty = "Int"
+        let j = env_get(st.env, s.text)
+        if j >= 0 {
+            ty = st.env[j].ty
+        }
+        check_refinement(&g, ty, x.t, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        bind(&g, &st, s.text, ty, x.t)
+        return one(st)
+    }
+    if s.kind == "if" {
+        var a = st.assume
+        let c = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+        st.assume = a
+        var ts = st
+        var ta = ts.assume
+        push_fact(&g, &ta, c.t)
+        ts.assume = ta
+        var es = st
+        var ea = es.assume
+        push_fact(&g, &ea, "(not " + c.t + ")")
+        es.assume = ea
+        let out = exec(&g, f, kid(s, 1), one(ts), fuel - 1)
+        let out2 = exec(&g, f, kid(s, 2), one(es), fuel - 1)
+        var all = out
+        var m = 0
+        while m < len(out2)
+            invariant 0 <= m && m <= len(out2)
+            decreases len(out2) - m
+        {
+            all = push(all, out2[m])
+            m = m + 1
+        }
+        return all
+    }
+    if s.kind == "while" {
+        let out = while_stmt(&g, f, s, st, fuel - 1)
+        return out
+    }
+    if s.kind == "return" {
+        var r = ""
+        let has_r = kid(s, 0) >= 0
+        if has_r {
+            var a = st.assume
+            let x = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+            st.assume = a
+            r = x.t
+        }
+        check_ensures(&g, f, st, r, has_r, s.line, s.col, fuel - 1)
+        st.returned = true
+        return one(st)
+    }
+    if s.kind == "assert" {
+        let e = kid(s, 0)
+        spec_wf_vc(&g, u, e, st.env, st.assume, fuel - 1)
+        var a = st.assume
+        g.in_assert = true
+        let x = eval(&g, u, e, st.env, &a, true, fuel - 1)
+        g.in_assert = false
+        let en = parse.node(p, e)
+        vc(&g, "assertion", en.line, en.col, a, x.t)
+        push_fact(&g, &a, x.t)
+        st.assume = a
+        return one(st)
+    }
+    if s.kind == "expr" {
+        var a = st.assume
+        let x = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+        st.assume = a
+        apply_pending(&g, &st)
+        return one(st)
+    }
+    unported(&g, "`" + s.kind + "` statements")
+    return one(st)
+}
+
+fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [State]
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return one(st)
+    }
+    let u = f.unit
+    let p = unit_p(g.prog, u)
+    let invs = parse.node(p, kid(s, 1)).kids
+    var i = 0
+    while i < len(invs)
+        invariant 0 <= i && i <= len(invs)
+        decreases len(invs) - i
+    {
+        var a = st.assume
+        let x = eval(&g, u, invs[i], st.env, &a, true, fuel - 1)
+        let n = parse.node(p, invs[i])
+        vc(&g, "loop invariant on entry", n.line, n.col, a, x.t)
+        i = i + 1
+    }
+    var modified = array(0, "")
+    assigned_vars(p, kid(s, 3), &modified, len(p.nodes))
+    var h = st
+    i = 0
+    while i < len(modified)
+        invariant 0 <= i && i <= len(modified)
+        decreases len(modified) - i
+    {
+        let j = env_get(h.env, modified[i])
+        if j >= 0 {
+            let ty = h.env[j].ty
+            let c = fresh_const(&g, modified[i], ty)
+            var a = h.assume
+            push_type_facts(&g, &a, ty, c, fuel - 1)
+            h.assume = a
+            var env = h.env
+            env_set(&env, modified[i], c, ty)
+            h.env = env
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(invs)
+        invariant 0 <= i && i <= len(invs)
+        decreases len(invs) - i
+    {
+        spec_wf_vc(&g, u, invs[i], h.env, h.assume, fuel - 1)
+        var a = array(0, 0)
+        let x = eval(&g, u, invs[i], h.env, &a, true, fuel - 1)
+        var ha = append(h.assume, a)
+        push_fact(&g, &ha, x.t)
+        h.assume = ha
+        i = i + 1
+    }
+    var ha = h.assume
+    let c = eval(&g, u, kid(s, 0), h.env, &ha, false, fuel - 1)
+    h.assume = ha
+    var b = h
+    var ba = b.assume
+    push_fact(&g, &ba, c.t)
+    b.assume = ba
+    var d = kid(s, 2)
+    let dn = parse.node(p, d)
+    if dn.kind == "var" && dn.text == "*" {
+        d = -1
+    }
+    var d0 = ""
+    if d >= 0 {
+        var scratch = array(0, 0)
+        let x = eval(&g, u, d, b.env, &scratch, true, fuel - 1)
+        d0 = x.t
+        vc(&g, "loop measure (decreases) is non-negative", dn.line, dn.col, b.assume, "(>= " + d0 + " 0)")
+    }
+    var out = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
+    let ends = exec(&g, f, kid(s, 3), one(b), fuel - 1)
+    var e = 0
+    while e < len(ends)
+        invariant 0 <= e && e <= len(ends)
+        decreases len(ends) - e
+    {
+        let end = ends[e]
+        if end.returned {
+            out = push(out, end)
+        } else {
+            i = 0
+            while i < len(invs)
+                invariant 0 <= i && i <= len(invs)
+                decreases len(invs) - i
+            {
+                var a = end.assume
+                let x = eval(&g, u, invs[i], end.env, &a, true, fuel - 1)
+                let n = parse.node(p, invs[i])
+                vc(&g, "loop invariant preserved", n.line, n.col, a, x.t)
+                i = i + 1
+            }
+            if d >= 0 {
+                var scratch = array(0, 0)
+                let x = eval(&g, u, d, end.env, &scratch, true, fuel - 1)
+                vc(&g, "loop measure (decreases) strictly decreases", dn.line, dn.col, end.assume, "(< " + x.t + " " + d0 + ")")
+            }
+        }
+        e = e + 1
+    }
+    var ha2 = h.assume
+    push_fact(&g, &ha2, "(not " + c.t + ")")
+    h.assume = ha2
+    out = push(out, h)
+    return out
+}
+
+// ---- functions
+
+fn entry_state(inout g: G, f: FDecl, fuel: Int) -> State
+    requires fuel >= 0
+{
+    var st = State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false }
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        let pr = f.params[i]
+        if !is_cap(pr.ty) {
+            if !ported(g.prog, pr.ty) {
+                unported(&g, "values of type " + pr.ty)
+            }
+            let c = fresh_const(&g, pr.name, pr.ty)
+            var a = st.assume
+            push_type_facts(&g, &a, pr.ty, c, fuel)
+            st.assume = a
+            var env = st.env
+            env_set(&env, pr.name, c, pr.ty)
+            if pr.byref {
+                env_set(&env, old_key(pr.name), c, pr.ty)
+            }
+            st.env = env
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(f.pres)
+        invariant 0 <= i && i <= len(f.pres)
+        decreases len(f.pres) - i
+    {
+        spec_wf_vc(&g, f.unit, f.pres[i], st.env, st.assume, fuel)
+        var a = array(0, 0)
+        let x = eval(&g, f.unit, f.pres[i], st.env, &a, true, fuel)
+        var sa = append(st.assume, a)
+        push_fact(&g, &sa, x.t)
+        st.assume = sa
+        i = i + 1
+    }
+    return st
+}
+
+// The obligations of function fi (src/verify.rs gen_vcs).
+fn gen_fn(prog: Prog, fi: Int) -> G {
+    var g = new_gen(prog)
+    if fi < 0 || fi >= len(prog.fns) {
+        unported(&g, "no such function")
+        return g
+    }
+    let f = prog.fns[fi]
+    if len(prog.rec_types) > 0 || prog.rec_specs {
+        unported(&g, "a program with recursive types or spec fns")
+        return g
+    }
+    if prog.actors {
+        unported(&g, "a program with actors")
+        return g
+    }
+    if !ported(prog, f.ret) {
+        unported(&g, "values of type " + f.ret)
+        return g
+    }
+    let fuel = 1000000
+    let st = entry_state(&g, f, fuel)
+    if fi < len(prog.grp) && prog.grp[fi] >= 0 && f.dec >= 0 {
+        var scratch = array(0, 0)
+        let d = eval(&g, f.unit, f.dec, st.env, &scratch, true, fuel)
+        let m = measure(&g, d.t, d.ty)
+        g.mgrp = prog.grp[fi]
+        g.mterm = m
+    }
+    if f.kind == "spec" || f.kind == "opaque" {
+        unported(&g, "recursive spec fns")
+        return g
+    }
+    let ends = exec(&g, f, f.body, one(st), fuel)
+    if f.ret == "()" {
+        var i = 0
+        while i < len(ends)
+            invariant 0 <= i && i <= len(ends)
+            decreases len(ends) - i
+        {
+            if !ends[i].returned {
+                let fnode = parse.node(unit_p(prog, f.unit), f.node)
+                check_ensures(&g, f, ends[i], "", false, fnode.line, fnode.col, fuel)
+            }
+            i = i + 1
+        }
+    }
+    return g
+}
+
+// ---- output
+
+fn str_less(a: Str, b: Str) -> Bool {
+    var i = 0
+    while i < len(a) && i < len(b)
+        invariant 0 <= i
+        decreases len(a) - i
+    {
+        if a[i] != b[i] {
+            return a[i] < b[i]
+        }
+        i = i + 1
+    }
+    return len(a) < len(b)
+}
+
+fn replace_nl(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '\n' {
+            o = o + " "
+        } else {
+            o = o + substr(s, i, i + 1)
+        }
+        i = i + 1
+    }
+    return o
+}
+
+fn dump_fn(g: G, name: Str) -> Str {
+    if g.skip != "" {
+        return "(skip " + name + " " + parse.quote(g.skip) + ")\n"
+    }
+    var o = "(fn " + name + ")\n"
+    var i = 1
+    while i < len(g.decls)
+        invariant 1 <= i
+        decreases len(g.decls) - i
+    {
+        o = o + "(decl " + to_str(i) + " " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.facts)
+        invariant 0 <= i && i <= len(g.facts)
+        decreases len(g.facts) - i
+    {
+        let x = g.facts[i]
+        var fl = ""
+        if x.lhs >= 0 {
+            fl = "d" + to_str(x.lhs)
+        }
+        if x.tf {
+            fl = fl + "t"
+        }
+        var j = 0
+        while j < len(x.sels)
+            invariant 0 <= j && j <= len(x.sels)
+            decreases len(x.sels) - j
+        {
+            fl = fl + ":" + x.sels[j]
+            j = j + 1
+        }
+        if fl == "" {
+            fl = "-"
+        }
+        o = o + "(fact " + to_str(i) + " " + fl + " " + x.text + ")\n"
+        i = i + 1
+    }
+    // the pure functions, by name
+    var order = array(0, 0)
+    i = 0
+    while i < len(g.fa_keys)
+        invariant 0 <= i && i <= len(g.fa_keys)
+        decreases len(g.fa_keys) - i
+    {
+        var pos = len(order)
+        var j = 0
+        while j < len(order)
+            invariant 0 <= j && j <= len(order)
+            decreases len(order) - j
+        {
+            let oj = order[j]
+            if pos == len(order) && 0 <= oj && oj < len(g.fa_keys) && str_less(g.fa_keys[i], g.fa_keys[oj]) {
+                pos = j
+            }
+            j = j + 1
+        }
+        var next = array(0, 0)
+        j = 0
+        while j < len(order)
+            invariant 0 <= j && j <= len(order)
+            decreases len(order) - j
+        {
+            if j == pos {
+                next = push(next, i)
+            }
+            next = push(next, order[j])
+            j = j + 1
+        }
+        if pos >= len(order) {
+            next = push(next, i)
+        }
+        order = next
+        i = i + 1
+    }
+    var recdefs = ""
+    i = 0
+    while i < len(order)
+        invariant 0 <= i && i <= len(order)
+        decreases len(order) - i
+    {
+        let oi = order[i]
+        if 0 <= oi && oi < len(g.fa_vals) {
+            o = o + "(fapp " + trim(g.fa_vals[oi]) + ")\n"
+            recdefs = recdefs + g.fa_vals[oi]
+        }
+        i = i + 1
+    }
+    if recdefs != "" {
+        o = o + "(recdefs " + replace_nl(recdefs) + ")\n"
+    }
+    i = 0
+    while i < len(g.vcs)
+        invariant 0 <= i && i <= len(g.vcs)
+        decreases len(g.vcs) - i
+    {
+        let v = g.vcs[i]
+        var ids = ""
+        var j = 0
+        while j < len(v.assume)
+            invariant 0 <= j && j <= len(v.assume)
+            decreases len(v.assume) - j
+        {
+            if j > 0 {
+                ids = ids + " "
+            }
+            ids = ids + to_str(v.assume[j])
+            j = j + 1
+        }
+        o = o + "(vc \"" + v.kind + "\" " + to_str(v.line) + ":" + to_str(v.col) + " (" + ids + ") " + v.goal + ")\n"
+        i = i + 1
+    }
+    return o
+}
+
+// The obligations of every function, in the format of `kei __vcs`.
+pub fn vcs(units: [load.Unit]) -> Str {
+    let prog = program_of(units)
+    var o = ""
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i && i <= len(prog.fns)
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
+        if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
+            o = o + dump_fn(gen_fn(prog, i), f.name)
+        }
+        i = i + 1
+    }
+    return o
+}

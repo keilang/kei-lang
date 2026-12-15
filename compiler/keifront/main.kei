@@ -17,6 +17,11 @@
 // it); stdout prints the formatted text of one file. Files that do not
 // parse are reported as diagnostics and exit with status 1.
 //
+//   keifront --vcs [--resolved] [--dep MODULE DIR]... PATH
+//
+// prints the verification conditions of every function instead of the
+// program (package compiler/verify, roadmap R2), as `kei __vcs` does.
+//
 //   keifront --doc (md|html) [--private] OUT (--page REL NAME FILE...)...
 //
 // writes the documentation of each package NAME, made of the FILEs
@@ -29,6 +34,7 @@ import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
 import "github.com/kunihiko-t/kei-lang/compiler/mono"
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
 
 fn print_all(io: Io, ds: [load.Diag]) {
     var o = ""
@@ -251,6 +257,12 @@ fn main(io: Io) {
         doc_main(io, argv)
         return
     }
+    var vcs = false
+    var i = 0
+    if len(argv) > 0 && argv[0] == "--vcs" {
+        vcs = true
+        i = 1
+    }
     if len(argv) == 0 || len(argv) > 1000000 {
         os.eprint(io, "usage: keifront [--resolved] [--dep MODULE DIR]... PATH\n")
         os.exit(io, 2)
@@ -258,7 +270,6 @@ fn main(io: Io) {
     }
     var deps = array(0, load.Dep { module: "", dir: "" })
     var resolved = false
-    var i = 0
     while i + 1 < len(argv)
         invariant 0 <= i && i <= len(argv)
         decreases len(argv) - i
@@ -305,7 +316,11 @@ fn main(io: Io) {
                 notes = notes + "(note " + parse.quote("generic function `" + m.unused[j] + "` is not verified: nothing instantiates it") + ")\n"
                 j = j + 1
             }
-            os.print(io, load.dump_core(path, m.units) + notes)
+            if vcs {
+                os.print(io, verify.vcs(m.units))
+            } else {
+                os.print(io, load.dump_core(path, m.units) + notes)
+            }
         }
         load.LoadFailed(ds) => {
             print_all(io, ds)
