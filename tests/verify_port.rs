@@ -122,5 +122,5 @@ fn kei_verifier_generates_the_same_obligations() {
     }
     assert!(bad.is_empty(), "{} difference(s):\n{}", bad.len(), bad.join("\n"));
     // the port only grows: raise this as stages land
-    assert!(same >= 2900, "only {same} functions compared");
+    assert!(same >= 4650, "only {same} functions compared");
 }
