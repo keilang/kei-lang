@@ -1,0 +1,4 @@
+fn f<T>(a: T) -> Str {
+    return to_str(a)
+}
+fn main() {}

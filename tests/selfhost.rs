@@ -67,6 +67,7 @@ const POST_STAGE0: &[&str] = &[
     "std/hashmap",
     "tests/hashmap",
     "tests/hash",
+    "tests/show",
     "tests/maps",
     "tests/fixed",
     "std/encoding",

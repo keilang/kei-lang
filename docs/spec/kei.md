@@ -164,11 +164,13 @@ fn main(io: Io) {
 
 ### Constraints
 
-`Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`) and `Hash` (`hash_of(x)`, and `Eq`) are the only constraints, and types have them by their structure; no code implements them. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`, `<K: Hash, V>`. Without a constraint, comparing values of a type parameter is `K0237`; a type argument that lacks a constraint its parameter asks for is `K0238`.
+`Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`), `Hash` (`hash_of(x)`, and `Eq`) and `Show` (`to_str(x)`) are the only constraints, and types have them by their structure; no code implements them. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`, `<K: Hash, V>`. Without a constraint, comparing values of a type parameter is `K0237`; a type argument that lacks a constraint its parameter asks for is `K0238`.
 
 - `Int`, `F64`, `Bool` (`false < true`), `Str` (bytewise, which for UTF-8 is code point order), `U64` (unsigned) and their refinements have `Eq` and `Ord`. All but `F64` have `Hash` (equal floats can differ in their bits).
 - A struct or enum has `Eq` (and `Hash`) when every field and payload has it; neither is declared. It has `Ord` only when it declares it, `struct Version: Ord { .. }`: values are ordered by the fields in declaration order, an enum's by its variants in declaration order and then their payloads. Every part must be ordered (`K0239`). A generic type that declares `Ord` has it for the instances whose type arguments have it.
 - `Option<T>` declares `Ord`: `None` comes first, then `Some` values by their contents.
+- Like `Ord`, `Show` is declared (`struct Point: Show { .. }`), so a type that holds a secret never prints by accident; base types and their refinements have it undeclared. Every part must have `Show` (`K0239`). `Option` and `Result` declare it.
+- `to_str(x)` writes the value as a Kei literal: `Point { x: 1, y: 2 }`, `Some("a")`, `None`, `1.5`; strings are quoted and escaped. It runs in code only; in a specification it takes an `Int`, and proofs know only that the result is a string.
 - `hash_of(x)` is an `Int` in `0..2^31`, the same for equal values. Nothing else about it is specified, so no proof can depend on its value.
 - Arrays, function values and recursive types have none of them in code. Specifications compare every type with structural `==`.
 - Each type has one order. For another order, sort by a key: `arrays.sort_by_key(people, fn(p: Person) -> Int { return p.age })`; for several keys, use a key struct that declares `Ord`.
@@ -198,7 +200,7 @@ fn main(io: Io) {
 
 ### Strings
 
-`s + t` concatenates, `len(s)` counts bytes, `s[i]` reads a byte (`0 <= i < len(s)` is an obligation), `substr(s, lo, hi)` is the bytes in `[lo, hi)` (`0 <= lo <= hi <= len(s)` is an obligation), `to_str(n)` formats an `Int`, `from_byte(b)` makes a one-byte string (`0 <= b <= 255` is an obligation). `==` compares contents. Text is bytes: UTF-8 handling is in `std/encoding` and `std/strings`.
+`s + t` concatenates, `len(s)` counts bytes, `s[i]` reads a byte (`0 <= i < len(s)` is an obligation), `substr(s, lo, hi)` is the bytes in `[lo, hi)` (`0 <= lo <= hi <= len(s)` is an obligation), `to_str(n)` formats an `Int` (or any value with `Show`, see Constraints), `from_byte(b)` makes a one-byte string (`0 <= b <= 255` is an obligation). `==` compares contents. Text is bytes: UTF-8 handling is in `std/encoding` and `std/strings`.
 
 ### Arrays
 
@@ -759,7 +761,7 @@ Integer overflow of `+ - *` and unary `-`; division and remainder by zero and `M
 | `len(x)` | length of an array, or of a `Str` in bytes |
 | `array(n, v)` | `n` copies of `v` |
 | `push(xs, v)` | `xs` with `v` appended |
-| `to_str(n)`, `from_byte(b)`, `substr(s, lo, hi)` | string construction |
+| `to_str(x)`, `from_byte(b)`, `substr(s, lo, hi)` | string construction (`to_str` takes any type with `Show`) |
 | `old(p)` | entry value of `inout` parameter `p` (in `ensures`) |
 | `pre(f, x)` | `f`'s `requires` holds for `x` (in specifications) |
 | fixed-width, `U64` and `F64` functions | listed in the sections above |
@@ -863,9 +865,9 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0234` | a guard that no protocol invariant needs (warning) |
 | `K0235` | an actor that does not match its protocol (no protocol of that name in its package, an unknown action, other parameters or parameter types, no action) |
 | `K0236` | an actor whose view parts from its protocol's state, or whose action fails, on a random action sequence |
-| `K0237` | a comparison or `hash_of` on a type parameter without the constraint it needs (`T: Ord`, `T: Eq`, `T: Hash`) |
-| `K0238` | a comparison, `hash_of` or a type argument whose type lacks `Eq`, `Ord` or `Hash` |
-| `K0239` | a malformed constraint (unknown name, `Eq` or `Hash` declared, a part without an order, a recursive type declared `Ord`) |
+| `K0237` | a comparison, `hash_of` or `to_str` on a type parameter without the constraint it needs (`T: Ord`, `T: Eq`, `T: Hash`, `T: Show`) |
+| `K0238` | a comparison, `hash_of`, `to_str` or a type argument whose type lacks `Eq`, `Ord`, `Hash` or `Show` |
+| `K0239` | a malformed constraint (unknown name, `Eq` or `Hash` declared, a part without an order or `Show`, a recursive type declared `Ord` or `Show`) |
 | `K0240` | protocol invariants not proved by induction: known only for the explored states (warning) |
 | `K0301` | counterexample found |
 | `K0302` | solver timeout or unknown |

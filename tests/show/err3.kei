@@ -1,0 +1,6 @@
+fn name(s: Str) -> Str
+    ensures result == to_str(s)
+{
+    return s
+}
+fn main() {}

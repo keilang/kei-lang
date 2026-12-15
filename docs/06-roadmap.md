@@ -115,7 +115,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | D4 | `kei doc` とチュートリアル | D | D3 | v0.6 | ✅ |
 | D5 | インストール体験（Z3 同梱・Homebrew・install.sh） | D | — | v0.6 | ✅ |
 | L7 | 制約付きジェネリクス（Eq/Ord） | L | L1, L4 | v0.6 | ✅ |
-| L7b | `Hash`・`Show` と任意のキー型の `Map<K, V>` | L | L7 | v0.6 | ⬜ |
+| L7b | `Hash`・`Show` と任意のキー型の `Map<K, V>` | L | L7 | v0.6 | ✅ |
 | L8 | 言語仕様の凍結と互換性ポリシー | L | 上記すべての L | v1.0 | ⬜ |
 | R4 | リリース工学（署名・SBOM・再現ビルド） | R | D5 | v1.0 | ⬜ |
 | R5 | v1.0 判定 | R | §1 の 6 条件 | v1.0 | ⬜ |
@@ -240,7 +240,8 @@ graph LR
 **L7b `Hash`・`Show` と `Map<K, V>`**
 - 内容: 構造から決まる `Hash`（`hash(x) -> U64`）と、宣言で選ぶ `Show`（秘密がログに出ないよう自動にしない）。任意のキー型の `Map<K: Hash, V>`、`Option<T>` の `Ord`。
 - 完了条件: `Map<K, V>` の各操作の契約が proved で、`std/strmap`・`std/intmap` と同等の速さ。
-- 実装（`Hash` と `Map<K, V>`）: `Hash` は `Eq` と同じく型の構造から決まり（`F64` は持たない）、`hash_of(x)` は値を決めない `Int` とした。証明はハッシュの値に頼れない。`std/hashmap` の `Map<K, V>` と `Set<K>` は全操作の契約が proved で、文字列キーは `std/strmap` より速く、整数キーは `std/intmap` と同じ速さ。`Option<T>` は `Ord` を宣言した（[ADR 0062](adr/0062-hash-and-generic-maps.md)、`tests/hash.rs`）。`Show` は未着手。
+- 実装（`Hash` と `Map<K, V>`）: `Hash` は `Eq` と同じく型の構造から決まり（`F64` は持たない）、`hash_of(x)` は値を決めない `Int` とした。証明はハッシュの値に頼れない。`std/hashmap` の `Map<K, V>` と `Set<K>` は全操作の契約が proved で、文字列キーは `std/strmap` より速く、整数キーは `std/intmap` と同じ速さ。`Option<T>` は `Ord` を宣言した（[ADR 0062](adr/0062-hash-and-generic-maps.md)、`tests/hash.rs`）。
+- 実装（`Show`）: `Show` は `Ord` と同じく構造体・列挙型が宣言したときだけ持ち（基本型は宣言なしで持つ）、`to_str(x)` が値を Kei のリテラルの形で書く。`compiler/mono` が型ごとに契約のない実行用の関数を作る。`to_str` を使えるのはコードの中だけで、契約の中で使えるのは `Int` だけ。`Option` と `Result` は `Show` を宣言した（[ADR 0063](adr/0063-show.md)、`tests/show.rs`）。
 
 **L8 言語仕様の凍結**
 - 完了条件: `kei spec` の出力（文法 + 意味論）が 30 ページ以内。互換性ポリシー（Go 1 互換の約束に相当）を `docs/` に明記。破壊的変更の移行は `kei fix` で自動化できる。

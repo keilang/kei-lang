@@ -115,6 +115,7 @@ fn at(e: &Expr, p: u8) -> String {
             (format!("{} {op} {}", at(&args[0], 5), at(&args[1], 5)), 4)
         }
         ExprKind::Call(n, args) if crate::is_hash_helper(n) => (format!("hash_of({})", list(args)), 9),
+        ExprKind::Call(n, args) if crate::is_show_helper(n) => (format!("to_str({})", list(args)), 9),
         ExprKind::Call(n, args) => (format!("{}({})", short(n), list(args)), 9),
         ExprKind::Quant(q, v, lo, hi, body) => {
             let k = if *q == Quant::Forall { "forall" } else { "exists" };
