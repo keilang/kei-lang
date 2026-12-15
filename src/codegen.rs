@@ -494,7 +494,9 @@ static kei_arr *kei_str_sub(kei_arr *s, int64_t lo, int64_t hi, int line) {
     if (lo < 0 || lo > hi || hi > s->len) kei_fail("substring out of bounds", line);
     if (lo == hi) return (kei_arr *)&kei_empty_str;
     if (lo == 0 && hi == s->len) return kei_share(s);
-    return kei_str_lit((const char *)s->data + lo, hi - lo);
+    /* a fresh buffer even for one byte: the shared 1-byte strings are found
+       by the byte's value, and a secret byte must not choose the memory read */
+    return kei_str_lit_alloc((const char *)s->data + lo, hi - lo);
 }
 static inline bool kei_str_eq(kei_arr *a, kei_arr *b) {
     if (a == b) return true;
@@ -529,7 +531,8 @@ static kei_arr *kei_str_of_int(int64_t v) {
 }
 static kei_arr *kei_str_byte(int64_t b, int line) {
     if (b < 0 || b > 255) kei_fail("byte out of range", line);
-    return kei_byte_str((unsigned char)b);
+    unsigned char c = (unsigned char)b;
+    return kei_str_lit_alloc((const char *)&c, 1); /* not a shared 1-byte string: see kei_str_sub */
 }
 static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
     if (i < 0 || i >= s->len) kei_fail("string index out of bounds", line);

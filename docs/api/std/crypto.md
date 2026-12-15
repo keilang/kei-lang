@@ -652,7 +652,7 @@ simply invalid.
 ### `equal`
 
 ```kei
-pub fn equal(a: Secret<Str>, b: Secret<Str>) -> Bool
+pub fn equal(a: Secret<Str>, b: Secret<Str>) -> Secret<Bool>
     ensures result ==> len(a) == len(b)
 {
     return crypto_equal(a, b)
@@ -661,7 +661,10 @@ pub fn equal(a: Secret<Str>, b: Secret<Str>) -> Bool
 
 Equality whose running time depends only on the lengths, for comparing
 MACs and other secrets. `==` stops at the first difference, which is why
-the checker refuses it on a `Secret`. The answer is public.
+the checker refuses it on a `Secret`. The answer is secret too: whether
+two secrets match says something about them, so the caller writes
+`declassify(crypto.equal(a, b))` where acting on it is the point (a MAC or
+Finished check), and a reviewer reads that line.
 
 ### `random`
 

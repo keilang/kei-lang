@@ -48,7 +48,7 @@ extern fn crypto_ed25519_sign(secret: Secret<Str>, msg: Str) -> Str
     requires len(secret) == 32
     ensures len(result) == 64
 extern fn crypto_ed25519_verify(public: Str, msg: Str, sig: Str) -> Bool
-extern fn crypto_equal(a: Secret<Str>, b: Secret<Str>) -> Bool
+extern fn crypto_equal(a: Secret<Str>, b: Secret<Str>) -> Secret<Bool>
     ensures result ==> len(a) == len(b)
 extern fn crypto_random(rng: Rand, n: Int) -> Secret<Str>
     requires 0 <= n && n <= 1048576
@@ -374,7 +374,8 @@ pub fn rsa_pkcs1_verify(h: Hash, n: Str, e: Str, msg: Str, sig: Str) -> Bool {
     if len(em) != len(n) {
         return false
     }
-    return equal(em, emsa_pkcs1(h, hash(h, msg), len(n)))
+    // the signature, the key and the message are all public
+    return declassify(equal(em, emsa_pkcs1(h, hash(h, msg), len(n))))
 }
 
 // Whether `sig` is a valid RSASSA-PSS signature of `msg` under the key
@@ -717,8 +718,11 @@ pub fn mldsa_verify(p: MlDsa, public: Str, msg: Str, ctx: Str, sig: Str) -> Bool
 
 // Equality whose running time depends only on the lengths, for comparing
 // MACs and other secrets. `==` stops at the first difference, which is why
-// the checker refuses it on a `Secret`. The answer is public.
-pub fn equal(a: Secret<Str>, b: Secret<Str>) -> Bool
+// the checker refuses it on a `Secret`. The answer is secret too: whether
+// two secrets match says something about them, so the caller writes
+// `declassify(crypto.equal(a, b))` where acting on it is the point (a MAC or
+// Finished check), and a reviewer reads that line.
+pub fn equal(a: Secret<Str>, b: Secret<Str>) -> Secret<Bool>
     ensures result ==> len(a) == len(b)
 {
     return crypto_equal(a, b)

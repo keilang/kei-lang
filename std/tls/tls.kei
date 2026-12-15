@@ -1205,7 +1205,8 @@ fn on_finished(c: Session, msg: Str, body: Str) -> Step
     ensures session_ok(result.session)
 {
     let h = crypto.Sha256
-    if !crypto.equal(body, finished(h, c.s_secret, th(c))) {
+    // whether the peer knew the handshake secret decides the handshake
+    if !declassify(crypto.equal(body, finished(h, c.s_secret, th(c)))) {
         return Step { session: failed(c, "bad server Finished"), out: "" }
     }
     var d = c
@@ -1807,7 +1808,8 @@ fn on_client_finished(c: Session, msg: Str, body: Str) -> Step
     ensures session_ok(result.session)
 {
     let g = crypto.Sha256
-    if !crypto.equal(body, finished(g, c.c_secret, th(c))) {
+    // whether the peer knew the handshake secret decides the handshake
+    if !declassify(crypto.equal(body, finished(g, c.c_secret, th(c)))) {
         return Step { session: failed(c, "bad client Finished"), out: "" }
     }
     var d = c

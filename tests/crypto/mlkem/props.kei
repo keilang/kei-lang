@@ -41,7 +41,7 @@ fn kat(seed: Str, hpk: Str, hsk: Str, eseed: Str, hct: Str, ss: Str) -> Bool {
     }
     match crypto.mlkem768_encaps(k.ek, m) {
         Some(e) => {
-            return hex(crypto.sha3_256(e.ct)) == hct && hex(declassify(e.secret)) == ss && crypto.equal(crypto.mlkem768_decaps(k.dk, e.ct), e.secret)
+            return hex(crypto.sha3_256(e.ct)) == hct && hex(declassify(e.secret)) == ss && declassify(crypto.equal(crypto.mlkem768_decaps(k.dk, e.ct), e.secret))
         }
         _ => {
             return false

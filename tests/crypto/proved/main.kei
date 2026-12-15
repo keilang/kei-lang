@@ -16,7 +16,7 @@ fn main(io: Io) {
     let k = crypto.mlkem768_keygen(h)
     match crypto.mlkem768_encaps(k.ek, crypto.sha3_256(h)) {
         Some(enc) => {
-            os.print(io, if crypto.equal(crypto.mlkem768_decaps(k.dk, enc.ct), enc.secret) { "kem ok\n" } else { "kem mismatch\n" })
+            os.print(io, if declassify(crypto.equal(crypto.mlkem768_decaps(k.dk, enc.ct), enc.secret)) { "kem ok\n" } else { "kem mismatch\n" })
         }
         _ => {
             os.print(io, "kem refused\n")

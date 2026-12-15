@@ -475,6 +475,17 @@ fn compare(pkg: &str, old: Option<&Value>, new: Option<&Value>, r: &mut Review) 
                 vec![],
                 format!("`declassify` at {at}: check that each value is public by design"),
             ));
+        } else if !nd.is_empty() && ofns.get(n).is_some_and(|o| o["body_hash"] != f["body_hash"]) {
+            // the same number of `declassify`, but what they make public may differ
+            let at = nd.iter().map(|l| format!("line {l}")).collect::<Vec<_>>().join(", ");
+            r.read.push(item(
+                "declassify_changed",
+                "Changed a function that makes a secret value public",
+                n,
+                &level,
+                vec![],
+                format!("`declassify` at {at}: check that each value is still public by design"),
+            ));
         }
         let Some(o) = ofns.get(n) else {
             if example {

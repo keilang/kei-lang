@@ -27,6 +27,7 @@ fn secrets_cannot_decide_what_the_program_does() {
         ("err10.kei", "shift", "a secret value is used as a shift amount"),
         ("err11.kei", "branch", "`&&` on a secret value"),
         ("err12.kei", "branch", "a secret value decides a branch of a `match`"),
+        ("err14.kei", "branch", "a secret value decides a branch"),
     ];
     for (file, reason, msg) in cases {
         let path = format!("tests/secret/{file}");
@@ -78,6 +79,47 @@ fn the_certificate_lists_each_declassify() {
     let (ca, cb) = (dir.join("a.json"), dir.join("b.json"));
     std::fs::write(&ca, &a).unwrap();
     std::fs::write(&cb, &b).unwrap();
-    let (_, out, err) = kei(&["cert", "--diff", ca.to_str().unwrap(), cb.to_str().unwrap()]);
-    assert!(out.contains("declassify_added") || err.contains("declassify_added"), "{out}{err}");
+    let diff = |a: &str, b: &str| {
+        std::fs::write(&ca, a).unwrap();
+        std::fs::write(&cb, b).unwrap();
+        let (_, out, err) = kei(&["cert", "--diff", ca.to_str().unwrap(), cb.to_str().unwrap()]);
+        out + &err
+    };
+    assert!(diff(&a, &b).contains("declassify_added"));
+    // the same number of `declassify`, but a different value made public
+    std::fs::write(&prog, src("declassify(k + \"!\")")).unwrap();
+    let (_, c, err) = kei(&["cert", prog.to_str().unwrap()]);
+    assert_eq!(declassifies(&c, "tag"), [2], "{err}");
+    let d = diff(&b, &c);
+    assert!(d.contains("declassify_changed") && !d.contains("declassify_added"), "{d}");
+    // a new function that declassifies
+    std::fs::write(&prog, src("\"t\"").replace("fn main", "fn leak(k: Secret<Str>) -> Str {\n    return declassify(k)\n}\n\nfn main"))
+        .unwrap();
+    let (_, e, err) = kei(&["cert", prog.to_str().unwrap()]);
+    assert_eq!(declassifies(&e, "leak"), [6], "{err}");
+    assert!(diff(&a, &e).contains("declassify_added"));
+}
+
+#[test]
+fn the_type_name_secret_is_reserved() {
+    let (status, _, err) = kei(&["check", "tests/secret/err13.kei"]);
+    assert_eq!(status, 1, "{err}");
+    assert!(err.contains("error[K0205]") && err.contains("is a built-in type"), "{err}");
+}
+
+#[test]
+fn bytes_cut_from_a_secret_are_not_found_by_their_value() {
+    // the shared 1-byte strings are indexed by the byte: a secret byte must
+    // not choose the memory that is read
+    let dir: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("secret-c");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (code, _, err) = kei(&["build", "tests/secret/ok.kei", "--emit-c", "-o", dir.join("ok").to_str().unwrap()]);
+    let c = dir.join("ok.c");
+    assert_eq!(code, 0, "{err}");
+    let src = std::fs::read_to_string(&c).unwrap();
+    for f in ["static kei_arr *kei_str_byte(", "static kei_arr *kei_str_sub("] {
+        let at = src.find(f).unwrap_or_else(|| panic!("{f} not in the runtime"));
+        let body = &src[at..at + src[at..].find("\n}").unwrap()];
+        assert!(!body.contains("kei_byte_str") && !body.contains("kei_str_lit("), "{body}");
+    }
 }

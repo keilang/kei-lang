@@ -582,6 +582,19 @@ fn elem(t: Str) -> Str
     return "Int"
 }
 
+// A name a program cannot declare: the built-in types and `Secret`, whose
+// generic form `Secret<T>` the checker reads as the secret type (ADR 0063).
+fn reserved_type(t: Str) -> Bool {
+    return builtin_type(t) || t == "Secret"
+}
+
+fn type_name_msg(dup: Bool, n: Str) -> Str {
+    if dup {
+        return "duplicate type " + q(n)
+    }
+    return q(n) + " is a built-in type and cannot be declared"
+}
+
 fn builtin_type(t: Str) -> Bool {
     return t == "Int" || t == "F64" || t == "Bool" || t == "Str" || is_cap(t)
 }
@@ -1385,9 +1398,9 @@ fn check_type_names(inout c: Ck) {
         if !dup {
             seen = push(seen, t.name)
         }
-        if dup || builtin_type(t.name) {
+        if dup || reserved_type(t.name) {
             c.cur = t.unit
-            err(&c, "K0205", t.node, "duplicate type " + q(t.name))
+            err(&c, "K0205", t.node, type_name_msg(dup, t.name))
         }
         i = i + 1
     }
@@ -1401,9 +1414,9 @@ fn check_type_names(inout c: Ck) {
         if !dup {
             seen = push(seen, s.name)
         }
-        if dup || builtin_type(s.name) {
+        if dup || reserved_type(s.name) {
             c.cur = s.unit
-            err(&c, "K0205", s.node, "duplicate type " + q(s.name))
+            err(&c, "K0205", s.node, type_name_msg(dup, s.name))
         }
         i = i + 1
     }
@@ -1417,9 +1430,9 @@ fn check_type_names(inout c: Ck) {
         if !dup {
             seen = push(seen, e.name)
         }
-        if dup || builtin_type(e.name) {
+        if dup || reserved_type(e.name) {
             c.cur = e.unit
-            err(&c, "K0205", e.node, "duplicate type " + q(e.name))
+            err(&c, "K0205", e.node, type_name_msg(dup, e.name))
         }
         i = i + 1
     }
@@ -3905,7 +3918,7 @@ fn secret_bin(inout c: Ck, k: Int, op: Str, a: Int, b: Int, ta: Str, tb: Str) ->
             "a secret Bool decides nothing in code; " + declassify_hint())
     } else {
         errr(&c, "K0241", "compare", k, "`" + op + "` on a secret value",
-            "comparisons stop at the first difference; compare secret strings with `crypto.equal(a, b)`, which takes the same time for every input, or " + declassify_hint())
+            "comparisons stop at the first difference; compare secret strings with `declassify(crypto.equal(a, b))`, which takes the same time for every input, or " + declassify_hint())
     }
     return ""
 }
