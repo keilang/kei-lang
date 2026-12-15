@@ -74,4 +74,93 @@ fn bad_spec_tree() -> Int
     return 2
 }
 
+// unsound if proved: past its length an array holds nothing a
+// specification may rely on, whatever it was built with
+fn bad_filler() -> [Pos]
+    ensures result[1] == 3
+{
+    let a: [Pos] = [3]
+    return a
+}
+
+fn bad_empty_filler() -> [Int]
+    ensures len(result) == 0 && result[0] == 0
+{
+    var e: [Int] = []
+    return e
+}
+
+fn bad_str_past_end() -> Str
+    ensures result[2] == 0
+{
+    return "ab"
+}
+
+fn bad_substr_past_end() -> Str
+    ensures substr(result, 0, 5)[4] == 0
+{
+    return "ab"
+}
+
+spec fn at(xs: [Pos], i: Int) -> Int {
+    return xs[i]
+}
+
+// a specification function reads where it is applied
+fn bad_spec_fn_past_end() -> [Pos]
+    ensures at(result, 1) == 3
+{
+    let a: [Pos] = [3]
+    return a
+}
+
+fn get(xs: [Pos], i: Int) -> Int
+    requires 0 <= i && i < len(xs)
+    ensures result == xs[i]
+{
+    return xs[i]
+}
+
+// a function means something in a specification only where its
+// preconditions hold
+fn bad_call_past_end() -> [Pos]
+    ensures get(result, 1) == 3
+{
+    let a: [Pos] = [3]
+    return a
+}
+
+fn bad_assert_call_past_end() {
+    let a: [Pos] = [3]
+    assert get(a, 1) == 3
+}
+
+type Third = Str where self[2] == 0
+
+// a refinement whose predicate reads past the end holds of nothing there
+fn bad_refinement_past_end() -> Third {
+    let x: Third = "ab"
+    return x
+}
+
+fn at_first() -> [Pos]
+    ensures len(result) == 1 && at(result, 0) == 3 && get(result, 0) == 3
+{
+    let a: [Pos] = [3]
+    return a
+}
+
+// a read below the length still means the element
+fn second() -> [Int]
+    ensures len(result) == 2 && result[1] == 5
+{
+    return [4, 5]
+}
+
+fn prefix() -> Str
+    ensures len(result) >= 1 && substr(result, 0, 1) == "a"
+{
+    return "ab"
+}
+
 fn main() {}

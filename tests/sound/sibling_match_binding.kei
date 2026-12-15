@@ -1,0 +1,29 @@
+// Soundness: two matches in a row may bind the same name; the second arm
+// reads the second match's value, not the first one's.
+enum Got {
+    Some(Int),
+    Nothing,
+}
+
+fn one() -> Got {
+    return Some(1)
+}
+
+fn two() -> Got {
+    return Some(2)
+}
+
+fn main() {
+    match one() {
+        Some(e) => {
+            assert e == 1
+        }
+        _ => {}
+    }
+    match two() {
+        Some(e) => {
+            assert e == 1
+        }
+        _ => {}
+    }
+}

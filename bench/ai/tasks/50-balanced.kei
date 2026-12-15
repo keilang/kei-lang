@@ -9,7 +9,7 @@ spec fn step(c: Int) -> Int {
 spec fn depth_at(s: Str, n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { depth_at(s, n - 1) + step(s[n - 1]) }
+    return if n <= 0 || n > len(s) { 0 } else { depth_at(s, n - 1) + step(s[n - 1]) }
 }
 
 spec fn never_negative(s: Str, n: Int) -> Bool

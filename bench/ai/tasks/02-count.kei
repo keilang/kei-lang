@@ -3,7 +3,7 @@
 spec fn count_to(xs: [Int], v: Int, n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
 {
-    return if n <= 0 { 0 } else { count_to(xs, v, n - 1) + (if xs[n - 1] == v { 1 } else { 0 }) }
+    return if n <= 0 || n > len(xs) { 0 } else { count_to(xs, v, n - 1) + (if xs[n - 1] == v { 1 } else { 0 }) }
 }
 
 pub fn count(xs: [Int], v: Int) -> Int
