@@ -7,7 +7,9 @@
 //! identical, line for line; one the port does not handle would be
 //! `(skip NAME "reason")`, and there must be none. `kei __vcs --smt` writes
 //! the solver scripts made from them (the fast pass's chunks and the exact
-//! pass's queries), which must be identical too.
+//! pass's queries), which must be identical too. `kei __vcs --verdicts
+//! --kei` verifies with compiler/verify driving Z3 itself; its verdicts
+//! must be those of src/verify.rs.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -84,6 +86,47 @@ fn kei_verifier_generates_the_same_obligations() {
 fn kei_verifier_writes_the_same_solver_scripts() {
     let same = compare(true);
     assert!(same >= 4950, "only {same} functions compared");
+}
+
+/// Verdicts take a solver run per obligation, so they are compared on a
+/// sample: the examples (proved, failing and tested functions alike), the
+/// examples' assertions that contradict or do not decide the contracts,
+/// failing protocol actions, and the standard library's strings.
+#[test]
+fn kei_verifier_reaches_the_same_verdicts() {
+    let kei = env!("CARGO_BIN_EXE_kei");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut sample: Vec<String> = paths(root).into_iter().filter(|p| p.starts_with("examples/") && p.ends_with(".kei")).collect();
+    for p in [
+        "tests/example/contradicts.kei",
+        "tests/example/undecided.kei",
+        "tests/protocol/action_fails.kei",
+        "std/strings",
+        "tests/ord/ok.kei",
+    ] {
+        sample.push(p.to_string());
+    }
+    let verdicts = |p: &str, port: bool| {
+        let mut cmd = Command::new(kei);
+        cmd.current_dir(root).args(["__vcs", "--verdicts"]);
+        if port {
+            cmd.arg("--kei");
+        }
+        let out = cmd.arg(p).output().expect("run kei");
+        assert!(out.status.success(), "{p}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let results: Vec<(String, String, String)> = std::thread::scope(|s| {
+        let hs: Vec<_> = sample.iter().map(|p| s.spawn(move || (p.clone(), verdicts(p, false), verdicts(p, true)))).collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut functions = 0;
+    for (p, rust, port) in &results {
+        assert_eq!(rust, port, "{p}: the verdicts differ");
+        functions += rust.lines().count();
+    }
+    assert!(functions >= 60, "only {functions} functions compared");
+    assert!(results.iter().any(|r| r.1.contains(" failed ")), "no failing function in the sample");
 }
 
 /// Compares the Rust and Kei outputs of every program; the number of

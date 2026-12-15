@@ -1,0 +1,238 @@
+// ---- driving the solver (roadmap R2e)
+//
+// The scripts of smt.kei are given to Z3 as src/verify.rs gives them: the
+// fast pass's chunks one after another in one process, then each obligation
+// it did not prove in an exact query of its own, asked once more inside
+// `(push 1)` (Z3's incremental solver) when the first answer is `unknown`
+// for a reason other than array lambdas. Every script goes to a new Z3
+// process (std/os run_io, ADR 0067); src/verify.rs keeps one running.
+
+import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+// Generic instance names contain `[`, `]` and `,`, which SMT-LIB does not
+// allow in a simple symbol: they go to the solver as `$L`, `$R` and `$C`
+// (src/verify.rs to_smt_symbols).
+fn to_symbols(s: Str) -> Str {
+    if !has_byte(s, '[') && !has_byte(s, ']') && !has_byte(s, ',') {
+        return s
+    }
+    var out = ""
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c == '[' || c == ']' || c == ',' {
+            out = out + substr(s, start, i)
+            if c == '[' {
+                out = out + "$L"
+            } else if c == ']' {
+                out = out + "$R"
+            } else {
+                out = out + "$C"
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return out + substr(s, start, len(s))
+}
+
+// What the solver at path z3 answers to a script ("" if it cannot be run).
+fn ask(proc: Proc, z3: Str, script: Str) -> Str {
+    let r = os.run_io(proc, [z3, "-in", "-smt2"], to_symbols(script))
+    return r.out
+}
+
+// The lines of a text.
+fn lines_of(s: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '\n' {
+            out = push(out, substr(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if start < len(s) {
+        out = push(out, substr(s, start, len(s)))
+    }
+    return out
+}
+
+// The first answer of the solver: its first line that is not empty and not
+// an error.
+fn first_answer(out: Str) -> Str {
+    let ls = lines_of(out)
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i && i <= len(ls)
+        decreases len(ls) - i
+    {
+        let t = trim(ls[i])
+        if t != "" && !starts(t, "(error") {
+            return t
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// The decimal number s, or -1.
+fn number(s: Str) -> Int {
+    if len(s) == 0 || len(s) > 15 {
+        return -1
+    }
+    var n = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= n && n < 10000000000000000
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c < '0' || c > '9' || n >= 1000000000000000 {
+            return -1
+        }
+        n = n * 10 + (c - '0')
+        i = i + 1
+    }
+    return n
+}
+
+// Records the fast pass's answers: each `@@VC i` line is followed by the
+// answer to obligation i.
+fn read_fast(out: Str, inout st: [Str]) {
+    let ls = lines_of(out)
+    var cur = -1
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i && i <= len(ls)
+        decreases len(ls) - i
+    {
+        let l = ls[i]
+        if starts(l, "@@VC ") {
+            cur = number(trim(substr(l, 5, len(l))))
+        } else if cur >= 0 {
+            if cur < len(st) {
+                st[cur] = trim(l)
+            }
+            cur = -1
+        }
+        i = i + 1
+    }
+}
+
+// The verdict on one function: `(verdict NAME STATUS PROVED TOTAL)`.
+fn verdict(proc: Proc, z3: Str, g: G, name: Str) -> Str {
+    let n = len(g.vcs)
+    var st = array(n, "")
+    let p = pruning(g)
+    var i = 0
+    while i < n && i < len(p.trivial)
+        invariant 0 <= i
+        decreases n - i
+    {
+        if p.trivial[i] && i < len(st) {
+            st[i] = "unsat"
+        }
+        i = i + 1
+    }
+    if len(p.pruned) > 0 {
+        let chunks = fast_chunks(g, p.pruned, p.used, 10000, 64)
+        var script = ""
+        var c = 0
+        while c < len(chunks)
+            invariant 0 <= c && c <= len(chunks)
+            decreases len(chunks) - c
+        {
+            script = script + chunks[c]
+            c = c + 1
+        }
+        read_fast(ask(proc, z3, script), &st)
+    }
+    // a duplicate is proved with the obligation it repeats
+    i = 0
+    while i < n && i < len(p.dup_of)
+        invariant 0 <= i
+        decreases n - i
+    {
+        let d = p.dup_of[i]
+        if 0 <= d && d < len(st) && st[d] == "unsat" && i < len(st) {
+            st[i] = "unsat"
+        }
+        i = i + 1
+    }
+    var hdr = ""
+    i = 0
+    while i < n && i < len(st)
+        invariant 0 <= i
+        decreases n - i
+    {
+        if st[i] != "unsat" {
+            if hdr == "" {
+                hdr = exact_header(g, 10000)
+            }
+            let q = exact_assumptions(g, g.vcs[i]) + "(assert (not " + g.vcs[i].goal + "))\n(check-sat)\n"
+            let out = ask(proc, z3, hdr + q + "(get-info :reason-unknown)\n")
+            var res = first_answer(out)
+            // the incremental solver decides some queries the other gives up
+            // on, except when arrays defined by lambdas are the reason
+            if res == "unknown" && !contains(out, "incomplete (theory array)") {
+                res = first_answer(ask(proc, z3, hdr + "(push 1)\n" + q))
+            }
+            st[i] = res
+        }
+        i = i + 1
+    }
+    var proved = 0
+    var failed = false
+    var open = false
+    i = 0
+    while i < len(st)
+        invariant 0 <= i && i <= len(st) && 0 <= proved && proved <= i
+        decreases len(st) - i
+    {
+        if st[i] == "unsat" {
+            proved = proved + 1
+        } else if st[i] == "sat" {
+            failed = true
+        } else {
+            open = true
+        }
+        i = i + 1
+    }
+    var status = "proved"
+    if failed {
+        status = "failed"
+    } else if open {
+        status = "unknown"
+    }
+    return "(verdict " + name + " " + status + " " + to_str(proved) + " " + to_str(n) + ")\n"
+}
+
+// The verdict on every function, in the format of `kei __vcs --verdicts`.
+pub fn prove(proc: Proc, z3: Str, units: [load.Unit]) -> Str {
+    let prog = program_of(units)
+    var o = ""
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i && i <= len(prog.fns)
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
+        if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
+            o = o + verdict(proc, z3, gen_fn(prog, i), f.name)
+        }
+        i = i + 1
+    }
+    return o
+}

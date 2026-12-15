@@ -4708,6 +4708,21 @@ pub fn dump_vcs(prog: &Program) -> String {
     o
 }
 
+/// MBQI and array extensionality, on or off. Every script sets both: z3
+/// keeps them across `(reset)`, so a script that left them to the previous
+/// one would get whatever the solver process ran before (an obligation
+/// proved after one function and not after another). The fast pass turns
+/// them off when string lambdas (`str_canon`, `str_cat`, `str_sub`)
+/// occur, which avoids multi-second loops on unprovable obligations (any
+/// that needs them falls through to the exact pass).
+fn solver_options(on: bool) -> &'static str {
+    if on {
+        "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional true)\n"
+    } else {
+        "(set-option :smt.mbqi false)\n(set-option :smt.array.extensional false)\n"
+    }
+}
+
 /// The exact pass's header: every datatype, both preludes, the recursive
 /// definitions and every constant, with models on.
 fn exact_header(ctx: &ProgCtx, g: &Gen, timeout_ms: u64) -> String {
@@ -4716,6 +4731,10 @@ fn exact_header(ctx: &ProgCtx, g: &Gen, timeout_ms: u64) -> String {
     h.push_str("(set-option :produce-models true)\n");
     h.push_str(&perturb_options(perturb_seed()));
     let _ = writeln!(h, "(set-option :timeout {timeout_ms})");
+    // MBQI finds counterexamples; array extensionality is left off, which
+    // only weakens the theory (an `unsat` stays sound) and keeps queries
+    // that compare arrays built from lambdas from timing out
+    h.push_str("(set-option :smt.mbqi true)\n(set-option :smt.array.extensional false)\n");
     h.push_str(ctx.datatypes_full());
     h.push_str(PRELUDE);
     h.push_str(STR_PRELUDE);
@@ -4847,6 +4866,7 @@ fn fast_chunks(
     let fast_timeout = timeout_ms.min(2000);
     let _ = writeln!(hdr, "(set-option :timeout {fast_timeout})");
     let has_str_ops = need_str_prelude;
+    hdr.push_str(solver_options(!has_str_ops));
     if g.rec_defs.is_empty() {
         hdr.push_str(&ctx.datatypes_subset(&used_types, &scan_texts, need_str_prelude));
     } else {
@@ -4858,15 +4878,6 @@ fn fast_chunks(
         hdr.push_str(PRELUDE);
     }
     if need_str_prelude {
-        if has_str_ops {
-            // the fast pass only accepts `unsat`; when string lambdas
-            // (`str_canon`, `str_cat`, `str_sub`) are used in this
-            // function's obligations, disabling MBQI and array
-            // extensionality avoids multi-second loops on unprovable ones
-            // (any obligation that needs them falls through to the exact pass)
-            hdr.push_str("(set-option :smt.mbqi false)\n");
-            hdr.push_str("(set-option :smt.array.extensional false)\n");
-        }
         hdr.push_str(STR_PRELUDE_PROOF);
     }
     hdr.push_str(&g.rec_defs_proof);
@@ -4974,6 +4985,32 @@ fn fast_chunks(
         t.chunks.push(t.chunk);
     }
     t.chunks
+}
+
+/// The verdict on each function, with a 10-second timeout: `(verdict NAME
+/// STATUS PROVED TOTAL)`, or `(verdict NAME error)` when the solver could
+/// not be run. `kei __vcs --verdicts` (roadmap R2e), which compiler/verify
+/// must reach by driving Z3 itself.
+pub fn dump_verdicts(prog: &Program) -> String {
+    let ctx = ProgCtx::new(prog);
+    let mut worker = None;
+    let mut o = String::new();
+    for f in prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name)) {
+        match verify_probe_retry(&ctx, f, 10_000, &mut worker, Probe::None) {
+            Ok((r, _)) => {
+                let st = match r.status {
+                    Status::Proved => "proved",
+                    Status::Failed => "failed",
+                    Status::Unknown => "unknown",
+                };
+                let _ = writeln!(o, "(verdict {} {st} {} {})", f.name, r.proved, r.obligations);
+            }
+            Err(_) => {
+                let _ = writeln!(o, "(verdict {} error)", f.name);
+            }
+        }
+    }
+    o
 }
 
 /// The scripts the solver would be sent for each function, with a fixed

@@ -763,6 +763,12 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
     }
     hdr = hdr + "(set-option :timeout " + to_str(ft) + ")\n"
     let has_str_ops = need_str
+    // z3 keeps these across `(reset)`: every script sets them
+    if has_str_ops {
+        hdr = hdr + "(set-option :smt.mbqi false)\n(set-option :smt.array.extensional false)\n"
+    } else {
+        hdr = hdr + "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional true)\n"
+    }
     let rec_proof = fapp_decls(g) + g.rec_defs_proof
     let rec_full = fapp_decls(g) + g.rec_defs
     if rec_full == "" {
@@ -787,9 +793,6 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         hdr = hdr + prelude()
     }
     if need_str {
-        if has_str_ops {
-            hdr = hdr + "(set-option :smt.mbqi false)\n(set-option :smt.array.extensional false)\n"
-        }
         hdr = hdr + str_prelude_proof()
     }
     hdr = hdr + rec_proof + decl_buf
@@ -842,6 +845,7 @@ fn exact_header(g: G, timeout_ms: Int) -> Str {
     var all = need_none(g.prog)
     all.all = true
     var h = "(reset)\n(set-option :produce-models true)\n(set-option :timeout " + to_str(timeout_ms) + ")\n"
+    h = h + "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional false)\n"
     h = h + datatypes(g.prog, all) + prelude() + str_prelude() + fapp_decls(g) + g.rec_defs
     var i = 1
     while i < len(g.decls)
