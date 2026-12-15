@@ -1,0 +1,21 @@
+// Soundness: a diverging call returning an empty refinement type inside an
+// `if` branch must not leak an unsatisfiable predicate into the false branch.
+type Big = Int where self > 9223372036854775806 && self < 9223372036854775807
+
+fn spin(io: Io) -> Big {
+    while true
+        decreases *
+    {
+    }
+    return 0
+}
+
+fn bad(io: Io, b: Bool) {
+    if b {
+        let e = spin(io)
+    }
+    assert b
+}
+
+fn main(io: Io) {
+}

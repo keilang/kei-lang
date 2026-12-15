@@ -79,3 +79,16 @@ fn soundness_opaque_results_have_no_range() {
     assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
     assert!(err.contains("in `bad`: cannot prove postcondition"), "{f}: {err}");
 }
+
+#[test]
+fn soundness_if_merge_guards_opaque_applications() {
+    for f in [
+        "tests/sound_opaque/opaque_int_merge_leak.kei",
+        "tests/sound_opaque/opaque_f64_merge_leak.kei",
+        "tests/sound_opaque/opaque_loop_merge_leak.kei",
+    ] {
+        let (code, out, err) = kei(&["verify", f, "--no-replay", "--no-suggest"]);
+        assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
+        assert!(err.contains("in `bad`: cannot prove postcondition"), "{f}: {err}");
+    }
+}

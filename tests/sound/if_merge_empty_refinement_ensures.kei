@@ -1,0 +1,23 @@
+// Soundness: a diverging call returning an empty refinement type inside an
+// `if` branch must not make a false postcondition pass after the `if`.
+type Empty = Int where self > 0 && self < 0
+
+fn spin(io: Io) -> Empty {
+    while true
+        decreases *
+    {
+    }
+    return 1
+}
+
+fn bad(io: Io, b: Bool) -> Int
+    ensures result == 1
+{
+    if b {
+        let e = spin(io)
+    }
+    return 0
+}
+
+fn main(io: Io) {
+}

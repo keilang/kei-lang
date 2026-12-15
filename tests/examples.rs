@@ -314,6 +314,22 @@ fn soundness_sibling_matches_bind_anew() {
 }
 
 #[test]
+fn soundness_if_merge_guards_refinement_types() {
+    for (f, needle) in [
+        ("tests/sound/if_merge_dead_refinement.kei", "cannot prove postcondition"),
+        ("tests/sound/if_merge_empty_refinement_assert.kei", "cannot prove assertion"),
+        ("tests/sound/if_merge_empty_refinement_ensures.kei", "cannot prove postcondition"),
+    ] {
+        let (code, out, err) = kei(&["verify", f, "--json", "--no-replay", "--no-suggest"]);
+        assert_eq!(code, 1, "unsound proof of {f}: {out}{err}");
+        let v = json(&out);
+        let bad = v["functions"].as_array().unwrap().iter().find(|x| x["name"] == "bad").expect("bad reported");
+        assert_eq!(bad["status"], "failed", "{f}: {out}");
+        assert!(out.contains(needle), "{f}: expected {needle} in {out}");
+    }
+}
+
+#[test]
 fn missing_solver_never_counts_as_proved() {
     // Without z3 nothing is proved: `kei build` must refuse instead of
     // erasing the runtime checks, and `kei verify` must report the function

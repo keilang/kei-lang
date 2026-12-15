@@ -1,0 +1,24 @@
+opaque spec fn huge(x: F64) -> F64 {
+    return 1.0e308 * 10.0
+}
+
+fn setz(inout x: F64)
+    ensures x == 0.0
+{
+    x = 0.0
+}
+
+fn bad(b: Bool) -> Int
+    ensures result == 1
+{
+    var x = 5.0
+    reveal huge
+    if b {
+        setz(&x)
+        assert huge(x) == huge(x)
+    }
+    return 0
+}
+
+fn main(io: Io) {
+}

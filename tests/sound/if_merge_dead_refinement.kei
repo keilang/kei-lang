@@ -1,0 +1,22 @@
+// Soundness: an empty refinement type declared inside an `if` branch must not
+// leak unguarded into the merged continuation state and prove the other branch.
+type Never = Int where self > 0 && self < 0
+
+fn never() -> Never
+    requires false
+{
+    let z = 0
+    return z
+}
+
+fn bad(x: Int) -> Int
+    ensures result == 1
+{
+    if x > 0 && x < 0 {
+        let e = never()
+    }
+    return 0
+}
+
+fn main() {
+}

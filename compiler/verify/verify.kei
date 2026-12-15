@@ -572,7 +572,12 @@ fn refined(g: Prog, t: Str) -> Bool {
 
 // ---- the generator
 
-struct Fact { text: Str, lhs: Int, tf: Bool, sels: [Str] }
+// A fact: `lhs` is the constant a definition defines (-1 if none), `tf` marks
+// type facts, `br` the built-in range facts every value has (Int range, ...)
+// and `sb` those of them that only bound selectors (see src/verify.rs
+// push_sel_bound); `sels` are the selectors a quantified type fact needs,
+// `syms` the declared constants it names and `tsels` its selector tokens.
+struct Fact { text: Str, lhs: Int, tf: Bool, br: Bool, sb: Bool, sels: [Str], syms: [Int], tsels: [Str], imp: Bool }
 struct Vc { kind: Str, line: Int, col: Int, assume: [Int], goal: Str }
 struct Decl { name: Str, sort: Str }
 struct Bind { name: Str, t: Str, ty: Str }
@@ -584,6 +589,8 @@ struct G {
     qdepth: Int,
     // declared constants: the id of decls[i] is i (decls[0] is not one)
     decls: [Decl],
+    // whether the type of decls[i] has a refinement (an alias)
+    drefs: [Bool],
     facts: [Fact],
     // interned facts without a definition or selectors: text + "\n" + flag -> id
     cache: Ix,
@@ -604,7 +611,7 @@ struct G {
 struct State { env: [Bind], assume: [Int], returned: Bool }
 
 fn new_gen(prog: Prog) -> G {
-    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "" }), facts: array(0, Fact { text: "", lhs: -1, tf: false, sels: array(0, "") }),
+    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false }),
         cache: ix_new(), vcs: array(0, Vc { kind: "", line: 0, col: 0, assume: array(0, 0), goal: "" }), in_assert: false, mgrp: -1, mterm: "",
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), skip: "" }
 }
@@ -660,9 +667,46 @@ fn in_range(t: Str) -> Str {
     return "(and (<= (- 9223372036854775808) " + t + ") (<= " + t + " 9223372036854775807))"
 }
 
+fn has_byte(s: Str, c: Int) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == c {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn contains(s: Str, w: Str) -> Bool {
+    if len(w) > len(s) {
+        return false
+    }
+    var i = 0
+    while i <= len(s) - len(w)
+        invariant 0 <= i
+        decreases len(s) - len(w) + 1 - i
+    {
+        if substr(s, i, i + len(w)) == w {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
 fn fresh_const(inout g: G, base_name: Str, ty: Str) -> Str {
-    let n = base_name + "@" + to_str(len(g.decls))
+    // qualified names are long: such constants are all `r`
+    var short = base_name
+    if has_byte(base_name, '/') || has_byte(base_name, '.') {
+        short = "r"
+    }
+    let n = short + "@" + to_str(len(g.decls))
     g.decls = push(g.decls, Decl { name: n, sort: sort(g.prog, ty) })
+    g.drefs = push(g.drefs, refined(g.prog, ty))
     return n
 }
 
@@ -785,17 +829,244 @@ fn flag(tf: Bool) -> Str {
     return "f"
 }
 
-fn intern(inout g: G, text: Str, lhs: Int, tf: Bool, sels: [Str]) -> Int {
+// The declared constants (`name@ID`) and the selector tokens of an SMT term
+// (src/verify.rs extract_syms_and_sels).
+struct Syms { syms: [Int], sels: [Str] }
+
+fn is_digits(s: Str) -> Bool {
+    if len(s) == 0 || len(s) > 9 {
+        return false
+    }
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] < '0' || s[i] > '9' {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn digits_value(s: Str) -> Int {
+    var v = 0
+    var i = 0
+    while i < len(s) && i < 9
+        invariant 0 <= i && 0 <= v && v < 1000000000
+        decreases len(s) - i
+    {
+        let d = s[i] - '0'
+        if 0 <= d && d <= 9 && v < 100000000 {
+            v = v * 10 + d
+        }
+        i = i + 1
+    }
+    return v
+}
+
+fn insert_int(xs: [Int], x: Int) -> [Int] {
+    var out = array(0, 0)
+    var done = false
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if !done && x <= xs[i] {
+            if x == xs[i] {
+                return xs
+            }
+            out = push(out, x)
+            done = true
+        }
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    if !done {
+        out = push(out, x)
+    }
+    return out
+}
+
+fn insert_str(xs: [Str], x: Str) -> [Str] {
+    var out = array(0, "")
+    var done = false
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if !done && !str_less(xs[i], x) {
+            if x == xs[i] {
+                return xs
+            }
+            out = push(out, x)
+            done = true
+        }
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    if !done {
+        out = push(out, x)
+    }
+    return out
+}
+
+fn extract(text: Str, ndecls: Int, collect_sels: Bool) -> Syms {
+    var syms = array(0, 0)
+    var sels = array(0, "")
+    let n = len(text)
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && n == len(text)
+        decreases n - i
+    {
+        let c = text[i]
+        if c == '(' || c == ')' || ws(c) {
+            i = i + 1
+        } else {
+            let start = i
+            while i < n && !ws(text[i]) && text[i] != '(' && text[i] != ')'
+                invariant start <= i && i <= n
+                decreases n - i
+            {
+                i = i + 1
+            }
+            let tok = substr(text, start, i)
+            // the last `@`
+            var at = -1
+            var j = 0
+            while j < len(tok)
+                invariant 0 <= j && j <= len(tok) && -1 <= at && at < len(tok)
+                decreases len(tok) - j
+            {
+                if tok[j] == '@' {
+                    at = j
+                }
+                j = j + 1
+            }
+            if at >= 0 {
+                let ds = substr(tok, at + 1, len(tok))
+                if is_digits(ds) {
+                    let id = digits_value(ds)
+                    if 1 <= id && id < ndecls {
+                        syms = insert_int(syms, id)
+                    }
+                }
+            }
+            if collect_sels {
+                if starts(tok, "dat_") || starts(tok, "ln_") || contains(tok, "__") {
+                    sels = insert_str(sels, tok)
+                } else if tok == "str_eq" || tok == "str_cat" || tok == "str_sub" || tok == "str_of_int" || tok == "str_canon" {
+                    sels = insert_str(sels, "dat_Str")
+                    sels = insert_str(sels, "ln_Str")
+                }
+            }
+        }
+    }
+    return Syms { syms: syms, sels: sels }
+}
+
+// `(=> A B)` at the top: the bounds of A and B (src/verify.rs parse_top_implies).
+struct Imp { ok: Bool, a0: Int, a1: Int, b0: Int, b1: Int }
+
+fn no_imp() -> Imp {
+    return Imp { ok: false, a0: 0, a1: 0, b0: 0, b1: 0 }
+}
+
+// The operand that starts at or after i, before `end`: Imp.a0/a1 hold its bounds.
+fn scan_operand(s: Str, i0: Int, end: Int) -> Imp
+    requires 0 <= i0 && end <= len(s)
+{
+    var i = i0
+    while i < end && ws(s[i])
+        invariant i0 <= i && (i <= end || i == i0)
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    if i >= end {
+        return no_imp()
+    }
+    let start = i
+    if s[i] == '(' {
+        var d = 0
+        while i < end
+            invariant start <= i && i <= end && d <= i - start && 0 - (i - start) <= d
+            decreases end - i
+        {
+            if s[i] == '(' {
+                d = d + 1
+            } else if s[i] == ')' {
+                d = d - 1
+                if d == 0 {
+                    return Imp { ok: true, a0: start, a1: i + 1, b0: 0, b1: 0 }
+                }
+            }
+            if d < -1 || d > len(s) {
+                return no_imp()
+            }
+            i = i + 1
+        }
+        return no_imp()
+    }
+    while i < end && !ws(s[i]) && s[i] != '(' && s[i] != ')'
+        invariant start <= i && i <= end
+        decreases end - i
+    {
+        i = i + 1
+    }
+    return Imp { ok: true, a0: start, a1: i, b0: 0, b1: 0 }
+}
+
+fn top_implies(s: Str) -> Imp {
+    if !starts(s, "(=> ") || s[len(s) - 1] != ')' {
+        return no_imp()
+    }
+    let end = len(s) - 1
+    let a = scan_operand(s, 4, end)
+    if !a.ok || a.a1 < 0 || a.a1 > end {
+        return no_imp()
+    }
+    let b = scan_operand(s, a.a1, end)
+    if !b.ok || b.a1 < 0 || b.a1 > end {
+        return no_imp()
+    }
+    var rest = b.a1
+    while rest < end && ws(s[rest])
+        invariant b.a1 <= rest && rest <= end
+        decreases end - rest
+    {
+        rest = rest + 1
+    }
+    if rest != end {
+        return no_imp()
+    }
+    return Imp { ok: true, a0: a.a0, a1: a.a1, b0: b.a0, b1: b.a1 }
+}
+
+fn flags2(tf: Bool, br: Bool) -> Str {
+    return flag(tf) + flag(br)
+}
+
+fn intern(inout g: G, text: Str, lhs: Int, tf: Bool, br: Bool, sels: [Str]) -> Int {
     let cacheable = lhs < 0 && len(sels) == 0
-    let key = text + "\n" + flag(tf)
+    let key = text + "\n" + flags2(tf, br)
     if cacheable {
         let id = ix_get(g.cache, key)
         if id >= 0 {
             return id
         }
     }
+    let ex = extract(text, len(g.decls), len(sels) == 0)
+    var imp = false
+    if lhs < 0 && len(sels) == 0 {
+        imp = top_implies(text).ok
+    }
     let id = len(g.facts)
-    g.facts = push(g.facts, Fact { text: text, lhs: lhs, tf: tf, sels: sels })
+    g.facts = push(g.facts, Fact { text: text, lhs: lhs, tf: tf, br: br, sb: false, sels: sels, syms: ex.syms, tsels: ex.sels, imp: imp })
     if cacheable {
         // moved out so that the table is updated in place
         var c = g.cache
@@ -812,7 +1083,54 @@ fn push_unless_last(inout assume: [Int], id: Int) {
     }
 }
 
-fn push_fact_as(inout g: G, inout assume: [Int], text: Str, tf: Bool) {
+fn is_trivial_atom(goal: Str) -> Bool {
+    if goal == "true" || goal == "(>= 0 0)" || goal == "(<= 0 0)" {
+        return true
+    }
+    // `(>= K 0)` for a non-negative integer literal K
+    if starts(goal, "(>= ") && len(goal) > 7 && substr(goal, len(goal) - 3, len(goal)) == " 0)" {
+        let k = substr(goal, 4, len(goal) - 3)
+        var i = 0
+        while i < len(k)
+            invariant 0 <= i && i <= len(k)
+            decreases len(k) - i
+        {
+            if k[i] < '0' || k[i] > '9' {
+                return false
+            }
+            i = i + 1
+        }
+        return true
+    }
+    return false
+}
+
+// `text` is already assumed (src/verify.rs fact_in_assume).
+fn fact_in_assume(g: G, assume: [Int], text: Str) -> Bool {
+    if is_trivial_atom(text) {
+        return true
+    }
+    let keys = [text + "\n" + flags2(false, false), text + "\n" + flags2(true, false), text + "\n" + flags2(true, true)]
+    var k = 0
+    while k < len(keys)
+        invariant 0 <= k && k <= len(keys)
+        decreases len(keys) - k
+    {
+        let id = ix_get(g.cache, keys[k])
+        if id >= 0 && has_int(assume, id) {
+            return true
+        }
+        k = k + 1
+    }
+    return false
+}
+
+// Assumes `text`, split into its conjuncts. An implication whose premises
+// are all assumed already is assumed as its conclusion (modus ponens).
+fn push_fact_n(inout g: G, inout assume: [Int], text: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
     var parts = array(0, "")
     split_and(text, &parts, len(text))
     var i = 0
@@ -820,22 +1138,71 @@ fn push_fact_as(inout g: G, inout assume: [Int], text: Str, tf: Bool) {
         invariant 0 <= i && i <= len(parts)
         decreases len(parts) - i
     {
-        let id = intern(&g, parts[i], -1, tf, array(0, ""))
-        push_unless_last(&assume, id)
+        let p = parts[i]
+        let im = top_implies(p)
+        var reduced = false
+        if im.ok && fuel > 0 && 0 <= im.a0 && im.a0 <= im.a1 && im.a1 <= len(p) && 0 <= im.b0 && im.b0 <= im.b1 && im.b1 <= len(p) {
+            var aps = array(0, "")
+            split_and(substr(p, im.a0, im.a1), &aps, im.a1 - im.a0)
+            var all = true
+            var j = 0
+            while j < len(aps)
+                invariant 0 <= j && j <= len(aps)
+                decreases len(aps) - j
+            {
+                if !fact_in_assume(g, assume, aps[j]) {
+                    all = false
+                }
+                j = j + 1
+            }
+            if all {
+                push_fact_n(&g, &assume, substr(p, im.b0, im.b1), fuel - 1)
+                reduced = true
+            }
+        }
+        if !reduced {
+            let id = intern(&g, p, -1, false, false, array(0, ""))
+            push_unless_last(&assume, id)
+        }
         i = i + 1
     }
 }
 
 fn push_fact(inout g: G, inout assume: [Int], text: Str) {
-    push_fact_as(&g, &assume, text, false)
+    push_fact_n(&g, &assume, text, len(text))
+}
+
+// Assumes each conjunct of `text` as it is: a type fact (`tf`), or a
+// built-in range fact (`br`, src/verify.rs push_sel_bound); a range fact
+// that bounds a selector is marked so that pruning checks it last.
+fn push_fact_as(inout g: G, inout assume: [Int], text: Str, tf: Bool, br: Bool) {
+    var parts = array(0, "")
+    split_and(text, &parts, len(text))
+    var i = 0
+    while i < len(parts)
+        invariant 0 <= i && i <= len(parts)
+        decreases len(parts) - i
+    {
+        let id = intern(&g, parts[i], -1, tf, br, array(0, ""))
+        if br && 0 <= id && id < len(g.facts) && len(g.facts[id].tsels) > 0 && !g.facts[id].imp {
+            let fx = g.facts[id]
+            g.facts[id] = Fact { text: fx.text, lhs: fx.lhs, tf: fx.tf, br: fx.br, sb: true, sels: fx.sels, syms: fx.syms, tsels: fx.tsels, imp: fx.imp }
+        }
+        push_unless_last(&assume, id)
+        i = i + 1
+    }
 }
 
 fn push_type_fact(inout g: G, inout assume: [Int], text: Str) {
-    push_fact_as(&g, &assume, text, true)
+    push_fact_as(&g, &assume, text, true, false)
+}
+
+fn push_sel_bound(inout g: G, inout assume: [Int], text: Str) {
+    push_fact_as(&g, &assume, text, true, true)
 }
 
 fn push_def(inout g: G, inout assume: [Int], lhs: Int, text: Str) {
-    let id = intern(&g, text, lhs, false, array(0, ""))
+    let id = intern(&g, text, lhs, false, false, array(0, ""))
     assume = push(assume, id)
 }
 
@@ -964,7 +1331,7 @@ fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
         return
     }
     if ty == "Int" {
-        push_type_fact(&g, &assume, in_range(t))
+        push_sel_bound(&g, &assume, in_range(t))
         return
     }
     if ty == "Bool" || ty == "()" || is_cap(ty) {
@@ -1284,7 +1651,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
                 let fid = inner[j]
                 if 0 <= fid && fid < len(g.facts) {
                     let fx = g.facts[fid]
-                    let id = intern(&g, "(=> " + guard + " " + fx.text + ")", -1, fx.tf, fx.sels)
+                    let id = intern(&g, "(=> " + guard + " " + fx.text + ")", -1, fx.tf, false, fx.sels)
                     assume = push(assume, id)
                 }
                 j = j + 1
@@ -1698,6 +2065,239 @@ fn one(st: State) -> [State] {
     return [st]
 }
 
+// The state before an `if` branches.
+struct Base { assume_len: Int, const_id: Int, decls_len: Int, env: [Bind] }
+
+fn no_states() -> [State] {
+    return array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
+}
+
+// The one state of `out` that has not returned, or -1 if there is not exactly one.
+fn live(out: [State]) -> Int
+    ensures -1 <= result && result < len(out)
+{
+    var at = -1
+    var i = 0
+    while i < len(out)
+        invariant 0 <= i && i <= len(out) && -1 <= at && at < len(out)
+        decreases len(out) - i
+    {
+        if !out[i].returned {
+            if at >= 0 {
+                return -1
+            }
+            at = i
+        }
+        i = i + 1
+    }
+    return at
+}
+
+fn slice_ints(xs: [Int], a: Int, b: Int) -> [Int] {
+    var out = array(0, 0)
+    var i = a
+    if i < 0 {
+        i = 0
+    }
+    while i < b && i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+// A built-in range fact about constants made in a branch and defined by
+// nothing: true of some value whichever branch runs, so it needs no guard.
+fn unguarded(f: Fact, const_id: Int, defined: [Int]) -> Bool {
+    if !f.br || len(f.syms) == 0 || contains(f.text, "|op_") {
+        return false
+    }
+    var i = 0
+    while i < len(f.syms)
+        invariant 0 <= i && i <= len(f.syms)
+        decreases len(f.syms) - i
+    {
+        if f.syms[i] < const_id || has_int(defined, f.syms[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn sorted_names(env: [Bind]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(env)
+        invariant 0 <= i && i <= len(env)
+        decreases len(env) - i
+    {
+        out = insert_str(out, env[i].name)
+        i = i + 1
+    }
+    return out
+}
+
+// The two branches of an `if` as one state, when each leaves exactly one
+// live state and adds no quantified fact and no constant of a refined type
+// (src/verify.rs try_merge_if): facts of a branch hold under its condition,
+// and a variable the branches set differently is an `ite`. Empty if the
+// branches stay apart.
+fn try_merge_if(inout g: G, c: Str, base: Base, then_start: Int, else_start: Int, then_out: [State], else_out: [State]) -> [State] {
+    let lt = live(then_out)
+    let le = live(else_out)
+    if lt < 0 || le < 0 {
+        return no_states()
+    }
+    let s1 = then_out[lt]
+    let s2 = else_out[le]
+    if len(s1.assume) < then_start || len(s2.assume) < else_start || base.assume_len > len(s1.assume) || base.assume_len < 0 {
+        return no_states()
+    }
+    var i = base.decls_len
+    if i < 0 {
+        i = 0
+    }
+    while i < len(g.drefs)
+        invariant 0 <= i
+        decreases len(g.drefs) - i
+    {
+        if g.drefs[i] {
+            return no_states()
+        }
+        i = i + 1
+    }
+    let b1 = slice_ints(s1.assume, then_start, len(s1.assume))
+    let b2 = slice_ints(s2.assume, else_start, len(s2.assume))
+    let both = append(b1, b2)
+    var defined = array(0, 0)
+    i = 0
+    while i < len(both)
+        invariant 0 <= i && i <= len(both)
+        decreases len(both) - i
+    {
+        let fid = both[i]
+        if 0 <= fid && fid < len(g.facts) && g.facts[fid].lhs >= 0 {
+            if g.facts[fid].lhs < base.const_id {
+                return no_states()
+            }
+            defined = push(defined, g.facts[fid].lhs)
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(both)
+        invariant 0 <= i && i <= len(both)
+        decreases len(both) - i
+    {
+        let fid = both[i]
+        if 0 <= fid && fid < len(g.facts) {
+            let fx = g.facts[fid]
+            if fx.lhs < 0 && !unguarded(fx, base.const_id, defined) && (contains(fx.text, "(forall ") || contains(fx.text, "(exists ")) {
+                return no_states()
+            }
+        }
+        i = i + 1
+    }
+    var sa = slice_ints(s1.assume, 0, base.assume_len)
+    var guard_t = c
+    if len(c) > 24 || has_byte(c, ' ') {
+        let id = next_id(g)
+        let cb = fresh_const(&g, "br", "Bool")
+        push_def(&g, &sa, id, "(= " + cb + " " + c + ")")
+        guard_t = cb
+    }
+    let guard_e = "(not " + guard_t + ")"
+    var br = 0
+    while br < 2
+        invariant 0 <= br
+        decreases 2 - br
+    {
+        var facts = b1
+        var guard = guard_t
+        if br == 1 {
+            facts = b2
+            guard = guard_e
+        }
+        var j = 0
+        while j < len(facts)
+            invariant 0 <= j && j <= len(facts)
+            decreases len(facts) - j
+        {
+            let fid = facts[j]
+            if 0 <= fid && fid < len(g.facts) {
+                let fx = g.facts[fid]
+                if fx.lhs >= 0 || unguarded(fx, base.const_id, defined) {
+                    sa = push(sa, fid)
+                } else {
+                    push_fact(&g, &sa, "(=> " + guard + " " + fx.text + ")")
+                }
+            }
+            j = j + 1
+        }
+        br = br + 1
+    }
+    var env = array(0, Bind { name: "", t: "", ty: "" })
+    let names = sorted_names(base.env)
+    i = 0
+    while i < len(names)
+        invariant 0 <= i && i <= len(names)
+        decreases len(names) - i
+    {
+        let name = names[i]
+        let bi = env_get(base.env, name)
+        var ty = ""
+        if bi >= 0 {
+            ty = base.env[bi].ty
+        }
+        var t1 = ""
+        let i1 = env_get(s1.env, name)
+        if i1 >= 0 {
+            t1 = s1.env[i1].t
+        }
+        var t2 = ""
+        let i2 = env_get(s2.env, name)
+        if i2 >= 0 {
+            t2 = s2.env[i2].t
+        }
+        if t1 == t2 {
+            env_set(&env, name, t1, ty)
+        } else {
+            let id = next_id(g)
+            let m = fresh_const(&g, name, ty)
+            push_def(&g, &sa, id, "(= " + m + " (ite " + guard_t + " " + t1 + " " + t2 + "))")
+            env_set(&env, name, m, ty)
+        }
+        i = i + 1
+    }
+    var out = no_states()
+    i = 0
+    while i < len(then_out)
+        invariant 0 <= i && i <= len(then_out)
+        decreases len(then_out) - i
+    {
+        if then_out[i].returned {
+            out = push(out, then_out[i])
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(else_out)
+        invariant 0 <= i && i <= len(else_out)
+        decreases len(else_out) - i
+    {
+        if else_out[i].returned {
+            out = push(out, else_out[i])
+        }
+        i = i + 1
+    }
+    out = push(out, State { env: env, assume: sa, returned: false })
+    return out
+}
+
 fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
     requires fuel >= 0
     decreases fuel
@@ -1744,16 +2344,23 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         var a = st.assume
         let c = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
         st.assume = a
+        let base = Base { assume_len: len(st.assume), const_id: next_id(g), decls_len: len(g.decls), env: st.env }
         var ts = st
         var ta = ts.assume
         push_fact(&g, &ta, c.t)
         ts.assume = ta
+        let then_start = len(ta)
         var es = st
         var ea = es.assume
         push_fact(&g, &ea, "(not " + c.t + ")")
         es.assume = ea
+        let else_start = len(ea)
         let out = exec(&g, f, kid(s, 1), one(ts), fuel - 1)
         let out2 = exec(&g, f, kid(s, 2), one(es), fuel - 1)
+        let merged = try_merge_if(&g, c.t, base, then_start, else_start, out, out2)
+        if len(merged) > 0 {
+            return merged
+        }
         var all = out
         var m = 0
         while m < len(out2)
@@ -2071,6 +2678,12 @@ fn dump_fn(g: G, name: Str) -> Str {
         }
         if x.tf {
             fl = fl + "t"
+        }
+        if x.br {
+            fl = fl + "b"
+        }
+        if x.sb {
+            fl = fl + "s"
         }
         var j = 0
         while j < len(x.sels)

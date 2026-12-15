@@ -1,0 +1,24 @@
+opaque spec fn big(x: Int) -> Int {
+    return x - x + 9223372036854775807 + 1
+}
+
+fn setz(inout x: Int)
+    ensures x == 0
+{
+    x = 0
+}
+
+fn bad(b: Bool) -> Int
+    ensures result == 1
+{
+    var x = 5
+    reveal big
+    if b {
+        setz(&x)
+        assert big(x) > 0
+    }
+    return 0
+}
+
+fn main(io: Io) {
+}
