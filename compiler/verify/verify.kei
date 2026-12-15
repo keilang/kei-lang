@@ -1856,7 +1856,7 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         env = push(env, Bind { name: "self", t: t, ty: a.base })
         var scratch = array(0, 0)
         if !g.wf_body {
-            let w = spec_wf_in(&g, a.unit, a.pred, env, &scratch, array(0, ""), fuel - 1)
+            let w = spec_wf(&g, a.unit, a.pred, env, &scratch, array(0, ""), fuel - 1)
             if w != "true" {
                 out = push(out, w)
             }
@@ -2046,7 +2046,7 @@ fn check_refinement(inout g: G, want: Str, term: Str, what: Str, line: Int, col:
 
 // ---- specifications read within bounds
 
-fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards: [Str], fuel: Int) -> Str
+fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards: [Str], fuel: Int) -> Str
     requires fuel >= 0
     decreases fuel
 {
@@ -2060,9 +2060,9 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
     if n.kind == "bin" {
         let a = kid(n, 0)
         let b = kid(n, 1)
-        let wa = spec_wf_in(&g, u, a, env, &assume, guards, fuel - 1)
+        let wa = spec_wf(&g, u, a, env, &assume, guards, fuel - 1)
         parts = push(parts, wa)
-        let wb = spec_wf_in(&g, u, b, env, &assume, guards, fuel - 1)
+        let wb = spec_wf(&g, u, b, env, &assume, guards, fuel - 1)
         if wb != "true" {
             if n.text == "&&" || n.text == "==>" {
                 let ta = eval(&g, u, a, env, &assume, true, fuel - 1)
@@ -2075,10 +2075,10 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
             }
         }
     } else if n.kind == "neg" || n.kind == "not" {
-        let w = spec_wf_in(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
+        let w = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
         parts = push(parts, w)
     } else if n.kind == "call" && n.text == "declassify" && len(n.kids) == 1 {
-        let w = spec_wf_in(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
+        let w = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
         return w
     } else if n.kind == "call" {
         var i = 0
@@ -2086,7 +2086,7 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
             invariant 0 <= i && i <= len(n.kids)
             decreases len(n.kids) - i
         {
-            let w = spec_wf_in(&g, u, n.kids[i], env, &assume, guards, fuel - 1)
+            let w = spec_wf(&g, u, n.kids[i], env, &assume, guards, fuel - 1)
             parts = push(parts, w)
             i = i + 1
         }
@@ -2113,7 +2113,7 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
                 if group_of(g.prog, n.text) < 0 {
                     let body = expr_body(g.prog, f)
                     if body >= 0 {
-                        let w = spec_wf_in(&g, f.unit, body, cenv, &assume, guards, fuel - 1)
+                        let w = spec_wf(&g, f.unit, body, cenv, &assume, guards, fuel - 1)
                         parts = push(parts, w)
                     }
                 }
@@ -2149,9 +2149,9 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
             }
         }
     } else if n.kind == "index" {
-        let wa = spec_wf_in(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
+        let wa = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
         parts = push(parts, wa)
-        let wi = spec_wf_in(&g, u, kid(n, 1), env, &assume, guards, fuel - 1)
+        let wi = spec_wf(&g, u, kid(n, 1), env, &assume, guards, fuel - 1)
         parts = push(parts, wi)
         let a = eval(&g, u, kid(n, 0), env, &assume, true, fuel - 1)
         let i = eval(&g, u, kid(n, 1), env, &assume, true, fuel - 1)
@@ -2171,7 +2171,7 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
             parts = push(parts, check)
         }
     } else if n.kind == "field" || n.kind == "is" {
-        let w = spec_wf_in(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
+        let w = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
         parts = push(parts, w)
     } else if n.kind == "array" || n.kind == "lit" {
         var i = 0
@@ -2183,12 +2183,12 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
             if n.kind == "lit" {
                 x = kid(parse.node(p, x), 0)
             }
-            let w = spec_wf_in(&g, u, x, env, &assume, guards, fuel - 1)
+            let w = spec_wf(&g, u, x, env, &assume, guards, fuel - 1)
             parts = push(parts, w)
             i = i + 1
         }
     } else if n.kind == "match" {
-        let w0 = spec_wf_in(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
+        let w0 = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
         parts = push(parts, w0)
         let sx = eval(&g, u, kid(n, 0), env, &assume, true, fuel - 1)
         let e = enum_of(g.prog, tbase(g.prog, sx.ty))
@@ -2206,7 +2206,7 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
             var inner = assume
             push_fact(&g, &inner, pt.cond)
             let from = len(inner)
-            let wb = spec_wf_in(&g, u, kid(arm, 1), pt.env, &inner, guards, fuel - 1)
+            let wb = spec_wf(&g, u, kid(arm, 1), pt.env, &inner, guards, fuel - 1)
             lift_guarded(&g, &assume, pt.cond, inner, from)
             if wb != "true" {
                 parts = push(parts, "(=> " + pt.cond + " " + wb + ")")
@@ -2215,9 +2215,9 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
             j = j + 1
         }
     } else if n.kind == "forall" || n.kind == "exists" {
-        let wl = spec_wf_in(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
+        let wl = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
         parts = push(parts, wl)
-        let wh = spec_wf_in(&g, u, kid(n, 1), env, &assume, guards, fuel - 1)
+        let wh = spec_wf(&g, u, kid(n, 1), env, &assume, guards, fuel - 1)
         parts = push(parts, wh)
         let lo = eval(&g, u, kid(n, 0), env, &assume, true, fuel - 1)
         let hi = eval(&g, u, kid(n, 1), env, &assume, true, fuel - 1)
@@ -2232,7 +2232,7 @@ fn spec_wf_in(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guar
         env_set(&env2, n.text, qv, "Int")
         var scratch = array(0, 0)
         let range = "(and (<= " + lo.t + " " + qv + ") (< " + qv + " " + hi.t + "))"
-        let wb = spec_wf_in(&g, u, kid(n, 2), env2, &scratch, push(guards, range), fuel - 1)
+        let wb = spec_wf(&g, u, kid(n, 2), env2, &scratch, push(guards, range), fuel - 1)
         g.qdepth = q
         if wb != "true" {
             var w = wb
@@ -2296,7 +2296,7 @@ fn spec_wf_vc(inout g: G, u: Int, k: Int, env: [Bind], assume: [Int], fuel: Int)
         return
     }
     var a = assume
-    let w = spec_wf_in(&g, u, k, env, &a, array(0, ""), fuel - 1)
+    let w = spec_wf(&g, u, k, env, &a, array(0, ""), fuel - 1)
     if w != "true" {
         let n = parse.node(unit_p(g.prog, u), k)
         vc(&g, "specification reads within bounds", n.line, n.col, a, w)
