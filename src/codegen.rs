@@ -587,6 +587,24 @@ static void kei_fmt_f64(char *out, double v) {
     }
 }
 static void kei_println_f64(double v) { char b[48]; kei_fmt_f64(b, v); puts(b); }
+/* `to_str` of a base type other than Int (L7b, ADR 0063): the value as a
+   Kei literal. A string is quoted with the escapes Kei reads; another
+   control byte is written \xHH, which Kei does not read back. */
+static kei_arr *kei_show_str(kei_arr *s) {
+    kei_arr *o = kei_str_lit("\"", 1);
+    for (int64_t i = 0; i < s->len; i++) {
+        unsigned char c = s->data[i];
+        const char *e = c == '"' ? "\\\"" : c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\t' ? "\\t" : c == '\r' ? "\\r" : c == 0 ? "\\0" : 0;
+        if (e) kei_str_append_bytes(&o, e, 2, 0);
+        else if (c < 32 || c == 127) { char h[5]; snprintf(h, sizeof h, "\\x%02X", c); kei_str_append_bytes(&o, h, 4, 0); }
+        else kei_str_append_byte(&o, c, 0);
+    }
+    kei_str_append_byte(&o, '"', 0);
+    return o;
+}
+static kei_arr *kei_show_bool(bool v) { return v ? kei_str_lit("true", 4) : kei_str_lit("false", 5); }
+static kei_arr *kei_show_f64(double v) { char b[48]; kei_fmt_f64(b, v); return kei_str_lit(b, (int64_t)strlen(b)); }
+static kei_arr *kei_show_u64(int64_t v) { char b[24]; int n = snprintf(b, sizeof b, "%llu", (unsigned long long)(uint64_t)v); return kei_str_lit(b, n); }
 static void kei_println_arr_int(kei_arr *a) {
     putchar('[');
     for (int64_t i = 0; i < a->len; i++) {
@@ -2733,6 +2751,11 @@ impl<'a> Cg<'a> {
                 _ => format!("({{ int64_t k_m = ({x}) % INT64_C(2147483647); if (k_m < 0) k_m += INT64_C(2147483647); k_m * INT64_C(48271) % INT64_C(2147483647); }})"),
             };
             return (t, TypeRef::Int);
+        }
+        if crate::verify::show_builtin(name).is_some() {
+            // `to_str` of a base type other than Int (L7b): `kei_show_str` ..
+            let x = self.borrow(&args[0], spec).0;
+            return (format!("kei_{}({x})", &name[2..]), TypeRef::Str);
         }
         if name == "__str_le" || name == "__str_lt" {
             // the bytewise order of strings (L7, ADR 0052)

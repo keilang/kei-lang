@@ -1989,9 +1989,27 @@ fn check_fn_names(inout c: Ck) {
         if dup || builtin_fn(f.name) {
             c.cur = f.unit
             err(&c, "K0205", f.node, "duplicate function " + q(f.name))
+        } else if reserved_name(f.name) {
+            c.cur = f.unit
+            errh(&c, "K0205", f.node, "function name " + q(f.name) + " starts with `__`, which is reserved for the compiler's own functions",
+                "rename the function")
         }
         i = i + 1
     }
+}
+
+// Does a (possibly package-qualified) name start with `__`? The compiler
+// names what it generates that way (`__showc<T>`, `__hash_str`), so a
+// function of the program must not take such a name.
+fn reserved_name(n: Str) -> Bool {
+    var j = len(n)
+    while j > 0 && n[j - 1] != '.'
+        invariant 0 <= j && j <= len(n)
+        decreases j
+    {
+        j = j - 1
+    }
+    return j < len(n) - 1 && n[j] == '_' && n[j + 1] == '_'
 }
 
 // ---- functions
@@ -3787,11 +3805,18 @@ fn short_name(n: Str) -> Str {
 }
 
 fn constraint_names() -> Str {
-    return "`Eq`, `Ord` and `Hash`"
+    return "`Eq`, `Ord`, `Hash` and `Show`"
 }
 
 fn is_constraint(n: Str) -> Bool {
-    return n == "Eq" || n == "Ord" || n == "Hash"
+    return n == "Eq" || n == "Ord" || n == "Hash" || n == "Show"
+}
+
+// The constraints that a struct or enum has only when it declares them:
+// an order is a choice, and so is showing every part of a value (a type
+// that holds a secret should not print it).
+fn is_declared_con(n: Str) -> Bool {
+    return n == "Ord" || n == "Show"
 }
 
 // Does the "+"-joined list of constraints bs give `cons`? (`Ord` and
@@ -3830,7 +3855,7 @@ fn declared(c: Ck, unit: Int, node: Int) -> Str {
     return parse.node(c.prog.units[unit].p, node).aux
 }
 
-// Does type t have constraint `cons` ("Eq", "Ord" or "Hash")? `seen` holds the
+// Does type t have constraint `cons` ("Eq", "Ord", "Hash" or "Show")? `seen` holds the
 // declared types being looked into: reaching one again means the type is
 // recursive, which has neither constraint in code.
 fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
@@ -3858,7 +3883,7 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
     let inner = push(seen, b)
     let s = struct_inst(c.prog, b)
     if s.name != "" {
-        if cons == "Ord" && !gives(declared(c, s.unit, s.node), "Ord") {
+        if is_declared_con(cons) && !gives(declared(c, s.unit, s.node), cons) {
             return false
         }
         var i = 0
@@ -3875,7 +3900,7 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
     }
     let e = enum_inst(c.prog, b)
     if e.name != "" {
-        if cons == "Ord" && !gives(declared(c, e.unit, e.node), "Ord") {
+        if is_declared_con(cons) && !gives(declared(c, e.unit, e.node), cons) {
             return false
         }
         var i = 0
@@ -3933,6 +3958,8 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
             errh(&c, "K0238", k, what + " needs `Ord`, and arrays have no order", "compare the elements you mean, or sort by a key")
         } else if cons == "Hash" {
             errh(&c, "K0238", k, what + " needs `Hash`, and arrays have no hash", "key by a struct of the parts you mean, or by a `Str` built from them")
+        } else if cons == "Show" {
+            errh(&c, "K0238", k, what + " needs `Show`, and arrays have no `Show`", "show the elements in a loop, joined the way you mean")
         } else {
             errh(&c, "K0238", k, what + " needs `Eq`, and arrays have no `==` in code",
                 "compare arrays element-wise in a loop, or with `==` in a contract")
@@ -3956,6 +3983,11 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
             "declare `" + kind + " " + mono.head(show_type(t)) + ": Ord` to order by " + by + ", or sort by a key with `arrays.sort_by_key`")
         return
     }
+    if cons == "Show" && kind != "" && !gives(decl, "Show") {
+        errh(&c, "K0238", k, what + " needs `Show`, which " + q(show_type(t)) + " does not declare",
+            "declare `" + kind + " " + mono.head(show_type(t)) + ": Show` to show every part, or build the `Str` you mean from the parts")
+        return
+    }
     if cons == "Hash" && t == "F64" {
         errh(&c, "K0238", k, what + " needs `Hash`, which `F64` does not have",
             "equal floats can differ in their bits (`0.0 == -0.0`); key by an `Int` or `Str` you derive from the value")
@@ -3964,8 +3996,8 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
     var hint = "a type has `Eq` when every field and payload has it; arrays, function values and recursive types do not (contracts compare every type with `==`)"
     if cons == "Hash" {
         hint = "a type has `Hash` when every field and payload has it; `F64`, arrays, function values and recursive types do not"
-    } else if cons == "Ord" {
-        hint = "a type that declares `Ord` has it when every field and payload has `Ord` too; arrays, function values and recursive types do not"
+    } else if cons == "Ord" || cons == "Show" {
+        hint = "a type that declares `" + cons + "` has it when every field and payload has `" + cons + "` too; arrays, function values and recursive types do not"
     }
     errh(&c, "K0238", k, what + " needs `" + cons + "`, which " + q(show_type(t)) + " does not have", hint)
 }
@@ -4114,28 +4146,33 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
         decreases len(cs) - i
     {
         let x = cs[i]
-        if x == "Eq" {
+        if mono.index_of(cs, x) < i {
+            errh(&c, "K0239", node, q(x) + " is declared twice on " + q(name), "remove one")
+        } else if x == "Eq" {
             errh(&c, "K0239", node, "`Eq` is not declared: every type whose parts have `==` has it",
                 "remove `: Eq`")
         } else if x == "Hash" {
             errh(&c, "K0239", node, "`Hash` is not declared: every type whose parts have a hash has it",
                 "remove `: Hash`")
-        } else if x != "Ord" {
-            errh(&c, "K0239", node, "unknown constraint " + q(x) + " on " + q(name), "a struct or enum can declare `Ord`")
+        } else if !is_declared_con(x) {
+            errh(&c, "K0239", node, "unknown constraint " + q(x) + " on " + q(name), "a struct or enum can declare `Ord` and `Show`")
         } else {
-            // the parts must be ordered; a type parameter stands for an
-            // ordered type (an instance is ordered when its arguments are)
+            // the parts must have it too; a type parameter stands for a
+            // type that has it (an instance has it when its arguments do)
             c.tvars = tps
-            c.tbounds = array(len(tps), "Ord")
+            c.tbounds = array(len(tps), x)
             var j = 0
             while j < len(tys)
                 invariant 0 <= j && j <= len(tys)
                 decreases len(tys) - j
             {
-                if !has_con(c, tys[j], "Ord", [name], con_fuel(c)) {
+                if !has_con(c, tys[j], x, [name], con_fuel(c)) {
                     let bt = base(c.prog, tys[j])
                     let pt = q(show_type(tys[j]))
                     var why = "its part of type " + pt + " has no order"
+                    if x == "Show" {
+                        why = "its part of type " + pt + " has no `Show`"
+                    }
                     let ps = struct_inst(c.prog, bt)
                     let pe = enum_inst(c.prog, bt)
                     var pd = "-"
@@ -4144,13 +4181,19 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
                     } else if pe.name != "" {
                         pd = declared(c, pe.unit, pe.node)
                     }
-                    if mono.mentions_any(bt, [name]) || (pd != "-" && gives(pd, "Ord")) {
+                    if mono.mentions_any(bt, [name]) {
                         why = "a recursive type has no order"
-                    } else if pd != "-" {
-                        why = "its part of type " + pt + " does not declare `Ord`"
+                        if x == "Show" {
+                            why = "a recursive type has no `Show`"
+                        }
+                    } else if pd != "-" && !gives(pd, x) {
+                        why = "its part of type " + pt + " does not declare `" + x + "`"
                     }
-                    errh(&c, "K0239", node, q(name) + " declares `Ord`, but " + why,
-                        "order its values by a key instead, with `arrays.sort_by_key`")
+                    var fix = "order its values by a key instead, with `arrays.sort_by_key`"
+                    if x == "Show" {
+                        fix = "build the `Str` you mean from the parts in a function of your own"
+                    }
+                    errh(&c, "K0239", node, q(name) + " declares `" + x + "`, but " + why, fix)
                     j = len(tys)
                 } else {
                     j = j + 1
@@ -4856,10 +4899,48 @@ fn call_push(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
     return ""
 }
 
+// `to_str(x)`: x written as a Kei literal (`Point { x: 1, y: 2 }`,
+// `Some("a")`), for a type with `Show` (L7b). An `Int` stays the builtin;
+// for another type the checker marks the call for compiler/mono, which
+// turns it into the function that shows that type (`__showc<T>`). Only an
+// `Int` can be shown in a contract.
+fn call_to_str(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    if len(args) != 1 {
+        err(&c, "K0204", k, "`to_str` expects 1 argument(s)")
+        return "Str"
+    }
+    let t = expr(&c, args[0], md, g)
+    if t == "" {
+        return "Str"
+    }
+    let b = base(c.prog, t)
+    if b == "Int" {
+        return "Str"
+    }
+    if md != 0 {
+        errh(&c, "K0202", args[0], "`to_str` in a specification (a contract, `assert` or invariant) takes an `Int`, found " + q(show_type(t)),
+            "state what the string holds with the parts it is built from")
+        return "Str"
+    }
+    if !has_con(c, b, "Show", array(0, ""), con_fuel(c)) {
+        lacks(&c, k, "`to_str`", b, "Show")
+        return "Str"
+    }
+    record(&c, k, "__showc<" + b + ">")
+    return "Str"
+}
+
 fn call_str(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
 {
+    if name == "to_str" {
+        let t = call_to_str(&c, k, args, md, g)
+        return t
+    }
     var params = ["Int"]
     if name == "substr" {
         params = ["Str", "Int", "Int"]

@@ -1,0 +1,4 @@
+struct Secret { key: Str }
+fn main(io: Io) {
+    println(io, to_str(Secret { key: "k" }))
+}

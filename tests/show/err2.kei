@@ -1,0 +1,3 @@
+struct Inner { n: Int }
+struct Outer: Show { inner: Inner }
+fn main() {}

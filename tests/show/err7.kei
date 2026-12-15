@@ -1,0 +1,4 @@
+struct Secret { key: Str }
+struct Box<T>: Show { v: T }
+struct S: Show { b: Box<Secret> }
+fn main() {}

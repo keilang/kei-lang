@@ -2458,7 +2458,12 @@ fn calls_in(e: &ast::Expr, out: &mut Vec<String>) {
 /// The structural equality the front end generates for `==` on a type in a
 /// contract (ADR 0013): it follows the type, so it is not a definition to read.
 fn generated_eq(name: &str) -> bool {
-    comparison_op(name).is_some() || name.starts_with("__tag<") || name.starts_with("__tagc<") || is_hash_helper(name)
+    comparison_op(name).is_some() || name.starts_with("__tag<") || name.starts_with("__tagc<") || is_hash_helper(name) || is_show_helper(name)
+}
+
+/// A generated `to_str` (L7b): `__showc<T>` or the builtin of a base type.
+pub(crate) fn is_show_helper(name: &str) -> bool {
+    name.starts_with("__showc<") || crate::verify::show_builtin(name).is_some()
 }
 
 /// A generated hash (L7b): `__hash<T>`, `__hashc<T>` or the builtin of a

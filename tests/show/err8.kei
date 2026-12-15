@@ -1,0 +1,2 @@
+struct Q: Show + Show { n: Int }
+fn main() {}

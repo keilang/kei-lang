@@ -59,6 +59,18 @@ pub(crate) fn prim_hash(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The builtin that shows a base type other than Int (L7b), which `to_str`
+/// of that type becomes, and the sort of its argument (`U64` is an Int).
+pub(crate) fn show_builtin(name: &str) -> Option<&'static str> {
+    match name {
+        "__show_str" => Some("Str"),
+        "__show_bool" => Some("Bool"),
+        "__show_f64" => Some("Float64"),
+        "__show_u64" => Some("Int"),
+        _ => None,
+    }
+}
+
 /// The bytewise order of strings (L7, ADR 0052). `str_fd a b` is the first
 /// position where a and b differ, or the length of the shorter one: the
 /// two axioms describe a value that always exists and is unique, so they
@@ -2217,6 +2229,16 @@ impl<'a> Gen<'a> {
             });
             let x = if sort == "Str" { format!("(str_canon {})", targs[0].0) } else { targs[0].0.clone() };
             return (format!("({f} {x})"), TypeRef::Int);
+        }
+        if let Some(sort) = show_builtin(name) {
+            // the text of a value (L7b): a string, and nothing more is
+            // known of it, so no proof depends on how values are written
+            let f = name.trim_start_matches("__");
+            self.fapps.entry(f.into()).or_insert_with(|| format!("(declare-fun {f} ({sort}) Str)\n"));
+            let x = if sort == "Str" { format!("(str_canon {})", targs[0].0) } else { targs[0].0.clone() };
+            let t = format!("({f} {x})");
+            self.push_type_facts(assume, &TypeRef::Str, &t);
+            return (t, TypeRef::Str);
         }
         match name {
             "old" => {

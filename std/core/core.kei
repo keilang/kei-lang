@@ -27,10 +27,11 @@ pub type I32 = Int where -2147483648 <= self && self < 2147483648
 pub type U64 = Int where true
 
 // `None` comes before every `Some`, and `Some` values are ordered by their
-// contents, when the contents have an order.
-pub enum Option<T>: Ord { None, Some(T) }
+// contents, when the contents have an order. Both show as written
+// (`to_str(Some(3))` is "Some(3)") when the contents have `Show`.
+pub enum Option<T>: Ord + Show { None, Some(T) }
 
-pub enum Result<T, E> { Ok(T), Err(E) }
+pub enum Result<T, E>: Show { Ok(T), Err(E) }
 
 // The value inside `Some`, or d.
 pub fn unwrap_or<T>(o: Option<T>, d: T) -> T {

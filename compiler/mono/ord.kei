@@ -26,7 +26,7 @@ fn helper(kind: Str, t: Str) -> Str {
 
 fn helper_kind(k: Str) -> Bool {
     return k == "eq" || k == "ne" || k == "eqc" || k == "nec" || k == "le" || k == "lt" || k == "lec" || k == "ltc" || k == "tag" || k == "tagc"
-        || k == "hash" || k == "hashc"
+        || k == "hash" || k == "hashc" || k == "showc"
 }
 
 // A helper's kind and type, from its name `__KIND<T>`; kind "" if the name
@@ -165,6 +165,8 @@ fn lower_one(units: [load.Unit], n: parse.Node, h: Helper) -> parse.Node {
         m.text = "u64_" + k
     } else if k == "hash" && prim_hash(b) != "" {
         m.text = prim_hash(b)
+    } else if k == "showc" && prim_show(b) != "" {
+        m.text = prim_show(b)
     } else {
         m.text = helper(h.kind, b)
     }
@@ -291,6 +293,201 @@ fn hash_body(inout g: Gen2, units: [load.Unit], t: Str, sfx: Str, inout need: [S
         let tag = int_n(&g, i)
         let start = mix_n(&g, z, tag)
         let val = fold_n(&g, units, sfx, tys, xs, start, &need)
+        let arm = nd(&g, "arm", "", [pa, val])
+        arms = push(arms, arm)
+        i = i + 1
+    }
+    let r = nd(&g, "match", "", arms)
+    return r
+}
+
+// ---- `to_str` of a type with `Show` (L7b)
+//
+// `__showc<T>(a)` writes a as a Kei literal: `Point { x: 1, y: 2 }`,
+// `Some("a")`, `None`. It runs only in code, so it is a function with no
+// contract and no spec fn behind it; the parts are shown by the builtins
+// of base types and by the helpers of their own types.
+
+// What `to_str` of a base type becomes: the builtin `to_str` of an `Int`,
+// and `__show_str`, `__show_bool`, `__show_f64` and `__show_u64`; "" for
+// other types.
+fn prim_show(b: Str) -> Str {
+    if b == "Int" {
+        return "to_str"
+    }
+    if b == "Str" {
+        return "__show_str"
+    }
+    if b == "Bool" {
+        return "__show_bool"
+    }
+    if b == "F64" {
+        return "__show_f64"
+    }
+    if is_u64(b) {
+        return "__show_u64"
+    }
+    return ""
+}
+
+// The name a type or variant is written with: without its package and type
+// arguments (`std/core.Option<Int>` is `Option`).
+fn literal_name(t: Str) -> Str {
+    var end = 0
+    while end < len(t) && t[end] != '<'
+        invariant 0 <= end && end <= len(t)
+        decreases len(t) - end
+    {
+        end = end + 1
+    }
+    var cut = 0
+    var j = 0
+    while j < end
+        invariant 0 <= j && j <= end && 0 <= cut && cut <= end
+        decreases end - j
+    {
+        if t[j] == '/' || t[j] == '.' {
+            cut = j + 1
+        }
+        j = j + 1
+    }
+    return substr(t, cut, end)
+}
+
+// A string being built from literal text and shown values: `acc` is the
+// node of what is built so far (-1 for nothing), `lit` the text after it.
+struct Cat { acc: Int, lit: Str }
+
+fn cat_join(inout g: Gen2, a: Int, b: Int) -> Int {
+    if a < 0 {
+        return b
+    }
+    let r = nd(&g, "bin", "+", [a, b])
+    return r
+}
+
+fn cat_val(inout g: Gen2, inout c: Cat, v: Int) {
+    if c.lit != "" {
+        let l = nd(&g, "str", c.lit, array(0, 0))
+        let a = cat_join(&g, c.acc, l)
+        c.acc = a
+        c.lit = ""
+    }
+    let b = cat_join(&g, c.acc, v)
+    c.acc = b
+}
+
+fn cat_end(inout g: Gen2, c: Cat) -> Int {
+    if c.lit != "" || c.acc < 0 {
+        let l = nd(&g, "str", c.lit, array(0, 0))
+        let r = cat_join(&g, c.acc, l)
+        return r
+    }
+    return c.acc
+}
+
+// The text of a value of type t (a variable or field name, as in `vf`).
+fn show_n(inout g: Gen2, units: [load.Unit], t: Str, x: Str, inout need: [Str]) -> Int {
+    let b = unalias(units, t)
+    let v = vf(&g, x)
+    let ps = prim_show(b)
+    if ps != "" {
+        let r = nd(&g, "call", ps, [v])
+        return r
+    }
+    let r = call2(&g, "showc", b, v, -1, &need)
+    return r
+}
+
+// The values xs (of types tys) shown one after another, `sep` between
+// them, each after its label (`f: ` for a field, none for a payload).
+fn show_parts(inout g: Gen2, units: [load.Unit], inout c: Cat, labels: [Str], tys: [Str], xs: [Str], inout need: [Str]) {
+    var i = 0
+    while i < len(tys) && i < len(xs) && i < len(labels)
+        invariant 0 <= i
+        decreases len(tys) - i
+    {
+        if i > 0 {
+            c.lit = c.lit + ", "
+        }
+        c.lit = c.lit + labels[i]
+        let v = show_n(&g, units, tys[i], xs[i], &need)
+        cat_val(&g, &c, v)
+        i = i + 1
+    }
+}
+
+// The body of `__showc<t>(a)` for a struct or enum t: `Name { f: .., g: .. }`
+// (`Name {}` without fields), or the variant with its payloads in
+// parentheses.
+fn show_body(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int {
+    let w = find_decl(units, t)
+    if w.unit < 0 || w.unit >= len(units) {
+        let r = nd(&g, "str", literal_name(t), array(0, 0))
+        return r
+    }
+    let p = units[w.unit].p
+    let d = parse.node(p, w.node)
+    if d.kind == "struct" {
+        var labels = array(0, "")
+        var tys = array(0, "")
+        var xs = array(0, "")
+        var i = 0
+        while i < len(d.kids)
+            invariant 0 <= i && i <= len(d.kids)
+            decreases len(d.kids) - i
+        {
+            let f = parse.node(p, d.kids[i])
+            if len(f.kids) > 0 {
+                labels = push(labels, f.text + ": ")
+                tys = push(tys, ty_of(p, f.kids[0]))
+                xs = push(xs, "a." + f.text)
+            }
+            i = i + 1
+        }
+        var c = Cat { acc: -1, lit: literal_name(t) + " {" }
+        if len(tys) > 0 {
+            c.lit = c.lit + " "
+            show_parts(&g, units, &c, labels, tys, xs, &need)
+            c.lit = c.lit + " "
+        }
+        c.lit = c.lit + "}"
+        let r = cat_end(&g, c)
+        return r
+    }
+    let scrut = var_n(&g, "a")
+    var arms = [scrut]
+    var i = 0
+    while i < len(d.kids)
+        invariant 0 <= i && i <= len(d.kids) && len(arms) >= 1
+        decreases len(d.kids) - i
+    {
+        let v = parse.node(p, d.kids[i])
+        var bs = array(0, 0)
+        var labels = array(0, "")
+        var tys = array(0, "")
+        var xs = array(0, "")
+        var j = 0
+        while j < len(v.kids)
+            invariant 0 <= j && j <= len(v.kids)
+            decreases len(v.kids) - j
+        {
+            let xn = "__x" + to_str(j)
+            let b = nd(&g, "bind", xn, array(0, 0))
+            bs = push(bs, b)
+            labels = push(labels, "")
+            tys = push(tys, ty_of(p, v.kids[j]))
+            xs = push(xs, xn)
+            j = j + 1
+        }
+        let pa = nd(&g, "pat", v.text, bs)
+        var c = Cat { acc: -1, lit: literal_name(v.text) }
+        if len(tys) > 0 {
+            c.lit = c.lit + "("
+            show_parts(&g, units, &c, labels, tys, xs, &need)
+            c.lit = c.lit + ")"
+        }
+        let val = cat_end(&g, c)
         let arm = nd(&g, "arm", "", [pa, val])
         arms = push(arms, arm)
         i = i + 1
@@ -610,8 +807,9 @@ fn tag_body(inout g: Gen2, units: [load.Unit], t: Str) -> Int {
 }
 
 // `fn NAME(a: t[, b: t]) -> RET { return BODY }`: a spec fn, or for code a
-// function whose contract says that it computes the spec fn `sp`.
-fn helper_decl(inout g: Gen2, name: Str, t: Str, two: Bool, ret: Str, body: Int, sp: Str) -> Int {
+// function whose contract says that it computes the spec fn `sp` (with no
+// contract when sp is "", and with its body hidden from proofs when hide).
+fn helper_decl(inout g: Gen2, name: Str, t: Str, two: Bool, ret: Str, body: Int, sp: Str, code: Bool, hide: Bool) -> Int {
     let ta = ty_n(&g, t)
     let pa = nd(&g, "param", "a", [ta])
     var ps = [pa]
@@ -638,13 +836,24 @@ fn helper_decl(inout g: Gen2, name: Str, t: Str, two: Bool, ret: Str, body: Int,
         let en = nd(&g, "bin", "==", [res, sc])
         el = nd(&g, "ensures", "", [en])
     }
-    let r = nd(&g, "return", "", [body])
-    let blk = nd(&g, "block", "", [r])
-    var n = mk_node("fn", name, g.line, 0, [pl, rt, rl, el, -1, blk])
-    if sp == "" {
-        n.aux = "spec"
+    var blk = -1
+    if hide {
+        // `let __s = BODY; return __s`: a body that is not a single
+        // `return` is seen only through its contract, so no proof can
+        // depend on what it computes
+        let l = nd(&g, "let", "__s", [-1, body])
+        let v = var_n(&g, "__s")
+        let r = nd(&g, "return", "", [v])
+        blk = nd(&g, "block", "", [l, r])
     } else {
+        let r = nd(&g, "return", "", [body])
+        blk = nd(&g, "block", "", [r])
+    }
+    var n = mk_node("fn", name, g.line, 0, [pl, rt, rl, el, -1, blk])
+    if code {
         n.aux = "function"
+    } else {
+        n.aux = "spec"
     }
     var ns = g.nodes
     let k = add_node(&ns, n)
@@ -698,7 +907,11 @@ fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inou
     var body = -1
     var ret = "Bool"
     var two = true
-    if k == "eq" {
+    if h.kind == "showc" {
+        body = show_body(&g, units, h.ty, &need)
+        ret = "Str"
+        two = false
+    } else if k == "eq" {
         var tneed = array(0, "")
         body = eq_body_c(&g, units, h.ty, &tneed)
         add_eqcs(tneed, &need)
@@ -729,7 +942,8 @@ fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inou
         ret = "Int"
         two = false
     }
-    let d = helper_decl(&g, name, h.ty, two, ret, body, sp)
+    let show = h.kind == "showc"
+    let d = helper_decl(&g, name, h.ty, two, ret, body, sp, is_code(h.kind) || show, show)
     return d
 }
 
