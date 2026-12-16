@@ -132,9 +132,24 @@ fn sx_root(ns: [SN]) -> Int {
     return len(ns) - 1
 }
 
+// Node i. Every node comes after its children (sx_parse and unlet add a
+// list once its elements are there), so only children before it are kept:
+// a walk down the tree always ends, whatever the array holds.
 fn sx_node(ns: [SN], i: Int) -> SN {
     if 0 <= i && i < len(ns) {
-        return ns[i]
+        let n = ns[i]
+        var kids = array(0, 0)
+        var k = 0
+        while k < len(n.kids)
+            invariant 0 <= k && k <= len(n.kids)
+            decreases len(n.kids) - k
+        {
+            if 0 <= n.kids[k] && n.kids[k] < i {
+                kids = push(kids, n.kids[k])
+            }
+            k = k + 1
+        }
+        return SN { atom: n.atom, text: n.text, kids: kids }
     }
     return SN { atom: true, text: "", kids: array(0, 0) }
 }
