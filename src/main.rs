@@ -216,16 +216,10 @@ fn main() {
         }
         "explain" if !front::rust_cli() => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
-            match front::keifront() {
-                Ok(bin) => match std::process::Command::new(bin).args(["--cli", "explain", code]).status() {
-                    Ok(st) => exit(st.code().unwrap_or(1)),
-                    Err(e) => {
-                        eprintln!("error[K0501]: cannot run the Kei front end: {e}");
-                        exit(1)
-                    }
-                },
-                Err(e) => {
-                    eprintln!("error[K0501]: {e}");
+            match front::kei_cli_args(&["explain", code]) {
+                Ok(c) => exit(c),
+                Err((mut d, files)) => {
+                    emit(&mut d, &files, false, json!({}));
                     exit(1)
                 }
             }
@@ -265,6 +259,18 @@ fn main() {
         "__c" => exit(cmd_c(&args[1..])),
         "__seed" => exit(cmd_seed()),
         "__spec-record" => exit(cmd_spec_record(&args[1..])),
+        // the keifront executable (built on first use), for tests that run
+        // kei with another KEI_HOME
+        "__front" => match front::keifront() {
+            Ok(p) => {
+                println!("{}", p.display());
+                exit(0)
+            }
+            Err(e) => {
+                eprintln!("error[K0501]: {e}");
+                exit(1)
+            }
+        },
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -273,6 +279,16 @@ fn main() {
                 exit(2);
             }
             exit(cert_diff(files[0], files[1], args.iter().any(|a| a == "--json")));
+        }
+        "new" | "get" | "mod" if !front::rust_cli() => {
+            let all: Vec<&str> = args.iter().map(String::as_str).collect();
+            match front::kei_cli_args(&all) {
+                Ok(code) => exit(code),
+                Err((mut d, files)) => {
+                    emit(&mut d, &files, false, json!({}));
+                    exit(1)
+                }
+            }
         }
         "new" => exit(cmd_new(args.get(1).map(|s| s.as_str()))),
         "get" => exit(cmd_get(&args[1..])),

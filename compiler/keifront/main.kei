@@ -295,9 +295,23 @@ fn main(io: Io) {
         doc_main(io, argv)
         return
     }
-    // `--cli explain CODE`: a command of `kei` itself (roadmap R6d)
-    if len(argv) > 2 && argv[0] == "--cli" && argv[1] == "explain" {
-        os.exit(io, cli.explain_cmd(io, argv[2]))
+    // `--cli CMD ARGS...`: a command of `kei` itself (roadmap R6d)
+    if len(argv) > 0 && argv[0] == "--cli" {
+        var rest = array(0, "")
+        var k = 1
+        while k < len(argv)
+            invariant 1 <= k
+            decreases len(argv) - k
+        {
+            rest = push(rest, argv[k])
+            k = k + 1
+        }
+        let code = cli.run_command(io, rest)
+        if 0 <= code && code <= 255 {
+            os.exit(io, code)
+        } else {
+            os.exit(io, 1)
+        }
         return
     }
     var vcs = false
@@ -320,18 +334,8 @@ fn main(io: Io) {
     // the solver to run, with --prove and --serve
     var z3 = ""
     var serve = false
-    // `--cli CMD [--json]`: a command of `kei` on a program (roadmap R6d)
-    var command = ""
-    var as_json = false
     var i = 0
-    if len(argv) > 1 && argv[0] == "--cli" {
-        command = argv[1]
-        i = 2
-        if len(argv) > 2 && argv[2] == "--json" {
-            as_json = true
-            i = 3
-        }
-    } else if len(argv) > 0 && argv[0] == "--vcs" {
+    if len(argv) > 0 && argv[0] == "--vcs" {
         vcs = true
         i = 1
     } else if len(argv) > 0 && argv[0] == "--smt" {
@@ -468,19 +472,6 @@ fn main(io: Io) {
         return
     }
     let path = argv[i]
-    if command == "check" {
-        os.exit(io, cli.check_cmd(io, path, deps, resolved, as_json))
-        return
-    }
-    if command == "spec-record" {
-        os.exit(io, cli.record_cmd(io, path, deps, resolved))
-        return
-    }
-    if command != "" {
-        os.eprint(io, "keifront: unknown command " + command + "\n")
-        os.exit(io, 2)
-        return
-    }
     match load.load_with(io, path, deps, resolved) {
         load.Loaded(units) => {
             let r = check.check_all(units)

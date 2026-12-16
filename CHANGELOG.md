@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `kei new`・`kei get`・`kei mod` とモジュールの解決（`kei.mod`・`kei.sum`・Minimal Version Selection・git での取得）を Kei 製にした（ロードマップ R6d2、ADR 0071）: keifront が自分でモジュールを探して build list を作る。`tests/cli_port.rs` が、ローカルの git リポジトリを相手にした一連の操作で、表示と `kei.mod`・`kei.sum` の中身が Rust 版と一致することを確かめる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei check` と `kei explain` を Kei 製にした（ロードマップ R6d1、ADR 0071）: Rust の `kei` が build list を付けて `keifront --cli check`・`--cli explain` を呼ぶ。診断の抜粋・修正案・`--json` の出力や、凍結した契約（`kei.spec`）との照合も `compiler/cli` が行う。`tests/cli_port.rs` が全ファイル・全パッケージ・誤りを含むプログラム・凍結したパッケージへの変更で、標準出力・標準エラー・終了コードが Rust 版と一字一句一致することを確かめる。隠しコマンド `kei __spec-record [--kei] PATH` は `kei spec-lock` が書く記録を両方の版で出す。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `keifront` を Rust 版フロントエンド（stage0）なしでビルドするようにした（ロードマップ R6c、ADR 0070）: `keifront` が自分自身から作った C（`compiler/seed/keifront.c`）を `kei` に埋め込み、初回はこれをコンパイルする。`compiler/` を変えた後で seed が古い場合は、seed から作った `keifront` で現在のソースの C を作ってからビルドする。seed は `KEI_REGEN=1 cargo test --test selfhost` で作り直せ、古ければテストが落ちる
 - `kei test` の PBT ハーネス、`kei test --simulate` のプログラム、`kei check-protocol` の探索器の C も Kei 製にした（ロードマップ R6b、ADR 0070）: 既定で `compiler/gen`（`keifront --harness`・`--c --simulate`・`--c --explore`）が作る。ソルバーの種・保存した回帰入力（`--seeds`）とループ先頭の状態の記録（`--trace`）も扱う。`kei __c --harness [--seeds FILE] [--trace NAME]...`・`--simulate`・`--explore` が Rust 版と Kei 版の C を出し、`tests/codegen_port.rs` が全プログラムとパッケージ（ハーネス 274 件、シミュレーション、全プロトコル）で一字一句一致することを確かめる（計 984 件）。`KEI_RUST_CODEGEN=1` で Rust 版に戻せる

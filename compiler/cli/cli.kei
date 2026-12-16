@@ -16,11 +16,16 @@ pub struct Front {
     diags: [load.Diag],
 }
 
-// Load, type-check and monomorphize the program at `path`.
-pub fn front(io: Io, path: Str, deps: [load.Dep], resolved: Bool) -> Front {
+// Load, type-check and monomorphize the program at `path`, with the build
+// list of its module.
+pub fn front(io: Io, path: Str) -> Front {
     var none: [load.Diag] = []
     var notes = array(0, "")
-    match load.load_with(io, path, deps, resolved) {
+    let res = resolve(io, path)
+    if !res.ok {
+        return Front { ok: false, core: "", notes: notes, diags: [res.diag] }
+    }
+    match load.load_with(io, path, res.deps, res.in_module) {
         load.Loaded(units) => {
             let r = check.check_all(units)
             if len(r.diags) > 0 {
@@ -127,8 +132,8 @@ pub fn emit(io: Io, ns: [Note], as_json: Bool, ok: Bool) {
 
 // `kei check PATH [--json]`: load and type-check, then compare with the
 // frozen contracts. The exit status.
-pub fn check_cmd(io: Io, path: Str, deps: [load.Dep], resolved: Bool, as_json: Bool) -> Int {
-    let f = front(io, path, deps, resolved)
+pub fn check_cmd(io: Io, path: Str, as_json: Bool) -> Int {
+    let f = front(io, path)
     if !f.ok {
         emit(io, notes_of(io, f.diags), as_json, false)
         return 1
@@ -162,8 +167,8 @@ pub fn explain_cmd(io: Io, code: Str) -> Int {
 }
 
 // The record that `kei spec-lock` writes for the program at `path`.
-pub fn record_cmd(io: Io, path: Str, deps: [load.Dep], resolved: Bool) -> Int {
-    let f = front(io, path, deps, resolved)
+pub fn record_cmd(io: Io, path: Str) -> Int {
+    let f = front(io, path)
     if !f.ok {
         emit(io, notes_of(io, f.diags), false, false)
         return 1
@@ -186,4 +191,61 @@ fn print_notes(io: Io, notes: [Str]) {
     if o != "" {
         os.eprint(io, o)
     }
+}
+
+// `keifront --cli CMD ARGS...`: run a command of `kei`; the exit status.
+pub fn run_command(io: Io, args: [Str]) -> Int {
+    if len(args) == 0 {
+        os.eprint(io, "usage: keifront --cli CMD ARGS...\n")
+        return 2
+    }
+    let cmd = args[0]
+    var rest = array(0, "")
+    var i = 1
+    while i < len(args)
+        invariant 1 <= i
+        decreases len(args) - i
+    {
+        rest = push(rest, args[i])
+        i = i + 1
+    }
+    if cmd == "explain" {
+        var code = ""
+        if len(rest) > 0 {
+            code = rest[0]
+        }
+        return explain_cmd(io, code)
+    }
+    if cmd == "new" {
+        return new_cmd(io, rest)
+    }
+    if cmd == "get" {
+        return get_cmd(io, rest)
+    }
+    if cmd == "mod" {
+        return mod_cmd(io, rest)
+    }
+    // the commands on a program: CMD [--json] PATH
+    var as_json = false
+    var path = ""
+    i = 0
+    while i < len(rest)
+        invariant 0 <= i
+        decreases len(rest) - i
+    {
+        if rest[i] == "--json" {
+            as_json = true
+        } else {
+            path = rest[i]
+        }
+        i = i + 1
+    }
+    if cmd == "check" {
+        return check_cmd(io, path, as_json)
+    }
+    if cmd == "spec-record" {
+        return record_cmd(io, path)
+    }
+    os.eprint(io, "keifront: unknown command " + cmd + "\n")
+    return 2
 }

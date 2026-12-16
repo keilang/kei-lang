@@ -306,3 +306,144 @@ fn frozen_packages_are_checked_the_same_way() {
     assert!(seen > 30, "{seen}");
     assert!(diffs.is_empty(), "{}", diffs.join("\n"));
 }
+
+fn git(dir: &Path, args: &[&str]) {
+    let st = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git");
+    assert!(st.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&st.stderr));
+}
+
+/// What `kei new`, `kei mod` and `kei get` print and write, in a sandbox
+/// with a local git "remote": one run with the Rust commands, one with the
+/// Kei commands, compared step by step with the sandbox path left out.
+fn module_session(root: &Path, front: &str, rust: bool) -> Vec<String> {
+    let _ = Command::new("chmod").args(["-R", "u+w"]).arg(root).status();
+    let _ = std::fs::remove_dir_all(root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let write = |p: &str, text: &str| {
+        let f = root.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, text).unwrap();
+    };
+    // the "remote": example.org/acme/mathx with tags v1.2.0 and v1.3.0
+    write("src/kei.mod", "module example.org/acme/mathx\n\nkei 0.1\n");
+    write(
+        "src/mathx.kei",
+        "pub fn triple(x: Int) -> Int\n    requires -1000 <= x && x <= 1000\n    ensures result == 3 * x\n{\n    return x + x + x\n}\n",
+    );
+    let src = root.join("src");
+    git(&src, &["init", "-q"]);
+    git(&src, &["add", "-A"]);
+    git(&src, &["commit", "-qm", "v1.2.0"]);
+    git(&src, &["tag", "v1.2.0"]);
+    write(
+        "src/mathx.kei",
+        "pub fn triple(x: Int) -> Int\n    requires -1000 <= x && x <= 1000\n    ensures result == 3 * x\n{\n    return 3 * x\n}\n",
+    );
+    git(&src, &["commit", "-qam", "v1.3.0"]);
+    git(&src, &["tag", "v1.3.0"]);
+    std::fs::create_dir_all(root.join("remote/example.org/acme")).unwrap();
+    git(root, &["clone", "-q", "--bare", "src", "remote/example.org/acme/mathx"]);
+    write("app/kei.mod", "module example.com/app\n\nkei 0.1\n");
+    write("app/main.kei", "import \"example.org/acme/mathx\"\n\nfn main(io: Io) {\n    println(io, mathx.triple(14))\n}\n");
+    write("odd/main.kei", "import \"elsewhere\"\n\nfn main() {\n}\n");
+    write("odd/kei.mod", "module example.com/odd\n");
+    write("broken/kei.mod", "module\n");
+    std::fs::create_dir_all(root.join("empty")).unwrap();
+    let mut log = vec![];
+    let tag = root.display().to_string();
+    let mut step = |dir: &str, args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_kei"));
+        cmd.args(args)
+            .current_dir(root.join(dir))
+            .env("KEI_HOME", root.join("home"))
+            .env("KEI_FRONT", front)
+            .env("KEI_GIT_BASE", format!("file://{}/", root.join("remote").display()));
+        if rust {
+            cmd.env("KEI_RUST_CLI", "1");
+        } else {
+            cmd.env_remove("KEI_RUST_CLI");
+        }
+        let out = cmd.output().expect("run kei");
+        let clean = |b: &[u8]| String::from_utf8_lossy(b).replace(&tag, "<root>");
+        let file = |p: &str| std::fs::read_to_string(root.join(dir).join(p)).unwrap_or_else(|_| "(none)".into());
+        log.push(format!(
+            "{dir}$ kei {}\nexit {:?}\nstdout {}\nstderr {}\nkei.mod {}\nkei.sum {}",
+            args.join(" "),
+            out.status.code(),
+            clean(&out.stdout),
+            clean(&out.stderr),
+            file("kei.mod"),
+            file("kei.sum")
+        ));
+    };
+    step(".", &["new"]);
+    step(".", &["new", "hello"]);
+    step(".", &["new", "hello"]);
+    step(".", &["new", "nested/dir/"]);
+    step("empty", &["mod", "init", "../bad"]);
+    step("empty", &["mod", "init", "example.com/empty"]);
+    step("empty", &["mod", "init", "example.com/empty"]);
+    step("empty", &["mod"]);
+    step("empty", &["mod", "bogus"]);
+    step(".", &["mod", "graph"]);
+    step("app", &["check", "."]);
+    step("app", &["mod", "verify"]);
+    step("app", &["mod", "tidy"]);
+    step("app", &["mod", "tidy"]);
+    step("app", &["check", "."]);
+    step("app", &["check", ".", "--json"]);
+    step("app", &["get", "example.org/acme/mathx@v1.2.0"]);
+    step("app", &["get", "example.org/acme/mathx@v1.2.0"]);
+    step("app", &["get", "example.org/acme/mathx"]);
+    step("app", &["get", "example.org/acme/nothing"]);
+    step("app", &["get", "../x"]);
+    step("app", &["get"]);
+    step("app", &["mod", "graph"]);
+    step("app", &["mod", "download"]);
+    step("app", &["mod", "verify"]);
+    // a changed module in the cache, and a kei.sum entry gone
+    let cached = root.join("home/pkg/mod/example.org/acme/mathx@v1.3.0/mathx.kei");
+    let _ = Command::new("chmod").args(["-R", "u+w"]).arg(root.join("home/pkg")).status();
+    std::fs::write(&cached, "pub fn triple(x: Int) -> Int {\n    return 0\n}\n").unwrap();
+    step("app", &["mod", "verify"]);
+    step("app", &["check", "."]);
+    step("app", &["check", ".", "--json"]);
+    write("app/kei.sum", "");
+    step("app", &["check", "main.kei"]);
+    write("rep/kei.mod", "module example.com/rep\n\nrequire example.org/acme/mathx v1.3.0\nreplace example.org/acme/mathx => ../src\n");
+    write("rep/main.kei", "import \"example.org/acme/mathx\"\n\nfn main(io: Io) {\n    println(io, mathx.triple(2))\n}\n");
+    step("rep", &["check", "."]);
+    step("rep", &["mod", "verify"]);
+    step("rep", &["mod", "tidy"]);
+    step("rep", &["get", "example.org/acme/mathx"]);
+    write("rep/kei.mod", "module example.com/rep\n\nrequire example.org/acme/mathx v1.3.0\nreplace example.org/acme/mathx => ../gone\n");
+    step("rep", &["check", "."]);
+    step("odd", &["mod", "tidy"]);
+    step("odd", &["check", "."]);
+    step("broken", &["check", "."]);
+    step("broken", &["mod", "verify"]);
+    log
+}
+
+#[test]
+fn module_commands_print_and_write_what_the_rust_commands_did() {
+    let out = Command::new(env!("CARGO_BIN_EXE_kei")).arg("__front").output().expect("run kei");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let front = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let base = std::env::temp_dir().join(format!("kei-cli-port-mod-{}", std::process::id()));
+    let r = module_session(&base.join("x"), &front, true);
+    let k = module_session(&base.join("x"), &front, false);
+    let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&base).status();
+    let _ = std::fs::remove_dir_all(&base);
+    if std::env::var("KEI_SHOW_SESSION").is_ok() {
+        eprintln!("{}", k.join("\n----\n"));
+    }
+    assert_eq!(r.len(), k.len());
+    let diffs: Vec<String> = r.iter().zip(&k).filter(|(a, b)| a != b).map(|(a, b)| format!("rust:\n{a}\nkei:\n{b}\n")).collect();
+    assert!(diffs.is_empty(), "{} of {} steps differ:\n{}", diffs.len(), r.len(), diffs.join("\n"));
+}

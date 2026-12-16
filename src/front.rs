@@ -51,6 +51,8 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/pretty.kei", include_str!("../compiler/cli/pretty.kei")),
     ("cli/speclock.kei", include_str!("../compiler/cli/speclock.kei")),
     ("cli/cli.kei", include_str!("../compiler/cli/cli.kei")),
+    ("cli/modsys.kei", include_str!("../compiler/cli/modsys.kei")),
+    ("cli/modcmd.kei", include_str!("../compiler/cli/modcmd.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -146,10 +148,17 @@ pub fn rust_cli() -> bool {
 /// which prints what the command prints; the exit status, or the failure
 /// to start keifront.
 pub fn kei_cli(args: &[&str], path: &str) -> Result<i32, Failed> {
+    let mut all = args.to_vec();
+    all.push(path);
+    kei_cli_args(&all)
+}
+
+/// Run `keifront --cli ARGS...` (keifront finds the module and its build
+/// list itself, roadmap R6d2).
+pub fn kei_cli_args(args: &[&str]) -> Result<i32, Failed> {
     let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
-    let mut mode = vec!["--cli"];
-    mode.extend_from_slice(args);
-    let mut cmd = front_command(&bin, path, &mode)?;
+    let mut cmd = Command::new(&bin);
+    cmd.arg("--cli").args(args);
     let st = cmd.status().map_err(|e| {
         (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
     })?;
