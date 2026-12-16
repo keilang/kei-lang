@@ -1871,13 +1871,7 @@ impl Run<'_> {
 }
 
 /// Compile the test harness of `prog` into the work directory as `name`.
-fn build_harness(
-    prog: &Program,
-    seeds: &HashMap<String, Vec<Vec<i64>>>,
-    iterations: u64,
-    seed: u64,
-    run: Run,
-) -> Result<PathBuf, String> {
+fn build_harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iterations: u64, seed: u64, run: Run) -> Result<PathBuf, String> {
     let Run { name, trace, path, .. } = run;
     let dir = work_dir();
     let c = match path {

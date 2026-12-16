@@ -66,7 +66,8 @@ fn packages(root: &Path) -> Vec<String> {
 #[test]
 fn kei_code_generator_writes_the_same_c() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut jobs: Vec<(String, &str)> = programs(root).into_iter().flat_map(|p| [(p.clone(), ""), (p.clone(), "--trusted"), (p, "--simulate")]).collect();
+    let mut jobs: Vec<(String, &str)> =
+        programs(root).into_iter().flat_map(|p| [(p.clone(), ""), (p.clone(), "--trusted"), (p, "--simulate")]).collect();
     let mut tested = programs(root);
     tested.extend(packages(root));
     tested.sort();
