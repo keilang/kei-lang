@@ -177,7 +177,7 @@ struct Query { j: Int, i: Int, q: Str, values: Str }
 // answer is `unknown` for a reason other than array lambdas. All the
 // functions' scripts of a pass go to one Z3 process, which starts each
 // script with `(reset)` as src/verify.rs's worker does.
-fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int]) -> [Str] {
+fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
     var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), st: array(0, ""), hdr: "" })
     var fast = ""
     var k = 0
@@ -202,7 +202,7 @@ fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int]) -> [Str] {
                 i = i + 1
             }
             if len(p.pruned) > 0 {
-                fast = fast + marker("@@FN", len(jobs)) + join_all(fast_chunks(g, p.pruned, p.used, 10000, 64))
+                fast = fast + marker("@@FN", len(jobs)) + join_all(fast_chunks(g, p.pruned, p.used, timeout, 64))
             }
             jobs = push(jobs, Job { name: prog.fns[fi].name, kind: prog.fns[fi].kind, g: g, st: st, hdr: "" })
         }
@@ -254,7 +254,7 @@ fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int]) -> [Str] {
         {
             if st[i] != "unsat" {
                 if hdr == "" {
-                    hdr = exact_header(g, 10000)
+                    hdr = exact_header(g, timeout)
                 }
                 let vc = g.vcs[i]
                 let q = exact_assumptions(g, vc) + "(assert (not " + vc.goal + "))\n(check-sat)\n"
@@ -537,7 +537,13 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, v
         if hint == "" {
             hint = "add an intermediate `assert`, strengthen a loop invariant, or split the function"
         }
-        return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + why + "))\n(hint " + hint + ")\n"
+        // the obligation as a Lean 4 statement, when it translates exactly
+        var lean = ""
+        let st = lean_statement(g, vc)
+        if st != "" {
+            lean = "(lean " + escape_newlines(st) + ")\n"
+        }
+        return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + why + "))\n(hint " + hint + ")\n" + lean
     }
     return counterexample(g, vc, name, kind, contradicts, vals, at, ohint)
 }
@@ -597,6 +603,24 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
         }
     }
     return "(diag K0301 " + at + msg + ")\n(hint " + hint + ")\n" + shows + inputs
+}
+
+// s with each newline written as `\\n` (a Lean statement on one line).
+fn escape_newlines(s: Str) -> Str {
+    var out = ""
+    var from = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= from && from <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '\n' {
+            out = out + substr(s, from, i) + "\\n"
+            from = i + 1
+        }
+        i = i + 1
+    }
+    return out + substr(s, from, len(s))
 }
 
 // The kind a report names: a lemma's callers assume its `ensures`, so it
@@ -737,7 +761,7 @@ fn hint_for(kind: Str) -> Str {
 // or on part `part` of `parts`: the functions part, part + parts, part +
 // 2 * parts, ... in order (`kei` runs the parts in parallel processes and
 // interleaves their verdicts).
-pub fn prove(proc: Proc, z3: Str, units: [load.Unit], part: Int, parts: Int) -> Str
+pub fn prove(proc: Proc, z3: Str, units: [load.Unit], part: Int, parts: Int, timeout: Int, only: [Str], only_given: Bool) -> Str
     requires 0 <= part && part < parts && parts <= 64
 {
     let prog = program_of(units)
@@ -749,17 +773,17 @@ pub fn prove(proc: Proc, z3: Str, units: [load.Unit], part: Int, parts: Int) -> 
     {
         let f = prog.fns[i]
         let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
-        if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
+        if ((f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec) && (!only_given || has(only, f.name)) {
             fis = push(fis, i)
         }
         i = i + 1
     }
-    return join_all(prove_part(proc, z3, prog, fis, part, parts))
+    return join_all(prove_part(proc, z3, prog, fis, part, parts, timeout))
 }
 
 // The verdicts on the functions fis[t], fis[t + step], ..., in batches of
 // eight to a solver process.
-fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int) -> [Str]
+fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int, timeout: Int) -> [Str]
     requires 0 <= t && 1 <= step && step <= 64
 {
     var out = array(0, "")
@@ -771,7 +795,7 @@ fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int) ->
     {
         batch = push(batch, fis[i])
         if len(batch) == 8 {
-            out = append_strs_to(out, verdict(proc, z3, prog, batch))
+            out = append_strs_to(out, verdict(proc, z3, prog, batch, timeout))
             batch = array(0, 0)
         }
         if i >= len(fis) - step {
@@ -781,7 +805,7 @@ fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int) ->
         }
     }
     if len(batch) > 0 {
-        out = append_strs_to(out, verdict(proc, z3, prog, batch))
+        out = append_strs_to(out, verdict(proc, z3, prog, batch, timeout))
     }
     return out
 }

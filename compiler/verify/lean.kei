@@ -1,0 +1,444 @@
+// ---- obligations as Lean 4 statements (roadmap V6, ADR 0044)
+//
+// An obligation the solver cannot decide (K0302) can be proved in Lean 4
+// instead; `kei verify` looks up its theorem by a name made from the
+// statement. The translation is the one of src/lean.rs, exact for what it
+// accepts: integers and booleans, `+ - *`, division and remainder by a
+// nonzero literal, comparisons, the connectives and `if`. A hypothesis it
+// cannot translate is left out, which only makes the statement stronger; a
+// goal it cannot translate means no statement.
+
+// The translation so far: the sort of each declared constant (1 Int, 2
+// Bool), and the constants used, by SMT name, with their Lean names.
+struct LTr { sorts: Ix, used_smt: [Str], used_lean: [Str] }
+
+// A term in Lean and its sort: 1 Int, 2 Bool, 0 outside the fragment.
+struct LT { s: Str, sort: Int }
+
+fn lt_none() -> LT {
+    return LT { s: "", sort: 0 }
+}
+
+// Every byte a digit (true for "", as in src/lean.rs).
+fn digits_only(a: Str) -> Bool {
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a)
+        decreases len(a) - i
+    {
+        if a[i] < '0' || a[i] > '9' {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn alnum(c: Int) -> Bool {
+    return ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}
+
+// The Lean name of SMT constant smt: its letters and digits, `_` for any
+// other character, `v` in front of a leading digit or `_`, and primes
+// until it differs from the names given before.
+fn lean_name(inout tr: LTr, smt: Str) -> Str {
+    var i = 0
+    while i < len(tr.used_smt) && i < len(tr.used_lean)
+        invariant 0 <= i
+        decreases len(tr.used_smt) - i
+    {
+        if tr.used_smt[i] == smt {
+            return tr.used_lean[i]
+        }
+        i = i + 1
+    }
+    var base = ""
+    i = 0
+    while i < len(smt)
+        invariant 0 <= i && i <= len(smt)
+        decreases len(smt) - i
+    {
+        if alnum(smt[i]) {
+            base = base + substr(smt, i, i + 1)
+        } else {
+            base = base + "_"
+        }
+        i = i + 1
+    }
+    if len(base) > 0 && (('0' <= base[0] && base[0] <= '9') || base[0] == '_') {
+        base = "v" + base
+    }
+    // of base, base', ..., with as many primes as there are names, one is free
+    var n = base
+    var primes = 0
+    while primes < len(tr.used_lean) && has(tr.used_lean, n)
+        invariant 0 <= primes
+        decreases len(tr.used_lean) - primes
+    {
+        n = n + "'"
+        primes = primes + 1
+    }
+    tr.used_smt = push(tr.used_smt, smt)
+    tr.used_lean = push(tr.used_lean, n)
+    return n
+}
+
+// A nonzero integer literal: digits not all zero, or its negation.
+fn nonzero_literal(ns: [SN], i: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = sx_node(ns, i)
+    if n.atom {
+        return n.text != "" && digits_only(n.text) && !all_zero(n.text)
+    }
+    if fuel == 0 || len(n.kids) != 2 {
+        return false
+    }
+    let m = sx_node(ns, n.kids[0])
+    return m.atom && m.text == "-" && nonzero_literal(ns, n.kids[1], fuel - 1)
+}
+
+fn all_zero(a: Str) -> Bool {
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && i <= len(a)
+        decreases len(a) - i
+    {
+        if a[i] != '0' {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// The terms of nodes ks[1..], each of sort want, joined by sep; "" with
+// ok false when one is not.
+struct LJoin { s: Str, ok: Bool, n: Int }
+
+fn lean_args(inout tr: LTr, ns: [SN], ks: [Int], want: Int, sep: Str, fuel: Int) -> LJoin
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return LJoin { s: "", ok: false, n: 0 }
+    }
+    var out = ""
+    var k = 1
+    while k < len(ks)
+        invariant 1 <= k
+        decreases len(ks) - k
+    {
+        let t = lean_term(&tr, ns, ks[k], fuel - 1)
+        if t.sort != want {
+            return LJoin { s: "", ok: false, n: 0 }
+        }
+        if k > 1 {
+            out = out + sep
+        }
+        out = out + t.s
+        k = k + 1
+    }
+    return LJoin { s: out, ok: true, n: len(ks) - 1 }
+}
+
+// Node i as a Lean term, and its sort (src/lean.rs Tr::term).
+fn lean_term(inout tr: LTr, ns: [SN], i: Int, fuel: Int) -> LT
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = sx_node(ns, i)
+    if n.atom {
+        let a = n.text
+        if digits_only(a) {
+            // typed, or Lean reads a literal-only term as a Nat
+            return LT { s: "(" + a + " : Int)", sort: 1 }
+        }
+        if a == "true" {
+            return LT { s: "True", sort: 2 }
+        }
+        if a == "false" {
+            return LT { s: "False", sort: 2 }
+        }
+        let s = ix_get(tr.sorts, a)
+        if s != 1 && s != 2 {
+            return lt_none()
+        }
+        let name = lean_name(&tr, a)
+        return LT { s: name, sort: s }
+    }
+    if fuel == 0 || len(n.kids) == 0 {
+        return lt_none()
+    }
+    let head = sx_node(ns, n.kids[0])
+    if !head.atom {
+        return lt_none()
+    }
+    let op = head.text
+    let nargs = len(n.kids) - 1
+    if (op == "+" || op == "*") && nargs >= 2 {
+        let j = lean_args(&tr, ns, n.kids, 1, " " + op + " ", fuel - 1)
+        if !j.ok {
+            return lt_none()
+        }
+        return LT { s: "(" + j.s + ")", sort: 1 }
+    }
+    if op == "-" && nargs == 1 {
+        let j = lean_args(&tr, ns, n.kids, 1, "", fuel - 1)
+        if !j.ok {
+            return lt_none()
+        }
+        return LT { s: "(-" + j.s + ")", sort: 1 }
+    }
+    if op == "-" && nargs >= 2 {
+        let j = lean_args(&tr, ns, n.kids, 1, " - ", fuel - 1)
+        if !j.ok {
+            return lt_none()
+        }
+        return LT { s: "(" + j.s + ")", sort: 1 }
+    }
+    if op == "tdiv" || op == "tmod" || op == "div" || op == "mod" {
+        // a zero divisor means different things to SMT and Lean
+        if nargs < 2 || !nonzero_literal(ns, n.kids[2], 64) {
+            return lt_none()
+        }
+        let j = lean_args(&tr, ns, n.kids, 1, " ", fuel - 1)
+        if !j.ok || j.n != 2 {
+            return lt_none()
+        }
+        var f = "Int.emod"
+        if op == "tdiv" {
+            f = "Int.tdiv"
+        } else if op == "tmod" {
+            f = "Int.tmod"
+        } else if op == "div" {
+            f = "Int.ediv"
+        }
+        return LT { s: "(" + f + " " + j.s + ")", sort: 1 }
+    }
+    if op == "<=" || op == "<" || op == ">=" || op == ">" {
+        var o = op
+        if op == "<=" {
+            o = "≤"
+        } else if op == ">=" {
+            o = "≥"
+        }
+        let j = lean_args(&tr, ns, n.kids, 1, " " + o + " ", fuel - 1)
+        if !j.ok || j.n != 2 {
+            return lt_none()
+        }
+        return LT { s: "(" + j.s + ")", sort: 2 }
+    }
+    if (op == "=" || op == "distinct") && nargs == 2 {
+        let a = lean_term(&tr, ns, n.kids[1], fuel - 1)
+        if a.sort == 0 {
+            return lt_none()
+        }
+        let b = lean_term(&tr, ns, n.kids[2], fuel - 1)
+        if b.sort != a.sort {
+            return lt_none()
+        }
+        if op == "=" && a.sort == 1 {
+            return LT { s: "(" + a.s + " = " + b.s + ")", sort: 2 }
+        }
+        if op == "=" {
+            return LT { s: "(" + a.s + " ↔ " + b.s + ")", sort: 2 }
+        }
+        if a.sort == 1 {
+            return LT { s: "(" + a.s + " ≠ " + b.s + ")", sort: 2 }
+        }
+        return LT { s: "(¬(" + a.s + " ↔ " + b.s + "))", sort: 2 }
+    }
+    if (op == "and" || op == "or") && nargs >= 1 {
+        var sep = " ∨ "
+        if op == "and" {
+            sep = " ∧ "
+        }
+        let j = lean_args(&tr, ns, n.kids, 2, sep, fuel - 1)
+        if !j.ok {
+            return lt_none()
+        }
+        return LT { s: "(" + j.s + ")", sort: 2 }
+    }
+    if op == "not" && nargs == 1 {
+        let j = lean_args(&tr, ns, n.kids, 2, "", fuel - 1)
+        if !j.ok {
+            return lt_none()
+        }
+        return LT { s: "(¬" + j.s + ")", sort: 2 }
+    }
+    if op == "=>" && nargs == 2 {
+        let j = lean_args(&tr, ns, n.kids, 2, " → ", fuel - 1)
+        if !j.ok {
+            return lt_none()
+        }
+        return LT { s: "(" + j.s + ")", sort: 2 }
+    }
+    if op == "ite" && nargs == 3 {
+        let c = lean_term(&tr, ns, n.kids[1], fuel - 1)
+        if c.sort == 0 {
+            return lt_none()
+        }
+        let a = lean_term(&tr, ns, n.kids[2], fuel - 1)
+        if a.sort == 0 {
+            return lt_none()
+        }
+        let b = lean_term(&tr, ns, n.kids[3], fuel - 1)
+        if c.sort != 2 || b.sort != a.sort {
+            return lt_none()
+        }
+        return LT { s: "(if " + c.s + " then " + a.s + " else " + b.s + ")", sort: a.sort }
+    }
+    return lt_none()
+}
+
+// The nodes of s when it is exactly one term (src/verify.rs parse_term),
+// else none (an empty array).
+fn one_term(s: Str) -> [SN] {
+    let toks = sx_tokens(s)
+    let none = array(0, SN { atom: true, text: "", kids: array(0, 0) })
+    if len(toks) == 0 {
+        return none
+    }
+    var depth = 0
+    var opens = 0
+    var closes = 0
+    var end = -1
+    var i = 0
+    while i < len(toks)
+        invariant 0 <= i && i <= len(toks) && -i <= depth && depth <= i && 0 <= opens && opens <= i && 0 <= closes && closes <= i && end < len(toks)
+        decreases len(toks) - i
+    {
+        if toks[i] == "(" {
+            depth = depth + 1
+            opens = opens + 1
+        } else if toks[i] == ")" {
+            depth = depth - 1
+            closes = closes + 1
+        }
+        if depth <= 0 && end < 0 {
+            end = i
+        }
+        i = i + 1
+    }
+    if opens != closes || end != len(toks) - 1 || toks[0] == ")" {
+        return none
+    }
+    return sx_parse(toks)
+}
+
+// Obligation vc of g as a Lean proposition (src/lean.rs statement), or ""
+// when its goal is outside the fragment.
+fn lean_statement(g: G, vc: Vc) -> Str {
+    var sorts = ix_new()
+    var d = 0
+    while d < len(g.decls)
+        invariant 0 <= d
+        decreases len(g.decls) - d
+    {
+        let s = g.decls[d].sort
+        if s == "Int" {
+            ix_put(&sorts, g.decls[d].name, 1)
+        } else if s == "Bool" {
+            ix_put(&sorts, g.decls[d].name, 2)
+        }
+        d = d + 1
+    }
+    var tr = LTr { sorts: sorts, used_smt: array(0, ""), used_lean: array(0, "") }
+    let gn = one_term(vc.goal)
+    if len(gn) == 0 {
+        return ""
+    }
+    let gt = lean_term(&tr, gn, sx_root(gn), 100000)
+    if gt.sort != 2 {
+        return ""
+    }
+    var hyps = array(0, "")
+    var k = 0
+    while k < len(vc.assume)
+        invariant 0 <= k
+        decreases len(vc.assume) - k
+    {
+        let id = vc.assume[k]
+        if 0 <= id && id < len(g.facts) {
+            // a hypothesis outside the fragment is dropped: fewer hypotheses
+            // only make the statement harder to prove, never easier
+            let saved_smt = tr.used_smt
+            let saved_lean = tr.used_lean
+            let fns = one_term(g.facts[id].text)
+            var h = lt_none()
+            if len(fns) > 0 {
+                h = lean_term(&tr, fns, sx_root(fns), 100000)
+            }
+            if h.sort == 2 && h.s != "True" {
+                if !has(hyps, h.s) {
+                    hyps = push(hyps, h.s)
+                }
+            } else {
+                tr.used_smt = saved_smt
+                tr.used_lean = saved_lean
+            }
+        }
+        k = k + 1
+    }
+    var s = ""
+    let order = sorted_order(tr.used_smt)
+    if len(order) > 0 {
+        s = "∀"
+        var b = 0
+        while b < len(order)
+            invariant 0 <= b
+            decreases len(order) - b
+        {
+            let j = order[b]
+            if 0 <= j && j < len(tr.used_smt) && j < len(tr.used_lean) {
+                var sort = "Prop"
+                if ix_get(tr.sorts, tr.used_smt[j]) == 1 {
+                    sort = "Int"
+                }
+                s = s + " (" + tr.used_lean[j] + " : " + sort + ")"
+            }
+            b = b + 1
+        }
+        s = s + ",\n    "
+    }
+    k = 0
+    while k < len(hyps)
+        invariant 0 <= k && k <= len(hyps)
+        decreases len(hyps) - k
+    {
+        s = s + hyps[k] + " →\n    "
+        k = k + 1
+    }
+    return s + gt.s
+}
+
+// The indices of xs in byte order of their strings (insertion sort: the
+// constants of one statement are few).
+fn sorted_order(xs: [Str]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        var pos = len(out)
+        var j = 0
+        while j < len(out)
+            invariant 0 <= j && j <= len(out)
+            decreases len(out) - j
+        {
+            let o = out[j]
+            if 0 <= o && o < len(xs) && str_less(xs[i], xs[o]) {
+                pos = j
+                j = len(out)
+            } else {
+                j = j + 1
+            }
+        }
+        out = insert_at(out, pos, i)
+        i = i + 1
+    }
+    return out
+}

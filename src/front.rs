@@ -32,6 +32,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("verify/smt.kei", include_str!("../compiler/verify/smt.kei")),
     ("verify/prove.kei", include_str!("../compiler/verify/prove.kei")),
     ("verify/model.kei", include_str!("../compiler/verify/model.kei")),
+    ("verify/lean.kei", include_str!("../compiler/verify/lean.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -110,63 +111,97 @@ fn front_command(bin: &Path, path: &str, mode: &[&str]) -> Result<Command, Faile
 /// The verification conditions compiler/verify generates for `path`
 /// (`keifront --vcs`, roadmap R2), in the format of `kei __vcs`; with mode
 /// `smt` its solver scripts (`keifront --smt`), with `verdicts` its verdict
-/// on each function, reached by running z3 (`keifront --prove Z3`) in one
-/// process per core, each proving every n-th function (`--part T N`).
+/// on each function and its diagnostics (see [`kei_prove`]).
 pub fn kei_vcs(path: &str, mode: &str) -> Result<String, String> {
-    let bin = keifront()?;
-    let run = |args: &[&str]| -> Result<String, String> {
-        let mut cmd =
-            front_command(&bin, path, args).map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))?;
-        let out = cmd.output().map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
-        if !out.status.success() {
-            return Err(format!("{}{}", String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim()));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    };
     match mode {
-        "smt" => run(&["--smt"]),
-        "verdicts" => {
-            let z3 = crate::verify::z3_path();
-            let n = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 64);
-            let parts: Vec<Result<String, String>> = std::thread::scope(|s| {
-                let hs: Vec<_> = (0..n)
-                    .map(|t| {
-                        let (t, n) = (t.to_string(), n.to_string());
-                        let (z3, run) = (&z3, &run);
-                        s.spawn(move || run(&["--prove", z3, "--part", &t, &n]))
-                    })
-                    .collect();
-                hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a prover thread panicked".into()))).collect()
-            });
-            // each part is its functions' verdicts in order, each one a
-            // `(verdict ..)` line and its diagnostic lines
-            let mut blocks: Vec<std::collections::VecDeque<String>> = Vec::new();
-            for p in parts {
-                let mut q = std::collections::VecDeque::new();
-                for line in p?.lines() {
-                    if line.starts_with("(verdict ") || q.is_empty() {
-                        q.push_back(String::new());
-                    }
-                    let b = q.back_mut().unwrap();
-                    b.push_str(line);
-                    b.push('\n');
-                }
-                blocks.push(q);
-            }
-            let mut o = String::new();
-            'all: loop {
-                for q in blocks.iter_mut() {
-                    match q.pop_front() {
-                        Some(b) => o.push_str(&b),
-                        None => break 'all,
-                    }
-                }
-            }
-            Ok(o)
-        }
-        _ => run(&["--vcs"]),
+        "smt" => run_front(path, &["--smt"]),
+        "verdicts" => kei_prove(path, 10_000, None),
+        _ => run_front(path, &["--vcs"]),
     }
 }
+
+/// The output of keifront with `args`, the build list of `path` and `path`.
+fn run_front(path: &str, args: &[&str]) -> Result<String, String> {
+    let bin = keifront()?;
+    let mut cmd = front_command(&bin, path, args).map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))?;
+    let out = cmd.output().map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
+    if !out.status.success() {
+        return Err(format!("{}{}", String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The verdict of compiler/verify on each function of `path` (only those
+/// named in `only`, when given) and its diagnostics, in the format of `kei
+/// __vcs --verdicts`: it runs z3 itself (`keifront --prove Z3`) with a limit
+/// of `timeout_ms` for each query, in one process per core, each proving
+/// every n-th function (`--part T N`); the verdicts come in program order.
+pub fn kei_prove(path: &str, timeout_ms: u64, only: Option<&[String]>) -> Result<String, String> {
+    let z3 = crate::verify::z3_path();
+    let timeout = timeout_ms.to_string();
+    // the names go in a file: a command line has a length limit
+    let list = match only {
+        Some(names) => {
+            let f = std::env::temp_dir().join(format!(
+                "kei-only-{}-{}",
+                std::process::id(),
+                ONLY_FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
+            std::fs::write(&f, names.join("\n")).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+            Some(f)
+        }
+        None => None,
+    };
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 64);
+    let parts: Vec<Result<String, String>> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..n)
+            .map(|t| {
+                let (t, n) = (t.to_string(), n.to_string());
+                let (z3, timeout, list) = (&z3, &timeout, &list);
+                s.spawn(move || {
+                    let mut args = vec!["--prove", z3, "--part", &t, &n, "--timeout", timeout];
+                    if let Some(f) = list {
+                        args.push("--only");
+                        args.push(f.to_str().unwrap_or_default());
+                    }
+                    run_front(path, &args)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a prover thread panicked".into()))).collect()
+    });
+    if let Some(f) = &list {
+        let _ = std::fs::remove_file(f);
+    }
+    // each part is its functions' verdicts in order, each one a
+    // `(verdict ..)` line and its diagnostic lines
+    let mut blocks: Vec<std::collections::VecDeque<String>> = Vec::new();
+    for p in parts {
+        let mut q = std::collections::VecDeque::new();
+        for line in p?.lines() {
+            if line.starts_with("(verdict ") || q.is_empty() {
+                q.push_back(String::new());
+            }
+            let b = q.back_mut().unwrap();
+            b.push_str(line);
+            b.push('\n');
+        }
+        blocks.push(q);
+    }
+    let mut o = String::new();
+    'all: loop {
+        for q in blocks.iter_mut() {
+            match q.pop_front() {
+                Some(b) => o.push_str(&b),
+                None => break 'all,
+            }
+        }
+    }
+    Ok(o)
+}
+
+/// Numbers the files of `--only` lists, which several threads may write.
+static ONLY_FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn load_stage0(path: &str) -> Result<Loaded, Failed> {
     let l = loader::load(Path::new(path))?;
