@@ -1797,12 +1797,12 @@ fn cmd_vcs(args: &[String]) -> i32 {
         };
     }
     match front::load_checked(path) {
-        Ok((prog, _)) => {
+        Ok((prog, files)) => {
             print!(
                 "{}",
                 match mode {
                     "smt" => verify::dump_smt(&prog),
-                    "verdicts" => verify::dump_verdicts(&prog),
+                    "verdicts" => verify::dump_verdicts(&prog, &files),
                     _ => verify::dump_vcs(&prog),
                 }
             );

@@ -139,7 +139,7 @@ pub fn kei_vcs(path: &str, mode: &str) -> Result<String, String> {
                 hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a prover thread panicked".into()))).collect()
             });
             // each part is its functions' verdicts in order, each one a
-            // `(verdict ..)` line and its counterexample lines
+            // `(verdict ..)` line and its diagnostic lines
             let mut blocks: Vec<std::collections::VecDeque<String>> = Vec::new();
             for p in parts {
                 let mut q = std::collections::VecDeque::new();
