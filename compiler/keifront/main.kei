@@ -379,7 +379,7 @@ fn main(io: Io) {
             if vcs {
                 os.print(io, verify.vcs(m.units))
             } else if smt {
-                os.print(io, verify.smt(m.units))
+                verify.write_smt(io, m.units)
             } else if z3 != "" {
                 os.print(io, verify.prove(io, z3, m.units, part, parts, timeout, only, only_given))
             } else {

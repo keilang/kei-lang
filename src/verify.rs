@@ -3728,6 +3728,36 @@ fn show(x: &Sx) -> String {
 
 /// Rough AST size estimate used for Longest-Processing-Time scheduling so the
 /// largest functions start first on worker threads.
+/// The size of a function: its statements, counted once each, and its
+/// contracts. It orders and splits the work of proving functions.
+fn fn_size(f: &FnDecl) -> usize {
+    fn stmts_n(ss: &[Stmt]) -> usize {
+        let mut n = 0;
+        for s in ss {
+            n += 1;
+            match &s.kind {
+                StmtKind::If { then_b, else_b, .. } => n += stmts_n(then_b) + stmts_n(else_b),
+                StmtKind::While { body, .. } => n += stmts_n(body),
+                StmtKind::Match { arms, .. } => n += arms.iter().map(|(_, b)| stmts_n(b)).sum::<usize>(),
+                StmtKind::Select { arms, after } => {
+                    n += arms.iter().map(|(_, b)| stmts_n(b)).sum::<usize>();
+                    n += after.as_ref().map_or(0, |a| stmts_n(&a.body));
+                }
+                _ => {}
+            }
+        }
+        n
+    }
+    stmts_n(&f.body) + f.requires.len() + f.ensures.len()
+}
+
+/// The expected cost of proving a function: it grows faster than its size,
+/// as a statement adds facts to the obligations of all that follow.
+fn fn_cost(f: &FnDecl) -> usize {
+    let n = fn_size(f) + 2;
+    n * n.isqrt()
+}
+
 fn fn_weight(f: &FnDecl) -> usize {
     fn stmts_w(ss: &[Stmt]) -> usize {
         let mut w = 0;
@@ -4431,11 +4461,20 @@ fn kei_round(srcs: &[Source], fnss: &[Vec<&FnDecl>], todo: &[Vec<usize>], timeou
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut jobs: Vec<(usize, Vec<usize>, usize)> = Vec::new();
     for (pi, idx) in todo.iter().enumerate() {
-        // a list costs a load of the program: small packages get fewer
+        // a list costs a load of the program: small packages get fewer;
+        // the functions go, largest first, to the lightest list
         let n = cores.min(idx.len().div_ceil(48));
-        for t in 0..n {
-            let is: Vec<usize> = idx.iter().copied().skip(t).step_by(n).collect();
-            let w = is.iter().map(|&i| fn_weight(fnss[pi][i]) + 1).sum();
+        let mut by_size: Vec<(usize, usize)> = idx.iter().map(|&i| (fn_cost(fnss[pi][i]), i)).collect();
+        by_size.sort_by_key(|&(w, i)| (std::cmp::Reverse(w), i));
+        let mut lists: Vec<(usize, Vec<usize>)> = vec![(0, Vec::new()); n];
+        for (w, i) in by_size {
+            let l = (0..n).min_by_key(|&l| (lists[l].0, l)).expect("n > 0");
+            lists[l].0 += w;
+            lists[l].1.push(i);
+        }
+        for (w, mut is) in lists {
+            // in program order, as compiler/verify proves them
+            is.sort_unstable();
             jobs.push((pi, is, w));
         }
     }

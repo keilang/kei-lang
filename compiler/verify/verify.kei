@@ -43,11 +43,22 @@ fn ix_none() -> Ix {
 fn str_hash(s: Str) -> Int
     ensures 0 <= result && result < 1073741824
 {
+    let n = len(s)
     var h = 0
     var i = 0
-    while i < len(s)
-        invariant 0 <= i && i <= len(s) && 0 <= h && h < 1073741824
-        decreases len(s) - i
+    if n >= 4 {
+        let lim = n - 4
+        while i <= lim
+            invariant 0 <= i && i <= n && lim == n - 4 && n == len(s) && 0 <= h && h < 1073741824
+            decreases n - i
+        {
+            h = ((((h * 31 + s[i]) * 31 + s[i + 1]) * 31 + s[i + 2]) * 31 + s[i + 3]) % 1073741824
+            i = i + 4
+        }
+    }
+    while i < n
+        invariant 0 <= i && i <= n && n == len(s) && 0 <= h && h < 1073741824
+        decreases n - i
     {
         h = (h * 31 + s[i]) % 1073741824
         i = i + 1
@@ -109,8 +120,8 @@ fn ix_put(inout ix: Ix, k: Str, v: Int) {
     ix_put_h(&ix, k, str_hash(k), v)
 }
 
-fn ix_put_h(inout ix: Ix, k: Str, h: Int, v: Int) {
-    if len(ix.heads) == 0 || h < 0 || h >= 1073741824 || ix_find(ix, k, h) >= 0 {
+fn ix_put_new_h(inout ix: Ix, k: Str, h: Int, v: Int) {
+    if len(ix.heads) == 0 || h < 0 || h >= 1073741824 {
         return
     }
     if len(ix.keys) >= len(ix.heads) && len(ix.heads) < 1073741824 {
@@ -122,6 +133,13 @@ fn ix_put_h(inout ix: Ix, k: Str, h: Int, v: Int) {
     ix.keys = push(ix.keys, k)
     ix.vals = push(ix.vals, v)
     ix.hs = push(ix.hs, h)
+}
+
+fn ix_put_h(inout ix: Ix, k: Str, h: Int, v: Int) {
+    if len(ix.heads) == 0 || h < 0 || h >= 1073741824 || ix_find(ix, k, h) >= 0 {
+        return
+    }
+    ix_put_new_h(&ix, k, h, v)
 }
 
 // Twice the chains, with the entries relinked.
@@ -195,6 +213,11 @@ pub struct Prog {
     // the actions of actors (roadmap V8): each must do to its view what the
     // protocol's action does to the protocol's state
     steps: [Step],
+    // cached refined/ported flags per struct and enum
+    s_ref: [Bool],
+    e_ref: [Bool],
+    s_port: [Bool],
+    e_port: [Bool],
 }
 
 // An action `A@a` of an actor, the protocol action `P@a` that it
@@ -295,7 +318,8 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         structs: array(0, SDecl { name: "", smt: "", fields: array(0, Param { name: "", ty: "", byref: false }) }), six: ix_new(),
         enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), grp: array(0, 0),
         rec_types: array(0, ""), rec_specs: false,
-        steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }) }
+        steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }),
+        s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false) }
     var actors = array(0, UK { u: 0, k: 0 })
     var protocols = array(0, UK { u: 0, k: 0 })
     var trefs = array(0, TRefs { name: "", refs: array(0, ""), data: false })
@@ -397,6 +421,32 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         }
         f = f + 1
     }
+    var sr = array(len(g.structs), false)
+    var sp = array(len(g.structs), false)
+    var si = 0
+    while si < len(g.structs)
+        invariant 0 <= si && si <= len(g.structs) && len(sr) == len(g.structs) && len(sp) == len(g.structs)
+        decreases len(g.structs) - si
+    {
+        sr[si] = refined_n(g, g.structs[si].name, 64)
+        sp[si] = ported_n(g, g.structs[si].name, 64)
+        si = si + 1
+    }
+    var er = array(len(g.enums), false)
+    var ep = array(len(g.enums), false)
+    var ei = 0
+    while ei < len(g.enums)
+        invariant 0 <= ei && ei <= len(g.enums) && len(er) == len(g.enums) && len(ep) == len(g.enums)
+        decreases len(g.enums) - ei
+    {
+        er[ei] = refined_n(g, g.enums[ei].name, 64)
+        ep[ei] = ported_n(g, g.enums[ei].name, 64)
+        ei = ei + 1
+    }
+    g.s_ref = sr
+    g.s_port = sp
+    g.e_ref = er
+    g.e_port = ep
     return g
 }
 
@@ -825,7 +875,7 @@ fn base(g: Prog, t: Str, fuel: Int) -> Str
     requires fuel >= 0
     decreases fuel
 {
-    if fuel == 0 {
+    if fuel == 0 || t == "Int" || t == "Str" || t == "Bool" || t == "F64" || t == "()" {
         return t
     }
     if len(t) >= 2 && t[0] == '[' && t[len(t) - 1] == ']' {
@@ -954,7 +1004,13 @@ fn ported_n(g: Prog, t: Str, fuel: Int) -> Bool
     if fuel == 0 {
         return false
     }
+    if t == "Int" || t == "Bool" || t == "Str" || t == "F64" || t == "()" {
+        return true
+    }
     let b = tbase(g, t)
+    if b == "Int" || b == "Bool" || b == "Str" || b == "F64" || b == "()" {
+        return true
+    }
     if is_arr(b) {
         return ported_n(g, substr(b, 1, len(b) - 1), fuel - 1)
     }
@@ -965,6 +1021,9 @@ fn ported_n(g: Prog, t: Str, fuel: Int) -> Bool
     }
     let si = struct_of(g, b)
     if si >= 0 {
+        if si < len(g.s_port) {
+            return g.s_port[si]
+        }
         let fs = g.structs[si].fields
         var i = 0
         while i < len(fs)
@@ -980,6 +1039,9 @@ fn ported_n(g: Prog, t: Str, fuel: Int) -> Bool
     }
     let ei = enum_of(g, b)
     if ei >= 0 {
+        if ei < len(g.e_port) {
+            return g.e_port[ei]
+        }
         let vs = g.enums[ei].vars
         var i = 0
         while i < len(vs)
@@ -1034,7 +1096,7 @@ fn refined_n(g: Prog, t: Str, fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
 {
-    if fuel == 0 {
+    if fuel == 0 || t == "Int" || t == "Str" || t == "Bool" || t == "F64" || t == "()" {
         return false
     }
     if is_arr(t) {
@@ -1045,6 +1107,9 @@ fn refined_n(g: Prog, t: Str, fuel: Int) -> Bool
     }
     let si = struct_of(g, t)
     if si >= 0 {
+        if si < len(g.s_ref) {
+            return g.s_ref[si]
+        }
         let fs = g.structs[si].fields
         var i = 0
         while i < len(fs)
@@ -1060,6 +1125,9 @@ fn refined_n(g: Prog, t: Str, fuel: Int) -> Bool
     }
     let ei = enum_of(g, t)
     if ei >= 0 {
+        if ei < len(g.e_ref) {
+            return g.e_ref[ei]
+        }
         let vs = g.enums[ei].vars
         var i = 0
         while i < len(vs)
@@ -1098,7 +1166,7 @@ fn refined(g: Prog, t: Str) -> Bool {
 // quantified type fact; `tsels`: the selectors in the text; `dat`: the
 // constants inside `(dat_* ..)` or `(str_* ..)`; `gated`: a quantified fact
 // over `dat_*` selectors that is not a type fact.
-struct Fact { text: Str, lhs: Int, tf: Bool, br: Bool, sb: Bool, sels: [Str], syms: [Int], tsels: [Str], imp: Bool, dat: [Int], gated: Bool }
+struct Fact { text: Str, th: Int, lhs: Int, tf: Bool, br: Bool, sb: Bool, sels: [Str], syms: [Int], tsels: [Str], imp: Bool, dat: [Int], gated: Bool }
 // A variable in scope where an obligation arises: its name in the program,
 // its constant and its type (what a counterexample shows).
 struct Var { user: Str, smt: Str, ty: Str }
@@ -1117,10 +1185,14 @@ struct G {
     // whether the type of decls[i] has a refinement (an alias)
     drefs: [Bool],
     facts: [Fact],
-    // interned facts without a definition or selectors: text + "\n" + flag -> id
+    // interned facts without a definition or selectors, keyed by text directly
     cache: Ix,
-    // quantified type facts: text + "\n" + flag(br) -> id
+    cache_tf: Ix,
+    cache_tt: Ix,
+    cache_ft: Ix,
+    // quantified type facts: br=true (`fcache`) and br=false (`fcache_f`), keyed by text
     fcache: Ix,
+    fcache_f: Ix,
     // long string literals, bound once to a constant: text -> index in slit_names
     slits: Ix,
     slit_names: [Str],
@@ -1172,8 +1244,8 @@ struct TaskF { name: Str, facts: [Int] }
 struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
-    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), fcache: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }) }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
+    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }) }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "", rec_defs_proof: "",
         revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "", vunit: 0 }
@@ -1227,7 +1299,12 @@ fn int_lit(v: Int) -> Str {
 }
 
 fn in_range(t: Str) -> Str {
-    return "(and (<= (- 9223372036854775808) " + t + ") (<= " + t + " 9223372036854775807))"
+    var s = "(and (<= (- 9223372036854775808) "
+    s = s + t
+    s = s + ") (<= "
+    s = s + t
+    s = s + " 9223372036854775807))"
+    return s
 }
 
 fn has_byte(s: Str, c: Int) -> Bool {
@@ -1245,16 +1322,32 @@ fn has_byte(s: Str, c: Int) -> Bool {
 }
 
 fn contains(s: Str, w: Str) -> Bool {
-    if len(w) > len(s) {
+    let n = len(s)
+    let m = len(w)
+    if m == 0 {
+        return true
+    }
+    if m > n {
         return false
     }
+    let first = w[0]
+    let last = n - m
     var i = 0
-    while i <= len(s) - len(w)
-        invariant 0 <= i
-        decreases len(s) - len(w) + 1 - i
+    while i <= last
+        invariant 0 <= i && last == n - m && n == len(s) && m == len(w) && m > 0 && last >= 0
+        decreases last + 1 - i
     {
-        if substr(s, i, i + len(w)) == w {
-            return true
+        if s[i] == first {
+            var j = 1
+            while j < m && s[i + j] == w[j]
+                invariant 1 <= j && j <= m
+                decreases m - j
+            {
+                j = j + 1
+            }
+            if j == m {
+                return true
+            }
         }
         i = i + 1
     }
@@ -1300,8 +1393,24 @@ fn trim(s: Str) -> Str {
     return substr(s, a, b)
 }
 
-fn starts(s: Str, pre: Str) -> Bool {
-    return len(pre) <= len(s) && substr(s, 0, len(pre)) == pre
+fn starts(s: Str, pre: Str) -> Bool
+    ensures !result || len(pre) <= len(s)
+{
+    let m = len(pre)
+    if m > len(s) {
+        return false
+    }
+    var i = 0
+    while i < m
+        invariant 0 <= i && i <= m && m == len(pre) && m <= len(s)
+        decreases m - i
+    {
+        if s[i] != pre[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
 }
 
 // The conjuncts of a top-level `(and A B ...)`, split recursively
@@ -1429,52 +1538,181 @@ fn digits_value(s: Str) -> Int {
     return v
 }
 
-fn insert_int(xs: [Int], x: Int) -> [Int] {
-    var out = array(0, 0)
-    var done = false
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i && i <= len(xs)
-        decreases len(xs) - i
+fn insert_int_in(inout xs: [Int], x: Int) {
+    let n = len(xs)
+    if n == 0 || xs[n - 1] < x {
+        xs = push(xs, x)
+        return
+    }
+    if xs[n - 1] == x {
+        return
+    }
+    var lo = 0
+    var hi = n
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= n && n == len(xs)
+        decreases hi - lo
     {
-        if !done && x <= xs[i] {
-            if x == xs[i] {
-                return xs
-            }
-            out = push(out, x)
-            done = true
+        let mid = lo + (hi - lo) / 2
+        if xs[mid] < x {
+            lo = mid + 1
+        } else {
+            hi = mid
         }
-        out = push(out, xs[i])
-        i = i + 1
     }
-    if !done {
-        out = push(out, x)
+    if lo < n && xs[lo] == x {
+        return
     }
+    xs = push(xs, x)
+    var k = n
+    while k > lo
+        invariant lo <= k && k <= n && len(xs) == n + 1
+        decreases k - lo
+    {
+        xs[k] = xs[k - 1]
+        k = k - 1
+    }
+    xs[lo] = x
+}
+
+fn insert_int(xs: [Int], x: Int) -> [Int] {
+    var out = xs
+    insert_int_in(&out, x)
     return out
 }
 
-fn insert_str(xs: [Str], x: Str) -> [Str] {
-    var out = array(0, "")
-    var done = false
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i && i <= len(xs)
-        decreases len(xs) - i
+fn insert_str_in(inout xs: [Str], x: Str) {
+    let n = len(xs)
+    if n == 0 || str_less(xs[n - 1], x) {
+        xs = push(xs, x)
+        return
+    }
+    if xs[n - 1] == x {
+        return
+    }
+    var lo = 0
+    var hi = n
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= n && n == len(xs)
+        decreases hi - lo
     {
-        if !done && !str_less(xs[i], x) {
-            if x == xs[i] {
-                return xs
-            }
-            out = push(out, x)
-            done = true
+        let mid = lo + (hi - lo) / 2
+        if str_less(xs[mid], x) {
+            lo = mid + 1
+        } else {
+            hi = mid
         }
-        out = push(out, xs[i])
-        i = i + 1
     }
-    if !done {
-        out = push(out, x)
+    if lo < n && xs[lo] == x {
+        return
     }
+    xs = push(xs, x)
+    var k = n
+    while k > lo
+        invariant lo <= k && k <= n && len(xs) == n + 1
+        decreases k - lo
+    {
+        xs[k] = xs[k - 1]
+        k = k - 1
+    }
+    xs[lo] = x
+}
+
+fn insert_str(xs: [Str], x: Str) -> [Str] {
+    var out = xs
+    insert_str_in(&out, x)
     return out
+}
+
+fn tok_eq(s: Str, a: Int, b: Int, w: Str) -> Bool
+    requires 0 <= a && a <= b && b <= len(s)
+{
+    let m = len(w)
+    if b - a != m {
+        return false
+    }
+    var j = 0
+    while j < m
+        invariant 0 <= j && j <= m && m == len(w) && b - a == m
+        decreases m - j
+    {
+        if s[a + j] != w[j] {
+            return false
+        }
+        j = j + 1
+    }
+    return true
+}
+
+fn tok_starts(s: Str, a: Int, b: Int, pre: Str) -> Bool
+    requires 0 <= a && a <= b && b <= len(s)
+{
+    let m = len(pre)
+    if b - a < m {
+        return false
+    }
+    var j = 0
+    while j < m
+        invariant 0 <= j && j <= m && m == len(pre) && b - a >= m
+        decreases m - j
+    {
+        if s[a + j] != pre[j] {
+            return false
+        }
+        j = j + 1
+    }
+    return true
+}
+
+fn tok_has_dd(s: Str, a: Int, b: Int) -> Bool
+    requires 0 <= a && a <= b && b <= len(s)
+{
+    if b - a < 2 {
+        return false
+    }
+    var j = a
+    let lim = b - 1
+    while j < lim
+        invariant a <= j && j <= lim && lim == b - 1
+        decreases lim - j
+    {
+        if s[j] == '_' && s[j + 1] == '_' {
+            return true
+        }
+        j = j + 1
+    }
+    return false
+}
+
+fn tok_at_id(s: Str, a: Int, b: Int) -> Int
+    requires 0 <= a && a <= b && b <= len(s)
+{
+    if b <= a || s[b - 1] < '0' || s[b - 1] > '9' {
+        return -1
+    }
+    var p = b
+    while p > a && s[p - 1] >= '0' && s[p - 1] <= '9'
+        invariant a <= p && p <= b
+        decreases p - a
+    {
+        p = p - 1
+    }
+    if p <= a || s[p - 1] != '@' || b - p <= 0 || b - p > 9 {
+        return -1
+    }
+    var v = 0
+    var j = p
+    while j < b
+        invariant p <= j && j <= b && 0 <= v && v < 1000000000
+        decreases b - j
+    {
+        let d = s[j] - '0'
+        if 0 <= d && d <= 9 && v < 100000000 {
+            v = v * 10 + d
+        }
+        j = j + 1
+    }
+    return v
 }
 
 fn extract(text: Str, ndecls: Int, collect_sels: Bool) -> Syms {
@@ -1517,42 +1755,24 @@ fn extract(text: Str, ndecls: Int, collect_sels: Bool) -> Syms {
             {
                 i = i + 1
             }
-            let tok = substr(text, start, i)
-            // the last `@`
-            var at = -1
-            var j = 0
-            while j < len(tok)
-                invariant 0 <= j && j <= len(tok) && -1 <= at && at < len(tok)
-                decreases len(tok) - j
-            {
-                if tok[j] == '@' {
-                    at = j
-                }
-                j = j + 1
-            }
-            if at >= 0 {
-                let ds = substr(tok, at + 1, len(tok))
-                if is_digits(ds) {
-                    let id = digits_value(ds)
-                    if 1 <= id && id < ndecls {
-                        syms = insert_int(syms, id)
-                        if collect_sels && dat_depth >= 0 {
-                            dat = insert_int(dat, id)
-                        }
-                    }
+            let id = tok_at_id(text, start, i)
+            if 1 <= id && id < ndecls {
+                insert_int_in(&syms, id)
+                if collect_sels && dat_depth >= 0 {
+                    insert_int_in(&dat, id)
                 }
             }
             if collect_sels {
-                if starts(tok, "dat_") {
-                    sels = insert_str(sels, tok)
+                if tok_starts(text, start, i, "dat_") {
+                    insert_str_in(&sels, substr(text, start, i))
                     if is_head && dat_depth < 0 {
                         dat_depth = depth
                     }
-                } else if starts(tok, "ln_") || contains(tok, "__") {
-                    sels = insert_str(sels, tok)
-                } else if tok == "str_eq" || tok == "str_cat" || tok == "str_sub" || tok == "str_of_int" || tok == "str_canon" {
-                    sels = insert_str(sels, "dat_Str")
-                    sels = insert_str(sels, "ln_Str")
+                } else if tok_starts(text, start, i, "ln_") || tok_has_dd(text, start, i) {
+                    insert_str_in(&sels, substr(text, start, i))
+                } else if tok_starts(text, start, i, "str_") && (tok_eq(text, start, i, "str_eq") || tok_eq(text, start, i, "str_cat") || tok_eq(text, start, i, "str_sub") || tok_eq(text, start, i, "str_of_int") || tok_eq(text, start, i, "str_canon")) {
+                    insert_str_in(&sels, "dat_Str")
+                    insert_str_in(&sels, "ln_Str")
                     if is_head && dat_depth < 0 {
                         dat_depth = depth
                     }
@@ -1661,13 +1881,52 @@ fn fact_hash(th: Int, tf: Bool, br: Bool) -> Int
     return (th % 268435456) * 4 + code
 }
 
+fn cache_get(g: G, text: Str, th: Int, tf: Bool, br: Bool) -> Int {
+    if tf {
+        if br {
+            return ix_get_h(g.cache_tt, text, th)
+        }
+        return ix_get_h(g.cache_tf, text, th)
+    }
+    if br {
+        return ix_get_h(g.cache_ft, text, th)
+    }
+    return ix_get_h(g.cache, text, th)
+}
+
+fn cache_put_new(inout g: G, text: Str, th: Int, tf: Bool, br: Bool, id: Int) {
+    if tf {
+        if br {
+            var c = g.cache_tt
+            g.cache_tt = ix_none()
+            ix_put_new_h(&c, text, th, id)
+            g.cache_tt = c
+            return
+        }
+        var c = g.cache_tf
+        g.cache_tf = ix_none()
+        ix_put_new_h(&c, text, th, id)
+        g.cache_tf = c
+        return
+    }
+    if br {
+        var c = g.cache_ft
+        g.cache_ft = ix_none()
+        ix_put_new_h(&c, text, th, id)
+        g.cache_ft = c
+        return
+    }
+    var c = g.cache
+    g.cache = ix_none()
+    ix_put_new_h(&c, text, th, id)
+    g.cache = c
+}
+
 fn intern(inout g: G, text: Str, lhs: Int, tf: Bool, br: Bool, sels: [Str]) -> Int {
     let cacheable = lhs < 0 && len(sels) == 0
-    let key = text + "\n" + flags2(tf, br)
-    var kh = 0
+    let th = str_hash(text)
     if cacheable {
-        kh = fact_hash(str_hash(text), tf, br)
-        let id = ix_get_h(g.cache, key, kh)
+        let id = cache_get(g, text, th, tf, br)
         if id >= 0 {
             return id
         }
@@ -1691,13 +1950,10 @@ fn intern(inout g: G, text: Str, lhs: Int, tf: Bool, br: Bool, sels: [Str]) -> I
             q = q + 1
         }
     }
-    g.facts = push(g.facts, Fact { text: text, lhs: lhs, tf: tf, br: br, sb: false, sels: sels, syms: ex.syms, tsels: ex.sels, imp: imp, dat: ex.dat, gated: gated })
+    let sb = br && len(sels) == 0 && len(ex.sels) > 0 && !imp
+    g.facts = push(g.facts, Fact { text: text, th: th, lhs: lhs, tf: tf, br: br, sb: sb, sels: sels, syms: ex.syms, tsels: ex.sels, imp: imp, dat: ex.dat, gated: gated })
     if cacheable {
-        // moved out so that the table is updated in place
-        var c = g.cache
-        g.cache = ix_none()
-        ix_put_h(&c, key, kh, id)
-        g.cache = c
+        cache_put_new(&g, text, th, tf, br, id)
     }
     return id
 }
@@ -1713,14 +1969,14 @@ fn is_trivial_atom(goal: Str) -> Bool {
         return true
     }
     // `(>= K 0)` for a non-negative integer literal K
-    if starts(goal, "(>= ") && len(goal) > 7 && substr(goal, len(goal) - 3, len(goal)) == " 0)" {
-        let k = substr(goal, 4, len(goal) - 3)
-        var i = 0
-        while i < len(k)
-            invariant 0 <= i && i <= len(k)
-            decreases len(k) - i
+    let n = len(goal)
+    if n > 7 && starts(goal, "(>= ") && goal[n - 3] == ' ' && goal[n - 2] == '0' && goal[n - 1] == ')' {
+        var i = 4
+        while i < n - 3
+            invariant 4 <= i && i <= n - 3 && n == len(goal)
+            decreases n - 3 - i
         {
-            if k[i] < '0' || k[i] > '9' {
+            if goal[i] < '0' || goal[i] > '9' {
                 return false
             }
             i = i + 1
@@ -1735,19 +1991,18 @@ fn fact_in_assume(g: G, assume: [Int], text: Str) -> Bool {
     if is_trivial_atom(text) {
         return true
     }
-    let keys = [text + "\n" + flags2(false, false), text + "\n" + flags2(true, false), text + "\n" + flags2(true, true)]
     let th = str_hash(text)
-    let hs = [fact_hash(th, false, false), fact_hash(th, true, false), fact_hash(th, true, true)]
-    var k = 0
-    while k < len(keys)
-        invariant 0 <= k && k <= len(keys) && len(hs) == len(keys)
-        decreases len(keys) - k
-    {
-        let id = ix_get_h(g.cache, keys[k], hs[k])
-        if id >= 0 && has_int(assume, id) {
-            return true
-        }
-        k = k + 1
+    let id0 = ix_get_h(g.cache, text, th)
+    if id0 >= 0 && has_int(assume, id0) {
+        return true
+    }
+    let id1 = ix_get_h(g.cache_tf, text, th)
+    if id1 >= 0 && has_int(assume, id1) {
+        return true
+    }
+    let id2 = ix_get_h(g.cache_tt, text, th)
+    if id2 >= 0 && has_int(assume, id2) {
+        return true
     }
     return false
 }
@@ -1811,10 +2066,6 @@ fn push_fact_as(inout g: G, inout assume: [Int], text: Str, tf: Bool, br: Bool) 
         decreases len(parts) - i
     {
         let id = intern(&g, parts[i], -1, tf, br, array(0, ""))
-        if br && 0 <= id && id < len(g.facts) && len(g.facts[id].tsels) > 0 && !g.facts[id].imp {
-            let fx = g.facts[id]
-            g.facts[id] = Fact { text: fx.text, lhs: fx.lhs, tf: fx.tf, br: fx.br, sb: true, sels: fx.sels, syms: fx.syms, tsels: fx.tsels, imp: fx.imp, dat: fx.dat, gated: fx.gated }
-        }
         push_unless_last(&assume, id)
         i = i + 1
     }
@@ -1828,22 +2079,79 @@ fn push_sel_bound(inout g: G, inout assume: [Int], text: Str) {
     push_fact_as(&g, &assume, text, true, true)
 }
 
+fn push_sel_bound_with(inout g: G, inout assume: [Int], text: Str, syms: [Int], tsels: [Str], dat: [Int]) {
+    let th = str_hash(text)
+    let old = ix_get_h(g.cache_tt, text, th)
+    if old >= 0 {
+        push_unless_last(&assume, old)
+        return
+    }
+    let id = len(g.facts)
+    let sb = len(tsels) > 0
+    g.facts = push(g.facts, Fact { text: text, th: th, lhs: -1, tf: true, br: true, sb: sb, sels: array(0, ""), syms: syms, tsels: tsels, imp: false, dat: dat, gated: false })
+    var c = g.cache_tt
+    g.cache_tt = ix_none()
+    ix_put_new_h(&c, text, th, id)
+    g.cache_tt = c
+    push_unless_last(&assume, id)
+}
+
+fn push_forall_with(inout g: G, inout assume: [Int], text: Str, br: Bool, syms: [Int], sels: [Str], dat: [Int]) {
+    let th = str_hash(text)
+    var old = -1
+    if br {
+        old = ix_get_h(g.fcache, text, th)
+    } else {
+        old = ix_get_h(g.fcache_f, text, th)
+    }
+    if old >= 0 {
+        push_unless_last(&assume, old)
+        return
+    }
+    let id = len(g.facts)
+    g.facts = push(g.facts, Fact { text: text, th: th, lhs: -1, tf: true, br: br, sb: false, sels: sels, syms: syms, tsels: array(0, ""), imp: false, dat: dat, gated: false })
+    if br {
+        var c = g.fcache
+        g.fcache = ix_none()
+        ix_put_new_h(&c, text, th, id)
+        g.fcache = c
+    } else {
+        var c = g.fcache_f
+        g.fcache_f = ix_none()
+        ix_put_new_h(&c, text, th, id)
+        g.fcache_f = c
+    }
+    assume = push(assume, id)
+}
+
 // A quantified type fact (src/verify.rs push_forall_fact): interned once,
 // gated on the selectors it reads.
 fn push_forall_fact(inout g: G, inout assume: [Int], text: Str, br: Bool) {
-    let key = text + "\n" + flag(br)
-    let old = ix_get(g.fcache, key)
+    let th = str_hash(text)
+    var old = -1
+    if br {
+        old = ix_get_h(g.fcache, text, th)
+    } else {
+        old = ix_get_h(g.fcache_f, text, th)
+    }
     if old >= 0 {
         push_unless_last(&assume, old)
         return
     }
     let ex = extract(text, len(g.decls), true)
     let id = len(g.facts)
-    g.facts = push(g.facts, Fact { text: text, lhs: -1, tf: true, br: br, sb: false, sels: ex.sels, syms: ex.syms, tsels: array(0, ""), imp: false, dat: ex.dat, gated: false })
-    var c = g.fcache
-    g.fcache = ix_none()
-    ix_put(&c, key, id)
-    g.fcache = c
+    g.facts = push(g.facts, Fact { text: text, th: th, lhs: -1, tf: true, br: br, sb: false, sels: ex.sels, syms: ex.syms, tsels: array(0, ""), imp: false, dat: ex.dat, gated: false })
+    if br {
+        var c = g.fcache
+        g.fcache = ix_none()
+        ix_put_new_h(&c, text, th, id)
+        g.fcache = c
+    } else {
+        var c = g.fcache_f
+        g.fcache_f = ix_none()
+        ix_put_new_h(&c, text, th, id)
+        g.fcache_f = c
+    }
     assume = push(assume, id)
 }
 
@@ -1998,8 +2306,20 @@ fn default_of(inout g: G, t: Str) -> Str {
 
 // Every byte of a string is in 0..256.
 fn str_bytes_fact(qdepth: Int, t: Str) -> Str {
-    let k = "k$" + to_str(qdepth)
-    return "(forall ((" + k + " Int)) (and (<= 0 (select (dat_Str " + t + ") " + k + ")) (<= (select (dat_Str " + t + ") " + k + ") 255)))"
+    var k = "k$"
+    k = k + to_str(qdepth)
+    var s = "(forall (("
+    s = s + k
+    s = s + " Int)) (and (<= 0 (select (dat_Str "
+    s = s + t
+    s = s + ") "
+    s = s + k
+    s = s + ")) (<= (select (dat_Str "
+    s = s + t
+    s = s + ") "
+    s = s + k
+    s = s + ") 255)))"
+    return s
 }
 
 // The SMT term of a string literal: short ones inline, longer ones bound
@@ -2193,7 +2513,148 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
     return out
 }
 
-fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
+struct TF { text: Str, sels: [Str], ok: Bool }
+
+fn type_facts_plain(inout g: G, ty: Str, t: Str, base_sels: [Str], inout out: [TF], fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    if ty == "Int" {
+        out = push(out, TF { text: in_range(t), sels: base_sels, ok: true })
+        return true
+    }
+    if ty == "F64" {
+        out = push(out, TF { text: finite(t), sels: base_sels, ok: true })
+        return true
+    }
+    if ty == "Str" {
+        var ls = base_sels
+        insert_str_in(&ls, "ln_Str")
+        var s = "(and (<= 0 (ln_Str "
+        s = s + t
+        s = s + ")) (<= (ln_Str "
+        s = s + t
+        s = s + ") 9223372036854775807))"
+        out = push(out, TF { text: s, sels: ls, ok: true })
+        if g.wf_body {
+            return true
+        }
+        var ds = base_sels
+        insert_str_in(&ds, "dat_Str")
+        out = push(out, TF { text: str_bytes_fact(g.qdepth, t), sels: ds, ok: true })
+        return true
+    }
+    if is_arr(ty) {
+        let e = arr_elem(ty)
+        let a = arr_name(g.prog, e)
+        let lna = "ln_" + a
+        var ls = base_sels
+        insert_str_in(&ls, lna)
+        var s = "(and (<= 0 ("
+        s = s + lna
+        s = s + " "
+        s = s + t
+        s = s + ")) (<= ("
+        s = s + lna
+        s = s + " "
+        s = s + t
+        s = s + ") 9223372036854775807))"
+        out = push(out, TF { text: s, sels: ls, ok: true })
+        if g.wf_body {
+            return true
+        }
+        if has(g.prog.rec_types, tbase(g.prog, e)) {
+            return true
+        }
+        let q = g.qdepth
+        if q < 0 || q >= 1000000 {
+            return false
+        }
+        var k = "k$"
+        k = k + to_str(q)
+        let data = "dat_" + a
+        var isels = ls
+        insert_str_in(&isels, data)
+        var elem = "(select ("
+        elem = elem + data
+        elem = elem + " "
+        elem = elem + t
+        elem = elem + ") "
+        elem = elem + k
+        elem = elem + ")"
+        var inner = array(0, TF { text: "", sels: array(0, ""), ok: false })
+        g.qdepth = q + 1
+        let ok = type_facts_plain(&g, e, elem, isels, &inner, fuel - 1)
+        g.qdepth = q
+        if !ok {
+            return false
+        }
+        if len(inner) == 0 {
+            return true
+        }
+        var pfx = "(forall (("
+        pfx = pfx + k
+        pfx = pfx + " Int)) (=> (and (<= 0 "
+        pfx = pfx + k
+        pfx = pfx + ") (< "
+        pfx = pfx + k
+        pfx = pfx + " ("
+        pfx = pfx + lna
+        pfx = pfx + " "
+        pfx = pfx + t
+        pfx = pfx + "))) "
+        var j = 0
+        while j < len(inner)
+            invariant 0 <= j && j <= len(inner)
+            decreases len(inner) - j
+        {
+            var ftxt = pfx
+            ftxt = ftxt + inner[j].text
+            ftxt = ftxt + "))"
+            out = push(out, TF { text: ftxt, sels: inner[j].sels, ok: inner[j].ok })
+            j = j + 1
+        }
+        return true
+    }
+    if ty == "Bool" || ty == "()" || is_cap(ty) || no_facts(ty) {
+        return true
+    }
+    let si = struct_of(g.prog, ty)
+    if si >= 0 {
+        let sd = g.prog.structs[si]
+        if starts(sd.smt, "dat_") {
+            return false
+        }
+        var j = 0
+        while j < len(sd.fields)
+            invariant 0 <= j && j <= len(sd.fields)
+            decreases len(sd.fields) - j
+        {
+            var sel = sd.smt
+            sel = sel + "__"
+            sel = sel + sd.fields[j].name
+            var ft = "("
+            ft = ft + sel
+            ft = ft + " "
+            ft = ft + t
+            ft = ft + ")"
+            var fs = base_sels
+            insert_str_in(&fs, sel)
+            let ok = type_facts_plain(&g, sd.fields[j].ty, ft, fs, &out, fuel - 1)
+            if !ok {
+                return false
+            }
+            j = j + 1
+        }
+        return true
+    }
+    return false
+}
+
+fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [Int], sels: [Str], dat: [Int], fuel: Int)
     requires fuel >= 0
     decreases fuel
 {
@@ -2201,47 +2662,139 @@ fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
         unported(&g, "nesting too deep")
         return
     }
+    if ty == "Bool" || ty == "()" || is_cap(ty) {
+        return
+    }
     if ty == "Int" {
-        push_sel_bound(&g, &assume, in_range(t))
+        var s1 = "(<= (- 9223372036854775808) "
+        s1 = s1 + t
+        s1 = s1 + ")"
+        push_sel_bound_with(&g, &assume, s1, syms, sels, dat)
+        var s2 = "(<= "
+        s2 = s2 + t
+        s2 = s2 + " 9223372036854775807)"
+        push_sel_bound_with(&g, &assume, s2, syms, sels, dat)
         return
     }
     if ty == "F64" {
-        push_sel_bound(&g, &assume, finite(t))
+        push_sel_bound_with(&g, &assume, finite(t), syms, sels, dat)
         return
     }
     if ty == "Str" {
-        push_sel_bound(&g, &assume, "(<= 0 (ln_Str " + t + "))")
-        push_sel_bound(&g, &assume, "(<= (ln_Str " + t + ") 9223372036854775807)")
+        var ls = sels
+        insert_str_in(&ls, "ln_Str")
+        var b1 = "(<= 0 (ln_Str "
+        b1 = b1 + t
+        b1 = b1 + "))"
+        push_sel_bound_with(&g, &assume, b1, syms, ls, dat)
+        var b2 = "(<= (ln_Str "
+        b2 = b2 + t
+        b2 = b2 + ") 9223372036854775807)"
+        push_sel_bound_with(&g, &assume, b2, syms, ls, dat)
+        var ds = sels
+        insert_str_in(&ds, "dat_Str")
         let bytes = str_bytes_fact(g.qdepth, t)
-        push_forall_fact(&g, &assume, bytes, true)
+        push_forall_with(&g, &assume, bytes, true, syms, ds, syms)
         return
     }
     if is_arr(ty) {
         let e = arr_elem(ty)
         let a = arr_name(g.prog, e)
-        push_sel_bound(&g, &assume, "(<= 0 (ln_" + a + " " + t + "))")
-        push_sel_bound(&g, &assume, "(<= (ln_" + a + " " + t + ") 9223372036854775807)")
+        let lna = "ln_" + a
+        var ls = sels
+        insert_str_in(&ls, lna)
+        var b1 = "(<= 0 ("
+        b1 = b1 + lna
+        b1 = b1 + " "
+        b1 = b1 + t
+        b1 = b1 + "))"
+        push_sel_bound_with(&g, &assume, b1, syms, ls, dat)
+        var b2 = "(<= ("
+        b2 = b2 + lna
+        b2 = b2 + " "
+        b2 = b2 + t
+        b2 = b2 + ") 9223372036854775807)"
+        push_sel_bound_with(&g, &assume, b2, syms, ls, dat)
         let q = g.qdepth
         if q < 0 || q >= 1000000 {
             unported(&g, "nesting too deep")
             return
         }
-        let k = "k$" + to_str(q)
-        g.qdepth = q + 1
-        let inner = type_facts_strings(&g, e, "(select (dat_" + a + " " + t + ") " + k + ")", fuel - 1)
-        g.qdepth = q
+        var k = "k$"
+        k = k + to_str(q)
+        let data = "dat_" + a
+        var elem = "(select ("
+        elem = elem + data
+        elem = elem + " "
+        elem = elem + t
+        elem = elem + ") "
+        elem = elem + k
+        elem = elem + ")"
         let builtin_elem = !refined(g.prog, e)
+        if builtin_elem {
+            var isels = ls
+            insert_str_in(&isels, data)
+            var inner = array(0, TF { text: "", sels: array(0, ""), ok: false })
+            g.qdepth = q + 1
+            let plain_ok = type_facts_plain(&g, e, elem, isels, &inner, fuel - 1)
+            g.qdepth = q
+            if plain_ok {
+                if len(inner) == 0 {
+                    return
+                }
+                var pfx = "(forall (("
+                pfx = pfx + k
+                pfx = pfx + " Int)) (=> (and (<= 0 "
+                pfx = pfx + k
+                pfx = pfx + ") (< "
+                pfx = pfx + k
+                pfx = pfx + " ("
+                pfx = pfx + lna
+                pfx = pfx + " "
+                pfx = pfx + t
+                pfx = pfx + "))) "
+                var j = 0
+                while j < len(inner)
+                    invariant 0 <= j && j <= len(inner)
+                    decreases len(inner) - j
+                {
+                    var ftxt = pfx
+                    ftxt = ftxt + inner[j].text
+                    ftxt = ftxt + "))"
+                    push_forall_with(&g, &assume, ftxt, true, syms, inner[j].sels, syms)
+                    j = j + 1
+                }
+                return
+            }
+        }
+        g.qdepth = q + 1
+        let inner = type_facts_strings(&g, e, elem, fuel - 1)
+        g.qdepth = q
+        if len(inner) == 0 {
+            return
+        }
+        var pfx = "(forall (("
+        pfx = pfx + k
+        pfx = pfx + " Int)) (=> (and (<= 0 "
+        pfx = pfx + k
+        pfx = pfx + ") (< "
+        pfx = pfx + k
+        pfx = pfx + " ("
+        pfx = pfx + lna
+        pfx = pfx + " "
+        pfx = pfx + t
+        pfx = pfx + "))) "
         var j = 0
         while j < len(inner)
             invariant 0 <= j && j <= len(inner)
             decreases len(inner) - j
         {
-            push_forall_fact(&g, &assume, "(forall ((" + k + " Int)) (=> (and (<= 0 " + k + ") (< " + k + " (ln_" + a + " " + t + "))) " + inner[j] + "))", builtin_elem)
+            var ftxt = pfx
+            ftxt = ftxt + inner[j]
+            ftxt = ftxt + "))"
+            push_forall_fact(&g, &assume, ftxt, builtin_elem)
             j = j + 1
         }
-        return
-    }
-    if ty == "Bool" || ty == "()" || is_cap(ty) {
         return
     }
     if has(g.prog.rec_types, ty) {
@@ -2251,7 +2804,7 @@ fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
     let i = ix_get(g.prog.tix, ty)
     if 0 <= i && i < len(g.prog.types) {
         let a = g.prog.types[i]
-        push_type_facts(&g, &assume, a.base, t, fuel - 1)
+        push_type_facts_ex(&g, &assume, a.base, t, syms, sels, dat, fuel - 1)
         var env = array(0, Bind { name: "", t: "", ty: "" })
         env = push(env, Bind { name: "self", t: t, ty: a.base })
         var scratch = array(0, 0)
@@ -2262,12 +2815,27 @@ fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
     let si = struct_of(g.prog, ty)
     if si >= 0 {
         let sd = g.prog.structs[si]
+        let ok_s = !starts(sd.smt, "dat_")
         var j = 0
         while j < len(sd.fields)
             invariant 0 <= j && j <= len(sd.fields)
             decreases len(sd.fields) - j
         {
-            push_type_facts(&g, &assume, sd.fields[j].ty, "(" + sd.smt + "__" + sd.fields[j].name + " " + t + ")", fuel - 1)
+            var sel = sd.smt
+            sel = sel + "__"
+            sel = sel + sd.fields[j].name
+            var ft = "("
+            ft = ft + sel
+            ft = ft + " "
+            ft = ft + t
+            ft = ft + ")"
+            if ok_s {
+                var fs = sels
+                insert_str_in(&fs, sel)
+                push_type_facts_ex(&g, &assume, sd.fields[j].ty, ft, syms, fs, dat, fuel - 1)
+            } else {
+                push_type_facts(&g, &assume, sd.fields[j].ty, ft, fuel - 1)
+            }
             j = j + 1
         }
         return
@@ -2310,6 +2878,21 @@ fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
         return
     }
     unported(&g, "values of type " + ty)
+}
+
+fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    if ty == "Bool" || ty == "()" || is_cap(ty) {
+        return
+    }
+    let et = extract(t, len(g.decls), true)
+    push_type_facts_ex(&g, &assume, ty, t, et.syms, et.sels, et.dat, fuel - 1)
 }
 
 fn check_refinement(inout g: G, want: Str, term: Str, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
@@ -3860,29 +4443,101 @@ fn all_known(known: Ix, ps: [Str]) -> Bool {
 
 // Adds p to the set; whether it was new.
 fn learn(inout known: Ix, p: Str) -> Bool {
-    if ix_get(known, p) >= 0 {
+    let h = str_hash(p)
+    if ix_find(known, p, h) >= 0 {
         return false
     }
-    ix_put(&known, p, 1)
+    ix_put_new_h(&known, p, h, 1)
     return true
+}
+
+fn join_rem(rem: [Str]) -> SG {
+    if len(rem) == 0 {
+        return SG { some: false, goal: "" }
+    }
+    if len(rem) == 1 {
+        return SG { some: true, goal: rem[0] }
+    }
+    var o = "(and"
+    var i = 0
+    while i < len(rem)
+        invariant 0 <= i && i <= len(rem)
+        decreases len(rem) - i
+    {
+        o = o + " " + rem[i]
+        i = i + 1
+    }
+    return SG { some: true, goal: o + ")" }
 }
 
 fn simplify_goal(g: G, v: Vc) -> SG {
     var parts = array(0, "")
     split_and(v.goal, &parts, 1000000)
-    var trivial = true
+    let np = len(parts)
+    var matched = array(np, false)
+    var phs = array(np, 0)
+    var rem_cnt = 0
     var i = 0
-    while i < len(parts)
-        invariant 0 <= i && i <= len(parts)
-        decreases len(parts) - i
+    while i < np
+        invariant 0 <= i && i <= np && np == len(parts) && len(matched) == np && len(phs) == np && 0 <= rem_cnt && rem_cnt <= i
+        decreases np - i
     {
-        if !is_trivial_atom(parts[i]) {
-            trivial = false
+        if is_trivial_atom(parts[i]) {
+            matched[i] = true
+        } else {
+            phs[i] = str_hash(parts[i])
+            rem_cnt = rem_cnt + 1
         }
         i = i + 1
     }
-    if trivial {
+    if rem_cnt == 0 {
         return SG { some: false, goal: "" }
+    }
+    let nf = len(g.facts)
+    var has_imp = false
+    i = 0
+    while i < len(v.assume)
+        invariant 0 <= i && i <= len(v.assume) && len(matched) == np && len(phs) == np && 0 <= rem_cnt && rem_cnt <= np
+        decreases len(v.assume) - i
+    {
+        let fid = v.assume[i]
+        if 0 <= fid && fid < nf {
+            if !(g.facts[fid].tf && len(g.facts[fid].sels) > 0) {
+                if g.facts[fid].imp {
+                    has_imp = true
+                }
+                let fth = g.facts[fid].th
+                var k = 0
+                while k < np && rem_cnt > 0
+                    invariant 0 <= k && k <= np && len(matched) == np && len(phs) == np && 0 <= rem_cnt && rem_cnt <= np
+                    decreases np - k
+                {
+                    if !matched[k] && phs[k] == fth && g.facts[fid].text == parts[k] {
+                        matched[k] = true
+                        rem_cnt = rem_cnt - 1
+                    }
+                    k = k + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    if rem_cnt == 0 {
+        return SG { some: false, goal: "" }
+    }
+    if !has_imp {
+        var rem0 = array(0, "")
+        i = 0
+        while i < np
+            invariant 0 <= i && i <= np && len(matched) == np
+            decreases np - i
+        {
+            if !matched[i] {
+                rem0 = push(rem0, parts[i])
+            }
+            i = i + 1
+        }
+        return join_rem(rem0)
     }
     var known = ix_sized(len(v.assume))
     var imps = array(0, "")
@@ -3892,18 +4547,17 @@ fn simplify_goal(g: G, v: Vc) -> SG {
         decreases len(v.assume) - i
     {
         let fid = v.assume[i]
-        if 0 <= fid && fid < len(g.facts) {
-            let fx = g.facts[fid]
-            if !(fx.tf && len(fx.sels) > 0) {
-                let d7 = learn(&known, fx.text)
-                if fx.imp {
-                    imps = push(imps, fx.text)
+        if 0 <= fid && fid < nf {
+            if !(g.facts[fid].tf && len(g.facts[fid].sels) > 0) {
+                ix_put_h(&known, g.facts[fid].text, g.facts[fid].th, 1)
+                if g.facts[fid].imp {
+                    imps = push(imps, g.facts[fid].text)
                 }
             }
         }
         i = i + 1
     }
-    if !all_known(known, parts) && len(imps) > 0 && len(imps) < 1000000000 {
+    if len(imps) > 0 && len(imps) < 1000000000 {
         var fired = array(len(imps), false)
         var changed = true
         // a round that changes something fires an implication not fired before
@@ -3959,31 +4613,16 @@ fn simplify_goal(g: G, v: Vc) -> SG {
     }
     var rem = array(0, "")
     i = 0
-    while i < len(parts)
-        invariant 0 <= i && i <= len(parts)
-        decreases len(parts) - i
+    while i < np
+        invariant 0 <= i && i <= np && len(matched) == np && len(phs) == np
+        decreases np - i
     {
-        if !known_or_trivial(known, parts[i]) {
+        if !matched[i] && ix_get_h(known, parts[i], phs[i]) < 0 {
             rem = push(rem, parts[i])
         }
         i = i + 1
     }
-    if len(rem) == 0 {
-        return SG { some: false, goal: "" }
-    }
-    if len(rem) == 1 {
-        return SG { some: true, goal: rem[0] }
-    }
-    var o = "(and"
-    i = 0
-    while i < len(rem)
-        invariant 0 <= i && i <= len(rem)
-        decreases len(rem) - i
-    {
-        o = o + " " + rem[i]
-        i = i + 1
-    }
-    return SG { some: true, goal: o + ")" }
+    return join_rem(rem)
 }
 
 // The facts an obligation keeps (cone of influence) and the constants they
@@ -4063,7 +4702,7 @@ fn add_sels(inout set: Ix, xs: [Str]) -> Bool {
 }
 
 fn no_fact() -> Fact {
-    return Fact { text: "", lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }
+    return Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }
 }
 
 fn fact_at(g: G, fid: Int) -> Fact {
@@ -4075,6 +4714,7 @@ fn fact_at(g: G, fid: Int) -> Fact {
 
 fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
     let nd = len(g.decls)
+    let nf = len(g.facts)
     let ge = extract(goal, nd, true)
     var needed = array(nd, false)
     let d8 = set_flags(&needed, ge.syms)
@@ -4085,6 +4725,7 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
     let n = len(v.assume)
     var keep = array(n, false)
     var dat_prop_done = array(n, false)
+    var skip_fp = array(n, false)
     let ns = len(g.slit_facts)
     var slit_len = array(ns, false)
     var slit_full = array(ns, false)
@@ -4098,11 +4739,14 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
         decreases i
     {
         i = i - 1
-        let fx = fact_at(g, v.assume[i])
-        if fx.lhs < 0 && !fx.tf {
-            let d11 = set_flags(&constrained, fx.syms)
-        } else if fx.lhs >= 0 && flag_at(constrained, fx.lhs) {
-            let d12 = set_flags(&constrained, fx.syms)
+        let fid = v.assume[i]
+        if 0 <= fid && fid < nf {
+            let lhs = g.facts[fid].lhs
+            if lhs < 0 && !g.facts[fid].tf {
+                let d11 = set_flags(&constrained, g.facts[fid].syms)
+            } else if lhs >= 0 && flag_at(constrained, lhs) {
+                let d12 = set_flags(&constrained, g.facts[fid].syms)
+            }
         }
     }
     // every round that changes something adds a constant, a constant whose
@@ -4112,13 +4756,23 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
         bound = 2 * nd + len(ge.sels) + 2
     }
     i = 0
-    while i < n && bound < 1000000000000
-        invariant 0 <= i && 0 <= bound
+    while i < n
+        invariant 0 <= i && i <= n && 0 <= bound && len(skip_fp) == n
         decreases n - i
     {
-        let k = len(fact_at(g, v.assume[i]).tsels)
-        if k < 1000000 {
-            bound = bound + k
+        let fid = v.assume[i]
+        if 0 <= fid && fid < nf {
+            if bound < 1000000000000 {
+                let k = len(g.facts[fid].tsels)
+                if k < 1000000 {
+                    bound = bound + k
+                }
+            }
+            if g.facts[fid].tf && (len(g.facts[fid].sels) > 0 || g.facts[fid].sb) {
+                skip_fp[i] = true
+            }
+        } else {
+            skip_fp[i] = true
         }
         i = i + 1
     }
@@ -4131,90 +4785,108 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
         changed = false
         round = round + 1
         var idx = 0
-        while idx < n && idx < len(keep) && idx < len(dat_prop_done)
+        while idx < n && idx < len(keep) && idx < len(dat_prop_done) && idx < len(skip_fp)
             invariant 0 <= idx
             decreases n - idx
         {
-            let fx = fact_at(g, v.assume[idx])
-            if fx.tf && (len(fx.sels) > 0 || fx.sb) {
-                // quantified element invariants and built-in bounds add no
-                // needed symbol or selector: checked once after the fixpoint
-            } else if keep[idx] {
-                // the data of a kept definition's constant is needed later
-                if !dat_prop_done[idx] && fx.lhs >= 0 && flag_at(dat_needed, fx.lhs) && !starts(fx.text, "(= (ln_") {
-                    dat_prop_done[idx] = true
-                    let c4 = set_flags(&dat_needed, fx.syms)
-                    if c4 {
-                        changed = true
-                    }
-                }
-            } else if len(fx.sels) > 0 {
-                // definitions that need selectors (`str_cat`)
-                var var_needed = any_flag(needed, fx.syms)
-                if fx.lhs >= 0 {
-                    var_needed = flag_at(needed, fx.lhs) || (flag_at(constrained, fx.lhs) && any_flag(needed, fx.syms))
-                }
-                if var_needed && all_in(needed_sels, fx.sels) {
-                    keep[idx] = true
-                    if fx.lhs >= 0 {
-                        let c0 = set_flags(&needed, fx.syms)
-                        if c0 {
-                            changed = true
+            if !skip_fp[idx] {
+                let fid = v.assume[idx]
+                if 0 <= fid && fid < nf {
+                    let lhs = g.facts[fid].lhs
+                    if keep[idx] {
+                        // the data of a kept definition's constant is needed later
+                        if !dat_prop_done[idx] {
+                            if lhs >= 0 && !starts(g.facts[fid].text, "(= (ln_") {
+                                if flag_at(dat_needed, lhs) {
+                                    dat_prop_done[idx] = true
+                                    skip_fp[idx] = true
+                                    let c4 = set_flags(&dat_needed, g.facts[fid].syms)
+                                    if c4 {
+                                        changed = true
+                                    }
+                                }
+                            } else {
+                                dat_prop_done[idx] = true
+                                skip_fp[idx] = true
+                            }
                         }
-                    }
-                }
-            } else if fx.gated {
-                var dat_hit = false
-                var q = 0
-                while q < len(fx.tsels)
-                    invariant 0 <= q && q <= len(fx.tsels)
-                    decreases len(fx.tsels) - q
-                {
-                    if starts(fx.tsels[q], "dat_") && ix_get(needed_sels, fx.tsels[q]) >= 0 {
-                        dat_hit = true
-                    }
-                    q = q + 1
-                }
-                var sym_hit = any_flag(dat_needed, fx.dat)
-                if len(fx.dat) == 0 {
-                    sym_hit = len(fx.syms) == 0 || any_flag(needed, fx.syms)
-                }
-                if dat_hit && sym_hit {
-                    keep[idx] = true
-                    let c1 = set_flags(&needed, fx.syms)
-                    let c2 = set_flags(&dat_needed, fx.dat)
-                    let c3 = add_sels(&needed_sels, fx.tsels)
-                    if c1 || c2 || c3 {
-                        changed = true
-                    }
-                }
-            } else if fx.lhs >= 0 {
-                if flag_at(needed, fx.lhs) || (flag_at(constrained, fx.lhs) && any_flag(needed, fx.syms)) {
-                    keep[idx] = true
-                    let c1 = set_flags(&needed, fx.syms)
-                    let c2 = set_flags(&dat_needed, fx.dat)
-                    if c1 || c2 {
-                        changed = true
-                    }
-                    if flag_at(dat_needed, fx.lhs) && !starts(fx.text, "(= (ln_") {
+                    } else if len(g.facts[fid].sels) > 0 {
+                        // definitions that need selectors (`str_cat`)
+                        var var_needed = any_flag(needed, g.facts[fid].syms)
+                        if lhs >= 0 {
+                            var_needed = flag_at(needed, lhs) || (flag_at(constrained, lhs) && any_flag(needed, g.facts[fid].syms))
+                        }
+                        if var_needed && all_in(needed_sels, g.facts[fid].sels) {
+                            keep[idx] = true
+                            if lhs < 0 {
+                                dat_prop_done[idx] = true
+                                skip_fp[idx] = true
+                            } else {
+                                let c0 = set_flags(&needed, g.facts[fid].syms)
+                                if c0 {
+                                    changed = true
+                                }
+                            }
+                        }
+                    } else if g.facts[fid].gated {
+                        var dat_hit = false
+                        var q = 0
+                        while q < len(g.facts[fid].tsels)
+                            invariant 0 <= q && q <= len(g.facts[fid].tsels)
+                            decreases len(g.facts[fid].tsels) - q
+                        {
+                            if starts(g.facts[fid].tsels[q], "dat_") && ix_get(needed_sels, g.facts[fid].tsels[q]) >= 0 {
+                                dat_hit = true
+                            }
+                            q = q + 1
+                        }
+                        var sym_hit = any_flag(dat_needed, g.facts[fid].dat)
+                        if len(g.facts[fid].dat) == 0 {
+                            sym_hit = len(g.facts[fid].syms) == 0 || any_flag(needed, g.facts[fid].syms)
+                        }
+                        if dat_hit && sym_hit {
+                            keep[idx] = true
+                            dat_prop_done[idx] = true
+                            skip_fp[idx] = true
+                            let c1 = set_flags(&needed, g.facts[fid].syms)
+                            let c2 = set_flags(&dat_needed, g.facts[fid].dat)
+                            let c3 = add_sels(&needed_sels, g.facts[fid].tsels)
+                            if c1 || c2 || c3 {
+                                changed = true
+                            }
+                        }
+                    } else if lhs >= 0 {
+                        if flag_at(needed, lhs) || (flag_at(constrained, lhs) && any_flag(needed, g.facts[fid].syms)) {
+                            keep[idx] = true
+                            let c1 = set_flags(&needed, g.facts[fid].syms)
+                            let c2 = set_flags(&dat_needed, g.facts[fid].dat)
+                            if c1 || c2 {
+                                changed = true
+                            }
+                            if flag_at(dat_needed, lhs) && !starts(g.facts[fid].text, "(= (ln_") {
+                                dat_prop_done[idx] = true
+                                skip_fp[idx] = true
+                                let c5 = set_flags(&dat_needed, g.facts[fid].syms)
+                                if c5 {
+                                    changed = true
+                                }
+                            }
+                            let c6 = add_sels(&needed_sels, g.facts[fid].tsels)
+                            if c6 {
+                                changed = true
+                            }
+                        }
+                    } else if len(g.facts[fid].syms) == 0 || any_flag(needed, g.facts[fid].syms) {
+                        keep[idx] = true
                         dat_prop_done[idx] = true
-                        let c5 = set_flags(&dat_needed, fx.syms)
-                        if c5 {
+                        skip_fp[idx] = true
+                        let c1 = set_flags(&needed, g.facts[fid].syms)
+                        let c2 = set_flags(&dat_needed, g.facts[fid].dat)
+                        let c3 = add_sels(&needed_sels, g.facts[fid].tsels)
+                        if c1 || c2 || c3 {
                             changed = true
                         }
                     }
-                    let c6 = add_sels(&needed_sels, fx.tsels)
-                    if c6 {
-                        changed = true
-                    }
-                }
-            } else if len(fx.syms) == 0 || any_flag(needed, fx.syms) {
-                keep[idx] = true
-                let c1 = set_flags(&needed, fx.syms)
-                let c2 = set_flags(&dat_needed, fx.dat)
-                let c3 = add_sels(&needed_sels, fx.tsels)
-                if c1 || c2 || c3 {
-                    changed = true
                 }
             }
             idx = idx + 1
@@ -4244,19 +4916,21 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
         invariant 0 <= idx
         decreases n - idx
     {
-        let fx = fact_at(g, v.assume[idx])
-        if fx.sb {
-            if any_flag(needed, fx.syms) && sel_bounds_needed(needed_sels, fx.tsels) {
+        let fid = v.assume[idx]
+        if 0 <= fid && fid < nf {
+            if g.facts[fid].sb {
+                if any_flag(needed, g.facts[fid].syms) && sel_bounds_needed(needed_sels, g.facts[fid].tsels) {
+                    keep[idx] = true
+                }
+            } else if g.facts[fid].tf && len(g.facts[fid].sels) > 0 && any_flag(dat_needed, g.facts[fid].syms) && all_in(needed_sels, g.facts[fid].sels) {
                 keep[idx] = true
             }
-        } else if fx.tf && len(fx.sels) > 0 && any_flag(dat_needed, fx.syms) && all_in(needed_sels, fx.sels) {
-            keep[idx] = true
         }
         idx = idx + 1
     }
     // string literal facts first, so that consecutive obligations share them
     var out = array(0, 0)
-    var seen = array(len(g.facts), false)
+    var seen = array(nf, false)
     var j = 0
     while j < ns && j < len(slit_len) && j < len(slit_full)
         invariant 0 <= j
@@ -4279,20 +4953,27 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
         }
         idx = idx + 1
     }
-    var used = ge.syms
+    var used_b = array(nd, false)
+    let d14 = set_flags(&used_b, ge.syms)
     idx = 0
     while idx < len(out)
         invariant 0 <= idx && idx <= len(out)
         decreases len(out) - idx
     {
-        let ss = fact_at(g, out[idx]).syms
-        var q = 0
-        while q < len(ss)
-            invariant 0 <= q && q <= len(ss)
-            decreases len(ss) - q
-        {
-            used = insert_int(used, ss[q])
-            q = q + 1
+        let fid = out[idx]
+        if 0 <= fid && fid < nf {
+            let d15 = set_flags(&used_b, g.facts[fid].syms)
+        }
+        idx = idx + 1
+    }
+    var used = array(0, 0)
+    idx = 0
+    while idx < nd && idx < len(used_b)
+        invariant 0 <= idx
+        decreases nd - idx
+    {
+        if used_b[idx] {
+            used = push(used, idx)
         }
         idx = idx + 1
     }
@@ -5542,6 +6223,23 @@ fn slice_ints(xs: [Int], a: Int, b: Int) -> [Int] {
     return out
 }
 
+fn unguarded_at(g: G, fid: Int, const_id: Int, defined: [Int]) -> Bool {
+    if fid < 0 || fid >= len(g.facts) || !g.facts[fid].br || len(g.facts[fid].syms) == 0 || contains(g.facts[fid].text, "|op_") {
+        return false
+    }
+    var i = 0
+    while i < len(g.facts[fid].syms)
+        invariant 0 <= i && i <= len(g.facts[fid].syms)
+        decreases len(g.facts[fid].syms) - i
+    {
+        if g.facts[fid].syms[i] < const_id || has_int(defined, g.facts[fid].syms[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
 // A built-in range fact about constants made in a branch and defined by
 // nothing: true of some value whichever branch runs, so it needs no guard.
 fn unguarded(f: Fact, const_id: Int, defined: [Int]) -> Bool {
@@ -5628,8 +6326,7 @@ fn try_merge_if(inout g: G, c: Str, base: Base, then_start: Int, else_start: Int
     {
         let fid = both[i]
         if 0 <= fid && fid < len(g.facts) {
-            let fx = g.facts[fid]
-            if fx.lhs < 0 && !unguarded(fx, base.const_id, defined) && (contains(fx.text, "(forall ") || contains(fx.text, "(exists ")) {
+            if g.facts[fid].lhs < 0 && (contains(g.facts[fid].text, "(forall ") || contains(g.facts[fid].text, "(exists ")) && !unguarded_at(g, fid, base.const_id, defined) {
                 return no_states()
             }
         }
@@ -5662,11 +6359,11 @@ fn try_merge_if(inout g: G, c: Str, base: Base, then_start: Int, else_start: Int
         {
             let fid = facts[j]
             if 0 <= fid && fid < len(g.facts) {
-                let fx = g.facts[fid]
-                if fx.lhs >= 0 || unguarded(fx, base.const_id, defined) {
+                if g.facts[fid].lhs >= 0 || unguarded_at(g, fid, base.const_id, defined) {
                     sa = push(sa, fid)
                 } else {
-                    push_fact(&g, &sa, "(=> " + guard + " " + fx.text + ")")
+                    let ft = g.facts[fid].text
+                    push_fact(&g, &sa, "(=> " + guard + " " + ft + ")")
                 }
             }
             j = j + 1
@@ -5813,8 +6510,9 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             syms = insert_int(syms, es.syms[q])
             q = q + 1
         }
+        let ftxt = "(= " + c + " (mk_" + sd.smt + vals + "))"
         let fid = len(g.facts)
-        g.facts = push(g.facts, Fact { text: "(= " + c + " (mk_" + sd.smt + vals + "))", lhs: cid, tf: false, br: false, sb: false, sels: array(0, ""), syms: syms, tsels: ev.sels, imp: false, dat: ev.dat, gated: false })
+        g.facts = push(g.facts, Fact { text: ftxt, th: str_hash(ftxt), lhs: cid, tf: false, br: false, sb: false, sels: array(0, ""), syms: syms, tsels: ev.sels, imp: false, dat: ev.dat, gated: false })
         st.assume = push(st.assume, fid)
         var env = st.env
         env_set(&env, s.text, c, ty)
