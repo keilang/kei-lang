@@ -6,12 +6,14 @@
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/genrt"
+// for the text of F64 seeds (verify.bits_text)
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
 
 // ---- extern tests (roadmap V9)
 
 fn has_sub(s: Str, sub: Str) -> Bool {
     var i = 0
-    while i + len(sub) <= len(s)
+    while len(sub) <= len(s) && i <= len(s) - len(sub)
         invariant 0 <= i
         decreases len(s) - i
     {
@@ -37,7 +39,7 @@ fn extern_testable(f: FDecl) -> Bool {
     var caps = 0
     var i = 0
     while i < len(f.params)
-        invariant 0 <= i
+        invariant 0 <= i && 0 <= caps && caps <= i
         decreases len(f.params) - i
     {
         let t = f.params[i].ty
@@ -60,20 +62,23 @@ fn extern_testable(f: FDecl) -> Bool {
 fn only_rand_clock(t: Str) -> Bool {
     var start = 0
     var i = 0
-    while i <= len(t)
-        invariant 0 <= start && start <= i
-        decreases len(t) + 1 - i
+    while i < len(t)
+        invariant 0 <= start && start <= i && i <= len(t)
+        decreases len(t) - i
     {
-        if i == len(t) || t[i] == '+' {
-            let m = substr(t, start, i)
-            if m != "Rand" && m != "Clock" {
+        if t[i] == '+' {
+            if !rand_or_clock(substr(t, start, i)) {
                 return false
             }
             start = i + 1
         }
         i = i + 1
     }
-    return true
+    return rand_or_clock(substr(t, start, len(t)))
+}
+
+fn rand_or_clock(m: Str) -> Bool {
+    return m == "Rand" || m == "Clock"
 }
 
 fn extern_test_suffix() -> Str {
@@ -405,7 +410,7 @@ fn composite_gens(g: Prog, ord: [Str]) -> Str {
             var leaf = 0
             var j = 0
             while j < len(vs)
-                invariant 0 <= j
+                invariant 0 <= j && 0 <= leaf && leaf <= j
                 decreases len(vs) - j
             {
                 if leaf < len(vs) && len(vs[j].fields) < len(vs[leaf].fields) {
@@ -490,6 +495,137 @@ fn array_gen(g: Prog, et: Str) -> Str {
 }
 
 // ---- the harness
+
+// Inputs to run first (solver seeds and saved regressions), one row of
+// argument values per line `NAME V1 V2 ...` (an F64 as its bits).
+pub struct Ints { vs: [Int] }
+pub struct Seeds { fns: [Str], rows: [Ints] }
+
+pub fn no_seeds() -> Seeds {
+    return Seeds { fns: array(0, ""), rows: array(0, Ints { vs: array(0, 0) }) }
+}
+
+// The seeds written one per line as `NAME V1 V2 ...`.
+pub fn parse_seeds(text: Str) -> Seeds {
+    var out = no_seeds()
+    var words = array(0, "")
+    // a last line without its newline ends too
+    let t = text + "\n"
+    var start = 0
+    var i = 0
+    while i < len(t)
+        invariant 0 <= start && start <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        let end_line = t[i] == '\n'
+        if end_line || t[i] == ' ' {
+            if i > start {
+                words = push(words, substr(t, start, i))
+            }
+            start = i + 1
+        }
+        if end_line {
+            if len(words) > 0 {
+                var vs = array(0, 0)
+                var j = 1
+                while j < len(words)
+                    invariant 1 <= j
+                    decreases len(words) - j
+                {
+                    vs = push(vs, int_of(words[j]))
+                    j = j + 1
+                }
+                out.fns = push(out.fns, words[0])
+                out.rows = push(out.rows, Ints { vs: vs })
+            }
+            words = array(0, "")
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// A decimal integer that fits in 64 bits (0 if it is not one).
+fn int_of(w: Str) -> Int {
+    var neg = false
+    var i = 0
+    if len(w) > 0 && w[0] == '-' {
+        neg = true
+        i = 1
+    }
+    // accumulated as a negative number, which reaches the minimum
+    var n = 0
+    while i < len(w)
+        invariant 0 <= i && n <= 0
+        decreases len(w) - i
+    {
+        let d = w[i] - '0'
+        if d < 0 || d > 9 || n < -922337203685477580 || (n == -922337203685477580 && d > 8) {
+            return 0
+        }
+        n = n * 10 - d
+        i = i + 1
+    }
+    if neg {
+        return n
+    }
+    if n == -9223372036854775807 - 1 {
+        return 0
+    }
+    return 0 - n
+}
+
+// The C initializers of f's seeds: `{ .a = INT64_C(1), ... }`, and how many.
+struct SeedRows { text: Str, n: Int }
+
+fn seed_rows(g: Prog, f: FDecl, seeds: Seeds) -> SeedRows {
+    var text = ""
+    var n = 0
+    var i = 0
+    while i < len(seeds.fns) && i < len(seeds.rows)
+        invariant 0 <= i && 0 <= n && n <= i
+        decreases len(seeds.fns) - i
+    {
+        let r = seeds.rows[i].vs
+        if seeds.fns[i] == f.name && len(r) == len(f.params) {
+            var parts = ""
+            var j = 0
+            while j < len(r) && j < len(f.params)
+                invariant 0 <= j
+                decreases len(r) - j
+            {
+                let pn = f.params[j].name
+                let b = base(g, f.params[j].ty)
+                var lit = "INT64_C(" + to_str(r[j]) + ")"
+                if r[j] == -9223372036854775807 - 1 {
+                    lit = "INT64_MIN"
+                }
+                if j > 0 {
+                    parts = parts + ", "
+                }
+                if b == "F64" {
+                    // the seed holds the bits of the value
+                    parts = parts + "." + pn + " = " + verify.bits_text(r[j])
+                } else if b == "Bool" {
+                    parts = parts + "." + pn + " = (" + lit + " != 0)"
+                } else {
+                    parts = parts + "." + pn + " = " + lit
+                }
+                j = j + 1
+            }
+            if n > 0 {
+                text = text + ", "
+            }
+            text = text + "{ " + parts + " }"
+            n = n + 1
+        }
+        i = i + 1
+    }
+    if n == 0 {
+        text = "{ 0 }"
+    }
+    return SeedRows { text: text, n: n }
+}
 
 struct Lens { names: [Str], ks: [Int] }
 
@@ -619,6 +755,7 @@ fn pkg_of(n: Str) -> Str {
     let dot = c_ident(".")
     var i = len(n) - len(dot)
     while i >= 0
+        invariant i <= len(n) - len(dot)
         decreases i + 1
     {
         if substr(n, i, i + len(dot)) == dot {
@@ -706,7 +843,7 @@ fn sorted_ints(xs: [Int]) -> [Int] {
 
 // The test functions of one testable function: its argument record, the
 // generator, the run, the printer, the outputs mode and the shrinker.
-fn fn_harness(g: Prog, f: FDecl) -> Str {
+fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
     let name = f.name
     var fields = ""
     var args = ""
@@ -754,7 +891,7 @@ fn fn_harness(g: Prog, f: FDecl) -> Str {
     var pi = 0
     i = 0
     while i < len(f.params)
-        invariant 0 <= i
+        invariant 0 <= i && 0 <= pi && pi <= i
         decreases len(f.params) - i
     {
         let pn = f.params[i].name
@@ -827,15 +964,16 @@ fn fn_harness(g: Prog, f: FDecl) -> Str {
     o = o + "    printf(\",\\\"out\\\":\"); " + show + " printf(\"}\\n\");\n"
     o = o + "    return 0;\n}\n"
     o = o + "static int kshrink_" + name + "(ka_" + name + " *a) {\n" + shrink + "    return 0;\n}\n"
-    // solver seeds (none here: `kei test` passes them, R6b)
-    o = o + "static const ka_" + name + " kseeds_" + name + "[] = { { 0 } };\nstatic const int knseeds_" + name + " = 0;\n"
+    // solver seeds (scalar-only functions) and saved regressions
+    let rows = seed_rows(g, f, seeds)
+    o = o + "static const ka_" + name + " kseeds_" + name + "[] = { " + rows.text + " };\nstatic const int knseeds_" + name + " = " + to_str(rows.n) + ";\n"
     return o
 }
 
 // The harness: the prelude, the types' generators, each testable
 // function's test functions and `main`, which runs `iterations` cases of
 // each from `seed`.
-pub fn harness(g: Prog, iterations: Int, seed: Int) -> Str {
+pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
     var o = genrt.harness_prelude() + harness_types(g)
     let fns = testable(g)
     var i = 0
@@ -844,7 +982,7 @@ pub fn harness(g: Prog, iterations: Int, seed: Int) -> Str {
         decreases len(fns) - i
     {
         if 0 <= fns[i] && fns[i] < len(g.fns) {
-            o = o + fn_harness(g, g.fns[fns[i]])
+            o = o + fn_harness(g, g.fns[fns[i]], seeds)
         }
         i = i + 1
     }

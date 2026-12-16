@@ -6,7 +6,9 @@
 //! the repository, in both modes.
 //!
 //! Roadmap R6b: likewise for the property-based test harness of `kei test`
-//! (`kei __c --harness [--kei] PATH`), on every program and package.
+//! (`kei __c --harness [--kei] PATH`), on every program and package, and
+//! for the program `kei test --simulate` runs (`kei __c --simulate`) and
+//! the protocol explorer of `kei check-protocol` (`kei __c --explore`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,9 +16,7 @@ use std::process::Command;
 fn c_program(root: &Path, path: &str, mode: &str, port: bool) -> Option<String> {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_kei"));
     cmd.current_dir(root).arg("__c");
-    if !mode.is_empty() {
-        cmd.arg(mode);
-    }
+    cmd.args(mode.split_whitespace());
     if port {
         cmd.arg("--kei");
     }
@@ -66,12 +66,19 @@ fn packages(root: &Path) -> Vec<String> {
 #[test]
 fn kei_code_generator_writes_the_same_c() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut jobs: Vec<(String, &str)> = programs(root).into_iter().flat_map(|p| [(p.clone(), ""), (p, "--trusted")]).collect();
+    let mut jobs: Vec<(String, &str)> = programs(root).into_iter().flat_map(|p| [(p.clone(), ""), (p.clone(), "--trusted"), (p, "--simulate")]).collect();
     let mut tested = programs(root);
     tested.extend(packages(root));
     tested.sort();
     tested.dedup();
+    // the protocol explorer, on every program and package with a protocol
+    // (the Rust generator writes none for the rest)
+    jobs.extend(tested.iter().map(|p| (p.clone(), "--explore")));
     jobs.extend(tested.into_iter().map(|p| (p, "--harness")));
+    // values the solver found, given to the harness as seeds
+    jobs.push(("tests/harness/seeds.kei".to_string(), "--harness --seeds tests/harness/seeds.txt"));
+    // the loop states that `kei test` records to suggest invariants
+    jobs.push(("examples/search.kei".to_string(), "--harness --trace binary_search --trace max_of --trace reversed"));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results = std::sync::Mutex::new(Vec::new());
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -98,6 +105,13 @@ fn kei_code_generator_writes_the_same_c() {
     eprintln!("{same} programs with the same C; different: {}", differ.join(", "));
     // every program: the Kei generator replaces the Rust one (roadmap R6a)
     assert!(differ.is_empty(), "programs whose C differs: {}", differ.join(", "));
-    let harnesses = results.iter().filter(|r| r.1 == "--harness").count();
+    for opt in ["--seeds", "--trace"] {
+        assert!(results.iter().any(|r| r.1.contains(opt) && r.2), "no harness with {opt} was compared");
+    }
+    let harnesses = results.iter().filter(|r| r.1.starts_with("--harness")).count();
+    let simulations = results.iter().filter(|r| r.1 == "--simulate").count();
+    assert!(simulations >= 200, "only {simulations} simulations compared");
+    let explorers = results.iter().filter(|r| r.1 == "--explore").count();
+    assert!(explorers >= 10, "only {explorers} protocol explorers compared");
     assert!(same >= 450 + 150 && harnesses >= 150, "only {same} programs compared ({harnesses} harnesses)");
 }

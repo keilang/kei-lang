@@ -91,14 +91,9 @@ impl Outcome {
     }
 }
 
-/// Explore every protocol of `prog` to `b.depth` actions, and test every
-/// actor with `b.sequences` random sequences. With `mutants`, also run each
-/// action without its guards (only for a protocol that holds).
-pub fn run(prog: &Program, b: &Bounds, mutants: bool) -> Result<Report, String> {
-    if prog.protocols.is_empty() {
-        return Ok(Report::default());
-    }
-    let (depth, max_states) = (b.depth, b.max_states);
+/// The C program of the explorer: `prog` in checked mode, the harness
+/// printers and the explorer (`explore.rs`).
+pub fn explorer_source(prog: &Program) -> Result<String, String> {
     let cprog = crate::c_program(&crate::codegen::erase_ghosts(prog));
     let mut cg = crate::codegen::Cg::new(&cprog, crate::codegen::Mode::Checked);
     cg.program();
@@ -106,6 +101,36 @@ pub fn run(prog: &Program, b: &Bounds, mutants: bool) -> Result<Report, String> 
     c.push_str(crate::codegen::HARNESS_PRELUDE);
     c.push_str(&crate::codegen::harness_types(&cprog));
     c.push_str(&crate::explore::explorer(&cprog)?);
+    Ok(c)
+}
+
+/// The explorer of the program at `path` (`prog`) by compiler/gen (roadmap
+/// R6b, ADR 0070), or by src/codegen.rs with KEI_RUST_CODEGEN=1, under
+/// stage0, and when compiler/gen fails where src/codegen.rs does not.
+fn explorer_c(path: Option<&str>, prog: &Program) -> Result<String, String> {
+    let Some(path) = path.filter(|_| !crate::front::rust_codegen()) else { return explorer_source(prog) };
+    match crate::front::kei_explorer(path) {
+        Ok(c) if !c.is_empty() => Ok(c),
+        kei => {
+            let c = explorer_source(prog)?;
+            let why = kei.err().unwrap_or_else(|| "no C".into());
+            eprintln!("note: compiler/gen failed on the protocol explorer ({why}); using the Rust code generator");
+            Ok(c)
+        }
+    }
+}
+
+/// Explore every protocol of `prog` to `b.depth` actions, and test every
+/// actor with `b.sequences` random sequences. With `mutants`, also run each
+/// action without its guards (only for a protocol that holds).
+/// With `path`, the program's source, compiler/gen writes the explorer
+/// (roadmap R6b); without, src/codegen.rs from the program as given.
+pub fn run(path: Option<&str>, prog: &Program, b: &Bounds, mutants: bool) -> Result<Report, String> {
+    if prog.protocols.is_empty() {
+        return Ok(Report::default());
+    }
+    let (depth, max_states) = (b.depth, b.max_states);
+    let c = explorer_c(path, prog)?;
     let dir = crate::work_dir();
     let c_path = dir.join("explore.c");
     let exe = dir.join("explore");
@@ -467,8 +492,8 @@ fn line(r: &Outcome, depth: u64) -> String {
 
 /// `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N]
 /// [--steps N] [--seed N] [--json]`.
-pub fn cmd(prog: &Program, files: &[String], b: &Bounds, json_out: bool) -> i32 {
-    let rep = match run(prog, b, true) {
+pub fn cmd(path: &str, prog: &Program, files: &[String], b: &Bounds, json_out: bool) -> i32 {
+    let rep = match run(Some(path), prog, b, true) {
         Ok(r) => r,
         Err(e) => {
             let mut d = [Diag::error("K0501", Default::default(), e)];

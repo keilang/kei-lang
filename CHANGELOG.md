@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `kei test` の PBT ハーネス、`kei test --simulate` のプログラム、`kei check-protocol` の探索器の C も Kei 製にした（ロードマップ R6b、ADR 0070）: 既定で `compiler/gen`（`keifront --harness`・`--c --simulate`・`--c --explore`）が作る。ソルバーの種・保存した回帰入力（`--seeds`）とループ先頭の状態の記録（`--trace`）も扱う。`kei __c --harness [--seeds FILE] [--trace NAME]...`・`--simulate`・`--explore` が Rust 版と Kei 版の C を出し、`tests/codegen_port.rs` が全プログラムとパッケージ（ハーネス 274 件、シミュレーション、全プロトコル）で一字一句一致することを確かめる（計 984 件）。`KEI_RUST_CODEGEN=1` で Rust 版に戻せる
 - `kei build` の C 生成を Kei 製にした（ロードマップ R6a、ADR 0070）: 既定で `compiler/gen`（`keifront --c`）が C を作る。隠しコマンド `kei __c [--trusted] [--kei] PATH` が Rust 版（`src/codegen.rs`）または Kei 版の C を出し、`tests/codegen_port.rs` がリポジトリの全プログラム（checked・trusted の両モードで 458 件）について両者が一字一句一致することを確かめる。補題の消去・`opaque spec fn`・`F64`・固定幅整数と `U64`・`Hash`/`Show` の組み込み・文字列の大小比較・`scope`・タスク・チャネル・`select`・`Secret` を移し、並行処理と暗号（HACL*・libcrux・mldsa-native）のランタイムも `compiler/genrt` に入れた。`KEI_RUST_CODEGEN=1` で Rust 版に戻せる。Kei 版のフロントエンドを動かせないときは、その旨を表示して Rust 版で C を作る
 - `std/os.run_io(proc, argv, input)`: 外部プログラムを起動して `input` を標準入力に渡し、標準出力と終了コードを `Output { status, out }` で返す。入力の書き込みと出力の読み取りを並行して進めるため、大きな入出力でも詰まらず、相手が入力を読まずに終わっても呼び出し元は止まらない。Kei 版の検証器が Z3 を動かすために加えた（ADR 0067）
 - `std/os` の子プロセスとの対話: `start(proc, argv)` で起動したままの子プロセスに、`exchange(proc, c, input, until)` で入力を渡し、`until` と等しい行の手前までの出力を `Answer` で受け取る（子が先に終われば `Ended`）。`stop` で入力を閉じて終了を待つ。`read_line(con)` は標準入力を 1 行読む（読む前に標準出力を書き出す）。`keifront --serve` はこれらを使い、プログラムを 1 回だけ読み込んで Z3 を 1 つ起動したままにし、標準入力で指定された関数を証明する（ADR 0069）

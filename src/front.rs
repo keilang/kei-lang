@@ -31,6 +31,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("genrt/genrt.kei", include_str!("../compiler/genrt/genrt.kei")),
     ("gen/gen.kei", include_str!("../compiler/gen/gen.kei")),
     ("gen/harness.kei", include_str!("../compiler/gen/harness.kei")),
+    ("gen/explore.kei", include_str!("../compiler/gen/explore.kei")),
     ("verify/verify.kei", include_str!("../compiler/verify/verify.kei")),
     ("verify/smt.kei", include_str!("../compiler/verify/smt.kei")),
     ("verify/prove.kei", include_str!("../compiler/verify/prove.kei")),
@@ -46,6 +47,12 @@ pub type Failed = (Vec<Diag>, Vec<String>);
 
 pub fn stage0() -> bool {
     std::env::var("KEI_STAGE0").map(|v| !v.is_empty() && v != "0").unwrap_or(false)
+}
+
+/// The C programs are written by src/codegen.rs rather than compiler/gen:
+/// with KEI_RUST_CODEGEN=1, or under stage0 (roadmap R6, ADR 0070).
+pub fn rust_codegen() -> bool {
+    stage0() || std::env::var("KEI_RUST_CODEGEN").is_ok_and(|v| v == "1")
 }
 
 /// Load, link and type-check `path`.
@@ -133,10 +140,30 @@ pub fn kei_c(path: &str, trusted: bool) -> Result<String, String> {
     run_front(path, if trusted { &["--c", "--trusted"] } else { &["--c"] })
 }
 
+/// The program of `kei test --simulate` made by compiler/gen (roadmap R6b).
+pub fn kei_simulation(path: &str) -> Result<String, String> {
+    run_front(path, &["--c", "--simulate"])
+}
+
+/// The protocol explorer of `kei check-protocol` made by compiler/gen
+/// (roadmap R6b).
+pub fn kei_explorer(path: &str) -> Result<String, String> {
+    run_front(path, &["--c", "--explore"])
+}
+
 /// The C program of the property-based test harness of `path` (roadmap
 /// R6b) made by compiler/gen: `iterations` cases per function from `seed`.
-pub fn kei_harness(path: &str, iterations: u64, seed: u64) -> Result<String, String> {
-    run_front(path, &["--harness", &iterations.to_string(), &seed.to_string()])
+/// With `seeds`, a file of inputs to run first (`NAME V1 V2 ...` per line).
+/// The loops of the functions in `trace` print their states.
+pub fn kei_harness(path: &str, iterations: u64, seed: u64, seeds: Option<&Path>, trace: &[String]) -> Result<String, String> {
+    let mut args = vec!["--harness".to_string(), iterations.to_string(), seed.to_string()];
+    if let Some(f) = seeds {
+        args.extend(["--seeds".to_string(), f.display().to_string()]);
+    }
+    for t in trace {
+        args.extend(["--trace".to_string(), t.clone()]);
+    }
+    run_front(path, &args.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 /// The output of keifront with `args`, the build list of `path` and `path`.

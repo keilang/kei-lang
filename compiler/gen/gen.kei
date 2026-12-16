@@ -79,6 +79,9 @@ pub struct Cg {
     // predicates they use
     chan_out: Str,
     chan_done: [Str],
+    // the functions whose loops print their states (`kei test` traces them
+    // to suggest invariants, roadmap V6)
+    trace: [Str],
 }
 
 // An emitted expression: C source and Kei type.
@@ -2495,6 +2498,10 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         ci = ci + 1
     }
     line(&g, ind, "for (;;) {")
+    let fname = get_fn(g, fi).name
+    if has_str(g.trace, fname) {
+        trace_loop(&g, deeper(ind, 1), fname, s)
+    }
     if g.checked {
         let invs = nd(g, kid(s, 1))
         var i = 0
@@ -2518,6 +2525,84 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     line(&g, ind, "}")
     trunc_unique(&g, prev_u)
     return
+}
+
+// The printer of the harness for a value of type t ("int", "bool", "str"
+// or an array of them), or "" for none.
+fn trace_printer(g: Cg, t: Str) -> Str {
+    let b = base(g.prog, t)
+    if is_array(b) {
+        let e = scalar_printer(base(g.prog, elem(b)))
+        if e != "" {
+            return "arr_" + e
+        }
+        return ""
+    }
+    return scalar_printer(b)
+}
+
+fn scalar_printer(b: Str) -> Str {
+    if b == "Int" {
+        return "int"
+    }
+    if b == "Bool" {
+        return "bool"
+    }
+    if b == "Str" {
+        return "str"
+    }
+    return ""
+}
+
+// Print the variables in scope that hold integers, booleans, strings or
+// arrays of them, as one JSON line: a state at the head of this loop. At
+// most 2000 states per loop, and no array or string longer than 64 (a
+// state without it is still useful): the output stays small.
+fn trace_loop(inout g: Cg, ind: Int, fname: Str, s: parse.Node) {
+    // "NAME PRINTER" in the order of names, a name once per scope
+    var vars = array(0, "")
+    var k = 0
+    while k < len(g.vars)
+        invariant 0 <= k
+        decreases len(g.vars) - k
+    {
+        let fr = g.vars[k]
+        var seen = array(0, "")
+        var i = len(fr.names) - 1
+        while i >= 0 && i < len(fr.names) && i < len(fr.tys)
+            decreases i + 1
+        {
+            let n = fr.names[i]
+            let p = trace_printer(g, fr.tys[i])
+            if p != "" && n != "result" && n != "self" && !has_str(seen, n) {
+                vars = push(vars, n + " " + p)
+            }
+            seen = push(seen, n)
+            i = i - 1
+        }
+        k = k + 1
+    }
+    vars = sorted_strs(vars)
+    var c = "{ static long kr_n; if (kei_testing && kr_n < 2000) { kr_n++; printf(\"{\\\"loop_trace\\\":\\\"" + c_ident(fname)
+        + "\\\",\\\"line\\\":" + to_str(s.line) + ",\\\"col\\\":" + to_str(s.col) + ",\\\"vars\\\":{\\\"_\\\":0\");"
+    var j = 0
+    while j < len(vars)
+        invariant 0 <= j
+        decreases len(vars) - j
+    {
+        let p = after_last(vars[j], " ")
+        if len(p) < len(vars[j]) {
+            let n = substr(vars[j], 0, len(vars[j]) - len(p) - 1)
+            let print = "printf(\",\\\"" + n + "\\\":\"); kp_" + p + "_(v_" + n + ");"
+            if p == "int" || p == "bool" {
+                c = c + " " + print
+            } else {
+                c = c + " if (v_" + n + "->len <= 64) { " + print + " }"
+            }
+        }
+        j = j + 1
+    }
+    line(&g, ind, c + " printf(\"}}\\n\"); } }")
 }
 
 fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
@@ -2892,8 +2977,9 @@ fn fn_line(g: Cg, fi: Int) -> Int {
     let f = get_fn(g, fi)
     // the test wrapper of an extern is where the extern is declared
     var name = f.name
-    if is_extern_test(g.prog, f) {
-        name = substr(f.name, 0, len(f.name) - len(extern_test_suffix()))
+    let sfx = extern_test_suffix()
+    if is_extern_test(g.prog, f) && len(sfx) <= len(f.name) {
+        name = substr(f.name, 0, len(f.name) - len(sfx))
     }
     if 0 <= f.unit && f.unit < len(g.prog.units) {
         let p = g.prog.units[f.unit].p
@@ -3448,20 +3534,52 @@ fn reachable_fns(prog: Prog, checked: Bool) -> [Bool]
 
 // C source for a linked program; `checked` selects run-time checks.
 pub fn generate(units: [load.Unit], checked: Bool) -> Str {
-    return emit_program(program_of(units), checked, true)
+    return emit_program(program_of(units), Emit { checked: checked, prune: true, simulate: false, trace: array(0, "") })
+}
+
+// The C program that `kei test --simulate` runs (roadmap C4): the checked
+// program, with every task, main included, run by the deterministic
+// scheduler of the runtime (KEI_SIM).
+pub fn generate_simulation(units: [load.Unit]) -> Str {
+    return emit_program(program_of(units), Emit { checked: true, prune: true, simulate: true, trace: array(0, "") })
 }
 
 // The C program of the property-based test harness (roadmap R6b): every
 // function in checked mode, the extern test wrappers included, then the
-// harness with `iterations` cases per function from `seed`.
-pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int) -> Str {
+// harness with `iterations` cases per function from `seed`, each function's
+// seeds first.
+pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: Seeds, trace: [Str]) -> Str {
     let prog = with_extern_tests(program_of(units))
-    return emit_program(prog, true, false) + harness(prog, iterations, seed)
+    return emit_program(prog, Emit { checked: true, prune: false, simulate: false, trace: trace }) + harness(prog, iterations, seed, seeds)
 }
 
-// The functions of prog (those reachable from `main` with prune), and with
-// prune a C `main` that calls the program's.
-fn emit_program(prog: Prog, checked: Bool, prune: Bool) -> Str {
+// The C program of the protocol explorer (roadmap V7, R6b): every function
+// in checked mode, the harness printers, then the explorer (explore.kei).
+pub fn generate_explorer(units: [load.Unit]) -> Out {
+    let prog = program_of(units)
+    let e = explorer(prog)
+    if e.err != "" {
+        return e
+    }
+    let c = emit_program(prog, Emit { checked: true, prune: false, simulate: false, trace: array(0, "") })
+    return Out { c: c + genrt.harness_prelude() + harness_types(prog) + e.c, err: "" }
+}
+
+// How to emit a program: checked or trusted; with prune only the functions
+// reachable from `main`, and a C `main` that calls the program's; for a
+// simulation; and the functions whose loops print their states.
+struct Emit {
+    checked: Bool,
+    prune: Bool,
+    simulate: Bool,
+    trace: [Str],
+}
+
+fn emit_program(prog: Prog, how: Emit) -> Str {
+    let checked = how.checked
+    let prune = how.prune
+    let simulate = how.simulate
+    let trace = how.trace
     var reach = reachable_fns(prog, checked)
     if !prune || find_fn(prog, "main") < 0 {
         reach = array(len(prog.fns), true)
@@ -3506,7 +3624,7 @@ fn emit_program(prog: Prog, checked: Bool, prune: Bool) -> Str {
         ri = ri + 1
     }
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
-        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, "") }
+        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace }
     // functions that run as tasks (roadmap C1): only programs with tasks or
     // channels are built for threads, the rest compile exactly as before
     var spawned = array(0, "")
@@ -3538,9 +3656,12 @@ fn emit_program(prog: Prog, checked: Bool, prune: Bool) -> Str {
         si = si + 1
     }
     spawned = sorted_strs(spawned)
-    let threads = len(spawned) > 0 || chans
+    let threads = len(spawned) > 0 || chans || simulate
+    if simulate {
+        g.out = "#define KEI_SIM 1\n"
+    }
     if threads {
-        g.out = "#define KEI_THREADS 1\n" + genrt.runtime() + genrt.runtime_threads()
+        g.out = g.out + "#define KEI_THREADS 1\n" + genrt.runtime() + genrt.runtime_threads()
     } else {
         g.out = genrt.runtime()
     }
@@ -3593,6 +3714,11 @@ fn emit_program(prog: Prog, checked: Bool, prune: Bool) -> Str {
         task_decl(&g, spawned[ti])
         ti = ti + 1
     }
+    if len(g.trace) > 0 {
+        // the printers come with the harness (see `harness_types`)
+        g.out = g.out + "static void kp_int_(int64_t v); static void kp_bool_(bool v); static void kp_str_(kei_arr *v);\n"
+            + "static void kp_arr_int_(kei_arr *v); static void kp_arr_bool_(kei_arr *v); static void kp_arr_str_(kei_arr *v);\n"
+    }
     // refinement predicates, after the prototypes because they may call
     // functions (only checked code tests them; in trusted code they
     // could name spec functions, which are not emitted)
@@ -3640,7 +3766,12 @@ fn emit_program(prog: Prog, checked: Bool, prune: Bool) -> Str {
     if mi >= 0 && len(g.prog.fns[mi].params) > 0 {
         call_s = "kei_io io = {0}; k_main(io);"
     }
-    g.out = g.out + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; " + call_s + " return 0; }\n"
+    if simulate {
+        g.out = g.out + "static void kei_sim_main(kei_task *t) { (void)t; " + call_s + " exit(0); }\n"
+            + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; kei_sim_run(kei_sim_main); return 0; }\n"
+    } else {
+        g.out = g.out + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; " + call_s + " return 0; }\n"
+    }
     return with_chan_helpers(g, chan_at)
 }
 

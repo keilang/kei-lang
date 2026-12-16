@@ -14,6 +14,7 @@ fn kei(args: &[&str]) -> std::process::Output {
 const POST_STAGE0: &[&str] = &[
     "tests/arrays",
     "tests/float",
+    "tests/harness",
     "tests/modular",
     "tests/sound_opaque",
     "tests/example",

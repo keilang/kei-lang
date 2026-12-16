@@ -503,7 +503,7 @@ fn main() {
         "spec-lock" => speclock::cmd(&path, &o),
         "export-lean" => cmd_export_lean(&path, &o),
         "check-protocol" => match front(&path, &o) {
-            Ok(c) => protocols::cmd(&c.prog, &c.files, &o.bounds(), o.json),
+            Ok(c) => protocols::cmd(&path, &c.prog, &c.files, &o.bounds(), o.json),
             Err(code) => code,
         },
         _ => {
@@ -979,7 +979,7 @@ fn finish_verify(path: &str, c: &Ctx, mut out: verify::Outcome, o: &Opts) -> i32
     // the counterexamples
     let suggest = if o.no_suggest { Vec::new() } else { infer::targets(&c.prog, &out.diags) };
     let (confirmed, traces) =
-        if o.no_replay { (Vec::new(), Vec::new()) } else { replay_counterexamples(&c.prog, &mut out.diags, o, &suggest) };
+        if o.no_replay { (Vec::new(), Vec::new()) } else { replay_counterexamples(Some(path), &c.prog, &mut out.diags, o, &suggest) };
     suggest_invariants(&c.source(path), &mut out.diags, &suggest, &traces, o);
     let mut saved = serde_json::Value::Null;
     if o.save_regressions && !confirmed.is_empty() {
@@ -1226,7 +1226,7 @@ fn c_source(prog: &Program, mode: codegen::Mode) -> String {
 /// when the Kei front end cannot run (with a note: the two write the same C,
 /// `tests/codegen_port.rs`).
 fn build_c(path: &str, prog: &Program, mode: codegen::Mode) -> String {
-    if front::stage0() || std::env::var("KEI_RUST_CODEGEN").is_ok_and(|v| v == "1") {
+    if front::rust_codegen() {
         return c_source(prog, mode);
     }
     match front::kei_c(path, mode == codegen::Mode::Trusted) {
@@ -1242,31 +1242,73 @@ fn build_c(path: &str, prog: &Program, mode: codegen::Mode) -> String {
     }
 }
 
-/// `kei __c [--trusted] [--kei] PATH`: the C program that `kei build`
-/// makes from PATH, in checked mode (as with `--no-verify`) or in trusted
-/// mode, by src/codegen.rs or with --kei by compiler/gen (roadmap R6;
+/// `kei __c [--trusted | --simulate | --explore] [--kei] PATH`: the C
+/// program that `kei build` makes from PATH, in checked mode (as with
+/// `--no-verify`) or in trusted mode, the one `kei test --simulate` runs,
+/// or the explorer of `kei check-protocol`, by
+/// src/codegen.rs or with --kei by compiler/gen (roadmap R6;
 /// `tests/codegen_port.rs` compares the two).
 fn cmd_c(args: &[String]) -> i32 {
     // `--harness`: the property-based test harness of `kei test` (roadmap
-    // R6b), with no solver seeds, 100 iterations and seed 7
+    // R6b), with 100 iterations and seed 7, and with `--seeds FILE` the
+    // inputs to run first (`NAME V1 V2 ...` per line)
     let harness = args.first().map(String::as_str) == Some("--harness");
-    let args = if harness { &args[1..] } else { args };
+    let mut args = if harness { &args[1..] } else { args };
+    let mut seeds_file = None;
+    if harness && args.first().map(String::as_str) == Some("--seeds") && args.len() > 1 {
+        seeds_file = Some(args[1].clone());
+        args = &args[2..];
+    }
+    // `--trace NAME`, repeated: the functions whose loops print their states
+    let mut trace = Vec::new();
+    while harness && args.first().map(String::as_str) == Some("--trace") && args.len() > 1 {
+        trace.push(args[1].clone());
+        args = &args[2..];
+    }
     let trusted = !harness && args.first().map(String::as_str) == Some("--trusted");
     let args = if trusted { &args[1..] } else { args };
+    // `--simulate`: the program of `kei test --simulate`; `--explore`: the
+    // protocol explorer of `kei check-protocol`
+    let simulate = !harness && !trusted && args.first().map(String::as_str) == Some("--simulate");
+    let args = if simulate { &args[1..] } else { args };
+    let explore = !harness && !trusted && !simulate && args.first().map(String::as_str) == Some("--explore");
+    let args = if explore { &args[1..] } else { args };
     let (kei, path) = match args {
         [k, p] if k == "--kei" => (true, p),
         [p] => (false, p),
         _ => {
-            eprintln!("usage: kei __c [--trusted] [--kei] PATH");
+            eprintln!("usage: kei __c [--trusted | --simulate | --explore | --harness [--seeds FILE] [--trace NAME]...] [--kei] PATH");
             return 2;
         }
     };
     let mode = if trusted { codegen::Mode::Trusted } else { codegen::Mode::Checked };
+    let seeds = match &seeds_file {
+        Some(f) => match std::fs::read_to_string(f) {
+            Ok(t) => parse_seeds(&t),
+            Err(e) => {
+                eprintln!("kei __c: cannot read {f}: {e}");
+                return 1;
+            }
+        },
+        None => HashMap::new(),
+    };
     let c = if harness && kei {
-        front::kei_harness(path, 100, 7)
+        front::kei_harness(path, 100, 7, seeds_file.as_deref().map(Path::new), &trace)
     } else if harness {
         front::load_checked(path)
-            .map(|(prog, _)| harness_source(&codegen::with_extern_tests(&prog), &HashMap::new(), 100, 7, &[]))
+            .map(|(prog, _)| harness_source(&codegen::with_extern_tests(&prog), &seeds, 100, 7, &trace))
+            .map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))
+    } else if explore && kei {
+        front::kei_explorer(path)
+    } else if explore {
+        front::load_checked(path)
+            .map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))
+            .and_then(|(prog, _)| if prog.protocols.is_empty() { Err("no protocol".into()) } else { protocols::explorer_source(&prog) })
+    } else if simulate && kei {
+        front::kei_simulation(path)
+    } else if simulate {
+        front::load_checked(path)
+            .map(|(prog, _)| simulation_source(&prog))
             .map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))
     } else if kei {
         front::kei_c(path, trusted)
@@ -1312,7 +1354,7 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
                 emit(&mut warn, &c.files, false, json!({}));
             }
         } else if o.allow_tested {
-            let results = run_tests(&c.prog, o, &load_regressions(path, &c.prog));
+            let results = run_tests(Some(path), &c.prog, o, &load_regressions(path, &c.prog));
             let failed = match &results {
                 // an extern's test that did not finish (timeout, too many
                 // discards) says nothing about this program's code; a failure
@@ -1404,7 +1446,12 @@ fn seed_targets(n: usize, seed: u64) -> Vec<Vec<i64>> {
     t
 }
 
-fn run_tests(prog: &Program, o: &Opts, regressions: &HashMap<String, Vec<Vec<i64>>>) -> Result<Vec<serde_json::Value>, String> {
+fn run_tests(
+    path: Option<&str>,
+    prog: &Program,
+    o: &Opts,
+    regressions: &HashMap<String, Vec<Vec<i64>>>,
+) -> Result<Vec<serde_json::Value>, String> {
     let prog = &codegen::with_extern_tests(prog);
     let mut seeds = HashMap::new();
     for f in codegen::testable(prog) {
@@ -1416,7 +1463,7 @@ fn run_tests(prog: &Program, o: &Opts, regressions: &HashMap<String, Vec<Vec<i64
             seeds.insert(names::c_ident(&f.name), s);
         }
     }
-    let mut res = run_harness(prog, &seeds, o.n, o.seed, &[], Run::TESTS)?;
+    let mut res = run_harness(prog, &seeds, o.n, o.seed, &[], Run { path, ..Run::TESTS })?;
     for v in res.iter_mut() {
         if let Some(mut name) = v["fn"].as_str().map(str::to_string) {
             if v["kind"] == "extern" {
@@ -1503,11 +1550,14 @@ fn load_regressions(path: &str, prog: &Program) -> HashMap<String, Vec<Vec<i64>>
 /// in `trace` while printing their loop-head states (roadmap X6): the
 /// confirmed failing inputs, and the trace lines.
 fn replay_counterexamples(
+    path: Option<&str>,
     prog: &Program,
     diags: &mut [Diag],
     o: &Opts,
     trace: &[String],
 ) -> (Vec<serde_json::Value>, Vec<serde_json::Value>) {
+    // the harness tests the extern wrappers too: they are skipped below
+    let prog = &codegen::with_extern_tests(prog);
     let fn_of = |d: &Diag| d.message.strip_prefix("in `").and_then(|m| m.split_once('`')).map(|x| x.0.to_string());
     let mut targets: Vec<String> = Vec::new();
     let mut seeds: HashMap<String, Vec<Vec<i64>>> = HashMap::new();
@@ -1553,13 +1603,13 @@ fn replay_counterexamples(
             let skip: Vec<String> = testable.iter().filter(|f| !trace.contains(f)).map(|f| names::c_ident(f)).collect();
             let n = o.n.min(300);
             let trace = &trace;
-            sc.spawn(move || run_harness(prog, &HashMap::new(), n, o.seed, &skip, Run { name: "trace", replay: false, trace }))
+            sc.spawn(move || run_harness(prog, &HashMap::new(), n, o.seed, &skip, Run { name: "trace", replay: false, trace, path }))
         });
         let results = if targets.is_empty() {
             Ok(Vec::new())
         } else {
             let skip: Vec<String> = testable.iter().filter(|f| !targets.contains(f)).map(|f| names::c_ident(f)).collect();
-            run_harness(prog, &seeds, o.n, o.seed, &skip, Run { replay: true, ..Run::TESTS })
+            run_harness(prog, &seeds, o.n, o.seed, &skip, Run { replay: true, path, ..Run::TESTS })
         };
         let traces: Vec<serde_json::Value> = traced
             .and_then(|h| h.join().ok())
@@ -1805,16 +1855,19 @@ fn save_regressions(path: &str, confirmed: &[serde_json::Value]) -> Result<PathB
 
 /// How a test harness runs: its file name in the work directory, whether it
 /// first replays the seeds on their own (`KEI_REPLAY`, roadmap X2), and the
-/// functions whose loop heads print their variables (roadmap X6).
+/// functions whose loop heads print their variables (roadmap X6). With
+/// `path`, the program's source, compiler/gen writes the harness from it
+/// (roadmap R6b); without, src/codegen.rs from the program as given.
 #[derive(Clone, Copy)]
 struct Run<'a> {
     name: &'a str,
     replay: bool,
     trace: &'a [String],
+    path: Option<&'a str>,
 }
 
 impl Run<'_> {
-    const TESTS: Run<'static> = Run { name: "harness", replay: false, trace: &[] };
+    const TESTS: Run<'static> = Run { name: "harness", replay: false, trace: &[], path: None };
 }
 
 /// Compile the test harness of `prog` into the work directory as `name`.
@@ -1823,11 +1876,14 @@ fn build_harness(
     seeds: &HashMap<String, Vec<Vec<i64>>>,
     iterations: u64,
     seed: u64,
-    name: &str,
-    trace: &[String],
+    run: Run,
 ) -> Result<PathBuf, String> {
-    let c = harness_source(prog, seeds, iterations, seed, trace);
+    let Run { name, trace, path, .. } = run;
     let dir = work_dir();
+    let c = match path {
+        Some(path) => harness_c(path, prog, seeds, iterations, seed, trace, &dir.join(format!("{name}.seeds"))),
+        None => harness_source(prog, seeds, iterations, seed, trace),
+    };
     let c_path = dir.join(format!("{name}.c"));
     let exe = dir.join(name);
     std::fs::write(&c_path, c).map_err(|e| e.to_string())?;
@@ -1846,6 +1902,68 @@ fn harness_source(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iterat
     let mut c = cg.finish();
     c.push_str(&codegen::harness(&cprog, seeds, iterations, seed));
     c
+}
+
+/// The C program of the property-based test harness of the program at
+/// `path` (`prog`, its extern test wrappers added), by compiler/gen (roadmap
+/// R6b, ADR 0070) with the seeds written to `seeds_file`, or by
+/// src/codegen.rs as `build_c` chooses.
+fn harness_c(
+    path: &str,
+    prog: &Program,
+    seeds: &HashMap<String, Vec<Vec<i64>>>,
+    iterations: u64,
+    seed: u64,
+    trace: &[String],
+    seeds_file: &Path,
+) -> String {
+    if front::rust_codegen() {
+        return harness_source(prog, seeds, iterations, seed, trace);
+    }
+    let c = std::fs::write(seeds_file, seeds_text(seeds))
+        .map_err(|e| format!("cannot write {}: {e}", seeds_file.display()))
+        .and_then(|()| front::kei_harness(path, iterations, seed, Some(seeds_file), trace));
+    match c {
+        Ok(c) if !c.is_empty() => c,
+        Ok(_) => {
+            eprintln!("note: compiler/gen wrote no test harness; using the Rust code generator");
+            harness_source(prog, seeds, iterations, seed, trace)
+        }
+        Err(e) => {
+            eprintln!("note: compiler/gen failed on the test harness ({e}); using the Rust code generator");
+            harness_source(prog, seeds, iterations, seed, trace)
+        }
+    }
+}
+
+/// Seeds written one per line as `NAME V1 V2 ...` (see `seeds_text`).
+fn parse_seeds(text: &str) -> HashMap<String, Vec<Vec<i64>>> {
+    let mut out: HashMap<String, Vec<Vec<i64>>> = HashMap::new();
+    for l in text.lines() {
+        let mut w = l.split(' ').filter(|x| !x.is_empty());
+        if let Some(name) = w.next() {
+            out.entry(name.to_string()).or_default().push(w.map(|v| v.parse().unwrap_or(0)).collect());
+        }
+    }
+    out
+}
+
+/// The seeds of the harness as compiler/gen reads them: a line `NAME V1 V2
+/// ...` for each row, the functions in name order.
+fn seeds_text(seeds: &HashMap<String, Vec<Vec<i64>>>) -> String {
+    let mut names: Vec<&String> = seeds.keys().collect();
+    names.sort();
+    let mut o = String::new();
+    for n in names {
+        for r in &seeds[n] {
+            o.push_str(n);
+            for v in r {
+                o.push_str(&format!(" {v}"));
+            }
+            o.push('\n');
+        }
+    }
+    o
 }
 
 /// How many inputs `kei review` gives the old and the new body (roadmap X9).
@@ -1964,7 +2082,7 @@ fn cmd_outputs(args: &[String]) -> i32 {
             Some((names::c_ident(&f.name), rows))
         })
         .collect();
-    let exe = match build_harness(&prog, &by_c, OUTPUT_INPUTS, 1, "outputs", &[]) {
+    let exe = match build_harness(&prog, &by_c, OUTPUT_INPUTS, 1, Run { name: "outputs", path: Some(path), ..Run::TESTS }) {
         Ok(e) => e,
         Err(e) => {
             println!("{}", json!({"error": format!("the test harness does not build: {e}")}));
@@ -2057,8 +2175,8 @@ fn run_harness(
     skip: &[String],
     run: Run,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let Run { name, replay, trace } = run;
-    let exe = build_harness(prog, seeds, iterations, seed, name, trace)?;
+    let Run { replay, .. } = run;
+    let exe = build_harness(prog, seeds, iterations, seed, run)?;
     // A case that runs too long ends the harness with 124 after reporting
     // "timeout" for its function; run it again without the functions that
     // already have a result (each round finishes at least one function).
@@ -2235,12 +2353,45 @@ fn sim_run(bin: &Path, seed: u64) -> SimRun {
     r
 }
 
+/// The C program of `kei test --simulate` (roadmap C4): `prog` with its
+/// runtime checks on (a simulation is a test) and its tasks, main included,
+/// run by the deterministic scheduler.
+fn simulation_source(prog: &Program) -> String {
+    let mut prog = codegen::erase_ghosts(prog);
+    names::rename_program(&mut prog, &mut |_, s| names::c_ident_in_place(s));
+    let mut cg = codegen::Cg::new(&prog, codegen::Mode::Checked);
+    cg.set_prune_dead(true);
+    cg.set_simulate(true);
+    cg.program();
+    cg.c_main();
+    cg.finish()
+}
+
+/// The simulation of the program at `path` (`prog`), by compiler/gen or by
+/// src/codegen.rs as `build_c` chooses.
+fn simulation_c(path: &str, prog: &Program) -> String {
+    if front::rust_codegen() {
+        return simulation_source(prog);
+    }
+    match front::kei_simulation(path) {
+        Ok(c) if !c.is_empty() => c,
+        Ok(_) => {
+            eprintln!("note: compiler/gen wrote no simulation; using the Rust code generator");
+            simulation_source(prog)
+        }
+        Err(e) => {
+            eprintln!("note: compiler/gen failed on the simulation ({e}); using the Rust code generator");
+            simulation_source(prog)
+        }
+    }
+}
+
 /// `kei test --simulate`: builds the package's main for the deterministic
 /// scheduler (roadmap C4) and runs it once per seed, from --seed on, -n
 /// times. A run fails when it does not exit with status 0; the smallest
 /// failing seed is reported, with the command that replays it.
 fn cmd_simulate(path: &str, o: &Opts) -> i32 {
-    let mut c = match front(path, o) {
+    let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
     };
@@ -2250,15 +2401,7 @@ fn cmd_simulate(path: &str, o: &Opts) -> i32 {
         emit(&mut d, &c.files, o.json, json!({}));
         return 1;
     }
-    c.prog = codegen::erase_ghosts(&c.prog);
-    names::rename_program(&mut c.prog, &mut |_, s| names::c_ident_in_place(s));
-    // runtime checks stay on: a simulation is a test
-    let mut cg = codegen::Cg::new(&c.prog, codegen::Mode::Checked);
-    cg.set_prune_dead(true);
-    cg.set_simulate(true);
-    cg.program();
-    cg.c_main();
-    let csrc = cg.finish();
+    let csrc = simulation_c(path, &c.prog);
     let stem = format!("{}-sim", output_name(path));
     let c_path = write_temp_c(&csrc, &stem);
     let bin = work_dir().join(&stem);
@@ -2352,7 +2495,7 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
         Ok(c) => c,
         Err(code) => return code,
     };
-    let res = match run_tests(&c.prog, o, &load_regressions(path, &c.prog)) {
+    let res = match run_tests(Some(path), &c.prog, o, &load_regressions(path, &c.prog)) {
         Ok(r) => r,
         Err(e) => {
             let mut d = [Diag::error("K0501", Default::default(), e)];
@@ -2361,7 +2504,7 @@ fn cmd_test(path: &str, o: &Opts) -> i32 {
         }
     };
     // protocols are explored and actors tested as part of testing (roadmap V7, V8)
-    let protos = match protocols::run(&c.prog, &o.bounds(), true) {
+    let protos = match protocols::run(Some(path), &c.prog, &o.bounds(), true) {
         Ok(r) => r,
         Err(e) => {
             let mut d = [Diag::error("K0501", Default::default(), e)];
@@ -2463,7 +2606,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();
     }
     // A harness that cannot be built must not look like "no tests to run".
-    let tests = match run_tests(&c.prog, o, &load_regressions(path, &c.prog)) {
+    let tests = match run_tests(Some(path), &c.prog, o, &load_regressions(path, &c.prog)) {
         Ok(t) => t,
         Err(e) => {
             out.diags.push(Diag::error("K0501", Default::default(), format!("property-based tests could not be built:\n{e}")));
@@ -2472,7 +2615,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     };
     // protocols (roadmap V7): explored to the default depth, guard mutants
     // included; actors (V8): tested with random action sequences
-    let protos = match protocols::run(&c.prog, &o.bounds(), true) {
+    let protos = match protocols::run(Some(path), &c.prog, &o.bounds(), true) {
         Ok(r) => r,
         Err(e) => {
             out.diags.push(Diag::error("K0501", Default::default(), format!("the protocol explorer could not be built:\n{e}")));
@@ -3454,7 +3597,7 @@ mod tests {
         std::fs::write(&file, "import \"std/crypto\"\n\nfn main(io: Io) {\n    println(io, len(crypto.sha256(\"abc\")))\n}\n").unwrap();
         let o = Opts { n: 100, ..Default::default() };
         let mut c = front(file.to_str().unwrap(), &o).unwrap_or_else(|_| panic!("front"));
-        let ok = run_tests(&c.prog, &o, &HashMap::new()).unwrap();
+        let ok = run_tests(None, &c.prog, &o, &HashMap::new()).unwrap();
         let row = |res: &[serde_json::Value]| {
             res.iter().find(|v| v["kind"] == "extern" && v["fn"] == "std/crypto.crypto_sha256").cloned().expect("a test of the extern")
         };
@@ -3463,7 +3606,7 @@ mod tests {
         let f = c.prog.fns.iter_mut().find(|f| f.name == "std/crypto.crypto_sha256").unwrap();
         let ExprKind::Binary(_, _, rhs) = &mut f.ensures[0].kind else { panic!("{:?}", f.ensures) };
         rhs.kind = ExprKind::Int(31);
-        let bad = run_tests(&c.prog, &o, &HashMap::new()).unwrap();
+        let bad = run_tests(None, &c.prog, &o, &HashMap::new()).unwrap();
         assert_eq!(row(&bad)["status"], "fail", "{bad:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3482,7 +3625,7 @@ mod tests {
         .unwrap();
         let o = Opts { n: 10, ..Default::default() };
         let c = front(file.to_str().unwrap(), &o).unwrap_or_else(|_| panic!("front"));
-        let res = run_tests(&c.prog, &o, &HashMap::new()).unwrap();
+        let res = run_tests(None, &c.prog, &o, &HashMap::new()).unwrap();
         assert!(res.iter().all(|v| v["fn"] != "log_x40_extern"), "{res:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
