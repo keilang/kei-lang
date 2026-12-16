@@ -1,4 +1,4 @@
-/* keifront, compiled by itself from compiler/ (sources 178ca5b9be6ae8b8); KEI_REGEN=1 cargo test --test selfhost writes it */
+/* keifront, compiled by itself from compiler/ (sources 30b20a07561c7e33); KEI_REGEN=1 cargo test --test selfhost writes it */
 #define KEI_THREADS 1
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* accept4 */
@@ -131890,7 +131890,7 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
 }
 
 static bool k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_died(kei_arr * v_text) {
-    bool k_ret20959 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_has_part(v_text, KEI_LIT("(solver: no answer)\n", 20));
+    bool k_ret20959 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_has_part(v_text, KEI_LIT("(solver: no answer))\n", 21));
     return k_ret20959;
 }
 
@@ -131916,7 +131916,7 @@ static bool k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2
         if (!k_c20964) break;
         {
             kei_arr * k_t20965 = {0};
-            bool k_c20966 = ((((int64_t)(v_s)->data[v_i]) == ((int64_t)(v_p)->data[INT64_C(0)])) && kei_str_eq((k_t20965 = kei_str_sub(v_s, v_i, (v_i + ((v_p)->len)), 591)), v_p));
+            bool k_c20966 = ((((int64_t)(v_s)->data[v_i]) == ((int64_t)(v_p)->data[INT64_C(0)])) && kei_str_eq((k_t20965 = kei_str_sub(v_s, v_i, (v_i + ((v_p)->len)), 592)), v_p));
             kei_release(k_t20965, 0);
             if (k_c20966) {
                 bool k_ret20967 = true;
@@ -131964,7 +131964,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
         }
     }
     kei_arr * k_t20975 = {0};
-    int64_t k_ret20976 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_decimal((k_t20975 = kei_str_sub(v_t, INT64_C(0), (((v_t)->len) - INT64_C(1)), 615)));
+    int64_t k_ret20976 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_decimal((k_t20975 = kei_str_sub(v_t, INT64_C(0), (((v_t)->len) - INT64_C(1)), 616)));
     kei_release(k_t20975, 0);
     kei_release(v_ls, kre_str);
     kei_release(v_l, 0);
@@ -131974,7 +131974,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
 }
 
 static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_words_of(kei_arr * v_s) {
-    kei_arr * v_out = ({ int64_t k_n20978 = INT64_C(0); kei_arr * k_v20979 = KEI_LIT("", 0); kei_arr *k_a20977 = k_n20978 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n20978, sizeof(kei_arr *), 619); for (int64_t k_i20980 = 0; k_i20980 < k_n20978; k_i20980++) ((kei_arr * *)k_a20977->data)[k_i20980] = k_i20980 ? kei_share(k_v20979) : k_v20979; if (k_n20978 == 0) { kei_release(k_v20979, 0); } k_a20977; });
+    kei_arr * v_out = ({ int64_t k_n20978 = INT64_C(0); kei_arr * k_v20979 = KEI_LIT("", 0); kei_arr *k_a20977 = k_n20978 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n20978, sizeof(kei_arr *), 620); for (int64_t k_i20980 = 0; k_i20980 < k_n20978; k_i20980++) ((kei_arr * *)k_a20977->data)[k_i20980] = k_i20980 ? kei_share(k_v20979) : k_v20979; if (k_n20978 == 0) { kei_release(k_v20979, 0); } k_a20977; });
     {
         bool k_c20981 = (((v_s)->len) > INT64_C(1000000000));
         if (k_c20981) {
@@ -131991,7 +131991,7 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
         {
             bool k_c20984 = ((v_i == ((v_s)->len)) || (((int64_t)(v_s)->data[v_i]) == INT64_C(32)));
             if (k_c20984) {
-                { kei_arr * k_v20985 = kei_str_sub(v_s, v_start, v_i, 630); kei_push(&v_out, &k_v20985, kse_str, 630); }
+                { kei_arr * k_v20985 = kei_str_sub(v_s, v_start, v_i, 631); kei_push(&v_out, &k_v20985, kse_str, 631); }
                 v_start = (v_i + INT64_C(1));
             }
         }
@@ -132003,10 +132003,10 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
 }
 
 static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_batches(kei_arr * v_pkgs, kei_arr * v_todo, int64_t v_cores) {
-    kei_arr * v_jobs = ({ int64_t k_n20988 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job k_v20989 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job){ .pkg = INT64_C(0), .names = KEI_LIT("", 0) }); kei_arr *k_a20987 = k_n20988 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job)) : kei_arr_alloc(k_n20988, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job), 644); for (int64_t k_i20990 = 0; k_i20990 < k_n20988; k_i20990++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job *)k_a20987->data)[k_i20990] = k_i20990 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job(k_v20989) : k_v20989; if (k_n20988 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job(k_v20989); } k_a20987; });
-    { kei_arr * k_v20995 = ({ int64_t k_n20992 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job k_v20993 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job){ .pkg = INT64_C(0), .names = KEI_LIT("", 0) }); kei_arr *k_a20991 = k_n20992 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job)) : kei_arr_alloc(k_n20992, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job), 645); for (int64_t k_i20994 = 0; k_i20994 < k_n20992; k_i20994++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job *)k_a20991->data)[k_i20994] = k_i20994 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job(k_v20993) : k_v20993; if (k_n20992 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job(k_v20993); } k_a20991; }); kei_release(v_jobs, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job); v_jobs = k_v20995; }
-    kei_arr * v_weights = ({ int64_t k_n20997 = INT64_C(0); int64_t k_v20998 = INT64_C(0); kei_arr *k_a20996 = k_n20997 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n20997, sizeof(int64_t), 646); for (int64_t k_i20999 = 0; k_i20999 < k_n20997; k_i20999++) ((int64_t *)k_a20996->data)[k_i20999] = k_i20999 ? k_v20998 : k_v20998; k_a20996; });
-    kei_arr * v_pkg_cost = ({ int64_t k_n21001 = INT64_C(0); int64_t k_v21002 = INT64_C(0); kei_arr *k_a21000 = k_n21001 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21001, sizeof(int64_t), 647); for (int64_t k_i21003 = 0; k_i21003 < k_n21001; k_i21003++) ((int64_t *)k_a21000->data)[k_i21003] = k_i21003 ? k_v21002 : k_v21002; k_a21000; });
+    kei_arr * v_jobs = ({ int64_t k_n20988 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job k_v20989 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job){ .pkg = INT64_C(0), .names = KEI_LIT("", 0) }); kei_arr *k_a20987 = k_n20988 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job)) : kei_arr_alloc(k_n20988, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job), 645); for (int64_t k_i20990 = 0; k_i20990 < k_n20988; k_i20990++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job *)k_a20987->data)[k_i20990] = k_i20990 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job(k_v20989) : k_v20989; if (k_n20988 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job(k_v20989); } k_a20987; });
+    { kei_arr * k_v20995 = ({ int64_t k_n20992 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job k_v20993 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job){ .pkg = INT64_C(0), .names = KEI_LIT("", 0) }); kei_arr *k_a20991 = k_n20992 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job)) : kei_arr_alloc(k_n20992, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job), 646); for (int64_t k_i20994 = 0; k_i20994 < k_n20992; k_i20994++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job *)k_a20991->data)[k_i20994] = k_i20994 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job(k_v20993) : k_v20993; if (k_n20992 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job(k_v20993); } k_a20991; }); kei_release(v_jobs, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job); v_jobs = k_v20995; }
+    kei_arr * v_weights = ({ int64_t k_n20997 = INT64_C(0); int64_t k_v20998 = INT64_C(0); kei_arr *k_a20996 = k_n20997 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n20997, sizeof(int64_t), 647); for (int64_t k_i20999 = 0; k_i20999 < k_n20997; k_i20999++) ((int64_t *)k_a20996->data)[k_i20999] = k_i20999 ? k_v20998 : k_v20998; k_a20996; });
+    kei_arr * v_pkg_cost = ({ int64_t k_n21001 = INT64_C(0); int64_t k_v21002 = INT64_C(0); kei_arr *k_a21000 = k_n21001 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21001, sizeof(int64_t), 648); for (int64_t k_i21003 = 0; k_i21003 < k_n21001; k_i21003++) ((int64_t *)k_a21000->data)[k_i21003] = k_i21003 ? k_v21002 : k_v21002; k_a21000; });
     int64_t v_p = INT64_C(0);
     for (;;) {
         bool k_c21004 = ((v_p < ((v_pkgs)->len)) && (v_p < ((v_todo)->len)));
@@ -132014,7 +132014,7 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
         kei_arr * v_ids = kei_share(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)(v_todo)->data)[v_p])).v);
         int64_t v_nids = ((v_ids)->len);
         int64_t v_a = INT64_C(1);
-        v_ids = kei_unique(v_ids, 0, 667);
+        v_ids = kei_unique(v_ids, 0, 668);
         for (;;) {
             bool k_c21005 = (v_a < ((v_ids)->len));
             if (!k_c21005) break;
@@ -132064,8 +132064,8 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
             {
                 bool k_c21015 = ((v_count > INT64_C(0)) && (((v_weight + v_w) > v_cap) || (v_count == INT64_C(16))));
                 if (k_c21015) {
-                    { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job k_v21016 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job){ .pkg = v_p, .names = kei_share(v_names) }); kei_push(&v_jobs, &k_v21016, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job, 700); }
-                    { int64_t k_v21017 = v_weight; kei_push(&v_weights, &k_v21017, 0, 701); }
+                    { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job k_v21016 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job){ .pkg = v_p, .names = kei_share(v_names) }); kei_push(&v_jobs, &k_v21016, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job, 701); }
+                    { int64_t k_v21017 = v_weight; kei_push(&v_weights, &k_v21017, 0, 702); }
                     { kei_arr * k_v21018 = KEI_LIT("", 0); kei_release(v_names, 0); v_names = k_v21018; }
                     v_count = INT64_C(0);
                     v_weight = INT64_C(0);
@@ -132078,10 +132078,10 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
                     {
                         bool k_c21020 = (!kei_str_eq(v_names, KEI_LIT("", 0)));
                         if (k_c21020) {
-                            kei_str_append_bytes(&v_names, "\t", 1, 709);
+                            kei_str_append_bytes(&v_names, "\t", 1, 710);
                         }
                     }
-                    kei_str_append(&v_names, ((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Goal *)(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).goals)->data)[v_gi])).name, 711);
+                    kei_str_append(&v_names, ((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Goal *)(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).goals)->data)[v_gi])).name, 712);
                     v_count = (v_count + INT64_C(1));
                     {
                         bool k_c21021 = (v_weight < INT64_C(1000000000000));
@@ -132102,19 +132102,19 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
         {
             bool k_c21023 = (v_count > INT64_C(0));
             if (k_c21023) {
-                { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job k_v21024 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job){ .pkg = v_p, .names = kei_share(v_names) }); kei_push(&v_jobs, &k_v21024, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job, 723); }
-                { int64_t k_v21025 = v_weight; kei_push(&v_weights, &k_v21025, 0, 724); }
+                { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job k_v21024 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job){ .pkg = v_p, .names = kei_share(v_names) }); kei_push(&v_jobs, &k_v21024, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job, 724); }
+                { int64_t k_v21025 = v_weight; kei_push(&v_weights, &k_v21025, 0, 725); }
             }
         }
-        { int64_t k_v21026 = v_sum; kei_push(&v_pkg_cost, &k_v21026, 0, 726); }
+        { int64_t k_v21026 = v_sum; kei_push(&v_pkg_cost, &k_v21026, 0, 727); }
         v_p = (v_p + INT64_C(1));
         kei_release(v_ids, 0);
         kei_release(v_names, 0);
     }
     int64_t v_njobs = ((v_jobs)->len);
     int64_t v_a = INT64_C(1);
-    v_jobs = kei_unique(v_jobs, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job, 743);
-    v_weights = kei_unique(v_weights, 0, 746);
+    v_jobs = kei_unique(v_jobs, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job, 744);
+    v_weights = kei_unique(v_weights, 0, 747);
     for (;;) {
         bool k_c21027 = ((v_a < ((v_jobs)->len)) && (((v_weights)->len) == ((v_jobs)->len)));
         if (!k_c21027) break;
@@ -132192,16 +132192,16 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
 }
 
 static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_answers_of(kei_arr * v_pkgs, kei_arr * v_got) {
-    kei_arr * v_out = ({ int64_t k_n21058 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21059 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21050 = INT64_C(0); kei_arr * k_v21051 = KEI_LIT("", 0); kei_arr *k_a21049 = k_n21050 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21050, sizeof(kei_arr *), 792); for (int64_t k_i21052 = 0; k_i21052 < k_n21050; k_i21052++) ((kei_arr * *)k_a21049->data)[k_i21052] = k_i21052 ? kei_share(k_v21051) : k_v21051; if (k_n21050 == 0) { kei_release(k_v21051, 0); } k_a21049; }), .texts = ({ int64_t k_n21054 = INT64_C(0); kei_arr * k_v21055 = KEI_LIT("", 0); kei_arr *k_a21053 = k_n21054 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21054, sizeof(kei_arr *), 792); for (int64_t k_i21056 = 0; k_i21056 < k_n21054; k_i21056++) ((kei_arr * *)k_a21053->data)[k_i21056] = k_i21056 ? kei_share(k_v21055) : k_v21055; if (k_n21054 == 0) { kei_release(k_v21055, 0); } k_a21053; }) }); kei_arr *k_a21057 = k_n21058 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers)) : kei_arr_alloc(k_n21058, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers), 792); for (int64_t k_i21060 = 0; k_i21060 < k_n21058; k_i21060++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)k_a21057->data)[k_i21060] = k_i21060 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21059) : k_v21059; if (k_n21058 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21059); } k_a21057; });
+    kei_arr * v_out = ({ int64_t k_n21058 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21059 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21050 = INT64_C(0); kei_arr * k_v21051 = KEI_LIT("", 0); kei_arr *k_a21049 = k_n21050 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21050, sizeof(kei_arr *), 793); for (int64_t k_i21052 = 0; k_i21052 < k_n21050; k_i21052++) ((kei_arr * *)k_a21049->data)[k_i21052] = k_i21052 ? kei_share(k_v21051) : k_v21051; if (k_n21050 == 0) { kei_release(k_v21051, 0); } k_a21049; }), .texts = ({ int64_t k_n21054 = INT64_C(0); kei_arr * k_v21055 = KEI_LIT("", 0); kei_arr *k_a21053 = k_n21054 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21054, sizeof(kei_arr *), 793); for (int64_t k_i21056 = 0; k_i21056 < k_n21054; k_i21056++) ((kei_arr * *)k_a21053->data)[k_i21056] = k_i21056 ? kei_share(k_v21055) : k_v21055; if (k_n21054 == 0) { kei_release(k_v21055, 0); } k_a21053; }) }); kei_arr *k_a21057 = k_n21058 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers)) : kei_arr_alloc(k_n21058, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers), 793); for (int64_t k_i21060 = 0; k_i21060 < k_n21058; k_i21060++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)k_a21057->data)[k_i21060] = k_i21060 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21059) : k_v21059; if (k_n21058 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21059); } k_a21057; });
     int64_t v_p = INT64_C(0);
     for (;;) {
         bool k_c21061 = (v_p < ((v_pkgs)->len));
         if (!k_c21061) break;
-        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21070 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21063 = INT64_C(0); kei_arr * k_v21064 = KEI_LIT("", 0); kei_arr *k_a21062 = k_n21063 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21063, sizeof(kei_arr *), 798); for (int64_t k_i21065 = 0; k_i21065 < k_n21063; k_i21065++) ((kei_arr * *)k_a21062->data)[k_i21065] = k_i21065 ? kei_share(k_v21064) : k_v21064; if (k_n21063 == 0) { kei_release(k_v21064, 0); } k_a21062; }), .texts = ({ int64_t k_n21067 = INT64_C(0); kei_arr * k_v21068 = KEI_LIT("", 0); kei_arr *k_a21066 = k_n21067 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21067, sizeof(kei_arr *), 798); for (int64_t k_i21069 = 0; k_i21069 < k_n21067; k_i21069++) ((kei_arr * *)k_a21066->data)[k_i21069] = k_i21069 ? kei_share(k_v21068) : k_v21068; if (k_n21067 == 0) { kei_release(k_v21068, 0); } k_a21066; }) }); kei_push(&v_out, &k_v21070, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers, 798); }
+        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21070 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21063 = INT64_C(0); kei_arr * k_v21064 = KEI_LIT("", 0); kei_arr *k_a21062 = k_n21063 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21063, sizeof(kei_arr *), 799); for (int64_t k_i21065 = 0; k_i21065 < k_n21063; k_i21065++) ((kei_arr * *)k_a21062->data)[k_i21065] = k_i21065 ? kei_share(k_v21064) : k_v21064; if (k_n21063 == 0) { kei_release(k_v21064, 0); } k_a21062; }), .texts = ({ int64_t k_n21067 = INT64_C(0); kei_arr * k_v21068 = KEI_LIT("", 0); kei_arr *k_a21066 = k_n21067 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21067, sizeof(kei_arr *), 799); for (int64_t k_i21069 = 0; k_i21069 < k_n21067; k_i21069++) ((kei_arr * *)k_a21066->data)[k_i21069] = k_i21069 ? kei_share(k_v21068) : k_v21068; if (k_n21067 == 0) { kei_release(k_v21068, 0); } k_a21066; }) }); kei_push(&v_out, &k_v21070, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers, 799); }
         v_p = (v_p + INT64_C(1));
     }
     int64_t v_i = INT64_C(0);
-    v_out = kei_unique(v_out, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers, 810);
+    v_out = kei_unique(v_out, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers, 811);
     for (;;) {
         bool k_c21071 = (v_i < ((v_got)->len));
         if (!k_c21071) break;
@@ -132211,15 +132211,15 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
             if (k_c21072) {
                 kei_arr * v_bs = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_blocks((v_g).out);
                 k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers v_a = ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)(v_out)->data)[(v_g).pkg]));
-                { int64_t k_i21081 = (v_g).pkg; k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21082 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21074 = INT64_C(0); kei_arr * k_v21075 = KEI_LIT("", 0); kei_arr *k_a21073 = k_n21074 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21074, sizeof(kei_arr *), 810); for (int64_t k_i21076 = 0; k_i21076 < k_n21074; k_i21076++) ((kei_arr * *)k_a21073->data)[k_i21076] = k_i21076 ? kei_share(k_v21075) : k_v21075; if (k_n21074 == 0) { kei_release(k_v21075, 0); } k_a21073; }), .texts = ({ int64_t k_n21078 = INT64_C(0); kei_arr * k_v21079 = KEI_LIT("", 0); kei_arr *k_a21077 = k_n21078 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21078, sizeof(kei_arr *), 810); for (int64_t k_i21080 = 0; k_i21080 < k_n21078; k_i21080++) ((kei_arr * *)k_a21077->data)[k_i21080] = k_i21080 ? kei_share(k_v21079) : k_v21079; if (k_n21078 == 0) { kei_release(k_v21079, 0); } k_a21077; }) });
+                { int64_t k_i21081 = (v_g).pkg; k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21082 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21074 = INT64_C(0); kei_arr * k_v21075 = KEI_LIT("", 0); kei_arr *k_a21073 = k_n21074 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21074, sizeof(kei_arr *), 811); for (int64_t k_i21076 = 0; k_i21076 < k_n21074; k_i21076++) ((kei_arr * *)k_a21073->data)[k_i21076] = k_i21076 ? kei_share(k_v21075) : k_v21075; if (k_n21074 == 0) { kei_release(k_v21075, 0); } k_a21073; }), .texts = ({ int64_t k_n21078 = INT64_C(0); kei_arr * k_v21079 = KEI_LIT("", 0); kei_arr *k_a21077 = k_n21078 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21078, sizeof(kei_arr *), 811); for (int64_t k_i21080 = 0; k_i21080 < k_n21078; k_i21080++) ((kei_arr * *)k_a21077->data)[k_i21080] = k_i21080 ? kei_share(k_v21079) : k_v21079; if (k_n21078 == 0) { kei_release(k_v21079, 0); } k_a21077; }) });
                     kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)(v_out)->data)[k_i21081]));
                     (((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)(v_out)->data)[k_i21081]) = k_v21082; }
                 int64_t v_b = INT64_C(0);
                 for (;;) {
                     bool k_c21083 = (v_b < ((v_bs)->len));
                     if (!k_c21083) break;
-                    { kei_arr * k_v21084 = kei_share(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Block *)(v_bs)->data)[v_b])).name); kei_push(&v_a.names, &k_v21084, kse_str, 816); }
-                    { kei_arr * k_v21085 = kei_share(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Block *)(v_bs)->data)[v_b])).text); kei_push(&v_a.texts, &k_v21085, kse_str, 817); }
+                    { kei_arr * k_v21084 = kei_share(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Block *)(v_bs)->data)[v_b])).name); kei_push(&v_a.names, &k_v21084, kse_str, 817); }
+                    { kei_arr * k_v21085 = kei_share(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Block *)(v_bs)->data)[v_b])).text); kei_push(&v_a.texts, &k_v21085, kse_str, 818); }
                     v_b = (v_b + INT64_C(1));
                 }
                 { int64_t k_i21086 = (v_g).pkg; k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21087 = ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(v_a);
@@ -132261,14 +132261,14 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
     kei_arr * v_first = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_answers_of(v_pkgs, (k_t21094 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_run_jobs(v_io, v_pkgs, (k_t21093 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_batches(v_pkgs, v_todo, v_cores)), v_cores)));
     kei_release(k_t21093, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Job);
     kei_release(k_t21094, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Got);
-    kei_arr * v_again = ({ int64_t k_n21100 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21101 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21096 = INT64_C(0); int64_t k_v21097 = INT64_C(0); kei_arr *k_a21095 = k_n21096 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21096, sizeof(int64_t), 848); for (int64_t k_i21098 = 0; k_i21098 < k_n21096; k_i21098++) ((int64_t *)k_a21095->data)[k_i21098] = k_i21098 ? k_v21097 : k_v21097; k_a21095; }) }); kei_arr *k_a21099 = k_n21100 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21100, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 848); for (int64_t k_i21102 = 0; k_i21102 < k_n21100; k_i21102++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21099->data)[k_i21102] = k_i21102 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21101) : k_v21101; if (k_n21100 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21101); } k_a21099; });
-    { kei_arr * k_v21111 = ({ int64_t k_n21108 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21109 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21104 = INT64_C(0); int64_t k_v21105 = INT64_C(0); kei_arr *k_a21103 = k_n21104 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21104, sizeof(int64_t), 849); for (int64_t k_i21106 = 0; k_i21106 < k_n21104; k_i21106++) ((int64_t *)k_a21103->data)[k_i21106] = k_i21106 ? k_v21105 : k_v21105; k_a21103; }) }); kei_arr *k_a21107 = k_n21108 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21108, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 849); for (int64_t k_i21110 = 0; k_i21110 < k_n21108; k_i21110++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21107->data)[k_i21110] = k_i21110 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21109) : k_v21109; if (k_n21108 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21109); } k_a21107; }); kei_release(v_again, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_again = k_v21111; }
+    kei_arr * v_again = ({ int64_t k_n21100 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21101 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21096 = INT64_C(0); int64_t k_v21097 = INT64_C(0); kei_arr *k_a21095 = k_n21096 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21096, sizeof(int64_t), 849); for (int64_t k_i21098 = 0; k_i21098 < k_n21096; k_i21098++) ((int64_t *)k_a21095->data)[k_i21098] = k_i21098 ? k_v21097 : k_v21097; k_a21095; }) }); kei_arr *k_a21099 = k_n21100 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21100, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 849); for (int64_t k_i21102 = 0; k_i21102 < k_n21100; k_i21102++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21099->data)[k_i21102] = k_i21102 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21101) : k_v21101; if (k_n21100 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21101); } k_a21099; });
+    { kei_arr * k_v21111 = ({ int64_t k_n21108 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21109 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21104 = INT64_C(0); int64_t k_v21105 = INT64_C(0); kei_arr *k_a21103 = k_n21104 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21104, sizeof(int64_t), 850); for (int64_t k_i21106 = 0; k_i21106 < k_n21104; k_i21106++) ((int64_t *)k_a21103->data)[k_i21106] = k_i21106 ? k_v21105 : k_v21105; k_a21103; }) }); kei_arr *k_a21107 = k_n21108 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21108, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 850); for (int64_t k_i21110 = 0; k_i21110 < k_n21108; k_i21110++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21107->data)[k_i21110] = k_i21110 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21109) : k_v21109; if (k_n21108 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21109); } k_a21107; }); kei_release(v_again, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_again = k_v21111; }
     bool v_any = false;
     int64_t v_p = INT64_C(0);
     for (;;) {
         bool k_c21112 = (v_p < ((v_pkgs)->len));
         if (!k_c21112) break;
-        kei_arr * v_ids = ({ int64_t k_n21114 = INT64_C(0); int64_t k_v21115 = INT64_C(0); kei_arr *k_a21113 = k_n21114 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21114, sizeof(int64_t), 856); for (int64_t k_i21116 = 0; k_i21116 < k_n21114; k_i21116++) ((int64_t *)k_a21113->data)[k_i21116] = k_i21116 ? k_v21115 : k_v21115; k_a21113; });
+        kei_arr * v_ids = ({ int64_t k_n21114 = INT64_C(0); int64_t k_v21115 = INT64_C(0); kei_arr *k_a21113 = k_n21114 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21114, sizeof(int64_t), 857); for (int64_t k_i21116 = 0; k_i21116 < k_n21114; k_i21116++) ((int64_t *)k_a21113->data)[k_i21116] = k_i21116 ? k_v21115 : k_v21115; k_a21113; });
         {
             bool k_c21117 = ((v_p < ((v_todo)->len)) && (v_p < ((v_first)->len)));
             if (k_c21117) {
@@ -132284,7 +132284,7 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
                             {
                                 bool k_c21120 = ((v_a).has && k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_died((v_a).text));
                                 if (k_c21120) {
-                                    { int64_t k_v21121 = v_gi; kei_push(&v_ids, &k_v21121, 0, 867); }
+                                    { int64_t k_v21121 = v_gi; kei_push(&v_ids, &k_v21121, 0, 868); }
                                     v_any = true;
                                 }
                             }
@@ -132295,7 +132295,7 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
                 }
             }
         }
-        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21122 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = kei_share(v_ids) }); kei_push(&v_again, &k_v21122, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 874); }
+        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21122 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = kei_share(v_ids) }); kei_push(&v_again, &k_v21122, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 875); }
         v_p = (v_p + INT64_C(1));
         kei_release(v_ids, 0);
     }
@@ -132315,12 +132315,12 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
     kei_release(k_t21126, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Got);
     kei_arr * v_out = kei_share(v_first);
     v_p = INT64_C(0);
-    v_out = kei_unique(v_out, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers, 888);
+    v_out = kei_unique(v_out, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers, 889);
     for (;;) {
         bool k_c21127 = ((((v_p < ((v_out)->len)) && (v_p < ((v_second)->len))) && (v_p < ((v_again)->len))) && (v_p < ((v_pkgs)->len)));
         if (!k_c21127) break;
         k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers v_a = ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)(v_out)->data)[v_p]));
-        { int64_t k_i21136 = v_p; k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21137 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21129 = INT64_C(0); kei_arr * k_v21130 = KEI_LIT("", 0); kei_arr *k_a21128 = k_n21129 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21129, sizeof(kei_arr *), 888); for (int64_t k_i21131 = 0; k_i21131 < k_n21129; k_i21131++) ((kei_arr * *)k_a21128->data)[k_i21131] = k_i21131 ? kei_share(k_v21130) : k_v21130; if (k_n21129 == 0) { kei_release(k_v21130, 0); } k_a21128; }), .texts = ({ int64_t k_n21133 = INT64_C(0); kei_arr * k_v21134 = KEI_LIT("", 0); kei_arr *k_a21132 = k_n21133 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21133, sizeof(kei_arr *), 888); for (int64_t k_i21135 = 0; k_i21135 < k_n21133; k_i21135++) ((kei_arr * *)k_a21132->data)[k_i21135] = k_i21135 ? kei_share(k_v21134) : k_v21134; if (k_n21133 == 0) { kei_release(k_v21134, 0); } k_a21132; }) });
+        { int64_t k_i21136 = v_p; k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21137 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21129 = INT64_C(0); kei_arr * k_v21130 = KEI_LIT("", 0); kei_arr *k_a21128 = k_n21129 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21129, sizeof(kei_arr *), 889); for (int64_t k_i21131 = 0; k_i21131 < k_n21129; k_i21131++) ((kei_arr * *)k_a21128->data)[k_i21131] = k_i21131 ? kei_share(k_v21130) : k_v21130; if (k_n21129 == 0) { kei_release(k_v21130, 0); } k_a21128; }), .texts = ({ int64_t k_n21133 = INT64_C(0); kei_arr * k_v21134 = KEI_LIT("", 0); kei_arr *k_a21132 = k_n21133 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21133, sizeof(kei_arr *), 889); for (int64_t k_i21135 = 0; k_i21135 < k_n21133; k_i21135++) ((kei_arr * *)k_a21132->data)[k_i21135] = k_i21135 ? kei_share(k_v21134) : k_v21134; if (k_n21133 == 0) { kei_release(k_v21134, 0); } k_a21132; }) });
             kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)(v_out)->data)[k_i21136]));
             (((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)(v_out)->data)[k_i21136]) = k_v21137; }
         int64_t v_i = INT64_C(0);
@@ -132333,13 +132333,13 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
                 if (k_c21139) {
                     kei_arr * v_name = kei_share(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Goal *)(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).goals)->data)[v_gi])).name);
                     k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answer v_b = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_answer((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)(v_second)->data)[v_p]), v_name);
-                    { kei_arr * k_v21140 = kei_share(v_name); kei_push(&v_a.names, &k_v21140, kse_str, 898); }
+                    { kei_arr * k_v21140 = kei_share(v_name); kei_push(&v_a.names, &k_v21140, kse_str, 899); }
                     {
                         bool k_c21141 = ((v_b).has && (!k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_died((v_b).text)));
                         if (k_c21141) {
-                            { kei_arr * k_v21142 = kei_share((v_b).text); kei_push(&v_a.texts, &k_v21142, kse_str, 900); }
+                            { kei_arr * k_v21142 = kei_share((v_b).text); kei_push(&v_a.texts, &k_v21142, kse_str, 901); }
                         } else {
-                            { kei_arr * k_v21143 = KEI_LIT("", 0); kei_push(&v_a.texts, &k_v21143, kse_str, 903); }
+                            { kei_arr * k_v21143 = KEI_LIT("", 0); kei_push(&v_a.texts, &k_v21143, kse_str, 904); }
                         }
                     }
                     kei_release(v_name, 0);
@@ -132364,7 +132364,7 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
 
 static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_solver_version(kei_io v_io, kei_arr * v_z3) {
     kei_arr * k_t21148 = {0};
-    k_std_x2f_os_x2e_Output v_o = k_std_x2f_os_x2e_run_io(v_io, (k_t21148 = ({ kei_arr *k_a21147 = kei_arr_alloc(2, sizeof(kei_arr *), 916); ((kei_arr * *)k_a21147->data)[0] = kei_share(v_z3); ((kei_arr * *)k_a21147->data)[1] = KEI_LIT("--version", 9); k_a21147; })), KEI_LIT("", 0));
+    k_std_x2f_os_x2e_Output v_o = k_std_x2f_os_x2e_run_io(v_io, (k_t21148 = ({ kei_arr *k_a21147 = kei_arr_alloc(2, sizeof(kei_arr *), 917); ((kei_arr * *)k_a21147->data)[0] = kei_share(v_z3); ((kei_arr * *)k_a21147->data)[1] = KEI_LIT("--version", 9); k_a21147; })), KEI_LIT("", 0));
     kei_release(k_t21148, kre_str);
     {
         bool k_c21149 = ((v_o).status != INT64_C(0));
@@ -132387,7 +132387,7 @@ static kei_arr * k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compil
         if (!k_c21152) break;
         v_b = (v_b - INT64_C(1));
     }
-    kei_arr * k_ret21153 = kei_str_sub(v_s, v_a, v_b, 936);
+    kei_arr * k_ret21153 = kei_str_sub(v_s, v_a, v_b, 937);
     kr_std_x2f_os_x2e_Output(v_o);
     kei_release(v_s, 0);
     return k_ret21153;
@@ -132406,7 +132406,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
     int64_t v_cores = INT64_C(1);
     kei_arr * v_salt_v = KEI_LIT("", 0);
     kei_arr * v_salt_f = KEI_LIT("", 0);
-    kei_arr * v_paths = ({ int64_t k_n21156 = INT64_C(0); kei_arr * k_v21157 = KEI_LIT("", 0); kei_arr *k_a21155 = k_n21156 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21156, sizeof(kei_arr *), 953); for (int64_t k_i21158 = 0; k_i21158 < k_n21156; k_i21158++) ((kei_arr * *)k_a21155->data)[k_i21158] = k_i21158 ? kei_share(k_v21157) : k_v21157; if (k_n21156 == 0) { kei_release(k_v21157, 0); } k_a21155; });
+    kei_arr * v_paths = ({ int64_t k_n21156 = INT64_C(0); kei_arr * k_v21157 = KEI_LIT("", 0); kei_arr *k_a21155 = k_n21156 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21156, sizeof(kei_arr *), 954); for (int64_t k_i21158 = 0; k_i21158 < k_n21156; k_i21158++) ((kei_arr * *)k_a21155->data)[k_i21158] = k_i21158 ? kei_share(k_v21157) : k_v21157; if (k_n21156 == 0) { kei_release(k_v21157, 0); } k_a21155; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool k_c21159 = (v_i < ((v_args)->len));
@@ -132449,7 +132449,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                                         { kei_arr * k_v21167 = kei_share((((kei_arr * *)(v_args)->data)[(v_i + INT64_C(2))])); kei_release(v_salt_f, 0); v_salt_f = k_v21167; }
                                         v_i = (v_i + INT64_C(3));
                                     } else {
-                                        { kei_arr * k_v21168 = kei_share(v_a); kei_push(&v_paths, &k_v21168, kse_str, 980); }
+                                        { kei_arr * k_v21168 = kei_share(v_a); kei_push(&v_paths, &k_v21168, kse_str, 981); }
                                         v_i = (v_i + INT64_C(1));
                                     }
                                 }
@@ -132479,24 +132479,24 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
         kei_release(k_t21172, 0);
         if (k_c21173) {
             kei_arr * k_t21174 = {0};
-            { kei_arr * k_v21175 = kei_str_cat((k_t21174 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_kei_home(v_io)), KEI_LIT("/cache/verify", 13), 993); kei_release(v_dir, 0); v_dir = k_v21175; }
+            { kei_arr * k_v21175 = kei_str_cat((k_t21174 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_kei_home(v_io)), KEI_LIT("/cache/verify", 13), 994); kei_release(v_dir, 0); v_dir = k_v21175; }
             kei_release(k_t21174, 0);
         }
     }
     k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Setup k_t21176 = {0};
     kei_arr * v_pkgs = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_packages(v_io, v_paths, (k_t21176 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Setup){ .z3 = kei_share(v_z3), .timeout = v_timeout, .salt_v = kei_share(v_salt_v), .salt_f = kei_share(v_salt_f), .version = kei_share(v_version), .only = kei_share(v_only) })), v_cores);
     kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Setup(k_t21176);
-    kei_arr * v_hits = ({ int64_t k_n21182 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21183 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21178 = INT64_C(0); int64_t k_v21179 = INT64_C(0); kei_arr *k_a21177 = k_n21178 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21178, sizeof(int64_t), 997); for (int64_t k_i21180 = 0; k_i21180 < k_n21178; k_i21180++) ((int64_t *)k_a21177->data)[k_i21180] = k_i21180 ? k_v21179 : k_v21179; k_a21177; }) }); kei_arr *k_a21181 = k_n21182 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21182, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 997); for (int64_t k_i21184 = 0; k_i21184 < k_n21182; k_i21184++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21181->data)[k_i21184] = k_i21184 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21183) : k_v21183; if (k_n21182 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21183); } k_a21181; });
-    { kei_arr * k_v21193 = ({ int64_t k_n21190 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21191 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21186 = INT64_C(0); int64_t k_v21187 = INT64_C(0); kei_arr *k_a21185 = k_n21186 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21186, sizeof(int64_t), 998); for (int64_t k_i21188 = 0; k_i21188 < k_n21186; k_i21188++) ((int64_t *)k_a21185->data)[k_i21188] = k_i21188 ? k_v21187 : k_v21187; k_a21185; }) }); kei_arr *k_a21189 = k_n21190 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21190, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 998); for (int64_t k_i21192 = 0; k_i21192 < k_n21190; k_i21192++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21189->data)[k_i21192] = k_i21192 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21191) : k_v21191; if (k_n21190 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21191); } k_a21189; }); kei_release(v_hits, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_hits = k_v21193; }
-    kei_arr * v_todo = ({ int64_t k_n21199 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21200 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21195 = INT64_C(0); int64_t k_v21196 = INT64_C(0); kei_arr *k_a21194 = k_n21195 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21195, sizeof(int64_t), 999); for (int64_t k_i21197 = 0; k_i21197 < k_n21195; k_i21197++) ((int64_t *)k_a21194->data)[k_i21197] = k_i21197 ? k_v21196 : k_v21196; k_a21194; }) }); kei_arr *k_a21198 = k_n21199 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21199, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 999); for (int64_t k_i21201 = 0; k_i21201 < k_n21199; k_i21201++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21198->data)[k_i21201] = k_i21201 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21200) : k_v21200; if (k_n21199 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21200); } k_a21198; });
-    { kei_arr * k_v21210 = ({ int64_t k_n21207 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21208 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21203 = INT64_C(0); int64_t k_v21204 = INT64_C(0); kei_arr *k_a21202 = k_n21203 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21203, sizeof(int64_t), 1000); for (int64_t k_i21205 = 0; k_i21205 < k_n21203; k_i21205++) ((int64_t *)k_a21202->data)[k_i21205] = k_i21205 ? k_v21204 : k_v21204; k_a21202; }) }); kei_arr *k_a21206 = k_n21207 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21207, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1000); for (int64_t k_i21209 = 0; k_i21209 < k_n21207; k_i21209++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21206->data)[k_i21209] = k_i21209 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21208) : k_v21208; if (k_n21207 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21208); } k_a21206; }); kei_release(v_todo, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_todo = k_v21210; }
+    kei_arr * v_hits = ({ int64_t k_n21182 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21183 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21178 = INT64_C(0); int64_t k_v21179 = INT64_C(0); kei_arr *k_a21177 = k_n21178 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21178, sizeof(int64_t), 998); for (int64_t k_i21180 = 0; k_i21180 < k_n21178; k_i21180++) ((int64_t *)k_a21177->data)[k_i21180] = k_i21180 ? k_v21179 : k_v21179; k_a21177; }) }); kei_arr *k_a21181 = k_n21182 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21182, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 998); for (int64_t k_i21184 = 0; k_i21184 < k_n21182; k_i21184++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21181->data)[k_i21184] = k_i21184 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21183) : k_v21183; if (k_n21182 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21183); } k_a21181; });
+    { kei_arr * k_v21193 = ({ int64_t k_n21190 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21191 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21186 = INT64_C(0); int64_t k_v21187 = INT64_C(0); kei_arr *k_a21185 = k_n21186 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21186, sizeof(int64_t), 999); for (int64_t k_i21188 = 0; k_i21188 < k_n21186; k_i21188++) ((int64_t *)k_a21185->data)[k_i21188] = k_i21188 ? k_v21187 : k_v21187; k_a21185; }) }); kei_arr *k_a21189 = k_n21190 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21190, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 999); for (int64_t k_i21192 = 0; k_i21192 < k_n21190; k_i21192++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21189->data)[k_i21192] = k_i21192 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21191) : k_v21191; if (k_n21190 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21191); } k_a21189; }); kei_release(v_hits, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_hits = k_v21193; }
+    kei_arr * v_todo = ({ int64_t k_n21199 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21200 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21195 = INT64_C(0); int64_t k_v21196 = INT64_C(0); kei_arr *k_a21194 = k_n21195 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21195, sizeof(int64_t), 1000); for (int64_t k_i21197 = 0; k_i21197 < k_n21195; k_i21197++) ((int64_t *)k_a21194->data)[k_i21197] = k_i21197 ? k_v21196 : k_v21196; k_a21194; }) }); kei_arr *k_a21198 = k_n21199 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21199, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1000); for (int64_t k_i21201 = 0; k_i21201 < k_n21199; k_i21201++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21198->data)[k_i21201] = k_i21201 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21200) : k_v21200; if (k_n21199 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21200); } k_a21198; });
+    { kei_arr * k_v21210 = ({ int64_t k_n21207 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21208 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21203 = INT64_C(0); int64_t k_v21204 = INT64_C(0); kei_arr *k_a21202 = k_n21203 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21203, sizeof(int64_t), 1001); for (int64_t k_i21205 = 0; k_i21205 < k_n21203; k_i21205++) ((int64_t *)k_a21202->data)[k_i21205] = k_i21205 ? k_v21204 : k_v21204; k_a21202; }) }); kei_arr *k_a21206 = k_n21207 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21207, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1001); for (int64_t k_i21209 = 0; k_i21209 < k_n21207; k_i21209++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21206->data)[k_i21209] = k_i21209 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21208) : k_v21208; if (k_n21207 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21208); } k_a21206; }); kei_release(v_todo, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_todo = k_v21210; }
     int64_t v_solving = INT64_C(0);
     int64_t v_p = INT64_C(0);
     for (;;) {
         bool k_c21211 = (v_p < ((v_pkgs)->len));
         if (!k_c21211) break;
-        kei_arr * v_h = ({ int64_t k_n21213 = INT64_C(0); int64_t k_v21214 = INT64_C(0); kei_arr *k_a21212 = k_n21213 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21213, sizeof(int64_t), 1007); for (int64_t k_i21215 = 0; k_i21215 < k_n21213; k_i21215++) ((int64_t *)k_a21212->data)[k_i21215] = k_i21215 ? k_v21214 : k_v21214; k_a21212; });
-        kei_arr * v_t = ({ int64_t k_n21217 = INT64_C(0); int64_t k_v21218 = INT64_C(0); kei_arr *k_a21216 = k_n21217 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21217, sizeof(int64_t), 1008); for (int64_t k_i21219 = 0; k_i21219 < k_n21217; k_i21219++) ((int64_t *)k_a21216->data)[k_i21219] = k_i21219 ? k_v21218 : k_v21218; k_a21216; });
+        kei_arr * v_h = ({ int64_t k_n21213 = INT64_C(0); int64_t k_v21214 = INT64_C(0); kei_arr *k_a21212 = k_n21213 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21213, sizeof(int64_t), 1008); for (int64_t k_i21215 = 0; k_i21215 < k_n21213; k_i21215++) ((int64_t *)k_a21212->data)[k_i21215] = k_i21215 ? k_v21214 : k_v21214; k_a21212; });
+        kei_arr * v_t = ({ int64_t k_n21217 = INT64_C(0); int64_t k_v21218 = INT64_C(0); kei_arr *k_a21216 = k_n21217 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21217, sizeof(int64_t), 1009); for (int64_t k_i21219 = 0; k_i21219 < k_n21217; k_i21219++) ((int64_t *)k_a21216->data)[k_i21219] = k_i21219 ? k_v21218 : k_v21218; k_a21216; });
         int64_t v_j = INT64_C(0);
         for (;;) {
             bool k_c21220 = (v_j < ((((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).goals)->len));
@@ -132509,11 +132509,11 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                     v_n = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_cached(v_io, v_dir, (v_gl).key, (v_gl).kind);
                 }
             }
-            { int64_t k_v21222 = v_n; kei_push(&v_h, &k_v21222, 0, 1019); }
+            { int64_t k_v21222 = v_n; kei_push(&v_h, &k_v21222, 0, 1020); }
             {
                 bool k_c21223 = ((v_n < INT64_C(0)) && ((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).ok);
                 if (k_c21223) {
-                    { int64_t k_v21224 = v_j; kei_push(&v_t, &k_v21224, 0, 1021); }
+                    { int64_t k_v21224 = v_j; kei_push(&v_t, &k_v21224, 0, 1022); }
                     {
                         bool k_c21225 = (v_solving < INT64_C(1000000000));
                         if (k_c21225) {
@@ -132525,35 +132525,35 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
             v_j = (v_j + INT64_C(1));
             kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Goal(v_gl);
         }
-        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21226 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = kei_share(v_h) }); kei_push(&v_hits, &k_v21226, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1028); }
-        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21227 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = kei_share(v_t) }); kei_push(&v_todo, &k_v21227, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1029); }
+        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21226 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = kei_share(v_h) }); kei_push(&v_hits, &k_v21226, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1029); }
+        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21227 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = kei_share(v_t) }); kei_push(&v_todo, &k_v21227, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1030); }
         v_p = (v_p + INT64_C(1));
         kei_release(v_h, 0);
         kei_release(v_t, 0);
     }
-    kei_arr * v_dup_of = ({ int64_t k_n21233 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21234 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21229 = INT64_C(0); int64_t k_v21230 = INT64_C(0); kei_arr *k_a21228 = k_n21229 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21229, sizeof(int64_t), 1034); for (int64_t k_i21231 = 0; k_i21231 < k_n21229; k_i21231++) ((int64_t *)k_a21228->data)[k_i21231] = k_i21231 ? k_v21230 : k_v21230; k_a21228; }) }); kei_arr *k_a21232 = k_n21233 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21233, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1034); for (int64_t k_i21235 = 0; k_i21235 < k_n21233; k_i21235++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21232->data)[k_i21235] = k_i21235 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21234) : k_v21234; if (k_n21233 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21234); } k_a21232; });
-    { kei_arr * k_v21244 = ({ int64_t k_n21241 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21242 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21237 = INT64_C(0); int64_t k_v21238 = INT64_C(0); kei_arr *k_a21236 = k_n21237 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21237, sizeof(int64_t), 1035); for (int64_t k_i21239 = 0; k_i21239 < k_n21237; k_i21239++) ((int64_t *)k_a21236->data)[k_i21239] = k_i21239 ? k_v21238 : k_v21238; k_a21236; }) }); kei_arr *k_a21240 = k_n21241 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21241, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1035); for (int64_t k_i21243 = 0; k_i21243 < k_n21241; k_i21243++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21240->data)[k_i21243] = k_i21243 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21242) : k_v21242; if (k_n21241 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21242); } k_a21240; }); kei_release(v_dup_of, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_dup_of = k_v21244; }
+    kei_arr * v_dup_of = ({ int64_t k_n21233 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21234 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21229 = INT64_C(0); int64_t k_v21230 = INT64_C(0); kei_arr *k_a21228 = k_n21229 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21229, sizeof(int64_t), 1035); for (int64_t k_i21231 = 0; k_i21231 < k_n21229; k_i21231++) ((int64_t *)k_a21228->data)[k_i21231] = k_i21231 ? k_v21230 : k_v21230; k_a21228; }) }); kei_arr *k_a21232 = k_n21233 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21233, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1035); for (int64_t k_i21235 = 0; k_i21235 < k_n21233; k_i21235++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21232->data)[k_i21235] = k_i21235 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21234) : k_v21234; if (k_n21233 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21234); } k_a21232; });
+    { kei_arr * k_v21244 = ({ int64_t k_n21241 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21242 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21237 = INT64_C(0); int64_t k_v21238 = INT64_C(0); kei_arr *k_a21236 = k_n21237 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21237, sizeof(int64_t), 1036); for (int64_t k_i21239 = 0; k_i21239 < k_n21237; k_i21239++) ((int64_t *)k_a21236->data)[k_i21239] = k_i21239 ? k_v21238 : k_v21238; k_a21236; }) }); kei_arr *k_a21240 = k_n21241 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21241, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1036); for (int64_t k_i21243 = 0; k_i21243 < k_n21241; k_i21243++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21240->data)[k_i21243] = k_i21243 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21242) : k_v21242; if (k_n21241 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21242); } k_a21240; }); kei_release(v_dup_of, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_dup_of = k_v21244; }
     v_p = INT64_C(0);
     for (;;) {
         bool k_c21245 = (v_p < ((v_pkgs)->len));
         if (!k_c21245) break;
-        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21250 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21247 = ((((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).goals)->len); int64_t k_v21248 = (-INT64_C(1)); kei_arr *k_a21246 = k_n21247 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21247, sizeof(int64_t), 1041); for (int64_t k_i21249 = 0; k_i21249 < k_n21247; k_i21249++) ((int64_t *)k_a21246->data)[k_i21249] = k_i21249 ? k_v21248 : k_v21248; k_a21246; }) }); kei_push(&v_dup_of, &k_v21250, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1041); }
+        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21250 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21247 = ((((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).goals)->len); int64_t k_v21248 = (-INT64_C(1)); kei_arr *k_a21246 = k_n21247 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21247, sizeof(int64_t), 1042); for (int64_t k_i21249 = 0; k_i21249 < k_n21247; k_i21249++) ((int64_t *)k_a21246->data)[k_i21249] = k_i21249 ? k_v21248 : k_v21248; k_a21246; }) }); kei_push(&v_dup_of, &k_v21250, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1042); }
         v_p = (v_p + INT64_C(1));
     }
     {
         bool k_c21251 = ((v_solving > INT64_C(1)) && (!kei_str_eq(v_version, KEI_LIT("", 0))));
         if (k_c21251) {
-            kei_arr * v_order = ({ int64_t k_n21253 = INT64_C(0); int64_t k_v21254 = INT64_C(0); kei_arr *k_a21252 = k_n21253 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21253, sizeof(int64_t), 1045); for (int64_t k_i21255 = 0; k_i21255 < k_n21253; k_i21255++) ((int64_t *)k_a21252->data)[k_i21255] = k_i21255 ? k_v21254 : k_v21254; k_a21252; });
+            kei_arr * v_order = ({ int64_t k_n21253 = INT64_C(0); int64_t k_v21254 = INT64_C(0); kei_arr *k_a21252 = k_n21253 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21253, sizeof(int64_t), 1046); for (int64_t k_i21255 = 0; k_i21255 < k_n21253; k_i21255++) ((int64_t *)k_a21252->data)[k_i21255] = k_i21255 ? k_v21254 : k_v21254; k_a21252; });
             v_p = INT64_C(0);
             for (;;) {
                 bool k_c21256 = (v_p < ((v_pkgs)->len));
                 if (!k_c21256) break;
-                { int64_t k_v21257 = v_p; kei_push(&v_order, &k_v21257, 0, 1051); }
+                { int64_t k_v21257 = v_p; kei_push(&v_order, &k_v21257, 0, 1052); }
                 v_p = (v_p + INT64_C(1));
             }
             int64_t v_norder = ((v_order)->len);
             int64_t v_a = INT64_C(1);
-            v_order = kei_unique(v_order, 0, 1066);
+            v_order = kei_unique(v_order, 0, 1067);
             for (;;) {
                 bool k_c21258 = (v_a < ((v_order)->len));
                 if (!k_c21258) break;
@@ -132572,8 +132572,8 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
             }
             k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Tab v_seen = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_tab_new();
             int64_t v_a2 = INT64_C(0);
-            v_dup_of = kei_unique(v_dup_of, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1093);
-            v_todo = kei_unique(v_todo, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1103);
+            v_dup_of = kei_unique(v_dup_of, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1094);
+            v_todo = kei_unique(v_todo, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1104);
             for (;;) {
                 bool k_c21264 = (v_a2 < ((v_order)->len));
                 if (!k_c21264) break;
@@ -132581,7 +132581,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                 {
                     bool k_c21265 = ((((INT64_C(0) <= v_q) && (v_q < ((v_todo)->len))) && (v_q < ((v_pkgs)->len))) && (v_q < ((v_dup_of)->len)));
                     if (k_c21265) {
-                        kei_arr * v_keep = ({ int64_t k_n21267 = INT64_C(0); int64_t k_v21268 = INT64_C(0); kei_arr *k_a21266 = k_n21267 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21267, sizeof(int64_t), 1080); for (int64_t k_i21269 = 0; k_i21269 < k_n21267; k_i21269++) ((int64_t *)k_a21266->data)[k_i21269] = k_i21269 ? k_v21268 : k_v21268; k_a21266; });
+                        kei_arr * v_keep = ({ int64_t k_n21267 = INT64_C(0); int64_t k_v21268 = INT64_C(0); kei_arr *k_a21266 = k_n21267 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21267, sizeof(int64_t), 1081); for (int64_t k_i21269 = 0; k_i21269 < k_n21267; k_i21269++) ((int64_t *)k_a21266->data)[k_i21269] = k_i21269 ? k_v21268 : k_v21268; k_a21266; });
                         int64_t v_j = INT64_C(0);
                         for (;;) {
                             bool k_c21270 = (v_j < ((((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)(v_todo)->data)[v_q])).v)->len));
@@ -132601,7 +132601,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                                     k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints v___place1 = ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)(v_dup_of)->data)[v_q]));
                                     kei_arr * v___place2 = kei_share((v___place1).v);
                                     { int64_t k_i21274 = v_gi; int64_t k_v21275 = v_prev;
-                                        v___place2 = kei_unique(v___place2, 0, 1093);
+                                        v___place2 = kei_unique(v___place2, 0, 1094);
                                         (((int64_t *)(v___place2)->data)[k_i21274]) = k_v21275; }
                                     { kei_arr * k_v21276 = kei_share(v___place2); kei_release(v___place1.v, 0); v___place1.v = k_v21276; }
                                     { int64_t k_i21277 = v_q; k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21278 = ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(v___place1);
@@ -132616,7 +132616,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                                             (void)(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_tab_put((&v_seen), v_key, ((v_q * INT64_C(1048576)) + v_gi)));
                                         }
                                     }
-                                    { int64_t k_v21280 = v_gi; kei_push(&v_keep, &k_v21280, 0, 1099); }
+                                    { int64_t k_v21280 = v_gi; kei_push(&v_keep, &k_v21280, 0, 1100); }
                                 }
                             }
                             v_j = (v_j + INT64_C(1));
@@ -132635,14 +132635,14 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
         }
     }
     kei_arr * v_got = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_round(v_io, v_pkgs, v_todo, v_cores);
-    kei_arr * v_again = ({ int64_t k_n21288 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21289 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21284 = INT64_C(0); int64_t k_v21285 = INT64_C(0); kei_arr *k_a21283 = k_n21284 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21284, sizeof(int64_t), 1110); for (int64_t k_i21286 = 0; k_i21286 < k_n21284; k_i21286++) ((int64_t *)k_a21283->data)[k_i21286] = k_i21286 ? k_v21285 : k_v21285; k_a21283; }) }); kei_arr *k_a21287 = k_n21288 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21288, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1110); for (int64_t k_i21290 = 0; k_i21290 < k_n21288; k_i21290++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21287->data)[k_i21290] = k_i21290 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21289) : k_v21289; if (k_n21288 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21289); } k_a21287; });
-    { kei_arr * k_v21299 = ({ int64_t k_n21296 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21297 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21292 = INT64_C(0); int64_t k_v21293 = INT64_C(0); kei_arr *k_a21291 = k_n21292 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21292, sizeof(int64_t), 1111); for (int64_t k_i21294 = 0; k_i21294 < k_n21292; k_i21294++) ((int64_t *)k_a21291->data)[k_i21294] = k_i21294 ? k_v21293 : k_v21293; k_a21291; }) }); kei_arr *k_a21295 = k_n21296 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21296, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1111); for (int64_t k_i21298 = 0; k_i21298 < k_n21296; k_i21298++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21295->data)[k_i21298] = k_i21298 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21297) : k_v21297; if (k_n21296 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21297); } k_a21295; }); kei_release(v_again, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_again = k_v21299; }
+    kei_arr * v_again = ({ int64_t k_n21288 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21289 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21284 = INT64_C(0); int64_t k_v21285 = INT64_C(0); kei_arr *k_a21283 = k_n21284 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21284, sizeof(int64_t), 1111); for (int64_t k_i21286 = 0; k_i21286 < k_n21284; k_i21286++) ((int64_t *)k_a21283->data)[k_i21286] = k_i21286 ? k_v21285 : k_v21285; k_a21283; }) }); kei_arr *k_a21287 = k_n21288 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21288, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1111); for (int64_t k_i21290 = 0; k_i21290 < k_n21288; k_i21290++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21287->data)[k_i21290] = k_i21290 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21289) : k_v21289; if (k_n21288 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21289); } k_a21287; });
+    { kei_arr * k_v21299 = ({ int64_t k_n21296 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21297 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = ({ int64_t k_n21292 = INT64_C(0); int64_t k_v21293 = INT64_C(0); kei_arr *k_a21291 = k_n21292 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21292, sizeof(int64_t), 1112); for (int64_t k_i21294 = 0; k_i21294 < k_n21292; k_i21294++) ((int64_t *)k_a21291->data)[k_i21294] = k_i21294 ? k_v21293 : k_v21293; k_a21291; }) }); kei_arr *k_a21295 = k_n21296 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints)) : kei_arr_alloc(k_n21296, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints), 1112); for (int64_t k_i21298 = 0; k_i21298 < k_n21296; k_i21298++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints *)k_a21295->data)[k_i21298] = k_i21298 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21297) : k_v21297; if (k_n21296 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints(k_v21297); } k_a21295; }); kei_release(v_again, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints); v_again = k_v21299; }
     bool v_any = false;
     v_p = INT64_C(0);
     for (;;) {
         bool k_c21300 = (v_p < ((v_pkgs)->len));
         if (!k_c21300) break;
-        kei_arr * v_ids = ({ int64_t k_n21302 = INT64_C(0); int64_t k_v21303 = INT64_C(0); kei_arr *k_a21301 = k_n21302 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21302, sizeof(int64_t), 1118); for (int64_t k_i21304 = 0; k_i21304 < k_n21302; k_i21304++) ((int64_t *)k_a21301->data)[k_i21304] = k_i21304 ? k_v21303 : k_v21303; k_a21301; });
+        kei_arr * v_ids = ({ int64_t k_n21302 = INT64_C(0); int64_t k_v21303 = INT64_C(0); kei_arr *k_a21301 = k_n21302 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(k_n21302, sizeof(int64_t), 1119); for (int64_t k_i21304 = 0; k_i21304 < k_n21302; k_i21304++) ((int64_t *)k_a21301->data)[k_i21304] = k_i21304 ? k_v21303 : k_v21303; k_a21301; });
         {
             bool k_c21305 = (v_p < ((v_dup_of)->len));
             if (k_c21305) {
@@ -132656,7 +132656,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                         bool k_c21308 = ((v_d >= INT64_C(0)) && (k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_clean((k_t21307 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_shared(v_pkgs, v_got, v_d))) < INT64_C(0)));
                         kei_release(k_t21307, 0);
                         if (k_c21308) {
-                            { int64_t k_v21309 = v_j; kei_push(&v_ids, &k_v21309, 0, 1127); }
+                            { int64_t k_v21309 = v_j; kei_push(&v_ids, &k_v21309, 0, 1128); }
                             v_any = true;
                         }
                     }
@@ -132664,12 +132664,12 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                 }
             }
         }
-        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21310 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = kei_share(v_ids) }); kei_push(&v_again, &k_v21310, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1133); }
+        { k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints k_v21310 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints){ .v = kei_share(v_ids) }); kei_push(&v_again, &k_v21310, kse_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Ints, 1134); }
         v_p = (v_p + INT64_C(1));
         kei_release(v_ids, 0);
     }
-    kei_arr * v_more = ({ int64_t k_n21320 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21321 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21312 = INT64_C(0); kei_arr * k_v21313 = KEI_LIT("", 0); kei_arr *k_a21311 = k_n21312 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21312, sizeof(kei_arr *), 1136); for (int64_t k_i21314 = 0; k_i21314 < k_n21312; k_i21314++) ((kei_arr * *)k_a21311->data)[k_i21314] = k_i21314 ? kei_share(k_v21313) : k_v21313; if (k_n21312 == 0) { kei_release(k_v21313, 0); } k_a21311; }), .texts = ({ int64_t k_n21316 = INT64_C(0); kei_arr * k_v21317 = KEI_LIT("", 0); kei_arr *k_a21315 = k_n21316 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21316, sizeof(kei_arr *), 1136); for (int64_t k_i21318 = 0; k_i21318 < k_n21316; k_i21318++) ((kei_arr * *)k_a21315->data)[k_i21318] = k_i21318 ? kei_share(k_v21317) : k_v21317; if (k_n21316 == 0) { kei_release(k_v21317, 0); } k_a21315; }) }); kei_arr *k_a21319 = k_n21320 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers)) : kei_arr_alloc(k_n21320, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers), 1136); for (int64_t k_i21322 = 0; k_i21322 < k_n21320; k_i21322++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)k_a21319->data)[k_i21322] = k_i21322 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21321) : k_v21321; if (k_n21320 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21321); } k_a21319; });
-    { kei_arr * k_v21335 = ({ int64_t k_n21332 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21333 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21324 = INT64_C(0); kei_arr * k_v21325 = KEI_LIT("", 0); kei_arr *k_a21323 = k_n21324 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21324, sizeof(kei_arr *), 1137); for (int64_t k_i21326 = 0; k_i21326 < k_n21324; k_i21326++) ((kei_arr * *)k_a21323->data)[k_i21326] = k_i21326 ? kei_share(k_v21325) : k_v21325; if (k_n21324 == 0) { kei_release(k_v21325, 0); } k_a21323; }), .texts = ({ int64_t k_n21328 = INT64_C(0); kei_arr * k_v21329 = KEI_LIT("", 0); kei_arr *k_a21327 = k_n21328 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21328, sizeof(kei_arr *), 1137); for (int64_t k_i21330 = 0; k_i21330 < k_n21328; k_i21330++) ((kei_arr * *)k_a21327->data)[k_i21330] = k_i21330 ? kei_share(k_v21329) : k_v21329; if (k_n21328 == 0) { kei_release(k_v21329, 0); } k_a21327; }) }); kei_arr *k_a21331 = k_n21332 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers)) : kei_arr_alloc(k_n21332, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers), 1137); for (int64_t k_i21334 = 0; k_i21334 < k_n21332; k_i21334++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)k_a21331->data)[k_i21334] = k_i21334 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21333) : k_v21333; if (k_n21332 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21333); } k_a21331; }); kei_release(v_more, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers); v_more = k_v21335; }
+    kei_arr * v_more = ({ int64_t k_n21320 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21321 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21312 = INT64_C(0); kei_arr * k_v21313 = KEI_LIT("", 0); kei_arr *k_a21311 = k_n21312 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21312, sizeof(kei_arr *), 1137); for (int64_t k_i21314 = 0; k_i21314 < k_n21312; k_i21314++) ((kei_arr * *)k_a21311->data)[k_i21314] = k_i21314 ? kei_share(k_v21313) : k_v21313; if (k_n21312 == 0) { kei_release(k_v21313, 0); } k_a21311; }), .texts = ({ int64_t k_n21316 = INT64_C(0); kei_arr * k_v21317 = KEI_LIT("", 0); kei_arr *k_a21315 = k_n21316 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21316, sizeof(kei_arr *), 1137); for (int64_t k_i21318 = 0; k_i21318 < k_n21316; k_i21318++) ((kei_arr * *)k_a21315->data)[k_i21318] = k_i21318 ? kei_share(k_v21317) : k_v21317; if (k_n21316 == 0) { kei_release(k_v21317, 0); } k_a21315; }) }); kei_arr *k_a21319 = k_n21320 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers)) : kei_arr_alloc(k_n21320, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers), 1137); for (int64_t k_i21322 = 0; k_i21322 < k_n21320; k_i21322++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)k_a21319->data)[k_i21322] = k_i21322 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21321) : k_v21321; if (k_n21320 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21321); } k_a21319; });
+    { kei_arr * k_v21335 = ({ int64_t k_n21332 = INT64_C(0); k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers k_v21333 = ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers){ .names = ({ int64_t k_n21324 = INT64_C(0); kei_arr * k_v21325 = KEI_LIT("", 0); kei_arr *k_a21323 = k_n21324 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21324, sizeof(kei_arr *), 1138); for (int64_t k_i21326 = 0; k_i21326 < k_n21324; k_i21326++) ((kei_arr * *)k_a21323->data)[k_i21326] = k_i21326 ? kei_share(k_v21325) : k_v21325; if (k_n21324 == 0) { kei_release(k_v21325, 0); } k_a21323; }), .texts = ({ int64_t k_n21328 = INT64_C(0); kei_arr * k_v21329 = KEI_LIT("", 0); kei_arr *k_a21327 = k_n21328 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(k_n21328, sizeof(kei_arr *), 1138); for (int64_t k_i21330 = 0; k_i21330 < k_n21328; k_i21330++) ((kei_arr * *)k_a21327->data)[k_i21330] = k_i21330 ? kei_share(k_v21329) : k_v21329; if (k_n21328 == 0) { kei_release(k_v21329, 0); } k_a21327; }) }); kei_arr *k_a21331 = k_n21332 == 0 ? KEI_EMPTY_ARR(sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers)) : kei_arr_alloc(k_n21332, sizeof(k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers), 1138); for (int64_t k_i21334 = 0; k_i21334 < k_n21332; k_i21334++) ((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers *)k_a21331->data)[k_i21334] = k_i21334 ? ks_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21333) : k_v21333; if (k_n21332 == 0) { kr_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers(k_v21333); } k_a21331; }); kei_release(v_more, kre_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Answers); v_more = k_v21335; }
     {
         bool k_c21336 = v_any;
         if (k_c21336) {
@@ -132679,7 +132679,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
     kei_arr * k_t21338 = {0};
     kei_arr * k_t21339 = {0};
     kei_arr * k_t21340 = {0};
-    kei_arr * v_salt = kei_str_cat((k_t21339 = kei_str_cat((k_t21338 = kei_str_of_int(((v_paths)->len))), KEI_LIT("-", 1), 1142)), (k_t21340 = kei_str_of_int(v_solving)), 1142);
+    kei_arr * v_salt = kei_str_cat((k_t21339 = kei_str_cat((k_t21338 = kei_str_of_int(((v_paths)->len))), KEI_LIT("-", 1), 1143)), (k_t21340 = kei_str_of_int(v_solving)), 1143);
     kei_release(k_t21338, 0);
     kei_release(k_t21339, 0);
     kei_release(k_t21340, 0);
@@ -132688,11 +132688,11 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
     for (;;) {
         bool k_c21341 = (v_p < ((v_pkgs)->len));
         if (!k_c21341) break;
-        kei_str_append_bytes(&v_o, "(package ", 9, 1149);
+        kei_str_append_bytes(&v_o, "(package ", 9, 1150);
         kei_arr * k_t21342 = {0};
-        kei_str_append(&v_o, (k_t21342 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_quote(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).path)), 1149);
+        kei_str_append(&v_o, (k_t21342 = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_quote(((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).path)), 1150);
         kei_release(k_t21342, 0);
-        kei_str_append_bytes(&v_o, ")\n", 2, 1149);
+        kei_str_append_bytes(&v_o, ")\n", 2, 1150);
         int64_t v_j = INT64_C(0);
         for (;;) {
             bool k_c21343 = (v_j < ((((((k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_Pkg *)(v_pkgs)->data)[v_p])).goals)->len));
@@ -132714,7 +132714,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                     kei_arr * k_t21351 = {0};
                     kei_arr * k_t21352 = {0};
                     kei_arr * k_t21353 = {0};
-                    { kei_arr * k_v21354 = kei_str_cat((k_t21353 = kei_str_cat((k_t21351 = kei_str_cat((k_t21350 = kei_str_cat((k_t21348 = kei_str_cat((k_t21347 = kei_str_cat((k_t21346 = kei_str_cat((k_t21345 = kei_str_cat(KEI_LIT("(verdict ", 9), (v_gl).name, 1161)), KEI_LIT(" ", 1), 1161)), (v_gl).kind, 1161)), KEI_LIT(" proved ", 8), 1161)), (k_t21349 = kei_str_of_int(v_hit)), 1161)), KEI_LIT(" ", 1), 1161)), (k_t21352 = kei_str_of_int(v_hit)), 1161)), KEI_LIT(")\n", 2), 1161); kei_release(v_text, 0); v_text = k_v21354; }
+                    { kei_arr * k_v21354 = kei_str_cat((k_t21353 = kei_str_cat((k_t21351 = kei_str_cat((k_t21350 = kei_str_cat((k_t21348 = kei_str_cat((k_t21347 = kei_str_cat((k_t21346 = kei_str_cat((k_t21345 = kei_str_cat(KEI_LIT("(verdict ", 9), (v_gl).name, 1162)), KEI_LIT(" ", 1), 1162)), (v_gl).kind, 1162)), KEI_LIT(" proved ", 8), 1162)), (k_t21349 = kei_str_of_int(v_hit)), 1162)), KEI_LIT(" ", 1), 1162)), (k_t21352 = kei_str_of_int(v_hit)), 1162)), KEI_LIT(")\n", 2), 1162); kei_release(v_text, 0); v_text = k_v21354; }
                     kei_release(k_t21345, 0);
                     kei_release(k_t21346, 0);
                     kei_release(k_t21347, 0);
@@ -132742,7 +132742,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                                     kei_arr * k_t21363 = {0};
                                     kei_arr * k_t21364 = {0};
                                     kei_arr * k_t21365 = {0};
-                                    { kei_arr * k_v21366 = kei_str_cat((k_t21365 = kei_str_cat((k_t21363 = kei_str_cat((k_t21362 = kei_str_cat((k_t21360 = kei_str_cat((k_t21359 = kei_str_cat((k_t21358 = kei_str_cat((k_t21357 = kei_str_cat(KEI_LIT("(verdict ", 9), (v_gl).name, 1166)), KEI_LIT(" ", 1), 1166)), (v_gl).kind, 1166)), KEI_LIT(" proved ", 8), 1166)), (k_t21361 = kei_str_of_int(v_n)), 1166)), KEI_LIT(" ", 1), 1166)), (k_t21364 = kei_str_of_int(v_n)), 1166)), KEI_LIT(")\n", 2), 1166); kei_release(v_text, 0); v_text = k_v21366; }
+                                    { kei_arr * k_v21366 = kei_str_cat((k_t21365 = kei_str_cat((k_t21363 = kei_str_cat((k_t21362 = kei_str_cat((k_t21360 = kei_str_cat((k_t21359 = kei_str_cat((k_t21358 = kei_str_cat((k_t21357 = kei_str_cat(KEI_LIT("(verdict ", 9), (v_gl).name, 1167)), KEI_LIT(" ", 1), 1167)), (v_gl).kind, 1167)), KEI_LIT(" proved ", 8), 1167)), (k_t21361 = kei_str_of_int(v_n)), 1167)), KEI_LIT(" ", 1), 1167)), (k_t21364 = kei_str_of_int(v_n)), 1167)), KEI_LIT(")\n", 2), 1167); kei_release(v_text, 0); v_text = k_v21366; }
                                     kei_release(k_t21357, 0);
                                     kei_release(k_t21358, 0);
                                     kei_release(k_t21359, 0);
@@ -132779,7 +132779,7 @@ static int64_t k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler
                     }
                 }
             }
-            kei_str_append(&v_o, v_text, 1175);
+            kei_str_append(&v_o, v_text, 1176);
             int64_t v_n = k_github_x2e_com_x2f_kunihiko_x2d_t_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_clean(v_text);
             {
                 bool k_c21373 = (((v_fresh_proof && (!kei_str_eq(v_dir, KEI_LIT("", 0)))) && (!kei_str_eq((v_gl).key, KEI_LIT("", 0)))) && (v_n >= INT64_C(0)));
