@@ -2331,17 +2331,13 @@ impl<'a> Cg<'a> {
     /// a struct variable's array field (see `taken_places`)?
     fn takes_place(&self, name: &str, base: &Expr, field: &str) -> bool {
         let ExprKind::Var(x) = &base.kind else { return false };
-        name.starts_with("__place")
-            && !x.starts_with("__place")
-            && matches!(self.base(&self.field_type(x, field)), TypeRef::Array(_))
+        name.starts_with("__place") && !x.starts_with("__place") && matches!(self.base(&self.field_type(x, field)), TypeRef::Array(_))
     }
 
     /// The type of field `field` of struct variable `x` (Int if there is none).
     fn field_type(&self, x: &str, field: &str) -> TypeRef {
         match self.base(&self.lookup(x)) {
-            TypeRef::Named(sn) => {
-                self.prog.find_struct(&sn).and_then(|s| s.fields.iter().find(|(k, _)| k == field)).map(|x| x.1.clone())
-            }
+            TypeRef::Named(sn) => self.prog.find_struct(&sn).and_then(|s| s.fields.iter().find(|(k, _)| k == field)).map(|x| x.1.clone()),
             _ => None,
         }
         .unwrap_or(TypeRef::Int)
@@ -3116,9 +3112,7 @@ impl<'a> Cg<'a> {
                     f.push(Owned::Chan(st));
                 }
             }
-            StmtKind::Let { name, init: Expr { kind: ExprKind::Field(base, field), .. }, .. }
-                if self.takes_place(name, base, field) =>
-            {
+            StmtKind::Let { name, init: Expr { kind: ExprKind::Field(base, field), .. }, .. } if self.takes_place(name, base, field) => {
                 let ExprKind::Var(x) = &base.kind else { unreachable!() };
                 let t = self.field_type(x, field);
                 self.emit(ind, &format!("{} v_{name} = v_{x}.{field};", self.cty(&t)));
