@@ -1,0 +1,398 @@
+// Contracts printed in Kei syntax, for `kei spec-lock`, `kei cert` and
+// `kei review`, from the `kei core` form of a declaration.
+//
+// The output depends only on the syntax tree, not on source layout, so a
+// reformatted contract prints the same and only real changes show up in a
+// review. Parentheses are added only where precedence needs them.
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
+
+// Drop the package path of a qualified name: `github.com/x/y/lex.lex` ->
+// `lex.lex` (also inside type arguments: `Option<lex.Tok>`).
+pub fn short(n: Str) -> Str {
+    var o = ""
+    var word = ""
+    var i = 0
+    while i < len(n)
+        invariant 0 <= i && i <= len(n)
+        decreases len(n) - i
+    {
+        let c = n[i]
+        if c == '<' || c == '>' || c == ',' || c == '[' || c == ']' || c == ' ' {
+            o = o + last_part(word) + from_byte(c)
+            word = ""
+        } else {
+            word = word + from_byte(c)
+        }
+        i = i + 1
+    }
+    return o + last_part(word)
+}
+
+// What follows the last `/`.
+fn last_part(w: Str) -> Str {
+    var i = len(w)
+    while i > 0 && w[i - 1] != '/'
+        invariant 0 <= i && i <= len(w)
+        decreases i
+    {
+        i = i - 1
+    }
+    return substr(w, i, len(w))
+}
+
+// The name a pattern binder had before the front end boxed it (`l__box0` -> `l`).
+pub fn unbox(n: Str) -> Str {
+    // the last `__box`
+    var at = -1
+    var i = 0
+    while i <= len(n) - 5
+        invariant 0 <= i && at < i && (at == -1 || at <= len(n) - 5)
+        decreases len(n) - i
+    {
+        if substr(n, i, i + 5) == "__box" {
+            at = i
+        }
+        i = i + 1
+    }
+    if at <= 0 || at >= len(n) - 5 {
+        return n
+    }
+    var j = at + 5
+    while j < len(n)
+        invariant at + 5 <= j && j <= len(n)
+        decreases len(n) - j
+    {
+        if !('0' <= n[j] && n[j] <= '9') {
+            return n
+        }
+        j = j + 1
+    }
+    return substr(n, 0, at)
+}
+
+fn prec(op: Str) -> Int
+    ensures 1 <= result && result <= 6
+{
+    if op == "==>" {
+        return 1
+    }
+    if op == "||" {
+        return 2
+    }
+    if op == "&&" {
+        return 3
+    }
+    if op == "+" || op == "-" {
+        return 5
+    }
+    if op == "*" || op == "/" || op == "%" {
+        return 6
+    }
+    return 4
+}
+
+// The operator a generated comparison stands for (`__le<T>` is `<=`,
+// `__eqc<T>` the `==` of code, `__str_le` the order of `Str`; ADR 0052),
+// or "".
+pub fn comparison_op(name: Str) -> Str {
+    if name == "__str_le" {
+        return "<="
+    }
+    if name == "__str_lt" {
+        return "<"
+    }
+    if !starts(name, "__") || !ends(name, ">") {
+        return ""
+    }
+    var k = 2
+    while k < len(name) && name[k] != '<'
+        invariant 2 <= k && k <= len(name)
+        decreases len(name) - k
+    {
+        k = k + 1
+    }
+    let kind = substr(name, 2, k)
+    if kind == "eq" || kind == "eqc" {
+        return "=="
+    }
+    if kind == "ne" || kind == "nec" {
+        return "!="
+    }
+    if kind == "le" || kind == "lec" {
+        return "<="
+    }
+    if kind == "lt" || kind == "ltc" {
+        return "<"
+    }
+    return ""
+}
+
+// A generated `to_str` of a type with `Show` (L7b).
+pub fn is_show_helper(name: Str) -> Bool {
+    return starts(name, "__showc<") || name == "__show_str" || name == "__show_bool" || name == "__show_f64" || name == "__show_u64"
+}
+
+// A generated hash (L7b), which stands for `hash_of(x)`.
+pub fn is_hash_helper(name: Str) -> Bool {
+    return starts(name, "__hash<") || starts(name, "__hashc<") || name == "__hash_mix" || name == "__hash_int" || name == "__hash_str"
+        || name == "__hash_bool"
+}
+
+// A string as Rust's `{:?}` writes it: quoted, with `"`, `\`, line breaks,
+// tabs, NUL and other control characters escaped.
+pub fn debug_str(s: Str) -> Str {
+    var o = "\""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c == '"' {
+            o = o + "\\\""
+        } else if c == '\\' {
+            o = o + "\\\\"
+        } else if c == '\n' {
+            o = o + "\\n"
+        } else if c == '\r' {
+            o = o + "\\r"
+        } else if c == '\t' {
+            o = o + "\\t"
+        } else if c == 0 {
+            o = o + "\\0"
+        } else if c < 32 || c == 127 {
+            o = o + "\\u{" + hex_min(c) + "}"
+        } else {
+            o = o + from_byte(c)
+        }
+        i = i + 1
+    }
+    return o + "\""
+}
+
+// `c` in lowercase hexadecimal, without leading zeros.
+fn hex_min(c: Int) -> Str
+    requires 0 <= c && c < 256
+{
+    let digits = "0123456789abcdef"
+    if c < 16 {
+        return substr(digits, c, c + 1)
+    }
+    return substr(digits, c / 16, c / 16 + 1) + substr(digits, c % 16, c % 16 + 1)
+}
+
+// The expression node k as Kei source.
+pub fn expr(c: Core, k: Int) -> Str {
+    return at(c, k, 0, 1000)
+}
+
+fn wrap(s: Str, mine: Int, p: Int) -> Str {
+    if mine < p {
+        return "(" + s + ")"
+    }
+    return s
+}
+
+// The children of k from index `from` up to (not including) the last one
+// (the position), as expressions separated by ", ".
+fn list(c: Core, k: Int, from: Int, fuel: Int) -> Str
+    requires 0 <= fuel && fuel <= 1000
+    decreases 2 * fuel + 1
+{
+    let n = sx_at(c, k)
+    var o = ""
+    var i = from
+    if i < 0 {
+        i = 0
+    }
+    while i < len(n.kids) - 1
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if i > from {
+            o = o + ", "
+        }
+        o = o + at(c, n.kids[i], 0, fuel)
+        i = i + 1
+    }
+    return o
+}
+
+// `p` is the precedence the context needs: wrap in parentheses when the
+// expression binds more loosely.
+fn at(c: Core, k: Int, p: Int, fuel: Int) -> Str
+    requires 0 <= fuel && fuel <= 1000
+    decreases 2 * fuel
+{
+    if fuel == 0 {
+        return "..."
+    }
+    let f = fuel - 1
+    let h = sx_head(c, k)
+    let x = sx_kid(c, k, 1)
+    if h == "int" || h == "bool" {
+        return sx_word(c, k, 1)
+    }
+    if h == "float" {
+        return verify.float_text(unquote(sx_word(c, k, 1)))
+    }
+    if h == "str" {
+        return debug_str(unquote(sx_word(c, k, 1)))
+    }
+    if h == "var" {
+        return short(unbox(sx_word(c, k, 1)))
+    }
+    if h == "neg" {
+        return wrap("-" + at(c, x, 8, f), 8, p)
+    }
+    if h == "not" {
+        return wrap("!" + at(c, x, 8, f), 8, p)
+    }
+    if h == "bin" {
+        let op = sx_word(c, k, 1)
+        let q = prec(op)
+        var l = q
+        var r = q + 1
+        if op == "==>" {
+            l = q + 1
+            r = q
+        } else if q == 4 {
+            l = q + 1
+        }
+        return wrap(at(c, sx_kid(c, k, 2), l, f) + " " + op + " " + at(c, sx_kid(c, k, 3), r, f), q, p)
+    }
+    if h == "call" {
+        let name = sx_word(c, k, 1)
+        let n = sx_at(c, k)
+        let op = comparison_op(name)
+        if len(n.kids) == 5 && op != "" {
+            return wrap(at(c, n.kids[2], 5, f) + " " + op + " " + at(c, n.kids[3], 5, f), 4, p)
+        }
+        if is_hash_helper(name) {
+            return "hash_of(" + list(c, k, 2, f) + ")"
+        }
+        if is_show_helper(name) {
+            return "to_str(" + list(c, k, 2, f) + ")"
+        }
+        return short(name) + "(" + list(c, k, 2, f) + ")"
+    }
+    if h == "forall" || h == "exists" {
+        let s = h + " " + sx_word(c, k, 1) + " in " + at(c, sx_kid(c, k, 2), 5, f) + ".." + at(c, sx_kid(c, k, 3), 5, f) + ": "
+            + at(c, sx_kid(c, k, 4), 0, f)
+        return wrap(s, 0, p)
+    }
+    if h == "array" {
+        return "[" + list(c, k, 1, f) + "]"
+    }
+    if h == "index" {
+        let i = sx_kid(c, k, 2)
+        if sx_head(c, x) == "var" && unbox(sx_word(c, x, 1)) != sx_word(c, x, 1) && sx_head(c, i) == "int" && sx_word(c, i, 1) == "0" {
+            return at(c, x, 9, f)
+        }
+        return at(c, x, 9, f) + "[" + at(c, i, 0, f) + "]"
+    }
+    if h == "inout" {
+        return "&" + sx_word(c, k, 1)
+    }
+    if h == "field" {
+        return at(c, x, 9, f) + "." + sx_word(c, k, 2)
+    }
+    if h == "lit" {
+        let n = sx_at(c, k)
+        var fs = ""
+        var i = 2
+        while i < len(n.kids) - 1
+            invariant 2 <= i
+            decreases len(n.kids) - i
+        {
+            if i > 2 {
+                fs = fs + ", "
+            }
+            fs = fs + sx_head(c, n.kids[i]) + ": " + at(c, sx_kid(c, n.kids[i], 1), 0, f)
+            i = i + 1
+        }
+        return short(sx_word(c, k, 1)) + " { " + fs + " }"
+    }
+    if h == "is" {
+        return wrap(at(c, x, 5, f) + " is " + short(sx_word(c, k, 2)), 4, p)
+    }
+    if h == "spawn" {
+        let sc = short(sx_word(c, x, 1))
+        let call = sx_kid(c, k, 2)
+        if sx_head(c, call) == "call" {
+            var args = short(sx_word(c, call, 1))
+            let rest = list(c, call, 2, f)
+            if rest != "" {
+                args = args + ", " + rest
+            }
+            return sc + ".spawn(" + args + ")"
+        }
+        return sc + ".spawn(" + at(c, call, 0, f) + ")"
+    }
+    if h == "await" {
+        return short(sx_word(c, x, 1)) + ".await"
+    }
+    if h == "channel" {
+        return short(sx_word(c, x, 1)) + ".channel(" + at(c, sx_kid(c, k, 2), 0, f) + ")"
+    }
+    if h == "send" {
+        return short(sx_word(c, x, 1)) + ".send(" + at(c, sx_kid(c, k, 2), 0, f) + ")"
+    }
+    if h == "recv" {
+        return short(sx_word(c, x, 1)) + ".recv()"
+    }
+    if h == "match" {
+        let n = sx_at(c, k)
+        let scrut = at(c, x, 0, f)
+        if len(n.kids) == 5 && pat_name(c, sx_kid(c, n.kids[2], 1)) == "true" && pat_name(c, sx_kid(c, n.kids[3], 1)) == "false" {
+            return "if " + scrut + " { " + at(c, sx_kid(c, n.kids[2], 2), 0, f) + " } else { " + at(c, sx_kid(c, n.kids[3], 2), 0, f)
+                + " }"
+        }
+        var arms = ""
+        var i = 2
+        while i < len(n.kids) - 1
+            invariant 2 <= i
+            decreases len(n.kids) - i
+        {
+            if i > 2 {
+                arms = arms + ", "
+            }
+            arms = arms + pat(c, sx_kid(c, n.kids[i], 1)) + " => " + at(c, sx_kid(c, n.kids[i], 2), 0, f)
+            i = i + 1
+        }
+        return "match " + scrut + " { " + arms + " }"
+    }
+    return sx_text(c, k)
+}
+
+// The variant a pattern names ("" for `_`).
+fn pat_name(c: Core, k: Int) -> Str {
+    let n = sx_at(c, k)
+    if n.atom {
+        return ""
+    }
+    return sx_head(c, k)
+}
+
+fn pat(c: Core, k: Int) -> Str {
+    let n = sx_at(c, k)
+    if n.atom {
+        return "_"
+    }
+    if len(n.kids) <= 1 {
+        return short(sx_head(c, k))
+    }
+    var bs = ""
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        if i > 1 {
+            bs = bs + ", "
+        }
+        bs = bs + unbox(sx_word(c, k, i))
+        i = i + 1
+    }
+    return short(sx_head(c, k)) + "(" + bs + ")"
+}
