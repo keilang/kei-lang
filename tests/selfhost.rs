@@ -260,6 +260,10 @@ fn embedded_runtime_is_up_to_date() {
     want.push_str(&lit(extract("RUNTIME_OS")));
     want.push_str("\n}\n\npub fn runtime_net() -> Str {\n    return ");
     want.push_str(&lit(extract("RUNTIME_NET")));
+    want.push_str("\n}\n\npub fn harness_prelude() -> Str {\n    return ");
+    want.push_str(&lit(extract("HARNESS_PRELUDE")));
+    want.push_str("\n}\n\npub fn harness_scalars() -> Str {\n    return ");
+    want.push_str(&lit(extract("HARNESS_SCALARS")));
     want.push_str("\n}\n\npub fn runtime_threads() -> Str {\n    return ");
     let file = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
     want.push_str(&lit(&file("runtime/threads.c")));

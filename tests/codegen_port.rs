@@ -4,15 +4,18 @@
 //! or trusted mode, with src/codegen.rs; `kei __c [--trusted] --kei PATH`
 //! writes the one compiler/gen makes. They are compared on every program of
 //! the repository, in both modes.
+//!
+//! Roadmap R6b: likewise for the property-based test harness of `kei test`
+//! (`kei __c --harness [--kei] PATH`), on every program and package.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn c_program(root: &Path, path: &str, trusted: bool, port: bool) -> Option<String> {
+fn c_program(root: &Path, path: &str, mode: &str, port: bool) -> Option<String> {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_kei"));
     cmd.current_dir(root).arg("__c");
-    if trusted {
-        cmd.arg("--trusted");
+    if !mode.is_empty() {
+        cmd.arg(mode);
     }
     if port {
         cmd.arg("--kei");
@@ -50,10 +53,25 @@ fn programs(root: &Path) -> Vec<String> {
     dirs.iter().chain(mains.iter()).map(|p| rel(p)).collect()
 }
 
+/// Every package of the repository: each directory holding `.kei` files.
+fn packages(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    kei_files(root, &mut files);
+    let mut dirs: Vec<PathBuf> = files.iter().map(|f| f.parent().unwrap().to_path_buf()).collect();
+    dirs.sort();
+    dirs.dedup();
+    dirs.iter().map(|p| p.strip_prefix(root).unwrap().to_string_lossy().into_owned()).collect()
+}
+
 #[test]
 fn kei_code_generator_writes_the_same_c() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let jobs: Vec<(String, bool)> = programs(root).into_iter().flat_map(|p| [(p.clone(), false), (p, true)]).collect();
+    let mut jobs: Vec<(String, &str)> = programs(root).into_iter().flat_map(|p| [(p.clone(), ""), (p, "--trusted")]).collect();
+    let mut tested = programs(root);
+    tested.extend(packages(root));
+    tested.sort();
+    tested.dedup();
+    jobs.extend(tested.into_iter().map(|p| (p, "--harness")));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results = std::sync::Mutex::new(Vec::new());
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -61,21 +79,25 @@ fn kei_code_generator_writes_the_same_c() {
         for _ in 0..cores {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some((p, trusted)) = jobs.get(i) else { break };
+                let Some((p, mode)) = jobs.get(i) else { break };
                 // a directory that is not one program, or a program with errors
-                let Some(want) = c_program(root, p, *trusted, false) else { continue };
-                let got = c_program(root, p, *trusted, true);
-                results.lock().unwrap().push((p.clone(), *trusted, got.as_deref() == Some(want.as_str())));
+                let Some(want) = c_program(root, p, mode, false) else { continue };
+                let got = c_program(root, p, mode, true);
+                results.lock().unwrap().push((p.clone(), *mode, got.as_deref() == Some(want.as_str())));
             });
         }
     });
     let results = results.into_inner().unwrap();
     let same = results.iter().filter(|r| r.2).count();
-    let mut differ: Vec<String> =
-        results.iter().filter(|r| !r.2).map(|r| format!("{}{}", r.0, if r.1 { " (trusted)" } else { "" })).collect();
+    let mut differ: Vec<String> = results
+        .iter()
+        .filter(|r| !r.2)
+        .map(|r| format!("{}{}", r.0, if r.1.is_empty() { String::new() } else { format!(" ({})", r.1) }))
+        .collect();
     differ.sort();
     eprintln!("{same} programs with the same C; different: {}", differ.join(", "));
     // every program: the Kei generator replaces the Rust one (roadmap R6a)
     assert!(differ.is_empty(), "programs whose C differs: {}", differ.join(", "));
-    assert!(same >= 450, "only {same} programs compared");
+    let harnesses = results.iter().filter(|r| r.1 == "--harness").count();
+    assert!(same >= 450 + 150 && harnesses >= 150, "only {same} programs compared ({harnesses} harnesses)");
 }

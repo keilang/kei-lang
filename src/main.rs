@@ -1247,7 +1247,11 @@ fn build_c(path: &str, prog: &Program, mode: codegen::Mode) -> String {
 /// mode, by src/codegen.rs or with --kei by compiler/gen (roadmap R6;
 /// `tests/codegen_port.rs` compares the two).
 fn cmd_c(args: &[String]) -> i32 {
-    let trusted = args.first().map(String::as_str) == Some("--trusted");
+    // `--harness`: the property-based test harness of `kei test` (roadmap
+    // R6b), with no solver seeds, 100 iterations and seed 7
+    let harness = args.first().map(String::as_str) == Some("--harness");
+    let args = if harness { &args[1..] } else { args };
+    let trusted = !harness && args.first().map(String::as_str) == Some("--trusted");
     let args = if trusted { &args[1..] } else { args };
     let (kei, path) = match args {
         [k, p] if k == "--kei" => (true, p),
@@ -1258,7 +1262,13 @@ fn cmd_c(args: &[String]) -> i32 {
         }
     };
     let mode = if trusted { codegen::Mode::Trusted } else { codegen::Mode::Checked };
-    let c = if kei {
+    let c = if harness && kei {
+        front::kei_harness(path, 100, 7)
+    } else if harness {
+        front::load_checked(path)
+            .map(|(prog, _)| harness_source(&codegen::with_extern_tests(&prog), &HashMap::new(), 100, 7, &[]))
+            .map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))
+    } else if kei {
         front::kei_c(path, trusted)
     } else {
         front::load_checked(path)
@@ -1816,18 +1826,26 @@ fn build_harness(
     name: &str,
     trace: &[String],
 ) -> Result<PathBuf, String> {
-    let cprog = c_program(&codegen::erase_ghosts(prog));
-    let mut cg = codegen::Cg::new(&cprog, codegen::Mode::Checked);
-    cg.trace = trace.to_vec();
-    cg.program();
-    let mut c = cg.finish();
-    c.push_str(&codegen::harness(&cprog, seeds, iterations, seed));
+    let c = harness_source(prog, seeds, iterations, seed, trace);
     let dir = work_dir();
     let c_path = dir.join(format!("{name}.c"));
     let exe = dir.join(name);
     std::fs::write(&c_path, c).map_err(|e| e.to_string())?;
     compile_c(&c_path, &exe, None, None, "-O1")?;
     Ok(exe)
+}
+
+/// The C program of the property-based test harness of `prog` (its extern
+/// test wrappers added): the functions in checked mode, then the
+/// generators, printers, shrinkers and `main` of the harness.
+fn harness_source(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iterations: u64, seed: u64, trace: &[String]) -> String {
+    let cprog = c_program(&codegen::erase_ghosts(prog));
+    let mut cg = codegen::Cg::new(&cprog, codegen::Mode::Checked);
+    cg.trace = trace.to_vec();
+    cg.program();
+    let mut c = cg.finish();
+    c.push_str(&codegen::harness(&cprog, seeds, iterations, seed));
+    c
 }
 
 /// How many inputs `kei review` gives the old and the new body (roadmap X9).

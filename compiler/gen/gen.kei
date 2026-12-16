@@ -564,6 +564,9 @@ fn tid_f(g: Prog, t: Str, fuel: Int) -> Str
     if b == "Int" {
         return "int"
     }
+    if b == "F64" {
+        return "f64"
+    }
     if b == "Bool" {
         return "bool"
     }
@@ -2887,6 +2890,11 @@ fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: 
 // The line of a function's declaration.
 fn fn_line(g: Cg, fi: Int) -> Int {
     let f = get_fn(g, fi)
+    // the test wrapper of an extern is where the extern is declared
+    var name = f.name
+    if is_extern_test(g.prog, f) {
+        name = substr(f.name, 0, len(f.name) - len(extern_test_suffix()))
+    }
     if 0 <= f.unit && f.unit < len(g.prog.units) {
         let p = g.prog.units[f.unit].p
         var i = 0
@@ -2895,7 +2903,7 @@ fn fn_line(g: Cg, fi: Int) -> Int {
             decreases len(p.decls) - i
         {
             let n = parse.node(p, p.decls[i])
-            if n.kind == "fn" && n.text == f.name {
+            if n.kind == "fn" && n.text == name {
                 return n.line
             }
             i = i + 1
@@ -3440,8 +3448,24 @@ fn reachable_fns(prog: Prog, checked: Bool) -> [Bool]
 
 // C source for a linked program; `checked` selects run-time checks.
 pub fn generate(units: [load.Unit], checked: Bool) -> Str {
-    let prog = program_of(units)
-    let reach = reachable_fns(prog, checked)
+    return emit_program(program_of(units), checked, true)
+}
+
+// The C program of the property-based test harness (roadmap R6b): every
+// function in checked mode, the extern test wrappers included, then the
+// harness with `iterations` cases per function from `seed`.
+pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int) -> Str {
+    let prog = with_extern_tests(program_of(units))
+    return emit_program(prog, true, false) + harness(prog, iterations, seed)
+}
+
+// The functions of prog (those reachable from `main` with prune), and with
+// prune a C `main` that calls the program's.
+fn emit_program(prog: Prog, checked: Bool, prune: Bool) -> Str {
+    var reach = reachable_fns(prog, checked)
+    if !prune || find_fn(prog, "main") < 0 {
+        reach = array(len(prog.fns), true)
+    }
     var need_os = false
     var need_net = false
     var need_crypto = false
@@ -3607,6 +3631,9 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         }
         k = k + 1
     }
+    if !prune {
+        return with_chan_helpers(g, chan_at)
+    }
     // C main
     let mi = find_fn(g.prog, "main")
     var call_s = "k_main();"
@@ -3614,7 +3641,12 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         call_s = "kei_io io = {0}; k_main(io);"
     }
     g.out = g.out + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; " + call_s + " return 0; }\n"
-    if g.chan_out != "" && chan_at <= len(g.out) {
+    return with_chan_helpers(g, chan_at)
+}
+
+// The output with the channel helpers inserted at chan_at.
+fn with_chan_helpers(g: Cg, chan_at: Int) -> Str {
+    if g.chan_out != "" && 0 <= chan_at && chan_at <= len(g.out) {
         return substr(g.out, 0, chan_at) + g.chan_out + substr(g.out, chan_at, len(g.out))
     }
     return g.out

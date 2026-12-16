@@ -30,6 +30,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("doc/doc.kei", include_str!("../compiler/doc/doc.kei")),
     ("genrt/genrt.kei", include_str!("../compiler/genrt/genrt.kei")),
     ("gen/gen.kei", include_str!("../compiler/gen/gen.kei")),
+    ("gen/harness.kei", include_str!("../compiler/gen/harness.kei")),
     ("verify/verify.kei", include_str!("../compiler/verify/verify.kei")),
     ("verify/smt.kei", include_str!("../compiler/verify/smt.kei")),
     ("verify/prove.kei", include_str!("../compiler/verify/prove.kei")),
@@ -130,6 +131,12 @@ pub fn kei_vcs(path: &str, mode: &str, seed: u64) -> Result<String, String> {
 /// or `trusted` mode.
 pub fn kei_c(path: &str, trusted: bool) -> Result<String, String> {
     run_front(path, if trusted { &["--c", "--trusted"] } else { &["--c"] })
+}
+
+/// The C program of the property-based test harness of `path` (roadmap
+/// R6b) made by compiler/gen: `iterations` cases per function from `seed`.
+pub fn kei_harness(path: &str, iterations: u64, seed: u64) -> Result<String, String> {
+    run_front(path, &["--harness", &iterations.to_string(), &seed.to_string()])
 }
 
 /// The output of keifront with `args`, the build list of `path` and `path`.

@@ -47,9 +47,12 @@
 // process kept running (`kei verify` hands out the functions this way).
 //
 //   keifront --c [--trusted] [--resolved] [--dep MODULE DIR]... PATH
+//   keifront --harness N SEED [--resolved] [--dep MODULE DIR]... PATH
 //
 // prints the C program (package compiler/gen, roadmap R6), as `kei __c`
-// does: in checked mode, or with --trusted in trusted mode.
+// does: in checked mode, or with --trusted in trusted mode; with --harness,
+// the property-based test harness of `kei test` with N cases per function
+// from SEED (as `kei __c --harness` does, without solver seeds).
 //
 //   keifront --doc (md|html) [--private] OUT (--page REL NAME FILE...)...
 //
@@ -295,6 +298,9 @@ fn main(io: Io) {
     // the C program, with --c; in trusted mode, with --c --trusted
     var c = false
     var trusted = false
+    // the property-based test harness, with --harness N SEED (roadmap R6b)
+    var harness = false
+    var iterations = 0
     // the solver to run, with --prove and --serve
     var z3 = ""
     var serve = false
@@ -313,6 +319,11 @@ fn main(io: Io) {
             }
             i = 3
         }
+    } else if len(argv) > 2 && argv[0] == "--harness" {
+        harness = true
+        iterations = number(argv[1])
+        seed = number(argv[2])
+        i = 3
     } else if len(argv) > 0 && argv[0] == "--c" {
         c = true
         i = 1
@@ -426,7 +437,9 @@ fn main(io: Io) {
                 notes = notes + "(note " + parse.quote("generic function `" + m.unused[j] + "` is not verified: nothing instantiates it") + ")\n"
                 j = j + 1
             }
-            if c {
+            if harness {
+                os.print(io, gen.generate_harness(m.units, iterations, seed))
+            } else if c {
                 os.print(io, gen.generate(m.units, !trusted))
             } else if vcs {
                 os.print(io, verify.vcs(m.units))
@@ -497,6 +510,28 @@ fn lines(text: Str) -> [Str] {
 }
 
 // The decimal number s if it has one to three digits, else -1.
+// A decimal number below 10^18, or -1.
+fn number(s: Str) -> Int
+    ensures result >= -1
+{
+    if len(s) == 0 {
+        return -1
+    }
+    var n = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= n && n < 1000000000000000000
+        decreases len(s) - i
+    {
+        if s[i] < '0' || s[i] > '9' || n >= 100000000000000000 {
+            return -1
+        }
+        n = n * 10 + (s[i] - '0')
+        i = i + 1
+    }
+    return n
+}
+
 fn small_number(s: Str) -> Int {
     if len(s) == 0 || len(s) > 3 {
         return -1
