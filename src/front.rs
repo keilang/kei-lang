@@ -54,6 +54,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/modsys.kei", include_str!("../compiler/cli/modsys.kei")),
     ("cli/modcmd.kei", include_str!("../compiler/cli/modcmd.kei")),
     ("cli/vkey.kei", include_str!("../compiler/cli/vkey.kei")),
+    ("cli/prover.kei", include_str!("../compiler/cli/prover.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -164,6 +165,25 @@ pub fn kei_cli_args(args: &[&str]) -> Result<i32, Failed> {
         (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
     })?;
     Ok(st.code().unwrap_or(1))
+}
+
+/// What `keifront --cli ARGS...` prints on standard output; its standard
+/// error goes to ours. The command knows keifront's own path (`KEI_FRONT`)
+/// and the solver's (`KEI_Z3`).
+pub fn kei_cli_output(args: &[String]) -> Result<String, String> {
+    let bin = keifront()?;
+    let out = Command::new(&bin)
+        .arg("--cli")
+        .args(args)
+        .env("KEI_FRONT", &bin)
+        .env("KEI_Z3", crate::verify::z3_path())
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
+    if !out.status.success() {
+        return Err(format!("the Kei front end failed ({})", out.status));
+    }
+    String::from_utf8(out.stdout).map_err(|_| "the Kei front end wrote text that is not UTF-8".to_string())
 }
 
 /// keifront with the build list of `path` (`--resolved`, `--dep` pairs), then `mode` and `path`.

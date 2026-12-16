@@ -742,6 +742,23 @@ static kei_arr *kei_getenv(kei_arr *name) {
     if (!e) return kei_str_lit("", 0);
     return kei_str_lit(e, (int64_t)strlen(e));
 }
+/* A pipe whose ends are not inherited by programs started later: a child
+   started by another thread must not keep this child's input open. */
+#ifndef _WIN32
+#ifdef __linux__
+int pipe2(int pipefd[2], int flags);
+#endif
+static int kei_pipe(int fd[2]) {
+#ifdef __linux__
+    return pipe2(fd, O_CLOEXEC);
+#else
+    if (pipe(fd) != 0) return -1;
+    fcntl(fd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fd[1], F_SETFD, FD_CLOEXEC);
+    return 0;
+#endif
+}
+#endif
 /* std/os run_io: runs argv with `input` on its standard input and returns
    what it wrote to standard output; its standard error is inherited. The
    exit status (-1 if it could not be run or was killed) is kept for the
@@ -762,8 +779,8 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
     a[n] = NULL;
     int in[2], out[2];
-    if (pipe(in) != 0) { in[0] = in[1] = -1; }
-    if (in[0] < 0 || pipe(out) != 0) {
+    if (kei_pipe(in) != 0) { in[0] = in[1] = -1; }
+    if (in[0] < 0 || kei_pipe(out) != 0) {
         if (in[0] >= 0) { close(in[0]); close(in[1]); }
         for (int64_t i = 0; i < n; i++) free(a[i]);
         free(a);
@@ -885,8 +902,8 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
     if (!t) { fputs("kei: out of memory\n", stderr); exit(102); }
     kei_children = t;
     int in[2], out[2];
-    if (pipe(in) != 0) return -1;
-    if (pipe(out) != 0) { close(in[0]); close(in[1]); return -1; }
+    if (kei_pipe(in) != 0) return -1;
+    if (kei_pipe(out) != 0) { close(in[0]); close(in[1]); return -1; }
     char **a = malloc((size_t)(n + 1) * sizeof(char *));
     if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
     for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
