@@ -66,6 +66,19 @@ pub struct Cg {
     // holds until it is written back, so the element is set in place
     // instead of in a copy of the array. Each entry is "PLACE=X.F".
     taken: [Str],
+    // the result types of the tasks in scope (by name)
+    tasks: Frame,
+    // the scope whose body the next block is: it starts tasks without a
+    // handle, so the block waits for them when it ends
+    scope_body: Str,
+    // where the scope body stops passing a channel to tasks (roadmap C3):
+    // after the statement, or at the start of the block, with this key
+    marks_after: Frame,
+    marks_start: Frame,
+    // channel helpers, inserted after the types, tasks and refinement
+    // predicates they use
+    chan_out: Str,
+    chan_done: [Str],
 }
 
 // An emitted expression: C source and Kei type.
@@ -192,6 +205,18 @@ fn c_names(p: parse.P) -> parse.P {
         }
         k = k + 1
     }
+    // `Secret<T>` is erased: `declassify(x)` is the value itself
+    var d = 0
+    while d < len(nodes)
+        invariant 0 <= d
+        decreases len(nodes) - d
+    {
+        let n = nodes[d]
+        if n.kind == "call" && n.text == "declassify" && len(n.kids) == 1 && 0 <= n.kids[0] && n.kids[0] < len(nodes) {
+            nodes[d] = nodes[n.kids[0]]
+        }
+        d = d + 1
+    }
     q.nodes = nodes
     return q
 }
@@ -206,6 +231,9 @@ fn c_type(t: Str, fuel: Int) -> Str
     if is_array(t) && fuel > 0 {
         return "[" + c_type(substr(t, 1, len(t) - 1), fuel - 1) + "]"
     }
+    if is_chan(t) && len(t) >= 6 && fuel > 0 {
+        return substr(t, 0, 5) + c_type(chan_elem(t), fuel - 1) + ">"
+    }
     if !global_name("ty", t) {
         return t
     }
@@ -217,7 +245,7 @@ fn global_name(kind: Str, text: Str) -> Bool {
         return !(text == "Int" || text == "Bool" || is_cap(text) || text == "Str" || text == "()")
     }
     return kind == "fn" || kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "variant" || kind == "is"
-        || kind == "pat" || kind == "var" || kind == "inout" || kind == "call"
+        || kind == "pat" || kind == "var" || kind == "inout" || kind == "call" || kind == "recv" || kind == "await"
 }
 
 // ---- building the program
@@ -578,6 +606,9 @@ pub fn cty(g: Prog, t: Str) -> Str {
     if b == "()" {
         return "void"
     }
+    if is_chan(b) {
+        return "kei_chan *"
+    }
     return "k_" + b
 }
 
@@ -784,7 +815,8 @@ fn release(g: Prog, code: Str, t: Str) -> Str {
 }
 
 fn is_place(n: parse.Node) -> Bool {
-    return n.kind == "var" || n.kind == "field" || n.kind == "index" || (n.kind == "call" && n.text == "old")
+    // `t.await` reads the result kept in the task until its block ends
+    return n.kind == "var" || n.kind == "field" || n.kind == "index" || (n.kind == "call" && n.text == "old") || (n.kind == "await" && n.text == "")
 }
 
 // Emit a line, with the declarations of its temporaries before it and their
@@ -1176,6 +1208,10 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     }
     if n.kind == "inout" {
         return ce("(&v_" + n.text + ")", lookup(g, n.text))
+    }
+    if n.kind == "await" || n.kind == "send" || n.kind == "recv" {
+        let r = task_expr(&g, k, inspec, fuel - 1)
+        return r
     }
     return ce("0", "Int")
 }
@@ -1676,21 +1712,91 @@ fn stmts(inout g: Cg, fi: Int, block: Int, ind: Int, fuel: Int)
     decreases fuel * 4 + 2
 {
     push_scope(&g, frame())
-    g.owned = push(g.owned, frame())
+    var fr0 = frame()
+    if g.scope_body != "" {
+        fr0 = add(fr0, g.scope_body, "#started")
+        g.scope_body = ""
+    }
+    g.owned = push(g.owned, fr0)
     let b = nd(g, block)
+    // the scope body receives on a channel up to its last use of it (roadmap
+    // C2): after that statement, sends fail once no receiving task is left
+    let chans = chans_declared(g, b)
+    var ends = array(0, 0)
+    var c = 0
+    while c < len(chans)
+        invariant 0 <= c
+        decreases len(chans) - c
+    {
+        ends = push(ends, last_of(g, b, chans[c], false))
+        c = c + 1
+    }
+    // ... and it may still start tasks that send on it up to the last
+    // statement that passes it to a task: the channel cannot close before
+    // (roadmap C3)
+    let cf = len(cur_p(g).nodes)
+    c = 0
+    while c < len(chans)
+        invariant 0 <= c
+        decreases len(chans) - c
+    {
+        let at = last_of(g, b, chans[c], true)
+        if at < len(b.kids) {
+            if at > 0 || !declares(g, b.kids[at], chans[c]) {
+                close_points(&g, b.kids[at], chans[c], cf)
+            } else {
+                let key = mark_key(g, b.kids[at])
+                g.marks_after = add(g.marks_after, key, chans[c])
+            }
+        }
+        c = c + 1
+    }
+    if len(b.kids) > 0 {
+        var ms = g.marks_start
+        g.marks_start = frame()
+        let first = take_marks(&ms, mark_key(g, block))
+        g.marks_start = ms
+        spawned_lines(&g, ind, first)
+    }
     var i = 0
     while i < len(b.kids)
         invariant 0 <= i
         decreases len(b.kids) - i
     {
         stmt(&g, fi, b.kids[i], ind, fuel)
+        var ma = g.marks_after
+        g.marks_after = frame()
+        let after = take_marks(&ma, mark_key(g, b.kids[i]))
+        g.marks_after = ma
+        spawned_lines(&g, ind, after)
+        var e = 0
+        while e < len(ends) && e < len(chans)
+            invariant 0 <= e
+            decreases len(ends) - e
+        {
+            if ends[e] == i {
+                line(&g, ind, "kei_chan_body_done(&k_chs_" + chans[e] + ");")
+            }
+            e = e + 1
+        }
         i = i + 1
     }
     let fr = pop_owned(&g)
     if !ends_with_return(g, block) {
-        release_list(&g, ind, fr)
+        drop_list(&g, ind, fr)
     }
     pop_scope(&g)
+}
+
+fn spawned_lines(inout g: Cg, ind: Int, cs: [Str]) {
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        line(&g, ind, "kei_chan_body_spawned(&k_chs_" + cs[i] + ");")
+        i = i + 1
+    }
 }
 
 // `name = push(name, v)` / `name = name + t` (strings): 1 push, 2 append, 0 neither.
@@ -1863,8 +1969,40 @@ fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
     }
     let f = fuel - 1
     let s = nd(g, k)
+    if (s.kind == "let" || s.kind == "var") && nd(g, kid(s, 1)).kind == "spawn" {
+        spawn_let(&g, ind, s.text, kid(s, 1), f)
+        return
+    }
+    if (s.kind == "let" || s.kind == "var") && nd(g, kid(s, 1)).kind == "channel" {
+        chan_let(&g, ind, s, f)
+        return
+    }
     if s.kind == "let" || s.kind == "var" {
         stmt_let(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "expr" && nd(g, kid(s, 0)).kind == "spawn" {
+        start_task(&g, ind, kid(s, 0), f)
+        return
+    }
+    if s.kind == "scope" {
+        line(&g, ind, "{")
+        line(&g, deeper(ind, 1), "kei_scope k_sc_" + s.text + " = {0};")
+        let sf = len(cur_p(g).nodes)
+        if starts_in(g, kid(s, 0), s.text, sf) {
+            g.scope_body = s.text
+        }
+        stmts(&g, fi, kid(s, 0), deeper(ind, 1), f)
+        line(&g, ind, "}")
+        return
+    }
+    if s.kind == "cancel" {
+        let sc_line = "kei_scope_cancel(&k_sc_" + nd(g, kid(s, 0)).text + ");"
+        line(&g, ind, sc_line)
+        return
+    }
+    if s.kind == "select" {
+        stmt_select(&g, fi, s, ind, f)
         return
     }
     if s.kind == "assign" {
@@ -2173,7 +2311,7 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         stmts(&g, fi, kid(arm, 1), deeper(ind, 2), f)
         let fr2 = pop_owned(&g)
         if !ends_with_return(g, kid(arm, 1)) {
-            release_list(&g, deeper(ind, 2), fr2)
+            drop_list(&g, deeper(ind, 2), fr2)
         }
         pop_scope(&g)
         i = i + 1
@@ -2403,7 +2541,7 @@ fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         a = a + 1
     }
     if x < 0 {
-        release_list(&g, ind, all)
+        drop_list(&g, ind, all)
         inout_writeback(&g, fi, ind)
         line(&g, ind, "return;")
         return
@@ -2412,7 +2550,7 @@ fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let r = fresh(&g, "k_ret")
     let a1596_1 = cty(g.prog, v.t) + " " + r + " = " + v.c + ";"
     emit(&g, ind, a1596_1)
-    release_list(&g, ind, all)
+    drop_list(&g, ind, all)
     inout_writeback(&g, fi, ind)
     line(&g, ind, "return " + r + ";")
     return
@@ -3306,6 +3444,9 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
     let reach = reachable_fns(prog, checked)
     var need_os = false
     var need_net = false
+    var need_crypto = false
+    var need_mlkem = false
+    var need_mldsa = false
     var ri = 0
     while ri < len(prog.fns)
         invariant 0 <= ri && ri <= len(prog.fns)
@@ -3321,6 +3462,18 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
             } else if has_prefix(short, "fs_") || has_prefix(short, "time_") || has_prefix(short, "rand_") {
                 // std/fs, std/time and std/rand live in the OS runtime
                 need_os = true
+            } else if has_prefix(short, "crypto_") {
+                // std/crypto: HACL*, and libcrux's ML-KEM and SHA-3 or
+                // mldsa-native's ML-DSA only for programs that call them
+                // (they are large and add seconds to every C build)
+                need_os = true
+                need_crypto = true
+                if has_prefix(short, "crypto_mlkem") || has_prefix(short, "crypto_sha3") {
+                    need_mlkem = true
+                }
+                if has_prefix(short, "crypto_mldsa") {
+                    need_mldsa = true
+                }
             } else {
                 need_os = true
                 need_net = true
@@ -3328,16 +3481,65 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         }
         ri = ri + 1
     }
-    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, ""), taken: array(0, "") }
-    g.out = genrt.runtime()
+    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
+        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, "") }
+    // functions that run as tasks (roadmap C1): only programs with tasks or
+    // channels are built for threads, the rest compile exactly as before
+    var spawned = array(0, "")
+    var chans = false
+    var si = 0
+    while si < len(g.prog.fns) && si < len(reach)
+        invariant 0 <= si
+        decreases len(g.prog.fns) - si
+    {
+        let f = g.prog.fns[si]
+        if include_fn(g, f) && reach[si] {
+            g.cur = f.unit
+            let sf = len(cur_p(g).nodes)
+            spawned_in(g, f.body, &spawned, sf)
+            if chans_in(g, f.body, sf) {
+                chans = true
+            }
+            var pi = 0
+            while pi < len(f.params)
+                invariant 0 <= pi
+                decreases len(f.params) - pi
+            {
+                if is_chan(f.params[pi].ty) {
+                    chans = true
+                }
+                pi = pi + 1
+            }
+        }
+        si = si + 1
+    }
+    spawned = sorted_strs(spawned)
+    let threads = len(spawned) > 0 || chans
+    if threads {
+        g.out = "#define KEI_THREADS 1\n" + genrt.runtime() + genrt.runtime_threads()
+    } else {
+        g.out = genrt.runtime()
+    }
     if need_os {
         g.out = g.out + genrt.runtime_os()
     }
     if need_net {
         g.out = g.out + genrt.runtime_net()
     }
+    if need_crypto {
+        g.out = g.out + genrt.runtime_crypto()
+    }
+    if need_mlkem {
+        g.out = g.out + genrt.runtime_mlkem()
+    }
+    if need_mldsa {
+        g.out = g.out + genrt.runtime_mldsa()
+    }
     g.out = g.out + "\n"
     type_decls(&g)
+    if threads {
+        unshare_decls(&g)
+    }
     var e = 0
     while e < len(g.prog.fns) && e < len(reach)
         invariant 0 <= e
@@ -3358,6 +3560,14 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
             g.out = g.out + "static " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ");\n"
         }
         j = j + 1
+    }
+    var ti = 0
+    while ti < len(spawned)
+        invariant 0 <= ti
+        decreases len(spawned) - ti
+    {
+        task_decl(&g, spawned[ti])
+        ti = ti + 1
     }
     // refinement predicates, after the prototypes because they may call
     // functions (only checked code tests them; in trusted code they
@@ -3384,6 +3594,7 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         g.out = g.out + "static bool kt_" + t.name + "(" + bt + " k_self) { return " + parent + p.c + "; }\n"
         i = i + 1
     }
+    let chan_at = len(g.out)
     g.out = g.out + "\n"
     let fns = g.prog.fns
     var k = 0
@@ -3403,7 +3614,1032 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         call_s = "kei_io io = {0}; k_main(io);"
     }
     g.out = g.out + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; " + call_s + " return 0; }\n"
+    if g.chan_out != "" && chan_at <= len(g.out) {
+        return substr(g.out, 0, chan_at) + g.chan_out + substr(g.out, chan_at, len(g.out))
+    }
     return g.out
+}
+
+// ---- structured concurrency (roadmap C1-C3)
+
+// `Chan<T>` (the channel, bound in the scope's body), `Send<T>` or
+// `Recv<T>` (a task parameter that sends or receives).
+fn is_chan(t: Str) -> Bool {
+    if len(t) < 6 || t[len(t) - 1] != '>' {
+        return false
+    }
+    let h = substr(t, 0, 5)
+    return h == "Chan<" || h == "Send<" || h == "Recv<"
+}
+
+// The element type of a channel type ("Int" for any other type).
+fn chan_elem(t: Str) -> Str {
+    if is_chan(t) && len(t) >= 6 {
+        return substr(t, 5, len(t) - 1)
+    }
+    return "Int"
+}
+
+// "1" for the sending end, "0" for the others.
+fn send_end(t: Str) -> Str {
+    if is_chan(t) && len(t) >= 6 && substr(t, 0, 5) == "Send<" {
+        return "1"
+    }
+    return "0"
+}
+
+// An entry of an owned frame that is not a value to release: "#chan" (a
+// channel's storage: the body stops receiving before the tasks are waited
+// for, and it is freed after them), "#started" (a scope whose tasks without
+// a handle are waited for when its body ends) and "#task:T" (a task whose
+// result has type T).
+fn own_entry(inout g: Cg, name: Str, t: Str) {
+    if len(g.owned) > 0 {
+        let last = len(g.owned) - 1
+        var owned = g.owned
+        g.owned = array(0, frame())
+        owned[last] = add(owned[last], name, t)
+        g.owned = owned
+    }
+}
+
+fn task_result(t: Str) -> Str {
+    if len(t) >= 6 && substr(t, 0, 6) == "#task:" {
+        return substr(t, 6, len(t))
+    }
+    return ""
+}
+
+// Give up what a block owns: channels stop receiving, then tasks are
+// waited for and values released, then the channels are freed.
+fn drop_list(inout g: Cg, ind: Int, fr: Frame) {
+    var i = 0
+    while i < len(fr.names) && i < len(fr.tys)
+        invariant 0 <= i
+        decreases len(fr.names) - i
+    {
+        if fr.tys[i] == "#chan" {
+            line(&g, ind, "kei_chan_body_done(&" + fr.names[i] + ");")
+        }
+        i = i + 1
+    }
+    var j = 0
+    while j < len(fr.names) && j < len(fr.tys)
+        invariant 0 <= j
+        decreases len(fr.names) - j
+    {
+        let n = fr.names[j]
+        let t = fr.tys[j]
+        if t == "#started" {
+            line(&g, ind, "kei_scope_join(&k_sc_" + n + ");")
+        } else if task_result(t) != "" {
+            let r = release(g.prog, n + ".r", task_result(t))
+            if r != "" {
+                line(&g, ind, "if (kei_task_wait(&" + n + ".t)) { " + r + " }")
+            } else {
+                line(&g, ind, "kei_task_wait(&" + n + ".t);")
+            }
+        } else if t != "#chan" {
+            let r = release(g.prog, n, t)
+            if r != "" {
+                line(&g, ind, r)
+            }
+        }
+        j = j + 1
+    }
+    var k = 0
+    while k < len(fr.names) && k < len(fr.tys)
+        invariant 0 <= k
+        decreases len(fr.names) - k
+    {
+        if fr.tys[k] == "#chan" {
+            line(&g, ind, "kei_chan_free(&" + fr.names[k] + ");")
+        }
+        k = k + 1
+    }
+}
+
+// The value `code` of type t, consumed, with every buffer it reaches owned
+// by it alone (copied where shared), so that it can move to another thread.
+fn unshare(g: Prog, code: Str, t: Str) -> Str {
+    if !has_rc(g, t) {
+        return code
+    }
+    let b = base(g, t)
+    if b == "Str" {
+        return "kei_unshare(" + code + ", 0, 0)"
+    }
+    if is_array(b) {
+        let e = elem(b)
+        if has_rc(g, e) {
+            return "kei_unshare(" + code + ", kse_" + tid(g, e) + ", kdu_" + tid(g, e) + ")"
+        }
+        return "kei_unshare(" + code + ", 0, 0)"
+    }
+    return "kd_" + b + "(" + code + ")"
+}
+
+// Does the tree at k name the variable `name` (names are never shadowed)?
+fn names_var(g: Cg, k: Int, name: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return false
+    }
+    let n = nd(g, k)
+    if (n.kind == "var" || n.kind == "inout") && n.text == name {
+        return true
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if names_var(g, n.kids[i], name, fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Does the tree at k start a task that is passed the channel `name`?
+fn spawns_with(g: Cg, k: Int, name: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return false
+    }
+    let n = nd(g, k)
+    if n.kind == "spawn" {
+        return names_var(g, kid(n, 1), name, fuel - 1)
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if spawns_with(g, n.kids[i], name, fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Does the tree at k start a task of scope `scope` without a handle?
+fn starts_in(g: Cg, k: Int, scope: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return false
+    }
+    let n = nd(g, k)
+    if n.kind == "expr" {
+        let e = nd(g, kid(n, 0))
+        return e.kind == "spawn" && nd(g, kid(e, 0)).text == scope
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if starts_in(g, n.kids[i], scope, fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn declares(g: Cg, k: Int, name: Str) -> Bool {
+    let n = nd(g, k)
+    return (n.kind == "let" || n.kind == "var") && n.text == name
+}
+
+// The channels that the statements of a block declare.
+fn chans_declared(g: Cg, b: parse.Node) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(b.kids)
+        invariant 0 <= i
+        decreases len(b.kids) - i
+    {
+        let s = nd(g, b.kids[i])
+        if (s.kind == "let" || s.kind == "var") && nd(g, kid(s, 1)).kind == "channel" {
+            out = push(out, s.text)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The index of the declaration of `name` among the statements of b (0 if
+// none declares it).
+fn decl_index(g: Cg, b: parse.Node, name: Str) -> Int
+    ensures result >= 0
+{
+    var i = 0
+    while i < len(b.kids)
+        invariant 0 <= i
+        decreases len(b.kids) - i
+    {
+        if declares(g, b.kids[i], name) {
+            return i
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+// The index of the last statement of b that names (spawns: passes to a
+// task) the variable declared in b: its declaration if none does.
+fn last_of(g: Cg, b: parse.Node, name: Str, spawns: Bool) -> Int
+    ensures result >= 0
+{
+    let decl = decl_index(g, b, name)
+    let fuel = len(cur_p(g).nodes)
+    var i = len(b.kids) - 1
+    while i > decl
+        invariant i < len(b.kids)
+        decreases i
+    {
+        let s = b.kids[i]
+        if !declares(g, s, name) {
+            if spawns && spawns_with(g, s, name, fuel) {
+                return i
+            }
+            if !spawns && names_var(g, s, name, fuel) {
+                return i
+            }
+        }
+        i = i - 1
+    }
+    return decl
+}
+
+fn mark_key(g: Cg, k: Int) -> Str {
+    return to_str(g.cur) + ":" + to_str(k)
+}
+
+// The channels marked at key, taken out of the marks.
+fn take_marks(inout fr: Frame, key: Str) -> [Str] {
+    var out = array(0, "")
+    var rest = frame()
+    var i = 0
+    while i < len(fr.names) && i < len(fr.tys)
+        invariant 0 <= i
+        decreases len(fr.names) - i
+    {
+        if fr.names[i] == key {
+            out = push(out, fr.tys[i])
+        } else {
+            rest = add(rest, fr.names[i], fr.tys[i])
+        }
+        i = i + 1
+    }
+    fr = rest
+    return out
+}
+
+// Where the scope body has passed the channel `name` to its last task, for
+// statement s, the last statement of its block that does (roadmap C3): right
+// after it, or, when it branches (and does not loop), in each branch after
+// that branch's last such statement (at its start if it has none). Inside a
+// loop a later round may start another task, so the point is after the loop.
+// Marking a point more than once is harmless: the runtime counts the body
+// once.
+fn close_points(inout g: Cg, s: Int, name: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    let n = nd(g, s)
+    var blocks = array(0, 0)
+    if n.kind == "if" {
+        blocks = push(push(blocks, kid(n, 1)), kid(n, 2))
+    } else if n.kind == "smatch" || n.kind == "select" {
+        var i = 0
+        if n.kind == "smatch" {
+            i = 1
+        }
+        while i < len(n.kids)
+            invariant 0 <= i
+            decreases len(n.kids) - i
+        {
+            blocks = push(blocks, kid(nd(g, n.kids[i]), 1))
+            i = i + 1
+        }
+    } else if n.kind == "scope" {
+        blocks = push(blocks, kid(n, 0))
+    }
+    let sf = len(cur_p(g).nodes)
+    var bi = 0
+    while bi < len(blocks)
+        invariant 0 <= bi
+        decreases len(blocks) - bi
+    {
+        let b = nd(g, blocks[bi])
+        var j = len(b.kids) - 1
+        while j >= 0 && !spawns_with(g, b.kids[j], name, sf)
+            invariant j < len(b.kids)
+            decreases j + 1
+        {
+            j = j - 1
+        }
+        if j >= 0 && j < len(b.kids) {
+            close_points(&g, b.kids[j], name, fuel - 1)
+        } else if len(b.kids) > 0 {
+            let key = mark_key(g, blocks[bi])
+            g.marks_start = add(g.marks_start, key, name)
+        }
+        bi = bi + 1
+    }
+    // also right after the statement itself: covers empty branches
+    let key = mark_key(g, s)
+    g.marks_after = add(g.marks_after, key, name)
+}
+
+// The `Some` variant of Option instance o, its tag and None's tag (found by
+// their shapes, not by their order).
+struct OptTags { some: Str, ts: Str, tn: Str }
+
+fn option_tags(g: Prog, o: Str) -> OptTags {
+    let ei = find_enum(g, o)
+    if ei < 0 {
+        return OptTags { some: "", ts: "0", tn: "1" }
+    }
+    let vs = g.enums[ei].variants
+    var ts = -1
+    var tn = -1
+    var i = 0
+    while i < len(vs)
+        invariant 0 <= i
+        decreases len(vs) - i
+    {
+        if ts < 0 && len(vs[i].fields) > 0 {
+            ts = i
+        }
+        if tn < 0 && len(vs[i].fields) == 0 {
+            tn = i
+        }
+        i = i + 1
+    }
+    if ts < 0 {
+        ts = 0
+    }
+    if tn < 0 {
+        tn = 1
+    }
+    var some = ""
+    if ts < len(vs) {
+        some = vs[ts].name
+    }
+    return OptTags { some: some, ts: to_str(ts), tn: to_str(tn) }
+}
+
+// The function that releases a channel's element at a pointer (for the
+// values left in it), or "0".
+fn chan_drop(inout g: Cg, e: Str) -> Str {
+    let r = release(g.prog, "(*(" + cty(g.prog, e) + " *)p)", e)
+    if r == "" {
+        return "0"
+    }
+    let n = "kcd_" + tid(g.prog, e)
+    if !has_str(g.chan_done, n) {
+        g.chan_done = push(g.chan_done, n)
+        g.chan_out = g.chan_out + "static void " + n + "(void *p) { " + r + " }\n"
+    }
+    return n
+}
+
+// A value about to be sent, tested with the refinement check f of the
+// channel's element type (checked code only).
+fn chan_check_fn(inout g: Cg, f: Str, e: Str) -> Str {
+    let n = "kcv_" + f
+    if !has_str(g.chan_done, n) {
+        g.chan_done = push(g.chan_done, n)
+        let ct = cty(g.prog, e)
+        g.chan_out = g.chan_out + "static " + ct + " " + n + "(" + ct + " v, int line) { if (!" + f
+            + "(v)) kei_fail(\"sent value satisfies its type\", line); return v; }\n"
+    }
+    return n
+}
+
+// `c.send(v)` for values of e: moves v into the channel, or releases it
+// when no one can receive it.
+fn chan_send_fn(inout g: Cg, e: Str) -> Str {
+    let n = "kcs_" + tid(g.prog, e)
+    if !has_str(g.chan_done, n) {
+        g.chan_done = push(g.chan_done, n)
+        let rel = release(g.prog, "v", e)
+        g.chan_out = g.chan_out + "static bool " + n + "(kei_chan *c, " + cty(g.prog, e) + " v) { if (kei_chan_send(c, &v)) return true; " + rel
+            + " return false; }\n"
+    }
+    return n
+}
+
+// `c.recv()`: Some(the oldest value), or None once the channel is closed
+// and empty (o is the Option instance).
+fn chan_recv_fn(inout g: Cg, e: Str, o: Str) -> Str {
+    let n = "kcr_" + o
+    if !has_str(g.chan_done, n) {
+        g.chan_done = push(g.chan_done, n)
+        let t = option_tags(g.prog, o)
+        g.chan_out = g.chan_out + "static k_" + o + " " + n + "(kei_chan *c) { " + cty(g.prog, e) + " v; if (kei_chan_recv(c, &v)) return (k_" + o
+            + "){ .tag = " + t.ts + ", ." + t.some + "__0 = v }; return (k_" + o + "){ .tag = " + t.tn + " }; }\n"
+    }
+    return n
+}
+
+// The task fields of `s.spawn(g, args)` (its arguments move into its record)
+// and the channel ends it joins.
+struct TaskArgs { fields: Str, joins: Str }
+
+fn task_args(inout g: Cg, scope: Str, gname: Str, fd: FDecl, args: [Int], f: Int) -> TaskArgs
+    requires f >= 0
+{
+    var fields = ".t = { .run = k_tkrun_" + gname + ", .scope = &k_sc_" + scope + " }"
+    var joins = ""
+    var i = 0
+    while i < len(args) && i < len(fd.params)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let pt = fd.params[i].ty
+        let v = owned(&g, args[i], false, f)
+        if is_chan(pt) {
+            // the task holds an end of the channel until it returns
+            joins = joins + "kei_chan_add(" + v.c + ", " + send_end(pt) + "); "
+        }
+        fields = fields + ", .a" + to_str(i) + " = " + unshare(g.prog, v.c, pt)
+        i = i + 1
+    }
+    return TaskArgs { fields: fields, joins: joins }
+}
+
+// `let t = s.spawn(g(args))`: the task's arguments move into its record and
+// it joins the pool.
+fn spawn_let(inout g: Cg, ind: Int, name: Str, k: Int, f: Int)
+    requires f >= 0
+{
+    let sp = nd(g, k)
+    let scope = nd(g, kid(sp, 0)).text
+    let call_n = nd(g, kid(sp, 1))
+    let fi = find_fn(g.prog, call_n.text)
+    if fi < 0 || fi >= len(g.prog.fns) {
+        return
+    }
+    let fd = g.prog.fns[fi]
+    let a = task_args(&g, scope, call_n.text, fd, call_n.kids, f)
+    // a task with a channel end may block, so it gets a thread of its own;
+    // so does a task with a capability: its I/O may block (roadmap C3)
+    var start = "kei_task_spawn"
+    var i = 0
+    while i < len(fd.params)
+        invariant 0 <= i
+        decreases len(fd.params) - i
+    {
+        if is_chan(fd.params[i].ty) || is_cap(fd.params[i].ty) {
+            start = "kei_task_spawn_own"
+        }
+        i = i + 1
+    }
+    let s = "k_tk_" + call_n.text + " v_" + name + " = { " + a.fields + " }; " + a.joins + start + "(&v_" + name + ".t);"
+    emit(&g, ind, s)
+    g.tasks = add(g.tasks, name, fd.ret)
+    own_entry(&g, "v_" + name, "#task:" + fd.ret)
+}
+
+// `s.spawn(g, x)` as a statement (roadmap C3): the task's record lives on
+// the heap and is freed by the task's thread when it returns; the scope
+// waits for every such task when its body ends.
+fn start_task(inout g: Cg, ind: Int, k: Int, f: Int)
+    requires f >= 0
+{
+    let sp = nd(g, k)
+    let scope = nd(g, kid(sp, 0)).text
+    let call_n = nd(g, kid(sp, 1))
+    let fi = find_fn(g.prog, call_n.text)
+    if fi < 0 || fi >= len(g.prog.fns) {
+        return
+    }
+    let fd = g.prog.fns[fi]
+    let p = fresh(&g, "k_st")
+    let a = task_args(&g, scope, call_n.text, fd, call_n.kids, f)
+    let tk = "k_tk_" + call_n.text
+    let s = "{ " + tk + " *" + p + " = (" + tk + " *)kei_task_alloc(sizeof(" + tk + ")); *" + p + " = (" + tk + "){ " + a.fields + " }; " + a.joins
+        + "kei_task_start(&" + p + "->t); }"
+    emit(&g, ind, s)
+}
+
+// `let c: Chan<T> = s.channel(n)`: the channel's storage lives in the block.
+fn chan_let(inout g: Cg, ind: Int, s: parse.Node, f: Int)
+    requires f >= 0
+{
+    let name = s.text
+    var t = "Chan<Int>"
+    if kid(s, 0) >= 0 {
+        t = tstr(cur_p(g), kid(s, 0))
+    }
+    let ch = nd(g, kid(s, 1))
+    let n = borrow(&g, kid(ch, 1), false, f)
+    let e = base(g.prog, chan_elem(t))
+    let drop = chan_drop(&g, e)
+    let ec = cty(g.prog, e)
+    let st = "k_chs_" + name
+    if g.checked {
+        let k = fresh(&g, "k_cap")
+        emit(&g, ind, "int64_t " + k + " = " + n.c + ";")
+        check(&g, ind, k + " >= 1", "channel capacity is at least 1", s.line)
+        line(&g, ind, "kei_chan " + st + "; kei_chan_init(&" + st + ", " + k + ", sizeof(" + ec + "), " + drop + ");")
+    } else {
+        emit(&g, ind, "kei_chan " + st + "; kei_chan_init(&" + st + ", " + n.c + ", sizeof(" + ec + "), " + drop + ");")
+    }
+    line(&g, ind, "kei_chan *v_" + name + " = &" + st + ";")
+    bind(&g, name, t)
+    own_entry(&g, st, "#chan")
+}
+
+// `t.await`, `c.send(v)` and `c.recv()`.
+fn task_expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
+    requires fuel >= 0
+    decreases fuel * 4 + 3
+{
+    let n = nd(g, k)
+    let c = nd(g, kid(n, 0)).text
+    if n.kind == "await" {
+        var rt = "Int"
+        var i = 0
+        while i < len(g.tasks.names) && i < len(g.tasks.tys)
+            invariant 0 <= i
+            decreases len(g.tasks.names) - i
+        {
+            if g.tasks.names[i] == c {
+                rt = g.tasks.tys[i]
+            }
+            i = i + 1
+        }
+        if n.text == "" {
+            return ce("(kei_task_wait(&v_" + c + ".t), v_" + c + ".r)", rt)
+        }
+        // Some(result) if the task ran, None if its scope cancelled it first
+        let o = n.text
+        let tg = option_tags(g.prog, o)
+        let shared = share(g.prog, "v_" + c + ".r", rt)
+        return ce("(kei_task_wait(&v_" + c + ".t) ? ((k_" + o + "){ .tag = " + tg.ts + ", ." + tg.some + "__0 = " + shared + " }) : ((k_" + o + "){ .tag = "
+            + tg.tn + " }))", o)
+    }
+    if n.kind == "send" {
+        let declared = chan_elem(lookup(g, c))
+        let e = base(g.prog, declared)
+        let x = owned(&g, kid(n, 1), inspec, fuel)
+        var xc = unshare(g.prog, x.c, e)
+        // checked code tests the value against the element type
+        let rc = refinement_check(g.prog, declared)
+        if g.checked && rc != "" {
+            let fc = chan_check_fn(&g, rc, e)
+            xc = fc + "(" + xc + ", " + to_str(n.line) + ")"
+        }
+        let h = chan_send_fn(&g, e)
+        return ce(h + "(v_" + c + ", " + xc + ")", "Bool")
+    }
+    if n.kind == "recv" {
+        let e = base(g.prog, chan_elem(lookup(g, c)))
+        let h = chan_recv_fn(&g, e, n.text)
+        return ce(h + "(v_" + c + ")", n.text)
+    }
+    return ce("0", "Int")
+}
+
+// `select`: the values to send are made first (in order), then
+// `kei_select` waits until an arm can go on and says which; values that
+// were not sent are released before the arm runs.
+fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+    decreases f * 4 + 3
+{
+    let ks = fresh(&g, "k_sel")
+    line(&g, ind, "{")
+    var arms = array(0, 0)
+    var after = -1
+    var a = 0
+    while a < len(s.kids)
+        invariant 0 <= a
+        decreases len(s.kids) - a
+    {
+        let arm = nd(g, s.kids[a])
+        if nd(g, kid(arm, 0)).kind == "after" {
+            after = s.kids[a]
+        } else {
+            arms = push(arms, s.kids[a])
+        }
+        a = a + 1
+    }
+    // the slots: channel, send?, C variable, element type
+    var chans = array(0, "")
+    var sends = array(0, false)
+    var svs = array(0, "")
+    var elems = array(0, "")
+    var i = 0
+    while i < len(arms)
+        invariant 0 <= i
+        decreases len(arms) - i
+    {
+        let h = nd(g, kid(nd(g, arms[i]), 0))
+        var op = -1
+        if h.kind == "let" || h.kind == "var" {
+            op = kid(h, 1)
+        } else if h.kind == "expr" {
+            op = kid(h, 0)
+        }
+        let on = nd(g, op)
+        if op >= 0 && (on.kind == "send" || on.kind == "recv") {
+            let c = nd(g, kid(on, 0)).text
+            let declared = chan_elem(lookup(g, c))
+            let e = base(g.prog, declared)
+            let ct = cty(g.prog, e)
+            let sv = fresh(&g, "k_sv")
+            if on.kind == "send" {
+                let x = owned(&g, kid(on, 1), false, f)
+                var xc = unshare(g.prog, x.c, e)
+                let rc = refinement_check(g.prog, declared)
+                if g.checked && rc != "" {
+                    let fc = chan_check_fn(&g, rc, e)
+                    xc = fc + "(" + xc + ", " + to_str(nd(g, kid(on, 1)).line) + ")"
+                }
+                emit(&g, deeper(ind, 1), ct + " " + sv + " = " + xc + ";")
+            } else {
+                line(&g, deeper(ind, 1), ct + " " + sv + ";")
+            }
+            chans = push(chans, c)
+            sends = push(sends, on.kind == "send")
+            svs = push(svs, sv)
+            elems = push(elems, e)
+        }
+        i = i + 1
+    }
+    var ms = "-1"
+    if after >= 0 {
+        let ah = nd(g, kid(nd(g, after), 0))
+        let m = borrow(&g, kid(ah, 1), false, f)
+        let k = fresh(&g, "k_ms")
+        emit(&g, deeper(ind, 1), "int64_t " + k + " = " + m.c + ";")
+        if g.checked {
+            check(&g, deeper(ind, 1), k + " >= 0", "waiting time is not negative", s.line)
+        }
+        ms = k
+    }
+    var init = ""
+    var j = 0
+    while j < len(chans) && j < len(sends) && j < len(svs)
+        invariant 0 <= j
+        decreases len(chans) - j
+    {
+        if j > 0 {
+            init = init + ", "
+        }
+        var sd = "0"
+        if sends[j] {
+            sd = "1"
+        }
+        init = init + "{ v_" + chans[j] + ", " + sd + ", &" + svs[j] + ", 0 }"
+        j = j + 1
+    }
+    line(&g, deeper(ind, 1), "kei_sel_arm " + ks + "[] = { " + init + " };")
+    line(&g, deeper(ind, 1), "int " + ks + "_i = kei_select(" + ks + ", " + to_str(len(chans)) + ", " + ms + ");")
+    var r0 = 0
+    while r0 < len(sends) && r0 < len(svs) && r0 < len(elems)
+        invariant 0 <= r0
+        decreases len(sends) - r0
+    {
+        if sends[r0] {
+            let r = release(g.prog, svs[r0], elems[r0])
+            if r != "" {
+                let si = to_str(r0)
+                line(&g, deeper(ind, 1), "if (" + ks + "_i != " + si + " || !" + ks + "[" + si + "].ok) { " + r + " }")
+            }
+        }
+        r0 = r0 + 1
+    }
+    var b = 0
+    while b < len(arms)
+        invariant 0 <= b
+        decreases len(arms) - b
+    {
+        let arm = nd(g, arms[b])
+        let si = to_str(b)
+        let last = after < 0 && b + 1 == len(arms)
+        var head = "else if (" + ks + "_i == " + si + ") {"
+        if b == 0 && last {
+            head = "if (1) {"
+        } else if last {
+            head = "else {"
+        } else if b == 0 {
+            head = "if (" + ks + "_i == 0) {"
+        }
+        line(&g, deeper(ind, 1), head)
+        var sc = frame()
+        var fr = frame()
+        let h = nd(g, kid(arm, 0))
+        if (h.kind == "let" || h.kind == "var") && b < len(svs) {
+            let init_n = nd(g, kid(h, 1))
+            var t = ""
+            if kid(h, 0) >= 0 {
+                t = tstr(cur_p(g), kid(h, 0))
+            }
+            var v = ks + "[" + si + "].ok"
+            if init_n.kind == "recv" {
+                let tg = option_tags(g.prog, init_n.text)
+                if t == "" {
+                    t = init_n.text
+                }
+                let ct = cty(g.prog, t)
+                v = ks + "[" + si + "].ok ? (" + ct + "){ .tag = " + tg.ts + ", ." + tg.some + "__0 = " + svs[b] + " } : (" + ct + "){ .tag = " + tg.tn + " }"
+            } else if t == "" {
+                t = "Bool"
+            }
+            let decl = cty(g.prog, t) + " v_" + h.text + " = " + v + ";"
+            line(&g, deeper(ind, 2), decl)
+            type_checks(&g, deeper(ind, 2), t, "v_" + h.text, "`" + h.text + "` satisfies its type", h.line)
+            if has_rc(g.prog, t) {
+                fr = add(fr, "v_" + h.text, t)
+            }
+            sc = add(sc, h.text, t)
+        } else if b < len(sends) && b < len(svs) && b < len(elems) && !sends[b] {
+            // a value received by an arm that does not bind it
+            let r = release(g.prog, svs[b], elems[b])
+            if r != "" {
+                line(&g, deeper(ind, 2), "if (" + ks + "[" + si + "].ok) { " + r + " }")
+            }
+        }
+        push_scope(&g, sc)
+        g.owned = push(g.owned, fr)
+        stmts(&g, fi, kid(arm, 1), deeper(ind, 2), f)
+        let fr2 = pop_owned(&g)
+        if !ends_with_return(g, kid(arm, 1)) {
+            drop_list(&g, deeper(ind, 2), fr2)
+        }
+        pop_scope(&g)
+        line(&g, deeper(ind, 1), "}")
+        b = b + 1
+    }
+    if after >= 0 {
+        line(&g, deeper(ind, 1), "else {")
+        push_scope(&g, frame())
+        g.owned = push(g.owned, frame())
+        let ab = kid(nd(g, after), 1)
+        stmts(&g, fi, ab, deeper(ind, 2), f)
+        let fr3 = pop_owned(&g)
+        pop_scope(&g)
+        line(&g, deeper(ind, 1), "}")
+    }
+    line(&g, ind, "}")
+}
+
+// The functions that `s.spawn` runs in the tree at k.
+fn spawned_in(g: Cg, k: Int, inout out: [Str], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return
+    }
+    let n = nd(g, k)
+    if n.kind == "spawn" {
+        let c = nd(g, kid(n, 1))
+        if c.kind == "call" && !has_str(out, c.text) {
+            out = push(out, c.text)
+        }
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        spawned_in(g, n.kids[i], &out, fuel - 1)
+        i = i + 1
+    }
+}
+
+// Does the tree at k make a channel or wait in a `select`?
+fn chans_in(g: Cg, k: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return false
+    }
+    let n = nd(g, k)
+    if n.kind == "channel" || n.kind == "select" {
+        return true
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if chans_in(g, n.kids[i], fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Byte order of strings.
+fn str_before(a: Str, b: Str) -> Bool {
+    var i = 0
+    while i < len(a) && i < len(b)
+        invariant 0 <= i
+        decreases len(a) - i
+    {
+        if a[i] != b[i] {
+            return a[i] < b[i]
+        }
+        i = i + 1
+    }
+    return len(a) < len(b)
+}
+
+fn sorted_strs(xs: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        // insert xs[i] after the entries not after it
+        var next = array(0, "")
+        var placed = false
+        var j = 0
+        while j < len(out)
+            invariant 0 <= j
+            decreases len(out) - j
+        {
+            if !placed && str_before(xs[i], out[j]) {
+                next = push(next, xs[i])
+                placed = true
+            }
+            next = push(next, out[j])
+            j = j + 1
+        }
+        if !placed {
+            next = push(next, xs[i])
+        }
+        out = next
+        i = i + 1
+    }
+    return out
+}
+
+// `kd_T`: a value of type T consumed and returned owning every buffer it
+// reaches alone, and `kdu_T` for elements in place (see `unshare`).
+fn unshare_decls(inout g: Cg) {
+    let ordered = ordered_types(g.prog)
+    var rc = array(0, "")
+    var i = 0
+    while i < len(ordered)
+        invariant 0 <= i
+        decreases len(ordered) - i
+    {
+        if has_rc(g.prog, ordered[i]) {
+            rc = push(rc, ordered[i])
+        }
+        i = i + 1
+    }
+    var j = 0
+    while j < len(rc)
+        invariant 0 <= j
+        decreases len(rc) - j
+    {
+        let n = rc[j]
+        g.out = g.out + "static k_" + n + " kd_" + n + "(k_" + n + " v); static void kdu_" + n + "(void *p);\n"
+        j = j + 1
+    }
+    var k = 0
+    while k < len(rc)
+        invariant 0 <= k
+        decreases len(rc) - k
+    {
+        let n = rc[k]
+        var s = "static k_" + n + " kd_" + n + "(k_" + n + " v) { "
+        let si = find_struct(g.prog, n)
+        let ei = find_enum(g.prog, n)
+        if si >= 0 && si < len(g.prog.structs) {
+            let fs = g.prog.structs[si].fields
+            var m = 0
+            while m < len(fs)
+                invariant 0 <= m
+                decreases len(fs) - m
+            {
+                if has_rc(g.prog, fs[m].ty) {
+                    s = s + "v." + fs[m].name + " = " + unshare(g.prog, "v." + fs[m].name, fs[m].ty) + "; "
+                }
+                m = m + 1
+            }
+        } else if ei >= 0 && ei < len(g.prog.enums) {
+            let vs = g.prog.enums[ei].variants
+            var vi = 0
+            while vi < len(vs)
+                invariant 0 <= vi
+                decreases len(vs) - vi
+            {
+                var m = 0
+                while m < len(vs[vi].fields)
+                    invariant 0 <= m
+                    decreases len(vs[vi].fields) - m
+                {
+                    let ft = vs[vi].fields[m]
+                    if has_rc(g.prog, ft) {
+                        let fld = "v." + vs[vi].name + "__" + to_str(m)
+                        s = s + "if (v.tag == " + to_str(vi) + ") " + fld + " = " + unshare(g.prog, fld, ft) + "; "
+                    }
+                    m = m + 1
+                }
+                vi = vi + 1
+            }
+        }
+        s = s + "return v; }\n"
+        s = s + "static void kdu_" + n + "(void *p) { *(k_" + n + " *)p = kd_" + n + "(*(k_" + n + " *)p); }\n"
+        g.out = g.out + s
+        k = k + 1
+    }
+}
+
+// The record of a task running `name` (its arguments and result) and the
+// function the pool runs it with. When it returns a Result, an Err cancels
+// the tasks of the scope that have not started.
+fn task_decl(inout g: Cg, name: Str) {
+    let fi = find_fn(g.prog, name)
+    if fi < 0 || fi >= len(g.prog.fns) {
+        return
+    }
+    let fd = g.prog.fns[fi]
+    var s = "typedef struct { kei_task t;"
+    var args = ""
+    var i = 0
+    while i < len(fd.params)
+        invariant 0 <= i
+        decreases len(fd.params) - i
+    {
+        s = s + " " + cty(g.prog, fd.params[i].ty) + " a" + to_str(i) + ";"
+        if i > 0 {
+            args = args + ", "
+        }
+        args = args + "x->a" + to_str(i)
+        i = i + 1
+    }
+    let unit = fd.ret == "()"
+    var set = "x->r = "
+    if unit {
+        s = s + " } k_tk_" + name + ";\n"
+        set = ""
+    } else {
+        s = s + " " + cty(g.prog, fd.ret) + " r; } k_tk_" + name + ";\n"
+    }
+    s = s + "static void k_tkrun_" + name + "(kei_task *tp) { k_tk_" + name + " *x = (k_tk_" + name + " *)tp; " + set + "k_" + name + "(" + args + "); "
+    var j = 0
+    while j < len(fd.params)
+        invariant 0 <= j
+        decreases len(fd.params) - j
+    {
+        let pt = fd.params[j].ty
+        if is_chan(pt) {
+            s = s + "kei_chan_leave(x->a" + to_str(j) + ", " + send_end(pt) + "); "
+        }
+        let r = release(g.prog, "x->a" + to_str(j), pt)
+        if r != "" {
+            s = s + r + " "
+        }
+        j = j + 1
+    }
+    let rn = base(g.prog, fd.ret)
+    let ei = find_enum(g.prog, rn)
+    if has_prefix(rn, c_ident("std/core.Result<")) && ei >= 0 && ei < len(g.prog.enums) {
+        let err = c_ident("std/core.Err<")
+        let vs = g.prog.enums[ei].variants
+        var vi = 0
+        var found = -1
+        while vi < len(vs)
+            invariant 0 <= vi
+            decreases len(vs) - vi
+        {
+            if found < 0 && has_prefix(vs[vi].name, err) {
+                found = vi
+            }
+            vi = vi + 1
+        }
+        if found >= 0 {
+            s = s + "if (x->r.tag == " + to_str(found) + ") kei_scope_cancel(tp->scope); "
+        }
+    }
+    g.out = g.out + s + "}\n"
 }
 
 fn empty_p() -> parse.P {

@@ -75,5 +75,7 @@ fn kei_code_generator_writes_the_same_c() {
         results.iter().filter(|r| !r.2).map(|r| format!("{}{}", r.0, if r.1 { " (trusted)" } else { "" })).collect();
     differ.sort();
     eprintln!("{same} programs with the same C; different: {}", differ.join(", "));
-    assert!(same >= 355, "only {same} programs with the same C; different: {}", differ.join(", "));
+    // every program: the Kei generator replaces the Rust one (roadmap R6a)
+    assert!(differ.is_empty(), "programs whose C differs: {}", differ.join(", "));
+    assert!(same >= 450, "only {same} programs compared");
 }

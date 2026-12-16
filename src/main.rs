@@ -1221,6 +1221,27 @@ fn c_source(prog: &Program, mode: codegen::Mode) -> String {
     cg.finish()
 }
 
+/// The C program of `kei build`: made by compiler/gen (roadmap R6a, ADR
+/// 0070), or by src/codegen.rs with KEI_RUST_CODEGEN=1 or KEI_STAGE0=1, and
+/// when the Kei front end cannot run (with a note: the two write the same C,
+/// `tests/codegen_port.rs`).
+fn build_c(path: &str, prog: &Program, mode: codegen::Mode) -> String {
+    if front::stage0() || std::env::var("KEI_RUST_CODEGEN").is_ok_and(|v| v == "1") {
+        return c_source(prog, mode);
+    }
+    match front::kei_c(path, mode == codegen::Mode::Trusted) {
+        Ok(c) if !c.is_empty() => c,
+        Ok(_) => {
+            eprintln!("note: compiler/gen wrote no C; using the Rust code generator");
+            c_source(prog, mode)
+        }
+        Err(e) => {
+            eprintln!("note: compiler/gen failed ({e}); using the Rust code generator");
+            c_source(prog, mode)
+        }
+    }
+}
+
 /// `kei __c [--trusted] [--kei] PATH`: the C program that `kei build`
 /// makes from PATH, in checked mode (as with `--no-verify`) or in trusted
 /// mode, by src/codegen.rs or with --kei by compiler/gen (roadmap R6;
@@ -1306,7 +1327,7 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
         }
     }
     let t2 = std::time::Instant::now();
-    let csrc = c_source(&c.prog, mode);
+    let csrc = build_c(path, &c.prog, mode);
     let t3 = std::time::Instant::now();
     let stem = output_name(path);
     let out_path =

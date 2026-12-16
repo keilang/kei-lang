@@ -260,6 +260,15 @@ fn embedded_runtime_is_up_to_date() {
     want.push_str(&lit(extract("RUNTIME_OS")));
     want.push_str("\n}\n\npub fn runtime_net() -> Str {\n    return ");
     want.push_str(&lit(extract("RUNTIME_NET")));
+    want.push_str("\n}\n\npub fn runtime_threads() -> Str {\n    return ");
+    let file = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+    want.push_str(&lit(&file("runtime/threads.c")));
+    want.push_str("\n}\n\npub fn runtime_crypto() -> Str {\n    return ");
+    want.push_str(&lit(&(file("runtime/hacl/hacl.c") + &file("runtime/crypto.c"))));
+    want.push_str("\n}\n\npub fn runtime_mlkem() -> Str {\n    return ");
+    want.push_str(&lit(&(file("runtime/libcrux/mlkem.c") + &file("runtime/crypto_mlkem.c"))));
+    want.push_str("\n}\n\npub fn runtime_mldsa() -> Str {\n    return ");
+    want.push_str(&lit(&(file("runtime/mldsa/mldsa.c") + &file("runtime/crypto_mldsa.c"))));
     want.push_str("\n}\n");
     let path = root.join("compiler/genrt/genrt.kei");
     if std::env::var("KEI_REGEN").is_ok() {
