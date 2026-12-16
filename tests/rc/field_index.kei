@@ -1,0 +1,45 @@
+// `p.xs[i] = v` sets the element in place when the field holds the only
+// reference to the array, and in a copy when the array is shared: a copy
+// made before the assignment keeps its old element, through a variable,
+// another struct, an `inout` parameter and an array of structs.
+struct Row { v: [Int] }
+struct S { xs: [Int], rows: [Row], names: [Str] }
+
+fn set_first(inout s: S, v: Int)
+    requires len(s.xs) > 0
+    ensures len(s.xs) == len(old(s).xs) && s.xs[0] == v
+{
+    s.xs[0] = v
+}
+
+fn main(io: Io) {
+    var p = S { xs: [1, 2, 3], rows: [Row { v: [1, 2] }, Row { v: [3, 4] }], names: ["a", "b"] }
+    // unique: set in place
+    var i = 0
+    while i < 1000
+        invariant 0 <= i && i <= 1000 && len(p.xs) == 3 && len(p.names) == 2 && p.names[1] == "b" && len(p.rows) == 2 && len(p.rows[1].v) == 2 && p.rows[1].v[0] == 3
+        decreases 1000 - i
+    {
+        p.xs[i % 3] = i
+        i = i + 1
+    }
+    p.xs[0] = 5
+    // shared with a variable and with another struct: copied
+    let keep = p.xs
+    let q = p
+    p.xs[0] = 7
+    p.names[1] = "z"
+    p.rows[1].v[0] = 9
+    assert keep[0] == 5 && q.xs[0] == 5 && p.xs[0] == 7
+    assert q.names[1] == "b" && p.names[1] == "z"
+    assert q.rows[1].v[0] == 3 && p.rows[1].v[0] == 9
+    println(io, q.names[1] + p.names[1])
+    let old_row = q.rows[1].v[0]
+    let new_row = p.rows[1].v[0]
+    println(io, to_str(old_row) + " " + to_str(new_row))
+    set_first(&p, 8)
+    let r = p
+    set_first(&p, 6)
+    assert r.xs[0] == 8 && p.xs[0] == 6
+    println(io, to_str(keep[0]) + " " + to_str(q.xs[0]) + " " + to_str(p.xs[0]) + " " + to_str(r.xs[0]))
+}

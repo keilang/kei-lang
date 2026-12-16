@@ -241,6 +241,8 @@ fn reference_counting_frees_everything() {
         ("tests/rc/shared_push.kei", ""),
         ("tests/rc/append_chain.kei", ""),
         ("tests/rc/append_chain.kei", "--no-verify"),
+        ("tests/rc/field_index.kei", ""),
+        ("tests/rc/field_index.kei", "--no-verify"),
         ("examples/strings.kei", ""),
         ("examples/ledger.kei", ""),
         ("examples/search.kei", ""),

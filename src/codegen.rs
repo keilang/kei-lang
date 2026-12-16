@@ -60,6 +60,11 @@ pub struct Cg<'a> {
     in_pre: bool,
     /// Array variables hoisted to unique (`rc == 1`) for an enclosing `while` loop
     unique_vars: Vec<String>,
+    /// `x.f[i] = v` written as `var __placeN = x.f; __placeN[i] = v; x.f = __placeN`
+    /// (see parser `assign_target`): `__placeN` takes over the reference `x.f`
+    /// holds until it is written back, so the element is set in place
+    /// instead of in a copy of the array. Each entry is (place, x, f).
+    taken_places: Vec<(String, String, String)>,
     /// When true (executable builds with `main`), emit only functions reachable
     /// from `main` (and refinement predicates in Checked mode).
     prune_dead: bool,
@@ -2141,6 +2146,7 @@ impl<'a> Cg<'a> {
             no_hoist: 0,
             in_pre: false,
             unique_vars: Vec::new(),
+            taken_places: Vec::new(),
             prune_dead: false,
             simulate: false,
             chan_out: String::new(),
@@ -2319,6 +2325,22 @@ impl<'a> Cg<'a> {
                 self.line(indent, &r);
             }
         }
+    }
+
+    /// Is `let name = base.field` the start of an element assignment through
+    /// a struct variable's array field (see `taken_places`)?
+    fn takes_place(&self, name: &str, base: &Expr, field: &str) -> bool {
+        let ExprKind::Var(x) = &base.kind else { return false };
+        name.starts_with("__place") && !x.starts_with("__place") && matches!(self.base(&self.field_type(x, field)), TypeRef::Array(_))
+    }
+
+    /// The type of field `field` of struct variable `x` (Int if there is none).
+    fn field_type(&self, x: &str, field: &str) -> TypeRef {
+        match self.base(&self.lookup(x)) {
+            TypeRef::Named(sn) => self.prog.find_struct(&sn).and_then(|s| s.fields.iter().find(|(k, _)| k == field)).map(|x| x.1.clone()),
+            _ => None,
+        }
+        .unwrap_or(TypeRef::Int)
     }
 
     fn own_local(&mut self, name: &str, ty: &TypeRef) {
@@ -3090,6 +3112,13 @@ impl<'a> Cg<'a> {
                     f.push(Owned::Chan(st));
                 }
             }
+            StmtKind::Let { name, init: Expr { kind: ExprKind::Field(base, field), .. }, .. } if self.takes_place(name, base, field) => {
+                let ExprKind::Var(x) = &base.kind else { unreachable!() };
+                let t = self.field_type(x, field);
+                self.emit(ind, &format!("{} v_{name} = v_{x}.{field};", self.cty(&t)));
+                self.vars.last_mut().unwrap().insert(name.clone(), t);
+                self.taken_places.push((name.clone(), x.clone(), field.clone()));
+            }
             StmtKind::Let { name, ty, init, .. } => {
                 let (v, ity) = self.owned(init, false);
                 let t = ty.clone().unwrap_or(ity);
@@ -3193,6 +3222,13 @@ impl<'a> Cg<'a> {
                     }
                 }
                 self.type_checks(ind, &ft, &place, &format!("field `{field}` satisfies its type"), line);
+            }
+            StmtKind::AssignField { name, field, value: Expr { kind: ExprKind::Var(place), .. } }
+                if self.taken_places.iter().any(|(p, x, f)| p == place && x == name && f == field) =>
+            {
+                // the place gives the reference back
+                self.taken_places.retain(|(p, _, _)| p != place);
+                self.emit(ind, &format!("v_{name}.{field} = v_{place};"));
             }
             StmtKind::AssignField { name, field, value } => {
                 let (v, _) = self.owned(value, false);

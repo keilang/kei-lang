@@ -59,6 +59,11 @@ pub struct Cg {
     cur: Int,
     // array variables hoisted to unique (rc == 1) for an enclosing while loop
     unique_vars: [Str],
+    // `x.f[i] = v` is written `var __placeN = x.f; __placeN[i] = v; x.f =
+    // __placeN` (parse assign_target): __placeN takes over the reference x.f
+    // holds until it is written back, so the element is set in place
+    // instead of in a copy of the array. Each entry is "PLACE=X.F".
+    taken: [Str],
 }
 
 // An emitted expression: C source and Kei type.
@@ -1580,6 +1585,20 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let ln = s.line
     let x = kid(s, 0)
     let name = s.text
+    let init = nd(g, kid(s, 1))
+    if has_prefix(name, "__place") && init.kind == "field" {
+        let b = nd(g, kid(init, 0))
+        if b.kind == "var" && !has_prefix(b.text, "__place") {
+            let ft = field_type(g.prog, lookup(g, b.text), init.text)
+            if is_array(base(g.prog, ft)) {
+                let decl = cty(g.prog, ft) + " v_" + name + " = v_" + b.text + "." + init.text + ";"
+                emit(&g, ind, decl)
+                bind(&g, name, ft)
+                g.taken = push(g.taken, name + "=" + b.text + "." + init.text)
+                return
+            }
+        }
+    }
     let v = owned(&g, kid(s, 1), false, f)
     var t = v.t
     if x >= 0 {
@@ -1722,6 +1741,17 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         }
         type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
         return
+    }
+    let xn = nd(g, x)
+    if xn.kind == "var" {
+        let key = xn.text + "=" + name + "." + field
+        if is_in(g.taken, key) {
+            // the place gives the reference back
+            g.taken = without(g.taken, key)
+            let back = place + " = v_" + xn.text + ";"
+            emit(&g, ind, back)
+            return
+        }
     }
     let v = owned(&g, x, false, f)
     let r = release(g.prog, place, ft)
@@ -2687,6 +2717,37 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
 
 // ---- externs
 
+// Whether x is an element of xs.
+fn is_in(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// xs without the elements equal to x.
+fn without(xs: [Str], x: Str) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] != x {
+            out = push(out, xs[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
 // s starts with p.
 fn has_prefix(s: Str, p: Str) -> Bool {
     return len(p) <= len(s) && substr(s, 0, len(p)) == p
@@ -2930,7 +2991,7 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         }
         ri = ri + 1
     }
-    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, "") }
+    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, ""), taken: array(0, "") }
     g.out = genrt.runtime()
     if need_os {
         g.out = g.out + genrt.runtime_os()
