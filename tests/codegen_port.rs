@@ -75,5 +75,5 @@ fn kei_code_generator_writes_the_same_c() {
         results.iter().filter(|r| !r.2).map(|r| format!("{}{}", r.0, if r.1 { " (trusted)" } else { "" })).collect();
     differ.sort();
     eprintln!("{same} programs with the same C; different: {}", differ.join(", "));
-    assert!(same >= 290, "only {same} programs with the same C; different: {}", differ.join(", "));
+    assert!(same >= 355, "only {same} programs with the same C; different: {}", differ.join(", "));
 }
