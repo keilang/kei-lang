@@ -4542,7 +4542,12 @@ fn verify_by_front(srcs: &[Source], timeout_ms: u64, use_cache: bool) -> Vec<Out
         return_pooled_worker(w);
     }
     if std::env::var("KEI_TRACE").is_ok() {
-        eprintln!("trace verify: {total} functions, {by_rust} by src/verify.rs, {} packages in {:?}", srcs.len(), t_start.elapsed());
+        eprintln!(
+            "trace verify: {total} functions, {} by compiler/verify, {by_rust} by src/verify.rs, {} packages in {:?}",
+            total - by_rust,
+            srcs.len(),
+            t_start.elapsed()
+        );
     }
     outs
 }

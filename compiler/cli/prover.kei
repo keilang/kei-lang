@@ -572,7 +572,8 @@ fn blocks(out: Str) -> [Block] {
 
 // Whether the solver gave no answer at all for a function (it died).
 fn died(text: Str) -> Bool {
-    return has_part(text, "(solver: no answer)\n")
+    // the message of a `(diag ...)` line ends with it
+    return has_part(text, "(solver: no answer))\n")
 }
 
 fn has_part(s: Str, p: Str) -> Bool {
