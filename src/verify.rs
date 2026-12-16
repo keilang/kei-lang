@@ -4417,7 +4417,8 @@ pub fn kei_verifier() -> bool {
 
 /// The results of compiler/verify on `fns` of `src` (ADR 0068), in their
 /// order, None for a function it gave no verdict on. A function whose
-/// solver gave no answer at all (z3 died) is proved once more.
+/// solver gave no answer at all (z3 died) is proved once more, and left to
+/// src/verify.rs if it dies again.
 fn kei_results(src: &Source, fns: &[&FnDecl], timeout_ms: u64) -> Vec<Option<OneResult>> {
     // a solver that cannot be started is reported by src/verify.rs
     if Z3Worker::spawn().is_err() {
@@ -4435,14 +4436,21 @@ fn kei_results(src: &Source, fns: &[&FnDecl], timeout_ms: u64) -> Vec<Option<One
             }
         }
     };
+    let died = |got: &HashMap<String, OneResult>| -> Vec<&FnDecl> {
+        fns.iter()
+            .copied()
+            .filter(|f| matches!(got.get(&f.name), Some(Ok((_, ds))) if ds.iter().any(|d| d.message.ends_with("(solver: no answer)"))))
+            .collect()
+    };
     let mut got = run(fns);
-    let died: Vec<&FnDecl> = fns
-        .iter()
-        .copied()
-        .filter(|f| matches!(got.get(&f.name), Some(Ok((_, ds))) if ds.iter().any(|d| d.message.ends_with("(solver: no answer)"))))
-        .collect();
-    if !died.is_empty() {
-        got.extend(run(&died));
+    let again = died(&got);
+    if !again.is_empty() {
+        got.extend(run(&again));
+    }
+    // a solver that dies twice is reported by src/verify.rs (K0303, with
+    // what z3 said), not as an obligation it could not decide
+    for f in died(&got) {
+        got.remove(&f.name);
     }
     fns.iter().map(|f| got.remove(&f.name)).collect()
 }
