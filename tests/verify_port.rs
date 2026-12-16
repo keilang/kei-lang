@@ -92,7 +92,8 @@ fn kei_verifier_writes_the_same_solver_scripts() {
 /// obligation, so they are compared on a sample: the examples (proved,
 /// failing and tested functions alike), the examples' assertions that
 /// contradict or do not decide the contracts, failing protocol actions, the
-/// standard library's strings, and counterexamples of every kind of value.
+/// standard library's strings, counterexamples of every kind of value, an
+/// undecided obligation stated in Lean and a hidden opaque definition.
 #[test]
 fn kei_verifier_reaches_the_same_verdicts() {
     let kei = env!("CARGO_BIN_EXE_kei");
@@ -105,6 +106,8 @@ fn kei_verifier_reaches_the_same_verdicts() {
         "std/strings",
         "tests/ord/ok.kei",
         "tests/counterexample/values.kei",
+        "tests/lean/cube.kei",
+        "tests/modular/hidden.kei",
     ] {
         sample.push(p.to_string());
     }
@@ -193,4 +196,26 @@ fn compare(smt: bool) -> usize {
     // come with the same change to compiler/verify
     assert!(skipped == 0, "{skipped} function(s) not ported");
     same
+}
+
+/// `kei verify` proves with compiler/verify (ADR 0068): every function of
+/// a package goes to it, none falls back to src/verify.rs, and the report
+/// is the one src/verify.rs makes (`KEI_RUST_VERIFY=1`).
+#[test]
+fn kei_verify_uses_the_kei_verifier() {
+    let kei = env!("CARGO_BIN_EXE_kei");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let run = |rust: bool| {
+        let mut cmd = Command::new(kei);
+        cmd.current_dir(root).env("KEI_NO_CACHE", "1").env("KEI_TRACE", "1").args(["verify", "--json", "tests/counterexample/values.kei"]);
+        if rust {
+            cmd.env("KEI_RUST_VERIFY", "1");
+        }
+        let out = cmd.output().expect("run kei");
+        (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (port, trace) = run(false);
+    let (rust, _) = run(true);
+    assert!(trace.contains("0 shared, 6 by compiler/verify, 0 by src/verify.rs"), "{trace}");
+    assert_eq!(port, rust);
 }

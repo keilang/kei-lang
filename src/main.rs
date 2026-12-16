@@ -544,6 +544,13 @@ struct Ctx {
     files: Vec<String>,
 }
 
+impl Ctx {
+    /// The program as loaded from `path`, for the verifier.
+    fn source<'a>(&'a self, path: &'a str) -> verify::Source<'a> {
+        verify::Source { path, prog: &self.prog, files: &self.files }
+    }
+}
+
 pub(crate) fn emit(diags: &mut [Diag], files: &[String], json: bool, extra: serde_json::Value) {
     let mut sources: HashMap<String, Option<String>> = HashMap::new();
     for d in diags.iter_mut() {
@@ -723,7 +730,7 @@ fn cmd_spec_check(path: &str, o: &Opts) -> i32 {
         Ok(c) => c,
         Err(code) => return code,
     };
-    let out = verify::verify(&c.prog, o.timeout);
+    let out = verify::verify(&c.source(path), o.timeout);
     if out.diags.iter().any(|d| d.code == "K0303") {
         eprintln!("error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3");
         return 1;
@@ -897,14 +904,14 @@ fn cmd_verify_many(pkgs: &[PathBuf], o: &Opts) -> i32 {
     let t1 = std::time::Instant::now();
 
     let mut ok_indices = Vec::new();
-    let mut ok_progs = Vec::new();
+    let mut ok_srcs = Vec::new();
     for (i, r) in loaded.iter().enumerate() {
         if let Ok(c) = r {
             ok_indices.push(i);
-            ok_progs.push(&c.prog);
+            ok_srcs.push(c.source(&paths[i]));
         }
     }
-    let outcomes = verify::verify_many(&ok_progs, o.timeout);
+    let outcomes = verify::verify_many(&ok_srcs, o.timeout);
     let mut out_slots: Vec<Option<verify::Outcome>> = (0..paths.len()).map(|_| None).collect();
     for (i, out) in ok_indices.into_iter().zip(outcomes) {
         out_slots[i] = Some(out);
@@ -945,7 +952,7 @@ fn cmd_verify(path: &str, o: &Opts) -> i32 {
         Err(code) => return code,
     };
     let t1 = std::time::Instant::now();
-    let out = verify::verify(&c.prog, o.timeout);
+    let out = verify::verify(&c.source(path), o.timeout);
     let t2 = std::time::Instant::now();
     if trace {
         eprintln!("trace cmd_verify {path}: front {:?}, verify {:?}, total {:?}", t1 - t0, t2 - t1, t2 - t0);
@@ -1217,7 +1224,7 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
     }
     let mut mode = codegen::Mode::Checked;
     if !o.no_verify {
-        let mut out = verify::verify(&c.prog, o.timeout);
+        let mut out = verify::verify(&c.source(path), o.timeout);
         lean_discharge(path, &mut out);
         let proved = functions_proved(&out);
         if proved {
@@ -1660,7 +1667,7 @@ fn cmd_export_lean(path: &str, o: &Opts) -> i32 {
         Ok(c) => c,
         Err(code) => return code,
     };
-    let out = verify::verify(&c.prog, o.timeout);
+    let out = verify::verify(&c.source(path), o.timeout);
     let obs = lean_obligations(&out.diags);
     let dir = lean::project_dir(path);
     if obs.is_empty() {
@@ -2358,7 +2365,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         src.extend(f.as_bytes());
         src.extend(std::fs::read(f).unwrap_or_default());
     }
-    let mut out = verify::verify_fresh(&c.prog, o.timeout);
+    let mut out = verify::verify_fresh(&c.source(path), o.timeout);
     lean_discharge(path, &mut out);
     for d in out.diags.iter_mut() {
         d.file = c.files.get(d.file_id as usize).cloned().unwrap_or_default();

@@ -17,48 +17,66 @@ import "github.com/kunihiko-t/kei-lang/compiler/check"
 
 // ---- an index from strings to ints (first entry wins)
 
-struct Ix { keys: [Str], vals: [Int], heads: [Int], nexts: [Int] }
+struct Ix { keys: [Str], vals: [Int], hs: [Int], heads: [Int], nexts: [Int] }
 
 fn ix_new() -> Ix {
-    return Ix { keys: array(0, ""), vals: array(0, 0), heads: array(4096, -1), nexts: array(0, 0) }
+    return ix_sized(16)
+}
+
+// An index for about n keys. It grows as keys are added, so the size only
+// saves the first rebuilds; one made per obligation stays small.
+fn ix_sized(n: Int) -> Ix {
+    var heads = 16
+    while heads < n && heads < 1048576
+        invariant 16 <= heads && heads <= 2097152
+        decreases 2097152 - heads
+    {
+        heads = heads * 2
+    }
+    return Ix { keys: array(0, ""), vals: array(0, 0), hs: array(0, 0), heads: array(heads, -1), nexts: array(0, 0) }
 }
 
 fn ix_none() -> Ix {
-    return Ix { keys: array(0, ""), vals: array(0, 0), heads: array(0, 0), nexts: array(0, 0) }
+    return Ix { keys: array(0, ""), vals: array(0, 0), hs: array(0, 0), heads: array(0, 0), nexts: array(0, 0) }
 }
 
 fn str_hash(s: Str) -> Int
-    ensures 0 <= result && result < 4096
+    ensures 0 <= result && result < 1073741824
 {
     var h = 0
     var i = 0
     while i < len(s)
-        invariant 0 <= i && i <= len(s) && 0 <= h && h < 4096
+        invariant 0 <= i && i <= len(s) && 0 <= h && h < 1073741824
         decreases len(s) - i
     {
-        h = (h * 31 + s[i]) % 4096
+        h = (h * 31 + s[i]) % 1073741824
         i = i + 1
     }
     return h
 }
 
-// The value stored under k, or -1.
-fn ix_get(ix: Ix, k: Str) -> Int {
-    let h = str_hash(k)
-    if h >= len(ix.heads) {
+// The chain of hash h among m: its high bits are folded in, as a
+// power-of-two modulus keeps only the low ones.
+fn ix_bucket(h: Int, m: Int) -> Int
+    requires 0 <= h && h < 1073741824 && 0 < m
+    ensures 0 <= result && result < m
+{
+    return (h + h / 4096 + h / 16777216) % m
+}
+
+// The entry holding k, whose hash is h, or -1.
+fn ix_find(ix: Ix, k: Str, h: Int) -> Int {
+    if len(ix.heads) == 0 || h < 0 || h >= 1073741824 {
         return -1
     }
-    var j = ix.heads[h]
+    var j = ix.heads[ix_bucket(h, len(ix.heads))]
     var steps = 0
     while 0 <= j && j < len(ix.keys) && steps < len(ix.keys)
         invariant 0 <= steps
         decreases len(ix.keys) - steps
     {
-        if ix.keys[j] == k {
-            if j < len(ix.vals) {
-                return ix.vals[j]
-            }
-            return -1
+        if j < len(ix.hs) && ix.hs[j] == h && ix.keys[j] == k {
+            return j
         }
         if j < len(ix.nexts) {
             j = ix.nexts[j]
@@ -70,19 +88,66 @@ fn ix_get(ix: Ix, k: Str) -> Int {
     return -1
 }
 
+// The value stored under k, or -1.
+fn ix_get(ix: Ix, k: Str) -> Int {
+    let v = ix_get_h(ix, k, str_hash(k))
+    return v
+}
+
+// The value stored under k, whose hash is h, or -1. An index read with a
+// hash of the caller's is only read and written with it.
+fn ix_get_h(ix: Ix, k: Str, h: Int) -> Int {
+    let j = ix_find(ix, k, h)
+    if 0 <= j && j < len(ix.vals) {
+        return ix.vals[j]
+    }
+    return -1
+}
+
 // Stores v under k unless k is there already.
 fn ix_put(inout ix: Ix, k: Str, v: Int) {
-    if ix_get(ix, k) >= 0 {
+    ix_put_h(&ix, k, str_hash(k), v)
+}
+
+fn ix_put_h(inout ix: Ix, k: Str, h: Int, v: Int) {
+    if len(ix.heads) == 0 || h < 0 || h >= 1073741824 || ix_find(ix, k, h) >= 0 {
         return
     }
-    let h = str_hash(k)
-    if h >= len(ix.heads) {
-        return
+    if len(ix.keys) >= len(ix.heads) && len(ix.heads) < 1073741824 {
+        ix_grow(&ix)
     }
-    ix.nexts = push(ix.nexts, ix.heads[h])
-    ix.heads[h] = len(ix.keys)
+    let b = ix_bucket(h, len(ix.heads))
+    ix.nexts = push(ix.nexts, ix.heads[b])
+    ix.heads[b] = len(ix.keys)
     ix.keys = push(ix.keys, k)
     ix.vals = push(ix.vals, v)
+    ix.hs = push(ix.hs, h)
+}
+
+// Twice the chains, with the entries relinked.
+fn ix_grow(inout ix: Ix)
+    requires 0 < len(ix.heads) && len(ix.heads) < 1073741824
+    ensures len(ix.heads) > 0
+{
+    let n = len(ix.hs)
+    let m = len(ix.heads) * 2
+    var heads = array(m, -1)
+    var nexts = array(n, -1)
+    var e = 0
+    while e < n
+        invariant 0 <= e && e <= n && n == len(nexts) && m == len(heads) && m > 0
+        decreases n - e
+    {
+        let h = ix.hs[e]
+        if 0 <= h && h < 1073741824 {
+            let b = ix_bucket(h, m)
+            nexts[e] = heads[b]
+            heads[b] = e
+        }
+        e = e + 1
+    }
+    ix.heads = heads
+    ix.nexts = nexts
 }
 
 // ---- the program, indexed by name
@@ -1580,11 +1645,29 @@ fn flags2(tf: Bool, br: Bool) -> Str {
     return flag(tf) + flag(br)
 }
 
+// The hash g.cache keeps fact `text` (hashed th) with these flags under:
+// the text is hashed once for all of them.
+fn fact_hash(th: Int, tf: Bool, br: Bool) -> Int
+    requires 0 <= th
+    ensures 0 <= result && result < 1073741824
+{
+    var code = 0
+    if tf {
+        code = 1
+    }
+    if br {
+        code = code + 2
+    }
+    return (th % 268435456) * 4 + code
+}
+
 fn intern(inout g: G, text: Str, lhs: Int, tf: Bool, br: Bool, sels: [Str]) -> Int {
     let cacheable = lhs < 0 && len(sels) == 0
     let key = text + "\n" + flags2(tf, br)
+    var kh = 0
     if cacheable {
-        let id = ix_get(g.cache, key)
+        kh = fact_hash(str_hash(text), tf, br)
+        let id = ix_get_h(g.cache, key, kh)
         if id >= 0 {
             return id
         }
@@ -1613,7 +1696,7 @@ fn intern(inout g: G, text: Str, lhs: Int, tf: Bool, br: Bool, sels: [Str]) -> I
         // moved out so that the table is updated in place
         var c = g.cache
         g.cache = ix_none()
-        ix_put(&c, key, id)
+        ix_put_h(&c, key, kh, id)
         g.cache = c
     }
     return id
@@ -1653,12 +1736,14 @@ fn fact_in_assume(g: G, assume: [Int], text: Str) -> Bool {
         return true
     }
     let keys = [text + "\n" + flags2(false, false), text + "\n" + flags2(true, false), text + "\n" + flags2(true, true)]
+    let th = str_hash(text)
+    let hs = [fact_hash(th, false, false), fact_hash(th, true, false), fact_hash(th, true, true)]
     var k = 0
     while k < len(keys)
-        invariant 0 <= k && k <= len(keys)
+        invariant 0 <= k && k <= len(keys) && len(hs) == len(keys)
         decreases len(keys) - k
     {
-        let id = ix_get(g.cache, keys[k])
+        let id = ix_get_h(g.cache, keys[k], hs[k])
         if id >= 0 && has_int(assume, id) {
             return true
         }
@@ -3799,7 +3884,7 @@ fn simplify_goal(g: G, v: Vc) -> SG {
     if trivial {
         return SG { some: false, goal: "" }
     }
-    var known = ix_new()
+    var known = ix_sized(len(v.assume))
     var imps = array(0, "")
     i = 0
     while i < len(v.assume)
@@ -3995,7 +4080,7 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
     let d8 = set_flags(&needed, ge.syms)
     var dat_needed = array(nd, false)
     let d9 = set_flags(&dat_needed, ge.dat)
-    var needed_sels = ix_new()
+    var needed_sels = ix_sized(len(ge.sels))
     let d10 = add_sels(&needed_sels, ge.sels)
     let n = len(v.assume)
     var keep = array(n, false)
