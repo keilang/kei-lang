@@ -376,6 +376,7 @@ fn main() {
         "review" => exit(review::cmd(&args[1..])),
         "__outputs" => exit(cmd_outputs(&args[1..])),
         "__vcs" => exit(cmd_vcs(&args[1..])),
+        "__c" => exit(cmd_c(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -1209,10 +1210,56 @@ fn output_name(path: &str) -> String {
     base
 }
 
+/// The C source of `prog` (src/codegen.rs).
+fn c_source(prog: &Program, mode: codegen::Mode) -> String {
+    let mut prog = codegen::erase_ghosts(prog);
+    names::rename_program(&mut prog, &mut |_, s| names::c_ident_in_place(s));
+    let mut cg = codegen::Cg::new(&prog, mode);
+    cg.set_prune_dead(true);
+    cg.program();
+    cg.c_main();
+    cg.finish()
+}
+
+/// `kei __c [--trusted] [--kei] PATH`: the C program that `kei build`
+/// makes from PATH, in checked mode (as with `--no-verify`) or in trusted
+/// mode, by src/codegen.rs or with --kei by compiler/gen (roadmap R6;
+/// `tests/codegen_port.rs` compares the two).
+fn cmd_c(args: &[String]) -> i32 {
+    let trusted = args.first().map(String::as_str) == Some("--trusted");
+    let args = if trusted { &args[1..] } else { args };
+    let (kei, path) = match args {
+        [k, p] if k == "--kei" => (true, p),
+        [p] => (false, p),
+        _ => {
+            eprintln!("usage: kei __c [--trusted] [--kei] PATH");
+            return 2;
+        }
+    };
+    let mode = if trusted { codegen::Mode::Trusted } else { codegen::Mode::Checked };
+    let c = if kei {
+        front::kei_c(path, trusted)
+    } else {
+        front::load_checked(path)
+            .map(|(prog, _)| c_source(&prog, mode))
+            .map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))
+    };
+    match c {
+        Ok(t) => {
+            print!("{t}");
+            0
+        }
+        Err(e) => {
+            eprintln!("kei __c: {e}");
+            1
+        }
+    }
+}
+
 fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
     let trace = std::env::var("KEI_TRACE").is_ok();
     let t0 = std::time::Instant::now();
-    let mut c = match front(path, o) {
+    let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
     };
@@ -1259,13 +1306,7 @@ fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
         }
     }
     let t2 = std::time::Instant::now();
-    c.prog = codegen::erase_ghosts(&c.prog);
-    names::rename_program(&mut c.prog, &mut |_, s| names::c_ident_in_place(s));
-    let mut cg = codegen::Cg::new(&c.prog, mode);
-    cg.set_prune_dead(true);
-    cg.program();
-    cg.c_main();
-    let csrc = cg.finish();
+    let csrc = c_source(&c.prog, mode);
     let t3 = std::time::Instant::now();
     let stem = output_name(path);
     let out_path =

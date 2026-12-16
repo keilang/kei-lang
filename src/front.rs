@@ -28,6 +28,8 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("check/check.kei", include_str!("../compiler/check/check.kei")),
     ("fmt/fmt.kei", include_str!("../compiler/fmt/fmt.kei")),
     ("doc/doc.kei", include_str!("../compiler/doc/doc.kei")),
+    ("genrt/genrt.kei", include_str!("../compiler/genrt/genrt.kei")),
+    ("gen/gen.kei", include_str!("../compiler/gen/gen.kei")),
     ("verify/verify.kei", include_str!("../compiler/verify/verify.kei")),
     ("verify/smt.kei", include_str!("../compiler/verify/smt.kei")),
     ("verify/prove.kei", include_str!("../compiler/verify/prove.kei")),
@@ -122,6 +124,12 @@ pub fn kei_vcs(path: &str, mode: &str, seed: u64) -> Result<String, String> {
         "mutants" => run_front(path, &["--mutants"]),
         _ => run_front(path, &["--vcs"]),
     }
+}
+
+/// The C program of `path` made by compiler/gen (roadmap R6), in checked
+/// or `trusted` mode.
+pub fn kei_c(path: &str, trusted: bool) -> Result<String, String> {
+    run_front(path, if trusted { &["--c", "--trusted"] } else { &["--c"] })
 }
 
 /// The output of keifront with `args`, the build list of `path` and `path`.
