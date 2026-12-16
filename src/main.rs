@@ -214,6 +214,22 @@ fn main() {
             println!("kei {VERSION}");
             return;
         }
+        "explain" if !front::rust_cli() => {
+            let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
+            match front::keifront() {
+                Ok(bin) => match std::process::Command::new(bin).args(["--cli", "explain", code]).status() {
+                    Ok(st) => exit(st.code().unwrap_or(1)),
+                    Err(e) => {
+                        eprintln!("error[K0501]: cannot run the Kei front end: {e}");
+                        exit(1)
+                    }
+                },
+                Err(e) => {
+                    eprintln!("error[K0501]: {e}");
+                    exit(1)
+                }
+            }
+        }
         "explain" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
             match diag::explain(code) {
@@ -248,6 +264,7 @@ fn main() {
         "__vcs" => exit(cmd_vcs(&args[1..])),
         "__c" => exit(cmd_c(&args[1..])),
         "__seed" => exit(cmd_seed()),
+        "__spec-record" => exit(cmd_spec_record(&args[1..])),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -480,7 +497,47 @@ fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
     }
 }
 
+/// `kei __spec-record [--kei] PATH`: the record `kei spec-lock` would
+/// write, on standard output, without writing it; with --kei, as keifront
+/// makes it (roadmap R6d: tests/cli_port.rs compares the two).
+fn cmd_spec_record(args: &[String]) -> i32 {
+    let kei = args.iter().any(|a| a == "--kei");
+    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
+        eprintln!("usage: kei __spec-record [--kei] PATH");
+        return 2;
+    };
+    if kei {
+        return match front::kei_cli(&["spec-record"], path) {
+            Ok(code) => code,
+            Err((mut d, files)) => {
+                emit(&mut d, &files, false, json!({}));
+                1
+            }
+        };
+    }
+    match front::load_checked(path) {
+        Ok((prog, files)) => {
+            print!("{}", speclock::record(&prog, &files));
+            0
+        }
+        Err((mut d, files)) => {
+            emit(&mut d, &files, false, json!({}));
+            1
+        }
+    }
+}
+
 fn cmd_check(path: &str, o: &Opts) -> i32 {
+    if !front::rust_cli() {
+        let args: &[&str] = if o.json { &["check", "--json"] } else { &["check"] };
+        return match front::kei_cli(args, path) {
+            Ok(code) => code,
+            Err((mut d, files)) => {
+                emit(&mut d, &files, o.json, json!({"ok": false}));
+                1
+            }
+        };
+    }
     match front(path, o) {
         Ok(c) => {
             if o.json {

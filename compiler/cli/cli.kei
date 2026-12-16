@@ -1,0 +1,189 @@
+// The commands of `kei` that the Kei front end runs itself (roadmap R6d):
+// `kei check` and `kei explain`, with the same output as the Rust driver.
+import "std/os"
+import "std/encoding"
+import "std/json"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/check"
+import "github.com/kunihiko-t/kei-lang/compiler/mono"
+
+// What loading and checking gave: the program in the core form and the
+// notes about it, or the errors.
+pub struct Front {
+    ok: Bool,
+    core: Str,
+    notes: [Str],
+    diags: [load.Diag],
+}
+
+// Load, type-check and monomorphize the program at `path`.
+pub fn front(io: Io, path: Str, deps: [load.Dep], resolved: Bool) -> Front {
+    var none: [load.Diag] = []
+    var notes = array(0, "")
+    match load.load_with(io, path, deps, resolved) {
+        load.Loaded(units) => {
+            let r = check.check_all(units)
+            if len(r.diags) > 0 {
+                return Front { ok: false, core: "", notes: notes, diags: r.diags }
+            }
+            let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
+            if len(m.diags) > 0 {
+                return Front { ok: false, core: "", notes: notes, diags: m.diags }
+            }
+            var j = 0
+            while j < len(m.unused)
+                invariant 0 <= j
+                decreases len(m.unused) - j
+            {
+                notes = push(notes, "generic function `" + m.unused[j] + "` is not verified: nothing instantiates it")
+                j = j + 1
+            }
+            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none }
+        }
+        load.LoadFailed(ds) => {
+            return Front { ok: false, core: "", notes: notes, diags: ds }
+        }
+    }
+}
+
+// The diagnostics with their source lines and repairs.
+pub fn notes_of(io: Io, ds: [load.Diag]) -> [Note] {
+    var out = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    out = []
+    // the last file read, which is usually the next one's too
+    var file = ""
+    var src = ""
+    var readable = false
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i
+        decreases len(ds) - i
+    {
+        let d = ds[i]
+        var n = note(d)
+        if d.file != "" && d.line != 0 {
+            if d.file != file {
+                file = d.file
+                readable = false
+                match os.read_file(io, d.file) {
+                    os.Content(t) => {
+                        src = t
+                        readable = encoding.is_utf8(t)
+                    }
+                    os.ReadError(e) => {}
+                }
+            }
+            if readable {
+                let ls = lines(src)
+                if 0 < d.line && d.line <= len(ls) {
+                    n.has_source = true
+                    n.source = ls[d.line - 1]
+                }
+                match suggest(d, src) {
+                    Some(f) => {
+                        n.has_fix = true
+                        n.fix = f
+                    }
+                    None => {}
+                }
+            }
+        }
+        out = push(out, n)
+        i = i + 1
+    }
+    return out
+}
+
+// Print diagnostics: as JSON on standard output (`{"diagnostics": [...],
+// "ok": ...}`), or as text on standard error.
+pub fn emit(io: Io, ns: [Note], as_json: Bool, ok: Bool) {
+    if as_json {
+        var ds = array(0, json.Null)
+        ds = []
+        var i = 0
+        while i < len(ns)
+            invariant 0 <= i
+            decreases len(ns) - i
+        {
+            ds = push(ds, note_json(ns[i]))
+            i = i + 1
+        }
+        var ms = [member("diagnostics", json.Arr(ds))]
+        ms = push(ms, member("ok", json.Bool(ok)))
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+        return
+    }
+    var o = ""
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        o = o + render(ns[i]) + "\n"
+        i = i + 1
+    }
+    os.eprint(io, o)
+}
+
+// `kei check PATH [--json]`: load and type-check, then compare with the
+// frozen contracts. The exit status.
+pub fn check_cmd(io: Io, path: Str, deps: [load.Dep], resolved: Bool, as_json: Bool) -> Int {
+    let f = front(io, path, deps, resolved)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), as_json, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let g = program(f.core)
+    let ds = check(io, path, g)
+    if len(ds) > 0 {
+        emit(io, notes_of(io, ds), as_json, false)
+        return 1
+    }
+    if as_json {
+        var none: [Note] = []
+        emit(io, none, true, true)
+    } else {
+        os.eprint(io, path + ": ok\n")
+    }
+    return 0
+}
+
+// `kei explain CODE`: what the code means, on standard output; an unknown
+// code is an error (status 2).
+pub fn explain_cmd(io: Io, code: Str) -> Int {
+    let t = explain(code)
+    if t == "" {
+        os.eprint(io, "unknown code `" + code + "`\n")
+        return 2
+    }
+    os.print(io, t)
+    return 0
+}
+
+// The record that `kei spec-lock` writes for the program at `path`.
+pub fn record_cmd(io: Io, path: Str, deps: [load.Dep], resolved: Bool) -> Int {
+    let f = front(io, path, deps, resolved)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), false, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    os.print(io, record_text(entries(program(f.core), io)))
+    return 0
+}
+
+fn print_notes(io: Io, notes: [Str]) {
+    var o = ""
+    var i = 0
+    while i < len(notes)
+        invariant 0 <= i
+        decreases len(notes) - i
+    {
+        o = o + "note: " + notes[i] + "\n"
+        i = i + 1
+    }
+    if o != "" {
+        os.eprint(io, o)
+    }
+}

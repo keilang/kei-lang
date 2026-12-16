@@ -1,0 +1,308 @@
+//! Roadmap R6d (ADR 0071): the commands of `kei` move from the Rust driver
+//! into keifront (compiler/cli). Until the Rust ones are deleted, each
+//! command that has moved must print exactly what the Rust one prints:
+//! standard output, standard error and exit status, as text and as JSON.
+//! KEI_RUST_CLI=1 runs the Rust command.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Exit status, standard output and standard error of `kei ARGS` in `dir`.
+fn run(dir: &Path, args: &[&str], rust: bool) -> (i32, String, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_kei"));
+    cmd.args(args).current_dir(dir);
+    if rust {
+        cmd.env("KEI_RUST_CLI", "1");
+    } else {
+        cmd.env_remove("KEI_RUST_CLI");
+    }
+    let out = cmd.output().expect("run kei");
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// The arguments for which the two commands differ, run on a few threads.
+fn differences(dir: &Path, cases: Vec<Vec<String>>) -> Vec<String> {
+    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(8);
+    let chunks: Vec<Vec<Vec<String>>> = (0..n).map(|i| cases.iter().skip(i).step_by(n).cloned().collect()).collect();
+    std::thread::scope(|s| {
+        let hs: Vec<_> = chunks
+            .into_iter()
+            .map(|chunk| {
+                s.spawn(move || {
+                    let mut out = vec![];
+                    for args in chunk {
+                        let a: Vec<&str> = args.iter().map(String::as_str).collect();
+                        let r = run(dir, &a, true);
+                        let k = run(dir, &a, false);
+                        if r != k {
+                            out.push(format!("kei {}:\n  rust: {r:?}\n  kei:  {k:?}", args.join(" ")));
+                        }
+                    }
+                    out
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    })
+}
+
+fn files(dir: &str, ext: &str) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(root().join(dir))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == ext))
+        .map(|p| p.strip_prefix(root()).unwrap().display().to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+fn dirs(dir: &str) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(root().join(dir))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && p.file_name().is_some_and(|n| n != "seed"))
+        .map(|p| p.strip_prefix(root()).unwrap().display().to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+/// `kei check`, text and JSON, on programs that pass and programs that
+/// fail in every way the front end reports (with excerpts and repairs).
+#[test]
+fn check_prints_what_the_rust_command_printed() {
+    let broken = std::env::temp_dir().join(format!("kei-cli-port-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&broken);
+    std::fs::create_dir_all(&broken).unwrap();
+    for f in files("tests/fix", "broken") {
+        let name = Path::new(&f).file_stem().unwrap().to_string_lossy().to_string();
+        std::fs::copy(root().join(&f), broken.join(format!("{name}.kei"))).unwrap();
+    }
+    let mut paths: Vec<String> = vec![];
+    paths.extend(files("tests/ui", "kei"));
+    paths.extend(files("tests/check", "kei"));
+    paths.extend(files("examples", "kei"));
+    paths.extend(dirs("examples"));
+    paths.extend(dirs("std"));
+    paths.extend(dirs("tests"));
+    let mut fixes: Vec<String> = std::fs::read_dir(&broken).unwrap().flatten().map(|e| e.path().display().to_string()).collect();
+    fixes.sort();
+    paths.extend(fixes);
+    paths.push("no/such/file.kei".into());
+    let mut cases = vec![];
+    for p in &paths {
+        cases.push(vec!["check".to_string(), p.clone()]);
+        cases.push(vec!["check".to_string(), p.clone(), "--json".to_string()]);
+    }
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    let _ = std::fs::remove_dir_all(&broken);
+    assert!(n > 200, "only {n} cases");
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}
+
+/// `kei explain` for every code (and unknown ones).
+#[test]
+fn explain_prints_what_the_rust_command_printed() {
+    let mut cases: Vec<Vec<String>> = (0..1000).map(|i| vec!["explain".to_string(), format!("K{i:04}")]).collect();
+    cases.push(vec!["explain".into(), "k0101".into()]);
+    cases.push(vec!["explain".into(), "".into()]);
+    cases.push(vec!["explain".into()]);
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{}", d.join("\n"));
+    // the codes exist: not every case is "unknown code"
+    let (code, out, _) = run(&root(), &["explain", "K0604"], false);
+    assert_eq!(code, 0);
+    assert!(out.starts_with("K0604: "), "{out}");
+}
+
+/// The record `kei spec-lock` writes: every package's entries, hashes and
+/// texts are the same.
+#[test]
+fn spec_records_are_the_same() {
+    let mut paths: Vec<String> = vec![];
+    paths.extend(dirs("std"));
+    paths.extend(dirs("tests"));
+    paths.extend(dirs("examples"));
+    paths.extend(files("examples", "kei"));
+    paths.extend(dirs("compiler"));
+    let mut diffs = vec![];
+    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(8);
+    let chunks: Vec<Vec<String>> = (0..n).map(|i| paths.iter().skip(i).step_by(n).cloned().collect()).collect();
+    std::thread::scope(|s| {
+        let hs: Vec<_> = chunks
+            .into_iter()
+            .map(|chunk| {
+                s.spawn(move || {
+                    let mut out = vec![];
+                    for p in chunk {
+                        let r = run(&root(), &["__spec-record", &p], false);
+                        let k = run(&root(), &["__spec-record", "--kei", &p], false);
+                        if r != k {
+                            out.push(p);
+                        }
+                    }
+                    out
+                })
+            })
+            .collect();
+        for h in hs {
+            diffs.extend(h.join().unwrap());
+        }
+    });
+    assert!(paths.len() > 100, "{}", paths.len());
+    assert!(diffs.is_empty(), "the records differ for {diffs:?} (compare `kei __spec-record [--kei] PATH`)");
+}
+
+const LIB: &str = r#"pub struct Range { lo: Int, hi: Int }
+
+pub enum Shape { Dot, Box(Int, Int) }
+
+pub type Small = Int where self >= 0 && self < 10
+
+spec fn below(xs: [Int], m: Int) -> Bool {
+    return forall i in 0..len(xs): xs[i] <= m
+}
+
+pub fn is_small(x: Int) -> Bool {
+    return 0 <= x && x < 10
+}
+
+pub fn label(s: Shape) -> Str {
+    return "shape \"q\"\té"
+}
+
+pub fn max_of(xs: [Int]) -> Int
+    requires len(xs) > 0
+    ensures below(xs, result)
+    ensures exists i in 0..len(xs): xs[i] == result
+{
+    var best = xs[0]
+    var i = 1
+    while i < len(xs)
+        invariant 1 <= i && i <= len(xs)
+        invariant forall j in 0..i: xs[j] <= best
+        invariant exists j in 0..i: xs[j] == best
+        decreases len(xs) - i
+    {
+        if xs[i] > best {
+            best = xs[i]
+        }
+        i = i + 1
+    }
+    return best
+}
+
+pub fn apply(xs: [Int]) -> [Int] {
+    return arrays.map(xs, fn(x: Int) -> Int { return x + 1 })
+}
+
+example biggest {
+    assert max_of([3, 9, 4]) == 9
+}
+"#;
+
+/// Why a record is not JSON is said by each parser in its own words.
+fn parse_error((code, out, err): (i32, String, String)) -> (i32, String, String) {
+    let cut = |s: String| -> String {
+        s.lines()
+            .map(|l| match l.find("is not a valid record: ") {
+                Some(i) => format!("{}is not a valid record: …{}", &l[..i], if l.ends_with("\",") { "\"," } else { "" }),
+                None => l.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    (code, cut(out), cut(err))
+}
+
+/// `kei check` on a frozen package, after changes that the record allows
+/// and changes that it stops, and with damaged or misplaced records.
+#[test]
+fn frozen_packages_are_checked_the_same_way() {
+    let dir = std::env::temp_dir().join(format!("kei-cli-port-lock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    std::fs::write(dir.join("kei.mod"), "module example.com/t\n").unwrap();
+    let lib = LIB.replace("\\u00e9", "\u{e9}").replace("pub struct Range", "import \"std/arrays\"\n\npub struct Range");
+    std::fs::write(dir.join("lib/lib.kei"), &lib).unwrap();
+    let (code, _, err) = run(&dir, &["spec-lock", "lib"], true);
+    assert_eq!(code, 0, "{err}");
+    let record = std::fs::read_to_string(dir.join("lib/kei.spec")).unwrap();
+    let mut seen = 0;
+    let mut diffs = vec![];
+    let mut compare = |what: &str| {
+        for json in [false, true] {
+            let args: &[&str] = if json { &["check", "lib", "--json"] } else { &["check", "lib"] };
+            let r = parse_error(run(&dir, args, true));
+            let k = parse_error(run(&dir, args, false));
+            seen += 1;
+            if r != k {
+                diffs.push(format!("{what}:\n  rust: {r:?}\n  kei:  {k:?}"));
+            }
+        }
+    };
+    compare("unchanged");
+    for (from, to) in [
+        ("        if xs[i] > best {", "        if xs[i] >= best {"),
+        ("    ensures exists i in 0..len(xs): xs[i] == result\n", ""),
+        ("    return forall i in 0..len(xs): xs[i] <= m", "    return forall i in 0..len(xs): xs[i] < m + 1"),
+        ("assert max_of([3, 9, 4]) == 9", "assert max_of([3, 9, 4]) >= 4"),
+        ("assert max_of([3, 9, 4]) == 9", "assert max_of([3,9,4]) == 9 // same"),
+        ("pub struct Range { lo: Int, hi: Int }", "pub struct Range { lo: Int, hi: Int, step: Int }"),
+        ("pub enum Shape { Dot, Box(Int, Int) }", "pub enum Shape { Dot, Box(Int, Int), Ring(Int) }"),
+        ("self >= 0 && self < 10", "self >= 0 && self < 11"),
+        ("example biggest", "pub fn extra() -> Int {\n    return 1\n}\n\nexample biggest"),
+        ("pub fn is_small", "fn is_small"),
+        ("\"shape \\\"q\\\"", "\"shape \\\"r\\\""),
+        ("return x + 1", "return x + 2"),
+    ] {
+        assert!(lib.contains(from), "{from}");
+        std::fs::write(dir.join("lib/lib.kei"), lib.replacen(from, to, 1)).unwrap();
+        compare(to);
+    }
+    std::fs::write(dir.join("lib/lib.kei"), &lib).unwrap();
+    for (what, text) in [
+        ("not JSON", "{ not json"),
+        ("another version", r#"{"kei_spec_version": 2}"#),
+        ("no list", r#"{"kei_spec_version": 1, "functions": []}"#),
+        ("no hash", r#"{"kei_spec_version": 1, "functions": [{"name": "f"}], "definitions": [], "types": []}"#),
+        ("empty", r#"{"kei_spec_version": 1, "functions": [], "definitions": [], "types": []}"#),
+    ] {
+        std::fs::write(dir.join("lib/kei.spec"), text).unwrap();
+        compare(what);
+    }
+    std::fs::write(dir.join("lib/kei.spec"), &record).unwrap();
+    // one file of a frozen package, and a file frozen on its own beside
+    // a directory that is not
+    for args in [&["check", "lib/lib.kei"][..], &["check", "lib/lib.kei", "--json"][..]] {
+        let r = run(&dir, args, true);
+        let k = run(&dir, args, false);
+        seen += 1;
+        if r != k {
+            diffs.push(format!("{args:?}:\n  rust: {r:?}\n  kei:  {k:?}"));
+        }
+    }
+    std::fs::create_dir_all(dir.join("one")).unwrap();
+    std::fs::write(dir.join("one/a.kei"), "pub fn f() -> Int {\n    return 1\n}\n").unwrap();
+    let (code, _, err) = run(&dir, &["spec-lock", "one/a.kei"], true);
+    assert_eq!(code, 0, "{err}");
+    for args in [&["check", "one"][..], &["check", "one/a.kei"][..], &["check", "one/a.kei", "--json"][..]] {
+        let r = run(&dir, args, true);
+        let k = run(&dir, args, false);
+        seen += 1;
+        if r != k {
+            diffs.push(format!("{args:?}:\n  rust: {r:?}\n  kei:  {k:?}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(seen > 30, "{seen}");
+    assert!(diffs.is_empty(), "{}", diffs.join("\n"));
+}

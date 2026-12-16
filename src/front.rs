@@ -42,6 +42,15 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("verify/candidates.kei", include_str!("../compiler/verify/candidates.kei")),
     ("verify/model.kei", include_str!("../compiler/verify/model.kei")),
     ("verify/lean.kei", include_str!("../compiler/verify/lean.kei")),
+    ("cli/text.kei", include_str!("../compiler/cli/text.kei")),
+    ("cli/diag.kei", include_str!("../compiler/cli/diag.kei")),
+    ("cli/fix.kei", include_str!("../compiler/cli/fix.kei")),
+    ("cli/explain.kei", include_str!("../compiler/cli/explain.kei")),
+    ("cli/json.kei", include_str!("../compiler/cli/json.kei")),
+    ("cli/core.kei", include_str!("../compiler/cli/core.kei")),
+    ("cli/pretty.kei", include_str!("../compiler/cli/pretty.kei")),
+    ("cli/speclock.kei", include_str!("../compiler/cli/speclock.kei")),
+    ("cli/cli.kei", include_str!("../compiler/cli/cli.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -125,6 +134,26 @@ pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
             vec![],
         )),
     }
+}
+
+/// The commands of `kei` are run by the Rust driver rather than keifront:
+/// with KEI_RUST_CLI=1 (roadmap R6d, ADR 0071).
+pub fn rust_cli() -> bool {
+    std::env::var("KEI_RUST_CLI").is_ok_and(|v| v == "1")
+}
+
+/// Run a command of `kei` in keifront (`keifront --cli CMD ARGS... PATH`),
+/// which prints what the command prints; the exit status, or the failure
+/// to start keifront.
+pub fn kei_cli(args: &[&str], path: &str) -> Result<i32, Failed> {
+    let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
+    let mut mode = vec!["--cli"];
+    mode.extend_from_slice(args);
+    let mut cmd = front_command(&bin, path, &mode)?;
+    let st = cmd.status().map_err(|e| {
+        (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
+    })?;
+    Ok(st.code().unwrap_or(1))
 }
 
 /// keifront with the build list of `path` (`--resolved`, `--dep` pairs), then `mode` and `path`.

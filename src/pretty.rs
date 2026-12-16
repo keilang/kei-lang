@@ -22,6 +22,27 @@ pub fn ty(t: &TypeRef) -> String {
     }
 }
 
+/// A string literal: `"`, `\\`, newline, return, tab and NUL as their
+/// escapes, other ASCII control bytes as `\u{..}`, everything else as it is
+/// (the same text as compiler/cli/pretty.kei writes).
+fn str_lit(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            '\0' => o.push_str("\\0"),
+            c if (c as u32) < 32 || c as u32 == 127 => o.push_str(&format!("\\u{{{:x}}}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
 /// Drop the package path of a qualified name: `github.com/x/y/lex.lex` -> `lex.lex`.
 fn short(n: &str) -> String {
     let mut out = String::new();
@@ -93,7 +114,7 @@ fn at(e: &Expr, p: u8) -> String {
         ExprKind::Int(v) => (v.to_string(), 9),
         ExprKind::Float(v) => (crate::ast::float_lit(*v), 9),
         ExprKind::Bool(b) => (b.to_string(), 9),
-        ExprKind::Str(s) => (format!("{s:?}"), 9),
+        ExprKind::Str(s) => (str_lit(s), 9),
         ExprKind::Var(n) => (short(unbox(n)), 9),
         ExprKind::Unary(UnOp::Neg, x) => (format!("-{}", at(x, 8)), 8),
         ExprKind::Unary(UnOp::Not, x) => (format!("!{}", at(x, 8)), 8),

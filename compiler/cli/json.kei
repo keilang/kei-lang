@@ -150,7 +150,7 @@ pub fn text(s: Str) -> json.Json {
 // The diagnostic as `--json` shows it.
 pub fn note_json(n: Note) -> json.Json {
     let d = n.d
-    var ms = array(0, member("code", text(d.code)))
+    var ms = [member("code", text(d.code))]
     ms = push(ms, member("severity", text(n.severity)))
     ms = push(ms, member("message", text(d.msg)))
     ms = push(ms, member("file", text(d.file)))
@@ -176,7 +176,7 @@ fn fix_json(f: Fix) -> json.Json {
         decreases len(f.edits) - i
     {
         let e = f.edits[i]
-        var ms = array(0, member("line", json.int(e.line)))
+        var ms = [member("line", json.int(e.line))]
         ms = push(ms, member("col", json.int(e.col)))
         ms = push(ms, member("end_line", json.int(e.end_line)))
         ms = push(ms, member("end_col", json.int(e.end_col)))
@@ -184,7 +184,7 @@ fn fix_json(f: Fix) -> json.Json {
         es = push(es, json.Obj(ms))
         i = i + 1
     }
-    var fs = array(0, member("description", text(f.description)))
+    var fs = [member("description", text(f.description))]
     fs = push(fs, member("edits", json.Arr(es)))
     return json.Obj(fs)
 }
