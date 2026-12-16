@@ -4866,23 +4866,99 @@ type OneResult = Result<(FnReport, Vec<Diag>), Diag>;
 
 /// Proves one function at a time on one solver process, without the cache:
 /// the candidate invariants of `kei verify` (roadmap X6) prove many
-/// variants of the same function in a row.
+/// variants of the same function in a row. Made with [`Prover::at`], it
+/// asks the package's `keifront --serve` process (compiler/verify, ADR
+/// 0068) and proves here only what that process does not answer.
 pub struct Prover<'a> {
     ctx: ProgCtx<'a>,
     z3: Option<Z3Worker>,
+    kei: Option<KeiProver<'a>>,
+}
+
+struct KeiProver<'a> {
+    path: &'a str,
+    files: &'a [String],
+    /// the process and the time limit it was started with
+    server: Option<(u64, crate::front::FrontServer)>,
 }
 
 impl<'a> Prover<'a> {
-    pub fn new(prog: &'a Program) -> Self {
-        Prover { ctx: ProgCtx::new(prog), z3: None }
+    /// A prover for the package of `src`, which asks compiler/verify when
+    /// it proves (`KEI_RUST_VERIFY` unset).
+    pub fn at(src: &Source<'a>) -> Self {
+        let kei = kei_verifier().then_some(KeiProver { path: src.path, files: src.files, server: None });
+        Prover { ctx: ProgCtx::new(src.prog), z3: None, kei }
     }
 
     /// Prove `f` (which may differ from the program's function of the same
-    /// name, such as by extra loop invariants): its report and diagnostics,
-    /// or the solver error.
+    /// name): its report and diagnostics, or the solver error.
     pub fn prove(&mut self, f: &FnDecl, timeout_ms: u64) -> Result<(FnReport, Vec<Diag>), Diag> {
         verify_probe_retry(&self.ctx, f, timeout_ms, &mut self.z3, Probe::None)
     }
+
+    /// Prove `f` with loop invariants added: each with the span of its loop
+    /// (a `while` of `f`'s body, or of its branches and nested loops). The
+    /// failures of an invariant are reported at its own span, which tells
+    /// the invariants apart.
+    pub fn prove_with_invariants(&mut self, f: &FnDecl, invs: &[(Span, Expr)], timeout_ms: u64) -> Result<(FnReport, Vec<Diag>), Diag> {
+        if let Some(r) = self.kei_prove(f, invs, timeout_ms) {
+            return Ok(r);
+        }
+        if self.kei.is_some() && std::env::var("KEI_TRACE").is_ok() {
+            eprintln!("trace infer: no verdict from compiler/verify on {}, proved by src/verify.rs", f.name);
+        }
+        self.prove(&with_loop_invariants(f, invs), timeout_ms)
+    }
+
+    /// The verdict of compiler/verify, or None when it gives none.
+    fn kei_prove(&mut self, f: &FnDecl, invs: &[(Span, Expr)], timeout_ms: u64) -> Option<(FnReport, Vec<Diag>)> {
+        let kei = self.kei.as_mut()?;
+        let mut req = format!("?inv\t{}", f.name);
+        for (site, e) in invs {
+            let text = crate::pretty::expr(e);
+            if text.contains(['\t', '\n']) {
+                return None;
+            }
+            write!(req, "\t{}:{}\t{}:{}\t{text}", site.line, site.col, e.span.line, e.span.col).ok()?;
+        }
+        if kei.server.as_ref().is_none_or(|(t, _)| *t != timeout_ms) {
+            kei.server = Some((timeout_ms, crate::front::FrontServer::start(kei.path, timeout_ms, 0).ok()?));
+        }
+        let (_, server) = kei.server.as_mut()?;
+        let Ok(out) = server.ask(&req) else {
+            kei.server = None;
+            return None;
+        };
+        match read_verdicts(&out, kei.files, &[f]).remove(&f.name)? {
+            Ok((rep, ds)) if !ds.iter().any(|d| d.message.ends_with("(solver: no answer)")) => Some((rep, ds)),
+            _ => None,
+        }
+    }
+}
+
+/// `f` with the invariants added to their loops.
+fn with_loop_invariants(f: &FnDecl, invs: &[(Span, Expr)]) -> FnDecl {
+    fn go(ss: &mut [Stmt], invs: &[(Span, Expr)]) {
+        for s in ss.iter_mut() {
+            let span = s.span;
+            match &mut s.kind {
+                StmtKind::While { invariants, body, .. } => {
+                    invariants.extend(invs.iter().filter(|(site, _)| *site == span).map(|(_, e)| e.clone()));
+                    go(body, invs);
+                }
+                StmtKind::If { then_b, else_b, .. } => {
+                    go(then_b, invs);
+                    go(else_b, invs);
+                }
+                StmtKind::Match { arms, .. } => arms.iter_mut().for_each(|(_, b)| go(b, invs)),
+                StmtKind::Scope { body, .. } => go(body, invs),
+                _ => {}
+            }
+        }
+    }
+    let mut g = f.clone();
+    go(&mut g.body, invs);
+    g
 }
 
 /// Result of one [`run_probes`] job.

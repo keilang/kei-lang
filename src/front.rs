@@ -32,6 +32,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("verify/smt.kei", include_str!("../compiler/verify/smt.kei")),
     ("verify/prove.kei", include_str!("../compiler/verify/prove.kei")),
     ("verify/mutate.kei", include_str!("../compiler/verify/mutate.kei")),
+    ("verify/candidates.kei", include_str!("../compiler/verify/candidates.kei")),
     ("verify/model.kei", include_str!("../compiler/verify/model.kei")),
     ("verify/lean.kei", include_str!("../compiler/verify/lean.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
@@ -229,7 +230,8 @@ impl FrontServer {
         self.ask(&format!("?probe\t{}", items.join("\t")))
     }
 
-    fn ask(&mut self, request: &str) -> Result<String, String> {
+    /// The answer to one request line, up to its `@@end`.
+    pub fn ask(&mut self, request: &str) -> Result<String, String> {
         use std::io::{BufRead, Write};
         let input = self.input.as_mut().ok_or("the Kei front end is stopped")?;
         writeln!(input, "{request}").and_then(|_| input.flush()).map_err(|e| e.to_string())?;

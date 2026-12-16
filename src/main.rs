@@ -979,7 +979,7 @@ fn finish_verify(path: &str, c: &Ctx, mut out: verify::Outcome, o: &Opts) -> i32
     let suggest = if o.no_suggest { Vec::new() } else { infer::targets(&c.prog, &out.diags) };
     let (confirmed, traces) =
         if o.no_replay { (Vec::new(), Vec::new()) } else { replay_counterexamples(&c.prog, &mut out.diags, o, &suggest) };
-    suggest_invariants(&c.prog, &c.files, &mut out.diags, &suggest, &traces, o);
+    suggest_invariants(&c.source(path), &mut out.diags, &suggest, &traces, o);
     let mut saved = serde_json::Value::Null;
     if o.save_regressions && !confirmed.is_empty() {
         match save_regressions(path, &confirmed) {
@@ -1563,7 +1563,7 @@ fn replay_counterexamples(
 
 /// Attach candidate loop invariants (roadmap X6) to the first error of each
 /// function in `targets`, with a fix when they make the function verify.
-fn suggest_invariants(prog: &Program, files: &[String], diags: &mut [Diag], targets: &[String], traces: &[serde_json::Value], o: &Opts) {
+fn suggest_invariants(src: &verify::Source, diags: &mut [Diag], targets: &[String], traces: &[serde_json::Value], o: &Opts) {
     if targets.is_empty() {
         return;
     }
@@ -1576,16 +1576,16 @@ fn suggest_invariants(prog: &Program, files: &[String], diags: &mut [Diag], targ
     let fn_of = |d: &Diag| d.message.strip_prefix("in `").and_then(|m| m.split_once('`')).map(|x| x.0.to_string());
     let failing = |d: &Diag| (d.code == "K0301" || d.code == "K0302") && d.severity == "error";
     for name in targets {
-        let Some(f) = prog.find_fn(name) else { continue };
+        let Some(f) = src.prog.find_fn(name) else { continue };
         let failures = diags.iter().filter(|d| failing(d) && fn_of(d).as_deref() == Some(name)).count();
-        let Some(s) = infer::suggest(prog, f, &traces, failures, o.timeout.min(1000), deadline) else { continue };
+        let Some(s) = infer::suggest(src, f, &traces, failures, o.timeout.min(1000), deadline) else { continue };
         let Some(d) = diags.iter_mut().find(|d| failing(d) && fn_of(d).as_deref() == Some(name)) else { continue };
         d.suggestion = Some(s.to_json());
         d.suggestion_text = Some(s.render(name));
         if s.proves {
             // the loops are in the function's file
-            if let Some(src) = files.get(f.span.file as usize).and_then(|p| std::fs::read_to_string(p).ok()) {
-                d.fix = s.fix(&src);
+            if let Some(text) = src.files.get(f.span.file as usize).and_then(|p| std::fs::read_to_string(p).ok()) {
+                d.fix = s.fix(&text);
             }
         }
     }

@@ -1,0 +1,227 @@
+// ---- loop invariants added to a function (`kei verify`, src/infer.rs)
+//
+// When a function with loops fails, src/infer.rs proposes candidate loop
+// invariants and keeps those the verifier proves, dropping the refuted
+// ones until the rest hold together (Houdini). It sends the candidates as
+// text, each with the position of its loop and a position of its own; the
+// text is parsed, every node of it is given that position, so that an
+// obligation it fails points at it, and it is added to the loop's
+// invariants. The loops are those src/infer.rs visits: in the body, and
+// in the branches of `if`, `match` and `scope`.
+
+import "github.com/kunihiko-t/kei-lang/compiler/lex"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+// A program with invariants added to function fi, or `ok` false when the
+// request names no such function, a loop it does not have, or a text that
+// is not one expression.
+struct Extended { prog: Prog, fi: Int, ok: Bool }
+
+// The program with the invariants of a request added: the function's
+// name, then for each invariant its loop's `L:C`, its own `L:C` and its
+// text.
+fn with_invariants(prog: Prog, parts: [Str]) -> Extended {
+    let none = Extended { prog: prog, fi: -1, ok: false }
+    if len(parts) == 0 || len(parts) % 3 != 1 {
+        return none
+    }
+    let fi = ix_get(prog.fix, parts[0])
+    if fi < 0 || fi >= len(prog.fns) {
+        return none
+    }
+    let f = prog.fns[fi]
+    if f.unit < 0 || f.unit >= len(prog.units) {
+        return none
+    }
+    var nodes = unit_p(prog, f.unit).nodes
+    let loops = loops_in(nodes, f.body, len(nodes) % 1000000000 + 1)
+    var i = 1
+    while i < len(parts) - 2
+        invariant 1 <= i && i <= len(parts)
+        decreases len(parts) - i
+    {
+        let site = position(parts[i])
+        let at = position(parts[i + 1])
+        let e = parsed_into(&nodes, parts[i + 2], at.line, at.col)
+        if e < 0 || site.line < 0 || at.line < 0 {
+            return none
+        }
+        var found = false
+        var j = 0
+        while j < len(loops)
+            invariant 0 <= j && j <= len(loops)
+            decreases len(loops) - j
+        {
+            let w = loops[j]
+            if 0 <= w && w < len(nodes) {
+                let n = nodes[w]
+                if n.line == site.line && n.col == site.col {
+                    let iv = kid(n, 1)
+                    if 0 <= iv && iv < len(nodes) {
+                        var inv = nodes[iv]
+                        inv.kids = push(inv.kids, e)
+                        nodes[iv] = inv
+                        found = true
+                    }
+                }
+            }
+            j = j + 1
+        }
+        if !found {
+            return none
+        }
+        i = i + 3
+    }
+    var units = prog.units
+    var un = units[f.unit]
+    var pp = un.p
+    pp.nodes = nodes
+    un.p = pp
+    units[f.unit] = un
+    var g = prog
+    g.units = units
+    return Extended { prog: g, fi: fi, ok: true }
+}
+
+struct LC { line: Int, col: Int }
+
+// `L:C` as numbers, or -1 for a line that is not one.
+fn position(s: Str) -> LC {
+    let c = colon_from(s, 0)
+    if c < 0 {
+        return LC { line: -1, col: -1 }
+    }
+    let l = number(substr(s, 0, c))
+    let k = number(substr(s, c + 1, len(s)))
+    if l < 0 || k < 0 {
+        return LC { line: -1, col: -1 }
+    }
+    return LC { line: l, col: k }
+}
+
+// The expression `text` parsed and appended to nodes, every node at
+// line:col: its index, or -1 when the text is not one expression.
+fn parsed_into(inout nodes: [parse.Node], text: Str, line: Int, col: Int) -> Int {
+    if len(text) > 1000000 {
+        return -1
+    }
+    let src = "fn __invariant() -> Bool {\n    return " + text + "\n}\n"
+    let lexed = lex.lex(src)
+    match lexed {
+        lex.LexError(c, l, k, m) => {
+            return -1
+        }
+        lex.Tokens(ts) => {
+            let parsed = parse.parse(ts)
+            match parsed {
+                parse.ParseError(c, l, k, m) => {
+                    return -1
+                }
+                parse.Parsed(q) => {
+                    let r = returned(q)
+                    if r < 1 || r >= len(q.nodes) {
+                        return -1
+                    }
+                    // the snippet's nodes after its placeholder node 0,
+                    // their children moved along
+                    let base = len(nodes)
+                    if base > 1000000000 || len(q.nodes) > 1000000000 {
+                        return -1
+                    }
+                    var j = 1
+                    while j < len(q.nodes)
+                        invariant 1 <= j
+                        decreases len(q.nodes) - j
+                    {
+                        var n = q.nodes[j]
+                        var ks = n.kids
+                        var t = 0
+                        while t < len(ks)
+                            invariant 0 <= t
+                            decreases len(ks) - t
+                        {
+                            if 1 <= ks[t] && ks[t] < len(q.nodes) {
+                                ks[t] = ks[t] - 1 + base
+                            } else {
+                                ks[t] = -1
+                            }
+                            t = t + 1
+                        }
+                        n.kids = ks
+                        n.line = line
+                        n.col = col
+                        nodes = push(nodes, n)
+                        j = j + 1
+                    }
+                    return r - 1 + base
+                }
+            }
+        }
+    }
+}
+
+// The expression of the snippet's only statement, `return e`, or -1.
+fn returned(q: parse.P) -> Int {
+    if len(q.decls) != 1 || len(q.pre) != 0 {
+        return -1
+    }
+    let f = parse.node(q, q.decls[0])
+    if f.kind != "fn" {
+        return -1
+    }
+    let body = parse.node(q, kid(f, 5))
+    if len(body.kids) != 1 {
+        return -1
+    }
+    let s = parse.node(q, body.kids[0])
+    if s.kind != "return" {
+        return -1
+    }
+    return kid(s, 0)
+}
+
+fn lnode(nodes: [parse.Node], k: Int) -> parse.Node {
+    if 0 <= k && k < len(nodes) {
+        return nodes[k]
+    }
+    return parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }
+}
+
+// The loops of block blk: in it, and in its branches and nested loops.
+fn loops_in(nodes: [parse.Node], blk: Int, fuel: Int) -> [Int]
+    requires fuel >= 0
+    decreases fuel
+{
+    var out = array(0, 0)
+    if fuel == 0 {
+        return out
+    }
+    let ss = lnode(nodes, blk).kids
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i && i <= len(ss)
+        decreases len(ss) - i
+    {
+        let s = lnode(nodes, ss[i])
+        if s.kind == "while" {
+            out = push(out, ss[i])
+            out = append(out, loops_in(nodes, kid(s, 3), fuel - 1))
+        } else if s.kind == "if" {
+            out = append(out, loops_in(nodes, kid(s, 1), fuel - 1))
+            out = append(out, loops_in(nodes, kid(s, 2), fuel - 1))
+        } else if s.kind == "smatch" {
+            var a = 1
+            while a < len(s.kids)
+                invariant 1 <= a
+                decreases len(s.kids) - a
+            {
+                out = append(out, loops_in(nodes, kid(lnode(nodes, s.kids[a]), 1), fuel - 1))
+                a = a + 1
+            }
+        } else if s.kind == "scope" {
+            out = append(out, loops_in(nodes, kid(s, 0), fuel - 1))
+        }
+        i = i + 1
+    }
+    return out
+}

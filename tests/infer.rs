@@ -158,3 +158,31 @@ fn suggestions_are_rendered_and_can_be_turned_off() {
     let (_, _, err) = kei(&["verify", &target, "--no-suggest"]);
     assert!(!err.contains("suggested loop invariants"), "{err}");
 }
+
+/// The suggestion (whether it proves the function, and its invariants) of
+/// `kei verify --json` on `target`, with the verifier chosen by `rust`.
+fn suggestion_with(target: &str, rust: bool) -> Vec<Value> {
+    let out = Command::new(env!("CARGO_BIN_EXE_kei"))
+        .args(["verify", target, "--json"])
+        .env("KEI_RUST_VERIFY", if rust { "1" } else { "0" })
+        .env("KEI_NO_CACHE", "1")
+        .current_dir(root())
+        .output()
+        .expect("run kei");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    v["diagnostics"].as_array().unwrap().iter().filter(|d| d["suggestion"].is_object()).map(|d| d["suggestion"].clone()).collect()
+}
+
+#[test]
+fn kei_and_rust_verifiers_suggest_the_same_invariants() {
+    // compiler/verify proves the candidates (ADR 0068): it adds each, sent
+    // as text, to its loop, and reports its failures at its own position
+    for (ex, name) in
+        [("search.kei", "binary_search"), ("search.kei", "reversed"), ("verified.kei", "triangle"), ("strings.kei", "count_digits")]
+    {
+        let (target, _) = prepare(ex, name, "same");
+        let kei = suggestion_with(&target, false);
+        assert!(!kei.is_empty(), "{name}: no suggestion");
+        assert_eq!(kei, suggestion_with(&target, true), "{name}");
+    }
+}
