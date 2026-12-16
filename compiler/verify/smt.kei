@@ -8,6 +8,7 @@
 // every definition and with models on. `smt` writes both in the format of
 // `kei __vcs --smt`, which tests/verify_port.rs compares with the Rust one.
 
+import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 
 fn prelude() -> Str {
@@ -491,6 +492,9 @@ fn pruning(g: G) -> Pruning {
 
 // Whether a text uses the string operations.
 fn uses_str_ops(t: Str) -> Bool {
+    if !contains(t, "str_") {
+        return false
+    }
     return contains(t, "str_eq") || contains(t, "str_canon") || contains(t, "str_cat") || contains(t, "str_sub") || contains(t, "str_of_int")
 }
 
@@ -522,18 +526,29 @@ fn sort_facts(xs: [Int], freq: [Int]) -> [Int] {
         invariant 0 <= i && i <= len(xs)
         decreases len(xs) - i
     {
-        var pos = len(out)
+        let x = xs[i]
+        let n = len(out)
+        var pos = n
         var j = 0
-        while j < len(out)
-            invariant 0 <= j && j <= len(out)
-            decreases len(out) - j
+        while j < n
+            invariant 0 <= j && j <= n && n == len(out) && 0 <= pos && pos <= n
+            decreases n - j
         {
-            if pos == len(out) && fact_before(freq, xs[i], out[j]) {
+            if pos == n && fact_before(freq, x, out[j]) {
                 pos = j
             }
             j = j + 1
         }
-        out = insert_at(out, pos, xs[i])
+        out = push(out, x)
+        var k = n
+        while k > pos
+            invariant pos <= k && k <= n && len(out) == n + 1
+            decreases k - pos
+        {
+            out[k] = out[k - 1]
+            k = k - 1
+        }
+        out[pos] = x
         i = i + 1
     }
     return out
@@ -583,11 +598,12 @@ fn sort_pvs(xs: [PV]) -> [PV] {
         invariant 0 <= i && i <= len(xs)
         decreases len(xs) - i
     {
+        let n = len(out)
         // binary search for the first element after xs[i]
         var lo = 0
-        var hi = len(out)
+        var hi = n
         while lo < hi
-            invariant 0 <= lo && lo <= hi && hi <= len(out)
+            invariant 0 <= lo && lo <= hi && hi <= n && n == len(out)
             decreases hi - lo
         {
             let mid = lo + (hi - lo) / 2
@@ -597,22 +613,16 @@ fn sort_pvs(xs: [PV]) -> [PV] {
                 lo = mid + 1
             }
         }
-        var next = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
-        var j = 0
-        while j < len(out)
-            invariant 0 <= j && j <= len(out)
-            decreases len(out) - j
+        out = push(out, xs[i])
+        var k = n
+        while k > lo
+            invariant lo <= k && k <= n && len(out) == n + 1
+            decreases k - lo
         {
-            if j == lo {
-                next = push(next, xs[i])
-            }
-            next = push(next, out[j])
-            j = j + 1
+            out[k] = out[k - 1]
+            k = k - 1
         }
-        if lo >= len(out) {
-            next = push(next, xs[i])
-        }
-        out = next
+        out[lo] = xs[i]
         i = i + 1
     }
     return out
@@ -723,10 +733,10 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
     {
         let goal = pvs0[i].goal
         texts = push(texts, goal)
-        if contains(goal, "tdiv") || contains(goal, "tmod") {
+        if !need_prelude && (contains(goal, "tdiv") || contains(goal, "tmod")) {
             need_prelude = true
         }
-        if uses_str_ops(goal) {
+        if !need_str && uses_str_ops(goal) {
             need_str = true
         }
         let fs = pvs0[i].facts
@@ -744,10 +754,10 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
                     seen[fid] = true
                     let t = fact_text(g, fid)
                     texts = push(texts, t)
-                    if contains(t, "tdiv") || contains(t, "tmod") {
+                    if !need_prelude && (contains(t, "tdiv") || contains(t, "tmod")) {
                         need_prelude = true
                     }
-                    if uses_str_ops(t) {
+                    if !need_str && uses_str_ops(t) {
                         need_str = true
                     }
                 }
@@ -858,10 +868,7 @@ fn exact_header(g: G, timeout_ms: Int) -> Str {
     return h
 }
 
-// The exact pass's assertions for an obligation: the full definitions of
-// the long string literals it mentions, then all its facts.
-fn exact_assumptions(g: G, v: Vc) -> Str {
-    var out = ""
+fn append_exact_assumptions(g: G, v: Vc, inout out: Str) {
     if len(g.slit_facts) > 0 {
         var used = array(len(g.decls), false)
         var i = 0
@@ -889,24 +896,38 @@ fn exact_assumptions(g: G, v: Vc) -> Str {
             i = i + 1
         }
     }
+    let nf = len(g.facts)
     var k = 0
     while k < len(v.assume)
-        invariant 0 <= k && k <= len(v.assume)
+        invariant 0 <= k && k <= len(v.assume) && nf == len(g.facts)
         decreases len(v.assume) - k
     {
-        out = out + "(assert " + fact_text(g, v.assume[k]) + ")\n"
+        let fid = v.assume[k]
+        if 0 <= fid && fid < nf {
+            out = out + "(assert " + g.facts[fid].text + ")\n"
+        } else {
+            out = out + "(assert true)\n"
+        }
         k = k + 1
     }
+}
+
+// The exact pass's assertions for an obligation: the full definitions of
+// the long string literals it mentions, then all its facts.
+fn exact_assumptions(g: G, v: Vc) -> Str {
+    var out = ""
+    append_exact_assumptions(g, v, &out)
     return out
 }
 
-fn smt_fn(g: G, name: Str) -> Str {
-    var o = ";; fn " + name + "\n"
+fn append_smt_fn(g: G, name: Str, inout o: Str) {
+    o = o + ";; fn " + name + "\n"
     if g.skip != "" {
-        return o + ";; skip\n"
+        o = o + ";; skip\n"
+        return
     }
     if len(g.vcs) == 0 {
-        return o
+        return
     }
     let p = pruning(g)
     if len(p.pruned) > 0 {
@@ -926,9 +947,16 @@ fn smt_fn(g: G, name: Str) -> Str {
         invariant 0 <= i && i <= len(g.vcs)
         decreases len(g.vcs) - i
     {
-        o = o + ";; vc " + to_str(i) + "\n" + exact_assumptions(g, g.vcs[i]) + "(assert (not " + g.vcs[i].goal + "))\n(check-sat)\n"
+        o = o + ";; vc " + to_str(i) + "\n"
+        append_exact_assumptions(g, g.vcs[i], &o)
+        o = o + "(assert (not " + g.vcs[i].goal + "))\n(check-sat)\n"
         i = i + 1
     }
+}
+
+fn smt_fn(g: G, name: Str) -> Str {
+    var o = ""
+    append_smt_fn(g, name, &o)
     return o
 }
 
@@ -944,9 +972,27 @@ pub fn smt(units: [load.Unit]) -> Str {
         let f = prog.fns[i]
         let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
         if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
-            o = o + smt_fn(gen_fn(prog, i), f.name)
+            append_smt_fn(gen_fn(prog, i), f.name, &o)
         }
         i = i + 1
     }
     return o
+}
+
+// Streams the solver scripts of every function directly to `con` so large
+// packages do not buffer the whole output in memory.
+pub fn write_smt(con: Console, units: [load.Unit]) {
+    let prog = program_of(units)
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i && i <= len(prog.fns)
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
+        if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
+            os.print(con, smt_fn(gen_fn(prog, i), f.name))
+        }
+        i = i + 1
+    }
 }
