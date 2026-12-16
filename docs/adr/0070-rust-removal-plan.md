@@ -1,4 +1,4 @@
-# 0070. Rust のコードは、Rust 版と同じ出力を全プログラムで確かめながら段階的に移して撤去する
+# 0070. Rust のコードは、Rust 版と同じ出力を全プログラムで確かめながら段階的に Kei に移して撤去する
 
 ## 状態
 
@@ -8,19 +8,19 @@
 
 R2 で、証明はすべて Kei 製の検証器（`compiler/verify`）が行うようになった。通常の検証に加え、仕様の検査・安定性の測定・ループ不変条件の候補も Kei 版が証明する（ADR 0068）。R2 の完了条件のうち、検証キャッシュを Kei に移すことと、Rust ランタイムを含まない単一バイナリにすることの 2 つが残っている。どちらも、stage0（Rust 版の parse・typeck・codegen）が `keifront` をビルドしている限り実現できない。stage0 は凍結しているので、`compiler/` のコードではジェネリクス・`?`・`U32` やビット演算・`scope` などを使えない。たとえば検証キャッシュのキーに使う SHA-256 は `U32` なしでは書きにくい。
 
-Rust のコードは約 2.9 万行残っている。主なものは、C 生成とランタイム・PBT ハーネス（`src/codegen.rs`）、CLI と各コマンド（`src/main.rs` ほか）、stage0、LSP・MCP・パッケージ管理である。Kei 側には C 生成（`compiler/gen`）と、自分自身をビルドできるドライバ（`keic`）がある。`keic` は `keifront` もビルドでき、そうしてビルドした `keifront` でも `kei verify` の結果と速さは変わらない。ただし `compiler/gen` が Rust 版と同じ C を出すのは、リポジトリの全プログラム（両モード）のうち 293 件で、並行・固定幅整数・`F64`・`Hash`/`Show`・`lemma` を使うものなどはまだ違う。
+Rust のコードは約 2.9 万行残っている。主なものは、C 生成とランタイム・PBT ハーネス（`src/codegen.rs`）、CLI と各コマンド（`src/main.rs` ほか）、stage0、LSP・MCP・パッケージ管理である。Kei 側には C 生成（`compiler/gen`）と、自分自身をビルドできるドライバ（`keic`）がある。`keic` は `keifront` もビルドでき、そうしてビルドした `keifront` でも `kei verify` の結果と速さは変わらない。ただし `compiler/gen` が Rust 版と同じ C を出すのは、リポジトリの全プログラム（checked・trusted の両モード）のうち 293 件で、並行・固定幅整数・`F64`・`Hash`/`Show`・`lemma` を使うものなどはまだ一致しない。
 
 ## 決定
 
 - R6 は次の段階で進める。
-  - R6a: C 生成を Kei に移す。`compiler/gen` を広げ、全プログラムで Rust 版と一字一句同じ C を出したら、`kei build` の既定を `keifront` の C 生成に切り替える。
-  - R6b: PBT ハーネス（`kei test`・`kei cert`・反例の実行・`kei review` の新旧比較・不変条件のトレース・`extern` のテスト）と、プロトコルの探索器の C を Kei に移す。
+  - R6a: C 生成を Kei に移す。`compiler/gen` の対応を広げ、全プログラムで Rust 版と一字一句同じ C を出せるようになったら、`kei build` の既定を `keifront` の C 生成に切り替える。
+  - R6b: PBT ハーネス（`kei test`・`kei cert`・反例の実行・`kei review` の新旧比較・不変条件のトレース・`extern` のテスト）と、プロトコルの探索器の C 生成を Kei に移す。
   - R6c: コンパイラを Kei だけでビルドする。`keifront` を `keic` でビルドし、`keic` を作るための生成済み C をリポジトリに置く。stage0 を撤去し、`compiler/` で言語の全機能を使えるようにする。
-  - R6d: CLI を Kei に移す。Kei 製のドライバにコマンドを順に移し、移したコマンドは Rust 側からはそれを呼ぶだけにする。検証キャッシュ（SHA-256）もここで Kei に移す。
-  - R6e: Rust のコードを撤去する。`kei` 本体を Kei 製にし、`tests/*.rs` のテストを Kei 製のテスト実行に移し、CI から cargo をなくす。stage1 = stage2 をバイナリで確かめる。
-- 各段階は R2（ADR 0066）と同じく、Rust 版と同じ出力を全プログラムで比べるテストを先に作り、一致させてから既定を切り替える。R6a のテストは `tests/codegen_port.rs` で、`kei __c [--trusted] [--kei] PATH` が出す C を、リポジトリのすべてのプログラム（`main` を持つファイルとそのディレクトリ）について checked・trusted の両モードで比べる。
+  - R6d: CLI を Kei に移す。Kei 製のドライバにコマンドを順に移し、移したコマンドは Rust 側から呼ぶだけにする。検証キャッシュ（SHA-256）もここで Kei に移す。
+  - R6e: Rust のコードを撤去する。`kei` 本体を Kei 製にし、`tests/*.rs` のテストを Kei 製のテスト実行に移し、CI から cargo をなくす。stage1 = stage2 がバイナリまで一致することを確かめる。
+- 各段階は R2（ADR 0066）と同じく、全プログラムで Rust 版と出力を比べるテストを先に作り、一致させてから既定を切り替える。R6a のテストは `tests/codegen_port.rs` で、`kei __c [--trusted] [--kei] PATH` が出す C を、リポジトリのすべてのプログラム（`main` を持つファイルとそのディレクトリ）について checked・trusted の両モードで比べる。
 - 速さは Rust 版と同等以上を目標にする。
-- R2 の残りの 2 条件（検証キャッシュを Kei に移すこと、Rust ランタイムを含まない単一バイナリ）は R6 に移し、R2 は完了とする。
+- R2 の残りの 2 条件（検証キャッシュを Kei に移すこと、Rust ランタイムを含まない単一バイナリにすること）は R6 に移し、R2 は完了とする。
 
 ## 結果
 
