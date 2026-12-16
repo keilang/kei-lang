@@ -31,6 +31,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("verify/verify.kei", include_str!("../compiler/verify/verify.kei")),
     ("verify/smt.kei", include_str!("../compiler/verify/smt.kei")),
     ("verify/prove.kei", include_str!("../compiler/verify/prove.kei")),
+    ("verify/model.kei", include_str!("../compiler/verify/model.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 

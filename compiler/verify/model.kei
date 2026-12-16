@@ -1,0 +1,947 @@
+// ---- counterexamples (roadmap R2e)
+//
+// When an obligation fails, Z3's model gives the values of the variables in
+// scope (`(get-value (..))`); they are written as Kei values, as
+// src/verify.rs render does: integers, booleans, strings of up to 64 bytes
+// as literals, arrays of up to 64 elements, structs, enum variants and F64
+// values (the shortest decimal that reads back as the same double).
+
+// An s-expression, in an arena: an atom, or a list of other nodes.
+struct SN { atom: Bool, text: Str, kids: [Int] }
+
+// A list of node indices (an element of an array of lists).
+struct Ints { v: [Int] }
+
+fn sx_space(c: Int) -> Bool {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 12 || c == 11
+}
+
+// The tokens of a text: parentheses, and atoms (a `|..|` symbol is one).
+fn sx_tokens(s: Str) -> [Str] {
+    var toks = array(0, "")
+    var cur = ""
+    var in_bar = false
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if in_bar {
+            cur = cur + substr(s, i, i + 1)
+            if c == '|' {
+                in_bar = false
+            }
+        } else if c == '(' || c == ')' {
+            if cur != "" {
+                toks = push(toks, cur)
+                cur = ""
+            }
+            toks = push(toks, substr(s, i, i + 1))
+        } else if sx_space(c) {
+            if cur != "" {
+                toks = push(toks, cur)
+                cur = ""
+            }
+        } else {
+            if c == '|' {
+                in_bar = true
+            }
+            cur = cur + substr(s, i, i + 1)
+        }
+        i = i + 1
+    }
+    if cur != "" {
+        toks = push(toks, cur)
+    }
+    return toks
+}
+
+// The nodes of one s-expression read from toks[0..] (src/verify.rs
+// parse_sx); its root is the last node. A list left open is closed at the
+// end.
+fn sx_parse(toks: [Str]) -> [SN] {
+    var nodes = array(0, SN { atom: true, text: "", kids: array(0, 0) })
+    if len(toks) == 0 {
+        nodes = push(nodes, SN { atom: true, text: "", kids: array(0, 0) })
+        return nodes
+    }
+    // the lists being read, innermost last, with the nodes read in each
+    var open = array(0, Ints { v: array(0, 0) })
+    var i = 0
+    var done = false
+    while i < len(toks) && !done
+        invariant 0 <= i && i <= len(toks)
+        decreases len(toks) - i
+    {
+        let t = toks[i]
+        if t == "(" {
+            open = push(open, Ints { v: array(0, 0) })
+        } else if t == ")" {
+            if len(open) > 0 {
+                let ks = open[len(open) - 1].v
+                nodes = push(nodes, SN { atom: false, text: "", kids: ks })
+                open = drop_last(open)
+                if len(open) == 0 {
+                    done = true
+                } else {
+                    open[len(open) - 1] = Ints { v: push(open[len(open) - 1].v, len(nodes) - 1) }
+                }
+            }
+        } else {
+            nodes = push(nodes, SN { atom: true, text: t, kids: array(0, 0) })
+            if len(open) == 0 {
+                done = true
+            } else {
+                open[len(open) - 1] = Ints { v: push(open[len(open) - 1].v, len(nodes) - 1) }
+            }
+        }
+        i = i + 1
+    }
+    // lists still open end where the tokens do
+    while len(open) > 0
+        invariant true
+        decreases len(open)
+    {
+        let ks = open[len(open) - 1].v
+        nodes = push(nodes, SN { atom: false, text: "", kids: ks })
+        open = drop_last(open)
+        if len(open) > 0 {
+            open[len(open) - 1] = Ints { v: push(open[len(open) - 1].v, len(nodes) - 1) }
+        }
+    }
+    return nodes
+}
+
+fn drop_last(xs: [Ints]) -> [Ints]
+    ensures len(xs) == 0 || len(result) == len(xs) - 1
+{
+    var out = array(0, Ints { v: array(0, 0) })
+    var i = 0
+    while i < len(xs) - 1
+        invariant 0 <= i && (len(xs) == 0 || i <= len(xs) - 1) && len(out) == i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn sx_root(ns: [SN]) -> Int {
+    return len(ns) - 1
+}
+
+// Node i. Every node comes after its children (sx_parse and unlet add a
+// list once its elements are there), so only children before it are kept:
+// a walk down the tree always ends, whatever the array holds.
+fn sx_node(ns: [SN], i: Int) -> SN {
+    if 0 <= i && i < len(ns) {
+        let n = ns[i]
+        var kids = array(0, 0)
+        var k = 0
+        while k < len(n.kids)
+            invariant 0 <= k && k <= len(n.kids)
+            decreases len(n.kids) - k
+        {
+            if 0 <= n.kids[k] && n.kids[k] < i {
+                kids = push(kids, n.kids[k])
+            }
+            k = k + 1
+        }
+        return SN { atom: n.atom, text: n.text, kids: kids }
+    }
+    return SN { atom: true, text: "", kids: array(0, 0) }
+}
+
+fn kid_of(ns: [SN], i: Int, k: Int) -> Int {
+    let n = sx_node(ns, i)
+    if 0 <= k && k < len(n.kids) {
+        return n.kids[k]
+    }
+    return -1
+}
+
+fn is_atom(ns: [SN], i: Int, t: Str) -> Bool {
+    let n = sx_node(ns, i)
+    return n.atom && n.text == t
+}
+
+// The text of a node.
+fn sx_show(ns: [SN], i: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = sx_node(ns, i)
+    if n.atom {
+        return n.text
+    }
+    if fuel == 0 {
+        return "(..)"
+    }
+    var o = "("
+    var k = 0
+    while k < len(n.kids)
+        invariant 0 <= k && k <= len(n.kids)
+        decreases len(n.kids) - k
+    {
+        if k > 0 {
+            o = o + " "
+        }
+        o = o + sx_show(ns, n.kids[k], fuel - 1)
+        k = k + 1
+    }
+    return o + ")"
+}
+
+// Bindings of `let` names to nodes, the latest last.
+struct Binds { names: [Str], nodes: [Int] }
+
+fn bound(b: Binds, name: Str) -> Int {
+    var i = len(b.names)
+    while i > 0
+        invariant 0 <= i && i <= len(b.names)
+        decreases i
+    {
+        i = i - 1
+        if b.names[i] == name && i < len(b.nodes) {
+            return b.nodes[i]
+        }
+    }
+    return -1
+}
+
+// Node i with every `(let ((n v) ..) body)` replaced by its body with the
+// names bound (src/verify.rs unlet), as new nodes; the index of the result.
+fn unlet(inout ns: [SN], i: Int, b: Binds, fuel: Int) -> Int
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = sx_node(ns, i)
+    if n.atom {
+        let v = bound(b, n.text)
+        if v >= 0 {
+            return v
+        }
+        return i
+    }
+    if fuel == 0 {
+        return i
+    }
+    if len(n.kids) == 3 && is_atom(ns, n.kids[0], "let") && !sx_node(ns, n.kids[1]).atom {
+        var nb = b
+        let binds = sx_node(ns, n.kids[1]).kids
+        var k = 0
+        while k < len(binds)
+            invariant 0 <= k && k <= len(binds)
+            decreases len(binds) - k
+        {
+            let p = sx_node(ns, binds[k])
+            if !p.atom && len(p.kids) >= 2 && sx_node(ns, p.kids[0]).atom {
+                let v = unlet(&ns, p.kids[1], nb, fuel - 1)
+                nb = Binds { names: push(nb.names, sx_node(ns, p.kids[0]).text), nodes: push(nb.nodes, v) }
+            }
+            k = k + 1
+        }
+        let body = n.kids[2]
+        let r = unlet(&ns, body, nb, fuel - 1)
+        return r
+    }
+    var kids = array(0, 0)
+    var changed = false
+    var k = 0
+    while k < len(n.kids)
+        invariant 0 <= k && k <= len(n.kids)
+        decreases len(n.kids) - k
+    {
+        let v = unlet(&ns, n.kids[k], b, fuel - 1)
+        if v != n.kids[k] {
+            changed = true
+        }
+        kids = push(kids, v)
+        k = k + 1
+    }
+    if !changed {
+        return i
+    }
+    ns = push(ns, SN { atom: false, text: "", kids: kids })
+    return len(ns) - 1
+}
+
+fn all_digits(s: Str) -> Bool {
+    if len(s) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] < '0' || s[i] > '9' {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Leading zeros dropped ("0" stays).
+fn canon_digits(s: Str) -> Str {
+    var i = 0
+    while i < len(s) - 1 && s[i] == '0'
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    return substr(s, i, len(s))
+}
+
+// An integer as written by the model, in decimal, or "" (src/verify.rs
+// int_of: a numeral, or `(- n)`).
+fn int_text(ns: [SN], i: Int) -> Str {
+    let n = sx_node(ns, i)
+    if n.atom {
+        if all_digits(n.text) && len(n.text) <= 38 {
+            return canon_digits(n.text)
+        }
+        return ""
+    }
+    if len(n.kids) == 2 && is_atom(ns, n.kids[0], "-") {
+        let m = sx_node(ns, n.kids[1])
+        if m.atom && all_digits(m.text) && len(m.text) <= 38 {
+            let d = canon_digits(m.text)
+            if d == "0" {
+                return "0"
+            }
+            return "-" + d
+        }
+    }
+    return ""
+}
+
+// A small integer from its decimal text, or `none` if it is not one.
+fn small_int(t: Str, none: Int) -> Int {
+    var neg = false
+    var d = t
+    if len(t) > 0 && t[0] == '-' {
+        neg = true
+        d = substr(t, 1, len(t))
+    }
+    if !all_digits(d) || len(d) > 15 {
+        return none
+    }
+    var v = 0
+    var i = 0
+    while i < len(d)
+        invariant 0 <= i && i <= len(d) && 0 <= v && v < 10000000000000000
+        decreases len(d) - i
+    {
+        let c = d[i] - '0'
+        if v < 1000000000000000 && 0 <= c && c <= 9 {
+            v = v * 10 + c
+        }
+        i = i + 1
+    }
+    if neg {
+        return 0 - v
+    }
+    return v
+}
+
+fn hex_digit(v: Int) -> Str {
+    let ds = "0123456789abcdef"
+    if 0 <= v && v < 16 {
+        return substr(ds, v, v + 1)
+    }
+    return "0"
+}
+
+// A string literal of the bytes.
+fn str_literal(bytes: [Int]) -> Str {
+    var o = "\""
+    var i = 0
+    while i < len(bytes)
+        invariant 0 <= i && i <= len(bytes)
+        decreases len(bytes) - i
+    {
+        let b = bytes[i]
+        if b == '"' {
+            o = o + "\\\""
+        } else if b == '\\' {
+            o = o + "\\\\"
+        } else if b == '\n' {
+            o = o + "\\n"
+        } else if b == '\t' {
+            o = o + "\\t"
+        } else if 32 <= b && b <= 126 {
+            o = o + from_byte(b)
+        } else if 0 <= b && b < 256 {
+            o = o + "\\x" + hex_digit(b / 16) + hex_digit(b % 16)
+        }
+        i = i + 1
+    }
+    return o + "\""
+}
+
+// The elements of `(mk_Arr_x ARRAY len)`: the value stored at each index
+// from 0 to n - 1 ("" where neither a store nor a default gives one).
+fn array_elems(ns: [SN], arr: Int, n: Int, fuel: Int) -> [Int]
+    requires 0 <= n && n <= 64
+{
+    // the indices stored, the outermost store first, and the default
+    var keys = array(0, "")
+    var vals = array(0, 0)
+    var deflt = -1
+    var cur = arr
+    var steps = 0
+    var going = true
+    while going && steps < fuel
+        invariant 0 <= steps
+        decreases fuel - steps
+    {
+        let c = sx_node(ns, cur)
+        if !c.atom && len(c.kids) == 4 && is_atom(ns, c.kids[0], "store") {
+            let k = int_text(ns, c.kids[2])
+            if k != "" && !has(keys, k) {
+                keys = push(keys, k)
+                vals = push(vals, c.kids[3])
+            }
+            cur = c.kids[1]
+        } else if !c.atom && len(c.kids) == 2 {
+            deflt = c.kids[1]
+            going = false
+        } else {
+            going = false
+        }
+        steps = steps + 1
+    }
+    var out = array(0, 0)
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        var v = deflt
+        let ks = to_str(i)
+        var j = 0
+        while j < len(keys) && j < len(vals)
+            invariant 0 <= j
+            decreases len(keys) - j
+        {
+            if keys[j] == ks {
+                v = vals[j]
+                j = len(keys)
+            } else {
+                j = j + 1
+            }
+        }
+        out = push(out, v)
+        i = i + 1
+    }
+    return out
+}
+
+// The value of node i of type t as Kei source (src/verify.rs render).
+fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    let b = tbase(g, t)
+    let n = sx_node(ns, i)
+    if fuel == 0 {
+        return sx_show(ns, i, 100)
+    }
+    if b == "Int" {
+        let v = int_text(ns, i)
+        if v != "" {
+            return v
+        }
+        return sx_show(ns, i, 1000)
+    }
+    if b == "F64" {
+        let v = f64_text(ns, i)
+        if v != "" {
+            return v
+        }
+        return sx_show(ns, i, 1000)
+    }
+    if b == "Str" {
+        if !n.atom && len(n.kids) == 3 {
+            let lt = int_text(ns, n.kids[2])
+            var ln = small_int(lt, -1)
+            if lt == "" {
+                ln = 0
+            }
+            if 0 <= ln && ln <= 64 {
+                let els = array_elems(ns, n.kids[1], ln, 100000)
+                var bytes = array(0, 0)
+                var ok = true
+                var k = 0
+                while k < len(els)
+                    invariant 0 <= k && k <= len(els)
+                    decreases len(els) - k
+                {
+                    let x = int_text(ns, els[k])
+                    let v = small_int(x, -1000000000000000000)
+                    if x == "" || v == -1000000000000000000 {
+                        ok = false
+                    } else {
+                        bytes = push(bytes, ((v % 256) + 256) % 256)
+                    }
+                    k = k + 1
+                }
+                if ok {
+                    return str_literal(bytes)
+                }
+            }
+            var shown = lt
+            if lt == "" {
+                shown = "0"
+            }
+            return "<string of length " + shown + ">"
+        }
+        return sx_show(ns, i, 1000)
+    }
+    if is_arr(b) {
+        if !n.atom && len(n.kids) == 3 {
+            let lt = int_text(ns, n.kids[2])
+            var ln = small_int(lt, -1)
+            if lt == "" {
+                ln = 0
+            }
+            if 0 <= ln && ln <= 64 {
+                let et = arr_elem(b)
+                let els = array_elems(ns, n.kids[1], ln, 100000)
+                var o = "["
+                var k = 0
+                while k < len(els)
+                    invariant 0 <= k && k <= len(els)
+                    decreases len(els) - k
+                {
+                    if k > 0 {
+                        o = o + ", "
+                    }
+                    if els[k] < 0 {
+                        o = o + "?"
+                    } else {
+                        o = o + render(g, ns, els[k], et, fuel - 1)
+                    }
+                    k = k + 1
+                }
+                return o + "]"
+            }
+            var shown = lt
+            if lt == "" {
+                shown = "0"
+            }
+            return "<array of length " + shown + ">"
+        }
+        return sx_show(ns, i, 1000)
+    }
+    let si = struct_of(g, b)
+    if si >= 0 {
+        let fs = g.structs[si].fields
+        if !n.atom {
+            var o = ""
+            var k = 0
+            while k < len(fs) && k + 1 < len(n.kids)
+                invariant 0 <= k
+                decreases len(fs) - k
+            {
+                if k > 0 {
+                    o = o + ", "
+                }
+                o = o + fs[k].name + ": " + render(g, ns, n.kids[k + 1], fs[k].ty, fuel - 1)
+                k = k + 1
+            }
+            return b + " { " + o + " }"
+        }
+        return b + " {}"
+    }
+    let ei = enum_of(g, b)
+    if ei >= 0 {
+        var head = ""
+        var rest = array(0, 0)
+        if n.atom {
+            head = n.text
+        } else if len(n.kids) > 0 && sx_node(ns, n.kids[0]).atom {
+            head = sx_node(ns, n.kids[0]).text
+            var k = 1
+            while k < len(n.kids)
+                invariant 1 <= k && k <= len(n.kids)
+                decreases len(n.kids) - k
+            {
+                rest = push(rest, n.kids[k])
+                k = k + 1
+            }
+        } else {
+            head = sx_show(ns, i, 1000)
+        }
+        var vname = head
+        while starts(vname, "V_")
+            invariant true
+            decreases len(vname)
+        {
+            vname = substr(vname, 2, len(vname))
+        }
+        let vs = g.enums[ei].vars
+        var k = 0
+        while k < len(vs)
+            invariant 0 <= k && k <= len(vs)
+            decreases len(vs) - k
+        {
+            if vs[k].name == vname {
+                let fts = vs[k].fields
+                if len(fts) == 0 {
+                    return vname
+                }
+                var o = ""
+                var j = 0
+                while j < len(fts) && j < len(rest)
+                    invariant 0 <= j
+                    decreases len(fts) - j
+                {
+                    if j > 0 {
+                        o = o + ", "
+                    }
+                    o = o + render(g, ns, rest[j], fts[j], fuel - 1)
+                    j = j + 1
+                }
+                return vname + "(" + o + ")"
+            }
+            k = k + 1
+        }
+    }
+    return sx_show(ns, i, 1000)
+}
+
+// The values of `(get-value (t1 t2 ..))`'s answer, in order: the nodes and
+// the index of each value (src/verify.rs parse_values).
+struct Values { ns: [SN], at: [Int] }
+
+fn parse_values(out: Str) -> Values {
+    let toks = sx_tokens(out)
+    var ns = sx_parse(toks)
+    var at = array(0, 0)
+    if len(toks) == 0 || toks[0] != "(" {
+        return Values { ns: ns, at: at }
+    }
+    let r = sx_node(ns, sx_root(ns))
+    var k = 0
+    while k < len(r.kids)
+        invariant 0 <= k && k <= len(r.kids)
+        decreases len(r.kids) - k
+    {
+        let p = sx_node(ns, r.kids[k])
+        if !p.atom && len(p.kids) == 2 {
+            let v = unlet(&ns, p.kids[1], Binds { names: array(0, ""), nodes: array(0, 0) }, 10000)
+            at = push(at, v)
+        }
+        k = k + 1
+    }
+    return Values { ns: ns, at: at }
+}
+
+// Value base + k of vs as Kei source, "?" if there is none.
+fn value_at(g: Prog, vs: Values, base: Int, k: Int, t: Str) -> Str {
+    if 0 <= base && 0 <= k && k < len(vs.at) - base {
+        return render(g, vs.ns, vs.at[base + k], t, 1000)
+    }
+    return "?"
+}
+
+// ---- F64 values
+
+// The value and width of a `#b..` or `#x..` bit-vector literal; v is -1 if
+// it is not one (or wider than 60 bits).
+struct BW { v: Int, w: Int }
+
+fn bits_of(t: Str) -> BW {
+    let bad = BW { v: -1, w: 0 }
+    if len(t) < 3 || len(t) > 100 || t[0] != '#' {
+        return bad
+    }
+    var base = 0
+    var per = 0
+    if t[1] == 'b' {
+        base = 2
+        per = 1
+    } else if t[1] == 'x' {
+        base = 16
+        per = 4
+    } else {
+        return bad
+    }
+    if (len(t) - 2) * per > 60 {
+        return bad
+    }
+    var v = 0
+    var i = 2
+    while i < len(t)
+        invariant 2 <= i && i <= len(t) && 0 <= v && v < 1152921504606846976
+        decreases len(t) - i
+    {
+        let c = t[i]
+        var d = -1
+        if '0' <= c && c <= '9' {
+            d = c - '0'
+        } else if 'a' <= c && c <= 'f' {
+            d = c - 'a' + 10
+        } else if 'A' <= c && c <= 'F' {
+            d = c - 'A' + 10
+        }
+        if d < 0 || d >= base {
+            return bad
+        }
+        if v < 1152921504606846976 / 16 {
+            v = v * base + d
+        }
+        i = i + 1
+    }
+    return BW { v: v, w: (len(t) - 2) * per }
+}
+
+// floor(n / d) for a quotient below 2^60, and the remainder.
+fn big_divq(n: [Limb], d: [Limb]) -> QR
+    ensures 0 <= result.q && result.q < 2305843009213693952
+{
+    var r = n
+    var q = 0
+    var t = big_shl(d, 60)
+    var i = 60
+    while i >= 0
+        invariant -1 <= i && i <= 60 && 0 <= q && q < 2305843009213693952
+        decreases i + 1
+    {
+        if big_cmp(r, t) >= 0 {
+            r = big_sub(r, t)
+            let b = pow2_of(i)
+            if q + b < 2305843009213693952 {
+                q = q + b
+            }
+        }
+        t = big_half(t)
+        i = i - 1
+    }
+    return QR { q: q, r: r }
+}
+
+// A natural number below 2^60 as digits.
+fn big_of_int(n: Int) -> [Limb]
+    requires 0 <= n
+{
+    var out: [Limb] = array(0, 0)
+    var v = n
+    while v > 0
+        invariant 0 <= v
+        decreases v
+    {
+        out = push(out, v % 16777216)
+        v = v / 16777216
+    }
+    return out
+}
+
+// The fraction m * 2^e * 10^t as a numerator and a denominator.
+struct Frac { num: [Limb], den: [Limb] }
+
+fn scaled(m: Int, e: Int, t: Int) -> Frac
+    requires 0 <= m && -100000 <= e && e <= 100000 && -100000 <= t && t <= 100000
+{
+    var num = big_of_int(m)
+    var den = big_of(1)
+    if e >= 0 {
+        num = big_shl(num, e)
+    } else {
+        den = big_shl(den, 0 - e)
+    }
+    if t >= 0 {
+        var j = 0
+        while j < t
+            invariant 0 <= j && j <= t
+            decreases t - j
+        {
+            num = big_mul10_add(num, 0)
+            j = j + 1
+        }
+    } else {
+        var j = 0
+        while j < 0 - t
+            invariant 0 <= j && j <= 0 - t
+            decreases 0 - t - j
+        {
+            den = big_mul10_add(den, 0)
+            j = j + 1
+        }
+    }
+    return Frac { num: num, den: den }
+}
+
+// m * 2^e compared with 10^k: -1, 0 or 1.
+fn cmp_pow10(m: Int, e: Int, k: Int) -> Int
+    requires 0 <= m && -100000 <= e && e <= 100000 && -100000 <= k && k <= 100000
+{
+    let f = scaled(m, e, 0 - k)
+    return big_cmp(f.num, f.den)
+}
+
+fn zeros(n: Int) -> Str {
+    var o = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i
+        decreases n - i
+    {
+        o = o + "0"
+        i = i + 1
+    }
+    return o
+}
+
+// The shortest digits that read back as m * 2^e (m > 0, below 2^53, and
+// -1074 <= e <= 971), and the decimal exponent k: the value is 0.DIGITS * 10^k.
+struct Dec { digits: Str, k: Int }
+
+fn shortest(m: Int, e: Int, want: Str) -> Dec
+    requires 0 < m && m < 9007199254740992 && -1074 <= e && e <= 971
+    ensures -1000 <= result.k && result.k <= 1000
+{
+    // 10^(k-1) <= value < 10^k
+    let e2 = big_bits(big_of_int(m)) - 1 + e
+    var k = 0
+    if e2 >= 0 {
+        k = e2 * 30103 / 100000 + 1
+    } else {
+        k = 0 - ((0 - e2) * 30103 / 100000)
+    }
+    // (m below 2^53 puts the value between 1e-324 and 1e309)
+    if k < -400 || k > 400 {
+        return Dec { digits: "", k: 0 }
+    }
+    var steps = 0
+    while steps < 8 && cmp_pow10(m, e, k) >= 0
+        invariant 0 <= steps && steps <= 8 && -400 <= k && k <= 400 + steps
+        decreases 8 - steps
+    {
+        k = k + 1
+        steps = steps + 1
+    }
+    steps = 0
+    while steps < 8 && cmp_pow10(m, e, k - 1) < 0
+        invariant 0 <= steps && steps <= 8 && -400 - steps <= k && k <= 408
+        decreases 8 - steps
+    {
+        k = k - 1
+        steps = steps + 1
+    }
+    var best = Dec { digits: "", k: k }
+    var p = 1
+    while p <= 17
+        invariant 1 <= p && p <= 18 && -408 <= k && k <= 408 && -1000 <= best.k && best.k <= 1000
+        decreases 18 - p
+    {
+        // the p-digit integer nearest value * 10^(p - k), ties to even
+        let f = scaled(m, e, p - k)
+        let qr = big_divq(f.num, f.den)
+        var d = qr.q
+        let c = big_cmp(big_shl(qr.r, 1), f.den)
+        if c > 0 || c == 0 && d % 2 == 1 {
+            d = d + 1
+        }
+        var kk = k
+        var ds = to_str(d)
+        if len(ds) > p {
+            // rounded up to 10^p
+            ds = substr(ds, 0, p)
+            kk = k + 1
+        }
+        best = Dec { digits: ds, k: kk }
+        if fp_lit("0." + ds + "e" + to_str(kk)) == want {
+            return best
+        }
+        p = p + 1
+    }
+    return best
+}
+
+// An F64 value of a model, `(fp S E M)` or `(_ +zero 11 53)`, as Rust's
+// `{:?}` writes it with ".0" added where it has no point (src/verify.rs
+// f64_of and ast::float_lit); "" if the node is not one.
+fn f64_text(ns: [SN], i: Int) -> Str {
+    let n = sx_node(ns, i)
+    if n.atom {
+        return ""
+    }
+    var atoms = array(0, "")
+    var k = 0
+    while k < len(n.kids)
+        invariant 0 <= k && k <= len(n.kids)
+        decreases len(n.kids) - k
+    {
+        let c = sx_node(ns, n.kids[k])
+        if c.atom {
+            atoms = push(atoms, c.text)
+        }
+        k = k + 1
+    }
+    if len(atoms) >= 2 && atoms[0] == "_" && atoms[1] == "+zero" {
+        return "0.0"
+    }
+    if len(atoms) >= 2 && atoms[0] == "_" && atoms[1] == "-zero" {
+        return "-0.0"
+    }
+    if len(atoms) != 4 || atoms[0] != "fp" {
+        return ""
+    }
+    let s = bits_of(atoms[1])
+    let ex = bits_of(atoms[2])
+    let mt = bits_of(atoms[3])
+    if s.v < 0 || ex.v < 0 || ex.v > 2047 || mt.v < 0 || mt.v >= 4503599627370496 || ex.w != 11 || mt.w != 52 {
+        return ""
+    }
+    var sign = ""
+    if s.v % 2 == 1 {
+        sign = "-"
+    }
+    if ex.v == 2047 {
+        if mt.v != 0 {
+            return "NaN.0"
+        }
+        return sign + "inf.0"
+    }
+    if ex.v == 0 && mt.v == 0 {
+        return sign + "0.0"
+    }
+    // the value is m * 2^e
+    var m = mt.v
+    var e = -1074
+    if ex.v > 0 {
+        m = mt.v + 4503599627370496
+        e = ex.v - 1075
+    }
+    let d = shortest(m, e, fp_bits(ex.v, mt.v))
+    let ds = d.digits
+    let p = len(ds)
+    let kk = d.k
+    if p == 0 {
+        return ""
+    }
+    // 1e-4 <= value < 1e16 is written out, other values with an exponent
+    if -3 <= kk && kk <= 16 {
+        if kk <= 0 {
+            return sign + "0." + zeros(0 - kk) + ds
+        }
+        if kk < p {
+            return sign + substr(ds, 0, kk) + "." + substr(ds, kk, p)
+        }
+        return sign + ds + zeros(kk - p) + ".0"
+    }
+    var mant = substr(ds, 0, 1) + ".0"
+    if len(ds) > 1 {
+        let first = substr(ds, 0, 1)
+        let rest = substr(ds, 1, len(ds))
+        mant = first + "." + rest
+    }
+    return sign + mant + "e" + to_str(kk - 1)
+}
