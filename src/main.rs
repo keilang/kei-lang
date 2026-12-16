@@ -642,7 +642,7 @@ fn cmd_stability(path: &str, o: &Opts) -> i32 {
     let mut stats: HashMap<String, (&'static str, u64, f64, f64)> = HashMap::new();
     let mut solver_missing = false;
     for run in 1..=o.stability {
-        let (out, times) = verify::verify_perturbed(&c.prog, o.timeout, run);
+        let (out, times) = verify::verify_perturbed(&c.source(path), o.timeout, run);
         solver_missing |= out.diags.iter().any(|d| d.code == "K0303");
         let times: HashMap<String, f64> = times.into_iter().collect();
         for r in &out.reports {
@@ -1771,9 +1771,10 @@ fn build_harness(
 /// How many inputs `kei review` gives the old and the new body (roadmap X9).
 pub(crate) const OUTPUT_INPUTS: u64 = 500;
 
-/// `kei __vcs [--smt | --verdicts | --probes | --mutants] [--kei] PATH`: the verifier's
+/// `kei __vcs [--smt [--seed N] | --verdicts | --probes | --mutants] [--kei] PATH`: the verifier's
 /// obligations before solving, in the form compiler/verify reproduces
-/// (roadmap R2), or with `--smt` the solver scripts made from them, with
+/// (roadmap R2), or with `--smt` the solver scripts made from them (under
+/// the perturbation of `--stability` run N with `--seed N`), with
 /// `--verdicts` the verdict on each function, or with `--probes` and
 /// `--mutants` the obligations of the spec check's contract probes and
 /// mutants; with `--kei`, those of compiler/verify.
@@ -1785,17 +1786,23 @@ fn cmd_vcs(args: &[String]) -> i32 {
         Some("--mutants") => "mutants",
         _ => "vcs",
     };
-    let args = if mode == "vcs" { args } else { &args[1..] };
+    let mut args = if mode == "vcs" { args } else { &args[1..] };
+    // `--smt --seed N`: the scripts of a run of `kei verify --stability`
+    let mut seed = 0u64;
+    if mode == "smt" && args.first().map(String::as_str) == Some("--seed") {
+        seed = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(0);
+        args = args.get(2..).unwrap_or(&[]);
+    }
     let (kei, path) = match args {
         [k, p] if k == "--kei" => (true, p),
         [p] => (false, p),
         _ => {
-            eprintln!("usage: kei __vcs [--smt | --verdicts | --probes | --mutants] [--kei] PATH");
+            eprintln!("usage: kei __vcs [--smt [--seed N] | --verdicts | --probes | --mutants] [--kei] PATH");
             return 2;
         }
     };
     if kei {
-        return match front::kei_vcs(path, mode) {
+        return match front::kei_vcs(path, mode, seed) {
             Ok(t) => {
                 print!("{t}");
                 0
@@ -1811,7 +1818,7 @@ fn cmd_vcs(args: &[String]) -> i32 {
             print!(
                 "{}",
                 match mode {
-                    "smt" => verify::dump_smt(&prog),
+                    "smt" => verify::dump_smt(&prog, seed),
                     "verdicts" => verify::dump_verdicts(&prog, &files),
                     "probes" => verify::dump_probes(&prog),
                     "mutants" => verify::dump_mutants(&prog),

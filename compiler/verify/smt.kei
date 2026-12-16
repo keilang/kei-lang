@@ -506,8 +506,8 @@ fn fact_text(g: G, id: Int) -> Str {
 }
 
 // Whether fact a comes before fact b in an obligation's fact list: more
-// frequent first, then by id.
-fn fact_before(freq: [Int], a: Int, b: Int) -> Bool {
+// frequent first, then by id, or under a perturbation seed by mix.
+fn fact_before(freq: [Int], a: Int, b: Int, seed: Int) -> Bool {
     var fa = 0
     var fb = 0
     if 0 <= a && a < len(freq) {
@@ -516,10 +516,37 @@ fn fact_before(freq: [Int], a: Int, b: Int) -> Bool {
     if 0 <= b && b < len(freq) {
         fb = freq[b]
     }
-    return fa > fb || (fa == fb && a < b)
+    if fa != fb {
+        return fa > fb
+    }
+    if seed != 0 {
+        return mix(seed, a) < mix(seed, b)
+    }
+    return a < b
 }
 
-fn sort_facts(xs: [Int], freq: [Int]) -> [Int] {
+// The options a perturbation seed sets (src/verify.rs perturb_options).
+fn perturb_options(seed: Int) -> Str {
+    if seed <= 0 {
+        return ""
+    }
+    let s = to_str(seed % 1000000007)
+    return "(set-option :smt.random_seed " + s + ")\n(set-option :sat.random_seed " + s + ")\n"
+}
+
+// A fixed pseudo-random key for reordering facts under a seed
+// (src/verify.rs mix): x + 1 times a multiplier chosen by the seed, modulo
+// the prime 2^31 - 1, which orders the ids 0 .. 2^31 - 2 differently for
+// each multiplier.
+fn mix(seed: Int, x: Int) -> Int {
+    if seed <= 0 || x < 0 || x >= 2147483646 {
+        return x
+    }
+    let m = 1 + (seed % 1000000007) * 2654435761 % 2147483646
+    return (x + 1) * m % 2147483647
+}
+
+fn sort_facts(xs: [Int], freq: [Int], seed: Int) -> [Int] {
     var out = array(0, 0)
     var i = 0
     while i < len(xs)
@@ -534,7 +561,7 @@ fn sort_facts(xs: [Int], freq: [Int]) -> [Int] {
             invariant 0 <= j && j <= n && n == len(out) && 0 <= pos && pos <= n
             decreases n - j
         {
-            if pos == n && fact_before(freq, x, out[j]) {
+            if pos == n && fact_before(freq, x, out[j], seed) {
                 pos = j
             }
             j = j + 1
@@ -766,7 +793,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         }
         i = i + 1
     }
-    var hdr = "(reset)\n(set-option :produce-models false)\n"
+    var hdr = "(reset)\n(set-option :produce-models false)\n" + perturb_options(g.prog.seed)
     var ft = timeout_ms
     if ft > 2000 {
         ft = 2000
@@ -808,7 +835,11 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
     hdr = hdr + rec_proof + decl_buf
     if len(pvs0) == 1 {
         var one = hdr
-        let fs = pvs0[0].facts
+        // under a seed, in the order of its keys (any order is as good)
+        var fs = pvs0[0].facts
+        if g.prog.seed != 0 {
+            fs = sort_facts(fs, array(0, 0), g.prog.seed)
+        }
         var j = 0
         while j < len(fs)
             invariant 0 <= j && j <= len(fs)
@@ -827,7 +858,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         invariant 0 <= i && i <= len(pvs0) && 0 <= maxlen
         decreases len(pvs0) - i
     {
-        let fs = sort_facts(pvs0[i].facts, freq)
+        let fs = sort_facts(pvs0[i].facts, freq, g.prog.seed)
         if len(fs) > maxlen {
             maxlen = len(fs)
         }
@@ -854,7 +885,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
 fn exact_header(g: G, timeout_ms: Int) -> Str {
     var all = need_none(g.prog)
     all.all = true
-    var h = "(reset)\n(set-option :produce-models true)\n(set-option :timeout " + to_str(timeout_ms) + ")\n"
+    var h = "(reset)\n(set-option :produce-models true)\n" + perturb_options(g.prog.seed) + "(set-option :timeout " + to_str(timeout_ms) + ")\n"
     h = h + "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional false)\n"
     h = h + datatypes(g.prog, all) + prelude() + str_prelude() + fapp_decls(g) + g.rec_defs
     var i = 1
@@ -980,9 +1011,11 @@ pub fn smt(units: [load.Unit]) -> Str {
 }
 
 // Streams the solver scripts of every function directly to `con` so large
-// packages do not buffer the whole output in memory.
-pub fn write_smt(con: Console, units: [load.Unit]) {
-    let prog = program_of(units)
+// packages do not buffer the whole output in memory; a seed other than 0
+// gives those of a run of `kei verify --stability` (see Prog.seed).
+pub fn write_smt(con: Console, units: [load.Unit], seed: Int) {
+    var prog = program_of(units)
+    prog.seed = seed
     var i = 0
     while i < len(prog.fns)
         invariant 0 <= i && i <= len(prog.fns)

@@ -113,9 +113,9 @@ fn front_command(bin: &Path, path: &str, mode: &[&str]) -> Result<Command, Faile
 /// (`keifront --vcs`, roadmap R2), in the format of `kei __vcs`; with mode
 /// `smt` its solver scripts (`keifront --smt`), with `verdicts` its verdict
 /// on each function and its diagnostics (see [`kei_prove`]).
-pub fn kei_vcs(path: &str, mode: &str) -> Result<String, String> {
+pub fn kei_vcs(path: &str, mode: &str, seed: u64) -> Result<String, String> {
     match mode {
-        "smt" => run_front(path, &["--smt"]),
+        "smt" => run_front(path, &["--smt", "--seed", &seed.to_string()]),
         "verdicts" => kei_prove(path, 10_000),
         "probes" => run_front(path, &["--probes"]),
         "mutants" => run_front(path, &["--mutants"]),
@@ -191,8 +191,9 @@ pub struct FrontServer {
 
 impl FrontServer {
     /// Start one for the package at `path`, with a limit of `timeout_ms`
-    /// for each query.
-    pub fn start(path: &str, timeout_ms: u64) -> Result<FrontServer, String> {
+    /// for each query and, when `seed` is not 0, the perturbation of the
+    /// stability measurement (`kei verify --stability`).
+    pub fn start(path: &str, timeout_ms: u64, seed: u64) -> Result<FrontServer, String> {
         let bin = keifront()?;
         let z3 = crate::verify::z3_path();
         let mut cmd = front_command(&bin, path, &["--serve", &z3, "--timeout", &timeout_ms.to_string()])
@@ -204,7 +205,16 @@ impl FrontServer {
             .map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
         let input = child.stdin.take();
         let output = std::io::BufReader::new(child.stdout.take().ok_or("the Kei front end has no output")?);
-        Ok(FrontServer { child, input, output })
+        let mut server = FrontServer { child, input, output };
+        if seed != 0 {
+            server.set_seed(seed)?;
+        }
+        Ok(server)
+    }
+
+    /// Perturb the requests that follow with `seed` (0: none).
+    pub fn set_seed(&mut self, seed: u64) -> Result<(), String> {
+        self.ask(&format!("?seed\t{seed}")).map(|_| ())
     }
 
     /// The verdicts on the functions `names`, in the format of

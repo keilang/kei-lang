@@ -18,13 +18,14 @@
 // parse are reported as diagnostics and exit with status 1.
 //
 //   keifront --vcs [--resolved] [--dep MODULE DIR]... PATH
-//   keifront --smt [--resolved] [--dep MODULE DIR]... PATH
+//   keifront --smt [--seed N] [--resolved] [--dep MODULE DIR]... PATH
 //   keifront --probes [--resolved] [--dep MODULE DIR]... PATH
 //   keifront --mutants [--resolved] [--dep MODULE DIR]... PATH
 //
 // prints the verification conditions of every function instead of the
 // program (package compiler/verify, roadmap R2), as `kei __vcs` does, the
-// solver scripts made from them, as `kei __vcs --smt` does, or those of
+// solver scripts made from them, as `kei __vcs --smt` does (with --seed,
+// those of run N of `kei verify --stability`), or those of
 // the contract probes and the mutants of `kei verify --spec-check`, as
 // `kei __vcs --probes` and `kei __vcs --mutants` do.
 //
@@ -283,6 +284,7 @@ fn main(io: Io) {
     var vcs = false
     var smt = false
     var probes = false
+    var seed = 0
     var mutants = false
     // the solver to run, with --prove and --serve
     var z3 = ""
@@ -294,6 +296,14 @@ fn main(io: Io) {
     } else if len(argv) > 0 && argv[0] == "--smt" {
         smt = true
         i = 1
+        // `--seed N`: under the perturbation of `kei verify --stability`
+        if len(argv) > 2 && argv[1] == "--seed" {
+            let n = small_number(argv[2])
+            if n > 0 {
+                seed = n
+            }
+            i = 3
+        }
     } else if len(argv) > 0 && argv[0] == "--probes" {
         probes = true
         i = 1
@@ -407,7 +417,7 @@ fn main(io: Io) {
             } else if mutants {
                 os.print(io, verify.mutants(m.units))
             } else if smt {
-                verify.write_smt(io, m.units)
+                verify.write_smt(io, m.units, seed)
             } else if serve {
                 verify.serve(io, z3, m.units, timeout)
             } else if z3 != "" {
