@@ -177,7 +177,7 @@ struct Query { j: Int, i: Int, q: Str, values: Str }
 // answer is `unknown` for a reason other than array lambdas. All the
 // functions' scripts of a pass go to one Z3 process, which starts each
 // script with `(reset)` as src/verify.rs's worker does.
-fn verdicts(proc: Proc, z3: Str, prog: Prog, fis: [Int]) -> [Str] {
+fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int]) -> [Str] {
     var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), st: array(0, ""), hdr: "" })
     var fast = ""
     var k = 0
@@ -597,7 +597,7 @@ fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int) ->
     {
         batch = push(batch, fis[i])
         if len(batch) == 8 {
-            out = append_strs_to(out, verdicts(proc, z3, prog, batch))
+            out = append_strs_to(out, verdict(proc, z3, prog, batch))
             batch = array(0, 0)
         }
         if i >= len(fis) - step {
@@ -607,7 +607,7 @@ fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int) ->
         }
     }
     if len(batch) > 0 {
-        out = append_strs_to(out, verdicts(proc, z3, prog, batch))
+        out = append_strs_to(out, verdict(proc, z3, prog, batch))
     }
     return out
 }
