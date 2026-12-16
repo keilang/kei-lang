@@ -381,37 +381,6 @@ pub fn build_list(root: &Path, m: &ModFile, fetch: bool, update_sum: bool) -> Re
     Ok(bl)
 }
 
-/// Where the sources of an import path live.
-pub enum PkgSource {
-    Std(Vec<(String, String)>),
-    Dir(PathBuf),
-}
-
-pub fn locate(import: &str, root: Option<&(PathBuf, ModFile)>, bl: &BuildList) -> Option<PkgSource> {
-    if import == "std" || import.starts_with("std/") {
-        let files: Vec<(String, String)> =
-            STD.iter().filter(|(p, _, _)| *p == import).map(|(p, f, c)| (format!("<{p}>/{f}"), c.to_string())).collect();
-        return if files.is_empty() { None } else { Some(PkgSource::Std(files)) };
-    }
-    if let Some((dir, m)) = root {
-        if import == m.module {
-            return Some(PkgSource::Dir(dir.clone()));
-        }
-        if let Some(rest) = import.strip_prefix(&format!("{}/", m.module)) {
-            return Some(PkgSource::Dir(dir.join(rest)));
-        }
-    }
-    let mut best: Option<(&String, &PathBuf)> = None;
-    for (m, (_, d)) in &bl.modules {
-        if (import == m || import.starts_with(&format!("{m}/"))) && best.map(|b| m.len() > b.0.len()).unwrap_or(true) {
-            best = Some((m, d));
-        }
-    }
-    let (m, d) = best?;
-    let rest = import[m.len()..].trim_start_matches('/');
-    Some(PkgSource::Dir(if rest.is_empty() { d.clone() } else { d.join(rest) }))
-}
-
 /// All `.kei` files directly in a directory, sorted.
 pub fn package_files(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)

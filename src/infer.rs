@@ -582,17 +582,8 @@ fn candidates(prog: &Program, f: &FnDecl, site: &Site, traced: bool) -> Vec<Expr
             && n.iter().all(|v| scope.contains(v.as_str()) || bound.contains(v))
             && calls_ok(c)
             && seen.insert(crate::pretty::expr(c))
-            && reparses(c)
     });
     out
-}
-
-/// The printed candidate reads back as the same expression, so the text
-/// shown (and inserted by the fix) means what was proved.
-fn reparses(e: &Expr) -> bool {
-    let text = crate::pretty::expr(e);
-    let Ok(toks) = crate::lexer::lex(&text, 0) else { return false };
-    matches!(crate::parser::Parser::new(toks).expr(), Ok(x) if crate::pretty::expr(&x) == text)
 }
 
 /// A name the programmer wrote: not `_`, and not one the front end made

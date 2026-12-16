@@ -4672,11 +4672,10 @@ fn outcome(fns: &[&FnDecl], results: Vec<OneResult>) -> Outcome {
 }
 
 /// Whether `kei verify` proves with compiler/verify (roadmap R2e, ADR
-/// 0068): always, except with the Rust front end (`KEI_STAGE0=1`), which
-/// cannot build it, with `KEI_RUST_VERIFY=1`, or with `KEI_DUMP_SMT`, which
-/// prints the scripts as src/verify.rs sends them (the same ones).
+/// 0068): always, except with `KEI_RUST_VERIFY=1`, or with `KEI_DUMP_SMT`,
+/// which prints the scripts as src/verify.rs sends them (the same ones).
 pub fn kei_verifier() -> bool {
-    !crate::front::stage0() && std::env::var("KEI_RUST_VERIFY").map_or(true, |v| v != "1") && std::env::var("KEI_DUMP_SMT").is_err()
+    std::env::var("KEI_RUST_VERIFY").map_or(true, |v| v != "1") && std::env::var("KEI_DUMP_SMT").is_err()
 }
 
 /// The results in `out`, the verdicts and diagnostics of compiler/verify

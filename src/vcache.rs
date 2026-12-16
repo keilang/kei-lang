@@ -790,11 +790,19 @@ pub(crate) fn store(dir: &Path, key: &str, kind: &str, obligations: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{lexer, parser};
 
+    /// The program of `src`, read and checked by the Kei front end.
     fn parse_prog(src: &str) -> Program {
-        let toks = lexer::lex(src, 1).expect("lex");
-        parser::Parser::new(toks).program().expect("parse")
+        let dir = std::env::temp_dir().join(format!("kei-vcache-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("t.kei");
+        std::fs::write(&path, src).expect("write");
+        let loaded = crate::front::load_checked(path.to_str().expect("path"));
+        let _ = std::fs::remove_dir_all(&dir);
+        match loaded {
+            Ok(l) => l.0,
+            Err((ds, _)) => panic!("{:?}", ds.iter().map(|d| &d.message).collect::<Vec<_>>()),
+        }
     }
 
     fn key_of(src: &str, fn_name: &str, z3_ver: &str, timeout: u64) -> String {

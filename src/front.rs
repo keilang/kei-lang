@@ -1,5 +1,5 @@
 //! The front end the `kei` command uses: the Kei front end in compiler/
-//! (ADR 0001), or the Rust one (stage0) with `KEI_STAGE0=1`.
+//! (ADR 0001). The Rust one (stage0) is gone (roadmap R6c, ADR 0070).
 //!
 //! The Kei front end is the program compiler/keifront. Its sources are
 //! embedded in this executable, and so is the C that keifront makes of
@@ -12,7 +12,7 @@
 
 use crate::ast::Program;
 use crate::diag::{Diag, Span};
-use crate::{astparse, loader, typeck};
+use crate::{astparse, loader};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -74,21 +74,14 @@ fn seed_key() -> String {
 pub type Loaded = (Program, Vec<String>);
 pub type Failed = (Vec<Diag>, Vec<String>);
 
-pub fn stage0() -> bool {
-    std::env::var("KEI_STAGE0").map(|v| !v.is_empty() && v != "0").unwrap_or(false)
-}
-
 /// The C programs are written by src/codegen.rs rather than compiler/gen:
-/// with KEI_RUST_CODEGEN=1, or under stage0 (roadmap R6, ADR 0070).
+/// with KEI_RUST_CODEGEN=1 (roadmap R6, ADR 0070).
 pub fn rust_codegen() -> bool {
-    stage0() || std::env::var("KEI_RUST_CODEGEN").is_ok_and(|v| v == "1")
+    std::env::var("KEI_RUST_CODEGEN").is_ok_and(|v| v == "1")
 }
 
 /// Load, link and type-check `path`.
 pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
-    if stage0() {
-        return load_stage0(path);
-    }
     let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
     let mut cmd = front_command(&bin, path, &[])?;
     let out = cmd.output().map_err(|e| {
@@ -326,15 +319,6 @@ impl Drop for FrontServer {
         drop(self.input.take());
         let _ = self.child.wait();
     }
-}
-
-fn load_stage0(path: &str) -> Result<Loaded, Failed> {
-    let l = loader::load(Path::new(path))?;
-    let diags = typeck::check(&l.prog);
-    if !diags.is_empty() {
-        return Err((diags, l.files));
-    }
-    Ok((l.prog, l.files))
 }
 
 /// The keifront executable: `$KEI_FRONT`, or the cached build for these

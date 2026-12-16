@@ -66,17 +66,21 @@ fn the_repository_is_formatted_and_the_layout_is_recovered() {
 
 #[test]
 fn formatting_keeps_the_syntax_tree() {
-    // `kei ast` (the stage0 parser) on the input and the output
+    // the syntax tree that compiler/parse prints (keiparse) for the input and the output
     let dir = std::env::temp_dir().join(format!("kei-fmt-ast-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    let parse = dir.join("keiparse");
+    let (code, _, err) = kei(&["build", "compiler/keiparse", "--no-verify", "-o", parse.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err}");
+    let ast = |f: &Path| String::from_utf8_lossy(&Command::new(&parse).arg(f).output().expect("run keiparse").stdout).into_owned();
     let src = "fn f(xs:[Int],n:Int)->Int\nrequires n>=0\n{var i=0\nwhile i<len(xs)&&xs[i]!= -n\ninvariant 0<=i&&i<=len(xs)\ndecreases len(xs)-i\n{i=i+1}\nlet p=!(i>0)||-i<n\nif p{return -i}// c\nreturn i}\n";
     let a = dir.join("a.kei");
     std::fs::write(&a, src).unwrap();
-    let (_, before, _) = kei(&["ast", a.to_str().unwrap()]);
+    let before = ast(&a);
     assert!(before.contains("fn"), "{before}");
     let (code, _, err) = kei(&["fmt", a.to_str().unwrap()]);
     assert_eq!(code, 0, "{err}");
-    let (_, after, _) = kei(&["ast", a.to_str().unwrap()]);
+    let after = ast(&a);
     // positions move; everything else must stay
     let unpos = |s: &str| {
         s.split_whitespace()

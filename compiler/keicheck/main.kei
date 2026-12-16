@@ -1,7 +1,9 @@
-// keicheck: type-check a package, like `kei check PATH`.
+// keicheck: type-check a package, like `kei check PATH` (the checker and
+// the passes after it that report errors: instantiating generics).
 import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
+import "github.com/kunihiko-t/kei-lang/compiler/mono"
 
 fn print_all(io: Io, ds: [load.Diag]) {
     var i = 0
@@ -24,11 +26,25 @@ fn main(io: Io) {
     let path = argv[0]
     match load.load(io, path) {
         load.Loaded(units) => {
-            let ds = check.check(units)
-            if len(ds) > 0 {
-                print_all(io, ds)
+            let r = check.check_all(units)
+            if len(r.diags) > 0 {
+                print_all(io, r.diags)
                 os.exit(io, 1)
                 return
+            }
+            let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
+            if len(m.diags) > 0 {
+                print_all(io, m.diags)
+                os.exit(io, 1)
+                return
+            }
+            var j = 0
+            while j < len(m.unused)
+                invariant 0 <= j
+                decreases len(m.unused) - j
+            {
+                os.eprint(io, "note: generic function `" + m.unused[j] + "` is not verified: nothing instantiates it\n")
+                j = j + 1
             }
             os.eprint(io, path + ": ok\n")
         }

@@ -105,8 +105,8 @@ pub fn explorer_source(prog: &Program) -> Result<String, String> {
 }
 
 /// The explorer of the program at `path` (`prog`) by compiler/gen (roadmap
-/// R6b, ADR 0070), or by src/codegen.rs with KEI_RUST_CODEGEN=1, under
-/// stage0, and when compiler/gen fails where src/codegen.rs does not.
+/// R6b, ADR 0070), or by src/codegen.rs with KEI_RUST_CODEGEN=1 and when
+/// compiler/gen fails where src/codegen.rs does not.
 fn explorer_c(path: Option<&str>, prog: &Program) -> Result<String, String> {
     let Some(path) = path.filter(|_| !crate::front::rust_codegen()) else { return explorer_source(prog) };
     match crate::front::kei_explorer(path) {

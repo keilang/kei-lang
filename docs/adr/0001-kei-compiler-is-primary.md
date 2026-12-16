@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用
+採用。stage0 はロードマップ R6c で撤去した（[ADR 0070](0070-rust-removal-plan.md)）。
 
 ## 背景
 

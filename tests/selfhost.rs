@@ -1,5 +1,8 @@
-//! The self-hosted compiler pieces in compiler/ must agree with the Rust
-//! implementation. Requires z3 and a C compiler.
+//! The compiler pieces in compiler/ are verified, build fully verified, and
+//! read every Kei file of the repository; the code generator writes the same
+//! C as `kei build` and keic compiles itself to a fixed point. (They were
+//! compared with the Rust front end until it was removed, roadmap R6c.)
+//! Requires z3 and a C compiler.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,92 +11,10 @@ fn kei(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_kei")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).output().expect("run kei")
 }
 
-/// Test programs for language features added after the Rust front end was
-/// frozen (ADR 0001): only the Kei front end accepts them, so they are not
-/// compared with the Rust parser, loader or code generator.
-const POST_STAGE0: &[&str] = &[
-    "tests/arrays",
-    "tests/float",
-    "tests/harness",
-    "tests/modular",
-    "tests/sound_opaque",
-    "tests/example",
-    "tests/counterexample",
-    "examples/bank.kei",
-    "tests/protocol",
-    "examples/twophase.kei",
-    "docs/spec/patterns",
-    "docs/by-example",
-    "tests/generics",
-    "tests/ord",
-    "tests/closures",
-    "tests/scope",
-    "tests/chan",
-    "tests/tasknet",
-    "tests/httptask",
-    "tests/lighttask",
-    "tests/sim",
-    "tests/caps",
-    "std/arrays",
-    "tests/try",
-    "tests/http",
-    "tests/encoding",
-    "tests/strings",
-    "tests/fmt",
-    "tests/recursive",
-    "tests/speceq",
-    "tests/exprs",
-    "std/core",
-    "std/strings",
-    "std/strconv",
-    "std/fmt",
-    "std/json",
-    "tests/json",
-    "std/crypto",
-    "tests/crypto",
-    "tests/crypto/mlkem",
-    "tests/crypto/mldsa",
-    "tests/crypto/acvp",
-    "tests/secret",
-    "std/tls",
-    "std/x509",
-    "std/path",
-    "std/fs",
-    "std/time",
-    "std/rand",
-    "tests/stdref",
-    "tests/fs",
-    "tests/proc",
-    "tests/rand",
-    "tests/tls",
-    "tests/x509",
-    "std/strmap",
-    "std/intmap",
-    "std/hashmap",
-    "tests/hashmap",
-    "tests/hash",
-    "tests/show",
-    "tests/review",
-    "tests/maps",
-    "tests/fixed",
-    "std/encoding",
-    "std/net",
-    "std/http",
-    "examples/webserver",
-    "examples/todo",
-    "examples/du",
-    "bench/maps.kei",
-    "bench/hashmap.kei",
-    "bench/ai",
-];
-
 fn kei_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().to_string();
-        if POST_STAGE0.iter().any(|d| p.ends_with(d)) {
-            continue;
-        }
         if p.is_dir() && name != "target" && name != "out" && !name.starts_with('.') {
             kei_files(&p, out);
         } else if name.ends_with(".kei") {
@@ -102,76 +23,83 @@ fn kei_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-#[test]
-fn kei_lexer_is_verified_and_matches_the_rust_lexer() {
-    let o = kei(&["verify", "compiler/lex"]);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let bin = std::env::temp_dir().join(format!("keilex-{}", std::process::id()));
-    let o = kei(&["build", "compiler/keilex", "-o", bin.to_str().unwrap()]);
+/// `kei verify DIR` succeeds and `kei build TOOL` is fully verified.
+fn verified_tool(dir: &str, tool: &str, bin: &Path) {
+    let o = kei(&["verify", dir]);
+    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let o = kei(&["build", tool, "-o", bin.to_str().unwrap()]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
+}
 
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+/// Runs `bin` on `input`: it must exit by itself (0 or 1, no crash) and say
+/// something; returns whether it succeeded.
+fn reads(bin: &Path, args: &[&str], input: &Path) -> bool {
+    let o = Command::new(bin).args(args).arg(input).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    let code = o.status.code();
+    assert!(
+        code == Some(0) || code == Some(1),
+        "{} on {}: {:?}\n{}",
+        bin.display(),
+        input.display(),
+        o.status,
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(!o.stdout.is_empty() || !o.stderr.is_empty(), "{} on {}: no output", bin.display(), input.display());
+    code == Some(0)
+}
+
+#[test]
+fn kei_lexer_is_verified_and_reads_every_file() {
+    let bin = std::env::temp_dir().join(format!("keilex-{}", std::process::id()));
+    verified_tool("compiler/lex", "compiler/keilex", &bin);
     let mut files = Vec::new();
-    kei_files(root, &mut files);
-    assert!(files.len() > 20);
-    for f in &files {
-        let want = kei(&["tokens", f.to_str().unwrap()]);
-        let got = Command::new(&bin).arg(f).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&want.stdout), String::from_utf8_lossy(&got.stdout), "token streams differ for {}", f.display());
-        assert_eq!(want.status.code(), got.status.code(), "{}", f.display());
-    }
+    kei_files(Path::new(env!("CARGO_MANIFEST_DIR")), &mut files);
+    assert!(files.len() > 200);
+    let ok = files.iter().filter(|f| reads(&bin, &[], f)).count();
+    assert!(ok + 5 >= files.len(), "{ok} of {}", files.len());
     let _ = std::fs::remove_file(&bin);
 }
 
 #[test]
-fn kei_parser_is_verified_and_matches_the_rust_parser() {
-    let o = kei(&["verify", "compiler/parse"]);
-    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+fn kei_parser_is_verified_and_reads_every_file() {
     let bin = std::env::temp_dir().join(format!("keiparse-{}", std::process::id()));
-    let o = kei(&["build", "compiler/keiparse", "-o", bin.to_str().unwrap()]);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
-
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    verified_tool("compiler/parse", "compiler/keiparse", &bin);
     let mut files = Vec::new();
-    kei_files(root, &mut files);
-    // syntax errors and desugaring corner cases
+    kei_files(Path::new(env!("CARGO_MANIFEST_DIR")), &mut files);
+    for f in &files {
+        reads(&bin, &[], f);
+    }
+    // syntax errors and desugaring corner cases (true: the file parses)
     let dir = std::env::temp_dir().join(format!("keiparse-cases-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cases = [
-        "fn f() { a.b[g(1)].c[2] = 3 }",
-        "fn f() { xs[i + 1] = 2\n p.q.r = 1 }",
-        "fn f() { (x) = 1 }",
-        "fn f() { f(x).a = 1 }",
-        "fn f() { a < b < c }",
-        "fn f() -> Int { return -9223372036854775808 }",
-        "fn f() -> Int { return 9223372036854775808 }",
-        "import os \"a/b-c\"\nimport \"x/y-z\"\nfn f() { os.X { a: 1 } }",
-        "fn f() { g(&x, 1) }",
-        "pub",
-        "fn f() {} import \"a\"",
-        "spec x",
-        "fn f() { match x { A(a, b) => { return } _ => {} } }",
-        "fn f(",
+        ("fn f() { a.b[g(1)].c[2] = 3 }", true),
+        ("fn f() { xs[i + 1] = 2\n p.q.r = 1 }", true),
+        ("fn f() { (x) = 1 }", true),
+        ("fn f() { f(x).a = 1 }", false),
+        ("fn f() { a < b < c }", false),
+        ("fn f() -> Int { return -9223372036854775808 }", true),
+        ("fn f() -> Int { return 9223372036854775808 }", false),
+        ("import os \"a/b-c\"\nimport \"x/y-z\"\nfn f() { os.X { a: 1 } }", true),
+        ("fn f() { g(&x, 1) }", true),
+        ("pub", false),
+        ("fn f() {} import \"a\"", false),
+        ("spec x", false),
+        ("fn f() { match x { A(a, b) => { return } _ => {} } }", true),
+        ("fn f(", false),
     ];
-    for (i, c) in cases.iter().enumerate() {
+    for (i, (c, parses)) in cases.iter().enumerate() {
         let f = dir.join(format!("case{i}.kei"));
         std::fs::write(&f, c).unwrap();
-        files.push(f);
-    }
-    for f in &files {
-        let want = kei(&["ast", f.to_str().unwrap()]);
-        let got = Command::new(&bin).arg(f).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&want.stdout), String::from_utf8_lossy(&got.stdout), "ASTs differ for {}", f.display());
-        assert_eq!(want.status.code(), got.status.code(), "{}", f.display());
+        assert_eq!(reads(&bin, &[], &f), *parses, "{c}");
     }
     let _ = std::fs::remove_file(&bin);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// compiler/stdlib embeds the standard library sources for the self-hosted
-/// loader, as src/modsys.rs does for the Rust one. `KEI_REGEN=1` rewrites it.
+/// loader, as src/modsys.rs does for `kei`. `KEI_REGEN=1` rewrites it.
 #[test]
 fn embedded_stdlib_is_up_to_date() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -320,13 +248,9 @@ fn lit(text: &str) -> String {
 }
 
 #[test]
-fn kei_loader_is_verified_and_matches_the_rust_loader() {
-    let o = kei(&["verify", "compiler/load"]);
-    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+fn kei_loader_is_verified_and_links_every_package() {
     let bin = std::env::temp_dir().join(format!("keiload-{}", std::process::id()));
-    let o = kei(&["build", "compiler/keiload", "-o", bin.to_str().unwrap()]);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
+    verified_tool("compiler/load", "compiler/keiload", &bin);
 
     // every package directory and file of the repository
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -335,8 +259,6 @@ fn kei_loader_is_verified_and_matches_the_rust_loader() {
     let mut inputs: Vec<PathBuf> = files.iter().map(|f| f.parent().unwrap().to_path_buf()).collect();
     inputs.sort();
     inputs.dedup();
-    // a directory that holds a post-stage0 file links that file too
-    inputs.retain(|d| !POST_STAGE0.iter().any(|f| f.ends_with(".kei") && root.join(f).parent() == Some(d.as_path())));
     inputs.extend(files);
     // a module with qualified names, private names, cycles and missing packages
     let m = std::env::temp_dir().join(format!("keiload-mod-{}", std::process::id()));
@@ -357,87 +279,51 @@ fn kei_loader_is_verified_and_matches_the_rust_loader() {
     w("cyc/main.kei", "import \"example.com/m/a\"\nfn main() { a.fa() }\n");
     w("priv/main.kei", "import \"example.com/m/c\"\nfn main() { let y = c.hidden() }\n");
     w("syntax/main.kei", "import \"example.com/m/c\"\nfn main() { let = 1 }\n");
-    for d in ["ok", "unused", "bad", "bad/cyc.kei", "cyc", "priv", "syntax", "e"] {
-        inputs.push(m.join(d));
-    }
     for p in &inputs {
-        let want = kei(&["ast", "--linked", p.to_str().unwrap()]);
-        let got = Command::new(&bin).arg(p).output().unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&want.stdout),
-            String::from_utf8_lossy(&got.stdout),
-            "linked programs differ for {}",
-            p.display()
-        );
-        assert_eq!(want.status.code(), got.status.code(), "{}", p.display());
-        if want.status.success() {
-            // the `kei core` interface (ADR 0001): lossless in Rust, and the
-            // Kei loader writes the same program with the same file of each
-            // declaration
-            let round = kei(&["core", "--roundtrip", p.to_str().unwrap()]);
-            assert!(round.status.success(), "{}: {}", p.display(), String::from_utf8_lossy(&round.stdout));
-            let core = Command::new(&bin).arg("--core").arg(p).output().unwrap();
-            assert!(core.status.success(), "{}", p.display());
-            let f = m.with_extension("core");
-            std::fs::write(&f, &core.stdout).unwrap();
-            let cmp = kei(&["core", "--compare", f.to_str().unwrap(), p.to_str().unwrap()]);
-            assert!(cmp.status.success(), "{}: {}", p.display(), String::from_utf8_lossy(&cmp.stdout));
-            let _ = std::fs::remove_file(&f);
-        }
+        reads(&bin, &[], p);
+        reads(&bin, &["--core"], p);
+    }
+    // (true: the package links)
+    for (d, links) in [
+        ("ok", true),
+        ("unused", false),
+        ("bad", false),
+        ("bad/cyc.kei", false),
+        ("cyc", false),
+        ("priv", true),
+        ("syntax", false),
+        ("e", false),
+    ] {
+        assert_eq!(reads(&bin, &[], &m.join(d)), links, "{d}");
     }
     let _ = std::fs::remove_file(&bin);
     let _ = std::fs::remove_dir_all(&m);
 }
 
+/// The C of `kei build` comes from compiler/gen through keifront, and
+/// `tests/codegen_port.rs` compares it with src/codegen.rs; keigen (load and
+/// generate, without the later front-end passes) must stay verified and
+/// write C for every program.
 #[test]
-fn kei_code_generator_is_verified_and_matches_the_rust_code_generator() {
-    let o = kei(&["verify", "compiler/gen"]);
-    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+fn kei_code_generator_is_verified_and_writes_every_program() {
     let tmp = std::env::temp_dir().join(format!("keigen-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
     let bin = tmp.join("keigen");
-    let o = kei(&["build", "compiler/keigen", "-o", bin.to_str().unwrap()]);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
-
-    // every program of the repository (files and package directories with a main)
+    verified_tool("compiler/gen", "compiler/keigen", &bin);
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     kei_files(root, &mut files);
     let mains: Vec<PathBuf> =
         files.into_iter().filter(|f| std::fs::read_to_string(f).unwrap().lines().any(|l| l.starts_with("fn main"))).collect();
-    let mut inputs: Vec<PathBuf> = mains.iter().map(|f| f.parent().unwrap().to_path_buf()).collect();
-    inputs.sort();
-    inputs.dedup();
-    inputs.extend(mains.iter().cloned());
-    let out = tmp.join("want");
-    let mut compared = 0;
-    for p in &inputs {
-        // checked mode for everything; trusted mode for the small verified examples
-        let trusted = p.extension().is_some() && (p.starts_with(root.join("examples")) || p.starts_with(root.join("tests/rc")));
-        for mode in [false, true] {
-            if mode && !trusted {
-                continue;
+    let mut written = 0;
+    for p in &mains {
+        for args in [&[][..], &["--trusted"][..]] {
+            if reads(&bin, args, p) {
+                written += 1;
             }
-            let mut args = vec!["build", p.to_str().unwrap(), "--emit-c", "-o", out.to_str().unwrap()];
-            if !mode {
-                args.push("--no-verify");
-            }
-            if !kei(&args).status.success() {
-                continue;
-            }
-            let want = std::fs::read_to_string(out.with_extension("c")).unwrap();
-            let mut cmd = Command::new(&bin);
-            if mode {
-                cmd.arg("--trusted");
-            }
-            let got = cmd.arg(p).output().unwrap();
-            assert!(got.status.success(), "{}", p.display());
-            assert!(want == String::from_utf8_lossy(&got.stdout), "generated C differs for {} (trusted: {mode})", p.display());
-            compared += 1;
         }
     }
-    assert!(compared > 40, "{compared}");
+    assert!(written > 200, "{written}");
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
@@ -450,7 +336,7 @@ fn is_presentation_line(l: &str) -> bool {
 }
 
 #[test]
-fn kei_type_checker_is_verified_and_matches_the_rust_type_checker() {
+fn kei_type_checker_is_verified_and_reports_like_kei_check() {
     let o = kei(&["verify", "compiler/check"]);
     assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     let bin = std::env::temp_dir().join(format!("keicheck-{}", std::process::id()));
@@ -472,7 +358,7 @@ fn kei_type_checker_is_verified_and_matches_the_rust_type_checker() {
     for p in &inputs {
         let want = kei(&["check", p.to_str().unwrap()]);
         let got = Command::new(&bin).arg(p).output().unwrap();
-        // the Rust CLI adds a source excerpt and a `kei fix` suggestion
+        // the `kei` CLI adds a source excerpt and a `kei fix` suggestion
         // under each diagnostic; the Kei checker prints the bare lines
         let want_text = String::from_utf8_lossy(&want.stderr);
         let want_bare: String = want_text.lines().filter(|l| !is_presentation_line(l)).map(|l| format!("{l}\n")).collect();
@@ -491,7 +377,7 @@ fn keic_compiles_itself_to_a_fixed_point() {
     let tmp = std::env::temp_dir().join(format!("keic-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
     let p = |n: &str| tmp.join(n).to_str().unwrap().to_string();
-    // stage 0: the Rust compiler builds keic (fully verified)
+    // `kei build` builds keic (fully verified)
     let o = kei(&["build", "compiler/keic", "-o", &p("keic0")]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stderr).contains("fully verified"));
@@ -514,8 +400,8 @@ fn keic_compiles_itself_to_a_fixed_point() {
     }
     let o = kei(&["build", "compiler/keic", "--emit-c", "-o", &p("rust")]);
     assert!(o.status.success());
-    assert!(c1 == std::fs::read(p("rust.c")).unwrap(), "keic generates different C than the Rust compiler");
-    // the self-built compiler builds programs (generic ones too) that behave like Rust-built ones
+    assert!(c1 == std::fs::read(p("rust.c")).unwrap(), "keic generates different C than `kei build`");
+    // the self-built compiler builds programs (generic ones too) that behave like `kei build` ones
     for f in [
         "examples/hello.kei",
         "examples/strings.kei",

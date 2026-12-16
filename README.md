@@ -5,7 +5,7 @@
 **AI が書き、機械が証明し、人間は仕様だけを読む。**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (v0.1)` · `compiler: Kei (self-hosted; Rust stage0)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
+`status: prototype (v0.1)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
 [English](README.en.md) · 日本語
 
@@ -338,16 +338,16 @@ TLS 1.3 は Kei で書いて証明しながら実装しており、鍵スケジ�
 
 ## セルフホスト
 
-[`compiler/`](compiler) には Kei で書いた Kei のコンパイラ（字句解析・構文解析・パッケージローダ・型検査・C 生成）があります。全関数が `kei verify` で証明済みで、どの部品も Rust 実装とまったく同じ出力を出すことを `cargo test` で確認しています。コンパイラドライバ `keic` は Rust 版でビルドしたあと自分自身をビルドでき、1 段目と 2 段目で生成される C コードは完全に一致します。
+[`compiler/`](compiler) には Kei で書いた Kei のコンパイラ（字句解析・構文解析・パッケージローダ・型検査・C 生成）があります。全関数が `kei verify` で証明済みで、`kei` 自身もこのコンパイラで読み込み・型検査・C 生成をします。各部品がリポジトリの全ファイルを読めることと、C 生成が Rust 版とまったく同じ出力を出すことを `cargo test` で確認しています。コンパイラドライバ `keic` は `kei` でビルドしたあと自分自身をビルドでき、1 段目と 2 段目で生成される C コードは完全に一致します。
 
 ```console
-$ kei build compiler/keic -o keic0           # Rust 版が keic をビルド（全証明済み）
+$ kei build compiler/keic -o keic0           # kei が keic をビルド（全証明済み）
 $ ./keic0 --trusted -o keic1 compiler/keic   # keic が自分自身をビルド
 $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c と keic2.c は同一
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-型検査も Kei 版が Rust 版と同じ診断（コード・位置・メッセージ・ヒント）を同じ順で出します。`kei` コマンド自体も、既定では読み込みと型検査を Kei 製フロントエンド（`compiler/keifront`）で行い、新しい言語機能は `compiler/` にだけ実装します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)）。`kei verify` の証明も、既定では Kei 製の検証器（`compiler/verify`）が自分で Z3 を動かして行います。この検証器が、すべての関数で Rust 版と一字一句同じ義務と Z3 スクリプトを出し、同じ判定・診断・反例が得られることを `cargo test` で確かめています（[ADR 0066](docs/adr/0066-verifier-port-by-identical-obligations.md)、[ADR 0068](docs/adr/0068-kei-verifier-by-default.md)）。仕様の検査（`--spec-check`）・安定性の測定（`--stability`）・ループ不変条件の候補の証明も Kei 版で行います。`kei` は初回に keifront を、keifront が自分自身から作った C（`compiler/seed/keifront.c`）からビルドします。Rust 版のフロントエンドは使いません。`kei build` の C 生成も、既定では Kei 製の `compiler/gen` が行います。リポジトリの全プログラムで Rust 版と一字一句同じ C を出すことを `cargo test` で確かめています（`kei __c [--kei] PATH` で両者の出力を比べられます）。`kei test` の PBT ハーネス、`kei test --simulate` のプログラム、`kei check-protocol` の探索器の C も同じく `compiler/gen` が作ります（`kei __c --harness`・`--simulate`・`--explore`）。`KEI_RUST_CODEGEN=1` で Rust 版の C 生成に戻せます。検証キャッシュは当面 Rust 版が担当し、フロントエンドの出力を `kei core` 形式で読み戻します。これも Rust 版と出力を比べながら Kei に移しています（ロードマップ R6、[ADR 0070](docs/adr/0070-rust-removal-plan.md)）。`KEI_RUST_VERIFY=1` で Rust 版の検証器に戻せます。`KEI_STAGE0=1` で Rust 版フロントエンドに戻せます。
+`kei` コマンドの読み込みと型検査は Kei 製フロントエンド（`compiler/keifront`）が行い、新しい言語機能は `compiler/` にだけ実装します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)）。`kei verify` の証明も、既定では Kei 製の検証器（`compiler/verify`）が自分で Z3 を動かして行います。この検証器が、すべての関数で Rust 版と一字一句同じ義務と Z3 スクリプトを出し、同じ判定・診断・反例が得られることを `cargo test` で確かめています（[ADR 0066](docs/adr/0066-verifier-port-by-identical-obligations.md)、[ADR 0068](docs/adr/0068-kei-verifier-by-default.md)）。仕様の検査（`--spec-check`）・安定性の測定（`--stability`）・ループ不変条件の候補の証明も Kei 版で行います。`kei` は初回に keifront を、keifront が自分自身から作った C（`compiler/seed/keifront.c`）からビルドします。Rust 版のフロントエンド（構文解析と型検査）は撤去したので、`compiler/` もジェネリクスや `?` などすべての言語機能を使って書けます。`kei build` の C 生成も、既定では Kei 製の `compiler/gen` が行います。リポジトリの全プログラムで Rust 版と一字一句同じ C を出すことを `cargo test` で確かめています（`kei __c [--kei] PATH` で両者の出力を比べられます）。`kei test` の PBT ハーネス、`kei test --simulate` のプログラム、`kei check-protocol` の探索器の C も同じく `compiler/gen` が作ります（`kei __c --harness`・`--simulate`・`--explore`）。`KEI_RUST_CODEGEN=1` で Rust 版の C 生成に戻せます。検証キャッシュは当面 Rust 版が担当し、フロントエンドの出力を `kei core` 形式で読み戻します。これも Rust 版と出力を比べながら Kei に移しています（ロードマップ R6、[ADR 0070](docs/adr/0070-rust-removal-plan.md)）。`KEI_RUST_VERIFY=1` で Rust 版の検証器に戻せます。
 
 ## 現時点の制限
 
@@ -424,12 +424,11 @@ kei verify examples/search.kei --spec-check        # 矛盾した requires・自
 
 ```
 src/
-  front.rs                      フロントエンドの選択（既定は Kei 製の compiler/keifront、KEI_STAGE0=1 で Rust 版）と、compiler/seed からの keifront のビルド
+  front.rs                      Kei 製フロントエンド compiler/keifront の呼び出しと、compiler/seed からのビルド
   astdump.rs  astparse.rs       kei core 形式の書き出しと読み戻し（Kei 製フロントエンドとの境界）
-  lexer.rs  parser.rs  ast.rs   Rust 版フロントエンド（stage0、凍結）
+  ast.rs                        検証器と C 生成が使う構文木
   loader.rs  modsys.rs          パッケージ・import の解決、kei.mod / kei.sum / MVS / git 取得
   names.rs                      修飾名と C 識別子の生成
-  typeck.rs                     型検査とケイパビリティ規則（stage0、凍結）
   verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
   vcache.rs                     関数ごとの検証キャッシュ
   specq.rs                      仕様品質チェック（--spec-check）

@@ -1,6 +1,4 @@
-//! Standard packages written with generics, `Option` and `Result`. Only the
-//! Kei front end accepts them, so these tests do not run in the stage0 CI job
-//! (`KEI_STAGE0=1`, ADR 0001).
+//! Standard packages written with generics, `Option` and `Result`.
 
 use std::process::Command;
 
