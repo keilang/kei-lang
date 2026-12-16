@@ -1037,7 +1037,8 @@ struct Fact { text: Str, lhs: Int, tf: Bool, br: Bool, sb: Bool, sels: [Str], sy
 // A variable in scope where an obligation arises: its name in the program,
 // its constant and its type (what a counterexample shows).
 struct Var { user: Str, smt: Str, ty: Str }
-struct Vc { kind: Str, line: Int, col: Int, assume: [Int], goal: Str, vars: [Var] }
+// unit: the unit of the node the obligation points at
+struct Vc { kind: Str, unit: Int, line: Int, col: Int, assume: [Int], goal: Str, vars: [Var] }
 struct Decl { name: Str, sort: Str, ty: Str }
 struct Bind { name: Str, t: Str, ty: Str }
 // A term and its type.
@@ -1063,6 +1064,8 @@ struct G {
     vcs: [Vc],
     // the variables in scope at the statement being evaluated
     cur_vars: [Var],
+    // the unit the obligations made now point into
+    vunit: Int,
     // the parameters, as at entry
     params: [Var],
     in_assert: Bool,
@@ -1105,10 +1108,10 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), fcache: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }) }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
+        cache: ix_new(), fcache: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }) }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "", rec_defs_proof: "",
         revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
-        spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "" }
+        spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
 
 fn unported(inout g: G, why: Str) {
@@ -1765,7 +1768,7 @@ fn push_def(inout g: G, inout assume: [Int], lhs: Int, text: Str) {
 }
 
 fn vc(inout g: G, kind: Str, line: Int, col: Int, assume: [Int], goal: Str) {
-    g.vcs = push(g.vcs, Vc { kind: kind, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, vars: g.cur_vars })
+    g.vcs = push(g.vcs, Vc { kind: kind, unit: g.vunit, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, vars: g.cur_vars })
 }
 
 // The name an opaque spec fn is revealed by: its instances share it.
@@ -2500,7 +2503,10 @@ fn spec_wf_vc(inout g: G, u: Int, k: Int, env: [Bind], assume: [Int], fuel: Int)
     let w = spec_wf(&g, u, k, env, &a, array(0, ""), fuel - 1)
     if w != "true" {
         let n = parse.node(unit_p(g.prog, u), k)
+        let back = g.vunit
+        g.vunit = u
         vc(&g, "specification reads within bounds", n.line, n.col, a, w)
+        g.vunit = back
     }
 }
 
@@ -6450,6 +6456,7 @@ fn gen_fn(prog: Prog, fi: Int) -> G {
         return g
     }
     let f = prog.fns[fi]
+    g.vunit = f.unit
     if !ported(prog, f.ret) {
         unported(&g, "values of type " + f.ret)
         return g

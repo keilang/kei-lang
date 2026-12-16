@@ -4995,13 +4995,16 @@ fn fast_chunks(
     t.chunks
 }
 
-/// The verdict on each function, with a 10-second timeout: `(verdict NAME
-/// STATUS PROVED TOTAL)`, then for each counterexample `(cex LINE:COL
-/// MESSAGE)` with the values it shows (`(show NAME VALUE)`) and the inputs
-/// that replay it (`(input NAME VALUE)`); `(verdict NAME error)` when the
-/// solver could not be run. `kei __vcs --verdicts` (roadmap R2e), which compiler/verify
-/// must reach by driving Z3 itself.
-pub fn dump_verdicts(prog: &Program) -> String {
+/// The verdict on each function, with a 10-second timeout, and its
+/// diagnostics, as `kei verify` reports them (without the cache): `(verdict
+/// NAME KIND STATUS PROVED TOTAL)`, then for each diagnostic `(diag CODE
+/// SEVERITY FILE LINE:COL MESSAGE)`, `(hint TEXT)`, the values a
+/// counterexample shows (`(show NAME VALUE)`) and the inputs that replay it
+/// (`(input NAME VALUE)`); `(verdict NAME error)` when the solver could not
+/// be run. FILE is the path of the file, from `files`. `kei __vcs
+/// --verdicts` (roadmap R2e), which compiler/verify must reach by driving
+/// Z3 itself.
+pub fn dump_verdicts(prog: &Program, files: &[String]) -> String {
     let ctx = ProgCtx::new(prog);
     let mut worker = None;
     let mut o = String::new();
@@ -5013,12 +5016,14 @@ pub fn dump_verdicts(prog: &Program) -> String {
                     Status::Failed => "failed",
                     Status::Unknown => "unknown",
                 };
-                let _ = writeln!(o, "(verdict {} {st} {} {})", f.name, r.proved, r.obligations);
-                // each counterexample: the values shown, then the inputs that replay it
+                let _ = writeln!(o, "(verdict {} {} {st} {} {})", f.name, r.kind, r.proved, r.obligations);
                 for d in &diags {
-                    let Some(cex) = &d.counterexample else { continue };
-                    let _ = writeln!(o, "(cex {}:{} {})", d.line, d.col, d.message);
-                    for (u, v) in cex {
+                    let file = files.get(d.file_id as usize).map(|s| s.as_str()).unwrap_or("");
+                    let _ = writeln!(o, "(diag {} {} {file} {}:{} {})", d.code, d.severity, d.line, d.col, d.message);
+                    if let Some(h) = &d.hint {
+                        let _ = writeln!(o, "(hint {h})");
+                    }
+                    for (u, v) in d.counterexample.iter().flatten() {
                         let _ = writeln!(o, "(show {u} {v})");
                     }
                     for (u, v) in d.inputs.iter().flatten() {

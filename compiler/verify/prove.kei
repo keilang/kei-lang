@@ -336,13 +336,13 @@ fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int]) -> [Str] {
         let res = first_answer(outs[k2])
         if 0 <= qk.j && qk.j < len(jobs) && 0 <= qk.i && qk.i < len(jobs[qk.j].st) && qk.i < len(jobs[qk.j].g.vcs) && qk.j < len(cexs) {
             jobs[qk.j].st[qk.i] = res
-            if res == "sat" {
+            if res != "unsat" {
                 var contradicts = false
-                if k2 < len(contra) {
+                if res == "sat" && k2 < len(contra) {
                     contradicts = has(lines_trimmed(contra[k2]), "unsat")
                 }
                 let jb = jobs[qk.j]
-                cexs[qk.j] = cexs[qk.j] + counterexample(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, contradicts, values_text(outs[k2]))
+                cexs[qk.j] = cexs[qk.j] + diagnostic(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, res, contradicts, values_text(outs[k2]))
             }
         }
         k2 = k2 + 1
@@ -353,7 +353,7 @@ fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int]) -> [Str] {
         invariant 0 <= j
         decreases len(jobs) - j
     {
-        res = push(res, verdict_line(jobs[j].name, jobs[j].st) + cexs[j])
+        res = push(res, verdict_line(jobs[j].name, report_kind(jobs[j].kind), jobs[j].st) + cexs[j])
         j = j + 1
     }
     return res
@@ -372,8 +372,8 @@ fn join_all(xs: [Str]) -> Str {
     return o
 }
 
-// `(verdict NAME STATUS PROVED TOTAL)` for the answers st.
-fn verdict_line(name: Str, st: [Str]) -> Str {
+// `(verdict NAME KIND STATUS PROVED TOTAL)` for the answers st.
+fn verdict_line(name: Str, kind: Str, st: [Str]) -> Str {
     var proved = 0
     var failed = false
     var open = false
@@ -397,7 +397,7 @@ fn verdict_line(name: Str, st: [Str]) -> Str {
     } else if open {
         status = "unknown"
     }
-    return "(verdict " + name + " " + status + " " + to_str(proved) + " " + to_str(len(st)) + ")\n"
+    return "(verdict " + name + " " + kind + " " + status + " " + to_str(proved) + " " + to_str(len(st)) + ")\n"
 }
 
 // ---- counterexamples
@@ -513,16 +513,49 @@ fn from_symbols(s: Str) -> Str {
     return out + substr(s, start, len(s))
 }
 
-// The lines of a counterexample: `(cex LINE:COL MESSAGE)`, the values shown
+// The diagnostics of an obligation the solver did not prove (answer res),
+// as `kei verify` reports them: `(diag CODE SEVERITY FILE LINE:COL
+// MESSAGE)` and `(hint TEXT)`, then for a counterexample the values shown
 // (`(show NAME VALUE)`) and the inputs that replay it (`(input NAME VALUE)`).
-fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: Str) -> Str {
+fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, vals: Str) -> Str {
+    var sev = "error"
+    if kind == "property" {
+        sev = "warning"
+    }
+    var file = ""
+    if 0 <= vc.unit && vc.unit < len(g.prog.units) {
+        file = g.prog.units[vc.unit].file
+    }
+    let at = sev + " " + file + " " + to_str(vc.line) + ":" + to_str(vc.col) + " "
+    let ohint = opaque_hint(opaque_context(g, vc), g.revealed)
+    if res != "sat" {
+        var why = res
+        if why == "" {
+            why = "no answer"
+        }
+        var hint = ohint
+        if hint == "" {
+            hint = "add an intermediate `assert`, strengthen a loop invariant, or split the function"
+        }
+        return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + why + "))\n(hint " + hint + ")\n"
+    }
+    let is_ex = kind == "example" && vc.kind == "assertion"
     var msg = "in `" + name + "`: cannot prove " + vc.kind
-    if kind == "example" && vc.kind == "assertion" {
+    var hint = ohint
+    if is_ex {
         if contradicts {
             msg = "in `" + name + "`: the example contradicts the contracts: no outcome they allow satisfies this assertion"
+            if hint == "" {
+                hint = "either the example or a contract is wrong: decide which behavior is wanted before changing either"
+            }
         } else {
             msg = "in `" + name + "`: the contracts do not decide this example's assertion; the counterexample is another outcome they allow"
+            if hint == "" {
+                hint = "strengthen the `ensures` of the functions the example calls until they decide this outcome, or correct the example"
+            }
         }
+    } else if hint == "" {
+        hint = hint_for(vc.kind)
     }
     let vs = parse_values(vals)
     let sv = shown_vars(g, vc)
@@ -556,7 +589,141 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
             k = k + 1
         }
     }
-    return "(cex " + to_str(vc.line) + ":" + to_str(vc.col) + " " + msg + ")\n" + shows + inputs
+    return "(diag K0301 " + at + msg + ")\n(hint " + hint + ")\n" + shows + inputs
+}
+
+// The kind a report names: a lemma's callers assume its `ensures`, so it
+// must be proved like a function (`property` alone may stay unproved).
+fn report_kind(kind: Str) -> Str {
+    if kind == "property" || kind == "lemma" || kind == "example" {
+        return kind
+    }
+    return "function"
+}
+
+// The goal of an obligation, then its assumptions: where an unrevealed
+// opaque spec fn may hide what the proof needs.
+fn opaque_context(g: G, vc: Vc) -> Str {
+    var s = vc.goal
+    var i = 0
+    while i < len(vc.assume)
+        invariant 0 <= i && i <= len(vc.assume)
+        decreases len(vc.assume) - i
+    {
+        let id = vc.assume[i]
+        if 0 <= id && id < len(g.facts) {
+            s = s + g.facts[id].text
+        }
+        i = i + 1
+    }
+    return s
+}
+
+// The pieces of s between the occurrences of `|op_` (the first one before
+// the first occurrence).
+fn op_parts(s: Str) -> [Str] {
+    var out = array(0, "")
+    var from = 0
+    var i = 0
+    while i < len(s) - 3
+        invariant 0 <= from && from <= i
+        decreases len(s) - i
+    {
+        if s[i] == '|' && substr(s, i, i + 4) == "|op_" {
+            out = push(out, substr(s, from, i))
+            from = i + 4
+            i = i + 4
+        } else {
+            i = i + 1
+        }
+    }
+    if from <= len(s) {
+        out = push(out, substr(s, from, len(s)))
+    }
+    return out
+}
+
+// What follows the last `/` of a qualified name.
+fn short_name(n: Str) -> Str {
+    var i = len(n)
+    while i > 0
+        invariant 0 <= i && i <= len(n)
+        decreases i
+    {
+        if n[i - 1] == '/' {
+            return substr(n, i, len(n))
+        }
+        i = i - 1
+    }
+    return n
+}
+
+// A goal that speaks of an opaque spec fn that was not revealed may need
+// its definition (roadmap V5); "" when it speaks of none.
+fn opaque_hint(goal: Str, revealed: [Str]) -> Str {
+    let parts = op_parts(goal)
+    var hidden = array(0, "")
+    var k = 1
+    while k < len(parts)
+        invariant 1 <= k
+        decreases len(parts) - k
+    {
+        let p = parts[k]
+        var j = 0
+        while j < len(p) && p[j] != '|'
+            invariant 0 <= j && j <= len(p)
+            decreases len(p) - j
+        {
+            j = j + 1
+        }
+        if j >= len(p) {
+            return ""
+        }
+        let name = decl_name(substr(p, 0, j))
+        if !has(revealed, name) && !has(hidden, name) {
+            hidden = push(hidden, name)
+        }
+        k = k + 1
+    }
+    if len(hidden) == 0 {
+        return ""
+    }
+    var shown = ""
+    var i = 0
+    while i < len(hidden)
+        invariant 0 <= i && i <= len(hidden)
+        decreases len(hidden) - i
+    {
+        if i > 0 {
+            shown = shown + ", "
+        }
+        shown = shown + "`" + short_name(hidden[i]) + "`"
+        i = i + 1
+    }
+    return "the definition of the opaque spec fn " + shown + " is hidden here; if the proof needs it, add `reveal " + short_name(hidden[0]) + "` before this point"
+}
+
+fn hint_for(kind: Str) -> Str {
+    if contains(kind, "overflow") {
+        return "add a `requires` bounding the inputs, or restructure the arithmetic (e.g. `lo + (hi - lo) / 2`)"
+    } else if contains(kind, "division") {
+        return "add `requires d != 0` (and exclude MIN / -1) or check the divisor before dividing"
+    } else if contains(kind, "index") {
+        return "prove `0 <= i && i < len(a)` first: add a `requires`, a loop invariant, or an `if` guard"
+    } else if contains(kind, "invariant") {
+        return "the loop invariant is too weak or wrong; it must hold before the loop and after every iteration"
+    } else if starts(kind, "termination: `decreases` of") {
+        return "the function's `decreases` measure must be >= 0 on entry and strictly smaller at each recursive call"
+    } else if contains(kind, "decreases") {
+        return "choose a measure that is >= 0 inside the loop and shrinks every iteration"
+    } else if contains(kind, "precondition") {
+        return "the caller must establish the callee's `requires`; add a check or a `requires` to the caller"
+    } else if contains(kind, "postcondition") {
+        return "the body does not establish `ensures` for the counterexample inputs: fix the body (a long body proves more easily split into small helper functions with their own contracts); change the contract only if it is wrong"
+    } else if contains(kind, "satisfies") {
+        return "the value may violate the refinement type; add a check or strengthen the precondition"
+    }
+    return "inspect the counterexample"
 }
 
 // The verdict on every function, in the format of `kei __vcs --verdicts`,
