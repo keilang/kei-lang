@@ -27,4 +27,4 @@ Rust のコードは約 2.9 万行残っている。主なものは、C 生成�
 - 移植の順序は、後の段階を楽にするものを先にした。C 生成（R6a）とハーネス（R6b）が揃えば、コンパイラを Kei だけでビルドでき（R6c）、`compiler/` で言語の全機能を使えるようになる。CLI の移植（R6d）はその後のほうが書きやすい。
 - 最初の比較では、Rust 版と同じ C を出すのは 293 件（プログラムとモードの組）だった。続けて補題の消去・`opaque spec fn`・`F64`・固定幅整数と `U64`・`Hash`/`Show` の組み込み・文字列の大小比較 を移し、360 件になった。
 - 続けて `scope`・タスク・チャネル・`select`・`Secret` の C 生成を移し、並行処理と暗号（HACL*・libcrux・mldsa-native）のランタイムを `compiler/genrt` に埋め込んだ。全 458 件（プログラムとモードの組）で一字一句一致したので、`kei build` の既定を `compiler/gen` に切り替えた（R6a 完了）。`KEI_RUST_CODEGEN=1` で Rust 版に戻せる。C を作る時間は Kei 版のほうが短い（`examples/webserver` で 0.28 秒対 0.43 秒、`compiler/keifront` で 0.89 秒対 1.14 秒。どちらも読み込みと型検査を含む）。
-- 暗号のランタイム（約 2.4 MB の C）も Kei の文字列として `compiler/genrt` に持つ。Rust 版が `include_str!` で埋め込んでいるのと同じく、`kei` を単一バイナリにするためで、`runtime/` の C から `tests/selfhost.rs` が生成し、古ければテストが落ちる。
+- 暗号のランタイム（約 2.4 MB の C）も Kei の文字列として `compiler/genrt` に持つ。Rust 版が `include_str!` で埋め込んでいるのと同じく、`kei` を単一バイナリにするためである。`runtime/` の C から `tests/selfhost.rs` が生成し、古ければテストが落ちる。
