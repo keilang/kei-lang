@@ -74,5 +74,76 @@ extern fn sys_run_io(proc: Proc, argv: [Str], input: Str) -> Str
 extern fn sys_run_status(proc: Proc) -> Int
     ensures -1 <= result && result <= 255
 
+// A line of standard input, or the end of it.
+pub enum LineResult {
+    Line(Str),
+    EndOfInput,
+}
+
+// Reads one line of standard input, without its line break. Standard
+// output is flushed first, so a program that answers requests line by line
+// shows each answer before it waits for the next request.
+pub fn read_line(con: Console) -> LineResult {
+    let l = sys_read_line(con)
+    if sys_stdin_ended(con) == 1 {
+        return EndOfInput
+    }
+    return Line(l)
+}
+
+extern fn sys_read_line(con: Console) -> Str
+
+// 1 if the last `sys_read_line` call found no line (the input had ended).
+extern fn sys_stdin_ended(con: Console) -> Int
+
+// A program started by `start`, running alongside this one. Only the
+// thread that started it can talk to it.
+pub struct Child {
+    id: Int,
+}
+
+// What a child wrote in reply to `exchange`: its output up to the line that
+// ends the answer (`Answer`), or, if it ended its output before that line,
+// all it wrote (`Ended`).
+pub enum Reply {
+    Answer(Str),
+    Ended(Str),
+}
+
+// Starts a program (searched in PATH) with arguments, its standard input
+// and output connected to this program and its standard error inherited.
+// The child's id is -1 if it could not be started.
+pub fn start(proc: Proc, argv: [Str]) -> Child {
+    let id = sys_child_start(proc, argv)
+    return Child { id: id }
+}
+
+// Writes `input` to the child's standard input and reads its standard
+// output up to the first line equal to `until`, which is not part of the
+// answer. Output after that line is kept for the next exchange.
+pub fn exchange(proc: Proc, c: Child, input: Str, until: Str) -> Reply {
+    let out = sys_child_exchange(proc, c.id, input, until)
+    if sys_child_answered(proc) == 1 {
+        return Answer(out)
+    }
+    return Ended(out)
+}
+
+// Closes the child's standard input and waits for it to end.
+pub fn stop(proc: Proc, c: Child) -> Status {
+    let status = sys_child_stop(proc, c.id)
+    return status
+}
+
+extern fn sys_child_start(proc: Proc, argv: [Str]) -> Int
+
+extern fn sys_child_exchange(proc: Proc, id: Int, input: Str, until: Str) -> Str
+
+// 1 if the last `sys_child_exchange` call on this thread found its line.
+extern fn sys_child_answered(proc: Proc) -> Int
+
+extern fn sys_child_stop(proc: Proc, id: Int) -> Int
+    ensures -1 <= result && result <= 255
+
 // The value of an environment variable, or "" if it is not set.
 pub extern fn env(vars: Env, name: Str) -> Str

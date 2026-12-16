@@ -836,6 +836,177 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     return r;
 #endif
 }
+/* std/os read_line: one line of standard input without its line break,
+   after flushing standard output; at the end of input kei_stdin_ended is 1
+   (a last line without a line break is still a line). */
+static KEI_TLS int64_t kei_stdin_ended;
+static int64_t kei_x_sys_stdin_ended(void) { return kei_stdin_ended; }
+static kei_arr *kei_x_sys_read_line(void) {
+    fflush(stdout);
+    size_t cap = 256, n = 0;
+    unsigned char *buf = (unsigned char *)malloc(cap);
+    if (!buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    int ch;
+    while ((ch = getc(stdin)) != EOF && ch != '\n') {
+        if (n == cap) {
+            cap *= 2;
+            unsigned char *nb = (unsigned char *)realloc(buf, cap);
+            if (!nb) { fputs("kei: out of memory\n", stderr); exit(102); }
+            buf = nb;
+        }
+        buf[n++] = (unsigned char)ch;
+    }
+    kei_stdin_ended = ch == EOF && n == 0;
+    kei_arr *r = kei_str_lit((const char *)buf, (int64_t)n);
+    free(buf);
+    return r;
+}
+/* std/os start/exchange/stop: a program that runs alongside this one,
+   talked to through its standard input and output (its standard error is
+   inherited). A child belongs to the thread that started it: the table is
+   thread-local. exchange writes the input while it reads the output, so a
+   child that answers before it has read everything does not deadlock; it
+   returns the output up to the first line equal to `until`, keeping what
+   follows for the next call. If the child closes its output first, it
+   returns all that is left and the child is over (kei_child_answered = 0). */
+typedef struct { int pid; int in; int out; unsigned char *buf; size_t len, cap; int over; } kei_child;
+static KEI_TLS kei_child *kei_children;
+static KEI_TLS int64_t kei_nchildren;
+static KEI_TLS int64_t kei_child_answered;
+static int64_t kei_x_sys_child_answered(void) { return kei_child_answered; }
+static int64_t kei_x_sys_child_start(kei_arr *argv) {
+#ifdef _WIN32
+    (void)argv;
+    return -1;
+#else
+    int64_t n = argv->len;
+    if (n == 0) return -1;
+    kei_child *t = (kei_child *)realloc(kei_children, (size_t)(kei_nchildren + 1) * sizeof(kei_child));
+    if (!t) { fputs("kei: out of memory\n", stderr); exit(102); }
+    kei_children = t;
+    int in[2], out[2];
+    if (pipe(in) != 0) return -1;
+    if (pipe(out) != 0) { close(in[0]); close(in[1]); return -1; }
+    char **a = malloc((size_t)(n + 1) * sizeof(char *));
+    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
+    a[n] = NULL;
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);
+        dup2(in[0], 0);
+        dup2(out[1], 1);
+        close(in[0]); close(in[1]); close(out[0]); close(out[1]);
+        execvp(a[0], a);
+        _exit(127);
+    }
+    for (int64_t i = 0; i < n; i++) free(a[i]);
+    free(a);
+    close(in[0]);
+    close(out[1]);
+    if (pid < 0) { close(in[1]); close(out[0]); return -1; }
+    fcntl(in[1], F_SETFD, FD_CLOEXEC);
+    fcntl(out[0], F_SETFD, FD_CLOEXEC);
+    fcntl(in[1], F_SETFL, fcntl(in[1], F_GETFL) | O_NONBLOCK);
+    kei_child *c = &kei_children[kei_nchildren];
+    c->pid = (int)pid; c->in = in[1]; c->out = out[0]; c->buf = NULL; c->len = 0; c->cap = 0; c->over = 0;
+    return kei_nchildren++;
+#endif
+}
+#ifndef _WIN32
+/* The length of the output before the line `until` and the length with it
+   (both -1 if the buffer has no such line yet). */
+static void kei_child_find(kei_child *c, kei_arr *until, int64_t *before, int64_t *after) {
+    size_t u = (size_t)until->len;
+    *before = -1; *after = -1;
+    size_t start = 0;
+    while (start < c->len) {
+        unsigned char *nl = (unsigned char *)memchr(c->buf + start, '\n', c->len - start);
+        if (!nl) return;
+        size_t end = (size_t)(nl - c->buf);
+        if (end - start == u && memcmp(c->buf + start, until->data, u) == 0) {
+            *before = (int64_t)start; *after = (int64_t)end + 1;
+            return;
+        }
+        start = end + 1;
+    }
+}
+#endif
+static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *until) {
+    kei_child_answered = 0;
+#ifdef _WIN32
+    (void)id; (void)input; (void)until;
+    return kei_str_lit("", 0);
+#else
+    if (id < 0 || id >= kei_nchildren) return kei_str_lit("", 0);
+    kei_child *c = &kei_children[id];
+    struct sigaction ign, prev;
+    memset(&ign, 0, sizeof ign);
+    ign.sa_handler = SIG_IGN;
+    sigemptyset(&ign.sa_mask);
+    sigaction(SIGPIPE, &ign, &prev);
+    int64_t sent = 0, before = -1, after = -1;
+    int writing = !c->over && c->in >= 0 && input->len > 0;
+    kei_child_find(c, until, &before, &after);
+    while (before < 0 && !c->over) {
+        struct pollfd fds[2];
+        int k = 0;
+        fds[k].fd = c->out; fds[k].events = POLLIN; fds[k].revents = 0; k++;
+        if (writing) { fds[k].fd = c->in; fds[k].events = POLLOUT; fds[k].revents = 0; k++; }
+        if (poll(fds, (nfds_t)k, -1) < 0) { if (errno == EINTR) continue; c->over = 1; break; }
+        if (writing && fds[1].revents) {
+            ssize_t w = write(c->in, input->data + sent, (size_t)(input->len - sent));
+            if (w > 0) sent += w;
+            if (w < 0 && errno != EAGAIN && errno != EINTR) writing = 0;
+            if (sent == input->len) writing = 0;
+        }
+        if (fds[0].revents) {
+            if (c->len == c->cap) {
+                size_t nc = c->cap ? c->cap * 2 : 4096;
+                unsigned char *nb = (unsigned char *)realloc(c->buf, nc);
+                if (!nb) { fputs("kei: out of memory\n", stderr); exit(102); }
+                c->buf = nb; c->cap = nc;
+            }
+            ssize_t r = read(c->out, c->buf + c->len, c->cap - c->len);
+            if (r > 0) { c->len += (size_t)r; kei_child_find(c, until, &before, &after); }
+            else if (r == 0 || (errno != EINTR && errno != EAGAIN)) c->over = 1;
+        }
+    }
+    sigaction(SIGPIPE, &prev, NULL);
+    kei_arr *r;
+    if (before >= 0) {
+        r = kei_str_lit((const char *)c->buf, before);
+        memmove(c->buf, c->buf + after, c->len - (size_t)after);
+        c->len -= (size_t)after;
+        kei_child_answered = 1;
+    } else {
+        r = kei_str_lit((const char *)c->buf, (int64_t)c->len);
+        c->len = 0;
+    }
+    return r;
+#endif
+}
+/* Closes the child's input and waits for it: its exit status, or -1. */
+static int64_t kei_x_sys_child_stop(int64_t id) {
+#ifdef _WIN32
+    (void)id;
+    return -1;
+#else
+    if (id < 0 || id >= kei_nchildren) return -1;
+    kei_child *c = &kei_children[id];
+    if (c->pid <= 0) return -1;
+    if (c->in >= 0) { close(c->in); c->in = -1; }
+    if (c->out >= 0) { close(c->out); c->out = -1; }
+    free(c->buf); c->buf = NULL; c->len = c->cap = 0; c->over = 1;
+    int st = 0;
+    pid_t w;
+    while ((w = waitpid((pid_t)c->pid, &st, 0)) < 0 && errno == EINTR) {}
+    c->pid = 0;
+    return w > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+#endif
+}
 /* ---- std/fs, std/time and std/rand. File operations return an errno value
    (0 on success) or keep it in kei_fs_err for the next fs_error call, so the
    Kei side turns every failure into an `fs.Error` value. Paths reach this

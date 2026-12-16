@@ -1,0 +1,89 @@
+// tests/child: std/os start/exchange/stop and read_line against real
+// programs. Each step prints one line; tests/sys.rs compares them with the
+// expected outcome. Every line of standard input is echoed as `line X`.
+import "std/os"
+
+// `n` copies of `c`.
+fn copies(c: Str, n: Int) -> Str
+    requires 0 <= n && n <= 1000000
+{
+    var s = ""
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        s = s + c
+        i = i + 1
+    }
+    return s
+}
+
+fn show(io: Io, label: Str, r: os.Reply) {
+    match r {
+        os.Answer(s) => {
+            os.print(io, label + " answer [" + s + "]\n")
+        }
+        os.Ended(s) => {
+            os.print(io, label + " ended [" + s + "]\n")
+        }
+    }
+}
+
+fn echo_lines(io: Io, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    match os.read_line(io) {
+        os.Line(l) => {
+            os.print(io, "line " + l + "\n")
+            echo_lines(io, fuel - 1)
+        }
+        os.EndOfInput => {
+            os.print(io, "end of input\n")
+        }
+    }
+}
+
+fn main(io: Io) {
+    let c = os.start(io, ["cat"])
+    // the answer stops before the line `END`
+    show(io, "first", os.exchange(io, c, "a\nEND\n", "END"))
+    // what follows that line is kept for the next exchange
+    show(io, "kept", os.exchange(io, c, "b\nEND\nc\n", "END"))
+    show(io, "next", os.exchange(io, c, "END\n", "END"))
+    // output larger than a pipe buffer while input is still being written
+    let big = copies("x", 300000)
+    let rb = os.exchange(io, c, big + "\nEND\n", "END")
+    match rb {
+        os.Answer(s) => {
+            if s == big + "\n" {
+                os.print(io, "big true\n")
+            } else {
+                os.print(io, "big false\n")
+            }
+        }
+        os.Ended(s) => {
+            os.print(io, "big ended\n")
+        }
+    }
+    os.print(io, "stop " + to_str(os.stop(io, c)) + "\n")
+    // a child that ends before the line comes
+    let d = os.start(io, ["sh", "-c", "read x; echo got $x; exit 4"])
+    show(io, "early", os.exchange(io, d, "hi\n", "END"))
+    show(io, "after", os.exchange(io, d, "more\n", "END"))
+    os.print(io, "stop " + to_str(os.stop(io, d)) + "\n")
+    // a program that cannot be found
+    let m = os.start(io, ["kei-no-such-program"])
+    show(io, "missing", os.exchange(io, m, "x\n", "END"))
+    os.print(io, "stop " + to_str(os.stop(io, m)) + "\n")
+    // no program at all
+    let n = os.start(io, array(0, ""))
+    os.print(io, "none " + to_str(n.id) + "\n")
+    show(io, "none", os.exchange(io, n, "x\n", "END"))
+    os.print(io, "stop " + to_str(os.stop(io, n)) + "\n")
+    echo_lines(io, 100)
+}
