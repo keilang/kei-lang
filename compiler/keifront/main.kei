@@ -24,10 +24,11 @@
 // program (package compiler/verify, roadmap R2), as `kei __vcs` does, or
 // the solver scripts made from them, as `kei __vcs --smt` does.
 //
-//   keifront --prove Z3 [--resolved] [--dep MODULE DIR]... PATH
+//   keifront --prove Z3 [--part T N] [--resolved] [--dep MODULE DIR]... PATH
 //
 // verifies every function by running the solver Z3 and prints the verdicts,
-// as `kei __vcs --verdicts` does.
+// as `kei __vcs --verdicts` does; with --part, only the functions T, T + N,
+// T + 2N, ... in the order of the program (`kei` runs the N parts at once).
 //
 //   keifront --doc (md|html) [--private] OUT (--page REL NAME FILE...)...
 //
@@ -279,6 +280,18 @@ fn main(io: Io) {
         z3 = argv[1]
         i = 2
     }
+    // the part of the functions to prove, with --prove
+    var part = 0
+    var parts = 1
+    if z3 != "" && i + 2 < len(argv) && argv[i] == "--part" {
+        let t = small_number(argv[i + 1])
+        let n = small_number(argv[i + 2])
+        if 0 <= t && t < n && n <= 64 {
+            part = t
+            parts = n
+        }
+        i = i + 3
+    }
     if len(argv) == 0 || len(argv) > 1000000 {
         os.eprint(io, "usage: keifront [--resolved] [--dep MODULE DIR]... PATH\n")
         os.exit(io, 2)
@@ -337,7 +350,7 @@ fn main(io: Io) {
             } else if smt {
                 os.print(io, verify.smt(m.units))
             } else if z3 != "" {
-                os.print(io, verify.prove(io, z3, m.units))
+                os.print(io, verify.prove(io, z3, m.units, part, parts))
             } else {
                 os.print(io, load.dump_core(path, m.units) + notes)
             }
@@ -347,4 +360,26 @@ fn main(io: Io) {
             os.exit(io, 1)
         }
     }
+}
+
+// The decimal number s if it has one to three digits, else -1.
+fn small_number(s: Str) -> Int {
+    if len(s) == 0 || len(s) > 3 {
+        return -1
+    }
+    var n = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= n && n < 1000
+        decreases len(s) - i
+    {
+        if s[i] < '0' || s[i] > '9' {
+            return -1
+        }
+        if n < 100 {
+            n = n * 10 + (s[i] - '0')
+        }
+        i = i + 1
+    }
+    return n
 }

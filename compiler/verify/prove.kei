@@ -130,92 +130,254 @@ fn read_fast(out: Str, inout st: [Str]) {
     }
 }
 
-// The verdict on one function: `(verdict NAME STATUS PROVED TOTAL)`.
-fn verdict(proc: Proc, z3: Str, g: G, name: Str, kind: Str) -> Str {
-    let n = len(g.vcs)
-    var st = array(n, "")
-    let p = pruning(g)
+// The output of a batch, split at its marker lines `@@TAG k`: the text
+// after marker k, up to the next marker, for k in 0..n.
+fn segments(out: Str, tag: Str, n: Int) -> [Str]
+    requires 0 <= n
+{
+    // (a batch holds a few functions' queries)
+    if n > 1000000 {
+        return array(0, "")
+    }
+    var segs = array(n, "")
+    let ls = lines_of(out)
+    let pre = tag + " "
+    var cur = -1
     var i = 0
-    while i < n && i < len(p.trivial)
-        invariant 0 <= i
-        decreases n - i
+    while i < len(ls)
+        invariant 0 <= i && i <= len(ls)
+        decreases len(ls) - i
     {
-        if p.trivial[i] && i < len(st) {
-            st[i] = "unsat"
+        let l = ls[i]
+        if starts(l, pre) {
+            cur = number(trim(substr(l, len(pre), len(l))))
+        } else if 0 <= cur && cur < len(segs) {
+            segs[cur] = segs[cur] + l + "\n"
         }
         i = i + 1
     }
-    if len(p.pruned) > 0 {
-        let chunks = fast_chunks(g, p.pruned, p.used, 10000, 64)
-        var script = ""
-        var c = 0
-        while c < len(chunks)
-            invariant 0 <= c && c <= len(chunks)
-            decreases len(chunks) - c
-        {
-            script = script + chunks[c]
-            c = c + 1
-        }
-        read_fast(ask(proc, z3, script), &st)
-    }
-    // a duplicate is proved with the obligation it repeats
-    i = 0
-    while i < n && i < len(p.dup_of)
-        invariant 0 <= i
-        decreases n - i
+    return segs
+}
+
+fn marker(tag: Str, k: Int) -> Str {
+    return "(echo \"" + tag + " " + to_str(k) + "\")\n"
+}
+
+// A function being proved: its obligations, what the solver answered for
+// each, and its exact-pass header once one is needed.
+struct Job { name: Str, kind: Str, g: G, st: [Str], hdr: Str }
+
+// An exact-pass query: obligation i of job j, the query without its
+// header, and what asking for the values adds.
+struct Query { j: Int, i: Int, q: Str, values: Str }
+
+// The verdicts on the functions fis, in order (src/verify.rs
+// verify_probe): each function's fast pass, then an exact query for each
+// obligation it leaves open, asked once more inside `(push 1)` when the
+// answer is `unknown` for a reason other than array lambdas. All the
+// functions' scripts of a pass go to one Z3 process, which starts each
+// script with `(reset)` as src/verify.rs's worker does.
+fn verdicts(proc: Proc, z3: Str, prog: Prog, fis: [Int]) -> [Str] {
+    var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), st: array(0, ""), hdr: "" })
+    var fast = ""
+    var k = 0
+    while k < len(fis)
+        invariant 0 <= k && k <= len(fis)
+        decreases len(fis) - k
     {
-        let d = p.dup_of[i]
-        if 0 <= d && d < len(st) && st[d] == "unsat" && i < len(st) {
-            st[i] = "unsat"
-        }
-        i = i + 1
-    }
-    var hdr = ""
-    var cexs = ""
-    i = 0
-    while i < n && i < len(st)
-        invariant 0 <= i
-        decreases n - i
-    {
-        if st[i] != "unsat" {
-            if hdr == "" {
-                hdr = exact_header(g, 10000)
-            }
-            let vc = g.vcs[i]
-            let assumed = exact_assumptions(g, vc)
-            let q = assumed + "(assert (not " + vc.goal + "))\n(check-sat)\n"
-            // a counterexample shows the values of these terms
-            let terms = value_terms(g, vc)
-            var ask_values = ""
-            if terms != "" {
-                ask_values = "(echo \"@@VAL\")\n(get-value (" + terms + "))\n"
-            }
-            var out = ask(proc, z3, hdr + q + "(get-info :reason-unknown)\n" + ask_values)
-            var res = first_answer(out)
-            // the incremental solver decides some queries the other gives up
-            // on, except when arrays defined by lambdas are the reason
-            if res == "unknown" && !contains(out, "incomplete (theory array)") {
-                out = ask(proc, z3, hdr + "(push 1)\n" + q + ask_values)
-                res = first_answer(out)
-            }
-            st[i] = res
-            if res == "sat" {
-                // an example's assertion the contracts leave open: do they
-                // allow it at all?
-                var contradicts = false
-                if kind == "example" && vc.kind == "assertion" {
-                    let o2 = ask(proc, z3, hdr + assumed + "(assert " + vc.goal + ")\n(check-sat)\n")
-                    contradicts = has(lines_trimmed(o2), "unsat")
+        let fi = fis[k]
+        if 0 <= fi && fi < len(prog.fns) {
+            let g = gen_fn(prog, fi)
+            let n = len(g.vcs)
+            var st = array(n, "")
+            let p = pruning(g)
+            var i = 0
+            while i < n && i < len(p.trivial)
+                invariant 0 <= i
+                decreases n - i
+            {
+                if p.trivial[i] && i < len(st) {
+                    st[i] = "unsat"
                 }
-                cexs = cexs + counterexample(g, vc, name, kind, contradicts, values_text(out))
+                i = i + 1
+            }
+            if len(p.pruned) > 0 {
+                fast = fast + marker("@@FN", len(jobs)) + join_all(fast_chunks(g, p.pruned, p.used, 10000, 64))
+            }
+            jobs = push(jobs, Job { name: prog.fns[fi].name, kind: prog.fns[fi].kind, g: g, st: st, hdr: "" })
+        }
+        k = k + 1
+    }
+    if fast != "" {
+        let segs = segments(ask(proc, z3, fast), "@@FN", len(jobs))
+        var j = 0
+        while j < len(jobs) && j < len(segs)
+            invariant 0 <= j
+            decreases len(jobs) - j
+        {
+            var st = jobs[j].st
+            jobs[j].st = array(0, "")
+            read_fast(segs[j], &st)
+            jobs[j].st = st
+            j = j + 1
+        }
+    }
+    // the exact pass
+    var qs = array(0, Query { j: 0, i: 0, q: "", values: "" })
+    var first = ""
+    var j = 0
+    while j < len(jobs)
+        invariant 0 <= j && j <= len(jobs)
+        decreases len(jobs) - j
+    {
+        let g = jobs[j].g
+        let p = pruning(g)
+        var st = jobs[j].st
+        // a duplicate is proved with the obligation it repeats
+        var i = 0
+        while i < len(st) && i < len(p.dup_of)
+            invariant 0 <= i
+            decreases len(st) - i
+        {
+            let d = p.dup_of[i]
+            if 0 <= d && d < len(st) && st[d] == "unsat" {
+                st[i] = "unsat"
+            }
+            i = i + 1
+        }
+        jobs[j].st = st
+        var hdr = ""
+        i = 0
+        while i < len(st) && i < len(g.vcs)
+            invariant 0 <= i
+            decreases len(st) - i
+        {
+            if st[i] != "unsat" {
+                if hdr == "" {
+                    hdr = exact_header(g, 10000)
+                }
+                let vc = g.vcs[i]
+                let q = exact_assumptions(g, vc) + "(assert (not " + vc.goal + "))\n(check-sat)\n"
+                // a counterexample shows the values of these terms
+                let terms = value_terms(g, vc)
+                var values = ""
+                if terms != "" {
+                    values = "(echo \"@@VAL\")\n(get-value (" + terms + "))\n"
+                }
+                first = first + marker("@@Q", len(qs)) + hdr + q + "(get-info :reason-unknown)\n" + values
+                qs = push(qs, Query { j: j, i: i, q: q, values: values })
+            }
+            i = i + 1
+        }
+        jobs[j].hdr = hdr
+        j = j + 1
+    }
+    var outs = array(len(qs), "")
+    if first != "" {
+        outs = segments(ask(proc, z3, first), "@@Q", len(qs))
+    }
+    // the incremental solver decides some queries the other gives up on,
+    // except when arrays defined by lambdas are the reason
+    var again = ""
+    var k2 = 0
+    while k2 < len(qs) && k2 < len(outs)
+        invariant 0 <= k2
+        decreases len(qs) - k2
+    {
+        if first_answer(outs[k2]) == "unknown" && !contains(outs[k2], "incomplete (theory array)") {
+            let qk = qs[k2]
+            if 0 <= qk.j && qk.j < len(jobs) {
+                again = again + marker("@@Q", k2) + jobs[qk.j].hdr + "(push 1)\n" + qk.q + qk.values
             }
         }
+        k2 = k2 + 1
+    }
+    if again != "" {
+        let segs = segments(ask(proc, z3, again), "@@Q", len(qs))
+        k2 = 0
+        while k2 < len(segs) && k2 < len(outs)
+            invariant 0 <= k2
+            decreases len(segs) - k2
+        {
+            if segs[k2] != "" {
+                outs[k2] = segs[k2]
+            }
+            k2 = k2 + 1
+        }
+    }
+    // an example's assertion the contracts leave open: do they allow it at all?
+    var ex = ""
+    k2 = 0
+    while k2 < len(qs) && k2 < len(outs)
+        invariant 0 <= k2
+        decreases len(qs) - k2
+    {
+        let qk = qs[k2]
+        if first_answer(outs[k2]) == "sat" && 0 <= qk.j && qk.j < len(jobs) && 0 <= qk.i && qk.i < len(jobs[qk.j].g.vcs) {
+            let vc = jobs[qk.j].g.vcs[qk.i]
+            if jobs[qk.j].kind == "example" && vc.kind == "assertion" {
+                ex = ex + marker("@@Q", k2) + jobs[qk.j].hdr + exact_assumptions(jobs[qk.j].g, vc) + "(assert " + vc.goal + ")\n(check-sat)\n"
+            }
+        }
+        k2 = k2 + 1
+    }
+    var contra = array(len(qs), "")
+    if ex != "" {
+        contra = segments(ask(proc, z3, ex), "@@Q", len(qs))
+    }
+    // the verdicts, each with its counterexamples
+    var cexs = array(len(jobs), "")
+    k2 = 0
+    while k2 < len(qs) && k2 < len(outs)
+        invariant 0 <= k2
+        decreases len(qs) - k2
+    {
+        let qk = qs[k2]
+        let res = first_answer(outs[k2])
+        if 0 <= qk.j && qk.j < len(jobs) && 0 <= qk.i && qk.i < len(jobs[qk.j].st) && qk.i < len(jobs[qk.j].g.vcs) && qk.j < len(cexs) {
+            jobs[qk.j].st[qk.i] = res
+            if res == "sat" {
+                var contradicts = false
+                if k2 < len(contra) {
+                    contradicts = has(lines_trimmed(contra[k2]), "unsat")
+                }
+                let jb = jobs[qk.j]
+                cexs[qk.j] = cexs[qk.j] + counterexample(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, contradicts, values_text(outs[k2]))
+            }
+        }
+        k2 = k2 + 1
+    }
+    var res = array(0, "")
+    j = 0
+    while j < len(jobs) && j < len(cexs)
+        invariant 0 <= j
+        decreases len(jobs) - j
+    {
+        res = push(res, verdict_line(jobs[j].name, jobs[j].st) + cexs[j])
+        j = j + 1
+    }
+    return res
+}
+
+fn join_all(xs: [Str]) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        o = o + xs[i]
         i = i + 1
     }
+    return o
+}
+
+// `(verdict NAME STATUS PROVED TOTAL)` for the answers st.
+fn verdict_line(name: Str, st: [Str]) -> Str {
     var proved = 0
     var failed = false
     var open = false
-    i = 0
+    var i = 0
     while i < len(st)
         invariant 0 <= i && i <= len(st) && 0 <= proved && proved <= i
         decreases len(st) - i
@@ -235,7 +397,7 @@ fn verdict(proc: Proc, z3: Str, g: G, name: Str, kind: Str) -> Str {
     } else if open {
         status = "unknown"
     }
-    return "(verdict " + name + " " + status + " " + to_str(proved) + " " + to_str(n) + ")\n" + cexs
+    return "(verdict " + name + " " + status + " " + to_str(proved) + " " + to_str(len(st)) + ")\n"
 }
 
 // ---- counterexamples
@@ -397,10 +559,15 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
     return "(cex " + to_str(vc.line) + ":" + to_str(vc.col) + " " + msg + ")\n" + shows + inputs
 }
 
-// The verdict on every function, in the format of `kei __vcs --verdicts`.
-pub fn prove(proc: Proc, z3: Str, units: [load.Unit]) -> Str {
+// The verdict on every function, in the format of `kei __vcs --verdicts`,
+// or on part `part` of `parts`: the functions part, part + parts, part +
+// 2 * parts, ... in order (`kei` runs the parts in parallel processes and
+// interleaves their verdicts).
+pub fn prove(proc: Proc, z3: Str, units: [load.Unit], part: Int, parts: Int) -> Str
+    requires 0 <= part && part < parts && parts <= 64
+{
     let prog = program_of(units)
-    var o = ""
+    var fis = array(0, 0)
     var i = 0
     while i < len(prog.fns)
         invariant 0 <= i && i <= len(prog.fns)
@@ -409,8 +576,50 @@ pub fn prove(proc: Proc, z3: Str, units: [load.Unit]) -> Str {
         let f = prog.fns[i]
         let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
         if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
-            o = o + verdict(proc, z3, gen_fn(prog, i), f.name, f.kind)
+            fis = push(fis, i)
         }
+        i = i + 1
+    }
+    return join_all(prove_part(proc, z3, prog, fis, part, parts))
+}
+
+// The verdicts on the functions fis[t], fis[t + step], ..., in batches of
+// eight to a solver process.
+fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int) -> [Str]
+    requires 0 <= t && 1 <= step && step <= 64
+{
+    var out = array(0, "")
+    var batch = array(0, 0)
+    var i = t
+    while i < len(fis)
+        invariant 0 <= i
+        decreases len(fis) - i
+    {
+        batch = push(batch, fis[i])
+        if len(batch) == 8 {
+            out = append_strs_to(out, verdicts(proc, z3, prog, batch))
+            batch = array(0, 0)
+        }
+        if i >= len(fis) - step {
+            i = len(fis)
+        } else {
+            i = i + step
+        }
+    }
+    if len(batch) > 0 {
+        out = append_strs_to(out, verdicts(proc, z3, prog, batch))
+    }
+    return out
+}
+
+fn append_strs_to(xs: [Str], ys: [Str]) -> [Str] {
+    var o = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i && i <= len(ys)
+        decreases len(ys) - i
+    {
+        o = push(o, ys[i])
         i = i + 1
     }
     return o
