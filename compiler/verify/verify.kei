@@ -218,6 +218,10 @@ pub struct Prog {
     e_ref: [Bool],
     s_port: [Bool],
     e_port: [Bool],
+    // the stability measurement's perturbation (roadmap V1, `kei verify
+    // --stability`): nonzero sets Z3's random seeds and reorders the facts
+    // of the fast pass; 0 for an ordinary proof
+    seed: Int,
 }
 
 // An action `A@a` of an actor, the protocol action `P@a` that it
@@ -319,7 +323,7 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), grp: array(0, 0),
         rec_types: array(0, ""), rec_specs: false,
         steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }),
-        s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false) }
+        s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), seed: 0 }
     var actors = array(0, UK { u: 0, k: 0 })
     var protocols = array(0, UK { u: 0, k: 0 })
     var trefs = array(0, TRefs { name: "", refs: array(0, ""), data: false })

@@ -18,9 +18,7 @@ use std::process::Command;
 fn vcs(kei: &str, root: &Path, path: &str, mode: &str, port: bool) -> Option<String> {
     let mut cmd = Command::new(kei);
     cmd.current_dir(root).arg("__vcs");
-    if !mode.is_empty() {
-        cmd.arg(mode);
-    }
+    cmd.args(mode.split_whitespace());
     if port {
         cmd.arg("--kei");
     }
@@ -90,6 +88,14 @@ fn kei_verifier_generates_the_same_obligations() {
 #[test]
 fn kei_verifier_writes_the_same_solver_scripts() {
     let same = compare("--smt");
+    assert!(same >= 4950, "only {same} functions compared");
+}
+
+/// The scripts of a run of `kei verify --stability`: the same seeds and the
+/// same reordered facts.
+#[test]
+fn kei_verifier_writes_the_same_perturbed_scripts() {
+    let same = compare("--smt --seed 7");
     assert!(same >= 4950, "only {same} functions compared");
 }
 

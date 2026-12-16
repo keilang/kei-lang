@@ -4121,20 +4121,31 @@ fn perturb_options(seed: u64) -> String {
     format!("(set-option :smt.random_seed {s})\n(set-option :sat.random_seed {s})\n")
 }
 
-/// A fixed pseudo-random key for reordering facts under a seed.
+/// A fixed pseudo-random key for reordering facts under a seed: `x + 1`
+/// times a multiplier chosen by the seed, modulo the prime 2^31 - 1, which
+/// orders the ids below 2^31 - 2 differently for each multiplier. Plain
+/// integer arithmetic, so that compiler/verify computes the same keys.
 fn mix(seed: u64, x: u64) -> u64 {
-    let mut z = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ x.wrapping_add(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    if seed == 0 || x >= 2_147_483_646 {
+        return x;
+    }
+    let m = 1 + (seed % 1_000_000_007) * 2_654_435_761 % 2_147_483_646;
+    (x + 1) * m % 2_147_483_647
 }
 
 /// Verify without the cache under perturbation `seed` (nonzero), returning
 /// the outcome and the solver time of each function in seconds.
-pub fn verify_perturbed(prog: &Program, timeout_ms: u64, seed: u64) -> (Outcome, Vec<(String, f64)>) {
+/// With compiler/verify (ADR 0068), each function is a request of its own
+/// to a `keifront --serve` process given the seed, and its time is that of
+/// the request.
+pub fn verify_perturbed(src: &Source, timeout_ms: u64, seed: u64) -> (Outcome, Vec<(String, f64)>) {
     PERTURB.store(seed, std::sync::atomic::Ordering::Relaxed);
     SOLVER_TIMES.lock().unwrap().clear();
-    let out = verify_rust(prog, timeout_ms, false);
+    let out = if kei_verifier() {
+        verify_kei(std::slice::from_ref(src), timeout_ms, false).remove(0)
+    } else {
+        verify_rust(src.prog, timeout_ms, false)
+    };
     PERTURB.store(0, std::sync::atomic::Ordering::Relaxed);
     let times = std::mem::take(&mut *SOLVER_TIMES.lock().unwrap());
     (out, times)
@@ -4473,9 +4484,11 @@ fn kei_round(srcs: &[Source], fnss: &[Vec<&FnDecl>], todo: &[Vec<usize>], timeou
         by_cost.sort_by_key(|&(w, i)| (std::cmp::Reverse(w), i));
         let total: usize = by_cost.iter().map(|&(w, _)| w).sum();
         let cap = (total / (cores * 8)).max(1);
+        // a perturbed run times each function: one to a request
+        let most = if perturb_seed() != 0 { 1 } else { 16 };
         let mut batch: (Vec<usize>, usize) = (Vec::new(), 0);
         for (w, i) in by_cost {
-            if !batch.0.is_empty() && (batch.1 + w > cap || batch.0.len() == 16) {
+            if !batch.0.is_empty() && (batch.1 + w > cap || batch.0.len() == most) {
                 jobs.push((pi, std::mem::take(&mut batch.0), batch.1));
                 batch.1 = 0;
             }
@@ -4529,6 +4542,24 @@ fn kei_round(srcs: &[Source], fnss: &[Vec<&FnDecl>], todo: &[Vec<usize>], timeou
     }
 }
 
+/// The keifront processes a stability run has finished with: the package
+/// path, the time limit, the process.
+static IDLE_SERVERS: std::sync::Mutex<Vec<(String, u64, crate::front::FrontServer)>> = std::sync::Mutex::new(Vec::new());
+
+/// A process a stability run left for the package at `path` with the same
+/// time limit, perturbed now with `seed`.
+fn idle_server(path: &str, timeout_ms: u64, seed: u64) -> Option<crate::front::FrontServer> {
+    if seed == 0 {
+        return None;
+    }
+    let mut idle = IDLE_SERVERS.lock().unwrap();
+    let k = idle.iter().position(|(p, t, _)| p == path && *t == timeout_ms)?;
+    let (_, _, mut s) = idle.swap_remove(k);
+    drop(idle);
+    s.set_seed(seed).ok()?;
+    Some(s)
+}
+
 /// Run the jobs (package, functions, weight) in that order on `cores`
 /// threads. Each thread keeps a keifront process for each package it has
 /// worked on (`keifront --serve`), which loads the program once and keeps
@@ -4548,6 +4579,7 @@ fn run_kei_jobs(
         for _ in 0..cores.min(jobs.len()) {
             sc.spawn(|| {
                 let mut servers: HashMap<usize, crate::front::FrontServer> = HashMap::new();
+                let seed = perturb_seed();
                 loop {
                     let j = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some((pi, is, _)) = jobs.get(j) else { break };
@@ -4556,7 +4588,9 @@ fn run_kei_jobs(
                     let server = match servers.entry(*pi) {
                         std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                         std::collections::hash_map::Entry::Vacant(e) => {
-                            match crate::front::FrontServer::start(srcs[*pi].path, timeout_ms) {
+                            match idle_server(srcs[*pi].path, timeout_ms, seed)
+                                .map_or_else(|| crate::front::FrontServer::start(srcs[*pi].path, timeout_ms, seed), Ok)
+                            {
                                 Ok(s) => e.insert(s),
                                 Err(err) => {
                                     if trace {
@@ -4567,8 +4601,15 @@ fn run_kei_jobs(
                             }
                         }
                     };
+                    let t0 = std::time::Instant::now();
                     match server.prove(&names) {
-                        Ok(out) => got[*pi].lock().unwrap().extend(read_verdicts(&out, srcs[*pi].files, &fs)),
+                        Ok(out) => {
+                            if seed != 0 {
+                                let t = t0.elapsed().as_secs_f64();
+                                SOLVER_TIMES.lock().unwrap().extend(names.iter().map(|n| (n.clone(), t)));
+                            }
+                            got[*pi].lock().unwrap().extend(read_verdicts(&out, srcs[*pi].files, &fs))
+                        }
                         Err(err) => {
                             if trace {
                                 eprintln!("trace verify: compiler/verify failed on {}: {err}", srcs[*pi].path);
@@ -4576,6 +4617,12 @@ fn run_kei_jobs(
                             servers.remove(pi);
                         }
                     }
+                }
+                // the runs of a stability measurement use the same
+                // processes, which have loaded the program already
+                if seed != 0 {
+                    let mut idle = IDLE_SERVERS.lock().unwrap();
+                    idle.extend(servers.into_iter().map(|(pi, s)| (srcs[pi].path.to_string(), timeout_ms, s)));
                 }
             });
         }
@@ -4916,7 +4963,7 @@ pub fn run_probes_at(path: &str, prog: &Program, jobs: &[(FnDecl, Probe)], timeo
                         let b = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(batch) = batches.get(b) else { break };
                         if server.is_none() {
-                            match crate::front::FrontServer::start(path, timeout_ms) {
+                            match crate::front::FrontServer::start(path, timeout_ms, 0) {
                                 Ok(s) => server = Some(s),
                                 Err(_) => break,
                             }
@@ -5631,7 +5678,8 @@ pub fn dump_verdicts(prog: &Program, files: &[String]) -> String {
 /// (`;; chunk`), then the exact pass's header (`;; exact`) and the query of
 /// every obligation (`;; vc I`), as if each fell through to it. `kei __vcs
 /// --smt` (roadmap R2e), which compiler/verify must reproduce exactly.
-pub fn dump_smt(prog: &Program) -> String {
+pub fn dump_smt(prog: &Program, seed: u64) -> String {
+    PERTURB.store(seed, std::sync::atomic::Ordering::Relaxed);
     let ctx = ProgCtx::new(prog);
     let mut o = String::new();
     for f in prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name)) {

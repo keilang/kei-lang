@@ -837,11 +837,13 @@ fn provable(prog: Prog, i: Int) -> Bool {
 // Proves the functions named in requests, one request to a line of
 // standard input with the names separated by tabs, until the input ends:
 // for each request, the verdicts on its functions in the format of `prove`,
-// then a line `@@end`. One solver process serves all requests. `kei` keeps
-// such a process for each package and core and hands out the functions as
-// the processes become free (ADR 0069).
+// then a line `@@end`. A request `?seed\tN` sets the perturbation of
+// `kei verify --stability` (see Prog.seed) for the requests after it, and
+// `?probe\t...` asks for probes (see probe_verdicts). One solver process
+// serves all requests. `kei` keeps such a process for each package and core
+// and hands out the functions as the processes become free (ADR 0069).
 pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
-    let prog = program_of(units)
+    var prog = program_of(units)
     var solver = new_solver(z3)
     var done = false
     var n = 0
@@ -852,7 +854,15 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
         let req = os.read_line(io)
         match req {
             os.Line(l) => {
-                if starts(l, "?probe\t") {
+                if starts(l, "?seed\t") {
+                    // the perturbation of the stability measurement, for
+                    // the requests that follow
+                    let seed = number(substr(l, 6, len(l)))
+                    if seed >= 0 {
+                        prog.seed = seed
+                    }
+                    os.print(io, "@@end\n")
+                } else if starts(l, "?probe\t") {
                     let items = split_tabs(substr(l, 7, len(l)))
                     let pv = probe_verdicts(io, &solver, prog, items, timeout)
                     os.print(io, pv + "@@end\n")
