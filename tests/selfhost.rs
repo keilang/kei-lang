@@ -284,6 +284,25 @@ fn embedded_runtime_is_up_to_date() {
     assert!(got == want, "compiler/genrt/genrt.kei is stale; run `KEI_REGEN=1 cargo test --test selfhost`");
 }
 
+/// compiler/seed/keifront.c is the C that keifront makes of its own
+/// sources (roadmap R6c): `kei` builds the front end from it, so no other
+/// compiler is needed. `KEI_REGEN=1` rewrites it (after a change to the
+/// generated stdlib or genrt, build again and run it once more: the seed is
+/// made from the sources embedded in `kei`).
+#[test]
+fn keifront_seed_is_up_to_date() {
+    let o = kei(&["__seed"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let want = String::from_utf8(o.stdout).unwrap();
+    assert!(want.starts_with("/* keifront, compiled by itself") && want.contains("int main("), "{}", &want[..want.len().min(500)]);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("compiler/seed/keifront.c");
+    if std::env::var("KEI_REGEN").is_ok() {
+        std::fs::write(&path, &want).unwrap();
+    }
+    let got = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(got == want, "compiler/seed/keifront.c is stale; run `KEI_REGEN=1 cargo test --test selfhost`");
+}
+
 fn lit(text: &str) -> String {
     let mut o = String::from("\"");
     for c in text.chars() {

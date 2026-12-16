@@ -2,14 +2,17 @@
 //! (ADR 0001), or the Rust one (stage0) with `KEI_STAGE0=1`.
 //!
 //! The Kei front end is the program compiler/keifront. Its sources are
-//! embedded in this executable; on first use they are written to the cache
-//! and built with the stage0 pipeline. The build erases run-time checks
+//! embedded in this executable, and so is the C that keifront makes of
+//! them (compiler/seed/keifront.c, roadmap R6c). On first use keifront is
+//! built from that C; when the sources have changed since the seed was
+//! made, the seed's keifront first writes the C of the current sources
+//! (it compiles itself, ADR 0070). The build erases run-time checks
 //! without re-proving: the embedded sources are exactly the ones CI verifies
 //! in strict mode (and `cargo test` checks the list is complete).
 
 use crate::ast::Program;
 use crate::diag::{Diag, Span};
-use crate::{astparse, codegen, loader, names, typeck};
+use crate::{astparse, loader, typeck};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -41,6 +44,32 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("verify/lean.kei", include_str!("../compiler/verify/lean.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
+
+/// The C of keifront, made by keifront from SOURCES (see [`seed_key`]).
+/// `KEI_REGEN=1 cargo test --test selfhost` writes it again.
+pub const SEED: &str = include_str!("../compiler/seed/keifront.c");
+
+/// The first line of a seed made from these sources: when the embedded
+/// seed starts with it, it is the C of the current sources.
+pub fn seed_header() -> String {
+    format!(
+        "/* keifront, compiled by itself from compiler/ (sources {}); KEI_REGEN=1 cargo test --test selfhost writes it */\n",
+        seed_key()
+    )
+}
+
+/// A hash of the embedded sources.
+fn seed_key() -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for (p, s) in SOURCES {
+        h.update(p);
+        h.update([0]);
+        h.update(s);
+        h.update([0]);
+    }
+    h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
 
 pub type Loaded = (Program, Vec<String>);
 pub type Failed = (Vec<Diag>, Vec<String>);
@@ -346,7 +375,7 @@ pub fn keifront() -> Result<PathBuf, String> {
         std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
         std::fs::write(&f, s).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
     }
-    let built = build_trusted(&src.join("keifront"), &tmp.join("keifront"))?;
+    let built = bootstrap(&tmp, &src.join("keifront"))?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     if std::fs::rename(&built, &bin).is_err() && !bin.exists() {
         return Err(format!("cannot install the Kei front end at {}", bin.display()));
@@ -355,17 +384,33 @@ pub fn keifront() -> Result<PathBuf, String> {
     Ok(bin)
 }
 
-fn build_trusted(pkg: &Path, out: &Path) -> Result<PathBuf, String> {
-    let (mut prog, _) = load_stage0(&pkg.display().to_string()).map_err(|(ds, _)| {
-        format!("cannot build the Kei front end: {}", ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))
-    })?;
-    names::rename_program(&mut prog, &mut |_, s| names::c_ident_in_place(s));
-    let mut cg = codegen::Cg::new(&prog, codegen::Mode::Trusted);
-    cg.set_prune_dead(true);
-    cg.program();
-    cg.c_main();
-    let c = out.with_extension("c");
-    std::fs::write(&c, cg.finish()).map_err(|e| format!("cannot write {}: {e}", c.display()))?;
-    crate::compile_c(&c, out, None, None, "-O2 -s").map_err(|e| format!("cannot build the Kei front end: {e}"))?;
-    Ok(out.to_path_buf())
+/// Build keifront in `tmp` from the embedded seed: directly when the seed
+/// is the C of the current sources (`pkg`), else by a quick build of the
+/// seed that writes the C of the current sources.
+fn bootstrap(tmp: &Path, pkg: &Path) -> Result<PathBuf, String> {
+    let fail = |e: String| format!("cannot build the Kei front end: {e}");
+    let out = tmp.join("keifront");
+    let c = tmp.join("keifront.c");
+    if !SEED.starts_with(&seed_header()) {
+        let seed_c = tmp.join("seed.c");
+        let seed = tmp.join("seed");
+        std::fs::write(&seed_c, SEED).map_err(|e| fail(format!("cannot write {}: {e}", seed_c.display())))?;
+        crate::compile_c(&seed_c, &seed, None, None, "-O0").map_err(fail)?;
+        let path = pkg.display().to_string();
+        let mut cmd = front_command(&seed, &path, &["--c", "--trusted"])
+            .map_err(|(ds, _)| fail(ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; ")))?;
+        let o = cmd.output().map_err(|e| fail(format!("cannot run {}: {e}", seed.display())))?;
+        if !o.status.success() || o.stdout.is_empty() {
+            return Err(fail(format!(
+                "the seed's front end fails on the current sources: {}{}",
+                String::from_utf8_lossy(&o.stdout).trim(),
+                String::from_utf8_lossy(&o.stderr).trim()
+            )));
+        }
+        std::fs::write(&c, &o.stdout).map_err(|e| fail(format!("cannot write {}: {e}", c.display())))?;
+    } else {
+        std::fs::write(&c, SEED).map_err(|e| fail(format!("cannot write {}: {e}", c.display())))?;
+    }
+    crate::compile_c(&c, &out, None, None, "-O2 -s").map_err(fail)?;
+    Ok(out)
 }

@@ -347,7 +347,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c and keic2.c are identical
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-The Kei type checker reports the same diagnostics (code, position, message, hint) in the same order as the Rust one. By default, the `kei` command itself loads and type-checks programs with the Kei front end (`compiler/keifront`), and new language features are implemented only in `compiler/` ([ADR 0001](docs/adr/0001-kei-compiler-is-primary.md), Japanese). By default, `kei verify` also proves with the Kei verifier (`compiler/verify`), which runs Z3 itself. `cargo test` checks that it generates exactly the same obligations and Z3 scripts as the Rust one for every function and reaches the same verdicts, with the same diagnostics and counterexamples ([ADR 0066](docs/adr/0066-verifier-port-by-identical-obligations.md), [ADR 0068](docs/adr/0068-kei-verifier-by-default.md), Japanese). Spec checks (`--spec-check`), stability runs (`--stability`) and the proofs of loop invariant candidates also run on the Kei verifier. By default, `kei build` also generates C with the Kei code generator (`compiler/gen`); `cargo test` checks that it writes exactly the same C as the Rust one for every program in the repository (`kei __c [--kei] PATH` prints both C outputs for comparison). The same goes for the PBT harness of `kei test`, the program run by `kei test --simulate` and the explorer of `kei check-protocol` (`kei __c --harness`, `--simulate`, `--explore`). `KEI_RUST_CODEGEN=1` switches back to the Rust code generator. The verification cache stays in Rust for now; it reads the front end's output back in the `kei core` format. It too is being moved to Kei, with its output compared against the Rust implementation (roadmap R6, [ADR 0070](docs/adr/0070-rust-removal-plan.md), Japanese). `KEI_RUST_VERIFY=1` switches back to the Rust verifier. `KEI_STAGE0=1` switches back to the Rust front end.
+The Kei type checker reports the same diagnostics (code, position, message, hint) in the same order as the Rust one. By default, the `kei` command itself loads and type-checks programs with the Kei front end (`compiler/keifront`), and new language features are implemented only in `compiler/` ([ADR 0001](docs/adr/0001-kei-compiler-is-primary.md), Japanese). By default, `kei verify` also proves with the Kei verifier (`compiler/verify`), which runs Z3 itself. `cargo test` checks that it generates exactly the same obligations and Z3 scripts as the Rust one for every function and reaches the same verdicts, with the same diagnostics and counterexamples ([ADR 0066](docs/adr/0066-verifier-port-by-identical-obligations.md), [ADR 0068](docs/adr/0068-kei-verifier-by-default.md), Japanese). Spec checks (`--spec-check`), stability runs (`--stability`) and the proofs of loop invariant candidates also run on the Kei verifier. On first use, `kei` builds keifront from the C that keifront made of itself (`compiler/seed/keifront.c`), without the Rust front end. By default, `kei build` also generates C with the Kei code generator (`compiler/gen`); `cargo test` checks that it writes exactly the same C as the Rust one for every program in the repository (`kei __c [--kei] PATH` prints both C outputs for comparison). The same goes for the PBT harness of `kei test`, the program run by `kei test --simulate` and the explorer of `kei check-protocol` (`kei __c --harness`, `--simulate`, `--explore`). `KEI_RUST_CODEGEN=1` switches back to the Rust code generator. The verification cache stays in Rust for now; it reads the front end's output back in the `kei core` format. It too is being moved to Kei, with its output compared against the Rust implementation (roadmap R6, [ADR 0070](docs/adr/0070-rust-removal-plan.md), Japanese). `KEI_RUST_VERIFY=1` switches back to the Rust verifier. `KEI_STAGE0=1` switches back to the Rust front end.
 
 ## Current limitations
 
@@ -422,7 +422,7 @@ kei verify examples/search.kei --spec-check        # report contradictory requir
 
 ```
 src/
-  front.rs                      front-end selection (default: compiler/keifront in Kei; KEI_STAGE0=1: Rust)
+  front.rs                      front-end selection (default: compiler/keifront in Kei; KEI_STAGE0=1: Rust) and building keifront from compiler/seed
   astdump.rs  astparse.rs       kei core format writer and parser (boundary with the Kei front end)
   lexer.rs  parser.rs  ast.rs   Rust front end (stage0, frozen)
   loader.rs  modsys.rs          packages and imports, kei.mod / kei.sum / MVS / git fetching
@@ -440,6 +440,7 @@ src/
   main.rs                       CLI
 std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/hashmap, std/json, std/encoding, std/http, std/tls and std/x509 are proved; std/os, std/net and std/crypto include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
+compiler/seed/keifront.c        the C that keifront made of itself (`kei` builds keifront from it on first use)
 ```
 
 ## Contributing

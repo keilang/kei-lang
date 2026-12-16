@@ -377,6 +377,7 @@ fn main() {
         "__outputs" => exit(cmd_outputs(&args[1..])),
         "__vcs" => exit(cmd_vcs(&args[1..])),
         "__c" => exit(cmd_c(&args[1..])),
+        "__seed" => exit(cmd_seed()),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -1238,6 +1239,36 @@ fn build_c(path: &str, prog: &Program, mode: codegen::Mode) -> String {
         Err(e) => {
             eprintln!("note: compiler/gen failed ({e}); using the Rust code generator");
             c_source(prog, mode)
+        }
+    }
+}
+
+/// `kei __seed`: compiler/seed/keifront.c as it should be, the C that
+/// keifront makes of its own embedded sources (roadmap R6c).
+fn cmd_seed() -> i32 {
+    let dir = std::env::temp_dir().join(format!("kei-seed-{}", std::process::id()));
+    let src = dir.join("compiler");
+    for (p, text) in front::SOURCES {
+        let f = src.join(p);
+        if std::fs::create_dir_all(f.parent().unwrap()).and_then(|()| std::fs::write(&f, text)).is_err() {
+            eprintln!("kei __seed: cannot write {}", f.display());
+            return 1;
+        }
+    }
+    let c = front::kei_c(&src.join("keifront").display().to_string(), true);
+    let _ = std::fs::remove_dir_all(&dir);
+    match c {
+        Ok(c) if !c.is_empty() => {
+            print!("{}{c}", front::seed_header());
+            0
+        }
+        Ok(_) => {
+            eprintln!("kei __seed: no C");
+            1
+        }
+        Err(e) => {
+            eprintln!("kei __seed: {e}");
+            1
         }
     }
 }
