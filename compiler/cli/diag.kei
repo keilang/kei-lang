@@ -1,0 +1,115 @@
+// Diagnostics as `kei` shows them: the line `file:line:col: error[CODE]:
+// message`, the source line with a caret under the word it points at, the
+// hint, and the repair `kei fix` would make.
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+// Replace the text from (line, col) up to, not including, (end_line,
+// end_col) with `text`. Lines and columns count from 1, in characters.
+pub struct Edit {
+    line: Int,
+    col: Int,
+    end_line: Int,
+    end_col: Int,
+    text: Str,
+}
+
+// A repair: what it does ("replace `let mut` with `var`") and its edits.
+pub struct Fix {
+    description: Str,
+    edits: [Edit],
+}
+
+// A diagnostic with what `kei` adds to it: its severity, the source line it
+// points at, and a repair.
+pub struct Note {
+    d: load.Diag,
+    severity: Str,
+    has_source: Bool,
+    source: Str,
+    has_fix: Bool,
+    fix: Fix,
+}
+
+pub fn no_fix() -> Fix {
+    return Fix { description: "", edits: array(0, Edit { line: 0, col: 0, end_line: 0, end_col: 0, text: "" }) }
+}
+
+// An error without a source line or a repair.
+pub fn note(d: load.Diag) -> Note {
+    return Note { d: d, severity: "error", has_source: false, source: "", has_fix: false, fix: no_fix() }
+}
+
+// The diagnostic as text, over several lines.
+pub fn render(n: Note) -> Str {
+    let d = n.d
+    var s = ""
+    if d.file == "" && d.line == 0 {
+        s = n.severity + "[" + d.code + "]: " + d.msg
+    } else {
+        s = d.file + ":" + to_str(d.line) + ":" + to_str(d.col) + ": " + n.severity + "[" + d.code + "]: " + d.msg
+    }
+    if n.has_source {
+        s = s + excerpt(n.source, d.line, d.col)
+    }
+    if d.hint != "" {
+        s = s + "\n  hint: " + d.hint
+    }
+    if n.has_fix {
+        s = s + "\n  fix: " + n.fix.description + " (`kei fix` applies it)"
+    }
+    return s
+}
+
+// The source line with its number and a `^~~~` under the word at `col`:
+//
+//      |
+//    3 |     y = 3
+//      |     ^
+fn excerpt(src: Str, line: Int, col: Int) -> Str {
+    if col <= 0 {
+        return ""
+    }
+    let num = to_str(line)
+    var pad = ""
+    while len(pad) < len(num)
+        decreases len(num) - len(pad)
+    {
+        pad = pad + " "
+    }
+    let cs = chars(src)
+    var start = col - 1
+    if start > len(cs) {
+        start = len(cs)
+    }
+    var end = start
+    while end < len(cs) && is_word(cs[end]) && is_word(cs[start])
+        invariant start <= end && end <= len(cs)
+        decreases len(cs) - end
+    {
+        end = end + 1
+    }
+    var tildes = ""
+    var k = start + 1
+    while k < end
+        invariant start + 1 <= k
+        decreases end - k
+    {
+        tildes = tildes + "~"
+        k = k + 1
+    }
+    // keep tabs so the caret lines up under the source
+    var lead = ""
+    var i = 0
+    while i < start
+        invariant 0 <= i && i <= start
+        decreases start - i
+    {
+        if is_byte(cs[i], '\t') {
+            lead = lead + "\t"
+        } else {
+            lead = lead + " "
+        }
+        i = i + 1
+    }
+    return "\n  " + pad + " |\n  " + num + " | " + src + "\n  " + pad + " | " + lead + "^" + tildes
+}

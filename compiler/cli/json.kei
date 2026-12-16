@@ -1,0 +1,190 @@
+// JSON as `kei --json` prints it: indented by two spaces, members in the
+// order they were added, and strings escaped as serde_json escapes them.
+import "std/json"
+
+// `v` as indented text (nesting deeper than 1000 levels is cut off as null).
+pub fn pretty(v: json.Json) -> Str {
+    var o = ""
+    write(&o, v, "", 1000)
+    return o
+}
+
+fn write(inout o: Str, v: json.Json, ind: Str, fuel: Int)
+    requires 0 <= fuel && fuel <= 1000
+    decreases 2 * fuel + 1
+{
+    match v {
+        json.Null => {
+            o = o + "null"
+        }
+        json.Bool(b) => {
+            if b {
+                o = o + "true"
+            } else {
+                o = o + "false"
+            }
+        }
+        json.Num(t) => {
+            o = o + t
+        }
+        json.Text(t) => {
+            o = o + quote(t)
+        }
+        json.Arr(xs) => {
+            if fuel == 0 {
+                o = o + "null"
+                return
+            }
+            write_array(&o, xs, ind, fuel - 1)
+        }
+        json.Obj(ms) => {
+            if fuel == 0 {
+                o = o + "null"
+                return
+            }
+            write_object(&o, ms, ind, fuel - 1)
+        }
+    }
+}
+
+fn write_array(inout o: Str, xs: [json.Json], ind: Str, fuel: Int)
+    requires 0 <= fuel && fuel <= 1000
+    decreases 2 * fuel + 2
+{
+    if len(xs) == 0 {
+        o = o + "[]"
+        return
+    }
+    let inner = ind + "  "
+    o = o + "[\n"
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            o = o + ",\n"
+        }
+        o = o + inner
+        write(&o, xs[i], inner, fuel)
+        i = i + 1
+    }
+    o = o + "\n" + ind + "]"
+}
+
+fn write_object(inout o: Str, ms: [json.Member], ind: Str, fuel: Int)
+    requires 0 <= fuel && fuel <= 1000
+    decreases 2 * fuel + 2
+{
+    if len(ms) == 0 {
+        o = o + "{}"
+        return
+    }
+    let inner = ind + "  "
+    o = o + "{\n"
+    var i = 0
+    while i < len(ms)
+        invariant 0 <= i
+        decreases len(ms) - i
+    {
+        if i > 0 {
+            o = o + ",\n"
+        }
+        o = o + inner + quote(ms[i].key) + ": "
+        write(&o, ms[i].value, inner, fuel)
+        i = i + 1
+    }
+    o = o + "\n" + ind + "}"
+}
+
+fn hex(n: Int) -> Str
+    requires 0 <= n && n < 16
+{
+    return substr("0123456789abcdef", n, n + 1)
+}
+
+// A JSON string literal for `s`.
+pub fn quote(s: Str) -> Str {
+    var o = "\""
+    var run = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= run && run <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c < 32 || c == '"' || c == '\\' {
+            o = o + substr(s, run, i)
+            if c == '"' {
+                o = o + "\\\""
+            } else if c == '\\' {
+                o = o + "\\\\"
+            } else if c == '\n' {
+                o = o + "\\n"
+            } else if c == '\r' {
+                o = o + "\\r"
+            } else if c == '\t' {
+                o = o + "\\t"
+            } else if c == 8 {
+                o = o + "\\b"
+            } else if c == 12 {
+                o = o + "\\f"
+            } else {
+                o = o + "\\u00" + hex(c / 16) + hex(c % 16)
+            }
+            run = i + 1
+        }
+        i = i + 1
+    }
+    return o + substr(s, run, len(s)) + "\""
+}
+
+pub fn member(k: Str, v: json.Json) -> json.Member {
+    return json.Member { key: k, value: v }
+}
+
+pub fn text(s: Str) -> json.Json {
+    return json.Text(s)
+}
+
+// The diagnostic as `--json` shows it.
+pub fn note_json(n: Note) -> json.Json {
+    let d = n.d
+    var ms = array(0, member("code", text(d.code)))
+    ms = push(ms, member("severity", text(n.severity)))
+    ms = push(ms, member("message", text(d.msg)))
+    ms = push(ms, member("file", text(d.file)))
+    ms = push(ms, member("line", json.int(d.line)))
+    ms = push(ms, member("col", json.int(d.col)))
+    if d.reason != "" {
+        ms = push(ms, member("reason", text(d.reason)))
+    }
+    if d.hint != "" {
+        ms = push(ms, member("hint", text(d.hint)))
+    }
+    if n.has_fix {
+        ms = push(ms, member("fix", fix_json(n.fix)))
+    }
+    return json.Obj(ms)
+}
+
+fn fix_json(f: Fix) -> json.Json {
+    var es = array(0, json.Null)
+    var i = 0
+    while i < len(f.edits)
+        invariant 0 <= i
+        decreases len(f.edits) - i
+    {
+        let e = f.edits[i]
+        var ms = array(0, member("line", json.int(e.line)))
+        ms = push(ms, member("col", json.int(e.col)))
+        ms = push(ms, member("end_line", json.int(e.end_line)))
+        ms = push(ms, member("end_col", json.int(e.end_col)))
+        ms = push(ms, member("text", text(e.text)))
+        es = push(es, json.Obj(ms))
+        i = i + 1
+    }
+    var fs = array(0, member("description", text(f.description)))
+    fs = push(fs, member("edits", json.Arr(es)))
+    return json.Obj(fs)
+}
