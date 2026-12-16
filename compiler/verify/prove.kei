@@ -838,10 +838,12 @@ fn provable(prog: Prog, i: Int) -> Bool {
 // standard input with the names separated by tabs, until the input ends:
 // for each request, the verdicts on its functions in the format of `prove`,
 // then a line `@@end`. A request `?seed\tN` sets the perturbation of
-// `kei verify --stability` (see Prog.seed) for the requests after it, and
-// `?probe\t...` asks for probes (see probe_verdicts). One solver process
-// serves all requests. `kei` keeps such a process for each package and core
-// and hands out the functions as the processes become free (ADR 0069).
+// `kei verify --stability` (see Prog.seed) for the requests after it;
+// `?probe\t...` asks for probes (see probe_verdicts); and `?inv\t...` asks
+// for the verdict on a function with candidate loop invariants added (see
+// with_invariants). One solver process serves all requests. `kei` keeps
+// such a process for each package and core and hands out the functions as
+// the processes become free (ADR 0069).
 pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
     var prog = program_of(units)
     var solver = new_solver(z3)
@@ -862,6 +864,15 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
                         prog.seed = seed
                     }
                     os.print(io, "@@end\n")
+                } else if starts(l, "?inv\t") {
+                    // a function with candidate loop invariants added
+                    let x = with_invariants(prog, split_tabs(substr(l, 5, len(l))))
+                    if x.ok {
+                        let vs = verdict(io, &solver, x.prog, [x.fi], timeout)
+                        os.print(io, join_all(vs) + "@@end\n")
+                    } else {
+                        os.print(io, "@@end\n")
+                    }
                 } else if starts(l, "?probe\t") {
                     let items = split_tabs(substr(l, 7, len(l)))
                     let pv = probe_verdicts(io, &solver, prog, items, timeout)

@@ -820,41 +820,17 @@ struct Cand {
     text: String,
 }
 
-/// The function with the chosen candidates added to their loops.
-fn with_invariants(f: &FnDecl, cands: &[Cand], chosen: &[usize]) -> FnDecl {
-    fn go(ss: &mut [Stmt], cands: &[Cand], chosen: &[usize]) {
-        for s in ss.iter_mut() {
-            let span = s.span;
-            match &mut s.kind {
-                StmtKind::While { invariants, body, .. } => {
-                    for &i in chosen {
-                        if cands[i].site == span {
-                            let at = Span { line: span.line, col: MARK + i as u32, file: span.file };
-                            invariants.push(mark(&cands[i].expr, at));
-                        }
-                    }
-                    go(body, cands, chosen);
-                }
-                StmtKind::If { then_b, else_b, .. } => {
-                    go(then_b, cands, chosen);
-                    go(else_b, cands, chosen);
-                }
-                StmtKind::Match { arms, .. } => arms.iter_mut().for_each(|(_, b)| go(b, cands, chosen)),
-                StmtKind::Scope { body, .. } => go(body, cands, chosen),
-                _ => {}
-            }
-        }
-    }
-    let mut g = f.clone();
-    go(&mut g.body, cands, chosen);
-    g
-}
-
 /// Prove `f` with the chosen candidates: the candidates refuted, and the
 /// number of other failing obligations. None if the solver could not run.
 fn attempt(p: &mut crate::verify::Prover, f: &FnDecl, cands: &[Cand], chosen: &[usize], timeout: u64) -> Option<(Vec<usize>, usize)> {
-    let g = with_invariants(f, cands, chosen);
-    let (_, diags) = p.prove(&g, timeout).ok()?;
+    let invs: Vec<(Span, Expr)> = chosen
+        .iter()
+        .map(|&i| {
+            let at = Span { line: cands[i].site.line, col: MARK + i as u32, file: cands[i].site.file };
+            (cands[i].site, mark(&cands[i].expr, at))
+        })
+        .collect();
+    let (_, diags) = p.prove_with_invariants(f, &invs, timeout).ok()?;
     let mut bad = Vec::new();
     let mut other = 0;
     for d in diags.iter().filter(|d| d.severity == "error") {
@@ -871,7 +847,15 @@ fn attempt(p: &mut crate::verify::Prover, f: &FnDecl, cands: &[Cand], chosen: &[
 }
 
 /// Candidate invariants for `f`, which failed with `failures` errors.
-pub fn suggest(prog: &Program, f: &FnDecl, traces: &[TraceState], failures: usize, timeout: u64, deadline: Instant) -> Option<Suggestion> {
+pub fn suggest(
+    src: &crate::verify::Source,
+    f: &FnDecl,
+    traces: &[TraceState],
+    failures: usize,
+    timeout: u64,
+    deadline: Instant,
+) -> Option<Suggestion> {
+    let prog = src.prog;
     let cname = crate::names::c_ident(&f.name);
     let mut cands: Vec<Cand> = Vec::new();
     let mut measures = Vec::new();
@@ -893,7 +877,7 @@ pub fn suggest(prog: &Program, f: &FnDecl, traces: &[TraceState], failures: usiz
     if cands.is_empty() {
         return None;
     }
-    let mut p = crate::verify::Prover::new(prog);
+    let mut p = crate::verify::Prover::at(src);
     // first without quantifiers, which are slow to prove; then with all
     let simple: Vec<usize> = (0..cands.len()).filter(|&i| !quantified(&cands[i].expr)).collect();
     let (mut alive, mut other) = houdini(&mut p, f, &cands, simple, timeout, deadline)?;
