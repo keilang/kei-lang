@@ -945,3 +945,11 @@ fn f64_text(ns: [SN], i: Int) -> Str {
     }
     return sign + mant + "e" + to_str(kk - 1)
 }
+
+// The text of the F64 nearest to a decimal literal, as Rust's `{:?}` writes
+// it with ".0" added where it has no point (ast::float_lit): how the C
+// generator writes the literal.
+pub fn float_text(lit: Str) -> Str {
+    let ns = sx_parse(sx_tokens(fp_lit(lit)))
+    return f64_text(ns, sx_root(ns))
+}

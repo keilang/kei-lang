@@ -46,6 +46,11 @@
 // --prove does and a line `@@end` after each request, with one solver
 // process kept running (`kei verify` hands out the functions this way).
 //
+//   keifront --c [--trusted] [--resolved] [--dep MODULE DIR]... PATH
+//
+// prints the C program (package compiler/gen, roadmap R6), as `kei __c`
+// does: in checked mode, or with --trusted in trusted mode.
+//
 //   keifront --doc (md|html) [--private] OUT (--page REL NAME FILE...)...
 //
 // writes the documentation of each package NAME, made of the FILEs
@@ -54,6 +59,7 @@
 import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/doc"
 import "github.com/kunihiko-t/kei-lang/compiler/fmt"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
 import "github.com/kunihiko-t/kei-lang/compiler/mono"
@@ -286,6 +292,9 @@ fn main(io: Io) {
     var probes = false
     var seed = 0
     var mutants = false
+    // the C program, with --c; in trusted mode, with --c --trusted
+    var c = false
+    var trusted = false
     // the solver to run, with --prove and --serve
     var z3 = ""
     var serve = false
@@ -303,6 +312,13 @@ fn main(io: Io) {
                 seed = n
             }
             i = 3
+        }
+    } else if len(argv) > 0 && argv[0] == "--c" {
+        c = true
+        i = 1
+        if len(argv) > 1 && argv[1] == "--trusted" {
+            trusted = true
+            i = 2
         }
     } else if len(argv) > 0 && argv[0] == "--probes" {
         probes = true
@@ -410,7 +426,9 @@ fn main(io: Io) {
                 notes = notes + "(note " + parse.quote("generic function `" + m.unused[j] + "` is not verified: nothing instantiates it") + ")\n"
                 j = j + 1
             }
-            if vcs {
+            if c {
+                os.print(io, gen.generate(m.units, !trusted))
+            } else if vcs {
                 os.print(io, verify.vcs(m.units))
             } else if probes {
                 os.print(io, verify.probes(m.units))

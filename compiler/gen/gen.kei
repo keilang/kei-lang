@@ -12,6 +12,8 @@
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/genrt"
+// for the text of floating-point literals (verify.float_text)
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
 
 // ---- the program, indexed by name
 
@@ -178,7 +180,10 @@ fn c_names(p: parse.P) -> parse.P {
     {
         let n = nodes[k]
         if global_name(n.kind, n.text) {
-            let c = c_ident(n.text)
+            var c = c_ident(n.text)
+            if n.kind == "ty" {
+                c = c_type(n.text, len(n.text))
+            }
             if c != n.text {
                 var m = n
                 m.text = c
@@ -189,6 +194,22 @@ fn c_names(p: parse.P) -> parse.P {
     }
     q.nodes = nodes
     return q
+}
+
+// A type written as text (a monomorphized instance writes its type
+// arguments so, as in `Option<[Int]>`'s payload `[Int]`) with the names in
+// it made C identifiers: an array type stays one.
+fn c_type(t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if is_array(t) && fuel > 0 {
+        return "[" + c_type(substr(t, 1, len(t) - 1), fuel - 1) + "]"
+    }
+    if !global_name("ty", t) {
+        return t
+    }
+    return c_ident(t)
 }
 
 fn global_name(kind: Str, text: Str) -> Bool {
@@ -294,7 +315,12 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
                     ps = push(ps, Param { name: pn.text, ty: tstr(p, kid(pn, 0)), byref: pn.num == 1 })
                     j = j + 1
                 }
-                g.fns = push(g.fns, FDecl { name: n.text, kind: n.aux, unit: ui, params: ps, ret: tstr(p, kid(n, 1)),
+                // an opaque `spec fn` is compiled like any other
+                var kind = n.aux
+                if kind == "opaque" {
+                    kind = "spec"
+                }
+                g.fns = push(g.fns, FDecl { name: n.text, kind: kind, unit: ui, params: ps, ret: tstr(p, kid(n, 1)),
                     pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, body: kid(n, 5) })
             }
             i = i + 1
@@ -536,6 +562,9 @@ pub fn cty(g: Prog, t: Str) -> Str {
     let b = base(g, t)
     if b == "Int" {
         return "int64_t"
+    }
+    if b == "F64" {
+        return "double"
     }
     if b == "Bool" {
         return "bool"
@@ -905,6 +934,9 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         }
         return ce("INT64_C(" + to_str(n.num) + ")", "Int")
     }
+    if n.kind == "float" {
+        return ce("(" + verify.float_text(n.text) + ")", "F64")
+    }
     if n.kind == "bool" {
         return ce(n.text, "Bool")
     }
@@ -930,6 +962,9 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     }
     if n.kind == "neg" {
         let a = borrow(&g, x, inspec, f)
+        if base(g.prog, a.t) == "F64" {
+            return ce("(-" + a.c + ")", "F64")
+        }
         if inspec || !g.checked {
             return ce("(-" + a.c + ")", "Int")
         }
@@ -949,6 +984,21 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
             if op == "!=" {
                 return ce("(!kei_str_eq(" + a.c + ", " + b.c + "))", "Bool")
             }
+        }
+        if base(g.prog, a.t) == "F64" {
+            // IEEE 754 arithmetic; a result that is not finite fails the
+            // run-time check (ADR 0033)
+            let raw = "(" + a.c + " " + op + " " + b.c + ")"
+            if op == "+" || op == "-" || op == "*" || op == "/" {
+                if inspec && g.in_pre {
+                    return ce("kei_sp_f(" + raw + ")", "F64")
+                }
+                if !inspec && g.checked {
+                    return ce("kei_ck_f(" + raw + ", " + to_str(ln) + ")", "F64")
+                }
+                return ce(raw, "F64")
+            }
+            return ce(raw, "Bool")
         }
         var t = "Bool"
         if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
@@ -1167,6 +1217,210 @@ fn pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
     return out
 }
 
+// A fixed-width integer builtin (ADR 0017, 0030): the operation and the
+// kind, or "" for none. Names are C identifiers here: `rotr<U32>` arrives
+// as `rotr_x3c_U32_x3e_`.
+struct Fixed { op: Str, kind: Str }
+
+fn fixed_builtin(name: Str) -> Fixed {
+    if name == "wrap_byte" {
+        return Fixed { op: "wrap", kind: "Byte" }
+    }
+    if name == "wrap_u16" {
+        return Fixed { op: "wrap", kind: "U16" }
+    }
+    if name == "wrap_u32" {
+        return Fixed { op: "wrap", kind: "U32" }
+    }
+    if name == "wrap_i32" {
+        return Fixed { op: "wrap", kind: "I32" }
+    }
+    let ops = ["wrapping_add", "wrapping_sub", "wrapping_mul", "bit_and", "bit_or", "bit_xor", "bit_not", "shl", "shr", "rotl", "rotr"]
+    let kinds = ["Byte", "U16", "U32", "I32", "U64"]
+    var i = 0
+    while i < len(ops)
+        invariant 0 <= i && i <= len(ops)
+        decreases len(ops) - i
+    {
+        var j = 0
+        while j < len(kinds)
+            invariant 0 <= j && j <= len(kinds)
+            decreases len(kinds) - j
+        {
+            if name == ops[i] + "_x3c_" + kinds[j] + "_x3e_" {
+                return Fixed { op: ops[i], kind: kinds[j] }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return Fixed { op: "", kind: "" }
+}
+
+// The operations compute in `uint64_t` and wrap to the kind's stored range
+// (`I32` and `U64` keep the two's-complement pattern), so nothing is
+// undefined behaviour. Checked mode also checks operands and shift amounts.
+fn fixed_call(inout g: Cg, fx: Fixed, args: [Int], inspec: Bool, ln: Str, fuel: Int) -> CE
+    requires fuel >= 0
+    decreases fuel * 4 + 3
+{
+    var w = "32"
+    var lo = "-2147483648"
+    var hi = "2147483647"
+    if fx.kind == "Byte" {
+        w = "8"
+        lo = "0"
+        hi = "255"
+    } else if fx.kind == "U16" {
+        w = "16"
+        lo = "0"
+        hi = "65535"
+    } else if fx.kind == "U32" {
+        lo = "0"
+        hi = "4294967295"
+    } else if fx.kind == "U64" {
+        w = "64"
+        lo = "-9223372036854775808"
+        hi = "9223372036854775807"
+    }
+    let checked = !inspec && g.checked
+    let op = fx.op
+    let shift = op == "shl" || op == "shr" || op == "rotl" || op == "rotr"
+    var a = array(0, "")
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i && i <= len(args)
+        decreases len(args) - i
+    {
+        let bv = borrow(&g, args[i], inspec, fuel)
+        let v = bv.c
+        if !checked || op == "wrap" || (fx.kind == "U64" && !shift) {
+            a = push(a, v)
+        } else if shift && i == 1 {
+            a = push(a, "kei_fx_shamt(" + v + ", " + w + ", " + ln + ")")
+        } else if shift && fx.kind == "U64" {
+            a = push(a, v)
+        } else {
+            a = push(a, "kei_fx_arg(" + v + ", " + lo + ", " + hi + ", " + ln + ")")
+        }
+        i = i + 1
+    }
+    var x = ""
+    var y = ""
+    if len(a) > 0 {
+        x = a[0]
+    }
+    if len(a) > 1 {
+        y = a[1]
+    }
+    let ty = c_ident("std/core." + fx.kind)
+    if op == "bit_and" {
+        return ce("(" + x + " & " + y + ")", ty)
+    }
+    if op == "bit_or" {
+        return ce("(" + x + " | " + y + ")", ty)
+    }
+    if op == "bit_xor" {
+        return ce("(" + x + " ^ " + y + ")", ty)
+    }
+    if op == "shr" {
+        return ce("(int64_t)((uint64_t)" + x + " >> " + y + ")", ty)
+    }
+    if op == "rotl" {
+        return ce("kei_rotl(" + x + ", " + y + ", " + w + ")", ty)
+    }
+    if op == "rotr" {
+        return ce("kei_rotl(" + x + ", (" + w + " - " + y + ") & " + to_str(number_of(w) - 1) + ", " + w + ")", ty)
+    }
+    var v = x
+    if op == "wrapping_add" {
+        v = "(int64_t)((uint64_t)" + x + " + (uint64_t)" + y + ")"
+    } else if op == "wrapping_sub" {
+        v = "(int64_t)((uint64_t)" + x + " - (uint64_t)" + y + ")"
+    } else if op == "wrapping_mul" {
+        v = "(int64_t)((uint64_t)" + x + " * (uint64_t)" + y + ")"
+    } else if op == "bit_not" {
+        v = "(~" + x + ")"
+    } else if op == "shl" {
+        v = "(int64_t)((uint64_t)" + x + " << " + y + ")"
+    }
+    if fx.kind == "I32" {
+        return ce("kei_wrap_i32(" + v + ")", ty)
+    }
+    if fx.kind == "U64" {
+        return ce(v, ty)
+    }
+    return ce("kei_wrap_u(" + v + ", " + w + ")", ty)
+}
+
+fn number_of(w: Str) -> Int
+    ensures 8 <= result && result <= 64
+{
+    if w == "8" {
+        return 8
+    }
+    if w == "16" {
+        return 16
+    }
+    if w == "64" {
+        return 64
+    }
+    return 32
+}
+
+fn is_u64_builtin(name: Str) -> Bool {
+    return name == "u64_from" || name == "u64_to_int" || name == "u64_of" || name == "u64_hi" || name == "u64_lo" || name == "u64_lt" || name == "u64_le"
+}
+
+// The conversions between `U64` and `Int`/`U32`, and the unsigned
+// comparisons (ADR 0030). The value is the bit pattern in an `int64_t`.
+fn u64_conv(inout g: Cg, op: Str, args: [Int], inspec: Bool, ln: Str, fuel: Int) -> CE
+    requires fuel >= 0
+    decreases fuel * 4 + 3
+{
+    let checked = !inspec && g.checked
+    let bx = borrow(&g, kid_of(args, 0), inspec, fuel)
+    let x = bx.c
+    var y = ""
+    if len(args) > 1 {
+        let by = borrow(&g, args[1], inspec, fuel)
+        y = by.c
+    }
+    let u64t = c_ident("std/core.U64")
+    let u32t = c_ident("std/core.U32")
+    var nx = x
+    var hx = x
+    var hy = y
+    if checked {
+        nx = "kei_fx_arg(" + x + ", 0, INT64_MAX, " + ln + ")"
+        hx = "kei_fx_arg(" + x + ", 0, 4294967295, " + ln + ")"
+        hy = "kei_fx_arg(" + y + ", 0, 4294967295, " + ln + ")"
+    }
+    if op == "u64_from" {
+        return ce(nx, u64t)
+    }
+    if op == "u64_to_int" {
+        return ce(nx, "Int")
+    }
+    if op == "u64_of" {
+        return ce("(int64_t)(((uint64_t)" + hx + " << 32) | (uint64_t)" + hy + ")", u64t)
+    }
+    if op == "u64_hi" {
+        return ce("(int64_t)((uint64_t)" + x + " >> 32)", u32t)
+    }
+    if op == "u64_lo" {
+        return ce("(" + x + " & INT64_C(4294967295))", u32t)
+    }
+    if op == "u64_lt" {
+        return ce("((uint64_t)" + x + " < (uint64_t)" + y + ")", "Bool")
+    }
+    return ce("((uint64_t)" + x + " <= (uint64_t)" + y + ")", "Bool")
+}
+
+fn is_f64_builtin(name: Str) -> Bool {
+    return name == "f64_from" || name == "f64_to_int" || name == "f64_floor" || name == "f64_ceil" || name == "f64_sqrt" || name == "f64_abs"
+}
+
 fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) -> CE
     requires fuel >= 0
     decreases fuel * 4
@@ -1185,6 +1439,76 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
             return ce("kei_old_" + an.text, r.t)
         }
     }
+    let fx = fixed_builtin(name)
+    if fx.op != "" {
+        let r = fixed_call(&g, fx, args, inspec, ln, f)
+        return r
+    }
+    if is_u64_builtin(name) {
+        let r = u64_conv(&g, name, args, inspec, ln, f)
+        return r
+    }
+    if name == "__hash_mix" {
+        // a struct's or enum's hash takes one more part (L7b)
+        let a = borrow(&g, a0, inspec, f)
+        let h = borrow(&g, a1, inspec, f)
+        return ce("((int64_t)(((uint64_t)(" + a.c + ") * 31u + (uint64_t)(" + h.c + ")) % 2147483647u))", "Int")
+    }
+    if name == "__hash_int" || name == "__hash_str" || name == "__hash_bool" {
+        // a hash of a base type (L7b), as std/intmap and std/strmap hash
+        let x = borrow(&g, a0, inspec, f)
+        if name == "__hash_str" {
+            return ce("({ kei_arr *k_hs = " + x.c
+                + "; uint64_t k_h = 0; for (int64_t k_i = 0; k_i < k_hs->len; k_i++) k_h = k_h * 1000003u + k_hs->data[k_i] + 1u; (int64_t)(k_h % 2147483647u); })", "Int")
+        }
+        if name == "__hash_bool" {
+            return ce("((" + x.c + ") ? INT64_C(1) : INT64_C(0))", "Int")
+        }
+        return ce("({ int64_t k_m = (" + x.c + ") % INT64_C(2147483647); if (k_m < 0) k_m += INT64_C(2147483647); k_m * INT64_C(48271) % INT64_C(2147483647); })", "Int")
+    }
+    if name == "__show_str" || name == "__show_bool" || name == "__show_f64" || name == "__show_u64" {
+        // `to_str` of a base type other than Int (L7b)
+        let x = borrow(&g, a0, inspec, f)
+        return ce("kei_" + substr(name, 2, len(name)) + "(" + x.c + ")", "Str")
+    }
+    if name == "__str_le" || name == "__str_lt" {
+        // the bytewise order of strings (L7, ADR 0052)
+        let x = borrow(&g, a0, inspec, f)
+        let y = borrow(&g, a1, inspec, f)
+        var last = "<"
+        if name == "__str_le" {
+            last = "<="
+        }
+        return ce("({ kei_arr *k_x = " + x.c + ", *k_y = " + y.c
+            + "; int64_t k_n = k_x->len < k_y->len ? k_x->len : k_y->len; int k_c = k_n ? memcmp(k_x->data, k_y->data, (size_t)k_n) : 0; k_c < 0 || (k_c == 0 && k_x->len "
+            + last + " k_y->len); })", "Bool")
+    }
+    if is_f64_builtin(name) {
+        let checked = !inspec && g.checked
+        let x = borrow(&g, a0, inspec, f)
+        if name == "f64_from" {
+            return ce("((double)(" + x.c + "))", "F64")
+        }
+        if name == "f64_to_int" && checked {
+            return ce("kei_f64_to_int(" + x.c + ", " + ln + ")", "Int")
+        }
+        if name == "f64_to_int" {
+            return ce("((int64_t)(" + x.c + "))", "Int")
+        }
+        if name == "f64_floor" {
+            return ce("__builtin_floor(" + x.c + ")", "F64")
+        }
+        if name == "f64_ceil" {
+            return ce("__builtin_ceil(" + x.c + ")", "F64")
+        }
+        if name == "f64_sqrt" && checked {
+            return ce("kei_f64_sqrt(" + x.c + ", " + ln + ")", "F64")
+        }
+        if name == "f64_sqrt" {
+            return ce("__builtin_sqrt(" + x.c + ")", "F64")
+        }
+        return ce("__builtin_fabs(" + x.c + ")", "F64")
+    }
     if name == "println" {
         let an = nd(g, a1)
         if an.kind == "str" {
@@ -1193,7 +1517,9 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         let v = borrow(&g, a1, inspec, f)
         let b = base(g.prog, v.t)
         var fname = "kei_println_int"
-        if b == "Bool" {
+        if b == "F64" {
+            fname = "kei_println_f64"
+        } else if b == "Bool" {
             fname = "kei_println_bool"
         } else if b == "Str" {
             fname = "kei_println_s"
@@ -1573,7 +1899,7 @@ fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
         stmt_assert(&g, fi, s, ind, f)
         return
     }
-    if s.kind == "expr" {
+    if s.kind == "expr" && !lemma_call(g, s) {
         stmt_expr(&g, fi, s, ind, f)
         return
     }
@@ -2231,8 +2557,19 @@ fn inout_writeback(inout g: Cg, fi: Int, ind: Int) {
     }
 }
 
+// Lemmas are proofs: they and the statements calling them are erased.
 fn include_fn(g: Cg, f: FDecl) -> Bool {
-    return f.kind == "function" || (g.checked && f.kind != "extern")
+    return f.kind == "function" || (g.checked && f.kind != "extern" && f.kind != "lemma")
+}
+
+// A statement calling a lemma, erased with it.
+fn lemma_call(g: Cg, s: parse.Node) -> Bool {
+    let e = nd(g, kid(s, 0))
+    if e.kind != "call" {
+        return false
+    }
+    let fi = find_fn(g.prog, e.text)
+    return fi >= 0 && g.prog.fns[fi].kind == "lemma"
 }
 
 fn param_scope(f: FDecl) -> Frame {
@@ -2931,7 +3268,7 @@ fn reachable_fns(prog: Prog, checked: Bool) -> [Bool]
         }
         done[pick] = true
         let f = prog.fns[pick]
-        if f.kind != "extern" && 0 <= f.unit && f.unit < len(prog.units) {
+        if f.kind != "extern" && f.kind != "lemma" && 0 <= f.unit && f.unit < len(prog.units) {
             let p = prog.units[f.unit].p
             let fuel = small(len(p.nodes)) + 1
             if checked && f.kind != "spec" && f.name != "main" {
@@ -3041,7 +3378,7 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
         g.no_hoist = shallower(g.no_hoist)
         pop_scope(&g)
         var parent = ""
-        if !is_array(t.base) && t.base != "Int" && t.base != "Bool" && t.base != "Str" && !is_cap(t.base) && t.base != "()" {
+        if !is_array(t.base) && t.base != "Int" && t.base != "F64" && t.base != "Bool" && t.base != "Str" && !is_cap(t.base) && t.base != "()" {
             parent = "kt_" + t.base + "(k_self) && "
         }
         g.out = g.out + "static bool kt_" + t.name + "(" + bt + " k_self) { return " + parent + p.c + "; }\n"
