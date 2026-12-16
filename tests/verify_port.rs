@@ -88,10 +88,11 @@ fn kei_verifier_writes_the_same_solver_scripts() {
     assert!(same >= 4950, "only {same} functions compared");
 }
 
-/// Verdicts take a solver run per obligation, so they are compared on a
-/// sample: the examples (proved, failing and tested functions alike), the
-/// examples' assertions that contradict or do not decide the contracts,
-/// failing protocol actions, and the standard library's strings.
+/// Verdicts, with the values of each counterexample, take a solver run per
+/// obligation, so they are compared on a sample: the examples (proved,
+/// failing and tested functions alike), the examples' assertions that
+/// contradict or do not decide the contracts, failing protocol actions, the
+/// standard library's strings, and counterexamples of every kind of value.
 #[test]
 fn kei_verifier_reaches_the_same_verdicts() {
     let kei = env!("CARGO_BIN_EXE_kei");
@@ -103,6 +104,7 @@ fn kei_verifier_reaches_the_same_verdicts() {
         "tests/protocol/action_fails.kei",
         "std/strings",
         "tests/ord/ok.kei",
+        "tests/counterexample/values.kei",
     ] {
         sample.push(p.to_string());
     }

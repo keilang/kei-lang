@@ -4655,7 +4655,7 @@ pub fn dump_vcs(prog: &Program) -> String {
     let ctx = ProgCtx::new(prog);
     let mut o = String::new();
     for f in prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name)) {
-        let (g, _) = gen_vcs(&ctx, f, Probe::None);
+        let (g, params) = gen_vcs(&ctx, f, Probe::None);
         let _ = writeln!(o, "(fn {})", f.name);
         for (id, name, so, _) in &g.decls {
             let _ = writeln!(o, "(decl {id} {name} {so})");
@@ -4704,6 +4704,14 @@ pub fn dump_vcs(prog: &Program) -> String {
                 }
             }
         }
+        // the variables a counterexample of each obligation shows
+        let vars = |vs: &[(String, String, TypeRef)]| -> String {
+            vs.iter().map(|(u, c, t)| format!(" ({u} {c} {})", crate::ast::type_name(t))).collect()
+        };
+        for vc in &g.vcs {
+            let _ = writeln!(o, "(vars{})", vars(&vc.vars));
+        }
+        let _ = writeln!(o, "(params{})", vars(&params));
     }
     o
 }
@@ -4988,8 +4996,10 @@ fn fast_chunks(
 }
 
 /// The verdict on each function, with a 10-second timeout: `(verdict NAME
-/// STATUS PROVED TOTAL)`, or `(verdict NAME error)` when the solver could
-/// not be run. `kei __vcs --verdicts` (roadmap R2e), which compiler/verify
+/// STATUS PROVED TOTAL)`, then for each counterexample `(cex LINE:COL
+/// MESSAGE)` with the values it shows (`(show NAME VALUE)`) and the inputs
+/// that replay it (`(input NAME VALUE)`); `(verdict NAME error)` when the
+/// solver could not be run. `kei __vcs --verdicts` (roadmap R2e), which compiler/verify
 /// must reach by driving Z3 itself.
 pub fn dump_verdicts(prog: &Program) -> String {
     let ctx = ProgCtx::new(prog);
@@ -4997,13 +5007,24 @@ pub fn dump_verdicts(prog: &Program) -> String {
     let mut o = String::new();
     for f in prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name)) {
         match verify_probe_retry(&ctx, f, 10_000, &mut worker, Probe::None) {
-            Ok((r, _)) => {
+            Ok((r, diags)) => {
                 let st = match r.status {
                     Status::Proved => "proved",
                     Status::Failed => "failed",
                     Status::Unknown => "unknown",
                 };
                 let _ = writeln!(o, "(verdict {} {st} {} {})", f.name, r.proved, r.obligations);
+                // each counterexample: the values shown, then the inputs that replay it
+                for d in &diags {
+                    let Some(cex) = &d.counterexample else { continue };
+                    let _ = writeln!(o, "(cex {}:{} {})", d.line, d.col, d.message);
+                    for (u, v) in cex {
+                        let _ = writeln!(o, "(show {u} {v})");
+                    }
+                    for (u, v) in d.inputs.iter().flatten() {
+                        let _ = writeln!(o, "(input {u} {v})");
+                    }
+                }
             }
             Err(_) => {
                 let _ = writeln!(o, "(verdict {} error)", f.name);

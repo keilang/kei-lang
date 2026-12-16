@@ -1034,7 +1034,10 @@ fn refined(g: Prog, t: Str) -> Bool {
 // constants inside `(dat_* ..)` or `(str_* ..)`; `gated`: a quantified fact
 // over `dat_*` selectors that is not a type fact.
 struct Fact { text: Str, lhs: Int, tf: Bool, br: Bool, sb: Bool, sels: [Str], syms: [Int], tsels: [Str], imp: Bool, dat: [Int], gated: Bool }
-struct Vc { kind: Str, line: Int, col: Int, assume: [Int], goal: Str }
+// A variable in scope where an obligation arises: its name in the program,
+// its constant and its type (what a counterexample shows).
+struct Var { user: Str, smt: Str, ty: Str }
+struct Vc { kind: Str, line: Int, col: Int, assume: [Int], goal: Str, vars: [Var] }
 struct Decl { name: Str, sort: Str, ty: Str }
 struct Bind { name: Str, t: Str, ty: Str }
 // A term and its type.
@@ -1058,6 +1061,10 @@ struct G {
     // each long literal's constant and the facts of its length and its bytes
     slit_facts: [SlitF],
     vcs: [Vc],
+    // the variables in scope at the statement being evaluated
+    cur_vars: [Var],
+    // the parameters, as at entry
+    params: [Var],
     in_assert: Bool,
     // the recursion group and the measure of the function being verified
     mgrp: Int,
@@ -1098,7 +1105,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), fcache: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", line: 0, col: 0, assume: array(0, 0), goal: "" }), in_assert: false, mgrp: -1, mterm: "",
+        cache: ix_new(), fcache: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }) }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "", rec_defs_proof: "",
         revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "" }
@@ -1758,7 +1765,7 @@ fn push_def(inout g: G, inout assume: [Int], lhs: Int, text: Str) {
 }
 
 fn vc(inout g: G, kind: Str, line: Int, col: Int, assume: [Int], goal: Str) {
-    g.vcs = push(g.vcs, Vc { kind: kind, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal })
+    g.vcs = push(g.vcs, Vc { kind: kind, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, vars: g.cur_vars })
 }
 
 // The name an opaque spec fn is revealed by: its instances share it.
@@ -5145,6 +5152,7 @@ fn refinement(inout g: G, f: FDecl, st: State, step: Step, fuel: Int)
                 var a2 = ends[e].assume
                 let now = eval(&g, f.unit, fk, st.env, &a2, true, fuel - 1)
                 let goal = value_eq(g.prog, now.t, fin, ap.ty, 0, 64)
+                g.cur_vars = snapshot(f, st.env)
                 vc(&g, "the view's `" + ap.name + "` is what `" + step.proto + "." + step.label + "` makes it", line, col, a2, goal)
             }
             i = i + 1
@@ -5641,6 +5649,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         unported(&g, "nesting too deep")
         return one(st)
     }
+    g.cur_vars = snapshot(f, st.env)
     let u = f.unit
     let p = unit_p(g.prog, u)
     let s = parse.node(p, k)
@@ -6055,6 +6064,9 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         var scratch = array(0, 0)
         let x = eval(&g, u, d, b.env, &scratch, true, fuel - 1)
         d0 = x.t
+    }
+    g.cur_vars = snapshot(f, b.env)
+    if d >= 0 {
         vc(&g, "loop measure (decreases) is non-negative", dn.line, dn.col, b.assume, "(>= " + d0 + " 0)")
     }
     var out = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
@@ -6068,6 +6080,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         if end.returned {
             out = push(out, end)
         } else {
+            g.cur_vars = snapshot(f, end.env)
             i = 0
             while i < len(invs)
                 invariant 0 <= i && i <= len(invs)
@@ -6096,6 +6109,53 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
 
 // ---- functions
 
+// The variables in scope (src/verify.rs snapshot): the parameters in order,
+// then the locals by name.
+fn snapshot(f: FDecl, env: [Bind]) -> [Var] {
+    var out = array(0, Var { user: "", smt: "", ty: "" })
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        let j = env_get(env, f.params[i].name)
+        if j >= 0 {
+            out = push(out, Var { user: env[j].name, smt: env[j].t, ty: env[j].ty })
+        }
+        i = i + 1
+    }
+    let names = sorted_names(env)
+    i = 0
+    while i < len(names)
+        invariant 0 <= i && i <= len(names)
+        decreases len(names) - i
+    {
+        let n = names[i]
+        if !starts(n, "'") && !is_param(f, n) {
+            let j = env_get(env, n)
+            if j >= 0 {
+                out = push(out, Var { user: n, smt: env[j].t, ty: env[j].ty })
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn is_param(f: FDecl, n: Str) -> Bool {
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if f.params[i].name == n {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
 fn entry_state(inout g: G, f: FDecl, fuel: Int) -> State
     requires fuel >= 0
 {
@@ -6120,6 +6180,7 @@ fn entry_state(inout g: G, f: FDecl, fuel: Int) -> State
                 env_set(&env, old_key(pr.name), c, pr.ty)
             }
             st.env = env
+            g.params = push(g.params, Var { user: pr.name, smt: c, ty: pr.ty })
         }
         i = i + 1
     }
@@ -6604,6 +6665,29 @@ fn dump_fn(g: G, name: Str) -> Str {
         } else {
             o = o + "(pvc)\n"
         }
+        i = i + 1
+    }
+    // the variables a counterexample of each obligation shows
+    i = 0
+    while i < len(g.vcs)
+        invariant 0 <= i && i <= len(g.vcs)
+        decreases len(g.vcs) - i
+    {
+        o = o + "(vars" + vars_text(g.vcs[i].vars) + ")\n"
+        i = i + 1
+    }
+    o = o + "(params" + vars_text(g.params) + ")\n"
+    return o
+}
+
+fn vars_text(vs: [Var]) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(vs)
+        invariant 0 <= i && i <= len(vs)
+        decreases len(vs) - i
+    {
+        o = o + " (" + vs[i].user + " " + vs[i].smt + " " + vs[i].ty + ")"
         i = i + 1
     }
     return o

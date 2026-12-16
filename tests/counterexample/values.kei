@@ -1,0 +1,38 @@
+// Failing contracts whose counterexamples show values of every kind: F64
+// (large, tiny), strings, arrays, structs, enum variants and loop variables.
+// tests/verify_port.rs checks the Kei verifier prints the same ones.
+struct P { x: Int, name: Str }
+enum Sh { Dot, Box(Int, Bool) }
+fn bad_f(x: F64) -> F64
+    ensures result < 1.0e20
+{
+    return x * 3.0
+}
+fn bad_small(x: F64) -> Bool
+    ensures result
+{
+    return x > 0.000001 || x < 0.0 || x == 0.0
+}
+fn bad_s(s: Str, xs: [Int], p: P, h: Sh) -> Int
+    ensures result != 7
+{
+    if len(s) == 2 && len(xs) == 3 && p.x == 4 && h != Dot {
+        return 7
+    }
+    return 0
+}
+fn bad_loop(n: Int) -> Int
+    requires n >= 0
+    ensures result == n
+{
+    var i = 0
+    var acc = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        acc = acc + 2
+        i = i + 1
+    }
+    return acc
+}

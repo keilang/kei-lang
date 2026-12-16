@@ -131,7 +131,7 @@ fn read_fast(out: Str, inout st: [Str]) {
 }
 
 // The verdict on one function: `(verdict NAME STATUS PROVED TOTAL)`.
-fn verdict(proc: Proc, z3: Str, g: G, name: Str) -> Str {
+fn verdict(proc: Proc, z3: Str, g: G, name: Str, kind: Str) -> Str {
     let n = len(g.vcs)
     var st = array(n, "")
     let p = pruning(g)
@@ -171,6 +171,7 @@ fn verdict(proc: Proc, z3: Str, g: G, name: Str) -> Str {
         i = i + 1
     }
     var hdr = ""
+    var cexs = ""
     i = 0
     while i < n && i < len(st)
         invariant 0 <= i
@@ -180,15 +181,34 @@ fn verdict(proc: Proc, z3: Str, g: G, name: Str) -> Str {
             if hdr == "" {
                 hdr = exact_header(g, 10000)
             }
-            let q = exact_assumptions(g, g.vcs[i]) + "(assert (not " + g.vcs[i].goal + "))\n(check-sat)\n"
-            let out = ask(proc, z3, hdr + q + "(get-info :reason-unknown)\n")
+            let vc = g.vcs[i]
+            let assumed = exact_assumptions(g, vc)
+            let q = assumed + "(assert (not " + vc.goal + "))\n(check-sat)\n"
+            // a counterexample shows the values of these terms
+            let terms = value_terms(g, vc)
+            var ask_values = ""
+            if terms != "" {
+                ask_values = "(echo \"@@VAL\")\n(get-value (" + terms + "))\n"
+            }
+            var out = ask(proc, z3, hdr + q + "(get-info :reason-unknown)\n" + ask_values)
             var res = first_answer(out)
             // the incremental solver decides some queries the other gives up
             // on, except when arrays defined by lambdas are the reason
             if res == "unknown" && !contains(out, "incomplete (theory array)") {
-                res = first_answer(ask(proc, z3, hdr + "(push 1)\n" + q))
+                out = ask(proc, z3, hdr + "(push 1)\n" + q + ask_values)
+                res = first_answer(out)
             }
             st[i] = res
+            if res == "sat" {
+                // an example's assertion the contracts leave open: do they
+                // allow it at all?
+                var contradicts = false
+                if kind == "example" && vc.kind == "assertion" {
+                    let o2 = ask(proc, z3, hdr + assumed + "(assert " + vc.goal + ")\n(check-sat)\n")
+                    contradicts = has(lines_trimmed(o2), "unsat")
+                }
+                cexs = cexs + counterexample(g, vc, name, kind, contradicts, values_text(out))
+            }
         }
         i = i + 1
     }
@@ -215,7 +235,166 @@ fn verdict(proc: Proc, z3: Str, g: G, name: Str) -> Str {
     } else if open {
         status = "unknown"
     }
-    return "(verdict " + name + " " + status + " " + to_str(proved) + " " + to_str(n) + ")\n"
+    return "(verdict " + name + " " + status + " " + to_str(proved) + " " + to_str(n) + ")\n" + cexs
+}
+
+// ---- counterexamples
+
+// The variables a counterexample of vc shows: those in scope where it
+// fails, or the arguments if it names none.
+fn shown_vars(g: G, vc: Vc) -> [Var] {
+    if len(vc.vars) == 0 {
+        return g.params
+    }
+    return vc.vars
+}
+
+// The terms whose values are asked: the variables shown, then, if they are
+// not the arguments, the arguments' entry values (to replay the
+// counterexample).
+fn value_terms(g: G, vc: Vc) -> Str {
+    let sv = shown_vars(g, vc)
+    var o = ""
+    var k = 0
+    while k < len(sv)
+        invariant 0 <= k && k <= len(sv)
+        decreases len(sv) - k
+    {
+        if o != "" {
+            o = o + " "
+        }
+        o = o + sv[k].smt
+        k = k + 1
+    }
+    if len(vc.vars) > 0 {
+        k = 0
+        while k < len(g.params)
+            invariant 0 <= k && k <= len(g.params)
+            decreases len(g.params) - k
+        {
+            if o != "" {
+                o = o + " "
+            }
+            o = o + g.params[k].smt
+            k = k + 1
+        }
+    }
+    return o
+}
+
+fn lines_trimmed(s: Str) -> [Str] {
+    let ls = lines_of(s)
+    var out = array(0, "")
+    var k = 0
+    while k < len(ls)
+        invariant 0 <= k && k <= len(ls)
+        decreases len(ls) - k
+    {
+        out = push(out, trim(ls[k]))
+        k = k + 1
+    }
+    return out
+}
+
+// The answer to `(get-value ..)`: what follows the `@@VAL` line, without
+// error lines, with the symbols of generic instances read back.
+fn values_text(out: Str) -> Str {
+    let ls = lines_of(out)
+    var o = ""
+    var seen = false
+    var k = 0
+    while k < len(ls)
+        invariant 0 <= k && k <= len(ls)
+        decreases len(ls) - k
+    {
+        let l = ls[k]
+        if seen {
+            if !starts(l, "(error") {
+                o = o + l + "\n"
+            }
+        } else if trim(l) == "@@VAL" {
+            seen = true
+        }
+        k = k + 1
+    }
+    return from_symbols(o)
+}
+
+// `$L`, `$R` and `$C` back to `[`, `]` and `,` (src/verify.rs from_smt_symbols).
+fn from_symbols(s: Str) -> Str {
+    if !has_byte(s, '$') {
+        return s
+    }
+    var out = ""
+    var start = 0
+    var i = 0
+    while i < len(s) - 1
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i + 1]
+        if s[i] == '$' && (c == 'L' || c == 'R' || c == 'C') {
+            out = out + substr(s, start, i)
+            if c == 'L' {
+                out = out + "["
+            } else if c == 'R' {
+                out = out + "]"
+            } else {
+                out = out + ","
+            }
+            i = i + 2
+            start = i
+        } else {
+            i = i + 1
+        }
+    }
+    return out + substr(s, start, len(s))
+}
+
+// The lines of a counterexample: `(cex LINE:COL MESSAGE)`, the values shown
+// (`(show NAME VALUE)`) and the inputs that replay it (`(input NAME VALUE)`).
+fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: Str) -> Str {
+    var msg = "in `" + name + "`: cannot prove " + vc.kind
+    if kind == "example" && vc.kind == "assertion" {
+        if contradicts {
+            msg = "in `" + name + "`: the example contradicts the contracts: no outcome they allow satisfies this assertion"
+        } else {
+            msg = "in `" + name + "`: the contracts do not decide this example's assertion; the counterexample is another outcome they allow"
+        }
+    }
+    let vs = parse_values(vals)
+    let sv = shown_vars(g, vc)
+    var shows = ""
+    var k = 0
+    while k < len(sv)
+        invariant 0 <= k && k <= len(sv)
+        decreases len(sv) - k
+    {
+        shows = shows + "(show " + sv[k].user + " " + value_at(g.prog, vs, 0, k, sv[k].ty) + ")\n"
+        k = k + 1
+    }
+    var inputs = ""
+    if len(vc.vars) == 0 {
+        k = 0
+        while k < len(sv)
+            invariant 0 <= k && k <= len(sv)
+            decreases len(sv) - k
+        {
+            inputs = inputs + "(input " + sv[k].user + " " + value_at(g.prog, vs, 0, k, sv[k].ty) + ")\n"
+            k = k + 1
+        }
+    } else {
+        k = 0
+        while k < len(g.params)
+            invariant 0 <= k && k <= len(g.params)
+            decreases len(g.params) - k
+        {
+            let pv = g.params[k]
+            inputs = inputs + "(input " + pv.user + " " + value_at(g.prog, vs, len(sv), k, pv.ty) + ")\n"
+            k = k + 1
+        }
+    }
+    return "(cex " + to_str(vc.line) + ":" + to_str(vc.col) + " " + msg + ")\n" + shows + inputs
 }
 
 // The verdict on every function, in the format of `kei __vcs --verdicts`.
@@ -230,7 +409,7 @@ pub fn prove(proc: Proc, z3: Str, units: [load.Unit]) -> Str {
         let f = prog.fns[i]
         let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
         if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
-            o = o + verdict(proc, z3, gen_fn(prog, i), f.name)
+            o = o + verdict(proc, z3, gen_fn(prog, i), f.name, f.kind)
         }
         i = i + 1
     }
