@@ -177,24 +177,60 @@ pub fn kei_prove(path: &str, timeout_ms: u64) -> Result<String, String> {
     Ok(o)
 }
 
-/// The verdicts and diagnostics of compiler/verify on the functions `names`
-/// of `path`, from one keifront process (`--only`, with the names in a
-/// file: a command line has a length limit).
-pub fn kei_prove_only(path: &str, timeout_ms: u64, names: &[String]) -> Result<String, String> {
-    let f = std::env::temp_dir().join(format!(
-        "kei-only-{}-{}",
-        std::process::id(),
-        ONLY_FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::write(&f, names.join("\n")).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
-    let z3 = crate::verify::z3_path();
-    let r = run_front(path, &["--prove", &z3, "--timeout", &timeout_ms.to_string(), "--only", f.to_str().unwrap_or_default()]);
-    let _ = std::fs::remove_file(&f);
-    r
+/// A keifront process that has loaded a package and proves the functions
+/// it is asked for (`keifront --serve`, ADR 0069), with one solver process
+/// kept running.
+pub struct FrontServer {
+    child: std::process::Child,
+    input: Option<std::process::ChildStdin>,
+    output: std::io::BufReader<std::process::ChildStdout>,
 }
 
-/// Numbers the files of `--only` lists, which several threads may write.
-static ONLY_FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+impl FrontServer {
+    /// Start one for the package at `path`, with a limit of `timeout_ms`
+    /// for each query.
+    pub fn start(path: &str, timeout_ms: u64) -> Result<FrontServer, String> {
+        let bin = keifront()?;
+        let z3 = crate::verify::z3_path();
+        let mut cmd = front_command(&bin, path, &["--serve", &z3, "--timeout", &timeout_ms.to_string()])
+            .map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))?;
+        let mut child = cmd
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
+        let input = child.stdin.take();
+        let output = std::io::BufReader::new(child.stdout.take().ok_or("the Kei front end has no output")?);
+        Ok(FrontServer { child, input, output })
+    }
+
+    /// The verdicts on the functions `names`, in the format of
+    /// `kei __vcs --verdicts`. An error means the process has ended.
+    pub fn prove(&mut self, names: &[String]) -> Result<String, String> {
+        use std::io::{BufRead, Write};
+        let input = self.input.as_mut().ok_or("the Kei front end is stopped")?;
+        writeln!(input, "{}", names.join("\t")).and_then(|_| input.flush()).map_err(|e| e.to_string())?;
+        let mut out = String::new();
+        loop {
+            let mut line = String::new();
+            if self.output.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+                return Err("the Kei front end ended".into());
+            }
+            if line == "@@end\n" {
+                return Ok(out);
+            }
+            out.push_str(&line);
+        }
+    }
+}
+
+impl Drop for FrontServer {
+    fn drop(&mut self) {
+        // the end of its input ends it
+        drop(self.input.take());
+        let _ = self.child.wait();
+    }
+}
 
 fn load_stage0(path: &str) -> Result<Loaded, Failed> {
     let l = loader::load(Path::new(path))?;

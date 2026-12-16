@@ -12,6 +12,9 @@ part of the trusted base listed by `kei cert`.
 - [`DirResult`](#dirresult)
 - [`Status`](#status)
 - [`Output`](#output)
+- [`LineResult`](#lineresult)
+- [`Child`](#child)
+- [`Reply`](#reply)
 - [`read_file`](#read_file)
 - [`write_file`](#write_file)
 - [`read_stdin`](#read_stdin)
@@ -23,6 +26,10 @@ part of the trusted base listed by `kei cert`.
 - [`real_path`](#real_path)
 - [`run`](#run)
 - [`run_io`](#run_io)
+- [`read_line`](#read_line)
+- [`start`](#start)
+- [`exchange`](#exchange)
+- [`stop`](#stop)
 - [`env`](#env)
 
 ## Types
@@ -68,6 +75,41 @@ pub struct Output {
 
 What a program run by `run_io` wrote to standard output, and its exit
 status.
+
+### `LineResult`
+
+```kei
+pub enum LineResult {
+    Line(Str),
+    EndOfInput,
+}
+```
+
+A line of standard input, or the end of it.
+
+### `Child`
+
+```kei
+pub struct Child {
+    id: Int,
+}
+```
+
+A program started by `start`, running alongside this one. Only the
+thread that started it can talk to it.
+
+### `Reply`
+
+```kei
+pub enum Reply {
+    Answer(Str),
+    Ended(Str),
+}
+```
+
+What a child wrote in reply to `exchange`: its output up to the line that
+ends the answer (`Answer`), or, if it ended its output before that line,
+all it wrote (`Ended`).
 
 ## Functions
 
@@ -163,6 +205,44 @@ pub fn run_io(proc: Proc, argv: [Str], input: Str) -> Output
 Runs a program (searched in PATH) with arguments, gives it `input` on
 standard input, and waits for it. Its standard error is inherited from
 the current process.
+
+### `read_line`
+
+```kei
+pub fn read_line(con: Console) -> LineResult
+```
+
+Reads one line of standard input, without its line break. Standard
+output is flushed first, so a program that answers requests line by line
+shows each answer before it waits for the next request.
+
+### `start`
+
+```kei
+pub fn start(proc: Proc, argv: [Str]) -> Child
+```
+
+Starts a program (searched in PATH) with arguments, its standard input
+and output connected to this program and its standard error inherited.
+The child's id is -1 if it could not be started.
+
+### `exchange`
+
+```kei
+pub fn exchange(proc: Proc, c: Child, input: Str, until: Str) -> Reply
+```
+
+Writes `input` to the child's standard input and reads its standard
+output up to the first line equal to `until`, which is not part of the
+answer. Output after that line is kept for the next exchange.
+
+### `stop`
+
+```kei
+pub fn stop(proc: Proc, c: Child) -> Status
+```
+
+Closes the child's standard input and waits for it to end.
 
 ### `env`
 

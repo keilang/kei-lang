@@ -4377,7 +4377,12 @@ fn verify_kei(srcs: &[Source], timeout_ms: u64, use_cache: bool) -> Vec<Outcome>
     let mut first: HashMap<String, (usize, usize)> = HashMap::new();
     let mut dups: Vec<(usize, usize, usize, usize)> = Vec::new();
     if let Some(v) = &z3_ver {
-        for (pi, is) in todo.iter_mut().enumerate() {
+        // the largest packages first, so that a shared function is proved
+        // in the package that has most of them: fewer packages are loaded
+        let mut order: Vec<usize> = (0..srcs.len()).collect();
+        order.sort_by_key(|&pi| (std::cmp::Reverse(todo[pi].len()), pi));
+        for pi in order {
+            let is = &mut todo[pi];
             is.retain(|&i| {
                 let key = keys[pi][i].clone().unwrap_or_else(|| crate::vcache::fn_cache_key(&ctxs[pi], fnss[pi][i], v, timeout_ms));
                 match first.get(&key) {
@@ -4459,26 +4464,36 @@ fn verify_kei(srcs: &[Source], timeout_ms: u64, use_cache: bool) -> Vec<Outcome>
 /// the weight of a list orders the jobs.
 fn kei_round(srcs: &[Source], fnss: &[Vec<&FnDecl>], todo: &[Vec<usize>], timeout_ms: u64, results: &mut [Vec<Option<OneResult>>]) {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // per package, the functions in batches, largest first: a large one
+    // alone, small ones together up to a share of the package's cost, so
+    // that the batches keep every core busy to the end
     let mut jobs: Vec<(usize, Vec<usize>, usize)> = Vec::new();
     for (pi, idx) in todo.iter().enumerate() {
-        // a list costs a load of the program: small packages get fewer;
-        // the functions go, largest first, to the lightest list
-        let n = cores.min(idx.len().div_ceil(48));
-        let mut by_size: Vec<(usize, usize)> = idx.iter().map(|&i| (fn_cost(fnss[pi][i]), i)).collect();
-        by_size.sort_by_key(|&(w, i)| (std::cmp::Reverse(w), i));
-        let mut lists: Vec<(usize, Vec<usize>)> = vec![(0, Vec::new()); n];
-        for (w, i) in by_size {
-            let l = (0..n).min_by_key(|&l| (lists[l].0, l)).expect("n > 0");
-            lists[l].0 += w;
-            lists[l].1.push(i);
+        let mut by_cost: Vec<(usize, usize)> = idx.iter().map(|&i| (fn_cost(fnss[pi][i]), i)).collect();
+        by_cost.sort_by_key(|&(w, i)| (std::cmp::Reverse(w), i));
+        let total: usize = by_cost.iter().map(|&(w, _)| w).sum();
+        let cap = (total / (cores * 8)).max(1);
+        let mut batch: (Vec<usize>, usize) = (Vec::new(), 0);
+        for (w, i) in by_cost {
+            if !batch.0.is_empty() && (batch.1 + w > cap || batch.0.len() == 16) {
+                jobs.push((pi, std::mem::take(&mut batch.0), batch.1));
+                batch.1 = 0;
+            }
+            batch.0.push(i);
+            batch.1 += w;
         }
-        for (w, mut is) in lists {
-            // in program order, as compiler/verify proves them
-            is.sort_unstable();
-            jobs.push((pi, is, w));
+        if !batch.0.is_empty() {
+            jobs.push((pi, batch.0, batch.1));
         }
     }
-    jobs.sort_by_key(|j| std::cmp::Reverse(j.2));
+    // the packages one after another, heaviest first, so that a process
+    // loads a package once and serves it to the end; within a package the
+    // batches, heaviest first
+    let mut pkg_cost = vec![0; srcs.len()];
+    for j in &jobs {
+        pkg_cost[j.0] += j.2;
+    }
+    jobs.sort_by_key(|j| (std::cmp::Reverse(pkg_cost[j.0]), j.0, std::cmp::Reverse(j.2)));
     let got = run_kei_jobs(srcs, fnss, &jobs, timeout_ms, cores);
     // a function whose solver gave no answer at all (z3 died) is proved
     // once more; if it dies again, src/verify.rs reports it (K0303, with
@@ -4514,9 +4529,11 @@ fn kei_round(srcs: &[Source], fnss: &[Vec<&FnDecl>], todo: &[Vec<usize>], timeou
     }
 }
 
-/// Run the jobs (package, functions, weight), `cores` at a time, each a
-/// keifront process proving the functions; the results of each package
-/// by function name. A job that fails gives no results.
+/// Run the jobs (package, functions, weight) in that order on `cores`
+/// threads. Each thread keeps a keifront process for each package it has
+/// worked on (`keifront --serve`), which loads the program once and keeps
+/// its solver running; the results of each package by function name. A
+/// job whose process fails gives no results, and the process is replaced.
 fn run_kei_jobs(
     srcs: &[Source],
     fnss: &[Vec<&FnDecl>],
@@ -4526,18 +4543,37 @@ fn run_kei_jobs(
 ) -> Vec<HashMap<String, OneResult>> {
     let got: Vec<std::sync::Mutex<HashMap<String, OneResult>>> = srcs.iter().map(|_| std::sync::Mutex::new(HashMap::new())).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let trace = std::env::var("KEI_TRACE").is_ok();
     std::thread::scope(|sc| {
         for _ in 0..cores.min(jobs.len()) {
-            sc.spawn(|| loop {
-                let j = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some((pi, is, _)) = jobs.get(j) else { break };
-                let fs: Vec<&FnDecl> = is.iter().map(|&i| fnss[*pi][i]).collect();
-                let names: Vec<String> = fs.iter().map(|f| f.name.clone()).collect();
-                match crate::front::kei_prove_only(srcs[*pi].path, timeout_ms, &names) {
-                    Ok(out) => got[*pi].lock().unwrap().extend(read_verdicts(&out, srcs[*pi].files, &fs)),
-                    Err(e) => {
-                        if std::env::var("KEI_TRACE").is_ok() {
-                            eprintln!("trace verify: compiler/verify failed on {}: {e}", srcs[*pi].path);
+            sc.spawn(|| {
+                let mut servers: HashMap<usize, crate::front::FrontServer> = HashMap::new();
+                loop {
+                    let j = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((pi, is, _)) = jobs.get(j) else { break };
+                    let fs: Vec<&FnDecl> = is.iter().map(|&i| fnss[*pi][i]).collect();
+                    let names: Vec<String> = fs.iter().map(|f| f.name.clone()).collect();
+                    let server = match servers.entry(*pi) {
+                        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(e) => {
+                            match crate::front::FrontServer::start(srcs[*pi].path, timeout_ms) {
+                                Ok(s) => e.insert(s),
+                                Err(err) => {
+                                    if trace {
+                                        eprintln!("trace verify: compiler/verify failed on {}: {err}", srcs[*pi].path);
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                    };
+                    match server.prove(&names) {
+                        Ok(out) => got[*pi].lock().unwrap().extend(read_verdicts(&out, srcs[*pi].files, &fs)),
+                        Err(err) => {
+                            if trace {
+                                eprintln!("trace verify: compiler/verify failed on {}: {err}", srcs[*pi].path);
+                            }
+                            servers.remove(pi);
                         }
                     }
                 }

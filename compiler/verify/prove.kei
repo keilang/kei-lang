@@ -5,7 +5,9 @@
 // it did not prove in an exact query of its own, asked once more inside
 // `(push 1)` (Z3's incremental solver) when the first answer is `unknown`
 // for a reason other than array lambdas. Every script goes to a new Z3
-// process (std/os run_io, ADR 0067); src/verify.rs keeps one running.
+// process that is kept running from script to script, as src/verify.rs
+// keeps its worker (std/os start and exchange, ADR 0069); each script starts
+// with `(reset)`.
 
 import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
@@ -45,6 +47,41 @@ fn to_symbols(s: Str) -> Str {
 fn ask(proc: Proc, z3: Str, script: Str) -> Str {
     let r = os.run_io(proc, [z3, "-in", "-smt2"], to_symbols(script))
     return r.out
+}
+
+// A solver process kept running between scripts (`live`), started from
+// the path z3 when it is first asked.
+struct Solver { z3: Str, child: os.Child, live: Bool }
+
+fn new_solver(z3: Str) -> Solver {
+    return Solver { z3: z3, child: os.Child { id: -1 }, live: false }
+}
+
+// What the solver answers to a script: its output up to the script's end.
+// A solver that ends before (it crashed) gives what it wrote, and a new one
+// is started for the next script.
+fn ask_solver(proc: Proc, inout s: Solver, script: Str) -> Str {
+    if !s.live {
+        s.child = os.start(proc, [s.z3, "-in", "-smt2"])
+        s.live = true
+    }
+    let r = os.exchange(proc, s.child, to_symbols(script) + "(echo \"@@DONE\")\n", "@@DONE")
+    match r {
+        os.Answer(out) => {
+            return out
+        }
+        os.Ended(out) => {
+            let st = os.stop(proc, s.child)
+            s.live = false
+            return out
+        }
+    }
+}
+
+fn stop_solver(proc: Proc, s: Solver) {
+    if s.live {
+        let st = os.stop(proc, s.child)
+    }
 }
 
 // The lines of a text.
@@ -177,7 +214,7 @@ struct Query { j: Int, i: Int, q: Str, values: Str }
 // answer is `unknown` for a reason other than array lambdas. All the
 // functions' scripts of a pass go to one Z3 process, which starts each
 // script with `(reset)` as src/verify.rs's worker does.
-fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
+fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
     var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), st: array(0, ""), hdr: "" })
     var fast = ""
     var k = 0
@@ -209,7 +246,8 @@ fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
         k = k + 1
     }
     if fast != "" {
-        let segs = segments(ask(proc, z3, fast), "@@FN", len(jobs))
+        let fast_out = ask_solver(proc, &solver, fast)
+        let segs = segments(fast_out, "@@FN", len(jobs))
         var j = 0
         while j < len(jobs) && j < len(segs)
             invariant 0 <= j
@@ -274,7 +312,8 @@ fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
     }
     var outs = array(len(qs), "")
     if first != "" {
-        outs = segments(ask(proc, z3, first), "@@Q", len(qs))
+        let first_out = ask_solver(proc, &solver, first)
+        outs = segments(first_out, "@@Q", len(qs))
     }
     // the incremental solver decides some queries the other gives up on,
     // except when arrays defined by lambdas are the reason
@@ -293,7 +332,8 @@ fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
         k2 = k2 + 1
     }
     if again != "" {
-        let segs = segments(ask(proc, z3, again), "@@Q", len(qs))
+        let again_out = ask_solver(proc, &solver, again)
+        let segs = segments(again_out, "@@Q", len(qs))
         k2 = 0
         while k2 < len(segs) && k2 < len(outs)
             invariant 0 <= k2
@@ -323,7 +363,8 @@ fn verdict(proc: Proc, z3: Str, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
     }
     var contra = array(len(qs), "")
     if ex != "" {
-        contra = segments(ask(proc, z3, ex), "@@Q", len(qs))
+        let ex_out = ask_solver(proc, &solver, ex)
+        contra = segments(ex_out, "@@Q", len(qs))
     }
     // the verdicts, each with its counterexamples
     var cexs = array(len(jobs), "")
@@ -771,19 +812,89 @@ pub fn prove(proc: Proc, z3: Str, units: [load.Unit], part: Int, parts: Int, tim
         invariant 0 <= i && i <= len(prog.fns)
         decreases len(prog.fns) - i
     {
-        let f = prog.fns[i]
-        let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
-        if ((f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec) && (!only_given || has(only, f.name)) {
+        if provable(prog, i) && (!only_given || has(only, prog.fns[i].name)) {
             fis = push(fis, i)
         }
         i = i + 1
     }
-    return join_all(prove_part(proc, z3, prog, fis, part, parts, timeout))
+    var solver = new_solver(z3)
+    let out = prove_part(proc, &solver, prog, fis, part, parts, timeout)
+    stop_solver(proc, solver)
+    return join_all(out)
+}
+
+// Function i has obligations of its own: it is not a specification or an
+// extern, except a recursive spec fn, whose termination is proved.
+fn provable(prog: Prog, i: Int) -> Bool {
+    if i < 0 || i >= len(prog.fns) {
+        return false
+    }
+    let f = prog.fns[i]
+    let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
+    return (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec
+}
+
+// Proves the functions named in requests, one request to a line of
+// standard input with the names separated by tabs, until the input ends:
+// for each request, the verdicts on its functions in the format of `prove`,
+// then a line `@@end`. One solver process serves all requests. `kei` keeps
+// such a process for each package and core and hands out the functions as
+// the processes become free (ADR 0069).
+pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
+    let prog = program_of(units)
+    var solver = new_solver(z3)
+    var done = false
+    var n = 0
+    while !done && n < 1000000000
+        invariant 0 <= n
+        decreases 1000000000 - n
+    {
+        let req = os.read_line(io)
+        match req {
+            os.Line(l) => {
+                let fis = requested(prog, l)
+                let vs = verdict(io, &solver, prog, fis, timeout)
+                os.print(io, join_all(vs) + "@@end\n")
+            }
+            os.EndOfInput => {
+                done = true
+            }
+        }
+        n = n + 1
+    }
+    stop_solver(io, solver)
+}
+
+// The functions named in a request (names separated by tabs) that have
+// obligations of their own, in its order.
+fn requested(prog: Prog, req: Str) -> [Int] {
+    var fis = array(0, 0)
+    var start = 0
+    var i = 0
+    while i < len(req)
+        invariant 0 <= start && start <= i && i <= len(req)
+        decreases len(req) - i
+    {
+        if req[i] == '\t' {
+            add_requested(prog, substr(req, start, i), &fis)
+            start = i + 1
+        }
+        i = i + 1
+    }
+    add_requested(prog, substr(req, start, len(req)), &fis)
+    return fis
+}
+
+fn add_requested(prog: Prog, name: Str, inout fis: [Int]) {
+    let fi = ix_get(prog.fix, name)
+    if name != "" && provable(prog, fi) {
+        fis = push(fis, fi)
+    }
 }
 
 // The verdicts on the functions fis[t], fis[t + step], ..., in batches of
-// sixteen to a solver process.
-fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int, timeout: Int) -> [Str]
+// sixteen.
+fn prove_part(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], t: Int, step: Int, timeout: Int) -> [Str]
     requires 0 <= t && 1 <= step && step <= 64
 {
     var out = array(0, "")
@@ -795,7 +906,8 @@ fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int, ti
     {
         batch = push(batch, fis[i])
         if len(batch) == 16 {
-            out = append_strs_to(out, verdict(proc, z3, prog, batch, timeout))
+            let vs = verdict(proc, &solver, prog, batch, timeout)
+            out = append_strs_to(out, vs)
             batch = array(0, 0)
         }
         if i >= len(fis) - step {
@@ -805,7 +917,8 @@ fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int, ti
         }
     }
     if len(batch) > 0 {
-        out = append_strs_to(out, verdict(proc, z3, prog, batch, timeout))
+        let vs = verdict(proc, &solver, prog, batch, timeout)
+        out = append_strs_to(out, vs)
     }
     return out
 }

@@ -71,6 +71,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0066](0066-verifier-port-by-identical-obligations.md) | 検証器の Kei 移植は、Rust 版と一字一句同じ義務を出すことで確かめる | 採用 |
 | [0067](0067-run-io.md) | 外部プログラムとの入出力は `std/os.run_io` の 1 関数で行う | 採用 |
 | [0068](0068-kei-verifier-by-default.md) | `kei verify` は Kei 版の検証器で証明し、キャッシュは当面 Rust 側に置く | 採用 |
+| [0069](0069-child-processes.md) | 子プロセスとの対話を `std/os` の `start`・`exchange`・`stop` で行い、`kei verify` は `keifront` に関数を配る | 採用 |
 
 ## 書き方
 

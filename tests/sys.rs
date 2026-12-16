@@ -212,6 +212,20 @@ fn run_io_exchanges_input_and_output_with_a_program() {
 }
 
 #[test]
+fn a_child_program_answers_exchange_by_exchange() {
+    let bin = build_pkg("tests/child", "kei-child");
+    let mut c = Command::new(&bin).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    c.stdin.take().unwrap().write_all(b"one\ntwo\n\nlast").unwrap();
+    let out = c.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let want = "first answer [a\n]\nkept answer [b\n]\nnext answer [c\n]\nbig true\nstop 0\n\
+                early ended [got hi\n]\nafter ended []\nstop 4\nmissing ended []\nstop 127\n\
+                none -1\nnone ended []\nstop -1\nline one\nline two\nline \nline last\nend of input\n";
+    assert_eq!(String::from_utf8_lossy(&out.stdout), want);
+    let _ = std::fs::remove_file(&bin);
+}
+
+#[test]
 fn rand_draws_are_in_range_and_uniform() {
     let bin = build_pkg("tests/rand/props.kei", "kei-rand");
     let out = Command::new(&bin).output().unwrap();
