@@ -110,22 +110,62 @@ fn front_command(bin: &Path, path: &str, mode: &[&str]) -> Result<Command, Faile
 /// The verification conditions compiler/verify generates for `path`
 /// (`keifront --vcs`, roadmap R2), in the format of `kei __vcs`; with mode
 /// `smt` its solver scripts (`keifront --smt`), with `verdicts` its verdict
-/// on each function, reached by running z3 (`keifront --prove Z3`).
+/// on each function, reached by running z3 (`keifront --prove Z3`) in one
+/// process per core, each proving every n-th function (`--part T N`).
 pub fn kei_vcs(path: &str, mode: &str) -> Result<String, String> {
     let bin = keifront()?;
-    let z3 = crate::verify::z3_path();
-    let args: Vec<&str> = match mode {
-        "smt" => vec!["--smt"],
-        "verdicts" => vec!["--prove", &z3],
-        _ => vec!["--vcs"],
+    let run = |args: &[&str]| -> Result<String, String> {
+        let mut cmd =
+            front_command(&bin, path, args).map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))?;
+        let out = cmd.output().map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
+        if !out.status.success() {
+            return Err(format!("{}{}", String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     };
-    let mut cmd =
-        front_command(&bin, path, &args).map_err(|(ds, _)| ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; "))?;
-    let out = cmd.output().map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
-    if !out.status.success() {
-        return Err(format!("{}{}", String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim()));
+    match mode {
+        "smt" => run(&["--smt"]),
+        "verdicts" => {
+            let z3 = crate::verify::z3_path();
+            let n = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 64);
+            let parts: Vec<Result<String, String>> = std::thread::scope(|s| {
+                let hs: Vec<_> = (0..n)
+                    .map(|t| {
+                        let (t, n) = (t.to_string(), n.to_string());
+                        let (z3, run) = (&z3, &run);
+                        s.spawn(move || run(&["--prove", z3, "--part", &t, &n]))
+                    })
+                    .collect();
+                hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a prover thread panicked".into()))).collect()
+            });
+            // each part is its functions' verdicts in order, each one a
+            // `(verdict ..)` line and its counterexample lines
+            let mut blocks: Vec<std::collections::VecDeque<String>> = Vec::new();
+            for p in parts {
+                let mut q = std::collections::VecDeque::new();
+                for line in p?.lines() {
+                    if line.starts_with("(verdict ") || q.is_empty() {
+                        q.push_back(String::new());
+                    }
+                    let b = q.back_mut().unwrap();
+                    b.push_str(line);
+                    b.push('\n');
+                }
+                blocks.push(q);
+            }
+            let mut o = String::new();
+            'all: loop {
+                for q in blocks.iter_mut() {
+                    match q.pop_front() {
+                        Some(b) => o.push_str(&b),
+                        None => break 'all,
+                    }
+                }
+            }
+            Ok(o)
+        }
+        _ => run(&["--vcs"]),
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 fn load_stage0(path: &str) -> Result<Loaded, Failed> {
