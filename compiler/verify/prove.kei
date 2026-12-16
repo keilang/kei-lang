@@ -539,6 +539,13 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, v
         }
         return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + why + "))\n(hint " + hint + ")\n"
     }
+    return counterexample(g, vc, name, kind, contradicts, vals, at, ohint)
+}
+
+// The K0301 diagnostic of a failed obligation (at: its severity, file and
+// position; ohint: the opaque hint, if any), its counterexample's values
+// and the inputs that replay it.
+fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: Str, at: Str, ohint: Str) -> Str {
     let is_ex = kind == "example" && vc.kind == "assertion"
     var msg = "in `" + name + "`: cannot prove " + vc.kind
     var hint = ohint
