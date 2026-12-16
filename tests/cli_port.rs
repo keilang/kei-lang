@@ -127,6 +127,19 @@ fn explain_prints_what_the_rust_command_printed() {
 /// texts are the same.
 #[test]
 fn spec_records_are_the_same() {
+    same_output_everywhere("__spec-record");
+}
+
+/// The keys of the verification cache (compiler/cli/vkey.kei hashes the core
+/// text exactly as src/vcache.rs hashes the AST).
+#[test]
+fn cache_keys_are_the_same() {
+    same_output_everywhere("__cache-keys");
+}
+
+/// What `kei CMD PATH` and `kei CMD --kei PATH` print for every package and
+/// example.
+fn same_output_everywhere(cmd: &str) {
     let mut paths: Vec<String> = vec![];
     paths.extend(dirs("std"));
     paths.extend(dirs("tests"));
@@ -143,8 +156,8 @@ fn spec_records_are_the_same() {
                 s.spawn(move || {
                     let mut out = vec![];
                     for p in chunk {
-                        let r = run(&root(), &["__spec-record", &p], false);
-                        let k = run(&root(), &["__spec-record", "--kei", &p], false);
+                        let r = run(&root(), &[cmd, &p], false);
+                        let k = run(&root(), &[cmd, "--kei", &p], false);
                         if r != k {
                             out.push(p);
                         }
@@ -158,7 +171,7 @@ fn spec_records_are_the_same() {
         }
     });
     assert!(paths.len() > 100, "{}", paths.len());
-    assert!(diffs.is_empty(), "the records differ for {diffs:?} (compare `kei __spec-record [--kei] PATH`)");
+    assert!(diffs.is_empty(), "`kei {cmd}` differs for {diffs:?} (compare `kei {cmd} [--kei] PATH`)");
 }
 
 const LIB: &str = r#"pub struct Range { lo: Int, hi: Int }

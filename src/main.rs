@@ -258,7 +258,8 @@ fn main() {
         "__vcs" => exit(cmd_vcs(&args[1..])),
         "__c" => exit(cmd_c(&args[1..])),
         "__seed" => exit(cmd_seed()),
-        "__spec-record" => exit(cmd_spec_record(&args[1..])),
+        "__spec-record" => exit(cmd_compare("spec-record", &args[1..])),
+        "__cache-keys" => exit(cmd_compare("cache-keys", &args[1..])),
         // the keifront executable (built on first use), for tests that run
         // kei with another KEI_HOME
         "__front" => match front::keifront() {
@@ -516,14 +517,16 @@ fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
 /// `kei __spec-record [--kei] PATH`: the record `kei spec-lock` would
 /// write, on standard output, without writing it; with --kei, as keifront
 /// makes it (roadmap R6d: tests/cli_port.rs compares the two).
-fn cmd_spec_record(args: &[String]) -> i32 {
+/// `kei __spec-record` and `kei __cache-keys`: what the Rust code and, with
+/// `--kei`, compiler/cli make of a program, for tests/cli_port.rs.
+fn cmd_compare(what: &str, args: &[String]) -> i32 {
     let kei = args.iter().any(|a| a == "--kei");
     let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
-        eprintln!("usage: kei __spec-record [--kei] PATH");
+        eprintln!("usage: kei __{what} [--kei] PATH");
         return 2;
     };
     if kei {
-        return match front::kei_cli(&["spec-record"], path) {
+        return match front::kei_cli(&[what], path) {
             Ok(code) => code,
             Err((mut d, files)) => {
                 emit(&mut d, &files, false, json!({}));
@@ -533,7 +536,11 @@ fn cmd_spec_record(args: &[String]) -> i32 {
     }
     match front::load_checked(path) {
         Ok((prog, files)) => {
-            print!("{}", speclock::record(&prog, &files));
+            if what == "spec-record" {
+                print!("{}", speclock::record(&prog, &files));
+            } else {
+                print!("{}", vcache::keys_text(&prog));
+            }
             0
         }
         Err((mut d, files)) => {

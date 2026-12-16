@@ -178,6 +178,31 @@ pub fn record_cmd(io: Io, path: Str) -> Int {
     return 0
 }
 
+// The verification cache keys of every function of the program at `path`,
+// with a fixed version, fingerprint, solver and time limit (for comparison
+// with src/vcache.rs).
+pub fn keys_cmd(io: Io, path: Str) -> Int {
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), false, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let g = key_prog(read(f.core))
+    var o = ""
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i
+        decreases len(g.fns) - i
+    {
+        let name = sx_word(g.c, g.fns[i], 3)
+        o = o + name + " " + fn_key(g, name, "V", "F", "Z", 10000) + "\n"
+        i = i + 1
+    }
+    os.print(io, o)
+    return 0
+}
+
 fn print_notes(io: Io, notes: [Str]) {
     var o = ""
     var i = 0
@@ -245,6 +270,9 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     }
     if cmd == "spec-record" {
         return record_cmd(io, path)
+    }
+    if cmd == "cache-keys" {
+        return keys_cmd(io, path)
     }
     os.eprint(io, "keifront: unknown command " + cmd + "\n")
     return 2

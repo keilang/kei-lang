@@ -651,10 +651,10 @@ impl<'a> Hasher<'a> {
         self.scopes.pop();
     }
 
-    fn finish(mut self, target: &'a FnDecl, z3_ver: &str, timeout_ms: u64) -> String {
+    fn finish(mut self, target: &'a FnDecl, salt: (&str, &str), z3_ver: &str, timeout_ms: u64) -> String {
         self.str(CACHE_SCHEMA);
-        self.str(env!("CARGO_PKG_VERSION"));
-        self.str(verifier_fingerprint().unwrap_or(""));
+        self.str(salt.0);
+        self.str(salt.1);
         self.str(z3_ver);
         self.u64(timeout_ms);
         let target_group = self.ctx.groups.get(&target.name).copied();
@@ -722,7 +722,21 @@ impl<'a> Hasher<'a> {
 
 /// Compute the 64-char hex SHA-256 verification cache key for `target`.
 pub(crate) fn fn_cache_key(ctx: &ProgCtx<'_>, target: &FnDecl, z3_ver: &str, timeout_ms: u64) -> String {
-    Hasher::new(ctx).finish(target, z3_ver, timeout_ms)
+    let salt = (env!("CARGO_PKG_VERSION"), verifier_fingerprint().unwrap_or(""));
+    Hasher::new(ctx).finish(target, salt, z3_ver, timeout_ms)
+}
+
+/// The keys of every function of a program with a fixed version,
+/// fingerprint, solver and time limit, one `NAME KEY` line each: what
+/// `kei __cache-keys` compares with compiler/cli/vkey.kei.
+pub fn keys_text(prog: &Program) -> String {
+    let ctx = ProgCtx::new(prog);
+    let mut o = String::new();
+    for f in &prog.fns {
+        let k = Hasher::new(&ctx).finish(f, ("V", "F"), "Z", 10000);
+        o.push_str(&format!("{} {k}\n", f.name));
+    }
+    o
 }
 
 fn entry_path(dir: &Path, key: &str) -> PathBuf {

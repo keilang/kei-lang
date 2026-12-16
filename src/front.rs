@@ -53,6 +53,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/cli.kei", include_str!("../compiler/cli/cli.kei")),
     ("cli/modsys.kei", include_str!("../compiler/cli/modsys.kei")),
     ("cli/modcmd.kei", include_str!("../compiler/cli/modcmd.kei")),
+    ("cli/vkey.kei", include_str!("../compiler/cli/vkey.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
