@@ -115,7 +115,7 @@ fn front_command(bin: &Path, path: &str, mode: &[&str]) -> Result<Command, Faile
 pub fn kei_vcs(path: &str, mode: &str) -> Result<String, String> {
     match mode {
         "smt" => run_front(path, &["--smt"]),
-        "verdicts" => kei_prove(path, 10_000, None),
+        "verdicts" => kei_prove(path, 10_000),
         _ => run_front(path, &["--vcs"]),
     }
 }
@@ -131,48 +131,25 @@ fn run_front(path: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The verdict of compiler/verify on each function of `path` (only those
-/// named in `only`, when given) and its diagnostics, in the format of `kei
-/// __vcs --verdicts`: it runs z3 itself (`keifront --prove Z3`) with a limit
-/// of `timeout_ms` for each query, in one process per core, each proving
-/// every n-th function (`--part T N`); the verdicts come in program order.
-pub fn kei_prove(path: &str, timeout_ms: u64, only: Option<&[String]>) -> Result<String, String> {
+/// The verdict of compiler/verify on each function of `path` and its
+/// diagnostics, in the format of `kei __vcs --verdicts`: it runs z3 itself
+/// (`keifront --prove Z3`) with a limit of `timeout_ms` for each query, in
+/// one process per core, each proving every n-th function (`--part T N`);
+/// the verdicts come in program order.
+pub fn kei_prove(path: &str, timeout_ms: u64) -> Result<String, String> {
     let z3 = crate::verify::z3_path();
     let timeout = timeout_ms.to_string();
-    // the names go in a file: a command line has a length limit
-    let list = match only {
-        Some(names) => {
-            let f = std::env::temp_dir().join(format!(
-                "kei-only-{}-{}",
-                std::process::id(),
-                ONLY_FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
-            std::fs::write(&f, names.join("\n")).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
-            Some(f)
-        }
-        None => None,
-    };
     let n = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 64);
     let parts: Vec<Result<String, String>> = std::thread::scope(|s| {
         let hs: Vec<_> = (0..n)
             .map(|t| {
                 let (t, n) = (t.to_string(), n.to_string());
-                let (z3, timeout, list) = (&z3, &timeout, &list);
-                s.spawn(move || {
-                    let mut args = vec!["--prove", z3, "--part", &t, &n, "--timeout", timeout];
-                    if let Some(f) = list {
-                        args.push("--only");
-                        args.push(f.to_str().unwrap_or_default());
-                    }
-                    run_front(path, &args)
-                })
+                let (z3, timeout) = (&z3, &timeout);
+                s.spawn(move || run_front(path, &["--prove", z3, "--part", &t, &n, "--timeout", timeout]))
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a prover thread panicked".into()))).collect()
     });
-    if let Some(f) = &list {
-        let _ = std::fs::remove_file(f);
-    }
     // each part is its functions' verdicts in order, each one a
     // `(verdict ..)` line and its diagnostic lines
     let mut blocks: Vec<std::collections::VecDeque<String>> = Vec::new();
@@ -198,6 +175,22 @@ pub fn kei_prove(path: &str, timeout_ms: u64, only: Option<&[String]>) -> Result
         }
     }
     Ok(o)
+}
+
+/// The verdicts and diagnostics of compiler/verify on the functions `names`
+/// of `path`, from one keifront process (`--only`, with the names in a
+/// file: a command line has a length limit).
+pub fn kei_prove_only(path: &str, timeout_ms: u64, names: &[String]) -> Result<String, String> {
+    let f = std::env::temp_dir().join(format!(
+        "kei-only-{}-{}",
+        std::process::id(),
+        ONLY_FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::write(&f, names.join("\n")).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+    let z3 = crate::verify::z3_path();
+    let r = run_front(path, &["--prove", &z3, "--timeout", &timeout_ms.to_string(), "--only", f.to_str().unwrap_or_default()]);
+    let _ = std::fs::remove_file(&f);
+    r
 }
 
 /// Numbers the files of `--only` lists, which several threads may write.

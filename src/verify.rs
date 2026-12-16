@@ -4129,8 +4129,10 @@ pub fn verify(src: &Source, timeout_ms: u64) -> Outcome {
 /// `Outcome` is returned in the exact input order; cache semantics (including
 /// `KEI_NO_CACHE=1`) are identical to calling `verify` on each package.
 pub fn verify_many(srcs: &[Source], timeout_ms: u64) -> Vec<Outcome> {
-    // compiler/verify uses every core for one package at a time
-    if srcs.len() <= 1 || kei_verifier() {
+    if kei_verifier() {
+        return verify_kei(srcs, timeout_ms, true);
+    }
+    if srcs.len() <= 1 {
         return srcs.iter().map(|s| verify_with(s, timeout_ms, true)).collect();
     }
     let progs: Vec<&Program> = srcs.iter().map(|s| s.prog).collect();
@@ -4302,68 +4304,208 @@ fn verify_with(src: &Source, timeout_ms: u64, use_cache: bool) -> Outcome {
     if !kei_verifier() {
         return verify_rust(src.prog, timeout_ms, use_cache);
     }
+    verify_kei(&[*src], timeout_ms, use_cache).pop().expect("one outcome")
+}
+
+/// Verify packages with compiler/verify (ADR 0068). The functions the cache
+/// has not proved are split, per package, into one list per core; one
+/// keifront process proves each list, as many at once as there are cores,
+/// heaviest lists first, all packages together.
+fn verify_kei(srcs: &[Source], timeout_ms: u64, use_cache: bool) -> Vec<Outcome> {
     let t_start = std::time::Instant::now();
     let trace = std::env::var("KEI_TRACE").is_ok();
-    let prog = src.prog;
-    let ctx = ProgCtx::new(prog);
-    let fns = fns_to_verify(&ctx, prog);
-    let cache_info = if fns.is_empty() || !use_cache { None } else { crate::vcache::cache_dir().zip(crate::vcache::z3_version()) };
-    let mut results: Vec<Option<OneResult>> = fns.iter().map(|_| None).collect();
-    let mut keys: Vec<Option<String>> = fns.iter().map(|_| None).collect();
-    let mut todo: Vec<usize> = Vec::new();
-    for (i, f) in fns.iter().enumerate() {
-        let kind = report_kind(f.kind);
-        if let Some((ref dir, ref z3_ver)) = cache_info {
-            let key = crate::vcache::fn_cache_key(&ctx, f, z3_ver, timeout_ms);
-            if let Some(obligations) = crate::vcache::lookup(dir, &key, kind) {
-                results[i] = Some(Ok((
-                    FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations, proved: obligations, lean: 0 },
-                    Vec::new(),
-                )));
-                continue;
+    let ctxs: Vec<ProgCtx> = srcs.iter().map(|s| ProgCtx::new(s.prog)).collect();
+    let fnss: Vec<Vec<&FnDecl>> = srcs.iter().zip(&ctxs).map(|(s, c)| fns_to_verify(c, s.prog)).collect();
+    let total: usize = fnss.iter().map(Vec::len).sum();
+    let cache_info = if total == 0 || !use_cache { None } else { crate::vcache::cache_dir().zip(crate::vcache::z3_version()) };
+    let mut results: Vec<Vec<Option<OneResult>>> = fnss.iter().map(|fns| fns.iter().map(|_| None).collect()).collect();
+    let mut keys: Vec<Vec<Option<String>>> = fnss.iter().map(|fns| fns.iter().map(|_| None).collect()).collect();
+    let mut todo: Vec<Vec<usize>> = vec![Vec::new(); srcs.len()];
+    for (pi, fns) in fnss.iter().enumerate() {
+        for (i, f) in fns.iter().enumerate() {
+            let kind = report_kind(f.kind);
+            if let Some((ref dir, ref z3_ver)) = cache_info {
+                let key = crate::vcache::fn_cache_key(&ctxs[pi], f, z3_ver, timeout_ms);
+                if let Some(obligations) = crate::vcache::lookup(dir, &key, kind) {
+                    results[pi][i] = Some(Ok((
+                        FnReport { name: f.name.clone(), kind, status: Status::Proved, obligations, proved: obligations, lean: 0 },
+                        Vec::new(),
+                    )));
+                    continue;
+                }
+                keys[pi][i] = Some(key);
             }
-            keys[i] = Some(key);
-        }
-        todo.push(i);
-    }
-    let cached = fns.len() - todo.len();
-    if !todo.is_empty() {
-        let mine: Vec<&FnDecl> = todo.iter().map(|&i| fns[i]).collect();
-        for (k, r) in kei_results(src, &mine, timeout_ms).into_iter().enumerate() {
-            results[todo[k]] = r;
+            todo[pi].push(i);
         }
     }
-    // what compiler/verify did not answer, src/verify.rs proves (a
-    // solver that cannot be run is reported from there too)
-    let rest: Vec<usize> = (0..fns.len()).filter(|&i| results[i].is_none()).collect();
-    if !rest.is_empty() {
-        let mut z3: Option<Z3Worker> = take_pooled_worker();
-        for &i in &rest {
-            results[i] = Some(verify_probe_retry(&ctx, fns[i], timeout_ms, &mut z3, Probe::None));
+    let solving: usize = todo.iter().map(Vec::len).sum();
+    // a function that several packages share (a dependency of each) is
+    // proved once: functions with the same cache key (the function and all
+    // it depends on) get the same verdict; only a clean proof is shared, a
+    // failure is proved again where it is reported
+    let z3_ver = if solving > 1 { crate::vcache::z3_version() } else { None };
+    let mut first: HashMap<String, (usize, usize)> = HashMap::new();
+    let mut dups: Vec<(usize, usize, usize, usize)> = Vec::new();
+    if let Some(v) = &z3_ver {
+        for (pi, is) in todo.iter_mut().enumerate() {
+            is.retain(|&i| {
+                let key = keys[pi][i].clone().unwrap_or_else(|| crate::vcache::fn_cache_key(&ctxs[pi], fnss[pi][i], v, timeout_ms));
+                match first.get(&key) {
+                    Some(&(qi, j)) => {
+                        dups.push((pi, i, qi, j));
+                        false
+                    }
+                    None => {
+                        first.insert(key, (pi, i));
+                        true
+                    }
+                }
+            });
         }
-        if let Some(w) = z3 {
-            return_pooled_worker(w);
+    }
+    // a solver that cannot be started is reported by src/verify.rs
+    if solving > 0 && Z3Worker::spawn().is_ok() {
+        kei_round(srcs, &fnss, &todo, timeout_ms, &mut results);
+        let mut again: Vec<Vec<usize>> = vec![Vec::new(); srcs.len()];
+        for &(pi, i, qi, j) in &dups {
+            match &results[qi][j] {
+                Some(Ok((rep, ds))) if rep.status == Status::Proved && ds.is_empty() => {
+                    let rep = FnReport { name: fnss[pi][i].name.clone(), ..rep.clone() };
+                    results[pi][i] = Some(Ok((rep, Vec::new())));
+                }
+                _ => again[pi].push(i),
+            }
         }
+        if again.iter().any(|is| !is.is_empty()) {
+            kei_round(srcs, &fnss, &again, timeout_ms, &mut results);
+        }
+    }
+    // what compiler/verify did not answer, src/verify.rs proves
+    let mut by_rust = 0;
+    let mut z3: Option<Z3Worker> = None;
+    for pi in 0..srcs.len() {
+        for i in 0..fnss[pi].len() {
+            if results[pi][i].is_none() {
+                z3 = z3.or_else(take_pooled_worker);
+                results[pi][i] = Some(verify_probe_retry(&ctxs[pi], fnss[pi][i], timeout_ms, &mut z3, Probe::None));
+                by_rust += 1;
+            }
+        }
+    }
+    if let Some(w) = z3 {
+        return_pooled_worker(w);
     }
     if let Some((dir, _)) = &cache_info {
-        for (i, r) in results.iter().enumerate() {
-            if let (Some(k), Some(Ok((rep, ds)))) = (&keys[i], r) {
-                if rep.status == Status::Proved && ds.is_empty() {
-                    crate::vcache::store(dir, k, rep.kind, rep.obligations);
+        for (pi, rs) in results.iter().enumerate() {
+            for (i, r) in rs.iter().enumerate() {
+                if let (Some(k), Some(Ok((rep, ds)))) = (&keys[pi][i], r) {
+                    if rep.status == Status::Proved && ds.is_empty() {
+                        crate::vcache::store(dir, k, rep.kind, rep.obligations);
+                    }
                 }
             }
         }
     }
     if trace {
         eprintln!(
-            "trace verify: {cached}/{} cached, {} by compiler/verify, {} by src/verify.rs in {:?}",
-            fns.len(),
-            todo.len() - todo.iter().filter(|&&i| rest.contains(&i)).count(),
-            rest.len(),
+            "trace verify: {}/{total} cached, {} shared, {} by compiler/verify, {by_rust} by src/verify.rs, {} packages in {:?}",
+            total - solving,
+            dups.len(),
+            solving.saturating_sub(dups.len() + by_rust),
+            srcs.len(),
             t_start.elapsed()
         );
     }
-    outcome(&fns, results.into_iter().map(|r| r.expect("every function was verified")).collect())
+    results
+        .into_iter()
+        .enumerate()
+        .map(|(pi, rs)| outcome(&fnss[pi], rs.into_iter().map(|r| r.expect("every function was verified")).collect()))
+        .collect()
+}
+
+/// One round of compiler/verify on the functions `todo` of each package,
+/// filling their results: per package, the lists are every n-th function,
+/// which spreads the heavy ones (neighbours in a program tend to be alike);
+/// the weight of a list orders the jobs.
+fn kei_round(srcs: &[Source], fnss: &[Vec<&FnDecl>], todo: &[Vec<usize>], timeout_ms: u64, results: &mut [Vec<Option<OneResult>>]) {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut jobs: Vec<(usize, Vec<usize>, usize)> = Vec::new();
+    for (pi, idx) in todo.iter().enumerate() {
+        // a list costs a load of the program: small packages get fewer
+        let n = cores.min(idx.len().div_ceil(48));
+        for t in 0..n {
+            let is: Vec<usize> = idx.iter().copied().skip(t).step_by(n).collect();
+            let w = is.iter().map(|&i| fn_weight(fnss[pi][i]) + 1).sum();
+            jobs.push((pi, is, w));
+        }
+    }
+    jobs.sort_by_key(|j| std::cmp::Reverse(j.2));
+    let got = run_kei_jobs(srcs, fnss, &jobs, timeout_ms, cores);
+    // a function whose solver gave no answer at all (z3 died) is proved
+    // once more; if it dies again, src/verify.rs reports it (K0303, with
+    // what z3 said), not as an obligation it could not decide
+    let died = |got: &[HashMap<String, OneResult>]| -> Vec<Vec<usize>> {
+        (0..srcs.len())
+            .map(|pi| {
+                todo[pi]
+                    .iter()
+                    .copied()
+                    .filter(|&i| matches!(got[pi].get(&fnss[pi][i].name), Some(Ok((_, ds))) if ds.iter().any(|d| d.message.ends_with("(solver: no answer)"))))
+                    .collect()
+            })
+            .collect()
+    };
+    let mut got = got;
+    let again: Vec<(usize, Vec<usize>, usize)> =
+        died(&got).into_iter().enumerate().filter(|(_, is)| !is.is_empty()).map(|(pi, is)| (pi, is, 0)).collect();
+    if !again.is_empty() {
+        for (pi, m) in run_kei_jobs(srcs, fnss, &again, timeout_ms, cores).into_iter().enumerate() {
+            got[pi].extend(m);
+        }
+    }
+    for (pi, is) in died(&got).into_iter().enumerate() {
+        for i in is {
+            got[pi].remove(&fnss[pi][i].name);
+        }
+    }
+    for (pi, m) in got.iter_mut().enumerate() {
+        for &i in &todo[pi] {
+            results[pi][i] = m.remove(&fnss[pi][i].name);
+        }
+    }
+}
+
+/// Run the jobs (package, functions, weight), `cores` at a time, each a
+/// keifront process proving the functions; the results of each package
+/// by function name. A job that fails gives no results.
+fn run_kei_jobs(
+    srcs: &[Source],
+    fnss: &[Vec<&FnDecl>],
+    jobs: &[(usize, Vec<usize>, usize)],
+    timeout_ms: u64,
+    cores: usize,
+) -> Vec<HashMap<String, OneResult>> {
+    let got: Vec<std::sync::Mutex<HashMap<String, OneResult>>> = srcs.iter().map(|_| std::sync::Mutex::new(HashMap::new())).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        for _ in 0..cores.min(jobs.len()) {
+            sc.spawn(|| loop {
+                let j = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some((pi, is, _)) = jobs.get(j) else { break };
+                let fs: Vec<&FnDecl> = is.iter().map(|&i| fnss[*pi][i]).collect();
+                let names: Vec<String> = fs.iter().map(|f| f.name.clone()).collect();
+                match crate::front::kei_prove_only(srcs[*pi].path, timeout_ms, &names) {
+                    Ok(out) => got[*pi].lock().unwrap().extend(read_verdicts(&out, srcs[*pi].files, &fs)),
+                    Err(e) => {
+                        if std::env::var("KEI_TRACE").is_ok() {
+                            eprintln!("trace verify: compiler/verify failed on {}: {e}", srcs[*pi].path);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    got.into_iter().map(|m| m.into_inner().unwrap()).collect()
 }
 
 /// The functions `kei verify` proves: all but specification and extern
@@ -4413,46 +4555,6 @@ fn outcome(fns: &[&FnDecl], results: Vec<OneResult>) -> Outcome {
 /// prints the scripts as src/verify.rs sends them (the same ones).
 pub fn kei_verifier() -> bool {
     !crate::front::stage0() && std::env::var("KEI_RUST_VERIFY").map_or(true, |v| v != "1") && std::env::var("KEI_DUMP_SMT").is_err()
-}
-
-/// The results of compiler/verify on `fns` of `src` (ADR 0068), in their
-/// order, None for a function it gave no verdict on. A function whose
-/// solver gave no answer at all (z3 died) is proved once more, and left to
-/// src/verify.rs if it dies again.
-fn kei_results(src: &Source, fns: &[&FnDecl], timeout_ms: u64) -> Vec<Option<OneResult>> {
-    // a solver that cannot be started is reported by src/verify.rs
-    if Z3Worker::spawn().is_err() {
-        return fns.iter().map(|_| None).collect();
-    }
-    let run = |fs: &[&FnDecl]| -> HashMap<String, OneResult> {
-        let names: Vec<String> = fs.iter().map(|f| f.name.clone()).collect();
-        match crate::front::kei_prove(src.path, timeout_ms, Some(&names)) {
-            Ok(out) => read_verdicts(&out, src.files, fs),
-            Err(e) => {
-                if std::env::var("KEI_TRACE").is_ok() {
-                    eprintln!("trace verify: compiler/verify failed: {e}");
-                }
-                HashMap::new()
-            }
-        }
-    };
-    let died = |got: &HashMap<String, OneResult>| -> Vec<&FnDecl> {
-        fns.iter()
-            .copied()
-            .filter(|f| matches!(got.get(&f.name), Some(Ok((_, ds))) if ds.iter().any(|d| d.message.ends_with("(solver: no answer)"))))
-            .collect()
-    };
-    let mut got = run(fns);
-    let again = died(&got);
-    if !again.is_empty() {
-        got.extend(run(&again));
-    }
-    // a solver that dies twice is reported by src/verify.rs (K0303, with
-    // what z3 said), not as an obligation it could not decide
-    for f in died(&got) {
-        got.remove(&f.name);
-    }
-    fns.iter().map(|f| got.remove(&f.name)).collect()
 }
 
 /// The results in `out`, the verdicts and diagnostics of compiler/verify

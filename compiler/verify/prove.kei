@@ -782,7 +782,7 @@ pub fn prove(proc: Proc, z3: Str, units: [load.Unit], part: Int, parts: Int, tim
 }
 
 // The verdicts on the functions fis[t], fis[t + step], ..., in batches of
-// eight to a solver process.
+// sixteen to a solver process.
 fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int, timeout: Int) -> [Str]
     requires 0 <= t && 1 <= step && step <= 64
 {
@@ -794,7 +794,7 @@ fn prove_part(proc: Proc, z3: Str, prog: Prog, fis: [Int], t: Int, step: Int, ti
         decreases len(fis) - i
     {
         batch = push(batch, fis[i])
-        if len(batch) == 8 {
+        if len(batch) == 16 {
             out = append_strs_to(out, verdict(proc, z3, prog, batch, timeout))
             batch = array(0, 0)
         }
