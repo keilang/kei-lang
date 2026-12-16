@@ -4888,6 +4888,96 @@ pub fn run_probes(prog: &Program, jobs: &[(FnDecl, Probe)], timeout_ms: u64) -> 
     results.into_iter().map(|r| r.into_inner().unwrap().expect("every probe ran")).collect()
 }
 
+/// [`run_probes`] for the package at `path`, with the probes proved by
+/// compiler/verify (ADR 0068): one `keifront --serve` process for each core
+/// takes them in small batches, and makes each mutant again from its site.
+/// A probe it does not answer is proved here.
+pub fn run_probes_at(path: &str, prog: &Program, jobs: &[(FnDecl, Probe)], timeout_ms: u64) -> Vec<ProbeResult> {
+    let mut results: Vec<Option<ProbeResult>> = vec![None; jobs.len()];
+    let asked: Vec<usize> = if kei_verifier() {
+        (0..jobs.len()).filter(|&i| jobs[i].1.contract_only() || matches!(jobs[i].1, Probe::Mutant(_))).collect()
+    } else {
+        Vec::new()
+    };
+    if !asked.is_empty() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).max(1);
+        // a mutant is a whole proof, so each goes alone and they go first;
+        // the contract probes, a query or two each, go in small batches
+        let (mutants, contract): (Vec<usize>, Vec<usize>) = asked.iter().partition(|&&i| matches!(jobs[i].1, Probe::Mutant(_)));
+        let size = contract.len().div_ceil(cores * 4).clamp(1, 32);
+        let batches: Vec<&[usize]> = mutants.chunks(1).chain(contract.chunks(size)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let got: std::sync::Mutex<Vec<(usize, ProbeResult)>> = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|sc| {
+            for _ in 0..cores.min(batches.len()) {
+                sc.spawn(|| {
+                    let mut server: Option<crate::front::FrontServer> = None;
+                    loop {
+                        let b = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(batch) = batches.get(b) else { break };
+                        if server.is_none() {
+                            match crate::front::FrontServer::start(path, timeout_ms) {
+                                Ok(s) => server = Some(s),
+                                Err(_) => break,
+                            }
+                        }
+                        let items: Vec<String> = batch.iter().map(|&i| probe_item(&jobs[i].0, jobs[i].1)).collect();
+                        let Some(Ok(out)) = server.as_mut().map(|s| s.probes(&items)) else {
+                            server = None;
+                            continue;
+                        };
+                        // `(probe STATUS)`, then `(refuted KIND)` for each
+                        // obligation of a mutant with a counterexample
+                        let mut answers: Vec<(&str, Vec<String>)> = Vec::new();
+                        for l in out.lines() {
+                            if let Some(a) = l.strip_prefix("(probe ").and_then(|a| a.strip_suffix(')')) {
+                                answers.push((a, Vec::new()));
+                            } else if let (Some(k), Some(last)) =
+                                (l.strip_prefix("(refuted ").and_then(|k| k.strip_suffix(')')), answers.last_mut())
+                            {
+                                last.1.push(k.to_string());
+                            }
+                        }
+                        let mut g = got.lock().unwrap();
+                        for (&i, (a, refuted)) in batch.iter().zip(answers) {
+                            let status = match a {
+                                "proved" => Status::Proved,
+                                "failed" => Status::Failed,
+                                "unknown" => Status::Unknown,
+                                _ => continue,
+                            };
+                            g.push((i, ProbeResult { status, refuted, solver_error: false }));
+                        }
+                    }
+                });
+            }
+        });
+        for (i, r) in got.into_inner().unwrap() {
+            results[i] = Some(r);
+        }
+    }
+    let rest: Vec<usize> = (0..jobs.len()).filter(|&i| results[i].is_none()).collect();
+    if !rest.is_empty() {
+        let sub: Vec<(FnDecl, Probe)> = rest.iter().map(|&i| jobs[i].clone()).collect();
+        for (i, r) in rest.into_iter().zip(run_probes(prog, &sub, timeout_ms)) {
+            results[i] = Some(r);
+        }
+    }
+    results.into_iter().map(|r| r.expect("every probe ran")).collect()
+}
+
+/// A probe as compiler/verify is asked for it: `KIND:K:NAME`, where K is
+/// the `ensures` clause or the mutation site.
+fn probe_item(f: &FnDecl, probe: Probe) -> String {
+    match probe {
+        Probe::Vacuity => format!("vacuity:0:{}", f.name),
+        Probe::Trivial(k) => format!("trivial:{k}:{}", f.name),
+        Probe::Unsatisfiable => format!("unsatisfiable:0:{}", f.name),
+        Probe::Mutant(site) => format!("mutant:{site}:{}", f.name),
+        _ => format!("determined:0:{}", f.name),
+    }
+}
+
 fn ensure_worker(worker: &mut Option<Z3Worker>) -> Result<&mut Z3Worker, String> {
     if worker.is_none() {
         *worker = Some(Z3Worker::spawn()?);
@@ -4918,10 +5008,11 @@ pub enum Probe {
     /// learns `false` after every call: the code after it is unreachable and
     /// proved vacuously (ADR 0055).
     Unsatisfiable,
-    /// The ordinary proof of a mutated body: only whether it fails, and
+    /// The ordinary proof of a mutated body (the mutation at the given
+    /// site, as `specq::mutants` numbers them): only whether it fails, and
     /// first whether a contract obligation fails, matters, so the solver
     /// stops at the first counterexample.
-    Mutant,
+    Mutant(usize),
 }
 
 impl Probe {
@@ -4962,7 +5053,7 @@ fn verify_probe_retry(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut O
 /// The obligation of a contract probe, built from the entry state alone.
 fn probe_vc(g: &mut Gen, f: &FnDecl, st: &State, probe: Probe) {
     match probe {
-        Probe::None | Probe::Mutant => {}
+        Probe::None | Probe::Mutant(_) => {}
         Probe::Vacuity => g.vc("requires are contradictory", f.span, &st.assume, "false".into()),
         Probe::Trivial(k) => {
             let Some(en) = f.ensures.get(k) else { return };
@@ -5084,65 +5175,128 @@ pub fn dump_vcs(prog: &Program) -> String {
     let ctx = ProgCtx::new(prog);
     let mut o = String::new();
     for f in prog.fns.iter().filter(|f| !matches!(f.kind, FnKind::Spec | FnKind::Extern) || ctx.rec_specs.contains(&f.name)) {
-        let (g, params) = gen_vcs(&ctx, f, Probe::None);
         let _ = writeln!(o, "(fn {})", f.name);
-        for (id, name, so, _) in &g.decls {
-            let _ = writeln!(o, "(decl {id} {name} {so})");
-        }
-        for (i, x) in g.facts.iter().enumerate() {
-            let mut flags = String::new();
-            if let Some(l) = x.def_lhs {
-                let _ = write!(flags, "d{l}");
-            }
-            if x.is_type_fact {
-                flags.push('t');
-            }
-            if x.is_builtin_range {
-                flags.push('b');
-            }
-            if x.is_sel_bound {
-                flags.push('s');
-            }
-            for sel in &x.forall_sels {
-                let _ = write!(flags, ":{sel}");
-            }
-            if flags.is_empty() {
-                flags.push('-');
-            }
-            let _ = writeln!(o, "(fact {i} {flags} {})", x.text);
-        }
-        for d in g.fapps.values() {
-            let _ = writeln!(o, "(fapp {})", d.trim_end());
-        }
-        if !g.rec_defs.is_empty() {
-            let _ = writeln!(o, "(recdefs {})", g.rec_defs.replace('\n', " "));
-        }
-        for vc in &g.vcs {
-            let ids: Vec<String> = vc.assume.iter().map(|a| a.to_string()).collect();
-            let _ = writeln!(o, "(vc \"{}\" {}:{} ({}) {})", vc.kind, vc.span.line, vc.span.col, ids.join(" "), vc.goal);
-        }
-        // what is left to prove after the goal is simplified and the facts pruned
-        for vc in &g.vcs {
-            match simplify_goal(&g, vc) {
-                None => o.push_str("(pvc)\n"),
-                Some(goal) => {
-                    let (facts, used) = prune_vc(&g, vc, &goal);
-                    let facts: Vec<String> = facts.iter().map(|a| a.to_string()).collect();
-                    let used: Vec<String> = used.iter().map(|a| a.to_string()).collect();
-                    let _ = writeln!(o, "(pvc ({}) ({}) {goal})", facts.join(" "), used.join(" "));
-                }
-            }
-        }
-        // the variables a counterexample of each obligation shows
-        let vars = |vs: &[(String, String, TypeRef)]| -> String {
-            vs.iter().map(|(u, c, t)| format!(" ({u} {c} {})", crate::ast::type_name(t))).collect()
-        };
-        for vc in &g.vcs {
-            let _ = writeln!(o, "(vars{})", vars(&vc.vars));
-        }
-        let _ = writeln!(o, "(params{})", vars(&params));
+        dump_gen(&ctx, f, Probe::None, &mut o);
     }
     o
+}
+
+/// The obligations of the contract probes of `kei verify --spec-check`
+/// (vacuity, trivial `ensures`, unsatisfiable `ensures`, and whether the
+/// contract decides the result) for each function the check looks at, in
+/// the format of [`dump_vcs`] under a `(probe NAME KIND)` line: `kei __vcs
+/// --probes`, which compiler/verify must reproduce exactly.
+pub fn dump_probes(prog: &Program) -> String {
+    let ctx = ProgCtx::new(prog);
+    let mut o = String::new();
+    for f in prog.fns.iter().filter(|f| f.kind == FnKind::Function && !f.name.contains('.') && !f.body.is_empty()) {
+        let mut probes = Vec::new();
+        if !f.requires.is_empty() {
+            probes.push(Probe::Vacuity);
+        }
+        probes.extend((0..f.ensures.len()).map(Probe::Trivial));
+        if !f.ensures.is_empty() {
+            probes.push(Probe::Unsatisfiable);
+            if !f.params.iter().any(|p| p.ty.is_cap()) && (f.ret != TypeRef::Unit || f.params.iter().any(|p| p.inout)) {
+                probes.push(Probe::Determined);
+            }
+        }
+        for p in probes {
+            let kind = match p {
+                Probe::Vacuity => "vacuity".to_string(),
+                Probe::Trivial(k) => format!("trivial {k}"),
+                Probe::Unsatisfiable => "unsatisfiable".to_string(),
+                _ => "determined".to_string(),
+            };
+            let _ = writeln!(o, "(probe {} {kind})", f.name);
+            dump_gen(&ctx, f, p, &mut o);
+        }
+    }
+    o
+}
+
+/// The obligations of the mutants `kei verify --spec-check` makes of each
+/// function with `ensures` (of a generic function, only of its first
+/// instance), each under a `(mutant NAME SITE L:C WHAT)` line: `kei __vcs
+/// --mutants`, which compiler/verify must reproduce exactly.
+pub fn dump_mutants(prog: &Program) -> String {
+    let ctx = ProgCtx::new(prog);
+    let mut o = String::new();
+    let mut bases = std::collections::HashSet::new();
+    for f in prog.fns.iter().filter(|f| f.kind == FnKind::Function && !f.name.contains('.') && !f.body.is_empty() && !f.ensures.is_empty())
+    {
+        if let Some((base, _)) = f.name.split_once('<') {
+            if !bases.insert(base) {
+                continue;
+            }
+        }
+        for m in crate::specq::mutants(f, crate::specq::MAX_MUTANTS) {
+            let _ = writeln!(o, "(mutant {} {} {}:{} {})", f.name, m.site, m.span.line, m.span.col, m.what);
+            dump_gen(&ctx, &m.f, Probe::Mutant(m.site), &mut o);
+        }
+    }
+    o
+}
+
+/// The declarations, facts and obligations of `f` under `probe`, for
+/// [`dump_vcs`] and [`dump_probes`].
+fn dump_gen(ctx: &ProgCtx, f: &FnDecl, probe: Probe, o: &mut String) {
+    let (g, params) = gen_vcs(ctx, f, probe);
+    for (id, name, so, _) in &g.decls {
+        let _ = writeln!(o, "(decl {id} {name} {so})");
+    }
+    for (i, x) in g.facts.iter().enumerate() {
+        let mut flags = String::new();
+        if let Some(l) = x.def_lhs {
+            let _ = write!(flags, "d{l}");
+        }
+        if x.is_type_fact {
+            flags.push('t');
+        }
+        if x.is_builtin_range {
+            flags.push('b');
+        }
+        if x.is_sel_bound {
+            flags.push('s');
+        }
+        for sel in &x.forall_sels {
+            let _ = write!(flags, ":{sel}");
+        }
+        if flags.is_empty() {
+            flags.push('-');
+        }
+        let _ = writeln!(o, "(fact {i} {flags} {})", x.text);
+    }
+    for d in g.fapps.values() {
+        let _ = writeln!(o, "(fapp {})", d.trim_end());
+    }
+    if !g.rec_defs.is_empty() {
+        let _ = writeln!(o, "(recdefs {})", g.rec_defs.replace('\n', " "));
+    }
+    for vc in &g.vcs {
+        let ids: Vec<String> = vc.assume.iter().map(|a| a.to_string()).collect();
+        let _ = writeln!(o, "(vc \"{}\" {}:{} ({}) {})", vc.kind, vc.span.line, vc.span.col, ids.join(" "), vc.goal);
+    }
+    // what is left to prove after the goal is simplified and the facts pruned
+    for vc in &g.vcs {
+        match simplify_goal(&g, vc) {
+            None => o.push_str("(pvc)\n"),
+            Some(goal) => {
+                let (facts, used) = prune_vc(&g, vc, &goal);
+                let facts: Vec<String> = facts.iter().map(|a| a.to_string()).collect();
+                let used: Vec<String> = used.iter().map(|a| a.to_string()).collect();
+                let _ = writeln!(o, "(pvc ({}) ({}) {goal})", facts.join(" "), used.join(" "));
+            }
+        }
+    }
+    // the variables a counterexample of each obligation shows
+    let vars = |vs: &[(String, String, TypeRef)]| -> String {
+        vs.iter().map(|(u, c, t)| format!(" ({u} {c} {})", crate::ast::type_name(t))).collect()
+    };
+    for vc in &g.vcs {
+        let _ = writeln!(o, "(vars{})", vars(&vc.vars));
+    }
+    let _ = writeln!(o, "(params{})", vars(&params));
 }
 
 /// MBQI and array extensionality, on or off. Every script sets both: z3
@@ -5537,22 +5691,23 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
 
     // A mutant proves its contract obligations first: a counterexample
     // there decides it, and the rest need not be solved.
-    let phases: Vec<Vec<(usize, Vec<FactId>, String)>> = if probe == Probe::Mutant {
+    let mutant = matches!(probe, Probe::Mutant(_));
+    let phases: Vec<Vec<(usize, Vec<FactId>, String)>> = if mutant {
         let (c, r): (Vec<_>, Vec<_>) = pruned_vcs.into_iter().partition(|v| contract_kind(&g.vcs[v.0].kind));
         vec![c, r]
     } else {
         vec![pruned_vcs]
     };
     for mut pruned_vcs in phases {
-        if probe == Probe::Mutant && vc_status.iter().any(|r| r.as_deref() == Some("sat")) {
+        if mutant && vc_status.iter().any(|r| r.as_deref() == Some("sat")) {
             break;
         }
         // Step 2: Fast pass with COI-pruned incremental push/pop and minimal header.
         if !pruned_vcs.is_empty() {
             // a mutant flushes often so its deadline is checked often
-            let limit = if probe == Probe::Mutant { 8 } else { 64 };
+            let limit = if mutant { 8 } else { 64 };
             for (batch_idx, chunk) in fast_chunks(ctx, &g, &mut pruned_vcs, &all_used_ids, timeout_ms, limit).into_iter().enumerate() {
-                if probe == Probe::Mutant && t0.elapsed() > MUTANT_DEADLINE {
+                if mutant && t0.elapsed() > MUTANT_DEADLINE {
                     return Err(Diag::error("K0302", f.span, "mutant ran out of time".to_string()));
                 }
                 total_script_bytes += chunk.len();
@@ -5598,7 +5753,7 @@ fn verify_probe(ctx: &ProgCtx, f: &FnDecl, timeout_ms: u64, worker: &mut Option<
     // its full non-incremental preprocessing and tactic pipeline and produces
     // complete counterexamples for failing VCs.
     let mut need_fallback: Vec<usize> = (0..n_vcs).filter(|&i| vc_status[i].as_deref() != Some("unsat")).collect();
-    if probe == Probe::Mutant {
+    if mutant {
         // the fast pass already tells killed (a counterexample) from survived;
         // an undecided mutant stays undecided rather than costing the full timeout
         need_fallback.clear();

@@ -7233,6 +7233,16 @@ fn substr_from(s: Str, i: Int) -> Str {
 }
 
 fn gen_fn(prog: Prog, fi: Int) -> G {
+    return gen_probe(prog, fi, "", 0)
+}
+
+// The obligations of function `fi`, or with `probe` set those of one
+// contract probe of `kei verify --spec-check`, which look at the contract
+// alone: "vacuity" (the `requires` are contradictory), "trivial" (`ensures`
+// number `k` follows from the `requires`), "unsatisfiable" (no result meets
+// the `ensures`) or "determined" (two results the contract allows are
+// equal).
+fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
     var g = new_gen(prog)
     if fi < 0 || fi >= len(prog.fns) {
         unported(&g, "no such function")
@@ -7253,6 +7263,10 @@ fn gen_fn(prog: Prog, fi: Int) -> G {
         let m = measure(&g, d.t, d.ty)
         g.mgrp = prog.grp[fi]
         g.mterm = m
+    }
+    if probe != "" {
+        probe_vc(&g, f, st, probe, k, fuel)
+        return g
     }
     // a recursive spec is only checked to terminate: its body is
     // mathematics, but the definition must be well founded
@@ -7280,6 +7294,150 @@ fn gen_fn(prog: Prog, fi: Int) -> G {
         }
     }
     return g
+}
+
+// The obligation of a contract probe (see gen_probe), built from the entry
+// state alone.
+fn probe_vc(inout g: G, f: FDecl, st: State, probe: Str, k: Int, fuel: Int)
+    requires fuel >= 0
+{
+    let fnode = parse.node(unit_p(g.prog, f.unit), f.node)
+    if probe == "vacuity" {
+        vc(&g, "requires are contradictory", fnode.line, fnode.col, st.assume, "false")
+        return
+    }
+    if probe == "determined" {
+        determined_vc(&g, f, st, fnode.line, fnode.col, fuel)
+        return
+    }
+    if probe == "trivial" && (k < 0 || k >= len(f.posts)) {
+        return
+    }
+    // the body is unknown: `inout` parameters end with any value of their
+    // type (`old(p)` stays the entry value) and so does `result`
+    var env = st.env
+    var a = st.assume
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        let p = f.params[i]
+        if p.byref && !is_cap(p.ty) {
+            let c = fresh_const(&g, p.name, p.ty)
+            push_type_facts(&g, &a, p.ty, c, fuel)
+            env_set(&env, p.name, c, p.ty)
+        }
+        i = i + 1
+    }
+    if f.ret != "()" {
+        let c = fresh_const(&g, "result", f.ret)
+        push_type_facts(&g, &a, f.ret, c, fuel)
+        env_set(&env, "result", c, f.ret)
+    }
+    if probe == "trivial" {
+        let goal = eval(&g, f.unit, f.posts[k], env, &a, true, fuel)
+        let en = parse.node(unit_p(g.prog, f.unit), f.posts[k])
+        vc(&g, "ensures follows from requires", en.line, en.col, a, goal.t)
+        return
+    }
+    var j = 0
+    while j < len(f.posts)
+        invariant 0 <= j && j <= len(f.posts)
+        decreases len(f.posts) - j
+    {
+        let fact = eval(&g, f.unit, f.posts[j], env, &a, true, fuel)
+        push_fact(&g, &a, fact.t)
+        j = j + 1
+    }
+    vc(&g, "ensures can never be met", fnode.line, fnode.col, a, "false")
+}
+
+// Whether the contract decides the result: two unknown bodies each end with
+// their own `result` and `inout` values (`old(p)` stays the shared entry
+// value) that satisfy every `ensures`; the obligation is that they are equal.
+fn determined_vc(inout g: G, f: FDecl, st: State, line: Int, col: Int, fuel: Int)
+    requires fuel >= 0
+{
+    var names = array(0, "")
+    var tys = array(0, "")
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if f.params[i].byref && !is_cap(f.params[i].ty) {
+            names = push(names, f.params[i].name)
+            tys = push(tys, f.params[i].ty)
+        }
+        i = i + 1
+    }
+    if f.ret != "()" {
+        names = push(names, "result")
+        tys = push(tys, f.ret)
+    }
+    var a = st.assume
+    var first = array(0, "")
+    var second = array(0, "")
+    var run = 0
+    while run < 2
+        invariant 0 <= run && run <= 2
+        decreases 2 - run
+    {
+        var env = st.env
+        var cs = array(0, "")
+        var j = 0
+        while j < len(names) && j < len(tys)
+            invariant 0 <= j && j <= len(names)
+            decreases len(names) - j
+        {
+            let c = fresh_const(&g, names[j], tys[j])
+            push_type_facts(&g, &a, tys[j], c, fuel)
+            env_set(&env, names[j], c, tys[j])
+            cs = push(cs, c)
+            j = j + 1
+        }
+        var e = 0
+        while e < len(f.posts)
+            invariant 0 <= e && e <= len(f.posts)
+            decreases len(f.posts) - e
+        {
+            let fact = eval(&g, f.unit, f.posts[e], env, &a, true, fuel)
+            push_fact(&g, &a, fact.t)
+            e = e + 1
+        }
+        if run == 0 {
+            first = cs
+        } else {
+            second = cs
+        }
+        run = run + 1
+    }
+    var eqs = array(0, "")
+    var m = 0
+    while m < len(first) && m < len(second) && m < len(tys)
+        invariant 0 <= m
+        decreases len(first) - m
+    {
+        eqs = push(eqs, value_eq(g.prog, first[m], second[m], tys[m], 0, fuel))
+        m = m + 1
+    }
+    var goal = "true"
+    if len(eqs) == 1 {
+        goal = eqs[0]
+    } else if len(eqs) > 1 {
+        goal = "(and"
+        var q = 0
+        while q < len(eqs)
+            invariant 0 <= q && q <= len(eqs)
+            decreases len(eqs) - q
+        {
+            goal = goal + " " + eqs[q]
+            q = q + 1
+        }
+        goal = goal + ")"
+    }
+    vc(&g, "the contract decides the result", line, col, a, goal)
 }
 
 // ---- output
@@ -7481,6 +7639,92 @@ fn vars_text(vs: [Var]) -> Str {
         i = i + 1
     }
     return o
+}
+
+// The obligations of the contract probes of `kei verify --spec-check` for
+// each function the check looks at, in the format of `kei __vcs --probes`.
+pub fn probes(units: [load.Unit]) -> Str {
+    let prog = program_of(units)
+    var o = ""
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i && i <= len(prog.fns)
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        if f.kind == "function" && !has_dot(f.name) && f.body >= 0 && len(parse.node(unit_p(prog, f.unit), f.body).kids) > 0 {
+            if len(f.pres) > 0 {
+                o = o + "(probe " + f.name + " vacuity)\n" + dump_body(gen_probe(prog, i, "vacuity", 0))
+            }
+            var k = 0
+            while k < len(f.posts)
+                invariant 0 <= k && k <= len(f.posts)
+                decreases len(f.posts) - k
+            {
+                o = o + "(probe " + f.name + " trivial " + to_str(k) + ")\n" + dump_body(gen_probe(prog, i, "trivial", k))
+                k = k + 1
+            }
+            if len(f.posts) > 0 {
+                o = o + "(probe " + f.name + " unsatisfiable)\n" + dump_body(gen_probe(prog, i, "unsatisfiable", 0))
+                if !has_cap_param(f) && (f.ret != "()" || has_byref(f)) {
+                    o = o + "(probe " + f.name + " determined)\n" + dump_body(gen_probe(prog, i, "determined", 0))
+                }
+            }
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// What dump_fn writes after its `(fn NAME)` line.
+fn dump_body(g: G) -> Str {
+    let o = dump_fn(g, "_")
+    if len(o) >= 7 && substr(o, 0, 7) == "(fn _)\n" {
+        return substr(o, 7, len(o))
+    }
+    return o
+}
+
+fn has_dot(s: Str) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '.' {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_cap_param(f: FDecl) -> Bool {
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if is_cap(f.params[i].ty) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_byref(f: FDecl) -> Bool {
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        if f.params[i].byref {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 // The obligations of every function, in the format of `kei __vcs`.

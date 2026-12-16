@@ -852,9 +852,15 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
         let req = os.read_line(io)
         match req {
             os.Line(l) => {
-                let fis = requested(prog, l)
-                let vs = verdict(io, &solver, prog, fis, timeout)
-                os.print(io, join_all(vs) + "@@end\n")
+                if starts(l, "?probe\t") {
+                    let items = split_tabs(substr(l, 7, len(l)))
+                    let pv = probe_verdicts(io, &solver, prog, items, timeout)
+                    os.print(io, pv + "@@end\n")
+                } else {
+                    let fis = requested(prog, l)
+                    let vs = verdict(io, &solver, prog, fis, timeout)
+                    os.print(io, join_all(vs) + "@@end\n")
+                }
             }
             os.EndOfInput => {
                 done = true
@@ -863,6 +869,311 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
         n = n + 1
     }
     stop_solver(io, solver)
+}
+
+// The parts of s between tabs.
+fn split_tabs(s: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '\t' {
+            out = push(out, substr(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return push(out, substr(s, start, len(s)))
+}
+
+// The verdicts on the probes of `kei verify --spec-check` (src/verify.rs
+// run_probes), each asked as `KIND:K:NAME`: a contract probe (see
+// gen_probe) or `mutant:SITE:NAME` (see mutant_of). A line
+// `(probe STATUS)` for each, in order, where STATUS is proved, failed,
+// unknown, or skip for a probe that cannot be made here; after a mutant's,
+// a line `(refuted KIND)` for each obligation with a counterexample. A
+// contract probe goes straight to the exact pass (its goal, `false` for
+// vacuity, names no symbols, so pruning would drop every fact) and is
+// asked once: undecided is an answer there.
+fn probe_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], timeout: Int) -> Str {
+    let mv = mutant_verdicts(proc, &solver, prog, req, timeout)
+    var script = ""
+    var counts = array(0, 0)
+    var q = 0
+    var r = 0
+    while r < len(req)
+        invariant 0 <= r && r <= len(req) && 0 <= q
+        decreases len(req) - r
+    {
+        let parts = probe_parts(req[r])
+        var n = -1
+        if len(parts) == 3 {
+            let fi = ix_get(prog.fix, parts[2])
+            let kind = parts[0]
+            let k = number(parts[1])
+            let known = kind == "vacuity" || kind == "trivial" || kind == "unsatisfiable" || kind == "determined"
+            if known && 0 <= fi && fi < len(prog.fns) && prog.fns[fi].kind == "function" {
+                let g = gen_probe(prog, fi, kind, k)
+                // (a request holds a few probes of a few obligations each)
+                if g.skip == "" && len(g.vcs) <= 1000000 && q <= 1000000000000 {
+                    script = script + probe_queries(g, q, timeout)
+                    n = len(g.vcs)
+                    q = q + n
+                }
+            }
+        }
+        counts = push(counts, n)
+        r = r + 1
+    }
+    var outs = array(q, "")
+    if script != "" {
+        let out = ask_solver(proc, &solver, script)
+        outs = segments(out, "@@Q", q)
+    }
+    var o = ""
+    var at = 0
+    var c = 0
+    while c < len(counts)
+        invariant 0 <= c && c <= len(counts) && 0 <= at
+        decreases len(counts) - c
+    {
+        let n = counts[c]
+        if c < len(mv) && mv[c] != "" {
+            o = o + mv[c]
+        } else if n < 0 {
+            o = o + "(probe skip)\n"
+        } else {
+            var st = array(0, "")
+            var i = 0
+            while i < n && at < len(outs)
+                invariant 0 <= i && 0 <= at
+                decreases n - i
+            {
+                st = push(st, first_answer(outs[at]))
+                at = at + 1
+                i = i + 1
+            }
+            o = o + "(probe " + probe_status(st) + ")\n"
+        }
+        c = c + 1
+    }
+    return o
+}
+
+// A mutant being proved: its obligations, what is left of them after
+// pruning, and what the solver answered for each.
+struct MJob { r: Int, g: G, p: Pruning, st: [Str] }
+
+// The verdicts on the mutants among the requests req, by request ("" for
+// the others): each mutant's fast pass (src/verify.rs verify_probe with
+// Probe::Mutant), its contract obligations first, which decide it when one
+// has a counterexample, then the others. An undecided mutant stays
+// undecided: it gets no exact pass.
+fn mutant_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], timeout: Int) -> [Str] {
+    var out = array(len(req), "")
+    var jobs = array(0, MJob { r: 0, g: new_gen(prog), p: Pruning { trivial: array(0, false), pruned: array(0, PV { i: 0, facts: array(0, 0), goal: "" }), dup_of: array(0, 0), used: array(0, false) }, st: array(0, "") })
+    var r = 0
+    while r < len(req)
+        invariant 0 <= r && r <= len(req)
+        decreases len(req) - r
+    {
+        let parts = probe_parts(req[r])
+        if len(parts) == 3 && parts[0] == "mutant" {
+            let fi = ix_get(prog.fix, parts[2])
+            let mu = mutant_of(prog, fi, number(parts[1]))
+            if mu.made && 0 <= fi && fi < len(prog.fns) && prog.fns[fi].kind == "function" {
+                let g = gen_fn(mu.prog, fi)
+                if g.skip == "" {
+                    let p = pruning(g)
+                    var st = array(len(g.vcs), "")
+                    var i = 0
+                    while i < len(st) && i < len(p.trivial)
+                        invariant 0 <= i
+                        decreases len(st) - i
+                    {
+                        if p.trivial[i] {
+                            st[i] = "unsat"
+                        }
+                        i = i + 1
+                    }
+                    jobs = push(jobs, MJob { r: r, g: g, p: p, st: st })
+                } else if r < len(out) {
+                    out[r] = "(probe skip)\n"
+                }
+            } else if r < len(out) {
+                out[r] = "(probe skip)\n"
+            }
+        }
+        r = r + 1
+    }
+    var j = 0
+    while j < len(jobs)
+        invariant 0 <= j && j <= len(jobs)
+        decreases len(jobs) - j
+    {
+        var st = jobs[j].st
+        jobs[j].st = array(0, "")
+        mutant_pass(proc, &solver, jobs[j].g, jobs[j].p, &st, timeout)
+        jobs[j].st = st
+        j = j + 1
+    }
+    j = 0
+    while j < len(jobs)
+        invariant 0 <= j && j <= len(jobs)
+        decreases len(jobs) - j
+    {
+        let jb = jobs[j]
+        var st = jb.st
+        // a duplicate is proved with the obligation it repeats
+        var i = 0
+        while i < len(st) && i < len(jb.p.dup_of)
+            invariant 0 <= i
+            decreases len(st) - i
+        {
+            let d = jb.p.dup_of[i]
+            if 0 <= d && d < len(st) && st[d] == "unsat" {
+                st[i] = "unsat"
+            }
+            i = i + 1
+        }
+        var o = "(probe " + probe_status(st) + ")\n"
+        i = 0
+        while i < len(st) && i < len(jb.g.vcs)
+            invariant 0 <= i
+            decreases len(st) - i
+        {
+            if st[i] == "sat" {
+                o = o + "(refuted " + jb.g.vcs[i].kind + ")\n"
+            }
+            i = i + 1
+        }
+        if 0 <= jb.r && jb.r < len(out) {
+            out[jb.r] = o
+        }
+        j = j + 1
+    }
+    return out
+}
+
+// The fast pass of one mutant: its contract obligations, then, unless one
+// has a counterexample, the others. src/verify.rs also gives up on a
+// mutant after 20 seconds (MUTANT_DEADLINE); here each query has only its
+// own time limit, since stage0 cannot build std/time for the front end.
+fn mutant_pass(proc: Proc, inout solver: Solver, g: G, p: Pruning, inout st: [Str], timeout: Int) {
+    var phase = 0
+    while phase < 2
+        invariant 0 <= phase && phase <= 2
+        decreases 2 - phase
+    {
+        if phase == 0 || !has(st, "sat") {
+            var pvs = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+            var k = 0
+            while k < len(p.pruned)
+                invariant 0 <= k && k <= len(p.pruned)
+                decreases len(p.pruned) - k
+            {
+                let pv = p.pruned[k]
+                if 0 <= pv.i && pv.i < len(g.vcs) && contract_kind(g.vcs[pv.i].kind) == (phase == 0) {
+                    pvs = push(pvs, pv)
+                }
+                k = k + 1
+            }
+            if len(pvs) > 0 {
+                let answer = ask_solver(proc, &solver, join_all(fast_chunks(g, pvs, p.used, timeout, 8)))
+                read_fast(answer, &st)
+            }
+        }
+        phase = phase + 1
+    }
+}
+
+// Obligations that come from the contract (`ensures`, loop invariants,
+// `assert`, refinement types) rather than from safety checks.
+fn contract_kind(kind: Str) -> Bool {
+    return contains(kind, "postcondition") || contains(kind, "invariant") || contains(kind, "assertion") || contains(kind, "satisfies")
+}
+
+// The exact queries of the obligations of a contract probe, numbered from
+// q0.
+fn probe_queries(g: G, q0: Int, timeout: Int) -> Str
+    requires 0 <= q0 && q0 <= 1000000000000 && len(g.vcs) <= 1000000
+{
+    if len(g.vcs) == 0 {
+        return ""
+    }
+    let hdr = exact_header(g, timeout)
+    var script = ""
+    var i = 0
+    while i < len(g.vcs)
+        invariant 0 <= i && i <= len(g.vcs)
+        decreases len(g.vcs) - i
+    {
+        let vc = g.vcs[i]
+        script = script + marker("@@Q", q0 + i) + hdr + exact_assumptions(g, vc) + "(assert (not " + vc.goal + "))\n(check-sat)\n"
+        i = i + 1
+    }
+    return script
+}
+
+// proved, failed or unknown for the answers st, as in verdict_line.
+fn probe_status(st: [Str]) -> Str {
+    var failed = false
+    var open = false
+    var i = 0
+    while i < len(st)
+        invariant 0 <= i && i <= len(st)
+        decreases len(st) - i
+    {
+        if st[i] == "sat" {
+            failed = true
+        } else if st[i] != "unsat" {
+            open = true
+        }
+        i = i + 1
+    }
+    if failed {
+        return "failed"
+    }
+    if open {
+        return "unknown"
+    }
+    return "proved"
+}
+
+// KIND, K and NAME of a probe asked as `KIND:K:NAME` (the name may hold
+// colons; nothing when the form is wrong).
+fn probe_parts(s: Str) -> [Str] {
+    let a = colon_from(s, 0)
+    if a < 0 {
+        return array(0, "")
+    }
+    let b = colon_from(s, a + 1)
+    if b < 0 {
+        return array(0, "")
+    }
+    let kind = push(array(0, ""), substr(s, 0, a))
+    return push(push(kind, substr(s, a + 1, b)), substr(s, b + 1, len(s)))
+}
+
+// The position of the first `:` in s at or after from, or -1.
+fn colon_from(s: Str, from: Int) -> Int
+    requires 0 <= from
+    ensures result == -1 || (from <= result && result < len(s))
+{
+    var i = from
+    while i < len(s)
+        invariant from <= i
+        decreases len(s) - i
+    {
+        if s[i] == ':' {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
 }
 
 // The functions named in a request (names separated by tabs) that have

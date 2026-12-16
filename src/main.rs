@@ -737,7 +737,7 @@ fn cmd_spec_check(path: &str, o: &Opts) -> i32 {
     }
     let proved: std::collections::HashSet<String> =
         out.reports.iter().filter(|r| r.status == verify::Status::Proved).map(|r| r.name.clone()).collect();
-    let (reports, solver_missing) = specq::check(&c.prog, probe_timeout(o), &proved);
+    let (reports, solver_missing) = specq::check(path, &c.prog, probe_timeout(o), &proved);
     let mut diags = specq::diags(&reports);
     let unproved: Vec<&str> = specq::targets(&c.prog).iter().filter(|f| !proved.contains(&f.name)).map(|f| f.name.as_str()).collect();
     let ok = !solver_missing && !reports.iter().any(|r| r.vacuous == Some(true));
@@ -1771,15 +1771,18 @@ fn build_harness(
 /// How many inputs `kei review` gives the old and the new body (roadmap X9).
 pub(crate) const OUTPUT_INPUTS: u64 = 500;
 
-/// `kei __vcs [--smt | --verdicts] [--kei] PATH`: the verifier's
+/// `kei __vcs [--smt | --verdicts | --probes | --mutants] [--kei] PATH`: the verifier's
 /// obligations before solving, in the form compiler/verify reproduces
-/// (roadmap R2), or with `--smt` the solver scripts made from them, or with
-/// `--verdicts` the verdict on each function; with `--kei`, those of
-/// compiler/verify.
+/// (roadmap R2), or with `--smt` the solver scripts made from them, with
+/// `--verdicts` the verdict on each function, or with `--probes` and
+/// `--mutants` the obligations of the spec check's contract probes and
+/// mutants; with `--kei`, those of compiler/verify.
 fn cmd_vcs(args: &[String]) -> i32 {
     let mode = match args.first().map(String::as_str) {
         Some("--smt") => "smt",
         Some("--verdicts") => "verdicts",
+        Some("--probes") => "probes",
+        Some("--mutants") => "mutants",
         _ => "vcs",
     };
     let args = if mode == "vcs" { args } else { &args[1..] };
@@ -1787,7 +1790,7 @@ fn cmd_vcs(args: &[String]) -> i32 {
         [k, p] if k == "--kei" => (true, p),
         [p] => (false, p),
         _ => {
-            eprintln!("usage: kei __vcs [--smt | --verdicts] [--kei] PATH");
+            eprintln!("usage: kei __vcs [--smt | --verdicts | --probes | --mutants] [--kei] PATH");
             return 2;
         }
     };
@@ -1810,6 +1813,8 @@ fn cmd_vcs(args: &[String]) -> i32 {
                 match mode {
                     "smt" => verify::dump_smt(&prog),
                     "verdicts" => verify::dump_verdicts(&prog, &files),
+                    "probes" => verify::dump_probes(&prog),
+                    "mutants" => verify::dump_mutants(&prog),
                     _ => verify::dump_vcs(&prog),
                 }
             );
@@ -2395,7 +2400,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     // default because mutation testing re-proves every body several times
     let spec: Option<Vec<specq::FnSpecReport>> = o.spec_check.then(|| {
         let proved = out.reports.iter().filter(|r| r.status == verify::Status::Proved).map(|r| r.name.clone()).collect();
-        let (reps, missing) = specq::check(&c.prog, probe_timeout(o), &proved);
+        let (reps, missing) = specq::check(path, &c.prog, probe_timeout(o), &proved);
         if missing {
             out.diags.push(Diag::error("K0303", Default::default(), "z3 could not be run for the spec check".to_string()));
         }
@@ -2403,7 +2408,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     });
     // whether each contract decides the function's observable behaviour,
     // so that `kei review` knows when a changed body needs a reader (ADR 0053)
-    let determined = specq::determined(&c.prog, probe_timeout(o));
+    let determined = specq::determined(path, &c.prog, probe_timeout(o));
     let mut entries = Vec::new();
     let mut escapes = Vec::new();
     if o.timeout > DEFAULT_TIMEOUT {
@@ -2506,7 +2511,7 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
     // ... and a contract no result can meet is never good evidence: were
     // the C code to return, every caller's later code would be vacuous (ADR 0055)
     let extern_fns: Vec<&ast::FnDecl> = c.prog.fns.iter().filter(|f| f.kind == FnKind::Extern).collect();
-    let impossible = specq::unsatisfiable(&c.prog, &extern_fns, probe_timeout(o));
+    let impossible = specq::unsatisfiable(path, &c.prog, &extern_fns, probe_timeout(o));
     let externs: Vec<serde_json::Value> = extern_fns
         .iter()
         .map(|f| {

@@ -22,6 +22,9 @@ pub const MAX_MUTANTS: usize = 12;
 /// One mutated copy of a function.
 pub struct Mutant {
     pub f: FnDecl,
+    /// The number of the mutation site in the body, as compiler/verify
+    /// numbers them too.
+    pub site: usize,
     /// What was changed, e.g. "changing `<` to `<=`".
     pub what: String,
     pub span: Span,
@@ -79,7 +82,7 @@ pub fn targets(prog: &Program) -> Vec<&FnDecl> {
 
 /// Run the three checks on every target function; mutants only for the
 /// functions in `proved`.
-pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet<String>) -> (Vec<FnSpecReport>, bool) {
+pub fn check(path: &str, prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet<String>) -> (Vec<FnSpecReport>, bool) {
     let fns = targets(prog);
     // job kinds: 0 vacuity, 1 trivial(k), 2 mutant(m), 3 unsatisfiable
     let mut jobs: Vec<(FnDecl, Probe)> = Vec::new();
@@ -110,13 +113,13 @@ pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet
         if !f.ensures.is_empty() && proved.contains(&f.name) && first_instance {
             for (m, mu) in mutants(f, MAX_MUTANTS).into_iter().enumerate() {
                 info.push((mu.what, mu.span));
-                jobs.push((mu.f, Probe::Mutant));
+                jobs.push((mu.f, Probe::Mutant(mu.site)));
                 tags.push((fi, 2, m));
             }
         }
         all_mutants.push(info);
     }
-    let results = verify::run_probes(prog, &jobs, timeout_ms);
+    let results = verify::run_probes_at(path, prog, &jobs, timeout_ms);
     let solver_missing = results.iter().any(|r| r.solver_error);
     let mut reports: Vec<FnSpecReport> = fns
         .iter()
@@ -186,7 +189,7 @@ pub fn check(prog: &Program, timeout_ms: u64, proved: &std::collections::HashSet
 /// `ensures` is decided only when it returns nothing to observe. Otherwise
 /// the solver must prove that two results allowed by the contract are
 /// equal; a timeout counts as not decided.
-pub fn determined(prog: &Program, timeout_ms: u64) -> std::collections::HashMap<String, bool> {
+pub fn determined(path: &str, prog: &Program, timeout_ms: u64) -> std::collections::HashMap<String, bool> {
     let mut out = std::collections::HashMap::new();
     let mut jobs: Vec<(FnDecl, Probe)> = Vec::new();
     for f in targets(prog) {
@@ -201,7 +204,7 @@ pub fn determined(prog: &Program, timeout_ms: u64) -> std::collections::HashMap<
             jobs.push((f.clone(), Probe::Determined));
         }
     }
-    for ((f, _), r) in jobs.iter().zip(verify::run_probes(prog, &jobs, timeout_ms)) {
+    for ((f, _), r) in jobs.iter().zip(verify::run_probes_at(path, prog, &jobs, timeout_ms)) {
         out.insert(f.name.clone(), !r.solver_error && r.status == Status::Proved);
     }
     out
@@ -210,9 +213,9 @@ pub fn determined(prog: &Program, timeout_ms: u64) -> std::collections::HashMap<
 /// The functions of `fns` whose `ensures` no result can meet (ADR 0055):
 /// for a trusted `extern`, a contract that would make every caller's later
 /// code vacuous if the C implementation ever returned.
-pub fn unsatisfiable(prog: &Program, fns: &[&FnDecl], timeout_ms: u64) -> std::collections::HashSet<String> {
+pub fn unsatisfiable(path: &str, prog: &Program, fns: &[&FnDecl], timeout_ms: u64) -> std::collections::HashSet<String> {
     let jobs: Vec<(FnDecl, Probe)> = fns.iter().filter(|f| !f.ensures.is_empty()).map(|f| ((*f).clone(), Probe::Unsatisfiable)).collect();
-    let rs = verify::run_probes(prog, &jobs, timeout_ms);
+    let rs = verify::run_probes_at(path, prog, &jobs, timeout_ms);
     jobs.iter().zip(rs).filter(|(_, r)| !r.solver_error && r.status == Status::Proved).map(|((f, _), _)| f.name.clone()).collect()
 }
 
@@ -276,7 +279,7 @@ pub fn mutants(f: &FnDecl, cap: usize) -> Vec<Mutant> {
         if let Some((what, span)) = m.done {
             let mut g = f.clone();
             g.body = body;
-            out.push(Mutant { f: g, what, span });
+            out.push(Mutant { f: g, site: t, what, span });
         }
     }
     out

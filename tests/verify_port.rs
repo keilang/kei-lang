@@ -15,11 +15,11 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 
-fn vcs(kei: &str, root: &Path, path: &str, smt: bool, port: bool) -> Option<String> {
+fn vcs(kei: &str, root: &Path, path: &str, mode: &str, port: bool) -> Option<String> {
     let mut cmd = Command::new(kei);
     cmd.current_dir(root).arg("__vcs");
-    if smt {
-        cmd.arg("--smt");
+    if !mode.is_empty() {
+        cmd.arg(mode);
     }
     if port {
         cmd.arg("--kei");
@@ -33,9 +33,14 @@ fn blocks(text: &str) -> Vec<(String, Vec<&str>)> {
     let mut out: Vec<(String, Vec<&str>)> = Vec::new();
     for l in text.lines() {
         let head = l.strip_prefix("(fn ").or_else(|| l.strip_prefix("(skip ")).or_else(|| l.strip_prefix(";; fn "));
-        match head {
+        let probe = l.strip_prefix("(probe ").or_else(|| l.strip_prefix("(mutant "));
+        match head.or(probe) {
             Some(rest) => {
-                let name: String = rest.chars().take_while(|c| *c != ' ' && *c != ')').collect();
+                let name: String = match probe {
+                    // a probe is named by its function and kind
+                    Some(p) => p.trim_end_matches(')').to_string(),
+                    None => rest.chars().take_while(|c| *c != ' ' && *c != ')').collect(),
+                };
                 out.push((name, vec![l]));
             }
             None => {
@@ -78,14 +83,30 @@ fn paths(root: &Path) -> Vec<String> {
 
 #[test]
 fn kei_verifier_generates_the_same_obligations() {
-    let same = compare(false);
+    let same = compare("");
     assert!(same >= 4950, "only {same} functions compared");
 }
 
 #[test]
 fn kei_verifier_writes_the_same_solver_scripts() {
-    let same = compare(true);
+    let same = compare("--smt");
     assert!(same >= 4950, "only {same} functions compared");
+}
+
+/// The contract probes of `kei verify --spec-check` (vacuity, trivial and
+/// unsatisfiable `ensures`, and whether the contract decides the result).
+#[test]
+fn kei_verifier_generates_the_same_probes() {
+    let same = compare("--probes");
+    assert!(same >= 2100, "only {same} probes compared");
+}
+
+/// The mutants of `kei verify --spec-check`: the same sites, the same
+/// changes and the same obligations of each mutated body.
+#[test]
+fn kei_verifier_generates_the_same_mutants() {
+    let same = compare("--mutants");
+    assert!(same >= 2800, "only {same} mutants compared");
 }
 
 /// Verdicts, with the values of each counterexample, take a solver run per
@@ -136,7 +157,7 @@ fn kei_verifier_reaches_the_same_verdicts() {
 
 /// Compares the Rust and Kei outputs of every program; the number of
 /// identical functions.
-fn compare(smt: bool) -> usize {
+fn compare(mode: &str) -> usize {
     let kei = env!("CARGO_BIN_EXE_kei");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let all = paths(root);
@@ -146,7 +167,7 @@ fn compare(smt: bool) -> usize {
             .into_iter()
             .map(|c| {
                 s.spawn(move || {
-                    c.iter().map(|p| (p.clone(), vcs(kei, root, p, smt, false), vcs(kei, root, p, smt, true))).collect::<Vec<_>>()
+                    c.iter().map(|p| (p.clone(), vcs(kei, root, p, mode, false), vcs(kei, root, p, mode, true))).collect::<Vec<_>>()
                 })
             })
             .collect();

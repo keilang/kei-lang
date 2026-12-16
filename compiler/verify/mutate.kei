@@ -1,0 +1,512 @@
+// ---- mutants of a body (`kei verify --spec-check`, src/specq.rs)
+//
+// A mutant is the function with one small change to its body: an
+// assignment dropped, an integer literal increased by one, a Boolean
+// literal negated, a `!` dropped, or an operator swapped (`<` and `<=`,
+// `>` and `>=`, `==` and `!=`, `&&` and `||`, and `+` and `-` next to an
+// integer literal, since `+` also joins strings). If the mutant still
+// verifies, the contract does not pin that part of the behaviour down.
+// The sites are numbered in the order src/specq.rs's Mutator walks the
+// body: the executable parts only, not invariants, `decreases`, `assert`
+// or quantifiers, which are specification. The change is made to a copy of
+// the unit's nodes, so the obligations of a mutant are those of
+// src/verify.rs for the mutated copy of the function.
+
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+// A mutation being made: the site numbered `target` among those met so
+// far (`seen`), and once it is made, what was changed and where.
+struct Mut { target: Int, seen: Int, done: Bool, what: Str, line: Int, col: Int, nodes: [parse.Node] }
+
+// A mutated program: what was changed and where, or `made` false when the
+// body has no such site.
+struct Mutant { prog: Prog, made: Bool, what: Str, line: Int, col: Int }
+
+// Counts a site; true when it is the one to change.
+fn hit(inout m: Mut) -> Bool {
+    let h = m.seen == m.target && !m.done
+    if m.seen < 1000000000 {
+        m.seen = m.seen + 1
+    }
+    return h
+}
+
+fn mnode(m: Mut, k: Int) -> parse.Node {
+    if 0 <= k && k < len(m.nodes) {
+        return m.nodes[k]
+    }
+    return parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }
+}
+
+fn note_made(inout m: Mut, what: Str, n: parse.Node) {
+    m.done = true
+    m.what = what
+    m.line = n.line
+    m.col = n.col
+}
+
+// A changed copy of a node, added after the others. The nodes on the path
+// from the body to a change are copied rather than changed: the contracts
+// may share nodes with the body (a protocol's `@init` states its result
+// as its `ensures`), and they must stay as they are.
+fn added(inout m: Mut, n: parse.Node) -> Int {
+    m.nodes = push(m.nodes, n)
+    return len(m.nodes) - 1
+}
+
+// Node k with child slot i replaced by c (k itself when c is the same).
+fn with_kid(inout m: Mut, k: Int, i: Int, c: Int) -> Int {
+    var n = mnode(m, k)
+    if 0 <= i && i < len(n.kids) && n.kids[i] != c {
+        n.kids[i] = c
+        let nk = added(&m, n)
+        return nk
+    }
+    return k
+}
+
+// The statements of block blk: the block, or its changed copy (a dropped
+// assignment leaves it).
+fn mut_stmts(inout m: Mut, blk: Int, fuel: Int) -> Int
+    requires fuel >= 0
+    decreases fuel * 3 + 2
+{
+    if fuel == 0 {
+        return blk
+    }
+    let kids = mnode(m, blk).kids
+    var kept = array(0, 0)
+    var changed = false
+    var i = 0
+    while i < len(kids)
+        invariant 0 <= i && i <= len(kids)
+        decreases len(kids) - i
+    {
+        let s = mnode(m, kids[i])
+        var dropped = false
+        if s.kind == "assign" || s.kind == "assign-index" || s.kind == "assign-field" {
+            let h = hit(&m)
+            if h {
+                var name = s.text
+                if s.kind == "assign-index" {
+                    name = name + "[..]"
+                } else if s.kind == "assign-field" {
+                    name = name + "." + s.aux
+                }
+                note_made(&m, "dropping the assignment to `" + name + "`", s)
+                dropped = true
+                changed = true
+            }
+        }
+        if !dropped {
+            let nk = mut_stmt(&m, kids[i], fuel - 1)
+            if nk != kids[i] {
+                changed = true
+            }
+            kept = push(kept, nk)
+        }
+        i = i + 1
+    }
+    if !changed {
+        return blk
+    }
+    var b = mnode(m, blk)
+    b.kids = kept
+    let nb = added(&m, b)
+    return nb
+}
+
+// Statement k, or its changed copy.
+fn mut_stmt(inout m: Mut, k: Int, fuel: Int) -> Int
+    requires fuel >= 0
+    decreases fuel * 3 + 1
+{
+    if fuel == 0 {
+        return k
+    }
+    let s = mnode(m, k)
+    if s.kind == "let" || s.kind == "var" {
+        let c = mut_expr(&m, kid(s, 1), fuel)
+        let r = with_kid(&m, k, 1, c)
+        return r
+    }
+    if s.kind == "assign" || s.kind == "assign-field" || s.kind == "return" || s.kind == "expr" {
+        let c = mut_expr(&m, kid(s, 0), fuel)
+        let r = with_kid(&m, k, 0, c)
+        return r
+    }
+    if s.kind == "assign-index" {
+        let c0 = mut_expr(&m, kid(s, 0), fuel)
+        let r0 = with_kid(&m, k, 0, c0)
+        let c1 = mut_expr(&m, kid(s, 1), fuel)
+        let r1 = with_kid(&m, r0, 1, c1)
+        return r1
+    }
+    if s.kind == "if" {
+        let c0 = mut_expr(&m, kid(s, 0), fuel)
+        let r0 = with_kid(&m, k, 0, c0)
+        let c1 = mut_stmts(&m, kid(s, 1), fuel - 1)
+        let r1 = with_kid(&m, r0, 1, c1)
+        let c2 = mut_stmts(&m, kid(s, 2), fuel - 1)
+        let r2 = with_kid(&m, r1, 2, c2)
+        return r2
+    }
+    if s.kind == "while" {
+        let c0 = mut_expr(&m, kid(s, 0), fuel)
+        let r0 = with_kid(&m, k, 0, c0)
+        let c3 = mut_stmts(&m, kid(s, 3), fuel - 1)
+        let r3 = with_kid(&m, r0, 3, c3)
+        return r3
+    }
+    if s.kind == "smatch" {
+        let c0 = mut_expr(&m, kid(s, 0), fuel)
+        var r = with_kid(&m, k, 0, c0)
+        var i = 1
+        while i < len(s.kids)
+            invariant 1 <= i
+            decreases len(s.kids) - i
+        {
+            let arm = s.kids[i]
+            let ab = kid(mnode(m, arm), 1)
+            let body = mut_stmts(&m, ab, fuel - 1)
+            let na = with_kid(&m, arm, 1, body)
+            let nr = with_kid(&m, r, i, na)
+            r = nr
+            i = i + 1
+        }
+        return r
+    }
+    if s.kind == "scope" {
+        let c0 = mut_stmts(&m, kid(s, 0), fuel - 1)
+        let r0 = with_kid(&m, k, 0, c0)
+        return r0
+    }
+    if s.kind == "select" {
+        let r = mut_select(&m, k, fuel)
+        return r
+    }
+    return k
+}
+
+// The arms of a select, then its `after` arm (src/specq.rs keeps it apart).
+fn mut_select(inout m: Mut, k: Int, fuel: Int) -> Int
+    requires fuel >= 0
+    decreases fuel * 3
+{
+    if fuel == 0 {
+        return k
+    }
+    let s = mnode(m, k)
+    var r = k
+    var pass = 0
+    while pass < 2
+        invariant 0 <= pass && pass <= 2
+        decreases 2 - pass
+    {
+        var i = 0
+        while i < len(s.kids)
+            invariant 0 <= i && i <= len(s.kids)
+            decreases len(s.kids) - i
+        {
+            // the arm as the first pass left it
+            let arm = kid(mnode(m, r), i)
+            let hk = kid(mnode(m, arm), 0)
+            let hd = mnode(m, hk)
+            var na = arm
+            if pass == 0 && hd.kind != "after" {
+                let h = mut_stmt(&m, hk, fuel - 1)
+                let a0 = with_kid(&m, arm, 0, h)
+                let ab = kid(mnode(m, a0), 1)
+                let b = mut_stmts(&m, ab, fuel - 1)
+                let a1 = with_kid(&m, a0, 1, b)
+                na = a1
+            } else if pass == 1 && hd.kind == "after" {
+                let ms = mut_expr(&m, kid(hd, 1), fuel - 1)
+                let h = with_kid(&m, hk, 1, ms)
+                let a0 = with_kid(&m, arm, 0, h)
+                let ab = kid(mnode(m, a0), 1)
+                let b = mut_stmts(&m, ab, fuel - 1)
+                let a1 = with_kid(&m, a0, 1, b)
+                na = a1
+            }
+            let nr = with_kid(&m, r, i, na)
+            r = nr
+            i = i + 1
+        }
+        pass = pass + 1
+    }
+    return r
+}
+
+// The operator a swap turns op into, or "".
+fn swapped(op: Str) -> Str {
+    if op == "<" {
+        return "<="
+    }
+    if op == "<=" {
+        return "<"
+    }
+    if op == ">" {
+        return ">="
+    }
+    if op == ">=" {
+        return ">"
+    }
+    if op == "==" {
+        return "!="
+    }
+    if op == "!=" {
+        return "=="
+    }
+    if op == "&&" {
+        return "||"
+    }
+    if op == "||" {
+        return "&&"
+    }
+    if op == "+" {
+        return "-"
+    }
+    if op == "-" {
+        return "+"
+    }
+    return ""
+}
+
+// Expression k, or its changed copy.
+fn mut_expr(inout m: Mut, k: Int, fuel: Int) -> Int
+    requires fuel >= 0
+    decreases fuel * 3
+{
+    if fuel == 0 {
+        return k
+    }
+    let n = mnode(m, k)
+    if n.kind == "int" {
+        if n.num < 9223372036854775807 {
+            let h = hit(&m)
+            if h {
+                note_made(&m, "changing `" + to_str(n.num) + "` to `" + to_str(n.num + 1) + "`", n)
+                var x = n
+                x.num = n.num + 1
+                let nk = added(&m, x)
+                return nk
+            }
+        }
+        return k
+    }
+    if n.kind == "bool" {
+        let h = hit(&m)
+        if h {
+            var to = "true"
+            if n.text == "true" {
+                to = "false"
+            }
+            note_made(&m, "changing `" + n.text + "` to `" + to + "`", n)
+            var x = n
+            x.text = to
+            let nk = added(&m, x)
+            return nk
+        }
+        return k
+    }
+    if n.kind == "not" {
+        let h = hit(&m)
+        if h {
+            note_made(&m, "dropping a `!`", n)
+            return kid(n, 0)
+        }
+        let c = mut_expr(&m, kid(n, 0), fuel - 1)
+        let r = with_kid(&m, k, 0, c)
+        return r
+    }
+    if n.kind == "bin" {
+        var to = swapped(n.text)
+        if (n.text == "+" || n.text == "-") && mnode(m, kid(n, 0)).kind != "int" && mnode(m, kid(n, 1)).kind != "int" {
+            to = ""
+        }
+        if to != "" {
+            let h = hit(&m)
+            if h {
+                note_made(&m, "changing `" + n.text + "` to `" + to + "`", n)
+                var x = n
+                x.text = to
+                let nk = added(&m, x)
+                return nk
+            }
+        }
+    }
+    if n.kind == "bin" || n.kind == "neg" || n.kind == "field" || n.kind == "is" || n.kind == "call" || n.kind == "array" || n.kind == "index" || n.kind == "spawn" || n.kind == "channel" || n.kind == "send" {
+        var r = k
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            let c = mut_expr(&m, n.kids[i], fuel - 1)
+            let nr = with_kid(&m, r, i, c)
+            r = nr
+            i = i + 1
+        }
+        return r
+    }
+    if n.kind == "lit" || n.kind == "match" {
+        // a struct literal's values, or the scrutinee and the arms' values
+        var r = k
+        var i = 0
+        while i < len(n.kids)
+            invariant 0 <= i && i <= len(n.kids)
+            decreases len(n.kids) - i
+        {
+            var na = n.kids[i]
+            if n.kind == "match" && i == 0 {
+                let c = mut_expr(&m, na, fuel - 1)
+                na = c
+            } else {
+                // the value of a field (`finit`) or of an arm
+                var slot = 0
+                if n.kind == "match" {
+                    slot = 1
+                }
+                let v = kid(mnode(m, na), slot)
+                let c = mut_expr(&m, v, fuel - 1)
+                let a = with_kid(&m, na, slot, c)
+                na = a
+            }
+            let nr = with_kid(&m, r, i, na)
+            r = nr
+            i = i + 1
+        }
+        return r
+    }
+    return k
+}
+
+// The number of mutation sites in the body of function fi.
+fn mutation_sites(prog: Prog, fi: Int) -> Int {
+    if fi < 0 || fi >= len(prog.fns) {
+        return 0
+    }
+    let f = prog.fns[fi]
+    let p = unit_p(prog, f.unit)
+    var m = Mut { target: -1, seen: 0, done: false, what: "", line: 0, col: 0, nodes: p.nodes }
+    let b = mut_stmts(&m, f.body, len(p.nodes) % 1000000000 + 1)
+    return m.seen
+}
+
+// Function fi with the mutation at site t.
+fn mutant_of(prog: Prog, fi: Int, t: Int) -> Mutant {
+    if fi < 0 || fi >= len(prog.fns) {
+        return Mutant { prog: prog, made: false, what: "", line: 0, col: 0 }
+    }
+    let f = prog.fns[fi]
+    if f.unit < 0 || f.unit >= len(prog.units) {
+        return Mutant { prog: prog, made: false, what: "", line: 0, col: 0 }
+    }
+    let p = unit_p(prog, f.unit)
+    var m = Mut { target: t, seen: 0, done: false, what: "", line: 0, col: 0, nodes: p.nodes }
+    let body = mut_stmts(&m, f.body, len(p.nodes) % 1000000000 + 1)
+    if !m.done {
+        return Mutant { prog: prog, made: false, what: "", line: 0, col: 0 }
+    }
+    var units = prog.units
+    var un = units[f.unit]
+    var pp = un.p
+    pp.nodes = m.nodes
+    un.p = pp
+    units[f.unit] = un
+    var fns = prog.fns
+    var fd = fns[fi]
+    fd.body = body
+    fns[fi] = fd
+    var mp = prog
+    mp.units = units
+    mp.fns = fns
+    return Mutant { prog: mp, made: true, what: m.what, line: m.line, col: m.col }
+}
+
+// The sites src/specq.rs mutates: all when there are at most cap, or cap
+// of them spread evenly.
+fn mutant_picks(total: Int, cap: Int) -> [Int]
+    requires 0 <= total && total <= 1000000000 && 0 < cap && cap <= 1000
+{
+    var out = array(0, 0)
+    if total <= cap {
+        var i = 0
+        while i < total
+            invariant 0 <= i && i <= total
+            decreases total - i
+        {
+            out = push(out, i)
+            i = i + 1
+        }
+        return out
+    }
+    var j = 0
+    while j < cap
+        invariant 0 <= j && j <= cap
+        decreases cap - j
+    {
+        out = push(out, j * total / cap)
+        j = j + 1
+    }
+    return out
+}
+
+// The obligations of the mutants of each function `kei verify
+// --spec-check` mutates (one with `ensures`; of a generic function, only
+// its first instance), in the format of `kei __vcs --mutants`.
+pub fn mutants(units: [load.Unit]) -> Str {
+    let prog = program_of(units)
+    var o = ""
+    var bases = array(0, "")
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i && i <= len(prog.fns)
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        if f.kind == "function" && !has_dot(f.name) && f.body >= 0 && len(parse.node(unit_p(prog, f.unit), f.body).kids) > 0 && len(f.posts) > 0 {
+            let base = generic_base(f.name)
+            if base == "" || !has(bases, base) {
+                if base != "" {
+                    bases = push(bases, base)
+                }
+                let total = mutation_sites(prog, i)
+                if 0 <= total && total <= 1000000000 {
+                    let picks = mutant_picks(total, 12)
+                    var j = 0
+                    while j < len(picks)
+                        invariant 0 <= j && j <= len(picks)
+                        decreases len(picks) - j
+                    {
+                        let mu = mutant_of(prog, i, picks[j])
+                        if mu.made {
+                            o = o + "(mutant " + f.name + " " + to_str(picks[j]) + " " + to_str(mu.line) + ":" + to_str(mu.col) + " " + mu.what + ")\n"
+                            o = o + dump_body(gen_fn(mu.prog, i))
+                        }
+                        j = j + 1
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// The name before `<` of a generic instance, or "".
+fn generic_base(name: Str) -> Str {
+    var i = 0
+    while i < len(name)
+        invariant 0 <= i && i <= len(name)
+        decreases len(name) - i
+    {
+        if name[i] == '<' {
+            return substr(name, 0, i)
+        }
+        i = i + 1
+    }
+    return ""
+}

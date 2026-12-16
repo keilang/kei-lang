@@ -31,6 +31,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("verify/verify.kei", include_str!("../compiler/verify/verify.kei")),
     ("verify/smt.kei", include_str!("../compiler/verify/smt.kei")),
     ("verify/prove.kei", include_str!("../compiler/verify/prove.kei")),
+    ("verify/mutate.kei", include_str!("../compiler/verify/mutate.kei")),
     ("verify/model.kei", include_str!("../compiler/verify/model.kei")),
     ("verify/lean.kei", include_str!("../compiler/verify/lean.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
@@ -116,6 +117,8 @@ pub fn kei_vcs(path: &str, mode: &str) -> Result<String, String> {
     match mode {
         "smt" => run_front(path, &["--smt"]),
         "verdicts" => kei_prove(path, 10_000),
+        "probes" => run_front(path, &["--probes"]),
+        "mutants" => run_front(path, &["--mutants"]),
         _ => run_front(path, &["--vcs"]),
     }
 }
@@ -207,9 +210,19 @@ impl FrontServer {
     /// The verdicts on the functions `names`, in the format of
     /// `kei __vcs --verdicts`. An error means the process has ended.
     pub fn prove(&mut self, names: &[String]) -> Result<String, String> {
+        self.ask(&names.join("\t"))
+    }
+
+    /// The verdicts on contract probes of `kei verify --spec-check`, each
+    /// given as `KIND:K:NAME`: a line `(probe STATUS)` for each, in order.
+    pub fn probes(&mut self, items: &[String]) -> Result<String, String> {
+        self.ask(&format!("?probe\t{}", items.join("\t")))
+    }
+
+    fn ask(&mut self, request: &str) -> Result<String, String> {
         use std::io::{BufRead, Write};
         let input = self.input.as_mut().ok_or("the Kei front end is stopped")?;
-        writeln!(input, "{}", names.join("\t")).and_then(|_| input.flush()).map_err(|e| e.to_string())?;
+        writeln!(input, "{request}").and_then(|_| input.flush()).map_err(|e| e.to_string())?;
         let mut out = String::new();
         loop {
             let mut line = String::new();
