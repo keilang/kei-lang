@@ -1,4 +1,4 @@
-# 0071. `kei` のコマンドは keifront が実行し、Rust の `kei` は build list を付けて渡すだけにする
+# 0071. `kei` のコマンドは `keifront` が実行し、Rust の `kei` は build list を付けて渡すだけにする
 
 ## 状態
 
@@ -12,7 +12,7 @@ R6c で stage0 がなくなり、`compiler/` で言語の全機能を使える�
 
 ## 決定
 
-- keifront に `--cli CMD [--json] [--resolved] [--dep MODULE DIR]... PATH` を足す。移したコマンドは、Rust の `kei` が build list（`--resolved`・`--dep`）を付けて keifront を呼び、標準出力・標準エラー・終了コードをそのまま返す。`kei explain CODE` は `--cli explain CODE` で、build list は付けない。
+- `keifront` に `--cli CMD [--json] [--resolved] [--dep MODULE DIR]... PATH` を足す。移したコマンドは、Rust の `kei` が build list（`--resolved`・`--dep`）を付けて `keifront` を呼び、標準出力・標準エラー・終了コードをそのまま返す。`kei explain CODE` は `--cli explain CODE` で、build list は付けない。
 - `KEI_RUST_CLI=1` で Rust 版のコマンドを使う。Rust 版は R6e で消す。
 - コマンドの実装は新しいパッケージ `compiler/cli` に置き、他の `compiler/` のパッケージと同じく全関数を証明する。
 - 移したコマンドごとに、`tests/cli_port.rs` で Rust 版と Kei 版の標準出力・標準エラー・終了コードが一字一句一致することを確かめる。対象はリポジトリの全ファイル・全パッケージと、誤りを含むプログラム（`tests/ui`・`tests/fix`）である。`--json` の書式は `serde_json::to_string_pretty` と同じにする。
