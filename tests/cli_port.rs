@@ -164,6 +164,33 @@ fn verify_suggests_what_the_rust_command_suggested() {
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
 
+/// `kei test` and `kei check-protocol` on programs with protocols and
+/// actors (roadmap R6d7): violations, actions never taken, guard mutants,
+/// induction proofs and actors that part from their protocol.
+#[test]
+fn protocols_report_what_the_rust_command_reported() {
+    let mut cases = vec![];
+    let mut paths: Vec<String> = files("tests/protocol", "kei");
+    paths.push("tests/protocol/shadow".into());
+    paths.push("examples/twophase.kei".into());
+    for p in &paths {
+        for args in [
+            &["test", "-n", "50"][..],
+            &["test", "--json", "-n", "50"],
+            &["check-protocol"],
+            &["check-protocol", "--json"],
+            &["check-protocol", "--depth", "3", "--seed", "7", "--steps", "5", "--sequences", "50"],
+        ] {
+            let mut a: Vec<String> = args.iter().map(|x| x.to_string()).collect();
+            a.push(p.clone());
+            cases.push(a);
+        }
+    }
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}
+
 /// `kei test` (roadmap R6d5): the same results and report, as text and as
 /// JSON, with saved regression inputs run first.
 #[test]

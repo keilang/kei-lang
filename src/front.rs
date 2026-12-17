@@ -43,6 +43,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("verify/model.kei", include_str!("../compiler/verify/model.kei")),
     ("verify/seeds.kei", include_str!("../compiler/verify/seeds.kei")),
     ("verify/lean.kei", include_str!("../compiler/verify/lean.kei")),
+    ("verify/induct.kei", include_str!("../compiler/verify/induct.kei")),
     ("cli/text.kei", include_str!("../compiler/cli/text.kei")),
     ("cli/diag.kei", include_str!("../compiler/cli/diag.kei")),
     ("cli/fix.kei", include_str!("../compiler/cli/fix.kei")),
@@ -61,6 +62,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/vrest.kei", include_str!("../compiler/cli/vrest.kei")),
     ("cli/lean.kei", include_str!("../compiler/cli/lean.kei")),
     ("cli/infer.kei", include_str!("../compiler/cli/infer.kei")),
+    ("cli/protocols.kei", include_str!("../compiler/cli/protocols.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
