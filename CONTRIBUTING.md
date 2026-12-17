@@ -32,7 +32,7 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
 
 ## コンパイラの二重実装について
 
-新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版のフロントエンド（stage0）は撤去しました。`kei` は、keifront が自分自身から作った C（`compiler/seed/keifront.c`）から keifront をビルドします。`compiler/` を変えたら `KEI_REGEN=1 cargo test --test selfhost` で seed を作り直してください。新しい構文を `compiler/` 自身で使うのは、その構文を読める keifront で seed を作り直した後にします。Rust に残っている検証キャッシュ・CLI なども Kei へ移しています（ロードマップ R6）。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) と [ADR 0070](docs/adr/0070-rust-removal-plan.md) を参照してください。
+新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版のフロントエンド（stage0）は撤去しました。`kei` は、`keifront` が自分自身から作った C（`compiler/seed/keifront.c`）から `keifront` をビルドします。`compiler/` を変えたら `KEI_REGEN=1 cargo test --test selfhost` で seed を作り直してください。新しい構文を `compiler/` 自身で使うのは、その構文を読める `keifront` で seed を作り直した後にします。Rust に残っている検証キャッシュ・CLI なども Kei へ移しています（ロードマップ R6）。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) と [ADR 0070](docs/adr/0070-rust-removal-plan.md) を参照してください。
 
 ## コードの地図
 
