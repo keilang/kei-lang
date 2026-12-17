@@ -6,6 +6,7 @@ import "std/json"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
 import "github.com/kunihiko-t/kei-lang/compiler/mono"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
 
 // What loading and checking gave: the program in the core form and the
 // notes about it, or the errors.
@@ -14,6 +15,7 @@ pub struct Front {
     core: Str,
     notes: [Str],
     diags: [load.Diag],
+    units: [load.Unit],
 }
 
 // Load, type-check and monomorphize the program at `path`, with the build
@@ -23,17 +25,17 @@ pub fn front(io: Io, path: Str) -> Front {
     var notes = array(0, "")
     let res = resolve(io, path)
     if !res.ok {
-        return Front { ok: false, core: "", notes: notes, diags: [res.diag] }
+        return Front { ok: false, core: "", notes: notes, diags: [res.diag], units: [] }
     }
     match load.load_with(io, path, res.deps, res.in_module) {
         load.Loaded(units) => {
             let r = check.check_all(units)
             if len(r.diags) > 0 {
-                return Front { ok: false, core: "", notes: notes, diags: r.diags }
+                return Front { ok: false, core: "", notes: notes, diags: r.diags, units: [] }
             }
             let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
             if len(m.diags) > 0 {
-                return Front { ok: false, core: "", notes: notes, diags: m.diags }
+                return Front { ok: false, core: "", notes: notes, diags: m.diags, units: [] }
             }
             var j = 0
             while j < len(m.unused)
@@ -43,10 +45,10 @@ pub fn front(io: Io, path: Str) -> Front {
                 notes = push(notes, "generic function `" + m.unused[j] + "` is not verified: nothing instantiates it")
                 j = j + 1
             }
-            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none }
+            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none, units: m.units }
         }
         load.LoadFailed(ds) => {
-            return Front { ok: false, core: "", notes: notes, diags: ds }
+            return Front { ok: false, core: "", notes: notes, diags: ds, units: [] }
         }
     }
 }
@@ -202,6 +204,55 @@ pub fn keys_cmd(io: Io, path: Str) -> Int {
     return 0
 }
 
+// `kei __seeds [--seed S] PATH`: the inputs the solver gives `kei test`'s
+// harness, as its `--seeds` file has them.
+fn seeds_cmd(io: Io, args: [Str]) -> Int {
+    var seed = u64_from(0)
+    var path = ""
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        if args[i] == "--seed" && i < len(args) - 1 {
+            seed = u64_decimal(args[i + 1])
+            i = i + 2
+        } else {
+            path = args[i]
+            i = i + 1
+        }
+    }
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), false, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    var z3 = os.env(io, "KEI_Z3")
+    if z3 == "" {
+        z3 = "z3"
+    }
+    os.print(io, gen.solver_seeds(io, z3, f.units, seed))
+    return 0
+}
+
+// A decimal number as a U64 (wrapping, as digits beyond 2^64 do).
+fn u64_decimal(s: Str) -> U64 {
+    var v = u64_from(0)
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if '0' <= c && c <= '9' {
+            v = wrapping_add(wrapping_mul(v, u64_from(10)), u64_from(c - '0'))
+        }
+        i = i + 1
+    }
+    return v
+}
+
 fn print_notes(io: Io, notes: [Str]) {
     var o = ""
     var i = 0
@@ -254,6 +305,9 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     }
     if cmd == "verify" {
         return verify_cmd(io, rest)
+    }
+    if cmd == "seeds" {
+        return seeds_cmd(io, rest)
     }
     // the commands on a program: CMD [--json] PATH
     var as_json = false

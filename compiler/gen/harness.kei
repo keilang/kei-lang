@@ -1074,3 +1074,143 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
     o = o + "        }\n    }\n"
     return o
 }
+
+// ---- the solver's seeds (roadmap R6d5)
+
+// The rows the solver is asked to come near for a function of n
+// parameters (src/main.rs seed_targets): all 0, all 1, all -1, all the
+// largest and all the smallest Int, then five rows of numbers in
+// -1000..1000 from xorshift64 seeded with `seed`.
+pub fn seed_targets(n0: Int, seed: U64) -> [verify.Row] {
+    var n = n0
+    if n < 0 {
+        n = 0
+    }
+    let lo = -9223372036854775807 - 1
+    var t = [verify.Row { vs: array(n, 0) }, verify.Row { vs: array(n, 1) }, verify.Row { vs: array(n, -1) }, verify.Row { vs: array(n, 9223372036854775807) }, verify.Row { vs: array(n, lo) }]
+    var x = bit_xor(seed, u64_of(3518319154, 3516067075))
+    var r = 0
+    while r < 5
+        invariant 0 <= r
+        decreases 5 - r
+    {
+        var row = array(0, 0)
+        var i = 0
+        while i < n
+            invariant 0 <= i
+            decreases n - i
+        {
+            x = bit_xor(x, shl(x, 13))
+            x = bit_xor(x, shr(x, 7))
+            x = bit_xor(x, shl(x, 17))
+            // x mod 2001 as an unsigned number: x = hi * 2^32 + lo
+            let m = ((u64_hi(x) % 2001) * (4294967296 % 2001) + u64_lo(x) % 2001) % 2001
+            row = push(row, m - 1000)
+            i = i + 1
+        }
+        t = push(t, verify.Row { vs: row })
+        r = r + 1
+    }
+    return t
+}
+
+// The seeds `kei test` gives the harness of `units` (src/main.rs
+// run_tests): for each function it tests that has parameters, the inputs
+// the solver at path z3 finds nearest to the rows of `seed_targets`, as
+// `--seeds` reads them, the functions in name order. The test wrapper of
+// an extern gets the inputs of the extern's contract.
+pub fn solver_seeds(proc: Proc, z3: Str, units: [load.Unit], seed: U64) -> Str {
+    let g = with_extern_tests(program_of(units))
+    let vp = verify.program_of(units)
+    let knames = verify.fn_names(vp)
+    let sfx = extern_test_suffix()
+    let ts = testable(g)
+    var names = array(0, "")
+    var texts = array(0, "")
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        let fi = ts[i]
+        if 0 <= fi && fi < len(g.fns) && len(g.fns[fi].params) > 0 {
+            let f = g.fns[fi]
+            var of = f.name
+            if is_extern_test(g, f) && len(sfx) <= len(f.name) {
+                of = substr(f.name, 0, len(f.name) - len(sfx))
+            }
+            var kname = ""
+            var k = 0
+            while k < len(knames) && kname == ""
+                invariant 0 <= k
+                decreases len(knames) - k
+            {
+                if c_ident(knames[k]) == of {
+                    kname = knames[k]
+                }
+                k = k + 1
+            }
+            if kname != "" {
+                let rows = verify.smt_seeds(proc, z3, vp, kname, seed_targets(len(f.params), seed))
+                var o = ""
+                var r = 0
+                while r < len(rows)
+                    invariant 0 <= r
+                    decreases len(rows) - r
+                {
+                    o = o + f.name
+                    var j = 0
+                    while j < len(rows[r].vs)
+                        invariant 0 <= j
+                        decreases len(rows[r].vs) - j
+                    {
+                        o = o + " " + to_str(rows[r].vs[j])
+                        j = j + 1
+                    }
+                    o = o + "\n"
+                    r = r + 1
+                }
+                // in name order (insertion)
+                var at = len(names)
+                while at > 0 && at <= len(names) && f.name < names[at - 1]
+                    invariant 0 <= at
+                    decreases at
+                {
+                    at = at - 1
+                }
+                names = insert_str(names, at, f.name)
+                texts = insert_str(texts, at, o)
+            }
+        }
+        i = i + 1
+    }
+    var out = ""
+    i = 0
+    while i < len(texts)
+        invariant 0 <= i
+        decreases len(texts) - i
+    {
+        out = out + texts[i]
+        i = i + 1
+    }
+    return out
+}
+
+fn insert_str(xs: [Str], at: Int, x: Str) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if i == at {
+            out = push(out, x)
+        }
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    if at >= len(xs) {
+        out = push(out, x)
+    }
+    return out
+}

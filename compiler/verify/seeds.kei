@@ -1,0 +1,331 @@
+// ---- inputs from the solver for property-based testing (roadmap R6d5)
+//
+// For a function whose parameters are all `Int` or `Bool`, `kei test`
+// starts from inputs that satisfy its `requires`: for each target row of
+// values, the solver finds the satisfying input nearest to it (src/verify.rs
+// smt_seeds). The script is the one src/verify.rs writes.
+
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "std/os"
+
+// A row of values.
+pub struct Row {
+    vs: [Int],
+}
+
+// The script that asks for the inputs of function `name` nearest to each
+// row of `targets`, and the types of its parameters; no script ("") when a
+// parameter is not an `Int` or a `Bool`.
+struct SeedAsk {
+    script: Str,
+    types: [Str],
+}
+
+fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
+    var types = array(0, "")
+    let fi = find_fn(prog, name)
+    if fi < 0 || fi >= len(prog.fns) {
+        return SeedAsk { script: "", types: types }
+    }
+    let f = prog.fns[fi]
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let b = base(prog, f.params[i].ty, 100)
+        if b != "Int" && b != "Bool" {
+            return SeedAsk { script: "", types: types }
+        }
+        types = push(types, b)
+        i = i + 1
+    }
+    let fuel = 1000000
+    var g = new_gen(prog)
+    g.vunit = f.unit
+    let st = entry_state(&g, f, fuel)
+    if len(g.params) == 0 {
+        return SeedAsk { script: "", types: types }
+    }
+    prepare_rec(&g, fuel)
+    var all = need_none(prog)
+    all.all = true
+    var s = "(set-option :produce-models true)\n(set-option :timeout 1500)\n"
+    s = s + datatypes(prog, all) + prelude() + str_prelude() + fapp_decls(g) + g.rec_defs
+    i = 1
+    while i < len(g.decls)
+        invariant 1 <= i
+        decreases len(g.decls) - i
+    {
+        s = s + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.slit_facts)
+        invariant 0 <= i
+        decreases len(g.slit_facts) - i
+    {
+        let fid = g.slit_facts[i].full
+        if 0 <= fid && fid < len(g.facts) {
+            s = s + "(assert " + g.facts[fid].text + ")\n"
+        }
+        i = i + 1
+    }
+    var names = ""
+    i = 0
+    while i < len(g.params)
+        invariant 0 <= i
+        decreases len(g.params) - i
+    {
+        if i > 0 {
+            names = names + " "
+        }
+        names = names + g.params[i].smt
+        i = i + 1
+    }
+    var t = 0
+    while t < len(targets)
+        invariant 0 <= t
+        decreases len(targets) - t
+    {
+        s = s + "(push 1)\n"
+        var k = 0
+        while k < len(st.assume)
+            invariant 0 <= k
+            decreases len(st.assume) - k
+        {
+            let fid = st.assume[k]
+            if 0 <= fid && fid < len(g.facts) {
+                s = s + "(assert " + g.facts[fid].text + ")\n"
+            }
+            k = k + 1
+        }
+        var dist = ""
+        k = 0
+        while k < len(g.params) && k < len(targets[t].vs)
+            invariant 0 <= k
+            decreases len(g.params) - k
+        {
+            if base(prog, g.params[k].ty, 100) == "Int" {
+                let tl = int_lit(targets[t].vs[k])
+                let c = g.params[k].smt
+                dist = dist + " (ite (>= " + c + " " + tl + ") (- " + c + " " + tl + ") (- " + tl + " " + c + "))"
+            }
+            k = k + 1
+        }
+        if dist != "" {
+            s = s + "(minimize (+ 0" + dist + "))\n"
+        }
+        s = s + "(echo \"@@S " + to_str(t) + "\")\n(check-sat)\n(get-value (" + names + "))\n(pop 1)\n"
+        t = t + 1
+    }
+    return SeedAsk { script: s, types: types }
+}
+
+// The script of `seed_ask`, as `kei __seeds --script` prints it.
+pub fn seed_script(units: [load.Unit], name: Str, targets: [Row]) -> Str {
+    return seed_ask(program_of(units), name, targets).script
+}
+
+// The names of the functions of `prog`.
+pub fn fn_names(prog: Prog) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i
+        decreases len(prog.fns) - i
+    {
+        out = push(out, prog.fns[i].name)
+        i = i + 1
+    }
+    return out
+}
+
+// The inputs the solver at path z3 finds for function `name` of `prog`, the
+// nearest to each row of `targets` first, without repeats: `Bool` values
+// as 0 and 1.
+pub fn smt_seeds(proc: Proc, z3: Str, prog: Prog, name: Str, targets: [Row]) -> [Row] {
+    var rows: [Row] = []
+    let q = seed_ask(prog, name, targets)
+    if q.script == "" {
+        return rows
+    }
+    // the solver warns on standard error that it cannot optimize under
+    // quantifiers; src/verify.rs drops what it writes there
+    let r = os.run_io(proc, ["sh", "-c", "exec \"$0\" -in -smt2 2>/dev/null", z3], to_symbols(q.script))
+    let out = r.out
+    let chunks = after_marks(out, "@@S ")
+    var c = 0
+    while c < len(chunks)
+        invariant 0 <= c
+        decreases len(chunks) - c
+    {
+        let ls = lines_of(chunks[c])
+        if len(ls) >= 2 && trim_ws(ls[1]) == "sat" {
+            var rest = ""
+            var j = 2
+            while j < len(ls)
+                invariant j >= 2
+                decreases len(ls) - j
+            {
+                if !starts(ls[j], "(error") {
+                    if rest != "" {
+                        rest = rest + "\n"
+                    }
+                    rest = rest + ls[j]
+                }
+                j = j + 1
+            }
+            let vs = parse_values(rest)
+            var ok = len(vs.at) == len(q.types)
+            var row = array(0, 0)
+            j = 0
+            while ok && j < len(q.types)
+                invariant 0 <= j
+                decreases len(q.types) - j
+            {
+                let v = value_at(prog, vs, 0, j, q.types[j])
+                if q.types[j] == "Bool" {
+                    if v == "true" {
+                        row = push(row, 1)
+                    } else {
+                        row = push(row, 0)
+                    }
+                } else {
+                    let n = int64_of(v)
+                    if n.ok {
+                        row = push(row, n.v)
+                    } else {
+                        ok = false
+                    }
+                }
+                j = j + 1
+            }
+            if ok && !has_row(rows, row) {
+                rows = push(rows, Row { vs: row })
+            }
+        }
+        c = c + 1
+    }
+    return rows
+}
+
+// The parts of s after each occurrence of `mark` (s.split(mark).skip(1)).
+fn after_marks(s: Str, mark: Str) -> [Str] {
+    var out = array(0, "")
+    let m = len(mark)
+    if m == 0 || m > len(s) {
+        return out
+    }
+    var at = -1
+    var i = 0
+    while i <= len(s) - m
+        invariant 0 <= i && i <= len(s) && -1 <= at && at <= i
+        decreases len(s) - i
+    {
+        if substr(s, i, i + m) == mark {
+            if at >= 0 {
+                out = push(out, substr(s, at, i))
+            }
+            at = i + m
+            i = i + m
+        } else {
+            i = i + 1
+        }
+    }
+    if at >= 0 {
+        out = push(out, substr(s, at, len(s)))
+    }
+    return out
+}
+
+fn trim_ws(s: Str) -> Str {
+    var a = 0
+    var b = len(s)
+    while a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')
+        invariant 0 <= a && a <= b && b <= len(s)
+        decreases b - a
+    {
+        a = a + 1
+    }
+    while b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')
+        invariant 0 <= a && a <= b && b <= len(s)
+        decreases b - a
+    {
+        b = b - 1
+    }
+    return substr(s, a, b)
+}
+
+fn has_row(rows: [Row], row: [Int]) -> Bool {
+    var i = 0
+    while i < len(rows)
+        invariant 0 <= i
+        decreases len(rows) - i
+    {
+        if same_row(rows[i].vs, row) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn same_row(a: [Int], b: [Int]) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i && len(a) == len(b)
+        decreases len(a) - i
+    {
+        if a[i] != b[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// A 64-bit integer written in decimal, as Rust's parse::<i64> reads it.
+struct I64 {
+    ok: Bool,
+    v: Int,
+}
+
+fn int64_of(s: Str) -> I64 {
+    var neg = false
+    var i = 0
+    if len(s) > 0 && (s[0] == '-' || s[0] == '+') {
+        neg = s[0] == '-'
+        i = 1
+    }
+    if i >= len(s) || len(s) - i > 19 {
+        return I64 { ok: false, v: 0 }
+    }
+    // the value's negation, which has room for -2^63
+    var v = 0
+    while i < len(s)
+        invariant 0 <= i && -9223372036854775807 - 1 <= v && v <= 0
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return I64 { ok: false, v: 0 }
+        }
+        let d = c - '0'
+        if v < (-9223372036854775807 - 1 + d) / 10 {
+            return I64 { ok: false, v: 0 }
+        }
+        v = v * 10 - d
+        i = i + 1
+    }
+    if neg {
+        return I64 { ok: true, v: v }
+    }
+    if v == -9223372036854775807 - 1 {
+        return I64 { ok: false, v: 0 }
+    }
+    return I64 { ok: true, v: -v }
+}

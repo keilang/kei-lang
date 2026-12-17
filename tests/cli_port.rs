@@ -160,6 +160,12 @@ fn cache_keys_are_the_same() {
 
 /// What `kei CMD PATH` and `kei CMD --kei PATH` print for every package and
 /// example.
+/// The inputs the solver gives `kei test`'s harness (roadmap R6d5).
+#[test]
+fn solver_seeds_are_the_same() {
+    same_output_everywhere("__seeds");
+}
+
 fn same_output_everywhere(cmd: &str) {
     let mut paths: Vec<String> = vec![];
     paths.extend(dirs("std"));

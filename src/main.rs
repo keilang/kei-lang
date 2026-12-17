@@ -260,6 +260,7 @@ fn main() {
         "__seed" => exit(cmd_seed()),
         "__spec-record" => exit(cmd_compare("spec-record", &args[1..])),
         "__cache-keys" => exit(cmd_compare("cache-keys", &args[1..])),
+        "__seeds" => exit(cmd_compare("seeds", &args[1..])),
         // the keifront executable (built on first use), for tests that run
         // kei with another KEI_HOME
         "__front" => match front::keifront() {
@@ -526,12 +527,16 @@ fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
 /// `--kei`, compiler/cli make of a program, for tests/cli_port.rs.
 fn cmd_compare(what: &str, args: &[String]) -> i32 {
     let kei = args.iter().any(|a| a == "--kei");
-    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
+    // `__seeds --seed S`
+    let seed: u64 = args.iter().position(|a| a == "--seed").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let Some(path) = args.iter().enumerate().find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--seed")).map(|x| x.1) else {
         eprintln!("usage: kei __{what} [--kei] PATH");
         return 2;
     };
     if kei {
-        return match front::kei_cli(&[what], path) {
+        let seed_s = seed.to_string();
+        let args: Vec<&str> = if what == "seeds" { vec![what, "--seed", &seed_s] } else { vec![what] };
+        return match front::kei_cli(&args, path) {
             Ok(code) => code,
             Err((mut d, files)) => {
                 emit(&mut d, &files, false, json!({}));
@@ -543,6 +548,17 @@ fn cmd_compare(what: &str, args: &[String]) -> i32 {
         Ok((prog, files)) => {
             if what == "spec-record" {
                 print!("{}", speclock::record(&prog, &files));
+            } else if what == "seeds" {
+                // the solver's seeds of `run_tests`
+                let prog = codegen::with_extern_tests(&prog);
+                let mut seeds = HashMap::new();
+                for f in codegen::testable(&prog) {
+                    let n = f.params.len();
+                    if n > 0 {
+                        seeds.insert(names::c_ident(&f.name), verify::smt_seeds(&prog, f, &seed_targets(n, seed)));
+                    }
+                }
+                print!("{}", seeds_text(&seeds));
             } else {
                 print!("{}", vcache::keys_text(&prog));
             }
