@@ -1,13 +1,10 @@
-//! Canonical text form of a parsed (and desugared) program, for comparing
-//! parsers (`kei ast FILE`). The self-hosted parser in compiler/parse prints
-//! the same format.
-//!
-//! Declarations come grouped as the parser stores them: imports, types,
-//! structs, enums, functions. Every node carries its position as `@line:col`.
+//! Text form of types, expressions and statements in the kei core format
+//! that compiler/ writes and `astparse` reads back: contract texts for
+//! certificates and the dumps of `kei __vcs`. Every node carries its
+//! position as `@line:col`.
 
 use crate::ast::*;
 use crate::diag::Span;
-use crate::lexer::quote;
 
 fn at(s: Span) -> String {
     format!("@{}:{}", s.line, s.col)
@@ -195,14 +192,6 @@ fn stmt(s: &Stmt, ind: usize, o: &mut String) {
     o.push('\n');
 }
 
-fn public(p: bool) -> &'static str {
-    if p {
-        "pub"
-    } else {
-        "-"
-    }
-}
-
 /// A function body in the dump format (with source positions).
 pub fn body(stmts: &[Stmt]) -> String {
     let mut o = String::new();
@@ -210,102 +199,19 @@ pub fn body(stmts: &[Stmt]) -> String {
     o
 }
 
-pub fn program(p: &Program) -> String {
-    let mut o = String::new();
-    for i in &p.imports {
-        o.push_str(&format!("(import {} {} {})\n", quote(&i.path), i.alias, at(i.span)));
-    }
-    for t in &p.types {
-        o.push_str(&type_decl(t));
-    }
-    for s in &p.structs {
-        o.push_str(&struct_decl(s));
-    }
-    for e in &p.enums {
-        o.push_str(&enum_decl(e));
-    }
-    for f in &p.fns {
-        fn_decl(f, &mut o);
-    }
-    o
-}
-
-/// The linked program with its file table, read back by `astparse::core`:
-/// the interface between the Kei front end (compiler/) and the Rust verifier.
-/// `(in N)` says that the declarations after it come from file N.
-pub fn core(p: &Program, files: &[String]) -> String {
-    let mut o = String::from("(core 1)\n");
-    for (i, f) in files.iter().enumerate() {
-        o.push_str(&format!("(file {i} {})\n", quote(f)));
-    }
-    let mut cur = None;
-    let mut mark = |o: &mut String, s: Span| {
-        if cur != Some(s.file) {
-            cur = Some(s.file);
-            o.push_str(&format!("(in {})\n", s.file));
+/// A string literal with `"` and `\` escaped and other non-printable bytes as `\xNN`.
+pub fn quote(s: &str) -> String {
+    let mut e = String::from("\"");
+    for b in s.bytes() {
+        match b {
+            b'"' | b'\\' => {
+                e.push('\\');
+                e.push(b as char)
+            }
+            32..=126 => e.push(b as char),
+            _ => e.push_str(&format!("\\x{b:02x}")),
         }
-    };
-    for i in &p.imports {
-        mark(&mut o, i.span);
-        o.push_str(&format!("(import {} {} {})\n", quote(&i.path), i.alias, at(i.span)));
     }
-    for t in &p.types {
-        mark(&mut o, t.span);
-        o.push_str(&type_decl(t));
-    }
-    for s in &p.structs {
-        mark(&mut o, s.span);
-        o.push_str(&struct_decl(s));
-    }
-    for e in &p.enums {
-        mark(&mut o, e.span);
-        o.push_str(&enum_decl(e));
-    }
-    for f in &p.fns {
-        mark(&mut o, f.span);
-        fn_decl(f, &mut o);
-    }
-    o
-}
-
-fn type_decl(t: &TypeAlias) -> String {
-    format!("(type {} {} {} {} {})\n", public(t.public), t.name, ty(&t.base), expr(&t.pred), at(t.span))
-}
-
-fn struct_decl(s: &StructDecl) -> String {
-    let fs = list("fields", s.fields.iter().map(|(f, t)| format!("({f} {})", ty(t))).collect());
-    format!("(struct {} {} {fs} {})\n", public(s.public), s.name, at(s.span))
-}
-
-fn enum_decl(e: &EnumDecl) -> String {
-    let vs = list("variants", e.variants.iter().map(|v| list(&v.name, v.fields.iter().map(ty).collect())).collect());
-    format!("(enum {} {} {vs} {})\n", public(e.public), e.name, at(e.span))
-}
-
-fn fn_decl(f: &FnDecl, o: &mut String) {
-    let kind = match f.kind {
-        FnKind::Function => "function",
-        FnKind::Property => "property",
-        FnKind::Spec if f.opaque => "opaque",
-        FnKind::Spec => "spec",
-        FnKind::Extern => "extern",
-        FnKind::Lemma => "lemma",
-        FnKind::Example => "example",
-    };
-    let ps = list(
-        "params",
-        f.params.iter().map(|x| format!("({} {}{} {})", x.name, ty(&x.ty), if x.inout { " inout" } else { "" }, at(x.span))).collect(),
-    );
-    let req = list("requires", f.requires.iter().map(expr).collect());
-    let ens = list("ensures", f.ensures.iter().map(expr).collect());
-    o.push_str(&format!(
-        "(fn {} {kind} {} {ps} {} {req} {ens} {} {}\n",
-        public(f.public),
-        f.name,
-        ty(&f.ret),
-        opt(&f.decreases),
-        at(f.span)
-    ));
-    block(&f.body, 1, o);
-    o.push_str(")\n");
+    e.push('"');
+    e
 }

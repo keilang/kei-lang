@@ -15,20 +15,17 @@ mod fmt;
 mod front;
 mod infer;
 mod lean;
-mod lexer;
 mod loader;
 mod lsp;
 mod mcp;
 mod modsys;
 mod names;
-mod parser;
 mod pretty;
 mod protocols;
 mod review;
 mod spec;
 mod speclock;
 mod specq;
-mod typeck;
 mod vcache;
 mod verify;
 
@@ -217,133 +214,6 @@ fn main() {
             println!("kei {VERSION}");
             return;
         }
-        "tokens" => {
-            // Developer tool: the token stream of a file (compared with the
-            // self-hosted lexer in compiler/).
-            let path = args.get(1).cloned().unwrap_or_default();
-            let src = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-                eprintln!("cannot read {path}: {e}");
-                exit(2)
-            });
-            match lexer::lex(&src, 0) {
-                Ok(t) => print!("{}", lexer::dump(&t)),
-                Err(d) => {
-                    println!("error {} {}:{}", d.code, d.line, d.col);
-                    exit(1)
-                }
-            }
-            return;
-        }
-        "ast" if args.get(1).map(|a| a == "--linked").unwrap_or(false) => {
-            // Developer tool: the program after loading every imported package,
-            // qualifying names and linking (compared with compiler/load).
-            let path = args.get(2).cloned().unwrap_or_default();
-            match loader::load(Path::new(&path)) {
-                Ok(l) => print!("{}", astdump::program(&l.prog)),
-                Err((ds, files)) => {
-                    for d in ds {
-                        let file = files.get(d.file_id as usize).cloned().unwrap_or_default();
-                        // syntax errors are compared by `kei ast`; here only their position
-                        let msg = if d.code.starts_with("K01") { String::new() } else { format!(" {}", d.message) };
-                        println!("error {} {file}:{}:{}{msg}", d.code, d.line, d.col);
-                    }
-                    exit(1)
-                }
-            }
-            return;
-        }
-        "core" => {
-            // Developer tool: the linked program with its file table, the
-            // interface read by the verifier (roadmap R1). `--roundtrip` reads
-            // it back and checks that nothing was lost.
-            if args.get(1).map(|a| a == "--compare").unwrap_or(false) {
-                // `kei core --compare CORE PATH`: CORE (written by the Kei
-                // front end) describes the same program as loading PATH here,
-                // with every declaration in the same file.
-                let (core, path) = (args.get(2).cloned().unwrap_or_default(), args.get(3).cloned().unwrap_or_default());
-                let text = std::fs::read_to_string(&core).unwrap_or_else(|e| {
-                    eprintln!("cannot read {core}: {e}");
-                    exit(2)
-                });
-                let (kp, kfiles) = astparse::core(&text).unwrap_or_else(|e| {
-                    println!("cannot read the core program: {e}");
-                    exit(1)
-                });
-                let l = loader::load(Path::new(&path)).unwrap_or_else(|_| {
-                    println!("cannot load {path}");
-                    exit(1)
-                });
-                let places = |p: &ast::Program, files: &[String]| -> Vec<String> {
-                    let f = |s: diag::Span| files.get(s.file as usize).cloned().unwrap_or_default();
-                    let mut v: Vec<String> = p.types.iter().map(|t| format!("{} {}", t.name, f(t.span))).collect();
-                    v.extend(p.structs.iter().map(|t| format!("{} {}", t.name, f(t.span))));
-                    v.extend(p.enums.iter().map(|t| format!("{} {}", t.name, f(t.span))));
-                    v.extend(p.fns.iter().map(|t| format!("{} {}", t.name, f(t.span))));
-                    v
-                };
-                if astdump::program(&kp) != astdump::program(&l.prog) {
-                    println!("programs differ");
-                    exit(1)
-                }
-                let (a, b) = (places(&kp, &kfiles), places(&l.prog, &l.files));
-                if let Some(i) = (0..a.len().max(b.len())).find(|&i| a.get(i) != b.get(i)) {
-                    println!("declaration files differ: {:?} vs {:?}", a.get(i), b.get(i));
-                    exit(1)
-                }
-                println!("same program");
-                return;
-            }
-            let round = args.get(1).map(|a| a == "--roundtrip").unwrap_or(false);
-            let path = args.get(if round { 2 } else { 1 }).cloned().unwrap_or_default();
-            match loader::load(Path::new(&path)) {
-                Ok(l) => {
-                    let text = astdump::core(&l.prog, &l.files);
-                    if !round {
-                        print!("{text}");
-                        return;
-                    }
-                    match astparse::core(&text) {
-                        Ok((p, files)) if format!("{:?}", p) == format!("{:?}", l.prog) && files == l.files => println!("roundtrip ok"),
-                        Ok(_) => {
-                            println!("roundtrip differs");
-                            exit(1)
-                        }
-                        Err(e) => {
-                            println!("roundtrip failed: {e}");
-                            exit(1)
-                        }
-                    }
-                }
-                Err((ds, _)) => {
-                    for d in ds {
-                        println!("error {} {}:{}", d.code, d.line, d.col);
-                    }
-                    exit(1)
-                }
-            }
-            return;
-        }
-        "ast" => {
-            // Developer tool: the parsed and desugared program (compared with
-            // the self-hosted parser in compiler/).
-            let path = args.get(1).cloned().unwrap_or_default();
-            let src = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-                eprintln!("cannot read {path}: {e}");
-                exit(2)
-            });
-            let toks = lexer::lex(&src, 0).unwrap_or_else(|d| {
-                println!("error {} {}:{}", d.code, d.line, d.col);
-                exit(1)
-            });
-            match parser::Parser::new(toks).program() {
-                Ok(p) => print!("{}", astdump::program(&p)),
-                Err(d) => {
-                    println!("error {} {}:{} {}", d.code, d.line, d.col, d.message);
-                    exit(1)
-                }
-            }
-            return;
-        }
         "explain" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
             match diag::explain(code) {
@@ -377,6 +247,7 @@ fn main() {
         "__outputs" => exit(cmd_outputs(&args[1..])),
         "__vcs" => exit(cmd_vcs(&args[1..])),
         "__c" => exit(cmd_c(&args[1..])),
+        "__seed" => exit(cmd_seed()),
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -883,9 +754,7 @@ fn cmd_verify_many(pkgs: &[PathBuf], o: &Opts) -> i32 {
     let trace = std::env::var("KEI_TRACE").is_ok();
     let t0 = std::time::Instant::now();
     // Ensure keifront is built once before loading packages in parallel.
-    if !front::stage0() {
-        let _ = front::keifront();
-    }
+    let _ = front::keifront();
     let paths: Vec<String> = pkgs.iter().map(|p| p.display().to_string()).collect();
     let loaded: Vec<std::sync::Mutex<Option<FrontResult>>> = paths.iter().map(|_| std::sync::Mutex::new(None)).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -1222,7 +1091,7 @@ fn c_source(prog: &Program, mode: codegen::Mode) -> String {
 }
 
 /// The C program of `kei build`: made by compiler/gen (roadmap R6a, ADR
-/// 0070), or by src/codegen.rs with KEI_RUST_CODEGEN=1 or KEI_STAGE0=1, and
+/// 0070), or by src/codegen.rs with KEI_RUST_CODEGEN=1, and
 /// when the Kei front end cannot run (with a note: the two write the same C,
 /// `tests/codegen_port.rs`).
 fn build_c(path: &str, prog: &Program, mode: codegen::Mode) -> String {
@@ -1238,6 +1107,36 @@ fn build_c(path: &str, prog: &Program, mode: codegen::Mode) -> String {
         Err(e) => {
             eprintln!("note: compiler/gen failed ({e}); using the Rust code generator");
             c_source(prog, mode)
+        }
+    }
+}
+
+/// `kei __seed`: compiler/seed/keifront.c as it should be, the C that
+/// keifront makes of its own embedded sources (roadmap R6c).
+fn cmd_seed() -> i32 {
+    let dir = std::env::temp_dir().join(format!("kei-seed-{}", std::process::id()));
+    let src = dir.join("compiler");
+    for (p, text) in front::SOURCES {
+        let f = src.join(p);
+        if std::fs::create_dir_all(f.parent().unwrap()).and_then(|()| std::fs::write(&f, text)).is_err() {
+            eprintln!("kei __seed: cannot write {}", f.display());
+            return 1;
+        }
+    }
+    let c = front::kei_c(&src.join("keifront").display().to_string(), true);
+    let _ = std::fs::remove_dir_all(&dir);
+    match c {
+        Ok(c) if !c.is_empty() => {
+            print!("{}{c}", front::seed_header());
+            0
+        }
+        Ok(_) => {
+            eprintln!("kei __seed: no C");
+            1
+        }
+        Err(e) => {
+            eprintln!("kei __seed: {e}");
+            1
         }
     }
 }

@@ -461,12 +461,13 @@ pub fn core(src: &str) -> R<(Program, Vec<String>)> {
                 files.push(path);
             }
             "import" => {
-                let span = rd.span(get(r, 2)?)?;
-                let path = match get(r, 0)? {
-                    Sx::Str(s) => s.clone(),
-                    o => return Err(format!("expected an import path, found {o:?}")),
-                };
-                p.imports.push(Import { path, alias: atom(get(r, 1)?)?.into(), span });
+                // Linked programs have their names qualified already; the
+                // import lines are checked for shape and otherwise skipped.
+                rd.span(get(r, 2)?)?;
+                if !matches!(get(r, 0)?, Sx::Str(_)) {
+                    return Err("expected an import path".into());
+                }
+                atom(get(r, 1)?)?;
             }
             "type" => {
                 let span = rd.span(get(r, 4)?)?;

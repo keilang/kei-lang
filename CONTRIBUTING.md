@@ -32,20 +32,19 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
 
 ## コンパイラの二重実装について
 
-新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版（`src/`）のフロントエンド（`parser.rs`・`typeck.rs`・`codegen.rs`）は、`compiler/` をビルドするための stage0 として凍結します。修正するのは stage0 としてのバグだけです。検証器（`src/verify.rs`）は、Kei への移植（ロードマップ R2）が終わるまで Rust に残ります。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) を参照してください。
+新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版のフロントエンド（stage0）は撤去しました。`kei` は、`keifront` が自分自身から作った C（`compiler/seed/keifront.c`）から `keifront` をビルドします。`compiler/` を変えたら `KEI_REGEN=1 cargo test --test selfhost` で seed を作り直してください。新しい構文を `compiler/` 自身で使うのは、その構文を読める `keifront` で seed を作り直した後にします。Rust に残っている検証キャッシュ・CLI なども Kei へ移しています（ロードマップ R6）。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) と [ADR 0070](docs/adr/0070-rust-removal-plan.md) を参照してください。
 
 ## コードの地図
 
 ```
 src/
-  front.rs                      フロントエンドの選択（既定は Kei 製の compiler/keifront、KEI_STAGE0=1 で Rust 版）
+  front.rs                      Kei 製フロントエンド compiler/keifront の呼び出しと、compiler/seed からのビルド
   astdump.rs  astparse.rs       kei core 形式の書き出しと読み戻し（Kei 製フロントエンドとの境界）
-  lexer.rs  parser.rs  ast.rs   Rust 版フロントエンド（stage0、凍結）
-  loader.rs                     パッケージの読み込み、import の解決、名前の修飾
+  ast.rs                        検証器と C 生成が使う構文木
+  loader.rs                     パッケージのディレクトリの解決と import の一覧
   modsys.rs                     kei.mod / kei.sum、git 取得、MVS、標準ライブラリ
   spec.rs                       kei spec（docs/spec/ のモデル向け仕様と証明パターンを埋め込む）
   names.rs                      名前の付け替え（修飾名、C 識別子）
-  typeck.rs                     型検査とケイパビリティ規則（stage0、凍結）
   verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
   codegen.rs                    C 生成と PBT ハーネス
   diag.rs                       診断とエラーコード

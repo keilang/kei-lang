@@ -280,17 +280,8 @@ pub struct EnumDecl {
     pub span: Span,
 }
 
-#[derive(Debug, Clone)]
-pub struct Import {
-    pub path: String,
-    /// local name used to qualify references (`alias.name`)
-    pub alias: String,
-    pub span: Span,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct Program {
-    pub imports: Vec<Import>,
     pub types: Vec<TypeAlias>,
     pub structs: Vec<StructDecl>,
     pub enums: Vec<EnumDecl>,

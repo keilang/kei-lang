@@ -71,7 +71,6 @@ fn misused_opaque_functions_and_lemmas_are_reported() {
     }
 }
 
-// stage0 cannot read `opaque`, so this lives here rather than in tests/examples.rs
 #[test]
 fn soundness_opaque_results_have_no_range() {
     let f = "tests/sound_opaque/opaque_return_range.kei";

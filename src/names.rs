@@ -21,7 +21,6 @@ pub enum Kind {
 pub fn map_program(p: &Program, f: &dyn Fn(Kind, &str) -> String) -> Program {
     let ty = |t: &TypeRef| map_type(t, f);
     Program {
-        imports: p.imports.clone(),
         types: p
             .types
             .iter()
