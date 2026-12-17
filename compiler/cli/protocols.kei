@@ -466,7 +466,6 @@ fn pad_right(s: Str, w: Int) -> Str {
     var o = s
     var n = len(chars(s))
     while n < w
-        invariant 0 <= n || n < w
         decreases w - n
     {
         o = o + " "
