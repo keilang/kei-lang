@@ -115,8 +115,7 @@ fn check_prints_what_the_rust_command_printed() {
 #[test]
 fn verify_reports_what_the_rust_command_reported() {
     let mut cases = vec![];
-    for p in
-    [
+    for p in [
         "std/strmap",
         "examples/wc",
         "examples/verified.kei",
