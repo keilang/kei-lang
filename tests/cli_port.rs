@@ -191,6 +191,30 @@ fn protocols_report_what_the_rust_command_reported() {
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
 
+/// `kei test --simulate` (roadmap R6d10): the same report for a passing
+/// and a failing simulation, as text and as JSON. (With several runs and a
+/// failure, the Rust command's `max_steps` also counts runs after the
+/// failing one that happened to finish, so only a single failing run is
+/// compared as JSON.)
+#[test]
+fn simulate_reports_what_the_rust_command_reported() {
+    let mut cases = vec![];
+    let mut paths: Vec<String> = dirs("tests/sim").into_iter().map(|d| format!("{d}/main.kei")).collect();
+    paths.push("examples/hello.kei".into());
+    paths.push("tests/protocol/bad_params.kei".into());
+    for p in &paths {
+        for flags in [&["-n", "1"][..], &["-n", "20"], &["--json", "-n", "1"], &["-n", "5", "--seed", "9"]] {
+            let mut a = vec!["test".to_string(), "--simulate".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.push(p.clone());
+            cases.push(a);
+        }
+    }
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}
+
 /// A command, after an edit of a file (FILE, FROM, TO) when there is one.
 type Step<'a> = (&'a [&'a str], Option<(&'a str, &'a str, &'a str)>);
 

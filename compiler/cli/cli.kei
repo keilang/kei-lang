@@ -353,6 +353,12 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     if cmd == "spec-lock" {
         return spec_lock_cmd(io, rest)
     }
+    if cmd == "simulate" {
+        return simulate_cmd(io, rest)
+    }
+    if cmd == "export-lean" {
+        return export_lean_cmd(io, rest)
+    }
     // the commands on a program: CMD [--json] PATH
     var as_json = false
     var path = ""

@@ -800,3 +800,235 @@ fn lean_discharge(io: Io, path: Str, file: Str, ns: [Note], reps: [Rep]) -> Disc
     }
     return Discharged { notes: out, reps: rs }
 }
+
+// `keifront --cli export-lean [--timeout MS] [--jobs N] [--salt V F] PATH`
+// (roadmap V6, R6d10): the Lean project of the obligations the solver
+// could not decide, with a proof stub for each in Proofs.lean when that
+// file is new; an existing Proofs.lean is left as it is, and the theorems
+// it lacks or no longer needs are named.
+pub fn export_lean_cmd(io: Io, args: [Str]) -> Int {
+    var prove = array(0, "")
+    var path = "."
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if (a == "--timeout" || a == "--jobs") && i < len(args) - 1 {
+            prove = push(prove, a)
+            prove = push(prove, args[i + 1])
+            i = i + 1
+        } else if a == "--salt" && i < len(args) - 2 {
+            prove = push(prove, a)
+            prove = push(prove, args[i + 1])
+            prove = push(prove, args[i + 2])
+            i = i + 2
+        } else {
+            path = a
+        }
+        i = i + 1
+    }
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), false, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let lds = check_core(io, path, f.core)
+    if len(lds) > 0 {
+        emit(io, notes_of(io, lds), false, false)
+        return 1
+    }
+    let pv = proved(io, prove, path, f.units, false)
+    let obs = lean_obligations(pv.notes)
+    let dir = lean_dir(io, path)
+    if len(obs) == 0 {
+        os.eprint(io, "no undecided obligation can be stated in Lean (only `K0302` obligations over integers and booleans can)\n")
+        return 0
+    }
+    let ex = lean_export(io, dir, obs)
+    if ex.err != "" {
+        os.eprint(io, "kei: " + dir + ": " + ex.err + "\n")
+        return 1
+    }
+    let proofs = path_join(dir, "Proofs.lean")
+    var o = "wrote " + to_str(len(obs)) + " obligation(s) to " + path_join(dir, "KeiObligations.lean") + "\n"
+    if len(ex.stale) > 0 {
+        o = o + proofs + " proves statements that changed or are no longer needed; delete these theorems: " + joined(ex.stale, ", ") + "\n"
+    }
+    if len(ex.missing) == 0 {
+        o = o + "prove them in " + proofs + ", then run `kei verify` (check the project with `lake build`)\n"
+        os.eprint(io, o)
+    } else {
+        os.eprint(io, o + proofs + " lacks these theorems; add them:\n")
+        os.print(io, lean_stubs(ex.missing))
+    }
+    return 0
+}
+
+// What writing the project found in an existing Proofs.lean: the
+// obligations with no theorem yet, and the theorems for statements Kei no
+// longer asks for (sorted, once each); `err` when a file could not be
+// written.
+struct Exported {
+    err: Str,
+    missing: [Obligation],
+    stale: [Str],
+}
+
+// A proof stub for each obligation.
+fn lean_stubs(obs: [Obligation]) -> Str {
+    var s = ""
+    var i = 0
+    while i < len(obs)
+        invariant 0 <= i
+        decreases len(obs) - i
+    {
+        s = s + "theorem " + obs[i].name + " : KeiObligations." + obs[i].name + " := by\n  sorry\n\n"
+        i = i + 1
+    }
+    return s
+}
+
+// Write the project: toolchain, Lake file and statements always; the
+// proofs file only if there is none yet.
+fn lean_export(io: Io, dir: Str, obs: [Obligation]) -> Exported {
+    var none = array(0, Obligation { name: "", statement: "", what: "" })
+    none = []
+    let nothing = array(0, "")
+    match fs.mkdir_all(io, dir) {
+        Ok(_) => {}
+        Err(e) => {
+            return Exported { err: fs.describe(e), missing: none, stale: nothing }
+        }
+    }
+    var e = lean_write(io, dir, "lean-toolchain", lean_toolchain() + "\n")
+    if e == "" {
+        e = lean_write(io, dir, "lakefile.toml", lean_lakefile())
+    }
+    if e == "" {
+        e = lean_write(io, dir, ".gitignore", ".lake/\nlake-manifest.json\n")
+    }
+    if e == "" {
+        e = lean_write(io, dir, "KeiObligations.lean", obligations_file(obs))
+    }
+    if e != "" {
+        return Exported { err: e, missing: none, stale: nothing }
+    }
+    let proofs = path_join(dir, "Proofs.lean")
+    if !fs.is_file(io, proofs) && !fs.is_dir(io, proofs) {
+        let w = lean_write(io, dir, "Proofs.lean", "import KeiObligations\nopen Classical\n\n" + lean_stubs(obs))
+        return Exported { err: w, missing: none, stale: nothing }
+    }
+    var text = ""
+    match fs.read(io, proofs) {
+        Ok(t) => {
+            text = t
+        }
+        Err(er) => {
+            return Exported { err: fs.describe(er), missing: none, stale: nothing }
+        }
+    }
+    // the names after `KeiObligations.` that no obligation has
+    var stale = array(0, "")
+    let parts = split_on_text(text, "KeiObligations.")
+    var k = 1
+    while k < len(parts)
+        invariant 1 <= k
+        decreases len(parts) - k
+    {
+        let p = parts[k]
+        var j = 0
+        while j < len(p) && name_byte(p[j])
+            invariant 0 <= j && j <= len(p)
+            decreases len(p) - j
+        {
+            j = j + 1
+        }
+        let n = substr(p, 0, j)
+        if n != "" && obligation_at(obs, n) < 0 && !has_text(stale, n) {
+            stale = insert_sorted(stale, n)
+        }
+        k = k + 1
+    }
+    var missing = none
+    var m = 0
+    while m < len(obs)
+        invariant 0 <= m
+        decreases len(obs) - m
+    {
+        if !declares(text, obs[m].name) {
+            missing = push(missing, obs[m])
+        }
+        m = m + 1
+    }
+    return Exported { err: "", missing: missing, stale: stale }
+}
+
+// A byte of a Lean name as `kei export-lean` reads one: a letter, a digit,
+// `_`, or a byte of a character beyond ASCII.
+fn name_byte(c: Int) -> Bool {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 128
+}
+
+// `s` split at each `sep`.
+fn split_on_text(s: Str, sep: Str) -> [Str] {
+    var out = array(0, "")
+    if len(sep) == 0 {
+        return [s]
+    }
+    var start = 0
+    var i = 0
+    while i <= len(s) - len(sep)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if substr(s, i, i + len(sep)) == sep {
+            out = push(out, substr(s, start, i))
+            i = i + len(sep)
+            start = i
+        } else {
+            i = i + 1
+        }
+    }
+    return push(out, substr(s, start, len(s)))
+}
+
+// The sorted list with `x` added in its place.
+fn insert_sorted(xs: [Str], x: Str) -> [Str] {
+    var out = array(0, "")
+    var done = false
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if !done && x < xs[i] {
+            out = push(out, x)
+            done = true
+        }
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    if !done {
+        out = push(out, x)
+    }
+    return out
+}
+
+fn joined(xs: [Str], sep: Str) -> Str {
+    var s = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            s = s + sep
+        }
+        s = s + xs[i]
+        i = i + 1
+    }
+    return s
+}

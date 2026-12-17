@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `kei test --simulate` と `kei export-lean` を Kei 製にした（ロードマップ R6d10、ADR 0071）: 決定的スケジューラでの実行は、種を 32 個ずつ 1 つのシェルで回し、そのかたまりをコア数ぶん並行に走らせる（Rust 版と同じ速さ）。報告は最初に失敗した種より前の結果だけから作るので、並行実行の進み具合で `max_steps` が変わらない。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei fix` と `kei spec-lock` を Kei 製にした（ロードマップ R6d9、ADR 0071）: 修正案を当てて誤りが消えたかを確かめる処理と、凍結の記録を書く処理を `keifront` が行う。`tests/cli_port.rs` が出力・終了コード・書き換えたファイルを Rust 版と比べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei build` と `kei run` を Kei 製にした（ロードマップ R6d8、ADR 0071）: `keifront` が証明・`--allow-tested` の PBT・C 生成・C コンパイラでのビルド・実行まで行う。`tests/cli_port.rs` が出力・終了コード・ビルドしたプログラムを Rust 版と比べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - プロトコルを含むプログラムの `kei test` と `kei check-protocol` を Kei 製にした（ロードマップ R6d7、ADR 0071）: `keifront` が探索器をビルドして各プロトコルを探索し、ガードを外した変異体とアクターを試し、不変条件を帰納法で証明して、報告（テキスト・`--json`）まで出す。`kei __test-rest` はなくなった。`tests/cli_port.rs` が出力と終了コードを Rust 版と比べる。`KEI_RUST_CLI=1` で Rust 版に戻せる

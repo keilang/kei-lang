@@ -61,7 +61,7 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
     }
     var checked = true
     if !b.no_verify {
-        let pv = proved(io, b, f.units)
+        let pv = proved(io, b.prove, b.path, f.units, true)
         if pv.ok {
             checked = false
             var warn = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
@@ -268,12 +268,14 @@ struct Proofs {
     notes: [Note],
 }
 
-// The proofs of the program at `b.path` (read as `units`), as `kei verify`
-// makes them, without running counterexamples or suggesting invariants; a
-// function the provers gave no answer for is not proved.
-fn proved(io: Io, b: Build, units: [load.Unit]) -> Proofs {
-    var pa = b.prove
-    pa = push(pa, b.path)
+// The proofs of the program at `path` (read as `units`) with `prove`'s
+// flags, as `kei verify` makes them, without running counterexamples or
+// suggesting invariants, and with `discharge`, with the obligations its Lean
+// project proves accepted; a function the provers gave no answer for is
+// not proved.
+fn proved(io: Io, prove: [Str], path: Str, units: [load.Unit], discharge: Bool) -> Proofs {
+    var pa = prove
+    pa = push(pa, path)
     let pr = prove_all(io, prove_args(pa), false)
     var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
     ns = []
@@ -288,7 +290,7 @@ fn proved(io: Io, b: Build, units: [load.Unit]) -> Proofs {
     if len(pr.texts) > 0 {
         texts = pr.texts[0].v
     }
-    var files = [b.path]
+    var files = [path]
     var u = 0
     while u < len(units)
         invariant 0 <= u
@@ -298,7 +300,10 @@ fn proved(io: Io, b: Build, units: [load.Unit]) -> Proofs {
         u = u + 1
     }
     let v = read_verdicts(pk.goals, texts, files)
-    let dis = lean_discharge(io, b.path, b.path, v.notes, v.reps)
+    var dis = Discharged { notes: v.notes, reps: v.reps }
+    if discharge {
+        dis = lean_discharge(io, path, path, v.notes, v.reps)
+    }
     ns = dis.notes
     var ok = v.complete
     var r = 0
@@ -329,7 +334,7 @@ fn proved(io: Io, b: Build, units: [load.Unit]) -> Proofs {
     {
         if !reported(dis.reps, pk.goals[g].name) {
             let msg = "in `" + pk.goals[g].name + "`: the prover gave no answer"
-            ns = push(ns, note(load.Diag { code: "K0303", file: b.path, line: 0, col: 0, msg: msg, hint: "", reason: "" }))
+            ns = push(ns, note(load.Diag { code: "K0303", file: path, line: 0, col: 0, msg: msg, hint: "", reason: "" }))
         }
         g = g + 1
     }
