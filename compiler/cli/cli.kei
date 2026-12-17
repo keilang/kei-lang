@@ -309,6 +309,9 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     if cmd == "seeds" {
         return seeds_cmd(io, rest)
     }
+    if cmd == "test" {
+        return test_cmd(io, rest)
+    }
     // the commands on a program: CMD [--json] PATH
     var as_json = false
     var path = ""

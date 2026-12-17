@@ -413,6 +413,7 @@ fn main() {
         "spec-lock" => speclock::cmd(&path, &o),
         "export-lean" => cmd_export_lean(&path, &o),
         "__verify-rest" => cmd_verify_rest(&path, &o),
+        "__test-rest" => cmd_test_rust(&path, &o),
         "check-protocol" => match front(&path, &o) {
             Ok(c) => protocols::cmd(&path, &c.prog, &c.files, &o.bounds(), o.json),
             Err(code) => code,
@@ -2544,7 +2545,28 @@ fn cmd_simulate(path: &str, o: &Opts) -> i32 {
     }
 }
 
+/// `kei test`: in keifront (ADR 0071, roadmap R6d5), which hands a program
+/// with protocols to `kei __test-rest` (cmd_test_rust); here with
+/// `KEI_RUST_CLI=1`, `KEI_RUST_CODEGEN=1` or the Rust verifier.
 fn cmd_test(path: &str, o: &Opts) -> i32 {
+    if front::rust_cli() || front::rust_codegen() || !verify::kei_verifier() {
+        return cmd_test_rust(path, o);
+    }
+    let (n, seed, depth, states) = (o.n.to_string(), o.seed.to_string(), o.depth.to_string(), o.max_states.to_string());
+    let mut args = vec!["test", "-n", &n, "--seed", &seed, "--depth", &depth, "--max-states", &states];
+    if o.json {
+        args.push("--json");
+    }
+    match front::kei_cli(&args, path) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
+            1
+        }
+    }
+}
+
+fn cmd_test_rust(path: &str, o: &Opts) -> i32 {
     let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,

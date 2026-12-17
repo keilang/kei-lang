@@ -329,3 +329,47 @@ fn int64_of(s: Str) -> I64 {
     }
     return I64 { ok: true, v: -v }
 }
+
+// What `kei test` reports of a function: its name, its kind as reports
+// give it ("opaque spec" for an opaque one) and the file it is in.
+pub struct FnInfo {
+    name: Str,
+    kind: Str,
+    file: Str,
+    params: [Str],
+    types: [Str],
+}
+
+pub fn fn_infos(prog: Prog) -> [FnInfo] {
+    var out = array(0, FnInfo { name: "", kind: "", file: "", params: array(0, ""), types: array(0, "") })
+    out = []
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        var kind = f.kind
+        if kind == "opaque" {
+            kind = "opaque spec"
+        }
+        var file = ""
+        if 0 <= f.unit && f.unit < len(prog.units) {
+            file = prog.units[f.unit].file
+        }
+        var ps = array(0, "")
+        var ts = array(0, "")
+        var j = 0
+        while j < len(f.params)
+            invariant 0 <= j
+            decreases len(f.params) - j
+        {
+            ps = push(ps, f.params[j].name)
+            ts = push(ts, base(prog, f.params[j].ty, 100))
+            j = j + 1
+        }
+        out = push(out, FnInfo { name: f.name, kind: kind, file: file, params: ps, types: ts })
+        i = i + 1
+    }
+    return out
+}

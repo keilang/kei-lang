@@ -129,6 +129,58 @@ fn verify_reports_what_the_rust_command_reported() {
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
 
+/// `kei test` (roadmap R6d5): the same results and report, as text and as
+/// JSON, with saved regression inputs run first.
+#[test]
+fn test_reports_what_the_rust_command_reported() {
+    let mut cases = vec![];
+    for p in ["std/strmap", "examples/wc", "examples/verified.kei", "tests/counterexample/values.kei", "tests/ui/user_extern.kei", "no/such/file.kei"] {
+        for flags in [&[][..], &["--json"], &["-n", "50", "--seed", "7"]] {
+            let mut a = vec!["test".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.push(p.to_string());
+            cases.push(a);
+        }
+    }
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+    // saved inputs: Int, Bool and F64 (as numbers and as strings), and
+    // cases for a function that is gone or whose input does not fit
+    let tmp = std::env::temp_dir().join(format!("kei-cli-port-test-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    struct Gone(std::path::PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = Gone(tmp);
+    std::fs::write(
+        dir.0.as_path().join("saved.kei"),
+        "fn half(x: Int, b: Bool, f: F64) -> Int\n    requires 0 <= x && x <= 1000\n    ensures result <= x\n{\n    if b {\n        return x / 2\n    }\n    return x\n}\n\nfn bad(x: Int) -> Int\n    ensures result != 123457\n{\n    return x\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.0.as_path().join("saved.regressions.json"),
+        r#"{"kei_regressions": 1, "cases": [
+            {"fn": "half", "input": {"x": 7, "b": true, "f": 1.5}},
+            {"fn": "half", "input": {"x": "9", "b": "false", "f": "-2.5e3"}},
+            {"fn": "half", "input": {"x": 1}},
+            {"fn": "gone", "input": {"x": 1}},
+            {"fn": "bad", "input": {"x": 123457}}
+        ]}"#,
+    )
+    .unwrap();
+    let cases: Vec<Vec<String>> =
+        [&["test", "saved.kei"][..], &["test", "--json", "saved.kei"]].iter().map(|a| a.iter().map(|s| s.to_string()).collect()).collect();
+    let d = differences(dir.0.as_path(), cases);
+    assert!(d.is_empty(), "{}", d.join("\n"));
+    let (code, out, _) = run(dir.0.as_path(), &["test", "--json", "saved.kei"], false);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("\"regressions\": 2") && out.contains("\"regressions\": 1"), "{out}");
+}
+
 /// `kei explain` for every code (and unknown ones).
 #[test]
 fn explain_prints_what_the_rust_command_printed() {

@@ -97,6 +97,78 @@ fn write_object(inout o: Str, ms: [json.Member], ind: Str, fuel: Int)
     o = o + "\n" + ind + "}"
 }
 
+// `v` on one line, as serde_json's `to_string` writes it (nesting deeper
+// than 1000 levels is cut off as null).
+pub fn compact(v: json.Json) -> Str {
+    var o = ""
+    write_line(&o, v, 1000)
+    return o
+}
+
+fn write_line(inout o: Str, v: json.Json, fuel: Int)
+    requires 0 <= fuel && fuel <= 1000
+    decreases 2 * fuel + 1
+{
+    match v {
+        json.Arr(xs) => {
+            if fuel == 0 {
+                o = o + "null"
+                return
+            }
+            write_line_array(&o, xs, fuel - 1)
+        }
+        json.Obj(ms) => {
+            if fuel == 0 {
+                o = o + "null"
+                return
+            }
+            write_line_object(&o, ms, fuel - 1)
+        }
+        _ => {
+            write(&o, v, "", 0)
+        }
+    }
+}
+
+fn write_line_array(inout o: Str, xs: [json.Json], fuel: Int)
+    requires 0 <= fuel && fuel <= 1000
+    decreases 2 * fuel + 2
+{
+    o = o + "["
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            o = o + ","
+        }
+        write_line(&o, xs[i], fuel)
+        i = i + 1
+    }
+    o = o + "]"
+}
+
+fn write_line_object(inout o: Str, ms: [json.Member], fuel: Int)
+    requires 0 <= fuel && fuel <= 1000
+    decreases 2 * fuel + 2
+{
+    o = o + "{"
+    var i = 0
+    while i < len(ms)
+        invariant 0 <= i
+        decreases len(ms) - i
+    {
+        if i > 0 {
+            o = o + ","
+        }
+        o = o + quote(ms[i].key) + ":"
+        write_line(&o, ms[i].value, fuel)
+        i = i + 1
+    }
+    o = o + "}"
+}
+
 fn hex(n: Int) -> Str
     requires 0 <= n && n < 16
 {

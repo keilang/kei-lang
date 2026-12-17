@@ -1114,29 +1114,34 @@ pub fn seed_targets(n0: Int, seed: U64) -> [verify.Row] {
     return t
 }
 
-// The seeds `kei test` gives the harness of `units` (src/main.rs
-// run_tests): for each function it tests that has parameters, the inputs
-// the solver at path z3 finds nearest to the rows of `seed_targets`, as
-// `--seeds` reads them, the functions in name order. The test wrapper of
-// an extern gets the inputs of the extern's contract.
-pub fn solver_seeds(proc: Proc, z3: Str, units: [load.Unit], seed: U64) -> Str {
+// A function `kei test` runs: its C name, its Kei name (`NAME@extern` for
+// the test wrapper of an extern), its number of parameters, and the Kei
+// name of the function whose contract gives its inputs.
+pub struct Testee {
+    name: Str,
+    kname: Str,
+    params: Int,
+    of: Str,
+}
+
+pub fn testees(units: [load.Unit]) -> [Testee] {
     let g = with_extern_tests(program_of(units))
-    let vp = verify.program_of(units)
-    let knames = verify.fn_names(vp)
+    let knames = verify.fn_names(verify.program_of(units))
     let sfx = extern_test_suffix()
     let ts = testable(g)
-    var names = array(0, "")
-    var texts = array(0, "")
+    var out = array(0, Testee { name: "", kname: "", params: 0, of: "" })
+    out = []
     var i = 0
     while i < len(ts)
         invariant 0 <= i
         decreases len(ts) - i
     {
         let fi = ts[i]
-        if 0 <= fi && fi < len(g.fns) && len(g.fns[fi].params) > 0 {
+        if 0 <= fi && fi < len(g.fns) {
             let f = g.fns[fi]
             var of = f.name
-            if is_extern_test(g, f) && len(sfx) <= len(f.name) {
+            let ext = is_extern_test(g, f) && len(sfx) <= len(f.name)
+            if ext {
                 of = substr(f.name, 0, len(f.name) - len(sfx))
             }
             var kname = ""
@@ -1150,37 +1155,68 @@ pub fn solver_seeds(proc: Proc, z3: Str, units: [load.Unit], seed: U64) -> Str {
                 }
                 k = k + 1
             }
-            if kname != "" {
-                let rows = verify.smt_seeds(proc, z3, vp, kname, seed_targets(len(f.params), seed))
-                var o = ""
-                var r = 0
-                while r < len(rows)
-                    invariant 0 <= r
-                    decreases len(rows) - r
-                {
-                    o = o + f.name
-                    var j = 0
-                    while j < len(rows[r].vs)
-                        invariant 0 <= j
-                        decreases len(rows[r].vs) - j
-                    {
-                        o = o + " " + to_str(rows[r].vs[j])
-                        j = j + 1
-                    }
-                    o = o + "\n"
-                    r = r + 1
-                }
-                // in name order (insertion)
-                var at = len(names)
-                while at > 0 && at <= len(names) && f.name < names[at - 1]
-                    invariant 0 <= at
-                    decreases at
-                {
-                    at = at - 1
-                }
-                names = insert_str(names, at, f.name)
-                texts = insert_str(texts, at, o)
+            var own = kname
+            if ext {
+                own = kname + "@extern"
             }
+            out = push(out, Testee { name: f.name, kname: own, params: len(f.params), of: kname })
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Whether the program has protocols (whose explorer `kei test` runs too).
+pub fn has_protocols(units: [load.Unit]) -> Bool {
+    return len(protocols_of(program_of(units))) > 0
+}
+
+// The seeds `kei test` gives the harness of `units` (src/main.rs
+// run_tests): for each function it tests that has parameters, the inputs
+// the solver at path z3 finds nearest to the rows of `seed_targets`, as
+// `--seeds` reads them, the functions in name order. The test wrapper of
+// an extern gets the inputs of the extern's contract.
+pub fn solver_seeds(proc: Proc, z3: Str, units: [load.Unit], seed: U64) -> Str {
+    let vp = verify.program_of(units)
+    let ts = testees(units)
+    var names = array(0, "")
+    var texts = array(0, "")
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        let t = ts[i]
+        if t.params > 0 && t.of != "" {
+            let rows = verify.smt_seeds(proc, z3, vp, t.of, seed_targets(t.params, seed))
+            var o = ""
+            var r = 0
+            while r < len(rows)
+                invariant 0 <= r
+                decreases len(rows) - r
+            {
+                o = o + t.name
+                var j = 0
+                while j < len(rows[r].vs)
+                    invariant 0 <= j
+                    decreases len(rows[r].vs) - j
+                {
+                    o = o + " " + to_str(rows[r].vs[j])
+                    j = j + 1
+                }
+                o = o + "\n"
+                r = r + 1
+            }
+            // in name order (insertion)
+            var at = len(names)
+            while at > 0 && at <= len(names) && t.name < names[at - 1]
+                invariant 0 <= at
+                decreases at
+            {
+                at = at - 1
+            }
+            names = insert_str(names, at, t.name)
+            texts = insert_str(texts, at, o)
         }
         i = i + 1
     }
