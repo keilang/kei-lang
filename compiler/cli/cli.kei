@@ -236,6 +236,18 @@ fn seeds_cmd(io: Io, args: [Str]) -> Int {
     return 0
 }
 
+// A decimal seed as an Int holding its 64 bits, as Rust's `u64 as i64`
+// (a seed of 2^63 or more is negative).
+pub fn seed_bits(s: Str) -> Int {
+    let u = u64_decimal(s)
+    let hi = u64_hi(u)
+    let lo = u64_lo(u)
+    if hi < 2147483648 {
+        return hi * 4294967296 + lo
+    }
+    return (hi - 4294967296) * 4294967296 + lo
+}
+
 // A decimal number as a U64 (wrapping, as digits beyond 2^64 do).
 fn u64_decimal(s: Str) -> U64 {
     var v = u64_from(0)

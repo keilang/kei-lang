@@ -352,7 +352,7 @@ fn main(io: Io) {
     } else if len(argv) > 2 && argv[0] == "--harness" {
         harness = true
         iterations = number(argv[1])
-        seed = number(argv[2])
+        seed = cli.seed_bits(argv[2])
         i = 3
         // `--seeds FILE`: inputs to run first, `NAME V1 V2 ...` per line
         if len(argv) > 4 && argv[3] == "--seeds" {

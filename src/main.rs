@@ -530,7 +530,8 @@ fn cmd_compare(what: &str, args: &[String]) -> i32 {
     let kei = args.iter().any(|a| a == "--kei");
     // `__seeds --seed S`
     let seed: u64 = args.iter().position(|a| a == "--seed").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let Some(path) = args.iter().enumerate().find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--seed")).map(|x| x.1) else {
+    let Some(path) = args.iter().enumerate().find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--seed")).map(|x| x.1)
+    else {
         eprintln!("usage: kei __{what} [--kei] PATH");
         return 2;
     };

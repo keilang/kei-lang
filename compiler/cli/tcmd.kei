@@ -112,7 +112,7 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
         saved = push(saved, r)
         t = t + 1
     }
-    let c = gen.generate_harness(f.units, n, seed_int(seed_text), gen.parse_seeds(seeds), array(0, ""))
+    let c = gen.generate_harness(f.units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
     let run = run_harness(io, c)
     if !run.ok {
         failed(io, path, run.err, as_json)
@@ -185,29 +185,6 @@ fn small_count(s: Str) -> Int
         i = i + 1
     }
     return v
-}
-
-// The seed as the harness takes it: as `keifront --harness` reads it, -1
-// unless it is a decimal number below 10^17.
-fn seed_int(s: Str) -> Int
-    ensures result >= -1
-{
-    if len(s) == 0 {
-        return -1
-    }
-    var n = 0
-    var i = 0
-    while i < len(s)
-        invariant 0 <= i && i <= len(s) && 0 <= n && n < 1000000000000000000
-        decreases len(s) - i
-    {
-        if s[i] < '0' || s[i] > '9' || n >= 100000000000000000 {
-            return -1
-        }
-        n = n * 10 + (s[i] - '0')
-        i = i + 1
-    }
-    return n
 }
 
 // A U64 in decimal.

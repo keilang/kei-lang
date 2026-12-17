@@ -5036,10 +5036,10 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
         let fields: String = if f.params.is_empty() {
             " char _d;".into()
         } else {
-            f.params.iter().map(|p| format!(" {} {};", cty(prog, &p.ty), p.name)).collect()
+            f.params.iter().map(|p| format!(" {} v_{};", cty(prog, &p.ty), p.name)).collect()
         };
         let _ = writeln!(o, "typedef struct {{{fields} }} ka_{name};");
-        let args: Vec<String> = f.params.iter().map(|p| format!("a->{}", p.name)).collect();
+        let args: Vec<String> = f.params.iter().map(|p| format!("a->v_{}", p.name)).collect();
         let args = args.join(", ");
         let fixed = fixed_lengths(prog, f);
         // the test of an extern also tries the string lengths its package's
@@ -5053,14 +5053,14 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
             .iter()
             .filter(|p| !p.ty.is_cap())
             .map(|p| match fixed.iter().find(|(n, _)| *n == p.name) {
-                Some((_, k)) => format!("a.{} = kg_str_len({k}); ", p.name),
+                Some((_, k)) => format!("a.v_{} = kg_str_len({k}); ", p.name),
                 None if !hints.is_empty() && prog.base(&p.ty) == TypeRef::Str => format!(
-                    "{{ static const int64_t h[] = {{ {} }}; a.{} = kr_next() % 2 ? kg_str_len(h[kr_next() % {}]) : kg_str_(); }} ",
+                    "{{ static const int64_t h[] = {{ {} }}; a.v_{} = kr_next() % 2 ? kg_str_len(h[kr_next() % {}]) : kg_str_(); }} ",
                     hints.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(", "),
                     p.name,
                     hints.len()
                 ),
-                None => format!("a.{} = kg_{}_{}(); ", p.name, tid(prog, &p.ty), alias_suffix(prog, &p.ty)),
+                None => format!("a.v_{} = kg_{}_{}(); ", p.name, tid(prog, &p.ty), alias_suffix(prog, &p.ty)),
             })
             .collect();
         let print: String = f
@@ -5070,7 +5070,7 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
             .enumerate()
             .map(|(i, p)| {
                 format!(
-                    "{}printf(\"\\\"{}\\\":\"); kp_{}_{}(a->{}); ",
+                    "{}printf(\"\\\"{}\\\":\"); kp_{}_{}(a->v_{}); ",
                     if i > 0 { "printf(\",\"); " } else { "" },
                     p.name,
                     tid(prog, &p.ty),
@@ -5085,7 +5085,7 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
             .filter(|p| !p.ty.is_cap())
             .map(|p| {
                 format!(
-                    "    for (int k = 0; k < 4096; k++) {{ ka_{name} c = *a; if (!ks_{}_{}(a->{p}, k, &c.{p})) break; if (krun_{name}(&c) == 1) {{ *a = c; return 1; }} }}\n",
+                    "    for (int k = 0; k < 4096; k++) {{ ka_{name} c = *a; if (!ks_{}_{}(a->v_{p}, k, &c.v_{p})) break; if (krun_{name}(&c) == 1) {{ *a = c; return 1; }} }}\n",
                     tid(prog, &p.ty),
                     alias_suffix(prog, &p.ty),
                     p = p.name
@@ -5152,11 +5152,11 @@ static int kshrink_{name}(ka_{name} *a) {{
                         let lit = if *v == i64::MIN { "INT64_MIN".to_string() } else { format!("INT64_C({v})") };
                         if prog.base(&p.ty) == TypeRef::F64 {
                             // the seed holds the bits of the value
-                            format!(".{} = {}", p.name, crate::ast::float_lit(f64::from_bits(*v as u64)))
+                            format!(".v_{} = {}", p.name, crate::ast::float_lit(f64::from_bits(*v as u64)))
                         } else if prog.base(&p.ty) == TypeRef::Bool {
-                            format!(".{} = ({lit} != 0)", p.name)
+                            format!(".v_{} = ({lit} != 0)", p.name)
                         } else {
-                            format!(".{} = {lit}", p.name)
+                            format!(".v_{} = {lit}", p.name)
                         }
                     })
                     .collect();

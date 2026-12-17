@@ -115,7 +115,9 @@ fn check_prints_what_the_rust_command_printed() {
 #[test]
 fn verify_reports_what_the_rust_command_reported() {
     let mut cases = vec![];
-    for p in ["std/strmap", "examples/wc", "examples/verified.kei", "tests/counterexample/values.kei", "tests/check/fns.kei", "no/such/file.kei"] {
+    for p in
+        ["std/strmap", "examples/wc", "examples/verified.kei", "tests/counterexample/values.kei", "tests/check/fns.kei", "no/such/file.kei"]
+    {
         for flags in [&[][..], &["--json"], &["--strict"], &["--no-replay", "--json"]] {
             let mut a = vec!["verify".to_string()];
             a.extend(flags.iter().map(|f| f.to_string()));
@@ -134,7 +136,14 @@ fn verify_reports_what_the_rust_command_reported() {
 #[test]
 fn test_reports_what_the_rust_command_reported() {
     let mut cases = vec![];
-    for p in ["std/strmap", "examples/wc", "examples/verified.kei", "tests/counterexample/values.kei", "tests/ui/user_extern.kei", "no/such/file.kei"] {
+    for p in [
+        "std/strmap",
+        "examples/wc",
+        "examples/verified.kei",
+        "tests/counterexample/values.kei",
+        "tests/ui/user_extern.kei",
+        "no/such/file.kei",
+    ] {
         for flags in [&[][..], &["--json"], &["-n", "50", "--seed", "7"]] {
             let mut a = vec!["test".to_string()];
             a.extend(flags.iter().map(|f| f.to_string()));
@@ -176,6 +185,21 @@ fn test_reports_what_the_rust_command_reported() {
         [&["test", "saved.kei"][..], &["test", "--json", "saved.kei"]].iter().map(|a| a.iter().map(|s| s.to_string()).collect()).collect();
     let d = differences(dir.0.as_path(), cases);
     assert!(d.is_empty(), "{}", d.join("\n"));
+    // parameters named like C keywords, and a seed of 2^63 or more, reach
+    // the harness intact
+    std::fs::write(
+        dir.0.join("words.kei"),
+        "fn pick(default: Int, int: Bool, register: Int) -> Int\n    ensures int ==> result == default\n{\n    if int {\n        return default\n    }\n    return register\n}\n",
+    )
+    .unwrap();
+    let cases: Vec<Vec<String>> = [&["test", "words.kei"][..], &["test", "--json", "--seed", "18446744073709551615", "words.kei"]]
+        .iter()
+        .map(|a| a.iter().map(|s| s.to_string()).collect())
+        .collect();
+    let d = differences(dir.0.as_path(), cases);
+    assert!(d.is_empty(), "{}", d.join("\n"));
+    let (code, _, err) = run(dir.0.as_path(), &["test", "words.kei"], false);
+    assert_eq!(code, 0, "{err}");
     let (code, out, _) = run(dir.0.as_path(), &["test", "--json", "saved.kei"], false);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("\"regressions\": 2") && out.contains("\"regressions\": 1"), "{out}");

@@ -575,7 +575,7 @@ fn int_of(w: Str) -> Int {
     return 0 - n
 }
 
-// The C initializers of f's seeds: `{ .a = INT64_C(1), ... }`, and how many.
+// The C initializers of f's seeds: `{ .v_a = INT64_C(1), ... }`, and how many.
 struct SeedRows { text: Str, n: Int }
 
 fn seed_rows(g: Prog, f: FDecl, seeds: Seeds) -> SeedRows {
@@ -605,11 +605,11 @@ fn seed_rows(g: Prog, f: FDecl, seeds: Seeds) -> SeedRows {
                 }
                 if b == "F64" {
                     // the seed holds the bits of the value
-                    parts = parts + "." + pn + " = " + verify.bits_text(r[j])
+                    parts = parts + ".v_" + pn + " = " + verify.bits_text(r[j])
                 } else if b == "Bool" {
-                    parts = parts + "." + pn + " = (" + lit + " != 0)"
+                    parts = parts + ".v_" + pn + " = (" + lit + " != 0)"
                 } else {
-                    parts = parts + "." + pn + " = " + lit
+                    parts = parts + ".v_" + pn + " = " + lit
                 }
                 j = j + 1
             }
@@ -852,11 +852,11 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
         invariant 0 <= i
         decreases len(f.params) - i
     {
-        fields = fields + " " + cty(g, f.params[i].ty) + " " + f.params[i].name + ";"
+        fields = fields + " " + cty(g, f.params[i].ty) + " v_" + f.params[i].name + ";"
         if i > 0 {
             args = args + ", "
         }
-        args = args + "a->" + f.params[i].name
+        args = args + "a->v_" + f.params[i].name
         i = i + 1
     }
     if len(f.params) == 0 {
@@ -909,18 +909,18 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
                 j = j + 1
             }
             if fk >= 0 {
-                gen = gen + "a." + pn + " = kg_str_len(" + to_str(fk) + "); "
+                gen = gen + "a.v_" + pn + " = kg_str_len(" + to_str(fk) + "); "
             } else if len(hints) > 0 && base(g, pt) == "Str" {
-                gen = gen + "{ static const int64_t h[] = { " + hl + " }; a." + pn + " = kr_next() % 2 ? kg_str_len(h[kr_next() % " + to_str(len(hints))
+                gen = gen + "{ static const int64_t h[] = { " + hl + " }; a.v_" + pn + " = kr_next() % 2 ? kg_str_len(h[kr_next() % " + to_str(len(hints))
                     + "]) : kg_str_(); } "
             } else {
-                gen = gen + "a." + pn + " = kg_" + gname(g, pt) + "(); "
+                gen = gen + "a.v_" + pn + " = kg_" + gname(g, pt) + "(); "
             }
             if pi > 0 {
                 print = print + "printf(\",\"); "
             }
-            print = print + "printf(\"\\\"" + pn + "\\\":\"); kp_" + gname(g, pt) + "(a->" + pn + "); "
-            shrink = shrink + "    for (int k = 0; k < 4096; k++) { ka_" + name + " c = *a; if (!ks_" + gname(g, pt) + "(a->" + pn + ", k, &c." + pn + ")) break; if (krun_" + name
+            print = print + "printf(\"\\\"" + pn + "\\\":\"); kp_" + gname(g, pt) + "(a->v_" + pn + "); "
+            shrink = shrink + "    for (int k = 0; k < 4096; k++) { ka_" + name + " c = *a; if (!ks_" + gname(g, pt) + "(a->v_" + pn + ", k, &c.v_" + pn + ")) break; if (krun_" + name
                 + "(&c) == 1) { *a = c; return 1; } }\n"
             pi = pi + 1
         }
@@ -986,7 +986,7 @@ pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
         }
         i = i + 1
     }
-    let ss = to_str(seed)
+    let ss = unsigned_text(seed)
     o = o + "int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
     // `--outputs NAME...`: the seeds and then the random inputs of each named
     // function, one line each with what it returned (roadmap X9)
@@ -1249,4 +1249,20 @@ fn insert_str(xs: [Str], at: Int, x: Str) -> [Str] {
         out = push(out, x)
     }
     return out
+}
+
+// The 64 bits of `v` as an unsigned decimal number (Rust's `v as u64`).
+fn unsigned_text(v: Int) -> Str {
+    if v >= 0 {
+        return to_str(v)
+    }
+    // v + 2^64 = w + 2^63 with 0 <= w < 2^63, and 2^63 = 922337203685477580 * 10 + 8
+    let w = v + 9223372036854775807 + 1
+    var q = w / 10 + 922337203685477580
+    var r = w % 10 + 8
+    if r >= 10 {
+        r = r - 10
+        q = q + 1
+    }
+    return to_str(q) + to_str(r)
 }
