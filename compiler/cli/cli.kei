@@ -356,6 +356,9 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     if cmd == "simulate" {
         return simulate_cmd(io, rest)
     }
+    if cmd == "cert" {
+        return cert_cmd(io, rest)
+    }
     if cmd == "spec-check" {
         return spec_check_cmd(io, rest)
     }

@@ -832,3 +832,28 @@ fn stability_reports_what_the_rust_command_reported() {
     }
     assert!(d.is_empty(), "{} differ:\n{}", d.len(), d.join("\n"));
 }
+
+/// `kei cert` (roadmap R6d12): the same certificate, byte for byte.
+#[test]
+fn cert_writes_what_the_rust_command_wrote() {
+    let mut cases = vec![];
+    for p in [
+        "examples/bank.kei",
+        "examples/recursion.kei",
+        "examples/twophase.kei",
+        "examples/tested.kei",
+        "tests/secret/ok.kei",
+        "tests/counterexample/values.kei",
+        "std/math",
+        "tests/fix/fntypo.broken",
+    ] {
+        cases.push(vec!["cert".to_string(), p.to_string()]);
+    }
+    for p in files("tests/spec_quality", "kei") {
+        cases.push(vec!["cert".to_string(), "--spec-check".to_string(), p]);
+    }
+    cases.push(vec!["cert".to_string(), "--depth".to_string(), "3".to_string(), "examples/twophase.kei".to_string()]);
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}

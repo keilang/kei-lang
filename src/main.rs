@@ -2822,6 +2822,9 @@ fn cmd_test_rust(path: &str, o: &Opts) -> i32 {
 }
 
 fn cmd_cert(path: &str, o: &Opts) -> i32 {
+    if !(front::rust_cli() || front::rust_codegen() || !verify::kei_verifier()) {
+        return cert_by_front(path, o);
+    }
     let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
@@ -3028,6 +3031,42 @@ fn cmd_cert(path: &str, o: &Opts) -> i32 {
         0
     } else {
         1
+    }
+}
+
+/// `kei cert` in keifront (ADR 0071, roadmap R6d12): the bounds, this
+/// version and the solver as the certificate names it.
+fn cert_by_front(path: &str, o: &Opts) -> i32 {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let solver =
+        if std::env::var_os("KEI_Z3").is_none() && bundled("z3").is_some() { "z3 (bundled)".to_string() } else { verify::z3_path() };
+    let mut args: Vec<String> = vec!["cert".into(), "--timeout".into(), o.timeout.to_string(), "--jobs".into(), cores.to_string()];
+    for (flag, v) in [
+        ("-n", o.n.to_string()),
+        ("--seed", o.seed.to_string()),
+        ("--depth", o.depth.to_string()),
+        ("--max-states", o.max_states.to_string()),
+        ("--sequences", o.sequences.to_string()),
+        ("--steps", o.steps.to_string()),
+        ("--kei-version", VERSION.to_string()),
+        ("--solver", solver),
+    ] {
+        args.extend([flag.to_string(), v]);
+    }
+    if o.json {
+        args.push("--json".into());
+    }
+    if o.spec_check {
+        args.push("--spec-check".into());
+    }
+    args.push(path.into());
+    let all: Vec<&str> = args.iter().map(String::as_str).collect();
+    match front::kei_cli_args(&all) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
+            1
+        }
     }
 }
 

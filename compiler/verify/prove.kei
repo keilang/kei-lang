@@ -942,7 +942,9 @@ fn probe_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], time
             let kind = parts[0]
             let k = number(parts[1])
             let known = kind == "vacuity" || kind == "trivial" || kind == "unsatisfiable" || kind == "determined"
-            if known && 0 <= fi && fi < len(prog.fns) && prog.fns[fi].kind == "function" {
+            // an extern's contract can be asked whether any result meets
+            // it (ADR 0055)
+            if known && 0 <= fi && fi < len(prog.fns) && (prog.fns[fi].kind == "function" || (prog.fns[fi].kind == "extern" && kind == "unsatisfiable")) {
                 let g = gen_probe(prog, fi, kind, k)
                 // (a request holds a few probes of a few obligations each)
                 if g.skip == "" && len(g.vcs) <= 1000000 && q <= 1000000000000 {
