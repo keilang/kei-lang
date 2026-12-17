@@ -924,6 +924,8 @@ fn verify_in_front(o: &Opts) -> bool {
 fn verify_by_front(paths: &[String], many: bool, o: &Opts) -> i32 {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut args: Vec<String> = vec!["verify".into(), "--timeout".into(), o.timeout.to_string(), "--jobs".into(), cores.to_string()];
+    // the tests that replay counterexamples
+    args.extend(["-n".to_string(), o.n.to_string(), "--seed".to_string(), o.seed.to_string()]);
     if let Some(fp) = vcache::verifier_fingerprint() {
         args.extend(["--salt".to_string(), env!("CARGO_PKG_VERSION").to_string(), fp.to_string()]);
     }

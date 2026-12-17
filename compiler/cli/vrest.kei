@@ -1,0 +1,1123 @@
+// The end of `kei verify` for a package whose proofs left something to
+// explain (ADR 0071, roadmap R6d6): its verdicts read back into reports and
+// diagnostics, the strict mode's errors, and the report, as the Rust
+// command gives them.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/crypto"
+import "std/encoding"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
+
+// What `kei verify` reports about one function: its status is "proved",
+// "failed" or "unknown"; `lean` counts the obligations proved in Lean.
+struct Rep {
+    name: Str,
+    kind: Str,
+    status: Str,
+    obligations: Int,
+    proved: Int,
+    lean: Int,
+}
+
+// The flags of `kei verify` that shape the report.
+struct Flags {
+    as_json: Bool,
+    strict: Bool,
+    no_replay: Bool,
+    no_suggest: Bool,
+    save: Bool,
+    // the tests that replay counterexamples: their number and seed
+    n: Int,
+    seed: Str,
+    // the time limit of a proof, in milliseconds
+    timeout: Int,
+}
+
+// The verdicts of a package's functions, in the order of its goals, and
+// their diagnostics; `complete` is false when a function has no verdict.
+struct Verdicts {
+    complete: Bool,
+    reps: [Rep],
+    notes: [Note],
+}
+
+// `before` and `after` the first `sep` in `s` (`after` is "" and `found`
+// false when there is none).
+struct Cut {
+    found: Bool,
+    before: Str,
+    after: Str,
+}
+
+fn cut(s: Str, sep: Str) -> Cut {
+    let i = find(s, sep)
+    if i < 0 {
+        return Cut { found: false, before: s, after: "" }
+    }
+    return Cut { found: true, before: substr(s, 0, i), after: substr(s, i + len(sep), len(s)) }
+}
+
+// The same at the last `sep`.
+fn cut_last(s: Str, sep: Str) -> Cut {
+    if len(sep) == 0 || len(sep) > len(s) {
+        return Cut { found: false, before: s, after: "" }
+    }
+    var i = len(s) - len(sep)
+    while i >= 0
+        invariant i <= len(s) - len(sep)
+        decreases i + 1
+    {
+        if substr(s, i, i + len(sep)) == sep {
+            return Cut { found: true, before: substr(s, 0, i), after: substr(s, i + len(sep), len(s)) }
+        }
+        i = i - 1
+    }
+    return Cut { found: false, before: s, after: "" }
+}
+
+// A line or column number as the verdicts give it; 0 when it is not one.
+fn position(s: Str) -> Int {
+    let n = decimal(s)
+    if n < 0 {
+        return 0
+    }
+    return n
+}
+
+// The function a diagnostic of `kei verify` is about: its message begins
+// "in `NAME`".
+pub fn fn_of(msg: Str) -> Str {
+    if !starts(msg, "in `") {
+        return ""
+    }
+    let c = cut(substr(msg, 4, len(msg)), "`")
+    if !c.found {
+        return ""
+    }
+    return c.before
+}
+
+// The answers of keifront's prover (`(verdict ..)`, `(diag ..)`, `(hint
+// ..)`, `(show ..)`, `(input ..)`, `(lean ..)` lines) for the functions
+// `goals`; `files` is the package's file table, which the diagnostics
+// point into.
+fn read_verdicts(goals: [Goal], texts: [Str], files: [Str]) -> Verdicts {
+    var reps = array(0, Rep { name: "", kind: "", status: "", obligations: 0, proved: 0, lean: 0 })
+    reps = []
+    var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    ns = []
+    var complete = true
+    var i = 0
+    while i < len(goals)
+        invariant 0 <= i
+        decreases len(goals) - i
+    {
+        var has = false
+        var first = len(ns)
+        var ls = array(0, "")
+        if i < len(texts) {
+            ls = text_lines(texts[i])
+        }
+        var j = 0
+        while j < len(ls)
+            invariant 0 <= j && 0 <= first
+            decreases len(ls) - j
+        {
+            let l = ls[j]
+            if len(l) >= 2 && l[0] == '(' && l[len(l) - 1] == ')' {
+                let body = substr(l, 1, len(l) - 1)
+                let tc = cut(body, " ")
+                let tag = tc.before
+                let rest = tc.after
+                if tag == "verdict" && !has {
+                    let name = verdict_name(l)
+                    var ws = array(0, "")
+                    if len(name) < len(l) - 11 {
+                        ws = words_of(substr(l, 10 + len(name), len(l) - 1))
+                    }
+                    if name == goals[i].name && len(ws) == 4 {
+                        let total = decimal(ws[3])
+                        let proved = decimal(ws[2])
+                        var status = "unknown"
+                        if ws[1] == "proved" || ws[1] == "failed" {
+                            status = ws[1]
+                        }
+                        if total >= 0 && proved >= 0 {
+                            reps = push(reps, Rep { name: name, kind: goals[i].kind, status: status, obligations: total, proved: proved, lean: 0 })
+                            has = true
+                            first = len(ns)
+                        }
+                    }
+                } else if tag == "diag" && has && is_diag(rest) {
+                    ns = push(ns, diag_note(rest, files))
+                } else if (tag == "hint" || tag == "show" || tag == "input" || tag == "lean") && has && first < len(ns) {
+                    let k = len(ns) - 1
+                    ns[k] = with_detail(ns[k], tag, rest, goals[i].name)
+                }
+            }
+            j = j + 1
+        }
+        if !has {
+            complete = false
+        }
+        i = i + 1
+    }
+    return Verdicts { complete: complete, reps: reps, notes: ns }
+}
+
+// Whether a `(diag ..)` line's text after the tag has its code and
+// severity.
+fn is_diag(rest: Str) -> Bool {
+    let c1 = cut(rest, " ")
+    return c1.found && cut(c1.after, " ").found
+}
+
+// The diagnostic of a `(diag CODE SEV FILE L:C MSG)` line, given the text
+// after the tag.
+fn diag_note(rest: Str, files: [Str]) -> Note {
+    let c1 = cut(rest, " ")
+    let c2 = cut(c1.after, " ")
+    let sp = file_of(files, c2.after)
+    let pc = cut(sp.after, " ")
+    var line = 0
+    var col = 0
+    let lc = cut(pc.before, ":")
+    if lc.found {
+        line = position(lc.before)
+        col = position(lc.after)
+    }
+    var code = "K0302"
+    if c1.before == "K0301" {
+        code = "K0301"
+    }
+    var n = note(load.Diag { code: code, file: sp.before, line: line, col: col, msg: pc.after, hint: "", reason: "" })
+    if c2.before == "warning" {
+        n.severity = "warning"
+    }
+    if code == "K0301" {
+        n.proof.has_cex = true
+        n.proof.has_inputs = true
+    }
+    return n
+}
+
+// The diagnostic `n` of function `func` with a `(hint ..)`, `(show ..)`,
+// `(input ..)` or `(lean ..)` line (`tag`, and the text after it) added.
+fn with_detail(n0: Note, tag: Str, rest: Str, func: Str) -> Note {
+    var n = n0
+    if tag == "hint" {
+        n.d.hint = rest
+    } else if tag == "show" || tag == "input" {
+        let uv = cut(rest, " ")
+        let pair = Shown { name: uv.before, value: uv.after }
+        if tag == "show" {
+            n.proof.has_cex = true
+            n.proof.cex = push(n.proof.cex, pair)
+        } else {
+            n.proof.has_inputs = true
+            n.proof.inputs = push(n.proof.inputs, pair)
+        }
+    } else {
+        let st = newlines(rest)
+        var kind = ""
+        let dc = cut(n.d.msg, ": could not decide ")
+        if dc.found {
+            let sc = cut_last(dc.after, " (solver: ")
+            if sc.found {
+                kind = sc.before
+            }
+        }
+        n.proof.has_lean = true
+        n.proof.lean_name = theorem_name(func, kind, st)
+        n.proof.lean_statement = st
+    }
+    return n
+}
+
+// The file a diagnostic's `FILE LINE:COL MESSAGE` names, the longest of
+// `files` it begins with (a file may begin with another's path), and the
+// rest after it; the first file when none matches.
+fn file_of(files: [Str], tail: Str) -> Cut {
+    var best = -1
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i && best < len(files)
+        decreases len(files) - i
+    {
+        if starts(tail, files[i] + " ") && (best < 0 || len(files[i]) > len(files[best])) {
+            best = i
+        }
+        i = i + 1
+    }
+    if best >= 0 {
+        let fb = files[best]
+        if len(fb) < len(tail) {
+            return Cut { found: true, before: fb, after: substr(tail, len(fb) + 1, len(tail)) }
+        }
+    }
+    var rest = tail
+    if starts(rest, " ") {
+        rest = substr(rest, 1, len(rest))
+    }
+    var f0 = ""
+    if len(files) > 0 {
+        f0 = files[0]
+    }
+    return Cut { found: false, before: f0, after: rest }
+}
+
+// `\n` in a `(lean ..)` line is a line end.
+fn newlines(s: Str) -> Str {
+    var o = ""
+    var run = 0
+    var i = 0
+    while i < len(s) - 1
+        invariant 0 <= run && run <= i
+        decreases len(s) - i
+    {
+        if s[i] == '\\' && s[i + 1] == 'n' {
+            o = o + substr(s, run, i) + "\n"
+            i = i + 2
+            run = i
+        } else {
+            i = i + 1
+        }
+    }
+    if run > len(s) {
+        return o
+    }
+    return o + substr(s, run, len(s))
+}
+
+// The name `kei export-lean` gives an obligation: the function, the kind
+// of obligation and the start of the statement's SHA-256
+// (`sum_postcondition_1a2b3c4d5e6f7a8b`).
+pub fn theorem_name(func: Str, kind: Str, statement: Str) -> Str {
+    let h = encoding.hex_encode(crypto.sha256(statement))
+    var hex = h
+    if len(h) > 16 {
+        hex = substr(h, 0, 16)
+    }
+    return ident_part(func) + "_" + ident_part(kind) + "_" + hex
+}
+
+// Letters and digits kept, every run of other characters one `_`, with
+// none at either end.
+fn ident_part(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+            o = o + substr(s, i, i + 1)
+        } else if !ends(o, "_") {
+            o = o + "_"
+        }
+        i = i + 1
+    }
+    var lo = 0
+    var hi = len(o)
+    while lo < hi && o[lo] == '_'
+        invariant 0 <= lo && lo <= hi && hi <= len(o)
+        decreases hi - lo
+    {
+        lo = lo + 1
+    }
+    while hi > lo && o[hi - 1] == '_'
+        invariant 0 <= lo && lo <= hi && hi <= len(o)
+        decreases hi - lo
+    {
+        hi = hi - 1
+    }
+    return substr(o, lo, hi)
+}
+
+// The directory of the Lean project of the package at `path` (`kei
+// export-lean`): `lean` in a package directory, `lean-NAME` beside a file
+// NAME.kei.
+fn lean_dir(io: Io, path: Str) -> Str {
+    var p = path
+    if ends(p, "/...") {
+        p = substr(p, 0, len(p) - 4)
+    }
+    if fs.is_dir(io, p) {
+        return path_join(p, "lean")
+    }
+    let slash = cut_last(p, "/")
+    var dir = ""
+    var name = p
+    if slash.found {
+        dir = slash.before
+        name = slash.after
+    }
+    let dot = cut_last(name, ".")
+    if dot.found && dot.before != "" {
+        name = dot.before
+    }
+    if dir == "" && !slash.found {
+        return "lean-" + name
+    }
+    return dir + "/lean-" + name
+}
+
+// The end of `kei verify` for a package: its report from the verdicts
+// `texts` of its functions `goals` (after the notes of reading it), and the
+// exit status; -1 when the Rust
+// command must finish it (a function without a verdict, or work not yet
+// done here: running counterexamples, suggesting invariants, Lean proofs).
+fn finish(io: Io, pk: Pkg, texts: [Str], fl: Flags) -> Int {
+    let path = pk.path
+    let f = front(io, path)
+    if !f.ok {
+        return -1
+    }
+    let vp = verify.program_of(f.units)
+    // the file table of the core format: the path given, then each unit's
+    var files = [path]
+    var u = 0
+    while u < len(f.units)
+        invariant 0 <= u
+        decreases len(f.units) - u
+    {
+        files = push(files, f.units[u].file)
+        u = u + 1
+    }
+    let v = read_verdicts(pk.goals, texts, files)
+    if !v.complete {
+        return -1
+    }
+    var ns = v.notes
+    var reps = v.reps
+    var file0 = ""
+    if len(files) > 0 {
+        file0 = files[0]
+    }
+    let dis = lean_discharge(io, path, file0, ns, reps)
+    ns = dis.notes
+    reps = dis.reps
+    var ok = true
+    var r = 0
+    while r < len(reps)
+        invariant 0 <= r
+        decreases len(reps) - r
+    {
+        if reps[r].kind != "property" && reps[r].status != "proved" {
+            ok = false
+        }
+        r = r + 1
+    }
+    let infos = verify.fn_infos(vp)
+    if fl.strict {
+        r = 0
+        while r < len(reps)
+            invariant 0 <= r
+            decreases len(reps) - r
+        {
+            let rp = reps[r]
+            if rp.kind == "property" && rp.status != "proved" {
+                var file = ""
+                if len(files) > 0 {
+                    file = files[0]
+                }
+                var line = 0
+                var col = 0
+                var q = 0
+                while q < len(infos)
+                    invariant 0 <= q
+                    decreases len(infos) - q
+                {
+                    if infos[q].name == rp.name {
+                        file = infos[q].file
+                        line = infos[q].line
+                        col = infos[q].col
+                        q = len(infos)
+                    } else {
+                        q = q + 1
+                    }
+                }
+                let msg = "property `" + rp.name + "` is not proved (strict mode)"
+                let hint = "strengthen the contracts it relies on so the property follows from them"
+                ns = push(ns, note(load.Diag { code: "K0602", file: file, line: line, col: col, msg: msg, hint: hint, reason: "" }))
+                ok = false
+            }
+            r = r + 1
+        }
+    }
+    // functions with loops that failed get candidate invariants (roadmap
+    // X6), filtered by the loop-head states of the same test run that
+    // replays the counterexamples
+    let d = Decls { c: read(f.core) }
+    var targets = array(0, "")
+    if !fl.no_suggest {
+        targets = infer_targets(d, ns)
+    }
+    let ts = gen.testees(f.units)
+    var traces = array(0, State { func: "", at: Pos { line: 0, col: 0 }, names: array(0, ""), refs: array(0, 0), vals: array(0, val_int(0)) })
+    traces = []
+    var saved = ""
+    var nsaved = 0
+    if !fl.no_replay {
+        let rp = replay(io, f.units, infos, ns, fl.n, fl.seed)
+        ns = rp.notes
+        traces = loop_traces(io, f.units, ts, targets, fl.n, fl.seed)
+        if fl.save && len(rp.confirmed) > 0 {
+            let sv = save_regressions(io, path, rp.confirmed)
+            if sv.ok {
+                saved = sv.file
+                nsaved = len(rp.confirmed)
+            } else {
+                var file = ""
+                if len(files) > 0 {
+                    file = files[0]
+                }
+                ns = push(ns, note(load.Diag { code: "K0501", file: file, line: 0, col: 0, msg: "could not save the regression inputs: " + sv.err, hint: "", reason: "" }))
+            }
+        }
+    }
+    var limit = fl.timeout
+    if limit > 1000 {
+        limit = 1000
+    }
+    ns = suggest_invariants(io, d, ns, targets, traces, ts, infos, files, pk.argv, limit)
+    ns = with_sources(io, ns)
+    print_notes(io, pk.notes)
+    print_report(io, ns, reps, ok, fl.as_json, saved, nsaved)
+    if ok {
+        return 0
+    }
+    return 1
+}
+
+// The report: as JSON on standard output, or the diagnostics and a line
+// for each function on standard error; `saved` is the file the `nsaved`
+// confirmed failing inputs were saved to, if any.
+fn print_report(io: Io, ns: [Note], reps: [Rep], ok: Bool, as_json: Bool, saved: Str, nsaved: Int) {
+    if as_json {
+        var ds = array(0, json.Null)
+        ds = []
+        var i = 0
+        while i < len(ns)
+            invariant 0 <= i
+            decreases len(ns) - i
+        {
+            ds = push(ds, note_json(ns[i]))
+            i = i + 1
+        }
+        var fs_ = array(0, json.Null)
+        fs_ = []
+        i = 0
+        while i < len(reps)
+            invariant 0 <= i
+            decreases len(reps) - i
+        {
+            let rp = reps[i]
+            var ms = [member("name", text(rp.name))]
+            ms = push(ms, member("kind", text(rp.kind)))
+            ms = push(ms, member("status", text(rp.status)))
+            ms = push(ms, member("obligations", json.int(rp.obligations)))
+            ms = push(ms, member("proved", json.int(rp.proved)))
+            if rp.lean != 0 {
+                ms = push(ms, member("lean", json.int(rp.lean)))
+            }
+            fs_ = push(fs_, json.Obj(ms))
+            i = i + 1
+        }
+        var ms = [member("diagnostics", json.Arr(ds))]
+        ms = push(ms, member("functions", json.Arr(fs_)))
+        ms = push(ms, member("ok", json.Bool(ok)))
+        if saved != "" {
+            ms = push(ms, member("regressions_saved", text(saved)))
+        }
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+        return
+    }
+    var o = ""
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        o = o + render(ns[i]) + "\n"
+        i = i + 1
+    }
+    if saved != "" {
+        o = o + "saved " + to_str(nsaved) + " confirmed failing input(s) to " + saved + "; `kei test` runs them first\n"
+    }
+    var unproven = false
+    i = 0
+    while i < len(reps)
+        invariant 0 <= i
+        decreases len(reps) - i
+    {
+        let rp = reps[i]
+        var mark = "UNKNOWN "
+        if rp.status == "proved" {
+            mark = "proved  "
+        } else if rp.kind == "property" {
+            mark = "unproven"
+            unproven = true
+        } else if rp.status == "failed" {
+            mark = "FAILED  "
+        }
+        var lean = ""
+        if rp.lean > 0 {
+            lean = ", " + to_str(rp.lean) + " in Lean"
+        }
+        o = o + "  " + mark + " " + rp.kind + " `" + rp.name + "` (" + to_str(rp.proved) + "/" + to_str(rp.obligations) + " obligations" + lean + ")\n"
+        i = i + 1
+    }
+    if unproven {
+        o = o + "note: unproven properties are not build errors; `kei test` checks them by property-based testing\n"
+    }
+    if ok {
+        o = o + "verification succeeded\n"
+    } else {
+        o = o + "verification failed\n"
+    }
+    os.eprint(io, o)
+}
+
+// ---- running the counterexamples (roadmap X2)
+
+// The notes with what running their counterexamples showed, and the
+// failing inputs that were confirmed (`--save-regressions` keeps them).
+struct Replayed {
+    notes: [Note],
+    confirmed: [json.Json],
+}
+
+// A counterexample is a claim, not yet a bug: run each function that has
+// one in checked mode, first on the counterexample's inputs and then on
+// generated inputs, and record on every `K0301` whether a run really
+// breaks the contract (`reproduced`) or not (`not_reproduced`: the proof
+// may be missing a fact, often a loop invariant).
+fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int, seed_text: Str) -> Replayed {
+    var confirmed = array(0, json.Null)
+    confirmed = []
+    let ts = gen.testees(units)
+    var targets = array(0, "")
+    // the seeds, as `NAME V...` lines, and each note's own among its
+    // function's seeds (-1 if none)
+    var seed_fns = array(0, "")
+    var seed_rows = array(0, "")
+    var seed_of = array(0, 0)
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        var own = -1
+        let nt = ns[i]
+        let name = fn_of(nt.d.msg)
+        let fi = info_index(infos, name)
+        let t = testee_of(ts, name)
+        if nt.d.code == "K0301" && nt.severity == "error" && 0 <= fi && fi < len(infos) && t >= 0
+            && (infos[fi].kind == "function" || infos[fi].kind == "example")
+        {
+            let f = infos[fi]
+            if !has_text(targets, name) {
+                targets = push(targets, name)
+            }
+            let row = input_row(f, nt.proof.inputs)
+            if row != "" {
+                let cname = ts[t].name
+                var k = 0
+                var found = -1
+                var j = 0
+                while j < len(seed_fns) && j < len(seed_rows)
+                    invariant 0 <= j && 0 <= k && k <= j
+                    decreases len(seed_fns) - j
+                {
+                    if seed_fns[j] == cname {
+                        if seed_rows[j] == row && found < 0 {
+                            found = k
+                        }
+                        k = k + 1
+                    }
+                    j = j + 1
+                }
+                if found < 0 {
+                    seed_fns = push(seed_fns, cname)
+                    seed_rows = push(seed_rows, row)
+                    found = k
+                }
+                own = found
+            }
+        }
+        seed_of = push(seed_of, own)
+        i = i + 1
+    }
+    if len(targets) == 0 {
+        return Replayed { notes: ns, confirmed: confirmed }
+    }
+    var seeds = ""
+    var skip = array(0, "")
+    i = 0
+    while i < len(seed_fns) && i < len(seed_rows)
+        invariant 0 <= i
+        decreases len(seed_fns) - i
+    {
+        seeds = seeds + seed_fns[i] + " " + seed_rows[i] + "\n"
+        i = i + 1
+    }
+    i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        if !has_text(targets, ts[i].kname) {
+            skip = push(skip, ts[i].name)
+        }
+        i = i + 1
+    }
+    let c = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
+    let run = run_harness(io, c, true, skip)
+    // the results by Kei name
+    var res = array(0, json.Null)
+    res = []
+    i = 0
+    while i < len(run.res)
+        invariant 0 <= i
+        decreases len(run.res) - i
+    {
+        res = push(res, kei_named(run.res[i], ts))
+        i = i + 1
+    }
+    var out = ns
+    i = 0
+    while i < len(out) && i < len(seed_of)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        var nt = out[i]
+        let name = fn_of(nt.d.msg)
+        if name != "" && has_text(targets, name) {
+            var rp = json.Null
+            if !run.ok {
+                var reason = first_line(run.err)
+                if reason == "" {
+                    reason = "the test harness could not be built"
+                }
+                rp = obj3("status", text("not_run"), "reason", text(reason), "note",
+                    text("the counterexample was not run: the test harness could not be built"))
+            } else {
+                var own = -1
+                if seed_of[i] >= 0 {
+                    own = result_of(res, name, seed_of[i])
+                }
+                let pbt = result_of(res, name, -1)
+                let inputs = nt.proof.inputs
+                let shown = pairs_text(inputs)
+                if own >= 0 && own < len(res) && member_text(res[own], "status") == "fail" {
+                    let r = res[own]
+                    let input = inputs_json(inputs)
+                    confirmed = confirm(confirmed, name, input, r)
+                    var ms = [member("status", text("reproduced"))]
+                    ms = push(ms, member("by", text("counterexample")))
+                    ms = push(ms, member("input", input))
+                    ms = push(ms, member("line", value_of(r, "line")))
+                    ms = push(ms, member("message", value_of(r, "message")))
+                    ms = push(ms, member("note", text("confirmed by running it: `" + name + "(" + shown + ")` fails at line "
+                        + field_shown(r, "line") + ": " + member_text(r, "message"))))
+                    rp = json.Obj(ms)
+                } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "fail" {
+                    let v = res[pbt]
+                    confirmed = confirm(confirmed, name, value_of(v, "input"), v)
+                    var what = "this counterexample could not be run"
+                    if own >= 0 {
+                        what = "this counterexample did not fail when run"
+                    }
+                    var ms = [member("status", text("reproduced"))]
+                    ms = push(ms, member("by", text("testing")))
+                    ms = push(ms, member("input", value_of(v, "input")))
+                    ms = push(ms, member("line", value_of(v, "line")))
+                    ms = push(ms, member("message", value_of(v, "message")))
+                    ms = push(ms, member("counterexample_run", json.Bool(own >= 0)))
+                    ms = push(ms, member("note", text(what + ", but testing found `" + name + "(" + input_text(value_of(v, "input"))
+                        + ")` failing at line " + field_shown(v, "line") + ": " + member_text(v, "message"))))
+                    rp = json.Obj(ms)
+                } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "timeout" {
+                    rp = obj3("status", text("not_run"), "reason", text("a test case ran too long"), "note",
+                        text("the counterexample could not be confirmed: a test case ran too long"))
+                } else if pbt >= 0 && pbt < len(res) {
+                    let v = res[pbt]
+                    var and = ""
+                    if own >= 0 {
+                        and = "the counterexample and "
+                    }
+                    var ms = [member("status", text("not_reproduced"))]
+                    ms = push(ms, member("tests", value_of(v, "tests")))
+                    ms = push(ms, member("counterexample_run", json.Bool(own >= 0)))
+                    ms = push(ms, member("note", text("not reproduced: " + and + field_shown(v, "tests")
+                        + " generated inputs ran without breaking the contract; the proof may be missing a fact (often in a loop invariant) rather than the code being wrong")))
+                    rp = json.Obj(ms)
+                } else {
+                    rp = obj3("status", text("not_run"), "reason", text("no test result"), "note", text("the counterexample was not run"))
+                }
+            }
+            let fi = info_index(infos, name)
+            if 0 <= fi && fi < len(infos) && infos[fi].kind == "example" {
+                // an example has no inputs: running it asks whether the code
+                // agrees with it
+                let st = member_text(rp, "status")
+                if st == "reproduced" {
+                    rp = with_note(rp, "running the example fails too, at line " + field_shown(rp, "line") + ": " + member_text(rp, "message"))
+                } else if st == "not_reproduced" {
+                    rp = with_note(rp, "running the example passes: the code agrees with the example, and only the contracts do not say so")
+                }
+            }
+            nt.proof.has_replay = true
+            nt.proof.replay = rp
+            nt.proof.replay_note = member_text(rp, "note")
+            out[i] = nt
+        }
+        i = i + 1
+    }
+    return Replayed { notes: out, confirmed: confirmed }
+}
+
+fn info_index(infos: [verify.FnInfo], name: Str) -> Int {
+    var i = 0
+    while i < len(infos)
+        invariant 0 <= i
+        decreases len(infos) - i
+    {
+        if infos[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn testee_of(ts: [gen.Testee], name: Str) -> Int
+    ensures -1 <= result && result < len(ts)
+{
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        if ts[i].kname == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn has_text(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn first_line(s: Str) -> Str {
+    let c = cut(s, "\n")
+    return c.before
+}
+
+// The counterexample's inputs as a seed row (`V V ...` in the order of the
+// parameters), or "" when a parameter is not scalar or has no input.
+fn input_row(f: verify.FnInfo, inputs: [Shown]) -> Str {
+    if len(f.params) == 0 {
+        return ""
+    }
+    var row = ""
+    var j = 0
+    while j < len(f.params)
+        invariant 0 <= j
+        decreases len(f.params) - j
+    {
+        var ty = ""
+        if j < len(f.types) {
+            ty = f.types[j]
+        }
+        if ty != "Int" && ty != "Bool" && ty != "F64" {
+            return ""
+        }
+        var v = ""
+        var has = false
+        var k = 0
+        while k < len(inputs) && !has
+            invariant 0 <= k
+            decreases len(inputs) - k
+        {
+            if inputs[k].name == f.params[j] {
+                v = inputs[k].value
+                has = true
+            }
+            k = k + 1
+        }
+        if !has {
+            return ""
+        }
+        let s = scalar(ty, json.Text(v))
+        if !s.ok {
+            return ""
+        }
+        if j > 0 {
+            row = row + " "
+        }
+        row = row + to_str(s.v)
+        j = j + 1
+    }
+    return row
+}
+
+// A harness result with the function's Kei name.
+fn kei_named(v: json.Json, ts: [gen.Testee]) -> json.Json {
+    var ms = array(0, member("", json.Null))
+    match v {
+        json.Obj(xs) => {
+            ms = xs
+        }
+        _ => {
+            return v
+        }
+    }
+    let cname = member_text(v, "fn")
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        if ts[i].name == cname && ts[i].kname != "" {
+            ms = put(ms, "fn", text(ts[i].kname))
+            i = len(ts)
+        } else {
+            i = i + 1
+        }
+    }
+    return json.Obj(numbers(ms))
+}
+
+// The result for function `name`: of its seed `k` run on its own, or with
+// k = -1 of its testing.
+fn result_of(res: [json.Json], name: Str, k: Int) -> Int {
+    var i = 0
+    while i < len(res)
+        invariant 0 <= i
+        decreases len(res) - i
+    {
+        let v = res[i]
+        if member_text(v, "fn") == name {
+            if k < 0 && !has_key(v, "replay") {
+                return i
+            }
+            if k >= 0 && field_shown(v, "replay") == to_str(k) {
+                return i
+            }
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn value_of(v: json.Json, key: Str) -> json.Json {
+    match json.get(v, key) {
+        Some(x) => {
+            return x
+        }
+        None => {
+            return json.Null
+        }
+    }
+}
+
+fn obj3(k1: Str, v1: json.Json, k2: Str, v2: json.Json, k3: Str, v3: json.Json) -> json.Json {
+    var ms = [member(k1, v1)]
+    ms = push(ms, member(k2, v2))
+    ms = push(ms, member(k3, v3))
+    return json.Obj(ms)
+}
+
+fn with_note(v: json.Json, note: Str) -> json.Json {
+    match v {
+        json.Obj(ms) => {
+            return json.Obj(put(ms, "note", text(note)))
+        }
+        _ => {
+            return v
+        }
+    }
+}
+
+// The inputs as an object: an integer as a number, anything else as text.
+fn inputs_json(ps: [Shown]) -> json.Json {
+    var ms = array(0, member("", json.Null))
+    ms = []
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i
+        decreases len(ps) - i
+    {
+        ms = put(ms, ps[i].name, int_or_text(ps[i].value))
+        i = i + 1
+    }
+    return json.Obj(ms)
+}
+
+fn int_or_text(s: Str) -> json.Json {
+    var digits = 0
+    var i = 0
+    if len(s) > 0 && s[0] == '-' {
+        i = 1
+    }
+    let start = i
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if s[i] < '0' || s[i] > '9' {
+            return text(s)
+        }
+        i = i + 1
+    }
+    if len(s) == start || len(s) - start > 19 {
+        return text(s)
+    }
+    match json.as_int(json.Num(s)) {
+        Some(n) => {
+            return json.int(n)
+        }
+        None => {
+            return text(s)
+        }
+    }
+}
+
+// `{"x": 1, "y": true}` as `x = 1, y = true`.
+fn input_text(v: json.Json) -> Str {
+    match v {
+        json.Obj(ms) => {
+            var o = ""
+            var i = 0
+            while i < len(ms)
+                invariant 0 <= i
+                decreases len(ms) - i
+            {
+                if i > 0 {
+                    o = o + ", "
+                }
+                o = o + ms[i].key + " = " + compact(ms[i].value)
+                i = i + 1
+            }
+            return o
+        }
+        _ => {
+            return compact(v)
+        }
+    }
+}
+
+// Add a confirmed failing input, once.
+fn confirm(cs: [json.Json], name: Str, input: json.Json, r: json.Json) -> [json.Json] {
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        if member_text(cs[i], "fn") == name && json.equal(value_of(cs[i], "input"), input) {
+            return cs
+        }
+        i = i + 1
+    }
+    var ms = [member("fn", text(name))]
+    ms = push(ms, member("input", input))
+    ms = push(ms, member("message", value_of(r, "message")))
+    ms = push(ms, member("line", value_of(r, "line")))
+    return push(cs, json.Obj(ms))
+}
+
+// `kei verify --save-regressions`: add the confirmed failing inputs to the
+// package's regression file, which `kei test` runs first. The file, or
+// the error.
+struct Saved {
+    ok: Bool,
+    file: Str,
+    err: Str,
+}
+
+fn save_regressions(io: Io, path: Str, confirmed: [json.Json]) -> Saved {
+    let file = regressions_file(path)
+    var ms = [member("kei_regressions", json.int(1))]
+    var none = array(0, json.Null)
+    none = []
+    ms = push(ms, member("cases", json.Arr(none)))
+    match os.read_file(io, file) {
+        os.Content(t) => {
+            match json.parse(t) {
+                Ok(v) => {
+                    match v {
+                        json.Obj(xs) => {
+                            ms = xs
+                        }
+                        _ => {}
+                    }
+                }
+                Err(e) => {}
+            }
+        }
+        os.ReadError(e) => {}
+    }
+    var cases = array(0, json.Null)
+    cases = []
+    match value_of(json.Obj(ms), "cases") {
+        json.Arr(xs) => {
+            cases = xs
+        }
+        _ => {}
+    }
+    var i = 0
+    while i < len(confirmed)
+        invariant 0 <= i
+        decreases len(confirmed) - i
+    {
+        let c = confirmed[i]
+        let name = member_text(c, "fn")
+        let input = value_of(c, "input")
+        var seen = false
+        var j = 0
+        while j < len(cases) && !seen
+            invariant 0 <= j
+            decreases len(cases) - j
+        {
+            if json.equal(value_of(cases[j], "fn"), text(name)) && json.equal(value_of(cases[j], "input"), input) {
+                seen = true
+            }
+            j = j + 1
+        }
+        if !seen {
+            var cm = [member("fn", text(name))]
+            cm = push(cm, member("input", input))
+            cm = push(cm, member("message", value_of(c, "message")))
+            cases = push(cases, json.Obj(cm))
+        }
+        i = i + 1
+    }
+    ms = put(ms, "cases", json.Arr(cases))
+    match fs.write(io, file, pretty(json.Obj(ms)) + "\n") {
+        Ok(_) => {
+            return Saved { ok: true, file: file, err: "" }
+        }
+        Err(e) => {
+            return Saved { ok: false, file: file, err: file + ": " + fs.describe(e) }
+        }
+    }
+}

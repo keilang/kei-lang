@@ -336,12 +336,15 @@ pub struct FnInfo {
     name: Str,
     kind: Str,
     file: Str,
+    // the declaration's position in the file (0 when unknown)
+    line: Int,
+    col: Int,
     params: [Str],
     types: [Str],
 }
 
 pub fn fn_infos(prog: Prog) -> [FnInfo] {
-    var out = array(0, FnInfo { name: "", kind: "", file: "", params: array(0, ""), types: array(0, "") })
+    var out = array(0, FnInfo { name: "", kind: "", file: "", line: 0, col: 0, params: array(0, ""), types: array(0, "") })
     out = []
     var i = 0
     while i < len(prog.fns)
@@ -354,8 +357,15 @@ pub fn fn_infos(prog: Prog) -> [FnInfo] {
             kind = "opaque spec"
         }
         var file = ""
+        var line = 0
+        var col = 0
         if 0 <= f.unit && f.unit < len(prog.units) {
             file = prog.units[f.unit].file
+            let ns = prog.units[f.unit].p.nodes
+            if 0 <= f.node && f.node < len(ns) {
+                line = ns[f.node].line
+                col = ns[f.node].col
+            }
         }
         var ps = array(0, "")
         var ts = array(0, "")
@@ -368,7 +378,7 @@ pub fn fn_infos(prog: Prog) -> [FnInfo] {
             ts = push(ts, base(prog, f.params[j].ty, 100))
             j = j + 1
         }
-        out = push(out, FnInfo { name: f.name, kind: kind, file: file, params: ps, types: ts })
+        out = push(out, FnInfo { name: f.name, kind: kind, file: file, line: line, col: col, params: ps, types: ts })
         i = i + 1
     }
     return out

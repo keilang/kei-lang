@@ -108,16 +108,24 @@ fn check_prints_what_the_rust_command_printed() {
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
 
-/// `kei verify` (roadmap R6d4): packages that prove cleanly, a program
-/// with counterexamples (finished by `kei __verify-rest`), one that does
-/// not load and one that does not exist, as text and as JSON, and with the
-/// flags that change the report.
+/// `kei verify` (roadmap R6d4, R6d6): packages that prove cleanly, programs
+/// with counterexamples to replay, one with an obligation for Lean, one
+/// that does not load and one that does not exist, as text and as JSON,
+/// and with the flags that change the report.
 #[test]
 fn verify_reports_what_the_rust_command_reported() {
     let mut cases = vec![];
-    for p in
-        ["std/strmap", "examples/wc", "examples/verified.kei", "tests/counterexample/values.kei", "tests/check/fns.kei", "no/such/file.kei"]
-    {
+    for p in [
+        "std/strmap",
+        "examples/wc",
+        "examples/verified.kei",
+        "tests/counterexample/values.kei",
+        "tests/replay/arrays.kei",
+        "tests/example/contradicts.kei",
+        "tests/lean/cube.kei",
+        "tests/check/fns.kei",
+        "no/such/file.kei",
+    ] {
         for flags in [&[][..], &["--json"], &["--strict"], &["--no-replay", "--json"]] {
             let mut a = vec!["verify".to_string()];
             a.extend(flags.iter().map(|f| f.to_string()));
@@ -128,6 +136,31 @@ fn verify_reports_what_the_rust_command_reported() {
     cases.push(vec!["verify".into(), "examples/wc/...".into()]);
     let n = cases.len();
     let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}
+
+/// `kei verify` on a function whose loop lost its invariants (roadmap
+/// R6d6): the same candidate invariants, proofs and fix.
+#[test]
+fn verify_suggests_what_the_rust_command_suggested() {
+    let src = std::fs::read_to_string(root().join("examples/search.kei")).unwrap();
+    let start = src.find("fn binary_search(").unwrap();
+    let end = start + src[start..].find("\nfn ").unwrap();
+    let body: String = src[start..end].lines().filter(|l| !l.trim_start().starts_with("invariant ")).map(|l| format!("{l}\n")).collect();
+    let stripped = format!("{}{}{}", &src[..start], body, &src[end + 1..]);
+    let tmp = std::env::temp_dir().join(format!("kei-cli-port-infer-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(tmp.join("search.kei"), stripped).unwrap();
+    let mut cases = vec![];
+    for flags in [&[][..], &["--json"], &["--no-replay"]] {
+        let mut a = vec!["verify".to_string()];
+        a.extend(flags.iter().map(|f| f.to_string()));
+        a.push("search.kei".to_string());
+        cases.push(a);
+    }
+    let n = cases.len();
+    let d = differences(&tmp, cases);
+    let _ = std::fs::remove_dir_all(&tmp);
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
 

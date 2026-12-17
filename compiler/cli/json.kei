@@ -234,10 +234,43 @@ pub fn note_json(n: Note) -> json.Json {
     if d.hint != "" {
         ms = push(ms, member("hint", text(d.hint)))
     }
+    let pf = n.proof
+    if pf.has_cex {
+        ms = push(ms, member("counterexample", pairs_json(pf.cex)))
+    }
+    if pf.has_inputs {
+        ms = push(ms, member("inputs", pairs_json(pf.inputs)))
+    }
+    if pf.has_replay {
+        ms = push(ms, member("replay", pf.replay))
+    }
     if n.has_fix {
         ms = push(ms, member("fix", fix_json(n.fix)))
     }
+    if pf.has_lean {
+        var ls = [member("name", text(pf.lean_name))]
+        ls = push(ls, member("statement", text(pf.lean_statement)))
+        ms = push(ms, member("lean", json.Obj(ls)))
+    }
+    if pf.has_suggestion {
+        ms = push(ms, member("suggestion", pf.suggestion))
+    }
     return json.Obj(ms)
+}
+
+// `[["x", "1"], ...]`.
+fn pairs_json(ps: [Shown]) -> json.Json {
+    var out = array(0, json.Null)
+    out = []
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i
+        decreases len(ps) - i
+    {
+        out = push(out, json.Arr([text(ps[i].name), text(ps[i].value)]))
+        i = i + 1
+    }
+    return json.Arr(out)
 }
 
 fn fix_json(f: Fix) -> json.Json {
