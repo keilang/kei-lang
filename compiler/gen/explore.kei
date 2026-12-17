@@ -12,6 +12,7 @@
 // index, or -1), or `actor WHICH SEQUENCES LENGTH SEED`, and prints one
 // JSON line.
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
 
 // An action parameter: an Int in `lo(..)..hi(..)` (spec fns over the state
 // and the earlier parameters), or with lo "" a Bool or an enum without
@@ -982,4 +983,151 @@ fn get_decl(g: Prog, f: Int) -> FDecl {
         return g.fns[f]
     }
     return empty_fn()
+}
+
+// ---- what `kei test` and `kei check-protocol` report about (compiler/cli)
+
+// An action of a protocol: its label, and whether it has guards of its own
+// beyond its parameters' ranges and the invariants it assumes (then the
+// explorer also runs it without them).
+pub struct ActionInfo { label: Str, guarded: Bool }
+
+// A protocol, in the explorer's order, with where it is written.
+pub struct ProtocolInfo { name: Str, unit: Int, line: Int, col: Int, actions: [ActionInfo] }
+
+// Where something is written.
+pub struct Written { label: Str, unit: Int, line: Int, col: Int }
+
+// An actor, in the explorer's order: the protocol it says it implements,
+// where it is written, and where the function of each action is.
+pub struct ActorInfo { name: Str, proto: Str, unit: Int, line: Int, col: Int, actions: [Written] }
+
+pub fn protocol_infos(units: [load.Unit]) -> [ProtocolInfo] {
+    let g = program_of(units)
+    var out = array(0, ProtocolInfo { name: "", unit: 0, line: 0, col: 0, actions: array(0, ActionInfo { label: "", guarded: false }) })
+    out = []
+    var u = 0
+    while u < len(g.units)
+        invariant 0 <= u
+        decreases len(g.units) - u
+    {
+        let p = g.units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "protocol" {
+                var acts = array(0, ActionInfo { label: "", guarded: false })
+                var invs = 0
+                var j = 2
+                while j < len(n.kids)
+                    invariant 2 <= j && 0 <= invs && invs <= j
+                    decreases len(n.kids) - j
+                {
+                    if parse.node(p, n.kids[j]).kind == "pinv" {
+                        invs = invs + 1
+                    }
+                    j = j + 1
+                }
+                j = 2
+                while j < len(n.kids)
+                    invariant 2 <= j
+                    decreases len(n.kids) - j
+                {
+                    let c = parse.node(p, n.kids[j])
+                    if c.kind == "paction" {
+                        // the requires the parser generates: one for each
+                        // ranged parameter, one for each invariant
+                        var made = invs
+                        var m = 1
+                        while m < len(c.kids)
+                            invariant 1 <= m && 0 <= made
+                            decreases len(c.kids) - m
+                        {
+                            if kid(parse.node(p, c.kids[m]), 1) >= 0 && made < 1000000000 {
+                                made = made + 1
+                            }
+                            m = m + 1
+                        }
+                        let f = find_fn(g, node_text(p, kid(c, 0)))
+                        acts = push(acts, ActionInfo { label: c.text, guarded: f >= 0 && len(g.fns[f].pres) > made })
+                    }
+                    j = j + 1
+                }
+                out = push(out, ProtocolInfo { name: n.text, unit: u, line: n.line, col: n.col, actions: acts })
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+pub fn actor_infos(units: [load.Unit]) -> [ActorInfo] {
+    let g = program_of(units)
+    var out = array(0, ActorInfo { name: "", proto: "", unit: 0, line: 0, col: 0, actions: array(0, Written { label: "", unit: 0, line: 0, col: 0 }) })
+    out = []
+    var u = 0
+    while u < len(g.units)
+        invariant 0 <= u
+        decreases len(g.units) - u
+    {
+        let p = g.units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "actor" {
+                var acts = array(0, Written { label: "", unit: 0, line: 0, col: 0 })
+                var j = 3
+                while j < len(n.kids)
+                    invariant 3 <= j
+                    decreases len(n.kids) - j
+                {
+                    let c = parse.node(p, n.kids[j])
+                    if c.kind == "aaction" {
+                        let w = fn_written(g, node_text(p, kid(c, 0)))
+                        if w.unit >= 0 {
+                            acts = push(acts, Written { label: c.text, unit: w.unit, line: w.line, col: w.col })
+                        } else {
+                            acts = push(acts, Written { label: c.text, unit: u, line: n.line, col: n.col })
+                        }
+                    }
+                    j = j + 1
+                }
+                out = push(out, ActorInfo { name: n.text, proto: n.aux, unit: u, line: n.line, col: n.col, actions: acts })
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+// Where function `name` is declared, or unit -1.
+fn fn_written(g: Prog, name: Str) -> Written {
+    var u = 0
+    while u < len(g.units)
+        invariant 0 <= u
+        decreases len(g.units) - u
+    {
+        let p = g.units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i
+            decreases len(p.decls) - i
+        {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "fn" && n.text == name {
+                return Written { label: name, unit: u, line: n.line, col: n.col }
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return Written { label: name, unit: -1, line: 0, col: 0 }
 }

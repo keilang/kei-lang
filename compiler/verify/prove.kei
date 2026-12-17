@@ -841,7 +841,8 @@ fn provable(prog: Prog, i: Int) -> Bool {
 // `kei verify --stability` (see Prog.seed) for the requests after it;
 // `?probe\t...` asks for probes (see probe_verdicts); and `?inv\t...` asks
 // for the verdict on a function with candidate loop invariants added (see
-// with_invariants). One solver process serves all requests. `kei` keeps
+// with_invariants); `?induct\tN` for the induction proof of protocol N (see
+// induction_verdicts). One solver process serves all requests. `kei` keeps
 // such a process for each package and core and hands out the functions as
 // the processes become free (ADR 0069).
 pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
@@ -873,6 +874,11 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
                     } else {
                         os.print(io, "@@end\n")
                     }
+                } else if starts(l, "?induct\t") {
+                    // the steps of a protocol with its invariants (induct.kei)
+                    let pi = number(substr(l, 8, len(l)))
+                    let iv = induction_verdicts(io, &solver, prog, pi, timeout)
+                    os.print(io, iv + "@@end\n")
                 } else if starts(l, "?probe\t") {
                     let items = split_tabs(substr(l, 7, len(l)))
                     let pv = probe_verdicts(io, &solver, prog, items, timeout)

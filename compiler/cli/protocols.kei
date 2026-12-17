@@ -1,0 +1,1123 @@
+// Protocols and actors in `kei test` and `kei check-protocol` (roadmap V7,
+// V8, R6d7; src/protocols.rs): the explorer that compiler/gen writes is
+// built and run on every protocol, its actions without their guards, and
+// every actor; the invariants are tried by induction (`keifront --serve`,
+// `?induct`); the answers become diagnostics, summary lines and certificate
+// entries, as the Rust command made them.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/encoding"
+import "std/rand"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+
+// How far to explore protocols and to test actors.
+pub struct Bounds {
+    depth: Int,
+    max_states: Int,
+    sequences: Int,
+    steps: Int,
+    seed: Str,
+}
+
+pub fn default_bounds() -> Bounds {
+    return Bounds { depth: 10, max_states: 1000000, sequences: 10000, steps: 20, seed: "42" }
+}
+
+// A label and whether it holds: an action's guard mutant (caught), or a
+// step of the induction proof (proved).
+struct Flag { label: Str, on: Bool }
+
+// What the explorer found for one protocol.
+struct ProtoRun {
+    info: gen.ProtocolInfo,
+    file: Str,
+    run: json.Json,
+    mutants: [Flag],
+    inductive: [Flag],
+}
+
+// What stateful testing found for one actor.
+struct ActorRun {
+    info: gen.ActorInfo,
+    file: Str,
+    // the file of each action's function
+    afiles: [Str],
+    run: json.Json,
+}
+
+// The outcomes of every protocol and actor, or the error that stopped them.
+pub struct Explored {
+    ok: Bool,
+    err: Str,
+    protos: [ProtoRun],
+    actors: [ActorRun],
+}
+
+fn explored_err(e: Str) -> Explored {
+    var ps = array(0, ProtoRun { info: no_proto_info(), file: "", run: json.Null, mutants: no_flags(), inductive: no_flags() })
+    ps = []
+    var acts = array(0, ActorRun { info: no_actor_info(), file: "", afiles: array(0, ""), run: json.Null })
+    acts = []
+    return Explored { ok: false, err: e, protos: ps, actors: acts }
+}
+
+fn no_flags() -> [Flag] {
+    var fs = array(0, Flag { label: "", on: false })
+    fs = []
+    return fs
+}
+
+fn no_proto_info() -> gen.ProtocolInfo {
+    var acts = array(0, gen.ActionInfo { label: "", guarded: false })
+    acts = []
+    return gen.ProtocolInfo { name: "", unit: 0, line: 0, col: 0, actions: acts }
+}
+
+fn no_actor_info() -> gen.ActorInfo {
+    var acts = array(0, gen.Written { label: "", unit: 0, line: 0, col: 0 })
+    acts = []
+    return gen.ActorInfo { name: "", proto: "", unit: 0, line: 0, col: 0, actions: acts }
+}
+
+pub fn explored_any(e: Explored) -> Bool {
+    return len(e.protos) > 0 || len(e.actors) > 0
+}
+
+fn unit_file(units: [load.Unit], u: Int) -> Str {
+    if 0 <= u && u < len(units) {
+        return units[u].file
+    }
+    return ""
+}
+
+// Explore every protocol of the program at `path` (`units`), with its
+// guard mutants and its induction proof, and test every actor.
+pub fn explore_all(io: Io, path: Str, units: [load.Unit], b: Bounds) -> Explored {
+    let infos = gen.protocol_infos(units)
+    if len(infos) == 0 {
+        var none = explored_err("")
+        none.ok = true
+        return none
+    }
+    let e = gen.generate_explorer(units)
+    if e.err != "" {
+        return explored_err(e.err)
+    }
+    var tmp = os.env(io, "TMPDIR")
+    if tmp == "" {
+        tmp = "/tmp"
+    }
+    let dir = path_join(tmp, "kei-explore-" + encoding.hex_encode(rand.bytes(io, 8)))
+    match fs.mkdir_all(io, dir) {
+        Ok(_) => {}
+        Err(err) => {
+            return explored_err("cannot create " + dir + ": " + fs.describe(err))
+        }
+    }
+    let cpath = path_join(dir, "explore.c")
+    let exe = path_join(dir, "explore")
+    match fs.write(io, cpath, e.c) {
+        Ok(_) => {}
+        Err(err) => {
+            remove_all(io, dir, 4)
+            return explored_err("cannot write " + cpath + ": " + fs.describe(err))
+        }
+    }
+    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"))
+    if built != "" {
+        remove_all(io, dir, 4)
+        return explored_err(built)
+    }
+    let errf = path_join(dir, "explore.err")
+    let out = explore_with(io, path, units, b, infos, exe, errf)
+    remove_all(io, dir, 4)
+    return out
+}
+
+fn explore_with(io: Io, path: Str, units: [load.Unit], b: Bounds, infos: [gen.ProtocolInfo], exe: Str, errf: Str) -> Explored {
+    var res = explored_err("")
+    res.ok = true
+    var serve = os.Child { id: -1 }
+    var pi = 0
+    while pi < len(infos)
+        invariant 0 <= pi
+        decreases len(infos) - pi
+    {
+        let pr = infos[pi]
+        let a = ask_explorer(io, exe, errf, [to_str(pi), to_str(b.depth), "-1", to_str(b.max_states)])
+        if a.err != "" {
+            stop_serving(io, serve)
+            return explored_err(a.err)
+        }
+        var ms = no_flags()
+        var ind = no_flags()
+        if member_text(a.v, "status") == "ok" {
+            var ai = 0
+            while ai < len(pr.actions)
+                invariant 0 <= ai
+                decreases len(pr.actions) - ai
+            {
+                if pr.actions[ai].guarded {
+                    let m = ask_explorer(io, exe, errf, [to_str(pi), to_str(b.depth), to_str(ai), to_str(b.max_states)])
+                    if m.err != "" {
+                        stop_serving(io, serve)
+                        return explored_err(m.err)
+                    }
+                    ms = push(ms, Flag { label: pr.actions[ai].label, on: member_text(m.v, "status") != "ok" })
+                }
+                ai = ai + 1
+            }
+            if serve.id < 0 {
+                serve = os.start(io, serving_argv(io, path))
+            }
+            ind = induction(io, serve, pi)
+        }
+        res.protos = push(res.protos, ProtoRun { info: pr, file: unit_file(units, pr.unit), run: a.v, mutants: ms, inductive: ind })
+        pi = pi + 1
+    }
+    stop_serving(io, serve)
+    let actors = gen.actor_infos(units)
+    var k = 0
+    while k < len(actors)
+        invariant 0 <= k
+        decreases len(actors) - k
+    {
+        let a = ask_explorer(io, exe, errf, ["actor", to_str(k), to_str(b.sequences), to_str(b.steps), b.seed])
+        if a.err != "" {
+            return explored_err(a.err)
+        }
+        var afiles = array(0, "")
+        var w = 0
+        while w < len(actors[k].actions)
+            invariant 0 <= w
+            decreases len(actors[k].actions) - w
+        {
+            afiles = push(afiles, unit_file(units, actors[k].actions[w].unit))
+            w = w + 1
+        }
+        res.actors = push(res.actors, ActorRun { info: actors[k], file: unit_file(units, actors[k].unit), afiles: afiles, run: a.v })
+        k = k + 1
+    }
+    return res
+}
+
+fn stop_serving(io: Io, c: os.Child) {
+    if c.id >= 0 {
+        let st = os.stop(io, c)
+    }
+}
+
+// The answer of the explorer: its last line of output, as JSON.
+struct Reply { v: json.Json, err: Str }
+
+fn ask_explorer(io: Io, exe: Str, errf: Str, args: [Str]) -> Reply {
+    var argv = ["sh", "-c", "exec \"$@\" 2>\"$0\"", errf, exe]
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        argv = push(argv, args[i])
+        i = i + 1
+    }
+    let o = os.run_io(io, argv, "")
+    let ls = lines(o.out)
+    var last = ""
+    if len(ls) > 0 {
+        last = ls[len(ls) - 1]
+    }
+    match json.parse(last) {
+        Ok(v) => {
+            return Reply { v: v, err: "" }
+        }
+        Err(e) => {}
+    }
+    var why = ""
+    match os.read_file(io, errf) {
+        os.Content(t) => {
+            let es = lines(t)
+            if len(es) > 0 {
+                why = ": " + es[0]
+            }
+        }
+        os.ReadError(e) => {}
+    }
+    return Reply { v: json.Null, err: "the protocol explorer stopped without an answer (" + exit_text(o.status) + ")" + why }
+}
+
+// The command that serves the proofs of the package at `path`.
+fn serving_argv(io: Io, path: Str) -> [Str] {
+    var z3 = os.env(io, "KEI_Z3")
+    if z3 == "" {
+        z3 = "z3"
+    }
+    var argv = [os.env(io, "KEI_FRONT"), "--serve", z3, "--timeout", "10000"]
+    let res = resolve(io, path)
+    if res.ok {
+        if res.in_module {
+            argv = push(argv, "--resolved")
+        }
+        var d = 0
+        while d < len(res.deps)
+            invariant 0 <= d
+            decreases len(res.deps) - d
+        {
+            argv = push(argv, "--dep")
+            argv = push(argv, res.deps[d].module)
+            argv = push(argv, res.deps[d].dir)
+            d = d + 1
+        }
+    }
+    return push(argv, path)
+}
+
+// The induction proof of protocol pi (ADR 0054): per step, whether it was
+// proved to establish or keep every invariant.
+fn induction(io: Io, serve: os.Child, pi: Int) -> [Flag] {
+    var out = no_flags()
+    if serve.id < 0 {
+        return out
+    }
+    var answer = ""
+    match os.exchange(io, serve, "?induct\t" + to_str(pi) + "\n", "@@end") {
+        os.Answer(a) => {
+            answer = a
+        }
+        os.Ended(a) => {
+            return out
+        }
+    }
+    let ls = lines(answer)
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let l = ls[i]
+        if starts(l, "(induct ") && ends(l, ")") && len(l) > 9 {
+            let body = substr(l, 8, len(l) - 1)
+            let sp = cut_last(body, " ")
+            if sp.found {
+                out = push(out, Flag { label: sp.before, on: sp.after == "proved" })
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- reading the answers
+
+fn proved_all(r: ProtoRun) -> Bool {
+    if len(r.inductive) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(r.inductive)
+        invariant 0 <= i
+        decreases len(r.inductive) - i
+    {
+        if !r.inductive[i].on {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn is_true(v: json.Json, key: Str) -> Bool {
+    match value_of(v, key) {
+        json.Bool(b) => {
+            return b
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+fn assurance(r: ProtoRun) -> Str {
+    if proved_all(r) {
+        return "proved"
+    }
+    if is_true(r.run, "complete") {
+        return "complete"
+    }
+    return "bounded"
+}
+
+fn violated(r: ProtoRun) -> Bool {
+    return member_text(r.run, "status") != "ok"
+}
+
+// The actions of an answer's `actions` that were never taken.
+fn untaken(v: json.Json) -> [Str] {
+    var out = array(0, "")
+    match value_of(v, "actions") {
+        json.Obj(ms) => {
+            var i = 0
+            while i < len(ms)
+                invariant 0 <= i
+                decreases len(ms) - i
+            {
+                if compact(ms[i].value) == "0" {
+                    out = push(out, ms[i].key)
+                }
+                i = i + 1
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+fn array_of(v: json.Json, key: Str) -> [json.Json] {
+    match value_of(v, key) {
+        json.Arr(xs) => {
+            return xs
+        }
+        _ => {
+            var none = array(0, json.Null)
+            none = []
+            return none
+        }
+    }
+}
+
+fn members_of(v: json.Json) -> [json.Member] {
+    match v {
+        json.Obj(ms) => {
+            return ms
+        }
+        _ => {
+            var none = array(0, member("", json.Null))
+            none = []
+            return none
+        }
+    }
+}
+
+// A value as JSON, with enum variants (strings) without quotes.
+fn plain(v: json.Json, fuel: Int) -> Str
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return compact(v)
+    }
+    match v {
+        json.Text(s) => {
+            return s
+        }
+        json.Arr(xs) => {
+            var o = "["
+            var i = 0
+            while i < len(xs)
+                invariant 0 <= i
+                decreases len(xs) - i
+            {
+                if i > 0 {
+                    o = o + ", "
+                }
+                o = o + plain(xs[i], fuel - 1)
+                i = i + 1
+            }
+            return o + "]"
+        }
+        json.Obj(ms) => {
+            var o = "{"
+            var i = 0
+            while i < len(ms)
+                invariant 0 <= i
+                decreases len(ms) - i
+            {
+                if i > 0 {
+                    o = o + ", "
+                }
+                o = o + ms[i].key + ": " + plain(ms[i].value, fuel - 1)
+                i = i + 1
+            }
+            return o + "}"
+        }
+        _ => {
+            return compact(v)
+        }
+    }
+}
+
+fn find_member(ms: [json.Member], key: Str) -> Int {
+    var i = 0
+    while i < len(ms)
+        invariant 0 <= i
+        decreases len(ms) - i
+    {
+        if ms[i].key == key {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn pad_right(s: Str, w: Int) -> Str {
+    var o = s
+    var n = len(chars(s))
+    while n < w
+        decreases w - n
+    {
+        o = o + " "
+        n = n + 1
+    }
+    return o
+}
+
+fn pad_left(s: Str, w: Int) -> Str {
+    var o = s
+    var n = len(s)
+    while n < w
+        decreases w - n
+    {
+        o = " " + o
+        n = n + 1
+    }
+    return o
+}
+
+// One step of a trace a line: `name(args)` and the state, or only what
+// changed.
+fn render_trace(trace: [json.Json]) -> Str {
+    var o = ""
+    var prev = array(0, member("", json.Null))
+    var has_prev = false
+    var i = 0
+    while i < len(trace)
+        invariant 0 <= i
+        decreases len(trace) - i
+    {
+        let st = trace[i]
+        var args = ""
+        let am = members_of(value_of(st, "args"))
+        var k = 0
+        while k < len(am)
+            invariant 0 <= k
+            decreases len(am) - k
+        {
+            if k > 0 {
+                args = args + ", "
+            }
+            args = args + am[k].key + ": " + plain(am[k].value, 64)
+            k = k + 1
+        }
+        var head = "init"
+        if member_text(st, "action") != "init" {
+            head = member_text(st, "action") + "(" + args + ")"
+        }
+        let state = value_of(st, "state")
+        var shown = ""
+        var is_obj = false
+        match state {
+            json.Obj(ms) => {
+                is_obj = true
+                var j = 0
+                while j < len(ms)
+                    invariant 0 <= j
+                    decreases len(ms) - j
+                {
+                    var changed = true
+                    if has_prev {
+                        let q = find_member(prev, ms[j].key)
+                        changed = q < 0 || q >= len(prev) || compact(prev[q].value) != compact(ms[j].value)
+                    }
+                    if changed {
+                        if shown != "" {
+                            shown = shown + ", "
+                        }
+                        shown = shown + ms[j].key + " = " + plain(ms[j].value, 64)
+                    }
+                    j = j + 1
+                }
+                prev = ms
+            }
+            _ => {}
+        }
+        has_prev = is_obj
+        if shown == "" {
+            shown = "(no change)"
+        }
+        o = o + "\n  " + pad_left(to_str(i), 3) + "  " + pad_right(head, 28) + " " + shown
+        i = i + 1
+    }
+    return o
+}
+
+// The last step of an actor's trace: where the view and the protocol's
+// state part.
+fn render_split(trace: [json.Json]) -> Str {
+    if len(trace) == 0 {
+        return ""
+    }
+    let last = trace[len(trace) - 1]
+    let s = value_of(last, "state")
+    let v = value_of(last, "view")
+    var s_obj = false
+    var v_obj = false
+    match s {
+        json.Obj(_) => {
+            s_obj = true
+        }
+        _ => {}
+    }
+    match v {
+        json.Obj(_) => {
+            v_obj = true
+        }
+        _ => {}
+    }
+    if !s_obj || !v_obj {
+        return ""
+    }
+    let sm = members_of(s)
+    let vm = members_of(v)
+    var o = ""
+    var i = 0
+    while i < len(sm)
+        invariant 0 <= i
+        decreases len(sm) - i
+    {
+        let q = find_member(vm, sm[i].key)
+        var other = ""
+        var differs = true
+        if 0 <= q && q < len(vm) {
+            other = plain(vm[q].value, 64)
+            differs = compact(vm[q].value) != compact(sm[i].value)
+        }
+        if differs {
+            o = o + "\n       `" + sm[i].key + "`: the protocol has " + plain(sm[i].value, 64) + ", the actor's view " + other
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// Rust's `{}` of a JSON value: its compact text (`null` when missing).
+fn shown_value(v: json.Json, key: Str) -> Str {
+    return compact(value_of(v, key))
+}
+
+fn trace_steps(v: json.Json) -> Int {
+    let n = len(array_of(v, "trace"))
+    if n > 0 {
+        return n - 1
+    }
+    return 0
+}
+
+fn diag_at(code: Str, file: Str, line: Int, col: Int, msg: Str, hint: Str) -> Note {
+    return note(load.Diag { code: code, file: file, line: line, col: col, msg: msg, hint: hint, reason: "" })
+}
+
+fn warned(n: Note) -> Note {
+    var w = n
+    w.severity = "warning"
+    return w
+}
+
+// Errors for violations, actions never taken and actors that part from
+// their protocol; warnings for guards that no invariant needs and for
+// invariants not proved by induction.
+pub fn protocol_notes(e: Explored, b: Bounds) -> [Note] {
+    let depth = to_str(b.depth)
+    var out = array(0, diag_at("", "", 0, 0, "", ""))
+    out = []
+    var i = 0
+    while i < len(e.protos)
+        invariant 0 <= i
+        decreases len(e.protos) - i
+    {
+        let r = e.protos[i]
+        if !violated(r) && len(untaken(r.run)) == 0 && !proved_all(r) {
+            var open = ""
+            var k = 0
+            while k < len(r.inductive)
+                invariant 0 <= k
+                decreases len(r.inductive) - k
+            {
+                if !r.inductive[k].on {
+                    if open != "" {
+                        open = open + ", "
+                    }
+                    open = open + "`" + r.inductive[k].label + "`"
+                }
+                k = k + 1
+            }
+            var reach = "they are known to hold only for traces of up to " + depth + " actions"
+            if is_true(r.run, "complete") {
+                reach = "every reachable state was explored, so they hold"
+            }
+            out = push(out, warned(diag_at("K0240", r.file, r.info.line, r.info.col,
+                "protocol `" + r.info.name + "`: the invariants are not proved by induction; " + reach,
+                "not proved to keep them: " + open + ". Strengthen the invariants until every step keeps them; the actions, and actors that implement the protocol, are proved assuming them")))
+        }
+        i = i + 1
+    }
+    var a = 0
+    while a < len(e.actors)
+        invariant 0 <= a
+        decreases len(e.actors) - a
+    {
+        let r = e.actors[a]
+        let v = r.run
+        if member_text(v, "status") == "ok" {
+            let un = untaken(v)
+            var k = 0
+            while k < len(un)
+                invariant 0 <= k
+                decreases len(un) - k
+            {
+                let w = action_written(r, un[k])
+                out = push(out, diag_at("K0233", w.file, w.line, w.col,
+                    "actor `" + r.info.name + "`: action `" + un[k] + "` never ran in " + shown_value(v, "sequences") + " random sequences, so it was not tested",
+                    "the protocol rarely or never allows it within the sequence length: raise --steps or --sequences, or check the protocol's guards"))
+                k = k + 1
+            }
+        } else {
+            let name = member_text(v, "name")
+            let msg = kei_ident(member_text(v, "message"))
+            let trace = array_of(v, "trace")
+            var steps = 0
+            if len(trace) > 0 {
+                steps = len(trace) - 1
+            }
+            var before = 0
+            if steps > 0 {
+                before = steps - 1
+            }
+            let kind = member_text(v, "kind")
+            var what = "its initial view is not the initial state of `" + r.info.proto + "`"
+            if kind == "view" {
+                what = "after " + to_str(steps) + " action(s), ending with `" + name + "`, its view is not the state of `" + r.info.proto + "`"
+            } else if kind == "action" {
+                what = "its action `" + name + "` fails after " + to_str(before) + " earlier action(s): " + msg
+            } else if kind == "protocol" {
+                what = "the protocol's action `" + name + "` fails: " + msg
+            } else if kind == "init" {
+                what = "its initial state cannot be built: " + msg
+            } else if kind == "view_failed" && steps == 0 {
+                what = "the view (`refines`) of its initial state cannot be computed"
+            } else if kind == "view_failed" {
+                what = "after " + to_str(steps) + " action(s), ending with `" + name + "`, its view (`refines`) cannot be computed"
+            }
+            let w = action_written(r, name)
+            out = push(out, diag_at("K0236", w.file, w.line, w.col,
+                "actor `" + r.info.name + "` (seed " + shown_value(v, "seed") + "): " + what + "; the shortest trace found:" + render_trace(trace) + render_split(trace),
+                "each line is an action and the protocol's state variables it changed; fix the actor's action or its `refines`"))
+        }
+        a = a + 1
+    }
+    i = 0
+    while i < len(e.protos)
+        invariant 0 <= i
+        decreases len(e.protos) - i
+    {
+        let r = e.protos[i]
+        let v = r.run
+        if violated(r) {
+            let steps = trace_steps(v)
+            let name = member_text(v, "name")
+            let kind = member_text(v, "kind")
+            var what = "action `" + name + "` fails after " + to_str(steps) + " earlier action(s): " + kei_ident(member_text(v, "message"))
+            if kind == "invariant" {
+                what = "invariant `" + name + "` is violated after " + to_str(steps) + " action(s)"
+            } else if kind == "init" {
+                what = "the initial state cannot be built: " + kei_ident(member_text(v, "message"))
+            }
+            out = push(out, diag_at("K0232", r.file, r.info.line, r.info.col,
+                "protocol `" + r.info.name + "`: " + what + "; the shortest trace:" + render_trace(array_of(v, "trace")),
+                "each line is an action and the state variables it changed; fix the protocol, or the invariant if it asks too much"))
+        } else {
+            let un = untaken(v)
+            var k = 0
+            while k < len(un)
+                invariant 0 <= k
+                decreases len(un) - k
+            {
+                out = push(out, diag_at("K0233", r.file, r.info.line, r.info.col,
+                    "protocol `" + r.info.name + "`: action `" + un[k] + "` is never taken within " + depth + " actions, so nothing about it was checked",
+                    "its guards never hold in a reachable state: fix them, or raise --depth if it needs a longer run"))
+                k = k + 1
+            }
+            var m = 0
+            while m < len(r.mutants)
+                invariant 0 <= m
+                decreases len(r.mutants) - m
+            {
+                if !r.mutants[m].on {
+                    out = push(out, warned(diag_at("K0234", r.file, r.info.line, r.info.col,
+                        "protocol `" + r.info.name + "`: with the guards of action `" + r.mutants[m].label + "` removed, every invariant still holds within " + depth + " actions",
+                        "no invariant depends on those guards: an invariant may be missing, or the guards are not needed")))
+                }
+                m = m + 1
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+struct At { file: Str, line: Int, col: Int }
+
+// Where the function of an actor's action is written, or the actor.
+fn action_written(r: ActorRun, label: Str) -> At {
+    var i = 0
+    while i < len(r.info.actions)
+        invariant 0 <= i
+        decreases len(r.info.actions) - i
+    {
+        let w = r.info.actions[i]
+        if w.label == label {
+            var file = r.file
+            if i < len(r.afiles) {
+                file = r.afiles[i]
+            }
+            return At { file: file, line: w.line, col: w.col }
+        }
+        i = i + 1
+    }
+    return At { file: r.file, line: r.info.line, col: r.info.col }
+}
+
+// A C identifier back as the Kei name it encodes (`_x40_` is `@`).
+fn kei_ident(s: Str) -> Str {
+    var o = ""
+    var run = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= run && run <= i
+        decreases len(s) - i
+    {
+        if s[i] == '_' && i + 1 < len(s) && s[i + 1] == 'x' {
+            // `_x` HEX `_`
+            var j = i + 2
+            var v = 0
+            while j < len(s) && hex_byte(s[j]) && v < 1114112
+                invariant i + 2 <= j && 0 <= v
+                decreases len(s) - j
+            {
+                v = v * 16 + hex_value(s[j])
+                j = j + 1
+            }
+            if j > i + 2 && j < len(s) && s[j] == '_' && v < 1114112 && (v < 55296 || v > 57343) {
+                o = o + substr(s, run, i) + utf8_of(v)
+                i = j + 1
+                run = i
+            } else {
+                i = i + 2
+            }
+        } else {
+            i = i + 1
+        }
+    }
+    if run >= len(s) {
+        return o
+    }
+    return o + substr(s, run, len(s))
+}
+
+fn hex_byte(c: Int) -> Bool {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+fn hex_value(c: Int) -> Int
+    ensures 0 <= result && result < 16
+{
+    if c >= '0' && c <= '9' {
+        return c - '0'
+    }
+    if c >= 'a' && c <= 'f' {
+        return c - 'a' + 10
+    }
+    if c >= 'A' && c <= 'F' {
+        return c - 'A' + 10
+    }
+    return 0
+}
+
+// The UTF-8 encoding of code point v.
+fn utf8_of(v: Int) -> Str
+    requires 0 <= v && v < 1114112
+{
+    if v < 128 {
+        return from_byte(v)
+    }
+    if v < 2048 {
+        return from_byte(192 + v / 64) + from_byte(128 + v % 64)
+    }
+    if v < 65536 {
+        return from_byte(224 + v / 4096) + from_byte(128 + v / 64 % 64) + from_byte(128 + v % 64)
+    }
+    return from_byte(240 + v / 262144) + from_byte(128 + v / 4096 % 64) + from_byte(128 + v / 64 % 64) + from_byte(128 + v % 64)
+}
+
+// ---- summaries
+
+fn proto_entry(r: ProtoRun, depth: Int) -> json.Json {
+    let v = r.run
+    var status = "explored"
+    if violated(r) {
+        status = "violated"
+    } else if len(untaken(v)) > 0 {
+        status = "vacuous"
+    }
+    var caught = 0
+    var m = 0
+    while m < len(r.mutants)
+        invariant 0 <= m && 0 <= caught && caught <= m
+        decreases len(r.mutants) - m
+    {
+        if r.mutants[m].on {
+            caught = caught + 1
+        }
+        m = m + 1
+    }
+    var ind = array(0, member("", json.Null))
+    ind = []
+    var k = 0
+    while k < len(r.inductive)
+        invariant 0 <= k
+        decreases len(r.inductive) - k
+    {
+        ind = put(ind, r.inductive[k].label, json.Bool(r.inductive[k].on))
+        k = k + 1
+    }
+    var ms = [member("name", text(r.info.name))]
+    ms = push(ms, member("status", text(status)))
+    ms = push(ms, member("depth", json.Num(to_str(depth))))
+    ms = push(ms, member("reached", value_of(v, "depth")))
+    ms = push(ms, member("states", value_of(v, "states")))
+    ms = push(ms, member("complete", json.Bool(is_true(v, "complete"))))
+    ms = push(ms, member("actions", value_of(v, "actions")))
+    ms = push(ms, member("mutants", json.Num(to_str(len(r.mutants)))))
+    ms = push(ms, member("mutants_caught", json.Num(to_str(caught))))
+    ms = push(ms, member("assurance", text(assurance(r))))
+    ms = push(ms, member("inductive", json.Obj(ind)))
+    return json.Obj(ms)
+}
+
+// The certificate entry of each protocol.
+pub fn protocol_summary(e: Explored, depth: Int) -> json.Json {
+    var xs = array(0, json.Null)
+    xs = []
+    var i = 0
+    while i < len(e.protos)
+        invariant 0 <= i
+        decreases len(e.protos) - i
+    {
+        xs = push(xs, proto_entry(e.protos[i], depth))
+        i = i + 1
+    }
+    return json.Arr(xs)
+}
+
+// The certificate entry of each actor.
+pub fn actor_summary(e: Explored) -> json.Json {
+    var xs = array(0, json.Null)
+    xs = []
+    var i = 0
+    while i < len(e.actors)
+        invariant 0 <= i
+        decreases len(e.actors) - i
+    {
+        let r = e.actors[i]
+        let v = r.run
+        var status = "tested"
+        if member_text(v, "status") != "ok" {
+            status = "failed"
+        } else if len(untaken(v)) > 0 {
+            status = "vacuous"
+        }
+        var ms = [member("name", text(r.info.name))]
+        ms = push(ms, member("implements", text(r.info.proto)))
+        ms = push(ms, member("status", text(status)))
+        ms = push(ms, member("sequences", value_of(v, "sequences")))
+        ms = push(ms, member("steps", value_of(v, "steps")))
+        ms = push(ms, member("seed", value_of(v, "seed")))
+        ms = push(ms, member("actions", value_of(v, "actions")))
+        xs = push(xs, json.Obj(ms))
+        i = i + 1
+    }
+    return json.Arr(xs)
+}
+
+// The summary lines of every protocol and actor, for the text output.
+pub fn protocol_lines(e: Explored, depth: Int) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(e.protos)
+        invariant 0 <= i
+        decreases len(e.protos) - i
+    {
+        out = push(out, proto_line(e.protos[i], depth))
+        i = i + 1
+    }
+    var a = 0
+    while a < len(e.actors)
+        invariant 0 <= a
+        decreases len(e.actors) - a
+    {
+        let r = e.actors[a]
+        let v = r.run
+        if member_text(v, "status") == "ok" && len(untaken(v)) == 0 {
+            out = push(out, "  ok      actor `" + r.info.name + "` implements `" + r.info.proto + "`: " + shown_value(v, "sequences") + " random sequences (" + shown_value(v, "steps") + " actions) agree with the protocol")
+        } else {
+            out = push(out, "  FAIL    actor `" + r.info.name + "` implements `" + r.info.proto + "`")
+        }
+        a = a + 1
+    }
+    return out
+}
+
+fn proto_line(r: ProtoRun, depth: Int) -> Str {
+    let v = r.run
+    if violated(r) || len(untaken(v)) > 0 {
+        return "  FAIL    protocol `" + r.info.name + "`"
+    }
+    var reach = shown_value(v, "states") + " states within " + to_str(depth) + " actions"
+    if is_true(v, "complete") {
+        reach = "all " + shown_value(v, "states") + " reachable states"
+    } else if is_true(v, "truncated") {
+        reach = shown_value(v, "states") + " states (state limit reached)"
+    }
+    var caught = 0
+    var m = 0
+    while m < len(r.mutants)
+        invariant 0 <= m && 0 <= caught && caught <= m
+        decreases len(r.mutants) - m
+    {
+        if r.mutants[m].on {
+            caught = caught + 1
+        }
+        m = m + 1
+    }
+    let tail = "; guard mutants caught " + to_str(caught) + "/" + to_str(len(r.mutants))
+    if proved_all(r) {
+        return "  ok      protocol `" + r.info.name + "`: invariants proved for every reachable state (by induction); explored " + reach + tail
+    }
+    return "  ok      protocol `" + r.info.name + "`: invariants hold in " + reach + tail
+}
+
+fn has_error(ns: [Note]) -> Bool {
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        if ns[i].severity == "error" {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// `keifront --cli check-protocol [--json] [--depth N] [--max-states N]
+// [--sequences N] [--steps N] [--seed N] PATH`.
+pub fn check_protocol_cmd(io: Io, args: [Str]) -> Int {
+    var as_json = false
+    var b = default_bounds()
+    var path = ""
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--json" {
+            as_json = true
+            i = i + 1
+        } else if (a == "--depth" || a == "--max-states" || a == "--sequences" || a == "--steps" || a == "--seed") && i < len(args) - 1 {
+            let v = args[i + 1]
+            if a == "--depth" {
+                b.depth = small_count(v)
+            } else if a == "--max-states" {
+                b.max_states = small_count(v)
+            } else if a == "--sequences" {
+                b.sequences = small_count(v)
+            } else if a == "--steps" {
+                b.steps = small_count(v)
+            } else {
+                b.seed = v
+            }
+            i = i + 2
+        } else {
+            path = a
+            i = i + 1
+        }
+    }
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), as_json, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let ds = check_core(io, path, f.core)
+    if len(ds) > 0 {
+        emit(io, notes_of(io, ds), as_json, false)
+        return 1
+    }
+    let e = explore_all(io, path, f.units, b)
+    if !e.ok {
+        failed(io, path, e.err, as_json)
+        return 1
+    }
+    let ns = with_sources(io, protocol_notes(e, b))
+    let ok = !has_error(ns)
+    if !as_json {
+        var o = ""
+        if !explored_any(e) {
+            o = "no protocol\n"
+        }
+        let ls = protocol_lines(e, b.depth)
+        var k = 0
+        while k < len(ls)
+            invariant 0 <= k
+            decreases len(ls) - k
+        {
+            o = o + ls[k] + "\n"
+            k = k + 1
+        }
+        os.print(io, o)
+        var r = ""
+        k = 0
+        while k < len(ns)
+            invariant 0 <= k
+            decreases len(ns) - k
+        {
+            r = r + render(ns[k]) + "\n"
+            k = k + 1
+        }
+        os.eprint(io, r)
+    } else {
+        var ds2 = array(0, json.Null)
+        ds2 = []
+        var k = 0
+        while k < len(ns)
+            invariant 0 <= k
+            decreases len(ns) - k
+        {
+            ds2 = push(ds2, note_json(ns[k]))
+            k = k + 1
+        }
+        var ms = [member("diagnostics", json.Arr(ds2))]
+        ms = push(ms, member("protocols", protocol_summary(e, b.depth)))
+        ms = push(ms, member("actors", actor_summary(e)))
+        ms = push(ms, member("ok", json.Bool(ok)))
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+    }
+    if ok {
+        return 0
+    }
+    return 1
+}

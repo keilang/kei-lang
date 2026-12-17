@@ -341,6 +341,9 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     if cmd == "test" {
         return test_cmd(io, rest)
     }
+    if cmd == "check-protocol" {
+        return check_protocol_cmd(io, rest)
+    }
     // the commands on a program: CMD [--json] PATH
     var as_json = false
     var path = ""

@@ -1,0 +1,232 @@
+// ---- the invariants of a protocol by induction (ADR 0054)
+//
+// `kei test` and `kei check-protocol` try to prove that the invariants of a
+// protocol hold in every reachable state: `P@init` establishes each of
+// them, and each action `P@a`, which already assumes them and its guards on
+// entry, keeps each of them. For each step the function is proved with the
+// invariants added to its `ensures`: `P@i(result.x, ..)` after `init`,
+// `P@i(x, ..)` over the state parameters after an action. The program's
+// own functions stay as they are.
+
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+
+// The protocol number pi, counted in declaration order over the units: its
+// unit and node, or unit -1.
+struct ProtoAt { unit: Int, node: Int }
+
+fn protocol_at(prog: Prog, pi: Int) -> ProtoAt {
+    var seen = 0
+    var u = 0
+    while u < len(prog.units)
+        invariant 0 <= u && 0 <= seen
+        decreases len(prog.units) - u
+    {
+        let p = prog.units[u].p
+        var i = 0
+        while i < len(p.decls)
+            invariant 0 <= i && 0 <= seen
+            decreases len(p.decls) - i
+        {
+            let k = p.decls[i]
+            if parse.node(p, k).kind == "protocol" {
+                if seen == pi {
+                    return ProtoAt { unit: u, node: k }
+                }
+                if seen < 1000000000 {
+                    seen = seen + 1
+                }
+            }
+            i = i + 1
+        }
+        u = u + 1
+    }
+    return ProtoAt { unit: -1, node: -1 }
+}
+
+// The function declared by node k of unit u, or -1.
+fn fn_at(prog: Prog, u: Int, k: Int) -> Int {
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i
+        decreases len(prog.fns) - i
+    {
+        if prog.fns[i].unit == u && prog.fns[i].node == k {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The program with `inv(args)` for each invariant function of `invs` added
+// to the ensures of function fi (declared in unit u): the arguments are
+// `result.f` for each state field f with `init`, else the function's first
+// parameters, one for each field.
+fn with_step_ensures(prog: Prog, u: Int, fi: Int, invs: [Str], fields: [Str], init: Bool, line: Int, col: Int) -> Extended {
+    let none = Extended { prog: prog, fi: -1, ok: false }
+    if u < 0 || u >= len(prog.units) || fi < 0 || fi >= len(prog.fns) {
+        return none
+    }
+    var f = prog.fns[fi]
+    if !init && len(f.params) < len(fields) {
+        return none
+    }
+    var nodes = unit_p(prog, u).nodes
+    if f.node < 0 || f.node >= len(nodes) {
+        return none
+    }
+    let el = kid(nodes[f.node], 3)
+    if el < 0 || el >= len(nodes) {
+        return none
+    }
+    var ens = nodes[el]
+    var i = 0
+    while i < len(invs)
+        invariant 0 <= i && 0 <= el && el < len(nodes)
+        decreases len(invs) - i
+    {
+        var args = array(0, 0)
+        var j = 0
+        while j < len(fields)
+            invariant 0 <= j && 0 <= el && el < len(nodes)
+            decreases len(fields) - j
+        {
+            if init {
+                let r = len(nodes)
+                nodes = push(nodes, leaf("var", "result", line, col))
+                nodes = push(nodes, parse.Node { kind: "field", text: fields[j], aux: "", num: 0, line: line, col: col, kids: [r] })
+            } else if j < len(f.params) {
+                nodes = push(nodes, leaf("var", f.params[j].name, line, col))
+            }
+            args = push(args, len(nodes) - 1)
+            j = j + 1
+        }
+        nodes = push(nodes, parse.Node { kind: "call", text: invs[i], aux: "", num: 0, line: line, col: col, kids: args })
+        let c = len(nodes) - 1
+        ens.kids = push(ens.kids, c)
+        f.posts = push(f.posts, c)
+        i = i + 1
+    }
+    nodes[el] = ens
+    var units = prog.units
+    var un = units[u]
+    var pp = un.p
+    pp.nodes = nodes
+    un.p = pp
+    units[u] = un
+    var g = prog
+    g.units = units
+    var fns = g.fns
+    fns[fi] = f
+    g.fns = fns
+    return Extended { prog: g, fi: fi, ok: true }
+}
+
+fn leaf(kind: Str, text: Str, line: Int, col: Int) -> parse.Node {
+    return parse.Node { kind: kind, text: text, aux: "", num: 0, line: line, col: col, kids: array(0, 0) }
+}
+
+// The answer to `?induct\tN` for protocol number N: a line `(induct LABEL
+// proved)` or `(induct LABEL open)` for `init` and each action, in order;
+// nothing for a protocol that is not there.
+fn induction_verdicts(proc: Proc, inout solver: Solver, prog: Prog, pi: Int, timeout: Int) -> Str {
+    let at = protocol_at(prog, pi)
+    if at.unit < 0 {
+        return ""
+    }
+    let p = unit_p(prog, at.unit)
+    if at.node < 0 || at.node >= len(p.nodes) {
+        return ""
+    }
+    let n = p.nodes[at.node]
+    // the state's fields, the invariants, and the steps (label, function node)
+    var fields = array(0, "")
+    let st = kid(n, 0)
+    if 0 <= st && st < len(p.nodes) {
+        let ks = p.nodes[st].kids
+        var i = 0
+        while i < len(ks)
+            invariant 0 <= i
+            decreases len(ks) - i
+        {
+            if 0 <= ks[i] && ks[i] < len(p.nodes) {
+                fields = push(fields, p.nodes[ks[i]].text)
+            }
+            i = i + 1
+        }
+    }
+    var invs = array(0, "")
+    var labels = ["init"]
+    var steps = [kid(n, 1)]
+    var j = 2
+    while j < len(n.kids)
+        invariant 2 <= j
+        decreases len(n.kids) - j
+    {
+        let ck = n.kids[j]
+        if 0 <= ck && ck < len(p.nodes) {
+            let c = p.nodes[ck]
+            let fk = kid(c, 0)
+            if c.kind == "pinv" && 0 <= fk && fk < len(p.nodes) {
+                invs = push(invs, p.nodes[fk].text)
+            } else if c.kind == "paction" {
+                labels = push(labels, c.text)
+                steps = push(steps, fk)
+            }
+        }
+        j = j + 1
+    }
+    var o = ""
+    var s = 0
+    while s < len(steps) && s < len(labels)
+        invariant 0 <= s
+        decreases len(steps) - s
+    {
+        let fi = fn_at(prog, at.unit, steps[s])
+        var status = "open"
+        let x = with_step_ensures(prog, at.unit, fi, invs, fields, s == 0, n.line, n.col)
+        if x.ok {
+            let vs = verdict(proc, &solver, x.prog, [x.fi], timeout)
+            if proved_verdict(vs) {
+                status = "proved"
+            }
+        }
+        o = o + "(induct " + labels[s] + " " + status + ")\n"
+        s = s + 1
+    }
+    return o
+}
+
+// Whether the verdict lines say the function is proved.
+fn proved_verdict(vs: [Str]) -> Bool {
+    var i = 0
+    while i < len(vs)
+        invariant 0 <= i
+        decreases len(vs) - i
+    {
+        let ws = split_spaces(vs[i])
+        if len(ws) >= 4 && ws[0] == "(verdict" {
+            return ws[3] == "proved"
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The parts of s between spaces.
+fn split_spaces(s: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == ' ' || s[i] == '\n' {
+            out = push(out, substr(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return push(out, substr(s, start, len(s)))
+}
