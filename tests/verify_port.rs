@@ -225,9 +225,9 @@ fn compare(mode: &str) -> usize {
     same
 }
 
-/// `kei verify` proves with compiler/verify (ADR 0068): every function of
-/// a package goes to it, none falls back to src/verify.rs, and the report
-/// is the one src/verify.rs makes (`KEI_RUST_VERIFY=1`).
+/// `kei verify` proves with compiler/verify (ADR 0068) and keifront reports
+/// the package (ADR 0071): none of it falls back to src/verify.rs, and the
+/// report is the one src/verify.rs makes (`KEI_RUST_VERIFY=1`).
 #[test]
 fn kei_verify_uses_the_kei_verifier() {
     let kei = env!("CARGO_BIN_EXE_kei");
@@ -243,6 +243,8 @@ fn kei_verify_uses_the_kei_verifier() {
     };
     let (port, trace) = run(false);
     let (rust, _) = run(true);
-    assert!(trace.contains("6 by compiler/verify, 0 by src/verify.rs"), "{trace}");
+    // keifront proves and reports the package itself (R6d6): no function
+    // goes to src/verify.rs through `kei __verify-rest`
+    assert!(trace.contains("1 packages, 1 reported by keifront"), "{trace}");
     assert_eq!(port, rust);
 }
