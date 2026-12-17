@@ -1580,6 +1580,17 @@ fn spec_diag(g: Prog, file: Int, line: Int, col: Int, msg: Str, hint: Str) -> lo
     return load.Diag { code: "K0604", file: f, line: line, col: col, msg: msg, hint: hint, reason: "" }
 }
 
+// The same as `check` on the program of the core text `core`, which is
+// read only when the package has a record.
+pub fn check_core(io: Fs, path: Str, core: Str) -> [load.Diag] {
+    let r = applicable(io, path)
+    if r.error == "" && !r.found {
+        var none: [load.Diag] = []
+        return none
+    }
+    return check(io, path, program(core))
+}
+
 // Compare a loaded package with its record. No record: nothing to check.
 pub fn check(io: Fs, path: Str, g: Prog) -> [load.Diag] {
     var out: [load.Diag] = []

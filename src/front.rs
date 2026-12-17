@@ -55,6 +55,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/modcmd.kei", include_str!("../compiler/cli/modcmd.kei")),
     ("cli/vkey.kei", include_str!("../compiler/cli/vkey.kei")),
     ("cli/prover.kei", include_str!("../compiler/cli/prover.kei")),
+    ("cli/vcmd.kei", include_str!("../compiler/cli/vcmd.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -160,7 +161,10 @@ pub fn kei_cli(args: &[&str], path: &str) -> Result<i32, Failed> {
 pub fn kei_cli_args(args: &[&str]) -> Result<i32, Failed> {
     let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
     let mut cmd = Command::new(&bin);
-    cmd.arg("--cli").args(args);
+    cmd.arg("--cli").args(args).env("KEI_FRONT", &bin).env("KEI_Z3", crate::verify::z3_path());
+    if let Ok(me) = std::env::current_exe() {
+        cmd.env("KEI_BIN", me);
+    }
     let st = cmd.status().map_err(|e| {
         (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
     })?;

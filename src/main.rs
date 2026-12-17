@@ -374,6 +374,10 @@ fn main() {
             eprintln!("no packages under {root}");
             exit(1);
         }
+        if cmd == "verify" && verify_in_front(&o) {
+            let paths: Vec<String> = pkgs.iter().map(|p| p.display().to_string()).collect();
+            exit(verify_by_front(&paths, true, &o));
+        }
         if cmd == "verify" && o.stability == 0 && !o.spec_check && pkgs.len() > 1 {
             let code = cmd_verify_many(&pkgs, &o);
             verify::shutdown_workers();
@@ -407,6 +411,7 @@ fn main() {
         "fix" => cmd_fix(&path, &o),
         "spec-lock" => speclock::cmd(&path, &o),
         "export-lean" => cmd_export_lean(&path, &o),
+        "__verify-rest" => cmd_verify_rest(&path, &o),
         "check-protocol" => match front(&path, &o) {
             Ok(c) => protocols::cmd(&path, &c.prog, &c.files, &o.bounds(), o.json),
             Err(code) => code,
@@ -888,7 +893,67 @@ fn cmd_verify_many(pkgs: &[PathBuf], o: &Opts) -> i32 {
     code
 }
 
+/// Whether `kei verify` runs in keifront (`keifront --cli verify`, roadmap
+/// R6d4): unless the Rust commands or the Rust verifier are asked for, or
+/// the run is a stability or specification check.
+fn verify_in_front(o: &Opts) -> bool {
+    !front::rust_cli() && verify::kei_verifier() && o.stability == 0 && !o.spec_check
+}
+
+/// `kei verify` in keifront: it reads and proves the packages and reports
+/// those whose functions are all proved; it hands the others, with their
+/// verdicts, to `kei __verify-rest`.
+fn verify_by_front(paths: &[String], many: bool, o: &Opts) -> i32 {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut args: Vec<String> = vec!["verify".into(), "--timeout".into(), o.timeout.to_string(), "--jobs".into(), cores.to_string()];
+    if let Some(fp) = vcache::verifier_fingerprint() {
+        args.extend(["--salt".to_string(), env!("CARGO_PKG_VERSION").to_string(), fp.to_string()]);
+    }
+    for (on, flag) in [
+        (many, "--many"),
+        (o.json, "--json"),
+        (o.strict, "--strict"),
+        (o.no_replay, "--no-replay"),
+        (o.no_suggest, "--no-suggest"),
+        (o.save_regressions, "--save-regressions"),
+    ] {
+        if on {
+            args.push(flag.into());
+        }
+    }
+    args.extend(paths.iter().cloned());
+    let all: Vec<&str> = args.iter().map(String::as_str).collect();
+    match front::kei_cli_args(&all) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
+            1
+        }
+    }
+}
+
+/// `kei __verify-rest [FLAGS] PATH`, with the verdicts of keifront on
+/// standard input: the rest of `kei verify` for a package that has
+/// something to explain (counterexamples to run, invariants to suggest,
+/// Lean proofs); a function without a verdict is proved here.
+fn cmd_verify_rest(path: &str, o: &Opts) -> i32 {
+    let mut verdicts = String::new();
+    if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut verdicts) {
+        eprintln!("error[K0501]: cannot read the verdicts: {e}");
+        return 1;
+    }
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    let out = verify::verify_answered(&c.source(path), &verdicts, o.timeout);
+    finish_verify(path, &c, out, o)
+}
+
 fn cmd_verify(path: &str, o: &Opts) -> i32 {
+    if verify_in_front(o) {
+        return verify_by_front(&[path.to_string()], false, o);
+    }
     if o.stability > 0 {
         return cmd_stability(path, o);
     }

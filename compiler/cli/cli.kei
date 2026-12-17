@@ -139,8 +139,7 @@ pub fn check_cmd(io: Io, path: Str, as_json: Bool) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    let g = program(f.core)
-    let ds = check(io, path, g)
+    let ds = check_core(io, path, f.core)
     if len(ds) > 0 {
         emit(io, notes_of(io, ds), as_json, false)
         return 1
@@ -252,6 +251,9 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     }
     if cmd == "prove" {
         return prove_cmd(io, rest)
+    }
+    if cmd == "verify" {
+        return verify_cmd(io, rest)
     }
     // the commands on a program: CMD [--json] PATH
     var as_json = false

@@ -108,6 +108,27 @@ fn check_prints_what_the_rust_command_printed() {
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
 
+/// `kei verify` (roadmap R6d4): packages that prove cleanly, a program
+/// with counterexamples (finished by `kei __verify-rest`), one that does
+/// not load and one that does not exist, as text and as JSON, and with the
+/// flags that change the report.
+#[test]
+fn verify_reports_what_the_rust_command_reported() {
+    let mut cases = vec![];
+    for p in ["std/strmap", "examples/wc", "examples/verified.kei", "tests/counterexample/values.kei", "tests/check/fns.kei", "no/such/file.kei"] {
+        for flags in [&[][..], &["--json"], &["--strict"], &["--no-replay", "--json"]] {
+            let mut a = vec!["verify".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.push(p.to_string());
+            cases.push(a);
+        }
+    }
+    cases.push(vec!["verify".into(), "examples/wc/...".into()]);
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}
+
 /// `kei explain` for every code (and unknown ones).
 #[test]
 fn explain_prints_what_the_rust_command_printed() {

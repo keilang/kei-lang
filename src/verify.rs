@@ -4521,6 +4521,30 @@ fn verify_by_front(srcs: &[Source], timeout_ms: u64, use_cache: bool) -> Vec<Out
             }
         }
     }
+    rust_rest(srcs, &ctxs, &fnss, got, timeout_ms, t_start)
+}
+
+/// The outcome of `src` from the verdicts of keifront (`kei __verify-rest`,
+/// roadmap R6d4): a function without one is proved here.
+pub fn verify_answered(src: &Source, verdicts: &str, timeout_ms: u64) -> Outcome {
+    let t_start = std::time::Instant::now();
+    let ctxs = vec![ProgCtx::new(src.prog)];
+    let fnss = vec![fns_to_verify(&ctxs[0], src.prog)];
+    let got = vec![read_verdicts(verdicts, src.files, &fnss[0])];
+    rust_rest(std::slice::from_ref(src), &ctxs, &fnss, got, timeout_ms, t_start).pop().expect("one outcome")
+}
+
+/// The outcomes, from the results of compiler/verify `got`; what it did
+/// not answer, src/verify.rs proves.
+fn rust_rest(
+    srcs: &[Source],
+    ctxs: &[ProgCtx],
+    fnss: &[Vec<&FnDecl>],
+    mut got: Vec<HashMap<String, OneResult>>,
+    timeout_ms: u64,
+    t_start: std::time::Instant,
+) -> Vec<Outcome> {
+    let total: usize = fnss.iter().map(Vec::len).sum();
     let mut by_rust = 0;
     let mut z3: Option<Z3Worker> = None;
     let mut outs = Vec::new();
