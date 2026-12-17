@@ -3537,6 +3537,11 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
     return emit_program(program_of(units), Emit { checked: checked, prune: true, simulate: false, trace: array(0, "") })
 }
 
+// Whether the program has a `main` function in its main package.
+pub fn has_main(units: [load.Unit]) -> Bool {
+    return find_fn(program_of(units), "main") >= 0
+}
+
 // The C program that `kei test --simulate` runs (roadmap C4): the checked
 // program, with every task, main included, run by the deterministic
 // scheduler of the runtime (KEI_SIM).

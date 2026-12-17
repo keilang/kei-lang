@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `kei build` と `kei run` を Kei 製にした（ロードマップ R6d8、ADR 0071）: `keifront` が証明・`--allow-tested` の PBT・C 生成・C コンパイラでのビルド・実行まで行う。`tests/cli_port.rs` が出力・終了コード・できたプログラムを Rust 版と比べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - プロトコルを含むプログラムの `kei test` と `kei check-protocol` を Kei 製にした（ロードマップ R6d7、ADR 0071）: `keifront` が探索器をビルドして各プロトコルを探索し、ガードを外した変異体とアクターを試し、不変条件を帰納法で証明して、報告（テキスト・`--json`）まで出す。`kei __test-rest` はなくなった。`tests/cli_port.rs` が出力と終了コードを Rust 版と比べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei verify` の残りの仕事を Kei 製にした（ロードマップ R6d6、ADR 0071）: 反例の再実行と `--save-regressions`、ループ不変条件の候補探しと修正案の作成、Lean の証明確認を `keifront` が行い、報告（テキスト・`--json`）まで出す。`kei __verify-rest` は、証明ワーカーが判定を返さなかった関数があるときの予備としてだけ使う。`tests/cli_port.rs` が出力と終了コードを Rust 版と比べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei test` を Kei 製にした（ロードマップ R6d5、ADR 0071）: `keifront --cli test` が保存済みの回帰入力を読み、ソルバーに PBT の初期入力を求め、ハーネスを生成し、`kei build` と同じ C コンパイラでビルドして実行し、報告（テキスト・`--json`）を出す。プロトコルを含むプログラムは、探索器をまだ Rust の `kei` が動かすので `kei __test-rest` に任せる。`tests/cli_port.rs` が出力と終了コードを Rust 版と比べる。隠しコマンド `kei __seeds [--kei] [--seed S] PATH` は、ソルバーが作る初期入力を両方の版で出す。`KEI_RUST_CLI=1` で Rust 版に戻せる

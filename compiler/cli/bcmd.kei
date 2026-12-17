@@ -1,0 +1,497 @@
+// `kei build` and `kei run` (ADR 0071, roadmap R6d8): the program is read,
+// proved (prover.kei), turned into C by compiler/gen in trusted mode when
+// every function is proved and in checked mode otherwise, and compiled with
+// the C compiler of `kei test` (tcmd.kei). With `--allow-tested`, functions
+// that are not proved are accepted when the property-based tests pass;
+// `kei run` runs the program after building it.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/encoding"
+import "std/crypto"
+import "std/rand"
+import "std/time"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+
+// The flags of `kei build` and `kei run`.
+struct Build {
+    run: Bool,
+    as_json: Bool,
+    no_verify: Bool,
+    allow_tested: Bool,
+    emit_c: Bool,
+    // "" when not given
+    out: Str,
+    target: Str,
+    cpu: Str,
+    // the tests of --allow-tested
+    n: Int,
+    seed: Str,
+    // what `prove` is given: --timeout, --jobs and --salt
+    prove: [Str],
+    path: Str,
+}
+
+// `keifront --cli build [--run] [--json] [--no-verify] [--allow-tested]
+// [--emit-c] [-o OUT] [--target T] [--cpu C] [-n N] [--seed S]
+// [--timeout MS] [--jobs N] [--salt V F] PATH`: the exit status is the
+// build's, or with --run the program's.
+pub fn build_cmd(io: Io, args: [Str]) -> Int {
+    let b = build_flags(args)
+    let path = b.path
+    let t0 = time.monotonic_millis(io)
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), b.as_json, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let lds = check_core(io, path, f.core)
+    if len(lds) > 0 {
+        emit(io, notes_of(io, lds), b.as_json, false)
+        return 1
+    }
+    let t1 = time.monotonic_millis(io)
+    if !gen.has_main(f.units) {
+        let d = load.Diag { code: "K0211", file: path, line: 0, col: 0, msg: "no `main` function in the main package", hint: "", reason: "" }
+        emit_plain(io, notes_of(io, [d]), b.as_json)
+        return 1
+    }
+    var checked = true
+    if !b.no_verify {
+        let pv = proved(io, b, f.units)
+        if pv.ok {
+            checked = false
+            var warn = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+            warn = []
+            var i = 0
+            while i < len(pv.notes)
+                invariant 0 <= i
+                decreases len(pv.notes) - i
+            {
+                if pv.notes[i].severity == "warning" {
+                    warn = push(warn, pv.notes[i])
+                }
+                i = i + 1
+            }
+            if len(warn) > 0 && !b.as_json {
+                emit_plain(io, with_sources(io, warn), false)
+            }
+        } else if b.allow_tested {
+            let tr = tested(io, path, f.units, b.n, b.seed)
+            var failed = !tr.ok
+            var i = 0
+            while i < len(tr.res)
+                invariant 0 <= i
+                decreases len(tr.res) - i
+            {
+                // an extern's test that did not finish (timeout, too many
+                // discards) says nothing about this program's code; a
+                // failure does
+                let st = member_text(tr.res[i], "status")
+                if st != "pass" && st != "weak" && (member_text(tr.res[i], "kind") != "extern" || st == "fail") {
+                    failed = true
+                }
+                i = i + 1
+            }
+            if failed {
+                emit_plain(io, with_sources(io, pv.notes), b.as_json)
+                os.eprint(io, "build refused: unproven functions also failed property-based tests\n")
+                return 1
+            }
+            if !b.as_json {
+                os.eprint(io, "note: some contracts are unproven; they passed property-based tests and remain checked at run time\n")
+            }
+        } else {
+            emit_plain(io, with_sources(io, pv.notes), b.as_json)
+            os.eprint(io, "build refused: verification failed (use --allow-tested to accept test-only evidence, or --no-verify)\n")
+            return 1
+        }
+    }
+    let t2 = time.monotonic_millis(io)
+    let c = gen.generate(f.units, checked)
+    let t3 = time.monotonic_millis(io)
+    let stem = stem_of(io, path)
+    // where `kei run` puts the program it runs, and removes afterwards
+    var work = ""
+    var out = b.out
+    if out == "" && b.run {
+        work = path_join(temp_dir(io), "kei-run-" + encoding.hex_encode(rand.bytes(io, 8)))
+        match fs.mkdir_all(io, work) {
+            Ok(_) => {}
+            Err(e) => {
+                emit_plain(io, notes_of(io, [k0501(path, "cannot create " + work + ": " + fs.describe(e))]), b.as_json)
+                return 1
+            }
+        }
+        out = path_join(work, stem)
+    } else if out == "" {
+        out = stem
+    }
+    var cpath = ""
+    if b.emit_c {
+        cpath = out + ".c"
+    } else {
+        cpath = c_file(io, c, stem, work)
+    }
+    if !b.emit_c && cpath == "" {
+        emit_plain(io, notes_of(io, [k0501(path, "cannot write the C program")]), b.as_json)
+        return 1
+    }
+    if b.emit_c {
+        match fs.write(io, cpath, c) {
+            Ok(_) => {}
+            Err(e) => {
+                emit_plain(io, notes_of(io, [k0501(path, "cannot write " + cpath + ": " + fs.describe(e))]), b.as_json)
+                return 1
+            }
+        }
+    }
+    // what the C compiler writes to standard error
+    var errf = path_join(temp_dir(io), "kei-cc-" + encoding.hex_encode(rand.bytes(io, 8)) + ".err")
+    if work != "" {
+        errf = path_join(work, "cc.err")
+    }
+    var cpu = b.cpu
+    if cpu == "" {
+        cpu = os.env(io, "KEI_CPU")
+    }
+    let built = cc(io, cpath, out, errf, ["-O2", "-s"], b.target, cpu)
+    if work == "" {
+        match fs.remove(io, errf) {
+            Ok(_) => {}
+            Err(e) => {}
+        }
+    }
+    if !built.ok {
+        emit_plain(io, notes_of(io, [k0501(path, "C compiler failed:\n" + built.err)]), b.as_json)
+        if work != "" {
+            remove_all(io, work, 2)
+        }
+        return 1
+    }
+    let t4 = time.monotonic_millis(io)
+    if os.env(io, "KEI_TRACE") != "" {
+        os.eprint(io, "trace build " + path + ": front " + to_str(t1 - t0) + "ms, verify " + to_str(t2 - t1) + "ms, codegen " + to_str(t3 - t2) + "ms (" + to_str(len(c) / 1024) + " KB), cc " + to_str(t4 - t3) + "ms, total " + to_str(t4 - t0) + "ms\n")
+    }
+    if !b.as_json && !b.run {
+        var size = 0
+        match fs.stat(io, out) {
+            Ok(st) => {
+                size = st.size
+            }
+            Err(e) => {}
+        }
+        var how = "runtime checks enabled"
+        if !checked {
+            how = "fully verified: runtime checks erased"
+        }
+        os.eprint(io, "built " + out + " (" + to_str(size) + " bytes, " + how + ")\n")
+    }
+    if !b.run {
+        return 0
+    }
+    var exe = out
+    if !starts(out, "/") && find(out, "/") < 0 {
+        exe = "./" + out
+    }
+    var st = os.run(io, [exe])
+    if st < 0 {
+        st = 1
+    }
+    if b.out == "" {
+        match fs.remove(io, out) {
+            Ok(_) => {}
+            Err(e) => {}
+        }
+    }
+    if work != "" {
+        remove_all(io, work, 2)
+    }
+    return st
+}
+
+fn build_flags(args: [Str]) -> Build {
+    var b = Build { run: false, as_json: false, no_verify: false, allow_tested: false, emit_c: false, out: "", target: "", cpu: "", n: 1000, seed: "42", prove: array(0, ""), path: "." }
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--run" {
+            b.run = true
+        } else if a == "--json" {
+            b.as_json = true
+        } else if a == "--no-verify" {
+            b.no_verify = true
+        } else if a == "--allow-tested" {
+            b.allow_tested = true
+        } else if a == "--emit-c" {
+            b.emit_c = true
+        } else if (a == "-o" || a == "--target" || a == "--cpu" || a == "-n" || a == "--seed" || a == "--timeout" || a == "--jobs") && i < len(args) - 1 {
+            let v = args[i + 1]
+            if a == "-o" {
+                b.out = v
+            } else if a == "--target" {
+                b.target = v
+            } else if a == "--cpu" {
+                b.cpu = v
+            } else if a == "-n" {
+                b.n = small_count(v)
+            } else if a == "--seed" {
+                b.seed = v
+            } else {
+                b.prove = push(b.prove, a)
+                b.prove = push(b.prove, v)
+            }
+            i = i + 1
+        } else if a == "--salt" && i < len(args) - 2 {
+            b.prove = push(b.prove, a)
+            b.prove = push(b.prove, args[i + 1])
+            b.prove = push(b.prove, args[i + 2])
+            i = i + 2
+        } else {
+            b.path = a
+        }
+        i = i + 1
+    }
+    return b
+}
+
+// What proving the program gave: whether every function that is not a
+// property is proved, and the diagnostics.
+struct Proofs {
+    ok: Bool,
+    notes: [Note],
+}
+
+// The proofs of the program at `b.path` (read as `units`), as `kei verify`
+// makes them, without running counterexamples or suggesting invariants; a
+// function the provers gave no answer for is not proved.
+fn proved(io: Io, b: Build, units: [load.Unit]) -> Proofs {
+    var pa = b.prove
+    pa = push(pa, b.path)
+    let pr = prove_all(io, prove_args(pa), false)
+    var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    ns = []
+    if len(pr.pkgs) == 0 {
+        return Proofs { ok: false, notes: ns }
+    }
+    let pk = pr.pkgs[0]
+    if !pk.ok {
+        return Proofs { ok: false, notes: notes_of(io, pk.diags) }
+    }
+    var texts = array(0, "")
+    if len(pr.texts) > 0 {
+        texts = pr.texts[0].v
+    }
+    var files = [b.path]
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u
+        decreases len(units) - u
+    {
+        files = push(files, units[u].file)
+        u = u + 1
+    }
+    let v = read_verdicts(pk.goals, texts, files)
+    let dis = lean_discharge(io, b.path, b.path, v.notes, v.reps)
+    ns = dis.notes
+    var ok = v.complete
+    var r = 0
+    while r < len(dis.reps)
+        invariant 0 <= r
+        decreases len(dis.reps) - r
+    {
+        if dis.reps[r].kind != "property" && dis.reps[r].status != "proved" {
+            ok = false
+        }
+        r = r + 1
+    }
+    var k = 0
+    while k < len(ns)
+        invariant 0 <= k
+        decreases len(ns) - k
+    {
+        if ns[k].d.code == "K0303" {
+            ok = false
+        }
+        k = k + 1
+    }
+    // a function without an answer
+    var g = 0
+    while g < len(pk.goals)
+        invariant 0 <= g
+        decreases len(pk.goals) - g
+    {
+        if !reported(dis.reps, pk.goals[g].name) {
+            let msg = "in `" + pk.goals[g].name + "`: the prover gave no answer"
+            ns = push(ns, note(load.Diag { code: "K0303", file: b.path, line: 0, col: 0, msg: msg, hint: "", reason: "" }))
+        }
+        g = g + 1
+    }
+    return Proofs { ok: ok, notes: ns }
+}
+
+fn reported(reps: [Rep], name: Str) -> Bool {
+    var i = 0
+    while i < len(reps)
+        invariant 0 <= i
+        decreases len(reps) - i
+    {
+        if reps[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Diagnostics as `kei build` prints them: as JSON on standard output
+// (`{"diagnostics": [...]}`), or as text on standard error.
+fn emit_plain(io: Io, ns: [Note], as_json: Bool) {
+    if !as_json {
+        emit(io, ns, false, false)
+        return
+    }
+    var ds = array(0, json.Null)
+    ds = []
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        ds = push(ds, note_json(ns[i]))
+        i = i + 1
+    }
+    os.print(io, pretty(json.Obj([member("diagnostics", json.Arr(ds))])) + "\n")
+}
+
+fn k0501(path: Str, msg: Str) -> load.Diag {
+    return load.Diag { code: "K0501", file: path, line: 0, col: 0, msg: msg, hint: "", reason: "" }
+}
+
+// The name of the program: a directory's own name, or a file's name
+// without its extension.
+fn stem_of(io: Io, path: Str) -> Str {
+    var p = path
+    if fs.is_dir(io, path) {
+        p = os.real_path(io, path)
+        if p == "" {
+            return "main"
+        }
+    }
+    while len(p) > 1 && p[len(p) - 1] == '/'
+        invariant 0 <= len(p)
+        decreases len(p)
+    {
+        p = substr(p, 0, len(p) - 1)
+    }
+    var start = len(p)
+    while start > 0 && p[start - 1] != '/'
+        invariant 0 <= start && start <= len(p)
+        decreases start
+    {
+        start = start - 1
+    }
+    var name = substr(p, start, len(p))
+    if !fs.is_dir(io, path) {
+        // the stem: up to the last `.`, unless the name begins with it
+        var dot = len(name) - 1
+        while dot > 0 && name[dot] != '.'
+            invariant dot < len(name)
+            decreases dot
+        {
+            dot = dot - 1
+        }
+        if dot > 0 {
+            name = substr(name, 0, dot)
+        }
+    }
+    if name == "" || name == "." || name == ".." || name == "/" {
+        return "main"
+    }
+    return name
+}
+
+// The system's directory for temporary files, as Rust's temp_dir.
+fn temp_dir(io: Io) -> Str {
+    let t = os.env(io, "TMPDIR")
+    if t == "" {
+        return "/tmp"
+    }
+    return t
+}
+
+// The file the C program is compiled from: named by its SHA-256 in the
+// cache (KEI_HOME/cache/cc), so the C compiler's own cache can reuse its
+// work when the C is unchanged; unless KEI_NO_CACHE is set, or the cache
+// cannot be written, when it is `stem`.c in a new directory (`work` when
+// there is one). "" when it cannot be written at all.
+fn c_file(io: Io, c: Str, stem: Str, work: Str) -> Str {
+    if !env_on(io, "KEI_NO_CACHE") {
+        let dir = kei_home(io) + "/cache/cc"
+        var made = false
+        match fs.mkdir_all(io, dir) {
+            Ok(_) => {
+                made = true
+            }
+            Err(e) => {}
+        }
+        if made {
+            let hex = substr(encoding.hex_encode(crypto.sha256(c)), 0, 16)
+            let p = dir + "/" + hex + ".c"
+            match fs.read(io, p) {
+                Ok(t) => {
+                    if t == c {
+                        return p
+                    }
+                }
+                Err(e) => {}
+            }
+            let tmp = dir + "/" + hex + "." + encoding.hex_encode(rand.bytes(io, 4)) + ".tmp"
+            var wrote = false
+            match fs.write(io, tmp, c) {
+                Ok(_) => {
+                    wrote = true
+                }
+                Err(e) => {}
+            }
+            if wrote {
+                match fs.rename(io, tmp, p) {
+                    Ok(_) => {
+                        return p
+                    }
+                    Err(e) => {
+                        match fs.remove(io, tmp) {
+                            Ok(_) => {}
+                            Err(e2) => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    var dir = work
+    if dir == "" {
+        dir = path_join(temp_dir(io), "kei-c-" + encoding.hex_encode(rand.bytes(io, 8)))
+        match fs.mkdir_all(io, dir) {
+            Ok(_) => {}
+            Err(e) => {
+                return ""
+            }
+        }
+    }
+    let p = path_join(dir, stem + ".c")
+    match fs.write(io, p, c) {
+        Ok(_) => {
+            return p
+        }
+        Err(e) => {
+            return ""
+        }
+    }
+}
