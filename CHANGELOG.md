@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- `kei verify` の証明の段取りを Kei 製にした（ロードマップ R6d3、ADR 0071）: `keifront --cli prove` がパッケージを並行に読み、検証キャッシュを引き、共有する関数を 1 回だけ証明し、残りをコア数の `keifront --serve` に配る。キャッシュの鍵は `compiler/cli/vkey.kei` が計算し、Rust 版と同じ鍵になる（隠しコマンド `kei __cache-keys [--kei] PATH`、`tests/cli_port.rs` が全パッケージで比べる）。`KEI_RUST_CLI=1` で Rust 版に戻せる
+- `kei verify` の証明の段取りを Kei 製にした（ロードマップ R6d3、ADR 0071）: `keifront --cli prove` がパッケージを並行に読み、検証キャッシュを引いたうえで、共有する関数は 1 回だけ証明するようにまとめ、残りをコア数ぶんの `keifront --serve` に配る。キャッシュの鍵は `compiler/cli/vkey.kei` が計算し、Rust 版と一致する（隠しコマンド `kei __cache-keys [--kei] PATH`、`tests/cli_port.rs` が全パッケージで比べる）。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei new`・`kei get`・`kei mod` とモジュールの解決（`kei.mod`・`kei.sum`・Minimal Version Selection・git での取得）を Kei 製にした（ロードマップ R6d2、ADR 0071）: `keifront` が自分でモジュールを探して build list を作る。`tests/cli_port.rs` が、ローカルの git リポジトリを相手にした一連の操作で、表示と `kei.mod`・`kei.sum` の中身が Rust 版と一致することを確かめる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei check` と `kei explain` を Kei 製にした（ロードマップ R6d1、ADR 0071）: Rust の `kei` が build list を付けて `keifront --cli check`・`--cli explain` を呼ぶ。診断の抜粋・修正案・`--json` の出力や、凍結した契約（`kei.spec`）との照合も `compiler/cli` が行う。`tests/cli_port.rs` が全ファイル・全パッケージ・誤りを含むプログラム・凍結したパッケージへの変更で、標準出力・標準エラー・終了コードが Rust 版と一字一句一致することを確かめる。隠しコマンド `kei __spec-record [--kei] PATH` は `kei spec-lock` が書く記録を両方の版で出す。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `keifront` を Rust 版フロントエンド（stage0）なしでビルドするようにした（ロードマップ R6c、ADR 0070）: `keifront` が自分自身から作った C（`compiler/seed/keifront.c`）を `kei` に埋め込み、初回はこれをコンパイルする。`compiler/` を変えた後で seed が古い場合は、seed から作った `keifront` で現在のソースの C を作ってからビルドする。seed は `KEI_REGEN=1 cargo test --test selfhost` で作り直せ、古ければテストが落ちる
