@@ -900,27 +900,34 @@ fn f64_text(ns: [SN], i: Int) -> Str {
     if s.v < 0 || ex.v < 0 || ex.v > 2047 || mt.v < 0 || mt.v >= 4503599627370496 || ex.w != 11 || mt.w != 52 {
         return ""
     }
+    return fp_text(s.v % 2 == 1, ex.v, mt.v)
+}
+
+// The text of the F64 with sign neg, biased exponent exv and mantissa mtv.
+fn fp_text(neg: Bool, exv: Int, mtv: Int) -> Str
+    requires 0 <= exv && exv <= 2047 && 0 <= mtv && mtv < 4503599627370496
+{
     var sign = ""
-    if s.v % 2 == 1 {
+    if neg {
         sign = "-"
     }
-    if ex.v == 2047 {
-        if mt.v != 0 {
+    if exv == 2047 {
+        if mtv != 0 {
             return "NaN.0"
         }
         return sign + "inf.0"
     }
-    if ex.v == 0 && mt.v == 0 {
+    if exv == 0 && mtv == 0 {
         return sign + "0.0"
     }
     // the value is m * 2^e
-    var m = mt.v
+    var m = mtv
     var e = -1074
-    if ex.v > 0 {
-        m = mt.v + 4503599627370496
-        e = ex.v - 1075
+    if exv > 0 {
+        m = mtv + 4503599627370496
+        e = exv - 1075
     }
-    let d = shortest(m, e, fp_bits(ex.v, mt.v))
+    let d = shortest(m, e, fp_bits(exv, mtv))
     let ds = d.digits
     let p = len(ds)
     let kk = d.k
@@ -944,6 +951,25 @@ fn f64_text(ns: [SN], i: Int) -> Str {
         mant = first + "." + rest
     }
     return sign + mant + "e" + to_str(kk - 1)
+}
+
+// The text of the F64 whose bits, read as a signed 64-bit integer, are b
+// (as Rust's `{:?}` writes it with ".0" added where it has no point): how
+// the test harness writes a solver seed of an F64 parameter.
+pub fn bits_text(b: Int) -> Str {
+    var u = b
+    var neg = false
+    if b < 0 {
+        // clear the sign bit: b + 2^63
+        u = b + 9223372036854775807 + 1
+        neg = true
+    }
+    let exv = u / 4503599627370496
+    let mtv = u % 4503599627370496
+    if exv > 2047 {
+        return ""
+    }
+    return fp_text(neg, exv, mtv)
 }
 
 // The text of the F64 nearest to a decimal literal, as Rust's `{:?}` writes

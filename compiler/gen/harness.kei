@@ -1,0 +1,1076 @@
+// The property-based test harness (roadmap R6b): generators, printers and
+// shrinkers for every value type, and a `main` that runs each testable
+// function on random inputs that satisfy its `requires`, checking its
+// contract at run time. It is the same C as `codegen::harness` in
+// src/codegen.rs.
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/genrt"
+// for the text of F64 seeds (verify.bits_text)
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
+
+// ---- extern tests (roadmap V9)
+
+fn has_sub(s: Str, sub: Str) -> Bool {
+    var i = 0
+    while len(sub) <= len(s) && i <= len(s) - len(sub)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if substr(s, i, i + len(sub)) == sub {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_suffix(s: Str, x: Str) -> Bool {
+    return len(x) <= len(s) && substr(s, len(s) - len(x), len(s)) == x
+}
+
+// Whether property-based testing can call this `extern fn`: no channel or
+// `inout` parameter, and no capability beyond `Rand` and `Clock`, so a call
+// has no effect outside the process.
+fn extern_testable(f: FDecl) -> Bool {
+    if f.kind != "extern" {
+        return false
+    }
+    var caps = 0
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && 0 <= caps && caps <= i
+        decreases len(f.params) - i
+    {
+        let t = f.params[i].ty
+        if is_chan(t) || f.params[i].byref {
+            return false
+        }
+        if is_cap(t) {
+            if t == "Io" || !only_rand_clock(t) {
+                return false
+            }
+            caps = caps + 1
+        }
+        i = i + 1
+    }
+    // an extern of the clock that returns nothing waits: it only takes time
+    return caps == 0 || f.ret != "()"
+}
+
+// "Rand", "Clock" or a set of them ("Rand+Clock").
+fn only_rand_clock(t: Str) -> Bool {
+    var start = 0
+    var i = 0
+    while i < len(t)
+        invariant 0 <= start && start <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        if t[i] == '+' {
+            if !rand_or_clock(substr(t, start, i)) {
+                return false
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return rand_or_clock(substr(t, start, len(t)))
+}
+
+fn rand_or_clock(m: Str) -> Bool {
+    return m == "Rand" || m == "Clock"
+}
+
+fn extern_test_suffix() -> Str {
+    return c_ident("@extern")
+}
+
+// Is f the test wrapper `NAME@extern` of a testable extern?
+fn is_extern_test(g: Prog, f: FDecl) -> Bool {
+    let sfx = extern_test_suffix()
+    if !has_suffix(f.name, sfx) {
+        return false
+    }
+    let e = find_fn(g, substr(f.name, 0, len(f.name) - len(sfx)))
+    return e >= 0 && e < len(g.fns) && extern_testable(g.fns[e]) && f.kind == "function"
+}
+
+// The program with a test wrapper `NAME@extern` for every testable `extern
+// fn`, imported ones included: same parameters and contract, and a body
+// that calls the C implementation, so the harness generates inputs that
+// satisfy `requires` and checks `ensures` on what the trusted code returns.
+pub fn with_extern_tests(g0: Prog) -> Prog {
+    var g = g0
+    var i = 0
+    while i < len(g0.fns)
+        invariant 0 <= i
+        decreases len(g0.fns) - i
+    {
+        let f = g0.fns[i]
+        if extern_testable(f) && 0 <= f.unit && f.unit < len(g.units) {
+            var units = g.units
+            g.units = array(0, units[0])
+            var p = units[f.unit].p
+            var nodes = p.nodes
+            p.nodes = array(0, parse.node(p, -1))
+            let at = decl_line(units[f.unit].p, f.name)
+            var args = array(0, 0)
+            var j = 0
+            while j < len(f.params)
+                invariant 0 <= j
+                decreases len(f.params) - j
+            {
+                args = push(args, len(nodes))
+                nodes = push(nodes, parse.Node { kind: "var", text: f.params[j].name, aux: "", num: 0, line: at.line, col: at.col, kids: array(0, 0) })
+                j = j + 1
+            }
+            let call_k = len(nodes)
+            nodes = push(nodes, parse.Node { kind: "call", text: f.name, aux: "", num: 0, line: at.line, col: at.col, kids: args })
+            var sk = "return"
+            if f.ret == "()" {
+                sk = "expr"
+            }
+            let stmt_k = len(nodes)
+            nodes = push(nodes, parse.Node { kind: sk, text: "", aux: "", num: 0, line: at.line, col: at.col, kids: [call_k] })
+            let body = len(nodes)
+            nodes = push(nodes, parse.Node { kind: "block", text: "", aux: "", num: 0, line: at.line, col: at.col, kids: [stmt_k] })
+            p.nodes = nodes
+            units[f.unit] = load.Unit { file: units[f.unit].file, p: p }
+            g.units = units
+            var w = f
+            w.name = f.name + extern_test_suffix()
+            w.kind = "function"
+            w.body = body
+            g.fns = push(g.fns, w)
+        }
+        i = i + 1
+    }
+    return g
+}
+
+struct At { line: Int, col: Int }
+
+// The position of the declaration of fn `name` in p.
+fn decl_line(p: parse.P, name: Str) -> At {
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i
+        decreases len(p.decls) - i
+    {
+        let n = parse.node(p, p.decls[i])
+        if n.kind == "fn" && n.text == name {
+            return At { line: n.line, col: n.col }
+        }
+        i = i + 1
+    }
+    return At { line: 0, col: 0 }
+}
+
+// ---- testable functions
+
+// Functions eligible for property-based testing: no capabilities, channels
+// or inout parameters (except the wrappers of externs), not imported, and
+// not the initial state of a protocol or actor (the explorer checks those).
+fn testable(g: Prog) -> [Int] {
+    var out = array(0, 0)
+    let dot = c_ident(".")
+    let init = c_ident("@init")
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i
+        decreases len(g.fns) - i
+    {
+        let f = g.fns[i]
+        let ext = is_extern_test(g, f)
+        var ok = f.name != "main" && f.kind != "spec" && f.kind != "extern" && f.kind != "lemma"
+        ok = ok && (ext || !has_sub(f.name, dot))
+        ok = ok && !has_suffix(f.name, init)
+        if ok && !ext {
+            var j = 0
+            while j < len(f.params)
+                invariant 0 <= j
+                decreases len(f.params) - j
+            {
+                let t = f.params[j].ty
+                if is_cap(t) || is_chan(t) || f.params[j].byref {
+                    ok = false
+                }
+                j = j + 1
+            }
+        }
+        if ok {
+            out = push(out, i)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Generators are keyed by base type id plus the alias name (empty if none).
+fn alias_suffix(g: Prog, t: Str) -> Str {
+    if find_type(g, t) >= 0 {
+        return t
+    }
+    if is_array(t) && scalar_alias(g, elem(t)) {
+        return "arr_" + elem(t)
+    }
+    return ""
+}
+
+fn scalar_alias(g: Prog, n: Str) -> Bool {
+    if find_type(g, n) < 0 || has_sub(n, "__box") {
+        return false
+    }
+    let b = base(g, n)
+    return b == "Int" || b == "Bool" || b == "Str"
+}
+
+fn gname(g: Prog, t: Str) -> Str {
+    return tid(g, t) + "_" + alias_suffix(g, t)
+}
+
+// ---- generators, printers and shrinkers
+
+pub fn harness_types(g: Prog) -> Str {
+    var types = ["Int", "Bool", "Str", "F64"]
+    var i = 0
+    while i < len(g.types)
+        invariant 0 <= i
+        decreases len(g.types) - i
+    {
+        types = push(types, g.types[i].name)
+        i = i + 1
+    }
+    let ord = ordered_types(g)
+    i = 0
+    while i < len(ord)
+        invariant 0 <= i
+        decreases len(ord) - i
+    {
+        types = push(types, ord[i])
+        i = i + 1
+    }
+    var elems = array(0, "")
+    i = 0
+    while i < len(types)
+        invariant 0 <= i
+        decreases len(types) - i
+    {
+        if find_type(g, types[i]) < 0 {
+            elems = push(elems, types[i])
+        }
+        i = i + 1
+    }
+    // recursive types (roadmap L3): generators past this depth pick the
+    // variant with the fewest fields and empty arrays, so values stay finite
+    var o = "static int kr_depth;\n#define KR_MAX_DEPTH 6\n"
+    var all = types
+    i = 0
+    while i < len(elems)
+        invariant 0 <= i
+        decreases len(elems) - i
+    {
+        all = push(all, "[" + elems[i] + "]")
+        i = i + 1
+    }
+    i = 0
+    while i < len(all)
+        invariant 0 <= i
+        decreases len(all) - i
+    {
+        let t = all[i]
+        let id = gname(g, t)
+        let ct = cty(g, t)
+        o = o + "static " + ct + " kg_" + id + "(void);\n"
+        o = o + "static void kp_" + id + "(" + ct + " v);\n"
+        o = o + "static int ks_" + id + "(" + ct + " v, int k, " + ct + " *out);\n"
+        i = i + 1
+    }
+    o = o + genrt.harness_scalars()
+    o = o + alias_gens(g)
+    o = o + composite_gens(g, ord)
+    i = 0
+    while i < len(elems)
+        invariant 0 <= i
+        decreases len(elems) - i
+    {
+        o = o + array_gen(g, elems[i])
+        i = i + 1
+    }
+    return o
+}
+
+// Aliases: rejection sampling over the base generator.
+fn alias_gens(g: Prog) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(g.types)
+        invariant 0 <= i
+        decreases len(g.types) - i
+    {
+        let n = g.types[i].name
+        let b = base(g, g.types[i].base)
+        let bid = tid(g, b)
+        let ct = cty(g, b)
+        if has_sub(n, "__box") && is_array(b) {
+            // a box of a recursive type: always exactly one element
+            let e = elem(b)
+            let eg = gname(g, e)
+            let ect = cty(g, e)
+            o = o + "static " + ct + " kg_" + bid + "_" + n + "(void) { kei_arr *a = kei_arr_alloc(1, sizeof(" + ect + "), 0); ((" + ect + " *)a->data)[0] = kg_" + eg
+                + "(); return a; }\n"
+            o = o + "static void kp_" + bid + "_" + n + "(" + ct + " v) { kp_" + eg + "(((" + ect + " *)v->data)[0]); }\n"
+            o = o + "static int ks_" + bid + "_" + n + "(" + ct + " v, int k, " + ct + " *out) { (void)v; (void)k; (void)out; return 0; }\n"
+        } else {
+            if scalar_alias(g, n) {
+                // arrays of this refinement: elements from its generator;
+                // shrinking only drops elements, so every element keeps
+                // satisfying the type
+                o = o + "static " + ct + " kg_" + bid + "_" + n + "(void);\n"
+                o = o + "static kei_arr *kg_arr_" + bid + "_arr_" + n
+                    + "(void) { uint64_t c = kr_next() % 10; int64_t len = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24)); kei_arr *a = kei_arr_alloc(len, sizeof("
+                    + ct + "), 0); for (int64_t i = 0; i < len; i++) ((" + ct + " *)a->data)[i] = kg_" + bid + "_" + n + "(); return a; }\n"
+                o = o + "static void kp_arr_" + bid + "_arr_" + n + "(kei_arr *a) { kp_arr_" + bid + "_(a); }\n"
+                o = o + "static int ks_arr_" + bid + "_arr_" + n + "(kei_arr *a, int k, kei_arr **out) { return k < a->len ? ks_arr_" + bid + "_(a, k, out) : 0; }\n"
+            }
+            let fw = fixed_range(n)
+            if fw.lo != "" {
+                // fixed-width integers (ADR 0017): the whole range, edges included
+                let lo = fw.lo
+                let hi = fw.hi
+                o = o + "static int64_t kg_" + bid + "_" + n + "(void) { static const int64_t e[] = { " + lo + ", " + lo + " + 1, " + hi + " - 1, " + hi
+                    + ", 0, 1 }; uint64_t c = kr_next() % 4; if (c == 0) return e[kr_next() % 6]; if (c == 1) { int64_t x = (int64_t)(kr_next() % 21) - 10; if (x >= " + lo
+                    + ") return x; } return " + lo + " + (int64_t)(kr_next() % (uint64_t)(" + hi + " - " + lo + " + 1)); }\n"
+                o = o + "static void kp_" + bid + "_" + n + "(int64_t v) { kp_" + bid + "_(v); }\n"
+                o = o + "static int ks_" + bid + "_" + n + "(int64_t v, int k, int64_t *out) { return ks_" + bid + "_(v, k, out); }\n"
+            } else {
+                o = o + "static " + ct + " kg_" + bid + "_" + n + "(void) { for (int i = 0; i < 1000; i++) { " + ct + " x = kg_" + bid + "_(); if (kt_" + n
+                    + "(x)) return x; } return kg_" + bid + "_(); }\n"
+                o = o + "static void kp_" + bid + "_" + n + "(" + ct + " v) { kp_" + bid + "_(v); }\n"
+                o = o + "static int ks_" + bid + "_" + n + "(" + ct + " v, int k, " + ct + " *out) { return ks_" + bid + "_(v, k, out); }\n"
+            }
+        }
+        i = i + 1
+    }
+    return o
+}
+
+struct Range { lo: Str, hi: Str }
+
+fn fixed_range(n: Str) -> Range {
+    if n == c_ident("std/core.Byte") {
+        return Range { lo: "0", hi: "255" }
+    }
+    if n == c_ident("std/core.U16") {
+        return Range { lo: "0", hi: "65535" }
+    }
+    if n == c_ident("std/core.U32") {
+        return Range { lo: "0", hi: "4294967295" }
+    }
+    if n == c_ident("std/core.I32") {
+        return Range { lo: "-2147483648", hi: "2147483647" }
+    }
+    return Range { lo: "", hi: "" }
+}
+
+// Structs and enums.
+fn composite_gens(g: Prog, ord: [Str]) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(ord)
+        invariant 0 <= i
+        decreases len(ord) - i
+    {
+        let n = ord[i]
+        let ct = "k_" + n
+        let si = find_struct(g, n)
+        let ei = find_enum(g, n)
+        if si >= 0 && si < len(g.structs) {
+            let fs = g.structs[si].fields
+            var gen = "static " + ct + " kg_" + n + "_(void) { " + ct + " v; memset(&v, 0, sizeof v); kr_depth++; "
+            var pr = "static void kp_" + n + "_(" + ct + " v) { printf(\"{\"); "
+            var j = 0
+            while j < len(fs)
+                invariant 0 <= j
+                decreases len(fs) - j
+            {
+                let f = fs[j].name
+                gen = gen + "v." + f + " = kg_" + gname(g, fs[j].ty) + "(); "
+                var comma = ""
+                if j > 0 {
+                    comma = ","
+                }
+                pr = pr + "printf(\"" + comma + "\\\"" + f + "\\\":\"); kp_" + gname(g, fs[j].ty) + "(v." + f + "); "
+                j = j + 1
+            }
+            o = o + gen + "kr_depth--; return v; }\n" + pr + "printf(\"}\"); }\n"
+        } else if ei >= 0 && ei < len(g.enums) {
+            let vs = g.enums[ei].variants
+            // the variant with the fewest fields (the first of them)
+            var leaf = 0
+            var j = 0
+            while j < len(vs)
+                invariant 0 <= j && 0 <= leaf && leaf <= j
+                decreases len(vs) - j
+            {
+                if leaf < len(vs) && len(vs[j].fields) < len(vs[leaf].fields) {
+                    leaf = j
+                }
+                j = j + 1
+            }
+            var gen = "static " + ct + " kg_" + n + "_(void) { " + ct + " v; memset(&v, 0, sizeof v); kr_depth++; switch (kr_depth > KR_MAX_DEPTH ? " + to_str(leaf)
+                + " : kr_next() % " + to_str(len(vs)) + ") { "
+            var pr = "static void kp_" + n + "_(" + ct + " v) { switch (v.tag) { "
+            var vi = 0
+            while vi < len(vs)
+                invariant 0 <= vi
+                decreases len(vs) - vi
+            {
+                let v = vs[vi]
+                let sv = to_str(vi)
+                gen = gen + "case " + sv + ": v.tag = " + sv + "; "
+                if len(v.fields) == 0 {
+                    pr = pr + "case " + sv + ": printf(\"\\\"" + v.name + "\\\"\"); break; "
+                } else {
+                    pr = pr + "case " + sv + ": printf(\"{\\\"" + v.name + "\\\":[\"); "
+                    var m = 0
+                    while m < len(v.fields)
+                        invariant 0 <= m
+                        decreases len(v.fields) - m
+                    {
+                        let fld = "v." + v.name + "__" + to_str(m)
+                        gen = gen + fld + " = kg_" + gname(g, v.fields[m]) + "(); "
+                        if m > 0 {
+                            pr = pr + "printf(\",\"); "
+                        }
+                        pr = pr + "kp_" + gname(g, v.fields[m]) + "(" + fld + "); "
+                        m = m + 1
+                    }
+                    pr = pr + "printf(\"]}\"); break; "
+                }
+                gen = gen + "break; "
+                vi = vi + 1
+            }
+            o = o + gen + "} kr_depth--; return v; }\n" + pr + "} }\n"
+        }
+        o = o + "static int ks_" + n + "_(" + ct + " v, int k, " + ct + " *out) { (void)v; (void)k; (void)out; return 0; }\n"
+        i = i + 1
+    }
+    return o
+}
+
+// Arrays of an element type.
+fn array_gen(g: Prog, et: Str) -> Str {
+    let eid = tid(g, et)
+    let ect = cty(g, et)
+    let id = "arr_" + eid
+    var es = "0"
+    if et == "Int" || et == "Bool" {
+        es = "1"
+    }
+    var o = "static kei_arr *kg_" + id + "_(void) {\n"
+    o = o + "    uint64_t c = kr_next() % 10; int64_t n = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24));\n"
+    o = o + "    kei_arr *a = kei_arr_alloc(n, sizeof(" + ect + "), 0);\n"
+    o = o + "    for (int64_t i = 0; i < n; i++) ((" + ect + " *)a->data)[i] = kg_" + eid + "_();\n"
+    o = o + "    return a;\n}\n"
+    o = o + "static void kp_" + id + "_(kei_arr *a) { printf(\"[\"); for (int64_t i = 0; i < a->len; i++) { if (i) printf(\",\"); kp_" + eid + "_(((" + ect
+        + " *)a->data)[i]); } printf(\"]\"); }\n"
+    o = o + "static int ks_" + id + "_(kei_arr *a, int k, kei_arr **out) {\n"
+    o = o + "    if (k < a->len) {\n"
+    o = o + "        kei_arr *b = kei_arr_alloc(a->len - 1, sizeof(" + ect + "), 0);\n"
+    o = o + "        for (int64_t i = 0, j = 0; i < a->len; i++) if (i != k) ((" + ect + " *)b->data)[j++] = ((" + ect + " *)a->data)[i];\n"
+    o = o + "        *out = b; return 1;\n    }\n"
+    o = o + "    k -= (int)a->len;\n"
+    o = o + "    if (!" + es + ") return 0;\n"
+    o = o + "    for (int64_t i = 0; i < a->len; i++) {\n"
+    o = o + "        for (int s = 0; s < 3; s++) {\n"
+    o = o + "            " + ect + " c;\n"
+    o = o + "            if (!ks_" + eid + "_(((" + ect + " *)a->data)[i], s, &c)) break;\n"
+    o = o + "            if (k-- == 0) {\n"
+    o = o + "                kei_arr *b = kei_arr_alloc(a->len, sizeof(" + ect + "), 0);\n"
+    o = o + "                memcpy(b->data, a->data, (size_t)(a->len * (int64_t)sizeof(" + ect + ")));\n"
+    o = o + "                ((" + ect + " *)b->data)[i] = c; *out = b; return 1;\n"
+    o = o + "            }\n        }\n    }\n    return 0;\n}\n"
+    return o
+}
+
+// ---- the harness
+
+// Inputs to run first (solver seeds and saved regressions), one row of
+// argument values per line `NAME V1 V2 ...` (an F64 as its bits).
+pub struct Ints { vs: [Int] }
+pub struct Seeds { fns: [Str], rows: [Ints] }
+
+pub fn no_seeds() -> Seeds {
+    return Seeds { fns: array(0, ""), rows: array(0, Ints { vs: array(0, 0) }) }
+}
+
+// The seeds written one per line as `NAME V1 V2 ...`.
+pub fn parse_seeds(text: Str) -> Seeds {
+    var out = no_seeds()
+    var words = array(0, "")
+    // a last line without its newline ends too
+    let t = text + "\n"
+    var start = 0
+    var i = 0
+    while i < len(t)
+        invariant 0 <= start && start <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        let end_line = t[i] == '\n'
+        if end_line || t[i] == ' ' {
+            if i > start {
+                words = push(words, substr(t, start, i))
+            }
+            start = i + 1
+        }
+        if end_line {
+            if len(words) > 0 {
+                var vs = array(0, 0)
+                var j = 1
+                while j < len(words)
+                    invariant 1 <= j
+                    decreases len(words) - j
+                {
+                    vs = push(vs, int_of(words[j]))
+                    j = j + 1
+                }
+                out.fns = push(out.fns, words[0])
+                out.rows = push(out.rows, Ints { vs: vs })
+            }
+            words = array(0, "")
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// A decimal integer that fits in 64 bits (0 if it is not one).
+fn int_of(w: Str) -> Int {
+    var neg = false
+    var i = 0
+    if len(w) > 0 && w[0] == '-' {
+        neg = true
+        i = 1
+    }
+    // accumulated as a negative number, which reaches the minimum
+    var n = 0
+    while i < len(w)
+        invariant 0 <= i && n <= 0
+        decreases len(w) - i
+    {
+        let d = w[i] - '0'
+        if d < 0 || d > 9 || n < -922337203685477580 || (n == -922337203685477580 && d > 8) {
+            return 0
+        }
+        n = n * 10 - d
+        i = i + 1
+    }
+    if neg {
+        return n
+    }
+    if n == -9223372036854775807 - 1 {
+        return 0
+    }
+    return 0 - n
+}
+
+// The C initializers of f's seeds: `{ .a = INT64_C(1), ... }`, and how many.
+struct SeedRows { text: Str, n: Int }
+
+fn seed_rows(g: Prog, f: FDecl, seeds: Seeds) -> SeedRows {
+    var text = ""
+    var n = 0
+    var i = 0
+    while i < len(seeds.fns) && i < len(seeds.rows)
+        invariant 0 <= i && 0 <= n && n <= i
+        decreases len(seeds.fns) - i
+    {
+        let r = seeds.rows[i].vs
+        if seeds.fns[i] == f.name && len(r) == len(f.params) {
+            var parts = ""
+            var j = 0
+            while j < len(r) && j < len(f.params)
+                invariant 0 <= j
+                decreases len(r) - j
+            {
+                let pn = f.params[j].name
+                let b = base(g, f.params[j].ty)
+                var lit = "INT64_C(" + to_str(r[j]) + ")"
+                if r[j] == -9223372036854775807 - 1 {
+                    lit = "INT64_MIN"
+                }
+                if j > 0 {
+                    parts = parts + ", "
+                }
+                if b == "F64" {
+                    // the seed holds the bits of the value
+                    parts = parts + "." + pn + " = " + verify.bits_text(r[j])
+                } else if b == "Bool" {
+                    parts = parts + "." + pn + " = (" + lit + " != 0)"
+                } else {
+                    parts = parts + "." + pn + " = " + lit
+                }
+                j = j + 1
+            }
+            if n > 0 {
+                text = text + ", "
+            }
+            text = text + "{ " + parts + " }"
+            n = n + 1
+        }
+        i = i + 1
+    }
+    if n == 0 {
+        text = "{ 0 }"
+    }
+    return SeedRows { text: text, n: n }
+}
+
+struct Lens { names: [Str], ks: [Int] }
+
+// The conjuncts of a `requires` (split at `&&`).
+fn conjuncts(p: parse.P, k: Int, inout out: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if n.kind == "bin" && n.text == "&&" && fuel > 0 {
+        conjuncts(p, kid(n, 0), &out, fuel - 1)
+        conjuncts(p, kid(n, 1), &out, fuel - 1)
+        return
+    }
+    out = push(out, k)
+}
+
+// `Str` parameters whose length a `requires` conjunct fixes (`len(key) ==
+// 32`): random strings almost never have it, so the harness generates
+// strings of that length instead of discarding nearly every case.
+fn fixed_lengths(g: Prog, f: FDecl) -> Lens {
+    var out = Lens { names: array(0, ""), ks: array(0, 0) }
+    if f.unit < 0 || f.unit >= len(g.units) {
+        return out
+    }
+    let p = g.units[f.unit].p
+    var cs = array(0, 0)
+    var i = 0
+    while i < len(f.pres)
+        invariant 0 <= i
+        decreases len(f.pres) - i
+    {
+        conjuncts(p, f.pres[i], &cs, len(p.nodes))
+        i = i + 1
+    }
+    var c = 0
+    while c < len(cs)
+        invariant 0 <= c
+        decreases len(cs) - c
+    {
+        let e = parse.node(p, cs[c])
+        if e.kind == "bin" && e.text == "==" {
+            var side = 0
+            while side < 2
+                invariant 0 <= side
+                decreases 2 - side
+            {
+                let l = parse.node(p, kid(e, side))
+                let r = parse.node(p, kid(e, 1 - side))
+                if l.kind == "call" && l.text == "len" && len(l.kids) == 1 && r.kind == "int" {
+                    let v = parse.node(p, l.kids[0])
+                    if v.kind == "var" && 0 <= r.num && r.num <= 1048576 && str_param(g, f, v.text) && !has_str(out.names, v.text) {
+                        out.names = push(out.names, v.text)
+                        out.ks = push(out.ks, r.num)
+                    }
+                }
+                side = side + 1
+            }
+        }
+        c = c + 1
+    }
+    return out
+}
+
+fn str_param(g: Prog, f: FDecl, name: Str) -> Bool {
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        if f.params[i].name == name && base(g, f.params[i].ty) == "Str" {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The string lengths compared with `len(..)` in the tree at k.
+fn len_consts(p: parse.P, k: Int, inout out: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    let n = parse.node(p, k)
+    if n.kind == "bin" {
+        let op = n.text
+        if op == "==" || op == "<=" || op == "<" || op == ">=" || op == ">" {
+            var side = 0
+            while side < 2
+                invariant 0 <= side
+                decreases 2 - side
+            {
+                let l = parse.node(p, kid(n, side))
+                let r = parse.node(p, kid(n, 1 - side))
+                if l.kind == "call" && l.text == "len" && r.kind == "int" && 1 <= r.num && r.num <= 65536 && !has_int(out, r.num) {
+                    out = push(out, r.num)
+                }
+                side = side + 1
+            }
+        }
+        len_consts(p, kid(n, 0), &out, fuel - 1)
+        len_consts(p, kid(n, 1), &out, fuel - 1)
+    } else if n.kind == "neg" || n.kind == "not" {
+        len_consts(p, kid(n, 0), &out, fuel - 1)
+    }
+}
+
+fn has_int(xs: [Int], x: Int) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The package of a C name (before its last `.`), or "".
+fn pkg_of(n: Str) -> Str {
+    let dot = c_ident(".")
+    var i = len(n) - len(dot)
+    while i >= 0
+        invariant i <= len(n) - len(dot)
+        decreases i + 1
+    {
+        if substr(n, i, i + len(dot)) == dot {
+            return substr(n, 0, i)
+        }
+        i = i - 1
+    }
+    return ""
+}
+
+// String lengths that the contracts of an extern's package compare with
+// `len(..)` (`len(key) == 32`, `len(result) == 1120`), and a few lengths
+// past a hash block.
+fn length_hints(g: Prog, f: FDecl) -> [Int] {
+    let own = pkg_of(f.name)
+    if own == "" {
+        return [200, 1000]
+    }
+    var out = array(0, 0)
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i
+        decreases len(g.fns) - i
+    {
+        let h = g.fns[i]
+        if pkg_of(h.name) == own && 0 <= h.unit && h.unit < len(g.units) {
+            let p = g.units[h.unit].p
+            var j = 0
+            while j < len(h.pres)
+                invariant 0 <= j
+                decreases len(h.pres) - j
+            {
+                len_consts(p, h.pres[j], &out, len(p.nodes))
+                j = j + 1
+            }
+            j = 0
+            while j < len(h.posts)
+                invariant 0 <= j
+                decreases len(h.posts) - j
+            {
+                len_consts(p, h.posts[j], &out, len(p.nodes))
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    if !has_int(out, 200) {
+        out = push(out, 200)
+    }
+    if !has_int(out, 1000) {
+        out = push(out, 1000)
+    }
+    return sorted_ints(out)
+}
+
+fn sorted_ints(xs: [Int]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        var next = array(0, 0)
+        var placed = false
+        var j = 0
+        while j < len(out)
+            invariant 0 <= j
+            decreases len(out) - j
+        {
+            if !placed && xs[i] < out[j] {
+                next = push(next, xs[i])
+                placed = true
+            }
+            next = push(next, out[j])
+            j = j + 1
+        }
+        if !placed {
+            next = push(next, xs[i])
+        }
+        out = next
+        i = i + 1
+    }
+    return out
+}
+
+// The test functions of one testable function: its argument record, the
+// generator, the run, the printer, the outputs mode and the shrinker.
+fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
+    let name = f.name
+    var fields = ""
+    var args = ""
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        fields = fields + " " + cty(g, f.params[i].ty) + " " + f.params[i].name + ";"
+        if i > 0 {
+            args = args + ", "
+        }
+        args = args + "a->" + f.params[i].name
+        i = i + 1
+    }
+    if len(f.params) == 0 {
+        fields = " char _d;"
+    }
+    var o = "typedef struct {" + fields + " } ka_" + name + ";\n"
+    let fixed = fixed_lengths(g, f)
+    // the test of an extern also tries the string lengths its package's
+    // contracts name (keys, nonces, ciphertexts), which random lengths would
+    // never reach, so the checks behind them run too
+    var hints = array(0, 0)
+    if is_extern_test(g, f) {
+        hints = length_hints(g, f)
+    }
+    var hl = ""
+    var h = 0
+    while h < len(hints)
+        invariant 0 <= h
+        decreases len(hints) - h
+    {
+        if h > 0 {
+            hl = hl + ", "
+        }
+        hl = hl + to_str(hints[h])
+        h = h + 1
+    }
+    // a capability (only an extern's test wrapper has one) is a token with
+    // no value: zero, and nothing to print or shrink
+    var gen = ""
+    var print = ""
+    var shrink = ""
+    var pi = 0
+    i = 0
+    while i < len(f.params)
+        invariant 0 <= i && 0 <= pi && pi <= i
+        decreases len(f.params) - i
+    {
+        let pn = f.params[i].name
+        let pt = f.params[i].ty
+        if !is_cap(pt) {
+            var fk = -1
+            var j = 0
+            while j < len(fixed.names) && j < len(fixed.ks)
+                invariant 0 <= j
+                decreases len(fixed.names) - j
+            {
+                if fk < 0 && fixed.names[j] == pn {
+                    fk = fixed.ks[j]
+                }
+                j = j + 1
+            }
+            if fk >= 0 {
+                gen = gen + "a." + pn + " = kg_str_len(" + to_str(fk) + "); "
+            } else if len(hints) > 0 && base(g, pt) == "Str" {
+                gen = gen + "{ static const int64_t h[] = { " + hl + " }; a." + pn + " = kr_next() % 2 ? kg_str_len(h[kr_next() % " + to_str(len(hints))
+                    + "]) : kg_str_(); } "
+            } else {
+                gen = gen + "a." + pn + " = kg_" + gname(g, pt) + "(); "
+            }
+            if pi > 0 {
+                print = print + "printf(\",\"); "
+            }
+            print = print + "printf(\"\\\"" + pn + "\\\":\"); kp_" + gname(g, pt) + "(a->" + pn + "); "
+            shrink = shrink + "    for (int k = 0; k < 4096; k++) { ka_" + name + " c = *a; if (!ks_" + gname(g, pt) + "(a->" + pn + ", k, &c." + pn + ")) break; if (krun_" + name
+                + "(&c) == 1) { *a = c; return 1; } }\n"
+            pi = pi + 1
+        }
+        i = i + 1
+    }
+    // what the function returns, printed (`--outputs`)
+    var keep = "(void)"
+    var show = "printf(\"null\");"
+    if base(g, f.ret) != "()" {
+        keep = cty(g, f.ret) + " r = "
+        show = "kp_" + gname(g, f.ret) + "(r);"
+    }
+    o = o + "static ka_" + name + " kgen_" + name + "(void) { ka_" + name + " a; memset(&a, 0, sizeof a); " + gen + "return a; }\n"
+    o = o + "static int krun_" + name + "(const ka_" + name + " *a) {\n"
+    o = o + "    (void)a;\n"
+    o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; kr_disarm(); return 1; }\n"
+    o = o + "    kr_arm();\n"
+    o = o + "    if (!k_" + name + "__pre(" + args + ")) { kr_disarm(); return 2; }\n"
+    o = o + "    kei_testing = 1;\n"
+    o = o + "    (void)k_" + name + "(" + args + ");\n"
+    o = o + "    kei_testing = 0;\n"
+    o = o + "    kr_disarm();\n"
+    o = o + "    return 0;\n}\n"
+    o = o + "static void kprint_" + name + "(const ka_" + name + " *a) { (void)a; printf(\"{\"); " + print + "printf(\"}\"); }\n"
+    o = o + "static int kout_" + name + "(const ka_" + name + " *a, uint64_t it) {\n"
+    o = o + "    (void)a;\n"
+    o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; kr_disarm(); kr_out_open = 0; printf(\",\\\"fail\\\":\"); kr_json_str(kei_fail_msg); printf(\"}\\n\"); return 1; }\n"
+    o = o + "    kr_arm();\n"
+    o = o + "    if (!k_" + name + "__pre(" + args + ")) { kr_disarm(); printf(\"{\\\"fn\\\":\\\"" + name
+        + "\\\",\\\"i\\\":%llu,\\\"discard\\\":true}\\n\", (unsigned long long)it); return 2; }\n"
+    o = o + "    kr_disarm();\n"
+    o = o + "    printf(\"{\\\"fn\\\":\\\"" + name + "\\\",\\\"i\\\":%llu,\\\"input\\\":\", (unsigned long long)it); kprint_" + name + "(a);\n"
+    o = o + "    fflush(stdout);\n"
+    o = o + "    kr_out_open = 1;\n"
+    o = o + "    kr_arm();\n"
+    o = o + "    kei_testing = 1;\n"
+    o = o + "    " + keep + "k_" + name + "(" + args + ");\n"
+    o = o + "    kei_testing = 0;\n"
+    o = o + "    kr_disarm();\n"
+    o = o + "    kr_out_open = 0;\n"
+    o = o + "    printf(\",\\\"out\\\":\"); " + show + " printf(\"}\\n\");\n"
+    o = o + "    return 0;\n}\n"
+    o = o + "static int kshrink_" + name + "(ka_" + name + " *a) {\n" + shrink + "    return 0;\n}\n"
+    // solver seeds (scalar-only functions) and saved regressions
+    let rows = seed_rows(g, f, seeds)
+    o = o + "static const ka_" + name + " kseeds_" + name + "[] = { " + rows.text + " };\nstatic const int knseeds_" + name + " = " + to_str(rows.n) + ";\n"
+    return o
+}
+
+// The harness: the prelude, the types' generators, each testable
+// function's test functions and `main`, which runs `iterations` cases of
+// each from `seed`.
+pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
+    var o = genrt.harness_prelude() + harness_types(g)
+    let fns = testable(g)
+    var i = 0
+    while i < len(fns)
+        invariant 0 <= i
+        decreases len(fns) - i
+    {
+        if 0 <= fns[i] && fns[i] < len(g.fns) {
+            o = o + fn_harness(g, g.fns[fns[i]], seeds)
+        }
+        i = i + 1
+    }
+    let ss = to_str(seed)
+    o = o + "int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
+    // `--outputs NAME...`: the seeds and then the random inputs of each named
+    // function, one line each with what it returned (roadmap X9)
+    o = o + "    if (kr_outputs(argc, argv)) {\n"
+    i = 0
+    while i < len(fns)
+        invariant 0 <= i
+        decreases len(fns) - i
+    {
+        if 0 <= fns[i] && fns[i] < len(g.fns) {
+            let f = g.fns[fns[i]]
+            let name = f.name
+            var iters = to_str(iterations)
+            if len(f.params) == 0 {
+                iters = "1"
+            }
+            o = o + "        if (kr_skipped(argc, argv, \"" + name + "\")) {\n"
+            o = o + "            kr_state = " + ss + "ULL ^ 0x9E3779B97F4A7C15ULL;\n"
+            o = o + "            kr_cur_fn = \"" + name + "\";\n"
+            o = o + "            for (uint64_t it = 0, ran = 0; ran < " + iters + "ULL && it < " + iters + "ULL * 20; it++) {\n"
+            o = o + "                ka_" + name + " a = it < (uint64_t)knseeds_" + name + " ? kseeds_" + name + "[it] : kgen_" + name + "();\n"
+            o = o + "                if (kout_" + name + "(&a, it) != 2) ran++;\n"
+            o = o + "            }\n        }\n"
+        }
+        i = i + 1
+    }
+    o = o + "        return 0;\n    }\n"
+    i = 0
+    while i < len(fns)
+        invariant 0 <= i
+        decreases len(fns) - i
+    {
+        if 0 <= fns[i] && fns[i] < len(g.fns) {
+            let f = g.fns[fns[i]]
+            o = o + fn_main(f.name, len(f.params) == 0, iterations, ss)
+        }
+        i = i + 1
+    }
+    return o + "    return failures ? 1 : 0;\n}\n"
+}
+
+// The block of `main` that tests one function.
+fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
+    // a function without parameters (an `example`, say) behaves the same every run
+    var iters = to_str(iterations)
+    if no_params {
+        iters = "1"
+    }
+    var o = "    {\n"
+    o = o + "        const uint64_t kiters = " + iters + "ULL;\n"
+    o = o + "        kr_state = " + ss + "ULL ^ 0x9E3779B97F4A7C15ULL;\n"
+    o = o + "        uint64_t tests = 0, discarded = 0; int failed = kr_skipped(argc, argv, \"" + name + "\");\n"
+    o = o + "        kr_cur_fn = \"" + name + "\";\n"
+    o = o + "        /* KEI_REPLAY: first run each seed once on its own and report it\n"
+    o = o + "           (`kei verify` replays counterexamples this way, roadmap X2) */\n"
+    o = o + "        if (getenv(\"KEI_REPLAY\") && !failed) {\n"
+    o = o + "            for (int k = 0; k < knseeds_" + name + "; k++) {\n"
+    o = o + "                ka_" + name + " a = kseeds_" + name + "[k];\n"
+    o = o + "                int r = krun_" + name + "(&a);\n"
+    o = o + "                printf(\"{\\\"fn\\\":\\\"" + name
+        + "\\\",\\\"replay\\\":%d,\\\"status\\\":\\\"%s\\\",\\\"line\\\":%d,\\\"message\\\":\", k, r == 1 ? \"fail\" : r == 2 ? \"discard\" : \"pass\", r == 1 ? kei_fail_line : 0);\n"
+    o = o + "                kr_json_str(r == 1 ? kei_fail_msg : \"\"); printf(\"}\\n\");\n"
+    o = o + "            }\n        }\n"
+    o = o + "        for (uint64_t it = 0; !failed && tests < kiters && discarded < kiters * 20; it++) {\n"
+    o = o + "            ka_" + name + " a = it < (uint64_t)knseeds_" + name + " ? kseeds_" + name + "[it] : kgen_" + name + "();\n"
+    o = o + "            kr_cur_tests = tests; kr_cur_discarded = discarded;\n"
+    o = o + "            int r = krun_" + name + "(&a);\n"
+    o = o + "            if (r == 2) { discarded++; continue; }\n"
+    o = o + "            tests++;\n"
+    o = o + "            if (r == 1) {\n"
+    o = o + "                const char *msg = kei_fail_msg; int line = kei_fail_line;\n"
+    o = o + "                for (int step = 0; step < 2000 && kshrink_" + name + "(&a); step++) { }\n"
+    o = o + "                krun_" + name + "(&a);\n"
+    o = o + "                if (kei_fail_msg) { msg = kei_fail_msg; line = kei_fail_line; }\n"
+    o = o + "                printf(\"{\\\"fn\\\":\\\"" + name
+        + "\\\",\\\"status\\\":\\\"fail\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu,\\\"seed_index\\\":%lld,\\\"line\\\":%d,\\\"message\\\":\", (unsigned long long)tests, (unsigned long long)discarded, it < (uint64_t)knseeds_"
+        + name + " ? (long long)it : -1LL, line);\n"
+    o = o + "                kr_json_str(msg); printf(\",\\\"input\\\":\"); kprint_" + name + "(&a); printf(\"}\\n\");\n"
+    o = o + "                failed = 1; failures++; break;\n"
+    o = o + "            }\n        }\n"
+    o = o + "        if (!failed) {\n"
+    o = o + "            const char *st = tests >= kiters ? \"pass\" : (tests >= 100 || tests * 2 >= kiters) ? \"weak\" : \"gave_up\";\n"
+    o = o + "            printf(\"{\\\"fn\\\":\\\"" + name
+        + "\\\",\\\"status\\\":\\\"%s\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu}\\n\", st, (unsigned long long)tests, (unsigned long long)discarded);\n"
+    o = o + "        }\n    }\n"
+    return o
+}
