@@ -191,6 +191,52 @@ fn protocols_report_what_the_rust_command_reported() {
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
 
+/// `kei build` and `kei run` (roadmap R6d8): the same diagnostics, the
+/// same refusal or acceptance of unproven functions, the same program, and
+/// with `kei run` the same output and exit status.
+#[test]
+fn build_does_what_the_rust_command_did() {
+    let tmp = std::env::temp_dir().join(format!("kei-cli-port-build-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    struct Gone(std::path::PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = Gone(tmp);
+    let mut cases = vec![];
+    let paths = [
+        "examples/hello.kei",
+        "examples/bugs.kei",
+        "examples/tested.kei",
+        "examples/wc",
+        "std/strmap",
+        "tests/protocol/bad_params.kei",
+        "no/such/file.kei",
+    ];
+    for (i, p) in paths.iter().enumerate() {
+        for (j, flags) in [&[][..], &["--json"], &["--no-verify"], &["--allow-tested"], &["--allow-tested", "--json"]].iter().enumerate() {
+            let out = dir.0.join(format!("p{i}-{j}")).display().to_string();
+            let mut a = vec!["build".to_string(), "-o".to_string(), out];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.push(p.to_string());
+            cases.push(a);
+        }
+    }
+    for p in ["examples/hello.kei", "examples/verified.kei", "examples/bugs.kei", "examples/wc"] {
+        for flags in [&[][..], &["--json"], &["--no-verify"]] {
+            let mut a = vec!["run".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.push(p.to_string());
+            cases.push(a);
+        }
+    }
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}
+
 /// `kei test` (roadmap R6d5): the same results and report, as text and as
 /// JSON, with saved regression inputs run first.
 #[test]

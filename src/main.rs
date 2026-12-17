@@ -1389,7 +1389,42 @@ fn cmd_c(args: &[String]) -> i32 {
     }
 }
 
+/// `kei build` and `kei run`: in keifront (ADR 0071, roadmap R6d8); here
+/// with `KEI_RUST_CLI=1`, `KEI_RUST_CODEGEN=1` or the Rust verifier.
 fn cmd_build(path: &str, o: &Opts, run: bool) -> i32 {
+    if front::rust_cli() || front::rust_codegen() || !verify::kei_verifier() {
+        return cmd_build_rust(path, o, run);
+    }
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut args: Vec<String> = vec!["build".into(), "--timeout".into(), o.timeout.to_string(), "--jobs".into(), cores.to_string()];
+    args.extend(["-n".to_string(), o.n.to_string(), "--seed".to_string(), o.seed.to_string()]);
+    if let Some(fp) = vcache::verifier_fingerprint() {
+        args.extend(["--salt".to_string(), env!("CARGO_PKG_VERSION").to_string(), fp.to_string()]);
+    }
+    for (flag, v) in [("-o", &o.out), ("--target", &o.target), ("--cpu", &o.cpu)] {
+        if let Some(v) = v {
+            args.extend([flag.to_string(), v.clone()]);
+        }
+    }
+    for (on, flag) in
+        [(run, "--run"), (o.json, "--json"), (o.no_verify, "--no-verify"), (o.allow_tested, "--allow-tested"), (o.emit_c, "--emit-c")]
+    {
+        if on {
+            args.push(flag.into());
+        }
+    }
+    args.push(path.into());
+    let all: Vec<&str> = args.iter().map(String::as_str).collect();
+    match front::kei_cli_args(&all) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
+            1
+        }
+    }
+}
+
+fn cmd_build_rust(path: &str, o: &Opts, run: bool) -> i32 {
     let trace = std::env::var("KEI_TRACE").is_ok();
     let t0 = std::time::Instant::now();
     let c = match front(path, o) {

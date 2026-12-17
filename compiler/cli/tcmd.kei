@@ -65,61 +65,12 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
         return 1
     }
     let seed = u64_decimal(seed_text)
-    let vp = verify.program_of(f.units)
-    let infos = verify.fn_infos(vp)
-    let regs = regressions(io, path, infos)
-    let ts = gen.testees(f.units)
-    var z3 = os.env(io, "KEI_Z3")
-    if z3 == "" {
-        z3 = "z3"
-    }
-    // the seeds of each function: its regression inputs, then the solver's
-    var seeds = ""
-    var smt = array(0, 0)
-    var saved = array(0, 0)
-    var t = 0
-    while t < len(ts)
-        invariant 0 <= t
-        decreases len(ts) - t
-    {
-        let te = ts[t]
-        var s = 0
-        var r = 0
-        if te.params > 0 {
-            var k = 0
-            while k < len(regs.fns)
-                invariant 0 <= k && 0 <= r && r <= k
-                decreases len(regs.fns) - k
-            {
-                if regs.fns[k] == te.kname && k < len(regs.rows) {
-                    seeds = seeds + seed_line(te.name, regs.rows[k].vs)
-                    r = r + 1
-                }
-                k = k + 1
-            }
-            if te.of != "" {
-                let rows = verify.smt_seeds(io, z3, vp, te.of, gen.seed_targets(te.params, seed))
-                var j = 0
-                while j < len(rows)
-                    invariant 0 <= j
-                    decreases len(rows) - j
-                {
-                    seeds = seeds + seed_line(te.name, rows[j].vs)
-                    j = j + 1
-                }
-                s = len(rows)
-            }
-        }
-        smt = push(smt, s)
-        saved = push(saved, r)
-        t = t + 1
-    }
-    let c = gen.generate_harness(f.units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
-    let run = run_harness(io, c, false, array(0, ""))
-    if !run.ok {
-        failed(io, path, run.err, as_json)
+    let tr = tested(io, path, f.units, n, seed_text)
+    if !tr.ok {
+        failed(io, path, tr.err, as_json)
         return 1
     }
+    let infos = tr.infos
     // protocols are explored and actors tested as part of testing (V7, V8)
     let e = explore_all(io, path, f.units, b)
     if !e.ok {
@@ -131,11 +82,11 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
     res = []
     var ok = !has_error(pnotes)
     var i2 = 0
-    while i2 < len(run.res)
+    while i2 < len(tr.res)
         invariant 0 <= i2
-        decreases len(run.res) - i2
+        decreases len(tr.res) - i2
     {
-        let v = named(run.res[i2], ts, infos, smt, saved)
+        let v = tr.res[i2]
         if member_text(v, "status") == "fail" {
             ok = false
         }
@@ -205,6 +156,87 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
         return 0
     }
     return 1
+}
+
+// What the property-based tests of a program gave: the results with Kei
+// names (`named`), or why they could not run.
+struct Tested {
+    ok: Bool,
+    err: Str,
+    res: [json.Json],
+    infos: [verify.FnInfo],
+}
+
+// The property-based tests of the program `units` at `path`: the harness
+// with the saved regression inputs and the solver's seeds, run `n` times
+// per function with the seed `seed_text`.
+fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Tested {
+    let seed = u64_decimal(seed_text)
+    let vp = verify.program_of(units)
+    let infos = verify.fn_infos(vp)
+    let regs = regressions(io, path, infos)
+    let ts = gen.testees(units)
+    var z3 = os.env(io, "KEI_Z3")
+    if z3 == "" {
+        z3 = "z3"
+    }
+    // the seeds of each function: its regression inputs, then the solver's
+    var seeds = ""
+    var smt = array(0, 0)
+    var saved = array(0, 0)
+    var t = 0
+    while t < len(ts)
+        invariant 0 <= t
+        decreases len(ts) - t
+    {
+        let te = ts[t]
+        var s = 0
+        var r = 0
+        if te.params > 0 {
+            var k = 0
+            while k < len(regs.fns)
+                invariant 0 <= k && 0 <= r && r <= k
+                decreases len(regs.fns) - k
+            {
+                if regs.fns[k] == te.kname && k < len(regs.rows) {
+                    seeds = seeds + seed_line(te.name, regs.rows[k].vs)
+                    r = r + 1
+                }
+                k = k + 1
+            }
+            if te.of != "" {
+                let rows = verify.smt_seeds(io, z3, vp, te.of, gen.seed_targets(te.params, seed))
+                var j = 0
+                while j < len(rows)
+                    invariant 0 <= j
+                    decreases len(rows) - j
+                {
+                    seeds = seeds + seed_line(te.name, rows[j].vs)
+                    j = j + 1
+                }
+                s = len(rows)
+            }
+        }
+        smt = push(smt, s)
+        saved = push(saved, r)
+        t = t + 1
+    }
+    let c = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
+    let run = run_harness(io, c, false, array(0, ""))
+    var res = array(0, json.Null)
+    res = []
+    if !run.ok {
+        return Tested { ok: false, err: run.err, res: res, infos: infos }
+    }
+    var k = 0
+    while k < len(run.res)
+        invariant 0 <= k
+        decreases len(run.res) - k
+    {
+        res = push(res, named(run.res[k], ts, infos, smt, saved))
+        k = k + 1
+    }
+    return Tested { ok: true, err: "", res: res, infos: infos }
 }
 
 // `-n`'s value as the Rust command reads it (1000 when it is not a number).
@@ -703,18 +735,45 @@ fn field_shown(v: json.Json, key: Str) -> Str {
 // Compile `c` to `out`, as `kei build` would for this machine at -O1: ""
 // on success, otherwise what the compiler wrote to standard error.
 fn compile_c(io: Io, c: Str, out: Str, errf: Str) -> Str {
+    let r = cc(io, c, out, errf, ["-O1"], "", "")
+    if r.ok {
+        return ""
+    }
+    if r.err == "" {
+        return "cannot run C compiler: exit status " + to_str(r.status)
+    }
+    return r.err
+}
+
+// What the C compiler did: whether it succeeded, and if not, its exit
+// status and what it wrote to standard error.
+struct Compiled {
+    ok: Bool,
+    status: Int,
+    err: Str,
+}
+
+// Compile `c` to `out` with the optimization flags `opt`, for `target`
+// ("" for this machine) and `cpu` ("" for the portable default), as
+// src/main.rs compile_c does: with $KEI_CC, else zig (static musl on
+// Linux), else the system's cc; `errf` is the file that keeps what it
+// writes to standard error.
+fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) -> Compiled {
     let uname = os.run_io(io, ["uname", "-s", "-m"], "")
     let sys = uname.out
     let linux = contains(sys, "Linux")
-    let darwin = contains(sys, "Darwin")
-    var cpu = "baseline"
-    if contains(sys, "x86_64") {
-        cpu = "x86_64_v2"
+    var darwin = contains(sys, "Darwin")
+    var windows = false
+    if target != "" {
+        darwin = contains(target, "macos") || contains(target, "darwin")
+        windows = contains(target, "windows")
     }
+    let msvc = contains(target, "msvc")
     var argv = ["sh", "-c", "exec \"$@\" 2>\"$0\"", errf]
-    let cc = os.env(io, "KEI_CC")
-    if cc != "" {
-        let ws = words(cc)
+    let kcc = os.env(io, "KEI_CC")
+    var zig = ""
+    if kcc != "" {
+        let ws = words(kcc)
         var i = 0
         while i < len(ws)
             invariant 0 <= i
@@ -723,26 +782,59 @@ fn compile_c(io: Io, c: Str, out: Str, errf: Str) -> Str {
             argv = push(argv, ws[i])
             i = i + 1
         }
+        if target != "" {
+            argv = push(argv, "-target")
+            argv = push(argv, target)
+        }
     } else {
-        let zig = find_zig(io)
+        zig = find_zig(io)
         if zig != "" {
             argv = push(argv, zig)
             argv = push(argv, "cc")
             argv = push(argv, "-target")
-            if linux {
+            if target != "" {
+                argv = push(argv, target)
+            } else if linux {
                 argv = push(argv, "native-native-musl")
             } else {
                 argv = push(argv, "native")
             }
-            argv = push(argv, "-mcpu=" + cpu)
+            // zig would tune a native build for this machine's CPU; an
+            // explicit target already gets that architecture's baseline
+            if cpu != "" {
+                argv = push(argv, "-mcpu=" + cpu)
+            } else if target == "" {
+                if contains(sys, "x86_64") {
+                    argv = push(argv, "-mcpu=x86_64_v2")
+                } else {
+                    argv = push(argv, "-mcpu=baseline")
+                }
+            }
         } else {
+            if target != "" {
+                return Compiled { ok: false, status: -1, err: "--target requires zig (install with `pip install ziglang`)" }
+            }
             argv = push(argv, "cc")
             if linux {
                 argv = push(argv, "-static")
             }
         }
     }
-    let flags = ["-O1", "-std=gnu11", "-fwrapv", "-w", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables"]
+    var flags = opt
+    flags = push(flags, "-std=gnu11")
+    flags = push(flags, "-fwrapv")
+    flags = push(flags, "-w")
+    if !windows {
+        flags = push(flags, "-fno-asynchronous-unwind-tables")
+        flags = push(flags, "-fno-unwind-tables")
+    }
+    if darwin {
+        flags = push(flags, "-Wl,-dead_strip")
+    } else if !msvc {
+        flags = push(flags, "-ffunction-sections")
+        flags = push(flags, "-fdata-sections")
+        flags = push(flags, "-Wl,--gc-sections")
+    }
     var i = 0
     while i < len(flags)
         invariant 0 <= i
@@ -751,19 +843,17 @@ fn compile_c(io: Io, c: Str, out: Str, errf: Str) -> Str {
         argv = push(argv, flags[i])
         i = i + 1
     }
-    if darwin {
-        argv = push(argv, "-Wl,-dead_strip")
-    } else {
-        argv = push(argv, "-ffunction-sections")
-        argv = push(argv, "-fdata-sections")
-        argv = push(argv, "-Wl,--gc-sections")
-    }
     argv = push(argv, "-o")
     argv = push(argv, out)
     argv = push(argv, c)
     let r = os.run_io(io, argv, "")
     if r.status == 0 {
-        return ""
+        // ld64 ignores `-s`: strip a native stripped build on macOS to trim
+        // its local symbols
+        if contains(sys, "Darwin") && target == "" && has_flag(opt, "-s") && on_path(io, "strip") {
+            let st = os.run_io(io, ["sh", "-c", "exec strip \"$0\" >/dev/null 2>&1", out], "")
+        }
+        return Compiled { ok: true, status: 0, err: "" }
     }
     var err = ""
     match fs.read(io, errf) {
@@ -772,10 +862,37 @@ fn compile_c(io: Io, c: Str, out: Str, errf: Str) -> Str {
         }
         Err(e) => {}
     }
-    if err == "" {
-        return "cannot run C compiler: exit status " + to_str(r.status)
+    return Compiled { ok: false, status: r.status, err: err }
+}
+
+fn has_flag(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
     }
-    return err
+    return false
+}
+
+// Whether a program of this name is in a directory of the PATH.
+fn on_path(io: Io, name: Str) -> Bool {
+    let ps = split_on(os.env(io, "PATH"), ':')
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i
+        decreases len(ps) - i
+    {
+        if ps[i] != "" && fs.is_file(io, path_join(ps[i], name)) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 // zig: the one shipped with this kei (libexec/kei/zig/zig beside its bin
@@ -791,16 +908,8 @@ fn find_zig(io: Io) -> Str {
             }
         }
     }
-    let ps = split_on(os.env(io, "PATH"), ':')
-    var i = 0
-    while i < len(ps)
-        invariant 0 <= i
-        decreases len(ps) - i
-    {
-        if ps[i] != "" && fs.is_file(io, path_join(ps[i], "zig")) {
-            return "zig"
-        }
-        i = i + 1
+    if on_path(io, "zig") {
+        return "zig"
     }
     return ""
 }
