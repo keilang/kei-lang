@@ -60,6 +60,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/vcmd.kei", include_str!("../compiler/cli/vcmd.kei")),
     ("cli/tcmd.kei", include_str!("../compiler/cli/tcmd.kei")),
     ("cli/bcmd.kei", include_str!("../compiler/cli/bcmd.kei")),
+    ("cli/fixcmd.kei", include_str!("../compiler/cli/fixcmd.kei")),
     ("cli/vrest.kei", include_str!("../compiler/cli/vrest.kei")),
     ("cli/lean.kei", include_str!("../compiler/cli/lean.kei")),
     ("cli/infer.kei", include_str!("../compiler/cli/infer.kei")),
