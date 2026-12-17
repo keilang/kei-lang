@@ -510,3 +510,84 @@ fn generic_base(name: Str) -> Str {
     }
     return ""
 }
+
+// A function `kei verify --spec-check` looks at (src/specq.rs targets):
+// where it is, how many `requires` it has, where its `ensures` are, and
+// the mutants it would get (src/specq.rs mutants: of a function with
+// `ensures`, and of a generic function only its first instance).
+pub struct SpecFn {
+    name: Str,
+    unit: Int,
+    line: Int,
+    col: Int,
+    nreq: Int,
+    posts: [SpecPos],
+    mutants: [SpecMutant],
+}
+
+pub struct SpecPos { line: Int, col: Int }
+
+// A mutant: its site (`mutant:SITE:NAME` asks for it), what it changes
+// and where.
+pub struct SpecMutant { site: Int, what: Str, line: Int, col: Int }
+
+// The functions the spec check looks at, in program order: the program's
+// own functions with a body; with `only` not empty, those named in it.
+pub fn spec_fns(units: [load.Unit], only: [Str]) -> [SpecFn] {
+    let prog = program_of(units)
+    var out = array(0, SpecFn { name: "", unit: 0, line: 0, col: 0, nreq: 0, posts: [], mutants: [] })
+    out = []
+    var bases = array(0, "")
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i && i <= len(prog.fns)
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        let p = unit_p(prog, f.unit)
+        let wanted = len(only) == 0 || has(only, f.name)
+        if f.kind == "function" && !has_dot(f.name) && f.body >= 0 && len(parse.node(p, f.body).kids) > 0 && wanted {
+            let base = generic_base(f.name)
+            var first = true
+            if base != "" {
+                first = !has(bases, base)
+                if first {
+                    bases = push(bases, base)
+                }
+            }
+            var posts = array(0, SpecPos { line: 0, col: 0 })
+            var k = 0
+            while k < len(f.posts)
+                invariant 0 <= k
+                decreases len(f.posts) - k
+            {
+                let e = parse.node(p, f.posts[k])
+                posts = push(posts, SpecPos { line: e.line, col: e.col })
+                k = k + 1
+            }
+            var ms = array(0, SpecMutant { site: 0, what: "", line: 0, col: 0 })
+            ms = []
+            if len(f.posts) > 0 && first {
+                let total = mutation_sites(prog, i)
+                if 0 <= total && total <= 1000000000 {
+                    let picks = mutant_picks(total, 12)
+                    var j = 0
+                    while j < len(picks)
+                        invariant 0 <= j && j <= len(picks)
+                        decreases len(picks) - j
+                    {
+                        let mu = mutant_of(prog, i, picks[j])
+                        if mu.made {
+                            ms = push(ms, SpecMutant { site: picks[j], what: mu.what, line: mu.line, col: mu.col })
+                        }
+                        j = j + 1
+                    }
+                }
+            }
+            let fnode = parse.node(p, f.node)
+            out = push(out, SpecFn { name: f.name, unit: f.unit, line: fnode.line, col: fnode.col, nreq: len(f.pres), posts: posts, mutants: ms })
+        }
+        i = i + 1
+    }
+    return out
+}

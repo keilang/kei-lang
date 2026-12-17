@@ -356,6 +356,12 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     if cmd == "simulate" {
         return simulate_cmd(io, rest)
     }
+    if cmd == "spec-check" {
+        return spec_check_cmd(io, rest)
+    }
+    if cmd == "stability" {
+        return stability_cmd(io, rest)
+    }
     if cmd == "export-lean" {
         return export_lean_cmd(io, rest)
     }

@@ -604,6 +604,13 @@ fn functions_proved(out: &verify::Outcome) -> bool {
 /// with different Z3 seeds and fact orders, without the cache, and report the
 /// functions whose result changes between runs.
 fn cmd_stability(path: &str, o: &Opts) -> i32 {
+    if !front::rust_cli() && verify::kei_verifier() {
+        let mut args = vec!["stability".to_string(), "--runs".into(), o.stability.to_string()];
+        if o.json {
+            args.push("--json".into());
+        }
+        return check_in_front(args, path, o, false);
+    }
     let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
@@ -687,6 +694,28 @@ fn cmd_stability(path: &str, o: &Opts) -> i32 {
     }
 }
 
+/// `kei verify --stability` and `--spec-check` in keifront (ADR 0071,
+/// roadmap R6d11): `args` and the time limit, the cores and, with `salted`,
+/// the cache's salt.
+fn check_in_front(mut args: Vec<String>, path: &str, o: &Opts, salted: bool) -> i32 {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    args.extend(["--timeout".to_string(), o.timeout.to_string(), "--jobs".into(), cores.to_string()]);
+    if salted {
+        if let Some(fp) = vcache::verifier_fingerprint() {
+            args.extend(["--salt".to_string(), env!("CARGO_PKG_VERSION").to_string(), fp.to_string()]);
+        }
+    }
+    args.push(path.into());
+    let all: Vec<&str> = args.iter().map(String::as_str).collect();
+    match front::kei_cli_args(&all) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
+            1
+        }
+    }
+}
+
 /// Solver timeout for the spec-check probes: a mutant that runs long is
 /// inconclusive rather than worth the full budget.
 fn probe_timeout(o: &Opts) -> u64 {
@@ -697,6 +726,13 @@ fn probe_timeout(o: &Opts) -> u64 {
 /// than they appear to. Mutants are made only of functions that are proved,
 /// since a failing function would "kill" every mutant.
 fn cmd_spec_check(path: &str, o: &Opts) -> i32 {
+    if !front::rust_cli() && verify::kei_verifier() {
+        let mut args = vec!["spec-check".to_string()];
+        if o.json {
+            args.push("--json".into());
+        }
+        return check_in_front(args, path, o, true);
+    }
     let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
