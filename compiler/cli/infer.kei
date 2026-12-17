@@ -1,0 +1,2905 @@
+// Candidate loop invariants (roadmap X6, ADR 0043), as `kei verify` looks
+// for them in keifront (ADR 0071, roadmap R6d6). When a function with
+// loops cannot be proved, in the manner of Daikon and Houdini:
+//
+// 1. Candidates come from templates over the variables in scope at the
+//    loop: bounds between integers, lengths and the function's constants,
+//    facts about a prefix or suffix of an array, what the loop has written
+//    so far, and the `ensures` with the loop's bound replaced by its
+//    counter.
+// 2. The states at the loop heads that the test harness prints drop the
+//    candidates some run contradicts.
+// 3. Houdini: the rest are added to the loops and the function is proved
+//    again; the candidates the prover refutes are dropped, until all that
+//    are left hold. What is shown has been proved to hold.
+// 4. When they prove the function, the smallest set found that still does
+//    is shown, with a fix that inserts it; otherwise they are shown only if
+//    they remove some of the failures.
+//
+// The program is read in the `kei core` form; candidates are expressions
+// in that form, printed as `kei` prints contracts (pretty.kei).
+
+import "std/os"
+import "std/json"
+import "std/time"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
+
+// Candidates are told apart by the column of their position: MARK + index.
+fn mark_col() -> Int {
+    return 1000000
+}
+
+// ---- expressions in the core form
+
+// An expression: node `k` of `c`.
+struct Ex {
+    c: Core,
+    k: Int,
+}
+
+fn ex(t: Str) -> Ex {
+    let c = read(t)
+    var k = -1
+    if len(c.top) > 0 {
+        k = c.top[0]
+    }
+    return Ex { c: c, k: k }
+}
+
+fn t_var(n: Str) -> Str {
+    return "(var " + n + " @0:0)"
+}
+
+fn t_int(v: Int) -> Str {
+    return "(int " + to_str(v) + " @0:0)"
+}
+
+fn t_bin(op: Str, a: Str, b: Str) -> Str {
+    return "(bin " + op + " " + a + " " + b + " @0:0)"
+}
+
+fn t_len(a: Str) -> Str {
+    return "(call len " + t_var(a) + " @0:0)"
+}
+
+fn t_at(s: Str, k: Str) -> Str {
+    return "(index " + t_var(s) + " " + t_var(k) + " @0:0)"
+}
+
+fn t_quant(q: Str, k: Str, lo: Str, hi: Str, body: Str) -> Str {
+    return "(" + q + " " + k + " " + lo + " " + hi + " " + body + " @0:0)"
+}
+
+// The kids of node k, as a list.
+fn kids_of(c: Core, k: Int) -> [Int] {
+    return sx_at(c, k).kids
+}
+
+fn is_list(c: Core, k: Int) -> Bool {
+    let n = sx_at(c, k)
+    return !n.atom && 0 <= k && k < len(c.nodes)
+}
+
+// The position of node k: its first child that is a position (`@L:C`),
+// the last child of an expression and the one before the body of a
+// statement that has one.
+fn node_pos(c: Core, k: Int) -> Pos {
+    let ks = kids_of(c, k)
+    var i = 1
+    while i < len(ks)
+        invariant 1 <= i
+        decreases len(ks) - i
+    {
+        let n = sx_at(c, ks[i])
+        if n.atom && len(n.text) > 0 && n.text[0] == '@' {
+            return pos_of(n.text)
+        }
+        i = i + 1
+    }
+    return Pos { line: 0, col: 0 }
+}
+
+fn pos_before(a: Pos, b: Pos) -> Bool {
+    return a.line < b.line || (a.line == b.line && a.col < b.col)
+}
+
+// Where an expression starts: a binary operator's position is the
+// operator's, so take the first position of all its parts.
+fn start_of(c: Core, k: Int, fuel: Int) -> Pos
+    requires 0 <= fuel
+    decreases fuel
+{
+    var best = node_pos(c, k)
+    if fuel == 0 {
+        return best
+    }
+    let h = sx_head(c, k)
+    var parts = array(0, 0)
+    if h == "neg" || h == "not" || h == "field" || h == "is" {
+        parts = [sx_kid(c, k, 1)]
+    } else if h == "bin" {
+        parts = [sx_kid(c, k, 2), sx_kid(c, k, 3)]
+    } else if h == "index" {
+        parts = [sx_kid(c, k, 1), sx_kid(c, k, 2)]
+    } else if h == "call" || h == "array" {
+        let ks = kids_of(c, k)
+        var from = 2
+        if h == "array" {
+            from = 1
+        }
+        var i = from
+        while i < len(ks) - 1
+            invariant from <= i
+            decreases len(ks) - i
+        {
+            parts = push(parts, ks[i])
+            i = i + 1
+        }
+    } else if h == "forall" || h == "exists" {
+        parts = [sx_kid(c, k, 2), sx_kid(c, k, 3), sx_kid(c, k, 4)]
+    }
+    var i = 0
+    while i < len(parts)
+        invariant 0 <= i
+        decreases len(parts) - i
+    {
+        let s = start_of(c, parts[i], fuel - 1)
+        if pos_before(s, best) {
+            best = s
+        }
+        i = i + 1
+    }
+    return best
+}
+
+// The variables an expression reads (free or bound alike), added to `out`.
+fn names_in(c: Core, k: Int, out: [Str], fuel: Int) -> [Str]
+    requires 0 <= fuel
+    decreases fuel
+{
+    var o = out
+    if fuel == 0 || !is_list(c, k) {
+        return o
+    }
+    let h = sx_head(c, k)
+    if h == "var" || h == "inout" {
+        return add_name(o, sx_word(c, k, 1))
+    }
+    if h == "forall" || h == "exists" {
+        o = add_name(o, sx_word(c, k, 1))
+    }
+    if h == "match" {
+        let ks = kids_of(c, k)
+        o = names_in(c, sx_kid(c, k, 1), o, fuel - 1)
+        var i = 2
+        while i < len(ks) - 1
+            invariant 2 <= i
+            decreases len(ks) - i
+        {
+            let arm = ks[i]
+            o = pattern_binds(c, sx_kid(c, arm, 1), o)
+            o = names_in(c, sx_kid(c, arm, 2), o, fuel - 1)
+            i = i + 1
+        }
+        return o
+    }
+    if h == "neg" || h == "not" || h == "field" || h == "is" || h == "bin" || h == "index" || h == "call" || h == "array"
+        || h == "forall" || h == "exists" || h == "lit"
+    {
+        let ks = kids_of(c, k)
+        var i = 1
+        while i < len(ks)
+            invariant 1 <= i
+            decreases len(ks) - i
+        {
+            let x = ks[i]
+            if h == "lit" && is_list(c, x) {
+                // a field: (NAME EXPR)
+                o = names_in(c, sx_kid(c, x, 1), o, fuel - 1)
+            } else if is_list(c, x) {
+                o = names_in(c, x, o, fuel - 1)
+            }
+            i = i + 1
+        }
+    }
+    return o
+}
+
+fn add_name(xs: [Str], n: Str) -> [Str] {
+    if has_text(xs, n) {
+        return xs
+    }
+    return push(xs, n)
+}
+
+// The names a pattern `(Variant a b)` binds.
+fn pattern_binds(c: Core, p: Int, out: [Str]) -> [Str] {
+    var o = out
+    if !is_list(c, p) {
+        return o
+    }
+    let ks = kids_of(c, p)
+    var i = 1
+    while i < len(ks)
+        invariant 1 <= i
+        decreases len(ks) - i
+    {
+        o = add_name(o, sx_at(c, ks[i]).text)
+        i = i + 1
+    }
+    return o
+}
+
+// The names bound by quantifiers and patterns in an expression.
+fn bound_names(c: Core, k: Int, out: [Str], fuel: Int) -> [Str]
+    requires 0 <= fuel
+    decreases fuel
+{
+    var o = out
+    if fuel == 0 || !is_list(c, k) {
+        return o
+    }
+    let h = sx_head(c, k)
+    if h == "forall" || h == "exists" {
+        o = add_name(o, sx_word(c, k, 1))
+    }
+    if h == "match" {
+        let ks = kids_of(c, k)
+        o = bound_names(c, sx_kid(c, k, 1), o, fuel - 1)
+        var i = 2
+        while i < len(ks) - 1
+            invariant 2 <= i
+            decreases len(ks) - i
+        {
+            o = pattern_binds(c, sx_kid(c, ks[i], 1), o)
+            o = bound_names(c, sx_kid(c, ks[i], 2), o, fuel - 1)
+            i = i + 1
+        }
+        return o
+    }
+    if h == "neg" || h == "not" || h == "field" || h == "is" || h == "bin" || h == "index" || h == "call" || h == "array"
+        || h == "forall" || h == "exists"
+    {
+        let ks = kids_of(c, k)
+        var i = 1
+        while i < len(ks)
+            invariant 1 <= i
+            decreases len(ks) - i
+        {
+            if is_list(c, ks[i]) {
+                o = bound_names(c, ks[i], o, fuel - 1)
+            }
+            i = i + 1
+        }
+    }
+    return o
+}
+
+// The expression with every subexpression that prints as `from` replaced
+// by `to` (the text of an expression).
+fn replace_printed(c: Core, k: Int, from: Str, to: Str, fuel: Int) -> Str
+    requires 0 <= fuel
+    decreases fuel
+{
+    if expr(c, k) == from {
+        return to
+    }
+    let h = sx_head(c, k)
+    if fuel == 0 || !is_list(c, k) {
+        return sx_text(c, k)
+    }
+    if h == "neg" || h == "not" || h == "bin" || h == "call" || h == "forall" || h == "exists" || h == "index" || h == "field"
+        || h == "is" || h == "array" || h == "match"
+    {
+        let ks = kids_of(c, k)
+        var o = "(" + h
+        var i = 1
+        while i < len(ks)
+            invariant 1 <= i
+            decreases len(ks) - i
+        {
+            let x = ks[i]
+            if h == "match" && i >= 2 && sx_head(c, x) == "arm" {
+                o = o + " (arm " + sx_text(c, sx_kid(c, x, 1)) + " " + replace_printed(c, sx_kid(c, x, 2), from, to, fuel - 1) + ")"
+            } else if is_list(c, x) {
+                o = o + " " + replace_printed(c, x, from, to, fuel - 1)
+            } else {
+                o = o + " " + sx_at(c, x).text
+            }
+            i = i + 1
+        }
+        return o + ")"
+    }
+    return sx_text(c, k)
+}
+
+fn replace_ex(e: Ex, from: Str, to: Str) -> Str {
+    return replace_printed(e.c, e.k, from, to, 1000)
+}
+
+// The quantifiers of an expression renamed to names not in `taken`, which
+// grows with them.
+struct Renamed {
+    text: Str,
+    taken: [Str],
+}
+
+fn rename_bound(c: Core, k: Int, taken: [Str], fuel: Int) -> Renamed
+    requires 0 <= fuel
+    decreases fuel
+{
+    let h = sx_head(c, k)
+    if fuel == 0 || !is_list(c, k) {
+        return Renamed { text: sx_text(c, k), taken: taken }
+    }
+    if h == "forall" || h == "exists" {
+        let fresh = fresh_name(taken)
+        let tk = push(taken, fresh)
+        let b = rename_bound(c, sx_kid(c, k, 4), tk, fuel - 1)
+        let b2 = replace_ex(ex(b.text), sx_word(c, k, 1), t_var(fresh))
+        let lo = rename_bound(c, sx_kid(c, k, 2), b.taken, fuel - 1)
+        let hi = rename_bound(c, sx_kid(c, k, 3), lo.taken, fuel - 1)
+        let p = sx_text(c, sx_kid(c, k, 5))
+        return Renamed { text: "(" + h + " " + fresh + " " + lo.text + " " + hi.text + " " + b2 + " " + p + ")", taken: hi.taken }
+    }
+    if h == "neg" || h == "not" {
+        let x = rename_bound(c, sx_kid(c, k, 1), taken, fuel - 1)
+        return Renamed { text: "(" + h + " " + x.text + " " + sx_text(c, sx_kid(c, k, 2)) + ")", taken: x.taken }
+    }
+    if h == "bin" {
+        let a = rename_bound(c, sx_kid(c, k, 2), taken, fuel - 1)
+        let b = rename_bound(c, sx_kid(c, k, 3), a.taken, fuel - 1)
+        return Renamed { text: "(bin " + sx_word(c, k, 1) + " " + a.text + " " + b.text + " " + sx_text(c, sx_kid(c, k, 4)) + ")", taken: b.taken }
+    }
+    return Renamed { text: sx_text(c, k), taken: taken }
+}
+
+fn fresh_name(taken: [Str]) -> Str {
+    let ns = ["k", "j", "m", "p", "q"]
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        if !has_text(taken, ns[i]) {
+            return ns[i]
+        }
+        i = i + 1
+    }
+    var n = 0
+    while n < 1000000
+        invariant 0 <= n
+        decreases 1000000 - n
+    {
+        let s = "k" + to_str(n)
+        if !has_text(taken, s) {
+            return s
+        }
+        n = n + 1
+    }
+    return "k_"
+}
+
+// The parts of a conjunction.
+fn conjuncts(c: Core, k: Int, out: [Int], fuel: Int) -> [Int]
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel > 0 && sx_head(c, k) == "bin" && sx_word(c, k, 1) == "&&" {
+        return conjuncts(c, sx_kid(c, k, 3), conjuncts(c, sx_kid(c, k, 2), out, fuel - 1), fuel - 1)
+    }
+    return push(out, k)
+}
+
+// A name the programmer wrote: not `_`, and not one the front end made
+// (`__idx0`, `x__box1`, `lambda_3_9`).
+fn written(n: Str) -> Bool {
+    if len(n) == 0 || contains(n, "__") {
+        return false
+    }
+    let f = n[0]
+    if !((f >= 'a' && f <= 'z') || (f >= 'A' && f <= 'Z')) {
+        return false
+    }
+    var i = 0
+    while i < len(n)
+        invariant 0 <= i
+        decreases len(n) - i
+    {
+        let b = n[i]
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_') {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Calls whose names print as they are written: no package paths and no
+// generated names (`old(p)` belongs to `ensures` only).
+fn calls_ok(c: Core, k: Int, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 || !is_list(c, k) {
+        return false
+    }
+    let h = sx_head(c, k)
+    if h == "int" || h == "bool" {
+        return true
+    }
+    if h == "var" {
+        return written(sx_word(c, k, 1))
+    }
+    var from = 1
+    if h == "call" {
+        let n = sx_word(c, k, 1)
+        if n == "old" || contains(n, "/") || contains(n, "@") || contains(n, "<") || contains(n, "__") {
+            return false
+        }
+        from = 2
+    } else if h == "forall" || h == "exists" {
+        from = 2
+    } else if h == "bin" {
+        from = 2
+    } else if !(h == "neg" || h == "not" || h == "field" || h == "is" || h == "index" || h == "array") {
+        return false
+    }
+    let ks = kids_of(c, k)
+    var i = from
+    while i < len(ks) - 1
+        invariant from <= i
+        decreases len(ks) - i
+    {
+        if is_list(c, ks[i]) && !calls_ok(c, ks[i], fuel - 1) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn quantified(e: Ex) -> Bool {
+    let h = sx_head(e.c, e.k)
+    return h == "forall" || h == "exists"
+}
+
+// ---- the program
+
+// The declarations of a program in the core form, to find types.
+struct Decls {
+    c: Core,
+}
+
+fn decl_of(d: Decls, kind: Str, name: Str) -> Int {
+    var at = 2
+    if kind == "fn" {
+        at = 3
+    }
+    var i = 0
+    while i < len(d.c.top)
+        invariant 0 <= i
+        decreases len(d.c.top) - i
+    {
+        let k = d.c.top[i]
+        if sx_head(d.c, k) == kind && sx_word(d.c, k, at) == name {
+            return k
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The base type of a refinement type (and of a type that is none, itself).
+fn base_of(d: Decls, t: Str) -> Str {
+    var b = t
+    var n = 0
+    while n < 32
+        invariant 0 <= n
+        decreases 32 - n
+    {
+        let k = decl_of(d, "type", b)
+        if k < 0 {
+            return b
+        }
+        b = sx_word(d.c, k, 3)
+        n = n + 1
+    }
+    return b
+}
+
+fn is_array_type(t: Str) -> Bool {
+    return len(t) >= 2 && t[0] == '[' && t[len(t) - 1] == ']'
+}
+
+fn elem_type(t: Str) -> Str {
+    if is_array_type(t) {
+        return substr(t, 1, len(t) - 1)
+    }
+    return ""
+}
+
+fn cap_type(t: Str) -> Bool {
+    return t == "Io" || t == "Fs" || t == "Net" || t == "Clock" || t == "Rand" || t == "Env" || t == "Proc" || t == "Console"
+}
+
+// The variables in scope, with their types.
+struct Vars {
+    names: [Str],
+    types: [Str],
+}
+
+fn env_type(env: Vars, n: Str) -> Str {
+    var i = len(env.names)
+    while i > 0
+        invariant i <= len(env.names)
+        decreases i
+    {
+        i = i - 1
+        if env.names[i] == n && i < len(env.types) {
+            return env.types[i]
+        }
+    }
+    return ""
+}
+
+fn env_with(env: Vars, n: Str, t: Str) -> Vars {
+    return Vars { names: push(env.names, n), types: push(env.types, t) }
+}
+
+// The type of an expression, where it is easy to tell ("" otherwise).
+fn type_of(d: Decls, c: Core, k: Int, env: Vars, fuel: Int) -> Str
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return ""
+    }
+    let f = fuel - 1
+    let h = sx_head(c, k)
+    if h == "int" {
+        return "Int"
+    }
+    if h == "float" {
+        return "F64"
+    }
+    if h == "bool" || h == "not" || h == "is" || h == "forall" || h == "exists" {
+        return "Bool"
+    }
+    if h == "str" {
+        return "Str"
+    }
+    if h == "var" {
+        return env_type(env, sx_word(c, k, 1))
+    }
+    if h == "neg" {
+        let t = type_of(d, c, sx_kid(c, k, 1), env, f)
+        if t == "" {
+            return ""
+        }
+        return base_of(d, t)
+    }
+    if h == "bin" {
+        let op = sx_word(c, k, 1)
+        if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
+            let t = type_of(d, c, sx_kid(c, k, 2), env, f)
+            if t == "" {
+                return ""
+            }
+            return base_of(d, t)
+        }
+        return "Bool"
+    }
+    if h == "call" {
+        let n = sx_word(c, k, 1)
+        let nargs = len(kids_of(c, k)) - 3
+        if n == "len" {
+            return "Int"
+        }
+        if n == "to_str" || n == "substr" {
+            return "Str"
+        }
+        if n == "push" && nargs == 2 {
+            return type_of(d, c, sx_kid(c, k, 2), env, f)
+        }
+        if n == "array" && nargs == 2 {
+            let t = type_of(d, c, sx_kid(c, k, 3), env, f)
+            if t == "" {
+                return ""
+            }
+            return "[" + t + "]"
+        }
+        let fd = decl_of(d, "fn", n)
+        if fd >= 0 {
+            return sx_word(d.c, fd, 5)
+        }
+        return enum_of_variant(d, n)
+    }
+    if h == "index" {
+        let t = type_of(d, c, sx_kid(c, k, 1), env, f)
+        if t == "" {
+            return ""
+        }
+        let b = base_of(d, t)
+        if b == "Str" {
+            return "Int"
+        }
+        return elem_type(b)
+    }
+    if h == "field" {
+        let t = type_of(d, c, sx_kid(c, k, 1), env, f)
+        if t == "" {
+            return ""
+        }
+        return field_type(d, base_of(d, t), sx_word(c, k, 2))
+    }
+    if h == "lit" {
+        return sx_word(c, k, 1)
+    }
+    if h == "array" {
+        let x = sx_kid(c, k, 1)
+        if len(kids_of(c, k)) < 3 {
+            return ""
+        }
+        let t = type_of(d, c, x, env, f)
+        if t == "" {
+            return ""
+        }
+        return "[" + t + "]"
+    }
+    return ""
+}
+
+fn enum_of_variant(d: Decls, n: Str) -> Str {
+    var i = 0
+    while i < len(d.c.top)
+        invariant 0 <= i
+        decreases len(d.c.top) - i
+    {
+        let k = d.c.top[i]
+        if sx_head(d.c, k) == "enum" {
+            let vs = kids_of(d.c, sx_kid(d.c, k, 3))
+            var j = 1
+            while j < len(vs)
+                invariant 1 <= j
+                decreases len(vs) - j
+            {
+                if sx_head(d.c, vs[j]) == n {
+                    return sx_word(d.c, k, 2)
+                }
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn field_type(d: Decls, s: Str, fld: Str) -> Str {
+    let k = decl_of(d, "struct", s)
+    if k < 0 {
+        return ""
+    }
+    let fs = kids_of(d.c, sx_kid(d.c, k, 3))
+    var j = 1
+    while j < len(fs)
+        invariant 1 <= j
+        decreases len(fs) - j
+    {
+        if sx_head(d.c, fs[j]) == fld {
+            return sx_word(d.c, fs[j], 1)
+        }
+        j = j + 1
+    }
+    return ""
+}
+
+// The statements of a function: the children after its position.
+fn fn_stmts(c: Core, f: Int) -> [Int] {
+    return tail_of(c, f, 10)
+}
+
+fn tail_of(c: Core, k: Int, from: Int) -> [Int] {
+    let ks = kids_of(c, k)
+    var out = array(0, 0)
+    var i = from
+    if i < 0 {
+        i = 0
+    }
+    while i < len(ks)
+        invariant 0 <= i
+        decreases len(ks) - i
+    {
+        out = push(out, ks[i])
+        i = i + 1
+    }
+    return out
+}
+
+// The two blocks of `(if COND @P THEN... else ELSE...)`.
+struct Branches {
+    then_b: [Int],
+    else_b: [Int],
+}
+
+fn branches(c: Core, k: Int) -> Branches {
+    let ks = kids_of(c, k)
+    var t = array(0, 0)
+    var e = array(0, 0)
+    var in_else = false
+    var i = 3
+    while i < len(ks)
+        invariant 3 <= i
+        decreases len(ks) - i
+    {
+        let x = ks[i]
+        if !is_list(c, x) && sx_at(c, x).text == "else" {
+            in_else = true
+        } else if in_else {
+            e = push(e, x)
+        } else {
+            t = push(t, x)
+        }
+        i = i + 1
+    }
+    return Branches { then_b: t, else_b: e }
+}
+
+// Whether the statements have a loop.
+fn any_loop(c: Core, ss: [Int], fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        let s = ss[i]
+        let h = sx_head(c, s)
+        if h == "while" {
+            return true
+        }
+        if h == "if" {
+            let b = branches(c, s)
+            if any_loop(c, b.then_b, fuel - 1) || any_loop(c, b.else_b, fuel - 1) {
+                return true
+            }
+        } else if h == "scope" {
+            if any_loop(c, tail_of(c, s, 3), fuel - 1) {
+                return true
+            }
+        } else if h == "match" {
+            let arms = arm_nodes(c, s)
+            var j = 0
+            while j < len(arms)
+                invariant 0 <= j
+                decreases len(arms) - j
+            {
+                if any_loop(c, tail_of(c, arms[j], 2), fuel - 1) {
+                    return true
+                }
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The arms of a `match` statement.
+fn arm_nodes(c: Core, s: Int) -> [Int] {
+    let ks = kids_of(c, s)
+    var out = array(0, 0)
+    var i = 3
+    while i < len(ks)
+        invariant 3 <= i
+        decreases len(ks) - i
+    {
+        if sx_head(c, ks[i]) == "arm" {
+            out = push(out, ks[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The functions that failed (errors from the prover) and have a loop.
+fn infer_targets(d: Decls, ns: [Note]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        let n = ns[i]
+        let name = fn_of(n.d.msg)
+        if (n.d.code == "K0301" || n.d.code == "K0302") && n.severity == "error" && name != ""
+            && !contains(name, "<") && !contains(name, "@") && !contains(name, "lambda_")
+        {
+            let f = decl_of(d, "fn", name)
+            if f >= 0 && any_loop(d.c, fn_stmts(d.c, f), 64) && !has_text(out, name) {
+                out = push(out, name)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- loops
+
+// A loop and what is in scope at its head.
+struct Site {
+    at: Pos,
+    env: Vars,
+    // the variables the loop assigns
+    modified: [Str],
+    cond: Int,
+    body: [Int],
+    // the statement after the loop in the same block (-1 if none)
+    after: Int,
+    // where the loop's `decreases` measure starts (invariants go before it)
+    has_dec: Bool,
+    dec: Pos,
+}
+
+fn sites(d: Decls, f: Int) -> [Site] {
+    var env = Vars { names: array(0, ""), types: array(0, "") }
+    let ps = kids_of(d.c, sx_kid(d.c, f, 4))
+    var i = 1
+    while i < len(ps)
+        invariant 1 <= i
+        decreases len(ps) - i
+    {
+        let n = sx_word(d.c, ps[i], 0)
+        let t = sx_word(d.c, ps[i], 1)
+        if !cap_type(t) && !starts(t, "fn<") {
+            env = env_with(env, n, t)
+        }
+        i = i + 1
+    }
+    var none = array(0, site0())
+    none = []
+    return walk(d, fn_stmts(d.c, f), env, none, 64)
+}
+
+fn site0() -> Site {
+    return Site {
+        at: Pos { line: 0, col: 0 },
+        env: Vars { names: array(0, ""), types: array(0, "") },
+        modified: array(0, ""),
+        cond: -1,
+        body: array(0, 0),
+        after: -1,
+        has_dec: false,
+        dec: Pos { line: 0, col: 0 },
+    }
+}
+
+fn walk(d: Decls, ss: [Int], env0: Vars, out0: [Site], fuel: Int) -> [Site]
+    requires 0 <= fuel
+    decreases fuel
+{
+    var out = out0
+    if fuel == 0 {
+        return out
+    }
+    let c = d.c
+    var env = env0
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        let s = ss[i]
+        let h = sx_head(c, s)
+        if h == "let" || h == "var" {
+            var t = sx_word(c, s, 2)
+            if t == "_" || t == "" {
+                t = type_of(d, c, sx_kid(c, s, 3), env, 64)
+            }
+            if t != "" {
+                env = env_with(env, sx_word(c, s, 1), t)
+            }
+        } else if h == "if" {
+            let b = branches(c, s)
+            out = walk(d, b.then_b, env, out, fuel - 1)
+            out = walk(d, b.else_b, env, out, fuel - 1)
+        } else if h == "while" {
+            let body = tail_of(c, s, 5)
+            var after = -1
+            if i + 1 < len(ss) {
+                after = ss[i + 1]
+            }
+            let dk = sx_kid(c, s, 3)
+            let has_dec = is_list(c, dk)
+            var dec = Pos { line: 0, col: 0 }
+            if has_dec {
+                dec = start_of(c, dk, 64)
+            }
+            let st = Site {
+                at: node_pos(c, s),
+                env: env,
+                modified: assigned(c, body, array(0, ""), 64),
+                cond: sx_kid(c, s, 1),
+                body: body,
+                after: after,
+                has_dec: has_dec,
+                dec: dec,
+            }
+            out = push(out, st)
+            out = walk(d, body, env, out, fuel - 1)
+        } else if h == "match" {
+            let et = type_of(d, c, sx_kid(c, s, 1), env, 64)
+            var en = -1
+            if et != "" {
+                en = decl_of(d, "enum", base_of(d, et))
+            }
+            let arms = arm_nodes(c, s)
+            var j = 0
+            while j < len(arms)
+                invariant 0 <= j
+                decreases len(arms) - j
+            {
+                var ae = env
+                let pat = sx_kid(c, arms[j], 1)
+                if en >= 0 && is_list(c, pat) {
+                    ae = bind_variant(d, en, c, pat, ae)
+                }
+                out = walk(d, tail_of(c, arms[j], 2), ae, out, fuel - 1)
+                j = j + 1
+            }
+        } else if h == "scope" {
+            out = walk(d, tail_of(c, s, 3), env, out, fuel - 1)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The names a variant pattern binds, with the types of its fields.
+fn bind_variant(d: Decls, en: Int, c: Core, pat: Int, env: Vars) -> Vars {
+    let name = sx_head(c, pat)
+    let short = last_dot(name)
+    let vs = kids_of(d.c, sx_kid(d.c, en, 3))
+    var j = 1
+    while j < len(vs)
+        invariant 1 <= j
+        decreases len(vs) - j
+    {
+        let vn = sx_head(d.c, vs[j])
+        if vn == name || last_dot(vn) == short {
+            var e = env
+            let binds = kids_of(c, pat)
+            let fields = kids_of(d.c, vs[j])
+            var b = 1
+            while b < len(binds) && b < len(fields)
+                invariant 1 <= b
+                decreases len(binds) - b
+            {
+                e = env_with(e, sx_at(c, binds[b]).text, sx_at(d.c, fields[b]).text)
+                b = b + 1
+            }
+            return e
+        }
+        j = j + 1
+    }
+    return env
+}
+
+fn last_dot(n: Str) -> Str {
+    let c = cut_last(n, ".")
+    if c.found {
+        return c.after
+    }
+    return n
+}
+
+// The variables the statements assign, added to `out`.
+fn assigned(c: Core, ss: [Int], out0: [Str], fuel: Int) -> [Str]
+    requires 0 <= fuel
+    decreases fuel
+{
+    var out = out0
+    if fuel == 0 {
+        return out
+    }
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        let s = ss[i]
+        let h = sx_head(c, s)
+        if h == "assign" {
+            out = add_name(out, sx_word(c, s, 1))
+            out = inout_args(c, sx_kid(c, s, 2), out)
+        } else if h == "assign-index" || h == "assign-field" {
+            out = add_name(out, sx_word(c, s, 1))
+        } else if h == "let" || h == "var" {
+            out = inout_args(c, sx_kid(c, s, 3), out)
+        } else if h == "expr" {
+            out = inout_args(c, sx_kid(c, s, 1), out)
+        } else if h == "if" {
+            let b = branches(c, s)
+            out = assigned(c, b.then_b, out, fuel - 1)
+            out = assigned(c, b.else_b, out, fuel - 1)
+        } else if h == "while" {
+            out = assigned(c, tail_of(c, s, 5), out, fuel - 1)
+        } else if h == "scope" {
+            out = assigned(c, tail_of(c, s, 3), out, fuel - 1)
+        } else if h == "match" {
+            let arms = arm_nodes(c, s)
+            var j = 0
+            while j < len(arms)
+                invariant 0 <= j
+                decreases len(arms) - j
+            {
+                out = assigned(c, tail_of(c, arms[j], 2), out, fuel - 1)
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn inout_args(c: Core, e: Int, out0: [Str]) -> [Str] {
+    var out = out0
+    if sx_head(c, e) != "call" {
+        return out
+    }
+    let ks = kids_of(c, e)
+    var i = 2
+    while i < len(ks) - 1
+        invariant 2 <= i
+        decreases len(ks) - i
+    {
+        if sx_head(c, ks[i]) == "inout" {
+            out = add_name(out, sx_word(c, ks[i], 1))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- candidates
+
+// The integer literals of the function, 0 and 1 first: in the contracts,
+// and in the body only the starting values of variables (other literals
+// there are mostly characters and offsets).
+fn constants(c: Core, f: Int) -> [Int] {
+    var all = [0, 1]
+    let rq = kids_of(c, sx_kid(c, f, 6))
+    let en = kids_of(c, sx_kid(c, f, 7))
+    var i = 1
+    while i < len(rq)
+        invariant 1 <= i
+        decreases len(rq) - i
+    {
+        all = lits(c, rq[i], all, 64)
+        i = i + 1
+    }
+    i = 1
+    while i < len(en)
+        invariant 1 <= i
+        decreases len(en) - i
+    {
+        all = lits(c, en[i], all, 64)
+        i = i + 1
+    }
+    all = start_values(c, fn_stmts(c, f), all, 64)
+    var out = array(0, 0)
+    var j = 0
+    while j < len(all) && len(out) < 8
+        invariant 0 <= j
+        decreases len(all) - j
+    {
+        let v = all[j]
+        let small = -4611686018427387904 <= v && v <= 4611686018427387904
+        if small && !has_int(out, v) {
+            out = push(out, v)
+        }
+        j = j + 1
+    }
+    return out
+}
+
+fn has_int(xs: [Int], v: Int) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == v {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn int_value(c: Core, k: Int) -> Int {
+    let t = sx_word(c, k, 1)
+    match json.as_int(json.Num(t)) {
+        Some(v) => {
+            return v
+        }
+        None => {
+            return 0
+        }
+    }
+}
+
+// A literal: `(int V)` or `(neg (int V))`.
+fn is_literal(c: Core, k: Int) -> Bool {
+    let h = sx_head(c, k)
+    return h == "int" || (h == "neg" && sx_head(c, sx_kid(c, k, 1)) == "int")
+}
+
+fn lits(c: Core, k: Int, out0: [Int], fuel: Int) -> [Int]
+    requires 0 <= fuel
+    decreases fuel
+{
+    var out = out0
+    if fuel == 0 || !is_list(c, k) {
+        return out
+    }
+    let h = sx_head(c, k)
+    if h == "int" {
+        return push(out, int_value(c, k))
+    }
+    if h == "neg" && sx_head(c, sx_kid(c, k, 1)) == "int" {
+        let v = int_value(c, sx_kid(c, k, 1))
+        if v == -9223372036854775807 - 1 {
+            return push(out, v)
+        }
+        return push(out, -v)
+    }
+    if h == "neg" || h == "not" || h == "field" || h == "is" || h == "bin" || h == "index" || h == "call" || h == "array"
+        || h == "forall" || h == "exists"
+    {
+        let ks = kids_of(c, k)
+        var i = 1
+        while i < len(ks)
+            invariant 1 <= i
+            decreases len(ks) - i
+        {
+            if is_list(c, ks[i]) {
+                out = lits(c, ks[i], out, fuel - 1)
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
+fn start_values(c: Core, ss: [Int], out0: [Int], fuel: Int) -> [Int]
+    requires 0 <= fuel
+    decreases fuel
+{
+    var out = out0
+    if fuel == 0 {
+        return out
+    }
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        let s = ss[i]
+        let h = sx_head(c, s)
+        if h == "let" || h == "var" {
+            let init = sx_kid(c, s, 3)
+            if is_literal(c, init) {
+                out = lits(c, init, out, 4)
+            }
+        } else if h == "if" {
+            let b = branches(c, s)
+            out = start_values(c, b.then_b, out, fuel - 1)
+            out = start_values(c, b.else_b, out, fuel - 1)
+        } else if h == "while" {
+            out = start_values(c, tail_of(c, s, 5), out, fuel - 1)
+        } else if h == "scope" {
+            out = start_values(c, tail_of(c, s, 3), out, fuel - 1)
+        } else if h == "match" {
+            let arms = arm_nodes(c, s)
+            var j = 0
+            while j < len(arms)
+                invariant 0 <= j
+                decreases len(arms) - j
+            {
+                out = start_values(c, tail_of(c, arms[j], 2), out, fuel - 1)
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// An integer term of the candidates: its text, and whether it mentions a
+// variable the loop changes.
+struct Term {
+    text: Str,
+    changes: Bool,
+}
+
+// `a[i] = e` in a loop body (not in nested loops), with `i` a variable:
+// the array, the index variable and the value.
+struct Write {
+    arr: Str,
+    idx: Str,
+    value: Int,
+}
+
+fn index_writes(c: Core, ss: [Int], out0: [Write], fuel: Int) -> [Write]
+    requires 0 <= fuel
+    decreases fuel
+{
+    var out = out0
+    if fuel == 0 {
+        return out
+    }
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        let s = ss[i]
+        let h = sx_head(c, s)
+        if h == "assign-index" && sx_head(c, sx_kid(c, s, 2)) == "var" {
+            out = push(out, Write { arr: sx_word(c, s, 1), idx: sx_word(c, sx_kid(c, s, 2), 1), value: sx_kid(c, s, 3) })
+        } else if h == "if" {
+            let b = branches(c, s)
+            out = index_writes(c, b.then_b, out, fuel - 1)
+            out = index_writes(c, b.else_b, out, fuel - 1)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn in_list(xs: [Str], x: Str) -> Bool {
+    return has_text(xs, x)
+}
+
+// A loop's bound: `i < n` gives (i, n) when the loop changes i and not n.
+struct Bound {
+    var_name: Str,
+    other: Str,
+}
+
+// The candidates for the loop `site` of function `f`; `traced`: some run
+// reached the loop (without states to filter them, the many prefix and
+// suffix templates would only slow the prover down).
+fn candidates(d: Decls, f: Int, site: Site, traced: Bool) -> [Ex] {
+    let c = d.c
+    let modified = site.modified
+    var ints = array(0, "")
+    var seqs = array(0, "")
+    var i = 0
+    while i < len(site.env.names) && i < len(site.env.types)
+        invariant 0 <= i
+        decreases len(site.env.names) - i
+    {
+        let n = site.env.names[i]
+        let b = base_of(d, site.env.types[i])
+        if written(n) && b == "Int" {
+            ints = push(ints, n)
+        }
+        if written(n) && (b == "Str" || is_array_type(b)) {
+            seqs = push(seqs, n)
+        }
+        i = i + 1
+    }
+    let consts = constants(c, f)
+    var terms = array(0, Term { text: "", changes: false })
+    terms = []
+    i = 0
+    while i < len(ints)
+        invariant 0 <= i
+        decreases len(ints) - i
+    {
+        terms = push(terms, Term { text: t_var(ints[i]), changes: in_list(modified, ints[i]) })
+        i = i + 1
+    }
+    i = 0
+    while i < len(seqs)
+        invariant 0 <= i
+        decreases len(seqs) - i
+    {
+        terms = push(terms, Term { text: t_len(seqs[i]), changes: in_list(modified, seqs[i]) })
+        i = i + 1
+    }
+    let nvars = len(terms)
+    i = 0
+    while i < len(consts)
+        invariant 0 <= i
+        decreases len(consts) - i
+    {
+        terms = push(terms, Term { text: t_int(consts[i]), changes: false })
+        i = i + 1
+    }
+    var out = array(0, "")
+    // bounds between terms
+    i = 0
+    while i < len(terms)
+        invariant 0 <= i
+        decreases len(terms) - i
+    {
+        var j = 0
+        while j < len(terms)
+            invariant 0 <= j
+            decreases len(terms) - j
+        {
+            if i != j && (terms[i].changes || terms[j].changes) && (i < nvars || j < nvars) {
+                out = push(out, t_bin("<=", terms[i].text, terms[j].text))
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    // a changing variable bounded by a multiple of another
+    i = 0
+    while i < nvars && i < len(terms)
+        invariant 0 <= i
+        decreases nvars - i
+    {
+        if terms[i].changes {
+            var j = 0
+            while j < nvars && j < len(terms)
+                invariant 0 <= j
+                decreases nvars - j
+            {
+                var q = 0
+                while q < len(consts)
+                    invariant 0 <= q
+                    decreases len(consts) - q
+                {
+                    if consts[q] > 1 && printed(terms[i].text) != printed(terms[j].text) {
+                        out = push(out, t_bin("<=", terms[i].text, t_bin("*", terms[j].text, t_int(consts[q]))))
+                    }
+                    q = q + 1
+                }
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    var taken = push(site.env.names, "result")
+    let k = fresh_name(taken)
+    // a prefix or suffix of a sequence compared with a value
+    let ops = ["<", "<=", ">", ">=", "==", "!="]
+    if traced {
+        var s = 0
+        while s < len(seqs)
+            invariant 0 <= s
+            decreases len(seqs) - s
+        {
+            if elem_int_any(d, site.env, seqs[s]) {
+                var b = 0
+                while b < len(ints)
+                    invariant 0 <= b
+                    decreases len(ints) - b
+                {
+                    if in_list(modified, ints[b]) {
+                        var values = array(0, "")
+                        var x = 0
+                        while x < len(ints)
+                            invariant 0 <= x
+                            decreases len(ints) - x
+                        {
+                            if ints[x] != ints[b] {
+                                values = push(values, t_var(ints[x]))
+                            }
+                            x = x + 1
+                        }
+                        values = push(values, t_int(0))
+                        x = 0
+                        while x < len(values)
+                            invariant 0 <= x
+                            decreases len(values) - x
+                        {
+                            var o = 0
+                            while o < len(ops)
+                                invariant 0 <= o
+                                decreases len(ops) - o
+                            {
+                                let cmp = t_bin(ops[o], t_at(seqs[s], k), values[x])
+                                out = push(out, t_quant("forall", k, t_int(0), t_var(ints[b]), cmp))
+                                out = push(out, t_quant("forall", k, t_var(ints[b]), t_len(seqs[s]), cmp))
+                                o = o + 1
+                            }
+                            out = push(out, t_quant("exists", k, t_int(0), t_var(ints[b]), t_bin("==", t_at(seqs[s], k), values[x])))
+                            x = x + 1
+                        }
+                    }
+                    b = b + 1
+                }
+            }
+            s = s + 1
+        }
+    }
+    // what the loop has written so far: `a[i] = e` gives `forall k in
+    // 0..i: a[k] == e`
+    let ws = index_writes(c, site.body, array(0, Write { arr: "", idx: "", value: -1 }), 64)
+    i = 0
+    while i < len(ws)
+        invariant 0 <= i
+        decreases len(ws) - i
+    {
+        let w = ws[i]
+        if in_list(modified, w.idx) {
+            let e = replace_printed(c, w.value, w.idx, t_var(k), 1000)
+            out = push(out, t_quant("forall", k, t_int(0), t_var(w.idx), t_bin("==", t_at(w.arr, k), e)))
+        }
+        i = i + 1
+    }
+    // the `ensures` with the loop's bound replaced by its counter
+    var ret = ""
+    if site.after >= 0 && sx_head(c, site.after) == "return" && sx_head(c, sx_kid(c, site.after, 1)) == "var" {
+        ret = sx_word(c, sx_kid(c, site.after, 1), 1)
+    }
+    var bounds = array(0, Bound { var_name: "", other: "" })
+    bounds = []
+    let cs = conjuncts(c, site.cond, array(0, 0), 64)
+    i = 0
+    while i < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        let x = cs[i]
+        let op = sx_word(c, x, 1)
+        if sx_head(c, x) == "bin" && (op == "<" || op == "<=" || op == "!=" || op == ">" || op == ">=") {
+            let sides = [sx_kid(c, x, 2), sx_kid(c, x, 3)]
+            var t = 0
+            while t < 2
+                invariant 0 <= t
+                decreases 2 - t
+            {
+                let a = sides[t]
+                let other = sides[1 - t]
+                if sx_head(c, a) == "var" {
+                    let iv = sx_word(c, a, 1)
+                    let ns = names_in(c, other, array(0, ""), 1000)
+                    if in_list(modified, iv) && !any_in(ns, modified) {
+                        bounds = push(bounds, Bound { var_name: iv, other: expr(c, other) })
+                    }
+                }
+                t = t + 1
+            }
+        }
+        i = i + 1
+    }
+    let ens = kids_of(c, sx_kid(c, f, 7))
+    var q = 1
+    while q < len(ens)
+        invariant 1 <= q
+        decreases len(ens) - q
+    {
+        let parts = conjuncts(c, ens[q], array(0, 0), 64)
+        var p = 0
+        while p < len(parts)
+            invariant 0 <= p
+            decreases len(parts) - p
+        {
+            let pk = parts[p]
+            if sx_head(c, pk) != "match" {
+                let ns = names_in(c, pk, array(0, ""), 1000)
+                // fresh binders avoid every name in scope and every binder
+                // of the clause
+                let tk = bound_names(c, pk, taken, 1000)
+                var e = rename_bound(c, pk, tk, 1000).text
+                var keep = true
+                if in_list(ns, "result") {
+                    if ret == "" {
+                        keep = false
+                    } else {
+                        e = replace_ex(ex(e), "result", t_var(ret))
+                    }
+                }
+                if keep {
+                    var b = 0
+                    while b < len(bounds)
+                        invariant 0 <= b
+                        decreases len(bounds) - b
+                    {
+                        out = push(out, replace_ex(ex(e), bounds[b].other, t_var(bounds[b].var_name)))
+                        b = b + 1
+                    }
+                    out = push(out, e)
+                }
+            }
+            p = p + 1
+        }
+        q = q + 1
+    }
+    // keep candidates that mention a variable the loop changes and name
+    // nothing out of scope; drop duplicates
+    var scope = array(0, "")
+    i = 0
+    while i < len(site.env.names)
+        invariant 0 <= i
+        decreases len(site.env.names) - i
+    {
+        if written(site.env.names[i]) {
+            scope = push(scope, site.env.names[i])
+        }
+        i = i + 1
+    }
+    var seen = array(0, "")
+    var kept = array(0, ex(""))
+    kept = []
+    i = 0
+    while i < len(out)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        let e = ex(out[i])
+        let ns = names_in(e.c, e.k, array(0, ""), 1000)
+        let bound = bound_names(e.c, e.k, array(0, ""), 1000)
+        var in_scope = true
+        var n = 0
+        while n < len(ns)
+            invariant 0 <= n
+            decreases len(ns) - n
+        {
+            if !in_list(scope, ns[n]) && !in_list(bound, ns[n]) {
+                in_scope = false
+            }
+            n = n + 1
+        }
+        if any_in(ns, modified) && in_scope && calls_ok(e.c, e.k, 1000) {
+            let t = expr(e.c, e.k)
+            if !in_list(seen, t) {
+                seen = push(seen, t)
+                kept = push(kept, e)
+            }
+        }
+        i = i + 1
+    }
+    return kept
+}
+
+fn printed(t: Str) -> Str {
+    let e = ex(t)
+    return expr(e.c, e.k)
+}
+
+fn any_in(xs: [Str], ys: [Str]) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if has_text(ys, xs[i]) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Some variable named `s` in scope is a string or an array of integers.
+fn elem_int_any(d: Decls, env: Vars, s: Str) -> Bool {
+    var i = 0
+    while i < len(env.names) && i < len(env.types)
+        invariant 0 <= i
+        decreases len(env.names) - i
+    {
+        if env.names[i] == s {
+            let b = base_of(d, env.types[i])
+            if b == "Str" || (is_array_type(b) && base_of(d, elem_type(b)) == "Int") {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// ---- loop-head states
+
+// Values of a state: an integer, a boolean, or an array of values, kept in
+// one table per state (`items` of an array are indices into it).
+struct Val {
+    kind: Int,
+    n: Int,
+    items: [Int],
+}
+
+// One state at a loop head: the function's C name, the loop's position,
+// and the variables with the indices of their values.
+struct State {
+    func: Str,
+    at: Pos,
+    names: [Str],
+    refs: [Int],
+    vals: [Val],
+}
+
+fn val_int(n: Int) -> Val {
+    return Val { kind: 0, n: n, items: array(0, 0) }
+}
+
+// The value of a JSON value added to `vals` (its index is the last), or
+// the table as it was when the value cannot be one.
+struct Added {
+    ok: Bool,
+    vals: [Val],
+}
+
+fn add_val(v: json.Json, vals0: [Val], fuel: Int) -> Added
+    requires 0 <= fuel
+    decreases fuel
+{
+    var vals = vals0
+    if fuel == 0 {
+        return Added { ok: false, vals: vals0 }
+    }
+    match v {
+        json.Bool(b) => {
+            var n = 0
+            if b {
+                n = 1
+            }
+            return Added { ok: true, vals: push(vals, Val { kind: 1, n: n, items: array(0, 0) }) }
+        }
+        json.Num(t) => {
+            match json.as_int(v) {
+                Some(n) => {
+                    return Added { ok: true, vals: push(vals, val_int(n)) }
+                }
+                None => {
+                    return Added { ok: false, vals: vals0 }
+                }
+            }
+        }
+        json.Text(s) => {
+            // strings are printed byte by byte (`\u00XX` above 127)
+            let cs = chars(s)
+            var items = array(0, 0)
+            var i = 0
+            while i < len(cs)
+                invariant 0 <= i
+                decreases len(cs) - i
+            {
+                vals = push(vals, val_int(code(cs[i])))
+                items = push(items, len(vals) - 1)
+                i = i + 1
+            }
+            return Added { ok: true, vals: push(vals, Val { kind: 2, n: 0, items: items }) }
+        }
+        json.Arr(xs) => {
+            var items = array(0, 0)
+            var i = 0
+            while i < len(xs)
+                invariant 0 <= i
+                decreases len(xs) - i
+            {
+                let a = add_val(xs[i], vals, fuel - 1)
+                if !a.ok {
+                    return Added { ok: false, vals: vals0 }
+                }
+                vals = a.vals
+                items = push(items, len(vals) - 1)
+                i = i + 1
+            }
+            return Added { ok: true, vals: push(vals, Val { kind: 2, n: 0, items: items }) }
+        }
+        _ => {
+            return Added { ok: false, vals: vals0 }
+        }
+    }
+}
+
+// The loop-head states in the harness's output.
+fn parse_traces(res: [json.Json]) -> [State] {
+    var out = array(0, State { func: "", at: Pos { line: 0, col: 0 }, names: array(0, ""), refs: array(0, 0), vals: array(0, val_int(0)) })
+    out = []
+    var i = 0
+    while i < len(res)
+        invariant 0 <= i
+        decreases len(res) - i
+    {
+        let l = res[i]
+        let func = member_text(l, "loop_trace")
+        let line = json.as_int(value_of(l, "line"))
+        let col = json.as_int(value_of(l, "col"))
+        var ok = func != ""
+        var lc = Pos { line: 0, col: 0 }
+        match line {
+            Some(x) => {
+                lc.line = x
+            }
+            None => {
+                ok = false
+            }
+        }
+        match col {
+            Some(x) => {
+                lc.col = x
+            }
+            None => {
+                ok = false
+            }
+        }
+        if ok && lc.line >= 0 && lc.col >= 0 {
+            match value_of(l, "vars") {
+                json.Obj(ms) => {
+                    var names = array(0, "")
+                    var refs = array(0, 0)
+                    var vals = array(0, val_int(0))
+                    vals = []
+                    var m = 0
+                    while m < len(ms)
+                        invariant 0 <= m
+                        decreases len(ms) - m
+                    {
+                        let a = add_val(ms[m].value, vals, 64)
+                        if a.ok {
+                            vals = a.vals
+                            names = push(names, ms[m].key)
+                            refs = push(refs, len(vals) - 1)
+                        }
+                        m = m + 1
+                    }
+                    out = push(out, State { func: func, at: lc, names: names, refs: refs, vals: vals })
+                }
+                _ => {}
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- evaluating candidates on states
+
+// A value while evaluating: unknown (`ok` false), an integer (kind 0), a
+// boolean (1, `n` 0 or 1) or an array (2, `n` its index in the state's
+// table).
+struct R {
+    ok: Bool,
+    kind: Int,
+    n: Int,
+}
+
+fn unknown() -> R {
+    return R { ok: false, kind: 0, n: 0 }
+}
+
+fn r_int(n: Int) -> R {
+    return R { ok: true, kind: 0, n: n }
+}
+
+fn r_bool(b: Bool) -> R {
+    if b {
+        return R { ok: true, kind: 1, n: 1 }
+    }
+    return R { ok: true, kind: 1, n: 0 }
+}
+
+// The variables while evaluating: the state's, then the bound ones.
+struct Binds {
+    names: [Str],
+    vals: [R],
+}
+
+fn lookup(sc: Binds, n: Str) -> R {
+    var i = len(sc.names)
+    while i > 0
+        invariant i <= len(sc.names)
+        decreases i
+    {
+        i = i - 1
+        if sc.names[i] == n && i < len(sc.vals) {
+            return sc.vals[i]
+        }
+    }
+    return unknown()
+}
+
+fn r_of(vals: [Val], k: Int) -> R {
+    if 0 <= k && k < len(vals) {
+        let v = vals[k]
+        if v.kind == 2 {
+            return R { ok: true, kind: 2, n: k }
+        }
+        return R { ok: true, kind: v.kind, n: v.n }
+    }
+    return unknown()
+}
+
+fn same(vals: [Val], a: R, b: R, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if a.kind != b.kind {
+        return false
+    }
+    if a.kind != 2 {
+        return a.n == b.n
+    }
+    if fuel == 0 || a.n < 0 || a.n >= len(vals) || b.n < 0 || b.n >= len(vals) {
+        return false
+    }
+    let xs = vals[a.n].items
+    let ys = vals[b.n].items
+    if len(xs) != len(ys) {
+        return false
+    }
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if !same(vals, r_of(vals, xs[i]), r_of(vals, ys[i]), fuel - 1) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Within the range of Int with room to spare (below 2^62): the sum or
+// difference of two such values cannot overflow; a value outside it is
+// unknown.
+fn in_range(n: Int) -> Bool
+    ensures result == (-4611686018427387903 <= n && n <= 4611686018427387903)
+{
+    return -4611686018427387903 <= n && n <= 4611686018427387903
+}
+
+fn eval(c: Core, k: Int, vals: [Val], sc: Binds, fuel: Int) -> R
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return unknown()
+    }
+    let f = fuel - 1
+    let h = sx_head(c, k)
+    if h == "int" {
+        return r_int(int_value(c, k))
+    }
+    if h == "bool" {
+        return r_bool(sx_word(c, k, 1) == "true")
+    }
+    if h == "var" {
+        return lookup(sc, sx_word(c, k, 1))
+    }
+    if h == "neg" {
+        let x = eval(c, sx_kid(c, k, 1), vals, sc, f)
+        if x.ok && x.kind == 0 && in_range(x.n) {
+            return r_int(-x.n)
+        }
+        return unknown()
+    }
+    if h == "not" {
+        let x = eval(c, sx_kid(c, k, 1), vals, sc, f)
+        if x.ok && x.kind == 1 {
+            return r_bool(x.n == 0)
+        }
+        return unknown()
+    }
+    if h == "bin" {
+        let op = sx_word(c, k, 1)
+        let a = eval(c, sx_kid(c, k, 2), vals, sc, f)
+        if op == "&&" || op == "||" || op == "==>" {
+            if a.ok && a.kind == 1 {
+                if op == "&&" && a.n == 0 {
+                    return r_bool(false)
+                }
+                if op == "||" && a.n == 1 {
+                    return r_bool(true)
+                }
+                if op == "==>" && a.n == 0 {
+                    return r_bool(true)
+                }
+            }
+            if !a.ok {
+                return unknown()
+            }
+            let b = eval(c, sx_kid(c, k, 3), vals, sc, f)
+            if a.kind == 1 && b.ok && b.kind == 1 {
+                return b
+            }
+            return unknown()
+        }
+        if !a.ok {
+            return unknown()
+        }
+        let b = eval(c, sx_kid(c, k, 3), vals, sc, f)
+        if !b.ok {
+            return unknown()
+        }
+        if op == "==" {
+            return r_bool(same(vals, a, b, 64))
+        }
+        if op == "!=" {
+            return r_bool(!same(vals, a, b, 64))
+        }
+        if a.kind != 0 || b.kind != 0 || !in_range(a.n) || !in_range(b.n) {
+            return unknown()
+        }
+        let x = a.n
+        let y = b.n
+        if op == "+" {
+            return r_int(x + y)
+        }
+        if op == "-" {
+            return r_int(x - y)
+        }
+        if op == "*" {
+            return product(x, y)
+        }
+        if op == "/" && y != 0 {
+            return r_int(trunc_div(x, y))
+        }
+        if op == "%" && y != 0 {
+            return r_int(trunc_rem(x, y))
+        }
+        if op == "<" {
+            return r_bool(x < y)
+        }
+        if op == "<=" {
+            return r_bool(x <= y)
+        }
+        if op == ">" {
+            return r_bool(x > y)
+        }
+        if op == ">=" {
+            return r_bool(x >= y)
+        }
+        return unknown()
+    }
+    if h == "call" && sx_word(c, k, 1) == "len" && len(kids_of(c, k)) == 4 {
+        let a = eval(c, sx_kid(c, k, 2), vals, sc, f)
+        if a.ok && a.kind == 2 && 0 <= a.n && a.n < len(vals) {
+            return r_int(len(vals[a.n].items))
+        }
+        return unknown()
+    }
+    if h == "index" {
+        let a = eval(c, sx_kid(c, k, 1), vals, sc, f)
+        let i = eval(c, sx_kid(c, k, 2), vals, sc, f)
+        if a.ok && a.kind == 2 && i.ok && i.kind == 0 && 0 <= a.n && a.n < len(vals) {
+            let items = vals[a.n].items
+            if 0 <= i.n && i.n < len(items) {
+                return r_of(vals, items[i.n])
+            }
+        }
+        return unknown()
+    }
+    if h == "forall" || h == "exists" {
+        let lo = eval(c, sx_kid(c, k, 2), vals, sc, f)
+        let hi = eval(c, sx_kid(c, k, 3), vals, sc, f)
+        if !lo.ok || lo.kind != 0 || !hi.ok || hi.kind != 0 || !in_range(lo.n) || !in_range(hi.n) || hi.n - lo.n > 100000 {
+            return unknown()
+        }
+        let v = sx_word(c, k, 1)
+        let want = h == "exists"
+        var unknown_seen = false
+        var x = lo.n
+        while x < hi.n
+            invariant lo.n <= x
+            decreases hi.n - x
+        {
+            let inner = Binds { names: push(sc.names, v), vals: push(sc.vals, r_int(x)) }
+            let b = eval(c, sx_kid(c, k, 4), vals, inner, f)
+            if b.ok && b.kind == 1 {
+                if (b.n == 1) == want {
+                    return r_bool(want)
+                }
+            } else {
+                unknown_seen = true
+            }
+            x = x + 1
+        }
+        if unknown_seen {
+            return unknown()
+        }
+        return r_bool(!want)
+    }
+    return unknown()
+}
+
+fn abs_of(x: Int) -> Int
+    requires in_range(x)
+    ensures 0 <= result && result <= 4611686018427387904
+    ensures result == x || result == -x
+{
+    if x < 0 {
+        return -x
+    }
+    return x
+}
+
+// x * y, unknown outside in_range.
+fn product(x: Int, y: Int) -> R
+    requires in_range(x) && in_range(y)
+{
+    if x == 0 || y == 0 {
+        return r_int(0)
+    }
+    let ax = abs_of(x)
+    let ay = abs_of(y)
+    if ay > 4611686018427387904 / ax {
+        return unknown()
+    }
+    let m = ax * ay
+    if (x < 0) != (y < 0) {
+        return r_int(-m)
+    }
+    return r_int(m)
+}
+
+// The remainder of division rounding toward zero, as in Kei: the sign of x.
+fn trunc_rem(x: Int, y: Int) -> Int
+    requires y != 0 && in_range(x) && in_range(y)
+{
+    let r = abs_of(x) % abs_of(y)
+    if x < 0 {
+        return -r
+    }
+    return r
+}
+
+// Division rounding toward zero, as in Kei.
+fn trunc_div(x: Int, y: Int) -> Int
+    requires y != 0 && in_range(x) && in_range(y)
+{
+    let q = abs_of(x) / abs_of(y)
+    if (x < 0) != (y < 0) {
+        return -q
+    }
+    return q
+}
+
+// The candidates that no state contradicts (an unknown value never does).
+// At most 1000 states are read, spread over the run.
+fn survivors(cands: [Ex], states: [State]) -> [Ex] {
+    // ceil(len / 1000), at least 1
+    var step = 1
+    if len(states) > 1000 {
+        step = (len(states) - 1) / 1000 + 1
+    }
+    var alive = array(0, true)
+    var i = 0
+    while i < len(cands)
+        invariant 0 <= i
+        decreases len(cands) - i
+    {
+        alive = push(alive, true)
+        i = i + 1
+    }
+    var s = 0
+    while s < len(states)
+        invariant 0 <= s && 1 <= step
+        decreases len(states) - s
+    {
+        let st = states[s]
+        var sc = Binds { names: array(0, ""), vals: array(0, unknown()) }
+        sc = Binds { names: st.names, vals: [] }
+        var v = 0
+        while v < len(st.refs)
+            invariant 0 <= v
+            decreases len(st.refs) - v
+        {
+            sc.vals = push(sc.vals, r_of(st.vals, st.refs[v]))
+            v = v + 1
+        }
+        var j = 0
+        while j < len(cands) && j < len(alive)
+            invariant 0 <= j
+            decreases len(cands) - j
+        {
+            if alive[j] {
+                let r = eval(cands[j].c, cands[j].k, st.vals, sc, 1000)
+                if r.ok && r.kind == 1 && r.n == 0 {
+                    alive[j] = false
+                }
+            }
+            j = j + 1
+        }
+        if step >= len(states) - s {
+            s = len(states)
+        } else {
+            s = s + step
+        }
+    }
+    var out = array(0, ex(""))
+    out = []
+    i = 0
+    while i < len(cands) && i < len(alive)
+        invariant 0 <= i
+        decreases len(cands) - i
+    {
+        if alive[i] {
+            out = push(out, cands[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- Houdini
+
+struct Cand {
+    site: Pos,
+    e: Ex,
+    text: Str,
+}
+
+// The prover of a package: keifront serving its proofs.
+struct Prover {
+    ok: Bool,
+    child: os.Child,
+    name: Str,
+    kind: Str,
+    files: [Str],
+}
+
+// What one proof with chosen candidates gave: the candidates refuted, and
+// the number of other failing obligations (`ok` false when the prover gave
+// no answer).
+struct Attempt {
+    ok: Bool,
+    bad: [Int],
+    other: Int,
+}
+
+fn no_attempt() -> Attempt {
+    return Attempt { ok: false, bad: array(0, 0), other: 0 }
+}
+
+fn attempt(io: Io, p: Prover, cands: [Cand], chosen: [Int]) -> Attempt {
+    if !p.ok {
+        return no_attempt()
+    }
+    var req = "?inv\t" + p.name
+    var i = 0
+    while i < len(chosen)
+        invariant 0 <= i
+        decreases len(chosen) - i
+    {
+        let ci = chosen[i]
+        if 0 <= ci && ci < len(cands) && ci < 1000000000 {
+            let cd = cands[ci]
+            if contains(cd.text, "\t") || contains(cd.text, "\n") {
+                return no_attempt()
+            }
+            req = req + "\t" + to_str(cd.site.line) + ":" + to_str(cd.site.col) + "\t" + to_str(cd.site.line) + ":" + to_str(mark_col() + ci)
+                + "\t" + cd.text
+        }
+        i = i + 1
+    }
+    var out = ""
+    match os.exchange(io, p.child, req + "\n", "@@end") {
+        os.Answer(o) => {
+            out = o
+        }
+        os.Ended(o) => {
+            return no_attempt()
+        }
+    }
+    let v = read_verdicts([Goal { name: p.name, kind: p.kind, cost: 0, key: "" }], [out], p.files)
+    if !v.complete {
+        return no_attempt()
+    }
+    var bad = array(0, 0)
+    var other = 0
+    var j = 0
+    while j < len(v.notes)
+        invariant 0 <= j && 0 <= other && other <= j
+        decreases len(v.notes) - j
+    {
+        let n = v.notes[j]
+        if ends(n.d.msg, "(solver: no answer)") {
+            return no_attempt()
+        }
+        if n.severity == "error" {
+            if n.d.col >= mark_col() {
+                let b = n.d.col - mark_col()
+                if !has_int(bad, b) {
+                    bad = push(bad, b)
+                }
+            } else {
+                other = other + 1
+            }
+        }
+        j = j + 1
+    }
+    return Attempt { ok: true, bad: bad, other: other }
+}
+
+// Drop refuted candidates until the rest hold together: the survivors, and
+// the number of other failing obligations with them.
+struct Held {
+    ok: Bool,
+    alive: [Int],
+    other: Int,
+}
+
+fn houdini(io: Io, p: Prover, cands: [Cand], start: [Int], deadline: Int) -> Held {
+    var alive = start
+    var rounds = 0
+    while rounds <= len(cands) && rounds < 1000000000
+        invariant 0 <= rounds
+        decreases len(cands) + 1 - rounds
+    {
+        if time.monotonic_millis(io) > deadline {
+            return Held { ok: false, alive: alive, other: 0 }
+        }
+        let a = attempt(io, p, cands, alive)
+        if !a.ok {
+            return Held { ok: false, alive: alive, other: 0 }
+        }
+        if len(a.bad) == 0 {
+            return Held { ok: true, alive: alive, other: a.other }
+        }
+        var rest = array(0, 0)
+        var i = 0
+        while i < len(alive)
+            invariant 0 <= i
+            decreases len(alive) - i
+        {
+            if !has_int(a.bad, alive[i]) {
+                rest = push(rest, alive[i])
+            }
+            i = i + 1
+        }
+        alive = rest
+        rounds = rounds + 1
+    }
+    return Held { ok: false, alive: alive, other: 0 }
+}
+
+fn weight(c: Cand) -> Int {
+    if (contains(c.text, "forall") || contains(c.text, "exists")) && len(c.text) < 1000000000 {
+        return len(c.text) + 100
+    }
+    return len(c.text)
+}
+
+// Candidate invariants for one function: (loop position, text) in source
+// order, whether they prove it, the failing obligations before and after,
+// and each loop's position and where its `decreases` measure starts.
+struct Suggestion {
+    ok: Bool,
+    sites: [Pos],
+    texts: [Str],
+    proves: Bool,
+    before: Int,
+    after: Int,
+    loops: [Site],
+}
+
+fn no_suggestion() -> Suggestion {
+    var none = array(0, "")
+    none = []
+    var ps = array(0, Pos { line: 0, col: 0 })
+    ps = []
+    var ls = array(0, site0())
+    ls = []
+    return Suggestion { ok: false, sites: ps, texts: none, proves: false, before: 0, after: 0, loops: ls }
+}
+
+// Candidate invariants for function `name` (C name `cname`), which failed
+// with `failures` errors; `argv` serves the package's proofs.
+// How many of the loop-head states are of the C function `cname`.
+fn traced_states(traces: [State], cname: Str) -> Int {
+    var n = 0
+    var i = 0
+    while i < len(traces)
+        invariant 0 <= i && 0 <= n && n <= i
+        decreases len(traces) - i
+    {
+        if traces[i].func == cname {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn suggest_for(io: Io, d: Decls, name: Str, kind: Str, cname: Str, files: [Str], traces: [State], failures: Int, argv: [Str], deadline: Int) -> Suggestion {
+    let f = decl_of(d, "fn", name)
+    if f < 0 {
+        return no_suggestion()
+    }
+    var cands = array(0, Cand { site: Pos { line: 0, col: 0 }, e: ex(""), text: "" })
+    cands = []
+    let ss = sites(d, f)
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        let site = ss[i]
+        var states = array(0, State { func: "", at: Pos { line: 0, col: 0 }, names: array(0, ""), refs: array(0, 0), vals: array(0, val_int(0)) })
+        states = []
+        var t = 0
+        while t < len(traces)
+            invariant 0 <= t
+            decreases len(traces) - t
+        {
+            let st = traces[t]
+            if cname != "" && st.func == cname && st.at.line == site.at.line && st.at.col == site.at.col {
+                states = push(states, st)
+            }
+            t = t + 1
+        }
+        let cs = survivors(candidates(d, f, site, len(states) > 0), states)
+        var j = 0
+        while j < len(cs)
+            invariant 0 <= j
+            decreases len(cs) - j
+        {
+            cands = push(cands, Cand { site: site.at, e: cs[j], text: expr(cs[j].c, cs[j].k) })
+            j = j + 1
+        }
+        i = i + 1
+    }
+    if os.env(io, "KEI_TRACE") != "" {
+        var o = "trace infer " + name + ": " + to_str(len(cands)) + " candidates left after " + to_str(traced_states(traces, cname)) + " loop-head states\n"
+        var j = 0
+        while j < len(cands)
+            invariant 0 <= j
+            decreases len(cands) - j
+        {
+            o = o + "trace infer   " + cands[j].text + "\n"
+            j = j + 1
+        }
+        os.eprint(io, o)
+    }
+    if len(cands) == 0 {
+        return no_suggestion()
+    }
+    let child = os.start(io, argv)
+    let p = Prover { ok: child.id >= 0, child: child, name: name, kind: kind, files: files }
+    let s = suggest_with(io, p, cands, failures, deadline)
+    if child.id >= 0 {
+        let st = os.stop(io, child)
+    }
+    if !s.ok {
+        return s
+    }
+    return Suggestion { ok: true, sites: s.sites, texts: s.texts, proves: s.proves, before: s.before, after: s.after, loops: ss }
+}
+
+fn suggest_with(io: Io, p: Prover, cands: [Cand], failures: Int, deadline: Int) -> Suggestion {
+    // first without quantifiers, which are slow to prove; then with all
+    var simple = array(0, 0)
+    var quants = array(0, 0)
+    var i = 0
+    while i < len(cands)
+        invariant 0 <= i
+        decreases len(cands) - i
+    {
+        if quantified(cands[i].e) {
+            quants = push(quants, i)
+        } else {
+            simple = push(simple, i)
+        }
+        i = i + 1
+    }
+    var h = houdini(io, p, cands, simple, deadline)
+    if !h.ok {
+        return no_suggestion()
+    }
+    var alive = h.alive
+    var other = h.other
+    if other > 0 && len(quants) > 0 {
+        var all = alive
+        var q = 0
+        while q < len(quants)
+            invariant 0 <= q
+            decreases len(quants) - q
+        {
+            all = push(all, quants[q])
+            q = q + 1
+        }
+        h = houdini(io, p, cands, all, deadline)
+        if !h.ok {
+            return no_suggestion()
+        }
+        alive = h.alive
+        other = h.other
+    }
+    if len(alive) == 0 {
+        return no_suggestion()
+    }
+    let proves = other == 0
+    if !proves && other >= failures {
+        return no_suggestion()
+    }
+    // keep a small set that reads well: try dropping each candidate, the
+    // most complex first, so that simple bounds stay when they suffice. A
+    // candidate goes only if the rest still hold together and leave no
+    // more failures, so every set kept on the way has been proved as shown.
+    let order = by_weight_desc(cands, alive)
+    var o = 0
+    while o < len(order)
+        invariant 0 <= o
+        decreases len(order) - o
+    {
+        if time.monotonic_millis(io) > deadline {
+            o = len(order)
+        } else {
+            let cnd = order[o]
+            var rest = array(0, 0)
+            var r = 0
+            while r < len(alive)
+                invariant 0 <= r
+                decreases len(alive) - r
+            {
+                if alive[r] != cnd {
+                    rest = push(rest, alive[r])
+                }
+                r = r + 1
+            }
+            let a = attempt(io, p, cands, rest)
+            if a.ok && len(a.bad) == 0 && a.other <= other {
+                alive = rest
+            }
+            o = o + 1
+        }
+    }
+    let sorted = by_site(cands, alive)
+    var sites_out = array(0, Pos { line: 0, col: 0 })
+    sites_out = []
+    var texts = array(0, "")
+    var k = 0
+    while k < len(sorted)
+        invariant 0 <= k
+        decreases len(sorted) - k
+    {
+        let ci = sorted[k]
+        if 0 <= ci && ci < len(cands) {
+            let cd = cands[ci]
+            var merged = false
+            // `a <= b` and `b <= a` read better as `a == b`
+            if sx_head(cd.e.c, cd.e.k) == "bin" && sx_word(cd.e.c, cd.e.k, 1) == "<=" {
+                let a = expr(cd.e.c, sx_kid(cd.e.c, cd.e.k, 2))
+                let b = expr(cd.e.c, sx_kid(cd.e.c, cd.e.k, 3))
+                let flip = b + " <= " + a
+                var pos = 0
+                while pos < len(texts) && pos < len(sites_out) && !merged
+                    invariant 0 <= pos
+                    decreases len(texts) - pos
+                {
+                    if sites_out[pos].line == cd.site.line && sites_out[pos].col == cd.site.col && texts[pos] == flip {
+                        texts[pos] = b + " == " + a
+                        merged = true
+                    }
+                    pos = pos + 1
+                }
+            }
+            if !merged {
+                sites_out = push(sites_out, cd.site)
+                texts = push(texts, cd.text)
+            }
+        }
+        k = k + 1
+    }
+    var none = array(0, site0())
+    none = []
+    return Suggestion { ok: true, sites: sites_out, texts: texts, proves: proves, before: failures, after: other, loops: none }
+}
+
+// The indices, heaviest first (a stable order among equals).
+fn by_weight_desc(cands: [Cand], xs: [Int]) -> [Int] {
+    var out = xs
+    var i = 1
+    while i < len(out)
+        invariant 1 <= i && len(out) == len(xs)
+        decreases len(out) - i
+    {
+        var j = i
+        while j > 0 && j < len(out) && cand_weight(cands, out[j - 1]) < cand_weight(cands, out[j])
+            invariant 0 <= j && len(out) == len(xs)
+            decreases j
+        {
+            let t = out[j - 1]
+            out[j - 1] = out[j]
+            out[j] = t
+            j = j - 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn cand_weight(cands: [Cand], i: Int) -> Int {
+    if 0 <= i && i < len(cands) {
+        return weight(cands[i])
+    }
+    return 0
+}
+
+// The indices ordered by loop position, then weight, then index.
+fn by_site(cands: [Cand], xs: [Int]) -> [Int] {
+    var out = xs
+    var i = 1
+    while i < len(out)
+        invariant 1 <= i && len(out) == len(xs)
+        decreases len(out) - i
+    {
+        var j = i
+        while j > 0 && j < len(out) && site_after(cands, out[j - 1], out[j])
+            invariant 0 <= j && len(out) == len(xs)
+            decreases j
+        {
+            let t = out[j - 1]
+            out[j - 1] = out[j]
+            out[j] = t
+            j = j - 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Whether candidate a comes after candidate b.
+fn site_after(cands: [Cand], a: Int, b: Int) -> Bool {
+    if a < 0 || a >= len(cands) || b < 0 || b >= len(cands) {
+        return false
+    }
+    let x = cands[a]
+    let y = cands[b]
+    if x.site.line != y.site.line {
+        return x.site.line > y.site.line
+    }
+    if x.site.col != y.site.col {
+        return x.site.col > y.site.col
+    }
+    if weight(x) != weight(y) {
+        return weight(x) > weight(y)
+    }
+    return a > b
+}
+
+// ---- reporting
+
+fn suggestion_json(s: Suggestion) -> json.Json {
+    var invs = array(0, json.Null)
+    invs = []
+    var i = 0
+    while i < len(s.texts) && i < len(s.sites)
+        invariant 0 <= i
+        decreases len(s.texts) - i
+    {
+        var ms = [member("loop_line", json.int(s.sites[i].line))]
+        ms = push(ms, member("loop_col", json.int(s.sites[i].col)))
+        ms = push(ms, member("text", text(s.texts[i])))
+        invs = push(invs, json.Obj(ms))
+        i = i + 1
+    }
+    var ms = [member("invariants", json.Arr(invs))]
+    ms = push(ms, member("proves", json.Bool(s.proves)))
+    ms = push(ms, member("failures_before", json.int(s.before)))
+    ms = push(ms, member("failures_after", json.int(s.after)))
+    return json.Obj(ms)
+}
+
+// The lines added to the text rendering of the diagnostic.
+fn suggestion_text(s: Suggestion, fname: Str) -> Str {
+    var head = "suggested loop invariants (proved to hold; with them " + to_str(s.after) + " of " + to_str(s.before)
+        + " failing obligations remain):"
+    if s.proves {
+        head = "suggested loop invariants (proved to hold; with them `" + fname + "` verifies):"
+    }
+    var o = "\n  " + head
+    var i = 0
+    while i < len(s.texts) && i < len(s.sites)
+        invariant 0 <= i
+        decreases len(s.texts) - i
+    {
+        o = o + "\n    line " + to_str(s.sites[i].line) + ": invariant " + s.texts[i]
+        i = i + 1
+    }
+    return o
+}
+
+// The edit that inserts the invariants into the loops of `src`, just
+// before each loop's `decreases` clause (after any invariants it has).
+struct FixOf {
+    ok: Bool,
+    fix: Fix,
+}
+
+fn suggestion_fix(s: Suggestion, src: Str) -> FixOf {
+    let none = FixOf { ok: false, fix: no_fix() }
+    let ls = lines(src)
+    var edits = array(0, Edit { line: 0, col: 0, end_line: 0, end_col: 0, text: "" })
+    edits = []
+    var i = 0
+    while i < len(s.sites)
+        invariant 0 <= i
+        decreases len(s.sites) - i
+    {
+        let at = s.sites[i]
+        // one edit for each run of invariants of a loop
+        if i == 0 || s.sites[i - 1].line != at.line || s.sites[i - 1].col != at.col {
+            var measure = Pos { line: 0, col: 0 }
+            var found = false
+            var j = 0
+            while j < len(s.loops) && !found
+                invariant 0 <= j
+                decreases len(s.loops) - j
+            {
+                if s.loops[j].at.line == at.line && s.loops[j].at.col == at.col {
+                    if !s.loops[j].has_dec {
+                        return none
+                    }
+                    measure = s.loops[j].dec
+                    found = true
+                }
+                j = j + 1
+            }
+            if !found {
+                return none
+            }
+            let kw = keyword_before(ls, measure, "decreases")
+            if !kw.ok {
+                return none
+            }
+            var line_chars = array(0, "")
+            if 0 < kw.line && kw.line <= len(ls) {
+                line_chars = chars(ls[kw.line - 1])
+            }
+            var head = ""
+            var h = 0
+            while h < len(line_chars) && h + 1 < kw.col
+                invariant 0 <= h
+                decreases len(line_chars) - h
+            {
+                head = head + line_chars[h]
+                h = h + 1
+            }
+            let alone = trim(head) == ""
+            var ins = ""
+            var t = 0
+            while t < len(s.texts) && t < len(s.sites)
+                invariant 0 <= t
+                decreases len(s.texts) - t
+            {
+                if s.sites[t].line == at.line && s.sites[t].col == at.col {
+                    if alone {
+                        ins = ins + "invariant " + s.texts[t] + "\n" + head
+                    } else {
+                        ins = ins + "invariant " + s.texts[t] + " "
+                    }
+                }
+                t = t + 1
+            }
+            edits = push(edits, Edit { line: kw.line, col: kw.col, end_line: kw.line, end_col: kw.col, text: ins })
+        }
+        i = i + 1
+    }
+    var plural = ""
+    if len(s.texts) > 1 {
+        plural = "s"
+    }
+    var names = ""
+    i = 0
+    while i < len(s.texts)
+        invariant 0 <= i
+        decreases len(s.texts) - i
+    {
+        if i > 0 {
+            names = names + ", "
+        }
+        names = names + "`" + s.texts[i] + "`"
+        i = i + 1
+    }
+    return FixOf { ok: true, fix: Fix { description: "add the loop invariant" + plural + " " + names, edits: edits } }
+}
+
+// (line, column) of `word` when it is the token right before `at` (white
+// space, possibly line breaks, in between).
+struct KwAt {
+    ok: Bool,
+    line: Int,
+    col: Int,
+}
+
+fn keyword_before(ls: [Str], at: Pos, word: Str) -> KwAt {
+    let none = KwAt { ok: false, line: 0, col: 0 }
+    let w = chars(word)
+    var line = at.line
+    var col = -1
+    if at.col > 0 {
+        col = at.col - 1
+    }
+    var n = 0
+    while n < 1000000
+        invariant 0 <= n
+        decreases 1000000 - n
+    {
+        if line < 1 || line > len(ls) {
+            return none
+        }
+        let l = chars(ls[line - 1])
+        var end = col
+        if end > len(l) || end < 0 {
+            end = len(l)
+        }
+        while end > 0 && end <= len(l) && is_space(l[end - 1])
+            invariant 0 <= end && end <= len(l)
+            decreases end
+        {
+            end = end - 1
+        }
+        if end == 0 {
+            if line == 1 {
+                return none
+            }
+            line = line - 1
+            col = -1
+        } else {
+            let start = end - len(w)
+            if start < 0 {
+                return none
+            }
+            var boundary = start == 0
+            if start > 0 && start <= len(l) {
+                boundary = !is_word(l[start - 1])
+            }
+            var same_word = true
+            var k = 0
+            while k < len(w)
+                invariant 0 <= k
+                decreases len(w) - k
+            {
+                if start + k >= len(l) || l[start + k] != w[k] {
+                    same_word = false
+                }
+                k = k + 1
+            }
+            if same_word && boundary && start < len(l) {
+                return KwAt { ok: true, line: line, col: start + 1 }
+            }
+            return none
+        }
+        n = n + 1
+    }
+    return none
+}
+
+// ---- the step of `kei verify`
+
+// The loop-head states of the functions `names` (Kei names), from a test
+// harness of their own: printing them changes how the compiled loops run,
+// so it must not be the harness that replays counterexamples.
+fn loop_traces(io: Io, units: [load.Unit], ts: [gen.Testee], names: [Str], n: Int, seed_text: Str) -> [State] {
+    var trace = array(0, "")
+    var skip = array(0, "")
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        if has_text(names, ts[i].kname) {
+            trace = push(trace, ts[i].kname)
+        } else {
+            skip = push(skip, ts[i].name)
+        }
+        i = i + 1
+    }
+    var none = array(0, State { func: "", at: Pos { line: 0, col: 0 }, names: array(0, ""), refs: array(0, 0), vals: array(0, val_int(0)) })
+    none = []
+    if len(trace) == 0 {
+        return none
+    }
+    var iters = n
+    if iters > 300 {
+        iters = 300
+    }
+    let c = gen.generate_harness(units, iters, seed_bits(seed_text), gen.parse_seeds(""), trace)
+    let run = run_harness(io, c, false, skip)
+    if !run.ok {
+        return none
+    }
+    return parse_traces(run.res)
+}
+
+// Attach candidate loop invariants to the first error of each function of
+// `targets`, with a fix when they make the function verify. `argv` serves
+// the package's proofs, `timeout` limits each proof.
+fn suggest_invariants(io: Io, d: Decls, ns: [Note], targets: [Str], traces: [State], ts: [gen.Testee], infos: [verify.FnInfo],
+    files: [Str], argv: [Str], timeout: Int) -> [Note]
+{
+    var out = ns
+    if len(targets) == 0 {
+        return out
+    }
+    let deadline = time.monotonic_millis(io) + 30000
+    var t = 0
+    while t < len(targets)
+        invariant 0 <= t
+        decreases len(targets) - t
+    {
+        let name = targets[t]
+        var failures = 0
+        var first = -1
+        var i = 0
+        while i < len(out)
+            invariant 0 <= i && 0 <= failures
+            decreases len(out) - i
+        {
+            let n = out[i]
+            if (n.d.code == "K0301" || n.d.code == "K0302") && n.severity == "error" && fn_of(n.d.msg) == name {
+                if failures < 1000000000 {
+                    failures = failures + 1
+                }
+                if first < 0 {
+                    first = i
+                }
+            }
+            i = i + 1
+        }
+        var cname = ""
+        let te = testee_of(ts, name)
+        if 0 <= te && te < len(ts) {
+            cname = ts[te].name
+        }
+        let fi = info_index(infos, name)
+        var kind = "function"
+        var file = ""
+        if 0 <= fi && fi < len(infos) {
+            file = infos[fi].file
+            kind = infos[fi].kind
+        }
+        let s = suggest_for(io, d, name, report_kind(kind), cname, files, traces, failures, serve_argv(argv, timeout), deadline)
+        if s.ok && 0 <= first && first < len(out) {
+            var n = out[first]
+            n.proof.has_suggestion = true
+            n.proof.suggestion = suggestion_json(s)
+            n.proof.suggestion_text = suggestion_text(s, name)
+            if s.proves {
+                // the loops are in the function's file
+                match os.read_file(io, file) {
+                    os.Content(src) => {
+                        let fx = suggestion_fix(s, src)
+                        if fx.ok {
+                            n.has_fix = true
+                            n.fix = fx.fix
+                        }
+                    }
+                    os.ReadError(e) => {}
+                }
+            }
+            out[first] = n
+        }
+        t = t + 1
+    }
+    return out
+}
+
+// The command that serves the package's proofs, with each proof limited
+// to `timeout` milliseconds.
+fn serve_argv(argv: [Str], timeout: Int) -> [Str] {
+    var out = argv
+    var i = 0
+    while i < len(out) - 1
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        if out[i] == "--timeout" {
+            out[i + 1] = to_str(timeout)
+            return out
+        }
+        i = i + 1
+    }
+    return out
+}

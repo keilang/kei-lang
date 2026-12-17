@@ -113,7 +113,7 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
         t = t + 1
     }
     let c = gen.generate_harness(f.units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
-    let run = run_harness(io, c)
+    let run = run_harness(io, c, false, array(0, ""))
     if !run.ok {
         failed(io, path, run.err, as_json)
         return 1
@@ -499,8 +499,9 @@ fn ran_err(e: Str) -> Ran {
 // Compile the harness `c` and run it until every function has a result: a
 // case that runs too long ends the harness with 124 after reporting
 // "timeout" for its function, and the next run skips the functions that
-// already have one.
-fn run_harness(io: Io, c: Str) -> Ran {
+// already have one, and those of `skip` (C names). With `replay`, the
+// harness first runs each seed on its own (`kei verify`, roadmap X2).
+fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str]) -> Ran {
     // the system's directory for temporary files, as Rust's temp_dir
     var tmp = os.env(io, "TMPDIR")
     if tmp == "" {
@@ -534,8 +535,12 @@ fn run_harness(io: Io, c: Str) -> Ran {
         invariant 0 <= rounds
         decreases 100000 - rounds
     {
-        // stderr is dropped, and the harness is not replaying
-        var argv = ["sh", "-c", "unset KEI_REPLAY; \"$0\" \"$@\" 2>/dev/null", exe]
+        // stderr is dropped
+        var script = "unset KEI_REPLAY; \"$0\" \"$@\" 2>/dev/null"
+        if replay {
+            script = "KEI_REPLAY=1 \"$0\" \"$@\" 2>/dev/null"
+        }
+        var argv = ["sh", "-c", script, exe]
         var k = 0
         while k < len(res)
             invariant 0 <= k
@@ -545,6 +550,14 @@ fn run_harness(io: Io, c: Str) -> Ran {
             if name != "" && !has_key(res[k], "replay") {
                 argv = push(argv, name)
             }
+            k = k + 1
+        }
+        k = 0
+        while k < len(skip)
+            invariant 0 <= k
+            decreases len(skip) - k
+        {
+            argv = push(argv, skip[k])
             k = k + 1
         }
         let o = os.run_io(io, argv, "")

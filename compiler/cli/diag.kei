@@ -1,6 +1,7 @@
 // Diagnostics as `kei` shows them: the line `file:line:col: error[CODE]:
 // message`, the source line with a caret under the word it points at, the
 // hint, and the repair `kei fix` would make.
+import "std/json"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 
 // Replace the text from (line, col) up to, not including, (end_line,
@@ -19,8 +20,34 @@ pub struct Fix {
     edits: [Edit],
 }
 
+// A name and a value as a counterexample shows them: `x = 5`.
+pub struct Shown {
+    name: Str,
+    value: Str,
+}
+
+// What `kei verify` adds to an unproved obligation: the counterexample and
+// the function's inputs for it, what running it showed (`replay`, with its
+// `note` line), the obligation as a Lean theorem, and candidate loop
+// invariants (`suggestion`, with its lines of text).
+pub struct Proof {
+    has_cex: Bool,
+    cex: [Shown],
+    has_inputs: Bool,
+    inputs: [Shown],
+    has_replay: Bool,
+    replay: json.Json,
+    replay_note: Str,
+    has_lean: Bool,
+    lean_name: Str,
+    lean_statement: Str,
+    has_suggestion: Bool,
+    suggestion: json.Json,
+    suggestion_text: Str,
+}
+
 // A diagnostic with what `kei` adds to it: its severity, the source line it
-// points at, and a repair.
+// points at, a repair, and for an obligation, what `kei verify` found.
 pub struct Note {
     d: load.Diag,
     severity: Str,
@@ -28,6 +55,27 @@ pub struct Note {
     source: Str,
     has_fix: Bool,
     fix: Fix,
+    proof: Proof,
+}
+
+pub fn no_proof() -> Proof {
+    var none = array(0, Shown { name: "", value: "" })
+    none = []
+    return Proof {
+        has_cex: false,
+        cex: none,
+        has_inputs: false,
+        inputs: none,
+        has_replay: false,
+        replay: json.Null,
+        replay_note: "",
+        has_lean: false,
+        lean_name: "",
+        lean_statement: "",
+        has_suggestion: false,
+        suggestion: json.Null,
+        suggestion_text: "",
+    }
 }
 
 pub fn no_fix() -> Fix {
@@ -36,7 +84,7 @@ pub fn no_fix() -> Fix {
 
 // An error without a source line or a repair.
 pub fn note(d: load.Diag) -> Note {
-    return Note { d: d, severity: "error", has_source: false, source: "", has_fix: false, fix: no_fix() }
+    return Note { d: d, severity: "error", has_source: false, source: "", has_fix: false, fix: no_fix(), proof: no_proof() }
 }
 
 // The diagnostic as text, over several lines.
@@ -51,13 +99,48 @@ pub fn render(n: Note) -> Str {
     if n.has_source {
         s = s + excerpt(n.source, d.line, d.col)
     }
+    let pf = n.proof
+    if pf.has_cex && len(pf.cex) > 0 {
+        s = s + "\n  counterexample: " + pairs_text(pf.cex)
+    }
+    if pf.has_replay && pf.replay_note != "" {
+        s = s + "\n  " + pf.replay_note
+    }
     if d.hint != "" {
         s = s + "\n  hint: " + d.hint
     }
+    if pf.has_lean {
+        s = s + "\n  lean: this obligation can be proved in Lean 4 instead; `kei export-lean` writes it as `" + pf.lean_name + "`"
+    }
+    if pf.has_suggestion {
+        s = s + pf.suggestion_text
+    }
     if n.has_fix {
-        s = s + "\n  fix: " + n.fix.description + " (`kei fix` applies it)"
+        if pf.has_suggestion {
+            // `kei fix` repairs what fails to load; proofs stay a decision
+            s = s + "\n  fix: " + n.fix.description + " (the `fix` edits in --json output, or a quick fix in the editor)"
+        } else {
+            s = s + "\n  fix: " + n.fix.description + " (`kei fix` applies it)"
+        }
     }
     return s
+}
+
+// `x = 1, y = true`.
+pub fn pairs_text(ps: [Shown]) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i
+        decreases len(ps) - i
+    {
+        if i > 0 {
+            o = o + ", "
+        }
+        o = o + ps[i].name + " = " + ps[i].value
+        i = i + 1
+    }
+    return o
 }
 
 // The source line with its number and a `^~~~` under the word at `col`:

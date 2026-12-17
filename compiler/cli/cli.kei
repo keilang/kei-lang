@@ -55,19 +55,34 @@ pub fn front(io: Io, path: Str) -> Front {
 
 // The diagnostics with their source lines and repairs.
 pub fn notes_of(io: Io, ds: [load.Diag]) -> [Note] {
-    var out = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
-    out = []
-    // the last file read, which is usually the next one's too
-    var file = ""
-    var src = ""
-    var readable = false
+    var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    ns = []
     var i = 0
     while i < len(ds)
         invariant 0 <= i
         decreases len(ds) - i
     {
-        let d = ds[i]
-        var n = note(d)
+        ns = push(ns, note(ds[i]))
+        i = i + 1
+    }
+    return with_sources(io, ns)
+}
+
+// The notes with the source lines they point at, and a repair for an error
+// that has none.
+pub fn with_sources(io: Io, ns: [Note]) -> [Note] {
+    var out = ns
+    // the last file read, which is usually the next one's too
+    var file = ""
+    var src = ""
+    var readable = false
+    var i = 0
+    while i < len(out)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        var n = out[i]
+        let d = n.d
         if d.file != "" && d.line != 0 {
             if d.file != file {
                 file = d.file
@@ -86,16 +101,18 @@ pub fn notes_of(io: Io, ds: [load.Diag]) -> [Note] {
                     n.has_source = true
                     n.source = ls[d.line - 1]
                 }
-                match suggest(d, src) {
-                    Some(f) => {
-                        n.has_fix = true
-                        n.fix = f
+                if !n.has_fix && n.severity == "error" {
+                    match suggest(d, src) {
+                        Some(f) => {
+                            n.has_fix = true
+                            n.fix = f
+                        }
+                        None => {}
                     }
-                    None => {}
                 }
             }
         }
-        out = push(out, n)
+        out[i] = n
         i = i + 1
     }
     return out
