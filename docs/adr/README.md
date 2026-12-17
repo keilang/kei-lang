@@ -73,6 +73,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0068](0068-kei-verifier-by-default.md) | `kei verify` は Kei 版の検証器で証明し、キャッシュは当面 Rust 側に置く | 採用 |
 | [0069](0069-child-processes.md) | 子プロセスとの対話を `std/os` の `start`・`exchange`・`stop` で行い、`kei verify` は `keifront` に関数を配る | 採用 |
 | [0070](0070-rust-removal-plan.md) | Rust のコードは、Rust 版と同じ出力を全プログラムで確かめながら段階的に Kei に移して撤去する | 採用 |
+| [0071](0071-cli-in-keifront.md) | `kei` のコマンドは `keifront` が実行し、Rust の `kei` は引数を渡すだけにする | 採用 |
 
 ## 書き方
 

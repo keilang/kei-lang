@@ -1,0 +1,169 @@
+// `kei verify` (ADR 0071, roadmap R6d4): the packages are read and proved
+// here (prover.kei), and a package whose functions are all proved without
+// a diagnostic is reported here too. A package with something to explain
+// (a counterexample to run, loop invariants to look for, obligations for
+// Lean) is finished by `kei __verify-rest`, which is given its verdicts on
+// standard input and reads the package itself.
+
+import "std/json"
+import "std/os"
+
+// `keifront --cli verify [--json] [--strict] [--many] [--no-replay]
+// [--no-suggest] [--save-regressions] PROVE-ARGS...`: `--many` puts a
+// `== PATH` line before each package's report (`kei verify dir/...`); the
+// other flags are `kei verify`'s, and the rest are `prove`'s (prove_args).
+pub fn verify_cmd(io: Io, args: [Str]) -> Int {
+    var as_json = false
+    var many = false
+    var fwd = array(0, "")
+    var rest = array(0, "")
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--json" {
+            as_json = true
+            fwd = push(fwd, a)
+        } else if a == "--many" {
+            many = true
+        } else if a == "--strict" || a == "--no-replay" || a == "--no-suggest" || a == "--save-regressions" {
+            fwd = push(fwd, a)
+        } else {
+            if a == "--timeout" && i < len(args) - 1 {
+                fwd = push(fwd, a)
+                fwd = push(fwd, args[i + 1])
+            }
+            rest = push(rest, a)
+        }
+        i = i + 1
+    }
+    let pr = prove_all(io, prove_args(rest), true)
+    let kei = os.env(io, "KEI_BIN")
+    var code = 0
+    var here = 0
+    var p = 0
+    while p < len(pr.pkgs)
+        invariant 0 <= p && 0 <= code && code <= 255 && 0 <= here
+        decreases len(pr.pkgs) - p
+    {
+        let pk = pr.pkgs[p]
+        var texts = array(0, "")
+        if p < len(pr.texts) {
+            texts = pr.texts[p].v
+        }
+        if many && !as_json {
+            os.eprint(io, "== " + pk.path + "\n")
+        }
+        var c = 0
+        if !pk.ok {
+            emit(io, notes_of(io, pk.diags), as_json, false)
+            c = 1
+        } else if all_clean(texts) {
+            print_notes(io, pk.notes)
+            report(io, pk.goals, texts, as_json)
+            if here < 1000000000 {
+                here = here + 1
+            }
+        } else if kei == "" {
+            os.eprint(io, "keifront: KEI_BIN is not set; cannot finish the report of " + pk.path + "\n")
+            c = 1
+        } else {
+            var argv = [kei, "__verify-rest"]
+            var j = 0
+            while j < len(fwd)
+                invariant 0 <= j
+                decreases len(fwd) - j
+            {
+                argv = push(argv, fwd[j])
+                j = j + 1
+            }
+            argv = push(argv, pk.path)
+            let o = os.run_io(io, argv, concat_all(texts))
+            os.print(io, o.out)
+            c = o.status
+            if c < 0 {
+                c = 1
+            }
+        }
+        if c > code {
+            code = c
+        }
+        p = p + 1
+    }
+    if os.env(io, "KEI_TRACE") != "" {
+        os.eprint(io, "trace verify: " + to_str(len(pr.pkgs)) + " packages, " + to_str(here) + " reported by keifront\n")
+    }
+    return code
+}
+
+// Whether every function has an answer that is one proof, with no
+// diagnostic.
+fn all_clean(texts: [Str]) -> Bool {
+    var i = 0
+    while i < len(texts)
+        invariant 0 <= i
+        decreases len(texts) - i
+    {
+        if clean(texts[i]) < 0 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn concat_all(xs: [Str]) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        o = o + xs[i]
+        i = i + 1
+    }
+    return o
+}
+
+// The report of a package whose functions are all proved: as JSON on
+// standard output, or one line for each function on standard error.
+fn report(io: Io, goals: [Goal], texts: [Str], as_json: Bool) {
+    if as_json {
+        var fs = array(0, json.Null)
+        fs = []
+        var i = 0
+        while i < len(goals) && i < len(texts)
+            invariant 0 <= i
+            decreases len(goals) - i
+        {
+            let n = json.int(clean(texts[i]))
+            var ms = [member("name", text(goals[i].name))]
+            ms = push(ms, member("kind", text(goals[i].kind)))
+            ms = push(ms, member("status", text("proved")))
+            ms = push(ms, member("obligations", n))
+            ms = push(ms, member("proved", n))
+            fs = push(fs, json.Obj(ms))
+            i = i + 1
+        }
+        var none = array(0, json.Null)
+        none = []
+        var ms = [member("diagnostics", json.Arr(none))]
+        ms = push(ms, member("functions", json.Arr(fs)))
+        ms = push(ms, member("ok", json.Bool(true)))
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+        return
+    }
+    var o = ""
+    var i = 0
+    while i < len(goals) && i < len(texts)
+        invariant 0 <= i
+        decreases len(goals) - i
+    {
+        let n = to_str(clean(texts[i]))
+        o = o + "  proved   " + goals[i].kind + " `" + goals[i].name + "` (" + n + "/" + n + " obligations)\n"
+        i = i + 1
+    }
+    os.eprint(io, o + "verification succeeded\n")
+}

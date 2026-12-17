@@ -41,7 +41,23 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("verify/mutate.kei", include_str!("../compiler/verify/mutate.kei")),
     ("verify/candidates.kei", include_str!("../compiler/verify/candidates.kei")),
     ("verify/model.kei", include_str!("../compiler/verify/model.kei")),
+    ("verify/seeds.kei", include_str!("../compiler/verify/seeds.kei")),
     ("verify/lean.kei", include_str!("../compiler/verify/lean.kei")),
+    ("cli/text.kei", include_str!("../compiler/cli/text.kei")),
+    ("cli/diag.kei", include_str!("../compiler/cli/diag.kei")),
+    ("cli/fix.kei", include_str!("../compiler/cli/fix.kei")),
+    ("cli/explain.kei", include_str!("../compiler/cli/explain.kei")),
+    ("cli/json.kei", include_str!("../compiler/cli/json.kei")),
+    ("cli/core.kei", include_str!("../compiler/cli/core.kei")),
+    ("cli/pretty.kei", include_str!("../compiler/cli/pretty.kei")),
+    ("cli/speclock.kei", include_str!("../compiler/cli/speclock.kei")),
+    ("cli/cli.kei", include_str!("../compiler/cli/cli.kei")),
+    ("cli/modsys.kei", include_str!("../compiler/cli/modsys.kei")),
+    ("cli/modcmd.kei", include_str!("../compiler/cli/modcmd.kei")),
+    ("cli/vkey.kei", include_str!("../compiler/cli/vkey.kei")),
+    ("cli/prover.kei", include_str!("../compiler/cli/prover.kei")),
+    ("cli/vcmd.kei", include_str!("../compiler/cli/vcmd.kei")),
+    ("cli/tcmd.kei", include_str!("../compiler/cli/tcmd.kei")),
     ("keifront/main.kei", include_str!("../compiler/keifront/main.kei")),
 ];
 
@@ -125,6 +141,55 @@ pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
             vec![],
         )),
     }
+}
+
+/// The commands of `kei` are run by the Rust driver rather than keifront:
+/// with KEI_RUST_CLI=1 (roadmap R6d, ADR 0071).
+pub fn rust_cli() -> bool {
+    std::env::var("KEI_RUST_CLI").is_ok_and(|v| v == "1")
+}
+
+/// Run a command of `kei` in keifront (`keifront --cli CMD ARGS... PATH`),
+/// which prints what the command prints; the exit status, or the failure
+/// to start keifront.
+pub fn kei_cli(args: &[&str], path: &str) -> Result<i32, Failed> {
+    let mut all = args.to_vec();
+    all.push(path);
+    kei_cli_args(&all)
+}
+
+/// Run `keifront --cli ARGS...` (keifront finds the module and its build
+/// list itself, roadmap R6d2).
+pub fn kei_cli_args(args: &[&str]) -> Result<i32, Failed> {
+    let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
+    let mut cmd = Command::new(&bin);
+    cmd.arg("--cli").args(args).env("KEI_FRONT", &bin).env("KEI_Z3", crate::verify::z3_path());
+    if let Ok(me) = std::env::current_exe() {
+        cmd.env("KEI_BIN", me);
+    }
+    let st = cmd.status().map_err(|e| {
+        (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
+    })?;
+    Ok(st.code().unwrap_or(1))
+}
+
+/// What `keifront --cli ARGS...` prints on standard output; its standard
+/// error goes to ours. The command knows keifront's own path (`KEI_FRONT`)
+/// and the solver's (`KEI_Z3`).
+pub fn kei_cli_output(args: &[String]) -> Result<String, String> {
+    let bin = keifront()?;
+    let out = Command::new(&bin)
+        .arg("--cli")
+        .args(args)
+        .env("KEI_FRONT", &bin)
+        .env("KEI_Z3", crate::verify::z3_path())
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|e| format!("cannot run the Kei front end {}: {e}", bin.display()))?;
+    if !out.status.success() {
+        return Err(format!("the Kei front end failed ({})", out.status));
+    }
+    String::from_utf8(out.stdout).map_err(|_| "the Kei front end wrote text that is not UTF-8".to_string())
 }
 
 /// keifront with the build list of `path` (`--resolved`, `--dep` pairs), then `mode` and `path`.

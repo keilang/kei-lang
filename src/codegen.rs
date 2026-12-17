@@ -742,6 +742,23 @@ static kei_arr *kei_getenv(kei_arr *name) {
     if (!e) return kei_str_lit("", 0);
     return kei_str_lit(e, (int64_t)strlen(e));
 }
+/* A pipe whose ends are not inherited by programs started later: a child
+   started by another thread must not keep this child's input open. */
+#ifndef _WIN32
+#ifdef __linux__
+int pipe2(int pipefd[2], int flags);
+#endif
+static int kei_pipe(int fd[2]) {
+#ifdef __linux__
+    return pipe2(fd, O_CLOEXEC);
+#else
+    if (pipe(fd) != 0) return -1;
+    fcntl(fd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fd[1], F_SETFD, FD_CLOEXEC);
+    return 0;
+#endif
+}
+#endif
 /* std/os run_io: runs argv with `input` on its standard input and returns
    what it wrote to standard output; its standard error is inherited. The
    exit status (-1 if it could not be run or was killed) is kept for the
@@ -762,8 +779,8 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
     a[n] = NULL;
     int in[2], out[2];
-    if (pipe(in) != 0) { in[0] = in[1] = -1; }
-    if (in[0] < 0 || pipe(out) != 0) {
+    if (kei_pipe(in) != 0) { in[0] = in[1] = -1; }
+    if (in[0] < 0 || kei_pipe(out) != 0) {
         if (in[0] >= 0) { close(in[0]); close(in[1]); }
         for (int64_t i = 0; i < n; i++) free(a[i]);
         free(a);
@@ -885,8 +902,8 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
     if (!t) { fputs("kei: out of memory\n", stderr); exit(102); }
     kei_children = t;
     int in[2], out[2];
-    if (pipe(in) != 0) return -1;
-    if (pipe(out) != 0) { close(in[0]); close(in[1]); return -1; }
+    if (kei_pipe(in) != 0) return -1;
+    if (kei_pipe(out) != 0) { close(in[0]); close(in[1]); return -1; }
     char **a = malloc((size_t)(n + 1) * sizeof(char *));
     if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
     for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
@@ -5019,10 +5036,10 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
         let fields: String = if f.params.is_empty() {
             " char _d;".into()
         } else {
-            f.params.iter().map(|p| format!(" {} {};", cty(prog, &p.ty), p.name)).collect()
+            f.params.iter().map(|p| format!(" {} v_{};", cty(prog, &p.ty), p.name)).collect()
         };
         let _ = writeln!(o, "typedef struct {{{fields} }} ka_{name};");
-        let args: Vec<String> = f.params.iter().map(|p| format!("a->{}", p.name)).collect();
+        let args: Vec<String> = f.params.iter().map(|p| format!("a->v_{}", p.name)).collect();
         let args = args.join(", ");
         let fixed = fixed_lengths(prog, f);
         // the test of an extern also tries the string lengths its package's
@@ -5036,14 +5053,14 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
             .iter()
             .filter(|p| !p.ty.is_cap())
             .map(|p| match fixed.iter().find(|(n, _)| *n == p.name) {
-                Some((_, k)) => format!("a.{} = kg_str_len({k}); ", p.name),
+                Some((_, k)) => format!("a.v_{} = kg_str_len({k}); ", p.name),
                 None if !hints.is_empty() && prog.base(&p.ty) == TypeRef::Str => format!(
-                    "{{ static const int64_t h[] = {{ {} }}; a.{} = kr_next() % 2 ? kg_str_len(h[kr_next() % {}]) : kg_str_(); }} ",
+                    "{{ static const int64_t h[] = {{ {} }}; a.v_{} = kr_next() % 2 ? kg_str_len(h[kr_next() % {}]) : kg_str_(); }} ",
                     hints.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(", "),
                     p.name,
                     hints.len()
                 ),
-                None => format!("a.{} = kg_{}_{}(); ", p.name, tid(prog, &p.ty), alias_suffix(prog, &p.ty)),
+                None => format!("a.v_{} = kg_{}_{}(); ", p.name, tid(prog, &p.ty), alias_suffix(prog, &p.ty)),
             })
             .collect();
         let print: String = f
@@ -5053,7 +5070,7 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
             .enumerate()
             .map(|(i, p)| {
                 format!(
-                    "{}printf(\"\\\"{}\\\":\"); kp_{}_{}(a->{}); ",
+                    "{}printf(\"\\\"{}\\\":\"); kp_{}_{}(a->v_{}); ",
                     if i > 0 { "printf(\",\"); " } else { "" },
                     p.name,
                     tid(prog, &p.ty),
@@ -5068,7 +5085,7 @@ pub fn harness(prog: &Program, seeds: &HashMap<String, Vec<Vec<i64>>>, iteration
             .filter(|p| !p.ty.is_cap())
             .map(|p| {
                 format!(
-                    "    for (int k = 0; k < 4096; k++) {{ ka_{name} c = *a; if (!ks_{}_{}(a->{p}, k, &c.{p})) break; if (krun_{name}(&c) == 1) {{ *a = c; return 1; }} }}\n",
+                    "    for (int k = 0; k < 4096; k++) {{ ka_{name} c = *a; if (!ks_{}_{}(a->v_{p}, k, &c.v_{p})) break; if (krun_{name}(&c) == 1) {{ *a = c; return 1; }} }}\n",
                     tid(prog, &p.ty),
                     alias_suffix(prog, &p.ty),
                     p = p.name
@@ -5135,11 +5152,11 @@ static int kshrink_{name}(ka_{name} *a) {{
                         let lit = if *v == i64::MIN { "INT64_MIN".to_string() } else { format!("INT64_C({v})") };
                         if prog.base(&p.ty) == TypeRef::F64 {
                             // the seed holds the bits of the value
-                            format!(".{} = {}", p.name, crate::ast::float_lit(f64::from_bits(*v as u64)))
+                            format!(".v_{} = {}", p.name, crate::ast::float_lit(f64::from_bits(*v as u64)))
                         } else if prog.base(&p.ty) == TypeRef::Bool {
-                            format!(".{} = ({lit} != 0)", p.name)
+                            format!(".v_{} = ({lit} != 0)", p.name)
                         } else {
-                            format!(".{} = {lit}", p.name)
+                            format!(".v_{} = {lit}", p.name)
                         }
                     })
                     .collect();

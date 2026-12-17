@@ -4353,6 +4353,9 @@ fn verify_with(src: &Source, timeout_ms: u64, use_cache: bool) -> Outcome {
 /// keifront process proves each list, as many at once as there are cores,
 /// heaviest lists first, all packages together.
 fn verify_kei(srcs: &[Source], timeout_ms: u64, use_cache: bool) -> Vec<Outcome> {
+    if !crate::front::rust_cli() {
+        return verify_by_front(srcs, timeout_ms, use_cache);
+    }
     let t_start = std::time::Instant::now();
     let trace = std::env::var("KEI_TRACE").is_ok();
     let ctxs: Vec<ProgCtx> = srcs.iter().map(|s| ProgCtx::new(s.prog)).collect();
@@ -4467,6 +4470,110 @@ fn verify_kei(srcs: &[Source], timeout_ms: u64, use_cache: bool) -> Vec<Outcome>
         .enumerate()
         .map(|(pi, rs)| outcome(&fnss[pi], rs.into_iter().map(|r| r.expect("every function was verified")).collect()))
         .collect()
+}
+
+/// Verify packages with `keifront --cli prove` (compiler/cli/prover.kei,
+/// ADR 0071), which consults the cache, shares the proofs of functions
+/// several packages have and runs the proofs on every core. A function it
+/// gives no answer for (its solver died twice) is proved here.
+fn verify_by_front(srcs: &[Source], timeout_ms: u64, use_cache: bool) -> Vec<Outcome> {
+    let t_start = std::time::Instant::now();
+    let ctxs: Vec<ProgCtx> = srcs.iter().map(|s| ProgCtx::new(s.prog)).collect();
+    let fnss: Vec<Vec<&FnDecl>> = srcs.iter().zip(&ctxs).map(|(s, c)| fns_to_verify(c, s.prog)).collect();
+    let total: usize = fnss.iter().map(Vec::len).sum();
+    let mut got: Vec<HashMap<String, OneResult>> = srcs.iter().map(|_| HashMap::new()).collect();
+    // a solver that cannot be started is reported below
+    if total > 0 && Z3Worker::spawn().is_ok() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let mut args: Vec<String> = vec!["prove".into(), "--timeout".into(), timeout_ms.to_string(), "--jobs".into(), cores.to_string()];
+        if let Some(fp) = crate::vcache::verifier_fingerprint() {
+            args.extend(["--salt".to_string(), env!("CARGO_PKG_VERSION").to_string(), fp.to_string()]);
+        }
+        if !use_cache {
+            args.push("--fresh".into());
+        }
+        args.extend(srcs.iter().map(|s| s.path.to_string()));
+        match crate::front::kei_cli_output(&args) {
+            Ok(out) => {
+                let mut pi = None;
+                let mut section = String::new();
+                let mut flush = |pi: Option<usize>, section: &mut String| {
+                    if let Some(p) = pi.filter(|&p| p < srcs.len()) {
+                        got[p] = read_verdicts(section, srcs[p].files, &fnss[p]);
+                    }
+                    section.clear();
+                };
+                for line in out.lines() {
+                    if line.starts_with("(package ") {
+                        flush(pi, &mut section);
+                        pi = Some(pi.map_or(0, |p| p + 1));
+                    } else {
+                        section.push_str(line);
+                        section.push('\n');
+                    }
+                }
+                flush(pi, &mut section);
+            }
+            Err(e) => {
+                if std::env::var("KEI_TRACE").is_ok() {
+                    eprintln!("trace verify: keifront --cli prove failed: {e}");
+                }
+            }
+        }
+    }
+    rust_rest(srcs, &ctxs, &fnss, got, timeout_ms, t_start)
+}
+
+/// The outcome of `src` from the verdicts of keifront (`kei __verify-rest`,
+/// roadmap R6d4): a function without one is proved here.
+pub fn verify_answered(src: &Source, verdicts: &str, timeout_ms: u64) -> Outcome {
+    let t_start = std::time::Instant::now();
+    let ctxs = vec![ProgCtx::new(src.prog)];
+    let fnss = vec![fns_to_verify(&ctxs[0], src.prog)];
+    let got = vec![read_verdicts(verdicts, src.files, &fnss[0])];
+    rust_rest(std::slice::from_ref(src), &ctxs, &fnss, got, timeout_ms, t_start).pop().expect("one outcome")
+}
+
+/// The outcomes, from the results of compiler/verify `got`; what it did
+/// not answer, src/verify.rs proves.
+fn rust_rest(
+    srcs: &[Source],
+    ctxs: &[ProgCtx],
+    fnss: &[Vec<&FnDecl>],
+    mut got: Vec<HashMap<String, OneResult>>,
+    timeout_ms: u64,
+    t_start: std::time::Instant,
+) -> Vec<Outcome> {
+    let total: usize = fnss.iter().map(Vec::len).sum();
+    let mut by_rust = 0;
+    let mut z3: Option<Z3Worker> = None;
+    let mut outs = Vec::new();
+    for pi in 0..srcs.len() {
+        let mut rs = Vec::new();
+        for f in &fnss[pi] {
+            match got[pi].remove(&f.name) {
+                Some(r) => rs.push(r),
+                None => {
+                    z3 = z3.or_else(take_pooled_worker);
+                    rs.push(verify_probe_retry(&ctxs[pi], f, timeout_ms, &mut z3, Probe::None));
+                    by_rust += 1;
+                }
+            }
+        }
+        outs.push(outcome(&fnss[pi], rs));
+    }
+    if let Some(w) = z3 {
+        return_pooled_worker(w);
+    }
+    if std::env::var("KEI_TRACE").is_ok() {
+        eprintln!(
+            "trace verify: {total} functions, {} by compiler/verify, {by_rust} by src/verify.rs, {} packages in {:?}",
+            total - by_rust,
+            srcs.len(),
+            t_start.elapsed()
+        );
+    }
+    outs
 }
 
 /// One round of compiler/verify on the functions `todo` of each package,

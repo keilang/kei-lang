@@ -1,0 +1,432 @@
+// `kei new`, `kei get` and `kei mod`, and the build list that every
+// command loads a program with (roadmap R6d2).
+import "std/os"
+import "std/fs"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+fn fail(io: Io, msg: Str) -> Int {
+    os.eprint(io, "kei: " + msg + "\n")
+    return 1
+}
+
+// The build list of the program at `path`: whether it is in a module, the
+// modules it may import, or the error that stops it (K0224).
+pub struct Resolved {
+    ok: Bool,
+    diag: load.Diag,
+    in_module: Bool,
+    deps: [load.Dep],
+}
+
+pub fn resolve(io: Io, path: Str) -> Resolved {
+    var deps: [load.Dep] = []
+    let f = find_module(io, path)
+    if !f.ok {
+        return Resolved { ok: false, diag: load.Diag { code: "K0224", file: path, line: 0, col: 0, msg: f.err, hint: "", reason: "" }, in_module: false,
+            deps: deps }
+    }
+    if !f.found {
+        return Resolved { ok: true, diag: load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }, in_module: false, deps: deps }
+    }
+    let bl = build_list(io, f.root, f.m, false, false)
+    if !bl.ok {
+        var hint = "run `kei mod tidy` to download and pin dependencies"
+        if contains(bl.err, "checksum mismatch") {
+            hint = "inspect the dependency; if the change is expected, delete its line from kei.sum and run `kei mod tidy`"
+        }
+        return Resolved { ok: false, diag: load.Diag { code: "K0224", file: path, line: 0, col: 0, msg: bl.err, hint: hint, reason: "" }, in_module: false,
+            deps: deps }
+    }
+    var i = 0
+    while i < len(bl.mods)
+        invariant 0 <= i
+        decreases len(bl.mods) - i
+    {
+        deps = push(deps, load.Dep { module: bl.mods[i].module, dir: bl.mods[i].dir })
+        i = i + 1
+    }
+    return Resolved { ok: true, diag: load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }, in_module: true, deps: deps }
+}
+
+struct Current {
+    ok: Bool,
+    err: Str,
+    root: Str,
+    m: ModFile,
+}
+
+fn current_module(io: Io) -> Current {
+    let f = find_module(io, ".")
+    if !f.ok {
+        return Current { ok: false, err: f.err, root: "", m: empty_mod() }
+    }
+    if !f.found {
+        return Current { ok: false, err: "no kei.mod found in this directory or any parent; run `kei mod init <module-path>`", root: "", m: empty_mod() }
+    }
+    return Current { ok: true, err: "", root: f.root, m: f.m }
+}
+
+fn write_mod(io: Io, root: Str, m: ModFile) -> Str {
+    match fs.write(io, path_join(root, "kei.mod"), render_mod(m)) {
+        Ok(_) => {
+            return ""
+        }
+        Err(e) => {
+            return e.message
+        }
+    }
+}
+
+// `kei new DIR`: a module with a program that runs.
+pub fn new_cmd(io: Io, args: [Str]) -> Int {
+    if len(args) == 0 {
+        return fail(io, "usage: kei new <dir>")
+    }
+    let dir = args[0]
+    if fs.is_dir(io, dir) && len(dir_entries(io, dir)) > 0 {
+        return fail(io, dir + " already exists and is not empty")
+    }
+    var name = file_name(dir)
+    if name == "" {
+        name = "app"
+    }
+    match fs.mkdir_all(io, dir) {
+        Ok(_) => {}
+        Err(e) => {
+            return fail(io, e.message)
+        }
+    }
+    var m = empty_mod()
+    m.module = name
+    m.kei = "0.1"
+    let main = "import \"std/math\"\n\n// Every function is proved by the SMT solver before it is compiled.\nfn distance(a: Int, b: Int) -> Int\n"
+        + "    requires -1000000000 <= a && a <= 1000000000\n    requires -1000000000 <= b && b <= 1000000000\n    ensures result >= 0\n{\n"
+        + "    return math.abs(a - b)\n}\n\nfn main(io: Io) {\n    println(io, \"hello, kei\")\n    println(io, distance(3, 10))\n}\n"
+    let e = write_mod(io, dir, m)
+    if e != "" {
+        return fail(io, e)
+    }
+    match fs.write(io, path_join(dir, "main.kei"), main) {
+        Ok(_) => {}
+        Err(err) => {
+            return fail(io, err.message)
+        }
+    }
+    os.eprint(io, "created module `" + name + "` in " + dir + "\n  cd " + dir + " && kei run\n")
+    return 0
+}
+
+// `kei mod init|tidy|download|verify|graph`.
+pub fn mod_cmd(io: Io, args: [Str]) -> Int {
+    var sub = ""
+    if len(args) > 0 {
+        sub = args[0]
+    }
+    if sub == "init" {
+        if len(args) < 2 {
+            return fail(io, "usage: kei mod init <module-path>   (e.g. github.com/you/project)")
+        }
+        let path = args[1]
+        if !valid_module_path(path) {
+            return fail(io, "invalid module path `" + path + "`")
+        }
+        if path_exists(io, "kei.mod") {
+            return fail(io, "kei.mod already exists")
+        }
+        var m = empty_mod()
+        m.module = path
+        m.kei = "0.1"
+        let e = write_mod(io, ".", m)
+        if e != "" {
+            return fail(io, e)
+        }
+        os.eprint(io, "kei: created kei.mod for module " + path + "\n")
+        return 0
+    }
+    if sub == "tidy" {
+        return tidy_cmd(io)
+    }
+    if sub != "download" && sub != "verify" && sub != "graph" {
+        return fail(io, "usage: kei mod <init|tidy|download|verify|graph>")
+    }
+    let c = current_module(io)
+    if !c.ok {
+        return fail(io, c.err)
+    }
+    if sub == "download" {
+        let bl = build_list(io, c.root, c.m, true, true)
+        if !bl.ok {
+            return fail(io, bl.err)
+        }
+        var o = ""
+        var i = 0
+        while i < len(bl.mods)
+            invariant 0 <= i
+            decreases len(bl.mods) - i
+        {
+            o = o + "  " + bl.mods[i].module + " " + bl.mods[i].version + " -> " + bl.mods[i].dir + "\n"
+            i = i + 1
+        }
+        os.eprint(io, o)
+        return 0
+    }
+    if sub == "verify" {
+        let sums = read_sum(io, c.root)
+        let bl = build_list(io, c.root, c.m, false, false)
+        if !bl.ok {
+            return fail(io, bl.err)
+        }
+        var bad = 0
+        var o = ""
+        var i = 0
+        while i < len(bl.mods)
+            invariant 0 <= i && 0 <= bad && bad <= i
+            decreases len(bl.mods) - i
+        {
+            let s = bl.mods[i]
+            if find_key(c.m.replace, s.module) >= 0 {
+                o = o + "  " + s.module + ": replaced by " + s.dir + " (not verified)\n"
+            } else {
+                let h = hash_dir(io, s.dir)
+                let k = find_sum(sums, s.module, s.version)
+                if k >= 0 && sums[k].hash == h {
+                    o = o + "  " + s.module + " " + s.version + ": ok\n"
+                } else {
+                    o = o + "  " + s.module + " " + s.version + ": MODIFIED\n"
+                    bad = bad + 1
+                }
+            }
+            i = i + 1
+        }
+        if bad == 0 {
+            os.eprint(io, o + "all modules verified\n")
+            return 0
+        }
+        os.eprint(io, o)
+        return 1
+    }
+    // graph
+    var o = ""
+    var i = 0
+    while i < len(c.m.require)
+        invariant 0 <= i
+        decreases len(c.m.require) - i
+    {
+        o = o + c.m.module + " " + c.m.require[i].k + "@" + c.m.require[i].v + "\n"
+        i = i + 1
+    }
+    let bl = build_list(io, c.root, c.m, false, false)
+    if bl.ok {
+        var j = 0
+        while j < len(bl.mods)
+            invariant 0 <= j
+            decreases len(bl.mods) - j
+        {
+            let s = bl.mods[j]
+            match fs.read(io, path_join(s.dir, "kei.mod")) {
+                Ok(t) => {
+                    let p = parse_mod(t)
+                    if p.ok {
+                        var k = 0
+                        while k < len(p.m.require)
+                            invariant 0 <= k
+                            decreases len(p.m.require) - k
+                        {
+                            o = o + s.module + "@" + s.version + " " + p.m.require[k].k + "@" + p.m.require[k].v + "\n"
+                            k = k + 1
+                        }
+                    }
+                }
+                Err(e) => {}
+            }
+            j = j + 1
+        }
+    }
+    os.print(io, o)
+    return 0
+}
+
+// `kei get MODULE[@VERSION]`: add or change a requirement.
+pub fn get_cmd(io: Io, args: [Str]) -> Int {
+    if len(args) == 0 {
+        return fail(io, "usage: kei get <module>[@version]")
+    }
+    let wanted = args[0]
+    let c = current_module(io)
+    if !c.ok {
+        return fail(io, c.err)
+    }
+    var m = c.m
+    var module = wanted
+    var want = "latest"
+    let at = find(wanted, "@")
+    if at >= 0 {
+        module = substr(wanted, 0, at)
+        want = substr(wanted, at + 1, len(wanted))
+    }
+    if !valid_module_path(module) {
+        return fail(io, "invalid module path `" + module + "`")
+    }
+    let replaced = find_key(m.replace, module) >= 0
+    var version = ""
+    if replaced {
+        let r = find_key(m.require, module)
+        if r >= 0 {
+            version = m.require[r].v
+        } else {
+            version = "v0.0.0"
+        }
+    } else {
+        let v = resolve_version(io, module, want)
+        if !v.ok {
+            return fail(io, v.err)
+        }
+        version = v.out
+        let d = download(io, module, version)
+        if !d.ok {
+            return fail(io, d.err)
+        }
+    }
+    let had = find_key(m.require, module)
+    var old = ""
+    if had >= 0 {
+        old = m.require[had].v
+    }
+    m.require = put_key(m.require, module, version)
+    let e = write_mod(io, c.root, m)
+    if e != "" {
+        return fail(io, e)
+    }
+    let bl = build_list(io, c.root, m, true, true)
+    if !bl.ok {
+        return fail(io, bl.err)
+    }
+    if had >= 0 && old != version {
+        var verb = "downgraded"
+        if !semver_less(version, old) {
+            verb = "upgraded"
+        }
+        os.eprint(io, "kei: " + verb + " " + module + " " + old + " => " + version + "\n")
+    } else if had >= 0 {
+        os.eprint(io, "kei: " + module + " " + version + " (unchanged)\n")
+    } else {
+        os.eprint(io, "kei: added " + module + " " + version + "\n")
+    }
+    return 0
+}
+
+// `kei mod tidy`: require exactly the modules that the imports use.
+fn tidy_cmd(io: Io) -> Int {
+    let c = current_module(io)
+    if !c.ok {
+        return fail(io, c.err)
+    }
+    var m = c.m
+    let imports = scan_imports(io, c.root)
+    var needed = array(0, "")
+    var i = 0
+    while i < len(imports)
+        invariant 0 <= i
+        decreases len(imports) - i
+    {
+        let imp = imports[i].path
+        if !(imp == "std" || starts(imp, "std/") || imp == m.module || starts(imp, m.module + "/")) {
+            var known = array(0, "")
+            var k = 0
+            while k < len(m.require)
+                invariant 0 <= k
+                decreases len(m.require) - k
+            {
+                known = push(known, m.require[k].k)
+                k = k + 1
+            }
+            k = 0
+            while k < len(m.replace)
+                invariant 0 <= k
+                decreases len(m.replace) - k
+            {
+                known = push(known, m.replace[k].k)
+                k = k + 1
+            }
+            let md = module_of_import(imp, known)
+            if md == "" {
+                return fail(io, imports[i].file + ": cannot determine the module for import \"" + imp + "\"; use `kei get <module>`")
+            }
+            if !has_str(needed, md) {
+                needed = push(needed, md)
+            }
+        }
+        i = i + 1
+    }
+    var changed = array(0, "")
+    i = 0
+    while i < len(needed)
+        invariant 0 <= i
+        decreases len(needed) - i
+    {
+        let md = needed[i]
+        if find_key(m.require, md) < 0 {
+            var v = "v0.0.0"
+            if find_key(m.replace, md) < 0 {
+                let r = resolve_version(io, md, "latest")
+                if !r.ok {
+                    return fail(io, r.err)
+                }
+                v = r.out
+            }
+            changed = push(changed, "added " + md + " " + v)
+            m.require = put_key(m.require, md, v)
+        }
+        i = i + 1
+    }
+    var kept: [Pair] = []
+    i = 0
+    while i < len(m.require)
+        invariant 0 <= i
+        decreases len(m.require) - i
+    {
+        if has_str(needed, m.require[i].k) {
+            kept = push(kept, m.require[i])
+        } else {
+            changed = push(changed, "removed " + m.require[i].k)
+        }
+        i = i + 1
+    }
+    m.require = kept
+    let e = write_mod(io, c.root, m)
+    if e != "" {
+        return fail(io, e)
+    }
+    let bl = build_list(io, c.root, m, true, true)
+    if !bl.ok {
+        return fail(io, bl.err)
+    }
+    var o = ""
+    i = 0
+    while i < len(changed)
+        invariant 0 <= i
+        decreases len(changed) - i
+    {
+        o = o + "kei: " + changed[i] + "\n"
+        i = i + 1
+    }
+    if len(changed) == 0 {
+        o = "kei: kei.mod is tidy\n"
+    }
+    os.eprint(io, o)
+    return 0
+}
+
+fn has_str(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}

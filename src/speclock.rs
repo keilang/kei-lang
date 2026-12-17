@@ -384,6 +384,11 @@ fn to_json(es: &[Entry]) -> Value {
     })
 }
 
+/// The text of the record of a program, as `kei spec-lock` writes it.
+pub fn record(prog: &Program, files: &[String]) -> String {
+    serde_json::to_string_pretty(&to_json(&entries(prog, files))).unwrap() + "\n"
+}
+
 /// A frozen item as recorded.
 struct Locked {
     group: String,
@@ -618,7 +623,7 @@ pub fn cmd(path: &str, o: &Opts) -> i32 {
     let before = check(path, &prog, &files);
     let had = file.exists();
     let es = entries(&prog, &files);
-    let text = serde_json::to_string_pretty(&to_json(&es)).unwrap() + "\n";
+    let text = record(&prog, &files);
     if let Err(e) = std::fs::write(&file, text) {
         eprintln!("error: cannot write {}: {e}", file.display());
         return 1;

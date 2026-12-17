@@ -1,0 +1,1364 @@
+// `kei verify`'s proofs (ADR 0071): the functions of each package that the
+// verification cache has not proved are proved by `keifront --serve`
+// processes, as many at once as there are cores; a function that several
+// packages share is proved once, and what is proved cleanly goes into the
+// cache. The verdicts are printed in the format of `keifront --prove`,
+// each package's after a `(package "PATH")` line.
+
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "std/crypto"
+import "std/encoding"
+import "std/fs"
+import "std/os"
+
+// A function to prove: its name, its kind as reports give it, its cost (to
+// order the work) and its cache key ("" when there is none).
+struct Goal {
+    name: Str,
+    kind: Str,
+    cost: Int,
+    key: Str,
+}
+
+// A package: the command that serves its proofs, and its functions.
+// A package that could not be read has the errors (`diags`); `notes` are
+// what reading it noted.
+struct Pkg {
+    path: Str,
+    ok: Bool,
+    argv: [Str],
+    goals: [Goal],
+    notes: [Str],
+    diags: [load.Diag],
+}
+
+// A batch of functions of a package, and the answer of a process.
+struct Job {
+    pkg: Int,
+    names: Str,
+}
+
+struct Got {
+    pkg: Int,
+    ok: Bool,
+    out: Str,
+}
+
+// The answer for one function: its block of lines, from its verdict on.
+struct Answer {
+    has: Bool,
+    text: Str,
+}
+
+struct Server {
+    pkg: Int,
+    child: os.Child,
+}
+
+// The report kind of a function kind of the core format.
+fn report_kind(kind: Str) -> Str {
+    if kind == "property" || kind == "lemma" || kind == "example" {
+        return kind
+    }
+    return "function"
+}
+
+// ---- the cache (src/vcache.rs: one file per proved function)
+
+fn entry_file(dir: Str, key: Str) -> Str {
+    if len(key) < 2 {
+        return dir + "/" + key + ".v1"
+    }
+    return dir + "/" + substr(key, 0, 2) + "/" + key + ".v1"
+}
+
+fn entry_sum(key: Str, kind: Str, obligations: Int) -> Str {
+    let t = cache_schema() + "\n" + key + "\n" + kind + "\n" + to_str(obligations) + "\n"
+    return encoding.hex_encode(crypto.sha256(t))
+}
+
+// The obligations of a cached proof of `key` of this kind, or -1.
+fn cached(io: Io, dir: Str, key: Str, kind: Str) -> Int {
+    match os.read_file(io, entry_file(dir, key)) {
+        os.Content(text) => {
+            let ls = text_lines(text)
+            if len(ls) != 5 || ls[0] != cache_schema() || ls[1] != key || ls[2] != kind {
+                return -1
+            }
+            let n = decimal(ls[3])
+            if n < 0 || ls[4] != entry_sum(key, kind, n) {
+                return -1
+            }
+            return n
+        }
+        os.ReadError(e) => {
+            return -1
+        }
+    }
+}
+
+// Records a proof; a failure to write leaves the cache as it was.
+fn remember(io: Io, dir: Str, key: Str, kind: Str, obligations: Int, salt: Str) {
+    if len(key) < 2 || obligations < 0 {
+        return
+    }
+    let sub = dir + "/" + substr(key, 0, 2)
+    if !fs.is_dir(io, sub) {
+        match fs.mkdir_all(io, sub) {
+            Ok(u) => {}
+            Err(e) => {
+                return
+            }
+        }
+    }
+    let file = entry_file(dir, key)
+    let tmp = file + "." + salt + ".tmp"
+    let text = cache_schema() + "\n" + key + "\n" + kind + "\n" + to_str(obligations) + "\n" + entry_sum(key, kind, obligations) + "\n"
+    if os.write_file(io, tmp, text) {
+        match fs.rename(io, tmp, file) {
+            Ok(u) => {}
+            Err(e) => {
+                let gone = fs.remove(io, tmp)
+            }
+        }
+    }
+}
+
+// The lines of text without their line ends (a last empty line left out).
+fn text_lines(text: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(text)
+        invariant 0 <= start && start <= i && i <= len(text)
+        decreases len(text) - i
+    {
+        if text[i] == '\n' {
+            out = push(out, substr(text, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if start < len(text) {
+        out = push(out, substr(text, start, len(text)))
+    }
+    return out
+}
+
+// A decimal number of up to 15 digits, or -1.
+fn decimal(s: Str) -> Int
+    ensures result < 1000000000000000
+{
+    if len(s) == 0 || len(s) > 15 {
+        return -1
+    }
+    var n = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= n && n < 1000000000000000
+        decreases len(s) - i
+    {
+        if s[i] < '0' || s[i] > '9' || n >= 100000000000000 {
+            return -1
+        }
+        n = n * 10 + (s[i] - '0')
+        i = i + 1
+    }
+    return n
+}
+
+// ---- the functions to prove
+
+// Whether `name` is one of the names in KEI_ONLY (a comma-separated list
+// of names or of their last parts), or the list is empty.
+fn only_has(only: [Str], name: Str) -> Bool {
+    if len(only) == 0 {
+        return true
+    }
+    var i = 0
+    while i < len(only)
+        invariant 0 <= i
+        decreases len(only) - i
+    {
+        let o = only[i]
+        if name == o || (len(name) > len(o) && substr(name, len(name) - len(o) - 1, len(name)) == "." + o) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn commas(s: Str) -> [Str] {
+    var out = array(0, "")
+    if len(s) > 1000000000 {
+        return out
+    }
+    var start = 0
+    var i = 0
+    while i <= len(s)
+        invariant 0 <= start && start <= i && len(s) <= 1000000000
+        decreases len(s) + 1 - i
+    {
+        if i == len(s) || s[i] == ',' {
+            if i > start {
+                out = push(out, substr(s, start, i))
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The expected cost of proving function `k` (as src/verify.rs fn_cost
+// gives it): n * sqrt(n) for its n statements, requires and ensures, plus 2,
+// as a statement adds facts to the obligations of all that follow.
+fn cost_of(g: KeyProg, k: Int) -> Int
+    ensures result >= 1
+{
+    let c = g.c
+    var n = stmts_n(g, k, 10, len(sx_at(c, k).kids), 100000) + 2
+    let nr = len(sx_at(c, sx_kid(c, k, 6)).kids)
+    let ne = len(sx_at(c, sx_kid(c, k, 7)).kids)
+    if nr > 1 && nr < 1000000 {
+        n = n + nr - 1
+    }
+    if ne > 1 && ne < 1000000 {
+        n = n + ne - 1
+    }
+    if n > 1000000 {
+        n = 1000000
+    }
+    var r = 1
+    while (r + 1) * (r + 1) <= n && r < 1000
+        invariant 1 <= r && r <= 1000
+        decreases 1000 - r
+    {
+        r = r + 1
+    }
+    return n * r
+}
+
+// The statements of kids `from` to `to` of `k`, with those inside them.
+fn stmts_n(g: KeyProg, k: Int, from: Int, to: Int, fuel: Int) -> Int
+    requires fuel >= 0
+    ensures 0 <= result && result <= 1000000
+    decreases fuel
+{
+    if fuel == 0 {
+        return 0
+    }
+    let c = g.c
+    var n = 0
+    var i = from
+    while i < to && n < 1000000
+        invariant i >= from && 0 <= n && n <= 1000000
+        decreases to - i
+    {
+        let s = sx_kid(c, k, i)
+        let hd = sx_head(c, s)
+        let m = len(sx_at(c, s).kids)
+        var inner = 0
+        if hd == "if" {
+            let e = else_at(g, s)
+            inner = stmts_n(g, s, 3, e, fuel - 1) + stmts_n(g, s, e + 1, m, fuel - 1)
+        } else if hd == "while" {
+            inner = stmts_n(g, s, 5, m, fuel - 1)
+        } else if hd == "match" {
+            var j = 3
+            while j < m && inner < 1000000
+                invariant j >= 3 && 0 <= inner && inner <= 2000000
+                decreases m - j
+            {
+                let arm = sx_kid(c, s, j)
+                inner = inner + stmts_n(g, arm, 2, len(sx_at(c, arm).kids), fuel - 1)
+                j = j + 1
+            }
+        } else if hd == "select" {
+            var j = 2
+            while j < m && inner < 1000000
+                invariant j >= 2 && 0 <= inner && inner <= 2000000
+                decreases m - j
+            {
+                let a = sx_kid(c, s, j)
+                let na = len(sx_at(c, a).kids)
+                if sx_head(c, a) == "sarm" {
+                    inner = inner + stmts_n(g, a, 2, na, fuel - 1)
+                } else if sx_head(c, a) == "after" {
+                    inner = inner + stmts_n(g, a, 3, na, fuel - 1)
+                }
+                j = j + 1
+            }
+        }
+        n = n + 1 + inner
+        if n > 1000000 {
+            n = 1000000
+        }
+        i = i + 1
+    }
+    return n
+}
+
+// The package at `path`: its program, read by the front end, and the
+// functions `kei verify` proves (all but `spec` and `extern` functions,
+// except recursive `spec fn`s, whose definitions must be well-founded).
+fn package(io: Io, path: Str, st: Setup) -> Pkg {
+    var goals = array(0, Goal { name: "", kind: "", cost: 0, key: "" })
+    goals = []
+    var notes = array(0, "")
+    let res = resolve(io, path)
+    var argv = [os.env(io, "KEI_FRONT"), "--serve", st.z3, "--timeout", to_str(st.timeout)]
+    if !res.ok {
+        return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: notes, diags: [res.diag] }
+    }
+    if res.in_module {
+        argv = push(argv, "--resolved")
+    }
+    var d = 0
+    while d < len(res.deps)
+        invariant 0 <= d
+        decreases len(res.deps) - d
+    {
+        argv = push(argv, "--dep")
+        argv = push(argv, res.deps[d].module)
+        argv = push(argv, res.deps[d].dir)
+        d = d + 1
+    }
+    argv = push(argv, path)
+    let f = front(io, path)
+    if !f.ok {
+        return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: notes, diags: f.diags }
+    }
+    if st.lock {
+        let ds = check_core(io, path, f.core)
+        if len(ds) > 0 {
+            return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: f.notes, diags: ds }
+        }
+    }
+    let g = key_prog(read(f.core))
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i
+        decreases len(g.fns) - i
+    {
+        let k = g.fns[i]
+        let kind = sx_word(g.c, k, 2)
+        let name = sx_word(g.c, k, 3)
+        let specf = kind == "spec" || kind == "opaque"
+        if ((!specf && kind != "extern") || (specf && group_of(g, name) >= 0)) && only_has(st.only, name) {
+            var key = ""
+            if st.version != "" {
+                key = fn_key(g, name, st.salt_v, st.salt_f, st.version, st.timeout)
+            }
+            goals = push(goals, Goal { name: name, kind: report_kind(kind), cost: cost_of(g, k), key: key })
+        }
+        i = i + 1
+    }
+    var none: [load.Diag] = []
+    return Pkg { path: path, ok: true, argv: argv, goals: goals, notes: f.notes, diags: none }
+}
+
+// What the packages are read with.
+struct Setup {
+    z3: Str,
+    timeout: Int,
+    salt_v: Str,
+    salt_f: Str,
+    version: Str,
+    only: [Str],
+    lock: Bool,
+}
+
+struct Loaded {
+    at: Int,
+    pkg: Pkg,
+}
+
+// The capacity of a channel for n items (a sender waits when it is full).
+fn capacity(n: Int) -> Int
+    ensures 1 <= result && result <= 100000
+{
+    if n < 1 {
+        return 1
+    }
+    if n >= 100000 {
+        return 100000
+    }
+    return n + 1
+}
+
+// Reads the packages it is given, until there are none.
+fn reader(io: Io, todo: Recv<Int>, done: Send<Loaded>, paths: [Str], st: Setup) {
+    var go = true
+    while go
+        invariant true
+        decreases *
+    {
+        match todo.recv() {
+            Some(i) => {
+                if 0 <= i && i < len(paths) {
+                    let p = package(io, paths[i], st)
+                    let sent = done.send(Loaded { at: i, pkg: p })
+                }
+            }
+            None => {
+                go = false
+            }
+        }
+    }
+}
+
+fn count_to(tx: Send<Int>, n: Int) {
+    var i = 0
+    while i < n
+        invariant 0 <= i
+        decreases n - i
+    {
+        let sent = tx.send(i)
+        i = i + 1
+    }
+}
+
+// The packages at `paths`, read by up to `cores` tasks at once.
+fn packages(io: Io, paths: [Str], st: Setup, cores: Int) -> [Pkg] {
+    var none: [load.Diag] = []
+    var out = array(len(paths), Pkg { path: "", ok: false, argv: array(0, ""), goals: [], notes: array(0, ""), diags: none })
+    if len(paths) == 1 {
+        out[0] = package(io, paths[0], st)
+        return out
+    }
+    var n = cores
+    if n > len(paths) {
+        n = len(paths)
+    }
+    if n < 1 {
+        n = 1
+    }
+    if n > 256 {
+        n = 256
+    }
+    scope s {
+        let todo: Chan<Int> = s.channel(capacity(len(paths)))
+        let done: Chan<Loaded> = s.channel(capacity(len(paths)))
+        var w = 0
+        while w < n
+            invariant 0 <= w
+            decreases n - w
+        {
+            s.spawn(reader, io, todo, done, paths, st)
+            w = w + 1
+        }
+        s.spawn(count_to, todo, len(paths))
+        var go = true
+        while go
+            invariant true
+            decreases *
+        {
+            match done.recv() {
+                Some(l) => {
+                    if 0 <= l.at && l.at < len(out) {
+                        out[l.at] = l.pkg
+                    }
+                }
+                None => {
+                    go = false
+                }
+            }
+        }
+    }
+    return out
+}
+
+// ---- proving
+
+// One process for each package this task has worked on; the answers of
+// the jobs it takes, until there are none.
+fn prover(io: Proc, jobs: Recv<Job>, done: Send<Got>, cmds: [Pkg]) {
+    var kids = array(0, Server { pkg: 0, child: os.Child { id: -1 } })
+    kids = []
+    var go = true
+    while go
+        invariant true
+        decreases *
+    {
+        match jobs.recv() {
+            Some(j) => {
+                // the process of the package, started now if needed
+                var at = -1
+                var i = 0
+                while i < len(kids) && at < 0
+                    invariant 0 <= i
+                    decreases len(kids) - i
+                {
+                    if kids[i].pkg == j.pkg {
+                        at = i
+                    }
+                    i = i + 1
+                }
+                if at < 0 && 0 <= j.pkg && j.pkg < len(cmds) {
+                    let c = os.start(io, cmds[j.pkg].argv)
+                    if c.id >= 0 {
+                        kids = push(kids, Server { pkg: j.pkg, child: c })
+                        at = len(kids) - 1
+                    }
+                }
+                var got = Got { pkg: j.pkg, ok: false, out: "" }
+                if 0 <= at && at < len(kids) {
+                    match os.exchange(io, kids[at].child, j.names + "\n", "@@end") {
+                        os.Answer(out) => {
+                            got = Got { pkg: j.pkg, ok: true, out: out }
+                        }
+                        os.Ended(out) => {
+                            // the process has ended: the next job starts another
+                            let st = os.stop(io, kids[at].child)
+                            kids[at] = Server { pkg: -1, child: kids[at].child }
+                        }
+                    }
+                }
+                let sent = done.send(got)
+            }
+            None => {
+                go = false
+            }
+        }
+    }
+    var i = 0
+    while i < len(kids)
+        invariant 0 <= i
+        decreases len(kids) - i
+    {
+        if kids[i].pkg >= 0 {
+            let st = os.stop(io, kids[i].child)
+        }
+        i = i + 1
+    }
+}
+
+// Sends the jobs, in order.
+fn feed(tx: Send<Job>, jobs: [Job]) {
+    var j = 0
+    while j < len(jobs)
+        invariant 0 <= j
+        decreases len(jobs) - j
+    {
+        let sent = tx.send(jobs[j])
+        j = j + 1
+    }
+}
+
+// The answers to the jobs, run by `cores` tasks.
+fn run_jobs(io: Io, pkgs: [Pkg], jobs: [Job], cores: Int) -> [Got] {
+    var out = array(0, Got { pkg: 0, ok: false, out: "" })
+    out = []
+    if len(jobs) == 0 {
+        return out
+    }
+    var n = cores
+    if n > len(jobs) {
+        n = len(jobs)
+    }
+    if n < 1 {
+        n = 1
+    }
+    if n > 256 {
+        n = 256
+    }
+    scope s {
+        let todo: Chan<Job> = s.channel(capacity(len(jobs)))
+        let answers: Chan<Got> = s.channel(capacity(len(jobs)))
+        var w = 0
+        while w < n
+            invariant 0 <= w
+            decreases n - w
+        {
+            s.spawn(prover, io, todo, answers, pkgs)
+            w = w + 1
+        }
+        s.spawn(feed, todo, jobs)
+        var go = true
+        while go
+            invariant true
+            decreases *
+        {
+            match answers.recv() {
+                Some(g) => {
+                    out = push(out, g)
+                }
+                None => {
+                    go = false
+                }
+            }
+        }
+    }
+    return out
+}
+
+// The verdict blocks of an answer, by function name.
+struct Block {
+    name: Str,
+    text: Str,
+}
+
+// The name in a `(verdict NAME KIND STATUS PROVED TOTAL)` line (the name
+// may hold spaces), or "".
+fn verdict_name(line: Str) -> Str {
+    if !starts(line, "(verdict ") || len(line) < 10 {
+        return ""
+    }
+    // the last four words go
+    var i = len(line) - 1
+    var spaces = 0
+    while i > 9 && spaces < 4
+        invariant 9 <= i && i < len(line)
+        decreases i
+    {
+        if line[i] == ' ' {
+            spaces = spaces + 1
+        }
+        i = i - 1
+    }
+    if spaces < 4 {
+        return ""
+    }
+    return substr(line, 9, i + 1)
+}
+
+fn blocks(out: Str) -> [Block] {
+    var bs = array(0, Block { name: "", text: "" })
+    bs = []
+    let ls = text_lines(out)
+    var name = ""
+    var text = ""
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let n = verdict_name(ls[i])
+        if n != "" {
+            if name != "" {
+                bs = push(bs, Block { name: name, text: text })
+            }
+            name = n
+            text = ""
+        }
+        if name != "" {
+            text = text + ls[i] + "\n"
+        }
+        i = i + 1
+    }
+    if name != "" {
+        bs = push(bs, Block { name: name, text: text })
+    }
+    return bs
+}
+
+// Whether the solver gave no answer at all for a function (it died).
+fn died(text: Str) -> Bool {
+    // the message of a `(diag ...)` line ends with it
+    return has_part(text, "(solver: no answer))\n")
+}
+
+fn has_part(s: Str, p: Str) -> Bool {
+    if len(p) == 0 {
+        return true
+    }
+    if len(p) > len(s) {
+        return false
+    }
+    let last = len(s) - len(p)
+    var i = 0
+    while i <= last
+        invariant 0 <= i
+        decreases last + 1 - i
+    {
+        if s[i] == p[0] && substr(s, i, i + len(p)) == p {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// A clean proof: a proved verdict and nothing else. Its obligations, or -1.
+fn clean(text: Str) -> Int {
+    let ls = text_lines(text)
+    if len(ls) != 1 {
+        return -1
+    }
+    let l = ls[0]
+    // ... proved P T)
+    let ws = words_of(l)
+    if len(ws) < 5 || ws[len(ws) - 3] != "proved" {
+        return -1
+    }
+    let t = ws[len(ws) - 1]
+    if len(t) < 2 {
+        return -1
+    }
+    return decimal(substr(t, 0, len(t) - 1))
+}
+
+fn words_of(s: Str) -> [Str] {
+    var out = array(0, "")
+    if len(s) > 1000000000 {
+        return out
+    }
+    var start = 0
+    var i = 0
+    while i <= len(s)
+        invariant 0 <= start && start <= i && len(s) <= 1000000000
+        decreases len(s) + 1 - i
+    {
+        if i == len(s) || s[i] == ' ' {
+            out = push(out, substr(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The batches of the functions `todo` of each package, largest first: a
+// large one alone, small ones together up to a share of the package's
+// cost (src/verify.rs kei_round); the packages heaviest first.
+fn batches(pkgs: [Pkg], todo: [Ints], cores: Int) -> [Job]
+    requires 0 <= cores && cores <= 256
+{
+    var jobs = array(0, Job { pkg: 0, names: "" })
+    jobs = []
+    var weights = array(0, 0)
+    var pkg_cost = array(0, 0)
+    var p = 0
+    while p < len(pkgs) && p < len(todo)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        var ids = todo[p].v
+        // by cost, largest first (insertion sort; ties by position)
+        let nids = len(ids)
+        var a = 1
+        while a < len(ids)
+            invariant 1 <= a && len(ids) == nids
+            decreases nids - a
+        {
+            var b = a
+            while b > 0 && b < len(ids) && goal_cost(pkgs[p], ids[b]) > goal_cost(pkgs[p], ids[b - 1])
+                invariant 0 <= b && len(ids) == nids
+                decreases b
+            {
+                let t = ids[b]
+                ids[b] = ids[b - 1]
+                ids[b - 1] = t
+                b = b - 1
+            }
+            a = a + 1
+        }
+        var total = 0
+        var i = 0
+        while i < len(ids)
+            invariant 0 <= i && 0 <= total && total <= 1001000000000
+            decreases len(ids) - i
+        {
+            let w = goal_cost(pkgs[p], ids[i])
+            if total < 1000000000000 {
+                total = total + w
+            }
+            i = i + 1
+        }
+        var cap = 1
+        if cores > 0 && total / (cores * 8) > 1 {
+            cap = total / (cores * 8)
+        }
+        var names = ""
+        var count = 0
+        var weight = 0
+        var sum = 0
+        i = 0
+        while i < len(ids)
+            invariant 0 <= i && 0 <= weight && weight <= 1001000000000 && 0 <= sum && sum <= 1001000000000 && 0 <= count && count <= i
+            decreases len(ids) - i
+        {
+            let w = goal_cost(pkgs[p], ids[i])
+            if count > 0 && (weight + w > cap || count == 16) {
+                jobs = push(jobs, Job { pkg: p, names: names })
+                weights = push(weights, weight)
+                names = ""
+                count = 0
+                weight = 0
+            }
+            let gi = ids[i]
+            if 0 <= gi && gi < len(pkgs[p].goals) {
+                if names != "" {
+                    names = names + "\t"
+                }
+                names = names + pkgs[p].goals[gi].name
+                count = count + 1
+                if weight < 1000000000000 {
+                    weight = weight + w
+                }
+                if sum < 1000000000000 {
+                    sum = sum + w
+                }
+            }
+            i = i + 1
+        }
+        if count > 0 {
+            jobs = push(jobs, Job { pkg: p, names: names })
+            weights = push(weights, weight)
+        }
+        pkg_cost = push(pkg_cost, sum)
+        p = p + 1
+    }
+    // the packages heaviest first, so that a process loads a package once
+    // and serves it to the end; within a package the batches heaviest first
+    let njobs = len(jobs)
+    var a = 1
+    while a < len(jobs) && len(weights) == len(jobs)
+        invariant 1 <= a && len(jobs) == njobs
+        decreases njobs - a
+    {
+        var b = a
+        while b > 0 && b < len(jobs) && len(weights) == len(jobs) && before(jobs[b], weights[b], jobs[b - 1], weights[b - 1], pkg_cost)
+            invariant 0 <= b && len(jobs) == njobs
+            decreases b
+        {
+            let t = jobs[b]
+            jobs[b] = jobs[b - 1]
+            jobs[b - 1] = t
+            let u = weights[b]
+            weights[b] = weights[b - 1]
+            weights[b - 1] = u
+            b = b - 1
+        }
+        a = a + 1
+    }
+    return jobs
+}
+
+fn cost_at(xs: [Int], i: Int) -> Int {
+    if 0 <= i && i < len(xs) {
+        return xs[i]
+    }
+    return 0
+}
+
+// Whether job x (weight wx) goes before job y.
+fn before(x: Job, wx: Int, y: Job, wy: Int, pkg_cost: [Int]) -> Bool {
+    let cx = cost_at(pkg_cost, x.pkg)
+    let cy = cost_at(pkg_cost, y.pkg)
+    if cx != cy {
+        return cx > cy
+    }
+    if x.pkg != y.pkg {
+        return x.pkg < y.pkg
+    }
+    return wx > wy
+}
+
+fn goal_cost(p: Pkg, i: Int) -> Int
+    ensures 0 <= result && result <= 1000000000
+{
+    if 0 <= i && i < len(p.goals) && p.goals[i].cost >= 0 && p.goals[i].cost <= 1000000000 {
+        return p.goals[i].cost
+    }
+    return 0
+}
+
+// The answers of the jobs, by package and function: the blocks of each
+// package in a table of their own.
+struct Answers {
+    names: [Str],
+    texts: [Str],
+}
+
+fn answers_of(pkgs: [Pkg], got: [Got]) -> [Answers] {
+    var out = array(0, Answers { names: array(0, ""), texts: array(0, "") })
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        out = push(out, Answers { names: array(0, ""), texts: array(0, "") })
+        p = p + 1
+    }
+    var i = 0
+    while i < len(got)
+        invariant 0 <= i
+        decreases len(got) - i
+    {
+        let g = got[i]
+        if g.ok && 0 <= g.pkg && g.pkg < len(out) {
+            let bs = blocks(g.out)
+            var a = out[g.pkg]
+            out[g.pkg] = Answers { names: array(0, ""), texts: array(0, "") }
+            var b = 0
+            while b < len(bs)
+                invariant 0 <= b
+                decreases len(bs) - b
+            {
+                a.names = push(a.names, bs[b].name)
+                a.texts = push(a.texts, bs[b].text)
+                b = b + 1
+            }
+            out[g.pkg] = a
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The answer for function `name` (the last one given).
+fn answer(a: Answers, name: Str) -> Answer {
+    var i = len(a.names)
+    while i > 0
+        invariant i >= 0
+        decreases i
+    {
+        i = i - 1
+        if i < len(a.names) && i < len(a.texts) && a.names[i] == name {
+            return Answer { has: true, text: a.texts[i] }
+        }
+    }
+    return Answer { has: false, text: "" }
+}
+
+// One round: the jobs of `todo`, and once more the functions whose solver
+// died; what died twice has no answer (the caller proves it another way).
+fn round(io: Io, pkgs: [Pkg], todo: [Ints], cores: Int) -> [Answers]
+    requires 0 <= cores && cores <= 256
+{
+    let first = answers_of(pkgs, run_jobs(io, pkgs, batches(pkgs, todo, cores), cores))
+    var again = array(0, Ints { v: array(0, 0) })
+    again = []
+    var any = false
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        var ids = array(0, 0)
+        if p < len(todo) && p < len(first) {
+            var i = 0
+            while i < len(todo[p].v)
+                invariant 0 <= i
+                decreases len(todo[p].v) - i
+            {
+                let gi = todo[p].v[i]
+                if 0 <= gi && gi < len(pkgs[p].goals) {
+                    let a = answer(first[p], pkgs[p].goals[gi].name)
+                    if a.has && died(a.text) {
+                        ids = push(ids, gi)
+                        any = true
+                    }
+                }
+                i = i + 1
+            }
+        }
+        again = push(again, Ints { v: ids })
+        p = p + 1
+    }
+    if !any {
+        return first
+    }
+    let second = answers_of(pkgs, run_jobs(io, pkgs, batches(pkgs, again, cores), cores))
+    var out = first
+    p = 0
+    while p < len(out) && p < len(second) && p < len(again) && p < len(pkgs)
+        invariant 0 <= p
+        decreases len(out) - p
+    {
+        var a = out[p]
+        out[p] = Answers { names: array(0, ""), texts: array(0, "") }
+        var i = 0
+        while i < len(again[p].v)
+            invariant 0 <= i
+            decreases len(again[p].v) - i
+        {
+            let gi = again[p].v[i]
+            if 0 <= gi && gi < len(pkgs[p].goals) {
+                let name = pkgs[p].goals[gi].name
+                let b = answer(second[p], name)
+                a.names = push(a.names, name)
+                if b.has && !died(b.text) {
+                    a.texts = push(a.texts, b.text)
+                } else {
+                    // no answer: the caller proves it
+                    a.texts = push(a.texts, "")
+                }
+            }
+            i = i + 1
+        }
+        out[p] = a
+        p = p + 1
+    }
+    return out
+}
+
+// The solver's version (`z3 --version`), or "" when it cannot be run.
+fn solver_version(io: Io, z3: Str) -> Str {
+    let o = os.run_io(io, [z3, "--version"], "")
+    if o.status != 0 {
+        return ""
+    }
+    let s = o.out
+    // trimmed as Rust's str::trim does for ASCII white space
+    var a = 0
+    var b = len(s)
+    while a < b && (s[a] == ' ' || s[a] == '\n' || s[a] == '\t' || s[a] == '\r')
+        invariant 0 <= a && a <= b && b <= len(s)
+        decreases b - a
+    {
+        a = a + 1
+    }
+    while b > a && (s[b - 1] == ' ' || s[b - 1] == '\n' || s[b - 1] == '\t' || s[b - 1] == '\r')
+        invariant 0 <= a && a <= b && b <= len(s)
+        decreases b - a
+    {
+        b = b - 1
+    }
+    return substr(s, a, b)
+}
+
+fn env_on(io: Io, name: Str) -> Bool {
+    let v = os.env(io, name)
+    return v != "" && v != "0"
+}
+
+// How the proofs are run: `--fresh` neither reads nor writes the cache;
+// `--timeout MS` per obligation; `--jobs N` processes at once; `--salt V F`
+// are the compiler's version and the verifier's fingerprint, which the
+// cache keys hold. The other words are the packages.
+struct ProveArgs {
+    fresh: Bool,
+    timeout: Int,
+    cores: Int,
+    salt_v: Str,
+    salt_f: Str,
+    paths: [Str],
+}
+
+fn prove_args(args: [Str]) -> ProveArgs
+    ensures 1 <= result.cores && result.cores <= 256
+{
+    var fresh = false
+    var timeout = 10000
+    var cores = 1
+    var salt_v = ""
+    var salt_f = ""
+    var paths = array(0, "")
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i && 1 <= cores && cores <= 256
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--fresh" {
+            fresh = true
+            i = i + 1
+        } else if a == "--timeout" && i < len(args) - 1 {
+            let t = decimal(args[i + 1])
+            if t > 0 && t < 100000000 {
+                timeout = t
+            }
+            i = i + 2
+        } else if a == "--jobs" && i < len(args) - 1 {
+            let t = decimal(args[i + 1])
+            if t > 0 && t <= 256 {
+                cores = t
+            }
+            i = i + 2
+        } else if a == "--salt" && i < len(args) - 2 {
+            salt_v = args[i + 1]
+            salt_f = args[i + 2]
+            i = i + 3
+        } else {
+            paths = push(paths, a)
+            i = i + 1
+        }
+    }
+    return ProveArgs { fresh: fresh, timeout: timeout, cores: cores, salt_v: salt_v, salt_f: salt_f, paths: paths }
+}
+
+// What the proofs gave: the packages, and for each of their functions its
+// block of verdict lines ("" when there is no answer).
+struct Proved {
+    pkgs: [Pkg],
+    texts: [Strs],
+}
+
+struct Strs {
+    v: [Str],
+}
+
+// `kei verify`'s proofs of the packages (see `ProveArgs`), printed: each
+// package's verdicts after a `(package "PATH")` line.
+pub fn prove_cmd(io: Io, args: [Str]) -> Int {
+    let pr = prove_all(io, prove_args(args), false)
+    var o = ""
+    var p = 0
+    while p < len(pr.pkgs)
+        invariant 0 <= p
+        decreases len(pr.pkgs) - p
+    {
+        o = o + "(package " + parse.quote(pr.pkgs[p].path) + ")\n"
+        if p < len(pr.texts) {
+            var j = 0
+            while j < len(pr.texts[p].v)
+                invariant 0 <= j
+                decreases len(pr.texts[p].v) - j
+            {
+                o = o + pr.texts[p].v[j]
+                j = j + 1
+            }
+        }
+        p = p + 1
+    }
+    os.print(io, o)
+    return 0
+}
+
+// The proofs of the packages `pa.paths`; with `lock`, a package is also
+// compared with its frozen contracts (a difference stops it, as an error
+// in loading does).
+fn prove_all(io: Io, pa: ProveArgs, lock: Bool) -> Proved {
+    let fresh = pa.fresh
+    let timeout = pa.timeout
+    var cores = pa.cores
+    if cores < 1 || cores > 256 {
+        cores = 1
+    }
+    let salt_v = pa.salt_v
+    let salt_f = pa.salt_f
+    let paths = pa.paths
+    var z3 = os.env(io, "KEI_Z3")
+    if z3 == "" {
+        z3 = "z3"
+    }
+    let only = commas(os.env(io, "KEI_ONLY"))
+    let version = solver_version(io, z3)
+    // the cache, unless it is off or the solver cannot be run
+    var dir = ""
+    if !fresh && version != "" && salt_f != "" && !env_on(io, "KEI_NO_CACHE") && os.env(io, "KEI_DUMP_SMT") == "" {
+        dir = kei_home(io) + "/cache/verify"
+    }
+    let pkgs = packages(io, paths, Setup { z3: z3, timeout: timeout, salt_v: salt_v, salt_f: salt_f, version: version, only: only, lock: lock }, cores)
+    // what the cache has proved, and what is left
+    var hits = array(0, Ints { v: array(0, 0) })
+    hits = []
+    var todo = array(0, Ints { v: array(0, 0) })
+    todo = []
+    var solving = 0
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p && 0 <= solving
+        decreases len(pkgs) - p
+    {
+        var h = array(0, 0)
+        var t = array(0, 0)
+        var j = 0
+        while j < len(pkgs[p].goals)
+            invariant 0 <= j && 0 <= solving
+            decreases len(pkgs[p].goals) - j
+        {
+            let gl = pkgs[p].goals[j]
+            var n = -1
+            if dir != "" && gl.key != "" {
+                n = cached(io, dir, gl.key, gl.kind)
+            }
+            h = push(h, n)
+            if n < 0 && pkgs[p].ok {
+                t = push(t, j)
+                if solving < 1000000000 {
+                    solving = solving + 1
+                }
+            }
+            j = j + 1
+        }
+        hits = push(hits, Ints { v: h })
+        todo = push(todo, Ints { v: t })
+        p = p + 1
+    }
+    // a function several packages share is proved once, in the package
+    // that has most of them; only a clean proof is shared
+    var dup_of = array(0, Ints { v: array(0, 0) })
+    dup_of = []
+    p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        dup_of = push(dup_of, Ints { v: array(len(pkgs[p].goals), -1) })
+        p = p + 1
+    }
+    if solving > 1 && version != "" {
+        var order = array(0, 0)
+        p = 0
+        while p < len(pkgs)
+            invariant 0 <= p
+            decreases len(pkgs) - p
+        {
+            order = push(order, p)
+            p = p + 1
+        }
+        let norder = len(order)
+        var a = 1
+        while a < len(order)
+            invariant 1 <= a && len(order) == norder
+            decreases norder - a
+        {
+            var b = a
+            while b > 0 && b < len(order) && todo_len(todo, order[b]) > todo_len(todo, order[b - 1])
+                invariant 0 <= b && len(order) == norder
+                decreases b
+            {
+                let x = order[b]
+                order[b] = order[b - 1]
+                order[b - 1] = x
+                b = b - 1
+            }
+            a = a + 1
+        }
+        var seen = tab_new()
+        var a2 = 0
+        while a2 < len(order)
+            invariant 0 <= a2
+            decreases len(order) - a2
+        {
+            let q = order[a2]
+            if 0 <= q && q < len(todo) && q < len(pkgs) && q < len(dup_of) {
+                var keep = array(0, 0)
+                var j = 0
+                while j < len(todo[q].v)
+                    invariant 0 <= j
+                    decreases len(todo[q].v) - j
+                {
+                    let gi = todo[q].v[j]
+                    var key = ""
+                    if 0 <= gi && gi < len(pkgs[q].goals) {
+                        key = pkgs[q].goals[gi].key
+                    }
+                    let prev = tab_get(seen, key)
+                    if key != "" && prev >= 0 && q < len(dup_of) && 0 <= gi && gi < len(dup_of[q].v) {
+                        dup_of[q].v[gi] = prev
+                    } else {
+                        if key != "" && q < 1000000 && 0 <= gi && gi < 1048576 {
+                            // where it is proved: package * 2^20 + function
+                            tab_put(&seen, key, q * 1048576 + gi)
+                        }
+                        keep = push(keep, gi)
+                    }
+                    j = j + 1
+                }
+                todo[q] = Ints { v: keep }
+            }
+            a2 = a2 + 1
+        }
+    }
+    var got = round(io, pkgs, todo, cores)
+    // the shared functions: the proof of the first, or a proof of their own
+    var again = array(0, Ints { v: array(0, 0) })
+    again = []
+    var any = false
+    p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        var ids = array(0, 0)
+        if p < len(dup_of) {
+            var j = 0
+            while j < len(dup_of[p].v)
+                invariant 0 <= j
+                decreases len(dup_of[p].v) - j
+            {
+                let d = dup_of[p].v[j]
+                if d >= 0 && clean(shared(pkgs, got, d)) < 0 {
+                    ids = push(ids, j)
+                    any = true
+                }
+                j = j + 1
+            }
+        }
+        again = push(again, Ints { v: ids })
+        p = p + 1
+    }
+    var more = array(0, Answers { names: array(0, ""), texts: array(0, "") })
+    more = []
+    if any {
+        more = round(io, pkgs, again, cores)
+    }
+    // the report, and the cache
+    let salt = to_str(len(paths)) + "-" + to_str(solving)
+    var texts = array(0, Strs { v: array(0, "") })
+    texts = []
+    p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        var ts = array(0, "")
+        var j = 0
+        while j < len(pkgs[p].goals)
+            invariant 0 <= j
+            decreases len(pkgs[p].goals) - j
+        {
+            let gl = pkgs[p].goals[j]
+            var text = ""
+            var fresh_proof = false
+            let hit = int_at(hits, p, j)
+            let d = int_at(dup_of, p, j)
+            if hit >= 0 {
+                text = "(verdict " + gl.name + " " + gl.kind + " proved " + to_str(hit) + " " + to_str(hit) + ")\n"
+            } else if d >= 0 {
+                let s = shared(pkgs, got, d)
+                let n = clean(s)
+                if n >= 0 {
+                    text = "(verdict " + gl.name + " " + gl.kind + " proved " + to_str(n) + " " + to_str(n) + ")\n"
+                } else if p < len(more) {
+                    text = answer(more[p], gl.name).text
+                    fresh_proof = true
+                }
+            } else if p < len(got) {
+                text = answer(got[p], gl.name).text
+                fresh_proof = true
+            }
+            ts = push(ts, text)
+            let n = clean(text)
+            if fresh_proof && dir != "" && gl.key != "" && n >= 0 {
+                remember(io, dir, gl.key, gl.kind, n, salt)
+            }
+            j = j + 1
+        }
+        texts = push(texts, Strs { v: ts })
+        p = p + 1
+    }
+    return Proved { pkgs: pkgs, texts: texts }
+}
+
+fn todo_len(todo: [Ints], p: Int) -> Int {
+    if 0 <= p && p < len(todo) {
+        return len(todo[p].v)
+    }
+    return 0
+}
+
+fn int_at(xs: [Ints], p: Int, j: Int) -> Int {
+    if 0 <= p && p < len(xs) && 0 <= j && j < len(xs[p].v) {
+        return xs[p].v[j]
+    }
+    return -1
+}
+
+// The answer for the function where shared function `d` (package * 2^20 +
+// function) was proved.
+fn shared(pkgs: [Pkg], got: [Answers], d: Int) -> Str {
+    let q = d / 1048576
+    let gi = d % 1048576
+    if 0 <= q && q < len(pkgs) && q < len(got) && 0 <= gi && gi < len(pkgs[q].goals) {
+        return answer(got[q], pkgs[q].goals[gi].name).text
+    }
+    return ""
+}

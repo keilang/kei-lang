@@ -1,0 +1,1834 @@
+// Frozen contracts (roadmap X5, ADR 0042): what a package promises,
+// compared with its record `kei.spec` (`NAME.spec` beside a single file).
+//
+// The record holds the signature, `requires` and `ensures` of every public
+// function and property, every `example`, the definitions those contracts
+// use and the public types, each with its text for people and a hash of
+// its meaning that ignores layout and source positions. While a record
+// exists, every command that loads the package compares against it and
+// stops on any difference (K0604): an agent can change implementations and
+// proofs, but not what they prove.
+import "std/crypto"
+import "std/encoding"
+import "std/fs"
+import "std/json"
+import "std/strmap"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+pub fn version() -> Int {
+    return 1
+}
+
+// A declaration of the linked program: its kind ("fn", "type", "struct",
+// "enum"), node, name, visibility, for a function its kind word in the
+// core form ("function", "spec", ...), and where it is.
+pub struct Decl {
+    what: Str,
+    node: Int,
+    name: Str,
+    public: Bool,
+    kind: Str,
+    file: Int,
+    line: Int,
+    col: Int,
+}
+
+// The program read from its core form, with its file table, protocols and
+// actors.
+pub struct Prog {
+    c: Core,
+    files: [Str],
+    decls: [Decl],
+    // the state structs, initial states, action and invariant functions of
+    // the protocols, and the views of the actors
+    roots: [Str],
+    // the owners of the `P@x` names that protocols and actors generate
+    owners: [Str],
+}
+
+// The line and column of a position atom `@12:5`.
+struct Pos {
+    line: Int,
+    col: Int,
+}
+
+fn pos_of(t: Str) -> Pos {
+    var line = 0
+    var col = 0
+    var second = false
+    var i = 1
+    while i < len(t)
+        invariant 1 <= i && 0 <= line && 0 <= col
+        decreases len(t) - i
+    {
+        let ch = t[i]
+        if ch == ':' {
+            second = true
+        } else if '0' <= ch && ch <= '9' {
+            if second {
+                if col < 100000000000 {
+                    col = col * 10 + (ch - '0')
+                }
+            } else if line < 100000000000 {
+                line = line * 10 + (ch - '0')
+            }
+        }
+        i = i + 1
+    }
+    return Pos { line: line, col: col }
+}
+
+fn digits(t: Str) -> Int {
+    var n = 0
+    var i = 0
+    while i < len(t) && '0' <= t[i] && t[i] <= '9' && n < 100000000000
+        invariant 0 <= i && i <= len(t) && 0 <= n
+        decreases len(t) - i
+    {
+        n = n * 10 + (t[i] - '0')
+        i = i + 1
+    }
+    return n
+}
+
+// The program of a core text.
+pub fn program(text: Str) -> Prog {
+    let c = read(undeclassify(text))
+    var files = array(0, "")
+    var decls = array(0, Decl { what: "", node: 0, name: "", public: false, kind: "", file: 0, line: 0, col: 0 })
+    var roots = array(0, "")
+    var owners = array(0, "")
+    var cur = 0
+    var i = 0
+    while i < len(c.top)
+        invariant 0 <= i
+        decreases len(c.top) - i
+    {
+        let k = c.top[i]
+        let h = sx_head(c, k)
+        let n = sx_at(c, k)
+        if h == "file" {
+            files = push(files, unquote(sx_word(c, k, 2)))
+        } else if h == "in" {
+            cur = digits(sx_word(c, k, 1))
+        } else if h == "fn" {
+            let p = pos_of(sx_word(c, k, 9))
+            decls = push(decls,
+                Decl { what: "fn", node: k, name: sx_word(c, k, 3), public: sx_word(c, k, 1) == "pub", kind: sx_word(c, k, 2), file: cur,
+                    line: p.line, col: p.col })
+        } else if h == "type" || h == "struct" || h == "enum" {
+            let p = pos_of(sx_word(c, k, len(n.kids) - 1))
+            decls = push(decls,
+                Decl { what: h, node: k, name: sx_word(c, k, 2), public: sx_word(c, k, 1) == "pub", kind: "", file: cur, line: p.line,
+                    col: p.col })
+        } else if h == "protocol" {
+            roots = push(roots, sx_word(c, k, 2))
+            roots = push(roots, sx_word(c, k, 3))
+            owners = push(owners, owner(sx_word(c, k, 3)))
+            var j = 4
+            while j < len(n.kids) - 1
+                invariant 4 <= j
+                decreases len(n.kids) - j
+            {
+                let a = n.kids[j]
+                roots = push(roots, sx_word(c, a, 2))
+                if sx_head(c, a) == "action" {
+                    owners = push(owners, owner(sx_word(c, a, 2)))
+                }
+                j = j + 1
+            }
+        } else if h == "actor" {
+            roots = push(roots, sx_word(c, k, 5))
+            owners = push(owners, owner(sx_word(c, k, 5)))
+        }
+        i = i + 1
+    }
+    return Prog { c: c, files: files, decls: decls, roots: roots, owners: owners }
+}
+
+// The part of `n` before its first `@` ("" when it has none).
+fn owner(n: Str) -> Str {
+    var i = 0
+    while i < len(n)
+        invariant 0 <= i && i <= len(n)
+        decreases len(n) - i
+    {
+        if n[i] == '@' {
+            return substr(n, 0, i)
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn has_byte(s: Str, b: Int) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == b {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The function named `name` (its index in `decls`), or -1.
+fn find_fn(g: Prog, name: Str) -> Int
+    ensures -1 <= result && result < len(g.decls)
+{
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        if g.decls[i].what == "fn" && g.decls[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The type, struct or enum named `name`, or -1 (types before structs
+// before enums, as the record looks them up).
+fn find_type(g: Prog, name: Str) -> Int
+    ensures -1 <= result && result < len(g.decls)
+{
+    let whats = ["type", "struct", "enum"]
+    var w = 0
+    while w < len(whats)
+        invariant 0 <= w
+        decreases len(whats) - w
+    {
+        var i = 0
+        while i < len(g.decls)
+            invariant 0 <= i
+            decreases len(g.decls) - i
+        {
+            if g.decls[i].what == whats[w] && g.decls[i].name == name {
+                return i
+            }
+            i = i + 1
+        }
+        w = w + 1
+    }
+    return -1
+}
+
+// Whether `name` is still declared (a function first, then a type).
+fn declared(g: Prog, name: Str) -> Int
+    ensures -1 <= result && result < len(g.decls)
+{
+    let f = find_fn(g, name)
+    if f >= 0 {
+        return f
+    }
+    return find_type(g, name)
+}
+
+// `lambda_LINE_COL` at its own position: a lifted lambda.
+fn lifted(d: Decl) -> Bool {
+    return d.name == "lambda_" + to_str(d.line) + "_" + to_str(d.col)
+}
+
+fn kind_label(kind: Str) -> Str {
+    if kind == "opaque" {
+        return "opaque spec"
+    }
+    return kind
+}
+
+// The function's statements (the children after its position).
+fn body_len(c: Core, k: Int) -> Int {
+    let n = sx_at(c, k)
+    if len(n.kids) <= 10 {
+        return 0
+    }
+    return len(n.kids) - 10
+}
+
+// The single returned expression of a body `{ return e }`, or -1.
+fn expr_body(c: Core, k: Int) -> Int {
+    if body_len(c, k) != 1 {
+        return -1
+    }
+    let s = sx_kid(c, k, 10)
+    if sx_head(c, s) != "return" {
+        return -1
+    }
+    let e = sx_kid(c, s, 1)
+    if sx_at(c, e).atom {
+        return -1
+    }
+    return e
+}
+
+fn meaning_in_body(c: Core, d: Decl) -> Bool {
+    return d.kind == "spec" || d.kind == "opaque" || d.kind == "example" || d.kind == "property" || expr_body(c, d.node) >= 0
+}
+
+// The body in the dump format, indented from column 0: the lines of the
+// declaration after its first, without the last `)` line, each two spaces
+// less indented.
+fn body_dump(c: Core, k: Int) -> Str {
+    let n = sx_at(c, k)
+    if n.from < 0 || n.to > len(c.src) || n.from >= n.to {
+        return ""
+    }
+    let t = substr(c.src, n.from, n.to)
+    let nl = find(t, "\n")
+    if nl < 0 {
+        return ""
+    }
+    let ls = lines(substr(t, nl + 1, len(t)))
+    var o = ""
+    var i = 0
+    while i < len(ls) - 1
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        var l = ls[i]
+        if starts(l, "  ") {
+            l = substr(l, 2, len(l))
+        }
+        o = o + l + "\n"
+        i = i + 1
+    }
+    return o
+}
+
+// What is frozen of a function: its parameters (names, `inout`, types),
+// result type, `requires` and `ensures`, and its body when the body is
+// what it means (a `spec fn`, a function whose body is one `return`, an
+// `example` or a `property`). Never its `decreases` clause: how a body
+// terminates is not what it promises.
+fn fn_dump(g: Prog, d: Decl) -> Str {
+    let c = g.c
+    let k = d.node
+    var pub_word = "false"
+    if d.public {
+        pub_word = "true"
+    }
+    var t = kind_label(d.kind) + " " + pub_word + "("
+    let ps = sx_at(c, sx_kid(c, k, 4))
+    var i = 1
+    while i < len(ps.kids)
+        invariant 1 <= i
+        decreases len(ps.kids) - i
+    {
+        let p = ps.kids[i]
+        var io = ""
+        if sx_word(c, p, 2) == "inout" {
+            io = "inout "
+        }
+        t = t + sx_word(c, p, 0) + " " + io + sx_word(c, p, 1) + " ; "
+        i = i + 1
+    }
+    t = t + ") -> " + sx_word(c, k, 5)
+    t = t + clauses(c, sx_kid(c, k, 6), " R") + clauses(c, sx_kid(c, k, 7), " E")
+    if meaning_in_body(c, d) {
+        t = t + " B" + body_dump(c, k)
+    }
+    return strip_positions(t)
+}
+
+fn clauses(c: Core, k: Int, tag: Str) -> Str {
+    let n = sx_at(c, k)
+    var o = ""
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        o = o + tag + sx_text(c, n.kids[i])
+        i = i + 1
+    }
+    return o
+}
+
+// The text of a function for people: its contract in Kei syntax (and `=
+// expr` for a function whose body is one `return`), or the source of an
+// example or property.
+fn fn_text(g: Prog, io: Fs, d: Decl) -> [Str] {
+    var raw = array(0, "")
+    if d.kind == "example" || d.kind == "property" {
+        if 0 <= d.file && d.file < len(g.files) {
+            raw = example_source(io, g.files[d.file], d.line)
+        }
+    }
+    if len(raw) == 0 {
+        raw = contract(g, d)
+    }
+    var joined = ""
+    var i = 0
+    while i < len(raw)
+        invariant 0 <= i
+        decreases len(raw) - i
+    {
+        if i > 0 {
+            joined = joined + "\n"
+        }
+        joined = joined + raw[i]
+        i = i + 1
+    }
+    return split_lines(canon(g, joined))
+}
+
+// `s` split at every "\n" (an empty string is one empty line).
+fn split_lines(s: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '\n' {
+            out = push(out, substr(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return push(out, substr(s, start, len(s)))
+}
+
+// What callers rely on, one clause per line: the signature, then
+// `requires` and `ensures`.
+fn contract(g: Prog, d: Decl) -> [Str] {
+    let c = g.c
+    let k = d.node
+    var kind = "fn"
+    if d.kind == "opaque" {
+        kind = "opaque spec fn"
+    } else if d.kind == "spec" {
+        kind = "spec fn"
+    } else if d.kind == "lemma" {
+        kind = "lemma fn"
+    } else if d.kind == "example" {
+        kind = "example"
+    } else if d.kind == "property" {
+        kind = "property"
+    } else if d.kind == "extern" {
+        kind = "extern fn"
+    }
+    let ps = sx_at(c, sx_kid(c, k, 4))
+    var params = ""
+    var i = 1
+    while i < len(ps.kids)
+        invariant 1 <= i
+        decreases len(ps.kids) - i
+    {
+        let p = ps.kids[i]
+        if i > 1 {
+            params = params + ", "
+        }
+        if sx_word(c, p, 2) == "inout" {
+            params = params + "inout "
+        }
+        params = params + sx_word(c, p, 0) + ": " + short(sx_word(c, p, 1))
+        i = i + 1
+    }
+    var sig = ""
+    if d.public {
+        sig = "pub "
+    }
+    sig = sig + kind + " " + short(d.name) + "(" + params + ")"
+    if d.kind == "example" {
+        sig = "example " + short(d.name)
+    }
+    let ret = sx_word(c, k, 5)
+    if ret != "()" {
+        sig = sig + " -> " + short(ret)
+    }
+    var out = [sig]
+    out = with_clauses(out, c, sx_kid(c, k, 6), "    requires ")
+    out = with_clauses(out, c, sx_kid(c, k, 7), "    ensures ")
+    let b = expr_body(c, k)
+    if b >= 0 {
+        out = push(out, "    = " + expr(c, b))
+    }
+    return out
+}
+
+fn with_clauses(out: [Str], c: Core, k: Int, lead: Str) -> [Str] {
+    let n = sx_at(c, k)
+    var o = out
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        o = push(o, lead + expr(c, n.kids[i]))
+        i = i + 1
+    }
+    return o
+}
+
+// The source of an example or property from its first line to the line
+// that closes its body, each line without trailing white space.
+fn example_source(io: Fs, file: Str, line: Int) -> [Str] {
+    var out = array(0, "")
+    match fs.read(io, file) {
+        Ok(src) => {
+            if !encoding.is_utf8(src) {
+                return out
+            }
+            let ls = lines(src)
+            var depth = 0
+            var opened = false
+            var i = 0
+            if line > 0 {
+                i = line - 1
+            }
+            while i < len(ls)
+                invariant 0 <= i
+                decreases len(ls) - i
+            {
+                let l = ls[i]
+                out = push(out, trim_end(l))
+                if contains(l, "{") {
+                    opened = true
+                }
+                var in_str = false
+                var esc = false
+                var k = 0
+                while k < len(l)
+                    invariant 0 <= k && k <= len(l)
+                    decreases len(l) - k
+                {
+                    let ch = l[k]
+                    if esc {
+                        esc = false
+                    } else if ch == '\\' && in_str {
+                        esc = true
+                    } else if ch == '"' {
+                        in_str = !in_str
+                    } else if ch == '/' && !in_str && k + 1 < len(l) && l[k + 1] == '/' {
+                        k = len(l)
+                    } else if ch == '{' && !in_str && depth < 1000000000 {
+                        depth = depth + 1
+                    } else if ch == '}' && !in_str && depth > -1000000000 {
+                        depth = depth - 1
+                    }
+                    if k < len(l) {
+                        k = k + 1
+                    }
+                }
+                if depth <= 0 && opened {
+                    return out
+                }
+                i = i + 1
+            }
+            return out
+        }
+        Err(e) => {
+            return out
+        }
+    }
+}
+
+// Remove the `@line:col` markers that the dump puts on every node (not the
+// text of string literals, which may contain `@1`).
+pub fn strip_positions(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    var in_str = false
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let ch = s[i]
+        if in_str {
+            if ch == '\\' && i + 1 < len(s) {
+                o = o + substr(s, i, i + 2)
+                i = i + 2
+            } else {
+                if ch == '"' {
+                    in_str = false
+                }
+                o = o + from_byte(ch)
+                i = i + 1
+            }
+        } else if ch == '"' {
+            in_str = true
+            o = o + "\""
+            i = i + 1
+        } else if ch == '@' && i + 1 < len(s) && '0' <= s[i + 1] && s[i + 1] <= '9' {
+            let at = i
+            i = i + 1
+            while i < len(s) && (('0' <= s[i] && s[i] <= '9') || s[i] == ':')
+                invariant at < i && i <= len(s)
+                decreases len(s) - i
+            {
+                i = i + 1
+            }
+            if ends(o, " ") {
+                o = substr(o, 0, len(o) - 1)
+            }
+        } else {
+            o = o + from_byte(ch)
+            i = i + 1
+        }
+    }
+    return o
+}
+
+// Every identifier in a dump, to find the declarations it refers to. A
+// local that shares a declaration's name only freezes more, never less.
+// Names keep their package, type arguments and specialization:
+// `std/strings.at`, `Pair<Int,Str>`, `map@double`.
+fn idents(s: Str) -> [Str] {
+    var out = array(0, "")
+    if len(s) > big() {
+        return out
+    }
+    var start = -1
+    var i = 0
+    while i <= len(s)
+        invariant 0 <= i && i <= len(s) + 1 && start < i && start <= len(s)
+        decreases len(s) + 1 - i
+    {
+        var part = false
+        if i < len(s) {
+            let ch = s[i]
+            part = ('a' <= ch && ch <= 'z') || ('A' <= ch && ch <= 'Z') || ('0' <= ch && ch <= '9') || ch == '_' || ch == '.' || ch == '/'
+                || ch == '<' || ch == '>' || ch == ',' || ch == '@' || ch >= 128
+        }
+        if part {
+            if start < 0 {
+                start = i
+            }
+        } else if start >= 0 {
+            out = push(out, substr(s, start, i))
+            start = -1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn short_hash(s: Str) -> Str {
+    return substr(encoding.hex_encode(crypto.sha256(s)), 0, 16)
+}
+
+// The names the front end makes up: lifted lambdas (`lambda_12_7`, named
+// after the position of the literal) and the binders of recursive payloads
+// (`__box3`, numbered across the file). They change when unrelated code
+// moves, so they are numbered again by first appearance before hashing. A
+// name the user declared is never renumbered.
+fn made_up(g: Prog, s: Str) -> [Str] {
+    var out = array(0, "")
+    let prefixes = ["lambda_", "__box"]
+    var q = 0
+    while q < len(prefixes)
+        invariant 0 <= q
+        decreases len(prefixes) - q
+    {
+        let prefix = prefixes[q]
+        var from = 0
+        while from < len(s)
+            invariant 0 <= from
+            decreases len(s) - from
+        {
+            let rel = find(substr(s, from, len(s)), prefix)
+            if rel < 0 {
+                from = len(s)
+            } else {
+                let i = from + rel
+                var j = i + len(prefix)
+                while j < len(s) && (('0' <= s[j] && s[j] <= '9') || (prefix == "lambda_" && s[j] == '_'))
+                    invariant i <= j
+                    decreases len(s) - j
+                {
+                    j = j + 1
+                }
+                if j > len(s) {
+                    j = len(s)
+                }
+                var e = j
+                while e > i && s[e - 1] == '_'
+                    invariant i <= e && e <= j
+                    decreases e
+                {
+                    e = e - 1
+                }
+                let name = substr(s, i, e)
+                var made = false
+                if prefix == "lambda_" {
+                    let f = find_fn(g, name)
+                    made = f >= 0 && lifted(g.decls[f])
+                } else {
+                    made = len(name) > len(prefix) && declared(g, name) < 0
+                }
+                if made && !has_name(out, name) {
+                    out = push(out, name)
+                }
+                if j > i {
+                    from = j
+                } else {
+                    from = i + 1
+                }
+            }
+        }
+        q = q + 1
+    }
+    return by_first_use(out, s)
+}
+
+fn has_name(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The names ordered by where they first appear in `s` (stable).
+fn by_first_use(names: [Str], s: Str) -> [Str] {
+    var out = names
+    var i = 1
+    while i < len(out)
+        invariant 1 <= i && len(out) == len(names)
+        decreases len(out) - i
+    {
+        var j = i
+        while j > 0 && j < len(out) && find(s, out[j - 1]) > find(s, out[j])
+            invariant 0 <= j && len(out) == len(names)
+            decreases j
+        {
+            let t = out[j]
+            out[j] = out[j - 1]
+            out[j - 1] = t
+            j = j - 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Replace each made-up name by its number; `lambda_8_2` must not match
+// inside `lambda_8_27`. Longest names first, so that a name is never
+// replaced inside a longer one.
+fn renumber(s: Str, names: [Str]) -> Str {
+    // indices into names, longest first (stable)
+    var order = array(0, 0)
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i && i <= len(names) && len(order) == i
+        decreases len(names) - i
+    {
+        order = push(order, i)
+        i = i + 1
+    }
+    var a = 1
+    while a < len(order)
+        invariant 1 <= a && len(order) == len(names)
+        decreases len(order) - a
+    {
+        var b = a
+        while b > 0 && b < len(order) && 0 <= order[b] && order[b] < len(names) && 0 <= order[b - 1] && order[b - 1] < len(names)
+            && len(names[order[b - 1]]) < len(names[order[b]])
+            invariant 0 <= b && len(order) == len(names)
+            decreases b
+        {
+            let t = order[b]
+            order[b] = order[b - 1]
+            order[b - 1] = t
+            b = b - 1
+        }
+        a = a + 1
+    }
+    var out = s
+    var m = 0
+    while m < len(order)
+        invariant 0 <= m
+        decreases len(order) - m
+    {
+        let k = order[m]
+        if 0 <= k && k < len(names) {
+            let n = names[k]
+            var tag = "__box#" + to_str(k)
+            if starts(n, "lambda_") {
+                tag = "lambda#" + to_str(k)
+            }
+            out = replace_name(out, n, tag)
+        }
+        m = m + 1
+    }
+    return out
+}
+
+fn replace_name(s: Str, n: Str, tag: Str) -> Str {
+    if len(n) == 0 {
+        return s
+    }
+    var res = ""
+    var rest = s
+    var go = true
+    while go && len(rest) > 0
+        decreases len(rest)
+    {
+        let i = find(rest, n)
+        if i < 0 {
+            res = res + rest
+            rest = ""
+            go = false
+        } else {
+            let after = i + len(n)
+            res = res + substr(rest, 0, i)
+            if after < len(rest) && (('0' <= rest[after] && rest[after] <= '9') || rest[after] == '_') {
+                res = res + n
+            } else {
+                res = res + tag
+            }
+            rest = substr(rest, after, len(rest))
+        }
+    }
+    return res + rest
+}
+
+// What is hashed: the position-free dump with made-up names renumbered.
+fn canon(g: Prog, raw: Str) -> Str {
+    return renumber(raw, made_up(g, raw))
+}
+
+// A type, struct or enum: its kind, what is hashed, and its text.
+struct TypeDump {
+    kind: Str,
+    dump: Str,
+    text: Str,
+}
+
+fn pub_flag(b: Bool) -> Str {
+    if b {
+        return "true"
+    }
+    return "false"
+}
+
+fn pub_prefix(b: Bool) -> Str {
+    if b {
+        return "pub "
+    }
+    return ""
+}
+
+fn type_dump(g: Prog, d: Decl) -> TypeDump {
+    let c = g.c
+    let k = d.node
+    let name = sx_word(c, k, 2)
+    if d.what == "type" {
+        let dump = "type " + pub_flag(d.public) + " " + sx_word(c, k, 3) + " " + sx_text(c, sx_kid(c, k, 4))
+        let text = pub_prefix(d.public) + "type " + name + " = " + short(sx_word(c, k, 3)) + " where " + expr(c, sx_kid(c, k, 4))
+        return TypeDump { kind: "type", dump: strip_positions(dump), text: text }
+    }
+    let list = sx_at(c, sx_kid(c, k, 3))
+    var dump = ""
+    var shown = ""
+    var i = 1
+    while i < len(list.kids)
+        invariant 1 <= i
+        decreases len(list.kids) - i
+    {
+        let m = list.kids[i]
+        let mn = sx_at(c, m)
+        if i > 1 {
+            dump = dump + " "
+            shown = shown + ", "
+        }
+        if d.what == "struct" {
+            dump = dump + sx_word(c, m, 0) + " : " + sx_word(c, m, 1) + " ;"
+            shown = shown + sx_word(c, m, 0) + ": " + short(sx_word(c, m, 1))
+        } else {
+            var tys = ""
+            var shown_tys = ""
+            var j = 1
+            while j < len(mn.kids)
+                invariant 1 <= j
+                decreases len(mn.kids) - j
+            {
+                if j > 1 {
+                    tys = tys + " ; "
+                    shown_tys = shown_tys + ", "
+                }
+                tys = tys + sx_word(c, m, j)
+                shown_tys = shown_tys + short(sx_word(c, m, j))
+                j = j + 1
+            }
+            dump = dump + sx_word(c, m, 0) + " ( " + tys + " ) ;"
+            if len(mn.kids) > 1 {
+                shown = shown + sx_word(c, m, 0) + "(" + shown_tys + ")"
+            } else {
+                shown = shown + sx_word(c, m, 0)
+            }
+        }
+        i = i + 1
+    }
+    let text = pub_prefix(d.public) + d.what + " " + name + " { " + shown + " }"
+    return TypeDump { kind: d.what, dump: strip_positions(d.what + " " + pub_flag(d.public) + " " + dump), text: text }
+}
+
+// The number of ASCII digits of `s` from `i`.
+fn digit_run(s: Str, i: Int) -> Int
+    ensures 0 <= result && result <= len(s)
+    ensures result == 0 || (0 <= i && i + result <= len(s))
+{
+    if i < 0 {
+        return 0
+    }
+    var j = i
+    while j < len(s) && '0' <= s[j] && s[j] <= '9'
+        invariant 0 <= i && i <= j && (j <= len(s) || j == i)
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    return j - i
+}
+
+// Whether `name` names a lifted lambda (`lambda_7_27`, `pre_of_lambda_7_27`,
+// `any<Int>@lambda_7_27`) that is declared at its own position or is gone.
+fn made_up_lambda(g: Prog, name: Str) -> Bool {
+    if len(name) > big() {
+        return false
+    }
+    var from = 0
+    while from < len(name)
+        invariant 0 <= from
+        decreases len(name) - from
+    {
+        let rest = substr(name, from, len(name))
+        let f = find(rest, "lambda_")
+        if f < 0 {
+            return false
+        }
+        let i = from + f
+        let a = digit_run(name, i + 7)
+        var b = 0
+        if a > 0 && i + 7 + a < len(name) && name[i + 7 + a] == '_' {
+            b = digit_run(name, i + 8 + a)
+        }
+        if a > 0 && b > 0 {
+            let lam = substr(name, i, i + 8 + a + b)
+            let k = find_fn(g, lam)
+            if k < 0 {
+                return true
+            }
+            if lifted(g.decls[k]) {
+                return true
+            }
+        }
+        from = i + 1
+    }
+    return false
+}
+
+// A name that the callers decide: a generic instance (`f<Int>`), a copy of
+// a function for a function value (`apply@double`) or a lifted lambda.
+// Such an entry is compared when it is there but not missed when it is
+// gone. Decided from the name and the program, never from the record, so a
+// record cannot exempt an entry.
+fn unstable(g: Prog, owners: [Str], name: Str) -> Bool {
+    let copy = has_byte(name, '@') && !has_name(owners, owner(name))
+    return has_byte(name, '<') || copy || made_up_lambda(g, name)
+}
+
+// One frozen item: what it is, its text for people, a hash of its meaning
+// that ignores layout and source positions, and where it is declared.
+pub struct Entry {
+    group: Str,
+    name: Str,
+    kind: Str,
+    text: [Str],
+    hash: Str,
+    file: Int,
+    line: Int,
+    col: Int,
+    unstable: Bool,
+}
+
+// The roots of what a package promises, and everything their meaning
+// depends on: the declarations their signatures, contracts and (where the
+// body is the meaning) bodies name, transitively, whatever their
+// visibility and wherever they are declared.
+pub fn entries(g: Prog, io: Fs) -> [Entry] {
+    var index: strmap.Map<Int> = strmap.new()
+    var types: strmap.Map<Int> = strmap.new()
+    var variants: strmap.Map<Names> = strmap.new()
+    var todo = array(0, "")
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i && strmap.ok(index) && strmap.ok(types) && strmap.ok(variants)
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if d.what == "fn" {
+            if !strmap.contains(index, d.name) {
+                strmap.put(&index, d.name, i)
+            }
+            var root = false
+            if d.kind == "function" || d.kind == "spec" || d.kind == "opaque" {
+                root = d.public
+            } else if d.kind == "example" || d.kind == "property" {
+                root = true
+            }
+            if root && !has_byte(d.name, '@') && !has_byte(d.name, '.') && !lifted(d) {
+                todo = push(todo, d.name)
+            }
+        } else {
+            if !strmap.contains(types, d.name) || d.what == "type" {
+                strmap.put(&types, d.name, i)
+            }
+            if d.what == "enum" {
+                let pkg = package_prefix(d.name)
+                let list = sx_at(g.c, sx_kid(g.c, d.node, 3))
+                var v = 1
+                while v < len(list.kids)
+                    invariant 1 <= v && strmap.ok(variants)
+                    decreases len(list.kids) - v
+                {
+                    let key = pkg + sx_word(g.c, list.kids[v], 0)
+                    var es = array(0, "")
+                    match strmap.get(variants, key) {
+                        Some(xs) => {
+                            es = xs.v
+                        }
+                        None => {}
+                    }
+                    strmap.put(&variants, key, Names { v: push(es, d.name) })
+                    v = v + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if d.what != "fn" && d.public && !has_byte(d.name, '.') {
+            todo = push(todo, d.name)
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(g.roots)
+        invariant 0 <= i
+        decreases len(g.roots) - i
+    {
+        todo = push(todo, g.roots[i])
+        i = i + 1
+    }
+    let owners = g.owners
+    var out = array(0, Entry { group: "", name: "", kind: "", text: array(0, ""), hash: "", file: 0, line: 0, col: 0, unstable: false })
+    var seen = strmap.new_set()
+    var steps = 0
+    var top = len(todo)
+    while 0 < top && top <= len(todo) && steps < big()
+        invariant 0 <= steps && strmap.set_ok(seen)
+        decreases big() - steps
+    {
+        steps = steps + 1
+        top = top - 1
+        let n = todo[top]
+        let fresh = !strmap.set_has(seen, n)
+        let added = strmap.set_add(&seen, n)
+        if fresh {
+            var refs = array(0, "")
+            var found = false
+            match strmap.get(index, n) {
+                Some(k) => {
+                    if 0 <= k && k < len(g.decls) {
+                        let d = g.decls[k]
+                        if d.kind != "lemma" && !(d.kind == "extern" && !d.public) {
+                            let dump = fn_dump(g, d)
+                            refs = idents(dump)
+                            var group = "definitions"
+                            if !has_byte(n, '.') && (d.public && (d.kind == "function" || d.kind == "property") || d.kind == "example") {
+                                group = "functions"
+                            }
+                            out = push(out,
+                                Entry { group: group, name: n, kind: kind_label(d.kind), text: fn_text(g, io, d), hash: short_hash(canon(g, dump)),
+                                    file: d.file, line: d.line, col: d.col, unstable: unstable(g, owners, n) })
+                            found = true
+                        }
+                    }
+                }
+                None => {
+                    match strmap.get(types, n) {
+                        Some(k) => {
+                            if 0 <= k && k < len(g.decls) {
+                                let d = g.decls[k]
+                                let t = type_dump(g, d)
+                                refs = idents(t.dump)
+                                out = push(out,
+                                    Entry { group: "types", name: n, kind: t.kind, text: [t.text], hash: short_hash(canon(g, t.dump)), file: d.file,
+                                        line: d.line, col: d.col, unstable: has_byte(n, '<') })
+                                found = true
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            }
+            if found {
+                var r = 0
+                while r < len(refs)
+                    invariant 0 <= r && 0 <= top && top <= len(todo)
+                    decreases len(refs) - r
+                {
+                    let x = refs[r]
+                    match strmap.get(variants, x) {
+                        Some(ns) => {
+                            let es = ns.v
+                            var e = 0
+                            while e < len(es)
+                                invariant 0 <= e && 0 <= top && top <= len(todo)
+                                decreases len(es) - e
+                            {
+                                if !strmap.set_has(seen, es[e]) {
+                                    if top < len(todo) {
+                                        todo[top] = es[e]
+                                    } else {
+                                        todo = push(todo, es[e])
+                                    }
+                                    top = top + 1
+                                }
+                                e = e + 1
+                            }
+                        }
+                        None => {}
+                    }
+                    if !strmap.set_has(seen, x) && x != n {
+                        if top < len(todo) {
+                            todo[top] = x
+                        } else {
+                            todo = push(todo, x)
+                        }
+                        top = top + 1
+                    }
+                    r = r + 1
+                }
+            }
+        }
+    }
+    return sorted(out)
+}
+
+// The entries by group, then by name.
+fn sorted(es: [Entry]) -> [Entry]
+    ensures len(result) == len(es)
+{
+    var out = es
+    var keys = array(0, "")
+    var i = 0
+    while i < len(out)
+        invariant 0 <= i && i <= len(out) && len(keys) == i && len(out) == len(es)
+        decreases len(out) - i
+    {
+        keys = push(keys, out[i].group + "\t" + out[i].name)
+        i = i + 1
+    }
+    i = 1
+    while i < len(out)
+        invariant 1 <= i && len(keys) == len(out) && len(out) == len(es)
+        decreases len(out) - i
+    {
+        var j = i
+        while j > 0 && keys[j] < keys[j - 1]
+            invariant 0 <= j && j <= i && i < len(out) && len(keys) == len(out) && len(out) == len(es)
+            decreases j
+        {
+            let k = keys[j]
+            keys[j] = keys[j - 1]
+            keys[j - 1] = k
+            let e = out[j]
+            out[j] = out[j - 1]
+            out[j - 1] = e
+            j = j - 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+struct Names {
+    v: [Str],
+}
+
+// `pkg.` of a qualified name `pkg.Name` ("" when it has no dot).
+fn package_prefix(n: Str) -> Str {
+    var i = len(n) - 1
+    while i >= 0
+        invariant i < len(n)
+        decreases i + 1
+    {
+        if n[i] == '.' {
+            return substr(n, 0, i + 1)
+        }
+        i = i - 1
+    }
+    return ""
+}
+
+// A frozen item as recorded.
+pub struct Locked {
+    name: Str,
+    group: Str,
+    hash: Str,
+    text: [Str],
+}
+
+// A record, read: whether there is one, what it holds (sorted by name), or
+// why it cannot be used.
+pub struct Record {
+    found: Bool,
+    error: Str,
+    items: [Locked],
+}
+
+fn no_record(error: Str) -> Record {
+    return Record { found: false, error: error, items: array(0, Locked { name: "", group: "", hash: "", text: array(0, "") }) }
+}
+
+// Where the record of `path` lives: `NAME.spec` beside a single file,
+// `kei.spec` in a directory.
+pub fn lock_file(path: Str) -> Str {
+    let p = without_dots(path)
+    if ends(p, ".kei") && len(p) > 4 && p[len(p) - 5] != '/' {
+        return substr(p, 0, len(p) - 4) + ".spec"
+    }
+    return join_path(p, "kei.spec")
+}
+
+// `path` without trailing `/...`.
+fn without_dots(path: Str) -> Str {
+    var p = path
+    while ends(p, "/...")
+        decreases len(p)
+    {
+        p = substr(p, 0, len(p) - 4)
+    }
+    return p
+}
+
+fn join_path(dir: Str, name: Str) -> Str {
+    if dir == "" {
+        return name
+    }
+    if ends(dir, "/") {
+        return dir + name
+    }
+    return dir + "/" + name
+}
+
+// Read a record. Only a missing file means "not frozen": a record that
+// cannot be read or understood is an error, never an unlocked package.
+pub fn read_record(io: Fs, file: Str) -> Record {
+    var text = ""
+    match fs.read(io, file) {
+        Ok(t) => {
+            text = t
+        }
+        Err(e) => {
+            if e.kind is fs.NotFound {
+                return no_record("")
+            }
+            return no_record("cannot read " + file + ": " + e.message)
+        }
+    }
+    if !encoding.is_utf8(text) {
+        return no_record(file + " is not UTF-8 text")
+    }
+    var v = json.Null
+    match json.parse(text) {
+        Ok(x) => {
+            v = x
+        }
+        Err(e) => {
+            return no_record(file + " is not a valid record: " + e.reason)
+        }
+    }
+    var version = -1
+    match json.get(v, "kei_spec_version") {
+        Some(x) => {
+            match json.as_int(x) {
+                Some(n) => {
+                    version = n
+                }
+                None => {}
+            }
+        }
+        None => {}
+    }
+    if version != version() {
+        return no_record(file + " has an unknown kei_spec_version (expected 1)")
+    }
+    var r = no_record("")
+    r.found = true
+    let groups = ["functions", "definitions", "types"]
+    var gi = 0
+    while gi < len(groups)
+        invariant 0 <= gi
+        decreases len(groups) - gi
+    {
+        let g = groups[gi]
+        var list = json.Null
+        match json.get(v, g) {
+            Some(x) => {
+                list = x
+            }
+            None => {}
+        }
+        if !(list is json.Arr) {
+            return no_record(file + " has no `" + g + "` list")
+        }
+        let size = json.size(list)
+        var i = 0
+        while i < size
+            invariant 0 <= i
+            decreases size - i
+        {
+            var it = json.Null
+            match json.at(list, i) {
+                Some(x) => {
+                    it = x
+                }
+                None => {}
+            }
+            let name = field_text(it, "name")
+            let hash = field_text(it, "hash")
+            if !name.ok || !hash.ok {
+                return no_record(file + ": an entry in `" + g + "` has no name or hash")
+            }
+            r.items = put_locked(r.items, Locked { name: name.text, group: g, hash: hash.text, text: lines_of(it) })
+            i = i + 1
+        }
+        gi = gi + 1
+    }
+    return r
+}
+
+struct Field {
+    ok: Bool,
+    text: Str,
+}
+
+fn field_text(v: json.Json, key: Str) -> Field {
+    match json.get(v, key) {
+        Some(x) => {
+            match json.as_str(x) {
+                Some(t) => {
+                    return Field { ok: true, text: t }
+                }
+                None => {}
+            }
+        }
+        None => {}
+    }
+    return Field { ok: false, text: "" }
+}
+
+// The strings of the entry's `text` list.
+fn lines_of(v: json.Json) -> [Str] {
+    var out = array(0, "")
+    match json.get(v, "text") {
+        Some(list) => {
+            let size = json.size(list)
+            var i = 0
+            while i < size
+                invariant 0 <= i
+                decreases size - i
+            {
+                match json.at(list, i) {
+                    Some(x) => {
+                        match json.as_str(x) {
+                            Some(t) => {
+                                out = push(out, t)
+                            }
+                            None => {}
+                        }
+                    }
+                    None => {}
+                }
+                i = i + 1
+            }
+        }
+        None => {}
+    }
+    return out
+}
+
+// The items with `l` in its place by name (a later entry of the same name
+// replaces an earlier one), kept sorted by name.
+fn put_locked(items: [Locked], l: Locked) -> [Locked] {
+    var out = items
+    var i = 0
+    while i < len(out)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        if out[i].name == l.name {
+            out[i] = l
+            return out
+        }
+        if l.name < out[i].name {
+            return insert_at(out, i, l)
+        }
+        i = i + 1
+    }
+    return push(out, l)
+}
+
+fn insert_at(xs: [Locked], at: Int, x: Locked) -> [Locked] {
+    var out: [Locked] = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if i == at {
+            out = push(out, x)
+        }
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn find_locked(items: [Locked], name: Str) -> Int
+    ensures -1 <= result && result < len(items)
+{
+    var lo = 0
+    var hi = len(items)
+    while lo < hi
+        invariant 0 <= lo && hi <= len(items)
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2
+        if items[mid].name == name {
+            return mid
+        }
+        if items[mid].name < name {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return -1
+}
+
+// The record that applies to `path` and its file: its own, or an error when
+// `path` is one file of a frozen package (loading it alone would skip the
+// package's record), or a directory holding a file frozen on its own.
+pub fn applicable(io: Fs, path: Str) -> Record {
+    let file = lock_file(path)
+    let own = read_record(io, file)
+    if own.found || own.error != "" {
+        return own
+    }
+    let p = without_dots(path)
+    if fs.is_dir(io, p) {
+        var frozen = ""
+        match fs.list(io, p) {
+            Ok(names) => {
+                var i = 0
+                while i < len(names)
+                    invariant 0 <= i
+                    decreases len(names) - i
+                {
+                    let n = names[i]
+                    if ends(n, ".spec") && len(n) > 5 {
+                        let src = join_path(p, substr(n, 0, len(n) - 5) + ".kei")
+                        if fs.is_file(io, src) || fs.is_dir(io, src) {
+                            if frozen != "" {
+                                frozen = frozen + ", "
+                            }
+                            frozen = frozen + src
+                        }
+                    }
+                    i = i + 1
+                }
+            }
+            Err(e) => {}
+        }
+        if frozen != "" {
+            return no_record(frozen + " is frozen on its own (beside it is a .spec record); check it as a file, or freeze the whole directory with `kei spec-lock " + p
+                + "`")
+        }
+    }
+    if ends(p, ".kei") && len(p) > 4 && p[len(p) - 5] != '/' {
+        var pkg = parent(p)
+        if pkg == "" {
+            pkg = "."
+        }
+        let outer = join_path(pkg, "kei.spec")
+        if fs.is_file(io, outer) || fs.is_dir(io, outer) {
+            return no_record(path + " is part of a package whose contracts are frozen in " + outer + "; check the package directory " + pkg + " instead")
+        }
+    }
+    return no_record("")
+}
+
+// The directory part of a path ("" for a bare name).
+fn parent(p: Str) -> Str {
+    var i = len(p) - 1
+    while i >= 0
+        invariant i < len(p)
+        decreases i + 1
+    {
+        if p[i] == '/' {
+            if i == 0 {
+                return "/"
+            }
+            return substr(p, 0, i)
+        }
+        i = i - 1
+    }
+    return ""
+}
+
+// Text compared without comments and without white space outside string
+// literals: an example's or property's source may be re-laid out freely
+// (the hash still compares its meaning exactly).
+fn same_text(a: [Str], b: [Str]) -> Bool {
+    return normalized(a) == normalized(b)
+}
+
+fn normalized(ls: [Str]) -> Str {
+    var out = ""
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let cs = chars(ls[i])
+        var in_str = false
+        var esc = false
+        var k = 0
+        while k < len(cs)
+            invariant 0 <= k && k <= len(cs)
+            decreases len(cs) - k
+        {
+            let ch = cs[k]
+            if in_str {
+                out = out + ch
+                if esc {
+                    esc = false
+                } else if ch == "\\" {
+                    esc = true
+                } else if ch == "\"" {
+                    in_str = false
+                }
+                k = k + 1
+            } else if ch == "/" && k + 1 < len(cs) && cs[k + 1] == "/" {
+                k = len(cs)
+            } else {
+                if !is_space(ch) {
+                    if ch == "\"" {
+                        in_str = true
+                    }
+                    out = out + ch
+                }
+                k = k + 1
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn noun(group: Str) -> Str {
+    if group == "functions" {
+        return "contract"
+    }
+    if group == "definitions" {
+        return "definition"
+    }
+    return "type"
+}
+
+fn indent(ls: [Str], mark: Str) -> Str {
+    var out = ""
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        out = out + "\n  " + mark + " " + ls[i]
+        i = i + 1
+    }
+    return out
+}
+
+fn spec_diag(g: Prog, file: Int, line: Int, col: Int, msg: Str, hint: Str) -> load.Diag {
+    var f = ""
+    if 0 <= file && file < len(g.files) {
+        f = g.files[file]
+    }
+    return load.Diag { code: "K0604", file: f, line: line, col: col, msg: msg, hint: hint, reason: "" }
+}
+
+// The same as `check` on the program of the core text `core`, which is
+// read only when the package has a record.
+pub fn check_core(io: Fs, path: Str, core: Str) -> [load.Diag] {
+    let r = applicable(io, path)
+    if r.error == "" && !r.found {
+        var none: [load.Diag] = []
+        return none
+    }
+    return check(io, path, program(core))
+}
+
+// Compare a loaded package with its record. No record: nothing to check.
+pub fn check(io: Fs, path: Str, g: Prog) -> [load.Diag] {
+    var out: [load.Diag] = []
+    let r = applicable(io, path)
+    if r.error != "" {
+        return push(out, spec_diag(g, 0, 0, 0, r.error, ""))
+    }
+    if !r.found {
+        return out
+    }
+    let file = lock_file(path)
+    let hint = "the contracts in " + file
+        + " are frozen: change the implementation or the proof, not the contract; if the contract itself must change, stop and ask a human to review it and run `kei spec-lock`"
+    let now = entries(g, io)
+    var names = strmap.new_set()
+    var i = 0
+    while i < len(now)
+        invariant 0 <= i && strmap.set_ok(names)
+        decreases len(now) - i
+    {
+        let e = now[i]
+        let added = strmap.set_add(&names, e.name)
+        let k = find_locked(r.items, e.name)
+        if k >= 0 {
+            let l = r.items[k]
+            if !(l.hash == e.hash && same_text(l.text, e.text) && l.group == e.group) {
+                out = push(out,
+                    spec_diag(g, e.file, e.line, e.col,
+                        "the " + noun(e.group) + " of `" + e.name + "` differs from " + file + ":" + indent(l.text, "-") + indent(e.text, "+"), hint))
+            }
+        } else if !e.unstable {
+            out = push(out,
+                spec_diag(g, e.file, e.line, e.col, "`" + e.name + "` is not in " + file + ": a new " + noun(e.group) + " needs review:" + indent(e.text, "+"),
+                    hint))
+        }
+        i = i + 1
+    }
+    let owners = record_owners(g, r)
+    i = 0
+    while i < len(r.items)
+        invariant 0 <= i
+        decreases len(r.items) - i
+    {
+        let l = r.items[i]
+        if !unstable(g, owners, l.name) && !strmap.set_has(names, l.name) {
+            let k = declared(g, l.name)
+            if k >= 0 {
+                let d = g.decls[k]
+                out = push(out,
+                    spec_diag(g, d.file, d.line, d.col,
+                        "`" + l.name + "` is frozen in " + file
+                        + " but is no longer part of what the package promises (made private, or no frozen contract uses it any more):" + indent(l.text, "-"),
+                        hint))
+            } else {
+                out = push(out,
+                    spec_diag(g, 0, 0, 0, "`" + l.name + "` is frozen in " + file + " but is no longer in the package:" + indent(l.text, "-"), hint))
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The protocol owners, and the names of the record's types (a protocol
+// that was removed altogether: its state struct is in the record).
+fn record_owners(g: Prog, r: Record) -> [Str] {
+    var out = g.owners
+    var i = 0
+    while i < len(r.items)
+        invariant 0 <= i
+        decreases len(r.items) - i
+    {
+        if r.items[i].group == "types" {
+            out = push(out, r.items[i].name)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The record of the entries as `kei spec-lock` writes it.
+pub fn record_text(es: [Entry]) -> Str {
+    let groups = ["functions", "definitions", "types"]
+    var ms = [member("kei_spec_version", json.int(version()))]
+    ms = push(ms,
+        member("note",
+            text("Frozen contracts (kei spec-lock). Change them only after a human has reviewed the change, by running `kei spec-lock` again.")))
+    var gi = 0
+    while gi < len(groups)
+        invariant 0 <= gi
+        decreases len(groups) - gi
+    {
+        var items = array(0, json.Null)
+        items = []
+        var i = 0
+        while i < len(es)
+            invariant 0 <= i
+            decreases len(es) - i
+        {
+            let e = es[i]
+            if e.group == groups[gi] {
+                var ls = array(0, json.Null)
+                ls = []
+                var j = 0
+                while j < len(e.text)
+                    invariant 0 <= j
+                    decreases len(e.text) - j
+                {
+                    ls = push(ls, text(e.text[j]))
+                    j = j + 1
+                }
+                var f = [member("name", text(e.name))]
+                f = push(f, member("kind", text(e.kind)))
+                f = push(f, member("hash", text(e.hash)))
+                f = push(f, member("text", json.Arr(ls)))
+                items = push(items, json.Obj(f))
+            }
+            i = i + 1
+        }
+        ms = push(ms, member(groups[gi], json.Arr(items)))
+        gi = gi + 1
+    }
+    return pretty(json.Obj(ms)) + "\n"
+}
+
+// The core text with every `declassify(x)` replaced by `x`: what a
+// function promises does not depend on where its secrets are declassified
+// (the Rust driver drops the calls when it reads the core form).
+pub fn undeclassify(text: Str) -> Str {
+    var t = text
+    var pass = 0
+    var more = true
+    while more && pass < 64
+        invariant 0 <= pass
+        decreases 64 - pass
+    {
+        let u = undeclassify_once(t)
+        more = u != t
+        t = u
+        pass = pass + 1
+    }
+    return t
+}
+
+// One pass: the outermost calls (an argument's own calls stay for the next
+// pass). Text in string literals is not code, even when it reads like it.
+fn undeclassify_once(text: Str) -> Str {
+    let open = "(call declassify "
+    var out = ""
+    var run = 0
+    var in_str = false
+    var esc = false
+    var i = 0
+    while i < len(text)
+        invariant 0 <= run && run <= i && i <= len(text)
+        decreases len(text) - i
+    {
+        let ch = text[i]
+        if in_str {
+            if esc {
+                esc = false
+            } else if ch == '\\' {
+                esc = true
+            } else if ch == '"' {
+                in_str = false
+            }
+            i = i + 1
+        } else if ch == '"' {
+            in_str = true
+            i = i + 1
+        } else if ch == '(' && i <= len(text) - len(open) && substr(text, i, i + len(open)) == open {
+            let from = i + len(open)
+            let end = closing(text, from)
+            if end <= from {
+                i = i + 1
+            } else {
+                // `ARG @L:C` up to the closing parenthesis
+                let inner = substr(text, from, end)
+                var cut = len(inner)
+                var k = len(inner) - 1
+                while k >= 0
+                    invariant k < len(inner) && 0 <= cut && cut <= len(inner)
+                    decreases k + 1
+                {
+                    if inner[k] == '@' && k > 0 && inner[k - 1] == ' ' {
+                        cut = k - 1
+                        k = -1
+                    } else {
+                        k = k - 1
+                    }
+                }
+                out = out + substr(text, run, i) + substr(inner, 0, cut)
+                i = end + 1
+                run = i
+            }
+        } else {
+            i = i + 1
+        }
+    }
+    return out + substr(text, run, len(text))
+}
+
+// The index of the `)` that closes the list whose contents start at
+// `from` (strings skipped), or -1.
+fn closing(s: Str, from: Int) -> Int
+    ensures -1 <= result && result < len(s)
+{
+    var depth = 0
+    var in_str = false
+    var esc = false
+    var i = from
+    if i < 0 || i > len(s) {
+        return -1
+    }
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= depth
+        decreases len(s) - i
+    {
+        let ch = s[i]
+        if in_str {
+            if esc {
+                esc = false
+            } else if ch == '\\' {
+                esc = true
+            } else if ch == '"' {
+                in_str = false
+            }
+        } else if ch == '"' {
+            in_str = true
+        } else if ch == '(' && depth < 1000000000 {
+            depth = depth + 1
+        } else if ch == ')' {
+            if depth == 0 {
+                return i
+            }
+            depth = depth - 1
+        }
+        i = i + 1
+    }
+    return -1
+}

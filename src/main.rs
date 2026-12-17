@@ -214,6 +214,16 @@ fn main() {
             println!("kei {VERSION}");
             return;
         }
+        "explain" if !front::rust_cli() => {
+            let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
+            match front::kei_cli_args(&["explain", code]) {
+                Ok(c) => exit(c),
+                Err((mut d, files)) => {
+                    emit(&mut d, &files, false, json!({}));
+                    exit(1)
+                }
+            }
+        }
         "explain" => {
             let code = args.get(1).map(|s| s.as_str()).unwrap_or("");
             match diag::explain(code) {
@@ -248,6 +258,21 @@ fn main() {
         "__vcs" => exit(cmd_vcs(&args[1..])),
         "__c" => exit(cmd_c(&args[1..])),
         "__seed" => exit(cmd_seed()),
+        "__spec-record" => exit(cmd_compare("spec-record", &args[1..])),
+        "__cache-keys" => exit(cmd_compare("cache-keys", &args[1..])),
+        "__seeds" => exit(cmd_compare("seeds", &args[1..])),
+        // the keifront executable (built on first use), for tests that run
+        // kei with another KEI_HOME
+        "__front" => match front::keifront() {
+            Ok(p) => {
+                println!("{}", p.display());
+                exit(0)
+            }
+            Err(e) => {
+                eprintln!("error[K0501]: {e}");
+                exit(1)
+            }
+        },
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -256,6 +281,16 @@ fn main() {
                 exit(2);
             }
             exit(cert_diff(files[0], files[1], args.iter().any(|a| a == "--json")));
+        }
+        "new" | "get" | "mod" if !front::rust_cli() => {
+            let all: Vec<&str> = args.iter().map(String::as_str).collect();
+            match front::kei_cli_args(&all) {
+                Ok(code) => exit(code),
+                Err((mut d, files)) => {
+                    emit(&mut d, &files, false, json!({}));
+                    exit(1)
+                }
+            }
         }
         "new" => exit(cmd_new(args.get(1).map(|s| s.as_str()))),
         "get" => exit(cmd_get(&args[1..])),
@@ -340,6 +375,10 @@ fn main() {
             eprintln!("no packages under {root}");
             exit(1);
         }
+        if cmd == "verify" && verify_in_front(&o) {
+            let paths: Vec<String> = pkgs.iter().map(|p| p.display().to_string()).collect();
+            exit(verify_by_front(&paths, true, &o));
+        }
         if cmd == "verify" && o.stability == 0 && !o.spec_check && pkgs.len() > 1 {
             let code = cmd_verify_many(&pkgs, &o);
             verify::shutdown_workers();
@@ -373,6 +412,8 @@ fn main() {
         "fix" => cmd_fix(&path, &o),
         "spec-lock" => speclock::cmd(&path, &o),
         "export-lean" => cmd_export_lean(&path, &o),
+        "__verify-rest" => cmd_verify_rest(&path, &o),
+        "__test-rest" => cmd_test_rust(&path, &o),
         "check-protocol" => match front(&path, &o) {
             Ok(c) => protocols::cmd(&path, &c.prog, &c.files, &o.bounds(), o.json),
             Err(code) => code,
@@ -480,7 +521,69 @@ fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
     }
 }
 
+/// `kei __spec-record [--kei] PATH`: the record `kei spec-lock` would
+/// write, on standard output, without writing it; with --kei, as keifront
+/// makes it (roadmap R6d: tests/cli_port.rs compares the two).
+/// `kei __spec-record` and `kei __cache-keys`: what the Rust code and, with
+/// `--kei`, compiler/cli make of a program, for tests/cli_port.rs.
+fn cmd_compare(what: &str, args: &[String]) -> i32 {
+    let kei = args.iter().any(|a| a == "--kei");
+    // `__seeds --seed S`
+    let seed: u64 = args.iter().position(|a| a == "--seed").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let Some(path) = args.iter().enumerate().find(|(i, a)| !a.starts_with("--") && (*i == 0 || args[i - 1] != "--seed")).map(|x| x.1)
+    else {
+        eprintln!("usage: kei __{what} [--kei] PATH");
+        return 2;
+    };
+    if kei {
+        let seed_s = seed.to_string();
+        let args: Vec<&str> = if what == "seeds" { vec![what, "--seed", &seed_s] } else { vec![what] };
+        return match front::kei_cli(&args, path) {
+            Ok(code) => code,
+            Err((mut d, files)) => {
+                emit(&mut d, &files, false, json!({}));
+                1
+            }
+        };
+    }
+    match front::load_checked(path) {
+        Ok((prog, files)) => {
+            if what == "spec-record" {
+                print!("{}", speclock::record(&prog, &files));
+            } else if what == "seeds" {
+                // the solver's seeds of `run_tests`
+                let prog = codegen::with_extern_tests(&prog);
+                let mut seeds = HashMap::new();
+                for f in codegen::testable(&prog) {
+                    let n = f.params.len();
+                    if n > 0 {
+                        seeds.insert(names::c_ident(&f.name), verify::smt_seeds(&prog, f, &seed_targets(n, seed)));
+                    }
+                }
+                print!("{}", seeds_text(&seeds));
+            } else {
+                print!("{}", vcache::keys_text(&prog));
+            }
+            0
+        }
+        Err((mut d, files)) => {
+            emit(&mut d, &files, false, json!({}));
+            1
+        }
+    }
+}
+
 fn cmd_check(path: &str, o: &Opts) -> i32 {
+    if !front::rust_cli() {
+        let args: &[&str] = if o.json { &["check", "--json"] } else { &["check"] };
+        return match front::kei_cli(args, path) {
+            Ok(code) => code,
+            Err((mut d, files)) => {
+                emit(&mut d, &files, o.json, json!({"ok": false}));
+                1
+            }
+        };
+    }
     match front(path, o) {
         Ok(c) => {
             if o.json {
@@ -808,7 +911,67 @@ fn cmd_verify_many(pkgs: &[PathBuf], o: &Opts) -> i32 {
     code
 }
 
+/// Whether `kei verify` runs in keifront (`keifront --cli verify`, roadmap
+/// R6d4): unless the Rust commands or the Rust verifier are asked for, or
+/// the run is a stability or specification check.
+fn verify_in_front(o: &Opts) -> bool {
+    !front::rust_cli() && verify::kei_verifier() && o.stability == 0 && !o.spec_check
+}
+
+/// `kei verify` in keifront: it reads and proves the packages and reports
+/// those whose functions are all proved; it hands the others, with their
+/// verdicts, to `kei __verify-rest`.
+fn verify_by_front(paths: &[String], many: bool, o: &Opts) -> i32 {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut args: Vec<String> = vec!["verify".into(), "--timeout".into(), o.timeout.to_string(), "--jobs".into(), cores.to_string()];
+    if let Some(fp) = vcache::verifier_fingerprint() {
+        args.extend(["--salt".to_string(), env!("CARGO_PKG_VERSION").to_string(), fp.to_string()]);
+    }
+    for (on, flag) in [
+        (many, "--many"),
+        (o.json, "--json"),
+        (o.strict, "--strict"),
+        (o.no_replay, "--no-replay"),
+        (o.no_suggest, "--no-suggest"),
+        (o.save_regressions, "--save-regressions"),
+    ] {
+        if on {
+            args.push(flag.into());
+        }
+    }
+    args.extend(paths.iter().cloned());
+    let all: Vec<&str> = args.iter().map(String::as_str).collect();
+    match front::kei_cli_args(&all) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
+            1
+        }
+    }
+}
+
+/// `kei __verify-rest [FLAGS] PATH`, with the verdicts of keifront on
+/// standard input: the rest of `kei verify` for a package that has
+/// something to explain (counterexamples to run, invariants to suggest,
+/// Lean proofs); a function without a verdict is proved here.
+fn cmd_verify_rest(path: &str, o: &Opts) -> i32 {
+    let mut verdicts = String::new();
+    if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut verdicts) {
+        eprintln!("error[K0501]: cannot read the verdicts: {e}");
+        return 1;
+    }
+    let c = match front(path, o) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    let out = verify::verify_answered(&c.source(path), &verdicts, o.timeout);
+    finish_verify(path, &c, out, o)
+}
+
 fn cmd_verify(path: &str, o: &Opts) -> i32 {
+    if verify_in_front(o) {
+        return verify_by_front(&[path.to_string()], false, o);
+    }
     if o.stability > 0 {
         return cmd_stability(path, o);
     }
@@ -2383,7 +2546,28 @@ fn cmd_simulate(path: &str, o: &Opts) -> i32 {
     }
 }
 
+/// `kei test`: in keifront (ADR 0071, roadmap R6d5), which hands a program
+/// with protocols to `kei __test-rest` (cmd_test_rust); here with
+/// `KEI_RUST_CLI=1`, `KEI_RUST_CODEGEN=1` or the Rust verifier.
 fn cmd_test(path: &str, o: &Opts) -> i32 {
+    if front::rust_cli() || front::rust_codegen() || !verify::kei_verifier() {
+        return cmd_test_rust(path, o);
+    }
+    let (n, seed, depth, states) = (o.n.to_string(), o.seed.to_string(), o.depth.to_string(), o.max_states.to_string());
+    let mut args = vec!["test", "-n", &n, "--seed", &seed, "--depth", &depth, "--max-states", &states];
+    if o.json {
+        args.push("--json");
+    }
+    match front::kei_cli(&args, path) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
+            1
+        }
+    }
+}
+
+fn cmd_test_rust(path: &str, o: &Opts) -> i32 {
     let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,

@@ -1,0 +1,1329 @@
+// Modules and packages, in the spirit of Go modules (the same rules as the
+// Rust driver's src/modsys.rs, roadmap R6d2):
+//
+// - A module is a directory tree with a `kei.mod` file at its root. Its path
+//   (`github.com/alice/geom`) is also where it is fetched with git.
+// - `kei.mod` lists required modules with exact versions (git tags, or
+//   `v0.0.0-<commit>` pseudo-versions); the build uses Minimal Version
+//   Selection over the requirement graph.
+// - `kei.sum` pins a SHA-256 of each downloaded module's sources.
+// - Downloaded modules live in `$KEI_HOME/pkg/mod/<module>@<version>`
+//   (default `~/.kei`); `replace <module> => <dir>` uses a local directory.
+import "std/os"
+import "std/fs"
+import "std/crypto"
+import "std/encoding"
+import "std/rand"
+
+// A key and its value, in lists kept sorted by key.
+pub struct Pair {
+    k: Str,
+    v: Str,
+}
+
+pub struct ModFile {
+    module: Str,
+    kei: Str,
+    require: [Pair],
+    replace: [Pair],
+}
+
+pub struct Parsed {
+    ok: Bool,
+    err: Str,
+    m: ModFile,
+}
+
+fn no_pairs() -> [Pair] {
+    var out: [Pair] = []
+    return out
+}
+
+pub fn empty_mod() -> ModFile {
+    return ModFile { module: "", kei: "", require: no_pairs(), replace: no_pairs() }
+}
+
+fn parse_error(msg: Str) -> Parsed {
+    return Parsed { ok: false, err: msg, m: empty_mod() }
+}
+
+// The index of key `k`, or -1.
+pub fn find_key(ps: [Pair], k: Str) -> Int
+    ensures -1 <= result && result < len(ps)
+{
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i
+        decreases len(ps) - i
+    {
+        if ps[i].k == k {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// `ps` with `k` set to `v`, still sorted by key.
+pub fn put_key(ps: [Pair], k: Str, v: Str) -> [Pair] {
+    var out: [Pair] = []
+    var placed = false
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i
+        decreases len(ps) - i
+    {
+        let p = ps[i]
+        if !placed && p.k == k {
+            out = push(out, Pair { k: k, v: v })
+            placed = true
+        } else {
+            if !placed && k < p.k {
+                out = push(out, Pair { k: k, v: v })
+                placed = true
+            }
+            out = push(out, p)
+        }
+        i = i + 1
+    }
+    if !placed {
+        out = push(out, Pair { k: k, v: v })
+    }
+    return out
+}
+
+pub fn remove_key(ps: [Pair], k: Str) -> [Pair] {
+    var out: [Pair] = []
+    var i = 0
+    while i < len(ps)
+        invariant 0 <= i
+        decreases len(ps) - i
+    {
+        if ps[i].k != k {
+            out = push(out, ps[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The words of `s` split at white space.
+fn words(s: Str) -> [Str] {
+    var out = array(0, "")
+    let cs = chars(s)
+    var cur = ""
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        if is_space(cs[i]) {
+            if cur != "" {
+                out = push(out, cur)
+                cur = ""
+            }
+        } else {
+            cur = cur + cs[i]
+        }
+        i = i + 1
+    }
+    if cur != "" {
+        out = push(out, cur)
+    }
+    return out
+}
+
+// `s` up to its first `//`.
+fn before_comment(s: Str) -> Str {
+    let i = find(s, "//")
+    if i < 0 {
+        return s
+    }
+    return substr(s, 0, i)
+}
+
+// The first word of a line and the rest, trimmed (`splitn(2, whitespace)`).
+struct Head {
+    kw: Str,
+    rest: Str,
+}
+
+fn head(line: Str) -> Head {
+    let cs = chars(line)
+    var i = 0
+    while i < len(cs) && !is_space(cs[i])
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        i = i + 1
+    }
+    if i >= len(cs) {
+        return Head { kw: line, rest: "" }
+    }
+    return Head { kw: join(cs, 0, i), rest: trim(join(cs, i + 1, len(cs))) }
+}
+
+pub fn parse_mod(text: Str) -> Parsed {
+    var m = empty_mod()
+    var block = ""
+    let ls = lines(text)
+    var ln = 0
+    while ln < len(ls)
+        invariant 0 <= ln
+        decreases len(ls) - ln
+    {
+        let line = trim(before_comment(ls[ln]))
+        let at = "kei.mod:" + to_str(ln + 1) + ": "
+        if line == ")" {
+            block = ""
+        } else if line != "" {
+            var kw = block
+            var rest = line
+            var opens = false
+            if block == "" {
+                let h = head(line)
+                kw = h.kw
+                rest = h.rest
+                if rest == "(" {
+                    if kw != "require" && kw != "replace" {
+                        return parse_error(at + "unknown block `" + kw + "`")
+                    }
+                    block = kw
+                    opens = true
+                }
+            }
+            if !opens {
+                let parts = words(rest)
+                if kw == "module" && len(parts) == 1 {
+                    m.module = parts[0]
+                } else if kw == "kei" && len(parts) == 1 {
+                    m.kei = parts[0]
+                } else if kw == "require" && len(parts) == 2 {
+                    m.require = put_key(m.require, parts[0], parts[1])
+                } else if kw == "replace" && len(parts) == 3 && parts[1] == "=>" {
+                    m.replace = put_key(m.replace, parts[0], parts[2])
+                } else {
+                    return parse_error(at + "cannot parse `" + line + "`")
+                }
+            }
+        }
+        ln = ln + 1
+    }
+    if m.module == "" {
+        return parse_error("kei.mod: missing `module` line")
+    }
+    return Parsed { ok: true, err: "", m: m }
+}
+
+pub fn render_mod(m: ModFile) -> Str {
+    var kei = m.kei
+    if kei == "" {
+        kei = "0.1"
+    }
+    var s = "module " + m.module + "\n\nkei " + kei + "\n"
+    if len(m.require) > 0 {
+        s = s + "\nrequire (\n"
+        var i = 0
+        while i < len(m.require)
+            invariant 0 <= i
+            decreases len(m.require) - i
+        {
+            s = s + "\t" + m.require[i].k + " " + m.require[i].v + "\n"
+            i = i + 1
+        }
+        s = s + ")\n"
+    }
+    if len(m.replace) > 0 {
+        s = s + "\nreplace (\n"
+        var i = 0
+        while i < len(m.replace)
+            invariant 0 <= i
+            decreases len(m.replace) - i
+        {
+            s = s + "\t" + m.replace[i].k + " => " + m.replace[i].v + "\n"
+            i = i + 1
+        }
+        s = s + ")\n"
+    }
+    return s
+}
+
+// ---- versions
+
+// `vMAJOR.MINOR.PATCH[-pre]` for ordering: a release sorts after any
+// pre-release of the same core version.
+struct SemKey {
+    a: Int,
+    b: Int,
+    c: Int,
+    release: Int,
+    pre: Str,
+}
+
+// A decimal number, or 0 when `s` is not one (or too long to be exact).
+fn number(s: Str) -> Int {
+    if len(s) == 0 || len(s) > 18 {
+        return 0
+    }
+    var n = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && 0 <= n
+        decreases len(s) - i
+    {
+        let ch = s[i]
+        if ch < '0' || ch > '9' || n >= 100000000000000000 {
+            return 0
+        }
+        n = n * 10 + (ch - '0')
+        i = i + 1
+    }
+    return n
+}
+
+fn semver_key(v0: Str) -> SemKey {
+    var v = v0
+    while starts(v, "v")
+        decreases len(v)
+    {
+        v = substr(v, 1, len(v))
+    }
+    var core = v
+    var pre = ""
+    let dash = find(v, "-")
+    if dash >= 0 {
+        core = substr(v, 0, dash)
+        pre = substr(v, dash + 1, len(v))
+    }
+    let parts = split_on(core, '.')
+    var nums = [0, 0, 0]
+    var i = 0
+    while i < 3 && i < len(parts)
+        invariant 0 <= i && len(nums) == 3
+        decreases 3 - i
+    {
+        nums[i] = number(parts[i])
+        i = i + 1
+    }
+    var rel = 0
+    if pre == "" {
+        rel = 1
+    }
+    return SemKey { a: nums[0], b: nums[1], c: nums[2], release: rel, pre: pre }
+}
+
+// Is version x before version y?
+pub fn semver_less(x: Str, y: Str) -> Bool {
+    let a = semver_key(x)
+    let b = semver_key(y)
+    if a.a != b.a {
+        return a.a < b.a
+    }
+    if a.b != b.b {
+        return a.b < b.b
+    }
+    if a.c != b.c {
+        return a.c < b.c
+    }
+    if a.release != b.release {
+        return a.release < b.release
+    }
+    return a.pre < b.pre
+}
+
+// `s` split at every `sep` byte.
+fn split_on(s: Str, sep: Int) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == sep {
+            out = push(out, substr(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return push(out, substr(s, start, len(s)))
+}
+
+fn all_digits(s: Str) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if s[i] < '0' || s[i] > '9' {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn is_semver_tag(t: Str) -> Bool {
+    if !starts(t, "v") {
+        return false
+    }
+    let v = substr(t, 1, len(t))
+    var core = v
+    let dash = find(v, "-")
+    if dash >= 0 {
+        core = substr(v, 0, dash)
+    }
+    let parts = split_on(core, '.')
+    if len(parts) != 3 {
+        return false
+    }
+    var i = 0
+    while i < 3
+        invariant 0 <= i && len(parts) == 3
+        decreases 3 - i
+    {
+        if parts[i] == "" || !all_digits(parts[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn valid_module_path(p: Str) -> Bool {
+    if p == "" || starts(p, "/") || starts(p, ".") || starts(p, "std") || contains(p, "..") {
+        return false
+    }
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i
+        decreases len(p) - i
+    {
+        let ch = p[i]
+        let ok = ('a' <= ch && ch <= 'z') || ('A' <= ch && ch <= 'Z') || ('0' <= ch && ch <= '9') || ch == '-' || ch == '_' || ch == '.'
+            || ch == '/' || ch == '~'
+        if !ok {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// ---- paths and files
+
+pub fn path_join(dir: Str, name: Str) -> Str {
+    if starts(name, "/") || dir == "" {
+        return name
+    }
+    if ends(dir, "/") {
+        return dir + name
+    }
+    return dir + "/" + name
+}
+
+// The directory part of a path, as Rust's `Path::parent` (`""` for a bare
+// name, `"/"` for a file at the root).
+pub fn path_parent(p0: Str) -> Str {
+    var p = p0
+    while len(p) > 1 && ends(p, "/")
+        decreases len(p)
+    {
+        p = substr(p, 0, len(p) - 1)
+    }
+    var i = len(p) - 1
+    while i >= 0
+        invariant i < len(p)
+        decreases i + 1
+    {
+        if p[i] == '/' {
+            var j = i
+            while j > 0 && p[j - 1] == '/'
+                invariant 0 <= j && j <= i
+                decreases j
+            {
+                j = j - 1
+            }
+            if j == 0 {
+                return "/"
+            }
+            return substr(p, 0, j)
+        }
+        i = i - 1
+    }
+    return ""
+}
+
+// The last component of a path (`""` when it has none, as for `..`).
+pub fn file_name(p0: Str) -> Str {
+    var p = p0
+    while len(p) > 1 && ends(p, "/")
+        decreases len(p)
+    {
+        p = substr(p, 0, len(p) - 1)
+    }
+    var i = len(p) - 1
+    while i >= 0 && p[i] != '/'
+        invariant -1 <= i && i < len(p)
+        decreases i + 1
+    {
+        i = i - 1
+    }
+    let n = substr(p, i + 1, len(p))
+    if n == ".." || n == "." {
+        return ""
+    }
+    return n
+}
+
+pub fn path_exists(io: Fs, p: Str) -> Bool {
+    return fs.is_file(io, p) || fs.is_dir(io, p)
+}
+
+// The names in a directory, sorted ("" entries never; subdirectories
+// without their trailing `/`), and whether each is a directory.
+pub struct DirEntry {
+    name: Str,
+    dir: Bool,
+}
+
+pub fn dir_entries(io: Fs, d: Str) -> [DirEntry] {
+    var out: [DirEntry] = []
+    match os.list_dir(io, d) {
+        os.Entries(names) => {
+            var i = 0
+            while i < len(names)
+                invariant 0 <= i
+                decreases len(names) - i
+            {
+                let n = names[i]
+                if ends(n, "/") && len(n) > 1 {
+                    out = push(out, DirEntry { name: substr(n, 0, len(n) - 1), dir: true })
+                } else if n != "" {
+                    out = push(out, DirEntry { name: n, dir: fs.is_dir(io, path_join(d, n)) })
+                }
+                i = i + 1
+            }
+        }
+        os.DirError(e) => {}
+    }
+    return out
+}
+
+// Remove a directory and everything in it (nothing when it is not there).
+pub fn remove_all(io: Fs, d: Str, depth: Int)
+    requires depth >= 0
+    decreases depth
+{
+    if !fs.is_dir(io, d) {
+        if fs.is_file(io, d) {
+            match fs.remove(io, d) {
+                Ok(_) => {}
+                Err(e) => {}
+            }
+        }
+        return
+    }
+    let es = dir_entries(io, d)
+    var i = 0
+    while i < len(es)
+        invariant 0 <= i
+        decreases len(es) - i
+    {
+        let p = path_join(d, es[i].name)
+        if es[i].dir {
+            if depth > 0 {
+                remove_all(io, p, depth - 1)
+            }
+        } else {
+            match fs.remove(io, p) {
+                Ok(_) => {}
+                Err(e) => {}
+            }
+        }
+        i = i + 1
+    }
+    match fs.remove(io, d) {
+        Ok(_) => {}
+        Err(e) => {}
+    }
+}
+
+// ---- git
+
+pub struct Run {
+    ok: Bool,
+    out: Str,
+    err: Str,
+}
+
+// git with `args` (in `dir` when it is not ""), never asking for a
+// password; on failure, what it wrote to standard error.
+pub fn git(io: Io, args: [Str], dir: Str) -> Run {
+    let errf = path_join(kei_home(io), "tmp/git-" + encoding.hex_encode(rand.bytes(io, 8)) + ".err")
+    match fs.mkdir_all(io, path_join(kei_home(io), "tmp")) {
+        Ok(_) => {}
+        Err(e) => {}
+    }
+    var argv = ["sh", "-c", "GIT_TERMINAL_PROMPT=0 exec git \"$@\" 2>\"$0\"", errf]
+    if dir != "" {
+        argv = push(argv, "-C")
+        argv = push(argv, dir)
+    }
+    var shown = ""
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        argv = push(argv, args[i])
+        if i > 0 {
+            shown = shown + " "
+        }
+        shown = shown + args[i]
+        i = i + 1
+    }
+    let r = os.run_io(io, argv, "")
+    var err = ""
+    match fs.read(io, errf) {
+        Ok(t) => {
+            err = t
+        }
+        Err(e) => {}
+    }
+    match fs.remove(io, errf) {
+        Ok(_) => {}
+        Err(e) => {}
+    }
+    if r.status == 0 {
+        return Run { ok: true, out: r.out, err: "" }
+    }
+    if r.status == 127 && contains(err, "not found") {
+        return Run { ok: false, out: "", err: "cannot run git: No such file or directory (os error 2)" }
+    }
+    return Run { ok: false, out: "", err: "git " + shown + ": " + trim(err) }
+}
+
+pub fn kei_home(io: Io) -> Str {
+    let h = os.env(io, "KEI_HOME")
+    if h != "" {
+        return h
+    }
+    var home = os.env(io, "HOME")
+    if home == "" {
+        home = "."
+    }
+    return path_join(home, ".kei")
+}
+
+fn git_url(io: Io, module: Str) -> Str {
+    var base = os.env(io, "KEI_GIT_BASE")
+    if base == "" {
+        base = "https://"
+    }
+    return base + module
+}
+
+// Resolve `latest` (or a branch name) to a concrete version: the highest
+// semver tag, or a pseudo-version of the default branch head.
+pub fn resolve_version(io: Io, module: Str, want: Str) -> Run {
+    let url = git_url(io, module)
+    if want != "latest" && is_semver_tag(want) {
+        return Run { ok: true, out: want, err: "" }
+    }
+    if want == "latest" {
+        let tags = git(io, ["ls-remote", "--tags", url], "")
+        if !tags.ok {
+            return tags
+        }
+        let ls = lines(tags.out)
+        var best = ""
+        var i = 0
+        while i < len(ls)
+            invariant 0 <= i
+            decreases len(ls) - i
+        {
+            let cols = split_on(ls[i], '\t')
+            if len(cols) > 1 {
+                var t = cols[1]
+                while starts(t, "refs/tags/")
+                    decreases len(t)
+                {
+                    t = substr(t, 10, len(t))
+                }
+                while ends(t, "^{}")
+                    decreases len(t)
+                {
+                    t = substr(t, 0, len(t) - 3)
+                }
+                if is_semver_tag(t) && !contains(t, "-") && (best == "" || semver_less(best, t)) {
+                    best = t
+                }
+            }
+            i = i + 1
+        }
+        if best != "" {
+            return Run { ok: true, out: best, err: "" }
+        }
+    }
+    var rf = want
+    if want == "latest" {
+        rf = "HEAD"
+    }
+    let heads = git(io, ["ls-remote", url, rf], "")
+    if !heads.ok {
+        return heads
+    }
+    let ws = words(heads.out)
+    if len(ws) == 0 {
+        return Run { ok: false, out: "", err: module + ": no revision `" + rf + "`" }
+    }
+    let sha = ws[0]
+    var n = len(sha)
+    if n > 12 {
+        n = 12
+    }
+    return Run { ok: true, out: "v0.0.0-" + substr(sha, 0, n), err: "" }
+}
+
+pub fn cache_dir(io: Io, module: Str, version: Str) -> Str {
+    return path_join(kei_home(io), "pkg/mod/" + module + "@" + version)
+}
+
+fn is_hex(s: Str) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if !encoding.is_hex_digit(s[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn replace_byte(s: Str, from: Int, to: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if s[i] == from {
+            o = o + to
+        } else {
+            o = o + substr(s, i, i + 1)
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// Download a module version into the cache (nothing to do when it is
+// there). `out` is its directory.
+pub fn download(io: Io, module: Str, version: Str) -> Run {
+    let dest = cache_dir(io, module, version)
+    if path_exists(io, path_join(dest, ".kei-complete")) {
+        return Run { ok: true, out: dest, err: "" }
+    }
+    let tmp = path_join(kei_home(io), "tmp/" + replace_byte(module, '/', "_") + "-" + encoding.hex_encode(rand.bytes(io, 6)))
+    remove_all(io, tmp, 64)
+    match fs.mkdir_all(io, tmp) {
+        Ok(_) => {}
+        Err(e) => {
+            return Run { ok: false, out: "", err: e.message }
+        }
+    }
+    let url = git_url(io, module)
+    var rev = version
+    if starts(version, "v0.0.0-") {
+        let sha = substr(version, 7, len(version))
+        if len(sha) >= 7 && is_hex(sha) {
+            rev = sha
+        }
+    }
+    let a = git(io, ["init", "-q"], tmp)
+    if !a.ok {
+        return a
+    }
+    let b = git(io, ["remote", "add", "origin", url], tmp)
+    if !b.ok {
+        return b
+    }
+    let f = git(io, ["fetch", "-q", "--depth", "1", "origin", rev], tmp)
+    if f.ok {
+        let c = git(io, ["-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"], tmp)
+        if !c.ok {
+            return c
+        }
+    } else {
+        // short commit ids cannot be fetched directly: fetch everything,
+        // then check out
+        let g = git(io, ["fetch", "-q", "--tags", "origin"], tmp)
+        if !g.ok {
+            return g
+        }
+        let c = git(io, ["-c", "advice.detachedHead=false", "checkout", "-q", rev], tmp)
+        if !c.ok {
+            return c
+        }
+    }
+    remove_all(io, path_join(tmp, ".git"), 64)
+    match fs.mkdir_all(io, path_parent(dest)) {
+        Ok(_) => {}
+        Err(e) => {
+            return Run { ok: false, out: "", err: e.message }
+        }
+    }
+    remove_all(io, dest, 64)
+    match fs.rename(io, tmp, dest) {
+        Ok(_) => {}
+        Err(e) => {
+            return Run { ok: false, out: "", err: "cannot move module into cache: " + e.message }
+        }
+    }
+    match fs.write(io, path_join(dest, ".kei-complete"), "") {
+        Ok(_) => {}
+        Err(e) => {}
+    }
+    return Run { ok: true, out: dest, err: "" }
+}
+
+// ---- checksums
+
+struct HashedFile {
+    rel: Str,
+    data: Str,
+}
+
+fn hashed_files(io: Fs, base: Str, d: Str, rel: Str, depth: Int) -> [HashedFile]
+    requires depth >= 0
+    decreases depth
+{
+    var out: [HashedFile] = []
+    let es = dir_entries(io, d)
+    var i = 0
+    while i < len(es)
+        invariant 0 <= i
+        decreases len(es) - i
+    {
+        let n = es[i].name
+        if !starts(n, ".") {
+            let p = path_join(d, n)
+            if es[i].dir {
+                if depth > 0 {
+                    let sub = hashed_files(io, base, p, rel + n + "/", depth - 1)
+                    var j = 0
+                    while j < len(sub)
+                        invariant 0 <= j
+                        decreases len(sub) - j
+                    {
+                        out = push(out, sub[j])
+                        j = j + 1
+                    }
+                }
+            } else if ends(n, ".kei") || n == "kei.mod" {
+                var data = ""
+                match fs.read(io, p) {
+                    Ok(t) => {
+                        data = t
+                    }
+                    Err(e) => {}
+                }
+                out = push(out, HashedFile { rel: rel + n, data: data })
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Content hash of a module directory: `.kei` files and `kei.mod`, sorted by
+// path.
+pub fn hash_dir(io: Fs, dir: Str) -> Str {
+    var fs0 = hashed_files(io, dir, dir, "", 64)
+    // sorted by path, then contents
+    var i = 1
+    while i < len(fs0)
+        invariant 1 <= i
+        decreases len(fs0) - i
+    {
+        var j = i
+        while j > 0 && j < len(fs0)
+            && (fs0[j].rel < fs0[j - 1].rel || (fs0[j].rel == fs0[j - 1].rel && fs0[j].data < fs0[j - 1].data))
+            invariant 0 <= j
+            decreases j
+        {
+            let t = fs0[j]
+            fs0[j] = fs0[j - 1]
+            fs0[j - 1] = t
+            j = j - 1
+        }
+        i = i + 1
+    }
+    var all = ""
+    i = 0
+    while i < len(fs0)
+        invariant 0 <= i
+        decreases len(fs0) - i
+    {
+        all = all + fs0[i].rel + "\0" + fs0[i].data + "\0"
+        i = i + 1
+    }
+    return "h1:" + encoding.hex_encode(crypto.sha256(all))
+}
+
+// A line of kei.sum.
+pub struct Sum {
+    module: Str,
+    version: Str,
+    hash: Str,
+}
+
+fn sum_before(a: Sum, b: Sum) -> Bool {
+    return a.module < b.module || (a.module == b.module && a.version < b.version)
+}
+
+fn find_sum(ss: [Sum], module: Str, version: Str) -> Int
+    ensures -1 <= result && result < len(ss)
+{
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        if ss[i].module == module && ss[i].version == version {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// `ss` with the entry for (module, version) set, sorted.
+fn put_sum(ss: [Sum], s: Sum) -> [Sum] {
+    var out: [Sum] = []
+    var placed = false
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        let x = ss[i]
+        if !placed && x.module == s.module && x.version == s.version {
+            out = push(out, s)
+            placed = true
+        } else {
+            if !placed && sum_before(s, x) {
+                out = push(out, s)
+                placed = true
+            }
+            out = push(out, x)
+        }
+        i = i + 1
+    }
+    if !placed {
+        out = push(out, s)
+    }
+    return out
+}
+
+pub fn read_sum(io: Fs, root: Str) -> [Sum] {
+    var out: [Sum] = []
+    match fs.read(io, path_join(root, "kei.sum")) {
+        Ok(t) => {
+            let ls = lines(t)
+            var i = 0
+            while i < len(ls)
+                invariant 0 <= i
+                decreases len(ls) - i
+            {
+                let p = words(ls[i])
+                if len(p) == 3 {
+                    out = put_sum(out, Sum { module: p[0], version: p[1], hash: p[2] })
+                }
+                i = i + 1
+            }
+        }
+        Err(e) => {}
+    }
+    return out
+}
+
+pub fn write_sum(io: Fs, root: Str, ss: [Sum]) -> Run {
+    var s = ""
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        s = s + ss[i].module + " " + ss[i].version + " " + ss[i].hash + "\n"
+        i = i + 1
+    }
+    let f = path_join(root, "kei.sum")
+    if s == "" {
+        match fs.remove(io, f) {
+            Ok(_) => {}
+            Err(e) => {}
+        }
+        return Run { ok: true, out: "", err: "" }
+    }
+    match fs.write(io, f, s) {
+        Ok(_) => {
+            return Run { ok: true, out: "", err: "" }
+        }
+        Err(e) => {
+            return Run { ok: false, out: "", err: e.message }
+        }
+    }
+}
+
+// ---- the module and its build list
+
+pub struct Found {
+    ok: Bool,
+    err: Str,
+    found: Bool,
+    root: Str,
+    m: ModFile,
+}
+
+// The module enclosing a path, if any: its root directory and kei.mod.
+pub fn find_module(io: Fs, start: Str) -> Found {
+    var dir = start
+    if !fs.is_dir(io, start) {
+        dir = path_parent(start)
+    }
+    if dir == "" {
+        dir = "."
+    }
+    let real = os.real_path(io, dir)
+    if real == "" {
+        return Found { ok: false, err: dir + ": No such file or directory (os error 2)", found: false, root: "", m: empty_mod() }
+    }
+    var d = real
+    var steps = 0
+    while steps < 4096
+        invariant 0 <= steps
+        decreases 4096 - steps
+    {
+        let f = path_join(d, "kei.mod")
+        if path_exists(io, f) {
+            match fs.read(io, f) {
+                Ok(text) => {
+                    let p = parse_mod(text)
+                    if !p.ok {
+                        return Found { ok: false, err: p.err, found: false, root: "", m: empty_mod() }
+                    }
+                    return Found { ok: true, err: "", found: true, root: d, m: p.m }
+                }
+                Err(e) => {
+                    return Found { ok: false, err: e.message, found: false, root: "", m: empty_mod() }
+                }
+            }
+        }
+        if d == "/" || d == "" {
+            return Found { ok: true, err: "", found: false, root: "", m: empty_mod() }
+        }
+        d = path_parent(d)
+        steps = steps + 1
+    }
+    return Found { ok: true, err: "", found: false, root: "", m: empty_mod() }
+}
+
+// A selected module: its version and where its sources are.
+pub struct Selected {
+    module: Str,
+    version: Str,
+    dir: Str,
+}
+
+pub struct BuildList {
+    ok: Bool,
+    err: Str,
+    // sorted by module
+    mods: [Selected],
+}
+
+fn bl_error(e: Str) -> BuildList {
+    var none: [Selected] = []
+    return BuildList { ok: false, err: e, mods: none }
+}
+
+fn find_selected(ss: [Selected], module: Str) -> Int
+    ensures -1 <= result && result < len(ss)
+{
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        if ss[i].module == module {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn put_selected(ss: [Selected], s: Selected) -> [Selected] {
+    var out: [Selected] = []
+    var placed = false
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        let x = ss[i]
+        if !placed && x.module == s.module {
+            out = push(out, s)
+            placed = true
+        } else {
+            if !placed && s.module < x.module {
+                out = push(out, s)
+                placed = true
+            }
+            out = push(out, x)
+        }
+        i = i + 1
+    }
+    if !placed {
+        out = push(out, s)
+    }
+    return out
+}
+
+// Compute the build list. With `fetch`, missing modules are downloaded;
+// otherwise they must already be in the cache. Hashes are checked against
+// kei.sum unless `update_sum` is set, in which case new ones are recorded.
+pub fn build_list(io: Io, root: Str, m: ModFile, fetch: Bool, update_sum: Bool) -> BuildList {
+    var sums = read_sum(io, root)
+    var selected: [Selected] = []
+    var queue: [Pair] = []
+    var i = 0
+    while i < len(m.require)
+        invariant 0 <= i
+        decreases len(m.require) - i
+    {
+        queue = push(queue, m.require[i])
+        i = i + 1
+    }
+    var top = len(queue)
+    var steps = 0
+    while 0 < top && top <= len(queue) && steps < 1000000
+        invariant 0 <= steps
+        decreases 1000000 - steps
+    {
+        steps = steps + 1
+        top = top - 1
+        let module = queue[top].k
+        let version = queue[top].v
+        let cur = find_selected(selected, module)
+        var skip = false
+        if cur >= 0 {
+            if !semver_less(selected[cur].version, version) {
+                skip = true
+            }
+        }
+        if !skip {
+            var dir = ""
+            let r = find_key(m.replace, module)
+            if r >= 0 {
+                let target = m.replace[r].v
+                dir = os.real_path(io, path_join(root, target))
+                if dir == "" {
+                    return bl_error("replace " + module + " => " + target + ": No such file or directory (os error 2)")
+                }
+            } else {
+                dir = cache_dir(io, module, version)
+                if !path_exists(io, path_join(dir, ".kei-complete")) {
+                    if !fetch {
+                        return bl_error("module " + module + "@" + version + " is not downloaded; run `kei mod download`")
+                    }
+                    let d = download(io, module, version)
+                    if !d.ok {
+                        return bl_error(d.err)
+                    }
+                }
+                let h = hash_dir(io, dir)
+                let k = find_sum(sums, module, version)
+                if k >= 0 {
+                    if sums[k].hash != h {
+                        return bl_error("checksum mismatch for " + module + "@" + version + "\n  kei.sum:    " + sums[k].hash + "\n  actual:     " + h
+                            + "\nthe module content differs from the recorded checksum (tampered cache or a moved tag)")
+                    }
+                } else if update_sum {
+                    sums = put_sum(sums, Sum { module: module, version: version, hash: h })
+                } else {
+                    return bl_error("missing kei.sum entry for " + module + "@" + version + "; run `kei mod tidy`")
+                }
+            }
+            selected = put_selected(selected, Selected { module: module, version: version, dir: dir })
+            match fs.read(io, path_join(dir, "kei.mod")) {
+                Ok(t) => {
+                    let p = parse_mod(t)
+                    if !p.ok {
+                        return bl_error(p.err)
+                    }
+                    var j = 0
+                    while j < len(p.m.require)
+                        invariant 0 <= j && 0 <= top && top <= len(queue)
+                        decreases len(p.m.require) - j
+                    {
+                        if top < len(queue) {
+                            queue[top] = p.m.require[j]
+                        } else {
+                            queue = push(queue, p.m.require[j])
+                        }
+                        top = top + 1
+                        j = j + 1
+                    }
+                }
+                Err(e) => {}
+            }
+        }
+    }
+    if update_sum {
+        // drop sums for versions no longer selected
+        var kept: [Sum] = []
+        var k = 0
+        while k < len(sums)
+            invariant 0 <= k
+            decreases len(sums) - k
+        {
+            let s = find_selected(selected, sums[k].module)
+            if s >= 0 && selected[s].version == sums[k].version {
+                kept = push(kept, sums[k])
+            }
+            k = k + 1
+        }
+        let w = write_sum(io, root, kept)
+        if !w.ok {
+            return bl_error(w.err)
+        }
+    }
+    return BuildList { ok: true, err: "", mods: selected }
+}
+
+// The module that provides an import path that is not std and not local.
+pub fn module_of_import(imp: Str, known: [Str]) -> Str {
+    var best = ""
+    var i = 0
+    while i < len(known)
+        invariant 0 <= i
+        decreases len(known) - i
+    {
+        let m = known[i]
+        if (imp == m || starts(imp, m + "/")) && (best == "" || len(m) > len(best)) {
+            best = m
+        }
+        i = i + 1
+    }
+    if best != "" {
+        return best
+    }
+    // default guess: host/owner/repo
+    let parts = split_on(imp, '/')
+    if len(parts) >= 3 && contains(parts[0], ".") {
+        return parts[0] + "/" + parts[1] + "/" + parts[2]
+    }
+    return ""
+}
+
+// An import of a file: its path and the file.
+pub struct Import {
+    path: Str,
+    file: Str,
+}
+
+fn kei_files(io: Fs, d: Str, depth: Int) -> [Str]
+    requires depth >= 0
+    decreases depth
+{
+    var out = array(0, "")
+    let es = dir_entries(io, d)
+    var i = 0
+    while i < len(es)
+        invariant 0 <= i
+        decreases len(es) - i
+    {
+        let n = es[i].name
+        let p = path_join(d, n)
+        if !starts(n, ".") && n != "target" {
+            if es[i].dir {
+                if depth > 0 && !path_exists(io, path_join(p, "kei.mod")) {
+                    let sub = kei_files(io, p, depth - 1)
+                    var j = 0
+                    while j < len(sub)
+                        invariant 0 <= j
+                        decreases len(sub) - j
+                    {
+                        out = push(out, sub[j])
+                        j = j + 1
+                    }
+                }
+            } else if ends(n, ".kei") {
+                out = push(out, p)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Every import path used by the `.kei` files under a module root (all
+// packages), for `kei mod tidy`.
+pub fn scan_imports(io: Fs, root: Str) -> [Import] {
+    var out: [Import] = []
+    let files = kei_files(io, root, 64)
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i
+        decreases len(files) - i
+    {
+        var text = ""
+        match fs.read(io, files[i]) {
+            Ok(t) => {
+                text = t
+            }
+            Err(e) => {}
+        }
+        let ls = lines(text)
+        var n = 0
+        while n < len(ls)
+            invariant 0 <= n
+            decreases len(ls) - n
+        {
+            match import_path(ls[n]) {
+                Some(p) => {
+                    out = push(out, Import { path: p, file: files[i] })
+                }
+                None => {}
+            }
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The path of an import declaration `import "p"` or `import alias "p"`,
+// which stands alone on its line (`kei fmt` keeps it so).
+fn import_path(line: Str) -> Option<Str> {
+    if !starts(line, "import ") {
+        return None
+    }
+    let rest = substr(line, 7, len(line))
+    let a = find(rest, "\"")
+    if a < 0 {
+        return None
+    }
+    let after = substr(rest, a + 1, len(rest))
+    let b = find(after, "\"")
+    if b < 0 {
+        return None
+    }
+    return Some(substr(after, 0, b))
+}

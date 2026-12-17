@@ -69,6 +69,7 @@ import "github.com/kunihiko-t/kei-lang/compiler/fmt"
 import "github.com/kunihiko-t/kei-lang/compiler/gen"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/check"
+import "github.com/kunihiko-t/kei-lang/compiler/cli"
 import "github.com/kunihiko-t/kei-lang/compiler/mono"
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
 import "github.com/kunihiko-t/kei-lang/compiler/verify"
@@ -294,6 +295,25 @@ fn main(io: Io) {
         doc_main(io, argv)
         return
     }
+    // `--cli CMD ARGS...`: a command of `kei` itself (roadmap R6d)
+    if len(argv) > 0 && argv[0] == "--cli" {
+        var rest = array(0, "")
+        var k = 1
+        while k < len(argv)
+            invariant 1 <= k
+            decreases len(argv) - k
+        {
+            rest = push(rest, argv[k])
+            k = k + 1
+        }
+        let code = cli.run_command(io, rest)
+        if 0 <= code && code <= 255 {
+            os.exit(io, code)
+        } else {
+            os.exit(io, 1)
+        }
+        return
+    }
     var vcs = false
     var smt = false
     var probes = false
@@ -332,7 +352,7 @@ fn main(io: Io) {
     } else if len(argv) > 2 && argv[0] == "--harness" {
         harness = true
         iterations = number(argv[1])
-        seed = number(argv[2])
+        seed = cli.seed_bits(argv[2])
         i = 3
         // `--seeds FILE`: inputs to run first, `NAME V1 V2 ...` per line
         if len(argv) > 4 && argv[3] == "--seeds" {

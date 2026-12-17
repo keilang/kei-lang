@@ -1,0 +1,353 @@
+// The commands of `kei` that the Kei front end runs itself (roadmap R6d):
+// `kei check` and `kei explain`, with the same output as the Rust driver.
+import "std/os"
+import "std/encoding"
+import "std/json"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/check"
+import "github.com/kunihiko-t/kei-lang/compiler/mono"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+
+// What loading and checking gave: the program in the core form and the
+// notes about it, or the errors.
+pub struct Front {
+    ok: Bool,
+    core: Str,
+    notes: [Str],
+    diags: [load.Diag],
+    units: [load.Unit],
+}
+
+// Load, type-check and monomorphize the program at `path`, with the build
+// list of its module.
+pub fn front(io: Io, path: Str) -> Front {
+    var none: [load.Diag] = []
+    var notes = array(0, "")
+    let res = resolve(io, path)
+    if !res.ok {
+        return Front { ok: false, core: "", notes: notes, diags: [res.diag], units: [] }
+    }
+    match load.load_with(io, path, res.deps, res.in_module) {
+        load.Loaded(units) => {
+            let r = check.check_all(units)
+            if len(r.diags) > 0 {
+                return Front { ok: false, core: "", notes: notes, diags: r.diags, units: [] }
+            }
+            let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
+            if len(m.diags) > 0 {
+                return Front { ok: false, core: "", notes: notes, diags: m.diags, units: [] }
+            }
+            var j = 0
+            while j < len(m.unused)
+                invariant 0 <= j
+                decreases len(m.unused) - j
+            {
+                notes = push(notes, "generic function `" + m.unused[j] + "` is not verified: nothing instantiates it")
+                j = j + 1
+            }
+            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none, units: m.units }
+        }
+        load.LoadFailed(ds) => {
+            return Front { ok: false, core: "", notes: notes, diags: ds, units: [] }
+        }
+    }
+}
+
+// The diagnostics with their source lines and repairs.
+pub fn notes_of(io: Io, ds: [load.Diag]) -> [Note] {
+    var out = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    out = []
+    // the last file read, which is usually the next one's too
+    var file = ""
+    var src = ""
+    var readable = false
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i
+        decreases len(ds) - i
+    {
+        let d = ds[i]
+        var n = note(d)
+        if d.file != "" && d.line != 0 {
+            if d.file != file {
+                file = d.file
+                readable = false
+                match os.read_file(io, d.file) {
+                    os.Content(t) => {
+                        src = t
+                        readable = encoding.is_utf8(t)
+                    }
+                    os.ReadError(e) => {}
+                }
+            }
+            if readable {
+                let ls = lines(src)
+                if 0 < d.line && d.line <= len(ls) {
+                    n.has_source = true
+                    n.source = ls[d.line - 1]
+                }
+                match suggest(d, src) {
+                    Some(f) => {
+                        n.has_fix = true
+                        n.fix = f
+                    }
+                    None => {}
+                }
+            }
+        }
+        out = push(out, n)
+        i = i + 1
+    }
+    return out
+}
+
+// Print diagnostics: as JSON on standard output (`{"diagnostics": [...],
+// "ok": ...}`), or as text on standard error.
+pub fn emit(io: Io, ns: [Note], as_json: Bool, ok: Bool) {
+    if as_json {
+        var ds = array(0, json.Null)
+        ds = []
+        var i = 0
+        while i < len(ns)
+            invariant 0 <= i
+            decreases len(ns) - i
+        {
+            ds = push(ds, note_json(ns[i]))
+            i = i + 1
+        }
+        var ms = [member("diagnostics", json.Arr(ds))]
+        ms = push(ms, member("ok", json.Bool(ok)))
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+        return
+    }
+    var o = ""
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        o = o + render(ns[i]) + "\n"
+        i = i + 1
+    }
+    os.eprint(io, o)
+}
+
+// `kei check PATH [--json]`: load and type-check, then compare with the
+// frozen contracts. The exit status.
+pub fn check_cmd(io: Io, path: Str, as_json: Bool) -> Int {
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), as_json, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let ds = check_core(io, path, f.core)
+    if len(ds) > 0 {
+        emit(io, notes_of(io, ds), as_json, false)
+        return 1
+    }
+    if as_json {
+        var none: [Note] = []
+        emit(io, none, true, true)
+    } else {
+        os.eprint(io, path + ": ok\n")
+    }
+    return 0
+}
+
+// `kei explain CODE`: what the code means, on standard output; an unknown
+// code is an error (status 2).
+pub fn explain_cmd(io: Io, code: Str) -> Int {
+    let t = explain(code)
+    if t == "" {
+        os.eprint(io, "unknown code `" + code + "`\n")
+        return 2
+    }
+    os.print(io, t)
+    return 0
+}
+
+// The record that `kei spec-lock` writes for the program at `path`.
+pub fn record_cmd(io: Io, path: Str) -> Int {
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), false, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    os.print(io, record_text(entries(program(f.core), io)))
+    return 0
+}
+
+// The verification cache keys of every function of the program at `path`,
+// with a fixed version, fingerprint, solver and time limit (for comparison
+// with src/vcache.rs).
+pub fn keys_cmd(io: Io, path: Str) -> Int {
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), false, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let g = key_prog(read(f.core))
+    var o = ""
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i
+        decreases len(g.fns) - i
+    {
+        let name = sx_word(g.c, g.fns[i], 3)
+        o = o + name + " " + fn_key(g, name, "V", "F", "Z", 10000) + "\n"
+        i = i + 1
+    }
+    os.print(io, o)
+    return 0
+}
+
+// `kei __seeds [--seed S] PATH`: the inputs the solver gives `kei test`'s
+// harness, as its `--seeds` file has them.
+fn seeds_cmd(io: Io, args: [Str]) -> Int {
+    var seed = u64_from(0)
+    var path = ""
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        if args[i] == "--seed" && i < len(args) - 1 {
+            seed = u64_decimal(args[i + 1])
+            i = i + 2
+        } else {
+            path = args[i]
+            i = i + 1
+        }
+    }
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), false, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    var z3 = os.env(io, "KEI_Z3")
+    if z3 == "" {
+        z3 = "z3"
+    }
+    os.print(io, gen.solver_seeds(io, z3, f.units, seed))
+    return 0
+}
+
+// A decimal seed as an Int holding its 64 bits, as Rust's `u64 as i64`
+// (a seed of 2^63 or more is negative).
+pub fn seed_bits(s: Str) -> Int {
+    let u = u64_decimal(s)
+    let hi = u64_hi(u)
+    let lo = u64_lo(u)
+    if hi < 2147483648 {
+        return hi * 4294967296 + lo
+    }
+    return (hi - 4294967296) * 4294967296 + lo
+}
+
+// A decimal number as a U64 (wrapping, as digits beyond 2^64 do).
+fn u64_decimal(s: Str) -> U64 {
+    var v = u64_from(0)
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if '0' <= c && c <= '9' {
+            v = wrapping_add(wrapping_mul(v, u64_from(10)), u64_from(c - '0'))
+        }
+        i = i + 1
+    }
+    return v
+}
+
+fn print_notes(io: Io, notes: [Str]) {
+    var o = ""
+    var i = 0
+    while i < len(notes)
+        invariant 0 <= i
+        decreases len(notes) - i
+    {
+        o = o + "note: " + notes[i] + "\n"
+        i = i + 1
+    }
+    if o != "" {
+        os.eprint(io, o)
+    }
+}
+
+// `keifront --cli CMD ARGS...`: run a command of `kei`; the exit status.
+pub fn run_command(io: Io, args: [Str]) -> Int {
+    if len(args) == 0 {
+        os.eprint(io, "usage: keifront --cli CMD ARGS...\n")
+        return 2
+    }
+    let cmd = args[0]
+    var rest = array(0, "")
+    var i = 1
+    while i < len(args)
+        invariant 1 <= i
+        decreases len(args) - i
+    {
+        rest = push(rest, args[i])
+        i = i + 1
+    }
+    if cmd == "explain" {
+        var code = ""
+        if len(rest) > 0 {
+            code = rest[0]
+        }
+        return explain_cmd(io, code)
+    }
+    if cmd == "new" {
+        return new_cmd(io, rest)
+    }
+    if cmd == "get" {
+        return get_cmd(io, rest)
+    }
+    if cmd == "mod" {
+        return mod_cmd(io, rest)
+    }
+    if cmd == "prove" {
+        return prove_cmd(io, rest)
+    }
+    if cmd == "verify" {
+        return verify_cmd(io, rest)
+    }
+    if cmd == "seeds" {
+        return seeds_cmd(io, rest)
+    }
+    if cmd == "test" {
+        return test_cmd(io, rest)
+    }
+    // the commands on a program: CMD [--json] PATH
+    var as_json = false
+    var path = ""
+    i = 0
+    while i < len(rest)
+        invariant 0 <= i
+        decreases len(rest) - i
+    {
+        if rest[i] == "--json" {
+            as_json = true
+        } else {
+            path = rest[i]
+        }
+        i = i + 1
+    }
+    if cmd == "check" {
+        return check_cmd(io, path, as_json)
+    }
+    if cmd == "spec-record" {
+        return record_cmd(io, path)
+    }
+    if cmd == "cache-keys" {
+        return keys_cmd(io, path)
+    }
+    os.eprint(io, "keifront: unknown command " + cmd + "\n")
+    return 2
+}

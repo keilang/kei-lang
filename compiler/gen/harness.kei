@@ -575,7 +575,7 @@ fn int_of(w: Str) -> Int {
     return 0 - n
 }
 
-// The C initializers of f's seeds: `{ .a = INT64_C(1), ... }`, and how many.
+// The C initializers of f's seeds: `{ .v_a = INT64_C(1), ... }`, and how many.
 struct SeedRows { text: Str, n: Int }
 
 fn seed_rows(g: Prog, f: FDecl, seeds: Seeds) -> SeedRows {
@@ -605,11 +605,11 @@ fn seed_rows(g: Prog, f: FDecl, seeds: Seeds) -> SeedRows {
                 }
                 if b == "F64" {
                     // the seed holds the bits of the value
-                    parts = parts + "." + pn + " = " + verify.bits_text(r[j])
+                    parts = parts + ".v_" + pn + " = " + verify.bits_text(r[j])
                 } else if b == "Bool" {
-                    parts = parts + "." + pn + " = (" + lit + " != 0)"
+                    parts = parts + ".v_" + pn + " = (" + lit + " != 0)"
                 } else {
-                    parts = parts + "." + pn + " = " + lit
+                    parts = parts + ".v_" + pn + " = " + lit
                 }
                 j = j + 1
             }
@@ -852,11 +852,11 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
         invariant 0 <= i
         decreases len(f.params) - i
     {
-        fields = fields + " " + cty(g, f.params[i].ty) + " " + f.params[i].name + ";"
+        fields = fields + " " + cty(g, f.params[i].ty) + " v_" + f.params[i].name + ";"
         if i > 0 {
             args = args + ", "
         }
-        args = args + "a->" + f.params[i].name
+        args = args + "a->v_" + f.params[i].name
         i = i + 1
     }
     if len(f.params) == 0 {
@@ -909,18 +909,18 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
                 j = j + 1
             }
             if fk >= 0 {
-                gen = gen + "a." + pn + " = kg_str_len(" + to_str(fk) + "); "
+                gen = gen + "a.v_" + pn + " = kg_str_len(" + to_str(fk) + "); "
             } else if len(hints) > 0 && base(g, pt) == "Str" {
-                gen = gen + "{ static const int64_t h[] = { " + hl + " }; a." + pn + " = kr_next() % 2 ? kg_str_len(h[kr_next() % " + to_str(len(hints))
+                gen = gen + "{ static const int64_t h[] = { " + hl + " }; a.v_" + pn + " = kr_next() % 2 ? kg_str_len(h[kr_next() % " + to_str(len(hints))
                     + "]) : kg_str_(); } "
             } else {
-                gen = gen + "a." + pn + " = kg_" + gname(g, pt) + "(); "
+                gen = gen + "a.v_" + pn + " = kg_" + gname(g, pt) + "(); "
             }
             if pi > 0 {
                 print = print + "printf(\",\"); "
             }
-            print = print + "printf(\"\\\"" + pn + "\\\":\"); kp_" + gname(g, pt) + "(a->" + pn + "); "
-            shrink = shrink + "    for (int k = 0; k < 4096; k++) { ka_" + name + " c = *a; if (!ks_" + gname(g, pt) + "(a->" + pn + ", k, &c." + pn + ")) break; if (krun_" + name
+            print = print + "printf(\"\\\"" + pn + "\\\":\"); kp_" + gname(g, pt) + "(a->v_" + pn + "); "
+            shrink = shrink + "    for (int k = 0; k < 4096; k++) { ka_" + name + " c = *a; if (!ks_" + gname(g, pt) + "(a->v_" + pn + ", k, &c.v_" + pn + ")) break; if (krun_" + name
                 + "(&c) == 1) { *a = c; return 1; } }\n"
             pi = pi + 1
         }
@@ -986,7 +986,7 @@ pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
         }
         i = i + 1
     }
-    let ss = to_str(seed)
+    let ss = unsigned_text(seed)
     o = o + "int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
     // `--outputs NAME...`: the seeds and then the random inputs of each named
     // function, one line each with what it returned (roadmap X9)
@@ -1073,4 +1073,196 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
         + "\\\",\\\"status\\\":\\\"%s\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu}\\n\", st, (unsigned long long)tests, (unsigned long long)discarded);\n"
     o = o + "        }\n    }\n"
     return o
+}
+
+// ---- the solver's seeds (roadmap R6d5)
+
+// The rows the solver is asked to come near for a function of n
+// parameters (src/main.rs seed_targets): all 0, all 1, all -1, all the
+// largest and all the smallest Int, then five rows of numbers in
+// -1000..1000 from xorshift64 seeded with `seed`.
+pub fn seed_targets(n0: Int, seed: U64) -> [verify.Row] {
+    var n = n0
+    if n < 0 {
+        n = 0
+    }
+    let lo = -9223372036854775807 - 1
+    var t = [verify.Row { vs: array(n, 0) }, verify.Row { vs: array(n, 1) }, verify.Row { vs: array(n, -1) }, verify.Row { vs: array(n, 9223372036854775807) }, verify.Row { vs: array(n, lo) }]
+    var x = bit_xor(seed, u64_of(3518319154, 3516067075))
+    var r = 0
+    while r < 5
+        invariant 0 <= r
+        decreases 5 - r
+    {
+        var row = array(0, 0)
+        var i = 0
+        while i < n
+            invariant 0 <= i
+            decreases n - i
+        {
+            x = bit_xor(x, shl(x, 13))
+            x = bit_xor(x, shr(x, 7))
+            x = bit_xor(x, shl(x, 17))
+            // x mod 2001 as an unsigned number: x = hi * 2^32 + lo
+            let m = ((u64_hi(x) % 2001) * (4294967296 % 2001) + u64_lo(x) % 2001) % 2001
+            row = push(row, m - 1000)
+            i = i + 1
+        }
+        t = push(t, verify.Row { vs: row })
+        r = r + 1
+    }
+    return t
+}
+
+// A function `kei test` runs: its C name, its Kei name (`NAME@extern` for
+// the test wrapper of an extern), its number of parameters, and the Kei
+// name of the function whose contract gives its inputs.
+pub struct Testee {
+    name: Str,
+    kname: Str,
+    params: Int,
+    of: Str,
+}
+
+pub fn testees(units: [load.Unit]) -> [Testee] {
+    let g = with_extern_tests(program_of(units))
+    let knames = verify.fn_names(verify.program_of(units))
+    let sfx = extern_test_suffix()
+    let ts = testable(g)
+    var out = array(0, Testee { name: "", kname: "", params: 0, of: "" })
+    out = []
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        let fi = ts[i]
+        if 0 <= fi && fi < len(g.fns) {
+            let f = g.fns[fi]
+            var of = f.name
+            let ext = is_extern_test(g, f) && len(sfx) <= len(f.name)
+            if ext {
+                of = substr(f.name, 0, len(f.name) - len(sfx))
+            }
+            var kname = ""
+            var k = 0
+            while k < len(knames) && kname == ""
+                invariant 0 <= k
+                decreases len(knames) - k
+            {
+                if c_ident(knames[k]) == of {
+                    kname = knames[k]
+                }
+                k = k + 1
+            }
+            var own = kname
+            if ext {
+                own = kname + "@extern"
+            }
+            out = push(out, Testee { name: f.name, kname: own, params: len(f.params), of: kname })
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Whether the program has protocols (whose explorer `kei test` runs too).
+pub fn has_protocols(units: [load.Unit]) -> Bool {
+    return len(protocols_of(program_of(units))) > 0
+}
+
+// The seeds `kei test` gives the harness of `units` (src/main.rs
+// run_tests): for each function it tests that has parameters, the inputs
+// the solver at path z3 finds nearest to the rows of `seed_targets`, as
+// `--seeds` reads them, the functions in name order. The test wrapper of
+// an extern gets the inputs of the extern's contract.
+pub fn solver_seeds(proc: Proc, z3: Str, units: [load.Unit], seed: U64) -> Str {
+    let vp = verify.program_of(units)
+    let ts = testees(units)
+    var names = array(0, "")
+    var texts = array(0, "")
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        let t = ts[i]
+        if t.params > 0 && t.of != "" {
+            let rows = verify.smt_seeds(proc, z3, vp, t.of, seed_targets(t.params, seed))
+            var o = ""
+            var r = 0
+            while r < len(rows)
+                invariant 0 <= r
+                decreases len(rows) - r
+            {
+                o = o + t.name
+                var j = 0
+                while j < len(rows[r].vs)
+                    invariant 0 <= j
+                    decreases len(rows[r].vs) - j
+                {
+                    o = o + " " + to_str(rows[r].vs[j])
+                    j = j + 1
+                }
+                o = o + "\n"
+                r = r + 1
+            }
+            // in name order (insertion)
+            var at = len(names)
+            while at > 0 && at <= len(names) && t.name < names[at - 1]
+                invariant 0 <= at
+                decreases at
+            {
+                at = at - 1
+            }
+            names = insert_str(names, at, t.name)
+            texts = insert_str(texts, at, o)
+        }
+        i = i + 1
+    }
+    var out = ""
+    i = 0
+    while i < len(texts)
+        invariant 0 <= i
+        decreases len(texts) - i
+    {
+        out = out + texts[i]
+        i = i + 1
+    }
+    return out
+}
+
+fn insert_str(xs: [Str], at: Int, x: Str) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if i == at {
+            out = push(out, x)
+        }
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    if at >= len(xs) {
+        out = push(out, x)
+    }
+    return out
+}
+
+// The 64 bits of `v` as an unsigned decimal number (Rust's `v as u64`).
+fn unsigned_text(v: Int) -> Str {
+    if v >= 0 {
+        return to_str(v)
+    }
+    // v + 2^64 = w + 2^63 with 0 <= w < 2^63, and 2^63 = 922337203685477580 * 10 + 8
+    let w = v + 9223372036854775807 + 1
+    var q = w / 10 + 922337203685477580
+    var r = w % 10 + 8
+    if r >= 10 {
+        r = r - 10
+        q = q + 1
+    }
+    return to_str(q) + to_str(r)
 }

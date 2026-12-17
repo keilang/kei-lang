@@ -1,0 +1,261 @@
+// Package cli: the commands of `kei` (roadmap R6d, ADR 0071): how they read
+// their arguments, render diagnostics and write JSON.
+//
+// This file: source text as lines and characters. Columns count characters
+// (Unicode scalar values), not bytes, so a line is cut into one string per
+// character.
+import "std/encoding"
+
+// The lines of `src`: split at "\n", without a final empty line, and with
+// one "\r" before each "\n" dropped (like Rust's `str::lines`).
+pub fn lines(src: Str) -> [Str]
+    ensures len(result) <= len(src)
+    ensures forall q in 0..len(result): len(result[q]) <= len(src)
+{
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(src)
+        invariant 0 <= start && start <= i && i <= len(src) && len(out) <= start
+        invariant forall q in 0..len(out): len(out[q]) <= len(src)
+        decreases len(src) - i
+    {
+        if src[i] == '\n' {
+            out = push(out, chomp(substr(src, start, i)))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if start < len(src) {
+        out = push(out, chomp(substr(src, start, len(src))))
+    }
+    return out
+}
+
+fn chomp(s: Str) -> Str
+    ensures len(result) <= len(s)
+{
+    if len(s) > 0 && s[len(s) - 1] == '\r' {
+        return substr(s, 0, len(s) - 1)
+    }
+    return s
+}
+
+// The characters of `s`, each as its UTF-8 bytes (a byte that starts no
+// well-formed sequence counts as one character).
+pub fn chars(s: Str) -> [Str]
+    ensures len(result) <= len(s)
+{
+    var out = array(0, "")
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && len(out) <= i
+        decreases len(s) - i
+    {
+        var w = encoding.utf8_width(s, i)
+        if w == 0 {
+            w = 1
+        }
+        out = push(out, substr(s, i, i + w))
+        i = i + w
+    }
+    return out
+}
+
+// The characters cs[lo..hi] as one string.
+pub fn join(cs: [Str], lo: Int, hi: Int) -> Str
+    requires 0 <= lo && lo <= hi && hi <= len(cs)
+{
+    var s = ""
+    var i = lo
+    while i < hi
+        invariant lo <= i && i <= hi
+        decreases hi - i
+    {
+        s = s + cs[i]
+        i = i + 1
+    }
+    return s
+}
+
+// The number of characters of `s`.
+pub fn width(s: Str) -> Int
+    ensures 0 <= result && result <= len(s)
+{
+    return len(chars(s))
+}
+
+// Whether the character `c` is the ASCII byte `b`.
+pub fn is_byte(c: Str, b: Int) -> Bool {
+    return len(c) == 1 && c[0] == b
+}
+
+// A letter, digit or `_` (ASCII).
+pub fn is_word(c: Str) -> Bool {
+    if len(c) != 1 {
+        return false
+    }
+    let b = c[0]
+    return ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9') || b == '_'
+}
+
+// White space as Rust's `char::is_whitespace` sees it.
+pub fn is_space(c: Str) -> Bool {
+    let u = code(c)
+    return u == ' ' || (9 <= u && u <= 13) || u == 133 || u == 160 || u == 5760 || (8192 <= u && u <= 8202) || u == 8232
+        || u == 8233 || u == 8239 || u == 8287 || u == 12288
+}
+
+// The code point of a character of `chars` (-1 for a stray byte).
+pub fn code(c: Str) -> Int {
+    if len(c) == 1 {
+        if c[0] <= 127 {
+            return c[0]
+        }
+        return -1
+    }
+    if len(c) == 2 {
+        return (c[0] % 32) * 64 + c[1] % 64
+    }
+    if len(c) == 3 {
+        return (c[0] % 16) * 4096 + (c[1] % 64) * 64 + c[2] % 64
+    }
+    if len(c) == 4 {
+        return (c[0] % 8) * 262144 + (c[1] % 64) * 4096 + (c[2] % 64) * 64 + c[3] % 64
+    }
+    return -1
+}
+
+// `s` without white space at its start.
+pub fn trim_start(s: Str) -> Str
+    ensures len(result) <= len(s)
+{
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        var w = encoding.utf8_width(s, i)
+        if w == 0 {
+            w = 1
+        }
+        if !is_space(substr(s, i, i + w)) {
+            return substr(s, i, len(s))
+        }
+        i = i + w
+    }
+    return ""
+}
+
+// `s` without white space at its end (for valid UTF-8).
+pub fn trim_end(s: Str) -> Str
+    ensures len(result) <= len(s)
+{
+    var j = len(s)
+    while j > 0
+        invariant 0 <= j && j <= len(s)
+        decreases j
+    {
+        var k = j - 1
+        while k > 0 && j - k < 4 && 128 <= s[k] && s[k] <= 191
+            invariant 0 <= k && k < j
+            decreases k
+        {
+            k = k - 1
+        }
+        if !is_space(substr(s, k, j)) {
+            return substr(s, 0, j)
+        }
+        j = k
+    }
+    return ""
+}
+
+// `s` from its k-th character on.
+pub fn drop(s: Str, k: Int) -> Str
+    ensures len(result) <= len(s)
+{
+    var i = 0
+    var n = 0
+    while i < len(s) && n < k
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        var w = encoding.utf8_width(s, i)
+        if w == 0 {
+            w = 1
+        }
+        i = i + w
+        n = n + 1
+    }
+    return substr(s, i, len(s))
+}
+
+pub fn trim(s: Str) -> Str
+    ensures len(result) <= len(s)
+{
+    return trim_end(trim_start(s))
+}
+
+pub fn starts(s: Str, p: Str) -> Bool {
+    return len(p) <= len(s) && substr(s, 0, len(p)) == p
+}
+
+pub fn ends(s: Str, p: Str) -> Bool {
+    return len(p) <= len(s) && substr(s, len(s) - len(p), len(s)) == p
+}
+
+// The byte offset of the first `p` in `s`, or -1.
+pub fn find(s: Str, p: Str) -> Int
+    ensures result == -1 || (0 <= result && result <= len(s) - len(p))
+{
+    if len(p) > len(s) {
+        return -1
+    }
+    var i = 0
+    while i <= len(s) - len(p)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if substr(s, i, i + len(p)) == p {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn contains(s: Str, p: Str) -> Bool {
+    return find(s, p) >= 0
+}
+
+// The characters cs[i..] start with the characters of `p`.
+pub fn chars_start(cs: [Str], i: Int, p: Str) -> Bool
+    requires 0 <= i && i <= len(cs)
+{
+    let ps = chars(p)
+    if len(ps) > len(cs) - i {
+        return false
+    }
+    var k = 0
+    while k < len(ps)
+        invariant 0 <= k && k <= len(ps)
+        decreases len(ps) - k
+    {
+        if cs[i + k] != ps[k] {
+            return false
+        }
+        k = k + 1
+    }
+    return true
+}
+
+// Lengths and positions `kei` handles: sources up to 2^40 bytes, which
+// keeps the arithmetic on columns and widths far from overflow.
+pub fn big() -> Int {
+    return 1099511627776
+}
+
+pub fn small(n: Int) -> Bool {
+    return -big() <= n && n <= big()
+}

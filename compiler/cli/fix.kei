@@ -1,0 +1,1133 @@
+// Repair suggestions for diagnostics (roadmap D2, ADR 0027).
+//
+// A fix is a small, local edit of the source that removes the error it is
+// attached to, such as `let mut x` to `var x`, `x += 1` to `x = x + 1`, or a
+// misspelled name to the one name it is closest to. Many of them undo
+// habits from other languages that an AI (or a person) brings along.
+// `kei fix` applies them; `--json` shows them under `fix`.
+//
+// Every fix is checked afterwards: `kei fix` keeps a file only if the
+// program loads with fewer errors than before. A fix never touches a
+// contract (`requires`/`ensures`), so it cannot weaken what is proved: the
+// `decreases` it may add is itself checked by the prover.
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+fn edit(line: Int, col: Int, end_col: Int, text: Str) -> Edit {
+    return Edit { line: line, col: col, end_line: line, end_col: end_col, text: text }
+}
+
+fn one(e: Edit) -> [Edit] {
+    return push(array(0, e), e)
+}
+
+fn fixed(description: Str, edits: [Edit]) -> Option<Fix> {
+    return Some(Fix { description: description, edits: edits })
+}
+
+// A word under a column: its 1-based start and end (exclusive) columns.
+struct Word {
+    s: Int,
+    e: Int,
+    word: Str,
+}
+
+// The identifier covering column `col` of `line`.
+fn word_at(line: Str, col: Int) -> Option<Word>
+    ensures match result {
+        Some(x) => 1 <= x.s && x.s <= x.e && x.e <= len(line) + 1,
+        None => true,
+    }
+{
+    if len(line) > big() || !small(col) {
+        return None
+    }
+    let cs = chars(line)
+    let i = col - 1
+    if i < 0 || i >= len(cs) || !is_word(cs[i]) {
+        return None
+    }
+    var s = i
+    while s > 0 && is_word(cs[s - 1])
+        invariant 0 <= s && s <= i
+        decreases s
+    {
+        s = s - 1
+    }
+    var e = i
+    while e < len(cs) && is_word(cs[e])
+        invariant i <= e && e <= len(cs)
+        decreases len(cs) - e
+    {
+        e = e + 1
+    }
+    return Some(Word { s: s + 1, e: e + 1, word: join(cs, s, e) })
+}
+
+// The 1-based columns of every whole-word occurrence of `w` in `line`.
+fn word_cols(line: Str, w: Str) -> [Int]
+    ensures forall q in 0..len(result): 1 <= result[q] && result[q] <= len(line)
+{
+    let cs = chars(line)
+    let n = len(chars(w))
+    var out = array(0, 0)
+    if n == 0 {
+        return out
+    }
+    var i = 0
+    while n <= len(cs) - i
+        invariant 0 <= i && i <= len(cs)
+        invariant forall q in 0..len(out): 1 <= out[q] && out[q] <= i
+        decreases len(cs) - i
+    {
+        if chars_start(cs, i, w) && (i == 0 || !is_word(cs[i - 1])) && (i + n == len(cs) || !is_word(cs[i + n])) {
+            out = push(out, i + 1)
+            i = i + n
+        } else {
+            i = i + 1
+        }
+    }
+    return out
+}
+
+fn indent_of(line: Str) -> Str
+    ensures len(result) <= len(line)
+{
+    var i = 0
+    while i < len(line) && (line[i] == ' ' || line[i] == '\t')
+        invariant 0 <= i && i <= len(line)
+        decreases len(line) - i
+    {
+        i = i + 1
+    }
+    return substr(line, 0, i)
+}
+
+// The name between the first pair of backticks in a message.
+fn quoted(msg: Str) -> Option<Str> {
+    let a = find(msg, "`")
+    if a < 0 {
+        return None
+    }
+    let rest = substr(msg, a + 1, len(msg))
+    let b = find(rest, "`")
+    if b < 0 {
+        return None
+    }
+    return Some(substr(rest, 0, b))
+}
+
+fn edit_distance(x: Str, y: Str) -> Int
+    requires len(x) <= big() && len(y) <= big()
+{
+    let a = chars(x)
+    let b = chars(y)
+    var prev = array(0, 0)
+    var j = 0
+    while j <= len(b)
+        invariant 0 <= j && j <= len(b) + 1 && len(prev) == j
+        invariant forall q in 0..len(prev): 0 <= prev[q] && prev[q] <= len(b)
+        decreases len(b) + 1 - j
+    {
+        prev = push(prev, j)
+        j = j + 1
+    }
+    var i = 1
+    while i <= len(a)
+        invariant 1 <= i && i <= len(a) + 1 && len(prev) == len(b) + 1
+        invariant forall q in 0..len(prev): 0 <= prev[q] && prev[q] <= i - 1 + len(b)
+        decreases len(a) + 1 - i
+    {
+        var cur = array(len(b) + 1, i)
+        var k = 1
+        while k <= len(b)
+            invariant 1 <= k && k <= len(b) + 1 && len(cur) == len(b) + 1
+            invariant forall q in 0..len(cur): 0 <= cur[q] && cur[q] <= i + len(b)
+            decreases len(b) + 1 - k
+        {
+            var sub = prev[k - 1]
+            if a[i - 1] != b[k - 1] {
+                sub = sub + 1
+            }
+            var m = sub
+            if prev[k] + 1 < m {
+                m = prev[k] + 1
+            }
+            if cur[k - 1] + 1 < m {
+                m = cur[k - 1] + 1
+            }
+            cur[k] = m
+            k = k + 1
+        }
+        prev = cur
+        i = i + 1
+    }
+    return prev[len(b)]
+}
+
+fn lower_ascii(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        var c = s[i]
+        if 'A' <= c && c <= 'Z' {
+            c = c + 32
+        }
+        o = o + from_byte(c)
+        i = i + 1
+    }
+    return o
+}
+
+// The single closest candidate to `w`: equal but for ASCII case, or within
+// edit distance 2 (1 for names of up to 4 characters). None when two are
+// equally close.
+fn closest(w: Str, cands: [Str]) -> Option<Str> {
+    var limit = 2
+    if width(w) <= 4 {
+        limit = 1
+    }
+    var best = ""
+    var best_d = -1
+    var tie = false
+    var i = 0
+    while i < len(cands)
+        invariant 0 <= i
+        decreases len(cands) - i
+    {
+        let c = cands[i]
+        if c != w && len(c) <= big() && len(w) <= big() {
+            var d = 0
+            if lower_ascii(c) != lower_ascii(w) {
+                d = edit_distance(w, c)
+            }
+            if d <= limit {
+                if best_d >= 0 && d == best_d && best != c {
+                    tie = true
+                } else if best_d >= 0 && d >= best_d {
+                } else {
+                    best = c
+                    best_d = d
+                    tie = false
+                }
+            }
+        }
+        i = i + 1
+    }
+    if tie || best_d < 0 {
+        return None
+    }
+    return Some(best)
+}
+
+fn keywords() -> [Str] {
+    return ["fn", "let", "var", "if", "else", "while", "return", "requires", "ensures", "invariant", "decreases", "forall", "exists",
+        "in", "match", "struct", "enum", "type", "where", "import", "pub", "spec", "property", "extern", "inout", "old",
+        "result", "self", "is", "true", "false"]
+}
+
+fn builtin_fns() -> [Str] {
+    return ["len", "println", "print", "to_str", "push", "array", "substr", "char_at", "assert"]
+}
+
+fn builtin_types() -> [Str] {
+    return ["Int", "Bool", "Str", "Byte", "U16", "U32", "I32", "U64", "Io", "Option", "Result"]
+}
+
+fn has(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn append(xs: [Str], ys: [Str]) -> [Str] {
+    var o = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i
+        decreases len(ys) - i
+    {
+        o = push(o, ys[i])
+        i = i + 1
+    }
+    return o
+}
+
+// Every identifier in the source, once (outside string literals).
+fn identifiers(src: Str) -> [Str] {
+    let cs = push(chars(src), " ")
+    let kws = keywords()
+    var out = array(0, "")
+    var cur = ""
+    var in_str = false
+    var prev = " "
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        let c = cs[i]
+        if in_str {
+            if is_byte(c, '"') && !is_byte(prev, '\\') {
+                in_str = false
+            }
+        } else {
+            if is_byte(c, '"') {
+                in_str = true
+            }
+            if is_word(c) {
+                cur = cur + c
+            } else if cur != "" {
+                if !('0' <= cur[0] && cur[0] <= '9') && !has(out, cur) && !has(kws, cur) {
+                    out = push(out, cur)
+                }
+                cur = ""
+            }
+        }
+        prev = c
+        i = i + 1
+    }
+    return out
+}
+
+// The names declared after `kw ` (e.g. every `fn NAME`).
+fn declared_after(src: Str, kw: Str) -> [Str]
+    requires len(src) <= big() && len(kw) <= big()
+{
+    let ls = lines(src)
+    let k = width(kw)
+    var out = array(0, "")
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let cols = word_cols(ls[i], kw)
+        let cs = chars(ls[i])
+        var j = 0
+        while j < len(cols)
+            invariant 0 <= j
+            decreases len(cols) - j
+        {
+            var from = cols[j] + k - 1
+            if from < 0 {
+                from = 0
+            }
+            if from > len(cs) {
+                from = len(cs)
+            }
+            let rest = chars(trim_start(drop(ls[i], from)))
+            var e = 0
+            while e < len(rest) && is_word(rest[e])
+                invariant 0 <= e && e <= len(rest)
+                decreases len(rest) - e
+            {
+                e = e + 1
+            }
+            if e > 0 {
+                out = push(out, join(rest, 0, e))
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Type names from other languages, and what Kei calls them.
+fn foreign_type(w: Str) -> Str {
+    if has(["i64", "isize", "usize", "u64", "int", "int64", "long", "integer", "Integer", "number", "Number"], w) {
+        return "Int"
+    }
+    if w == "i32" || w == "int32" {
+        return "I32"
+    }
+    if w == "u32" || w == "uint32" {
+        return "U32"
+    }
+    if w == "u16" || w == "uint16" {
+        return "U16"
+    }
+    if w == "u8" || w == "uint8" || w == "byte" {
+        return "Byte"
+    }
+    if w == "bool" || w == "boolean" || w == "Boolean" {
+        return "Bool"
+    }
+    if w == "String" || w == "string" || w == "str" {
+        return "Str"
+    }
+    return ""
+}
+
+// The line (0-based) where the function around line `l` starts, or -1.
+fn enclosing_fn(ls: [Str], l: Int) -> Int
+    ensures -1 <= result && result < len(ls)
+{
+    var i = l
+    if i > len(ls) - 1 {
+        i = len(ls) - 1
+    }
+    while i >= 0
+        invariant i < len(ls)
+        decreases i + 1
+    {
+        let t = trim_start(ls[i])
+        if starts(t, "fn ") || starts(t, "pub fn ") {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+// The text of the function starting at line `f` up to its body's `{`, and
+// the line holding that `{`.
+struct Sig {
+    text: Str,
+    brace: Int,
+}
+
+fn signature(ls: [Str], f: Int) -> Sig
+    requires 0 <= f && f < len(ls)
+    ensures 0 <= result.brace && result.brace < len(ls)
+{
+    var s = ""
+    var i = f
+    while i < len(ls)
+        invariant f <= i
+        decreases len(ls) - i
+    {
+        s = s + ls[i] + "\n"
+        if ends(trim_end(ls[i]), "{") {
+            return Sig { text: s, brace: i }
+        }
+        i = i + 1
+    }
+    var last = len(ls) - 1
+    if last < 0 {
+        last = 0
+    }
+    return Sig { text: s, brace: last }
+}
+
+struct Param {
+    name: Str,
+    ty: Str,
+}
+
+// The parameters of a signature such as `fn f(a: Int, io: Io)`.
+fn params(sig: Str) -> [Param] {
+    var out = array(0, Param { name: "", ty: "" })
+    if len(sig) > big() {
+        return out
+    }
+    let open = find(sig, "(")
+    if open < 0 {
+        return out
+    }
+    var depth = 0
+    var close = -1
+    var i = open
+    while i < len(sig) && close < 0
+        invariant open <= i && i <= len(sig) && -i <= depth && depth <= i && close < i && close < len(sig)
+        decreases len(sig) - i
+    {
+        let c = sig[i]
+        if c == '(' || c == '[' || c == '<' {
+            depth = depth + 1
+        } else if c == ')' || c == ']' || c == '>' {
+            depth = depth - 1
+            if depth == 0 {
+                close = i
+            }
+        }
+        i = i + 1
+    }
+    if close <= open || close > len(sig) {
+        return out
+    }
+    let inner = substr(sig, open + 1, close)
+    var start = 0
+    var j = 0
+    while j <= len(inner)
+        invariant 0 <= start && start <= j
+        decreases len(inner) + 1 - j
+    {
+        if j == len(inner) || inner[j] == ',' {
+            let p = substr(inner, start, j)
+            let colon = find(p, ":")
+            if colon >= 0 {
+                var n = trim(substr(p, 0, colon))
+                while starts(n, "inout ")
+                    decreases len(n)
+                {
+                    n = substr(n, 6, len(n))
+                }
+                out = push(out, Param { name: trim(n), ty: trim(substr(p, colon + 1, len(p))) })
+            }
+            start = j + 1
+        }
+        j = j + 1
+    }
+    return out
+}
+
+// A `decreases` clause inserted on its own line before the `{` that opens
+// the body at line `brace`, indented one step deeper than `base`. When the
+// `{` ends a longer line, it moves to a line of its own.
+fn insert_before_brace(ls: [Str], brace: Int, base: Str, clause: Str) -> [Edit]
+    requires 0 <= brace && brace < len(ls) && small(brace) && forall q in 0..len(ls): len(ls[q]) <= big()
+{
+    let line = ls[brace]
+    let inner = base + "    "
+    if trim(line) == "{" {
+        return one(edit(brace + 1, 1, 1, inner + clause + "\n"))
+    }
+    let te = trim_end(line)
+    let open = width(te)
+    var before = te
+    if len(te) > 0 {
+        before = substr(te, 0, len(te) - 1)
+    }
+    let keep = width(trim_end(before))
+    return one(edit(brace + 1, keep + 1, open + 1, "\n" + inner + clause + "\n" + base + "{"))
+}
+
+fn simple_term(t: Str) -> Bool {
+    let s = trim(t)
+    if s == "" {
+        return false
+    }
+    let cs = chars(s)
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        if !is_word(cs[i]) && !is_byte(cs[i], '(') && !is_byte(cs[i], ')') && !is_byte(cs[i], '.') {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// A termination measure for a loop condition `a < b`, `a <= b`, `a > b` or
+// `a >= b` whose sides are simple terms.
+fn measure(cond: Str) -> Option<Str> {
+    let ops = ["<=", ">=", "<", ">"]
+    var k = 0
+    while k < len(ops)
+        invariant 0 <= k
+        decreases len(ops) - k
+    {
+        let op = ops[k]
+        let at = find(cond, op)
+        if at >= 0 {
+            let a = substr(cond, 0, at)
+            let b = substr(cond, at + len(op), len(cond))
+            if simple_term(a) && simple_term(b) && !starts(b, "=") {
+                let x = trim(a)
+                let y = trim(b)
+                if op == "<=" {
+                    return Some(y + " - " + x + " + 1")
+                }
+                if op == ">=" {
+                    return Some(x + " - " + y + " + 1")
+                }
+                if op == "<" {
+                    return Some(y + " - " + x)
+                }
+                if y == "0" {
+                    return Some(x)
+                }
+                return Some(x + " - " + y)
+            }
+        }
+        k = k + 1
+    }
+    return None
+}
+
+// `u64_lt(a, b)` (`u64_le`) to `a < b` (`a <= b`): the comparisons were
+// removed once the operators compared `U64` values (ADR 0052). A call
+// after `!` keeps parentheses, since `!a < b` would read differently.
+fn removed_u64_compare(d: load.Diag, line: Str, l: Int) -> Option<Fix>
+    requires len(line) <= big() && small(l)
+{
+    match quoted(d.msg) {
+        Some(name) => {
+            var op = "<="
+            if name == "u64_lt" {
+                op = "<"
+            }
+            let cs = chars(line)
+            let cols = word_cols(line, name)
+            if len(cols) == 0 {
+                return None
+            }
+            let start = cols[0]
+            if len(name) > big() {
+                return None
+            }
+            let open = start - 1 + width(name)
+            if open < 0 || open >= len(cs) || !is_byte(cs[open], '(') {
+                return None
+            }
+            var depth = 0
+            var comma = -1
+            var close = -1
+            var in_str = false
+            var i = open
+            while i < len(cs) && close < 0
+                invariant open <= i && i <= len(cs) && -i <= depth && depth <= i
+                invariant comma == -1 || (open < comma && comma < i)
+                invariant close == -1 || (open < close && close < i && comma < close)
+                decreases len(cs) - i
+            {
+                let c = cs[i]
+                if is_byte(c, '"') {
+                    in_str = !in_str
+                } else if in_str {
+                } else if is_byte(c, '(') || is_byte(c, '[') || is_byte(c, '{') {
+                    depth = depth + 1
+                } else if is_byte(c, ')') || is_byte(c, ']') || is_byte(c, '}') {
+                    depth = depth - 1
+                    if depth == 0 {
+                        close = i
+                    }
+                } else if is_byte(c, ',') && depth == 1 {
+                    comma = i
+                }
+                i = i + 1
+            }
+            if comma < 0 || close < 0 || comma <= open {
+                return None
+            }
+            let a = join(cs, open + 1, comma)
+            let b = join(cs, comma + 1, close)
+            var j = start - 2
+            if j >= len(cs) {
+                j = len(cs) - 1
+            }
+            while j >= 0 && is_space(cs[j])
+                invariant j < len(cs)
+                decreases j + 1
+            {
+                j = j - 1
+            }
+            var text = trim(a) + " " + op + " " + trim(b)
+            if j >= 0 && is_byte(cs[j], '!') {
+                text = "(" + text + ")"
+            }
+            return fixed("replace `" + name + "(a, b)` with `a " + op + " b`", one(edit(l + 1, start, close + 2, text)))
+        }
+        None => {
+            return None
+        }
+    }
+}
+
+// A fix for `d`, given the source of its file.
+pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
+    if len(src) > big() || !small(d.line) || !small(d.col) {
+        return None
+    }
+    let ls = lines(src)
+    let l = d.line - 1
+    if l < 0 || l >= len(ls) {
+        return None
+    }
+    let line = ls[l]
+    let cs = chars(line)
+    let col = d.col
+    var at = ""
+    if 1 <= col && col <= len(cs) {
+        at = cs[col - 1]
+    }
+    if d.code == "K0101" && at == ";" {
+        return fixed("remove the `;` (Kei statements end at the line break)", one(edit(l + 1, col, col + 1, "")))
+    }
+    if d.code == "K0101" && at == "\\" {
+        let rest = join(cs, col - 1, len(cs))
+        let forms = ["\\x00", "\\u0000", "\\u{0}"]
+        var k = 0
+        while k < len(forms)
+            invariant 0 <= k
+            decreases len(forms) - k
+        {
+            if starts(rest, forms[k]) {
+                return fixed("write the NUL byte as `\\0`", one(edit(l + 1, col, col + width(forms[k]), "\\0")))
+            }
+            k = k + 1
+        }
+        return None
+    }
+    if d.code == "K0110" {
+        return syntax(d, ls, l, col)
+    }
+    if d.code == "K0201" && contains(d.msg, " was removed: compare `U64` values") {
+        return removed_u64_compare(d, line, l)
+    }
+    if d.code == "K0201" {
+        return unknown_name(d, src, ls, l, col)
+    }
+    if d.code == "K0202" {
+        return types(d, ls, l, col)
+    }
+    if d.code == "K0203" {
+        return assigned_let(d, ls, l)
+    }
+    if d.code == "K0204" && col >= 1 && chars_start(cs, min(col - 1, len(cs)), "println(") {
+        return println_io(ls, l, col)
+    }
+    if d.code == "K0210" {
+        let t = trim_start(line)
+        if !starts(t, "while ") {
+            return None
+        }
+        var cond = trim_end(substr(t, 6, len(t)))
+        while ends(cond, "{")
+            decreases len(cond)
+        {
+            cond = substr(cond, 0, len(cond) - 1)
+        }
+        match measure(trim(cond)) {
+            Some(m) => {
+                var b = l
+                while b < len(ls) && !ends(trim_end(ls[b]), "{")
+                    invariant l <= b
+                    decreases len(ls) - b
+                {
+                    b = b + 1
+                }
+                if b >= len(ls) {
+                    return None
+                }
+                return fixed("add `decreases " + m + "` (the prover checks that it shrinks)",
+                    insert_before_brace(ls, b, indent_of(line), "decreases " + m))
+            }
+            None => {
+                return None
+            }
+        }
+    }
+    if d.code == "K0215" {
+        let sig = signature(ls, l)
+        let ps = params(sig.text)
+        var k = 0
+        while k < len(ps)
+            invariant 0 <= k
+            decreases len(ps) - k
+        {
+            if ps[k].ty == "Int" || ps[k].ty == "Nat" {
+                return fixed("add `decreases " + ps[k].name + "` (the prover checks that it shrinks)",
+                    insert_before_brace(ls, sig.brace, indent_of(line), "decreases " + ps[k].name))
+            }
+            k = k + 1
+        }
+        return None
+    }
+    if d.code == "K0223" {
+        return fixed("remove the unused import", one(Edit { line: d.line, col: 1, end_line: d.line + 1, end_col: 1, text: "" }))
+    }
+    return None
+}
+
+fn min(a: Int, b: Int) -> Int {
+    return if a < b { a } else { b }
+}
+
+// `let x` assigned later: declare it with `var`.
+fn assigned_let(d: load.Diag, ls: [Str], l: Int) -> Option<Fix>
+    requires 0 <= l && l < len(ls) && small(l) && forall q in 0..len(ls): len(ls[q]) <= big()
+{
+    match quoted(d.msg) {
+        Some(name) => {
+            let f = enclosing_fn(ls, l)
+            if f < 0 {
+                return None
+            }
+            var i = l - 1
+            while i >= f
+                invariant i < l
+                decreases i + 1
+            {
+                let cols = word_cols(ls[i], "let")
+                let cs = chars(ls[i])
+                var j = 0
+                while j < len(cols)
+                    invariant 0 <= j
+                    decreases len(cols) - j
+                {
+                    var from = cols[j] + 3
+                    if from > len(cs) {
+                        from = len(cs)
+                    }
+                    if from < 0 {
+                        from = 0
+                    }
+                    let rest = trim_start(drop(ls[i], from))
+                    if starts(rest, name) && (len(rest) == len(name) || !is_word(from_byte(rest[len(name)]))) {
+                        let c = cols[0]
+                        return fixed("declare `" + name + "` with `var` so it can be assigned", one(edit(i + 1, c, c + 3, "var")))
+                    }
+                    j = j + 1
+                }
+                i = i - 1
+            }
+            return None
+        }
+        None => {
+            return None
+        }
+    }
+}
+
+fn syntax(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
+    requires 0 <= l && l < len(ls) && small(l) && small(col) && forall q in 0..len(ls): len(ls[q]) <= big()
+{
+    let line = ls[l]
+    let lc = chars(line)
+    let t = trim_start(line)
+    let ind = indent_of(line)
+    let n = l + 1
+    let whole = width(line) + 1
+    // `let mut x` (Rust)
+    let lets = word_cols(line, "let")
+    if len(lets) > 0 {
+        let c = lets[0]
+        var from = c + 2
+        if from > len(lc) {
+            from = len(lc)
+        }
+        if from < 0 {
+            from = 0
+        }
+        let rest = drop(line, from)
+        if starts(trim_start(rest), "mut ") {
+            let skip = width(rest) - width(trim_start(rest)) + 4
+            return fixed("replace `let mut` with `var`", one(edit(n, c, c + 3 + skip, "var ")))
+        }
+    }
+    // `x += e`, `x -= e`, ... and `x++`, `x--`
+    var te = 0
+    while te < len(t) && (is_word(from_byte(t[te])) || t[te] == '[' || t[te] == ']' || t[te] == '.')
+        invariant 0 <= te && te <= len(t)
+        decreases len(t) - te
+    {
+        te = te + 1
+    }
+    let target = substr(t, 0, te)
+    if target != "" {
+        let rest = trim_start(substr(t, te, len(t)))
+        let ops = ["+", "-", "*", "/", "%"]
+        var k = 0
+        while k < len(ops)
+            invariant 0 <= k
+            decreases len(ops) - k
+        {
+            let op = ops[k]
+            if starts(rest, op + "=") {
+                let rhs = trim(substr(rest, 2, len(rest)))
+                if rhs == "" {
+                    k = len(ops)
+                } else {
+                    var shown = "(" + rhs + ")"
+                    if all_simple(rhs) || (op == "+" && !has_any(rhs, "-*/%<>=&|")) {
+                        shown = rhs
+                    }
+                    return fixed("write `" + target + " " + op + "= ...` as `" + target + " = " + target + " " + op + " ...`",
+                        one(edit(n, 1, whole, ind + target + " = " + target + " " + op + " " + shown)))
+                }
+            }
+            k = k + 1
+        }
+        if trim_end(rest) == "++" {
+            return fixed("write `" + target + "++` as `" + target + " = " + target + " + 1`", one(edit(n, 1, whole, ind + target + " = " + target + " + 1")))
+        }
+        if trim_end(rest) == "--" {
+            return fixed("write `" + target + "--` as `" + target + " = " + target + " - 1`", one(edit(n, 1, whole, ind + target + " = " + target + " - 1")))
+        }
+    }
+    // `xs.len()` (method call)
+    var p = 0
+    while p < len(lc) && !chars_start(lc, p, ".len()")
+        invariant 0 <= p && p <= len(lc)
+        decreases len(lc) - p
+    {
+        p = p + 1
+    }
+    if p < len(lc) {
+        var s = p
+        while s > 0 && (is_word(lc[s - 1]) || is_byte(lc[s - 1], '.'))
+            invariant 0 <= s && s <= p
+            decreases s
+        {
+            s = s - 1
+        }
+        let recv = join(lc, s, p)
+        if recv != "" {
+            return fixed("write `" + recv + ".len()` as `len(" + recv + ")`", one(edit(n, s + 1, s + 1 + (p - s) + 6, "len(" + recv + ")")))
+        }
+    }
+    // `if x = 1` (assignment in a condition)
+    if (starts(t, "if ") || starts(t, "while ")) && contains(d.msg, "found `=`") {
+        if col >= 1 && col - 1 < len(lc) && is_byte(lc[col - 1], '=') && !(col < len(lc) && is_byte(lc[col], '=')) {
+            return fixed("compare with `==`", one(edit(n, col, col + 1, "==")))
+        }
+    }
+    // `func f`, `def f`, `function f` at the top level
+    let w = other_fn_word(t)
+    if w != "" {
+        let c = width(ind) + 1
+        return fixed("write `" + w + "` as `fn`", one(edit(n, c, c + len(w), "fn")))
+    }
+    return None
+}
+
+fn all_simple(s: Str) -> Bool {
+    let cs = chars(s)
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        let c = cs[i]
+        if !is_word(c) && !is_byte(c, '(') && !is_byte(c, ')') && !is_byte(c, '.') && !is_byte(c, '[') && !is_byte(c, ']') {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// Whether `s` holds any of the bytes of `set`.
+fn has_any(s: Str, set: Str) -> Bool {
+    var i = 0
+    while i < len(set)
+        invariant 0 <= i
+        decreases len(set) - i
+    {
+        if contains(s, from_byte(set[i])) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Replace the word at the diagnostic's column, or every occurrence on the
+// line when the column points elsewhere (a function signature reports its
+// return type at column 1).
+fn replace_all(line: Str, n: Int, col: Int, w: Str, to: Str) -> [Edit]
+    requires len(line) <= big() && len(w) <= big()
+{
+    var out = array(0, edit(0, 0, 0, ""))
+    match word_at(line, col) {
+        Some(x) => {
+            if x.word == w {
+                return push(out, edit(n, x.s, x.e, to))
+            }
+        }
+        None => {}
+    }
+    let cols = word_cols(line, w)
+    var i = 0
+    while i < len(cols)
+        invariant 0 <= i
+        decreases len(cols) - i
+    {
+        out = push(out, edit(n, cols[i], cols[i] + width(w), to))
+        i = i + 1
+    }
+    return out
+}
+
+fn some_edits(description: Str, es: [Edit]) -> Option<Fix> {
+    if len(es) == 0 {
+        return None
+    }
+    return fixed(description, es)
+}
+
+fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<Fix>
+    requires 0 <= l && l < len(ls) && small(l) && len(src) <= big() && forall q in 0..len(ls): len(ls[q]) <= big()
+{
+    let line = ls[l]
+    let n = l + 1
+    match quoted(d.msg) {
+        Some(w) => {
+            if len(w) > big() {
+                return None
+            }
+            if starts(d.msg, "unknown type") {
+                let k = foreign_type(w)
+                if k != "" {
+                    return some_edits("Kei calls `" + w + "` `" + k + "`", replace_all(line, n, col, w, k))
+                }
+                var cands = builtin_types()
+                cands = append(cands, declared_after(src, "struct"))
+                cands = append(cands, declared_after(src, "enum"))
+                cands = append(cands, declared_after(src, "type"))
+                return did_you_mean(line, n, col, w, cands)
+            }
+            if starts(d.msg, "unknown variable") {
+                if w == "and" {
+                    return some_edits("write `and` as `&&`", replace_all(line, n, col, w, "&&"))
+                }
+                if w == "or" {
+                    return some_edits("write `or` as `||`", replace_all(line, n, col, w, "||"))
+                }
+                if w == "not" {
+                    match word_at(line, col) {
+                        Some(x) => {
+                            let cs = chars(line)
+                            var end = x.e
+                            if x.e - 1 < len(cs) && x.e >= 1 && is_byte(cs[x.e - 1], ' ') {
+                                end = x.e + 1
+                            }
+                            return fixed("write `not` as `!`", one(edit(n, x.s, end, "!")))
+                        }
+                        None => {
+                            return None
+                        }
+                    }
+                }
+                return did_you_mean(line, n, col, w, append(["true", "false"], identifiers(src)))
+            }
+            if starts(d.msg, "unknown function") {
+                return did_you_mean(line, n, col, w, append(builtin_fns(), declared_after(src, "fn")))
+            }
+            return None
+        }
+        None => {
+            return None
+        }
+    }
+}
+
+fn did_you_mean(line: Str, n: Int, col: Int, w: Str, cands: [Str]) -> Option<Fix>
+    requires len(line) <= big() && len(w) <= big()
+{
+    match closest(w, cands) {
+        Some(to) => {
+            return some_edits("did you mean `" + to + "`?", replace_all(line, n, col, w, to))
+        }
+        None => {
+            return None
+        }
+    }
+}
+
+fn types(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
+    requires 0 <= l && l < len(ls) && small(l) && forall q in 0..len(ls): len(ls[q]) <= big()
+{
+    let line = ls[l]
+    let n = l + 1
+    // `"a" + n`: numbers are converted explicitly
+    if starts(d.msg, "cannot concatenate Str with Int") || starts(d.msg, "cannot concatenate Int with Str") {
+        match word_at(line, col) {
+            Some(x) => {
+                return fixed("convert `" + x.word + "` with `to_str`", one(edit(n, x.s, x.e, "to_str(" + x.word + ")")))
+            }
+            None => {
+                return None
+            }
+        }
+    }
+    // a final expression without `return` (Rust)
+    if starts(d.msg, "only calls can be used as statements") {
+        let t = trim_start(line)
+        let first = width(line) - width(t) + 1
+        if starts(t, "return") {
+            return None
+        }
+        var next = l + 1
+        while next < len(ls) && trim(ls[next]) == ""
+            invariant l + 1 <= next
+            decreases len(ls) - next
+        {
+            next = next + 1
+        }
+        if next >= len(ls) {
+            return None
+        }
+        if trim(ls[next]) != "}" || width(indent_of(ls[next])) >= width(indent_of(line)) {
+            return None
+        }
+        let f = enclosing_fn(ls, l)
+        if f < 0 {
+            return None
+        }
+        let sig = signature(ls, f)
+        if !contains(sig.text, "->") || width(indent_of(ls[next])) != width(indent_of(ls[f])) || sig.brace >= l {
+            return None
+        }
+        return fixed("return the final expression with `return`", one(edit(n, first, first, "return ")))
+    }
+    return None
+}
+
+// `println(x)` without the `Io` capability: pass the enclosing function's
+// `Io` parameter, adding `io: Io` to a parameterless `main`.
+fn println_io(ls: [Str], l: Int, col: Int) -> Option<Fix>
+    requires 0 <= l && l < len(ls) && small(l) && small(col) && forall q in 0..len(ls): len(ls[q]) <= big()
+{
+    let f = enclosing_fn(ls, l)
+    if f < 0 {
+        return None
+    }
+    let sig = signature(ls, f)
+    let ps = params(sig.text)
+    var k = 0
+    while k < len(ps)
+        invariant 0 <= k
+        decreases len(ps) - k
+    {
+        if ps[k].ty == "Io" {
+            return fixed("pass `" + ps[k].name + "` (the `Io` capability) as the first argument",
+                one(edit(l + 1, col + 8, col + 8, ps[k].name + ", ")))
+        }
+        k = k + 1
+    }
+    let fl = ls[f]
+    let p = find(fl, "fn main()")
+    if p < 0 {
+        return None
+    }
+    let c = width(substr(fl, 0, p)) + 8
+    var es = one(edit(f + 1, c + 1, c + 1, "io: Io"))
+    es = push(es, edit(l + 1, col + 8, col + 8, "io, "))
+    return fixed("let `main` receive the `Io` capability and pass it to `println`", es)
+}
+
+// `func`, `def`, `function` or `fun` when `t` starts with it and a space.
+fn other_fn_word(t: Str) -> Str
+    ensures len(result) <= 8
+{
+    if starts(t, "func ") {
+        return "func"
+    }
+    if starts(t, "def ") {
+        return "def"
+    }
+    if starts(t, "function ") {
+        return "function"
+    }
+    if starts(t, "fun ") {
+        return "fun"
+    }
+    return ""
+}

@@ -243,6 +243,6 @@ fn kei_verify_uses_the_kei_verifier() {
     };
     let (port, trace) = run(false);
     let (rust, _) = run(true);
-    assert!(trace.contains("0 shared, 6 by compiler/verify, 0 by src/verify.rs"), "{trace}");
+    assert!(trace.contains("6 by compiler/verify, 0 by src/verify.rs"), "{trace}");
     assert_eq!(port, rust);
 }
