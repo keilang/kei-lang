@@ -1722,57 +1722,75 @@ pub fn record_text(es: [Entry]) -> Str {
 pub fn undeclassify(text: Str) -> Str {
     var t = text
     var pass = 0
-    while pass < 64 && find(t, "(call declassify ") >= 0
+    var more = true
+    while more && pass < 64
         invariant 0 <= pass
         decreases 64 - pass
     {
-        t = undeclassify_once(t)
+        let u = undeclassify_once(t)
+        more = u != t
+        t = u
         pass = pass + 1
     }
     return t
 }
 
 // One pass: the outermost calls (an argument's own calls stay for the next
-// pass).
+// pass). Text in string literals is not code, even when it reads like it.
 fn undeclassify_once(text: Str) -> Str {
     let open = "(call declassify "
     var out = ""
-    var rest = text
-    var go = true
-    while go && len(rest) > 0
-        decreases len(rest)
+    var run = 0
+    var in_str = false
+    var esc = false
+    var i = 0
+    while i < len(text)
+        invariant 0 <= run && run <= i && i <= len(text)
+        decreases len(text) - i
     {
-        let i = find(rest, open)
-        let from = i + len(open)
-        var end = -1
-        if i >= 0 {
-            end = closing(rest, from)
-        }
-        if i < 0 || end <= from {
-            out = out + rest
-            rest = ""
-            go = false
-        } else {
-            // `ARG @L:C` up to the closing parenthesis
-            let inner = substr(rest, from, end)
-            var cut = len(inner)
-            var k = len(inner) - 1
-            while k >= 0
-                invariant k < len(inner) && 0 <= cut && cut <= len(inner)
-                decreases k + 1
-            {
-                if inner[k] == '@' && k > 0 && inner[k - 1] == ' ' {
-                    cut = k - 1
-                    k = -1
-                } else {
-                    k = k - 1
-                }
+        let ch = text[i]
+        if in_str {
+            if esc {
+                esc = false
+            } else if ch == '\\' {
+                esc = true
+            } else if ch == '"' {
+                in_str = false
             }
-            out = out + substr(rest, 0, i) + substr(inner, 0, cut)
-            rest = substr(rest, end + 1, len(rest))
+            i = i + 1
+        } else if ch == '"' {
+            in_str = true
+            i = i + 1
+        } else if ch == '(' && i <= len(text) - len(open) && substr(text, i, i + len(open)) == open {
+            let from = i + len(open)
+            let end = closing(text, from)
+            if end <= from {
+                i = i + 1
+            } else {
+                // `ARG @L:C` up to the closing parenthesis
+                let inner = substr(text, from, end)
+                var cut = len(inner)
+                var k = len(inner) - 1
+                while k >= 0
+                    invariant k < len(inner) && 0 <= cut && cut <= len(inner)
+                    decreases k + 1
+                {
+                    if inner[k] == '@' && k > 0 && inner[k - 1] == ' ' {
+                        cut = k - 1
+                        k = -1
+                    } else {
+                        k = k - 1
+                    }
+                }
+                out = out + substr(text, run, i) + substr(inner, 0, cut)
+                i = end + 1
+                run = i
+            }
+        } else {
+            i = i + 1
         }
     }
-    return out + rest
+    return out + substr(text, run, len(text))
 }
 
 // The index of the `)` that closes the list whose contents start at
