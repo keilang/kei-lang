@@ -857,3 +857,67 @@ fn cert_writes_what_the_rust_command_wrote() {
     let d = differences(&root(), cases);
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
+
+#[test]
+fn cert_diff_reports_what_the_rust_command_reported() {
+    use serde_json::json;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cert-diff-port");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = |name: &str, level: &str, caps: serde_json::Value, decl: Vec<u32>, hash: &str, body: &str| {
+        json!({"name": name, "kind": "function", "level": level, "contract": {"hash": hash}, "body_hash": body,
+            "capabilities": caps, "declassifies": decl})
+    };
+    let old = json!({
+        "path": "app", "escapes": [], "trusted_externs": [{"name": "sys_a", "evidence": "tested(1000, 42)"}],
+        "spec_lock": {"file": "kei.spec.lock", "hash": "aa"},
+        "definitions": [{"name": "sorted", "hash": "11"}, {"name": "ok", "hash": "22"}],
+        "protocols": [{"name": "TwoPhase", "assurance": "proved"}],
+        "functions": [
+            f("credit", "proved+tested", json!([]), vec![], "c1", "b1"),
+            f("withdraw", "proved", json!(["Fs"]), vec![], "c2", "b2"),
+            f("show", "tested", json!([]), vec![3], "c3", "b3"),
+            f("gone", "proved", json!([]), vec![], "c4", "b4"),
+            f("root", "proved", json!(["Io"]), vec![], "c5", "b5"),
+        ],
+    });
+    let new = json!({
+        "path": "app", "escapes": [{"kind": "diverging_loop", "name": "serve"}],
+        "trusted_externs": [{"name": "sys_a", "evidence": "untested: no test result"}, {"name": "sys_b", "evidence": "failed: boom"}, "sys_c"],
+        "definitions": [{"name": "sorted", "hash": "12"}, {"name": "ok", "hash": "22"}],
+        "protocols": [{"name": "TwoPhase", "assurance": "bounded"}],
+        "functions": [
+            f("credit", "tested", json!([]), vec![], "c1x", "b1"),
+            f("withdraw", "proved+tested", json!(["Fs", "Net", "Clock"]), vec![7], "c2", "b2"),
+            f("show", "tested", json!([]), vec![3], "c3", "b3x"),
+            f("root", "proved", json!(["Io", "Fs"]), vec![], "c5", "b5"),
+            f("fresh", "proved", json!([]), vec![1, 2], "c6", "b6"),
+        ],
+    });
+    let mut pre_v10 = old.clone();
+    pre_v10.as_object_mut().unwrap().remove("escapes");
+    let other =
+        json!({"path": "lib", "spec_lock": {"hash": "bb"}, "escapes": [], "functions": [f("x", "proved", json!(null), vec![], "h", "b")]});
+    let write = |name: &str, certs: &[&serde_json::Value]| {
+        let text: String = certs.iter().map(|c| serde_json::to_string_pretty(c).unwrap() + "\n").collect();
+        std::fs::write(dir.join(name), text).unwrap();
+        dir.join(name).to_str().unwrap().to_string()
+    };
+    let (o, n) = (write("old.json", &[&old, &other]), write("new.json", &[&new]));
+    let p = write("pre_v10.json", &[&pre_v10]);
+    let e = write("empty.json", &[]);
+    let missing = dir.join("missing.json").to_str().unwrap().to_string();
+    let mut cases = vec![];
+    for (a, b) in [(&o, &n), (&n, &o), (&o, &o), (&p, &n), (&e, &n), (&n, &e), (&missing, &n)] {
+        for json in [false, true] {
+            let mut args = vec!["cert".to_string(), "--diff".to_string(), a.clone(), b.clone()];
+            if json {
+                args.push("--json".to_string());
+            }
+            cases.push(args);
+        }
+    }
+    cases.push(vec!["cert".to_string(), "--diff".to_string(), o.clone()]);
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}

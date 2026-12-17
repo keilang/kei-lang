@@ -273,6 +273,18 @@ fn main() {
                 exit(1)
             }
         },
+        "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) && !front::rust_cli() => {
+            // `keifront` compares the certificates (roadmap R6d13)
+            let mut all: Vec<&str> = vec!["cert-diff"];
+            all.extend(args[2..].iter().map(|a| a.as_str()));
+            match front::kei_cli_args(&all) {
+                Ok(code) => exit(code),
+                Err((mut d, files)) => {
+                    emit(&mut d, &files, false, json!({"ok": false}));
+                    exit(1)
+                }
+            }
+        }
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
             let files: Vec<&String> = args[2..].iter().filter(|a| !a.starts_with("--")).collect();
