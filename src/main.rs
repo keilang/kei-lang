@@ -410,7 +410,7 @@ fn main() {
         "run" => cmd_build(&path, &o, true),
         "cert" => cmd_cert(&path, &o),
         "fix" => cmd_fix(&path, &o),
-        "spec-lock" => speclock::cmd(&path, &o),
+        "spec-lock" => cmd_spec_lock(&path, &o),
         "export-lean" => cmd_export_lean(&path, &o),
         "__verify-rest" => cmd_verify_rest(&path, &o),
         "check-protocol" => cmd_check_protocol(&path, &o),
@@ -765,12 +765,45 @@ fn check_errors(path: &str) -> Vec<Diag> {
     }
 }
 
-/// `kei fix` (roadmap D2): apply the suggested fixes one at a time, keeping
+/// `kei spec-lock`: in keifront (ADR 0071, roadmap R6d9); here with
+/// `KEI_RUST_CLI=1`.
+fn cmd_spec_lock(path: &str, o: &Opts) -> i32 {
+    if front::rust_cli() {
+        return speclock::cmd(path, o);
+    }
+    let args: &[&str] = if o.json { &["spec-lock", "--json"] } else { &["spec-lock"] };
+    kei_command(args, path, o)
+}
+
+/// Run a command in keifront: its exit status, or the failure to start
+/// keifront reported as a diagnostic.
+fn kei_command(args: &[&str], path: &str, o: &Opts) -> i32 {
+    match front::kei_cli(args, path) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, o.json, json!({"ok": false}));
+            1
+        }
+    }
+}
+
+/// `kei fix` (roadmap D2; in keifront since R6d9, here with `KEI_RUST_CLI=1`):
+/// apply the suggested fixes one at a time, keeping
 /// a fix only when the diagnostic it was made for goes away (the same error
 /// no longer appears at or before that place), until no fix is left.
 /// Proof failures get no automatic fix: changing a contract or the code to
 /// make a proof pass is a decision, not a repair.
 fn cmd_fix(path: &str, o: &Opts) -> i32 {
+    if !front::rust_cli() {
+        let mut args = vec!["fix"];
+        if o.json {
+            args.push("--json");
+        }
+        if o.dry_run {
+            args.push("--dry-run");
+        }
+        return kei_command(&args, path, o);
+    }
     let key = |d: &Diag| (d.code, d.message.clone());
     let pos = |d: &Diag| (d.file.clone(), d.line, d.col);
     let mut applied: Vec<serde_json::Value> = Vec::new();

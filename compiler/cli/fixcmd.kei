@@ -1,0 +1,579 @@
+// `kei fix` and `kei spec-lock` (ADR 0071, roadmap R6d9). `kei fix`
+// applies the repairs that diagnostics suggest (fix.kei) one at a time and
+// keeps one only when the error it was for goes away (roadmap D2);
+// `kei spec-lock` writes the record of a package's frozen contracts
+// (speclock.kei, roadmap X5).
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+// `keifront --cli fix [--json] [--dry-run] PATH`.
+pub fn fix_cmd(io: Io, args: [Str]) -> Int {
+    var as_json = false
+    var dry = false
+    var path = "."
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        if args[i] == "--json" {
+            as_json = true
+        } else if args[i] == "--dry-run" {
+            dry = true
+        } else {
+            path = args[i]
+        }
+        i = i + 1
+    }
+    if dry {
+        let ds = check_errors(io, path)
+        var fixes = array(0, json.Null)
+        fixes = []
+        var o = ""
+        var k = 0
+        while k < len(ds)
+            invariant 0 <= k
+            decreases len(ds) - k
+        {
+            let n = ds[k]
+            if n.has_fix {
+                var ms = [member("file", text(n.d.file))]
+                ms = push(ms, member("line", json.int(n.d.line)))
+                ms = push(ms, member("col", json.int(n.d.col)))
+                ms = push(ms, member("code", text(n.d.code)))
+                ms = push(ms, member("fix", fix_json(n.fix)))
+                fixes = push(fixes, json.Obj(ms))
+                o = o + n.d.file + ":" + to_str(n.d.line) + ":" + to_str(n.d.col) + ": [" + n.d.code + "] " + n.fix.description + "\n"
+            }
+            k = k + 1
+        }
+        if as_json {
+            var ms = [member("fixes", json.Arr(fixes))]
+            ms = push(ms, member("errors", json.int(len(ds))))
+            os.print(io, pretty(json.Obj(ms)) + "\n")
+        } else {
+            os.eprint(io, o + to_str(len(fixes)) + " fix(es) for " + to_str(len(ds)) + " error(s); run without --dry-run to apply\n")
+        }
+        return 0
+    }
+    var applied = array(0, json.Null)
+    applied = []
+    // the errors whose repair was tried and did not help, since the last
+    // repair that did
+    var tried = array(0, Tried { file: "", line: 0, col: 0, msg: "" })
+    tried = []
+    var round = 0
+    while round < 50
+        invariant 0 <= round
+        decreases 50 - round
+    {
+        let ds = check_errors(io, path)
+        var at = -1
+        var k = 0
+        while k < len(ds) && at < 0
+            invariant 0 <= k
+            decreases len(ds) - k
+        {
+            if ds[k].has_fix && !was_tried(tried, ds[k].d) {
+                at = k
+            }
+            k = k + 1
+        }
+        if at < 0 || at >= len(ds) {
+            round = 50
+        } else {
+            let n = ds[at]
+            let d = n.d
+            tried = push(tried, Tried { file: d.file, line: d.line, col: d.col, msg: d.msg })
+            var src = ""
+            var readable = false
+            match fs.read(io, d.file) {
+                Ok(t) => {
+                    src = t
+                    readable = true
+                }
+                Err(e) => {}
+            }
+            let ap = apply_edits(src, n.fix.edits)
+            var wrote = false
+            if readable && ap.ok {
+                match fs.write(io, d.file, ap.text) {
+                    Ok(_) => {
+                        wrote = true
+                    }
+                    Err(e) => {}
+                }
+            }
+            if wrote {
+                let after = check_errors(io, path)
+                // the same error at the same place (or earlier) means the
+                // repair did not work
+                let before_n = same_count(ds, d)
+                let gone = same_count(after, d) < before_n || all_later(after, d)
+                if !gone {
+                    match fs.write(io, d.file, src) {
+                        Ok(_) => {}
+                        Err(e) => {}
+                    }
+                } else {
+                    var ms = [member("file", text(d.file))]
+                    ms = push(ms, member("line", json.int(d.line)))
+                    ms = push(ms, member("col", json.int(d.col)))
+                    ms = push(ms, member("code", text(d.code)))
+                    ms = push(ms, member("description", text(n.fix.description)))
+                    applied = push(applied, json.Obj(ms))
+                    tried = []
+                    if !as_json {
+                        os.eprint(io, "fixed " + d.file + ":" + to_str(d.line) + ":" + to_str(d.col) + ": " + n.fix.description + "\n")
+                    }
+                }
+            }
+            round = round + 1
+        }
+    }
+    let rest = check_errors(io, path)
+    let ok = len(rest) == 0
+    if as_json {
+        var ds = array(0, json.Null)
+        ds = []
+        var k = 0
+        while k < len(rest)
+            invariant 0 <= k
+            decreases len(rest) - k
+        {
+            ds = push(ds, note_json(rest[k]))
+            k = k + 1
+        }
+        var ms = [member("applied", json.Arr(applied))]
+        ms = push(ms, member("diagnostics", json.Arr(ds)))
+        ms = push(ms, member("ok", json.Bool(ok)))
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+    } else {
+        var o = ""
+        var k = 0
+        while k < len(rest)
+            invariant 0 <= k
+            decreases len(rest) - k
+        {
+            o = o + render(rest[k]) + "\n"
+            k = k + 1
+        }
+        var tail = to_str(len(rest)) + " error(s) remain"
+        if ok {
+            tail = "the program checks"
+        }
+        os.eprint(io, o + to_str(len(applied)) + " fix(es) applied; " + tail + "\n")
+    }
+    if ok {
+        return 0
+    }
+    return 1
+}
+
+// An error whose repair was tried.
+struct Tried {
+    file: Str,
+    line: Int,
+    col: Int,
+    msg: Str,
+}
+
+fn was_tried(ts: [Tried], d: load.Diag) -> Bool {
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        let t = ts[i]
+        if t.file == d.file && t.line == d.line && t.col == d.col && t.msg == d.msg {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// How many of the errors have the code and message of `d`.
+fn same_count(ns: [Note], d: load.Diag) -> Int
+    ensures 0 <= result && result <= len(ns)
+{
+    var c = 0
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i && i <= len(ns) && 0 <= c && c <= i
+        decreases len(ns) - i
+    {
+        if ns[i].d.code == d.code && ns[i].d.msg == d.msg {
+            c = c + 1
+        }
+        i = i + 1
+    }
+    return c
+}
+
+// Whether every error with the code and message of `d` comes after it (by
+// file, then line, then column).
+fn all_later(ns: [Note], d: load.Diag) -> Bool {
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        let x = ns[i].d
+        if x.code == d.code && x.msg == d.msg && !later(x, d) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn later(x: load.Diag, d: load.Diag) -> Bool {
+    if x.file != d.file {
+        return d.file < x.file
+    }
+    if x.line != d.line {
+        return x.line > d.line
+    }
+    return x.col > d.col
+}
+
+// The errors `kei fix` works on: those of loading and type-checking, with
+// their repairs, or else the differences from the frozen contracts, which
+// no repair may remove.
+fn check_errors(io: Io, path: Str) -> [Note] {
+    let f = front(io, path)
+    var out = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    out = []
+    if f.ok {
+        print_notes(io, f.notes)
+        let ds = check_core(io, path, f.core)
+        var i = 0
+        while i < len(ds)
+            invariant 0 <= i
+            decreases len(ds) - i
+        {
+            out = push(out, note(ds[i]))
+            i = i + 1
+        }
+        return sourced(io, out)
+    }
+    let ns = notes_of(io, f.diags)
+    var i = 0
+    while i < len(ns)
+        invariant 0 <= i
+        decreases len(ns) - i
+    {
+        if ns[i].severity == "error" {
+            out = push(out, ns[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The notes with the source lines they point at, without repairs.
+fn sourced(io: Io, ns: [Note]) -> [Note] {
+    let ws = with_sources(io, ns)
+    var out = ws
+    var i = 0
+    while i < len(out)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        var n = out[i]
+        n.has_fix = false
+        n.fix = no_fix()
+        out[i] = n
+        i = i + 1
+    }
+    return out
+}
+
+// The text with the edits made, or `ok` false when an edit points outside
+// it or two edits overlap.
+struct Applied {
+    ok: Bool,
+    text: Str,
+}
+
+struct Span {
+    from: Int,
+    to: Int,
+    text: Str,
+}
+
+// src/fixes.rs apply: positions count characters from 1; an edit may end
+// at the start of the line after the last.
+fn apply_edits(src: Str, es: [Edit]) -> Applied {
+    var spans = array(0, Span { from: 0, to: 0, text: "" })
+    spans = []
+    let nlines = line_count(src)
+    var i = 0
+    while i < len(es)
+        invariant 0 <= i
+        decreases len(es) - i
+    {
+        let e = es[i]
+        let s = offset(src, e.line, e.col)
+        var t = -1
+        if e.end_line > nlines && e.end_line - nlines == 1 && e.end_col == 1 {
+            t = len(src)
+        } else {
+            t = offset(src, e.end_line, e.end_col)
+        }
+        if s < 0 || t < 0 || t < s {
+            return Applied { ok: false, text: src }
+        }
+        spans = push(spans, Span { from: s, to: t, text: e.text })
+        i = i + 1
+    }
+    // latest first; a span must end before the next one starts
+    let sorted = by_start_desc(spans)
+    var k = 1
+    while k < len(sorted)
+        invariant 1 <= k
+        decreases len(sorted) - k
+    {
+        if sorted[k].to > sorted[k - 1].from {
+            return Applied { ok: false, text: src }
+        }
+        k = k + 1
+    }
+    var out = src
+    k = 0
+    while k < len(sorted)
+        invariant 0 <= k
+        decreases len(sorted) - k
+    {
+        let sp = sorted[k]
+        if 0 <= sp.from && sp.from <= sp.to && sp.to <= len(out) {
+            out = substr(out, 0, sp.from) + sp.text + substr(out, sp.to, len(out))
+        }
+        k = k + 1
+    }
+    return Applied { ok: true, text: out }
+}
+
+// The spans by start, the latest first (a stable insertion sort).
+fn by_start_desc(xs: [Span]) -> [Span] {
+    var out = array(0, Span { from: 0, to: 0, text: "" })
+    out = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        var j = len(out)
+        while j > 0 && out[j - 1].from < xs[i].from
+            invariant 0 <= j && j <= len(out)
+            decreases j
+        {
+            j = j - 1
+        }
+        var next = array(0, Span { from: 0, to: 0, text: "" })
+        next = []
+        var k = 0
+        while k < len(out)
+            invariant 0 <= k
+            decreases len(out) - k
+        {
+            if k == j {
+                next = push(next, xs[i])
+            }
+            next = push(next, out[k])
+            k = k + 1
+        }
+        if j >= len(out) {
+            next = push(next, xs[i])
+        }
+        out = next
+        i = i + 1
+    }
+    return out
+}
+
+// The number of lines, as Rust's `str::lines` counts them.
+fn line_count(s: Str) -> Int
+    ensures 0 <= result && result <= len(s)
+{
+    var n = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= n && n <= i
+        decreases len(s) - i
+    {
+        if s[i] == '\n' {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    if len(s) > 0 && s[len(s) - 1] != '\n' && n < len(s) {
+        n = n + 1
+    }
+    return n
+}
+
+// The byte offset of (line, col), counting characters from 1; -1 when the
+// position is not in the text (the end of a line is in it).
+fn offset(src: Str, line: Int, col: Int) -> Int
+    ensures -1 <= result && result <= len(src)
+{
+    var off = 0
+    var cur = 1
+    while cur < line
+        invariant 0 <= off && off <= len(src)
+        decreases line - cur
+    {
+        var j = off
+        while j < len(src) && src[j] != '\n'
+            invariant off <= j && j <= len(src)
+            decreases len(src) - j
+        {
+            j = j + 1
+        }
+        if j >= len(src) {
+            return -1
+        }
+        off = j + 1
+        cur = cur + 1
+    }
+    var end = off
+    while end < len(src) && src[end] != '\n'
+        invariant off <= end && end <= len(src)
+        decreases len(src) - end
+    {
+        end = end + 1
+    }
+    var c = 1
+    var i = off
+    while i < end
+        invariant off <= i && i <= end
+        decreases end - i
+    {
+        // the first byte of a character
+        if src[i] < 128 || src[i] >= 192 {
+            if c == col {
+                return i
+            }
+            if c < 1000000000 {
+                c = c + 1
+            }
+        }
+        i = i + 1
+    }
+    if c == col {
+        return end
+    }
+    if col == 1 {
+        return off
+    }
+    return -1
+}
+
+// `keifront --cli spec-lock [--json] PATH`: freeze the contracts of the
+// package in its record.
+pub fn spec_lock_cmd(io: Io, args: [Str]) -> Int {
+    var as_json = false
+    var path = "."
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        if args[i] == "--json" {
+            as_json = true
+        } else {
+            path = args[i]
+        }
+        i = i + 1
+    }
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), as_json, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let file = lock_file(path)
+    let had = fs.is_file(io, file) || fs.is_dir(io, file)
+    if !had {
+        let r = applicable(io, path)
+        if r.error != "" {
+            os.eprint(io, "error[K0604]: " + r.error + "\n")
+            return 1
+        }
+    }
+    let g = program(f.core)
+    let before = check(io, path, g)
+    let es = entries(g, io)
+    match fs.write(io, file, record_text(es)) {
+        Ok(_) => {}
+        Err(e) => {
+            os.eprint(io, "error: cannot write " + file + ": " + fs.describe(e) + "\n")
+            return 1
+        }
+    }
+    var changes = array(0, "")
+    if had {
+        var k = 0
+        while k < len(before)
+            invariant 0 <= k
+            decreases len(before) - k
+        {
+            changes = push(changes, before[k].msg)
+            k = k + 1
+        }
+    }
+    let nf = group_count(es, "functions")
+    let nd = group_count(es, "definitions")
+    let nt = group_count(es, "types")
+    if as_json {
+        var cs = array(0, json.Null)
+        cs = []
+        var k = 0
+        while k < len(changes)
+            invariant 0 <= k
+            decreases len(changes) - k
+        {
+            cs = push(cs, text(changes[k]))
+            k = k + 1
+        }
+        var ms = [member("ok", json.Bool(true))]
+        ms = push(ms, member("file", text(file)))
+        ms = push(ms, member("functions", json.int(nf)))
+        ms = push(ms, member("definitions", json.int(nd)))
+        ms = push(ms, member("types", json.int(nt)))
+        ms = push(ms, member("accepted_changes", json.Arr(cs)))
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+    } else {
+        var o = ""
+        var k = 0
+        while k < len(changes)
+            invariant 0 <= k
+            decreases len(changes) - k
+        {
+            o = o + "accepted: " + changes[k] + "\n"
+            k = k + 1
+        }
+        os.eprint(io, o + "wrote " + file + ": " + to_str(nf) + " contract(s), " + to_str(nd) + " definition(s), " + to_str(nt) + " type(s) frozen\n")
+    }
+    return 0
+}
+
+fn group_count(es: [Entry], group: Str) -> Int {
+    var n = 0
+    var i = 0
+    while i < len(es)
+        invariant 0 <= i && i <= len(es) && 0 <= n && n <= i
+        decreases len(es) - i
+    {
+        if es[i].group == group {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}

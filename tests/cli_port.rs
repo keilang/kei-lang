@@ -191,6 +191,78 @@ fn protocols_report_what_the_rust_command_reported() {
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
 
+/// A command, after an edit of a file (FILE, FROM, TO) when there is one.
+type Step<'a> = (&'a [&'a str], Option<(&'a str, &'a str, &'a str)>);
+
+/// `kei fix` and `kei spec-lock` (roadmap R6d9): the same report, the
+/// same exit status, and the same files written, each command working on
+/// its own copy.
+#[test]
+fn fix_and_spec_lock_write_what_the_rust_commands_wrote() {
+    let tmp = std::env::temp_dir().join(format!("kei-cli-port-fix-{}", std::process::id()));
+    struct Gone(std::path::PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = Gone(tmp);
+    // what the command did in a fresh copy of `files`: its output, and
+    // the files afterwards
+    let outcome = |rust: bool, files: &[(&str, String)], steps: &[Step]| {
+        let d = dir.0.join(if rust { "rust" } else { "kei" });
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for (name, text) in files {
+            std::fs::write(d.join(name), text).unwrap();
+        }
+        let mut log = vec![];
+        for (args, edit) in steps {
+            if let Some((file, from, to)) = edit {
+                let p = d.join(file);
+                let t = std::fs::read_to_string(&p).unwrap().replacen(from, to, 1);
+                std::fs::write(&p, t).unwrap();
+            }
+            log.push(format!("{:?}", run(&d, args, rust)));
+        }
+        let mut names: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.path()).collect();
+        names.sort();
+        for p in names {
+            log.push(format!("{}: {}", p.file_name().unwrap().to_string_lossy(), std::fs::read_to_string(&p).unwrap_or_default()));
+        }
+        log
+    };
+    let mut differ = vec![];
+    for b in files("tests/fix", "broken") {
+        let text = std::fs::read_to_string(root().join(&b)).unwrap();
+        for flags in [&[][..], &["--json"], &["--dry-run"], &["--dry-run", "--json"]] {
+            let mut args = vec!["fix"];
+            args.extend(flags);
+            args.push("x.kei");
+            let steps: &[Step] = &[(&args, None)];
+            let files = [("x.kei", text.clone())];
+            if outcome(true, &files, steps) != outcome(false, &files, steps) {
+                differ.push(format!("kei {} on {b}", args.join(" ")));
+            }
+        }
+    }
+    let p = "pub fn inc(x: Int) -> Int\n    requires x < 100\n    ensures result > x\n{\n    return x + 1\n}\n\npub struct P {\n    a: Int,\n}\n";
+    let files = [("p.kei", p.to_string()), ("bad.kei", "fn broken( -> Int {\n".to_string())];
+    let steps: &[Step] = &[
+        (&["spec-lock", "p.kei"], None),
+        (&["spec-lock", "--json", "bad.kei"], None),
+        (&["check", "p.kei"], Some(("p.kei", "x < 100", "x < 50"))),
+        (&["fix", "p.kei"], None),
+        (&["spec-lock", "p.kei"], None),
+        (&["spec-lock", "--json", "p.kei"], Some(("p.kei", "x < 50", "x < 10"))),
+        (&["spec-lock", "."], None),
+    ];
+    if outcome(true, &files, steps) != outcome(false, &files, steps) {
+        differ.push(format!("spec-lock: rust {:?}\nkei {:?}", outcome(true, &files, steps), outcome(false, &files, steps)));
+    }
+    assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
+}
+
 /// `kei build` and `kei run` (roadmap R6d8): the same diagnostics, the
 /// same refusal or acceptance of unproven functions, the same program, and
 /// with `kei run` the same output and exit status.
