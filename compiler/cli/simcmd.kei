@@ -1,0 +1,517 @@
+// `kei test --simulate` (roadmap C4; ADR 0071, R6d10): the package's
+// `main` built for the deterministic scheduler of the runtime and run once
+// per seed, from the given seed on. A run fails when it does not exit with
+// status 0; the smallest failing seed is reported, with the command that
+// replays it.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/encoding"
+import "std/rand"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+
+// One run: its seed; how it ended (an exit status, or a signal when
+// `signaled`; `timed_out` when it was stopped after the time limit); what
+// it wrote; and what the scheduler reported about it.
+struct SimRun {
+    seed: Str,
+    ran: Bool,
+    status: Int,
+    signaled: Bool,
+    timed_out: Bool,
+    out: Str,
+    err: Str,
+    steps: Int,
+    time_ms: Int,
+    schedule: Str,
+}
+
+// Real time a run may take, in seconds (its virtual time is not limited).
+fn wall_secs() -> Int {
+    return 60
+}
+
+// `keifront --cli simulate [--json] [-n N] [--seed S] [--jobs J] PATH`.
+pub fn simulate_cmd(io: Io, args: [Str]) -> Int {
+    var as_json = false
+    var n = 1000
+    var seed_text = "42"
+    var jobs = 1
+    var path = "."
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--json" {
+            as_json = true
+        } else if (a == "-n" || a == "--seed" || a == "--jobs") && i < len(args) - 1 {
+            if a == "-n" {
+                n = small_count(args[i + 1])
+            } else if a == "--seed" {
+                seed_text = args[i + 1]
+            } else {
+                jobs = small_count(args[i + 1])
+            }
+            i = i + 1
+        } else {
+            path = a
+        }
+        i = i + 1
+    }
+    if jobs < 1 {
+        jobs = 1
+    }
+    if jobs > 256 {
+        jobs = 256
+    }
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), as_json, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let lds = check_core(io, path, f.core)
+    if len(lds) > 0 {
+        emit(io, notes_of(io, lds), as_json, false)
+        return 1
+    }
+    if !gen.has_main(f.units) {
+        let hint = "`kei test --simulate` runs the package's `main` under the deterministic scheduler"
+        emit_plain(io, notes_of(io, [load.Diag { code: "K0211", file: path, line: 0, col: 0, msg: "no `main` function in the main package", hint: hint, reason: "" }]), as_json)
+        return 1
+    }
+    let c = gen.generate_simulation(f.units)
+    let stem = stem_of(io, path) + "-sim"
+    let work = path_join(temp_dir(io), "kei-sim-" + encoding.hex_encode(rand.bytes(io, 8)))
+    match fs.mkdir_all(io, work) {
+        Ok(_) => {}
+        Err(e) => {
+            emit_plain(io, notes_of(io, [k0501(path, "cannot create " + work + ": " + fs.describe(e))]), as_json)
+            return 1
+        }
+    }
+    let cpath = c_file(io, c, stem, work)
+    if cpath == "" {
+        remove_all(io, work, 2)
+        emit_plain(io, notes_of(io, [k0501(path, "cannot write the C program")]), as_json)
+        return 1
+    }
+    let bin = path_join(work, stem)
+    let built = cc(io, cpath, bin, path_join(work, "cc.err"), ["-O2"], "", "")
+    if !built.ok {
+        remove_all(io, work, 2)
+        emit_plain(io, notes_of(io, [k0501(path, "C compiler failed:\n" + built.err)]), as_json)
+        return 1
+    }
+    var runs = n
+    if runs < 1 {
+        runs = 1
+    }
+    let first = u64_decimal(seed_text)
+    // the runs, a batch of `jobs` at a time, until one fails; the report
+    // names the smallest failing seed, whatever the batch size
+    var results = array(0, no_run(""))
+    results = []
+    var failed = -1
+    var k = 0
+    while k < runs && failed < 0
+        invariant 0 <= k
+        decreases runs - k
+    {
+        // a round: `jobs` chunks of up to `chunk_len()` seeds
+        var m = jobs * chunk_len()
+        if m > runs - k {
+            m = runs - k
+        }
+        let batch = sim_batch(io, bin, work, first, k, m, jobs)
+        var j = 0
+        while j < len(batch) && failed < 0
+            invariant 0 <= j
+            decreases len(batch) - j
+        {
+            var r = batch[j]
+            if !sim_ok(r) {
+                failed = len(results)
+            } else if runs > 1 {
+                // only a failure's output (or a single run's) is shown
+                r.out = ""
+                r.err = ""
+            }
+            results = push(results, r)
+            j = j + 1
+        }
+        k = k + m
+    }
+    remove_all(io, work, 2)
+    var done = runs
+    if failed >= 0 && failed < 1000000000 {
+        done = failed + 1
+    }
+    var max_steps = 0
+    var max_time = 0
+    var q = 0
+    while q < len(results)
+        invariant 0 <= q
+        decreases len(results) - q
+    {
+        if results[q].steps > max_steps {
+            max_steps = results[q].steps
+        }
+        if results[q].time_ms > max_time {
+            max_time = results[q].time_ms
+        }
+        q = q + 1
+    }
+    let first_text = u64_text(first)
+    if as_json {
+        var ms = [member("path", text(path))]
+        ms = push(ms, member("simulate", json.Bool(true)))
+        ms = push(ms, member("seed", json.Num(first_text)))
+        ms = push(ms, member("runs", json.int(done)))
+        ms = push(ms, member("ok", json.Bool(failed < 0)))
+        ms = push(ms, member("max_steps", json.int(max_steps)))
+        ms = push(ms, member("max_time_ms", json.int(max_time)))
+        if failed >= 0 && failed < len(results) {
+            ms = push(ms, member("failure", run_json(results[failed])))
+        } else if runs == 1 && len(results) > 0 {
+            ms = push(ms, member("run", run_json(results[0])))
+        }
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+    } else if failed >= 0 && failed < len(results) {
+        let fr = results[failed]
+        if fr.out != "" && runs == 1 {
+            os.print(io, fr.out)
+        }
+        var msg = path + ": error[K0402]: simulation failed with seed " + fr.seed + " (run " + to_str(done) + " of " + to_str(runs) + "): " + reason(fr)
+        let ls = text_lines(fr.err)
+        var from = len(ls) - 20
+        if from < 0 {
+            from = 0
+        }
+        var l = from
+        while l < len(ls)
+            invariant 0 <= l
+            decreases len(ls) - l
+        {
+            msg = msg + "\n    " + ls[l]
+            l = l + 1
+        }
+        msg = msg + "\n  reproduce: kei test " + path + " --simulate --seed " + fr.seed + " -n 1"
+        os.eprint(io, msg + "\n")
+    } else {
+        if runs == 1 && len(results) > 0 {
+            os.print(io, results[0].out)
+        }
+        var plural = "s"
+        if runs == 1 {
+            plural = ""
+        }
+        os.eprint(io,
+            "  pass    simulation of `main` (" + to_str(runs) + " seed" + plural + " from " + first_text + "; at most " + to_str(max_steps) + " scheduling steps and "
+            + to_str(max_time) + " ms of virtual time)\n")
+    }
+    if failed >= 0 {
+        return 1
+    }
+    return 0
+}
+
+fn no_run(seed: Str) -> SimRun {
+    return SimRun { seed: seed, ran: false, status: 0, signaled: false, timed_out: false, out: "", err: "", steps: 0, time_ms: 0, schedule: "" }
+}
+
+fn sim_ok(r: SimRun) -> Bool {
+    return r.ran && !r.signaled && r.status == 0 && !r.timed_out
+}
+
+// Why a run failed.
+fn reason(r: SimRun) -> Str {
+    if r.timed_out {
+        return "the run did not end within " + to_str(wall_secs()) + " s of real time"
+    }
+    if !r.ran {
+        return "the program did not run"
+    }
+    if r.signaled {
+        return "the program was killed by signal " + to_str(r.status)
+    }
+    if r.status == 101 {
+        return "a runtime check failed"
+    }
+    if r.status == 105 {
+        return "every task waits for another (deadlock)"
+    }
+    if r.status == 106 {
+        return "the program did not finish (livelock, or a loop that never ends)"
+    }
+    return "the program exited with status " + to_str(r.status)
+}
+
+fn run_json(r: SimRun) -> json.Json {
+    var ms = [member("seed", json.Num(r.seed))]
+    ms = push(ms, member("ok", json.Bool(sim_ok(r))))
+    if r.ran && !r.signaled {
+        ms = push(ms, member("status", json.int(r.status)))
+    } else {
+        ms = push(ms, member("status", json.Null))
+    }
+    if r.ran && r.signaled {
+        ms = push(ms, member("signal", json.int(r.status)))
+    } else {
+        ms = push(ms, member("signal", json.Null))
+    }
+    ms = push(ms, member("steps", json.int(r.steps)))
+    ms = push(ms, member("time_ms", json.int(r.time_ms)))
+    ms = push(ms, member("schedule", text(r.schedule)))
+    ms = push(ms, member("stdout", text(r.out)))
+    ms = push(ms, member("stderr", text(r.err)))
+    return json.Obj(ms)
+}
+
+// How many seeds one shell runs in a row.
+fn chunk_len() -> Int {
+    return 32
+}
+
+// The runs `from` .. `from + m` (seeds `first` + k, wrapping), in order,
+// split into `jobs` chunks that run at once; a chunk stops at its first
+// failing run, and the runs end with the first chunk that failed.
+fn sim_batch(io: Io, bin: Str, work: Str, first: U64, from: Int, m: Int, jobs: Int) -> [SimRun] {
+    var out = array(0, no_run(""))
+    if m <= 0 || jobs <= 0 || jobs > 256 || from < 0 || from > 1000000000000 || m > 1000000000 {
+        return out
+    }
+    var size = (m + jobs - 1) / jobs
+    if size < 1 {
+        size = 1
+    }
+    var chunks = array(0, Chunk { at: 0, runs: out })
+    scope s {
+        let done: Chan<Chunk> = s.channel(capacity(jobs))
+        var tasks = 0
+        var j = 0
+        while j < m
+            invariant 0 <= j && 0 <= tasks
+            decreases m - j
+        {
+            var seeds = array(0, "")
+            var q = j
+            while q < m && q < j + size
+                invariant j <= q
+                decreases m - q
+            {
+                seeds = push(seeds, u64_text(wrapping_add(first, u64_from((from + q) % 4294967296))))
+                q = q + 1
+            }
+            s.spawn(sim_chunk, io, done, bin, work, seeds, tasks)
+            if tasks < 1000000000 {
+                tasks = tasks + 1
+            }
+            j = q
+        }
+        chunks = array(tasks, Chunk { at: 0, runs: out })
+        var got = 0
+        while got < tasks
+            invariant 0 <= got
+            decreases tasks - got
+        {
+            match done.recv() {
+                Some(c) => {
+                    if 0 <= c.at && c.at < len(chunks) {
+                        chunks[c.at] = c
+                    }
+                }
+                None => {}
+            }
+            got = got + 1
+        }
+    }
+    var c = 0
+    var stop = false
+    while c < len(chunks) && !stop
+        invariant 0 <= c
+        decreases len(chunks) - c
+    {
+        let rs = chunks[c].runs
+        var i = 0
+        while i < len(rs)
+            invariant 0 <= i
+            decreases len(rs) - i
+        {
+            out = push(out, rs[i])
+            if !sim_ok(rs[i]) {
+                stop = true
+            }
+            i = i + 1
+        }
+        c = c + 1
+    }
+    return out
+}
+
+// The runs of a chunk, for the task that made them.
+struct Chunk {
+    at: Int,
+    runs: [SimRun],
+}
+
+fn sim_chunk(io: Io, done: Send<Chunk>, bin: Str, work: Str, seeds: [Str], at: Int) {
+    let sent = done.send(Chunk { at: at, runs: sim_runs(io, bin, work, seeds) })
+}
+
+// The runs with these seeds, one after another until one fails, each
+// stopped after `wall_secs` seconds of real time: by timeout(1) when the
+// system has it, else by a watchdog of its own.
+fn sim_runs(io: Io, bin: Str, work: Str, seeds: [Str]) -> [SimRun] {
+    let script = "bin=$1; dir=$2; limit=$3; shift 3\n"
+        + "for s in \"$@\"; do\n"
+        + "  if command -v timeout >/dev/null 2>&1; then\n"
+        + "    KEI_SIM_SEED=$s KEI_SIM_REPORT=1 timeout -s KILL \"$limit\" \"$bin\" </dev/null >\"$dir/out-$s\" 2>\"$dir/err-$s\"; st=$?\n"
+        + "    [ $st -eq 137 ] && : >\"$dir/timed-out-$s\"\n"
+        + "  else\n"
+        + "    KEI_SIM_SEED=$s KEI_SIM_REPORT=1 \"$bin\" </dev/null >\"$dir/out-$s\" 2>\"$dir/err-$s\" & p=$!\n"
+        + "    sh -c 'sleep \"$1\" & w=$!; trap \"kill $w 2>/dev/null; exit 0\" TERM; wait $w; kill -9 \"$2\" 2>/dev/null && : >\"$3\"' _ \"$limit\" $p \"$dir/timed-out-$s\" >/dev/null 2>&1 </dev/null & w=$!\n"
+        + "    wait $p; st=$?\n"
+        + "    kill $w 2>/dev/null; wait $w 2>/dev/null\n"
+        + "  fi\n"
+        + "  echo $st >\"$dir/status-$s\"\n"
+        + "  [ $st -eq 0 ] || exit 0\n"
+        + "done\n"
+    var argv = ["sh", "-c", script, "kei-sim", bin, work, to_str(wall_secs())]
+    var i = 0
+    while i < len(seeds)
+        invariant 0 <= i
+        decreases len(seeds) - i
+    {
+        argv = push(argv, seeds[i])
+        i = i + 1
+    }
+    let o = os.run_io(io, argv, "")
+    var out = array(0, no_run(""))
+    i = 0
+    var go = true
+    while i < len(seeds) && go
+        invariant 0 <= i
+        decreases len(seeds) - i
+    {
+        let r = sim_result(io, work, seeds[i])
+        if !r.ran {
+            go = false
+        } else {
+            out = push(out, r)
+            if !sim_ok(r) {
+                go = false
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// What the run with the seed left in `work`; not `ran` when it did not run.
+fn sim_result(io: Io, work: Str, seed: Str) -> SimRun {
+    var r = no_run(seed)
+    var st = ""
+    match fs.read(io, path_join(work, "status-" + seed)) {
+        Ok(t) => {
+            st = trim_newlines(t)
+        }
+        Err(e) => {
+            return r
+        }
+    }
+    let status = small_number(st)
+    if st == "" || status > 255 {
+        return r
+    }
+    r.ran = true
+    if status > 128 {
+        r.signaled = true
+        r.status = status - 128
+    } else {
+        r.status = status
+    }
+    if fs.is_file(io, path_join(work, "timed-out-" + seed)) {
+        r.timed_out = true
+        r.signaled = true
+        r.status = 9
+    }
+    match fs.read(io, path_join(work, "out-" + seed)) {
+        Ok(t) => {
+            r.out = t
+        }
+        Err(e) => {}
+    }
+    var errtext = ""
+    match fs.read(io, path_join(work, "err-" + seed)) {
+        Ok(t) => {
+            errtext = t
+        }
+        Err(e) => {}
+    }
+    // the runtime's last line names the interleaving (after a newline of
+    // its own); what comes before it is the program's
+    let c = cut_last(errtext, "\nkei-sim: seed=")
+    if c.found {
+        let kvs = words("kei-sim: seed=" + c.after)
+        var i = 0
+        while i < len(kvs)
+            invariant 0 <= i
+            decreases len(kvs) - i
+        {
+            let kv = cut(kvs[i], "=")
+            if kv.found && kv.before == "steps" {
+                r.steps = small_number(kv.after)
+            } else if kv.found && kv.before == "time_ms" {
+                r.time_ms = small_number(kv.after)
+            } else if kv.found && kv.before == "schedule" {
+                r.schedule = kv.after
+            }
+            i = i + 1
+        }
+        r.err = trim_newlines(c.before)
+    } else {
+        r.err = trim_newlines(errtext)
+    }
+    return r
+}
+
+// A count as the scheduler reports it; 0 when it is not one.
+fn small_number(s: Str) -> Int
+    ensures 0 <= result
+{
+    if s == "" || len(s) > 18 {
+        return 0
+    }
+    var v = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && 0 <= v && v < 1000000000000000000
+        decreases len(s) - i
+    {
+        let ch = s[i]
+        if ch < '0' || ch > '9' {
+            return 0
+        }
+        if v < 100000000000000000 {
+            v = v * 10 + (ch - '0')
+        }
+        i = i + 1
+    }
+    return v
+}
+
+fn trim_newlines(s: Str) -> Str {
+    var e = len(s)
+    while e > 0 && s[e - 1] == '\n'
+        invariant 0 <= e && e <= len(s)
+        decreases e
+    {
+        e = e - 1
+    }
+    return substr(s, 0, e)
+}

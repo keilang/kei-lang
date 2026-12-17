@@ -1913,6 +1913,23 @@ fn lean_discharge(path: &str, out: &mut verify::Outcome) {
 /// `kei export-lean [path]` (roadmap V6): write the obligations the solver
 /// cannot decide as Lean 4 statements, in a Lake project beside the package.
 fn cmd_export_lean(path: &str, o: &Opts) -> i32 {
+    if !front::rust_cli() && verify::kei_verifier() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let mut args: Vec<String> =
+            vec!["export-lean".into(), "--timeout".into(), o.timeout.to_string(), "--jobs".into(), cores.to_string()];
+        if let Some(fp) = vcache::verifier_fingerprint() {
+            args.extend(["--salt".to_string(), env!("CARGO_PKG_VERSION").to_string(), fp.to_string()]);
+        }
+        args.push(path.into());
+        let all: Vec<&str> = args.iter().map(String::as_str).collect();
+        return match front::kei_cli_args(&all) {
+            Ok(code) => code,
+            Err((mut d, files)) => {
+                emit(&mut d, &files, o.json, json!({"ok": false}));
+                1
+            }
+        };
+    }
     let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
@@ -2513,6 +2530,15 @@ fn simulation_c(path: &str, prog: &Program) -> String {
 /// times. A run fails when it does not exit with status 0; the smallest
 /// failing seed is reported, with the command that replays it.
 fn cmd_simulate(path: &str, o: &Opts) -> i32 {
+    if !front::rust_cli() && !front::rust_codegen() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).to_string();
+        let (n, seed) = (o.n.to_string(), o.seed.to_string());
+        let mut args = vec!["simulate", "-n", &n, "--seed", &seed, "--jobs", &cores];
+        if o.json {
+            args.push("--json");
+        }
+        return kei_command(&args, path, o);
+    }
     let c = match front(path, o) {
         Ok(c) => c,
         Err(code) => return code,
