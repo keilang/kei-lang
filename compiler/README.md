@@ -1,8 +1,8 @@
 # compiler/: Kei written in Kei
 
-The path to a self-hosted compiler. Each piece is a Kei package that is
-verified, and `tests/cases/selfhost.json` checks that it builds fully
-verified and reads every Kei file of the repository.
+The path to a self-hosted compiler. Each piece is a verified Kei package;
+`tests/cases/selfhost.json` checks that it builds fully verified and reads
+every Kei file in the repository.
 
 | Package | Status | Checked against |
 |---|---|---|
