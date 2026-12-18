@@ -1,0 +1,34 @@
+// `edit FILE FROM TO` replaces the first FROM in FILE with TO, for the cases
+// of tests/cases that change a source file. It fails when FILE has no FROM.
+
+import "std/os"
+import "std/strings"
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 3 {
+        os.eprint(io, "usage: edit FILE FROM TO\n")
+        os.exit(io, 2)
+        return
+    }
+    match os.read_file(io, argv[0]) {
+        os.Content(text) => {
+            match strings.cut(text, argv[1]) {
+                Some(c) => {
+                    if !os.write_file(io, argv[0], c.before + argv[2] + c.after) {
+                        os.eprint(io, "edit: cannot write " + argv[0] + "\n")
+                        os.exit(io, 1)
+                    }
+                }
+                None => {
+                    os.eprint(io, "edit: " + argv[0] + " has no " + argv[1] + "\n")
+                    os.exit(io, 1)
+                }
+            }
+        }
+        os.ReadError(e) => {
+            os.eprint(io, "edit: cannot read " + argv[0] + ": " + e + "\n")
+            os.exit(io, 1)
+        }
+    }
+}
