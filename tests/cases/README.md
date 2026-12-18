@@ -2,9 +2,9 @@
 
 Each `*.json` file here is a list of cases that `compiler/testrun` runs
 (roadmap R6e4, [ADR 0072](../../docs/adr/0072-kei-driver.md)). A case runs
-`kei` with some arguments (`"args"`) or a short shell script (`"sh"`, with
+`kei` with arguments (`"args"`) or a short shell script (`"sh"`, with
 the `kei` under test in `$KEI` and a temporary directory in `$T`) and
-compares the exit status, standard output and error, and JSON output with
+compares the exit status, standard output, standard error, and JSON output with
 what it expects; the format is described at the top of
 [`compiler/testrun/main.kei`](../../compiler/testrun/main.kei).
 
@@ -37,7 +37,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | `tests/mcp.rs` (all tests) | `mcp.json` |
 | `tests/modular.rs` (all tests) | `modular.json` |
 | `tests/ord.rs` (all tests) | `ord.json` |
-| `tests/reasons.rs` (all tests) | `reasons.json` (one case per error file of tests/chan, tests/scope and tests/ui) |
+| `tests/reasons.rs` (all tests) | `reasons.json` (one case per error file in `tests/chan`, `tests/scope` and `tests/ui`) |
 | `tests/recursive.rs` (all tests) | `recursive.json` |
 | `tests/replay.rs` (all tests) | `replay.json` |
 | `tests/review.rs` (all tests) | `review.json` |
