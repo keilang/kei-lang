@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 追加
+- `kei cert --diff` を Kei 製にした（ロードマップ R6d13、ADR 0071）: 2 つの証明書の列を比べて保証の変化を報告する処理を `keifront` が行う。壊れた JSON を読んだときの理由の文言は `std/json` のものになる。`KEI_RUST_CLI=1` で Rust 版に戻せる
+- `kei cert` を Kei 製にした（ロードマップ R6d12、ADR 0071）: 証明・PBT・プロトコルの探索・仕様の検査の結果を `keifront` が証明書にまとめる。契約・本体・定義のハッシュは Rust 版と同じ値になる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei verify --spec-check` と `kei verify --stability` を Kei 製にした（ロードマップ R6d11、ADR 0071）: 仕様の検査の問い合わせや、種を変えて繰り返す証明を `keifront` が配る。`--stability` は 1 回ごとの区切りを待たずに次の回の証明を始めるので、Rust 版より少し速い。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei test --simulate` と `kei export-lean` を Kei 製にした（ロードマップ R6d10、ADR 0071）: 決定的スケジューラでの実行は、種を 32 個ずつ 1 つのシェルで回し、そのかたまりをコア数ぶん並行に走らせる（Rust 版と同じ速さ）。報告は最初に失敗した種より前の結果だけから作るので、並行実行の進み具合で `max_steps` が変わらない。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei fix` と `kei spec-lock` を Kei 製にした（ロードマップ R6d9、ADR 0071）: 修正案を当てて誤りが消えたかを確かめる処理と、凍結の記録を書く処理を `keifront` が行う。`tests/cli_port.rs` が出力・終了コード・書き換えたファイルを Rust 版と比べる。`KEI_RUST_CLI=1` で Rust 版に戻せる

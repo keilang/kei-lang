@@ -1,0 +1,1040 @@
+// `kei cert --diff OLD NEW` (ADR 0071, roadmap R6d13): what changed in
+// assurance between two certificate streams, as src/main.rs cert_diff
+// reported it. Lowered levels, removed functions, new escapes and new
+// trusted externs fail (K0603); contract changes are listed for review.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/strmap"
+
+// `keifront --cli cert-diff [--json] OLD NEW`: the changes on standard
+// error (or as JSON on standard output); the exit status says whether the
+// assurance was kept.
+pub fn cert_diff_cmd(io: Io, args: [Str]) -> Int {
+    var as_json = false
+    var files = array(0, "")
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        if args[i] == "--json" {
+            as_json = true
+        } else if !starts(args[i], "--") {
+            files = push(files, args[i])
+        }
+        i = i + 1
+    }
+    if len(files) != 2 {
+        os.eprint(io, "usage: kei cert --diff OLD.json NEW.json [--json]\n")
+        return 2
+    }
+    let a = read_certs(io, files[0])
+    if !a.ok {
+        os.eprint(io, "kei: " + a.err + "\n")
+        return 1
+    }
+    let b = read_certs(io, files[1])
+    if !b.ok {
+        os.eprint(io, "kei: " + b.err + "\n")
+        return 1
+    }
+    let changes = cert_changes(a.v, b.v)
+    var failing = 0
+    var k = 0
+    while k < len(changes)
+        invariant 0 <= k && 0 <= failing && failing <= k
+        decreases len(changes) - k
+    {
+        if fails(changes[k]) {
+            failing = failing + 1
+        }
+        k = k + 1
+    }
+    if as_json {
+        var ms = [member("ok", json.Bool(failing == 0))]
+        ms = push(ms, member("changes", json.Arr(changes)))
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+    } else {
+        var o = ""
+        k = 0
+        while k < len(changes)
+            invariant 0 <= k
+            decreases len(changes) - k
+        {
+            o = o + change_line(changes[k]) + "\n"
+            k = k + 1
+        }
+        if failing == 0 {
+            o = o + "assurance kept\n"
+        } else {
+            o = o + "assurance lowered: " + to_str(failing) + " change(s) need review\n"
+        }
+        os.eprint(io, o)
+    }
+    if failing == 0 {
+        return 0
+    }
+    return 1
+}
+
+fn fails(c: json.Json) -> Bool {
+    match json.get(c, "fails") {
+        Some(v) => {
+            match json.as_bool(v) {
+                Some(x) => {
+                    return x
+                }
+                None => {
+                    return false
+                }
+            }
+        }
+        None => {
+            return false
+        }
+    }
+}
+
+// `error[K0603]: KIND NAME (FROM -> TO)` or `note: ...`.
+fn change_line(c: json.Json) -> Str {
+    var mark = "note"
+    if fails(c) {
+        mark = "error[K0603]"
+    }
+    let from = json.get(c, "from")
+    let to = json.get(c, "to")
+    var detail = ""
+    match from {
+        Some(f) => {
+            match to {
+                Some(t) => {
+                    detail = " (" + str_or_empty(f) + " -> " + str_or_empty(t) + ")"
+                }
+                None => {
+                    detail = " (was " + str_or_empty(f) + ")"
+                }
+            }
+        }
+        None => {
+            match to {
+                Some(t) => {
+                    detail = " (" + str_or_empty(t) + ")"
+                }
+                None => {}
+            }
+        }
+    }
+    return mark + ": " + member_text(c, "kind") + " " + member_text(c, "name") + detail
+}
+
+fn str_or_empty(v: json.Json) -> Str {
+    match json.as_str(v) {
+        Some(s) => {
+            return s
+        }
+        None => {
+            return ""
+        }
+    }
+}
+
+// The certificates of a file (`kei cert dir/...` writes one per package),
+// or why it cannot be read.
+struct Certs {
+    ok: Bool,
+    err: Str,
+    v: [json.Json],
+}
+
+fn read_certs(io: Fs, file: Str) -> Certs {
+    var text = ""
+    match fs.read(io, file) {
+        Ok(t) => {
+            text = t
+        }
+        Err(e) => {
+            return Certs { ok: false, err: "cannot read " + file + ": " + io_text(e), v: [] }
+        }
+    }
+    let pieces = stream_values(text)
+    var out = array(0, json.Null)
+    out = []
+    var i = 0
+    while i < len(pieces)
+        invariant 0 <= i
+        decreases len(pieces) - i
+    {
+        match json.parse_with(pieces[i].text, json.Options { max_depth: 1000, max_bytes: 1073741824 }) {
+            Ok(v) => {
+                out = push(out, v)
+            }
+            Err(e) => {
+                var at = len(text)
+                let p = pieces[i].at
+                if 0 <= p && p <= len(text) && 0 <= e.at && e.at <= len(text) - p {
+                    at = p + e.at
+                }
+                return Certs { ok: false, err: file + ": not a certificate stream: " + e.reason + " at " + line_col(text, at), v: [] }
+            }
+        }
+        i = i + 1
+    }
+    return Certs { ok: true, err: "", v: out }
+}
+
+// "line L column C" of a byte offset, counted from 1 as serde_json does.
+fn line_col(text: Str, at: Int) -> Str {
+    var line = 1
+    var col = 1
+    var i = 0
+    while i < at && i < len(text) && i < big()
+        invariant 0 <= i && 1 <= line && 1 <= col && line <= i + 1 && col <= i + 1
+        decreases len(text) - i
+    {
+        if text[i] == '\n' {
+            line = line + 1
+            col = 1
+        } else {
+            col = col + 1
+        }
+        i = i + 1
+    }
+    return "line " + to_str(line) + " column " + to_str(col)
+}
+
+// How Rust's standard library describes a failed read on Linux.
+fn io_text(e: fs.Error) -> Str {
+    if e.kind is fs.NotFound {
+        return "No such file or directory (os error 2)"
+    }
+    if e.kind is fs.Denied {
+        return "Permission denied (os error 13)"
+    }
+    if e.kind is fs.IsDir {
+        return "Is a directory (os error 21)"
+    }
+    if e.kind is fs.NotDir {
+        return "Not a directory (os error 20)"
+    }
+    return e.message
+}
+
+// The JSON values that follow one another in s, separated by
+// whitespace. A value that does not end is the rest of the text (its parse
+// then says what is wrong).
+struct Piece {
+    at: Int,
+    text: Str,
+}
+
+fn stream_values(s: Str) -> [Piece] {
+    var out = array(0, Piece { at: 0, text: "" })
+    out = []
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' {
+            i = i + 1
+        } else {
+            let end = value_end(s, i)
+            out = push(out, Piece { at: i, text: substr(s, i, end) })
+            i = end
+        }
+    }
+    return out
+}
+
+// Where the value that starts at `at` ends.
+fn value_end(s: Str, at: Int) -> Int
+    requires 0 <= at && at < len(s)
+    ensures at < result && result <= len(s)
+{
+    var depth = 0
+    var in_str = false
+    var i = at
+    while i < len(s)
+        invariant at <= i && i <= len(s) && 0 <= depth && depth <= i - at
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if in_str {
+            if c == '\\' && i + 1 < len(s) {
+                i = i + 1
+            } else if c == '"' {
+                in_str = false
+                if depth == 0 {
+                    return i + 1
+                }
+            }
+        } else if c == '"' {
+            in_str = true
+        } else if c == '{' || c == '[' {
+            depth = depth + 1
+        } else if c == '}' || c == ']' {
+            if depth > 0 {
+                depth = depth - 1
+            }
+            if depth == 0 {
+                return i + 1
+            }
+        } else if depth == 0 && i > at && (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            return i
+        }
+        i = i + 1
+    }
+    return len(s)
+}
+
+// ---- what changed
+
+fn change(kind: Str, name: Str) -> [json.Member] {
+    return [member("kind", text(kind)), member("name", text(name))]
+}
+
+fn with_fails(ms: [json.Member], fail: Bool) -> [json.Member] {
+    return push(ms, member("fails", json.Bool(fail)))
+}
+
+fn with_note_of(ms: [json.Member], note: Str) -> [json.Member] {
+    return push(ms, member("note", text(note)))
+}
+
+// kind, name, [from], [to], fails, [note], in the order the Rust command
+// wrote them.
+fn made(kind: Str, name: Str, from: Option<json.Json>, to: Option<json.Json>, fail: Bool, note: Str) -> json.Json {
+    var ms = change(kind, name)
+    match from {
+        Some(f) => {
+            ms = push(ms, member("from", f))
+        }
+        None => {}
+    }
+    match to {
+        Some(t) => {
+            ms = push(ms, member("to", t))
+        }
+        None => {}
+    }
+    ms = with_fails(ms, fail)
+    if note != "" {
+        ms = with_note_of(ms, note)
+    }
+    return json.Obj(ms)
+}
+
+fn no_json() -> Option<json.Json> {
+    return None
+}
+
+fn some_json(v: json.Json) -> Option<json.Json> {
+    return Some(v)
+}
+
+// The functions, escapes and trusted externs of a stream of certificates,
+// each named `PATH::NAME`.
+struct Index {
+    fns: JMap,
+    escapes: [Str],
+    externs: [Str],
+}
+
+fn index_of_certs(certs: [json.Json]) -> Index
+    ensures strmap.ok(result.fns.idx)
+{
+    var fns = jmap()
+    var escapes = array(0, "")
+    var externs = array(0, "")
+    var c = 0
+    while c < len(certs)
+        invariant 0 <= c && strmap.ok(fns.idx)
+        decreases len(certs) - c
+    {
+        let path = member_text(certs[c], "path")
+        let fs_ = items(certs[c], "functions")
+        var i = 0
+        while i < len(fs_)
+            invariant 0 <= i && strmap.ok(fns.idx)
+            decreases len(fs_) - i
+        {
+            jput(&fns, path + "::" + member_text(fs_[i], "name"), fs_[i])
+            i = i + 1
+        }
+        let es = items(certs[c], "escapes")
+        i = 0
+        while i < len(es)
+            invariant 0 <= i
+            decreases len(es) - i
+        {
+            escapes = push(escapes, path + "::" + member_text(es[i], "kind") + ":" + member_text(es[i], "name"))
+            i = i + 1
+        }
+        let xs = items(certs[c], "trusted_externs")
+        i = 0
+        while i < len(xs)
+            invariant 0 <= i
+            decreases len(xs) - i
+        {
+            externs = push(externs, path + "::" + extern_name(xs[i]))
+            i = i + 1
+        }
+        c = c + 1
+    }
+    return Index { fns: fns, escapes: escapes, externs: externs }
+}
+
+// The elements of the array `key` of v; none when it is not an array.
+fn items(v: json.Json, key: Str) -> [json.Json] {
+    match json.get(v, key) {
+        Some(x) => {
+            match x {
+                json.Arr(xs) => {
+                    return xs
+                }
+                _ => {}
+            }
+        }
+        None => {}
+    }
+    return []
+}
+
+// A trusted extern is its name, or an object with its name and evidence.
+fn extern_name(e: json.Json) -> Str {
+    match json.as_str(e) {
+        Some(s) => {
+            return s
+        }
+        None => {
+            return member_text(e, "name")
+        }
+    }
+}
+
+// Assurance levels from strongest to weakest (src/review.rs level_rank).
+fn level_rank(l: Str) -> Int {
+    if l == "proved+tested" {
+        return 6
+    }
+    if l == "proved" {
+        return 5
+    }
+    if l == "proved(lean)+tested" {
+        return 4
+    }
+    if l == "proved(lean)" {
+        return 3
+    }
+    if l == "tested" {
+        return 2
+    }
+    if l == "unverified" {
+        return 1
+    }
+    return 0
+}
+
+// The assurance of a protocol's invariants (src/protocols.rs).
+fn assurance_rank(a: Str) -> Int {
+    if a == "proved" {
+        return 3
+    }
+    if a == "complete" {
+        return 2
+    }
+    if a == "bounded" {
+        return 1
+    }
+    return 0
+}
+
+fn cert_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
+    let o = index_of_certs(old)
+    let n = index_of_certs(new)
+    var out = function_changes(o.fns, n.fns)
+    out = append_all(out, lock_changes(old, new))
+    out = append_all(out, definition_changes(old, new))
+    out = append_all(out, protocol_changes(old, new))
+    // certificates older than V10 do not list escapes: nothing to compare with
+    var old_lists = true
+    var c = 0
+    while c < len(old)
+        invariant 0 <= c
+        decreases len(old) - c
+    {
+        match json.get(old[c], "escapes") {
+            Some(x) => {}
+            None => {
+                old_lists = false
+            }
+        }
+        c = c + 1
+    }
+    var i = 0
+    while i < len(n.escapes)
+        invariant 0 <= i
+        decreases len(n.escapes) - i
+    {
+        if old_lists && !has(o.escapes, n.escapes[i]) {
+            out = push(out, made("escape_added", n.escapes[i], no_json(), no_json(), true, ""))
+        }
+        i = i + 1
+    }
+    // an extern is trusted once for the whole program: a new package that
+    // uses an already trusted extern (std/os.print) adds no new trust
+    var old_externs: strmap.Map<Bool> = strmap.new()
+    i = 0
+    while i < len(o.externs)
+        invariant 0 <= i && strmap.ok(old_externs)
+        decreases len(o.externs) - i
+    {
+        strmap.put(&old_externs, after_colons(o.externs[i]), true)
+        i = i + 1
+    }
+    i = 0
+    while i < len(n.externs)
+        invariant 0 <= i
+        decreases len(n.externs) - i
+    {
+        if !strmap.contains(old_externs, after_colons(n.externs[i])) {
+            out = push(out, made("trusted_extern_added", n.externs[i], no_json(), no_json(), true, ""))
+        }
+        i = i + 1
+    }
+    return append_all(out, evidence_changes(old, new))
+}
+
+fn append_all(xs: [json.Json], ys: [json.Json]) -> [json.Json] {
+    var out = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i
+        decreases len(ys) - i
+    {
+        out = push(out, ys[i])
+        i = i + 1
+    }
+    return out
+}
+
+// What follows the first "::" ("" when there is none).
+fn after_colons(s: Str) -> Str {
+    var i = 0
+    while i < len(s) - 1
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if s[i] == ':' && s[i + 1] == ':' {
+            return substr(s, i + 2, len(s))
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn function_changes(ofns: JMap, nfns: JMap) -> [json.Json]
+    requires strmap.ok(ofns.idx) && strmap.ok(nfns.idx)
+{
+    var out = array(0, json.Null)
+    out = []
+    let keys = sorted_keys(ofns, nfns)
+    var i = 0
+    while i < len(keys)
+        invariant 0 <= i
+        decreases len(keys) - i
+    {
+        let k = keys[i]
+        match jget(ofns, k) {
+            Some(a) => {
+                match jget(nfns, k) {
+                    Some(b) => {
+                        out = append_all(out, compared(k, a, b))
+                    }
+                    None => {
+                        out = push(out, made("removed", k, some_json(value_of(a, "level")), no_json(), true, ""))
+                    }
+                }
+            }
+            None => {
+                match jget(nfns, k) {
+                    Some(b) => {
+                        out = push(out, made("added", k, no_json(), some_json(value_of(b, "level")), false, ""))
+                        let nd = len(items(b, "declassifies"))
+                        if nd > 0 {
+                            out = push(out,
+                                made("declassify_added", k, no_json(), some_json(json.int(nd)), false,
+                                    "the new function makes secret values public: read each `declassify`"))
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// What changed in a function that both certificates list.
+fn compared(k: Str, a: json.Json, b: json.Json) -> [json.Json] {
+    var out = array(0, json.Null)
+    out = []
+    let la = member_text(a, "level")
+    let lb = member_text(b, "level")
+    if level_rank(lb) < level_rank(la) {
+        out = push(out, made("level_lowered", k, some_json(text(la)), some_json(text(lb)), true, ""))
+    } else if level_rank(lb) > level_rank(la) {
+        out = push(out, made("level_raised", k, some_json(text(la)), some_json(text(lb)), false, ""))
+    }
+    // a function that can now touch more of the outside world
+    let ca = strings_of(items(a, "capabilities"))
+    let cb = strings_of(items(b, "capabilities"))
+    var added = ""
+    var any = false
+    var i = 0
+    while i < len(cb)
+        invariant 0 <= i
+        decreases len(cb) - i
+    {
+        if !has(ca, cb[i]) && !has(ca, "Io") {
+            if any {
+                added = added + ", "
+            }
+            added = added + cb[i]
+            any = true
+        }
+        i = i + 1
+    }
+    if !json.is_null(value_of(a, "capabilities")) && any {
+        out = push(out, made("capabilities_added", k, no_json(), some_json(text(added)), false, "the function can now touch more of the outside world"))
+    }
+    // a function that makes more secrets public (ADR 0064)
+    let da = len(items(a, "declassifies"))
+    let db = len(items(b, "declassifies"))
+    if db > da {
+        out = push(out, made("declassify_added", k, no_json(), some_json(json.int(db)), false, "the function makes more secret values public: read each `declassify`"))
+    } else if db > 0 && !json.equal(value_of(a, "body_hash"), value_of(b, "body_hash")) {
+        out = push(out,
+            made("declassify_changed", k, no_json(), some_json(json.int(db)), false,
+                "the body of a function that makes secret values public changed: read each `declassify`"))
+    }
+    // certificates older than V10 carry no contract hash
+    let ha = value_of(value_of(a, "contract"), "hash")
+    let hb = value_of(value_of(b, "contract"), "hash")
+    if !json.is_null(ha) && !json.equal(ha, hb) {
+        out = push(out, made("contract_changed", k, no_json(), no_json(), false, "review the new contract"))
+    }
+    return out
+}
+
+// The strings of an array (others are left out).
+fn strings_of(xs: [json.Json]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        match json.as_str(xs[i]) {
+            Some(s) => {
+                out = push(out, s)
+            }
+            None => {}
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Frozen contracts (roadmap X5): a record that disappears lowers the
+// assurance; a changed one changes what is frozen and needs review.
+fn lock_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
+    let ol = locks(old)
+    let nl = locks(new)
+    var out = array(0, json.Null)
+    out = []
+    let ok = sort_strs(keys_of(ol))
+    var i = 0
+    while i < len(ok)
+        invariant 0 <= i
+        decreases len(ok) - i
+    {
+        let p = ok[i]
+        match jget(nl, p) {
+            None => {
+                out = push(out, made("spec_lock_removed", p, no_json(), no_json(), true, "the contracts are no longer frozen"))
+            }
+            Some(h) => {
+                match jget(ol, p) {
+                    Some(g) => {
+                        if !json.equal(g, h) {
+                            out = push(out, made("spec_lock_changed", p, no_json(), no_json(), false, "the frozen contracts changed: check that a human accepted them"))
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        i = i + 1
+    }
+    let nk = sort_strs(keys_of(nl))
+    i = 0
+    while i < len(nk)
+        invariant 0 <= i
+        decreases len(nk) - i
+    {
+        if !jhas(ol, nk[i]) {
+            out = push(out, made("spec_lock_added", nk[i], no_json(), no_json(), false, "the contracts are now frozen"))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn locks(certs: [json.Json]) -> JMap
+    ensures strmap.ok(result.idx)
+{
+    var m = jmap()
+    var c = 0
+    while c < len(certs)
+        invariant 0 <= c && strmap.ok(m.idx)
+        decreases len(certs) - c
+    {
+        let l = value_of(certs[c], "spec_lock")
+        if !json.is_null(l) {
+            jput(&m, member_text(certs[c], "path"), value_of(l, "hash"))
+        }
+        c = c + 1
+    }
+    return m
+}
+
+// A changed `spec fn` (or expression function used in contracts) changes
+// what the contracts that use it mean, although their text stays the same.
+fn definition_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
+    let od = definition_hashes(old)
+    let nd = definition_hashes(new)
+    var out = array(0, json.Null)
+    out = []
+    let ks = sort_strs(keys_of(od))
+    var i = 0
+    while i < len(ks)
+        invariant 0 <= i
+        decreases len(ks) - i
+    {
+        match jget(nd, ks[i]) {
+            Some(h) => {
+                match jget(od, ks[i]) {
+                    Some(g) => {
+                        if !json.equal(g, h) {
+                            out = push(out, made("definition_changed", ks[i], no_json(), no_json(), false, "contracts that use it now mean something else"))
+                        }
+                    }
+                    None => {}
+                }
+            }
+            None => {}
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn definition_hashes(certs: [json.Json]) -> JMap
+    ensures strmap.ok(result.idx)
+{
+    var m = jmap()
+    var c = 0
+    while c < len(certs)
+        invariant 0 <= c && strmap.ok(m.idx)
+        decreases len(certs) - c
+    {
+        let path = member_text(certs[c], "path")
+        let ds = items(certs[c], "definitions")
+        var i = 0
+        while i < len(ds)
+            invariant 0 <= i && strmap.ok(m.idx)
+            decreases len(ds) - i
+        {
+            jput(&m, path + "::" + member_text(ds[i], "name"), value_of(ds[i], "hash"))
+            i = i + 1
+        }
+        c = c + 1
+    }
+    return m
+}
+
+// The assurance of each protocol's invariants (ADR 0054): proved by
+// induction, every reachable state explored, or only up to a depth.
+fn protocol_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
+    let oa = protocol_assurance(old)
+    let na = protocol_assurance(new)
+    var out = array(0, json.Null)
+    out = []
+    let ks = sort_strs(keys_of(oa))
+    var i = 0
+    while i < len(ks)
+        invariant 0 <= i
+        decreases len(ks) - i
+    {
+        let a = text_at(oa, ks[i])
+        let b = text_at(na, ks[i])
+        if assurance_rank(b) < assurance_rank(a) {
+            out = push(out, made("protocol_assurance_lowered", ks[i], some_json(text(a)), some_json(text(b)), true, ""))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn protocol_assurance(certs: [json.Json]) -> JMap
+    ensures strmap.ok(result.idx)
+{
+    var m = jmap()
+    var c = 0
+    while c < len(certs)
+        invariant 0 <= c && strmap.ok(m.idx)
+        decreases len(certs) - c
+    {
+        let path = member_text(certs[c], "path")
+        let ps = items(certs[c], "protocols")
+        var i = 0
+        while i < len(ps)
+            invariant 0 <= i && strmap.ok(m.idx)
+            decreases len(ps) - i
+        {
+            match json.as_str(value_of(ps[i], "assurance")) {
+                Some(a) => {
+                    jput(&m, path + "::" + member_text(ps[i], "name"), text(a))
+                }
+                None => {}
+            }
+            i = i + 1
+        }
+        c = c + 1
+    }
+    return m
+}
+
+// The text stored under k, or "".
+fn text_at(m: JMap, k: Str) -> Str
+    requires strmap.ok(m.idx)
+{
+    match jget(m, k) {
+        Some(v) => {
+            return str_or_empty(v)
+        }
+        None => {
+            return ""
+        }
+    }
+}
+
+// The evidence for a trusted extern (roadmap V9): tested before and failed
+// or untested now lowers the assurance.
+fn evidence_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
+    let oe = extern_evidence(old)
+    let ne = extern_evidence(new)
+    var out = array(0, json.Null)
+    out = []
+    let ks = sort_strs(keys_of(ne))
+    var i = 0
+    while i < len(ks)
+        invariant 0 <= i
+        decreases len(ks) - i
+    {
+        if jhas(oe, ks[i]) {
+            let a = text_at(oe, ks[i])
+            let b = text_at(ne, ks[i])
+            if starts(a, "tested") && !starts(b, "tested") {
+                out = push(out, made("extern_evidence_lowered", ks[i], some_json(text(a)), some_json(text(b)), true, ""))
+            }
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(ks)
+        invariant 0 <= i
+        decreases len(ks) - i
+    {
+        let b = text_at(ne, ks[i])
+        if starts(b, "failed") && !jhas(oe, ks[i]) {
+            out = push(out, made("extern_test_failed", ks[i], no_json(), some_json(text(b)), true, ""))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn extern_evidence(certs: [json.Json]) -> JMap
+    ensures strmap.ok(result.idx)
+{
+    var m = jmap()
+    var c = 0
+    while c < len(certs)
+        invariant 0 <= c && strmap.ok(m.idx)
+        decreases len(certs) - c
+    {
+        let xs = items(certs[c], "trusted_externs")
+        var i = 0
+        while i < len(xs)
+            invariant 0 <= i && strmap.ok(m.idx)
+            decreases len(xs) - i
+        {
+            match json.as_str(value_of(xs[i], "evidence")) {
+                Some(ev) => {
+                    jput(&m, extern_name(xs[i]), text(ev))
+                }
+                None => {}
+            }
+            i = i + 1
+        }
+        c = c + 1
+    }
+    return m
+}
+
+// ---- keys in order
+
+fn keys_of(m: JMap) -> [Str]
+    requires strmap.ok(m.idx)
+{
+    var out = array(0, "")
+    var i = 0
+    while i < strmap.size(m.idx)
+        invariant 0 <= i
+        decreases strmap.size(m.idx) - i
+    {
+        out = push(out, strmap.key_at(m.idx, i))
+        i = i + 1
+    }
+    return out
+}
+
+// Values by key: the map holds where each value is.
+struct JMap {
+    idx: strmap.Map<Int>,
+    vals: [json.Json],
+}
+
+fn jmap() -> JMap
+    ensures strmap.ok(result.idx)
+{
+    return JMap { idx: strmap.new(), vals: [] }
+}
+
+// Put v under k (a later value replaces an earlier one).
+fn jput(inout m: JMap, k: Str, v: json.Json)
+    requires strmap.ok(m.idx)
+    ensures strmap.ok(m.idx)
+{
+    var idx = m.idx
+    m.idx = strmap.new()
+    var vals = m.vals
+    m.vals = []
+    match strmap.get(idx, k) {
+        Some(j) => {
+            if 0 <= j && j < len(vals) {
+                vals[j] = v
+            }
+        }
+        None => {
+            strmap.put(&idx, k, len(vals))
+            vals = push(vals, v)
+        }
+    }
+    m.idx = idx
+    m.vals = vals
+}
+
+fn jget(m: JMap, k: Str) -> Option<json.Json>
+    requires strmap.ok(m.idx)
+{
+    match strmap.get(m.idx, k) {
+        Some(j) => {
+            if 0 <= j && j < len(m.vals) {
+                return Some(m.vals[j])
+            }
+        }
+        None => {}
+    }
+    return None
+}
+
+fn jhas(m: JMap, k: Str) -> Bool
+    requires strmap.ok(m.idx)
+{
+    return strmap.contains(m.idx, k)
+}
+
+// The keys of both maps, sorted, without repeats.
+fn sorted_keys(a: JMap, b: JMap) -> [Str]
+    requires strmap.ok(a.idx) && strmap.ok(b.idx)
+{
+    var ks = keys_of(a)
+    let kb = keys_of(b)
+    var i = 0
+    while i < len(kb)
+        invariant 0 <= i
+        decreases len(kb) - i
+    {
+        if !jhas(a, kb[i]) {
+            ks = push(ks, kb[i])
+        }
+        i = i + 1
+    }
+    return sort_strs(ks)
+}
+
+// xs sorted by bytes (a merge sort, bottom up).
+fn sort_strs(xs: [Str]) -> [Str] {
+    if len(xs) >= big() {
+        return xs
+    }
+    var cur = xs
+    var w = 1
+    while w < len(cur)
+        invariant 1 <= w && len(cur) == len(xs) && len(xs) < big()
+        decreases len(cur) - w
+    {
+        var next = array(0, "")
+        var lo = 0
+        while lo < len(cur)
+            invariant 0 <= lo && lo <= len(cur) && len(next) == lo
+            decreases len(cur) - lo
+        {
+            let mid = min_int(lo + w, len(cur))
+            let hi = min_int(mid + w, len(cur))
+            var i = lo
+            var j = mid
+            while i < mid || j < hi
+                invariant lo <= i && i <= mid && mid <= j && j <= hi && len(next) == lo + (i - lo) + (j - mid)
+                decreases (mid - i) + (hi - j)
+            {
+                if j >= hi || (i < mid && !str_less(cur[j], cur[i])) {
+                    next = push(next, cur[i])
+                    i = i + 1
+                } else {
+                    next = push(next, cur[j])
+                    j = j + 1
+                }
+            }
+            lo = hi
+        }
+        cur = next
+        w = w * 2
+    }
+    return cur
+}
+
+fn min_int(a: Int, b: Int) -> Int
+    ensures result <= a && result <= b && (result == a || result == b)
+{
+    if a < b {
+        return a
+    }
+    return b
+}

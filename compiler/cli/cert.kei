@@ -1,0 +1,1628 @@
+// `kei cert` (ADR 0071, roadmap R6d12): the certificate of a package, as
+// src/main.rs cmd_cert writes it. Every function is proved again without
+// the cache, tested, and its protocols explored; the certificate records
+// for each function its level of evidence, its contract and a hash of it,
+// a hash of its body, what it calls and what it may touch, and the trusted
+// externs with their evidence.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/crypto"
+import "std/encoding"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
+
+// What `kei cert` is given.
+struct CertArgs {
+    as_json: Bool,
+    spec_check: Bool,
+    timeout: Int,
+    cores: Int,
+    n: Int,
+    seed: Str,
+    b: Bounds,
+    version: Str,
+    solver: Str,
+    path: Str,
+}
+
+fn cert_args(args: [Str]) -> CertArgs {
+    var a = CertArgs { as_json: false, spec_check: false, timeout: 10000, cores: 1, n: 1000, seed: "42", b: default_bounds(), version: "", solver: "z3", path: "" }
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let x = args[i]
+        if x == "--json" {
+            a.as_json = true
+        } else if x == "--spec-check" {
+            a.spec_check = true
+        } else if i < len(args) - 1 && (x == "--timeout" || x == "--jobs" || x == "-n" || x == "--seed" || x == "--depth" || x == "--max-states" || x == "--sequences" || x == "--steps" || x == "--kei-version" || x == "--solver") {
+            let v = args[i + 1]
+            if x == "--timeout" {
+                let t = decimal(v)
+                if 0 < t && t < 100000000 {
+                    a.timeout = t
+                }
+            } else if x == "--jobs" {
+                let t = decimal(v)
+                if 1 <= t && t <= 256 {
+                    a.cores = t
+                }
+            } else if x == "-n" {
+                a.n = small_count(v)
+            } else if x == "--seed" {
+                a.seed = v
+                a.b.seed = v
+            } else if x == "--depth" {
+                a.b.depth = small_count(v)
+            } else if x == "--max-states" {
+                a.b.max_states = small_count(v)
+            } else if x == "--sequences" {
+                a.b.sequences = small_count(v)
+            } else if x == "--steps" {
+                a.b.steps = small_count(v)
+            } else if x == "--kei-version" {
+                a.version = v
+            } else {
+                a.solver = v
+            }
+            i = i + 1
+        } else {
+            a.path = x
+        }
+        i = i + 1
+    }
+    return a
+}
+
+// `keifront --cli cert [--json] [--spec-check] --timeout MS --jobs N -n N
+// --seed S --depth D --max-states M --sequences S --steps T --kei-version V
+// --solver S PATH`: the certificate on standard output; the exit status
+// says whether every function has evidence.
+pub fn cert_cmd(io: Io, args: [Str]) -> Int {
+    let a = cert_args(args)
+    let f = front(io, a.path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), a.as_json, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let locked = check_core(io, a.path, f.core)
+    if len(locked) > 0 {
+        emit(io, notes_of(io, locked), a.as_json, false)
+        return 1
+    }
+    let g = program(f.core)
+    let tab = decl_tab(g)
+    let ev = evidence(io, a, f, g, tab)
+    let fe = fn_entries(io, a, g, tab, ev)
+    let xs = extern_rows(g, ev, a.seed)
+    let ok = fe.ok && xs.ok
+    os.print(io, pretty(certificate(io, a, g, tab, ev, fe, xs)) + "\n")
+    if ok {
+        return 0
+    }
+    return 1
+}
+
+// What the certificate rests on: the proofs, the tests, the protocols
+// explored, the spec probes, and the notes they left.
+struct Evidence {
+    files: [Str],
+    ns: [Note],
+    reps: [Rep],
+    rows: [json.Json],
+    e: Explored,
+    sq: SpecReports,
+    dec: Decided,
+    impossible: [Str],
+    declass: [Ints],
+}
+
+fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: Tab) -> Evidence {
+    let path = a.path
+    var files = array(0, "")
+    var u = 0
+    while u < len(f.units)
+        invariant 0 <= u
+        decreases len(f.units) - u
+    {
+        files = push(files, f.units[u].file)
+        u = u + 1
+    }
+    // the proofs, without the cache, with what Lean proves
+    let pr = prove_all(io, prove_args(["--fresh", "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]), false)
+    var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    ns = []
+    var reps = array(0, Rep { name: "", kind: "", status: "", obligations: 0, proved: 0, lean: 0 })
+    reps = []
+    var argv = array(0, "")
+    if len(pr.pkgs) > 0 && pr.pkgs[0].ok {
+        let pk = pr.pkgs[0]
+        argv = pk.argv
+        var texts = array(0, "")
+        if len(pr.texts) > 0 {
+            texts = pr.texts[0].v
+        }
+        let v = read_verdicts(pk.goals, texts, with_path(path, files))
+        let dis = lean_discharge(io, path, path, v.notes, v.reps)
+        ns = dis.notes
+        reps = dis.reps
+    }
+    // the tests: a harness that cannot be built must not look like "no
+    // tests to run"
+    let t = tested(io, path, f.units, a.n, a.seed)
+    var rows = array(0, json.Null)
+    rows = []
+    if t.ok {
+        rows = t.res
+    } else {
+        ns = push(ns, note(load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: "property-based tests could not be built:\n" + t.err, hint: "", reason: "" }))
+    }
+    // the protocols, explored to the bounds with their guard mutants, and
+    // the actors, tested with random action sequences
+    var e = explore_all(io, path, f.units, a.b)
+    if !e.ok {
+        ns = push(ns, note(load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: "the protocol explorer could not be built:\n" + e.err, hint: "", reason: "" }))
+        e = explored_err("")
+    } else {
+        let pn = protocol_notes(e, a.b)
+        var k = 0
+        while k < len(pn)
+            invariant 0 <= k
+            decreases len(pn) - k
+        {
+            ns = push(ns, pn[k])
+            k = k + 1
+        }
+    }
+    let targets = verify.spec_fns(f.units, commas(os.env(io, "KEI_ONLY")))
+    let probe_argv = server_argv(argv, probe_timeout(a.timeout))
+    // `--spec-check`: each function's spec quality
+    var sq = SpecReports { reps: [], missing: false }
+    if a.spec_check {
+        sq = spec_reports(io, probe_argv, targets, reps, a.cores)
+        if sq.missing {
+            ns = push(ns, note(load.Diag { code: "K0303", file: "", line: 0, col: 0, msg: "z3 could not be run for the spec check", hint: "", reason: "" }))
+        }
+    }
+    // whether each contract decides what a caller can observe (ADR 0053),
+    // and which extern contracts no result can meet (ADR 0055)
+    let dec = decided(io, probe_argv, g, tab, targets, a.cores)
+    let impossible = unmeetable(io, probe_argv, g, a.cores)
+    let declass = declassified_by_decl(read(f.core))
+    return Evidence { files: files, ns: ns, reps: reps, rows: rows, e: e, sq: sq, dec: dec, impossible: impossible, declass: declass }
+}
+
+// The functions' entries, the escapes found on the way, and whether every
+// function has evidence.
+struct FnEntries {
+    v: [json.Json],
+    escapes: [json.Json],
+    ok: Bool,
+}
+
+fn fn_entries(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence) -> FnEntries {
+    var ok = true
+    var escapes = array(0, json.Null)
+    escapes = []
+    if a.timeout > 10000 {
+        escapes = push(escapes, escape("timeout_raised", to_str(a.timeout) + " ms"))
+    }
+    let d0 = default_bounds()
+    let lowered = a.b.depth < d0.depth || a.b.max_states < d0.max_states || a.b.sequences < d0.sequences || a.b.steps < d0.steps
+    if lowered && explored_any(ev.e) {
+        escapes = push(escapes, escape("protocol_bounds_lowered", "depth " + to_str(a.b.depth) + ", max-states " + to_str(a.b.max_states) + ", sequences " + to_str(a.b.sequences) + ", steps " + to_str(a.b.steps)))
+    }
+    let graph = body_calls(g, tab)
+    let ex = example_counts(g, graph)
+    var out = array(0, json.Null)
+    out = []
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if d.what == "fn" && d.kind != "spec" && d.kind != "opaque" && d.kind != "extern" && !has_byte(d.name, '.') {
+            let en = fn_entry(io, a, g, tab, ev, graph, ex, i)
+            out = push(out, en.v)
+            if !en.ok {
+                ok = false
+            }
+            if en.diverges {
+                escapes = push(escapes, escape("diverging_loop", d.name))
+            }
+            if en.unproven {
+                escapes = push(escapes, escape("unproven_property", d.name))
+            }
+        }
+        i = i + 1
+    }
+    return FnEntries { v: out, escapes: escapes, ok: ok }
+}
+
+// One function's entry.
+struct FnEntry {
+    v: json.Json,
+    ok: Bool,
+    diverges: Bool,
+    unproven: Bool,
+}
+
+fn fn_entry(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, graph: [Ints], ex: Counted, i: Int) -> FnEntry
+    requires 0 <= i && i < len(g.decls)
+{
+    let d = g.decls[i]
+    let reps = ev.reps
+    let rows = ev.rows
+    let rep = find_rep(reps, d.name)
+    let row = find_row(rows, d.name, false)
+    let proved = rep >= 0 && reps[rep].status == "proved"
+    let has_test = row >= 0
+    var tested_ok = false
+    var test = json.Null
+    if has_test {
+        test = rows[row]
+        let st = member_text(test, "status")
+        tested_ok = st == "pass" || st == "weak"
+    }
+    let lean = rep >= 0 && reps[rep].lean > 0
+    var level = "unverified"
+    if proved && tested_ok && lean {
+        level = "proved(lean)+tested"
+    } else if proved && lean {
+        level = "proved(lean)"
+    } else if proved && tested_ok {
+        level = "proved+tested"
+    } else if proved {
+        level = "proved"
+    } else if tested_ok {
+        level = "tested"
+    } else if (has_test && member_text(test, "status") == "fail") || (rep >= 0 && reps[rep].status == "failed") {
+        level = "failed"
+    }
+    var ok = level != "failed" && level != "unverified"
+    let diverges = diverging(g.c, d.node, 1000000)
+    let generated = generated_eq(d.name)
+    var file = json.Null
+    if !generated && 0 <= d.file && d.file < len(g.files) {
+        file = text(g.files[d.file])
+    }
+    var proof = json.Null
+    if rep >= 0 {
+        proof = rep_json(reps[rep])
+    }
+    var ms = [member("name", text(d.name))]
+    ms = push(ms, member("kind", text(kind_label(d.kind))))
+    ms = push(ms, member("file", file))
+    ms = push(ms, member("generated", json.Bool(generated)))
+    ms = push(ms, member("level", text(level)))
+    ms = push(ms, member("proof", proof))
+    ms = push(ms, member("test", test))
+    ms = push(ms, member("public", json.Bool(d.public)))
+    ms = push(ms, member("contract", contract_json(io, g, tab, i)))
+    ms = push(ms, member("body_hash", text(body_hash(g.c, d.node))))
+    ms = push(ms, member("examples", json.int(count_for(ex, d.name))))
+    ms = push(ms, member("diverges", json.Bool(diverges)))
+    ms = push(ms, member("capabilities", texts_json(capabilities(g.c, d.node))))
+    ms = push(ms, member("declassifies", ints_json(declass_at(ev.declass, i))))
+    ms = push(ms, member("determined", decided_json(ev.dec, d.name)))
+    ms = push(ms, member("calls", texts_json(calls_of(g, graph, i))))
+    if a.spec_check {
+        let r = spec_rep_of(ev.sq, d.name)
+        var strength_v = json.Null
+        var spec_v = json.Null
+        if r >= 0 && r < len(ev.sq.reps) {
+            if ev.sq.reps[r].vacuous == 1 {
+                ok = false
+            }
+            let sm = strength(ev.sq.reps[r].results)
+            if sm >= 0 {
+                strength_v = json.Num(thousandths(sm))
+            }
+            spec_v = spec_json(ev.sq.reps[r])
+        }
+        ms = push(ms, member("spec_strength", strength_v))
+        ms = push(ms, member("spec", spec_v))
+    }
+    return FnEntry { v: json.Obj(ms), ok: ok, diverges: diverges, unproven: d.kind == "property" && !proved }
+}
+
+// A function's contract: how many clauses, its hash, its text and the
+// functions it uses.
+fn contract_json(io: Io, g: Prog, tab: Tab, i: Int) -> json.Json
+    requires 0 <= i && i < len(g.decls)
+{
+    let d = g.decls[i]
+    var ctext = array(0, "")
+    if d.kind == "example" {
+        if 0 <= d.file && d.file < len(g.files) {
+            ctext = example_source(io, g.files[d.file], d.line)
+        }
+    } else {
+        ctext = contract_only(g, d)
+    }
+    var cs = [member("requires", json.int(clause_count(g.c, sx_kid(g.c, d.node, 6))))]
+    cs = push(cs, member("ensures", json.int(clause_count(g.c, sx_kid(g.c, d.node, 7)))))
+    cs = push(cs, member("hash", text(contract_hash(g.c, d))))
+    cs = push(cs, member("text", texts_json(ctext)))
+    cs = push(cs, member("uses", texts_json(contract_uses(g, tab, i))))
+    return json.Obj(cs)
+}
+
+fn spec_rep_of(sq: SpecReports, name: Str) -> Int
+    ensures -1 <= result && result < len(sq.reps)
+{
+    var j = 0
+    while j < len(sq.reps)
+        invariant 0 <= j
+        decreases len(sq.reps) - j
+    {
+        if sq.reps[j].f.name == name {
+            return j
+        }
+        j = j + 1
+    }
+    return -1
+}
+
+// The evidence for each trusted extern (roadmap V9), and whether all of it
+// holds.
+struct Externs {
+    v: [json.Json],
+    ok: Bool,
+}
+
+fn extern_rows(g: Prog, ev: Evidence, seed: Str) -> Externs {
+    var ok = true
+    var externs = array(0, json.Null)
+    externs = []
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if d.what == "fn" && d.kind == "extern" {
+            var evidence = ""
+            if has(ev.impossible, d.name) {
+                ok = false
+                evidence = "failed: no result can meet its ensures"
+            } else {
+                let why = untestable(g.c, d.node)
+                let row = find_row(ev.rows, d.name, true)
+                if why != "" {
+                    evidence = "untested: " + why
+                } else if row < 0 || row >= len(ev.rows) {
+                    ok = false
+                    evidence = "untested: no test result"
+                } else {
+                    let v = ev.rows[row]
+                    let st = member_text(v, "status")
+                    if st == "pass" || st == "weak" {
+                        evidence = "tested(" + compact(value_of(v, "tests")) + ", " + seed + ")"
+                    } else if st == "fail" {
+                        ok = false
+                        evidence = "failed: " + member_text(v, "message") + " (input " + compact(value_of(v, "input")) + ")"
+                    } else {
+                        evidence = "untested: " + st + " after " + compact(value_of(v, "tests")) + " tests"
+                    }
+                }
+            }
+            var em = [member("name", text(d.name))]
+            em = push(em, member("evidence", text(evidence)))
+            externs = push(externs, json.Obj(em))
+        }
+        i = i + 1
+    }
+    return Externs { v: externs, ok: ok }
+}
+
+// What is trusted without proof.
+fn trusted_base(g: Prog, reps: [Rep]) -> [json.Json] {
+    var base = [text("kei compiler (this version)"), text("SMT solver"), text("C compiler"), text("kei runtime (arrays, strings, println)")]
+    if any_extern(g, "crypto_", "") {
+        base = push(base, text("HACL* verified C for std/crypto (runtime/hacl, see its header for the commit)"))
+    }
+    if any_extern(g, "crypto_mlkem", "crypto_sha3") {
+        base = push(base, text("libcrux verified C for ML-KEM and SHA-3 in std/crypto (runtime/libcrux, see its header for the commit)"))
+    }
+    if any_extern(g, "crypto_mldsa", "") {
+        base = push(base, text("mldsa-native C (CBMC-proved free of undefined behaviour) for ML-DSA in std/crypto (runtime/mldsa, see its header for the version)"))
+    }
+    var r = 0
+    while r < len(reps)
+        invariant 0 <= r
+        decreases len(reps) - r
+    {
+        if reps[r].lean > 0 {
+            return push(base, text("Lean 4 kernel and Kei's translation of obligations to Lean (proved(lean), see src/lean.rs)"))
+        }
+        r = r + 1
+    }
+    return base
+}
+
+// The certificate itself.
+fn certificate(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, fe: FnEntries, xs: Externs) -> json.Json {
+    var err = false
+    var ds = array(0, json.Null)
+    ds = []
+    var k = 0
+    while k < len(ev.ns)
+        invariant 0 <= k
+        decreases len(ev.ns) - k
+    {
+        if ev.ns[k].severity == "error" {
+            err = true
+        }
+        ds = push(ds, note_json(ev.ns[k]))
+        k = k + 1
+    }
+    var seed_v = json.Num(a.seed)
+    if a.seed == "" || len(a.seed) > 20 || !all_digits(a.seed) {
+        seed_v = json.int(0)
+    }
+    var none = array(0, json.Null)
+    none = []
+    var c = [member("kei_cert_version", json.int(1))]
+    c = push(c, member("kei_version", text(a.version)))
+    c = push(c, member("path", text(a.path)))
+    c = push(c, member("files", texts_json(ev.files)))
+    c = push(c, member("source_hash_fnv1a64", text(fnv1a_files(io, ev.files))))
+    c = push(c, member("solver", text(a.solver)))
+    c = push(c, member("test_seed", seed_v))
+    c = push(c, member("test_iterations", json.int(a.n)))
+    c = push(c, member("trusted_base", json.Arr(trusted_base(g, ev.reps))))
+    c = push(c, member("trusted_externs", json.Arr(xs.v)))
+    c = push(c, member("assumed", json.Arr(none)))
+    c = push(c, member("escapes", json.Arr(fe.escapes)))
+    c = push(c, member("functions", json.Arr(fe.v)))
+    c = push(c, member("protocols", protocol_summary(ev.e, a.b.depth)))
+    c = push(c, member("actors", actor_summary(ev.e)))
+    c = push(c, member("definitions", definitions(g, tab)))
+    c = push(c, member("spec_lock", lock_summary(io, a.path)))
+    c = push(c, member("ok", json.Bool(fe.ok && xs.ok && !err)))
+    c = push(c, member("diagnostics", json.Arr(ds)))
+    return json.Obj(c)
+}
+
+fn with_path(path: Str, files: [Str]) -> [Str] {
+    var out = [path]
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i
+        decreases len(files) - i
+    {
+        out = push(out, files[i])
+        i = i + 1
+    }
+    return out
+}
+
+// The functions of the program by name (the first declaration wins).
+fn decl_tab(g: Prog) -> Tab {
+    var t = tab_new()
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        if g.decls[i].what == "fn" {
+            tab_put(&t, g.decls[i].name, i)
+        }
+        i = i + 1
+    }
+    return t
+}
+
+// The declaration of function `name`, or -1.
+fn fn_at(g: Prog, tab: Tab, name: Str) -> Int
+    ensures -1 <= result && result < len(g.decls)
+{
+    let i = tab_get(tab, name)
+    if 0 <= i && i < len(g.decls) {
+        return i
+    }
+    return -1
+}
+
+fn escape(kind: Str, name: Str) -> json.Json {
+    var ms = [member("kind", text(kind))]
+    ms = push(ms, member("name", text(name)))
+    return json.Obj(ms)
+}
+
+fn texts_json(xs: [Str]) -> json.Json {
+    var out = array(0, json.Null)
+    out = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, text(xs[i]))
+        i = i + 1
+    }
+    return json.Arr(out)
+}
+
+fn ints_json(xs: [Int]) -> json.Json {
+    var out = array(0, json.Null)
+    out = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, json.int(xs[i]))
+        i = i + 1
+    }
+    return json.Arr(out)
+}
+
+// A function's verdict as `kei verify --json` reports it.
+fn rep_json(r: Rep) -> json.Json {
+    var ms = [member("name", text(r.name))]
+    ms = push(ms, member("kind", text(r.kind)))
+    ms = push(ms, member("status", text(r.status)))
+    ms = push(ms, member("obligations", json.int(r.obligations)))
+    ms = push(ms, member("proved", json.int(r.proved)))
+    if r.lean != 0 {
+        ms = push(ms, member("lean", json.int(r.lean)))
+    }
+    return json.Obj(ms)
+}
+
+fn find_rep(reps: [Rep], name: Str) -> Int
+    ensures -1 <= result && result < len(reps)
+{
+    var i = 0
+    while i < len(reps)
+        invariant 0 <= i
+        decreases len(reps) - i
+    {
+        if reps[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The test result of function `name`; with `ext`, the test of an extern.
+fn find_row(rows: [json.Json], name: Str, ext: Bool) -> Int
+    ensures -1 <= result && result < len(rows)
+{
+    var i = 0
+    while i < len(rows)
+        invariant 0 <= i
+        decreases len(rows) - i
+    {
+        if member_text(rows[i], "fn") == name && (!ext || member_text(rows[i], "kind") == "extern") {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The number of clauses of a `(requires ...)` or `(ensures ...)` list.
+fn clause_count(c: Core, k: Int) -> Int
+    ensures 0 <= result
+{
+    let n = sx_at(c, k)
+    if len(n.kids) <= 1 {
+        return 0
+    }
+    return len(n.kids) - 1
+}
+
+// The contract as `kei review` shows it (src/pretty.rs contract): the
+// signature, then `requires`, `ensures` and `decreases`; with `body`, the
+// body of an expression function after it.
+fn contract_only(g: Prog, d: Decl) -> [Str] {
+    return cert_contract(g, d, false)
+}
+
+fn cert_contract(g: Prog, d: Decl, body: Bool) -> [Str] {
+    let ls = contract(g, d)
+    let b = expr_body(g.c, d.node)
+    var n = len(ls)
+    if b >= 0 && n > 0 {
+        n = n - 1
+    }
+    var out = array(0, "")
+    var i = 0
+    while i < n && i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        out = push(out, ls[i])
+        i = i + 1
+    }
+    let dk = sx_kid(g.c, d.node, 8)
+    if !(sx_at(g.c, dk).atom && sx_text(g.c, dk) == "_") {
+        out = push(out, "    decreases " + expr(g.c, dk))
+    }
+    if body && b >= 0 && n < len(ls) {
+        out = push(out, ls[n])
+    }
+    return out
+}
+
+// The hash of what callers rely on: parameter and result types,
+// `requires`, `ensures` and `decreases`, and the body of an example
+// (src/main.rs contract_hash), without source positions.
+fn contract_hash(c: Core, d: Decl) -> Str {
+    let k = d.node
+    var t = ""
+    let ps = sx_at(c, sx_kid(c, k, 4))
+    var i = 1
+    while i < len(ps.kids)
+        invariant 1 <= i
+        decreases len(ps.kids) - i
+    {
+        t = t + sx_word(c, ps.kids[i], 1) + ","
+        i = i + 1
+    }
+    t = t + "->" + sx_word(c, k, 5)
+    t = t + tagged(c, sx_kid(c, k, 6), "R") + tagged(c, sx_kid(c, k, 7), "E")
+    let dk = sx_kid(c, k, 8)
+    if !(sx_at(c, dk).atom && sx_text(c, dk) == "_") {
+        t = t + "D" + sx_text(c, dk)
+    }
+    if d.kind == "example" {
+        t = t + "B" + body_dump(c, k)
+    }
+    return short_hash(strip_positions(t))
+}
+
+fn tagged(c: Core, k: Int, tag: Str) -> Str {
+    let n = sx_at(c, k)
+    var o = ""
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        o = o + tag + sx_text(c, n.kids[i])
+        i = i + 1
+    }
+    return o
+}
+
+fn body_hash(c: Core, k: Int) -> Str {
+    return short_hash(strip_positions(body_dump(c, k)))
+}
+
+// Whether the body has a `decreases *` loop.
+fn diverging(c: Core, k: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    let n = sx_at(c, k)
+    if n.atom {
+        return false
+    }
+    var i = 0
+    if sx_head(c, k) == "fn" {
+        i = 10
+    }
+    if sx_head(c, k) == "while" {
+        let dk = sx_kid(c, k, 3)
+        if !sx_at(c, dk).atom && sx_head(c, dk) == "var" && sx_word(c, dk, 1) == "*" {
+            return true
+        }
+    }
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if n.kids[i] > k && diverging(c, n.kids[i], fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The capabilities a function takes (ADR 0029): a named set by its
+// members, a channel end by its type.
+fn capabilities(c: Core, k: Int) -> [Str] {
+    var out = array(0, "")
+    let ps = sx_at(c, sx_kid(c, k, 4))
+    var i = 1
+    while i < len(ps.kids)
+        invariant 1 <= i
+        decreases len(ps.kids) - i
+    {
+        let t = sx_word(c, ps.kids[i], 1)
+        if t == "Io" || is_chan_type(t) {
+            out = sorted_in(out, t)
+        } else if is_cap(t) {
+            let ms = split_plus(t)
+            var j = 0
+            while j < len(ms)
+                invariant 0 <= j
+                decreases len(ms) - j
+            {
+                out = sorted_in(out, ms[j])
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn is_chan_type(t: Str) -> Bool {
+    return starts(t, "Chan<") || starts(t, "Send<") || starts(t, "Recv<")
+}
+
+fn is_capability(t: Str) -> Bool {
+    return t == "Io" || is_cap(t)
+}
+
+fn split_plus(s: Str) -> [Str] {
+    var out = array(0, "")
+    var start = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= start && start <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == '+' {
+            out = push(out, substr(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return push(out, substr(s, start, len(s)))
+}
+
+// xs (sorted, without repeats) with x.
+fn sorted_in(xs: [Str], x: Str) -> [Str] {
+    var out = array(0, "")
+    var put = false
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return xs
+        }
+        if !put && str_less(x, xs[i]) {
+            out = push(out, x)
+            put = true
+        }
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    if !put {
+        out = push(out, x)
+    }
+    return out
+}
+
+// The bytewise order of strings.
+fn str_less(a: Str, b: Str) -> Bool {
+    var i = 0
+    while i < len(a) && i < len(b)
+        invariant 0 <= i
+        decreases len(a) - i
+    {
+        if a[i] != b[i] {
+            return a[i] < b[i]
+        }
+        i = i + 1
+    }
+    return len(a) < len(b)
+}
+
+// The lines where the body makes a secret public (ADR 0064).
+// The lines of each declaration's `declassify` calls, in the order of the
+// program's declarations; the program itself reads the core text without
+// them (speclock undeclassify), so they are found in the text as written.
+fn declassified_by_decl(c: Core) -> [Ints] {
+    var out = array(0, Ints { v: [] })
+    out = []
+    var i = 0
+    while i < len(c.top)
+        invariant 0 <= i
+        decreases len(c.top) - i
+    {
+        let k = c.top[i]
+        let h = sx_head(c, k)
+        if h == "fn" {
+            out = push(out, Ints { v: declassified(c, k) })
+        } else if h == "type" || h == "struct" || h == "enum" {
+            out = push(out, Ints { v: [] })
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn declass_at(xs: [Ints], i: Int) -> [Int] {
+    if 0 <= i && i < len(xs) {
+        return xs[i].v
+    }
+    return []
+}
+
+fn declassified(c: Core, k: Int) -> [Int] {
+    var out = array(0, 0)
+    let n = sx_at(c, k)
+    var i = 10
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        declass_in(c, n.kids[i], &out, 1000000)
+        i = i + 1
+    }
+    return out
+}
+
+fn declass_in(c: Core, k: Int, inout out: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    let n = sx_at(c, k)
+    if n.atom {
+        return
+    }
+    if sx_head(c, k) == "call" && sx_word(c, k, 1) == "declassify" && len(n.kids) > 0 {
+        out = push(out, line_of(sx_text(c, n.kids[len(n.kids) - 1])))
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if n.kids[i] > k {
+            declass_in(c, n.kids[i], &out, fuel - 1)
+        }
+        i = i + 1
+    }
+}
+
+// The line of a position atom `@L:C`, or 0.
+fn line_of(t: Str) -> Int {
+    if !starts(t, "@") {
+        return 0
+    }
+    var v = 0
+    var i = 1
+    while i < len(t) && '0' <= t[i] && t[i] <= '9' && v < 100000000000
+        invariant 1 <= i && 0 <= v
+        decreases len(t) - i
+    {
+        v = v * 10 + (t[i] - '0')
+        i = i + 1
+    }
+    return v
+}
+
+// The calls of each declaration, in its body and its contract (src/ast.rs
+// call_graph), as indexes into g.decls.
+fn body_calls(g: Prog, tab: Tab) -> [Ints] {
+    var out = array(0, Ints { v: array(0, 0) })
+    out = []
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        var cs = array(0, 0)
+        let d = g.decls[i]
+        if d.what == "fn" {
+            let n = sx_at(g.c, d.node)
+            var names = array(0, "")
+            var j = 10
+            while j < len(n.kids)
+                invariant 0 <= j
+                decreases len(n.kids) - j
+            {
+                calls_in(g.c, n.kids[j], &names, 1000000)
+                j = j + 1
+            }
+            // and the contract's
+            j = 6
+            while j <= 8 && j < len(n.kids)
+                invariant 6 <= j
+                decreases 9 - j
+            {
+                calls_in(g.c, n.kids[j], &names, 1000000)
+                j = j + 1
+            }
+            var m = 0
+            while m < len(names)
+                invariant 0 <= m
+                decreases len(names) - m
+            {
+                let t = fn_at(g, tab, names[m])
+                if t >= 0 {
+                    cs = push(cs, t)
+                }
+                m = m + 1
+            }
+        }
+        out = push(out, Ints { v: cs })
+        i = i + 1
+    }
+    return out
+}
+
+// The names called in a node and its descendants, in order.
+fn calls_in(c: Core, k: Int, inout out: [Str], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    let n = sx_at(c, k)
+    if n.atom {
+        return
+    }
+    if sx_head(c, k) == "call" {
+        out = push(out, sx_word(c, k, 1))
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if n.kids[i] > k {
+            calls_in(c, n.kids[i], &out, fuel - 1)
+        }
+        i = i + 1
+    }
+}
+
+struct Counted {
+    names: [Str],
+    counts: [Int],
+}
+
+// How many examples call each function (roadmap X7).
+fn example_counts(g: Prog, graph: [Ints]) -> Counted {
+    var names = array(0, "")
+    var counts = array(0, 0)
+    var i = 0
+    while i < len(g.decls) && i < len(graph)
+        invariant 0 <= i && len(names) == len(counts)
+        decreases len(g.decls) - i
+    {
+        if g.decls[i].what == "fn" && g.decls[i].kind == "example" {
+            var seen = array(0, 0)
+            var j = 0
+            while j < len(graph[i].v)
+                invariant 0 <= j && len(names) == len(counts)
+                decreases len(graph[i].v) - j
+            {
+                let t = graph[i].v[j]
+                if !holds_int(seen, t) && 0 <= t && t < len(g.decls) {
+                    seen = push(seen, t)
+                    let name = g.decls[t].name
+                    var at = -1
+                    var m = 0
+                    while m < len(names) && at < 0
+                        invariant 0 <= m
+                        decreases len(names) - m
+                    {
+                        if names[m] == name {
+                            at = m
+                        }
+                        m = m + 1
+                    }
+                    if at < 0 {
+                        names = push(names, name)
+                        counts = push(counts, 1)
+                    } else if at < len(counts) && counts[at] < 1000000000 {
+                        counts[at] = counts[at] + 1
+                    }
+                }
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return Counted { names: names, counts: counts }
+}
+
+fn holds_int(xs: [Int], x: Int) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn count_for(c: Counted, name: Str) -> Int {
+    var i = 0
+    while i < len(c.names) && i < len(c.counts)
+        invariant 0 <= i
+        decreases len(c.names) - i
+    {
+        if c.names[i] == name {
+            return c.counts[i]
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+// The functions of the package that declaration i calls, sorted, each
+// once: code only, since `contract.uses` follows the definitions.
+fn calls_of(g: Prog, graph: [Ints], i: Int) -> [Str] {
+    var out = array(0, "")
+    if i < 0 || i >= len(graph) {
+        return out
+    }
+    var j = 0
+    while j < len(graph[i].v)
+        invariant 0 <= j
+        decreases len(graph[i].v) - j
+    {
+        let t = graph[i].v[j]
+        if 0 <= t && t < len(g.decls) && g.decls[t].kind == "function" && !has_byte(g.decls[t].name, '.') {
+            out = sorted_in(out, g.decls[t].name)
+        }
+        j = j + 1
+    }
+    return out
+}
+
+// The comparisons, tags, hashes and `to_str`s the front end generates
+// from a type's structure (ADR 0013, 0052): they follow the type, so they
+// are not definitions to read.
+fn generated_eq(name: Str) -> Bool {
+    if name == "__str_le" || name == "__str_lt" || name == "__hash_mix" {
+        return true
+    }
+    if name == "__hash_int" || name == "__hash_str" || name == "__hash_bool" {
+        return true
+    }
+    if name == "__show_str" || name == "__show_bool" || name == "__show_f64" || name == "__show_u64" {
+        return true
+    }
+    if starts(name, "__tag<") || starts(name, "__tagc<") || starts(name, "__hash<") || starts(name, "__hashc<") || starts(name, "__showc<") {
+        return true
+    }
+    if !ends(name, ">") {
+        return false
+    }
+    let ops = ["eq", "eqc", "ne", "nec", "le", "lec", "lt", "ltc"]
+    var i = 0
+    while i < len(ops)
+        invariant 0 <= i
+        decreases len(ops) - i
+    {
+        if starts(name, "__" + ops[i] + "<") {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The definitions that give a contract its meaning: the `spec fn`s and
+// expression functions that it calls, directly or through other such
+// functions (src/main.rs contract_uses), sorted.
+fn contract_uses(g: Prog, tab: Tab, i: Int) -> [Str] {
+    var seen = array(0, "")
+    if i < 0 || i >= len(g.decls) {
+        return seen
+    }
+    let d = g.decls[i]
+    var todo = array(0, 0)
+    var cl = 6
+    while cl <= 8
+        invariant 6 <= cl
+        decreases 8 - cl
+    {
+        let k = sx_kid(g.c, d.node, cl)
+        let n = sx_at(g.c, k)
+        if cl == 8 {
+            if !n.atom {
+                todo = push(todo, k)
+            }
+        } else {
+            var j = 1
+            while j < len(n.kids)
+                invariant 1 <= j
+                decreases len(n.kids) - j
+            {
+                todo = push(todo, n.kids[j])
+                j = j + 1
+            }
+        }
+        cl = cl + 1
+    }
+    var steps = 0
+    while len(todo) > 0 && steps < 1000000
+        invariant 0 <= steps
+        decreases 1000000 - steps
+    {
+        let e = todo[len(todo) - 1]
+        todo = pop_last(todo)
+        var calls = array(0, "")
+        contract_calls(g.c, e, &calls, 1000000)
+        var m = 0
+        while m < len(calls)
+            invariant 0 <= m
+            decreases len(calls) - m
+        {
+            let n = calls[m]
+            let t = fn_at(g, tab, n)
+            if t >= 0 && !has(seen, n) && n != d.name && !generated_eq(n) {
+                let gd = g.decls[t]
+                if gd.kind == "spec" || gd.kind == "opaque" || gd.kind == "function" {
+                    let b = expr_body(g.c, gd.node)
+                    if b >= 0 {
+                        seen = push(seen, n)
+                        todo = push(todo, b)
+                    }
+                }
+            }
+            m = m + 1
+        }
+        steps = steps + 1
+    }
+    var out = array(0, "")
+    var s = 0
+    while s < len(seen)
+        invariant 0 <= s
+        decreases len(seen) - s
+    {
+        out = sorted_in(out, seen[s])
+        s = s + 1
+    }
+    return out
+}
+
+fn pop_last(xs: [Int]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(xs) - 1
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+// The calls in a contract expression, as src/main.rs calls_in finds them
+// (calls, operators, fields, `is`, indexes, quantifiers, array and struct
+// literals and `match`), in order.
+fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return
+    }
+    let n = sx_at(c, k)
+    if n.atom {
+        return
+    }
+    let h = sx_head(c, k)
+    var from = 1
+    if h == "call" {
+        out = push(out, sx_word(c, k, 1))
+        from = 2
+    } else if h == "lit" {
+        // `(lit Name (f e) ...)`
+        var i = 2
+        while i < len(n.kids)
+            invariant 0 <= i
+            decreases len(n.kids) - i
+        {
+            let fk = n.kids[i]
+            let fnode = sx_at(c, fk)
+            if !fnode.atom && len(fnode.kids) > 1 && fnode.kids[1] > k {
+                contract_calls(c, fnode.kids[1], &out, fuel - 1)
+            }
+            i = i + 1
+        }
+        return
+    } else if h == "match" {
+        // `(match e (arm PAT e) ...)`
+        var i = 1
+        while i < len(n.kids)
+            invariant 0 <= i
+            decreases len(n.kids) - i
+        {
+            let ak = n.kids[i]
+            if i == 1 {
+                if ak > k {
+                    contract_calls(c, ak, &out, fuel - 1)
+                }
+            } else {
+                let an = sx_at(c, ak)
+                if !an.atom && sx_head(c, ak) == "arm" && len(an.kids) > 2 && an.kids[2] > k {
+                    contract_calls(c, an.kids[2], &out, fuel - 1)
+                }
+            }
+            i = i + 1
+        }
+        return
+    } else if h == "forall" || h == "exists" {
+        from = 2
+    } else if !(h == "neg" || h == "not" || h == "bin" || h == "field" || h == "is" || h == "index" || h == "array") {
+        return
+    }
+    var i = from
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if n.kids[i] > k {
+            contract_calls(c, n.kids[i], &out, fuel - 1)
+        }
+        i = i + 1
+    }
+}
+
+// The definitions the contracts of the package rely on, with their text
+// and a hash of what they mean (src/main.rs definitions).
+fn definitions(g: Prog, tab: Tab) -> json.Json {
+    var used = array(0, "")
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if d.what == "fn" {
+            let us = contract_uses(g, tab, i)
+            var j = 0
+            while j < len(us)
+                invariant 0 <= j
+                decreases len(us) - j
+            {
+                used = sorted_in(used, us[j])
+                j = j + 1
+            }
+            if d.kind == "spec" || d.kind == "opaque" {
+                used = sorted_in(used, d.name)
+            }
+        }
+        i = i + 1
+    }
+    var out = array(0, json.Null)
+    out = []
+    i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if d.what == "fn" && has(used, d.name) && !has_byte(d.name, '.') && !generated_eq(d.name) {
+            var file = json.Null
+            if 0 <= d.file && d.file < len(g.files) {
+                file = text(g.files[d.file])
+            }
+            let h = substr(encoding.hex_encode(crypto.sha256(contract_hash(g.c, d) + "|" + body_hash(g.c, d.node))), 0, 16)
+            var ms = [member("name", text(d.name))]
+            ms = push(ms, member("kind", text(kind_label(d.kind))))
+            ms = push(ms, member("file", file))
+            ms = push(ms, member("public", json.Bool(d.public)))
+            ms = push(ms, member("text", texts_json(cert_contract(g, d, true))))
+            ms = push(ms, member("hash", text(h)))
+            out = push(out, json.Obj(ms))
+        }
+        i = i + 1
+    }
+    return json.Arr(out)
+}
+
+// Whether the program has an extern whose name (after the package) starts
+// with `p` or with `q` (when q is not "").
+fn any_extern(g: Prog, p: Str, q: Str) -> Bool {
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if d.what == "fn" && d.kind == "extern" {
+            let s = after_dot(d.name)
+            if starts(s, p) || (q != "" && starts(s, q)) {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The name after its last `.`.
+fn after_dot(n: Str) -> Str {
+    var i = len(n)
+    while i > 0
+        invariant 0 <= i && i <= len(n)
+        decreases i
+    {
+        if n[i - 1] == '.' {
+            return substr(n, i, len(n))
+        }
+        i = i - 1
+    }
+    return n
+}
+
+// Why an extern cannot be tested against its contract, or "" (src/codegen.rs
+// extern_untestable).
+fn untestable(c: Core, k: Int) -> Str {
+    let ps = sx_at(c, sx_kid(c, k, 4))
+    var caps = false
+    var outside = false
+    var i = 1
+    while i < len(ps.kids)
+        invariant 1 <= i
+        decreases len(ps.kids) - i
+    {
+        let p = ps.kids[i]
+        let t = sx_word(c, p, 1)
+        if is_chan_type(t) || sx_word(c, p, 2) == "inout" {
+            return "takes a channel end or an inout argument"
+        }
+        if is_capability(t) {
+            caps = true
+            if t == "Io" {
+                outside = true
+            } else {
+                let ms = split_plus(t)
+                var j = 0
+                while j < len(ms)
+                    invariant 0 <= j
+                    decreases len(ms) - j
+                {
+                    if ms[j] != "Rand" && ms[j] != "Clock" {
+                        outside = true
+                    }
+                    j = j + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    if outside {
+        return "takes a capability that acts outside the process (files, network, console, processes)"
+    }
+    if caps && sx_word(c, k, 5) == "()" {
+        return "only waits and returns nothing to check"
+    }
+    return ""
+}
+
+// The record of frozen contracts: its file and a hash of it, or null.
+fn lock_summary(io: Fs, path: Str) -> json.Json {
+    let file = lock_file(path)
+    match fs.read(io, file) {
+        Ok(t) => {
+            var ms = [member("file", text(file))]
+            ms = push(ms, member("hash", text(short_hash(t))))
+            return json.Obj(ms)
+        }
+        Err(e) => {
+            return json.Null
+        }
+    }
+}
+
+// What a contract decides (ADR 0053): for each target, whether its
+// contract decides what a caller can observe of it.
+struct Decided {
+    names: [Str],
+    values: [Bool],
+}
+
+fn decided_json(d: Decided, name: Str) -> json.Json {
+    var i = 0
+    while i < len(d.names) && i < len(d.values)
+        invariant 0 <= i
+        decreases len(d.names) - i
+    {
+        if d.names[i] == name {
+            return json.Bool(d.values[i])
+        }
+        i = i + 1
+    }
+    return json.Null
+}
+
+// A function that takes a capability is never decided; one with no
+// `ensures` only when it returns nothing to observe; otherwise the solver
+// must prove that two results the contract allows are equal.
+fn decided(io: Io, argv: [Str], g: Prog, tab: Tab, targets: [verify.SpecFn], cores: Int) -> Decided {
+    var names = array(0, "")
+    var values = array(0, false)
+    var probes = array(0, Probe { fi: 0, kind: 0, k: 0, item: "" })
+    probes = []
+    var at = array(0, 0)
+    var i = 0
+    while i < len(targets)
+        invariant 0 <= i && len(names) == len(values)
+        decreases len(targets) - i
+    {
+        let t = targets[i]
+        let fi = fn_at(g, tab, t.name)
+        if fi >= 0 {
+            let c = g.c
+            let k = g.decls[fi].node
+            let ps = sx_at(c, sx_kid(c, k, 4))
+            var cap = false
+            var observable = sx_word(c, k, 5) != "()"
+            var j = 1
+            while j < len(ps.kids)
+                invariant 1 <= j
+                decreases len(ps.kids) - j
+            {
+                let ty = sx_word(c, ps.kids[j], 1)
+                if is_capability(ty) {
+                    cap = true
+                } else if sx_word(c, ps.kids[j], 2) == "inout" {
+                    observable = true
+                }
+                j = j + 1
+            }
+            names = push(names, t.name)
+            if cap {
+                values = push(values, false)
+            } else if !observable {
+                values = push(values, true)
+            } else if len(t.posts) == 0 {
+                values = push(values, false)
+            } else {
+                values = push(values, false)
+                at = push(at, len(names) - 1)
+                probes = push(probes, Probe { fi: i, kind: 4, k: 0, item: "determined:0:" + t.name })
+            }
+        }
+        i = i + 1
+    }
+    let ans = probe_answers(io, argv, probes, cores)
+    var p = 0
+    while p < len(at) && p < len(ans)
+        invariant 0 <= p && len(names) == len(values)
+        decreases len(at) - p
+    {
+        let x = at[p]
+        if 0 <= x && x < len(values) {
+            values[x] = ans[p].has && ans[p].status == "proved"
+        }
+        p = p + 1
+    }
+    return Decided { names: names, values: values }
+}
+
+// The externs whose `ensures` no result can meet (ADR 0055).
+fn unmeetable(io: Io, argv: [Str], g: Prog, cores: Int) -> [Str] {
+    var names = array(0, "")
+    var probes = array(0, Probe { fi: 0, kind: 0, k: 0, item: "" })
+    probes = []
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if d.what == "fn" && d.kind == "extern" && clause_count(g.c, sx_kid(g.c, d.node, 7)) > 0 {
+            names = push(names, d.name)
+            probes = push(probes, Probe { fi: i, kind: 3, k: 0, item: "unsatisfiable:0:" + d.name })
+        }
+        i = i + 1
+    }
+    var out = array(0, "")
+    if len(probes) == 0 {
+        return out
+    }
+    let ans = probe_answers(io, argv, probes, cores)
+    var p = 0
+    while p < len(names) && p < len(ans)
+        invariant 0 <= p
+        decreases len(names) - p
+    {
+        if ans[p].has && ans[p].status == "proved" {
+            out = push(out, names[p])
+        }
+        p = p + 1
+    }
+    return out
+}
+
+// FNV-1a (64 bits) of each file's name and then its bytes, in hex: the
+// 64-bit state as two 32-bit halves.
+fn fnv1a_files(io: Fs, files: [Str]) -> Str {
+    var h = Fnv { hi: 3421674724, lo: 2216829733 }
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i && 0 <= h.hi && h.hi < 4294967296 && 0 <= h.lo && h.lo < 4294967296
+        decreases len(files) - i
+    {
+        fnv_bytes(&h, files[i])
+        match fs.read(io, files[i]) {
+            Ok(t) => {
+                fnv_bytes(&h, t)
+            }
+            Err(e) => {}
+        }
+        i = i + 1
+    }
+    return hex32(h.hi) + hex32(h.lo)
+}
+
+struct Fnv {
+    hi: Int,
+    lo: Int,
+}
+
+// h = (h ^ b) * 0x100000001b3 for each byte b of s, modulo 2^64, where
+// 0x100000001b3 = 2^40 + 435.
+fn fnv_bytes(inout h: Fnv, s: Str)
+    requires 0 <= h.hi && h.hi < 4294967296 && 0 <= h.lo && h.lo < 4294967296
+    ensures 0 <= h.hi && h.hi < 4294967296 && 0 <= h.lo && h.lo < 4294967296
+{
+    var hi = h.hi
+    var lo = h.lo
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && 0 <= hi && hi < 4294967296 && 0 <= lo && lo < 4294967296
+        decreases len(s) - i
+    {
+        let low: Byte = lo % 256
+        let b: Byte = s[i]
+        lo = lo - low + bit_xor(low, b)
+        let t = lo * 435
+        let nlo = t % 4294967296
+        let carry = t / 4294967296
+        hi = (hi * 435 + carry + (lo % 16777216) * 256) % 4294967296
+        lo = nlo
+        i = i + 1
+    }
+    h.hi = hi
+    h.lo = lo
+}
+
+fn hex32(v: Int) -> Str
+    requires 0 <= v && v < 4294967296
+{
+    let digits = "0123456789abcdef"
+    var o = ""
+    var k = 0
+    var x = v
+    while k < 8
+        invariant 0 <= k && 0 <= x
+        decreases 8 - k
+    {
+        let d = x % 16
+        o = substr(digits, d, d + 1) + o
+        x = x / 16
+        k = k + 1
+    }
+    return o
+}

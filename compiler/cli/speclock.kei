@@ -14,6 +14,7 @@ import "std/fs"
 import "std/json"
 import "std/strmap"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
 
 pub fn version() -> Int {
     return 1
@@ -93,7 +94,7 @@ fn digits(t: Str) -> Int {
 
 // The program of a core text.
 pub fn program(text: Str) -> Prog {
-    let c = read(undeclassify(text))
+    let c = read(rust_floats(undeclassify(text)))
     var files = array(0, "")
     var decls = array(0, Decl { what: "", node: 0, name: "", public: false, kind: "", file: 0, line: 0, col: 0 })
     var roots = array(0, "")
@@ -1719,6 +1720,37 @@ pub fn record_text(es: [Entry]) -> Str {
 // The core text with every `declassify(x)` replaced by `x`: what a
 // function promises does not depend on where its secrets are declassified
 // (the Rust driver drops the calls when it reads the core form).
+// The core text with each floating-point literal written as Rust writes
+// the value (`0.000001` as `1.0e-6`): the Rust version reads the literal
+// into an f64 and prints it back, so its hashes and frozen texts see that.
+fn rust_floats(text: Str) -> Str {
+    let open = "(float \""
+    var o = ""
+    var at = 0
+    var i = 0
+    while i < len(text)
+        invariant 0 <= at && at <= i && i <= len(text)
+        decreases len(text) - i
+    {
+        if text[i] == '(' && i <= len(text) - len(open) && substr(text, i, i + len(open)) == open {
+            var j = i + len(open)
+            while j < len(text) && text[j] != '"'
+                invariant i + len(open) <= j
+                decreases len(text) - j
+            {
+                j = j + 1
+            }
+            if j < len(text) {
+                o = o + substr(text, at, i + len(open)) + verify.float_text(substr(text, i + len(open), j))
+                at = j
+                i = j
+            }
+        }
+        i = i + 1
+    }
+    return o + substr(text, at, len(text))
+}
+
 pub fn undeclassify(text: Str) -> Str {
     var t = text
     var pass = 0
