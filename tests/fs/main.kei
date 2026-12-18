@@ -1,5 +1,5 @@
 // tests/fs: std/fs against a real directory (the first argument). Each step
-// prints one line; tests/sys.rs compares them with the expected outcome.
+// prints one line; tests/cases/sys.json compares them with the expected outcome.
 import "std/os"
 import "std/fs"
 import "std/path"

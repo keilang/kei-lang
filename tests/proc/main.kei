@@ -1,5 +1,5 @@
 // tests/proc: std/os run_io against real programs. Each step prints one
-// line; tests/sys.rs compares them with the expected outcome.
+// line; tests/cases/sys.json compares them with the expected outcome.
 import "std/os"
 
 // `n` copies of `c`.

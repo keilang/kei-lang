@@ -1,5 +1,5 @@
 // tests/child: std/os start/exchange/stop and read_line against real
-// programs. Each step prints one line; tests/sys.rs compares them with the
+// programs. Each step prints one line; tests/cases/sys.json compares them with the
 // expected outcome. Every line of standard input is echoed as `line X`.
 import "std/os"
 
