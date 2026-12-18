@@ -89,10 +89,7 @@ pub const SEED: &str = include_str!("../compiler/seed/keifront.c");
 /// The first line of a seed made from these sources: when the embedded
 /// seed starts with it, it is the C of the current sources.
 pub fn seed_header() -> String {
-    format!(
-        "/* keifront, compiled by itself from compiler/ (sources {}); KEI_REGEN=1 target/testrun selfhost writes it */\n",
-        seed_key()
-    )
+    format!("/* keifront, compiled by itself from compiler/ (sources {}); KEI_REGEN=1 target/testrun selfhost writes it */\n", seed_key())
 }
 
 /// How keifront is compiled. Its tasks are OS threads, not light tasks
