@@ -22,4 +22,5 @@ Rust を一度に消すと、等価性を確かめる手段（Rust 版との比�
 ## 結果
 
 - `keifront` 単体を `kei` として起動し、`version`・使い方・不正なフラグ・`--strict` の拒否・`check`・`verify`（`--json`・`dir/...`・`--stability`・`--spec-check`）・`test`（`--simulate` を含む）・`check-protocol`・`cert`・`build`・`run`・`export-lean`・`spec-lock`・`fix`・`fmt`・`explain` の 26 通りで、Rust の `kei` と同じ出力・終了コードになった（違いは時間の数値だけ）。
+- R6e2 では、C ランタイムの原本を `src/codegen.rs` の文字列から `runtime/` のファイル（`core.c`・`os.c`・`net.c`・`harness_prelude.c`・`harness_scalars.c`）に移した。Rust の `kei` はこれらを読み込み（`include_str!`）、`compiler/genrt` は `runtime/` から生成する。`compiler/stdlib`・`compiler/specdoc`・`compiler/genrt` の生成は `kei __regen`（`compiler/cli/regen.kei`）が行う。リポジトリのルートで実行すると 3 つのファイルを書き直し、`--check` を付けると書き直さずに古いものを挙げる。生成した中身は、先頭のコメント以外は Rust のテストが作っていたものと一字一句同じで、`cargo test` が両者の一致を確かめる。seed（`compiler/seed/keifront.c`）の再生成は、ブートストラップと合わせて R6e5 で移す。
 - `std/os.self_path` は Linux で、シンボリックリンク経由でも PATH 経由でも実体の絶対パスを返した。Windows（`x86_64-windows-gnu`）と macOS（`aarch64-macos`）へのクロスビルドも通る。

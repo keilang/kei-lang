@@ -1,5 +1,5 @@
 // Package stdlib: the standard library sources, embedded in the compiler.
-// Generated from std/ by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.
+// Generated from std/ by `kei __regen`; do not edit.
 
 // Standard packages, in the order the compiler lists them.
 pub fn packages() -> [Str] {
