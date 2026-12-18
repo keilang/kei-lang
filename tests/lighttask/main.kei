@@ -1,5 +1,5 @@
 // Light tasks sharing one scheduler thread (run under `taskset -c 0` by
-// tests/net.rs): each part is a case the scheduler once got wrong.
+// tests/cases/net.json): each part is a case the scheduler once got wrong.
 import "std/net"
 import "std/time"
 

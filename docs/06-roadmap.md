@@ -316,7 +316,7 @@ graph LR
 **C3 ネットワーク I/O と並行の統合**
 - 内容: N1 のイベントループを C1 のスケジューラに統合し、タスクから std/net をブロッキング風に書ける（色なし）。プリフォーク方式は残す。
 - 完了条件: examples/webserver を「1 接続 1 タスク」で書き直し、hey 64 並列で現行（約 96k req/s）以上。
-- 実装（言語とランタイム）: タスクがケイパビリティを受け取れるようにし、文として書いた `s.spawn(f, x)` をハンドルのないタスク（スコープの終わりで待つ）にした。I/O をするタスクは専用の OS スレッドで走り、std/net をスレッド安全にした。例は `tests/tasknet` のエコーサーバー（[ADR 0045](adr/0045-tasks-with-capabilities.md)、`tests/net.rs`）。std/http には 1 接続 1 タスク用の `listen`・`accept`・`receive`・`send`・`close` を加えた（例は `tests/httptask`、[ADR 0047](adr/0047-http-task-per-connection.md)）。OS スレッドのままでは 1 リクエストあたりの CPU 時間がイベントループの約 2.5 倍あったため、I/O をするタスクを CPU の数だけのスケジューラ上の軽量タスクにし、ソケットはスケジューラの epoll / kqueue で待つようにした。examples/webserver を 1 接続 1 タスクで書き直し、hey 64 並列・ワーカー 4 で現行のイベントループと同等になった（4 コアのマシンに hey も同居、約 7.5〜7.8 万 req/s 対 7.4〜8.0 万 req/s）。スケジューラ 1 本でも、1 ワーカーのイベントループと同等（[ADR 0048](adr/0048-light-tasks.md)）。
+- 実装（言語とランタイム）: タスクがケイパビリティを受け取れるようにし、文として書いた `s.spawn(f, x)` をハンドルのないタスク（スコープの終わりで待つ）にした。I/O をするタスクは専用の OS スレッドで走り、std/net をスレッド安全にした。例は `tests/tasknet` のエコーサーバー（[ADR 0045](adr/0045-tasks-with-capabilities.md)、`tests/cases/net.json`）。std/http には 1 接続 1 タスク用の `listen`・`accept`・`receive`・`send`・`close` を加えた（例は `tests/httptask`、[ADR 0047](adr/0047-http-task-per-connection.md)）。OS スレッドのままでは 1 リクエストあたりの CPU 時間がイベントループの約 2.5 倍あったため、I/O をするタスクを CPU の数だけのスケジューラ上の軽量タスクにし、ソケットはスケジューラの epoll / kqueue で待つようにした。examples/webserver を 1 接続 1 タスクで書き直し、hey 64 並列・ワーカー 4 で現行のイベントループと同等になった（4 コアのマシンに hey も同居、約 7.5〜7.8 万 req/s 対 7.4〜8.0 万 req/s）。スケジューラ 1 本でも、1 ワーカーのイベントループと同等（[ADR 0048](adr/0048-light-tasks.md)）。
 
 **C4 決定的シミュレーションテスト**
 - 内容: スケジューラと時刻・ネットワークをシード固定の模擬実装に差し替えて並行プログラムをテストする（FoundationDB/TigerBeetle 型）。ケイパビリティ設計（`Clock`・`Net` を引数で渡す）がそのまま差し替え口になる。
@@ -328,7 +328,7 @@ graph LR
 方針: Kei で書けるものは Kei で書いて証明する。OS 境界だけを `extern` にし、信頼基盤に列挙する。API は Go の同名パッケージを参考に、`Result` で返す。
 
 **N1 std/net・std/http（PR #2）** ✅
-- 完了条件: PR #2 のマージ（証明付き HTTP/1.1 パーサ、イベントループ + プリフォーク、tests/net.rs）。
+- 完了条件: PR #2 のマージ（証明付き HTTP/1.1 パーサ、イベントループ + プリフォーク、tests/cases/net.json）。
 
 **S1 std/strings・std/bytes・std/fmt・std/strconv** ✅
 - 内容: `split`・`trim`・`find`・`replace`・`Builder`、バイト列操作、書式化、`parse_int`/`format_int`。
@@ -348,7 +348,7 @@ graph LR
 **S4 std/http の完成**
 - 内容: ルーティング、ミドルウェア、keep-alive、chunked、タイムアウト、HTTP クライアント。
 - 完了条件: h1spec 等の HTTP/1.1 準拠テストに合格。スローロリス等の負荷試験でワーカーが枯渇しない。JSON API の例題（CRUD）が std だけで書ける。
-- 実装: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`。タグはアプリケーションの列挙型で、`match` の網羅性で処理の書き忘れを防ぐ）と、ハンドラの中で呼ぶ補助関数 `security_headers`・`allow_origin`・`access_line`。h1spec は全 33 項目に合格し、同じ考え方による自前の 32 項目と、遅いクライアント 45 本の試験を、イベントループと 1 接続 1 タスクの両方で `tests/net.rs` に置いた。`examples/todo` の API をルーターで書き直した（[ADR 0056](adr/0056-http-router.md)）。
+- 実装: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`。タグはアプリケーションの列挙型で、`match` の網羅性で処理の書き忘れを防ぐ）と、ハンドラの中で呼ぶ補助関数 `security_headers`・`allow_origin`・`access_line`。h1spec は全 33 項目に合格し、同じ考え方による自前の 32 項目と、遅いクライアント 45 本の試験を、イベントループと 1 接続 1 タスクの両方で `tests/cases/net.json` に置いた。`examples/todo` の API をルーターで書き直した（[ADR 0056](adr/0056-http-router.md)）。
 
 **S5 std/crypto と TLS**
 - 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、SHA-1 は拒否。P-256・RSA PKCS#1 v1.5 は証明書チェーンでは受け入れ、ハンドシェイクの署名では拒否する。[ADR 0019](adr/0019-certificate-chain-signatures.md)）。
@@ -366,11 +366,11 @@ graph LR
 
 **S8 std/http の実用化**
 - 内容: リクエストターゲットのパーセント復号、クエリのキー検索（`query_get`）、パスの正規化（`.`・`..`・重複 `/` の除去。ルートの外へ出ないことを証明）、静的ファイル配信（`file_response(root, path)`。正規化済みパスしか受け取らない API にして、ディレクトリトラバーサルを書けなくする。Content-Type の推定、HEAD、`index.html`）、パスのセグメント照合によるルータ補助。
-- 完了条件: パス正規化の結果が `..` セグメントを含まず冪等であることを proved。トラバーサル（`/../etc/passwd`、`%2e%2e`、`%2f`、NUL）が tests/net.rs の E2E で全て 400/404。examples/webserver に静的ファイル配信を追加。
+- 完了条件: パス正規化の結果が `..` セグメントを含まず冪等であることを proved。トラバーサル（`/../etc/passwd`、`%2e%2e`、`%2f`、NUL）が tests/cases/net.json の E2E で全て 400/404。examples/webserver に静的ファイル配信を追加。
 
 **S9 HTTP クライアント（平文 HTTP/1.1）**
 - 内容: `std/net` の `dial`（タイムアウト付き接続）と、`std/http` の `parse_url`・`fetch`・`get`。1 接続 1 リクエスト（`Connection: close`）で、サイズ上限と全体のタイムアウトを守る。レスポンスはサーバーと同じ証明済みパーサで読む。並行との統合は C3、`https://` は S5。
-- 完了条件: `std/http` 全体が proved のまま。`tests/net.rs` の E2E で、chunked・close 区切り・1xx 中間応答・204・Content-Length の重複・途中切断・不正なステータス行・タイムアウト・不正な URL・不正なメソッドを確認。
+- 完了条件: `std/http` 全体が proved のまま。`tests/cases/net.json` の E2E で、chunked・close 区切り・1xx 中間応答・204・Content-Length の重複・途中切断・不正なステータス行・タイムアウト・不正な URL・不正なメソッドを確認。
 
 ### D 開発体験
 

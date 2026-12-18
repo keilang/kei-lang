@@ -46,6 +46,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | `tests/mcp.rs` (all tests) | `mcp.json` |
 | `tests/modular.rs` (all tests) | `modular.json` |
 | `tests/modules.rs` (all tests) | `modules.json` (a local git repository in $T serves the module) |
+| `tests/net.rs` (all tests) | `net.json` (tests/tcp (proved) is a scripted TCP peer; the TLS cases need Go) |
 | `tests/ord.rs` (all tests) | `ord.json` |
 | `tests/protocol.rs` (all tests) | `protocol.json` |
 | `tests/reasons.rs` (all tests) | `reasons.json` (one case per error file in `tests/chan`, `tests/scope` and `tests/ui`) |
