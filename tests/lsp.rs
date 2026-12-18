@@ -43,14 +43,8 @@ impl Lsp {
 
     /// `kei lsp` run by `cmd` (the kei binary, or a wrapper such as taskset).
     fn start_with(dir: &Path, mut cmd: Command) -> Lsp {
-        let mut child = cmd
-            .arg("lsp")
-            .current_dir(dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .unwrap();
+        let mut child =
+            cmd.arg("lsp").current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         let (tx, rx) = mpsc::channel();
@@ -243,7 +237,9 @@ fn answers_while_it_analyzes_on_one_cpu() {
     // the hover is answered before the analysis it does not wait for ends
     let id = lsp.next_id;
     lsp.next_id += 1;
-    lsp.send(json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/hover", "params": {"textDocument": {"uri": u}, "position": pos(8, 17)}}));
+    lsp.send(
+        json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/hover", "params": {"textDocument": {"uri": u}, "position": pos(8, 17)}}),
+    );
     let first = lsp.rx.recv_timeout(Duration::from_secs(120)).expect("no answer");
     assert_eq!(first["id"], json!(id), "the hover waited for the analysis: {first}");
     assert!(!lsp.diagnostics(&u).is_empty());

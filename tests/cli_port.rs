@@ -1175,16 +1175,29 @@ spec fn twice(n: Int) -> Int {\n    return 2 * n\n}\n",
     std::fs::write(dir.join("habit.kei"), "fn main(io: Io) {\n    let mut total = 1\n    println(io, total)\n}\n").unwrap();
     let file_uri = |p: &str| format!("file://{}", dir.join(p).canonicalize().unwrap().display());
     let (a, b, h) = (file_uri("pkg/a.kei"), file_uri("pkg/b.kei"), file_uri("habit.kei"));
-    let at = |id: i64, method: &str, uri: &str, line: u32, ch: u32| {
-        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {"textDocument": {"uri": uri}, "position": {"line": line, "character": ch}}})
-    };
+    let at = |id: i64, method: &str, uri: &str, line: u32, ch: u32| json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {"textDocument": {"uri": uri}, "position": {"line": line, "character": ch}}});
     let mut requests = vec![
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"processId": null, "capabilities": {}}}),
         json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
         json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": b, "languageId": "kei", "version": 1, "text": std::fs::read_to_string(dir.join("pkg/b.kei")).unwrap()}}}),
     ];
     let mut id = 10;
-    for (uri, line, ch) in [(&b, 0, 4), (&b, 0, 15), (&b, 0, 25), (&b, 1, 13), (&b, 2, 14), (&b, 3, 14), (&b, 4, 16), (&a, 1, 4), (&a, 9, 12), (&a, 14, 10), (&a, 19, 10), (&a, 21, 9), (&a, 0, 30), (&b, 7, 0)] {
+    for (uri, line, ch) in [
+        (&b, 0, 4),
+        (&b, 0, 15),
+        (&b, 0, 25),
+        (&b, 1, 13),
+        (&b, 2, 14),
+        (&b, 3, 14),
+        (&b, 4, 16),
+        (&a, 1, 4),
+        (&a, 9, 12),
+        (&a, 14, 10),
+        (&a, 19, 10),
+        (&a, 21, 9),
+        (&a, 0, 30),
+        (&b, 7, 0),
+    ] {
         for method in ["textDocument/hover", "textDocument/definition"] {
             requests.push(at(id, method, uri, line, ch));
             id += 1;
