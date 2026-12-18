@@ -9,10 +9,12 @@ import "std/fs"
 import "std/crypto"
 import "std/encoding"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/specdoc"
 
 // The version of Kei, as `kei version` prints it and certificates record.
+// It is the VERSION file, which `kei __regen` copies into specdoc.
 pub fn kei_version() -> Str {
-    return "0.3.0"
+    return specdoc.version()
 }
 
 // The `kei` executable that commands run again (proof workers, `kei lsp`'s

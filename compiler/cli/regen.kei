@@ -186,14 +186,23 @@ fn specdoc_text(io: Io) -> Generated {
     if !pats.ok {
         return pats
     }
+    let ver = read_or(io, "VERSION")
+    if !ver.ok {
+        return ver
+    }
+    let version = strings.trim_space(ver.text)
+    if len(version) == 0 {
+        return gen_failed("VERSION is empty")
+    }
     let docs = returns_for(io, "name", ["agents", "language", "packages", "concept"], ["AGENTS.md", "docs/03-language.md", "docs/04-packages.md", "docs/02-concept.md"])
     if !docs.ok {
         return docs
     }
     var u = "// Package specdoc: the language reference for models and its proof\n"
     u = u + "// patterns (docs/spec), embedded for `kei spec`, and the documents\n"
-    u = u + "// `kei mcp` serves as resources.\n"
+    u = u + "// `kei mcp` serves as resources, and the version from VERSION.\n"
     u = u + "// Generated from docs by `kei __regen`; do not edit.\n\n"
+    u = u + "// The version of Kei, as `kei version` prints it and certificates record.\npub fn version() -> Str {\n    return " + kei_lit(version) + "\n}\n\n"
     u = u + "pub fn language() -> Str {\n    return " + kei_lit(lang.text) + "\n}\n\n"
     u = u + "pub fn skill() -> Str {\n    return " + kei_lit(skill.text) + "\n}\n\n"
     u = u + "// The proof patterns, in order.\npub fn patterns() -> [Str] {\n    return [" + quoted_names(names) + "]\n}\n\n"
