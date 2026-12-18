@@ -25,7 +25,9 @@
 //    "stdout": "hello, kei\n",         the whole standard output
 //    "stdout_has": ["..."], "stdout_lacks": ["..."],
 //    "stderr_has": ["..."], "stderr_lacks": ["..."],
-//    "json": {...}}                    standard output is JSON matching this
+//    "json": {...},                    standard output is JSON matching this
+//    "alone": true}                    run it after the others, with nothing
+//                                      beside it (a proof near its time limit)
 //
 // A JSON pattern matches a value when they are equal, except that an object
 // pattern only names the members it cares about, and an object
@@ -567,6 +569,27 @@ struct Report {
     text: Str,
 }
 
+// Whether a case runs alone, after the others.
+fn alone(c: Case) -> Bool {
+    match json.get(c.expect, "alone") {
+        Some(v) => {
+            return json.as_bool(v) == Some(true)
+        }
+        None => {
+            return false
+        }
+    }
+}
+
+// The report of case `c` that gave `r`: "" if it passed.
+fn report_text(c: Case, r: Ran) -> Str {
+    let ps = problems(c, r)
+    if len(ps) == 0 {
+        return ""
+    }
+    return "FAIL " + c.file + ": " + c.name + "\n  " + strings.join(ps, "\n  ") + "\n  stderr:\n" + shown(r.err) + "\n"
+}
+
 // Runs the cases `w`, `w + jobs`, `w + 2 * jobs`, ... of `todo`.
 fn worker(io: Io, done: Send<Report>, kei: Str, root: Str, todo: [Case], w: Int, jobs: Int)
     requires 1 <= jobs
@@ -578,12 +601,7 @@ fn worker(io: Io, done: Send<Report>, kei: Str, root: Str, todo: [Case], w: Int,
     {
         let c = todo[i]
         let r = run_case(io, kei, root, errfile, c)
-        let ps = problems(c, r)
-        var text = ""
-        if len(ps) > 0 {
-            text = "FAIL " + c.file + ": " + c.name + "\n  " + strings.join(ps, "\n  ") + "\n  stderr:\n" + shown(r.err) + "\n"
-        }
-        let sent = done.send(Report { at: i, text: text })
+        let sent = done.send(Report { at: i, text: report_text(c, r) })
         if len(todo) - i <= jobs {
             i = len(todo)
         } else {
@@ -653,6 +671,7 @@ fn main(io: Io) {
     }
     var todo = array(0, Case { file: "", name: "", args: [], script: "", env: [], input: "", expect: json.Null })
     todo = []
+    var solo = todo
     var failed = 0
     var k = 0
     while k < len(names)
@@ -674,7 +693,11 @@ fn main(io: Io) {
                         decreases len(cs.cases) - j
                     {
                         if selected(cs.cases[j], filters) {
-                            todo = push(todo, cs.cases[j])
+                            if alone(cs.cases[j]) {
+                                solo = push(solo, cs.cases[j])
+                            } else {
+                                todo = push(todo, cs.cases[j])
+                            }
                         }
                         j = j + 1
                     }
@@ -692,31 +715,42 @@ fn main(io: Io) {
     if jobs > ran && ran >= 1 {
         jobs = ran
     }
-    scope s {
-        let done: Chan<Report> = s.channel(capacity(ran))
-        var w = 0
-        while w < jobs
-            invariant 0 <= w && 1 <= jobs
-            decreases jobs - w
-        {
-            s.spawn(worker, io, done, kei, root, todo, w, jobs)
-            w = w + 1
-        }
-        var got = 0
-        while got < ran
-            invariant 0 <= got
-            decreases ran - got
-        {
-            match done.recv() {
-                Some(r) => {
-                    if 0 <= r.at && r.at < len(reports) {
-                        reports[r.at] = r.text
-                    }
-                }
-                None => {}
+    if ran > 0 {
+        scope s {
+            let done: Chan<Report> = s.channel(capacity(ran))
+            var w = 0
+            while w < jobs
+                invariant 0 <= w && 1 <= jobs
+                decreases jobs - w
+            {
+                s.spawn(worker, io, done, kei, root, todo, w, jobs)
+                w = w + 1
             }
-            got = got + 1
+            var got = 0
+            while got < ran
+                invariant 0 <= got
+                decreases ran - got
+            {
+                match done.recv() {
+                    Some(r) => {
+                        if 0 <= r.at && r.at < len(reports) {
+                            reports[r.at] = r.text
+                        }
+                    }
+                    None => {}
+                }
+                got = got + 1
+            }
         }
+    }
+    // the cases that run alone, one after another
+    k = 0
+    while k < len(solo)
+        invariant 0 <= k
+        decreases len(solo) - k
+    {
+        reports = push(reports, report_text(solo[k], run_case(io, kei, root, root + "/target/testrun-stderr-0", solo[k])))
+        k = k + 1
     }
     k = 0
     while k < len(reports)
@@ -729,8 +763,8 @@ fn main(io: Io) {
         }
         k = k + 1
     }
-    os.print(io, to_str(ran) + " cases, " + to_str(failed) + " failed\n")
-    if failed > 0 || ran == 0 {
+    os.print(io, to_str(len(reports)) + " cases, " + to_str(failed) + " failed\n")
+    if failed > 0 || len(reports) == 0 {
         os.exit(io, 1)
     }
 }
