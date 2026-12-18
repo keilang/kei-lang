@@ -28,6 +28,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | `tests/closures.rs` (all tests) | `closures.json` |
 | `tests/doc.rs` (all tests) | `doc.json` (one case per Kei by Example program) |
 | `tests/docs.rs` (all tests) | `docs.json` (every `kei` code block of docs/*.md and the READMEs) |
+| `tests/driver.rs` (all tests) | `driver.json` (rewrite tests/golden/driver.txt with `KEI_REGEN=1 target/testrun driver`) |
 | `tests/example.rs` (all tests) | `example.json` |
 | `tests/examples.rs` (all tests) | `examples.json` |
 | `tests/exprs.rs` (all tests) | `exprs.json` |
@@ -36,6 +37,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | `tests/float.rs` (all tests) | `float.json` (tests/float/ieee.kei and ieee.out hold the IEEE 754 cases that the Rust test generated) |
 | `tests/fmt.rs` (all tests) | `fmt.json` |
 | `tests/generics.rs` (all tests) | `generics.json` |
+| `tests/golden.rs` (all tests) | `golden.json` (rewrite tests/golden/obligations.txt with `KEI_REGEN=1 target/testrun golden`) |
 | `tests/hash.rs` (all tests) | `hash.json` |
 | `tests/infer.rs` (all tests) | `infer.json` (the loop invariants are removed and added back by tests/infer/tool.kei) |
 | `tests/lean.rs` (all tests) | `lean.json` (the Lean cases need a Lean 4 toolchain in KEI_LEAN or lake on the PATH, and are skipped without one unless KEI_REQUIRE_LEAN is set) |
