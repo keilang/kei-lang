@@ -61,6 +61,7 @@ docs/                           リサーチ・設計・リファレンス
 - `kei build --emit-c <path>`: 生成した C コードを保存
 - `kei __regen`: `std/`・`runtime/`・`docs/spec/` の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）
 - `KEI_REGEN=1 cargo test --test selfhost`: `compiler/` の変更後に seed（`compiler/seed/keifront.c`）を再生成
+- `KEI_REGEN=1 cargo test --test golden --test driver`: `examples/` の義務の一覧（`tests/golden/obligations.txt`）と引数の読み方の記録（`tests/golden/driver.txt`）を再生成。義務の増減は検証器の健全性にかかわるため、意図した変更であることを PR で説明してください
 
 ## コミット
 
