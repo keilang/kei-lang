@@ -1,10 +1,10 @@
 // Package verify: the SMT verifier, written in Kei (roadmap R2).
 //
-// It is a port of src/verify.rs that is checked against it obligation by
-// obligation: `vcs` writes what the symbolic execution of each function
+// It is a port of src/verify.rs that was checked against it obligation by
+// obligation until roadmap R6e3: `vcs` writes what the symbolic execution of each function
 // produces (declarations, facts and verification conditions, before any
 // pruning or solving) in the format of `kei __vcs`, and tests/verify_port.rs
-// requires the two to be identical. The port grows in stages (see
+// required the two to be identical. The port grows in stages (see
 // docs/06-roadmap.md, R2); a function that uses what is not ported yet is
 // written as `(skip NAME "reason")` and left out of the comparison.
 //

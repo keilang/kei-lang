@@ -1,4 +1,4 @@
-// A server with short limits and timeouts, driven by tests/net.rs.
+// A server with short limits and timeouts, driven by tests/cases/net.json.
 import "std/http"
 import "std/os"
 import "std/tls"

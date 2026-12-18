@@ -338,7 +338,7 @@ TLS 1.3 is being written in Kei and proved; the key schedule, record protection 
 
 ## Self-hosting
 
-[`compiler/`](compiler) holds a Kei compiler written in Kei: lexer, parser, package loader, type checker and C backend. Every function in it is proved by `kei verify`, and `kei` itself loads, type-checks and generates C with it. `cargo test` checks that each piece reads every file in the repository and that the C backend writes exactly the same output as the Rust one. The compiler driver `keic` is built by `kei` and then rebuilds itself; stage 1 and stage 2 generate byte-identical C.
+[`compiler/`](compiler) holds a Kei compiler written in Kei: lexer, parser, package loader, type checker and C backend. Every function in it is proved by `kei verify`, and `kei` itself loads, type-checks and generates C with it. The compiler driver `keic` is built by `kei` and then rebuilds itself; stage 1 and stage 2 generate byte-identical C. `tests/cases/selfhost.json` checks that each piece reads every file in the repository and that `keic` reaches this fixed point.
 
 ```console
 $ kei build compiler/keic -o keic0           # kei builds keic (fully verified)
@@ -411,7 +411,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 ## Development
 
 ```bash
-cargo test --release      # proofs, PBT, builds, error codes, and the self-hosted compiler against the Rust one
+kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # show the generated SMT scripts
 KEI_TRACE=1 kei verify compiler/gen               # show proof time per function and verification cache hits
 KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratch without the verification cache

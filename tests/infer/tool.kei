@@ -1,0 +1,254 @@
+// Helpers for the loop-invariant cases of tests/cases/infer.json.
+//
+//   tool strip FILE NAME   removes the `invariant` lines of the function NAME
+//   tool apply FILE NAME   reads `kei verify --json` on standard input, adds
+//                          the invariants it suggests for NAME to FILE and
+//                          prints them, one per line
+//
+// It exits with status 1 and a message when there is nothing to do.
+
+import "std/os"
+import "std/json"
+import "std/strings"
+
+struct Edit {
+    line: Int,
+    col: Int,
+    text: Str,
+}
+
+fn fail(io: Io, msg: Str) {
+    os.eprint(io, "tool: " + msg + "\n")
+    os.exit(io, 1)
+}
+
+fn starts_fn(l: Str) -> Bool {
+    return strings.has_prefix(l, "fn ") || strings.has_prefix(l, "pub fn ") || strings.has_prefix(l, "property ")
+        || strings.has_prefix(l, "example ")
+}
+
+// The source without the `invariant` lines of `name`.
+fn strip(src: Str, name: Str) -> Str {
+    let lines = strings.split(src, "\n")
+    var out = array(0, "")
+    var inside = false
+    var i = 0
+    while i < len(lines)
+        invariant 0 <= i
+        decreases len(lines) - i
+    {
+        let l = lines[i]
+        if starts_fn(l) {
+            inside = strings.contains(l, "fn " + name + "(")
+        }
+        if !(inside && strings.has_prefix(strings.trim_space(l), "invariant ")) {
+            out = push(out, l)
+        }
+        i = i + 1
+    }
+    return strings.join(out, "\n")
+}
+
+// The byte offset of the `col`-th character (from 1) of `l`, or its end.
+fn byte_at(l: Str, col: Int) -> Int
+    ensures 0 <= result && result <= len(l)
+{
+    var chars = 0
+    var i = 0
+    while i < len(l)
+        invariant 0 <= i && 0 <= chars && chars <= 1000000000
+        decreases len(l) - i
+    {
+        // a byte that starts a character
+        if l[i] < 128 || l[i] >= 192 {
+            if chars + 1 == col {
+                return i
+            }
+            if chars < 1000000000 {
+                chars = chars + 1
+            }
+        }
+        i = i + 1
+    }
+    return len(l)
+}
+
+// `src` with each edit's text inserted, the last edit first.
+fn insert_all(src: Str, edits: [Edit]) -> Str {
+    var lines = strings.split(src, "\n")
+    var es = edits
+    // sort by position, latest first
+    var i = 1
+    while i < len(es)
+        invariant 1 <= i && len(es) == len(edits)
+        decreases len(es) - i
+    {
+        var j = i
+        while j > 0 && (es[j - 1].line < es[j].line || es[j - 1].line == es[j].line && es[j - 1].col < es[j].col)
+            invariant 0 <= j && j < len(es) && len(es) == len(edits)
+            decreases j
+        {
+            let t = es[j]
+            es[j] = es[j - 1]
+            es[j - 1] = t
+            j = j - 1
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(es)
+        invariant 0 <= i
+        decreases len(es) - i
+    {
+        let e = es[i]
+        if 1 <= e.line && e.line <= len(lines) {
+            let l = lines[e.line - 1]
+            let at = byte_at(l, e.col)
+            lines[e.line - 1] = substr(l, 0, at) + e.text + substr(l, at, len(l))
+        }
+        i = i + 1
+    }
+    return strings.join(lines, "\n")
+}
+
+fn int_of(v: json.Json, key: Str) -> Int {
+    match json.get(v, key) {
+        Some(x) => {
+            match json.as_int(x) {
+                Some(n) => {
+                    return n
+                }
+                None => {
+                    return 0
+                }
+            }
+        }
+        None => {
+            return 0
+        }
+    }
+}
+
+fn str_of(v: json.Json, key: Str) -> Str {
+    match json.get(v, key) {
+        Some(x) => {
+            match json.as_str(x) {
+                Some(s) => {
+                    return s
+                }
+                None => {
+                    return ""
+                }
+            }
+        }
+        None => {
+            return ""
+        }
+    }
+}
+
+fn items(v: json.Json, key: Str) -> [json.Json] {
+    match json.get(v, key) {
+        Some(x) => {
+            match x {
+                json.Arr(xs) => {
+                    return xs
+                }
+                _ => {
+                    return []
+                }
+            }
+        }
+        None => {
+            return []
+        }
+    }
+}
+
+fn member(v: json.Json, key: Str) -> json.Json {
+    match json.get(v, key) {
+        Some(x) => {
+            return x
+        }
+        None => {
+            return json.Null
+        }
+    }
+}
+
+fn apply(io: Io, path: Str, src: Str, name: Str) {
+    var report = json.Null
+    match json.parse(os.read_stdin(io)) {
+        Ok(v) => {
+            report = v
+        }
+        Err(e) => {
+            fail(io, "standard input is not JSON: " + e.reason)
+        }
+    }
+    let ds = items(report, "diagnostics")
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i
+        decreases len(ds) - i
+    {
+        let s = member(ds[i], "suggestion")
+        if !json.is_null(s) && strings.contains(str_of(ds[i], "message"), "`" + name + "`") {
+            if !json.equal(member(s, "proves"), json.Bool(true)) {
+                fail(io, name + ": the suggestion does not prove it")
+            }
+            let es = items(member(ds[i], "fix"), "edits")
+            var edits = array(0, Edit { line: 0, col: 0, text: "" })
+            var k = 0
+            while k < len(es)
+                invariant 0 <= k
+                decreases len(es) - k
+            {
+                edits = push(edits, Edit { line: int_of(es[k], "line"), col: int_of(es[k], "col"), text: str_of(es[k], "text") })
+                k = k + 1
+            }
+            if len(edits) == 0 {
+                fail(io, name + ": no fix")
+            }
+            if !os.write_file(io, path, insert_all(src, edits)) {
+                fail(io, "cannot write " + path)
+            }
+            let invs = items(s, "invariants")
+            k = 0
+            while k < len(invs)
+                invariant 0 <= k
+                decreases len(invs) - k
+            {
+                println(io, str_of(invs[k], "text"))
+                k = k + 1
+            }
+            return
+        }
+        i = i + 1
+    }
+    fail(io, name + ": no suggestion")
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 3 || argv[0] != "strip" && argv[0] != "apply" {
+        fail(io, "usage: tool strip|apply FILE NAME")
+        return
+    }
+    var src = ""
+    match os.read_file(io, argv[1]) {
+        os.Content(text) => {
+            src = text
+        }
+        _ => {
+            fail(io, "cannot read " + argv[1])
+        }
+    }
+    if argv[0] == "strip" {
+        if !os.write_file(io, argv[1], strip(src, argv[2])) {
+            fail(io, "cannot write " + argv[1])
+        }
+        return
+    }
+    apply(io, argv[1], src, argv[2])
+}

@@ -1,2 +1,2 @@
 Test files from https://github.com/nst/JSONTestSuite (commit 1ef36fa01286573e846ac449e8683f8833c5b26a), MIT License (see LICENSE).
-y_ files must be accepted, n_ files rejected; i_ files are implementation-defined (tests/stdlib.rs pins the choices of std/json).
+y_ files must be accepted, n_ files rejected; i_ files are implementation-defined (tests/cases/stdlib.json pins the choices of std/json).

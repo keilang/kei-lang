@@ -1,0 +1,634 @@
+// A scripted TCP peer for tests/cases/net.json, which talks to the servers
+// of tests/http, tests/httptask and tests/tasknet byte by byte.
+//
+// `tcp` runs the script on standard input, one command per line. C is a
+// connection number below 100, MS a time in milliseconds and TEXT the rest
+// of the line, where \r, \n, \t, \\ and \xHH stand for those bytes. What a
+// command prints is on one line, with the same escapes.
+//
+//   dial C PORT       connect to 127.0.0.1:PORT, retrying for 10 s
+//   send C TEXT       send TEXT
+//   sendn C N TEXT    send TEXT N times
+//   recv C            read one HTTP response (head, and a Content-Length
+//                     body unless the status is 1xx, 204 or 304) and print it
+//   size C            the same, but print only its length in bytes
+//   rest C            read until the peer closes, and print what came
+//   closed C          read until the peer closes: closed, failed or open
+//   first C MS        the status code of the first bytes within MS, or none
+//   silent C MS       silent when nothing arrives within MS, else data/closed
+//   echo C TEXT       send TEXT and read as many bytes: same or differs
+//   trickle C MS TEXT send TEXT a byte every 30 ms, reading in between, for
+//                     at most 4 s: cut when the server answers or closes
+//                     within MS, else kept
+//   close C           close the connection
+//   sleep MS          wait
+//   mark              remember the time
+//   between LO HI     ok when LO <= the time since the mark < HI
+//   barrier DIR N ID  write DIR/ID, then wait until DIR has N files
+//   say TEXT          print TEXT
+//
+// `tcp serve PORT READY FILE...` listens on 127.0.0.1:PORT, creates the
+// file READY, and answers each connection with the next FILE (an empty
+// one: no answer for 3.5 s) after reading the request head, which it
+// prints. Then it closes the connection.
+
+import "std/net"
+import "std/os"
+import "std/strings"
+import "std/time"
+
+type Id = Int where 0 <= self && self < 100
+
+type Millis = Int where 0 <= self && self <= 86400000
+
+fn hex_digit(d: Int) -> Str
+    requires 0 <= d && d < 16
+{
+    return substr("0123456789abcdef", d, d + 1)
+}
+
+fn hex_value(c: Int) -> Int
+    ensures 0 <= result && result < 16
+{
+    if '0' <= c && c <= '9' {
+        return c - '0'
+    }
+    if 'a' <= c && c <= 'f' {
+        return c - 'a' + 10
+    }
+    if 'A' <= c && c <= 'F' {
+        return c - 'A' + 10
+    }
+    return 0
+}
+
+fn escape(c: Int) -> Str
+    requires 0 <= c && c < 256
+{
+    if c == 13 {
+        return "\\r"
+    }
+    if c == 10 {
+        return "\\n"
+    }
+    if c == 9 {
+        return "\\t"
+    }
+    if c == 92 {
+        return "\\\\"
+    }
+    return "\\x" + hex_digit(c / 16) + hex_digit(c % 16)
+}
+
+// s with the bytes that are not printable ASCII (and the backslash) escaped
+fn shown(s: Str) -> Str {
+    var parts: [Str] = []
+    var run = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= run && run <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c < 32 || c > 126 || c == 92 {
+            parts = push(parts, substr(s, run, i))
+            parts = push(parts, escape(c))
+            run = i + 1
+        }
+        i = i + 1
+    }
+    parts = push(parts, substr(s, run, len(s)))
+    return strings.join(parts, "")
+}
+
+// the bytes that the escapes in s stand for
+fn unescape(s: Str) -> Str {
+    var parts: [Str] = []
+    var run = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= run && run <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if s[i] == 92 && i < len(s) - 1 {
+            parts = push(parts, substr(s, run, i))
+            let c = s[i + 1]
+            if c == 'x' && i < len(s) - 3 {
+                parts = push(parts, from_byte(hex_value(s[i + 2]) * 16 + hex_value(s[i + 3])))
+                i = i + 4
+            } else {
+                if c == 'r' {
+                    parts = push(parts, "\r")
+                } else if c == 'n' {
+                    parts = push(parts, "\n")
+                } else if c == 't' {
+                    parts = push(parts, "\t")
+                } else {
+                    parts = push(parts, from_byte(c))
+                }
+                i = i + 2
+            }
+            run = i
+        } else {
+            i = i + 1
+        }
+    }
+    parts = push(parts, substr(s, run, len(s)))
+    return strings.join(parts, "")
+}
+
+// the decimal number at the start of s (at most 10^12), or -1
+fn number(s: Str) -> Int
+    ensures -1 <= result && result <= 1000000000000
+{
+    if len(s) == 0 {
+        return -1
+    }
+    var n = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && 0 <= n && n <= 1000000000000
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c < '0' || c > '9' || n >= 100000000000 {
+            return if i == 0 { -1 } else { n }
+        }
+        n = n * 10 + (c - '0')
+        i = i + 1
+    }
+    return n
+}
+
+// the length of the body that follows a response head (without its empty
+// line)
+fn body_length(head: Str) -> Int
+    ensures 0 <= result && result <= 1000000000000
+{
+    let h = strings.to_lower(head)
+    if strings.has_prefix(h, "http/1.1 1") || strings.has_prefix(h, "http/1.1 204") || strings.has_prefix(h, "http/1.1 304") {
+        return 0
+    }
+    match strings.cut(h, "\r\ncontent-length: ") {
+        Some(c) => {
+            let n = number(c.after)
+            return if n < 0 { 0 } else { n }
+        }
+        None => {
+            return 0
+        }
+    }
+}
+
+// what has been read on a connection: `text` up to the end of what was
+// asked for, and the bytes after it
+struct Got { text: Str, rest: Str }
+
+// reads one response after the bytes in `start`, waiting at most 5 s for
+// each piece; on a close or a time-out, everything that came
+fn response(io: Io, c: net.Conn, start: Str) -> Got {
+    var buf = start
+    var want = -1
+    var go = true
+    while go
+        decreases *
+    {
+        if want < 0 {
+            match strings.index(buf, "\r\n\r\n") {
+                Some(end) => {
+                    if end <= 1000000000000 {
+                        want = end + 4 + body_length(substr(buf, 0, end))
+                    }
+                }
+                None => {}
+            }
+        }
+        if 0 <= want && want <= len(buf) {
+            go = false
+        } else {
+            match net.recv_wait(io, c, 65536, 5000) {
+                net.Data(d) => {
+                    buf = buf + d
+                }
+                _ => {
+                    go = false
+                }
+            }
+        }
+    }
+    if 0 <= want && want <= len(buf) {
+        return Got { text: substr(buf, 0, want), rest: substr(buf, want, len(buf)) }
+    }
+    return Got { text: buf, rest: "" }
+}
+
+// reads until the peer closes or 5 s pass without a byte: the bytes after
+// `start`, and how it ended
+struct Ending { text: Str, how: Str }
+
+fn until_closed(io: Io, c: net.Conn, start: Str) -> Ending {
+    var buf = start
+    var how = ""
+    while how == ""
+        decreases *
+    {
+        match net.recv_wait(io, c, 65536, 5000) {
+            net.Data(d) => {
+                buf = buf + d
+            }
+            net.Closed => {
+                how = "closed"
+            }
+            net.Pending => {
+                how = "open"
+            }
+            net.RecvFailed => {
+                how = "failed"
+            }
+        }
+    }
+    return Ending { text: buf, how: how }
+}
+
+// sends all of data; false when the connection failed
+fn send_all(io: Io, c: net.Conn, data: Str) -> Bool {
+    var from = 0
+    var ok = true
+    while ok && from < len(data)
+        invariant 0 <= from && from <= len(data)
+        decreases *
+    {
+        let n = net.send(io, c, data, from)
+        if n < 0 {
+            ok = false
+        } else if n == 0 {
+            if net.ready(io, c, true, 5000) <= 0 {
+                ok = false
+            }
+        } else {
+            from = from + n
+        }
+    }
+    return ok
+}
+
+// reads exactly len(want) bytes (10 s at most): whether they are want
+fn echoed(io: Io, c: net.Conn, want: Str) -> Bool {
+    var buf = ""
+    var go = true
+    while go && len(buf) < len(want)
+        decreases *
+    {
+        match net.recv_wait(io, c, 65536, 10000) {
+            net.Data(d) => {
+                buf = buf + d
+            }
+            _ => {
+                go = false
+            }
+        }
+    }
+    return buf == want
+}
+
+fn dial(io: Io, port: Int) -> Option<net.Conn>
+    requires 0 <= port && port <= 65535
+{
+    let t0 = time.monotonic_millis(io)
+    var tries = 0
+    while tries < 500
+        invariant 0 <= tries
+        decreases 500 - tries
+    {
+        match net.dial(io, "127.0.0.1", port, 1000) {
+            Ok(c) => {
+                return Some(c)
+            }
+            Err(_) => {}
+        }
+        if time.monotonic_millis(io) - t0 > 10000 {
+            return None
+        }
+        time.sleep_millis(io, 20)
+        tries = tries + 1
+    }
+    return None
+}
+
+fn trickle(io: Io, c: net.Conn, limit: Int, msg: Str) -> Str {
+    let t0 = time.monotonic_millis(io)
+    var i = 0
+    var ended = false
+    while !ended && time.monotonic_millis(io) - t0 < 4000
+        invariant 0 <= i
+        decreases *
+    {
+        if i < len(msg) {
+            if net.send(io, c, substr(msg, i, i + 1), 0) < 0 {
+                ended = true
+            }
+        }
+        if i < 1000000 {
+            i = i + 1
+        }
+        if !ended {
+            match net.recv_wait(io, c, 512, 20) {
+                net.Pending => {
+                    time.sleep_millis(io, 30)
+                }
+                _ => {
+                    ended = true
+                }
+            }
+        }
+    }
+    let took = time.monotonic_millis(io) - t0
+    if ended && took < limit {
+        return "cut"
+    }
+    return "kept (" + to_str(took) + " ms)"
+}
+
+// waits up to 20 s until DIR has n entries
+fn barrier(io: Io, dir: Str, n: Int, id: Str) -> Bool {
+    if !os.write_file(io, dir + "/" + id, "") {
+        return false
+    }
+    var tries = 0
+    while tries < 2000
+        invariant 0 <= tries
+        decreases 2000 - tries
+    {
+        match os.list_dir(io, dir) {
+            os.Entries(es) => {
+                if len(es) >= n {
+                    return true
+                }
+            }
+            _ => {}
+        }
+        time.sleep_millis(io, 10)
+        tries = tries + 1
+    }
+    return false
+}
+
+// the fields of a command: the name, up to two numbers, and the text
+struct Line { cmd: Str, a: Int, b: Int, text: Str }
+
+fn next_field(s: Str) -> strings.Cut {
+    match strings.cut(s, " ") {
+        Some(c) => {
+            return c
+        }
+        None => {
+            return strings.Cut { before: s, after: "" }
+        }
+    }
+}
+
+// a command with `nums` numbers before its text
+fn parse_line(s: Str, nums: Int) -> Line {
+    let f = next_field(s)
+    var a = -1
+    var b = -1
+    var rest = f.after
+    if nums >= 1 {
+        let g = next_field(rest)
+        a = number(g.before)
+        rest = g.after
+    }
+    if nums >= 2 {
+        let g = next_field(rest)
+        b = number(g.before)
+        rest = g.after
+    }
+    return Line { cmd: f.before, a: a, b: b, text: rest }
+}
+
+// how many numbers a command takes before its text
+fn arity(cmd: Str) -> Int {
+    if cmd == "sendn" || cmd == "first" || cmd == "silent" || cmd == "trickle" || cmd == "between" || cmd == "dial" {
+        return 2
+    }
+    if cmd == "send" || cmd == "recv" || cmd == "size" || cmd == "rest" || cmd == "closed" || cmd == "echo" || cmd == "close" || cmd == "sleep" {
+        return 1
+    }
+    return 0
+}
+
+fn fail(io: Io, msg: Str) {
+    os.print(io, msg + "\n")
+    os.flush(io)
+    os.exit(io, 1)
+}
+
+fn say(io: Io, s: Str) {
+    os.print(io, s + "\n")
+    os.flush(io)
+}
+
+fn run_script(io: Io, script: Str) {
+    let none: Option<net.Conn> = None
+    var conns = array(100, none)
+    var pending = array(100, "")
+    var mark = time.monotonic_millis(io)
+    let lines = strings.split(script, "\n")
+    var k = 0
+    while k < len(lines)
+        invariant 0 <= k && len(conns) == 100 && len(pending) == 100
+        invariant 0 <= mark && mark <= 4611686018427387903
+        decreases len(lines) - k
+    {
+        let raw = lines[k]
+        let w = next_field(raw)
+        let l = parse_line(raw, arity(w.before))
+        let text = unescape(l.text)
+        let a = l.a
+        if l.cmd == "" {
+        } else if l.cmd == "mark" {
+            mark = time.monotonic_millis(io)
+        } else if l.cmd == "between" {
+            let t = time.monotonic_millis(io) - mark
+            if l.a <= t && t < l.b {
+                say(io, "ok")
+            } else {
+                say(io, "took " + to_str(t) + " ms")
+            }
+        } else if l.cmd == "sleep" {
+            if 0 <= a && a <= 86400000 {
+                time.sleep_millis(io, a)
+            }
+        } else if l.cmd == "say" {
+            say(io, shown(text))
+        } else if l.cmd == "barrier" {
+            let f = next_field(l.text)
+            let g = next_field(f.after)
+            let n = number(g.before)
+            if !barrier(io, f.before, n, g.after) {
+                fail(io, "barrier " + f.before + " not reached")
+            }
+        } else if 0 <= a && a < 100 {
+            if l.cmd == "dial" {
+                if 0 <= l.b && l.b <= 65535 {
+                    match dial(io, l.b) {
+                        Some(c) => {
+                            conns[a] = Some(c)
+                            pending[a] = ""
+                        }
+                        None => {
+                            fail(io, "cannot connect to " + to_str(l.b))
+                        }
+                    }
+                }
+            } else {
+                match conns[a] {
+                    Some(c) => {
+                        if l.cmd == "send" {
+                            if !send_all(io, c, text) {
+                                say(io, "send " + to_str(a) + " failed")
+                            }
+                        } else if l.cmd == "sendn" {
+                            match strings.repeat(text, if l.b < 0 { 0 } else { l.b }, 100000000) {
+                                Some(data) => {
+                                    if !send_all(io, c, data) {
+                                        say(io, "send " + to_str(a) + " failed")
+                                    }
+                                }
+                                None => {
+                                    fail(io, "sendn: too long")
+                                }
+                            }
+                        } else if l.cmd == "recv" || l.cmd == "size" {
+                            let g = response(io, c, pending[a])
+                            pending[a] = g.rest
+                            say(io, if l.cmd == "recv" { shown(g.text) } else { to_str(len(g.text)) })
+                        } else if l.cmd == "rest" || l.cmd == "closed" {
+                            let e = until_closed(io, c, pending[a])
+                            pending[a] = ""
+                            say(io, if l.cmd == "rest" { shown(e.text) } else { e.how })
+                        } else if l.cmd == "first" || l.cmd == "silent" {
+                            let ms = if 1 <= l.b && l.b <= 86400000 { l.b } else { 1 }
+                            match net.recv_wait(io, c, 256, ms) {
+                                net.Data(d) => {
+                                    if l.cmd == "silent" {
+                                        say(io, "data")
+                                    } else if len(d) >= 12 {
+                                        say(io, shown(substr(d, 9, 12)))
+                                    } else {
+                                        say(io, "short")
+                                    }
+                                }
+                                net.Closed => {
+                                    say(io, if l.cmd == "silent" { "closed" } else { "none" })
+                                }
+                                _ => {
+                                    say(io, if l.cmd == "silent" { "silent" } else { "none" })
+                                }
+                            }
+                        } else if l.cmd == "echo" {
+                            if send_all(io, c, text) && echoed(io, c, text) {
+                                say(io, "same")
+                            } else {
+                                say(io, "differs")
+                            }
+                        } else if l.cmd == "trickle" {
+                            say(io, trickle(io, c, l.b, text))
+                        } else if l.cmd == "close" {
+                            net.close(io, c)
+                            conns[a] = none
+                        } else {
+                            fail(io, "unknown command: " + raw)
+                        }
+                    }
+                    None => {
+                        fail(io, "connection " + to_str(a) + " is not open: " + raw)
+                    }
+                }
+            }
+        } else {
+            fail(io, "bad command: " + raw)
+        }
+        k = k + 1
+    }
+}
+
+// `serve PORT READY FILE...`
+fn serve(io: Io, argv: [Str])
+    requires len(argv) >= 3
+{
+    let port = number(argv[1])
+    if port < 0 || port > 65535 {
+        fail(io, "bad port")
+        return
+    }
+    match net.listen(io, "127.0.0.1", port, 16, false) {
+        Ok(l) => {
+            if !os.write_file(io, argv[2], "") {
+                fail(io, "cannot write " + argv[2])
+            }
+            var k = 3
+            while k < len(argv)
+                invariant 3 <= k
+                decreases len(argv) - k
+            {
+                var answer = ""
+                match os.read_file(io, argv[k]) {
+                    os.Content(t) => {
+                        answer = t
+                    }
+                    os.ReadError(e) => {
+                        fail(io, "cannot read " + argv[k] + ": " + e)
+                    }
+                }
+                if net.accept_ready(io, l, 20000) <= 0 {
+                    fail(io, "no connection")
+                }
+                match net.accept(io, l) {
+                    net.Accepted(c) => {
+                        var head = ""
+                        var go = true
+                        while go && !strings.contains(head, "\r\n\r\n")
+                            decreases *
+                        {
+                            match net.recv_wait(io, c, 4096, 5000) {
+                                net.Data(d) => {
+                                    head = head + d
+                                }
+                                _ => {
+                                    go = false
+                                }
+                            }
+                        }
+                        say(io, shown(head))
+                        if answer == "" {
+                            time.sleep_millis(io, 3500)
+                        } else if !send_all(io, c, answer) {
+                            say(io, "send failed")
+                        }
+                        net.close(io, c)
+                    }
+                    _ => {
+                        fail(io, "accept failed")
+                    }
+                }
+                k = k + 1
+            }
+        }
+        Err(e) => {
+            fail(io, "cannot listen: " + e)
+        }
+    }
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) >= 3 && argv[0] == "serve" {
+        serve(io, argv)
+    } else if len(argv) == 0 {
+        run_script(io, os.read_stdin(io))
+    } else {
+        os.eprint(io, "usage: tcp < SCRIPT | tcp serve PORT READY FILE...\n")
+        os.exit(io, 2)
+    }
+}

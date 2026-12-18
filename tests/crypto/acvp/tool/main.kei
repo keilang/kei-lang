@@ -1,6 +1,6 @@
 // Runs the NIST ACVP test vectors on stdin (written by tests/crypto/acvp/gen.py)
 // against std/crypto and prints `fail KIND ID` for each case that does not
-// match, then `passed N of M`. Used by tests/stdlib.rs.
+// match, then `passed N of M`. Used by tests/cases/stdlib.json.
 import "std/core"
 import "std/crypto"
 import "std/encoding"

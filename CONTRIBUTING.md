@@ -26,13 +26,13 @@ cargo test --release                 # 例題の証明・PBT・ビルド・パ�
 - 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを追加してください。
   - 新しい診断を追加したら、`src/diag.rs` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
   - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。
-  - 言語の機能を足したり変えたりしたら、日本語のリファレンス（`docs/03-language.md`）とモデル向けの英語の仕様（`docs/spec/kei.md`、`kei spec` が出力）の両方を更新します。`tests/spec.rs` は、仕様のコード片がすべて証明されることと、キーワード・診断コード・std パッケージがすべて仕様に出てくることを確かめます。
-  - `docs/*.md` と README の ```` ```kei ```` のコード片は、`tests/docs.rs` がすべて `kei check` にかけます。前後の本文の名前を使う片や `...` で省いた片は、意図して不完全なものとして ```` ```kei fragment ```` で囲みます。
+  - 言語の機能を足したり変えたりしたら、日本語のリファレンス（`docs/03-language.md`）とモデル向けの英語の仕様（`docs/spec/kei.md`、`kei spec` が出力）の両方を更新します。`tests/cases/spec.json` は、仕様のコード片がすべて証明されることと、キーワード・診断コード・std パッケージがすべて仕様に出てくることを確かめます。
+  - `docs/*.md` と README の ```` ```kei ```` のコード片は、`tests/cases/docs.json` がすべて `kei check` にかけます。前後の本文の名前を使う片や `...` で省いた片は、意図して不完全なものとして ```` ```kei fragment ```` で囲みます。
 - 標準ライブラリ（`std/`）のうち Kei で実装された関数（`std/math`・`std/arrays`）は契約付きで、`kei verify` と `kei test` が通る状態に保ちます（`std/os` はランタイム実装の `extern fn` であり、信頼基盤 `trusted_externs` に含まれます）。
 
 ## コンパイラの二重実装について
 
-新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版のフロントエンド（stage0）は撤去しました。`kei` は、`keifront` が自分自身から作った C（`compiler/seed/keifront.c`）から `keifront` をビルドします。`compiler/` を変えたら `KEI_REGEN=1 cargo test --test selfhost` で seed を作り直してください。新しい構文を `compiler/` 自身で使うのは、その構文を読める `keifront` で seed を作り直した後にします。Rust に残っている検証キャッシュ・CLI なども Kei へ移しています（ロードマップ R6）。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) と [ADR 0070](docs/adr/0070-rust-removal-plan.md) を参照してください。
+新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版のフロントエンド（stage0）は撤去しました。`kei` は、`keifront` が自分自身から作った C（`compiler/seed/keifront.c`）から `keifront` をビルドします。`compiler/` を変えたら `KEI_REGEN=1 target/testrun selfhost` で seed を作り直してください。新しい構文を `compiler/` 自身で使うのは、その構文を読める `keifront` で seed を作り直した後にします。Rust に残っている検証キャッシュ・CLI なども Kei へ移しています（ロードマップ R6）。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) と [ADR 0070](docs/adr/0070-rust-removal-plan.md) を参照してください。
 
 ## コードの地図
 
@@ -60,9 +60,9 @@ docs/                           リサーチ・設計・リファレンス
 - `KEI_TRACE=1 kei verify <path>`: 関数ごとの証明時間を表示
 - `kei build --emit-c <path>`: 生成した C コードを保存
 - `kei __regen`: `std/`・`runtime/`・`docs/spec/` の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）
-- `KEI_REGEN=1 cargo test --test selfhost`: `compiler/` の変更後に seed（`compiler/seed/keifront.c`）を再生成
+- `KEI_REGEN=1 target/testrun selfhost`: `compiler/` の変更後に seed（`compiler/seed/keifront.c`）を再生成
 - `kei build compiler/testrun -o target/testrun && target/testrun [FILTER]`: `tests/cases/*.json` の宣言的なテストケースを実行（`cargo test --test cases` も同じものを実行）。新しいテストはここにケースとして追加してください（書き方は `tests/cases/README.md` を参照）
-- `KEI_REGEN=1 cargo test --test golden --test driver`: `examples/` の義務の一覧（`tests/golden/obligations.txt`）と引数の読み方の記録（`tests/golden/driver.txt`）を再生成。義務の増減は検証器の健全性にかかわるため、意図した変更であることを PR で説明してください
+- `KEI_REGEN=1 target/testrun golden driver`: `examples/` の義務の一覧（`tests/golden/obligations.txt`）と引数の読み方の記録（`tests/golden/driver.txt`）を再生成。義務の増減は検証器の健全性にかかわるため、意図した変更であることを PR で説明してください
 
 ## コミット
 

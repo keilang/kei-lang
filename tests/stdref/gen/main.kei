@@ -1,0 +1,192 @@
+// The inputs of tests/cases/sys.json that compare std/path and std/time with
+// Go: `gen path|time|parse` prints one input per line. The paths are every
+// string of up to 6 characters from `a`, `b`, `.` and `/`, some chosen ones
+// and 3000 random ones; the times 20000 random ones and some chosen ones; the
+// RFC 3339 texts 5000 random ones. The three sections draw from one
+// generator, in that order, so each mode also draws the sections before it.
+
+import "std/os"
+
+// The next state of a 64-bit linear congruential generator.
+fn next(s: U64) -> U64 {
+    return wrapping_add(wrapping_mul(s, u64_from(6364136223846793005)), u64_from(1442695040888963407))
+}
+
+// The top 31 bits of a state.
+fn top(s: U64) -> Int
+    ensures 0 <= result
+{
+    return u64_to_int(shr(s, 33))
+}
+
+fn pad(n: Int, width: Int) -> Str {
+    var t = to_str(n)
+    var k = 0
+    while len(t) < width && k < width
+        invariant 0 <= k
+        decreases width - k
+    {
+        t = "0" + t
+        k = k + 1
+    }
+    return t
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    if len(argv) != 1 || argv[0] != "path" && argv[0] != "time" && argv[0] != "parse" {
+        os.eprint(io, "usage: gen path|time|parse\n")
+        os.exit(io, 2)
+        return
+    }
+    let mode = argv[0]
+    var out = array(0, "")
+    // paths
+    if mode == "path" {
+        out = ["", "abc", "abc/def", ".", "..", "../..", "../../abc", "/abc", "/", "abc/", "./", "../", "/abc/", "abc//def//ghi", "//abc",
+            "abc/./def", "/./abc/def", "abc/.", "abc/def/ghi/../jkl", "abc/def/../..", "/abc/def/../../..",
+            "abc/def/../../../ghi/jkl/../../../mno", "abc/./../def", "abc/../../././../def", "a.b/c", "a/b.tar.gz", ".hidden", "a/.b.", "...",
+            "a/.../b"]
+        let alphabet = ["a", "b", ".", "/"]
+        var n = 0
+        var count = 1
+        while n <= 6
+            invariant 0 <= n && 1 <= count && count <= 16384
+            decreases 7 - n
+        {
+            var code = 0
+            while code < count
+                invariant 0 <= code
+                decreases count - code
+            {
+                var t = ""
+                var c = code
+                var k = 0
+                while k < n
+                    invariant 0 <= k && 0 <= c
+                    decreases n - k
+                {
+                    t = t + alphabet[c % 4]
+                    c = c / 4
+                    k = k + 1
+                }
+                out = push(out, t)
+                code = code + 1
+            }
+            if count <= 4096 {
+                count = count * 4
+            }
+            n = n + 1
+        }
+    }
+    var s = u64_from(1)
+    let parts = ["a", "bc", ".", "..", "", "x.y", "...", ".d"]
+    var i = 0
+    while i < 3000
+        invariant 0 <= i
+        decreases 3000 - i
+    {
+        s = next(s)
+        var t = ""
+        if top(s) % 2 == 0 {
+            t = "/"
+        }
+        s = next(s)
+        let m = top(s) % 8
+        var k = 0
+        while k < m
+            invariant 0 <= k
+            decreases m - k
+        {
+            if k > 0 {
+                s = next(s)
+                if top(s) % 4 == 0 {
+                    t = t + "//"
+                } else {
+                    t = t + "/"
+                }
+            }
+            s = next(s)
+            t = t + parts[top(s) % 8]
+            k = k + 1
+        }
+        s = next(s)
+        if top(s) % 4 == 0 {
+            t = t + "/"
+        }
+        if mode == "path" {
+            out = push(out, t)
+        }
+        i = i + 1
+    }
+    // times
+    if mode == "time" {
+        out = ["0", "-1", "1", "86399", "86400", "-86400", "-62135596800", "253402300799", "951782400", "951868800", "4107542400", "1735689599"]
+    }
+    i = 0
+    while i < 20000
+        invariant 0 <= i
+        decreases 20000 - i
+    {
+        s = next(s)
+        let hi = top(s)
+        s = next(s)
+        let lo = top(s)
+        if mode == "time" && hi < 2147483648 && lo < 2147483648 {
+            out = push(out, to_str((hi * 2147483648 + lo) % 315537897600 - 62135596800))
+        }
+        i = i + 1
+    }
+    // RFC 3339 texts
+    i = 0
+    while i < 5000 && mode == "parse"
+        invariant 0 <= i
+        decreases 5000 - i
+    {
+        s = next(s)
+        let y = 1 + top(s) % 9999
+        s = next(s)
+        let mo = 1 + top(s) % 12
+        s = next(s)
+        let d = 1 + top(s) % 28
+        s = next(s)
+        let h = top(s) % 24
+        s = next(s)
+        let mi = top(s) % 60
+        s = next(s)
+        let se = top(s) % 60
+        var t = pad(y, 4) + "-" + pad(mo, 2) + "-" + pad(d, 2) + "T" + pad(h, 2) + ":" + pad(mi, 2) + ":" + pad(se, 2)
+        s = next(s)
+        if top(s) % 3 == 0 {
+            s = next(s)
+            t = t + "." + to_str(top(s) % 1000000)
+        }
+        s = next(s)
+        let zone = top(s) % 3
+        if zone == 0 {
+            t = t + "Z"
+        } else {
+            s = next(s)
+            let zh = top(s) % 24
+            s = next(s)
+            let zm = top(s) % 60
+            if zone == 1 {
+                t = t + "+" + pad(zh, 2) + ":" + pad(zm, 2)
+            } else {
+                t = t + "-" + pad(zh, 2) + ":" + pad(zm, 2)
+            }
+        }
+        out = push(out, t)
+        i = i + 1
+    }
+    var text = ""
+    i = 0
+    while i < len(out)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        text = text + out[i] + "\n"
+        i = i + 1
+    }
+    os.print(io, text)
+}

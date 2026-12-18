@@ -21,20 +21,49 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | Rust test | Cases |
 |---|---|
 | `tests/arrays.rs` (all tests) | `arrays.json` |
+| `tests/assurance.rs` (all tests) | `assurance.json` |
 | `tests/bench_ai.rs` (all tests) | `bench_ai.json` (the scorer is `bench/ai/score.py`, so these cases need Python) |
+| `tests/caps.rs` (all tests) | `caps.json` |
+| `tests/chan.rs` (all tests) | `chan.json` |
 | `tests/closures.rs` (all tests) | `closures.json` |
+| `tests/doc.rs` (all tests) | `doc.json` (one case per Kei by Example program) |
+| `tests/docs.rs` (all tests) | `docs.json` (every `kei` code block in `docs/*.md` and the READMEs) |
+| `tests/driver.rs` (all tests) | `driver.json` (rewrite `tests/golden/driver.txt` with `KEI_REGEN=1 target/testrun driver`) |
+| `tests/example.rs` (all tests) | `example.json` |
 | `tests/examples.rs` (all tests) | `examples.json` |
 | `tests/exprs.rs` (all tests) | `exprs.json` |
+| `tests/fix.rs` (all tests) | `fix.json` (one pair of cases per fixture in `tests/fix`) |
+| `tests/fixed.rs` (all tests) | `fixed.json` |
+| `tests/float.rs` (all tests) | `float.json` (`tests/float/ieee.kei` and `ieee.out` hold the IEEE 754 cases that the Rust test generated) |
+| `tests/fmt.rs` (all tests) | `fmt.json` |
 | `tests/generics.rs` (all tests) | `generics.json` |
+| `tests/golden.rs` (all tests) | `golden.json` (rewrite `tests/golden/obligations.txt` with `KEI_REGEN=1 target/testrun golden`) |
 | `tests/hash.rs` (all tests) | `hash.json` |
+| `tests/infer.rs` (all tests) | `infer.json` (the loop invariants are removed and added back by `tests/infer/tool.kei`) |
+| `tests/lean.rs` (all tests) | `lean.json` (the Lean cases need a Lean 4 toolchain in `KEI_LEAN` or `lake` on PATH, and are skipped without one unless `KEI_REQUIRE_LEAN` is set) |
+| `tests/lsp.rs` (all tests) | `lsp.json` (a shell client talks to `kei lsp` through a FIFO) |
 | `tests/maps.rs` (all tests) | `maps.json` |
+| `tests/mcp.rs` (all tests) | `mcp.json` |
 | `tests/modular.rs` (all tests) | `modular.json` |
+| `tests/modules.rs` (all tests) | `modules.json` (a local git repository in `$T` serves the module) |
+| `tests/net.rs` (all tests) | `net.json` (`tests/tcp`, proved, is a scripted TCP peer; the TLS cases need Go) |
 | `tests/ord.rs` (all tests) | `ord.json` |
+| `tests/protocol.rs` (all tests) | `protocol.json` |
 | `tests/reasons.rs` (all tests) | `reasons.json` (one case per error file in `tests/chan`, `tests/scope` and `tests/ui`) |
 | `tests/recursive.rs` (all tests) | `recursive.json` |
+| `tests/replay.rs` (all tests) | `replay.json` |
 | `tests/review.rs` (all tests) | `review.json` |
 | `tests/scope.rs` (all tests) | `scope.json` |
+| `tests/secret.rs` (all tests) | `secret.json` |
+| `tests/selfhost.rs` (all tests) | `selfhost.json` (rewrite the seed and the generated packages with `KEI_REGEN=1 target/testrun selfhost`) |
 | `tests/show.rs` (all tests) | `show.json` |
+| `tests/sim.rs` (all tests) | `sim.json` |
+| `tests/spec.rs` (all tests) | `spec.json` |
+| `tests/spec_quality.rs` (all tests) | `spec_quality.json` |
 | `tests/speceq.rs` (all tests) | `speceq.json` |
+| `tests/speclock.rs` (all tests) | `speclock.json` (`tests/edit`, proved, makes the source changes) |
 | `tests/stability.rs` (all tests) | `stability.json` |
+| `tests/stdlib.rs` (all tests) | `stdlib.json` |
+| `tests/sys.rs` (all tests) | `sys.json` (the inputs compared with Go come from `tests/stdref/gen`; the comparison needs Go) |
+| `tests/threads.rs` (all tests) | `threads.json` (the C harnesses in `tests/threads`) |
 | `tests/try.rs` (all tests) | `try.json` |

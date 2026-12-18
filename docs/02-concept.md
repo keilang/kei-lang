@@ -15,7 +15,7 @@
 
 ## 2. 主要機能
 
-この章のコード片は、すべて現在のコンパイラで型検査が通ります（`tests/docs.rs` が確かめます）。言語の正確な定義は [docs/spec/kei.md](spec/kei.md)、日本語の解説は [03-language.md](03-language.md) にあります。
+この章のコード片は、すべて現在のコンパイラで型検査が通ります（`tests/cases/docs.json` が確かめます）。言語の正確な定義は [docs/spec/kei.md](spec/kei.md)、日本語の解説は [03-language.md](03-language.md) にあります。
 
 ### 2.1 型と契約（篩型 + requires/ensures）
 ```kei

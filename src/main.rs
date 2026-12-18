@@ -548,9 +548,9 @@ fn front(path: &str, o: &Opts) -> Result<Ctx, i32> {
 
 /// `kei __spec-record [--kei] PATH`: the record `kei spec-lock` would
 /// write, on standard output, without writing it; with --kei, as keifront
-/// makes it (roadmap R6d: tests/cli_port.rs compares the two).
+/// makes it (roadmap R6d; the two were compared until R6e3).
 /// `kei __spec-record` and `kei __cache-keys`: what the Rust code and, with
-/// `--kei`, compiler/cli make of a program, for tests/cli_port.rs.
+/// `--kei`, compiler/cli make of a program (compared until roadmap R6e3).
 fn cmd_compare(what: &str, args: &[String]) -> i32 {
     let kei = args.iter().any(|a| a == "--kei");
     // `__seeds --seed S`
@@ -1365,8 +1365,8 @@ fn c_source(prog: &Program, mode: codegen::Mode) -> String {
 
 /// The C program of `kei build`: made by compiler/gen (roadmap R6a, ADR
 /// 0070), or by src/codegen.rs with KEI_RUST_CODEGEN=1, and
-/// when the Kei front end cannot run (with a note: the two write the same C,
-/// `tests/codegen_port.rs`).
+/// when the Kei front end cannot run (with a note: the two wrote the same C
+/// when they were last compared, roadmap R6e3).
 fn build_c(path: &str, prog: &Program, mode: codegen::Mode) -> String {
     if front::rust_codegen() {
         return c_source(prog, mode);
@@ -1419,7 +1419,7 @@ fn cmd_seed() -> i32 {
 /// `--no-verify`) or in trusted mode, the one `kei test --simulate` runs,
 /// or the explorer of `kei check-protocol`, by
 /// src/codegen.rs or with --kei by compiler/gen (roadmap R6;
-/// `tests/codegen_port.rs` compares the two).
+/// the two were compared until R6e3).
 fn cmd_c(args: &[String]) -> i32 {
     // `--harness`: the property-based test harness of `kei test` (roadmap
     // R6b), with 100 iterations and seed 7, and with `--seeds FILE` the

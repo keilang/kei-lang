@@ -1,4 +1,4 @@
-// A command-line HTTP client for tests/net.rs: `client METHOD URL [BODY]`
+// A command-line HTTP client for tests/cases/net.json: `client METHOD URL [BODY]`
 // prints the status, the Content-Type and the body, or `error: ...`.
 import "std/http"
 import "std/os"

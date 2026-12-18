@@ -338,7 +338,7 @@ TLS 1.3 は Kei で書いて証明しながら実装しており、鍵スケジ�
 
 ## セルフホスト
 
-[`compiler/`](compiler) には Kei で書いた Kei のコンパイラ（字句解析・構文解析・パッケージローダ・型検査・C 生成）があります。全関数が `kei verify` で証明済みで、`kei` 自身もこのコンパイラで読み込み・型検査・C 生成をします。各部品がリポジトリの全ファイルを読めることと、C 生成が Rust 版とまったく同じ出力を出すことを `cargo test` で確認しています。コンパイラドライバ `keic` は `kei` でビルドしたあと自分自身をビルドでき、1 段目と 2 段目で生成される C コードは完全に一致します。
+[`compiler/`](compiler) には Kei で書いた Kei のコンパイラ（字句解析・構文解析・パッケージローダ・型検査・C 生成）があります。全関数が `kei verify` で証明済みで、`kei` 自身もこのコンパイラで読み込み・型検査・C 生成をします。コンパイラドライバ `keic` は `kei` でビルドしたあと自分自身をビルドでき、1 段目と 2 段目で生成される C コードは完全に一致します。各部品がリポジトリの全ファイルを読めることと、この固定点の性質は `tests/cases/selfhost.json` で確認しています。
 
 ```console
 $ kei build compiler/keic -o keic0           # kei が keic をビルド（全証明済み）
@@ -413,7 +413,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 ## 開発
 
 ```bash
-cargo test --release      # 例題の証明・PBT・ビルド・エラーコード、セルフホストコンパイラと Rust 版の比較テスト
+kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*.json の全ケース（例題の証明・PBT・ビルド・エラーコード・セルフホスト）
 KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スクリプトを見る
 KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
 KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す

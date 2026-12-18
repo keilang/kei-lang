@@ -6,7 +6,7 @@
 // `(push 1)`/`(pop 1)` scopes so shared facts are asserted once; the exact
 // pass asks an obligation the fast pass did not prove on its own, with
 // every definition and with models on. `smt` writes both in the format of
-// `kei __vcs --smt`, which tests/verify_port.rs compares with the Rust one.
+// `kei __vcs --smt`, which was compared with the Rust one until roadmap R6e3.
 
 import "std/os"
 import "github.com/kunihiko-t/kei-lang/compiler/load"

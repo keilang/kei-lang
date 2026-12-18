@@ -184,7 +184,7 @@ graph LR
 - 内容: R2 の後に残る Rust のコード（CLI と各コマンド、C コード生成と PBT ハーネス、MCP サーバー、パッケージ管理）を `compiler/` へ移植し、凍結した stage0（Rust 版の parse/check/codegen）を撤去する。ブートストラップは、リポジトリに置いた生成済みの C か、リリース済みの Kei バイナリから行う。
 - 完了条件: リポジトリに Rust のソースがなく、Rust ツールチェインなしで `kei` を自分自身からビルドでき、stage1 = stage2 がバイナリまで一致する。既存のテストはすべて Kei 製の `kei` で通る。
 - 進め方: R6a で C 生成、R6b で PBT ハーネスとプロトコルの探索器を Kei に移し、R6c でコンパイラを Kei だけでビルドして stage0 を撤去する。R6d で CLI を移し、R6e で Rust のコードとテストを撤去する。どの段階でも、全プログラムで Rust 版と出力を比べ、一致してから既定を切り替える（[ADR 0070](adr/0070-rust-removal-plan.md)）。R2 から移した 2 条件（検証キャッシュを Kei に移すこと、Rust ランタイムを含まない単一バイナリにすること）もここで満たす。
-- 進捗: R6a 完了。`kei __c [--trusted] [--kei] PATH` で両者の C を出し、`tests/codegen_port.rs` で全プログラムを比べる。最初の比較で一致したのは 293 件（プログラムとモードの組）。補題の消去・`opaque spec fn`・`F64`・固定幅整数と `U64`・`Hash`/`Show` の組み込み・文字列の大小比較を移して 360 件になった。続けて `scope`・タスク・チャネル・`select`・`Secret` と、並行処理・暗号のランタイムを移し、全 458 件で一致したので `kei build` の既定を Kei 版に切り替えた（`KEI_RUST_CODEGEN=1` で Rust 版に戻せる）。R6b 完了。`kei test` の PBT ハーネス（ソルバーの種とループ先頭の状態の記録を含む）、`kei test --simulate` のプログラム、`kei check-protocol` の探索器も `compiler/gen` が作るようにした。ハーネス 274 件・シミュレーション・全プロトコルを含む 984 件で Rust 版と一字一句一致する（`kei __c --harness`・`--simulate`・`--explore`）。R6c の前半として、`keifront` を stage0 なしでビルドするようにした。`keifront` が自分自身から作った C（`compiler/seed/keifront.c`）を `kei` に埋め込み、そこからビルドする。続けて stage0（Rust の字句解析・構文解析・ローダ・型検査）を撤去し、`compiler/` で言語の全機能を使えるようにした（R6c 完了）。R6d では CLI を移している。移したコマンドは Rust の `kei` が build list を付けて `keifront --cli` に渡し、`tests/cli_port.rs` が Rust 版と出力（標準出力・標準エラー・終了コード）を比べる（[ADR 0071](adr/0071-cli-in-keifront.md)、`KEI_RUST_CLI=1` で Rust 版に戻せる）。R6d1 として `kei check`・`kei explain` と凍結した契約との照合を `compiler/cli` に移し、全ファイル・全パッケージで一致した。R6d2 として、モジュールの解決（`kei.mod`・`kei.sum`・取得）と `kei new`・`kei get`・`kei mod` を移した。R6d3 として、`kei verify` の証明の段取り（検証キャッシュ・共有する関数の重複排除・コア数ぶんの並行実行）を移した。キャッシュの鍵は Rust 版と同じになる。R6d4 として、`kei verify` のコマンドを `keifront` に移した。すべての関数が証明できたパッケージは `keifront` が報告まで出し、反例の再実行などが残るパッケージだけを Rust の `kei` が仕上げる。R6d5 として、`kei test` を `keifront` に移した。ソルバーの種の生成・保存済み回帰入力の読み込み・ハーネス生成・C コンパイラでのビルドと実行・報告まで `keifront` が行う（プロトコルを含むプログラムはまだ Rust の `kei` が扱う）。R6d6 として、`kei verify` の反例の再実行・ループ不変条件の候補探し・Lean の証明の確認も `keifront` に移した。R6d7 として、プロトコルを含むプログラムの `kei test` と `kei check-protocol`（探索・ガードの変異体とアクターの検査・不変条件の帰納法による証明）を移した。R6d8 として、`kei build` と `kei run`（証明・`--allow-tested` の PBT・C 生成・コンパイル・実行）を移した。R6d9 として、`kei fix` と `kei spec-lock` を移した。R6d10 として、`kei test --simulate` と `kei export-lean` を移した。R6d11 として、`kei verify --spec-check` と `kei verify --stability` を移した。R6d12 として、`kei cert` を移した。R6d13 として、`kei cert --diff` を移した。R6d14 として、`kei fmt`・`kei spec`・`kei doc` を移した。R6d15 として、`kei review` を移した。R6d16 として、`kei mcp` と、`kei review` が使う `kei __outputs` を移した。R6d17 として、`kei lsp` を移した。これで Rust に残るコマンドはない。R6e では Rust を撤去する（[ADR 0072](adr/0072-kei-driver.md)）。R6e1 として、`keifront` を `kei` そのものにした。引数の読み取り・`--strict` での拒否・`dir/...` の列挙・同梱ツールの探索を `compiler/cli/driver.kei` に移し、自分自身の場所は新しい `std/os.self_path` で得る。Rust の `kei` は引数を渡すだけになった。R6e2 として、C ランタイムの原本を `runtime/` のファイルに、`compiler/stdlib`・`compiler/specdoc`・`compiler/genrt` の生成を `kei __regen` に移した。R6e3 として、Rust 版との比較テスト（`tests/cli_port.rs`・`codegen_port.rs`・`verify_port.rs`）を最後に全件実行して一致を確かめ、凍結した。代わりに、`examples/` の義務の一覧と引数の読み方を `tests/golden` に記録し、不健全なプログラムが証明されないことを確かめる。R6e4 では、テストを Kei 製の実行器（`compiler/testrun`）が読む宣言的なケース（`tests/cases/*.json`）に移している。まず `tests/examples.rs` をはじめ 18 のテストファイルを移した。
+- 進捗: R6a 完了。`kei __c [--trusted] [--kei] PATH` で両者の C を出し、`tests/codegen_port.rs` で全プログラムを比べる。最初の比較で一致したのは 293 件（プログラムとモードの組）。補題の消去・`opaque spec fn`・`F64`・固定幅整数と `U64`・`Hash`/`Show` の組み込み・文字列の大小比較を移して 360 件になった。続けて `scope`・タスク・チャネル・`select`・`Secret` と、並行処理・暗号のランタイムを移し、全 458 件で一致したので `kei build` の既定を Kei 版に切り替えた（`KEI_RUST_CODEGEN=1` で Rust 版に戻せる）。R6b 完了。`kei test` の PBT ハーネス（ソルバーの種とループ先頭の状態の記録を含む）、`kei test --simulate` のプログラム、`kei check-protocol` の探索器も `compiler/gen` が作るようにした。ハーネス 274 件・シミュレーション・全プロトコルを含む 984 件で Rust 版と一字一句一致する（`kei __c --harness`・`--simulate`・`--explore`）。R6c の前半として、`keifront` を stage0 なしでビルドするようにした。`keifront` が自分自身から作った C（`compiler/seed/keifront.c`）を `kei` に埋め込み、そこからビルドする。続けて stage0（Rust の字句解析・構文解析・ローダ・型検査）を撤去し、`compiler/` で言語の全機能を使えるようにした（R6c 完了）。R6d では CLI を移している。移したコマンドは Rust の `kei` が build list を付けて `keifront --cli` に渡し、`tests/cli_port.rs` が Rust 版と出力（標準出力・標準エラー・終了コード）を比べる（[ADR 0071](adr/0071-cli-in-keifront.md)、`KEI_RUST_CLI=1` で Rust 版に戻せる）。R6d1 として `kei check`・`kei explain` と凍結した契約との照合を `compiler/cli` に移し、全ファイル・全パッケージで一致した。R6d2 として、モジュールの解決（`kei.mod`・`kei.sum`・取得）と `kei new`・`kei get`・`kei mod` を移した。R6d3 として、`kei verify` の証明の段取り（検証キャッシュ・共有する関数の重複排除・コア数ぶんの並行実行）を移した。キャッシュの鍵は Rust 版と同じになる。R6d4 として、`kei verify` のコマンドを `keifront` に移した。すべての関数が証明できたパッケージは `keifront` が報告まで出し、反例の再実行などが残るパッケージだけを Rust の `kei` が仕上げる。R6d5 として、`kei test` を `keifront` に移した。ソルバーの種の生成・保存済み回帰入力の読み込み・ハーネス生成・C コンパイラでのビルドと実行・報告まで `keifront` が行う（プロトコルを含むプログラムはまだ Rust の `kei` が扱う）。R6d6 として、`kei verify` の反例の再実行・ループ不変条件の候補探し・Lean の証明の確認も `keifront` に移した。R6d7 として、プロトコルを含むプログラムの `kei test` と `kei check-protocol`（探索・ガードの変異体とアクターの検査・不変条件の帰納法による証明）を移した。R6d8 として、`kei build` と `kei run`（証明・`--allow-tested` の PBT・C 生成・コンパイル・実行）を移した。R6d9 として、`kei fix` と `kei spec-lock` を移した。R6d10 として、`kei test --simulate` と `kei export-lean` を移した。R6d11 として、`kei verify --spec-check` と `kei verify --stability` を移した。R6d12 として、`kei cert` を移した。R6d13 として、`kei cert --diff` を移した。R6d14 として、`kei fmt`・`kei spec`・`kei doc` を移した。R6d15 として、`kei review` を移した。R6d16 として、`kei mcp` と、`kei review` が使う `kei __outputs` を移した。R6d17 として、`kei lsp` を移した。これで Rust に残るコマンドはない。R6e では Rust を撤去する（[ADR 0072](adr/0072-kei-driver.md)）。R6e1 として、`keifront` を `kei` そのものにした。引数の読み取り・`--strict` での拒否・`dir/...` の列挙・同梱ツールの探索を `compiler/cli/driver.kei` に移し、自分自身の場所は新しい `std/os.self_path` で得る。Rust の `kei` は引数を渡すだけになった。R6e2 として、C ランタイムの原本を `runtime/` のファイルに、`compiler/stdlib`・`compiler/specdoc`・`compiler/genrt` の生成を `kei __regen` に移した。R6e3 として、Rust 版との比較テスト（`tests/cli_port.rs`・`codegen_port.rs`・`verify_port.rs`）を最後に全件実行して一致を確かめ、凍結した。代わりに、`examples/` の義務の一覧と引数の読み方を `tests/golden` に記録し、不健全なプログラムが証明されないことを確かめる。R6e4 では、テストを Kei 製の実行器（`compiler/testrun`）が読む宣言的なケース（`tests/cases/*.json`）に移した。Rust のテストファイル 47 個を 722 ケースにし、残る Rust のテストは実行器を呼ぶ `tests/cases.rs` だけになった。
 
 **R3 コンパイラのファズと差分テスト**
 - 内容: ランダムな整形済み Kei プログラム生成器（型付き）を作り、(a) Rust 版と Kei 版の check/gen 結果一致、(b) `--no-verify` ビルドと検証済みビルドの出力一致、(c) proved な関数が PBT で落ちないこと、を確認。
@@ -200,52 +200,52 @@ graph LR
 
 **L1 ジェネリクス**
 - 内容: 型パラメータ付きの `fn`・`struct`・`enum`。型引数は引数の型と文脈が期待する型から推論し、単相化してインスタンスごとに検証する（[ADR 0007](adr/0007-generics-by-monomorphization.md)）。型パラメータの値に使える操作は受け渡し・代入・`match` での取り出しだけ（比較などは L7）。未解釈ソートによる 1 回だけの証明は、必要になったら後から加える。
-- 完了条件: `Int`・`Str`・構造体の各インスタンスで proved かつ PBT 合格（`tests/generics.rs`）。他パッケージのジェネリック宣言を使える。型引数を推論できない・型引数の数が違う・直接の入れ子配列になる・インスタンスが無限に増える場合をそれぞれ診断する。Kei 製 `keic` でもジェネリックなプログラムをビルドできる。
+- 完了条件: `Int`・`Str`・構造体の各インスタンスで proved かつ PBT 合格（`tests/cases/generics.json`）。他パッケージのジェネリック宣言を使える。型引数を推論できない・型引数の数が違う・直接の入れ子配列になる・インスタンスが無限に増える場合をそれぞれ診断する。Kei 製 `keic` でもジェネリックなプログラムをビルドできる。
 
 **L2 `Option<T>`/`Result<T, E>` と `?`**
 - 内容: `std/core` に `Option`・`Result`（型とバリアントは import なしで使える）。`?` は `Err`/`None` の早期 return で、`let`・代入・`return` の値全体と呼び出し文にだけ書ける（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。`ensures` で `result` に対する `match` が書ける。
-- 完了条件: `?` を使ったプログラム（ジェネリック関数の中を含む）が proved かつ PBT 合格し、Kei 製 `keic` でもビルドできる（`tests/try.rs`）。`?` の誤用を診断する。`std/os` の `ReadResult`・`DirResult` を `Result` へ移行する作業は、`compiler/` が stage0 に頼らずにビルドできるようになってから（R2）行う。
+- 完了条件: `?` を使ったプログラム（ジェネリック関数の中を含む）が proved かつ PBT 合格し、Kei 製 `keic` でもビルドできる（`tests/cases/try.json`）。`?` の誤用を診断する。`std/os` の `ReadResult`・`DirResult` を `Result` へ移行する作業は、`compiler/` が stage0 に頼らずにビルドできるようになってから（R2）行う。
 
 **L3 再帰型と再帰 spec fn**
 - 内容: `enum List<T> { Nil, Cons(T, List<T>) }` のような再帰型（値セマンティクスのまま RC で実装）。SMT では代数的データ型として表現。再帰 `spec fn` は `decreases` 付きで許可。
 - 完了条件: 二分探索木の挿入・探索を書き、「挿入後も探索木の性質を保つ」「挿入した値が見つかる」を proved。
-- 実装: 再帰するペイロードを長さ 1 の配列に包み、検証器は `define-funs-rec` で型の事実・大きさ・再帰 `spec fn` を定義する。`decreases` に再帰型の値を指定でき、有限の値を作れない型は K0212 で拒否する（[ADR 0010](adr/0010-recursive-types-by-boxing.md)、`tests/recursive.rs`）。
+- 実装: 再帰するペイロードを長さ 1 の配列に包み、検証器は `define-funs-rec` で型の事実・大きさ・再帰 `spec fn` を定義する。`decreases` に再帰型の値を指定でき、有限の値を作れない型は K0212 で拒否する（[ADR 0010](adr/0010-recursive-types-by-boxing.md)、`tests/cases/recursive.json`）。
 
 **L4 std/collections（Map・Set）**
 - 内容: 値セマンティクスの `Map<K, V>`・`Set<T>`（実装はハッシュ表または B 木、RC + COW）。検証用のモデルは SMT の配列（`K -> Option<V>`）で、各操作の契約をモデルで書く。
 - 完了条件: `get`/`insert`/`remove`/`len`/走査が契約付きで、実装がモデルに対して proved（または実装部分のみ `extern` として PBT 10 万件）。単語頻度カウントの例題が Go 版の 1.5 倍以内の速度。
-- 実装: キーの型ごとに `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）を用意し、それぞれ `Map<V>` と `Set` を持つ。挿入順の密な配列と開番地法の索引で実装し、索引の不変条件と各操作の契約まで proved。任意のキー型の `Map<K, V>` は L7b で入れる。前提として、仕様の中の構造的 `==`（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）、式としての `if`・`Bool` の `match`・`[]` の型推論（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）を追加した。単語頻度と整数キーのベンチ（`bench/maps.kei`）は Go 版より速い（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)、`tests/maps.rs`）。
+- 実装: キーの型ごとに `std/strmap`（`Str` キー）と `std/intmap`（`Int` キー）を用意し、それぞれ `Map<V>` と `Set` を持つ。挿入順の密な配列と開番地法の索引で実装し、索引の不変条件と各操作の契約まで proved。任意のキー型の `Map<K, V>` は L7b で入れる。前提として、仕様の中の構造的 `==`（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）、式としての `if`・`Bool` の `match`・`[]` の型推論（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）を追加した。単語頻度と整数キーのベンチ（`bench/maps.kei`）は Go 版より速い（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)、`tests/cases/maps.json`）。
 
 **L5 固定幅整数・`Byte`**
 - 内容: `I32`・`U32`・`U64`・`Byte`（= U8）、明示変換のみ。ビット演算は SMT のビットベクタで。`F64` は証明対象外の演算（`tested` 扱い）として導入し、`NaN` 比較等の落とし穴を診断で警告。
 - 完了条件: SHA-256 の圧縮関数を `U32` で書いて既知ベクタで PBT 合格、オーバーフロー義務が proved。
-- 実装: `Byte`・`U16`・`U32`・`I32` を `std/core` の篩型（プレリュード）として入れた。値は `Int` の部分集合なので、広げる方向は常に可能で、狭める方向は証明義務になる。ラップ（`wrap_u32`・`wrapping_add` など）とビット演算（`bit_and`・`shl`・`rotr` など、符号なし型のみ）は組み込み関数で明示し、検証器はビットベクタで表す。SHA-256（`tests/fixed/sha256.kei`）は全義務を約 0.2 秒で証明でき、FIPS 180-4 のベクタに一致した。`U64` は `Int` の部分集合にできないため L5b に、`F64` は L5c に分けた（[ADR 0017](adr/0017-fixed-width-integers.md)、`tests/fixed.rs`）。
+- 実装: `Byte`・`U16`・`U32`・`I32` を `std/core` の篩型（プレリュード）として入れた。値は `Int` の部分集合なので、広げる方向は常に可能で、狭める方向は証明義務になる。ラップ（`wrap_u32`・`wrapping_add` など）とビット演算（`bit_and`・`shl`・`rotr` など、符号なし型のみ）は組み込み関数で明示し、検証器はビットベクタで表す。SHA-256（`tests/fixed/sha256.kei`）は全義務を約 0.2 秒で証明でき、FIPS 180-4 のベクタに一致した。`U64` は `Int` の部分集合にできないため L5b に、`F64` は L5c に分けた（[ADR 0017](adr/0017-fixed-width-integers.md)、`tests/cases/fixed.json`）。
 
 **L5b `U64`**
 - 内容: `U64` は 2^63 以上の値を表せる別の表現で入れる。
 - 完了条件: `U64` で SHA-512 の既知ベクタに合格する。
-- 実装: `U64` を 64 ビットのビット列（2^63 以上は負の `Int`）として `std/core` に入れ、型検査では `Int` と並ぶ基底型として扱う（`U64` の篩型も書ける）。`Int` との行き来は `u64_from`・`u64_to_int`・`u64_of`・`u64_hi`・`u64_lo` で、比較は `u64_lt`・`u64_le` で書き、演算は L5 のラップとビット演算の組み込み関数を使う。検証器と C 生成は L5 の固定幅整数と同じ処理で扱う（`I32` と同じく 2 の補数のビット列を格納する型として）。SHA-512（`tests/fixed/sha512.kei`）は全義務を約 0.5 秒で証明でき、FIPS 180-4 のベクタに一致した（[ADR 0030](adr/0030-u64-as-bit-pattern.md)、`tests/fixed.rs`）。
+- 実装: `U64` を 64 ビットのビット列（2^63 以上は負の `Int`）として `std/core` に入れ、型検査では `Int` と並ぶ基底型として扱う（`U64` の篩型も書ける）。`Int` との行き来は `u64_from`・`u64_to_int`・`u64_of`・`u64_hi`・`u64_lo` で、比較は `u64_lt`・`u64_le` で書き、演算は L5 のラップとビット演算の組み込み関数を使う。検証器と C 生成は L5 の固定幅整数と同じ処理で扱う（`I32` と同じく 2 の補数のビット列を格納する型として）。SHA-512（`tests/fixed/sha512.kei`）は全義務を約 0.5 秒で証明でき、FIPS 180-4 のベクタに一致した（[ADR 0030](adr/0030-u64-as-bit-pattern.md)、`tests/cases/fixed.json`）。
 
 **L5c `F64`**
 - 内容: `F64` は証明対象外の演算（`tested` 扱い）として導入し、`NaN` 比較などの落とし穴を診断で警告する。
 - 完了条件: `F64` の四則演算と比較が PBT で IEEE 754 と一致する。
-- 実装: 当初の案（証明の対象外）をやめ、`F64` を有限の binary64 だけを持つ組み込みの型として入れた。`+ - * /` の結果が有限であることを `Int` のあふれと同じく証明義務にし、検証器は Z3 の浮動小数点の理論で丸めまで正確に表す。`NaN` がないので `==` は同値関係になる。`Int` との変換と数学関数は `f64_from`・`f64_to_int`・`f64_floor`・`f64_ceil`・`f64_abs`・`f64_sqrt` で、`F64` の篩型も書ける。四則演算・比較・変換の結果は、多数の値で Rust の `f64` と全ビットで一致した（[ADR 0033](adr/0033-f64-finite-values.md)、`tests/float.rs`）。
+- 実装: 当初の案（証明の対象外）をやめ、`F64` を有限の binary64 だけを持つ組み込みの型として入れた。`+ - * /` の結果が有限であることを `Int` のあふれと同じく証明義務にし、検証器は Z3 の浮動小数点の理論で丸めまで正確に表す。`NaN` がないので `==` は同値関係になる。`Int` との変換と数学関数は `f64_from`・`f64_to_int`・`f64_floor`・`f64_ceil`・`f64_abs`・`f64_sqrt` で、`F64` の篩型も書ける。四則演算・比較・変換の結果は、多数の値で Rust の `f64` と全ビットで一致した（[ADR 0033](adr/0033-f64-finite-values.md)、`tests/cases/float.json`）。
 
 **L6 クロージャ（値捕捉）**
 - 内容: 捕捉は値コピーのみ（MVS を保つ）。関数型 `fn(T) -> U` に純粋性/エフェクトを含める（V4 前は「純粋のみ」）。`map`・`filter`・`fold` を std に。
 - 完了条件: `std/arrays.map` 等が契約付きで proved。クロージャを含むプログラムの C 生成が Rust 版と Kei 版で一致。
-- 実装: 関数値は関数型の引数に渡す実引数としてだけ書け、`mono` の後段が渡された関数ごとに呼び出し先を複製する（脱関数化）。ラムダは本体を 1 つの `return` に限り、トップレベルの関数に持ち上げて捕捉した値を追加引数にする。仕様の中の `pre(f, x)` で `f` の `requires` を表し、検証器は仕様の中の純粋な関数呼び出しを未解釈関数とその `ensures` で表す。`std/arrays` に `map`・`filter`・`fold`・`any`・`all` を加え、すべて proved。クロージャを含むプログラムを Kei 製 `keic` でビルドしても、Rust の CLI でビルドしたものと同じ出力になる（[ADR 0028](adr/0028-function-values-by-defunctionalization.md)、`tests/closures.rs`）。
+- 実装: 関数値は関数型の引数に渡す実引数としてだけ書け、`mono` の後段が渡された関数ごとに呼び出し先を複製する（脱関数化）。ラムダは本体を 1 つの `return` に限り、トップレベルの関数に持ち上げて捕捉した値を追加引数にする。仕様の中の `pre(f, x)` で `f` の `requires` を表し、検証器は仕様の中の純粋な関数呼び出しを未解釈関数とその `ensures` で表す。`std/arrays` に `map`・`filter`・`fold`・`any`・`all` を加え、すべて proved。クロージャを含むプログラムを Kei 製 `keic` でビルドしても、Rust の CLI でビルドしたものと同じ出力になる（[ADR 0028](adr/0028-function-values-by-defunctionalization.md)、`tests/cases/closures.json`）。
 
 **L7 制約付きジェネリクス**
 - 内容: 小さなインターフェース機構（`Eq`・`Ord`・`Hash`・`Show` を中心に、ユーザー定義も可）。オーバーロードはしない（暗黙ゼロの原則）。
 - 完了条件: `sort<T: Ord>` が「結果がソート済みで、元の並べ替え（置換）である」ことを proved。
-- 実装: 制約は組み込みの `Eq`・`Ord` だけとし、型の構造から決める（ユーザーが実装を書くインターフェースは、オーバーロードになり、順序の法則を Kei の量化子では書けないため入れない）。基底型は両方を満たし、構造体・列挙型は部品がすべて満たせば `Eq`、`struct V: Ord` と宣言すればフィールドの宣言順の `Ord` を持つ。`compiler/mono` が比較を型ごとの補助関数（仕様用の `spec fn` と、それを計算すると証明する実行用の関数）に置き換えるので、順序は再帰のない式になり、推移律と全順序性を Z3 が自分で導く。`Str` の順序は「最初に異なる位置」を表す 2 つの公理で検証器に組み込んだ。置換は要素ごとの出現回数で定義し（`arrays.is_permutation`）、`arrays.sort`（挿入ソート）と `arrays.sort_by_key` を `Int`・`Str`・`F64`・`U64`・`Bool`・構造体・列挙型のインスタンスで proved（[ADR 0052](adr/0052-built-in-constraints-eq-ord.md)、`tests/ord.rs`）。`Hash`・`Show` と `Map<K, V>` は L7b。
+- 実装: 制約は組み込みの `Eq`・`Ord` だけとし、型の構造から決める（ユーザーが実装を書くインターフェースは、オーバーロードになり、順序の法則を Kei の量化子では書けないため入れない）。基底型は両方を満たし、構造体・列挙型は部品がすべて満たせば `Eq`、`struct V: Ord` と宣言すればフィールドの宣言順の `Ord` を持つ。`compiler/mono` が比較を型ごとの補助関数（仕様用の `spec fn` と、それを計算すると証明する実行用の関数）に置き換えるので、順序は再帰のない式になり、推移律と全順序性を Z3 が自分で導く。`Str` の順序は「最初に異なる位置」を表す 2 つの公理で検証器に組み込んだ。置換は要素ごとの出現回数で定義し（`arrays.is_permutation`）、`arrays.sort`（挿入ソート）と `arrays.sort_by_key` を `Int`・`Str`・`F64`・`U64`・`Bool`・構造体・列挙型のインスタンスで proved（[ADR 0052](adr/0052-built-in-constraints-eq-ord.md)、`tests/cases/ord.json`）。`Hash`・`Show` と `Map<K, V>` は L7b。
 
 **L7b `Hash`・`Show` と `Map<K, V>`**
 - 内容: 構造から決まる `Hash`（`hash(x) -> U64`）と、宣言で選ぶ `Show`（秘密がログに出ないよう自動にしない）。任意のキー型の `Map<K: Hash, V>`、`Option<T>` の `Ord`。
 - 完了条件: `Map<K, V>` の各操作の契約が proved で、`std/strmap`・`std/intmap` と同等の速さ。
-- 実装（`Hash` と `Map<K, V>`）: `Hash` は `Eq` と同じく型の構造から決まり（`F64` は持たない）、`hash_of(x)` は値を決めない `Int` とした。証明はハッシュの値に頼れない。`std/hashmap` の `Map<K, V>` と `Set<K>` は全操作の契約が proved で、文字列キーは `std/strmap` より速く、整数キーは `std/intmap` と同じ速さ。`Option<T>` は `Ord` を宣言した（[ADR 0062](adr/0062-hash-and-generic-maps.md)、`tests/hash.rs`）。
-- 実装（`Show`）: `Show` は `Ord` と同じく構造体・列挙型が宣言したときだけ持ち（基本型は宣言なしで持つ）、`to_str(x)` が値を Kei のリテラルの形で書く。`compiler/mono` が型ごとに契約のない実行用の関数を作る。`to_str` を使えるのはコードの中だけで、契約の中で使えるのは `Int` だけ。`Option` と `Result` は `Show` を宣言した（[ADR 0063](adr/0063-show.md)、`tests/show.rs`）。
+- 実装（`Hash` と `Map<K, V>`）: `Hash` は `Eq` と同じく型の構造から決まり（`F64` は持たない）、`hash_of(x)` は値を決めない `Int` とした。証明はハッシュの値に頼れない。`std/hashmap` の `Map<K, V>` と `Set<K>` は全操作の契約が proved で、文字列キーは `std/strmap` より速く、整数キーは `std/intmap` と同じ速さ。`Option<T>` は `Ord` を宣言した（[ADR 0062](adr/0062-hash-and-generic-maps.md)、`tests/cases/hash.json`）。
+- 実装（`Show`）: `Show` は `Ord` と同じく構造体・列挙型が宣言したときだけ持ち（基本型は宣言なしで持つ）、`to_str(x)` が値を Kei のリテラルの形で書く。`compiler/mono` が型ごとに契約のない実行用の関数を作る。`to_str` を使えるのはコードの中だけで、契約の中で使えるのは `Int` だけ。`Option` と `Result` は `Show` を宣言した（[ADR 0063](adr/0063-show.md)、`tests/cases/show.json`）。
 
 **L8 言語仕様の凍結**
 - 完了条件: `kei spec` の出力（文法 + 意味論）が 30 ページ以内。互換性ポリシー（Go 1 互換の約束に相当）を `docs/` に明記。破壊的変更の移行は `kei fix` で自動化できる。
@@ -255,7 +255,7 @@ graph LR
 **V1 証明の安定性測定**
 - 内容: Z3 のランダムシードと宣言順を変えて N 回検証し、結果が揺れる関数を検出する `kei verify --stability N`（Mariposa 型の測定）。
 - 完了条件: compiler/・std/ 全体で N=5 の結果が全関数一致。CI に週次ジョブとして追加し、不安定関数は JSON で報告。
-- 実装: `kei verify --stability N` は、検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を回ごとに変えて証明し、関数を `stable`・`unstable`・`failed` に分類する。証明対象の std と `compiler/...` の全関数が、N=5・タイムアウト 3000 ms（既定の 1/3）で `stable`（5 回とも一致）になった。週次ジョブは `.github/workflows/stability.yml`（[ADR 0020](adr/0020-proof-stability.md)、`tests/stability.rs`）。
+- 実装: `kei verify --stability N` は、検証キャッシュを使わずに、Z3 のシード（`smt.random_seed`・`sat.random_seed`）と各クエリの事実の並び順を回ごとに変えて証明し、関数を `stable`・`unstable`・`failed` に分類する。証明対象の std と `compiler/...` の全関数が、N=5・タイムアウト 3000 ms（既定の 1/3）で `stable`（5 回とも一致）になった。週次ジョブは `.github/workflows/stability.yml`（[ADR 0020](adr/0020-proof-stability.md)、`tests/cases/stability.json`）。
 
 **V2 増分検証キャッシュ**
 - 内容: 「関数本体 + 参照する契約・型・spec fn + ソルバ版」のハッシュをキーに結果を `~/.kei/cache` へ保存。
@@ -264,32 +264,32 @@ graph LR
 **V3 仕様品質チェック**
 - 内容: (a) `requires` が充足可能か（矛盾した前提で何でも証明できる状態の検出）、(b) `ensures` が `requires` だけから導ける（＝実装に何も要求していない）自明な契約の警告、(c) 仕様の変異テスト：実装に小さな変異（`<`→`<=`、`+1` の除去など）を入れて検証が落ちるかを調べ、落ちない変異を「契約が弱い箇所」として報告。
 - 完了条件: `kei verify --spec-check` が上記 3 種を JSON で出す。わざと弱い契約を書いた `tests/spec_quality/` の全ケースを検出。`kei cert` に関数ごとの `spec_strength`（変異の検出率）を出す。
-- 実装: `kei verify --spec-check` は、前提の矛盾を `K0304`（エラー）、自明な `ensures` を `K0305`、生き残った変異体を `K0306`（いずれも警告）で報告する。変異体は `killed`・`rejected`（安全性の義務だけが落ちた）・`survived`・`inconclusive` に分け、`spec_strength` は `killed / (killed + survived)`。`kei cert --spec-check` と MCP の `kei_verify`（`spec_check`）からも使える（[ADR 0022](adr/0022-spec-quality-check.md)、`tests/spec_quality.rs`）。
+- 実装: `kei verify --spec-check` は、前提の矛盾を `K0304`（エラー）、自明な `ensures` を `K0305`、生き残った変異体を `K0306`（いずれも警告）で報告する。変異体は `killed`・`rejected`（安全性の義務だけが落ちた）・`survived`・`inconclusive` に分け、`spec_strength` は `killed / (killed + survived)`。`kei cert --spec-check` と MCP の `kei_verify`（`spec_check`）からも使える（[ADR 0022](adr/0022-spec-quality-check.md)、`tests/cases/spec_quality.json`）。
 
 **V4 エフェクト行と細分化ケイパビリティ**
 - 内容: シグネチャに `/ {div, fail, async}` 等のエフェクト行。`Io` を `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc` に分割し、`main` だけが受け取る。`decreases *`（N1 で導入）は `div` エフェクトとして整理。
 - 完了条件: std/os・std/net を細分化ケイパビリティへ移行。「ネットに触る関数」がシグネチャだけで列挙できる（`kei cert` にケイパビリティ一覧）。純粋関数から `Net` を使うと K02xx。
-- 実装: `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` を組み込みの型として加え、`Io` はいずれの引数にも渡せる根のケイパビリティとした（逆向きや別のケイパビリティへの受け渡しは K0209）。エフェクト行の構文は足さず、作用はケイパビリティ引数、失敗は `Result`、`div` は `decreases *` で表す。std/os・std/net・`std/crypto.random` を移行し、`kei cert` に関数ごとの `capabilities`、`kei cert --diff` と `kei review` にケイパビリティ増加の検出を加えた。凍結した Rust 版は新しい型名を `Io` の別名として扱う（[ADR 0029](adr/0029-fine-grained-capabilities.md)、`tests/caps.rs`）。
+- 実装: `Fs`・`Net`・`Clock`・`Rand`・`Env`・`Proc`・`Console` を組み込みの型として加え、`Io` はいずれの引数にも渡せる根のケイパビリティとした（逆向きや別のケイパビリティへの受け渡しは K0209）。エフェクト行の構文は足さず、作用はケイパビリティ引数、失敗は `Result`、`div` は `decreases *` で表す。std/os・std/net・`std/crypto.random` を移行し、`kei cert` に関数ごとの `capabilities`、`kei cert --diff` と `kei review` にケイパビリティ増加の検出を加えた。凍結した Rust 版は新しい型名を `Io` の別名として扱う（[ADR 0029](adr/0029-fine-grained-capabilities.md)、`tests/cases/caps.json`）。
 
 **V5 モジュラ検証**
 - 内容: `opaque spec fn` と `reveal`、ゴースト補題 `lemma fn`、量化子のトリガ指定。大きな関数の証明を補題に分けられるようにする。
 - 完了条件: compiler/ の最も遅い 5 関数を補題分割して各 1 秒以内。`KEI_TRACE` の合計が現状より短い。
-- 実装: `opaque spec fn` と `reveal` 文（以後の適用ごとに定義の等式を事実にする、量化子なし）、`lemma fn`（文として呼ぶ、C 生成の前に消す）を加えた。トリガ指定は、選び方を書き手が判断しにくく証明を不安定にするため見送った。着手時に 1 秒を超えていたのは `parse.primary`（1.76 秒）だけで、式の種類ごとに関数を分けて約 0.25 秒にした。`compiler/` の全関数が 1 秒以内（[ADR 0036](adr/0036-opaque-reveal-and-lemmas.md)、`tests/modular.rs`）。
+- 実装: `opaque spec fn` と `reveal` 文（以後の適用ごとに定義の等式を事実にする、量化子なし）、`lemma fn`（文として呼ぶ、C 生成の前に消す）を加えた。トリガ指定は、選び方を書き手が判断しにくく証明を不安定にするため見送った。着手時に 1 秒を超えていたのは `parse.primary`（1.76 秒）だけで、式の種類ごとに関数を分けて約 0.25 秒にした。`compiler/` の全関数が 1 秒以内（[ADR 0036](adr/0036-opaque-reveal-and-lemmas.md)、`tests/cases/modular.json`）。
 
 **V6 Lean 4 エクスポート**
 - 内容: `kei export-lean f` が証明義務を Lean 4 の定理として出力。Lean で証明したものを取り込むと `proved(lean)` になる。
 - 完了条件: SMT がタイムアウトする非線形算術の例 1 つを Lean で証明して取り込み、`kei cert` に `proved(lean)` が出る。Lean 側は `lake build` で再検査できる。
-- 実装: ソルバーが決められなかった義務（`K0302`）のうち、整数と真偽値の断片（`+ - *`、0 でないリテラルによる除算と剰余、比較、論理結合子、`if`）で正確に書けるものを、命題のハッシュを名前に含む定理として `lean/`（単一ファイルは `lean-NAME/`）の Lake プロジェクトに書き出す。`kei verify`・`build`・`cert` は、`Proofs.lean` を調べてから（`import KeiObligations` のみ、構文の追加・メタプログラム・`axiom`・属性・`set_option` は不可）、いま Kei が作った命題と一緒に隔離したディレクトリで `lake build` し、`leanchecker` でカーネルに通し直し、定理ごとに命題との一致と標準の公理だけへの依存を確かめる。受け入れなかった定理は理由付きの `K0307`。水準 `proved(lean)`・`proved(lean)+tested` は `proved` の下。`tests/lean/cube.kei`（`n * n * n - n` が 6 で割り切れる）を Lean で証明し、CI は Lean 4.36.0 で毎回検査する（[ADR 0044](adr/0044-lean-export.md)、`tests/lean.rs`）。
+- 実装: ソルバーが決められなかった義務（`K0302`）のうち、整数と真偽値の断片（`+ - *`、0 でないリテラルによる除算と剰余、比較、論理結合子、`if`）で正確に書けるものを、命題のハッシュを名前に含む定理として `lean/`（単一ファイルは `lean-NAME/`）の Lake プロジェクトに書き出す。`kei verify`・`build`・`cert` は、`Proofs.lean` を調べてから（`import KeiObligations` のみ、構文の追加・メタプログラム・`axiom`・属性・`set_option` は不可）、いま Kei が作った命題と一緒に隔離したディレクトリで `lake build` し、`leanchecker` でカーネルに通し直し、定理ごとに命題との一致と標準の公理だけへの依存を確かめる。受け入れなかった定理は理由付きの `K0307`。水準 `proved(lean)`・`proved(lean)+tested` は `proved` の下。`tests/lean/cube.kei`（`n * n * n - n` が 6 で割り切れる）を Lean で証明し、CI は Lean 4.36.0 で毎回検査する（[ADR 0044](adr/0044-lean-export.md)、`tests/cases/lean.json`）。
 
 **V7 `protocol` と有界モデル検査**
 - 内容: [02-concept.md §2.6](02-concept.md) の `protocol`。`kei check-protocol` で明示状態探索（有界）。不変条件違反は反例トレース（action の列）で返す。
 - 完了条件: 2 相コミットと、わざとバグを入れた版を例題として置き、前者は深さ 10 まで違反なし、後者は最短の反例トレースを出す。すべての action が到達可能であること（空虚な成功でないこと）を報告し、不変条件を 1 つずつ壊した変異仕様がすべて検出される。
-- 実装: `protocol P { var x: T = 初期値 ... action a(i in lo..hi, b: Bool) requires ガード { ... } invariant 名前: 式 }`。フロントエンドが状態の構造体 `P`・`P@init`・action ごとの関数 `P@a`（状態変数を `inout` 引数に取り、ガードと全不変条件を `requires` に持つ）・不変条件ごとの `spec fn` に展開するため、action は `kei verify` で証明される。探索器は checked モードの C で、幅優先・状態のバイト列符号化・最短の反例列（K0232）。一度も実行されない action は K0233、ガードを外しても不変条件が破れない action は警告 K0234。`kei check-protocol`・`kei test`・`kei cert`・MCP `kei_check_protocol`。examples/twophase.kei（TLA+ の TwoPhase、288 状態、深さ 11 で全状態）と、不変条件ごとのバグ版（`tests/protocol`）。ガードの変異は 7 つ中 6 つを検出し、残る 1 つ（`rm_prepare`）は履歴の性質で、プロトコル同士の精緻化で扱う（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)、`tests/protocol.rs`）。
+- 実装: `protocol P { var x: T = 初期値 ... action a(i in lo..hi, b: Bool) requires ガード { ... } invariant 名前: 式 }`。フロントエンドが状態の構造体 `P`・`P@init`・action ごとの関数 `P@a`（状態変数を `inout` 引数に取り、ガードと全不変条件を `requires` に持つ）・不変条件ごとの `spec fn` に展開するため、action は `kei verify` で証明される。探索器は checked モードの C で、幅優先・状態のバイト列符号化・最短の反例列（K0232）。一度も実行されない action は K0233、ガードを外しても不変条件が破れない action は警告 K0234。`kei check-protocol`・`kei test`・`kei cert`・MCP `kei_check_protocol`。examples/twophase.kei（TLA+ の TwoPhase、288 状態、深さ 11 で全状態）と、不変条件ごとのバグ版（`tests/protocol`）。ガードの変異は 7 つ中 6 つを検出し、残る 1 つ（`rm_prepare`）は履歴の性質で、プロトコル同士の精緻化で扱う（[ADR 0039](adr/0039-protocols-and-bounded-model-checking.md)、`tests/cases/protocol.json`）。
 
 **V8 `actor implements` と状態付き PBT**
 - 内容: actor のハンドラがプロトコルの action の精緻化であることを契約として証明し、さらに action 列をランダム生成して実装に流す状態付き PBT。
 - 完了条件: V7 の 2 相コミットを actor で実装し、精緻化が proved、状態付き PBT 1 万系列合格。バグ版実装は検出される。
-- 実装: `actor A implements P { var ... refines { x: 式, ... } action a(引数) { ... } invariant 名前: 式 }`。`refines` は精緻化写像（ビュー）で、フロントエンドが構造体 `A`・`A@init`（ビューが `P` の初期状態であることを ensures に持つ）・ビューの `spec fn A@abs`・action ごとの関数 `A@a`（actor の不変条件、ビューでの `P` の不変条件、`P` の action を実行できることを requires に持つ）に展開する。検証器は `A@a` の終了点で、古いビューに `P@a` の本体を記号実行した結果と新しいビューが状態変数ごとに構造的に等しいことを証明する。`kei check-protocol`・`kei test`・`kei cert` は既定で最大 20 手の列を 10000 本、`P` と actor に並べて流し、食い違いを縮めた列で報告する（K0236）。actor とプロトコルの不一致は K0235。examples/twophase.kei の `Cluster`（別のデータ表現の実装、全 action が proved、1 万系列が約 1 秒）とバグ版（`tests/protocol/actor_bug.kei`）。プロトコル同士の精緻化と実行時の actor（メッセージ・並行実行）は今後（[ADR 0040](adr/0040-actor-refinement-and-stateful-testing.md)、`tests/protocol.rs`）。
+- 実装: `actor A implements P { var ... refines { x: 式, ... } action a(引数) { ... } invariant 名前: 式 }`。`refines` は精緻化写像（ビュー）で、フロントエンドが構造体 `A`・`A@init`（ビューが `P` の初期状態であることを ensures に持つ）・ビューの `spec fn A@abs`・action ごとの関数 `A@a`（actor の不変条件、ビューでの `P` の不変条件、`P` の action を実行できることを requires に持つ）に展開する。検証器は `A@a` の終了点で、古いビューに `P@a` の本体を記号実行した結果と新しいビューが状態変数ごとに構造的に等しいことを証明する。`kei check-protocol`・`kei test`・`kei cert` は既定で最大 20 手の列を 10000 本、`P` と actor に並べて流し、食い違いを縮めた列で報告する（K0236）。actor とプロトコルの不一致は K0235。examples/twophase.kei の `Cluster`（別のデータ表現の実装、全 action が proved、1 万系列が約 1 秒）とバグ版（`tests/protocol/actor_bug.kei`）。プロトコル同士の精緻化と実行時の actor（メッセージ・並行実行）は今後（[ADR 0040](adr/0040-actor-refinement-and-stateful-testing.md)、`tests/cases/protocol.json`）。
 
 **V9 extern の契約テスト必須化**
 - 内容: `extern fn` に `ensures` を書いた場合、それを PBT で必ず検査する（信頼基盤を「信じる」から「テストで裏付ける」へ）。
@@ -305,30 +305,30 @@ graph LR
 **C1 構造化並行 v1**
 - 内容: `scope s { let t = s.spawn(...); t.await }`。スコープを抜ける前に全タスクが完了またはキャンセル。エラー時は兄弟へキャンセル伝播、`cancel` は冪等。実装はまずスレッドプール（Zig の `Io.Threaded` 相当）。MVS によりタスク間の共有可変状態はない。
 - 完了条件: 並列 map の例題が 8 コアで 6 倍以上速い。タスクがスコープを逃げるプログラムは型エラー。キャンセルの伝播を PBT で検査（ランダムな失敗注入で全タスクが終わる）。
-- 実装: `scope s { let t = s.spawn(f, x); t.await }` と `s.cancel()`。タスクは純粋な関数に限り、引数はスポーン時に移す（共有されていれば深く複製する）ので、RC は非原子的なままで、検証器は `spawn` を `f(x)` の呼び出しとして読む。`Scope`・`Task` の逃げ出しは K0229。`Err` を返すタスクと `s.cancel()` は、まだ始まっていないタスクを取り消し、そのスコープの `t.await` は `Option<R>` になる。pthread のスレッドプールで、待つ側がまだ始まっていないタスクを実行するため入れ子でもデッドロックしない。`std/arrays.par_map` は 4 コアで `map` の 3.6 倍（8 コアの計測は今後）。失敗注入は `tests/scope/inject.kei`、競合は生成した C の ThreadSanitizer ビルドで確認（[ADR 0031](adr/0031-structured-concurrency.md)、`tests/scope.rs`、`tests/threads.rs`）。
+- 実装: `scope s { let t = s.spawn(f, x); t.await }` と `s.cancel()`。タスクは純粋な関数に限り、引数はスポーン時に移す（共有されていれば深く複製する）ので、RC は非原子的なままで、検証器は `spawn` を `f(x)` の呼び出しとして読む。`Scope`・`Task` の逃げ出しは K0229。`Err` を返すタスクと `s.cancel()` は、まだ始まっていないタスクを取り消し、そのスコープの `t.await` は `Option<R>` になる。pthread のスレッドプールで、待つ側がまだ始まっていないタスクを実行するため入れ子でもデッドロックしない。`std/arrays.par_map` は 4 コアで `map` の 3.6 倍（8 コアの計測は今後）。失敗注入は `tests/scope/inject.kei`、競合は生成した C の ThreadSanitizer ビルドで確認（[ADR 0031](adr/0031-structured-concurrency.md)、`tests/cases/scope.json`、`tests/cases/threads.json`）。
 
 **C2 チャネルと select**
 - 内容: 有界チャネル（値は移動）、`select`、タイムアウト。送受信は `async` エフェクト。
 - 完了条件: 生産者・消費者、パイプライン、ワーカープールの例題。チャネルの FIFO 性と容量の契約を PBT で検査。
-- 実装（チャネル）: `let ch: Chan<T> = s.channel(n)` と、タスクの引数 `Send<T>`・`Recv<T>`、`send`（受け手がいなくなると `false`）・`recv`（送り手のタスクがすべて返ると `None`）。送るのはタスクだけで `close` はない。検証器は送る値が `T` を満たすことを証明する。端を持つタスクは専用のスレッドで走り、待ちの循環は実行時に検出して終了状態 105 で止める。例題は `tests/chan/ok.kei`、FIFO 性と容量はランタイムの C のテストで乱数の構成を使って確認（[ADR 0034](adr/0034-channels.md)、`tests/chan.rs`、`tests/threads.rs`）。送受信を `async` エフェクトとして扱うことは C3 で検討する。
+- 実装（チャネル）: `let ch: Chan<T> = s.channel(n)` と、タスクの引数 `Send<T>`・`Recv<T>`、`send`（受け手がいなくなると `false`）・`recv`（送り手のタスクがすべて返ると `None`）。送るのはタスクだけで `close` はない。検証器は送る値が `T` を満たすことを証明する。端を持つタスクは専用のスレッドで走り、待ちの循環は実行時に検出して終了状態 105 で止める。例題は `tests/chan/ok.kei`、FIFO 性と容量はランタイムの C のテストで乱数の構成を使って確認（[ADR 0034](adr/0034-channels.md)、`tests/cases/chan.json`、`tests/cases/threads.json`）。送受信を `async` エフェクトとして扱うことは C3 で検討する。
 - 実装（select）: `select` の腕は `let v = rx.recv()`・`tx.send(x)`・`after_millis(clock, ms)`。進める腕が複数なら乱数で選び、時間制限のない `select` はデッドロック検出に加わる。検証器は非決定的な分岐として読む。例題は `tests/chan/select.kei`（ファンイン、送信の腕、時間切れ）。
 
 **C3 ネットワーク I/O と並行の統合**
 - 内容: N1 のイベントループを C1 のスケジューラに統合し、タスクから std/net をブロッキング風に書ける（色なし）。プリフォーク方式は残す。
 - 完了条件: examples/webserver を「1 接続 1 タスク」で書き直し、hey 64 並列で現行（約 96k req/s）以上。
-- 実装（言語とランタイム）: タスクがケイパビリティを受け取れるようにし、文として書いた `s.spawn(f, x)` をハンドルのないタスク（スコープの終わりで待つ）にした。I/O をするタスクは専用の OS スレッドで走り、std/net をスレッド安全にした。例は `tests/tasknet` のエコーサーバー（[ADR 0045](adr/0045-tasks-with-capabilities.md)、`tests/net.rs`）。std/http には 1 接続 1 タスク用の `listen`・`accept`・`receive`・`send`・`close` を加えた（例は `tests/httptask`、[ADR 0047](adr/0047-http-task-per-connection.md)）。OS スレッドのままでは 1 リクエストあたりの CPU 時間がイベントループの約 2.5 倍あったため、I/O をするタスクを CPU の数だけのスケジューラ上の軽量タスクにし、ソケットはスケジューラの epoll / kqueue で待つようにした。examples/webserver を 1 接続 1 タスクで書き直し、hey 64 並列・ワーカー 4 で現行のイベントループと同等になった（4 コアのマシンに hey も同居、約 7.5〜7.8 万 req/s 対 7.4〜8.0 万 req/s）。スケジューラ 1 本でも、1 ワーカーのイベントループと同等（[ADR 0048](adr/0048-light-tasks.md)）。
+- 実装（言語とランタイム）: タスクがケイパビリティを受け取れるようにし、文として書いた `s.spawn(f, x)` をハンドルのないタスク（スコープの終わりで待つ）にした。I/O をするタスクは専用の OS スレッドで走り、std/net をスレッド安全にした。例は `tests/tasknet` のエコーサーバー（[ADR 0045](adr/0045-tasks-with-capabilities.md)、`tests/cases/net.json`）。std/http には 1 接続 1 タスク用の `listen`・`accept`・`receive`・`send`・`close` を加えた（例は `tests/httptask`、[ADR 0047](adr/0047-http-task-per-connection.md)）。OS スレッドのままでは 1 リクエストあたりの CPU 時間がイベントループの約 2.5 倍あったため、I/O をするタスクを CPU の数だけのスケジューラ上の軽量タスクにし、ソケットはスケジューラの epoll / kqueue で待つようにした。examples/webserver を 1 接続 1 タスクで書き直し、hey 64 並列・ワーカー 4 で現行のイベントループと同等になった（4 コアのマシンに hey も同居、約 7.5〜7.8 万 req/s 対 7.4〜8.0 万 req/s）。スケジューラ 1 本でも、1 ワーカーのイベントループと同等（[ADR 0048](adr/0048-light-tasks.md)）。
 
 **C4 決定的シミュレーションテスト**
 - 内容: スケジューラと時刻・ネットワークをシード固定の模擬実装に差し替えて並行プログラムをテストする（FoundationDB/TigerBeetle 型）。ケイパビリティ設計（`Clock`・`Net` を引数で渡す）がそのまま差し替え口になる。
 - 完了条件: `kei test --simulate --seed S` で同じシードなら同じインタリーブを再現。わざと競合のあるプロトコル実装のバグを 1 万シード以内で検出。
-- 実装: `kei test PATH --simulate [-n N] [--seed S]` は、パッケージの `main` を、すべてのタスクがメインスレッド上のファイバーとして走るスケジューラでビルドし、シードごとに実行する。タスクがチャネル・`select`・タスクの開始と待ち合わせ・ソケット・時計に触れるたびに、シード付きの生成器が次に走るタスクを選ぶ。時刻は仮想で、走れるタスクがなくなると次の期限まで進む。`std/net` はプロセス内のネットワークになり、読み書きはランダムな長さで分かれる。`std/rand` と `std/crypto.random` はシードから作った値を返す。失敗は最小のシードと再現コマンドを添えて `K0402` で報告する。`tests/sim/race`（2 人の客による二重引き出し）はシード 0 で見つかり、修正版の `tests/sim/atomic` は 1 万シードすべてに合格する。std/http のサーバーとクライアントも、1 つのプロセスの中でシミュレーションできる（`tests/sim/http`、[ADR 0059](adr/0059-deterministic-simulation.md)、`tests/sim.rs`）。
+- 実装: `kei test PATH --simulate [-n N] [--seed S]` は、パッケージの `main` を、すべてのタスクがメインスレッド上のファイバーとして走るスケジューラでビルドし、シードごとに実行する。タスクがチャネル・`select`・タスクの開始と待ち合わせ・ソケット・時計に触れるたびに、シード付きの生成器が次に走るタスクを選ぶ。時刻は仮想で、走れるタスクがなくなると次の期限まで進む。`std/net` はプロセス内のネットワークになり、読み書きはランダムな長さで分かれる。`std/rand` と `std/crypto.random` はシードから作った値を返す。失敗は最小のシードと再現コマンドを添えて `K0402` で報告する。`tests/sim/race`（2 人の客による二重引き出し）はシード 0 で見つかり、修正版の `tests/sim/atomic` は 1 万シードすべてに合格する。std/http のサーバーとクライアントも、1 つのプロセスの中でシミュレーションできる（`tests/sim/http`、[ADR 0059](adr/0059-deterministic-simulation.md)、`tests/cases/sim.json`）。
 
 ### S 標準ライブラリ
 
 方針: Kei で書けるものは Kei で書いて証明する。OS 境界だけを `extern` にし、信頼基盤に列挙する。API は Go の同名パッケージを参考に、`Result` で返す。
 
 **N1 std/net・std/http（PR #2）** ✅
-- 完了条件: PR #2 のマージ（証明付き HTTP/1.1 パーサ、イベントループ + プリフォーク、tests/net.rs）。
+- 完了条件: PR #2 のマージ（証明付き HTTP/1.1 パーサ、イベントループ + プリフォーク、tests/cases/net.json）。
 
 **S1 std/strings・std/bytes・std/fmt・std/strconv** ✅
 - 内容: `split`・`trim`・`find`・`replace`・`Builder`、バイト列操作、書式化、`parse_int`/`format_int`。
@@ -348,7 +348,7 @@ graph LR
 **S4 std/http の完成**
 - 内容: ルーティング、ミドルウェア、keep-alive、chunked、タイムアウト、HTTP クライアント。
 - 完了条件: h1spec 等の HTTP/1.1 準拠テストに合格。スローロリス等の負荷試験でワーカーが枯渇しない。JSON API の例題（CRUD）が std だけで書ける。
-- 実装: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`。タグはアプリケーションの列挙型で、`match` の網羅性で処理の書き忘れを防ぐ）と、ハンドラの中で呼ぶ補助関数 `security_headers`・`allow_origin`・`access_line`。h1spec は全 33 項目に合格し、同じ考え方による自前の 32 項目と、遅いクライアント 45 本の試験を、イベントループと 1 接続 1 タスクの両方で `tests/net.rs` に置いた。`examples/todo` の API をルーターで書き直した（[ADR 0056](adr/0056-http-router.md)）。
+- 実装: ルーター `route`・`match_route`（`Matched(tag, captures)`・`NoRoute`・`NotAllowed(methods)`。タグはアプリケーションの列挙型で、`match` の網羅性で処理の書き忘れを防ぐ）と、ハンドラの中で呼ぶ補助関数 `security_headers`・`allow_origin`・`access_line`。h1spec は全 33 項目に合格し、同じ考え方による自前の 32 項目と、遅いクライアント 45 本の試験を、イベントループと 1 接続 1 タスクの両方で `tests/cases/net.json` に置いた。`examples/todo` の API をルーターで書き直した（[ADR 0056](adr/0056-http-router.md)）。
 
 **S5 std/crypto と TLS**
 - 内容: SHA-2・HMAC・乱数は HACL\* 系の検証済み C を同梱して `extern`。TLS は検証済み実装を選定して同梱（候補比較を本項の最初の成果物にする）。方式は [ADR 0006](adr/0006-tls-and-crypto-policy.md) に従う（TLS 1.3 と AEAD のみ、鍵交換は X25519MLKEM768 を既定とし、SHA-1 は拒否。P-256・RSA PKCS#1 v1.5 は証明書チェーンでは受け入れ、ハンドシェイクの署名では拒否する。[ADR 0019](adr/0019-certificate-chain-signatures.md)）。
@@ -366,18 +366,18 @@ graph LR
 
 **S8 std/http の実用化**
 - 内容: リクエストターゲットのパーセント復号、クエリのキー検索（`query_get`）、パスの正規化（`.`・`..`・重複 `/` の除去。ルートの外へ出ないことを証明）、静的ファイル配信（`file_response(root, path)`。正規化済みパスしか受け取らない API にして、ディレクトリトラバーサルを書けなくする。Content-Type の推定、HEAD、`index.html`）、パスのセグメント照合によるルータ補助。
-- 完了条件: パス正規化の結果が `..` セグメントを含まず冪等であることを proved。トラバーサル（`/../etc/passwd`、`%2e%2e`、`%2f`、NUL）が tests/net.rs の E2E で全て 400/404。examples/webserver に静的ファイル配信を追加。
+- 完了条件: パス正規化の結果が `..` セグメントを含まず冪等であることを proved。トラバーサル（`/../etc/passwd`、`%2e%2e`、`%2f`、NUL）が tests/cases/net.json の E2E で全て 400/404。examples/webserver に静的ファイル配信を追加。
 
 **S9 HTTP クライアント（平文 HTTP/1.1）**
 - 内容: `std/net` の `dial`（タイムアウト付き接続）と、`std/http` の `parse_url`・`fetch`・`get`。1 接続 1 リクエスト（`Connection: close`）で、サイズ上限と全体のタイムアウトを守る。レスポンスはサーバーと同じ証明済みパーサで読む。並行との統合は C3、`https://` は S5。
-- 完了条件: `std/http` 全体が proved のまま。`tests/net.rs` の E2E で、chunked・close 区切り・1xx 中間応答・204・Content-Length の重複・途中切断・不正なステータス行・タイムアウト・不正な URL・不正なメソッドを確認。
+- 完了条件: `std/http` 全体が proved のまま。`tests/cases/net.json` の E2E で、chunked・close 区切り・1xx 中間応答・204・Content-Length の重複・途中切断・不正なステータス行・タイムアウト・不正な URL・不正なメソッドを確認。
 
 ### D 開発体験
 
 **D1 `kei fmt`**
 - 内容: 唯一のスタイル。コメント保持（[ADR 0009](adr/0009-kei-fmt-token-layout.md): トークン列の空白だけを整え、改行位置は書き手に任せる）。
 - 完了条件: リポジトリ内の全 `.kei` に適用して差分がなく（冪等）、適用前後で AST が一致。CI に `kei fmt --check`。
-- 結果: Kei 製の `compiler/fmt` で実装し、全関数を証明済み。整形後に読み直してトークン列が一致しなければ書き換えない（K0120）。`tests/fmt.rs` で冪等性・AST の一致・インデントを消したファイルからの復元を全ファイルについて確認した。MCP ツール `kei_fmt` と CI の `kei fmt --check .` も追加した。
+- 結果: Kei 製の `compiler/fmt` で実装し、全関数を証明済み。整形後に読み直してトークン列が一致しなければ書き換えない（K0120）。`tests/cases/fmt.json` で冪等性・AST の一致・インデントを消したファイルからの復元を全ファイルについて確認した。MCP ツール `kei_fmt` と CI の `kei fmt --check .` も追加した。
 
 **D2 診断の改善と `kei fix`**
 - 内容: ソース抜粋・下線・ラベル付きの診断、修正案を JSON の `fix`（パッチ）として出し、`kei fix` で適用。証明失敗時は「どの義務か」「反例の値」「実装を単純化する案」を短く。
@@ -387,11 +387,11 @@ graph LR
 **D3 `kei lsp` と VS Code 拡張**
 - 内容: 診断、定義ジャンプ、ホバー（契約・保証レベル・反例）、保存時の増分検証（V2）。
 - 完了条件: LSP の統合テスト（初期化・診断・ホバー・定義）が CI で通る。compiler/ を開いて保存してから診断が出るまで 1 秒以内。
-- 実装: `kei lsp`（`src/lsp.rs`）は、ファイルを開いたときと保存したときに、`kei.mod` の下ならパッケージを、そうでなければファイル単体を、`kei verify` と同じ処理（検証キャッシュと反例の実行確認を含む）で解析し、診断を送る。ホバーは宣言と証明の状態を、定義へ移動は宣言とローカルの束縛を示し、`kei fix` の修正案をクイックフィックスとして出す。`compiler/check` のファイルを保存してから診断が出るまでローカルで約 0.2 秒。VS Code 拡張は `editors/vscode`（[ADR 0035](adr/0035-language-server.md)、`tests/lsp.rs`）。
+- 実装: `kei lsp`（`src/lsp.rs`）は、ファイルを開いたときと保存したときに、`kei.mod` の下ならパッケージを、そうでなければファイル単体を、`kei verify` と同じ処理（検証キャッシュと反例の実行確認を含む）で解析し、診断を送る。ホバーは宣言と証明の状態を、定義へ移動は宣言とローカルの束縛を示し、`kei fix` の修正案をクイックフィックスとして出す。`compiler/check` のファイルを保存してから診断が出るまでローカルで約 0.2 秒。VS Code 拡張は `editors/vscode`（[ADR 0035](adr/0035-language-server.md)、`tests/cases/lsp.json`）。
 
 **D4 `kei doc` とチュートリアル**
 - 完了条件: std の全 `pub` について契約付きの HTML/Markdown が生成される。「Kei by Example」20 本がすべて CI で検証・実行される。
-- 実装: `kei doc [PATH...] [--html] [--private] [-o DIR [--check]]`。ページを作るのは Kei 製の `compiler/doc`（全関数を証明済み、`keifront --doc` から実行）で、宣言を書かれたとおりに示す。関数は本体の手前まで（シグネチャと `requires`・`ensures`・`decreases`）、型・`spec fn`・本体が `return` 1 つの関数・プロトコルは全体を示し、直前のコメントを説明として添える。std の 20 パッケージのページを `docs/api` に置き、`tests/doc.rs` が全 `pub` 宣言と契約の各行がページにあること、置いたページが最新であることを確かめる。チュートリアルは `docs/by-example` の 20 本で、同じテストが各プログラムを `--strict` で証明・テスト・ビルドし、出力が末尾の `// Output:` と一致することを確かめる（[ADR 0049](adr/0049-kei-doc.md)）。
+- 実装: `kei doc [PATH...] [--html] [--private] [-o DIR [--check]]`。ページを作るのは Kei 製の `compiler/doc`（全関数を証明済み、`keifront --doc` から実行）で、宣言を書かれたとおりに示す。関数は本体の手前まで（シグネチャと `requires`・`ensures`・`decreases`）、型・`spec fn`・本体が `return` 1 つの関数・プロトコルは全体を示し、直前のコメントを説明として添える。std の 20 パッケージのページを `docs/api` に置き、`tests/cases/doc.json` が全 `pub` 宣言と契約の各行がページにあること、置いたページが最新であることを確かめる。チュートリアルは `docs/by-example` の 20 本で、同じテストが各プログラムを `--strict` で証明・テスト・ビルドし、出力が末尾の `// Output:` と一致することを確かめる（[ADR 0049](adr/0049-kei-doc.md)）。
 
 **D5 インストール体験**
 - 内容: Z3 を同梱（または静的リンク）した単一配布物、`install.sh`、Homebrew。
@@ -407,12 +407,12 @@ graph LR
 **X2 反例 → 回帰テスト**
 - 内容: SMT の反例を具体的な入力として実行し、実際に契約違反が起きることを確認してから「バグ」と報告する。確認できた反例は縮小して `tests/regressions/` に自動保存し、以後 `kei test` で必ず再実行。実行で再現しないもの（ループ不変条件の弱さ等による偽反例）は「証明できないだけ」と区別して報告。
 - 完了条件: `examples/bugs.kei` の全バグで反例が実行確認付きで出る。偽反例の例（不変条件不足）では区別された診断が出る。
-- 実装: `kei verify` は `K0301` の出た関数を実行時検査付きで動かし（反例の入口での引数 `inputs` を単独で実行してから PBT を行う）、診断の `replay` に `reproduced`（`by: counterexample` / `testing`）・`not_reproduced`・`not_run` を記録する。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に追記し、`kei test` が最初に実行する。既定で書き込まないのは、検証のたびにリポジトリを変えないため（[ADR 0024](adr/0024-replay-counterexamples.md)、`tests/replay.rs`）。
+- 実装: `kei verify` は `K0301` の出た関数を実行時検査付きで動かし（反例の入口での引数 `inputs` を単独で実行してから PBT を行う）、診断の `replay` に `reproduced`（`by: counterexample` / `testing`）・`not_reproduced`・`not_run` を記録する。`--save-regressions` で再現した入力を `kei.regressions.json`（単一ファイルは `NAME.regressions.json`）に追記し、`kei test` が最初に実行する。既定で書き込まないのは、検証のたびにリポジトリを変えないため（[ADR 0024](adr/0024-replay-counterexamples.md)、`tests/cases/replay.json`）。
 
 **X3 `kei spec` と skills**
 - 内容: 言語仕様全文を LLM のコンテキストに載る形で出力。よくある証明パターン（ループ不変条件、オーバーフロー回避等）を短い例集として同梱。
 - 完了条件: `kei spec` の出力が 30k トークン以内で、全コード片が `kei check` を通る（CI）。
-- 実装: 英語の仕様 `docs/spec/kei.md` と証明パターン集 `docs/spec/patterns/*.kei`（11 個）を `kei` に埋め込み、`kei spec` で出力する。MCP リソース `kei://spec`、エージェント用 skill（`kei spec --skill`）も加えた。`tests/spec.rs` は、コード片 31 個がすべて `kei verify --strict` で証明されること（完了条件より強い）、キーワード・診断コード・std パッケージがすべて本文にあること、多めに数えた見積もりで 3 万トークン以下（現在約 2 万）であることを確かめる（[ADR 0037](adr/0037-kei-spec-for-models.md)）。
+- 実装: 英語の仕様 `docs/spec/kei.md` と証明パターン集 `docs/spec/patterns/*.kei`（11 個）を `kei` に埋め込み、`kei spec` で出力する。MCP リソース `kei://spec`、エージェント用 skill（`kei spec --skill`）も加えた。`tests/cases/spec.json` は、コード片 31 個がすべて `kei verify --strict` で証明されること（完了条件より強い）、キーワード・診断コード・std パッケージがすべて本文にあること、多めに数えた見積もりで 3 万トークン以下（現在約 2 万）であることを確かめる（[ADR 0037](adr/0037-kei-spec-for-models.md)）。
 
 **X4 Kei 版 vericoding ベンチ**
 - 内容: 仕様（契約）だけを与えて実装と証明を AI に書かせる課題 50 問（配列・文字列・構造体・再帰・並行を含む）。採点は `kei verify` + `kei test`。
@@ -427,23 +427,23 @@ graph LR
 **X6 不変条件・補題の候補提示**
 - 内容: PBT の実行トレースから不変条件の候補を推論（Daikon 型）し、Z3 で確かめてから提示する。証明が通らないとき、診断に候補を添える。
 - 完了条件: ループ不変条件を外した examples/ の 10 関数のうち 7 つ以上で、正しい候補が提示される。
-- 実装: `kei verify` が、ループを含む関数の証明に失敗すると候補を探す。ひな型（上下関係・定数倍・配列の先頭と末尾・書き込んだ部分・上限をカウンタに置き換えた `ensures`）から候補を作り、別のハーネスで集めたループ先頭の状態に反するものを捨て、Houdini 方式で検証器が成り立つと示したものだけを最小化して示す。関数が証明できるようになるときは `invariant` 行を挿入する `fix` を付ける。10 関数すべてで証明を取り戻す候補が出る（[ADR 0043](adr/0043-invariant-candidates.md)、`tests/infer.rs`）。補題の候補は今後の課題。
+- 実装: `kei verify` が、ループを含む関数の証明に失敗すると候補を探す。ひな型（上下関係・定数倍・配列の先頭と末尾・書き込んだ部分・上限をカウンタに置き換えた `ensures`）から候補を作り、別のハーネスで集めたループ先頭の状態に反するものを捨て、Houdini 方式で検証器が成り立つと示したものだけを最小化して示す。関数が証明できるようになるときは `invariant` 行を挿入する `fix` を付ける。10 関数すべてで証明を取り戻す候補が出る（[ADR 0043](adr/0043-invariant-candidates.md)、`tests/cases/infer.json`）。補題の候補は今後の課題。
 
 **X8 `kei review`（人が読むべき変更の提示）**
 - 内容: base との差分を、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が変わっていない証明済みの実装変更、証明済みの補助関数）に分けて示す。AI が出す PR で、人の注意を仕様に集中させる。
-- 完了条件: `kei review --markdown` が PR にそのまま貼れる形で出力され、CI が PR ごとにコメントを更新する。定義の変更は、文面が変わっていない契約にも影響として表示される（`tests/review.rs`、[ADR 0011](adr/0011-kei-review-what-humans-read.md)）。
+- 完了条件: `kei review --markdown` が PR にそのまま貼れる形で出力され、CI が PR ごとにコメントを更新する。定義の変更は、文面が変わっていない契約にも影響として表示される（`tests/cases/review.json`、[ADR 0011](adr/0011-kei-review-what-humans-read.md)）。
 
 **X7 `example` 宣言（受け入れ例）**
 - 内容: `example withdraw_rejects_overdraft { given ... when ... then ... }` のように、要求の具体例を契約の隣に書く。`kei verify` は例が契約と矛盾しないこと（例が `requires` を満たし、`ensures` から結果が導けること）を証明し、`kei test` は例を実行する。例は「仕様が要求を表しているか」を人間が読んで確かめる入口になる。
 - 完了条件: examples/bank.kei に例を 5 つ書き、契約と矛盾する例はエラー（反例付き）になる。`kei cert` に関数ごとの例の数が出る。
-- 実装: 構文は given/when/then の語を足さず、`example 名前 { 文... }` とした（入力を作る文、呼び出し、`assert`）。呼び出しと `assert` のない例は K0230。検証は通常の呼び出し側と同じモジュラー検証で、失敗した `assert` については、契約が許すどの結果も満たさない（矛盾）か、別の結果も許す（契約が決めていない）かを追加の問い合わせで区別し、例を実行した結果（コードが例と一致するか）を添える。`kei test` は各例を 1 回実行し、`kei cert` に関数ごとの `examples` を加えた。examples/bank.kei に `withdraw`・`transfer` と例 5 つを加え、`credit` の契約を例が決まるところまで強めた（[ADR 0038](adr/0038-acceptance-examples.md)、`tests/example.rs`）。
+- 実装: 構文は given/when/then の語を足さず、`example 名前 { 文... }` とした（入力を作る文、呼び出し、`assert`）。呼び出しと `assert` のない例は K0230。検証は通常の呼び出し側と同じモジュラー検証で、失敗した `assert` については、契約が許すどの結果も満たさない（矛盾）か、別の結果も許す（契約が決めていない）かを追加の問い合わせで区別し、例を実行した結果（コードが例と一致するか）を添える。`kei test` は各例を 1 回実行し、`kei cert` に関数ごとの `examples` を加えた。examples/bank.kei に `withdraw`・`transfer` と例 5 つを加え、`credit` の契約を例が決まるところまで強めた（[ADR 0038](adr/0038-acceptance-examples.md)、`tests/cases/example.json`）。
 
 ### 見直しで見つけた項目（コンセプト点検）
 
 設計の軸（ADR 0005）に照らして全体を見直したときに見つけた項目。`kei review` の判定は ADR 0053 で直した。残りの項目をここに挙げる。
 
 - **X9**: ADR 0053 で、契約が結果を決めない本体変更は人が読む側に入るようになった。次に、変更した関数を呼ぶ `example` を新旧の本体で実行し、PBT の入力でも新旧を比べて、最初に違いが出る入力（`fee(500): 5 → 10`）を添える。違いが見つからないことは保証ではないため、読む側からは外さない。
-  - 実装: 契約が結果を決めていない関数（`behavior_open`・`helper_open`）について、`kei review` が新旧のツリーでテストハーネスを出力モード（`--outputs`）で動かす。補助関数では、そこに届く関数も比べる。入力は、新しい `example` の中で全引数がスカラーリテラルの呼び出し、次に固定した種の乱数 500 件で、新旧とも同じ入力を使う。最初に違った入力（違いがなければ同じだった入力の数）を注記と JSON の `outputs` に示す（[ADR 0065](adr/0065-review-runs-old-and-new-bodies.md)、`tests/review.rs`）。
+  - 実装: 契約が結果を決めていない関数（`behavior_open`・`helper_open`）について、`kei review` が新旧のツリーでテストハーネスを出力モード（`--outputs`）で動かす。補助関数では、そこに届く関数も比べる。入力は、新しい `example` の中で全引数がスカラーリテラルの呼び出し、次に固定した種の乱数 500 件で、新旧とも同じ入力を使う。最初に違った入力（違いがなければ同じだった入力の数）を注記と JSON の `outputs` に示す（[ADR 0065](adr/0065-review-runs-old-and-new-bodies.md)、`tests/cases/review.json`）。
 - **V11**: action と actor の証明は、プロトコルの不変条件を前提にしている。しかしその前提は、有界の探索（既定の深さ 10）でしか確かめていない。そこで `P@init` と各 action の `ensures` に不変条件を入れて帰納的な証明を試み、通れば proved とする。通らなければ、証明書と `kei review` に「深さ N までの保証」（`complete` かどうかも）として示す。`--depth`・`--sequences` を既定より下げることは逃げ道として `escapes` に記録し、`--strict` で拒否する。
 - **V12**: `decreases *` の関数は `ensures false` を証明でき、呼び出しより後のコードが空虚に証明される。K0305 は自明な `ensures` しか見ないので、`kei verify --spec-check` に「`requires` と `ensures` を同時に満たす値があるか」の検査を加え、満たせなければエラーにする。信頼する `extern` の契約にも同じ検査をかける。
 - **S10**: std/http の公開関数 12 個と std/tls の 8 個が `Io` を受け取る。そのため http を使う関数は全権限を持ち、「どの外界に触るかがシグネチャで分かる」が崩れている。`Net`・`Clock`・`Proc` を複数の引数として受け取る形に狭める。あわせて、`main` 以外で `Io` を受け取る関数を `kei review` の対象にする。
@@ -470,7 +470,7 @@ graph LR
 2. **1 マイルストーン = 1 ブランチ = 1 PR**。完了条件をすべて満たし CI が通ったら自分でマージしてよい。マージ時に状態を ✅ にし、CHANGELOG に 1 行足す。
 3. **区切りでは止まらない**: マージしたら 3 行で報告（何ができたか・PR・次に取る ID）して、すぐ次の ⬜ を取る。
 4. **止まってよいのは次の場合だけ**: (a) 取り消せない操作（リリースタグ、リポジトリ設定、外部への公開）、(b) ❓ の項目、(c) 同じ完了条件で 3 回失敗。(c) のときは ⛔ にして理由を §5 の該当項に追記し、依存しない別の ⬜ へ移る。
-5. **衝突の回避**: L と V は `src/typeck.rs`・`src/verify.rs` を、C と S は RUNTIME と `std/` を共有する。同時に進めるときは小さく刻んで早くマージし、std を変えたら `kei __regen` で `compiler/stdlib`・`compiler/genrt` を、`KEI_REGEN=1 cargo test --release --test selfhost` で seed を再生成してからマージする。
+5. **衝突の回避**: L と V は `src/typeck.rs`・`src/verify.rs` を、C と S は RUNTIME と `std/` を共有する。同時に進めるときは小さく刻んで早くマージし、std を変えたら `kei __regen` で `compiler/stdlib`・`compiler/genrt` を、`KEI_REGEN=1 target/testrun selfhost` で seed を再生成してからマージする。
 6. **性能系の依頼（P）**: Neon に渡すときは「完了条件」と「触ってよいファイル」をそのまま渡し、結果は通常どおり PR で受ける。
 7. **追加・変更**: 新しいマイルストーンは系統の末尾に ID を足し、依存と完了条件を書いてから着手する。完了条件のないマイルストーンは作らない。
 8. **設計判断**: 後から理由を確かめたくなる判断は [docs/adr/](adr/README.md) に ADR として残し、ロードマップからは参照だけにする。ドキュメントに日付は書かない（CHANGELOG のリリース日を除く）。

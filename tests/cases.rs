@@ -1,6 +1,6 @@
 //! Runs the declarative test cases of tests/cases/*.json with the Kei test
-//! runner (compiler/testrun, roadmap R6e4, ADR 0072). The Rust tests move
-//! there one file at a time; tests/cases/README.md lists where each went.
+//! runner (compiler/testrun, roadmap R6e4, ADR 0072). The Rust tests moved
+//! there; tests/cases/README.md lists where each went.
 
 use std::path::Path;
 use std::process::Command;

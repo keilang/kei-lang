@@ -1,5 +1,5 @@
 // Properties of std/x509, checked by `kei test`. The certificate fixtures
-// are checked by tests/stdlib.rs through tests/x509/tool.
+// are checked by tests/cases/stdlib.json through tests/x509/tool.
 import "std/encoding"
 import "std/x509"
 
