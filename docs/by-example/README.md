@@ -1,6 +1,6 @@
 # Kei by Example
 
-Kei の機能を一つずつ、短く完結したプログラムで紹介する 20 本です。どれも `kei verify --strict` で証明され、末尾の `// Output:` コメントどおりに出力することを CI（`tests/doc.rs`）で確かめています。説明はプログラムの先頭のコメントにあります（英語）。
+Kei の機能を一つずつ、短く完結したプログラムで紹介する 20 本です。どれも `kei verify --strict` で証明され、末尾の `// Output:` コメントどおりに出力することを CI（`tests/cases/doc.json`）で確かめています。説明はプログラムの先頭のコメントにあります（英語）。
 
 ```bash
 kei run docs/by-example/01-hello            # 証明してから実行

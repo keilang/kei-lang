@@ -232,11 +232,12 @@ fn run_case(io: Io, kei: Str, root: Str, errfile: Str, c: Case) -> Ran {
     if c.script != "" {
         // a shell script with KEI and a temporary directory T, removed after;
         // the script runs in a subshell so that `exec` in it still leaves
-        // the removal to do
+        // the removal to do (with write permission back, for read-only
+        // files such as the module cache)
         argv = push(argv, "KEI=" + kei)
         argv = push(argv, "sh")
         argv = push(argv, "-c")
-        argv = push(argv, "T=$(mktemp -d) || exit 99\nexport T\n(\n" + c.script + "\n)\ns=$?\nrm -rf \"$T\"\nexit $s")
+        argv = push(argv, "T=$(mktemp -d) || exit 99\nexport T\n(\n" + c.script + "\n)\ns=$?\nchmod -R u+w \"$T\" 2>/dev/null\nrm -rf \"$T\"\nexit $s")
         return finish(io, os.run_io(io, argv, c.input), errfile)
     }
     argv = push(argv, kei)
