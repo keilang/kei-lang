@@ -6,25 +6,29 @@ Kei はまだプロトタイプです。Issue・議論・Pull Request を歓迎�
 
 ```bash
 pip install z3-solver ziglang        # z3 と zig（zig は `python -m ziglang` でも可）
-cargo build --release
-cargo test --release                 # 例題の証明・PBT・ビルド・パッケージ管理・セルフホストの回帰テスト
+sh tools/bootstrap.sh                # seed（compiler/seed/keifront.c）から target/kei を作る
+target/kei build compiler/testrun -o target/testrun
+target/testrun --kei target/kei      # 例題の証明・PBT・ビルド・パッケージ管理・セルフホストの回帰テスト
 ```
 
-テストには `z3`、C コンパイラ（`zig` 推奨、なければ `cc`）、`git` が PATH 上に必要です。
+ビルドに必要なのは C コンパイラ（`zig` 推奨、なければ `cc`）だけで、Rust は要りません。テストには、さらに `z3` と `git` が PATH 上に必要です。
 
 ## 変更の前に
 
 - CI と同じチェックを通してください。
 
   ```bash
-  cargo fmt --check
-  cargo clippy --release -- -D warnings
-  cargo test --release
+  target/kei __seed | cmp - compiler/seed/keifront.c   # seed が最新（固定点）
+  target/kei __regen --check
+  target/kei fmt --check .
+  target/testrun --kei target/kei
   ```
+
+  `src/` の Rust 版はロードマップ R6e6 で削除するまで、CI で `cargo fmt --check` と `cargo clippy --release -- -D warnings` だけを確かめます。
 
 - CI の `assurance` ジョブは、`std/` と `compiler/` を `--strict` で検証し、PR では base ブランチとの証明書差分（`kei cert --diff`）を取ります。保証レベルの低下、関数の削除、逃げ道（証明されていない `property`・`decreases *`・タイムアウト延長）や信頼する `extern` の追加があると失敗します（契約の変更もレビュー対象として一覧に出ます）。意図した変更であれば、PR の説明に理由を明記してレビューを受けてください。
 - 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを追加してください。
-  - 新しい診断を追加したら、`src/diag.rs` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
+  - 新しい診断を追加したら、`compiler/cli/explain.kei` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
   - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。
   - 言語の機能を足したり変えたりしたら、日本語のリファレンス（`docs/03-language.md`）とモデル向けの英語の仕様（`docs/spec/kei.md`、`kei spec` が出力）の両方を更新します。`tests/cases/spec.json` は、仕様のコード片がすべて証明されることと、キーワード・診断コード・std パッケージがすべて仕様に出てくることを確かめます。
   - `docs/*.md` と README の ```` ```kei ```` のコード片は、`tests/cases/docs.json` がすべて `kei check` にかけます。前後の本文の名前を使う片や `...` で省いた片は、意図して不完全なものとして ```` ```kei fragment ```` で囲みます。
@@ -60,8 +64,8 @@ docs/                           リサーチ・設計・リファレンス
 - `KEI_TRACE=1 kei verify <path>`: 関数ごとの証明時間を表示
 - `kei build --emit-c <path>`: 生成した C コードを保存
 - `kei __regen`: `std/`・`runtime/`・`docs/spec/` の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）
-- `KEI_REGEN=1 target/testrun selfhost`: `compiler/` の変更後に seed（`compiler/seed/keifront.c`）を再生成
-- `kei build compiler/testrun -o target/testrun && target/testrun [FILTER]`: `tests/cases/*.json` の宣言的なテストケースを実行（`cargo test --test cases` も同じものを実行）。新しいテストはここにケースとして追加してください（書き方は `tests/cases/README.md` を参照）
+- `kei __seed > compiler/seed/keifront.c`: `compiler/` の変更後に seed を再生成（`--check` で確認のみ）。`tools/bootstrap.sh` は seed が古いと、seed から作った kei で今のソースの C を作ってからもう一度ビルドします
+- `kei build compiler/testrun -o target/testrun && target/testrun [FILTER]`: `tests/cases/*.json` の宣言的なテストケースを実行。新しいテストはここにケースとして追加してください（書き方は `tests/cases/README.md` を参照）
 - `KEI_REGEN=1 target/testrun golden driver`: `examples/` の義務の一覧（`tests/golden/obligations.txt`）と引数の読み方の記録（`tests/golden/driver.txt`）を再生成。義務の増減は検証器の健全性にかかわるため、意図した変更であることを PR で説明してください
 
 ## コミット

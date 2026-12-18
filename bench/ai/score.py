@@ -43,7 +43,7 @@ def kei():
     exe = os.environ.get("KEI")
     if exe:
         return exe
-    built = os.path.join(ROOT, "target", "release", "kei")
+    built = os.path.join(ROOT, "target", "kei")
     return built if os.path.exists(built) else "kei"
 
 

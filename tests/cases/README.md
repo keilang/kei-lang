@@ -14,7 +14,7 @@ target/testrun                 # every case, with `kei` from PATH
 target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 ```
 
-`cargo test --test cases` builds the runner and runs every case.
+CI builds `target/kei` with `tools/bootstrap.sh` and runs every case with it.
 
 ## Where the Rust tests went
 

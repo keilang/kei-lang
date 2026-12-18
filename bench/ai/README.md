@@ -10,7 +10,7 @@ proves and `kei test --strict` passes. `score.py` turns it into a prompt
 and scores answers:
 
 ```bash
-cargo build --release
+sh tools/bootstrap.sh                           # target/kei
 bench/ai/score.py list                          # the task names
 bench/ai/score.py prompt 19-parse-nat           # the prompt for one task
 bench/ai/score.py prompt 19 --with-spec         # with `kei spec` in front
