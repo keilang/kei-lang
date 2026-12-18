@@ -26,9 +26,12 @@ fn compiler_files(files: [Str]) -> [Str] {
         decreases len(files) - i
     {
         let f = files[i]
-        let at = seed_find(f, "compiler/", 0)
-        if at >= 0 && !seed_has(out, substr(f, at + 9, len(f))) {
-            out = push(out, substr(f, at + 9, len(f)))
+        let at = seed_find(f, "compiler/")
+        if at >= 0 {
+            let rel = substr(f, at + 9, len(f))
+            if !seed_has(out, rel) {
+                out = push(out, rel)
+            }
         }
         i = i + 1
     }
@@ -49,14 +52,14 @@ fn seed_has(xs: [Str], x: Str) -> Bool {
     return false
 }
 
-// The index of the first `sub` in s at or after `from`, or -1.
-fn seed_find(s: Str, sub: Str, from: Int) -> Int
-    requires 0 <= from
-    ensures -1 <= result && result <= len(s)
+// The index of the first `sub` in s, or -1.
+fn seed_find(s: Str, sub: Str) -> Int
+    requires 0 < len(sub)
+    ensures result == -1 || (0 <= result && result + len(sub) <= len(s))
 {
-    var i = from
-    while i + len(sub) <= len(s)
-        invariant from <= i
+    var i = 0
+    while i <= len(s) - len(sub)
+        invariant 0 <= i && i <= len(s)
         decreases len(s) - i
     {
         if substr(s, i, i + len(sub)) == sub {
