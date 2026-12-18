@@ -1,0 +1,713 @@
+// testrun: runs the declarative test cases of the repository (roadmap R6e4,
+// ADR 0072). Each file tests/cases/*.json holds a list of cases; a case runs
+// `kei` with some arguments in the repository and compares what it did
+// with what the case expects.
+//
+//   testrun [--kei KEI] [--root DIR] [--jobs N] [FILTER...]
+//
+// KEI is the `kei` to test (default: `kei` in PATH), DIR the root of the
+// repository (default: the current directory), N how many cases run at
+// once (default 4). With FILTERs, only the cases
+// whose file or name contains one of them run. It prints one line per
+// failed case with what differed, then the counts, and exits with status 1
+// if a case failed or no case ran.
+//
+// A case is an object:
+//
+//   {"name": "hello runs",            the case's name (required)
+//    "args": ["run", "examples/hello.kei"],   kei's arguments, or
+//    "sh": "...",                      a shell script run instead, with the
+//                                      `kei` to test in $KEI and a temporary
+//                                      directory in $T (removed after)
+//    "env": {"KEI_NO_CACHE": "1"},     extra environment variables
+//    "stdin": "...",                   standard input (default: empty)
+//    "exit": 0,                        the exit status
+//    "stdout": "hello, kei\n",         the whole standard output
+//    "stdout_has": ["..."], "stdout_lacks": ["..."],
+//    "stderr_has": ["..."], "stderr_lacks": ["..."],
+//    "json": {...}}                    standard output is JSON matching this
+//
+// A JSON pattern matches a value when they are equal, except that an object
+// pattern only names the members it cares about, and an object
+// {"$each": P} matches an array whose elements all match P (and it has at
+// least one), {"$some": P} one with an element that matches P, and
+// {"$has": "TEXT"} a string that contains TEXT, and {"$all": [P, ...]} a
+// value that matches every P, {"$not": P} one that does not match P.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/strings"
+import "std/strconv"
+
+// One case, as read from its file.
+struct Case {
+    file: Str,
+    name: Str,
+    args: [Str],
+    script: Str,
+    env: [Str],
+    input: Str,
+    expect: json.Json,
+}
+
+// What running `kei` gave.
+struct Ran {
+    status: Int,
+    out: Str,
+    err: Str,
+}
+
+fn usage() -> Str {
+    return "usage: testrun [--kei KEI] [--root DIR] [--jobs N] [FILTER...]"
+}
+
+fn str_member(v: json.Json, key: Str) -> Option<Str> {
+    match json.get(v, key) {
+        Some(x) => {
+            return json.as_str(x)
+        }
+        None => {
+            return None
+        }
+    }
+}
+
+// The strings of member `key` of `v` (an array of strings), or [] if it
+// has none; `ok` is false if it is there but not an array of strings.
+struct Strs {
+    ok: Bool,
+    xs: [Str],
+}
+
+fn strs_member(v: json.Json, key: Str) -> Strs {
+    var out = array(0, "")
+    match json.get(v, key) {
+        Some(x) => {
+            match x {
+                json.Arr(items) => {
+                    var i = 0
+                    while i < len(items)
+                        invariant 0 <= i
+                        decreases len(items) - i
+                    {
+                        match json.as_str(items[i]) {
+                            Some(s) => {
+                                out = push(out, s)
+                            }
+                            None => {
+                                return Strs { ok: false, xs: out }
+                            }
+                        }
+                        i = i + 1
+                    }
+                    return Strs { ok: true, xs: out }
+                }
+                _ => {
+                    return Strs { ok: false, xs: out }
+                }
+            }
+        }
+        None => {
+            return Strs { ok: true, xs: out }
+        }
+    }
+}
+
+// The cases of one file, or a message saying why they cannot be read.
+struct Cases {
+    ok: Bool,
+    cases: [Case],
+    err: Str,
+}
+
+fn bad(file: Str, msg: Str) -> Cases {
+    return Cases { ok: false, cases: [], err: file + ": " + msg }
+}
+
+fn read_cases(io: Io, file: Str, text: Str) -> Cases {
+    var cases = array(0, Case { file: "", name: "", args: [], script: "", env: [], input: "", expect: json.Null })
+    cases = []
+    match json.parse(text) {
+        Ok(v) => {
+            match v {
+                json.Arr(items) => {
+                    var i = 0
+                    while i < len(items)
+                        invariant 0 <= i
+                        decreases len(items) - i
+                    {
+                        let c = items[i]
+                        let name = str_member(c, "name")
+                        let args = strs_member(c, "args")
+                        var script = ""
+                        match str_member(c, "sh") {
+                            Some(t) => {
+                                script = t
+                            }
+                            None => {
+                                script = ""
+                            }
+                        }
+                        if name == None || !args.ok || (len(args.xs) == 0) == (script == "") {
+                            return bad(file, "case " + to_str(i + 1) + " needs a \"name\" and either \"args\" (strings) or \"sh\"")
+                        }
+                        var label = ""
+                        match name {
+                            Some(n) => {
+                                label = n
+                            }
+                            None => {
+                                label = ""
+                            }
+                        }
+                        var env = array(0, "")
+                        match json.get(c, "env") {
+                            Some(e) => {
+                                match e {
+                                    json.Obj(ms) => {
+                                        var k = 0
+                                        while k < len(ms)
+                                            invariant 0 <= k
+                                            decreases len(ms) - k
+                                        {
+                                            match json.as_str(ms[k].value) {
+                                                Some(s) => {
+                                                    env = push(env, ms[k].key + "=" + s)
+                                                }
+                                                None => {
+                                                    return bad(file, label + ": env values must be strings")
+                                                }
+                                            }
+                                            k = k + 1
+                                        }
+                                    }
+                                    _ => {
+                                        return bad(file, label + ": env must be an object")
+                                    }
+                                }
+                            }
+                            None => {
+                                env = env
+                            }
+                        }
+                        var stdin = ""
+                        match str_member(c, "stdin") {
+                            Some(s) => {
+                                stdin = s
+                            }
+                            None => {
+                                stdin = ""
+                            }
+                        }
+                        cases = push(cases, Case { file: file, name: label, args: args.xs, script: script, env: env, input: stdin, expect: c })
+                        i = i + 1
+                    }
+                }
+                _ => {
+                    return bad(file, "expected an array of cases")
+                }
+            }
+        }
+        Err(e) => {
+            return bad(file, "not JSON: " + "at byte " + to_str(e.at) + ": " + e.reason)
+        }
+    }
+    return Cases { ok: true, cases: cases, err: "" }
+}
+
+// Runs kei for a case in `root`, its standard error going to `errfile`.
+fn run_case(io: Io, kei: Str, root: Str, errfile: Str, c: Case) -> Ran {
+    var argv = ["sh", "-c", "cd \"$1\" && shift && e=\"$1\" && shift && exec env \"$@\" 2>\"$e\"", "testrun", root, errfile]
+    var i = 0
+    while i < len(c.env)
+        invariant 0 <= i
+        decreases len(c.env) - i
+    {
+        argv = push(argv, c.env[i])
+        i = i + 1
+    }
+    if c.script != "" {
+        // a shell script with KEI and a temporary directory T, removed after
+        argv = push(argv, "KEI=" + kei)
+        argv = push(argv, "sh")
+        argv = push(argv, "-c")
+        argv = push(argv, "T=$(mktemp -d) || exit 99\nexport T\ntrap 'rm -rf \"$T\"' EXIT\n" + c.script)
+        return finish(io, os.run_io(io, argv, c.input), errfile)
+    }
+    argv = push(argv, kei)
+    i = 0
+    while i < len(c.args)
+        invariant 0 <= i
+        decreases len(c.args) - i
+    {
+        argv = push(argv, c.args[i])
+        i = i + 1
+    }
+    return finish(io, os.run_io(io, argv, c.input), errfile)
+}
+
+// What a run gave: its output and the standard error it left in `errfile`.
+fn finish(io: Io, o: os.Output, errfile: Str) -> Ran {
+    var err = ""
+    match os.read_file(io, errfile) {
+        os.Content(s) => {
+            err = s
+        }
+        _ => {
+            err = ""
+        }
+    }
+    return Ran { status: o.status, out: o.out, err: err }
+}
+
+// Whether `v` matches the pattern `p` (see the top of the file).
+fn matches(v: json.Json, p: json.Json, fuel: Int) -> Bool
+    decreases fuel
+{
+    if fuel <= 0 {
+        return false
+    }
+    match p {
+        json.Obj(ms) => {
+            if len(ms) == 1 && ms[0].key == "$not" {
+                return !matches(v, ms[0].value, fuel - 1)
+            }
+            if len(ms) == 1 && ms[0].key == "$all" {
+                match ms[0].value {
+                    json.Arr(ps) => {
+                        var i = 0
+                        while i < len(ps)
+                            invariant 0 <= i
+                            decreases len(ps) - i
+                        {
+                            if !matches(v, ps[i], fuel - 1) {
+                                return false
+                            }
+                            i = i + 1
+                        }
+                        return true
+                    }
+                    _ => {
+                        return false
+                    }
+                }
+            }
+            if len(ms) == 1 && ms[0].key == "$has" {
+                match json.as_str(v) {
+                    Some(t) => {
+                        match json.as_str(ms[0].value) {
+                            Some(part) => {
+                                return strings.contains(t, part)
+                            }
+                            None => {
+                                return false
+                            }
+                        }
+                    }
+                    None => {
+                        return false
+                    }
+                }
+            }
+            if len(ms) == 1 && (ms[0].key == "$each" || ms[0].key == "$some") {
+                match v {
+                    json.Arr(items) => {
+                        var any = false
+                        var all = len(items) > 0
+                        var i = 0
+                        while i < len(items)
+                            invariant 0 <= i
+                            decreases len(items) - i
+                        {
+                            if matches(items[i], ms[0].value, fuel - 1) {
+                                any = true
+                            } else {
+                                all = false
+                            }
+                            i = i + 1
+                        }
+                        if ms[0].key == "$each" {
+                            return all
+                        }
+                        return any
+                    }
+                    _ => {
+                        return false
+                    }
+                }
+            }
+            var k = 0
+            while k < len(ms)
+                invariant 0 <= k
+                decreases len(ms) - k
+            {
+                match json.get(v, ms[k].key) {
+                    Some(x) => {
+                        if !matches(x, ms[k].value, fuel - 1) {
+                            return false
+                        }
+                    }
+                    None => {
+                        return false
+                    }
+                }
+                k = k + 1
+            }
+            match v {
+                json.Obj(_) => {
+                    return true
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+        json.Arr(ps) => {
+            match v {
+                json.Arr(items) => {
+                    if len(items) != len(ps) {
+                        return false
+                    }
+                    var i = 0
+                    while i < len(ps)
+                        invariant 0 <= i && len(items) == len(ps)
+                        decreases len(ps) - i
+                    {
+                        if !matches(items[i], ps[i], fuel - 1) {
+                            return false
+                        }
+                        i = i + 1
+                    }
+                    return true
+                }
+                _ => {
+                    return false
+                }
+            }
+        }
+        _ => {
+            return json.equal(v, p)
+        }
+    }
+}
+
+fn shown(s: Str) -> Str {
+    if len(s) > 2000 {
+        return substr(s, 0, 2000) + "..."
+    }
+    return s
+}
+
+// What differed between a case and what kei did, one line each.
+fn problems(c: Case, r: Ran) -> [Str] {
+    var out = array(0, "")
+    match json.get(c.expect, "exit") {
+        Some(e) => {
+            match json.as_int(e) {
+                Some(n) => {
+                    if n != r.status {
+                        out = push(out, "exit status " + to_str(r.status) + ", expected " + to_str(n))
+                    }
+                }
+                None => {
+                    out = push(out, "\"exit\" must be an integer")
+                }
+            }
+        }
+        None => {
+            out = out
+        }
+    }
+    match str_member(c.expect, "stdout") {
+        Some(s) => {
+            if s != r.out {
+                out = push(out, "standard output differs:\n" + shown(r.out))
+            }
+        }
+        None => {
+            out = out
+        }
+    }
+    let streams = ["stdout", "stderr"]
+    var k = 0
+    while k < len(streams)
+        invariant 0 <= k
+        decreases len(streams) - k
+    {
+        var text = r.out
+        if k == 1 {
+            text = r.err
+        }
+        let has = strs_member(c.expect, streams[k] + "_has")
+        let lacks = strs_member(c.expect, streams[k] + "_lacks")
+        if !has.ok || !lacks.ok {
+            out = push(out, "\"" + streams[k] + "_has\" and \"" + streams[k] + "_lacks\" must be arrays of strings")
+        }
+        var i = 0
+        while i < len(has.xs)
+            invariant 0 <= i
+            decreases len(has.xs) - i
+        {
+            if !strings.contains(text, has.xs[i]) {
+                out = push(out, streams[k] + " lacks " + json_text(has.xs[i]) + ":\n" + shown(text))
+            }
+            i = i + 1
+        }
+        i = 0
+        while i < len(lacks.xs)
+            invariant 0 <= i
+            decreases len(lacks.xs) - i
+        {
+            if strings.contains(text, lacks.xs[i]) {
+                out = push(out, streams[k] + " has " + json_text(lacks.xs[i]) + ":\n" + shown(text))
+            }
+            i = i + 1
+        }
+        k = k + 1
+    }
+    match json.get(c.expect, "json") {
+        Some(p) => {
+            match json.parse(r.out) {
+                Ok(v) => {
+                    if !matches(v, p, 1000) {
+                        out = push(out, "standard output does not match \"json\":\n" + shown(r.out))
+                    }
+                }
+                Err(e) => {
+                    out = push(out, "standard output is not JSON (" + "at byte " + to_str(e.at) + ": " + e.reason + "):\n" + shown(r.out))
+                }
+            }
+        }
+        None => {
+            out = out
+        }
+    }
+    return out
+}
+
+fn json_text(s: Str) -> Str {
+    match json.encode(json.Text(s)) {
+        Ok(t) => {
+            return t
+        }
+        Err(_) => {
+            return s
+        }
+    }
+}
+
+fn selected(c: Case, filters: [Str]) -> Bool {
+    if len(filters) == 0 {
+        return true
+    }
+    var i = 0
+    while i < len(filters)
+        invariant 0 <= i
+        decreases len(filters) - i
+    {
+        if strings.contains(c.file, filters[i]) || strings.contains(c.name, filters[i]) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The capacity of a channel for n items (a sender waits when it is full).
+fn capacity(n: Int) -> Int
+    ensures 1 <= result && result <= 100000
+{
+    if n < 1 {
+        return 1
+    }
+    if n >= 100000 {
+        return 100000
+    }
+    return n + 1
+}
+
+// One more failure (counts stop at a billion).
+fn more(n: Int) -> Int
+    requires 0 <= n
+    ensures 0 <= result
+{
+    if n >= 1000000000 {
+        return n
+    }
+    return n + 1
+}
+
+// The report of one case: "" if it passed.
+struct Report {
+    at: Int,
+    text: Str,
+}
+
+// Runs the cases `w`, `w + jobs`, `w + 2 * jobs`, ... of `todo`.
+fn worker(io: Io, done: Send<Report>, kei: Str, root: Str, todo: [Case], w: Int, jobs: Int)
+    requires 1 <= jobs
+{
+    let errfile = root + "/target/testrun-stderr-" + to_str(w)
+    var i = w
+    while 0 <= i && i < len(todo)
+        decreases len(todo) - i
+    {
+        let c = todo[i]
+        let r = run_case(io, kei, root, errfile, c)
+        let ps = problems(c, r)
+        var text = ""
+        if len(ps) > 0 {
+            text = "FAIL " + c.file + ": " + c.name + "\n  " + strings.join(ps, "\n  ") + "\n  stderr:\n" + shown(r.err) + "\n"
+        }
+        let sent = done.send(Report { at: i, text: text })
+        if len(todo) - i <= jobs {
+            i = len(todo)
+        } else {
+            i = i + jobs
+        }
+    }
+}
+
+fn main(io: Io) {
+    let argv = os.args(io)
+    var kei = "kei"
+    var root = "."
+    var filters = array(0, "")
+    var jobs = 4
+    var i = 0
+    while i < len(argv)
+        invariant 0 <= i && 1 <= jobs
+        decreases len(argv) - i
+    {
+        if (argv[i] == "--kei" || argv[i] == "--root" || argv[i] == "--jobs") && i + 1 < len(argv) {
+            if argv[i] == "--kei" {
+                kei = argv[i + 1]
+            } else if argv[i] == "--jobs" {
+                match strconv.parse_int(argv[i + 1]) {
+                    Ok(n) => {
+                        if 1 <= n && n <= 256 {
+                            jobs = n
+                        }
+                    }
+                    Err(_) => {
+                        jobs = jobs
+                    }
+                }
+            } else {
+                root = argv[i + 1]
+            }
+            i = i + 2
+        } else if strings.has_prefix(argv[i], "-") {
+            os.eprint(io, usage() + "\n")
+            os.exit(io, 2)
+            return
+        } else {
+            filters = push(filters, argv[i])
+            i = i + 1
+        }
+    }
+    root = os.real_path(io, root)
+    if root == "" {
+        os.eprint(io, "testrun: no such directory\n")
+        os.exit(io, 2)
+        return
+    }
+    if strings.contains(kei, "/") {
+        kei = os.real_path(io, kei)
+    }
+    let dir = root + "/tests/cases"
+    var names = array(0, "")
+    match fs.list(io, dir) {
+        Ok(xs) => {
+            names = xs
+        }
+        Err(e) => {
+            os.eprint(io, "testrun: cannot list " + dir + ": " + fs.describe(e) + "\n")
+            os.exit(io, 2)
+            return
+        }
+    }
+    var todo = array(0, Case { file: "", name: "", args: [], script: "", env: [], input: "", expect: json.Null })
+    todo = []
+    var failed = 0
+    var k = 0
+    while k < len(names)
+        invariant 0 <= k && 0 <= failed
+        decreases len(names) - k
+    {
+        if strings.has_suffix(names[k], ".json") {
+            let file = "tests/cases/" + names[k]
+            match os.read_file(io, root + "/" + file) {
+                os.Content(text) => {
+                    let cs = read_cases(io, file, text)
+                    if !cs.ok {
+                        os.eprint(io, "FAIL " + cs.err + "\n")
+                        failed = more(failed)
+                    }
+                    var j = 0
+                    while j < len(cs.cases)
+                        invariant 0 <= j
+                        decreases len(cs.cases) - j
+                    {
+                        if selected(cs.cases[j], filters) {
+                            todo = push(todo, cs.cases[j])
+                        }
+                        j = j + 1
+                    }
+                }
+                _ => {
+                    os.eprint(io, "FAIL cannot read " + file + "\n")
+                    failed = more(failed)
+                }
+            }
+        }
+        k = k + 1
+    }
+    let ran = len(todo)
+    var reports = array(ran, "")
+    if jobs > ran && ran >= 1 {
+        jobs = ran
+    }
+    scope s {
+        let done: Chan<Report> = s.channel(capacity(ran))
+        var w = 0
+        while w < jobs
+            invariant 0 <= w && 1 <= jobs
+            decreases jobs - w
+        {
+            s.spawn(worker, io, done, kei, root, todo, w, jobs)
+            w = w + 1
+        }
+        var got = 0
+        while got < ran
+            invariant 0 <= got
+            decreases ran - got
+        {
+            match done.recv() {
+                Some(r) => {
+                    if 0 <= r.at && r.at < len(reports) {
+                        reports[r.at] = r.text
+                    }
+                }
+                None => {}
+            }
+            got = got + 1
+        }
+    }
+    k = 0
+    while k < len(reports)
+        invariant 0 <= k && 0 <= failed
+        decreases len(reports) - k
+    {
+        if reports[k] != "" {
+            os.eprint(io, reports[k])
+            failed = more(failed)
+        }
+        k = k + 1
+    }
+    os.print(io, to_str(ran) + " cases, " + to_str(failed) + " failed\n")
+    if failed > 0 || ran == 0 {
+        os.exit(io, 1)
+    }
+}
