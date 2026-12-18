@@ -1016,3 +1016,71 @@ pub fn shout(io: Io, s: Str) {\n    let t = s\n}\n\nexample fee_small {\n    ass
     let d = differences(&dir, cases);
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
+
+#[test]
+fn outputs_and_mcp_answer_what_the_rust_commands_answered() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("outputs-mcp-port");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("a.kei"),
+        "fn fee(amount: Int, vip: Bool) -> Int\n    requires 0 <= amount && amount <= 1000000\n{\n    if vip {\n        return 0\n    }\n    return amount / 100\n}\n\n\
+fn f(x: Int) -> Int\n    requires x < 100\n    ensures result > x\n{\n    return x + 1\n}\n\nfn shout(io: Io) { }\n\n\
+example fees {\n    assert fee(500, false) == 5\n    assert fee(-0, true) == 0\n}\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("seeds.json"), r#"{"fee": [[7, 0], [1000, 1], [3]]}"#).unwrap();
+    let cases: Vec<Vec<&str>> = vec![
+        vec!["__outputs", "a.kei", "fee", "shout", "nope"],
+        vec!["__outputs", "a.kei", "--seeds", "seeds.json", "fee"],
+        vec!["__outputs", "a.kei", "--seeds", "missing.json", "fee"],
+        vec!["__outputs", "missing.kei", "fee"],
+    ];
+    let cases = cases.into_iter().map(|c| c.into_iter().map(String::from).collect()).collect::<Vec<_>>();
+    let n = cases.len();
+    let d = differences(&dir, cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+    // the same requests to both servers
+    let requests = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        r#"{"jsonrpc":"2.0","id":"s","method":"ping"}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"resources/list"}"#,
+        r#"{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"kei://docs/agents"}}"#,
+        r#"{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"kei://spec"}}"#,
+        r#"{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"kei://nope"}}"#,
+        r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"kei_check","arguments":{"path":"a.kei"}}}"#,
+        r#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"kei_verify","arguments":{"path":"a.kei","timeout_ms":99999}}}"#,
+        r#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"kei_check","arguments":{"path":"../x"}}}"#,
+        r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"kei_check","arguments":{"path":"/etc"}}}"#,
+        r#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"kei_explain","arguments":{"code":"K0301"}}}"#,
+        r#"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"kei_explain","arguments":{"code":"x"}}}"#,
+        r#"{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"kei_build","arguments":{"path":"a.kei","output":"a.kei"}}}"#,
+        r#"{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"kei_fmt","arguments":{"path":"...","check":true}}}"#,
+        r#"{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"nope"}}"#,
+        r#"{"jsonrpc":"2.0","id":16,"method":"nope"}"#,
+        r#"{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"kei_check","arguments":{"path":"missing.kei"}}}"#,
+    ]
+    .join("\n")
+        + "\n";
+    let serve = |rust: bool| -> String {
+        use std::io::Write;
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_kei"));
+        cmd.arg("mcp").current_dir(&dir).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        if rust {
+            cmd.env("KEI_RUST_CLI", "1");
+        } else {
+            cmd.env_remove("KEI_RUST_CLI");
+        }
+        let mut child = cmd.spawn().expect("kei mcp");
+        child.stdin.take().unwrap().write_all(requests.as_bytes()).unwrap();
+        String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout).into_owned()
+    };
+    let (r, k) = (serve(true), serve(false));
+    assert_eq!(r.lines().count(), 18);
+    for (a, b) in r.lines().zip(k.lines()) {
+        assert_eq!(a, b);
+    }
+}

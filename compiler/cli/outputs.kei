@@ -1,0 +1,394 @@
+// `kei __outputs` (ADR 0071, roadmap R6d15): what the named functions
+// return on the same inputs, which `kei review` runs in the old and the
+// new tree to compare their bodies (roadmap X9), as src/main.rs
+// cmd_outputs printed it.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/encoding"
+import "std/rand"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+
+// The random inputs of each function after its seeds.
+fn output_inputs() -> Int {
+    return 500
+}
+
+fn error_line(io: Io, e: Str) -> Int {
+    os.print(io, compact(json.Obj([member("error", text(e))])) + "\n")
+    return 1
+}
+
+// `keifront --cli outputs PATH [--seeds FILE] NAME...`: for each named
+// function, one JSON line per input with what it returned (`out`), the
+// message it failed with (`fail`) or that it ran too long (`timeout`). The
+// inputs are the calls in the program's examples (in the old tree, those
+// of the new one, read from FILE), then random ones from a fixed seed. The
+// first line gives the seeds used; a function that cannot be run gets a
+// `not_run` line.
+pub fn outputs_cmd(io: Io, args: [Str]) -> Int {
+    if len(args) == 0 {
+        os.eprint(io, "usage: kei __outputs PATH [--seeds FILE] NAME...\n")
+        return 2
+    }
+    let path = args[0]
+    var rest = array(0, "")
+    var seed_file = ""
+    var i = 1
+    if len(args) > 1 && args[1] == "--seeds" {
+        if len(args) > 2 {
+            seed_file = args[2]
+        }
+        i = 3
+    }
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        rest = push(rest, args[i])
+        i = i + 1
+    }
+    let f = front(io, path)
+    if !f.ok {
+        return error_line(io, "the package does not load")
+    }
+    // the functions asked for that the harness can run
+    let all = gen.testees(f.units)
+    var ts: [gen.Testee] = []
+    var t = 0
+    while t < len(all)
+        invariant 0 <= t
+        decreases len(all) - t
+    {
+        if all[t].kname == all[t].of && str_in(rest, all[t].kname) {
+            ts = push(ts, all[t])
+        }
+        t = t + 1
+    }
+    // the seeds: those given, else the examples' calls
+    var names = array(0, "")
+    var rows: [gen.Ints] = []
+    if seed_file != "" {
+        var ok = false
+        match fs.read(io, seed_file) {
+            Ok(txt) => {
+                match json.parse(txt) {
+                    Ok(v) => {
+                        match v {
+                            json.Obj(ms) => {
+                                ok = true
+                                var m = 0
+                                while m < len(ms) && ok
+                                    invariant 0 <= m
+                                    decreases len(ms) - m
+                                {
+                                    let rs = json_rows(ms[m].value)
+                                    if !rs.ok {
+                                        ok = false
+                                    }
+                                    var r = 0
+                                    while r < len(rs.rows)
+                                        invariant 0 <= r
+                                        decreases len(rs.rows) - r
+                                    {
+                                        names = push(names, ms[m].key)
+                                        rows = push(rows, rs.rows[r])
+                                        r = r + 1
+                                    }
+                                    m = m + 1
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    Err(_) => {}
+                }
+            }
+            Err(_) => {}
+        }
+        if !ok {
+            return error_line(io, "cannot read the seeds in " + seed_file)
+        }
+    } else {
+        var k = 0
+        while k < len(ts)
+            invariant 0 <= k
+            decreases len(ts) - k
+        {
+            let rs = gen.example_rows(f.units, ts[k].name)
+            var r = 0
+            while r < len(rs)
+                invariant 0 <= r
+                decreases len(rs) - r
+            {
+                names = push(names, ts[k].kname)
+                rows = push(rows, rs[r])
+                r = r + 1
+            }
+            k = k + 1
+        }
+    }
+    os.print(io, compact(json.Obj([member("seeds", seeds_json(names, rows))])) + "\n")
+    var n = 0
+    while n < len(rest)
+        invariant 0 <= n
+        decreases len(rest) - n
+    {
+        if !testee_named(ts, rest[n]) {
+            os.print(io, compact(json.Obj([member("fn", text(rest[n])), member("not_run", text("its inputs cannot be generated (a capability, channel or inout parameter)"))])) + "\n")
+        }
+        n = n + 1
+    }
+    if len(ts) == 0 {
+        return 0
+    }
+    // seeds of the old tree's function only when they fit its parameters
+    var seeds = ""
+    var c = 0
+    while c < len(ts)
+        invariant 0 <= c
+        decreases len(ts) - c
+    {
+        var r = 0
+        while r < len(rows) && r < len(names)
+            invariant 0 <= r
+            decreases len(rows) - r
+        {
+            if names[r] == ts[c].kname && len(rows[r].vs) == ts[c].params {
+                seeds = seeds + seed_line(ts[c].name, rows[r].vs)
+            }
+            r = r + 1
+        }
+        c = c + 1
+    }
+    let code = gen.generate_harness(f.units, output_inputs(), 1, gen.parse_seeds(seeds), array(0, ""))
+    return run_outputs(io, code, ts)
+}
+
+struct JRows {
+    ok: Bool,
+    rows: [gen.Ints],
+}
+
+// Rows of integers, `[[1, 2], [3, 4]]`.
+fn json_rows(v: json.Json) -> JRows {
+    var out: [gen.Ints] = []
+    match v {
+        json.Arr(xs) => {
+            var i = 0
+            while i < len(xs)
+                invariant 0 <= i
+                decreases len(xs) - i
+            {
+                match xs[i] {
+                    json.Arr(ys) => {
+                        var row = array(0, 0)
+                        var j = 0
+                        while j < len(ys)
+                            invariant 0 <= j
+                            decreases len(ys) - j
+                        {
+                            match json.as_int(ys[j]) {
+                                Some(x) => {
+                                    row = push(row, x)
+                                }
+                                None => {
+                                    return JRows { ok: false, rows: [] }
+                                }
+                            }
+                            j = j + 1
+                        }
+                        out = push(out, gen.Ints { vs: row })
+                    }
+                    _ => {
+                        return JRows { ok: false, rows: [] }
+                    }
+                }
+                i = i + 1
+            }
+            return JRows { ok: true, rows: out }
+        }
+        _ => {
+            return JRows { ok: false, rows: [] }
+        }
+    }
+}
+
+// The seeds by function, in the order first seen; functions without rows
+// are left out.
+fn seeds_json(names: [Str], rows: [gen.Ints]) -> json.Json {
+    var keys = array(0, "")
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        if !str_in(keys, names[i]) {
+            keys = push(keys, names[i])
+        }
+        i = i + 1
+    }
+    var ms: [json.Member] = []
+    var k = 0
+    while k < len(keys)
+        invariant 0 <= k
+        decreases len(keys) - k
+    {
+        var rs: [json.Json] = []
+        var r = 0
+        while r < len(names) && r < len(rows)
+            invariant 0 <= r
+            decreases len(names) - r
+        {
+            if names[r] == keys[k] {
+                var vs: [json.Json] = []
+                var j = 0
+                while j < len(rows[r].vs)
+                    invariant 0 <= j
+                    decreases len(rows[r].vs) - j
+                {
+                    vs = push(vs, json.int(rows[r].vs[j]))
+                    j = j + 1
+                }
+                rs = push(rs, json.Arr(vs))
+            }
+            r = r + 1
+        }
+        if len(rs) > 0 {
+            ms = push(ms, member(keys[k], json.Arr(rs)))
+        }
+        k = k + 1
+    }
+    return json.Obj(ms)
+}
+
+fn testee_named(ts: [gen.Testee], n: Str) -> Bool {
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        if ts[i].kname == n {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Build the harness and run it in `--outputs` mode. A function that runs
+// too long ends the harness (status 124) on its `timeout` row; it is run
+// again for the functions that have no rows yet.
+fn run_outputs(io: Io, code: Str, ts: [gen.Testee]) -> Int {
+    var tmp = os.env(io, "TMPDIR")
+    if tmp == "" {
+        tmp = "/tmp"
+    }
+    let dir = path_join(tmp, "kei-outputs-" + encoding.hex_encode(rand.bytes(io, 8)))
+    match fs.mkdir_all(io, dir) {
+        Ok(_) => {}
+        Err(e) => {
+            return error_line(io, "the test harness does not build: cannot create " + dir + ": " + fs.describe(e))
+        }
+    }
+    let cpath = path_join(dir, "outputs.c")
+    let exe = path_join(dir, "outputs")
+    match fs.write(io, cpath, code) {
+        Ok(_) => {}
+        Err(e) => {
+            remove_all(io, dir, 4)
+            return error_line(io, "the test harness does not build: " + fs.describe(e))
+        }
+    }
+    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"))
+    if built != "" {
+        remove_all(io, dir, 4)
+        return error_line(io, "the test harness does not build: " + built)
+    }
+    var todo = array(0, "")
+    var t = 0
+    while t < len(ts)
+        invariant 0 <= t
+        decreases len(ts) - t
+    {
+        todo = push(todo, gen.c_ident(ts[t].name))
+        t = t + 1
+    }
+    var rounds = 0
+    while len(todo) > 0 && rounds < 100000
+        invariant 0 <= rounds
+        decreases 100000 - rounds
+    {
+        let o = os.run_io(io, rv_concat(["sh", "-c", "\"$0\" \"$@\" 2>/dev/null", exe, "--outputs"], todo), "")
+        var seen = array(0, "")
+        let ls = lines(o.out)
+        var j = 0
+        while j < len(ls)
+            invariant 0 <= j
+            decreases len(ls) - j
+        {
+            match json.parse(ls[j]) {
+                Ok(v0) => {
+                    var v = serde_number(v0, 64)
+                    let cname = member_text(v, "fn")
+                    if cname != "" {
+                        if has_key(v, "status") {
+                            // the timeout of a precondition: no row to
+                            // attach it to
+                            v = json.Obj([member("fn", text(cname)), member("not_run", text("its precondition ran too long"))])
+                        }
+                        let k = c_index(ts, cname)
+                        if 0 <= k && k < len(ts) {
+                            v = with_member(v, "fn", text(ts[k].kname))
+                        }
+                        if !str_in(seen, cname) {
+                            seen = push(seen, cname)
+                        }
+                        os.print(io, compact(v) + "\n")
+                    }
+                }
+                Err(_) => {}
+            }
+            j = j + 1
+        }
+        if o.status == 0 {
+            remove_all(io, dir, 4)
+            return 0
+        }
+        if o.status == 124 && len(seen) > 0 {
+            var left = array(0, "")
+            var k = 0
+            while k < len(todo)
+                invariant 0 <= k
+                decreases len(todo) - k
+            {
+                if !str_in(seen, todo[k]) {
+                    left = push(left, todo[k])
+                }
+                k = k + 1
+            }
+            todo = left
+        } else {
+            remove_all(io, dir, 4)
+            return error_line(io, "the test harness stopped (" + exit_text(o.status) + ")")
+        }
+        rounds = rounds + 1
+    }
+    remove_all(io, dir, 4)
+    return 0
+}
+
+fn c_index(ts: [gen.Testee], c: Str) -> Int {
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        if gen.c_ident(ts[i].name) == c {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}

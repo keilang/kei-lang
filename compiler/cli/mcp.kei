@@ -1,0 +1,690 @@
+// `kei mcp` (ADR 0071, roadmap R6d16; roadmap X1): a Model Context Protocol
+// server over stdio, as src/mcp.rs served it.
+//
+// AI agents call the compiler through tools and read the language
+// documents as resources. Each tool runs `kei` itself as a child process
+// with `--json`, so a tool gives exactly the answer the command line gives,
+// and a crash in one call cannot take the server down. Safety defaults:
+// paths must stay inside the directory the server was started in, and
+// every tool runs in strict mode, so an agent cannot weaken the guarantee
+// by itself.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/rand"
+import "std/encoding"
+import "github.com/kunihiko-t/kei-lang/compiler/specdoc"
+
+// The protocol revision this server implements; newer clients are answered
+// with it and may downgrade.
+fn mcp_protocol() -> Str {
+    return "2025-06-18"
+}
+
+// `keifront --cli mcp [--kei-version V]`.
+pub fn mcp_cmd(io: Io, args: [Str]) -> Int {
+    var version = ""
+    if len(args) >= 2 && args[0] == "--kei-version" {
+        version = args[1]
+    }
+    let root = os.real_path(io, ".")
+    if root == "" {
+        os.eprint(io, "kei mcp: cannot read the working directory\n")
+        return 2
+    }
+    var steps = 0
+    while steps < 1000000000
+        invariant 0 <= steps
+        decreases 1000000000 - steps
+    {
+        match os.read_line(io) {
+            os.Line(l) => {
+                if trim(l) != "" {
+                    match json.parse(l) {
+                        Ok(msg) => {
+                            let r = mcp_handle(io, root, version, msg)
+                            if r.has {
+                                os.print(io, compact(r.v) + "\n")
+                            }
+                        }
+                        Err(e) => {
+                            os.print(io, compact(rpc_error(json.Null, -32700, "parse error: " + e.reason + " at " + line_col(l, e.at))) + "\n")
+                        }
+                    }
+                }
+            }
+            os.EndOfInput => {
+                return 0
+            }
+        }
+        steps = steps + 1
+    }
+    return 0
+}
+
+fn rpc_error(id: json.Json, code: Int, msg: Str) -> json.Json {
+    return json.Obj([member("jsonrpc", text("2.0")), member("id", id), member("error", json.Obj([member("code", json.int(code)), member("message", text(msg))]))])
+}
+
+fn rpc_result(id: json.Json, r: json.Json) -> json.Json {
+    return json.Obj([member("jsonrpc", text("2.0")), member("id", id), member("result", r)])
+}
+
+fn mcp_instructions() -> Str {
+    return "Kei is a language whose contracts (requires/ensures/invariant/decreases) are proved by an SMT solver. Workflow: write contracts first, then the body; run kei_check, then kei_verify. A failed proof returns a counterexample (argument and local values): fix the code or strengthen a loop invariant, never weaken the contract to make a proof pass. Read kei://spec (the language reference with proof patterns) and kei://docs/agents before writing Kei."
+}
+
+// The documents served as resources: uri, name and the specdoc document.
+fn doc_uris() -> [Str] {
+    return ["kei://docs/agents", "kei://docs/language", "kei://docs/packages", "kei://docs/concept"]
+}
+
+fn doc_names() -> [Str] {
+    return ["AGENTS.md: how to write Kei as an AI agent", "Kei language reference", "Modules, packages and imports", "Language concept and design principles"]
+}
+
+fn resource_text(uri: Str) -> MaybeJson {
+    if uri == "kei://spec" {
+        return MaybeJson { has: true, v: text(spec_doc_text()) }
+    }
+    let docs = ["agents", "language", "packages", "concept"]
+    let uris = doc_uris()
+    var i = 0
+    while i < len(uris) && i < len(docs)
+        invariant 0 <= i
+        decreases len(uris) - i
+    {
+        if uris[i] == uri {
+            return MaybeJson { has: true, v: text(specdoc.doc(docs[i])) }
+        }
+        i = i + 1
+    }
+    return rv_none()
+}
+
+fn resource(uri: Str, name: Str) -> json.Json {
+    return json.Obj([member("uri", text(uri)), member("name", text(name)), member("mimeType", text("text/markdown"))])
+}
+
+// Answer one JSON-RPC message; notifications get no answer.
+fn mcp_handle(io: Io, root: Str, version: Str, msg: json.Json) -> MaybeJson {
+    var id = json.Null
+    match json.get(msg, "id") {
+        Some(x) => {
+            id = x
+        }
+        None => {
+            return rv_none()
+        }
+    }
+    let method = jtext(msg, "method")
+    let params = jfield(msg, "params")
+    if method == "initialize" {
+        let caps = json.Obj([member("tools", json.Obj([])), member("resources", json.Obj([]))])
+        let info = json.Obj([member("name", text("kei")), member("version", text(version))])
+        return MaybeJson { has: true, v: rpc_result(id, json.Obj([member("protocolVersion", text(mcp_protocol())), member("capabilities", caps), member("serverInfo", info), member("instructions", text(mcp_instructions()))])) }
+    }
+    if method == "ping" {
+        return MaybeJson { has: true, v: rpc_result(id, json.Obj([])) }
+    }
+    if method == "tools/list" {
+        return MaybeJson { has: true, v: rpc_result(id, json.Obj([member("tools", mcp_tools())])) }
+    }
+    if method == "tools/call" {
+        var args = json.Obj([])
+        match json.get(params, "arguments") {
+            Some(a) => {
+                args = a
+            }
+            None => {}
+        }
+        let r = mcp_call(io, root, jtext(params, "name"), args)
+        if r.ok {
+            return MaybeJson { has: true, v: rpc_result(id, r.v) }
+        }
+        return MaybeJson { has: true, v: rpc_error(id, -32602, r.err) }
+    }
+    if method == "resources/list" {
+        var rs = [resource("kei://spec", "The complete language reference for models, with proof patterns (`kei spec`)")]
+        let uris = doc_uris()
+        let names = doc_names()
+        var i = 0
+        while i < len(uris) && i < len(names)
+            invariant 0 <= i
+            decreases len(uris) - i
+        {
+            rs = push(rs, resource(uris[i], names[i]))
+            i = i + 1
+        }
+        return MaybeJson { has: true, v: rpc_result(id, json.Obj([member("resources", json.Arr(rs))])) }
+    }
+    if method == "resources/read" {
+        let uri = jtext(params, "uri")
+        let t = resource_text(uri)
+        if t.has {
+            let c = json.Obj([member("uri", text(uri)), member("mimeType", text("text/markdown")), member("text", t.v)])
+            return MaybeJson { has: true, v: rpc_result(id, json.Obj([member("contents", json.Arr([c]))])) }
+        }
+        return MaybeJson { has: true, v: rpc_error(id, -32002, "unknown resource `" + uri + "`") }
+    }
+    return MaybeJson { has: true, v: rpc_error(id, -32601, "method not found: " + method) }
+}
+
+// ---- tools
+
+struct Called {
+    ok: Bool,
+    err: Str,
+    v: json.Json,
+}
+
+fn call_failed(e: Str) -> Called {
+    return Called { ok: false, err: e, v: json.Null }
+}
+
+struct Inside {
+    ok: Bool,
+    err: Str,
+    path: Str,
+}
+
+// Resolve a path argument and refuse anything outside `root`.
+fn inside(io: Io, root: Str, p: Str) -> Inside {
+    var base = p
+    var dots = false
+    if ends(p, "/...") {
+        base = substr(p, 0, len(p) - 4)
+        if base == "" {
+            base = "."
+        }
+        dots = true
+    } else if p == "..." {
+        base = "."
+        dots = true
+    }
+    let full = path_join(root, base)
+    let present = path_exists(io, full)
+    var probe = full
+    if !present {
+        probe = path_parent(full)
+        if probe == "" {
+            probe = full
+        }
+    }
+    let canon = os.real_path(io, probe)
+    if canon == "" {
+        return Inside { ok: false, err: "no such file or directory: " + p, path: "" }
+    }
+    if !(canon == root || starts(canon, root + "/") || root == "/") {
+        return Inside { ok: false, err: "path `" + p + "` is outside the server's directory " + root, path: "" }
+    }
+    var resolved = canon
+    if !present {
+        resolved = path_join(canon, file_name(full))
+    }
+    if dots {
+        return Inside { ok: true, err: "", path: resolved + "/..." }
+    }
+    return Inside { ok: true, err: "", path: resolved }
+}
+
+// A whole number argument, if it is one and not negative.
+struct Count {
+    has: Bool,
+    v: Int,
+}
+
+fn count_arg(args: json.Json, key: Str) -> Count {
+    match jfield(args, key) {
+        json.Num(t) => {
+            match json.as_int(json.Num(t)) {
+                Some(v) => {
+                    if v >= 0 {
+                        return Count { has: true, v: v }
+                    }
+                }
+                None => {}
+            }
+        }
+        _ => {}
+    }
+    return Count { has: false, v: 0 }
+}
+
+fn clamp(v: Int, lo: Int, hi: Int) -> Int {
+    if v < lo {
+        return lo
+    }
+    if v > hi {
+        return hi
+    }
+    return v
+}
+
+fn is_code(c: Str) -> Bool {
+    if len(c) != 5 || c[0] != 'K' {
+        return false
+    }
+    var i = 1
+    while i < 5 && i < len(c)
+        invariant 1 <= i
+        decreases 5 - i
+    {
+        if c[i] < '0' || c[i] > '9' {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+// The command line of a tool call.
+struct Argv {
+    ok: Bool,
+    err: Str,
+    v: [Str],
+}
+
+fn argv_failed(e: Str) -> Argv {
+    return Argv { ok: false, err: e, v: [] }
+}
+
+fn tool_argv(io: Io, root: Str, name: Str, args: Json0) -> Argv {
+    let a = args.v
+    var p = "."
+    match json.as_str(jfield(a, "path")) {
+        Some(s) => {
+            p = s
+        }
+        None => {}
+    }
+    let known = ["kei_check", "kei_verify", "kei_fix", "kei_test", "kei_check_protocol", "kei_cert", "kei_build", "kei_fmt"]
+    if str_in(known, name) {
+        let r = inside(io, root, p)
+        if !r.ok {
+            return argv_failed(r.err)
+        }
+        let path = r.path
+        if name == "kei_check" {
+            return Argv { ok: true, err: "", v: ["check", path, "--json", "--strict"] }
+        }
+        if name == "kei_verify" {
+            var v = ["verify", path, "--json", "--strict"]
+            let t = count_arg(a, "timeout_ms")
+            if t.has {
+                v = push(push(v, "--timeout"), to_str(clamp(t.v, 1, 10000)))
+            }
+            if flag_true(a, "spec_check") {
+                v = push(v, "--spec-check")
+            }
+            return Argv { ok: true, err: "", v: v }
+        }
+        if name == "kei_fix" {
+            var v = ["fix", path, "--json"]
+            if flag_true(a, "dry_run") {
+                v = push(v, "--dry-run")
+            }
+            return Argv { ok: true, err: "", v: v }
+        }
+        if name == "kei_test" {
+            var v = ["test", path, "--json", "--strict"]
+            let n = count_arg(a, "cases")
+            if n.has {
+                v = push(push(v, "-n"), to_str(clamp(n.v, 1, 100000)))
+            }
+            let s = count_arg(a, "seed")
+            if s.has {
+                v = push(push(v, "--seed"), to_str(s.v))
+            }
+            return Argv { ok: true, err: "", v: v }
+        }
+        if name == "kei_check_protocol" {
+            var v = ["check-protocol", path, "--json", "--strict"]
+            let d = count_arg(a, "depth")
+            if d.has {
+                v = push(push(v, "--depth"), to_str(clamp(d.v, 1, 1000)))
+            }
+            return Argv { ok: true, err: "", v: v }
+        }
+        if name == "kei_cert" {
+            return Argv { ok: true, err: "", v: ["cert", path, "--strict"] }
+        }
+        if name == "kei_build" {
+            var v = ["build", path, "--json", "--strict"]
+            match json.as_str(jfield(a, "output")) {
+                Some(o) => {
+                    // a binary must not replace source, module files or a
+                    // frozen-contract record (roadmap X5)
+                    let fname = file_name(o)
+                    if fname == "kei.mod" || fname == "kei.sum" || ends(fname, ".kei") || ends(fname, ".spec") || ends(fname, ".json") {
+                        return argv_failed("output `" + o + "` would overwrite a source, module or record file")
+                    }
+                    let out = inside(io, root, o)
+                    if !out.ok {
+                        return argv_failed(out.err)
+                    }
+                    v = push(push(v, "-o"), out.path)
+                }
+                None => {}
+            }
+            return Argv { ok: true, err: "", v: v }
+        }
+        var v = ["fmt", path, "--json"]
+        if flag_true(a, "check") {
+            v = push(v, "--check")
+        }
+        return Argv { ok: true, err: "", v: v }
+    }
+    if name == "kei_review" {
+        var mode = "--json"
+        if flag_true(a, "markdown") {
+            mode = "--markdown"
+        }
+        var v = ["review", mode]
+        match json.as_str(jfield(a, "base")) {
+            Some(b) => {
+                if starts(b, "-") || b == "" {
+                    return argv_failed("`" + b + "` is not a git ref")
+                }
+                v = push(push(v, "--base"), b)
+            }
+            None => {}
+        }
+        let ps = items(a, "paths")
+        var i = 0
+        while i < len(ps)
+            invariant 0 <= i
+            decreases len(ps) - i
+        {
+            let r = inside(io, root, str_or_empty(ps[i]))
+            if !r.ok {
+                return argv_failed(r.err)
+            }
+            var rel = r.path
+            if rel == root {
+                rel = "."
+            } else if starts(rel, root + "/") {
+                rel = substr(rel, len(root) + 1, len(rel))
+            }
+            v = push(v, rel)
+            i = i + 1
+        }
+        return Argv { ok: true, err: "", v: v }
+    }
+    if name == "kei_explain" {
+        let code = jtext(a, "code")
+        if !is_code(code) {
+            return argv_failed("`" + code + "` is not a diagnostic code (expected K followed by 4 digits)")
+        }
+        return Argv { ok: true, err: "", v: ["explain", code] }
+    }
+    return argv_failed("unknown tool `" + name + "`")
+}
+
+// A JSON value passed by itself (so the argument list stays short).
+struct Json0 {
+    v: json.Json,
+}
+
+// Run the tool's command in the server's directory: its JSON is the
+// structured answer, and notes from standard error go beside it.
+fn mcp_call(io: Io, root: Str, name: Str, args: json.Json) -> Called {
+    let av = tool_argv(io, root, name, Json0 { v: args })
+    if !av.ok {
+        return call_failed(av.err)
+    }
+    let home = kei_home(io)
+    match fs.mkdir_all(io, path_join(home, "tmp")) {
+        Ok(_) => {}
+        Err(_) => {}
+    }
+    let errf = path_join(home, "tmp/mcp-" + encoding.hex_encode(rand.bytes(io, 8)) + ".err")
+    let argv = rv_concat(["sh", "-c", "d=\"$0\"; e=\"$1\"; shift; cd \"$d\" && exec \"$@\" 2>\"$e\"", root, errf, kei_bin(io)], av.v)
+    let r = os.run_io(io, argv, "")
+    var err = ""
+    match fs.read(io, errf) {
+        Ok(t) => {
+            err = t
+        }
+        Err(_) => {}
+    }
+    match fs.remove(io, errf) {
+        Ok(_) => {}
+        Err(_) => {}
+    }
+    let out = trim(r.out)
+    let e = trim(err)
+    let ok = r.status == 0
+    var content: [json.Json] = []
+    if out != "" {
+        content = push(content, json.Obj([member("type", text("text")), member("text", text(out))]))
+    }
+    if e != "" {
+        content = push(content, json.Obj([member("type", text("text")), member("text", text(e))]))
+    }
+    if len(content) == 0 {
+        var t = "failed"
+        if ok {
+            t = "ok"
+        }
+        content = push(content, json.Obj([member("type", text("text")), member("text", text(t))]))
+    }
+    var ms = [member("content", json.Arr(content)), member("isError", json.Bool(!ok))]
+    match json.parse(out) {
+        Ok(v) => {
+            match v {
+                json.Obj(_) => {
+                    ms = push(ms, member("structuredContent", serde_number(v, 64)))
+                }
+                _ => {}
+            }
+        }
+        Err(_) => {}
+    }
+    return Called { ok: true, err: "", v: json.Obj(ms) }
+}
+
+fn path_schema() -> json.Json {
+    return json.Obj([member("type", text("string")), member("description", text("A .kei file or a package directory, relative to the server's directory; `dir/...` means every package below dir. Default: ."))])
+}
+
+fn mcp_tools() -> json.Json {
+    return json.Arr([kei_check_tool(), kei_verify_tool(), kei_fix_tool(), kei_test_tool(), kei_check_protocol_tool(), kei_cert_tool(), kei_build_tool(), kei_fmt_tool(), kei_review_tool(), kei_explain_tool()])
+}
+
+fn kei_check_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_check")),
+        member("description", text("Parse and type-check a Kei file or package. Returns {ok, diagnostics}; each diagnostic has a stable code (see kei_explain), file, line, column and message.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("path", path_schema())
+            ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
+    ])
+}
+
+fn kei_verify_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_verify")),
+        member("description", text("Prove every contract with the SMT solver, in strict mode (array bounds, overflow, division by zero, match exhaustiveness, requires/ensures, invariants, termination). Returns {ok, functions, diagnostics}; a failed obligation carries a counterexample with the values of arguments and locals.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("path", path_schema()),
+                member("timeout_ms", json.Obj([
+                    member("type", text("integer")),
+                    member("minimum", json.int(1)),
+                    member("maximum", json.int(10000)),
+                    member("description", text("Per-obligation solver timeout in ms (default and maximum 10000; strict mode refuses more)."))
+                ])),
+                member("spec_check", json.Obj([
+                    member("type", text("boolean")),
+                    member("description", text("Check the contracts instead of the bodies: contradictory requires (K0304, error), ensures that follow from the requires alone (K0305) and body mutations that still verify (K0306, with each function's spec_strength). Slower: every proved body is re-proved with up to 12 mutations."))
+                ]))
+            ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
+    ])
+}
+
+fn kei_fix_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_fix")),
+        member("description", text("Apply the machine-applicable fixes of check errors (`let mut` to `var`, `x += 1`, a misspelled name, a type name from another language, a missing `decreases`, an unused import, ...), one at a time, keeping each only if its error goes away. Never changes contracts. Returns {applied, diagnostics, ok}; with dry_run, {fixes} without writing.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("path", path_schema()),
+                member("dry_run", json.Obj([
+                    member("type", text("boolean")),
+                    member("description", text("Only list the fixes; do not write files."))
+                ]))
+            ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(false)), member("destructiveHint", json.Bool(false))]))
+    ])
+}
+
+fn kei_test_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_test")),
+        member("description", text("Property-based tests generated from the contracts: boundary values, SMT-solved inputs and random inputs; failures are shrunk. Returns {ok, seed, results}.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("path", path_schema()),
+                member("cases", json.Obj([
+                    member("type", text("integer")),
+                    member("minimum", json.int(1)),
+                    member("maximum", json.int(100000)),
+                    member("description", text("Cases per function (default 1000)."))
+                ])),
+                member("seed", json.Obj([
+                    member("type", text("integer")),
+                    member("minimum", json.int(0)),
+                    member("description", text("Random seed (default 42); the same seed reproduces the same run."))
+                ]))
+            ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
+    ])
+}
+
+fn kei_check_protocol_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_check_protocol")),
+        member("description", text("Explore the states of every `protocol` breadth first from its initial state: an invariant that fails or an action whose contract fails comes back as K0232 with the shortest trace of actions; an action never taken is K0233 (nothing about it was checked); a guard that no invariant needs is the warning K0234 (from a mutant that ignores the guard). Every `actor ... implements P` is run on random action sequences that P allows, side by side with P: a sequence after which the actor's view differs from P's state, or an action fails, is K0236 with the shrunk trace and the variables that differ. Returns {ok, protocols, actors, diagnostics}.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("path", path_schema()),
+                member("depth", json.Obj([
+                    member("type", text("integer")),
+                    member("minimum", json.int(1)),
+                    member("maximum", json.int(1000)),
+                    member("description", text("Longest trace explored, in actions (default 10)."))
+                ]))
+            ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
+    ])
+}
+
+fn kei_cert_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_cert")),
+        member("description", text("Verification certificate: the assurance level of every function (proved+tested, proved, proved(lean)+tested, proved(lean), tested, failed, unverified) and the trusted base (externs).")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("path", path_schema())
+            ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
+    ])
+}
+
+fn kei_build_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_build")),
+        member("description", text("Verify, then compile the package's main to a static native binary. The build is refused unless every function is proved; verification cannot be skipped from this tool.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("path", path_schema()),
+                member("output", json.Obj([
+                    member("type", text("string")),
+                    member("description", text("Output file, relative to the server's directory (default: the package name)."))
+                ]))
+            ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(false)), member("destructiveHint", json.Bool(false))]))
+    ])
+}
+
+fn kei_fmt_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_fmt")),
+        member("description", text("Lay out Kei source in the one standard style (only white space changes; comments are kept). A directory is formatted recursively. Returns {formatted|unformatted, files, diagnostics}; source that does not parse is reported and left untouched.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("path", path_schema()),
+                member("check", json.Obj([
+                    member("type", text("boolean")),
+                    member("description", text("Only list the files that need formatting; change nothing (default false)."))
+                ]))
+            ]))
+        ])),
+        member("annotations", json.Obj([
+            member("readOnlyHint", json.Bool(false)),
+            member("destructiveHint", json.Bool(false)),
+            member("idempotentHint", json.Bool(true))
+        ]))
+    ])
+}
+
+fn kei_review_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_review")),
+        member("description", text("What a human has to read in the current change, compared with the merge base of a git ref: changed or new interface contracts, changed spec definitions (with the contracts that use them), removed functions, lowered assurance, new escapes and trusted externs, and code that is not proved. Proved implementation changes under unchanged contracts are listed as machine-checked. Run it before handing work back and put the markdown in the pull request.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("base", json.Obj([
+                    member("type", text("string")),
+                    member("description", text("Git ref to compare with (default origin/main, else main)."))
+                ])),
+                member("paths", json.Obj([
+                    member("type", text("array")),
+                    member("items", json.Obj([member("type", text("string"))])),
+                    member("description", text("Packages to review (default: those with changed .kei files)."))
+                ])),
+                member("markdown", json.Obj([
+                    member("type", text("boolean")),
+                    member("description", text("Return Markdown for a pull request instead of JSON (default false)."))
+                ]))
+            ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
+    ])
+}
+
+fn kei_explain_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_explain")),
+        member("description", text("Explain a diagnostic code such as K0301, with typical fixes.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("code", json.Obj([member("type", text("string")), member("pattern", text("^K[0-9]{4}$"))]))
+            ])),
+            member("required", json.Arr([text("code")]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
+    ])
+}

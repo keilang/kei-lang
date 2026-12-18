@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `kei mcp` と `kei __outputs` を Kei 製にした（ロードマップ R6d16、ADR 0071）: MCP サーバーの応答と、`kei review` が新旧の本体を同じ入力で比べるための実行を `keifront` が行う。MCP で出す文書は生成パッケージ `compiler/specdoc` に埋め込む。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei review` を Kei 製にした（ロードマップ R6d15、ADR 0071）: 変更されたパッケージの証明書をマージベースのものと比べ、人が読むべき変更を `keifront` が並べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei fmt`・`kei spec`・`kei doc` を Kei 製にした（ロードマップ R6d14、ADR 0071）: 対象ファイルの収集と報告を `keifront` が行う。`kei spec` の文書は生成パッケージ `compiler/specdoc` に埋め込み、`kei doc std` は埋め込んだ標準ライブラリのソースを一時ファイルなしで読む。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei cert --diff` を Kei 製にした（ロードマップ R6d13、ADR 0071）: 2 つの証明書の列を比べて保証の変化を報告する処理を `keifront` が行う。壊れた JSON を読んだときの理由の文言は `std/json` のものになる。`KEI_RUST_CLI=1` で Rust 版に戻せる
