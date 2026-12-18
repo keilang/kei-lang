@@ -21,6 +21,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | Rust test | Cases |
 |---|---|
 | `tests/arrays.rs` (all tests) | `arrays.json` |
+| `tests/assurance.rs` (all tests) | `assurance.json` |
 | `tests/bench_ai.rs` (all tests) | `bench_ai.json` (the scorer is `bench/ai/score.py`, so these cases need Python) |
 | `tests/caps.rs` (all tests) | `caps.json` |
 | `tests/closures.rs` (all tests) | `closures.json` |
@@ -33,6 +34,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | `tests/fmt.rs` (all tests) | `fmt.json` |
 | `tests/generics.rs` (all tests) | `generics.json` |
 | `tests/hash.rs` (all tests) | `hash.json` |
+| `tests/lean.rs` (all tests) | `lean.json` (the Lean cases need a Lean 4 toolchain in KEI_LEAN or lake on the PATH, and are skipped without one unless KEI_REQUIRE_LEAN is set) |
 | `tests/maps.rs` (all tests) | `maps.json` |
 | `tests/mcp.rs` (all tests) | `mcp.json` |
 | `tests/modular.rs` (all tests) | `modular.json` |
@@ -44,6 +46,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | `tests/scope.rs` (all tests) | `scope.json` |
 | `tests/secret.rs` (all tests) | `secret.json` |
 | `tests/show.rs` (all tests) | `show.json` |
+| `tests/spec.rs` (all tests) | `spec.json` |
 | `tests/spec_quality.rs` (all tests) | `spec_quality.json` |
 | `tests/speceq.rs` (all tests) | `speceq.json` |
 | `tests/stability.rs` (all tests) | `stability.json` |

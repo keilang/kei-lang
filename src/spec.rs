@@ -8,7 +8,7 @@ use serde_json::json;
 pub const LANGUAGE: &str = include_str!("../docs/spec/kei.md");
 pub const SKILL: &str = include_str!("../docs/spec/SKILL.md");
 
-/// Complete programs that `kei verify --strict` proves (tests/spec.rs).
+/// Complete programs that `kei verify --strict` proves (tests/cases/spec.json).
 pub const PATTERNS: &[(&str, &str)] = &[
     ("01-loop-invariant.kei", include_str!("../docs/spec/patterns/01-loop-invariant.kei")),
     ("02-overflow.kei", include_str!("../docs/spec/patterns/02-overflow.kei")),
