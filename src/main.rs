@@ -208,6 +208,20 @@ fn main() {
         println!("{USAGE}");
         return;
     }
+    // keifront is `kei` (roadmap R6e1, ADR 0072): it reads the arguments and
+    // runs the command. The Rust commands below remain only for the
+    // comparisons of KEI_RUST_CLI, KEI_RUST_CODEGEN and the Rust verifier,
+    // and the internal commands that compare the two (`__vcs`, `__c`, ...).
+    if !front::rust_cli() && !front::rust_codegen() && verify::kei_verifier() && (!args[0].starts_with("__") || args[0] == "__outputs") {
+        let all: Vec<&str> = args.iter().map(String::as_str).collect();
+        match front::kei_main(&all) {
+            Ok(code) => exit(code),
+            Err((mut d, files)) => {
+                emit(&mut d, &files, false, json!({"ok": false}));
+                exit(1)
+            }
+        }
+    }
     let cmd = args[0].as_str();
     match cmd {
         "version" | "--version" | "-V" => {

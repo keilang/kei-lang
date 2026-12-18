@@ -1,0 +1,768 @@
+// The `kei` command itself (roadmap R6e1, ADR 0072): the arguments as the
+// user writes them, turned into the commands of this package. keifront is
+// `kei`: run with a command name rather than one of its own `--` modes, it
+// reads the flags, refuses the escape hatches under --strict, expands
+// `dir/...` into packages, finds the solver and the C compiler beside
+// itself, and runs the command here.
+import "std/os"
+import "std/fs"
+import "std/crypto"
+import "std/encoding"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+
+// The version of Kei, as `kei version` prints it and certificates record.
+pub fn kei_version() -> Str {
+    return "0.3.0"
+}
+
+// The `kei` executable that commands run again (proof workers, `kei lsp`'s
+// analyses, `kei review`'s worktrees): $KEI_BIN, else this program.
+pub fn self_bin(io: Io) -> Str {
+    let b = os.env(io, "KEI_BIN")
+    if b != "" {
+        return b
+    }
+    return os.self_path(io)
+}
+
+// The keifront executable that serves proofs: $KEI_FRONT, else this program.
+pub fn front_bin(io: Io) -> Str {
+    let b = os.env(io, "KEI_FRONT")
+    if b != "" {
+        return b
+    }
+    return os.self_path(io)
+}
+
+// The solver: $KEI_Z3, else the z3 shipped with this kei, else `z3` on the
+// PATH.
+pub fn z3_path(io: Io) -> Str {
+    let z = os.env(io, "KEI_Z3")
+    if z != "" {
+        return z
+    }
+    let b = bundled(io, "z3")
+    if b != "" {
+        return b
+    }
+    return "z3"
+}
+
+// A tool shipped with this kei in a release archive: libexec/kei/TOOL (zig
+// in libexec/kei/zig/) beside its bin directory; "" if there is none.
+pub fn bundled(io: Io, tool: Str) -> Str {
+    let me = os.real_path(io, self_bin(io))
+    if me == "" {
+        return ""
+    }
+    var p = path_join(path_parent(path_parent(me)), "libexec/kei/" + tool)
+    if tool == "zig" {
+        p = path_join(p, "zig")
+    }
+    if is_exec(io, p) {
+        return p
+    }
+    return ""
+}
+
+// A file any of whose execute permission bits is set.
+fn is_exec(io: Io, p: Str) -> Bool {
+    if !fs.is_file(io, p) {
+        return false
+    }
+    match fs.stat(io, p) {
+        Ok(i) => {
+            let m = i.mode
+            return m % 2 == 1 || (m / 8) % 2 == 1 || (m / 64) % 2 == 1
+        }
+        Err(e) => {
+            return false
+        }
+    }
+}
+
+// The number of processors online, 1 when the system does not say.
+pub fn cpu_count(io: Io) -> Int
+    ensures 1 <= result && result <= 256
+{
+    let o = os.run_io(io, ["sh", "-c", "getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null"], "")
+    var n = 0
+    var i = 0
+    while i < len(o.out) && n <= 256
+        invariant 0 <= i && 0 <= n && n <= 2570
+        decreases len(o.out) - i
+    {
+        let c = o.out[i]
+        if '0' <= c && c <= '9' {
+            n = n * 10 + (c - '0')
+        } else {
+            i = len(o.out) - 1
+        }
+        i = i + 1
+    }
+    if n < 1 {
+        return 1
+    }
+    if n > 256 {
+        return 256
+    }
+    return n
+}
+
+// `--salt VERSION FINGERPRINT`: what the verification cache keys depend on
+// besides the program, the SHA-256 of this executable (a changed verifier
+// proves again); none when the executable cannot be read.
+fn salt(io: Io) -> [Str] {
+    let me = os.self_path(io)
+    if me != "" {
+        match fs.read(io, me) {
+            Ok(bytes) => {
+                return ["--salt", kei_version(), encoding.hex_encode(crypto.sha256(bytes))]
+            }
+            Err(e) => {}
+        }
+    }
+    return array(0, "")
+}
+
+// The help text of `kei`.
+fn usage() -> Str {
+    var u = ""
+    u = u + "kei - a verifiable, single-binary language (prototype)\n"
+    u = u + "\n"
+    u = u + "usage: kei <command> [path] [flags]\n"
+    u = u + "  path is a .kei file or a package directory (default: .);\n"
+    u = u + "  `dir/...` runs check/verify/test/cert on every package below dir\n"
+    u = u + "\n"
+    u = u + "build and check:\n"
+    u = u + "  kei check  [path] [--json]                  parse and type-check\n"
+    u = u + "  kei verify [path] [--json] [--timeout MS]   prove contracts with the SMT solver\n"
+    u = u + "                                              (each counterexample is run to confirm it; --no-replay skips,\n"
+    u = u + "                                              --save-regressions keeps confirmed inputs for `kei test`;\n"
+    u = u + "                                              failing loops get proved invariant candidates, --no-suggest skips)\n"
+    u = u + "  kei verify [path] --stability N [--json]    prove N times under different solver seeds and fact\n"
+    u = u + "                                              orders; fails when a result changes between runs\n"
+    u = u + "  kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,\n"
+    u = u + "                                              ensures that ask nothing, body mutations that still verify\n"
+    u = u + "  kei test   [path] [--json] [-n N] [--seed S]\n"
+    u = u + "                                              property-based tests generated from contracts\n"
+    u = u + "  kei test   [path] --simulate [-n N] [--seed S] [--json]\n"
+    u = u + "                                              run main N times (default 1000) on a deterministic\n"
+    u = u + "                                              scheduler: seeded task order, virtual clock, in-memory\n"
+    u = u + "                                              network; a failing seed replays the same interleaving\n"
+    u = u + "  kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N] [--seed S] [--json]\n"
+    u = u + "                                              explore the states of each `protocol` (default 10\n"
+    u = u + "                                              actions deep): invariants, actions never taken, and\n"
+    u = u + "                                              guards that no invariant needs; run random action\n"
+    u = u + "                                              sequences (default 10000 of 20) on each `actor` and\n"
+    u = u + "                                              its protocol side by side\n"
+    u = u + "  kei build  [path] [-o OUT] [--target TRIPLE] [--cpu CPU] [--allow-tested] [--no-verify] [--emit-c]\n"
+    u = u + "                                              verify, then compile to a static native binary\n"
+    u = u + "                                              (portable by default: x86-64-v2 / baseline; --cpu native\n"
+    u = u + "                                              tunes for this machine)\n"
+    u = u + "  kei run    [path] [build flags]             build and run\n"
+    u = u + "  kei cert   [path] [--spec-check]            verification certificate (proof + tests) as JSON;\n"
+    u = u + "                                              --spec-check adds each function's spec quality\n"
+    u = u + "  kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;\n"
+    u = u + "                                              fails when a level drops or a new escape appears\n"
+    u = u + "  kei export-lean [path]                      write the obligations the solver left undecided as Lean 4\n"
+    u = u + "                                              theorems (lean/ beside the package); with KEI_LEAN or lake on\n"
+    u = u + "                                              the PATH, verify/build/cert check the proofs and count them\n"
+    u = u + "                                              as proved(lean)\n"
+    u = u + "  kei spec-lock [path] [--json]               freeze the contracts of public functions, examples, the\n"
+    u = u + "                                              definitions they use and public types in kei.spec\n"
+    u = u + "                                              (NAME.spec for a file); while it exists every command\n"
+    u = u + "                                              stops on a difference (K0604). Run it only after a\n"
+    u = u + "                                              human has reviewed the change\n"
+    u = u + "  kei review [PATH...] [--base REF] [--markdown | --json]\n"
+    u = u + "                                              what a human must read in a change (contract and\n"
+    u = u + "                                              spec changes, lowered assurance, escapes) and what\n"
+    u = u + "                                              the machine already checked, against REF's merge base\n"
+    u = u + "  kei fix    [path] [--dry-run] [--json]      apply the suggested fixes of check errors (`let mut` to\n"
+    u = u + "                                              `var`, a misspelled name, a missing `decreases`, ...)\n"
+    u = u + "  kei fmt    [PATH...] [--check] [--json]     lay out source files in the one Kei style\n"
+    u = u + "                                              (--check lists files that need it; --stdout FILE prints)\n"
+    u = u + "  kei doc    [PATH...] [--html] [-o DIR]      API pages: each declaration with its contract and comment\n"
+    u = u + "                                              (std for the standard library; --private adds non-pub\n"
+    u = u + "                                              declarations; --check compares with the pages in DIR)\n"
+    u = u + "  kei explain <CODE>                          explain a diagnostic code\n"
+    u = u + "  kei spec   [--skill] [--json]               the language reference for models and worked proof\n"
+    u = u + "                                              patterns (--skill prints an agent skill file)\n"
+    u = u + "  kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,\n"
+    u = u + "                                              test, cert, build, fmt, review, explain;\n"
+    u = u + "                                              paths stay inside the cwd)\n"
+    u = u + "  kei lsp                                     Language Server Protocol on stdio for editors\n"
+    u = u + "                                              (diagnostics and counterexamples on save, hover,\n"
+    u = u + "                                              go to definition, quick fixes)\n"
+    u = u + "\n"
+    u = u + "modules and packages:\n"
+    u = u + "  kei new <dir>                               create a new module with a hello-world program\n"
+    u = u + "  kei mod init <module-path>                  create kei.mod in the current directory\n"
+    u = u + "  kei get <module>[@version|@latest|@commit] add, upgrade or downgrade a dependency\n"
+    u = u + "  kei mod tidy                                add missing and remove unused requirements\n"
+    u = u + "  kei mod download                            download all requirements into the cache\n"
+    u = u + "  kei mod verify                              check cached modules against kei.sum\n"
+    u = u + "  kei mod graph                               print the module requirement graph\n"
+    u = u + "\n"
+    u = u + "strict mode: --strict (or KEI_STRICT=1) refuses --no-verify, --allow-tested, a raised --timeout,\n"
+    u = u + "             protocol bounds below the defaults, and unproven properties\n"
+    u = u + "\n"
+    u = u + "environment: KEI_Z3 (solver), KEI_CC (C compiler), KEI_CPU (default for --cpu),\n"
+    u = u + "             KEI_HOME (module cache, default ~/.kei),\n"
+    u = u + "             KEI_GIT_BASE (URL prefix for fetching modules, default https://)"
+    return u
+}
+
+// The flags of the commands that take a path, as the user wrote them; the
+// numbers stay text, in the form Rust's `u64` prints them.
+struct Opts {
+    json: Bool,
+    timeout: Str,
+    out: Str,
+    no_verify: Bool,
+    allow_tested: Bool,
+    target: Str,
+    emit_c: Bool,
+    cpu: Str,
+    n: Str,
+    seed: Str,
+    strict: Bool,
+    stability: Int,
+    spec_check: Bool,
+    no_replay: Bool,
+    no_suggest: Bool,
+    save_regressions: Bool,
+    dry_run: Bool,
+    depth: Str,
+    max_states: Str,
+    sequences: Str,
+    steps: Str,
+    simulate: Bool,
+}
+
+// The defaults: a raised timeout or bounds below these are escapes
+// (ADR 0054), refused by --strict.
+fn default_opts(io: Io) -> Opts {
+    let s = os.env(io, "KEI_STRICT")
+    return Opts { json: false, timeout: "10000", out: "", no_verify: false, allow_tested: false, target: "", emit_c: false, cpu: "", n: "1000", seed: "42", strict: s != "" && s != "0", stability: 0, spec_check: false, no_replay: false, no_suggest: false, save_regressions: false, dry_run: false, depth: "10", max_states: "1000000", sequences: "10000", steps: "20", simulate: false }
+}
+
+// A `u64` in decimal as Rust reads it (an optional `+`, then digits, at most
+// 2^64 - 1), written without leading zeros; "" when it is not one.
+fn u64_arg(s: Str) -> Str {
+    var i = 0
+    if len(s) > 0 && s[0] == '+' {
+        i = 1
+    }
+    if i >= len(s) {
+        return ""
+    }
+    var j = i
+    while j < len(s)
+        invariant i <= j
+        decreases len(s) - j
+    {
+        if s[j] < '0' || s[j] > '9' {
+            return ""
+        }
+        j = j + 1
+    }
+    while i < len(s) - 1 && s[i] == '0'
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    let d = substr(s, i, len(s))
+    if len(d) > 20 || (len(d) == 20 && d > "18446744073709551615") {
+        return ""
+    }
+    return d
+}
+
+// A number in the text of u64_arg as an Int, at most `cap`.
+fn capped(d: Str, cap: Int) -> Int
+    requires 0 <= cap && cap <= 1000000000
+    ensures 0 <= result && result <= cap
+{
+    if len(d) > 10 {
+        return cap
+    }
+    var n = 0
+    var i = 0
+    while i < len(d)
+        invariant 0 <= i && 0 <= n && n <= cap
+        decreases len(d) - i
+    {
+        let c = d[i]
+        if '0' <= c && c <= '9' {
+            let next = n * 10 + (c - '0')
+            if next > cap {
+                return cap
+            }
+            n = next
+        }
+        i = i + 1
+    }
+    return n
+}
+
+// u64_arg(s), or `dflt` when s is not a u64.
+fn num_or(s: Str, dflt: Str) -> Str {
+    let d = u64_arg(s)
+    if d == "" {
+        return dflt
+    }
+    return d
+}
+
+// A u64 text kept within lo..=hi, as Rust's clamp.
+fn clamp_text(d: Str, lo: Int, hi: Int) -> Str
+    requires 0 <= lo && lo <= hi && hi <= 1000000
+{
+    let n = capped(d, hi)
+    if n < lo {
+        return to_str(lo)
+    }
+    return to_str(n)
+}
+
+// Whether a u64 text is below a small bound.
+fn below(d: Str, bound: Int) -> Bool
+    requires 0 <= bound && bound <= 1000000000
+{
+    return capped(d, bound) < bound
+}
+
+// `kei ARGS...`: the exit status.
+pub fn kei_main(io: Io, args: [Str]) -> Int {
+    if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+        os.print(io, usage() + "\n")
+        return 0
+    }
+    let cmd = args[0]
+    let rest = tail(args, 1)
+    if cmd == "version" || cmd == "--version" || cmd == "-V" {
+        os.print(io, "kei " + kei_version() + "\n")
+        return 0
+    }
+    if cmd == "explain" {
+        var code = ""
+        if len(rest) > 0 {
+            code = rest[0]
+        }
+        return explain_cmd(io, code)
+    }
+    if cmd == "mcp" {
+        return mcp_cmd(io, ["--kei-version", kei_version()])
+    }
+    if cmd == "lsp" {
+        return lsp_cmd(io, ["--kei-version", kei_version()])
+    }
+    if cmd == "spec" {
+        return spec_cmd(io, rest)
+    }
+    if cmd == "fmt" {
+        return fmt_cmd(io, rest)
+    }
+    if cmd == "doc" {
+        return doc_cmd(io, rest)
+    }
+    if cmd == "review" {
+        return review_cmd(io, rest)
+    }
+    if cmd == "__outputs" {
+        return outputs_cmd(io, rest)
+    }
+    if cmd == "cert" && len(rest) > 0 && rest[0] == "--diff" {
+        return cert_diff_cmd(io, tail(rest, 1))
+    }
+    if cmd == "new" {
+        return new_cmd(io, rest)
+    }
+    if cmd == "get" {
+        return get_cmd(io, rest)
+    }
+    if cmd == "mod" {
+        return mod_cmd(io, rest)
+    }
+    var path = ""
+    var o = default_opts(io)
+    var i = 0
+    while i < len(rest)
+        invariant 0 <= i
+        decreases len(rest) - i
+    {
+        let a = rest[i]
+        var v = ""
+        let takes = a == "--timeout" || a == "--stability" || a == "-o" || a == "--target" || a == "--cpu" || a == "-n" || a == "--seed" || a == "--depth" || a == "--max-states" || a == "--sequences" || a == "--steps"
+        if takes {
+            if i + 1 >= len(rest) {
+                os.eprint(io, "missing value for " + a + "\n")
+                return 2
+            }
+            i = i + 1
+            v = rest[i]
+        }
+        if a == "--json" {
+            o.json = true
+        } else if a == "--timeout" {
+            o.timeout = num_or(v, "10000")
+        } else if a == "--strict" {
+            o.strict = true
+        } else if a == "--spec-check" {
+            o.spec_check = true
+        } else if a == "--no-replay" {
+            o.no_replay = true
+        } else if a == "--simulate" {
+            o.simulate = true
+        } else if a == "--no-suggest" {
+            o.no_suggest = true
+        } else if a == "--save-regressions" {
+            o.save_regressions = true
+        } else if a == "--dry-run" {
+            o.dry_run = true
+        } else if a == "--stability" {
+            let d = u64_arg(v)
+            if d == "" {
+                o.stability = 5
+            } else {
+                o.stability = capped(d, 100)
+                if o.stability < 1 {
+                    o.stability = 1
+                }
+            }
+        } else if a == "-o" {
+            o.out = v
+        } else if a == "--no-verify" {
+            o.no_verify = true
+        } else if a == "--allow-tested" {
+            o.allow_tested = true
+        } else if a == "--target" {
+            o.target = v
+        } else if a == "--emit-c" {
+            o.emit_c = true
+        } else if a == "--cpu" {
+            o.cpu = v
+        } else if a == "-n" {
+            o.n = num_or(v, "1000")
+        } else if a == "--seed" {
+            o.seed = num_or(v, "42")
+        } else if a == "--depth" {
+            o.depth = clamp_text(num_or(v, "10"), 1, 1000)
+        } else if a == "--max-states" {
+            let d = num_or(v, "1000000")
+            if d == "0" {
+                o.max_states = "1"
+            } else {
+                o.max_states = d
+            }
+        } else if a == "--sequences" {
+            o.sequences = num_or(v, "10000")
+        } else if a == "--steps" {
+            o.steps = clamp_text(num_or(v, "20"), 1, 100000)
+        } else if len(a) > 0 && a[0] == '-' {
+            os.eprint(io, "unknown flag " + a + "\n\n" + usage() + "\n")
+            return 2
+        } else {
+            path = a
+        }
+        i = i + 1
+    }
+    if path == "" {
+        path = "."
+    }
+    if o.strict {
+        var refused = array(0, "")
+        if o.no_verify {
+            refused = push(refused, "--no-verify")
+        }
+        if o.allow_tested {
+            refused = push(refused, "--allow-tested")
+        }
+        if !below(o.timeout, 10001) {
+            refused = push(refused, "--timeout above the default")
+        }
+        if below(o.depth, 10) || below(o.max_states, 1000000) || below(o.sequences, 10000) || below(o.steps, 20) {
+            refused = push(refused, "--depth, --max-states, --sequences or --steps below the default")
+        }
+        if len(refused) > 0 {
+            let msg = "strict mode refuses " + joined(refused, ", ")
+            let hint = "prove the code instead; escape hatches lower the guarantee and are not accepted under --strict"
+            let d = load.Diag { code: "K0601", file: "", line: 0, col: 0, msg: msg, hint: hint, reason: "" }
+            emit(io, [note(d)], o.json, false)
+            return 1
+        }
+    }
+    // `dir/...` runs check/verify/test/cert on every package under dir (like Go)
+    var root = ""
+    var many = false
+    if path == "..." {
+        root = "."
+        many = true
+    } else if len(path) >= 4 && substr(path, len(path) - 4, len(path)) == "/..." {
+        root = substr(path, 0, len(path) - 4)
+        if root == "" {
+            root = "."
+        }
+        many = true
+    }
+    if many {
+        if cmd != "check" && cmd != "verify" && cmd != "test" && cmd != "cert" {
+            os.eprint(io, "`" + cmd + "` takes a single package, not `" + path + "`\n")
+            return 2
+        }
+        let pkgs = package_dirs(io, root)
+        if len(pkgs) == 0 {
+            os.eprint(io, "no packages under " + root + "\n")
+            return 1
+        }
+        if cmd == "verify" && o.stability == 0 && !o.spec_check {
+            return verify_paths(io, pkgs, true, o)
+        }
+        var code = 0
+        var p = 0
+        while p < len(pkgs)
+            invariant 0 <= p
+            decreases len(pkgs) - p
+        {
+            if !o.json {
+                os.eprint(io, "== " + pkgs[p] + "\n")
+            }
+            var c = 0
+            if cmd == "check" {
+                c = check_one(io, pkgs[p], o)
+            } else if cmd == "verify" {
+                c = verify_one(io, pkgs[p], o)
+            } else if cmd == "test" {
+                c = test_one(io, pkgs[p], o)
+            } else {
+                c = cert_one(io, pkgs[p], o)
+            }
+            if c > code {
+                code = c
+            }
+            p = p + 1
+        }
+        return code
+    }
+    if cmd == "check" {
+        return check_one(io, path, o)
+    }
+    if cmd == "verify" {
+        return verify_one(io, path, o)
+    }
+    if cmd == "test" && o.simulate {
+        var a = ["-n", o.n, "--seed", o.seed, "--jobs", to_str(cpu_count(io))]
+        a = flag(a, o.json, "--json")
+        return simulate_cmd(io, push(a, path))
+    }
+    if cmd == "test" {
+        return test_one(io, path, o)
+    }
+    if cmd == "build" || cmd == "run" {
+        var a = ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io)), "-n", o.n, "--seed", o.seed]
+        a = plus_args(a, salt(io))
+        if o.out != "" {
+            a = plus_args(a, ["-o", o.out])
+        }
+        if o.target != "" {
+            a = plus_args(a, ["--target", o.target])
+        }
+        if o.cpu != "" {
+            a = plus_args(a, ["--cpu", o.cpu])
+        }
+        a = flag(a, cmd == "run", "--run")
+        a = flag(a, o.json, "--json")
+        a = flag(a, o.no_verify, "--no-verify")
+        a = flag(a, o.allow_tested, "--allow-tested")
+        a = flag(a, o.emit_c, "--emit-c")
+        return build_cmd(io, push(a, path))
+    }
+    if cmd == "cert" {
+        return cert_one(io, path, o)
+    }
+    if cmd == "fix" {
+        var a = array(0, "")
+        a = flag(a, o.json, "--json")
+        a = flag(a, o.dry_run, "--dry-run")
+        return fix_cmd(io, push(a, path))
+    }
+    if cmd == "spec-lock" {
+        var a = array(0, "")
+        a = flag(a, o.json, "--json")
+        return spec_lock_cmd(io, push(a, path))
+    }
+    if cmd == "export-lean" {
+        var a = ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io))]
+        a = plus_args(a, salt(io))
+        return export_lean_cmd(io, push(a, path))
+    }
+    if cmd == "check-protocol" {
+        var a = ["--depth", o.depth, "--max-states", o.max_states, "--sequences", o.sequences, "--steps", o.steps, "--seed", o.seed]
+        a = flag(a, o.json, "--json")
+        return check_protocol_cmd(io, push(a, path))
+    }
+    os.eprint(io, "unknown command `" + cmd + "`\n\n" + usage() + "\n")
+    return 2
+}
+
+fn check_one(io: Io, path: Str, o: Opts) -> Int {
+    return check_cmd(io, path, o.json)
+}
+
+fn verify_one(io: Io, path: Str, o: Opts) -> Int {
+    if o.stability > 0 {
+        var a = ["--runs", to_str(o.stability)]
+        a = flag(a, o.json, "--json")
+        a = plus_args(a, ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io))])
+        return stability_cmd(io, push(a, path))
+    }
+    if o.spec_check {
+        var a = array(0, "")
+        a = flag(a, o.json, "--json")
+        a = plus_args(a, ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io))])
+        a = plus_args(a, salt(io))
+        return spec_check_cmd(io, push(a, path))
+    }
+    return verify_paths(io, [path], false, o)
+}
+
+// `kei verify` of the packages `paths`; `many` puts a `== PATH` line before
+// each report.
+fn verify_paths(io: Io, paths: [Str], many: Bool, o: Opts) -> Int {
+    var a = ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io)), "-n", o.n, "--seed", o.seed]
+    a = plus_args(a, salt(io))
+    a = flag(a, many, "--many")
+    a = flag(a, o.json, "--json")
+    a = flag(a, o.strict, "--strict")
+    a = flag(a, o.no_replay, "--no-replay")
+    a = flag(a, o.no_suggest, "--no-suggest")
+    a = flag(a, o.save_regressions, "--save-regressions")
+    return verify_cmd(io, plus_args(a, paths))
+}
+
+fn test_one(io: Io, path: Str, o: Opts) -> Int {
+    var a = ["-n", o.n, "--seed", o.seed, "--depth", o.depth, "--max-states", o.max_states, "--sequences", o.sequences, "--steps", o.steps]
+    a = flag(a, o.json, "--json")
+    return test_cmd(io, push(a, path))
+}
+
+fn cert_one(io: Io, path: Str, o: Opts) -> Int {
+    var solver = z3_path(io)
+    if os.env(io, "KEI_Z3") == "" && bundled(io, "z3") != "" {
+        solver = "z3 (bundled)"
+    }
+    var a = ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io)), "-n", o.n, "--seed", o.seed, "--depth", o.depth, "--max-states", o.max_states, "--sequences", o.sequences, "--steps", o.steps, "--kei-version", kei_version(), "--solver", solver]
+    a = flag(a, o.json, "--json")
+    a = flag(a, o.spec_check, "--spec-check")
+    return cert_cmd(io, push(a, path))
+}
+
+// The directories under `root` that hold `.kei` files, in name order,
+// skipping hidden directories, `target` and nested modules (a directory
+// with its own kei.mod).
+fn package_dirs(io: Io, root: Str) -> [Str] {
+    var out = array(0, "")
+    var todo = [root]
+    var top = true
+    var steps = 0
+    while len(todo) > 0 && steps < 1000000
+        invariant 0 <= steps
+        decreases 1000000 - steps
+    {
+        steps = steps + 1
+        let d = todo[len(todo) - 1]
+        todo = take(todo, len(todo) - 1)
+        let first = top
+        top = false
+        // a nested module is a package of its own, not part of this one
+        if first || !fs.is_file(io, path_join(d, "kei.mod")) {
+            match fs.list(io, d) {
+                Ok(names) => {
+                    var has = false
+                    var subs = array(0, "")
+                    var k = 0
+                    while k < len(names)
+                        invariant 0 <= k
+                        decreases len(names) - k
+                    {
+                        let n = names[k]
+                        if len(n) > 1 && n[len(n) - 1] == '/' {
+                            // a directory (std/fs marks them)
+                            let name = substr(n, 0, len(n) - 1)
+                            if name[0] != '.' && name != "target" {
+                                subs = insert_sorted(subs, name)
+                            }
+                        } else if len(n) > 4 && substr(n, len(n) - 4, len(n)) == ".kei" {
+                            has = true
+                        }
+                        k = k + 1
+                    }
+                    if has {
+                        out = push(out, d)
+                    }
+                    // depth first, in name order: push the last name first
+                    var s = len(subs)
+                    while s > 0
+                        invariant 0 <= s && s <= len(subs)
+                        decreases s
+                    {
+                        s = s - 1
+                        todo = push(todo, path_join(d, subs[s]))
+                    }
+                }
+                Err(e) => {}
+            }
+        }
+    }
+    return out
+}
+
+fn tail(xs: [Str], from: Int) -> [Str]
+    requires 0 <= from
+{
+    var out = array(0, "")
+    var i = from
+    while i < len(xs)
+        invariant from <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn take(xs: [Str], n: Int) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < n && i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn plus_args(xs: [Str], ys: [Str]) -> [Str] {
+    var out = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i
+        decreases len(ys) - i
+    {
+        out = push(out, ys[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn flag(xs: [Str], on: Bool, f: Str) -> [Str] {
+    if on {
+        return push(xs, f)
+    }
+    return xs
+}

@@ -22,6 +22,7 @@ part of the trusted base listed by `kei cert`.
 - [`print`](#print)
 - [`eprint`](#eprint)
 - [`flush`](#flush)
+- [`self_path`](#self_path)
 - [`args`](#args)
 - [`exit`](#exit)
 - [`list_dir`](#list_dir)
@@ -176,6 +177,18 @@ Writes out what standard output holds. Output is buffered and written
 when the buffer fills, before the program reads standard input, runs
 another program or ends; a program that answers on standard output while
 another of its tasks waits on standard input flushes after each answer.
+
+### `self_path`
+
+```kei
+pub extern fn self_path(vars: Env) -> Str
+```
+
+The absolute path of the running program's executable, with symbolic
+links resolved, or "" where the system cannot tell. A program that runs
+itself again, or finds files installed beside it, starts from this path
+rather than from a name looked up on the PATH, which may name another
+program.
 
 ### `args`
 

@@ -1,12 +1,13 @@
 // `kei verify` (ADR 0071, roadmap R6d4, R6d6): the packages are read and
 // proved here (prover.kei) and reported here, counterexamples replayed,
 // loop invariants suggested and Lean proofs checked on the way (vrest.kei).
-// Only a package with a function the provers gave no verdict for is
-// finished by `kei __verify-rest`, which is given the verdicts on standard
-// input and reads the package itself.
+// A function the provers gave no verdict for (the solver could not be run,
+// or it stopped twice) is reported as unproved (K0303), never proved another
+// way.
 
 import "std/json"
 import "std/os"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
 
 // `keifront --cli verify [--json] [--strict] [--many] [--no-replay]
 // [--no-suggest] [--save-regressions] PROVE-ARGS...`: `--many` puts a
@@ -16,7 +17,6 @@ pub fn verify_cmd(io: Io, args: [Str]) -> Int {
     var as_json = false
     var fl = Flags { as_json: false, strict: false, no_replay: false, no_suggest: false, save: false, n: 1000, seed: "42", timeout: 10000 }
     var many = false
-    var fwd = array(0, "")
     var rest = array(0, "")
     var i = 0
     while i < len(args)
@@ -26,7 +26,6 @@ pub fn verify_cmd(io: Io, args: [Str]) -> Int {
         let a = args[i]
         if a == "--json" {
             as_json = true
-            fwd = push(fwd, a)
         } else if a == "--many" {
             many = true
         } else if (a == "-n" || a == "--seed") && i < len(args) - 1 {
@@ -35,11 +34,8 @@ pub fn verify_cmd(io: Io, args: [Str]) -> Int {
             } else {
                 fl.seed = args[i + 1]
             }
-            fwd = push(fwd, a)
-            fwd = push(fwd, args[i + 1])
             i = i + 1
         } else if a == "--strict" || a == "--no-replay" || a == "--no-suggest" || a == "--save-regressions" {
-            fwd = push(fwd, a)
             if a == "--strict" {
                 fl.strict = true
             } else if a == "--no-replay" {
@@ -51,8 +47,6 @@ pub fn verify_cmd(io: Io, args: [Str]) -> Int {
             }
         } else {
             if a == "--timeout" && i < len(args) - 1 {
-                fwd = push(fwd, a)
-                fwd = push(fwd, args[i + 1])
                 fl.timeout = small_count(args[i + 1])
             }
             rest = push(rest, a)
@@ -61,7 +55,6 @@ pub fn verify_cmd(io: Io, args: [Str]) -> Int {
     }
     fl.as_json = as_json
     let pr = prove_all(io, prove_args(rest), true)
-    let kei = os.env(io, "KEI_BIN")
     var code = 0
     var here = 0
     var p = 0
@@ -100,26 +93,12 @@ pub fn verify_cmd(io: Io, args: [Str]) -> Int {
             if here < 1000000000 {
                 here = here + 1
             }
-        } else if kei == "" {
-            os.eprint(io, "keifront: KEI_BIN is not set; cannot finish the report of " + pk.path + "\n")
-            c = 1
         } else {
-            var argv = [kei, "__verify-rest"]
-            var j = 0
-            while j < len(fwd)
-                invariant 0 <= j
-                decreases len(fwd) - j
-            {
-                argv = push(argv, fwd[j])
-                j = j + 1
-            }
-            argv = push(argv, pk.path)
-            let o = os.run_io(io, argv, concat_all(texts))
-            os.print(io, o.out)
-            c = o.status
-            if c < 0 {
-                c = 1
-            }
+            // the package could not be read again for its report
+            let msg = "cannot read " + pk.path + " again to report its verdicts"
+            let d = load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: msg, hint: "", reason: "" }
+            emit(io, [note(d)], as_json, false)
+            c = 1
         }
         if c > code {
             code = c
@@ -146,19 +125,6 @@ fn all_clean(texts: [Str]) -> Bool {
         i = i + 1
     }
     return true
-}
-
-fn concat_all(xs: [Str]) -> Str {
-    var o = ""
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i
-        decreases len(xs) - i
-    {
-        o = o + xs[i]
-        i = i + 1
-    }
-    return o
 }
 
 // The report of a package whose functions are all proved: as JSON on

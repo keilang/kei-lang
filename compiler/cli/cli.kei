@@ -245,10 +245,7 @@ fn seeds_cmd(io: Io, args: [Str]) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    var z3 = os.env(io, "KEI_Z3")
-    if z3 == "" {
-        z3 = "z3"
-    }
+    var z3 = z3_path(io)
     os.print(io, gen.solver_seeds(io, z3, f.units, seed))
     return 0
 }

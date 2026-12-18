@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 追加
+- `keifront` を `kei` そのものにした（ロードマップ R6e1、ADR 0072）: 引数の読み取り・`--strict` での拒否・`dir/...` の列挙・同梱の Z3 と Zig の探索を `compiler/cli/driver.kei` が行い、Rust の `kei` は引数を渡すだけになった。ソルバーが答えなかった関数は、Rust の検証器で証明し直さずに、証明されなかったもの（`K0303`）として報告する
+- `std/os` に `self_path`（実行中のプログラムの絶対パス）を追加した
 - `kei lsp` を Kei 製にした（ロードマップ R6d17、ADR 0071）: 読み取り・応答・解析を別々のタスクにし、チャネルだけでやり取りする。解析中もホバーや「定義へ移動」に答える。これで Rust で動くコマンドはなくなった。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `std/os` に `read_bytes`（標準入力から指定したバイト数を読む。`BytesResult`）と `flush`（標準出力を書き出す）を追加した
 - `kei mcp` と `kei __outputs` を Kei 製にした（ロードマップ R6d16、ADR 0071）: MCP サーバーの応答と、`kei review` が新旧の本体を同じ入力で比べるための実行を `keifront` が行う。MCP で出す文書は生成パッケージ `compiler/specdoc` に埋め込む。`KEI_RUST_CLI=1` で Rust 版に戻せる
