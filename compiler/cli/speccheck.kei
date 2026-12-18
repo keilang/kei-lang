@@ -1,0 +1,1224 @@
+// `kei verify --spec-check` and `kei verify --stability N` (ADR 0071,
+// roadmap R6d11): the probes of the spec check (src/specq.rs) and the
+// perturbed runs of the stability measurement are asked of `keifront
+// --serve` processes, one for each core, which keep the program loaded and
+// their solver running.
+
+import "std/os"
+import "std/time"
+import "std/json"
+import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/verify"
+
+// A request to a serving process: `setup` (a `?seed` line, or "") is sent
+// first when the process has not had it yet; `line` is the request.
+struct Ask {
+    key: Int,
+    setup: Str,
+    line: Str,
+}
+
+// The answer to a request, and how long it took.
+struct Heard {
+    key: Int,
+    ok: Bool,
+    out: Str,
+    ms: Int,
+}
+
+// Answers the requests from `asks` with one process started with `argv`,
+// started again when it ends.
+fn asker(io: Io, argv: [Str], asks: Recv<Ask>, done: Send<Heard>) {
+    var child = os.Child { id: -1 }
+    var running = false
+    var setup = ""
+    var go = true
+    while go
+        invariant true
+        decreases *
+    {
+        match asks.recv() {
+            Some(a) => {
+                if !running {
+                    child = os.start(io, argv)
+                    running = child.id >= 0
+                    setup = ""
+                }
+                if running && a.setup != "" && a.setup != setup {
+                    match os.exchange(io, child, a.setup + "\n", "@@end") {
+                        os.Answer(out) => {
+                            setup = a.setup
+                        }
+                        os.Ended(out) => {
+                            let st = os.stop(io, child)
+                            running = false
+                        }
+                    }
+                }
+                var r = Heard { key: a.key, ok: false, out: "", ms: 0 }
+                if running {
+                    let t0 = time.monotonic_millis(io)
+                    match os.exchange(io, child, a.line + "\n", "@@end") {
+                        os.Answer(out) => {
+                            r = Heard { key: a.key, ok: true, out: out, ms: 0 }
+                        }
+                        os.Ended(out) => {
+                            let st = os.stop(io, child)
+                            running = false
+                        }
+                    }
+                    let t1 = time.monotonic_millis(io)
+                    if t0 <= t1 && t1 - t0 <= 1000000000000 {
+                        r.ms = t1 - t0
+                    }
+                }
+                let sent = done.send(r)
+            }
+            None => {
+                go = false
+            }
+        }
+    }
+    if running {
+        let st = os.stop(io, child)
+    }
+}
+
+fn feed_asks(tx: Send<Ask>, asks: [Ask]) {
+    var j = 0
+    while j < len(asks)
+        invariant 0 <= j
+        decreases len(asks) - j
+    {
+        let sent = tx.send(asks[j])
+        j = j + 1
+    }
+}
+
+// The replies to the requests, by key (0 to n - 1), from `cores` processes;
+// a request whose process ended without an answer is asked once more.
+fn ask_all(io: Io, argv: [Str], asks: [Ask], n: Int, cores: Int) -> [Heard]
+    requires 0 <= n && n <= 1000000000
+    ensures len(result) == n
+{
+    var out = array(n, Heard { key: -1, ok: false, out: "", ms: 0 })
+    var todo = asks
+    var round = 0
+    while round < 2 && len(todo) > 0
+        invariant 0 <= round && len(out) == n
+        decreases 2 - round
+    {
+        var w = cores
+        if w > len(todo) {
+            w = len(todo)
+        }
+        if w < 1 {
+            w = 1
+        }
+        if w > 256 {
+            w = 256
+        }
+        var got = array(0, Heard { key: -1, ok: false, out: "", ms: 0 })
+        got = []
+        scope s {
+            let q: Chan<Ask> = s.channel(capacity(len(todo)))
+            let back: Chan<Heard> = s.channel(capacity(len(todo)))
+            var k = 0
+            while k < w
+                invariant 0 <= k
+                decreases w - k
+            {
+                s.spawn(asker, io, argv, q, back)
+                k = k + 1
+            }
+            s.spawn(feed_asks, q, todo)
+            var go = true
+            while go
+                invariant true
+                decreases *
+            {
+                match back.recv() {
+                    Some(r) => {
+                        got = push(got, r)
+                    }
+                    None => {
+                        go = false
+                    }
+                }
+            }
+        }
+        var again = array(0, Ask { key: 0, setup: "", line: "" })
+        again = []
+        var i = 0
+        while i < len(got)
+            invariant 0 <= i && len(out) == n
+            decreases len(got) - i
+        {
+            let r = got[i]
+            if 0 <= r.key && r.key < n {
+                out[r.key] = r
+            }
+            if !r.ok {
+                var j = 0
+                while j < len(todo)
+                    invariant 0 <= j
+                    decreases len(todo) - j
+                {
+                    if todo[j].key == r.key {
+                        again = push(again, todo[j])
+                    }
+                    j = j + 1
+                }
+            }
+            i = i + 1
+        }
+        todo = again
+        round = round + 1
+    }
+    return out
+}
+
+// ---- `kei verify --stability N`
+
+// `keifront --cli stability [--json] --runs N --timeout MS --jobs N PATH`:
+// prove every function N times with different solver seeds and fact
+// orders (`?seed`), without the cache, and report the functions whose
+// result changes between runs (src/main.rs cmd_stability).
+pub fn stability_cmd(io: Io, args: [Str]) -> Int {
+    var as_json = false
+    var runs = 5
+    var timeout = 10000
+    var cores = 1
+    var path = ""
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i && 1 <= runs && runs <= 100 && 1 <= cores && cores <= 256
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--json" {
+            as_json = true
+        } else if (a == "--runs" || a == "--timeout" || a == "--jobs") && i < len(args) - 1 {
+            let v = decimal(args[i + 1])
+            if a == "--runs" && 1 <= v && v <= 100 {
+                runs = v
+            } else if a == "--timeout" && 0 < v && v < 100000000 {
+                timeout = v
+            } else if a == "--jobs" && 1 <= v && v <= 256 {
+                cores = v
+            }
+            i = i + 1
+        } else {
+            path = a
+        }
+        i = i + 1
+    }
+    var z3 = os.env(io, "KEI_Z3")
+    if z3 == "" {
+        z3 = "z3"
+    }
+    let only = commas(os.env(io, "KEI_ONLY"))
+    let pk = package(io, path, Setup { z3: z3, timeout: timeout, salt_v: "", salt_f: "", version: "", only: only, lock: true })
+    print_notes(io, pk.notes)
+    if !pk.ok {
+        emit(io, notes_of(io, pk.diags), as_json, false)
+        return 1
+    }
+    if solver_version(io, z3) == "" {
+        os.eprint(io, "error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3\n")
+        return 1
+    }
+    let gs = pk.goals
+    let ng = len(gs)
+    if ng > 1000000 {
+        return 1
+    }
+    // each function alone, so that it is timed; the costly first
+    let order = by_cost(gs)
+    var asks = array(0, Ask { key: 0, setup: "", line: "" })
+    asks = []
+    var r = 0
+    while r < runs
+        invariant 0 <= r && r <= 100
+        decreases runs - r
+    {
+        var j = 0
+        while j < len(order)
+            invariant 0 <= j
+            decreases len(order) - j
+        {
+            let g = order[j]
+            if 0 <= g && g < ng {
+                asks = push(asks, Ask { key: r * ng + g, setup: "?seed\t" + to_str(r + 1), line: gs[g].name })
+            }
+            j = j + 1
+        }
+        r = r + 1
+    }
+    let replies = ask_all(io, pk.argv, asks, runs * ng, cores)
+    var proved = array(ng, 0)
+    var lo = array(ng, -1)
+    var hi = array(ng, 0)
+    var missing = false
+    r = 0
+    while r < runs
+        invariant 0 <= r && len(proved) == ng && len(lo) == ng && len(hi) == ng
+        decreases runs - r
+    {
+        var texts = array(ng, "")
+        var g = 0
+        while g < ng
+            invariant 0 <= g && len(texts) == ng
+            decreases ng - g
+        {
+            let k = r * ng + g
+            if 0 <= k && k < len(replies) && replies[k].ok {
+                texts[g] = block_of(replies[k].out, gs[g].name)
+            }
+            g = g + 1
+        }
+        let v = read_verdicts(gs, texts, [path])
+        var d = 0
+        while d < len(v.notes)
+            invariant 0 <= d
+            decreases len(v.notes) - d
+        {
+            if v.notes[d].d.code == "K0303" {
+                missing = true
+            }
+            d = d + 1
+        }
+        g = 0
+        while g < ng
+            invariant 0 <= g && len(proved) == ng && len(lo) == ng && len(hi) == ng
+            decreases ng - g
+        {
+            let k = r * ng + g
+            var t = 0
+            if 0 <= k && k < len(replies) {
+                t = replies[k].ms
+            }
+            if t < 0 || t > 1000000000000 {
+                t = 0
+            }
+            if rep_proved(v.reps, gs[g].name) && proved[g] < 1000 {
+                proved[g] = proved[g] + 1
+            }
+            if lo[g] < 0 || t < lo[g] {
+                lo[g] = t
+            }
+            if t > hi[g] {
+                hi[g] = t
+            }
+            g = g + 1
+        }
+        r = r + 1
+    }
+    if missing {
+        os.eprint(io, "error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3\n")
+        return 1
+    }
+    var ok = true
+    var unstable = 0
+    var rows = array(0, json.Null)
+    rows = []
+    var lines = ""
+    var g = 0
+    while g < ng
+        invariant 0 <= g && 0 <= unstable
+        decreases ng - g
+    {
+        let st = run_status(proved[g], runs)
+        // a property that is never proved is reported by `kei verify`
+        if st == "unstable" || (st == "failed" && gs[g].kind != "property") {
+            ok = false
+        }
+        if st == "unstable" && unstable < 1000000000 {
+            unstable = unstable + 1
+        }
+        var l = lo[g]
+        if l < 0 || l > 1000000000000 {
+            l = 0
+        }
+        var h = hi[g]
+        if h < 0 || h > 1000000000000 {
+            h = 0
+        }
+        var ms = [member("name", text(gs[g].name))]
+        ms = push(ms, member("kind", text(gs[g].kind)))
+        ms = push(ms, member("status", text(st)))
+        ms = push(ms, member("proved_runs", json.int(proved[g])))
+        ms = push(ms, member("runs", json.int(runs)))
+        ms = push(ms, member("min_seconds", json.Num(millis_text(l))))
+        ms = push(ms, member("max_seconds", json.Num(millis_text(h))))
+        rows = push(rows, json.Obj(ms))
+        if st != "stable" {
+            lines = lines + "  " + pad_to(upper(st), 8) + " " + gs[g].kind + " `" + gs[g].name + "`: proved in " + to_str(proved[g]) + " of " + to_str(runs) + " runs (" + centis(l) + "s to " + centis(h) + "s)\n"
+        }
+        g = g + 1
+    }
+    if as_json {
+        var ms = [member("runs", json.int(runs))]
+        ms = push(ms, member("timeout_ms", json.int(timeout)))
+        ms = push(ms, member("functions", json.Arr(rows)))
+        ms = push(ms, member("ok", json.Bool(ok)))
+        os.print(io, compact(json.Obj(ms)) + "\n")
+    } else {
+        // the slowest three, from half a second up
+        let slow = by_slowest(hi)
+        var s = 0
+        while s < len(slow) && s < 3
+            invariant 0 <= s
+            decreases len(slow) - s
+        {
+            let k = slow[s]
+            if 0 <= k && k < ng && k < len(hi) && hi[k] >= 500 && hi[k] <= 1000000000000 {
+                lines = lines + "  slowest  `" + gs[k].name + "`: up to " + centis(hi[k]) + "s of solver time\n"
+            }
+            s = s + 1
+        }
+        var tail = "every result was the same in every run"
+        if !ok {
+            tail = to_str(unstable) + " unstable"
+        }
+        os.eprint(io, lines + to_str(ng) + " functions, " + to_str(runs) + " runs each (timeout " + to_str(timeout) + " ms): " + tail + "\n")
+    }
+    if ok {
+        return 0
+    }
+    return 1
+}
+
+fn run_status(proved: Int, runs: Int) -> Str {
+    if proved == runs {
+        return "stable"
+    }
+    if proved == 0 {
+        return "failed"
+    }
+    return "unstable"
+}
+
+// Whether the report on function `name` says proved.
+fn rep_proved(reps: [Rep], name: Str) -> Bool {
+    var i = 0
+    while i < len(reps)
+        invariant 0 <= i
+        decreases len(reps) - i
+    {
+        if reps[i].name == name {
+            return reps[i].status == "proved"
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The verdict block of function `name` in an answer, or "".
+fn block_of(out: Str, name: Str) -> Str {
+    let bs = blocks(out)
+    var i = 0
+    while i < len(bs)
+        invariant 0 <= i
+        decreases len(bs) - i
+    {
+        if bs[i].name == name {
+            return bs[i].text
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// The goals by cost, the costliest first (ties in program order).
+fn by_cost(gs: [Goal]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(gs)
+        invariant 0 <= i
+        decreases len(gs) - i
+    {
+        // insertion after the last one at least as costly
+        var at = len(out)
+        while at > 0 && 0 <= out[at - 1] && out[at - 1] < len(gs) && gs[out[at - 1]].cost < gs[i].cost
+            invariant 0 <= at && at <= len(out)
+            decreases at
+        {
+            at = at - 1
+        }
+        out = put_before(out, at, i)
+        i = i + 1
+    }
+    return out
+}
+
+// The indexes of xs by value, the largest first (ties in index order).
+fn by_slowest(xs: [Int]) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        var at = len(out)
+        while at > 0 && 0 <= out[at - 1] && out[at - 1] < len(xs) && xs[out[at - 1]] < xs[i]
+            invariant 0 <= at && at <= len(out)
+            decreases at
+        {
+            at = at - 1
+        }
+        out = put_before(out, at, i)
+        i = i + 1
+    }
+    return out
+}
+
+fn put_before(xs: [Int], at: Int, x: Int) -> [Int] {
+    var out = array(0, 0)
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if i == at {
+            out = push(out, x)
+        }
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    if at >= len(xs) {
+        out = push(out, x)
+    }
+    return out
+}
+
+fn upper(st: Str) -> Str {
+    if st == "unstable" {
+        return "UNSTABLE"
+    }
+    if st == "failed" {
+        return "FAILED"
+    }
+    return "STABLE"
+}
+
+fn pad_to(s: Str, n: Int) -> Str {
+    var o = s
+    var k = len(s)
+    while k < n
+        invariant true
+        decreases n - k
+    {
+        o = o + " "
+        k = k + 1
+    }
+    return o
+}
+
+// Milliseconds as seconds with two decimals.
+fn centis(ms: Int) -> Str
+    requires 0 <= ms && ms <= 1000000000000
+{
+    let c = (ms + 5) / 10
+    let f = c % 100
+    if f < 10 {
+        return to_str(c / 100) + ".0" + to_str(f)
+    }
+    return to_str(c / 100) + "." + to_str(f)
+}
+
+// Milliseconds as seconds, the way serde_json writes the number.
+fn millis_text(ms: Int) -> Str
+    requires 0 <= ms && ms <= 1000000000000
+{
+    return thousandths(ms)
+}
+
+// n / 1000 written as Rust writes that f64: the shortest decimal, with at
+// least one digit after the point.
+fn thousandths(n: Int) -> Str
+    requires 0 <= n
+{
+    let f = n % 1000
+    var d = to_str(f)
+    if f < 10 {
+        d = "00" + d
+    } else if f < 100 {
+        d = "0" + d
+    }
+    // trailing zeros go, but one digit stays
+    var e = len(d)
+    while e > 1 && d[e - 1] == '0'
+        invariant 1 <= e && e <= len(d)
+        decreases e
+    {
+        e = e - 1
+    }
+    return to_str(n / 1000) + "." + substr(d, 0, e)
+}
+
+// ---- `kei verify --spec-check`
+
+// What the probes said about a function (src/specq.rs FnSpecReport).
+struct SpecRep {
+    f: verify.SpecFn,
+    // -1: not asked or undecided, 0: not vacuous, 1: vacuous
+    vacuous: Int,
+    trivial: [Int],
+    unsatisfiable: Bool,
+    results: [Str],
+    mutated: [verify.SpecMutant],
+}
+
+// A probe to ask: of function `fi`, `kind` 0 vacuity, 1 trivial `k`, 2
+// mutant `k`, 3 unsatisfiable.
+struct Probe {
+    fi: Int,
+    kind: Int,
+    k: Int,
+    item: Str,
+}
+
+// The answer to a probe: `(probe STATUS)` and its `(refuted KIND)` lines.
+struct ProbeAnswer {
+    has: Bool,
+    status: Str,
+    refuted: [Str],
+}
+
+// `keifront --cli spec-check [--json] --timeout MS --jobs N [--salt V F]
+// PATH`: look for contracts that prove less than they appear to (roadmap
+// V3, src/main.rs cmd_spec_check). Mutants are made only of functions that
+// are proved, since a failing function would "kill" every mutant.
+pub fn spec_check_cmd(io: Io, args: [Str]) -> Int {
+    var as_json = false
+    var timeout = 10000
+    var cores = 1
+    var prove = array(0, "")
+    var path = ""
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i && 1 <= cores && cores <= 256
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--json" {
+            as_json = true
+        } else if (a == "--timeout" || a == "--jobs") && i < len(args) - 1 {
+            let v = decimal(args[i + 1])
+            if a == "--timeout" && 0 < v && v < 100000000 {
+                timeout = v
+            } else if a == "--jobs" && 1 <= v && v <= 256 {
+                cores = v
+            }
+            prove = push(prove, a)
+            prove = push(prove, args[i + 1])
+            i = i + 1
+        } else if a == "--salt" && i < len(args) - 2 {
+            prove = push(prove, a)
+            prove = push(prove, args[i + 1])
+            prove = push(prove, args[i + 2])
+            i = i + 2
+        } else {
+            path = a
+        }
+        i = i + 1
+    }
+    let f = front(io, path)
+    if !f.ok {
+        emit(io, notes_of(io, f.diags), as_json, false)
+        return 1
+    }
+    print_notes(io, f.notes)
+    let locked = check_core(io, path, f.core)
+    if len(locked) > 0 {
+        emit(io, notes_of(io, locked), as_json, false)
+        return 1
+    }
+    // the proofs, as `kei verify` makes them
+    var pa = prove
+    pa = push(pa, path)
+    let pr = prove_all(io, prove_args(pa), false)
+    if len(pr.pkgs) == 0 || !pr.pkgs[0].ok {
+        if len(pr.pkgs) > 0 {
+            emit(io, notes_of(io, pr.pkgs[0].diags), as_json, false)
+        }
+        return 1
+    }
+    let pk = pr.pkgs[0]
+    var texts = array(0, "")
+    if len(pr.texts) > 0 {
+        texts = pr.texts[0].v
+    }
+    let v = read_verdicts(pk.goals, texts, [path])
+    var k = 0
+    while k < len(v.notes)
+        invariant 0 <= k
+        decreases len(v.notes) - k
+    {
+        if v.notes[k].d.code == "K0303" {
+            os.eprint(io, "error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3\n")
+            return 1
+        }
+        k = k + 1
+    }
+    let fns = verify.spec_fns(f.units, commas(os.env(io, "KEI_ONLY")))
+    let rs = spec_reports(io, server_argv(pk.argv, probe_timeout(timeout)), fns, v.reps, cores)
+    let missing = rs.missing
+    let reps = rs.reps
+    var ns = spec_notes(reps, f.units)
+    ns = with_sources(io, ns)
+    var unproved = array(0, "")
+    var ok = !missing
+    var r = 0
+    while r < len(reps)
+        invariant 0 <= r
+        decreases len(reps) - r
+    {
+        if reps[r].vacuous == 1 {
+            ok = false
+        }
+        if !rep_proved(v.reps, reps[r].f.name) {
+            unproved = push(unproved, reps[r].f.name)
+        }
+        r = r + 1
+    }
+    if as_json {
+        var ds = array(0, json.Null)
+        ds = []
+        var d = 0
+        while d < len(ns)
+            invariant 0 <= d
+            decreases len(ns) - d
+        {
+            ds = push(ds, note_json(ns[d]))
+            d = d + 1
+        }
+        var fs = array(0, json.Null)
+        fs = []
+        r = 0
+        while r < len(reps)
+            invariant 0 <= r
+            decreases len(reps) - r
+        {
+            fs = push(fs, spec_json(reps[r]))
+            r = r + 1
+        }
+        var np = array(0, json.Null)
+        np = []
+        var u = 0
+        while u < len(unproved)
+            invariant 0 <= u
+            decreases len(unproved) - u
+        {
+            np = push(np, text(unproved[u]))
+            u = u + 1
+        }
+        var ms = [member("diagnostics", json.Arr(ds))]
+        ms = push(ms, member("functions", json.Arr(fs)))
+        ms = push(ms, member("not_proved", json.Arr(np)))
+        ms = push(ms, member("ok", json.Bool(ok)))
+        os.print(io, pretty(json.Obj(ms)) + "\n")
+    } else {
+        var o = ""
+        var d = 0
+        while d < len(ns)
+            invariant 0 <= d
+            decreases len(ns) - d
+        {
+            o = o + render(ns[d]) + "\n"
+            d = d + 1
+        }
+        r = 0
+        while r < len(reps)
+            invariant 0 <= r
+            decreases len(reps) - r
+        {
+            let x = reps[r]
+            if x.vacuous >= 0 || len(x.trivial) > 0 || len(x.results) > 0 {
+                var head = "-"
+                let m = strength(x.results)
+                if x.vacuous == 1 {
+                    head = "VACUOUS"
+                } else if m >= 0 {
+                    head = percent(m) + "%"
+                }
+                o = o + "  " + pad_to(head, 9) + " `" + x.f.name + "`: " + to_str(len(x.trivial)) + " trivial ensures, mutants " + to_str(count_of(x.results, "killed")) + " killed / " + to_str(count_of(x.results, "survived")) + " survived / " + to_str(count_of(x.results, "rejected")) + " rejected by safety checks / " + to_str(count_of(x.results, "inconclusive")) + " inconclusive\n"
+            }
+            r = r + 1
+        }
+        var u = 0
+        while u < len(unproved)
+            invariant 0 <= u
+            decreases len(unproved) - u
+        {
+            o = o + "  note: `" + unproved[u] + "` is not proved, so its body was not mutated (run `kei verify` first)\n"
+            u = u + 1
+        }
+        if ok {
+            o = o + "spec check done\n"
+        } else {
+            o = o + "spec check failed\n"
+        }
+        os.eprint(io, o)
+    }
+    if ok {
+        return 0
+    }
+    return 1
+}
+
+// The solver time limit of the probes: a mutant that runs long is
+// inconclusive rather than worth the full budget.
+fn probe_timeout(timeout: Int) -> Int {
+    if timeout > 2000 {
+        return 2000
+    }
+    return timeout
+}
+
+// The command of a package's serving process with another time limit.
+fn server_argv(argv: [Str], timeout: Int) -> [Str] {
+    var out = argv
+    var i = 0
+    while i < len(out) - 1
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        if out[i] == "--timeout" {
+            out[i + 1] = to_str(timeout)
+            return out
+        }
+        i = i + 1
+    }
+    return out
+}
+
+struct SpecReports {
+    reps: [SpecRep],
+    missing: Bool,
+}
+
+// Ask the probes of the functions fns (mutants only of those proved, as
+// `proofs` say) and gather what they say (src/specq.rs check).
+fn spec_reports(io: Io, argv: [Str], fns: [verify.SpecFn], proofs: [Rep], cores: Int) -> SpecReports {
+    var reps = array(0, SpecRep { f: verify.SpecFn { name: "", unit: 0, line: 0, col: 0, nreq: 0, posts: [], mutants: [] }, vacuous: -1, trivial: [], unsatisfiable: false, results: [], mutated: [] })
+    reps = []
+    var probes = array(0, Probe { fi: 0, kind: 0, k: 0, item: "" })
+    probes = []
+    var i = 0
+    while i < len(fns)
+        invariant 0 <= i
+        decreases len(fns) - i
+    {
+        let f = fns[i]
+        var none = array(0, "")
+        var mutated = array(0, verify.SpecMutant { site: 0, what: "", line: 0, col: 0 })
+        mutated = []
+        reps = push(reps, SpecRep { f: f, vacuous: -1, trivial: [], unsatisfiable: false, results: none, mutated: mutated })
+        if f.nreq > 0 {
+            probes = push(probes, Probe { fi: i, kind: 0, k: 0, item: "vacuity:0:" + f.name })
+        }
+        var k = 0
+        while k < len(f.posts)
+            invariant 0 <= k
+            decreases len(f.posts) - k
+        {
+            probes = push(probes, Probe { fi: i, kind: 1, k: k, item: "trivial:" + to_str(k) + ":" + f.name })
+            k = k + 1
+        }
+        if len(f.posts) > 0 {
+            probes = push(probes, Probe { fi: i, kind: 3, k: 0, item: "unsatisfiable:0:" + f.name })
+        }
+        if rep_proved(proofs, f.name) {
+            var m = 0
+            while m < len(f.mutants)
+                invariant 0 <= m
+                decreases len(f.mutants) - m
+            {
+                probes = push(probes, Probe { fi: i, kind: 2, k: m, item: "mutant:" + to_str(f.mutants[m].site) + ":" + f.name })
+                m = m + 1
+            }
+        }
+        i = i + 1
+    }
+    let ans = probe_answers(io, argv, probes, cores)
+    var missing = false
+    var p = 0
+    while p < len(probes) && p < len(ans)
+        invariant 0 <= p
+        decreases len(probes) - p
+    {
+        let pb = probes[p]
+        let a = ans[p]
+        if !a.has {
+            missing = true
+        }
+        if 0 <= pb.fi && pb.fi < len(reps) {
+            var rep = reps[pb.fi]
+            if pb.kind == 0 {
+                if a.status == "proved" {
+                    rep.vacuous = 1
+                } else if a.status == "failed" {
+                    rep.vacuous = 0
+                }
+            } else if pb.kind == 1 {
+                if a.status == "proved" {
+                    rep.trivial = push(rep.trivial, pb.k)
+                }
+            } else if pb.kind == 3 {
+                rep.unsatisfiable = a.has && a.status == "proved"
+            } else if 0 <= pb.k && pb.k < len(rep.f.mutants) {
+                var res = "inconclusive"
+                if !a.has {
+                    res = "inconclusive"
+                } else if a.status == "proved" {
+                    res = "survived"
+                } else if any_contract(a.refuted) {
+                    res = "killed"
+                } else if len(a.refuted) > 0 {
+                    res = "rejected"
+                }
+                rep.results = push(rep.results, res)
+                rep.mutated = push(rep.mutated, rep.f.mutants[pb.k])
+            }
+            reps[pb.fi] = rep
+        }
+        p = p + 1
+    }
+    // with contradictory `requires` everything else is vacuous too
+    var r = 0
+    while r < len(reps)
+        invariant 0 <= r
+        decreases len(reps) - r
+    {
+        if reps[r].vacuous == 1 {
+            var rep = reps[r]
+            var no_ints = array(0, 0)
+            var no_strs = array(0, "")
+            var no_ms = array(0, verify.SpecMutant { site: 0, what: "", line: 0, col: 0 })
+            no_ms = []
+            rep.trivial = no_ints
+            rep.unsatisfiable = false
+            rep.results = no_strs
+            rep.mutated = no_ms
+            reps[r] = rep
+        }
+        r = r + 1
+    }
+    return SpecReports { reps: reps, missing: missing }
+}
+
+// Whether a refuted obligation is one of the contract (src/verify.rs
+// contract_kind).
+fn any_contract(kinds: [Str]) -> Bool {
+    var i = 0
+    while i < len(kinds)
+        invariant 0 <= i
+        decreases len(kinds) - i
+    {
+        let k = kinds[i]
+        if contains(k, "postcondition") || contains(k, "invariant") || contains(k, "assertion") || contains(k, "satisfies") {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The answers to the probes, in their order: each mutant alone and first
+// (a whole proof), the contract probes in small batches.
+fn probe_answers(io: Io, argv: [Str], probes: [Probe], cores: Int) -> [ProbeAnswer] {
+    var batches = array(0, Ints { v: array(0, 0) })
+    batches = []
+    var contract = array(0, 0)
+    var i = 0
+    while i < len(probes)
+        invariant 0 <= i
+        decreases len(probes) - i
+    {
+        if probes[i].kind == 2 {
+            batches = push(batches, Ints { v: [i] })
+        } else {
+            contract = push(contract, i)
+        }
+        i = i + 1
+    }
+    var c = cores
+    if c < 1 {
+        c = 1
+    }
+    if c > 256 {
+        c = 256
+    }
+    var size = 32
+    if len(contract) <= 1000000000 {
+        size = (len(contract) + c * 4 - 1) / (c * 4)
+    }
+    if size < 1 {
+        size = 1
+    }
+    if size > 32 {
+        size = 32
+    }
+    var at = 0
+    while at < len(contract)
+        invariant 0 <= at
+        decreases len(contract) - at
+    {
+        var b = array(0, 0)
+        var j = at
+        while j < len(contract) && j - at < size
+            invariant at <= j
+            decreases len(contract) - j
+        {
+            b = push(b, contract[j])
+            j = j + 1
+        }
+        batches = push(batches, Ints { v: b })
+        if j <= at {
+            j = at + 1
+        }
+        at = j
+    }
+    var asks = array(0, Ask { key: 0, setup: "", line: "" })
+    asks = []
+    var b = 0
+    while b < len(batches)
+        invariant 0 <= b
+        decreases len(batches) - b
+    {
+        var line = "?probe"
+        var j = 0
+        while j < len(batches[b].v)
+            invariant 0 <= j
+            decreases len(batches[b].v) - j
+        {
+            let x = batches[b].v[j]
+            if 0 <= x && x < len(probes) {
+                line = line + "\t" + probes[x].item
+            }
+            j = j + 1
+        }
+        asks = push(asks, Ask { key: b, setup: "", line: line })
+        b = b + 1
+    }
+    var out = array(len(probes), ProbeAnswer { has: false, status: "", refuted: [] })
+    if len(batches) > 1000000000 {
+        return out
+    }
+    let replies = ask_all(io, argv, asks, len(batches), cores)
+    b = 0
+    while b < len(batches) && b < len(replies)
+        invariant 0 <= b && len(out) == len(probes)
+        decreases len(batches) - b
+    {
+        if replies[b].ok {
+            let got = read_probes(replies[b].out)
+            var j = 0
+            while j < len(batches[b].v) && j < len(got)
+                invariant 0 <= j && len(out) == len(probes)
+                decreases len(batches[b].v) - j
+            {
+                let x = batches[b].v[j]
+                let a = got[j]
+                if 0 <= x && x < len(out) && (a.status == "proved" || a.status == "failed" || a.status == "unknown") {
+                    out[x] = a
+                }
+                j = j + 1
+            }
+        }
+        b = b + 1
+    }
+    return out
+}
+
+// The `(probe STATUS)` lines of an answer, each with the `(refuted KIND)`
+// lines after it.
+fn read_probes(out: Str) -> [ProbeAnswer] {
+    var got = array(0, ProbeAnswer { has: false, status: "", refuted: [] })
+    got = []
+    let ls = text_lines(out)
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let l = ls[i]
+        if starts(l, "(probe ") && len(l) >= 8 && l[len(l) - 1] == ')' {
+            var none = array(0, "")
+            got = push(got, ProbeAnswer { has: true, status: substr(l, 7, len(l) - 1), refuted: none })
+        } else if starts(l, "(refuted ") && len(l) >= 10 && l[len(l) - 1] == ')' && len(got) > 0 {
+            var last = got[len(got) - 1]
+            last.refuted = push(last.refuted, substr(l, 9, len(l) - 1))
+            got[len(got) - 1] = last
+        }
+        i = i + 1
+    }
+    return got
+}
+
+fn count_of(xs: [Str], x: Str) -> Int
+    ensures 0 <= result
+{
+    var n = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && 0 <= n && n <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+// killed / (killed + survived) in thousandths, rounded; -1 when no mutant
+// was decided.
+fn strength(results: [Str]) -> Int
+    ensures -1 <= result && result <= 1000
+{
+    let k = count_of(results, "killed")
+    let s = count_of(results, "survived")
+    if k > 1000000000 || s > 1000000000 || k + s == 0 {
+        return -1
+    }
+    let m = (2000 * k + (k + s)) / (2 * (k + s))
+    if m > 1000 {
+        return 1000
+    }
+    return m
+}
+
+// A strength (thousandths) in percent, as Rust's `{:.0}` writes
+// `s * 100.0` for the f64 s: rounded to the nearest, ties to even, which
+// for m / 1000 is half to even except where the product is not exact.
+fn percent(m: Int) -> Str
+    requires 0 <= m && m <= 1000
+{
+    let q = m / 10
+    let t = m % 10
+    // the two thousandths whose f64 lands off the tie
+    if m == 545 {
+        return "55"
+    }
+    if m == 575 {
+        return "57"
+    }
+    if t > 5 || (t == 5 && q % 2 == 1) {
+        return to_str(q + 1)
+    }
+    return to_str(q)
+}
+
+fn spec_json(r: SpecRep) -> json.Json {
+    var vac = json.Null
+    if r.vacuous == 1 {
+        vac = json.Bool(true)
+    } else if r.vacuous == 0 {
+        vac = json.Bool(false)
+    }
+    var ts = array(0, json.Null)
+    ts = []
+    var i = 0
+    while i < len(r.trivial)
+        invariant 0 <= i
+        decreases len(r.trivial) - i
+    {
+        ts = push(ts, json.int(r.trivial[i]))
+        i = i + 1
+    }
+    var ms = array(0, json.Null)
+    ms = []
+    var m = 0
+    while m < len(r.results) && m < len(r.mutated)
+        invariant 0 <= m
+        decreases len(r.results) - m
+    {
+        let mu = r.mutated[m]
+        var o = [member("what", text(mu.what))]
+        o = push(o, member("line", json.int(mu.line)))
+        o = push(o, member("col", json.int(mu.col)))
+        o = push(o, member("result", text(r.results[m])))
+        ms = push(ms, json.Obj(o))
+        m = m + 1
+    }
+    var st = json.Null
+    let sm = strength(r.results)
+    if sm >= 0 {
+        st = json.Num(thousandths(sm))
+    }
+    var o = [member("name", text(r.f.name))]
+    o = push(o, member("vacuous", vac))
+    o = push(o, member("trivial_ensures", json.Arr(ts)))
+    o = push(o, member("unsatisfiable", json.Bool(r.unsatisfiable)))
+    o = push(o, member("mutants", json.Arr(ms)))
+    o = push(o, member("spec_strength", st))
+    return json.Obj(o)
+}
+
+// The diagnostics of the reports (src/specq.rs diags): vacuous `requires`
+// are errors; impossible or trivial `ensures` and surviving mutants are
+// warnings.
+fn spec_notes(reps: [SpecRep], units: [load.Unit]) -> [Note] {
+    var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    ns = []
+    var r = 0
+    while r < len(reps)
+        invariant 0 <= r
+        decreases len(reps) - r
+    {
+        let x = reps[r]
+        let f = x.f
+        var file = ""
+        if 0 <= f.unit && f.unit < len(units) {
+            file = units[f.unit].file
+        }
+        if x.vacuous == 1 {
+            ns = push(ns, note(load.Diag { code: "K0304", file: file, line: f.line, col: f.col, msg: "the `requires` of `" + f.name + "` admit no input: every proof about it is vacuous", hint: "the preconditions contradict each other or the parameter types; remove or fix the contradiction", reason: "" }))
+        }
+        if x.unsatisfiable {
+            var n = note(load.Diag { code: "K0308", file: file, line: f.line, col: f.col, msg: "the `ensures` of `" + f.name + "` can never be met: a call to it never returns, so the code after each call is proved vacuously", hint: "a function that may return must promise something it can deliver; if it truly never returns, keep the code after its calls trivial, since nothing there is checked", reason: "" })
+            n.severity = "warning"
+            ns = push(ns, n)
+        }
+        var t = 0
+        while t < len(x.trivial)
+            invariant 0 <= t
+            decreases len(x.trivial) - t
+        {
+            let k = x.trivial[t]
+            var line = f.line
+            var col = f.col
+            var nth = k
+            if 0 <= k && k < 1000000000 {
+                nth = k + 1
+            }
+            if 0 <= k && k < len(f.posts) {
+                line = f.posts[k].line
+                col = f.posts[k].col
+            }
+            var n = note(load.Diag { code: "K0305", file: file, line: line, col: col, msg: "`ensures` #" + to_str(nth) + " of `" + f.name + "` follows from its `requires` and types alone: it asks nothing of the body", hint: "state what the result must be (relate `result` to the inputs), or drop the clause if it only restates the types", reason: "" })
+            n.severity = "warning"
+            ns = push(ns, n)
+            t = t + 1
+        }
+        var m = 0
+        while m < len(x.results) && m < len(x.mutated)
+            invariant 0 <= m
+            decreases len(x.results) - m
+        {
+            if x.results[m] == "survived" {
+                let mu = x.mutated[m]
+                var n = note(load.Diag { code: "K0306", file: file, line: mu.line, col: mu.col, msg: "in `" + f.name + "`: the body still verifies after " + mu.what + ": the contract does not pin this down", hint: "strengthen `ensures` so this change breaks the proof, or ignore it if the two versions behave the same", reason: "" })
+                n.severity = "warning"
+                ns = push(ns, n)
+            }
+            m = m + 1
+        }
+        r = r + 1
+    }
+    return ns
+}

@@ -765,3 +765,70 @@ fn module_commands_print_and_write_what_the_rust_commands_did() {
     let diffs: Vec<String> = r.iter().zip(&k).filter(|(a, b)| a != b).map(|(a, b)| format!("rust:\n{a}\nkei:\n{b}\n")).collect();
     assert!(diffs.is_empty(), "{} of {} steps differ:\n{}", diffs.len(), r.len(), diffs.join("\n"));
 }
+
+/// `kei verify --spec-check` (roadmap R6d11): the same probes give the same
+/// report.
+#[test]
+fn spec_check_reports_what_the_rust_command_reported() {
+    let mut cases = vec![];
+    let mut paths = files("tests/spec_quality", "kei");
+    paths.extend(["examples/bank.kei".to_string(), "std/math".to_string(), "tests/fix/fntypo.broken".to_string()]);
+    for p in &paths {
+        for flags in [&[][..], &["--json"]] {
+            let mut a = vec!["verify".to_string(), "--spec-check".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.push(p.clone());
+            cases.push(a);
+        }
+    }
+    let n = cases.len();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}
+
+/// The output of `kei verify --stability` without the solver times, which
+/// differ from run to run.
+fn without_times(s: &str) -> String {
+    let mut out = String::new();
+    for l in s.lines().filter(|l| !l.starts_with("  slowest ")) {
+        let mut l = l.to_string();
+        if let (Some(a), Some(b)) = (l.find(" runs ("), l.rfind("s)")) {
+            if a < b {
+                l.replace_range(a + 6..b + 2, "(T)");
+            }
+        }
+        for key in ["\"min_seconds\":", "\"max_seconds\":"] {
+            let mut from = 0;
+            while let Some(k) = l[from..].find(key).map(|k| k + from + key.len()) {
+                let end = l[k..].find([',', '}']).map_or(l.len(), |e| e + k);
+                l.replace_range(k..end, "T");
+                from = k;
+            }
+        }
+        out.push_str(&l);
+        out.push('\n');
+    }
+    out
+}
+
+/// `kei verify --stability N` (roadmap R6d11): the same statuses and
+/// counts in every run, and the same report around the times.
+#[test]
+fn stability_reports_what_the_rust_command_reported() {
+    let mut paths = files("tests/spec_quality", "kei");
+    paths.extend(["examples/bank.kei".to_string(), "std/math".to_string(), "tests/fix/fntypo.broken".to_string()]);
+    let mut d = vec![];
+    for p in &paths {
+        for flags in [&["--stability", "2"][..], &["--stability", "3", "--json"]] {
+            let mut a: Vec<&str> = vec!["verify"];
+            a.extend(flags);
+            a.push(p);
+            let (rc, rout, rerr) = run(&root(), &a, true);
+            let (kc, kout, kerr) = run(&root(), &a, false);
+            if rc != kc || without_times(&rout) != without_times(&kout) || without_times(&rerr) != without_times(&kerr) {
+                d.push(format!("kei {}:\n  rust: {rc} {rout:?} {rerr:?}\n  kei:  {kc} {kout:?} {kerr:?}", a.join(" ")));
+            }
+        }
+    }
+    assert!(d.is_empty(), "{} differ:\n{}", d.len(), d.join("\n"));
+}
