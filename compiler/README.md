@@ -52,5 +52,5 @@ keic type-checks but does not verify (`kei verify` does, using `compiler/verify`
 
 Environment variables used here:
 - `KEI_CC`: C compiler command for `keic` (split on whitespace; otherwise `keic` tries `cc -static`, then `cc`).
-- `KEI_REGEN=1`: regenerate the seed (`compiler/seed/keifront.c`) and the generated packages during `cargo test --test selfhost`. `kei __regen` (run at the repository root) regenerates `compiler/stdlib`, `compiler/specdoc` and `compiler/genrt` alone; `kei __regen --check` only reports the stale ones.
+- `KEI_REGEN=1`: regenerate the seed (`compiler/seed/keifront.c`) and the generated packages during `cargo test --test selfhost`. `kei __regen` (run at the repository root) regenerates `compiler/stdlib`, `compiler/specdoc` and `compiler/genrt` alone; `kei __regen --check` only reports packages that are out of date.
 - `KEI_TRACE=1` / `KEI_DUMP_SMT=1`: print per-function proof times or generated SMT-LIB2 scripts when running `kei verify`.

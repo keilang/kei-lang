@@ -59,7 +59,7 @@ docs/                           リサーチ・設計・リファレンス
 - `KEI_DUMP_SMT=1 kei verify <path>`: 生成した SMT スクリプトを表示
 - `KEI_TRACE=1 kei verify <path>`: 関数ごとの証明時間を表示
 - `kei build --emit-c <path>`: 生成した C コードを保存
-- `kei __regen`: `std/`・`runtime/`・docs/spec の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認だけ）
+- `kei __regen`: `std/`・`runtime/`・`docs/spec/` の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）
 - `KEI_REGEN=1 cargo test --test selfhost`: `compiler/` の変更後に seed（`compiler/seed/keifront.c`）を再生成
 
 ## コミット
