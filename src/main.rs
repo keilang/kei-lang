@@ -244,6 +244,7 @@ fn main() {
             }
             return;
         }
+        "mcp" if !front::rust_cli() => exit(kei_cli_or_fail(&["mcp", "--kei-version", env!("CARGO_PKG_VERSION")], &[])),
         "mcp" => exit(mcp::serve()),
         "lsp" => {
             let code = lsp::serve();
@@ -258,6 +259,7 @@ fn main() {
         "doc" => exit(doc::cmd(&args[1..])),
         "review" if !front::rust_cli() => exit(kei_cli_or_fail(&["review"], &args[1..])),
         "review" => exit(review::cmd(&args[1..])),
+        "__outputs" if !front::rust_cli() => exit(kei_cli_or_fail(&["outputs"], &args[1..])),
         "__outputs" => exit(cmd_outputs(&args[1..])),
         "__vcs" => exit(cmd_vcs(&args[1..])),
         "__c" => exit(cmd_c(&args[1..])),

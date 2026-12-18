@@ -1266,3 +1266,184 @@ fn unsigned_text(v: Int) -> Str {
     }
     return to_str(q) + to_str(r)
 }
+
+// The arguments of the calls of `name` in the program's examples whose
+// arguments are all scalar literals (`fee(500)`), in the order they appear,
+// without repeats: the seeds `kei review` runs the old and the new body on
+// (src/main.rs example_seeds). An F64 is given by its bits.
+pub fn example_rows(units: [load.Unit], name: Str) -> [Ints] {
+    var out: [Ints] = []
+    let g = program_of(units)
+    var fi = -1
+    var i = 0
+    while i < len(g.fns)
+        invariant 0 <= i
+        decreases len(g.fns) - i
+    {
+        if g.fns[i].name == name && fi < 0 {
+            fi = i
+        }
+        i = i + 1
+    }
+    if fi < 0 || fi >= len(g.fns) {
+        return out
+    }
+    let f = g.fns[fi]
+    var j = 0
+    while j < len(f.params)
+        invariant 0 <= j
+        decreases len(f.params) - j
+    {
+        let b = base(g, f.params[j].ty)
+        if b != "Int" && b != "Bool" && b != "F64" {
+            return out
+        }
+        j = j + 1
+    }
+    var e = 0
+    while e < len(g.fns)
+        invariant 0 <= e
+        decreases len(g.fns) - e
+    {
+        let ex = g.fns[e]
+        if ex.kind == "example" && 0 <= ex.unit && ex.unit < len(g.units) {
+            let nodes = g.units[ex.unit].p.nodes
+            var seen = array(len(nodes), false)
+            var stack = [ex.body]
+            var steps = 0
+            while len(stack) > 0 && steps < 10000000
+                invariant 0 <= steps
+                decreases 10000000 - steps
+            {
+                let k = stack[len(stack) - 1]
+                var rest = array(0, 0)
+                var t = 0
+                while t < len(stack) - 1
+                    invariant 0 <= t
+                    decreases len(stack) - t
+                {
+                    rest = push(rest, stack[t])
+                    t = t + 1
+                }
+                stack = rest
+                if 0 <= k && k < len(nodes) && k < len(seen) && !seen[k] {
+                    seen[k] = true
+                    let n = nodes[k]
+                    if n.kind == "call" && n.text == name && len(n.kids) == len(f.params) {
+                        var row = array(0, 0)
+                        var ok = true
+                        var a = 0
+                        while a < len(n.kids) && ok
+                            invariant 0 <= a
+                            decreases len(n.kids) - a
+                        {
+                            let l = literal_bits(nodes, n.kids[a])
+                            if l.ok {
+                                row = push(row, l.v)
+                            } else {
+                                ok = false
+                            }
+                            a = a + 1
+                        }
+                        if ok && !has_row(out, row) {
+                            out = push(out, Ints { vs: row })
+                        }
+                    }
+                    var c = len(n.kids) - 1
+                    while c >= 0
+                        invariant c < len(n.kids)
+                        decreases c + 1
+                    {
+                        stack = push(stack, n.kids[c])
+                        c = c - 1
+                    }
+                }
+                steps = steps + 1
+            }
+        }
+        e = e + 1
+    }
+    return out
+}
+
+struct LitBits {
+    ok: Bool,
+    v: Int,
+}
+
+// A scalar literal as a harness seed: an Int, a Bool as 0 or 1, an F64 as
+// its bits, or the negation of an Int or F64 literal.
+fn literal_bits(nodes: [parse.Node], k: Int) -> LitBits {
+    let none = LitBits { ok: false, v: 0 }
+    if k < 0 || k >= len(nodes) {
+        return none
+    }
+    let n = nodes[k]
+    if n.kind == "int" {
+        return LitBits { ok: true, v: n.num }
+    }
+    if n.kind == "bool" {
+        if n.text == "true" {
+            return LitBits { ok: true, v: 1 }
+        }
+        return LitBits { ok: true, v: 0 }
+    }
+    if n.kind == "float" {
+        return float_lit_bits(n.text, false)
+    }
+    if n.kind == "neg" && len(n.kids) == 1 && 0 <= n.kids[0] && n.kids[0] < len(nodes) && n.kids[0] != k {
+        let x = nodes[n.kids[0]]
+        if x.kind == "int" {
+            if x.num == -9223372036854775807 - 1 {
+                return none
+            }
+            return LitBits { ok: true, v: -x.num }
+        }
+        if x.kind == "float" {
+            return float_lit_bits(x.text, true)
+        }
+    }
+    return none
+}
+
+fn float_lit_bits(text: Str, neg: Bool) -> LitBits {
+    let bits = verify.float_bits(text)
+    if bits < 0 {
+        return LitBits { ok: false, v: 0 }
+    }
+    if neg {
+        return LitBits { ok: true, v: bits - 9223372036854775807 - 1 }
+    }
+    return LitBits { ok: true, v: bits }
+}
+
+fn has_row(rows: [Ints], row: [Int]) -> Bool {
+    var i = 0
+    while i < len(rows)
+        invariant 0 <= i
+        decreases len(rows) - i
+    {
+        if same_ints(rows[i].vs, row) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn same_ints(a: [Int], b: [Int]) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a) && i < len(b)
+        invariant 0 <= i
+        decreases len(a) - i
+    {
+        if a[i] != b[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}

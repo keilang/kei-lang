@@ -113,8 +113,9 @@ fn embedded_spec_is_up_to_date() {
     names.sort();
     let mut want = String::from(
         "// Package specdoc: the language reference for models and its proof\n\
-         // patterns (docs/spec), embedded for `kei spec`.\n\
-         // Generated from docs/spec by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n",
+         // patterns (docs/spec), embedded for `kei spec`, and the documents\n\
+         // `kei mcp` serves as resources.\n\
+         // Generated from docs by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n",
     );
     want.push_str(&format!("pub fn language() -> Str {{\n    return {}\n}}\n\n", lit(&read("docs/spec/kei.md"))));
     want.push_str(&format!("pub fn skill() -> Str {{\n    return {}\n}}\n\n", lit(&read("docs/spec/SKILL.md"))));
@@ -123,6 +124,17 @@ fn embedded_spec_is_up_to_date() {
     want.push_str("]\n}\n\n// The source of a proof pattern.\npub fn pattern(name: Str) -> Str {\n");
     for n in &names {
         want.push_str(&format!("    if name == \"{n}\" {{\n        return {}\n    }}\n", lit(&read(&format!("docs/spec/patterns/{n}")))));
+    }
+    want.push_str(
+        "    return \"\"\n}\n\n// A document `kei mcp` serves: agents, language, packages or concept.\npub fn doc(name: Str) -> Str {\n",
+    );
+    for (n, f) in [
+        ("agents", "AGENTS.md"),
+        ("language", "docs/03-language.md"),
+        ("packages", "docs/04-packages.md"),
+        ("concept", "docs/02-concept.md"),
+    ] {
+        want.push_str(&format!("    if name == \"{n}\" {{\n        return {}\n    }}\n", lit(&read(f))));
     }
     want.push_str("    return \"\"\n}\n");
     let path = root.join("compiler/specdoc/specdoc.kei");

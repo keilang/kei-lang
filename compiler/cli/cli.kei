@@ -362,6 +362,12 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     if cmd == "fmt" {
         return fmt_cmd(io, rest)
     }
+    if cmd == "mcp" {
+        return mcp_cmd(io, rest)
+    }
+    if cmd == "outputs" {
+        return outputs_cmd(io, rest)
+    }
     if cmd == "review" {
         return review_cmd(io, rest)
     }
