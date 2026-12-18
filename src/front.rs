@@ -72,6 +72,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/review.kei", include_str!("../compiler/cli/review.kei")),
     ("cli/outputs.kei", include_str!("../compiler/cli/outputs.kei")),
     ("cli/mcp.kei", include_str!("../compiler/cli/mcp.kei")),
+    ("cli/lsp.kei", include_str!("../compiler/cli/lsp.kei")),
     ("cli/vrest.kei", include_str!("../compiler/cli/vrest.kei")),
     ("cli/lean.kei", include_str!("../compiler/cli/lean.kei")),
     ("cli/infer.kei", include_str!("../compiler/cli/infer.kei")),
@@ -91,6 +92,13 @@ pub fn seed_header() -> String {
         seed_key()
     )
 }
+
+/// How keifront is compiled. Its tasks are OS threads, not light tasks
+/// (KEI_NO_FIBERS): they wait on child processes (z3, `kei verify`) and on
+/// standard input in calls that block the thread, and a light task blocked
+/// that way stops every task of its scheduler, so on one CPU `kei lsp`
+/// could not answer while it analyzes (ADR 0071, R6d17).
+const FRONT_CFLAGS: &str = "-O2 -s -DKEI_NO_FIBERS";
 
 /// A hash of the embedded sources.
 fn seed_key() -> String {
@@ -478,6 +486,6 @@ fn bootstrap(tmp: &Path, pkg: &Path) -> Result<PathBuf, String> {
     } else {
         std::fs::write(&c, SEED).map_err(|e| fail(format!("cannot write {}: {e}", c.display())))?;
     }
-    crate::compile_c(&c, &out, None, None, "-O2 -s").map_err(fail)?;
+    crate::compile_c(&c, &out, None, None, FRONT_CFLAGS).map_err(fail)?;
     Ok(out)
 }

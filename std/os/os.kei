@@ -23,6 +23,12 @@ pub extern fn read_stdin(con: Console) -> Str
 pub extern fn print(con: Console, s: Str)
 pub extern fn eprint(con: Console, s: Str)
 
+// Writes out what standard output holds. Output is buffered and written
+// when the buffer fills, before the program reads standard input, runs
+// another program or ends; a program that answers on standard output while
+// another of its tasks waits on standard input flushes after each answer.
+pub extern fn flush(con: Console)
+
 // Command-line arguments after the program name.
 pub extern fn args(vars: Env) -> [Str]
 
@@ -95,6 +101,31 @@ extern fn sys_read_line(con: Console) -> Str
 
 // 1 if the last `sys_read_line` call found no line (the input had ended).
 extern fn sys_stdin_ended(con: Console) -> Int
+
+// What `read_bytes` read: all the bytes asked for, or, if standard input
+// ended first, the bytes that were left.
+pub enum BytesResult {
+    Bytes(Str),
+    InputEnded(Str),
+}
+
+// Reads exactly n bytes of standard input, as a protocol that announces the
+// length of a message before it (such as `Content-Length:`) needs. It reads
+// from the same buffer as `read_line`, so a header line and the body after
+// it can be read in turn. Standard output is flushed first.
+pub fn read_bytes(con: Console, n: Int) -> BytesResult
+    requires 0 <= n
+{
+    let s = sys_read_bytes(con, n)
+    if len(s) == n {
+        return Bytes(s)
+    }
+    return InputEnded(s)
+}
+
+extern fn sys_read_bytes(con: Console, n: Int) -> Str
+    requires 0 <= n
+    ensures len(result) <= n
 
 // A program started by `start`, running alongside this one. Only the
 // thread that started it can talk to it.

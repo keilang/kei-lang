@@ -1,0 +1,1527 @@
+// `kei lsp` (ADR 0071, roadmap R6d17; roadmap D3): a Language Server
+// Protocol server over stdio, as src/lsp.rs served it.
+//
+// The editor shows what the command line shows. Opening or saving a file
+// runs `kei verify --json` on its package (with the proof cache, so only
+// changed functions are proved again) and publishes every diagnostic:
+// type errors, failed proofs with their counterexamples, and whether running
+// a counterexample reproduced the failure. On top of that, hover shows a
+// declaration and its proof status, go to definition finds declarations and
+// local bindings, and the fixes of `kei fix` are offered as quick fixes.
+//
+// Three parts, which share nothing and talk only through channels:
+//
+// - the reader reads the `Content-Length:` framed
+//   messages from standard input and passes each one on;
+// - the server owns all the state (open documents, the results of the last
+//   analysis of each target, the queue of targets) and is the only part
+//   that writes to standard output;
+// - the analyzer analyzes one target at a time, each in child processes,
+//   and always answers, so a crash in an analysis cannot stop the server.
+//
+// The server hands the analyzer a target only when it is idle, so neither
+// channel between them ever holds more than one item and the two cannot
+// wait on each other.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/encoding"
+
+// A message body larger than this is refused (the input is not a client).
+fn lsp_max_body() -> Int {
+    return 1073741824
+}
+
+// A declaration that hover and go to definition can find, named as the
+// loader names it (`f` in this package, `std/encoding.decode` in another);
+// generic instances are folded into their template's name.
+struct Sym {
+    name: Str,
+    kind: Str,
+    file: Str,
+    line: Int,
+    col: Int,
+}
+
+// What the analyzer found for a target. `ran` is false when `kei verify`
+// gave no JSON (it could not be run or it crashed); `has_syms` is false on
+// a load or type error, when the symbols of the last good run stay in use.
+struct Analyzed {
+    target: Str,
+    ran: Bool,
+    out: Str,
+    has_syms: Bool,
+    syms: [Sym],
+    files: [Str],
+}
+
+// The proof status of a function, summed over its generic instances.
+struct FnStatus {
+    name: Str,
+    proved: Int,
+    obligations: Int,
+    failed: Bool,
+    unknown: Bool,
+    is_prop: Bool,
+}
+
+// A quick fix: the file, the fix as `kei verify --json` gives it, and the
+// LSP diagnostic it repairs.
+struct QuickFix {
+    file: Str,
+    fix: json.Json,
+    diag: json.Json,
+}
+
+// What the last analysis of a target found.
+struct Analysis {
+    target: Str,
+    syms: [Sym],
+    status: [FnStatus],
+    // files that got diagnostics, to clear them on the next run
+    published: [Str],
+    fixes: [QuickFix],
+}
+
+// The text of an open document.
+struct Doc {
+    path: Str,
+    text: Str,
+}
+
+// The server's state.
+struct LspState {
+    version: Str,
+    docs: [Doc],
+    results: [Analysis],
+    // targets waiting for the analyzer, without repeats; the target being
+    // analyzed is not among them, so a save during its analysis runs it
+    // again afterwards
+    pending: [Str],
+    running: Bool,
+    shutdown: Bool,
+}
+
+// `keifront --cli lsp [--kei-version V]`.
+pub fn lsp_cmd(io: Io, args: [Str]) -> Int {
+    var version = ""
+    if len(args) >= 2 && args[0] == "--kei-version" {
+        version = args[1]
+    }
+    scope s {
+        let msgs: Chan<Str> = s.channel(64)
+        let jobs: Chan<Str> = s.channel(2)
+        let done: Chan<Analyzed> = s.channel(2)
+        s.spawn(serve, io, msgs, jobs, done, version)
+        s.spawn(analyze_all, io, jobs, done)
+        s.spawn(read_all, io, msgs)
+    }
+    // the server ends the program on `exit`; the input ended without one
+    return 1
+}
+
+// ---- reading messages
+
+// Passes on each message until the input ends or the server is gone.
+fn read_all(io: Io, msgs: Send<Str>) {
+    var go = true
+    var steps = 0
+    while go && steps < 1000000000
+        invariant 0 <= steps
+        decreases 1000000000 - steps
+    {
+        let m = read_message(io)
+        go = m.ok && msgs.send(m.body)
+        steps = steps + 1
+    }
+}
+
+struct Message {
+    ok: Bool,
+    body: Str,
+}
+
+fn no_message() -> Message {
+    return Message { ok: false, body: "" }
+}
+
+// One message: `Content-Length: N` headers, an empty line, N bytes.
+fn read_message(io: Console) -> Message {
+    var n = -1
+    var steps = 0
+    while steps < 1000
+        invariant 0 <= steps
+        decreases 1000 - steps
+    {
+        match os.read_line(io) {
+            os.Line(l0) => {
+                let l = trim(l0)
+                if l == "" {
+                    if n < 0 || n > lsp_max_body() {
+                        return no_message()
+                    }
+                    match os.read_bytes(io, n) {
+                        os.Bytes(b) => {
+                            return Message { ok: true, body: b }
+                        }
+                        os.InputEnded(b) => {
+                            return no_message()
+                        }
+                    }
+                }
+                let colon = find(l, ":")
+                if colon > 0 && lower(trim(substr(l, 0, colon))) == "content-length" {
+                    n = header_number(trim(substr(l, colon + 1, len(l))))
+                }
+            }
+            os.EndOfInput => {
+                return no_message()
+            }
+        }
+        steps = steps + 1
+    }
+    return no_message()
+}
+
+// A decimal header value, or -1.
+fn header_number(t: Str) -> Int
+    ensures -1 <= result
+{
+    if len(t) == 0 || len(t) > 12 {
+        return -1
+    }
+    var n = 0
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && 0 <= n && n < 10000000000000
+        decreases len(t) - i
+    {
+        let ch = t[i]
+        if ch < '0' || ch > '9' || n >= 1000000000000 {
+            return -1
+        }
+        n = n * 10 + (ch - '0')
+        i = i + 1
+    }
+    return n
+}
+
+fn lower(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        let ch = s[i]
+        if 'A' <= ch && ch <= 'Z' {
+            o = o + substr("abcdefghijklmnopqrstuvwxyz", ch - 'A', ch - 'A' + 1)
+        } else {
+            o = o + substr(s, i, i + 1)
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// ---- the server
+
+fn serve(io: Io, msgs: Recv<Str>, jobs: Send<Str>, done: Recv<Analyzed>, version: Str) {
+    var none_docs: [Doc] = []
+    var none_results: [Analysis] = []
+    var st = LspState { version: version, docs: none_docs, results: none_results, pending: array(0, ""), running: false, shutdown: false }
+    var steps = 0
+    while steps < 1000000000
+        invariant 0 <= steps
+        decreases 1000000000 - steps
+    {
+        select {
+            let m = msgs.recv() => {
+                match m {
+                    Some(body) => {
+                        st = on_message(io, st, body)
+                    }
+                    None => {
+                        // the input ended without `exit`
+                        os.exit(io, 1)
+                    }
+                }
+            }
+            let r = done.recv() => {
+                match r {
+                    Some(a) => {
+                        st.running = false
+                        st = on_analyzed(io, st, a)
+                    }
+                    None => {
+                        os.eprint(io, "kei lsp: the analyzer stopped\n")
+                        os.exit(io, 1)
+                    }
+                }
+            }
+        }
+        if !st.running && len(st.pending) > 0 {
+            let t = st.pending[0]
+            st.pending = drop_first(st.pending)
+            if jobs.send(t) {
+                st.running = true
+            }
+        }
+        steps = steps + 1
+    }
+}
+
+fn drop_first(xs: [Str]) -> [Str]
+    requires len(xs) > 0
+{
+    var out = array(0, "")
+    var i = 1
+    while i < len(xs)
+        invariant 1 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+// Queue a target unless it is already waiting.
+fn enqueue(st: LspState, t: Str) -> LspState {
+    var s = st
+    var i = 0
+    while i < len(s.pending)
+        invariant 0 <= i
+        decreases len(s.pending) - i
+    {
+        if s.pending[i] == t {
+            return s
+        }
+        i = i + 1
+    }
+    s.pending = push(s.pending, t)
+    return s
+}
+
+fn send_json(io: Console, v: json.Json) {
+    let body = compact(v)
+    os.print(io, "Content-Length: " + to_str(len(body)) + "\r\n\r\n" + body)
+    os.flush(io)
+}
+
+fn reply(io: Console, id: json.Json, r: json.Json) {
+    send_json(io, json.Obj([member("jsonrpc", text("2.0")), member("id", id), member("result", r)]))
+}
+
+fn on_message(io: Io, st0: LspState, body: Str) -> LspState {
+    var st = st0
+    var msg = json.Null
+    match json.parse(body) {
+        Ok(v) => {
+            msg = v
+        }
+        Err(e) => {
+            // a message that is not JSON is ignored
+            return st
+        }
+    }
+    let method = jtext(msg, "method")
+    let params = jfield(msg, "params")
+    let id = jfield(msg, "id")
+    let doc_path = uri_to_path(io, jtext(jfield(params, "textDocument"), "uri"))
+    if method == "initialize" {
+        reply(io, id, lsp_capabilities(st.version))
+    } else if method == "shutdown" {
+        st.shutdown = true
+        reply(io, id, json.Null)
+    } else if method == "exit" {
+        if st.shutdown {
+            os.exit(io, 0)
+        }
+        os.exit(io, 1)
+    } else if method == "textDocument/didOpen" {
+        if doc_path != "" {
+            st.docs = put_doc(st.docs, doc_path, jtext(jfield(params, "textDocument"), "text"))
+            st = enqueue(st, target_of(io, doc_path))
+        }
+    } else if method == "textDocument/didChange" {
+        let changes = items(params, "contentChanges")
+        if doc_path != "" && len(changes) > 0 {
+            st.docs = put_doc(st.docs, doc_path, jtext(changes[len(changes) - 1], "text"))
+        }
+    } else if method == "textDocument/didSave" {
+        if doc_path != "" {
+            st = enqueue(st, target_of(io, doc_path))
+        }
+    } else if method == "textDocument/didClose" {
+        if doc_path != "" {
+            st.docs = remove_doc(st.docs, doc_path)
+        }
+    } else if method == "textDocument/hover" || method == "textDocument/definition" || method == "textDocument/codeAction" {
+        var r = json.Null
+        if doc_path != "" {
+            let text0 = doc_text(io, st.docs, doc_path)
+            let k = find_result(st.results, target_of(io, doc_path))
+            if method == "textDocument/hover" {
+                r = hover(io, st.results, k, text0, jfield(params, "position"))
+            } else if method == "textDocument/definition" {
+                r = definition(io, st.results, k, doc_path, text0, jfield(params, "position"))
+            } else {
+                r = code_actions(io, st.results, k, doc_path, jfield(params, "range"))
+            }
+        }
+        reply(io, id, r)
+    } else if !json.is_null(id) {
+        // an unknown request gets an error; unknown notifications are ignored
+        let err = json.Obj([member("code", json.int(-32601)), member("message", text("unknown method `" + method + "`"))])
+        send_json(io, json.Obj([member("jsonrpc", text("2.0")), member("id", id), member("error", err)]))
+    }
+    return st
+}
+
+fn lsp_capabilities(version: Str) -> json.Json {
+    let save = json.Obj([member("includeText", json.Bool(false))])
+    let sync = json.Obj([member("openClose", json.Bool(true)), member("change", json.int(1)), member("save", save)])
+    let kinds = json.Obj([member("codeActionKinds", json.Arr([text("quickfix")]))])
+    let caps = json.Obj([member("textDocumentSync", sync), member("hoverProvider", json.Bool(true)), member("definitionProvider", json.Bool(true)),
+        member("codeActionProvider", kinds)])
+    let info = json.Obj([member("name", text("kei")), member("version", text(version))])
+    return json.Obj([member("capabilities", caps), member("serverInfo", info)])
+}
+
+fn put_doc(ds: [Doc], p: Str, t: Str) -> [Doc] {
+    var out = ds
+    var i = 0
+    while i < len(out)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        if out[i].path == p {
+            out[i] = Doc { path: p, text: t }
+            return out
+        }
+        i = i + 1
+    }
+    return push(out, Doc { path: p, text: t })
+}
+
+fn remove_doc(ds: [Doc], p: Str) -> [Doc] {
+    var none: [Doc] = []
+    var out = none
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i
+        decreases len(ds) - i
+    {
+        if ds[i].path != p {
+            out = push(out, ds[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The text of an open document, or the file on disk.
+fn doc_text(io: Fs, ds: [Doc], p: Str) -> Str {
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i
+        decreases len(ds) - i
+    {
+        if ds[i].path == p {
+            return ds[i].text
+        }
+        i = i + 1
+    }
+    return file_text(io, p)
+}
+
+fn file_text(io: Fs, p: Str) -> Str {
+    match fs.read(io, p) {
+        Ok(t) => {
+            return t
+        }
+        Err(e) => {
+            return ""
+        }
+    }
+}
+
+// The index of the result for target t, or -1.
+fn find_result(rs: [Analysis], t: Str) -> Int
+    ensures -1 <= result && result < len(rs)
+{
+    var i = 0
+    while i < len(rs)
+        invariant 0 <= i
+        decreases len(rs) - i
+    {
+        if rs[i].target == t {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// What to analyze for a file: its package directory inside a module, the
+// file itself otherwise (a directory of single-file programs, such as
+// `examples/`, is not a package).
+fn target_of(io: Fs, file: Str) -> Str {
+    let dir = path_parent(file)
+    var d = dir
+    var steps = 0
+    while d != "" && steps < 4096
+        invariant 0 <= steps
+        decreases 4096 - steps
+    {
+        if fs.is_file(io, path_join(d, "kei.mod")) {
+            return dir
+        }
+        let up = path_parent(d)
+        if up == d {
+            return file
+        }
+        d = up
+        steps = steps + 1
+    }
+    return file
+}
+
+// ---- analysis results
+
+fn on_analyzed(io: Io, st0: LspState, a: Analyzed) -> LspState {
+    var st = st0
+    var k = find_result(st.results, a.target)
+    if k < 0 {
+        var none_syms: [Sym] = []
+        var none_status: [FnStatus] = []
+        var none_fixes: [QuickFix] = []
+        st.results = push(st.results, Analysis { target: a.target, syms: none_syms, status: none_status, published: array(0, ""), fixes: none_fixes })
+        k = len(st.results) - 1
+    }
+    if !a.ran {
+        os.eprint(io, "kei lsp: could not analyze " + a.target + "\n")
+        return st
+    }
+    var out = json.Null
+    match json.parse(a.out) {
+        Ok(v) => {
+            out = v
+        }
+        Err(e) => {
+            os.eprint(io, "kei lsp: could not read the analysis of " + a.target + "\n")
+            return st
+        }
+    }
+    var r = st.results[k]
+    if a.has_syms {
+        r.syms = a.syms
+        r.status = statuses(items(out, "functions"))
+    }
+    r = publish(io, r, items(out, "diagnostics"), a.files)
+    st.results[k] = r
+    return st
+}
+
+// A generic instance `f<Int>` and a specialization `map@double` belong to
+// the declaration `f` / `map`.
+fn base_name(n: Str) -> Str {
+    var i = 0
+    while i < len(n)
+        invariant 0 <= i
+        decreases len(n) - i
+    {
+        if n[i] == '<' || n[i] == '@' {
+            return substr(n, 0, i)
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn statuses(fns: [json.Json]) -> [FnStatus] {
+    var none: [FnStatus] = []
+    var out = none
+    var i = 0
+    while i < len(fns)
+        invariant 0 <= i
+        decreases len(fns) - i
+    {
+        let f = fns[i]
+        let name = base_name(jtext(f, "name"))
+        var k = 0
+        while k < len(out) && out[k].name != name
+            invariant 0 <= k
+            decreases len(out) - k
+        {
+            k = k + 1
+        }
+        if k == len(out) {
+            out = push(out, FnStatus { name: name, proved: 0, obligations: 0, failed: false, unknown: false, is_prop: false })
+        }
+        if k < len(out) {
+            var s = out[k]
+            s.proved = add_small(s.proved, jint(f, "proved"))
+            s.obligations = add_small(s.obligations, jint(f, "obligations"))
+            s.is_prop = s.is_prop || jtext(f, "kind") == "property"
+            let status = jtext(f, "status")
+            if status == "failed" {
+                s.failed = true
+            } else if status == "unknown" {
+                s.unknown = true
+            }
+            out[k] = s
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn add_small(a: Int, b: Int) -> Int {
+    if small(a) && small(b) {
+        return a + b
+    }
+    return a
+}
+
+fn jint(v: json.Json, key: Str) -> Int {
+    match json.as_int(jfield(v, key)) {
+        Some(n) => {
+            return n
+        }
+        None => {
+            return 0
+        }
+    }
+}
+
+// ---- the analyzer
+
+fn analyze_all(io: Io, jobs: Recv<Str>, done: Send<Analyzed>) {
+    var go = true
+    var steps = 0
+    while go && steps < 1000000000
+        invariant 0 <= steps
+        decreases 1000000000 - steps
+    {
+        match jobs.recv() {
+            Some(t) => {
+                go = done.send(analyze(io, t))
+            }
+            None => {
+                go = false
+            }
+        }
+        steps = steps + 1
+    }
+}
+
+// Load, type-check and verify a target: `kei verify --json` in a child
+// process for the diagnostics and proof statuses, and the declarations of
+// the program for hover and go to definition.
+fn analyze(io: Io, target: Str) -> Analyzed {
+    var none_syms: [Sym] = []
+    let bin = os.env(io, "KEI_BIN")
+    let o = os.run_io(io, ["sh", "-c", "exec \"$0\" verify --json \"$1\" 2>/dev/null", bin, target], "")
+    let ran = bin != "" && starts(trim_start(o.out), "{")
+    let f = front(io, target)
+    if !f.ok {
+        return Analyzed { target: target, ran: ran, out: o.out, has_syms: false, syms: none_syms, files: own_files(io, target) }
+    }
+    let g = program(f.core)
+    return Analyzed { target: target, ran: ran, out: o.out, has_syms: true, syms: symbols(io, g), files: absolute_files(io, g.files) }
+}
+
+fn absolute_files(io: Fs, fs0: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(fs0)
+        invariant 0 <= i
+        decreases len(fs0) - i
+    {
+        out = push(out, absolute(io, fs0[i]))
+        i = i + 1
+    }
+    return out
+}
+
+// The files of a target that did not load: the file itself, or the `.kei`
+// files of the package directory.
+fn own_files(io: Fs, target: Str) -> [Str] {
+    if !fs.is_dir(io, target) {
+        return [target]
+    }
+    var out = array(0, "")
+    let es = dir_entries(io, target)
+    var i = 0
+    while i < len(es)
+        invariant 0 <= i
+        decreases len(es) - i
+    {
+        if !es[i].dir && ends(es[i].name, ".kei") {
+            out = push(out, path_join(target, es[i].name))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The absolute form of a path, symbolic links resolved where it exists.
+fn absolute(io: Fs, p: Str) -> Str {
+    let r = os.real_path(io, p)
+    if r != "" {
+        return r
+    }
+    return p
+}
+
+fn symbols(io: Fs, g: Prog) -> [Sym] {
+    var out: [Sym] = []
+    var i = 0
+    while i < len(g.decls)
+        invariant 0 <= i
+        decreases len(g.decls) - i
+    {
+        let d = g.decls[i]
+        if 0 <= d.file && d.file < len(g.files) && d.line > 0 {
+            let file = absolute(io, g.files[d.file])
+            if fs.is_file(io, file) {
+                if d.what == "fn" {
+                    let short = ls_last_part(d.name)
+                    if !starts(short, "lambda_") && !generated_eq(d.name) {
+                        out = add_sym(out, Sym { name: base_name(d.name), kind: fn_kind(d.kind), file: file, line: d.line, col: d.col })
+                    }
+                } else {
+                    out = add_sym(out, Sym { name: base_name(d.name), kind: d.what, file: file, line: d.line, col: d.col })
+                    if d.what == "enum" {
+                        out = add_variants(out, g, d, file)
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Variants have no position of their own: their enum's.
+fn add_variants(syms: [Sym], g: Prog, d: Decl, file: Str) -> [Sym] {
+    var out = syms
+    let name = sx_word(g.c, d.node, 2)
+    var prefix = ""
+    let dot = ls_last_dot(name)
+    if dot >= 0 {
+        prefix = substr(name, 0, dot + 1)
+    }
+    let list = sx_at(g.c, sx_kid(g.c, d.node, 3))
+    var i = 1
+    while i < len(list.kids)
+        invariant 1 <= i
+        decreases len(list.kids) - i
+    {
+        out = add_sym(out, Sym { name: prefix + sx_word(g.c, list.kids[i], 0), kind: "variant", file: file, line: d.line, col: d.col })
+        i = i + 1
+    }
+    return out
+}
+
+fn ls_last_dot(s: Str) -> Int
+    ensures -1 <= result && result < len(s)
+{
+    var i = len(s) - 1
+    while i >= 0
+        invariant i < len(s)
+        decreases i + 1
+    {
+        if s[i] == '.' {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+fn ls_last_part(s: Str) -> Str {
+    let dot = ls_last_dot(s)
+    return substr(s, dot + 1, len(s))
+}
+
+fn fn_kind(k: Str) -> Str {
+    if k == "spec" || k == "lemma" || k == "example" || k == "property" || k == "extern" {
+        return k
+    }
+    return "function"
+}
+
+fn add_sym(syms: [Sym], s: Sym) -> [Sym] {
+    var i = 0
+    while i < len(syms)
+        invariant 0 <= i
+        decreases len(syms) - i
+    {
+        if syms[i].name == s.name && syms[i].file == s.file && syms[i].line == s.line {
+            return syms
+        }
+        i = i + 1
+    }
+    return push(syms, s)
+}
+
+// Find the declaration a word refers to: `name` in this package, or
+// `alias.name` in an imported one (`std/encoding.decode` for
+// `encoding.decode`); -1 if none.
+fn sym_lookup(syms: [Sym], word: Str) -> Int
+    ensures -1 <= result && result < len(syms)
+{
+    let qualified = find(word, ".") >= 0
+    let tail = "/" + word
+    var i = 0
+    while i < len(syms)
+        invariant 0 <= i
+        decreases len(syms) - i
+    {
+        let n = syms[i].name
+        if n == word || (qualified && ends(n, tail)) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// ---- positions
+
+// The number of UTF-16 code units of a character (LSP counts in them; Kei
+// counts characters).
+fn utf16_len(c: Str) -> Int
+    ensures 1 <= result && result <= 2
+{
+    if len(c) >= 4 {
+        return 2
+    }
+    return 1
+}
+
+// The UTF-16 column of the first `k` characters of cs.
+fn utf16_col(cs: [Str], k: Int) -> Int {
+    var n = 0
+    var i = 0
+    while i < k && i < len(cs)
+        invariant 0 <= i && 0 <= n
+        decreases len(cs) - i
+    {
+        if n < big() {
+            n = n + utf16_len(cs[i])
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn char_index(cs: [Str], units: Int) -> Int
+    ensures 0 <= result && result <= len(cs)
+{
+    var n = 0
+    var i = 0
+    while i < len(cs)
+        invariant 0 <= i && i <= len(cs) && 0 <= n
+        decreases len(cs) - i
+    {
+        if n >= units {
+            return i
+        }
+        if n < big() {
+            n = n + utf16_len(cs[i])
+        }
+        i = i + 1
+    }
+    return len(cs)
+}
+
+// The line `l` (from 0) of a text, or "" (and `found` false).
+struct LineAt {
+    found: Bool,
+    text: Str,
+}
+
+fn line_at(t: Str, l: Int) -> LineAt {
+    let ls = lines(t)
+    if 0 <= l && l < len(ls) {
+        return LineAt { found: true, text: ls[l] }
+    }
+    return LineAt { found: false, text: "" }
+}
+
+// The (possibly qualified) name under the cursor: on `decode` in
+// `encoding.decode` it is `encoding.decode`, on `encoding` just `encoding`.
+struct LspWord {
+    found: Bool,
+    line: Int,
+    word: Str,
+}
+
+fn no_lsp_word() -> LspWord {
+    return LspWord { found: false, line: 0, word: "" }
+}
+
+fn lsp_word_at(t: Str, pos: json.Json) -> LspWord {
+    let lj = json.as_int(jfield(pos, "line"))
+    let cj = json.as_int(jfield(pos, "character"))
+    var l = 0
+    var units = 0
+    match lj {
+        Some(x) => {
+            l = x
+        }
+        None => {
+            return no_lsp_word()
+        }
+    }
+    match cj {
+        Some(x) => {
+            units = x
+        }
+        None => {
+            return no_lsp_word()
+        }
+    }
+    if l < 0 || units < 0 {
+        return no_lsp_word()
+    }
+    let la = line_at(t, l)
+    if !la.found {
+        return no_lsp_word()
+    }
+    let cs = chars(la.text)
+    var s = char_index(cs, units)
+    if s >= len(cs) || !is_word(cs[s]) {
+        if s > 0 && is_word(cs[s - 1]) {
+            s = s - 1
+        } else {
+            return no_lsp_word()
+        }
+    }
+    var e = s
+    while e < len(cs) && is_word(cs[e])
+        invariant s <= e && e <= len(cs)
+        decreases len(cs) - e
+    {
+        e = e + 1
+    }
+    while s > 0 && (is_word(cs[s - 1]) || (cs[s - 1] == "." && s >= 2 && is_word(cs[s - 2])))
+        invariant 0 <= s && s <= e
+        decreases s
+    {
+        s = s - 1
+    }
+    let w = join(cs, s, e)
+    if len(w) > 0 && '0' <= w[0] && w[0] <= '9' {
+        return no_lsp_word()
+    }
+    return LspWord { found: true, line: l, word: w }
+}
+
+fn lsp_position(line: Int, ch: Int) -> json.Json {
+    return json.Obj([member("line", json.int(line)), member("character", json.int(ch))])
+}
+
+fn range(line: Int, col: Int, end_col: Int) -> json.Json {
+    return json.Obj([member("start", lsp_position(line, col)), member("end", lsp_position(line, end_col))])
+}
+
+// The range of the word at a Kei position (line and character from 1).
+fn word_range(src: Str, line: Int, col: Int) -> json.Json {
+    if line <= 0 || !small(line) || !small(col) {
+        return range(0, 0, 0)
+    }
+    let la = line_at(src, line - 1)
+    let cs = chars(la.text)
+    var start = col - 1
+    if start < 0 {
+        start = 0
+    }
+    if start > len(cs) {
+        start = len(cs)
+    }
+    var end = start
+    if start < len(cs) && is_word(cs[start]) {
+        while end < len(cs) && is_word(cs[end])
+            invariant start <= end && end <= len(cs)
+            decreases len(cs) - end
+        {
+            end = end + 1
+        }
+    }
+    if end == start && start < len(cs) {
+        end = start + 1
+    }
+    return range(line - 1, utf16_col(cs, start), utf16_col(cs, end))
+}
+
+// ---- diagnostics
+
+// Publish the diagnostics of an analysis and keep their quick fixes.
+fn publish(io: Io, r0: Analysis, diags: [json.Json], files: [Str]) -> Analysis {
+    var r = r0
+    var none_fixes: [QuickFix] = []
+    var fixes = none_fixes
+    var by_file = array(0, "")
+    var lists = array(0, json.Arr([]))
+    var src_names = array(0, "")
+    var srcs = array(0, "")
+    var i = 0
+    while i < len(diags)
+        invariant 0 <= i
+        decreases len(diags) - i
+    {
+        let d = diags[i]
+        let f = jtext(d, "file")
+        if f != "" {
+            let file = absolute(io, f)
+            var si = index_of(src_names, file)
+            if si < 0 {
+                src_names = push(src_names, file)
+                srcs = push(srcs, file_text(io, file))
+                si = len(srcs) - 1
+            }
+            var src = ""
+            if 0 <= si && si < len(srcs) {
+                src = srcs[si]
+            }
+            let ld = lsp_diag(d, src)
+            match json.get(d, "fix") {
+                Some(fx) => {
+                    fixes = push(fixes, QuickFix { file: file, fix: fx, diag: ld })
+                }
+                None => {}
+            }
+            var k = index_of(by_file, file)
+            if k < 0 {
+                by_file = push(by_file, file)
+                lists = push(lists, json.Arr([]))
+                k = len(lists) - 1
+            }
+            if 0 <= k && k < len(lists) {
+                lists[k] = json.Arr(push(arr_of(lists[k]), ld))
+            }
+        }
+        i = i + 1
+    }
+    // the target's own files always get an answer, even an empty one, and
+    // files that had diagnostics last time and have none now are cleared
+    var j = 0
+    while j < len(files)
+        invariant 0 <= j
+        decreases len(files) - j
+    {
+        if under(files[j], r.target) && index_of(by_file, files[j]) < 0 {
+            by_file = push(by_file, files[j])
+            lists = push(lists, json.Arr([]))
+        }
+        j = j + 1
+    }
+    j = 0
+    while j < len(r.published)
+        invariant 0 <= j
+        decreases len(r.published) - j
+    {
+        if index_of(by_file, r.published[j]) < 0 {
+            by_file = push(by_file, r.published[j])
+            lists = push(lists, json.Arr([]))
+        }
+        j = j + 1
+    }
+    var published = array(0, "")
+    var k = 0
+    while k < len(by_file) && k < len(lists)
+        invariant 0 <= k
+        decreases len(by_file) - k
+    {
+        if len(arr_of(lists[k])) > 0 {
+            published = push(published, by_file[k])
+        }
+        let params = json.Obj([member("uri", text(path_to_uri(by_file[k]))), member("diagnostics", lists[k])])
+        send_json(io, json.Obj([member("jsonrpc", text("2.0")), member("method", text("textDocument/publishDiagnostics")), member("params", params)]))
+        k = k + 1
+    }
+    r.published = published
+    r.fixes = fixes
+    return r
+}
+
+// f is t or a file below the directory t.
+fn under(f: Str, t: Str) -> Bool {
+    return f == t || starts(f, t + "/")
+}
+
+fn index_of(xs: [Str], x: Str) -> Int
+    ensures -1 <= result && result < len(xs)
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn arr_of(v: json.Json) -> [json.Json] {
+    match v {
+        json.Arr(xs) => {
+            return xs
+        }
+        _ => {
+            var none = array(0, json.Null)
+            return none
+        }
+    }
+}
+
+// The LSP diagnostic of a `kei verify --json` diagnostic: the message with
+// the counterexample, what running it showed, and the hint.
+fn lsp_diag(d: json.Json, src: Str) -> json.Json {
+    var message = jtext(d, "message")
+    let cex = items(d, "counterexample")
+    if len(cex) > 0 {
+        var parts = ""
+        var i = 0
+        while i < len(cex)
+            invariant 0 <= i
+            decreases len(cex) - i
+        {
+            if i > 0 {
+                parts = parts + ", "
+            }
+            parts = parts + str_of(json_at(cex[i], 0)) + " = " + str_of(json_at(cex[i], 1))
+            i = i + 1
+        }
+        message = message + "\ncounterexample: " + parts
+    }
+    let note = jtext(jfield(d, "replay"), "note")
+    if note != "" {
+        message = message + "\n" + note
+    }
+    let hint = jtext(d, "hint")
+    if hint != "" {
+        message = message + "\nhint: " + hint
+    }
+    var severity = 2
+    if jtext(d, "severity") == "error" {
+        severity = 1
+    }
+    return json.Obj([member("range", word_range(src, jint(d, "line"), jint(d, "col"))), member("severity", json.int(severity)),
+        member("code", text(jtext(d, "code"))), member("source", text("kei")), member("message", text(message))])
+}
+
+fn json_at(v: json.Json, k: Int) -> json.Json {
+    match json.at(v, k) {
+        Some(x) => {
+            return x
+        }
+        None => {
+            return json.Null
+        }
+    }
+}
+
+fn str_of(v: json.Json) -> Str {
+    return str_or_empty(v)
+}
+
+// ---- hover, definition, quick fixes
+
+fn is_fn_kind(k: Str) -> Bool {
+    return k == "function" || k == "spec" || k == "property" || k == "lemma" || k == "example" || k == "extern"
+}
+
+// The declaration's source lines: a function up to its body, a struct or an
+// enum up to its closing brace, a type alias on its line.
+fn declaration(io: Fs, s: Sym) -> Str {
+    var out = array(0, "")
+    if !small(s.line) {
+        return ""
+    }
+    let ls = lines(file_text(io, s.file))
+    let is_fn = is_fn_kind(s.kind)
+    var i = s.line - 1
+    var taken = 0
+    while 0 <= i && i < len(ls) && taken < 16
+        invariant 0 <= taken
+        decreases 16 - taken
+    {
+        let t = trim_end(ls[i])
+        if is_fn && trim(t) == "{" {
+            return join_lines(out)
+        }
+        if is_fn && ends(t, "{") {
+            out = push(out, trim_end(substr(t, 0, len(t) - 1)))
+            return join_lines(out)
+        }
+        out = push(out, t)
+        // a one-line declaration, or the closing brace of a multi-line one
+        if !is_fn && (s.kind == "type" || contains(t, "}") || !contains(t, "{") && len(out) == 1) {
+            return join_lines(out)
+        }
+        i = i + 1
+        taken = taken + 1
+    }
+    return join_lines(out)
+}
+
+fn join_lines(ls: [Str]) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        if i > 0 {
+            o = o + "\n"
+        }
+        o = o + ls[i]
+        i = i + 1
+    }
+    return o
+}
+
+fn find_status(ss: [FnStatus], name: Str) -> Int
+    ensures -1 <= result && result < len(ss)
+{
+    var i = 0
+    while i < len(ss)
+        invariant 0 <= i
+        decreases len(ss) - i
+    {
+        if ss[i].name == name {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn hover(io: Fs, rs: [Analysis], k: Int, t: Str, pos: json.Json) -> json.Json {
+    if k < 0 || k >= len(rs) {
+        return json.Null
+    }
+    let a = rs[k]
+    let w = lsp_word_at(t, pos)
+    if !w.found {
+        return json.Null
+    }
+    let si = sym_lookup(a.syms, w.word)
+    if si < 0 {
+        return json.Null
+    }
+    let s = a.syms[si]
+    var md = "```kei\n" + declaration(io, s) + "\n```"
+    var status = ""
+    if s.kind == "spec" {
+        status = "specification function: used only in contracts"
+    } else if s.kind == "extern" {
+        status = "extern: implemented outside Kei and trusted, not proved"
+    } else if s.kind == "variant" {
+        status = "variant of an enum declared at line " + to_str(s.line)
+    } else {
+        let fi = find_status(a.status, s.name)
+        if fi >= 0 {
+            let st = a.status[fi]
+            let n = to_str(st.proved) + "/" + to_str(st.obligations) + " obligations"
+            if st.failed {
+                status = "**not proved** (" + n + "); see the diagnostics for the counterexample"
+            } else if st.unknown {
+                status = "**not decided** by the solver (" + n + ")"
+            } else if st.is_prop && st.proved < st.obligations {
+                status = "property **not proved** (" + n + "); `kei test` checks it"
+            } else {
+                status = "**proved** (" + n + ")"
+            }
+        }
+    }
+    if status != "" {
+        md = md + "\n\n" + status
+    }
+    return json.Obj([member("contents", json.Obj([member("kind", text("markdown")), member("value", text(md))]))])
+}
+
+fn location(file: Str, line: Int, start: Int, end: Int, src: Str) -> json.Json {
+    let cs = chars(line_at(src, line).text)
+    return json.Obj([member("uri", text(path_to_uri(file))), member("range", range(line, utf16_col(cs, start), utf16_col(cs, end)))])
+}
+
+fn definition(io: Fs, rs: [Analysis], k: Int, file: Str, t: Str, pos: json.Json) -> json.Json {
+    let w = lsp_word_at(t, pos)
+    if !w.found {
+        return json.Null
+    }
+    let n = len(chars(w.word))
+    // Kei has no shadowing, so a name is either local or declared at the top
+    if find(w.word, ".") < 0 {
+        let b = local_binding(t, w.line, w.word)
+        if b.found && small(b.col) && small(n) {
+            return location(file, b.line, b.col, b.col + n, t)
+        }
+    }
+    if k < 0 || k >= len(rs) {
+        return json.Null
+    }
+    let si = sym_lookup(rs[k].syms, w.word)
+    if si < 0 {
+        return json.Null
+    }
+    let s = rs[k].syms[si]
+    if !small(s.line) || !small(s.col) {
+        return json.Null
+    }
+    let src = file_text(io, s.file)
+    let line = s.line - 1
+    let short = ls_last_part(s.name)
+    let sn = len(chars(short))
+    // point at the name in the declaration line, after the keyword
+    let cs = chars(line_at(src, line).text)
+    var start = s.col - 1
+    if start < 0 {
+        start = 0
+    }
+    if start <= len(cs) {
+        let at = find_word(cs, short, start)
+        if at >= 0 {
+            start = at
+        }
+    }
+    if !small(start) || !small(sn) {
+        return json.Null
+    }
+    return location(s.file, line, start, start + sn, src)
+}
+
+// The first whole-word occurrence of `w` in cs at or after `from`, or -1.
+fn find_word(cs: [Str], w: Str, from: Int) -> Int
+    requires 0 <= from
+    ensures result == -1 || (from <= result && result <= len(cs))
+{
+    let wc = chars(w)
+    if len(wc) == 0 {
+        return -1
+    }
+    var i = from
+    while i < len(cs) && len(wc) <= len(cs) - i
+        invariant from <= i
+        decreases len(cs) - i
+    {
+        let e = i + len(wc)
+        if chars_start(cs, i, w) && (i == 0 || !is_word(cs[i - 1])) && (e == len(cs) || !is_word(cs[e])) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+struct Binding {
+    found: Bool,
+    line: Int,
+    col: Int,
+}
+
+fn is_decl_line(t0: Str) -> Bool {
+    var t = trim_start(t0)
+    if starts(t, "pub ") {
+        t = trim_start(substr(t, 4, len(t)))
+    }
+    return starts(t, "fn ") || starts(t, "spec fn ") || starts(t, "property ")
+}
+
+// A binding of `name` in the function around line `l`: a parameter of its
+// signature, or `let`/`var`/`forall`/`exists` above the cursor.
+fn local_binding(t: Str, l: Int, name: Str) -> Binding {
+    let none = Binding { found: false, line: 0, col: 0 }
+    let ls = lines(t)
+    if len(ls) == 0 || l < 0 {
+        return none
+    }
+    var start = l
+    if start > len(ls) - 1 {
+        start = len(ls) - 1
+    }
+    while start >= 0 && !is_decl_line(ls[start])
+        invariant start < len(ls)
+        decreases start + 1
+    {
+        start = start - 1
+    }
+    if start < 0 {
+        return none
+    }
+    let nl = len(chars(name))
+    var in_sig = true
+    var found = none
+    var i = start
+    while i <= l && i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let cs = chars(ls[i])
+        var from = 0
+        while from < len(cs)
+            invariant 0 <= from
+            decreases len(cs) - from
+        {
+            let at = find_word(cs, name, from)
+            if at < 0 || nl < 1 || nl > len(cs) - at {
+                from = len(cs)
+            } else {
+                let b = trim_end(join(cs, 0, at))
+                let after = trim_start(join(cs, at + nl, len(cs)))
+                let binds = ends(b, "let") || ends(b, "var") || ends(b, "forall") || ends(b, "exists")
+                    || (in_sig && starts(after, ":") && (ends(b, "(") || ends(b, ",") || ends(b, "inout")))
+                if binds {
+                    found = Binding { found: true, line: i, col: at }
+                }
+                from = at + 1
+            }
+        }
+        if in_sig && ends(trim_end(ls[i]), "{") {
+            in_sig = false
+        }
+        i = i + 1
+    }
+    return found
+}
+
+fn code_actions(io: Fs, rs: [Analysis], k: Int, file: Str, want: json.Json) -> json.Json {
+    var out = array(0, json.Null)
+    if k < 0 || k >= len(rs) {
+        return json.Arr(out)
+    }
+    let fixes = rs[k].fixes
+    let lo = jint(jfield(want, "start"), "line")
+    let hi = jint(jfield(want, "end"), "line")
+    let ls = lines(file_text(io, file))
+    var i = 0
+    while i < len(fixes)
+        invariant 0 <= i
+        decreases len(fixes) - i
+    {
+        let q = fixes[i]
+        let dl = jint(jfield(jfield(q.diag, "range"), "start"), "line")
+        if q.file == file && lo <= dl && dl <= hi {
+            let es = items(q.fix, "edits")
+            var edits = array(0, json.Null)
+            var j = 0
+            while j < len(es)
+                invariant 0 <= j
+                decreases len(es) - j
+            {
+                let e = es[j]
+                let r = json.Obj([member("start", edit_pos(ls, jint(e, "line"), jint(e, "col"))), member("end", edit_pos(ls, jint(e, "end_line"), jint(e, "end_col")))])
+                edits = push(edits, json.Obj([member("range", r), member("newText", text(jtext(e, "text")))]))
+                j = j + 1
+            }
+            let changes = json.Obj([member(path_to_uri(file), json.Arr(edits))])
+            out = push(out, json.Obj([member("title", text(jtext(q.fix, "description"))), member("kind", text("quickfix")), member("diagnostics", json.Arr([q.diag])),
+                member("isPreferred", json.Bool(true)), member("edit", json.Obj([member("changes", changes)]))]))
+        }
+        i = i + 1
+    }
+    return json.Arr(out)
+}
+
+// An edit position (line and column from 1) as an LSP position.
+fn edit_pos(ls: [Str], line: Int, col: Int) -> json.Json {
+    if !small(line) || !small(col) {
+        return lsp_position(0, 0)
+    }
+    var t = ""
+    if 1 <= line && line <= len(ls) {
+        t = ls[line - 1]
+    }
+    var c = col - 1
+    if c < 0 {
+        c = 0
+    }
+    var l = line - 1
+    if !small(l) {
+        l = 0
+    }
+    return lsp_position(l, utf16_col(chars(t), c))
+}
+
+// ---- URIs
+
+// The path of a `file://` URI, with symbolic links resolved where it
+// exists; "" for other URIs and malformed ones.
+fn uri_to_path(io: Fs, uri: Str) -> Str {
+    if !starts(uri, "file://") {
+        return ""
+    }
+    let rest = substr(uri, 7, len(uri))
+    // the bytes of the path, as hex digits
+    var hex = ""
+    var i = 0
+    while i < len(rest)
+        invariant 0 <= i
+        decreases len(rest) - i
+    {
+        if rest[i] == '%' && i + 2 < len(rest) && encoding.is_hex_digit(rest[i + 1]) && encoding.is_hex_digit(rest[i + 2]) {
+            hex = hex + substr(rest, i + 1, i + 3)
+            i = i + 3
+        } else {
+            hex = hex + hex2(rest[i])
+            i = i + 1
+        }
+    }
+    var s = ""
+    match encoding.hex_decode(hex) {
+        Ok(t) => {
+            s = t
+        }
+        Err(e) => {
+            return ""
+        }
+    }
+    // file:///C:/x on Windows
+    if len(s) > 2 && s[0] == '/' && s[2] == ':' {
+        s = substr(s, 1, len(s))
+    }
+    return absolute(io, s)
+}
+
+fn path_to_uri(p: Str) -> Str {
+    var out = "file:///"
+    if starts(p, "/") {
+        out = "file://"
+    }
+    var i = 0
+    while i < len(p)
+        invariant 0 <= i
+        decreases len(p) - i
+    {
+        let b = p[i]
+        if b == '\\' {
+            out = out + "/"
+        } else if ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9') || b == '/' || b == '-' || b == '_' || b == '.' || b == '~' || b == ':' {
+            out = out + substr(p, i, i + 1)
+        } else {
+            out = out + "%" + hex2(b)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn hex2(b: Int) -> Str {
+    let ds = "0123456789ABCDEF"
+    var v = b
+    if v < 0 || v > 255 {
+        v = 0
+    }
+    return substr(ds, v / 16, v / 16 + 1) + substr(ds, v % 16, v % 16 + 1)
+}

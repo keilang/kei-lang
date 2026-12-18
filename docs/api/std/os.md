@@ -13,6 +13,7 @@ part of the trusted base listed by `kei cert`.
 - [`Status`](#status)
 - [`Output`](#output)
 - [`LineResult`](#lineresult)
+- [`BytesResult`](#bytesresult)
 - [`Child`](#child)
 - [`Reply`](#reply)
 - [`read_file`](#read_file)
@@ -20,6 +21,7 @@ part of the trusted base listed by `kei cert`.
 - [`read_stdin`](#read_stdin)
 - [`print`](#print)
 - [`eprint`](#eprint)
+- [`flush`](#flush)
 - [`args`](#args)
 - [`exit`](#exit)
 - [`list_dir`](#list_dir)
@@ -27,6 +29,7 @@ part of the trusted base listed by `kei cert`.
 - [`run`](#run)
 - [`run_io`](#run_io)
 - [`read_line`](#read_line)
+- [`read_bytes`](#read_bytes)
 - [`start`](#start)
 - [`exchange`](#exchange)
 - [`stop`](#stop)
@@ -86,6 +89,18 @@ pub enum LineResult {
 ```
 
 A line of standard input, or the end of it.
+
+### `BytesResult`
+
+```kei
+pub enum BytesResult {
+    Bytes(Str),
+    InputEnded(Str),
+}
+```
+
+What `read_bytes` read: all the bytes asked for, or, if standard input
+ended first, the bytes that were left.
 
 ### `Child`
 
@@ -151,6 +166,17 @@ Writes to standard output / standard error without a newline.
 pub extern fn eprint(con: Console, s: Str)
 ```
 
+### `flush`
+
+```kei
+pub extern fn flush(con: Console)
+```
+
+Writes out what standard output holds. Output is buffered and written
+when the buffer fills, before the program reads standard input, runs
+another program or ends; a program that answers on standard output while
+another of its tasks waits on standard input flushes after each answer.
+
 ### `args`
 
 ```kei
@@ -215,6 +241,18 @@ pub fn read_line(con: Console) -> LineResult
 Reads one line of standard input, without its line break. Standard
 output is flushed first, so a program that answers requests line by line
 shows each answer before it waits for the next request.
+
+### `read_bytes`
+
+```kei
+pub fn read_bytes(con: Console, n: Int) -> BytesResult
+    requires 0 <= n
+```
+
+Reads exactly n bytes of standard input, as a protocol that announces the
+length of a message before it (such as `Content-Length:`) needs. It reads
+from the same buffer as `read_line`, so a header line and the body after
+it can be read in turn. Standard output is flushed first.
 
 ### `start`
 

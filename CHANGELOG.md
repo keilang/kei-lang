@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 追加
+- `kei lsp` を Kei 製にした（ロードマップ R6d17、ADR 0071）: 読み取り・応答・解析を別々のタスクにし、チャネルだけでやり取りする。解析中もホバーや「定義へ移動」に答える。これで Rust で動くコマンドはなくなった。`KEI_RUST_CLI=1` で Rust 版に戻せる
+- `std/os` に `read_bytes`（標準入力から指定したバイト数を読む。`BytesResult`）と `flush`（標準出力を書き出す）を追加した
 - `kei mcp` と `kei __outputs` を Kei 製にした（ロードマップ R6d16、ADR 0071）: MCP サーバーの応答と、`kei review` が新旧の本体を同じ入力で比べるための実行を `keifront` が行う。MCP で出す文書は生成パッケージ `compiler/specdoc` に埋め込む。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei review` を Kei 製にした（ロードマップ R6d15、ADR 0071）: 変更されたパッケージの証明書をマージベースのものと比べ、人が読むべき変更を `keifront` が並べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei fmt`・`kei spec`・`kei doc` を Kei 製にした（ロードマップ R6d14、ADR 0071）: 対象ファイルの収集と報告を `keifront` が行う。`kei spec` の文書は生成パッケージ `compiler/specdoc` に埋め込み、`kei doc std` は埋め込んだ標準ライブラリのソースを一時ファイルなしで読む。`KEI_RUST_CLI=1` で Rust 版に戻せる

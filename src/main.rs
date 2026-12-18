@@ -246,6 +246,7 @@ fn main() {
         }
         "mcp" if !front::rust_cli() => exit(kei_cli_or_fail(&["mcp", "--kei-version", env!("CARGO_PKG_VERSION")], &[])),
         "mcp" => exit(mcp::serve()),
+        "lsp" if !front::rust_cli() => exit(kei_cli_or_fail(&["lsp", "--kei-version", env!("CARGO_PKG_VERSION")], &[])),
         "lsp" => {
             let code = lsp::serve();
             verify::shutdown_workers();
