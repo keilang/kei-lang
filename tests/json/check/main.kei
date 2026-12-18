@@ -1,7 +1,7 @@
 // Parses each file named on the command line with std/json and prints one
 // line per file: "accept <path>" or "reject <path> <offset> <reason>".
 // With `--roundtrip`, accepted values are also encoded, parsed again and
-// compared. Driven by tests/stdlib.rs over JSONTestSuite.
+// compared. Driven by tests/cases/stdlib.json over JSONTestSuite.
 import "std/json"
 import "std/os"
 

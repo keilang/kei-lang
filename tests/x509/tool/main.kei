@@ -1,7 +1,7 @@
 // Reads PEM certificates on stdin and reports, one line each, whether they
 // parse and what they say. With arguments `chain HOST` it treats them as a
 // chain (leaf first) and checks each signature with the next certificate's
-// key and the leaf against HOST. Used by tests/stdlib.rs.
+// key and the leaf against HOST. Used by tests/cases/stdlib.json.
 import "std/core"
 import "std/os"
 import "std/strconv"

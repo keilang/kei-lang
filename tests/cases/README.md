@@ -39,6 +39,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | `tests/hash.rs` (all tests) | `hash.json` |
 | `tests/infer.rs` (all tests) | `infer.json` (the loop invariants are removed and added back by tests/infer/tool.kei) |
 | `tests/lean.rs` (all tests) | `lean.json` (the Lean cases need a Lean 4 toolchain in KEI_LEAN or lake on the PATH, and are skipped without one unless KEI_REQUIRE_LEAN is set) |
+| `tests/lsp.rs` (all tests) | `lsp.json` (a shell client talks to kei lsp through a FIFO) |
 | `tests/maps.rs` (all tests) | `maps.json` |
 | `tests/mcp.rs` (all tests) | `mcp.json` |
 | `tests/modular.rs` (all tests) | `modular.json` |
