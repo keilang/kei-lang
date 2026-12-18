@@ -960,3 +960,59 @@ fn fmt_spec_and_doc_print_what_the_rust_commands_printed() {
     let d = differences(&dir, cases);
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
+
+#[test]
+fn review_reports_what_the_rust_command_reported() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("review-port");
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in ["lib", "app", "progs"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    let lib = "// Package lib.\n\npub spec fn double(x: Int) -> Int {\n    return x + x\n}\n\npub spec fn old_def(x: Int) -> Int {\n    return x\n}\n\n\
+pub fn fee(amount: Int) -> Int\n    requires 0 <= amount && amount <= 1000000\n    ensures result >= 0\n{\n    return amount / 100\n}\n\n\
+pub fn twice(x: Int) -> Int\n    requires 0 <= x && x <= 1000\n    ensures result == double(x)\n{\n    return add(x, x)\n}\n\n\
+fn add(a: Int, b: Int) -> Int\n    requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000\n    ensures result == a + b\n{\n    return a + b\n}\n\n\
+fn rate(a: Int) -> Int\n    requires 0 <= a && a <= 1000\n    ensures result >= 0\n{\n    return a / 10\n}\n\n\
+pub fn cost(a: Int) -> Int\n    requires 0 <= a && a <= 1000\n    ensures result >= 0\n{\n    return rate(a)\n}\n\n\
+pub fn gone(x: Int) -> Int\n    ensures result == x\n{\n    return x\n}\n\n\
+pub fn shout(io: Io, s: Str) {\n    let t = s\n}\n\nexample fee_small {\n    assert fee(500) >= 0\n}\n";
+    std::fs::write(dir.join("lib/lib.kei"), lib).unwrap();
+    std::fs::write(dir.join("app/main.kei"), "fn sq(x: Int) -> Int\n    requires 0 <= x && x <= 1000\n    ensures result == x * x\n{\n    return x * x\n}\n\nfn main(io: Io) {\n    let y = sq(3)\n}\n").unwrap();
+    std::fs::write(dir.join("progs/a.kei"), "fn main(io: Io) { }\n").unwrap();
+    std::fs::write(dir.join("progs/b.kei"), "fn main(io: Io) { }\n").unwrap();
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "base"]);
+    git(&dir, &["checkout", "-qb", "feature"]);
+    let changed = lib
+        .replace("return x + x", "return 2 * x")
+        .replace("return amount / 100", "return amount / 50")
+        .replace("    return a + b", "    return b + a")
+        .replace("return a / 10", "return a / 5")
+        .replace("pub spec fn old_def", "pub spec fn new_def")
+        .replace("pub fn gone(x: Int) -> Int\n    ensures result == x", "pub fn fresh(x: Int) -> Int\n    ensures result == x")
+        .replace("    let t = s\n", "    let t = s + \"!\"\n");
+    std::fs::write(dir.join("lib/lib.kei"), changed).unwrap();
+    std::fs::write(dir.join("app/main.kei"), "fn sq(x: Int) -> Int\n    requires 0 <= x && x <= 1000\n    ensures result == x * x\n{\n    return x * x + 0\n}\n\nfn main(io: Io) {\n    let y = sq(3)\n}\n").unwrap();
+    std::fs::write(dir.join("progs/a.kei"), "fn main(io: Io) { let z = 1 }\n").unwrap();
+    git(&dir, &["commit", "-qam", "change"]);
+    std::fs::write(dir.join("app/extra.kei"), "fn extra() -> Int { return 1 }\n").unwrap();
+    std::fs::write(
+        dir.join("progs/b.spec"),
+        r#"{"functions": [{"name": "main", "hash": "ab", "text": ["fn main(io: Io)"]}], "definitions": [], "types": []}"#,
+    )
+    .unwrap();
+    let cases: Vec<Vec<&str>> = vec![
+        vec!["review", "--base", "main"],
+        vec!["review", "--base", "main", "--json"],
+        vec!["review", "--base", "main", "--markdown"],
+        vec!["review", "--base", "main", "app/", "progs/a.kei"],
+        vec!["review", "--base", "nope"],
+        vec!["review", "--base"],
+        vec!["review", "--wat"],
+    ];
+    let cases = cases.into_iter().map(|c| c.into_iter().map(String::from).collect()).collect::<Vec<_>>();
+    let n = cases.len();
+    let d = differences(&dir, cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}

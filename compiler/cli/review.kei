@@ -1,0 +1,1931 @@
+// `kei review` (ADR 0071, roadmap R6d15; roadmap X8, ADR 0011): what a
+// human has to read in a change, and what the machine has already checked,
+// as src/review.rs reported it.
+//
+// The certificates of the changed packages are computed on the working tree
+// and on the merge base, and every difference is sorted into "read these"
+// (changed interface contracts, the definitions that give them meaning,
+// lowered assurance, new escapes and trusted externs, changed code that is
+// not proved or whose contract leaves the result open, changed frozen
+// contracts) and "machine-checked" (proved changes under a contract that
+// decides the result). The interface of a package is its `pub` functions,
+// or every function when nothing is `pub`.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "std/rand"
+import "std/encoding"
+import "std/strmap"
+
+fn review_usage() -> Str {
+    return "usage: kei review [--base REF] [--markdown | --json] [PATH...]\n  compares the certificates of the changed packages (or of PATH...) with the merge base\n  of REF (default origin/main, else main) and lists what a human has to read"
+}
+
+struct RvItem {
+    kind: Str,
+    title: Str,
+    pkg: Str,
+    name: Str,
+    level: Str,
+    // lines prefixed with ' ', '-' or '+'
+    diff: [Str],
+    note: Str,
+    // the old and the new body run on the same inputs (roadmap X9)
+    outputs: json.Json,
+    // for a helper: the functions whose contracts leave the result open
+    // that reach it
+    reached: [Str],
+}
+
+struct RvReport {
+    ok: Bool,
+    err: Str,
+    base_ref: Str,
+    base: Str,
+    packages: [Str],
+    read: [RvItem],
+    checked: [RvItem],
+}
+
+fn rv_item(kind: Str, title: Str, pkg: Str, name: Str, level: Str, diff: [Str], note: Str) -> RvItem {
+    return RvItem { kind: kind, title: title, pkg: pkg, name: name, level: level, diff: diff, note: note, outputs: json.Null, reached: [] }
+}
+
+fn rv_failed(e: Str) -> RvReport {
+    return RvReport { ok: false, err: e, base_ref: "", base: "", packages: [], read: [], checked: [] }
+}
+
+// `keifront --cli review [--base REF] [--markdown | --json] [PATH...]`.
+pub fn review_cmd(io: Io, args: [Str]) -> Int {
+    var base = ""
+    var markdown = false
+    var as_json = false
+    var paths = array(0, "")
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--base" {
+            if i + 1 >= len(args) || starts(args[i + 1], "-") {
+                os.eprint(io, review_usage() + "\n")
+                return 2
+            }
+            i = i + 1
+            base = args[i]
+        } else if a == "--markdown" {
+            markdown = true
+        } else if a == "--json" {
+            as_json = true
+        } else if a == "-h" || a == "--help" {
+            os.eprint(io, review_usage() + "\n")
+            return 0
+        } else if starts(a, "-") {
+            os.eprint(io, "unknown flag " + a + "\n\n" + review_usage() + "\n")
+            return 2
+        } else {
+            var p = a
+            while ends(p, "/")
+                decreases len(p)
+            {
+                p = substr(p, 0, len(p) - 1)
+            }
+            paths = push(paths, p)
+        }
+        i = i + 1
+    }
+    let r = review_run(io, base, paths)
+    if !r.ok {
+        os.eprint(io, "error: " + r.err + "\n")
+        return 1
+    }
+    if as_json {
+        os.print(io, pretty(review_json(r)) + "\n")
+    } else if markdown {
+        os.print(io, review_markdown(r))
+    } else {
+        os.eprint(io, review_text(r))
+    }
+    return 0
+}
+
+fn review_run(io: Io, base_arg: Str, paths: [Str]) -> RvReport {
+    let top = git(io, ["rev-parse", "--show-toplevel"], "")
+    if !top.ok {
+        return rv_failed(top.err)
+    }
+    let root = trim(top.out)
+    if os.real_path(io, root) != os.real_path(io, ".") {
+        return rv_failed("run kei review from the top of the repository (" + root + ")")
+    }
+    var base_ref = base_arg
+    if base_ref == "" {
+        if git(io, ["rev-parse", "--verify", "--quiet", "origin/main"], root).ok {
+            base_ref = "origin/main"
+        } else {
+            base_ref = "main"
+        }
+    }
+    let mb = git(io, ["merge-base", "HEAD", base_ref], root)
+    if !mb.ok {
+        return rv_failed(mb.err)
+    }
+    let base = trim(mb.out)
+    let diffed = git(io, ["diff", "--name-only", base], root)
+    if !diffed.ok {
+        return rv_failed(diffed.err)
+    }
+    let others = git(io, ["ls-files", "--others", "--exclude-standard"], root)
+    if !others.ok {
+        return rv_failed(others.err)
+    }
+    let files = rv_unique(rv_concat(lines(diffed.out), lines(others.out)))
+    var pkgs = paths
+    if len(paths) == 0 {
+        pkgs = changed_packages(io, root, files)
+    }
+    let tmp = path_join(temp_dir(io), "kei-review-" + encoding.hex_encode(rand.bytes(io, 6)))
+    remove_all(io, tmp, 64)
+    let added = git(io, ["worktree", "add", "--detach", "--quiet", tmp, base], root)
+    if !added.ok {
+        return rv_failed(added.err)
+    }
+    var short = base
+    if len(short) > 12 {
+        short = substr(short, 0, 12)
+    }
+    var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, read: [], checked: [] }
+    var k = 0
+    while k < len(pkgs)
+        invariant 0 <= k
+        decreases len(pkgs) - k
+    {
+        let p = pkgs[k]
+        let new = rv_cert(io, root, p)
+        var old = rv_none()
+        if path_exists(io, path_join(tmp, p)) {
+            old = rv_cert(io, tmp, p)
+        }
+        let start = len(r.read)
+        let c = rv_compare(p, old, new)
+        r.read = rv_items(r.read, c.read)
+        r.checked = rv_items(r.checked, c.checked)
+        if old.has {
+            r.read = compare_outputs(io, root, tmp, p, r.read, start)
+        }
+        k = k + 1
+    }
+    r = spec_locks(io, root, base, files, r)
+    if !git(io, ["worktree", "remove", "--force", tmp], root).ok {
+        remove_all(io, tmp, 64)
+    }
+    remove_all(io, tmp, 64)
+    return r
+}
+
+fn rv_concat(a: [Str], b: [Str]) -> [Str] {
+    var out = a
+    var i = 0
+    while i < len(b)
+        invariant 0 <= i
+        decreases len(b) - i
+    {
+        out = push(out, b[i])
+        i = i + 1
+    }
+    return out
+}
+
+// Sorted, without repeats (a BTreeSet).
+fn rv_unique(xs: [Str]) -> [Str] {
+    let s = sort_strs(xs)
+    var out = array(0, "")
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if i == 0 || s[i] != s[i - 1] {
+            out = push(out, s[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn rv_items(a: [RvItem], b: [RvItem]) -> [RvItem] {
+    var out = a
+    var i = 0
+    while i < len(b)
+        invariant 0 <= i
+        decreases len(b) - i
+    {
+        out = push(out, b[i])
+        i = i + 1
+    }
+    return out
+}
+
+// Packages that contain a changed `.kei` file. A directory of separate
+// programs (more than one `fn main`) is reviewed file by file.
+fn changed_packages(io: Io, root: Str, files: [Str]) -> [Str] {
+    var pkgs = array(0, "")
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i
+        decreases len(files) - i
+    {
+        let f = files[i]
+        if ends(f, ".kei") {
+            let dir = path_parent(f)
+            var mains = 0
+            var full = root
+            if dir != "" {
+                full = path_join(root, dir)
+            }
+            let es = dir_entries(io, full)
+            var j = 0
+            while j < len(es)
+                invariant 0 <= j && 0 <= mains && mains <= j
+                decreases len(es) - j
+            {
+                let n = es[j].name
+                if ends(n, ".kei") && n != ".kei" {
+                    match fs.read(io, path_join(full, n)) {
+                        Ok(t) => {
+                            if contains(t, "fn main(") {
+                                mains = mains + 1
+                            }
+                        }
+                        Err(_) => {}
+                    }
+                }
+                j = j + 1
+            }
+            if mains > 1 || dir == "" {
+                pkgs = push(pkgs, f)
+            } else {
+                pkgs = push(pkgs, dir)
+            }
+        }
+        i = i + 1
+    }
+    return rv_unique(pkgs)
+}
+
+// A certificate, or none when the package does not load.
+struct MaybeJson {
+    has: Bool,
+    v: json.Json,
+}
+
+fn rv_none() -> MaybeJson {
+    return MaybeJson { has: false, v: json.Null }
+}
+
+fn kei_bin(io: Io) -> Str {
+    let b = os.env(io, "KEI_BIN")
+    if b == "" {
+        return "kei"
+    }
+    return b
+}
+
+// The certificate of `pkg` as seen from `dir`.
+fn rv_cert(io: Io, dir: Str, pkg: Str) -> MaybeJson {
+    let r = os.run_io(io, ["sh", "-c", "cd \"$0\" && exec \"$1\" cert \"$2\" 2>/dev/null", dir, kei_bin(io), pkg], "")
+    match json.parse(r.out) {
+        Ok(v) => {
+            return MaybeJson { has: true, v: v }
+        }
+        Err(_) => {
+            return rv_none()
+        }
+    }
+}
+
+// ---- reading certificates
+
+// v[key], or null.
+fn jfield(v: json.Json, key: Str) -> json.Json {
+    match json.get(v, key) {
+        Some(x) => {
+            return x
+        }
+        None => {
+            return json.Null
+        }
+    }
+}
+
+fn jtext(v: json.Json, key: Str) -> Str {
+    return str_or_empty(jfield(v, key))
+}
+
+// The strings of v[key] when it is an array.
+fn jstrs(v: json.Json, key: Str) -> [Str] {
+    return strings_of(items(v, key))
+}
+
+fn flag_true(v: json.Json, key: Str) -> Bool {
+    match jfield(v, key) {
+        json.Bool(b) => {
+            return b
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+fn flag_false(v: json.Json, key: Str) -> Bool {
+    match jfield(v, key) {
+        json.Bool(b) => {
+            return !b
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+// The entries of v[key] by name (a later one replaces an earlier one).
+fn by_name(c: MaybeJson, key: Str) -> JMap
+    ensures strmap.ok(result.idx)
+{
+    var m = jmap()
+    if !c.has {
+        return m
+    }
+    let xs = items(c.v, key)
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && strmap.ok(m.idx)
+        decreases len(xs) - i
+    {
+        jput(&m, jtext(xs[i], "name"), xs[i])
+        i = i + 1
+    }
+    return m
+}
+
+fn jat(m: JMap, k: Str) -> json.Json
+    requires strmap.ok(m.idx)
+{
+    match jget(m, k) {
+        Some(v) => {
+            return v
+        }
+        None => {
+            return json.Null
+        }
+    }
+}
+
+fn sorted_names(m: JMap) -> [Str]
+    requires strmap.ok(m.idx)
+{
+    return sort_strs(keys_of(m))
+}
+
+// Assurance levels from strongest to weakest; proved means at least proved
+// in Lean.
+fn is_proved(l: Str) -> Bool {
+    return level_rank(l) >= 3
+}
+
+fn plus(ls: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        out = push(out, "+" + ls[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn minus(ls: [Str]) -> [Str] {
+    var out = array(0, "")
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        out = push(out, "-" + ls[i])
+        i = i + 1
+    }
+    return out
+}
+
+// A cell of the table, 0 outside it, never above 200000.
+fn lcs_get(t: [Int], k: Int) -> Int
+    ensures 0 <= result && result <= 200000
+{
+    if 0 <= k && k < len(t) {
+        let v = t[k]
+        if v < 0 {
+            return 0
+        }
+        if v > 200000 {
+            return 200000
+        }
+        return v
+    }
+    return 0
+}
+
+// Line diff of two short texts (longest common subsequence).
+fn line_diff(a: [Str], b: [Str]) -> [Str] {
+    let n = len(a)
+    let m = len(b)
+    if n >= 10000 || m >= 10000 {
+        return rv_concat(minus(a), plus(b))
+    }
+    let w = m + 1
+    var t = array((n + 1) * w, 0)
+    var i = n - 1
+    while i >= 0
+        invariant -1 <= i && i < n
+        decreases i + 1
+    {
+        let row = i * w
+        var j = m - 1
+        while j >= 0
+            invariant -1 <= j && j < m
+            decreases j + 1
+        {
+            var v = 0
+            if a[i] == b[j] {
+                v = lcs_get(t, row + w + j + 1) + 1
+            } else {
+                v = lcs_get(t, row + w + j)
+                let r = lcs_get(t, row + j + 1)
+                if r > v {
+                    v = r
+                }
+            }
+            let k = row + j
+            if 0 <= k && k < len(t) {
+                t[k] = v
+            }
+            j = j - 1
+        }
+        i = i - 1
+    }
+    var out = array(0, "")
+    var x = 0
+    var y = 0
+    while x < n || y < m
+        invariant 0 <= x && x <= n && 0 <= y && y <= m
+        decreases n - x + m - y
+    {
+        if x < n && y < m && a[x] == b[y] {
+            out = push(out, " " + a[x])
+            x = x + 1
+            y = y + 1
+        } else if x < n && (y == m || lcs_get(t, (x + 1) * w + y) >= lcs_get(t, x * w + y + 1)) {
+            out = push(out, "-" + a[x])
+            x = x + 1
+        } else if y < m {
+            out = push(out, "+" + b[y])
+            y = y + 1
+        } else {
+            x = n
+        }
+    }
+    return out
+}
+
+fn quoted_list(xs: [Str]) -> Str {
+    var s = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if i > 0 {
+            s = s + ", "
+        }
+        s = s + "`" + xs[i] + "`"
+        i = i + 1
+    }
+    return s
+}
+
+// ---- comparing two certificates
+
+struct Found2 {
+    read: [RvItem],
+    checked: [RvItem],
+}
+
+// What the comparison knows about one package.
+struct Pkg2 {
+    pkg: Str,
+    ofns: JMap,
+    nfns: JMap,
+    any_pub: Bool,
+}
+
+// A comparison generated from a type's structure (ADR 0052) is a helper;
+// with no `pub` anywhere, every function is interface.
+fn interface(c: Pkg2, f: json.Json) -> Bool {
+    return !flag_true(f, "generated") && (!c.any_pub || flag_true(f, "public"))
+}
+
+fn any_public(m: JMap) -> Bool
+    requires strmap.ok(m.idx)
+{
+    var i = 0
+    while i < len(m.vals)
+        invariant 0 <= i
+        decreases len(m.vals) - i
+    {
+        if flag_true(m.vals[i], "public") {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn rv_compare(pkg: Str, old: MaybeJson, new: MaybeJson) -> Found2 {
+    var read: [RvItem] = []
+    var checked: [RvItem] = []
+    if !new.has {
+        if old.has {
+            read = push(read, rv_item("package_broken", "Package no longer loads", pkg, "", "", [], "`kei cert " + pkg + "` produced no certificate; run `kei check " + pkg + "`"))
+        }
+        return Found2 { read: read, checked: checked }
+    }
+    let ofns = by_name(old, "functions")
+    let nfns = by_name(new, "functions")
+    let odefs = by_name(old, "definitions")
+    let ndefs = by_name(new, "definitions")
+    let any_pub = any_public(nfns) || any_public(ofns) || any_public(ndefs) || any_public(odefs)
+    let c = Pkg2 { pkg: pkg, ofns: ofns, nfns: nfns, any_pub: any_pub }
+    let d = definition_items(c, odefs, ndefs)
+    read = rv_items(read, d.read)
+    checked = rv_items(checked, d.checked)
+    let names = sorted_names(nfns)
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        let f = function_items(c, names[i])
+        read = rv_items(read, f.read)
+        checked = rv_items(checked, f.checked)
+        i = i + 1
+    }
+    let onames = sorted_names(ofns)
+    var k = 0
+    while k < len(onames)
+        invariant 0 <= k
+        decreases len(onames) - k
+    {
+        let n = onames[k]
+        if !jhas(nfns, n) {
+            let o = jat(ofns, n)
+            let level = jtext(o, "level")
+            if interface(c, o) {
+                read = push(read, rv_item("removed", "Function removed", pkg, n, level, minus(jstrs(jfield(o, "contract"), "text")), ""))
+            } else {
+                checked = push(checked, rv_item("removed", "helper removed (callers re-proved)", pkg, n, level, [], ""))
+            }
+        }
+        k = k + 1
+    }
+    read = rv_items(read, package_items(pkg, old, new))
+    return Found2 { read: read, checked: checked }
+}
+
+// Which interface contracts rely on the definition `d`, in name order of
+// the new functions, then of the old ones.
+fn users_of(c: Pkg2, d: Str) -> [Str]
+    requires strmap.ok(c.nfns.idx) && strmap.ok(c.ofns.idx)
+{
+    var out = array(0, "")
+    let a = sorted_names(c.nfns)
+    var i = 0
+    while i < len(a)
+        invariant 0 <= i
+        decreases len(a) - i
+    {
+        let f = jat(c.nfns, a[i])
+        if interface(c, f) && str_in(jstrs(jfield(f, "contract"), "uses"), d) && !str_in(out, a[i]) {
+            out = push(out, a[i])
+        }
+        i = i + 1
+    }
+    let b = sorted_names(c.ofns)
+    var j = 0
+    while j < len(b)
+        invariant 0 <= j
+        decreases len(b) - j
+    {
+        let f = jat(c.ofns, b[j])
+        if interface(c, f) && str_in(jstrs(jfield(f, "contract"), "uses"), d) && !str_in(out, b[j]) {
+            out = push(out, b[j])
+        }
+        j = j + 1
+    }
+    return out
+}
+
+fn definition_items(c: Pkg2, odefs: JMap, ndefs: JMap) -> Found2
+    requires strmap.ok(odefs.idx) && strmap.ok(ndefs.idx) && strmap.ok(c.nfns.idx) && strmap.ok(c.ofns.idx)
+{
+    var read: [RvItem] = []
+    var checked: [RvItem] = []
+    let names = sorted_names(ndefs)
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        let n = names[i]
+        let d = jat(ndefs, n)
+        let text = jstrs(d, "text")
+        if jhas(odefs, n) {
+            let o = jat(odefs, n)
+            if !json.equal(jfield(o, "hash"), jfield(d, "hash")) {
+                let used = users_of(c, n)
+                let diff = line_diff(jstrs(o, "text"), text)
+                if interface(c, d) && c.any_pub || len(used) > 0 {
+                    var note = "public definition"
+                    if len(used) > 0 {
+                        note = "gives meaning to the contract of " + quoted_list(used)
+                    }
+                    read = push(read, rv_item("definition_changed", "Definition changed", c.pkg, n, "", diff, note))
+                } else {
+                    checked = push(checked, rv_item("definition_changed", "helper definition changed (no interface contract uses it)", c.pkg, n, "", diff, ""))
+                }
+            }
+        } else if interface(c, d) && c.any_pub {
+            read = push(read, rv_item("definition_added", "New public definition", c.pkg, n, "", plus(text), ""))
+        }
+        i = i + 1
+    }
+    let onames = sorted_names(odefs)
+    var k = 0
+    while k < len(onames)
+        invariant 0 <= k
+        decreases len(onames) - k
+    {
+        let o = jat(odefs, onames[k])
+        if !jhas(ndefs, onames[k]) && interface(c, o) && c.any_pub {
+            read = push(read, rv_item("definition_removed", "Public definition removed", c.pkg, onames[k], "", minus(jstrs(o, "text")), ""))
+        }
+        k = k + 1
+    }
+    return Found2 { read: read, checked: checked }
+}
+
+// The interface functions whose contracts leave the outcome open that reach
+// `helper` through calls (ADR 0053), sorted.
+fn open_users(c: Pkg2, helper: Str) -> [Str]
+    requires strmap.ok(c.nfns.idx)
+{
+    let names = sorted_names(c.nfns)
+    var seen = array(0, "")
+    var todo = [helper]
+    var steps = 0
+    while len(todo) > 0 && steps < 1000000
+        invariant 0 <= steps
+        decreases 1000000 - steps
+    {
+        let x = todo[len(todo) - 1]
+        var rest = array(0, "")
+        var t = 0
+        while t < len(todo) - 1
+            invariant 0 <= t
+            decreases len(todo) - t
+        {
+            rest = push(rest, todo[t])
+            t = t + 1
+        }
+        todo = rest
+        var i = 0
+        while i < len(names)
+            invariant 0 <= i
+            decreases len(names) - i
+        {
+            if str_in(jstrs(jat(c.nfns, names[i]), "calls"), x) && !str_in(seen, names[i]) {
+                seen = push(seen, names[i])
+                todo = push(todo, names[i])
+            }
+            i = i + 1
+        }
+        steps = steps + 1
+    }
+    let s = sort_strs(seen)
+    var out = array(0, "")
+    var k = 0
+    while k < len(s)
+        invariant 0 <= k
+        decreases len(s) - k
+    {
+        let f = jat(c.nfns, s[k])
+        if jhas(c.nfns, s[k]) && interface(c, f) && flag_false(f, "determined") {
+            out = push(out, s[k])
+        }
+        k = k + 1
+    }
+    return out
+}
+
+// A proved helper whose change reaches no open interface function is
+// machine-checked; otherwise a human reads what changed.
+fn helper_item(c: Pkg2, kind: Str, done: Str, n: Str, level: Str, diff: [Str]) -> Found2
+    requires strmap.ok(c.nfns.idx)
+{
+    let users = open_users(c, n)
+    if len(users) == 0 {
+        return Found2 { read: [], checked: [rv_item(kind, done, c.pkg, n, level, diff, "")] }
+    }
+    var it = rv_item("helper_open", "Helper changed under contracts that do not decide the outcome", c.pkg, n, level, diff, "reached from " + quoted_list(users) + ", whose contracts allow other behaviour: read what changed")
+    it.reached = users
+    return Found2 { read: [it], checked: [] }
+}
+
+fn declassify_lines(f: json.Json) -> [Int] {
+    var out = array(0, 0)
+    let xs = items(f, "declassifies")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        match json.as_int(xs[i]) {
+            Some(v) => {
+                if v >= 0 {
+                    out = push(out, v)
+                }
+            }
+            None => {}
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn at_lines(ls: [Int]) -> Str {
+    var s = ""
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        if i > 0 {
+            s = s + ", "
+        }
+        s = s + "line " + to_str(ls[i])
+        i = i + 1
+    }
+    return s
+}
+
+fn function_items(c: Pkg2, n: Str) -> Found2
+    requires strmap.ok(c.nfns.idx) && strmap.ok(c.ofns.idx)
+{
+    var read: [RvItem] = []
+    var checked: [RvItem] = []
+    let f = jat(c.nfns, n)
+    let level = jtext(f, "level")
+    let text = jstrs(jfield(f, "contract"), "text")
+    let is_example = jtext(f, "kind") == "example"
+    let had = jhas(c.ofns, n)
+    let o = jat(c.ofns, n)
+    let nd = declassify_lines(f)
+    var od = array(0, 0)
+    if had {
+        od = declassify_lines(o)
+    }
+    if len(nd) > len(od) {
+        read = push(read, rv_item("declassify_added", "Makes a secret value public", c.pkg, n, level, [], "`declassify` at " + at_lines(nd) + ": check that each value is public by design"))
+    } else if len(nd) > 0 && had && !json.equal(jfield(o, "body_hash"), jfield(f, "body_hash")) {
+        read = push(read, rv_item("declassify_changed", "Changed a function that makes a secret value public", c.pkg, n, level, [], "`declassify` at " + at_lines(nd) + ": check that each value is still public by design"))
+    }
+    if !had {
+        if is_example {
+            read = push(read, rv_item("added", "New example: check it states what you intend", c.pkg, n, level, plus(text), ""))
+        } else if starts(n, "__showc<") {
+            read = push(read, rv_item("shown", "A type is now shown with `to_str`: check that it holds no secret", c.pkg, n, level, [], ""))
+        } else if interface(c, f) {
+            read = push(read, rv_item("added", "New function: read its contract", c.pkg, n, level, plus(text), ""))
+        } else if is_proved(level) {
+            checked = push(checked, rv_item("added", "new helper, proved", c.pkg, n, level, [], ""))
+        } else {
+            read = push(read, rv_item("not_proved", "New helper is not proved", c.pkg, n, level, plus(text), ""))
+        }
+        return Found2 { read: read, checked: checked }
+    }
+    let olevel = jtext(o, "level")
+    let contract_changed = !json.equal(jfield(jfield(o, "contract"), "hash"), jfield(jfield(f, "contract"), "hash"))
+    let body_changed = !json.equal(jfield(o, "body_hash"), jfield(f, "body_hash"))
+    if level_rank(level) < level_rank(olevel) {
+        read = push(read, rv_item("level_lowered", "Assurance lowered: " + olevel + " -> " + level, c.pkg, n, level, [], ""))
+    }
+    // more capabilities: the function can touch more of the outside world
+    let ocaps = jstrs(o, "capabilities")
+    let ncaps = jstrs(f, "capabilities")
+    var added = array(0, "")
+    var k = 0
+    while k < len(ncaps)
+        invariant 0 <= k
+        decreases len(ncaps) - k
+    {
+        if !str_in(ocaps, ncaps[k]) && !str_in(ocaps, "Io") {
+            added = push(added, ncaps[k])
+        }
+        k = k + 1
+    }
+    if !json.is_null(jfield(o, "capabilities")) && len(added) > 0 {
+        read = push(read, rv_item("capabilities_added", "Capabilities added: " + joined(added, ", "), c.pkg, n, level, [], ""))
+    }
+    if contract_changed {
+        let diff = line_diff(jstrs(jfield(o, "contract"), "text"), text)
+        if is_example {
+            read = push(read, rv_item("contract_changed", "Example changed", c.pkg, n, level, diff, ""))
+        } else if interface(c, f) {
+            read = push(read, rv_item("contract_changed", "Contract changed", c.pkg, n, level, diff, ""))
+        } else if is_proved(level) {
+            let h = helper_item(c, "contract_changed", "helper contract changed, callers re-proved", n, level, diff)
+            read = rv_items(read, h.read)
+            checked = rv_items(checked, h.checked)
+        } else {
+            read = push(read, rv_item("contract_changed", "Helper contract changed and the helper is not proved", c.pkg, n, level, diff, ""))
+        }
+    }
+    if body_changed && !contract_changed {
+        if !is_proved(level) {
+            read = push(read, rv_item("not_proved", "Implementation changed and is not proved", c.pkg, n, level, [], ""))
+        } else if !interface(c, f) {
+            let h = helper_item(c, "body_changed", "implementation changed, contract unchanged", n, level, [])
+            read = rv_items(read, h.read)
+            checked = rv_items(checked, h.checked)
+        } else if len(ncaps) > 0 {
+            read = push(read, rv_item("io_changed", "Implementation changed where it acts on the outside world", c.pkg, n, level, [], "it takes " + joined(ncaps, ", ") + "; no contract describes what it does with them: read the body"))
+        } else if flag_false(f, "determined") {
+            read = push(read, rv_item("behavior_open", "Implementation changed where the contract does not decide the result", c.pkg, n, level, [], "the contract allows more than one outcome for some input: read the body, or strengthen the ensures"))
+        } else {
+            checked = push(checked, rv_item("body_changed", "implementation changed, contract unchanged", c.pkg, n, level, [], ""))
+        }
+    }
+    return Found2 { read: read, checked: checked }
+}
+
+fn escape_keys(c: MaybeJson) -> [Str] {
+    var out = array(0, "")
+    if !c.has {
+        return out
+    }
+    let xs = items(c.v, "escapes")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, jtext(xs[i], "kind") + " " + jtext(xs[i], "name"))
+        i = i + 1
+    }
+    return rv_unique(out)
+}
+
+fn extern_keys(c: MaybeJson) -> [Str] {
+    var out = array(0, "")
+    if !c.has {
+        return out
+    }
+    let xs = items(c.v, "trusted_externs")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, extern_name(xs[i]))
+        i = i + 1
+    }
+    return rv_unique(out)
+}
+
+fn protocol_map(c: MaybeJson) -> JMap
+    ensures strmap.ok(result.idx)
+{
+    var m = jmap()
+    if !c.has {
+        return m
+    }
+    let xs = items(c.v, "protocols")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && strmap.ok(m.idx)
+        decreases len(xs) - i
+    {
+        jput(&m, jtext(xs[i], "name"), json.Text(jtext(xs[i], "assurance")))
+        i = i + 1
+    }
+    return m
+}
+
+// New escapes, lowered protocol assurance and new trusted externs.
+fn package_items(pkg: Str, old: MaybeJson, new: MaybeJson) -> [RvItem] {
+    var read: [RvItem] = []
+    let oesc = escape_keys(old)
+    let nesc = escape_keys(new)
+    var i = 0
+    while i < len(nesc)
+        invariant 0 <= i
+        decreases len(nesc) - i
+    {
+        if !str_in(oesc, nesc[i]) {
+            read = push(read, rv_item("escape_added", "New escape hatch", pkg, nesc[i], "", [], "lowers the guarantee: check that it is needed"))
+        }
+        i = i + 1
+    }
+    let opa = protocol_map(old)
+    let npa = protocol_map(new)
+    let pnames = sorted_names(opa)
+    var k = 0
+    while k < len(pnames)
+        invariant 0 <= k
+        decreases len(pnames) - k
+    {
+        let a = str_or_empty(jat(opa, pnames[k]))
+        let b = str_or_empty(jat(npa, pnames[k]))
+        if a != "" && assurance_rank(b) < assurance_rank(a) {
+            read = push(read, rv_item("protocol_assurance_lowered", "Protocol assurance lowered: " + a + " -> " + b, pkg, pnames[k], "", [], "its invariants (which its actions and actors assume) are now known to hold in fewer states"))
+        }
+        k = k + 1
+    }
+    let oext = extern_keys(old)
+    let next = extern_keys(new)
+    var j = 0
+    while j < len(next)
+        invariant 0 <= j
+        decreases len(next) - j
+    {
+        if !str_in(oext, next[j]) {
+            read = push(read, rv_item("extern_added", "New trusted extern", pkg, next[j], "", [], "its contract is trusted, not proved"))
+        }
+        j = j + 1
+    }
+    return read
+}
+
+// ---- frozen contracts (roadmap X5, ADR 0042)
+
+// A changed `kei spec-lock` record: `kei verify` accepts whatever contracts
+// the record holds, so a human must read the change.
+fn spec_locks(io: Io, root: Str, base: Str, files: [Str], r0: RvReport) -> RvReport {
+    var r = r0
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i
+        decreases len(files) - i
+    {
+        let f = files[i]
+        let name = file_name(f)
+        var pkg = ""
+        if name == "kei.spec" {
+            pkg = path_parent(f)
+            if pkg == "" {
+                pkg = "."
+            }
+        } else if ends(name, ".spec") && name != ".spec" && len(f) >= 5 {
+            let kei = substr(f, 0, len(f) - 5) + ".kei"
+            if path_exists(io, path_join(root, kei)) || git(io, ["cat-file", "-e", base + ":" + kei], root).ok {
+                pkg = kei
+            }
+        }
+        if pkg != "" {
+            var new = ""
+            match fs.read(io, path_join(root, f)) {
+                Ok(t) => {
+                    new = t
+                }
+                Err(_) => {}
+            }
+            var old = ""
+            let shown = git(io, ["show", base + ":" + f], root)
+            if shown.ok {
+                old = shown.out
+            }
+            if new != old {
+                var note = "`" + f + "` changed: the frozen contracts were changed, which `kei spec-lock` should do only after a human review"
+                if old == "" {
+                    note = "`" + f + "` was added: from now on these contracts are frozen; check that they are the intended ones"
+                } else if new == "" {
+                    note = "`" + f + "` was removed: the contracts are no longer frozen"
+                }
+                r.read = push(r.read, rv_item("spec_lock_changed", "Frozen contracts changed", pkg, "", "", record_diff(old, new), note))
+                if !str_in(r.packages, pkg) {
+                    r.packages = push(r.packages, pkg)
+                }
+            }
+        }
+        i = i + 1
+    }
+    return r
+}
+
+struct LockRecord {
+    ok: Bool,
+    m: JMap,
+}
+
+// The entries of a record by name, each as its lines.
+fn record_entries(t: Str) -> LockRecord
+    ensures strmap.ok(result.m.idx)
+{
+    var m = jmap()
+    if t == "" {
+        return LockRecord { ok: true, m: m }
+    }
+    var v = json.Null
+    match json.parse(t) {
+        Ok(x) => {
+            v = x
+        }
+        Err(_) => {
+            return LockRecord { ok: false, m: m }
+        }
+    }
+    let groups = ["functions", "definitions", "types"]
+    var g = 0
+    while g < len(groups)
+        invariant 0 <= g && strmap.ok(m.idx)
+        decreases len(groups) - g
+    {
+        match jfield(v, groups[g]) {
+            json.Arr(xs) => {
+                var i = 0
+                while i < len(xs)
+                    invariant 0 <= i && strmap.ok(m.idx)
+                    decreases len(xs) - i
+                {
+                    let it = xs[i]
+                    match json.as_str(jfield(it, "name")) {
+                        Some(name) => {
+                            var hash = "?"
+                            match json.as_str(jfield(it, "hash")) {
+                                Some(h) => {
+                                    hash = h
+                                }
+                                None => {}
+                            }
+                            var text = [json.Text(name + " (hash " + hash + ")")]
+                            let ls = jstrs(it, "text")
+                            var k = 0
+                            while k < len(ls)
+                                invariant 0 <= k
+                                decreases len(ls) - k
+                            {
+                                text = push(text, json.Text("    " + ls[k]))
+                                k = k + 1
+                            }
+                            jput(&m, name, json.Arr(text))
+                        }
+                        None => {
+                            return LockRecord { ok: false, m: m }
+                        }
+                    }
+                    i = i + 1
+                }
+            }
+            _ => {
+                return LockRecord { ok: false, m: m }
+            }
+        }
+        g = g + 1
+    }
+    return LockRecord { ok: true, m: m }
+}
+
+// The entries of two records that differ, by name: what was frozen before
+// (`-`) and after (`+`). A record that does not parse is shown whole.
+fn record_diff(old: Str, new: Str) -> [Str] {
+    let a = record_entries(old)
+    let b = record_entries(new)
+    if !a.ok || !b.ok {
+        let all = rv_concat(minus(lines(old)), plus(lines(new)))
+        var out = array(0, "")
+        var i = 0
+        while i < len(all) && i < 400
+            invariant 0 <= i
+            decreases len(all) - i
+        {
+            out = push(out, all[i])
+            i = i + 1
+        }
+        return out
+    }
+    var out = array(0, "")
+    let names = sorted_keys(a.m, b.m)
+    var k = 0
+    while k < len(names)
+        invariant 0 <= k
+        decreases len(names) - k
+    {
+        let x = jat(a.m, names[k])
+        let y = jat(b.m, names[k])
+        if !(jhas(a.m, names[k]) && jhas(b.m, names[k]) && json.equal(x, y)) {
+            if jhas(a.m, names[k]) {
+                out = rv_concat(out, minus(strings_of(json_items(x))))
+            }
+            if jhas(b.m, names[k]) {
+                out = rv_concat(out, plus(strings_of(json_items(y))))
+            }
+        }
+        k = k + 1
+    }
+    return out
+}
+
+fn json_items(v: json.Json) -> [json.Json] {
+    match v {
+        json.Arr(xs) => {
+            return xs
+        }
+        _ => {
+            return []
+        }
+    }
+}
+
+// ---- running the old and the new body (roadmap X9)
+
+// Run the old and the new body of each open item (from `start`) on the same
+// inputs; the first input where they differ goes in the item's note.
+// Finding no difference is not a proof, so the item stays for a human.
+fn compare_outputs(io: Io, root: Str, old_dir: Str, pkg: Str, items0: [RvItem], start: Int) -> [RvItem] {
+    var its = items0
+    var names = array(0, "")
+    var any = false
+    var k = start
+    if k < 0 {
+        k = 0
+    }
+    while k < len(its)
+        invariant 0 <= k
+        decreases len(its) - k
+    {
+        if its[k].kind == "behavior_open" || its[k].kind == "helper_open" {
+            any = true
+            if !str_in(names, its[k].name) {
+                names = push(names, its[k].name)
+            }
+            var u = 0
+            while u < len(its[k].reached)
+                invariant 0 <= u
+                decreases len(its[k].reached) - u
+            {
+                if !str_in(names, its[k].reached[u]) {
+                    names = push(names, its[k].reached[u])
+                }
+                u = u + 1
+            }
+        }
+        k = k + 1
+    }
+    if !any {
+        return its
+    }
+    let new = output_rows(io, root, pkg, "", names)
+    var seeds = json.Null
+    var has_seeds = false
+    var i = 0
+    while i < len(new) && !has_seeds
+        invariant 0 <= i
+        decreases len(new) - i
+    {
+        match json.get(new[i], "seeds") {
+            Some(s) => {
+                seeds = s
+                has_seeds = true
+            }
+            None => {}
+        }
+        i = i + 1
+    }
+    var old: [json.Json] = []
+    let seed_file = path_join(old_dir, ".kei-review-seeds.json")
+    if has_seeds {
+        match fs.write(io, seed_file, compact(seeds)) {
+            Ok(_) => {
+                old = output_rows(io, old_dir, pkg, seed_file, names)
+            }
+            Err(_) => {}
+        }
+    }
+    match fs.remove(io, seed_file) {
+        Ok(_) => {}
+        Err(_) => {}
+    }
+    var examples = false
+    match seeds {
+        json.Obj(ms) => {
+            examples = len(ms) > 0
+        }
+        _ => {}
+    }
+    var results: [Compared] = []
+    var r = 0
+    while r < len(names)
+        invariant 0 <= r
+        decreases len(names) - r
+    {
+        results = push(results, compare_rows(names[r], new, old, examples))
+        r = r + 1
+    }
+    var j = start
+    if j < 0 {
+        j = 0
+    }
+    while j < len(its)
+        invariant 0 <= j
+        decreases len(its) - j
+    {
+        if its[j].kind == "behavior_open" || its[j].kind == "helper_open" {
+            let own = index_in(names, its[j].name)
+            if 0 <= own && own < len(results) {
+                var notes = [results[own].note]
+                var reached: [json.Member] = []
+                var u = 0
+                while u < len(its[j].reached)
+                    invariant 0 <= u
+                    decreases len(its[j].reached) - u
+                {
+                    let x = index_in(names, its[j].reached[u])
+                    if 0 <= x && x < len(results) {
+                        notes = push(notes, "through `" + short_name(its[j].reached[u]) + "`: " + results[x].note)
+                        reached = push(reached, member(its[j].reached[u], results[x].v))
+                    }
+                    u = u + 1
+                }
+                var outputs = results[own].v
+                if len(reached) > 0 {
+                    outputs = with_member(outputs, "reached", json.Obj(reached))
+                }
+                its[j].outputs = outputs
+                let found = joined(notes, "; ")
+                if its[j].note == "" {
+                    its[j].note = found
+                } else {
+                    its[j].note = its[j].note + "; " + found
+                }
+            }
+        }
+        j = j + 1
+    }
+    return its
+}
+
+fn index_in(xs: [Str], x: Str) -> Int {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// v with the member k set (replaced in place, or added at the end).
+fn with_member(v: json.Json, k: Str, x: json.Json) -> json.Json {
+    match v {
+        json.Obj(ms) => {
+            var out = ms
+            var i = 0
+            while i < len(out)
+                invariant 0 <= i
+                decreases len(out) - i
+            {
+                if out[i].key == k {
+                    out[i] = member(k, x)
+                    return json.Obj(out)
+                }
+                i = i + 1
+            }
+            return json.Obj(push(out, member(k, x)))
+        }
+        _ => {
+            return v
+        }
+    }
+}
+
+// The lines of `kei __outputs PKG [--seeds FILE] NAME...` run in `dir`,
+// with numbers as serde_json writes them.
+fn output_rows(io: Io, dir: Str, pkg: Str, seeds: Str, names: [Str]) -> [json.Json] {
+    var argv = ["sh", "-c", "d=\"$0\"; cd \"$d\" && exec \"$@\" 2>/dev/null", dir, kei_bin(io), "__outputs", pkg]
+    if seeds != "" {
+        argv = push(argv, "--seeds")
+        argv = push(argv, seeds)
+    }
+    argv = rv_concat(argv, names)
+    let r = os.run_io(io, argv, "")
+    let ls = lines(r.out)
+    var out: [json.Json] = []
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        match json.parse(ls[i]) {
+            Ok(v) => {
+                out = push(out, serde_number(v, 64))
+            }
+            Err(_) => {}
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// What the comparison of one function found: a note for people and the
+// same in JSON.
+struct Compared {
+    note: Str,
+    v: json.Json,
+}
+
+fn not_run(why: Str) -> Compared {
+    return Compared { note: "not run old against new: " + why, v: json.Obj([member("status", text("not_run")), member("reason", text(why))]) }
+}
+
+fn rows_of(rows: [json.Json], name: Str) -> [json.Json] {
+    var out: [json.Json] = []
+    var i = 0
+    while i < len(rows)
+        invariant 0 <= i
+        decreases len(rows) - i
+    {
+        if json.equal(jfield(rows[i], "fn"), json.Text(name)) {
+            out = push(out, rows[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The first string field `key` among the rows.
+fn first_text(rows: [json.Json], key: Str) -> Str {
+    var i = 0
+    while i < len(rows)
+        invariant 0 <= i
+        decreases len(rows) - i
+    {
+        match json.as_str(jfield(rows[i], key)) {
+            Some(s) => {
+                return s
+            }
+            None => {}
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn rows_have(rows: [json.Json], key: Str) -> Bool {
+    var i = 0
+    while i < len(rows)
+        invariant 0 <= i
+        decreases len(rows) - i
+    {
+        match json.as_str(jfield(rows[i], key)) {
+            Some(_) => {
+                return true
+            }
+            None => {}
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The argument values of a row, in parameter order.
+struct Args {
+    ok: Bool,
+    v: json.Json,
+}
+
+fn row_args(x: json.Json) -> Args {
+    match jfield(x, "input") {
+        json.Obj(ms) => {
+            var vs: [json.Json] = []
+            var i = 0
+            while i < len(ms)
+                invariant 0 <= i
+                decreases len(ms) - i
+            {
+                vs = push(vs, ms[i].value)
+                i = i + 1
+            }
+            return Args { ok: true, v: json.Arr(vs) }
+        }
+        _ => {
+            return Args { ok: false, v: json.Null }
+        }
+    }
+}
+
+// Rows match by their arguments, and only when both bodies accepted the
+// input.
+fn compare_rows(name: Str, new: [json.Json], old: [json.Json], examples: Bool) -> Compared {
+    let n = rows_of(new, name)
+    let o = rows_of(old, name)
+    let both = rv_rows(n, o)
+    if rows_have(both, "not_run") {
+        return not_run(first_text(both, "not_run"))
+    }
+    let all = rv_rows(new, old)
+    if rows_have(all, "error") {
+        return not_run(first_text(all, "error"))
+    }
+    if len(n) == 0 || len(o) == 0 {
+        var which = "old"
+        if len(n) == 0 {
+            which = "new"
+        }
+        return not_run("no result from the " + which + " tree")
+    }
+    var compared = 0
+    var differ = 0
+    var found = false
+    var first_input = json.Null
+    var first_was = json.Null
+    var first_now = json.Null
+    var i = 0
+    while i < len(n)
+        invariant 0 <= i && 0 <= differ && differ <= compared && compared <= i
+        decreases len(n) - i
+    {
+        let a = row_args(n[i])
+        if a.ok {
+            var j = 0
+            var match_at = -1
+            while j < len(o) && match_at < 0
+                invariant 0 <= j
+                decreases len(o) - j
+            {
+                let b = row_args(o[j])
+                if b.ok && json.equal(a.v, b.v) {
+                    match_at = j
+                }
+                j = j + 1
+            }
+            if 0 <= match_at && match_at < len(o) {
+                compared = compared + 1
+                let was = outcome(o[match_at])
+                let now = outcome(n[i])
+                if !json.equal(was, now) {
+                    differ = differ + 1
+                    if !found {
+                        found = true
+                        first_input = jfield(n[i], "input")
+                        first_was = was
+                        first_now = now
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    var from = "random ones"
+    if examples {
+        from = "the examples' calls and random ones"
+    }
+    if found {
+        let note = "old and new differ on " + to_str(differ) + " of " + to_str(compared) + " inputs; first: `" + short_name(name) + "(" + clip(args_text(first_input)) + ")`: `" + clip(outcome_text(first_was)) + "` -> `" + clip(outcome_text(first_now)) + "`"
+        let first = json.Obj([member("input", clip_json(first_input)), member("old", clip_json(first_was)), member("new", clip_json(first_now))])
+        return Compared { note: note, v: json.Obj([member("status", text("differ")), member("compared", json.int(compared)), member("differ", json.int(differ)), member("first_difference", first)]) }
+    }
+    if compared > 0 {
+        return Compared { note: "old and new gave the same on " + to_str(compared) + " inputs (" + from + "); that is not a proof", v: json.Obj([member("status", text("same")), member("compared", json.int(compared))]) }
+    }
+    return not_run("no input that both bodies accept")
+}
+
+fn rv_rows(a: [json.Json], b: [json.Json]) -> [json.Json] {
+    var out = a
+    var i = 0
+    while i < len(b)
+        invariant 0 <= i
+        decreases len(b) - i
+    {
+        out = push(out, b[i])
+        i = i + 1
+    }
+    return out
+}
+
+// How a call ended: returned a value, failed with a message, or did not
+// finish.
+fn outcome(v: json.Json) -> json.Json {
+    match json.get(v, "timeout") {
+        Some(_) => {
+            return json.Obj([member("timeout", json.Bool(true))])
+        }
+        None => {}
+    }
+    match json.get(v, "fail") {
+        Some(f) => {
+            return json.Obj([member("failed", f)])
+        }
+        None => {}
+    }
+    return json.Obj([member("returned", jfield(v, "out"))])
+}
+
+fn outcome_text(o: json.Json) -> Str {
+    match json.get(o, "timeout") {
+        Some(_) => {
+            return "did not finish"
+        }
+        None => {}
+    }
+    match json.get(o, "failed") {
+        Some(f) => {
+            return "fails (" + str_or_empty(f) + ")"
+        }
+        None => {}
+    }
+    return demangle(compact(jfield(o, "returned")))
+}
+
+// `{"x": 1, "y": true}` as `x = 1, y = true`.
+fn args_text(v: json.Json) -> Str {
+    match v {
+        json.Obj(ms) => {
+            var s = ""
+            var i = 0
+            while i < len(ms)
+                invariant 0 <= i
+                decreases len(ms) - i
+            {
+                if i > 0 {
+                    s = s + ", "
+                }
+                s = s + ms[i].key + " = " + demangle(compact(ms[i].value))
+                i = i + 1
+            }
+            return s
+        }
+        _ => {
+            return demangle(compact(v))
+        }
+    }
+}
+
+fn hex_digit_value(c: Int) -> Int
+    ensures -1 <= result && result <= 15
+{
+    if '0' <= c && c <= '9' {
+        return c - '0'
+    }
+    if 'a' <= c && c <= 'f' {
+        return c - 'a' + 10
+    }
+    if 'A' <= c && c <= 'F' {
+        return c - 'A' + 10
+    }
+    return -1
+}
+
+// Variant and type names as Kei writes them: the test harness prints C
+// identifiers (`std_x2f_core_x2e_Some_x3c_Int_x3e_` is `std/core.Some<Int>`).
+fn demangle(s: Str) -> Str {
+    if len(s) >= big() {
+        return s
+    }
+    var out = ""
+    var run = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= run && run <= i
+        decreases len(s) - i
+    {
+        if s[i] == '_' && i + 5 <= len(s) && s[i + 1] == 'x' && s[i + 4] == '_' {
+            let h = hex_digit_value(s[i + 2])
+            let l = hex_digit_value(s[i + 3])
+            if h >= 0 && l >= 0 && 33 <= h * 16 + l && h * 16 + l <= 126 {
+                out = out + substr(s, run, i) + chr_of(h * 16 + l)
+                i = i + 5
+                run = i
+            } else {
+                i = i + 1
+            }
+        } else {
+            i = i + 1
+        }
+    }
+    if run >= len(s) {
+        return out
+    }
+    return out + substr(s, run, len(s))
+}
+
+// The one-character text of a printable ASCII code.
+fn chr_of(c: Int) -> Str {
+    let table = "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    if c < 33 || c > 126 {
+        return ""
+    }
+    let k = c - 33
+    if 0 <= k && k < len(table) {
+        return substr(table, k, k + 1)
+    }
+    return ""
+}
+
+// The first n characters of s (UTF-8) and whether that is all of it.
+fn first_chars(s: Str, n: Int) -> Str {
+    var count = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && 0 <= count && count <= i
+        decreases len(s) - i
+    {
+        if s[i] < 128 || s[i] >= 192 {
+            if count == n {
+                return substr(s, 0, i)
+            }
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return s
+}
+
+// A value for a note: at most 120 characters, without backticks.
+fn clip(s0: Str) -> Str {
+    let s = replace_text(s0, "`", "'")
+    let head = first_chars(s, 120)
+    if len(head) == len(s) {
+        return s
+    }
+    return head + "…"
+}
+
+// A value for JSON, with names as Kei writes them: kept when short, else
+// its text cut to 1000 characters.
+fn clip_json(v: json.Json) -> json.Json {
+    let t = compact(v)
+    if len(t) <= 1000 {
+        return kei_names(v, 64)
+    }
+    return json.Obj([member("truncated", text(demangle(first_chars(t, 1000))))])
+}
+
+fn kei_names(v: json.Json, fuel: Int) -> json.Json
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return v
+    }
+    match v {
+        json.Text(s) => {
+            return json.Text(demangle(s))
+        }
+        json.Arr(xs) => {
+            var out = xs
+            var i = 0
+            while i < len(out)
+                invariant 0 <= i
+                decreases len(out) - i
+            {
+                out[i] = kei_names(out[i], fuel - 1)
+                i = i + 1
+            }
+            return json.Arr(out)
+        }
+        json.Obj(ms) => {
+            var out = ms
+            var i = 0
+            while i < len(out)
+                invariant 0 <= i
+                decreases len(out) - i
+            {
+                out[i] = member(demangle(out[i].key), kei_names(out[i].value, fuel - 1))
+                i = i + 1
+            }
+            return json.Obj(out)
+        }
+        _ => {
+            return v
+        }
+    }
+}
+
+// A function's name without its package.
+fn short_name(n: Str) -> Str {
+    var end = len(n)
+    let lt = find(n, "<")
+    if lt >= 0 && lt < len(n) {
+        end = lt
+    }
+    var cut = 0
+    var i = 0
+    while i < end && i < len(n)
+        invariant 0 <= i && 0 <= cut && cut <= i
+        decreases len(n) - i
+    {
+        if n[i] == '.' {
+            cut = i + 1
+        }
+        i = i + 1
+    }
+    if cut > len(n) {
+        return n
+    }
+    return substr(n, cut, len(n))
+}
+
+// ---- reports
+
+fn items_json(xs: [RvItem]) -> json.Json {
+    var out: [json.Json] = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        let it = xs[i]
+        var diff: [json.Json] = []
+        var k = 0
+        while k < len(it.diff)
+            invariant 0 <= k
+            decreases len(it.diff) - k
+        {
+            diff = push(diff, text(it.diff[k]))
+            k = k + 1
+        }
+        var ms = [member("kind", text(it.kind))]
+        ms = push(ms, member("title", text(it.title)))
+        ms = push(ms, member("package", text(it.pkg)))
+        ms = push(ms, member("name", text(it.name)))
+        ms = push(ms, member("level", text(it.level)))
+        ms = push(ms, member("diff", json.Arr(diff)))
+        ms = push(ms, member("note", text(it.note)))
+        ms = push(ms, member("outputs", it.outputs))
+        out = push(out, json.Obj(ms))
+        i = i + 1
+    }
+    return json.Arr(out)
+}
+
+fn review_json(r: RvReport) -> json.Json {
+    var ps: [json.Json] = []
+    var i = 0
+    while i < len(r.packages)
+        invariant 0 <= i
+        decreases len(r.packages) - i
+    {
+        ps = push(ps, text(r.packages[i]))
+        i = i + 1
+    }
+    var ms = [member("base_ref", text(r.base_ref))]
+    ms = push(ms, member("base", text(r.base)))
+    ms = push(ms, member("packages", json.Arr(ps)))
+    ms = push(ms, member("read", items_json(r.read)))
+    ms = push(ms, member("machine_checked", items_json(r.checked)))
+    return json.Obj(ms)
+}
+
+fn review_summary(r: RvReport) -> Str {
+    if len(r.packages) == 0 {
+        // an empty review must not read as "all clear" for the files it
+        // does not cover
+        return "No Kei package changed against " + r.base_ref + " at " + r.base + "; kei review does not cover other files"
+    }
+    let n = len(r.read)
+    var head = to_str(n) + " items need a human"
+    if n == 0 {
+        head = "Nothing needs a human"
+    } else if n == 1 {
+        head = "1 item needs a human"
+    }
+    var are = "s are"
+    if len(r.checked) == 1 {
+        are = " is"
+    }
+    var s = ""
+    if len(r.packages) != 1 {
+        s = "s"
+    }
+    return head + "; " + to_str(len(r.checked)) + " change" + are + " machine-checked (base " + r.base_ref + " at " + r.base + ", " + to_str(len(r.packages)) + " package" + s + ")"
+}
+
+fn review_markdown(r: RvReport) -> Str {
+    var o = "## kei review\n\n**" + review_summary(r) + ".**\n\n"
+    if len(r.read) > 0 {
+        o = o + "### Read these\n\n"
+        var k = 0
+        while k < len(r.read)
+            invariant 0 <= k
+            decreases len(r.read) - k
+        {
+            let it = r.read[k]
+            var what = "`" + it.pkg + "`"
+            if it.name != "" {
+                what = "`" + it.name + "` in `" + it.pkg + "`"
+            }
+            var level = ""
+            if it.level != "" {
+                level = " (" + it.level + ")"
+            }
+            o = o + to_str(k + 1) + ". **" + it.title + "**: " + what + level + "\n"
+            if it.note != "" {
+                o = o + "   " + it.note + "\n"
+            }
+            if len(it.diff) > 0 {
+                o = o + "   ```diff\n"
+                var d = 0
+                while d < len(it.diff)
+                    invariant 0 <= d
+                    decreases len(it.diff) - d
+                {
+                    o = o + "   " + it.diff[d] + "\n"
+                    d = d + 1
+                }
+                o = o + "   ```\n"
+            }
+            k = k + 1
+        }
+        o = o + "\n"
+    }
+    if len(r.checked) > 0 {
+        o = o + "### Machine-checked: no need to read\n\n| Function | Change | Level |\n|---|---|---|\n"
+        var c = 0
+        while c < len(r.checked)
+            invariant 0 <= c
+            decreases len(r.checked) - c
+        {
+            let it = r.checked[c]
+            var level = it.level
+            if level == "" {
+                level = "-"
+            }
+            o = o + "| `" + it.name + "` (`" + it.pkg + "`) | " + it.title + " | " + level + " |\n"
+            c = c + 1
+        }
+        o = o + "\n"
+    }
+    return o
+}
+
+fn review_text(r: RvReport) -> Str {
+    var o = review_summary(r) + "\n"
+    if len(r.read) > 0 {
+        o = o + "\nread these:\n"
+        var k = 0
+        while k < len(r.read)
+            invariant 0 <= k
+            decreases len(r.read) - k
+        {
+            let it = r.read[k]
+            var level = ""
+            if it.level != "" {
+                level = " [" + it.level + "]"
+            }
+            o = o + "  " + it.title + ": " + it.name + " (" + it.pkg + ")" + level + "\n"
+            if it.note != "" {
+                o = o + "    " + it.note + "\n"
+            }
+            var d = 0
+            while d < len(it.diff)
+                invariant 0 <= d
+                decreases len(it.diff) - d
+            {
+                o = o + "    " + it.diff[d] + "\n"
+                d = d + 1
+            }
+            k = k + 1
+        }
+    }
+    if len(r.checked) > 0 {
+        o = o + "\nmachine-checked (no need to read):\n"
+        var c = 0
+        while c < len(r.checked)
+            invariant 0 <= c
+            decreases len(r.checked) - c
+        {
+            let it = r.checked[c]
+            o = o + "  " + it.name + " (" + it.pkg + "): " + it.title + " [" + it.level + "]\n"
+            c = c + 1
+        }
+    }
+    return o
+}
