@@ -256,6 +256,7 @@ fn main() {
         "fmt" => exit(fmt::cmd(&args[1..])),
         "doc" if !front::rust_cli() => exit(kei_cli_or_fail(&["doc"], &args[1..])),
         "doc" => exit(doc::cmd(&args[1..])),
+        "review" if !front::rust_cli() => exit(kei_cli_or_fail(&["review"], &args[1..])),
         "review" => exit(review::cmd(&args[1..])),
         "__outputs" => exit(cmd_outputs(&args[1..])),
         "__vcs" => exit(cmd_vcs(&args[1..])),
