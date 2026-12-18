@@ -1,0 +1,342 @@
+--- usage
+kei - a verifiable, single-binary language (prototype)
+
+usage: kei <command> [path] [flags]
+  path is a .kei file or a package directory (default: .);
+  `dir/...` runs check/verify/test/cert on every package below dir
+
+build and check:
+  kei check  [path] [--json]                  parse and type-check
+  kei verify [path] [--json] [--timeout MS]   prove contracts with the SMT solver
+                                              (each counterexample is run to confirm it; --no-replay skips,
+                                              --save-regressions keeps confirmed inputs for `kei test`;
+                                              failing loops get proved invariant candidates, --no-suggest skips)
+  kei verify [path] --stability N [--json]    prove N times under different solver seeds and fact
+                                              orders; fails when a result changes between runs
+  kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,
+                                              ensures that ask nothing, body mutations that still verify
+  kei test   [path] [--json] [-n N] [--seed S]
+                                              property-based tests generated from contracts
+  kei test   [path] --simulate [-n N] [--seed S] [--json]
+                                              run main N times (default 1000) on a deterministic
+                                              scheduler: seeded task order, virtual clock, in-memory
+                                              network; a failing seed replays the same interleaving
+  kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N] [--seed S] [--json]
+                                              explore the states of each `protocol` (default 10
+                                              actions deep): invariants, actions never taken, and
+                                              guards that no invariant needs; run random action
+                                              sequences (default 10000 of 20) on each `actor` and
+                                              its protocol side by side
+  kei build  [path] [-o OUT] [--target TRIPLE] [--cpu CPU] [--allow-tested] [--no-verify] [--emit-c]
+                                              verify, then compile to a static native binary
+                                              (portable by default: x86-64-v2 / baseline; --cpu native
+                                              tunes for this machine)
+  kei run    [path] [build flags]             build and run
+  kei cert   [path] [--spec-check]            verification certificate (proof + tests) as JSON;
+                                              --spec-check adds each function's spec quality
+  kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;
+                                              fails when a level drops or a new escape appears
+  kei export-lean [path]                      write the obligations the solver left undecided as Lean 4
+                                              theorems (lean/ beside the package); with KEI_LEAN or lake on
+                                              the PATH, verify/build/cert check the proofs and count them
+                                              as proved(lean)
+  kei spec-lock [path] [--json]               freeze the contracts of public functions, examples, the
+                                              definitions they use and public types in kei.spec
+                                              (NAME.spec for a file); while it exists every command
+                                              stops on a difference (K0604). Run it only after a
+                                              human has reviewed the change
+  kei review [PATH...] [--base REF] [--markdown | --json]
+                                              what a human must read in a change (contract and
+                                              spec changes, lowered assurance, escapes) and what
+                                              the machine already checked, against REF's merge base
+  kei fix    [path] [--dry-run] [--json]      apply the suggested fixes of check errors (`let mut` to
+                                              `var`, a misspelled name, a missing `decreases`, ...)
+  kei fmt    [PATH...] [--check] [--json]     lay out source files in the one Kei style
+                                              (--check lists files that need it; --stdout FILE prints)
+  kei doc    [PATH...] [--html] [-o DIR]      API pages: each declaration with its contract and comment
+                                              (std for the standard library; --private adds non-pub
+                                              declarations; --check compares with the pages in DIR)
+  kei explain <CODE>                          explain a diagnostic code
+  kei spec   [--skill] [--json]               the language reference for models and worked proof
+                                              patterns (--skill prints an agent skill file)
+  kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
+                                              test, cert, build, fmt, review, explain;
+                                              paths stay inside the cwd)
+  kei lsp                                     Language Server Protocol on stdio for editors
+                                              (diagnostics and counterexamples on save, hover,
+                                              go to definition, quick fixes)
+
+modules and packages:
+  kei new <dir>                               create a new module with a hello-world program
+  kei mod init <module-path>                  create kei.mod in the current directory
+  kei get <module>[@version|@latest|@commit] add, upgrade or downgrade a dependency
+  kei mod tidy                                add missing and remove unused requirements
+  kei mod download                            download all requirements into the cache
+  kei mod verify                              check cached modules against kei.sum
+  kei mod graph                               print the module requirement graph
+
+strict mode: --strict (or KEI_STRICT=1) refuses --no-verify, --allow-tested, a raised --timeout,
+             protocol bounds below the defaults, and unproven properties
+
+environment: KEI_Z3 (solver), KEI_CC (C compiler), KEI_CPU (default for --cpu),
+             KEI_HOME (module cache, default ~/.kei),
+             KEI_GIT_BASE (URL prefix for fetching modules, default https://)
+
+$ kei 
+exit 0
+--- stdout
+(the usage above)
+--- stderr
+
+$ kei help
+exit 0
+--- stdout
+(the usage above)
+--- stderr
+
+$ kei -h
+exit 0
+--- stdout
+(the usage above)
+--- stderr
+
+$ kei --help
+exit 0
+--- stdout
+(the usage above)
+--- stderr
+
+$ kei version
+exit 0
+--- stdout
+kei 0.3.0
+--- stderr
+
+$ kei -V
+exit 0
+--- stdout
+kei 0.3.0
+--- stderr
+
+$ kei --version
+exit 0
+--- stdout
+kei 0.3.0
+--- stderr
+
+$ kei nonsense
+exit 2
+--- stdout
+--- stderr
+unknown command `nonsense`
+
+(the usage above)
+
+$ kei nonsense examples/verified.kei
+exit 2
+--- stdout
+--- stderr
+unknown command `nonsense`
+
+(the usage above)
+
+$ kei check --bogus
+exit 2
+--- stdout
+--- stderr
+unknown flag --bogus
+
+(the usage above)
+
+$ kei check -x examples/verified.kei
+exit 2
+--- stdout
+--- stderr
+unknown flag -x
+
+(the usage above)
+
+$ kei check --timeout
+exit 2
+--- stdout
+--- stderr
+missing value for --timeout
+
+$ kei check examples/verified.kei --seed
+exit 2
+--- stdout
+--- stderr
+missing value for --seed
+
+$ kei check examples/verified.kei
+exit 0
+--- stdout
+--- stderr
+examples/verified.kei: ok
+
+$ kei check --json examples/verified.kei
+exit 0
+--- stdout
+{
+  "diagnostics": [],
+  "ok": true
+}
+--- stderr
+
+$ kei check --strict --no-verify --allow-tested examples/verified.kei
+exit 1
+--- stdout
+--- stderr
+error[K0601]: strict mode refuses --no-verify, --allow-tested
+  hint: prove the code instead; escape hatches lower the guarantee and are not accepted under --strict
+
+$ kei check --strict --timeout 10001 --depth 3 --json examples/verified.kei
+exit 1
+--- stdout
+{
+  "diagnostics": [
+    {
+      "code": "K0601",
+      "severity": "error",
+      "message": "strict mode refuses --timeout above the default, --depth, --max-states, --sequences or --steps below the default",
+      "file": "",
+      "line": 0,
+      "col": 0,
+      "hint": "prove the code instead; escape hatches lower the guarantee and are not accepted under --strict"
+    }
+  ],
+  "ok": false
+}
+--- stderr
+
+$ kei check --strict --timeout +0010000 --steps 20 examples/verified.kei
+exit 0
+--- stdout
+--- stderr
+examples/verified.kei: ok
+
+$ kei check --strict --timeout 99999999999999999999 examples/verified.kei
+exit 0
+--- stdout
+--- stderr
+examples/verified.kei: ok
+
+$ kei check --strict --max-states 0 examples/verified.kei
+exit 1
+--- stdout
+--- stderr
+error[K0601]: strict mode refuses --depth, --max-states, --sequences or --steps below the default
+  hint: prove the code instead; escape hatches lower the guarantee and are not accepted under --strict
+
+$ kei check --strict --sequences 9999 examples/verified.kei
+exit 1
+--- stdout
+--- stderr
+error[K0601]: strict mode refuses --depth, --max-states, --sequences or --steps below the default
+  hint: prove the code instead; escape hatches lower the guarantee and are not accepted under --strict
+
+$ kei check --strict --depth 0 examples/verified.kei
+exit 1
+--- stdout
+--- stderr
+error[K0601]: strict mode refuses --depth, --max-states, --sequences or --steps below the default
+  hint: prove the code instead; escape hatches lower the guarantee and are not accepted under --strict
+
+$ kei check --strict --depth 5000 --steps abc examples/verified.kei
+exit 0
+--- stdout
+--- stderr
+examples/verified.kei: ok
+
+$ kei check --strict --stability -1 --seed 18446744073709551616 examples/verified.kei
+exit 0
+--- stdout
+--- stderr
+examples/verified.kei: ok
+
+$ kei check examples/...
+exit 1
+--- stdout
+--- stderr
+== examples
+examples/ledger.kei:5:1: error[K0205]: duplicate type `Account`
+    |
+  5 | struct Account { id: Int, balance: Int }
+    | ^~~~~~
+examples/bugs.kei:37:1: error[K0205]: duplicate function `main`
+     |
+  37 | fn main(io: Io) {
+     | ^~
+examples/hello.kei:2:1: error[K0205]: duplicate function `main`
+    |
+  2 | fn main(io: Io) {
+    | ^~
+examples/ledger.kei:46:1: error[K0205]: duplicate function `main`
+     |
+  46 | fn main(io: Io) {
+     | ^~
+examples/recursion.kei:52:1: error[K0205]: duplicate function `main`
+     |
+  52 | fn main(io: Io) {
+     | ^~
+examples/search.kei:84:1: error[K0205]: duplicate function `main`
+     |
+  84 | fn main(io: Io) {
+     | ^~
+examples/strings.kei:49:1: error[K0205]: duplicate function `main`
+     |
+  49 | fn main(io: Io) {
+     | ^~
+examples/tested.kei:20:1: error[K0205]: duplicate function `main`
+     |
+  20 | fn main(io: Io) {
+     | ^~
+examples/twophase.kei:159:1: error[K0205]: duplicate function `main`
+      |
+  159 | fn main() {
+      | ^~
+examples/verified.kei:6:1: error[K0205]: duplicate function `abs`
+    |
+  6 | fn abs(x: Int) -> Int
+    | ^~
+examples/verified.kei:29:1: error[K0205]: duplicate function `midpoint`
+     |
+  29 | fn midpoint(lo: Int, hi: Int) -> Int
+     | ^~
+examples/verified.kei:99:1: error[K0205]: duplicate function `main`
+     |
+  99 | fn main(io: Io) {
+     | ^~
+== examples/webserver
+examples/webserver: ok
+
+$ kei check --json tests/fix/...
+exit 1
+--- stdout
+--- stderr
+no packages under tests/fix
+
+$ kei check nowhere/...
+exit 1
+--- stdout
+--- stderr
+no packages under nowhere
+
+$ kei build examples/...
+exit 2
+--- stdout
+--- stderr
+`build` takes a single package, not `examples/...`
+
+$ kei fix ...
+exit 2
+--- stdout
+--- stderr
+`fix` takes a single package, not `...`
+
+$ kei explain
+exit 2
+--- stdout
+--- stderr
+unknown code ``
+
