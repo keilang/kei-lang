@@ -98,6 +98,42 @@ fn kei_parser_is_verified_and_reads_every_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// compiler/specdoc embeds the model-facing reference (docs/spec) for
+/// `kei spec`, as src/spec.rs does. `KEI_REGEN=1` rewrites it.
+#[test]
+fn embedded_spec_is_up_to_date() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+    let mut names: Vec<String> = std::fs::read_dir(root.join("docs/spec/patterns"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".kei"))
+        .collect();
+    names.sort();
+    let mut want = String::from(
+        "// Package specdoc: the language reference for models and its proof\n\
+         // patterns (docs/spec), embedded for `kei spec`.\n\
+         // Generated from docs/spec by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n",
+    );
+    want.push_str(&format!("pub fn language() -> Str {{\n    return {}\n}}\n\n", lit(&read("docs/spec/kei.md"))));
+    want.push_str(&format!("pub fn skill() -> Str {{\n    return {}\n}}\n\n", lit(&read("docs/spec/SKILL.md"))));
+    want.push_str("// The proof patterns, in order.\npub fn patterns() -> [Str] {\n    return [");
+    want.push_str(&names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "));
+    want.push_str("]\n}\n\n// The source of a proof pattern.\npub fn pattern(name: Str) -> Str {\n");
+    for n in &names {
+        want.push_str(&format!("    if name == \"{n}\" {{\n        return {}\n    }}\n", lit(&read(&format!("docs/spec/patterns/{n}")))));
+    }
+    want.push_str("    return \"\"\n}\n");
+    let path = root.join("compiler/specdoc/specdoc.kei");
+    if std::env::var("KEI_REGEN").is_ok() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &want).unwrap();
+    }
+    let got = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(got == want, "compiler/specdoc/specdoc.kei is stale; run `KEI_REGEN=1 cargo test --test selfhost`");
+}
+
 /// compiler/stdlib embeds the standard library sources for the self-hosted
 /// loader, as src/modsys.rs does for `kei`. `KEI_REGEN=1` rewrites it.
 #[test]
@@ -126,21 +162,6 @@ fn embedded_stdlib_is_up_to_date() {
         ("std/time", "time.kei"),
         ("std/rand", "rand.kei"),
     ];
-    let lit = |text: &str| {
-        let mut o = String::from("\"");
-        for c in text.chars() {
-            match c {
-                '\\' => o.push_str("\\\\"),
-                '"' => o.push_str("\\\""),
-                '\n' => o.push_str("\\n"),
-                '\t' => o.push_str("\\t"),
-                '\r' => o.push_str("\\r"),
-                c => o.push(c),
-            }
-        }
-        o.push('"');
-        o
-    };
     let mut want = String::from(
         "// Package stdlib: the standard library sources, embedded in the compiler.\n\
          // Generated from std/ by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n\

@@ -250,8 +250,11 @@ fn main() {
             verify::shutdown_workers();
             exit(code);
         }
+        "spec" if !front::rust_cli() => exit(kei_cli_or_fail(&["spec"], &args[1..])),
         "spec" => exit(spec::cmd(&args[1..])),
+        "fmt" if !front::rust_cli() => exit(kei_cli_or_fail(&["fmt"], &args[1..])),
         "fmt" => exit(fmt::cmd(&args[1..])),
+        "doc" if !front::rust_cli() => exit(kei_cli_or_fail(&["doc"], &args[1..])),
         "doc" => exit(doc::cmd(&args[1..])),
         "review" => exit(review::cmd(&args[1..])),
         "__outputs" => exit(cmd_outputs(&args[1..])),
@@ -273,17 +276,9 @@ fn main() {
                 exit(1)
             }
         },
+        // `keifront` compares the certificates (roadmap R6d13)
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) && !front::rust_cli() => {
-            // `keifront` compares the certificates (roadmap R6d13)
-            let mut all: Vec<&str> = vec!["cert-diff"];
-            all.extend(args[2..].iter().map(|a| a.as_str()));
-            match front::kei_cli_args(&all) {
-                Ok(code) => exit(code),
-                Err((mut d, files)) => {
-                    emit(&mut d, &files, false, json!({"ok": false}));
-                    exit(1)
-                }
-            }
+            exit(kei_cli_or_fail(&["cert-diff"], &args[2..]))
         }
         "cert" if args.get(1).map(|a| a == "--diff").unwrap_or(false) => {
             // flags such as --json and --strict are accepted; the rest are the files
@@ -825,6 +820,20 @@ fn cmd_spec_lock(path: &str, o: &Opts) -> i32 {
 
 /// Run a command in keifront: its exit status, or the failure to start
 /// keifront reported as a diagnostic.
+/// Run `keifront --cli FIRST... REST...` for a command that takes its
+/// arguments as they are.
+fn kei_cli_or_fail(first: &[&str], rest: &[String]) -> i32 {
+    let mut all: Vec<&str> = first.to_vec();
+    all.extend(rest.iter().map(|a| a.as_str()));
+    match front::kei_cli_args(&all) {
+        Ok(code) => code,
+        Err((mut d, files)) => {
+            emit(&mut d, &files, false, json!({"ok": false}));
+            1
+        }
+    }
+}
+
 fn kei_command(args: &[&str], path: &str, o: &Opts) -> i32 {
     match front::kei_cli(args, path) {
         Ok(code) => code,

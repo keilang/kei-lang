@@ -1,0 +1,291 @@
+// `kei fmt` (ADR 0071, roadmap R6d14): the one layout for Kei source, as
+// src/fmt.rs ran it. The formatting itself is compiler/fmt; this finds the
+// files, writes or checks them, and reports.
+
+import "std/os"
+import "std/fs"
+import "std/json"
+import "github.com/kunihiko-t/kei-lang/compiler/fmt"
+
+fn fmt_usage() -> Str {
+    return "usage: kei fmt [--check] [--json] [PATH...]   (PATH: a file or directory, default .)\n       kei fmt --stdout FILE"
+}
+
+// A formatter error in a file.
+struct FmtDiag {
+    code: Str,
+    file: Str,
+    line: Int,
+    col: Int,
+    msg: Str,
+}
+
+// `keifront --cli fmt [--check] [--json] [--stdout] [PATH...]`.
+pub fn fmt_cmd(io: Io, args: [Str]) -> Int {
+    var check = false
+    var as_json = false
+    var to_stdout = false
+    var paths = array(0, "")
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--check" {
+            check = true
+        } else if a == "--json" {
+            as_json = true
+        } else if a == "--stdout" {
+            to_stdout = true
+        } else if starts(a, "-") {
+            os.eprint(io, "unknown flag `" + a + "`\n" + fmt_usage() + "\n")
+            return 2
+        } else if ends(a, "/...") {
+            paths = push(paths, substr(a, 0, len(a) - 4))
+        } else {
+            paths = push(paths, a)
+        }
+        i = i + 1
+    }
+    if to_stdout && (check || as_json || len(paths) != 1) {
+        os.eprint(io, fmt_usage() + "\n")
+        return 2
+    }
+    if len(paths) == 0 {
+        paths = ["."]
+    }
+    var files = array(0, "")
+    i = 0
+    while i < len(paths)
+        invariant 0 <= i
+        decreases len(paths) - i
+    {
+        let c = fmt_targets(io, paths[i], 1000)
+        if c.err != "" {
+            os.eprint(io, c.err + "\n")
+            return 2
+        }
+        files = append_strs(files, c.files)
+        i = i + 1
+    }
+    if to_stdout && len(files) > 0 {
+        let r = format_file(io, files[0], "stdout")
+        if r.ok {
+            os.print(io, r.out)
+            return 0
+        }
+        return fmt_report(io, 0, [], [r.diag], false, false)
+    }
+    var mode = "write"
+    if check {
+        mode = "check"
+    }
+    var changed = array(0, "")
+    var diags = array(0, FmtDiag { code: "", file: "", line: 0, col: 0, msg: "" })
+    diags = []
+    i = 0
+    while i < len(files)
+        invariant 0 <= i
+        decreases len(files) - i
+    {
+        let r = format_file(io, files[i], mode)
+        if !r.ok {
+            diags = push(diags, r.diag)
+        } else if r.changed {
+            changed = push(changed, files[i])
+        }
+        i = i + 1
+    }
+    return fmt_report(io, len(files), changed, diags, check, as_json)
+}
+
+fn append_strs(xs: [Str], ys: [Str]) -> [Str] {
+    var out = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i
+        decreases len(ys) - i
+    {
+        out = push(out, ys[i])
+        i = i + 1
+    }
+    return out
+}
+
+// What formatting one file did.
+struct Formatted {
+    ok: Bool,
+    changed: Bool,
+    out: Str,
+    diag: FmtDiag,
+}
+
+fn fmt_failed(code: Str, file: Str, line: Int, col: Int, msg: Str) -> Formatted {
+    return Formatted { ok: false, changed: false, out: "", diag: FmtDiag { code: code, file: file, line: line, col: col, msg: msg } }
+}
+
+// Format one file: "check" only compares, "write" also writes it back,
+// "stdout" returns the text.
+fn format_file(io: Io, path: Str, mode: Str) -> Formatted {
+    let none = FmtDiag { code: "", file: "", line: 0, col: 0, msg: "" }
+    match os.read_file(io, path) {
+        os.Content(src) => {
+            if len(src) > 4611686018427387904 {
+                return Formatted { ok: false, changed: false, out: "", diag: FmtDiag { code: "K0120", file: path, line: 1, col: 1, msg: "file too large" } }
+            }
+            match fmt.format(src) {
+                fmt.Formatted(out) => {
+                    if mode == "stdout" {
+                        return Formatted { ok: true, changed: false, out: out, diag: none }
+                    }
+                    if out != src {
+                        if mode == "write" && !os.write_file(io, path, out) {
+                            return fmt_failed("K0120", path, 1, 1, "cannot write the file")
+                        }
+                        return Formatted { ok: true, changed: true, out: "", diag: none }
+                    }
+                    return Formatted { ok: true, changed: false, out: "", diag: none }
+                }
+                fmt.FmtError(code, line, col, msg) => {
+                    return fmt_failed(code, path, line, col, msg)
+                }
+            }
+        }
+        os.ReadError(msg) => {
+            return fmt_failed("K0120", path, 1, 1, "cannot read the file: " + msg)
+        }
+    }
+}
+
+fn fmt_report(io: Io, nfiles: Int, changed: [Str], diags: [FmtDiag], check: Bool, as_json: Bool) -> Int {
+    if as_json {
+        var cs = array(0, json.Null)
+        cs = []
+        var i = 0
+        while i < len(changed)
+            invariant 0 <= i
+            decreases len(changed) - i
+        {
+            cs = push(cs, text(changed[i]))
+            i = i + 1
+        }
+        var ds = array(0, json.Null)
+        ds = []
+        i = 0
+        while i < len(diags)
+            invariant 0 <= i
+            decreases len(diags) - i
+        {
+            let d = diags[i]
+            var ms = [member("code", text(d.code))]
+            ms = push(ms, member("file", text(d.file)))
+            ms = push(ms, member("line", json.int(d.line)))
+            ms = push(ms, member("col", json.int(d.col)))
+            ms = push(ms, member("message", text(d.msg)))
+            ds = push(ds, json.Obj(ms))
+            i = i + 1
+        }
+        var key = "formatted"
+        if check {
+            key = "unformatted"
+        }
+        var top = [member(key, json.Arr(cs))]
+        top = push(top, member("files", json.int(nfiles)))
+        top = push(top, member("diagnostics", json.Arr(ds)))
+        os.print(io, compact(json.Obj(top)) + "\n")
+    } else {
+        var o = ""
+        var i = 0
+        while i < len(changed)
+            invariant 0 <= i
+            decreases len(changed) - i
+        {
+            o = o + changed[i] + "\n"
+            i = i + 1
+        }
+        os.print(io, o)
+        var e = ""
+        i = 0
+        while i < len(diags)
+            invariant 0 <= i
+            decreases len(diags) - i
+        {
+            let d = diags[i]
+            e = e + d.file + ":" + to_str(d.line) + ":" + to_str(d.col) + ": error[" + d.code + "]: " + d.msg + "\n"
+            i = i + 1
+        }
+        if check && len(changed) > 0 {
+            e = e + to_str(len(changed)) + " file(s) need `kei fmt`\n"
+        }
+        os.eprint(io, e)
+    }
+    if len(diags) > 0 || (check && len(changed) > 0) {
+        return 1
+    }
+    return 0
+}
+
+// The .kei files under a path (itself if it is a file), in name order,
+// skipping hidden directories and `target`; or why it cannot be read.
+struct KeiFiles {
+    files: [Str],
+    err: Str,
+}
+
+fn fmt_targets(io: Io, p: Str, fuel: Int) -> KeiFiles
+    requires fuel >= 0
+    decreases fuel
+{
+    if fs.is_file(io, p) {
+        return KeiFiles { files: [p], err: "" }
+    }
+    var names = array(0, "")
+    match fs.list(io, p) {
+        Ok(ns) => {
+            names = ns
+        }
+        Err(e) => {
+            return KeiFiles { files: [], err: "cannot read " + p + ": " + io_text(e) }
+        }
+    }
+    if fuel == 0 {
+        return KeiFiles { files: [], err: "" }
+    }
+    var bare = array(0, "")
+    var k = 0
+    while k < len(names)
+        invariant 0 <= k
+        decreases len(names) - k
+    {
+        if ends(names[k], "/") {
+            bare = push(bare, substr(names[k], 0, len(names[k]) - 1))
+        } else {
+            bare = push(bare, names[k])
+        }
+        k = k + 1
+    }
+    let sorted_names = sort_strs(bare)
+    var out = array(0, "")
+    var i = 0
+    while i < len(sorted_names)
+        invariant 0 <= i
+        decreases len(sorted_names) - i
+    {
+        let n = sorted_names[i]
+        let full = path_join(p, n)
+        if n != "" && fs.is_dir(io, full) {
+            if !starts(n, ".") && n != "target" {
+                let sub = fmt_targets(io, full, fuel - 1)
+                if sub.err != "" {
+                    return sub
+                }
+                out = append_strs(out, sub.files)
+            }
+        } else if ends(n, ".kei") {
+            out = push(out, full)
+        }
+        i = i + 1
+    }
+    return KeiFiles { files: out, err: "" }
+}

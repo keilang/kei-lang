@@ -1,0 +1,703 @@
+// `kei doc` (ADR 0071, roadmap R6d14): API documentation pages, as
+// src/doc.rs made them through `keifront --doc`. The standard library's
+// pages come from the sources embedded in the compiler (compiler/stdlib),
+// so no scratch copy is written.
+
+import "std/os"
+import "std/fs"
+import "github.com/kunihiko-t/kei-lang/compiler/doc"
+import "github.com/kunihiko-t/kei-lang/compiler/stdlib"
+
+fn doc_usage() -> Str {
+    return "usage: kei doc [PATH...] [--html] [--private] [-o DIR [--check]]\n  PATH: a file, a package directory, DIR/... for every package below DIR,\n        std for the whole standard library, or std/NAME (default .)"
+}
+
+// One package to document: its name and source files. A standard package
+// has no files; its source is embedded.
+struct DocPkg {
+    name: Str,
+    files: [Str],
+    std: Bool,
+}
+
+struct DocPkgs {
+    pkgs: [DocPkg],
+    err: Str,
+}
+
+// One page made: where it goes, below the output directory, and its text.
+struct DocFile {
+    rel: Str,
+    text: Str,
+}
+
+struct DocPages {
+    ok: Bool,
+    files: [DocFile],
+    // the diagnostic of a package that could not be read, already printed
+    count: Int,
+}
+
+// `keifront --cli doc [PATH...] [--html] [--private] [-o DIR [--check]]`.
+pub fn doc_cmd(io: Io, args: [Str]) -> Int {
+    var html = false
+    var private = false
+    var check = false
+    var out = ""
+    var has_out = false
+    var paths = array(0, "")
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        let a = args[i]
+        if a == "--html" {
+            html = true
+        } else if a == "--private" {
+            private = true
+        } else if a == "--check" {
+            check = true
+        } else if a == "-o" || a == "--out" {
+            if i + 1 >= len(args) {
+                os.eprint(io, doc_usage() + "\n")
+                return 2
+            }
+            i = i + 1
+            out = args[i]
+            has_out = true
+        } else if starts(a, "-") {
+            os.eprint(io, "unknown flag `" + a + "`\n" + doc_usage() + "\n")
+            return 2
+        } else {
+            paths = push(paths, a)
+        }
+        i = i + 1
+    }
+    if check && !has_out {
+        os.eprint(io, "--check needs -o DIR\n" + doc_usage() + "\n")
+        return 2
+    }
+    if len(paths) == 0 {
+        paths = ["."]
+    }
+    var pkgs: [DocPkg] = []
+    var k = 0
+    while k < len(paths)
+        invariant 0 <= k
+        decreases len(paths) - k
+    {
+        let r = doc_packages(io, paths[k], pkgs)
+        if r.err != "" {
+            os.eprint(io, r.err + "\n")
+            return 2
+        }
+        pkgs = r.pkgs
+        k = k + 1
+    }
+    pkgs = doc_sorted(pkgs)
+    if len(pkgs) == 0 {
+        os.eprint(io, "kei doc: no Kei packages in " + joined(paths, " ") + "\n")
+        return 2
+    }
+    var ext = "md"
+    if html {
+        ext = "html"
+    }
+    if has_out && !check {
+        var j = 0
+        while j < len(pkgs)
+            invariant 0 <= j
+            decreases len(pkgs) - j
+        {
+            let dir = path_parent(out + "/" + doc_page_path(pkgs[j].name, ext))
+            match fs.mkdir_all(io, dir) {
+                Ok(_) => {}
+                Err(e) => {
+                    os.eprint(io, "cannot create " + dir + ": " + io_text(e) + "\n")
+                    return 2
+                }
+            }
+            j = j + 1
+        }
+    }
+    let made = doc_pages(io, pkgs, html, private, ext)
+    if !made.ok {
+        return 1
+    }
+    if !has_out {
+        var text = ""
+        var p = 0
+        while p < made.count && p < len(made.files)
+            invariant 0 <= p
+            decreases len(made.files) - p
+        {
+            text = text + made.files[p].text
+            p = p + 1
+        }
+        os.print(io, text)
+        return 0
+    }
+    if check {
+        return doc_compare(io, made.files, out, ext)
+    }
+    var w = 0
+    while w < len(made.files)
+        invariant 0 <= w
+        decreases len(made.files) - w
+    {
+        let file = out + "/" + made.files[w].rel
+        match fs.write(io, file, made.files[w].text) {
+            Ok(_) => {}
+            Err(_) => {
+                os.eprint(io, file + ":1:1: error[K0110]: cannot write the file\n")
+                return 1
+            }
+        }
+        w = w + 1
+    }
+    os.eprint(io, "kei doc: wrote " + to_str(len(pkgs)) + " page(s) and the index to " + out + "\n")
+    return 0
+}
+
+// The pages of the packages, then the index. `count` is the number of
+// package pages.
+fn doc_pages(io: Io, pkgs: [DocPkg], html: Bool, private: Bool, ext: Str) -> DocPages {
+    var files: [DocFile] = []
+    var names = array(0, "")
+    var rels = array(0, "")
+    var summaries = array(0, "")
+    var i = 0
+    while i < len(pkgs)
+        invariant 0 <= i
+        decreases len(pkgs) - i
+    {
+        let pk = pkgs[i]
+        var pkg_doc = ""
+        var items = array(0, doc.Item { section: 0, name: "", sig: "", doc: "" })
+        var srcs = array(0, "")
+        var shown = array(0, "")
+        if pk.std {
+            srcs = [stdlib.source(pk.name)]
+            shown = ["<" + pk.name + ">"]
+        } else {
+            var f = 0
+            while f < len(pk.files)
+                invariant 0 <= f
+                decreases len(pk.files) - f
+            {
+                match os.read_file(io, pk.files[f]) {
+                    os.Content(src) => {
+                        srcs = push(srcs, src)
+                        shown = push(shown, pk.files[f])
+                    }
+                    os.ReadError(msg) => {
+                        os.eprint(io, pk.files[f] + ":1:1: error[K0110]: cannot read the file: " + msg + "\n")
+                        return DocPages { ok: false, files: [], count: 0 }
+                    }
+                }
+                f = f + 1
+            }
+        }
+        var s = 0
+        while s < len(srcs) && s < len(shown)
+            invariant 0 <= s
+            decreases len(srcs) - s
+        {
+            if len(srcs[s]) > 4611686018427387904 {
+                os.eprint(io, shown[s] + ":1:1: error[K0110]: file too large\n")
+                return DocPages { ok: false, files: [], count: 0 }
+            }
+            match doc.extract(srcs[s], private) {
+                doc.Extracted(fd) => {
+                    if fd.doc != "" {
+                        if pkg_doc != "" {
+                            pkg_doc = pkg_doc + "\n\n"
+                        }
+                        pkg_doc = pkg_doc + fd.doc
+                    }
+                    var j = 0
+                    while j < len(fd.items)
+                        invariant 0 <= j
+                        decreases len(fd.items) - j
+                    {
+                        items = push(items, fd.items[j])
+                        j = j + 1
+                    }
+                }
+                doc.NotParsed(code, line, col, msg) => {
+                    os.eprint(io, shown[s] + ":" + to_str(line) + ":" + to_str(col) + ": error[" + code + "]: " + msg + "\n")
+                    return DocPages { ok: false, files: [], count: 0 }
+                }
+            }
+            s = s + 1
+        }
+        let rel = doc_page_path(pk.name, ext)
+        var page = ""
+        if html {
+            page = doc.html(pk.name, pkg_doc, items)
+        } else {
+            page = doc.markdown(pk.name, pkg_doc, items)
+        }
+        files = push(files, DocFile { rel: rel, text: page })
+        names = push(names, pk.name)
+        rels = push(rels, rel)
+        summaries = push(summaries, doc.summary(pk.name, pkg_doc))
+        i = i + 1
+    }
+    if html {
+        files = push(files, DocFile { rel: "index.html", text: doc.html_index(names, rels, summaries) })
+    } else {
+        files = push(files, DocFile { rel: "README.md", text: doc.markdown_index(names, rels, summaries) })
+    }
+    return DocPages { ok: true, files: files, count: len(pkgs) }
+}
+
+// The page of a package, relative to the output directory: its name as a
+// path (`std/strings.md`).
+fn doc_page_path(name: Str, ext: Str) -> Str {
+    var s = name
+    while starts(s, "./")
+        decreases len(s)
+    {
+        s = substr(s, 2, len(s))
+    }
+    while starts(s, "/")
+        decreases len(s)
+    {
+        s = substr(s, 1, len(s))
+    }
+    return replace_text(s, "..", "_") + "." + ext
+}
+
+// `s` with every `from` (not empty) replaced by `to`, left to right.
+fn replace_text(s: Str, from: Str, to: Str) -> Str {
+    if len(from) == 0 || len(s) >= big() || len(from) >= big() {
+        return s
+    }
+    var o = ""
+    var run = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= run && run <= i
+        decreases len(s) - i
+    {
+        if i + len(from) <= len(s) && substr(s, i, i + len(from)) == from {
+            o = o + substr(s, run, i) + to
+            i = i + len(from)
+            run = i
+        } else {
+            i = i + 1
+        }
+    }
+    if run > len(s) {
+        return o
+    }
+    return o + substr(s, run, len(s))
+}
+
+// The packages an argument names, added to `known`.
+fn doc_packages(io: Io, arg: Str, known: [DocPkg]) -> DocPkgs {
+    var out = known
+    if arg == "std" || starts(arg, "std/") {
+        let all = stdlib.packages()
+        var found = false
+        var i = 0
+        while i < len(all)
+            invariant 0 <= i
+            decreases len(all) - i
+        {
+            if arg == "std" || all[i] == arg {
+                if !doc_has(out, all[i]) {
+                    out = push(out, DocPkg { name: all[i], files: [], std: true })
+                }
+                found = true
+            }
+            i = i + 1
+        }
+        if !found {
+            return DocPkgs { pkgs: out, err: "kei doc: no standard library package `" + arg + "`" }
+        }
+        return DocPkgs { pkgs: out, err: "" }
+    }
+    if ends(arg, "/...") {
+        var root = substr(arg, 0, len(arg) - 4)
+        if root == "" {
+            root = "."
+        }
+        var dirs = array(0, "")
+        let err = doc_walk(io, root, &dirs, 64)
+        if err != "" {
+            return DocPkgs { pkgs: out, err: err }
+        }
+        var d = 0
+        while d < len(dirs)
+            invariant 0 <= d
+            decreases len(dirs) - d
+        {
+            out = push(out, DocPkg { name: doc_package_name(io, dirs[d]), files: package_kei_files(io, dirs[d]), std: false })
+            d = d + 1
+        }
+        return DocPkgs { pkgs: out, err: "" }
+    }
+    if fs.is_file(io, arg) {
+        var name = arg
+        while starts(name, "./")
+            decreases len(name)
+        {
+            name = substr(name, 2, len(name))
+        }
+        return DocPkgs { pkgs: push(out, DocPkg { name: name, files: [arg], std: false }), err: "" }
+    }
+    if !fs.is_dir(io, arg) {
+        return DocPkgs { pkgs: out, err: "kei doc: no such file or directory: " + arg }
+    }
+    let files = package_kei_files(io, arg)
+    if len(files) == 0 {
+        return DocPkgs { pkgs: out, err: "kei doc: no .kei files in " + arg }
+    }
+    return DocPkgs { pkgs: push(out, DocPkg { name: doc_package_name(io, arg), files: files, std: false }), err: "" }
+}
+
+fn doc_has(pkgs: [DocPkg], name: Str) -> Bool {
+    var i = 0
+    while i < len(pkgs)
+        invariant 0 <= i
+        decreases len(pkgs) - i
+    {
+        if pkgs[i].name == name && pkgs[i].std {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The `.kei` files directly in a directory, sorted (src/modsys.rs
+// package_files).
+fn package_kei_files(io: Io, dir: Str) -> [Str] {
+    var out = array(0, "")
+    match os.list_dir(io, dir) {
+        os.Entries(names) => {
+            var bare = array(0, "")
+            var i = 0
+            while i < len(names)
+                invariant 0 <= i
+                decreases len(names) - i
+            {
+                var n = names[i]
+                if ends(n, "/") {
+                    n = substr(n, 0, len(n) - 1)
+                }
+                if ends(n, ".kei") && n != ".kei" {
+                    bare = push(bare, n)
+                }
+                i = i + 1
+            }
+            let sorted_names = sort_strs(bare)
+            var j = 0
+            while j < len(sorted_names)
+                invariant 0 <= j
+                decreases len(sorted_names) - j
+            {
+                out = push(out, path_join(dir, sorted_names[j]))
+                j = j + 1
+            }
+        }
+        os.DirError(e) => {}
+    }
+    return out
+}
+
+// The directories below `p` (with `p`) that hold `.kei` files, skipping
+// hidden directories and `target`; "" or the error.
+fn doc_walk(io: Io, p: Str, inout dirs: [Str], fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if len(package_kei_files(io, p)) > 0 {
+        dirs = push(dirs, p)
+    }
+    var names = array(0, "")
+    match fs.list(io, p) {
+        Ok(ns) => {
+            names = ns
+        }
+        Err(e) => {
+            return "cannot read " + p + ": " + io_text(e)
+        }
+    }
+    if fuel == 0 {
+        return ""
+    }
+    var bare = array(0, "")
+    var k = 0
+    while k < len(names)
+        invariant 0 <= k
+        decreases len(names) - k
+    {
+        if ends(names[k], "/") {
+            bare = push(bare, substr(names[k], 0, len(names[k]) - 1))
+        } else {
+            bare = push(bare, names[k])
+        }
+        k = k + 1
+    }
+    let sorted_names = sort_strs(bare)
+    var i = 0
+    while i < len(sorted_names)
+        invariant 0 <= i
+        decreases len(sorted_names) - i
+    {
+        let n = sorted_names[i]
+        let full = path_join(p, n)
+        if n != "" && !starts(n, ".") && n != "target" && fs.is_dir(io, full) {
+            let err = doc_walk(io, full, &dirs, fuel - 1)
+            if err != "" {
+                return err
+            }
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// A package's import path when it is inside a module, otherwise its
+// directory as given.
+fn doc_package_name(io: Io, dir: Str) -> Str {
+    let f = find_module(io, dir)
+    if f.ok && f.found {
+        let d = os.real_path(io, dir)
+        if d == f.root {
+            return f.m.module
+        }
+        if d != "" && starts(d, f.root + "/") {
+            return f.m.module + "/" + substr(d, len(f.root) + 1, len(d))
+        }
+        if f.root == "/" && starts(d, "/") {
+            return f.m.module + "/" + substr(d, 1, len(d))
+        }
+    }
+    var s = dir
+    while starts(s, "./")
+        decreases len(s)
+    {
+        s = substr(s, 2, len(s))
+    }
+    while ends(s, "/")
+        decreases len(s)
+    {
+        s = substr(s, 0, len(s) - 1)
+    }
+    if s == "" || s == "." {
+        let cwd = os.real_path(io, ".")
+        if cwd == "" || cwd == "/" {
+            return "."
+        }
+        return file_name(cwd)
+    }
+    return s
+}
+
+// Packages sorted by name, keeping the first of each name.
+fn doc_sorted(pkgs: [DocPkg]) -> [DocPkg] {
+    var names = array(0, "")
+    var i = 0
+    while i < len(pkgs)
+        invariant 0 <= i
+        decreases len(pkgs) - i
+    {
+        names = push(names, pkgs[i].name)
+        i = i + 1
+    }
+    let order = sort_strs(names)
+    var out: [DocPkg] = []
+    var j = 0
+    while j < len(order)
+        invariant 0 <= j
+        decreases len(order) - j
+    {
+        if j == 0 || order[j] != order[j - 1] {
+            var k = 0
+            var done = false
+            while k < len(pkgs) && !done
+                invariant 0 <= k
+                decreases len(pkgs) - k
+            {
+                if pkgs[k].name == order[j] {
+                    out = push(out, pkgs[k])
+                    done = true
+                }
+                k = k + 1
+            }
+        }
+        j = j + 1
+    }
+    return out
+}
+
+// `--check`: the pages made now against those in `dest`. Pages that
+// differ, are missing, or no longer belong to a package are reported.
+fn doc_compare(io: Io, made: [DocFile], dest: Str, ext: Str) -> Int {
+    var rels = array(0, "")
+    var i = 0
+    while i < len(made)
+        invariant 0 <= i
+        decreases len(made) - i
+    {
+        rels = push(rels, made[i].rel)
+        i = i + 1
+    }
+    let order = sort_paths(rels)
+    var bad = array(0, "")
+    var j = 0
+    while j < len(order)
+        invariant 0 <= j
+        decreases len(order) - j
+    {
+        let f = order[j]
+        let text = made_text(made, f)
+        match fs.read(io, path_join(dest, f)) {
+            Ok(b) => {
+                if b != text {
+                    bad = push(bad, path_join(dest, f) + " is out of date")
+                }
+            }
+            Err(_) => {
+                bad = push(bad, path_join(dest, f) + " is missing")
+            }
+        }
+        j = j + 1
+    }
+    var old = array(0, "")
+    doc_files_with(io, dest, "", ext, &old, 64)
+    var k = 0
+    while k < len(old)
+        invariant 0 <= k
+        decreases len(old) - k
+    {
+        if !str_in(rels, old[k]) {
+            bad = push(bad, path_join(dest, old[k]) + " documents no package")
+        }
+        k = k + 1
+    }
+    var b = 0
+    while b < len(bad)
+        invariant 0 <= b
+        decreases len(bad) - b
+    {
+        os.eprint(io, "kei doc: " + bad[b] + "\n")
+        b = b + 1
+    }
+    if len(bad) == 0 {
+        return 0
+    }
+    os.eprint(io, "kei doc: run `kei doc` with the same arguments without --check to update\n")
+    return 1
+}
+
+fn made_text(made: [DocFile], rel: Str) -> Str {
+    var i = 0
+    while i < len(made)
+        invariant 0 <= i
+        decreases len(made) - i
+    {
+        if made[i].rel == rel {
+            return made[i].text
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn str_in(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The files below `root` + `rel` with extension `ext`, relative to `root`,
+// in the order of a sorted walk.
+fn doc_files_with(io: Io, root: Str, rel: Str, ext: Str, inout out: [Str], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    var dir = root
+    if rel != "" {
+        dir = path_join(root, rel)
+    }
+    var names = array(0, "")
+    match fs.list(io, dir) {
+        Ok(ns) => {
+            names = ns
+        }
+        Err(_) => {
+            return
+        }
+    }
+    var bare = array(0, "")
+    var k = 0
+    while k < len(names)
+        invariant 0 <= k
+        decreases len(names) - k
+    {
+        if ends(names[k], "/") {
+            bare = push(bare, substr(names[k], 0, len(names[k]) - 1))
+        } else {
+            bare = push(bare, names[k])
+        }
+        k = k + 1
+    }
+    let sorted_names = sort_strs(bare)
+    var i = 0
+    while i < len(sorted_names)
+        invariant 0 <= i
+        decreases len(sorted_names) - i
+    {
+        let n = sorted_names[i]
+        var sub = n
+        if rel != "" {
+            sub = rel + "/" + n
+        }
+        if n != "" && fs.is_dir(io, path_join(root, sub)) {
+            if fuel > 0 {
+                doc_files_with(io, root, sub, ext, &out, fuel - 1)
+            }
+        } else if ends(n, "." + ext) && !starts(n, ".") {
+            out = push(out, sub)
+        }
+        i = i + 1
+    }
+}
+
+// Paths sorted component by component, as Rust sorts `PathBuf`s.
+fn sort_paths(xs: [Str]) -> [Str] {
+    var keyed = array(0, "")
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        keyed = push(keyed, replace_text(xs[i], "/", "\t"))
+        i = i + 1
+    }
+    let sorted_keys = sort_strs(keyed)
+    var out = array(0, "")
+    var j = 0
+    while j < len(sorted_keys)
+        invariant 0 <= j
+        decreases len(sorted_keys) - j
+    {
+        out = push(out, replace_text(sorted_keys[j], "\t", "/"))
+        j = j + 1
+    }
+    return out
+}
