@@ -1,0 +1,15 @@
+[
+  {"name": "ordered types are compared and sorted", "args": ["run", "tests/ord/ok.kei", "--strict"], "exit": 0, "stdout": "10\napricot\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n[1, 1, 2, 3]\napp apple fig pear\ntrue\n4\nfalse\n-1.0\nfalse\nbo kei ada\nada\n"},
+  {"name": "sort is proved for each instance", "args": ["verify", "tests/ord/ok.kei", "--json"], "exit": 0, "stdout_has": ["\"std/arrays.sort<Int>", "\"std/arrays.sort<Str>", "\"std/arrays.sort<F64>", "\"std/arrays.sort<Bool>", "\"std/arrays.sort<Level>", "\"std/arrays.sort<Score>", "\"std/arrays.sort_by_key<Person,Int>", "\"std/arrays.sort_by_key<Person,Str>"]},
+  {"name": "generated comparisons are tested against their contracts", "args": ["test", "tests/ord/ok.kei", "--strict"], "exit": 0},
+  {"name": "constraint mistake: err1.kei", "args": ["check", "tests/ord/err1.kei"], "exit": 1, "stderr_has": ["error[K0237]", "`<` on type parameter `T` needs `T: Ord`"]},
+  {"name": "constraint mistake: err2.kei", "args": ["check", "tests/ord/err2.kei"], "exit": 1, "stderr_has": ["error[K0237]", "`==` in code on type parameter `T` needs `T: Eq`"]},
+  {"name": "constraint mistake: err3.kei", "args": ["check", "tests/ord/err3.kei"], "exit": 1, "stderr_has": ["error[K0238]", "calling `arrays.sort` with T = Account needs `Ord`, which `Account` does not declare"]},
+  {"name": "constraint mistake: err4.kei", "args": ["check", "tests/ord/err4.kei"], "exit": 1, "stderr_has": ["error[K0238]", "`==` in code needs `Eq`, which `Bag` does not have"]},
+  {"name": "constraint mistake: err5.kei", "args": ["check", "tests/ord/err5.kei"], "exit": 1, "stderr_has": ["error[K0239]", "`Bag` declares `Ord`, but its part of type `[Int]` has no order"]},
+  {"name": "constraint mistake: err6.kei", "args": ["check", "tests/ord/err6.kei"], "exit": 1, "stderr_has": ["error[K0239]", "`Eq` is not declared"]},
+  {"name": "constraint mistake: err7.kei", "args": ["check", "tests/ord/err7.kei"], "exit": 1, "stderr_has": ["error[K0239]", "unknown constraint `Default`"]},
+  {"name": "constraint mistake: err8.kei", "args": ["check", "tests/ord/err8.kei"], "exit": 1, "stderr_has": ["error[K0239]", "`Tree` declares `Ord`, but a recursive type has no order"]},
+  {"name": "constraint mistake: err9.kei", "args": ["check", "tests/ord/err9.kei"], "exit": 1, "stderr_has": ["error[K0238]", "`<` needs `Ord`, and arrays have no order"]},
+  {"name": "constraint mistake: err10.kei", "args": ["check", "tests/ord/err10.kei"], "exit": 1, "stderr_has": ["error[K0239]", "a type's parameters take no constraints"]}
+]

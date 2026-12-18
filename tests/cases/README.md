@@ -1,0 +1,40 @@
+# Declarative test cases
+
+Each `*.json` file here is a list of cases that `compiler/testrun` runs
+(roadmap R6e4, [ADR 0072](../../docs/adr/0072-kei-driver.md)). A case runs
+`kei` with arguments (`"args"`) or a short shell script (`"sh"`, with
+the `kei` under test in `$KEI` and a temporary directory in `$T`) and
+compares the exit status, standard output, standard error, and JSON output with
+what it expects; the format is described at the top of
+[`compiler/testrun/main.kei`](../../compiler/testrun/main.kei).
+
+```bash
+kei build compiler/testrun -o target/testrun
+target/testrun                 # every case, with `kei` from PATH
+target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
+```
+
+`cargo test --test cases` builds the runner and runs every case.
+
+## Where the Rust tests went
+
+| Rust test | Cases |
+|---|---|
+| `tests/arrays.rs` (all tests) | `arrays.json` |
+| `tests/bench_ai.rs` (all tests) | `bench_ai.json` (the scorer is `bench/ai/score.py`, so these cases need Python) |
+| `tests/closures.rs` (all tests) | `closures.json` |
+| `tests/examples.rs` (all tests) | `examples.json` |
+| `tests/exprs.rs` (all tests) | `exprs.json` |
+| `tests/generics.rs` (all tests) | `generics.json` |
+| `tests/hash.rs` (all tests) | `hash.json` |
+| `tests/maps.rs` (all tests) | `maps.json` |
+| `tests/modular.rs` (all tests) | `modular.json` |
+| `tests/ord.rs` (all tests) | `ord.json` |
+| `tests/reasons.rs` (all tests) | `reasons.json` (one case per error file in `tests/chan`, `tests/scope` and `tests/ui`) |
+| `tests/recursive.rs` (all tests) | `recursive.json` |
+| `tests/review.rs` (all tests) | `review.json` |
+| `tests/scope.rs` (all tests) | `scope.json` |
+| `tests/show.rs` (all tests) | `show.json` |
+| `tests/speceq.rs` (all tests) | `speceq.json` |
+| `tests/stability.rs` (all tests) | `stability.json` |
+| `tests/try.rs` (all tests) | `try.json` |

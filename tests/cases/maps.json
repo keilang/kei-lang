@@ -1,0 +1,7 @@
+[
+  {"name": "std/strmap verifies", "args": ["verify", "std/strmap", "--strict"], "exit": 0},
+  {"name": "std/intmap verifies", "args": ["verify", "std/intmap", "--strict"], "exit": 0},
+  {"name": "word counts and sets (the last entry moves into the place of the removed one)", "args": ["run", "tests/maps/words.kei", "--strict"], "exit": 0, "stdout": "5\n3\ntrue\nfalse\n4\nthe\nbird\nand\ndog\ntrue\nfalse\n1\n"},
+  {"name": "int maps", "args": ["run", "tests/maps/ints.kei", "--strict"], "exit": 0, "stdout": "3\ntrue\nfalse\n99\n10\ntrue\n"},
+  {"name": "a loop that changes a map needs ok in its invariant", "args": ["verify", "tests/maps/err1.kei"], "exit": 1, "stderr_has": ["precondition of `std/strmap.", "verification failed"]}
+]

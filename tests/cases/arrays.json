@@ -1,0 +1,3 @@
+[
+  {"name": "refined arrays speak of their elements only", "args": ["verify", "tests/arrays/refined.kei", "--json"], "json": {"functions": {"$each": {"$any": [{"name": {"$has": "bad"}, "status": {"$not": "proved"}}, {"name": {"$not": {"$has": "bad"}}, "status": "proved"}]}}}}
+]
