@@ -1,0 +1,547 @@
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE /* accept4 */
+#endif
+#include <stdint.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <setjmp.h>
+
+typedef struct { int _unused; } kei_io;
+static int kei_argc = 0;
+static char **kei_argv = 0;
+
+static jmp_buf kei_jb;
+static int kei_testing = 0;
+static const char *kei_fail_msg = 0;
+static int kei_fail_line = 0;
+
+#if defined(__GNUC__) || defined(__clang__)
+#define KEI_NOINLINE __attribute__((noinline))
+#define KEI_LIKELY(x) __builtin_expect(!!(x), 1)
+#define KEI_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define KEI_NOINLINE
+#define KEI_LIKELY(x) (x)
+#define KEI_UNLIKELY(x) (x)
+#endif
+
+static void kei_write_i64(FILE *fp, int64_t v) {
+    char b[24]; char *e = b + sizeof b, *p = e;
+    uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+    if (v < 0) *--p = '-';
+    fwrite(p, 1, (size_t)(e - p), fp);
+}
+
+static KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
+    if (kei_testing) { kei_fail_msg = msg; kei_fail_line = line; longjmp(kei_jb, 1); }
+    fputs("kei: runtime check failed at line ", stderr);
+    kei_write_i64(stderr, (int64_t)line);
+    fputs(": ", stderr);
+    fputs(msg, stderr);
+    fputc('\n', stderr);
+    exit(101);
+}
+
+static inline int64_t kei_ck_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
+static inline int64_t kei_ck_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
+static inline int64_t kei_ck_mul(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
+/* per-thread state when tasks run on several threads (`scope`) */
+#ifdef KEI_THREADS
+#define KEI_TLS _Thread_local
+#else
+#define KEI_TLS
+#endif
+static KEI_TLS int kei_spec_ovf;
+static inline int64_t kei_sp_add(int64_t a, int64_t b) { int64_t r; if (__builtin_add_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
+static inline int64_t kei_sp_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
+static inline int64_t kei_sp_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
+static inline double kei_ck_f(double v, int line) { if (!__builtin_isfinite(v)) kei_fail("floating-point result is not finite", line); return v; }
+static inline double kei_sp_f(double v) { if (!__builtin_isfinite(v)) { kei_spec_ovf = 1; return 0; } return v; }
+static inline int64_t kei_f64_to_int(double v, int line) { if (!(v > -9223372036854775809.0 && v < 9223372036854775808.0)) kei_fail("F64 value does not fit in Int", line); return (int64_t)v; }
+static inline double kei_f64_sqrt(double v, int line) { if (!(v >= 0)) kei_fail("square root of a negative value", line); return __builtin_sqrt(v); }
+static inline int64_t kei_wrap_u(int64_t x, int w) { return (int64_t)((uint64_t)x & ((UINT64_C(1) << w) - 1)); }
+static inline int64_t kei_wrap_i32(int64_t x) { return (int64_t)(((uint64_t)x + UINT64_C(0x80000000)) & UINT64_C(0xffffffff)) - INT64_C(0x80000000); }
+static inline int64_t kei_rotl(int64_t a, int64_t n, int w) { uint64_t x = (uint64_t)a, m = w == 64 ? UINT64_MAX : (UINT64_C(1) << w) - 1; return (int64_t)(((x << n) | (x >> ((w - n) & (w - 1)))) & m); }
+static inline int64_t kei_fx_arg(int64_t v, int64_t lo, int64_t hi, int line) { if (v < lo || v > hi) kei_fail("value out of range for its fixed-width type", line); return v; }
+static inline int64_t kei_fx_shamt(int64_t n, int w, int line) { if (n < 0 || n >= w) kei_fail("shift amount out of range", line); return n; }
+static inline int64_t kei_ck_neg(int64_t a, int line) { if (a == INT64_MIN) kei_fail("integer overflow", line); return -a; }
+static inline int64_t kei_ck_div(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a / b; }
+static inline int64_t kei_ck_mod(int64_t a, int64_t b, int line) { if (b == 0) kei_fail("division by zero", line); if (a == INT64_MIN && b == -1) kei_fail("integer overflow", line); return a % b; }
+
+/* Reference-counted copy-on-write arrays (value semantics).
+   Immortal static buffers (empty / 1-byte strings) start at rc = 2^60 so
+   share/release/COW need no extra branch to handle them. */
+typedef struct kei_arr { union { int64_t rc; struct kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[]; } kei_arr;
+typedef struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[16]; } kei_static_str;
+#define KEI_IMMORTAL_RC (INT64_C(1) << 60)
+static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
+#define KEI_EMPTY_ARR(esz_) ({ static kei_static_str kei_ea_ = { { KEI_IMMORTAL_RC }, 0, 0, (int64_t)(esz_), {0} }; (kei_arr *)&kei_ea_; })
+/* Programs that run tasks on several threads (`scope`) are built with
+   KEI_THREADS. Tasks never share a buffer (values are moved or deep-copied
+   at spawn and await), so reference counts stay non-atomic; only immortal
+   buffers are reachable from several threads, and with KEI_THREADS their
+   count is never written. The free lists become per-thread. Programs
+   without tasks compile exactly as before. */
+#ifdef KEI_THREADS
+#define KEI_RC_INC(a) do { if (KEI_LIKELY((a)->rc < KEI_IMMORTAL_RC)) (a)->rc++; } while (0)
+#define KEI_RC_DEC(a) do { if (KEI_LIKELY((a)->rc < KEI_IMMORTAL_RC)) (a)->rc--; } while (0)
+#define KEI_RC_DROPS(a) ((a)->rc < KEI_IMMORTAL_RC && --(a)->rc <= 0)
+#else
+#define KEI_RC_INC(a) ((a)->rc++)
+#define KEI_RC_DEC(a) ((a)->rc--)
+#define KEI_RC_DROPS(a) (--(a)->rc <= 0)
+#endif
+
+#ifdef KEI_TRACK_ALLOC
+/* Debug aid: count live buffers and report them at exit (used by the test suite). */
+static int64_t kei_live = 0;
+static void kei_report_live(void) { fputs("kei-alloc: live=", stderr); kei_write_i64(stderr, kei_live); fputc('\n', stderr); }
+static int kei_live_reg = 0;
+#ifdef KEI_THREADS
+#define KEI_ALLOCATED() do { if (!__atomic_exchange_n(&kei_live_reg, 1, __ATOMIC_RELAXED)) atexit(kei_report_live); __atomic_add_fetch(&kei_live, 1, __ATOMIC_RELAXED); } while (0)
+#define KEI_FREED() (__atomic_sub_fetch(&kei_live, 1, __ATOMIC_RELAXED))
+#else
+#define KEI_ALLOCATED() do { if (!kei_live_reg) { kei_live_reg = 1; atexit(kei_report_live); } kei_live++; } while (0)
+#define KEI_FREED() (kei_live--)
+#endif
+#else
+#define KEI_ALLOCATED() ((void)0)
+#define KEI_FREED() ((void)0)
+#endif
+static _Alignas(16) unsigned char kei_byte_strs[256][sizeof(kei_static_str)];
+static KEI_NOINLINE kei_arr *kei_byte_str_init(unsigned char b) {
+    kei_arr *a = (kei_arr *)kei_byte_strs[b];
+    a->rc = KEI_IMMORTAL_RC; a->len = 1; a->cap = 1; a->esz = 1; a->data[0] = b;
+    return a;
+}
+static inline kei_arr *kei_byte_str(unsigned char b) {
+    kei_arr *a = (kei_arr *)kei_byte_strs[b];
+    if (KEI_UNLIKELY(!a->len)) return kei_byte_str_init(b);
+    return a;
+}
+/* Power-of-2 LIFO free lists for 32..4096-byte payloads (8 size classes). */
+#define KEI_POOL_CLASSES 8
+static KEI_TLS kei_arr *kei_pool[KEI_POOL_CLASSES] = {0};
+static KEI_TLS int kei_pool_n[KEI_POOL_CLASSES] = {0};
+static inline int kei_pool_cls(int64_t need) {
+    if (need <= 32) return 0;
+#if defined(__GNUC__) || defined(__clang__)
+    return 64 - __builtin_clzll((unsigned long long)(need - 1)) - 5;
+#else
+    int cls = 0;
+    int64_t b = 32;
+    while (b < need) { b <<= 1; cls++; }
+    return cls;
+#endif
+}
+static inline kei_arr *kei_pool_get(int cls, int64_t bytes) {
+    kei_arr *a = kei_pool[cls];
+    if (KEI_LIKELY(a != 0)) { kei_pool[cls] = a->next; kei_pool_n[cls]--; return a; }
+    a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)bytes);
+    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    return a;
+}
+static inline void kei_pool_put(kei_arr *a) {
+    int64_t bcap = a->cap * a->esz;
+    if (bcap >= 32 && bcap <= 4096 && (bcap & (bcap - 1)) == 0) {
+#if defined(__GNUC__) || defined(__clang__)
+        int cls = __builtin_ctzll((unsigned long long)bcap) - 5;
+#else
+        int cls = kei_pool_cls(bcap);
+#endif
+        int lim = cls < 5 ? 64 : 16;
+        if (kei_pool_n[cls] < lim) {
+            a->next = kei_pool[cls];
+            kei_pool[cls] = a;
+            kei_pool_n[cls]++;
+            return;
+        }
+    }
+    free(a);
+}
+static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
+    if (n < 0) kei_fail("negative array length", line);
+    if (n > (INT64_MAX / 2) / (esz ? esz : 1)) kei_fail("array too large", line);
+    int64_t need = (n ? n : 1) * esz;
+    kei_arr *a;
+    int64_t cap = n;
+    if (esz > 0 && need <= 4096) {
+        int cls = kei_pool_cls(need);
+        int64_t bytes = (int64_t)32 << cls;
+        if (bytes % esz == 0) {
+            a = kei_pool_get(cls, bytes);
+            cap = bytes / esz;
+            a->rc = 1; a->len = n; a->cap = cap; a->esz = esz;
+            KEI_ALLOCATED();
+            return a;
+        }
+    }
+    a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)need);
+    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    a->rc = 1; a->len = n; a->cap = cap; a->esz = esz;
+    KEI_ALLOCATED();
+    return a;
+}
+static inline kei_arr *kei_share(kei_arr *a) { KEI_RC_INC(a); return a; }
+static KEI_NOINLINE kei_arr *kei_unique_slow(kei_arr *a, void (*share_elem)(void *), int line) {
+    kei_arr *b = kei_arr_alloc(a->len, a->esz, line);
+    memcpy(b->data, a->data, (size_t)(a->len * a->esz));
+    KEI_RC_DEC(a);
+    if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
+    return b;
+}
+static inline kei_arr *kei_unique(kei_arr *a, void (*share_elem)(void *), int line) {
+    if (KEI_LIKELY(a->rc == 1)) return a;
+    return kei_unique_slow(a, share_elem, line);
+}
+static KEI_NOINLINE void kei_release_slow(kei_arr *a, void (*release_elem)(void *)) {
+    if (release_elem) for (int64_t i = 0; i < a->len; i++) release_elem(a->data + i * a->esz);
+    KEI_FREED();
+    kei_pool_put(a);
+}
+static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
+    if (!a || !KEI_RC_DROPS(a)) return;
+    kei_release_slow(a, release_elem);
+}
+/* Append one element (esz bytes at elem, already owned) to the array in *pa.
+   In place when the buffer is unique, amortized O(1); copies when shared. */
+static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*share_elem)(void *), int line) {
+    kei_arr *a = *pa;
+    /* from the length, not the old capacity: copies of shared buffers must not keep doubling */
+    int64_t cap = a->len < 4 ? 4 : a->len * 2;
+    if (cap < a->len + 1) cap = a->len + 1;
+    if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_fail("array too large", line);
+    int64_t bytes = cap * a->esz;
+    if (a->rc > 1) {
+        kei_arr *b = kei_arr_alloc(cap, a->esz, line);
+        b->len = a->len;
+        if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * a->esz));
+        KEI_RC_DEC(a);
+        if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * b->esz);
+        a = b;
+    } else if (a->esz > 0 && bytes <= 4096) {
+        int cls = kei_pool_cls(bytes);
+        int64_t pbytes = (int64_t)32 << cls;
+        if (pbytes % a->esz == 0) {
+            kei_arr *b = kei_pool_get(cls, pbytes);
+            b->rc = 1; b->len = a->len; b->cap = pbytes / a->esz; b->esz = a->esz;
+            if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * a->esz));
+            kei_pool_put(a);
+            a = b;
+        } else {
+            kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)bytes);
+            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+            a = b; a->cap = cap;
+        }
+    } else {
+        kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)bytes);
+        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+        a = b; a->cap = cap;
+    }
+    memcpy(a->data + a->len * a->esz, elem, (size_t)a->esz);
+    a->len++;
+    *pa = a;
+}
+static inline void kei_push(kei_arr **pa, const void *elem, void (*share_elem)(void *), int line) {
+    kei_arr *a = *pa;
+    if (KEI_LIKELY(a->rc == 1 && a->len < a->cap)) {
+        memcpy(a->data + a->len * a->esz, elem, (size_t)a->esz);
+        a->len++;
+        return;
+    }
+    kei_push_slow(pa, elem, share_elem, line);
+}
+/* push(xs, v) as a value: a new array, xs unchanged. */
+static kei_arr *kei_pushed(kei_arr *a, const void *elem, void (*share_elem)(void *), int line) {
+    kei_arr *b = kei_share(a);
+    kei_push(&b, elem, share_elem, line);
+    return b;
+}
+static inline void *kei_at(kei_arr *a, int64_t i, int line) {
+    if (i < 0 || i >= a->len) kei_fail("array index out of bounds", line);
+    return a->data + i * a->esz;
+}
+/* kei_at for array reads inside contracts (quantifier loops). Kept out of
+   line: zig cc's LLVM (indvars) miscompiles some quantifier loops once
+   kei_at is inlined into them, so that a bound such as `j < i` stops
+   holding and a correct program fails with "array index out of bounds". */
+static KEI_NOINLINE void *kei_at_spec(kei_arr *a, int64_t i, int line) {
+    return kei_at(a, i, line);
+}
+
+/* Str: an immutable byte string, a kei_arr with 1-byte elements. */
+static KEI_NOINLINE kei_arr *kei_str_lit_alloc(const char *s, int64_t n) {
+    kei_arr *a;
+    if (n <= 4096) {
+        int cls = kei_pool_cls(n);
+        int64_t bytes = (int64_t)32 << cls;
+        a = kei_pool_get(cls, bytes);
+        a->rc = 1; a->len = n; a->cap = bytes; a->esz = 1;
+        KEI_ALLOCATED();
+    } else {
+        a = kei_arr_alloc(n, 1, 0);
+    }
+    memcpy(a->data, s, (size_t)n);
+    return a;
+}
+/* A string literal: immortal static buffer (no heap allocation or init branch). */
+#define KEI_LIT(s, n) ((n) == 0 ? (kei_arr *)&kei_empty_str : (n) == 1 ? kei_byte_str((unsigned char)(s)[0]) : ({ static struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[(n) + 1]; } k_lit_ = { { KEI_IMMORTAL_RC }, (n), (n), 1, s }; (kei_arr *)&k_lit_; }))
+static inline kei_arr *kei_str_lit(const char *s, int64_t n) {
+    if (n == 0) return (kei_arr *)&kei_empty_str;
+    if (n == 1) return kei_byte_str((unsigned char)s[0]);
+    return kei_str_lit_alloc(s, n);
+}
+static KEI_NOINLINE kei_arr *kei_str_cat(kei_arr *a, kei_arr *b, int line) {
+    if (a->len == 0) return kei_share(b);
+    if (b->len == 0) return kei_share(a);
+    if (a->len > INT64_MAX / 4 - b->len) kei_fail("string length overflow", line);
+    kei_arr *r = kei_arr_alloc(a->len + b->len, 1, line);
+    memcpy(r->data, a->data, (size_t)a->len);
+    memcpy(r->data + a->len, b->data, (size_t)b->len);
+    return r;
+}
+/* Ensure *ps is unique with room for at least `add` more bytes. */
+static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line) {
+    kei_arr *a = *ps;
+    if (a->len > INT64_MAX / 4 - add) kei_fail("string length overflow", line);
+    int64_t need = a->len + add;
+    int64_t cap = a->len * 2 > need ? a->len * 2 : need;
+    if (cap < 32) cap = 32;
+    if (a->rc > 1) {
+        kei_arr *b = kei_arr_alloc(cap, 1, line);
+        if (a->len > 0) memcpy(b->data, a->data, (size_t)a->len);
+        b->len = a->len;
+        KEI_RC_DEC(a);
+        a = b;
+    } else if (cap <= 4096) {
+        int cls = kei_pool_cls(cap);
+        int64_t pbytes = (int64_t)32 << cls;
+        kei_arr *b = kei_pool_get(cls, pbytes);
+        b->rc = 1; b->len = a->len; b->cap = pbytes; b->esz = 1;
+        if (a->len > 0) memcpy(b->data, a->data, (size_t)a->len);
+        kei_pool_put(a);
+        a = b;
+    } else {
+        kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap);
+        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+        a = b; a->cap = cap;
+    }
+    *ps = a;
+    return a;
+}
+/* s = s + t, in place when s is unique (amortized O(len t)). */
+static KEI_NOINLINE void kei_str_append_slow(kei_arr **ps, kei_arr *t, int line) {
+    kei_arr *a = *ps;
+    if (t == a) { /* s = s + s */
+        kei_arr *r = kei_str_cat(a, a, line);
+        kei_release(a, 0);
+        *ps = r;
+        return;
+    }
+    a = kei_str_ensure(ps, t->len, line);
+    memcpy(a->data + a->len, t->data, (size_t)t->len);
+    a->len += t->len;
+}
+static inline void kei_str_append(kei_arr **ps, kei_arr *t, int line) {
+    int64_t n = t->len;
+    if (n == 0) return;
+    kei_arr *a = *ps;
+    if (a->len == 0) {
+        *ps = kei_share(t);
+        kei_release(a, 0);
+        return;
+    }
+    if (KEI_LIKELY(a->rc == 1 && a->len <= a->cap - n && t != a)) {
+        memcpy(a->data + a->len, t->data, (size_t)n);
+        a->len += n;
+        return;
+    }
+    kei_str_append_slow(ps, t, line);
+}
+static inline void kei_str_append_bytes(kei_arr **ps, const char *p, int64_t n, int line) {
+    if (n == 0) return;
+    kei_arr *a = *ps;
+    if (KEI_UNLIKELY(a->rc > 1 || a->len > a->cap - n)) a = kei_str_ensure(ps, n, line);
+    memcpy(a->data + a->len, p, (size_t)n);
+    a->len += n;
+}
+static inline void kei_str_append_byte(kei_arr **ps, int64_t b, int line) {
+    if (b < 0 || b > 255) kei_fail("byte out of range", line);
+    kei_arr *a = *ps;
+    if (KEI_UNLIKELY(a->rc > 1 || a->len >= a->cap)) a = kei_str_ensure(ps, 1, line);
+    a->data[a->len++] = (unsigned char)b;
+}
+static void kei_str_append_int(kei_arr **ps, int64_t v, int line) {
+    static const char d2[201] =
+        "0001020304050607080910111213141516171819"
+        "2021222324252627282930313233343536373839"
+        "4041424344454647484950515253545556575859"
+        "6061626364656667686970717273747576777879"
+        "8081828384858687888990919293949596979899";
+    uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    uint64_t t = u;
+    int64_t n = (v < 0) + 1;
+    if (t >= 100000000ULL) {
+        if (t >= 10000000000000000ULL) { n += 16; t /= 10000000000000000ULL; }
+        if (t >= 100000000ULL) { n += 8; t /= 100000000ULL; }
+    }
+    if (t >= 10000ULL) { n += 4; t /= 10000ULL; }
+    if (t >= 100ULL) { n += 2; t /= 100ULL; }
+    if (t >= 10ULL) n += 1;
+    kei_arr *a = *ps;
+    if (KEI_UNLIKELY(a->rc > 1 || a->len > a->cap - n)) a = kei_str_ensure(ps, n, line);
+    unsigned char *p = a->data + a->len + n;
+    a->len += n;
+    while (u >= 100) {
+        uint64_t q = u / 100;
+        unsigned r = (unsigned)(u - q * 100) * 2;
+        u = q;
+        *--p = (unsigned char)d2[r + 1];
+        *--p = (unsigned char)d2[r];
+    }
+    if (u < 10) {
+        *--p = (unsigned char)('0' + u);
+    } else {
+        unsigned r = (unsigned)u * 2;
+        *--p = (unsigned char)d2[r + 1];
+        *--p = (unsigned char)d2[r];
+    }
+    if (v < 0) *--p = '-';
+}
+static kei_arr *kei_str_sub(kei_arr *s, int64_t lo, int64_t hi, int line) {
+    if (lo < 0 || lo > hi || hi > s->len) kei_fail("substring out of bounds", line);
+    if (lo == hi) return (kei_arr *)&kei_empty_str;
+    if (lo == 0 && hi == s->len) return kei_share(s);
+    /* a fresh buffer even for one byte: the shared 1-byte strings are found
+       by the byte's value, and a secret byte must not choose the memory read */
+    return kei_str_lit_alloc((const char *)s->data + lo, hi - lo);
+}
+static inline bool kei_str_eq(kei_arr *a, kei_arr *b) {
+    if (a == b) return true;
+    return a->len == b->len && memcmp(a->data, b->data, (size_t)a->len) == 0;
+}
+static kei_arr *kei_str_of_int(int64_t v) {
+    static const char d2[201] =
+        "0001020304050607080910111213141516171819"
+        "2021222324252627282930313233343536373839"
+        "4041424344454647484950515253545556575859"
+        "6061626364656667686970717273747576777879"
+        "8081828384858687888990919293949596979899";
+    char buf[24];
+    char *e = buf + sizeof buf, *p = e;
+    uint64_t u = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    while (u >= 100) {
+        uint64_t q = u / 100;
+        unsigned r = (unsigned)(u - q * 100) * 2;
+        u = q;
+        *--p = d2[r + 1];
+        *--p = d2[r];
+    }
+    if (u < 10) {
+        *--p = (char)('0' + u);
+    } else {
+        unsigned r = (unsigned)u * 2;
+        *--p = d2[r + 1];
+        *--p = d2[r];
+    }
+    if (v < 0) *--p = '-';
+    return kei_str_lit(p, (int64_t)(e - p));
+}
+static kei_arr *kei_str_byte(int64_t b, int line) {
+    if (b < 0 || b > 255) kei_fail("byte out of range", line);
+    unsigned char c = (unsigned char)b;
+    return kei_str_lit_alloc((const char *)&c, 1); /* not a shared 1-byte string: see kei_str_sub */
+}
+static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
+    if (i < 0 || i >= s->len) kei_fail("string index out of bounds", line);
+    return s->data[i];
+}
+/* kei_str_at for string reads inside contracts: out of line, like kei_at_spec */
+static KEI_NOINLINE int64_t kei_str_at_spec(kei_arr *s, int64_t i, int line) {
+    return kei_str_at(s, i, line);
+}
+static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
+static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
+/* a line from one task is never split by a line from another */
+#if defined(KEI_THREADS) && !defined(_WIN32)
+#define KEI_OUT_LOCK() flockfile(stdout)
+#define KEI_OUT_UNLOCK() funlockfile(stdout)
+#else
+#define KEI_OUT_LOCK() ((void)0)
+#define KEI_OUT_UNLOCK() ((void)0)
+#endif
+static void kei_println_s(kei_arr *s) { KEI_OUT_LOCK(); fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); KEI_OUT_UNLOCK(); }
+
+static void kei_println_int(int64_t v) { KEI_OUT_LOCK(); kei_write_i64(stdout, v); putchar('\n'); KEI_OUT_UNLOCK(); }
+static void kei_println_bool(bool v) { puts(v ? "true" : "false"); }
+/* The shortest digits that read back as v, written as a Kei literal the way
+   the compiler writes one: plain between 1e-4 and 1e16, otherwise with an
+   exponent, and always with a fraction (1.0, 0.1, 1.0e300, 5.0e-324). */
+static void kei_fmt_f64(char *out, double v) {
+    char b[40], dig[24];
+    for (int p = 0; p < 17; p++) { snprintf(b, sizeof b, "%.*e", p, v); if (strtod(b, 0) == v) break; }
+    int nd = 0, neg = b[0] == '-';
+    const char *q = b + neg;
+    for (; *q && *q != 'e'; q++) if (*q != '.') dig[nd++] = *q;
+    int ex = atoi(q + 1);
+    while (nd > 1 && dig[nd - 1] == '0') nd--;
+    char *o = out;
+    if (neg) *o++ = '-';
+    if (v == 0) { strcpy(o, "0.0"); return; }
+    if (ex >= -4 && ex < 16) {
+        if (ex < 0) {
+            *o++ = '0'; *o++ = '.';
+            for (int i = 0; i < -ex - 1; i++) *o++ = '0';
+            for (int i = 0; i < nd; i++) *o++ = dig[i];
+        } else {
+            for (int i = 0; i <= ex; i++) *o++ = i < nd ? dig[i] : '0';
+            *o++ = '.';
+            if (nd > ex + 1) for (int i = ex + 1; i < nd; i++) *o++ = dig[i];
+            else *o++ = '0';
+        }
+        *o = 0;
+    } else {
+        *o++ = dig[0]; *o++ = '.';
+        if (nd > 1) for (int i = 1; i < nd; i++) *o++ = dig[i];
+        else *o++ = '0';
+        sprintf(o, "e%d", ex);
+    }
+}
+static void kei_println_f64(double v) { char b[48]; kei_fmt_f64(b, v); puts(b); }
+/* `to_str` of a base type other than Int (L7b, ADR 0063): the value as a
+   Kei literal. A string is quoted with the escapes Kei reads; another
+   control byte is written \xHH, which Kei does not read back. */
+static kei_arr *kei_show_str(kei_arr *s) {
+    kei_arr *o = kei_str_lit("\"", 1);
+    for (int64_t i = 0; i < s->len; i++) {
+        unsigned char c = s->data[i];
+        const char *e = c == '"' ? "\\\"" : c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\t' ? "\\t" : c == '\r' ? "\\r" : c == 0 ? "\\0" : 0;
+        if (e) kei_str_append_bytes(&o, e, 2, 0);
+        else if (c < 32 || c == 127) { char h[5]; snprintf(h, sizeof h, "\\x%02X", c); kei_str_append_bytes(&o, h, 4, 0); }
+        else kei_str_append_byte(&o, c, 0);
+    }
+    kei_str_append_byte(&o, '"', 0);
+    return o;
+}
+static kei_arr *kei_show_bool(bool v) { return v ? kei_str_lit("true", 4) : kei_str_lit("false", 5); }
+static kei_arr *kei_show_f64(double v) { char b[48]; kei_fmt_f64(b, v); return kei_str_lit(b, (int64_t)strlen(b)); }
+static kei_arr *kei_show_u64(int64_t v) { char b[24]; int n = snprintf(b, sizeof b, "%llu", (unsigned long long)(uint64_t)v); return kei_str_lit(b, n); }
+static void kei_println_arr_int(kei_arr *a) {
+    putchar('[');
+    for (int64_t i = 0; i < a->len; i++) {
+        if (i) fputs(", ", stdout);
+        kei_write_i64(stdout, ((int64_t *)a->data)[i]);
+    }
+    puts("]");
+}
+static void kei_println_arr_bool(kei_arr *a) {
+    putchar('[');
+    for (int64_t i = 0; i < a->len; i++) {
+        if (i) fputs(", ", stdout);
+        fputs(((bool *)a->data)[i] ? "true" : "false", stdout);
+    }
+    puts("]");
+}

@@ -374,6 +374,9 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
     if cmd == "__outputs" {
         return outputs_cmd(io, rest)
     }
+    if cmd == "__regen" {
+        return regen_cmd(io, rest)
+    }
     if cmd == "cert" && len(rest) > 0 && rest[0] == "--diff" {
         return cert_diff_cmd(io, tail(rest, 1))
     }

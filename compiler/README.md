@@ -8,9 +8,9 @@ implementation by `cargo test` (`tests/selfhost.rs`).
 |---|---|---|
 | `lex` | done: proved free of out-of-bounds accesses and overflow, every loop terminates, and a successful lex is `well_formed`: token positions never go backwards and exactly the last token is Eof | `kei tokens FILE` on every `.kei` file in the repository |
 | `parse` | done: arena AST (nodes in one array, children by index), same desugaring as the Rust parser; proved free of out-of-bounds accesses and overflow, every loop and recursive call terminates, and a successful parse is a well-formed tree (`tree`: every child of node i is an earlier node, so walks always terminate) | `kei ast FILE` on every `.kei` file plus syntax-error cases |
-| `stdlib` | generated: the standard library sources embedded as strings | `std/` (`KEI_REGEN=1 cargo test --test selfhost` regenerates) |
+| `stdlib` | generated: the standard library sources embedded as strings | `std/` (`kei __regen` regenerates) |
 | `load` | done: finds kei.mod, loads imported packages (module-local and std), qualifies names, links; same diagnostics for cycles, missing and unused imports. Proved like the others | `kei ast --linked PATH` on every package plus error cases |
-| `genrt` | generated: the C runtime from `src/codegen.rs` embedded as a string | `src/codegen.rs` (regenerated like `stdlib`) |
+| `genrt` | generated: the C runtime from `runtime/*.c` embedded as strings | `runtime/` (regenerated like `stdlib`) |
 | `gen` | done: the C backend (checked and trusted modes), byte-identical C. Proved like the others, plus `c_ident` only produces bytes valid in C identifiers. Compiles itself to a fixed point | `kei build --emit-c [--no-verify]` on every program in the repository |
 | `check` | done: name resolution and type checking over the arena AST, with the same diagnostics (code, position, message, hint) in the same order. Proved like the others | `kei check PATH` on every package and file plus an error corpus (`tests/check`, `tests/ui`) |
 | `keic` | done: the compiler driver: load → check → gen → C compiler. Built by the Rust compiler, it rebuilds itself, and stage 1 and stage 2 are byte-identical (C and binary) | `kei build --emit-c`, and the programs it builds behave like Rust-built ones |
@@ -52,5 +52,5 @@ keic type-checks but does not verify (`kei verify` does, using `compiler/verify`
 
 Environment variables used here:
 - `KEI_CC`: C compiler command for `keic` (split on whitespace; otherwise `keic` tries `cc -static`, then `cc`).
-- `KEI_REGEN=1`: regenerate `compiler/stdlib/stdlib.kei` and `compiler/genrt/genrt.kei` during `cargo test --test selfhost`.
+- `KEI_REGEN=1`: regenerate the seed (`compiler/seed/keifront.c`) and the generated packages during `cargo test --test selfhost`. `kei __regen` (run at the repository root) regenerates `compiler/stdlib`, `compiler/specdoc` and `compiler/genrt` alone; `kei __regen --check` only reports the stale ones.
 - `KEI_TRACE=1` / `KEI_DUMP_SMT=1`: print per-function proof times or generated SMT-LIB2 scripts when running `kei verify`.

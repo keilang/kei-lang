@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 生成パッケージ（`compiler/stdlib`・`compiler/specdoc`・`compiler/genrt`）を `kei __regen` で作り直すようにした（ロードマップ R6e2、ADR 0072）。`--check` を付けると、古いものを挙げて終了コード 1 で終わる。C ランタイムの原本は `src/codegen.rs` から `runtime/*.c` に移した
 - `keifront` を `kei` そのものにした（ロードマップ R6e1、ADR 0072）: 引数の読み取り・`--strict` での拒否・`dir/...` の列挙・同梱の Z3 と Zig の探索を `compiler/cli/driver.kei` が行い、Rust の `kei` は引数を渡すだけになった。ソルバーが答えなかった関数は、Rust の検証器で証明し直さずに、証明されなかったもの（`K0303`）として報告する
 - `std/os` に `self_path`（実行中のプログラムの絶対パス）を追加した
 - `kei lsp` を Kei 製にした（ロードマップ R6d17、ADR 0071）: 読み取り・応答・解析を別々のタスクにし、チャネルだけでやり取りする。解析中もホバーや「定義へ移動」に答える。これで Rust で動くコマンドはなくなった。`KEI_RUST_CLI=1` で Rust 版に戻せる

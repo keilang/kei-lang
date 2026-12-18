@@ -212,7 +212,11 @@ fn main() {
     // runs the command. The Rust commands below remain only for the
     // comparisons of KEI_RUST_CLI, KEI_RUST_CODEGEN and the Rust verifier,
     // and the internal commands that compare the two (`__vcs`, `__c`, ...).
-    if !front::rust_cli() && !front::rust_codegen() && verify::kei_verifier() && (!args[0].starts_with("__") || args[0] == "__outputs") {
+    if !front::rust_cli()
+        && !front::rust_codegen()
+        && verify::kei_verifier()
+        && (!args[0].starts_with("__") || args[0] == "__outputs" || args[0] == "__regen")
+    {
         let all: Vec<&str> = args.iter().map(String::as_str).collect();
         match front::kei_main(&all) {
             Ok(code) => exit(code),

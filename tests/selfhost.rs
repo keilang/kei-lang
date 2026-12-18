@@ -99,7 +99,8 @@ fn kei_parser_is_verified_and_reads_every_file() {
 }
 
 /// compiler/specdoc embeds the model-facing reference (docs/spec) for
-/// `kei spec`, as src/spec.rs does. `KEI_REGEN=1` rewrites it.
+/// `kei spec`, as src/spec.rs does. `kei __regen` writes it (and
+/// `KEI_REGEN=1`); this is the Rust reference the Kei generator must match.
 #[test]
 fn embedded_spec_is_up_to_date() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -115,7 +116,7 @@ fn embedded_spec_is_up_to_date() {
         "// Package specdoc: the language reference for models and its proof\n\
          // patterns (docs/spec), embedded for `kei spec`, and the documents\n\
          // `kei mcp` serves as resources.\n\
-         // Generated from docs by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n",
+         // Generated from docs by `kei __regen`; do not edit.\n\n",
     );
     want.push_str(&format!("pub fn language() -> Str {{\n    return {}\n}}\n\n", lit(&read("docs/spec/kei.md"))));
     want.push_str(&format!("pub fn skill() -> Str {{\n    return {}\n}}\n\n", lit(&read("docs/spec/SKILL.md"))));
@@ -143,7 +144,7 @@ fn embedded_spec_is_up_to_date() {
         std::fs::write(&path, &want).unwrap();
     }
     let got = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(got == want, "compiler/specdoc/specdoc.kei is stale; run `KEI_REGEN=1 cargo test --test selfhost`");
+    assert!(got == want, "compiler/specdoc/specdoc.kei is stale; run `kei __regen`");
 }
 
 /// compiler/stdlib embeds the standard library sources for the self-hosted
@@ -176,7 +177,7 @@ fn embedded_stdlib_is_up_to_date() {
     ];
     let mut want = String::from(
         "// Package stdlib: the standard library sources, embedded in the compiler.\n\
-         // Generated from std/ by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n\
+         // Generated from std/ by `kei __regen`; do not edit.\n\n\
          // Standard packages, in the order the compiler lists them.\n\
          pub fn packages() -> [Str] {\n    return [",
     );
@@ -197,37 +198,43 @@ fn embedded_stdlib_is_up_to_date() {
         std::fs::write(&path, &want).unwrap();
     }
     let got = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(got == want, "compiler/stdlib/stdlib.kei is stale; run `KEI_REGEN=1 cargo test --test selfhost`");
+    assert!(got == want, "compiler/stdlib/stdlib.kei is stale; run `kei __regen`");
     let o = kei(&["verify", "compiler/stdlib"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
 }
 
+/// `kei __regen` (compiler/cli/regen.kei) writes compiler/stdlib, specdoc
+/// and genrt itself; it must find them as the Rust tests above build them.
+#[test]
+fn kei_regen_finds_the_generated_packages_up_to_date() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let o = Command::new(env!("CARGO_BIN_EXE_kei")).args(["__regen", "--check"]).current_dir(root).output().unwrap();
+    assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let o = Command::new(env!("CARGO_BIN_EXE_kei")).args(["__regen", "--bogus"]).current_dir(root).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+}
+
+/// compiler/genrt embeds the C runtime (runtime/*.c), which src/codegen.rs
+/// includes too.
 #[test]
 fn embedded_runtime_is_up_to_date() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let src = std::fs::read_to_string(root.join("src/codegen.rs")).unwrap();
-    let extract = |name: &str| {
-        let marker = format!("const {name}: &str = r#\"");
-        let start = src.find(&marker).unwrap() + marker.len();
-        let end = start + src[start..].find("\"#;").unwrap();
-        &src[start..end]
-    };
+    let file = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
     let mut want = String::from(
         "// Package genrt: the C runtime that generated programs start with.\n\
-         // Generated from src/codegen.rs by `KEI_REGEN=1 cargo test --test selfhost`; do not edit.\n\n\
+         // Generated from runtime/ by `kei __regen`; do not edit.\n\n\
          pub fn runtime() -> Str {\n    return ",
     );
-    want.push_str(&lit(extract("RUNTIME")));
+    want.push_str(&lit(&file("runtime/core.c")));
     want.push_str("\n}\n\npub fn runtime_os() -> Str {\n    return ");
-    want.push_str(&lit(extract("RUNTIME_OS")));
+    want.push_str(&lit(&file("runtime/os.c")));
     want.push_str("\n}\n\npub fn runtime_net() -> Str {\n    return ");
-    want.push_str(&lit(extract("RUNTIME_NET")));
+    want.push_str(&lit(&file("runtime/net.c")));
     want.push_str("\n}\n\npub fn harness_prelude() -> Str {\n    return ");
-    want.push_str(&lit(extract("HARNESS_PRELUDE")));
+    want.push_str(&lit(&file("runtime/harness_prelude.c")));
     want.push_str("\n}\n\npub fn harness_scalars() -> Str {\n    return ");
-    want.push_str(&lit(extract("HARNESS_SCALARS")));
+    want.push_str(&lit(&file("runtime/harness_scalars.c")));
     want.push_str("\n}\n\npub fn runtime_threads() -> Str {\n    return ");
-    let file = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
     want.push_str(&lit(&file("runtime/threads.c")));
     want.push_str("\n}\n\npub fn runtime_crypto() -> Str {\n    return ");
     want.push_str(&lit(&(file("runtime/hacl/hacl.c") + &file("runtime/crypto.c"))));
@@ -242,7 +249,7 @@ fn embedded_runtime_is_up_to_date() {
         std::fs::write(&path, &want).unwrap();
     }
     let got = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(got == want, "compiler/genrt/genrt.kei is stale; run `KEI_REGEN=1 cargo test --test selfhost`");
+    assert!(got == want, "compiler/genrt/genrt.kei is stale; run `kei __regen`");
 }
 
 /// compiler/seed/keifront.c is the C that keifront makes of its own
