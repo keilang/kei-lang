@@ -365,6 +365,9 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     if cmd == "mcp" {
         return mcp_cmd(io, rest)
     }
+    if cmd == "lsp" {
+        return lsp_cmd(io, rest)
+    }
     if cmd == "outputs" {
         return outputs_cmd(io, rest)
     }

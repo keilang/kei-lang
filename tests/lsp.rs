@@ -38,7 +38,12 @@ fn read_message(r: &mut BufReader<ChildStdout>) -> Option<Value> {
 
 impl Lsp {
     fn start(dir: &Path) -> Lsp {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_kei"))
+        Lsp::start_with(dir, Command::new(env!("CARGO_BIN_EXE_kei")))
+    }
+
+    /// `kei lsp` run by `cmd` (the kei binary, or a wrapper such as taskset).
+    fn start_with(dir: &Path, mut cmd: Command) -> Lsp {
+        let mut child = cmd
             .arg("lsp")
             .current_dir(dir)
             .stdin(Stdio::piped())
@@ -212,6 +217,40 @@ fn saving_a_compiler_file_is_fast() {
     lsp.request("shutdown", Value::Null);
     lsp.notify("exit", Value::Null);
     lsp.child.wait().unwrap();
+}
+
+/// On one CPU the server still answers while a file is being analyzed: the
+/// analysis runs in child processes, and waiting on them must not stop the
+/// part that answers requests (ADR 0071, R6d17).
+#[test]
+fn answers_while_it_analyzes_on_one_cpu() {
+    let dir = std::env::temp_dir().join(format!("kei-lsp-cpu-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file: PathBuf = dir.join("main.kei");
+    std::fs::write(&file, BROKEN).unwrap();
+    let u = uri(&file);
+    let pinned = cfg!(target_os = "linux") && Command::new("taskset").arg("--version").output().is_ok_and(|o| o.status.success());
+    let cmd = if pinned {
+        let mut c = Command::new("taskset");
+        c.args(["-c", "0", env!("CARGO_BIN_EXE_kei")]);
+        c
+    } else {
+        Command::new(env!("CARGO_BIN_EXE_kei"))
+    };
+    let mut lsp = Lsp::start_with(&dir, cmd);
+    lsp.request("initialize", json!({"processId": null, "capabilities": {}}));
+    lsp.notify("textDocument/didOpen", json!({"textDocument": {"uri": u, "languageId": "kei", "version": 1, "text": BROKEN}}));
+    // the hover is answered before the analysis it does not wait for ends
+    let id = lsp.next_id;
+    lsp.next_id += 1;
+    lsp.send(json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/hover", "params": {"textDocument": {"uri": u}, "position": pos(8, 17)}}));
+    let first = lsp.rx.recv_timeout(Duration::from_secs(120)).expect("no answer");
+    assert_eq!(first["id"], json!(id), "the hover waited for the analysis: {first}");
+    assert!(!lsp.diagnostics(&u).is_empty());
+    lsp.request("shutdown", Value::Null);
+    lsp.notify("exit", Value::Null);
+    assert!(lsp.child.wait().unwrap().success());
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// The VS Code extension's files parse, and its grammar highlights every

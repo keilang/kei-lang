@@ -1084,3 +1084,120 @@ example fees {\n    assert fee(500, false) == 5\n    assert fee(-0, true) == 0\n
         assert_eq!(a, b);
     }
 }
+
+/// One message of `kei lsp`: `Content-Length: N`, an empty line, N bytes.
+fn lsp_read(r: &mut impl std::io::BufRead) -> Option<serde_json::Value> {
+    let mut len = 0;
+    loop {
+        let mut line = String::new();
+        if r.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        if let Some(v) = line.strip_prefix("Content-Length:") {
+            len = v.trim().parse().ok()?;
+        }
+    }
+    let mut buf = vec![0; len];
+    std::io::Read::read_exact(r, &mut buf).ok()?;
+    serde_json::from_slice(&buf).ok()
+}
+
+/// An editor session against `kei lsp`: open a file of a package and wait
+/// for its diagnostics, then ask about it, save a file of another program
+/// and stop. Every message the server sent, in a canonical order (the Rust
+/// server publishes the files of a package in hash order).
+fn lsp_session(dir: &Path, rust: bool, requests: &[serde_json::Value]) -> Vec<String> {
+    use std::io::Write;
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_kei"));
+    cmd.arg("lsp").current_dir(dir).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+    if rust {
+        cmd.env("KEI_RUST_CLI", "1");
+    } else {
+        cmd.env_remove("KEI_RUST_CLI");
+    }
+    let mut child = cmd.spawn().expect("kei lsp");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut send = |v: &serde_json::Value| {
+        let body = v.to_string();
+        write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        stdin.flush().unwrap();
+    };
+    let mut got = vec![];
+    let mut wait_for = |got: &mut Vec<String>, done: &dyn Fn(&serde_json::Value) -> bool| loop {
+        let m = lsp_read(&mut out).expect("the server stopped");
+        got.push(m.to_string());
+        if done(&m) {
+            return;
+        }
+    };
+    for r in requests {
+        send(r);
+        if r["method"] == "textDocument/didOpen" || r["method"] == "textDocument/didSave" {
+            // the analysis has answered once the opened file has its diagnostics
+            let uri = r["params"]["textDocument"]["uri"].clone();
+            wait_for(&mut got, &|m| m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri);
+        } else if r.get("id").is_some() {
+            let id = r["id"].clone();
+            wait_for(&mut got, &|m| m["id"] == id);
+        }
+    }
+    send(&serde_json::json!({"jsonrpc": "2.0", "method": "exit"}));
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    got.sort();
+    got
+}
+
+#[test]
+fn lsp_answers_what_the_rust_server_answered() {
+    use serde_json::json;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp-port");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("pkg")).unwrap();
+    std::fs::write(dir.join("kei.mod"), "module example.com/lsp\n\nkei 0.1\n").unwrap();
+    std::fs::write(
+        dir.join("pkg/a.kei"),
+        "// Größe: a comment with characters outside ASCII 😀\nfn add(a: Int, b: Int) -> Int\n    requires 0 <= a && a <= 100 && -100 <= b && b <= 100\n    ensures result >= a\n{\n    return a + b\n}\n\n\
+pub struct Point {\n    x: Int,\n    y: Int,\n}\n\npub enum Shape {\n    Dot,\n    Circle(Int),\n}\n\npub type Small = Int where 0 <= self && self <= 9\n\n\
+spec fn twice(n: Int) -> Int {\n    return 2 * n\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("pkg/b.kei"),
+        "fn use_it(p: Point, s: Shape) -> Int {\n    let q = p.x\n    let r = add(1, 2)\n    if s is Circle {\n        return q\n    }\n    return r\n}\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("habit.kei"), "fn main(io: Io) {\n    let mut total = 1\n    println(io, total)\n}\n").unwrap();
+    let file_uri = |p: &str| format!("file://{}", dir.join(p).canonicalize().unwrap().display());
+    let (a, b, h) = (file_uri("pkg/a.kei"), file_uri("pkg/b.kei"), file_uri("habit.kei"));
+    let at = |id: i64, method: &str, uri: &str, line: u32, ch: u32| {
+        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {"textDocument": {"uri": uri}, "position": {"line": line, "character": ch}}})
+    };
+    let mut requests = vec![
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"processId": null, "capabilities": {}}}),
+        json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": b, "languageId": "kei", "version": 1, "text": std::fs::read_to_string(dir.join("pkg/b.kei")).unwrap()}}}),
+    ];
+    let mut id = 10;
+    for (uri, line, ch) in [(&b, 0, 4), (&b, 0, 15), (&b, 0, 25), (&b, 1, 13), (&b, 2, 14), (&b, 3, 14), (&b, 4, 16), (&a, 1, 4), (&a, 9, 12), (&a, 14, 10), (&a, 19, 10), (&a, 21, 9), (&a, 0, 30), (&b, 7, 0)] {
+        for method in ["textDocument/hover", "textDocument/definition"] {
+            requests.push(at(id, method, uri, line, ch));
+            id += 1;
+        }
+    }
+    requests.push(json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": h, "languageId": "kei", "version": 1, "text": ""}}}));
+    requests.push(json!({"jsonrpc": "2.0", "id": 90, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": h}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 5, "character": 0}}, "context": {"diagnostics": []}}}));
+    requests.push(json!({"jsonrpc": "2.0", "id": 91, "method": "textDocument/codeAction", "params": {"textDocument": {"uri": a}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 30, "character": 0}}, "context": {"diagnostics": []}}}));
+    requests.push(json!({"jsonrpc": "2.0", "id": 92, "method": "nope"}));
+    requests.push(json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": 3}}));
+    requests.push(json!({"jsonrpc": "2.0", "id": 93, "method": "shutdown"}));
+    let (r, k) = (lsp_session(&dir, true, &requests), lsp_session(&dir, false, &requests));
+    assert!(r.len() > 30, "{r:?}");
+    let diff: Vec<String> = r.iter().zip(&k).filter(|(x, y)| x != y).map(|(x, y)| format!("rust: {x}\nkei:  {y}")).collect();
+    assert!(diff.is_empty() && r.len() == k.len(), "{} of {} differ:\n{}", diff.len(), r.len(), diff.join("\n"));
+}

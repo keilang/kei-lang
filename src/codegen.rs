@@ -853,6 +853,15 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     return r;
 #endif
 }
+/* Standard input is read without holding its stdio lock: a task blocked
+   reading it must not keep another task's `exit` from closing the streams
+   (musl's exit locks every FILE). Only one task reads standard input at a
+   time, as a program that reads requests does. */
+#ifdef _WIN32
+#define kei_stdin_getc() getc(stdin)
+#else
+#define kei_stdin_getc() getc_unlocked(stdin)
+#endif
 /* std/os read_line: one line of standard input without its line break,
    after flushing standard output; at the end of input kei_stdin_ended is 1
    (a last line without a line break is still a line). */
@@ -864,7 +873,7 @@ static kei_arr *kei_x_sys_read_line(void) {
     unsigned char *buf = (unsigned char *)malloc(cap);
     if (!buf) { fputs("kei: out of memory\n", stderr); exit(102); }
     int ch;
-    while ((ch = getc(stdin)) != EOF && ch != '\n') {
+    while ((ch = kei_stdin_getc()) != EOF && ch != '\n') {
         if (n == cap) {
             cap *= 2;
             unsigned char *nb = (unsigned char *)realloc(buf, cap);
@@ -878,6 +887,33 @@ static kei_arr *kei_x_sys_read_line(void) {
     free(buf);
     return r;
 }
+/* std/os read_bytes: n bytes of standard input (fewer only where the input
+   ends), after flushing standard output. It reads from the same buffer as
+   read_line, so a header line and the body after it can be read in turn.
+   The buffer grows as bytes arrive, so a large n from a peer costs memory
+   only for the bytes actually sent. */
+static kei_arr *kei_x_sys_read_bytes(int64_t n) {
+    fflush(stdout);
+    size_t cap = 256, got = 0;
+    unsigned char *buf = (unsigned char *)malloc(cap);
+    if (!buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    while (n > 0 && got < (size_t)n) {
+        if (got == cap) {
+            cap *= 2;
+            unsigned char *nb = (unsigned char *)realloc(buf, cap);
+            if (!nb) { fputs("kei: out of memory\n", stderr); exit(102); }
+            buf = nb;
+        }
+        int ch = kei_stdin_getc();
+        if (ch == EOF) break;
+        buf[got++] = (unsigned char)ch;
+    }
+    kei_arr *a = kei_str_lit((const char *)buf, (int64_t)got);
+    free(buf);
+    return a;
+}
+/* std/os flush: writes out what standard output holds. */
+static void kei_x_flush(void) { fflush(stdout); }
 /* std/os start/exchange/stop: a program that runs alongside this one,
    talked to through its standard input and output (its standard error is
    inherited). A child belongs to the thread that started it: the table is
