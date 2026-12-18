@@ -22,19 +22,30 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 |---|---|
 | `tests/arrays.rs` (all tests) | `arrays.json` |
 | `tests/bench_ai.rs` (all tests) | `bench_ai.json` (the scorer is `bench/ai/score.py`, so these cases need Python) |
+| `tests/caps.rs` (all tests) | `caps.json` |
 | `tests/closures.rs` (all tests) | `closures.json` |
+| `tests/docs.rs` (all tests) | `docs.json` (every `kei` code block of docs/*.md and the READMEs) |
+| `tests/example.rs` (all tests) | `example.json` |
 | `tests/examples.rs` (all tests) | `examples.json` |
 | `tests/exprs.rs` (all tests) | `exprs.json` |
+| `tests/fix.rs` (all tests) | `fix.json` (one pair of cases per fixture in tests/fix) |
+| `tests/fixed.rs` (all tests) | `fixed.json` |
+| `tests/fmt.rs` (all tests) | `fmt.json` |
 | `tests/generics.rs` (all tests) | `generics.json` |
 | `tests/hash.rs` (all tests) | `hash.json` |
 | `tests/maps.rs` (all tests) | `maps.json` |
+| `tests/mcp.rs` (all tests) | `mcp.json` |
 | `tests/modular.rs` (all tests) | `modular.json` |
 | `tests/ord.rs` (all tests) | `ord.json` |
 | `tests/reasons.rs` (all tests) | `reasons.json` (one case per error file of tests/chan, tests/scope and tests/ui) |
 | `tests/recursive.rs` (all tests) | `recursive.json` |
+| `tests/replay.rs` (all tests) | `replay.json` |
 | `tests/review.rs` (all tests) | `review.json` |
 | `tests/scope.rs` (all tests) | `scope.json` |
+| `tests/secret.rs` (all tests) | `secret.json` |
 | `tests/show.rs` (all tests) | `show.json` |
+| `tests/spec_quality.rs` (all tests) | `spec_quality.json` |
 | `tests/speceq.rs` (all tests) | `speceq.json` |
 | `tests/stability.rs` (all tests) | `stability.json` |
+| `tests/threads.rs` (all tests) | `threads.json` (the C harnesses in tests/threads) |
 | `tests/try.rs` (all tests) | `try.json` |
