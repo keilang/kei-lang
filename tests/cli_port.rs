@@ -921,3 +921,42 @@ fn cert_diff_reports_what_the_rust_command_reported() {
     let d = differences(&root(), cases);
     assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
 }
+
+#[test]
+fn fmt_spec_and_doc_print_what_the_rust_commands_printed() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fmt-doc-port");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("app/sub")).unwrap();
+    std::fs::create_dir_all(dir.join("bad")).unwrap();
+    std::fs::create_dir_all(dir.join("pages")).unwrap();
+    std::fs::write(dir.join("app/main.kei"), "// Package app.\npub fn  f(x:Int)->Int{ return x }\n").unwrap();
+    std::fs::write(dir.join("app/sub/s.kei"), "/// A pair.\npub struct S {\n    a: Int,\n}\n").unwrap();
+    std::fs::write(dir.join("bad/q.kei"), "fn (\n").unwrap();
+    std::fs::write(dir.join("pages/README.md"), "old\n").unwrap();
+    std::fs::write(dir.join("pages/extra.md"), "x\n").unwrap();
+    let cases: Vec<Vec<&str>> = vec![
+        vec!["spec"],
+        vec!["spec", "--skill"],
+        vec!["spec", "--json"],
+        vec!["spec", "--skill", "--json"],
+        vec!["fmt", "--check", "."],
+        vec!["fmt", "--check", "--json", "app/..."],
+        vec!["fmt", "--stdout", "app/main.kei"],
+        vec!["fmt", "--stdout", "bad/q.kei"],
+        vec!["fmt", "--check", "missing"],
+        vec!["fmt", "--wat"],
+        vec!["doc", "std"],
+        vec!["doc", "--html", "std/strings"],
+        vec!["doc", "--private", "app/..."],
+        vec!["doc", "app/main.kei"],
+        vec!["doc", "bad"],
+        vec!["doc", "missing"],
+        vec!["doc", "std/missing"],
+        vec!["doc", "--check"],
+        vec!["doc", "app/...", "-o", "pages", "--check"],
+    ];
+    let cases = cases.into_iter().map(|c| c.into_iter().map(String::from).collect()).collect::<Vec<_>>();
+    let n = cases.len();
+    let d = differences(&dir, cases);
+    assert!(d.is_empty(), "{} of {n} differ:\n{}", d.len(), d.join("\n"));
+}

@@ -359,6 +359,15 @@ pub fn run_command(io: Io, args: [Str]) -> Int {
     if cmd == "cert" {
         return cert_cmd(io, rest)
     }
+    if cmd == "fmt" {
+        return fmt_cmd(io, rest)
+    }
+    if cmd == "doc" {
+        return doc_cmd(io, rest)
+    }
+    if cmd == "spec" {
+        return spec_cmd(io, rest)
+    }
     if cmd == "cert-diff" {
         return cert_diff_cmd(io, rest)
     }

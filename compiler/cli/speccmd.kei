@@ -1,0 +1,68 @@
+// `kei spec` (ADR 0071, roadmap R6d14): the language reference for models,
+// its proof patterns and the agent skill, as src/spec.rs printed them
+// (ADR 0037). The texts come from docs/spec through the generated package
+// compiler/specdoc, so the output matches the compiler that prints it.
+
+import "std/os"
+import "std/json"
+import "github.com/kunihiko-t/kei-lang/compiler/specdoc"
+
+// `keifront --cli spec [--skill] [--json]`.
+pub fn spec_cmd(io: Io, args: [Str]) -> Int {
+    var skill = false
+    var as_json = false
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        if args[i] == "--skill" {
+            skill = true
+        } else if args[i] == "--json" {
+            as_json = true
+        }
+        i = i + 1
+    }
+    if as_json {
+        os.print(io, pretty(spec_doc_json(skill)) + "\n")
+    } else if skill {
+        os.print(io, specdoc.skill())
+    } else {
+        os.print(io, spec_doc_text() + "\n")
+    }
+    return 0
+}
+
+// The reference, then each pattern as a complete file.
+fn spec_doc_text() -> Str {
+    var s = trim_end(specdoc.language())
+    s = s + "\n\n## Proof patterns\n\nEach pattern is a complete file that `kei verify --strict` proves. Its first comment says when to use it.\n"
+    let names = specdoc.patterns()
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        s = s + "\n### " + names[i] + "\n\n```kei\n" + trim_end(specdoc.pattern(names[i])) + "\n```\n"
+        i = i + 1
+    }
+    return s
+}
+
+fn spec_doc_json(skill: Bool) -> json.Json {
+    if skill {
+        return json.Obj([member("skill", text(specdoc.skill()))])
+    }
+    let names = specdoc.patterns()
+    var ps = array(0, json.Null)
+    var i = 0
+    while i < len(names)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        let p = [member("name", text(names[i])), member("source", text(specdoc.pattern(names[i])))]
+        ps = push(ps, json.Obj(p))
+        i = i + 1
+    }
+    return json.Obj([member("language", text(specdoc.language())), member("patterns", json.Arr(ps))])
+}
