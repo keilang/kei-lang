@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- `kei review` を Kei 製にした（ロードマップ R6d15、ADR 0071）: 変更されたパッケージの証明書をマージベースと比べ、人が読むべき変更を `keifront` が並べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
+- `kei review` を Kei 製にした（ロードマップ R6d15、ADR 0071）: 変更されたパッケージの証明書をマージベースのものと比べ、人が読むべき変更を `keifront` が並べる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei fmt`・`kei spec`・`kei doc` を Kei 製にした（ロードマップ R6d14、ADR 0071）: 対象ファイルの収集と報告を `keifront` が行う。`kei spec` の文書は生成パッケージ `compiler/specdoc` に埋め込み、`kei doc std` は埋め込んだ標準ライブラリのソースを一時ファイルなしで読む。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei cert --diff` を Kei 製にした（ロードマップ R6d13、ADR 0071）: 2 つの証明書の列を比べて保証の変化を報告する処理を `keifront` が行う。壊れた JSON を読んだときの理由の文言は `std/json` のものになる。`KEI_RUST_CLI=1` で Rust 版に戻せる
 - `kei cert` を Kei 製にした（ロードマップ R6d12、ADR 0071）: 証明・PBT・プロトコルの探索・仕様の検査の結果を `keifront` が証明書にまとめる。契約・本体・定義のハッシュは Rust 版と同じ値になる。`KEI_RUST_CLI=1` で Rust 版に戻せる
