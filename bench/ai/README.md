@@ -34,7 +34,7 @@ An answer passes only if all of these hold:
 - Nothing is assumed or trusted: no escapes and no `extern`.
 
 So an answer cannot pass by weakening a contract, changing a definition
-that a contract uses, or skipping the proof. `tests/bench_ai.rs` checks that
+that a contract uses, or skipping the proof. `tests/cases/bench_ai.json` checks that
 every reference passes and that answers which change the task fail.
 
 Results are in [`results/`](results/). The design is in

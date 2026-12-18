@@ -1,4 +1,4 @@
-// Memory: every buffer allocated by this program must be freed (see tests/examples.rs).
+// Memory: every buffer allocated by this program must be freed (see tests/cases/examples.json).
 struct Doc { title: Str, tags: [Str], scores: [Int] }
 enum Node { Leaf(Str), Pair(Str, Str), Empty }
 

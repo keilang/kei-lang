@@ -54,6 +54,7 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 | `tests/review.rs` (all tests) | `review.json` |
 | `tests/scope.rs` (all tests) | `scope.json` |
 | `tests/secret.rs` (all tests) | `secret.json` |
+| `tests/selfhost.rs` (all tests) | `selfhost.json` (rewrite the seed and the generated packages with `KEI_REGEN=1 target/testrun selfhost`) |
 | `tests/show.rs` (all tests) | `show.json` |
 | `tests/sim.rs` (all tests) | `sim.json` |
 | `tests/spec.rs` (all tests) | `spec.json` |

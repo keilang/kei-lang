@@ -83,14 +83,14 @@ pub const SOURCES: &[(&str, &str)] = &[
 ];
 
 /// The C of keifront, made by keifront from SOURCES (see [`seed_key`]).
-/// `KEI_REGEN=1 cargo test --test selfhost` writes it again.
+/// `KEI_REGEN=1 target/testrun selfhost` writes it again.
 pub const SEED: &str = include_str!("../compiler/seed/keifront.c");
 
 /// The first line of a seed made from these sources: when the embedded
 /// seed starts with it, it is the C of the current sources.
 pub fn seed_header() -> String {
     format!(
-        "/* keifront, compiled by itself from compiler/ (sources {}); KEI_REGEN=1 cargo test --test selfhost writes it */\n",
+        "/* keifront, compiled by itself from compiler/ (sources {}); KEI_REGEN=1 target/testrun selfhost writes it */\n",
         seed_key()
     )
 }

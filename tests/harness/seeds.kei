@@ -1,6 +1,6 @@
 // Roadmap R6b: the harness runs a function's seeds (solver inputs and saved
-// regressions) first; tests/codegen_port.rs compares the C of both code
-// generators with the seeds in seeds.txt.
+// regressions) first; tests/cases/harness.json builds it with the seeds in
+// seeds.txt.
 type Small = Int where self >= 0 && self <= 100
 
 fn mix(n: Int, b: Bool, x: F64, s: Small) -> Int

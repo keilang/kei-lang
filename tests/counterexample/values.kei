@@ -1,6 +1,6 @@
 // Failing contracts whose counterexamples show values of every kind: F64
 // (large, tiny), strings, arrays, structs, enum variants and loop variables.
-// tests/verify_port.rs checks the Kei verifier prints the same ones.
+// tests/cases/replay.json checks how they are printed.
 struct P { x: Int, name: Str }
 enum Sh { Dot, Box(Int, Bool) }
 fn bad_f(x: F64) -> F64
