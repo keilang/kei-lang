@@ -32,7 +32,9 @@
 // {"$each": P} matches an array whose elements all match P (and it has at
 // least one), {"$some": P} one with an element that matches P, and
 // {"$has": "TEXT"} a string that contains TEXT, and {"$all": [P, ...]} a
-// value that matches every P, {"$not": P} one that does not match P.
+// value that matches every P, {"$any": [P, ...]} one that matches some P,
+// {"$not": P} one that does not match P, and {"$len": N} an array of N
+// elements.
 
 import "std/os"
 import "std/fs"
@@ -270,23 +272,41 @@ fn matches(v: json.Json, p: json.Json, fuel: Int) -> Bool
     }
     match p {
         json.Obj(ms) => {
+            if len(ms) == 1 && ms[0].key == "$len" {
+                match v {
+                    json.Arr(items) => {
+                        match json.as_int(ms[0].value) {
+                            Some(n) => {
+                                return len(items) == n
+                            }
+                            None => {
+                                return false
+                            }
+                        }
+                    }
+                    _ => {
+                        return false
+                    }
+                }
+            }
             if len(ms) == 1 && ms[0].key == "$not" {
                 return !matches(v, ms[0].value, fuel - 1)
             }
-            if len(ms) == 1 && ms[0].key == "$all" {
+            if len(ms) == 1 && (ms[0].key == "$all" || ms[0].key == "$any") {
                 match ms[0].value {
                     json.Arr(ps) => {
+                        let want = ms[0].key == "$all"
                         var i = 0
                         while i < len(ps)
                             invariant 0 <= i
                             decreases len(ps) - i
                         {
-                            if !matches(v, ps[i], fuel - 1) {
-                                return false
+                            if matches(v, ps[i], fuel - 1) != want {
+                                return !want
                             }
                             i = i + 1
                         }
-                        return true
+                        return want
                     }
                     _ => {
                         return false

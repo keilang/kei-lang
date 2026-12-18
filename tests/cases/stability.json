@@ -1,0 +1,7 @@
+[
+  {"name": "proved functions are stable across seeds", "args": ["verify", "examples/verified.kei", "--stability", "3", "--json"], "exit": 0, "json": {"runs": 3, "ok": true, "functions": {"$all": [{"$each": {"proved_runs": 3, "status": "stable"}}, {"$some": {"name": "gcd"}}]}}},
+  {"name": "stability text report", "args": ["verify", "examples/verified.kei", "--stability", "2"], "exit": 0, "stderr_has": ["every result was the same in every run"]},
+  {"name": "a function that never proves fails the measurement", "args": ["verify", "tests/fixed/err2.kei", "--stability", "2", "--json"], "exit": 1, "json": {"ok": false, "functions": [{"name": "f", "status": "failed", "proved_runs": 0}]}},
+  {"name": "a crashed solver is retried once", "sh": "real=$(command -v z3) || exit 98\nprintf '#!/bin/sh\\nn=$(cat %s/count 2>/dev/null || echo 0); echo $((n+1)) > %s/count\\nif [ \"$n\" = 0 ]; then head -c 50 >/dev/null; echo simulated >&2; exit 139; fi\\nexec %s \"$@\"\\n' \"$T\" \"$T\" \"$real\" > $T/z3-once\nchmod +x $T/z3-once\nKEI_Z3=$T/z3-once KEI_NO_CACHE=1 exec $KEI verify tests/fixed/ops.kei", "exit": 0},
+  {"name": "a solver that always crashes is reported (K0303)", "sh": "printf '#!/bin/sh\\nhead -c 50 >/dev/null; echo always-crashes >&2; exit 139\\n' > $T/z3-always\nchmod +x $T/z3-always\nKEI_Z3=$T/z3-always KEI_NO_CACHE=1 exec $KEI verify tests/fixed/ops.kei", "exit": 1, "stderr_has": ["K0303", "always-crashes"]}
+]

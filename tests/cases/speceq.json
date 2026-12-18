@@ -1,0 +1,8 @@
+[
+  {"name": "contracts compare structs, enums, arrays and instances", "args": ["run", "tests/speceq/ok.kei", "--strict"], "exit": 0, "stdout": "4\n5\na\n3\n7\n"},
+  {"name": "contracts with == are tested", "args": ["test", "tests/speceq/ok.kei", "--strict"], "exit": 0, "stderr_has": ["(1000 cases"], "stderr_lacks": ["no cases"]},
+  {"name": "a review shows the contract as written, not the generated function", "args": ["cert", "tests/speceq/ok.kei"], "exit": 0, "stdout_has": ["ensures result != p", "ensures result == t"], "stdout_lacks": ["__eq<"]},
+  {"name": "== on different types", "args": ["check", "tests/speceq/err1.kei"], "exit": 1, "stderr_has": ["error[K0202]", "cannot compare Point with Int"]},
+  {"name": "== on a recursive type", "args": ["check", "tests/speceq/err2.kei"], "exit": 1, "stderr_has": ["error[K0226]", "`==` on Rose"]},
+  {"name": "a wrong contract over arrays gets a counterexample", "args": ["verify", "tests/speceq/err3.kei"], "exit": 1, "stderr_has": ["counterexample: xs = ["]}
+]

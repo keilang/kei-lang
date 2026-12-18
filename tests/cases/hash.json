@@ -1,0 +1,11 @@
+[
+  {"name": "hashes and option order (run --strict proves the generated hashes)", "args": ["run", "tests/hash/ok.kei", "--strict"], "exit": 0, "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"},
+  {"name": "hashes are tested", "args": ["test", "tests/hash/ok.kei", "--strict"], "exit": 0},
+  {"name": "maps with any hashable key: every operation is proved", "args": ["verify", "tests/hashmap", "--json"], "exit": 0, "stdout_has": ["\"std/hashmap.put<Str,Int>", "\"std/hashmap.remove<Point,Str>", "\"std/hashmap.set_add<Color>", "\"std/hashmap.insert_new<Color,Bool>", "\"std/hashmap.insert_new<Label,Int>"]},
+  {"name": "maps with any hashable key run", "args": ["run", "tests/hashmap", "--strict"], "exit": 0, "stdout": "3\ntrue\ntrue\ntrue\nfalse\ntrue\n2\n2\ntrue\n"},
+  {"name": "hash mistake: err1.kei", "args": ["check", "tests/hash/err1.kei"], "exit": 1, "stderr_has": ["error[K0237]", "`hash_of` on type parameter `T` needs `T: Hash`"]},
+  {"name": "hash mistake: err2.kei", "args": ["check", "tests/hash/err2.kei"], "exit": 1, "stderr_has": ["error[K0238]", "`hash_of` needs `Hash`, which `F64` does not have"]},
+  {"name": "hash mistake: err3.kei", "args": ["check", "tests/hash/err3.kei"], "exit": 1, "stderr_has": ["error[K0238]", "`hash_of` needs `Hash`, and arrays have no hash"]},
+  {"name": "hash mistake: err4.kei", "args": ["check", "tests/hash/err4.kei"], "exit": 1, "stderr_has": ["error[K0239]", "`Hash` is not declared"]},
+  {"name": "hash mistake: err5.kei", "args": ["check", "tests/hash/err5.kei"], "exit": 1, "stderr_has": ["error[K0238]", "calling `hashmap.new` with K = Reading needs `Hash`, which `Reading` does not have"]}
+]

@@ -1,0 +1,13 @@
+[
+  {"name": "values show as literals", "args": ["run", "tests/show/ok.kei", "--strict"], "exit": 0, "stdout": "42\n\"a\\\"b\\\\c\\nd\"\ntrue\n1.5\n18446744073709551615\nPoint { x: 1, y: -2 }\nLabel { name: \"k\", alt: None, on: false }\nLabel { name: \"k\", alt: Some(\"v\"), on: true }\nEmpty {}\nCircle(Point { x: 0, y: 0 }, 3)\nDot\nNamed(\"n\")\nPair { a: Some(1), b: \"z\" }\nErr(\"no\")\n[Some(1), None]\n"},
+  {"name": "proofs see only a string", "args": ["run", "tests/show/wide.kei", "--strict"], "exit": 0, "stdout": "Rec { f0: 0, f1: 1, \n"},
+  {"name": "show mistake: err1.kei", "args": ["check", "tests/show/err1.kei"], "exit": 1, "stderr_has": ["error[K0238]", "`to_str` needs `Show`, which `ApiKey` does not declare"]},
+  {"name": "show mistake: err2.kei", "args": ["check", "tests/show/err2.kei"], "exit": 1, "stderr_has": ["error[K0239]", "`Outer` declares `Show`, but its part of type `Inner` does not declare `Show`"]},
+  {"name": "show mistake: err3.kei", "args": ["check", "tests/show/err3.kei"], "exit": 1, "stderr_has": ["error[K0202]", "`to_str` in a specification (a contract, `assert` or invariant) takes an `Int`, found `Str`"]},
+  {"name": "show mistake: err4.kei", "args": ["check", "tests/show/err4.kei"], "exit": 1, "stderr_has": ["error[K0237]", "`to_str` on type parameter `T` needs `T: Show`"]},
+  {"name": "show mistake: err5.kei", "args": ["check", "tests/show/err5.kei"], "exit": 1, "stderr_has": ["error[K0238]", "`to_str` needs `Show`, and arrays have no `Show`"]},
+  {"name": "show mistake: err6.kei", "args": ["check", "tests/show/err6.kei"], "exit": 1, "stderr_has": ["error[K0239]", "`Tree` declares `Show`, but a recursive type has no `Show`"]},
+  {"name": "show mistake: err7.kei", "args": ["check", "tests/show/err7.kei"], "exit": 1, "stderr_has": ["error[K0239]", "`S` declares `Show`, but its part of type `Box<ApiKey>` has no `Show`"]},
+  {"name": "show mistake: err8.kei", "args": ["check", "tests/show/err8.kei"], "exit": 1, "stderr_has": ["error[K0239]", "`Show` is declared twice on `Q`"]},
+  {"name": "show mistake: err9.kei", "args": ["check", "tests/show/err9.kei"], "exit": 1, "stderr_has": ["error[K0205]", "function name `__show_u64` starts with `__`"]}
+]

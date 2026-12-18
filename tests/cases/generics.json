@@ -1,0 +1,16 @@
+[
+  {"name": "generic programs are verified and run", "args": ["run", "tests/generics/ok.kei", "--strict"], "exit": 0, "stdout": "x\n6\n2\na\n-1\n5\n0\n"},
+  {"name": "generic instances keep their Kei names in test reports", "args": ["test", "tests/generics/ok.kei", "--strict"], "exit": 0, "stderr_has": ["`unwrap_or<Int>`", "`first<Str>`"]},
+  {"name": "generics from another package, instantiated with a local struct", "args": ["run", "tests/generics/modular", "--strict"], "exit": 0, "stdout": "8\n4\nkei\n"},
+  {"name": "a generic function that nothing instantiates is not verified, and kei says so", "args": ["verify", "tests/generics/unused.kei"], "exit": 0, "stderr_has": ["note: generic function `id` is not verified: nothing instantiates it"]},
+  {"name": "instances whose names hold [, ] and , are proved", "args": ["run", "tests/generics/payload.kei", "--strict"], "exit": 0, "stdout": "7\n"},
+  {"name": "generic mistake: err1.kei", "args": ["check", "tests/generics/err1.kei"], "exit": 1, "stderr_has": ["error[K0219]", "cannot infer type parameter T of `None`"]},
+  {"name": "generic mistake: err2.kei", "args": ["check", "tests/generics/err2.kei"], "exit": 1, "stderr_has": ["error[K0219]", "`Option` is generic and needs type arguments"]},
+  {"name": "generic mistake: err3.kei", "args": ["check", "tests/generics/err3.kei"], "exit": 1, "stderr_has": ["error[K0219]", "`Option` expects 1 type arguments, got 2"]},
+  {"name": "generic mistake: err4.kei", "args": ["check", "tests/generics/err4.kei"], "exit": 1, "stderr_has": ["error[K0212]", "type `N` has no finite value"]},
+  {"name": "generic mistake: err5.kei", "args": ["check", "tests/generics/err5.kei"], "exit": 1, "stderr_has": ["error[K0237]", "`==` in code on type parameter `T` needs `T: Eq`"]},
+  {"name": "generic mistake: err6.kei", "args": ["check", "tests/generics/err6.kei"], "exit": 1, "stderr_has": ["error[K0202]", "nested arrays"]},
+  {"name": "generic mistake: err7.kei", "args": ["check", "tests/generics/err7.kei"], "exit": 1, "stderr_has": ["error[K0202]", "`deep` makes arrays of T"]},
+  {"name": "generic mistake: err8.kei", "args": ["check", "tests/generics/err8.kei"], "exit": 1, "stderr_has": ["error[K0202]", "expected Int, found Str"]},
+  {"name": "generic mistake: err9.kei", "args": ["check", "tests/generics/err9.kei"], "exit": 1, "stderr_has": ["error[K0202]", "`wrap` makes arrays of T, which would be [Int] here"]}
+]

@@ -1,0 +1,13 @@
+[
+  {"name": "a binary search tree proved against recursive specs", "args": ["run", "tests/recursive/bst.kei", "--strict"], "exit": 0, "stdout": "true\nfalse\n"},
+  {"name": "recursion through Option and a struct that holds an enum", "args": ["run", "tests/recursive/shapes.kei", "--strict"], "exit": 0, "stdout": "2\n2\n"},
+  {"name": "a generic recursive enum and spec", "args": ["run", "tests/recursive/list.kei", "--strict"], "exit": 0, "stdout": "2\n1\n"},
+  {"name": "recursion through an array of the recursive type, bounded by fuel", "args": ["run", "tests/recursive/arrays.kei", "--strict"], "exit": 0, "stdout": "3\n"},
+  {"name": "the harness builds recursive values: bst", "args": ["test", "tests/recursive/bst.kei", "--strict"], "exit": 0, "stderr_has": ["(1000 cases"], "stderr_lacks": ["no cases"]},
+  {"name": "the harness builds recursive values: shapes", "args": ["test", "tests/recursive/shapes.kei", "--strict"], "exit": 0, "stderr_has": ["(1000 cases"], "stderr_lacks": ["no cases"]},
+  {"name": "the harness builds recursive values: list", "args": ["test", "tests/recursive/list.kei", "--strict"], "exit": 0, "stderr_has": ["(1000 cases"], "stderr_lacks": ["no cases"]},
+  {"name": "recursive mistake: err1.kei", "args": ["check", "tests/recursive/err1.kei"], "exit": 1, "stderr_has": ["error[K0212]", "type `Dir` has no finite value"]},
+  {"name": "recursive mistake: err2.kei", "args": ["check", "tests/recursive/err2.kei"], "exit": 1, "stderr_has": ["error[K0215]", "recursive function `len_of` needs a `decreases` clause"]},
+  {"name": "recursive mistake: err4.kei", "args": ["check", "tests/recursive/err4.kei"], "exit": 1, "stderr_has": ["error[K0212]", "type `Loop` has no finite value"]},
+  {"name": "a recursive call on a value that is not smaller does not verify", "args": ["verify", "tests/recursive/err3.kei"], "exit": 1, "stderr_has": ["`decreases` of `walk` gets smaller", "verification failed"]}
+]
