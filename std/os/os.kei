@@ -29,6 +29,13 @@ pub extern fn eprint(con: Console, s: Str)
 // another of its tasks waits on standard input flushes after each answer.
 pub extern fn flush(con: Console)
 
+// The absolute path of the running program's executable, with symbolic
+// links resolved, or "" where the system cannot tell. A program that runs
+// itself again, or finds files installed beside it, starts from this path
+// rather than from a name looked up on the PATH, which may name another
+// program.
+pub extern fn self_path(vars: Env) -> Str
+
 // Command-line arguments after the program name.
 pub extern fn args(vars: Env) -> [Str]
 

@@ -176,10 +176,7 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
     let infos = verify.fn_infos(vp)
     let regs = regressions(io, path, infos)
     let ts = gen.testees(units)
-    var z3 = os.env(io, "KEI_Z3")
-    if z3 == "" {
-        z3 = "z3"
-    }
+    var z3 = z3_path(io)
     // the seeds of each function: its regression inputs, then the solver's
     var seeds = ""
     var smt = array(0, 0)
@@ -898,7 +895,7 @@ fn on_path(io: Io, name: Str) -> Bool {
 // zig: the one shipped with this kei (libexec/kei/zig/zig beside its bin
 // directory), else the one on the PATH; "" if there is none.
 fn find_zig(io: Io) -> Str {
-    let kei = os.env(io, "KEI_BIN")
+    let kei = self_bin(io)
     if kei != "" {
         let real = os.real_path(io, kei)
         if real != "" {

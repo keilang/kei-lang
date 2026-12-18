@@ -73,6 +73,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/outputs.kei", include_str!("../compiler/cli/outputs.kei")),
     ("cli/mcp.kei", include_str!("../compiler/cli/mcp.kei")),
     ("cli/lsp.kei", include_str!("../compiler/cli/lsp.kei")),
+    ("cli/driver.kei", include_str!("../compiler/cli/driver.kei")),
     ("cli/vrest.kei", include_str!("../compiler/cli/vrest.kei")),
     ("cli/lean.kei", include_str!("../compiler/cli/lean.kei")),
     ("cli/infer.kei", include_str!("../compiler/cli/infer.kei")),
@@ -125,7 +126,7 @@ pub fn rust_codegen() -> bool {
 /// Load, link and type-check `path`.
 pub fn load_checked(path: &str) -> Result<Loaded, Failed> {
     let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
-    let mut cmd = front_command(&bin, path, &[])?;
+    let mut cmd = front_command(&bin, path, &["--core"])?;
     let out = cmd.output().map_err(|e| {
         (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
     })?;
@@ -202,6 +203,22 @@ pub fn kei_cli_args(args: &[&str]) -> Result<i32, Failed> {
 /// What `keifront --cli ARGS...` prints on standard output; its standard
 /// error goes to ours. The command knows keifront's own path (`KEI_FRONT`)
 /// and the solver's (`KEI_Z3`).
+/// Run keifront as `kei ARGS...` (roadmap R6e1): its exit status. It is
+/// told where this executable is, so that it finds the tools shipped beside
+/// it and runs commands again through it.
+pub fn kei_main(args: &[&str]) -> Result<i32, Failed> {
+    let bin = keifront().map_err(|e| (vec![Diag::error("K0501", Span::default(), e)], vec![]))?;
+    let mut cmd = Command::new(&bin);
+    cmd.args(args).env("KEI_FRONT", &bin).env("KEI_Z3", crate::verify::z3_path());
+    if let Ok(me) = std::env::current_exe() {
+        cmd.env("KEI_BIN", me);
+    }
+    let st = cmd.status().map_err(|e| {
+        (vec![Diag::error("K0501", Span::default(), format!("cannot run the Kei front end {}: {e}", bin.display()))], vec![])
+    })?;
+    Ok(st.code().unwrap_or(1))
+}
+
 pub fn kei_cli_output(args: &[String]) -> Result<String, String> {
     let bin = keifront()?;
     let out = Command::new(&bin)

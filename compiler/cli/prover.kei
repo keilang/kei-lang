@@ -309,7 +309,7 @@ fn package(io: Io, path: Str, st: Setup) -> Pkg {
     goals = []
     var notes = array(0, "")
     let res = resolve(io, path)
-    var argv = [os.env(io, "KEI_FRONT"), "--serve", st.z3, "--timeout", to_str(st.timeout)]
+    var argv = [front_bin(io), "--serve", st.z3, "--timeout", to_str(st.timeout)]
     if !res.ok {
         return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: notes, diags: [res.diag] }
     }
@@ -926,7 +926,7 @@ fn answer(a: Answers, name: Str) -> Answer {
 }
 
 // One round: the jobs of `todo`, and once more the functions whose solver
-// died; what died twice has no answer (the caller proves it another way).
+// died; what died twice has no answer (the caller reports it, K0303).
 fn round(io: Io, pkgs: [Pkg], todo: [Ints], cores: Int) -> [Answers]
     requires 0 <= cores && cores <= 256
 {
@@ -985,7 +985,7 @@ fn round(io: Io, pkgs: [Pkg], todo: [Ints], cores: Int) -> [Answers]
                 if b.has && !died(b.text) {
                     a.texts = push(a.texts, b.text)
                 } else {
-                    // no answer: the caller proves it
+                    // no answer: the caller reports it as unproved (K0303)
                     a.texts = push(a.texts, "")
                 }
             }
@@ -1133,10 +1133,7 @@ fn prove_all(io: Io, pa: ProveArgs, lock: Bool) -> Proved {
     let salt_v = pa.salt_v
     let salt_f = pa.salt_f
     let paths = pa.paths
-    var z3 = os.env(io, "KEI_Z3")
-    if z3 == "" {
-        z3 = "z3"
-    }
+    var z3 = z3_path(io)
     let only = commas(os.env(io, "KEI_ONLY"))
     let version = solver_version(io, z3)
     // the cache, unless it is off or the solver cannot be run

@@ -914,6 +914,27 @@ static kei_arr *kei_x_sys_read_bytes(int64_t n) {
 }
 /* std/os flush: writes out what standard output holds. */
 static void kei_x_flush(void) { fflush(stdout); }
+/* std/os self_path: the absolute path of the running program's executable,
+   with symbolic links resolved, or "" when the system cannot tell. */
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+static kei_arr *kei_x_self_path(void) {
+#if defined(_WIN32)
+    char *p = NULL;
+    if (_get_pgmptr(&p) != 0 || !p || !*p) return kei_str_lit("", 0);
+    return kei_real_path(kei_str_lit(p, (int64_t)strlen(p)));
+#elif defined(__APPLE__)
+    char buf[PATH_MAX];
+    uint32_t size = sizeof buf;
+    if (_NSGetExecutablePath(buf, &size) != 0) return kei_str_lit("", 0);
+    return kei_real_path(kei_str_lit(buf, (int64_t)strlen(buf)));
+#elif defined(__linux__)
+    return kei_real_path(kei_str_lit("/proc/self/exe", 14));
+#else
+    return kei_real_path(kei_str_lit("/proc/curproc/file", 18));
+#endif
+}
 /* std/os start/exchange/stop: a program that runs alongside this one,
    talked to through its standard input and output (its standard error is
    inherited). A child belongs to the thread that started it: the table is

@@ -162,7 +162,16 @@ fn read_verdicts(goals: [Goal], texts: [Str], files: [Str]) -> Verdicts {
             j = j + 1
         }
         if !has {
+            // the solver could not be run, or stopped twice on this
+            // function: unproved, never proved another way
             complete = false
+            reps = push(reps, Rep { name: goals[i].name, kind: goals[i].kind, status: "unknown", obligations: 0, proved: 0, lean: 0 })
+            var file = ""
+            if len(files) > 0 {
+                file = files[0]
+            }
+            let msg = "in `" + goals[i].name + "`: the solver gave no answer (it could not be run, or it stopped twice)"
+            ns = push(ns, note(load.Diag { code: "K0303", file: file, line: 0, col: 0, msg: msg, hint: "install z3 (e.g. `pip install z3-solver`) or set KEI_Z3", reason: "" }))
         }
         i = i + 1
     }
@@ -390,9 +399,6 @@ fn finish(io: Io, pk: Pkg, texts: [Str], fl: Flags) -> Int {
         u = u + 1
     }
     let v = read_verdicts(pk.goals, texts, files)
-    if !v.complete {
-        return -1
-    }
     var ns = v.notes
     var reps = v.reps
     var file0 = ""

@@ -623,7 +623,7 @@ fn analyze_all(io: Io, jobs: Recv<Str>, done: Send<Analyzed>) {
 // the program for hover and go to definition.
 fn analyze(io: Io, target: Str) -> Analyzed {
     var none_syms: [Sym] = []
-    let bin = os.env(io, "KEI_BIN")
+    let bin = self_bin(io)
     let o = os.run_io(io, ["sh", "-c", "exec \"$0\" verify --json \"$1\" 2>/dev/null", bin, target], "")
     let ran = bin != "" && starts(trim_start(o.out), "{")
     let f = front(io, target)

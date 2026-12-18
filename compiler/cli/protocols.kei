@@ -250,11 +250,8 @@ fn ask_explorer(io: Io, exe: Str, errf: Str, args: [Str]) -> Reply {
 
 // The command that serves the proofs of the package at `path`.
 fn serving_argv(io: Io, path: Str) -> [Str] {
-    var z3 = os.env(io, "KEI_Z3")
-    if z3 == "" {
-        z3 = "z3"
-    }
-    var argv = [os.env(io, "KEI_FRONT"), "--serve", z3, "--timeout", "10000"]
+    var z3 = z3_path(io)
+    var argv = [front_bin(io), "--serve", z3, "--timeout", "10000"]
     let res = resolve(io, path)
     if res.ok {
         if res.in_module {

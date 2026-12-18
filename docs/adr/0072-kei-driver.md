@@ -1,0 +1,25 @@
+# 0072. `keifront` を `kei` にし、Rust の撤去を段階に分ける
+
+## 状態
+
+採用（ロードマップ R6e）
+
+## 背景
+
+R6d で、すべてのコマンドを `keifront`（`compiler/cli`）に移した。Rust の `kei` に残っているのは、引数の読み取り、`--strict` での拒否、`dir/...` のパッケージ列挙、同梱の Z3・Zig の探索、`keifront` のビルドと起動、そして比較のための Rust 版の実装（`KEI_RUST_CLI`・`KEI_RUST_CODEGEN`・`KEI_RUST_VERIFY`）である。R6e では cargo を CI と配布からなくし、`compiler/seed/keifront.c` を C コンパイラで 1 回ビルドしたものをそのまま `kei` にする。
+
+Rust を一度に消すと、等価性を確かめる手段（Rust 版との比較テスト）と、壊れたときに戻る先を同時に失う。そこで ChatGPT の Astra 6.3 にも計画を見てもらい、次の点を取り入れた。拒否の判定（`--strict`）や判定がないときの予備（`kei __verify-rest`）のような、目立たない責務を Rust と一緒に消さないこと。自分自身を子プロセスとして起動するときに、PATH 上の別のバージョンを起動しないこと。最後の PR は削除だけにし、その直前に Rust なしで CI・配布・assurance がすべて通る状態を作ること。
+
+## 決定
+
+- `keifront` は、最初の引数が自分の `--` で始まるモード（`--cli`・`--c`・`--serve` など）でなければ `kei` として振る舞う（`compiler/cli/driver.kei`）。フラグの読み取りと既定値、`--strict` での拒否（`K0601`）、`dir/...` のパッケージ列挙、使い方の表示は、Rust の `kei` と同じ出力にする。数値のフラグは Rust の `u64` と同じ規則で読み、範囲外や不正な値は既定値にする。
+- 自分自身の場所は `std/os.self_path`（新しい extern）で得る。Linux は `/proc/self/exe`、macOS は `_NSGetExecutablePath`、Windows は `_get_pgmptr` を使い、シンボリックリンクを解決した絶対パスを返す。証明ワーカー・`kei lsp` の解析・`kei review` の作業ツリーで自分を再び起動するとき、および同梱の Z3・Zig（`../libexec/kei`）を探すときは、このパスから始める。`KEI_BIN`・`KEI_FRONT`・`KEI_Z3` があればそれを優先する。
+- 検証キャッシュの鍵に混ぜる指紋は、実行中の `keifront` の SHA-256 にする（これまでは Rust の `kei` の SHA-256 だった）。証明するのは `keifront` なので、こちらが正しい。CPU 数は `getconf _NPROCESSORS_ONLN`（なければ `sysctl -n hw.ncpu`）で得る。
+- 判定のない関数（ソルバーを起動できなかったか、2 回続けて答えずに止まった）は、Rust の検証器で証明し直さない。`kei build` と同じく、証明されなかったもの（`unknown`、`K0303`）として報告する。`kei __verify-rest` は Kei 版からは呼ばない。
+- Rust の `kei` は、比較用の環境変数と内部コマンド（`__vcs`・`__c` など）を除き、全引数を `keifront` に渡すだけにする。`keifront` が引数だけの `PATH` で core を出すモードは、`--core` を付けて呼ぶ形に変える。
+- 残りの段階は次の順に進める（[ロードマップ](../06-roadmap.md) の R6e）。生成器（`stdlib.kei`・`specdoc`・seed）と C ランタイムの原本を Rust から独立させる。Rust 版との全件比較を最後に一度実行して結果を記録し、以後は意味のある golden（義務の一覧など）・回帰テスト・負例・base と head の比較に置き換える。テストを JSON の宣言的なケースと Kei の統合テストに移す。seed からのブートストラップ（stage1 と stage2 の C の一致）と配布を cargo なしで行う。最後に Rust を削除する。
+
+## 結果
+
+- `keifront` 単体を `kei` として起動し、`version`・使い方・不正なフラグ・`--strict` の拒否・`check`・`verify`（`--json`・`dir/...`・`--stability`・`--spec-check`）・`test`（`--simulate` を含む）・`check-protocol`・`cert`・`build`・`run`・`export-lean`・`spec-lock`・`fix`・`fmt`・`explain` の 26 通りで、Rust の `kei` と同じ出力・終了コードになった（違いは時間の数値だけ）。
+- `std/os.self_path` は Linux で、シンボリックリンク経由でも PATH 経由でも実体の絶対パスを返した。Windows（`x86_64-windows-gnu`）と macOS（`aarch64-macos`）へのクロスビルドも通る。

@@ -422,6 +422,52 @@ fn explain_prints_what_the_rust_command_printed() {
     assert!(out.starts_with("K0604: "), "{out}");
 }
 
+/// keifront is `kei` (roadmap R6e1, ADR 0072): the help, the version, flags
+/// it does not know or that lack a value, numbers that are not a `u64`, the
+/// refusals of --strict and `dir/...` read the same as in the Rust driver.
+#[test]
+fn arguments_are_read_as_the_rust_driver_read_them() {
+    let cases: Vec<Vec<String>> = [
+        "",
+        "help",
+        "-h",
+        "--help",
+        "version",
+        "-V",
+        "--version",
+        "nonsense",
+        "nonsense examples/verified.kei",
+        "check --bogus",
+        "check -x examples/verified.kei",
+        "check --timeout",
+        "check examples/verified.kei --seed",
+        "check examples/verified.kei",
+        "check --json examples/verified.kei",
+        "check --strict --no-verify --allow-tested examples/verified.kei",
+        "check --strict --timeout 10001 --depth 3 --json examples/verified.kei",
+        "check --strict --timeout +0010000 --steps 20 examples/verified.kei",
+        "check --strict --timeout 99999999999999999999 examples/verified.kei",
+        "check --strict --max-states 0 examples/verified.kei",
+        "check --strict --sequences 9999 examples/verified.kei",
+        "check --strict --depth 0 examples/verified.kei",
+        "check --strict --depth 5000 --steps abc examples/verified.kei",
+        "check --strict --stability -1 --seed 18446744073709551616 examples/verified.kei",
+        "check examples/...",
+        "check --json tests/fix/...",
+        "check nowhere/...",
+        "build examples/...",
+        "fix ...",
+        "explain",
+    ]
+    .iter()
+    .map(|c| c.split_whitespace().map(String::from).collect())
+    .collect();
+    let d = differences(&root(), cases);
+    assert!(d.is_empty(), "{}", d.join("\n"));
+    let (code, out, _) = run(&root(), &["version"], false);
+    assert_eq!((code, out.trim()), (0, format!("kei {}", env!("CARGO_PKG_VERSION")).as_str()), "compiler/cli/driver.kei kei_version");
+}
+
 /// The record `kei spec-lock` writes: every package's entries, hashes and
 /// texts are the same.
 #[test]

@@ -286,7 +286,7 @@ fn rv_none() -> MaybeJson {
 }
 
 fn kei_bin(io: Io) -> Str {
-    let b = os.env(io, "KEI_BIN")
+    let b = self_bin(io)
     if b == "" {
         return "kei"
     }
