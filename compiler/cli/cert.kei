@@ -726,7 +726,7 @@ fn diverging(c: Core, k: Int, fuel: Int) -> Bool
         invariant 0 <= i
         decreases len(n.kids) - i
     {
-        if diverging(c, n.kids[i], fuel - 1) {
+        if n.kids[i] > k && diverging(c, n.kids[i], fuel - 1) {
             return true
         }
         i = i + 1
@@ -892,7 +892,9 @@ fn declass_in(c: Core, k: Int, inout out: [Int], fuel: Int)
         invariant 0 <= i
         decreases len(n.kids) - i
     {
-        declass_in(c, n.kids[i], &out, fuel - 1)
+        if n.kids[i] > k {
+            declass_in(c, n.kids[i], &out, fuel - 1)
+        }
         i = i + 1
     }
 }
@@ -984,7 +986,9 @@ fn calls_in(c: Core, k: Int, inout out: [Str], fuel: Int)
         invariant 0 <= i
         decreases len(n.kids) - i
     {
-        calls_in(c, n.kids[i], &out, fuel - 1)
+        if n.kids[i] > k {
+            calls_in(c, n.kids[i], &out, fuel - 1)
+        }
         i = i + 1
     }
 }
@@ -1238,7 +1242,7 @@ fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
         {
             let fk = n.kids[i]
             let fnode = sx_at(c, fk)
-            if !fnode.atom && len(fnode.kids) > 1 {
+            if !fnode.atom && len(fnode.kids) > 1 && fnode.kids[1] > k {
                 contract_calls(c, fnode.kids[1], &out, fuel - 1)
             }
             i = i + 1
@@ -1253,10 +1257,12 @@ fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
         {
             let ak = n.kids[i]
             if i == 1 {
-                contract_calls(c, ak, &out, fuel - 1)
+                if ak > k {
+                    contract_calls(c, ak, &out, fuel - 1)
+                }
             } else {
                 let an = sx_at(c, ak)
-                if !an.atom && sx_head(c, ak) == "arm" && len(an.kids) > 2 {
+                if !an.atom && sx_head(c, ak) == "arm" && len(an.kids) > 2 && an.kids[2] > k {
                     contract_calls(c, an.kids[2], &out, fuel - 1)
                 }
             }
@@ -1273,7 +1279,9 @@ fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
         invariant 0 <= i
         decreases len(n.kids) - i
     {
-        contract_calls(c, n.kids[i], &out, fuel - 1)
+        if n.kids[i] > k {
+            contract_calls(c, n.kids[i], &out, fuel - 1)
+        }
         i = i + 1
     }
 }
