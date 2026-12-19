@@ -7,9 +7,9 @@ the `kei` under test in `$KEI` and a temporary directory in `$T`) and
 compares the exit status, standard output, standard error, and JSON output with
 what it expects; the format is described at the top of
 [`compiler/testrun/main.kei`](../../compiler/testrun/main.kei). Cases run
-in parallel; a case with `"alone": true` runs after the others with
-nothing beside it, for a proof whose solver time is near its limit (the
-`F64` proofs of `float.json`).
+in parallel; a case with `"alone": true` runs after the others on its own,
+for a proof whose solver time is near its limit (the `F64` proofs in
+`float.json`).
 
 ```bash
 kei build compiler/testrun -o target/testrun

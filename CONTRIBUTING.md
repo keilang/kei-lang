@@ -64,7 +64,7 @@ docs/                           リサーチ・設計・リファレンス
 - `KEI_TRACE=1 kei verify <path>`: 関数ごとの証明時間を表示
 - `kei build --emit-c <path>`: 生成した C コードを保存
 - `kei __regen`: `std/`・`runtime/`・`docs/spec/` の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）
-- `kei __seed > compiler/seed/keifront.c`: `compiler/` の変更後に seed を再生成（`--check` で確認のみ）。`tools/bootstrap.sh` は seed が古いと、seed から作った kei で今のソースの C を作ってからもう一度ビルドします
+- `kei __seed > compiler/seed/keifront.c`: `compiler/` の変更後に seed を再生成（`kei __seed --check` で確認のみ）。`tools/bootstrap.sh` は seed が古いと、seed から作った `kei` で現在のソースの C を生成してからもう一度ビルドします
 - `kei build compiler/testrun -o target/testrun && target/testrun [FILTER]`: `tests/cases/*.json` の宣言的なテストケースを実行。新しいテストはここにケースとして追加してください（書き方は `tests/cases/README.md` を参照）
 - `KEI_REGEN=1 target/testrun golden driver`: `examples/` の義務の一覧（`tests/golden/obligations.txt`）と引数の読み方の記録（`tests/golden/driver.txt`）を再生成。義務の増減は検証器の健全性にかかわるため、意図した変更であることを PR で説明してください
 

@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- `kei` を Rust なしで作れるようにした（ロードマップ R6e5、ADR 0072）: `sh tools/bootstrap.sh` は、Kei 製のコンパイラが自分自身を C にした seed（`compiler/seed/keifront.c`）を C コンパイラだけでビルドし、`target/kei` を作る。seed は `kei __seed` で作り直す（`--check` で確認のみ）。CI・ベンチマーク・リリースは cargo を使わなくなった。版は `VERSION` ファイルにまとめた
+- `kei` を Rust なしで作れるようにした（ロードマップ R6e5、ADR 0072）: `sh tools/bootstrap.sh` は、Kei 製のコンパイラが自分自身から生成した C の seed（`compiler/seed/keifront.c`）を C コンパイラだけでビルドし、`target/kei` を作る。seed は `kei __seed` で作り直す（`--check` で確認のみ）。CI・ベンチマーク・リリースは cargo を使わなくなった。版は `VERSION` ファイルにまとめた
 - Kei 製のテスト実行器 `compiler/testrun` を追加した（ロードマップ R6e4、ADR 0072）: `tests/cases/*.json` のケースごとに `kei`（または短いシェルスクリプト）を実行し、終了コード・標準出力・標準エラー・JSON 出力（部分一致のパターン）を期待する結果と比べる。ケースは並行に実行する。Rust のテストファイル 47 個（722 ケース）をすべてこの形式に移し、残る Rust のテストは実行器を呼ぶ `tests/cases.rs` だけになった。TCP で通信するテストのために、送受信を台本で指示できる証明済みのツール `tests/tcp` を加えた
 - Rust 版との比較テストを凍結した（ロードマップ R6e3、ADR 0072）: 最後に全件で一致を確かめたうえで、`tests/cli_port.rs`・`codegen_port.rs`・`verify_port.rs` を外した。代わりに `tests/golden.rs` が `examples/` の義務（種類と位置）を記録と比べ、`tests/sound`・`tests/sound_opaque` のプログラムが証明されないことを確かめる。`tests/driver.rs` は引数の読み方を記録と比べる。生成パッケージが最新であることは `kei __regen --check` で確かめる
 - 生成パッケージ（`compiler/stdlib`・`compiler/specdoc`・`compiler/genrt`）を `kei __regen` で作り直すようにした（ロードマップ R6e2、ADR 0072）。`--check` を付けると、古いものを挙げて終了コード 1 で終わる。C ランタイムの原本は `src/codegen.rs` から `runtime/*.c` に移した

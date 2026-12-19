@@ -105,11 +105,11 @@ curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh
 
 `install.sh` downloads the archive for your system from [Releases](https://github.com/kunihiko-t/kei-lang/releases), checks its SHA-256, unpacks it into `~/.kei/install` and links `~/.local/bin/kei` (change these with `KEI_INSTALL`, `KEI_BIN` and `KEI_VERSION`). Each release also carries a Homebrew formula, `kei.rb`. `kei` uses the Z3 and Zig beside it before any on the PATH (`KEI_Z3` and `KEI_CC` override them).
 
-To build from source, you need Z3 and a C compiler (Zig recommended), but no Rust: `kei` is built from the seed (`compiler/seed/keifront.c`), the C that the Kei compiler made of itself.
+To build from source, you need Z3 and a C compiler (Zig recommended), but no Rust: `kei` is built from the seed (`compiler/seed/keifront.c`), the C that the Kei compiler generated from itself.
 
 ```bash
 pip install z3-solver ziglang      # z3 and zig (zig also works as `python -m ziglang`)
-sh tools/bootstrap.sh              # target/kei from the seed (put target on the PATH)
+sh tools/bootstrap.sh              # builds target/kei from the seed (add target to PATH)
 
 kei new hello && cd hello && kei run   # create and run a new module
 
