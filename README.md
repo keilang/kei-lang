@@ -415,6 +415,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L8** 文法（EBNF）を含む言語仕様 `kei spec`（参照部分が 30 ページ以内であることを CI で確認）、互換性の約束（[docs/07-compatibility.md](docs/07-compatibility.md)）、削除した関数の表（`compiler/migrate`）による診断と `kei fix` での自動移行、`kei.mod` の言語の版
 - [x] **P1** ベンチ 10 本（数値・文字列・配列・構造体・再帰的なデータ・ハッシュ表・JSON・HTTP）と C・Go 版、10% 以上の悪化を CI で警告、[結果の表](bench/README.md#results)を `main` への push で自動更新
 - [x] **P2** 参照カウント操作の削減（`match` の束縛の借用、最後の使用での移動、フィールドの取り出しと書き戻し、要素がコンパイル時に決まる配列リテラルの静的化）と、RC 操作の計測カウンタ（`-DKEI_RC_STATS`）
+- [x] **P3** 小さなバッファを要素の大きさによらず空きリストで使い回す（`trees` が 24% 速くなり、C 版のあるベンチの幾何平均は C の約 0.9 倍）
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768、ML-KEM-768・1024（libcrux 同梱）、ML-DSA（mldsa-native 同梱）、秘密値の型 `Secret<T>` は実装済み。AES-GCM と SLH-DSA は検証済みの可搬な C 実装が出るまで保留
 - [x] **C3** タスク内の I/O と 1 接続 1 タスク（軽量タスク、`examples/webserver`）
 - [x] **C4** 決定的シミュレーション（`kei test --simulate`、仮想時計、プロセス内ネットワーク）

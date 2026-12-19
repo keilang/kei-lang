@@ -154,8 +154,16 @@ static inline kei_arr *kei_byte_str(unsigned char b) {
     if (KEI_UNLIKELY(!a->len)) return kei_byte_str_init(b);
     return a;
 }
-/* Power-of-2 LIFO free lists for 32..4096-byte payloads (8 size classes). */
+/* Power-of-2 LIFO free lists for 32..4096-byte payloads (8 size classes).
+   Every buffer whose capacity in bytes (cap * esz) is between 1 and 4096
+   has the payload of its class, 32 << kei_pool_cls(cap * esz), so it goes
+   back to that class however its element size divides it (a 24-byte
+   element, such as an enum with two boxed fields, has one in a 32-byte
+   payload). A class keeps up to KEI_POOL_KEEP bytes of payload: enough for
+   a program that frees a large structure and builds it again to reuse its
+   buffers instead of going back to malloc, which is slow in musl. */
 #define KEI_POOL_CLASSES 8
+#define KEI_POOL_KEEP (INT64_C(8) << 20)
 static KEI_TLS kei_arr *kei_pool[KEI_POOL_CLASSES] = {0};
 static KEI_TLS int kei_pool_n[KEI_POOL_CLASSES] = {0};
 static inline int kei_pool_cls(int64_t need) {
@@ -178,14 +186,9 @@ static inline kei_arr *kei_pool_get(int cls, int64_t bytes) {
 }
 static inline void kei_pool_put(kei_arr *a) {
     int64_t bcap = a->cap * a->esz;
-    if (bcap >= 32 && bcap <= 4096 && (bcap & (bcap - 1)) == 0) {
-#if defined(__GNUC__) || defined(__clang__)
-        int cls = __builtin_ctzll((unsigned long long)bcap) - 5;
-#else
+    if (bcap >= 1 && bcap <= 4096) {
         int cls = kei_pool_cls(bcap);
-#endif
-        int lim = cls < 5 ? 64 : 16;
-        if (kei_pool_n[cls] < lim) {
+        if (kei_pool_n[cls] < (KEI_POOL_KEEP >> (cls + 5))) {
             a->next = kei_pool[cls];
             kei_pool[cls] = a;
             kei_pool_n[cls]++;
@@ -203,14 +206,12 @@ static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     if (esz > 0 && need <= 4096) {
         int cls = kei_pool_cls(need);
         int64_t bytes = (int64_t)32 << cls;
-        if (bytes % esz == 0) {
-            a = kei_pool_get(cls, bytes);
-            cap = bytes / esz;
-            a->rc = 1; a->len = n; a->cap = cap; a->esz = esz;
-            KEI_ALLOCATED();
-            KEI_RCS_ALLOC();
-            return a;
-        }
+        a = kei_pool_get(cls, bytes);
+        cap = bytes / esz;
+        a->rc = 1; a->len = n; a->cap = cap; a->esz = esz;
+        KEI_ALLOCATED();
+        KEI_RCS_ALLOC();
+        return a;
     }
     a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)need);
     if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
@@ -261,17 +262,11 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
     } else if (a->esz > 0 && bytes <= 4096) {
         int cls = kei_pool_cls(bytes);
         int64_t pbytes = (int64_t)32 << cls;
-        if (pbytes % a->esz == 0) {
-            kei_arr *b = kei_pool_get(cls, pbytes);
-            b->rc = 1; b->len = a->len; b->cap = pbytes / a->esz; b->esz = a->esz;
-            if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * a->esz));
-            kei_pool_put(a);
-            a = b;
-        } else {
-            kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)bytes);
-            if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
-            a = b; a->cap = cap;
-        }
+        kei_arr *b = kei_pool_get(cls, pbytes);
+        b->rc = 1; b->len = a->len; b->cap = pbytes / a->esz; b->esz = a->esz;
+        if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * a->esz));
+        kei_pool_put(a);
+        a = b;
     } else {
         kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)bytes);
         if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
