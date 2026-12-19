@@ -70,7 +70,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
 </div></section>
 
 <section id="speed"><div class="wrap">
-  <div class="head"><div><p class="eyebrow">Performance</p><h2>Every proof removes<br>a runtime check</h2></div><p class="intro">Where everything is proved, runtime checks are erased, so generated code competes with C. All ten benchmarks are shown, including the ones Kei loses.</p></div>
+  <div class="head"><div><p class="eyebrow">Performance</p><h2>Every proof removes<br>a runtime check</h2></div><p class="intro">Where everything is proved, runtime checks are erased, so generated code competes with C. All ten benchmarks are shown, including the ones where Kei is slower.</p></div>
   <div class="bench">
     <div class="chart">
       <h3>Run time</h3>
@@ -153,7 +153,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       </div>
     </div>
   </div>
-  <p class="env">Run times come from a shared CI runner and vary by a few percent. On allocation-heavy recursive data such as <code>trees</code>, Kei is slower than C and Go, and work on it continues. Performance on large programs that share and mutate data heavily has not been measured yet. The rebuild tables were measured in a Linux container (4 vCPUs of an Intel Xeon at 2.30 GHz, Kei 0.3.0, Go 1.24.7). The numbers come from <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
+  <p class="env">Run times come from a shared CI runner and vary by a few percent. On allocation-heavy recursive data such as <code>trees</code>, Kei is slower than C and Go, and work to improve this continues. Performance on large programs that share and mutate data heavily has not been measured yet. The rebuild tables were measured in a Linux container (4 vCPUs of an Intel Xeon at 2.30 GHz, Kei 0.3.0, Go 1.24.7). The numbers come from <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
 </div></section>
 
 <section id="self"><div class="wrap boot">
