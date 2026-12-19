@@ -2,7 +2,6 @@
 // program compiled in checked mode, that walks the states of each
 // `protocol` breadth first from the initial state, up to a depth, and
 // tests each actor that implements one with random sequences of actions.
-// It is the same C as `explore::explorer` in src/explore.rs.
 //
 // Every reachable state is checked against the invariants, and every
 // action runs with its contracts checked, so a violated invariant and a

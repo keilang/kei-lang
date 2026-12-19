@@ -347,7 +347,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c と keic2.c は同一
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-`kei` コマンドの読み込みと型検査は Kei 製フロントエンド（`compiler/keifront`）が行い、新しい言語機能は `compiler/` にだけ実装します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)）。`kei verify` の証明も、既定では Kei 製の検証器（`compiler/verify`）が自分で Z3 を動かして行います。この検証器が、すべての関数で Rust 版と一字一句同じ義務と Z3 スクリプトを出し、同じ判定・診断・反例が得られることを確かめました（[ADR 0066](docs/adr/0066-verifier-port-by-identical-obligations.md)、[ADR 0068](docs/adr/0068-kei-verifier-by-default.md)）。仕様の検査（`--spec-check`）・安定性の測定（`--stability`）・ループ不変条件の候補の証明も Kei 版で行います。`kei` は初回に、`keifront` が自分自身から作った C（`compiler/seed/keifront.c`）から `keifront` をビルドします。Rust 版のフロントエンド（構文解析と型検査）は撤去したので、`compiler/` もジェネリクスや `?` などすべての言語機能を使って書けます。`kei build` の C 生成も、既定では Kei 製の `compiler/gen` が行います。リポジトリの全プログラムで Rust 版と一字一句同じ C を出すことを確かめました。`kei test` の PBT ハーネス、`kei test --simulate` のプログラム、`kei check-protocol` の探索器の C も同じく `compiler/gen` が作ります（`kei __c --harness`・`--simulate`・`--explore`）。`KEI_RUST_CODEGEN=1` で Rust 版の C 生成に戻せます。検証キャッシュと、証明をコア数だけ並行に進める段取りも `keifront`（`compiler/cli`）が行います。キャッシュの鍵は Rust 版と同じになります（ロードマップ R6、[ADR 0070](docs/adr/0070-rust-removal-plan.md)）。`KEI_RUST_VERIFY=1` で Rust 版の検証器に戻せます。CLI も同じ方法で移しています。`kei check`・`kei explain`・`kei verify`・`kei test`・`kei check-protocol`・`kei build`・`kei run`・`kei fix`・`kei spec-lock`・`kei export-lean`・`kei cert`（`--diff` を含む）・`kei fmt`・`kei spec`・`kei doc`・`kei review`・`kei mcp`・`kei lsp`・`kei new`・`kei get`・`kei mod`（`kei.mod`・`kei.sum` のモジュール解決を含む）は `keifront`（`compiler/cli`）が実行します。いずれも Rust 版と同じ出力になることを確かめました（[ADR 0071](docs/adr/0071-cli-in-keifront.md)）。`kei verify` の反例の再実行・ループ不変条件の候補探し・Lean の証明の確認や、プロトコルの探索、`kei test --simulate` の決定的スケジューラでの実行、`kei verify --spec-check`・`--stability` の問い合わせの段取りも `keifront` が行います。`KEI_RUST_CLI=1` で Rust 版のコマンドに戻せます。引数の読み取りも `keifront` が行い、Rust の `kei` は引数を渡すだけです。C ランタイムの原本は `runtime/` にあり、埋め込み用の生成パッケージは `kei __regen` で作り直します。Rust 版との比較は、最後に全件で一致を確かめてから凍結しました。今は、`examples/` の義務の一覧と引数の読み方の記録（`tests/golden`）、回帰テスト、証明されてはいけない不健全なプログラムで確かめています（ロードマップ R6e、[ADR 0072](docs/adr/0072-kei-driver.md)）。
+`kei` は Kei だけで書かれています。`kei` そのものが Kei 製の `compiler/keifront` で、引数の読み取りから、読み込み・型検査・ジェネリクスの単相化、検証条件の生成と Z3 による証明、検証キャッシュ、C 生成、PBT ハーネス、プロトコルの探索器、`kei review`・`kei lsp`・`kei mcp` まで、すべてのコマンドを `compiler/` が実行します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)、[ADR 0071](docs/adr/0071-cli-in-keifront.md)）。新しい言語機能は `compiler/` に実装し、`compiler/` 自身もすべての言語機能を使って書けます。`keifront` が自分自身から生成した C の seed（`compiler/seed/keifront.c`）を C コンパイラでビルドすれば `kei` ができます（`tools/bootstrap.sh`）。以前の Rust 実装からは、検証器の義務と Z3 スクリプト、生成する C、全コマンドの出力が一字一句同じになることを確かめてから段階的に移し、最後に Rust のコードを削除しました（ロードマップ R6、[ADR 0070](docs/adr/0070-rust-removal-plan.md)、[ADR 0072](docs/adr/0072-kei-driver.md)）。今は、`examples/` の義務の一覧と引数の読み方の記録（`tests/golden`）、`tests/cases` の回帰テスト、証明されてはいけない不健全なプログラムで確かめています。
 
 ## 現時点の制限
 
@@ -414,7 +414,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*.json の全ケース（例題の証明・PBT・ビルド・エラーコード・セルフホスト）
-KEI_DUMP_SMT=1 kei verify examples/verified.kei   # 生成された SMT スクリプトを見る
+kei --smt examples/verified.kei                    # 生成された SMT スクリプトを見る
 KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
 KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す
 kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する
@@ -423,25 +423,12 @@ kei verify examples/search.kei --spec-check        # 矛盾した requires・自
 ```
 
 ```
-src/
-  front.rs                      Kei 製フロントエンド compiler/keifront の呼び出しと、compiler/seed からのビルド
-  astdump.rs  astparse.rs       kei core 形式の書き出しと読み戻し（Kei 製フロントエンドとの境界）
-  ast.rs                        検証器と C 生成が使う構文木
-  loader.rs  modsys.rs          パッケージ・import の解決、kei.mod / kei.sum / MVS / git 取得
-  names.rs                      修飾名と C 識別子の生成
-  verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
-  vcache.rs                     関数ごとの検証キャッシュ
-  specq.rs                      仕様品質チェック（--spec-check）
-  codegen.rs                    C 生成と PBT ハーネス
-  diag.rs  fixes.rs             診断とエラーコード、修正案と kei fix
-  fmt.rs                        kei fmt の対象ファイル探索と報告（整形自体は compiler/fmt）
-  pretty.rs  review.rs          契約の Kei 構文での表示、kei review
-  mcp.rs                        kei mcp（MCP サーバー）
-  spec.rs                       kei spec（モデル向けの言語仕様、本文は docs/spec/）
-  main.rs                       CLI
 std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/hashmap・std/json・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
-compiler/seed/keifront.c        keifront が自分自身から作った C（`kei` は初回にこれから keifront をビルドする）
+compiler/seed/keifront.c        keifront が自分自身から生成した C（tools/bootstrap.sh がこれから kei をビルドする）
+runtime/                        生成するプログラムの C ランタイム
+tests/cases/                    宣言的なテストケース（compiler/testrun が実行する）
+tools/                          ブートストラップ・配布物の作成
 ```
 
 ## 貢献

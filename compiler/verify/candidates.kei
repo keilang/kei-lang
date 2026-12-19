@@ -1,12 +1,12 @@
-// ---- loop invariants added to a function (`kei verify`, src/infer.rs)
+// ---- loop invariants added to a function (`kei verify`, compiler/cli/infer.kei)
 //
-// When a function with loops fails, src/infer.rs proposes candidate loop
+// When a function with loops fails, compiler/cli/infer.kei proposes candidate loop
 // invariants and keeps those the verifier proves, dropping the refuted
 // ones until the rest hold together (Houdini). It sends the candidates as
 // text, each with the position of its loop and a position of its own; the
 // text is parsed, every node of it is given that position, so that an
 // obligation it fails points at it, and it is added to the loop's
-// invariants. The loops are those src/infer.rs visits: in the body, and
+// invariants. The loops are those infer.kei visits: in the body, and
 // in the branches of `if`, `match` and `scope`.
 
 import "github.com/kunihiko-t/kei-lang/compiler/lex"

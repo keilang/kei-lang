@@ -306,7 +306,7 @@ struct Span {
     text: Str,
 }
 
-// src/fixes.rs apply: positions count characters from 1; an edit may end
+// Positions count characters from 1; an edit may end
 // at the start of the line after the last.
 fn apply_edits(src: Str, es: [Edit]) -> Applied {
     var spans = array(0, Span { from: 0, to: 0, text: "" })

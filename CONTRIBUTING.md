@@ -24,8 +24,6 @@ target/testrun --kei target/kei      # 例題の証明・PBT・ビルド・パ�
   target/testrun --kei target/kei
   ```
 
-  `src/` の Rust 版はロードマップ R6e6 で削除するまで、CI で `cargo fmt --check` と `cargo clippy --release -- -D warnings` だけを確かめます。
-
 - CI の `assurance` ジョブは、`std/` と `compiler/` を `--strict` で検証し、PR では base ブランチとの証明書差分（`kei cert --diff`）を取ります。保証レベルの低下、関数の削除、逃げ道（証明されていない `property`・`decreases *`・タイムアウト延長）や信頼する `extern` の追加があると失敗します（契約の変更もレビュー対象として一覧に出ます）。意図した変更であれば、PR の説明に理由を明記してレビューを受けてください。
 - 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを追加してください。
   - 新しい診断を追加したら、`compiler/cli/explain.kei` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
@@ -34,33 +32,25 @@ target/testrun --kei target/kei      # 例題の証明・PBT・ビルド・パ�
   - `docs/*.md` と README の ```` ```kei ```` のコード片は、`tests/cases/docs.json` がすべて `kei check` にかけます。前後の本文の名前を使う片や `...` で省いた片は、意図して不完全なものとして ```` ```kei fragment ```` で囲みます。
 - 標準ライブラリ（`std/`）のうち Kei で実装された関数（`std/math`・`std/arrays`）は契約付きで、`kei verify` と `kei test` が通る状態に保ちます（`std/os` はランタイム実装の `extern fn` であり、信頼基盤 `trusted_externs` に含まれます）。
 
-## コンパイラの二重実装について
+## コンパイラについて
 
-新しい言語機能は **Kei 製コンパイラ（`compiler/`）にだけ**実装します。Rust 版のフロントエンド（stage0）は撤去しました。`kei` は、`keifront` が自分自身から作った C（`compiler/seed/keifront.c`）から `keifront` をビルドします。`compiler/` を変えたら `KEI_REGEN=1 target/testrun selfhost` で seed を作り直してください。新しい構文を `compiler/` 自身で使うのは、その構文を読める `keifront` で seed を作り直した後にします。Rust に残っている検証キャッシュ・CLI なども Kei へ移しています（ロードマップ R6）。判断の背景は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md) と [ADR 0070](docs/adr/0070-rust-removal-plan.md) を参照してください。
+新しい言語機能は **Kei 製コンパイラ（`compiler/`）に**実装します。`kei` そのものが `compiler/keifront` で、`keifront` が自分自身から生成した C（`compiler/seed/keifront.c`）から `tools/bootstrap.sh` でビルドします。`compiler/` を変えたら `kei __seed > compiler/seed/keifront.c` で seed を作り直してください。新しい構文を `compiler/` 自身で使うのは、その構文を読める `kei` で seed を作り直した後にします。Rust 実装を削除するまでの経緯は [ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)・[ADR 0070](docs/adr/0070-rust-removal-plan.md)・[ADR 0072](docs/adr/0072-kei-driver.md) を参照してください。
 
 ## コードの地図
 
 ```
-src/
-  front.rs                      Kei 製フロントエンド compiler/keifront の呼び出しと、compiler/seed からのビルド
-  astdump.rs  astparse.rs       kei core 形式の書き出しと読み戻し（Kei 製フロントエンドとの境界）
-  ast.rs                        検証器と C 生成が使う構文木
-  loader.rs                     パッケージのディレクトリの解決と import の一覧
-  modsys.rs                     kei.mod / kei.sum、git 取得、MVS、標準ライブラリ
-  spec.rs                       kei spec（docs/spec/ のモデル向け仕様と証明パターンを埋め込む）
-  names.rs                      名前の付け替え（修飾名、C 識別子）
-  verify.rs                     検証条件の生成と Z3 呼び出し、PBT 用シード生成
-  codegen.rs                    C 生成と PBT ハーネス
-  diag.rs                       診断とエラーコード
-  main.rs                       CLI
-std/                            同梱の標準ライブラリ（Kei 製。std/math・std/arrays は証明済み、std/os はランタイム実装の extern）
-compiler/                       Kei で書かれたセルフホストコンパイラ（全関数証明済み）
+std/                            同梱の標準ライブラリ（Kei 製。std/os・std/net・std/crypto などはランタイム実装の extern を含む）
+compiler/                       Kei で書かれた Kei のコンパイラ（kei そのもの、全関数証明済み。compiler/README.md に各パッケージの説明）
+compiler/seed/keifront.c        keifront が自分自身から生成した C（tools/bootstrap.sh がこれから kei をビルドする）
+runtime/                        生成するプログラムの C ランタイム
+tests/cases/                    宣言的なテストケース（compiler/testrun が実行する）
+tools/                          ブートストラップ・配布物の作成
 docs/                           リサーチ・設計・リファレンス
 ```
 
 デバッグや開発には以下のコマンド・環境変数が便利です。
 
-- `KEI_DUMP_SMT=1 kei verify <path>`: 生成した SMT スクリプトを表示
+- `kei --smt <path>`: 生成した SMT スクリプトを表示（`--vcs` で検証条件、`--c` で C）
 - `KEI_TRACE=1 kei verify <path>`: 関数ごとの証明時間を表示
 - `kei build --emit-c <path>`: 生成した C コードを保存
 - `kei __regen`: `std/`・`runtime/`・`docs/spec/` の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）

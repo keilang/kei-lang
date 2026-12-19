@@ -21,6 +21,9 @@ CI builds `target/kei` with `tools/bootstrap.sh` and runs every case with it.
 
 ## Where the Rust tests went
 
+The Rust test files were moved here in roadmap R6e4 and deleted with the
+Rust compiler in R6e6; this table records where each one went.
+
 | Rust test | Cases |
 |---|---|
 | `tests/arrays.rs` (all tests) | `arrays.json` |

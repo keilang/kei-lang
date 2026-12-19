@@ -1,5 +1,5 @@
 // `kei lsp` (ADR 0071, roadmap R6d17; roadmap D3): a Language Server
-// Protocol server over stdio, as src/lsp.rs served it.
+// Protocol server over stdio.
 //
 // The editor shows what the command line shows. Opening or saving a file
 // runs `kei verify --json` on its package (with the proof cache, so only

@@ -1,7 +1,6 @@
 // Package check: the Kei type checker, written in Kei.
 //
-// It checks a loaded program (compiler/load) with the rules of
-// src/typeck.rs and reports the same diagnostics, in the same order.
+// It checks a loaded program (compiler/load) and reports its diagnostics.
 // Types are written as strings: "Int", "Bool", "Str", "Io", "()", "[T]"
 // or a (qualified) declared name; "" stands for "unknown" (an error has
 // already been reported, or the expression has no type).
@@ -1102,7 +1101,7 @@ fn errh(inout c: Ck, code: Str, k: Int, msg: Str, hint: Str) {
 }
 
 // An error with a `reason`: the stable name of its kind within `code`
-// (ADR 0058). The names are listed in src/diag.rs (`REASONS`).
+// (ADR 0058). `kei explain CODE` lists the names (compiler/cli/explain.kei).
 fn errr(inout c: Ck, code: Str, reason: Str, k: Int, msg: Str, hint: Str) {
     let n = nd(c, k)
     let file = unit_file(c)

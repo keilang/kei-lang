@@ -1,5 +1,5 @@
 // Package load: loads the main package and everything it imports,
-// qualifies names, and links all packages, like src/loader.rs.
+// qualifies names, and links all packages.
 //
 // Names declared in the main package keep their plain names. Names declared
 // in an imported package P become `P.name` (e.g. `std/math.abs`), and a
@@ -489,7 +489,7 @@ fn locate(l: L, path: Str) -> Str {
     return join(l.deps[best].dir, substr(path, len(m) + 1, len(path)))
 }
 
-// Qualify one name, like the resolver in src/loader.rs. kind: "fn", "type",
+// Qualify one name. kind: "fn", "type",
 // "variant", "callee" or "var". `used` collects the aliases referenced.
 fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: [Str], kind: Str, n: Str, inout used: [Str]) -> Str {
     let dot = find(n, '.')

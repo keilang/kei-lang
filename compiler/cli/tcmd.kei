@@ -727,7 +727,7 @@ fn field_shown(v: json.Json, key: Str) -> Str {
     }
 }
 
-// ---- the C compiler (src/main.rs compile_c)
+// ---- the C compiler
 
 // Compile `c` to `out`, as `kei build` would for this machine at -O1: ""
 // on success, otherwise what the compiler wrote to standard error.
@@ -751,8 +751,7 @@ struct Compiled {
 }
 
 // Compile `c` to `out` with the optimization flags `opt`, for `target`
-// ("" for this machine) and `cpu` ("" for the portable default), as
-// src/main.rs compile_c does: with $KEI_CC, else zig (static musl on
+// ("" for this machine) and `cpu` ("" for the portable default): with $KEI_CC, else zig (static musl on
 // Linux), else the system's cc; `errf` is the file that keeps what it
 // writes to standard error.
 fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) -> Compiled {

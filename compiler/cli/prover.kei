@@ -64,7 +64,7 @@ fn report_kind(kind: Str) -> Str {
     return "function"
 }
 
-// ---- the cache (src/vcache.rs: one file per proved function)
+// ---- the cache: one file per proved function
 
 fn entry_file(dir: Str, key: Str) -> Str {
     if len(key) < 2 {
@@ -212,8 +212,7 @@ fn commas(s: Str) -> [Str] {
     return out
 }
 
-// The expected cost of proving function `k` (as src/verify.rs fn_cost
-// gives it): n * sqrt(n) for its n statements, requires and ensures, plus 2,
+// The expected cost of proving function `k`: n * sqrt(n) for its n statements, requires and ensures, plus 2,
 // as a statement adds facts to the obligations of all that follow.
 fn cost_of(g: KeyProg, k: Int) -> Int
     ensures result >= 1
@@ -723,7 +722,7 @@ fn words_of(s: Str) -> [Str] {
 
 // The batches of the functions `todo` of each package, largest first: a
 // large one alone, small ones together up to a share of the package's
-// cost (src/verify.rs kei_round); the packages heaviest first.
+// cost; the packages heaviest first.
 fn batches(pkgs: [Pkg], todo: [Ints], cores: Int) -> [Job]
     requires 0 <= cores && cores <= 256
 {
@@ -1138,7 +1137,7 @@ fn prove_all(io: Io, pa: ProveArgs, lock: Bool) -> Proved {
     let version = solver_version(io, z3)
     // the cache, unless it is off or the solver cannot be run
     var dir = ""
-    if !fresh && version != "" && salt_f != "" && !env_on(io, "KEI_NO_CACHE") && os.env(io, "KEI_DUMP_SMT") == "" {
+    if !fresh && version != "" && salt_f != "" && !env_on(io, "KEI_NO_CACHE") {
         dir = kei_home(io) + "/cache/verify"
     }
     let pkgs = packages(io, paths, Setup { z3: z3, timeout: timeout, salt_v: salt_v, salt_f: salt_f, version: version, only: only, lock: lock }, cores)

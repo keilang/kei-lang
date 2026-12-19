@@ -1,8 +1,7 @@
 // ---- counterexamples (roadmap R2e)
 //
 // When an obligation fails, Z3's model gives the values of the variables in
-// scope (`(get-value (..))`); they are written as Kei values, as
-// src/verify.rs render does: integers, booleans, strings of up to 64 bytes
+// scope (`(get-value (..))`); they are written as Kei values: integers, booleans, strings of up to 64 bytes
 // as literals, arrays of up to 64 elements, structs, enum variants and F64
 // values (the shortest decimal that reads back as the same double).
 
@@ -57,8 +56,7 @@ fn sx_tokens(s: Str) -> [Str] {
     return toks
 }
 
-// The nodes of one s-expression read from toks[0..] (src/verify.rs
-// parse_sx); its root is the last node. A list left open is closed at the
+// The nodes of one s-expression read from toks[0..]; its root is the last node. A list left open is closed at the
 // end.
 fn sx_parse(toks: [Str]) -> [SN] {
     var nodes = array(0, SN { atom: true, text: "", kids: array(0, 0) })
@@ -212,7 +210,7 @@ fn bound(b: Binds, name: Str) -> Int {
 }
 
 // Node i with every `(let ((n v) ..) body)` replaced by its body with the
-// names bound (src/verify.rs unlet), as new nodes; the index of the result.
+// names bound, as new nodes; the index of the result.
 fn unlet(inout ns: [SN], i: Int, b: Binds, fuel: Int) -> Int
     requires fuel >= 0
     decreases fuel
@@ -297,8 +295,8 @@ fn canon_digits(s: Str) -> Str {
     return substr(s, i, len(s))
 }
 
-// An integer as written by the model, in decimal, or "" (src/verify.rs
-// int_of: a numeral, or `(- n)`).
+// An integer as written by the model (a numeral, or `(- n)`), in decimal,
+// or "".
 fn int_text(ns: [SN], i: Int) -> Str {
     let n = sx_node(ns, i)
     if n.atom {
@@ -442,7 +440,7 @@ fn array_elems(ns: [SN], arr: Int, n: Int, fuel: Int) -> [Int]
     return out
 }
 
-// The value of node i of type t as Kei source (src/verify.rs render).
+// The value of node i of type t as Kei source.
 fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
     requires fuel >= 0
     decreases fuel
@@ -617,7 +615,7 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
 }
 
 // The values of `(get-value (t1 t2 ..))`'s answer, in order: the nodes and
-// the index of each value (src/verify.rs parse_values).
+// the index of each value.
 struct Values { ns: [SN], at: [Int] }
 
 fn parse_values(out: Str) -> Values {
@@ -866,8 +864,8 @@ fn shortest(m: Int, e: Int, want: Str) -> Dec
 }
 
 // An F64 value of a model, `(fp S E M)` or `(_ +zero 11 53)`, as Rust's
-// `{:?}` writes it with ".0" added where it has no point (src/verify.rs
-// f64_of and ast::float_lit); "" if the node is not one.
+// `{:?}` writes it with ".0" added where it has no point; "" if the node
+// is not one.
 fn f64_text(ns: [SN], i: Int) -> Str {
     let n = sx_node(ns, i)
     if n.atom {
@@ -981,7 +979,7 @@ pub fn float_text(lit: Str) -> Str {
 }
 
 // The bits of the F64 nearest to a decimal literal, read as a signed 64-bit
-// integer (Rust's `f64::to_bits() as i64`): how src/vcache.rs hashes it.
+// integer (Rust's `f64::to_bits() as i64`): how the cache keys hash it.
 pub fn float_bits(lit: Str) -> Int {
     let t = fp_lit(lit)
     // (fp #bS #bEEEEEEEEEEE #bF...F)

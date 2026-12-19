@@ -1,5 +1,4 @@
-// `kei cert` (ADR 0071, roadmap R6d12): the certificate of a package, as
-// src/main.rs cmd_cert writes it. Every function is proved again without
+// `kei cert` (ADR 0071, roadmap R6d12): the certificate of a package. Every function is proved again without
 // the cache, tested, and its protocols explored; the certificate records
 // for each function its level of evidence, its contract and a hash of it,
 // a hash of its body, what it calls and what it may touch, and the trusted
@@ -440,7 +439,7 @@ fn trusted_base(g: Prog, reps: [Rep]) -> [json.Json] {
         decreases len(reps) - r
     {
         if reps[r].lean > 0 {
-            return push(base, text("Lean 4 kernel and Kei's translation of obligations to Lean (proved(lean), see src/lean.rs)"))
+            return push(base, text("Lean 4 kernel and Kei's translation of obligations to Lean (proved(lean), see compiler/verify/lean.kei)"))
         }
         r = r + 1
     }
@@ -622,7 +621,7 @@ fn clause_count(c: Core, k: Int) -> Int
     return len(n.kids) - 1
 }
 
-// The contract as `kei review` shows it (src/pretty.rs contract): the
+// The contract as `kei review` shows it: the
 // signature, then `requires`, `ensures` and `decreases`; with `body`, the
 // body of an expression function after it.
 fn contract_only(g: Prog, d: Decl) -> [Str] {
@@ -657,7 +656,7 @@ fn cert_contract(g: Prog, d: Decl, body: Bool) -> [Str] {
 
 // The hash of what callers rely on: parameter and result types,
 // `requires`, `ensures` and `decreases`, and the body of an example
-// (src/main.rs contract_hash), without source positions.
+//, without source positions.
 fn contract_hash(c: Core, d: Decl) -> Str {
     let k = d.node
     var t = ""
@@ -916,8 +915,7 @@ fn line_of(t: Str) -> Int {
     return v
 }
 
-// The calls of each declaration, in its body and its contract (src/ast.rs
-// call_graph), as indexes into g.decls.
+// The calls of each declaration, in its body and its contract, as indexes into g.decls.
 fn body_calls(g: Prog, tab: Tab) -> [Ints] {
     var out = array(0, Ints { v: array(0, 0) })
     out = []
@@ -1128,7 +1126,7 @@ fn generated_eq(name: Str) -> Bool {
 
 // The definitions that give a contract its meaning: the `spec fn`s and
 // expression functions that it calls, directly or through other such
-// functions (src/main.rs contract_uses), sorted.
+// functions, sorted.
 fn contract_uses(g: Prog, tab: Tab, i: Int) -> [Str] {
     var seen = array(0, "")
     if i < 0 || i >= len(g.decls) {
@@ -1214,8 +1212,7 @@ fn pop_last(xs: [Int]) -> [Int] {
     return out
 }
 
-// The calls in a contract expression, as src/main.rs calls_in finds them
-// (calls, operators, fields, `is`, indexes, quantifiers, array and struct
+// The calls in a contract expression (calls, operators, fields, `is`, indexes, quantifiers, array and struct
 // literals and `match`), in order.
 fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
     requires fuel >= 0
@@ -1287,7 +1284,7 @@ fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
 }
 
 // The definitions the contracts of the package rely on, with their text
-// and a hash of what they mean (src/main.rs definitions).
+// and a hash of what they mean.
 fn definitions(g: Prog, tab: Tab) -> json.Json {
     var used = array(0, "")
     var i = 0
@@ -1374,8 +1371,7 @@ fn after_dot(n: Str) -> Str {
     return n
 }
 
-// Why an extern cannot be tested against its contract, or "" (src/codegen.rs
-// extern_untestable).
+// Why an extern cannot be tested against its contract, or "".
 fn untestable(c: Core, k: Int) -> Str {
     let ps = sx_at(c, sx_kid(c, k, 4))
     var caps = false

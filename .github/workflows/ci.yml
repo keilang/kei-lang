@@ -5,9 +5,6 @@ on:
     branches: [main]
   pull_request:
 
-env:
-  CARGO_TERM_COLOR: always
-
 # kei is built from the seed, the C that keifront made of itself, with
 # tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072).
 jobs:
@@ -70,18 +67,6 @@ jobs:
           ./target/kei build compiler/keic -o keic.exe --target x86_64-windows-gnu
           ls -l verified-arm64 verified.exe keic.exe
 
-  # The Rust kei until roadmap R6e6 deletes it: it still builds and is clean
-  rust:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --release -- -D warnings
-
   # Assurance gate (roadmap V10): strict verification of the standard library
   # and the self-hosted compiler, and on pull requests a certificate diff
   # against the base branch. A lowered assurance level, a removed function, a
@@ -141,14 +126,8 @@ jobs:
           # The base is certified by its own kei: kei embeds std, so the head
           # binary would read the base's packages against the head's std and
           # drop any package whose std dependencies changed.
-          # (a base from before roadmap R6e5 has no tools/bootstrap.sh)
           base_kei="$PWD/target/base-kei"
-          if [ -f ../base/tools/bootstrap.sh ]; then
-            sh ../base/tools/bootstrap.sh "$base_kei"
-          else
-            cargo build --release --manifest-path ../base/Cargo.toml --target-dir target/base
-            cp target/base/release/kei "$base_kei"
-          fi
+          sh ../base/tools/bootstrap.sh "$base_kei"
           pkgs="std/arrays std/math std/encoding std/http compiler/..."
           (cd ../base && for p in $pkgs; do [ -e "${p%/...}" ] && "$base_kei" cert "$p" 2>/dev/null; done) > base.cert.json || true
           (for p in $pkgs; do [ -e "${p%/...}" ] && "$kei" cert "$p" 2>/dev/null; done) > head.cert.json || true
