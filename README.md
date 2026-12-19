@@ -347,7 +347,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c と keic2.c は同一
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-`kei` は Kei だけで書かれています。`kei` そのものが Kei 製の `compiler/keifront` で、引数の読み取りから、読み込み・型検査・ジェネリクスの単相化、検証条件の生成と Z3 による証明、検証キャッシュ、C 生成、PBT ハーネス、プロトコルの探索器、`kei review`・`kei lsp`・`kei mcp` まで、すべてのコマンドを `compiler/` が実行します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)、[ADR 0071](docs/adr/0071-cli-in-keifront.md)）。新しい言語機能は `compiler/` に実装し、`compiler/` 自身もすべての言語機能を使って書けます。`keifront` が自分自身から生成した C の seed（`compiler/seed/keifront.c`）を C コンパイラでビルドすれば `kei` ができます（`tools/bootstrap.sh`）。以前の Rust 実装からは、検証器の義務と Z3 スクリプト、生成する C、全コマンドの出力が一字一句同じになることを確かめてから段階的に移し、最後に Rust のコードを削除しました（ロードマップ R6、[ADR 0070](docs/adr/0070-rust-removal-plan.md)、[ADR 0072](docs/adr/0072-kei-driver.md)）。今は、`examples/` の義務の一覧と引数の読み方の記録（`tests/golden`）、`tests/cases` の回帰テスト、証明されてはいけない不健全なプログラムで確かめています。
+`kei` は Kei だけで書かれています。`kei` そのものが Kei 製の `compiler/keifront` で、引数の読み取りから、読み込み・型検査・ジェネリクスの単相化、検証条件の生成と Z3 による証明、検証キャッシュ、C 生成、PBT ハーネス、プロトコルの探索器、`kei review`・`kei lsp`・`kei mcp` まで、すべてのコマンドを `compiler/` が実行します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)、[ADR 0071](docs/adr/0071-cli-in-keifront.md)）。新しい言語機能は `compiler/` に実装し、`compiler/` 自身もすべての言語機能を使って書けます。`keifront` が自分自身から生成した C の seed（`compiler/seed/keifront.c`）を C コンパイラでビルドすれば `kei` ができます（`tools/bootstrap.sh`）。以前の Rust 実装からは、検証器の義務と Z3 スクリプト、生成する C、全コマンドの出力が一字一句同じになることを確かめながら段階的に移し、最後に Rust のコードを削除しました（ロードマップ R6、[ADR 0070](docs/adr/0070-rust-removal-plan.md)、[ADR 0072](docs/adr/0072-kei-driver.md)）。今は、`examples/` の義務の一覧と引数の読み方の記録（`tests/golden`）、`tests/cases` の回帰テスト、証明されてはいけない不健全なプログラムで確かめています。
 
 ## 現時点の制限
 
