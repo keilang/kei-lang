@@ -20,8 +20,8 @@
 // result is read again and must give exactly the same tokens and comments;
 // otherwise the formatter reports an internal error instead of returning
 // changed code.
-import "github.com/kunihiko-t/kei-lang/compiler/lex"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/lex"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 // A token with its source text.
 // kind: 0 word (name or keyword), 1 number, 2 character, 3 string, 4 symbol, 5 comment.

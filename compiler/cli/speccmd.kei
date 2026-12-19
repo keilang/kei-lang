@@ -4,7 +4,7 @@
 
 import "std/os"
 import "std/json"
-import "github.com/kunihiko-t/kei-lang/compiler/specdoc"
+import "github.com/keilang/kei-lang/compiler/specdoc"
 
 // `keifront --cli spec [--skill] [--json]`.
 pub fn spec_cmd(io: Io, args: [Str]) -> Int {

@@ -11,8 +11,8 @@
 // the unit's nodes, so the obligations of a mutant are those of the
 // mutated copy of the function.
 
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 // A mutation being made: the site numbered `target` among those met so
 // far (`seen`), and once it is made, what was changed and where.

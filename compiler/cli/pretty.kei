@@ -4,7 +4,7 @@
 // The output depends only on the syntax tree, not on source layout, so a
 // reformatted contract prints the same and only real changes show up in a
 // review. Parentheses are added only where precedence needs them.
-import "github.com/kunihiko-t/kei-lang/compiler/verify"
+import "github.com/keilang/kei-lang/compiler/verify"
 
 // Drop the package path of a qualified name: `github.com/x/y/lex.lex` ->
 // `lex.lex` (also inside type arguments: `Option<lex.Tok>`).

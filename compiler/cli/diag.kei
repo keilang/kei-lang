@@ -2,7 +2,7 @@
 // message`, the source line with a caret under the word it points at, the
 // hint, and the repair `kei fix` would make.
 import "std/json"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 
 // Replace the text from (line, col) up to, not including, (end_line,
 // end_col) with `text`. Lines and columns count from 1, in characters.

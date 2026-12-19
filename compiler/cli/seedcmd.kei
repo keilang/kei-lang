@@ -9,7 +9,7 @@
 import "std/os"
 import "std/crypto"
 import "std/encoding"
-import "github.com/kunihiko-t/kei-lang/compiler/gen"
+import "github.com/keilang/kei-lang/compiler/gen"
 
 // The first line of a seed made from these sources.
 fn seed_header(key: Str) -> Str {

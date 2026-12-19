@@ -8,7 +8,7 @@
 // `P@i(x, ..)` over the state parameters after an action. The program's
 // own functions stay as they are.
 
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 // The protocol number pi, counted in declaration order over the units: its
 // unit and node, or unit -1.

@@ -9,8 +9,8 @@ import "std/fs"
 import "std/json"
 import "std/encoding"
 import "std/rand"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/gen"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/gen"
 
 // One run: its seed; how it ended (an exit status, or a signal when
 // `signaled`; `timed_out` when it was stopped after the time limit); what

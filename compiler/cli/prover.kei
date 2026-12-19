@@ -5,8 +5,8 @@
 // cache. The verdicts are printed in the format of `keifront --prove`,
 // each package's after a `(package "PATH")` line.
 
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
 import "std/crypto"
 import "std/encoding"
 import "std/fs"

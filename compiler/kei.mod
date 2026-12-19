@@ -1,3 +1,3 @@
-module github.com/kunihiko-t/kei-lang/compiler
+module github.com/keilang/kei-lang/compiler
 
 kei 0.1

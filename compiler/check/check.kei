@@ -7,10 +7,10 @@
 //
 // Expression modes: 0 executable code, 1 specification (contracts,
 // invariants, refinement predicates, spec fn bodies), 2 `assert`.
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/migrate"
-import "github.com/kunihiko-t/kei-lang/compiler/mono"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/migrate"
+import "github.com/keilang/kei-lang/compiler/mono"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 // ---- the program, indexed by name
 

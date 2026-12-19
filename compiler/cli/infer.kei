@@ -22,9 +22,9 @@
 import "std/os"
 import "std/json"
 import "std/time"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/gen"
-import "github.com/kunihiko-t/kei-lang/compiler/verify"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/gen"
+import "github.com/keilang/kei-lang/compiler/verify"
 
 // Candidates are told apart by the column of their position: MARK + index.
 fn mark_col() -> Int {

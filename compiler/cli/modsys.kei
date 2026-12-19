@@ -13,8 +13,8 @@ import "std/fs"
 import "std/crypto"
 import "std/encoding"
 import "std/rand"
-import "github.com/kunihiko-t/kei-lang/compiler/migrate"
-import "github.com/kunihiko-t/kei-lang/compiler/specdoc"
+import "github.com/keilang/kei-lang/compiler/migrate"
+import "github.com/keilang/kei-lang/compiler/specdoc"
 
 // A key and its value, in lists kept sorted by key.
 pub struct Pair {
