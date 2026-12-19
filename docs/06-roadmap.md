@@ -458,7 +458,7 @@ graph LR
 
 **P1 ベンチスイートと回帰 CI**
 - 完了条件: bench/ に 10 本以上（数値・文字列・配列・構造体・HTTP・JSON）と C/Go の対応版。CI でベンチを走らせ、前回比 10% 以上の悪化で警告。結果を README の表に自動反映。
-- 結果: `bench/` は 10 本になった（`trees`・`msort`・`collatz`・`json`・`http` を追加）。Go 版はすべてに、C 版は libc だけで書ける 6 本にあり、出力が一致することを毎回確かめる。`Bench` ワークフローは、実行時間がベースより 10% 以上遅いと警告を出し、20% 以上で失敗する。`main` への push では [bench/README.md](../bench/README.md) の表を書き直してコミットする（[ADR 0076](adr/0076-benchmark-suite-and-regression-warnings.md)）。測定中に、F64 の掛け算と足し算が C コンパイラで融合積和にまとめられていた不具合を見つけて直した。`trees` は C の約 5 倍遅く、P2 で詰める。
+- 結果: `bench/` は 10 本になった（`trees`・`msort`・`collatz`・`json`・`http` を追加）。Go 版はすべてに、C 版は libc だけで書ける 6 本にあり、出力が一致することを毎回確かめる。`Bench` ワークフローは、実行時間がベースより 10% 以上遅いと警告を出し、20% 以上で失敗する。`main` への push では [bench/README.md](../bench/README.md) の表を書き直してコミットする（[ADR 0076](adr/0076-benchmark-suite-and-regression-warnings.md)）。測定中に、F64 の掛け算と足し算が C コンパイラで融合積和にまとめられていた不具合を見つけて直した。`trees` は C の約 5 倍遅く、P2 で改善する。
 
 **P2 RC 最適化**
 - 内容: 借用推論で inc/dec を削減（Perceus の borrow 推論）、一意性解析で COW のコピーを除去。

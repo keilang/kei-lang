@@ -44,14 +44,14 @@ regresses against the base by more than:
 | binary size | +5% |
 | build time, `kei verify compiler/...` | +50% and +1 s |
 
-A smaller slowdown in run time, +10% and +5 ms, is a warning: it is listed in
-the job summary and shown as an annotation on the pull request, but the job
-still passes.
+A smaller slowdown in run time (+10% and +5 ms) triggers a warning: it is
+listed in the job summary and shown as an annotation on the pull request, but
+the job still passes.
 
 On a push to `main`, the workflow also rewrites the results table below with
-that run's numbers and commits it, so the table always shows the latest
-`main`. The runner is a shared machine, so compare numbers within one table
-rather than across commits.
+that run's numbers and commits the update, so the table always reflects the
+latest `main`. The runner is a shared machine, so compare numbers within one
+table rather than across commits.
 
 The Markdown table is shown in the job summary, and the JSON results are
 uploaded as the `bench` artifact. Reference timings are measured for
