@@ -74,6 +74,8 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0069](0069-child-processes.md) | 子プロセスとの対話を `std/os` の `start`・`exchange`・`stop` で行い、`kei verify` は `keifront` に関数を配る | 採用 |
 | [0070](0070-rust-removal-plan.md) | Rust のコードは、Rust 版と同じ出力を全プログラムで確かめながら段階的に Kei に移して撤去する | 採用 |
 | [0071](0071-cli-in-keifront.md) | `kei` のコマンドは `keifront` が実行し、Rust の `kei` は引数を渡すだけにする | 採用 |
+| [0072](0072-kei-driver.md) | `keifront` を `kei` にし、Rust の撤去を段階に分ける | 採用 |
+| [0073](0073-compiler-fuzzing.md) | コンパイラのファズは、生成器が自分で計算した出力と比べる | 採用 |
 
 ## 書き方
 

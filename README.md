@@ -347,7 +347,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c と keic2.c は同一
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-`kei` は Kei だけで書かれています。`kei` そのものが Kei 製の `compiler/keifront` で、引数の読み取りから、読み込み・型検査・ジェネリクスの単相化、検証条件の生成と Z3 による証明、検証キャッシュ、C 生成、PBT ハーネス、プロトコルの探索器、`kei review`・`kei lsp`・`kei mcp` まで、すべてのコマンドを `compiler/` が実行します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)、[ADR 0071](docs/adr/0071-cli-in-keifront.md)）。新しい言語機能は `compiler/` に実装し、`compiler/` 自身もすべての言語機能を使って書けます。`keifront` が自分自身から生成した C の seed（`compiler/seed/keifront.c`）を C コンパイラでビルドすれば `kei` ができます（`tools/bootstrap.sh`）。以前の Rust 実装からは、検証器の義務と Z3 スクリプト、生成する C、全コマンドの出力が一字一句同じになることを確かめながら段階的に移し、最後に Rust のコードを削除しました（ロードマップ R6、[ADR 0070](docs/adr/0070-rust-removal-plan.md)、[ADR 0072](docs/adr/0072-kei-driver.md)）。今は、`examples/` の義務の一覧と引数の読み方の記録（`tests/golden`）、`tests/cases` の回帰テスト、証明されてはいけない不健全なプログラムで確かめています。
+`kei` は Kei だけで書かれています。`kei` そのものが Kei 製の `compiler/keifront` で、引数の読み取りから、読み込み・型検査・ジェネリクスの単相化、検証条件の生成と Z3 による証明、検証キャッシュ、C 生成、PBT ハーネス、プロトコルの探索器、`kei review`・`kei lsp`・`kei mcp` まで、すべてのコマンドを `compiler/` が実行します（[ADR 0001](docs/adr/0001-kei-compiler-is-primary.md)、[ADR 0071](docs/adr/0071-cli-in-keifront.md)）。新しい言語機能は `compiler/` に実装し、`compiler/` 自身もすべての言語機能を使って書けます。`keifront` が自分自身から生成した C の seed（`compiler/seed/keifront.c`）を C コンパイラでビルドすれば `kei` ができます（`tools/bootstrap.sh`）。以前の Rust 実装からは、検証器の義務と Z3 スクリプト、生成する C、全コマンドの出力が一字一句同じになることを確かめながら段階的に移し、最後に Rust のコードを削除しました（ロードマップ R6、[ADR 0070](docs/adr/0070-rust-removal-plan.md)、[ADR 0072](docs/adr/0072-kei-driver.md)）。今は、`examples/` の義務の一覧と引数の読み方の記録（`tests/golden`）、`tests/cases` の回帰テスト、証明されてはいけない不健全なプログラム、ランダムに作ったプログラムのファズ（`tests/fuzz`、ロードマップ R3、[ADR 0073](docs/adr/0073-compiler-fuzzing.md)）で確かめています。
 
 ## 現時点の制限
 
@@ -420,6 +420,7 @@ KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使�
 kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する
 kei verify examples/bugs.kei --save-regressions    # 反例を実行して確かめ、再現した入力を回帰テストとして保存する
 kei verify examples/search.kei --spec-check        # 矛盾した requires・自明な ensures・変異しても証明が通る箇所を報告する
+kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/fuzz-run  # ランダムなプログラム 1,000 本でコンパイラと検証器を確かめる（ファズ）
 ```
 
 ```
@@ -428,6 +429,7 @@ compiler/                       Kei で書いた Kei のコンパイラ（すべ
 compiler/seed/keifront.c        keifront が自分自身から生成した C（tools/bootstrap.sh がこれから kei をビルドする）
 runtime/                        生成するプログラムの C ランタイム
 tests/cases/                    宣言的なテストケース（compiler/testrun が実行する）
+tests/fuzz/                     コンパイラのファズ（ランダムな証明済みプログラムで出力と証明を確かめる）
 tools/                          ブートストラップ・配布物の作成
 ```
 
