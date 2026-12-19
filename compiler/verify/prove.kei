@@ -662,6 +662,7 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
             decreases len(sv) - k
         {
             inputs = inputs + "(input " + sv[k].user + " " + value_at(g.prog, vs, 0, k, sv[k].ty) + ")\n"
+                + replay_line(sv[k].user, input_at(g.prog, vs, 0, k, sv[k].ty))
             k = k + 1
         }
     } else {
@@ -672,10 +673,20 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
         {
             let pv = g.params[k]
             inputs = inputs + "(input " + pv.user + " " + value_at(g.prog, vs, len(sv), k, pv.ty) + ")\n"
+                + replay_line(pv.user, input_at(g.prog, vs, len(sv), k, pv.ty))
             k = k + 1
         }
     }
     return "(diag K0301 " + at + msg + ")\n(hint " + hint + ")\n" + shows + inputs
+}
+
+// `(replay NAME JSON)`: an input as the test harness reads it (roadmap
+// X10), or nothing when the model does not give the whole value.
+fn replay_line(name: Str, js: Str) -> Str {
+    if js == "" {
+        return ""
+    }
+    return "(replay " + name + " " + js + ")\n"
 }
 
 // s with each newline written as `\\n` (a Lean statement on one line).

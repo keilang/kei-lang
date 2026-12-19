@@ -35,6 +35,9 @@ pub struct Proof {
     cex: [Shown],
     has_inputs: Bool,
     inputs: [Shown],
+    // the inputs as the test harness reads them (roadmap X10), for the
+    // parameters whose whole value the model gives
+    test_inputs: [Shown],
     has_replay: Bool,
     replay: json.Json,
     replay_note: Str,
@@ -66,6 +69,7 @@ pub fn no_proof() -> Proof {
         cex: none,
         has_inputs: false,
         inputs: none,
+        test_inputs: none,
         has_replay: false,
         replay: json.Null,
         replay_note: "",

@@ -1,0 +1,73 @@
+// Real bugs whose counterexamples are a string, a struct, an enum and an
+// array of structs: `kei verify` hands each to the test harness as text
+// (roadmap X10), so each is confirmed by running that very counterexample.
+
+// the bug: a string of 7 bytes or more starting with 'q' gives -1
+fn score(s: Str) -> Int
+    ensures result >= 0
+{
+    if len(s) >= 7 && s[0] == 'q' {
+        return -1
+    }
+    return len(s)
+}
+
+struct Acct { owner: Str, bal: Int }
+
+// the bug: `<=` lets the balance reach -1 when amt is one more than it
+fn take(a: Acct, amt: Int) -> Acct
+    requires a.bal >= 0 && amt >= 0
+    ensures result.bal >= 0
+{
+    if amt - 1 <= a.bal {
+        return Acct { owner: a.owner, bal: a.bal - amt }
+    }
+    return a
+}
+
+enum Shape { Dot, Sq(Int), Rect(Int, Int) }
+
+// the bug: Rect with w * h past 999 gives -1
+fn area(s: Shape) -> Int
+    requires match s { Sq(n) => 0 <= n && n <= 1000, Rect(w, h) => 0 <= w && w <= 1000 && 0 <= h && h <= 1000, _ => true }
+    ensures result >= 0
+{
+    match s {
+        Dot => {
+            return 0
+        }
+        Sq(n) => {
+            return n * n
+        }
+        Rect(w, h) => {
+            if w * h > 999 {
+                return -1
+            }
+            return w * h
+        }
+    }
+}
+
+// the bug: a second account owned by "zed" with 7 in it gives -1
+fn total(xs: [Acct]) -> Int
+    requires len(xs) <= 8
+    requires forall k in 0..len(xs): 0 <= xs[k].bal && xs[k].bal <= 1000
+    ensures result >= 0
+{
+    var t = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && 0 <= t && t <= 1000 * i
+        decreases len(xs) - i
+    {
+        t = t + xs[i].bal
+        i = i + 1
+    }
+    if len(xs) > 1 && xs[1].owner == "zed" && xs[1].bal == 7 {
+        return -1
+    }
+    return t
+}
+
+fn main() {
+}
