@@ -76,7 +76,7 @@ term      = unary { ("*" | "/" | "%") unary }
 unary     = ("-" | "!") unary | postfix
 postfix   = primary { "[" expr "]" | "." name | "." name "(" args ")" | "?" }
 primary   = int | float | string | char | "true" | "false" | "(" expr ")"
-          | "[" [expr { "," expr }] "]" | qname ["(" args ")"]
+          | "[" [expr { "," expr } [","]] "]" | qname ["(" args ")"]
           | qname "{" [finit { "," finit } [","]] "}"
           | ifexpr
           | "match" expr "{" { pattern "=>" expr [","] } "}"

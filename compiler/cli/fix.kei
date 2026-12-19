@@ -912,10 +912,39 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
         }
         return None
     }
+    if d.code == "K0211" {
+        return main_io(ls, l)
+    }
     if d.code == "K0223" {
         return fixed("remove the unused import", one(Edit { line: d.line, col: 1, end_line: d.line + 1, end_col: 1, text: "" }))
     }
     return None
+}
+
+// `fn main(con: Console)`: main receives the root capability, which can be
+// passed wherever a narrower one is expected, so only the type changes
+// (`fn main(con: Io)`) and the body keeps its name for it.
+fn main_io(ls: [Str], l: Int) -> Option<Fix>
+    requires 0 <= l && l < len(ls) && small(l) && forall q in 0..len(ls): len(ls[q]) <= big()
+{
+    let ps = params(signature(ls, l).text)
+    let caps = ["Fs", "Net", "Clock", "Rand", "Env", "Proc", "Console"]
+    if len(ps) != 1 || !has(caps, ps[0].ty) {
+        return None
+    }
+    let line = ls[l]
+    let open = find(line, "main(")
+    if open < 0 {
+        return None
+    }
+    let rest = substr(line, open, len(line))
+    let at = find(rest, ": " + ps[0].ty)
+    if at < 0 {
+        return None
+    }
+    let col = width(substr(line, 0, open + at + 2)) + 1
+    return fixed("take the root capability: `main` receives `Io`, which can be passed wherever `" + ps[0].ty + "` is expected",
+        one(edit(l + 1, col, col + width(ps[0].ty), "Io")))
 }
 
 fn min(a: Int, b: Int) -> Int {

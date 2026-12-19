@@ -54,8 +54,13 @@ case "$(uname -m)" in
 esac
 target="$arch-$os"
 
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+# the download goes to $TMPDIR (or /tmp); the archive is unpacked beside the
+# installation, which also needs the room for it and makes the final move a
+# rename (a small tmpfs cannot hold the unpacked Zig)
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/kei-install.XXXXXX")"
+mkdir -p "$(dirname "$install_dir")" "$bin_dir"
+stage="$(mktemp -d "$(dirname "$install_dir")/.kei-install.XXXXXX")"
+trap 'rm -rf "$tmp" "$stage"' EXIT
 
 if [ -n "${KEI_ARCHIVE:-}" ]; then
     archive="$KEI_ARCHIVE"
@@ -79,18 +84,18 @@ want="$(cut -d' ' -f1 "$tmp/archive.sha256")"
 got="$(sha256 "$archive")"
 [ "$want" = "$got" ] || fail "SHA-256 mismatch for $(basename "$archive"): expected $want, got $got"
 
-mkdir -p "$tmp/unpack"
-tar -xzf "$archive" -C "$tmp/unpack"
-top="$(ls "$tmp/unpack")"
-[ -x "$tmp/unpack/$top/bin/kei" ] || fail "the archive has no bin/kei"
+# --no-same-owner: as root, tar would otherwise give the files the owner
+# recorded in the archive, which fails in some containers
+tar --no-same-owner -xzf "$archive" -C "$stage"
+top="$(ls "$stage")"
+[ -x "$stage/$top/bin/kei" ] || fail "the archive has no bin/kei"
 case "$top" in
     *"-$target") ;;
     *) fail "the archive $top is not for this system ($target)" ;;
 esac
 
-mkdir -p "$(dirname "$install_dir")" "$bin_dir"
 rm -rf "$install_dir.new"
-mv "$tmp/unpack/$top" "$install_dir.new"
+mv "$stage/$top" "$install_dir.new"
 rm -rf "$install_dir"
 mv "$install_dir.new" "$install_dir"
 ln -sf "$install_dir/bin/kei" "$bin_dir/kei"

@@ -1187,6 +1187,10 @@ fn array_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
             }
             elems = push(elems, e)
             more = eat(toks, &p, ",")
+            // a trailing comma, as in a literal written one element per line
+            if more && is_sym(toks, p.pos, "]") {
+                more = false
+            }
         }
     }
     expect(toks, &p, "]", "`]`")
