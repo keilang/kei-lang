@@ -5,6 +5,7 @@
     bench/bench.py --refs                  # also C / Go / Rust / Zig references
     bench/bench.py --base /path/to/kei     # compare with another kei; exit 1 on regression
     bench/bench.py --refs --readme bench/README.md   # rewrite the results table
+    bench/bench.py --refs --site site/index.html --site site/en/index.html   # and the project page
 
 With --base, every benchmark is built by both compilers and the binaries are
 run interleaved on the same machine, so the comparison does not depend on how
@@ -38,6 +39,19 @@ BENCHES = {
     "collatz": "integer arithmetic (Collatz chains)",
     "json": "parsing and encoding JSON (std/json)",
     "http": "parsing requests and writing responses (std/http)",
+}
+# the same, in Japanese (shown on the Japanese project page)
+BENCHES_JA = {
+    "sieve": "配列のループ（エラトステネスの篩）",
+    "records": "構造体の配列のその場更新",
+    "strings": "文字列の組み立てと走査",
+    "maps": "文字列キーと整数キーのマップ",
+    "hashmap": "構造体をキーにするジェネリックなハッシュマップ",
+    "trees": "再帰的な木の確保と走査",
+    "msort": "100 万個の整数のマージソート",
+    "collatz": "整数演算（コラッツ数列）",
+    "json": "JSON の解析と出力（std/json）",
+    "http": "リクエストの解析とレスポンスの書き出し（std/http）",
 }
 README_BEGIN = "<!-- bench:results:begin -->"
 README_END = "<!-- bench:results:end -->"
@@ -236,6 +250,44 @@ def write_readme(path, rows, langs, runs):
         f.write(text)
 
 
+SITE_BEGIN = "<!-- bench:site:begin -->"
+SITE_END = "<!-- bench:site:end -->"
+
+
+def site_chart(rows, langs, ja):
+    """The run-time chart of the project page: every benchmark, every reference."""
+    names = {"c": "C", "go": "Go", "rust": "Rust", "zig": "Zig"}
+    out = []
+    for r in rows:
+        bars = [("Kei", r["run_s"])] + sorted((names.get(lang, lang), r["refs"][lang]) for lang in langs if lang in r["refs"])
+        top = max(v for _, v in bars) or 1.0
+        what = (BENCHES_JA if ja else BENCHES)[r["bench"]]
+        out.append(f'<div class="group"><div class="group-name">{r["bench"]} · {what}</div>')
+        for i, (name, v) in enumerate(bars):
+            cls = "bar-row kei" if i == 0 else "bar-row"
+            width = v / top * 100
+            out.append(f'<div class="{cls}"><span>{name}</span><span class="track"><span class="bar" style="display:block;width:{width:.1f}%"></span></span><span class="v">{v:.2f} s</span></div>')
+        out.append("</div>")
+    commit = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    if commit:
+        url = f"https://github.com/keilang/kei-lang/tree/{commit}/bench"
+        out.append(f'<p class="note">{"コミット" if ja else "At commit"} <a href="{url}"><code>{commit}</code></a>{"。" if ja else "."}</p>')
+    return "\n".join(out)
+
+
+def write_site(path, rows, langs):
+    """Replace the chart between SITE_BEGIN and SITE_END in a page of site/."""
+    with open(path) as f:
+        text = f.read()
+    i, j = text.find(SITE_BEGIN), text.find(SITE_END)
+    if i < 0 or j < i:
+        sys.exit(f"{path}: no {SITE_BEGIN} ... {SITE_END} block")
+    ja = os.sep + "en" + os.sep not in os.path.abspath(path)
+    text = text[: i + len(SITE_BEGIN)] + "\n" + site_chart(rows, langs, ja) + "\n" + text[j:]
+    with open(path, "w") as f:
+        f.write(text)
+
+
 def pct(new_v, base_v):
     if base_v <= 0:
         return "—"
@@ -252,6 +304,7 @@ def main():
     ap.add_argument("--json", help="write results as JSON to this file")
     ap.add_argument("--markdown", help="append a Markdown report to this file")
     ap.add_argument("--readme", help="rewrite the results table between the bench:results markers in this file")
+    ap.add_argument("--site", action="append", default=[], help="rewrite the run-time chart between the bench:site markers in this page (repeatable)")
     a = ap.parse_args()
 
     kei = os.path.abspath(a.kei)
@@ -356,6 +409,8 @@ def main():
             print(f"::warning title=Benchmark slower::{w}")
     if a.readme:
         write_readme(a.readme, rows, langs, a.runs)
+    for page in a.site:
+        write_site(page, rows, langs)
     if a.markdown:
         with open(a.markdown, "a") as f:
             f.write("## Benchmarks\n\n" + report + "\n")

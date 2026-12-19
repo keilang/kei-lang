@@ -70,24 +70,66 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
 </div></section>
 
 <section id="speed"><div class="wrap">
-  <div class="head"><div><p class="eyebrow">性能</p><h2>証明した分だけ、<br>検査が消える</h2></div><p class="intro">証明できた範囲では実行時検査を外すので、生成コードは C と同じ土俵で戦います。すべて同じマシンでの実測値です。</p></div>
+  <div class="head"><div><p class="eyebrow">性能</p><h2>証明した分だけ、<br>検査が消える</h2></div><p class="intro">証明できた範囲では実行時検査を外すので、生成コードは C と同じ土俵で戦います。負けているものも含め、10 本すべてを載せています。</p></div>
   <div class="bench">
     <div class="chart">
       <h3>実行時間</h3>
-      <p class="note">7 回交互に実行した中央値（秒、短いほど速い）。Rust・Zig の参照実装がないものは Go と比較。</p>
-      <div class="group"><div class="group-name">sieve · 配列のループ（エラトステネスの篩）</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:80.8%"></span></span><span class="v">0.59 s</span></div>
-<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:89.0%"></span></span><span class="v">0.66 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:95.8%"></span></span><span class="v">0.70 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:98.4%"></span></span><span class="v">0.72 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.74 s</span></div></div><div class="group"><div class="group-name">records · 構造体の配列のその場更新</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:66.8%"></span></span><span class="v">0.19 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:60.2%"></span></span><span class="v">0.17 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:63.7%"></span></span><span class="v">0.18 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.29 s</span></div></div><div class="group"><div class="group-name">strings · 文字列の組み立て</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:17.5%"></span></span><span class="v">0.20 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:55.9%"></span></span><span class="v">0.64 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:57.3%"></span></span><span class="v">0.66 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.15 s</span></div></div><div class="group"><div class="group-name">maps · 文字列キーと整数キーのマップ（std/strmap・std/intmap）</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:88.0%"></span></span><span class="v">0.43 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.49 s</span></div></div><div class="group"><div class="group-name">hashmap · ジェネリックなハッシュマップ（std/hashmap）</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:58.0%"></span></span><span class="v">0.41 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.70 s</span></div></div>
+      <p class="note">GitHub Actions の <code>ubuntu-latest</code> で 7 回交互に実行した中央値（秒、短いほど速い）。main に入るたびに CI が書き直します。</p>
+      <!-- bench:site:begin -->
+<div class="group"><div class="group-name">sieve · 配列のループ（エラトステネスの篩）</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.32 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:68.8%"></span></span><span class="v">0.22 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:90.6%"></span></span><span class="v">0.29 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:68.8%"></span></span><span class="v">0.22 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:78.1%"></span></span><span class="v">0.25 s</span></div>
+</div>
+<div class="group"><div class="group-name">records · 構造体の配列のその場更新</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:79.3%"></span></span><span class="v">0.23 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:93.1%"></span></span><span class="v">0.27 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.29 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:69.0%"></span></span><span class="v">0.20 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:62.1%"></span></span><span class="v">0.18 s</span></div>
+</div>
+<div class="group"><div class="group-name">strings · 文字列の組み立てと走査</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:20.8%"></span></span><span class="v">0.25 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.20 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:64.2%"></span></span><span class="v">0.77 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:62.5%"></span></span><span class="v">0.75 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:49.2%"></span></span><span class="v">0.59 s</span></div>
+</div>
+<div class="group"><div class="group-name">maps · 文字列キーと整数キーのマップ</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.50 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:92.0%"></span></span><span class="v">0.46 s</span></div>
+</div>
+<div class="group"><div class="group-name">hashmap · 構造体をキーにするジェネリックなハッシュマップ</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:92.9%"></span></span><span class="v">0.39 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.42 s</span></div>
+</div>
+<div class="group"><div class="group-name">trees · 再帰的な木の確保と走査</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.25 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:72.0%"></span></span><span class="v">0.18 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:60.0%"></span></span><span class="v">0.15 s</span></div>
+</div>
+<div class="group"><div class="group-name">msort · 100 万個の整数のマージソート</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:97.8%"></span></span><span class="v">0.45 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:84.8%"></span></span><span class="v">0.39 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.46 s</span></div>
+</div>
+<div class="group"><div class="group-name">collatz · 整数演算（コラッツ数列）</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:93.3%"></span></span><span class="v">0.56 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:75.0%"></span></span><span class="v">0.45 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.60 s</span></div>
+</div>
+<div class="group"><div class="group-name">json · JSON の解析と出力（std/json）</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.65 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:89.2%"></span></span><span class="v">0.58 s</span></div>
+</div>
+<div class="group"><div class="group-name">http · リクエストの解析とレスポンスの書き出し（std/http）</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:27.0%"></span></span><span class="v">0.24 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.89 s</span></div>
+</div>
+<p class="note">コミット <a href="https://github.com/keilang/kei-lang/tree/f90cac77483a/bench"><code>f90cac77483a</code></a>。</p>
+<!-- bench:site:end -->
     </div>
     <div class="side">
       <div class="table-card">
@@ -111,14 +153,14 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       </div>
     </div>
   </div>
-  <p class="env">測定環境: Linux コンテナ、Intel Xeon 2.30 GHz の 4 vCPU。Kei 0.3.0（生成した C を Zig 0.17.1 の <code>zig cc</code> で、このマシンの CPU 向けにビルド）、Go 1.24.7、Rust 1.97.0（<code>-C opt-level=3</code>）、Zig 0.17.1（<code>ReleaseFast</code>）、gcc 13.3（<code>-O2</code>）。records は Rust と Zig のほうが少し速く、maps の再ビルドは Go のほうが速い結果でした。計測には <a href="https://github.com/kunihiko-t/kei-lang/tree/main/bench">bench/bench.py</a> を使っており、手元でも再現できます。</p>
+  <p class="env">実行時間は CI の共有ランナーでの値なので、数パーセントの揺れがあります。<code>trees</code> のように確保の多い再帰的なデータでは C や Go より遅く、改善を続けています。参照の共有と書き換えが入り組んだ大きなプログラムでの性能は、まだ測れていません。再ビルドの表は Linux コンテナ（Intel Xeon 2.30 GHz の 4 vCPU、Kei 0.3.0、Go 1.24.7）での値です。計測には <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a> を使っており、手元でも再現できます。</p>
 </div></section>
 
 <section id="self"><div class="wrap boot">
   <div>
     <p class="eyebrow">セルフホスト</p>
     <h2>Kei は Kei で<br>書かれている</h2>
-    <p class="intro">構文解析、型検査、検証条件の生成、C 生成、CLI まで、コンパイラ全体が <code>compiler/</code> にある Kei のプログラムで、すべての関数が証明済みです。Kei 以外の言語は、生成コードが使う C ランタイムだけ。</p><p class="intro">seed（コンパイラが自分自身から生成した C）をビルドすると <code>kei</code> ができ、その <code>kei</code> が seed と一字一句同じ C を出力することを CI が Linux と macOS で毎回確かめています。</p>
+    <p class="intro">構文解析、型検査、検証条件の生成、C 生成、CLI まで、コンパイラ全体が <code>compiler/</code> にある Kei のプログラムで、すべての関数が証明済みです。Kei 以外の言語は、生成コードが使う C ランタイムだけ。</p><p class="intro">証明が保証するのは、検証器が理解したとおりのプログラムの性質です。Z3、C コンパイラ（<code>zig cc</code>）、C ランタイム、seed から作ったコンパイラ自身は、証明の外で信頼しています。どれを信頼したかは <code>kei cert</code> の <code>trusted_base</code> に必ず書き出されます。</p><p class="intro">seed（コンパイラが自分自身から生成した C）をビルドすると <code>kei</code> ができ、その <code>kei</code> が seed と一字一句同じ C を出力することを CI が Linux と macOS で毎回確かめています。</p>
   </div>
   <div class="window" role="img" aria-label="bootstrap">
     <div class="window-bar">kei-lang</div>
