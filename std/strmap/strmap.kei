@@ -551,7 +551,6 @@ pub fn set_add(inout s: Set, k: Str) -> Bool
 {
     let had = contains(s.m, k)
     var m = s.m
-    s.m = new()
     put(&m, k, true)
     s.m = m
     return !had
@@ -564,7 +563,6 @@ pub fn set_remove(inout s: Set, k: Str) -> Bool
     ensures result == set_holds(old(s), k)
 {
     var m = s.m
-    s.m = new()
     let r = remove(&m, k)
     s.m = m
     return r

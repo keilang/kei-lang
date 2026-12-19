@@ -78,6 +78,15 @@ pub struct Cg {
     // channel helpers, inserted after the types, tasks and refinement
     // predicates they use
     chan_out: Str,
+    // the local whose last use is the value of the statement being emitted
+    // (`let y = x`, `y = x`, `y.f = x`): its reference moves instead of
+    // being shared and then released when its block ends
+    moving: Str,
+    // `var x = y.f` that takes y.f's reference (see take_window): set while
+    // that statement is emitted, and the fields ("y.f") whose reference was
+    // taken and whose next assignment must not release it
+    taking: Str,
+    stale: [Str],
     chan_done: [Str],
     // the functions whose loops print their states (`kei test` traces them
     // to suggest invariants, roadmap V6)
@@ -913,10 +922,139 @@ fn owned(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     decreases fuel * 4 + 2
 {
     let r = expr(&g, k, inspec, fuel)
-    if is_place(nd(g, k)) {
+    let n = nd(g, k)
+    if n.kind == "var" && g.moving != "" && n.text == g.moving {
+        g.moving = ""
+        let moved = disown(&g, "v_" + n.text)
+        if moved {
+            return r
+        }
+    }
+    if is_place(n) {
         return ce(share(g.prog, r.c, r.t), r.t)
     }
     return r
+}
+
+// The static initializer of an array element known when compiling (an
+// integer or boolean literal, or an enum variant without fields), or "".
+// `code` is the element's C expression.
+fn const_init(g: Cg, k: Int, code: Str) -> Str {
+    let n = nd(g, k)
+    if n.kind == "int" || n.kind == "bool" {
+        return code
+    }
+    let bare = n.kind == "var" && !in_scope(g, n.text)
+    if bare || (n.kind == "call" && len(n.kids) == 0) {
+        let ei = variant_enum(g.prog, n.text)
+        if ei >= 0 {
+            let vi = variant_index(g.prog.enums[ei], n.text)
+            if vi >= 0 && len(g.prog.enums[ei].variants[vi].fields) == 0 {
+                return "{ .tag = " + to_str(vi) + " }"
+            }
+        }
+    }
+    return ""
+}
+
+// Stops releasing `cname` when the innermost block ends, if that block owns
+// it; reports whether it did.
+fn disown(inout g: Cg, cname: Str) -> Bool {
+    if len(g.owned) == 0 {
+        return false
+    }
+    let last = len(g.owned) - 1
+    let fr = g.owned[last]
+    var out = frame()
+    var found = false
+    var i = 0
+    while i < len(fr.names) && i < len(fr.tys)
+        invariant 0 <= i
+        decreases len(fr.names) - i
+    {
+        if fr.names[i] == cname && !found {
+            found = true
+        } else {
+            out = add(out, fr.names[i], fr.tys[i])
+        }
+        i = i + 1
+    }
+    if found {
+        var owned = g.owned
+        g.owned = array(0, frame())
+        owned[last] = out
+        g.owned = owned
+    }
+    return found
+}
+
+// How many nodes under k name `name` (uses, writes, bindings), up to 2.
+fn count_name(g: Cg, k: Int, name: Str, fuel: Int) -> Int
+    requires fuel >= 0
+    ensures 0 <= result && result <= 2
+    decreases fuel
+{
+    if fuel == 0 {
+        return 2
+    }
+    if k < 0 {
+        return 0
+    }
+    let n = nd(g, k)
+    var c = 0
+    if n.text == name && n.kind != "call" && n.kind != "field" && n.kind != "str" && n.kind != "int" && n.kind != "lit" {
+        c = 1
+    }
+    var i = 0
+    while i < len(n.kids) && c < 2
+        invariant 0 <= i && 0 <= c && c <= 2
+        decreases len(n.kids) - i
+    {
+        let d = count_name(g, n.kids[i], name, fuel - 1)
+        c = if c + d > 2 { 2 } else { c + d }
+        i = i + 1
+    }
+    return c
+}
+
+// The local that statement i of block b may move: its value is just that
+// variable, the block owns it, the statement names it once and no later
+// statement of the block names it. "" when there is none.
+fn last_move(g: Cg, b: parse.Node, i: Int, fuel: Int) -> Str
+    requires 0 <= i && i < len(b.kids) && fuel >= 0
+{
+    let s = nd(g, b.kids[i])
+    var vk = -1
+    if s.kind == "let" || s.kind == "var" {
+        vk = kid(s, 1)
+    } else if s.kind == "assign" || s.kind == "assign-field" {
+        vk = kid(s, 0)
+    }
+    if vk < 0 {
+        return ""
+    }
+    let v = nd(g, vk)
+    if v.kind != "var" || len(g.owned) == 0 {
+        return ""
+    }
+    let fr = g.owned[len(g.owned) - 1]
+    if !has_str(fr.names, "v_" + v.text) {
+        return ""
+    }
+    if count_name(g, b.kids[i], v.text, fuel) != 1 {
+        return ""
+    }
+    var j = i + 1
+    while j < len(b.kids)
+        invariant i + 1 <= j
+        decreases len(b.kids) - j
+    {
+        if count_name(g, b.kids[j], v.text, fuel) != 0 {
+            return ""
+        }
+        j = j + 1
+    }
+    return v.text
 }
 
 // Arithmetic in a precondition: an overflow sets `kei_spec_ovf`.
@@ -1079,6 +1217,29 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
             i = i + 1
         }
         let ct = cty(g.prog, et)
+        // elements known when compiling (integers, booleans, variants
+        // without fields): one immortal buffer in static storage, like a
+        // string literal, instead of a new one each time
+        var konst = len(parts) > 0
+        var inits = ""
+        var c = 0
+        while c < len(n.kids) && c < len(parts) && konst
+            invariant 0 <= c
+            decreases len(n.kids) - c
+        {
+            let init = const_init(g, n.kids[c], parts[c])
+            if init == "" {
+                konst = false
+            } else if c == 0 {
+                inits = init
+            } else {
+                inits = inits + ", " + init
+            }
+            c = c + 1
+        }
+        if konst {
+            return ce("KEI_CONST_ARR(" + ct + ", " + to_str(len(parts)) + ", " + inits + ")", "[" + et + "]")
+        }
         var s = "({ kei_arr *" + t + " = kei_arr_alloc(" + to_str(len(parts)) + ", sizeof(" + ct + "), " + to_str(ln) + "); "
         var j = 0
         while j < len(parts)
@@ -1769,7 +1930,11 @@ fn stmts(inout g: Cg, fi: Int, block: Int, ind: Int, fuel: Int)
         invariant 0 <= i
         decreases len(b.kids) - i
     {
+        g.moving = last_move(g, b, i, fuel)
+        g.taking = take_window(g, b, i, fuel)
         stmt(&g, fi, b.kids[i], ind, fuel)
+        g.moving = ""
+        g.taking = ""
         var ma = g.marks_after
         g.marks_after = frame()
         let after = take_marks(&ma, mark_key(g, b.kids[i]))
@@ -2069,7 +2234,15 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
             }
         }
     }
-    let v = owned(&g, kid(s, 1), false, f)
+    var v = ce("", "")
+    if g.taking != "" {
+        // takes the field's reference (take_window)
+        v = expr(&g, kid(s, 1), false, f)
+        g.stale = push(g.stale, g.taking)
+        g.taking = ""
+    } else {
+        v = owned(&g, kid(s, 1), false, f)
+    }
     var t = v.t
     if x >= 0 {
         t = tstr(cur_p(g), x)
@@ -2224,7 +2397,13 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         }
     }
     let v = owned(&g, x, false, f)
-    let r = release(g.prog, place, ft)
+    var r = release(g.prog, place, ft)
+    let key = name + "." + field
+    if is_in(g.stale, key) {
+        // its reference was taken (take_window): nothing to release
+        g.stale = without(g.stale, key)
+        r = ""
+    }
     if r != "" {
         let tv = fresh(&g, "k_v")
         let a1461_1 = "{ " + cty(g.prog, ft) + " " + tv + " = " + v.c + "; " + r + " " + place + " = " + tv + "; }"
@@ -2298,16 +2477,25 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         var sc2 = frame()
         var fr = frame()
         var j = 0
+        // The bindings borrow from the scrutinee when it stays alive and
+        // unchanged through the arm: a temporary released after the match,
+        // or a variable the arm does not write. They are then like
+        // parameters: no reference of their own, shared where stored.
+        let lend = owns || !writes_root(g, x, kid(arm, 1), f)
         while j < len(pat.binds.names) && j < len(pat.binds.tys) && j < len(pat.srcs)
             invariant 0 <= j
             decreases len(pat.binds.names) - j
         {
             let bt = pat.binds.tys[j]
             let bn = pat.binds.names[j]
-            let a1519_1 = cty(g.prog, bt) + " v_" + bn + " = " + share(g.prog, pat.srcs[j], bt) + ";"
+            var src = pat.srcs[j]
+            if !lend {
+                src = share(g.prog, src, bt)
+            }
+            let a1519_1 = cty(g.prog, bt) + " v_" + bn + " = " + src + ";"
             line(&g, deeper(ind, 2), a1519_1)
             sc2 = add(sc2, bn, bt)
-            if has_rc(g.prog, bt) {
+            if has_rc(g.prog, bt) && !lend {
                 fr = add(fr, "v_" + bn, bt)
             }
             j = j + 1
@@ -2332,6 +2520,64 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     }
     line(&g, ind, "}")
     return
+}
+
+// The variable a place (`x`, `x.f`, `x[i]`) reads from, or "".
+fn place_root(g: Cg, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 {
+        return ""
+    }
+    let n = nd(g, k)
+    if n.kind == "var" {
+        return n.text
+    }
+    if n.kind == "field" || n.kind == "index" {
+        return place_root(g, kid(n, 0), fuel - 1)
+    }
+    return ""
+}
+
+// Whether the statements at `body` may change the variable that the place
+// `x` reads from (by assignment, `inout` or a new binding of its name).
+// Conservative: true when the place has no single root variable.
+fn writes_root(g: Cg, x: Int, body: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+{
+    let root = place_root(g, x, 64)
+    if root == "" {
+        return true
+    }
+    return writes_name(g, body, root, fuel)
+}
+
+fn writes_name(g: Cg, k: Int, name: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return true
+    }
+    if k < 0 {
+        return false
+    }
+    let n = nd(g, k)
+    if (n.kind == "assign" || n.kind == "assign-index" || n.kind == "assign-field" || n.kind == "inout" || n.kind == "let" || n.kind == "bind") && n.text == name {
+        return true
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if writes_name(g, n.kids[i], name, fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 struct Hoist { names: [Str], lines: [Int] }
@@ -2634,7 +2880,15 @@ fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         line(&g, ind, "return;")
         return
     }
-    let v = owned(&g, x, false, f)
+    // returning a local moves its reference out
+    let xn = nd(g, x)
+    var v = ce("", "")
+    if xn.kind == "var" && has_str(all.names, "v_" + xn.text) {
+        v = expr(&g, x, false, f)
+        all = without_name(all, "v_" + xn.text)
+    } else {
+        v = owned(&g, x, false, f)
+    }
     let r = fresh(&g, "k_ret")
     let a1596_1 = cty(g.prog, v.t) + " " + r + " = " + v.c + ";"
     emit(&g, ind, a1596_1)
@@ -2642,6 +2896,96 @@ fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     inout_writeback(&g, fi, ind)
     line(&g, ind, "return " + r + ";")
     return
+}
+
+// Whether a node under k returns from the function (`return`, `?`).
+fn exits(g: Cg, k: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return true
+    }
+    if k < 0 {
+        return false
+    }
+    let n = nd(g, k)
+    if n.kind == "return" || n.kind == "try" {
+        return true
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if exits(g, n.kids[i], fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// "y.f" when statement i of block b is `var x = y.f` and can take y.f's
+// reference instead of sharing it: a later statement of the block assigns
+// y.f, nothing before that assignment (nor its value) names y, and nothing
+// up to it returns. Until then y.f is not read, so x holds the only
+// reference, and the assignment stores without releasing. "" otherwise.
+fn take_window(g: Cg, b: parse.Node, i: Int, fuel: Int) -> Str
+    requires 0 <= i && i < len(b.kids) && fuel >= 0
+{
+    let s = nd(g, b.kids[i])
+    if (s.kind != "let" && s.kind != "var") || has_prefix(s.text, "__place") {
+        return ""
+    }
+    let init = nd(g, kid(s, 1))
+    if init.kind != "field" {
+        return ""
+    }
+    let y = nd(g, kid(init, 0))
+    if y.kind != "var" || y.text == s.text {
+        return ""
+    }
+    var j = i + 1
+    while j < len(b.kids)
+        invariant i + 1 <= j
+        decreases len(b.kids) - j
+    {
+        let t = nd(g, b.kids[j])
+        if exits(g, b.kids[j], fuel) {
+            return ""
+        }
+        if t.kind == "assign-field" && t.text == y.text && t.aux == init.text {
+            if count_name(g, kid(t, 0), y.text, fuel) != 0 {
+                return ""
+            }
+            return y.text + "." + init.text
+        }
+        if count_name(g, b.kids[j], y.text, fuel) != 0 {
+            return ""
+        }
+        j = j + 1
+    }
+    return ""
+}
+
+// The frame without the first entry named `cname`.
+fn without_name(fr: Frame, cname: Str) -> Frame {
+    var out = frame()
+    var found = false
+    var i = 0
+    while i < len(fr.names) && i < len(fr.tys)
+        invariant 0 <= i
+        decreases len(fr.names) - i
+    {
+        if fr.names[i] == cname && !found {
+            found = true
+        } else {
+            out = add(out, fr.names[i], fr.tys[i])
+        }
+        i = i + 1
+    }
+    return out
 }
 
 fn stmt_assert(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
@@ -3629,7 +3973,7 @@ fn emit_program(prog: Prog, how: Emit) -> Str {
         ri = ri + 1
     }
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
-        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace }
+        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", taking: "", stale: array(0, "") }
     // functions that run as tasks (roadmap C1): only programs with tasks or
     // channels are built for threads, the rest compile exactly as before
     var spawned = array(0, "")
