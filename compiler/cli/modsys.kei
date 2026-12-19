@@ -13,6 +13,8 @@ import "std/fs"
 import "std/crypto"
 import "std/encoding"
 import "std/rand"
+import "github.com/kunihiko-t/kei-lang/compiler/migrate"
+import "github.com/kunihiko-t/kei-lang/compiler/specdoc"
 
 // A key and its value, in lists kept sorted by key.
 pub struct Pair {
@@ -196,6 +198,12 @@ pub fn parse_mod(text: Str) -> Parsed {
                 if kw == "module" && len(parts) == 1 {
                     m.module = parts[0]
                 } else if kw == "kei" && len(parts) == 1 {
+                    if !migrate.well_formed(parts[0]) {
+                        return parse_error(at + "the language version is two numbers, as in `kei " + language() + "`")
+                    }
+                    if migrate.later(parts[0], language()) {
+                        return parse_error(at + "the module is written for Kei " + parts[0] + ", which is newer than this kei (Kei " + language() + "); install a newer kei")
+                    }
                     m.kei = parts[0]
                 } else if kw == "require" && len(parts) == 2 {
                     m.require = put_key(m.require, parts[0], parts[1])
@@ -214,10 +222,17 @@ pub fn parse_mod(text: Str) -> Parsed {
     return Parsed { ok: true, err: "", m: m }
 }
 
+// The language version of this kei (`X.Y` of its release `X.Y.Z`): what
+// a new kei.mod records, and the newest that kei.mod may name
+// (docs/07-compatibility.md).
+pub fn language() -> Str {
+    return migrate.language(specdoc.version())
+}
+
 pub fn render_mod(m: ModFile) -> Str {
     var kei = m.kei
     if kei == "" {
-        kei = "0.1"
+        kei = language()
     }
     var s = "module " + m.module + "\n\nkei " + kei + "\n"
     if len(m.require) > 0 {

@@ -1,0 +1,11 @@
+// `std/net` had the clocks before `std/time` (removed in Kei 0.4: the
+// table of removed forms is compiler/migrate)
+import "std/net"
+
+fn stamp(io: Io) -> Int {
+    return net.now_ms(io) + net.unix_time(io) * 0
+}
+
+fn main(io: Io) {
+    println(io, stamp(io) >= 0)
+}

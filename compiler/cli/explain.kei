@@ -20,7 +20,7 @@ pub fn explanation(code: Str) -> Str {
         return "`kei fmt` could not format the file: it could not be read or written, or (an internal error) the new layout would have changed its tokens. The file is left as it is."
     }
     if code == "K0201" {
-        return "Unknown name: the variable, function or type is not defined."
+        return "Unknown name: the variable, function or type is not defined, or the function was removed from Kei; then the message names its replacement and `kei fix` rewrites the call (docs/07-compatibility.md)."
     }
     if code == "K0202" {
         return "Type mismatch."
@@ -104,7 +104,7 @@ pub fn explanation(code: Str) -> Str {
         return "Invalid `?`. `e?` takes the value out of `Ok`/`Some` and otherwise returns the `Err`/`None` from the function, so the function must return `Result<_, E>` with the same error type (or `Option<_>`). It is only allowed as the whole value of a `let`, an assignment, a `return` or a call statement; bind the value first (`let v = f()?`) to use it in a larger expression."
     }
     if code == "K0224" {
-        return "Module error: kei.mod is invalid, a dependency could not be resolved, or a checksum in kei.sum does not match."
+        return "Module error: kei.mod is invalid or names a newer language version than this kei (`kei X.Y`), a dependency could not be resolved, or a checksum in kei.sum does not match."
     }
     if code == "K0230" {
         return "Malformed `example`: an example must call at least one function and `assert` at least one fact about the outcome, so that it states a concrete case of a contract. Examples cannot be called."

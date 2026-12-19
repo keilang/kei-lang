@@ -21,5 +21,5 @@ A bug that is not about the output (the verifier rejects a correct program,
 proves a false `ensures`, or `kei test` reports a broken contract) gets a
 case of its own in `tests/cases/fuzz.json` instead.
 
-No programs are here yet: the first 11,000 generated programs found no
+No programs are here yet: the first 21,000 generated programs found no
 compiler bugs.

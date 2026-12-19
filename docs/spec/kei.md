@@ -25,6 +25,72 @@ Rules: never weaken a contract to make a proof pass (say the contract is wrong a
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
 - Statements end at the end of the line; there are no semicolons.
 
+## Grammar
+
+EBNF: `{ x }` repeats zero or more times, `[ x ]` is optional, `|` separates choices, and quoted text is literal. `name` is an identifier, `qname` is `name` or `alias.name` for an imported package, and `int`, `float`, `string` and `char` are literals. Statements end at line breaks. Where a list allows a trailing comma, the rule says `[","]`.
+
+```text
+file      = { import } { ["pub"] decl }
+import    = "import" [name] string
+decl      = ["spec" | "opaque" "spec" | "lemma"] "fn" sig block | "extern" "fn" sig
+          | "property" sig block | "example" name block
+          | "type" name "=" type "where" expr | "capability" name "=" qname { "+" qname }
+          | "struct" name [tparams] [":" bounds] "{" [field { "," field } [","]] "}"
+          | "enum" name [tparams] [":" bounds] "{" [variant { "," variant } [","]] "}"
+          | protocol | actor
+sig       = name [tparams] "(" [param { "," param }] ")" ["->" type] { contract }
+param     = ["inout"] name ":" type
+contract  = ("requires" | "ensures" | "decreases") expr
+tparams   = "<" name [":" bounds] { "," name [":" bounds] } ">"
+bounds    = name { "+" name }
+field     = name ":" type
+variant   = name ["(" [type { "," type }] ")"]
+type      = "[" type "]" | "fn" "(" [type { "," type }] ")" "->" type
+          | qname ["<" type { "," type } ">"]
+
+protocol  = "protocol" name "{" { state } { action | invariant } "}"
+state     = "var" name ":" type "=" expr
+action    = "action" name "(" [aparam { "," aparam }] ")" { "requires" expr } block
+aparam    = name "in" sum ".." sum | name ":" type
+invariant = "invariant" name ":" expr
+actor     = "actor" name "implements" name "{" { state }
+            { "refines" "{" finit { "," finit } [","] "}" | handler | invariant } "}"
+handler   = "action" name "(" [field { "," field }] ")" block
+
+block     = "{" { stmt } "}"
+stmt      = ("let" | "var") name [":" type] "=" expr | place "=" expr
+          | if | "while" expr { "invariant" expr | "decreases" (expr | "*") } block
+          | "match" expr "{" { pattern "=>" block [","] } "}"
+          | "select" "{" { arm "=>" block [","] } "}" | "scope" name block
+          | "return" [expr] | "assert" expr | "reveal" qname | expr
+if        = "if" expr block ["else" (block | if)]
+place     = name { "." name | "[" expr "]" }
+arm       = "after_millis" "(" expr "," expr ")" | stmt
+
+expr      = or ["==>" expr]
+or        = and { "||" and }
+and       = cmp { "&&" cmp }
+cmp       = sum [("==" | "!=" | "<" | "<=" | ">" | ">=") sum | "is" qname]
+sum       = term { ("+" | "-") term }
+term      = unary { ("*" | "/" | "%") unary }
+unary     = ("-" | "!") unary | postfix
+postfix   = primary { "[" expr "]" | "." name | "." name "(" args ")" | "?" }
+primary   = int | float | string | char | "true" | "false" | "(" expr ")"
+          | "[" [expr { "," expr }] "]" | qname ["(" args ")"]
+          | qname "{" [finit { "," finit } [","]] "}"
+          | ifexpr
+          | "match" expr "{" { pattern "=>" expr [","] } "}"
+          | ("forall" | "exists") name "in" sum ".." sum ":" expr
+          | "fn" "(" [field { "," field }] ")" "->" type { "requires" expr }
+            "{" "return" expr "}"
+ifexpr    = "if" expr "{" expr "}" "else" ("{" expr "}" | ifexpr)
+args      = [("&" name | expr) { "," ("&" name | expr) }]
+finit     = name ":" expr
+pattern   = "_" | "true" | "false" | qname ["(" [name { "," name }] ")"]
+```
+
+A struct literal's type name starts with an uppercase letter, and a `return` without a value ends its block. Dot calls are `spawn`, `cancel` and `channel` on a scope, and `send` and `recv` on a channel end; `t.await` is the result of a task. A `select` arm is `after_millis`, or a `send` or `recv` that may be bound with `let`. An `actor` has exactly one `refines`.
+
 ## Programs, packages and modules
 
 - All `.kei` files of one directory form a package. A single file passed on the command line is a package on its own.
@@ -857,7 +923,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0103` | unterminated string |
 | `K0110` | syntax error |
 | `K0120` | `kei fmt` could not format the file |
-| `K0201` | unknown name |
+| `K0201` | unknown name, or a function removed from Kei (the message names its replacement) |
 | `K0202` | type mismatch (also: `reveal` of a non-opaque function) |
 | `K0203` | assignment to a `let` binding |
 | `K0204` | wrong number of arguments |
@@ -880,7 +946,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0221` | import cycle |
 | `K0222` | package not found |
 | `K0223` | unused import |
-| `K0224` | `kei.mod` or `kei.sum` error |
+| `K0224` | `kei.mod` or `kei.sum` error, or a module for a newer language version |
 | `K0225` | invalid `?` |
 | `K0226` | structural `==` that recurses through an array |
 | `K0227` | misused function value |
@@ -918,4 +984,8 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 
 Null, exceptions, implicit conversions, overloading, macros, global mutable state, shadowing, semicolons, function pointers at run time, and format strings. There is one way to write each thing.
 
-Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on composite values in code, constraints on type parameters, maps with key types other than `Str` and `Int`, quantifier trigger annotations.
+Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on arrays in code, maps with key types other than `Str` and `Int`, quantifier trigger annotations.
+
+## Compatibility
+
+From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. New syntax uses words that are special only in their position, so no keywords are added. A removed form first gets a diagnostic naming its replacement, with a fix that `kei fix` applies. Before 1.0, the language may still change under the same rule for removals. A removed function is one row of `compiler/migrate`: a call to it is `K0201` naming the replacement, and `kei fix` rewrites the call and adds the import it needs. The `kei X.Y` line in `kei.mod` names the language version the module is written for; `kei new` writes the current one, and a module for a newer version than the `kei` is refused (`K0224`).
