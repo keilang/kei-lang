@@ -1,0 +1,998 @@
+// The program generator of the compiler fuzzer (roadmap R3, ADR 0073).
+//
+// A generated program is a few functions over `Int` with `requires` on
+// every parameter and an `ensures` that bounds the result, and a `main`
+// that prints calls to them. The generator keeps an interval for every
+// expression, so every operation it writes is safe for every input its
+// `requires` allow, and every `ensures` holds: the program is correct, and
+// a sound verifier with a complete enough solver proves it. It also keeps
+// the program as data, so it can run it (`run_fun`) and write down what
+// `main` must print.
+
+// The largest magnitude of any value the program computes.
+fn limit() -> Int {
+    return 1000000000000000
+}
+
+// A bound of a value in the program.
+pub type Bound = Int where -1000000000000000 <= self && self <= 1000000000000000
+
+// The largest magnitude of a factor of `*`, so that the tool's own product
+// cannot overflow.
+fn factor_limit() -> Int {
+    return 3000000000
+}
+
+// Node kinds. An expression is a tree of nodes; the children of a node come
+// before it in the function's node list, and the nodes of one expression
+// are contiguous, from `first` to the root.
+fn k_lit() -> Int { return 0 }
+fn k_loc() -> Int { return 1 }
+fn k_add() -> Int { return 2 }
+fn k_sub() -> Int { return 3 }
+fn k_mul() -> Int { return 4 }
+fn k_div() -> Int { return 5 }
+fn k_mod() -> Int { return 6 }
+fn k_neg() -> Int { return 7 }
+fn k_call() -> Int { return 8 }
+fn k_cond() -> Int { return 9 }
+fn k_lt() -> Int { return 10 }
+fn k_le() -> Int { return 11 }
+fn k_gt() -> Int { return 12 }
+fn k_ge() -> Int { return 13 }
+fn k_eq() -> Int { return 14 }
+fn k_ne() -> Int { return 15 }
+fn k_and() -> Int { return 16 }
+fn k_or() -> Int { return 17 }
+fn k_not() -> Int { return 18 }
+fn k_true() -> Int { return 19 }
+fn k_false() -> Int { return 20 }
+fn k_idx() -> Int { return 21 }
+fn k_slen() -> Int { return 22 }
+
+// One node. `a`, `b`, `c` are a literal's value, a local's number (for
+// `xs[i]`, the array's, with the index in `b`), a callee's number or the
+// children; `args` are a call's arguments; `lo` and
+// `hi` bound the value (a `Bool` is 0 or 1).
+pub struct Node {
+    kind: Int,
+    a: Int,
+    b: Int,
+    c: Int,
+    args: [Int],
+    first: Int,
+    lo: Int,
+    hi: Int,
+}
+
+// Statement kinds.
+fn s_let() -> Int { return 0 }
+fn s_var() -> Int { return 1 }
+fn s_set() -> Int { return 2 }
+fn s_if() -> Int { return 3 }
+fn s_loop() -> Int { return 4 }
+fn s_ret() -> Int { return 5 }
+fn s_arr() -> Int { return 6 }
+fn s_aset() -> Int { return 7 }
+fn s_push() -> Int { return 8 }
+fn s_retif() -> Int { return 9 }
+fn s_acopy() -> Int { return 10 }
+
+// One statement: `let t = e`, `var t = e`, `t = e`,
+// `if c { t = e } else { t = e2 }`, a loop that adds `e` to a new
+// variable `t` for `iv` from 0 to `n - 1`, `return e`, `var t = [es...]`,
+// `t[c] = e`, `t = push(t, e)`, `if c { return e }` or `var t = e` where
+// `e` is another array local (a copy, which later changes to either array
+// must not show in the other).
+pub struct Stmt {
+    kind: Int,
+    es: [Int],
+    t: Int,
+    e: Int,
+    e2: Int,
+    c: Int,
+    n: Int,
+    iv: Int,
+}
+
+// One function: `np` parameters bounded by `plo` and `phi`, `nlocals`
+// locals (the parameters first), its nodes and statements, and the bounds
+// of its result.
+pub struct Fun {
+    np: Int,
+    plo: [Int],
+    phi: [Int],
+    nlocals: Int,
+    nodes: [Node],
+    body: [Stmt],
+    lo: Int,
+    hi: Int,
+}
+
+// One line `main` prints: a call of `f` with `args`, or (`cmp` >= 0) the
+// comparison `cmp` of that call with a call of `g` with `gargs`.
+pub struct Line {
+    f: Int,
+    args: [Int],
+    cmp: Int,
+    g: Int,
+    gargs: [Int],
+}
+
+pub struct Prog {
+    funs: [Fun],
+    lines: [Line],
+}
+
+// The generator's state: the random number generator, the functions made
+// so far, and the function being made.
+pub struct Gen {
+    rng: U64,
+    funs: [Fun],
+    nodes: [Node],
+    body: [Stmt],
+    lo: [Int],
+    hi: [Int],
+    mutable: [Bool],
+    arrlen: [Int],
+    in_loop: Bool,
+    has_ret: Bool,
+    ret_lo: Int,
+    ret_hi: Int,
+}
+
+pub fn new_gen(seed: Int) -> Gen
+    requires 0 <= seed
+{
+    return Gen {
+        rng: u64_from(seed),
+        funs: [],
+        nodes: [],
+        body: [],
+        lo: [],
+        hi: [],
+        mutable: [],
+        arrlen: [],
+        in_loop: false,
+        has_ret: false,
+        ret_lo: 0,
+        ret_hi: 0,
+    }
+}
+
+// A random number in [0, n) (splitmix64).
+pub fn below(inout g: Gen, n: Int) -> Int
+    requires 1 <= n
+    ensures 0 <= result && result < n
+{
+    g.rng = wrapping_add(g.rng, u64_of(2654435769, 2135587861))
+    var z = g.rng
+    z = wrapping_mul(bit_xor(z, shr(z, 30)), u64_of(3210233709, 484763065))
+    z = wrapping_mul(bit_xor(z, shr(z, 27)), u64_of(2496678331, 321982955))
+    z = bit_xor(z, shr(z, 31))
+    // the top 63 bits, as an `Int`
+    let v = u64_hi(z) * 2147483648 + u64_lo(z) / 2
+    let r = v % n
+    if r < 0 || r >= n {
+        return 0
+    }
+    return r
+}
+
+// A random number in [lo, hi].
+fn between(inout g: Gen, lo: Int, hi: Int) -> Int
+    requires -limit() <= lo && lo <= hi && hi <= limit()
+    ensures lo <= result && result <= hi
+{
+    let r = below(&g, hi - lo + 1)
+    return lo + r
+}
+
+fn min2(a: Int, b: Int) -> Int
+    ensures result <= a && result <= b && (result == a || result == b)
+{
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn max2(a: Int, b: Int) -> Int
+    ensures result >= a && result >= b && (result == a || result == b)
+{
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn fits(lo: Int, hi: Int) -> Bool {
+    return -limit() <= lo && lo <= hi && hi <= limit()
+}
+
+fn add_node(inout g: Gen, kind: Int, a: Int, b: Int, c: Int, args: [Int], first: Int, lo: Bound, hi: Bound) -> Int
+    ensures result == len(old(g).nodes)
+    ensures 0 <= result
+{
+    let at = len(g.nodes)
+    g.nodes = push(g.nodes, Node { kind: kind, a: a, b: b, c: c, args: args, first: first, lo: lo, hi: hi })
+    return at
+}
+
+fn lit(inout g: Gen, v: Bound) -> Int
+    ensures 0 <= result
+{
+    let at = len(g.nodes)
+    let n = add_node(&g, k_lit(), v, 0, 0, [], at, v, v)
+    return n
+}
+
+// A random literal, mostly small.
+fn small_lit(inout g: Gen) -> Int
+    ensures 0 <= result
+{
+    let k = below(&g, 10)
+    var v = 0
+    if k < 6 {
+        v = between(&g, -10, 10)
+    } else if k < 9 {
+        v = between(&g, -1000, 1000)
+    } else {
+        v = between(&g, -1000000000000, 1000000000000)
+    }
+    let n = lit(&g, v)
+    return n
+}
+
+// A bound as a `Bound` (the generator only stores bounds that are).
+fn bound(v: Int) -> Bound {
+    if -limit() <= v && v <= limit() {
+        return v
+    }
+    return 0
+}
+
+fn node_lo(g: Gen, n: Int) -> Bound {
+    if 0 <= n && n < len(g.nodes) {
+        return bound(g.nodes[n].lo)
+    }
+    return 0
+}
+
+fn node_hi(g: Gen, n: Int) -> Bound {
+    if 0 <= n && n < len(g.nodes) {
+        return bound(g.nodes[n].hi)
+    }
+    return 0
+}
+
+fn node_first(g: Gen, n: Int) -> Int {
+    if 0 <= n && n < len(g.nodes) {
+        return g.nodes[n].first
+    }
+    return 0
+}
+
+// A local that can be read here: a parameter or a variable made before.
+fn some_local(inout g: Gen) -> Int
+    ensures -1 <= result
+{
+    let n = len(g.lo)
+    if n == 0 {
+        return -1
+    }
+    let k = below(&g, n)
+    return k
+}
+
+fn arr_len(g: Gen, l: Int) -> Int {
+    if 0 <= l && l < len(g.arrlen) {
+        return g.arrlen[l]
+    }
+    return 0
+}
+
+// A literal or a scalar local.
+fn scalar_leaf(inout g: Gen) -> Int
+    ensures 0 <= result
+{
+    let k = below(&g, 3)
+    if k > 0 {
+        let l = some_local(&g)
+        if 0 <= l && l < len(g.lo) && l < len(g.hi) && arr_len(g, l) == 0 {
+            let lo = g_lo(g, l)
+            let hi = g_hi(g, l)
+            let at = len(g.nodes)
+            let n = add_node(&g, k_loc(), l, 0, 0, [], at, lo, hi)
+            return n
+        }
+    }
+    let n = small_lit(&g)
+    return n
+}
+
+// An index into an array of `n` elements: a literal, or a scalar wrapped
+// into range.
+fn index_node(inout g: Gen, n: Int) -> Int
+    requires 1 <= n && n <= 1000
+    ensures 0 <= result
+{
+    let first = len(g.nodes)
+    let k = below(&g, 2)
+    if k == 0 {
+        let v = below(&g, n)
+        let x = lit(&g, v)
+        return x
+    }
+    let x = scalar_leaf(&g)
+    let w = wrap_into(&g, x, 0, n - 1, first)
+    return w
+}
+
+// A literal, a scalar local or an element of an array local.
+fn leaf(inout g: Gen) -> Int
+    ensures 0 <= result
+{
+    let k = below(&g, 3)
+    if k > 0 {
+        let l = some_local(&g)
+        if 0 <= l && l < len(g.lo) && l < len(g.hi) {
+            let lo = g_lo(g, l)
+            let hi = g_hi(g, l)
+            let at = len(g.nodes)
+            let n = arr_len(g, l)
+            if n > 0 && n <= 1000 {
+                let i = index_node(&g, n)
+                let x = add_node(&g, k_idx(), l, i, 0, [], at, lo, hi)
+                return x
+            }
+            let x = add_node(&g, k_loc(), l, 0, 0, [], at, lo, hi)
+            return x
+        }
+    }
+    let n = small_lit(&g)
+    return n
+}
+
+// The bounds of x % m for x in [lo, hi] and m in [mlo, mhi] (m never 0).
+fn mod_lo(lo: Bound, hi: Bound, m: Int) -> Bound
+    requires 1 <= m
+    ensures result <= 0 && 1 - m <= result
+    ensures lo >= 0 ==> result == 0
+{
+    if lo >= 0 {
+        return 0
+    }
+    return max2(lo, 1 - m)
+}
+
+fn mod_hi(lo: Bound, hi: Bound, m: Int) -> Bound
+    requires 1 <= m
+    ensures 0 <= result && result <= m - 1
+{
+    if hi <= 0 {
+        return 0
+    }
+    return min2(hi, m - 1)
+}
+
+fn abs_max(lo: Bound, hi: Bound) -> Bound
+    ensures 0 <= result
+{
+    return max2(max2(-lo, hi), 0)
+}
+
+// x / d for x in [lo, hi] and a constant d != 0 (truncating, monotone).
+fn div_lo(lo: Bound, hi: Bound, d: Int) -> Bound
+    requires d != 0
+{
+    if d > 0 {
+        return lo / d
+    }
+    return hi / d
+}
+
+fn div_hi(lo: Bound, hi: Bound, d: Int) -> Bound
+    requires d != 0
+{
+    if d > 0 {
+        return hi / d
+    }
+    return lo / d
+}
+
+// An `Int` expression of at most `depth` levels whose value lies in [lo, hi]
+// with -limit() <= lo <= hi <= limit().
+pub fn gen_int(inout g: Gen, depth: Int) -> Int
+    requires 0 <= depth
+    ensures 0 <= result
+    decreases 2 * depth + 1
+{
+    if depth == 0 {
+        let n = leaf(&g)
+        return n
+    }
+    let first = len(g.nodes)
+    let k = below(&g, 20)
+    if k < 3 {
+        let n = leaf(&g)
+        return n
+    }
+    if k < 10 {
+        // + - *
+        let x = gen_int(&g, depth - 1)
+        let y = gen_int(&g, depth - 1)
+        let xl = node_lo(g, x)
+        let xh = node_hi(g, x)
+        let yl = node_lo(g, y)
+        let yh = node_hi(g, y)
+        if !fits(xl, xh) || !fits(yl, yh) {
+            let n = leaf(&g)
+            return n
+        }
+        if k < 6 {
+            if fits(xl + yl, xh + yh) {
+                let n = add_node(&g, k_add(), x, y, 0, [], first, xl + yl, xh + yh)
+                return n
+            }
+        } else if k < 8 {
+            if fits(xl - yh, xh - yl) {
+                let n = add_node(&g, k_sub(), x, y, 0, [], first, xl - yh, xh - yl)
+                return n
+            }
+        } else {
+            let f = factor_limit()
+            if -f <= xl && xh <= f && -f <= yl && yh <= f {
+                let p1 = xl * yl
+                let p2 = xl * yh
+                let p3 = xh * yl
+                let p4 = xh * yh
+                let lo = min2(min2(p1, p2), min2(p3, p4))
+                let hi = max2(max2(p1, p2), max2(p3, p4))
+                if fits(lo, hi) {
+                    let n = add_node(&g, k_mul(), x, y, 0, [], first, lo, hi)
+                    return n
+                }
+            }
+        }
+        // too large: x alone (y's nodes stay unused after it)
+        return x
+    }
+    if k < 13 {
+        // / and % by a constant or by an expression that is never 0
+        let x = gen_int(&g, depth - 1)
+        let xl = node_lo(g, x)
+        let xh = node_hi(g, x)
+        if !fits(xl, xh) {
+            let n = leaf(&g)
+            return n
+        }
+        let pick = below(&g, 4)
+        var d = 0
+        if pick == 0 {
+            d = gen_int(&g, depth - 1)
+        }
+        var dl = node_lo(g, d)
+        var dh = node_hi(g, d)
+        if pick != 0 || !fits(dl, dh) || (dl <= 0 && 0 <= dh) {
+            var v = between(&g, 1, 20)
+            let big = below(&g, 4)
+            if big == 0 {
+                v = between(&g, 21, 1000000)
+            }
+            let neg = below(&g, 3)
+            if neg == 0 {
+                v = -v
+            }
+            d = lit(&g, v)
+            dl = v
+            dh = v
+        }
+        if dl <= 0 && 0 <= dh {
+            let n = leaf(&g)
+            return n
+        }
+        let m = abs_max(xl, xh)
+        if k < 11 {
+            if dl == dh {
+                let n = add_node(&g, k_div(), x, d, 0, [], first, div_lo(xl, xh, dl), div_hi(xl, xh, dl))
+                return n
+            }
+            let n = add_node(&g, k_div(), x, d, 0, [], first, -m, m)
+            return n
+        }
+        let dm = abs_max(dl, dh)
+        if dm >= 1 {
+            let n = add_node(&g, k_mod(), x, d, 0, [], first, mod_lo(xl, xh, dm), mod_hi(xl, xh, dm))
+            return n
+        }
+        let n = leaf(&g)
+        return n
+    }
+    if k < 14 {
+        let x = gen_int(&g, depth - 1)
+        let xl = node_lo(g, x)
+        let xh = node_hi(g, x)
+        if fits(xl, xh) {
+            let n = add_node(&g, k_neg(), x, 0, 0, [], first, -xh, -xl)
+            return n
+        }
+        return x
+    }
+    if k < 16 {
+        let c = gen_bool(&g, depth - 1)
+        let x = gen_int(&g, depth - 1)
+        let y = gen_int(&g, depth - 1)
+        let lo = min2(node_lo(g, x), node_lo(g, y))
+        let hi = max2(node_hi(g, x), node_hi(g, y))
+        let n = add_node(&g, k_cond(), c, x, y, [], first, lo, hi)
+        return n
+    }
+    if k == 16 {
+        let x = gen_int(&g, depth - 1)
+        let n = add_node(&g, k_slen(), x, 0, 0, [], first, 1, 20)
+        return n
+    }
+    if len(g.funs) > 0 {
+        let nf = len(g.funs)
+        let callee = below(&g, nf)
+        let n = gen_call(&g, callee, depth - 1, first)
+        return n
+    }
+    let n = leaf(&g)
+    return n
+}
+
+// `lo + ((x % w + w) % w)`, which lies in [lo, lo + w - 1] for any x.
+fn wrap_into(inout g: Gen, x: Int, lo: Bound, hi: Bound, first: Int) -> Int
+    requires lo <= hi
+    ensures 0 <= result
+{
+    let xl = node_lo(g, x)
+    let xh = node_hi(g, x)
+    let w = hi - lo + 1
+    if w > limit() / 2 {
+        let n = lit(&g, lo)
+        return n
+    }
+    let ml = mod_lo(xl, xh, w)
+    let mh = mod_hi(xl, xh, w)
+    let wn = lit(&g, w)
+    let m1 = add_node(&g, k_mod(), x, wn, 0, [], first, ml, mh)
+    let wn2 = lit(&g, w)
+    let s = add_node(&g, k_add(), m1, wn2, 0, [], first, ml + w, mh + w)
+    let rl = mod_lo(ml + w, mh + w, w)
+    let rh = mod_hi(ml + w, mh + w, w)
+    let wn3 = lit(&g, w)
+    let m2 = add_node(&g, k_mod(), s, wn3, 0, [], first, rl, rh)
+    if lo == 0 {
+        return m2
+    }
+    let ln = lit(&g, lo)
+    let n = add_node(&g, k_add(), ln, m2, 0, [], first, lo + rl, lo + rh)
+    return n
+}
+
+// A call of function `callee` with arguments inside its parameters' bounds.
+fn gen_call(inout g: Gen, callee: Int, depth: Int, first: Int) -> Int
+    requires 0 <= depth
+    ensures 0 <= result
+    decreases 2 * depth + 2
+{
+    if callee < 0 || callee >= len(g.funs) {
+        let n = leaf(&g)
+        return n
+    }
+    let f = g.funs[callee]
+    var args = array(0, 0)
+    var j = 0
+    while j < f.np && j < len(f.plo) && j < len(f.phi)
+        invariant 0 <= j
+        decreases f.np - j
+    {
+        let lo = bound(f.plo[j])
+        let hi = bound(f.phi[j])
+        let afirst = len(g.nodes)
+        let x = gen_int(&g, depth)
+        if lo <= node_lo(g, x) && node_hi(g, x) <= hi {
+            args = push(args, x)
+        } else if lo <= hi {
+            let w = wrap_into(&g, x, lo, hi, afirst)
+            args = push(args, w)
+        } else {
+            let z = lit(&g, lo)
+            args = push(args, z)
+        }
+        j = j + 1
+    }
+    let n = add_node(&g, k_call(), callee, 0, 0, args, first, bound(f.lo), bound(f.hi))
+    return n
+}
+
+// A `Bool` expression.
+fn gen_bool(inout g: Gen, depth: Int) -> Int
+    requires 0 <= depth
+    ensures 0 <= result
+    decreases 2 * depth + 1
+{
+    let first = len(g.nodes)
+    let k = below(&g, 10)
+    if depth == 0 || k == 0 {
+        let t = below(&g, 2)
+        if t == 0 {
+            let n = add_node(&g, k_true(), 0, 0, 0, [], first, 1, 1)
+            return n
+        }
+        let n = add_node(&g, k_false(), 0, 0, 0, [], first, 0, 0)
+        return n
+    }
+    if k < 7 {
+        let x = gen_int(&g, depth - 1)
+        let y = gen_int(&g, depth - 1)
+        let pick = below(&g, 6)
+        let n = add_node(&g, k_lt() + pick, x, y, 0, [], first, 0, 1)
+        return n
+    }
+    if k < 9 {
+        let x = gen_bool(&g, depth - 1)
+        let y = gen_bool(&g, depth - 1)
+        var op = k_and()
+        if k == 8 {
+            op = k_or()
+        }
+        let n = add_node(&g, op, x, y, 0, [], first, 0, 1)
+        return n
+    }
+    let x = gen_bool(&g, depth - 1)
+    let n = add_node(&g, k_not(), x, 0, 0, [], first, 0, 1)
+    return n
+}
+
+fn new_local(inout g: Gen, lo: Int, hi: Int, mutable: Bool) -> Int
+    ensures 0 <= result
+{
+    let at = len(g.lo)
+    g.lo = push(g.lo, lo)
+    g.hi = push(g.hi, hi)
+    g.mutable = push(g.mutable, mutable)
+    g.arrlen = push(g.arrlen, 0)
+    return at
+}
+
+fn add_stmt(inout g: Gen, kind: Int, t: Int, e: Int, e2: Int, c: Int, n: Int, iv: Int) {
+    g.body = push(g.body, Stmt { kind: kind, es: [], t: t, e: e, e2: e2, c: c, n: n, iv: iv })
+}
+
+// A mutable local that is an array of `want_array` elements (0: a scalar;
+// -1: any array), or -1.
+fn some_var(inout g: Gen, want_array: Int) -> Int
+    ensures -1 <= result
+{
+    var vs = array(0, 0)
+    var i = 0
+    while i < len(g.mutable)
+        invariant 0 <= i
+        decreases len(g.mutable) - i
+    {
+        if g.mutable[i] && (arr_len(g, i) == want_array || (want_array < 0 && arr_len(g, i) > 0)) {
+            vs = push(vs, i)
+        }
+        i = i + 1
+    }
+    if len(vs) == 0 {
+        return -1
+    }
+    let k = below(&g, len(vs))
+    return max2(vs[k], -1)
+}
+
+fn g_lo(g: Gen, t: Int) -> Bound {
+    if 0 <= t && t < len(g.lo) {
+        return bound(g.lo[t])
+    }
+    return 0
+}
+
+fn g_hi(g: Gen, t: Int) -> Bound {
+    if 0 <= t && t < len(g.hi) {
+        return bound(g.hi[t])
+    }
+    return 0
+}
+
+// Widens the bounds of the function's result by those of `e`.
+fn add_return(inout g: Gen, e: Int) {
+    let lo = node_lo(g, e)
+    let hi = node_hi(g, e)
+    if g.has_ret {
+        g.ret_lo = min2(bound(g.ret_lo), lo)
+        g.ret_hi = max2(bound(g.ret_hi), hi)
+    } else {
+        g.has_ret = true
+        g.ret_lo = lo
+        g.ret_hi = hi
+    }
+}
+
+fn set_bounds(inout g: Gen, t: Int, lo: Int, hi: Int) {
+    if 0 <= t && t < len(g.lo) && t < len(g.hi) {
+        g.lo[t] = lo
+        g.hi[t] = hi
+    }
+}
+
+// One statement before the `return`.
+fn gen_stmt(inout g: Gen, depth: Int)
+    requires 0 <= depth
+{
+    let k = below(&g, 11)
+    if k < 4 {
+        let e = gen_int(&g, depth)
+        let lo = node_lo(g, e)
+        let hi = node_hi(g, e)
+        let t = new_local(&g, lo, hi, k >= 2)
+        var kind = s_let()
+        if k >= 2 {
+            kind = s_var()
+        }
+        add_stmt(&g, kind, t, e, 0, 0, 0, 0)
+        return
+    }
+    if k < 6 {
+        let t = some_var(&g, 0)
+        if t >= 0 {
+            let e = gen_int(&g, depth)
+            add_stmt(&g, s_set(), t, e, 0, 0, 0, 0)
+            let lo = node_lo(g, e)
+            let hi = node_hi(g, e)
+            set_bounds(&g, t, lo, hi)
+            return
+        }
+    }
+    if k < 8 {
+        let t = some_var(&g, 0)
+        if t >= 0 {
+            let c = gen_bool(&g, depth)
+            let e = gen_int(&g, depth)
+            let e2 = gen_int(&g, depth)
+            add_stmt(&g, s_if(), t, e, e2, c, 0, 0)
+            let lo = min2(node_lo(g, e), node_lo(g, e2))
+            let hi = max2(node_hi(g, e), node_hi(g, e2))
+            set_bounds(&g, t, lo, hi)
+            return
+        }
+    }
+    if k == 8 {
+        let x = below(&g, 4)
+        if x == 3 {
+            // a copy of an array
+            let src = some_var(&g, -1)
+            let sn = arr_len(g, src)
+            if src >= 0 && sn > 0 {
+                let lo = g_lo(g, src)
+                let hi = g_hi(g, src)
+                let t = new_local(&g, lo, hi, true)
+                if 0 <= t && t < len(g.arrlen) {
+                    g.arrlen[t] = sn
+                }
+                add_stmt(&g, s_acopy(), t, src, 0, 0, 0, 0)
+                return
+            }
+        }
+        if x == 0 || x == 3 {
+            // a new array
+            let n = between(&g, 1, 4)
+            var es = array(0, 0)
+            var lo = limit()
+            var hi = -limit()
+            var j = 0
+            while j < n
+                invariant 0 <= j
+                decreases n - j
+            {
+                let e = gen_int(&g, max2(depth - 1, 0))
+                lo = min2(lo, node_lo(g, e))
+                hi = max2(hi, node_hi(g, e))
+                es = push(es, e)
+                j = j + 1
+            }
+            let t = new_local(&g, lo, hi, true)
+            if 0 <= t && t < len(g.arrlen) {
+                g.arrlen[t] = n
+            }
+            g.body = push(g.body, Stmt { kind: s_arr(), es: es, t: t, e: 0, e2: 0, c: 0, n: n, iv: 0 })
+            return
+        }
+        let t = some_var(&g, -1)
+        let n = arr_len(g, t)
+        if t >= 0 && n > 0 && n <= 1000 {
+            let e = gen_int(&g, depth)
+            let lo = min2(g_lo(g, t), node_lo(g, e))
+            let hi = max2(g_hi(g, t), node_hi(g, e))
+            if x == 1 {
+                let i = index_node(&g, n)
+                add_stmt(&g, s_aset(), t, e, 0, i, 0, 0)
+            } else {
+                add_stmt(&g, s_push(), t, e, 0, 0, 0, 0)
+                if t < len(g.arrlen) {
+                    g.arrlen[t] = n + 1
+                }
+            }
+            set_bounds(&g, t, lo, hi)
+            return
+        }
+    }
+    if k == 9 {
+        // an early return
+        let c = gen_bool(&g, depth)
+        let e = gen_int(&g, depth)
+        add_return(&g, e)
+        add_stmt(&g, s_retif(), 0, e, 0, c, 0, 0)
+        return
+    }
+    // a loop that sums an expression of its counter
+    let n = between(&g, 0, 12)
+    let iv = new_local(&g, 0, max2(n - 1, 0), false)
+    g.in_loop = true
+    let e = gen_int(&g, depth)
+    g.in_loop = false
+    let el = node_lo(g, e)
+    let eh = node_hi(g, e)
+    if -limit() / 13 <= el && el <= eh && eh <= limit() / 13 {
+        let t = new_local(&g, min2(n * el, 0), max2(n * eh, 0), false)
+        add_stmt(&g, s_loop(), t, e, 0, 0, n, iv)
+        set_bounds(&g, iv, 0, n)
+        return
+    }
+    // the sum could be too large: the counter alone, as a constant
+    let z = lit(&g, 0)
+    add_stmt(&g, s_let(), iv, z, 0, 0, 0, 0)
+    set_bounds(&g, iv, 0, 0)
+}
+
+// A function that may call the ones made before it.
+pub fn gen_fun(inout g: Gen) {
+    g.nodes = []
+    g.body = []
+    g.lo = []
+    g.hi = []
+    g.mutable = []
+    g.arrlen = []
+    g.has_ret = false
+    let np = between(&g, 1, 3)
+    var plo = array(0, 0)
+    var phi = array(0, 0)
+    var j = 0
+    while j < np
+        invariant 0 <= j
+        decreases np - j
+    {
+        let scale = below(&g, 10)
+        var m = 10
+        if scale >= 4 {
+            m = 1000
+        }
+        if scale >= 7 {
+            m = 1000000
+        }
+        if scale == 9 {
+            m = 1000000000
+            let huge = below(&g, 3)
+            if huge == 0 {
+                m = 1000000000000
+            }
+        }
+        var lo = between(&g, -m, m)
+        var hi = between(&g, -m, m)
+        if lo > hi {
+            let s = lo
+            lo = hi
+            hi = s
+        }
+        let nonneg = below(&g, 3)
+        if nonneg == 0 {
+            lo = 0
+            hi = max2(hi, 0)
+        }
+        plo = push(plo, lo)
+        phi = push(phi, hi)
+        let l = new_local(&g, lo, hi, false)
+        j = j + 1
+    }
+    let ns = between(&g, 0, 5)
+    var s = 0
+    while s < ns
+        invariant 0 <= s
+        decreases ns - s
+    {
+        let d = between(&g, 1, 3)
+        gen_stmt(&g, d)
+        s = s + 1
+    }
+    let d = between(&g, 1, 3)
+    let r = gen_int(&g, d)
+    add_stmt(&g, s_ret(), 0, r, 0, 0, 0, 0)
+    add_return(&g, r)
+    let f = Fun {
+        np: np,
+        plo: plo,
+        phi: phi,
+        nlocals: len(g.lo),
+        nodes: g.nodes,
+        body: g.body,
+        lo: g.ret_lo,
+        hi: g.ret_hi,
+    }
+    g.funs = push(g.funs, f)
+}
+
+// Random arguments for function `f`.
+fn some_args(inout g: Gen, f: Fun) -> [Int] {
+    var args = array(0, 0)
+    var j = 0
+    while j < f.np && j < len(f.plo) && j < len(f.phi)
+        invariant 0 <= j
+        decreases f.np - j
+    {
+        let lo = bound(f.plo[j])
+        let hi = bound(f.phi[j])
+        if lo <= hi {
+            let pick = below(&g, 4)
+            if pick == 0 {
+                args = push(args, lo)
+            } else if pick == 1 {
+                args = push(args, hi)
+            } else {
+                let v = between(&g, lo, hi)
+                args = push(args, v)
+            }
+        } else {
+            args = push(args, lo)
+        }
+        j = j + 1
+    }
+    return args
+}
+
+// A whole program.
+pub fn gen_prog(inout g: Gen) -> Prog {
+    g.funs = []
+    let nf = between(&g, 1, 5)
+    var i = 0
+    while i < nf
+        invariant 0 <= i
+        decreases nf - i
+    {
+        gen_fun(&g)
+        i = i + 1
+    }
+    var lines: [Line] = []
+    let nl = between(&g, 1, 6)
+    var l = 0
+    while l < nl
+        invariant 0 <= l
+        decreases nl - l
+    {
+        let funs = g.funs
+        if len(funs) > 0 {
+            let nfun = len(funs)
+            let f = below(&g, nfun)
+            let ff = funs[f]
+            let args = some_args(&g, ff)
+            var cmp = -1
+            var h = 0
+            var hargs = array(0, 0)
+            let two = below(&g, 4)
+            if two == 0 {
+                let op = below(&g, 6)
+                cmp = k_lt() + op
+                h = below(&g, nfun)
+                let fh = funs[h]
+                hargs = some_args(&g, fh)
+            }
+            lines = push(lines, Line { f: f, args: args, cmp: cmp, g: h, gargs: hargs })
+        }
+        l = l + 1
+    }
+    return Prog { funs: g.funs, lines: lines }
+}

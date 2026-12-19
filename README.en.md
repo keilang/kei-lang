@@ -347,7 +347,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c and keic2.c are identical
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-`kei` is written entirely in Kei. `kei` itself is the Kei program `compiler/keifront`: `compiler/` runs every command, from reading arguments through loading, type checking, monomorphizing generics, generating verification conditions and proving them with Z3, the verification cache, C generation, the PBT harness and the protocol explorer, to `kei review`, `kei lsp` and `kei mcp` ([ADR 0001](docs/adr/0001-kei-compiler-is-primary.md), [ADR 0071](docs/adr/0071-cli-in-keifront.md), Japanese). New language features go into `compiler/`, and `compiler/` itself can use every language feature. Compiling the seed (`compiler/seed/keifront.c`) with a C compiler produces `kei` (`tools/bootstrap.sh`); the seed is the C that `keifront` generated from itself. The work moved over from the earlier Rust implementation step by step, each step confirmed to produce exactly the same obligations and Z3 scripts, the same C and the same output from every command, and the Rust code was then deleted (roadmap R6, [ADR 0070](docs/adr/0070-rust-removal-plan.md), [ADR 0072](docs/adr/0072-kei-driver.md), Japanese). The implementation is now checked by a record of the examples' obligations and of how arguments are read (`tests/golden`), the regression tests in `tests/cases`, and unsound programs that must never verify.
+`kei` is written entirely in Kei. `kei` itself is the Kei program `compiler/keifront`: `compiler/` runs every command, from reading arguments through loading, type checking, monomorphizing generics, generating verification conditions and proving them with Z3, the verification cache, C generation, the PBT harness and the protocol explorer, to `kei review`, `kei lsp` and `kei mcp` ([ADR 0001](docs/adr/0001-kei-compiler-is-primary.md), [ADR 0071](docs/adr/0071-cli-in-keifront.md), Japanese). New language features go into `compiler/`, and `compiler/` itself can use every language feature. Compiling the seed (`compiler/seed/keifront.c`) with a C compiler produces `kei` (`tools/bootstrap.sh`); the seed is the C that `keifront` generated from itself. The work moved over from the earlier Rust implementation step by step, each step confirmed to produce exactly the same obligations and Z3 scripts, the same C and the same output from every command, and the Rust code was then deleted (roadmap R6, [ADR 0070](docs/adr/0070-rust-removal-plan.md), [ADR 0072](docs/adr/0072-kei-driver.md), Japanese). The implementation is now checked by a record of the examples' obligations and of how arguments are read (`tests/golden`), the regression tests in `tests/cases`, unsound programs that must never verify, and fuzzing with random programs (`tests/fuzz`, roadmap R3, [ADR 0073](docs/adr/0073-compiler-fuzzing.md), Japanese).
 
 ## Current limitations
 
@@ -418,6 +418,7 @@ KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratc
 kei verify std/strmap --stability 5 --timeout 3000 # prove 5 times with different seeds and fact orders; report unstable functions
 kei verify examples/bugs.kei --save-regressions    # run each counterexample and save confirmed failing inputs as regression tests
 kei verify examples/search.kei --spec-check        # report contradictory requires, trivial ensures and mutants that still verify
+kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/fuzz-run  # check the compiler and the verifier on 1,000 random programs (fuzzing)
 ```
 
 ```
@@ -426,6 +427,7 @@ compiler/                       the Kei compiler written in Kei (fully proved)
 compiler/seed/keifront.c        the C that keifront generated from itself (tools/bootstrap.sh builds kei from it)
 runtime/                        the C runtime for generated programs
 tests/cases/                    declarative test cases (run by compiler/testrun)
+tests/fuzz/                     compiler fuzzer (checks output and proofs on random proved programs)
 tools/                          bootstrap and release archives
 ```
 

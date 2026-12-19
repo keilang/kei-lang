@@ -1,0 +1,55 @@
+name: Fuzz
+
+# roadmap R3 (ADR 0073): every night, 100,000 new generated programs in ten
+# shards of 10,000. The seeds come from the date, so each night tries other
+# programs; a shard that finds a problem keeps its batches as an artifact,
+# and `fuzz show SEED` writes any of its programs again.
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "first seed (default: from the date)"
+        required: false
+        default: ""
+
+jobs:
+  fuzz:
+    name: fuzz (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install z3 and zig
+        run: |
+          python -m pip install z3-solver ziglang
+          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
+          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: sh tools/bootstrap.sh target/kei
+      - name: Fuzz the compiler (10,000 programs)
+        env:
+          SEED: ${{ github.event.inputs.seed }}
+        run: |
+          base="${SEED:-$(( $(date -u +%s) / 86400 * 100000 ))}"
+          from=$(( base + ${{ matrix.shard }} * 10000 ))
+          echo "seeds $from..$(( from + 9999 ))"
+          ./target/kei build tests/fuzz -o target/fuzz
+          ./target/fuzz run --kei "$PWD/target/kei" --jobs 4 "$from" 10000 target/fuzz-run
+      - name: Keep the batches that found problems
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-run-${{ matrix.shard }}
+          path: target/fuzz-run

@@ -1,0 +1,586 @@
+// Writes a generated program as Kei source, and runs it.
+
+// How tightly a node binds: 7 for an atom, 6 for a prefix operator, then
+// `* / %`, `+ -`, comparisons, `&&`, `||`, and 0 for an `if` expression,
+// which is put in parentheses whenever it is an operand.
+fn prec(n: Node) -> Int {
+    let k = n.kind
+    if k == k_lit() {
+        if n.a < 0 {
+            return 6
+        }
+        return 7
+    }
+    if k == k_loc() || k == k_call() || k == k_true() || k == k_false() || k == k_idx() || k == k_slen() {
+        return 7
+    }
+    if k == k_neg() || k == k_not() {
+        return 6
+    }
+    if k == k_mul() || k == k_div() || k == k_mod() {
+        return 5
+    }
+    if k == k_add() || k == k_sub() {
+        return 4
+    }
+    if k >= k_lt() && k <= k_ne() {
+        return 3
+    }
+    if k == k_and() {
+        return 2
+    }
+    if k == k_or() {
+        return 1
+    }
+    return 0
+}
+
+fn op_text(k: Int) -> Str {
+    let ops = ["", "", " + ", " - ", " * ", " / ", " % ", "-", "", "", " < ", " <= ", " > ", " >= ", " == ", " != ", " && ", " || ", "!", "true", "false"]
+    if 0 <= k && k < len(ops) {
+        return ops[k]
+    }
+    return "?"
+}
+
+pub fn local_name(f: Fun, l: Int) -> Str {
+    if l < f.np {
+        return "a" + to_str(l)
+    }
+    return "x" + to_str(l)
+}
+
+pub fn fun_name(pre: Str, f: Int) -> Str {
+    return pre + "_f" + to_str(f)
+}
+
+// The text of node `n` of `f`, in parentheses when `paren`.
+fn node_text(f: Fun, n: Int, pre: Str, paren: Bool) -> Str
+    requires 0 <= n
+    decreases 3 * n + 3
+{
+    let t = expr_text(f, n, pre)
+    if paren {
+        return "(" + t + ")"
+    }
+    return t
+}
+
+// Child `c` of node `n` with precedence `p`: in parentheses when it binds
+// less tightly (or, with `strict`, not more tightly) than `p`.
+fn child(f: Fun, n: Int, c: Int, p: Int, strict: Bool, pre: Str) -> Str
+    requires 0 <= n
+    decreases 3 * n + 1
+{
+    if c < 0 || c >= n || c >= len(f.nodes) {
+        return "0"
+    }
+    let cp = prec(f.nodes[c])
+    return node_text(f, c, pre, cp < p || (strict && cp == p))
+}
+
+pub fn expr_text(f: Fun, n: Int, pre: Str) -> Str
+    requires 0 <= n
+    decreases 3 * n + 2
+{
+    if n >= len(f.nodes) {
+        return "0"
+    }
+    let x = f.nodes[n]
+    let k = x.kind
+    if k == k_lit() {
+        return to_str(x.a)
+    }
+    if k == k_loc() {
+        return local_name(f, x.a)
+    }
+    if k == k_true() || k == k_false() {
+        return op_text(k)
+    }
+    if k == k_idx() {
+        if x.b < 0 || x.b >= n {
+            return "0"
+        }
+        return local_name(f, x.a) + "[" + expr_text(f, x.b, pre) + "]"
+    }
+    if k == k_slen() {
+        if x.a < 0 || x.a >= n {
+            return "0"
+        }
+        return "len(to_str(" + expr_text(f, x.a, pre) + "))"
+    }
+    if k == k_neg() || k == k_not() {
+        return op_text(k) + child(f, n, x.a, 6, true, pre)
+    }
+    if k == k_cond() {
+        if x.a < 0 || x.a >= n || x.b < 0 || x.b >= n || x.c < 0 || x.c >= n {
+            return "0"
+        }
+        return "if " + expr_text(f, x.a, pre) + " { " + expr_text(f, x.b, pre) + " } else { " + expr_text(f, x.c, pre) + " }"
+    }
+    if k == k_call() {
+        var s = fun_name(pre, x.a) + "("
+        var i = 0
+        while i < len(x.args)
+            invariant 0 <= i
+            decreases len(x.args) - i
+        {
+            let a = x.args[i]
+            if i > 0 {
+                s = s + ", "
+            }
+            if 0 <= a && a < n {
+                s = s + expr_text(f, a, pre)
+            } else {
+                s = s + "0"
+            }
+            i = i + 1
+        }
+        return s + ")"
+    }
+    let p = prec(x)
+    return child(f, n, x.a, p, false, pre) + op_text(k) + child(f, n, x.b, p, true, pre)
+}
+
+fn line(s: Str) -> Str {
+    return "    " + s + "\n"
+}
+
+// Function `i` of `p` as Kei source; `extra` is an `ensures` line to add.
+pub fn fun_text(p: Prog, i: Int, pre: Str, extra: Str) -> Str {
+    if i < 0 || i >= len(p.funs) {
+        return ""
+    }
+    let f = p.funs[i]
+    var s = "fn " + fun_name(pre, i) + "("
+    var j = 0
+    while j < f.np
+        invariant 0 <= j
+        decreases f.np - j
+    {
+        if j > 0 {
+            s = s + ", "
+        }
+        s = s + local_name(f, j) + ": Int"
+        j = j + 1
+    }
+    s = s + ") -> Int\n"
+    j = 0
+    while j < f.np && j < len(f.plo) && j < len(f.phi)
+        invariant 0 <= j
+        decreases f.np - j
+    {
+        let a = local_name(f, j)
+        s = s + line("requires " + to_str(f.plo[j]) + " <= " + a + " && " + a + " <= " + to_str(f.phi[j]))
+        j = j + 1
+    }
+    s = s + line("ensures " + to_str(f.lo) + " <= result && result <= " + to_str(f.hi))
+    if extra != "" {
+        s = s + line(extra)
+    }
+    s = s + "{\n"
+    var k = 0
+    while k < len(f.body)
+        invariant 0 <= k
+        decreases len(f.body) - k
+    {
+        s = s + stmt_text(f, f.body[k], pre)
+        k = k + 1
+    }
+    return s + "}\n"
+}
+
+fn top(f: Fun, n: Int, pre: Str) -> Str {
+    if n < 0 {
+        return "0"
+    }
+    return expr_text(f, n, pre)
+}
+
+fn stmt_text(f: Fun, st: Stmt, pre: Str) -> Str {
+    let t = local_name(f, st.t)
+    let k = st.kind
+    if k == s_let() {
+        return line("let " + t + " = " + top(f, st.e, pre))
+    }
+    if k == s_var() {
+        return line("var " + t + " = " + top(f, st.e, pre))
+    }
+    if k == s_set() {
+        return line(t + " = " + top(f, st.e, pre))
+    }
+    if k == s_if() {
+        return line("if " + top(f, st.c, pre) + " {") + line("    " + t + " = " + top(f, st.e, pre)) + line("} else {") + line("    " + t + " = " + top(f, st.e2, pre)) + line("}")
+    }
+    if k == s_arr() {
+        var s = ""
+        var j = 0
+        while j < len(st.es)
+            invariant 0 <= j
+            decreases len(st.es) - j
+        {
+            if j > 0 {
+                s = s + ", "
+            }
+            s = s + top(f, st.es[j], pre)
+            j = j + 1
+        }
+        return line("var " + t + " = [" + s + "]")
+    }
+    if k == s_acopy() {
+        return line("var " + t + " = " + local_name(f, st.e))
+    }
+    if k == s_aset() {
+        return line(t + "[" + top(f, st.c, pre) + "] = " + top(f, st.e, pre))
+    }
+    if k == s_push() {
+        return line(t + " = push(" + t + ", " + top(f, st.e, pre) + ")")
+    }
+    if k == s_retif() {
+        return line("if " + top(f, st.c, pre) + " {") + line("    return " + top(f, st.e, pre)) + line("}")
+    }
+    if k == s_loop() {
+        let i = local_name(f, st.iv)
+        let n = to_str(st.n)
+        var lo = 0
+        var hi = 0
+        var body = "0"
+        if 0 <= st.e && st.e < len(f.nodes) {
+            lo = f.nodes[st.e].lo
+            hi = f.nodes[st.e].hi
+            body = node_text(f, st.e, pre, prec(f.nodes[st.e]) <= 4)
+        }
+        var s = line("var " + i + " = 0") + line("var " + t + " = 0")
+        s = s + line("while " + i + " < " + n)
+        s = s + line("    invariant 0 <= " + i + " && " + i + " <= " + n)
+        s = s + line("    invariant " + to_str(lo) + " * " + i + " <= " + t + " && " + t + " <= " + to_str(hi) + " * " + i)
+        s = s + line("    decreases " + n + " - " + i)
+        s = s + line("{")
+        s = s + line("    " + t + " = " + t + " + " + body)
+        s = s + line("    " + i + " = " + i + " + 1")
+        return s + line("}")
+    }
+    return line("return " + top(f, st.e, pre))
+}
+
+fn args_text(args: [Int]) -> Str {
+    var s = ""
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        if i > 0 {
+            s = s + ", "
+        }
+        s = s + to_str(args[i])
+        i = i + 1
+    }
+    return s
+}
+
+// The program's `main` (named PRE_main).
+pub fn main_text(p: Prog, pre: Str) -> Str {
+    var s = "fn " + pre + "_main(io: Io) {\n"
+    var i = 0
+    while i < len(p.lines)
+        invariant 0 <= i
+        decreases len(p.lines) - i
+    {
+        let l = p.lines[i]
+        var e = fun_name(pre, l.f) + "(" + args_text(l.args) + ")"
+        if l.cmp >= 0 {
+            e = e + op_text(l.cmp) + fun_name(pre, l.g) + "(" + args_text(l.gargs) + ")"
+        }
+        s = s + line("println(io, " + e + ")")
+        i = i + 1
+    }
+    return s + "}\n"
+}
+
+// The whole program; function `bad` gets the `ensures` line `extra`.
+pub fn prog_text(p: Prog, pre: Str, bad: Int, extra: Str, with_main: Bool) -> Str {
+    var s = ""
+    var i = 0
+    while i < len(p.funs)
+        invariant 0 <= i
+        decreases len(p.funs) - i
+    {
+        if i == bad {
+            s = s + fun_text(p, i, pre, extra) + "\n"
+        } else {
+            s = s + fun_text(p, i, pre, "") + "\n"
+        }
+        i = i + 1
+    }
+    if with_main {
+        s = s + main_text(p, pre)
+    }
+    return s
+}
+
+// --- running ---
+
+fn big() -> Int {
+    return 4000000000000000000
+}
+
+// One operation, as the generated program computes it. The generator never
+// makes an operation that overflows or divides by zero; if one did, the
+// result would be 0 and the outputs would differ.
+fn apply(k: Int, x: Int, y: Int) -> Int {
+    let small = -big() <= x && x <= big() && -big() <= y && y <= big()
+    if k == k_add() {
+        if small {
+            return x + y
+        }
+        return 0
+    }
+    if k == k_sub() {
+        if small {
+            return x - y
+        }
+        return 0
+    }
+    if k == k_mul() {
+        if -3037000499 <= x && x <= 3037000499 && -3037000499 <= y && y <= 3037000499 {
+            return x * y
+        }
+        return 0
+    }
+    if k == k_div() || k == k_mod() {
+        if y == 0 || !small {
+            return 0
+        }
+        if k == k_div() {
+            return x / y
+        }
+        return x % y
+    }
+    if k == k_neg() {
+        if small {
+            return -x
+        }
+        return 0
+    }
+    var b = false
+    if k == k_lt() {
+        b = x < y
+    } else if k == k_le() {
+        b = x <= y
+    } else if k == k_gt() {
+        b = x > y
+    } else if k == k_ge() {
+        b = x >= y
+    } else if k == k_eq() {
+        b = x == y
+    } else if k == k_ne() {
+        b = x != y
+    } else if k == k_and() {
+        b = x != 0 && y != 0
+    } else if k == k_or() {
+        b = x != 0 || y != 0
+    } else if k == k_not() {
+        b = x == 0
+    } else if k == k_true() {
+        b = true
+    }
+    if b {
+        return 1
+    }
+    return 0
+}
+
+// Element `i - first` of `vs` (0 outside).
+fn rel(vs: [Int], i: Int, first: Int) -> Int {
+    if 0 <= first && first <= i && i - first < len(vs) {
+        return vs[i - first]
+    }
+    return 0
+}
+
+fn at(vs: [Int], i: Int) -> Int {
+    if 0 <= i && i < len(vs) {
+        return vs[i]
+    }
+    return 0
+}
+
+// The value of an array local (Kei has no nested arrays).
+struct Arr {
+    xs: [Int],
+}
+
+// The value of expression `root` of function `fi`, with locals `vals`.
+fn run_expr(p: Prog, fi: Int, root: Int, vals: [Int], arrs: [Arr]) -> Int
+    requires 0 <= fi
+    decreases 2 * fi
+{
+    if fi >= len(p.funs) || root < 0 || root >= len(p.funs[fi].nodes) {
+        return 0
+    }
+    let f = p.funs[fi]
+    let first = f.nodes[root].first
+    if first < 0 || first > root {
+        return 0
+    }
+    var vs = array(root - first + 1, 0)
+    var n = first
+    while n <= root
+        invariant first <= n
+        decreases root - n
+    {
+        let x = f.nodes[n]
+        var v = 0
+        if x.kind == k_lit() {
+            v = x.a
+        } else if x.kind == k_loc() {
+            v = at(vals, x.a)
+        } else if x.kind == k_call() {
+            var args = array(0, 0)
+            var i = 0
+            while i < len(x.args)
+                invariant 0 <= i
+                decreases len(x.args) - i
+            {
+                args = push(args, rel(vs, x.args[i], first))
+                i = i + 1
+            }
+            if 0 <= x.a && x.a < fi {
+                v = run_fun(p, x.a, args)
+            }
+        } else if x.kind == k_idx() {
+            if 0 <= x.a && x.a < len(arrs) {
+                v = at(arrs[x.a].xs, rel(vs, x.b, first))
+            }
+        } else if x.kind == k_slen() {
+            v = len(to_str(rel(vs, x.a, first)))
+        } else if x.kind == k_cond() {
+            if rel(vs, x.a, first) != 0 {
+                v = rel(vs, x.b, first)
+            } else {
+                v = rel(vs, x.c, first)
+            }
+        } else {
+            v = apply(x.kind, rel(vs, x.a, first), rel(vs, x.b, first))
+        }
+        if n - first < len(vs) {
+            vs[n - first] = v
+        }
+        n = n + 1
+    }
+    return rel(vs, root, first)
+}
+
+// The result of function `fi` of `p` called with `args`.
+pub fn run_fun(p: Prog, fi: Int, args: [Int]) -> Int
+    requires 0 <= fi
+    decreases 2 * fi + 1
+{
+    if fi >= len(p.funs) {
+        return 0
+    }
+    let f = p.funs[fi]
+    var vals = array(max2(f.nlocals, 0), 0)
+    var arrs = array(max2(f.nlocals, 0), Arr { xs: [] })
+    var j = 0
+    while j < len(args) && j < len(vals)
+        invariant 0 <= j
+        decreases len(args) - j
+    {
+        vals[j] = args[j]
+        j = j + 1
+    }
+    var k = 0
+    while k < len(f.body)
+        invariant 0 <= k
+        decreases len(f.body) - k
+    {
+        let st = f.body[k]
+        let t = st.t
+        if st.kind == s_ret() {
+            return run_expr(p, fi, st.e, vals, arrs)
+        }
+        if st.kind == s_retif() && run_expr(p, fi, st.c, vals, arrs) != 0 {
+            return run_expr(p, fi, st.e, vals, arrs)
+        }
+        if 0 <= t && t < len(vals) && t < len(arrs) {
+            if st.kind == s_arr() {
+                var xs = array(0, 0)
+                var q = 0
+                while q < len(st.es)
+                    invariant 0 <= q
+                    decreases len(st.es) - q
+                {
+                    xs = push(xs, run_expr(p, fi, st.es[q], vals, arrs))
+                    q = q + 1
+                }
+                arrs[t] = Arr { xs: xs }
+            } else if st.kind == s_acopy() {
+                if 0 <= st.e && st.e < len(arrs) {
+                    arrs[t] = arrs[st.e]
+                }
+            } else if st.kind == s_aset() {
+                let i = run_expr(p, fi, st.c, vals, arrs)
+                let v = run_expr(p, fi, st.e, vals, arrs)
+                var xs = arrs[t].xs
+                if 0 <= i && i < len(xs) {
+                    xs[i] = v
+                }
+                arrs[t] = Arr { xs: xs }
+            } else if st.kind == s_push() {
+                let v = run_expr(p, fi, st.e, vals, arrs)
+                arrs[t] = Arr { xs: push(arrs[t].xs, v) }
+            } else if st.kind == s_let() || st.kind == s_var() || st.kind == s_set() {
+                vals[t] = run_expr(p, fi, st.e, vals, arrs)
+            } else if st.kind == s_if() {
+                if run_expr(p, fi, st.c, vals, arrs) != 0 {
+                    vals[t] = run_expr(p, fi, st.e, vals, arrs)
+                } else {
+                    vals[t] = run_expr(p, fi, st.e2, vals, arrs)
+                }
+            } else if st.kind == s_loop() && 0 <= st.iv && st.iv < len(vals) {
+                vals[t] = 0
+                let nl = len(vals)
+                var i = 0
+                while i < st.n
+                    invariant 0 <= i && len(vals) == nl
+                    decreases st.n - i
+                {
+                    vals[st.iv] = i
+                    let e = run_expr(p, fi, st.e, vals, arrs)
+                    vals[t] = apply(k_add(), vals[t], e)
+                    i = i + 1
+                }
+                vals[st.iv] = st.n
+            }
+        }
+        k = k + 1
+    }
+    return 0
+}
+
+// What `main` prints.
+pub fn expected(p: Prog) -> Str {
+    var s = ""
+    var i = 0
+    while i < len(p.lines)
+        invariant 0 <= i
+        decreases len(p.lines) - i
+    {
+        let l = p.lines[i]
+        let v = run_fun(p, max2(l.f, 0), l.args)
+        if l.cmp >= 0 {
+            let w = run_fun(p, max2(l.g, 0), l.gargs)
+            if apply(l.cmp, v, w) != 0 {
+                s = s + "true\n"
+            } else {
+                s = s + "false\n"
+            }
+        } else {
+            s = s + to_str(v) + "\n"
+        }
+        i = i + 1
+    }
+    return s
+}
