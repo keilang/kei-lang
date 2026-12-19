@@ -91,14 +91,14 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
                 // discards) says nothing about this program's code; a
                 // failure does
                 let st = member_text(tr.res[i], "status")
-                if st != "pass" && st != "weak" && (member_text(tr.res[i], "kind") != "extern" || st == "fail") {
+                if st != "pass" && (member_text(tr.res[i], "kind") != "extern" || st == "fail") {
                     failed = true
                 }
                 i = i + 1
             }
             if failed {
                 emit_plain(io, with_sources(io, pv.notes), b.as_json)
-                os.eprint(io, "build refused: unproven functions also failed property-based tests\n")
+                os.eprint(io, "build refused: unproven functions also failed property-based tests, or ran fewer cases than asked\n")
                 return 1
             }
             if !b.as_json {

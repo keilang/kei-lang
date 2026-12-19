@@ -99,7 +99,8 @@ pub fn cert_cmd(io: Io, args: [Str]) -> Int {
     let ev = evidence(io, a, f, g, tab)
     let fe = fn_entries(io, a, g, tab, ev)
     let xs = extern_rows(g, ev, a.seed)
-    let ok = fe.ok && xs.ok
+    // the exit status and the certificate's `ok` are one value (ADR 0081)
+    let ok = fe.ok && xs.ok && !has_error(ev.ns)
     os.print(io, pretty(certificate(io, a, g, tab, ev, fe, xs)) + "\n")
     if ok {
         return 0
@@ -267,11 +268,19 @@ fn fn_entry(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, graph: [Ints],
     if has_test {
         test = rows[row]
         let st = member_text(test, "status")
-        tested_ok = st == "pass" || st == "weak"
+        // only a run of every asked case is evidence; a weak run is
+        // reported in `test` but does not raise the level (ADR 0081)
+        tested_ok = st == "pass"
     }
+    let test_failed = has_test && member_text(test, "status") == "fail"
     let lean = rep >= 0 && reps[rep].lean > 0
     var level = "unverified"
-    if proved && tested_ok && lean {
+    if test_failed {
+        // a proof and a failing test cannot both be right: the verifier,
+        // the generated C, the runtime or a trusted assumption is wrong,
+        // so the function has no evidence until that is found (ADR 0081)
+        level = "failed"
+    } else if proved && tested_ok && lean {
         level = "proved(lean)+tested"
     } else if proved && lean {
         level = "proved(lean)"
@@ -281,7 +290,7 @@ fn fn_entry(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, graph: [Ints],
         level = "proved"
     } else if tested_ok {
         level = "tested"
-    } else if (has_test && member_text(test, "status") == "fail") || (rep >= 0 && reps[rep].status == "failed") {
+    } else if rep >= 0 && reps[rep].status == "failed" {
         level = "failed"
     }
     var ok = level != "failed" && level != "unverified"
@@ -402,7 +411,7 @@ fn extern_rows(g: Prog, ev: Evidence, seed: Str) -> Externs {
                 } else {
                     let v = ev.rows[row]
                     let st = member_text(v, "status")
-                    if st == "pass" || st == "weak" {
+                    if st == "pass" {
                         evidence = "tested(" + compact(value_of(v, "tests")) + ", " + seed + ")"
                     } else if st == "fail" {
                         ok = false

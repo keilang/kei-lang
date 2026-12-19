@@ -1,0 +1,5 @@
+[
+  {"name": "a run of fewer cases than asked is weak, not passed", "args": ["test", "tests/verdicts/short.kei"], "exit": 0, "stderr_has": ["weak    function `thirtieth`", "no property-based test failed, but 1 ran fewer cases than asked (1000)"]},
+  {"name": "a weak run is not evidence in the certificate", "sh": "$KEI cert tests/verdicts/short.kei 2>/dev/null | grep -c '\"level\": \"proved\",'", "exit": 0, "stdout": "2\n"},
+  {"name": "-n 0 is refused", "args": ["test", "-n", "0", "tests/verdicts/short.kei"], "exit": 2, "stderr": "-n must be at least 1\n"}
+]
