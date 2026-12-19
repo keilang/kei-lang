@@ -5,7 +5,8 @@ name: Bench
 # run time, binary size or build (verify) time. C / Go / Rust / Zig versions of
 # the same programs are run alongside for reference (they never fail the job).
 # A run time 10% or more slower than the base is a warning. On a push to main,
-# the results table in bench/README.md is rewritten and committed.
+# the results table in bench/README.md and the run-time chart of the project
+# page (site/) are rewritten and committed, and the page is published again.
 on:
   push:
     branches: [main]
@@ -18,8 +19,11 @@ jobs:
   bench:
     runs-on: ubuntu-latest
     permissions:
-      # to commit the refreshed results table on a push to main
+      # to commit the refreshed results on a push to main
       contents: write
+      # to publish the project page again (a commit made with the job's token
+      # does not start other workflows)
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,7 +60,7 @@ jobs:
       - name: Run benchmarks
         run: |
           readme=
-          if [ "${{ github.event_name }}" = push ]; then readme="--readme bench/README.md"; fi
+          if [ "${{ github.event_name }}" = push ]; then readme="--readme bench/README.md --site site/index.html --site site/en/index.html"; fi
           python bench/bench.py --base ../base/target/kei --refs --verify \
             --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY" $readme
       - uses: actions/upload-artifact@v4
@@ -65,16 +69,20 @@ jobs:
           name: bench
           path: bench.json
           if-no-files-found: ignore
-      - name: Commit the results table
+      - name: Commit the results
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          git diff --quiet bench/README.md && exit 0
+          git diff --quiet bench/README.md site && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "bench: results at ${GITHUB_SHA::12}" bench/README.md
+          git commit -m "bench: results at ${GITHUB_SHA::12}" bench/README.md site
           # main may have moved while the benchmarks ran: retry on top of it
+          pushed=
           for i in 1 2 3; do
-            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            if git pull --rebase origin main && git push origin HEAD:main; then pushed=1; break; fi
             sleep 5
           done
-          exit 1
+          [ -n "$pushed" ] || exit 1
+          gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

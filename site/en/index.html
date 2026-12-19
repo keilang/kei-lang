@@ -70,24 +70,66 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
 </div></section>
 
 <section id="speed"><div class="wrap">
-  <div class="head"><div><p class="eyebrow">Performance</p><h2>Every proof removes<br>a runtime check</h2></div><p class="intro">Where everything is proved, runtime checks are erased, so generated code competes with C. Every number was measured on the same machine.</p></div>
+  <div class="head"><div><p class="eyebrow">Performance</p><h2>Every proof removes<br>a runtime check</h2></div><p class="intro">Where everything is proved, runtime checks are erased, so generated code competes with C. All ten benchmarks are shown, including the ones where Kei is slower.</p></div>
   <div class="bench">
     <div class="chart">
       <h3>Run time</h3>
-      <p class="note">Median of 7 interleaved runs (seconds, shorter is faster). Benchmarks without a Rust or Zig reference are compared with Go.</p>
-      <div class="group"><div class="group-name">sieve · array loops (sieve of Eratosthenes)</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:80.8%"></span></span><span class="v">0.59 s</span></div>
-<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:89.0%"></span></span><span class="v">0.66 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:95.8%"></span></span><span class="v">0.70 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:98.4%"></span></span><span class="v">0.72 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.74 s</span></div></div><div class="group"><div class="group-name">records · in-place updates on arrays of structs</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:66.8%"></span></span><span class="v">0.19 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:60.2%"></span></span><span class="v">0.17 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:63.7%"></span></span><span class="v">0.18 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.29 s</span></div></div><div class="group"><div class="group-name">strings · string building</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:17.5%"></span></span><span class="v">0.20 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:55.9%"></span></span><span class="v">0.64 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:57.3%"></span></span><span class="v">0.66 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.15 s</span></div></div><div class="group"><div class="group-name">maps · string- and integer-keyed maps (std/strmap, std/intmap)</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:88.0%"></span></span><span class="v">0.43 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.49 s</span></div></div><div class="group"><div class="group-name">hashmap · generic hash map (std/hashmap)</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:58.0%"></span></span><span class="v">0.41 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.70 s</span></div></div>
+      <p class="note">Median of 7 interleaved runs on a GitHub Actions <code>ubuntu-latest</code> runner (seconds, shorter is faster). CI rewrites this chart on every push to main.</p>
+      <!-- bench:site:begin -->
+<div class="group"><div class="group-name">sieve · array loops (sieve of Eratosthenes)</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.64 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:90.3%"></span></span><span class="v">0.58 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:95.7%"></span></span><span class="v">0.62 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:89.8%"></span></span><span class="v">0.58 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:90.5%"></span></span><span class="v">0.58 s</span></div>
+</div>
+<div class="group"><div class="group-name">records · in-place updates on an array of structs</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:64.6%"></span></span><span class="v">0.24 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:82.3%"></span></span><span class="v">0.30 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.37 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:55.0%"></span></span><span class="v">0.20 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:53.8%"></span></span><span class="v">0.20 s</span></div>
+</div>
+<div class="group"><div class="group-name">strings · string building and scanning</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:16.4%"></span></span><span class="v">0.26 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.60 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:51.6%"></span></span><span class="v">0.82 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:57.0%"></span></span><span class="v">0.91 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:48.2%"></span></span><span class="v">0.77 s</span></div>
+</div>
+<div class="group"><div class="group-name">maps · hash maps with string and integer keys</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:83.6%"></span></span><span class="v">0.37 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.45 s</span></div>
+</div>
+<div class="group"><div class="group-name">hashmap · generic hash map with struct keys</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:74.6%"></span></span><span class="v">0.33 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.44 s</span></div>
+</div>
+<div class="group"><div class="group-name">trees · allocating and walking recursive trees</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.24 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:84.3%"></span></span><span class="v">0.20 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:79.2%"></span></span><span class="v">0.19 s</span></div>
+</div>
+<div class="group"><div class="group-name">msort · merge sort of a million integers</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:93.2%"></span></span><span class="v">0.55 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:88.6%"></span></span><span class="v">0.52 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.58 s</span></div>
+</div>
+<div class="group"><div class="group-name">collatz · integer arithmetic (Collatz chains)</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:89.7%"></span></span><span class="v">0.82 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:95.3%"></span></span><span class="v">0.87 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.91 s</span></div>
+</div>
+<div class="group"><div class="group-name">json · parsing and encoding JSON (std/json)</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:76.8%"></span></span><span class="v">0.58 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.75 s</span></div>
+</div>
+<div class="group"><div class="group-name">http · parsing requests and writing responses (std/http)</div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:32.2%"></span></span><span class="v">0.34 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.06 s</span></div>
+</div>
+<p class="note">At commit <a href="https://github.com/keilang/kei-lang/tree/fe6c2198dbde/bench"><code>fe6c2198dbde</code></a>.</p>
+<!-- bench:site:end -->
     </div>
     <div class="side">
       <div class="table-card">
@@ -111,14 +153,14 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       </div>
     </div>
   </div>
-  <p class="env">Machine: Linux container, 4 vCPUs of an Intel Xeon at 2.30 GHz. Kei 0.3.0 (its C built by <code>zig cc</code> from Zig 0.17.1 for this machine's CPU), Go 1.24.7, Rust 1.97.0 (<code>-C opt-level=3</code>), Zig 0.17.1 (<code>ReleaseFast</code>), gcc 13.3 (<code>-O2</code>). On records, Rust and Zig are a little faster, and Go rebuilds maps faster. The numbers come from <a href="https://github.com/kunihiko-t/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
+  <p class="env">Run times come from a shared CI runner and vary by a few percent. On allocation-heavy recursive data such as <code>trees</code>, Kei is slower than C and Go, and work to improve this continues. Performance on large programs that share and mutate data heavily has not been measured yet. The rebuild tables were measured in a Linux container (4 vCPUs of an Intel Xeon at 2.30 GHz, Kei 0.3.0, Go 1.24.7). The numbers come from <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
 </div></section>
 
 <section id="self"><div class="wrap boot">
   <div>
     <p class="eyebrow">Self-hosted</p>
     <h2>Kei is written<br>in Kei</h2>
-    <p class="intro">Parsing, type checking, verification conditions, C generation and the CLI: the whole compiler is a Kei program in <code>compiler/</code>, and every function in it is proved. The only other language is the C runtime that generated programs use.</p><p class="intro">Building the seed (the C the compiler generated from itself) produces <code>kei</code>. On every change, CI checks on Linux and macOS that this <code>kei</code> writes the same seed byte for byte.</p>
+    <p class="intro">Parsing, type checking, verification conditions, C generation and the CLI: the whole compiler is a Kei program in <code>compiler/</code>, and every function in it is proved. The only other language is the C runtime that generated programs use.</p><p class="intro">A proof covers the program as the verifier understands it. Z3, the C compiler (<code>zig cc</code>), the C runtime and the compiler built from the seed are trusted outside the proof, and <code>kei cert</code> always lists what was trusted under <code>trusted_base</code>.</p><p class="intro">Building the seed (the C the compiler generated from itself) produces <code>kei</code>. On every change, CI checks on Linux and macOS that this <code>kei</code> writes the same seed byte for byte.</p>
   </div>
   <div class="window" role="img" aria-label="bootstrap">
     <div class="window-bar">kei-lang</div>

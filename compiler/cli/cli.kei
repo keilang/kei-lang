@@ -1,5 +1,5 @@
 // The commands of `kei` that the Kei front end runs itself (roadmap R6d):
-// `kei check` and `kei explain`, with the same output as the Rust driver.
+// `kei check` and `kei explain`.
 import "std/os"
 import "std/encoding"
 import "std/json"

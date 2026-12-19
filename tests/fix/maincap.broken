@@ -1,0 +1,3 @@
+fn main(con: Console) {
+    println(con, 1)
+}

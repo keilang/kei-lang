@@ -48,10 +48,12 @@ A smaller slowdown in run time (+10% and +5 ms) triggers a warning: it is
 listed in the job summary and shown as an annotation on the pull request, but
 the job still passes.
 
-On a push to `main`, the workflow also rewrites the results table below with
-that run's numbers and commits the update, so the table always reflects the
-latest `main`. The runner is a shared machine, so compare numbers within one
-table rather than across commits.
+On a push to `main`, the workflow also rewrites the results table below and
+the run-time chart on the project page (`site/`, `--site`) with that run's
+numbers, commits the update and republishes the page, so both always reflect
+the latest `main`. Every benchmark is shown on the page, including those where
+Kei is slower than a reference. The runner is a shared machine, so compare
+numbers within one table rather than across commits.
 
 The Markdown table is shown in the job summary, and the JSON results are
 uploaded as the `bench` artifact. Reference timings are measured for
@@ -78,16 +80,16 @@ not depend on the machine, so they compare well across commits ([ADR 0077](../do
 <!-- bench:results:begin -->
 | bench | what it measures | Kei | C | Go | Rust | Zig | Kei binary (bytes) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| sieve | array loops (sieve of Eratosthenes) | 0.32 s | 0.22 s | 0.29 s | 0.22 s | 0.25 s | 8960 |
-| records | in-place updates on an array of structs | 0.23 s | 0.27 s | 0.29 s | 0.20 s | 0.18 s | 12112 |
-| strings | string building and scanning | 0.25 s | 1.20 s | 0.77 s | 0.75 s | 0.59 s | 11664 |
-| maps | hash maps with string and integer keys | 0.50 s | — | 0.46 s | — | — | 25280 |
-| hashmap | generic hash map with struct keys | 0.39 s | — | 0.42 s | — | — | 24272 |
-| trees | allocating and walking recursive trees | 0.25 s | 0.18 s | 0.15 s | — | — | 8912 |
-| msort | merge sort of a million integers | 0.45 s | 0.39 s | 0.46 s | — | — | 9792 |
-| collatz | integer arithmetic (Collatz chains) | 0.56 s | 0.45 s | 0.60 s | — | — | 5344 |
-| json | parsing and encoding JSON (std/json) | 0.65 s | — | 0.58 s | — | — | 39568 |
-| http | parsing requests and writing responses (std/http) | 0.24 s | — | 0.89 s | — | — | 41104 |
+| sieve | array loops (sieve of Eratosthenes) | 0.64 s | 0.58 s | 0.62 s | 0.58 s | 0.58 s | 8808 |
+| records | in-place updates on an array of structs | 0.24 s | 0.30 s | 0.37 s | 0.20 s | 0.20 s | 11664 |
+| strings | string building and scanning | 0.26 s | 1.60 s | 0.82 s | 0.91 s | 0.77 s | 11440 |
+| maps | hash maps with string and integer keys | 0.37 s | — | 0.45 s | — | — | 25136 |
+| hashmap | generic hash map with struct keys | 0.33 s | — | 0.44 s | — | — | 24112 |
+| trees | allocating and walking recursive trees | 0.24 s | 0.20 s | 0.19 s | — | — | 8816 |
+| msort | merge sort of a million integers | 0.55 s | 0.52 s | 0.58 s | — | — | 9528 |
+| collatz | integer arithmetic (Collatz chains) | 0.82 s | 0.87 s | 0.91 s | — | — | 5640 |
+| json | parsing and encoding JSON (std/json) | 0.58 s | — | 0.75 s | — | — | 39472 |
+| http | parsing requests and writing responses (std/http) | 0.34 s | — | 1.06 s | — | — | 40912 |
 
-Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `f90cac77483a`. A dash means there is no reference in that language.
+Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `fe6c2198dbde`. A dash means there is no reference in that language.
 <!-- bench:results:end -->

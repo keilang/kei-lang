@@ -1,4 +1,5 @@
 [
+  {"name": "an array literal written one element per line may end with a comma", "sh": "cat > $T/trail.kei <<'EOF'\nfn main(io: Io) {\n    let xs = [\n        1,\n        2,\n    ]\n    println(io, xs)\n}\nEOF\nexec $KEI run $T/trail.kei --strict", "exit": 0, "stdout": "[1, 2]\n"},
   {"name": "if expressions, Bool matches and typed empty arrays", "args": ["run", "tests/exprs/ok.kei", "--strict"], "exit": 0, "stdout": "55\n9\n1\n2\n"},
   {"name": "if expressions are tested", "args": ["test", "tests/exprs/ok.kei", "--strict"], "exit": 0},
   {"name": "a review shows an if expression as written", "args": ["cert", "tests/exprs/ok.kei"], "stdout_has": ["ensures result == if b { 1 } else { 0 }"]},

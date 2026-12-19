@@ -393,10 +393,43 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
         invariant 0 <= j
         decreases len(jobs) - j
     {
-        res = push(res, verdict_line(jobs[j].name, report_kind(jobs[j].kind), jobs[j].st) + cexs[j])
+        let g = jobs[j].g
+        if g.skip != "" {
+            // the verifier stopped short of the whole function: whatever its
+            // obligations say, the function is not proved
+            res = push(res, verdict_line(jobs[j].name, report_kind(jobs[j].kind), push(jobs[j].st, "skip")) + skipped(g, jobs[j].name, jobs[j].kind))
+        } else {
+            res = push(res, verdict_line(jobs[j].name, report_kind(jobs[j].kind), jobs[j].st) + cexs[j])
+        }
         j = j + 1
     }
     return res
+}
+
+// The diagnostic of a function that the verifier could not translate whole
+// (g.skip says why): it is undecided, never proved.
+fn skipped(g: G, name: Str, kind: Str) -> Str {
+    var sev = "error"
+    if kind == "property" {
+        sev = "warning"
+    }
+    var file = ""
+    var line = 0
+    var col = 0
+    let fi = find_fn(g.prog, name)
+    if 0 <= fi && fi < len(g.prog.fns) {
+        let f = g.prog.fns[fi]
+        if 0 <= f.unit && f.unit < len(g.prog.units) {
+            file = g.prog.units[f.unit].file
+            let nodes = g.prog.units[f.unit].p.nodes
+            if 0 <= f.node && f.node < len(nodes) {
+                line = nodes[f.node].line
+                col = nodes[f.node].col
+            }
+        }
+    }
+    let at = sev + " " + file + " " + to_str(line) + ":" + to_str(col) + " "
+    return "(diag K0302 " + at + "in `" + name + "`: could not decide the function (the verifier does not handle " + g.skip + "))\n(hint simplify the code the message names, or split the function into smaller ones)\n"
 }
 
 fn join_all(xs: [Str]) -> Str {
