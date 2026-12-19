@@ -1,0 +1,438 @@
+// `fuzz run`: generates programs in batches and checks what the compiler
+// does with each batch (see main.kei).
+
+import "std/os"
+import "std/json"
+import "std/strings"
+
+// A count for the summary (counts stop at a trillion).
+type Count = Int where 0 <= self && self <= 1000000000000
+
+fn up(n: Count) -> Count {
+    if n >= 1000000000000 {
+        return n
+    }
+    return n + 1
+}
+
+fn plus(a: Count, b: Count) -> Count {
+    if a + b > 1000000000000 {
+        return 1000000000000
+    }
+    return a + b
+}
+
+// What one batch gave. `found` lists the problems (empty when there were
+// none); the counts are for the summary.
+struct Report {
+    found: [Str],
+    programs: Count,
+    functions: Count,
+    proved: Count,
+    undecided: Count,
+    tested: Count,
+    mutants: Count,
+}
+
+fn no_report() -> Report {
+    return Report { found: [], programs: 0, functions: 0, proved: 0, undecided: 0, tested: 0, mutants: 0 }
+}
+
+// Runs a shell script with arguments $1, $2, ...; its standard error goes
+// to its standard output.
+fn sh(io: Io, script: Str, args: [Str]) -> os.Output {
+    var argv = ["sh", "-c", "exec 2>&1\n" + script, "fuzz"]
+    var i = 0
+    while i < len(args)
+        invariant 0 <= i
+        decreases len(args) - i
+    {
+        argv = push(argv, args[i])
+        i = i + 1
+    }
+    return os.run_io(io, argv, "")
+}
+
+fn read(io: Io, path: Str) -> Str {
+    match os.read_file(io, path) {
+        os.Content(s) => {
+            return s
+        }
+        _ => {
+            return ""
+        }
+    }
+}
+
+// The first line where `got` and `want` differ, as a short note.
+fn first_difference(got: Str, want: Str) -> Str {
+    let g = strings.split(got, "\n")
+    let w = strings.split(want, "\n")
+    var i = 0
+    while i < len(g) && i < len(w)
+        invariant 0 <= i
+        decreases len(g) - i
+    {
+        if g[i] != w[i] {
+            return "line " + to_str(i + 1) + ": got `" + g[i] + "`, want `" + w[i] + "`"
+        }
+        i = i + 1
+    }
+    return "got " + to_str(len(g)) + " lines, want " + to_str(len(w))
+}
+
+// The statuses of the functions in the output of `kei verify --json`.
+struct Verdict {
+    name: Str,
+    status: Str,
+}
+
+fn verdicts(out: Str) -> [Verdict] {
+    var vs: [Verdict] = []
+    match json.parse(out) {
+        Ok(v) => {
+            match json.get(v, "functions") {
+                Some(fs) => {
+                    let n = json.size(fs)
+                    var i = 0
+                    while i < n
+                        invariant 0 <= i
+                        decreases n - i
+                    {
+                        match json.at(fs, i) {
+                            Some(f) => {
+                                vs = push(vs, Verdict { name: member(f, "name"), status: member(f, "status") })
+                            }
+                            None => {}
+                        }
+                        i = i + 1
+                    }
+                }
+                None => {}
+            }
+        }
+        Err(e) => {}
+    }
+    return vs
+}
+
+fn member(v: json.Json, key: Str) -> Str {
+    match json.get(v, key) {
+        Some(x) => {
+            match json.as_str(x) {
+                Some(s) => {
+                    return s
+                }
+                None => {
+                    return ""
+                }
+            }
+        }
+        None => {
+            return ""
+        }
+    }
+}
+
+// The diagnostics in the output of a `--json` command, one line each.
+fn diagnostics(out: Str) -> [Str] {
+    var ds: [Str] = []
+    match json.parse(out) {
+        Ok(v) => {
+            match json.get(v, "diagnostics") {
+                Some(xs) => {
+                    let n = json.size(xs)
+                    var i = 0
+                    while i < n
+                        invariant 0 <= i
+                        decreases n - i
+                    {
+                        match json.at(xs, i) {
+                            Some(d) => {
+                                ds = push(ds, member(d, "code") + " " + member(d, "message"))
+                            }
+                            None => {}
+                        }
+                        i = i + 1
+                    }
+                }
+                None => {}
+            }
+        }
+        Err(e) => {}
+    }
+    return ds
+}
+
+// The results of `kei test --json`: function name and status.
+fn tested(out: Str) -> [Verdict] {
+    var vs: [Verdict] = []
+    match json.parse(out) {
+        Ok(v) => {
+            match json.get(v, "results") {
+                Some(rs) => {
+                    let n = json.size(rs)
+                    var i = 0
+                    while i < n
+                        invariant 0 <= i
+                        decreases n - i
+                    {
+                        match json.at(rs, i) {
+                            Some(r) => {
+                                vs = push(vs, Verdict { name: member(r, "fn"), status: member(r, "status") })
+                            }
+                            None => {}
+                        }
+                        i = i + 1
+                    }
+                }
+                None => {}
+            }
+        }
+        Err(e) => {}
+    }
+    return vs
+}
+
+fn status_of(vs: [Verdict], name: Str) -> Str {
+    var i = 0
+    while i < len(vs)
+        invariant 0 <= i
+        decreases len(vs) - i
+    {
+        if vs[i].name == name {
+            return vs[i].status
+        }
+        i = i + 1
+    }
+    return "missing"
+}
+
+// Checks one batch of `count` programs from `seed` in directory `dir`.
+fn check_batch(io: Io, kei: Str, dir: Str, seed: Int, count: Int) -> Report
+    requires 0 <= seed && seed <= 1000000000000 && 1 <= count && count <= 100000000
+{
+    var r = no_report()
+    r.programs = count
+    let where_ = "programs " + to_str(seed) + ".." + to_str(seed + count - 1) + " (" + dir + "): "
+    if !write_batch(io, dir, seed, count) {
+        r.found = push(r.found, where_ + "cannot write the batch")
+        return r
+    }
+    let want = read(io, dir + "/expected")
+    // (1) without verification: the output the generator computed
+    let nv = sh(io, "\"$1\" build --no-verify \"$2/ok\" -o \"$2/nv\" > \"$2/nv.log\" 2>&1 || { cat \"$2/nv.log\"; exit 1; }\nexec \"$2/nv\"", [kei, dir])
+    if nv.status != 0 || nv.out != want {
+        r.found = push(r.found, where_ + "--no-verify build: status " + to_str(nv.status) + ", " + first_difference(nv.out, want))
+    }
+    // (2) verification: every function is correct, so none may fail
+    let v = sh(io, "exec \"$1\" verify --json --no-replay --no-suggest \"$2/ok\"", [kei, dir])
+    let vs = verdicts(v.out)
+    r.functions = min2(len(vs), 1000000)
+    var allowed = ""
+    var i = 0
+    while i < len(vs)
+        invariant 0 <= i
+        decreases len(vs) - i
+    {
+        if vs[i].status == "proved" {
+            r.proved = up(r.proved)
+        } else {
+            r.undecided = up(r.undecided)
+        }
+        i = i + 1
+    }
+    let ds = diagnostics(v.out)
+    i = 0
+    while i < len(ds)
+        invariant 0 <= i
+        decreases len(ds) - i
+    {
+        if !strings.has_prefix(ds[i], "K0302 ") {
+            r.found = push(r.found, where_ + "verify rejected a correct program: " + ds[i])
+        }
+        i = i + 1
+    }
+    if len(vs) == 0 {
+        r.found = push(r.found, where_ + "verify gave no verdicts: " + strings.trim_space(v.out))
+    }
+    if r.undecided > 0 {
+        allowed = " --allow-tested"
+    }
+    // (3) the verified build, with the checks the proofs erase: same output
+    let b = sh(io, "\"$1\" build$3 \"$2/ok\" -o \"$2/v\" > \"$2/v.log\" 2>&1 || { cat \"$2/v.log\"; exit 1; }\nexec \"$2/v\"", [kei, dir, allowed])
+    if b.status != 0 || b.out != want {
+        r.found = push(r.found, where_ + "verified build: status " + to_str(b.status) + ", " + first_difference(b.out, want))
+    }
+    // (4) property-based tests: no contract of a correct program may fail
+    let t = sh(io, "exec \"$1\" test --json -n 100 \"$2/ok\"", [kei, dir])
+    let ts = tested(t.out)
+    i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        let s = ts[i].status
+        if s == "pass" || s == "weak" {
+            r.tested = up(r.tested)
+        } else if s != "gave_up" && s != "timeout" {
+            r.found = push(r.found, where_ + "kei test: " + ts[i].name + " " + s)
+        }
+        i = i + 1
+    }
+    if len(ts) == 0 {
+        r.found = push(r.found, where_ + "kei test gave no results: " + strings.trim_space(t.out))
+    }
+    // (5) the mutants: each has an `ensures` that one call violates
+    let m = sh(io, "exec \"$1\" verify --json --no-replay --no-suggest \"$2/bad\"", [kei, dir])
+    let ms = verdicts(m.out)
+    let names = strings.split(read(io, dir + "/bad.list"), "\n")
+    i = 0
+    while i < len(names)
+        invariant 0 <= i
+        decreases len(names) - i
+    {
+        if names[i] != "" {
+            let s = status_of(ms, names[i])
+            if s == "proved" {
+                r.found = push(r.found, where_ + "verify proved a false ensures: " + names[i])
+            } else if s == "missing" {
+                r.found = push(r.found, where_ + "verify gave no verdict for mutant " + names[i])
+            } else {
+                r.mutants = up(r.mutants)
+            }
+        }
+        i = i + 1
+    }
+    if len(r.found) == 0 {
+        let gone = sh(io, "rm -rf \"$1\"", [dir])
+    }
+    return r
+}
+
+// Writes programs seed .. seed+count-1 into `dir` (see main.kei).
+fn write_batch(io: Io, dir: Str, seed: Int, count: Int) -> Bool
+    requires 0 <= seed && seed <= 1000000000000 && 0 <= count && count <= 100000000
+{
+    let made = os.run(io, ["mkdir", "-p", dir + "/ok", dir + "/bad"])
+    var calls = ""
+    var want = ""
+    var bad = ""
+    var ok = made == 0
+    var i = 0
+    while i < count
+        invariant 0 <= i
+        decreases count - i
+    {
+        let s = seed + i
+        let p = program(s)
+        let pre = "p" + to_str(s)
+        ok = os.write_file(io, dir + "/ok/" + pre + ".kei", prog_text(p, pre, -1, "", true)) && ok
+        let m = mutant(p)
+        ok = os.write_file(io, dir + "/bad/" + pre + ".kei", prog_text(p, pre, m.f, m.extra, false)) && ok
+        if m.f >= 0 {
+            bad = bad + fun_name(pre, m.f) + "\n"
+        }
+        calls = calls + "    " + pre + "_main(io)\n"
+        want = want + expected(p)
+        i = i + 1
+    }
+    ok = os.write_file(io, dir + "/ok/main.kei", "fn main(io: Io) {\n" + calls + "}\n") && ok
+    ok = os.write_file(io, dir + "/expected", want) && ok
+    ok = os.write_file(io, dir + "/bad.list", bad) && ok
+    return ok
+}
+
+// A batch: its first program and how many programs it has.
+struct Batch {
+    from: Int,
+    size: Int,
+}
+
+// Checks batches w, w + jobs, w + 2 * jobs, ... of `batches`.
+fn worker(io: Io, done: Send<Report>, kei: Str, dir: Str, batches: [Batch], w: Int, jobs: Int)
+    requires 1 <= jobs
+{
+    var k = w
+    while 0 <= k && k < len(batches)
+        decreases len(batches) - k
+    {
+        let b = batches[k]
+        var r = no_report()
+        if 0 <= b.from && b.from <= 1000000000000 && 1 <= b.size && b.size <= 100000000 {
+            r = check_batch(io, kei, dir + "/b" + to_str(k), b.from, b.size)
+        }
+        let sent = done.send(r)
+        if len(batches) - k <= jobs {
+            k = len(batches)
+        } else {
+            k = k + jobs
+        }
+    }
+}
+
+// Runs `count` programs from `seed` in batches; prints the problems and a
+// summary, and returns how many problems there were.
+fn run_all(io: Io, kei: Str, dir: Str, seed: Int, count: Int, batch: Int, jobs: Int) -> Int
+    requires 0 <= seed && seed <= 1000000000000 && 0 <= count && count <= 100000000 && 1 <= batch && batch <= 100000000 && 1 <= jobs
+{
+    var batches: [Batch] = []
+    var from = 0
+    while from < count
+        invariant 0 <= from && from <= count + batch
+        decreases count - from
+    {
+        batches = push(batches, Batch { from: seed + from, size: min2(batch, count - from) })
+        from = from + batch
+    }
+    let n = len(batches)
+    var reports: [Report] = []
+    if n > 0 {
+        scope s {
+            let done: Chan<Report> = s.channel(min2(n, 100000) + 1)
+            var w = 0
+            while w < jobs && w < n
+                invariant 0 <= w
+                decreases jobs - w
+            {
+                s.spawn(worker, io, done, kei, dir, batches, w, jobs)
+                w = w + 1
+            }
+            var got = 0
+            while got < n
+                invariant 0 <= got
+                decreases n - got
+            {
+                match done.recv() {
+                    Some(r) => {
+                        reports = push(reports, r)
+                        if len(r.found) > 0 {
+                            os.eprint(io, strings.join(r.found, "\n") + "\n")
+                        }
+                    }
+                    None => {}
+                }
+                got = got + 1
+            }
+        }
+    }
+    var t = no_report()
+    var problems: Count = 0
+    var i = 0
+    while i < len(reports)
+        invariant 0 <= i
+        decreases len(reports) - i
+    {
+        let r = reports[i]
+        t.programs = plus(t.programs, r.programs)
+        t.functions = plus(t.functions, r.functions)
+        t.proved = plus(t.proved, r.proved)
+        t.undecided = plus(t.undecided, r.undecided)
+        t.tested = plus(t.tested, r.tested)
+        t.mutants = plus(t.mutants, r.mutants)
+        problems = plus(problems, min2(len(r.found), 1000000))
+        i = i + 1
+    }
+    os.print(io, to_str(t.programs) + " programs (seeds " + to_str(seed) + ".." + to_str(seed + count - 1) + "), " + to_str(t.functions) + " functions: " + to_str(t.proved) + " proved, " + to_str(t.undecided) + " undecided, " + to_str(t.tested) + " property-tested, " + to_str(t.mutants) + " false ensures rejected; " + to_str(problems) + " problems\n")
+    return problems
+}
