@@ -3,72 +3,78 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kei: a language that only builds what it has proved</title>
-<meta name="description" content="Kei is a programming language whose compiler proves function contracts with Z3, generates tests from the same contracts, and builds a static binary only when everything is proved.">
+<meta name="theme-color" content="#0b0d13">
+<title>Kei: proved, or it doesn't build</title>
+<meta name="description" content="Kei is a programming language for contracts. The compiler proves them with Z3, generates tests from them, and emits a static binary without runtime checks only when everything is proved.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b8321c'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' fill='%23fdfbf7' font-family='sans-serif'%3E%E5%A5%91%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235ee6b0'/%3E%3Ctext x='16' y='22' font-size='17' font-weight='700' text-anchor='middle' fill='%23062016' font-family='sans-serif'%3E%E5%A5%91%3C/text%3E%3C/svg%3E">
 </head>
 <body>
-<header class="wrap nav">
+<div class="nav-bar"><header class="wrap nav">
   <a class="logo" href="./"><span class="seal" aria-hidden="true">契</span>Kei</a>
-  <nav class="nav-links"><a href="#how">How it works</a><a href="#agents">With AI</a><a href="#speed">Speed</a><a href="#self">Self-hosted</a><a class="lang" href="../">日本語</a><a class="gh" href="https://github.com/kunihiko-t/kei-lang">GitHub</a></nav>
-</header>
+  <nav class="nav-links"><a href="#how">Workflow</a><a href="#agents">With AI</a><a href="#speed">Performance</a><a href="#self">Self-hosted</a><a class="lang" href="../">日本語</a><a class="gh" href="https://github.com/kunihiko-t/kei-lang">GitHub</a></nav>
+</header></div>
 <main>
-<div class="wrap hero">
-  <div>
-    <h1>Only proved programs become binaries</h1>
-    <p class="lede">In Kei, you write contracts (<code>requires</code>, <code>ensures</code>). The compiler proves them with the Z3 SMT solver, generates tests from the same contracts, and builds a static binary without runtime checks only when every function is proved. People read only the contracts and whatever could not be proved.</p>
-    <div class="actions">
-      <a class="btn btn-primary" href="https://github.com/kunihiko-t/kei-lang/blob/main/README.en.md#install-and-use">Get started</a>
-      <a class="btn btn-secondary" href="https://github.com/kunihiko-t/kei-lang">View on GitHub</a>
+<div class="hero"><div class="wrap">
+  <p class="release"><span class="qed">∎</span>v0.3.0 · research prototype</p>
+  <h1>Proved, or it <em>doesn't build</em></h1>
+  <div class="hero-row">
+    <p class="lede">Kei is a language for contracts. Write <code>requires</code> and <code>ensures</code>, and the compiler proves them with Z3, generates tests from them, and emits a static binary with no GC and no VM. Reviewers read the contracts, not every line.</p>
+    <div>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://github.com/kunihiko-t/kei-lang/blob/main/README.en.md#install-and-use">Get started</a>
+        <a class="btn btn-secondary" href="https://github.com/kunihiko-t/kei-lang">GitHub</a>
+      </div>
+      <div class="install"><span class="prompt">$</span><code>curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh</code></div>
     </div>
-    <div class="install"><span class="prompt">$</span><code>curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh</code></div>
   </div>
-  <div class="window" role="img" aria-label="kei verify">
-    <div class="window-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">midpoint.kei</span></div>
-    <div class="step"><pre><span class="k">fn</span> midpoint(lo: Int, hi: Int) -&gt; Int
-    <span class="c">requires lo &lt;= hi</span>
-    <span class="c">ensures lo &lt;= result &amp;&amp; result &lt;= hi</span>
-{
-    <span class="k">return</span> <span class="hl">(lo + hi)</span> / 2
-}</pre></div>
-<div class="step"><pre><span class="m">$</span> kei verify midpoint.kei
+  <div class="ide" role="img" aria-label="kei verify finds an overflow, then proves the fixed function">
+    <div class="ide-bar"><span class="tab on">midpoint.kei</span><span class="status"><span class="qed">∎</span>5/5 obligations</span></div>
+    <div class="panes">
+      <div class="cell src"><p class="pane-label">before</p><pre><span class="ln">1</span><span class="k">fn</span> midpoint(lo: Int, hi: Int) -&gt; Int
+<span class="ln">2</span>    <span class="c">requires lo &lt;= hi</span>
+<span class="ln">3</span>    <span class="c">ensures lo &lt;= result &amp;&amp; result &lt;= hi</span>
+<span class="ln">4</span>{
+<span class="ln">5</span>    <span class="k">return</span> <span class="hl">(lo + hi)</span> / 2
+<span class="ln">6</span>}</pre></div>
+      <div class="cell out"><p class="pane-label">kei verify</p><pre><span class="m">$</span> kei verify midpoint.kei
 <span class="err">error[K0301]</span>: in `midpoint`: cannot prove integer overflow
   counterexample: lo = 1, hi = 9223372036854775807
   confirmed by running it: fails at line 5
 <span class="m">  FAILED   function `midpoint` (3/4 obligations)</span></pre></div>
-<div class="step"><pre><span class="m">$</span> kei verify midpoint.kei   <span class="m">// after the fix</span>
+      <div class="cell src"><p class="pane-label">after the fix</p><pre><span class="ln">1</span><span class="k">fn</span> midpoint(lo: Int, hi: Int) -&gt; Int
+<span class="ln">2</span>    <span class="c">requires <span class="add">0 &lt;= lo &amp;&amp; </span>lo &lt;= hi</span>
+<span class="ln">3</span>    <span class="c">ensures lo &lt;= result &amp;&amp; result &lt;= hi</span>
+<span class="ln">4</span>{
+<span class="ln">5</span>    <span class="k">return</span> <span class="add">lo + (hi - lo) / 2</span>
+<span class="ln">6</span>}</pre></div>
+      <div class="cell out"><p class="pane-label">kei verify · kei build</p><pre><span class="m">$</span> kei verify midpoint.kei
 <span class="qed">∎</span> <span class="ok">proved</span>   function `midpoint` (5/5 obligations)
 <span class="m">$</span> kei build midpoint.kei
 built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
+    </div>
   </div>
-</div>
+</div></div>
 
 <section id="how"><div class="wrap">
-  <p class="eyebrow">How it works</p>
-  <h2>Write the contract, let the machine check it</h2>
-  <p class="intro">Write the signature and the contract before the body. Four commands then check the meaning, the running binary and what you ship.</p>
-  <div class="steps"><div class="step-card"><span class="cmd">kei verify</span><h3>Prove</h3><p>Overflow, division by zero, out-of-bounds access and loop termination are proof obligations automatically. When a proof fails, the counterexample is run to confirm that it really fails.</p></div><div class="step-card"><span class="cmd">kei test</span><h3>Test</h3><p>Property-based tests generated from the contracts run the compiled binary on boundary values, solver-chosen values and random inputs. Any failure is shrunk to a minimal input.</p></div><div class="step-card"><span class="cmd">kei build</span><h3>Build</h3><p>For proved functions, runtime checks are erased and the code compiles through C into a static binary with no GC and no VM. It can cross-build for Linux, macOS, Windows and arm64.</p></div><div class="step-card"><span class="cmd">kei review</span><h3>Review</h3><p>The certificate diff (<code>kei cert</code>) splits a pull request into what a person has to read and what the machine has already guaranteed.</p></div></div>
+  <div class="head"><div><p class="eyebrow">Workflow</p><h2>You write the contract.<br>The compiler checks it</h2></div><p class="intro">Four commands check the meaning, the behavior and what you ship. If it cannot be proved, it does not build.</p></div>
+  <div class="steps"><div class="step-card"><span class="cmd">kei verify</span><h3>Prove</h3><p>Overflow, division by zero, out-of-bounds access and loop termination are always checked. A failed proof's counterexample is run to confirm the bug.</p></div><div class="step-card"><span class="cmd">kei test</span><h3>Test</h3><p>Property tests generated from the contracts drive the binary with boundary values, solver-chosen values and random input, shrunk to a minimal failure.</p></div><div class="step-card"><span class="cmd">kei build</span><h3>Build</h3><p>Proved functions lose their runtime checks and compile through C to a static binary. Cross-builds for Linux, macOS, Windows and arm64.</p></div><div class="step-card"><span class="cmd">kei review</span><h3>Review</h3><p>The certificate diff (<code>kei cert</code>) splits a pull request into what a person must read and what the machine has guaranteed.</p></div></div>
 </div></section>
 
 <section id="agents"><div class="wrap">
-  <p class="eyebrow">With AI</p>
-  <h2>A language agents do not get lost in</h2>
-  <p class="intro">Kei assumes that AI writes most of the code. Diagnostics come back in a form a machine can act on, and every escape hatch is recorded.</p>
-  <div class="facts"><div class="fact"><div><h3>Diagnostics you can apply</h3><p><code>--json</code> returns stable error codes, counterexample values and fix edits. <code>kei fix</code> applies only the fixes that reduce the error count.</p></div></div><div class="fact"><div><h3>The spec itself is checked</h3><p><code>--spec-check</code> finds contradictory <code>requires</code>, <code>ensures</code> implied by the types, and bodies that still verify when mutated.</p></div></div><div class="fact"><div><h3>A reference read in one pass</h3><p><code>kei spec</code> prints the complete language reference and proof patterns for a model to read at once. <code>kei mcp</code> exposes every command to agents.</p></div></div><div class="fact"><div><h3>Escape hatches do not disappear</h3><p><code>--strict</code> refuses <code>--no-verify</code>, raised timeouts and <code>extern</code>, and the certificate records them. CI stops a pull request that lowers assurance.</p></div></div><div class="fact"><div><h3>Effects show in signatures</h3><p>Only functions that receive a capability such as <code>Fs</code>, <code>Net</code> or <code>Clock</code> can do I/O, so a signature shows what a function can touch.</p></div></div><div class="fact"><div><h3>State machines checked too</h3><p>The reachable states of a <code>protocol</code> are explored and its invariants proved by induction; an <code>actor</code> is proved to match the protocol for every action.</p></div></div></div>
+  <div class="head"><div><p class="eyebrow">With AI</p><h2>AI writes it.<br>The machine checks it</h2></div><p class="intro">Kei assumes AI writes most of the code. Errors come back in a form a machine can act on, and every escape hatch is on the record.</p></div>
+  <div class="facts"><div class="fact"><h3>Diagnostics that fix themselves</h3><p><code>--json</code> returns stable error codes, counterexamples and fix edits. <code>kei fix</code> applies only fixes that reduce errors.</p></div><div class="fact"><h3>The spec gets checked too</h3><p><code>--spec-check</code> finds contradictory <code>requires</code>, <code>ensures</code> implied by the types, and bodies that survive mutation.</p></div><div class="fact"><h3>A reference read in one pass</h3><p><code>kei spec</code> prints the complete reference for models. <code>kei mcp</code> exposes every command to agents.</p></div><div class="fact"><h3>No silent escape hatches</h3><p><code>--strict</code> refuses <code>--no-verify</code>, raised timeouts and <code>extern</code>, and the certificate records them.</p></div><div class="fact"><h3>Effects in the signature</h3><p>Only functions given a capability such as <code>Fs</code>, <code>Net</code> or <code>Clock</code> can do I/O. The type says what a function touches.</p></div><div class="fact"><h3>State machines, proved</h3><p><code>protocol</code> states are explored and invariants proved by induction; an <code>actor</code> is proved to match its protocol.</p></div></div>
 </div></section>
 
 <section id="speed"><div class="wrap">
-  <p class="eyebrow">Speed</p>
-  <h2>Proof does not cost speed</h2>
-  <p class="intro">Where everything is proved, runtime checks are erased, so the generated code competes with C. Every number was measured on the same machine. Shorter is faster; Kei is in vermilion.</p>
+  <div class="head"><div><p class="eyebrow">Performance</p><h2>Every proof removes<br>a runtime check</h2></div><p class="intro">Where everything is proved, runtime checks are erased, so generated code competes with C. Every number was measured on the same machine.</p></div>
   <div class="bench">
     <div class="chart">
       <h3>Run time</h3>
-      <p class="note">Median of 7 interleaved runs, in seconds. Benchmarks without a Rust or Zig reference are compared with Go.</p>
+      <p class="note">Median of 7 interleaved runs (seconds, shorter is faster). Benchmarks without a Rust or Zig reference are compared with Go.</p>
       <div class="group"><div class="group-name">sieve · array loops (sieve of Eratosthenes)</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:80.8%"></span></span><span class="v">0.59 s</span></div>
 <div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:89.0%"></span></span><span class="v">0.66 s</span></div>
 <div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:95.8%"></span></span><span class="v">0.70 s</span></div>
@@ -85,7 +91,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
     </div>
     <div class="side">
       <div class="table-card">
-        <h3>Rebuild after a one-line change</h3>
+        <h3>Rebuild after adding a function</h3>
         <p class="note">Add one function, then build again (seconds, median of 5). Kei includes proving the new function.</p>
         <table><thead><tr><th>Benchmark</th><th class="n">Kei</th><th class="n">Go</th></tr></thead><tbody>
 <tr><td class="mono">sieve</td><td class="n win">0.09</td><td class="n">0.13</td></tr>
@@ -111,24 +117,24 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
 <section id="self"><div class="wrap boot">
   <div>
     <p class="eyebrow">Self-hosted</p>
-    <h2>Kei is written in Kei</h2>
-    <p class="intro" style="margin-bottom:16px">The whole compiler is a Kei program in <code>compiler/</code>, and every function in it is proved. Parsing, type checking, verification conditions, C generation and the commands themselves are all Kei; the only other language is the C runtime that generated programs use.</p><p class="intro" style="margin-bottom:16px">Compiling the seed (the C that the compiler generated from itself) with a C compiler produces <code>kei</code>. On every change, CI checks on Linux and macOS that this <code>kei</code> writes the same seed byte for byte.</p>
+    <h2>Kei is written<br>in Kei</h2>
+    <p class="intro">Parsing, type checking, verification conditions, C generation and the CLI: the whole compiler is a Kei program in <code>compiler/</code>, and every function in it is proved. The only other language is the C runtime that generated programs use.</p><p class="intro">Building the seed (the C the compiler generated from itself) produces <code>kei</code>. On every change, CI checks on Linux and macOS that this <code>kei</code> writes the same seed byte for byte.</p>
   </div>
   <div class="window" role="img" aria-label="bootstrap">
-    <div class="window-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">kei-lang</span></div>
-    <div class="step"><pre><span class="m">$</span> sh tools/bootstrap.sh
+    <div class="window-bar">kei-lang</div>
+    <pre><span class="m">$</span> sh tools/bootstrap.sh
 built target/kei
 <span class="m">$</span> target/kei __seed &gt; seed.c
 <span class="m">$</span> cmp seed.c compiler/seed/keifront.c &amp;&amp; echo same
 same
 <span class="m">$</span> target/kei verify compiler/...
-<span class="qed">∎</span> <span class="ok">verification succeeded</span></pre></div>
+<span class="qed">∎</span> <span class="ok">verification succeeded</span></pre>
   </div>
 </div></section>
 </main>
 <footer><div class="wrap">
-  <span>Kei is a research prototype (v0.3.0) and is not meant for production use yet.</span>
-  <span><a href="https://github.com/kunihiko-t/kei-lang">GitHub</a> · MIT or Apache-2.0</span>
+  <span>Kei is a research prototype and is not meant for production use yet.</span>
+  <span><a href="https://github.com/kunihiko-t/kei-lang">GitHub</a> · <a href="https://github.com/kunihiko-t/kei-lang/blob/main/CHANGELOG.md">CHANGELOG</a> · MIT / Apache-2.0</span>
 </div></footer>
 </body>
 </html>
