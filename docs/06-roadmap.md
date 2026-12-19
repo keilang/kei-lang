@@ -463,7 +463,7 @@ graph LR
 **P2 RC 最適化**
 - 内容: 借用推論で inc/dec を削減（Perceus の borrow 推論）、一意性解析で COW のコピーを除去。
 - 完了条件: bench/records.kei・strings.kei で RC 操作数が半減（計測カウンタで確認）、実行時間 20% 以上短縮。全テスト通過。
-- 結果: 計測カウンタ（ランタイムを `-DKEI_RC_STATS` でコンパイル）で測ると、`records` と `strings` のループには RC 操作がすでに残っていなかった（inc は 0）。そこで、RC 操作の多い `trees`・`maps`・`json`・`http` を対象にした。`match` の束縛の借用、最後の使用での移動、フィールドの取り出しと書き戻し、要素が決まった配列リテラルの静的化により、inc は `trees` で 1,485 万から 0、`maps` で 3,096 万から 696 万、`json` で 8,660 万から 2,500 万になった。命令数は `trees` で 51%、`json` で 17% 減った（[ADR 0077](adr/0077-ownership-moves-and-borrows.md)）。
+- 結果: 計測カウンタ（ランタイムを `-DKEI_RC_STATS` でコンパイル）で測ると、`records` と `strings` のループには RC 操作がすでに残っていなかった（inc は 0）。そこで、RC 操作の多い `trees`・`maps`・`json`・`http` を対象にした。`match` の束縛の借用、最後の使用での移動、フィールドの取り出しと書き戻し、要素がコンパイル時に決まる配列リテラルの静的化により、inc は `trees` で 1,485 万から 0、`maps` で 3,096 万から 696 万、`json` で 8,660 万から 2,500 万になった。命令数は `trees` で 51%、`json` で 17% 減った（[ADR 0077](adr/0077-ownership-moves-and-borrows.md)）。
 
 **P3 生成 C の最適化**
 - 内容: 小さな構造体のアンボクシング、インライン化のヒント、証明済み事実による境界検査除去の拡大。

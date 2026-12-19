@@ -68,10 +68,10 @@ KEI_CC="cc -DKEI_RC_STATS" kei build bench/trees.kei -o /tmp/trees
 # kei-rc: inc=0 dec=... alloc=... copy=0
 ```
 
-At exit the program writes to standard error how many reference-count
+At exit, the program writes to standard error how many reference-count
 increments and decrements it made, how many arrays and strings it allocated,
 and how many shared buffers it had to copy before writing. These numbers do
-not depend on the machine, so they compare well across commits (ADR 0077).
+not depend on the machine, so they compare well across commits ([ADR 0077](../docs/adr/0077-ownership-moves-and-borrows.md)).
 
 ## Results
 

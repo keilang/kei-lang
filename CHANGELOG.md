@@ -6,7 +6,6 @@
 
 ### 追加
 - RC 操作の計測カウンタを加えた（ロードマップ P2、ADR 0077）: ランタイムを `-DKEI_RC_STATS` 付きでコンパイルすると（`KEI_CC="cc -DKEI_RC_STATS"`）、終了時に inc・dec・確保・共有バッファのコピーの数を標準エラーに書く
-
 - ベンチを 10 本にした（ロードマップ P1、ADR 0076）: 再帰的な木（`trees`）、マージソート（`msort`）、整数演算（`collatz`）、`std/json` の解析と符号化（`json`）、`std/http` のリクエスト解析と応答（`http`）を加えた。Go 版をすべてに、C 版を libc だけで書けるものに置き、出力が一致することを確かめる。`Bench` ワークフローは、実行時間がベースより 10% 以上遅いと警告を出す。`main` への push では `bench/README.md` の結果の表を書き直す（`bench/bench.py --readme`）
 - 言語仕様の凍結と互換性の約束（ロードマップ L8、ADR 0075）: `kei spec` に文法（EBNF）の節と互換性の節を加えた。参照部分（パターン集の前まで）が 30 ページ（80 桁 × 66 行）以内であることと、文法がすべてのキーワードを含むことを、テストで確かめる。Kei 1 の互換性の約束を `docs/07-compatibility.md` に書いた。1.x で証明・ビルドできたプログラムは、後の 1.y でも受理され、証明され、同じように動く
 - 削除した関数の表 `compiler/migrate` を加えた（ロードマップ L8、ADR 0075）: 型検査は表にある関数の呼び出しを `K0201` で報告して置き換え先を示し、`kei fix` は同じ行から呼び出しを書き換え、必要な import を足す。`net.now_ms`・`net.unix_time` は `time.monotonic_millis`・`time.unix_seconds` に書き換わる
