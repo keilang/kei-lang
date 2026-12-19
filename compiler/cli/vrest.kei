@@ -154,7 +154,7 @@ fn read_verdicts(goals: [Goal], texts: [Str], files: [Str]) -> Verdicts {
                     }
                 } else if tag == "diag" && has && is_diag(rest) {
                     ns = push(ns, diag_note(rest, files))
-                } else if (tag == "hint" || tag == "show" || tag == "input" || tag == "lean") && has && first < len(ns) {
+                } else if (tag == "hint" || tag == "show" || tag == "input" || tag == "replay" || tag == "lean") && has && first < len(ns) {
                     let k = len(ns) - 1
                     ns[k] = with_detail(ns[k], tag, rest, goals[i].name)
                 }
@@ -220,6 +220,9 @@ fn with_detail(n0: Note, tag: Str, rest: Str, func: Str) -> Note {
     var n = n0
     if tag == "hint" {
         n.d.hint = rest
+    } else if tag == "replay" {
+        let uv = cut(rest, " ")
+        n.proof.test_inputs = push(n.proof.test_inputs, Shown { name: uv.before, value: uv.after })
     } else if tag == "show" || tag == "input" {
         let uv = cut(rest, " ")
         let pair = Shown { name: uv.before, value: uv.after }
@@ -614,12 +617,20 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
     var seed_fns = array(0, "")
     var seed_rows = array(0, "")
     var seed_of = array(0, 0)
+    var obj_of = array(0, "")
+    // the counterexamples the harness reads as text (arrays, structs,
+    // strings: roadmap X10), as `NAME {..}` lines; a function's n-th one
+    // is reported after its seeds, which such a function has none of
+    var handed = ""
+    var in_fns = array(0, "")
+    var in_rows = array(0, "")
     var i = 0
     while i < len(ns)
         invariant 0 <= i
         decreases len(ns) - i
     {
         var own = -1
+        var own_obj = ""
         let nt = ns[i]
         let name = fn_of(nt.d.msg)
         let fi = info_index(infos, name)
@@ -655,9 +666,38 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
                     found = k
                 }
                 own = found
+            } else {
+                let obj = input_obj(f, nt.proof.test_inputs)
+                if obj != "" {
+                    let cname = ts[t].name
+                    var k = 0
+                    var found = -1
+                    var j = 0
+                    while j < len(in_fns) && j < len(in_rows)
+                        invariant 0 <= j && 0 <= k && k <= j
+                        decreases len(in_fns) - j
+                    {
+                        if in_fns[j] == cname {
+                            if in_rows[j] == obj && found < 0 {
+                                found = k
+                            }
+                            k = k + 1
+                        }
+                        j = j + 1
+                    }
+                    if found < 0 {
+                        in_fns = push(in_fns, cname)
+                        in_rows = push(in_rows, obj)
+                        handed = handed + cname + " " + obj + "\n"
+                        found = k
+                    }
+                    own = found
+                    own_obj = obj
+                }
             }
         }
         seed_of = push(seed_of, own)
+        obj_of = push(obj_of, own_obj)
         i = i + 1
     }
     if len(targets) == 0 {
@@ -684,7 +724,7 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
         i = i + 1
     }
     let c = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
-    let run = run_harness(io, c, true, skip)
+    let run = run_harness(io, c, true, skip, handed)
     // the results by Kei name
     var res = array(0, json.Null)
     res = []
@@ -718,12 +758,24 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
                 if seed_of[i] >= 0 {
                     own = result_of(res, name, seed_of[i])
                 }
+                // an input the harness could not read was not run
+                if own >= 0 && own < len(res) && member_text(res[own], "status") == "unreadable" {
+                    own = -1
+                }
                 let pbt = result_of(res, name, -1)
                 let inputs = nt.proof.inputs
                 let shown = pairs_text(inputs)
                 if own >= 0 && own < len(res) && member_text(res[own], "status") == "fail" {
                     let r = res[own]
-                    let input = inputs_json(inputs)
+                    var input = inputs_json(inputs)
+                    if i < len(obj_of) && obj_of[i] != "" {
+                        match json.parse(obj_of[i]) {
+                            Ok(v) => {
+                                input = v
+                            }
+                            Err(e) => {}
+                        }
+                    }
                     confirmed = confirm(confirmed, name, input, r)
                     var ms = [member("status", text("reproduced"))]
                     ms = push(ms, member("by", text("counterexample")))
@@ -757,11 +809,15 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
                     // passing says nothing about whether it breaks the code
                     let v = res[pbt]
                     var ms = [member("status", text("not_run"))]
-                    ms = push(ms, member("reason", text("the counterexample's arguments cannot be replayed yet (only Int, Bool and F64 arguments are)")))
+                    ms = push(ms, member("reason", text("the counterexample's arguments could not be made into a test input")))
                     ms = push(ms, member("tests", value_of(v, "tests")))
                     ms = push(ms, member("counterexample_run", json.Bool(false)))
-                    ms = push(ms, member("note", text("not run: the counterexample's arguments cannot be replayed yet, and "
-                        + field_shown(v, "tests") + " generated inputs did not break the contract; run the body by hand on the counterexample to tell a bug in the code from a missing fact in the proof")))
+                    var tested = field_shown(v, "tests") + " generated inputs did not break the contract"
+                    if field_shown(v, "tests") == "0" {
+                        tested = "no generated input met the `requires`"
+                    }
+                    ms = push(ms, member("note", text("not run: the counterexample's arguments could not be made into a test input, and " + tested
+                        + "; run the body by hand on the counterexample to tell a bug in the code from a missing fact in the proof")))
                     rp = json.Obj(ms)
                 } else if pbt >= 0 && pbt < len(res) {
                     let v = res[pbt]
@@ -902,6 +958,51 @@ fn input_row(f: verify.FnInfo, inputs: [Shown]) -> Str {
         j = j + 1
     }
     return row
+}
+
+// The counterexample of f as the harness reads it, `{"p":v,..}` over the
+// parameters other than capabilities, or "" unless one of them is not a
+// scalar (those go in as seeds) and the model gives every value.
+fn input_obj(f: verify.FnInfo, test_inputs: [Shown]) -> Str {
+    var obj = "{"
+    var any = false
+    var n = 0
+    var j = 0
+    while j < len(f.params) && j < len(f.types)
+        invariant 0 <= j && 0 <= n && n <= j
+        decreases len(f.params) - j
+    {
+        let ty = f.types[j]
+        if !is_capability(ty) {
+            if ty != "Int" && ty != "Bool" && ty != "F64" {
+                any = true
+            }
+            var v = ""
+            var k = 0
+            while k < len(test_inputs) && v == ""
+                invariant 0 <= k
+                decreases len(test_inputs) - k
+            {
+                if test_inputs[k].name == f.params[j] {
+                    v = test_inputs[k].value
+                }
+                k = k + 1
+            }
+            if v == "" {
+                return ""
+            }
+            if n > 0 {
+                obj = obj + ","
+            }
+            obj = obj + "\"" + f.params[j] + "\":" + v
+            n = n + 1
+        }
+        j = j + 1
+    }
+    if !any || len(f.params) != len(f.types) {
+        return ""
+    }
+    return obj + "}"
 }
 
 // A harness result with the function's Kei name.

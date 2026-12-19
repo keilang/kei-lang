@@ -71,3 +71,75 @@ static int ks_str_(kei_arr *s, int k, kei_arr **out) {
     }
     return 0;
 }
+/* Reading inputs back (roadmap X10): `kei verify` hands the harness the
+   counterexamples it cannot write as C constants (arrays, structs, enums,
+   strings) on standard input, one `NAME {"param":value,..}` line each, in
+   the JSON the kp_ functions print. kq_ functions read one value at kq_at
+   and return 0 when the text is not one. */
+static const char *kq_at = "";
+static void kq_ws(void) { while (*kq_at == ' ' || *kq_at == '\t') kq_at++; }
+static int kq_lit(const char *s) { kq_ws(); size_t n = strlen(s); if (strncmp(kq_at, s, n) != 0) return 0; kq_at += n; return 1; }
+static int kq_int_(int64_t *out) {
+    kq_ws();
+    const char *p = kq_at; int neg = 0; uint64_t v = 0; int any = 0;
+    if (*p == '-') { neg = 1; p++; }
+    while (*p >= '0' && *p <= '9') { uint64_t d = (uint64_t)(*p - '0'); if (v > (UINT64_MAX - d) / 10) return 0; v = v * 10 + d; p++; any = 1; }
+    if (!any || v > (neg ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX)) return 0;
+    kq_at = p; *out = neg ? (int64_t)(0 - v) : (int64_t)v; return 1;
+}
+static int kq_bool_(bool *out) { if (kq_lit("true")) { *out = true; return 1; } if (kq_lit("false")) { *out = false; return 1; } return 0; }
+static int kq_f64_(double *out) { kq_ws(); char *e; double v = strtod(kq_at, &e); if (e == kq_at || !__builtin_isfinite(v)) return 0; kq_at = e; *out = v; return 1; }
+static int kq_hex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static int kq_str_(kei_arr **out) {
+    kq_ws();
+    if (*kq_at != '"') return 0;
+    const char *p = kq_at + 1; size_t n = 0, cap = 16; unsigned char *b = malloc(cap);
+    if (!b) return 0;
+    for (;;) {
+        int c = (unsigned char)*p++;
+        if (c == '"') break;
+        if (c == 0 || c == '\n') { free(b); return 0; }
+        if (c == '\\') {
+            int e = (unsigned char)*p++;
+            if (e == 'n') c = '\n'; else if (e == 't') c = '\t'; else if (e == 'r') c = '\r';
+            else if (e == '"' || e == '\\' || e == '/') c = e;
+            else if (e == 'u') {
+                int h0 = kq_hex(p[0]), h1 = h0 < 0 ? -1 : kq_hex(p[1]), h2 = h1 < 0 ? -1 : kq_hex(p[2]), h3 = h2 < 0 ? -1 : kq_hex(p[3]);
+                if (h3 < 0 || h0 != 0 || h1 != 0) { free(b); return 0; } /* bytes only */
+                c = h2 * 16 + h3; p += 4;
+            } else { free(b); return 0; }
+        }
+        if (n == cap) { unsigned char *nb = realloc(b, cap *= 2); if (!nb) { free(b); return 0; } b = nb; }
+        b[n++] = (unsigned char)c;
+    }
+    kei_arr *a = kei_arr_alloc((int64_t)n, 1, 0);
+    if (n) memcpy(a->data, b, n);
+    free(b); kq_at = p; *out = a; return 1;
+}
+/* the input lines, when KEI_INPUTS is set */
+static char *kr_inputs = 0;
+static void kr_inputs_load(void) {
+    if (!getenv("KEI_INPUTS")) return;
+    size_t n = 0, cap = 4096; char *b = malloc(cap + 1);
+    if (!b) return;
+    size_t got;
+    while ((got = fread(b + n, 1, cap - n, stdin)) > 0) {
+        n += got;
+        if (n == cap) { char *nb = realloc(b, cap * 2 + 1); if (!nb) break; b = nb; cap *= 2; }
+    }
+    b[n] = 0; kr_inputs = b;
+}
+/* the next input line for function `fn` at or after *pos (its text after
+   the name), or 0 */
+static const char *kr_input_next(const char *fn, const char **pos) {
+    size_t fl = strlen(fn);
+    const char *l = *pos;
+    while (l && *l) {
+        const char *e = strchr(l, '\n');
+        const char *next = e ? e + 1 : l + strlen(l);
+        if (strncmp(l, fn, fl) == 0 && l[fl] == ' ') { *pos = next; return l + fl + 1; }
+        l = next;
+    }
+    *pos = l;
+    return 0;
+}
