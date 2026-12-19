@@ -4,7 +4,7 @@
 // starts from inputs that satisfy its `requires`: for each target row of
 // values, the solver finds the satisfying input nearest to it.
 
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 import "std/os"
 
 // A row of values.

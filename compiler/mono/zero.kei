@@ -4,8 +4,8 @@
 // type. z is never read: it only fixes the element type for code
 // generation and the verifier.
 
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 // A value of type t built from literals, or -1 when none is found within
 // fuel steps (the checker has already rejected types without a finite value).

@@ -8,8 +8,8 @@
 // Types are strings, as in compiler/check: "Int", "[T]", "Name" or
 // "Name<A,B>" (no spaces). Type parameters are plain names (`T`) that the
 // declaration in scope lists.
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 fn small(n: Int) -> Int
     ensures 0 <= result && result <= 1000000000

@@ -10,9 +10,9 @@ import "std/fs"
 import "std/json"
 import "std/encoding"
 import "std/rand"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/gen"
-import "github.com/kunihiko-t/kei-lang/compiler/verify"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/gen"
+import "github.com/keilang/kei-lang/compiler/verify"
 
 // `keifront --cli test [--json] [-n N] [--seed S] [--depth D]
 // [--max-states M] [--sequences Q] [--steps T] PATH`.

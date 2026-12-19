@@ -8,10 +8,10 @@
 // programs proved by `kei verify`. The C file is kept next to OUT as OUT.c.
 // The C compiler is $KEI_CC (split at spaces), else `cc -static`, else `cc`.
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/check"
-import "github.com/kunihiko-t/kei-lang/compiler/mono"
-import "github.com/kunihiko-t/kei-lang/compiler/gen"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/check"
+import "github.com/keilang/kei-lang/compiler/mono"
+import "github.com/keilang/kei-lang/compiler/gen"
 
 fn usage(io: Io) {
     os.eprint(io, "usage: keic [--trusted] [-o OUT] PATH\n")

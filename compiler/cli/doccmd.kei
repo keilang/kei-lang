@@ -4,8 +4,8 @@
 
 import "std/os"
 import "std/fs"
-import "github.com/kunihiko-t/kei-lang/compiler/doc"
-import "github.com/kunihiko-t/kei-lang/compiler/stdlib"
+import "github.com/keilang/kei-lang/compiler/doc"
+import "github.com/keilang/kei-lang/compiler/stdlib"
 
 fn doc_usage() -> Str {
     return "usage: kei doc [PATH...] [--html] [--private] [-o DIR [--check]]\n  PATH: a file, a package directory, DIR/... for every package below DIR,\n        std for the whole standard library, or std/NAME (default .)"

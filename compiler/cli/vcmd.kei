@@ -7,7 +7,7 @@
 
 import "std/json"
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 
 // `keifront --cli verify [--json] [--strict] [--many] [--no-replay]
 // [--no-suggest] [--save-regressions] PROVE-ARGS...`: `--many` puts a

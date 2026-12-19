@@ -4,7 +4,7 @@
 import "std/os"
 import "std/fs"
 import "std/json"
-import "github.com/kunihiko-t/kei-lang/compiler/fmt"
+import "github.com/keilang/kei-lang/compiler/fmt"
 
 fn fmt_usage() -> Str {
     return "usage: kei fmt [--check] [--json] [PATH...]   (PATH: a file or directory, default .)\n       kei fmt --stdout FILE"

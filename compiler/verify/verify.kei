@@ -10,9 +10,9 @@
 // Terms are SMT-LIB2 text and types are strings, as in compiler/check
 // ("Int", "Bool", "()", "[T]" or a declared name). Facts are interned: an
 // assumption list is a list of fact ids, so equal facts are stored once.
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
-import "github.com/kunihiko-t/kei-lang/compiler/check"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/check"
 
 // ---- an index from strings to ints (first entry wins)
 

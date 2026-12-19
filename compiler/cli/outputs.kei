@@ -7,7 +7,7 @@ import "std/fs"
 import "std/json"
 import "std/encoding"
 import "std/rand"
-import "github.com/kunihiko-t/kei-lang/compiler/gen"
+import "github.com/keilang/kei-lang/compiler/gen"
 
 // The random inputs of each function after its seeds.
 fn output_inputs() -> Int {

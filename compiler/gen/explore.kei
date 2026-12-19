@@ -10,8 +10,8 @@
 // The binary takes `PROTOCOL DEPTH MUTANT MAX_STATES` (MUTANT is an action
 // index, or -1), or `actor WHICH SEQUENCES LENGTH SEED`, and prints one
 // JSON line.
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/load"
 
 // An action parameter: an Int in `lo(..)..hi(..)` (spec fns over the state
 // and the earlier parameters), or with lo "" a Bool or an enum without

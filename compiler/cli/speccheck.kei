@@ -7,8 +7,8 @@
 import "std/os"
 import "std/time"
 import "std/json"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/verify"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/verify"
 
 // A request to a serving process: `setup` (a `?seed` line, or "") is sent
 // first when the process has not had it yet; `line` is the request.

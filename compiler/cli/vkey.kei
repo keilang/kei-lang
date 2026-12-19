@@ -7,7 +7,7 @@
 // has the same key in its own package and as a dependency of another.
 // The bytes hashed are read from the `kei core` text.
 
-import "github.com/kunihiko-t/kei-lang/compiler/verify"
+import "github.com/keilang/kei-lang/compiler/verify"
 import "std/crypto"
 import "std/encoding"
 
