@@ -1,0 +1,77 @@
+// Array work: merge sort 1,000,000 pseudo-random integers (bottom-up, with
+// one scratch array), five times.
+fn main(io: Io) {
+    let n = 1000000
+    var round = 0
+    var check = 0
+    while round < 5
+        invariant 0 <= round && round <= 5 && 0 <= check && check < 1000000007
+        decreases 5 - round
+    {
+        var a = array(n, 0)
+        var x = 12345 + round
+        var i = 0
+        while i < n
+            invariant 0 <= i && i <= n && len(a) == n && 0 <= x && x < 2147483648
+            decreases n - i
+        {
+            x = (x * 1103515245 + 12345) % 2147483648
+            a[i] = x
+            i = i + 1
+        }
+        var b = array(n, 0)
+        var w = 1
+        while w < n
+            invariant 1 <= w && len(a) == n && len(b) == n
+            decreases n - w
+        {
+            var lo = 0
+            while lo < n
+                invariant 0 <= lo && len(a) == n && len(b) == n
+                decreases n - lo
+            {
+                let mid = if lo + w < n { lo + w } else { n }
+                let hi = if mid + w < n { mid + w } else { n }
+                var p = lo
+                var q = mid
+                var k = lo
+                while k < hi
+                    invariant lo <= p && p <= mid && mid <= q && q <= hi && hi <= n && k == p + q - mid
+                    invariant len(a) == n && len(b) == n
+                    decreases hi - k
+                {
+                    if q >= hi || (p < mid && a[p] <= a[q]) {
+                        b[k] = a[p]
+                        p = p + 1
+                    } else {
+                        b[k] = a[q]
+                        q = q + 1
+                    }
+                    k = k + 1
+                }
+                lo = hi
+            }
+            let t = a
+            a = b
+            b = t
+            w = if w < n { w * 2 } else { n }
+        }
+        var ok = true
+        i = 1
+        while i < n
+            invariant 1 <= i && i <= n && len(a) == n
+            decreases n - i
+        {
+            if a[i - 1] > a[i] {
+                ok = false
+            }
+            i = i + 1
+        }
+        let v = a[n / 2]
+        if ok && 0 <= v {
+            check = (check + v % 1000000007) % 1000000007
+        }
+        round = round + 1
+    }
+    println(io, check)
+}

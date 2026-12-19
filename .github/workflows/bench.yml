@@ -4,14 +4,22 @@ name: Bench
 # base commit's kei, runs both on the same runner, and fails on a regression in
 # run time, binary size or build (verify) time. C / Go / Rust / Zig versions of
 # the same programs are run alongside for reference (they never fail the job).
+# A run time 10% or more slower than the base is a warning. On a push to main,
+# the results table in bench/README.md is rewritten and committed.
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   bench:
     runs-on: ubuntu-latest
+    permissions:
+      # to commit the refreshed results table on a push to main
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,11 +55,26 @@ jobs:
           sh ../base/tools/bootstrap.sh ../base/target/kei
       - name: Run benchmarks
         run: |
+          readme=
+          if [ "${{ github.event_name }}" = push ]; then readme="--readme bench/README.md"; fi
           python bench/bench.py --base ../base/target/kei --refs --verify \
-            --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY"
+            --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY" $readme
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bench
           path: bench.json
           if-no-files-found: ignore
+      - name: Commit the results table
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git diff --quiet bench/README.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "bench: results at ${GITHUB_SHA::12}" bench/README.md
+          # main may have moved while the benchmarks ran: retry on top of it
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

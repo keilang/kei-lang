@@ -4,12 +4,15 @@
     bench/bench.py                         # measure ./target/kei
     bench/bench.py --refs                  # also C / Go / Rust / Zig references
     bench/bench.py --base /path/to/kei     # compare with another kei; exit 1 on regression
+    bench/bench.py --refs --readme bench/README.md   # rewrite the results table
 
 With --base, every benchmark is built by both compilers and the binaries are
 run interleaved on the same machine, so the comparison does not depend on how
 fast the machine is. A regression is reported when the new compiler is slower
 or bigger than the base by more than the thresholds below (and by more than a
 small absolute amount, so that noise on tiny timings does not fail the run).
+A smaller slowdown in run time (+10%) is reported as a warning, which shows in
+the job summary and as a GitHub annotation but does not fail the run.
 """
 
 import argparse
@@ -23,10 +26,25 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BENCHES = ["sieve", "records", "strings", "maps", "hashmap"]
+# name -> what it exercises (shown in the README table)
+BENCHES = {
+    "sieve": "array loops (sieve of Eratosthenes)",
+    "records": "in-place updates on an array of structs",
+    "strings": "string building and scanning",
+    "maps": "hash maps with string and integer keys",
+    "hashmap": "generic hash map with struct keys",
+    "trees": "allocating and walking recursive trees",
+    "msort": "merge sort of a million integers",
+    "collatz": "integer arithmetic (Collatz chains)",
+    "json": "parsing and encoding JSON (std/json)",
+    "http": "parsing requests and writing responses (std/http)",
+}
+README_BEGIN = "<!-- bench:results:begin -->"
+README_END = "<!-- bench:results:end -->"
 
 # Thresholds: relative slowdown and absolute floor.
 RUN_REL, RUN_ABS = 0.20, 0.010  # run time: +20% and +10 ms
+WARN_REL, WARN_ABS = 0.10, 0.005  # run time warning: +10% and +5 ms
 SIZE_REL = 0.05  # binary size: +5%
 BUILD_REL, BUILD_ABS = 0.50, 1.0  # build/verify time: +50% and +1 s
 BUILD_RUNS = 3  # interleaved build/verify rounds when comparing against --base
@@ -71,7 +89,7 @@ def build_benches(kei, base_kei, out, notes):
     # Warm up z3 / zig cc caches before timing so the first build does not
     # pay cold libc/compiler-rt compilation cost on a fresh CI runner.
     if BENCHES:
-        timed([kei, "build", f"bench/{BENCHES[0]}.kei", "-o", os.path.join(out, "_warmup")])
+        timed([kei, "build", f"bench/{next(iter(BENCHES))}.kei", "-o", os.path.join(out, "_warmup")])
 
     new = {}
     base = {} if base_kei else None
@@ -188,6 +206,36 @@ def measure_verify_warm(kei):
     return {} if dt is None else {"warm": dt}
 
 
+def readme_table(rows, langs, runs):
+    """The results table for bench/README.md: Kei and every reference, in seconds."""
+    names = {"c": "C", "go": "Go", "rust": "Rust", "zig": "Zig"}
+    head = ["bench", "what it measures", "Kei"] + [names.get(lang, lang) for lang in langs] + ["Kei binary (bytes)"]
+    lines = ["| " + " | ".join(head) + " |", "|---|---|" + "---:|" * (len(head) - 2)]
+    for r in rows:
+        c = [r["bench"], BENCHES[r["bench"]], f"{r['run_s']:.2f} s"]
+        c += [f"{r['refs'][lang]:.2f} s" if lang in r["refs"] else "—" for lang in langs]
+        c += [str(r["size"])]
+        lines.append("| " + " | ".join(c) + " |")
+    where = "a GitHub Actions `ubuntu-latest` runner" if os.environ.get("GITHUB_ACTIONS") else "this machine"
+    commit = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    tail = f"Run time, median of {runs} interleaved runs on {where}"
+    if commit:
+        tail += f", at commit `{commit}`"
+    return "\n".join(lines) + "\n\n" + tail + ". A dash means there is no reference in that language.\n"
+
+
+def write_readme(path, rows, langs, runs):
+    """Replace the text between README_BEGIN and README_END in `path`."""
+    with open(path) as f:
+        text = f.read()
+    i, j = text.find(README_BEGIN), text.find(README_END)
+    if i < 0 or j < i:
+        sys.exit(f"{path}: no {README_BEGIN} ... {README_END} block")
+    text = text[: i + len(README_BEGIN)] + "\n" + readme_table(rows, langs, runs) + text[j:]
+    with open(path, "w") as f:
+        f.write(text)
+
+
 def pct(new_v, base_v):
     if base_v <= 0:
         return "—"
@@ -203,6 +251,7 @@ def main():
     ap.add_argument("--verify", action="store_true", help="also time `kei verify compiler/...`")
     ap.add_argument("--json", help="write results as JSON to this file")
     ap.add_argument("--markdown", help="append a Markdown report to this file")
+    ap.add_argument("--readme", help="rewrite the results table between the bench:results markers in this file")
     a = ap.parse_args()
 
     kei = os.path.abspath(a.kei)
@@ -236,6 +285,7 @@ def main():
         vt = measure_verify(kei, base_kei, notes) if a.verify else {}
 
     rows = []
+    warnings = []
     for b in BENCHES:
         r = {
             "bench": b,
@@ -248,6 +298,9 @@ def main():
             r.update(base_run_s=med[("base", b)], base_size=base[b][2], base_build_s=base[b][1])
             if r["run_s"] > r["base_run_s"] * (1 + RUN_REL) and r["run_s"] - r["base_run_s"] > RUN_ABS:
                 problems.append(f"{b}: run time {r['base_run_s']:.3f}s -> {r['run_s']:.3f}s")
+            elif r["run_s"] > r["base_run_s"] * (1 + WARN_REL) and r["run_s"] - r["base_run_s"] > WARN_ABS:
+                warnings.append(f"{b}: run time {r['base_run_s']:.3f}s -> {r['run_s']:.3f}s "
+                                f"({pct(r['run_s'], r['base_run_s'])})")
             if r["size"] > r["base_size"] * (1 + SIZE_REL):
                 problems.append(f"{b}: binary size {r['base_size']} -> {r['size']} bytes")
             if r["build_s"] > r["base_build_s"] * (1 + BUILD_REL) and r["build_s"] - r["base_build_s"] > BUILD_ABS:
@@ -293,14 +346,21 @@ def main():
         report += "\n**Notes:**\n" + "".join(f"- {n}\n" for n in notes)
     if problems:
         report += "\n**Regressions:**\n" + "".join(f"- {p}\n" for p in problems)
-    elif base is not None:
+    if warnings:
+        report += "\n**Warnings** (slower by 10% or more):\n" + "".join(f"- {w}\n" for w in warnings)
+    if base is not None and not problems and not warnings:
         report += "\nNo regression against the base.\n"
     print(report)
+    if os.environ.get("GITHUB_ACTIONS"):
+        for w in warnings:
+            print(f"::warning title=Benchmark slower::{w}")
+    if a.readme:
+        write_readme(a.readme, rows, langs, a.runs)
     if a.markdown:
         with open(a.markdown, "a") as f:
             f.write("## Benchmarks\n\n" + report + "\n")
     if a.json:
-        out_data = {"rows": rows, "verify_s": vt, "problems": problems}
+        out_data = {"rows": rows, "verify_s": vt, "problems": problems, "warnings": warnings}
         if notes:
             out_data["notes"] = notes
         with open(a.json, "w") as f:

@@ -1,0 +1,41 @@
+// Integer arithmetic: the longest Collatz chain that starts below 3,000,000.
+fn steps(start: Int) -> Int
+    requires 1 <= start
+    ensures 0 <= result
+{
+    var x = start
+    var n = 0
+    while x != 1 && n < 10000
+        invariant 1 <= x && 0 <= n && n <= 10000
+        decreases 10000 - n
+    {
+        if x % 2 == 0 {
+            x = x / 2
+        } else if x < 1000000000000000 {
+            x = 3 * x + 1
+        } else {
+            return n
+        }
+        n = n + 1
+    }
+    return n
+}
+
+fn main(io: Io) {
+    var best = 0
+    var arg = 1
+    var i = 1
+    while i < 3000000
+        invariant 1 <= i && i <= 3000000 && 0 <= best && 1 <= arg
+        decreases 3000000 - i
+    {
+        let s = steps(i)
+        if s > best {
+            best = s
+            arg = i
+        }
+        i = i + 1
+    }
+    println(io, arg)
+    println(io, best)
+}

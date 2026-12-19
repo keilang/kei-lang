@@ -1,0 +1,74 @@
+// JSON: parse a 2,000-record document (std/json), read a field of every
+// record and encode it back, 100 times.
+import "std/json"
+import "std/strings"
+
+fn record(i: Int) -> Str
+    requires 0 <= i && i < 1000000
+{
+    return "{\"id\": " + to_str(i) + ", \"name\": \"user " + to_str(i) + "\", \"active\": "
+        + (if i % 3 == 0 { "true" } else { "false" }) + ", \"score\": " + to_str(i % 97) + ".5, \"tags\": [\"a\", \"bc\", \"d\\u00e9f\"], \"parent\": null}"
+}
+
+fn main(io: Io) {
+    var parts: [Str] = []
+    var i = 0
+    while i < 2000
+        invariant 0 <= i && i <= 2000
+        decreases 2000 - i
+    {
+        parts = push(parts, record(i))
+        i = i + 1
+    }
+    let doc = "[" + strings.join(parts, ",\n ") + "]"
+    var ids = 0
+    var bytes = 0
+    var r = 0
+    while r < 100
+        invariant 0 <= r && r <= 100 && 0 <= ids && ids <= 1000000000000 && 0 <= bytes && bytes <= 1000000000000
+        decreases 100 - r
+    {
+        match json.parse(doc) {
+            Ok(v) => {
+                let n = json.size(v)
+                var k = 0
+                while k < n
+                    invariant 0 <= k && 0 <= ids && ids <= 1000000000000
+                    decreases n - k
+                {
+                    match json.at(v, k) {
+                        Some(rec) => {
+                            match json.get(rec, "id") {
+                                Some(id) => {
+                                    match json.as_int(id) {
+                                        Some(x) => {
+                                            if 0 <= x && x <= 1000000 && ids <= 999999000000 {
+                                                ids = ids + x
+                                            }
+                                        }
+                                        None => {}
+                                    }
+                                }
+                                None => {}
+                            }
+                        }
+                        None => {}
+                    }
+                    k = k + 1
+                }
+                match json.encode(v) {
+                    Ok(out) => {
+                        if bytes <= 999000000000 && len(out) <= 1000000000 {
+                            bytes = bytes + len(out)
+                        }
+                    }
+                    Err(e) => {}
+                }
+            }
+            Err(e) => {}
+        }
+        r = r + 1
+    }
+    println(io, ids)
+    println(io, bytes)
+}

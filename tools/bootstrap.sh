@@ -32,7 +32,7 @@ compile() {
     c=$1
     o=$2
     shift 2
-    set -- "$@" -DKEI_NO_FIBERS -std=gnu11 -fwrapv -w -fno-asynchronous-unwind-tables -fno-unwind-tables
+    set -- "$@" -DKEI_NO_FIBERS -std=gnu11 -fwrapv -ffp-contract=off -w -fno-asynchronous-unwind-tables -fno-unwind-tables
     if [ -n "$darwin" ]; then
         set -- "$@" -Wl,-dead_strip
     else

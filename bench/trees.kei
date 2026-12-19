@@ -1,0 +1,62 @@
+// Recursive data: build and walk many complete binary trees (allocation,
+// pattern matching and recursion on an enum).
+enum Tree { Leaf, Node(Tree, Tree) }
+
+fn make(depth: Int) -> Tree
+    requires 0 <= depth && depth <= 30
+    decreases depth
+{
+    if depth == 0 {
+        return Node(Leaf, Leaf)
+    }
+    return Node(make(depth - 1), make(depth - 1))
+}
+
+// The number of nodes, capped so the sum cannot overflow.
+fn count(t: Tree) -> Int
+    ensures 0 <= result && result <= 1000000000
+    decreases t
+{
+    match t {
+        Leaf => { return 0 }
+        Node(l, r) => {
+            let n = 1 + count(l) + count(r)
+            if n > 1000000000 {
+                return 1000000000
+            }
+            return n
+        }
+    }
+}
+
+fn main(io: Io) {
+    let long_lived = make(16)
+    var total = 0
+    var d = 4
+    var iters = 32768
+    while d <= 16
+        invariant 4 <= d && d <= 18 && 0 <= iters && iters <= 32768 && 0 <= total && total <= 1000000000000
+        decreases 18 - d
+    {
+        var i = 0
+        var sum = 0
+        while i < iters
+            invariant 0 <= i && i <= iters && 0 <= sum && sum <= 1000000000
+            decreases iters - i
+        {
+            let n = count(make(d))
+            if sum <= 1000000000 - n {
+                sum = sum + n
+            }
+            i = i + 1
+        }
+        println(io, sum)
+        if total <= 999000000000 {
+            total = total + sum
+        }
+        iters = iters / 4
+        d = d + 2
+    }
+    println(io, count(long_lived))
+    println(io, total)
+}

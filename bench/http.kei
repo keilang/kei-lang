@@ -1,0 +1,64 @@
+// HTTP: parse 300,000 request heads (std/http), route them, read a query
+// parameter and serialize the JSON responses.
+import "std/http"
+
+fn request(i: Int) -> Str
+    requires 0 <= i && i < 1000000
+{
+    return "GET /users/" + to_str(i % 1000) + "/posts?page=" + to_str(i % 7) + "&sort=new HTTP/1.1\r\n"
+        + "Host: example.com\r\nUser-Agent: bench/1.0\r\nAccept: application/json\r\n"
+        + "Accept-Encoding: gzip, deflate\r\nCookie: session=abc" + to_str(i) + "\r\nConnection: keep-alive\r\n\r\n"
+}
+
+fn main(io: Io) {
+    var reqs: [Str] = []
+    var i = 0
+    while i < 1000
+        invariant 0 <= i && i <= 1000 && len(reqs) == i
+        decreases 1000 - i
+    {
+        reqs = push(reqs, request(i))
+        i = i + 1
+    }
+    let lim = http.default_limits()
+    var matched = 0
+    var pages = 0
+    var bytes = 0
+    var n = 0
+    while n < 300000
+        invariant 0 <= n && n <= 300000 && 0 <= matched && matched <= n && 0 <= pages && pages <= 1000000000
+        invariant 0 <= bytes && bytes <= 1000000000000 && len(reqs) == 1000
+        decreases 300000 - n
+    {
+        let buf = reqs[n % 1000]
+        match http.parse_head(buf, lim) {
+            http.Parsed(r, used) => {
+                match http.route_match("/users/:id/posts", r.path) {
+                    Some(caps) => {
+                        matched = matched + 1
+                        var page = "1"
+                        match http.query_get(r.query, "page") {
+                            http.Found(v) => { page = v }
+                            _ => {}
+                        }
+                        if pages < 1000000000 - 10 && len(page) == 1 && 48 <= page[0] && page[0] <= 57 {
+                            pages = pages + page[0] - 48
+                        }
+                        let id = if len(caps) > 0 { caps[0] } else { "" }
+                        let body = "{\"user\":\"" + id + "\",\"page\":" + page + ",\"keep\":" + (if r.keep_alive { "true" } else { "false" }) + "}"
+                        let out = http.serialize(http.json(200, body), false, r.keep_alive, "")
+                        if bytes < 999000000000 && len(out) < 1000000 {
+                            bytes = bytes + len(out)
+                        }
+                    }
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+        n = n + 1
+    }
+    println(io, matched)
+    println(io, pages)
+    println(io, bytes)
+}
