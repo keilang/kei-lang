@@ -5,9 +5,9 @@
 **AI writes the code, the machine proves it, humans read only the specification.**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (v0.1)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
+`status: prototype (v0.3)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
-English · [日本語](README.md)
+English · [日本語](README.md) · [Website](https://kunihiko-t.github.io/kei-lang/en/)
 
 </div>
 
@@ -351,7 +351,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 
 ## Current limitations
 
-Kei 0.1 is a **research prototype**, not ready for production.
+Kei 0.3 is a **research prototype**, not ready for production.
 
 - `Eq`, `Ord`, `Hash` and `Show` are the only constraints: no user-defined constraints, and no directly nested arrays (`[[T]]`).
 - A task that does I/O uses one OS thread. For tens of thousands of connections at once, use the event loop of `http.serve`.

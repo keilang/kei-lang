@@ -56,6 +56,7 @@ docs/                           リサーチ・設計・リファレンス
 - `kei __regen`: `std/`・`runtime/`・`docs/spec/` の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）
 - `kei __seed > compiler/seed/keifront.c`: `compiler/` の変更後に seed を再生成（`kei __seed --check` で確認のみ）。`tools/bootstrap.sh` は seed が古いと、seed から作った `kei` で現在のソースの C を生成してからもう一度ビルドします
 - `kei build compiler/testrun -o target/testrun && target/testrun [FILTER]`: `tests/cases/*.json` の宣言的なテストケースを実行。新しいテストはここにケースとして追加してください（書き方は `tests/cases/README.md` を参照）
+- `site/`: GitHub Pages のページ（日本語の `index.html` と英語の `en/index.html`、共通の `style.css`）。`main` にマージされると `.github/workflows/pages.yml` が公開します。速度の数値は `bench/bench.py --refs` の実測なので、更新するときは測定環境の段落も合わせて直してください
 - `KEI_REGEN=1 target/testrun golden driver`: `examples/` の義務の一覧（`tests/golden/obligations.txt`）と引数の読み方の記録（`tests/golden/driver.txt`）を再生成。義務の増減は検証器の健全性にかかわるため、意図した変更であることを PR で説明してください
 
 ## コミット

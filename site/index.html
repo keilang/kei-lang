@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kei: 証明できたプログラムだけをビルドする言語</title>
+<meta name="description" content="Kei は、関数の契約をコンパイラが Z3 で証明し、同じ契約からテストを生成し、すべて証明できたときだけ静的バイナリを作るプログラミング言語です。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b8321c'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' fill='%23fdfbf7' font-family='sans-serif'%3E%E5%A5%91%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<header class="wrap nav">
+  <a class="logo" href="./"><span class="seal" aria-hidden="true">契</span>Kei</a>
+  <nav class="nav-links"><a href="#how">使い方</a><a href="#agents">AI と使う</a><a href="#speed">速度</a><a href="#self">セルフホスト</a><a class="lang" href="en/">English</a><a class="gh" href="https://github.com/kunihiko-t/kei-lang">GitHub</a></nav>
+</header>
+<main>
+<div class="wrap hero">
+  <div>
+    <h1><span class="nb">証明できた</span><span class="nb">プログラムだけを、</span><span class="nb">バイナリにする</span></h1>
+    <p class="lede">Kei は契約（<code>requires</code>・<code>ensures</code>）を書く言語です。コンパイラは契約を SMT ソルバー Z3 で証明し、同じ契約からテストを生成し、すべての関数が証明できたときだけ実行時検査のない静的バイナリを作ります。人が読むのは契約と、証明できなかった箇所だけです。</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="https://github.com/kunihiko-t/kei-lang#インストールと使い方">はじめる</a>
+      <a class="btn btn-secondary" href="https://github.com/kunihiko-t/kei-lang">GitHub で見る</a>
+    </div>
+    <div class="install"><span class="prompt">$</span><code>curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh</code></div>
+  </div>
+  <div class="window" role="img" aria-label="kei verify">
+    <div class="window-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">midpoint.kei</span></div>
+    <div class="step"><pre><span class="k">fn</span> midpoint(lo: Int, hi: Int) -&gt; Int
+    <span class="c">requires lo &lt;= hi</span>
+    <span class="c">ensures lo &lt;= result &amp;&amp; result &lt;= hi</span>
+{
+    <span class="k">return</span> <span class="hl">(lo + hi)</span> / 2
+}</pre></div>
+<div class="step"><pre><span class="m">$</span> kei verify midpoint.kei
+<span class="err">error[K0301]</span>: in `midpoint`: cannot prove integer overflow
+  counterexample: lo = 1, hi = 9223372036854775807
+  confirmed by running it: fails at line 5
+<span class="m">  FAILED   function `midpoint` (3/4 obligations)</span></pre></div>
+<div class="step"><pre><span class="m">$</span> kei verify midpoint.kei   <span class="m">// after the fix</span>
+<span class="qed">∎</span> <span class="ok">proved</span>   function `midpoint` (5/5 obligations)
+<span class="m">$</span> kei build midpoint.kei
+built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
+  </div>
+</div>
+
+<section id="how"><div class="wrap">
+  <p class="eyebrow">使い方</p>
+  <h2>契約を書き、機械に確かめさせる</h2>
+  <p class="intro">コードを書く前にシグネチャと契約を書きます。あとは 4 つのコマンドが、意味・実行結果・配布物の順に確かめます。</p>
+  <div class="steps"><div class="step-card"><span class="cmd">kei verify</span><h3>証明する</h3><p>オーバーフロー・ゼロ除算・範囲外アクセス・ループの停止は、書かなくても証明の対象です。証明できなければ反例を実行して、本当に失敗するかを確かめます。</p></div><div class="step-card"><span class="cmd">kei test</span><h3>テストする</h3><p>契約からプロパティテストを生成し、コンパイルしたバイナリを境界値・ソルバーが選んだ値・乱数で動かします。失敗は最小の入力に縮めて報告します。</p></div><div class="step-card"><span class="cmd">kei build</span><h3>ビルドする</h3><p>すべて証明できた関数は実行時検査を外し、C を経由して GC も VM もない静的バイナリにします。Linux・macOS・Windows・arm64 にクロスビルドできます。</p></div><div class="step-card"><span class="cmd">kei review</span><h3>レビューする</h3><p>証明書（<code>kei cert</code>）の差分から、人が読むべき変更と機械が保証した変更を分けて PR に並べます。</p></div></div>
+</div></section>
+
+<section id="agents"><div class="wrap">
+  <p class="eyebrow">AI と使う</p>
+  <h2>エージェントが迷わない言語</h2>
+  <p class="intro">Kei はコードの大半を AI が書く前提で作っています。診断は機械が読める形で返り、逃げ道は記録に残ります。</p>
+  <div class="facts"><div class="fact"><div><h3>診断はそのまま直せる</h3><p>安定したエラーコード、反例の値、修正案の編集内容を <code>--json</code> で返します。<code>kei fix</code> は、エラーを減らす修正案だけを当てます。</p></div></div><div class="fact"><div><h3>仕様そのものを疑う</h3><p><code>--spec-check</code> は矛盾した <code>requires</code>、型から自明な <code>ensures</code>、変異させても通る本体を見つけます。</p></div></div><div class="fact"><div><h3>一度で読める言語仕様</h3><p><code>kei spec</code> は、モデルが一度に読める完全な言語リファレンスと証明パターンを出します。<code>kei mcp</code> でエージェントから全コマンドを呼べます。</p></div></div><div class="fact"><div><h3>逃げ道は消えない</h3><p><code>--no-verify</code>・タイムアウトの延長・<code>extern</code> は <code>--strict</code> が拒否し、証明書に残ります。CI は保証が下がった PR を止めます。</p></div></div><div class="fact"><div><h3>外界に触れる関数は見える</h3><p>I/O は <code>Fs</code>・<code>Net</code>・<code>Clock</code> などのケイパビリティを受け取った関数だけができます。シグネチャを見れば何に触れるかがわかります。</p></div></div><div class="fact"><div><h3>状態機械も確かめる</h3><p><code>protocol</code> の到達可能な状態を探索し、不変条件を帰納法で証明します。実装の <code>actor</code> は手続きごとに一致を証明します。</p></div></div></div>
+</div></section>
+
+<section id="speed"><div class="wrap">
+  <p class="eyebrow">速度</p>
+  <h2>証明しても遅くならない</h2>
+  <p class="intro">証明できた範囲では実行時検査を外すので、生成するコードは C と同じ土俵に立ちます。数字はすべて同じマシンでの実測です。短いほど速く、Kei を朱色で示します。</p>
+  <div class="bench">
+    <div class="chart">
+      <h3>実行時間</h3>
+      <p class="note">7 回を交互に実行した中央値（秒）。Rust と Zig の参照実装がないベンチマークは Go と比べています。</p>
+      <div class="group"><div class="group-name">sieve · 配列のループ（エラトステネスの篩）</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:80.8%"></span></span><span class="v">0.59 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:89.0%"></span></span><span class="v">0.66 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:95.8%"></span></span><span class="v">0.70 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:98.4%"></span></span><span class="v">0.72 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.74 s</span></div></div><div class="group"><div class="group-name">records · 構造体の配列のその場更新</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:66.8%"></span></span><span class="v">0.19 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:60.2%"></span></span><span class="v">0.17 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:63.7%"></span></span><span class="v">0.18 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.29 s</span></div></div><div class="group"><div class="group-name">strings · 文字列の組み立て</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:17.5%"></span></span><span class="v">0.20 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:55.9%"></span></span><span class="v">0.64 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:57.3%"></span></span><span class="v">0.66 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.15 s</span></div></div><div class="group"><div class="group-name">maps · 文字列キーと整数キーのマップ（std/strmap・std/intmap）</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:88.0%"></span></span><span class="v">0.43 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.49 s</span></div></div><div class="group"><div class="group-name">hashmap · ジェネリックなハッシュマップ（std/hashmap）</div><div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:58.0%"></span></span><span class="v">0.41 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.70 s</span></div></div>
+    </div>
+    <div class="side">
+      <div class="table-card">
+        <h3>1 行足してからの再ビルド</h3>
+        <p class="note">関数を 1 つ足して、ビルドし直すまで（秒、5 回の中央値）。Kei は新しい関数の証明を含みます。</p>
+        <table><thead><tr><th>ベンチマーク</th><th class="n">Kei</th><th class="n">Go</th></tr></thead><tbody>
+<tr><td class="mono">sieve</td><td class="n win">0.09</td><td class="n">0.13</td></tr>
+<tr><td class="mono">records</td><td class="n win">0.07</td><td class="n">0.14</td></tr>
+<tr><td class="mono">strings</td><td class="n win">0.06</td><td class="n">0.12</td></tr>
+<tr><td class="mono">maps</td><td class="n">0.28</td><td class="n">0.13</td></tr>
+<tr><td class="mono">hashmap</td><td class="n">0.16</td><td class="n">0.13</td></tr>
+        </tbody></table>
+      </div>
+      <div class="table-card">
+        <h3>キャッシュなしのビルド</h3>
+        <p class="note">Kei はすべての証明を含み、Go は標準ライブラリのビルドを含みます（秒）。</p>
+        <table><thead><tr><th>ベンチマーク</th><th class="n">Kei</th><th class="n">Go</th></tr></thead><tbody>
+<tr><td class="mono">sieve</td><td class="n win">0.19</td><td class="n">3.99</td></tr>
+<tr><td class="mono">maps</td><td class="n win">1.99</td><td class="n">3.51</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+  </div>
+  <p class="env">測定環境: Linux コンテナ、Intel Xeon 2.30 GHz の 4 vCPU。Kei 0.3.0（生成した C を Zig 0.17.1 の <code>zig cc</code> で、このマシンの CPU 向けにビルド）、Go 1.24.7、Rust 1.97.0（<code>-C opt-level=3</code>）、Zig 0.17.1（<code>ReleaseFast</code>）、gcc 13.3（<code>-O2</code>）。records は Rust と Zig のほうが少し速く、maps の再ビルドは Go のほうが速い結果でした。計測には <a href="https://github.com/kunihiko-t/kei-lang/tree/main/bench">bench/bench.py</a> を使っており、手元でも再現できます。</p>
+</div></section>
+
+<section id="self"><div class="wrap boot">
+  <div>
+    <p class="eyebrow">セルフホスト</p>
+    <h2>Kei は Kei で書かれている</h2>
+    <p class="intro" style="margin-bottom:16px">コンパイラ全体が <code>compiler/</code> にある Kei のプログラムで、すべての関数が証明済みです。構文解析・型検査・検証条件の生成・C 生成・コマンドの処理まで、すべて Kei です。ほかの言語で書かれているのは、生成するプログラムが使う C の実行時ライブラリだけです。</p><p class="intro" style="margin-bottom:16px">コンパイラが自分自身から生成した C（seed）を C コンパイラでビルドすれば <code>kei</code> ができます。そうして作った <code>kei</code> が seed と一字一句同じ C を書き出すことを、CI が Linux と macOS で毎回確かめます。</p>
+  </div>
+  <div class="window" role="img" aria-label="bootstrap">
+    <div class="window-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">kei-lang</span></div>
+    <div class="step"><pre><span class="m">$</span> sh tools/bootstrap.sh
+built target/kei
+<span class="m">$</span> target/kei __seed &gt; seed.c
+<span class="m">$</span> cmp seed.c compiler/seed/keifront.c &amp;&amp; echo same
+same
+<span class="m">$</span> target/kei verify compiler/...
+<span class="qed">∎</span> <span class="ok">verification succeeded</span></pre></div>
+  </div>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <span>Kei は研究用のプロトタイプです（v0.3.0）。本番での利用はまだ想定していません。</span>
+  <span><a href="https://github.com/kunihiko-t/kei-lang">GitHub</a> · MIT または Apache-2.0</span>
+</div></footer>
+</body>
+</html>
