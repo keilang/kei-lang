@@ -5,9 +5,9 @@
 **AI が書き、機械が証明し、人間は仕様だけを読む。**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (v0.1)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
+`status: prototype (v0.3)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
-[English](README.en.md) · 日本語
+[English](README.en.md) · 日本語 · [サイト](https://kunihiko-t.github.io/kei-lang/)
 
 </div>
 
@@ -351,7 +351,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 
 ## 現時点の制限
 
-Kei 0.1 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
+Kei 0.3 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
 
 - 制約は `Eq`・`Ord`・`Hash`・`Show` だけで、ユーザー定義の制約と直接の入れ子配列（`[[T]]`）は未対応です
 - I/O をするタスクは、1 つのタスクに 1 つの OS スレッドを使います。数万の同時接続には、イベントループの `http.serve` を使ってください
