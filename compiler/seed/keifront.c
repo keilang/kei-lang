@@ -1,4 +1,4 @@
-/* keifront, compiled by itself from compiler/ (sources bd5fea3e25ab551b); `kei __seed` writes it */
+/* keifront, compiled by itself from compiler/ (sources 31591a593ebf25b3); `kei __seed` writes it */
 #define KEI_THREADS 1
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* accept4 */
