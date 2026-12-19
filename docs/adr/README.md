@@ -81,6 +81,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0076](0076-benchmark-suite-and-regression-warnings.md) | ベンチは 10 本に増やし、10% の悪化を警告し、表は main への push で書き直す | 採用 |
 | [0077](0077-ownership-moves-and-borrows.md) | 生成する C は、借用・最後の使用での移動・フィールドの取り出しで参照カウントを減らす | 採用 |
 | [0078](0078-pool-buffers-of-any-element-size.md) | 小さなバッファは要素の大きさによらず空きリストに戻し、空きリストは大きさで上限を決める | 採用 |
+| [0079](0079-compact-boxes-for-recursive-types.md) | 再帰的な型の箱は、参照カウントと値だけの専用の表現にする | 採用 |
 
 ## 書き方
 

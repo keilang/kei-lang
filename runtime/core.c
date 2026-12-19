@@ -242,6 +242,60 @@ static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
     if (!a || !KEI_RC_DROPS(a)) return;
     kei_release_slow(a, release_elem);
 }
+/* A box: the payload of a recursive type (ADR 0010), one value behind a
+   reference count and nothing else (ADR 0079). Boxes are never written
+   after they are made, so they need no copy on write. Free boxes are kept
+   in lists by size, in steps of 16 bytes up to 256, each up to
+   KEI_POOL_KEEP bytes. */
+typedef struct kei_box { union { int64_t rc; struct kei_box *next; }; _Alignas(8) unsigned char data[]; } kei_box;
+#define KEI_CONST_BOX(T, ...) ({ static struct { union { int64_t rc; kei_box *next; }; T data; } kei_cb_ = { { KEI_IMMORTAL_RC }, __VA_ARGS__ }; (kei_box *)&kei_cb_; })
+#define KEI_BOX_CLASSES 16
+static KEI_TLS kei_box *kei_box_pool[KEI_BOX_CLASSES] = {0};
+static KEI_TLS int64_t kei_box_n[KEI_BOX_CLASSES] = {0};
+static inline int64_t kei_box_cls(int64_t esz) { return ((int64_t)sizeof(kei_box) + esz + 15) / 16 - 1; }
+static inline kei_box *kei_box_alloc(int64_t esz) {
+    int64_t cls = kei_box_cls(esz);
+    kei_box *b;
+    if (KEI_LIKELY(cls < KEI_BOX_CLASSES && kei_box_pool[cls] != 0)) {
+        b = kei_box_pool[cls];
+        kei_box_pool[cls] = b->next;
+        kei_box_n[cls]--;
+    } else {
+        b = (kei_box *)malloc(cls < KEI_BOX_CLASSES ? (size_t)(cls + 1) * 16 : sizeof(kei_box) + (size_t)esz);
+        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+    }
+    b->rc = 1;
+    KEI_ALLOCATED();
+    KEI_RCS_ALLOC();
+    return b;
+}
+/* The value in a box, in checked builds. Besides the check, the possible
+   call to kei_fail keeps clang (18, and zig cc's) from a miscompile: when a
+   function takes a struct by value, passes it to a recursive function that
+   tail-call elimination turned into a loop, and then reads it again, the
+   loop's writes to its by-value argument could reach the caller's copy
+   (llvm/llvm-project#64289 is a similar case). */
+static inline void *kei_box_at(kei_box *b, int line) {
+    if (KEI_UNLIKELY(!b)) kei_fail("missing box", line);
+    return b->data;
+}
+static inline kei_box *kei_box_share(kei_box *b) { KEI_RC_INC(b); return b; }
+static KEI_NOINLINE void kei_box_free(kei_box *b, int64_t esz, void (*release_elem)(void *)) {
+    if (release_elem) release_elem(b->data);
+    KEI_FREED();
+    int64_t cls = kei_box_cls(esz);
+    if (cls < KEI_BOX_CLASSES && kei_box_n[cls] < KEI_POOL_KEEP / ((cls + 1) * 16)) {
+        b->next = kei_box_pool[cls];
+        kei_box_pool[cls] = b;
+        kei_box_n[cls]++;
+        return;
+    }
+    free(b);
+}
+static inline void kei_box_release(kei_box *b, int64_t esz, void (*release_elem)(void *)) {
+    if (!KEI_RC_DROPS(b)) return;
+    kei_box_free(b, esz, release_elem);
+}
 /* Append one element (esz bytes at elem, already owned) to the array in *pa.
    In place when the buffer is unique, amortized O(1); copies when shared. */
 static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*share_elem)(void *), int line) {

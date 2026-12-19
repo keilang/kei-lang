@@ -308,17 +308,17 @@ fn alias_gens(g: Prog) -> Str {
         decreases len(g.types) - i
     {
         let n = g.types[i].name
-        let b = base(g, g.types[i].base)
+        let b = base(g, n)
         let bid = tid(g, b)
         let ct = cty(g, b)
-        if has_sub(n, "__box") && is_array(b) {
-            // a box of a recursive type: always exactly one element
+        if is_box(b) {
+            // a box of a recursive type: its one value (ADR 0079)
             let e = elem(b)
             let eg = gname(g, e)
             let ect = cty(g, e)
-            o = o + "static " + ct + " kg_" + bid + "_" + n + "(void) { kei_arr *a = kei_arr_alloc(1, sizeof(" + ect + "), 0); ((" + ect + " *)a->data)[0] = kg_" + eg
+            o = o + "static " + ct + " kg_" + bid + "_" + n + "(void) { kei_box *a = kei_box_alloc(sizeof(" + ect + ")); *(" + ect + " *)a->data = kg_" + eg
                 + "(); return a; }\n"
-            o = o + "static void kp_" + bid + "_" + n + "(" + ct + " v) { kp_" + eg + "(((" + ect + " *)v->data)[0]); }\n"
+            o = o + "static void kp_" + bid + "_" + n + "(" + ct + " v) { kp_" + eg + "(*(" + ect + " *)v->data); }\n"
             o = o + "static int ks_" + bid + "_" + n + "(" + ct + " v, int k, " + ct + " *out) { (void)v; (void)k; (void)out; return 0; }\n"
         } else {
             if scalar_alias(g, n) {

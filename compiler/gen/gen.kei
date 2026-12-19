@@ -480,7 +480,22 @@ fn elem(t: Str) -> Str {
     if is_array(t) {
         return substr(t, 1, len(t) - 1)
     }
+    if is_box(t) {
+        return substr(t, 1, len(t))
+    }
     return "Int"
+}
+
+// A box (ADR 0010, 0079): the payload of a recursive type is the alias
+// `__box<T>` of a one-element array, which `base` resolves to `^T`. It is
+// laid out apart from arrays, as a reference count and the value alone.
+fn is_box(t: Str) -> Bool {
+    return len(t) >= 2 && t[0] == '^'
+}
+
+fn is_box_alias(n: Str, b: Str) -> Bool {
+    // `__box<` as a C identifier fragment (c_names)
+    return is_array(b) && has_sub(n, "__box_x3c_")
 }
 
 // Resolve refinement aliases (structurally).
@@ -500,6 +515,9 @@ fn base_f(g: Prog, t: Str, fuel: Int) -> Str
     }
     let i = find_type(g, t)
     if i >= 0 {
+        if is_box_alias(t, g.types[i].base) {
+            return "^" + elem(g.types[i].base)
+        }
         return base_f(g, g.types[i].base, fuel - 1)
     }
     return t
@@ -519,7 +537,7 @@ fn has_rc_f(g: Prog, t: Str, fuel: Int) -> Bool
     decreases fuel
 {
     let b = base(g, t)
-    if is_array(b) || b == "Str" {
+    if is_array(b) || b == "Str" || is_box(b) {
         return true
     }
     if fuel == 0 {
@@ -594,6 +612,12 @@ fn tid_f(g: Prog, t: Str, fuel: Int) -> Str
         }
         return "arr_" + tid_f(g, elem(b), fuel - 1)
     }
+    if is_box(b) {
+        if fuel == 0 {
+            return "box_"
+        }
+        return "box_" + tid_f(g, elem(b), fuel - 1)
+    }
     return b
 }
 
@@ -617,6 +641,9 @@ pub fn cty(g: Prog, t: Str) -> Str {
     }
     if b == "Str" || is_array(b) {
         return "kei_arr *"
+    }
+    if is_box(b) {
+        return "kei_box *"
     }
     if b == "()" {
         return "void"
@@ -800,6 +827,9 @@ fn share(g: Prog, code: Str, t: Str) -> Str {
     if is_array(b) || b == "Str" {
         return "kei_share(" + code + ")"
     }
+    if is_box(b) {
+        return "kei_box_share(" + code + ")"
+    }
     if b == "Int" || b == "Bool" || b == "Io" || b == "()" {
         return code
     }
@@ -822,6 +852,14 @@ fn release(g: Prog, code: Str, t: Str) -> Str {
             re = "kre_" + tid(g, e)
         }
         return "kei_release(" + code + ", " + re + ");"
+    }
+    if is_box(b) {
+        let e = elem(b)
+        var re = "0"
+        if has_rc(g, e) {
+            re = "kre_" + tid(g, e)
+        }
+        return "kei_box_release(" + code + ", sizeof(" + cty(g, e) + "), " + re + ");"
     }
     if b == "Int" || b == "Bool" || b == "Io" || b == "()" {
         return ""
@@ -1264,6 +1302,16 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
                 return ce("kei_str_at(" + a.c + ", " + i.c + ", " + to_str(ln) + ")", "Int")
             }
             return ce("((int64_t)(" + a.c + ")->data[" + i.c + "])", "Int")
+        }
+        if is_box(base(g.prog, a.t)) {
+            // the one element: the index is 0, proved like any other
+            let be = elem(base(g.prog, a.t))
+            if g.checked {
+                // checked like an array index; the check also keeps clang
+                // from a miscompile (see kei_box_at in the runtime)
+                return ce("(*(" + cty(g.prog, be) + " *)kei_box_at(" + a.c + ", " + to_str(ln) + "))", be)
+            }
+            return ce("(*(" + cty(g.prog, be) + " *)(" + a.c + ")->data)", be)
         }
         let e = elem(base(g.prog, a.t))
         if g.checked && inspec {
@@ -1759,6 +1807,9 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
     }
     if name == "len" {
         let a = borrow(&g, a0, inspec, f)
+        if is_box(base(g.prog, a.t)) {
+            return ce("INT64_C(1)", "Int")
+        }
         return ce("((" + a.c + ")->len)", "Int")
     }
     if name == "array" {
@@ -1785,13 +1836,29 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         let e = g.prog.enums[ei]
         let vi = variant_index(e, name)
         var parts = ".tag = " + to_str(vi)
+        var fts = array(0, "")
+        if 0 <= vi && vi < len(e.variants) {
+            fts = e.variants[vi].fields
+        }
         var i = 0
         while i < len(args)
             invariant 0 <= i
             decreases len(args) - i
         {
-            let r = owned(&g, args[i], inspec, f)
-            parts = parts + ", ." + name + "__" + to_str(i) + " = " + r.c
+            var c = ""
+            let an = nd(g, args[i])
+            var bt = ""
+            if i < len(fts) {
+                bt = base(g.prog, fts[i])
+            }
+            if is_box(bt) && an.kind == "array" && len(an.kids) == 1 {
+                let bv = box_lit(&g, an.kids[0], elem(bt), inspec, f)
+                c = bv
+            } else {
+                let r = owned(&g, args[i], inspec, f)
+                c = r.c
+            }
+            parts = parts + ", ." + name + "__" + to_str(i) + " = " + c
             i = i + 1
         }
         return ce("((k_" + e.name + "){ " + parts + " })", e.name)
@@ -1817,6 +1884,22 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
     return ce("k_" + name + "(" + cargs + ")", ret)
 }
 
+// A new box holding the value of the tree at k (of type e); an immortal one
+// in static storage when the value is known when compiling.
+fn box_lit(inout g: Cg, k: Int, e: Str, inspec: Bool, f: Int) -> Str
+    requires f >= 0
+    decreases f * 4 + 3
+{
+    let r = owned(&g, k, inspec, f)
+    let ct = cty(g.prog, e)
+    let init = const_init(g, k, r.c)
+    if init != "" {
+        return "KEI_CONST_BOX(" + ct + ", " + init + ")"
+    }
+    let t = fresh(&g, "k_b")
+    return "({ kei_box *" + t + " = kei_box_alloc(sizeof(" + ct + ")); *(" + ct + " *)" + t + "->data = " + r.c + "; " + t + "; })"
+}
+
 fn kid_of(xs: [Int], i: Int) -> Int {
     if 0 <= i && i < len(xs) {
         return xs[i]
@@ -1832,7 +1915,7 @@ fn check(inout g: Cg, ind: Int, cond: Str, what: Str, ln: Int) {
 
 // The refinement predicate of a type, or "".
 fn refinement_check(g: Prog, t: Str) -> Str {
-    if find_type(g, t) >= 0 {
+    if find_type(g, t) >= 0 && !is_box(base(g, t)) {
         return "kt_" + t
     }
     return ""
@@ -4247,6 +4330,13 @@ fn unshare(g: Prog, code: Str, t: Str) -> Str {
             return "kei_unshare(" + code + ", kse_" + tid(g, e) + ", kdu_" + tid(g, e) + ")"
         }
         return "kei_unshare(" + code + ", 0, 0)"
+    }
+    if is_box(b) {
+        let e = elem(b)
+        if has_rc(g, e) {
+            return "kei_box_unshare(" + code + ", sizeof(" + cty(g, e) + "), kse_" + tid(g, e) + ", kdu_" + tid(g, e) + ")"
+        }
+        return "kei_box_unshare(" + code + ", sizeof(" + cty(g, e) + "), 0, 0)"
     }
     return "kd_" + b + "(" + code + ")"
 }

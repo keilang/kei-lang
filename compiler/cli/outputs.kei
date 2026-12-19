@@ -319,63 +319,120 @@ fn run_outputs(io: Io, code: Str, ts: [gen.Testee]) -> Int {
         invariant 0 <= rounds
         decreases 100000 - rounds
     {
-        let o = os.run_io(io, rv_concat(["sh", "-c", "\"$0\" \"$@\" 2>/dev/null", exe, "--outputs"], todo), "")
-        var seen = array(0, "")
-        let ls = lines(o.out)
-        var j = 0
-        while j < len(ls)
-            invariant 0 <= j
-            decreases len(ls) - j
-        {
-            match json.parse(ls[j]) {
-                Ok(v0) => {
-                    var v = serde_number(v0, 64)
-                    let cname = member_text(v, "fn")
-                    if cname != "" {
-                        if has_key(v, "status") {
-                            // the timeout of a precondition: no row to
-                            // attach it to
-                            v = json.Obj([member("fn", text(cname)), member("not_run", text("its precondition ran too long"))])
-                        }
-                        let k = c_index(ts, cname)
-                        if 0 <= k && k < len(ts) {
-                            v = with_member(v, "fn", text(ts[k].kname))
-                        }
-                        if !str_in(seen, cname) {
-                            seen = push(seen, cname)
-                        }
-                        os.print(io, compact(v) + "\n")
-                    }
-                }
-                Err(_) => {}
-            }
-            j = j + 1
+        let r = run_rows(io, exe, todo, ts)
+        if r.status == 0 || r.status == 124 || len(todo) == 1 {
+            print_rows(io, r.rows)
         }
-        if o.status == 0 {
+        if r.status == 0 {
             remove_all(io, dir, 4)
             return 0
         }
-        if o.status == 124 && len(seen) > 0 {
+        if r.status == 124 && len(r.seen) > 0 {
             var left = array(0, "")
             var k = 0
             while k < len(todo)
                 invariant 0 <= k
                 decreases len(todo) - k
             {
-                if !str_in(seen, todo[k]) {
+                if !str_in(r.seen, todo[k]) {
                     left = push(left, todo[k])
                 }
                 k = k + 1
             }
             todo = left
+        } else if len(todo) > 1 {
+            // one function brought the whole run down (a crash, say a
+            // stack overflow): run each on its own so that only that one
+            // goes without results
+            run_alone(io, exe, todo, ts)
+            remove_all(io, dir, 4)
+            return 0
         } else {
             remove_all(io, dir, 4)
-            return error_line(io, "the test harness stopped (" + exit_text(o.status) + ")")
+            return error_line(io, "the test harness stopped (" + exit_text(r.status) + ")")
         }
         rounds = rounds + 1
     }
     remove_all(io, dir, 4)
     return 0
+}
+
+struct HarnessRun {
+    status: Int,
+    seen: [Str],
+    rows: [Str],
+}
+
+fn print_rows(io: Io, rows: [Str]) {
+    var i = 0
+    while i < len(rows)
+        invariant 0 <= i
+        decreases len(rows) - i
+    {
+        os.print(io, rows[i])
+        i = i + 1
+    }
+}
+
+// One run of the harness on the functions `todo` (C names): its rows with
+// the Kei names, the exit status and the functions that printed a row.
+fn run_rows(io: Io, exe: Str, todo: [Str], ts: [gen.Testee]) -> HarnessRun {
+    let o = os.run_io(io, rv_concat(["sh", "-c", "\"$0\" \"$@\" 2>/dev/null", exe, "--outputs"], todo), "")
+    var seen = array(0, "")
+    var rows = array(0, "")
+    let ls = lines(o.out)
+    var j = 0
+    while j < len(ls)
+        invariant 0 <= j
+        decreases len(ls) - j
+    {
+        match json.parse(ls[j]) {
+            Ok(v0) => {
+                var v = serde_number(v0, 64)
+                let cname = member_text(v, "fn")
+                if cname != "" {
+                    if has_key(v, "status") {
+                        // the timeout of a precondition: no row to
+                        // attach it to
+                        v = json.Obj([member("fn", text(cname)), member("not_run", text("its precondition ran too long"))])
+                    }
+                    let k = c_index(ts, cname)
+                    if 0 <= k && k < len(ts) {
+                        v = with_member(v, "fn", text(ts[k].kname))
+                    }
+                    if !str_in(seen, cname) {
+                        seen = push(seen, cname)
+                    }
+                    rows = push(rows, compact(v) + "\n")
+                }
+            }
+            Err(_) => {}
+        }
+        j = j + 1
+    }
+    return HarnessRun { status: o.status, seen: seen, rows: rows }
+}
+
+// Runs each function of `todo` in a harness of its own. A function whose
+// run still stops gets a `not_run` line in place of the rows it lost.
+fn run_alone(io: Io, exe: Str, todo: [Str], ts: [gen.Testee]) {
+    var t = 0
+    while t < len(todo)
+        invariant 0 <= t
+        decreases len(todo) - t
+    {
+        let r = run_rows(io, exe, [todo[t]], ts)
+        print_rows(io, r.rows)
+        if r.status != 0 && r.status != 124 {
+            var name = todo[t]
+            let k = c_index(ts, name)
+            if 0 <= k && k < len(ts) {
+                name = ts[k].kname
+            }
+            os.print(io, compact(json.Obj([member("fn", text(name)), member("not_run", text("the test harness stopped (" + exit_text(r.status) + ")"))])) + "\n")
+        }
+        t = t + 1
+    }
 }
 
 fn c_index(ts: [gen.Testee], c: Str) -> Int {
