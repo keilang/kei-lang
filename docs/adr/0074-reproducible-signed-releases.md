@@ -23,7 +23,7 @@ R4 の完了条件は、リリースのバイナリに署名（Sigstore など�
   SBOM の作成時刻もアーカイブと同じ時刻とするので、SBOM も再現できる。
 - `tools/reproduce.sh TARGET VERSION DIST` は、同じコミットを別のディレクトリに新しくチェックアウトし、umask と `TMPDIR` を変えて seed から `kei` を作り直し、パッケージし直す。そのうえで、アーカイブと SBOM が 1 回目とバイト単位で一致することを確かめる。ダウンロードしたファイルは `KEI_PACKAGE_CACHE` に取っておき、2 回目はそこから読む。取っておいたものも、そこから読んだものも、SHA-256 で確かめる。
 - CI の `install` ジョブ（Linux と macOS）とリリースの各ターゲットで、`tools/reproduce.sh` を実行する。一致しなければ失敗とする。
-- 署名には GitHub の成果物の証明（artifact attestations）を使う。リリースの各ターゲットで、`actions/attest` によって 2 つの証明を作る。1 つはビルドの来歴（どのリポジトリの、どのコミットの、どのワークフローで作ったか）、もう 1 つは SBOM である。どちらも Actions の OIDC トークンを使って Sigstore で署名され、リポジトリに保存される。鍵を管理する必要はない。利用者は `gh attestation verify FILE --repo kunihiko-t/kei-lang` で確かめられる。SBOM の証明は `--predicate-type https://spdx.dev/Document/v2.3` を付ければ確かめられる。SBOM はリリースにも添付する。
+- 署名には GitHub の成果物の証明（artifact attestations）を使う。リリースの各ターゲットで、`actions/attest` によって 2 つの証明を作る。1 つはビルドの来歴（どのリポジトリの、どのコミットの、どのワークフローで作ったか）、もう 1 つは SBOM である。どちらも Actions の OIDC トークンを使って Sigstore で署名され、リポジトリに保存される。鍵を管理する必要はない。利用者は `gh attestation verify FILE --repo keilang/kei-lang` で確かめられる。SBOM の証明は `--predicate-type https://spdx.dev/Document/v2.3` を付ければ確かめられる。SBOM はリリースにも添付する。
 
 ## 結果
 

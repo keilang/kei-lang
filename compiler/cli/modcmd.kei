@@ -2,7 +2,7 @@
 // command loads a program with (roadmap R6d2).
 import "std/os"
 import "std/fs"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 
 fn fail(io: Io, msg: Str) -> Int {
     os.eprint(io, "kei: " + msg + "\n")

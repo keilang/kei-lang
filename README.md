@@ -7,7 +7,7 @@
 
 `status: prototype (v0.3)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
-[English](README.en.md) · 日本語 · [サイト](https://kunihiko-t.github.io/kei-lang/)
+[English](README.en.md) · 日本語 · [サイト](https://keilang.github.io/kei-lang/)
 
 </div>
 
@@ -100,16 +100,16 @@ flowchart LR
 リリースの配布物には、`kei` が使うソルバー Z3 と C コンパイラ Zig が同梱されています。Linux（x86_64・arm64、glibc）と macOS（arm64・x86_64）では、次の 1 行でインストールできます。ほかに必要なのは、依存を取得するときの git だけです。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | sh
 ```
 
-`install.sh` は OS と CPU に合った配布物を [Releases](https://github.com/kunihiko-t/kei-lang/releases) から取得し、SHA-256 を確かめてから `~/.kei/install` に展開し、`~/.local/bin/kei` にリンクします（`KEI_INSTALL`・`KEI_BIN`・`KEI_VERSION` で変更できます）。Homebrew 用の formula `kei.rb` もリリースに添付しています。`kei` は自分の隣にある Z3 と Zig を、PATH にあるものより先に使います（`KEI_Z3`・`KEI_CC` で上書きできます）。
+`install.sh` は OS と CPU に合った配布物を [Releases](https://github.com/keilang/kei-lang/releases) から取得し、SHA-256 を確かめてから `~/.kei/install` に展開し、`~/.local/bin/kei` にリンクします（`KEI_INSTALL`・`KEI_BIN`・`KEI_VERSION` で変更できます）。Homebrew 用の formula `kei.rb` もリリースに添付しています。`kei` は自分の隣にある Z3 と Zig を、PATH にあるものより先に使います（`KEI_Z3`・`KEI_CC` で上書きできます）。
 
 配布物は再現可能です。同じタグから 2 回ビルドすると、バイト単位で同じアーカイブができます（リリースのたびに確かめています）。各配布物には、中身を記した SBOM（`kei-VERSION-TARGET.spdx.json`、SPDX 2.3）を添付し、ビルドの来歴と SBOM を Sigstore で署名した証明を付けています（ロードマップ R4、[ADR 0074](docs/adr/0074-reproducible-signed-releases.md)。v0.3.0 より後のリリースから）。GitHub CLI があれば、ダウンロードした配布物がこのリポジトリのリリース用ワークフローで作られたものかを確かめられます。
 
 ```bash
-gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo kunihiko-t/kei-lang
-gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo kunihiko-t/kei-lang \
+gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo keilang/kei-lang
+gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo keilang/kei-lang \
   --predicate-type https://spdx.dev/Document/v2.3   # SBOM の証明
 ```
 

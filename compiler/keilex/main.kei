@@ -1,6 +1,6 @@
 // keilex: print the token stream of a Kei file, like `kei tokens FILE`.
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/lex"
+import "github.com/keilang/kei-lang/compiler/lex"
 
 fn main(io: Io) {
     let argv = os.args(io)

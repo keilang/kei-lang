@@ -9,7 +9,7 @@
 // `kei __vcs --smt`, which was compared with the Rust one until roadmap R6e3.
 
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 
 fn prelude() -> Str {
     return "(define-fun tdiv ((a Int) (b Int)) Int (ite (>= a 0) (ite (> b 0) (div a b) (- (div a (- b)))) (ite (> b 0) (- (div (- a) b)) (div (- a) (- b)))))\n(define-fun tmod ((a Int) (b Int)) Int (- a (* b (tdiv a b))))\n"

@@ -7,7 +7,7 @@
 
 `status: prototype (v0.3)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
-English · [日本語](README.md) · [Website](https://kunihiko-t.github.io/kei-lang/en/)
+English · [日本語](README.md) · [Website](https://keilang.github.io/kei-lang/en/)
 
 </div>
 
@@ -100,16 +100,16 @@ flowchart LR
 Release archives include the Z3 solver and the Zig C compiler that `kei` uses. On Linux (x86_64, arm64; glibc) and macOS (arm64, x86_64), a single command installs everything; the only other requirement is git, for fetching dependencies:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | sh
 ```
 
-`install.sh` downloads the archive for your system from [Releases](https://github.com/kunihiko-t/kei-lang/releases), checks its SHA-256, unpacks it into `~/.kei/install` and links `~/.local/bin/kei` (change these with `KEI_INSTALL`, `KEI_BIN` and `KEI_VERSION`). Each release also carries a Homebrew formula, `kei.rb`. `kei` uses the Z3 and Zig beside it before any on the PATH (`KEI_Z3` and `KEI_CC` override them).
+`install.sh` downloads the archive for your system from [Releases](https://github.com/keilang/kei-lang/releases), checks its SHA-256, unpacks it into `~/.kei/install` and links `~/.local/bin/kei` (change these with `KEI_INSTALL`, `KEI_BIN` and `KEI_VERSION`). Each release also carries a Homebrew formula, `kei.rb`. `kei` uses the Z3 and Zig beside it before any on the PATH (`KEI_Z3` and `KEI_CC` override them).
 
 Release archives are reproducible: building the same tag twice produces the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3) and attestations of its build provenance and SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; releases after v0.3.0). With the GitHub CLI, you can check that a downloaded archive was built by this repository's release workflow:
 
 ```bash
-gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo kunihiko-t/kei-lang
-gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo kunihiko-t/kei-lang \
+gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo keilang/kei-lang
+gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo keilang/kei-lang \
   --predicate-type https://spdx.dev/Document/v2.3   # the SBOM attestation
 ```
 

@@ -45,7 +45,7 @@ import time
 import urllib.request
 import zipfile
 
-REPO = "kunihiko-t/kei-lang"
+REPO = "keilang/kei-lang"
 
 Z3 = "5.5.0.0"
 ZIG = "0.17.1"

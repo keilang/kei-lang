@@ -9,8 +9,8 @@
 // invariants. The loops are those infer.kei visits: in the body, and
 // in the branches of `if`, `match` and `scope`.
 
-import "github.com/kunihiko-t/kei-lang/compiler/lex"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/lex"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 // A program with invariants added to function fi, or `ok` false when the
 // request names no such function, a loop it does not have, or a text that

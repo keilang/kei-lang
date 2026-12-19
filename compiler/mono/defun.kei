@@ -6,8 +6,8 @@
 // captures; callers pass their values along with the other arguments. So
 // the verifier and the code generator only see first-order functions, and
 // a call `f(x)` in a contract expands to the literal's body.
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 struct Tpl {
     name: Str,

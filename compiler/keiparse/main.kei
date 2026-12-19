@@ -1,7 +1,7 @@
 // keiparse: print the parsed program, like `kei ast FILE`.
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/lex"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/lex"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 fn main(io: Io) {
     let argv = os.args(io)

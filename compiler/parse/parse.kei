@@ -8,7 +8,7 @@
 // and every loop and every recursive call terminates: the recursive-descent
 // functions decrease `(len(toks) - pos) * 16 + level`, where a function
 // only calls functions of a lower level unless it has consumed a token.
-import "github.com/kunihiko-t/kei-lang/compiler/lex"
+import "github.com/keilang/kei-lang/compiler/lex"
 
 // One AST node. `kind` names the node (see `dump` for the full list);
 // `text` and `aux` hold names, operators and literals; `num` holds integer

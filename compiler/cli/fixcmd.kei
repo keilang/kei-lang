@@ -7,7 +7,7 @@
 import "std/os"
 import "std/fs"
 import "std/json"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 
 // `keifront --cli fix [--json] [--dry-run] PATH`.
 pub fn fix_cmd(io: Io, args: [Str]) -> Int {

@@ -1,9 +1,9 @@
 // keicheck: type-check a package, like `kei check PATH` (the checker and
 // the passes after it that report errors: instantiating generics).
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/check"
-import "github.com/kunihiko-t/kei-lang/compiler/mono"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/check"
+import "github.com/keilang/kei-lang/compiler/mono"
 
 fn print_all(io: Io, ds: [load.Diag]) {
     var i = 0

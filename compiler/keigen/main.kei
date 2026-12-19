@@ -1,8 +1,8 @@
 // keigen: print the C program for a package, like `kei build PATH --emit-c`
 // (with --no-verify unless --trusted is given).
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/gen"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/gen"
 
 fn main(io: Io) {
     let argv = os.args(io)
