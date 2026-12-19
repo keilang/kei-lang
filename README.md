@@ -105,6 +105,14 @@ curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh
 
 `install.sh` は OS と CPU に合った配布物を [Releases](https://github.com/kunihiko-t/kei-lang/releases) から取得し、SHA-256 を確かめてから `~/.kei/install` に展開し、`~/.local/bin/kei` にリンクします（`KEI_INSTALL`・`KEI_BIN`・`KEI_VERSION` で変更できます）。Homebrew 用の formula `kei.rb` もリリースに添付しています。`kei` は自分の隣にある Z3 と Zig を、PATH にあるものより先に使います（`KEI_Z3`・`KEI_CC` で上書きできます）。
 
+配布物は再現可能です。同じタグから 2 回ビルドすると、バイト単位で同じアーカイブができます（リリースのたびに確かめています）。各配布物には、中身を記した SBOM（`kei-VERSION-TARGET.spdx.json`、SPDX 2.3）を添付し、ビルドの来歴と SBOM を Sigstore で署名した証明を付けています（ロードマップ R4、[ADR 0074](docs/adr/0074-reproducible-signed-releases.md)。v0.3.0 より後のリリースから）。GitHub CLI があれば、ダウンロードした配布物がこのリポジトリのリリース用ワークフローで作られたものかを確かめられます。
+
+```bash
+gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo kunihiko-t/kei-lang
+gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo kunihiko-t/kei-lang \
+  --predicate-type https://spdx.dev/Document/v2.3   # SBOM の証明
+```
+
 ソースからビルドする場合は、Z3 と C コンパイラ（Zig 推奨）を用意します。Rust は要りません。`kei` は、Kei 製のコンパイラが自分自身から生成した C の seed（`compiler/seed/keifront.c`）から作ります。
 
 ```bash
@@ -430,7 +438,7 @@ compiler/seed/keifront.c        keifront が自分自身から生成した C（t
 runtime/                        生成するプログラムの C ランタイム
 tests/cases/                    宣言的なテストケース（compiler/testrun が実行する）
 tests/fuzz/                     コンパイラのファズ（ランダムな証明済みプログラムで出力と証明を確かめる）
-tools/                          ブートストラップ・配布物の作成
+tools/                          ブートストラップ・配布物の作成（再現可能なアーカイブと SBOM）
 ```
 
 ## 貢献

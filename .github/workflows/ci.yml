@@ -166,10 +166,13 @@ jobs:
           "$kei" cert --diff base.cert.json head.cert.json
 
   # roadmap D5: the release archive (kei with its Z3 and Zig) installs with
-  # install.sh on a bare system and proves and runs programs there
+  # install.sh on a bare system and proves and runs programs there; roadmap
+  # R4: building it twice gives the same bytes
   install:
     name: install (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    env:
+      KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
     strategy:
       fail-fast: false
       matrix:
@@ -191,6 +194,10 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: sh tools/bootstrap.sh target/kei
       - run: python3 tools/package.py ${{ matrix.target }} v0.0.0-ci target/kei dist
+      # roadmap R4: a second build from a fresh checkout gives the same
+      # archive and SBOM, byte for byte
+      - name: The archive is reproducible
+        run: sh tools/reproduce.sh ${{ matrix.target }} v0.0.0-ci dist
       - name: Install the archive in a bare system and use it
         run: |
           archive="dist/kei-v0.0.0-ci-${{ matrix.target }}.tar.gz"

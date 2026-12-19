@@ -11,6 +11,14 @@ jobs:
   build:
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    # signing (roadmap R4, ADR 0074): the Actions OIDC token signs the
+    # attestations with Sigstore, and GitHub keeps them for the repository
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
     strategy:
       fail-fast: false
       matrix:
@@ -49,10 +57,24 @@ jobs:
             mkdir -p "$RUNNER_TEMP/home"
             env -i HOME="$RUNNER_TEMP/home" PATH=/usr/bin:/bin sh tools/try-install.sh "$archive" .
           fi
+      # roadmap R4: a second build from a fresh checkout gives the same bytes
+      - name: The archive is reproducible
+        run: sh tools/reproduce.sh ${{ matrix.target }} "$GITHUB_REF_NAME" dist
+      - name: Attest where the archive was built
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/kei-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
+      - name: Attest what the archive holds
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/kei-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
+          sbom-path: dist/kei-${{ github.ref_name }}-${{ matrix.target }}.spdx.json
       - uses: actions/upload-artifact@v4
         with:
           name: kei-${{ matrix.target }}
-          path: dist/*.tar.gz*
+          path: |
+            dist/*.tar.gz*
+            dist/*.spdx.json
 
   release:
     needs: build
