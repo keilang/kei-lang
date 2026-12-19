@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kei — a language that only builds what it has proved</title>
+<title>Kei: a language that only builds what it has proved</title>
 <meta name="description" content="Kei is a programming language whose compiler proves function contracts with Z3, generates tests from the same contracts, and builds a static binary only when everything is proved.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,7 +20,7 @@
 <div class="wrap hero">
   <div>
     <h1>Only proved programs become binaries</h1>
-    <p class="lede">In Kei you write contracts (<code>requires</code>, <code>ensures</code>). The compiler proves them with the Z3 SMT solver, generates tests from the same contracts, and builds a static binary without runtime checks only when every function is proved. People read the contracts and whatever could not be proved.</p>
+    <p class="lede">In Kei, you write contracts (<code>requires</code>, <code>ensures</code>). The compiler proves them with the Z3 SMT solver, generates tests from the same contracts, and builds a static binary without runtime checks only when every function is proved. People read only the contracts and whatever could not be proved.</p>
     <div class="actions">
       <a class="btn btn-primary" href="https://github.com/kunihiko-t/kei-lang/blob/main/README.en.md#install-and-use">Get started</a>
       <a class="btn btn-secondary" href="https://github.com/kunihiko-t/kei-lang">View on GitHub</a>
@@ -51,14 +51,14 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
   <p class="eyebrow">How it works</p>
   <h2>Write the contract, let the machine check it</h2>
   <p class="intro">Write the signature and the contract before the body. Four commands then check the meaning, the running binary and what you ship.</p>
-  <div class="steps"><div class="step-card"><span class="cmd">kei verify</span><h3>Prove</h3><p>Overflow, division by zero, out-of-bounds access and loop termination are proof obligations without writing anything. When a proof fails, the counterexample is run to confirm that it really fails.</p></div><div class="step-card"><span class="cmd">kei test</span><h3>Test</h3><p>Property-based tests generated from the contracts run the compiled binary on boundary values, solver-chosen values and random ones, and a failure is shrunk to a minimal input.</p></div><div class="step-card"><span class="cmd">kei build</span><h3>Build</h3><p>Proved functions lose their runtime checks and go through C into a static binary with no GC and no VM, cross-compiled for Linux, macOS, Windows and arm64.</p></div><div class="step-card"><span class="cmd">kei review</span><h3>Review</h3><p>The certificate diff (<code>kei cert</code>) splits a pull request into what a person has to read and what the machine has already guaranteed.</p></div></div>
+  <div class="steps"><div class="step-card"><span class="cmd">kei verify</span><h3>Prove</h3><p>Overflow, division by zero, out-of-bounds access and loop termination are proof obligations automatically. When a proof fails, the counterexample is run to confirm that it really fails.</p></div><div class="step-card"><span class="cmd">kei test</span><h3>Test</h3><p>Property-based tests generated from the contracts run the compiled binary on boundary values, solver-chosen values and random inputs. Any failure is shrunk to a minimal input.</p></div><div class="step-card"><span class="cmd">kei build</span><h3>Build</h3><p>For proved functions, runtime checks are erased and the code compiles through C into a static binary with no GC and no VM. It can cross-build for Linux, macOS, Windows and arm64.</p></div><div class="step-card"><span class="cmd">kei review</span><h3>Review</h3><p>The certificate diff (<code>kei cert</code>) splits a pull request into what a person has to read and what the machine has already guaranteed.</p></div></div>
 </div></section>
 
 <section id="agents"><div class="wrap">
   <p class="eyebrow">With AI</p>
   <h2>A language agents do not get lost in</h2>
   <p class="intro">Kei assumes that AI writes most of the code. Diagnostics come back in a form a machine can act on, and every escape hatch is recorded.</p>
-  <div class="facts"><div class="fact"><div><h3>Diagnostics you can apply</h3><p>Stable error codes, counterexample values and fix edits, all as <code>--json</code>. <code>kei fix</code> applies only the fixes that reduce the error count.</p></div></div><div class="fact"><div><h3>The spec itself is checked</h3><p><code>--spec-check</code> finds contradictory <code>requires</code>, <code>ensures</code> implied by the types, and bodies that still verify when mutated.</p></div></div><div class="fact"><div><h3>A reference read in one pass</h3><p><code>kei spec</code> prints the complete language reference and proof patterns for a model to read at once. <code>kei mcp</code> gives agents every command.</p></div></div><div class="fact"><div><h3>Escapes do not disappear</h3><p><code>--strict</code> refuses <code>--no-verify</code>, raised timeouts and <code>extern</code>, and the certificate records them. CI stops a pull request that lowers assurance.</p></div></div><div class="fact"><div><h3>Effects show in signatures</h3><p>Only functions that receive a capability such as <code>Fs</code>, <code>Net</code> or <code>Clock</code> can do I/O, so a signature tells what a function can touch.</p></div></div><div class="fact"><div><h3>State machines checked too</h3><p>The reachable states of a <code>protocol</code> are explored and its invariants proved by induction; an <code>actor</code> is proved to do what each action does.</p></div></div></div>
+  <div class="facts"><div class="fact"><div><h3>Diagnostics you can apply</h3><p><code>--json</code> returns stable error codes, counterexample values and fix edits. <code>kei fix</code> applies only the fixes that reduce the error count.</p></div></div><div class="fact"><div><h3>The spec itself is checked</h3><p><code>--spec-check</code> finds contradictory <code>requires</code>, <code>ensures</code> implied by the types, and bodies that still verify when mutated.</p></div></div><div class="fact"><div><h3>A reference read in one pass</h3><p><code>kei spec</code> prints the complete language reference and proof patterns for a model to read at once. <code>kei mcp</code> exposes every command to agents.</p></div></div><div class="fact"><div><h3>Escape hatches do not disappear</h3><p><code>--strict</code> refuses <code>--no-verify</code>, raised timeouts and <code>extern</code>, and the certificate records them. CI stops a pull request that lowers assurance.</p></div></div><div class="fact"><div><h3>Effects show in signatures</h3><p>Only functions that receive a capability such as <code>Fs</code>, <code>Net</code> or <code>Clock</code> can do I/O, so a signature shows what a function can touch.</p></div></div><div class="fact"><div><h3>State machines checked too</h3><p>The reachable states of a <code>protocol</code> are explored and its invariants proved by induction; an <code>actor</code> is proved to match the protocol for every action.</p></div></div></div>
 </div></section>
 
 <section id="speed"><div class="wrap">
@@ -105,14 +105,14 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       </div>
     </div>
   </div>
-  <p class="env">Machine: Linux container, 4 vCPUs of an Intel Xeon at 2.30 GHz. Kei 0.3.0 (its C built by <code>zig cc</code> from Zig 0.17.1 for this machine's CPU), Go 1.24.7, Rust 1.97.0 (<code>-C opt-level=3</code>), Zig 0.17.1 (<code>ReleaseFast</code>), gcc 13.3 (<code>-O2</code>). On records Rust and Zig are a little faster, and Go rebuilds maps faster. The numbers come from <a href="https://github.com/kunihiko-t/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
+  <p class="env">Machine: Linux container, 4 vCPUs of an Intel Xeon at 2.30 GHz. Kei 0.3.0 (its C built by <code>zig cc</code> from Zig 0.17.1 for this machine's CPU), Go 1.24.7, Rust 1.97.0 (<code>-C opt-level=3</code>), Zig 0.17.1 (<code>ReleaseFast</code>), gcc 13.3 (<code>-O2</code>). On records, Rust and Zig are a little faster, and Go rebuilds maps faster. The numbers come from <a href="https://github.com/kunihiko-t/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
 </div></section>
 
 <section id="self"><div class="wrap boot">
   <div>
     <p class="eyebrow">Self-hosted</p>
     <h2>Kei is written in Kei</h2>
-    <p class="intro" style="margin-bottom:16px">The whole compiler is a Kei program in <code>compiler/</code>, and every function in it is proved. Parsing, type checking, verification conditions, C generation and the commands themselves are all Kei; the only other language is the C runtime that generated programs use.</p><p class="intro" style="margin-bottom:16px">Compiling the seed, the C that the compiler generated from itself, with a C compiler gives <code>kei</code>. On every change, CI checks on Linux and macOS that this <code>kei</code> writes the seed again byte for byte.</p>
+    <p class="intro" style="margin-bottom:16px">The whole compiler is a Kei program in <code>compiler/</code>, and every function in it is proved. Parsing, type checking, verification conditions, C generation and the commands themselves are all Kei; the only other language is the C runtime that generated programs use.</p><p class="intro" style="margin-bottom:16px">Compiling the seed (the C that the compiler generated from itself) with a C compiler produces <code>kei</code>. On every change, CI checks on Linux and macOS that this <code>kei</code> writes the same seed byte for byte.</p>
   </div>
   <div class="window" role="img" aria-label="bootstrap">
     <div class="window-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">kei-lang</span></div>

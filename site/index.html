@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kei — 証明できたプログラムだけをビルドする言語</title>
+<title>Kei: 証明できたプログラムだけをビルドする言語</title>
 <meta name="description" content="Kei は、関数の契約をコンパイラが Z3 で証明し、同じ契約からテストを生成し、すべて証明できたときだけ静的バイナリを作るプログラミング言語です。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -58,7 +58,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
   <p class="eyebrow">AI と使う</p>
   <h2>エージェントが迷わない言語</h2>
   <p class="intro">Kei はコードの大半を AI が書く前提で作っています。診断は機械が読める形で返り、逃げ道は記録に残ります。</p>
-  <div class="facts"><div class="fact"><div><h3>診断はそのまま直せる</h3><p>安定したエラーコード、反例の値、修正案の編集を <code>--json</code> で返します。<code>kei fix</code> は、エラーを減らす修正案だけを当てます。</p></div></div><div class="fact"><div><h3>仕様そのものを疑う</h3><p><code>--spec-check</code> は矛盾した <code>requires</code>、型から自明な <code>ensures</code>、変異させても通る本体を見つけます。</p></div></div><div class="fact"><div><h3>一度で読める言語仕様</h3><p><code>kei spec</code> は、モデルが一度に読める完全な言語リファレンスと証明パターンを出します。<code>kei mcp</code> でエージェントから全コマンドを呼べます。</p></div></div><div class="fact"><div><h3>逃げ道は消えない</h3><p><code>--no-verify</code>・タイムアウトの延長・<code>extern</code> は <code>--strict</code> が拒否し、証明書に残ります。CI は保証が下がった PR を止めます。</p></div></div><div class="fact"><div><h3>外界に触れる関数は見える</h3><p>I/O は <code>Fs</code>・<code>Net</code>・<code>Clock</code> などのケイパビリティを受け取った関数だけができます。シグネチャを見れば何に触れるかがわかります。</p></div></div><div class="fact"><div><h3>状態機械も確かめる</h3><p><code>protocol</code> の到達可能な状態を探索し、不変条件を帰納法で証明します。実装の <code>actor</code> は手続きごとに一致を証明します。</p></div></div></div>
+  <div class="facts"><div class="fact"><div><h3>診断はそのまま直せる</h3><p>安定したエラーコード、反例の値、修正案の編集内容を <code>--json</code> で返します。<code>kei fix</code> は、エラーを減らす修正案だけを当てます。</p></div></div><div class="fact"><div><h3>仕様そのものを疑う</h3><p><code>--spec-check</code> は矛盾した <code>requires</code>、型から自明な <code>ensures</code>、変異させても通る本体を見つけます。</p></div></div><div class="fact"><div><h3>一度で読める言語仕様</h3><p><code>kei spec</code> は、モデルが一度に読める完全な言語リファレンスと証明パターンを出します。<code>kei mcp</code> でエージェントから全コマンドを呼べます。</p></div></div><div class="fact"><div><h3>逃げ道は消えない</h3><p><code>--no-verify</code>・タイムアウトの延長・<code>extern</code> は <code>--strict</code> が拒否し、証明書に残ります。CI は保証が下がった PR を止めます。</p></div></div><div class="fact"><div><h3>外界に触れる関数は見える</h3><p>I/O は <code>Fs</code>・<code>Net</code>・<code>Clock</code> などのケイパビリティを受け取った関数だけができます。シグネチャを見れば何に触れるかがわかります。</p></div></div><div class="fact"><div><h3>状態機械も確かめる</h3><p><code>protocol</code> の到達可能な状態を探索し、不変条件を帰納法で証明します。実装の <code>actor</code> は手続きごとに一致を証明します。</p></div></div></div>
 </div></section>
 
 <section id="speed"><div class="wrap">
@@ -112,7 +112,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
   <div>
     <p class="eyebrow">セルフホスト</p>
     <h2>Kei は Kei で書かれている</h2>
-    <p class="intro" style="margin-bottom:16px">コンパイラ全体が <code>compiler/</code> にある Kei のプログラムで、すべての関数が証明済みです。構文解析・型検査・検証条件の生成・C 生成・コマンドの処理まで、すべて Kei です。ほかの言語で書かれているのは、生成するプログラムが使う C の実行時ライブラリだけです。</p><p class="intro" style="margin-bottom:16px">コンパイラが自分自身から生成した C（seed）を C コンパイラでビルドすれば <code>kei</code> ができます。そうして作った <code>kei</code> が seed を一字一句同じに書き出すことを、CI が Linux と macOS で毎回確かめます。</p>
+    <p class="intro" style="margin-bottom:16px">コンパイラ全体が <code>compiler/</code> にある Kei のプログラムで、すべての関数が証明済みです。構文解析・型検査・検証条件の生成・C 生成・コマンドの処理まで、すべて Kei です。ほかの言語で書かれているのは、生成するプログラムが使う C の実行時ライブラリだけです。</p><p class="intro" style="margin-bottom:16px">コンパイラが自分自身から生成した C（seed）を C コンパイラでビルドすれば <code>kei</code> ができます。そうして作った <code>kei</code> が seed と一字一句同じ C を書き出すことを、CI が Linux と macOS で毎回確かめます。</p>
   </div>
   <div class="window" role="img" aria-label="bootstrap">
     <div class="window-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">kei-lang</span></div>
