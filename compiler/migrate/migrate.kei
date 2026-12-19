@@ -1,0 +1,332 @@
+// Removed forms of the language and the standard library, and what
+// replaces each one (roadmap L8, ADR 0075, docs/07-compatibility.md). The
+// type checker reports a use of a removed form with K0201, naming the
+// replacement, and `kei fix` rewrites the call from the same row: removing
+// something from Kei is one row here.
+
+// A removed call. `package` is the import path of its package ("" for a
+// built-in function). `to` is the replacement written with the names in
+// `params` for the call's arguments; when it calls into another package,
+// `needs` is that package's path and `to` names it by its default alias.
+pub struct Removed {
+    package: Str,
+    name: Str,
+    since: Str,
+    params: [Str],
+    to: Str,
+    needs: Str,
+    why: Str,
+}
+
+pub fn table() -> [Removed] {
+    return [
+        Removed { package: "", name: "u64_lt", since: "0.4", params: ["a", "b"], to: "a < b", needs: "", why: "`<` compares `U64` values, as unsigned" },
+        Removed { package: "", name: "u64_le", since: "0.4", params: ["a", "b"], to: "a <= b", needs: "", why: "`<=` compares `U64` values, as unsigned" },
+        Removed { package: "std/net", name: "now_ms", since: "0.4", params: ["c"], to: "time.monotonic_millis(c)", needs: "std/time", why: "the clock is in `std/time`" },
+        Removed { package: "std/net", name: "unix_time", since: "0.4", params: ["c"], to: "time.unix_seconds(c)", needs: "std/time", why: "the clock is in `std/time`" }
+    ]
+}
+
+// The row for `name` of the package at `package`, if it was removed.
+pub fn find(package: Str, name: Str) -> Option<Removed> {
+    let rs = table()
+    var i = 0
+    while i < len(rs)
+        invariant 0 <= i
+        decreases len(rs) - i
+    {
+        if rs[i].package == package && rs[i].name == name {
+            return Some(rs[i])
+        }
+        i = i + 1
+    }
+    return None
+}
+
+// The call as it was written, `shown(a, b)`, with the row's parameter names.
+fn old_call(r: Removed, shown: Str) -> Str {
+    var s = shown + "("
+    var i = 0
+    while i < len(r.params)
+        invariant 0 <= i
+        decreases len(r.params) - i
+    {
+        if i > 0 {
+            s = s + ", "
+        }
+        s = s + r.params[i]
+        i = i + 1
+    }
+    return s + ")"
+}
+
+// The diagnostic for a use of `r`, which the source names `shown`.
+pub fn message(r: Removed, shown: Str) -> Str {
+    return "`" + shown + "` was removed in Kei " + r.since + ": " + r.why
+}
+
+pub fn hint(r: Removed, shown: Str) -> Str {
+    var h = "write `" + r.to + "` for `" + old_call(r, shown) + "`"
+    if r.needs != "" {
+        h = h + " (with `import \"" + r.needs + "\"`)"
+    }
+    return h + "; `kei fix` rewrites the call"
+}
+
+fn is_word(c: Int) -> Bool {
+    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '_'
+}
+
+fn is_space(c: Int) -> Bool {
+    return c == ' ' || c == '\t'
+}
+
+// Is `e` one operand that needs no parentheses anywhere: a name, a
+// literal, or a call, field or index on one? It is when no space and no
+// leading `-` or `!` stands outside brackets and string literals.
+pub fn simple(e: Str) -> Bool {
+    if len(e) == 0 || e[0] == '-' || e[0] == '!' {
+        return false
+    }
+    var depth = 0
+    var in_str = false
+    var i = 0
+    while i < len(e)
+        invariant 0 <= i && i <= len(e) && -i <= depth && depth <= i
+        decreases len(e) - i
+    {
+        let c = e[i]
+        if in_str {
+            if c == '\\' {
+                i = i + 1
+            } else if c == '"' {
+                in_str = false
+            }
+        } else if c == '"' {
+            in_str = true
+        } else if c == '(' || c == '[' || c == '{' {
+            depth = depth + 1
+        } else if c == ')' || c == ']' || c == '}' {
+            depth = depth - 1
+        } else if depth == 0 && is_space(c) {
+            return false
+        }
+        if i < len(e) {
+            i = i + 1
+        }
+    }
+    return true
+}
+
+// The last byte before `i` in `s` that is not a space, or 0.
+fn before(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+{
+    var j = i - 1
+    if j >= len(s) {
+        j = len(s) - 1
+    }
+    while j >= 0 && is_space(s[j])
+        invariant j < len(s)
+        decreases j + 1
+    {
+        j = j - 1
+    }
+    if j < 0 {
+        return 0
+    }
+    return s[j]
+}
+
+// The first byte from `i` on in `s` that is not a space, or 0.
+fn after(s: Str, i: Int) -> Int {
+    var j = i
+    if j < 0 {
+        j = 0
+    }
+    while j < len(s) && is_space(s[j])
+        invariant 0 <= j
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    if j >= len(s) {
+        return 0
+    }
+    return s[j]
+}
+
+// The index of `w` in `ws`, or -1.
+fn index_of(ws: [Str], w: Str) -> Int {
+    var i = 0
+    while i < len(ws)
+        invariant 0 <= i
+        decreases len(ws) - i
+    {
+        if ws[i] == w {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// The replacement for a call to `r` with the arguments `args` (as written),
+// where the package `r.needs` has the alias `alias` (its default alias
+// when it is not imported yet). An argument goes in parentheses unless it
+// is simple or stands alone as an argument of a call in `to`. None when
+// the call does not have one argument per parameter.
+pub fn rewrite(r: Removed, args: [Str], alias: Str) -> Option<Str> {
+    if len(args) != len(r.params) {
+        return None
+    }
+    let t = r.to
+    var o = ""
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        if is_word(t[i]) {
+            var j = i
+            while j < len(t) && is_word(t[j])
+                invariant i <= j && j <= len(t)
+                decreases len(t) - j
+            {
+                j = j + 1
+            }
+            let w = substr(t, i, j)
+            let k = index_of(r.params, w)
+            let qualifier = j < len(t) && t[j] == '.'
+            if k >= 0 && k < len(args) && !qualifier {
+                let a = args[k]
+                let alone = (before(t, i) == '(' || before(t, i) == ',') && (after(t, j) == ')' || after(t, j) == ',')
+                if alone || simple(a) {
+                    o = o + a
+                } else {
+                    o = o + "(" + a + ")"
+                }
+            } else if qualifier && r.needs != "" && w == default_alias(r.needs) {
+                o = o + alias
+            } else {
+                o = o + w
+            }
+            i = j
+        } else {
+            o = o + substr(t, i, i + 1)
+            i = i + 1
+        }
+    }
+    return Some(o)
+}
+
+// The alias an import of `path` gets by default: its last element.
+pub fn default_alias(path: Str) -> Str {
+    var i = len(path)
+    while i > 0 && path[i - 1] != '/'
+        invariant 0 <= i && i <= len(path)
+        decreases i
+    {
+        i = i - 1
+    }
+    return substr(path, i, len(path))
+}
+
+// ---- language versions (the `kei X.Y` line of kei.mod)
+
+// The language version `X.Y` of a release `X.Y.Z`: the text before its
+// second dot.
+pub fn language(release: Str) -> Str {
+    var dots = 0
+    var i = 0
+    while i < len(release)
+        invariant 0 <= i && i <= len(release) && 0 <= dots && dots <= 1
+        decreases len(release) - i
+    {
+        if release[i] == '.' {
+            dots = dots + 1
+            if dots == 2 {
+                return substr(release, 0, i)
+            }
+        }
+        i = i + 1
+    }
+    return release
+}
+
+// The number written by the digits s[lo..hi), or -1 when that is empty,
+// longer than 6 digits or not all digits.
+fn number(s: Str, lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(s)
+    ensures -1 <= result && result < 1000000
+{
+    if hi == lo || hi - lo > 6 {
+        return -1
+    }
+    var n = 0
+    var i = lo
+    while i < hi
+        invariant lo <= i && i <= hi && 0 <= n && n < pow10(i - lo)
+        decreases hi - i
+    {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return -1
+        }
+        n = n * 10 + (c - '0')
+        i = i + 1
+    }
+    return n
+}
+
+spec fn pow10(k: Int) -> Int
+    decreases if k > 0 { k } else { 0 }
+{
+    return if k <= 0 { 1 } else { 10 * pow10(k - 1) }
+}
+
+// A version `X.Y` as the pair of numbers; (-1, -1) when `v` is not two
+// numbers of at most 6 digits joined by a dot.
+struct Ver {
+    major: Int,
+    minor: Int,
+}
+
+fn parse_ver(v: Str) -> Ver {
+    var dot = -1
+    var i = 0
+    while i < len(v)
+        invariant 0 <= i && i <= len(v) && -1 <= dot && dot < i
+        decreases len(v) - i
+    {
+        if v[i] == '.' && dot < 0 {
+            dot = i
+        }
+        i = i + 1
+    }
+    if dot < 0 {
+        return Ver { major: -1, minor: -1 }
+    }
+    let a = number(v, 0, dot)
+    let b = number(v, dot + 1, len(v))
+    if a < 0 || b < 0 {
+        return Ver { major: -1, minor: -1 }
+    }
+    return Ver { major: a, minor: b }
+}
+
+// Is `v` a language version, `X.Y`?
+pub fn well_formed(v: Str) -> Bool {
+    return parse_ver(v).major >= 0
+}
+
+// Is the language version `v` later than `than`? False unless both are
+// well formed.
+pub fn later(v: Str, than: Str) -> Bool {
+    let a = parse_ver(v)
+    let b = parse_ver(than)
+    if a.major < 0 || b.major < 0 {
+        return false
+    }
+    return a.major > b.major || (a.major == b.major && a.minor > b.minor)
+}

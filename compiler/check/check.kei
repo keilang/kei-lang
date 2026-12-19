@@ -8,6 +8,7 @@
 // Expression modes: 0 executable code, 1 specification (contracts,
 // invariants, refinement predicates, spec fn bodies), 2 `assert`.
 import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/migrate"
 import "github.com/kunihiko-t/kei-lang/compiler/mono"
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
 
@@ -1093,6 +1094,47 @@ fn auto_hint(msg: Str) -> Str {
         return ""
     }
     return "package " + q(pkg) + " has no exported " + q(substr(quoted, dot + 1, len(quoted))) + "; only `pub` declarations are visible to importers"
+}
+
+// A call of a function that Kei removed (compiler/migrate, ADR 0075),
+// written `name` or `alias.name`: K0201 names the replacement, which
+// `kei fix` writes. False when `name` was not removed.
+fn removed_call(inout c: Ck, k: Int, name: Str) -> Bool {
+    var path = ""
+    var member = name
+    let dot = find_from(name, '.', 0)
+    if dot >= 0 {
+        path = import_path(cur_p(c), substr(name, 0, dot))
+        if path == "" {
+            return false
+        }
+        member = substr(name, dot + 1, len(name))
+    }
+    match migrate.find(path, member) {
+        Some(r) => {
+            errh(&c, "K0201", k, migrate.message(r, name), migrate.hint(r, name))
+            return true
+        }
+        None => {
+            return false
+        }
+    }
+}
+
+// The path that the import with the alias `alias` names in p, or "".
+fn import_path(p: parse.P, alias: Str) -> Str {
+    var i = 0
+    while i < len(p.decls)
+        invariant 0 <= i
+        decreases len(p.decls) - i
+    {
+        let n = parse.node(p, p.decls[i])
+        if n.kind == "import" && n.aux == alias {
+            return n.text
+        }
+        i = i + 1
+    }
+    return ""
 }
 
 // An error at node k of the current unit, with an explicit hint ("" for none).
@@ -4907,7 +4949,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     }
     let fi = find_fn(c.prog, name)
     if fi < 0 {
-        err(&c, "K0201", k, "unknown function " + q(name))
+        let gone = removed_call(&c, k, name)
+        if !gone {
+            err(&c, "K0201", k, "unknown function " + q(name))
+        }
         return ""
     }
     var f = c.prog.fns[fi]
@@ -5301,12 +5346,8 @@ fn call_u64(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
 {
-    if name == "u64_lt" || name == "u64_le" {
-        var op = "<="
-        if name == "u64_lt" {
-            op = "<"
-        }
-        errh(&c, "K0201", k, q(name) + " was removed: compare `U64` values with `" + op + "`, which is unsigned", "write `a " + op + " b`; `kei fix` rewrites the call")
+    let gone = removed_call(&c, k, name)
+    if gone {
         return "Bool"
     }
     var n = 1

@@ -365,7 +365,7 @@ Kei 0.3 is a **research prototype**, not ready for production.
 - A task that does I/O uses one OS thread. For tens of thousands of connections at once, use the event loop of `http.serve`.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`). For programs that use `std/crypto`, the bundled HACL\* code (and libcrux when ML-KEM or SHA-3 is used, mldsa-native when ML-DSA is used) is also included.
 
-See [known limitations in the language reference](docs/03-language.md#既知の制限v01) (Japanese) for details.
+See [known limitations in the language reference](docs/03-language.md#既知の制限) (Japanese) for details.
 
 ## Why a new language?
 
@@ -377,7 +377,7 @@ The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short
 
 ## Roadmap
 
-The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japanese) is in [docs/06-roadmap.md](docs/06-roadmap.md).
+The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japanese) is in [docs/06-roadmap.md](docs/06-roadmap.md). The compatibility promise from v1.0 on is in [docs/07-compatibility.md](docs/07-compatibility.md) (Japanese).
 
 - [x] **M0** parsing, type checking, C generation, static single binaries
 - [x] **M1** SMT contract proofs, counterexample diagnostics, contract-derived PBT, certificates
@@ -410,6 +410,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
 - [x] **D4** `kei doc` (API pages with contracts; the standard library's are in [docs/api](docs/api/README.md)) and the tutorial [Kei by Example](docs/by-example/README.md), 20 programs
 - [x] **D5** release archives with Z3 and Zig inside, `install.sh` (CI installs them on a bare Linux container and on macOS), a Homebrew formula
+- [x] **L8** the language spec `kei spec` with its grammar (EBNF; CI checks that the reference fits in 30 pages), the compatibility promise ([docs/07-compatibility.md](docs/07-compatibility.md), Japanese), a table of removed functions (`compiler/migrate`) from which diagnostics and `kei fix` rewrites are generated, and the language version in `kei.mod`
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768, ML-KEM-768 and -1024 (bundled libcrux), ML-DSA (bundled mldsa-native) and the secret type `Secret<T>` are done; AES-GCM and SLH-DSA wait for a portable verified C implementation
 - [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)
 - [x] **C4** deterministic simulation (`kei test --simulate`, a virtual clock, an in-memory network)

@@ -365,7 +365,7 @@ Kei 0.3 は**研究用プロトタイプ**です。本番利用はまだ想定�
 - I/O をするタスクは、1 つのタスクに 1 つの OS スレッドを使います。数万の同時接続には、イベントループの `http.serve` を使ってください
 - 証明の信頼基盤は、Kei コンパイラ・Z3・C コンパイラ・小さな C ランタイムです（`kei cert` の `trusted_base` に明記）。`std/crypto` を使うプログラムでは、同梱の HACL\*（ML-KEM や SHA-3 を使う場合は libcrux、ML-DSA を使う場合は mldsa-native も）がここに加わります
 
-詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限v01) を参照してください。
+詳細は [言語リファレンスの「既知の制限」](docs/03-language.md#既知の制限) を参照してください。
 
 ## なぜ新しい言語なのか
 
@@ -379,7 +379,7 @@ Kei 0.3 は**研究用プロトタイプ**です。本番利用はまだ想定�
 
 ## ロードマップ
 
-v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs/06-roadmap.md](docs/06-roadmap.md) にあります。
+v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs/06-roadmap.md](docs/06-roadmap.md) にあります。v1.0 からの互換性の約束は [docs/07-compatibility.md](docs/07-compatibility.md) にあります。
 
 - [x] **M0** 構文解析・型検査・C 生成・静的単一バイナリ
 - [x] **M1** SMT による契約証明、反例付き診断、契約からの PBT 自動生成、検証証明書
@@ -412,6 +412,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
 - [x] **D4** `kei doc`（契約付きの API ページ、std は [docs/api](docs/api/README.md)）とチュートリアル [Kei by Example](docs/by-example/README.md) 20 本
 - [x] **D5** Z3 と Zig を同梱した配布物と `install.sh`（素の Linux コンテナと macOS でのインストールを CI で確認）、Homebrew の formula
+- [x] **L8** 文法（EBNF）を含む言語仕様 `kei spec`（参照部分が 30 ページ以内であることを CI で確認）、互換性の約束（[docs/07-compatibility.md](docs/07-compatibility.md)）、削除した関数の表（`compiler/migrate`）による診断と `kei fix` での自動移行、`kei.mod` の言語の版
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768、ML-KEM-768・1024（libcrux 同梱）、ML-DSA（mldsa-native 同梱）、秘密値の型 `Secret<T>` は実装済み。AES-GCM と SLH-DSA は検証済みの可搬な C 実装が出るまで保留
 - [x] **C3** タスク内の I/O と 1 接続 1 タスク（軽量タスク、`examples/webserver`）
 - [x] **C4** 決定的シミュレーション（`kei test --simulate`、仮想時計、プロセス内ネットワーク）

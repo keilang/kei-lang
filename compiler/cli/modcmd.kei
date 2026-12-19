@@ -98,7 +98,7 @@ pub fn new_cmd(io: Io, args: [Str]) -> Int {
     }
     var m = empty_mod()
     m.module = name
-    m.kei = "0.1"
+    m.kei = language()
     let main = "import \"std/math\"\n\n// Every function is proved by the SMT solver before it is compiled.\nfn distance(a: Int, b: Int) -> Int\n"
         + "    requires -1000000000 <= a && a <= 1000000000\n    requires -1000000000 <= b && b <= 1000000000\n    ensures result >= 0\n{\n"
         + "    return math.abs(a - b)\n}\n\nfn main(io: Io) {\n    println(io, \"hello, kei\")\n    println(io, distance(3, 10))\n}\n"
@@ -135,7 +135,7 @@ pub fn mod_cmd(io: Io, args: [Str]) -> Int {
         }
         var m = empty_mod()
         m.module = path
-        m.kei = "0.1"
+        m.kei = language()
         let e = write_mod(io, ".", m)
         if e != "" {
             return fail(io, e)

@@ -11,6 +11,7 @@
 // contract (`requires`/`ensures`), so it cannot weaken what is proved: the
 // `decreases` it may add is itself checked by the prover.
 import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/migrate"
 
 fn edit(line: Int, col: Int, end_col: Int, text: Str) -> Edit {
     return Edit { line: line, col: col, end_line: line, end_col: end_col, text: text }
@@ -560,83 +561,255 @@ fn measure(cond: Str) -> Option<Str> {
     return None
 }
 
-// `u64_lt(a, b)` (`u64_le`) to `a < b` (`a <= b`): the comparisons were
-// removed once the operators compared `U64` values (ADR 0052). A call
-// after `!` keeps parentheses, since `!a < b` would read differently.
-fn removed_u64_compare(d: load.Diag, line: Str, l: Int) -> Option<Fix>
-    requires len(line) <= big() && small(l)
+// An import line of a file: its alias, path and 0-based line.
+struct Imp {
+    alias: Str,
+    path: Str,
+    line: Int,
+}
+
+// The imports at the top of a file (`import "p"` and `import a "p"`).
+fn import_lines(ls: [Str]) -> [Imp] {
+    var out = array(0, Imp { alias: "", path: "", line: 0 })
+    out = []
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let t = trim(ls[i])
+        if starts(t, "import ") {
+            let rest = trim(substr(t, 7, len(t)))
+            let q0 = find(rest, "\"")
+            if q0 >= 0 {
+                let tail = substr(rest, q0 + 1, len(rest))
+                let q1 = find(tail, "\"")
+                if q1 >= 0 {
+                    let path = substr(tail, 0, q1)
+                    var alias = trim(substr(rest, 0, q0))
+                    if alias == "" {
+                        alias = migrate.default_alias(path)
+                    }
+                    out = push(out, Imp { alias: alias, path: path, line: i })
+                }
+            }
+        } else if t != "" && !starts(t, "//") {
+            return out
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// A call of a function that Kei removed (compiler/migrate, ADR 0075),
+// rewritten to its replacement from the same row of the table, with the
+// import the replacement needs.
+fn removed_fix(d: load.Diag, ls: [Str], l: Int) -> Option<Fix>
+    requires 0 <= l && l < len(ls) && small(l) && len(ls[l]) <= big()
 {
     match quoted(d.msg) {
-        Some(name) => {
-            var op = "<="
-            if name == "u64_lt" {
-                op = "<"
-            }
-            let cs = chars(line)
-            let cols = word_cols(line, name)
-            if len(cols) == 0 {
-                return None
-            }
-            let start = cols[0]
-            if len(name) > big() {
-                return None
-            }
-            let open = start - 1 + width(name)
-            if open < 0 || open >= len(cs) || !is_byte(cs[open], '(') {
-                return None
-            }
-            var depth = 0
-            var comma = -1
-            var close = -1
-            var in_str = false
-            var i = open
-            while i < len(cs) && close < 0
-                invariant open <= i && i <= len(cs) && -i <= depth && depth <= i
-                invariant comma == -1 || (open < comma && comma < i)
-                invariant close == -1 || (open < close && close < i && comma < close)
-                decreases len(cs) - i
-            {
-                let c = cs[i]
-                if is_byte(c, '"') {
-                    in_str = !in_str
-                } else if in_str {
-                } else if is_byte(c, '(') || is_byte(c, '[') || is_byte(c, '{') {
-                    depth = depth + 1
-                } else if is_byte(c, ')') || is_byte(c, ']') || is_byte(c, '}') {
-                    depth = depth - 1
-                    if depth == 0 {
-                        close = i
+        Some(shown) => {
+            let imps = import_lines(ls)
+            var path = ""
+            var member = shown
+            let dot = find(shown, ".")
+            if dot >= 0 {
+                let alias = substr(shown, 0, dot)
+                var k = 0
+                while k < len(imps)
+                    invariant 0 <= k
+                    decreases len(imps) - k
+                {
+                    if imps[k].alias == alias {
+                        path = imps[k].path
                     }
-                } else if is_byte(c, ',') && depth == 1 {
-                    comma = i
+                    k = k + 1
                 }
-                i = i + 1
+                if path == "" {
+                    return None
+                }
+                member = substr(shown, dot + 1, len(shown))
             }
-            if comma < 0 || close < 0 || comma <= open {
-                return None
+            match migrate.find(path, member) {
+                Some(r) => {
+                    return call_fix(r, shown, imps, ls[l], l, d.col)
+                }
+                None => {
+                    return None
+                }
             }
-            let a = join(cs, open + 1, comma)
-            let b = join(cs, comma + 1, close)
-            var j = start - 2
-            if j >= len(cs) {
-                j = len(cs) - 1
-            }
-            while j >= 0 && is_space(cs[j])
-                invariant j < len(cs)
-                decreases j + 1
-            {
-                j = j - 1
-            }
-            var text = trim(a) + " " + op + " " + trim(b)
-            if j >= 0 && is_byte(cs[j], '!') {
-                text = "(" + text + ")"
-            }
-            return fixed("replace `" + name + "(a, b)` with `a " + op + " b`", one(edit(l + 1, start, close + 2, text)))
         }
         None => {
             return None
         }
     }
+}
+
+// The edits for one call of `shown` on line l (0-based), which the
+// diagnostic places at column `col`.
+fn call_fix(r: migrate.Removed, shown: Str, imps: [Imp], line: Str, l: Int, col: Int) -> Option<Fix>
+    requires len(line) <= big() && small(l)
+{
+    let cs = chars(line)
+    let head = shown + "("
+    var start = -1
+    if 1 <= col && col <= len(cs) && chars_start(cs, col - 1, head) {
+        start = col - 1
+    } else {
+        let cols = word_cols(line, shown)
+        var k = 0
+        while k < len(cols) && start < 0
+            invariant 0 <= k
+            decreases len(cols) - k
+        {
+            if 1 <= cols[k] && cols[k] <= len(cs) && chars_start(cs, cols[k] - 1, head) {
+                start = cols[k] - 1
+            }
+            k = k + 1
+        }
+    }
+    if start < 0 || start >= len(cs) || len(shown) > big() {
+        return None
+    }
+    let open = start + width(shown)
+    if open < 0 || open >= len(cs) {
+        return None
+    }
+    let found = call_args(cs, open)
+    let close = found.close
+    let args = found.args
+    if close <= open || close >= len(cs) {
+        return None
+    }
+    var alias = migrate.default_alias(r.needs)
+    var have = r.needs == ""
+    var last = -1
+    var k = 0
+    while k < len(imps)
+        invariant 0 <= k
+        decreases len(imps) - k
+    {
+        if imps[k].path == r.needs {
+            alias = imps[k].alias
+            have = true
+        }
+        if imps[k].line > last {
+            last = imps[k].line
+        }
+        k = k + 1
+    }
+    match migrate.rewrite(r, args, alias) {
+        Some(text) => {
+            var t = text
+            if !migrate.simple(text) && !alone(cs, start, close) {
+                t = "(" + text + ")"
+            }
+            var es = one(edit(l + 1, start + 1, close + 2, t))
+            if !have && small(last) {
+                let at = last + 2
+                var line_text = "import \"" + r.needs + "\"\n"
+                if last < 0 {
+                    line_text = line_text + "\n"
+                }
+                es = push(es, Edit { line: at, col: 1, end_line: at, end_col: 1, text: line_text })
+            }
+            return fixed("replace `" + shown + "(..)` with `" + r.to + "`", es)
+        }
+        None => {
+            return None
+        }
+    }
+}
+
+// The arguments (trimmed) of the call whose `(` is cs[open], and the
+// index of its `)`, or -1 when the line ends first.
+struct CallArgs {
+    close: Int,
+    args: [Str],
+}
+
+fn call_args(cs: [Str], open: Int) -> CallArgs
+    requires 0 <= open && open < len(cs)
+{
+    var depth = 0
+    var from = open + 1
+    var args = array(0, "")
+    var in_str = false
+    var i = open
+    while i < len(cs)
+        invariant open <= i && i <= len(cs) && -i <= depth && depth <= i
+        invariant open < from && from <= i + 1 && from <= len(cs)
+        decreases len(cs) - i
+    {
+        let c = cs[i]
+        if is_byte(c, '"') {
+            in_str = !in_str
+        } else if in_str {
+        } else if is_byte(c, '(') || is_byte(c, '[') || is_byte(c, '{') {
+            depth = depth + 1
+        } else if is_byte(c, ')') || is_byte(c, ']') || is_byte(c, '}') {
+            depth = depth - 1
+            if depth == 0 {
+                if from <= i && (i > from || len(args) > 0) {
+                    args = push(args, trim(join(cs, from, i)))
+                }
+                return CallArgs { close: i, args: args }
+            }
+        } else if is_byte(c, ',') && depth == 1 {
+            if from <= i {
+                args = push(args, trim(join(cs, from, i)))
+            }
+            from = i + 1
+        }
+        i = i + 1
+    }
+    return CallArgs { close: -1, args: args }
+}
+
+// Does the call in cs[start..=close] stand where an expression with
+// operators needs no parentheses: after `(`, `,`, `{`, `=`, `&&`, `||`,
+// `==>`, `return`, `if`, `while` or `assert`, and before `)`, `,`, `{`,
+// `&&`, `||`, `==>` or the end of the line?
+fn alone(cs: [Str], start: Int, close: Int) -> Bool
+    requires 0 <= start && start <= close && close < len(cs)
+{
+    var j = start - 1
+    while j >= 0 && is_space(cs[j])
+        invariant j < start
+        decreases j + 1
+    {
+        j = j - 1
+    }
+    var left = j < 0 || is_byte(cs[j], '(') || is_byte(cs[j], ',') || is_byte(cs[j], '{')
+    if j >= 1 && ((is_byte(cs[j], '&') && is_byte(cs[j - 1], '&')) || (is_byte(cs[j], '|') && is_byte(cs[j - 1], '|')) || (is_byte(cs[j], '>') && is_byte(cs[j - 1], '='))) {
+        left = true
+    }
+    if j >= 0 && is_byte(cs[j], '=') && (j == 0 || !(is_byte(cs[j - 1], '=') || is_byte(cs[j - 1], '!') || is_byte(cs[j - 1], '<') || is_byte(cs[j - 1], '>'))) {
+        left = true
+    }
+    if j >= 0 && is_word(cs[j]) {
+        var w0 = j
+        while w0 > 0 && is_word(cs[w0 - 1])
+            invariant 0 <= w0 && w0 <= j
+            decreases w0
+        {
+            w0 = w0 - 1
+        }
+        let w = join(cs, w0, j + 1)
+        left = w == "return" || w == "if" || w == "while" || w == "assert"
+    }
+    var n = close + 1
+    while n < len(cs) && is_space(cs[n])
+        invariant close < n && n <= len(cs)
+        decreases len(cs) - n
+    {
+        n = n + 1
+    }
+    var right = n >= len(cs) || is_byte(cs[n], ')') || is_byte(cs[n], ',') || is_byte(cs[n], '{')
+    if n < len(cs) - 1 && ((is_byte(cs[n], '&') && is_byte(cs[n + 1], '&')) || (is_byte(cs[n], '|') && is_byte(cs[n + 1], '|')) || (is_byte(cs[n], '=') && is_byte(cs[n + 1], '=') && n < len(cs) - 2 && is_byte(cs[n + 2], '>'))) {
+        right = true
+    }
+    return left && right
 }
 
 // A fix for `d`, given the source of its file.
@@ -677,8 +850,8 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
     if d.code == "K0110" {
         return syntax(d, ls, l, col)
     }
-    if d.code == "K0201" && contains(d.msg, " was removed: compare `U64` values") {
-        return removed_u64_compare(d, line, l)
+    if d.code == "K0201" && contains(d.msg, "` was removed in Kei ") {
+        return removed_fix(d, ls, l)
     }
     if d.code == "K0201" {
         return unknown_name(d, src, ls, l, col)
