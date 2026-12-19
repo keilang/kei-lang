@@ -1,8 +1,7 @@
 // The property-based test harness (roadmap R6b): generators, printers and
 // shrinkers for every value type, and a `main` that runs each testable
 // function on random inputs that satisfy its `requires`, checking its
-// contract at run time. It is the same C as `codegen::harness` in
-// src/codegen.rs.
+// contract at run time.
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/genrt"
@@ -1078,7 +1077,7 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
 // ---- the solver's seeds (roadmap R6d5)
 
 // The rows the solver is asked to come near for a function of n
-// parameters (src/main.rs seed_targets): all 0, all 1, all -1, all the
+// parameters: all 0, all 1, all -1, all the
 // largest and all the smallest Int, then five rows of numbers in
 // -1000..1000 from xorshift64 seeded with `seed`.
 pub fn seed_targets(n0: Int, seed: U64) -> [verify.Row] {
@@ -1171,8 +1170,7 @@ pub fn has_protocols(units: [load.Unit]) -> Bool {
     return len(protocols_of(program_of(units))) > 0
 }
 
-// The seeds `kei test` gives the harness of `units` (src/main.rs
-// run_tests): for each function it tests that has parameters, the inputs
+// The seeds `kei test` gives the harness of `units`: for each function it tests that has parameters, the inputs
 // the solver at path z3 finds nearest to the rows of `seed_targets`, as
 // `--seeds` reads them, the functions in name order. The test wrapper of
 // an extern gets the inputs of the extern's contract.
@@ -1270,7 +1268,7 @@ fn unsigned_text(v: Int) -> Str {
 // The arguments of the calls of `name` in the program's examples whose
 // arguments are all scalar literals (`fee(500)`), in the order they appear,
 // without repeats: the seeds `kei review` runs the old and the new body on
-// (src/main.rs example_seeds). An F64 is given by its bits.
+//. An F64 is given by its bits.
 pub fn example_rows(units: [load.Unit], name: Str) -> [Ints] {
     var out: [Ints] = []
     let g = program_of(units)

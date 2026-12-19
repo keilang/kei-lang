@@ -1,5 +1,4 @@
-// Modules and packages, in the spirit of Go modules (the same rules as the
-// Rust driver's src/modsys.rs, roadmap R6d2):
+// Modules and packages, in the spirit of Go modules (roadmap R6d2):
 //
 // - A module is a directory tree with a `kei.mod` file at its root. Its path
 //   (`github.com/alice/geom`) is also where it is fetched with git.

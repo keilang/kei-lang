@@ -347,7 +347,7 @@ $ ./keic1 --trusted -o keic2 compiler/keic   # keic1.c and keic2.c are identical
 $ ./keic2 -o hello examples/hello.kei && ./hello
 ```
 
-The `kei` command loads and type-checks programs with the Kei front end (`compiler/keifront`), and new language features are implemented only in `compiler/` ([ADR 0001](docs/adr/0001-kei-compiler-is-primary.md), Japanese). By default, `kei verify` also proves with the Kei verifier (`compiler/verify`), which runs Z3 itself. It was confirmed to generate exactly the same obligations and Z3 scripts as the Rust one for every function and to reach the same verdicts, with the same diagnostics and counterexamples ([ADR 0066](docs/adr/0066-verifier-port-by-identical-obligations.md), [ADR 0068](docs/adr/0068-kei-verifier-by-default.md), Japanese). Spec checks (`--spec-check`), stability runs (`--stability`) and the proofs of loop invariant candidates also run on the Kei verifier. On first use, `kei` builds `keifront` from the C that `keifront` generated from itself (`compiler/seed/keifront.c`). The Rust front end (parser and type checker) is gone, so `compiler/` itself can use every language feature, generics and `?` included. By default, `kei build` also generates C with the Kei code generator (`compiler/gen`); it was confirmed to write exactly the same C as the Rust one for every program in the repository. The same goes for the PBT harness of `kei test`, the program run by `kei test --simulate` and the explorer of `kei check-protocol` (`kei __c --harness`, `--simulate`, `--explore`). `KEI_RUST_CODEGEN=1` switches back to the Rust code generator. `keifront` (`compiler/cli`) also handles the verification cache and runs proofs across all cores; its cache keys match those of the Rust implementation (roadmap R6, [ADR 0070](docs/adr/0070-rust-removal-plan.md), Japanese). `KEI_RUST_VERIFY=1` switches back to the Rust verifier. The CLI is moving the same way: `keifront` (`compiler/cli`) runs `kei check`, `kei explain`, `kei verify`, `kei test`, `kei check-protocol`, `kei build`, `kei run`, `kei fix`, `kei spec-lock`, `kei export-lean`, `kei cert` (including `--diff`), `kei fmt`, `kei spec`, `kei doc`, `kei review`, `kei mcp`, `kei lsp`, `kei new`, `kei get` and `kei mod` while resolving modules (`kei.mod`, `kei.sum`) itself. Their output was confirmed to match that of the Rust commands ([ADR 0071](docs/adr/0071-cli-in-keifront.md), Japanese). `keifront` also explores protocols, runs `kei test --simulate` under the deterministic scheduler, schedules the queries of `kei verify --spec-check` and `--stability`, and for `kei verify` it replays counterexamples, searches for loop invariant candidates and checks Lean proofs. `KEI_RUST_CLI=1` switches back to the Rust commands. `keifront` also parses the arguments, so the Rust `kei` only passes them on. The C runtime sources live in `runtime/`, and `kei __regen` rebuilds the generated packages that embed bundled files. The comparisons with the Rust implementation were run on everything one last time; after everything matched, they were frozen. Now the Kei implementation is checked by a record of the examples' obligations and of how arguments are read (`tests/golden`), regression tests, and unsound programs that must never verify (roadmap R6e, [ADR 0072](docs/adr/0072-kei-driver.md), Japanese).
+`kei` is written entirely in Kei. `kei` itself is the Kei program `compiler/keifront`: `compiler/` runs every command, from reading arguments through loading, type checking, monomorphizing generics, generating verification conditions and proving them with Z3, the verification cache, C generation, the PBT harness and the protocol explorer, to `kei review`, `kei lsp` and `kei mcp` ([ADR 0001](docs/adr/0001-kei-compiler-is-primary.md), [ADR 0071](docs/adr/0071-cli-in-keifront.md), Japanese). New language features go into `compiler/`, and `compiler/` itself can use every language feature. Compiling the seed (`compiler/seed/keifront.c`) with a C compiler produces `kei` (`tools/bootstrap.sh`); the seed is the C that `keifront` generated from itself. The work moved over from the earlier Rust implementation step by step, each step confirmed to produce exactly the same obligations and Z3 scripts, the same C and the same output from every command, and the Rust code was then deleted (roadmap R6, [ADR 0070](docs/adr/0070-rust-removal-plan.md), [ADR 0072](docs/adr/0072-kei-driver.md), Japanese). The implementation is now checked by a record of the examples' obligations and of how arguments are read (`tests/golden`), the regression tests in `tests/cases`, and unsound programs that must never verify.
 
 ## Current limitations
 
@@ -412,7 +412,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)
-KEI_DUMP_SMT=1 kei verify examples/verified.kei   # show the generated SMT scripts
+kei --smt examples/verified.kei                    # show the generated SMT scripts
 KEI_TRACE=1 kei verify compiler/gen               # show proof time per function and verification cache hits
 KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratch without the verification cache
 kei verify std/strmap --stability 5 --timeout 3000 # prove 5 times with different seeds and fact orders; report unstable functions
@@ -421,25 +421,12 @@ kei verify examples/search.kei --spec-check        # report contradictory requir
 ```
 
 ```
-src/
-  front.rs                      running the Kei front end compiler/keifront, built from compiler/seed
-  astdump.rs  astparse.rs       kei core format writer and parser (boundary with the Kei front end)
-  ast.rs                        syntax tree used by the verifier and the C generator
-  loader.rs  modsys.rs          packages and imports, kei.mod / kei.sum / MVS / git fetching
-  names.rs                      qualified names and C identifiers
-  verify.rs                     verification conditions, Z3, seeds for PBT
-  vcache.rs                     per-function verification cache
-  specq.rs                      spec quality checks (--spec-check)
-  codegen.rs                    C generation and the PBT harness
-  diag.rs  fixes.rs             diagnostics and error codes, suggested fixes and kei fix
-  fmt.rs                        kei fmt file discovery and reporting (the formatter itself is compiler/fmt)
-  pretty.rs  review.rs          contracts printed in Kei syntax, kei review
-  mcp.rs                        kei mcp (MCP server)
-  spec.rs                       kei spec (the language reference for models; the text is in docs/spec/)
-  main.rs                       CLI
 std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/hashmap, std/json, std/encoding, std/http, std/tls and std/x509 are proved; std/os, std/net and std/crypto include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
-compiler/seed/keifront.c        the C that keifront generated from itself (kei builds keifront from it on first use)
+compiler/seed/keifront.c        the C that keifront generated from itself (tools/bootstrap.sh builds kei from it)
+runtime/                        the C runtime for generated programs
+tests/cases/                    declarative test cases (run by compiler/testrun)
+tools/                          bootstrap and release archives
 ```
 
 ## Contributing

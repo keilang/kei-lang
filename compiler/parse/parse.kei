@@ -1,9 +1,8 @@
 // Package parse: the Kei parser, written in Kei.
 //
 // It turns the token stream of compiler/lex into an arena AST: every node
-// lives in one array and refers to its children by index. The result, and
-// the desugaring of nested assignments, is the same as the Rust parser in
-// src/parser.rs (compare `dump` with `kei ast FILE`).
+// lives in one array and refers to its children by index; nested
+// assignments are desugared (`kei ast FILE` shows the result of `dump`).
 //
 // Every function is proved free of out-of-bounds accesses and overflow,
 // and every loop and every recursive call terminates: the recursive-descent

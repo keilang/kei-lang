@@ -1,12 +1,12 @@
 // ---- driving the solver (roadmap R2e)
 //
-// The scripts of smt.kei are given to Z3 as src/verify.rs gives them: the
+// The scripts of smt.kei are given to Z3 like this: the
 // fast pass's chunks one after another in one process, then each obligation
 // it did not prove in an exact query of its own, asked once more inside
 // `(push 1)` (Z3's incremental solver) when the first answer is `unknown`
 // for a reason other than array lambdas. Every script goes to a new Z3
-// process that is kept running from script to script, as src/verify.rs
-// keeps its worker (std/os start and exchange, ADR 0069); each script starts
+// process that is kept running from script to script (std/os start and
+// exchange, ADR 0069); each script starts
 // with `(reset)`.
 
 import "std/os"
@@ -14,7 +14,7 @@ import "github.com/kunihiko-t/kei-lang/compiler/load"
 
 // Generic instance names contain `[`, `]` and `,`, which SMT-LIB does not
 // allow in a simple symbol: they go to the solver as `$L`, `$R` and `$C`
-// (src/verify.rs to_smt_symbols).
+//.
 fn to_symbols(s: Str) -> Str {
     if !has_byte(s, '[') && !has_byte(s, ']') && !has_byte(s, ',') {
         return s
@@ -208,12 +208,11 @@ struct Job { name: Str, kind: Str, g: G, st: [Str], hdr: Str }
 // header, and what asking for the values adds.
 struct Query { j: Int, i: Int, q: Str, values: Str }
 
-// The verdicts on the functions fis, in order (src/verify.rs
-// verify_probe): each function's fast pass, then an exact query for each
+// The verdicts on the functions fis, in order: each function's fast pass, then an exact query for each
 // obligation it leaves open, asked once more inside `(push 1)` when the
 // answer is `unknown` for a reason other than array lambdas. All the
 // functions' scripts of a pass go to one Z3 process, which starts each
-// script with `(reset)` as src/verify.rs's worker does.
+// script with `(reset)`.
 fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
     var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), st: array(0, ""), hdr: "" })
     var fast = ""
@@ -523,7 +522,7 @@ fn values_text(out: Str) -> Str {
     return from_symbols(o)
 }
 
-// `$L`, `$R` and `$C` back to `[`, `]` and `,` (src/verify.rs from_smt_symbols).
+// `$L`, `$R` and `$C` back to `[`, `]` and `,`.
 fn from_symbols(s: Str) -> Str {
     if !has_byte(s, '$') {
         return s
@@ -916,8 +915,7 @@ fn split_tabs(s: Str) -> [Str] {
     return push(out, substr(s, start, len(s)))
 }
 
-// The verdicts on the probes of `kei verify --spec-check` (src/verify.rs
-// run_probes), each asked as `KIND:K:NAME`: a contract probe (see
+// The verdicts on the probes of `kei verify --spec-check`, each asked as `KIND:K:NAME`: a contract probe (see
 // gen_probe) or `mutant:SITE:NAME` (see mutant_of). A line
 // `(probe STATUS)` for each, in order, where STATUS is proved, failed,
 // unknown, or skip for a probe that cannot be made here; after a mutant's,
@@ -997,8 +995,7 @@ fn probe_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], time
 struct MJob { r: Int, g: G, p: Pruning, st: [Str] }
 
 // The verdicts on the mutants among the requests req, by request ("" for
-// the others): each mutant's fast pass (src/verify.rs verify_probe with
-// Probe::Mutant), its contract obligations first, which decide it when one
+// the others): each mutant's fast pass, its contract obligations first, which decide it when one
 // has a counterexample, then the others. An undecided mutant stays
 // undecided: it gets no exact pass.
 fn mutant_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], timeout: Int) -> [Str] {
@@ -1088,9 +1085,8 @@ fn mutant_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], tim
 }
 
 // The fast pass of one mutant: its contract obligations, then, unless one
-// has a counterexample, the others. src/verify.rs also gives up on a
-// mutant after 20 seconds (MUTANT_DEADLINE); here each query has only its
-// own time limit, since stage0 cannot build std/time for the front end.
+// has a counterexample, the others. Each query has only its own time
+// limit; there is no deadline for the whole mutant.
 fn mutant_pass(proc: Proc, inout solver: Solver, g: G, p: Pruning, inout st: [Str], timeout: Int) {
     var phase = 0
     while phase < 2

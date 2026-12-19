@@ -1,6 +1,5 @@
 // `kei spec` (ADR 0071, roadmap R6d14): the language reference for models,
-// its proof patterns and the agent skill, as src/spec.rs printed them
-// (ADR 0037). The texts come from docs/spec through the generated package
+// its proof patterns and the agent skill (ADR 0037). The texts come from docs/spec through the generated package
 // compiler/specdoc, so the output matches the compiler that prints it.
 
 import "std/os"

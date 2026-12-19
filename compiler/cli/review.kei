@@ -1,6 +1,5 @@
 // `kei review` (ADR 0071, roadmap R6d15; roadmap X8, ADR 0011): what a
-// human has to read in a change, and what the machine has already checked,
-// as src/review.rs reported it.
+// human has to read in a change, and what the machine has already checked.
 //
 // The certificates of the changed packages are computed on the working tree
 // and on the merge base, and every difference is sorted into "read these"

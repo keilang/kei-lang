@@ -1,5 +1,5 @@
 // `kei verify --spec-check` and `kei verify --stability N` (ADR 0071,
-// roadmap R6d11): the probes of the spec check (src/specq.rs) and the
+// roadmap R6d11): the probes of the spec check and the
 // perturbed runs of the stability measurement are asked of `keifront
 // --serve` processes, one for each core, which keep the program loaded and
 // their solver running.
@@ -183,7 +183,7 @@ fn ask_all(io: Io, argv: [Str], asks: [Ask], n: Int, cores: Int) -> [Heard]
 // `keifront --cli stability [--json] --runs N --timeout MS --jobs N PATH`:
 // prove every function N times with different solver seeds and fact
 // orders (`?seed`), without the cache, and report the functions whose
-// result changes between runs (src/main.rs cmd_stability).
+// result changes between runs.
 pub fn stability_cmd(io: Io, args: [Str]) -> Int {
     var as_json = false
     var runs = 5
@@ -556,7 +556,7 @@ fn thousandths(n: Int) -> Str
 
 // ---- `kei verify --spec-check`
 
-// What the probes said about a function (src/specq.rs FnSpecReport).
+// What the probes said about a function.
 struct SpecRep {
     f: verify.SpecFn,
     // -1: not asked or undecided, 0: not vacuous, 1: vacuous
@@ -585,7 +585,7 @@ struct ProbeAnswer {
 
 // `keifront --cli spec-check [--json] --timeout MS --jobs N [--salt V F]
 // PATH`: look for contracts that prove less than they appear to (roadmap
-// V3, src/main.rs cmd_spec_check). Mutants are made only of functions that
+// V3). Mutants are made only of functions that
 // are proved, since a failing function would "kill" every mutant.
 pub fn spec_check_cmd(io: Io, args: [Str]) -> Int {
     var as_json = false
@@ -797,7 +797,7 @@ struct SpecReports {
 }
 
 // Ask the probes of the functions fns (mutants only of those proved, as
-// `proofs` say) and gather what they say (src/specq.rs check).
+// `proofs` say) and gather what they say.
 fn spec_reports(io: Io, argv: [Str], fns: [verify.SpecFn], proofs: [Rep], cores: Int) -> SpecReports {
     var reps = array(0, SpecRep { f: verify.SpecFn { name: "", unit: 0, line: 0, col: 0, nreq: 0, posts: [], mutants: [] }, vacuous: -1, trivial: [], unsatisfiable: false, results: [], mutated: [] })
     reps = []
@@ -906,8 +906,7 @@ fn spec_reports(io: Io, argv: [Str], fns: [verify.SpecFn], proofs: [Rep], cores:
     return SpecReports { reps: reps, missing: missing }
 }
 
-// Whether a refuted obligation is one of the contract (src/verify.rs
-// contract_kind).
+// Whether a refuted obligation is one of the contract.
 fn any_contract(kinds: [Str]) -> Bool {
     var i = 0
     while i < len(kinds)
@@ -1156,7 +1155,7 @@ fn spec_json(r: SpecRep) -> json.Json {
     return json.Obj(o)
 }
 
-// The diagnostics of the reports (src/specq.rs diags): vacuous `requires`
+// The diagnostics of the reports: vacuous `requires`
 // are errors; impossible or trivial `ensures` and surviving mutants are
 // warnings.
 fn spec_notes(reps: [SpecRep], units: [load.Unit]) -> [Note] {

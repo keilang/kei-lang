@@ -1,7 +1,6 @@
 // Package lex: the Kei lexer, written in Kei.
 //
-// It produces the same token stream as the Rust lexer in src/lexer.rs
-// (compare with `kei tokens FILE`). Every function is proved free of
+// `kei tokens FILE` shows the token stream. Every function is proved free of
 // out-of-bounds accesses and overflow, and every loop terminates.
 
 pub enum Tok {

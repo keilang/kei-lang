@@ -1,6 +1,6 @@
 // ---- the solver scripts (roadmap R2e)
 //
-// What src/verify.rs sends Z3 for a function: the fast pass asks every
+// What is sent to Z3 for a function: the fast pass asks every
 // obligation left after the goal is simplified and the facts pruned, under
 // a header with only the datatypes and preludes they use, in a trie of
 // `(push 1)`/`(pop 1)` scopes so shared facts are asserted once; the exact
@@ -51,7 +51,7 @@ fn fapp_decls(g: G) -> Str {
 }
 
 // The datatypes a script declares: all of them, or those of the marked
-// structs, enums, Str and arrays (src/verify.rs datatypes_all/_subset).
+// structs, enums, Str and arrays.
 struct Need { all: Bool, str: Bool, structs: [Bool], enums: [Bool], arrs: [Str] }
 
 fn need_none(g: Prog) -> Need {
@@ -185,7 +185,7 @@ fn any_true(xs: [Bool]) -> Bool {
     return false
 }
 
-// Marks the datatypes values of type t need (src/verify.rs mark_type).
+// Marks the datatypes values of type t need.
 fn mark_type(g: Prog, t: Str, inout nd: Need, fuel: Int)
     requires fuel >= 0
     decreases fuel
@@ -248,7 +248,7 @@ fn mark_type(g: Prog, t: Str, inout nd: Need, fuel: Int)
 }
 
 // The Kei name of the struct or enum with SMT name n, or n itself
-// (src/verify.rs kei_type).
+//.
 fn kei_type(g: Prog, n: Str) -> Str {
     var i = 0
     while i < len(g.structs)
@@ -310,7 +310,7 @@ fn has_sep(s: Str) -> Bool {
     return before_sep(s) != s || (len(s) >= 2 && s[0] == '_' && s[1] == '_')
 }
 
-// Marks what an SMT token names (src/verify.rs datatypes_subset): `Str`,
+// Marks what an SMT token names: `Str`,
 // an array, a variant, a struct or enum by constructor or sort, or a field.
 fn mark_token(g: Prog, tok: Str, inout nd: Need) {
     if tok == "Str" || tok == "mk_Str" || tok == "dat_Str" || tok == "ln_Str" {
@@ -408,7 +408,7 @@ fn mark_text(g: Prog, text: Str, inout nd: Need) {
 // An obligation for the fast pass: its index, pruned facts and goal.
 struct PV { i: Int, facts: [Int], goal: Str }
 
-// What is left for the fast pass (src/verify.rs pruning): the obligations
+// What is left for the fast pass: the obligations
 // whose simplified goal is trivial, the others with their pruned facts
 // (each distinct one once), and the constants they use.
 struct Pruning { trivial: [Bool], pruned: [PV], dup_of: [Int], used: [Bool] }
@@ -525,7 +525,7 @@ fn fact_before(freq: [Int], a: Int, b: Int, seed: Int) -> Bool {
     return a < b
 }
 
-// The options a perturbation seed sets (src/verify.rs perturb_options).
+// The options a perturbation seed sets.
 fn perturb_options(seed: Int) -> Str {
     if seed <= 0 {
         return ""
@@ -535,7 +535,7 @@ fn perturb_options(seed: Int) -> Str {
 }
 
 // A fixed pseudo-random key for reordering facts under a seed
-// (src/verify.rs mix): x + 1 times a multiplier chosen by the seed, modulo
+//: x + 1 times a multiplier chosen by the seed, modulo
 // the prime 2^31 - 1, which orders the ids 0 .. 2^31 - 2 differently for
 // each multiplier.
 fn mix(seed: Int, x: Int) -> Int {
@@ -667,7 +667,7 @@ fn int_at(xs: [Int], i: Int) -> Int {
 struct Chunks { cur: Str, asked: Int, limit: Int, done: [Str] }
 
 // Writes the obligations pvs[lo..hi], which share their first `depth`
-// facts, as a trie of scopes (src/verify.rs fast_chunks).
+// facts, as a trie of scopes.
 fn emit_trie(g: G, pvs: [PV], lo: Int, hi: Int, depth: Int, root: Bool, inout c: Chunks, fuel: Int)
     requires fuel >= 0 && 0 <= lo && lo <= hi && hi <= len(pvs) && depth >= 0
     decreases fuel
@@ -733,7 +733,7 @@ fn emit_trie(g: G, pvs: [PV], lo: Int, hi: Int, depth: Int, root: Bool, inout c:
 }
 
 // The fast pass's scripts for the pruned obligations, in the chunks they
-// are sent in (src/verify.rs fast_chunks).
+// are sent in.
 fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [Str] {
     var nd = need_none(g.prog)
     var decl_buf = ""

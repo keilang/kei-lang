@@ -1,12 +1,11 @@
-// Keys of the verification cache (src/vcache.rs, ADR 0071): the SHA-256 of
+// Keys of the verification cache (ADR 0071): the SHA-256 of
 // everything the proof of a function depends on. The function itself in
 // full; every function it reaches, with its signature and contract, and
 // its body where the verifier unfolds it (a `spec fn`, or an expression
 // body outside recursion); every type alias, struct and enum it reaches.
 // Declarations are numbered in the order they are reached, so a function
 // has the same key in its own package and as a dependency of another.
-// The bytes hashed are exactly those of src/vcache.rs, read from the
-// `kei core` text instead of the AST it is parsed into.
+// The bytes hashed are read from the `kei core` text.
 
 import "github.com/kunihiko-t/kei-lang/compiler/verify"
 import "std/crypto"
@@ -190,7 +189,7 @@ fn reached(adj: [Edges], s: Int) -> [Bool]
     return seen
 }
 
-// The recursion group of each function (src/ast.rs recursion_groups): the
+// The recursion group of each function: the
 // first function among those it reaches that reach it, when it reaches
 // itself; -1 otherwise.
 fn recursion(c: Core, fns: [Int], fn_tab: Tab) -> [Int] {
@@ -600,7 +599,7 @@ fn is_cap(s: Str) -> Bool {
     return true
 }
 
-// A type written as the core format writes it (src/astparse.rs ty_str).
+// A type written as the core format writes it.
 fn hty(g: KeyProg, inout h: H, t: Str, fuel: Int)
     requires fuel >= 0
     decreases fuel
@@ -1377,7 +1376,7 @@ pub fn fn_key(g: KeyProg, name: Str, version: Str, fingerprint: Str, z3_version:
     u64(&h, timeout)
     let target_group = group_of(g, name)
     let first = decl_id(&h, 0, name)
-    // as src/vcache.rs: the functions reached so far, then the aliases,
+    // the functions reached so far, then the aliases,
     // the structs and the enums, again while any were added
     var at = [0, 0, 0, 0]
     var phase = 0

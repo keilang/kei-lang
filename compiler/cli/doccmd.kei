@@ -1,5 +1,4 @@
-// `kei doc` (ADR 0071, roadmap R6d14): API documentation pages, as
-// src/doc.rs made them through `keifront --doc`. The standard library's
+// `kei doc` (ADR 0071, roadmap R6d14): API documentation pages. The standard library's
 // pages come from the sources embedded in the compiler (compiler/stdlib),
 // so no scratch copy is written.
 
@@ -373,8 +372,7 @@ fn doc_has(pkgs: [DocPkg], name: Str) -> Bool {
     return false
 }
 
-// The `.kei` files directly in a directory, sorted (src/modsys.rs
-// package_files).
+// The `.kei` files directly in a directory, sorted.
 fn package_kei_files(io: Io, dir: Str) -> [Str] {
     var out = array(0, "")
     match os.list_dir(io, dir) {

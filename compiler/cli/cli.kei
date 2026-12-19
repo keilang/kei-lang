@@ -197,8 +197,7 @@ pub fn record_cmd(io: Io, path: Str) -> Int {
 }
 
 // The verification cache keys of every function of the program at `path`,
-// with a fixed version, fingerprint, solver and time limit (for comparison
-// with src/vcache.rs).
+// with a fixed version, fingerprint, solver and time limit.
 pub fn keys_cmd(io: Io, path: Str) -> Int {
     let f = front(io, path)
     if !f.ok {

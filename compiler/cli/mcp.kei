@@ -1,5 +1,5 @@
 // `kei mcp` (ADR 0071, roadmap R6d16; roadmap X1): a Model Context Protocol
-// server over stdio, as src/mcp.rs served it.
+// server over stdio.
 //
 // AI agents call the compiler through tools and read the language
 // documents as resources. Each tool runs `kei` itself as a child process

@@ -2,8 +2,7 @@
 //
 // For a function whose parameters are all `Int` or `Bool`, `kei test`
 // starts from inputs that satisfy its `requires`: for each target row of
-// values, the solver finds the satisfying input nearest to it (src/verify.rs
-// smt_seeds). The script is the one src/verify.rs writes.
+// values, the solver finds the satisfying input nearest to it.
 
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "std/os"
@@ -151,7 +150,7 @@ pub fn smt_seeds(proc: Proc, z3: Str, prog: Prog, name: Str, targets: [Row]) -> 
         return rows
     }
     // the solver warns on standard error that it cannot optimize under
-    // quantifiers; src/verify.rs drops what it writes there
+    // quantifiers; what it writes there is dropped
     let r = os.run_io(proc, ["sh", "-c", "exec \"$0\" -in -smt2 2>/dev/null", z3], to_symbols(q.script))
     let out = r.out
     let chunks = after_marks(out, "@@S ")

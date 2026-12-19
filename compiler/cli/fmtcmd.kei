@@ -1,5 +1,4 @@
-// `kei fmt` (ADR 0071, roadmap R6d14): the one layout for Kei source, as
-// src/fmt.rs ran it. The formatting itself is compiler/fmt; this finds the
+// `kei fmt` (ADR 0071, roadmap R6d14): the one layout for Kei source. The formatting itself is compiler/fmt; this finds the
 // files, writes or checks them, and reports.
 
 import "std/os"

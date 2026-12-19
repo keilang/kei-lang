@@ -1,6 +1,6 @@
 // Package gen: the C backend, written in Kei.
 //
-// It emits the same C as src/codegen.rs (compare with `kei build --emit-c`).
+// `kei build --emit-c` keeps the C it emits.
 // Two modes: checked (arithmetic traps on overflow, indexing is
 // bounds-checked, contracts are checked at run time) and trusted (the
 // program was verified, so all of that is erased).

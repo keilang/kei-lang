@@ -44,15 +44,10 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || base=HEAD^
           echo "base: $base"
           git worktree add --detach ../base "$base"
-          # (a base from before roadmap R6e5 has no tools/bootstrap.sh)
-          if [ -f ../base/tools/bootstrap.sh ]; then
-            sh ../base/tools/bootstrap.sh ../base/target/release/kei
-          else
-            cargo build --release --manifest-path ../base/Cargo.toml --target-dir ../base/target
-          fi
+          sh ../base/tools/bootstrap.sh ../base/target/kei
       - name: Run benchmarks
         run: |
-          python bench/bench.py --base ../base/target/release/kei --refs --verify \
+          python bench/bench.py --base ../base/target/kei --refs --verify \
             --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()

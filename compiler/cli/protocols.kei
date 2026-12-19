@@ -1,5 +1,5 @@
 // Protocols and actors in `kei test` and `kei check-protocol` (roadmap V7,
-// V8, R6d7; src/protocols.rs): the explorer that compiler/gen writes is
+// V8, R6d7): the explorer that compiler/gen writes is
 // built and run on every protocol, its actions without their guards, and
 // every actor; the invariants are tried by induction (`keifront --serve`,
 // `?induct`); the answers become diagnostics, summary lines and certificate

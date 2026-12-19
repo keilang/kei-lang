@@ -23,17 +23,15 @@
 //   keifront --mutants [--resolved] [--dep MODULE DIR]... PATH
 //
 // prints the verification conditions of every function instead of the
-// program (package compiler/verify, roadmap R2), as `kei __vcs` does, the
-// solver scripts made from them, as `kei __vcs --smt` does (with --seed,
-// those of run N of `kei verify --stability`), or those of
-// the contract probes and the mutants of `kei verify --spec-check`, as
-// `kei __vcs --probes` and `kei __vcs --mutants` do.
+// program (package compiler/verify, roadmap R2), the solver scripts made
+// from them (with --seed, those of run N of `kei verify --stability`), or
+// those of the contract probes and the mutants of `kei verify --spec-check`.
 //
 //   keifront --prove Z3 [--part T N] [--timeout MS] [--only FILE]
 //            [--resolved] [--dep MODULE DIR]... PATH
 //
 // verifies every function by running the solver Z3 and prints the verdicts
-// and diagnostics, as `kei __vcs --verdicts` does; with --part, only the
+// and diagnostics; with --part, only the
 // functions T, T + N, T + 2N, ... in the order of the program (`kei` runs
 // the N parts at once); with --timeout, a limit of MS milliseconds for each
 // query (10000 without it); with --only, only the functions named in FILE,
@@ -49,14 +47,12 @@
 //   keifront --c [--trusted | --simulate | --explore] [--resolved] [--dep MODULE DIR]... PATH
 //   keifront --harness N SEED [--seeds FILE] [--trace NAME]... [--resolved] [--dep MODULE DIR]... PATH
 //
-// prints the C program (package compiler/gen, roadmap R6), as `kei __c`
-// does: in checked mode, with --trusted in trusted mode, or with
+// prints the C program (package compiler/gen, roadmap R6): in checked mode, with --trusted in trusted mode, or with
 // --simulate for the deterministic scheduler of `kei test --simulate`, or
 // with --explore the protocol explorer of `kei check-protocol`.
 // With --harness it prints the property-based test harness of `kei test`:
 // N cases per function from SEED, the solver's inputs in FILE first, and
-// the loop states of each function NAME printed (as `kei __c --harness`
-// does).
+// the loop states of each function NAME printed.
 //
 //   keifront --doc (md|html) [--private] OUT (--page REL NAME FILE...)...
 //

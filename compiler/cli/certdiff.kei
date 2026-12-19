@@ -1,6 +1,5 @@
 // `kei cert --diff OLD NEW` (ADR 0071, roadmap R6d13): what changed in
-// assurance between two certificate streams, as src/main.rs cert_diff
-// reported it. Lowered levels, removed functions, new escapes and new
+// assurance between two certificate streams. Lowered levels, removed functions, new escapes and new
 // trusted externs fail (K0603); contract changes are listed for review.
 
 import "std/os"
@@ -414,7 +413,7 @@ fn extern_name(e: json.Json) -> Str {
     }
 }
 
-// Assurance levels from strongest to weakest (src/review.rs level_rank).
+// Assurance levels from strongest to weakest.
 fn level_rank(l: Str) -> Int {
     if l == "proved+tested" {
         return 6
@@ -437,7 +436,7 @@ fn level_rank(l: Str) -> Int {
     return 0
 }
 
-// The assurance of a protocol's invariants (src/protocols.rs).
+// The assurance of a protocol's invariants.
 fn assurance_rank(a: Str) -> Int {
     if a == "proved" {
         return 3

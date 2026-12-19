@@ -1,7 +1,6 @@
 // `kei __outputs` (ADR 0071, roadmap R6d15): what the named functions
 // return on the same inputs, which `kei review` runs in the old and the
-// new tree to compare their bodies (roadmap X9), as src/main.rs
-// cmd_outputs printed it.
+// new tree to compare their bodies (roadmap X9).
 
 import "std/os"
 import "std/fs"

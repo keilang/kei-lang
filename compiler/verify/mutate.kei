@@ -1,4 +1,4 @@
-// ---- mutants of a body (`kei verify --spec-check`, src/specq.rs)
+// ---- mutants of a body (`kei verify --spec-check`)
 //
 // A mutant is the function with one small change to its body: an
 // assignment dropped, an integer literal increased by one, a Boolean
@@ -6,11 +6,10 @@
 // `>` and `>=`, `==` and `!=`, `&&` and `||`, and `+` and `-` next to an
 // integer literal, since `+` also joins strings). If the mutant still
 // verifies, the contract does not pin that part of the behaviour down.
-// The sites are numbered in the order src/specq.rs's Mutator walks the
-// body: the executable parts only, not invariants, `decreases`, `assert`
+// The sites are numbered in the order of a walk of the body: the executable parts only, not invariants, `decreases`, `assert`
 // or quantifiers, which are specification. The change is made to a copy of
-// the unit's nodes, so the obligations of a mutant are those of
-// src/verify.rs for the mutated copy of the function.
+// the unit's nodes, so the obligations of a mutant are those of the
+// mutated copy of the function.
 
 import "github.com/kunihiko-t/kei-lang/compiler/load"
 import "github.com/kunihiko-t/kei-lang/compiler/parse"
@@ -189,7 +188,7 @@ fn mut_stmt(inout m: Mut, k: Int, fuel: Int) -> Int
     return k
 }
 
-// The arms of a select, then its `after` arm (src/specq.rs keeps it apart).
+// The arms of a select, then its `after` arm.
 fn mut_select(inout m: Mut, k: Int, fuel: Int) -> Int
     requires fuel >= 0
     decreases fuel * 3
@@ -426,7 +425,7 @@ fn mutant_of(prog: Prog, fi: Int, t: Int) -> Mutant {
     return Mutant { prog: mp, made: true, what: m.what, line: m.line, col: m.col }
 }
 
-// The sites src/specq.rs mutates: all when there are at most cap, or cap
+// The sites that are mutated: all when there are at most cap, or cap
 // of them spread evenly.
 fn mutant_picks(total: Int, cap: Int) -> [Int]
     requires 0 <= total && total <= 1000000000 && 0 < cap && cap <= 1000
@@ -456,7 +455,7 @@ fn mutant_picks(total: Int, cap: Int) -> [Int]
 
 // The obligations of the mutants of each function `kei verify
 // --spec-check` mutates (one with `ensures`; of a generic function, only
-// its first instance), in the format of `kei __vcs --mutants`.
+// its first instance), in the format of `keifront --mutants`.
 pub fn mutants(units: [load.Unit]) -> Str {
     let prog = program_of(units)
     var o = ""
@@ -511,10 +510,10 @@ fn generic_base(name: Str) -> Str {
     return ""
 }
 
-// A function `kei verify --spec-check` looks at (src/specq.rs targets):
+// A function `kei verify --spec-check` looks at:
 // where it is, how many `requires` it has, where its `ensures` are, and
-// the mutants it would get (src/specq.rs mutants: of a function with
-// `ensures`, and of a generic function only its first instance).
+// the mutants it would get (of a function with `ensures`, and of a
+// generic function only its first instance).
 pub struct SpecFn {
     name: Str,
     unit: Int,

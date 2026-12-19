@@ -2,8 +2,7 @@
 //
 // An obligation the solver cannot decide (K0302) can be proved in Lean 4
 // instead; `kei verify` looks up its theorem by a name made from the
-// statement. The translation is the one of src/lean.rs, exact for what it
-// accepts: integers and booleans, `+ - *`, division and remainder by a
+// statement. The translation is exact for what it accepts: integers and booleans, `+ - *`, division and remainder by a
 // nonzero literal, comparisons, the connectives and `if`. A hypothesis it
 // cannot translate is left out, which only makes the statement stronger; a
 // goal it cannot translate means no statement.
@@ -19,7 +18,7 @@ fn lt_none() -> LT {
     return LT { s: "", sort: 0 }
 }
 
-// Every byte a digit (true for "", as in src/lean.rs).
+// Every byte a digit (true for "").
 fn digits_only(a: Str) -> Bool {
     var i = 0
     while i < len(a)
@@ -143,7 +142,7 @@ fn lean_args(inout tr: LTr, ns: [SN], ks: [Int], want: Int, sep: Str, fuel: Int)
     return LJoin { s: out, ok: true, n: len(ks) - 1 }
 }
 
-// Node i as a Lean term, and its sort (src/lean.rs Tr::term).
+// Node i as a Lean term, and its sort.
 fn lean_term(inout tr: LTr, ns: [SN], i: Int, fuel: Int) -> LT
     requires fuel >= 0
     decreases fuel
@@ -293,7 +292,7 @@ fn lean_term(inout tr: LTr, ns: [SN], i: Int, fuel: Int) -> LT
     return lt_none()
 }
 
-// The nodes of s when it is exactly one term (src/verify.rs parse_term),
+// The nodes of s when it is exactly one term,
 // else none (an empty array).
 fn one_term(s: Str) -> [SN] {
     let toks = sx_tokens(s)
@@ -328,7 +327,7 @@ fn one_term(s: Str) -> [SN] {
     return sx_parse(toks)
 }
 
-// Obligation vc of g as a Lean proposition (src/lean.rs statement), or ""
+// Obligation vc of g as a Lean proposition, or ""
 // when its goal is outside the fragment.
 fn lean_statement(g: G, vc: Vc) -> Str {
     var sorts = ix_new()
