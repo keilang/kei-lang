@@ -529,7 +529,6 @@ pub fn set_add<K: Hash>(inout s: Set<K>, k: K) -> Bool
 {
     let had = contains(s.m, k)
     var m = s.m
-    s.m = new()
     put(&m, k, true)
     s.m = m
     return !had
@@ -542,7 +541,6 @@ pub fn set_remove<K: Hash>(inout s: Set<K>, k: K) -> Bool
     ensures result == set_holds(old(s), k)
 {
     var m = s.m
-    s.m = new()
     let r = remove(&m, k)
     s.m = m
     return r

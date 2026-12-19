@@ -79,6 +79,9 @@ typedef struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap;
 #define KEI_IMMORTAL_RC (INT64_C(1) << 60)
 static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
 #define KEI_EMPTY_ARR(esz_) ({ static kei_static_str kei_ea_ = { { KEI_IMMORTAL_RC }, 0, 0, (int64_t)(esz_), {0} }; (kei_arr *)&kei_ea_; })
+/* An array literal whose elements are known when compiling: one immortal
+   buffer in static storage, laid out like kei_arr. */
+#define KEI_CONST_ARR(T, N, ...) ({ static struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) T data[N]; } kei_ca_ = { { KEI_IMMORTAL_RC }, N, N, (int64_t)sizeof(T), { __VA_ARGS__ } }; (kei_arr *)&kei_ca_; })
 /* Programs that run tasks on several threads (`scope`) are built with
    KEI_THREADS. Tasks never share a buffer (values are moved or deep-copied
    at spawn and await), so reference counts stay non-atomic; only immortal
@@ -86,13 +89,42 @@ static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
    count is never written. The free lists become per-thread. Programs
    without tasks compile exactly as before. */
 #ifdef KEI_THREADS
-#define KEI_RC_INC(a) do { if (KEI_LIKELY((a)->rc < KEI_IMMORTAL_RC)) (a)->rc++; } while (0)
-#define KEI_RC_DEC(a) do { if (KEI_LIKELY((a)->rc < KEI_IMMORTAL_RC)) (a)->rc--; } while (0)
-#define KEI_RC_DROPS(a) ((a)->rc < KEI_IMMORTAL_RC && --(a)->rc <= 0)
+#define KEI_RC_INC0(a) do { if (KEI_LIKELY((a)->rc < KEI_IMMORTAL_RC)) (a)->rc++; } while (0)
+#define KEI_RC_DEC0(a) do { if (KEI_LIKELY((a)->rc < KEI_IMMORTAL_RC)) (a)->rc--; } while (0)
+#define KEI_RC_DROPS0(a) ((a)->rc < KEI_IMMORTAL_RC && --(a)->rc <= 0)
 #else
-#define KEI_RC_INC(a) ((a)->rc++)
-#define KEI_RC_DEC(a) ((a)->rc--)
-#define KEI_RC_DROPS(a) (--(a)->rc <= 0)
+#define KEI_RC_INC0(a) ((a)->rc++)
+#define KEI_RC_DEC0(a) ((a)->rc--)
+#define KEI_RC_DROPS0(a) (--(a)->rc <= 0)
+#endif
+
+#ifdef KEI_RC_STATS
+/* Measurement aid: count reference count operations, buffer allocations and
+   copy-on-write copies, and report them at exit (`KEI_CC="cc -DKEI_RC_STATS"`). */
+static int64_t kei_rcs[4];
+static int kei_rcs_reg = 0;
+static void kei_rcs_report(void) {
+    static const char *names[4] = { "kei-rc: inc=", " dec=", " alloc=", " copy=" };
+    for (int i = 0; i < 4; i++) { fputs(names[i], stderr); kei_write_i64(stderr, kei_rcs[i]); }
+    fputc('\n', stderr);
+}
+static inline void kei_rcs_add(int i) {
+    if (!__atomic_exchange_n(&kei_rcs_reg, 1, __ATOMIC_RELAXED)) atexit(kei_rcs_report);
+    __atomic_add_fetch(&kei_rcs[i], 1, __ATOMIC_RELAXED);
+}
+#define KEI_RC_INC(a) do { kei_rcs_add(0); KEI_RC_INC0(a); } while (0)
+#define KEI_RC_DEC(a) do { kei_rcs_add(1); KEI_RC_DEC0(a); } while (0)
+#define KEI_RC_DROPS(a) (kei_rcs_add(1), KEI_RC_DROPS0(a))
+#define KEI_RCS_ALLOC() kei_rcs_add(2)
+/* a copy of a shared buffer; filling an immortal empty one is an allocation
+   (without KEI_THREADS, releases still lower an immortal count a little) */
+#define KEI_RCS_COPY(a) do { if ((a)->rc < KEI_IMMORTAL_RC / 2) kei_rcs_add(3); } while (0)
+#else
+#define KEI_RC_INC(a) KEI_RC_INC0(a)
+#define KEI_RC_DEC(a) KEI_RC_DEC0(a)
+#define KEI_RC_DROPS(a) KEI_RC_DROPS0(a)
+#define KEI_RCS_ALLOC() ((void)0)
+#define KEI_RCS_COPY(a) ((void)0)
 #endif
 
 #ifdef KEI_TRACK_ALLOC
@@ -176,6 +208,7 @@ static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
             cap = bytes / esz;
             a->rc = 1; a->len = n; a->cap = cap; a->esz = esz;
             KEI_ALLOCATED();
+            KEI_RCS_ALLOC();
             return a;
         }
     }
@@ -183,10 +216,12 @@ static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
     a->rc = 1; a->len = n; a->cap = cap; a->esz = esz;
     KEI_ALLOCATED();
+    KEI_RCS_ALLOC();
     return a;
 }
 static inline kei_arr *kei_share(kei_arr *a) { KEI_RC_INC(a); return a; }
 static KEI_NOINLINE kei_arr *kei_unique_slow(kei_arr *a, void (*share_elem)(void *), int line) {
+    KEI_RCS_COPY(a);
     kei_arr *b = kei_arr_alloc(a->len, a->esz, line);
     memcpy(b->data, a->data, (size_t)(a->len * a->esz));
     KEI_RC_DEC(a);
@@ -216,6 +251,7 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
     if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_fail("array too large", line);
     int64_t bytes = cap * a->esz;
     if (a->rc > 1) {
+        KEI_RCS_COPY(a);
         kei_arr *b = kei_arr_alloc(cap, a->esz, line);
         b->len = a->len;
         if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * a->esz));
@@ -311,6 +347,7 @@ static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line)
     int64_t cap = a->len * 2 > need ? a->len * 2 : need;
     if (cap < 32) cap = 32;
     if (a->rc > 1) {
+        KEI_RCS_COPY(a);
         kei_arr *b = kei_arr_alloc(cap, 1, line);
         if (a->len > 0) memcpy(b->data, a->data, (size_t)a->len);
         b->len = a->len;

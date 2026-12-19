@@ -1,0 +1,106 @@
+// Ownership moves and borrows in the generated C (roadmap P2): every buffer
+// is freed exactly once, and values seen after a move or a borrow are right.
+enum Tree { Leaf, Node(Tree, Str, Tree) }
+
+struct Bag { items: [Str], name: Str }
+
+fn make(depth: Int, tag: Str) -> Tree
+    requires 0 <= depth && depth <= 10
+    decreases depth
+{
+    if depth == 0 {
+        return Leaf
+    }
+    return Node(make(depth - 1, tag + "l"), tag, make(depth - 1, tag + "r"))
+}
+
+// Bindings borrow from a parameter.
+fn size(t: Tree) -> Int
+    ensures 0 <= result && result <= 1000000
+    decreases t
+{
+    match t {
+        Leaf => { return 0 }
+        Node(l, s, r) => {
+            let n = 1 + size(l) + size(r)
+            if n > 1000000 {
+                return 1000000
+            }
+            return n
+        }
+    }
+}
+
+// A binding that is returned is shared, not moved.
+fn left(t: Tree) -> Tree {
+    match t {
+        Leaf => { return Leaf }
+        Node(l, s, r) => { return l }
+    }
+}
+
+// The arm writes the scrutinee: its bindings keep their own reference.
+fn relabel(t: Tree) -> Str {
+    var u = t
+    var out = ""
+    match u {
+        Leaf => {}
+        Node(l, s, r) => {
+            u = Leaf
+            out = s + "!"
+            let k = size(l)
+        }
+    }
+    return out
+}
+
+// The last use of a local moves it; earlier uses share it.
+fn moves() -> [Str] {
+    var a = ["x", "y"]
+    let b = a
+    a = push(a, "z")
+    var c = b
+    c = push(c, "w")
+    return c
+}
+
+// `var m = s.f` ... `s.f = m` takes and gives back the field's reference.
+fn add_item(inout s: Bag, x: Str) {
+    var items = s.items
+    items = push(items, x)
+    s.items = items
+}
+
+// The same with an assignment in between: the old value is not released twice.
+fn reset(inout s: Bag) -> [Str]
+    ensures len(s.items) == 1
+{
+    var items = s.items
+    s.items = ["fresh"]
+    items = push(items, "old")
+    return items
+}
+
+fn main(io: Io) {
+    let t = make(6, "")
+    println(io, size(t))
+    println(io, size(left(t)))
+    println(io, relabel(t))
+    println(io, len(moves()))
+    var bag = Bag { items: [], name: "bag" }
+    var i = 0
+    while i < 100
+        invariant 0 <= i && i <= 100
+        decreases 100 - i
+    {
+        add_item(&bag, to_str(i))
+        i = i + 1
+    }
+    let copy = bag
+    add_item(&bag, "last")
+    println(io, len(bag.items))
+    println(io, len(copy.items))
+    let old_items = reset(&bag)
+    println(io, len(old_items))
+    println(io, bag.items[0])
+}

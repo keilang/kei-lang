@@ -57,6 +57,22 @@ The Markdown table is shown in the job summary, and the JSON results are
 uploaded as the `bench` artifact. Reference timings are measured for
 comparison only and never fail the job (output mismatches still fail).
 
+## Counting reference-count operations
+
+Run time on a shared machine is noisy. To see why a benchmark got faster or
+slower, build it with the runtime's counters turned on:
+
+```sh
+KEI_CC="cc -DKEI_RC_STATS" kei build bench/trees.kei -o /tmp/trees
+/tmp/trees > /dev/null
+# kei-rc: inc=0 dec=... alloc=... copy=0
+```
+
+At exit, the program writes to standard error how many reference-count
+increments and decrements it made, how many arrays and strings it allocated,
+and how many shared buffers it had to copy before writing. These numbers do
+not depend on the machine, so they compare well across commits ([ADR 0077](../docs/adr/0077-ownership-moves-and-borrows.md)).
+
 ## Results
 
 <!-- bench:results:begin -->
