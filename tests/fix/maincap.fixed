@@ -1,0 +1,3 @@
+fn main(con: Io) {
+    println(con, 1)
+}

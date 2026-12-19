@@ -419,8 +419,8 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [ ] **S5・S6**（進行中）`std/crypto`（HACL\* 同梱）、`std/x509`、TLS 1.3 のクライアントとサーバー、HTTPS、耐量子ハイブリッド鍵交換 X25519MLKEM768、ML-KEM-768・1024（libcrux 同梱）、ML-DSA（mldsa-native 同梱）、秘密値の型 `Secret<T>` は実装済み。AES-GCM と SLH-DSA は検証済みの可搬な C 実装が出るまで保留
 - [x] **C3** タスク内の I/O と 1 接続 1 タスク（軽量タスク、`examples/webserver`）
 - [x] **C4** 決定的シミュレーション（`kei test --simulate`、仮想時計、プロセス内ネットワーク）
-- [ ] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査
-- [ ] **M5** MCP サーバー（`kei mcp` は実装済み）、Lean 4 への証明義務エクスポート（実装済み）、「仕様 → AI 実装 → 検証」ループのデモ
+- [x] **M4** `protocol`（状態機械）のモデル検査と `actor implements` による実装との一致検査（ロードマップ V7・V8・V11）
+- [x] **M5** MCP サーバー（`kei mcp`）、Lean 4 への証明義務エクスポート、「仕様 → AI 実装 → 検証」ループを測る AI ベンチ（`bench/ai`、ロードマップ X4）
 
 ## 開発
 

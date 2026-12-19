@@ -752,6 +752,17 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
                 } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "timeout" {
                     rp = obj3("status", text("not_run"), "reason", text("a test case ran too long"), "note",
                         text("the counterexample could not be confirmed: a test case ran too long"))
+                } else if pbt >= 0 && pbt < len(res) && own < 0 && takes_args(infos, name) {
+                    // the counterexample itself was not run: generated inputs
+                    // passing says nothing about whether it breaks the code
+                    let v = res[pbt]
+                    var ms = [member("status", text("not_run"))]
+                    ms = push(ms, member("reason", text("the counterexample's arguments cannot be replayed yet (only Int, Bool and F64 arguments are)")))
+                    ms = push(ms, member("tests", value_of(v, "tests")))
+                    ms = push(ms, member("counterexample_run", json.Bool(false)))
+                    ms = push(ms, member("note", text("not run: the counterexample's arguments cannot be replayed yet, and "
+                        + field_shown(v, "tests") + " generated inputs did not break the contract; run the body by hand on the counterexample to tell a bug in the code from a missing fact in the proof")))
+                    rp = json.Obj(ms)
                 } else if pbt >= 0 && pbt < len(res) {
                     let v = res[pbt]
                     var and = ""
@@ -840,6 +851,13 @@ fn first_line(s: Str) -> Str {
 
 // The counterexample's inputs as a seed row (`V V ...` in the order of the
 // parameters), or "" when a parameter is not scalar or has no input.
+// Whether the function `name` has parameters (an `example` has none, so
+// its single run is its counterexample).
+fn takes_args(infos: [verify.FnInfo], name: Str) -> Bool {
+    let fi = info_index(infos, name)
+    return 0 <= fi && fi < len(infos) && len(infos[fi].params) > 0
+}
+
 fn input_row(f: verify.FnInfo, inputs: [Shown]) -> Str {
     if len(f.params) == 0 {
         return ""

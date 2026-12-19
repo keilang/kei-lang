@@ -417,8 +417,8 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768, ML-KEM-768 and -1024 (bundled libcrux), ML-DSA (bundled mldsa-native) and the secret type `Secret<T>` are done; AES-GCM and SLH-DSA wait for a portable verified C implementation
 - [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)
 - [x] **C4** deterministic simulation (`kei test --simulate`, a virtual clock, an in-memory network)
-- [ ] **M4** `protocol` state machines with model checking, `actor implements` conformance
-- [ ] **M5** MCP server (`kei mcp` is done), Lean 4 export of proof obligations (done), a "spec → AI implementation → verification" demo
+- [x] **M4** Model checking for `protocol` state machines and conformance checking with `actor implements` (roadmap V7, V8, V11)
+- [x] **M5** MCP server (`kei mcp`), export of proof obligations to Lean 4, and an AI benchmark for the "spec → AI implementation → verification" loop (`bench/ai`, roadmap X4)
 
 ## Development
 

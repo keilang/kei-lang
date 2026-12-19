@@ -1,0 +1,18 @@
+// A real bug (the +1 lets a balance go negative) in a function whose
+// counterexample has an array argument, which cannot be replayed yet: the
+// note must say it was not run, not that the proof lacks a fact.
+fn withdraw(bs: [Int], i: Int, amt: Int) -> [Int]
+    requires 0 <= i && i < len(bs) && 0 <= amt
+    requires forall k in 0..len(bs): 0 <= bs[k] && bs[k] <= 1000000
+    ensures forall k in 0..len(result): 0 <= result[k]
+    ensures len(result) == len(bs)
+{
+    var r = bs
+    if amt <= r[i] + 1 {
+        r[i] = r[i] - amt
+    }
+    return r
+}
+
+fn main() {
+}
