@@ -48,10 +48,12 @@ A smaller slowdown in run time (+10% and +5 ms) triggers a warning: it is
 listed in the job summary and shown as an annotation on the pull request, but
 the job still passes.
 
-On a push to `main`, the workflow also rewrites the results table below with
-that run's numbers and commits the update, so the table always reflects the
-latest `main`. The runner is a shared machine, so compare numbers within one
-table rather than across commits.
+On a push to `main`, the workflow also rewrites the results table below and
+the run-time chart on the project page (`site/`, `--site`) with that run's
+numbers, commits the update and republishes the page, so both always reflect
+the latest `main`. Every benchmark is shown on the page, including those where
+Kei is slower than a reference. The runner is a shared machine, so compare
+numbers within one table rather than across commits.
 
 The Markdown table is shown in the job summary, and the JSON results are
 uploaded as the `bench` artifact. Reference timings are measured for
