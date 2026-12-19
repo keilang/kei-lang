@@ -8,6 +8,8 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# kei is built from the seed, the C that keifront made of itself, with
+# tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072).
 jobs:
   test:
     name: test (${{ matrix.os }})
@@ -18,10 +20,6 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -51,16 +49,38 @@ jobs:
           echo "KEI_LEAN=$RUNNER_TEMP/lean-4.36.0-linux" >> "$GITHUB_ENV"
           echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/lean-4.36.0-linux/bin/lean" --version
-      - run: cargo fmt --check
-      - run: cargo clippy --release -- -D warnings
-      - run: cargo test --release
+      - name: Bootstrap kei from the seed
+        run: sh tools/bootstrap.sh target/kei
+      # the kei built from the seed writes the seed again, byte for byte, on
+      # Linux and on macOS: the seed is up to date and the C is the same
+      - name: The seed is a fixed point
+        run: |
+          ./target/kei __seed > seed.c
+          cmp seed.c compiler/seed/keifront.c || { echo "compiler/seed/keifront.c is stale: run kei __seed > compiler/seed/keifront.c"; exit 1; }
+          ./target/kei __regen --check
+      - name: Test cases (tests/cases)
+        run: |
+          ./target/kei build compiler/testrun -o target/testrun
+          ./target/testrun --kei target/kei --jobs 4
       - name: Cross-compile a verified example
         if: runner.os == 'Linux'
         run: |
-          ./target/release/kei build examples/verified.kei -o verified-arm64 --target aarch64-linux-musl
-          ./target/release/kei build examples/verified.kei -o verified.exe --target x86_64-windows-gnu
-          ./target/release/kei build compiler/keic -o keic.exe --target x86_64-windows-gnu
+          ./target/kei build examples/verified.kei -o verified-arm64 --target aarch64-linux-musl
+          ./target/kei build examples/verified.kei -o verified.exe --target x86_64-windows-gnu
+          ./target/kei build compiler/keic -o keic.exe --target x86_64-windows-gnu
           ls -l verified-arm64 verified.exe keic.exe
+
+  # The Rust kei until roadmap R6e6 deletes it: it still builds and is clean
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --release -- -D warnings
 
   # Assurance gate (roadmap V10): strict verification of the standard library
   # and the self-hosted compiler, and on pull requests a certificate diff
@@ -76,8 +96,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -90,13 +108,13 @@ jobs:
           printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
           chmod +x "$HOME/.local/bin/zig"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: cargo build --release
+      - run: sh tools/bootstrap.sh target/kei
       - name: Formatting
-        run: ./target/release/kei fmt --check .
+        run: ./target/kei fmt --check .
       - name: Strict verification
         run: |
           for p in std/arrays std/math std/path std/encoding std/http std/strmap std/intmap compiler/...; do
-            ./target/release/kei verify "$p" --strict
+            ./target/kei verify "$p" --strict
           done
       # Roadmap X8: what a reviewer has to read, as the job summary and as one
       # pull request comment that is updated on every push.
@@ -105,7 +123,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ./target/release/kei review --base "origin/${{ github.base_ref }}" --markdown > review.md
+          ./target/kei review --base "origin/${{ github.base_ref }}" --markdown > review.md
           cat review.md >> "$GITHUB_STEP_SUMMARY"
           { echo '<!-- kei-review -->'; cat review.md; } > comment.md
           api="repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments"
@@ -118,13 +136,19 @@ jobs:
       - name: Certificate diff against the base branch
         if: github.event_name == 'pull_request'
         run: |
-          kei="$PWD/target/release/kei"
+          kei="$PWD/target/kei"
           git worktree add ../base "origin/${{ github.base_ref }}"
           # The base is certified by its own kei: kei embeds std, so the head
           # binary would read the base's packages against the head's std and
           # drop any package whose std dependencies changed.
-          cargo build --release --manifest-path ../base/Cargo.toml --target-dir target/base
-          base_kei="$PWD/target/base/release/kei"
+          # (a base from before roadmap R6e5 has no tools/bootstrap.sh)
+          base_kei="$PWD/target/base-kei"
+          if [ -f ../base/tools/bootstrap.sh ]; then
+            sh ../base/tools/bootstrap.sh "$base_kei"
+          else
+            cargo build --release --manifest-path ../base/Cargo.toml --target-dir target/base
+            cp target/base/release/kei "$base_kei"
+          fi
           pkgs="std/arrays std/math std/encoding std/http compiler/..."
           (cd ../base && for p in $pkgs; do [ -e "${p%/...}" ] && "$base_kei" cert "$p" 2>/dev/null; done) > base.cert.json || true
           (for p in $pkgs; do [ -e "${p%/...}" ] && "$kei" cert "$p" 2>/dev/null; done) > head.cert.json || true
@@ -143,15 +167,19 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-darwin }
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
         with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-      - name: Install musl tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked --target ${{ matrix.target }}
-      - run: python3 tools/package.py ${{ matrix.target }} v0.0.0-ci target/${{ matrix.target }}/release/kei dist
+          python-version: "3.12"
+      # zig makes the static musl binary on Linux
+      - name: Install zig
+        run: |
+          python -m pip install ziglang==0.17.1
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec %s -m ziglang "$@"\n' "$(command -v python)" > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: sh tools/bootstrap.sh target/kei
+      - run: python3 tools/package.py ${{ matrix.target }} v0.0.0-ci target/kei dist
       - name: Install the archive in a bare system and use it
         run: |
           archive="dist/kei-v0.0.0-ci-${{ matrix.target }}.tar.gz"

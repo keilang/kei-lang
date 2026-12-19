@@ -9,16 +9,11 @@ on:
     - cron: "17 3 * * 1"
   workflow_dispatch:
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   stability:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -31,14 +26,14 @@ jobs:
           printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
           chmod +x "$HOME/.local/bin/zig"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: cargo build --release
+      - run: sh tools/bootstrap.sh target/kei
       - name: Measure
         run: |
           # std/os and std/net are trusted externs, not proofs
           status=0
           for p in std/arrays std/math std/encoding std/http std/strmap std/intmap std/strings std/strconv std/fmt compiler/...; do
             out="stability-$(echo "$p" | tr '/.' '--').json"
-            ./target/release/kei verify "$p" --stability 5 --timeout 3000 --json > "$out" || status=1
+            ./target/kei verify "$p" --stability 5 --timeout 3000 --json > "$out" || status=1
           done
           exit $status
       - uses: actions/upload-artifact@v4

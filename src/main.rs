@@ -215,7 +215,7 @@ fn main() {
     if !front::rust_cli()
         && !front::rust_codegen()
         && verify::kei_verifier()
-        && (!args[0].starts_with("__") || args[0] == "__outputs" || args[0] == "__regen")
+        && (!args[0].starts_with("__") || ["__outputs", "__regen", "__seed"].contains(&args[0].as_str()))
     {
         let all: Vec<&str> = args.iter().map(String::as_str).collect();
         match front::kei_main(&all) {

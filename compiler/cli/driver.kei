@@ -9,10 +9,12 @@ import "std/fs"
 import "std/crypto"
 import "std/encoding"
 import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/kunihiko-t/kei-lang/compiler/specdoc"
 
 // The version of Kei, as `kei version` prints it and certificates record.
+// It is the VERSION file, which `kei __regen` copies into specdoc.
 pub fn kei_version() -> Str {
-    return "0.3.0"
+    return specdoc.version()
 }
 
 // The `kei` executable that commands run again (proof workers, `kei lsp`'s
@@ -376,6 +378,15 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
     }
     if cmd == "__regen" {
         return regen_cmd(io, rest)
+    }
+    if cmd == "__seed" {
+        return seed_cmd(io, rest)
+    }
+    // the keifront executable that serves proofs, for tests that run kei
+    // with another KEI_HOME
+    if cmd == "__front" {
+        os.print(io, front_bin(io) + "\n")
+        return 0
     }
     if cmd == "cert" && len(rest) > 0 && rest[0] == "--diff" {
         return cert_diff_cmd(io, tail(rest, 1))

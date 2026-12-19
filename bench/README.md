@@ -6,7 +6,7 @@ in-place updates on arrays of structs (`records`) and string building
 `ref/` contains hand-written C, Go, Rust and Zig equivalents for reference.
 
 ```bash
-cargo build --release
+sh tools/bootstrap.sh             # target/kei
 bench/bench.py                    # Kei only
 bench/bench.py --refs             # with the C / Go / Rust / Zig references
 bench/bench.py --base OLD_KEI     # compare with another kei; exit 1 on regression

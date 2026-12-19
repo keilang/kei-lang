@@ -21,16 +21,25 @@ jobs:
           - { os: macos-15-intel, target: x86_64-apple-darwin }
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: The tag is the version in VERSION
+        run: |
+          [ "$GITHUB_REF_NAME" = "v$(cat VERSION)" ] || { echo "tag $GITHUB_REF_NAME, VERSION $(cat VERSION)"; exit 1; }
+      # kei from the seed with zig (a static musl binary on Linux; roadmap
+      # R6e5, ADR 0072)
+      - uses: actions/setup-python@v5
         with:
-          targets: ${{ matrix.target }}
-      - name: Install musl tools
-        if: contains(matrix.target, 'musl')
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+          python-version: "3.12"
+      - name: Install zig
+        run: |
+          python -m pip install ziglang==0.17.1
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec %s -m ziglang "$@"\n' "$(command -v python)" > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: sh tools/bootstrap.sh target/kei
       # kei with the Z3 and Zig it uses (roadmap D5, ADR 0051)
       - name: Package
-        run: python3 tools/package.py ${{ matrix.target }} "$GITHUB_REF_NAME" target/${{ matrix.target }}/release/kei dist
+        run: python3 tools/package.py ${{ matrix.target }} "$GITHUB_REF_NAME" target/kei dist
       - name: Install the archive in a bare system and use it
         run: |
           archive="dist/kei-${GITHUB_REF_NAME}-${{ matrix.target }}.tar.gz"

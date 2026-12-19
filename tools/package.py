@@ -13,7 +13,7 @@ writes OUTDIR/kei-VERSION-TARGET.tar.gz and its .sha256. The archive holds
         licenses/               the licenses of Z3 and Zig
         README.md, README.en.md, LICENSE-MIT, LICENSE-APACHE, CHANGELOG.md
 
-`kei` finds the tools beside itself (src/main.rs `bundled`). Z3 and Zig
+`kei` finds the tools beside itself (compiler/cli/driver.kei `bundled`). Z3 and Zig
 come from their Python wheels on PyPI, which are built for each platform;
 every download is checked against the SHA-256 that PyPI publishes, and the
 versions are pinned here.

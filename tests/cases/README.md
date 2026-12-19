@@ -6,7 +6,10 @@ Each `*.json` file here is a list of cases that `compiler/testrun` runs
 the `kei` under test in `$KEI` and a temporary directory in `$T`) and
 compares the exit status, standard output, standard error, and JSON output with
 what it expects; the format is described at the top of
-[`compiler/testrun/main.kei`](../../compiler/testrun/main.kei).
+[`compiler/testrun/main.kei`](../../compiler/testrun/main.kei). Cases run
+in parallel; a case with `"alone": true` runs after the others on its own,
+for a proof whose solver time is near its limit (the `F64` proofs in
+`float.json`).
 
 ```bash
 kei build compiler/testrun -o target/testrun
@@ -14,7 +17,7 @@ target/testrun                 # every case, with `kei` from PATH
 target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 ```
 
-`cargo test --test cases` builds the runner and runs every case.
+CI builds `target/kei` with `tools/bootstrap.sh` and runs every case with it.
 
 ## Where the Rust tests went
 

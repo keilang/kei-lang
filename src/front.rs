@@ -75,6 +75,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("cli/lsp.kei", include_str!("../compiler/cli/lsp.kei")),
     ("cli/driver.kei", include_str!("../compiler/cli/driver.kei")),
     ("cli/regen.kei", include_str!("../compiler/cli/regen.kei")),
+    ("cli/seedcmd.kei", include_str!("../compiler/cli/seedcmd.kei")),
     ("cli/vrest.kei", include_str!("../compiler/cli/vrest.kei")),
     ("cli/lean.kei", include_str!("../compiler/cli/lean.kei")),
     ("cli/infer.kei", include_str!("../compiler/cli/infer.kei")),
@@ -89,7 +90,7 @@ pub const SEED: &str = include_str!("../compiler/seed/keifront.c");
 /// The first line of a seed made from these sources: when the embedded
 /// seed starts with it, it is the C of the current sources.
 pub fn seed_header() -> String {
-    format!("/* keifront, compiled by itself from compiler/ (sources {}); KEI_REGEN=1 target/testrun selfhost writes it */\n", seed_key())
+    format!("/* keifront, compiled by itself from compiler/ (sources {}); `kei __seed` writes it */\n", seed_key())
 }
 
 /// How keifront is compiled. Its tasks are OS threads, not light tasks
@@ -102,8 +103,12 @@ const FRONT_CFLAGS: &str = "-O2 -s -DKEI_NO_FIBERS";
 /// A hash of the embedded sources.
 fn seed_key() -> String {
     use sha2::{Digest, Sha256};
+    // in the order of their paths, as `kei __seed` (compiler/cli/seedcmd.kei)
+    // hashes the files of compiler/ that keifront is made of
+    let mut sources: Vec<&(&str, &str)> = SOURCES.iter().collect();
+    sources.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     let mut h = Sha256::new();
-    for (p, s) in SOURCES {
+    for (p, s) in sources {
         h.update(p);
         h.update([0]);
         h.update(s);

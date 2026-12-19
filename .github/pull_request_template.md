@@ -3,7 +3,7 @@
 ## Why / 理由
 
 ## Checklist
-- [ ] `cargo fmt --check`, `cargo clippy --release -- -D warnings`, `cargo test --release` pass
+- [ ] `target/kei fmt --check .` and `target/testrun --kei target/kei` pass, and the output of `target/kei __seed` matches `compiler/seed/keifront.c`
 - [ ] Added a regression test (`examples/`, `tests/ui/`, or `tests/sound/`)
-- [ ] New diagnostics have an entry in `explain()` (`src/diag.rs`)
+- [ ] New diagnostics have an entry in `explain()` (`compiler/cli/explain.kei`)
 - [ ] Docs updated if the language or CLI changed

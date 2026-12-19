@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Benchmark Kei: run time, binary size and build (verify) time.
 
-    bench/bench.py                         # measure ./target/release/kei
+    bench/bench.py                         # measure ./target/kei
     bench/bench.py --refs                  # also C / Go / Rust / Zig references
     bench/bench.py --base /path/to/kei     # compare with another kei; exit 1 on regression
 
@@ -196,7 +196,7 @@ def pct(new_v, base_v):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--kei", default=os.path.join(ROOT, "target/release/kei"))
+    ap.add_argument("--kei", default=os.path.join(ROOT, "target/kei"))
     ap.add_argument("--base", help="base kei binary to compare against")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--refs", action="store_true", help="also run C/Go/Rust/Zig references")

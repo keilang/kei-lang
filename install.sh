@@ -45,12 +45,12 @@ sha256() {
 case "$(uname -s)" in
     Linux) os=unknown-linux-musl ;;
     Darwin) os=apple-darwin ;;
-    *) fail "unsupported system $(uname -s): build from source (cargo install --path .)" ;;
+    *) fail "unsupported system $(uname -s): build from source (sh tools/bootstrap.sh)" ;;
 esac
 case "$(uname -m)" in
     x86_64 | amd64) arch=x86_64 ;;
     aarch64 | arm64) arch=aarch64 ;;
-    *) fail "unsupported processor $(uname -m): build from source (cargo install --path .)" ;;
+    *) fail "unsupported processor $(uname -m): build from source (sh tools/bootstrap.sh)" ;;
 esac
 target="$arch-$os"
 

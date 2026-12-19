@@ -105,11 +105,11 @@ curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh
 
 `install.sh` は OS と CPU に合った配布物を [Releases](https://github.com/kunihiko-t/kei-lang/releases) から取得し、SHA-256 を確かめてから `~/.kei/install` に展開し、`~/.local/bin/kei` にリンクします（`KEI_INSTALL`・`KEI_BIN`・`KEI_VERSION` で変更できます）。Homebrew 用の formula `kei.rb` もリリースに添付しています。`kei` は自分の隣にある Z3 と Zig を、PATH にあるものより先に使います（`KEI_Z3`・`KEI_CC` で上書きできます）。
 
-ソースからビルドする場合は、Rust と Z3、C コンパイラ（Zig 推奨）を用意します。
+ソースからビルドする場合は、Z3 と C コンパイラ（Zig 推奨）を用意します。Rust は要りません。`kei` は、Kei 製のコンパイラが自分自身から生成した C の seed（`compiler/seed/keifront.c`）から作ります。
 
 ```bash
 pip install z3-solver ziglang      # z3 と zig を用意（zig は `python -m ziglang` でも可）
-cargo install --path .             # または cargo build --release して target/release を PATH に
+sh tools/bootstrap.sh              # seed から target/kei を作る（target を PATH に）
 
 kei new hello && cd hello && kei run   # 新しいモジュールを作って実行
 

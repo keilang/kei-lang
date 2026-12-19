@@ -1,0 +1,149 @@
+// `kei __seed [--check]` (roadmap R6e5): the seed, the C that keifront
+// makes of its own sources (compiler/seed/keifront.c). `kei` is built from
+// it with nothing but a C compiler (tools/bootstrap.sh). Run it at the root
+// of the repository: it prints the C of compiler/keifront, in trusted mode,
+// under a first line that names the sources it was made from. With --check
+// it prints nothing and tells, by its exit status, whether the seed's first
+// line names the current sources (0) or not (1).
+
+import "std/os"
+import "std/crypto"
+import "std/encoding"
+import "github.com/kunihiko-t/kei-lang/compiler/gen"
+
+// The first line of a seed made from these sources.
+fn seed_header(key: Str) -> Str {
+    return "/* keifront, compiled by itself from compiler/ (sources " + key + "); `kei __seed` writes it */\n"
+}
+
+// The files of compiler/ among those keifront is made of, relative to
+// compiler/, sorted; "" when a file is outside compiler/.
+fn compiler_files(files: [Str]) -> [Str] {
+    var out = ["kei.mod"]
+    var i = 0
+    while i < len(files)
+        invariant 0 <= i
+        decreases len(files) - i
+    {
+        let f = files[i]
+        let at = seed_find(f, "compiler/")
+        if at >= 0 {
+            let rel = substr(f, at + 9, len(f))
+            if !seed_has(out, rel) {
+                out = push(out, rel)
+            }
+        }
+        i = i + 1
+    }
+    return sort_strs(out)
+}
+
+fn seed_has(xs: [Str], x: Str) -> Bool {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The index of the first `sub` in s, or -1.
+fn seed_find(s: Str, sub: Str) -> Int
+    requires 0 < len(sub)
+    ensures result == -1 || (0 <= result && result + len(sub) <= len(s))
+{
+    var i = 0
+    while i <= len(s) - len(sub)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        if substr(s, i, i + len(sub)) == sub {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+// A hash of the sources (path and text of each file, in order), the first
+// 16 hexadecimal digits of their SHA-256; "" when one cannot be read.
+fn sources_key(io: Io, rels: [Str]) -> Str {
+    var parts = array(0, "")
+    var i = 0
+    while i < len(rels)
+        invariant 0 <= i
+        decreases len(rels) - i
+    {
+        match os.read_file(io, "compiler/" + rels[i]) {
+            os.Content(t) => {
+                parts = push(parts, rels[i] + from_byte(0) + t + from_byte(0))
+            }
+            os.ReadError(e) => {
+                return ""
+            }
+        }
+        i = i + 1
+    }
+    return substr(encoding.hex_encode(crypto.sha256(seed_concat(parts))), 0, 16)
+}
+
+fn seed_concat(xs: [Str]) -> Str {
+    var s = ""
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        s = s + xs[i]
+        i = i + 1
+    }
+    return s
+}
+
+pub fn seed_cmd(io: Io, args: [Str]) -> Int {
+    let check = len(args) == 1 && args[0] == "--check"
+    if len(args) > 0 && !check {
+        os.eprint(io, "usage: kei __seed [--check]   (at the root of the repository)\n")
+        return 2
+    }
+    let f = front(io, "compiler/keifront")
+    if !f.ok {
+        os.eprint(io, "kei __seed: compiler/keifront does not load (run it at the root of the repository)\n")
+        return 1
+    }
+    var files = array(0, "")
+    var u = 0
+    while u < len(f.units)
+        invariant 0 <= u
+        decreases len(f.units) - u
+    {
+        files = push(files, f.units[u].file)
+        u = u + 1
+    }
+    let key = sources_key(io, compiler_files(files))
+    if key == "" {
+        os.eprint(io, "kei __seed: cannot read the sources of compiler/keifront\n")
+        return 1
+    }
+    let header = seed_header(key)
+    if check {
+        match os.read_file(io, "compiler/seed/keifront.c") {
+            os.Content(t) => {
+                if len(t) >= len(header) && substr(t, 0, len(header)) == header {
+                    return 0
+                }
+                return 1
+            }
+            os.ReadError(e) => {
+                return 1
+            }
+        }
+    }
+    os.print(io, header + gen.generate(f.units, false))
+    return 0
+}
