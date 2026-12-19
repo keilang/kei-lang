@@ -12,8 +12,8 @@
 //
 // Every function is proved free of out-of-bounds accesses and overflow, and
 // every loop terminates.
-import "github.com/kunihiko-t/kei-lang/compiler/lex"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/lex"
+import "github.com/keilang/kei-lang/compiler/parse"
 
 // One documented declaration. `section` orders the page: 0 types, 1 spec
 // functions, 2 functions, 3 lemmas, 4 properties and examples, 5 protocols

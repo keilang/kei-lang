@@ -10,7 +10,7 @@
 // with `(reset)`.
 
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 
 // Generic instance names contain `[`, `]` and `,`, which SMT-LIB does not
 // allow in a simple symbol: they go to the solver as `$L`, `$R` and `$C`

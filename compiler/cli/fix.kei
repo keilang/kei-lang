@@ -10,8 +10,8 @@
 // program loads with fewer errors than before. A fix never touches a
 // contract (`requires`/`ensures`), so it cannot weaken what is proved: the
 // `decreases` it may add is itself checked by the prover.
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/migrate"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/migrate"
 
 fn edit(line: Int, col: Int, end_col: Int, text: Str) -> Edit {
     return Edit { line: line, col: col, end_line: line, end_col: end_col, text: text }

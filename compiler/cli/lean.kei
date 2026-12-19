@@ -9,7 +9,7 @@ import "std/os"
 import "std/fs"
 import "std/rand"
 import "std/encoding"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 
 // The Lean toolchain that `kei export-lean` writes into `lean-toolchain`.
 fn lean_toolchain() -> Str {

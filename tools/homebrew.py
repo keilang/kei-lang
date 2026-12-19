@@ -11,7 +11,7 @@ was released with.
 import os
 import sys
 
-REPO = "kunihiko-t/kei-lang"
+REPO = "keilang/kei-lang"
 TARGETS = [
     ("on_macos", "on_arm", "aarch64-apple-darwin"),
     ("on_macos", "on_intel", "x86_64-apple-darwin"),

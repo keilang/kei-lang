@@ -9,11 +9,11 @@
 // Every local owns one reference and releases it when its block ends or the
 // function returns; parameters are borrowed; fresh values used in borrowing
 // positions live in statement temporaries released after the statement.
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/genrt"
+import "github.com/keilang/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/genrt"
 // for the text of floating-point literals (verify.float_text)
-import "github.com/kunihiko-t/kei-lang/compiler/verify"
+import "github.com/keilang/kei-lang/compiler/verify"
 
 // ---- the program, indexed by name
 

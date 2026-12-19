@@ -1,7 +1,7 @@
 // keiload: print the linked program, like `kei ast --linked PATH`, or with
 // --core in the format read by the verifier, like `kei core PATH`.
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/load"
 
 fn main(io: Io) {
     let argv = os.args(io)

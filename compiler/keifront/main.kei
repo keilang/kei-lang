@@ -60,15 +60,15 @@
 // (package compiler/doc), to OUT/REL, and an index of the pages to
 // OUT/README.md or OUT/index.html; with OUT `-` it prints the pages instead.
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/doc"
-import "github.com/kunihiko-t/kei-lang/compiler/fmt"
-import "github.com/kunihiko-t/kei-lang/compiler/gen"
-import "github.com/kunihiko-t/kei-lang/compiler/load"
-import "github.com/kunihiko-t/kei-lang/compiler/check"
-import "github.com/kunihiko-t/kei-lang/compiler/cli"
-import "github.com/kunihiko-t/kei-lang/compiler/mono"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
-import "github.com/kunihiko-t/kei-lang/compiler/verify"
+import "github.com/keilang/kei-lang/compiler/doc"
+import "github.com/keilang/kei-lang/compiler/fmt"
+import "github.com/keilang/kei-lang/compiler/gen"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/check"
+import "github.com/keilang/kei-lang/compiler/cli"
+import "github.com/keilang/kei-lang/compiler/mono"
+import "github.com/keilang/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/verify"
 
 fn print_all(io: Io, ds: [load.Diag]) {
     var o = ""

@@ -15,7 +15,7 @@
 <body>
 <div class="nav-bar"><header class="wrap nav">
   <a class="logo" href="./"><span class="seal" aria-hidden="true">契</span>Kei</a>
-  <nav class="nav-links"><a href="#how">ワークフロー</a><a href="#agents">AI と書く</a><a href="#speed">性能</a><a href="#self">セルフホスト</a><a class="lang" href="en/">English</a><a class="gh" href="https://github.com/kunihiko-t/kei-lang">GitHub</a></nav>
+  <nav class="nav-links"><a href="#how">ワークフロー</a><a href="#agents">AI と書く</a><a href="#speed">性能</a><a href="#self">セルフホスト</a><a class="lang" href="en/">English</a><a class="gh" href="https://github.com/keilang/kei-lang">GitHub</a></nav>
 </header></div>
 <main>
 <div class="hero"><div class="wrap">
@@ -25,10 +25,10 @@
     <p class="lede">Kei は契約を書く言語です。<code>requires</code> と <code>ensures</code> を書けば、コンパイラが Z3 で証明し、テストを生成し、GC も VM もない静的バイナリを出力します。人がレビューするのは契約だけです。</p>
     <div>
       <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/kunihiko-t/kei-lang#インストールと使い方">はじめる</a>
-        <a class="btn btn-secondary" href="https://github.com/kunihiko-t/kei-lang">GitHub</a>
+        <a class="btn btn-primary" href="https://github.com/keilang/kei-lang#インストールと使い方">はじめる</a>
+        <a class="btn btn-secondary" href="https://github.com/keilang/kei-lang">GitHub</a>
       </div>
-      <div class="install"><span class="prompt">$</span><code>curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh</code></div>
+      <div class="install"><span class="prompt">$</span><code>curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | sh</code></div>
     </div>
   </div>
   <div class="ide" role="img" aria-label="kei verify がオーバーフローを見つけ、修正後に証明する例">
@@ -111,7 +111,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       </div>
     </div>
   </div>
-  <p class="env">測定環境: Linux コンテナ、Intel Xeon 2.30 GHz の 4 vCPU。Kei 0.3.0（生成した C を Zig 0.17.1 の <code>zig cc</code> で、このマシンの CPU 向けにビルド）、Go 1.24.7、Rust 1.97.0（<code>-C opt-level=3</code>）、Zig 0.17.1（<code>ReleaseFast</code>）、gcc 13.3（<code>-O2</code>）。records は Rust と Zig のほうが少し速く、maps の再ビルドは Go のほうが速い結果でした。計測には <a href="https://github.com/kunihiko-t/kei-lang/tree/main/bench">bench/bench.py</a> を使っており、手元でも再現できます。</p>
+  <p class="env">測定環境: Linux コンテナ、Intel Xeon 2.30 GHz の 4 vCPU。Kei 0.3.0（生成した C を Zig 0.17.1 の <code>zig cc</code> で、このマシンの CPU 向けにビルド）、Go 1.24.7、Rust 1.97.0（<code>-C opt-level=3</code>）、Zig 0.17.1（<code>ReleaseFast</code>）、gcc 13.3（<code>-O2</code>）。records は Rust と Zig のほうが少し速く、maps の再ビルドは Go のほうが速い結果でした。計測には <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a> を使っており、手元でも再現できます。</p>
 </div></section>
 
 <section id="self"><div class="wrap boot">
@@ -134,7 +134,7 @@ same
 </main>
 <footer><div class="wrap">
   <span>Kei は研究用のプロトタイプです。本番環境での利用はまだ想定していません。</span>
-  <span><a href="https://github.com/kunihiko-t/kei-lang">GitHub</a> · <a href="https://github.com/kunihiko-t/kei-lang/blob/main/CHANGELOG.md">CHANGELOG</a> · MIT / Apache-2.0</span>
+  <span><a href="https://github.com/keilang/kei-lang">GitHub</a> · <a href="https://github.com/keilang/kei-lang/blob/main/CHANGELOG.md">CHANGELOG</a> · MIT / Apache-2.0</span>
 </div></footer>
 </body>
 </html>

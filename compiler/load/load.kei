@@ -8,9 +8,9 @@
 // other packages from the module (kei.mod) the main package belongs to.
 // Dependencies on other modules are not supported here yet.
 import "std/os"
-import "github.com/kunihiko-t/kei-lang/compiler/lex"
-import "github.com/kunihiko-t/kei-lang/compiler/parse"
-import "github.com/kunihiko-t/kei-lang/compiler/stdlib"
+import "github.com/keilang/kei-lang/compiler/lex"
+import "github.com/keilang/kei-lang/compiler/parse"
+import "github.com/keilang/kei-lang/compiler/stdlib"
 
 // One parsed source file, with its names qualified.
 pub struct Unit {

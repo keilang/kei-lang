@@ -15,7 +15,7 @@
 <body>
 <div class="nav-bar"><header class="wrap nav">
   <a class="logo" href="./"><span class="seal" aria-hidden="true">契</span>Kei</a>
-  <nav class="nav-links"><a href="#how">Workflow</a><a href="#agents">With AI</a><a href="#speed">Performance</a><a href="#self">Self-hosted</a><a class="lang" href="../">日本語</a><a class="gh" href="https://github.com/kunihiko-t/kei-lang">GitHub</a></nav>
+  <nav class="nav-links"><a href="#how">Workflow</a><a href="#agents">With AI</a><a href="#speed">Performance</a><a href="#self">Self-hosted</a><a class="lang" href="../">日本語</a><a class="gh" href="https://github.com/keilang/kei-lang">GitHub</a></nav>
 </header></div>
 <main>
 <div class="hero"><div class="wrap">
@@ -25,10 +25,10 @@
     <p class="lede">Kei is a language for contracts. Write <code>requires</code> and <code>ensures</code>, and the compiler proves them with Z3, generates tests from them, and emits a static binary with no GC and no VM. Reviewers read the contracts, not every line.</p>
     <div>
       <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/kunihiko-t/kei-lang/blob/main/README.en.md#install-and-use">Get started</a>
-        <a class="btn btn-secondary" href="https://github.com/kunihiko-t/kei-lang">GitHub</a>
+        <a class="btn btn-primary" href="https://github.com/keilang/kei-lang/blob/main/README.en.md#install-and-use">Get started</a>
+        <a class="btn btn-secondary" href="https://github.com/keilang/kei-lang">GitHub</a>
       </div>
-      <div class="install"><span class="prompt">$</span><code>curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh</code></div>
+      <div class="install"><span class="prompt">$</span><code>curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | sh</code></div>
     </div>
   </div>
   <div class="ide" role="img" aria-label="kei verify finds an overflow, then proves the fixed function">
@@ -111,7 +111,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       </div>
     </div>
   </div>
-  <p class="env">Machine: Linux container, 4 vCPUs of an Intel Xeon at 2.30 GHz. Kei 0.3.0 (its C built by <code>zig cc</code> from Zig 0.17.1 for this machine's CPU), Go 1.24.7, Rust 1.97.0 (<code>-C opt-level=3</code>), Zig 0.17.1 (<code>ReleaseFast</code>), gcc 13.3 (<code>-O2</code>). On records, Rust and Zig are a little faster, and Go rebuilds maps faster. The numbers come from <a href="https://github.com/kunihiko-t/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
+  <p class="env">Machine: Linux container, 4 vCPUs of an Intel Xeon at 2.30 GHz. Kei 0.3.0 (its C built by <code>zig cc</code> from Zig 0.17.1 for this machine's CPU), Go 1.24.7, Rust 1.97.0 (<code>-C opt-level=3</code>), Zig 0.17.1 (<code>ReleaseFast</code>), gcc 13.3 (<code>-O2</code>). On records, Rust and Zig are a little faster, and Go rebuilds maps faster. The numbers come from <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
 </div></section>
 
 <section id="self"><div class="wrap boot">
@@ -134,7 +134,7 @@ same
 </main>
 <footer><div class="wrap">
   <span>Kei is a research prototype and is not meant for production use yet.</span>
-  <span><a href="https://github.com/kunihiko-t/kei-lang">GitHub</a> · <a href="https://github.com/kunihiko-t/kei-lang/blob/main/CHANGELOG.md">CHANGELOG</a> · MIT / Apache-2.0</span>
+  <span><a href="https://github.com/keilang/kei-lang">GitHub</a> · <a href="https://github.com/keilang/kei-lang/blob/main/CHANGELOG.md">CHANGELOG</a> · MIT / Apache-2.0</span>
 </div></footer>
 </body>
 </html>

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install kei, with the Z3 solver and the Zig C compiler it uses:
 #
-#   curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | sh
 #
 # It downloads the release archive for this system from GitHub, checks its
 # SHA-256, unpacks it into $KEI_INSTALL (default ~/.kei/install) and links
@@ -15,7 +15,7 @@
 # Linux (x86_64, arm64; glibc) and macOS (arm64, x86_64) are supported.
 set -eu
 
-repo="kunihiko-t/kei-lang"
+repo="keilang/kei-lang"
 install_dir="${KEI_INSTALL:-$HOME/.kei/install}"
 bin_dir="${KEI_BIN:-$HOME/.local/bin}"
 
