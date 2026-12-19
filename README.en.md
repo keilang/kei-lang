@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/kunihiko-t/kei-lang/main/install.sh
 
 `install.sh` downloads the archive for your system from [Releases](https://github.com/kunihiko-t/kei-lang/releases), checks its SHA-256, unpacks it into `~/.kei/install` and links `~/.local/bin/kei` (change these with `KEI_INSTALL`, `KEI_BIN` and `KEI_VERSION`). Each release also carries a Homebrew formula, `kei.rb`. `kei` uses the Z3 and Zig beside it before any on the PATH (`KEI_Z3` and `KEI_CC` override them).
 
-Release archives are reproducible: building the same tag twice gives the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3), and with attestations of its build provenance and of the SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; releases after v0.3.0). With the GitHub CLI you can check that a downloaded archive was built by this repository's release workflow:
+Release archives are reproducible: building the same tag twice produces the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3) and attestations of its build provenance and SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; releases after v0.3.0). With the GitHub CLI, you can check that a downloaded archive was built by this repository's release workflow:
 
 ```bash
 gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo kunihiko-t/kei-lang

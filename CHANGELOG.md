@@ -5,8 +5,8 @@
 ## [Unreleased]
 
 ### 追加
-- リリースを再現可能にし、署名と SBOM を付けた（ロードマップ R4、ADR 0074）: `tools/package.py` は、時刻・所有者・順序を固定したアーカイブと、中身を記した SPDX 2.3 の SBOM（`kei-VERSION-TARGET.spdx.json`）を書く。`tools/reproduce.sh` は、別のチェックアウトから作り直したアーカイブと SBOM がバイト単位で一致することを確かめ、CI とリリースで実行する。リリースの各配布物には、ビルドの来歴と SBOM を Sigstore で署名した証明を付ける。`gh attestation verify FILE --repo kunihiko-t/kei-lang` で確かめられる
-- コンパイラのファズを追加した（ロードマップ R3、ADR 0073）: `tests/fuzz` が、どの入力でも安全で `ensures` が正しい型付きのプログラムを種から作り、自分で計算した出力と、`--no-verify` のビルドと検証済みのビルドの出力を比べる。あわせて、検証器が正しい関数を拒まないこと、PBT で契約が破れないこと、偽の `ensures` を足した変異体が証明されないことを確かめる。CI では毎回 1,000 本、夜間には 100,000 本を流す。見つけたバグは `tests/fuzz_regressions/` に固定する
+- リリースを再現可能にし、署名と SBOM を付けた（ロードマップ R4、ADR 0074）: `tools/package.py` は、時刻・所有者・順序を固定したアーカイブと、中身を記した SPDX 2.3 の SBOM（`kei-VERSION-TARGET.spdx.json`）を書く。`tools/reproduce.sh` は、別のチェックアウトから作り直したアーカイブと SBOM がバイト単位で一致することを確かめる。CI とリリースでこれを実行する。リリースの各配布物には、ビルドの来歴と SBOM を Sigstore で署名した証明を付ける。`gh attestation verify FILE --repo kunihiko-t/kei-lang` で確かめられる
+- コンパイラのファズを追加した（ロードマップ R3、ADR 0073）: `tests/fuzz` が、どの入力でも安全で `ensures` が正しい型付きのプログラムを種から作り、自分で計算した出力と、`--no-verify`・検証済みの両ビルドの出力を比べる。あわせて、検証器が正しい関数を拒まないこと、PBT で契約が破れないこと、偽の `ensures` を足した変異体が証明されないことを確かめる。CI では毎回 1,000 本、夜間には 100,000 本を流す。見つけたバグは `tests/fuzz_regressions/` に固定する
 - プロジェクトのページを GitHub Pages に置いた（`site/`、日本語と英語）: Kei のしくみ、AI エージェントとの使い方、Go・Rust・C・Zig と比べた実行時間とビルド時間の実測、セルフホストを紹介する
 - Rust のコードを削除した（ロードマップ R6e6、ADR 0072）: `kei` は Kei だけで書かれており、`sh tools/bootstrap.sh` で seed から C コンパイラのみでビルドする。Rust の `kei` にだけあった内部コマンド（`kei __vcs`・`kei __c` など）の出力は、代わりに `kei --vcs`・`kei --smt`・`kei --c` などで得られる。`KEI_DUMP_SMT` は `kei --smt PATH` に置き換えた
 - `kei` を Rust なしで作れるようにした（ロードマップ R6e5、ADR 0072）: `sh tools/bootstrap.sh` は、Kei 製のコンパイラが自分自身から生成した C の seed（`compiler/seed/keifront.c`）を C コンパイラだけでビルドし、`target/kei` を作る。seed は `kei __seed` で作り直す（`--check` で確認のみ）。CI・ベンチマーク・リリースは cargo を使わなくなった。版は `VERSION` ファイルにまとめた
