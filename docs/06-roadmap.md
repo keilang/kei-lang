@@ -251,7 +251,7 @@ graph LR
 
 **L8 言語仕様の凍結**
 - 完了条件: `kei spec` の出力（文法 + 意味論）が 30 ページ以内。互換性ポリシー（Go 1 互換の約束に相当）を `docs/` に明記。破壊的変更の移行は `kei fix` で自動化できる。
-- 結果: `kei spec` に文法（EBNF）を加えた。リポジトリの `.kei` はすべてこの文法に合う。参照部分（パターン集の前まで）は、1 ページを 80 桁 × 66 行として約 23 ページで、`tests/cases/spec.json` が 30 ページ以内であることを確かめる。互換性の約束は [docs/07-compatibility.md](07-compatibility.md)（[ADR 0075](adr/0075-language-freeze-and-compatibility.md)）。削除した関数は `compiler/migrate` の表に 1 行ずつ書き、型検査はその行から置き換え先を示す `K0201` を出し、`kei fix` は同じ行から呼び出しを書き換えて必要な import を足す（`u64_lt`・`u64_le`・`net.now_ms`・`net.unix_time`）。`kei.mod` の `kei X.Y` 行は対象とする言語の版で、`kei new` は今の版を書き、新しすぎる版は `K0224` で拒む。
+- 結果: `kei spec` に文法（EBNF）を加えた。リポジトリの `.kei` はすべてこの文法に合う。参照部分（パターン集の前まで）は、1 ページを 80 桁 × 66 行として約 23 ページで、`tests/cases/spec.json` が 30 ページ以内であることを確かめる。互換性の約束は [docs/07-compatibility.md](07-compatibility.md)（[ADR 0075](adr/0075-language-freeze-and-compatibility.md)）。削除した関数は `compiler/migrate` の表に 1 行ずつ書き、型検査はその行から置き換え先を示す `K0201` を出し、`kei fix` は同じ行から呼び出しを書き換えて必要な import を足す（`u64_lt`・`u64_le`・`net.now_ms`・`net.unix_time`）。`kei.mod` の `kei X.Y` 行は対象とする言語の版で、`kei new` は今の版を書き、自分より新しい版は `K0224` で拒む。
 
 ### V 検証
 
