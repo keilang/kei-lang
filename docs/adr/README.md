@@ -82,6 +82,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0077](0077-ownership-moves-and-borrows.md) | 生成する C は、借用・最後の使用での移動・フィールドの取り出しで参照カウントを減らす | 採用 |
 | [0078](0078-pool-buffers-of-any-element-size.md) | 小さなバッファは要素の大きさによらず空きリストに戻し、空きリストは大きさで上限を決める | 採用 |
 | [0079](0079-compact-boxes-for-recursive-types.md) | 再帰的な型の箱は、参照カウントと値だけの専用の表現にする | 採用 |
+| [0080](0080-replay-composite-counterexamples.md) | 配列・構造体・列挙型・文字列の反例も、テキストでハーネスに渡して実行する | 採用 |
 | [0081](0081-one-verdict-for-short-test-runs.md) | 求めた件数を試せなかった PBT は「通った」と表示せず、証拠にも数えない | 採用 |
 
 ## 書き方

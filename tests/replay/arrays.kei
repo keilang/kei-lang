@@ -1,7 +1,8 @@
-// A real bug with an array argument: the counterexample cannot be written into
-// the test harness, but testing finds a failing input.
+// A real bug whose counterexample is too long an array to hand to the test
+// harness (more than 4096 elements): the note must say the counterexample
+// was not run, not that the proof lacks a fact.
 fn last(xs: [Int]) -> Int
-    requires len(xs) > 0
+    requires len(xs) > 5000
 {
     return xs[len(xs)]
 }

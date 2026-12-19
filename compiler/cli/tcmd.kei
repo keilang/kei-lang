@@ -192,6 +192,7 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
     var z3 = z3_path(io)
     // the seeds of each function: its regression inputs, then the solver's
     var seeds = ""
+    var handed = ""
     var smt = array(0, 0)
     var saved = array(0, 0)
     var t = 0
@@ -205,7 +206,7 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
         if te.params > 0 {
             var k = 0
             while k < len(regs.fns)
-                invariant 0 <= k && 0 <= r && r <= k
+                invariant 0 <= k && k <= len(regs.fns) && 0 <= r && r <= k
                 decreases len(regs.fns) - k
             {
                 if regs.fns[k] == te.kname && k < len(regs.rows) {
@@ -213,6 +214,12 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
                     r = r + 1
                 }
                 k = k + 1
+            }
+            // a function's saved inputs are rows or text, never both
+            let h = handed_of(regs, te.kname, te.name)
+            handed = handed + h.text
+            if r == 0 {
+                r = h.n
             }
             if te.of != "" {
                 let rows = verify.smt_seeds(io, z3, vp, te.of, gen.seed_targets(te.params, seed))
@@ -232,7 +239,7 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
         t = t + 1
     }
     let c = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
-    let run = run_harness(io, c, false, array(0, ""))
+    let run = run_harness(io, c, false, array(0, ""), handed)
     var res = array(0, json.Null)
     res = []
     if !run.ok {
@@ -307,6 +314,10 @@ fn seed_line(name: Str, vs: [Int]) -> Str {
 struct Regs {
     fns: [Str],
     rows: [gen.Ints],
+    // the inputs of functions with an array, struct or string parameter,
+    // as the harness reads them (roadmap X10)
+    obj_fns: [Str],
+    objs: [Str],
 }
 
 // `kei.regressions.json` in a package directory, `NAME.regressions.json`
@@ -318,11 +329,12 @@ fn regressions_file(path: Str) -> Str {
     return path_join(path, "kei.regressions.json")
 }
 
-// The saved inputs of functions whose parameters are all scalar (Int,
-// Bool, F64), ordered as their parameters; cases for functions that no
-// longer exist or whose parameters changed are skipped.
+// The saved inputs: rows of numbers for functions whose parameters are all
+// scalar (Int, Bool, F64), ordered as their parameters, and text the
+// harness reads for the others; cases for functions that no longer exist
+// or whose parameters changed are skipped.
 fn regressions(io: Io, path: Str, infos: [verify.FnInfo]) -> Regs {
-    var out = Regs { fns: array(0, ""), rows: array(0, gen.Ints { vs: array(0, 0) }) }
+    var out = Regs { fns: array(0, ""), rows: array(0, gen.Ints { vs: array(0, 0) }), obj_fns: array(0, ""), objs: array(0, "") }
     out.rows = []
     var data = ""
     match fs.read(io, regressions_file(path)) {
@@ -380,6 +392,12 @@ fn regressions(io: Io, path: Str, infos: [verify.FnInfo]) -> Regs {
                 if row.ok {
                     out.fns = push(out.fns, name)
                     out.rows = push(out.rows, gen.Ints { vs: row.vs })
+                } else {
+                    let obj = input_line(infos[k], input)
+                    if obj != "" {
+                        out.obj_fns = push(out.obj_fns, name)
+                        out.objs = push(out.objs, obj)
+                    }
                 }
             }
             k = k + 1
@@ -387,6 +405,74 @@ fn regressions(io: Io, path: Str, infos: [verify.FnInfo]) -> Regs {
         c = c + 1
     }
     return out
+}
+
+struct Handed { text: Str, n: Int }
+
+// The saved inputs of function `kname` (`cname` in C) that the harness
+// reads as text, one `cname {..}` line each, and how many.
+fn handed_of(regs: Regs, kname: Str, cname: Str) -> Handed
+    ensures result.n >= 0
+{
+    var out = Handed { text: "", n: 0 }
+    var k = 0
+    while k < len(regs.obj_fns) && k < len(regs.objs)
+        invariant 0 <= k && k <= len(regs.obj_fns) && 0 <= out.n && out.n <= k
+        decreases len(regs.obj_fns) - k
+    {
+        if regs.obj_fns[k] == kname {
+            out.text = out.text + cname + " " + regs.objs[k] + "\n"
+            out.n = out.n + 1
+        }
+        k = k + 1
+    }
+    return out
+}
+
+// A saved input as the harness reads it, `{"p":v,..}` over the parameters
+// other than capabilities in their order, or "" if one is missing or the
+// function takes only scalars (those are seeds).
+fn input_line(f: verify.FnInfo, input: json.Json) -> Str {
+    var o = "{"
+    var any = false
+    var n = 0
+    var j = 0
+    while j < len(f.params) && j < len(f.types)
+        invariant 0 <= j && 0 <= n && n <= j
+        decreases len(f.params) - j
+    {
+        let ty = f.types[j]
+        if !is_capability(ty) {
+            if ty != "Int" && ty != "Bool" && ty != "F64" {
+                any = true
+            }
+            var v = ""
+            match json.get(input, f.params[j]) {
+                Some(x) => {
+                    match json.encode(x) {
+                        Ok(t) => {
+                            v = t
+                        }
+                        Err(e) => {}
+                    }
+                }
+                None => {}
+            }
+            if v == "" || contains(v, "\n") {
+                return ""
+            }
+            if n > 0 {
+                o = o + ","
+            }
+            o = o + "\"" + f.params[j] + "\":" + v
+            n = n + 1
+        }
+        j = j + 1
+    }
+    if !any {
+        return ""
+    }
+    return o + "}"
 }
 
 struct Row {
@@ -562,7 +648,9 @@ fn ran_err(e: Str) -> Ran {
 // "timeout" for its function, and the next run skips the functions that
 // already have one, and those of `skip` (C names). With `replay`, the
 // harness first runs each seed on its own (`kei verify`, roadmap X2).
-fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str]) -> Ran {
+// `inputs` goes to the harness's standard input (counterexamples it reads
+// as text, roadmap X10).
+fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
     // the system's directory for temporary files, as Rust's temp_dir
     var tmp = os.env(io, "TMPDIR")
     if tmp == "" {
@@ -601,6 +689,11 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str]) -> Ran {
         if replay {
             script = "KEI_REPLAY=1 \"$0\" \"$@\" 2>/dev/null"
         }
+        if inputs != "" {
+            script = "export KEI_INPUTS=1; " + script
+        } else {
+            script = "unset KEI_INPUTS; " + script
+        }
         var argv = ["sh", "-c", script, exe]
         var k = 0
         while k < len(res)
@@ -621,7 +714,7 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str]) -> Ran {
             argv = push(argv, skip[k])
             k = k + 1
         }
-        let o = os.run_io(io, argv, "")
+        let o = os.run_io(io, argv, inputs)
         let before = finished(res)
         let ls = lines(o.out)
         var j = 0

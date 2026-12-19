@@ -385,7 +385,7 @@ fn str_literal(bytes: [Int]) -> Str {
 // The elements of `(mk_Arr_x ARRAY len)`: the value stored at each index
 // from 0 to n - 1 ("" where neither a store nor a default gives one).
 fn array_elems(ns: [SN], arr: Int, n: Int, fuel: Int) -> [Int]
-    requires 0 <= n && n <= 64
+    requires 0 <= n && n <= 4096
 {
     // the indices stored, the outermost store first, and the default
     var keys = array(0, "")
@@ -612,6 +612,209 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
         }
     }
     return sx_show(ns, i, 1000)
+}
+
+// ---- counterexamples as test inputs (roadmap X10)
+//
+// The value of node i of type t written the way the test harness prints
+// its inputs (JSON: numbers, `true`/`false`, strings with `\uXXXX` for
+// other bytes, arrays, `{"field":..}` for a struct, `"Variant"` or
+// `{"Variant":[..]}` for an enum), so the harness can read it back and run
+// the function on it. "" when the model does not give the whole value.
+fn render_json(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return ""
+    }
+    let b = tbase(g, t)
+    let n = sx_node(ns, i)
+    if b == "Int" {
+        return int_text(ns, i)
+    }
+    if b == "Bool" {
+        if n.atom && (n.text == "true" || n.text == "false") {
+            return n.text
+        }
+        return ""
+    }
+    if b == "F64" {
+        return f64_text(ns, i)
+    }
+    if is_arr(b) && contains(t, "__box") {
+        // a box of a recursive type: the harness reads and prints its one
+        // value, not an array (ADR 0079)
+        if n.atom || len(n.kids) != 3 {
+            return ""
+        }
+        let one = array_elems(ns, n.kids[1], 1, 100000)
+        if len(one) != 1 || one[0] < 0 {
+            return ""
+        }
+        return render_json(g, ns, one[0], arr_elem(b), fuel - 1)
+    }
+    if b == "Str" || is_arr(b) {
+        if n.atom || len(n.kids) != 3 {
+            return ""
+        }
+        let lt = int_text(ns, n.kids[2])
+        var ln = small_int(lt, -1)
+        if lt == "" {
+            ln = 0
+        }
+        if ln < 0 || ln > 4096 {
+            return ""
+        }
+        let els = array_elems(ns, n.kids[1], ln, 100000)
+        var o = "["
+        if b == "Str" {
+            o = "\""
+        }
+        var k = 0
+        while k < len(els)
+            invariant 0 <= k && k <= len(els)
+            decreases len(els) - k
+        {
+            if els[k] < 0 {
+                return ""
+            }
+            if b == "Str" {
+                let v = small_int(int_text(ns, els[k]), -1000000000000000000)
+                if v == -1000000000000000000 {
+                    return ""
+                }
+                o = o + json_byte(((v % 256) + 256) % 256)
+            } else {
+                let e = render_json(g, ns, els[k], arr_elem(b), fuel - 1)
+                if e == "" {
+                    return ""
+                }
+                if k > 0 {
+                    o = o + ","
+                }
+                o = o + e
+            }
+            k = k + 1
+        }
+        if b == "Str" {
+            return o + "\""
+        }
+        return o + "]"
+    }
+    let si = struct_of(g, b)
+    if si >= 0 {
+        let fs = g.structs[si].fields
+        if n.atom && len(fs) > 0 {
+            return ""
+        }
+        var o = "{"
+        var k = 0
+        while k < len(fs)
+            invariant 0 <= k && k <= len(fs)
+            decreases len(fs) - k
+        {
+            if k + 1 >= len(n.kids) {
+                return ""
+            }
+            let e = render_json(g, ns, n.kids[k + 1], fs[k].ty, fuel - 1)
+            if e == "" {
+                return ""
+            }
+            if k > 0 {
+                o = o + ","
+            }
+            o = o + "\"" + fs[k].name + "\":" + e
+            k = k + 1
+        }
+        return o + "}"
+    }
+    let ei = enum_of(g, b)
+    if ei >= 0 {
+        var head = ""
+        var rest = array(0, 0)
+        if n.atom {
+            head = n.text
+        } else if len(n.kids) > 0 && sx_node(ns, n.kids[0]).atom {
+            head = sx_node(ns, n.kids[0]).text
+            var k = 1
+            while k < len(n.kids)
+                invariant 1 <= k && k <= len(n.kids)
+                decreases len(n.kids) - k
+            {
+                rest = push(rest, n.kids[k])
+                k = k + 1
+            }
+        } else {
+            return ""
+        }
+        var vname = head
+        while starts(vname, "V_")
+            decreases len(vname)
+        {
+            vname = substr(vname, 2, len(vname))
+        }
+        let vs = g.enums[ei].vars
+        var k = 0
+        while k < len(vs)
+            invariant 0 <= k && k <= len(vs)
+            decreases len(vs) - k
+        {
+            if vs[k].name == vname {
+                let fts = vs[k].fields
+                if len(fts) == 0 {
+                    return "\"" + vname + "\""
+                }
+                if len(rest) != len(fts) {
+                    return ""
+                }
+                var o = "{\"" + vname + "\":["
+                var j = 0
+                while j < len(fts) && j < len(rest)
+                    invariant 0 <= j
+                    decreases len(fts) - j
+                {
+                    let e = render_json(g, ns, rest[j], fts[j], fuel - 1)
+                    if e == "" {
+                        return ""
+                    }
+                    if j > 0 {
+                        o = o + ","
+                    }
+                    o = o + e
+                    j = j + 1
+                }
+                return o + "]}"
+            }
+            k = k + 1
+        }
+    }
+    return ""
+}
+
+// A byte inside a JSON string, as the harness prints it.
+fn json_byte(b: Int) -> Str {
+    if b == '"' {
+        return "\\\""
+    }
+    if b == '\\' {
+        return "\\\\"
+    }
+    if 32 <= b && b <= 126 {
+        return from_byte(b)
+    }
+    if 0 <= b && b < 256 {
+        return "\\u00" + hex_digit(b / 16) + hex_digit(b % 16)
+    }
+    return ""
+}
+
+// Value base + k of vs as a test input ("" if the model lacks part of it).
+fn input_at(g: Prog, vs: Values, base: Int, k: Int, t: Str) -> Str {
+    if 0 <= base && 0 <= k && k < len(vs.at) - base {
+        return render_json(g, vs.ns, vs.at[base + k], t, 1000)
+    }
+    return ""
 }
 
 // The values of `(get-value (t1 t2 ..))`'s answer, in order: the nodes and
