@@ -1,0 +1,24 @@
+// Every F64 operation rounds on its own, even on a CPU with fused
+// multiply-add: a * a - b is 0.0 here, but 2^-54 if fused.
+fn square_minus(a: F64, b: F64) -> F64
+    requires 0.0 <= a && a <= 2.0 && 0.0 <= b && b <= 2.0
+{
+    return a * a - b
+}
+
+fn main(io: Io) {
+    var xs = [0.0, 0.0]
+    var i = 0
+    while i < 2
+        invariant 0 <= i && i <= 2 && len(xs) == 2
+        decreases 2 - i
+    {
+        xs[i] = f64_from(i + 1) * 7.450580596923828e-9
+        i = i + 1
+    }
+    let a = 1.0 + xs[0]
+    let b = 1.0 + xs[1]
+    if 0.0 <= a && a <= 2.0 && 0.0 <= b && b <= 2.0 {
+        println(io, square_minus(a, b))
+    }
+}

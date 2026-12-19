@@ -1,9 +1,12 @@
 # Benchmarks
 
-These small programs exercise the generated code: array loops (`sieve`),
-in-place updates on arrays of structs (`records`) and string building
-(`strings`). Each benchmark is fully verified, so runtime checks are erased.
-`ref/` contains hand-written C, Go, Rust and Zig equivalents for reference.
+These ten small programs exercise the generated code and the standard
+library: integers (`sieve`, `collatz`), arrays (`msort`), structs and recursive
+data (`records`, `trees`), strings (`strings`), hash maps (`maps`, `hashmap`),
+JSON (`json`) and HTTP (`http`). Each benchmark is fully verified, so runtime
+checks are erased. `ref/` holds hand-written equivalents: Go for every
+benchmark, C for those that need no library beyond libc, and Rust and Zig for
+some. Every version does the same work and prints the same output.
 
 ```bash
 sh tools/bootstrap.sh             # target/kei
@@ -11,6 +14,7 @@ bench/bench.py                    # Kei only
 bench/bench.py --refs             # with the C / Go / Rust / Zig references
 bench/bench.py --base OLD_KEI     # compare with another kei; exit 1 on regression
 bench/bench.py --verify           # also time `kei verify compiler/...`
+bench/bench.py --refs --readme bench/README.md   # rewrite the results table below
 ```
 
 Benchmarks are built with `KEI_CPU=native` (unless `KEI_CPU` is already set), so
@@ -40,19 +44,34 @@ regresses against the base by more than:
 | binary size | +5% |
 | build time, `kei verify compiler/...` | +50% and +1 s |
 
+A smaller slowdown in run time, +10% and +5 ms, is a warning: it is listed in
+the job summary and shown as an annotation on the pull request, but the job
+still passes.
+
+On a push to `main`, the workflow also rewrites the results table below with
+that run's numbers and commits it, so the table always shows the latest
+`main`. The runner is a shared machine, so compare numbers within one table
+rather than across commits.
+
 The Markdown table is shown in the job summary, and the JSON results are
 uploaded as the `bench` artifact. Reference timings are measured for
 comparison only and never fail the job (output mismatches still fail).
 
 ## Results
 
-On a 4-core x86-64 Linux container (median of 3 runs):
+<!-- bench:results:begin -->
+| bench | what it measures | Kei | C | Go | Rust | Zig | Kei binary (bytes) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| sieve | array loops (sieve of Eratosthenes) | 0.62 s | 0.73 s | 0.69 s | 0.65 s | 0.55 s | 8824 |
+| records | in-place updates on an array of structs | 0.25 s | 0.26 s | 0.31 s | 0.19 s | 0.19 s | 11776 |
+| strings | string building and scanning | 0.22 s | 1.31 s | 1.34 s | 0.71 s | 0.69 s | 11440 |
+| maps | hash maps with string and integer keys | 0.41 s | — | 0.51 s | — | — | 26928 |
+| hashmap | generic hash map with struct keys | 0.40 s | — | 0.47 s | — | — | 26224 |
+| trees | allocating and walking recursive trees | 0.56 s | 0.10 s | 0.21 s | — | — | 8872 |
+| msort | merge sort of a million integers | 0.45 s | 0.45 s | 0.51 s | — | — | 9576 |
+| collatz | integer arithmetic (Collatz chains) | 0.63 s | 0.68 s | 0.76 s | — | — | 5640 |
+| json | parsing and encoding JSON (std/json) | 0.72 s | — | 1.27 s | — | — | 42704 |
+| http | parsing requests and writing responses (std/http) | 0.29 s | — | 1.11 s | — | — | 41488 |
 
-| bench | Kei | C | Go | Rust | Zig | Kei binary (bytes) |
-|---|---|---|---|---|---|---|
-| sieve | 0.77 s | 0.76 s | 0.82 s | 0.76 s | 0.79 s | 8824 |
-| records | 0.22 s | — | 0.33 s | 0.21 s | 0.21 s | 11776 |
-| strings | 0.22 s | — | 1.39 s | 0.68 s | 0.77 s | 11440 |
-
-On the same machine, `kei verify compiler/...` takes 24 s without the
-verification cache, and 0.6 s when nothing has changed since the last run.
+Run time, median of 3 interleaved runs on this machine, at commit `1cda2d5d7501`. A dash means there is no reference in that language.
+<!-- bench:results:end -->

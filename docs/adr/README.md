@@ -78,6 +78,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0073](0073-compiler-fuzzing.md) | コンパイラのファズは、生成器が自分で計算した出力と比べる | 採用 |
 | [0074](0074-reproducible-signed-releases.md) | リリースは 2 回ビルドして一致を確かめ、Sigstore の証明と SBOM を付ける | 採用 |
 | [0075](0075-language-freeze-and-compatibility.md) | 言語仕様は文法を含めて `kei spec` に置き、Kei 1 の互換性は証明まで約束する | 採用 |
+| [0076](0076-benchmark-suite-and-regression-warnings.md) | ベンチは 10 本に増やし、10% の悪化を警告し、表は main への push で書き直す | 採用 |
 
 ## 書き方
 

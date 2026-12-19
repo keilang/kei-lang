@@ -411,6 +411,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **D4** `kei doc` (API pages with contracts; the standard library's are in [docs/api](docs/api/README.md)) and the tutorial [Kei by Example](docs/by-example/README.md), 20 programs
 - [x] **D5** release archives with Z3 and Zig inside, `install.sh` (CI installs them on a bare Linux container and on macOS), a Homebrew formula
 - [x] **L8** the language spec `kei spec` with its grammar (EBNF; CI checks that the reference fits in 30 pages), the compatibility promise ([docs/07-compatibility.md](docs/07-compatibility.md), Japanese), a table of removed functions (`compiler/migrate`) from which diagnostics and `kei fix` rewrites are generated, and the language version in `kei.mod`
+- [x] **P1** ten benchmarks (numbers, strings, arrays, structs, recursive data, hash maps, JSON, HTTP) with C and Go versions, a CI warning on a 10% slowdown, and a [results table](bench/README.md#results) refreshed on every push to `main`
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768, ML-KEM-768 and -1024 (bundled libcrux), ML-DSA (bundled mldsa-native) and the secret type `Secret<T>` are done; AES-GCM and SLH-DSA wait for a portable verified C implementation
 - [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)
 - [x] **C4** deterministic simulation (`kei test --simulate`, a virtual clock, an in-memory network)

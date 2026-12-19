@@ -819,6 +819,9 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
     var flags = opt
     flags = push(flags, "-std=gnu11")
     flags = push(flags, "-fwrapv")
+    // every F64 operation rounds on its own (as the verifier assumes): no
+    // fused multiply-add, which CPUs with FMA would otherwise get
+    flags = push(flags, "-ffp-contract=off")
     flags = push(flags, "-w")
     if !windows {
         flags = push(flags, "-fno-asynchronous-unwind-tables")

@@ -61,6 +61,7 @@ docs/                           リサーチ・設計・リファレンス
 - `kei build compiler/testrun -o target/testrun && target/testrun [FILTER]`: `tests/cases/*.json` の宣言的なテストケースを実行。新しいテストはここにケースとして追加してください（書き方は `tests/cases/README.md` を参照）
 - `kei build tests/fuzz -o target/fuzz && target/fuzz run --kei target/kei 1 1000 target/fuzz-run`: コンパイラのファズ（種 1〜1000 の 1,000 本。CI と同じ）。問題が見つかったまとまりは `target/fuzz-run/bN` に残ります。`target/fuzz show SEED` でその番号のプログラムを 1 本のファイルとして出し、小さくしてから `tests/fuzz_regressions/` に固定してください（手順は `tests/fuzz_regressions/README.md` を参照）
 - `python3 tools/package.py TARGET VERSION target/kei dist && sh tools/reproduce.sh TARGET VERSION dist`: 配布物と SBOM を作り、別のチェックアウトから作り直してバイト単位で一致することを確かめる（CI の `install` ジョブと同じ）。`KEI_PACKAGE_CACHE=DIR` を付けると Z3 と Zig の wheel を取っておき、2 回目はダウンロードしません
+- ベンチ（`bench/*.kei`）を足すときは、`bench/bench.py` の `BENCHES` に説明と一緒に加え、同じ計算をして同じ出力を出す Go 版を `bench/ref/` に置いてください（libc だけで書けるなら C 版も）。`bench/README.md` の結果の表は `main` への push で書き直されるので、手で直す必要はありません
 - `site/`: GitHub Pages のページ（日本語の `index.html` と英語の `en/index.html`、共通の `style.css`）。`main` にマージされると `.github/workflows/pages.yml` が公開します。速度の数値は `bench/bench.py --refs` の実測なので、更新するときは測定環境の段落も合わせて直してください
 - `KEI_REGEN=1 target/testrun golden driver`: `examples/` の義務の一覧（`tests/golden/obligations.txt`）と引数の読み方の記録（`tests/golden/driver.txt`）を再生成。義務の増減は検証器の健全性にかかわるため、意図した変更であることを PR で説明してください
 

@@ -146,7 +146,7 @@ fn main(io: Io) {
                 os.exit(io, 1)
                 return
             }
-            let flags = ["-O2", "-s", "-std=gnu11", "-fwrapv", "-w", "-o", out, c_path]
+            let flags = ["-O2", "-s", "-std=gnu11", "-fwrapv", "-ffp-contract=off", "-w", "-o", out, c_path]
             let cc = words(os.env(io, "KEI_CC"))
             var status = 0
             if len(cc) > 0 {
