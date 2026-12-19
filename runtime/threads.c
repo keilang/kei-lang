@@ -33,6 +33,18 @@ static kei_arr *kei_unshare(kei_arr *a, void (*share_elem)(void *), void (*unsha
     if (unshare_elem) for (int64_t i = 0; i < a->len; i++) unshare_elem(a->data + i * a->esz);
     return a;
 }
+static kei_box *kei_box_unshare(kei_box *b, int64_t esz, void (*share_elem)(void *), void (*unshare_elem)(void *)) {
+    if (b->rc >= KEI_IMMORTAL_RC) return b;
+    if (b->rc != 1) {
+        kei_box *c = kei_box_alloc(esz);
+        memcpy(c->data, b->data, (size_t)esz);
+        KEI_RC_DEC(b);
+        if (share_elem) share_elem(c->data);
+        b = c;
+    }
+    if (unshare_elem) unshare_elem(b->data);
+    return b;
+}
 /* unshares a string element of an array (for `[Str]` and fields of that type) */
 static void kdu_str(void *p) { *(kei_arr **)p = kei_unshare(*(kei_arr **)p, 0, 0); }
 static void kei_task_exec(kei_task *t) {
@@ -1197,6 +1209,14 @@ static void kei_pool_drain(void) {
             free(a);
         }
         kei_pool_n[c] = 0;
+    }
+    for (int c = 0; c < KEI_BOX_CLASSES; c++) {
+        while (kei_box_pool[c]) {
+            kei_box *b = kei_box_pool[c];
+            kei_box_pool[c] = b->next;
+            free(b);
+        }
+        kei_box_n[c] = 0;
     }
 }
 /* Tasks with a channel end run on threads of their own. A thread whose task
