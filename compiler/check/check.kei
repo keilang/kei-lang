@@ -1398,8 +1398,9 @@ fn call_graph(g: Prog) -> [Adj] {
             invariant 0 <= j && j <= len(names)
             decreases len(names) - j
         {
+            // a call by a built-in's name means the built-in
             let t = last_fn(g, names[j])
-            if t >= 0 {
+            if t >= 0 && !builtin_fn(names[j]) {
                 to = push(to, t)
             }
             j = j + 1
@@ -2074,7 +2075,11 @@ fn check_fn_names(inout c: Ck) {
         if !dup {
             seen = push(seen, f.name)
         }
-        if dup || builtin_fn(f.name) {
+        if builtin_fn(f.name) {
+            c.cur = f.unit
+            errh(&c, "K0205", f.node, q(f.name) + " is the name of a built-in function",
+                "rename the function: a call to " + q(f.name) + " always means the built-in")
+        } else if dup {
             c.cur = f.unit
             err(&c, "K0205", f.node, "duplicate function " + q(f.name))
         } else if reserved_name(f.name) {
@@ -4855,6 +4860,12 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_value(&c, k, name, lv.ty, args, 0, md, g)
         return t
     }
+    if builtin_fn(name) && last_fn(c.prog, name) >= 0 {
+        // a function of the package has the built-in's name: its K0205 says
+        // so, and the calls, written for that function, are not checked
+        // against the built-in (the unknown type "" reports nothing further)
+        return ""
+    }
     if name == "pre" && len(args) > 0 {
         let a0 = nd(c, args[0])
         let fv = lookup(c, a0.text)
@@ -5894,7 +5905,11 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         if (f.kind == "function" || is_spec(f.kind) || f.kind == "lemma") && f.dec < 0 {
             recursive = cyclic(adj, last_fn(g, f.name))
         }
-        check_fn(&c, f, recursive)
+        // a function named like a built-in has its one error (K0205): its
+        // body, which reads its own name as the built-in, is not checked
+        if !builtin_fn(f.name) {
+            check_fn(&c, f, recursive)
+        }
         i = i + 1
     }
     check_array_args(&c)
