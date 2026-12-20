@@ -452,6 +452,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P3** small buffers reused from free lists whatever their element size (`trees` 24% faster; the geometric mean of the benchmarks with a C version is about 0.9 times C)
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
+- [x] **V16** CI finds the packages to prove under `std/` and `compiler/` by itself and fails when any certificate is missing (exceptions are listed with a reason)
 - [x] **V13** proofs stop at a Z3 resource limit instead of a time limit, so the same Z3 version gives the same verdict on every machine
 - [x] **V15** contract strength (`--spec-check`) is measured weekly, and CI checks that deliberately wrong implementations fail to prove
 - [x] **L10** `for i in lo..hi`: sugar for a `while` that needs no range invariant and no `decreases`

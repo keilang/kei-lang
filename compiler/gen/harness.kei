@@ -1168,11 +1168,15 @@ fn case_body(name: Str, idx: Str) -> Str {
 // The rows the solver is asked to come near for a function of n
 // parameters: all 0, all 1, all -1, all the
 // largest and all the smallest Int, then five rows of numbers in
-// -1000..1000 from xorshift64 seeded with `seed`.
+// -1000..1000 from xorshift64 seeded with `seed`. n is kept in 0..1000 (no
+// function has more parameters), so that a huge n cannot exhaust memory.
 pub fn seed_targets(n0: Int, seed: U64) -> [verify.Row] {
     var n = n0
     if n < 0 {
         n = 0
+    }
+    if n > 1000 {
+        n = 1000
     }
     let lo = -9223372036854775807 - 1
     var t = [verify.Row { vs: array(n, 0) }, verify.Row { vs: array(n, 1) }, verify.Row { vs: array(n, -1) }, verify.Row { vs: array(n, 9223372036854775807) }, verify.Row { vs: array(n, lo) }]
