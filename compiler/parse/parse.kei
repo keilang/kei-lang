@@ -922,68 +922,10 @@ fn postfix(toks: [lex.Token], inout p: P) -> Int
         let t = toks[p.pos]
         if is_with(toks, p.pos) {
             // `e with { place = v, ... }`: e with some parts replaced
-            bump(toks, &p)
-            bump(toks, &p)
-            var kids = [e]
-            var more = true
-            while more
-                invariant n0 <= len(p.nodes) && refs(p, kids)
-                invariant good(toks, p) && !p.failed && start < p.pos
-                decreases len(toks) - p.pos
-            {
-                let st = toks[p.pos]
-                var parts = none()
-                var first = true
-                while first || is_sym(toks, p.pos, ".") || is_sym(toks, p.pos, "[")
-                    invariant n0 <= len(p.nodes) && refs(p, kids) && refs(p, parts)
-                    invariant good(toks, p) && !p.failed && start < p.pos
-                    decreases len(toks) - p.pos
-                {
-                    let pt = toks[p.pos]
-                    if is_sym(toks, p.pos, "[") {
-                        bump(toks, &p)
-                        let idx = expr(toks, &p)
-                        if p.failed {
-                            return -1
-                        }
-                        expect(toks, &p, "]", "`]`")
-                        if p.failed {
-                            return -1
-                        }
-                        let s = add(&p, mk("istep", "", pt.line, pt.col, [idx]))
-                        parts = push(parts, s)
-                    } else {
-                        if !first {
-                            bump(toks, &p)
-                        }
-                        let f = ident(toks, &p, "field name")
-                        if p.failed {
-                            return -1
-                        }
-                        let s = add(&p, mk("fstep", f, pt.line, pt.col, none()))
-                        parts = push(parts, s)
-                    }
-                    first = false
-                }
-                expect(toks, &p, "=", "`=`")
-                if p.failed {
-                    return -1
-                }
-                let v = expr(toks, &p)
-                if p.failed {
-                    return -1
-                }
-                parts = push(parts, v)
-                let s = add(&p, mk("set", "", st.line, st.col, parts))
-                kids = push(kids, s)
-                let comma = eat(toks, &p, ",")
-                more = comma && !is_sym(toks, p.pos, "}")
-            }
-            expect(toks, &p, "}", "`}`")
+            e = with_body(toks, &p, e)
             if p.failed {
                 return -1
             }
-            e = add(&p, mk("with", "", t.line, t.col, kids))
         } else if is_sym(toks, p.pos, "?") {
             // `e?`: the value of Ok/Some, or return the Err/None
             bump(toks, &p)
@@ -1032,6 +974,103 @@ fn postfix(toks: [lex.Token], inout p: P) -> Int
         }
     }
     return e
+}
+
+// `with { place = v, ... }` after the value e: a "with" node whose kids
+// are e and one "set" per place (the steps, then the value).
+fn with_body(toks: [lex.Token], inout p: P, e: Int) -> Int
+    requires good(toks, p) && !p.failed && ref(p, e) && is_with(toks, p.pos) && p.pos + 2 < len(toks)
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 13
+{
+    let n0 = len(p.nodes)
+    let start = p.pos
+    let t = toks[p.pos]
+    bump(toks, &p)
+    bump(toks, &p)
+    var kids = [e]
+    var more = true
+    while more
+        invariant n0 <= len(p.nodes) && refs(p, kids)
+        invariant good(toks, p) && !p.failed && start < p.pos
+        decreases len(toks) - p.pos
+    {
+        let s = with_set(toks, &p)
+        if p.failed {
+            return -1
+        }
+        kids = push(kids, s)
+        let comma = eat(toks, &p, ",")
+        more = comma && !is_sym(toks, p.pos, "}")
+    }
+    expect(toks, &p, "}", "`}`")
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("with", "", t.line, t.col, kids))
+    return k
+}
+
+// One `place = v` of a `with`: a "set" node with a "fstep" (field) or
+// "istep" (index) node per step, then the value.
+fn with_set(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 12
+{
+    let n0 = len(p.nodes)
+    let start = p.pos
+    let st = toks[p.pos]
+    var parts = none()
+    var first = true
+    while first || is_sym(toks, p.pos, ".") || is_sym(toks, p.pos, "[")
+        invariant n0 <= len(p.nodes) && refs(p, parts)
+        invariant good(toks, p) && !p.failed && start <= p.pos && (first || start < p.pos)
+        decreases len(toks) - p.pos
+    {
+        let pt = toks[p.pos]
+        if is_sym(toks, p.pos, "[") {
+            bump(toks, &p)
+            let idx = expr(toks, &p)
+            if p.failed {
+                return -1
+            }
+            expect(toks, &p, "]", "`]`")
+            if p.failed {
+                return -1
+            }
+            let k = add(&p, mk("istep", "", pt.line, pt.col, [idx]))
+            parts = push(parts, k)
+        } else {
+            if !first {
+                bump(toks, &p)
+            }
+            let f = ident(toks, &p, "field name")
+            if p.failed {
+                return -1
+            }
+            let k = add(&p, mk("fstep", f, pt.line, pt.col, none()))
+            parts = push(parts, k)
+        }
+        first = false
+    }
+    expect(toks, &p, "=", "`=`")
+    if p.failed {
+        return -1
+    }
+    let v = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    parts = push(parts, v)
+    let k = add(&p, mk("set", "", st.line, st.col, parts))
+    return k
 }
 
 fn pattern(toks: [lex.Token], inout p: P) -> Int
