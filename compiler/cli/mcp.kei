@@ -412,6 +412,19 @@ fn tool_argv(io: Io, root: Str, name: Str, args: Json0) -> Argv {
         }
         return Argv { ok: true, err: "", v: v }
     }
+    if name == "kei_doc" {
+        // a package of the standard library by name, or one of the
+        // server's directory
+        let pkg = jtext(a, "package")
+        if std_name(pkg) {
+            return Argv { ok: true, err: "", v: ["doc", pkg] }
+        }
+        let r = inside(io, root, pkg)
+        if !r.ok {
+            return argv_failed(r.err)
+        }
+        return Argv { ok: true, err: "", v: ["doc", r.path] }
+    }
     if name == "kei_explain" {
         let code = jtext(a, "code")
         if !is_code(code) {
@@ -420,6 +433,25 @@ fn tool_argv(io: Io, root: Str, name: Str, args: Json0) -> Argv {
         return Argv { ok: true, err: "", v: ["explain", code] }
     }
     return argv_failed("unknown tool `" + name + "`")
+}
+
+// `std/NAME` with NAME of lower-case letters and digits.
+fn std_name(s: Str) -> Bool {
+    if len(s) < 5 || substr(s, 0, 4) != "std/" {
+        return false
+    }
+    var i = 4
+    while i < len(s)
+        invariant 4 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if !(('a' <= c && c <= 'z') || ('0' <= c && c <= '9')) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
 }
 
 // A JSON value passed by itself (so the argument list stays short).
@@ -490,7 +522,7 @@ fn path_schema() -> json.Json {
 }
 
 fn mcp_tools() -> json.Json {
-    return json.Arr([kei_check_tool(), kei_verify_tool(), kei_fix_tool(), kei_test_tool(), kei_check_protocol_tool(), kei_cert_tool(), kei_build_tool(), kei_fmt_tool(), kei_review_tool(), kei_explain_tool()])
+    return json.Arr([kei_check_tool(), kei_verify_tool(), kei_fix_tool(), kei_test_tool(), kei_check_protocol_tool(), kei_cert_tool(), kei_build_tool(), kei_fmt_tool(), kei_review_tool(), kei_explain_tool(), kei_doc_tool()])
 }
 
 fn kei_check_tool() -> json.Json {
@@ -669,6 +701,24 @@ fn kei_review_tool() -> json.Json {
                     member("description", text("Return Markdown for a pull request instead of JSON (default false)."))
                 ]))
             ]))
+        ])),
+        member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
+    ])
+}
+
+fn kei_doc_tool() -> json.Json {
+    return json.Obj([
+        member("name", text("kei_doc")),
+        member("description", text("The API of a package as Markdown: each declaration as written, with its contract (`requires`, `ensures`) and its comment. Use it to look up what a standard library function promises, e.g. `std/strings`.")),
+        member("inputSchema", json.Obj([
+            member("type", text("object")),
+            member("properties", json.Obj([
+                member("package", json.Obj([
+                    member("type", text("string")),
+                    member("description", text("`std/NAME`, or a .kei file or package directory relative to the server's directory."))
+                ]))
+            ])),
+            member("required", json.Arr([text("package")]))
         ])),
         member("annotations", json.Obj([member("readOnlyHint", json.Bool(true))]))
     ])

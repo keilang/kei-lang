@@ -90,7 +90,7 @@ sub occurs in s at i.
 
 ```kei
 pub fn index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i), None => true }
+    ensures match result { Some(i) => at(s, sub, i), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
 ```
 
 The first position of sub in s (0 for an empty sub).
@@ -99,7 +99,7 @@ The first position of sub in s (0 for an empty sub).
 
 ```kei
 pub fn last_index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i), None => true }
+    ensures match result { Some(i) => at(s, sub, i), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
 ```
 
 The last position of sub in s (len(s) for an empty sub).
@@ -134,16 +134,18 @@ The number of non-overlapping occurrences of sub (which must not be empty).
 ```kei
 pub fn split(s: Str, sep: Str) -> [Str]
     requires 1 <= len(sep)
-    ensures 1 <= len(result)
+    ensures 1 <= len(result) && len(result) <= len(s) + 1
 ```
 
 The parts of s between occurrences of sep (which must not be empty).
-There is always at least one part; "a,,b" gives "a", "", "b".
+There is always at least one part, and at most one more than s has
+bytes; "a,,b" gives "a", "", "b".
 
 ### `cut`
 
 ```kei
 pub fn cut(s: Str, sep: Str) -> Option<Cut>
+    ensures match result { Some(c) => len(c.before) + len(sep) + len(c.after) == len(s), None => true }
 ```
 
 The text before and after the first sep, or None if sep does not occur.
@@ -198,9 +200,11 @@ s without the suffix p, if it has it.
 
 ```kei
 pub fn fields(s: Str) -> [Str]
+    ensures len(result) <= len(s)
 ```
 
-The words of s: runs of bytes between ASCII whitespace.
+The words of s: runs of bytes between ASCII whitespace; there are at
+most as many as s has bytes.
 
 ### `replace_all`
 

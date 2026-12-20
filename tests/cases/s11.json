@@ -1,0 +1,5 @@
+[
+  {"name": "checked_add turns an overflowing sum into None, and split's contract bounds the parts", "args": ["run", "tests/s11/sum.kei"], "exit": 0, "stdout": "6\noverflow\n4\n"},
+  {"name": "a caller proves the number of parts of split and adds outside values without a requires", "args": ["verify", "tests/s11/sum.kei", "--json"], "exit": 0, "json": {"ok": true}},
+  {"name": "mcp: kei_doc shows the contracts of a standard library package and refuses other names outside the directory", "sh": "$KEI mcp | paste -sd, - | sed 's/^/[/; s/$/]/'", "stdin": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"kei_doc\",\"arguments\":{\"package\":\"std/math\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"kei_doc\",\"arguments\":{\"package\":\"/etc\"}}}\n", "exit": 0, "json": [{"result": {"tools": {"$some": {"name": "kei_doc"}}}}, {"result": {"isError": false, "content": [{"text": {"$has": "pub fn checked_add(a: Int, b: Int) -> Option<Int>"}}]}}, {"error": {"message": {"$has": "outside"}}}]}
+]

@@ -752,7 +752,7 @@ fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
 
 ### Simulation
 
-`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: every task is a fiber on one thread, and at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it stands still while a task can run and jumps to the next deadline when none can, or when every task that can run only polls and finds nothing (`select` with a zero limit, `recv` with no data, `accept` with no connection). `std/time`'s monotonic clock starts at 0 and its wall clock at 2025-01-01T00:00:00Z. A loop that only reads the clock until it moves never ends. `std/net` is an in-memory network (listeners are found by port; reads and writes move a random part of the data, so handle short writes), and `std/rand` and `std/crypto.random` are seeded. A run fails when it does not exit with status 0: a runtime check failed (101), the tasks deadlocked (105), it ran past 1,000,000 scheduling steps (106, `KEI_SIM_STEPS`), or `os.exit` with another status. The smallest failing seed is `K0402` with `reproduce: kei test PATH --simulate --seed S -n 1`; the same seed always gives the same interleaving with the same C compiler. Files, environment variables and `os.run` are not simulated. Write the check as code in `main` (compare the outcome and `os.exit(io, 1)` on a wrong one).
+`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: every task is a fiber on one thread, and at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it stands still while a task can run and jumps to the next deadline when none can, or when every task that can run only polls and finds nothing (`select` with a zero limit, `recv` with no data, `accept` with no connection). A loop that only reads the clock until it moves never ends. `std/net` is an in-memory network (listeners are found by port; reads and writes move a random part of the data, so handle short writes), and `std/rand` and `std/crypto.random` are seeded. A run fails when it does not exit with status 0: a runtime check failed (101), the tasks deadlocked (105), it ran past 1,000,000 scheduling steps (106, `KEI_SIM_STEPS`), or `os.exit` with another status. The smallest failing seed is `K0402` with `reproduce: kei test PATH --simulate --seed S -n 1`; a seed always gives the same interleaving. Files, environment variables and `os.run` are not simulated. Write the check as code in `main` (compare the outcome and `os.exit(io, 1)` on a wrong one).
 
 ## Protocols
 
@@ -864,12 +864,12 @@ Integer overflow of `+ - *` and unary `-`; division and remainder by zero and `M
 
 ## Standard library
 
-Bundled with the compiler; everything is proved except the OS calls (`std/os`, `std/net`, `std/fs`, `std/time`, `std/rand`) and the bundled verified C cryptography.
+Bundled with the compiler; everything is proved except the OS calls (`std/os`, `std/net`, `std/fs`, `std/time`, `std/rand`) and the bundled verified C cryptography. `kei doc std/NAME` (MCP `kei_doc`) shows each function's contract.
 
 | Package | Contents |
 |---|---|
 | `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok_or`, `ok`, `some_or`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
-| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `gcd` |
+| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add` (`Option<Int>`, for sums of outside values), `gcd` |
 | `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec` (spec), `contains`, `index_of`, `fill`, `slice`, `concat`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int` (strict, `Result<Int, ParseError>`), `format_int`, `parse_bool`, `quote`, `unquote` |
@@ -910,7 +910,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei doc [path] [--html] [--private] [-o DIR]` | API pages: each declaration as written (a function up to its body, with its contract; types, spec fns and single-`return` functions in full) and the `//` comment above it; `std` for the standard library |
 | `kei explain CODE` | explain a diagnostic code |
 | `kei spec [--skill]` | this document and the proof patterns; `--skill` prints an agent skill file |
-| `kei mcp` | MCP server for agents (`kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain`, all strict) |
+| `kei mcp` | MCP server for agents (`kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain`, `kei_doc`, all strict) |
 | `kei lsp` | language server (diagnostics on open and save, hover, go to definition, quick fixes) |
 | `kei new`, `kei mod init/tidy/download/verify/graph`, `kei get` | modules |
 
@@ -991,4 +991,4 @@ Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on arrays in c
 
 ## Compatibility
 
-From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. New syntax uses words that are special only in their position, so no keywords are added. A removed form first gets a diagnostic naming its replacement, with a fix that `kei fix` applies. Before 1.0, the language may still change under the same rule for removals. A removed function is a row in `compiler/migrate`: calling it reports `K0201` with the replacement, and `kei fix` rewrites the call and adds any needed import. The `kei X.Y` line in `kei.mod` names the language version the module is written for; `kei new` writes the current one, and a module for a newer version than `kei` is refused (`K0224`).
+From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. New syntax uses words that are special only in their position, so no keywords are added. A removed form first gets a diagnostic naming its replacement, with a fix that `kei fix` applies. A removed function is a row in `compiler/migrate`: calling it reports `K0201` with the replacement, and `kei fix` rewrites the call and adds any needed import. The `kei X.Y` line in `kei.mod` names the language version the module is written for; `kei new` writes the current one; a newer version is refused (`K0224`).

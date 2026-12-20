@@ -158,7 +158,7 @@ kei spec-lock lib                  # freeze the public contracts in lib/kei.spec
 
 ## Using Kei from AI agents (MCP)
 
-`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review` and `kei_explain` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. `kei_review` tells both the agent and the pull request reviewer which changes need human review. See [AGENTS.md](AGENTS.md) for the agent guide.
+`kei mcp` runs an MCP server over stdio. Agents can call `kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain` and `kei_doc` as tools and receive the same structured output as `--json`, including counterexamples. To prevent accidents, paths are restricted to the server's startup directory and every tool runs in strict mode (`--strict`), so verification cannot be weakened. `kei_review` tells both the agent and the pull request reviewer which changes need human review. See [AGENTS.md](AGENTS.md) for the agent guide.
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code, run in the project directory
@@ -418,6 +418,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P3** small buffers reused from free lists whatever their element size (`trees` 24% faster; the geometric mean of the benchmarks with a C version is about 0.9 times C)
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
+- [x] **S11** stronger contracts for `split`, `fields`, `cut` and `index` in `std/strings`; `std/math.checked_add` and the MCP tool `kei_doc`
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so
 - [x] **D11** a warning (`K0242`) for private types and functions that nothing uses
 - [x] **D10** the ledger example chains its calls; the spec gains an example with two `inout` parameters and a rule for choosing between a refinement type and an `if`

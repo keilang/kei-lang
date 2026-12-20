@@ -1,0 +1,53 @@
+import "std/math"
+import "std/strings"
+
+// Adds up numbers that come from outside: an overflow is an answer (None),
+// not a crash, and no `requires` has to bound the inputs.
+fn total(xs: [Int]) -> Option<Int> {
+    var s = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        match math.checked_add(s, xs[i]) {
+            Some(t) => {
+                s = t
+            }
+            None => {
+                return None
+            }
+        }
+        i = i + 1
+    }
+    return Some(s)
+}
+
+// The contract of `split` bounds the number of parts.
+fn parts(line: Str) -> Int
+    requires len(line) <= 100
+    ensures 1 <= result && result <= 101
+{
+    let ps = strings.split(line, ",")
+    return len(ps)
+}
+
+fn main(io: Io) {
+    match total([1, 2, 3]) {
+        Some(t) => {
+            println(io, t)
+        }
+        None => {
+            println(io, "overflow")
+        }
+    }
+    match total([9223372036854775807, 1]) {
+        Some(t) => {
+            println(io, t)
+        }
+        None => {
+            println(io, "overflow")
+        }
+    }
+    println(io, parts("a,b,,c"))
+}
