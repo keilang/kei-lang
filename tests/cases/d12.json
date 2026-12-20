@@ -1,0 +1,4 @@
+[
+  {"name": "a function named like a built-in gets one error that says so", "args": ["check", "tests/d12/push.kei"], "exit": 1, "stderr_has": ["push.kei:4:1: error[K0205]: `push` is the name of a built-in function", "hint: rename the function: a call to `push` always means the built-in"], "stderr_lacks": ["K0215", "K0217", "decreases"]},
+  {"name": "kei fix does not add a decreases to a function named like a built-in", "args": ["fix", "tests/d12/push.kei", "--dry-run"], "exit": 0, "stdout_lacks": ["decreases"], "stderr_lacks": ["decreases"]}
+]

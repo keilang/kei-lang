@@ -1,0 +1,12 @@
+// A function named like the built-in `push`: one error (K0205), not a
+// missing `decreases` for a recursion that is not there, nor errors at the
+// calls written for it.
+fn push(inout xs: [Int], x: Int) {
+    xs = push(xs, x)
+}
+
+fn main(io: Io) {
+    var a = [1]
+    push(&a, 2)
+    println(io, len(a))
+}
