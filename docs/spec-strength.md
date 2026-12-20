@@ -5,8 +5,8 @@ Written by `tools/spec_strength.py` (weekly job `spec-strength.yml`); do not edi
 prover decided (`kei verify --spec-check`, roadmap V15). `undecided`: the function
 has mutants but the prover decided none of them; `no mutants`: the function has no
 `ensures` (or is not proved, or is another instance of a generic function), so its
-body is not mutated. A surviving mutant may also behave like the original (a
-changed constant that only tunes performance).
+body is not mutated. A surviving mutant may also behave exactly like the original
+(for example, a changed constant that only tunes performance).
 
 | package | functions | 1.0 | 0.75-0.99 | 0.5-0.74 | 0-0.49 | undecided | no mutants |
 |---|---:|---:|---:|---:|---:|---:|---:|

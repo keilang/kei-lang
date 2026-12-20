@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### 追加
-- 仕様の強さを週次で測るようにした（ロードマップ V15、ADR 0089）: `spec-strength.yml` が証明済みの std と `compiler/...` に `kei verify --spec-check` をかけ、`tools/spec_strength.py` が関数ごとの `spec_strength` と生き残った変異体を `docs/spec-strength.md` に、分布を README に書く。`--spec-check` は高速パスで決まらなかった変異体を厳密パスで問い直す。引数によらず契約から従う `assert` しかない `example` には警告 `K0309` を出す。std の誤った実装の一覧 `tests/wrong/` がすべて証明に失敗することを CI で確かめ、そのために `std/strings` の `index`・`last_index`・`count`・`split` と `std/math` の `gcd`・`clamp` の契約を強めた
+- 仕様の強さを週次で測るようにした（ロードマップ V15、ADR 0089）: `spec-strength.yml` が証明済みの std と `compiler/...` に `kei verify --spec-check` をかけ、`tools/spec_strength.py` が関数ごとの `spec_strength` と生き残った変異体を `docs/spec-strength.md` に、分布を README に書く。`--spec-check` は高速パスで決まらなかった変異体を厳密パスで問い直す。引数によらず契約から従う `assert` しかない `example` には警告 `K0309` を出す。わざと誤らせた std の実装の一覧 `tests/wrong/` がすべて証明に失敗することを CI で確かめ、そのために `std/strings` の `index`・`last_index`・`count`・`split` と `std/math` の `gcd`・`clamp` の契約を強めた
 - `for i in lo..hi { ... }` を加えた（ロードマップ L10、ADR 0087）: `i` を `lo` から `hi - 1` まで 1 ずつ増やすループで、`while` に展開する。範囲の不変条件と `decreases` は自動で付くので、書き手はそれ以外の不変条件だけを書けばよい。境界は一度だけ評価し、本体で `i` に代入することはできない（`K0203`）。`for` は文の先頭でだけ特別な意味を持つ語なので、予約語は増えていない
 - std の契約と調べ方（ロードマップ S11）: `std/strings` の `split`・`fields` に結果の長さの上限、`cut` に前後の長さの関係、`index`・`last_index` に「`None` ならどこにも現れない」を加えた。`std/math` に `checked_add(a, b) -> Option<Int>`（和が `Int` に収まらなければ `None`）を足した。MCP には、std のパッケージや起動ディレクトリ内のパッケージの API を契約付きで返す `kei_doc` を加えた
 - 使われていない非公開の型と関数に警告 `K0242` を出すようにした（ロードマップ D11、ADR 0086）: `pub` でない関数と型がパッケージの中で一度も参照されていなければ、`kei check`・`kei verify`・`kei lsp` が警告する（列挙型はバリアントの使用も数える。`main` のない単独のファイルは対象外）。終了コードは変えない。あわせて、コンパイラと `std/http` の使われていない関数を削除した
