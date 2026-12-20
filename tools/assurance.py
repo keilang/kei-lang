@@ -14,14 +14,15 @@ names it:
     PKG  skip  REASON   not certified at all; the reason is printed
 
 The job fails when a package has no certificate, when a certificate is not
-`ok`, when a function in one is not proved, or when a `via` function is
-found unproved. The summary (Markdown, for the job summary) lists every
+`ok`, when a function in one is not proved, when a `via` function is
+found unproved, or when tools/assurance-scope.txt names a package that does
+not exist. The summary (Markdown, for the job summary) lists every
 package with its functions and levels, and every exception with its reason.
 With --certs, each certificate is kept as DIR/PKG.json (slashes as dashes)
 and all of them as DIR/all.json, which `kei cert --diff` reads. Naming
 packages checks only those (to try one locally; CI names none). --list
-prints the packages to certify, for the jobs that take other measures of
-the same set (the weekly stability check).
+prints the packages to certify, for jobs that check the same set in other
+ways (the weekly stability check).
 """
 
 import argparse
