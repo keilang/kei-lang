@@ -1,0 +1,7 @@
+// The smaller argument: a common divisor only sometimes.
+{
+    if a < b {
+        return a
+    }
+    return b
+}

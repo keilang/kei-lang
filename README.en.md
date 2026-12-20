@@ -292,6 +292,40 @@ The standard library ([`std/`](std)) is written in Kei too, and every function i
 - **Encodings**: `std/encoding` provides hex, base64, UTF-8 validation and percent-encoding. Decoders and validators reject non-canonical input and report the offset of the first invalid byte.
 - **Paths, files, time and randomness**: `std/path` handles slash-separated paths without touching the OS. `clean` is proved to always return a clean path and to return a clean path unchanged, so cleaning twice gives the same result as cleaning once. For a path that comes from outside, `local` returns a `LocalPath` only if `..` cannot take it out of the directory. Every `std/fs` operation (`read`, `write`, `stat`, `mkdir_all`, `remove`, `rename`, `list` and more) returns a `Result`, and a failure is an `fs.Error` carrying the operation, the path and a kind such as `NotFound` or `NotEmpty`. Paths containing NUL are rejected before they reach the OS, and there is deliberately no recursive delete. `std/time` puts the unit in every name (`unix_seconds`, `monotonic_millis`, `sleep_millis`) and parses RFC 3339 strictly. `std/rand` uses only the OS's cryptographically secure generator and provides unbiased integers and shuffling ([ADR 0032](docs/adr/0032-path-fs-time-rand.md), Japanese).
 
+Contract strength: every proved function of std and `compiler/...` is put through `kei verify --spec-check` each week, which measures the share of small body mutants that fail to prove (`spec_strength`). The distribution is below; [docs/spec-strength.md](docs/spec-strength.md) has each function's result and the surviving mutants. CI also checks that deliberately wrong implementations of std functions ([tests/wrong](tests/wrong)) all fail to prove ([ADR 0089](docs/adr/0089-tracking-contract-strength.md), Japanese).
+
+<!-- spec-strength:begin -->
+| package | functions | 1.0 | 0.75-0.99 | 0.5-0.74 | 0-0.49 | undecided | no mutants |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `std/arrays` | 3 | 2 | 0 | 0 | 0 | 0 | 1 |
+| `std/encoding` | 28 | 8 | 3 | 1 | 3 | 0 | 13 |
+| `std/fmt` | 4 | 0 | 1 | 1 | 0 | 0 | 2 |
+| `std/hashmap` | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
+| `std/http` | 154 | 8 | 5 | 5 | 45 | 0 | 91 |
+| `std/intmap` | 27 | 6 | 1 | 2 | 6 | 3 | 9 |
+| `std/json` | 39 | 2 | 1 | 0 | 12 | 0 | 24 |
+| `std/math` | 6 | 1 | 0 | 1 | 4 | 0 | 0 |
+| `std/path` | 18 | 7 | 3 | 1 | 1 | 0 | 6 |
+| `std/strconv` | 10 | 1 | 0 | 2 | 1 | 0 | 6 |
+| `std/strings` | 25 | 13 | 1 | 2 | 0 | 2 | 7 |
+| `std/strmap` | 30 | 6 | 0 | 1 | 7 | 4 | 12 |
+| `std/tls` | 112 | 4 | 3 | 5 | 46 | 0 | 54 |
+| `std/x509` | 48 | 1 | 0 | 4 | 4 | 0 | 39 |
+| `compiler/check` | 252 | 1 | 4 | 5 | 5 | 0 | 237 |
+| `compiler/cli` | 1012 | 1 | 5 | 20 | 58 | 0 | 928 |
+| `compiler/doc` | 46 | 0 | 1 | 0 | 1 | 0 | 44 |
+| `compiler/fmt` | 22 | 0 | 0 | 1 | 6 | 0 | 15 |
+| `compiler/gen` | 252 | 0 | 4 | 3 | 12 | 0 | 233 |
+| `compiler/lex` | 19 | 1 | 0 | 2 | 7 | 0 | 9 |
+| `compiler/load` | 56 | 0 | 1 | 4 | 3 | 0 | 48 |
+| `compiler/migrate` | 18 | 0 | 0 | 1 | 0 | 0 | 17 |
+| `compiler/mono` | 169 | 0 | 3 | 3 | 11 | 0 | 152 |
+| `compiler/parse` | 124 | 7 | 4 | 21 | 48 | 0 | 44 |
+| `compiler/verify` | 406 | 1 | 1 | 8 | 16 | 0 | 380 |
+| `compiler/testrun` | 19 | 0 | 0 | 1 | 1 | 0 | 17 |
+| all | 2904 | 74 | 41 | 94 | 297 | 9 | 2389 |
+<!-- spec-strength:end -->
+
 ## Web server
 
 `std/net` (non-blocking TCP, epoll/kqueue, worker processes) and `std/http` (HTTP/1.1) let you write a robust web server. The request parser and the server's state machine are written in Kei and every function is proved (all of std/http verifies in about 1.5 seconds). Your application is a pure function from request to response, so you can prove and property-test it like any other code.
@@ -419,6 +453,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
 - [x] **V13** proofs stop at a Z3 resource limit instead of a time limit, so the same Z3 version gives the same verdict on every machine
+- [x] **V15** contract strength (`--spec-check`) is measured weekly, and CI checks that deliberately wrong implementations fail to prove
 - [x] **L10** `for i in lo..hi`: sugar for a `while` that needs no range invariant and no `decreases`
 - [x] **S11** stronger contracts for `split`, `fields`, `cut` and `index` in `std/strings`; `std/math.checked_add` and the MCP tool `kei_doc`
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so

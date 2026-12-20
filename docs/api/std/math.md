@@ -5,6 +5,7 @@ std/math: small, fully verified integer helpers.
 ## Contents
 
 - [`Nat`](#nat)
+- [`euclid`](#euclid)
 - [`abs`](#abs)
 - [`min`](#min)
 - [`max`](#max)
@@ -19,6 +20,18 @@ std/math: small, fully verified integer helpers.
 ```kei
 pub type Nat = Int where self >= 0
 ```
+
+## Specifications
+
+### `euclid`
+
+```kei
+pub spec fn euclid(a: Int, b: Int) -> Int decreases if b > 0 { b } else { 0 } {
+    return if b <= 0 { a } else { euclid(b, a % b) }
+}
+```
+
+Euclid's algorithm, as `gcd` computes it.
 
 ## Functions
 
@@ -54,6 +67,8 @@ pub fn clamp(x: Int, lo: Int, hi: Int) -> Int
     requires lo <= hi
     ensures lo <= result && result <= hi
     ensures (lo <= x && x <= hi) ==> result == x
+    ensures x < lo ==> result == lo
+    ensures x > hi ==> result == hi
 ```
 
 ### `checked_add`
@@ -75,5 +90,5 @@ values that come from outside, where a `requires` cannot bound them.
 ```kei
 pub fn gcd(a: Int, b: Int) -> Int
     requires a >= 0 && b >= 0
-    ensures result >= 0
+    ensures result >= 0 && result == euclid(a, b)
 ```

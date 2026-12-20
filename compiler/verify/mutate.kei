@@ -522,6 +522,8 @@ pub struct SpecFn {
     nreq: Int,
     posts: [SpecPos],
     mutants: [SpecMutant],
+    // an example, asked only whether it restates contracts
+    is_example: Bool,
 }
 
 pub struct SpecPos { line: Int, col: Int }
@@ -530,11 +532,32 @@ pub struct SpecPos { line: Int, col: Int }
 // and where.
 pub struct SpecMutant { site: Int, what: Str, line: Int, col: Int }
 
+// The examples the spec check looks at, in program order; with `only` not
+// empty, those named in it.
+pub fn spec_examples(units: [load.Unit], only: [Str]) -> [SpecFn] {
+    let prog = program_of(units)
+    var out = array(0, SpecFn { name: "", unit: 0, line: 0, col: 0, nreq: 0, posts: [], mutants: [], is_example: true })
+    out = []
+    var i = 0
+    while i < len(prog.fns)
+        invariant 0 <= i && i <= len(prog.fns)
+        decreases len(prog.fns) - i
+    {
+        let f = prog.fns[i]
+        if f.kind == "example" && (len(only) == 0 || has(only, f.name)) {
+            let fnode = parse.node(unit_p(prog, f.unit), f.node)
+            out = push(out, SpecFn { name: f.name, unit: f.unit, line: fnode.line, col: fnode.col, nreq: 0, posts: [], mutants: [], is_example: true })
+        }
+        i = i + 1
+    }
+    return out
+}
+
 // The functions the spec check looks at, in program order: the program's
 // own functions with a body; with `only` not empty, those named in it.
 pub fn spec_fns(units: [load.Unit], only: [Str]) -> [SpecFn] {
     let prog = program_of(units)
-    var out = array(0, SpecFn { name: "", unit: 0, line: 0, col: 0, nreq: 0, posts: [], mutants: [] })
+    var out = array(0, SpecFn { name: "", unit: 0, line: 0, col: 0, nreq: 0, posts: [], mutants: [], is_example: false })
     out = []
     var bases = array(0, "")
     var i = 0
@@ -584,7 +607,7 @@ pub fn spec_fns(units: [load.Unit], only: [Str]) -> [SpecFn] {
                 }
             }
             let fnode = parse.node(p, f.node)
-            out = push(out, SpecFn { name: f.name, unit: f.unit, line: fnode.line, col: fnode.col, nreq: len(f.pres), posts: posts, mutants: ms })
+            out = push(out, SpecFn { name: f.name, unit: f.unit, line: fnode.line, col: fnode.col, nreq: len(f.pres), posts: posts, mutants: ms, is_example: false })
         }
         i = i + 1
     }

@@ -1,0 +1,477 @@
+# Contract strength
+
+Written by `tools/spec_strength.py` (weekly job `spec-strength.yml`); do not edit.
+`spec_strength` is the share of body mutants that break a proof, among those the
+prover decided (`kei verify --spec-check`, roadmap V15). `undecided`: the function
+has mutants but the prover decided none of them; `no mutants`: the function has no
+`ensures` (or is not proved, or is another instance of a generic function), so its
+body is not mutated. A surviving mutant may also behave like the original (a
+changed constant that only tunes performance).
+
+| package | functions | 1.0 | 0.75-0.99 | 0.5-0.74 | 0-0.49 | undecided | no mutants |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `std/arrays` | 3 | 2 | 0 | 0 | 0 | 0 | 1 |
+| `std/encoding` | 28 | 8 | 3 | 1 | 3 | 0 | 13 |
+| `std/fmt` | 4 | 0 | 1 | 1 | 0 | 0 | 2 |
+| `std/hashmap` | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
+| `std/http` | 154 | 8 | 5 | 5 | 45 | 0 | 91 |
+| `std/intmap` | 27 | 6 | 1 | 2 | 6 | 3 | 9 |
+| `std/json` | 39 | 2 | 1 | 0 | 12 | 0 | 24 |
+| `std/math` | 6 | 1 | 0 | 1 | 4 | 0 | 0 |
+| `std/path` | 18 | 7 | 3 | 1 | 1 | 0 | 6 |
+| `std/strconv` | 10 | 1 | 0 | 2 | 1 | 0 | 6 |
+| `std/strings` | 25 | 13 | 1 | 2 | 0 | 2 | 7 |
+| `std/strmap` | 30 | 6 | 0 | 1 | 7 | 4 | 12 |
+| `std/tls` | 112 | 4 | 3 | 5 | 46 | 0 | 54 |
+| `std/x509` | 48 | 1 | 0 | 4 | 4 | 0 | 39 |
+| `compiler/check` | 252 | 1 | 4 | 5 | 5 | 0 | 237 |
+| `compiler/cli` | 1012 | 1 | 5 | 20 | 58 | 0 | 928 |
+| `compiler/doc` | 46 | 0 | 1 | 0 | 1 | 0 | 44 |
+| `compiler/fmt` | 22 | 0 | 0 | 1 | 6 | 0 | 15 |
+| `compiler/gen` | 252 | 0 | 4 | 3 | 12 | 0 | 233 |
+| `compiler/lex` | 19 | 1 | 0 | 2 | 7 | 0 | 9 |
+| `compiler/load` | 56 | 0 | 1 | 4 | 3 | 0 | 48 |
+| `compiler/migrate` | 18 | 0 | 0 | 1 | 0 | 0 | 17 |
+| `compiler/mono` | 169 | 0 | 3 | 3 | 11 | 0 | 152 |
+| `compiler/parse` | 124 | 7 | 4 | 21 | 48 | 0 | 44 |
+| `compiler/verify` | 406 | 1 | 1 | 8 | 16 | 0 | 380 |
+| `compiler/testrun` | 19 | 0 | 0 | 1 | 1 | 0 | 17 |
+| all | 2904 | 74 | 41 | 94 | 297 | 9 | 2389 |
+
+## Surviving mutants
+
+- `std/encoding` `hex_value` (0.917): line 43: changing `65` to `66`
+- `std/encoding` `hex_encode` (0.75): line 70: changing `16` to `17`
+- `std/encoding` `b64_char` (0.917): line 160: changing `==` to `!=`
+- `std/encoding` `b64_tail` (0.0): line 186: changing `==` to `!=`; line 186: changing `1` to `2`; line 187: changing `4` to `5`; line 187: changing `16` to `17`; line 193: changing `4` to `5`; line 193: changing `16` to `17`
+- `std/encoding` `b64_encode` (0.429): line 210: changing `1` to `2`; line 212: changing `16` to `17`; line 212: changing `64` to `65`; line 217: changing `0` to `1`
+- `std/encoding` `utf8_width` (0.083): line 353: changing `<=` to `<`; line 357: changing `&&` to `||`; line 364: changing `224` to `225`; line 366: changing `==` to `!=`; line 370: changing `==` to `!=`; line 373: changing `&&` to `||`; line 376: changing `0` to `1`; line 379: changing `<=` to `<`; line 382: dropping the assignment to `lo`; line 385: changing `244` to `245`; line 388: changing `&&` to `||`
+- `std/encoding` `percent_encode` (0.571): line 457: dropping the assignment to `o`; line 459: dropping the assignment to `o`; line 459: changing `16` to `17`
+- `std/fmt` `pad_left` (0.833): line 11: changing `>=` to `>`
+- `std/fmt` `pad_right` (0.5): line 31: changing `>=` to `>`
+- `std/http` `default_limits` (0.0): line 153: changing `16384` to `16385`; line 153: changing `100` to `101`; line 153: changing `1048576` to `1048577`
+- `std/http` `head_end` (0.75): line 183: changing `!=` to `==`; line 183: changing `13` to `14`; line 184: changing `4` to `5`
+- `std/http` `line_end` (0.818): line 211: changing `<` to `<=`; line 211: changing `-` to `+`
+- `std/http` `bad_line` (0.0): line 324: changing `1` to `2`; line 324: changing `0` to `1`
+- `std/http` `eq_at` (0.889): line 351: changing `true` to `false`
+- `std/http` `intern_method` (0.0): line 359: changing `==` to `!=`; line 359: changing `3` to `4`; line 366: changing `==` to `!=`; line 366: changing `4` to `5`
+- `std/http` `intern_header_name` (0.0): line 382: changing `==` to `!=`; line 382: changing `4` to `5`; line 389: changing `==` to `!=`; line 389: changing `6` to `7`; line 393: changing `==` to `!=`; line 393: changing `10` to `11`; line 400: changing `==` to `!=`; line 400: changing `12` to `13`; line 404: changing `==` to `!=`; line 404: changing `14` to `15`
+- `std/http` `request_line` (0.273): line 425: changing `-` to `+`; line 439: changing `400` to `401`; line 448: changing `72` to `73`; line 448: changing `3` to `4`; line 449: changing `&&` to `||`; line 449: changing `48` to `49`; line 450: changing `!=` to `==`; line 457: changing `==` to `!=`
+- `std/http` `fields` (0.3): line 478: changing `0` to `1`; line 493: changing `>=` to `>`; line 494: changing `400` to `401`; line 497: changing `-` to `+`; line 511: changing `13` to `14`; line 512: changing `400` to `401`; line 524: dropping the assignment to `hs`
+- `std/http` `decimal` (0.636): line 547: changing `0` to `1`; line 550: changing `0` to `1`; line 558: changing `48` to `49`; line 561: dropping the assignment to `n`
+- `std/http` `decimal_at` (0.583): line 572: changing `0` to `1`; line 575: changing `0` to `1`; line 583: changing `<` to `<=`; line 583: changing `>` to `>=`; line 583: changing `>` to `>=`
+- `std/http` `meta` (0.25): line 612: changing `&&` to `||`; line 614: changing `false` to `true`; line 619: changing `false` to `true`; line 624: changing `false` to `true`; line 629: changing `false` to `true`; line 634: changing `0` to `1`; line 638: changing `==` to `!=`; line 648: changing `true` to `false`; line 653: changing `false` to `true`
+- `std/http` `bad_fields_meta` (0.143): line 683: changing `0` to `1`; line 684: changing `1` to `2`; line 684: changing `false` to `true`; line 684: changing `false` to `true`; line 684: changing `false` to `true`; line 684: changing `false` to `true`
+- `std/http` `apply_header_meta` (0.0): line 709: changing `&&` to `||`; line 711: changing `2` to `3`; line 714: changing `==` to `!=`; line 718: changing `true` to `false`; line 727: changing `&&` to `||`; line 729: changing `!=` to `==`; line 733: changing `1` to `2`; line 736: changing `413` to `414`; line 743: changing `==` to `!=`; line 747: changing `true` to `false`; line 751: changing `true` to `false`; line 756: changing `0` to `1`
+- `std/http` `fields_meta` (0.273): line 777: changing `0` to `1`; line 778: changing `false` to `true`; line 794: changing `2` to `3`; line 798: changing `&&` to `||`; line 802: changing `1` to `2`; line 812: changing `+` to `-`; line 816: changing `-` to `+`; line 823: changing `431` to `432`
+- `std/http` `split_target` (0.25): line 855: changing `==` to `!=`; line 859: changing `1` to `2`; line 871: changing `==` to `!=`; line 872: changing `==` to `!=`; line 878: changing `0` to `1`; line 880: changing `0` to `1`; line 898: changing `63` to `64`; line 902: changing `!=` to `==`; line 909: changing `+` to `-`
+- `std/http` `skip_blank_lines` (0.5): line 931: changing `1` to `2`; line 931: changing `==` to `!=`; line 931: changing `13` to `14`; line 931: changing `==` to `!=`; line 931: changing `10` to `11`
+- `std/http` `parse_head` (0.2): line 994: changing `431` to `432`; line 1000: changing `431` to `432`; line 1004: changing `>` to `>=`; line 1005: changing `431` to `432`
+- `std/http` `hex` (0.917): line 1036: changing `65` to `66`
+- `std/http` `trailers` (0.417): line 1050: changing `<` to `<=`; line 1055: changing `13` to `14`; line 1059: dropping a `!`; line 1067: changing `1` to `2`; line 1070: changing `||` to `&&`; line 1070: changing `!=` to `==`; line 1070: changing `10` to `11`
+- `std/http` `chunked_body` (0.2): line 1114: changing `400` to `401`; line 1122: dropping a `!`; line 1130: changing `+` to `-`; line 1130: changing `!=` to `==`; line 1134: changing `==` to `!=`; line 1140: changing `400` to `401`; line 1150: changing `||` to `&&`; line 1150: changing `10` to `11`
+- `std/http` `civil` (0.083): line 1345: changing `+` to `-`; line 1348: changing `1460` to `1461`; line 1349: changing `365` to `366`; line 1350: changing `5` to `6`; line 1351: changing `+` to `-`; line 1351: changing `1` to `2`; line 1356: changing `400` to `401`; line 1358: changing `+` to `-`; line 1360: changing `||` to `&&`; line 1360: changing `10000` to `10001`; line 1360: changing `31` to `32`
+- `std/http` `defaults` (0.0): line 1470: changing `1` to `2`; line 1470: changing `1024` to `1025`; line 1470: changing `10000` to `10001`; line 1471: changing `60000` to `60001`; line 1471: changing `30000` to `30001`; line 1471: changing `10000` to `10001`; line 1471: changing `10000` to `10001`
+- `std/http` `with_tls` (0.0): line 1481: dropping the assignment to `o.tls`
+- `std/http` `serve` (0.0): line 1576: changing `false` to `true`; line 1576: changing `1` to `2`; line 1577: changing `0` to `1`; line 1577: changing `0` to `1`; line 1577: changing `0` to `1`; line 1577: changing `0` to `1`; line 1577: changing `0` to `1`; line 1578: changing `0` to `1`; line 1581: dropping the assignment to `srv.err`; line 1585: dropping the assignment to `srv.lst`; line 1589: dropping the assignment to `srv.watching`; line 1591: dropping a `!`
+- `std/http` `slot_of` (0.25): line 1626: changing `<` to `<=`; line 1626: changing `0` to `1`; line 1627: changing `0` to `1`
+- `std/http` `after` (0.75): line 1648: changing `>` to `>=`
+- `std/http` `queue_out` (0.0): line 1665: dropping the assignment to `s.sess`
+- `std/http` `queue_raw` (0.333): line 1679: changing `>` to `>=`; line 1679: changing `1125899906842624` to `1125899906842625`; line 1679: changing `>` to `>=`; line 1679: changing `1125899906842624` to `1125899906842625`; line 1683: dropping the assignment to `s.out`; line 1686: dropping the assignment to `s.out`
+- `std/http` `fail` (0.0): line 1694: changing `false` to `true`; line 1694: changing `false` to `true`; line 1696: dropping the assignment to `s.deadline`
+- `std/http` `advance` (0.0): line 1705: changing `==` to `!=`; line 1705: changing `1` to `2`; line 1708: changing `==` to `!=`; line 1708: changing `2` to `3`
+- `std/http` `read_head` (0.1): line 1718: changing `==` to `!=`; line 1722: changing `>` to `>=`; line 1726: changing `1` to `2`; line 1733: dropping the assignment to `s.scanned`; line 1737: changing `0` to `1`; line 1738: changing `0` to `1`; line 1751: changing `&&` to `||`; line 1751: changing `0` to `1`; line 1752: changing `==` to `!=`
+- `std/http` `read_body` (0.0): line 1787: changing `&&` to `||`; line 1787: dropping a `!`; line 1787: changing `0` to `1`; line 1789: dropping the assignment to `s.st`; line 1800: dropping the assignment to `req.body`; line 1802: dropping the assignment to `s.used`; line 1803: changing `3` to `4`; line 1810: changing `<` to `<=`; line 1811: dropping the assignment to `cl`; line 1813: changing `>=` to `>`; line 1815: dropping the assignment to `s.req`; line 1817: dropping the assignment to `s.st`
+- `std/http` `on_readable` (0.0): line 1827: changing `65536` to `65537`
+- `std/http` `on_recv` (0.0): line 1842: changing `==` to `!=`; line 1844: changing `>` to `>=`; line 1846: changing `==` to `!=`; line 1847: changing `true` to `false`; line 1849: changing `65536` to `65537`; line 1850: changing `>` to `>=`; line 1851: changing `413` to `414`; line 1854: changing `&&` to `||`; line 1854: changing `0` to `1`; line 1854: changing `1` to `2`; line 1857: dropping the assignment to `s.inbuf`; line 1862: changing `true` to `false`
+- `std/http` `tls_feed` (0.0): line 1881: dropping the assignment to `s.st`; line 1881: changing `6` to `7`; line 1887: dropping the assignment to `s.sess`; line 1890: dropping the assignment to `s.st`; line 1890: changing `6` to `7`
+- `std/http` `flush` (0.25): line 1906: changing `<` to `<=`; line 1908: changing `0` to `1`; line 1913: changing `<` to `<=`; line 1916: dropping the assignment to `s.out`; line 1918: changing `==` to `!=`; line 1919: changing `false` to `true`; line 1923: changing `==` to `!=`; line 1931: changing `1` to `2`; line 1933: dropping the assignment to `s.deadline`
+- `std/http` `take_slots` (0.0): line 1981: dropping the assignment to `srv.slots`; line 1981: changing `0` to `1`
+- `std/http` `finish` (0.222): line 1990: changing `||` to `&&`; line 1990: dropping a `!`; line 1990: changing `==` to `!=`; line 1990: changing `0` to `1`; line 1995: changing `==` to `!=`; line 1995: changing `3` to `4`; line 1998: changing `0` to `1`
+- `std/http` `books_mut` (0.364): line 2041: changing `==` to `!=`; line 2041: changing `1` to `2`; line 2041: changing `0` to `1`; line 2042: dropping the assignment to `b.active`; line 2043: changing `==` to `!=`; line 2043: changing `1` to `2`; line 2044: dropping the assignment to `b.ready`
+- `std/http` `take_ready` (0.4): line 2053: dropping the assignment to `srv.ready`; line 2053: changing `0` to `1`; line 2053: changing `0` to `1`
+- `std/http` `accept_all_mut` (0.636): line 2064: changing `0` to `1`; line 2088: dropping the assignment to `slots[..]`; line 2089: dropping the assignment to `o.active`; line 2098: dropping the assignment to `n`
+- `std/http` `sweep_mut` (0.167): line 2118: changing `&&` to `||`; line 2118: changing `1` to `2`; line 2118: changing `0` to `1`; line 2119: changing `&&` to `||`; line 2119: changing `&&` to `||`; line 2119: changing `0` to `1`; line 2119: changing `3` to `4`; line 2119: changing `4` to `5`; line 2119: changing `&&` to `||`; line 2125: dropping the assignment to `slots[..]`
+- `std/http` `dispatch_mut` (0.333): line 2150: changing `==` to `!=`; line 2150: changing `0` to `1`; line 2152: changing `||` to `&&`; line 2152: changing `0` to `1`; line 2152: changing `0` to `1`; line 2158: dropping the assignment to `slots[..]`
+- `std/http` `close_all` (0.571): line 2174: changing `!=` to `==`; line 2174: changing `0` to `1`; line 2177: dropping the assignment to `slots[..]`
+- `std/http` `pop_ready` (0.286): line 2195: changing `0` to `1`; line 2198: changing `<=` to `<`; line 2198: changing `3` to `4`; line 2201: changing `4` to `5`; line 2205: dropping the assignment to `slots[..]`
+- `std/http` `tick` (0.0): line 2218: dropping the assignment to `srv.now`; line 2220: changing `!=` to `==`; line 2221: dropping the assignment to `srv.date_t`; line 2222: dropping the assignment to `srv.date`
+- `std/http` `pump` (0.0): line 2258: changing `1000` to `1001`; line 2265: changing `&&` to `||`; line 2266: changing `||` to `&&`; line 2268: dropping the assignment to `b.sweep_at`; line 2270: changing `&&` to `||`; line 2271: changing `false` to `true`; line 2274: changing `0` to `1`; line 2275: dropping the assignment to `srv.ok`; line 2277: dropping the assignment to `srv.slots`; line 2281: dropping the assignment to `srv.sweep_at`; line 2283: dropping the assignment to `srv.draining`
+- `std/http` `listen` (0.0): line 2411: changing `false` to `true`; line 2411: changing `1` to `2`; line 2412: changing `0` to `1`; line 2412: changing `0` to `1`; line 2412: changing `0` to `1`; line 2412: changing `false` to `true`; line 2413: changing `1` to `2`; line 2413: changing `0` to `1`; line 2416: dropping the assignment to `srv.err`; line 2420: dropping the assignment to `srv.lst`; line 2424: dropping the assignment to `srv.ok`
+- `std/http` `tick_of` (0.0): line 2490: changing `!=` to `==`; line 2491: dropping the assignment to `o.date`; line 2493: changing `<` to `<=`; line 2493: changing `0` to `1`; line 2494: dropping the assignment to `o.now`; line 2494: changing `0` to `1`; line 2495: changing `>` to `>=`; line 2495: changing `4611686018427387903` to `4611686018427387904`; line 2496: dropping the assignment to `o.now`; line 2496: changing `4611686018427387903` to `4611686018427387904`
+- `std/http` `wait_ms` (0.4): line 2507: changing `<=` to `<`; line 2508: changing `0` to `1`; line 2510: changing `>` to `>=`
+- `std/http` `content_type` (0.143): line 3173: changing `0` to `1`; line 3174: changing `&&` to `||`; line 3174: changing `<` to `<=`; line 3174: changing `<` to `<=`; line 3178: changing `&&` to `||`; line 3181: changing `1` to `2`
+- `std/http` `receive_tls` (0.0): line 3547: changing `false` to `true`; line 3549: changing `==` to `!=`; line 3554: changing `==` to `!=`; line 3554: changing `0` to `1`; line 3563: changing `==` to `!=`; line 3563: changing `0` to `1`; line 3564: changing `true` to `false`; line 3566: dropping the assignment to `buf`; line 3571: dropping the assignment to `closed`; line 3571: changing `true` to `false`
+- `std/http` `left` (0.0): line 3587: changing `<=` to `<`; line 3588: changing `0` to `1`
+- `std/http` `status_line` (0.091): line 3680: changing `0` to `1`; line 3681: changing `12` to `13`; line 3681: changing `0` to `1`; line 3681: changing `8` to `9`; line 3681: changing `&&` to `||`; line 3681: changing `!=` to `==`; line 3684: changing `9` to `10`; line 3685: changing `<` to `<=`; line 3685: changing `>` to `>=`; line 3686: changing `0` to `1`
+- `std/intmap` `set_add` (0.0): line 531: changing `true` to `false`
+- `std/intmap` `new<Bool>` (0.5): line 101: changing `0` to `1`; line 101: changing `0` to `1`; line 101: changing `0` to `1`; line 101: changing `0` to `1`; line 101: changing `8` to `9`; line 101: changing `1` to `2`
+- `std/intmap` `put<Bool>` (0.0): line 228: changing `>=` to `>`; line 228: changing `2` to `3`
+- `std/intmap` `set_value<Bool>` (0.0): line 243: dropping the assignment to `m.vals`; line 243: changing `0` to `1`; line 243: changing `false` to `true`
+- `std/intmap` `grow<Bool>` (0.0): line 303: changing `<` to `<=`; line 303: changing `1000000000000` to `1000000000001`; line 304: changing `4` to `5`; line 304: changing `8` to `9`
+- `std/intmap` `insert_new<Bool>` (0.0): line 266: dropping the assignment to `m.keys`; line 269: dropping the assignment to `m.vals`; line 272: dropping the assignment to `m.hs`; line 275: dropping the assignment to `m.hm`; line 278: dropping the assignment to `m.pos`; line 281: dropping the assignment to `m.slots`; line 282: changing `==` to `!=`; line 282: changing `1000000000000000000` to `1000000000000000001`; line 283: changing `1` to `2`
+- `std/intmap` `drop_entry<Bool>` (0.143): line 453: changing `0` to `1`; line 459: dropping the assignment to `m.keys`; line 463: changing `0` to `1`; line 467: changing `0` to `1`; line 471: dropping the assignment to `m.hm`; line 475: changing `0` to `1`
+- `std/intmap` `rebuild<Bool>` (0.5): line 326: changing `0` to `1`; line 327: changing `0` to `1`
+- `std/intmap` `prefix<Int>` (0.8): line 345: changing `0` to `1`
+- `std/json` `defaults` (0.0): line 52: changing `1000` to `1001`; line 52: changing `16777216` to `16777217`
+- `std/json` `number_end` (0.25): line 107: dropping the assignment to `j`; line 112: changing `48` to `49`; line 117: changing `46` to `47`; line 124: changing `==` to `!=`; line 126: changing `43` to `44`; line 127: changing `+` to `-`
+- `std/json` `hex4` (0.333): line 148: changing `>` to `>=`; line 148: changing `4` to `5`; line 155: changing `0` to `1`; line 155: changing `0` to `1`; line 155: changing `0` to `1`; line 155: changing `0` to `1`
+- `std/json` `escape_at` (0.182): line 191: changing `117` to `118`; line 196: dropping the assignment to `t`; line 198: dropping the assignment to `t`; line 200: dropping the assignment to `t`; line 202: dropping the assignment to `t`; line 203: changing `102` to `103`; line 205: changing `==` to `!=`; line 207: changing `==` to `!=`; line 209: changing `==` to `!=`
+- `std/json` `unicode_escape` (0.333): line 223: changing `0` to `1`; line 226: changing `<=` to `<`; line 229: changing `55296` to `55297`; line 232: changing `!=` to `==`; line 232: changing `!=` to `==`; line 236: changing `56320` to `56321`
+- `std/json` `string_at` (0.429): line 260: changing `34` to `35`; line 264: changing `<` to `<=`; line 268: dropping the assignment to `o`; line 273: changing `<` to `<=`
+- `std/json` `word_at` (0.333): line 290: changing `>` to `>=`; line 293: changing `==` to `!=`
+- `std/json` `value_at` (0.0): line 313: changing `||` to `&&`; line 313: changing `123` to `124`; line 313: changing `91` to `92`; line 317: changing `123` to `124`; line 326: changing `||` to `&&`; line 326: changing `==` to `!=`; line 328: changing `<` to `<=`
+- `std/json` `literal_at` (0.75): line 341: changing `true` to `false`; line 344: changing `false` to `true`
+- `std/json` `array_at` (0.4): line 358: changing `0` to `1`; line 360: changing `==` to `!=`; line 368: dropping the assignment to `xs`; line 373: changing `==` to `!=`; line 374: changing `+` to `-`; line 376: changing `44` to `45`
+- `std/json` `object_at` (0.125): line 390: changing `0` to `1`; line 393: changing `==` to `!=`; line 405: dropping a `!`; line 409: changing `!=` to `==`; line 412: changing `+` to `-`; line 418: changing `125` to `126`; line 421: changing `!=` to `==`
+- `std/json` `parse_with` (0.286): line 438: changing `>` to `>=`; line 441: changing `<` to `<=`; line 441: changing `0` to `1`; line 441: changing `>` to `>=`; line 446: changing `!=` to `==`
+- `std/json` `size` (0.0): line 669: changing `0` to `1`
+- `std/math` `abs` (0.0): line 10: changing `<` to `<=`; line 10: changing `0` to `1`
+- `std/math` `min` (0.0): line 20: changing `<=` to `<`
+- `std/math` `max` (0.0): line 30: changing `>=` to `>`
+- `std/math` `clamp` (0.0): line 43: changing `<` to `<=`; line 46: changing `>` to `>=`
+- `std/math` `checked_add` (0.625): line 61: changing `>` to `>=`; line 64: changing `<` to `<=`; line 64: changing `0` to `1`
+- `std/path` `clean` (0.8): line 163: dropping the assignment to `o`
+- `std/path` `join` (0.5): line 189: changing `==` to `!=`; line 192: changing `==` to `!=`
+- `std/path` `join_all` (0.8): line 208: dropping the assignment to `r`
+- `std/path` `base` (0.333): line 244: changing `==` to `!=`; line 248: changing `0` to `1`; line 248: changing `47` to `48`; line 254: changing `==` to `!=`; line 254: changing `0` to `1`; line 257: changing `0` to `1`
+- `std/path` `ext` (0.818): line 279: changing `0` to `1`; line 283: changing `46` to `47`
+- `std/strconv` `format_int` (0.714): line 77: changing `10` to `11`; line 82: changing `10` to `11`
+- `std/strconv` `quote` (0.182): line 151: dropping the assignment to `o`; line 152: changing `34` to `35`; line 154: changing `==` to `!=`; line 155: dropping the assignment to `o`; line 156: changing `10` to `11`; line 158: changing `==` to `!=`; line 159: dropping the assignment to `o`; line 160: changing `13` to `14`; line 163: dropping the assignment to `o`
+- `std/strconv` `hex_value` (0.583): line 174: changing `48` to `49`; line 176: changing `<=` to `<`; line 176: changing `<=` to `<`; line 179: changing `<=` to `<`; line 179: changing `<=` to `<`
+- `std/strings` `fields` (0.8): line 234: dropping a `!`; line 241: dropping the assignment to `out`
+- `std/strings` `equal_fold` (0.5): line 347: changing `!=` to `==`; line 348: changing `false` to `true`; line 352: changing `true` to `false`
+- `std/strings` `repeat` (0.667): line 361: changing `0` to `1`; line 361: changing `>` to `>=`; line 373: changing `>` to `>=`
+- `std/strmap` `set_add` (0.0): line 554: changing `true` to `false`
+- `std/strmap` `new<Bool>` (0.5): line 110: changing `false` to `true`; line 110: changing `0` to `1`; line 110: changing `0` to `1`; line 110: changing `0` to `1`; line 110: changing `8` to `9`; line 110: changing `1` to `2`
+- `std/strmap` `put<Bool>` (0.0): line 237: changing `>=` to `>`; line 237: changing `2` to `3`
+- `std/strmap` `set_value<Bool>` (0.0): line 252: dropping the assignment to `m.vals`; line 252: changing `0` to `1`; line 252: changing `false` to `true`
+- `std/strmap` `grow<Bool>` (0.0): line 326: changing `<` to `<=`; line 326: changing `1000000000000` to `1000000000001`; line 327: changing `4` to `5`; line 327: changing `8` to `9`
+- `std/strmap` `insert_new<Bool>` (0.0): line 290: dropping the assignment to `m.keys`; line 292: changing `0` to `1`; line 295: changing `0` to `1`; line 298: changing `0` to `1`; line 301: changing `0` to `1`; line 304: changing `0` to `1`; line 305: changing `1` to `2`; line 306: dropping the assignment to `m.used`
+- `std/strmap` `drop_entry<Bool>` (0.0): line 476: dropping the assignment to `m.slots`; line 486: changing `0` to `1`; line 490: changing `0` to `1`; line 494: dropping the assignment to `m.hm`; line 498: changing `0` to `1`
+- `std/strmap` `rebuild<Bool>` (0.0): line 349: changing `0` to `1`; line 350: changing `0` to `1`
+- `std/tls` `u16` (0.0): line 40: changing `256` to `257`
+- `std/tls` `zeros` (0.857): line 74: changing `0` to `1`
+- `std/tls` `early_secret` (0.0): line 86: changing `==` to `!=`; line 86: changing `0` to `1`; line 87: dropping the assignment to `ikm`
+- `std/tls` `nonce` (0.7): line 189: changing `256` to `257`; line 197: changing `0` to `1`; line 198: changing `4` to `5`
+- `std/tls` `header` (0.0): line 213: changing `23` to `24`; line 213: changing `3` to `4`; line 213: changing `3` to `4`
+- `std/tls` `seal_record` (0.0): line 226: changing `16` to `17`
+- `std/tls` `record_length` (0.083): line 263: changing `<` to `<=`; line 266: changing `||` to `&&`; line 266: changing `<` to `<=`; line 266: changing `>` to `>=`; line 266: changing `!=` to `==`; line 266: changing `&&` to `||`; line 266: changing `1` to `2`; line 266: changing `3` to `4`; line 269: changing `256` to `257`; line 270: changing `<` to `<=`; line 273: changing `5` to `6`
+- `std/tls` `content_type_at` (0.778): line 286: changing `>=` to `>`; line 286: changing `0` to `1`
+- `std/tls` `u24` (0.0): line 340: changing `65536` to `65537`; line 340: changing `256` to `257`
+- `std/tls` `be24` (0.667): line 354: changing `1` to `2`
+- `std/tls` `message_length` (0.545): line 374: changing `<` to `<=`; line 374: changing `4` to `5`; line 378: changing `>` to `>=`; line 381: changing `<` to `<=`; line 381: changing `4` to `5`
+- `std/tls` `client_hello_body` (0.0): line 422: changing `43` to `44`; line 423: dropping the assignment to `exts`; line 425: changing `13` to `14`; line 429: changing `13` to `14`; line 429: changing `2054` to `2055`; line 430: changing `20` to `21`; line 430: changing `2052` to `2053`; line 430: changing `1025` to `1026`; line 432: changing `51` to `52`; line 432: changing `32` to `33`; line 435: dropping the assignment to `exts`; line 438: changing `771` to `772`
+- `std/tls` `server_share` (0.0): line 452: changing `<` to `<=`; line 452: changing `>` to `>=`; line 452: changing `0` to `1`; line 455: changing `34` to `35`; line 459: changing `!=` to `==`; line 459: changing `0` to `1`; line 459: changing `41` to `42`; line 462: changing `35` to `36`; line 462: changing `37` to `38`; line 465: changing `38` to `39`; line 466: changing `+` to `-`
+- `std/tls` `extensions_share` (0.0): line 480: changing `false` to `true`; line 494: changing `==` to `!=`; line 496: changing `==` to `!=`; line 497: dropping the assignment to `share`; line 498: changing `0` to `1`; line 499: changing `4` to `5`; line 505: dropping a `!`
+- `std/tls` `client` (0.0): line 605: changing `0` to `1`; line 605: changing `0` to `1`; line 605: changing `0` to `1`; line 605: changing `false` to `true`; line 605: changing `false` to `true`; line 605: changing `false` to `true`; line 605: changing `false` to `true`; line 605: changing `false` to `true`; line 605: changing `0` to `1`; line 605: changing `0` to `1`; line 605: changing `0` to `1`; line 606: changing `true` to `false`
+- `std/tls` `client_roots` (0.0): line 616: changing `false` to `true`
+- `std/tls` `new_client` (0.182): line 624: changing `1` to `2`; line 625: changing `0` to `1`; line 625: changing `0` to `1`; line 625: changing `false` to `true`; line 625: changing `0` to `1`; line 625: changing `32` to `33`; line 625: changing `0` to `1`; line 625: changing `false` to `true`; line 625: changing `0` to `1`
+- `std/tls` `failed` (0.0): line 680: dropping the assignment to `d.phase`
+- `std/tls` `take` (0.0): line 707: dropping the assignment to `c.app`
+- `std/tls` `protect` (0.6): line 725: changing `>` to `>=`; line 733: dropping the assignment to `d.write_seq`
+- `std/tls` `seal` (0.0): line 743: dropping a `!`
+- `std/tls` `protect_split` (0.2): line 762: changing `>` to `>=`; line 763: dropping the assignment to `j`; line 766: dropping the assignment to `d`; line 767: dropping the assignment to `out`
+- `std/tls` `close` (0.0): line 778: dropping a `!`; line 781: changing `1` to `2`; line 781: changing `0` to `1`; line 783: dropping a `!`; line 784: dropping the assignment to `d.phase`
+- `std/tls` `input` (0.0): line 797: dropping the assignment to `d.inbuf`; line 799: changing `&&` to `||`; line 799: changing `>` to `>=`; line 799: changing `0` to `1`; line 799: dropping a `!`; line 804: changing `<` to `<=`; line 808: dropping the assignment to `d.inbuf`; line 812: dropping the assignment to `d`; line 813: dropping the assignment to `out`
+- `std/tls` `on_record` (0.0): line 823: changing `0` to `1`; line 825: changing `||` to `&&`; line 830: changing `&&` to `||`; line 830: changing `==` to `!=`; line 830: changing `==` to `!=`; line 836: changing `&&` to `||`; line 836: changing `==` to `!=`; line 836: dropping a `!`; line 836: changing `1` to `2`
+- `std/tls` `on_plain` (0.0): line 875: changing `==` to `!=`; line 878: changing `==` to `!=`; line 879: dropping a `!`; line 886: changing `==` to `!=`; line 886: changing `2` to `3`; line 887: changing `&&` to `||`; line 887: changing `==` to `!=`; line 887: changing `1` to `2`; line 887: changing `==` to `!=`; line 887: changing `0` to `1`; line 889: dropping the assignment to `d.phase`
+- `std/tls` `on_handshake_bytes` (0.0): line 905: dropping the assignment to `d.hsbuf`; line 907: changing `&&` to `||`; line 907: changing `0` to `1`; line 912: changing `<` to `<=`; line 916: dropping the assignment to `d.hsbuf`; line 922: dropping the assignment to `d`; line 923: dropping the assignment to `out`; line 925: changing `&&` to `||`; line 925: changing `0` to `1`; line 925: changing `||` to `&&`; line 925: dropping a `!`
+- `std/tls` `on_message` (0.0): line 937: changing `0` to `1`; line 941: changing `!=` to `==`; line 942: changing `10` to `11`; line 947: changing `20` to `21`; line 953: changing `2` to `3`; line 959: changing `8` to `9`; line 964: dropping the assignment to `d.phase`; line 968: changing `13` to `14`; line 971: changing `11` to `12`; line 978: dropping the assignment to `d.transcript`; line 983: changing `!=` to `==`; line 989: changing `!=` to `==`
+- `std/tls` `on_server_hello` (0.0): line 1015: dropping the assignment to `d.transcript`; line 1016: dropping the assignment to `d.group`; line 1016: changing `==` to `!=`; line 1018: dropping the assignment to `d.hs`; line 1019: dropping the assignment to `d.c_secret`; line 1020: dropping the assignment to `d.s_secret`; line 1022: dropping the assignment to `d.write`; line 1023: changing `0` to `1`; line 1024: dropping the assignment to `d.write_seq`; line 1024: changing `0` to `1`
+- `std/tls` `on_certificate` (0.0): line 1138: dropping the assignment to `d.key`; line 1139: dropping the assignment to `d.transcript`; line 1140: dropping the assignment to `d.phase`
+- `std/tls` `on_verify` (0.0): line 1179: dropping a `!`; line 1180: changing `<` to `<=`; line 1180: changing `!=` to `==`; line 1183: changing `0` to `1`; line 1187: dropping the assignment to `v.transcript`; line 1191: changing `0` to `1`; line 1191: changing `2` to `3`; line 1194: dropping a `!`
+- `std/tls` `on_finished` (0.0): line 1209: dropping a `!`; line 1213: dropping the assignment to `d.transcript`; line 1216: changing `20` to `21`; line 1223: dropping the assignment to `d.c_secret`; line 1224: dropping the assignment to `d.s_secret`; line 1226: dropping the assignment to `d.write`; line 1227: changing `0` to `1`; line 1228: dropping the assignment to `d.write_seq`; line 1229: dropping the assignment to `d.hs`; line 1230: dropping the assignment to `d.transcript`
+- `std/tls` `on_post_handshake` (0.0): line 1241: changing `&&` to `||`; line 1241: changing `4` to `5`; line 1244: changing `24` to `25`; line 1244: changing `>` to `>=`; line 1244: changing `1` to `2`; line 1255: dropping the assignment to `d.read`; line 1256: changing `0` to `1`; line 1260: changing `0` to `1`; line 1264: dropping the assignment to `d.s_secret`
+- `std/tls` `server` (0.0): line 1342: changing `0` to `1`; line 1342: changing `0` to `1`; line 1342: changing `0` to `1`; line 1342: changing `false` to `true`; line 1342: changing `false` to `true`; line 1342: changing `0` to `1`; line 1342: changing `0` to `1`; line 1343: changing `false` to `true`; line 1343: changing `0` to `1`; line 1343: changing `true` to `false`; line 1343: changing `false` to `true`
+- `std/tls` `server_for` (0.0): line 1351: changing `128` to `129`; line 1352: changing `128` to `129`
+- `std/tls` `is_valid` (0.833): line 1364: changing `0` to `1`; line 1364: changing `0` to `1`
+- `std/tls` `refuse` (0.0): line 1373: changing `2` to `3`
+- `std/tls` `server_hello_body` (0.0): line 1577: changing `43` to `44`; line 1577: changing `772` to `773`; line 1577: changing `51` to `52`; line 1578: changing `771` to `772`; line 1578: changing `0` to `1`
+- `std/tls` `certificate_body` (0.5): line 1592: changing `>` to `>=`; line 1592: changing `5` to `6`; line 1595: dropping the assignment to `list`; line 1595: changing `0` to `1`; line 1598: changing `0` to `1`
+- `std/tls` `verify_body` (0.333): line 1610: changing `64` to `65`; line 1613: changing `!=` to `==`; line 1613: changing `32` to `33`; line 1613: changing `>` to `>=`
+- `std/tls` `on_client_hello` (0.0): line 1631: dropping a `!`; line 1632: changing `70` to `71`; line 1635: changing `40` to `41`; line 1638: changing `40` to `41`; line 1648: changing `47` to `48`; line 1659: changing `40` to `41`
+- `std/tls` `hello_retry` (0.0): line 1674: changing `>` to `>=`; line 1674: changing `32` to `33`; line 1677: changing `43` to `44`; line 1677: changing `772` to `773`; line 1678: changing `771` to `772`; line 1678: changing `0` to `1`; line 1681: dropping the assignment to `d.transcript`; line 1682: dropping the assignment to `d.hrr`; line 1682: changing `true` to `false`; line 1686: changing `>` to `>=`; line 1686: changing `0` to `1`; line 1687: changing `20` to `21`
+- `std/tls` `server_key_share` (0.0): line 1715: changing `1216` to `1217`; line 1715: changing `||` to `&&`; line 1715: dropping a `!`; line 1715: changing `==` to `!=`; line 1716: changing `1184` to `1185`
+- `std/tls` `server_flight` (0.0): line 1736: changing `50` to `51`; line 1748: changing `||` to `&&`; line 1748: changing `>` to `>=`; line 1753: changing `0` to `1`; line 1761: changing `262144` to `262145`; line 1768: dropping the assignment to `d.read`; line 1770: changing `0` to `1`; line 1775: changing `0` to `1`; line 1778: changing `8` to `9`; line 1785: dropping the assignment to `d.transcript`; line 1795: dropping the assignment to `d.write`
+- `std/tls` `on_client_finished` (0.0): line 1812: dropping a `!`; line 1817: dropping the assignment to `d.c_secret`; line 1818: dropping the assignment to `d.read`; line 1819: dropping the assignment to `d.read_seq`; line 1819: changing `0` to `1`; line 1820: dropping the assignment to `d.hs`; line 1821: dropping the assignment to `d.transcript`; line 1822: dropping the assignment to `d.early`; line 1822: changing `0` to `1`; line 1823: dropping the assignment to `d.phase`
+- `std/tls` `left_ms` (0.0): line 1843: changing `<=` to `<`; line 1844: changing `0` to `1`
+- `std/tls` `pump` (0.0): line 1878: changing `||` to `&&`; line 1878: changing `==` to `!=`; line 1878: changing `0` to `1`; line 1878: changing `!=` to `==`; line 1878: changing `false` to `true`; line 1878: changing `1` to `2`; line 1881: changing `65536` to `65537`; line 1885: dropping the assignment to `c.session`; line 1886: changing `>` to `>=`; line 1886: changing `0` to `1`
+- `std/tls` `dial` (0.0): line 1911: changing `>` to `>=`; line 1911: changing `==` to `!=`; line 1911: changing `0` to `1`; line 1915: changing `<` to `<=`; line 1915: changing `0` to `1`; line 1915: changing `253402300799` to `253402300800`; line 1921: changing `128` to `129`
+- `std/tls` `dial_pinned` (0.0): line 1994: changing `>` to `>=`; line 1998: changing `128` to `129`; line 1999: changing `128` to `129`
+- `std/tls` `handshake_on` (0.0): line 2019: changing `!=` to `==`; line 2023: dropping a `!`; line 2032: changing `!=` to `==`
+- `std/tls` `handshake_server` (0.0): line 2062: dropping a `!`; line 2071: changing `!=` to `==`
+- `std/tls` `write` (0.0): line 2085: dropping the assignment to `c.session`
+- `std/tls` `read` (0.0): line 2099: changing `==` to `!=`; line 2099: changing `0` to `1`; line 2110: changing `!=` to `==`; line 2116: dropping the assignment to `c.session`
+- `std/tls` `shutdown` (0.0): line 2126: dropping the assignment to `c.session`; line 2127: changing `>` to `>=`; line 2127: changing `0` to `1`; line 2128: changing `+` to `-`; line 2128: changing `1000` to `1001`
+- `std/x509` `der_read` (0.111): line 41: changing `<` to `<=`; line 45: changing `32` to `33`; line 51: changing `==` to `!=`; line 55: dropping the assignment to `n`; line 56: dropping the assignment to `start`; line 57: changing `<` to `<=`; line 60: changing `130` to `131`; line 66: changing `256` to `257`
+- `std/x509` `digits` (0.667): line 285: changing `<` to `<=`; line 285: changing `48` to `49`; line 285: changing `>` to `>=`; line 288: dropping the assignment to `v`
+- `std/x509` `time` (0.3): line 305: changing `1` to `2`; line 309: changing `>=` to `>`; line 310: changing `+` to `-`; line 313: changing `24` to `25`; line 321: changing `2` to `3`; line 324: changing `1` to `2`; line 324: changing `<` to `<=`
+- `std/x509` `time_of_unix` (0.0): line 336: changing `86400` to `86401`; line 339: changing `719468` to `719469`; line 342: changing `36524` to `36525`; line 343: changing `365` to `366`; line 344: changing `5` to `6`; line 345: changing `+` to `-`; line 345: changing `5` to `6`; line 346: changing `+` to `-`; line 346: changing `9` to `10`; line 347: changing `1` to `2`; line 348: changing `100` to `101`; line 348: changing `60` to `61`
+- `std/x509` `middle` (0.0): line 577: changing `48` to `49`; line 578: changing `48` to `49`; line 583: changing `!=` to `==`; line 586: changing `48` to `49`
+- `std/x509` `rsa_rest` (0.667): line 904: changing `0` to `1`; line 911: dropping the assignment to `i`
+- `std/x509` `issuer_of` (0.625): line 975: changing `&&` to `||`; line 975: changing `&&` to `||`; line 975: changing `==` to `!=`
+- `std/x509` `unused_issuer` (0.5): line 1056: changing `&&` to `||`; line 1056: changing `&&` to `||`; line 1056: changing `&&` to `||`; line 1056: dropping a `!`; line 1056: changing `==` to `!=`
+- `compiler/check` `find_type` (0.75): line 322: changing `==` to `!=`
+- `compiler/check` `find_struct` (0.667): line 338: changing `==` to `!=`
+- `compiler/check` `find_enum` (0.667): line 354: changing `==` to `!=`
+- `compiler/check` `find_fn` (0.667): line 370: changing `==` to `!=`
+- `compiler/check` `last_fn` (0.0): line 383: changing `0` to `1`; line 388: changing `==` to `!=`
+- `compiler/check` `variant_enum` (0.6): line 404: changing `>=` to `>`; line 404: changing `0` to `1`
+- `compiler/check` `variant_index` (0.5): line 420: changing `==` to `!=`
+- `compiler/check` `index_of_str` (0.833): line 686: changing `==` to `!=`
+- `compiler/check` `small` (0.333): line 835: changing `<` to `<=`; line 835: changing `0` to `1`; line 836: changing `0` to `1`; line 838: changing `>` to `>=`
+- `compiler/check` `fn_value` (0.0): line 946: changing `>=` to `>`; line 946: changing `0` to `1`; line 950: changing `||` to `&&`; line 950: changing `==` to `!=`; line 950: changing `>=` to `>`; line 950: changing `46` to `47`; line 950: changing `0` to `1`
+- `compiler/check` `find` (0.833): line 964: changing `==` to `!=`
+- `compiler/check` `find_from` (0.75): line 981: changing `==` to `!=`
+- `compiler/check` `fuel_of` (0.0): line 1054: changing `<=` to `<`; line 1054: changing `0` to `1`; line 1055: changing `1` to `2`; line 1057: changing `1` to `2`
+- `compiler/check` `scope_of` (0.0): line 3673: changing `0` to `1`
+- `compiler/cli` `spec_rep_of` (0.333): line 368: changing `0` to `1`; line 373: changing `==` to `!=`
+- `compiler/cli` `fn_at` (0.0): line 540: changing `<=` to `<`; line 540: changing `0` to `1`
+- `compiler/cli` `find_rep` (0.333): line 596: changing `0` to `1`; line 601: changing `==` to `!=`
+- `compiler/cli` `find_row` (0.25): line 613: changing `0` to `1`; line 618: changing `&&` to `||`; line 618: changing `==` to `!=`; line 618: changing `||` to `&&`; line 618: dropping a `!`; line 618: changing `==` to `!=`
+- `compiler/cli` `clause_count` (0.0): line 631: changing `<=` to `<`; line 631: changing `1` to `2`; line 632: changing `0` to `1`; line 634: changing `1` to `2`
+- `compiler/cli` `fnv_bytes` (0.0): line 1601: changing `0` to `1`; line 1608: dropping the assignment to `lo`; line 1609: changing `435` to `436`; line 1611: changing `4294967296` to `4294967297`; line 1612: dropping the assignment to `hi`; line 1612: changing `16777216` to `16777217`; line 1612: changing `256` to `257`; line 1613: dropping the assignment to `lo`; line 1616: dropping the assignment to `h.hi`
+- `compiler/cli` `value_end` (0.182): line 264: changing `92` to `93`; line 268: changing `==` to `!=`; line 272: changing `34` to `35`; line 274: changing `==` to `!=`; line 276: changing `||` to `&&`; line 280: changing `0` to `1`; line 283: changing `==` to `!=`; line 283: changing `==` to `!=`; line 283: changing `10` to `11`
+- `compiler/cli` `index_of_certs` (0.0): line 348: changing `0` to `1`; line 350: changing `0` to `1`; line 357: changing `0` to `1`; line 366: changing `0` to `1`; line 375: changing `0` to `1`; line 380: dropping the assignment to `externs`
+- `compiler/cli` `locks` (0.0): line 700: changing `0` to `1`; line 706: dropping a `!`
+- `compiler/cli` `definition_hashes` (0.0): line 749: changing `0` to `1`; line 756: changing `0` to `1`
+- `compiler/cli` `protocol_assurance` (0.0): line 796: changing `0` to `1`; line 803: changing `0` to `1`
+- `compiler/cli` `extern_evidence` (0.0): line 875: changing `0` to `1`; line 881: changing `0` to `1`
+- `compiler/cli` `jmap` (0.0): line 925: changing `0` to `1`
+- `compiler/cli` `jput` (0.0): line 934: dropping the assignment to `m.idx`; line 936: dropping the assignment to `m.vals`; line 936: changing `0` to `1`; line 939: changing `<=` to `<`; line 939: changing `0` to `1`; line 940: dropping the assignment to `vals[..]`; line 945: dropping the assignment to `vals`; line 948: dropping the assignment to `m.idx`; line 949: dropping the assignment to `m.vals`
+- `compiler/cli` `min_int` (0.0): line 1035: changing `<` to `<=`
+- `compiler/cli` `drop_last` (0.75): line 117: changing `0` to `1`
+- `compiler/cli` `drop_last_list` (0.6): line 132: changing `0` to `1`; line 132: changing `0` to `1`
+- `compiler/cli` `hexv` (0.417): line 231: changing `48` to `49`; line 231: changing `57` to `58`; line 234: changing `<=` to `<`; line 234: changing `<=` to `<`; line 237: changing `<=` to `<`; line 237: changing `<=` to `<`; line 238: changing `65` to `66`
+- `compiler/cli` `cpu_count` (0.3): line 91: changing `0` to `1`; line 93: changing `<=` to `<`; line 98: changing `<=` to `<`; line 99: dropping the assignment to `n`; line 101: dropping the assignment to `i`; line 105: changing `1` to `2`; line 108: changing `>` to `>=`
+- `compiler/cli` `capped` (0.2): line 290: changing `>` to `>=`; line 290: changing `10` to `11`; line 294: changing `0` to `1`; line 300: changing `<=` to `<`; line 300: changing `48` to `49`; line 300: changing `57` to `58`; line 301: changing `10` to `11`; line 302: changing `>` to `>=`
+- `compiler/cli` `group_open` (0.364): line 42: changing `||` to `&&`; line 46: changing `<` to `<=`; line 53: changing `<` to `<=`; line 58: changing `==` to `!=`; line 69: changing `0` to `1`; line 78: changing `==` to `!=`; line 84: changing `-` to `+`
+- `compiler/cli` `word_at` (0.667): line 101: changing `1` to `2`; line 102: changing `<` to `<=`
+- `compiler/cli` `word_cols` (0.667): line 138: changing `&&` to `||`; line 138: dropping a `!`
+- `compiler/cli` `indent_of` (0.5): line 152: changing `||` to `&&`; line 152: changing `==` to `!=`; line 152: changing `32` to `33`; line 152: changing `==` to `!=`; line 152: changing `9` to `10`
+- `compiler/cli` `enclosing_fn` (0.364): line 434: changing `>` to `>=`; line 434: changing `1` to `2`; line 435: changing `1` to `2`; line 437: changing `>=` to `>`; line 437: changing `0` to `1`; line 442: changing `||` to `&&`; line 445: changing `1` to `2`
+- `compiler/cli` `signature` (0.25): line 467: dropping the assignment to `s`; line 473: changing `1` to `2`; line 474: changing `<` to `<=`; line 474: changing `0` to `1`; line 475: dropping the assignment to `last`; line 475: changing `0` to `1`
+- `compiler/cli` `same_count` (0.667): line 209: changing `&&` to `||`; line 209: changing `==` to `!=`; line 209: changing `==` to `!=`; line 210: dropping the assignment to `c`
+- `compiler/cli` `line_count` (0.7): line 409: changing `==` to `!=`; line 410: dropping the assignment to `n`; line 414: changing `!=` to `==`
+- `compiler/cli` `offset` (0.556): line 458: changing `>=` to `>`; line 462: changing `<` to `<=`; line 463: changing `1` to `2`; line 468: changing `==` to `!=`
+- `compiler/cli` `abs_of` (0.0): line 2020: changing `<` to `<=`; line 2020: changing `0` to `1`
+- `compiler/cli` `line_end` (0.667): line 212: changing `!=` to `==`; line 212: changing `10` to `11`
+- `compiler/cli` `gained_for` (0.2): line 695: changing `0` to `1`; line 700: changing `==` to `!=`; line 700: changing `<=` to `<`; line 700: changing `0` to `1`
+- `compiler/cli` `header_number` (0.4): line 191: changing `||` to `&&`; line 191: changing `0` to `1`; line 191: changing `12` to `13`; line 194: changing `0` to `1`; line 201: changing `48` to `49`; line 204: dropping the assignment to `n`
+- `compiler/cli` `find_result` (0.6): line 455: changing `0` to `1`; line 460: changing `==` to `!=`
+- `compiler/cli` `ls_last_dot` (0.333): line 733: changing `1` to `2`; line 734: changing `>=` to `>`; line 734: changing `0` to `1`; line 738: changing `==` to `!=`; line 738: changing `46` to `47`; line 741: changing `1` to `2`
+- `compiler/cli` `sym_lookup` (0.143): line 778: changing `>=` to `>`; line 778: changing `0` to `1`; line 780: changing `0` to `1`; line 786: changing `||` to `&&`; line 786: changing `==` to `!=`; line 786: changing `&&` to `||`
+- `compiler/cli` `utf16_len` (0.25): line 801: changing `>=` to `>`; line 801: changing `4` to `5`; line 804: changing `1` to `2`
+- `compiler/cli` `char_index` (0.5): line 826: changing `0` to `1`; line 832: changing `>=` to `>`; line 835: changing `<` to `<=`; line 836: dropping the assignment to `n`
+- `compiler/cli` `index_of` (0.6): line 1062: changing `0` to `1`; line 1067: changing `==` to `!=`
+- `compiler/cli` `find_status` (0.5): line 1197: changing `0` to `1`; line 1202: changing `==` to `!=`
+- `compiler/cli` `find_word` (0.0): line 1311: changing `==` to `!=`; line 1311: changing `0` to `1`; line 1315: changing `<=` to `<`; line 1320: changing `&&` to `||`
+- `compiler/cli` `find_key` (0.5): line 55: changing `0` to `1`; line 60: changing `==` to `!=`
+- `compiler/cli` `find_sum` (0.2): line 906: changing `0` to `1`; line 911: changing `&&` to `||`; line 911: changing `==` to `!=`; line 911: changing `==` to `!=`
+- `compiler/cli` `find_selected` (0.333): line 1072: changing `0` to `1`; line 1077: changing `==` to `!=`
+- `compiler/cli` `prec` (0.083): line 76: changing `==` to `!=`; line 77: changing `1` to `2`; line 79: changing `==` to `!=`; line 82: changing `==` to `!=`; line 83: changing `3` to `4`; line 85: changing `==` to `!=`; line 85: changing `==` to `!=`; line 86: changing `5` to `6`; line 88: changing `||` to `&&`; line 88: changing `==` to `!=`; line 88: changing `==` to `!=`
+- `compiler/cli` `hex_value` (0.417): line 833: changing `48` to `49`; line 833: changing `57` to `58`; line 836: changing `>=` to `>`; line 836: changing `<=` to `<`; line 839: changing `>=` to `>`; line 839: changing `<=` to `<`; line 840: changing `65` to `66`
+- `compiler/cli` `decimal` (0.455): line 155: changing `||` to `&&`; line 155: changing `0` to `1`; line 155: changing `15` to `16`; line 158: changing `0` to `1`; line 164: changing `48` to `49`; line 167: dropping the assignment to `n`
+- `compiler/cli` `cost_of` (0.0): line 223: changing `2` to `3`; line 226: changing `<` to `<=`; line 227: changing `-` to `+`; line 229: changing `>` to `>=`; line 230: dropping the assignment to `n`; line 232: changing `>` to `>=`; line 233: changing `1000000` to `1000001`; line 236: changing `<=` to `<`; line 236: changing `+` to `-`; line 236: changing `1000` to `1001`
+- `compiler/cli` `stmts_n` (0.0): line 267: dropping the assignment to `inner`; line 272: changing `<` to `<=`; line 281: changing `2` to `3`; line 289: dropping the assignment to `inner`; line 291: dropping the assignment to `inner`
+- `compiler/cli` `capacity` (0.625): line 384: changing `<` to `<=`; line 384: changing `1` to `2`; line 385: changing `1` to `2`
+- `compiler/cli` `goal_cost` (0.0): line 865: changing `<=` to `<`; line 865: changing `0` to `1`; line 865: changing `>=` to `>`; line 865: changing `0` to `1`; line 865: changing `<=` to `<`; line 868: changing `0` to `1`
+- `compiler/cli` `prove_args` (0.5): line 1047: changing `false` to `true`; line 1064: changing `>` to `>=`; line 1075: changing `1` to `2`
+- `compiler/cli` `by_name` (0.0): line 358: dropping a `!`; line 362: changing `0` to `1`
+- `compiler/cli` `lcs_get` (0.222): line 428: changing `<=` to `<`; line 428: changing `0` to `1`; line 430: changing `<` to `<=`; line 430: changing `0` to `1`; line 431: changing `0` to `1`; line 433: changing `>` to `>=`; line 438: changing `0` to `1`
+- `compiler/cli` `protocol_map` (0.0): line 921: dropping a `!`; line 925: changing `0` to `1`
+- `compiler/cli` `record_entries` (0.0): line 1047: changing `==` to `!=`; line 1053: dropping the assignment to `v`; line 1060: changing `0` to `1`; line 1067: changing `0` to `1`; line 1078: dropping the assignment to `hash`; line 1105: changing `1` to `2`
+- `compiler/cli` `hex_digit_value` (0.333): line 1593: changing `48` to `49`; line 1593: changing `57` to `58`; line 1594: changing `48` to `49`; line 1596: changing `<=` to `<`; line 1596: changing `<=` to `<`; line 1599: changing `<=` to `<`; line 1599: changing `<=` to `<`; line 1600: changing `65` to `66`
+- `compiler/cli` `seed_find` (0.667): line 61: changing `<=` to `<`; line 65: changing `==` to `!=`
+- `compiler/cli` `small_number` (0.364): line 487: changing `||` to `&&`; line 487: changing `==` to `!=`; line 487: changing `18` to `19`; line 490: changing `0` to `1`; line 497: changing `<` to `<=`; line 497: changing `>` to `>=`; line 498: changing `0` to `1`
+- `compiler/cli` `ask_all` (0.083): line 104: changing `1` to `2`; line 107: changing `<` to `<=`; line 113: dropping the assignment to `w`; line 118: changing `256` to `257`; line 121: changing `false` to `true`; line 122: changing `false` to `true`; line 132: changing `1` to `2`; line 150: changing `0` to `1`; line 152: changing `0` to `1`; line 159: dropping the assignment to `out[..]`; line 168: dropping the assignment to `again`
+- `compiler/cli` `count_of` (0.571): line 1078: changing `0` to `1`; line 1083: changing `==` to `!=`; line 1084: dropping the assignment to `n`
+- `compiler/cli` `strength` (0.273): line 1098: changing `>` to `>=`; line 1098: changing `1000000000` to `1000000001`; line 1098: changing `>` to `>=`; line 1098: changing `1000000000` to `1000000001`; line 1101: changing `2000` to `2001`; line 1101: changing `2` to `3`; line 1102: changing `>` to `>=`; line 1102: changing `1000` to `1001`
+- `compiler/cli` `find_fn` (0.0): line 183: changing `0` to `1`; line 188: changing `&&` to `||`; line 188: changing `==` to `!=`; line 188: changing `==` to `!=`
+- `compiler/cli` `find_type` (0.286): line 202: changing `0` to `1`; line 207: changing `0` to `1`; line 212: changing `&&` to `||`; line 212: changing `==` to `!=`; line 217: changing `1` to `2`
+- `compiler/cli` `declared` (0.0): line 227: changing `>=` to `>`; line 227: changing `0` to `1`
+- `compiler/cli` `digit_run` (0.455): line 886: changing `<` to `<=`; line 886: changing `0` to `1`; line 890: changing `<=` to `<`; line 890: changing `48` to `49`; line 890: changing `<=` to `<`; line 890: changing `57` to `58`
+- `compiler/cli` `sorted` (0.0): line 1135: changing `0` to `1`; line 1144: changing `1` to `2`; line 1159: dropping the assignment to `out[..]`
+- `compiler/cli` `find_locked` (0.0): line 1414: changing `0` to `1`; line 1420: changing `2` to `3`; line 1421: changing `==` to `!=`; line 1430: changing `1` to `2`
+- `compiler/cli` `closing` (0.182): line 1833: changing `0` to `1`; line 1847: changing `false` to `true`; line 1849: changing `true` to `false`; line 1851: dropping the assignment to `in_str`; line 1854: dropping the assignment to `in_str`; line 1855: changing `==` to `!=`; line 1856: dropping the assignment to `depth`; line 1857: changing `==` to `!=`; line 1861: dropping the assignment to `depth`
+- `compiler/cli` `small_count` (0.364): line 264: changing `||` to `&&`; line 264: changing `==` to `!=`; line 264: changing `18` to `19`; line 267: changing `0` to `1`; line 274: changing `<` to `<=`; line 274: changing `>` to `>=`; line 275: changing `1000` to `1001`
+- `compiler/cli` `handed_of` (0.5): line 424: changing `==` to `!=`; line 425: dropping the assignment to `out.text`; line 426: dropping the assignment to `out.n`
+- `compiler/cli` `lines` (0.833): line 23: changing `10` to `11`; line 24: dropping the assignment to `out`
+- `compiler/cli` `chomp` (0.25): line 38: changing `0` to `1`; line 38: changing `==` to `!=`; line 38: changing `13` to `14`
+- `compiler/cli` `chars` (0.875): line 59: dropping the assignment to `out`
+- `compiler/cli` `trim_start` (0.75): line 142: dropping a `!`
+- `compiler/cli` `trim_end` (0.455): line 155: changing `0` to `1`; line 160: changing `0` to `1`; line 160: changing `4` to `5`; line 160: changing `128` to `129`; line 160: changing `191` to `192`; line 167: changing `0` to `1`
+- `compiler/cli` `drop` (0.667): line 179: changing `0` to `1`; line 189: dropping the assignment to `n`
+- `compiler/cli` `find` (0.75): line 216: changing `<=` to `<`
+- `compiler/cli` `tab_hash` (0.625): line 29: changing `0` to `1`; line 35: dropping the assignment to `h`; line 35: changing `31` to `32`
+- `compiler/cli` `reached` (0.0): line 161: changing `false` to `true`; line 162: changing `<` to `<=`; line 166: changing `0` to `1`; line 172: changing `<=` to `<`; line 180: changing `<=` to `<`; line 180: dropping a `!`; line 181: changing `true` to `false`
+- `compiler/cli` `key_body_len` (0.0): line 726: changing `0` to `1`
+- `compiler/cli` `else_at` (0.0): line 1000: changing `>` to `>=`; line 1003: changing `3` to `4`; line 1009: changing `&&` to `||`; line 1009: changing `==` to `!=`; line 1012: changing `1` to `2`
+- `compiler/cli` `testee_of` (0.333): line 953: changing `0` to `1`; line 958: changing `==` to `!=`
+- `compiler/doc` `next_start` (0.8): line 263: changing `<` to `<=`; line 264: dropping the assignment to `best`
+- `compiler/doc` `byte_of` (0.333): line 293: changing `<=` to `<`; line 293: changing `1` to `2`; line 302: dropping a `!`; line 302: changing `&&` to `||`; line 302: changing `128` to `129`; line 302: changing `192` to `193`; line 303: dropping the assignment to `seen`; line 304: changing `==` to `!=`
+- `compiler/fmt` `token_end` (0.273): line 46: changing `+` to `-`; line 61: changing `95` to `96`; line 68: changing `+` to `-`; line 72: changing `==` to `!=`; line 73: changing `4` to `5`; line 80: changing `34` to `35`; line 87: dropping the assignment to `closed`; line 89: changing `==` to `!=`
+- `compiler/fmt` `kind_at` (0.091): line 110: changing `&&` to `||`; line 110: changing `==` to `!=`; line 110: changing `47` to `48`; line 110: changing `+` to `-`; line 114: changing `0` to `1`; line 117: changing `1` to `2`; line 119: changing `39` to `40`; line 120: changing `2` to `3`; line 122: changing `34` to `35`; line 123: changing `3` to `4`
+- `compiler/fmt` `classes` (0.333): line 262: changing `0` to `1`; line 273: dropping the assignment to `depth`; line 274: changing `0` to `1`; line 275: changing `2` to `3`; line 276: changing `-` to `+`; line 277: changing `||` to `&&`; line 278: dropping the assignment to `cs[..]`; line 280: changing `5` to `6`
+- `compiler/fmt` `lv` (0.667): line 292: changing `<` to `<=`; line 295: changing `>` to `>=`
+- `compiler/fmt` `line_level` (0.0): line 324: changing `!=` to `==`; line 325: changing `+` to `-`; line 327: changing `1` to `2`; line 328: dropping a `!`; line 329: changing `1` to `2`; line 330: dropping the assignment to `__place2[..]`; line 331: changing `+` to `-`; line 333: changing `&&` to `||`; line 333: changing `&&` to `||`; line 335: changing `2` to `3`; line 339: dropping the assignment to `__place3[..]`; line 340: dropping the assignment to `__place4[..]`
+- `compiler/fmt` `levels` (0.125): line 352: changing `1` to `2`; line 362: changing `0` to `1`; line 371: dropping the assignment to `out[..]`; line 379: dropping the assignment to `f.sp`; line 385: dropping the assignment to `__place7[..]`; line 387: changing `false` to `true`; line 392: changing `false` to `true`
+- `compiler/fmt` `fill_comments` (0.111): line 410: changing `0` to `1`; line 418: changing `==` to `!=`; line 418: changing `>` to `>=`; line 419: changing `==` to `!=`; line 419: changing `5` to `6`; line 423: changing `<` to `<=`; line 424: dropping the assignment to `next`; line 426: dropping the assignment to `next`
+- `compiler/gen` `plain_enum` (0.0): line 226: changing `<` to `<=`; line 226: changing `0` to `1`; line 229: changing `0` to `1`; line 234: changing `>` to `>=`; line 234: changing `0` to `1`
+- `compiler/gen` `hex_digit` (0.333): line 122: changing `<=` to `<`; line 122: changing `0` to `1`; line 125: changing `<=` to `<`; line 125: changing `10` to `11`; line 125: changing `<` to `<=`; line 126: changing `-` to `+`; line 126: changing `+` to `-`; line 126: changing `97` to `98`
+- `compiler/gen` `hex` (0.0): line 135: changing `<=` to `<`; line 135: changing `0` to `1`; line 140: changing `0` to `1`; line 144: dropping the assignment to `o`; line 144: changing `16` to `17`; line 145: changing `16` to `17`
+- `compiler/gen` `c_ident` (0.667): line 173: dropping the assignment to `cp`; line 175: changing `>=` to `>`; line 177: dropping the assignment to `n`; line 185: changing `64` to `65`
+- `compiler/gen` `find_type` (0.75): line 386: changing `==` to `!=`
+- `compiler/gen` `find_struct` (0.8): line 402: changing `==` to `!=`
+- `compiler/gen` `find_enum` (0.75): line 418: changing `==` to `!=`
+- `compiler/gen` `find_fn` (0.667): line 434: changing `==` to `!=`
+- `compiler/gen` `variant_enum` (0.667): line 451: changing `>=` to `>`; line 451: changing `0` to `1`
+- `compiler/gen` `variant_index` (0.75): line 467: changing `==` to `!=`
+- `compiler/gen` `count_name` (0.0): line 1039: changing `0` to `1`; line 1043: changing `&&` to `||`; line 1043: changing `&&` to `||`; line 1043: changing `!=` to `==`; line 1043: changing `!=` to `==`; line 1044: changing `1` to `2`; line 1052: changing `>` to `>=`
+- `compiler/gen` `number_of` (0.143): line 1610: changing `==` to `!=`; line 1611: changing `8` to `9`; line 1613: changing `==` to `!=`; line 1614: changing `16` to `17`; line 1616: changing `==` to `!=`; line 1619: changing `32` to `33`
+- `compiler/gen` `safe_unit` (0.0): line 3101: changing `<=` to `<`; line 3101: changing `0` to `1`
+- `compiler/gen` `fuel_of` (0.0): line 3247: changing `<` to `<=`; line 3247: changing `1000000000` to `1000000001`; line 3248: changing `1` to `2`; line 3251: changing `1000000000` to `1000000001`
+- `compiler/gen` `mark_calls` (0.0): line 3847: changing `0` to `1`; line 3851: changing `==` to `!=`; line 3858: changing `0` to `1`; line 3867: changing `>=` to `>`; line 3868: changing `true` to `false`
+- `compiler/gen` `reachable_fns` (0.0): line 3886: changing `<` to `<=`; line 3891: dropping the assignment to `reach[..]`; line 3900: changing `<=` to `<`; line 3914: changing `0` to `1`; line 3920: changing `<` to `<=`; line 3930: changing `0` to `1`; line 3933: changing `&&` to `||`
+- `compiler/gen` `decl_index` (0.0): line 4447: changing `0` to `1`; line 4457: changing `0` to `1`
+- `compiler/gen` `last_of` (0.0): line 4467: changing `1` to `2`; line 4468: changing `>` to `>=`; line 4473: dropping a `!`; line 4474: changing `&&` to `||`; line 4477: changing `&&` to `||`; line 4477: dropping a `!`; line 4481: changing `1` to `2`
+- `compiler/gen` `small` (0.333): line 5275: changing `<` to `<=`; line 5275: changing `0` to `1`; line 5276: changing `0` to `1`; line 5278: changing `>` to `>=`
+- `compiler/lex` `digits_end` (0.4): line 82: changing `||` to `&&`; line 82: changing `==` to `!=`; line 82: changing `95` to `96`
+- `compiler/lex` `float_end` (0.143): line 99: changing `||` to `&&`; line 99: changing `101` to `102`; line 102: changing `||` to `&&`; line 102: changing `45` to `46`; line 103: dropping the assignment to `k`; line 103: changing `+` to `-`
+- `compiler/lex` `strip_underscores` (0.667): line 121: changing `!=` to `==`; line 121: changing `95` to `96`; line 122: dropping the assignment to `out`
+- `compiler/lex` `float_exponent` (0.2): line 153: changing `69` to `70`; line 158: changing `45` to `46`; line 159: changing `45` to `46`; line 168: dropping the assignment to `e`
+- `compiler/lex` `adv` (0.5): line 241: changing `==` to `!=`; line 241: changing `10` to `11`; line 242: changing `1` to `2`; line 245: changing `&&` to `||`; line 245: changing `128` to `129`; line 245: changing `<` to `<=`
+- `compiler/lex` `symbol_len` (0.417): line 285: changing `==` to `!=`; line 288: changing `45` to `46`; line 288: changing `62` to `63`; line 291: changing `||` to `&&`; line 291: changing `60` to `61`; line 291: changing `61` to `62`; line 291: changing `==` to `!=`
+- `compiler/lex` `char_escape` (0.0): line 312: changing `==` to `!=`; line 312: changing `110` to `111`; line 313: changing `==` to `!=`; line 313: changing `9` to `10`; line 314: changing `114` to `115`; line 315: changing `==` to `!=`; line 315: changing `0` to `1`; line 316: changing `==` to `!=`; line 316: changing `92` to `93`; line 317: changing `39` to `40`; line 318: changing `==` to `!=`; line 318: changing `34` to `35`
+- `compiler/lex` `lex` (0.3): line 358: changing `==` to `!=`; line 362: changing `!=` to `==`; line 403: dropping the assignment to `at_min`; line 423: dropping the assignment to `toks`; line 436: changing `==` to `!=`; line 442: changing `0` to `1`; line 478: dropping the assignment to `p`
+- `compiler/lex` `hex` (0.0): line 528: changing `<` to `<=`; line 528: changing `10` to `11`; line 529: changing `+` to `-`; line 529: changing `48` to `49`; line 531: changing `-` to `+`; line 531: changing `+` to `-`; line 531: changing `97` to `98`; line 531: changing `10` to `11`
+- `compiler/load` `find` (0.75): line 102: changing `==` to `!=`
+- `compiler/load` `rfind` (0.6): line 115: changing `0` to `1`; line 120: changing `==` to `!=`
+- `compiler/load` `index_of` (0.667): line 195: changing `0` to `1`; line 200: changing `==` to `!=`
+- `compiler/load` `find_pkg` (0.0): line 375: changing `==` to `!=`
+- `compiler/load` `cap_ref` (0.273): line 975: changing `&&` to `||`; line 975: changing `<` to `<=`; line 975: changing `0` to `1`; line 975: changing `<` to `<=`; line 983: changing `==` to `!=`; line 983: changing `>=` to `>`; line 983: changing `46` to `47`; line 983: changing `>=` to `>`
+- `compiler/load` `cap_reach` (0.571): line 1030: changing `false` to `true`; line 1044: changing `<` to `<=`; line 1053: changing `0` to `1`
+- `compiler/load` `cap_own` (0.4): line 1083: changing `false` to `true`; line 1091: changing `<=` to `<`; line 1091: changing `<` to `<=`; line 1091: changing `7` to `8`; line 1092: dropping the assignment to `set[..]`; line 1092: changing `true` to `false`
+- `compiler/load` `cap_set` (0.6): line 1107: changing `0` to `1`; line 1114: changing `0` to `1`; line 1120: dropping the assignment to `set[..]`; line 1120: changing `true` to `false`
+- `compiler/migrate` `number` (0.667): line 263: changing `==` to `!=`; line 273: changing `<` to `<=`; line 273: changing `>` to `>=`; line 276: dropping the assignment to `n`
+- `compiler/mono` `tpl_of` (0.833): line 127: changing `==` to `!=`
+- `compiler/mono` `colon` (0.714): line 264: changing `==` to `!=`; line 264: changing `58` to `59`
+- `compiler/mono` `bind_of` (0.75): line 321: changing `==` to `!=`
+- `compiler/mono` `lift` (0.0): line 425: dropping the assignment to `x.p`; line 435: changing `0` to `1`; line 446: changing `0` to `1`; line 448: changing `0` to `1`; line 452: changing `0` to `1`; line 453: changing `1` to `2`; line 456: dropping the assignment to `x.p`
+- `compiler/mono` `pre_of` (0.091): line 468: changing `>=` to `>`; line 472: changing `<` to `<=`; line 475: dropping the assignment to `st.pres`; line 481: changing `0` to `1`; line 482: changing `0` to `1`; line 489: dropping the assignment to `e`; line 497: changing `0` to `1`; line 499: changing `0` to `1`; line 500: changing `1` to `2`; line 503: dropping the assignment to `x.p`
+- `compiler/mono` `add_vars` (0.0): line 525: changing `<` to `<=`; line 525: changing `0` to `1`; line 526: changing `0` to `1`; line 526: changing `0` to `1`; line 530: dropping the assignment to `__place8.nodes`; line 530: changing `0` to `1`; line 530: changing `1` to `2`; line 530: dropping the assignment to `x.p`; line 532: dropping the assignment to `__place9.nodes`; line 532: dropping the assignment to `x.p`
+- `compiler/mono` `set_call` (0.0): line 541: changing `<` to `<=`; line 546: dropping the assignment to `__place10.nodes`; line 546: changing `1` to `2`; line 546: dropping the assignment to `x.p`; line 547: changing `<=` to `<`; line 547: changing `0` to `1`; line 549: dropping the assignment to `m.text`; line 550: dropping the assignment to `m.kids`; line 553: dropping the assignment to `__place11.nodes`; line 553: dropping the assignment to `x.p`
+- `compiler/mono` `rewrite_call` (0.0): line 576: changing `<` to `<=`; line 580: changing `!=` to `==`; line 584: changing `0` to `1`; line 590: changing `0` to `1`; line 593: changing `==` to `!=`; line 593: changing `0` to `1`; line 602: changing `<` to `<=`
+- `compiler/mono` `passed` (0.0): line 619: changing `<` to `<=`; line 619: changing `0` to `1`; line 620: changing `0` to `1`; line 623: changing `==` to `!=`; line 628: changing `>=` to `>`; line 628: changing `0` to `1`; line 634: changing `<=` to `<`; line 634: changing `0` to `1`
+- `compiler/mono` `rewrite_tpl_call` (0.0): line 647: changing `0` to `1`; line 652: changing `0` to `1`; line 654: changing `0` to `1`; line 658: changing `0` to `1`; line 664: changing `0` to `1`; line 669: dropping the assignment to `targets`; line 673: dropping the assignment to `extra`; line 680: changing `0` to `1`; line 683: dropping the assignment to `inst`
+- `compiler/mono` `rewrite_all` (0.333): line 735: changing `<` to `<=`; line 735: changing `0` to `1`
+- `compiler/mono` `instantiate_req` (0.0): line 768: changing `0` to `1`; line 774: changing `0` to `1`; line 780: changing `0` to `1`; line 793: changing `0` to `1`; line 799: changing `0` to `1`; line 817: dropping the assignment to `fi`; line 831: changing `<=` to `<`
+- `compiler/mono` `small` (0.333): line 17: changing `<` to `<=`; line 17: changing `0` to `1`; line 18: changing `0` to `1`; line 20: changing `>` to `>=`
+- `compiler/mono` `open_at` (0.714): line 39: changing `==` to `!=`; line 39: changing `60` to `61`
+- `compiler/mono` `index_of` (0.833): line 125: changing `==` to `!=`
+- `compiler/mono` `gen_of` (0.0): line 388: dropping a `!`; line 397: changing `||` to `&&`; line 397: changing `==` to `!=`; line 397: changing `>=` to `>`; line 397: changing `0` to `1`
+- `compiler/mono` `find_bar` (0.714): line 559: changing `==` to `!=`; line 559: changing `124` to `125`
+- `compiler/parse` `is_sym` (0.5): line 90: changing `==` to `!=`
+- `compiler/parse` `fail_at` (0.333): line 178: dropping the assignment to `p.ecode`; line 179: dropping the assignment to `p.eline`; line 180: dropping the assignment to `p.ecol`; line 181: dropping the assignment to `p.emsg`
+- `compiler/parse` `qident` (0.0): line 309: changing `+` to `-`; line 310: changing `!=` to `==`
+- `compiler/parse` `child` (0.556): line 351: changing `<=` to `<`; line 351: changing `0` to `1`; line 351: changing `<=` to `<`; line 351: changing `0` to `1`
+- `compiler/parse` `next_temp` (0.0): line 368: changing `<` to `<=`; line 368: changing `4611686018427387904` to `4611686018427387905`; line 369: dropping the assignment to `p.temps`; line 369: changing `1` to `2`
+- `compiler/parse` `type_ref` (0.417): line 408: dropping a `!`; line 410: changing `true` to `false`; line 420: dropping the assignment to `kids`; line 421: dropping the assignment to `more`; line 453: changing `true` to `false`; line 463: dropping the assignment to `args`; line 464: dropping the assignment to `more`
+- `compiler/parse` `tparams` (0.0): line 485: changing `0` to `1`; line 486: changing `0` to `1`; line 487: dropping a `!`; line 493: changing `true` to `false`; line 506: dropping the assignment to `b`; line 511: dropping the assignment to `ps`; line 512: dropping the assignment to `bs`; line 513: dropping the assignment to `more`
+- `compiler/parse` `constraints` (0.0): line 542: dropping the assignment to `o`; line 543: dropping the assignment to `more`
+- `compiler/parse` `or` (0.667): line 669: dropping the assignment to `lhs`
+- `compiler/parse` `and` (0.667): line 699: dropping the assignment to `lhs`
+- `compiler/parse` `cmp_op` (0.0): line 710: changing `||` to `&&`; line 710: changing `||` to `&&`; line 710: changing `||` to `&&`; line 710: changing `||` to `&&`; line 710: changing `||` to `&&`; line 710: changing `==` to `!=`; line 710: changing `==` to `!=`; line 710: changing `==` to `!=`; line 710: changing `==` to `!=`; line 710: changing `==` to `!=`; line 710: changing `==` to `!=`
+- `compiler/parse` `cmp` (0.667): line 744: changing `==` to `!=`; line 753: changing `!=` to `==`
+- `compiler/parse` `add_expr` (0.25): line 775: changing `||` to `&&`; line 783: dropping the assignment to `op`; line 790: dropping the assignment to `lhs`
+- `compiler/parse` `mul_op` (0.0): line 801: changing `||` to `&&`; line 801: changing `||` to `&&`; line 801: changing `==` to `!=`; line 801: changing `==` to `!=`; line 801: changing `==` to `!=`
+- `compiler/parse` `mul` (0.5): line 826: changing `!=` to `==`; line 838: dropping the assignment to `lhs`
+- `compiler/parse` `is_min_lit` (0.333): line 849: changing `==` to `!=`; line 849: changing `-9223372036854775808` to `-9223372036854775807`
+- `compiler/parse` `unary` (0.5): line 871: dropping the assignment to `n.num`; line 871: changing `-9223372036854775808` to `-9223372036854775807`
+- `compiler/parse` `postfix` (0.222): line 909: changing `||` to `&&`; line 936: changing `||` to `&&`; line 936: changing `||` to `&&`; line 936: changing `==` to `!=`; line 936: changing `==` to `!=`; line 950: dropping the assignment to `kids`; line 954: changing `==` to `!=`
+- `compiler/parse` `pattern` (0.3): line 974: changing `||` to `&&`; line 977: dropping the assignment to `w`; line 987: changing `==` to `!=`; line 994: dropping a `!`; line 996: changing `true` to `false`; line 1008: dropping the assignment to `binds`; line 1009: dropping the assignment to `more`
+- `compiler/parse` `call_args` (0.0): line 1033: dropping a `!`; line 1034: changing `true` to `false`; line 1048: dropping the assignment to `args`; line 1054: dropping the assignment to `args`; line 1056: dropping the assignment to `more`
+- `compiler/parse` `primary` (0.4): line 1080: changing `==` to `!=`; line 1080: changing `-9223372036854775808` to `-9223372036854775807`; line 1085: dropping the assignment to `n.num`
+- `compiler/parse` `sym_expr` (0.083): line 1123: changing `||` to `&&`; line 1123: changing `==` to `!=`; line 1123: changing `==` to `!=`; line 1128: changing `==` to `!=`; line 1137: changing `==` to `!=`; line 1142: changing `==` to `!=`; line 1147: changing `==` to `!=`; line 1152: changing `==` to `!=`; line 1157: changing `||` to `&&`; line 1157: changing `==` to `!=`; line 1157: changing `==` to `!=`
+- `compiler/parse` `array_expr` (0.222): line 1176: dropping a `!`; line 1178: changing `true` to `false`; line 1188: dropping the assignment to `elems`; line 1189: dropping the assignment to `more`; line 1191: changing `&&` to `||`; line 1192: dropping the assignment to `more`; line 1192: changing `false` to `true`
+- `compiler/parse` `match_expr` (0.286): line 1263: changing `true` to `false`; line 1264: changing `&&` to `||`; line 1264: dropping a `!`; line 1282: dropping the assignment to `kids`; line 1283: dropping the assignment to `more`
+- `compiler/parse` `lambda_expr` (0.6): line 1311: dropping a `!`; line 1313: changing `true` to `false`; line 1334: dropping the assignment to `more`; line 1361: dropping the assignment to `reqs`
+- `compiler/parse` `if_expr` (0.571): line 1418: changing `1` to `2`; line 1422: dropping the assignment to `b`; line 1431: dropping the assignment to `b`
+- `compiler/parse` `name_expr` (0.167): line 1472: changing `46` to `47`; line 1472: changing `false` to `true`; line 1474: changing `&&` to `||`; line 1473: changing `&&` to `||`; line 1474: changing `1` to `2`; line 1474: changing `&&` to `||`; line 1474: changing `!=` to `==`; line 1474: changing `1` to `2`; line 1474: changing `2` to `3`; line 1475: dropping a `!`
+- `compiler/parse` `lit_fields` (0.0): line 1504: changing `true` to `false`; line 1505: changing `&&` to `||`; line 1505: dropping a `!`; line 1524: dropping the assignment to `fields`; line 1525: dropping the assignment to `more`
+- `compiler/parse` `stmt_node` (0.0): line 1540: dropping the assignment to `n.aux`
+- `compiler/parse` `block` (0.636): line 1561: dropping a `!`; line 1580: dropping the assignment to `stmts`; line 1583: dropping the assignment to `p.pre`; line 1584: dropping the assignment to `stmts`
+- `compiler/parse` `if_stmt` (0.5): line 1637: changing `1` to `2`; line 1646: dropping the assignment to `else_b`; line 1648: dropping the assignment to `else_b`; line 1654: dropping the assignment to `else_b`
+- `compiler/parse` `stmt` (0.273): line 1669: changing `||` to `&&`; line 1703: changing `2` to `3`; line 1715: changing `&&` to `||`; line 1715: changing `2` to `3`; line 1771: changing `!=` to `==`; line 1781: changing `&&` to `||`; line 1781: changing `2` to `3`; line 1796: changing `&&` to `||`
+- `compiler/parse` `expr_stmt` (0.0): line 1842: changing `<=` to `<`; line 1842: changing `0` to `1`; line 1842: changing `==` to `!=`; line 1842: changing `1` to `2`
+- `compiler/parse` `while_stmt` (0.2): line 1878: changing `||` to `&&`; line 1885: changing `1` to `2`; line 1886: changing `&&` to `||`; line 1886: dropping a `!`; line 1890: dropping the assignment to `e`; line 1892: dropping the assignment to `e`; line 1898: dropping the assignment to `invs`; line 1900: dropping the assignment to `dec`
+- `compiler/parse` `for_stmt` (0.5): line 1982: changing `>=` to `>`; line 2008: dropping the assignment to `all`; line 2014: dropping the assignment to `one.num`
+- `compiler/parse` `assigner` (0.0): line 2055: changing `&&` to `||`; line 2055: changing `||` to `&&`; line 2055: changing `==` to `!=`; line 2055: changing `==` to `!=`; line 2055: changing `==` to `!=`
+- `compiler/parse` `match_stmt` (0.6): line 2084: dropping a `!`; line 2102: dropping the assignment to `kids`
+- `compiler/parse` `select_stmt` (0.143): line 2130: dropping a `!`; line 2140: changing `1` to `2`; line 2141: changing `==` to `!=`; line 2141: changing `1` to `2`; line 2160: dropping the assignment to `head`; line 2166: changing `0` to `1`
+- `compiler/parse` `assign_path` (0.0): line 2218: dropping the assignment to `root`; line 2223: dropping the assignment to `cur`; line 2252: changing `&&` to `||`; line 2280: dropping the assignment to `init`
+- `compiler/parse` `assign_step` (0.0): line 2310: changing `==` to `!=`; line 2310: changing `0` to `1`
+- `compiler/parse` `type_alias` (0.833): line 2353: dropping the assignment to `n.num`
+- `compiler/parse` `capability_decl` (0.429): line 2384: changing `true` to `false`; line 2396: dropping the assignment to `members`; line 2397: dropping the assignment to `more`; line 2400: dropping the assignment to `n.num`
+- `compiler/parse` `struct_decl` (0.417): line 2432: dropping the assignment to `derives`; line 2444: changing `&&` to `||`; line 2464: dropping the assignment to `more`; line 2471: dropping the assignment to `n.num`; line 2474: changing `>` to `>=`; line 2475: dropping the assignment to `p.gdecl`; line 2477: dropping the assignment to `p.gbounds`
+- `compiler/parse` `enum_decl` (0.273): line 2510: dropping the assignment to `derives`; line 2521: changing `true` to `false`; line 2522: dropping a `!`; line 2537: changing `true` to `false`; line 2547: dropping the assignment to `tys`; line 2566: dropping the assignment to `n.aux`; line 2569: dropping the assignment to `p.gdecl`; line 2571: dropping the assignment to `p.gbounds`
+- `compiler/parse` `fn_decl` (0.333): line 2601: dropping the assignment to `p.tvars`; line 2631: changing `1` to `2`; line 2650: dropping the assignment to `ret`; line 2668: dropping the assignment to `reqs`; line 2672: dropping the assignment to `dec`; line 2679: dropping the assignment to `body`; line 2689: dropping the assignment to `n.num`; line 2693: dropping the assignment to `p.gparams`
+- `compiler/parse` `example_decl` (0.5): line 2724: dropping the assignment to `n.aux`; line 2725: dropping the assignment to `n.num`
+- `compiler/parse` `protocol_decl` (0.5): line 2773: changing `||` to `&&`; line 2784: dropping the assignment to `drafts`; line 2790: dropping the assignment to `invs`; line 2793: dropping a `!`
+- `compiler/parse` `state_vars` (0.0): line 2841: dropping the assignment to `vars`
+- `compiler/parse` `actor_decl` (0.455): line 2890: changing `||` to `&&`; line 2897: changing `0` to `1`; line 2907: dropping the assignment to `view`; line 2913: dropping the assignment to `drafts`; line 2919: dropping the assignment to `invs`; line 2927: changing `0` to `1`
+- `compiler/parse` `handler_decl` (0.6): line 2957: dropping a `!`; line 2959: changing `true` to `false`; line 2979: dropping the assignment to `own`; line 2980: dropping the assignment to `more`
+- `compiler/parse` `assemble_actor` (0.0): line 3017: dropping the assignment to `p.decls`; line 3024: changing `0` to `1`; line 3045: dropping the assignment to `kids`; line 3049: dropping the assignment to `n.aux`
+- `compiler/parse` `actor_init` (0.5): line 3080: dropping the assignment to `ens`
+- `compiler/parse` `finish_handler` (0.375): line 3100: changing `0` to `1`; line 3108: dropping the assignment to `params`; line 3120: dropping the assignment to `reqs`; line 3138: dropping the assignment to `args`; line 3142: dropping the assignment to `reqs`
+- `compiler/parse` `state_nodes` (0.111): line 3172: changing `0` to `1`; line 3173: changing `1` to `2`; line 3175: dropping the assignment to `sv.fields`; line 3177: dropping the assignment to `sv.inits`; line 3179: dropping the assignment to `sp.num`; line 3179: changing `1` to `2`; line 3181: dropping the assignment to `sv.sparams`; line 3183: dropping the assignment to `sv.vparams`
+- `compiler/parse` `state_struct` (0.0): line 3214: dropping the assignment to `sn.num`; line 3216: dropping the assignment to `p.decls`
+- `compiler/parse` `init_fn` (0.0): line 3231: dropping the assignment to `p.decls`
+- `compiler/parse` `assemble_protocol` (0.667): line 3253: dropping the assignment to `invfns`; line 3274: dropping the assignment to `kids`
+- `compiler/parse` `protocol_inv` (0.0): line 3303: dropping the assignment to `calls`; line 3312: dropping the assignment to `p.decls`
+- `compiler/parse` `action_views` (0.333): line 3324: changing `0` to `1`; line 3325: changing `1` to `2`; line 3332: dropping the assignment to `gps`; line 3340: dropping the assignment to `p.decls`
+- `compiler/parse` `action_decl` (0.3): line 3386: dropping a `!`; line 3399: changing `0` to `1`; line 3401: changing `1` to `2`; line 3402: changing `0` to `1`; line 3412: dropping the assignment to `reqs`; line 3433: dropping the assignment to `reqs`; line 3447: dropping the assignment to `kids`
+- `compiler/parse` `finish_action` (0.75): line 3470: changing `0` to `1`; line 3491: dropping the assignment to `reqs`
+- `compiler/parse` `action_param` (0.556): line 3547: dropping a `!`; line 3580: dropping the assignment to `over`; line 3585: changing `0` to `1`; line 3588: changing `0` to `1`
+- `compiler/parse` `invariant_decl` (0.75): line 3621: dropping the assignment to `p.decls`
+- `compiler/parse` `gen_fn_e` (0.0): line 3648: dropping the assignment to `n.aux`; line 3649: dropping the assignment to `n.num`
+- `compiler/parse` `conj` (0.6): line 3669: changing `1` to `2`; line 3675: dropping the assignment to `e`
+- `compiler/parse` `refs_of` (0.778): line 3691: changing `<=` to `<`; line 3692: dropping the assignment to `r`
+- `compiler/parse` `call_on` (0.5): line 3720: dropping the assignment to `args`; line 3731: dropping the assignment to `args`
+- `compiler/parse` `call_like` (0.333): line 3762: changing `0` to `1`; line 3772: dropping the assignment to `args`
+- `compiler/parse` `import_decl` (0.125): line 3801: changing `!=` to `==`; line 3809: changing `==` to `!=`; line 3810: dropping the assignment to `a`; line 3810: changing `47` to `48`; line 3810: changing `true` to `false`; line 3812: dropping the assignment to `p.aliases`; line 3814: dropping the assignment to `n.aux`
+- `compiler/parse` `decl` (0.364): line 3852: changing `||` to `&&`; line 3857: dropping the assignment to `kind`; line 3859: dropping a `!`; line 3865: dropping a `!`; line 3872: changing `||` to `&&`; line 3875: dropping the assignment to `kind`; line 3878: dropping a `!`
+- `compiler/parse` `program` (0.0): line 3922: dropping the assignment to `p.decls`; line 3925: dropping a `!`; line 3930: changing `0` to `1`; line 3933: dropping the assignment to `public`; line 3933: changing `1` to `2`; line 3947: dropping the assignment to `p.decls`
+- `compiler/parse` `parse` (0.0): line 3959: changing `0` to `1`; line 3959: changing `0` to `1`; line 3960: changing `0` to `1`; line 3961: changing `0` to `1`; line 3963: changing `0` to `1`; line 3966: changing `0` to `1`
+- `compiler/parse` `hex` (0.0): line 4005: changing `<` to `<=`; line 4005: changing `10` to `11`; line 4006: changing `+` to `-`; line 4006: changing `48` to `49`; line 4008: changing `-` to `+`; line 4008: changing `+` to `-`; line 4008: changing `97` to `98`; line 4008: changing `10` to `11`
+- `compiler/verify` `drop_last` (0.6): line 117: changing `0` to `1`; line 117: changing `0` to `1`
+- `compiler/verify` `big_divq` (0.0): line 995: changing `0` to `1`; line 996: changing `60` to `61`; line 998: changing `>=` to `>`; line 1002: changing `>=` to `>`; line 1002: changing `0` to `1`; line 1003: dropping the assignment to `r`; line 1006: dropping the assignment to `q`; line 1009: dropping the assignment to `t`
+- `compiler/verify` `shortest` (0.25): line 1096: changing `-` to `+`; line 1099: changing `+` to `-`; line 1101: changing `0` to `1`; line 1104: changing `400` to `401`; line 1120: dropping the assignment to `k`; line 1125: changing `<=` to `<`; line 1134: changing `&&` to `||`; line 1135: changing `+` to `-`; line 1142: changing `+` to `-`
+- `compiler/verify` `colon_from` (0.6): line 1318: changing `==` to `!=`; line 1318: changing `58` to `59`
+- `compiler/verify` `clamp_ms` (0.333): line 904: changing `<` to `<=`; line 904: changing `1` to `2`; line 905: changing `1` to `2`; line 907: changing `>` to `>=`
+- `compiler/verify` `str_hash` (0.222): line 46: changing `0` to `1`; line 48: changing `>=` to `>`; line 54: dropping the assignment to `h`; line 54: changing `31` to `32`; line 54: changing `31` to `32`; line 54: changing `2` to `3`; line 62: changing `31` to `32`
+- `compiler/verify` `ix_bucket` (0.0): line 74: changing `4096` to `4097`; line 74: changing `16777216` to `16777217`
+- `compiler/verify` `ix_grow` (0.0): line 150: changing `2` to `3`; line 151: changing `1` to `2`; line 152: changing `1` to `2`; line 159: changing `0` to `1`; line 162: dropping the assignment to `heads[..]`; line 166: dropping the assignment to `ix.heads`
+- `compiler/verify` `free_short` (0.0): line 627: changing `>=` to `>`; line 627: changing `0` to `1`
+- `compiler/verify` `tref_index` (0.833): line 644: changing `==` to `!=`
+- `compiler/verify` `reach` (0.125): line 735: changing `false` to `true`; line 736: changing `<` to `<=`; line 740: changing `0` to `1`; line 746: changing `<=` to `<`; line 754: changing `<=` to `<`; line 754: dropping a `!`; line 755: changing `true` to `false`
+- `compiler/verify` `struct_of` (0.0): line 926: changing `<=` to `<`; line 926: changing `0` to `1`
+- `compiler/verify` `enum_of` (0.0): line 936: changing `<=` to `<`; line 936: changing `0` to `1`
+- `compiler/verify` `env_get` (0.667): line 1284: changing `==` to `!=`
+- `compiler/verify` `starts` (0.333): line 1412: changing `>` to `>=`; line 1420: changing `!=` to `==`; line 1421: changing `false` to `true`; line 1425: changing `true` to `false`
+- `compiler/verify` `find_fn` (0.0): line 2177: changing `<=` to `<`; line 2177: changing `0` to `1`
+- `compiler/verify` `big_mul10_add` (0.583): line 3953: changing `0` to `1`; line 3962: dropping the assignment to `carry`; line 3962: changing `16777216` to `16777217`; line 3965: changing `>` to `>=`; line 3965: changing `0` to `1`
+- `compiler/verify` `big_shl_small` (0.667): line 3976: changing `1` to `2`; line 3988: changing `0` to `1`; line 3997: changing `16777216` to `16777217`; line 4000: changing `>` to `>=`
+- `compiler/verify` `big_half` (0.7): line 4030: changing `0` to `1`; line 4036: changing `0` to `1`; line 4040: changing `2` to `3`
+- `compiler/verify` `limb` (0.4): line 4049: changing `<=` to `<`; line 4049: changing `0` to `1`; line 4052: changing `0` to `1`
+- `compiler/verify` `big_bits` (0.636): line 4117: changing `>` to `>=`; line 4127: changing `0` to `1`; line 4129: changing `0` to `1`; line 4133: changing `2` to `3`
+- `compiler/verify` `big_divmod` (0.0): line 4167: changing `0` to `1`; line 4168: changing `55` to `56`; line 4170: changing `>=` to `>`; line 4174: changing `>=` to `>`; line 4174: changing `0` to `1`; line 4175: dropping the assignment to `r`; line 4178: dropping the assignment to `q`; line 4181: dropping the assignment to `t`
+- `compiler/verify` `pow2_of` (0.455): line 4191: changing `<` to `<=`; line 4191: changing `0` to `1`; line 4191: changing `62` to `63`; line 4192: changing `0` to `1`; line 4194: changing `1` to `2`; line 4200: changing `<=` to `<`
+- `compiler/verify` `step_of` (0.0): line 5921: changing `==` to `!=`
+- `compiler/verify` `live` (0.6): line 6282: dropping a `!`; line 6283: changing `>=` to `>`; line 6283: changing `0` to `1`; line 6286: dropping the assignment to `at`
+- `compiler/testrun` `capacity` (0.625): line 546: changing `<` to `<=`; line 546: changing `1` to `2`; line 547: changing `1` to `2`
+- `compiler/testrun` `more` (0.25): line 560: changing `>=` to `>`; line 560: changing `1000000000` to `1000000001`; line 563: changing `1` to `2`
+
+## Other warnings
+

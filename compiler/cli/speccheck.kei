@@ -565,10 +565,12 @@ struct SpecRep {
     unsatisfiable: Bool,
     results: [Str],
     mutated: [verify.SpecMutant],
+    // an example whose assertions hold whatever its calls pass
+    restates: Bool,
 }
 
 // A probe to ask: of function `fi`, `kind` 0 vacuity, 1 trivial `k`, 2
-// mutant `k`, 3 unsatisfiable.
+// mutant `k`, 3 unsatisfiable, 4 an example restates contracts.
 struct Probe {
     fi: Int,
     kind: Int,
@@ -659,7 +661,8 @@ pub fn spec_check_cmd(io: Io, args: [Str]) -> Int {
         }
         k = k + 1
     }
-    let fns = verify.spec_fns(f.units, commas(os.env(io, "KEI_ONLY")))
+    let only = commas(os.env(io, "KEI_ONLY"))
+    let fns = append_fns(verify.spec_fns(f.units, only), verify.spec_examples(f.units, only))
     let rs = spec_reports(io, server_argv(pk.argv, probe_timeout(timeout)), fns, v.reps, cores)
     let missing = rs.missing
     let reps = rs.reps
@@ -675,7 +678,7 @@ pub fn spec_check_cmd(io: Io, args: [Str]) -> Int {
         if reps[r].vacuous == 1 {
             ok = false
         }
-        if !rep_proved(v.reps, reps[r].f.name) {
+        if !reps[r].f.is_example && !rep_proved(v.reps, reps[r].f.name) {
             unproved = push(unproved, reps[r].f.name)
         }
         r = r + 1
@@ -693,12 +696,20 @@ pub fn spec_check_cmd(io: Io, args: [Str]) -> Int {
         }
         var fs = array(0, json.Null)
         fs = []
+        var es = array(0, json.Null)
+        es = []
         r = 0
         while r < len(reps)
             invariant 0 <= r
             decreases len(reps) - r
         {
-            fs = push(fs, spec_json(reps[r]))
+            if reps[r].f.is_example {
+                var eo = [member("name", text(reps[r].f.name))]
+                eo = push(eo, member("restates_contracts", json.Bool(reps[r].restates)))
+                es = push(es, json.Obj(eo))
+            } else {
+                fs = push(fs, spec_json(reps[r]))
+            }
             r = r + 1
         }
         var np = array(0, json.Null)
@@ -712,6 +723,7 @@ pub fn spec_check_cmd(io: Io, args: [Str]) -> Int {
             u = u + 1
         }
         var ms = [member("diagnostics", json.Arr(ds))]
+        ms = push(ms, member("examples", json.Arr(es)))
         ms = push(ms, member("functions", json.Arr(fs)))
         ms = push(ms, member("not_proved", json.Arr(np)))
         ms = push(ms, member("ok", json.Bool(ok)))
@@ -799,7 +811,7 @@ struct SpecReports {
 // Ask the probes of the functions fns (mutants only of those proved, as
 // `proofs` say) and gather what they say.
 fn spec_reports(io: Io, argv: [Str], fns: [verify.SpecFn], proofs: [Rep], cores: Int) -> SpecReports {
-    var reps = array(0, SpecRep { f: verify.SpecFn { name: "", unit: 0, line: 0, col: 0, nreq: 0, posts: [], mutants: [] }, vacuous: -1, trivial: [], unsatisfiable: false, results: [], mutated: [] })
+    var reps = array(0, SpecRep { f: verify.SpecFn { name: "", unit: 0, line: 0, col: 0, nreq: 0, posts: [], mutants: [], is_example: false }, vacuous: -1, trivial: [], unsatisfiable: false, results: [], mutated: [], restates: false })
     reps = []
     var probes = array(0, Probe { fi: 0, kind: 0, k: 0, item: "" })
     probes = []
@@ -812,8 +824,11 @@ fn spec_reports(io: Io, argv: [Str], fns: [verify.SpecFn], proofs: [Rep], cores:
         var none = array(0, "")
         var mutated = array(0, verify.SpecMutant { site: 0, what: "", line: 0, col: 0 })
         mutated = []
-        reps = push(reps, SpecRep { f: f, vacuous: -1, trivial: [], unsatisfiable: false, results: none, mutated: mutated })
-        if f.nreq > 0 {
+        reps = push(reps, SpecRep { f: f, vacuous: -1, trivial: [], unsatisfiable: false, results: none, mutated: mutated, restates: false })
+        if f.is_example {
+            probes = push(probes, Probe { fi: i, kind: 4, k: 0, item: "restates:0:" + f.name })
+        }
+        if f.nreq > 0 && !f.is_example {
             probes = push(probes, Probe { fi: i, kind: 0, k: 0, item: "vacuity:0:" + f.name })
         }
         var k = 0
@@ -827,7 +842,7 @@ fn spec_reports(io: Io, argv: [Str], fns: [verify.SpecFn], proofs: [Rep], cores:
         if len(f.posts) > 0 {
             probes = push(probes, Probe { fi: i, kind: 3, k: 0, item: "unsatisfiable:0:" + f.name })
         }
-        if rep_proved(proofs, f.name) {
+        if rep_proved(proofs, f.name) && !f.is_example {
             var m = 0
             while m < len(f.mutants)
                 invariant 0 <= m
@@ -865,6 +880,8 @@ fn spec_reports(io: Io, argv: [Str], fns: [verify.SpecFn], proofs: [Rep], cores:
                 }
             } else if pb.kind == 3 {
                 rep.unsatisfiable = a.has && a.status == "proved"
+            } else if pb.kind == 4 {
+                rep.restates = a.has && a.status == "proved"
             } else if 0 <= pb.k && pb.k < len(rep.f.mutants) {
                 var res = "inconclusive"
                 if !a.has {
@@ -1156,8 +1173,8 @@ fn spec_json(r: SpecRep) -> json.Json {
 }
 
 // The diagnostics of the reports: vacuous `requires`
-// are errors; impossible or trivial `ensures` and surviving mutants are
-// warnings.
+// are errors; impossible or trivial `ensures`, surviving mutants and
+// examples that restate contracts are warnings.
 fn spec_notes(reps: [SpecRep], units: [load.Unit]) -> [Note] {
     var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
     ns = []
@@ -1171,6 +1188,11 @@ fn spec_notes(reps: [SpecRep], units: [load.Unit]) -> [Note] {
         var file = ""
         if 0 <= f.unit && f.unit < len(units) {
             file = units[f.unit].file
+        }
+        if x.restates {
+            var n = note(load.Diag { code: "K0309", file: file, line: f.line, col: f.col, msg: "the assertions of example `" + f.name + "` hold whatever its calls pass: it restates the contracts instead of showing a case", hint: "assert what the contracts leave open for these arguments, such as the exact result, so the example pins down a behavior", reason: "" })
+            n.severity = "warning"
+            ns = push(ns, n)
         }
         if x.vacuous == 1 {
             ns = push(ns, note(load.Diag { code: "K0304", file: file, line: f.line, col: f.col, msg: "the `requires` of `" + f.name + "` admit no input: every proof about it is vacuous", hint: "the preconditions contradict each other or the parameter types; remove or fix the contradiction", reason: "" }))
@@ -1217,4 +1239,17 @@ fn spec_notes(reps: [SpecRep], units: [load.Unit]) -> [Note] {
         r = r + 1
     }
     return ns
+}
+
+fn append_fns(xs: [verify.SpecFn], ys: [verify.SpecFn]) -> [verify.SpecFn] {
+    var out = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i
+        decreases len(ys) - i
+    {
+        out = push(out, ys[i])
+        i = i + 1
+    }
+    return out
 }

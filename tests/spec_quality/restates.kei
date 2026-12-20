@@ -1,0 +1,24 @@
+// Examples for the spec check (roadmap V15): `sign_only` asserts only what
+// the `ensures` of `abs` give for any input, `exact` pins down a result.
+
+fn abs(x: Int) -> Int
+    requires x > -1000000
+    ensures result >= 0
+    ensures result == x || result == -x
+{
+    if x < 0 {
+        return -x
+    }
+    return x
+}
+
+example sign_only {
+    let r = abs(-3)
+    assert r >= 0
+}
+
+example exact {
+    let r = abs(-3)
+    assert r == 3 || r == -3
+    assert r == 3
+}

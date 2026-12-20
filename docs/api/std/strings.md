@@ -11,6 +11,7 @@ as a position by mistake.
 ## Contents
 
 - [`Cut`](#cut)
+- [`count_from`](#count_from)
 - [`has_prefix`](#has_prefix)
 - [`has_suffix`](#has_suffix)
 - [`at`](#at)
@@ -47,6 +48,19 @@ pub struct Cut {
     after: Str,
 }
 ```
+
+## Specifications
+
+### `count_from`
+
+```kei
+pub spec fn count_from(s: Str, sub: Str, i: Int) -> Int decreases if i < 0 || len(sub) < 1 { 0 } else { len(s) - i + 1 } {
+    return if i < 0 || len(sub) < 1 || i > len(s) - len(sub) { 0 } else if substr(s, i, i + len(sub)) == sub { 1 + count_from(s, sub, i + len(sub)) } else { count_from(s, sub, i + 1) }
+}
+```
+
+The number of non-overlapping occurrences of sub in s from i on, taken
+from the left.
 
 ## Functions
 
@@ -90,7 +104,7 @@ sub occurs in s at i.
 
 ```kei
 pub fn index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
+    ensures match result { Some(i) => at(s, sub, i) && (forall k in 0..i: !at(s, sub, k)), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
 ```
 
 The first position of sub in s (0 for an empty sub).
@@ -99,7 +113,7 @@ The first position of sub in s (0 for an empty sub).
 
 ```kei
 pub fn last_index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
+    ensures match result { Some(i) => at(s, sub, i) && (forall k in i + 1..len(s) + 1: !at(s, sub, k)), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
 ```
 
 The last position of sub in s (len(s) for an empty sub).
@@ -125,6 +139,7 @@ pub fn contains(s: Str, sub: Str) -> Bool
 pub fn count(s: Str, sub: Str) -> Int
     requires 1 <= len(sub)
     ensures 0 <= result && result <= len(s)
+    ensures result == count_from(s, sub, 0)
 ```
 
 The number of non-overlapping occurrences of sub (which must not be empty).
@@ -135,6 +150,7 @@ The number of non-overlapping occurrences of sub (which must not be empty).
 pub fn split(s: Str, sep: Str) -> [Str]
     requires 1 <= len(sep)
     ensures 1 <= len(result) && len(result) <= len(s) + 1
+    ensures len(result) == count_from(s, sep, 0) + 1
 ```
 
 The parts of s between occurrences of sep (which must not be empty).

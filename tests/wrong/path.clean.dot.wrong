@@ -1,0 +1,4 @@
+// Every path is ".".
+{
+    return "."
+}

@@ -1,0 +1,14 @@
+// The last occurrence instead of the first.
+{
+    var i = len(s) - len(sub)
+    while i >= 0
+        invariant i <= len(s) - len(sub) && (forall k in i + 1..len(s) + 1: !at(s, sub, k))
+        decreases i + 1
+    {
+        if substr(s, i, i + len(sub)) == sub {
+            return Some(i)
+        }
+        i = i - 1
+    }
+    return None
+}
