@@ -1,4 +1,4 @@
-/* keifront, compiled by itself from compiler/ (sources 409f8081fe056fbc); `kei __seed` writes it */
+/* keifront, compiled by itself from compiler/ (sources 7e8ff32f0ad904b7); `kei __seed` writes it */
 #define KEI_THREADS 1
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* accept4 */
@@ -139173,7 +139173,7 @@ static kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_
     {
         bool k_c23177 = kei_str_eq(v_code, KEI_LIT("K0302", 5));
         if (k_c23177) {
-            kei_arr * k_ret23178 = KEI_LIT("Verification inconclusive: the SMT solver used up its resource limit or returned unknown. The limit is counted in the solver's own steps, not in time (10,000,000 by default, `--timeout MS` gives 1000 per millisecond, and 30 times as many for floating-point terms), so the same Z3 gives the same verdict on every machine. Strengthen invariants or split the function; raising `--timeout` is an escape that `kei cert` records.", 423);
+            kei_arr * k_ret23178 = KEI_LIT("Verification inconclusive: the SMT solver used up its resource limit or returned unknown. The limit is counted in the solver's own steps, not in time (1000 per millisecond of `--timeout MS`, so 10,000,000 by default, and 30 times that for queries with floating-point terms), so the same Z3 gives the same verdict on every machine. Strengthen invariants or split the function. Raising `--timeout` also raises the limit, and `kei cert` records it as an escape hatch.", 464);
             return k_ret23178;
         }
     }
