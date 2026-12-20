@@ -1,0 +1,5 @@
+[
+  {"name": "the small inputs in order find a bug that random inputs miss", "args": ["test", "tests/pbtgen/run3.kei"], "exit": 1, "stderr_has": ["minimal input: {\"xs\":[-1,0,1]}"]},
+  {"name": "inputs the precondition turns away are shown apart from the cases", "args": ["test", "tests/pbtgen/clamp.kei"], "exit": 0, "stderr_has": ["(1000 cases: 40 small inputs in order, ", "more inputs did not meet `requires`)"]},
+  {"name": "the JSON result counts the small inputs", "sh": "$KEI test --json tests/pbtgen/clamp.kei | grep -c '\"enumerated\": 40'", "exit": 0, "stdout": "1\n"}
+]

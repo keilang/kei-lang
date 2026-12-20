@@ -1,6 +1,6 @@
 
 static int64_t kg_int_(void) { return kr_int(); }
-static bool kg_bool_(void) { return (kr_next() & 1) != 0; }
+static bool kg_bool_(void) { return kr_enum ? kr_below(2) != 0 : (kr_next() & 1) != 0; }
 static void kp_int_(int64_t v) { printf("%lld", (long long)v); }
 static void kp_bool_(bool v) { printf(v ? "true" : "false"); }
 static int ks_int_(int64_t v, int k, int64_t *out) {
@@ -17,6 +17,7 @@ static int ks_bool_(bool v, int k, bool *out) { if (v && k == 0) { *out = false;
 static double kg_f64_(void) {
     static const double e[] = { 0.0, -0.0, 1.0, -1.0, 0.5, 0.1, 2.0, 1.7976931348623157e308, -1.7976931348623157e308,
         2.2250738585072014e-308, 4.9406564584124654e-324, -4.9406564584124654e-324, 9007199254740992.0, 1e16, 3.0 };
+    if (kr_enum) { static const double s[] = { 0.0, 1.0, -1.0 }; return s[kr_below(3)]; }
     uint64_t c = kr_next() % 4;
     if (c == 0) return e[kr_next() % (sizeof e / sizeof e[0])];
     if (c == 1) return (double)((int64_t)(kr_next() % 2001) - 1000) / (double)(1 + kr_next() % 16);
@@ -36,6 +37,11 @@ static int ks_f64_(double v, int k, double *out) {
 }
 static kei_arr *kg_str_(void) {
     static const char pool[] = "aZ0 _-+*/=<>(){}[]\"\\\n\tx9";
+    if (kr_enum) {
+        int64_t m = (int64_t)kr_below(3); kei_arr *s = kei_arr_alloc(m, 1, 0);
+        for (int64_t i = 0; i < m; i++) s->data[i] = (unsigned char)('a' + kr_below(2));
+        return s;
+    }
     uint64_t c = kr_next() % 10; int64_t n = c == 0 ? 0 : (int64_t)(kr_next() % (c < 8 ? 6 : 24));
     kei_arr *a = kei_arr_alloc(n, 1, 0);
     for (int64_t i = 0; i < n; i++) a->data[i] = (kr_next() % 8 == 0) ? (unsigned char)(kr_next() % 256) : (unsigned char)pool[kr_next() % (sizeof pool - 1)];
@@ -45,7 +51,7 @@ static kei_arr *kg_str_(void) {
    its length (a key, a nonce) */
 static kei_arr *kg_str_len(int64_t n) {
     kei_arr *a = kei_arr_alloc(n, 1, 0);
-    for (int64_t i = 0; i < n; i++) a->data[i] = (unsigned char)(kr_next() % 256);
+    for (int64_t i = 0; i < n; i++) a->data[i] = (unsigned char)(kr_enum ? 'a' + kr_below(2) : kr_next() % 256);
     return a;
 }
 static void kp_str_(kei_arr *s) {

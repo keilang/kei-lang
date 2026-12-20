@@ -262,7 +262,7 @@ pub fn harness_types(g: Prog) -> Str {
     }
     // recursive types (roadmap L3): generators past this depth pick the
     // variant with the fewest fields and empty arrays, so values stay finite
-    var o = "static int kr_depth;\n#define KR_MAX_DEPTH 6\n"
+    var o = "static int kr_depth;\n#define KR_MAX_DEPTH 6\n#define KR_ENUM_CODES 4096\n"
     var all = types
     i = 0
     while i < len(elems)
@@ -330,7 +330,7 @@ fn alias_gens(g: Prog) -> Str {
                 // satisfying the type
                 o = o + "static " + ct + " kg_" + bid + "_" + n + "(void);\n"
                 o = o + "static kei_arr *kg_arr_" + bid + "_arr_" + n
-                    + "(void) { uint64_t c = kr_next() % 10; int64_t len = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24)); kei_arr *a = kei_arr_alloc(len, sizeof("
+                    + "(void) { uint64_t c = kr_enum ? 1 : kr_next() % 10; int64_t len = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : kr_enum ? (int64_t)kr_below(4) : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24)); kei_arr *a = kei_arr_alloc(len, sizeof("
                     + ct + "), 0); for (int64_t i = 0; i < len; i++) ((" + ct + " *)a->data)[i] = kg_" + bid + "_" + n + "(); return a; }\n"
                 o = o + "static void kp_arr_" + bid + "_arr_" + n + "(kei_arr *a) { kp_arr_" + bid + "_(a); }\n"
                 o = o + "static int ks_arr_" + bid + "_arr_" + n + "(kei_arr *a, int k, kei_arr **out) { return k < a->len ? ks_arr_" + bid + "_(a, k, out) : 0; }\n"
@@ -341,15 +341,21 @@ fn alias_gens(g: Prog) -> Str {
                 // fixed-width integers (ADR 0017): the whole range, edges included
                 let lo = fw.lo
                 let hi = fw.hi
+                // small inputs in order: 0, 1 and the two ends (the lower end
+                // is 0 for the unsigned types)
+                var small = "0, 1, " + lo + ", " + hi
+                if lo == "0" {
+                    small = "0, 1, " + hi
+                }
                 o = o + "static int64_t kg_" + bid + "_" + n + "(void) { static const int64_t e[] = { " + lo + ", " + lo + " + 1, " + hi + " - 1, " + hi
-                    + ", 0, 1 }; uint64_t c = kr_next() % 4; if (c == 0) return e[kr_next() % 6]; if (c == 1) { int64_t x = (int64_t)(kr_next() % 21) - 10; if (x >= " + lo
+                    + ", 0, 1 }; if (kr_enum) { static const int64_t s[] = { " + small + " }; return s[kr_below(sizeof s / sizeof s[0])]; } uint64_t c = kr_next() % 4; if (c == 0) return e[kr_next() % 6]; if (c == 1) { int64_t x = (int64_t)(kr_next() % 21) - 10; if (x >= " + lo
                     + ") return x; } return " + lo + " + (int64_t)(kr_next() % (uint64_t)(" + hi + " - " + lo + " + 1)); }\n"
                 o = o + "static void kp_" + bid + "_" + n + "(int64_t v) { kp_" + bid + "_(v); }\n"
                 o = o + "static int ks_" + bid + "_" + n + "(int64_t v, int k, int64_t *out) { return ks_" + bid + "_(v, k, out); }\n"
                 o = o + "static int kq_" + bid + "_" + n + "(int64_t *out) { return kq_" + bid + "_(out); }\n"
             } else {
-                o = o + "static " + ct + " kg_" + bid + "_" + n + "(void) { for (int i = 0; i < 1000; i++) { " + ct + " x = kg_" + bid + "_(); if (kt_" + n
-                    + "(x)) return x; } return kg_" + bid + "_(); }\n"
+                o = o + "static " + ct + " kg_" + bid + "_" + n + "(void) { if (kr_enum) { " + ct + " x = kg_" + bid + "_(); if (!kt_" + n + "(x)) kr_enum_bad = 1; return x; } for (int i = 0; i < 1000; i++) { " + ct
+                    + " x = kg_" + bid + "_(); if (kt_" + n + "(x)) return x; } return kg_" + bid + "_(); }\n"
                 o = o + "static void kp_" + bid + "_" + n + "(" + ct + " v) { kp_" + bid + "_(v); }\n"
                 o = o + "static int ks_" + bid + "_" + n + "(" + ct + " v, int k, " + ct + " *out) { return ks_" + bid + "_(v, k, out); }\n"
                 o = o + "static int kq_" + bid + "_" + n + "(" + ct + " *out) { return kq_" + bid + "_(out); }\n"
@@ -426,7 +432,7 @@ fn composite_gens(g: Prog, ord: [Str]) -> Str {
                 j = j + 1
             }
             var gen = "static " + ct + " kg_" + n + "_(void) { " + ct + " v; memset(&v, 0, sizeof v); kr_depth++; switch (kr_depth > KR_MAX_DEPTH ? " + to_str(leaf)
-                + " : kr_next() % " + to_str(len(vs)) + ") { "
+                + " : kr_below(" + to_str(len(vs)) + ")) { "
             var pr = "static void kp_" + n + "_(" + ct + " v) { switch (v.tag) { "
             var rd = "static int kq_" + n + "_(" + ct + " *out) { " + ct + " v; memset(&v, 0, sizeof v); "
             var vi = 0
@@ -484,7 +490,7 @@ fn array_gen(g: Prog, et: Str) -> Str {
         es = "1"
     }
     var o = "static kei_arr *kg_" + id + "_(void) {\n"
-    o = o + "    uint64_t c = kr_next() % 10; int64_t n = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24));\n"
+    o = o + "    uint64_t c = kr_enum ? 1 : kr_next() % 10; int64_t n = c == 0 || kr_depth > KR_MAX_DEPTH ? 0 : kr_enum ? (int64_t)kr_below(4) : (c < 8 ? (int64_t)(kr_next() % 6) : (int64_t)(kr_next() % 24));\n"
     o = o + "    kei_arr *a = kei_arr_alloc(n, sizeof(" + ect + "), 0);\n"
     o = o + "    for (int64_t i = 0; i < n; i++) ((" + ect + " *)a->data)[i] = kg_" + eid + "_();\n"
     o = o + "    return a;\n}\n"
@@ -941,8 +947,8 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
             if fk >= 0 {
                 gen = gen + "a.v_" + pn + " = kg_str_len(" + to_str(fk) + "); "
             } else if len(hints) > 0 && base(g, pt) == "Str" {
-                gen = gen + "{ static const int64_t h[] = { " + hl + " }; a.v_" + pn + " = kr_next() % 2 ? kg_str_len(h[kr_next() % " + to_str(len(hints))
-                    + "]) : kg_str_(); } "
+                gen = gen + "{ static const int64_t h[] = { " + hl + " }; a.v_" + pn + " = kr_below(2) ? kg_str_len(h[kr_below(" + to_str(len(hints))
+                    + ")]) : kg_str_(); } "
             } else {
                 gen = gen + "a.v_" + pn + " = kg_" + gname(g, pt) + "(); "
             }
@@ -1076,7 +1082,7 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
     var o = "    {\n"
     o = o + "        const uint64_t kiters = " + iters + "ULL;\n"
     o = o + "        kr_state = " + ss + "ULL ^ 0x9E3779B97F4A7C15ULL;\n"
-    o = o + "        uint64_t tests = 0, discarded = 0; int failed = kr_skipped(argc, argv, \"" + name + "\");\n"
+    o = o + "        uint64_t tests = 0, discarded = 0, enumerated = 0; int failed = kr_skipped(argc, argv, \"" + name + "\");\n"
     o = o + "        kr_cur_fn = \"" + name + "\";\n"
     o = o + "        /* KEI_REPLAY: first run each seed once on its own and report it\n"
     o = o + "           (`kei verify` replays counterexamples this way, roadmap X2) */\n"
@@ -1103,9 +1109,40 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
     o = o + "        ka_" + name + " *kin = 0; int knin = 0;\n"
     o = o + "        { const char *pos = kr_inputs, *l; ka_" + name + " a; while ((l = kr_input_next(\"" + name + "\", &pos))) if (kread_" + name
         + "(l, &a)) { ka_" + name + " *nk = realloc(kin, (size_t)(knin + 1) * sizeof *kin); if (!nk) break; kin = nk; kin[knin++] = a; } }\n"
+    // first the inputs handed over and the solver's seeds, then the small
+    // inputs in order (at most half of the cases, roadmap X11), then random ones
+    o = o + "        for (uint64_t it = 0; !failed && tests < kiters && it < (uint64_t)knin + knseeds_" + name + "; it++) {\n"
+    o = o + "            ka_" + name + " a = it < (uint64_t)knin ? kin[it] : kseeds_" + name + "[it - knin];\n"
+    o = o + case_body(name, "(long long)it")
+    o = o + "        }\n"
+    // (a long run of codes that only repeat inputs means they are all done)
+    o = o + "        uint64_t t0 = tests;\n"
+    o = o + "        for (uint64_t code = 0, dup = 0; !failed && tests * 2 < kiters && code < KR_ENUM_CODES && dup < 1024; code++) {\n"
+    o = o + "            kr_enum = 1; kr_code = code; kr_enum_bad = 0;\n"
+    o = o + "            ka_" + name + " a = kgen_" + name + "();\n"
+    o = o + "            kr_enum = 0;\n"
+    o = o + "            if (kr_code || kr_enum_bad) { dup++; continue; }\n"
+    o = o + "            dup = 0;\n"
+    o = o + case_body(name, "-1LL")
+    o = o + "        }\n"
+    o = o + "        enumerated = tests - t0;\n"
     o = o + "        for (uint64_t it = 0; !failed && tests < kiters && discarded < kiters * 20; it++) {\n"
-    o = o + "            ka_" + name + " a = it < (uint64_t)knin ? kin[it] : it - knin < (uint64_t)knseeds_" + name + " ? kseeds_" + name + "[it - knin] : kgen_" + name + "();\n"
-    o = o + "            kr_cur_tests = tests; kr_cur_discarded = discarded;\n"
+    o = o + "            ka_" + name + " a = kgen_" + name + "();\n"
+    o = o + case_body(name, "-1LL")
+    o = o + "        }\n"
+    o = o + "        free(kin);\n"
+    o = o + "        if (!failed) {\n"
+    o = o + "            const char *st = tests >= kiters ? \"pass\" : (tests >= 100 || tests * 2 >= kiters) ? \"weak\" : \"gave_up\";\n"
+    o = o + "            printf(\"{\\\"fn\\\":\\\"" + name
+        + "\\\",\\\"status\\\":\\\"%s\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu,\\\"enumerated\\\":%llu}\\n\", st, (unsigned long long)tests, (unsigned long long)discarded, (unsigned long long)enumerated);\n"
+    o = o + "        }\n    }\n"
+    return o
+}
+
+// One case of `main`'s loops: run the input `a`, count it, and on a failure
+// shrink it and report it (`idx` is the seed's index, or -1).
+fn case_body(name: Str, idx: Str) -> Str {
+    var o = "            kr_cur_tests = tests; kr_cur_discarded = discarded;\n"
     o = o + "            int r = krun_" + name + "(&a);\n"
     o = o + "            if (r == 2) { discarded++; continue; }\n"
     o = o + "            tests++;\n"
@@ -1115,17 +1152,11 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
     o = o + "                krun_" + name + "(&a);\n"
     o = o + "                if (kei_fail_msg) { msg = kei_fail_msg; line = kei_fail_line; }\n"
     o = o + "                printf(\"{\\\"fn\\\":\\\"" + name
-        + "\\\",\\\"status\\\":\\\"fail\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu,\\\"seed_index\\\":%lld,\\\"line\\\":%d,\\\"message\\\":\", (unsigned long long)tests, (unsigned long long)discarded, it < (uint64_t)knin + knseeds_"
-        + name + " ? (long long)it : -1LL, line);\n"
+        + "\\\",\\\"status\\\":\\\"fail\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu,\\\"seed_index\\\":%lld,\\\"line\\\":%d,\\\"message\\\":\", (unsigned long long)tests, (unsigned long long)discarded, "
+        + idx + ", line);\n"
     o = o + "                kr_json_str(msg); printf(\",\\\"input\\\":\"); kprint_" + name + "(&a); printf(\"}\\n\");\n"
     o = o + "                failed = 1; failures++; break;\n"
-    o = o + "            }\n        }\n"
-    o = o + "        free(kin);\n"
-    o = o + "        if (!failed) {\n"
-    o = o + "            const char *st = tests >= kiters ? \"pass\" : (tests >= 100 || tests * 2 >= kiters) ? \"weak\" : \"gave_up\";\n"
-    o = o + "            printf(\"{\\\"fn\\\":\\\"" + name
-        + "\\\",\\\"status\\\":\\\"%s\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu}\\n\", st, (unsigned long long)tests, (unsigned long long)discarded);\n"
-    o = o + "        }\n    }\n"
+    o = o + "            }\n"
     return o
 }
 

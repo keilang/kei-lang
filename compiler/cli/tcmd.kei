@@ -1263,6 +1263,31 @@ fn zeros(k: Int) -> Str {
     return o
 }
 
+// How many of a result's cases were small inputs tried in order (roadmap X11).
+fn small_shown(v: json.Json) -> Str {
+    match json.get(v, "enumerated") {
+        Some(x) => {
+            match json.as_int(x) {
+                Some(k) => {
+                    return to_str(k) + " small inputs in order, "
+                }
+                None => {}
+            }
+        }
+        None => {}
+    }
+    return ""
+}
+
+// The inputs the precondition turned away, so that they do not read as a
+// part of the cases.
+fn rejected(n: Str) -> Str {
+    if n == "1" {
+        return "1 more input did not meet `requires`"
+    }
+    return n + " more inputs did not meet `requires`"
+}
+
 // One result as the Rust command shows it on standard error.
 fn result_line(v: json.Json, infos: [verify.FnInfo], path: Str, seed: Str) -> Str {
     let kind = member_text(v, "kind")
@@ -1288,11 +1313,11 @@ fn result_line(v: json.Json, infos: [verify.FnInfo], path: Str, seed: Str) -> St
             }
             None => {}
         }
-        return "  pass    " + kind + " `" + name + "` (" + tests + " cases, " + discarded + " discarded, " + to_str(s) + " SMT seeds)"
+        return "  pass    " + kind + " `" + name + "` (" + tests + " cases: " + small_shown(v) + to_str(s) + " SMT seeds; " + rejected(discarded) + ")"
     }
     if st == "weak" {
-        return "  weak    " + kind + " `" + name + "` (" + tests + " cases, " + discarded
-            + " discarded; the precondition rejects most random inputs)"
+        return "  weak    " + kind + " `" + name + "` (" + tests + " cases: " + small_shown(v) + rejected(discarded)
+            + "; the precondition rejects most random inputs)"
     }
     if st == "timeout" {
         return "  warning " + kind + " `" + name + "`: testing stopped after " + tests + " cases: the next input ran longer than "

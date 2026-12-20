@@ -1,0 +1,29 @@
+// A bug that random inputs almost never reach: it needs three
+// consecutive numbers at the start of the array. The small inputs tried in
+// order (roadmap X11) include [-1, 0, 1].
+
+spec fn has_run(xs: [Int]) -> Bool {
+    return exists i in 0..len(xs): i + 2 < len(xs) && xs[i + 1] == xs[i] + 1 && xs[i + 2] == xs[i + 1] + 1
+}
+
+// whether three consecutive numbers (k, k + 1, k + 2) stand next to each
+// other; the loop starts one place too late
+fn has_run3(xs: [Int]) -> Bool
+    requires forall i in 0..len(xs): -1000000 <= xs[i] && xs[i] <= 1000000
+    ensures result == has_run(xs)
+{
+    var i = 1
+    while i + 2 < len(xs)
+        invariant 1 <= i
+        decreases len(xs) - i
+    {
+        if xs[i + 1] == xs[i] + 1 && xs[i + 2] == xs[i + 1] + 1 {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn main() {
+}
