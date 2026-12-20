@@ -43,6 +43,9 @@ pub spec fn last_from(s: Str, sub: Str, i: Int) -> Int decreases if i < 0 { 0 } 
 pub fn index(s: Str, sub: Str) -> Option<Int>
     ensures match result { Some(i) => at(s, sub, i) && i == first_from(s, sub, 0), None => first_from(s, sub, 0) == -1 }
 {
+    if len(sub) == 0 {
+        return Some(0)
+    }
     var i = 0
     while i <= len(s) - len(sub)
         invariant 0 <= i && first_from(s, sub, i) == first_from(s, sub, 0)
