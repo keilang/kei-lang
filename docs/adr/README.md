@@ -86,6 +86,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0081](0081-one-verdict-for-short-test-runs.md) | 求めた件数を試せなかった PBT は「通った」と表示せず、証拠にも数えない | 採用 |
 | [0082](0082-v1-order-by-what-humans-need-not-read.md) | v1.0 までの残りの項目を「人が読まなくてよい部分を任せられること」の順に並べる | 採用 |
 | [0083](0083-small-inputs-in-order.md) | PBT は乱数の前に小さい入力を総当たりし、前提で捨てた入力をケースと分けて示す | 採用 |
+| [0084](0084-first-run-and-long-counterexamples.md) | 初回の C ライブラリの準備を知らせて install.sh で済ませ、長い反例は先頭と末尾を示す | 採用 |
 
 ## 書き方
 

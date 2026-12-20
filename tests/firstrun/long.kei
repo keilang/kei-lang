@@ -1,0 +1,19 @@
+// Counterexamples longer than 64 bytes or elements show their first and
+// last ones (roadmap D8).
+
+fn tag(s: Str) -> Int
+    requires len(s) > 100 && s[0] == 65 && s[len(s) - 1] == 90
+    ensures result == 0
+{
+    return len(s) % 2
+}
+
+fn total(xs: [Int]) -> Int
+    requires len(xs) > 70 && xs[0] == 7 && xs[len(xs) - 1] == 9
+    ensures result == 0
+{
+    return len(xs) % 2
+}
+
+fn main() {
+}
