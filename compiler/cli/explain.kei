@@ -152,7 +152,7 @@ pub fn explanation(code: Str) -> Str {
         return "Verification failed: the SMT solver found a counterexample to a proof obligation."
     }
     if code == "K0302" {
-        return "Verification inconclusive: the SMT solver timed out or returned unknown. Strengthen invariants or split the function."
+        return "Verification inconclusive: the SMT solver used up its resource limit or returned unknown. The limit is counted in the solver's own steps, not in time (10,000,000 by default, `--timeout MS` gives 1000 per millisecond, and 30 times as many for floating-point terms), so the same Z3 gives the same verdict on every machine. Strengthen invariants or split the function; raising `--timeout` is an escape that `kei cert` records."
     }
     if code == "K0303" {
         return "SMT solver not found. Install z3 or set KEI_Z3."

@@ -418,6 +418,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P3** small buffers reused from free lists whatever their element size (`trees` 24% faster; the geometric mean of the benchmarks with a C version is about 0.9 times C)
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
+- [x] **V13** proofs give up at a Z3 resource limit instead of a time limit, so the same Z3 gives the same verdict on every machine
 - [x] **L10** `for i in lo..hi`: sugar for a `while` that needs no range invariant and no `decreases`
 - [x] **S11** stronger contracts for `split`, `fields`, `cut` and `index` in `std/strings`; `std/math.checked_add` and the MCP tool `kei_doc`
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so
