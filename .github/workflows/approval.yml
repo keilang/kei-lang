@@ -1,7 +1,7 @@
 name: Human approval
 
 # Roadmap X13: the `human-approval` status follows the label `human-approved`.
-# A push takes the label off (the approval was for other changes) and leaves
+# A push takes the label off (the approval covered earlier commits) and leaves
 # the status pending until the CI's assurance job has run `kei review` on
 # the new commit; adding or removing the label sets the status again from the
 # latest `kei review` comment.

@@ -580,7 +580,7 @@ graph LR
 - 背景: X5 の `kei spec-lock` と X8 の `kei review` で、契約の変更は人が読む側に出る。しかし、AI が PR を自分でマージする運用では、表示されるだけで止まらない。信頼の根になるファイル（検証器・ランタイム・seed・CI の設定）の変更も、今は契約の変更と同じ扱いになっていない。
 - 内容: 次の変更を含む PR を、人の承認があるまで CI で失敗にする。対象は、凍結した仕様（`kei.spec`）、公開関数の契約、`extern` とその契約、ケイパビリティの追加、検証器・ランタイム・seed、CI の設定である。どの変更が該当したかを `kei review` の先頭と JSON に出す。承認の方法（ラベルかレビューか）と、AI の自動マージから外す範囲を ADR で決める。
 - 完了条件: 上の各種類の変更を 1 つずつ含む PR を模したテストで、該当したものだけが承認待ちになる。
-- 結果: `kei review` が承認の要る変更を 6 種類（`frozen_spec`・`public_contract`・`extern`・`capability`・`trusted_base`・`ci`）に分けて先頭の節と JSON の `needs_approval` に出し、`--require-approval` で終了コード 3 を返す。承認はラベル `human-approved` で示す。CI はラベルがなければステータス `human-approval` を失敗にし、push のたびにラベルを外す。AI はラベルを付けず、このステータスが成功するまでマージしない。AI の操作も人のアカウントで行われるため、ラベルを付けたのが人かどうかは運用の約束に頼る（[ADR 0090](adr/0090-changes-that-need-approval.md)）。
+- 結果: `kei review` が承認の要る変更を 6 種類（`frozen_spec`・`public_contract`・`extern`・`capability`・`trusted_base`・`ci`）に分けて先頭の節と JSON の `needs_approval` に出し、`--require-approval` で終了コード 3 を返す。承認はラベル `human-approved` で示す。CI は、承認が要る変更があるのにラベルがなければステータス `human-approval` を失敗にし、push のたびにラベルを外す。AI はラベルを付けず、このステータスが成功するまでマージしない。AI の操作も人のアカウントで行われるため、ラベルを付けたのが人かどうかは運用の約束に頼る（[ADR 0090](adr/0090-changes-that-need-approval.md)）。
 
 **V16 CI の保証範囲を機械で決める**
 - 背景: CI の assurance ジョブは、検証するパッケージを手書きの一覧で持っている。新しいパッケージを足して一覧に書き忘れると、そのパッケージは証明されないまま CI が通る。
