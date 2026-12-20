@@ -1,22 +1,30 @@
 // A tiny ledger: structs, enums, refinement types and `match`.
-// `kei verify` proves `apply` never makes a balance negative or overflow;
+// `kei verify` proves `apply` keeps every balance in range;
 // `kei test` hammers the compiled binary with generated transactions.
-
-struct Account { id: Int, balance: Int }
 
 type Amount = Int where 0 <= self && self <= 1000000000
 type Balance = Int where 0 <= self && self <= 1000000000000
 
+// the balance's type keeps every account in range, so the result of `apply`
+// is again a valid argument: calls chain without extra `requires`
+struct Account { id: Int, balance: Balance }
+
 enum Tx { Deposit(Amount), Withdraw(Amount), Freeze }
 
 fn apply(a: Account, t: Tx) -> Account
-    requires 0 <= a.balance && a.balance <= 1000000000000
-    ensures 0 <= result.balance && result.balance <= a.balance + 1000000000
     ensures result.id == a.id
+    ensures match t {
+        Deposit(x) => result.balance == a.balance + x || result.balance == a.balance,
+        Withdraw(x) => result.balance == a.balance - x || result.balance == a.balance,
+        Freeze => result.balance == a.balance,
+    }
 {
     var b = a
     match t {
-        Deposit(x) => { b.balance = a.balance + x }
+        Deposit(x) => {
+            // a deposit that would leave the range is refused
+            if a.balance <= 1000000000000 - x { b.balance = a.balance + x }
+        }
         Withdraw(x) => {
             if x <= a.balance { b.balance = a.balance - x }
         }
@@ -27,8 +35,7 @@ fn apply(a: Account, t: Tx) -> Account
 
 fn total(xs: [Account]) -> Int
     requires len(xs) <= 1000
-    requires forall i in 0..len(xs): 0 <= xs[i].balance && xs[i].balance <= 1000000000000
-    ensures 0 <= result
+    ensures 0 <= result && result <= len(xs) * 1000000000000
 {
     var s = 0
     var i = 0
@@ -47,7 +54,7 @@ fn main(io: Io) {
     let a = Account { id: 1, balance: 100 }
     let b = apply(a, Deposit(50))
     println(io, b.balance)
-    let c = apply(b, Withdraw(500))
+    let c = apply(apply(b, Withdraw(500)), Deposit(7))
     println(io, c.balance)
     println(io, total([a, b, c]))
 }

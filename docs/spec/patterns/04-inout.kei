@@ -27,6 +27,22 @@ fn withdraw(inout a: Account, amount: Int) -> Bool
     return true
 }
 
+// two `inout` parameters (never the same variable)
+fn transfer(inout from: Account, inout to: Account, amount: Int) -> Bool
+    requires 0 < amount && amount <= 1000000
+    requires 0 <= from.balance && 0 <= to.balance && to.balance <= 1000000000
+    ensures from.balance + to.balance == old(from).balance + old(to).balance
+    ensures !result ==> from == old(from) && to == old(to)
+    ensures from.id == old(from).id && to.id == old(to).id
+{
+    if from.balance < amount {
+        return false
+    }
+    from.balance = from.balance - amount
+    to.balance = to.balance + amount
+    return true
+}
+
 fn main(io: Io) {
     var a = Account { id: 7, balance: 100, frozen: false }
     deposit(&a, 50)

@@ -178,45 +178,97 @@ fn main
 fn main
 == examples/ledger.kei
 fn apply
-  integer overflow 19:47
-  integer overflow 21:55
-  postcondition 14:15
-  postcondition 14:51
+  `b` satisfies its type 22:5
+  `b` satisfies its type 22:5
+  `b` satisfies its type 22:5
+  integer overflow 26:43
+  integer overflow 26:71
+  field `balance` satisfies its type 26:49
+  field `balance` satisfies its type 26:49
+  integer overflow 29:55
+  field `balance` satisfies its type 29:33
+  field `balance` satisfies its type 29:33
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
   postcondition 15:23
-  postcondition 14:15
-  postcondition 14:51
+  postcondition 16:13
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
   postcondition 15:23
-  postcondition 14:15
-  postcondition 14:51
+  postcondition 16:13
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
   postcondition 15:23
+  postcondition 16:13
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
+  postcondition 15:23
+  postcondition 16:13
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
+  return value satisfies its type 33:5
+  postcondition 15:23
+  postcondition 16:13
 fn total
-  loop invariant on entry 36:26
-  loop invariant on entry 37:26
-  loop measure (decreases) is non-negative 38:27
-  array index in bounds 40:19
-  integer overflow 40:15
-  integer overflow 41:15
-  loop invariant preserved 36:26
-  loop invariant preserved 37:26
-  loop measure (decreases) strictly decreases 38:27
-  postcondition 31:15
+  loop invariant on entry 43:26
+  loop invariant on entry 44:26
+  loop measure (decreases) is non-negative 45:27
+  array index in bounds 47:19
+  integer overflow 47:15
+  integer overflow 48:15
+  loop invariant preserved 43:26
+  loop invariant preserved 44:26
+  loop measure (decreases) strictly decreases 45:27
+  postcondition 38:15
+  postcondition 38:35
 fn main
-  argument of `Deposit` satisfies its type 48:30
-  argument of `Deposit` satisfies its type 48:30
-  argument `t` of `apply` satisfies its type 48:13
-  argument `t` of `apply` satisfies its type 48:13
-  argument `t` of `apply` satisfies its type 48:13
-  argument `t` of `apply` satisfies its type 48:13
-  precondition of `apply` 48:13
-  argument of `Withdraw` satisfies its type 50:31
-  argument of `Withdraw` satisfies its type 50:31
-  argument `t` of `apply` satisfies its type 50:13
-  argument `t` of `apply` satisfies its type 50:13
-  argument `t` of `apply` satisfies its type 50:13
-  argument `t` of `apply` satisfies its type 50:13
-  precondition of `apply` 50:13
-  precondition of `total` 52:17
-  precondition of `total` 52:17
+  field `balance` satisfies its type 54:39
+  field `balance` satisfies its type 54:39
+  `a` satisfies its type 54:5
+  `a` satisfies its type 54:5
+  `a` satisfies its type 54:5
+  argument of `Deposit` satisfies its type 55:30
+  argument of `Deposit` satisfies its type 55:30
+  argument `a` of `apply` satisfies its type 55:13
+  argument `a` of `apply` satisfies its type 55:13
+  argument `a` of `apply` satisfies its type 55:13
+  argument `t` of `apply` satisfies its type 55:13
+  argument `t` of `apply` satisfies its type 55:13
+  argument `t` of `apply` satisfies its type 55:13
+  argument `t` of `apply` satisfies its type 55:13
+  `b` satisfies its type 55:5
+  `b` satisfies its type 55:5
+  `b` satisfies its type 55:5
+  argument of `Withdraw` satisfies its type 57:37
+  argument of `Withdraw` satisfies its type 57:37
+  argument `a` of `apply` satisfies its type 57:19
+  argument `a` of `apply` satisfies its type 57:19
+  argument `a` of `apply` satisfies its type 57:19
+  argument `t` of `apply` satisfies its type 57:19
+  argument `t` of `apply` satisfies its type 57:19
+  argument `t` of `apply` satisfies its type 57:19
+  argument `t` of `apply` satisfies its type 57:19
+  argument of `Deposit` satisfies its type 57:52
+  argument of `Deposit` satisfies its type 57:52
+  argument `a` of `apply` satisfies its type 57:13
+  argument `a` of `apply` satisfies its type 57:13
+  argument `a` of `apply` satisfies its type 57:13
+  argument `t` of `apply` satisfies its type 57:13
+  argument `t` of `apply` satisfies its type 57:13
+  argument `t` of `apply` satisfies its type 57:13
+  argument `t` of `apply` satisfies its type 57:13
+  `c` satisfies its type 57:5
+  `c` satisfies its type 57:5
+  `c` satisfies its type 57:5
+  argument `xs` of `total` satisfies its type 59:17
+  argument `xs` of `total` satisfies its type 59:17
+  argument `xs` of `total` satisfies its type 59:17
+  argument `xs` of `total` satisfies its type 59:17
+  precondition of `total` 59:17
 == examples/modules
 fn example.com/shapes/geom.manhattan
   integer overflow 10:21
