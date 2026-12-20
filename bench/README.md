@@ -80,16 +80,16 @@ not depend on the machine, so they compare well across commits ([ADR 0077](../do
 <!-- bench:results:begin -->
 | bench | what it measures | Kei | C | Go | Rust | Zig | Kei binary (bytes) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| sieve | array loops (sieve of Eratosthenes) | 0.31 s | 0.22 s | 0.28 s | 0.22 s | 0.25 s | 8944 |
+| sieve | array loops (sieve of Eratosthenes) | 0.31 s | 0.22 s | 0.29 s | 0.22 s | 0.25 s | 8944 |
 | records | in-place updates on an array of structs | 0.23 s | 0.27 s | 0.29 s | 0.20 s | 0.18 s | 12000 |
-| strings | string building and scanning | 0.25 s | 1.20 s | 0.74 s | 0.75 s | 0.60 s | 11664 |
-| maps | hash maps with string and integer keys | 0.44 s | — | 0.37 s | — | — | 25216 |
-| hashmap | generic hash map with struct keys | 0.36 s | — | 0.37 s | — | — | 24208 |
+| strings | string building and scanning | 0.25 s | 1.20 s | 0.73 s | 0.75 s | 0.57 s | 11664 |
+| maps | hash maps with string and integer keys | 0.45 s | — | 0.40 s | — | — | 25216 |
+| hashmap | generic hash map with struct keys | 0.37 s | — | 0.38 s | — | — | 24208 |
 | trees | allocating and walking recursive trees | 0.13 s | 0.18 s | 0.15 s | — | — | 8736 |
 | msort | merge sort of a million integers | 0.44 s | 0.39 s | 0.45 s | — | — | 9776 |
-| collatz | integer arithmetic (Collatz chains) | 0.56 s | 0.45 s | 0.60 s | — | — | 5344 |
-| json | parsing and encoding JSON (std/json) | 0.58 s | — | 0.57 s | — | — | 39488 |
-| http | parsing requests and writing responses (std/http) | 0.24 s | — | 0.86 s | — | — | 41024 |
+| collatz | integer arithmetic (Collatz chains) | 0.56 s | 0.45 s | 0.59 s | — | — | 5344 |
+| json | parsing and encoding JSON (std/json) | 0.59 s | — | 0.58 s | — | — | 39488 |
+| http | parsing requests and writing responses (std/http) | 0.24 s | — | 0.85 s | — | — | 41024 |
 
-Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `a04e8ece546c`. A dash means there is no reference in that language.
+Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `b1b6dac6ee54`. A dash means there is no reference in that language.
 <!-- bench:results:end -->
