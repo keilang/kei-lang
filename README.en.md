@@ -415,7 +415,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P2** fewer reference count operations (borrowed `match` bindings, moves at last use, taking a field out and putting it back, static buffers for array literals with known elements), and a counter for them (`-DKEI_RC_STATS`)
 - [x] **P3** small buffers reused from free lists whatever their element size (`trees` 24% faster; the geometric mean of the benchmarks with a C version is about 0.9 times C)
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
-- [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and count as evidence neither in `kei cert` nor for `--allow-tested`
+- [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768, ML-KEM-768 and -1024 (bundled libcrux), ML-DSA (bundled mldsa-native) and the secret type `Secret<T>` are done; AES-GCM and SLH-DSA wait for a portable verified C implementation
 - [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)
 - [x] **C4** deterministic simulation (`kei test --simulate`, a virtual clock, an in-memory network)

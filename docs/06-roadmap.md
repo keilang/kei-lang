@@ -502,7 +502,7 @@ graph LR
 
 **X12 試行数の足りない PBT を「通った」と伝えない**
 - 背景: `kei test` は求めた件数に届かなかった結果（`weak`）を `pass` と表示し、`kei cert` と `kei build --allow-tested` はそれを試した証拠に数えていた。`-n 0` では 1 件も試さずに通った。証明に成功してテストに失敗した関数を、`kei cert` は `proved` としていた。外部のレビューで指摘された。
-- 内容: `weak` は `weak` と表示し、証拠には `pass` だけを数える。`-n 0` を拒否する。テストに失敗した関数は `failed` にする。`kei cert` の終了コードを証明書の `ok` とそろえる（ADR 0081）。
+- 内容: `weak` は `weak` と表示し、証拠には `pass` だけを数える。`-n 0` を拒否する。テストに失敗した関数は `failed` にする。`kei cert` の終了コードを証明書の `ok` とそろえる（[ADR 0081](adr/0081-one-verdict-for-short-test-runs.md)）。
 - 完了条件: `tests/cases/verdicts.json` で、表示・証明書の水準・`-n 0` の拒否を確かめる。
 - 結果: 達成。既存のテストはそのまま通った。
 
