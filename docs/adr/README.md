@@ -88,6 +88,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0083](0083-small-inputs-in-order.md) | PBT は乱数の前に小さい入力を総当たりし、前提で捨てた入力をケースと分けて示す | 採用 |
 | [0084](0084-first-run-and-long-counterexamples.md) | 初回の C ライブラリの準備を知らせて install.sh で済ませ、長い反例は先頭と末尾を示す | 採用 |
 | [0085](0085-diagnostics-point-at-the-cause.md) | 診断は失敗の原因の場所と、その場所に合う手当てを示す | 採用 |
+| [0086](0086-unused-private-declarations.md) | 使われていない非公開の型と関数に警告を出す | 採用 |
 
 ## 書き方
 

@@ -1,0 +1,228 @@
+// Private declarations that nothing refers to (roadmap D11): a type or a
+// function that is not `pub` and is named nowhere else in its program is
+// usually code that was meant to be used and is not (a `Balance` type the
+// struct does not use), so `kei check` and `kei verify` warn about it.
+
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// A declaration that may be unused: its unit, node and name.
+struct Private { u: Int, k: Int, name: Str, what: Str }
+
+// The `K0242` warnings for the main package of `units` (after loading:
+// the names of other packages are qualified with their path, so a bare
+// name is the main package's own), loaded from `path`. A single file
+// without `main` is a set of functions to prove, not a program: it gets
+// none.
+pub fn unused_decls(path: Str, units: [load.Unit]) -> [load.Diag] {
+    var cands = array(0, Private { u: 0, k: 0, name: "", what: "" })
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var k = 0
+        while k < len(p.nodes)
+            invariant 0 <= k
+            decreases len(p.nodes) - k
+        {
+            let n = p.nodes[k]
+            let what = candidate(n)
+            if what != "" {
+                cands = push(cands, Private { u: u, k: k, name: n.text, what: what })
+            }
+            k = k + 1
+        }
+        u = u + 1
+    }
+    if len(cands) == 0 || (ends_with(path, ".kei") && !has_main(units)) {
+        return []
+    }
+    let used = used_names(units)
+    var out = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" })
+    out = []
+    var i = 0
+    while i < len(cands)
+        invariant 0 <= i
+        decreases len(cands) - i
+    {
+        let c = cands[i]
+        if !has(used, c.name) && !enum_used(units, c, used) && 0 <= c.u && c.u < len(units) {
+            let n = parse.node(units[c.u].p, c.k)
+            out = push(out, load.Diag { code: "K0242", file: units[c.u].file, line: n.line, col: n.col,
+                msg: c.what + " `" + c.name + "` is never used",
+                hint: "use it, or remove it; it is not `pub`, so nothing outside this package can use it either",
+                reason: "" })
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn ends_with(s: Str, t: Str) -> Bool {
+    return len(t) <= len(s) && substr(s, len(s) - len(t), len(s)) == t
+}
+
+// Whether the main package declares `main`.
+fn has_main(units: [load.Unit]) -> Bool {
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        var k = 0
+        while k < len(p.nodes)
+            invariant 0 <= k
+            decreases len(p.nodes) - k
+        {
+            if p.nodes[k].kind == "fn" && p.nodes[k].text == "main" {
+                return true
+            }
+            k = k + 1
+        }
+        u = u + 1
+    }
+    return false
+}
+
+// What the node declares, if it is a private declaration of the main
+// package that should be used ("" otherwise). `main`, properties, examples,
+// lemmas and externs are entry points or proofs, and names with `@` come
+// from protocols and actors.
+fn candidate(n: parse.Node) -> Str {
+    if n.num != 0 || n.text == "" || n.text == "main" || has_char(n.text, '.') || has_char(n.text, '@') {
+        return ""
+    }
+    if n.kind == "fn" && (n.aux == "function" || n.aux == "spec" || n.aux == "opaque") {
+        return "function"
+    }
+    if n.kind == "struct" || n.kind == "enum" || n.kind == "type" || n.kind == "capability" {
+        return "type"
+    }
+    return ""
+}
+
+// The names that nodes refer to: calls, values, types, struct literals,
+// variants and patterns. A declaration's own name is not a reference.
+fn used_names(units: [load.Unit]) -> [Str] {
+    var out = array(0, "")
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u
+        decreases len(units) - u
+    {
+        let p = units[u].p
+        let decls = variant_decls(p)
+        var k = 0
+        while k < len(p.nodes)
+            invariant 0 <= k
+            decreases len(p.nodes) - k
+        {
+            let n = p.nodes[k]
+            if is_reference(n.kind) && !(n.kind == "variant" && has_int(decls, k)) && !has(out, n.text) {
+                out = push(out, n.text)
+            }
+            k = k + 1
+        }
+        u = u + 1
+    }
+    return out
+}
+
+fn is_reference(kind: Str) -> Bool {
+    return kind == "call" || kind == "var" || kind == "inout" || kind == "reveal" || kind == "ty" || kind == "lit"
+        || kind == "variant" || kind == "is" || kind == "pat"
+}
+
+// The nodes that declare a variant: the children of each `enum` node.
+fn variant_decls(p: parse.P) -> [Int] {
+    var out = array(0, 0)
+    var k = 0
+    while k < len(p.nodes)
+        invariant 0 <= k
+        decreases len(p.nodes) - k
+    {
+        let n = p.nodes[k]
+        if n.kind == "enum" {
+            var i = 0
+            while i < len(n.kids)
+                invariant 0 <= i
+                decreases len(n.kids) - i
+            {
+                out = push(out, n.kids[i])
+                i = i + 1
+            }
+        }
+        k = k + 1
+    }
+    return out
+}
+
+// Whether c is an enum one of whose variants is used.
+fn enum_used(units: [load.Unit], c: Private, used: [Str]) -> Bool {
+    if c.u < 0 || c.u >= len(units) {
+        return false
+    }
+    let p = units[c.u].p
+    let n = parse.node(p, c.k)
+    if n.kind != "enum" {
+        return false
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i
+        decreases len(n.kids) - i
+    {
+        if has(used, parse.node(p, n.kids[i]).text) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_char(s: Str, c: Int) -> Bool {
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i
+        decreases len(s) - i
+    {
+        if s[i] == c {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// The diagnostics as warnings.
+fn warning_notes(ds: [load.Diag]) -> [Note] {
+    var out = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
+    out = []
+    var i = 0
+    while i < len(ds)
+        invariant 0 <= i
+        decreases len(ds) - i
+    {
+        var n = note(ds[i])
+        n.severity = "warning"
+        out = push(out, n)
+        i = i + 1
+    }
+    return out
+}
+
+fn append_notes(a: [Note], b: [Note]) -> [Note] {
+    var out = a
+    var i = 0
+    while i < len(b)
+        invariant 0 <= i
+        decreases len(b) - i
+    {
+        out = push(out, b[i])
+        i = i + 1
+    }
+    return out
+}
