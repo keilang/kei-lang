@@ -472,6 +472,8 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 
 ## Development
 
+Kei is developed mostly by AI (Claude). AI writes most of the code, proofs, tests and documentation; people review design decisions and the changes that touch what the proofs rest on. A pull request that changes the frozen spec, a public contract, an `extern`, a capability, the verifier, the runtime, the seed or CI does not pass CI until a person adds the label `human-approved` ([ADR 0090](docs/adr/0090-changes-that-need-approval.md)).
+
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)
 kei --smt examples/verified.kei                    # show the generated SMT scripts
