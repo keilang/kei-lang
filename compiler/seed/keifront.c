@@ -1,4 +1,4 @@
-/* keifront, compiled by itself from compiler/ (sources 5cffb25aa1e7f586); `kei __seed` writes it */
+/* keifront, compiled by itself from compiler/ (sources ee0b3927e3d6ac53); `kei __seed` writes it */
 #define KEI_THREADS 1
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* accept4 */
@@ -139314,7 +139314,7 @@ static kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_
     {
         bool k_c23249 = kei_str_eq(v_code, KEI_LIT("K0309", 5));
         if (k_c23249) {
-            kei_arr * k_ret23250 = KEI_LIT("An example that restates the contracts (spec check, warning; roadmap V15): its assertions are proved even when each call it makes is given any other input its `requires` allow, so they follow from the `ensures` alone and say nothing about these arguments. Such an example adds no evidence and reads as a test while checking nothing new. Assert what the contracts leave open for these arguments, such as the exact result (`assert abs(-3) == 3` rather than `assert abs(-3) >= 0`).", 478);
+            kei_arr * k_ret23250 = KEI_LIT("An example that restates the contracts (spec check, warning; roadmap V15): its assertions are proved even when each call it makes is given any other input that its `requires` allows, so they follow from the `ensures` alone and say nothing about these arguments. Such an example adds no evidence and reads as a test while checking nothing new. Assert what the contracts leave open for these arguments, such as the exact result (`assert abs(-3) == 3` rather than `assert abs(-3) >= 0`).", 484);
             return k_ret23250;
         }
     }
