@@ -1,0 +1,9 @@
+struct P { x: Int, y: Int }
+
+fn f(p: P, s: Str) -> Bool {
+    let a = p with { z = 1 }
+    let b = p with { x = "a" }
+    let c = s with { [0] = 1 }
+    let d = p with { x[0] = 1 }
+    return true
+}

@@ -1,5 +1,7 @@
 // Nested updates: `r.accounts[i].balance = ...` on value-semantics data.
 // The prover tracks the update precisely; the copy `c` never aliases `b`.
+// A contract says what changes with `b with { ... }`: the value b with the
+// places listed replaced, and everything else as it was.
 // The `example` declarations at the end are acceptance examples: each is a
 // concrete case that the contracts alone must decide (roadmap X7).
 
@@ -10,11 +12,7 @@ fn credit(b: Bank, i: Int, amt: Int) -> Bank
     requires 0 <= i && i < len(b.accounts)
     requires 0 <= amt && amt <= 1000
     requires 0 <= b.accounts[i].balance && b.accounts[i].balance <= 1000000
-    ensures result.accounts[i].balance == b.accounts[i].balance + amt
-    ensures result.accounts[i].id == b.accounts[i].id
-    ensures len(result.accounts) == len(b.accounts)
-    ensures forall j in 0..len(b.accounts): j != i ==> result.accounts[j] == b.accounts[j]
-    ensures result.fees == b.fees
+    ensures result == b with { accounts[i].balance = b.accounts[i].balance + amt }
 {
     var r = b
     r.accounts[i].balance = r.accounts[i].balance + amt
@@ -26,12 +24,7 @@ fn credit(b: Bank, i: Int, amt: Int) -> Bank
 fn withdraw(inout b: Bank, i: Int, amt: Int) -> Bool
     requires 0 <= i && i < len(b.accounts) && 0 < amt
     ensures result == (amt <= old(b).accounts[i].balance)
-    ensures result ==> b.accounts[i].balance == old(b).accounts[i].balance - amt
-    ensures !result ==> b.accounts[i].balance == old(b).accounts[i].balance
-    ensures b.accounts[i].id == old(b).accounts[i].id
-    ensures len(b.accounts) == len(old(b).accounts)
-    ensures forall j in 0..len(b.accounts): j != i ==> b.accounts[j] == old(b).accounts[j]
-    ensures b.fees == old(b).fees
+    ensures b == if result { old(b) with { accounts[i].balance = old(b).accounts[i].balance - amt } } else { old(b) }
 {
     if b.accounts[i].balance < amt {
         return false

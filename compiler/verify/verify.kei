@@ -3010,6 +3010,46 @@ fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards:
     } else if n.kind == "field" || n.kind == "is" {
         let w = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
         parts = push(parts, w)
+    } else if n.kind == "with" {
+        let wb = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
+        parts = push(parts, wb)
+        var i = 1
+        while i < len(n.kids)
+            invariant 1 <= i
+            decreases len(n.kids) - i
+        {
+            let sn = parse.node(p, n.kids[i])
+            var j = 0
+            while j < len(sn.kids)
+                invariant 0 <= j
+                decreases len(sn.kids) - j
+            {
+                let pn = parse.node(p, sn.kids[j])
+                if pn.kind == "istep" {
+                    let wi = spec_wf(&g, u, kid(pn, 0), env, &assume, guards, fuel - 1)
+                    parts = push(parts, wi)
+                } else if pn.kind != "fstep" {
+                    let wv = spec_wf(&g, u, sn.kids[j], env, &assume, guards, fuel - 1)
+                    parts = push(parts, wv)
+                }
+                j = j + 1
+            }
+            i = i + 1
+        }
+        var bounds = array(0, "")
+        var bl = array(0, 0)
+        var bc = array(0, 0)
+        let ignored = with_term(&g, u, n, env, &assume, true, &bounds, &bl, &bc, fuel - 1)
+        var m = 0
+        while m < len(bounds)
+            invariant 0 <= m
+            decreases len(bounds) - m
+        {
+            if !has(guards, bounds[m]) {
+                parts = push(parts, bounds[m])
+            }
+            m = m + 1
+        }
     } else if n.kind == "array" || n.kind == "lit" {
         var i = 0
         while i < len(n.kids)
@@ -3329,6 +3369,134 @@ fn reveal_app(inout g: G, oa: OApp, inout assume: [Int], fuel: Int)
     assume = append(assume, fs)
 }
 
+// `b with { p = v, ... }` (V14): the term of b with each place replaced in
+// turn. `bounds` gets the condition that each element replaced is within
+// its array (with its position in bl, bc); in code, each value and each
+// value rebuilt on the way out must satisfy its type.
+fn with_term(inout g: G, u: Int, n: parse.Node, env: [Bind], inout assume: [Int], inspec: Bool, inout bounds: [Str], inout bl: [Int], inout bc: [Int], fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    let p = unit_p(g.prog, u)
+    let b = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
+    var cur = b.t
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        let sn = parse.node(p, n.kids[i])
+        let m = len(sn.kids) - 1
+        if m < 1 {
+            unported(&g, "an empty `with` entry")
+            return b
+        }
+        // the places from the outside in: terms, types, steps
+        var terms = [cur]
+        var tys = [b.ty]
+        var idx = array(0, "")
+        var j = 0
+        while j < m
+            invariant 0 <= j && len(terms) == j + 1 && len(tys) == j + 1 && len(idx) == j
+            decreases m - j
+        {
+            let pn = parse.node(p, sn.kids[j])
+            let x = terms[j]
+            let ty = tys[j]
+            if pn.kind == "fstep" {
+                let si = struct_of(g.prog, tbase(g.prog, ty))
+                if si < 0 {
+                    unported(&g, "values of type " + ty)
+                    return b
+                }
+                let sd = g.prog.structs[si]
+                var fty = ""
+                var q = 0
+                while q < len(sd.fields)
+                    invariant 0 <= q && q <= len(sd.fields)
+                    decreases len(sd.fields) - q
+                {
+                    if sd.fields[q].name == pn.text {
+                        fty = sd.fields[q].ty
+                    }
+                    q = q + 1
+                }
+                terms = push(terms, "(" + sd.smt + "__" + pn.text + " " + x + ")")
+                tys = push(tys, fty)
+                idx = push(idx, "")
+            } else {
+                let iv = eval(&g, u, kid(pn, 0), env, &assume, inspec, fuel - 1)
+                let top = top_array(g.prog, ty, 1000000)
+                if !is_arr(top) || !ported(g.prog, top) {
+                    unported(&g, "values of type " + ty)
+                    return b
+                }
+                let elem = arr_elem(top)
+                let an = arr_name(g.prog, elem)
+                bounds = push(bounds, "(and (<= 0 " + iv.t + ") (< " + iv.t + " (ln_" + an + " " + x + ")))")
+                bl = push(bl, pn.line)
+                bc = push(bc, pn.col)
+                terms = push(terms, "(select (dat_" + an + " " + x + ") " + iv.t + ")")
+                tys = push(tys, elem)
+                idx = push(idx, iv.t)
+            }
+            j = j + 1
+        }
+        let vk = sn.kids[m]
+        let v = eval(&g, u, vk, env, &assume, inspec, fuel - 1)
+        let vn = parse.node(p, vk)
+        // rebuild from the inside out
+        var nv = v.t
+        var k = m - 1
+        while k >= 0
+            invariant k < m && len(terms) == m + 1 && len(tys) == m + 1 && len(idx) == m
+            decreases k + 1
+        {
+            // the value, and each refined value rebuilt around it (an
+            // array's elements are checked as they are replaced)
+            if !inspec && (k == m - 1 || !is_arr(tbase(g.prog, tys[k + 1]))) {
+                let a_snap = assume
+                check_refinement(&g, tys[k + 1], nv, "the replaced part satisfies its type", vn.line, vn.col, a_snap, fuel - 1)
+            }
+            let pn = parse.node(p, sn.kids[k])
+            let x = terms[k]
+            if pn.kind == "fstep" {
+                let si = struct_of(g.prog, tbase(g.prog, tys[k]))
+                if si < 0 {
+                    return b
+                }
+                let sd = g.prog.structs[si]
+                var vals = ""
+                var q = 0
+                while q < len(sd.fields)
+                    invariant 0 <= q && q <= len(sd.fields)
+                    decreases len(sd.fields) - q
+                {
+                    if sd.fields[q].name == pn.text {
+                        vals = vals + " " + nv
+                    } else {
+                        vals = vals + " (" + sd.smt + "__" + sd.fields[q].name + " " + x + ")"
+                    }
+                    q = q + 1
+                }
+                nv = "(mk_" + sd.smt + vals + ")"
+            } else {
+                let top = top_array(g.prog, tys[k], 1000000)
+                let an = arr_name(g.prog, arr_elem(top))
+                nv = "(mk_" + an + " (store (dat_" + an + " " + x + ") " + idx[k] + " " + nv + ") (ln_" + an + " " + x + "))"
+            }
+            k = k - 1
+        }
+        cur = nv
+        i = i + 1
+    }
+    return t2(cur, b.ty)
+}
+
 fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
     requires fuel >= 0
     decreases fuel
@@ -3471,6 +3639,23 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             j = j + 1
         }
         return t2("(" + sd.smt + "__" + n.text + " " + x.t + ")", fty)
+    }
+    if n.kind == "with" {
+        var bounds = array(0, "")
+        var bl = array(0, 0)
+        var bc = array(0, 0)
+        let r = with_term(&g, u, n, env, &assume, inspec, &bounds, &bl, &bc, fuel - 1)
+        if !inspec {
+            var i = 0
+            while i < len(bounds) && i < len(bl) && i < len(bc)
+                invariant 0 <= i
+                decreases len(bounds) - i
+            {
+                vc(&g, "array index in bounds", bl[i], bc[i], assume, bounds[i])
+                i = i + 1
+            }
+        }
+        return r
     }
     if n.kind == "lit" {
         let si = struct_of(g.prog, n.text)

@@ -231,6 +231,27 @@ pub fn par_map<T, U>(xs: [T], f: fn(T) -> U, grain: Int) -> [U]
     }
 }
 
+// ---- sums (ADR 0092)
+
+// The sum of the first n elements.
+pub spec fn sum_to(xs: [Int], n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+
+// Replacing the element at i by v changes the sum of a prefix that holds
+// it by v - xs[i], and leaves the sum of a shorter prefix as it was.
+pub lemma fn sum_to_with(xs: [Int], i: Int, v: Int, n: Int)
+    requires 0 <= i && i < len(xs) && 0 <= n && n <= len(xs)
+    ensures sum_to(xs with { [i] = v }, n) == (if i < n { sum_to(xs, n) + v - xs[i] } else { sum_to(xs, n) })
+    decreases n
+{
+    if n > 0 {
+        sum_to_with(xs, i, v, n - 1)
+    }
+}
+
 // ---- sorting (ADR 0052)
 
 // The number of times x occurs among the first n elements.

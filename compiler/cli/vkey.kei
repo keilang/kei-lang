@@ -921,6 +921,40 @@ fn hexpr(g: KeyProg, inout h: H, k: Int, fuel: Int)
         hstr(&h, var_name(g, sx_kid(c, k, 1)))
         let id = decl_id(&h, 3, sx_word(c, k, 2))
         u32(&h, id)
+    } else if hd == "with" {
+        // (with BASE (set (fstep f) (istep I) ... V) ...)
+        tag(&h, 31)
+        hexpr(g, &h, sx_kid(c, k, 1), f)
+        u32(&h, nk - 2)
+        var i = 2
+        while i < nk
+            invariant 2 <= i
+            decreases nk - i
+        {
+            let sk = sx_kid(c, k, i)
+            let ns = len(sx_at(c, sk).kids)
+            u32(&h, ns)
+            var j = 1
+            while j < ns
+                invariant 1 <= j
+                decreases ns - j
+            {
+                let pk = sx_kid(c, sk, j)
+                let ph = sx_head(c, pk)
+                if ph == "fstep" {
+                    tag(&h, 1)
+                    hstr(&h, sx_word(c, pk, 1))
+                } else if ph == "istep" {
+                    tag(&h, 2)
+                    hexpr(g, &h, sx_kid(c, pk, 1), f)
+                } else {
+                    tag(&h, 3)
+                    hexpr(g, &h, pk, f)
+                }
+                j = j + 1
+            }
+            i = i + 1
+        }
     } else {
         // a form the hasher does not know: no key
         h.deep = true

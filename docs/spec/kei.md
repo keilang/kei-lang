@@ -75,7 +75,9 @@ cmp       = sum [("==" | "!=" | "<" | "<=" | ">" | ">=") sum | "is" qname]
 sum       = term { ("+" | "-") term }
 term      = unary { ("*" | "/" | "%") unary }
 unary     = ("-" | "!") unary | postfix
-postfix   = primary { "[" expr "]" | "." name | "." name "(" args ")" | "?" }
+postfix   = primary { "[" expr "]" | "." name | "." name "(" args ")" | "?"
+          | "with" "{" update { "," update } [","] "}" }
+update    = (name | "[" expr "]") { "." name | "[" expr "]" } "=" expr
 primary   = int | float | string | char | "true" | "false" | "(" expr ")"
           | "[" [expr { "," expr } [","]] "]" | qname ["(" args ")"]
           | qname "{" [finit { "," finit } [","]] "}"
@@ -399,32 +401,17 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ## Expressions
 
-- Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (they do not chain: `a < b < c` is an error), `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f` and `?`.
+- Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (they do not chain: `a < b < c` is an error), `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f`, `?` and `with`.
 - `/` and `%` truncate toward zero, as in C; a zero divisor and `MIN / -1` are obligations.
 - `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe.
 - `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and `match` is an expression whose arms are `Pattern => expression,`.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
 - `old(p)` (in `ensures`) is the entry value of an `inout` parameter `p`.
+- `b with { accounts[i].balance = v, fees = [] }` is b with each place replaced in turn (b is unchanged); indexes are obligations as in `a[i]`. `ensures result == b with { ... }` says what changes and that nothing else does. To change a variable, assign to it.
 
 ## Statements
 
 `let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, `if`/`else if`/`else`, `match e { P => { ... } }`, `while`, `for`, `return e`, `assert e`, a call statement, `scope`, `reveal`. A function with a return type must `return` on every path (`K0206`). Assigning to a `let` binding is `K0203`.
-
-```kei
-fn count_positive(xs: [Int]) -> Int
-    ensures 0 <= result && result <= len(xs)
-{
-    var n = 0
-    for i in 0..len(xs)
-        invariant 0 <= n && n <= i
-    {
-        if xs[i] > 0 {
-            n = n + 1
-        }
-    }
-    return n
-}
-```
 
 ### Loops
 
@@ -477,14 +464,14 @@ fn digit_sum(n: Int) -> Int
 
 ### inout parameters
 
-An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, in a call that is a statement of its own (`f(&x)`, `let r = f(&x)`, `y = f(&x)`), and does not mention `x` in the call's other arguments (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too. Functions with `inout` parameters cannot be called in specifications and are not property-tested.
+An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, in a call that is a statement of its own (`f(&x)`, `let r = f(&x)`, `y = f(&x)`), and does not mention `x` in the call's other arguments (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications and are not property-tested.
 
 ```kei
 struct Counter { n: Int }
 
 fn bump(inout c: Counter, by: Int)
     requires 0 <= by && by <= 100 && 0 <= c.n && c.n <= 1000000
-    ensures c.n == old(c).n + by
+    ensures c == old(c) with { n = old(c).n + by }
 {
     c.n = c.n + by
 }
@@ -890,10 +877,10 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei build [path] [-o OUT] [--target T] [--cpu C]` | static binary; refused unless every function is proved (`--allow-tested` and `--no-verify` are escape hatches) |
 | `kei run [path]` | build and run |
 | `kei cert [path]` | JSON certificate: each function's level (`proved+tested`, `proved`, `proved(lean)+tested`, `proved(lean)`, `tested`, `failed`, `unverified`), contract, capabilities, escapes, and trusted externs with their evidence: `tested(n, seed)` when property-based tests checked the contract against the C implementation (externs that take no capability, or only `Rand` or `Clock`), `failed: ...` when they found a violation, otherwise `untested: reason` |
-| `kei export-lean [path]` | write the obligations the solver could not decide (`K0302` over integers and booleans, such as nonlinear arithmetic) as Lean 4 theorems in `lean/` (`lean-NAME/` beside a file). Prove them in `Proofs.lean` (import `KeiObligations` only; no new syntax, metaprograms, `axiom`, attributes or `set_option`); with Lean available (`KEI_LEAN` or `lake` on the PATH), `verify`, `build` and `cert` check each theorem against the statement Kei makes now and count it as `proved(lean)`, which ranks below `proved`. A diagnostic `K0302` carries `lean` (theorem name and statement) when it can be exported |
+| `kei export-lean [path]` | write the obligations the solver could not decide (`K0302` over integers and booleans, such as nonlinear arithmetic) as Lean 4 theorems in `lean/` (`lean-NAME/` beside a file). Prove them in `Proofs.lean` (import `KeiObligations` only; no new syntax, metaprograms, `axiom`, attributes or `set_option`); with Lean (`KEI_LEAN` or `lake` on the PATH), `verify`, `build` and `cert` check each theorem against the current statement and count it as `proved(lean)`, below `proved`. Such a `K0302` carries `lean` (theorem name and statement) |
 | `kei cert --diff OLD NEW` | `K0603` when assurance drops, a function disappears, or an escape or trusted extern appears; lists contract changes for review |
 | `kei spec-lock [path]` | freeze what the package promises in `kei.spec` (`NAME.spec` for a file): public functions (signature with parameter names, `requires`, `ensures`, and a single-`return` body), public spec fns and types, every `property` and `example`, protocols and actor views, and everything those name, transitively; while it exists, every command stops on a difference (`K0604`). `decreases`, private helpers and lemmas stay free. Only a human runs it, after reviewing the change; MCP does not offer it |
-| `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base; a changed `kei.spec` is always listed. A proved body under an unchanged contract counts as machine-checked only when the contract decides the result (`determined` in `kei cert`); bodies that take a capability, and helpers reached from functions whose contracts leave the result open, are listed for a reader. For functions whose contracts leave the result open (and helpers reached from them), the old and new bodies are run on the arguments of calls in the new `example`s and then on random inputs; the item notes the first input where they differ (`fee(amount = 500)`: 5 -> 10), or how many inputs gave the same result (which is not a proof) |
+| `kei review [--base REF] [--markdown \| --json]` | what a human must read versus what the machine checked, against the merge base; a changed `kei.spec` is always listed. A proved body under an unchanged contract is machine-checked only when the contract decides the result (`determined` in `kei cert`); other bodies, those taking a capability, and helpers they reach are listed, with the first input (from the new `example`s, then random) where old and new bodies differ (`fee(amount = 500)`: 5 -> 10), or how many inputs agreed (not a proof) |
 | `kei fmt [path] [--check]` | format in place (whitespace only) |
 | `kei doc [path] [--html] [--private] [-o DIR]` | API pages: each declaration as written (a function up to its body, with its contract; types, spec fns and single-`return` functions in full) and the `//` comment above it; `std` for the standard library |
 | `kei explain CODE` | explain a diagnostic code |
@@ -920,7 +907,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0205` | duplicate definition |
 | `K0206` | a path without `return` |
 | `K0207` | specification-only construct in code |
-| `K0208` | a code function called in a specification, a spec fn called in code, or a lemma called inside an expression |
+| `K0208` | a code function called in a specification (or one whose body is not `{ return <expr> }`), a spec fn called in code, or a lemma called inside an expression |
 | `K0209` | capability misuse |
 | `K0210` | `while` without `decreases` |
 | `K0211` | invalid or missing `main` |

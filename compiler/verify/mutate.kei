@@ -336,7 +336,8 @@ fn mut_expr(inout m: Mut, k: Int, fuel: Int) -> Int
             }
         }
     }
-    if n.kind == "bin" || n.kind == "neg" || n.kind == "field" || n.kind == "is" || n.kind == "call" || n.kind == "array" || n.kind == "index" || n.kind == "spawn" || n.kind == "channel" || n.kind == "send" {
+    if n.kind == "bin" || n.kind == "neg" || n.kind == "field" || n.kind == "is" || n.kind == "call" || n.kind == "array" || n.kind == "index" || n.kind == "spawn" || n.kind == "channel" || n.kind == "send"
+        || n.kind == "with" || n.kind == "set" || n.kind == "istep" {
         var r = k
         var i = 0
         while i < len(n.kids)

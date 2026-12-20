@@ -186,7 +186,7 @@ fn names_in(c: Core, k: Int, out: [Str], fuel: Int) -> [Str]
         return o
     }
     if h == "neg" || h == "not" || h == "field" || h == "is" || h == "bin" || h == "index" || h == "call" || h == "array"
-        || h == "forall" || h == "exists" || h == "lit"
+        || h == "forall" || h == "exists" || h == "lit" || h == "with" || h == "set" || h == "istep"
     {
         let ks = kids_of(c, k)
         var i = 1
@@ -260,7 +260,7 @@ fn bound_names(c: Core, k: Int, out: [Str], fuel: Int) -> [Str]
         return o
     }
     if h == "neg" || h == "not" || h == "field" || h == "is" || h == "bin" || h == "index" || h == "call" || h == "array"
-        || h == "forall" || h == "exists"
+        || h == "forall" || h == "exists" || h == "with" || h == "set" || h == "istep"
     {
         let ks = kids_of(c, k)
         var i = 1
@@ -1163,7 +1163,7 @@ fn lits(c: Core, k: Int, out0: [Int], fuel: Int) -> [Int]
         return push(out, -v)
     }
     if h == "neg" || h == "not" || h == "field" || h == "is" || h == "bin" || h == "index" || h == "call" || h == "array"
-        || h == "forall" || h == "exists"
+        || h == "forall" || h == "exists" || h == "with" || h == "set" || h == "istep"
     {
         let ks = kids_of(c, k)
         var i = 1

@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 追加
+- 値の一部を置き換える更新式 `b with { p = v, ... }` を加えた（ロードマップ V14、ADR 0092）: `b` のうち並べた場所（`accounts[i].balance` のようにフィールドと添字をたどった先）だけを左から順に置き換えた新しい値で、契約でもコードでも使える。`ensures result == b with { ... }` の 1 本で、何が変わり、ほかは何も変わらないことを書ける。`examples/bank.kei` の `credit` の `ensures` は 5 本から 1 本になった。`with` は予約語にしない。`std/arrays` に総和の仕様関数 `sum_to` と、1 要素を置き換えたときの補題 `sum_to_with` を加えた
+- `K0208` に理由 `not_expression_body` を加えた: 本体が `{ return <式> }` でない関数を仕様から呼んだときに付き、`if` 式や `with` で本体を式にする書き方をヒントで示す
 - 人の承認が要る変更を CI で止めるようにした（ロードマップ X13、ADR 0090）: `kei review` は、凍結した仕様、公開契約と `example`、`extern` を宣言したファイル、ケイパビリティの追加、検証器・ランタイム・seed、CI の設定の変更を、先頭の「Needs a person's approval」節と JSON の `needs_approval` に出す。`--require-approval` を付けると、該当する変更があれば終了コード 3 で終わる。該当する変更があるのにラベル `human-approved` が付いていない PR では、CI がステータス `human-approval` を失敗にする。ラベルは push のたびに外れる
 - CI が証明する範囲をツリーから決めるようにした（ロードマップ V16、ADR 0091）: `tools/assurance.py` が `std/` と `compiler/` の下のパッケージをすべて列挙して `kei cert --strict` をかけ、証明書が作られない、`ok` が偽、証明されていない関数がある、のいずれかに当たれば CI を失敗にする。対象から外すパッケージは `tools/assurance-scope.txt` に理由付きで書く（`extern fn` を持つパッケージは、import 先の証明書で証明されることを確かめる）。ジョブの要約に、パッケージごとの関数の数と水準、外したものとその理由を出す。CI が証明する std のパッケージは 7 から 15 になった
 - 仕様の強さを週次で測るようにした（ロードマップ V15、ADR 0089）: `spec-strength.yml` が証明済みの std と `compiler/...` に `kei verify --spec-check` をかけ、`tools/spec_strength.py` が関数ごとの `spec_strength` と生き残った変異体を `docs/spec-strength.md` に、分布を README に書く。`--spec-check` は高速パスで決まらなかった変異体を厳密パスで問い直す。引数によらず契約から従う `assert` しかない `example` には警告 `K0309` を出す。わざと誤らせた std の実装の一覧 `tests/wrong/` がすべて証明に失敗することを CI で確かめ、そのために `std/strings` の `index`・`last_index`・`count`・`split` と `std/math` の `gcd`・`clamp` の契約を強めた

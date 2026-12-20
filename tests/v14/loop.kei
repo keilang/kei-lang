@@ -1,0 +1,20 @@
+struct P { x: Int, y: Int }
+
+fn zeroed(ps: [P], n: Int) -> [P]
+    requires 0 <= n && n <= len(ps)
+    ensures len(result) == len(ps)
+    ensures forall j in 0..n: result[j] == ps[j] with { x = 0 }
+{
+    var qs = ps
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && len(qs) == len(ps)
+        invariant forall j in 0..i: qs[j] == ps[j] with { x = 0 }
+        invariant forall j in i..len(ps): qs[j] == ps[j]
+        decreases n - i
+    {
+        qs[i] = qs[i] with { x = 0 }
+        i = i + 1
+    }
+    return qs
+}

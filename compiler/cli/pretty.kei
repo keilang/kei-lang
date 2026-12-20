@@ -297,6 +297,42 @@ fn at(c: Core, k: Int, p: Int, fuel: Int) -> Str
     if h == "field" {
         return at(c, x, 9, f) + "." + sx_word(c, k, 2)
     }
+    if h == "with" {
+        // (with BASE (set (fstep f) (istep I) ... V) ... POS)
+        let n = sx_at(c, k)
+        var fs = ""
+        var i = 2
+        while i < len(n.kids) - 1
+            invariant 2 <= i
+            decreases len(n.kids) - i
+        {
+            if i > 2 {
+                fs = fs + ", "
+            }
+            let sn = sx_at(c, n.kids[i])
+            var j = 1
+            while j < len(sn.kids)
+                invariant 1 <= j
+                decreases len(sn.kids) - j
+            {
+                let pk = sn.kids[j]
+                let ph = sx_head(c, pk)
+                if ph == "fstep" {
+                    if j > 1 {
+                        fs = fs + "."
+                    }
+                    fs = fs + sx_word(c, pk, 1)
+                } else if ph == "istep" {
+                    fs = fs + "[" + at(c, sx_kid(c, pk, 1), 0, f) + "]"
+                } else {
+                    fs = fs + " = " + at(c, pk, 0, f)
+                }
+                j = j + 1
+            }
+            i = i + 1
+        }
+        return at(c, x, 9, f) + " with { " + fs + " }"
+    }
     if h == "lit" {
         let n = sx_at(c, k)
         var fs = ""
