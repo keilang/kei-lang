@@ -128,11 +128,12 @@ jobs:
       - run: sh tools/bootstrap.sh target/kei
       - name: Formatting
         run: ./target/kei fmt --check .
-      - name: Strict verification
-        run: |
-          for p in std/arrays std/math std/path std/encoding std/http std/strmap std/intmap compiler/...; do
-            ./target/kei verify "$p" --strict
-          done
+      # Roadmap V16: every package under std/ and compiler/ is certified
+      # (proved and tested, --strict) unless tools/assurance-scope.txt says
+      # why not; a missing or failed certificate fails the job, and the job
+      # summary says what was guaranteed
+      - name: Certify every package
+        run: python3 tools/assurance.py --kei target/kei --certs head-certs --summary "$GITHUB_STEP_SUMMARY"
       # Roadmap V13: the proofs of the packages a pull request changes must
       # not hang on one solver seed or one order of facts (the weekly
       # stability job checks everything with 5)
@@ -174,10 +175,14 @@ jobs:
           # drop any package whose std dependencies changed.
           base_kei="$PWD/target/base-kei"
           sh ../base/tools/bootstrap.sh "$base_kei"
-          pkgs="std/arrays std/math std/encoding std/http compiler/..."
-          (cd ../base && for p in $pkgs; do [ -e "${p%/...}" ] && "$base_kei" cert "$p" 2>/dev/null; done) > base.cert.json || true
-          (for p in $pkgs; do [ -e "${p%/...}" ] && "$kei" cert "$p" 2>/dev/null; done) > head.cert.json || true
-          "$kei" cert --diff base.cert.json head.cert.json
+          if [ -f ../base/tools/assurance.py ]; then
+            (cd ../base && python3 tools/assurance.py --kei "$base_kei" --certs "$OLDPWD/base-certs" > /dev/null 2>&1) || true
+            cat base-certs/all.json > base.cert.json || true
+          else
+            pkgs="std/arrays std/math std/encoding std/http compiler/..."
+            (cd ../base && for p in $pkgs; do [ -e "${p%/...}" ] && "$base_kei" cert "$p" 2>/dev/null; done) > base.cert.json || true
+          fi
+          "$kei" cert --diff base.cert.json head-certs/all.json
 
   # roadmap D5: the release archive (kei with its Z3 and Zig) installs with
   # install.sh on a bare system and proves and runs programs there; roadmap

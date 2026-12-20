@@ -1,0 +1,6 @@
+pub fn half(x: Int) -> Int
+    requires 0 <= x && x <= 1000
+    ensures result + result == x
+{
+    return x / 2
+}

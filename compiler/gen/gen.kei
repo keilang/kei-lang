@@ -498,29 +498,38 @@ fn is_box_alias(n: Str, b: Str) -> Bool {
     return is_array(b) && has_sub(n, "__box_x3c_")
 }
 
-// Resolve refinement aliases (structurally).
-fn base_f(g: Prog, t: Str, fuel: Int) -> Str
-    requires fuel >= 0
-    decreases fuel
-{
-    if fuel == 0 {
-        return t
-    }
-    if is_array(t) {
-        return "[" + base_f(g, elem(t), fuel - 1) + "]"
-    }
-    if is_cap(t) {
-        // capabilities have no run-time value, like `Io` (ADR 0029)
-        return "Io"
-    }
-    let i = find_type(g, t)
-    if i >= 0 {
-        if is_box_alias(t, g.types[i].base) {
-            return "^" + elem(g.types[i].base)
+// Resolve refinement aliases (structurally), at most `fuel` steps. A loop,
+// not recursion, so that a malformed table whose type is its own base
+// cannot overflow the stack.
+fn base_f(g: Prog, t: Str, fuel: Int) -> Str {
+    // the result is pre + (cur resolved) + post: one "[" and "]" per array
+    var cur = t
+    var pre = ""
+    var post = ""
+    var f = fuel
+    while f > 0
+        decreases f
+    {
+        f = f - 1
+        if is_array(cur) {
+            pre = pre + "["
+            post = "]" + post
+            cur = elem(cur)
+        } else if is_cap(cur) {
+            // capabilities have no run-time value, like `Io` (ADR 0029)
+            return pre + "Io" + post
+        } else {
+            let i = find_type(g, cur)
+            if i < 0 {
+                return pre + cur + post
+            }
+            if is_box_alias(cur, g.types[i].base) {
+                return pre + "^" + elem(g.types[i].base) + post
+            }
+            cur = g.types[i].base
         }
-        return base_f(g, g.types[i].base, fuel - 1)
     }
-    return t
+    return pre + cur + post
 }
 
 // `Io`, a narrow capability, or a set of them spelled "Fs+Net" (ADR 0057).
@@ -532,17 +541,14 @@ fn base(g: Prog, t: Str) -> Str {
     return base_f(g, t, small(len(g.types)) + 64)
 }
 
-fn has_rc_f(g: Prog, t: Str, fuel: Int) -> Bool
-    requires fuel >= 0
-    decreases fuel
-{
-    let b = base(g, t)
-    if is_array(b) || b == "Str" || is_box(b) {
-        return true
-    }
-    if fuel == 0 {
-        return false
-    }
+// Whether a value of type b is reference counted itself.
+fn rc_leaf(b: Str) -> Bool {
+    return is_array(b) || b == "Str" || is_box(b)
+}
+
+// The field types of struct b, or of every variant of enum b.
+fn field_types(g: Prog, b: Str) -> [Str] {
+    var out = array(0, "")
     let s = find_struct(g, b)
     if s >= 0 {
         let fs = g.structs[s].fields
@@ -551,12 +557,10 @@ fn has_rc_f(g: Prog, t: Str, fuel: Int) -> Bool
             invariant 0 <= i && i <= len(fs)
             decreases len(fs) - i
         {
-            if has_rc_f(g, fs[i].ty, fuel - 1) {
-                return true
-            }
+            out = push(out, fs[i].ty)
             i = i + 1
         }
-        return false
+        return out
     }
     let e = find_enum(g, b)
     if e >= 0 {
@@ -571,10 +575,53 @@ fn has_rc_f(g: Prog, t: Str, fuel: Int) -> Bool
                 invariant 0 <= j
                 decreases len(vs[i].fields) - j
             {
-                if has_rc_f(g, vs[i].fields[j], fuel - 1) {
-                    return true
-                }
+                out = push(out, vs[i].fields[j])
                 j = j + 1
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
+// Whether a value of type t holds anything reference counted. Each struct
+// and enum is opened once, and at most `fuel` of them: a loop with a
+// stack, so that a malformed table of types cannot make the walk
+// exponential or overflow the stack.
+fn has_rc_f(g: Prog, t: Str, fuel: Int) -> Bool {
+    let b0 = base(g, t)
+    if rc_leaf(b0) {
+        return true
+    }
+    // todo[0..sp] are the types still to open; seen are those ever pushed
+    var todo = [b0]
+    var sp = 1
+    var seen = [b0]
+    var f = fuel
+    while sp > 0 && f > 0
+        invariant 0 <= sp && sp <= len(todo)
+        decreases f
+    {
+        f = f - 1
+        sp = sp - 1
+        let tys = field_types(g, todo[sp])
+        var i = 0
+        while i < len(tys)
+            invariant 0 <= i && i <= len(tys) && 0 <= sp && sp <= len(todo)
+            decreases len(tys) - i
+        {
+            let c = base(g, tys[i])
+            if rc_leaf(c) {
+                return true
+            }
+            if !has_str(seen, c) && (find_struct(g, c) >= 0 || find_enum(g, c) >= 0) {
+                seen = push(seen, c)
+                if sp < len(todo) {
+                    todo[sp] = c
+                } else {
+                    todo = push(todo, c)
+                }
+                sp = sp + 1
             }
             i = i + 1
         }

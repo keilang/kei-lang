@@ -1,0 +1,46 @@
+[
+ {
+  "name": "every package under compiler/ is certified without a list",
+  "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a\ncp $R/tests/v16/good.kei compiler/a/a.kei\nmkdir compiler/new\ncp $R/tests/v16/good.kei compiler/new/new.kei\npython3 $R/tools/assurance.py --kei $KEI 2>&1",
+  "exit": 0,
+  "stdout_has": [
+   "| `compiler/a` | 1 | 1 | 0 | 0 |",
+   "| `compiler/new` | 1 | 1 | 0 | 0 |"
+  ]
+ },
+ {
+  "name": "an unproved function in a new package fails the job",
+  "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a\ncp $R/tests/v16/good.kei compiler/a/a.kei\nmkdir compiler/b\ncp $R/tests/v16/bad.kei compiler/b/b.kei\npython3 $R/tools/assurance.py --kei $KEI 2>&1",
+  "exit": 1,
+  "stdout_has": [
+   "Failures:",
+   "`compiler/b`: `half` is failed"
+  ]
+ },
+ {
+  "name": "a package that gives no certificate fails the job",
+  "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a\ncp $R/tests/v16/good.kei compiler/a/a.kei\nmkdir compiler/c\nprintf 'pub fn broken(\\n' > compiler/c/c.kei\npython3 $R/tools/assurance.py --kei $KEI 2>&1",
+  "exit": 1,
+  "stdout_has": [
+   "| `compiler/c` | no certificate | | | |",
+   "`compiler/c`: no certificate"
+  ]
+ },
+ {
+  "name": "a skipped package is listed with its reason",
+  "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a\ncp $R/tests/v16/good.kei compiler/a/a.kei\nmkdir compiler/b tools\ncp $R/tests/v16/bad.kei compiler/b/b.kei\nprintf 'compiler/b skip a fixture for this test\\n' > tools/assurance-scope.txt\npython3 $R/tools/assurance.py --kei $KEI 2>&1",
+  "exit": 0,
+  "stdout_has": [
+   "Not certified:",
+   "- `compiler/b`: a fixture for this test"
+  ]
+ },
+ {
+  "name": "an exception for a package that does not exist fails the job",
+  "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a\ncp $R/tests/v16/good.kei compiler/a/a.kei\nmkdir tools\nprintf 'compiler/gone via removed long ago\\n' > tools/assurance-scope.txt\npython3 $R/tools/assurance.py --kei $KEI 2>&1",
+  "exit": 1,
+  "stdout_has": [
+   "`compiler/gone` is in tools/assurance-scope.txt but is not a package"
+  ]
+ }
+]

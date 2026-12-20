@@ -1,0 +1,6 @@
+pub fn twice(x: Int) -> Int
+    requires 0 <= x && x <= 1000
+    ensures result == x + x
+{
+    return 2 * x
+}

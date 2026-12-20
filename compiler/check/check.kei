@@ -1316,29 +1316,42 @@ fn calls_in(p: parse.P, k: Int, fuel: Int, inout acc: [Str])
     }
 }
 
-// Does the subtree at k read variable `v`?
-fn mentions(p: parse.P, k: Int, v: Str, fuel: Int) -> Bool
-    requires fuel >= 0
-    decreases fuel
-{
-    if k < 0 || fuel == 0 {
-        return false
-    }
-    let n = parse.node(p, k)
-    if (n.kind == "var" || n.kind == "inout") && n.text == v {
-        return true
-    }
-    var i = 0
-    while i < len(n.kids)
-        invariant 0 <= i && i <= len(n.kids)
-        decreases len(n.kids) - i
+// Does the subtree at k read variable `v`? The nodes are visited from a
+// stack, at most `fuel` of them (past that: assume it does), so that a
+// malformed tree that shares nodes cannot make the walk exponential.
+fn mentions(p: parse.P, k: Int, v: Str, fuel: Int) -> Bool {
+    // stack[0..sp] are the nodes still to visit
+    var stack = [k]
+    var sp = 1
+    var steps = 0
+    while sp > 0 && steps < fuel
+        invariant 0 <= steps && 0 <= sp && sp <= len(stack)
+        decreases fuel - steps
     {
-        if mentions(p, n.kids[i], v, fuel - 1) {
-            return true
+        steps = steps + 1
+        sp = sp - 1
+        let top = stack[sp]
+        if top >= 0 {
+            let n = parse.node(p, top)
+            if (n.kind == "var" || n.kind == "inout") && n.text == v {
+                return true
+            }
+            var i = 0
+            while i < len(n.kids)
+                invariant 0 <= i && i <= len(n.kids) && 0 <= sp && sp <= len(stack)
+                decreases len(n.kids) - i
+            {
+                if sp < len(stack) {
+                    stack[sp] = n.kids[i]
+                } else {
+                    stack = push(stack, n.kids[i])
+                }
+                sp = sp + 1
+                i = i + 1
+            }
         }
-        i = i + 1
     }
-    return false
+    return sp > 0
 }
 
 fn unit_of(g: Prog, u: Int) -> parse.P {

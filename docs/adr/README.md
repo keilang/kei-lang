@@ -92,6 +92,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0087](0087-for-loops.md) | `for i in lo..hi` は `while` に展開する糖衣にする | 採用 |
 | [0088](0088-solver-resource-limit.md) | 証明の打ち切りは Z3 の資源上限で決める | 採用 |
 | [0089](0089-tracking-contract-strength.md) | 仕様の強さを週次で測り、誤った実装の一覧で確かめる | 採用 |
+| [0091](0091-assurance-scope.md) | CI が証明する範囲をツリーから決める | 採用 |
 
 ## 書き方
 

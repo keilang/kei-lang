@@ -29,9 +29,9 @@ jobs:
       - run: sh tools/bootstrap.sh target/kei
       - name: Measure
         run: |
-          # std/os and std/net are trusted externs, not proofs
+          # the packages CI certifies (roadmap V16, tools/assurance-scope.txt)
           status=0
-          for p in std/arrays std/math std/encoding std/http std/strmap std/intmap std/strings std/strconv std/fmt compiler/...; do
+          for p in $(python3 tools/assurance.py --list); do
             out="stability-$(echo "$p" | tr '/.' '--').json"
             ./target/kei verify "$p" --stability 5 --timeout 3000 --json > "$out" || status=1
           done
