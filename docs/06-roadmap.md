@@ -548,7 +548,7 @@ graph LR
 - 背景: `examples/ledger.kei` は関数をつなげて使う形になっておらず、`Balance` 型が使われていなかった。`inout` の引数を 2 つ取る例、篩型と分岐のどちらで書くかの指針、`Io` を取る部分と純粋な部分を分ける書き方、外から来た整数を足し合わせるときの証明の書き方がなかった。`Str` に `to_str` を使うと引用符が付くことも書いていなかった。
 - 内容: 上の例と説明を `docs/spec/kei.md` と `docs/spec/patterns/` に足し、`examples/ledger.kei` を直す。
 - 完了条件: 足した例がすべて `--strict` で証明できる（`tests/spec.rs` 相当の検査が通る）。
-- 結果: `examples/ledger.kei` は残高を `Balance` 型にし、`apply` の結果をそのまま次の `apply` に渡せるようにした（範囲を超える入金は断る）。`total` の `ensures` に上限を書いた。`inout` を 2 つ取る `transfer` を `docs/spec/patterns/04-inout.kei` に足した。篩型と `if` の使い分けと、外から来た値は桁あふれの前に `if` で断ることを `docs/spec/kei.md` に 1 文で書いた。モデル向け仕様は 3 万トークンの上限に近いため、総和の独立した証明パターンは置かず、S11 で std に `checked_add` を足すときに例を添える。`Str` への `to_str` が引用符を付けることと、`Io` を取る部分を分ける書き方は、すでに仕様（Constraints の節と core-and-shell のパターン）に書かれていた。
+- 結果: `examples/ledger.kei` は残高を `Balance` 型にし、`apply` の結果をそのまま次の `apply` に渡せるようにした（範囲を超える入金は断る）。`total` の `ensures` に上限を書いた。`inout` を 2 つ取る `transfer` を `docs/spec/patterns/04-inout.kei` に足した。篩型と `if` の使い分けと、外から来た値は桁あふれの前に `if` で断ることを `docs/spec/kei.md` に 1 文で書いた。モデル向け仕様は 3 万トークンの上限に近いため、総和の独立した証明パターンは置かず、S11 で std に `checked_add` を足すときに例を添える。`Str` に `to_str` を使うと引用符が付くことと、`Io` を取る部分を分ける書き方は、すでに仕様（Constraints の節と core-and-shell のパターン）に書かれていた。
 
 **D11 使われていない非公開の型と関数に警告を出す**
 - 背景: 未使用の型が残っていても何も言われず、書き手が使ったつもりの型を使い忘れたことに気づけなかった。
