@@ -1,0 +1,15 @@
+// A property-based test that cannot run every asked case (ADR 0081): the
+// precondition of `thirtieth` rejects most random inputs, so its run is
+// weak. It is reported as weak, not as passed, and `kei cert` does not
+// count it as tested.
+
+fn thirtieth(x: Int) -> Int
+    requires -1000000 <= x && x <= 1000000 && x % 30 == 0
+    ensures result * 30 == x
+{
+    return x / 30
+}
+
+fn main(io: Io) {
+    println(io, thirtieth(60))
+}

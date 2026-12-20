@@ -15,7 +15,9 @@ import "github.com/keilang/kei-lang/compiler/gen"
 import "github.com/keilang/kei-lang/compiler/verify"
 
 // `keifront --cli test [--json] [-n N] [--seed S] [--depth D]
-// [--max-states M] [--sequences Q] [--steps T] PATH`.
+// [--max-states M] [--sequences Q] [--steps T] PATH`. A function that ran
+// fewer cases than N (weak, gave_up, timeout) is not a failure, but it is
+// not reported as passed either (ADR 0081).
 pub fn test_cmd(io: Io, args: [Str]) -> Int {
     var as_json = false
     var n = 1000
@@ -35,6 +37,9 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
             let v = args[i + 1]
             if a == "-n" {
                 n = small_count(v)
+                if n < 1 {
+                    n = 1
+                }
             } else if a == "--seed" {
                 seed_text = v
                 b.seed = v
@@ -81,22 +86,28 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
     var res = array(0, json.Null)
     res = []
     var ok = !has_error(pnotes)
+    var short = 0
     var i2 = 0
     while i2 < len(tr.res)
-        invariant 0 <= i2
+        invariant 0 <= i2 && 0 <= short && short <= i2
         decreases len(tr.res) - i2
     {
         let v = tr.res[i2]
-        if member_text(v, "status") == "fail" {
+        let st = member_text(v, "status")
+        if st == "fail" {
             ok = false
+        } else if st != "pass" {
+            short = short + 1
         }
         res = push(res, v)
         i2 = i2 + 1
     }
+    let failed_any = !ok
     if as_json {
         var ms = [member("path", text(path))]
         ms = push(ms, member("seed", json.Num(u64_text(seed))))
         ms = push(ms, member("results", json.Arr(res)))
+        ms = push(ms, member("short", json.int(short)))
         ms = push(ms, member("ok", json.Bool(ok)))
         if explored_any(e) {
             ms = push(ms, member("protocols", protocol_summary(e, b.depth)))
@@ -141,14 +152,16 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
             o = o + result_line(res[k], infos, path, u64_text(seed)) + "\n"
             k = k + 1
         }
-        if ok && !explored_any(e) {
-            o = o + "all property-based tests passed\n"
-        } else if ok {
-            o = o + "all property-based tests passed and every protocol holds\n"
-        } else if !explored_any(e) {
+        if failed_any && !explored_any(e) {
             o = o + "property-based tests failed\n"
-        } else {
+        } else if failed_any {
             o = o + "property-based tests or protocol checks failed\n"
+        } else if short > 0 {
+            o = o + "no property-based test failed, but " + to_str(short) + " ran fewer cases than asked (" + to_str(n) + ")\n"
+        } else if !explored_any(e) {
+            o = o + "all property-based tests passed\n"
+        } else {
+            o = o + "all property-based tests passed and every protocol holds\n"
         }
         os.eprint(io, o)
     }
@@ -1278,7 +1291,7 @@ fn result_line(v: json.Json, infos: [verify.FnInfo], path: Str, seed: Str) -> St
         return "  pass    " + kind + " `" + name + "` (" + tests + " cases, " + discarded + " discarded, " + to_str(s) + " SMT seeds)"
     }
     if st == "weak" {
-        return "  pass    " + kind + " `" + name + "` (" + tests + " cases, " + discarded
+        return "  weak    " + kind + " `" + name + "` (" + tests + " cases, " + discarded
             + " discarded; the precondition rejects most random inputs)"
     }
     if st == "timeout" {

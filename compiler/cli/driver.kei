@@ -460,6 +460,11 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
             o.cpu = v
         } else if a == "-n" {
             o.n = num_or(v, "1000")
+            if o.n == "0" {
+                // no test would run, and every property would pass
+                os.eprint(io, "-n must be at least 1\n")
+                return 2
+            }
         } else if a == "--seed" {
             o.seed = num_or(v, "42")
         } else if a == "--depth" {
