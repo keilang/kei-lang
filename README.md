@@ -292,6 +292,40 @@ Kei を順を追って学ぶには、証明と実行を CI で確かめている
 - **エンコーディング**: `std/encoding` は hex・base64・UTF-8 検証・パーセントエンコーディングを提供します。復号や検証は非正規形を拒否し、不正な入力では最初の不正バイト位置を返します。
 - **パス・ファイル・時刻・乱数**: `std/path` は `/` 区切りのパスを OS に触れずに扱います。`clean` は結果が常に正規形で、正規形のパスはそのまま返ることを証明しているので、何度かけても結果は変わりません。外から来たパスは、`local` が `..` で外に出ない場合だけ `LocalPath` として返します。`std/fs` の操作（`read`・`write`・`stat`・`mkdir_all`・`remove`・`rename`・`list` など）はすべて `Result` を返し、失敗は操作・パス・種類（`NotFound`・`NotEmpty` など）を持つ `fs.Error` になります。NUL を含むパスは OS に渡す前に拒否し、再帰的な削除はあえて用意していません。`std/time` は単位を名前に含め（`unix_seconds`・`monotonic_millis`・`sleep_millis`）、RFC 3339 を厳格に解析します。`std/rand` は OS の暗号論的乱数だけを使い、偏りのない整数とシャッフルを提供します（[ADR 0032](docs/adr/0032-path-fs-time-rand.md)）。
 
+契約の強さ: 証明済みの std と `compiler/...` の各関数に `kei verify --spec-check` をかけ、本体を少し変えた変異体のうち証明に失敗する割合（`spec_strength`）を週次で測っています。分布は次のとおりで、関数ごとの結果と生き残った変異体は [docs/spec-strength.md](docs/spec-strength.md) にあります。わざと誤らせた std の実装（[tests/wrong](tests/wrong)）がどれも証明に失敗することも CI で確かめています（[ADR 0089](docs/adr/0089-tracking-contract-strength.md)）。
+
+<!-- spec-strength:begin -->
+| package | functions | 1.0 | 0.75-0.99 | 0.5-0.74 | 0-0.49 | undecided | no mutants |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `std/arrays` | 3 | 2 | 0 | 0 | 0 | 0 | 1 |
+| `std/encoding` | 28 | 8 | 3 | 1 | 3 | 0 | 13 |
+| `std/fmt` | 4 | 0 | 1 | 1 | 0 | 0 | 2 |
+| `std/hashmap` | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
+| `std/http` | 154 | 8 | 5 | 5 | 45 | 0 | 91 |
+| `std/intmap` | 27 | 6 | 1 | 2 | 6 | 3 | 9 |
+| `std/json` | 39 | 2 | 1 | 0 | 12 | 0 | 24 |
+| `std/math` | 6 | 1 | 0 | 1 | 4 | 0 | 0 |
+| `std/path` | 18 | 7 | 3 | 1 | 1 | 0 | 6 |
+| `std/strconv` | 10 | 1 | 0 | 2 | 1 | 0 | 6 |
+| `std/strings` | 25 | 13 | 1 | 2 | 0 | 2 | 7 |
+| `std/strmap` | 30 | 6 | 0 | 1 | 7 | 4 | 12 |
+| `std/tls` | 112 | 4 | 3 | 5 | 46 | 0 | 54 |
+| `std/x509` | 48 | 1 | 0 | 4 | 4 | 0 | 39 |
+| `compiler/check` | 252 | 1 | 4 | 5 | 5 | 0 | 237 |
+| `compiler/cli` | 1012 | 1 | 5 | 20 | 58 | 0 | 928 |
+| `compiler/doc` | 46 | 0 | 1 | 0 | 1 | 0 | 44 |
+| `compiler/fmt` | 22 | 0 | 0 | 1 | 6 | 0 | 15 |
+| `compiler/gen` | 252 | 0 | 4 | 3 | 12 | 0 | 233 |
+| `compiler/lex` | 19 | 1 | 0 | 2 | 7 | 0 | 9 |
+| `compiler/load` | 56 | 0 | 1 | 4 | 3 | 0 | 48 |
+| `compiler/migrate` | 18 | 0 | 0 | 1 | 0 | 0 | 17 |
+| `compiler/mono` | 169 | 0 | 3 | 3 | 11 | 0 | 152 |
+| `compiler/parse` | 124 | 7 | 4 | 21 | 48 | 0 | 44 |
+| `compiler/verify` | 406 | 1 | 1 | 8 | 16 | 0 | 380 |
+| `compiler/testrun` | 19 | 0 | 0 | 1 | 1 | 0 | 17 |
+| all | 2904 | 74 | 41 | 94 | 297 | 9 | 2389 |
+<!-- spec-strength:end -->
+
 ## Web サーバー
 
 `std/net`（ノンブロッキング TCP、epoll/kqueue、ワーカープロセス）と `std/http`（HTTP/1.1）で、堅牢な Web サーバーを書けます。リクエストパーサとサーバーの状態遷移は Kei で書かれ、全関数が証明済みです（std/http 全体の証明は約 1.5 秒）。アプリケーションは「リクエストを受け取りレスポンスを返す純粋関数」なので、ほかのコードと同じように証明やプロパティテストができます。
@@ -421,6 +455,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **P4** 再帰的な型の箱を参照カウントと値だけの表現にする（`trees` が C の約 1.4 倍に）
 - [x] **X12** 求めた件数を試せなかった PBT を「通った」と表示せず、`kei cert` と `--allow-tested` の証拠にも数えない
 - [x] **V13** 証明の打ち切りを Z3 の資源上限で決め、同じ版の Z3 ならどの機械でも同じ判定にする
+- [x] **V15** 仕様の強さ（`--spec-check`）を週次で測り、わざと誤らせた実装が証明に失敗することを CI で確かめる
 - [x] **L10** `for i in lo..hi`: 範囲の不変条件と `decreases` を書かずに済む `while` の糖衣
 - [x] **S11** `std/strings` の `split`・`fields`・`cut`・`index` の契約を強め、`std/math.checked_add` と MCP の `kei_doc` を足す
 - [x] **D12** 組み込みと同じ名前の関数（`push` など）には、その旨を伝えるエラーを 1 つだけ出す

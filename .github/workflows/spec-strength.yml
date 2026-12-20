@@ -1,0 +1,66 @@
+name: Contract strength
+
+# Roadmap V15: run `kei verify --spec-check` on the proved std packages and
+# compiler/..., and record each function's `spec_strength` and its surviving
+# mutants in docs/spec-strength.md (the distribution also goes to the READMEs).
+# The job fails only on contradictory `requires` (K0304), an `ensures` no
+# result can meet (K0308) or a package that could not be checked; surviving
+# mutants are for a person to read in the diff of the report. On main the
+# refreshed report is committed.
+on:
+  schedule:
+    - cron: "43 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spec-strength:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install z3 and zig
+        run: |
+          python -m pip install z3-solver==5.5.0.0 ziglang
+          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
+          mkdir -p "$HOME/.local/bin"
+          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
+          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: sh tools/bootstrap.sh target/kei
+      - name: Measure
+        run: |
+          # std/os, std/net and std/crypto are trusted externs, not proofs
+          python3 tools/spec_strength.py --kei target/kei --out docs/spec-strength.md \
+            --readme README.md --readme README.en.md --json-dir spec-strength \
+            std/arrays std/encoding std/fmt std/hashmap std/http std/intmap std/json \
+            std/math std/path std/strconv std/strings std/strmap std/tls std/x509 \
+            compiler/check compiler/cli compiler/doc compiler/fmt compiler/gen compiler/lex \
+            compiler/load compiler/migrate compiler/mono compiler/parse compiler/verify compiler/testrun
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spec-strength
+          path: |
+            docs/spec-strength.md
+            spec-strength/
+      - name: Commit the report
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git diff --quiet docs/spec-strength.md README.md README.en.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "spec-strength: report at ${GITHUB_SHA::12}" docs/spec-strength.md README.md README.en.md
+          pushed=
+          for i in 1 2 3; do
+            if git pull --rebase origin main && git push origin HEAD:main; then pushed=1; break; fi
+            sleep 5
+          done
+          [ -n "$pushed" ] || exit 1

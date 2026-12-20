@@ -1,0 +1,4 @@
+// Returns s unchanged.
+{
+    return s
+}

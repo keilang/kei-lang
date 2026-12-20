@@ -1206,6 +1206,9 @@ struct G {
     vcs: [Vc],
     // the variables in scope at the statement being evaluated
     cur_vars: [Var],
+    // the arguments of calls are forgotten: each call is to some input its
+    // `requires` allow (the "restates" probe of an example)
+    forget_args: Bool,
     // whether the statement being verified is in a loop body
     in_loop: Bool,
     // the line of the `return` (or the body's end) whose postconditions
@@ -1254,7 +1257,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "", rec_defs_proof: "",
         revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "", vunit: 0 }
@@ -5469,7 +5472,38 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     if !ported(g.prog, f.ret) {
         unported(&g, "values of type " + f.ret)
     }
+    // with G.forget_args, the arguments are any values of the parameter
+    // types that meet f's `requires`
+    let forget = g.forget_args && !inspec && (f.kind == "function" || f.kind == "extern")
+    if forget {
+        var j = 0
+        while j < len(f.params) && j < len(targs)
+            invariant 0 <= j
+            decreases len(f.params) - j
+        {
+            let pt = f.params[j].ty
+            if !is_cap(pt) && pt != "()" {
+                let c = fresh_const(&g, f.params[j].name, pt)
+                push_type_facts(&g, &assume, pt, c, fuel - 1)
+                targs[j] = t2(c, pt)
+            }
+            j = j + 1
+        }
+    }
     var cenv = callee_env(f, targs)
+    if forget {
+        var j = 0
+        while j < len(f.pres)
+            invariant 0 <= j && j <= len(f.pres)
+            decreases len(f.pres) - j
+        {
+            var scratch = array(0, 0)
+            let r = eval(&g, f.unit, f.pres[j], cenv, &scratch, true, fuel - 1)
+            assume = append(assume, scratch)
+            push_fact(&g, &assume, r.t)
+            j = j + 1
+        }
+    }
     let recursive = group_of(g.prog, name) >= 0
     // an opaque spec fn is an uninterpreted function; its definition is
     // known only once revealed
@@ -7273,7 +7307,8 @@ fn gen_fn(prog: Prog, fi: Int) -> G {
 // alone: "vacuity" (the `requires` are contradictory), "trivial" (`ensures`
 // number `k` follows from the `requires`), "unsatisfiable" (no result meets
 // the `ensures`) or "determined" (two results the contract allows are
-// equal).
+// equal), or "restates" (the assertions of an example hold whatever its
+// calls pass: see G.forget_args).
 fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
     var g = new_gen(prog)
     if fi < 0 || fi >= len(prog.fns) {
@@ -7296,10 +7331,11 @@ fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
         g.mgrp = prog.grp[fi]
         g.mterm = m
     }
-    if probe != "" {
+    if probe != "" && probe != "restates" {
         probe_vc(&g, f, st, probe, k, fuel)
         return g
     }
+    g.forget_args = probe == "restates"
     // a recursive spec is only checked to terminate: its body is
     // mathematics, but the definition must be well founded
     if f.kind == "spec" || f.kind == "opaque" {
@@ -7312,6 +7348,22 @@ fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
         return g
     }
     let ends = exec(&g, f, f.body, one(st), fuel)
+    if g.forget_args {
+        // only the assertions: they hold whatever the example passes
+        var keep = array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 })
+        var i = 0
+        while i < len(g.vcs)
+            invariant 0 <= i && i <= len(g.vcs)
+            decreases len(g.vcs) - i
+        {
+            if g.vcs[i].kind == "assertion" {
+                keep = push(keep, g.vcs[i])
+            }
+            i = i + 1
+        }
+        g.vcs = keep
+        return g
+    }
     if f.ret == "()" {
         var i = 0
         while i < len(ends)

@@ -1,0 +1,9 @@
+// A mutant that breaks a contract about strings needs a model of strings
+// to be refuted, which the fast pass of the spec check rarely finds
+// (roadmap V15): each mutant here must be killed, none inconclusive.
+
+pub fn has_prefix(s: Str, p: Str) -> Bool
+    ensures result == (len(p) <= len(s) && substr(s, 0, len(p)) == p)
+{
+    return len(p) <= len(s) && substr(s, 0, len(p)) == p
+}

@@ -983,7 +983,7 @@ fn split_tabs(s: Str) -> [Str] {
 }
 
 // The verdicts on the probes of `kei verify --spec-check`, each asked as `KIND:K:NAME`: a contract probe (see
-// gen_probe) or `mutant:SITE:NAME` (see mutant_of). A line
+// gen_probe; `restates` of an example) or `mutant:SITE:NAME` (see mutant_of). A line
 // `(probe STATUS)` for each, in order, where STATUS is proved, failed,
 // unknown, or skip for a probe that cannot be made here; after a mutant's,
 // a line `(refuted KIND)` for each obligation with a counterexample. A
@@ -1006,13 +1006,19 @@ fn probe_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], time
             let fi = ix_get(prog.fix, parts[2])
             let kind = parts[0]
             let k = number(parts[1])
-            let known = kind == "vacuity" || kind == "trivial" || kind == "unsatisfiable" || kind == "determined"
+            let known = kind == "vacuity" || kind == "trivial" || kind == "unsatisfiable" || kind == "determined" || kind == "restates"
             // an extern's contract can be asked whether any result meets
-            // it (ADR 0055)
-            if known && 0 <= fi && fi < len(prog.fns) && (prog.fns[fi].kind == "function" || (prog.fns[fi].kind == "extern" && kind == "unsatisfiable")) {
+            // it (ADR 0055); an example whether it only restates contracts
+            var fk = ""
+            if 0 <= fi && fi < len(prog.fns) {
+                fk = prog.fns[fi].kind
+            }
+            let fits = (kind == "restates") == (fk == "example") && (fk == "function" || fk == "example" || (fk == "extern" && kind == "unsatisfiable"))
+            if known && fits {
                 let g = gen_probe(prog, fi, kind, k)
                 // (a request holds a few probes of a few obligations each)
-                if g.skip == "" && len(g.vcs) <= 1000000 && q <= 1000000000000 {
+                // (an example without assertions restates nothing)
+                if g.skip == "" && len(g.vcs) <= 1000000 && q <= 1000000000000 && (kind != "restates" || len(g.vcs) > 0) {
                     script = script + probe_queries(g, q, timeout)
                     n = len(g.vcs)
                     q = q + n
@@ -1063,8 +1069,8 @@ struct MJob { r: Int, g: G, p: Pruning, st: [Str] }
 
 // The verdicts on the mutants among the requests req, by request ("" for
 // the others): each mutant's fast pass, its contract obligations first, which decide it when one
-// has a counterexample, then the others. An undecided mutant stays
-// undecided: it gets no exact pass.
+// has a counterexample, then the others; contract obligations still
+// undecided get an exact pass (see mutant_exact).
 fn mutant_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], timeout: Int) -> [Str] {
     var out = array(len(req), "")
     var jobs = array(0, MJob { r: 0, g: new_gen(prog), p: Pruning { trivial: array(0, false), pruned: array(0, PV { i: 0, facts: array(0, 0), goal: "" }), dup_of: array(0, 0), used: array(0, false) }, st: array(0, "") })
@@ -1151,8 +1157,9 @@ fn mutant_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], tim
     return out
 }
 
-// The fast pass of one mutant: its contract obligations, then, unless one
-// has a counterexample, the others. Each query has only its own time
+// The passes of one mutant: the fast pass of its contract obligations,
+// then, unless one has a counterexample, of the others, then the exact
+// pass of the undecided contract obligations. Each query has only its own
 // limit; there is no deadline for the whole mutant.
 fn mutant_pass(proc: Proc, inout solver: Solver, g: G, p: Pruning, inout st: [Str], timeout: Int) {
     var phase = 0
@@ -1179,6 +1186,54 @@ fn mutant_pass(proc: Proc, inout solver: Solver, g: G, p: Pruning, inout st: [St
             }
         }
         phase = phase + 1
+    }
+    if !has(st, "sat") {
+        mutant_exact(proc, &solver, g, &st, timeout)
+    }
+}
+
+// The exact pass of a mutant's contract obligations that the fast pass
+// left undecided: the fast pass often answers unknown where a
+// counterexample needs a model of strings or arrays, and a mutant left
+// undecided says nothing about the contract (roadmap V15).
+fn mutant_exact(proc: Proc, inout solver: Solver, g: G, inout st: [Str], timeout: Int) {
+    if len(g.vcs) > 1000000 {
+        return
+    }
+    var asked = array(0, 0)
+    var script = ""
+    var hdr = ""
+    var i = 0
+    while i < len(g.vcs) && i < len(st)
+        invariant 0 <= i
+        decreases len(g.vcs) - i
+    {
+        if st[i] != "unsat" && st[i] != "sat" && contract_kind(g.vcs[i].kind) {
+            if hdr == "" {
+                hdr = exact_header(g, timeout)
+            }
+            let vc = g.vcs[i]
+            script = script + marker("@@Q", len(asked)) + hdr + exact_assumptions(g, vc) + "(assert (not " + vc.goal + "))\n(check-sat)\n"
+            asked = push(asked, i)
+        }
+        i = i + 1
+    }
+    if len(asked) == 0 {
+        return
+    }
+    let out = ask_solver(proc, &solver, script)
+    let outs = segments(out, "@@Q", len(asked))
+    var k = 0
+    while k < len(asked) && k < len(outs)
+        invariant 0 <= k
+        decreases len(asked) - k
+    {
+        let at = asked[k]
+        let a = first_answer(outs[k])
+        if 0 <= at && at < len(st) && (a == "sat" || a == "unsat") {
+            st[at] = a
+        }
+        k = k + 1
     }
 }
 

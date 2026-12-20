@@ -1,0 +1,8 @@
+[
+  {"name": "a mutant refuted only by a string model is killed, not inconclusive", "args": ["verify", "tests/spec_quality/strmut.kei", "--spec-check", "--json"], "exit": 0, "json": {"functions": [{"name": "has_prefix", "mutants": {"$all": [{"$some": {"result": "killed", "what": "changing `==` to `!=`"}}, {"$not": {"$some": {"result": "inconclusive"}}}]}}]}},
+  {"name": "an example that restates the contracts is a warning", "args": ["verify", "tests/spec_quality/restates.kei", "--spec-check", "--json"], "exit": 0, "json": {"ok": true, "examples": [{"name": "sign_only", "restates_contracts": true}, {"name": "exact", "restates_contracts": false}], "diagnostics": {"$some": {"code": "K0309", "severity": "warning", "line": 15}}}},
+  {"name": "only the example that restates the contracts is flagged", "sh": "$KEI verify tests/spec_quality/restates.kei --spec-check --json | grep -c '\"code\": \"K0309\"'", "exit": 0, "stdout": "1\n"},
+  {"name": "plain verify does not look at examples this way", "args": ["verify", "tests/spec_quality/restates.kei", "--json"], "exit": 0, "stdout_lacks": ["K0309"]},
+  {"name": "kei explain K0309", "args": ["explain", "K0309"], "exit": 0, "stdout_has": ["restates the contracts", "exact result"]},
+  {"name": "known wrong implementations of std functions do not prove", "sh": "sh tests/wrong/check.sh $KEI tests/wrong/*.wrong", "exit": 0}
+]

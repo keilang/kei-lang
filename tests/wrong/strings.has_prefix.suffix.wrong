@@ -1,0 +1,4 @@
+// Tests the end instead of the start.
+{
+    return len(p) <= len(s) && substr(s, len(s) - len(p), len(s)) == p
+}

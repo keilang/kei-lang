@@ -11,6 +11,9 @@ as a position by mistake.
 ## Contents
 
 - [`Cut`](#cut)
+- [`first_from`](#first_from)
+- [`last_from`](#last_from)
+- [`count_from`](#count_from)
 - [`has_prefix`](#has_prefix)
 - [`has_suffix`](#has_suffix)
 - [`at`](#at)
@@ -47,6 +50,41 @@ pub struct Cut {
     after: Str,
 }
 ```
+
+## Specifications
+
+### `first_from`
+
+```kei
+pub spec fn first_from(s: Str, sub: Str, i: Int) -> Int decreases if i < 0 { 0 } else { len(s) - i + 1 } {
+    return if i < 0 || i > len(s) - len(sub) { -1 } else if substr(s, i, i + len(sub)) == sub { i } else { first_from(s, sub, i + 1) }
+}
+```
+
+The first position at or after i where sub occurs in s, or -1. A
+recursive spec fn, so that the contracts below need no quantifier over
+positions (which the solver handles less reliably).
+
+### `last_from`
+
+```kei
+pub spec fn last_from(s: Str, sub: Str, i: Int) -> Int decreases if i < 0 { 0 } else { i + 1 } {
+    return if i < 0 { -1 } else if i <= len(s) - len(sub) && substr(s, i, i + len(sub)) == sub { i } else { last_from(s, sub, i - 1) }
+}
+```
+
+The last position at or before i where sub occurs in s, or -1.
+
+### `count_from`
+
+```kei
+pub spec fn count_from(s: Str, sub: Str, i: Int) -> Int decreases if i < 0 || len(sub) < 1 { 0 } else { len(s) - i + 1 } {
+    return if i < 0 || len(sub) < 1 || i > len(s) - len(sub) { 0 } else if substr(s, i, i + len(sub)) == sub { 1 + count_from(s, sub, i + len(sub)) } else { count_from(s, sub, i + 1) }
+}
+```
+
+The number of non-overlapping occurrences of sub in s from i on, taken
+from the left.
 
 ## Functions
 
@@ -90,7 +128,7 @@ sub occurs in s at i.
 
 ```kei
 pub fn index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
+    ensures match result { Some(i) => at(s, sub, i) && i == first_from(s, sub, 0), None => first_from(s, sub, 0) == -1 }
 ```
 
 The first position of sub in s (0 for an empty sub).
@@ -99,7 +137,7 @@ The first position of sub in s (0 for an empty sub).
 
 ```kei
 pub fn last_index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
+    ensures match result { Some(i) => at(s, sub, i) && i == last_from(s, sub, len(s) - len(sub)), None => last_from(s, sub, len(s) - len(sub)) == -1 }
 ```
 
 The last position of sub in s (len(s) for an empty sub).
@@ -125,6 +163,7 @@ pub fn contains(s: Str, sub: Str) -> Bool
 pub fn count(s: Str, sub: Str) -> Int
     requires 1 <= len(sub)
     ensures 0 <= result && result <= len(s)
+    ensures result == count_from(s, sub, 0)
 ```
 
 The number of non-overlapping occurrences of sub (which must not be empty).
@@ -135,6 +174,7 @@ The number of non-overlapping occurrences of sub (which must not be empty).
 pub fn split(s: Str, sep: Str) -> [Str]
     requires 1 <= len(sep)
     ensures 1 <= len(result) && len(result) <= len(s) + 1
+    ensures len(result) == count_from(s, sep, 0) + 1
 ```
 
 The parts of s between occurrences of sep (which must not be empty).

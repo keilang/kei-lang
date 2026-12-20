@@ -793,7 +793,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         }
         i = i + 1
     }
-    var hdr = "(reset)\n(set-option :produce-models false)\n" + perturb_options(g.prog.seed) + limits(timeout_ms, any_fp(texts))
+    var hdr = "(reset)\n(set-option :produce-models false)\n" + perturb_options(g.prog.seed) + fast_limits(timeout_ms, any_fp(texts))
     let has_str_ops = need_str
     // z3 keeps these across `(reset)`: every script sets them
     if has_str_ops {
@@ -884,6 +884,20 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
 // against a runaway.
 pub fn limits(timeout_ms: Int, fp: Bool) -> Str {
     var r = rlimit_of(timeout_ms)
+    if fp {
+        r = r * 30
+    }
+    return "(set-option :rlimit " + to_str(r) + ")\n(set-option :timeout " + to_str(clamp_ms(timeout_ms) * 10) + ")\n"
+}
+
+// The limits of a check in the fast pass, which shares one solver among a
+// function's obligations and leaves what it cannot decide to the exact
+// pass: a tenth of the resource limit, so that an obligation it cannot
+// decide (a recursive spec fn it keeps unfolding, say) does not spend the
+// whole limit before the exact pass gets it. Proved obligations use at most
+// about 700,000 units in std and the compiler.
+pub fn fast_limits(timeout_ms: Int, fp: Bool) -> Str {
+    var r = rlimit_of(timeout_ms) / 10
     if fp {
         r = r * 30
     }
