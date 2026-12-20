@@ -425,13 +425,6 @@ fn variant_index(e: EDecl, v: Str) -> Int
     return -1
 }
 
-fn enum_at(g: Prog, i: Int) -> EDecl {
-    if 0 <= i && i < len(g.enums) {
-        return g.enums[i]
-    }
-    return empty_enum()
-}
-
 fn subst_all(ts: [Str], ps: [Str], args: [Str]) -> [Str] {
     var out = array(0, "")
     var i = 0
@@ -649,13 +642,6 @@ fn secret_inner(t: Str) -> Str {
         return xs[0]
     }
     return ""
-}
-
-fn secret_of(t: Str) -> Str {
-    if is_secret(t) {
-        return t
-    }
-    return "Secret<" + t + ">"
 }
 
 fn declassify_hint() -> Str {
@@ -2073,22 +2059,6 @@ fn check_recursive_types(inout c: Ck) {
         }
         i = i + 1
     }
-}
-
-fn last_index(xs: [Str], w: Str) -> Int
-    ensures -1 <= result && result < len(xs)
-{
-    var i = len(xs)
-    while i > 0
-        invariant 0 <= i && i <= len(xs)
-        decreases i
-    {
-        i = i - 1
-        if xs[i] == w {
-            return i
-        }
-    }
-    return -1
 }
 
 fn check_fn_names(inout c: Ck) {

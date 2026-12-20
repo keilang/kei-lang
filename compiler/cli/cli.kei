@@ -16,6 +16,9 @@ pub struct Front {
     notes: [Str],
     diags: [load.Diag],
     units: [load.Unit],
+    // warnings that do not stop the command (K0242: unused private
+    // declarations)
+    warns: [load.Diag],
 }
 
 // Load, type-check and monomorphize the program at `path`, with the build
@@ -25,17 +28,17 @@ pub fn front(io: Io, path: Str) -> Front {
     var notes = array(0, "")
     let res = resolve(io, path)
     if !res.ok {
-        return Front { ok: false, core: "", notes: notes, diags: [res.diag], units: [] }
+        return Front { ok: false, core: "", notes: notes, diags: [res.diag], units: [], warns: none }
     }
     match load.load_with(io, path, res.deps, res.in_module) {
         load.Loaded(units) => {
             let r = check.check_all(units)
             if len(r.diags) > 0 {
-                return Front { ok: false, core: "", notes: notes, diags: r.diags, units: [] }
+                return Front { ok: false, core: "", notes: notes, diags: r.diags, units: [], warns: none }
             }
             let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
             if len(m.diags) > 0 {
-                return Front { ok: false, core: "", notes: notes, diags: m.diags, units: [] }
+                return Front { ok: false, core: "", notes: notes, diags: m.diags, units: [], warns: none }
             }
             var j = 0
             while j < len(m.unused)
@@ -45,10 +48,10 @@ pub fn front(io: Io, path: Str) -> Front {
                 notes = push(notes, "generic function `" + m.unused[j] + "` is not verified: nothing instantiates it")
                 j = j + 1
             }
-            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none, units: m.units }
+            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none, units: m.units, warns: unused_decls(path, units) }
         }
         load.LoadFailed(ds) => {
-            return Front { ok: false, core: "", notes: notes, diags: ds, units: [] }
+            return Front { ok: false, core: "", notes: notes, diags: ds, units: [], warns: none }
         }
     }
 }
@@ -159,14 +162,15 @@ pub fn check_cmd(io: Io, path: Str, as_json: Bool) -> Int {
     }
     print_notes(io, f.notes)
     let ds = check_core(io, path, f.core)
+    let ws = with_sources(io, warning_notes(f.warns))
     if len(ds) > 0 {
-        emit(io, notes_of(io, ds), as_json, false)
+        emit(io, append_notes(notes_of(io, ds), ws), as_json, false)
         return 1
     }
-    if as_json {
-        var none: [Note] = []
-        emit(io, none, true, true)
-    } else {
+    if as_json || len(ws) > 0 {
+        emit(io, ws, as_json, true)
+    }
+    if !as_json {
         os.eprint(io, path + ": ok\n")
     }
     return 0

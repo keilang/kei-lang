@@ -495,7 +495,7 @@ fn finish(io: Io, pk: Pkg, texts: [Str], fl: Flags) -> Int {
         limit = 1000
     }
     ns = suggest_invariants(io, d, ns, targets, traces, ts, infos, files, pk.argv, limit)
-    ns = with_sources(io, ns)
+    ns = with_sources(io, append_notes(ns, warning_notes(pk.warns)))
     print_notes(io, pk.notes)
     print_report(io, ns, reps, ok, fl.as_json, saved, nsaved)
     if ok {

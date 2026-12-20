@@ -89,7 +89,7 @@ pub fn verify_cmd(io: Io, args: [Str]) -> Int {
             c = 1
         } else if all_clean(texts) {
             print_notes(io, pk.notes)
-            report(io, pk.goals, texts, as_json)
+            report(io, pk.goals, texts, with_sources(io, warning_notes(pk.warns)), as_json)
             if here < 1000000000 {
                 here = here + 1
             }
@@ -128,8 +128,9 @@ fn all_clean(texts: [Str]) -> Bool {
 }
 
 // The report of a package whose functions are all proved: as JSON on
-// standard output, or one line for each function on standard error.
-fn report(io: Io, goals: [Goal], texts: [Str], as_json: Bool) {
+// standard output, or one line for each function on standard error,
+// after the warnings `ws`.
+fn report(io: Io, goals: [Goal], texts: [Str], ws: [Note], as_json: Bool) {
     if as_json {
         var fs = array(0, json.Null)
         fs = []
@@ -147,15 +148,31 @@ fn report(io: Io, goals: [Goal], texts: [Str], as_json: Bool) {
             fs = push(fs, json.Obj(ms))
             i = i + 1
         }
-        var none = array(0, json.Null)
-        none = []
-        var ms = [member("diagnostics", json.Arr(none))]
+        var ds = array(0, json.Null)
+        ds = []
+        var j = 0
+        while j < len(ws)
+            invariant 0 <= j
+            decreases len(ws) - j
+        {
+            ds = push(ds, note_json(ws[j]))
+            j = j + 1
+        }
+        var ms = [member("diagnostics", json.Arr(ds))]
         ms = push(ms, member("functions", json.Arr(fs)))
         ms = push(ms, member("ok", json.Bool(true)))
         os.print(io, pretty(json.Obj(ms)) + "\n")
         return
     }
     var o = ""
+    var j = 0
+    while j < len(ws)
+        invariant 0 <= j
+        decreases len(ws) - j
+    {
+        o = o + render(ws[j]) + "\n"
+        j = j + 1
+    }
     var i = 0
     while i < len(goals) && i < len(texts)
         invariant 0 <= i

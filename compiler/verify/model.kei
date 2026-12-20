@@ -152,14 +152,6 @@ fn sx_node(ns: [SN], i: Int) -> SN {
     return SN { atom: true, text: "", kids: array(0, 0) }
 }
 
-fn kid_of(ns: [SN], i: Int, k: Int) -> Int {
-    let n = sx_node(ns, i)
-    if 0 <= k && k < len(n.kids) {
-        return n.kids[k]
-    }
-    return -1
-}
-
 fn is_atom(ns: [SN], i: Int, t: Str) -> Bool {
     let n = sx_node(ns, i)
     return n.atom && n.text == t

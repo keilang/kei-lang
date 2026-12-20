@@ -957,15 +957,16 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0230` | an `example` without a call or an `assert` |
 | `K0231` | a protocol without an action, or an action parameter whose values cannot be tried one by one |
 | `K0232` | a protocol reaches a state that breaks an invariant or makes an action fail (with the shortest trace) |
-| `K0233` | a protocol action never taken within the explored depth, or an actor action that never ran in the random sequences |
+| `K0233` | a protocol action never taken within the explored depth, or an actor action never run |
 | `K0234` | a guard that no protocol invariant needs (warning) |
-| `K0235` | an actor that does not match its protocol (no protocol of that name in its package, an unknown action, other parameters or parameter types, no action) |
+| `K0235` | an actor that does not match its protocol (no such protocol, an unknown action, other parameters, no action) |
 | `K0236` | an actor whose view parts from its protocol's state, or whose action fails, on a random action sequence |
 | `K0237` | a comparison, `hash_of` or `to_str` on a type parameter without the constraint it needs (`T: Ord`, `T: Eq`, `T: Hash`, `T: Show`) |
 | `K0238` | a comparison, `hash_of`, `to_str` or a type argument whose type lacks `Eq`, `Ord`, `Hash` or `Show` |
 | `K0239` | a malformed constraint (unknown name, `Eq` or `Hash` declared, a part without an order or `Show`, a recursive type declared `Ord` or `Show`) |
 | `K0240` | protocol invariants not proved by induction: known only for the explored states (warning) |
 | `K0241` | a secret value decides a branch, an index, a comparison or a division, or goes where a public value is expected |
+| `K0242` | an unused private function or type (warning) |
 | `K0301` | counterexample found |
 | `K0302` | solver timeout or unknown |
 | `K0303` | solver not found or failed |

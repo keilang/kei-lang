@@ -43,12 +43,6 @@ fn to_symbols(s: Str) -> Str {
     return out + substr(s, start, len(s))
 }
 
-// What the solver at path z3 answers to a script ("" if it cannot be run).
-fn ask(proc: Proc, z3: Str, script: Str) -> Str {
-    let r = os.run_io(proc, [z3, "-in", "-smt2"], to_symbols(script))
-    return r.out
-}
-
 // A solver process kept running between scripts (`live`), started from
 // the path z3 when it is first asked.
 struct Solver { z3: Str, child: os.Child, live: Bool }

@@ -134,7 +134,7 @@ fn member(v: json.Json, key: Str) -> Str {
     }
 }
 
-// The diagnostics in the output of a `--json` command, one line each.
+// The errors in the output of a `--json` command, one line each.
 fn diagnostics(out: Str) -> [Str] {
     var ds: [Str] = []
     match json.parse(out) {
@@ -149,7 +149,10 @@ fn diagnostics(out: Str) -> [Str] {
                     {
                         match json.at(xs, i) {
                             Some(d) => {
-                                ds = push(ds, member(d, "code") + " " + member(d, "message"))
+                                // a warning (an unused generated function) does not reject the program
+                                if member(d, "severity") != "warning" {
+                                    ds = push(ds, member(d, "code") + " " + member(d, "message"))
+                                }
                             }
                             None => {}
                         }

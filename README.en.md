@@ -75,7 +75,7 @@ $ kei build examples/verified.kei --target aarch64-macos
 | 🤖 **AI-first diagnostics** | Stable error codes (with a `reason` naming the kind of error where a code covers several), the offending source line, counterexamples (arguments and locals) with replay results, and fix hints, all available as `--json`. Syntax from other languages and misspellings come with machine-readable fixes that `kei fix` applies. Agents can call everything through `kei mcp` |
 | 🔌 **Capabilities** | Only functions that receive a capability can perform I/O. `Io` splits into `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc` and `Console`, so a function that receives only `Console` cannot touch files or the network. Sets can be named, as in `capability Transport = Net + Clock`. Signatures show what a function can access, and `kei cert` lists each function's capabilities |
 | 🧱 **Data types** | Strings, arrays, structs, enums (algebraic data types), recursive types, `match`, refinement types, generics, `Option`/`Result` with `?`, fixed-width integers, function values (lambdas), and structured concurrency (`scope`). Memory is freed by reference counting without a GC. Counterexamples are printed as Kei values such as `Account { id: 0, balance: 8855 }` |
-| 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors |
+| 📚 **Built-in package manager** | Go-modules style `kei.mod` / `kei.sum`, `kei get` / `kei mod tidy`, Minimal Version Selection, fetching straight from git. Unused imports are errors; private types and functions that nothing uses get a warning |
 | 🌐 **Web and TLS** | `std/net` and `std/http` give you a server with a proved HTTP/1.1 parser, limits and timeouts, and prefork workers. TLS 1.3 (client and server, certificate chain validation, post-quantum hybrid key exchange) is also written in Kei and proved, enabling HTTPS |
 | 📦 **Single binary** | No GC, no VM. Cross-compiles to Linux / macOS / Windows / arm64 via `zig cc` |
 
@@ -418,6 +418,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P3** small buffers reused from free lists whatever their element size (`trees` 24% faster; the geometric mean of the benchmarks with a C version is about 0.9 times C)
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
+- [x] **D11** a warning (`K0242`) for private types and functions that nothing uses
 - [x] **D10** the ledger example chains its calls; the spec gains an example with two `inout` parameters and a rule for choosing between a refinement type and an `if`
 - [x] **D9** a run that fails at another line is no longer called a reproduction; a failed `ensures` names the false operand and the `return`; failures in loops and in recursive functions get hints that fit them
 - [x] **D8** long strings and arrays in counterexamples show their first and last items; the first-run wait while Zig builds its C library is measured, announced, and done ahead by `install.sh`

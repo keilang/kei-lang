@@ -688,10 +688,6 @@ fn rewrite_tpl_call(inout units: [load.Unit], u: Int, k: Int, n: parse.Node, ti:
     set_call(&units, u, k, inst, cat(kept, extra))
 }
 
-fn mono_join(xs: [Str], sep: Str) -> Str {
-    return join(xs, sep)
-}
-
 // The captured values' types of a lifted literal (from its declaration's
 // leading parameters named in `vals`), for a function passed on.
 fn forwarded_types(st: Df, target: Str) -> Str {

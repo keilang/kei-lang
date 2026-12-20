@@ -1,0 +1,6 @@
+// A single file without `main` may be a library: nothing in it is reported.
+fn twice(x: Int) -> Int
+    requires -1000 <= x && x <= 1000
+{
+    return x + x
+}

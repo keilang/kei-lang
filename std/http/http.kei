@@ -1363,12 +1363,6 @@ fn civil(days: Int) -> Civil
     return Civil { y: y, m: m, d: d }
 }
 
-fn two(n: Int) -> Str
-    requires 0 <= n && n <= 99
-{
-    return from_byte('0' + n / 10) + from_byte('0' + n % 10)
-}
-
 fn weekday(d: Int) -> Str {
     if d == 0 { return "Thu" }
     if d == 1 { return "Fri" }
@@ -2168,92 +2162,6 @@ fn dispatch_mut(io: Serve, inout slots: [Slot], inout o: Books, evs: [net.Event]
     }
 }
 
-fn books(b: Books, delta: Int, k: Int) -> Books
-    requires 0 <= b.active && b.active <= 1000000 && -1 <= delta && delta <= 1
-    ensures 0 <= result.active && result.active <= b.active && len(result.ready) >= len(b.ready)
-{
-    var o = b
-    books_mut(&o, delta, k)
-    return o
-}
-
-// Closes connections whose deadline has passed (and, while draining, idle ones).
-fn sweep(io: Net, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str, draining: Bool) -> Books
-    requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
-    ensures 0 <= result.active && result.active <= cfg.max_conns && len(slots) == len(old(slots))
-    ensures len(result.ready) >= len(b.ready)
-{
-    let n0 = len(slots)
-    var o = b
-    var k = 0
-    while k < len(slots)
-        invariant 0 <= k && k <= len(slots) && len(slots) == n0 && 0 <= o.active && o.active <= cfg.max_conns
-        invariant len(o.ready) >= len(b.ready)
-        decreases len(slots) - k
-    {
-        let st = slots[k].st
-        let idle = st == 1 && len(slots[k].inbuf) == 0
-        if (st != 0 && st != 3 && st != 4 && slots[k].deadline < now) || (draining && idle) {
-            var s = slots[k]
-            slots[k] = blank_slot()
-            let alive = expire(io, &s, cfg, now, date)
-            let d = finish(io, &s, alive)
-            o = books(o, d, k)
-            slots[k] = s
-        }
-        k = k + 1
-    }
-    return o
-}
-
-// Accepts waiting connections, up to the connection limit.
-fn accept_all(io: Serve, inout slots: [Slot], b: Books, lst: net.Listener, cfg: Config, now: Int) -> Books
-    requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns && len(slots) <= 16777216
-    ensures 0 <= result.active && result.active <= cfg.max_conns && len(slots) <= 16777216
-    ensures len(result.ready) == len(b.ready)
-{
-    var o = b
-    var n = 0
-    while n < 256 && o.active < cfg.max_conns
-        invariant 0 <= n && n <= 256 && 0 <= o.active && o.active <= cfg.max_conns && len(slots) <= 16777216
-        invariant len(o.ready) == len(b.ready)
-        decreases 256 - n
-    {
-        n = n + 1
-        match net.accept(io, lst) {
-            net.Accepted(c) => {
-                let id = net.conn_id(c)
-                let k = slot_of(id)
-                if k >= 16777216 {
-                    net.close(io, c)
-                } else {
-                    while len(slots) <= k
-                        invariant len(slots) <= 16777216
-                        decreases 16777216 - len(slots)
-                    {
-                        slots = push(slots, blank_slot())
-                    }
-                    match open_slot(io, c, id, cfg, now) {
-                        Some(fresh) => {
-                            var s = fresh
-                            rewatch(io, &s)
-                            slots[k] = s
-                            o.active = o.active + 1
-                        }
-                        None => {
-                            net.close(io, c)
-                        }
-                    }
-                }
-            },
-            _ => {
-                n = 256
-            },
-        }
-    }
-    return o
-}
-
 fn close_all(io: Net, inout slots: [Slot])
     ensures len(slots) == len(old(slots))
 {
@@ -2313,52 +2221,6 @@ fn tick(io: Clock, inout srv: Server)
         srv.date_t = t
         srv.date = date_line(t)
     }
-}
-
-// Handles the events of one wait.
-fn dispatch(io: Serve, inout slots: [Slot], b: Books, evs: [net.Event], lst: net.Listener, accepting: Bool, cfg: Config, now: Int,
-    date: Str) -> Books
-    requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
-    ensures 0 <= result.active && result.active <= cfg.max_conns && len(result.ready) >= len(b.ready)
-{
-    let lid = net.listener_id(lst)
-    var o = b
-    var i = 0
-    while i < len(evs)
-        invariant 0 <= i && i <= len(evs) && 0 <= o.active && o.active <= cfg.max_conns && len(o.ready) >= len(b.ready)
-        decreases len(evs) - i
-    {
-        let ev = evs[i]
-        if ev.id == lid {
-            if accepting && len(slots) <= 16777216 {
-                o = accept_all(io, &slots, o, lst, cfg, now)
-            }
-        } else {
-            let k = slot_of(ev.id)
-            if k < len(slots) && slots[k].id == ev.id && slots[k].st != 0 {
-                var s = slots[k]
-                slots[k] = blank_slot()
-                let alive = on_event(io, &s, ev, cfg, now, date)
-                let d = finish(io, &s, alive)
-                o = books(o, d, k)
-                slots[k] = s
-            }
-        }
-        i = i + 1
-    }
-    return o
-}
-
-fn sweep_if_due(io: Net, inout slots: [Slot], b: Books, cfg: Config, now: Int, date: Str, draining: Bool) -> Books
-    requires config_ok(cfg) && now_ok(now) && 0 <= b.active && b.active <= cfg.max_conns
-    ensures 0 <= result.active && result.active <= cfg.max_conns && len(result.ready) >= len(b.ready)
-{
-    if now < b.sweep_at && !draining {
-        return b
-    }
-    var o = sweep(io, &slots, b, cfg, now, date, draining)
-    o.sweep_at = after(now, 1000)
-    return o
 }
 
 // The listener and shutdown state after a round.

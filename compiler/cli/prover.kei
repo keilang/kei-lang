@@ -31,6 +31,8 @@ struct Pkg {
     goals: [Goal],
     notes: [Str],
     diags: [load.Diag],
+    // the warnings of the front end (K0242), shown with the report
+    warns: [load.Diag],
 }
 
 // A batch of functions of a package, and the answer of a process.
@@ -310,7 +312,7 @@ fn package(io: Io, path: Str, st: Setup) -> Pkg {
     let res = resolve(io, path)
     var argv = [front_bin(io), "--serve", st.z3, "--timeout", to_str(st.timeout)]
     if !res.ok {
-        return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: notes, diags: [res.diag] }
+        return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: notes, diags: [res.diag], warns: [] }
     }
     if res.in_module {
         argv = push(argv, "--resolved")
@@ -328,12 +330,12 @@ fn package(io: Io, path: Str, st: Setup) -> Pkg {
     argv = push(argv, path)
     let f = front(io, path)
     if !f.ok {
-        return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: notes, diags: f.diags }
+        return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: notes, diags: f.diags, warns: [] }
     }
     if st.lock {
         let ds = check_core(io, path, f.core)
         if len(ds) > 0 {
-            return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: f.notes, diags: ds }
+            return Pkg { path: path, ok: false, argv: argv, goals: goals, notes: f.notes, diags: ds, warns: [] }
         }
     }
     let g = key_prog(read(f.core))
@@ -356,7 +358,7 @@ fn package(io: Io, path: Str, st: Setup) -> Pkg {
         i = i + 1
     }
     var none: [load.Diag] = []
-    return Pkg { path: path, ok: true, argv: argv, goals: goals, notes: f.notes, diags: none }
+    return Pkg { path: path, ok: true, argv: argv, goals: goals, notes: f.notes, diags: none, warns: f.warns }
 }
 
 // What the packages are read with.
@@ -423,7 +425,7 @@ fn count_to(tx: Send<Int>, n: Int) {
 // The packages at `paths`, read by up to `cores` tasks at once.
 fn packages(io: Io, paths: [Str], st: Setup, cores: Int) -> [Pkg] {
     var none: [load.Diag] = []
-    var out = array(len(paths), Pkg { path: "", ok: false, argv: array(0, ""), goals: [], notes: array(0, ""), diags: none })
+    var out = array(len(paths), Pkg { path: "", ok: false, argv: array(0, ""), goals: [], notes: array(0, ""), diags: none, warns: none })
     if len(paths) == 1 {
         out[0] = package(io, paths[0], st)
         return out

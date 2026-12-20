@@ -1,0 +1,22 @@
+// `helper` and `Meters` are private and never used: both get K0242.
+// `Shape` is used through its variant, `Acc` through its literal, and
+// `area` is `pub`, so none of them is reported.
+type Meters = Int where 0 <= self
+
+struct Acc { b: Int }
+
+enum Shape { Dot, Line }
+
+fn helper(x: Int) -> Int {
+    return x
+}
+
+pub fn area(a: Acc) -> Int {
+    return a.b
+}
+
+fn main(io: Io) {
+    let a = Acc { b: 1 }
+    println(io, area(a))
+    println(io, Dot is Line)
+}

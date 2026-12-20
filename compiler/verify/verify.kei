@@ -1503,13 +1503,6 @@ fn split_and(s0: Str, inout out: [Str], fuel: Int)
     }
 }
 
-fn flag(tf: Bool) -> Str {
-    if tf {
-        return "t"
-    }
-    return "f"
-}
-
 // The declared constants (`name@ID`) and the selector tokens of an SMT term
 //.
 struct Syms { syms: [Int], sels: [Str], dat: [Int] }
@@ -1529,22 +1522,6 @@ fn is_digits(s: Str) -> Bool {
         i = i + 1
     }
     return true
-}
-
-fn digits_value(s: Str) -> Int {
-    var v = 0
-    var i = 0
-    while i < len(s) && i < 9
-        invariant 0 <= i && 0 <= v && v < 1000000000
-        decreases len(s) - i
-    {
-        let d = s[i] - '0'
-        if 0 <= d && d <= 9 && v < 100000000 {
-            v = v * 10 + d
-        }
-        i = i + 1
-    }
-    return v
 }
 
 fn insert_int_in(inout xs: [Int], x: Int) {
@@ -1870,26 +1847,6 @@ fn top_implies(s: Str) -> Imp {
     return Imp { ok: true, a0: a.a0, a1: a.a1, b0: b.a0, b1: b.a1 }
 }
 
-fn flags2(tf: Bool, br: Bool) -> Str {
-    return flag(tf) + flag(br)
-}
-
-// The hash g.cache keeps fact `text` (hashed th) with these flags under:
-// the text is hashed once for all of them.
-fn fact_hash(th: Int, tf: Bool, br: Bool) -> Int
-    requires 0 <= th
-    ensures 0 <= result && result < 1073741824
-{
-    var code = 0
-    if tf {
-        code = 1
-    }
-    if br {
-        code = code + 2
-    }
-    return (th % 268435456) * 4 + code
-}
-
 fn cache_get(g: G, text: Str, th: Int, tf: Bool, br: Bool) -> Int {
     if tf {
         if br {
@@ -2082,10 +2039,6 @@ fn push_fact_as(inout g: G, inout assume: [Int], text: Str, tf: Bool, br: Bool) 
 
 fn push_type_fact(inout g: G, inout assume: [Int], text: Str) {
     push_fact_as(&g, &assume, text, true, false)
-}
-
-fn push_sel_bound(inout g: G, inout assume: [Int], text: Str) {
-    push_fact_as(&g, &assume, text, true, true)
 }
 
 fn push_sel_bound_with(inout g: G, inout assume: [Int], text: Str, syms: [Int], tsels: [Str], dat: [Int]) {
@@ -4709,17 +4662,6 @@ fn add_sels(inout set: Ix, xs: [Str]) -> Bool {
     return changed
 }
 
-fn no_fact() -> Fact {
-    return Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }
-}
-
-fn fact_at(g: G, fid: Int) -> Fact {
-    if 0 <= fid && fid < len(g.facts) {
-        return g.facts[fid]
-    }
-    return no_fact()
-}
-
 fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
     let nd = len(g.decls)
     let nf = len(g.facts)
@@ -6340,25 +6282,6 @@ fn unguarded_at(g: G, fid: Int, const_id: Int, defined: [Int]) -> Bool {
         decreases len(g.facts[fid].syms) - i
     {
         if g.facts[fid].syms[i] < const_id || has_int(defined, g.facts[fid].syms[i]) {
-            return false
-        }
-        i = i + 1
-    }
-    return true
-}
-
-// A built-in range fact about constants made in a branch and defined by
-// nothing: true of some value whichever branch runs, so it needs no guard.
-fn unguarded(f: Fact, const_id: Int, defined: [Int]) -> Bool {
-    if !f.br || len(f.syms) == 0 || contains(f.text, "|op_") {
-        return false
-    }
-    var i = 0
-    while i < len(f.syms)
-        invariant 0 <= i && i <= len(f.syms)
-        decreases len(f.syms) - i
-    {
-        if f.syms[i] < const_id || has_int(defined, f.syms[i]) {
             return false
         }
         i = i + 1
