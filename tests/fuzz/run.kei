@@ -265,7 +265,9 @@ fn check_batch(io: Io, kei: Str, dir: Str, seed: Int, count: Int) -> Report
         r.found = push(r.found, where_ + "verified build: status " + to_str(b.status) + ", " + first_difference(b.out, want))
     }
     // (4) property-based tests: no contract of a correct program may fail
-    let t = sh(io, "exec \"$1\" test --json -n 100 \"$2/ok\"", [kei, dir])
+    // stderr goes to a file: notes there (such as the first-run C library
+    // note) must not come before the JSON on stdout
+    let t = sh(io, "exec \"$1\" test --json -n 100 \"$2/ok\" 2> \"$2/test.err\"", [kei, dir])
     let ts = tested(t.out)
     i = 0
     while i < len(ts)
@@ -281,7 +283,7 @@ fn check_batch(io: Io, kei: Str, dir: Str, seed: Int, count: Int) -> Report
         i = i + 1
     }
     if len(ts) == 0 {
-        r.found = push(r.found, where_ + "kei test gave no results: " + strings.trim_space(t.out))
+        r.found = push(r.found, where_ + "kei test gave no results: " + strings.trim_space(t.out + read(io, dir + "/test.err")))
     }
     // (5) the mutants: each has an `ensures` that one call violates
     let m = sh(io, "exec \"$1\" verify --json --no-replay --no-suggest \"$2/bad\"", [kei, dir])
