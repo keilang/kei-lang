@@ -474,7 +474,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 
 ## 開発
 
-Kei は主に AI（Claude）が開発しています。コード・証明・テスト・ドキュメントの大半は AI が書き、人の確認は設計判断と、信頼の土台に触れる変更に絞っています。凍結した仕様、公開契約、`extern`、ケイパビリティ、検証器、ランタイム、seed、CI のいずれかを変える PR は、人がラベル `human-approved` を付けるまで CI が通りません（[ADR 0090](docs/adr/0090-changes-that-need-approval.md)）。
+Kei は主に AI（Claude）が開発しています。コード・証明・テスト・ドキュメントの大半は AI が書き、人が確認するのは、設計判断と、証明の前提に触れる変更に絞っています。凍結した仕様、公開契約、`extern`、ケイパビリティ、検証器、ランタイム、seed、CI のいずれかを変える PR は、人がラベル `human-approved` を付けるまで CI が通りません（[ADR 0090](docs/adr/0090-changes-that-need-approval.md)）。
 
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*.json の全ケース（例題の証明・PBT・ビルド・エラーコード・セルフホスト）
