@@ -228,7 +228,11 @@ fn with_detail(n0: Note, tag: Str, rest: Str, func: Str) -> Note {
         let pair = Shown { name: uv.before, value: uv.after }
         if tag == "show" {
             n.proof.has_cex = true
-            n.proof.cex = push(n.proof.cex, pair)
+            // the bounds a `for` loop keeps (`__for_lo_L_C`) are the
+            // compiler's, not the program's
+            if !starts(uv.before, "__for_") {
+                n.proof.cex = push(n.proof.cex, pair)
+            }
         } else {
             n.proof.has_inputs = true
             n.proof.inputs = push(n.proof.inputs, pair)

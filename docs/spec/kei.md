@@ -19,7 +19,7 @@ Rules: never weaken a contract to make a proof pass (say the contract is wrong a
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line; there are no block comments.
 - Names are ASCII letters, digits and `_`, starting with a letter or `_`. Shadowing is not allowed: a name is declared once in a function, and a local cannot reuse a parameter's name.
-- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`); there are no hex, octal or binary literals. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `2.0`, `0.5`, `1.0e-9`, `6.02e23`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
@@ -60,6 +60,7 @@ handler   = "action" name "(" [field { "," field }] ")" block
 block     = "{" { stmt } "}"
 stmt      = ("let" | "var") name [":" type] "=" expr | place "=" expr
           | if | "while" expr { "invariant" expr | "decreases" (expr | "*") } block
+          | "for" name "in" expr ".." expr { "invariant" expr } block
           | "match" expr "{" { pattern "=>" block [","] } "}"
           | "select" "{" { arm "=>" block [","] } "}" | "scope" name block
           | "return" [expr] | "assert" expr | "reveal" qname | expr
@@ -384,14 +385,11 @@ fn mask(k: Secret<Str>, c: Byte) -> Secret<Str>
     ensures len(result) == len(k)
 {
     var o: Secret<Str> = ""
-    var i = 0
-    while i < len(k)
-        invariant 0 <= i && i <= len(k) && len(o) == i
-        decreases len(k) - i
+    for i in 0..len(k)
+        invariant len(o) == i
     {
         let b: Secret<Byte> = k[i]
         o = o + from_byte(bit_xor(b, c))
-        i = i + 1
     }
     return o
 }
@@ -410,23 +408,19 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ## Statements
 
-`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, `if`/`else if`/`else`, `match e { P => { ... } }`, `while`, `return e`, `assert e`, a call statement, `scope`, `reveal`. A function with a return type must `return` on every path (`K0206`). Assigning to a `let` binding is `K0203`.
+`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, `if`/`else if`/`else`, `match e { P => { ... } }`, `while`, `for`, `return e`, `assert e`, a call statement, `scope`, `reveal`. A function with a return type must `return` on every path (`K0206`). Assigning to a `let` binding is `K0203`.
 
 ```kei
 fn count_positive(xs: [Int]) -> Int
     ensures 0 <= result && result <= len(xs)
 {
     var n = 0
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i && i <= len(xs)
+    for i in 0..len(xs)
         invariant 0 <= n && n <= i
-        decreases len(xs) - i
     {
         if xs[i] > 0 {
             n = n + 1
         }
-        i = i + 1
     }
     return n
 }
@@ -435,6 +429,8 @@ fn count_positive(xs: [Int]) -> Int
 ### Loops
 
 Every `while` has zero or more `invariant` clauses and one `decreases` clause (`K0210`). The prover checks that each invariant holds on entry and is preserved by the body, and that the `decreases` expression is non-negative and strictly smaller after each iteration. After the loop it knows only the negated condition and the invariants about the variables the loop modifies, so the invariant must carry everything the rest of the function needs.
+
+`for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. It is a `while` that already has `lo <= i <= hi` (for a non-empty range) and its `decreases`; write the other invariants. `i` cannot be assigned (`K0203`).
 
 `decreases *` declares a loop that may run forever (such as a server's accept loop). It is allowed only in a function that takes a capability (`K0218`), and `kei cert` records it.
 
@@ -653,13 +649,10 @@ fn sum(xs: [Int], lo: Int, hi: Int) -> Int
     ensures 0 <= result && result <= (hi - lo) * 1000
 {
     var t = 0
-    var i = lo
-    while i < hi
-        invariant lo <= i && i <= hi && 0 <= t && t <= (i - lo) * 1000
-        decreases hi - i
+    for i in lo..hi
+        invariant 0 <= t && t <= (i - lo) * 1000
     {
         t = t + xs[i]
-        i = i + 1
     }
     return t
 }
@@ -687,13 +680,8 @@ type Small = Int where 0 <= self && self < 1000000
 fn produce(tx: Send<Small>, from: Int, n: Int) -> Int
     requires 0 <= from && 0 <= n && from + n <= 1000000
 {
-    var i = 0
-    while i < n
-        invariant 0 <= i && i <= n
-        decreases n - i
-    {
+    for i in 0..n {
         let ok = tx.send(from + i)
-        i = i + 1
     }
     return n
 }

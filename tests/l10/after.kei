@@ -1,0 +1,26 @@
+// `i` ends with its loop, so the name can be used again; after the loop the
+// prover knows the invariants at the end of the range.
+fn count_up(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == n
+{
+    var c = 0
+    for i in 0..n
+        invariant c == i
+    {
+        c = c + 1
+    }
+    return c
+}
+
+fn main(io: Io) {
+    for i in 0..2 {
+        println(io, count_up(i))
+    }
+    for i in 3..2 {
+        println(io, i)
+    }
+    for i in 5..6 {
+        println(io, count_up(i))
+    }
+}

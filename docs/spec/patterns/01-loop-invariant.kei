@@ -1,8 +1,9 @@
 // Pattern: a loop that accumulates. After a loop the prover knows only the
 // loop condition's negation and the `invariant`s about variables the loop
 // changes, so the invariant must carry everything the code after the loop
-// (and the `ensures`) needs: the index bounds, the meaning of the
-// accumulator so far, and a bound that rules out overflow.
+// (and the `ensures`) needs: the meaning of the accumulator so far and a
+// bound that rules out overflow. A `for` loop already knows its index
+// bounds; a `while` loop states them too.
 
 spec fn sum_to(xs: [Int], n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
@@ -16,15 +17,11 @@ fn sum(xs: [Int]) -> Int
     ensures result == sum_to(xs, len(xs))
 {
     var total = 0
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i && i <= len(xs)
+    for i in 0..len(xs)
         invariant total == sum_to(xs, i)
         invariant 0 <= total && total <= i * 1000000
-        decreases len(xs) - i
     {
         total = total + xs[i]
-        i = i + 1
     }
     return total
 }

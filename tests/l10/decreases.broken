@@ -1,0 +1,8 @@
+// A `for` loop has its measure already.
+fn main(io: Io) {
+    for i in 0..10
+        decreases 10 - i
+    {
+        println(io, i)
+    }
+}
