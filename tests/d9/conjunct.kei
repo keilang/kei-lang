@@ -1,0 +1,13 @@
+fn g(x: Int) -> Int
+    requires 0 <= x && x <= 100
+    ensures result >= 0 && result <= 50
+{
+    if x > 60 {
+        return x
+    }
+    return x / 2
+}
+
+fn main(io: Io) {
+    println(io, g(1))
+}

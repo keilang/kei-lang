@@ -1,0 +1,20 @@
+fn f(xs: [Int], k: Int) -> Int
+    requires len(xs) <= 3
+    ensures result >= 0
+{
+    var s = 0
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        s = s + xs[i]
+        i = i + 1
+    }
+    let t = 10 / k
+    return s + t
+}
+
+fn main(io: Io) {
+    println(io, f([1], 1))
+}

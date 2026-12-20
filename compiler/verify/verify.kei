@@ -1174,7 +1174,9 @@ struct Fact { text: Str, th: Int, lhs: Int, tf: Bool, br: Bool, sb: Bool, sels: 
 // its constant and its type (what a counterexample shows).
 struct Var { user: Str, smt: Str, ty: Str }
 // unit: the unit of the node the obligation points at
-struct Vc { kind: Str, unit: Int, line: Int, col: Int, assume: [Int], goal: Str, vars: [Var] }
+// in_loop: the obligation is in a loop body, where the proof knows of the
+// variables the loop changes only what its invariants say
+struct Vc { kind: Str, unit: Int, line: Int, col: Int, assume: [Int], goal: Str, vars: [Var], in_loop: Bool, ret_line: Int }
 struct Decl { name: Str, sort: Str, ty: Str }
 struct Bind { name: Str, t: Str, ty: Str }
 // A term and its type.
@@ -1204,6 +1206,11 @@ struct G {
     vcs: [Vc],
     // the variables in scope at the statement being evaluated
     cur_vars: [Var],
+    // whether the statement being verified is in a loop body
+    in_loop: Bool,
+    // the line of the `return` (or the body's end) whose postconditions
+    // are being checked, 0 elsewhere
+    ret_line: Int,
     // the unit the obligations made now point into
     vunit: Int,
     // the parameters, as at entry
@@ -1247,7 +1254,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }) }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "", rec_defs_proof: "",
         revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "", vunit: 0 }
@@ -2163,7 +2170,7 @@ fn push_def(inout g: G, inout assume: [Int], lhs: Int, text: Str) {
 }
 
 fn vc(inout g: G, kind: Str, line: Int, col: Int, assume: [Int], goal: Str) {
-    g.vcs = push(g.vcs, Vc { kind: kind, unit: g.vunit, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, vars: g.cur_vars })
+    g.vcs = push(g.vcs, Vc { kind: kind, unit: g.vunit, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, vars: g.cur_vars, in_loop: g.in_loop, ret_line: g.ret_line })
 }
 
 // The name an opaque spec fn is revealed by: its instances share it.
@@ -5796,7 +5803,8 @@ fn bind(inout g: G, inout st: State, name: Str, ty: Str, term: Str) {
     st.env = env
 }
 
-fn check_ensures(inout g: G, f: FDecl, st: State, res: Str, has_result: Bool, line: Int, col: Int, fuel: Int)
+// at_return: the path ends at a `return` on `line` (else at the body's end)
+fn check_ensures(inout g: G, f: FDecl, st: State, res: Str, has_result: Bool, at_return: Bool, line: Int, col: Int, fuel: Int)
     requires fuel >= 0
     decreases fuel
 {
@@ -5809,23 +5817,92 @@ fn check_ensures(inout g: G, f: FDecl, st: State, res: Str, has_result: Bool, li
         env_set(&env, "result", res, f.ret)
         check_refinement(&g, f.ret, res, "return value satisfies its type", line, col, st.assume, fuel - 1)
     }
+    // the obligations name the statement that ends this path
+    let outer = g.ret_line
+    g.ret_line = 0
+    if at_return {
+        g.ret_line = line
+    }
     var i = 0
     while i < len(f.posts)
         invariant 0 <= i && i <= len(f.posts)
         decreases len(f.posts) - i
     {
         spec_wf_vc(&g, f.unit, f.posts[i], env, st.assume, fuel - 1)
+        // one obligation per conjunct, so that a failure points at the
+        // part that does not hold; each may assume the ones before it
+        let cs = conjuncts(unit_p(g.prog, f.unit), f.posts[i], 64)
         var a = st.assume
-        let x = eval(&g, f.unit, f.posts[i], env, &a, true, fuel - 1)
-        let en = parse.node(unit_p(g.prog, f.unit), f.posts[i])
-        vc(&g, "postcondition", en.line, en.col, a, x.t)
+        var j = 0
+        while j < len(cs)
+            invariant 0 <= j && j <= len(cs)
+            decreases len(cs) - j
+        {
+            let x = eval(&g, f.unit, cs[j], env, &a, true, fuel - 1)
+            let en = parse.node(unit_p(g.prog, f.unit), cs[j])
+            vc(&g, "postcondition", en.line, en.col, a, x.t)
+            push_fact(&g, &a, x.t)
+            j = j + 1
+        }
         i = i + 1
     }
+    g.ret_line = outer
     let si = step_of(g.prog, f.name)
     if si >= 0 {
         let step = g.prog.steps[si]
         refinement(&g, f, st, step, fuel - 1)
     }
+}
+
+// Whether the subtree at k has a loop (past depth fuel: assume one).
+fn has_loop(p: parse.P, k: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 {
+        return false
+    }
+    if fuel == 0 {
+        return true
+    }
+    let n = parse.node(p, k)
+    if n.kind == "while" {
+        return true
+    }
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        if has_loop(p, n.kids[i], fuel - 1) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// Whether the function named n has a loop in its body.
+fn fn_has_loop(g: Prog, n: Str) -> Bool {
+    let i = find_fn(g, n)
+    if i < 0 || i >= len(g.fns) {
+        return true
+    }
+    let f = g.fns[i]
+    return has_loop(unit_p(g, f.unit), f.body, 256)
+}
+
+// The operands of a chain `a && b && ...` rooted at k, left to right (k
+// alone if it is not one); past depth fuel the rest stays one operand.
+fn conjuncts(p: parse.P, k: Int, fuel: Int) -> [Int]
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if fuel == 0 || n.kind != "bin" || n.text != "&&" || kid(n, 0) < 0 || kid(n, 1) < 0 {
+        return [k]
+    }
+    return append(conjuncts(p, kid(n, 0), fuel - 1), conjuncts(p, kid(n, 1), fuel - 1))
 }
 
 fn step_of(g: Prog, n: Str) -> Int
@@ -6679,7 +6756,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             st.assume = a
             r = x.t
         }
-        check_ensures(&g, f, st, r, has_r, s.line, s.col, fuel - 1)
+        check_ensures(&g, f, st, r, has_r, true, s.line, s.col, fuel - 1)
         st.returned = true
         return one(st)
     }
@@ -6860,7 +6937,10 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         vc(&g, "loop measure (decreases) is non-negative", dn.line, dn.col, b.assume, "(>= " + d0 + " 0)")
     }
     var out = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
+    let outer = g.in_loop
+    g.in_loop = true
     let ends = exec(&g, f, kid(s, 3), one(b), fuel - 1)
+    g.in_loop = outer
     var e = 0
     while e < len(ends)
         invariant 0 <= e && e <= len(ends)
@@ -7288,7 +7368,7 @@ fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
         {
             if !ends[i].returned {
                 let fnode = parse.node(unit_p(prog, f.unit), f.node)
-                check_ensures(&g, f, ends[i], "", false, fnode.line, fnode.col, fuel)
+                check_ensures(&g, f, ends[i], "", false, false, fnode.line, fnode.col, fuel)
             }
             i = i + 1
         }

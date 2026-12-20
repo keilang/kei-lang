@@ -608,6 +608,41 @@ struct Replayed {
 // breaks the contract (`reproduced`) or not (`not_reproduced`: the proof
 // may be missing a fact, often a loop invariant).
 fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int, seed_text: Str) -> Replayed {
+    var r = replay_run(io, units, infos, ns, n, seed_text)
+    r.notes = not_testable(units, infos, r.notes)
+    return r
+}
+
+// A function that takes a capability, a channel or an `inout` parameter is
+// not a test entry, so its counterexamples are not run: say so, rather than
+// leave the reader to guess (roadmap D9).
+fn not_testable(units: [load.Unit], infos: [verify.FnInfo], ns: [Note]) -> [Note] {
+    let ts = gen.testees(units)
+    var out = ns
+    var i = 0
+    while i < len(out)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        var nt = out[i]
+        let name = fn_of(nt.d.msg)
+        let fi = info_index(infos, name)
+        if nt.d.code == "K0301" && nt.severity == "error" && !nt.proof.has_replay && name != ""
+            && 0 <= fi && fi < len(infos) && infos[fi].kind == "function" && testee_of(ts, name) < 0
+        {
+            let why = "`" + name + "` takes a capability, a channel or an `inout` parameter, so it cannot be run as a test"
+            nt.proof.has_replay = true
+            nt.proof.replay = obj3("status", text("not_run"), "reason", text(why), "note",
+                text("not run: " + why + "; read the body on the counterexample to tell a bug in the code from a missing fact in the proof"))
+            nt.proof.replay_note = member_text(nt.proof.replay, "note")
+            out[i] = nt
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int, seed_text: Str) -> Replayed {
     var confirmed = array(0, json.Null)
     confirmed = []
     let ts = gen.testees(units)
@@ -765,17 +800,25 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
                 let pbt = result_of(res, name, -1)
                 let inputs = nt.proof.inputs
                 let shown = pairs_text(inputs)
-                if own >= 0 && own < len(res) && member_text(res[own], "status") == "fail" {
-                    let r = res[own]
-                    var input = inputs_json(inputs)
-                    if i < len(obj_of) && obj_of[i] != "" {
-                        match json.parse(obj_of[i]) {
-                            Ok(v) => {
-                                input = v
-                            }
-                            Err(e) => {}
+                let dline = to_str(nt.d.line)
+                var input = inputs_json(inputs)
+                if i < len(obj_of) && obj_of[i] != "" {
+                    match json.parse(obj_of[i]) {
+                        Ok(v) => {
+                            input = v
                         }
+                        Err(e) => {}
                     }
+                }
+                let own_fail = own >= 0 && own < len(res) && member_text(res[own], "status") == "fail"
+                let pbt_fail = pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "fail"
+                // a run that stopped at another check says nothing yet about
+                // this one
+                let post = contains(nt.d.msg, "cannot prove postcondition")
+                let own_here = own_fail && same_check(res[own], dline, post)
+                let pbt_here = pbt_fail && same_check(res[pbt], dline, post)
+                if own_here && own >= 0 && own < len(res) {
+                    let r = res[own]
                     confirmed = confirm(confirmed, name, input, r)
                     var ms = [member("status", text("reproduced"))]
                     ms = push(ms, member("by", text("counterexample")))
@@ -785,11 +828,13 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
                     ms = push(ms, member("note", text("confirmed by running it: `" + name + "(" + shown + ")` fails at line "
                         + field_shown(r, "line") + ": " + member_text(r, "message"))))
                     rp = json.Obj(ms)
-                } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "fail" {
+                } else if pbt_here && pbt >= 0 && pbt < len(res) {
                     let v = res[pbt]
                     confirmed = confirm(confirmed, name, value_of(v, "input"), v)
                     var what = "this counterexample could not be run"
-                    if own >= 0 {
+                    if own_fail {
+                        what = "this counterexample failed at another line when run"
+                    } else if own >= 0 {
                         what = "this counterexample did not fail when run"
                     }
                     var ms = [member("status", text("reproduced"))]
@@ -801,6 +846,14 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
                     ms = push(ms, member("note", text(what + ", but testing found `" + name + "(" + input_text(value_of(v, "input"))
                         + ")` failing at line " + field_shown(v, "line") + ": " + member_text(v, "message"))))
                     rp = json.Obj(ms)
+                } else if own_fail && own >= 0 && own < len(res) {
+                    let r = res[own]
+                    confirmed = confirm(confirmed, name, input, r)
+                    rp = elsewhere("counterexample", input, r, "`" + name + "(" + shown + ")`", dline)
+                } else if pbt_fail && pbt >= 0 && pbt < len(res) {
+                    let v = res[pbt]
+                    confirmed = confirm(confirmed, name, value_of(v, "input"), v)
+                    rp = elsewhere("testing", value_of(v, "input"), v, "`" + name + "(" + input_text(value_of(v, "input")) + ")`", dline)
                 } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "timeout" {
                     rp = obj3("status", text("not_run"), "reason", text("a test case ran too long"), "note",
                         text("the counterexample could not be confirmed: a test case ran too long"))
@@ -854,6 +907,26 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
         i = i + 1
     }
     return Replayed { notes: out, confirmed: confirmed }
+}
+
+// Whether a failed run r stopped at the diagnostic's check: at its line,
+// or, for a postcondition (whose parts may sit on other lines than the one
+// the run names), at any postcondition.
+fn same_check(r: json.Json, dline: Str, post: Bool) -> Bool {
+    return field_shown(r, "line") == dline || (post && starts(member_text(r, "message"), "postcondition"))
+}
+
+// A run that failed at another line than the diagnostic's: the code is wrong
+// there, and whether it is also wrong here is not known until that is fixed.
+fn elsewhere(by: Str, input: json.Json, r: json.Json, call: Str, dline: Str) -> json.Json {
+    var ms = [member("status", text("fails_elsewhere"))]
+    ms = push(ms, member("by", text(by)))
+    ms = push(ms, member("input", input))
+    ms = push(ms, member("line", value_of(r, "line")))
+    ms = push(ms, member("message", value_of(r, "message")))
+    ms = push(ms, member("note", text("running " + call + " fails at another line, " + field_shown(r, "line") + ": "
+        + member_text(r, "message") + "; fix that first, then verify again to learn whether line " + dline + " is wrong too")))
+    return json.Obj(ms)
 }
 
 fn info_index(infos: [verify.FnInfo], name: Str) -> Int {

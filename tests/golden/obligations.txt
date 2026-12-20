@@ -123,7 +123,8 @@ fn midpoint
   integer overflow 16:16
   division by zero 16:22
   division overflow (MIN / -1) 16:22
-  postcondition 14:26
+  postcondition 14:16
+  postcondition 14:36
 fn average
   division by zero 20:18
   division overflow (MIN / -1) 20:18
@@ -179,11 +180,14 @@ fn main
 fn apply
   integer overflow 19:47
   integer overflow 21:55
-  postcondition 14:33
+  postcondition 14:15
+  postcondition 14:51
   postcondition 15:23
-  postcondition 14:33
+  postcondition 14:15
+  postcondition 14:51
   postcondition 15:23
-  postcondition 14:33
+  postcondition 14:15
+  postcondition 14:51
   postcondition 15:23
 fn total
   loop invariant on entry 36:26
@@ -223,8 +227,10 @@ fn example.com/shapes/geom.manhattan
   postcondition 8:20
 fn example.com/shapes/geom.absd
   integer overflow in negation 17:23
-  postcondition 15:25
-  postcondition 15:25
+  postcondition 15:20
+  postcondition 15:41
+  postcondition 15:20
+  postcondition 15:41
 fn main
   integer overflow in negation 8:35
   precondition of `example.com/shapes/geom.manhattan` 9:13
@@ -244,7 +250,8 @@ fn power
   postcondition 7:25
   postcondition 8:20
 fn digit_sum
-  postcondition 23:25
+  postcondition 23:15
+  postcondition 23:35
   division by zero 29:14
   division overflow (MIN / -1) 29:14
   division by zero 29:33
@@ -252,7 +259,8 @@ fn digit_sum
   precondition of `digit_sum` 29:21
   termination: `decreases` of `digit_sum` gets smaller 29:21
   integer overflow 29:19
-  postcondition 23:25
+  postcondition 23:15
+  postcondition 23:35
 fn is_even
   integer overflow 39:21
   precondition of `is_odd` 39:12
@@ -348,7 +356,8 @@ fn count_digits
   loop invariant preserved 18:26
   loop invariant preserved 19:26
   loop measure (decreases) strictly decreases 20:26
-  postcondition 13:25
+  postcondition 13:15
+  postcondition 13:35
 fn greet
   postcondition 31:25
 fn first_word
@@ -380,7 +389,8 @@ fn example.com/todo/api.max_items
 fn example.com/todo/api.max_title
 fn example.com/todo/api.new_app
   specification reads within bounds 25:37
-  postcondition 25:37
+  postcondition 25:13
+  postcondition 25:55
 fn example.com/todo/api.member
   field `value` satisfies its type 33:41
   return value satisfies its type 33:5
@@ -500,7 +510,9 @@ fn example.com/todo/api.create
   return value satisfies its type 190:17
   return value satisfies its type 190:17
   specification reads within bounds 184:69
-  postcondition 184:69
+  postcondition 184:13
+  postcondition 184:54
+  postcondition 184:84
   precondition of `std/intmap.size<example.com/todo/api.Todo>` 192:16
   argument `status` of `example.com/todo/api.error` satisfies its type 193:24
   argument `status` of `example.com/todo/api.error` satisfies its type 193:24
@@ -514,7 +526,9 @@ fn example.com/todo/api.create
   return value satisfies its type 193:17
   return value satisfies its type 193:17
   specification reads within bounds 184:69
-  postcondition 184:69
+  postcondition 184:13
+  postcondition 184:54
+  postcondition 184:84
   precondition of `example.com/todo/api.store` 196:13
   integer overflow 197:39
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 198:32
@@ -542,7 +556,9 @@ fn example.com/todo/api.create
   return value satisfies its type 198:13
   return value satisfies its type 198:13
   specification reads within bounds 184:69
-  postcondition 184:69
+  postcondition 184:13
+  postcondition 184:54
+  postcondition 184:84
   argument `status` of `example.com/todo/api.error` satisfies its type 201:20
   argument `status` of `example.com/todo/api.error` satisfies its type 201:20
   return value satisfies its type 201:13
@@ -555,7 +571,9 @@ fn example.com/todo/api.create
   return value satisfies its type 201:13
   return value satisfies its type 201:13
   specification reads within bounds 184:69
-  postcondition 184:69
+  postcondition 184:13
+  postcondition 184:54
+  postcondition 184:84
 fn example.com/todo/api.show
   specification reads within bounds 207:14
   precondition of `std/intmap.get<example.com/todo/api.Todo>` 209:13
@@ -587,7 +605,8 @@ fn example.com/todo/api.store
   specification reads within bounds 234:14
   precondition of `std/intmap.put<example.com/todo/api.Todo>` 238:5
   specification reads within bounds 235:34
-  postcondition 235:34
+  postcondition 235:13
+  postcondition 235:49
 fn example.com/todo/api.update
   specification reads within bounds 243:14
   precondition of `std/intmap.get<example.com/todo/api.Todo>` 246:17
@@ -605,7 +624,8 @@ fn example.com/todo/api.update
   return value satisfies its type 254:21
   return value satisfies its type 254:21
   specification reads within bounds 244:34
-  postcondition 244:34
+  postcondition 244:13
+  postcondition 244:49
   argument `status` of `example.com/todo/api.error` satisfies its type 257:28
   argument `status` of `example.com/todo/api.error` satisfies its type 257:28
   return value satisfies its type 257:21
@@ -618,7 +638,8 @@ fn example.com/todo/api.update
   return value satisfies its type 257:21
   return value satisfies its type 257:21
   specification reads within bounds 244:34
-  postcondition 244:34
+  postcondition 244:13
+  postcondition 244:49
   argument `status` of `example.com/todo/api.error` satisfies its type 262:20
   argument `status` of `example.com/todo/api.error` satisfies its type 262:20
   return value satisfies its type 262:13
@@ -631,7 +652,8 @@ fn example.com/todo/api.update
   return value satisfies its type 262:13
   return value satisfies its type 262:13
   specification reads within bounds 244:34
-  postcondition 244:34
+  postcondition 244:13
+  postcondition 244:49
 fn example.com/todo/api.delete
   specification reads within bounds 268:14
   precondition of `std/intmap.remove<example.com/todo/api.Todo>` 272:16
@@ -647,7 +669,8 @@ fn example.com/todo/api.delete
   return value satisfies its type 275:9
   return value satisfies its type 275:9
   specification reads within bounds 269:34
-  postcondition 269:34
+  postcondition 269:13
+  postcondition 269:49
   field `status` satisfies its type 277:36
   field `status` satisfies its type 277:36
   array length is non-negative 277:50
@@ -661,7 +684,8 @@ fn example.com/todo/api.delete
   return value satisfies its type 277:5
   return value satisfies its type 277:5
   specification reads within bounds 269:34
-  postcondition 269:34
+  postcondition 269:13
+  postcondition 269:49
 fn example.com/todo/api.with_header
   argument `r` of `std/http.with_header` satisfies its type 284:16
   argument `r` of `std/http.with_header` satisfies its type 284:16
@@ -759,7 +783,9 @@ fn example.com/todo/api.api
   return value satisfies its type 336:13
   return value satisfies its type 336:13
   specification reads within bounds 330:69
-  postcondition 330:69
+  postcondition 330:13
+  postcondition 330:54
+  postcondition 330:84
   argument `status` of `example.com/todo/api.error` satisfies its type 339:20
   argument `status` of `example.com/todo/api.error` satisfies its type 339:20
   return value satisfies its type 339:13
@@ -772,7 +798,9 @@ fn example.com/todo/api.api
   return value satisfies its type 339:13
   return value satisfies its type 339:13
   specification reads within bounds 330:69
-  postcondition 330:69
+  postcondition 330:13
+  postcondition 330:54
+  postcondition 330:84
   argument `status` of `example.com/todo/api.error` satisfies its type 342:31
   argument `status` of `example.com/todo/api.error` satisfies its type 342:31
   argument `r` of `std/http.allow` satisfies its type 342:20
@@ -798,7 +826,9 @@ fn example.com/todo/api.api
   return value satisfies its type 342:13
   return value satisfies its type 342:13
   specification reads within bounds 330:69
-  postcondition 330:69
+  postcondition 330:13
+  postcondition 330:54
+  postcondition 330:84
 fn example.com/todo/api.endpoint
   specification reads within bounds 348:55
   precondition of `example.com/todo/api.list` 353:20
@@ -812,7 +842,9 @@ fn example.com/todo/api.endpoint
   return value satisfies its type 353:13
   return value satisfies its type 353:13
   specification reads within bounds 349:69
-  postcondition 349:69
+  postcondition 349:13
+  postcondition 349:54
+  postcondition 349:84
   precondition of `example.com/todo/api.create` 356:21
   `r` satisfies its type 356:13
   `r` satisfies its type 356:13
@@ -833,7 +865,9 @@ fn example.com/todo/api.endpoint
   return value satisfies its type 357:13
   return value satisfies its type 357:13
   specification reads within bounds 349:69
-  postcondition 349:69
+  postcondition 349:13
+  postcondition 349:54
+  postcondition 349:84
   argument `status` of `example.com/todo/api.error` satisfies its type 362:24
   argument `status` of `example.com/todo/api.error` satisfies its type 362:24
   return value satisfies its type 362:17
@@ -846,7 +880,9 @@ fn example.com/todo/api.endpoint
   return value satisfies its type 362:17
   return value satisfies its type 362:17
   specification reads within bounds 349:69
-  postcondition 349:69
+  postcondition 349:13
+  postcondition 349:54
+  postcondition 349:84
   precondition of `example.com/todo/api.show` 364:20
   return value satisfies its type 364:13
   return value satisfies its type 364:13
@@ -858,7 +894,9 @@ fn example.com/todo/api.endpoint
   return value satisfies its type 364:13
   return value satisfies its type 364:13
   specification reads within bounds 349:69
-  postcondition 349:69
+  postcondition 349:13
+  postcondition 349:54
+  postcondition 349:84
   argument `status` of `example.com/todo/api.error` satisfies its type 369:24
   argument `status` of `example.com/todo/api.error` satisfies its type 369:24
   return value satisfies its type 369:17
@@ -871,7 +909,9 @@ fn example.com/todo/api.endpoint
   return value satisfies its type 369:17
   return value satisfies its type 369:17
   specification reads within bounds 349:69
-  postcondition 349:69
+  postcondition 349:13
+  postcondition 349:54
+  postcondition 349:84
   precondition of `example.com/todo/api.update` 371:21
   `r` satisfies its type 371:13
   `r` satisfies its type 371:13
@@ -892,7 +932,9 @@ fn example.com/todo/api.endpoint
   return value satisfies its type 372:13
   return value satisfies its type 372:13
   specification reads within bounds 349:69
-  postcondition 349:69
+  postcondition 349:13
+  postcondition 349:54
+  postcondition 349:84
   argument `status` of `example.com/todo/api.error` satisfies its type 377:24
   argument `status` of `example.com/todo/api.error` satisfies its type 377:24
   return value satisfies its type 377:17
@@ -905,7 +947,9 @@ fn example.com/todo/api.endpoint
   return value satisfies its type 377:17
   return value satisfies its type 377:17
   specification reads within bounds 349:69
-  postcondition 349:69
+  postcondition 349:13
+  postcondition 349:54
+  postcondition 349:84
   precondition of `example.com/todo/api.delete` 379:21
   `r` satisfies its type 379:13
   `r` satisfies its type 379:13
@@ -926,7 +970,9 @@ fn example.com/todo/api.endpoint
   return value satisfies its type 380:13
   return value satisfies its type 380:13
   specification reads within bounds 349:69
-  postcondition 349:69
+  postcondition 349:13
+  postcondition 349:54
+  postcondition 349:84
 fn example.com/todo/api.id_arg
   integer overflow in negation 390:16
   postcondition 387:26
@@ -956,7 +1002,9 @@ fn handle
   return value satisfies its type 49:9
   return value satisfies its type 49:9
   specification reads within bounds 45:69
-  postcondition 45:69
+  postcondition 45:13
+  postcondition 45:54
+  postcondition 45:84
   argument `v` of `example.com/todo/api.member` satisfies its type 52:46
   argument of `std/json.Obj` satisfies its type 52:45
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 52:16
@@ -972,7 +1020,9 @@ fn handle
   return value satisfies its type 52:9
   return value satisfies its type 52:9
   specification reads within bounds 45:69
-  postcondition 45:69
+  postcondition 45:13
+  postcondition 45:54
+  postcondition 45:84
   argument `status` of `example.com/todo/api.error` satisfies its type 55:27
   argument `status` of `example.com/todo/api.error` satisfies its type 55:27
   argument `r` of `std/http.allow` satisfies its type 55:16
@@ -998,7 +1048,9 @@ fn handle
   return value satisfies its type 55:9
   return value satisfies its type 55:9
   specification reads within bounds 45:69
-  postcondition 45:69
+  postcondition 45:13
+  postcondition 45:54
+  postcondition 45:84
   return value satisfies its type 60:9
   return value satisfies its type 60:9
   return value satisfies its type 60:9
@@ -1009,7 +1061,9 @@ fn handle
   return value satisfies its type 60:9
   return value satisfies its type 60:9
   specification reads within bounds 45:69
-  postcondition 45:69
+  postcondition 45:13
+  postcondition 45:54
+  postcondition 45:84
   return value satisfies its type 63:9
   return value satisfies its type 63:9
   return value satisfies its type 63:9
@@ -1020,7 +1074,9 @@ fn handle
   return value satisfies its type 63:9
   return value satisfies its type 63:9
   specification reads within bounds 45:69
-  postcondition 45:69
+  postcondition 45:13
+  postcondition 45:54
+  postcondition 45:84
   argument `status` of `example.com/todo/api.error` satisfies its type 65:12
   argument `status` of `example.com/todo/api.error` satisfies its type 65:12
   return value satisfies its type 65:5
@@ -1033,13 +1089,19 @@ fn handle
   return value satisfies its type 65:5
   return value satisfies its type 65:5
   specification reads within bounds 45:69
-  postcondition 45:69
+  postcondition 45:13
+  postcondition 45:54
+  postcondition 45:84
 fn port_arg
-  postcondition 69:25
+  postcondition 69:15
+  postcondition 69:35
   array index in bounds 75:32
-  postcondition 69:25
-  postcondition 69:25
-  postcondition 69:25
+  postcondition 69:15
+  postcondition 69:35
+  postcondition 69:15
+  postcondition 69:35
+  postcondition 69:15
+  postcondition 69:35
 fn main
   precondition of `std/http.defaults` 90:15
   precondition of `std/http.serve` 91:15
@@ -1322,16 +1384,19 @@ fn abs
   postcondition 8:20
   postcondition 9:25
 fn max
-  postcondition 18:25
+  postcondition 18:20
+  postcondition 18:35
   postcondition 19:25
-  postcondition 18:25
+  postcondition 18:20
+  postcondition 18:35
   postcondition 19:25
 fn midpoint
   integer overflow 33:21
   division by zero 33:27
   division overflow (MIN / -1) 33:27
   integer overflow 33:15
-  postcondition 31:26
+  postcondition 31:16
+  postcondition 31:36
 fn clamp_percent
   return value satisfies its type 38:9
   return value satisfies its type 38:9
@@ -1343,7 +1408,8 @@ fn percent_of
   integer overflow 50:18
   division by zero 50:22
   division overflow (MIN / -1) 50:22
-  postcondition 48:25
+  postcondition 48:15
+  postcondition 48:35
 fn triangle
   loop invariant on entry 61:26
   loop invariant on entry 62:21
@@ -1391,8 +1457,10 @@ fn count
   loop invariant preserved 22:30
   loop invariant preserved 23:30
   loop measure (decreases) strictly decreases 24:26
-  postcondition 12:31
-  postcondition 13:31
+  postcondition 12:15
+  postcondition 12:47
+  postcondition 13:15
+  postcondition 13:47
   postcondition 14:26
 fn main
   precondition of `std/os.exit` 45:9
@@ -1524,13 +1592,15 @@ fn session
 fn port_arg
   array index in bounds 96:28
   array index in bounds 96:46
-  postcondition 93:25
+  postcondition 93:15
+  postcondition 93:35
   array index in bounds 101:14
   loop invariant on entry 103:66
   loop measure (decreases) is non-negative 104:26
   string index in bounds 106:13
   string index in bounds 106:27
-  postcondition 93:25
+  postcondition 93:15
+  postcondition 93:35
   integer overflow 109:15
   string index in bounds 109:24
   integer overflow 109:28
@@ -1538,8 +1608,10 @@ fn port_arg
   integer overflow 110:15
   loop invariant preserved 103:66
   loop measure (decreases) strictly decreases 104:26
-  postcondition 93:25
-  postcondition 93:25
+  postcondition 93:15
+  postcondition 93:35
+  postcondition 93:15
+  postcondition 93:35
 fn read_text
 fn main
   precondition of `port_arg` 126:40
