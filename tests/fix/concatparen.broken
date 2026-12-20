@@ -1,0 +1,4 @@
+fn main(io: Io) {
+    let n = 3
+    println(io, "a" + (n + 1))
+}

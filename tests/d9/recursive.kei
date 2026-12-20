@@ -1,0 +1,13 @@
+fn pow2(n: Int) -> Int
+    requires n >= 0
+    decreases n
+{
+    if n == 0 {
+        return 1
+    }
+    return 2 * pow2(n - 1)
+}
+
+fn main(io: Io) {
+    println(io, pow2(3))
+}

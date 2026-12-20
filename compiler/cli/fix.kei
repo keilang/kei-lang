@@ -33,6 +33,61 @@ struct Word {
 }
 
 // The identifier covering column `col` of `line`.
+// The column (from 1) of the `(` that opens the parenthesized operand
+// around col, such as the `(` of `(n + 1)` for the `+` in it, or 0 if col
+// is not in one (a call's parentheses do not count).
+fn group_open(line: Str, col: Int) -> Int
+    ensures 0 <= result
+{
+    if len(line) > big() || !small(col) {
+        return 0
+    }
+    let cs = chars(line)
+    if col < 1 || col > len(cs) {
+        return 0
+    }
+    // the unmatched `(` left of col
+    var depth = 0
+    var j = col - 1
+    var open = -1
+    while j > 0 && open < 0
+        invariant 0 <= j && j <= col - 1 && 0 <= depth && depth <= col - 1 - j
+        decreases j
+    {
+        j = j - 1
+        if cs[j] == ")" {
+            depth = depth + 1
+        } else if cs[j] == "(" {
+            if depth == 0 {
+                open = j
+            } else {
+                depth = depth - 1
+            }
+        }
+    }
+    if open < 0 || open >= len(cs) || (open > 0 && is_word(cs[open - 1])) {
+        return 0
+    }
+    // and its `)` right of col
+    depth = 0
+    var k = col - 1
+    while k < len(cs)
+        invariant col - 1 <= k && k <= len(cs) && 0 <= depth && depth <= k - (col - 1)
+        decreases len(cs) - k
+    {
+        if cs[k] == "(" {
+            depth = depth + 1
+        } else if cs[k] == ")" {
+            if depth == 0 {
+                return open + 1
+            }
+            depth = depth - 1
+        }
+        k = k + 1
+    }
+    return 0
+}
+
 fn word_at(line: Str, col: Int) -> Option<Word>
     ensures match result {
         Some(x) => 1 <= x.s && x.s <= x.e && x.e <= len(line) + 1,
@@ -1245,6 +1300,12 @@ fn types(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
                 return fixed("convert `" + x.word + "` with `to_str`", one(edit(n, x.s, x.e, "to_str(" + x.word + ")")))
             }
             None => {
+                // `"a" + (n + 1)`: the parenthesized operand becomes the
+                // call's argument list
+                let open = group_open(line, col)
+                if open > 0 {
+                    return fixed("convert the parenthesized number with `to_str`", one(edit(n, open, open, "to_str")))
+                }
                 return None
             }
         }
