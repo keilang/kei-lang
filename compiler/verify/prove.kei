@@ -847,7 +847,7 @@ fn hint_for(kind: Str, in_loop: Bool) -> Str {
     } else if contains(kind, "division") {
         return "add `requires d != 0` (and exclude MIN / -1) or check the divisor before dividing"
     } else if contains(kind, "index") {
-        return "prove `0 <= i && i < len(a)` first: add a `requires`, a loop invariant, or an `if` guard"
+        return "prove `0 <= i && i < len(a)` first: add a `requires`, a loop invariant, or an `if` guard; when the length depends on input (the parts of a split line), check it with an `if` and treat a short one as an error rather than cutting it short"
     } else if contains(kind, "invariant") {
         return "the loop invariant is too weak or wrong; it must hold before the loop and after every iteration"
     } else if starts(kind, "termination: `decreases` of") {

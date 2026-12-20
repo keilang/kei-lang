@@ -15,7 +15,7 @@ Kei proves your code correct with an SMT solver. You write the contract (what th
 9. Before handing work back, generate a new certificate and compare it with the baseline: `kei cert <path> > new.json` and `kei cert --diff old.json new.json`.
 10. Run `kei review --markdown` and include its output in the pull request description. It lists what the reviewer needs to read (changed contracts and spec definitions, lowered assurance, escapes, unproved code) and marks proved implementation changes under unchanged contracts as machine-checked only where the contract decides the result. A changed body under a contract that allows other results (`behavior_open`), a changed helper reached from such a contract (`helper_open`), and a changed body that takes a capability (`io_changed`) are listed for a reader, since a proof cannot show that their behavior stayed the same. Explain every item under "Read these" in your own words; a contract that decides the result keeps the list short.
 
-When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review` and `kei_explain` instead. Every MCP tool runs in strict mode (`--strict`) with `--json` output, and paths must stay inside the server's startup directory.
+When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, `kei_test`, `kei_check_protocol`, `kei_cert`, `kei_build`, `kei_fmt`, `kei_fix`, `kei_review`, `kei_explain` and `kei_doc` (the contracts of a package, such as `std/strings`) instead. Every MCP tool runs in strict mode (`--strict`) with `--json` output, and paths must stay inside the server's startup directory.
 
 ## Rules that prevent accidents
 

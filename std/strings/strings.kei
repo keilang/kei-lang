@@ -29,11 +29,11 @@ pub fn at(s: Str, sub: Str, i: Int) -> Bool
 
 // The first position of sub in s (0 for an empty sub).
 pub fn index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i), None => true }
+    ensures match result { Some(i) => at(s, sub, i), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
 {
     var i = 0
     while i <= len(s) - len(sub)
-        invariant 0 <= i
+        invariant 0 <= i && (forall k in 0..i: !at(s, sub, k))
         decreases len(s) - len(sub) - i + 1
     {
         if substr(s, i, i + len(sub)) == sub {
@@ -46,11 +46,11 @@ pub fn index(s: Str, sub: Str) -> Option<Int>
 
 // The last position of sub in s (len(s) for an empty sub).
 pub fn last_index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i), None => true }
+    ensures match result { Some(i) => at(s, sub, i), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
 {
     var i = len(s) - len(sub)
     while i >= 0
-        invariant i <= len(s) - len(sub)
+        invariant i <= len(s) - len(sub) && (forall k in i + 1..len(s) + 1: !at(s, sub, k))
         decreases i + 1
     {
         if substr(s, i, i + len(sub)) == sub {
@@ -105,16 +105,17 @@ pub fn count(s: Str, sub: Str) -> Int
 }
 
 // The parts of s between occurrences of sep (which must not be empty).
-// There is always at least one part; "a,,b" gives "a", "", "b".
+// There is always at least one part, and at most one more than s has
+// bytes; "a,,b" gives "a", "", "b".
 pub fn split(s: Str, sep: Str) -> [Str]
     requires 1 <= len(sep)
-    ensures 1 <= len(result)
+    ensures 1 <= len(result) && len(result) <= len(s) + 1
 {
     var out = array(0, "")
     var start = 0
     var i = 0
     while i <= len(s) - len(sep)
-        invariant 0 <= start && start <= i && i <= len(s) + 1
+        invariant 0 <= start && start <= i && i <= len(s) && len(out) <= start
         decreases len(s) - i + 1
     {
         if substr(s, i, i + len(sep)) == sep {
@@ -125,9 +126,6 @@ pub fn split(s: Str, sep: Str) -> [Str]
             i = i + 1
         }
     }
-    if start > len(s) {
-        return push(out, "")
-    }
     return push(out, substr(s, start, len(s)))
 }
 
@@ -137,7 +135,9 @@ pub struct Cut {
 }
 
 // The text before and after the first sep, or None if sep does not occur.
-pub fn cut(s: Str, sep: Str) -> Option<Cut> {
+pub fn cut(s: Str, sep: Str) -> Option<Cut>
+    ensures match result { Some(c) => len(c.before) + len(sep) + len(c.after) == len(s), None => true }
+{
     let r = index(s, sep)
     return match r {
         Some(i) => Some(Cut { before: substr(s, 0, i), after: substr(s, i + len(sep), len(s)) }),
@@ -209,12 +209,15 @@ pub fn trim_suffix(s: Str, p: Str) -> Str
     return s
 }
 
-// The words of s: runs of bytes between ASCII whitespace.
-pub fn fields(s: Str) -> [Str] {
+// The words of s: runs of bytes between ASCII whitespace; there are at
+// most as many as s has bytes.
+pub fn fields(s: Str) -> [Str]
+    ensures len(result) <= len(s)
+{
     var out = array(0, "")
     var i = 0
     while i < len(s)
-        invariant 0 <= i && i <= len(s)
+        invariant 0 <= i && i <= len(s) && len(out) <= i
         decreases len(s) - i
     {
         var j = i

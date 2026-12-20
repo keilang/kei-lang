@@ -742,7 +742,7 @@ while cond
 | `kei review [PATH...] [--base REF] [--markdown \| --json]` | `REF`（既定 `origin/main`）とのマージベースと比べ、人が読むべき変更（インタフェースの契約の変更・追加・削除、契約が参照する `spec fn` の定義変更、保証の低下、逃げ道・`extern` の追加、証明されていない変更）と、機械が保証した変更（契約が結果を決めている関数の、契約が変わっていない証明済みの実装変更など）に分けて示す。契約が結果を決めていない関数・ケイパビリティを受け取る関数の本体変更と、そうした関数から届く補助関数の変更は、人が読む側に入る。このうち契約が結果を決めていない関数と、そこから届く補助関数は、新しい `example` の中の呼び出しの引数と、固定した種から作る乱数の入力で新旧の本体を実行し、最初に結果が違った入力（`fee(amount = 500)`: 5 -> 10）か、同じだった入力の数を添える。違いが見つからなくても保証ではないので、人が読む側に残る。未コミットの変更も対象（[ADR 0011](adr/0011-kei-review-what-humans-read.md)、[ADR 0053](adr/0053-review-reads-what-contracts-leave-open.md)、[ADR 0065](adr/0065-review-runs-old-and-new-bodies.md)） |
 | `kei explain K0301` | エラーコードの説明 |
 | `kei spec [--skill] [--json]` | AI 向けの英語の言語仕様と証明パターン集（`docs/spec/`）を出力。`--skill` はエージェント用の skill を出力する（[ADR 0037](adr/0037-kei-spec-for-models.md)） |
-| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_check_protocol` / `kei_cert` / `kei_build` / `kei_fmt` / `kei_fix` / `kei_review` / `kei_explain` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
+| `kei mcp` | AI エージェント向けの MCP サーバー（標準入出力）。`kei_check` / `kei_verify` / `kei_test` / `kei_check_protocol` / `kei_cert` / `kei_build` / `kei_fmt` / `kei_fix` / `kei_review` / `kei_explain` / `kei_doc` を提供し、パスは起動ディレクトリ内に限定、全ツールが `--strict` で動作 |
 
 `path` は `.kei` ファイルかパッケージのディレクトリ（省略時は `.`）。`dir/...` で配下の全パッケージを対象にできます（`check` / `verify` / `test` / `cert`）。
 `--strict`（または環境変数 `KEI_STRICT=1`）を付けると、検証を弱める指定（`--no-verify`・`--allow-tested`・既定 10000 ms を超える `--timeout`）を拒否し（`K0601`）、`kei verify` では証明されていない `property` もエラーにします（`K0602`）。CI やエージェントに任せる作業では常に付けることを推奨します。

@@ -158,7 +158,7 @@ kei spec-lock lib                  # 公開の契約を lib/kei.spec に凍結�
 
 ## AI エージェントから使う（MCP）
 
-`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_check_protocol`・`kei_cert`・`kei_build`・`kei_fmt`・`kei_fix`・`kei_review`・`kei_explain` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。`kei_review` は、エージェント自身や PR のレビュー担当者に向けて、人が読むべき変更を示します。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
+`kei mcp` は標準入出力（stdio）で動く MCP サーバーです。エージェントは `kei_check`・`kei_verify`・`kei_test`・`kei_check_protocol`・`kei_cert`・`kei_build`・`kei_fmt`・`kei_fix`・`kei_review`・`kei_explain`・`kei_doc` をツールとして呼び出せ、結果は `--json` と同じ構造（反例付き）で返ります。事故を防ぐため、パスは起動ディレクトリ内に限定され、すべてのツールが厳格モード（`--strict`）で動くので、検証を弱めることはできません。`kei_review` は、エージェント自身や PR のレビュー担当者に向けて、人が読むべき変更を示します。エージェント向けの手引きは [AGENTS.md](AGENTS.md) を参照してください。
 
 ```bash
 claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトのディレクトリで実行
@@ -420,6 +420,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **P3** 小さなバッファを要素の大きさによらず空きリストで使い回す（`trees` が 24% 速くなり、C 版のあるベンチの幾何平均は C の約 0.9 倍）
 - [x] **P4** 再帰的な型の箱を参照カウントと値だけの表現にする（`trees` が C の約 1.4 倍に）
 - [x] **X12** 求めた件数を試せなかった PBT を「通った」と表示せず、`kei cert` と `--allow-tested` の証拠にも数えない
+- [x] **S11** `std/strings` の `split`・`fields`・`cut`・`index` の契約を強め、`std/math.checked_add` と MCP の `kei_doc` を足す
 - [x] **D12** 組み込みと同じ名前の関数（`push` など）には、その旨を伝えるエラーを 1 つだけ出す
 - [x] **D11** 使われていない非公開の型と関数に警告（`K0242`）を出す
 - [x] **D10** 台帳の例で関数をつなげて使えるようにし、`inout` を 2 つ取る例と、篩型と `if` の使い分けを仕様に足す
