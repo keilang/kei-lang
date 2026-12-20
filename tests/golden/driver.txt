@@ -259,10 +259,10 @@ exit 1
 --- stdout
 --- stderr
 == examples
-examples/ledger.kei:5:1: error[K0205]: duplicate type `Account`
-    |
-  5 | struct Account { id: Int, balance: Int }
-    | ^~~~~~
+examples/ledger.kei:10:1: error[K0205]: duplicate type `Account`
+     |
+  10 | struct Account { id: Int, balance: Balance }
+     | ^~~~~~
 examples/bugs.kei:37:1: error[K0205]: duplicate function `main`
      |
   37 | fn main(io: Io) {
@@ -271,9 +271,9 @@ examples/hello.kei:2:1: error[K0205]: duplicate function `main`
     |
   2 | fn main(io: Io) {
     | ^~
-examples/ledger.kei:46:1: error[K0205]: duplicate function `main`
+examples/ledger.kei:53:1: error[K0205]: duplicate function `main`
      |
-  46 | fn main(io: Io) {
+  53 | fn main(io: Io) {
      | ^~
 examples/recursion.kei:52:1: error[K0205]: duplicate function `main`
      |
