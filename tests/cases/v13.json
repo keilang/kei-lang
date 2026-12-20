@@ -1,0 +1,6 @@
+[
+  {"name": "every solver check is cut off by Z3's resource limit, with the clock only as a cap", "sh": "$KEI --smt examples/verified.kei | grep -c '(set-option :rlimit 10000000)' | grep -qv '^0$' && $KEI --smt examples/verified.kei | grep -q '(set-option :timeout 100000)' && echo limited", "exit": 0, "stdout": "limited\n"},
+  {"name": "--timeout scales the resource limit", "args": ["cert", "examples/verified.kei", "--timeout", "2000"], "exit": 0, "json": {"solver_rlimit": 2000000}},
+  {"name": "the certificate records the solver version and the resource limit", "args": ["cert", "examples/verified.kei"], "exit": 0, "json": {"solver_version": {"$has": "Z3"}, "solver_rlimit": 10000000}},
+  {"name": "kei explain K0302 says the limit is counted in solver steps", "args": ["explain", "K0302"], "exit": 0, "stdout_has": ["resource limit", "not in time"]}
+]

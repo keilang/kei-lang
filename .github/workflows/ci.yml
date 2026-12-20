@@ -27,7 +27,7 @@ jobs:
           cache: false
       - name: Install z3 and zig
         run: |
-          python -m pip install z3-solver ziglang
+          python -m pip install z3-solver==5.5.0.0 ziglang
           bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
           mkdir -p "$HOME/.local/bin"
           ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
@@ -80,7 +80,7 @@ jobs:
           python-version: "3.12"
       - name: Install z3 and zig
         run: |
-          python -m pip install z3-solver ziglang
+          python -m pip install z3-solver==5.5.0.0 ziglang
           bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
           mkdir -p "$HOME/.local/bin"
           ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
@@ -118,7 +118,7 @@ jobs:
           python-version: "3.12"
       - name: Install z3 and zig
         run: |
-          python -m pip install z3-solver ziglang
+          python -m pip install z3-solver==5.5.0.0 ziglang
           bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
           mkdir -p "$HOME/.local/bin"
           ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
@@ -132,6 +132,20 @@ jobs:
         run: |
           for p in std/arrays std/math std/path std/encoding std/http std/strmap std/intmap compiler/...; do
             ./target/kei verify "$p" --strict
+          done
+      # Roadmap V13: the proofs of the packages a pull request changes must
+      # not hang on one solver seed or one order of facts (the weekly
+      # stability job checks everything with 5)
+      - name: Stability of the changed packages
+        if: github.event_name == 'pull_request'
+        run: |
+          pkgs=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- 'std/*.kei' 'compiler/*.kei' | sed -E 's#^((std|compiler)/[^/]+)/.*#\1#' | sort -u)
+          for p in $pkgs; do
+            case "$p" in compiler/seed|compiler/stdlib|compiler/specdoc|compiler/genrt) continue ;; esac
+            [ -d "$p" ] || continue
+            # packages with OS calls are checked through their importers
+            if grep -q "extern fn" "$p"/*.kei; then continue; fi
+            ./target/kei verify "$p" --stability 3 --no-replay
           done
       # Roadmap X8: what a reviewer has to read, as the job summary and as one
       # pull request comment that is updated on every push.

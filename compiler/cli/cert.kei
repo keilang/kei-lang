@@ -483,6 +483,10 @@ fn certificate(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, fe: FnEntri
     c = push(c, member("files", texts_json(ev.files)))
     c = push(c, member("source_hash_fnv1a64", text(fnv1a_files(io, ev.files))))
     c = push(c, member("solver", text(a.solver)))
+    // the verdicts are the same wherever this solver version runs with this
+    // resource limit (roadmap V13, ADR 0088)
+    c = push(c, member("solver_version", text(solver_version(io, z3_path(io)))))
+    c = push(c, member("solver_rlimit", json.int(verify.rlimit_of(a.timeout))))
     c = push(c, member("test_seed", seed_v))
     c = push(c, member("test_iterations", json.int(a.n)))
     c = push(c, member("trusted_base", json.Arr(trusted_base(g, ev.reps))))

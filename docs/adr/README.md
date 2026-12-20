@@ -90,6 +90,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0085](0085-diagnostics-point-at-the-cause.md) | 診断は失敗の原因の場所と、その場所に合う手当てを示す | 採用 |
 | [0086](0086-unused-private-declarations.md) | 使われていない非公開の型と関数に警告を出す | 採用 |
 | [0087](0087-for-loops.md) | `for i in lo..hi` は `while` に展開する糖衣にする | 採用 |
+| [0088](0088-solver-resource-limit.md) | 証明の打ち切りは Z3 の資源上限で決める | 採用 |
 
 ## 書き方
 
