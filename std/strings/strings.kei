@@ -27,13 +27,25 @@ pub fn at(s: Str, sub: Str, i: Int) -> Bool
     return 0 <= i && i <= len(s) - len(sub) && substr(s, i, i + len(sub)) == sub
 }
 
+// The first position at or after i where sub occurs in s, or -1. A
+// recursive spec fn, so that the contracts below need no quantifier over
+// positions (which the solver handles less reliably).
+pub spec fn first_from(s: Str, sub: Str, i: Int) -> Int decreases if i < 0 { 0 } else { len(s) - i + 1 } {
+    return if i < 0 || i > len(s) - len(sub) { -1 } else if substr(s, i, i + len(sub)) == sub { i } else { first_from(s, sub, i + 1) }
+}
+
+// The last position at or before i where sub occurs in s, or -1.
+pub spec fn last_from(s: Str, sub: Str, i: Int) -> Int decreases if i < 0 { 0 } else { i + 1 } {
+    return if i < 0 { -1 } else if i <= len(s) - len(sub) && substr(s, i, i + len(sub)) == sub { i } else { last_from(s, sub, i - 1) }
+}
+
 // The first position of sub in s (0 for an empty sub).
 pub fn index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i) && (forall k in 0..i: !at(s, sub, k)), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
+    ensures match result { Some(i) => at(s, sub, i) && i == first_from(s, sub, 0), None => first_from(s, sub, 0) == -1 }
 {
     var i = 0
     while i <= len(s) - len(sub)
-        invariant 0 <= i && (forall k in 0..i: !at(s, sub, k))
+        invariant 0 <= i && first_from(s, sub, i) == first_from(s, sub, 0)
         decreases len(s) - len(sub) - i + 1
     {
         if substr(s, i, i + len(sub)) == sub {
@@ -46,11 +58,11 @@ pub fn index(s: Str, sub: Str) -> Option<Int>
 
 // The last position of sub in s (len(s) for an empty sub).
 pub fn last_index(s: Str, sub: Str) -> Option<Int>
-    ensures match result { Some(i) => at(s, sub, i) && (forall k in i + 1..len(s) + 1: !at(s, sub, k)), None => forall k in 0..len(s) + 1: !at(s, sub, k) }
+    ensures match result { Some(i) => at(s, sub, i) && i == last_from(s, sub, len(s) - len(sub)), None => last_from(s, sub, len(s) - len(sub)) == -1 }
 {
     var i = len(s) - len(sub)
     while i >= 0
-        invariant i <= len(s) - len(sub) && (forall k in i + 1..len(s) + 1: !at(s, sub, k))
+        invariant i <= len(s) - len(sub) && last_from(s, sub, i) == last_from(s, sub, len(s) - len(sub))
         decreases i + 1
     {
         if substr(s, i, i + len(sub)) == sub {
