@@ -84,6 +84,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0079](0079-compact-boxes-for-recursive-types.md) | 再帰的な型の箱は、参照カウントと値だけの専用の表現にする | 採用 |
 | [0080](0080-replay-composite-counterexamples.md) | 配列・構造体・列挙型・文字列の反例も、テキストでハーネスに渡して実行する | 採用 |
 | [0081](0081-one-verdict-for-short-test-runs.md) | 求めた件数を試せなかった PBT は「通った」と表示せず、証拠にも数えない | 採用 |
+| [0082](0082-v1-order-by-what-humans-need-not-read.md) | v1.0 までの残りの項目を「人が読まなくてよい部分を任せられること」の順に並べる | 採用 |
 
 ## 書き方
 
