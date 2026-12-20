@@ -3401,7 +3401,7 @@ fn with_term(inout g: G, u: Int, n: parse.Node, env: [Bind], inout assume: [Int]
         var idx = array(0, "")
         var j = 0
         while j < m
-            invariant 0 <= j && len(terms) == j + 1 && len(tys) == j + 1 && len(idx) == j
+            invariant 0 <= j && j <= m && len(terms) == j + 1 && len(tys) == j + 1 && len(idx) == j
             decreases m - j
         {
             let pn = parse.node(p, sn.kids[j])
