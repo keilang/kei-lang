@@ -2,7 +2,19 @@
 static uint64_t kr_state;
 static uint64_t kr_next(void) { uint64_t x = kr_state; x ^= x << 13; x ^= x >> 7; x ^= x << 17; kr_state = x; return x; }
 static const int64_t kr_edges[] = { 0, 1, -1, 2, -2, INT64_MAX, INT64_MIN, INT64_MAX - 1, INT64_MIN + 1, 255, 256, 65535, 65536, 2147483647, -2147483648LL };
+/* small inputs in order (roadmap X11): while kr_enum is set, each choice a
+   generator makes takes the next digit of kr_code instead of a random
+   number, so codes 0, 1, 2, ... walk through the small inputs. A code that
+   leaves digits over (kr_code != 0 afterwards) repeats an input that a
+   smaller code produced; kr_enum_bad marks an input outside its type. */
+static int kr_enum, kr_enum_bad;
+static uint64_t kr_code;
+static uint64_t kr_below(uint64_t n) {
+    if (kr_enum) { uint64_t d = kr_code % n; kr_code /= n; return d; }
+    return kr_next() % n;
+}
 static int64_t kr_int(void) {
+    if (kr_enum) { static const int64_t s[] = { 0, 1, -1, 2 }; return s[kr_below(4)]; }
     uint64_t c = kr_next() % 10;
     if (c < 3) return (int64_t)(kr_next() % 21) - 10;
     if (c < 6) return (int64_t)(kr_next() % 2001) - 1000;

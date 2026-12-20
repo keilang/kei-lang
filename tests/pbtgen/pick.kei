@@ -1,0 +1,14 @@
+// The small inputs in order vary `b` first, and none of them meets
+// `requires` (the array stays empty): they must not use up the budget of
+// discarded random inputs (roadmap X11).
+
+struct Big { a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, }
+
+fn pick(b: Big, xs: [Int], i: Int) -> Int
+    requires 0 <= i && i < len(xs)
+{
+    return xs[i]
+}
+
+fn main() {
+}

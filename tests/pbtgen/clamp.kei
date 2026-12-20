@@ -1,0 +1,18 @@
+// Half of the random inputs do not meet `requires lo <= hi`; `kei test`
+// shows them apart from the cases it ran (roadmap X11).
+
+fn clamp(lo: Int, hi: Int, x: Int) -> Int
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+{
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+fn main() {
+}
