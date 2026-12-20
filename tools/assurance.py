@@ -121,7 +121,7 @@ def main():
     if a.list:
         print("\n".join(p for p in pkgs if p not in rules))
         return
-    problems, rows, all_certs = [], [], []
+    problems, rows, all_certs, imported = [], [], [], []
     for name in rules:
         if name not in pkgs:
             problems.append(f"`{name}` is in {SCOPE} but is not a package")
@@ -151,19 +151,25 @@ def main():
             if not proved(f.get("level", "")):
                 problems.append(f"`{pkg}`: `{f['name']}` is {f.get('level')}")
         rows.append((pkg, own))
+        # a certificate lists the package's own functions; the imported ones
+        # it proved (qualified, `std/os.run_io`) come from `kei verify`, which
+        # reads the proofs the certificate just left in the cache
+        v = subprocess.run([kei, "verify", pkg, "--json"], cwd=a.root,
+                           capture_output=True, text=True)
+        for d in certs_of(v.stdout):
+            imported.extend(f for f in d.get("functions", []) if split(f["name"])[0] != "")
         print(f"{pkg}: {len(own)} functions", file=sys.stderr)
-    # each declared function must be in some certificate: its own package's,
-    # or, qualified, one that imports it (generic functions are proved per
-    # instance, and a `via` package only where it is imported)
-    everything = [f for c in all_certs for f in c.get("functions", [])]
-
+    # each declared function must be proved somewhere: in its own package's
+    # certificate, or where a certified package imports it (generic
+    # functions are proved per instance, and a `via` package only where it
+    # is imported)
     def reached(pkg):
         seen = {}
-        for f in everything:
+        for f in imported:
             q, short = split(f["name"])
             if (q == pkg or q.endswith("/" + pkg)) and f.get("kind") == "function":
                 b = base(short)
-                seen[b] = seen.get(b, True) and proved(f.get("level", ""))
+                seen[b] = seen.get(b, True) and f.get("status") == "proved"
         return seen
 
     via_rows, unreached = [], []

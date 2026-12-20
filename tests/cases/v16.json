@@ -42,5 +42,21 @@
   "stdout_has": [
    "`compiler/gone` is in tools/assurance-scope.txt but is not a package"
   ]
+ },
+ {
+  "name": "a via package is proved where it is imported",
+  "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a compiler/b tools\ncp $R/tests/v16/user.kei compiler/a/a.kei\nprintf 'compiler/b via proved where it is imported\\n' > tools/assurance-scope.txt\ncp $R/tests/v16/lib.kei compiler/b/b.kei\npython3 $R/tools/assurance.py --kei $KEI 2>&1",
+  "exit": 0,
+  "stdout_has": [
+   "- `compiler/b`: 1 functions proved where imported (proved where it is imported)"
+  ]
+ },
+ {
+  "name": "a via package that fails where it is imported fails the job",
+  "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a compiler/b tools\ncp $R/tests/v16/user.kei compiler/a/a.kei\nprintf 'compiler/b via proved where it is imported\\n' > tools/assurance-scope.txt\nsed 's/return 2 \\* x/return 2 * x + 1/' $R/tests/v16/lib.kei > compiler/b/b.kei\npython3 $R/tools/assurance.py --kei $KEI 2>&1",
+  "exit": 1,
+  "stdout_has": [
+   "`compiler/b.twice` is not proved where it is imported"
+  ]
  }
 ]

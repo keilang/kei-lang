@@ -1,0 +1,8 @@
+import "example.com/t/compiler/b"
+
+pub fn four(x: Int) -> Int
+    requires 0 <= x && x <= 100
+    ensures result == 4 * x
+{
+    return b.twice(b.twice(x))
+}
