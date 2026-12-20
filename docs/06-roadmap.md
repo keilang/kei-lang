@@ -566,7 +566,7 @@ graph LR
 - 背景: `strings.split`・`strings.fields` に結果の長さの `ensures` がなく、呼び出し側が長さを証明できないため、書き手は結果を切り詰めて先へ進んだ（誤りを黙って捨てるコードになった）。std の表から各関数の契約を調べる方法も案内していなかった。外から来た整数を安全に足す関数もない。
 - 内容: `split` に `len(result) <= len(s) + 1`、`fields` に `len(result) <= len(s)` を加え、std/strings のほかの関数も見直す。`std/math` に `checked_add(a, b) -> Option<Int>` を足す。std の表から `kei doc std` へ案内し、MCP に `kei_doc` を足す。長さを証明できないときのヒントを「切り詰めずに検査して誤りとして扱う」にする。
 - 完了条件: 上の契約が証明され、`kei doc` と MCP で std の契約を引ける。
-- 結果: `split` に `len(result) <= len(s) + 1`、`fields` に `len(result) <= len(s)`、`cut` に「前後と区切りの長さの和が `len(s)`」を加えた。見直しで、`index`・`last_index` の `None` が「どの位置にも現れない」ことを契約に書いた（これまでは何も約束していなかった）。`std/math` に、和が `Int` に収まらなければ `None` を返す `checked_add` を足した。仕様の std の表から `kei doc std/NAME` へ案内し、MCP に `kei_doc`（std のパッケージ名か、起動ディレクトリ内のパス）を足した。添字を証明できないときのヒントに、入力で長さが決まる場合は `if` で確かめ、短ければ切り詰めずに誤りとして扱うよう書き足した。
+- 結果: `split` に `len(result) <= len(s) + 1`、`fields` に `len(result) <= len(s)`、`cut` に「前、区切り、後ろの長さの和が `len(s)` に等しい」ことを加えた。std/strings 全体を見直し、`index`・`last_index` が `None` を返すときは「どの位置にも現れない」ことも契約に書いた（これまでは何も約束していなかった）。`std/math` に、和が `Int` に収まらなければ `None` を返す `checked_add` を足した。仕様の std の表から `kei doc std/NAME` へ案内し、MCP に `kei_doc`（std のパッケージ名か、起動ディレクトリ内のパス）を足した。添字を証明できないときのヒントには、長さが入力で決まる場合は `if` で確かめ、短ければ切り詰めずに誤りとして扱うよう案内を足した。
 
 **L10 `for i in lo..hi`**
 - 背景: 範囲を回すループを毎回 `while` とカウンタと不変条件 `lo <= i && i <= hi` で書いており、不変条件の書き忘れが診断の多くを占めた。
