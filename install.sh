@@ -101,6 +101,16 @@ mv "$install_dir.new" "$install_dir"
 ln -sf "$install_dir/bin/kei" "$bin_dir/kei"
 
 say "installed $("$install_dir/bin/kei" --version) in $install_dir"
+
+# zig builds its C library the first time it compiles for a target, which
+# takes from seconds to minutes: do it now rather than in the first `kei
+# verify` or `kei build` (KEI_NO_WARM=1 skips it)
+if [ -z "${KEI_NO_WARM:-}" ]; then
+    say "preparing the C library for this system (only once; this can take a minute or two)"
+    printf 'fn half(x: Int) -> Int\n    requires x >= 0\n{\n    return x / 2\n}\n\nfn main() {\n}\n' > "$tmp/warm.kei"
+    "$install_dir/bin/kei" build "$tmp/warm.kei" -o "$tmp/warm" >/dev/null 2>&1 || true
+    "$install_dir/bin/kei" test "$tmp/warm.kei" >/dev/null 2>&1 || true
+fi
 case ":$PATH:" in
     *":$bin_dir:"*) say "run: kei new hello && cd hello && kei run" ;;
     *) say "add $bin_dir to your PATH, for example: export PATH=\"$bin_dir:\$PATH\"" ;;

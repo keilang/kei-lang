@@ -105,6 +105,8 @@ curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | 
 
 `install.sh` downloads the archive for your system from [Releases](https://github.com/keilang/kei-lang/releases), checks its SHA-256, unpacks it into `~/.kei/install` and links `~/.local/bin/kei` (change these with `KEI_INSTALL`, `KEI_BIN` and `KEI_VERSION`). Each release also carries a Homebrew formula, `kei.rb`. `kei` uses the Z3 and Zig beside it before any on the PATH (`KEI_Z3` and `KEI_CC` override them).
 
+The first time Zig compiles for a target and set of flags, it builds the C library (musl on Linux) into its cache. On a 4-core Linux machine, the first `kei verify` in a new environment (running a counterexample included) took about 22 s, nearly all of it for this; later runs take 0.4 s. `install.sh` does this step at the end (`KEI_NO_WARM=1` skips it), and `kei` prints `note: zig is building the C library ...` on standard error whenever the step is needed.
+
 Release archives are reproducible: building the same tag twice produces the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3) and attestations of its build provenance and SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; releases after v0.3.0). With the GitHub CLI, you can check that a downloaded archive was built by this repository's release workflow:
 
 ```bash
@@ -416,6 +418,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P3** small buffers reused from free lists whatever their element size (`trees` 24% faster; the geometric mean of the benchmarks with a C version is about 0.9 times C)
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
+- [x] **D8** long strings and arrays in counterexamples show their first and last items; the first-run wait while Zig builds its C library is measured, announced, and done ahead by `install.sh`
 - [x] **X11** property-based tests enumerate small inputs in order before random ones, and show inputs rejected by `requires` separately from the cases
 - [ ] **S5, S6** (in progress) `std/crypto` (bundled HACL\*), `std/x509`, TLS 1.3 client and server, HTTPS, and the post-quantum hybrid key exchange X25519MLKEM768, ML-KEM-768 and -1024 (bundled libcrux), ML-DSA (bundled mldsa-native) and the secret type `Secret<T>` are done; AES-GCM and SLH-DSA wait for a portable verified C implementation
 - [x] **C3** I/O inside tasks and one task per connection (light tasks, `examples/webserver`)

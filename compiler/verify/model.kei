@@ -387,6 +387,21 @@ fn str_literal(bytes: [Int]) -> Str {
 fn array_elems(ns: [SN], arr: Int, n: Int, fuel: Int) -> [Int]
     requires 0 <= n && n <= 4096
 {
+    var idx = array(0, 0)
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        idx = push(idx, i)
+        i = i + 1
+    }
+    return elems_at(ns, arr, idx, fuel)
+}
+
+// The nodes of the elements at the indices idx of the model's array node
+// arr (-1 where the model leaves one open).
+fn elems_at(ns: [SN], arr: Int, idx: [Int], fuel: Int) -> [Int] {
     // the indices stored, the outermost store first, and the default
     var keys = array(0, "")
     var vals = array(0, 0)
@@ -416,12 +431,12 @@ fn array_elems(ns: [SN], arr: Int, n: Int, fuel: Int) -> [Int]
     }
     var out = array(0, 0)
     var i = 0
-    while i < n
-        invariant 0 <= i && i <= n
-        decreases n - i
+    while i < len(idx)
+        invariant 0 <= i && i <= len(idx)
+        decreases len(idx) - i
     {
         var v = deflt
-        let ks = to_str(i)
+        let ks = to_str(idx[i])
         var j = 0
         while j < len(keys) && j < len(vals)
             invariant 0 <= j
@@ -438,6 +453,38 @@ fn array_elems(ns: [SN], arr: Int, n: Int, fuel: Int) -> [Int]
         i = i + 1
     }
     return out
+}
+
+// The k bytes of the model's string node arr from index from, as a string
+// literal ("" if the model leaves one of them open).
+fn str_part(ns: [SN], arr: Int, from: Int, k: Int) -> Str
+    requires 0 <= from && from <= 4611686018427387904 && 0 <= k && k <= 64
+{
+    var idx = array(0, 0)
+    var i = 0
+    while i < k
+        invariant 0 <= i && i <= k
+        decreases k - i
+    {
+        idx = push(idx, from + i)
+        i = i + 1
+    }
+    let els = elems_at(ns, arr, idx, 100000)
+    var bytes = array(0, 0)
+    var j = 0
+    while j < len(els)
+        invariant 0 <= j && j <= len(els)
+        decreases len(els) - j
+    {
+        let x = int_text(ns, els[j])
+        let v = small_int(x, -1000000000000000000)
+        if x == "" || v == -1000000000000000000 {
+            return ""
+        }
+        bytes = push(bytes, ((v % 256) + 256) % 256)
+        j = j + 1
+    }
+    return str_literal(bytes)
 }
 
 // The value of node i of type t as Kei source.
@@ -493,6 +540,14 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
                     return str_literal(bytes)
                 }
             }
+            if 64 < ln && ln <= 4611686018427387904 {
+                // a long string: its first and last bytes (roadmap D8)
+                let head = str_part(ns, n.kids[1], 0, 16)
+                let tail = str_part(ns, n.kids[1], ln - 8, 8)
+                if head != "" && tail != "" {
+                    return "<string of length " + lt + ": " + head + " ... " + tail + ">"
+                }
+            }
             var shown = lt
             if lt == "" {
                 shown = "0"
@@ -528,6 +583,43 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
                     k = k + 1
                 }
                 return o + "]"
+            }
+            if 64 < ln && ln <= 4611686018427387904 {
+                // a long array: its first and last elements (roadmap D8)
+                let et = arr_elem(b)
+                var idx = array(0, 0)
+                var k = 0
+                while k < 12
+                    invariant 0 <= k
+                    decreases 12 - k
+                {
+                    if k < 8 {
+                        idx = push(idx, k)
+                    } else {
+                        idx = push(idx, ln - 12 + k)
+                    }
+                    k = k + 1
+                }
+                let els = elems_at(ns, n.kids[1], idx, 100000)
+                var o = "<array of length " + lt + ": ["
+                k = 0
+                while k < len(els)
+                    invariant 0 <= k && k <= len(els)
+                    decreases len(els) - k
+                {
+                    if k == 8 {
+                        o = o + ", ..., "
+                    } else if k > 0 {
+                        o = o + ", "
+                    }
+                    if els[k] < 0 {
+                        o = o + "?"
+                    } else {
+                        o = o + render(g, ns, els[k], et, fuel - 1)
+                    }
+                    k = k + 1
+                }
+                return o + "]>"
             }
             var shown = lt
             if lt == "" {

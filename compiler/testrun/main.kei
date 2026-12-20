@@ -610,6 +610,16 @@ fn worker(io: Io, done: Send<Report>, kei: Str, root: Str, todo: [Case], w: Int,
     }
 }
 
+// Builds and tests a small program once, for `kei` as $0.
+fn warm_script() -> Str {
+    var o = "T=$(mktemp -d) || exit 0\n"
+    o = o + "printf 'fn half(x: Int) -> Int\\n    requires x >= 0\\n{\\n    return x / 2\\n}\\n\\nfn main() {\\n}\\n' > \"$T/warm.kei\"\n"
+    o = o + "\"$0\" build \"$T/warm.kei\" -o \"$T/warm\" >/dev/null 2>&1\n"
+    o = o + "\"$0\" test \"$T/warm.kei\" >/dev/null 2>&1\n"
+    o = o + "\"$0\" test --simulate -n 1 \"$T/warm.kei\" >/dev/null 2>&1\n"
+    return o + "rm -rf \"$T\"\n"
+}
+
 fn main(io: Io) {
     let argv = os.args(io)
     var kei = "kei"
@@ -709,6 +719,12 @@ fn main(io: Io) {
             }
         }
         k = k + 1
+    }
+    // zig builds its C library the first time it compiles for a set of
+    // flags and says so on standard error: let that happen here, before
+    // the cases compare their output
+    if len(todo) > 0 || len(solo) > 0 {
+        let warm = os.run_io(io, ["sh", "-c", warm_script(), "warm", kei], "")
     }
     let ran = len(todo)
     var reports = array(ran, "")

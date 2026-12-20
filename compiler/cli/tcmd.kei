@@ -10,6 +10,7 @@ import "std/fs"
 import "std/json"
 import "std/encoding"
 import "std/rand"
+import "std/crypto"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/gen"
 import "github.com/keilang/kei-lang/compiler/verify"
@@ -951,7 +952,23 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
     argv = push(argv, "-o")
     argv = push(argv, out)
     argv = push(argv, c)
+    // zig builds the C library for each target and set of flags the first
+    // time it needs it, which takes from seconds to minutes: say so then
+    // (roadmap D8)
+    var mark = ""
+    if zig != "" {
+        mark = zig_mark(io, zig, argv)
+        if mark != "" && !file_exists(io, mark) {
+            os.eprint(io, "note: zig is building the C library for this target (only the first time; this can take a minute or two)\n")
+        }
+    }
     let r = os.run_io(io, argv, "")
+    if r.status == 0 && mark != "" {
+        match fs.write(io, mark, "") {
+            Ok(_) => {}
+            Err(e) => {}
+        }
+    }
     if r.status == 0 {
         // ld64 ignores `-s`: strip a native stripped build on macOS to trim
         // its local symbols
@@ -968,6 +985,74 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
         Err(e) => {}
     }
     return Compiled { ok: false, status: r.status, err: err }
+}
+
+// The file that marks that zig has built its C library for these
+// arguments: one per zig version, target and flags, kept in zig's own
+// cache so that clearing the cache clears it too ("" when it cannot be
+// made). The output and input files do not count.
+fn zig_mark(io: Io, zig: Str, argv: [Str]) -> Str {
+    let env = os.run_io(io, ["sh", "-c", "exec \"$0\" env 2>/dev/null", zig], "")
+    if env.status != 0 {
+        return ""
+    }
+    let cache = zon_field(env.out, "global_cache_dir")
+    let version = zon_field(env.out, "version")
+    if cache == "" || version == "" {
+        return ""
+    }
+    var key = version
+    var i = 5
+    while i < len(argv) - 3
+        invariant 0 <= i
+        decreases len(argv) - i
+    {
+        key = key + " " + argv[i]
+        i = i + 1
+    }
+    let dir = cache + "/kei-c-library"
+    match fs.mkdir_all(io, dir) {
+        Ok(_) => {}
+        Err(e) => {
+            return ""
+        }
+    }
+    return dir + "/" + substr(encoding.hex_encode(crypto.sha256(key)), 0, 16)
+}
+
+// The string value of `.name = "..."` in what `zig env` prints ("" if
+// there is none).
+fn zon_field(text: Str, name: Str) -> Str {
+    let want = "." + name + " = \""
+    let ls = split_on(text, '\n')
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let l = trim(ls[i])
+        if starts(l, want) && len(l) - len(want) >= 2 && ends_quote(l) {
+            return substr(l, len(want), len(l) - 2)
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// Whether a line ends with `",`.
+fn ends_quote(l: Str) -> Bool {
+    let n = len(l)
+    return n >= 2 && l[n - 2] == 34 && l[n - 1] == 44
+}
+
+fn file_exists(io: Io, p: Str) -> Bool {
+    match fs.stat(io, p) {
+        Ok(st) => {
+            return true
+        }
+        Err(e) => {}
+    }
+    return false
 }
 
 fn has_flag(xs: [Str], x: Str) -> Bool {
