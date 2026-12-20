@@ -1110,25 +1110,23 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
     o = o + "        { const char *pos = kr_inputs, *l; ka_" + name + " a; while ((l = kr_input_next(\"" + name + "\", &pos))) if (kread_" + name
         + "(l, &a)) { ka_" + name + " *nk = realloc(kin, (size_t)(knin + 1) * sizeof *kin); if (!nk) break; kin = nk; kin[knin++] = a; } }\n"
     // first the inputs handed over and the solver's seeds, then the small
-    // inputs in order (at most half of the cases, roadmap X11), then random ones
-    o = o + "        for (uint64_t it = 0; !failed && tests < kiters && it < (uint64_t)knin + knseeds_" + name + "; it++) {\n"
-    o = o + "            ka_" + name + " a = it < (uint64_t)knin ? kin[it] : kseeds_" + name + "[it - knin];\n"
-    o = o + case_body(name, "(long long)it")
-    o = o + "        }\n"
-    // (a long run of codes that only repeat inputs means they are all done)
-    o = o + "        uint64_t t0 = tests;\n"
-    o = o + "        for (uint64_t code = 0, dup = 0; !failed && tests * 2 < kiters && code < KR_ENUM_CODES && dup < 1024; code++) {\n"
-    o = o + "            kr_enum = 1; kr_code = code; kr_enum_bad = 0;\n"
-    o = o + "            ka_" + name + " a = kgen_" + name + "();\n"
-    o = o + "            kr_enum = 0;\n"
-    o = o + "            if (kr_code || kr_enum_bad) { dup++; continue; }\n"
-    o = o + "            dup = 0;\n"
-    o = o + case_body(name, "-1LL")
-    o = o + "        }\n"
-    o = o + "        enumerated = tests - t0;\n"
-    o = o + "        for (uint64_t it = 0; !failed && tests < kiters && discarded < kiters * 20; it++) {\n"
-    o = o + "            ka_" + name + " a = kgen_" + name + "();\n"
-    o = o + case_body(name, "-1LL")
+    // inputs in order (at most half of the cases, roadmap X11; a long run
+    // of codes that only repeat inputs means they are all done), then
+    // random ones
+    o = o + "        uint64_t knfirst = (uint64_t)knin + knseeds_" + name + ", code = 0, dup = 0;\n"
+    o = o + "        for (uint64_t it = 0; !failed && tests < kiters; it++) {\n"
+    o = o + "            ka_" + name + " a; int small = 0;\n"
+    o = o + "            if (it < knfirst) a = it < (uint64_t)knin ? kin[it] : kseeds_" + name + "[it - knin];\n"
+    o = o + "            else if (tests * 2 < kiters && code < KR_ENUM_CODES && dup < 1024) {\n"
+    o = o + "                kr_enum = 1; kr_code = code++; kr_enum_bad = 0;\n"
+    o = o + "                a = kgen_" + name + "();\n"
+    o = o + "                kr_enum = 0;\n"
+    o = o + "                if (kr_code || kr_enum_bad) { dup++; continue; }\n"
+    o = o + "                dup = 0; small = 1;\n"
+    o = o + "            } else if (discarded >= kiters * 20) break;\n"
+    o = o + "            else a = kgen_" + name + "();\n"
+    o = o + case_body(name, "it < knfirst ? (long long)it : -1LL")
+    o = o + "            enumerated += small;\n"
     o = o + "        }\n"
     o = o + "        free(kin);\n"
     o = o + "        if (!failed) {\n"
