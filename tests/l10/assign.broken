@@ -1,0 +1,7 @@
+// The body of a `for` loop cannot change its loop variable.
+fn main(io: Io) {
+    for i in 0..10 {
+        println(io, i)
+        i = i + 1
+    }
+}

@@ -1,0 +1,51 @@
+spec fn sum_to(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+
+// The same loop as with `while`, without `0 <= i && i <= len(xs)` and
+// without `decreases`.
+fn total(xs: [Int]) -> Int
+    requires forall k in 0..len(xs): 0 <= xs[k] && xs[k] <= 1000
+    requires len(xs) <= 1000
+    ensures result == sum_to(xs, len(xs))
+{
+    var s = 0
+    for i in 0..len(xs)
+        invariant s == sum_to(xs, i) && 0 <= s && s <= 1000 * i
+    {
+        s = s + xs[i]
+    }
+    return s
+}
+
+// An empty range runs nothing; the bounds are read once.
+fn count(lo: Int, hi: Int) -> Int
+    requires -1000 <= lo && lo <= 1000 && -1000 <= hi && hi <= 1000
+    ensures result == if lo < hi { hi - lo } else { 0 }
+{
+    var n = 0
+    var h = hi
+    for i in lo..h
+        invariant n == i - lo && h == hi + n
+    {
+        n = n + 1
+        h = h + 1
+    }
+    return n
+}
+
+fn main(io: Io) {
+    println(io, total([1, 2, 3, 4]))
+    println(io, count(3, 7))
+    println(io, count(7, 3))
+    for i in 0..3 {
+        println(io, i)
+    }
+    for i in 0..2 {
+        for j in 0..2 {
+            println(io, i * 10 + j)
+        }
+    }
+}

@@ -1700,6 +1700,10 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
         let k = while_stmt(toks, &p)
         return k
     }
+    if ident_at(toks, p.pos) == "for" && ident_at(toks, p.pos + 1) != "" && sym_ahead(toks, p.pos, 2, "in") {
+        let k = for_stmt(toks, &p)
+        return k
+    }
     if is_sym(toks, p.pos, "match") {
         let k = match_stmt(toks, &p)
         return k
@@ -1903,6 +1907,157 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     }
     let k = add(&p, mk("while", "", t.line, t.col, [cond, inv, dec, body]))
     return k
+}
+
+// `for i in lo..hi invariant ... { body }` (roadmap L10, ADR 0087): a
+// `while` over a range, written as
+//     if true {
+//         let __for_lo_L_C = lo
+//         let __for_hi_L_C = hi
+//         var i = __for_lo_L_C
+//         while i < __for_hi_L_C
+//             invariant __for_lo_L_C <= i && (i <= __for_hi_L_C || i == __for_lo_L_C)
+//             invariant ...
+//             decreases __for_hi_L_C - i
+//         { body; i = i + 1 }
+//     }
+// The bounds are evaluated once, the range's invariant and the measure are
+// the loop's own, and the body may not change `i`. The `if true` is the
+// scope that ends `i` with the loop.
+fn for_stmt(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 4 + 1
+{
+    let n0 = len(p.nodes)
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let v = ident(toks, &p, "loop variable")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "in", "`in`")
+    if p.failed {
+        return -1
+    }
+    let lo = add_expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "..", "`..`")
+    if p.failed {
+        return -1
+    }
+    let hi = add_expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    var invs = none()
+    let start = p.pos
+    while is_sym(toks, p.pos, "invariant")
+        invariant n0 <= len(p.nodes) && refs(p, invs) && ref(p, lo) && ref(p, hi)
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        bump(toks, &p)
+        let e = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        invs = push(invs, e)
+    }
+    if is_sym(toks, p.pos, "decreases") {
+        fail(toks, &p, "a `for` loop needs no `decreases`: it counts up to the end of its range")
+        return -1
+    }
+    let b0 = len(p.nodes)
+    let body = block(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let a = assigner(p, b0, v)
+    if a >= 0 {
+        let an = p.nodes[a]
+        fail_at(&p, "K0203", an.line, an.col, "cannot assign to the loop variable `" + v + "` of a `for` loop")
+        return -1
+    }
+    let at = "_" + to_str(t.line) + "_" + to_str(t.col)
+    let lon = "__for_lo" + at
+    let hin = "__for_hi" + at
+    let l = t.line
+    let c = t.col
+    let lo_s = stmt_node(&p, "let", lon, "", l, c, [-1, lo])
+    let hi_s = stmt_node(&p, "let", hin, "", l, c, [-1, hi])
+    let i0 = add(&p, mk("var", lon, l, c, none()))
+    let i_s = stmt_node(&p, "var", v, "", l, c, [-1, i0])
+    let cond = var_bin(&p, "<", t, v, hin)
+    let ge = var_bin(&p, "<=", t, lon, v)
+    let le = var_bin(&p, "<=", t, v, hin)
+    let eq = var_bin(&p, "==", t, v, lon)
+    let either = binary(&p, "||", t, le, eq)
+    let range = binary(&p, "&&", t, ge, either)
+    var all = [range]
+    var j = 0
+    while j < len(invs)
+        invariant 0 <= j && j <= len(invs) && refs(p, invs) && refs(p, all) && tree(p) && n0 <= len(p.nodes)
+        decreases len(invs) - j
+    {
+        all = push(all, invs[j])
+        j = j + 1
+    }
+    let inv = add(&p, mk("inv", "", l, c, all))
+    let dec = var_bin(&p, "-", t, hin, v)
+    var one = mk("int", "", l, c, none())
+    one.num = 1
+    let iv = add(&p, mk("var", v, l, c, none()))
+    let onek = add(&p, one)
+    let next = binary(&p, "+", t, iv, onek)
+    let inc = stmt_node(&p, "assign", v, "", l, c, [next])
+    let bn = node(p, body)
+    let stmts = push(refs_of(p, bn.kids), inc)
+    let body2 = add(&p, mk("block", "", bn.line, bn.col, stmts))
+    let w = add(&p, mk("while", "", l, c, [cond, inv, dec, body2]))
+    let scope = add(&p, mk("block", "", l, c, [lo_s, hi_s, i_s, w]))
+    let yes = add(&p, mk("bool", "true", l, c, none()))
+    let empty = add(&p, mk("block", "", l, c, none()))
+    let k = add(&p, mk("if", "", l, c, [yes, scope, empty]))
+    return k
+}
+
+// `a op b` for the variables a and b, at t.
+fn var_bin(inout p: P, op: Str, t: lex.Token, a: Str, b: Str) -> Int
+    requires tree(p)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let x = add(&p, mk("var", a, t.line, t.col, none()))
+    let y = add(&p, mk("var", b, t.line, t.col, none()))
+    let k = binary(&p, op, t, x, y)
+    return k
+}
+
+// The first node from k0 on that assigns to the variable v or passes it as
+// `&v`, or -1.
+fn assigner(p: P, k0: Int, v: Str) -> Int
+    requires 0 <= k0
+    ensures -1 <= result && result < len(p.nodes)
+{
+    var k = k0
+    while k < len(p.nodes)
+        invariant k0 <= k
+        decreases len(p.nodes) - k
+    {
+        let n = p.nodes[k]
+        if (n.kind == "assign" || n.kind == "inout") && n.text == v {
+            return k
+        }
+        k = k + 1
+    }
+    return -1
 }
 
 fn match_stmt(toks: [lex.Token], inout p: P) -> Int
