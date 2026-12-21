@@ -1,0 +1,16 @@
+# The review level of this repository (roadmap X16, ADR 0094), read by
+# `kei review`: trust (no person's review when everything is proved and
+# nothing is left for a person to read), normal (a person approves, on a
+# summary card or with the label human-approved) or strict (a person reads
+# the diff). A change that needs a person's approval (roadmap X13) is never
+# below normal, and a file no proof covers is normal unless a line below
+# names it. A personal KEI_REVIEW_LEVEL can raise the level, never lower it.
+level trust
+
+# Prose: proofread before merging, and read by a person after the fact.
+path docs/ trust
+path site/ trust
+path README.md trust
+path README.en.md trust
+path CHANGELOG.md trust
+path bench/README.md trust

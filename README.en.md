@@ -453,6 +453,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
 - [x] **X13** changes to specs, public contracts, `extern`s, capabilities, the verifier, the runtime, the seed or CI fail a CI status until a person adds the label `human-approved`
+- [x] **X16** review levels chosen in `kei.review`: trust (automatic when everything is proved and nothing is left for a person to read), normal (approve on a confirmation card), strict (approve after reading the diff)
 - [x] **X15** an AI agent summarizes the `kei review` items, and a person approves on a confirmation card (`kei review --summary` checks that the summary cites every item)
 - [x] **V16** CI finds the packages to prove under `std/` and `compiler/` by itself and fails when any certificate is missing (exceptions are listed with a reason)
 - [x] **V14** The update expression `b with { accounts[i].balance = v }` replaces parts of a value, in contracts and in code, so one `ensures` says what changes and that nothing else does
@@ -475,7 +476,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 
 ## Development
 
-Kei is developed mostly by AI (Claude). AI writes most of the code, proofs, tests and documentation; people review design decisions and the changes that touch what the proofs rest on. A pull request that changes the frozen spec, a public contract, an `extern`, a capability, the verifier, the runtime, the seed or CI does not pass CI until a person adds the label `human-approved` ([ADR 0090](docs/adr/0090-changes-that-need-approval.md)).
+Kei is developed mostly by AI (Claude). AI writes most of the code, proofs, tests and documentation; people review design decisions and the changes that touch what the proofs rest on. A pull request that changes the frozen spec, a public contract, an `extern`, a capability, the verifier, the runtime, the seed or CI does not pass CI until a person adds the label `human-approved` ([ADR 0090](docs/adr/0090-changes-that-need-approval.md)). The person reads an AI-written summary of the `kei review` items on a confirmation card and approves there ([ADR 0093](docs/adr/0093-review-summary-card.md)). `kei.review` chooses how much a person sees, at one of three levels: a change that is fully proved and leaves nothing for a person to read passes without a person (trust), recorded with the label `human-review-skipped` and in the merge commit; an ordinary change is approved on the card (normal); and an important one is approved after reading the diff (strict) ([ADR 0094](docs/adr/0094-review-levels.md)).
 
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)
