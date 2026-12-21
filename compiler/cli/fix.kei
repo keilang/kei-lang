@@ -984,22 +984,89 @@ fn main_io(ls: [Str], l: Int) -> Option<Fix>
 {
     let ps = params(signature(ls, l).text)
     let caps = ["Fs", "Net", "Clock", "Rand", "Env", "Proc", "Console"]
-    if len(ps) != 1 || !has(caps, ps[0].ty) {
-        return None
-    }
+    let narrow = len(ps) == 1 && has(caps, ps[0].ty)
     let line = ls[l]
     let open = find(line, "main(")
     if open < 0 {
         return None
     }
-    let rest = substr(line, open, len(line))
-    let at = find(rest, ": " + ps[0].ty)
-    if at < 0 {
+    var es: [Edit] = []
+    var what = ""
+    if narrow {
+        let rest = substr(line, open, len(line))
+        let at = find(rest, ": " + ps[0].ty)
+        if at < 0 {
+            return None
+        }
+        let col = width(substr(line, 0, open + at + 2)) + 1
+        es = push(es, edit(l + 1, col, col + width(ps[0].ty), "Io"))
+        what = "take the root capability: `main` receives `Io`, which can be passed wherever `" + ps[0].ty + "` is expected"
+    }
+    // `fn main(...) -> Int {`: main returns nothing (the exit status is
+    // set with `os.exit`)
+    let arrow = find(line, ") -> ")
+    let brace = find(line, " {")
+    if arrow > open && brace > arrow {
+        let a = width(substr(line, 0, arrow + 1)) + 1
+        let b = width(substr(line, 0, brace)) + 1
+        es = push(es, edit(l + 1, a, b, ""))
+        if what == "" {
+            what = "`main` returns nothing: remove its result type (set an exit status with `os.exit`)"
+        } else {
+            what = what + "; it returns nothing, so its result type goes"
+        }
+    }
+    if len(es) == 0 {
         return None
     }
-    let col = width(substr(line, 0, open + at + 2)) + 1
-    return fixed("take the root capability: `main` receives `Io`, which can be passed wherever `" + ps[0].ty + "` is expected",
-        one(edit(l + 1, col, col + width(ps[0].ty), "Io")))
+    return fixed(what, es)
+}
+
+// `recv.println(args)` → `println(recv, args)`: col is the column of the dot.
+fn method_println(line: Str, n: Int, col: Int) -> Option<Fix> {
+    if !small(col) || col < 2 || len(line) > big() {
+        return None
+    }
+    let cs = chars(line)
+    let dot = col - 1
+    let call = ".println("
+    if dot < 0 || dot > len(cs) || !chars_start(cs, dot, call) {
+        return None
+    }
+    match word_at(line, col - 1) {
+        Some(x) => {
+            if x.e != col {
+                return None
+            }
+            let recv = substr_chars(cs, x.s - 1, dot)
+            let after = dot + width(call)
+            var text = "println(" + recv + ", "
+            if after < len(cs) && cs[after] == ")" {
+                text = "println(" + recv
+            }
+            return fixed("`println` takes the capability as its first argument: `println(" + recv + ", ...)`", one(edit(n, x.s, after + 1, text)))
+        }
+        None => {
+            return None
+        }
+    }
+}
+
+// The characters cs[a..b] as a string.
+fn substr_chars(cs: [Str], a: Int, b: Int) -> Str {
+    var o = ""
+    var i = a
+    if i < 0 {
+        i = 0
+    }
+    while i < b && i < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        o = o + cs[i]
+        i = i + 1
+    }
+    return o
 }
 
 fn min(a: Int, b: Int) -> Int {
@@ -1293,6 +1360,11 @@ fn types(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
 {
     let line = ls[l]
     let n = l + 1
+    // `con.println(x)` (a method call): `println` takes the capability as
+    // its first argument
+    if starts(d.msg, "cannot access field `println` of ") {
+        return method_println(line, n, col)
+    }
     // `"a" + n`: numbers are converted explicitly
     if starts(d.msg, "cannot concatenate Str with Int") || starts(d.msg, "cannot concatenate Int with Str") {
         match word_at(line, col) {

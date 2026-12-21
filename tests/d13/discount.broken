@@ -1,0 +1,13 @@
+fn apply_discount(price: Int, pct: Int) -> Int
+    requires 0 <= price && price <= 1000000
+    requires 0 <= pct && pct <= 100
+    ensures result <= price
+    ensures 0 <= result
+    ensures result == price - price * pct / 100
+{
+    return price - price * pct / 10
+}
+
+fn main(io: Io) {
+    println(io, apply_discount(1000, 30))
+}

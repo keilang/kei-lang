@@ -1,0 +1,3 @@
+fn main(io: Io) {
+    io.println(42)
+}

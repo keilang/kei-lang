@@ -1,0 +1,4 @@
+fn main(console: Console) -> Int {
+    console.println(42)
+    return 0
+}
