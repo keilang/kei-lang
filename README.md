@@ -307,23 +307,23 @@ Kei を順を追って学ぶには、証明と実行を CI で確かめている
 | `std/math` | 6 | 1 | 0 | 1 | 4 | 0 | 0 |
 | `std/path` | 18 | 7 | 3 | 1 | 1 | 0 | 6 |
 | `std/strconv` | 10 | 1 | 0 | 2 | 1 | 0 | 6 |
-| `std/strings` | 25 | 13 | 1 | 2 | 0 | 2 | 7 |
+| `std/strings` | 25 | 11 | 1 | 2 | 0 | 4 | 7 |
 | `std/strmap` | 30 | 6 | 0 | 1 | 7 | 4 | 12 |
 | `std/tls` | 112 | 4 | 3 | 5 | 46 | 0 | 54 |
 | `std/x509` | 48 | 1 | 0 | 4 | 4 | 0 | 39 |
-| `compiler/check` | 252 | 1 | 4 | 5 | 5 | 0 | 237 |
-| `compiler/cli` | 1012 | 1 | 5 | 20 | 58 | 0 | 928 |
+| `compiler/check` | 253 | 1 | 4 | 5 | 5 | 0 | 238 |
+| `compiler/cli` | 1048 | 1 | 5 | 20 | 58 | 0 | 964 |
 | `compiler/doc` | 46 | 0 | 1 | 0 | 1 | 0 | 44 |
 | `compiler/fmt` | 22 | 0 | 0 | 1 | 6 | 0 | 15 |
-| `compiler/gen` | 252 | 0 | 4 | 3 | 12 | 0 | 233 |
+| `compiler/gen` | 255 | 0 | 4 | 3 | 12 | 0 | 236 |
 | `compiler/lex` | 19 | 1 | 0 | 2 | 7 | 0 | 9 |
 | `compiler/load` | 56 | 0 | 1 | 4 | 3 | 0 | 48 |
 | `compiler/migrate` | 18 | 0 | 0 | 1 | 0 | 0 | 17 |
 | `compiler/mono` | 169 | 0 | 3 | 3 | 11 | 0 | 152 |
-| `compiler/parse` | 124 | 7 | 4 | 21 | 48 | 0 | 44 |
-| `compiler/verify` | 406 | 1 | 1 | 8 | 16 | 0 | 380 |
+| `compiler/parse` | 127 | 8 | 3 | 17 | 55 | 0 | 44 |
+| `compiler/verify` | 408 | 1 | 1 | 8 | 16 | 0 | 382 |
 | `compiler/testrun` | 19 | 0 | 0 | 1 | 1 | 0 | 17 |
-| all | 2904 | 74 | 41 | 94 | 297 | 9 | 2389 |
+| all | 2949 | 73 | 40 | 90 | 304 | 11 | 2431 |
 <!-- spec-strength:end -->
 
 ## Web サーバー
