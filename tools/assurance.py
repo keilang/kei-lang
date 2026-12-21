@@ -23,6 +23,11 @@ and all of them as DIR/all.json, which `kei cert --diff` reads. Naming
 packages checks only those (to try one locally; CI names none). --list
 prints the packages to certify, for jobs that check the same set in other
 ways (the weekly stability check).
+
+--shard NAME --certs DIR writes DIR/NAME.json with the certificates and the
+imported functions reported by verify. --collect DIR checks all the shards
+against the checkout and runs the same policy and summary as an unsharded run.
+--check-base FILE checks an all.json stream against the base checkout.
 """
 
 import argparse
@@ -32,6 +37,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 SCOPE = "tools/assurance-scope.txt"
 
@@ -61,19 +67,81 @@ def scope(root):
     return rules
 
 
-def certs_of(text):
-    """The JSON objects in text (a `dir/...` run prints one per package)."""
-    dec, i, out = json.JSONDecoder(), 0, []
-    while True:
-        while i < len(text) and text[i].isspace():
-            i += 1
-        if i >= len(text):
-            return out
-        try:
-            v, i = dec.raw_decode(text, i)
-        except json.JSONDecodeError:
-            return out
-        out.append(v)
+SHARDS = ("cli", "front", "compiler", "std")
+
+
+def shard_for(pkg):
+    if pkg == "compiler/cli":
+        return "cli"
+    if pkg in ("compiler/keifront", "compiler/verify"):
+        return "front"
+    return pkg.split("/")[0]
+
+
+def certify(kei, root, pkg, problems):
+    p = subprocess.run([kei, "cert", pkg, "--strict"], cwd=root,
+                       capture_output=True, text=True)
+    try:
+        cert = json.loads(p.stdout)
+    except ValueError:
+        problems.append(f"`{pkg}`: no certificate (exit {p.returncode}); if it cannot be"
+                        f" certified on its own, say why in {SCOPE}")
+        print(p.stderr[-2000:], file=sys.stderr)
+        return None, []
+    if p.returncode:
+        problems.append(f"`{pkg}`: cert exited with {p.returncode}")
+    # Only this worker has the proofs written by cert --refresh. Keep the
+    # qualified names and verdicts for the cross-package check in collect.
+    v = subprocess.run([kei, "verify", pkg, "--json"], cwd=root,
+                       capture_output=True, text=True)
+    try:
+        report = json.loads(v.stdout)
+        if v.returncode or report["ok"] is not True:
+            problems.append(f"`{pkg}`: verification failed")
+        imported = [f for f in report["functions"] if split(f["name"])[0]]
+    except (KeyError, TypeError, ValueError):
+        problems.append(f"`{pkg}`: no verification report")
+        print(v.stderr[-2000:], file=sys.stderr)
+        imported = []
+    return cert, imported
+
+
+def collect(directory, expected):
+    results = {}
+    for name in SHARDS:
+        with open(Path(directory) / (name + ".json")) as f:
+            records = json.load(f)
+        if not isinstance(records, list):
+            sys.exit(f"{name}: expected a list of package results")
+        for record in records:
+            pkg = record["certificate"]["path"]
+            if pkg in results or pkg not in expected or shard_for(pkg) != name:
+                sys.exit(f"{name}: duplicate or unexpected package: {pkg}")
+            imported = record["imported"]
+            if not isinstance(imported, list) or any(
+                    not (split(f["name"])[0] and f["kind"] and f["status"]) for f in imported):
+                sys.exit(f"{pkg}: invalid imported proofs")
+            results[pkg] = record["certificate"], imported
+    if set(results) != expected:
+        sys.exit("missing certificates: " + ", ".join(sorted(expected - set(results))))
+    return results
+
+
+def check_base(path, expected):
+    # The producer writes one JSON object per line, in tree order. Check
+    # coverage against *its* tree, including packages deleted by the PR.
+    seen = set()
+    with open(path) as f:
+        for line in f:
+            c = json.loads(line)
+            pkg = c["path"]
+            if (pkg in seen or pkg not in expected or c["ok"] is not True
+                    or c["kei_cert_version"] != 1 or not isinstance(c["functions"], list)
+                    or any(not proved(fn["level"]) for fn in c["functions"])):
+                sys.exit(f"{pkg}: duplicate, unexpected or invalid base certificate")
+            seen.add(pkg)
+    if not seen or seen != expected:
+        sys.exit("empty or incomplete base certificates: " + ", ".join(sorted(expected - seen)))
 
 
 def proved(level):
@@ -111,10 +179,18 @@ def main():
     ap.add_argument("--root", default=".")
     ap.add_argument("--certs")
     ap.add_argument("--summary")
-    ap.add_argument("--list", action="store_true",
-                    help="print the packages to certify, one per line, and stop")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--shard", choices=SHARDS)
+    mode.add_argument("--collect", metavar="DIR")
+    mode.add_argument("--check-base", metavar="FILE")
+    mode.add_argument("--list", action="store_true",
+                      help="print the packages to certify, one per line, and stop")
     ap.add_argument("only", nargs="*")
     a = ap.parse_args()
+    if (a.shard or a.collect or a.check_base) and a.only:
+        ap.error("shard, collect and check-base require the full package list")
+    if a.shard and not a.certs:
+        ap.error("--shard requires --certs")
     kei = os.path.abspath(a.kei) if os.sep in a.kei else a.kei
     rules = scope(a.root)
     pkgs = packages(a.root)
@@ -125,40 +201,51 @@ def main():
     for name in rules:
         if name not in pkgs:
             problems.append(f"`{name}` is in {SCOPE} but is not a package")
+    expected = set(pkgs) - set(rules)
+    if a.check_base and problems:
+        sys.exit("\n".join(problems))
+    if a.collect and not expected:
+        sys.exit("no packages to certify")
+    try:
+        if a.check_base:
+            return check_base(a.check_base, expected)
+        results = collect(a.collect, expected) if a.collect else {}
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        sys.exit(f"cannot read certificates from {a.check_base or a.collect}: {e}")
+    records = []
+    if a.certs:
+        os.makedirs(a.certs, exist_ok=True)
     for pkg in pkgs:
-        if pkg in rules or (a.only and pkg not in a.only):
+        if pkg in rules or (a.only and pkg not in a.only) or (a.shard and shard_for(pkg) != a.shard):
             continue
-        p = subprocess.run([kei, "cert", pkg, "--strict"], cwd=a.root,
-                           capture_output=True, text=True)
-        cs = certs_of(p.stdout)
-        if not cs:
-            problems.append(f"`{pkg}`: no certificate (exit {p.returncode}); if it cannot be"
-                            f" certified on its own, say why in {SCOPE}")
+        c, imports = results[pkg] if a.collect else certify(kei, a.root, pkg, problems)
+        if c is None:
             rows.append((pkg, None))
-            print(p.stderr[-2000:], file=sys.stderr)
             continue
-        all_certs.extend(cs)
-        if a.certs:
-            os.makedirs(a.certs, exist_ok=True)
-            with open(os.path.join(a.certs, pkg.replace("/", "-") + ".json"), "w") as f:
-                json.dump(cs[0] if len(cs) == 1 else cs, f, indent=1)
-        fns = [f for c in cs for f in c.get("functions", [])]
-        for c in cs:
-            if not c.get("ok"):
-                problems.append(f"`{pkg}`: the certificate is not ok")
-        own = [f for f in fns if split(f["name"])[0] == ""]
+        if (c.get("path") != pkg or c.get("kei_cert_version") != 1
+                or not isinstance(c.get("functions"), list)):
+            sys.exit(f"{pkg}: invalid certificate")
+        if c.get("ok") is not True:
+            problems.append(f"`{pkg}`: the certificate is not ok")
+        own = [f for f in c["functions"] if split(f["name"])[0] == ""]
         for f in own:
             if not proved(f.get("level", "")):
                 problems.append(f"`{pkg}`: `{f['name']}` is {f.get('level')}")
         rows.append((pkg, own))
-        # a certificate lists the package's own functions; the imported ones
-        # it proved (qualified, `std/os.run_io`) come from `kei verify`, which
-        # reads the proofs the certificate just left in the cache
-        v = subprocess.run([kei, "verify", pkg, "--json"], cwd=a.root,
-                           capture_output=True, text=True)
-        for d in certs_of(v.stdout):
-            imported.extend(f for f in d.get("functions", []) if split(f["name"])[0] != "")
+        imported.extend(imports)
+        all_certs.append(c)
+        if a.shard:
+            records.append({"certificate": c, "imported": imports})
+        elif a.certs:
+            with open(os.path.join(a.certs, pkg.replace("/", "-") + ".json"), "w") as f:
+                json.dump(c, f, indent=1)
         print(f"{pkg}: {len(own)} functions", file=sys.stderr)
+    if a.shard:
+        if problems:
+            sys.exit("\n".join(problems))
+        with open(Path(a.certs) / (a.shard + ".json"), "w") as f:
+            json.dump(records, f)
+        return
     # each declared function must be proved somewhere: in its own package's
     # certificate, or where a certified package imports it (generic
     # functions are proved per instance, and a `via` package only where it

@@ -23,11 +23,15 @@ struct CertArgs {
     b: Bounds,
     version: Str,
     solver: Str,
+    // `--salt VERSION FINGERPRINT`, as `kei verify` is given it: the proofs
+    // are recorded in the verification cache under the same keys
+    salt_v: Str,
+    salt_f: Str,
     path: Str,
 }
 
 fn cert_args(args: [Str]) -> CertArgs {
-    var a = CertArgs { as_json: false, spec_check: false, timeout: 10000, cores: 1, n: 1000, seed: "42", b: default_bounds(), version: "", solver: "z3", path: "" }
+    var a = CertArgs { as_json: false, spec_check: false, timeout: 10000, cores: 1, n: 1000, seed: "42", b: default_bounds(), version: "", solver: "z3", salt_v: "", salt_f: "", path: "" }
     var i = 0
     while i < len(args)
         invariant 0 <= i
@@ -36,6 +40,10 @@ fn cert_args(args: [Str]) -> CertArgs {
         let x = args[i]
         if x == "--json" {
             a.as_json = true
+        } else if x == "--salt" && i < len(args) - 2 {
+            a.salt_v = args[i + 1]
+            a.salt_f = args[i + 2]
+            i = i + 2
         } else if x == "--spec-check" {
             a.spec_check = true
         } else if i < len(args) - 1 && (x == "--timeout" || x == "--jobs" || x == "-n" || x == "--seed" || x == "--depth" || x == "--max-states" || x == "--sequences" || x == "--steps" || x == "--kei-version" || x == "--solver") {
@@ -133,8 +141,14 @@ fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: Tab) -> Evidence {
         files = push(files, f.units[u].file)
         u = u + 1
     }
-    // the proofs, without the cache, with what Lean proves
-    let pr = prove_all(io, prove_args(["--fresh", "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]), false)
+    // the proofs, without reading the cache (they are recorded in it, so a
+    // `kei verify` after this one does not prove them again), with what Lean
+    // proves
+    var pa = ["--fresh", "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]
+    if a.salt_f != "" {
+        pa = ["--refresh", "--salt", a.salt_v, a.salt_f, "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]
+    }
+    let pr = prove_all(io, prove_args(pa), false)
     var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
     ns = []
     var reps = array(0, Rep { name: "", kind: "", status: "", obligations: 0, proved: 0, lean: 0 })

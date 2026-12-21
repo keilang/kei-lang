@@ -1029,11 +1029,15 @@ fn env_on(io: Io, name: Str) -> Bool {
 }
 
 // How the proofs are run: `--fresh` neither reads nor writes the cache;
+// `--refresh` proves every function again, without reading the cache, and
+// records the proofs in it (`kei cert`, so that a `kei verify` after it
+// does not prove the same functions a second time);
 // `--timeout MS` per obligation; `--jobs N` processes at once; `--salt V F`
 // are the compiler's version and the verifier's fingerprint, which the
 // cache keys hold. The other words are the packages.
 struct ProveArgs {
     fresh: Bool,
+    refresh: Bool,
     timeout: Int,
     cores: Int,
     salt_v: Str,
@@ -1045,6 +1049,7 @@ fn prove_args(args: [Str]) -> ProveArgs
     ensures 1 <= result.cores && result.cores <= 256
 {
     var fresh = false
+    var refresh = false
     var timeout = 10000
     var cores = 1
     var salt_v = ""
@@ -1058,6 +1063,9 @@ fn prove_args(args: [Str]) -> ProveArgs
         let a = args[i]
         if a == "--fresh" {
             fresh = true
+            i = i + 1
+        } else if a == "--refresh" {
+            refresh = true
             i = i + 1
         } else if a == "--timeout" && i < len(args) - 1 {
             let t = decimal(args[i + 1])
@@ -1080,7 +1088,7 @@ fn prove_args(args: [Str]) -> ProveArgs
             i = i + 1
         }
     }
-    return ProveArgs { fresh: fresh, timeout: timeout, cores: cores, salt_v: salt_v, salt_f: salt_f, paths: paths }
+    return ProveArgs { fresh: fresh, refresh: refresh, timeout: timeout, cores: cores, salt_v: salt_v, salt_f: salt_f, paths: paths }
 }
 
 // What the proofs gave: the packages, and for each of their functions its
@@ -1126,6 +1134,7 @@ pub fn prove_cmd(io: Io, args: [Str]) -> Int {
 // in loading does).
 fn prove_all(io: Io, pa: ProveArgs, lock: Bool) -> Proved {
     let fresh = pa.fresh
+    let refresh = pa.refresh && !fresh
     let timeout = pa.timeout
     var cores = pa.cores
     if cores < 1 || cores > 256 {
@@ -1163,7 +1172,7 @@ fn prove_all(io: Io, pa: ProveArgs, lock: Bool) -> Proved {
         {
             let gl = pkgs[p].goals[j]
             var n = -1
-            if dir != "" && gl.key != "" {
+            if dir != "" && gl.key != "" && !refresh {
                 n = cached(io, dir, gl.key, gl.kind)
             }
             h = push(h, n)
