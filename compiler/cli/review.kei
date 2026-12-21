@@ -2249,7 +2249,7 @@ fn cited_ids(t: Str) -> [Str] {
     let cs = chars(t)
     var out: [Str] = []
     var i = 0
-    while i + 2 < len(cs)
+    while i < len(cs) - 2
         invariant 0 <= i
         decreases len(cs) - i
     {
@@ -2381,6 +2381,7 @@ fn no_markers(t: Str) -> Str {
     var o = ""
     var a = find(rest, "<!--")
     while a >= 0
+        invariant a == -1 || (0 <= a && a <= len(rest) - 4)
         decreases len(rest)
     {
         o = o + substr(rest, 0, a) + "&lt;!--"
