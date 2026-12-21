@@ -4133,6 +4133,7 @@ pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: S
 
 // The caller selected these testees in harness order. Keep that order for
 // the rows, but emit only their checked call graph and their input loops.
+// A testee missing from the program fails the C compilation.
 pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [Testee]) -> Str {
     let prog = with_extern_tests(program_of(units))
     var roots = array(0, 0)
@@ -4142,9 +4143,11 @@ pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [
         decreases len(ts) - i
     {
         let fi = find_fn(prog, ts[i].name)
-        if fi >= 0 {
-            roots = push(roots, fi)
+        if fi < 0 {
+            // A testee must never drop out of the comparison silently.
+            return "#error \"kei outputs: no function " + ts[i].name + "\"\n"
         }
+        roots = push(roots, fi)
         i = i + 1
     }
     let how = Emit { checked: true, prune: false, simulate: false, trace: array(0, "") }

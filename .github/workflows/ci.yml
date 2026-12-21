@@ -62,12 +62,11 @@ jobs:
         run: |
           ./target/kei build compiler/testrun -o target/testrun
           status=0
-          ./target/testrun --kei target/kei --jobs 4 --shard "$SHARD" --timings 2> "$RUNNER_TEMP/cases.log" || status=$?
-          cat "$RUNNER_TEMP/cases.log" >&2
+          ./target/testrun --kei target/kei --jobs 4 --shard "$SHARD" --timings 2> >(tee "$RUNNER_TEMP/cases.log" >&2) || status=$?
           {
             echo "### Slowest cases ($RUNNER_OS $SHARD), milliseconds"
             echo '```'
-            grep '^case-ms' "$RUNNER_TEMP/cases.log" | sort -k2,2nr | sed -n '1,15p'
+            { grep '^case-ms' "$RUNNER_TEMP/cases.log" || true; } | sort -k2,2nr | sed -n '1,15p'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
@@ -94,7 +93,7 @@ jobs:
   test-linux-result:
     name: test (ubuntu-latest)
     needs: test-linux
-    if: ${{ !cancelled() }}
+    if: always()
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -103,7 +102,7 @@ jobs:
   test-macos-result:
     name: test (macos-latest)
     needs: test-macos
-    if: ${{ !cancelled() }}
+    if: always()
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -174,21 +173,6 @@ jobs:
       - run: sh tools/bootstrap.sh target/kei
       - name: Formatting
         run: ./target/kei fmt --check .
-      - name: Stability of the changed packages
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git diff --name-only "$BASE_SHA...HEAD" -- 'std/*.kei' 'compiler/*.kei' |
-            sed -E 's#^((std|compiler)/[^/]+)/.*#\1#' | sort -u |
-            while IFS= read -r p; do
-              case "$p" in compiler/seed|compiler/stdlib|compiler/specdoc|compiler/genrt) continue ;; esac
-              [ -d "$p" ] || continue
-              # Packages with OS calls are checked through their importers.
-              if grep -q "extern fn" "$p"/*.kei; then continue; fi
-              ./target/kei verify "$p" --stability 3 --no-replay
-            done
-        shell: bash
       - uses: actions/upload-artifact@v4
         with:
           name: assurance-kei
@@ -229,11 +213,39 @@ jobs:
           overwrite: true
           retention-days: 2
 
+  # Runs beside the certificate shards so that it does not delay them.
+  assurance-stability:
+    needs: assurance-build
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - *assurance-checkout
+      - *assurance-python
+      - *assurance-tools
+      - *assurance-kei
+      - name: Stability of the changed packages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          chmod +x target/kei
+          git diff --name-only "$BASE_SHA...HEAD" -- 'std/*.kei' 'compiler/*.kei' |
+            sed -E 's#^((std|compiler)/[^/]+)/.*#\1#' | sort -u |
+            while IFS= read -r p; do
+              case "$p" in compiler/seed|compiler/stdlib|compiler/specdoc|compiler/genrt) continue ;; esac
+              [ -d "$p" ] || continue
+              # Packages with OS calls are checked through their importers.
+              if grep -qE '^[[:space:]]*(pub[[:space:]]+)?extern[[:space:]]+fn' "$p"/*.kei; then continue; fi
+              ./target/kei verify "$p" --stability 3 --no-replay
+            done
+        shell: bash
+
   # Keep the required check named assurance. A failed dependency must
   # fail this check too, instead of leaving a skipped job on the PR.
   assurance:
-    needs: [assurance-build, assurance-cert]
-    if: ${{ !cancelled() }}
+    needs: [assurance-build, assurance-cert, assurance-stability]
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -244,7 +256,8 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
       - name: Require all shards
-        if: ${{ !cancelled() && (needs.assurance-build.result != 'success' || needs.assurance-cert.result != 'success') }}
+        if: ${{ always() && (needs.assurance-build.result != 'success' || needs.assurance-cert.result != 'success' ||
+          (github.event_name == 'pull_request' && needs.assurance-stability.result != 'success')) }}
         run: exit 1
       - *assurance-checkout
       - *assurance-python
