@@ -109,6 +109,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      # the `human-approval` status (roadmap X13)
+      statuses: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -149,13 +151,21 @@ jobs:
             ./target/kei verify "$p" --stability 3 --no-replay
           done
       # Roadmap X8: what a reviewer has to read, as the job summary and as one
-      # pull request comment that is updated on every push.
+      # pull request comment that is updated on every push. Roadmap X13: when
+      # a change needs a person's approval, the `human-approval` status fails
+      # until a person adds the label `human-approved` (approval.yml takes the
+      # label off again on every push).
       - name: Review guide (kei review)
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ./target/kei review --base "origin/${{ github.base_ref }}" --markdown > review.md
+          set +e
+          ./target/kei review --base "origin/${{ github.base_ref }}" --markdown --require-approval > review.md
+          st=$?
+          set -e
+          [ "$st" = 0 ] || [ "$st" = 3 ] || exit "$st"
+          sh tools/approval-status.sh "${{ github.repository }}" "${{ github.event.pull_request.number }}" "${{ github.event.pull_request.head.sha }}" review.md
           cat review.md >> "$GITHUB_STEP_SUMMARY"
           { echo '<!-- kei-review -->'; cat review.md; } > comment.md
           api="repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments"

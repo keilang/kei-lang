@@ -1,0 +1,38 @@
+name: Human approval
+
+# Roadmap X13: the `human-approval` status follows the label `human-approved`.
+# A push takes the label off (the approval covered earlier commits) and leaves
+# the status pending until the CI's assurance job has run `kei review` on
+# the new commit; adding or removing the label sets the status again from the
+# latest `kei review` comment.
+on:
+  pull_request:
+    types: [labeled, unlabeled, synchronize, opened, reopened]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  approval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="${{ github.repository }}"
+          pr="${{ github.event.pull_request.number }}"
+          sha="${{ github.event.pull_request.head.sha }}"
+          case "${{ github.event.action }}" in
+            labeled|unlabeled)
+              sh tools/approval-status.sh "$repo" "$pr" "$sha"
+              ;;
+            *)
+              gh api -X DELETE "repos/$repo/issues/$pr/labels/human-approved" > /dev/null 2>&1 || true
+              gh api "repos/$repo/statuses/$sha" -f state=pending -f context=human-approval \
+                -f description="waiting for kei review on this commit" > /dev/null
+              ;;
+          esac

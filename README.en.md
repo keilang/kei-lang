@@ -452,6 +452,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P3** small buffers reused from free lists whatever their element size (`trees` 24% faster; the geometric mean of the benchmarks with a C version is about 0.9 times C)
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
+- [x] **X13** changes to specs, public contracts, `extern`s, capabilities, the verifier, the runtime, the seed or CI fail a CI status until a person adds the label `human-approved`
 - [x] **V16** CI finds the packages to prove under `std/` and `compiler/` by itself and fails when any certificate is missing (exceptions are listed with a reason)
 - [x] **V13** proofs stop at a Z3 resource limit instead of a time limit, so the same Z3 version gives the same verdict on every machine
 - [x] **V15** contract strength (`--spec-check`) is measured weekly, and CI checks that deliberately wrong implementations fail to prove
@@ -470,6 +471,8 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **M5** MCP server (`kei mcp`), export of proof obligations to Lean 4, and an AI benchmark for the "spec → AI implementation → verification" loop (`bench/ai`, roadmap X4)
 
 ## Development
+
+Kei is developed mostly by AI (Claude). AI writes most of the code, proofs, tests and documentation; people review design decisions and the changes that touch what the proofs rest on. A pull request that changes the frozen spec, a public contract, an `extern`, a capability, the verifier, the runtime, the seed or CI does not pass CI until a person adds the label `human-approved` ([ADR 0090](docs/adr/0090-changes-that-need-approval.md)).
 
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)

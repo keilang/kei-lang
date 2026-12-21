@@ -1,0 +1,133 @@
+[
+ {
+  "name": "a body change under an unchanged contract needs no approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json --require-approval",
+  "exit": 0,
+  "json": {
+   "needs_approval": []
+  }
+ },
+ {
+  "name": "a private helper's contract needs no approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/ensures result == if x > 100 { 100 } else { x }/ensures result == if x > 100 { 100 } else { x }\\n    ensures result <= 100/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json --require-approval",
+  "exit": 0,
+  "json": {
+   "needs_approval": []
+  }
+ },
+ {
+  "name": "a changed public contract needs approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/requires 0 <= a \\&\\& a <= 100 \\&\\& 0 <= b \\&\\& b <= 100/requires 0 <= a \\&\\& a <= 50 \\&\\& 0 <= b \\&\\& b <= 100/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$all": [
+     {
+      "$len": 1
+     },
+     {
+      "$some": {
+       "kind": "public_contract",
+       "what": "clamp_add in lib"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "a change to a file with an extern needs approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p std/sys\nprintf 'pub extern fn now(clock: Clock) -> Int\\n' > std/sys/sys.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'pub extern fn now(clock: Clock) -> Int\\n    ensures result >= 0\\n' > std/sys/sys.kei\n$KEI review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$some": {
+     "kind": "extern",
+     "what": "std/sys/sys.kei"
+    }
+   }
+  }
+ },
+ {
+  "name": "a new capability needs approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/pub fn greet(con: Console)/pub fn greet(con: Io)/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$some": {
+     "kind": "capability",
+     "what": "greet in lib"
+    }
+   }
+  }
+ },
+ {
+  "name": "a change to the runtime needs approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nmkdir runtime && printf 'int x;\\n' > runtime/x.c\n$KEI review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$all": [
+     {
+      "$len": 1
+     },
+     {
+      "$some": {
+       "kind": "trusted_base",
+       "what": "runtime/x.c"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "a change to CI needs approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nmkdir -p .github/workflows && printf 'name: x\\n' > .github/workflows/x.yml\n$KEI review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$all": [
+     {
+      "$len": 1
+     },
+     {
+      "$some": {
+       "kind": "ci",
+       "what": ".github/workflows/x.yml"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "a new frozen spec needs approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'x\\n' > lib/kei.spec\n$KEI review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$all": [
+     {
+      "$len": 1
+     },
+     {
+      "$some": {
+       "kind": "frozen_spec"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "the markdown lists the approvals first, with the line CI reads",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nmkdir runtime && printf 'int x;\\n' > runtime/x.c\n$KEI review --base HEAD --markdown",
+  "exit": 0,
+  "stdout_has": [
+   "<!-- needs-approval: trusted_base -->",
+   "### Needs a person's approval",
+   "`runtime/x.c`"
+  ]
+ }
+]

@@ -1,0 +1,22 @@
+// The package that tests/cases/x13.json changes in one way per case.
+
+pub fn clamp_add(a: Int, b: Int) -> Int
+    requires 0 <= a && a <= 100 && 0 <= b && b <= 100
+    ensures result == if a + b > 100 { 100 } else { a + b }
+{
+    return small(a + b)
+}
+
+fn small(x: Int) -> Int
+    requires 0 <= x && x <= 200
+    ensures result == if x > 100 { 100 } else { x }
+{
+    if x > 100 {
+        return 100
+    }
+    return x
+}
+
+pub fn greet(con: Console) {
+    println(con, "hi")
+}

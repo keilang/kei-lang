@@ -18,7 +18,7 @@ import "std/encoding"
 import "std/strmap"
 
 fn review_usage() -> Str {
-    return "usage: kei review [--base REF] [--markdown | --json] [PATH...]\n  compares the certificates of the changed packages (or of PATH...) with the merge base\n  of REF (default origin/main, else main) and lists what a human has to read"
+    return "usage: kei review [--base REF] [--markdown | --json] [--require-approval] [PATH...]\n  compares the certificates of the changed packages (or of PATH...) with the merge base\n  of REF (default origin/main, else main) and lists what a human has to read;\n  with --require-approval, exits with 3 when a change needs a person's approval"
 }
 
 struct RvItem {
@@ -45,6 +45,14 @@ struct RvReport {
     packages: [Str],
     read: [RvItem],
     checked: [RvItem],
+    // the changes a person must approve before the PR merges (roadmap X13)
+    approval: [Approval],
+}
+
+// A change that needs a person's approval: its kind and what it touches.
+struct Approval {
+    kind: Str,
+    what: Str,
 }
 
 fn rv_item(kind: Str, title: Str, pkg: Str, name: Str, level: Str, diff: [Str], note: Str) -> RvItem {
@@ -52,7 +60,7 @@ fn rv_item(kind: Str, title: Str, pkg: Str, name: Str, level: Str, diff: [Str], 
 }
 
 fn rv_failed(e: Str) -> RvReport {
-    return RvReport { ok: false, err: e, base_ref: "", base: "", packages: [], read: [], checked: [] }
+    return RvReport { ok: false, err: e, base_ref: "", base: "", packages: [], read: [], checked: [], approval: [] }
 }
 
 // `keifront --cli review [--base REF] [--markdown | --json] [PATH...]`.
@@ -60,6 +68,7 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
     var base = ""
     var markdown = false
     var as_json = false
+    var gate = false
     var paths = array(0, "")
     var i = 0
     while i < len(args)
@@ -78,6 +87,8 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
             markdown = true
         } else if a == "--json" {
             as_json = true
+        } else if a == "--require-approval" {
+            gate = true
         } else if a == "-h" || a == "--help" {
             os.eprint(io, review_usage() + "\n")
             return 0
@@ -106,6 +117,9 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
         os.print(io, review_markdown(r))
     } else {
         os.eprint(io, review_text(r))
+    }
+    if gate && len(r.approval) > 0 {
+        return 3
     }
     return 0
 }
@@ -155,7 +169,7 @@ fn review_run(io: Io, base_arg: Str, paths: [Str]) -> RvReport {
     if len(short) > 12 {
         short = substr(short, 0, 12)
     }
-    var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, read: [], checked: [] }
+    var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, read: [], checked: [], approval: [] }
     var k = 0
     while k < len(pkgs)
         invariant 0 <= k
@@ -177,6 +191,7 @@ fn review_run(io: Io, base_arg: Str, paths: [Str]) -> RvReport {
         k = k + 1
     }
     r = spec_locks(io, root, base, files, r)
+    r.approval = approvals(io, root, base, r.read, files)
     if !git(io, ["worktree", "remove", "--force", tmp], root).ok {
         remove_all(io, tmp, 64)
     }
@@ -1785,6 +1800,160 @@ fn items_json(xs: [RvItem]) -> json.Json {
     return json.Arr(out)
 }
 
+// ---- changes that need a person's approval (roadmap X13)
+
+// The changes among the items `read` and the changed files that a person
+// must approve: frozen contracts, public contracts and examples, trusted
+// externs (any change to a file that declares one, before or after), new
+// capabilities, and the files the proofs trust (the verifier, the runtime,
+// the seed and the bootstrap) or that decide what CI checks.
+fn approvals(io: Io, root: Str, base: Str, read: [RvItem], files: [Str]) -> [Approval] {
+    var out: [Approval] = []
+    var i = 0
+    while i < len(read)
+        invariant 0 <= i
+        decreases len(read) - i
+    {
+        let it = read[i]
+        var kind = ""
+        if it.kind == "spec_lock_changed" {
+            kind = "frozen_spec"
+        } else if it.kind == "contract_changed" && (it.title == "Contract changed" || it.title == "Example changed") {
+            kind = "public_contract"
+        } else if it.kind == "capabilities_added" {
+            kind = "capability"
+        }
+        if kind != "" {
+            var what = it.pkg
+            if it.name != "" {
+                what = it.name + " in " + it.pkg
+            }
+            out = push(out, Approval { kind: kind, what: what })
+        }
+        i = i + 1
+    }
+    var j = 0
+    while j < len(files)
+        invariant 0 <= j
+        decreases len(files) - j
+    {
+        var kind = file_approval(files[j])
+        if kind == "" && ends(files[j], ".kei") && declares_extern(io, root, base, files[j]) {
+            kind = "extern"
+        }
+        if kind != "" {
+            out = push(out, Approval { kind: kind, what: files[j] })
+        }
+        j = j + 1
+    }
+    return out
+}
+
+// Whether the file f declares an `extern fn`, as it is now or at base.
+fn declares_extern(io: Io, root: Str, base: Str, f: Str) -> Bool {
+    match fs.read(io, path_join(root, f)) {
+        Ok(t) => {
+            if contains(t, "extern fn ") {
+                return true
+            }
+        }
+        Err(_) => {}
+    }
+    let shown = git(io, ["show", base + ":" + f], root)
+    return shown.ok && contains(shown.out, "extern fn ")
+}
+
+// The kind of approval a changed file needs, or "".
+fn file_approval(f: Str) -> Str {
+    if starts(f, ".github/") {
+        return "ci"
+    }
+    if starts(f, "compiler/verify/") || starts(f, "runtime/") || starts(f, "compiler/genrt/") || starts(f, "compiler/seed/") || f == "tools/bootstrap.sh" {
+        return "trusted_base"
+    }
+    return ""
+}
+
+fn approvals_json(xs: [Approval]) -> json.Json {
+    var out: [json.Json] = []
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        out = push(out, json.Obj([member("kind", text(xs[i].kind)), member("what", text(xs[i].what))]))
+        i = i + 1
+    }
+    return json.Arr(out)
+}
+
+// The approval section, listed first: one line for each kind.
+fn approvals_text(xs: [Approval], md: Bool) -> Str {
+    if len(xs) == 0 {
+        return ""
+    }
+    let kinds = ["frozen_spec", "public_contract", "extern", "capability", "trusted_base", "ci"]
+    let names = ["frozen contracts", "public contracts and examples", "trusted externs", "new capabilities", "the verifier, runtime, seed or bootstrap", "the CI settings"]
+    var o = ""
+    if md {
+        // the line CI reads (tools/approval-status.sh)
+        var ks: [Str] = []
+        var i = 0
+        while i < len(xs)
+            invariant 0 <= i
+            decreases len(xs) - i
+        {
+            if !str_in(ks, xs[i].kind) {
+                ks = push(ks, xs[i].kind)
+            }
+            i = i + 1
+        }
+        o = "<!-- needs-approval: " + joined(ks, " ") + " -->\n### Needs a person's approval\n\nAdd the label `human-approved` once a person has read these; a push takes it off again.\n\n"
+    } else {
+        o = "needs a person's approval:\n"
+    }
+    var k = 0
+    while k < len(kinds) && k < len(names)
+        invariant 0 <= k
+        decreases len(kinds) - k
+    {
+        var whats: [Str] = []
+        var i = 0
+        while i < len(xs)
+            invariant 0 <= i
+            decreases len(xs) - i
+        {
+            if xs[i].kind == kinds[k] {
+                whats = push(whats, xs[i].what)
+            }
+            i = i + 1
+        }
+        if len(whats) > 0 {
+            var shown = whats
+            var more = ""
+            if len(whats) > 8 {
+                shown = []
+                var j = 0
+                while j < 8
+                    invariant 0 <= j
+                    decreases 8 - j
+                {
+                    shown = push(shown, whats[j])
+                    j = j + 1
+                }
+                more = " and " + to_str(len(whats) - 8) + " more"
+            }
+            if md {
+                o = o + "- **" + names[k] + "** (`" + kinds[k] + "`): `" + joined(shown, "`, `") + "`" + more + "\n"
+            } else {
+                o = o + "  " + names[k] + " (" + kinds[k] + "): " + joined(shown, ", ") + more + "\n"
+            }
+        }
+        k = k + 1
+    }
+    return o + "\n"
+}
+
 fn review_json(r: RvReport) -> json.Json {
     var ps: [json.Json] = []
     var i = 0
@@ -1798,6 +1967,7 @@ fn review_json(r: RvReport) -> json.Json {
     var ms = [member("base_ref", text(r.base_ref))]
     ms = push(ms, member("base", text(r.base)))
     ms = push(ms, member("packages", json.Arr(ps)))
+    ms = push(ms, member("needs_approval", approvals_json(r.approval)))
     ms = push(ms, member("read", items_json(r.read)))
     ms = push(ms, member("machine_checked", items_json(r.checked)))
     return json.Obj(ms)
@@ -1828,7 +1998,7 @@ fn review_summary(r: RvReport) -> Str {
 }
 
 fn review_markdown(r: RvReport) -> Str {
-    var o = "## kei review\n\n**" + review_summary(r) + ".**\n\n"
+    var o = "## kei review\n\n**" + review_summary(r) + ".**\n\n" + approvals_text(r.approval, true)
     if len(r.read) > 0 {
         o = o + "### Read these\n\n"
         var k = 0
@@ -1887,6 +2057,9 @@ fn review_markdown(r: RvReport) -> Str {
 
 fn review_text(r: RvReport) -> Str {
     var o = review_summary(r) + "\n"
+    if len(r.approval) > 0 {
+        o = o + "\n" + approvals_text(r.approval, false)
+    }
     if len(r.read) > 0 {
         o = o + "\nread these:\n"
         var k = 0
