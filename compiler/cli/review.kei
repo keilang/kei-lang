@@ -18,7 +18,7 @@ import "std/encoding"
 import "std/strmap"
 
 fn review_usage() -> Str {
-    return "usage: kei review [--base REF] [--markdown | --json] [--require-approval] [PATH...]\n  compares the certificates of the changed packages (or of PATH...) with the merge base\n  of REF (default origin/main, else main) and lists what a human has to read;\n  with --require-approval, exits with 3 when a change needs a person's approval"
+    return "usage: kei review [--base REF] [--markdown | --json] [--require-approval] [--summary FILE [--require-summary]] [PATH...]\n  compares the certificates of the changed packages (or of PATH...) with the merge base\n  of REF (default origin/main, else main) and lists what a human has to read;\n  with --require-approval, exits with 3 when a change needs a person's approval;\n  --summary FILE puts a summary written for the reader first (the text between\n  <!-- kei-summary --> and <!-- /kei-summary -->, or the whole file) and checks that it\n  cites every item by its id ([A1], [R1]); with --require-summary, exits with 4 when\n  it does not"
 }
 
 struct RvItem {
@@ -69,6 +69,8 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
     var markdown = false
     var as_json = false
     var gate = false
+    var sfile = ""
+    var need_summary = false
     var paths = array(0, "")
     var i = 0
     while i < len(args)
@@ -89,6 +91,15 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
             as_json = true
         } else if a == "--require-approval" {
             gate = true
+        } else if a == "--summary" {
+            if i + 1 >= len(args) || starts(args[i + 1], "-") {
+                os.eprint(io, review_usage() + "\n")
+                return 2
+            }
+            i = i + 1
+            sfile = args[i]
+        } else if a == "--require-summary" {
+            need_summary = true
         } else if a == "-h" || a == "--help" {
             os.eprint(io, review_usage() + "\n")
             return 0
@@ -106,17 +117,37 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
         }
         i = i + 1
     }
+    if need_summary && sfile == "" {
+        os.eprint(io, "--require-summary needs --summary FILE\n\n" + review_usage() + "\n")
+        return 2
+    }
+    var stext = ""
+    if sfile != "" {
+        match fs.read(io, sfile) {
+            Ok(t) => {
+                stext = t
+            }
+            Err(e) => {
+                os.eprint(io, "error: cannot read " + sfile + ": " + fs.describe(e) + "\n")
+                return 1
+            }
+        }
+    }
     let r = review_run(io, base, paths)
     if !r.ok {
         os.eprint(io, "error: " + r.err + "\n")
         return 1
     }
+    let sm = summary_check(r, sfile != "", stext)
     if as_json {
-        os.print(io, pretty(review_json(r)) + "\n")
+        os.print(io, pretty(review_json(r, sm)) + "\n")
     } else if markdown {
-        os.print(io, review_markdown(r))
+        os.print(io, review_markdown(r, sm))
     } else {
-        os.eprint(io, review_text(r))
+        os.eprint(io, review_text(r, sm))
+    }
+    if need_summary && !summary_complete(sm) {
+        return 4
     }
     if gate && len(r.approval) > 0 {
         return 3
@@ -1769,7 +1800,7 @@ fn short_name(n: Str) -> Str {
 
 // ---- reports
 
-fn items_json(xs: [RvItem]) -> json.Json {
+fn items_json(xs: [RvItem], prefix: Str) -> json.Json {
     var out: [json.Json] = []
     var i = 0
     while i < len(xs)
@@ -1787,6 +1818,9 @@ fn items_json(xs: [RvItem]) -> json.Json {
             k = k + 1
         }
         var ms = [member("kind", text(it.kind))]
+        if prefix != "" {
+            ms = [member("id", text(prefix + to_str(i + 1))), member("kind", text(it.kind))]
+        }
         ms = push(ms, member("title", text(it.title)))
         ms = push(ms, member("package", text(it.pkg)))
         ms = push(ms, member("name", text(it.name)))
@@ -1865,7 +1899,7 @@ fn declares_extern(io: Io, root: Str, base: Str, f: Str) -> Bool {
 
 // The kind of approval a changed file needs, or "".
 fn file_approval(f: Str) -> Str {
-    if starts(f, ".github/") {
+    if starts(f, ".github/") || starts(f, ".claude/skills/kei-review-summary/") {
         return "ci"
     }
     if starts(f, "compiler/verify/") || starts(f, "runtime/") || starts(f, "compiler/genrt/") || starts(f, "compiler/seed/") || f == "tools/bootstrap.sh" {
@@ -1881,7 +1915,7 @@ fn approvals_json(xs: [Approval]) -> json.Json {
         invariant 0 <= i
         decreases len(xs) - i
     {
-        out = push(out, json.Obj([member("kind", text(xs[i].kind)), member("what", text(xs[i].what))]))
+        out = push(out, json.Obj([member("id", text(approval_id(xs, xs[i].kind))), member("kind", text(xs[i].kind)), member("what", text(xs[i].what))]))
         i = i + 1
     }
     return json.Arr(out)
@@ -1892,8 +1926,8 @@ fn approvals_text(xs: [Approval], md: Bool) -> Str {
     if len(xs) == 0 {
         return ""
     }
-    let kinds = ["frozen_spec", "public_contract", "extern", "capability", "trusted_base", "ci"]
-    let names = ["frozen contracts", "public contracts and examples", "trusted externs", "new capabilities", "the verifier, runtime, seed or bootstrap", "the CI settings"]
+    let kinds = approval_kinds()
+    let names = ["frozen contracts", "public contracts and examples", "trusted externs", "new capabilities", "the verifier, runtime, seed or bootstrap", "the CI settings or the review skill"]
     var o = ""
     if md {
         // the line CI reads (tools/approval-status.sh)
@@ -1908,7 +1942,7 @@ fn approvals_text(xs: [Approval], md: Bool) -> Str {
             }
             i = i + 1
         }
-        o = "<!-- needs-approval: " + joined(ks, " ") + " -->\n### Needs a person's approval\n\nAdd the label `human-approved` once a person has read these; a push takes it off again.\n\n"
+        o = "<!-- needs-approval: " + joined(ks, " ") + " -->\n### Needs a person's approval\n\nA person approves by adding the label `human-approved` once they have read these, or by confirming an agent's summary card that cites them; a push takes it off again.\n\n"
     } else {
         o = "needs a person's approval:\n"
     }
@@ -1943,10 +1977,11 @@ fn approvals_text(xs: [Approval], md: Bool) -> Str {
                 }
                 more = " and " + to_str(len(whats) - 8) + " more"
             }
+            let id = approval_id(xs, kinds[k])
             if md {
-                o = o + "- **" + names[k] + "** (`" + kinds[k] + "`): `" + joined(shown, "`, `") + "`" + more + "\n"
+                o = o + "- **" + id + "** " + names[k] + " (`" + kinds[k] + "`): `" + joined(shown, "`, `") + "`" + more + "\n"
             } else {
-                o = o + "  " + names[k] + " (" + kinds[k] + "): " + joined(shown, ", ") + more + "\n"
+                o = o + "  " + id + " " + names[k] + " (" + kinds[k] + "): " + joined(shown, ", ") + more + "\n"
             }
         }
         k = k + 1
@@ -1954,7 +1989,7 @@ fn approvals_text(xs: [Approval], md: Bool) -> Str {
     return o + "\n"
 }
 
-fn review_json(r: RvReport) -> json.Json {
+fn review_json(r: RvReport, sm: RvSummary) -> json.Json {
     var ps: [json.Json] = []
     var i = 0
     while i < len(r.packages)
@@ -1968,8 +2003,11 @@ fn review_json(r: RvReport) -> json.Json {
     ms = push(ms, member("base", text(r.base)))
     ms = push(ms, member("packages", json.Arr(ps)))
     ms = push(ms, member("needs_approval", approvals_json(r.approval)))
-    ms = push(ms, member("read", items_json(r.read)))
-    ms = push(ms, member("machine_checked", items_json(r.checked)))
+    ms = push(ms, member("read", items_json(r.read, "R")))
+    ms = push(ms, member("machine_checked", items_json(r.checked, "")))
+    if sm.has {
+        ms = push(ms, member("summary", summary_json(sm)))
+    }
     return json.Obj(ms)
 }
 
@@ -1997,8 +2035,8 @@ fn review_summary(r: RvReport) -> Str {
     return head + "; " + to_str(len(r.checked)) + " change" + are + " machine-checked (base " + r.base_ref + " at " + r.base + ", " + to_str(len(r.packages)) + " package" + s + ")"
 }
 
-fn review_markdown(r: RvReport) -> Str {
-    var o = "## kei review\n\n**" + review_summary(r) + ".**\n\n" + approvals_text(r.approval, true)
+fn review_markdown(r: RvReport, sm: RvSummary) -> Str {
+    var o = "## kei review\n\n**" + review_summary(r) + ".**\n\n" + summary_markdown(r, sm) + approvals_text(r.approval, true)
     if len(r.read) > 0 {
         o = o + "### Read these\n\n"
         var k = 0
@@ -2015,7 +2053,7 @@ fn review_markdown(r: RvReport) -> Str {
             if it.level != "" {
                 level = " (" + it.level + ")"
             }
-            o = o + to_str(k + 1) + ". **" + it.title + "**: " + what + level + "\n"
+            o = o + "- **R" + to_str(k + 1) + "** " + it.title + ": " + what + level + "\n"
             if it.note != "" {
                 o = o + "   " + it.note + "\n"
             }
@@ -2055,8 +2093,8 @@ fn review_markdown(r: RvReport) -> Str {
     return o
 }
 
-fn review_text(r: RvReport) -> Str {
-    var o = review_summary(r) + "\n"
+fn review_text(r: RvReport, sm: RvSummary) -> Str {
+    var o = review_summary(r) + "\n" + summary_plain(sm)
     if len(r.approval) > 0 {
         o = o + "\n" + approvals_text(r.approval, false)
     }
@@ -2072,7 +2110,7 @@ fn review_text(r: RvReport) -> Str {
             if it.level != "" {
                 level = " [" + it.level + "]"
             }
-            o = o + "  " + it.title + ": " + it.name + " (" + it.pkg + ")" + level + "\n"
+            o = o + "  R" + to_str(k + 1) + " " + it.title + ": " + it.name + " (" + it.pkg + ")" + level + "\n"
             if it.note != "" {
                 o = o + "    " + it.note + "\n"
             }
@@ -2100,4 +2138,254 @@ fn review_text(r: RvReport) -> Str {
         }
     }
     return o
+}
+
+// ---- the summary written for the reader (roadmap X15)
+
+// The approval kinds in the order the review lists them.
+fn approval_kinds() -> [Str] {
+    return ["frozen_spec", "public_contract", "extern", "capability", "trusted_base", "ci"]
+}
+
+// The ids of the approval lines present in xs, in the order listed: the
+// line of the k-th kind present is A(k+1).
+fn approval_ids(xs: [Approval]) -> [Str] {
+    let kinds = approval_kinds()
+    var out: [Str] = []
+    var k = 0
+    while k < len(kinds)
+        invariant 0 <= k
+        decreases len(kinds) - k
+    {
+        var has = false
+        var i = 0
+        while i < len(xs)
+            invariant 0 <= i
+            decreases len(xs) - i
+        {
+            if xs[i].kind == kinds[k] {
+                has = true
+            }
+            i = i + 1
+        }
+        if has {
+            out = push(out, kinds[k])
+        }
+        k = k + 1
+    }
+    return out
+}
+
+// The id of the approval line of kind, such as "A2", or "" if none.
+fn approval_id(xs: [Approval], kind: Str) -> Str {
+    let ks = approval_ids(xs)
+    var i = 0
+    while i < len(ks)
+        invariant 0 <= i
+        decreases len(ks) - i
+    {
+        if ks[i] == kind {
+            return "A" + to_str(i + 1)
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+// Every id a summary must cite: the approval lines, then the items to read.
+fn review_ids(r: RvReport) -> [Str] {
+    var out: [Str] = []
+    let n = len(approval_ids(r.approval))
+    var i = 0
+    while i < n
+        invariant 0 <= i
+        decreases n - i
+    {
+        out = push(out, "A" + to_str(i + 1))
+        i = i + 1
+    }
+    var k = 0
+    while k < len(r.read)
+        invariant 0 <= k
+        decreases len(r.read) - k
+    {
+        out = push(out, "R" + to_str(k + 1))
+        k = k + 1
+    }
+    return out
+}
+
+// A summary and how it covers the review: the ids it leaves out and the
+// ids it cites that the review does not have.
+struct RvSummary {
+    has: Bool,
+    text: Str,
+    missing: [Str],
+    unknown: [Str],
+}
+
+fn summary_complete(sm: RvSummary) -> Bool {
+    return sm.has && len(sm.missing) == 0 && len(sm.unknown) == 0
+}
+
+// The summary in t: the text between the markers, or all of t.
+fn summary_text(t: Str) -> Str {
+    let open = "<!-- kei-summary -->"
+    let close = "<!-- /kei-summary -->"
+    let a = find(t, open)
+    if a < 0 {
+        return trim(t)
+    }
+    let rest = substr(t, a + len(open), len(t))
+    let b = find(rest, close)
+    if b < 0 {
+        return trim(rest)
+    }
+    return trim(substr(rest, 0, b))
+}
+
+// The ids cited in t: each `[A<n>]` or `[R<n>]`.
+fn cited_ids(t: Str) -> [Str] {
+    let cs = chars(t)
+    var out: [Str] = []
+    var i = 0
+    while i + 2 < len(cs)
+        invariant 0 <= i
+        decreases len(cs) - i
+    {
+        if cs[i] == "[" && (cs[i + 1] == "A" || cs[i + 1] == "R") {
+            var j = i + 2
+            var digits = ""
+            while j < len(cs) && is_digit_char(cs[j])
+                invariant i + 2 <= j
+                decreases len(cs) - j
+            {
+                digits = digits + cs[j]
+                j = j + 1
+            }
+            if digits != "" && j < len(cs) && cs[j] == "]" {
+                let id = cs[i + 1] + digits
+                if !str_in(out, id) {
+                    out = push(out, id)
+                }
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn is_digit_char(c: Str) -> Bool {
+    return c == "0" || c == "1" || c == "2" || c == "3" || c == "4" || c == "5" || c == "6" || c == "7" || c == "8" || c == "9"
+}
+
+fn summary_check(r: RvReport, has: Bool, t: Str) -> RvSummary {
+    if !has {
+        return RvSummary { has: false, text: "", missing: [], unknown: [] }
+    }
+    let body = summary_text(t)
+    let ids = review_ids(r)
+    let cited = cited_ids(body)
+    var missing: [Str] = []
+    var i = 0
+    while i < len(ids)
+        invariant 0 <= i
+        decreases len(ids) - i
+    {
+        if !str_in(cited, ids[i]) {
+            missing = push(missing, ids[i])
+        }
+        i = i + 1
+    }
+    var unknown: [Str] = []
+    var k = 0
+    while k < len(cited)
+        invariant 0 <= k
+        decreases len(cited) - k
+    {
+        if !str_in(ids, cited[k]) {
+            unknown = push(unknown, cited[k])
+        }
+        k = k + 1
+    }
+    return RvSummary { has: true, text: body, missing: missing, unknown: unknown }
+}
+
+// How the summary covers the review, in one sentence.
+fn summary_verdict(sm: RvSummary) -> Str {
+    if summary_complete(sm) {
+        return "The summary cites every item below."
+    }
+    var o = ""
+    if sm.text == "" {
+        o = "The summary is empty."
+    } else if len(sm.missing) > 0 {
+        o = "The summary does not cite " + joined(sm.missing, ", ") + ": read them below yourself."
+    }
+    if len(sm.unknown) > 0 {
+        o = o + " It cites " + joined(sm.unknown, ", ") + ", which this review does not have."
+    }
+    return trim(o)
+}
+
+fn summary_markdown(r: RvReport, sm: RvSummary) -> Str {
+    if !sm.has {
+        return ""
+    }
+    var o = "### Summary\n\n"
+    if sm.text != "" {
+        o = o + no_markers(sm.text) + "\n\n"
+    }
+    var mark = "**"
+    if !summary_complete(sm) {
+        mark = "**Warning:** **"
+    }
+    o = o + mark + summary_verdict(sm) + "** It was written for the reader and is not a proof; the items below are what the machine found.\n\n"
+    return o
+}
+
+fn summary_plain(sm: RvSummary) -> Str {
+    if !sm.has {
+        return ""
+    }
+    return "\nsummary: " + summary_verdict(sm) + "\n"
+}
+
+fn summary_json(sm: RvSummary) -> json.Json {
+    var ms: [json.Json] = []
+    var miss: [json.Json] = []
+    var i = 0
+    while i < len(sm.missing)
+        invariant 0 <= i
+        decreases len(sm.missing) - i
+    {
+        miss = push(miss, text(sm.missing[i]))
+        i = i + 1
+    }
+    var unk: [json.Json] = []
+    var k = 0
+    while k < len(sm.unknown)
+        invariant 0 <= k
+        decreases len(sm.unknown) - k
+    {
+        unk = push(unk, text(sm.unknown[k]))
+        k = k + 1
+    }
+    return json.Obj([member("text", text(sm.text)), member("complete", json.Bool(summary_complete(sm))), member("missing", json.Arr(miss)), member("unknown", json.Arr(unk))])
+}
+
+// t with every `<!--` broken up, so that a summary cannot add a line that
+// CI reads (such as `<!-- needs-approval: ... -->`) or hide text.
+fn no_markers(t: Str) -> Str {
+    var rest = t
+    var o = ""
+    var a = find(rest, "<!--")
+    while a >= 0
+        decreases len(rest)
+    {
+        o = o + substr(rest, 0, a) + "&lt;!--"
+        rest = substr(rest, a + 4, len(rest))
+        a = find(rest, "<!--")
+    }
+    return o + rest
 }

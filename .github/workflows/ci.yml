@@ -154,14 +154,19 @@ jobs:
       # pull request comment that is updated on every push. Roadmap X13: when
       # a change needs a person's approval, the `human-approval` status fails
       # until a person adds the label `human-approved` (approval.yml takes the
-      # label off again on every push).
+      # label off again on every push). Roadmap X15: a summary for the reader
+      # in the pull request description, between <!-- kei-summary --> and
+      # <!-- /kei-summary -->, goes first, with whether it cites every item.
       - name: Review guide (kei review)
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""' > pr-body.md
+          summary=""
+          if grep -q '<!-- kei-summary -->' pr-body.md; then summary="--summary pr-body.md"; fi
           set +e
-          ./target/kei review --base "origin/${{ github.base_ref }}" --markdown --require-approval > review.md
+          ./target/kei review --base "origin/${{ github.base_ref }}" --markdown --require-approval $summary > review.md
           st=$?
           set -e
           [ "$st" = 0 ] || [ "$st" = 3 ] || exit "$st"

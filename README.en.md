@@ -453,6 +453,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
 - [x] **X13** changes to specs, public contracts, `extern`s, capabilities, the verifier, the runtime, the seed or CI fail a CI status until a person adds the label `human-approved`
+- [x] **X15** an AI agent summarizes the `kei review` items, and a person approves on a confirmation card (`kei review --summary` checks that the summary cites every item)
 - [x] **V16** CI finds the packages to prove under `std/` and `compiler/` by itself and fails when any certificate is missing (exceptions are listed with a reason)
 - [x] **V14** The update expression `b with { accounts[i].balance = v }` replaces parts of a value, in contracts and in code, so one `ensures` says what changes and that nothing else does
 - [x] **V13** proofs stop at a Z3 resource limit instead of a time limit, so the same Z3 version gives the same verdict on every machine
