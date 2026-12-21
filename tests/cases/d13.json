@@ -1,0 +1,33 @@
+[
+ {
+  "name": "methodprintln: kei fix repairs it exactly",
+  "sh": "cp tests/fix/methodprintln.broken $T/m.kei\n$KEI fix $T/m.kei >/dev/null 2>$T/err || { echo 'fix failed'; cat $T/err; }\ncmp -s tests/fix/methodprintln.fixed $T/m.kei || echo 'not the fixed file'\n$KEI check $T/m.kei >$T/err 2>&1 || echo 'the fixed file does not check'",
+  "exit": 0,
+  "stdout": ""
+ },
+ {
+  "name": "a main with a narrow capability, a result and a method call: kei fix applies what it can",
+  "sh": "cp tests/d13/wrongmain.broken $T/w.kei\n$KEI fix $T/w.kei\ns=$?\ncat $T/w.kei\nexit $s",
+  "exit": 1,
+  "stdout": "fn main(console: Io) {\n    println(console, 42)\n    return 0\n}\n",
+  "stderr_has": [
+   "2 fix(es) applied; 1 error(s) remain",
+   "function has no return type but returns a value"
+  ]
+ },
+ {
+  "name": "a counterexample to a later ensures that breaks an earlier one when run says so",
+  "sh": "cp tests/d13/discount.broken $T/d.kei\nexec $KEI verify $T/d.kei",
+  "exit": 1,
+  "stderr_has": [
+   "d.kei:6:20: error[K0301]",
+   "breaks the contract, first at line 5: postcondition of `apply_discount` (the run stops at the first `ensures` broken; fix that one, then verify again for line 6)"
+  ]
+ },
+ {
+  "name": "install.sh names KEI_VERSION when it cannot find the newest release",
+  "sh": "grep -q 'KEI_VERSION=vX.Y.Z sh install.sh' install.sh && echo ok",
+  "exit": 0,
+  "stdout": "ok\n"
+ }
+]

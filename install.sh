@@ -69,9 +69,15 @@ if [ -n "${KEI_ARCHIVE:-}" ]; then
 else
     version="${KEI_VERSION:-}"
     if [ -z "$version" ]; then
-        fetch "https://api.github.com/repos/$repo/releases?per_page=1" "$tmp/releases.json"
-        version="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$tmp/releases.json" | head -n 1)"
-        [ -n "$version" ] || fail "cannot find the newest release of $repo"
+        # The newest release (pre-releases included), from the releases
+        # feed of github.com (not limited like the API), else from the API.
+        if fetch "https://github.com/$repo/releases.atom" "$tmp/releases.atom" 2>/dev/null; then
+            version="$(sed -n 's|.*/releases/tag/\([^"<]*\)".*|\1|p' "$tmp/releases.atom" | head -n 1)"
+        fi
+        if [ -z "$version" ] && fetch "https://api.github.com/repos/$repo/releases?per_page=1" "$tmp/releases.json" 2>/dev/null; then
+            version="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$tmp/releases.json" | head -n 1)"
+        fi
+        [ -n "$version" ] || fail "cannot find the newest release of $repo (GitHub may be limiting requests from this network); name the version instead, such as: KEI_VERSION=vX.Y.Z sh install.sh (the versions are at https://github.com/$repo/releases)"
     fi
     name="kei-$version-$target.tar.gz"
     say "downloading $name"
