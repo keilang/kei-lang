@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- レビューの段階を加えた（ロードマップ X16、ADR 0094）: リポジトリ直下の `kei.review` に `level trust|normal|strict` と `path PREFIX LEVEL` を書くと、`kei review` が変更に要る段階を理由付きで出す（`<!-- review-level: L -->`、JSON の `review_level`）。`trust` は人の確認なしでマージしてよく、承認が要る変更・人が読む項目・証明に含まれないファイルがあれば `normal` 以上になる。`strict` は差分を読んでの承認を求める。個人の設定 `KEI_REVIEW_LEVEL` は段階を上げる方向にだけ効く。CI は `trust` の PR にラベル `human-review-skipped` を付け、それ以外はラベル `human-approved` を待つ。`kei.review` と承認の判定に関わるファイルの変更は人の承認が要る
 - 試用で残った 3 点を直した（ロードマップ D13）: `main` のシグネチャの fix（`K0211`）は、狭いケイパビリティを `Io` に変えるのに加えて結果型も取り除く。`con.println(x)` のようなメソッド呼び出しには `println(con, x)` への fix を付けた。反例を実行すると、それより前の `ensures` で先に止まるときは、そのことと、直した後に検証し直す行を示す。`install.sh` は最新版を releases のフィードから調べ（API の回数制限を受けない）、それでも分からなければ `KEI_VERSION` を指定する方法を示す
 - 人が読む箇所の要約と確認カードを加えた（ロードマップ X15、ADR 0093）: `kei review` の項目に ID（承認が要る変更は `A1`…、読むべき項目は `R1`…）を付けた。`kei review --summary FILE` は、エージェントが書いた要約を出力の先頭に置き、要約がすべての ID を引いているかを示す。`--require-summary` を付けると、引き漏れがあれば終了コード 4 で終わる。CI は PR の説明にある要約を `kei review` のコメントの先頭に置く。エージェント向けのスキル `.claude/skills/kei-review-summary` が要約を書いて確認カードで人に示し、人が承認を選んだときだけラベル `human-approved` を付ける
 - 値の一部を置き換える更新式 `b with { p = v, ... }` を加えた（ロードマップ V14、ADR 0092）: `b` のうち並べた場所（`accounts[i].balance` のようにフィールドと添字をたどった先）だけを左から順に置き換えた新しい値で、契約でもコードでも使える。`ensures result == b with { ... }` の 1 本で、何が変わり、ほかは何も変わらないことを書ける。`examples/bank.kei` の `credit` の `ensures` は 5 本から 1 本になった。`with` は予約語にしない。`std/arrays` に総和の仕様関数 `sum_to` と、1 要素を置き換えたときの補題 `sum_to_with` を加えた
