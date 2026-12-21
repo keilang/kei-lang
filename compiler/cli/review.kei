@@ -2048,6 +2048,20 @@ fn review_summary(r: RvReport) -> Str {
     } else if n == 1 {
         head = "1 item needs a human"
     }
+    // a review that needs a person's approval must not open with
+    // "Nothing needs a human"
+    let a = len(r.approval)
+    if a > 0 {
+        var ap = to_str(a) + " approvals"
+        if a == 1 {
+            ap = "1 approval"
+        }
+        if n == 0 {
+            head = "A person's approval is needed (" + ap + ")"
+        } else {
+            head = head + ", plus " + ap
+        }
+    }
     var are = "s are"
     if len(r.checked) == 1 {
         are = " is"
