@@ -8,14 +8,16 @@ on:
 # kei is built from the seed, the C that keifront made of itself, with
 # tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072).
 jobs:
-  test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  test-linux:
+    name: Linux cases (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
+        shard: [1/2, 2/2]
+    steps: &test-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -28,12 +30,9 @@ jobs:
       - name: Install z3 and zig
         run: |
           python -m pip install z3-solver==5.5.0.0 ziglang
-          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
-          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # Avoid starting Python for every zig env and zig cc.
+          python -c 'import sysconfig; print(sysconfig.get_path("scripts"))' >> "$GITHUB_PATH"
+          python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
       - run: z3 --version && zig version
       # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
       # version matches lean::TOOLCHAIN
@@ -51,21 +50,64 @@ jobs:
       # the kei built from the seed writes the seed again, byte for byte, on
       # Linux and on macOS: the seed is up to date and the C is the same
       - name: The seed is a fixed point
+        if: startsWith(matrix.shard, '1/')
         run: |
           ./target/kei __seed > seed.c
           cmp seed.c compiler/seed/keifront.c || { echo "compiler/seed/keifront.c is stale: run kei __seed > compiler/seed/keifront.c"; exit 1; }
           ./target/kei __regen --check
       - name: Test cases (tests/cases)
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           ./target/kei build compiler/testrun -o target/testrun
-          ./target/testrun --kei target/kei --jobs 4
+          status=0
+          ./target/testrun --kei target/kei --jobs 4 --shard "$SHARD" --timings 2> "$RUNNER_TEMP/cases.log" || status=$?
+          cat "$RUNNER_TEMP/cases.log" >&2
+          {
+            echo "### Slowest cases ($RUNNER_OS $SHARD), milliseconds"
+            echo '```'
+            grep '^case-ms' "$RUNNER_TEMP/cases.log" | sort -k2,2nr | sed -n '1,15p'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Cross-compile a verified example
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.shard == '2/2'
         run: |
           ./target/kei build examples/verified.kei -o verified-arm64 --target aarch64-linux-musl
           ./target/kei build examples/verified.kei -o verified.exe --target x86_64-windows-gnu
           ./target/kei build compiler/keic -o keic.exe --target x86_64-windows-gnu
           ls -l verified-arm64 verified.exe keic.exe
+
+  test-macos:
+    name: macOS cases (${{ matrix.shard }})
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    steps: *test-steps
+
+  # Preserve both required check names and propagate failed matrix jobs.
+  test-linux-result:
+    name: test (ubuntu-latest)
+    needs: test-linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: test "${{ needs.test-linux.result }}" = success
+
+  test-macos-result:
+    name: test (macos-latest)
+    needs: test-macos
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: test "${{ needs.test-macos.result }}" = success
 
   # roadmap R3 (ADR 0073): 1,000 generated programs, the same ones every
   # time (seeds 1..1000), built with and without verification, verified,

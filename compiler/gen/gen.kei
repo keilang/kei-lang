@@ -4014,9 +4014,27 @@ fn reachable_fns(prog: Prog, checked: Bool) -> [Bool]
     if mi < 0 {
         return array(len(prog.fns), true)
     }
+    return reachable_from(prog, checked, [mi])
+}
+
+// A program starts at main. An outputs harness starts at each requested
+// function, with the same dependencies (including run-time contracts).
+fn reachable_from(prog: Prog, checked: Bool, roots: [Int]) -> [Bool]
+    ensures len(result) == len(prog.fns)
+{
     var reach = array(len(prog.fns), false)
     var done = array(len(prog.fns), false)
-    reach[mi] = true
+    var i = 0
+    while i < len(roots)
+        invariant 0 <= i && len(reach) == len(prog.fns)
+        decreases len(roots) - i
+    {
+        let root = roots[i]
+        if 0 <= root && root < len(reach) {
+            reach[root] = true
+        }
+        i = i + 1
+    }
     if checked {
         var ti = 0
         while ti < len(prog.types)
@@ -4113,6 +4131,26 @@ pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: S
     return emit_program(prog, Emit { checked: true, prune: false, simulate: false, trace: trace }) + harness(prog, iterations, seed, seeds)
 }
 
+// The caller selected these testees in harness order. Keep that order for
+// the rows, but emit only their checked call graph and their input loops.
+pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [Testee]) -> Str {
+    let prog = with_extern_tests(program_of(units))
+    var roots = array(0, 0)
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        let fi = find_fn(prog, ts[i].name)
+        if fi >= 0 {
+            roots = push(roots, fi)
+        }
+        i = i + 1
+    }
+    let how = Emit { checked: true, prune: false, simulate: false, trace: array(0, "") }
+    return emit_reached(prog, how, reachable_from(prog, true, roots)) + harness_for(prog, iterations, 1, seeds, roots, true)
+}
+
 // The C program of the protocol explorer (roadmap V7, R6b): every function
 // in checked mode, the harness printers, then the explorer (explore.kei).
 pub fn generate_explorer(units: [load.Unit]) -> Out {
@@ -4136,14 +4174,19 @@ struct Emit {
 }
 
 fn emit_program(prog: Prog, how: Emit) -> Str {
+    if how.prune {
+        return emit_reached(prog, how, reachable_fns(prog, how.checked))
+    }
+    return emit_reached(prog, how, array(len(prog.fns), true))
+}
+
+fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
+    requires len(reach) == len(prog.fns)
+{
     let checked = how.checked
     let prune = how.prune
     let simulate = how.simulate
     let trace = how.trace
-    var reach = reachable_fns(prog, checked)
-    if !prune || find_fn(prog, "main") < 0 {
-        reach = array(len(prog.fns), true)
-    }
     var need_os = false
     var need_net = false
     var need_crypto = false

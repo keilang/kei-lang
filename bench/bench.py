@@ -178,7 +178,7 @@ def measure_bench(items, runs):
     return {who: statistics.median(v) for who, v in times.items()}, outs
 
 
-def measure_verify(kei, base_kei, notes):
+def measure_verify(kei, base_kei, notes, *, adaptive=False):
     """Time `kei verify compiler/...` (interleaved median when comparing with base)."""
     if not base_kei:
         dt, _ = timed([kei, "verify", "compiler/..."])
@@ -202,10 +202,17 @@ def measure_verify(kei, base_kei, notes):
                     base_dts.append(dt)
         if not base_ok:
             break
+        # A PR pays for two more pairs if the first is even halfway to
+        # the regression threshold. Never fail a PR on one noisy sample.
+        if adaptive and r == 0 and new_dts[0] <= base_dts[0] * (1 + BUILD_REL / 2):
+            break
     vt = {"new": statistics.median(new_dts)}
     if base_ok:
         vt["base"] = statistics.median(base_dts)
-    vt.update(measure_verify_warm(kei))
+    if adaptive:
+        vt["rounds"] = len(new_dts)
+    else:
+        vt.update(measure_verify_warm(kei))
     return vt
 
 
@@ -294,13 +301,58 @@ def pct(new_v, base_v):
     return f"{(new_v / base_v - 1) * 100:+.0f}%"
 
 
+def verify_report(vt, problems):
+    if "base" in vt and vt["new"] > vt["base"] * (1 + BUILD_REL) and vt["new"] - vt["base"] > BUILD_ABS:
+        problems.append(f"kei verify compiler/...: {vt['base']:.1f}s -> {vt['new']:.1f}s")
+
+    report = ""
+    if vt:
+        report += f"\n\n`kei verify compiler/...`: {vt['new']:.1f}s"
+        if "base" in vt:
+            report += f" (base {vt['base']:.1f}s, {pct(vt['new'], vt['base'])})"
+        report += " without cache"
+        if "warm" in vt:
+            report += f"; {vt['warm']:.1f}s with a warm verification cache"
+        if "rounds" in vt:
+            report += " (one run)" if vt["rounds"] == 1 else f" (median of {vt['rounds']} runs)"
+    return report
+
+
+def finish(a, report, rows, vt, problems, warnings, notes):
+    if notes:
+        report += "\n**Notes:**\n" + "".join(f"- {n}\n" for n in notes)
+    if problems:
+        report += "\n**Regressions:**\n" + "".join(f"- {p}\n" for p in problems)
+    if warnings:
+        report += "\n**Warnings** (slower by 10% or more):\n" + "".join(f"- {w}\n" for w in warnings)
+    if a.base and not problems and not warnings:
+        report += "\nNo regression against the base.\n"
+    print(report)
+    if os.environ.get("GITHUB_ACTIONS"):
+        for w in warnings:
+            print(f"::warning title=Benchmark slower::{w}")
+    if a.markdown:
+        with open(a.markdown, "a") as f:
+            f.write("## Benchmarks\n\n" + report + "\n")
+    if a.json:
+        out_data = {"rows": rows, "verify_s": vt, "problems": problems, "warnings": warnings}
+        if notes:
+            out_data["notes"] = notes
+        with open(a.json, "w") as f:
+            json.dump(out_data, f, indent=2)
+    sys.exit(1 if problems else 0)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--kei", default=os.path.join(ROOT, "target/kei"))
     ap.add_argument("--base", help="base kei binary to compare against")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--refs", action="store_true", help="also run C/Go/Rust/Zig references")
-    ap.add_argument("--verify", action="store_true", help="also time `kei verify compiler/...`")
+    verify = ap.add_mutually_exclusive_group()
+    verify.add_argument("--pr-verify", action="store_true",
+                        help="only compare cold verification times, repeating near a regression")
+    verify.add_argument("--verify", action="store_true", help="also time `kei verify compiler/...`")
     ap.add_argument("--json", help="write results as JSON to this file")
     ap.add_argument("--markdown", help="append a Markdown report to this file")
     ap.add_argument("--readme", help="rewrite the results table between the bench:results markers in this file")
@@ -310,6 +362,12 @@ def main():
     kei = os.path.abspath(a.kei)
     base_kei = os.path.abspath(a.base) if a.base else None
     notes = []
+    if a.pr_verify:
+        if not base_kei:
+            ap.error("--pr-verify requires --base")
+        vt = measure_verify(kei, base_kei, notes, adaptive=True)
+        problems = []
+        finish(a, verify_report(vt, problems).strip(), [], vt, problems, [], notes)
 
     with tempfile.TemporaryDirectory(prefix="kei-bench-") as tmp:
         new, base = build_benches(kei, base_kei, tmp, notes)
@@ -359,9 +417,6 @@ def main():
             if r["build_s"] > r["base_build_s"] * (1 + BUILD_REL) and r["build_s"] - r["base_build_s"] > BUILD_ABS:
                 problems.append(f"{b}: build time {r['base_build_s']:.2f}s -> {r['build_s']:.2f}s")
         rows.append(r)
-    if "base" in vt and vt["new"] > vt["base"] * (1 + BUILD_REL) and vt["new"] - vt["base"] > BUILD_ABS:
-        problems.append(f"kei verify compiler/...: {vt['base']:.1f}s -> {vt['new']:.1f}s")
-
     langs = sorted({lang for (_, lang) in refs})
     head = ["bench", "kei run (s)"]
     if base is not None:
@@ -387,40 +442,13 @@ def main():
             c += [f"{r['base_build_s']:.2f}" if has_base else "—"]
         lines.append("| " + " | ".join(c) + " |")
     report = "\n".join(lines)
-    if vt:
-        report += f"\n\n`kei verify compiler/...`: {vt['new']:.1f}s"
-        if "base" in vt:
-            report += f" (base {vt['base']:.1f}s, {pct(vt['new'], vt['base'])})"
-        report += " without cache"
-        if "warm" in vt:
-            report += f"; {vt['warm']:.1f}s with a warm verification cache"
-    report += f"\n\nMedian of {a.runs} interleaved runs on the same machine.\n"
-    if notes:
-        report += "\n**Notes:**\n" + "".join(f"- {n}\n" for n in notes)
-    if problems:
-        report += "\n**Regressions:**\n" + "".join(f"- {p}\n" for p in problems)
-    if warnings:
-        report += "\n**Warnings** (slower by 10% or more):\n" + "".join(f"- {w}\n" for w in warnings)
-    if base is not None and not problems and not warnings:
-        report += "\nNo regression against the base.\n"
-    print(report)
-    if os.environ.get("GITHUB_ACTIONS"):
-        for w in warnings:
-            print(f"::warning title=Benchmark slower::{w}")
+    report += verify_report(vt, problems)
+    report += f"\n\nProgram run times are medians of {a.runs} interleaved runs on the same machine.\n"
     if a.readme:
         write_readme(a.readme, rows, langs, a.runs)
     for page in a.site:
         write_site(page, rows, langs)
-    if a.markdown:
-        with open(a.markdown, "a") as f:
-            f.write("## Benchmarks\n\n" + report + "\n")
-    if a.json:
-        out_data = {"rows": rows, "verify_s": vt, "problems": problems, "warnings": warnings}
-        if notes:
-            out_data["notes"] = notes
-        with open(a.json, "w") as f:
-            json.dump(out_data, f, indent=2)
-    sys.exit(1 if problems else 0)
+    finish(a, report, rows, vt, problems, warnings, notes)
 
 
 if __name__ == "__main__":

@@ -1018,8 +1018,11 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
 // function's test functions and `main`, which runs `iterations` cases of
 // each from `seed`.
 pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
+    return harness_for(g, iterations, seed, seeds, testable(g), false)
+}
+
+fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], outputs_only: Bool) -> Str {
     var o = genrt.harness_prelude() + harness_types(g)
-    let fns = testable(g)
     var i = 0
     while i < len(fns)
         invariant 0 <= i
@@ -1064,6 +1067,9 @@ pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
         i = i + 1
     }
     o = o + "        return 0;\n    }\n"
+    if outputs_only {
+        return o + "    return 0;\n}\n"
+    }
     i = 0
     while i < len(fns)
         invariant 0 <= i
