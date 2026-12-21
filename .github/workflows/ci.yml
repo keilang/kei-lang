@@ -104,25 +104,25 @@ jobs:
   # against the base branch. A lowered assurance level, a removed function, a
   # new escape (unproven property, `decreases *`, raised timeout) or a new
   # trusted extern fails the job; contract changes are listed for review.
-  assurance:
+  # Build once so every shard and the final manifest use the same kei.
+  assurance-build:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
-      # the `human-approval` status (roadmap X13)
-      statuses: write
-      # the base's certificates, kept by the run of the push to main
-      actions: read
     steps:
-      - uses: actions/checkout@v4
+      - &assurance-checkout
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - &assurance-python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install z3 and zig
+      - &assurance-tools
+        name: Install z3 and zig
         run: |
-          python -m pip install z3-solver==5.5.0.0 ziglang
+          python -m pip install z3-solver==5.5.0.0 ziglang==0.17.1
           bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
           mkdir -p "$HOME/.local/bin"
           ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
@@ -132,89 +132,161 @@ jobs:
       - run: sh tools/bootstrap.sh target/kei
       - name: Formatting
         run: ./target/kei fmt --check .
-      # Roadmap V16: every package under std/ and compiler/ is certified
-      # (proved and tested, --strict) unless tools/assurance-scope.txt says
-      # why not; a missing or failed certificate fails the job, and the job
-      # summary says what was guaranteed
-      - name: Certify every package
-        run: python3 tools/assurance.py --kei target/kei --certs head-certs --summary "$GITHUB_STEP_SUMMARY"
-      # a push to main keeps its certificates, with the commit and the kei
-      # that made them, so that pull requests on it need not certify their
-      # base again (tools/base-certs.sh)
+      - name: Stability of the changed packages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only "$BASE_SHA...HEAD" -- 'std/*.kei' 'compiler/*.kei' |
+            sed -E 's#^((std|compiler)/[^/]+)/.*#\1#' | sort -u |
+            while IFS= read -r p; do
+              case "$p" in compiler/seed|compiler/stdlib|compiler/specdoc|compiler/genrt) continue ;; esac
+              [ -d "$p" ] || continue
+              # Packages with OS calls are checked through their importers.
+              if grep -q "extern fn" "$p"/*.kei; then continue; fi
+              ./target/kei verify "$p" --stability 3 --no-replay
+            done
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assurance-kei
+          path: target/kei
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
+
+  assurance-cert:
+    needs: assurance-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [cli, front, compiler, std]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - *assurance-python
+      - *assurance-tools
+      - &assurance-kei
+        uses: actions/download-artifact@v4
+        with:
+          name: assurance-kei
+          path: target
+      - name: Certify packages and collect imported proofs
+        run: |
+          chmod +x target/kei
+          python3 tools/assurance.py --kei target/kei --shard ${{ matrix.shard }} --certs "$RUNNER_TEMP/part"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assurance-part-${{ matrix.shard }}
+          path: ${{ runner.temp }}/part/${{ matrix.shard }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
+
+  # Keep the required check named assurance. A failed dependency must
+  # fail this check too, instead of leaving a skipped job on the PR.
+  assurance:
+    needs: [assurance-build, assurance-cert]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+      statuses: write
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Require all shards
+        if: ${{ !cancelled() && (needs.assurance-build.result != 'success' || needs.assurance-cert.result != 'success') }}
+        run: exit 1
+      - *assurance-checkout
+      - *assurance-python
+      - *assurance-kei
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: assurance-part-*
+          path: ${{ runner.temp }}/parts
+          merge-multiple: true
+      - name: Check all packages and proofs through importers
+        run: |
+          chmod +x target/kei
+          python3 tools/assurance.py --collect "$RUNNER_TEMP/parts" --certs "$RUNNER_TEMP/head-certs" --summary "$GITHUB_STEP_SUMMARY"
       - name: Name the certificates
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          { echo "commit $GITHUB_SHA"; echo "kei $(sha256sum target/kei | cut -d' ' -f1)"; } > head-certs/manifest.txt
+          { echo "commit $GITHUB_SHA"; echo "kei $(sha256sum target/kei | cut -d' ' -f1)"; } > "$RUNNER_TEMP/head-certs/manifest.txt"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: assurance-certs
-          path: head-certs/
+          path: ${{ runner.temp }}/head-certs/
+          if-no-files-found: error
+          overwrite: true
           retention-days: 30
-      # Roadmap V13: the proofs of the packages a pull request changes must
-      # not hang on one solver seed or one order of facts (the weekly
-      # stability job checks everything with 5)
-      - name: Stability of the changed packages
+      - *assurance-tools
+      - name: Pin the base of the merge checkout
         if: github.event_name == 'pull_request'
         run: |
-          pkgs=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- 'std/*.kei' 'compiler/*.kei' | sed -E 's#^((std|compiler)/[^/]+)/.*#\1#' | sort -u)
-          for p in $pkgs; do
-            case "$p" in compiler/seed|compiler/stdlib|compiler/specdoc|compiler/genrt) continue ;; esac
-            [ -d "$p" ] || continue
-            # packages with OS calls are checked through their importers
-            if grep -q "extern fn" "$p"/*.kei; then continue; fi
-            ./target/kei verify "$p" --stability 3 --no-replay
-          done
-      # Roadmap X8: what a reviewer has to read, as the job summary and as one
-      # pull request comment that is updated on every push. Roadmap X13: when
-      # a change needs a person's approval, the `human-approval` status fails
-      # until a person adds the label `human-approved` (approval.yml takes the
-      # label off again on every push).
-      - name: Review guide (kei review)
-        if: github.event_name == 'pull_request'
+          test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
+          test "$(git merge-base HEAD "$BASE_SHA")" = "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          mkdir "$RUNNER_TEMP/base-certs"
+      - name: Look up certificates from the push to main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set +e
-          ./target/kei review --base "origin/${{ github.base_ref }}" --markdown --require-approval > review.md
-          st=$?
-          set -e
-          [ "$st" = 0 ] || [ "$st" = 3 ] || exit "$st"
-          sh tools/approval-status.sh "${{ github.repository }}" "${{ github.event.pull_request.number }}" "${{ github.event.pull_request.head.sha }}" review.md
-          cat review.md >> "$GITHUB_STEP_SUMMARY"
-          { echo '<!-- kei-review -->'; cat review.md; } > comment.md
-          api="repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments"
-          id=$(gh api "$api?per_page=100" --jq '[.[] | select(.body | startswith("<!-- kei-review -->"))][0].id // empty')
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -F body=@comment.md > /dev/null || true
-          else
-            gh api "$api" -F body=@comment.md > /dev/null || true
+          if sh tools/base-certs.sh "$GITHUB_REPOSITORY" main "$BASE_SHA" "$RUNNER_TEMP/download.json" &&
+             python3 tools/assurance.py --root "$RUNNER_TEMP/base" --check-base "$RUNNER_TEMP/download.json"; then
+            mv "$RUNNER_TEMP/download.json" "$RUNNER_TEMP/base-certs/all.json"
           fi
+      - name: Certify the base with its own kei on a miss
+        if: github.event_name == 'pull_request'
+        run: |
+          certs="$RUNNER_TEMP/base-certs"
+          if [ ! -s "$certs/all.json" ]; then
+            # kei embeds std. A head binary cannot certify the base.
+            (cd "$RUNNER_TEMP/base" && sh tools/bootstrap.sh target/kei &&
+              python3 tools/assurance.py --kei target/kei --certs "$certs")
+            python3 tools/assurance.py --root "$RUNNER_TEMP/base" --check-base "$certs/all.json"
+          fi
+      - name: Review guide (kei review)
+        id: review
+        if: github.event_name == 'pull_request'
+        run: |
+          st=0
+          ./target/kei review --base "$BASE_SHA" --head-certs "$RUNNER_TEMP/head-certs" \
+            --base-certs "$RUNNER_TEMP/base-certs" --markdown --require-approval > "$RUNNER_TEMP/review.md" || st=$?
+          [ "$st" = 0 ] || [ "$st" = 3 ] || exit "$st"
+          cat "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Certificate diff against the base branch
         if: github.event_name == 'pull_request'
+        run: ./target/kei cert --diff "$RUNNER_TEMP/base-certs/all.json" "$RUNNER_TEMP/head-certs/all.json"
+      - name: Update approval status and review comment
+        # The guide is useful even when the subsequent diff reports a regression.
+        # Tokens for fork PRs cannot write comments or statuses.
+        if: >-
+          ${{ !cancelled() && steps.review.outcome == 'success' &&
+          github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         env:
           GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          kei="$PWD/target/kei"
-          # the checkout is the merge of the pull request into the base: its
-          # first parent is the base
-          base_sha=$(git rev-parse HEAD^1)
-          # the certificates the push of the base to main made, when there
-          # are any (tools/base-certs.sh says which); else the base is
-          # certified here
-          if ! sh tools/base-certs.sh "${{ github.repository }}" "${{ github.base_ref }}" "$base_sha" base.cert.json; then
-            git worktree add ../base "$base_sha"
-            # The base is certified by its own kei: kei embeds std, so the head
-            # binary would read the base's packages against the head's std and
-            # drop any package whose std dependencies changed.
-            base_kei="$PWD/target/base-kei"
-            sh ../base/tools/bootstrap.sh "$base_kei"
-            (cd ../base && python3 tools/assurance.py --kei "$base_kei" --certs "$OLDPWD/base-certs" > /dev/null 2>&1) || true
-            cat base-certs/all.json > base.cert.json || true
+          sh tools/approval-status.sh "$GITHUB_REPOSITORY" "$PR" "$HEAD_SHA" "$RUNNER_TEMP/review.md"
+          { echo '<!-- kei-review -->'; cat "$RUNNER_TEMP/review.md"; } > "$RUNNER_TEMP/comment.md"
+          api="repos/$GITHUB_REPOSITORY/issues/$PR/comments"
+          id=$(gh api "$api?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- kei-review -->")))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null || true
+          else
+            gh api "$api" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null || true
           fi
-          # an empty base would compare with nothing and pass
-          [ -s base.cert.json ] || { echo "no certificates of the base $base_sha"; exit 1; }
-          "$kei" cert --diff base.cert.json head-certs/all.json
 
   # roadmap D5: the release archive (kei with its Z3 and Zig) installs with
   # install.sh on a bare system and proves and runs programs there; roadmap

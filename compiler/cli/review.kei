@@ -18,7 +18,7 @@ import "std/encoding"
 import "std/strmap"
 
 fn review_usage() -> Str {
-    return "usage: kei review [--base REF] [--markdown | --json] [--require-approval] [PATH...]\n  compares the certificates of the changed packages (or of PATH...) with the merge base\n  of REF (default origin/main, else main) and lists what a human has to read;\n  with --require-approval, exits with 3 when a change needs a person's approval"
+    return "usage: kei review [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json] [--require-approval] [PATH...]\n  compares the certificates of the changed packages (or of PATH...) with the merge base\n  of REF (default origin/main, else main) and lists what a human has to read;\n  --head-certs and --base-certs reuse DIR/all.json from assurance for each tree;\n  with --require-approval, exits with 3 when a change needs a person's approval"
 }
 
 struct RvItem {
@@ -63,9 +63,11 @@ fn rv_failed(e: Str) -> RvReport {
     return RvReport { ok: false, err: e, base_ref: "", base: "", packages: [], read: [], checked: [], approval: [] }
 }
 
-// `keifront --cli review [--base REF] [--markdown | --json] [PATH...]`.
+// `keifront --cli review [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json] [PATH...]`.
 pub fn review_cmd(io: Io, args: [Str]) -> Int {
     var base = ""
+    var head_certs = ""
+    var base_certs = ""
     var markdown = false
     var as_json = false
     var gate = false
@@ -76,13 +78,19 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
         decreases len(args) - i
     {
         let a = args[i]
-        if a == "--base" {
-            if i + 1 >= len(args) || starts(args[i + 1], "-") {
+        if a == "--base" || a == "--head-certs" || a == "--base-certs" {
+            if i + 1 >= len(args) || args[i + 1] == "" || starts(args[i + 1], "-") {
                 os.eprint(io, review_usage() + "\n")
                 return 2
             }
             i = i + 1
-            base = args[i]
+            if a == "--head-certs" {
+                head_certs = args[i]
+            } else if a == "--base-certs" {
+                base_certs = args[i]
+            } else {
+                base = args[i]
+            }
         } else if a == "--markdown" {
             markdown = true
         } else if a == "--json" {
@@ -106,7 +114,7 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
         }
         i = i + 1
     }
-    let r = review_run(io, base, paths)
+    let r = review_run(io, base, paths, head_certs, base_certs)
     if !r.ok {
         os.eprint(io, "error: " + r.err + "\n")
         return 1
@@ -124,7 +132,7 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
     return 0
 }
 
-fn review_run(io: Io, base_arg: Str, paths: [Str]) -> RvReport {
+fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str) -> RvReport {
     let top = git(io, ["rev-parse", "--show-toplevel"], "")
     if !top.ok {
         return rv_failed(top.err)
@@ -146,6 +154,16 @@ fn review_run(io: Io, base_arg: Str, paths: [Str]) -> RvReport {
         return rv_failed(mb.err)
     }
     let base = trim(mb.out)
+    // Read both streams before creating the worktree. CI checks coverage
+    // against each checkout and pins --base to the certified merge base.
+    let head_certs = rv_certs(io, head_dir)
+    if !head_certs.ok {
+        return rv_failed(head_certs.err)
+    }
+    let base_certs = rv_certs(io, base_dir)
+    if !base_certs.ok {
+        return rv_failed(base_certs.err)
+    }
     let diffed = git(io, ["diff", "--name-only", base], root)
     if !diffed.ok {
         return rv_failed(diffed.err)
@@ -157,7 +175,7 @@ fn review_run(io: Io, base_arg: Str, paths: [Str]) -> RvReport {
     let files = rv_unique(rv_concat(lines(diffed.out), lines(others.out)))
     var pkgs = paths
     if len(paths) == 0 {
-        pkgs = changed_packages(io, root, files)
+        pkgs = changed_packages(io, root, files, head_certs.v, base_certs.v)
     }
     let tmp = path_join(temp_dir(io), "kei-review-" + encoding.hex_encode(rand.bytes(io, 6)))
     remove_all(io, tmp, 64)
@@ -176,10 +194,10 @@ fn review_run(io: Io, base_arg: Str, paths: [Str]) -> RvReport {
         decreases len(pkgs) - k
     {
         let p = pkgs[k]
-        let new = rv_cert(io, root, p)
+        let new = rv_cert_for(io, root, p, head_certs.v)
         var old = rv_none()
         if path_exists(io, path_join(tmp, p)) {
-            old = rv_cert(io, tmp, p)
+            old = rv_cert_for(io, tmp, p, base_certs.v)
         }
         let start = len(r.read)
         let c = rv_compare(p, old, new)
@@ -244,7 +262,7 @@ fn rv_items(a: [RvItem], b: [RvItem]) -> [RvItem] {
 
 // Packages that contain a changed `.kei` file. A directory of separate
 // programs (more than one `fn main`) is reviewed file by file.
-fn changed_packages(io: Io, root: Str, files: [Str]) -> [Str] {
+fn changed_packages(io: Io, root: Str, files: [Str], head: [json.Json], base: [json.Json]) -> [Str] {
     var pkgs = array(0, "")
     var i = 0
     while i < len(files)
@@ -259,7 +277,12 @@ fn changed_packages(io: Io, root: Str, files: [Str]) -> [Str] {
             if dir != "" {
                 full = path_join(root, dir)
             }
-            let es = dir_entries(io, full)
+            // A certified directory is one package. In compiler/cli even
+            // comments and diagnostic strings contain "fn main(".
+            var es: [DirEntry] = []
+            if dir != "" && !rv_saved(head, dir).has && !rv_saved(base, dir).has {
+                es = dir_entries(io, full)
+            }
             var j = 0
             while j < len(es)
                 invariant 0 <= j && 0 <= mains && mains <= j
@@ -305,6 +328,67 @@ fn kei_bin(io: Io) -> Str {
         return "kei"
     }
     return b
+}
+
+// Use the same certificate stream as cert --diff. A directory supplied
+// explicitly must be readable, nonempty and unambiguous.
+fn rv_certs(io: Fs, dir: Str) -> Certs {
+    if dir == "" {
+        return Certs { ok: true, err: "", v: [] }
+    }
+    let file = path_join(dir, "all.json")
+    let cs = read_certs(io, file)
+    if !cs.ok {
+        return cs
+    }
+    if len(cs.v) == 0 {
+        return Certs { ok: false, err: "no certificates in " + file, v: [] }
+    }
+    var seen = array(0, "")
+    var i = 0
+    while i < len(cs.v)
+        invariant 0 <= i
+        decreases len(cs.v) - i
+    {
+        let c = cs.v[i]
+        let p = jtext(c, "path")
+        if p == "" || str_in(seen, p) || !flag_true(c, "ok") || !json.equal(jfield(c, "kei_cert_version"), json.int(1)) {
+            return Certs { ok: false, err: "invalid or duplicate certificate in " + file + ": " + p, v: [] }
+        }
+        match jfield(c, "functions") {
+            json.Arr(_) => {}
+            _ => {
+                return Certs { ok: false, err: "missing functions in " + file + ": " + p, v: [] }
+            }
+        }
+        seen = push(seen, p)
+        i = i + 1
+    }
+    return cs
+}
+
+// Examples, individual programs and packages outside the assurance
+// scope still need a certificate from the corresponding working tree.
+fn rv_cert_for(io: Io, dir: Str, pkg: Str, certs: [json.Json]) -> MaybeJson {
+    let saved = rv_saved(certs, pkg)
+    if saved.has {
+        return saved
+    }
+    return rv_cert(io, dir, pkg)
+}
+
+fn rv_saved(certs: [json.Json], pkg: Str) -> MaybeJson {
+    var i = 0
+    while i < len(certs)
+        invariant 0 <= i
+        decreases len(certs) - i
+    {
+        if jtext(certs[i], "path") == pkg {
+            return MaybeJson { has: true, v: certs[i] }
+        }
+        i = i + 1
+    }
+    return rv_none()
 }
 
 // The certificate of `pkg` as seen from `dir`.

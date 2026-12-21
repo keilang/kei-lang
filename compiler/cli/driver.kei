@@ -176,7 +176,7 @@ fn usage() -> Str {
     u = u + "                                              (NAME.spec for a file); while it exists every command\n"
     u = u + "                                              stops on a difference (K0604). Run it only after a\n"
     u = u + "                                              human has reviewed the change\n"
-    u = u + "  kei review [PATH...] [--base REF] [--markdown | --json]\n"
+    u = u + "  kei review [PATH...] [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json]\n"
     u = u + "                                              what a human must read in a change (contract and\n"
     u = u + "                                              spec changes, lowered assurance, escapes) and what\n"
     u = u + "                                              the machine already checked, against REF's merge base\n"
