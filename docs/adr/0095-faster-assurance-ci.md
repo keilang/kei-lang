@@ -24,7 +24,7 @@ PR の CI は全体で 70〜80 分かかり、そのほとんどが assurance �
   - ハーネス全体を `-O0` にする案も試した。`compiler/cli` では 81 秒で、結果も一致した。しかし CI では ML-KEM の既知解テストが 1 件 2 秒を超えて打ち切られた。また、深い再帰（`docs/by-example/13-lemmas` の `sum_to(1000000)`）がスタックをあふれさせた。`-O1` ではループに変わるものである。テストする関数の速さや振る舞いを変えるため、この案は採らなかった。
 - `kei cert` は証明を `--refresh` で行う。キャッシュは読まないが、証明できた関数は `kei verify` と同じ鍵でキャッシュに書く。鍵には kei の実行ファイルの SHA-256 が入るので、証明器が変われば使われない。証明書の証明は、これまでどおり毎回すべてやり直したものである。
 - main への push の CI は、証明書を artifact `assurance-certs` として残す。証明したコミットと kei の SHA-256 を `manifest.txt` に書く。
-- PR の CI は、base のコミットの証明書を `tools/base-certs.sh` で取ってくる。使うのは、このリポジトリの main への `push` で起きた ci.yml の実行の artifact だけである。PR の実行の artifact は、名前が同じでも使わない。bench.yml がベンチマークの結果をコミットした場合（GitHub の仕様で、そのコミットでは CI が動かない）は、`bench/README.md` と `site/` しか変わっていない親のコミットまでさかのぼる。artifact は集約するジョブが検査を終えてから上げるので、main の実行全体の終わりは待たない。artifact がまだなければ、最大 25 分待つ。取れなければ、これまでどおり base の証明書をその場で作る。
+- PR の CI は、base のコミットの証明書を `tools/base-certs.sh` で取ってくる。使うのは、このリポジトリの main への `push` で起きた ci.yml の実行の artifact だけである。PR の実行の artifact は、名前が同じでも使わない。bench.yml や spec-strength.yml が結果を main にコミットした場合、GitHub の仕様で、そのコミットでは CI が動かない。そのときは、証明書の材料が変わっていない祖先のコミット（第 1 親をたどる）の証明書を使う。材料とは、`std/`・`compiler/`・`runtime/`・`VERSION`・`tools/assurance.py`・`tools/assurance-scope.txt`・`tools/bootstrap.sh`・ci.yml である。artifact は集約するジョブが検査を終えてから上げるので、main の実行全体の終わりは待たない。artifact がまだなければ、最大 25 分待つ。取れなければ、これまでどおり base の証明書をその場で作る。
 - base の証明書が空のときは、比較せずに失敗にする。これまでは空の base と比べて成功していた。
 
 ## 証明書の作成の分割と kei review
