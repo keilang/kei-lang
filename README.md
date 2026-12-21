@@ -480,6 +480,28 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 
 Kei は主に AI（Claude）が開発しています。コード・証明・テスト・ドキュメントの大半は AI が書き、人が確認するのは、設計判断と、証明の前提に触れる変更に絞っています。凍結した仕様、公開契約、`extern`、ケイパビリティ、検証器、ランタイム、seed、CI のいずれかを変える PR は、人がラベル `human-approved` を付けるまで CI が通りません（[ADR 0090](docs/adr/0090-changes-that-need-approval.md)）。人は、AI が `kei review` の項目をまとめた要約を確認カードで読んで承認します（[ADR 0093](docs/adr/0093-review-summary-card.md)）。どこまで人が見るかは `kei.review` で 3 段階から選べます。すべて証明済みで人が読む項目がない変更は人の確認なしで通し（trust）、そのことをラベル `human-review-skipped` とマージコミットに記録します。普通の変更はカードで承認し（normal）、大事な変更は差分を読んで承認します（strict）（[ADR 0094](docs/adr/0094-review-levels.md)）。
 
+マージ済み PR のうち `trust` で通せる割合と、条件から外れた理由を週次で集計します。段階の記録がない PR は承認要否と「Read these」の有無から推定しています。[PR ごとの内訳](docs/trust-rate.md)をご覧ください。
+
+<!-- trust-rate:begin -->
+| Merged PRs with a CI review | Trust eligible |
+|---|---:|
+| Recorded (review-level) | 0/1 (0.0%) |
+| Estimated (no review-level) | 26/138 (18.8%) |
+
+| Blocker (PRs, may overlap) | Recorded level | Estimated level |
+|---|---:|---:|
+| `contract_added` | 0 | 91 |
+| `behavior_open` | 1 | 47 |
+| `helper_open` | 0 | 43 |
+| `read_item` | 0 | 37 |
+| `extern` | 1 | 31 |
+| `io_changed` | 0 | 25 |
+| `contract_changed` | 0 | 17 |
+| `trusted_base` | 1 | 4 |
+| `ci` | 1 | 2 |
+| `unproved_obligation` | 0 | 1 |
+<!-- trust-rate:end -->
+
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*.json の全ケース（例題の証明・PBT・ビルド・エラーコード・セルフホスト）
 kei --smt examples/verified.kei                    # 生成された SMT スクリプトを見る

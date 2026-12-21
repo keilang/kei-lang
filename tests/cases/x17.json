@@ -1,0 +1,97 @@
+[
+ {
+  "name": "a trust path has no blockers",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\npath NOTES trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\necho x > NOTES\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "trust_blockers": []
+  }
+ },
+ {
+  "name": "approval does not hide other blockers and each kind occurs once",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nmkdir runtime .github\ntouch runtime/a.c runtime/b.c .github/file\nsed -i.bak 's/greet(con: Console)/greet(con: Io)/' lib/lib.kei\nrm lib/lib.kei.bak\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "trust_blockers": [
+    "capability_added",
+    "ci",
+    "contract_changed",
+    "trusted_base",
+    "uncovered_file"
+   ]
+  }
+ },
+ {
+  "name": "an unproved body blocks trust",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/return a/' lib/lib.kei\nrm lib/lib.kei.bak\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "trust_blockers": {
+    "$some": "unproved_obligation"
+   }
+  }
+ },
+ {
+  "name": "read items keep their distinct causes even without kei.review",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp \"$R/tests/review/old/lib.kei\" lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\ncp \"$R/tests/review/new/lib.kei\" lib/lib.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "trust_blockers": [
+    "behavior_open",
+    "contract_added",
+    "helper_open",
+    "io_changed",
+    "read_item"
+   ]
+  }
+ },
+ {
+  "name": "path and personal policy can both raise the level",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\npath NOTES normal\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\necho x > NOTES\nKEI_REVIEW_LEVEL=strict \"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "trust_blockers": [
+    "personal_level",
+    "policy_level"
+   ]
+  }
+ },
+ {
+  "name": "the CI comment carries the same kinds as JSON",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nmkdir runtime && touch runtime/a.c\n\"$KEI\" review --base HEAD --markdown",
+  "exit": 0,
+  "stdout_has": [
+   "<!-- review-level: normal -->",
+   "<!-- trust-blockers: trusted_base uncovered_file -->",
+   "<!-- needs-approval: trusted_base -->"
+  ]
+ },
+ {
+  "name": "extern remains visible without a review policy",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p std/sys\nprintf 'pub extern fn now(clock: Clock) -> Int\\n' > std/sys/sys.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'pub extern fn now(clock: Clock) -> Int\\n    ensures result >= 0\\n' > std/sys/sys.kei\n\"$KEI\" review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "trust_blockers": {
+    "$some": "extern"
+   }
+  }
+ },
+ {
+  "name": "frozen_spec remains visible without a review policy",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'x\\n' > lib/kei.spec\n\"$KEI\" review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "trust_blockers": {
+    "$some": "frozen_spec"
+   }
+  }
+ },
+ {
+  "name": "trust rate over recorded and historical CI comments",
+  "sh": "python3 tests/test_trust_rate.py",
+  "exit": 0,
+  "stderr_has": [
+   "OK"
+  ]
+ }
+]

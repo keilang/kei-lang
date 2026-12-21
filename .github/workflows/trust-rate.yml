@@ -1,0 +1,45 @@
+name: Trust eligibility
+
+# Roadmap X17: read the kei review comments of the merged PRs, measure how
+# many could have passed at the trust level and why the others could not,
+# and record it in docs/trust-rate.md (the table also goes to the READMEs).
+# On main the refreshed report is committed.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trust-rate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Measure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tests/test_trust_rate.py
+          python3 tools/trust_rate.py --repo "$GITHUB_REPOSITORY"
+          cat docs/trust-rate.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit the report
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git diff --quiet docs/trust-rate.md README.md README.en.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "trust-rate: report at ${GITHUB_SHA::12}" docs/trust-rate.md README.md README.en.md
+          pushed=
+          for i in 1 2 3; do
+            if git pull --rebase origin main && git push origin HEAD:main; then pushed=1; break; fi
+            sleep 5
+          done
+          [ -n "$pushed" ] || exit 1
