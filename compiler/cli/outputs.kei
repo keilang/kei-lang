@@ -300,7 +300,7 @@ fn run_outputs(io: Io, code: Str, ts: [gen.Testee]) -> Int {
             return error_line(io, "the test harness does not build: " + fs.describe(e))
         }
     }
-    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"))
+    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"), "-O1")
     if built != "" {
         remove_all(io, dir, 4)
         return error_line(io, "the test harness does not build: " + built)

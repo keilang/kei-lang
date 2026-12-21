@@ -111,6 +111,8 @@ jobs:
       pull-requests: write
       # the `human-approval` status (roadmap X13)
       statuses: write
+      # the base's certificates, kept by the run of the push to main
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,6 +138,19 @@ jobs:
       # summary says what was guaranteed
       - name: Certify every package
         run: python3 tools/assurance.py --kei target/kei --certs head-certs --summary "$GITHUB_STEP_SUMMARY"
+      # a push to main keeps its certificates, with the commit and the kei
+      # that made them, so that pull requests on it need not certify their
+      # base again (tools/base-certs.sh)
+      - name: Name the certificates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          { echo "commit $GITHUB_SHA"; echo "kei $(sha256sum target/kei | cut -d' ' -f1)"; } > head-certs/manifest.txt
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: assurance-certs
+          path: head-certs/
+          retention-days: 30
       # Roadmap V13: the proofs of the packages a pull request changes must
       # not hang on one solver seed or one order of facts (the weekly
       # stability job checks everything with 5)
@@ -177,21 +192,28 @@ jobs:
           fi
       - name: Certificate diff against the base branch
         if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           kei="$PWD/target/kei"
-          git worktree add ../base "origin/${{ github.base_ref }}"
-          # The base is certified by its own kei: kei embeds std, so the head
-          # binary would read the base's packages against the head's std and
-          # drop any package whose std dependencies changed.
-          base_kei="$PWD/target/base-kei"
-          sh ../base/tools/bootstrap.sh "$base_kei"
-          if [ -f ../base/tools/assurance.py ]; then
+          # the checkout is the merge of the pull request into the base: its
+          # first parent is the base
+          base_sha=$(git rev-parse HEAD^1)
+          # the certificates the push of the base to main made, when there
+          # are any (tools/base-certs.sh says which); else the base is
+          # certified here
+          if ! sh tools/base-certs.sh "${{ github.repository }}" "${{ github.base_ref }}" "$base_sha" base.cert.json; then
+            git worktree add ../base "$base_sha"
+            # The base is certified by its own kei: kei embeds std, so the head
+            # binary would read the base's packages against the head's std and
+            # drop any package whose std dependencies changed.
+            base_kei="$PWD/target/base-kei"
+            sh ../base/tools/bootstrap.sh "$base_kei"
             (cd ../base && python3 tools/assurance.py --kei "$base_kei" --certs "$OLDPWD/base-certs" > /dev/null 2>&1) || true
             cat base-certs/all.json > base.cert.json || true
-          else
-            pkgs="std/arrays std/math std/encoding std/http compiler/..."
-            (cd ../base && for p in $pkgs; do [ -e "${p%/...}" ] && "$base_kei" cert "$p" 2>/dev/null; done) > base.cert.json || true
           fi
+          # an empty base would compare with nothing and pass
+          [ -s base.cert.json ] || { echo "no certificates of the base $base_sha"; exit 1; }
           "$kei" cert --diff base.cert.json head-certs/all.json
 
   # roadmap D5: the release archive (kei with its Z3 and Zig) installs with

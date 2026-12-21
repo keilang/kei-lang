@@ -652,6 +652,24 @@ fn ran_err(e: Str) -> Ran {
 // `inputs` goes to the harness's standard input (counterexamples it reads
 // as text, roadmap X10).
 fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
+    // -O0 compiles a large harness many times faster; but without
+    // optimization deep recursion (a recursive `spec fn` checked on a large
+    // argument) can overflow the stack where -O1 turns it into a loop, so a
+    // harness that crashes is built again at -O1 and run from the start
+    let fast = run_harness_at(io, c, replay, skip, inputs, "-O0")
+    if !fast.crashed {
+        return fast.ran
+    }
+    return run_harness_at(io, c, replay, skip, inputs, "-O1").ran
+}
+
+// A run of the harness, and whether it ended in a crash.
+struct RanAt {
+    ran: Ran,
+    crashed: Bool,
+}
+
+fn run_harness_at(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str, opt: Str) -> RanAt {
     // the system's directory for temporary files, as Rust's temp_dir
     var tmp = os.env(io, "TMPDIR")
     if tmp == "" {
@@ -661,7 +679,7 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
     match fs.mkdir_all(io, dir) {
         Ok(_) => {}
         Err(e) => {
-            return ran_err("cannot create " + dir + ": " + fs.describe(e))
+            return RanAt { ran: ran_err("cannot create " + dir + ": " + fs.describe(e)), crashed: false }
         }
     }
     let cpath = path_join(dir, "harness.c")
@@ -670,13 +688,13 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
         Ok(_) => {}
         Err(e) => {
             remove_all(io, dir, 4)
-            return ran_err("cannot write " + cpath + ": " + fs.describe(e))
+            return RanAt { ran: ran_err("cannot write " + cpath + ": " + fs.describe(e)), crashed: false }
         }
     }
-    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"))
+    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"), opt)
     if built != "" {
         remove_all(io, dir, 4)
-        return ran_err(built)
+        return RanAt { ran: ran_err(built), crashed: false }
     }
     var res = array(0, json.Null)
     res = []
@@ -736,17 +754,17 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
         // giving up on an allocation) must not read as "all passed"
         if o.status != 0 && o.status != 1 && o.status != 124 {
             remove_all(io, dir, 4)
-            return ran_err("the property-based test harness crashed (" + exit_text(o.status) + ") after " + to_str(len(res))
-                + " result(s); not every function was tested")
+            return RanAt { ran: ran_err("the property-based test harness crashed (" + exit_text(o.status) + ") after " + to_str(len(res))
+                + " result(s); not every function was tested"), crashed: true }
         }
         if o.status != 124 || finished(res) == before {
             remove_all(io, dir, 4)
-            return Ran { ok: true, err: "", res: res }
+            return RanAt { ran: Ran { ok: true, err: "", res: res }, crashed: false }
         }
         rounds = rounds + 1
     }
     remove_all(io, dir, 4)
-    return Ran { ok: true, err: "", res: res }
+    return RanAt { ran: Ran { ok: true, err: "", res: res }, crashed: false }
 }
 
 // How Rust shows an exit status (a status above 128 from the shell is a
@@ -836,10 +854,13 @@ fn field_shown(v: json.Json, key: Str) -> Str {
 
 // ---- the C compiler
 
-// Compile `c` to `out`, as `kei build` would for this machine at -O1: ""
-// on success, otherwise what the compiler wrote to standard error.
-fn compile_c(io: Io, c: Str, out: Str, errf: Str) -> Str {
-    let r = cc(io, c, out, errf, ["-O1"], "", "")
+// Compile `c` to `out`, as `kei build` would for this machine at the
+// optimization level `opt`: "" on success, otherwise what the compiler
+// wrote to standard error. A test harness is built at -O0 (see
+// `run_harness`): it is one large C file (25 MB for compiler/cli) that -O1
+// takes ten minutes to compile, and its tests run in seconds either way.
+fn compile_c(io: Io, c: Str, out: Str, errf: Str, opt: Str) -> Str {
+    let r = cc(io, c, out, errf, [opt], "", "")
     if r.ok {
         return ""
     }

@@ -673,6 +673,7 @@ fn cert_one(io: Io, path: Str, o: Opts) -> Int {
         solver = "z3 (bundled)"
     }
     var a = ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io)), "-n", o.n, "--seed", o.seed, "--depth", o.depth, "--max-states", o.max_states, "--sequences", o.sequences, "--steps", o.steps, "--kei-version", kei_version(), "--solver", solver]
+    a = plus_args(a, salt(io))
     a = flag(a, o.json, "--json")
     a = flag(a, o.spec_check, "--spec-check")
     return cert_cmd(io, push(a, path))

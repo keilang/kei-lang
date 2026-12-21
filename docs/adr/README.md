@@ -95,6 +95,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0090](0090-changes-that-need-approval.md) | 人の承認が要る変更を CI で止める | 採用 |
 | [0091](0091-assurance-scope.md) | CI が証明する範囲をツリーから決める | 採用 |
 | [0092](0092-update-expressions.md) | 値の一部を置き換える更新式 `with` | 採用 |
+| [0095](0095-faster-assurance-ci.md) | CI の assurance ジョブから重複した作業を除く | 採用 |
 
 ## 書き方
 
