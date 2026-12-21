@@ -126,7 +126,7 @@ pub fn explore_all(io: Io, path: Str, units: [load.Unit], b: Bounds) -> Explored
             return explored_err("cannot write " + cpath + ": " + fs.describe(err))
         }
     }
-    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"), "-O1")
+    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"))
     if built != "" {
         remove_all(io, dir, 4)
         return explored_err(built)
