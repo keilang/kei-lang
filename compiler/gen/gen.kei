@@ -1371,6 +1371,10 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         let a = borrow(&g, x, inspec, f)
         return ce("(" + a.c + ")." + n.text, field_type(g.prog, a.t, n.text))
     }
+    if n.kind == "with" {
+        let r = expr_with(&g, n, inspec, f)
+        return r
+    }
     if n.kind == "lit" {
         let si = find_struct(g.prog, n.text)
         var parts = ""
@@ -1966,6 +1970,83 @@ fn refinement_check(g: Prog, t: Str) -> Str {
         return "kt_" + t
     }
     return ""
+}
+
+// `b with { p = v, ... }` (V14): a copy of b, each place written in turn
+// (indexes, then the value, are computed before the write; an array on the
+// way is made unique first, as by an assignment).
+fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
+    requires f >= 0
+    decreases f * 4 + 3
+{
+    let ln = to_str(n.line)
+    let b = owned(&g, kid(n, 0), inspec, f)
+    let t = fresh(&g, "k_w")
+    var s = "({ " + cty(g.prog, b.t) + " " + t + " = " + b.c + "; "
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        let sn = nd(g, n.kids[i])
+        let m = len(sn.kids) - 1
+        var tis = array(0, "")
+        var j = 0
+        while j < m
+            invariant 0 <= j
+            decreases m - j
+        {
+            let pn = nd(g, sn.kids[j])
+            if pn.kind == "istep" {
+                let iv = borrow(&g, kid(pn, 0), inspec, f)
+                let ti = fresh(&g, "k_i")
+                s = s + "int64_t " + ti + " = " + iv.c + "; "
+                tis = push(tis, ti)
+            } else {
+                tis = push(tis, "")
+            }
+            j = j + 1
+        }
+        if m >= 0 {
+            let v = owned(&g, sn.kids[m], inspec, f)
+            let tv = fresh(&g, "k_v")
+            var lv = t
+            var ty = b.t
+            j = 0
+            while j < m && j < len(tis)
+                invariant 0 <= j
+                decreases m - j
+            {
+                let pn = nd(g, sn.kids[j])
+                if pn.kind == "fstep" {
+                    lv = "(" + lv + ")." + pn.text
+                    ty = field_type(g.prog, ty, pn.text)
+                } else {
+                    let e = elem(base(g.prog, ty))
+                    var se = "0"
+                    if has_rc(g.prog, e) {
+                        se = "kse_" + tid(g.prog, e)
+                    }
+                    s = s + lv + " = kei_unique(" + lv + ", " + se + ", " + ln + "); "
+                    lv = elem_ptr(g.prog, lv, tis[j], e, n.line, g.checked)
+                    ty = e
+                }
+                j = j + 1
+            }
+            s = s + cty(g.prog, ty) + " " + tv + " = " + v.c + "; "
+            let rc = refinement_check(g.prog, ty)
+            if g.checked && rc != "" {
+                s = s + "if (!(" + rc + "(" + tv + "))) kei_fail(" + c_str("the replaced part satisfies its type") + ", " + ln + "); "
+            }
+            let r = release(g.prog, lv, ty)
+            if r != "" {
+                s = s + r + " "
+            }
+            s = s + lv + " = " + tv + "; "
+        }
+        i = i + 1
+    }
+    return ce(s + t + "; })", b.t)
 }
 
 fn type_checks(inout g: Cg, ind: Int, t: Str, val: Str, what: Str, ln: Int) {

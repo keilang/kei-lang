@@ -1,0 +1,19 @@
+import "std/arrays"
+
+// Moves amt from one slot to another: the total stays the same.
+fn moved(xs: [Int], from: Int, to: Int, amt: Int) -> [Int]
+    requires 0 <= from && from < len(xs) && 0 <= to && to < len(xs) && from != to
+    requires 0 <= amt && amt <= 1000
+    requires -1000000 <= xs[from] && xs[from] <= 1000000 && -1000000 <= xs[to] && xs[to] <= 1000000
+    ensures result == xs with { [from] = xs[from] - amt, [to] = xs[to] + amt }
+    ensures arrays.sum_to(result, len(result)) == arrays.sum_to(xs, len(xs))
+{
+    let ys = xs with { [from] = xs[from] - amt }
+    arrays.sum_to_with(xs, from, xs[from] - amt, len(xs))
+    arrays.sum_to_with(ys, to, ys[to] + amt, len(ys))
+    return ys with { [to] = ys[to] + amt }
+}
+
+fn main(io: Io) {
+    println(io, moved([5, 6, 7], 0, 2, 3))
+}

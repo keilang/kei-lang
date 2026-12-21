@@ -1,119 +1,96 @@
 == examples/bank.kei
 fn credit
-  specification reads within bounds 12:41
-  array index in bounds 20:5
-  array index in bounds 20:39
-  integer overflow 20:51
-  array index in bounds 20:5
-  specification reads within bounds 13:40
-  postcondition 13:40
-  specification reads within bounds 14:35
-  postcondition 14:35
-  postcondition 15:34
-  specification reads within bounds 16:13
-  postcondition 16:13
-  specification reads within bounds 17:25
-  postcondition 17:25
+  specification reads within bounds 14:41
+  array index in bounds 18:5
+  array index in bounds 18:39
+  integer overflow 18:51
+  array index in bounds 18:5
+  specification reads within bounds 15:20
+  postcondition 15:20
 fn withdraw
-  array index in bounds 36:18
-  specification reads within bounds 28:20
-  postcondition 28:20
-  specification reads within bounds 29:20
-  postcondition 29:20
-  specification reads within bounds 30:21
-  postcondition 30:21
-  specification reads within bounds 31:30
-  postcondition 31:30
-  postcondition 32:29
-  postcondition 33:13
-  postcondition 34:20
-  array index in bounds 39:5
-  array index in bounds 39:39
-  integer overflow 39:51
-  array index in bounds 39:5
-  specification reads within bounds 28:20
-  postcondition 28:20
-  specification reads within bounds 29:20
-  postcondition 29:20
-  specification reads within bounds 30:21
-  postcondition 30:21
-  specification reads within bounds 31:30
-  postcondition 31:30
-  postcondition 32:29
-  specification reads within bounds 33:13
-  postcondition 33:13
-  specification reads within bounds 34:20
-  postcondition 34:20
+  array index in bounds 29:18
+  specification reads within bounds 26:20
+  postcondition 26:20
+  specification reads within bounds 27:15
+  postcondition 27:15
+  array index in bounds 32:5
+  array index in bounds 32:39
+  integer overflow 32:51
+  array index in bounds 32:5
+  specification reads within bounds 26:20
+  postcondition 26:20
+  specification reads within bounds 27:15
+  postcondition 27:15
 fn transfer
-  specification reads within bounds 47:42
-  precondition of `withdraw` 54:17
-  specification reads within bounds 48:20
-  postcondition 48:20
-  specification reads within bounds 49:20
-  postcondition 49:20
-  specification reads within bounds 50:20
-  postcondition 50:20
-  specification reads within bounds 51:21
-  postcondition 51:21
-  postcondition 52:29
-  precondition of `credit` 58:9
-  precondition of `credit` 58:9
-  precondition of `credit` 58:9
-  specification reads within bounds 48:20
-  postcondition 48:20
-  specification reads within bounds 49:20
-  postcondition 49:20
-  specification reads within bounds 50:20
-  postcondition 50:20
-  specification reads within bounds 51:21
-  postcondition 51:21
-  postcondition 52:29
+  specification reads within bounds 40:42
+  precondition of `withdraw` 47:17
+  specification reads within bounds 41:20
+  postcondition 41:20
+  specification reads within bounds 42:20
+  postcondition 42:20
+  specification reads within bounds 43:20
+  postcondition 43:20
+  specification reads within bounds 44:21
+  postcondition 44:21
+  postcondition 45:29
+  precondition of `credit` 51:9
+  precondition of `credit` 51:9
+  precondition of `credit` 51:9
+  specification reads within bounds 41:20
+  postcondition 41:20
+  specification reads within bounds 42:20
+  postcondition 42:20
+  specification reads within bounds 43:20
+  postcondition 43:20
+  specification reads within bounds 44:21
+  postcondition 44:21
+  postcondition 45:29
 fn overdraft_is_refused
+  array length is non-negative 56:70
+  precondition of `withdraw` 57:14
+  assertion 58:12
+  specification reads within bounds 59:34
+  assertion 59:34
+fn the_whole_balance_can_be_withdrawn
   array length is non-negative 63:70
   precondition of `withdraw` 64:14
   assertion 65:12
   specification reads within bounds 66:34
   assertion 66:34
-fn the_whole_balance_can_be_withdrawn
-  array length is non-negative 70:70
-  precondition of `withdraw` 71:14
-  assertion 72:12
+fn credit_leaves_other_accounts_alone
+  precondition of `credit` 71:13
+  precondition of `credit` 71:13
+  precondition of `credit` 71:13
+  specification reads within bounds 72:34
+  assertion 72:34
   specification reads within bounds 73:34
   assertion 73:34
-fn credit_leaves_other_accounts_alone
-  precondition of `credit` 78:13
-  precondition of `credit` 78:13
-  precondition of `credit` 78:13
-  specification reads within bounds 79:34
-  assertion 79:34
-  specification reads within bounds 80:34
-  assertion 80:34
-  specification reads within bounds 81:19
-  assertion 81:19
+  specification reads within bounds 74:19
+  assertion 74:19
 fn transfer_moves_money
-  array length is non-negative 85:102
+  array length is non-negative 78:102
+  precondition of `transfer` 79:14
+  precondition of `transfer` 79:14
+  precondition of `transfer` 79:14
+  assertion 80:12
+  specification reads within bounds 81:40
+  assertion 81:40
+fn a_refused_transfer_changes_nothing
+  array length is non-negative 85:101
   precondition of `transfer` 86:14
   precondition of `transfer` 86:14
   precondition of `transfer` 86:14
   assertion 87:12
   specification reads within bounds 88:40
   assertion 88:40
-fn a_refused_transfer_changes_nothing
-  array length is non-negative 92:101
-  precondition of `transfer` 93:14
-  precondition of `transfer` 93:14
-  precondition of `transfer` 93:14
-  assertion 94:12
-  specification reads within bounds 95:40
-  assertion 95:40
 fn main
-  precondition of `credit` 100:13
-  precondition of `credit` 100:13
-  precondition of `credit` 100:13
-  integer overflow 101:14
-  array index in bounds 101:5
-  array index in bounds 102:27
-  array index in bounds 103:27
+  precondition of `credit` 93:13
+  precondition of `credit` 93:13
+  precondition of `credit` 93:13
+  integer overflow 94:14
+  array index in bounds 94:5
+  array index in bounds 95:27
+  array index in bounds 96:27
 == examples/bugs.kei
 fn abs
   integer overflow in negation 7:16

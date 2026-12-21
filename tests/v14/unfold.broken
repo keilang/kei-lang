@@ -1,0 +1,13 @@
+struct P { x: Int, y: Int }
+
+fn moved(p: P) -> P {
+    var q = p
+    q.x = 0
+    return q
+}
+
+fn same(p: P) -> P
+    ensures result == moved(p)
+{
+    return p with { x = 0 }
+}

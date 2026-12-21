@@ -206,7 +206,8 @@ pub struct Reason {
 pub fn reasons() -> [Reason] {
     var rs = array(0, Reason { code: "", name: "", meaning: "" })
     rs = push(rs, Reason { code: "K0208", name: "spec_only_in_code", meaning: "a specification-only construct (`spec fn`, `pre`) used in code" })
-    rs = push(rs, Reason { code: "K0208", name: "impure_in_spec", meaning: "a function or `println` that is not pure, or changes its `inout` arguments, used in a specification" })
+    rs = push(rs, Reason { code: "K0208", name: "impure_in_spec", meaning: "a function that takes a capability, `println`, or a function that changes its `inout` arguments, used in a specification" })
+    rs = push(rs, Reason { code: "K0208", name: "not_expression_body", meaning: "a function whose body is not `{ return <expr> }` used in a specification, which cannot unfold it" })
     rs = push(rs, Reason { code: "K0208", name: "lemma_call", meaning: "a lemma called inside an expression instead of as a statement" })
     rs = push(rs, Reason { code: "K0229", name: "binding", meaning: "a scope, task or channel bound the wrong way (`var` instead of `let`, a spawn or `channel` not in a `let` of its own, `cancel()` not a statement)" })
     rs = push(rs, Reason { code: "K0229", name: "used_as_value", meaning: "a scope, task or channel stored, returned, passed or used other than as intended" })

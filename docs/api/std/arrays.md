@@ -8,6 +8,7 @@ std/arrays: verified helpers for arrays.
 - [`contains_spec`](#contains_spec)
 - [`count_where`](#count_where)
 - [`folded`](#folded)
+- [`sum_to`](#sum_to)
 - [`occurrences`](#occurrences)
 - [`is_permutation`](#is_permutation)
 - [`sorted_by`](#sorted_by)
@@ -24,6 +25,7 @@ std/arrays: verified helpers for arrays.
 - [`par_map`](#par_map)
 - [`sort`](#sort)
 - [`sort_by_key`](#sort_by_key)
+- [`sum_to_with`](#sum_to_with)
 
 ## Specifications
 
@@ -68,6 +70,18 @@ pub spec fn folded<T, A>(xs: [T], n: Int, init: A, f: fn(A, T) -> A) -> A
 ```
 
 init combined with the first n elements from the left: f(...f(f(init, xs[0]), xs[1])..., xs[n - 1]).
+
+### `sum_to`
+
+```kei
+pub spec fn sum_to(xs: [Int], n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+```
+
+The sum of the first n elements.
 
 ### `occurrences`
 
@@ -248,3 +262,17 @@ pub fn sort_by_key<T, K: Ord>(xs: [T], key: fn(T) -> K) -> [T]
 The elements in the order of their keys, for an order other than the
 type's own: `sort_by_key(people, fn(p: Person) -> Int { return p.age })`.
 Several keys are one key of a struct type that declares `Ord`.
+
+## Lemmas
+
+### `sum_to_with`
+
+```kei
+pub lemma fn sum_to_with(xs: [Int], i: Int, v: Int, n: Int)
+    requires 0 <= i && i < len(xs) && 0 <= n && n <= len(xs)
+    ensures sum_to(xs with { [i] = v }, n) == (if i < n { sum_to(xs, n) + v - xs[i] } else { sum_to(xs, n) })
+    decreases n
+```
+
+Replacing the element at i by v changes the sum of a prefix that holds
+it by v - xs[i], and leaves the sum of a shorter prefix as it was.

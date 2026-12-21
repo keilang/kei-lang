@@ -1,0 +1,49 @@
+struct P { x: Int, y: Int }
+struct Line { a: P, b: P, tags: [Int] }
+type Small = Int where self >= 0 && self < 100
+struct Box { s: Small, xs: [Small] }
+
+fn moved(l: Line, d: Int) -> Line
+    requires -1000 <= d && d <= 1000
+    requires -1000 <= l.a.x && l.a.x <= 1000
+    ensures result == l with { a.x = l.a.x + d }
+{
+    return l with { a.x = l.a.x + d }
+}
+
+fn tagged(l: Line, i: Int, v: Int) -> Line
+    requires 0 <= i && i < len(l.tags)
+    ensures result.tags[i] == v && len(result.tags) == len(l.tags)
+    ensures result == l with { tags[i] = v }
+{
+    let r = l with { tags[i] = v, b = P { x: 1, y: 2 } }
+    return r with { b = l.b }
+}
+
+fn bumped(xs: [Int], i: Int) -> [Int]
+    requires 0 <= i && i < len(xs) && xs[i] < 1000
+    ensures result == xs with { [i] = xs[i] + 1 }
+{
+    var ys = xs
+    ys[i] = ys[i] + 1
+    return ys
+}
+
+fn main(io: Io) {
+    let l = Line { a: P { x: 1, y: 2 }, b: P { x: 3, y: 4 }, tags: [7, 8, 9] }
+    let m = moved(l, 10)
+    let t = tagged(m, 2, 5)
+    let u = t with { a.y = 42, tags[0] = t.tags[1] + 100 }
+    println(io, l.a.x)
+    println(io, m.a.x)
+    println(io, t.tags)
+    println(io, u.a.y)
+    println(io, u.tags)
+    println(io, l.tags)
+    let zs = bumped([1, 2, 3], 1)
+    println(io, zs)
+    let bx = Box { s: 5, xs: [1, 2] }
+    let by = bx with { xs[1] = 99, s = 7 }
+    println(io, by.xs)
+    println(io, bx.xs)
+}

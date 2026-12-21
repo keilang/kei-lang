@@ -1,0 +1,24 @@
+type Small = Int where self >= 0 && self < 100
+struct Box { s: Small, xs: [Small] }
+
+fn oob(xs: [Int], i: Int) -> [Int] {
+    return xs with { [i] = 0 }
+}
+
+fn spec_oob(xs: [Int], i: Int) -> Bool
+    ensures result == (xs == xs with { [i] = 0 })
+{
+    return true
+}
+
+fn refine(b: Box, v: Int) -> Box
+    requires 0 <= v
+{
+    return b with { s = v }
+}
+
+fn refine_el(b: Box, v: Int) -> Box
+    requires 0 <= v && v < 100 && len(b.xs) > 0
+{
+    return b with { xs[0] = v + 1 }
+}

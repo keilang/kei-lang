@@ -3538,6 +3538,10 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         let t = expr_lit(&c, k, n, want, md, f)
         return t
     }
+    if n.kind == "with" {
+        let t = expr_with(&c, n, want, md, f)
+        return t
+    }
     if n.kind == "is" {
         let en = scrut_enum(&c, kid(n, 0), md, f)
         if en != "" {
@@ -4509,6 +4513,63 @@ fn expr_index(inout c: Ck, n: parse.Node, md: Int, g: Int) -> Str
     }
     err(&c, "K0202", a, "cannot index into " + b)
     return ""
+}
+
+// `b with { p = v, ... }` (V14): b's type, each v of the type at its place.
+fn expr_with(inout c: Ck, n: parse.Node, want: Str, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 10
+{
+    c.want = want
+    let t = expr(&c, kid(n, 0), md, g)
+    var i = 1
+    while i < len(n.kids)
+        invariant 1 <= i
+        decreases len(n.kids) - i
+    {
+        let sn = nd(c, n.kids[i])
+        var cur = t
+        var j = 0
+        while j < len(sn.kids) - 1
+            invariant 0 <= j
+            decreases len(sn.kids) - j
+        {
+            let pk = sn.kids[j]
+            let pn = nd(c, pk)
+            if pn.kind == "istep" {
+                c.want = "Int"
+                let ti = expr(&c, kid(pn, 0), md, g)
+                if is_secret(ti) {
+                    errr(&c, "K0241", "index", kid(pn, 0), "a secret value is used as an index",
+                        "the memory a program reads shows in its timing (caches); " + declassify_hint())
+                } else if ti != "" && !compatible(c, "Int", ti) {
+                    mismatch(&c, kid(pn, 0), "Int", ti)
+                }
+                if cur != "" {
+                    let b = base(c.prog, cur)
+                    if is_array(b) {
+                        cur = elem(top_array(c.prog, cur, small(len(c.prog.types)) + 1))
+                    } else {
+                        err(&c, "K0202", pk, "cannot replace an element of " + b + " (only arrays have elements to replace)")
+                        cur = ""
+                    }
+                }
+            } else if cur != "" {
+                cur = field_type(&c, cur, pn.text, pk)
+            }
+            j = j + 1
+        }
+        if len(sn.kids) > 0 {
+            let v = sn.kids[len(sn.kids) - 1]
+            if cur != "" {
+                expect_ty(&c, v, cur, md, g)
+            } else {
+                let ignored = expr(&c, v, md, g)
+            }
+        }
+        i = i + 1
+    }
+    return t
 }
 
 fn field_of(s: SDecl, f: Str) -> Str {
@@ -5498,9 +5559,12 @@ fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
             errq(&c, "K0208", "spec_only_in_code", k, "spec fn " + q(name) + " can only be used in specifications")
         }
     } else if md == 1 {
-        if (f.kind == "extern" && !pure) || (f.kind == "function" && (f.ebody < 0 || !pure)) {
-            errr(&c, "K0208", "impure_in_spec", k, q(name) + " cannot be used in a specification",
+        if (f.kind == "extern" || f.kind == "function") && !pure {
+            errr(&c, "K0208", "impure_in_spec", k, q(name) + " takes a capability and cannot be used in a specification",
                 "only `spec fn`s and pure functions whose body is `{ return <expr> }` can appear in contracts")
+        } else if f.kind == "function" && f.ebody < 0 {
+            errr(&c, "K0208", "not_expression_body", k, q(name) + " has a body of statements, which a specification cannot unfold",
+                "write its body as `{ return <expr> }` (an `if` expression or `b with { ... }` often does it), or state the fact as a `spec fn`")
         }
     } else if !pure {
         err(&c, "K0209", k, "assertions may only call pure functions")

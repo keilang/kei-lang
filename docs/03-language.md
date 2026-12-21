@@ -129,6 +129,8 @@ if t is Freeze { ... }
 ```
 
 `match` は網羅的でなければなりません（K0214）。`_` で残りをまとめて受けられます。
+
+`b with { accounts[i].balance = v, fees = [] }` は、`b` のうち並べた場所（フィールドと添字をたどった先）だけを、左から順に置き換えた新しい値です。`b` 自身は変わりません。添字は `a[i]` と同じく範囲内であることが証明義務になり、置き換える値は場所の型（篩型を含む）を満たす必要があります。仕様でもコードでも使え、`ensures result == b with { ... }` と書けば、何が変わり、ほかは何も変わらないことを 1 本の `ensures` で表せます。変数そのものを書き換えるときは代入（`b.fees = []`）を使い、新しい値が要るとき（契約、`return`、別の変数の初期値）に `with` を使います。`with` は値の後ろに `{` が続くときだけ特別な意味を持つ語で、予約語ではありません（[ADR 0092](adr/0092-update-expressions.md)）。
 コードの中の `==` と `!=` は `Eq` を満たす型（`Int`・`F64`・`Bool`・`Str`・`U64`、それらだけからなる構造体・列挙型。下の「制約」を参照）に使えます。仕様の中（`requires`・`ensures`・`invariant`・`assert`・`spec fn`）では、構造体・列挙型・配列・型パラメータの値を含むすべての型で使え、フィールドごと・要素ごとの構造的等価を意味します（[ADR 0013](adr/0013-structural-equality-in-contracts.md)）。
 
 ### ジェネリクス
@@ -407,7 +409,7 @@ fn name(a: Int, b: Bool) -> Int
 
 - 仕様式（`requires` / `ensures` / `invariant` / `assert`）では `==>`、`forall i in lo..hi: e`、`exists`、`match` 式が使えます。仕様の算術は数学的整数（上限なし）です。仕様の中で読む添字や `substr` の範囲も（再帰する `spec fn` の本体ではどの引数に対しても）配列や文字列の範囲内でなければなりません。コードと同じく、`&&`・`==>`・`||`・`if`・`match` と量化子の範囲がその前提になります。仕様の中で呼ぶ関数は、その `requires` と引数の型を満たす必要があります。再帰しない `spec fn` は使った場所で調べます。篩型の述語も範囲内で読む必要があります。たとえば `[3]` を返す関数の `ensures result[1] == 3` は、「specification reads within bounds」を証明できない誤り（`K0301`）になります。
 - 式としての `if c { a } else { b }`（`else` は必須、`else if` で続けられる）と、`Bool` に対する `match b { true => ..., false => ... }` は、通常の式でも再帰 `spec fn` の場合分けでも使えます（[ADR 0015](adr/0015-if-expressions-and-typed-empty-arrays.md)）。
-- 仕様から呼べるのは `spec fn` と、本体が `{ return <式> }` だけの純粋関数です。後者は仕様の中で定義が展開されます。
+- 仕様から呼べるのは `spec fn` と、本体が `{ return <式> }` だけの純粋関数です。後者は仕様の中で定義が展開されます。それ以外の関数を呼ぶと `K0208` になります。理由（`reason`）は、本体が文なら `not_expression_body`、ケイパビリティを受け取る関数なら `impure_in_spec` です。本体は `if` 式や `with` を使えば 1 つの式で書けることが多いです。
 - 実行コードからの呼び出しはモジュラーに検証されます（呼び出し先の `requires` を証明し、`ensures` を仮定します）。
 
 ### 再帰と停止性
@@ -460,7 +462,7 @@ fn outside(t: Tree, lo: Int, hi: Int, x: Int)
 ```kei fragment
 fn bump(inout c: Counter, by: Int)
     requires 0 <= by && by <= 100 && 0 <= c.n && c.n <= 1000000
-    ensures c.n == old(c).n + by
+    ensures c == old(c) with { n = old(c).n + by }
 {
     c.n = c.n + by
 }
@@ -473,7 +475,7 @@ fn main() {
 ```
 
 - `ensures` の中では `c` は終了時の値、`old(c)` は呼び出し時の値です。`requires` の `c` は呼び出し時の値です。
-- 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` だけです。
+- 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` だけです。変わらない部分も書く必要がありますが、`old(c) with { ... }` を使えば変わる部分と合わせて 1 本で書けます。
 - `&x` を含む呼び出しは単独の文（`f(&x)`、`let r = f(&x)`、`y = f(&x)`）に限ります。同じ呼び出しの他の引数に `x` を書くことはできません（エイリアスの禁止、K0217）。
 - `inout` 引数を持つ関数は仕様の中では呼べず、PBT の対象にもなりません。
 
@@ -664,7 +666,7 @@ fn triangle(n: Int) -> Int
 
 ## 文
 
-`let x = e` / `var x = e` / `x = e` / `x[i] = e` / `x.f = e` / `x.items[i].balance = e`（入れ子の代入）/ `if c { } else if c { } else { }` / `match e { P => { } }` / `return e` / `assert e` / 関数呼び出し
+`let x = e` / `var x = e` / `x = e` / `x[i] = e` / `x.f = e` / `x.items[i].balance = e`（入れ子の代入。式で書くなら `x with { items[i].balance = e }`）/ `if c { } else if c { } else { }` / `match e { P => { } }` / `return e` / `assert e` / 関数呼び出し
 
 ```kei fragment
 while cond

@@ -94,6 +94,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0089](0089-tracking-contract-strength.md) | 仕様の強さを週次で測り、誤った実装の一覧で確かめる | 採用 |
 | [0090](0090-changes-that-need-approval.md) | 人の承認が要る変更を CI で止める | 採用 |
 | [0091](0091-assurance-scope.md) | CI が証明する範囲をツリーから決める | 採用 |
+| [0092](0092-update-expressions.md) | 値の一部を置き換える更新式 `with` | 採用 |
 
 ## 書き方
 

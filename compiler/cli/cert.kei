@@ -1226,7 +1226,7 @@ fn pop_last(xs: [Int]) -> [Int] {
 }
 
 // The calls in a contract expression (calls, operators, fields, `is`, indexes, quantifiers, array and struct
-// literals and `match`), in order.
+// literals, `with` and `match`), in order.
 fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
     requires fuel >= 0
     decreases fuel
@@ -1281,7 +1281,8 @@ fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
         return
     } else if h == "forall" || h == "exists" {
         from = 2
-    } else if !(h == "neg" || h == "not" || h == "bin" || h == "field" || h == "is" || h == "index" || h == "array") {
+    } else if !(h == "neg" || h == "not" || h == "bin" || h == "field" || h == "is" || h == "index" || h == "array"
+        || h == "with" || h == "set" || h == "istep") {
         return
     }
     var i = from
