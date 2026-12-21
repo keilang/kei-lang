@@ -7,6 +7,13 @@ on:
 
 # kei is built from the seed, the C that keifront made of itself, with
 # tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072).
+# A new push to a pull request cancels the checks of the push before it,
+# which frees runners (macOS ones are scarce). Every push to main runs to
+# the end: pull requests use the certificates and results it leaves.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test-linux:
     name: Linux cases (${{ matrix.shard }})
