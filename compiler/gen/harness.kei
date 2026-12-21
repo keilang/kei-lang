@@ -1031,6 +1031,12 @@ pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
         i = i + 1
     }
     let ss = unsigned_text(seed)
+    // `main` calls every test function in turn and is as long as all of
+    // them together (55,000 lines for compiler/cli); optimizing it took most
+    // of the ten minutes -O1 spent on such a harness, and nothing in it is
+    // run often enough to gain from it. The functions under test and their
+    // checks are still compiled at -O1.
+    o = o + "#if defined(__clang__)\n__attribute__((optnone))\n#elif defined(__GNUC__)\n__attribute__((optimize(\"O0\")))\n#endif\n"
     o = o + "int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
     // `--outputs NAME...`: the seeds and then the random inputs of each named
     // function, one line each with what it returned (roadmap X9)

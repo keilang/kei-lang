@@ -176,7 +176,7 @@ fn usage() -> Str {
     u = u + "                                              (NAME.spec for a file); while it exists every command\n"
     u = u + "                                              stops on a difference (K0604). Run it only after a\n"
     u = u + "                                              human has reviewed the change\n"
-    u = u + "  kei review [PATH...] [--base REF] [--markdown | --json]\n"
+    u = u + "  kei review [PATH...] [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json]\n"
     u = u + "                                              what a human must read in a change (contract and\n"
     u = u + "                                              spec changes, lowered assurance, escapes) and what\n"
     u = u + "                                              the machine already checked, against REF's merge base\n"
@@ -673,6 +673,7 @@ fn cert_one(io: Io, path: Str, o: Opts) -> Int {
         solver = "z3 (bundled)"
     }
     var a = ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io)), "-n", o.n, "--seed", o.seed, "--depth", o.depth, "--max-states", o.max_states, "--sequences", o.sequences, "--steps", o.steps, "--kei-version", kei_version(), "--solver", solver]
+    a = plus_args(a, salt(io))
     a = flag(a, o.json, "--json")
     a = flag(a, o.spec_check, "--spec-check")
     return cert_cmd(io, push(a, path))

@@ -45,7 +45,7 @@ build and check:
                                               (NAME.spec for a file); while it exists every command
                                               stops on a difference (K0604). Run it only after a
                                               human has reviewed the change
-  kei review [PATH...] [--base REF] [--markdown | --json]
+  kei review [PATH...] [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json]
                                               what a human must read in a change (contract and
                                               spec changes, lowered assurance, escapes) and what
                                               the machine already checked, against REF's merge base
