@@ -10,7 +10,7 @@ description: Summarize what a person must read in a Kei pull request (kei review
 ## Steps
 
 1. Run `kei review --json` in the repository (add `--base REF` if the base is not `origin/main`). Read every entry of `needs_approval` and `read`, with its `id`.
-2. Write the summary in plain words, a few sentences to one short paragraph per topic:
+2. Write the summary in plain words, in the language the person uses with you, short enough that they can decide from the card alone without opening the pull request. Lead with each approval line: what changed and why it is safe (or what they should check). Then, a few sentences to one short paragraph per topic:
    - what the change does and why, as far as the items show it;
    - for each approval line and each item, what the reader should look at, citing it by id in brackets, such as `[A1]` or `[R3]`;
    - what the machine already checked (`machine_checked`), in one sentence.
