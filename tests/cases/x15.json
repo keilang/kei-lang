@@ -70,5 +70,16 @@
     }
    }
   }
+ },
+ {
+  "name": "markers quoted inside a line are not the summary's markers",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/requires 0 <= a \\&\\& a <= 100 \\&\\& 0 <= b \\&\\& b <= 100/requires 0 <= a \\&\\& a <= 50 \\&\\& 0 <= b \\&\\& b <= 100/' lib/lib.kei && rm lib/lib.kei.bak\nprintf 'Put it between `<!-- kei-summary -->` and `<!-- /kei-summary -->`.\\r\\n<!-- kei-summary -->\\r\\nNarrower [A1] [R1].\\r\\n<!-- /kei-summary -->\\r\\n' > s.md\n$KEI review --base HEAD --json --summary s.md --require-summary",
+  "exit": 0,
+  "json": {
+   "summary": {
+    "text": "Narrower [A1] [R1].",
+    "complete": true
+   }
+  }
  }
 ]

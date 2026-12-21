@@ -2228,20 +2228,34 @@ fn summary_complete(sm: RvSummary) -> Bool {
     return sm.has && len(sm.missing) == 0 && len(sm.unknown) == 0
 }
 
-// The summary in t: the text between the markers, or all of t.
+// The summary in t: the lines between a line `<!-- kei-summary -->` and a
+// line `<!-- /kei-summary -->` (markers quoted inside a line do not count),
+// or all of t when there is no such line.
 fn summary_text(t: Str) -> Str {
-    let open = "<!-- kei-summary -->"
-    let close = "<!-- /kei-summary -->"
-    let a = find(t, open)
-    if a < 0 {
+    let ls = lines(t)
+    var inside = false
+    var found = false
+    var o = ""
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let l = trim(ls[i])
+        if !inside && !found && l == "<!-- kei-summary -->" {
+            inside = true
+            found = true
+        } else if inside && l == "<!-- /kei-summary -->" {
+            inside = false
+        } else if inside {
+            o = o + ls[i] + "\n"
+        }
+        i = i + 1
+    }
+    if !found {
         return trim(t)
     }
-    let rest = substr(t, a + len(open), len(t))
-    let b = find(rest, close)
-    if b < 0 {
-        return trim(rest)
-    }
-    return trim(substr(rest, 0, b))
+    return trim(o)
 }
 
 // The ids cited in t: each `[A<n>]` or `[R<n>]`.
