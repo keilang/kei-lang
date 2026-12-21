@@ -829,8 +829,14 @@ fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n:
                     ms = push(ms, member("input", input))
                     ms = push(ms, member("line", value_of(r, "line")))
                     ms = push(ms, member("message", value_of(r, "message")))
-                    ms = push(ms, member("note", text("confirmed by running it: `" + name + "(" + shown + ")` fails at line "
-                        + field_shown(r, "line") + ": " + member_text(r, "message"))))
+                    var note = "confirmed by running it: `" + name + "(" + shown + ")` fails at line " + field_shown(r, "line") + ": " + member_text(r, "message")
+                    if field_shown(r, "line") != dline {
+                        // the run checks the `ensures` in order and stops at
+                        // the first one broken
+                        note = "confirmed by running it: `" + name + "(" + shown + ")` breaks the contract, first at line " + field_shown(r, "line") + ": "
+                            + member_text(r, "message") + " (the run stops at the first `ensures` broken; fix that one, then verify again for line " + dline + ")"
+                    }
+                    ms = push(ms, member("note", text(note)))
                     rp = json.Obj(ms)
                 } else if pbt_here && pbt >= 0 && pbt < len(res) {
                     let v = res[pbt]

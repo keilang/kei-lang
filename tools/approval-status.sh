@@ -20,8 +20,28 @@ else
         --jq '[.[] | select(.body | startswith("<!-- kei-review -->"))][0].body // ""')
 fi
 kinds=$(printf '%s\n' "$review" | sed -n 's/^<!-- needs-approval: \(.*\) -->$/\1/p' | head -1)
+# Roadmap X16: with a kei.review, the line <!-- review-level: L --> decides.
+level=$(printf '%s\n' "$review" | sed -n 's/^<!-- review-level: \([a-z]*\) -->$/\1/p' | head -1)
 labels=$(gh api "repos/$repo/issues/$pr/labels" --jq '.[].name')
-if [ -z "$kinds" ]; then
+if [ "$level" = trust ]; then
+    state=success
+    desc="trust mode: proved and nothing for a person to read; no person's review"
+    gh api "repos/$repo/issues/$pr/labels" -f "labels[]=human-review-skipped" > /dev/null || true
+elif [ -n "$level" ]; then
+    gh api -X DELETE "repos/$repo/issues/$pr/labels/human-review-skipped" > /dev/null 2>&1 || true
+    if printf '%s\n' "$labels" | grep -qx human-approved; then
+        state=success
+        desc="approved by a person ($level)"
+    else
+        state=failure
+        if [ "$level" = strict ]; then
+            desc="strict: a person reads the diff and adds the label human-approved"
+        else
+            desc="needs a person's approval (label human-approved)"
+        fi
+        [ -z "$kinds" ] || desc="$desc: $kinds"
+    fi
+elif [ -z "$kinds" ]; then
     state=success
     desc="nothing needs a person's approval"
 elif printf '%s\n' "$labels" | grep -qx human-approved; then

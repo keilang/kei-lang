@@ -455,12 +455,15 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **P4** 再帰的な型の箱を参照カウントと値だけの表現にする（`trees` が C の約 1.4 倍に）
 - [x] **X12** 求めた件数を試せなかった PBT を「通った」と表示せず、`kei cert` と `--allow-tested` の証拠にも数えない
 - [x] **X13** 仕様・公開契約・`extern`・ケイパビリティ・検証器・ランタイム・seed・CI の変更は、人がラベル `human-approved` を付けるまで CI のステータスを失敗にする
+- [x] **X16** レビューの段階を `kei.review` で選べる: trust（すべて証明済みで人が読む項目がなければ自動）、normal（確認カードで承認）、strict（差分を読んで承認）
+- [x] **X15** `kei review` の項目を AI が要約し、人は確認カードで承認するだけで済む（要約がすべての項目を引いているかは `kei review --summary` が確かめる）
 - [x] **V16** CI が証明するパッケージを `std/` と `compiler/` から自動で列挙し、証明書が 1 つでも欠けたら失敗にする（外すものは理由付きで明示）
 - [x] **V14** 値の一部を置き換える更新式 `b with { accounts[i].balance = v }`（契約でもコードでも使え、「ほかは変わらない」を 1 本の `ensures` で書ける）
 - [x] **V13** 証明の打ち切りを Z3 の資源上限で決め、同じ版の Z3 ならどの機械でも同じ判定にする
 - [x] **V15** 仕様の強さ（`--spec-check`）を週次で測り、わざと誤らせた実装が証明に失敗することを CI で確かめる
 - [x] **L10** `for i in lo..hi`: 範囲の不変条件と `decreases` を書かずに済む `while` の糖衣
 - [x] **S11** `std/strings` の `split`・`fields`・`cut`・`index` の契約を強め、`std/math.checked_add` と MCP の `kei_doc` を足す
+- [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D12** 組み込みと同じ名前の関数（`push` など）には、その旨を伝えるエラーを 1 つだけ出す
 - [x] **D11** 使われていない非公開の型と関数に警告（`K0242`）を出す
 - [x] **D10** 台帳の例で関数をつなげて使えるようにし、`inout` を 2 つ取る例と、篩型と `if` の使い分けを仕様に足す
@@ -475,7 +478,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 
 ## 開発
 
-Kei は主に AI（Claude）が開発しています。コード・証明・テスト・ドキュメントの大半は AI が書き、人が確認するのは、設計判断と、証明の前提に触れる変更に絞っています。凍結した仕様、公開契約、`extern`、ケイパビリティ、検証器、ランタイム、seed、CI のいずれかを変える PR は、人がラベル `human-approved` を付けるまで CI が通りません（[ADR 0090](docs/adr/0090-changes-that-need-approval.md)）。
+Kei は主に AI（Claude）が開発しています。コード・証明・テスト・ドキュメントの大半は AI が書き、人が確認するのは、設計判断と、証明の前提に触れる変更に絞っています。凍結した仕様、公開契約、`extern`、ケイパビリティ、検証器、ランタイム、seed、CI のいずれかを変える PR は、人がラベル `human-approved` を付けるまで CI が通りません（[ADR 0090](docs/adr/0090-changes-that-need-approval.md)）。人は、AI が `kei review` の項目をまとめた要約を確認カードで読んで承認します（[ADR 0093](docs/adr/0093-review-summary-card.md)）。どこまで人が見るかは `kei.review` で 3 段階から選べます。すべて証明済みで人が読む項目がない変更は人の確認なしで通し（trust）、そのことをラベル `human-review-skipped` とマージコミットに記録します。普通の変更はカードで承認し（normal）、大事な変更は差分を読んで承認します（strict）（[ADR 0094](docs/adr/0094-review-levels.md)）。
 
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*.json の全ケース（例題の証明・PBT・ビルド・エラーコード・セルフホスト）

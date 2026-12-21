@@ -80,16 +80,16 @@ not depend on the machine, so they compare well across commits ([ADR 0077](../do
 <!-- bench:results:begin -->
 | bench | what it measures | Kei | C | Go | Rust | Zig | Kei binary (bytes) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| sieve | array loops (sieve of Eratosthenes) | 0.23 s | 0.20 s | 0.23 s | 0.19 s | 0.18 s | 8944 |
-| records | in-place updates on an array of structs | 0.17 s | 0.22 s | 0.22 s | 0.15 s | 0.13 s | 12000 |
-| strings | string building and scanning | 0.22 s | 0.97 s | 0.58 s | 0.54 s | 0.44 s | 11664 |
+| sieve | array loops (sieve of Eratosthenes) | 0.22 s | 0.18 s | 0.22 s | 0.18 s | 0.17 s | 8944 |
+| records | in-place updates on an array of structs | 0.17 s | 0.21 s | 0.20 s | 0.14 s | 0.12 s | 12000 |
+| strings | string building and scanning | 0.20 s | 0.91 s | 0.54 s | 0.52 s | 0.41 s | 11664 |
 | maps | hash maps with string and integer keys | 0.38 s | — | 0.50 s | — | — | 25216 |
-| hashmap | generic hash map with struct keys | 0.33 s | — | 0.42 s | — | — | 24208 |
-| trees | allocating and walking recursive trees | 0.09 s | 0.14 s | 0.12 s | — | — | 8736 |
-| msort | merge sort of a million integers | 0.44 s | 0.42 s | 0.43 s | — | — | 9776 |
-| collatz | integer arithmetic (Collatz chains) | 0.49 s | 0.49 s | 0.61 s | — | — | 5344 |
-| json | parsing and encoding JSON (std/json) | 0.46 s | — | 0.49 s | — | — | 39488 |
-| http | parsing requests and writing responses (std/http) | 0.18 s | — | 0.68 s | — | — | 41024 |
+| hashmap | generic hash map with struct keys | 0.32 s | — | 0.46 s | — | — | 24208 |
+| trees | allocating and walking recursive trees | 0.09 s | 0.12 s | 0.11 s | — | — | 8736 |
+| msort | merge sort of a million integers | 0.41 s | 0.38 s | 0.40 s | — | — | 9776 |
+| collatz | integer arithmetic (Collatz chains) | 0.45 s | 0.45 s | 0.57 s | — | — | 5344 |
+| json | parsing and encoding JSON (std/json) | 0.45 s | — | 0.46 s | — | — | 39488 |
+| http | parsing requests and writing responses (std/http) | 0.16 s | — | 0.62 s | — | — | 41024 |
 
-Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `7baee23d9088`. A dash means there is no reference in that language.
+Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `18bfbb4e9dda`. A dash means there is no reference in that language.
 <!-- bench:results:end -->

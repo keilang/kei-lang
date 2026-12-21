@@ -1,0 +1,106 @@
+[
+ {
+  "name": "without kei.review there is no review level",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json | grep -c review_level",
+  "exit": 1,
+  "stdout": "0\n"
+ },
+ {
+  "name": "trust: a proved body change with nothing to read needs no person",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "review_level": {
+    "level": "trust",
+    "reasons": []
+   }
+  }
+ },
+ {
+  "name": "trust: a changed public contract is raised to normal",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/requires 0 <= a \\&\\& a <= 100 \\&\\& 0 <= b \\&\\& b <= 100/requires 0 <= a \\&\\& a <= 50 \\&\\& 0 <= b \\&\\& b <= 100/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "review_level": {
+    "level": "normal",
+    "reasons": {
+     "$some": "changes need a person's approval"
+    }
+   }
+  }
+ },
+ {
+  "name": "trust: a file no proof covers is raised to normal unless a path names it",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\necho x > NOTES.md\n$KEI review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "review_level": {
+    "level": "normal",
+    "reasons": {
+     "$some": "files no proof covers: NOTES.md"
+    }
+   }
+  }
+ },
+ {
+  "name": "trust: a path rule may keep a file at trust",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level trust\\npath NOTES.md trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\necho x > NOTES.md\n$KEI review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "review_level": {
+    "level": "trust"
+   }
+  }
+ },
+ {
+  "name": "a path rule raises the level of its files",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level trust\\npath lib/ strict\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "review_level": {
+    "level": "strict",
+    "reasons": {
+     "$some": "lib/lib.kei is at level strict"
+    }
+   }
+  }
+ },
+ {
+  "name": "a personal setting raises the level but never lowers it",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level normal\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\nKEI_REVIEW_LEVEL=strict $KEI review --base HEAD --json | grep -c '\"level\": \"strict\"'\nKEI_REVIEW_LEVEL=trust $KEI review --base HEAD --json | grep -c '\"level\": \"normal\"'",
+  "exit": 0,
+  "stdout": "1\n1\n"
+ },
+ {
+  "name": "a malformed kei.review is an error",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level loose\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json",
+  "exit": 1,
+  "stderr_has": [
+   "kei.review: line 1: expected `level trust|normal|strict` or `path PREFIX trust|normal|strict`"
+  ]
+ },
+ {
+  "name": "the markdown carries the line CI reads, before the summary",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/return small(a + b)/let s = a + b\\n    return small(s)/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --markdown",
+  "exit": 0,
+  "stdout_has": [
+   "<!-- review-level: trust -->\n**Review level: trust**"
+  ]
+ },
+ {
+  "name": "a change to kei.review needs approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'level trust\\npath lib/ trust\\n' > kei.review\n$KEI review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$some": {
+     "kind": "ci",
+     "what": "kei.review"
+    }
+   },
+   "review_level": {
+    "level": "normal"
+   }
+  }
+ }
+]

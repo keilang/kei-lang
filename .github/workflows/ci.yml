@@ -255,13 +255,21 @@ jobs:
               python3 tools/assurance.py --kei target/kei --certs "$certs")
             python3 tools/assurance.py --root "$RUNNER_TEMP/base" --check-base "$certs/all.json"
           fi
+      # Roadmap X15: a summary for the reader in the pull request
+      # description, between <!-- kei-summary --> and <!-- /kei-summary -->,
+      # goes first, with whether it cites every item.
       - name: Review guide (kei review)
         id: review
         if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          summary=""
+          if grep -qx '[[:space:]]*<!-- kei-summary -->[[:space:]]*' "$RUNNER_TEMP/pr-body.md"; then summary="--summary $RUNNER_TEMP/pr-body.md"; fi
           st=0
           ./target/kei review --base "$BASE_SHA" --head-certs "$RUNNER_TEMP/head-certs" \
-            --base-certs "$RUNNER_TEMP/base-certs" --markdown --require-approval > "$RUNNER_TEMP/review.md" || st=$?
+            --base-certs "$RUNNER_TEMP/base-certs" --markdown --require-approval $summary > "$RUNNER_TEMP/review.md" || st=$?
           [ "$st" = 0 ] || [ "$st" = 3 ] || exit "$st"
           cat "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Certificate diff against the base branch

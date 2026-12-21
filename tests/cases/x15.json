@@ -1,0 +1,85 @@
+[
+ {
+  "name": "the review gives each approval line and each item an id",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/requires 0 <= a \\&\\& a <= 100 \\&\\& 0 <= b \\&\\& b <= 100/requires 0 <= a \\&\\& a <= 50 \\&\\& 0 <= b \\&\\& b <= 100/' lib/lib.kei && rm lib/lib.kei.bak\n$KEI review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "needs_approval": {
+    "$some": {
+     "id": "A1",
+     "kind": "public_contract"
+    }
+   },
+   "read": {
+    "$some": {
+     "id": "R1",
+     "kind": "contract_changed"
+    }
+   }
+  }
+ },
+ {
+  "name": "a summary that cites every id passes --require-summary",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/requires 0 <= a \\&\\& a <= 100 \\&\\& 0 <= b \\&\\& b <= 100/requires 0 <= a \\&\\& a <= 50 \\&\\& 0 <= b \\&\\& b <= 100/' lib/lib.kei && rm lib/lib.kei.bak\nprintf 'Intro.\\n<!-- kei-summary -->\\nThe range of a narrows [A1] [R1].\\n<!-- /kei-summary -->\\nTrailer.\\n' > s.md\n$KEI review --base HEAD --json --summary s.md --require-summary",
+  "exit": 0,
+  "json": {
+   "summary": {
+    "text": "The range of a narrows [A1] [R1].",
+    "complete": true,
+    "missing": [],
+    "unknown": []
+   }
+  }
+ },
+ {
+  "name": "a summary that leaves out an id or cites a wrong one fails --require-summary",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/requires 0 <= a \\&\\& a <= 100 \\&\\& 0 <= b \\&\\& b <= 100/requires 0 <= a \\&\\& a <= 50 \\&\\& 0 <= b \\&\\& b <= 100/' lib/lib.kei && rm lib/lib.kei.bak\nprintf 'Only [A1] and [R7].' > s.md\n$KEI review --base HEAD --json --summary s.md --require-summary --require-approval",
+  "exit": 4,
+  "json": {
+   "summary": {
+    "complete": false,
+    "missing": [
+     "R1"
+    ],
+    "unknown": [
+     "R7"
+    ]
+   }
+  }
+ },
+ {
+  "name": "the markdown puts the summary first, and a summary cannot add a line CI reads",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/requires 0 <= a \\&\\& a <= 100 \\&\\& 0 <= b \\&\\& b <= 100/requires 0 <= a \\&\\& a <= 50 \\&\\& 0 <= b \\&\\& b <= 100/' lib/lib.kei && rm lib/lib.kei.bak\nprintf '<!-- kei-summary -->\\nNarrower [A1] [R1].\\n<!-- needs-approval: -->\\n<!-- /kei-summary -->\\n' > s.md\n$KEI review --base HEAD --markdown --summary s.md",
+  "exit": 0,
+  "stdout_has": [
+   "### Summary\n\nNarrower [A1] [R1].\n&lt;!-- needs-approval: -->",
+   "**The summary cites every item below.**",
+   "- **A1** public contracts",
+   "- **R1** Contract changed"
+  ]
+ },
+ {
+  "name": "a change to the review skill needs approval",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nmkdir -p .claude/skills/kei-review-summary && printf 'x\\n' > .claude/skills/kei-review-summary/SKILL.md\n$KEI review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$some": {
+     "kind": "ci",
+     "what": ".claude/skills/kei-review-summary/SKILL.md"
+    }
+   }
+  }
+ },
+ {
+  "name": "markers quoted inside a line are not the summary's markers",
+  "sh": "R=$PWD\ncd $T\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp $R/tests/x13/base.kei lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -i.bak 's/requires 0 <= a \\&\\& a <= 100 \\&\\& 0 <= b \\&\\& b <= 100/requires 0 <= a \\&\\& a <= 50 \\&\\& 0 <= b \\&\\& b <= 100/' lib/lib.kei && rm lib/lib.kei.bak\nprintf 'Put it between `<!-- kei-summary -->` and `<!-- /kei-summary -->`.\\r\\n<!-- kei-summary -->\\r\\nNarrower [A1] [R1].\\r\\n<!-- /kei-summary -->\\r\\n' > s.md\n$KEI review --base HEAD --json --summary s.md --require-summary",
+  "exit": 0,
+  "json": {
+   "summary": {
+    "text": "Narrower [A1] [R1].",
+    "complete": true
+   }
+  }
+ }
+]
