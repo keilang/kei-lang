@@ -3,7 +3,7 @@ name: Rerun
 # GitHub cancels a job that has waited about 15 minutes for a machine ("The job
 # was not acquired by Runner"), which happens to macOS jobs when it runs short
 # of them (ADR 0095). The run then fails though nothing in it did. This runs
-# those jobs again, at most three times; the jobs that passed keep their
+# those jobs again, at most nine times; the jobs that passed keep their
 # results. When a job that got a machine failed, nothing is run again.
 on:
   workflow_run:
@@ -14,18 +14,19 @@ permissions: {}
 
 jobs:
   rerun:
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt <= 3
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 10
     runs-on: ubuntu-latest
     permissions:
       actions: write
       contents: read
+      pull-requests: read
     steps:
       - name: Run the jobs that got no machine again
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           api="repos/$GITHUB_REPOSITORY"
@@ -41,10 +42,21 @@ jobs:
             echo "Not run again: $waited jobs got no machine; failed: ${failed:-none}"
             exit 0
           fi
-          # an older commit's run would cancel the run of the newest one
-          if [ "$(gh api "$api/git/ref/heads/$BRANCH" --jq .object.sha)" != "$SHA" ]; then
-            echo "Not run again: $SHA is no longer the newest commit of the branch"
-            exit 0
+          # Only for the newest commit of an open pull request, or the newest
+          # one CI ran on main (workflows commit their results to main without
+          # starting CI). Running an older one again would cancel the newest
+          # run of its pull request, and machines are scarce.
+          if [ "$EVENT" = pull_request ]; then
+            newest=$(gh api "$api/commits/$SHA/pulls" --jq "[.[] | select(.state == \"open\") | .head.sha] | join(\" \")")
+          else
+            newest=$(gh api "$api/actions/workflows/ci.yml/runs?event=push&branch=main&per_page=1" --jq ".workflow_runs[0].head_sha")
           fi
+          case " $newest " in
+            *" $SHA "*) ;;
+            *)
+              echo "Not run again: $SHA is not the newest commit of an open pull request or of main"
+              exit 0
+              ;;
+          esac
           gh api -X POST "$api/actions/runs/$RUN/rerun-failed-jobs"
           echo "Running $waited jobs again that got no machine (attempt $ATTEMPT)" >> "$GITHUB_STEP_SUMMARY"
