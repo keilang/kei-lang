@@ -1,0 +1,23 @@
+// Task: find the number below a * b that leaves the remainder r when it is
+// divided by a, and s when it is divided by b, where a and b have no common
+// divisor.
+
+// No number above 1 divides both a and b.
+spec fn coprime(a: Int, b: Int) -> Bool {
+    return forall d in 2..a + 1: !(a % d == 0 && b % d == 0)
+}
+
+pub fn combine(a: Int, r: Int, b: Int, s: Int) -> Int
+    requires 1 <= a && a <= 1000 && 1 <= b && b <= 1000 && coprime(a, b)
+    requires 0 <= r && r < a && 0 <= s && s < b
+    ensures 0 <= result && result < a * b
+    ensures result % a == r && result % b == s
+{
+    var x = r
+    while x % b != s
+        decreases a * b - x
+    {
+        x = x + a
+    }
+    return x
+}

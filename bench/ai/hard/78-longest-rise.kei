@@ -1,0 +1,48 @@
+// Task: pick as many numbers of an array as possible, from left to right, so
+// that each one is larger than the one picked before it. To show that nothing
+// longer exists, also put every number on one of len(pick) piles, so that the
+// numbers on one pile never rise from left to right.
+
+// The numbers picked are xs[pick[0]], xs[pick[1]] and so on; xs[i] is on the
+// pile pile[i].
+pub struct Rise { pick: [Int], pile: [Int] }
+
+pub fn longest_rise(xs: [Int]) -> Rise
+    requires len(xs) <= 200
+    ensures forall i in 0..len(result.pick): 0 <= result.pick[i] && result.pick[i] < len(xs)
+    ensures forall i in 0..len(result.pick) - 1: result.pick[i] < result.pick[i + 1] && xs[result.pick[i]] < xs[result.pick[i + 1]]
+    ensures len(result.pile) == len(xs)
+    ensures forall i in 0..len(xs): 0 <= result.pile[i] && result.pile[i] < len(result.pick)
+    ensures forall i in 0..len(xs): forall j in i + 1..len(xs): result.pile[i] == result.pile[j] ==> xs[i] >= xs[j]
+{
+    var pile: [Int] = []
+    var before: [Int] = []
+    var last = -1
+    for j in 0..len(xs) {
+        var p = 0
+        var b = -1
+        for i in 0..j {
+            if xs[i] < xs[j] && pile[i] + 1 > p {
+                p = pile[i] + 1
+                b = i
+            }
+        }
+        pile = push(pile, p)
+        before = push(before, b)
+        if last < 0 || p > pile[last] {
+            last = j
+        }
+    }
+    var back: [Int] = []
+    while last >= 0
+        decreases last + 1
+    {
+        back = push(back, last)
+        last = before[last]
+    }
+    var pick: [Int] = []
+    for i in 0..len(back) {
+        pick = push(pick, back[len(back) - 1 - i])
+    }
+    return Rise { pick: pick, pile: pile }
+}

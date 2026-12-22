@@ -1,0 +1,27 @@
+// Task: a number is a product of primes in only one way. Given two ascending
+// lists of primes with the same product, show that they are the same list.
+
+spec fn is_prime(p: Int) -> Bool {
+    return p >= 2 && forall d in 2..p: p % d != 0
+}
+
+spec fn primes(ps: [Int]) -> Bool {
+    return (forall i in 0..len(ps): is_prime(ps[i])) && forall i in 0..len(ps): forall j in i + 1..len(ps): ps[i] <= ps[j]
+}
+
+// The product of the first n numbers.
+spec fn product(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 1 } else { product(xs, n - 1) * xs[n - 1] }
+}
+
+pub fn same(ps: [Int], qs: [Int]) -> Bool
+    requires len(ps) <= 10 && len(qs) <= 10
+    requires forall i in 0..len(ps): ps[i] <= 1000
+    requires forall i in 0..len(qs): qs[i] <= 1000
+    requires primes(ps) && primes(qs) && product(ps, len(ps)) == product(qs, len(qs))
+    ensures result && len(ps) == len(qs) && forall i in 0..len(ps): ps[i] == qs[i]
+{
+    return true
+}

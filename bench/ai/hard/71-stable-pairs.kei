@@ -1,0 +1,54 @@
+// Task: pair n workers with n jobs so that nobody wants to change: no worker
+// likes the job of another worker better than their own while that job likes
+// them better than the worker it has.
+
+// place[x] is the place of x in this one's order of preference; a smaller
+// place is better.
+pub struct Order { place: [Int] }
+
+spec fn sized(xs: [Order], n: Int) -> Bool {
+    return len(xs) == n && forall i in 0..len(xs): len(xs[i].place) == n
+}
+
+pub fn pair_up(workers: [Order], jobs: [Order]) -> [Int]
+    requires len(workers) <= 50
+    requires sized(workers, len(workers)) && sized(jobs, len(workers))
+    ensures len(result) == len(workers)
+    ensures forall w in 0..len(result): 0 <= result[w] && result[w] < len(result)
+    ensures forall w in 0..len(result): forall v in w + 1..len(result): result[w] != result[v]
+    ensures forall w in 0..len(result): forall v in 0..len(result): !(workers[w].place[result[v]] < workers[w].place[result[w]] && jobs[result[v]].place[w] < jobs[result[v]].place[v])
+{
+    let n = len(workers)
+    var job = array(n, -1)
+    var worker = array(n, -1)
+    var asked = array(n * n, false)
+    var free = n
+    while free > 0
+        decreases n * n + free
+    {
+        var w = 0
+        while job[w] >= 0
+            decreases n - w
+        {
+            w = w + 1
+        }
+        var best = -1
+        for j in 0..n {
+            if !asked[w * n + j] && (best < 0 || workers[w].place[j] < workers[w].place[best]) {
+                best = j
+            }
+        }
+        asked[w * n + best] = true
+        let v = worker[best]
+        if v < 0 {
+            worker[best] = w
+            job[w] = best
+            free = free - 1
+        } else if jobs[best].place[w] < jobs[best].place[v] {
+            worker[best] = w
+            job[w] = best
+            job[v] = -1
+        }
+    }
+    return job
+}

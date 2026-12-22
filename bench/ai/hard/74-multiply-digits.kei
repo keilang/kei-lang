@@ -1,0 +1,38 @@
+// Task: multiply two natural numbers that are given as decimal digits, least
+// significant digit first.
+
+spec fn pow10(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { 10 * pow10(n - 1) }
+}
+
+// The number that the first n digits stand for.
+spec fn value(ds: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(ds) { 0 } else { value(ds, n - 1) + ds[n - 1] * pow10(n - 1) }
+}
+
+spec fn digits(ds: [Int]) -> Bool {
+    return forall i in 0..len(ds): 0 <= ds[i] && ds[i] <= 9
+}
+
+pub fn multiply(a: [Int], b: [Int]) -> [Int]
+    requires len(a) <= 100 && len(b) <= 100
+    requires digits(a) && digits(b)
+    ensures digits(result)
+    ensures value(result, len(result)) == value(a, len(a)) * value(b, len(b))
+{
+    var out = array(len(a) + len(b), 0)
+    for i in 0..len(a) {
+        var carry = 0
+        for j in 0..len(b) {
+            let t = out[i + j] + a[i] * b[j] + carry
+            out[i + j] = t % 10
+            carry = t / 10
+        }
+        out[i + len(b)] = carry
+    }
+    return out
+}

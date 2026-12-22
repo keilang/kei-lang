@@ -1,0 +1,15 @@
+// Task: a prime that divides a product divides one of the two factors. Say
+// whether it divides the first one.
+
+spec fn is_prime(p: Int) -> Bool {
+    return p >= 2 && forall d in 2..p: p % d != 0
+}
+
+pub fn divides_first(p: Int, a: Int, b: Int) -> Bool
+    requires 0 <= a && a <= 10000 && 0 <= b && b <= 10000
+    requires p <= 10000 && is_prime(p) && a * b % p == 0
+    ensures result ==> a % p == 0
+    ensures !result ==> b % p == 0
+{
+    return a % p == 0
+}

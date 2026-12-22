@@ -1,0 +1,37 @@
+// Task: find the lengths of the shortest paths from node 0. The graph has the
+// nodes 0..n and, for every e, an edge from tail[e] to head[e] of length
+// size[e]. The answer for a node that no path reaches is -1.
+
+spec fn graph(n: Int, tail: [Int], head: [Int], size: [Int]) -> Bool {
+    return len(tail) == len(head) && len(tail) == len(size)
+        && (forall e in 0..len(tail): 0 <= tail[e] && tail[e] < n)
+        && (forall e in 0..len(head): 0 <= head[e] && head[e] < n)
+        && (forall e in 0..len(size): 1 <= size[e] && size[e] <= 1000)
+}
+
+pub fn distances(n: Int, tail: [Int], head: [Int], size: [Int]) -> [Int]
+    requires 1 <= n && n <= 100 && len(tail) <= 1000
+    requires graph(n, tail, head, size)
+    ensures len(result) == n && result[0] == 0
+    ensures forall v in 0..n: result[v] >= -1
+    // no edge offers a shorter way
+    ensures forall e in 0..len(tail): result[tail[e]] >= 0 ==> 0 <= result[head[e]] && result[head[e]] <= result[tail[e]] + size[e]
+    // every other node that is reached has an edge its shortest path ends with
+    ensures forall v in 1..n: result[v] >= 0 ==> exists e in 0..len(tail): head[e] == v && result[tail[e]] >= 0 && result[v] == result[tail[e]] + size[e]
+{
+    var dist = array(n, -1)
+    dist[0] = 0
+    var changed = true
+    while changed
+        decreases n
+    {
+        changed = false
+        for e in 0..len(tail) {
+            if dist[tail[e]] >= 0 && (dist[head[e]] < 0 || dist[tail[e]] + size[e] < dist[head[e]]) {
+                dist[head[e]] = dist[tail[e]] + size[e]
+                changed = true
+            }
+        }
+    }
+    return dist
+}

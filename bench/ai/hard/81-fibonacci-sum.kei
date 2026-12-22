@@ -1,0 +1,43 @@
+// Task: write a number as a sum of Fibonacci numbers, no two of which are
+// next to each other in the Fibonacci sequence.
+
+spec fn fib(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else if n == 1 { 1 } else { fib(n - 1) + fib(n - 2) }
+}
+
+// The sum of the Fibonacci numbers with the first n of the given indexes.
+spec fn total(at: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(at) { 0 } else { total(at, n - 1) + fib(at[n - 1]) }
+}
+
+pub fn split(n: Int) -> [Int]
+    requires 0 <= n && n <= 10000
+    ensures forall i in 0..len(result): result[i] >= 2
+    ensures forall i in 0..len(result) - 1: result[i] >= result[i + 1] + 2
+    ensures total(result, len(result)) == n
+{
+    var out: [Int] = []
+    var rest = n
+    while rest > 0
+        decreases rest
+    {
+        var k = 2
+        var f = 1
+        var g = 2
+        while g <= rest
+            decreases rest - g
+        {
+            let h = f + g
+            f = g
+            g = h
+            k = k + 1
+        }
+        out = push(out, k)
+        rest = rest - f
+    }
+    return out
+}

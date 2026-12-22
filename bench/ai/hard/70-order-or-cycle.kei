@@ -1,0 +1,58 @@
+// Task: a graph has the nodes 0..n and, for every e, an edge from tail[e] to
+// head[e]. Either number the nodes so that every edge goes from a smaller
+// number to a larger one, or find edges that form a cycle.
+
+pub enum Answer { Numbers([Int]), Cycle([Int]) }
+
+spec fn graph(n: Int, tail: [Int], head: [Int]) -> Bool {
+    return len(tail) == len(head)
+        && (forall e in 0..len(tail): 0 <= tail[e] && tail[e] < n)
+        && (forall e in 0..len(head): 0 <= head[e] && head[e] < n)
+}
+
+// The edges follow one another, and the last one leads back to the first.
+spec fn closes(tail: [Int], head: [Int], cycle: [Int]) -> Bool {
+    return len(cycle) > 0
+        && (forall i in 0..len(cycle): 0 <= cycle[i] && cycle[i] < len(tail))
+        && (forall i in 0..len(cycle) - 1: head[cycle[i]] == tail[cycle[i + 1]])
+        && head[cycle[len(cycle) - 1]] == tail[cycle[0]]
+}
+
+pub fn order(n: Int, tail: [Int], head: [Int]) -> Answer
+    requires 1 <= n && n <= 100 && graph(n, tail, head)
+    ensures match result { Numbers(number) => len(number) == n && forall e in 0..len(tail): number[tail[e]] < number[head[e]], Cycle(cycle) => closes(tail, head, cycle) }
+{
+    var number = array(n, 0)
+    var via = array(n, -1)
+    var last = 0
+    for round in 0..n + 1 {
+        var changed = false
+        for e in 0..len(tail) {
+            if number[tail[e]] >= number[head[e]] {
+                number[head[e]] = number[tail[e]] + 1
+                via[head[e]] = e
+                last = head[e]
+                changed = true
+            }
+        }
+        if !changed {
+            return Numbers(number)
+        }
+    }
+    for k in 0..n {
+        last = tail[via[last]]
+    }
+    var back = [via[last]]
+    var at = tail[via[last]]
+    while at != last
+        decreases n - len(back)
+    {
+        back = push(back, via[at])
+        at = tail[via[at]]
+    }
+    var cycle: [Int] = []
+    for i in 0..len(back) {
+        cycle = push(cycle, back[len(back) - 1 - i])
+    }
+    return Cycle(cycle)
+}

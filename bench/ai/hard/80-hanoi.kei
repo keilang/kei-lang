@@ -1,0 +1,69 @@
+// Task: the tower of Hanoi. Move n disks from the first of three pegs to the
+// last one, one disk at a time, and never put a disk on a smaller one.
+
+// The disks on a peg from top to bottom, each given by its size.
+pub enum Peg { Empty, Disk(Int, Peg) }
+
+pub struct Pegs { a: Peg, b: Peg, c: Peg }
+
+// Moves of the top disk of one peg to another one; the pegs are 0, 1 and 2.
+pub enum Moves { Done, Move(Int, Int, Moves) }
+
+spec fn peg(s: Pegs, i: Int) -> Peg {
+    return if i == 0 { s.a } else if i == 1 { s.b } else { s.c }
+}
+
+spec fn put(s: Pegs, i: Int, p: Peg) -> Pegs {
+    return if i == 0 { Pegs { a: p, b: s.b, c: s.c } } else if i == 1 { Pegs { a: s.a, b: p, c: s.c } } else { Pegs { a: s.a, b: s.b, c: p } }
+}
+
+spec fn fits(size: Int, p: Peg) -> Bool {
+    return match p {
+        Empty => true,
+        Disk(top, rest) => size < top,
+    }
+}
+
+spec fn move(s: Pegs, from: Int, to: Int) -> Option<Pegs> {
+    return match peg(s, from) {
+        Disk(size, rest) => if from != to && 0 <= from && from <= 2 && 0 <= to && to <= 2 && fits(size, peg(s, to)) { Some(put(put(s, from, rest), to, Disk(size, peg(s, to)))) } else { None },
+        Empty => None,
+    }
+}
+
+// The pegs after all moves, or None if one of them is not allowed.
+spec fn run(m: Moves, s: Pegs) -> Option<Pegs>
+    decreases m
+{
+    return match m {
+        Done => Some(s),
+        Move(from, to, rest) => match move(s, from, to) {
+            Some(t) => run(rest, t),
+            None => None,
+        },
+    }
+}
+
+// The disks 1 to n, the smallest on top, on the disks of `under`.
+spec fn tower(n: Int, under: Peg) -> Peg
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { under } else { tower(n - 1, Disk(n, under)) }
+}
+
+pub fn solve(n: Int) -> Moves
+    requires 0 <= n && n <= 10
+    ensures run(result, Pegs { a: tower(n, Empty), b: Empty, c: Empty }) == Some(Pegs { a: Empty, b: Empty, c: tower(n, Empty) })
+{
+    return steps(n, 0, 2, 1, Done)
+}
+
+fn steps(n: Int, from: Int, to: Int, other: Int, then: Moves) -> Moves
+    requires 0 <= n && n <= 10
+    decreases n
+{
+    if n == 0 {
+        return then
+    }
+    return steps(n - 1, from, other, to, Move(from, to, steps(n - 1, other, to, from, then)))
+}

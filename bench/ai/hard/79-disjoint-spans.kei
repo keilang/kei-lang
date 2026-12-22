@@ -1,0 +1,36 @@
+// Task: span i covers the numbers from lo[i] to hi[i], both included. Choose
+// as many spans as possible so that no two of them share a number, and list
+// them from left to right. To show that no larger choice exists, also give as
+// many points as chosen spans, so that every span contains a point.
+
+pub struct Choice { chosen: [Int], points: [Int] }
+
+pub fn choose(lo: [Int], hi: [Int]) -> Choice
+    requires len(lo) == len(hi) && len(lo) <= 200
+    requires forall i in 0..len(lo): lo[i] <= hi[i]
+    ensures forall i in 0..len(result.chosen): 0 <= result.chosen[i] && result.chosen[i] < len(lo)
+    ensures forall i in 0..len(result.chosen): forall j in i + 1..len(result.chosen): hi[result.chosen[i]] < lo[result.chosen[j]]
+    ensures len(result.points) == len(result.chosen)
+    ensures forall i in 0..len(lo): exists k in 0..len(result.points): lo[i] <= result.points[k] && result.points[k] <= hi[i]
+{
+    var chosen: [Int] = []
+    var points: [Int] = []
+    var more = true
+    while more
+        decreases len(lo) - len(chosen)
+    {
+        var best = -1
+        for i in 0..len(lo) {
+            if (len(points) == 0 || points[len(points) - 1] < lo[i]) && (best < 0 || hi[i] < hi[best]) {
+                best = i
+            }
+        }
+        if best < 0 {
+            more = false
+        } else {
+            chosen = push(chosen, best)
+            points = push(points, hi[best])
+        }
+    }
+    return Choice { chosen: chosen, points: points }
+}

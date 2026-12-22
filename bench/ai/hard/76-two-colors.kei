@@ -1,0 +1,82 @@
+// Task: every pair of a[e] and b[e] joins two of the nodes 0..n. Either give
+// each node one of two colors so that no pair joins nodes of the same color,
+// or find a closed walk with an odd number of steps, which shows that there
+// are no such colors.
+
+pub enum Answer { Colors([Bool]), Walk([Int]) }
+
+spec fn pairs(n: Int, a: [Int], b: [Int]) -> Bool {
+    return len(a) == len(b)
+        && (forall e in 0..len(a): 0 <= a[e] && a[e] < n)
+        && (forall e in 0..len(b): 0 <= b[e] && b[e] < n)
+}
+
+spec fn joined(a: [Int], b: [Int], x: Int, y: Int) -> Bool {
+    return exists e in 0..len(a): a[e] == x && b[e] == y || a[e] == y && b[e] == x
+}
+
+// Each node is joined to the next one, and the last one to the first.
+spec fn odd_walk(a: [Int], b: [Int], walk: [Int]) -> Bool {
+    return len(walk) % 2 == 1
+        && (forall i in 0..len(walk) - 1: joined(a, b, walk[i], walk[i + 1]))
+        && joined(a, b, walk[len(walk) - 1], walk[0])
+}
+
+pub fn color(n: Int, a: [Int], b: [Int]) -> Answer
+    requires 1 <= n && n <= 100 && pairs(n, a, b)
+    ensures match result { Colors(c) => len(c) == n && forall e in 0..len(a): c[a[e]] != c[b[e]], Walk(walk) => odd_walk(a, b, walk) }
+{
+    var depth = array(n, -1)
+    var parent = array(n, -1)
+    for root in 0..n {
+        if depth[root] < 0 {
+            depth[root] = 0
+            var changed = true
+            while changed
+                decreases n
+            {
+                changed = false
+                for e in 0..len(a) {
+                    if depth[a[e]] >= 0 && depth[b[e]] < 0 {
+                        depth[b[e]] = depth[a[e]] + 1
+                        parent[b[e]] = a[e]
+                        changed = true
+                    } else if depth[b[e]] >= 0 && depth[a[e]] < 0 {
+                        depth[a[e]] = depth[b[e]] + 1
+                        parent[a[e]] = b[e]
+                        changed = true
+                    }
+                }
+            }
+        }
+    }
+    var colors = array(n, false)
+    for v in 0..n {
+        colors[v] = depth[v] % 2 == 1
+    }
+    for e in 0..len(a) {
+        if colors[a[e]] == colors[b[e]] {
+            var walk = [a[e]]
+            var x = a[e]
+            while parent[x] >= 0
+                decreases depth[x]
+            {
+                x = parent[x]
+                walk = push(walk, x)
+            }
+            var down: [Int] = []
+            x = b[e]
+            while parent[x] >= 0
+                decreases depth[x]
+            {
+                down = push(down, x)
+                x = parent[x]
+            }
+            for i in 0..len(down) {
+                walk = push(walk, down[len(down) - 1 - i])
+            }
+            return Walk(walk)
+        }
+    }
+    return Colors(colors)
+}
