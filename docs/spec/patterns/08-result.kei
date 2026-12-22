@@ -21,18 +21,14 @@ fn parse_small(s: Str) -> Result<Int, ParseError>
         return Err(TooLong)
     }
     var v = 0
-    var i = 0
-    while i < len(s)
-        invariant 0 <= i && i <= len(s) && len(s) <= 6
+    for i in 0..len(s)
         invariant 0 <= v && v < pow10(i)
-        decreases len(s) - i
     {
         let c = s[i]
         if c < '0' || c > '9' {
             return Err(NotDigit(i))
         }
         v = v * 10 + (c - '0')
-        i = i + 1
     }
     six_digits(len(s))
     return Ok(v)

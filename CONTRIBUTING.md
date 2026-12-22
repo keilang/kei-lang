@@ -28,11 +28,11 @@ target/testrun --kei target/kei      # 例題の証明・PBT・ビルド・パ�
 - 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを追加してください。
   - 新しい診断を追加したら、`compiler/cli/explain.kei` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
   - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。
-  - 言語の機能を足したり変えたりしたら、日本語のリファレンス（`docs/03-language.md`）とモデル向けの英語の仕様（`docs/spec/kei.md`、`kei spec` が出力）の両方を更新します。`tests/cases/spec.json` は、仕様のコード片がすべて証明されることと、キーワード・診断コード・std パッケージがすべて仕様に出てくることを確かめます。
+  - 言語の機能を足したり変えたりしたら、日本語のリファレンス（`docs/03-language.md`）とモデル向けの英語の仕様（`docs/spec/kei.md`、`kei spec` が出力）の両方を更新します。`tests/cases/spec.json` は、仕様と `AGENTS.md` のコード片がすべて証明されることと、キーワード・診断コード・std パッケージがすべて仕様に出てくることを確かめます。
   - 構文を変えたら、`kei spec` の「Grammar」の EBNF も直します。仕様の参照部分は 30 ページ（80 桁 × 66 行）以内に保ちます（`tests/cases/spec.json`）。
   - 言語や標準ライブラリから関数を削除・改名するときは、[互換性の約束](docs/07-compatibility.md)に従い、`compiler/migrate` の表に 1 行足します。型検査がその行から置き換え先を示す診断を出し、`kei fix` が呼び出しを書き換えます。`tests/fix/` に書き換えの前後のファイルを足して、確かめてください。
   - `docs/*.md` と README の ```` ```kei ```` のコード片は、`tests/cases/docs.json` がすべて `kei check` にかけます。前後の本文の名前を使う片や `...` で省いた片は、意図して不完全なものとして ```` ```kei fragment ```` で囲みます。
-- 標準ライブラリ（`std/`）のうち Kei で実装された関数（`std/math`・`std/arrays`）は契約付きで、`kei verify` と `kei test` が通る状態に保ちます（`std/os` はランタイム実装の `extern fn` であり、信頼基盤 `trusted_externs` に含まれます）。
+- 標準ライブラリ（`std/`）のうち Kei で実装された関数は契約付きで、`kei verify` と `kei test` が通る状態に保ちます（`std/os`・`std/fs`・`std/net`・`std/time`・`std/rand`・`std/crypto` の `extern fn` はランタイムの実装であり、信頼基盤 `trusted_externs` に含まれます）。
 
 ## コンパイラについて
 
@@ -56,7 +56,7 @@ docs/                           リサーチ・設計・リファレンス
 - `kei --smt <path>`: 生成した SMT スクリプトを表示（`--vcs` で検証条件、`--c` で C）
 - `KEI_TRACE=1 kei verify <path>`: 関数ごとの証明時間を表示
 - `kei build --emit-c <path>`: 生成した C コードを保存
-- `kei __regen`: `std/`・`runtime/`・`docs/spec/` の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）
+- `kei __regen`: `std/`・`runtime/`・`VERSION` と、`kei` に埋め込む文書（`AGENTS.md`・`docs/spec/`・`docs/02-concept.md`・`docs/03-language.md`・`docs/04-packages.md`）の変更後に `compiler/stdlib`・`compiler/genrt`・`compiler/specdoc` を再生成（リポジトリのルートで実行。`--check` で確認のみ）。生成物も `compiler/` の一部なので、続けて seed を作り直します
 - `kei __seed > compiler/seed/keifront.c`: `compiler/` の変更後に seed を再生成（`kei __seed --check` で確認のみ）。`tools/bootstrap.sh` は seed が古いと、seed から作った `kei` で現在のソースの C を生成してからもう一度ビルドします
 - `kei build compiler/testrun -o target/testrun && target/testrun [FILTER]`: `tests/cases/*.json` の宣言的なテストケースを実行。新しいテストはここにケースとして追加してください（書き方は `tests/cases/README.md` を参照）
 - `kei build tests/fuzz -o target/fuzz && target/fuzz run --kei target/kei 1 1000 target/fuzz-run`: コンパイラのファズ（種 1〜1000 の 1,000 本。CI と同じ）。問題が見つかったまとまりは `target/fuzz-run/bN` に残ります。`target/fuzz show SEED` でその番号のプログラムを 1 本のファイルとして出し、小さくしてから `tests/fuzz_regressions/` に固定してください（手順は `tests/fuzz_regressions/README.md` を参照）

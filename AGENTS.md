@@ -1,14 +1,14 @@
 # AGENTS.md — writing Kei as an AI agent
 
-Kei proves your code correct with an SMT solver. You write the contract (what the function must do); the compiler proves the body meets it, and refuses to build if it cannot. This page is the short version of what you need. Run `kei spec` (MCP resource `kei://spec`) for the complete language reference written for models, with worked proof patterns; every example in it is proved.
+Kei proves your code correct with an SMT solver. You write the contract (what the function must do); the compiler proves the body meets it, and refuses to build if it cannot. This page is the short version of what you need. Run `kei spec` (MCP resource `kei://spec`) for the complete language reference written for models, with worked proof patterns; every example in it is proved. To change Kei itself (the kei-lang repository: the compiler, `std/` or these documents), also read `CONTRIBUTING.md` for the tests to run and the generated files to rebuild.
 
 ## The loop
 
 1. If modifying existing code, save a baseline certificate first: `kei cert <path> > old.json`.
 2. Write the function signature and contract first: `requires` (what callers must guarantee) and `ensures` (what the function promises; `result` refers to the return value). Add `example` declarations for the concrete cases a human will check against the requirements: `kei verify` proves that the contracts decide each one, and says whether a failing example contradicts the contracts or is merely not decided by them.
 3. Write the function body.
-4. Run `kei check <path> --json` and fix errors until there are no diagnostics. A diagnostic may carry a `fix` (edits that replace a range with text); `kei fix <path>` applies them one at a time and keeps only those that reduce errors. Fixes are offered only when the intent is clear (syntax from other languages, misspelled names, a missing `Io` argument or `decreases` clause), never for failed proofs.
-5. Run `kei verify <path> --strict --json` (or set `KEI_STRICT=1`). Every failed obligation carries a **counterexample** (concrete values of arguments and local variables), and `kei verify` runs it: `replay.status` is `reproduced` when running the function actually breaks the contract (fix the code; `replay.input` gives a failing input), or `not_reproduced` when it does not (the code is likely right and the proof lacks a fact; strengthen the loop invariant instead of changing the code), or `fails_elsewhere` when the run fails at another line first (fix that failure, then verify again). For a function with loops, the first error may carry a `suggestion` of loop invariants that the prover has shown to hold; with `proves: true` it comes with a `fix` whose edits insert them. Add `--save-regressions` to keep confirmed failing inputs; `kei test` runs them first. Before relying on a hard proof, run `kei verify <path> --stability 5 --timeout 3000`: a function that is proved in only some runs may fail on a slower machine, so split it or add intermediate `assert`s. Then run `kei verify <path> --spec-check --json` to check the contract itself: contradictory `requires` (`K0304`) make every proof vacuous and must be fixed; an `ensures` that follows from `requires` and the types alone (`K0305`) or a body mutation that still verifies (`K0306`) means the contract does not pin the behavior down: strengthen the contract, or explain in the PR why the mutant behaves the same. An `ensures` that no result can meet (`K0308`) can only be proved by never returning, and the code after each call to it is then proved vacuously; fix it unless the function is meant never to return. An `example` whose assertions hold whatever arguments its calls pass (`K0309`) only restates the contracts: assert the exact outcome instead.
+4. Run `kei check <path> --json` and fix errors until there are no diagnostics. A diagnostic may carry a `fix` (edits that replace a range with text); `kei fix <path>` applies them one at a time and keeps only those that reduce errors. It repairs only the errors of this step, and only when the intent is clear (syntax from other languages, misspelled names, a missing `Io` argument or `decreases` clause).
+5. Run `kei verify <path> --strict --json` (or set `KEI_STRICT=1`). A refuted obligation (`K0301`) carries a **counterexample** (concrete values of arguments and local variables), and `kei verify` runs it: `replay.status` is `reproduced` when running the function actually breaks the contract (fix the code; `replay.input` gives a failing input), or `not_reproduced` when it does not (the code is likely right and the proof lacks a fact; strengthen the loop invariant instead of changing the code), or `fails_elsewhere` when the run fails at another line first (fix that failure, then verify again), or `not_run` when it cannot be run, as in a function that takes a capability (read the body on the counterexample yourself). For a function with loops, the first error may carry a `suggestion` of loop invariants that the prover has shown to hold; with `proves: true` it comes with a `fix` whose edits insert them (make these edits yourself: `kei fix` does not touch failed proofs). Add `--save-regressions` to keep confirmed failing inputs; `kei test` runs them first. Before relying on a hard proof, run `kei verify <path> --stability 5 --timeout 3000`, which proves it again with other solver seeds, other fact orders and a lower limit: a function that is proved in only some runs can fail after an unrelated change or with another version of Z3, so split it or add intermediate `assert`s. Then run `kei verify <path> --spec-check --json` to check the contract itself: contradictory `requires` (`K0304`) make every proof vacuous and must be fixed; an `ensures` that follows from `requires` and the types alone (`K0305`) or a body mutation that still verifies (`K0306`) means the contract does not pin the behavior down: strengthen the contract, or explain in the PR why the mutant behaves the same. An `ensures` that no result can meet (`K0308`) can only be proved by never returning, and the code after each call to it is then proved vacuously; fix it unless the function is meant never to return. An `example` whose assertions hold whatever arguments its calls pass (`K0309`) only restates the contracts: assert the exact outcome instead.
 6. Run `kei test <path> --strict --json` to execute property-based tests generated from the contracts against the compiled binary. It also explores every `protocol` (state machine); `kei check-protocol <path> --json` does only that and takes `--depth N`. A broken invariant (`K0232`) comes with the shortest trace of actions; an action never taken (`K0233`) means nothing about it was checked; a guard that no invariant needs (`K0234`) suggests a missing invariant; invariants not proved by induction (`K0240`) are known only for the explored states, so strengthen them until every action keeps them. Each `actor A implements P` runs random action sequences on `P` and the actor side by side; a view (its `refines`) that parts from `P`, or a failing action, is `K0236` with the shrunk trace. `kei verify` proves the same property for every state.
 7. Run `kei build <path> --strict` (succeeds only when every function is proved).
 8. Run `kei fmt <path>` to format files in place into the single standard layout (only white space changes; tokens and comments stay intact; CI enforces `kei fmt --check .`).
@@ -52,15 +52,11 @@ fn max_of(xs: [Int]) -> Int
     ensures exists i in 0..len(xs): xs[i] == result
 {
     var best = xs[0]
-    var i = 1
-    while i < len(xs)
-        invariant 1 <= i && i <= len(xs)
-        invariant forall j in 0..i: xs[j] <= best
+    for i in 1..len(xs)
+        invariant forall j in 0..i: xs[j] <= best   // what the loop has established so far
         invariant exists j in 0..i: xs[j] == best
-        decreases len(xs) - i                       // every loop needs a termination measure
     {
-        if xs[i] > best { best = xs[i] }
-        i = i + 1
+        best = math.max(best, xs[i])
     }
     return best
 }
@@ -69,6 +65,8 @@ fn main(io: Io) {                                   // I/O needs the Io capabili
     println(io, max_of([4, 8, 2]))
 }
 ```
+
+Loops: go through a range with `for i in lo..hi`. The prover already knows that `i` stays in the range and that the loop ends, so write only the other `invariant`s. Every other loop is a `while`, which also states the bounds of its variables as `invariant`s and has one `decreases` (such as `decreases hi - lo`).
 
 Things the prover always checks automatically: integer overflow (64-bit `Int`), finite `F64` results, division by zero, array and string bounds, `match` exhaustiveness, refinement types, callee `requires`, and termination (`decreases`) of loops and recursion.
 
@@ -88,17 +86,16 @@ Capabilities: `main(io: Io)` receives the root capability. Functions that touch 
 
 Function values: a parameter can have a function type `fn(Int) -> Bool`; pass a named function or a lambda `fn(x: Int) -> Bool { return x > k }` (parameter and result types are required, the body is a single `return`, and outer variables are copied in). Function values exist only as arguments: no `let`, fields or return values (`K0227`), and no recursion through them (`K0228`). In contracts, `pre(f, x)` states that `f`'s `requires` holds for `x`. `std/arrays` has `map`, `filter`, `fold`, `any` and `all` (see `tests/closures/ok.kei`).
 
-Maps and sets: `std/strmap` (`Str` keys) and `std/intmap` (`Int` keys) provide `Map<V>` (`new`, `put`, `get`, `contains`, `remove`, `size`, `key_at`, `value_at`) and `Set` (`new_set`, `set_add`, `set_has`, ...). Every operation on an existing map requires and preserves the invariant `ok(m)` (`set_ok(s)` for `Set`), so a loop that modifies a map needs `invariant strmap.ok(m)` (see `tests/maps/words.kei`).
+Maps and sets: `std/strmap` (`Str` keys) and `std/intmap` (`Int` keys) provide `Map<V>` (`new`, `put`, `get`, `contains`, `remove`, `size`, `key_at`, `value_at`) and `Set` (`new_set`, `set_add`, `set_has`, ...); `std/hashmap` provides `Map<K, V>` and `Set<K>` with the same functions for any key type with `Hash` (every base type but `F64`, and the structs and enums made of them). Every operation on an existing map requires and preserves the invariant `ok(m)` (`set_ok(s)` for `Set`), so a loop that modifies a map needs `invariant strmap.ok(m)` (see `tests/maps/words.kei`).
 
 Things that do not exist, on purpose: null, exceptions, implicit conversions, overloading, macros, global mutable state and shadowing. There is one way to write each thing.
 
 ## Reading diagnostics
-Every diagnostic has a stable code. Run `kei explain <CODE>` (or call `kei_explain`), for example `kei explain K0301`. A code that covers several kinds of error (`K0208`, `K0229`) adds a stable `reason` in `--json` (such as `channel_direction`); `kei explain` lists them.
-Every diagnostic has a stable code. Run `kei explain <CODE>` (or call `kei_explain`), for example `kei explain K0301`.
+Every diagnostic has a stable code. Run `kei explain <CODE>` (or call `kei_explain`), for example `kei explain K0301`. A code that covers several kinds of error (`K0208`, `K0229`, `K0241`) adds a stable `reason` in `--json` (such as `channel_direction`); `kei explain` lists them.
 
 - `K01xx`: syntax
 - `K02xx`: names, types, capabilities, imports
-- `K03xx`: proofs (`K0301` counterexample found, `K0302` solver timeout, `K0303` solver not found, `K0304` contradictory `requires`, `K0305` trivial `ensures`, `K0306` surviving mutant, `K0307` Lean proofs not checked or a theorem not accepted, `K0308` an `ensures` no result can meet, `K0309` an example that restates the contracts)
+- `K03xx`: proofs (`K0301` counterexample found, `K0302` solver limit reached or unknown, `K0303` solver not found, `K0304` contradictory `requires`, `K0305` trivial `ensures`, `K0306` surviving mutant, `K0307` Lean proofs not checked or a theorem not accepted, `K0308` an `ensures` no result can meet, `K0309` an example that restates the contracts)
 - `K04xx`: property-based tests
 - `K05xx`: C compilation
 - `K06xx`: assurance policy (`K0601` escape refused by `--strict`, `K0602` unproven `property` under `--strict`, `K0603` assurance lowered in `kei cert --diff`, `K0604` frozen contract changed)

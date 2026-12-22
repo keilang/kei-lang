@@ -5,8 +5,8 @@ Kei is a programming language whose compiler proves programs correct. You write 
 ## How to work
 
 1. Write the signature and the contract first, then the body. Add `example`s for the concrete cases a reader should check against the requirements, and describe a state machine as a `protocol` whose invariants `kei check-protocol` checks, and its implementation as an `actor` that `implements` it.
-2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count. A code that covers several kinds of error (`K0208`, `K0229`) also carries a stable `reason`, such as `channel_direction`; `kei explain CODE` lists them.
-3. `kei verify PATH --strict --json`: proofs. A failed obligation (`K0301`) carries a counterexample, and `kei verify` runs it. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), or `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function), `fails_elsewhere` when it fails at another line first (fix that first), or `not_run` when it could not be run, as with a capability parameter (check it by hand). A failed `ensures` points at its false `&&` operand and names the `return`. For a function with loops, the first error may carry a `suggestion`: loop invariants shown to hold, with `proves: true` and a `fix` (edits inserting them) when they make the function verify. Apply the fix, or start from them.
+2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count. A code that covers several kinds of error (`K0208`, `K0229`, `K0241`) also carries a stable `reason`, such as `channel_direction`; `kei explain CODE` lists them.
+3. `kei verify PATH --strict --json`: proofs. A failed obligation (`K0301`) carries a counterexample, and `kei verify` runs it. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), or `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function), `fails_elsewhere` when it fails at another line first (fix that first), or `not_run` when it could not be run, as with a capability parameter (check it by hand). A failed `ensures` points at its false `&&` operand and names the `return`. For a function with loops, the first error may carry a `suggestion`: loop invariants shown to hold, with `proves: true` and a `fix` (edits inserting them) when they make the function verify. Make those edits (`kei fix` does not), or start from them.
 4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak; `K0308` (an `ensures` no result can meet) means the function never returns, so code after its calls is proved vacuously; `K0309` flags an `example` whose assertions hold for any arguments.
 5. `kei test PATH --strict`: property-based tests of the compiled program, generated from the contracts.
 6. `kei build PATH --strict`: a binary without runtime checks, refused unless every function is proved.
@@ -889,7 +889,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei lsp` | language server (diagnostics on open and save, hover, go to definition, quick fixes) |
 | `kei new`, `kei mod init/tidy/download/verify/graph`, `kei get` | modules |
 
-`path` is a `.kei` file or a package directory (default `.`); `dir/...` covers every package below `dir` for `check`, `verify`, `test` and `cert`. Every command accepts `--json`. `--strict` (or `KEI_STRICT=1`) refuses the escape hatches (`K0601`) and requires every `property` to be proved (`K0602`).
+`path` is a `.kei` file or a package directory (default `.`); `dir/...` covers every package below `dir` for `check`, `verify`, `test` and `cert`. Every command but `kei doc` accepts `--json`. `--strict` (or `KEI_STRICT=1`) refuses the escape hatches (`K0601`) and requires every `property` to be proved (`K0602`).
 
 ## Diagnostic codes
 
@@ -943,7 +943,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0241` | a secret value decides a branch, an index, a comparison or a division, or goes where a public value is expected |
 | `K0242` | an unused private function or type (warning) |
 | `K0301` | counterexample found |
-| `K0302` | solver timeout or unknown |
+| `K0302` | solver limit reached, or unknown |
 | `K0303` | solver not found or failed |
 | `K0304` | contradictory `requires` (spec check) |
 | `K0305` | trivial `ensures` (spec check, warning) |
@@ -963,7 +963,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 
 Null, exceptions, implicit conversions, overloading, macros, global mutable state, shadowing, semicolons, function pointers at run time, and format strings. There is one way to write each thing.
 
-Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on arrays in code, maps with key types other than `Str` and `Int`, quantifier trigger annotations.
+Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on arrays in code, quantifier trigger annotations.
 
 ## Compatibility
 

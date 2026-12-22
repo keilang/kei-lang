@@ -551,11 +551,11 @@ fn kei_verify_tool() -> json.Json {
                     member("type", text("integer")),
                     member("minimum", json.int(1)),
                     member("maximum", json.int(10000)),
-                    member("description", text("Per-obligation solver timeout in ms (default and maximum 10000; strict mode refuses more)."))
+                    member("description", text("Solver limit for each obligation, counted as 1000 solver steps per ms so that the result does not depend on the machine (default and maximum 10000; strict mode refuses more)."))
                 ])),
                 member("spec_check", json.Obj([
                     member("type", text("boolean")),
-                    member("description", text("Check the contracts instead of the bodies: contradictory requires (K0304, error), ensures that follow from the requires alone (K0305) and body mutations that still verify (K0306, with each function's spec_strength). Slower: every proved body is re-proved with up to 12 mutations."))
+                    member("description", text("Check the contracts instead of the bodies: contradictory requires (K0304, error), ensures that follow from the requires alone (K0305), body mutations that still verify (K0306, with each function's spec_strength), ensures that no result can meet (K0308) and examples that only restate the contracts (K0309). Slower: every proved body is re-proved with up to 12 mutations."))
                 ]))
             ]))
         ])),
@@ -683,7 +683,7 @@ fn kei_fmt_tool() -> json.Json {
 fn kei_review_tool() -> json.Json {
     return json.Obj([
         member("name", text("kei_review")),
-        member("description", text("What a human has to read in the current change, compared with the merge base of a git ref: changed or new interface contracts, changed spec definitions (with the contracts that use them), removed functions, lowered assurance, new escapes and trusted externs, and code that is not proved. Proved implementation changes under unchanged contracts are listed as machine-checked. Run it before handing work back and put the markdown in the pull request.")),
+        member("description", text("What a human has to read in the current change, compared with the merge base of a git ref: changed or new interface contracts, changed spec definitions (with the contracts that use them), removed functions, lowered assurance, new escapes and trusted externs, code that is not proved, and changed bodies whose contract allows other results. A proved change under an unchanged contract is listed as machine-checked only where the contract decides the result. Run it before handing work back and put the markdown in the pull request.")),
         member("inputSchema", json.Obj([
             member("type", text("object")),
             member("properties", json.Obj([
