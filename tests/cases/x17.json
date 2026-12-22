@@ -39,9 +39,9 @@
    "trust_blockers": [
     "behavior_open",
     "contract_added",
+    "contract_changed",
     "helper_open",
-    "io_changed",
-    "read_item"
+    "io_changed"
    ]
   }
  },
@@ -261,6 +261,364 @@
      }
     ]
    }
+  }
+ },
+ {
+  "name": "every change that a certificate does not show is an item",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib\ncp \"$R/tests/review/gaps/old/lib.kei\" lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\ncp \"$R/tests/review/gaps/new/lib.kei\" lib/lib.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "read": {
+    "$all": [
+     {
+      "$len": 16
+     },
+     {
+      "$some": {
+       "kind": "contract_changed",
+       "name": "less"
+      }
+     },
+     {
+      "$some": {
+       "kind": "definition_changed",
+       "name": "before"
+      }
+     },
+     {
+      "$some": {
+       "kind": "added",
+       "name": "opens",
+       "title": {
+        "$has": "Now public"
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "removed",
+       "name": "closes",
+       "title": {
+        "$has": "No longer public"
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "definition_changed",
+       "name": "Small",
+       "note": {
+        "$has": "`grow`"
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "definition_changed",
+       "name": "Color"
+      }
+     },
+     {
+      "$some": {
+       "kind": "definition_changed",
+       "name": "Point"
+      }
+     },
+     {
+      "$some": {
+       "kind": "not_proved",
+       "name": "first_or",
+       "note": {
+        "$has": "nothing has checked it"
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "definition_changed",
+       "name": "over",
+       "note": {
+        "$has": "`valid`"
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "helper_open",
+       "name": "capped",
+       "note": {
+        "$has": "`fits`"
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "helper_open",
+       "name": "shift",
+       "note": {
+        "$has": "`shifted`"
+       },
+       "outputs": {
+        "status": "differ",
+        "reached": {
+         "shifted": {
+          "status": "differ"
+         }
+        }
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "io_changed",
+       "name": "worker",
+       "note": {
+        "$has": "Send<Int>"
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "added",
+       "name": "Byte",
+       "note": {
+        "$has": "`low`"
+       }
+      }
+     },
+     {
+      "$some": {
+       "kind": "contract_changed",
+       "name": "grows",
+       "title": "Property changed"
+      }
+     },
+     {
+      "$some": {
+       "kind": "removed",
+       "name": "positive",
+       "title": "Property removed"
+      }
+     },
+     {
+      "$some": {
+       "kind": "removed",
+       "name": "one",
+       "title": "Example removed"
+      }
+     }
+    ]
+   },
+   "machine_checked": {
+    "$all": [
+     {
+      "$len": 4
+     },
+     {
+      "$some": {
+       "kind": "definition_changed",
+       "name": "Pair"
+      }
+     },
+     {
+      "$some": {
+       "kind": "definition_changed",
+       "name": "both"
+      }
+     },
+     {
+      "$some": {
+       "kind": "contract_changed",
+       "name": "total"
+      }
+     },
+     {
+      "$some": {
+       "kind": "body_changed",
+       "name": "sum"
+      }
+     }
+    ]
+   },
+   "trust_blockers": [
+    "contract_added",
+    "contract_changed",
+    "helper_open",
+    "io_changed",
+    "unproved_obligation"
+   ]
+  }
+ },
+ {
+  "name": "what gives a public contract its meaning needs approval too",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib\ncp \"$R/tests/review/gaps/old/lib.kei\" lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed 's/x > 3$/x > 4/' \"$R/tests/review/gaps/old/lib.kei\" > lib/lib.kei\n\"$KEI\" review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": [
+    {
+     "kind": "public_contract",
+     "what": "over in lib"
+    }
+   ]
+  }
+ },
+ {
+  "name": "the entry of a program is read in a package with public functions",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p app\nprintf 'import \"std/os\"\\n\\npub fn one() -> Int\\n    ensures result == 1\\n{\\n    return 1\\n}\\n\\nfn main(io: Io) {\\n    os.print(io, to_str(one()))\\n}\\n' > app/app.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed 's/to_str(one())/to_str(0 - one())/' app/app.kei > x && mv x app/app.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "read": {
+    "$all": [
+     {
+      "$len": 1
+     },
+     {
+      "$some": {
+       "kind": "io_changed",
+       "name": "main"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "the first public function hides no change of the others",
+  "sh": "set -e\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p app\nprintf 'fn one() -> Int\\n    ensures result == 1\\n{\\n    return 1\\n}\\n\\nfn two() -> Int\\n    ensures result == 2\\n{\\n    return 2\\n}\\n' > app/app.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed -e 's/^fn two/pub fn two/' -e 's/result == 1/result == 3/' -e 's/return 1/return 3/' app/app.kei > x && mv x app/app.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "read": {
+    "$all": [
+     {
+      "$len": 2
+     },
+     {
+      "$some": {
+       "kind": "contract_changed",
+       "name": "one"
+      }
+     },
+     {
+      "$some": {
+       "kind": "added",
+       "name": "two"
+      }
+     }
+    ]
+   },
+   "needs_approval": [
+    {
+     "kind": "public_contract",
+     "what": "one in app"
+    }
+   ]
+  }
+ },
+ {
+  "name": "an import that names another package changes the code that uses it",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p a/util b/util use\nprintf 'pub fn f(x: Int) -> Int\\n    ensures result == x\\n{\\n    return x\\n}\\n' > a/util/util.kei\nprintf 'pub fn f(x: Int) -> Int\\n    ensures result >= x\\n{\\n    return x\\n}\\n' > b/util/util.kei\nprintf 'import \"example.com/t/a/util\"\\n\\npub fn g(x: Int) -> Int\\n    ensures result >= x\\n{\\n    return util.f(x)\\n}\\n' > use/use.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nsed 's#t/a/util#t/b/util#' use/use.kei > x && mv x use/use.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "packages": [
+    "use"
+   ],
+   "read": {
+    "$all": [
+     {
+      "$len": 1
+     },
+     {
+      "$some": {
+       "kind": "behavior_open",
+       "name": "g"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "another version of a module is read",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\npath kei.mod trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'module example.com/t\\nrequire example.com/other v1.2.0\\n' > kei.mod\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "read": [
+    {
+     "kind": "dependencies_changed",
+     "package": "kei.mod",
+     "diff": {
+      "$some": "+require example.com/other v1.2.0"
+     }
+    }
+   ],
+   "review_level": {
+    "level": "normal"
+   }
+  }
+ },
+ {
+  "name": "a package that does not load is never trusted",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib gone\ncp \"$R/tests/x13/base.kei\" gone/gone.kei\nprintf 'fn f( {\\n' > lib/lib.kei\nprintf 'level trust\\n' > kei.review\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'fn g( {\\n' > lib/lib.kei\nprintf 'fn g( {\\n' > gone/gone.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "read": [
+    {
+     "kind": "package_broken",
+     "package": "gone"
+    }
+   ],
+   "review_level": {
+    "level": "normal",
+    "reasons": {
+     "$some": "files no proof covers: gone/gone.kei, lib/lib.kei"
+    }
+   }
+  }
+ },
+ {
+  "name": "files no proof covers are named although an approval is asked for too",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib .github\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\n' > kei.review\ntouch .github/file notes.txt\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\necho x > .github/file\necho x > notes.txt\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "needs_approval": [
+    {
+     "kind": "ci"
+    }
+   ],
+   "review_level": {
+    "level": "normal",
+    "reasons": [
+     "changes need a person's approval",
+     "files no proof covers: notes.txt"
+    ]
+   }
+  }
+ },
+ {
+  "name": "a package that is gone is one item",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\necho x > lib/NOTES\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nrm lib/lib.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "packages": [
+    "lib"
+   ],
+   "read": [
+    {
+     "kind": "removed",
+     "title": "Package removed",
+     "package": "lib",
+     "note": "it had `clamp_add`, `greet`"
+    }
+   ],
+   "needs_approval": [
+    {
+     "kind": "public_contract",
+     "what": "lib"
+    }
+   ],
+   "trust_blockers": [
+    "contract_changed"
+   ]
   }
  }
 ]

@@ -19,28 +19,24 @@ fn error_line(io: Io, e: Str) -> Int {
     return 1
 }
 
-// `keifront --cli outputs PATH [--seeds FILE] NAME...`: for each named
+// `keifront --cli outputs PATH [--seeds] NAME...`: for each named
 // function, one JSON line per input with what it returned (`out`), the
 // message it failed with (`fail`) or that it ran too long (`timeout`). The
-// inputs are the calls in the program's examples (in the old tree, those
-// of the new one, read from FILE), then random ones from a fixed seed. The
-// first line gives the seeds used; a function that cannot be run gets a
-// `not_run` line.
+// inputs are the calls in the program's examples, then random ones from a
+// fixed seed. The first line gives the seeds used, before anything is
+// compiled; a function that cannot be run gets a `not_run` line. With
+// --seeds, the seeds are not those of the examples but the first line of
+// another run (that of the new tree, for the old one), read from standard
+// input once the package is loaded.
 pub fn outputs_cmd(io: Io, args: [Str]) -> Int {
     if len(args) == 0 {
-        os.eprint(io, "usage: kei __outputs PATH [--seeds FILE] NAME...\n")
+        os.eprint(io, "usage: kei __outputs PATH [--seeds] NAME...\n")
         return 2
     }
     let path = args[0]
     var rest = array(0, "")
-    var seed_file = ""
-    var i = 1
-    if len(args) > 1 && args[1] == "--seeds" {
-        if len(args) > 2 {
-            seed_file = args[2]
-        }
-        i = 3
-    }
+    let given = len(args) > 1 && args[1] == "--seeds"
+    var i = if given { 2 } else { 1 }
     while i < len(args)
         invariant 0 <= i
         decreases len(args) - i
@@ -68,10 +64,10 @@ pub fn outputs_cmd(io: Io, args: [Str]) -> Int {
     // the seeds: those given, else the examples' calls
     var names = array(0, "")
     var rows: [gen.Ints] = []
-    if seed_file != "" {
+    if given {
         var ok = false
-        match fs.read(io, seed_file) {
-            Ok(txt) => {
+        match os.read_line(io) {
+            os.Line(txt) => {
                 match json.parse(txt) {
                     Ok(v) => {
                         match v {
@@ -104,10 +100,10 @@ pub fn outputs_cmd(io: Io, args: [Str]) -> Int {
                     Err(_) => {}
                 }
             }
-            Err(_) => {}
+            os.EndOfInput => {}
         }
         if !ok {
-            return error_line(io, "cannot read the seeds in " + seed_file)
+            return error_line(io, "standard input gives no seeds")
         }
     } else {
         var k = 0

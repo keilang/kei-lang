@@ -1,0 +1,140 @@
+// Every declaration here changes in one way that a certificate does not
+// show: ../new/lib.kei is the same package after the change (roadmap X17,
+// ADR 0098).
+import "std/arrays"
+
+// the parameters change places: `less(1, 2)` was true
+pub fn less(a: Int, b: Int) -> Bool
+    ensures result == (a < b)
+{
+    return a < b
+}
+
+pub spec fn before(a: Int, b: Int) -> Bool {
+    return a < b
+}
+
+// one becomes public, the other stops being public
+fn opens(x: Int) -> Int
+    ensures result == x
+{
+    return x
+}
+
+pub fn closes(x: Int) -> Int
+    ensures result == x
+{
+    return x
+}
+
+pub fn through(x: Int) -> Int
+    ensures result == x
+{
+    return opens(closes(x))
+}
+
+// types of the interface: other values, another order, other fields
+pub type Small = Int where 0 <= self && self <= 10
+
+pub fn grow(x: Small) -> Int
+    ensures result == x + 1
+{
+    return x + 1
+}
+
+pub enum Color { Red, Green }
+
+pub struct Point { x: Int, y: Int }
+
+// no instance of a generic function that nothing uses is in a certificate
+pub fn first_or<T>(xs: [T], d: T) -> T {
+    if len(xs) > 0 {
+        return xs[0]
+    }
+    return d
+}
+
+// a definition that the interface rests on only through another one
+spec fn over(x: Int) -> Bool {
+    return x > 3
+}
+
+pub spec fn valid(x: Int) -> Bool {
+    return over(x)
+}
+
+// a contract that says what a helper returns, where the helper's own
+// contract leaves it open
+fn capped(x: Int) -> Int
+    ensures result <= 100
+{
+    if x > 100 {
+        return 100
+    }
+    return x
+}
+
+fn is_capped(x: Int) -> Bool {
+    return x == capped(x)
+}
+
+pub fn fits(x: Int) -> Bool
+    ensures result == is_capped(x)
+{
+    return is_capped(x)
+}
+
+// a helper that is only passed as a value
+fn shift(x: Int) -> Int {
+    return if x > 1000 { 0 } else { x }
+}
+
+pub fn shifted(xs: [Int]) -> [Int] {
+    return arrays.map(xs, shift)
+}
+
+// what a task sends is not in its contract
+pub fn worker(tx: Send<Int>) {
+    let ok = tx.send(1)
+}
+
+// the package may declare a name of the prelude itself
+pub fn low(x: Byte) -> Int
+    ensures result == x
+{
+    return x
+}
+
+// what a person has stated: one claims less, the others are gone
+property grows(x: Small) {
+    assert grow(x) > x
+}
+
+property positive(x: Small) {
+    assert grow(x) > 0
+}
+
+example one {
+    assert grow(1) == 2
+}
+
+// only the package can see these: nothing to read
+struct Pair { a: Int, b: Int }
+
+spec fn both(p: Pair) -> Int {
+    return p.a + p.b
+}
+
+fn total(p: Pair) -> Int
+    requires 0 <= p.a && p.a <= 100 && 0 <= p.b && p.b <= 100
+    ensures result == both(p)
+{
+    return p.a + p.b
+}
+
+pub fn sum(a: Int, b: Int) -> Int
+    requires 0 <= a && a <= 100 && 0 <= b && b <= 100
+    ensures result == a + b
+{
+    return total(Pair { a: a, b: b })
+}
