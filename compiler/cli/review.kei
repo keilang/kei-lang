@@ -1,14 +1,15 @@
 // `kei review` (ADR 0071, roadmap R6d15; roadmap X8, ADR 0011): what a
 // human has to read in a change, and what the machine has already checked.
 //
-// The certificates of the changed packages are computed on the working tree
-// and on the merge base, and every difference is sorted into "read these"
-// (changed interface contracts, the definitions that give them meaning,
-// lowered assurance, new escapes and trusted externs, changed code that is
-// not proved or whose contract leaves the result open, changed frozen
-// contracts) and "machine-checked" (proved changes under a contract that
-// decides the result). The interface of a package is its `pub` functions,
-// or every function when nothing is `pub`.
+// What changed in a package comes from its sources on the working tree and
+// on the merge base (changes.kei), and how far it is assured from the
+// certificates of both. Every declaration that changed is one item, either
+// of "read these" (what the interface promises changed, or what gives a
+// promise its meaning; the change may show through a contract that leaves
+// the result open; or nothing has proved it) or of "machine-checked". What
+// the certificates say besides is read too: lowered assurance, new escapes
+// and trusted externs, and changed frozen contracts. The interface of a
+// package is what is `pub`, or everything when nothing is.
 
 import "std/os"
 import "std/fs"
@@ -16,10 +17,11 @@ import "std/json"
 import "std/rand"
 import "std/encoding"
 import "std/strmap"
+import "github.com/keilang/kei-lang/compiler/decls"
 import "github.com/keilang/kei-lang/compiler/lex"
 
 fn review_usage() -> Str {
-    return "usage: kei review [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json] [--require-approval] [--summary FILE [--require-summary]] [--seed-rebuilt] [PATH...]\n  compares the certificates of the changed packages (or of PATH...) with the merge base\n  of REF (default origin/main, else main) and lists what a human has to read;\n  --head-certs and --base-certs reuse DIR/all.json from assurance for each tree;\n  with --require-approval, exits with 3 when a change needs a person's approval;\n  --summary FILE puts a summary written for the reader first (the text between\n  <!-- kei-summary --> and <!-- /kei-summary -->, or the whole file) and checks that it\n  cites every item by its id ([A1], [R1]); with --require-summary, exits with 4 when\n  it does not; --seed-rebuilt says that compiler/seed/keifront.c was rebuilt from the seed\n  of the merge base and came out the same, byte for byte (CI checks it), so the seed\n  needs no approval"
+    return "usage: kei review [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json] [--require-approval] [--summary FILE [--require-summary]] [--seed-rebuilt] [PATH...]\n  compares the changed packages (or PATH...) with the merge base of REF (default\n  origin/main, else main), their sources and their certificates, and lists what a\n  human has to read;\n  --head-certs and --base-certs reuse DIR/all.json from assurance for each tree;\n  with --require-approval, exits with 3 when a change needs a person's approval;\n  --summary FILE puts a summary written for the reader first (the text between\n  <!-- kei-summary --> and <!-- /kei-summary -->, or the whole file) and checks that it\n  cites every item by its id ([A1], [R1]); with --require-summary, exits with 4 when\n  it does not; --seed-rebuilt says that compiler/seed/keifront.c was rebuilt from the seed\n  of the merge base and came out the same, byte for byte (CI checks it), so the seed\n  needs no approval"
 }
 
 struct RvItem {
@@ -33,9 +35,17 @@ struct RvItem {
     note: Str,
     // the old and the new body run on the same inputs (roadmap X9)
     outputs: json.Json,
-    // for a helper: the functions whose contracts leave the result open
-    // that reach it
+    // the function to run for it, or "", and those to run besides: its
+    // other instances, and the functions whose contracts leave the result
+    // open that run it
+    own: Str,
     reached: [Str],
+    // the change is not proved, or nothing has checked it
+    unproved: Bool,
+    // the key of the changed declaration it is about, or ""
+    of: Str,
+    // the kind of approval it needs (roadmap X13), or ""
+    approval: Str,
 }
 
 struct RvReport {
@@ -44,6 +54,8 @@ struct RvReport {
     base_ref: Str,
     base: Str,
     packages: [Str],
+    // those that load, so that a certificate covers their files
+    covered: [Str],
     read: [RvItem],
     checked: [RvItem],
     // the changes a person must approve before the PR merges (roadmap X13)
@@ -62,11 +74,11 @@ struct Approval {
 }
 
 fn rv_item(kind: Str, title: Str, pkg: Str, name: Str, level: Str, diff: [Str], note: Str) -> RvItem {
-    return RvItem { kind: kind, title: title, pkg: pkg, name: name, level: level, diff: diff, note: note, outputs: json.Null, reached: [] }
+    return RvItem { kind: kind, title: title, pkg: pkg, name: name, level: level, diff: diff, note: note, outputs: json.Null, own: "", reached: [], unproved: false, of: "", approval: "" }
 }
 
 fn rv_failed(e: Str) -> RvReport {
-    return RvReport { ok: false, err: e, base_ref: "", base: "", packages: [], read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
+    return RvReport { ok: false, err: e, base_ref: "", base: "", packages: [], covered: [], read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
 }
 
 // `keifront --cli review [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json] [PATH...]`.
@@ -223,33 +235,14 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str,
     if !added.ok {
         return rv_failed(added.err)
     }
-    var short = base
-    if len(short) > 12 {
-        short = substr(short, 0, 12)
-    }
-    var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
+    let short = if len(base) > 12 { substr(base, 0, 12) } else { base }
+    var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, covered: [], read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
     let fresh = regen_fresh(io, root)
-    var k = 0
-    while k < len(pkgs)
-        invariant 0 <= k
-        decreases len(pkgs) - k
-    {
-        let p = pkgs[k]
-        let new = rv_cert_for(io, root, p, head_certs.v)
-        var old = rv_none()
-        if path_exists(io, path_join(tmp, p)) {
-            old = rv_cert_for(io, tmp, p, base_certs.v)
-        }
-        let start = len(r.read)
-        let c = rv_compare(p, old, new)
-        r.read = rv_items(r.read, c.read)
-        r.checked = rv_items(r.checked, c.checked)
-        if old.has && !str_in(fresh, p) {
-            r.read = compare_outputs(io, root, tmp, p, r.read, start)
-        }
-        k = k + 1
+    for i in 0..len(pkgs) {
+        r = with_package(io, root, tmp, pkgs[i], head_certs.v, base_certs.v, str_in(fresh, pkgs[i]), r)
     }
     r = spec_locks(io, root, base, files, r)
+    r = module_files(io, root, base, files, r)
     // roadmap X17 (ADR 0097): what is settled by other means than a proof
     r = regenerated(fresh, r)
     r = settle_externs(io, root, tmp, r)
@@ -260,6 +253,16 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str,
     }
     r.approval = approvals(io, root, base, r.read, files, vouched)
     r.blockers = review_blockers(r)
+    if !git(io, ["worktree", "remove", "--force", tmp], root).ok {
+        remove_all(io, tmp, 64)
+    }
+    remove_all(io, tmp, 64)
+    return with_level(io, root, files, vouched, r)
+}
+
+// The report with the level that `kei.review`, if there is one, gives it.
+fn with_level(io: Io, root: Str, files: [Str], vouched: [Str], r0: RvReport) -> RvReport {
+    var r = r0
     match fs.read(io, path_join(root, "kei.review")) {
         Ok(t) => {
             let cfg = review_config(t)
@@ -274,10 +277,26 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str,
         Err(_) => {}
     }
     r.blockers = rv_unique(r.blockers)
-    if !git(io, ["worktree", "remove", "--force", tmp], root).ok {
-        remove_all(io, tmp, 64)
+    return r
+}
+
+// The report with what changed in package p between the tree at `tmp` and
+// the one at `root`. The bodies of generated files are not run: how they
+// were made is what vouches for them.
+fn with_package(io: Io, root: Str, tmp: Str, p: Str, heads: [json.Json], bases: [json.Json], generated: Bool, r0: RvReport) -> RvReport {
+    var r = r0
+    let new = rv_cert_for(io, root, p, heads)
+    let old = if path_exists(io, path_join(tmp, p)) { rv_cert_for(io, tmp, p, bases) } else { rv_none() }
+    if new.has {
+        r.covered = push(r.covered, p)
     }
-    remove_all(io, tmp, 64)
+    let c = rv_compare(p, old, new, source_decls(io, tmp, p), source_decls(io, root, p), len(source_files(io, root, p)) == 0)
+    if old.has && !generated {
+        r.read = rv_items(r.read, compare_outputs(io, root, tmp, p, c.read))
+    } else {
+        r.read = rv_items(r.read, c.read)
+    }
+    r.checked = rv_items(r.checked, c.checked)
     return r
 }
 
@@ -341,8 +360,7 @@ fn changed_packages(io: Io, root: Str, files: [Str], head: [json.Json], base: [j
             if dir != "" {
                 full = path_join(root, dir)
             }
-            // A certified directory is one package. In compiler/cli even
-            // comments and diagnostic strings contain "fn main(".
+            // a certified directory is one package
             var es: [DirEntry] = []
             if dir != "" && !rv_saved(head, dir).has && !rv_saved(base, dir).has {
                 es = dir_entries(io, full)
@@ -353,15 +371,8 @@ fn changed_packages(io: Io, root: Str, files: [Str], head: [json.Json], base: [j
                 decreases len(es) - j
             {
                 let n = es[j].name
-                if ends(n, ".kei") && n != ".kei" {
-                    match fs.read(io, path_join(full, n)) {
-                        Ok(t) => {
-                            if contains(t, "fn main(") {
-                                mains = mains + 1
-                            }
-                        }
-                        Err(_) => {}
-                    }
+                if ends(n, ".kei") && n != ".kei" && decls.keyed(file_decls(io, path_join(full, n), n), "main") >= 0 {
+                    mains = mains + 1
                 }
                 j = j + 1
             }
@@ -416,7 +427,7 @@ fn rv_certs(io: Fs, dir: Str) -> Certs {
     {
         let c = cs.v[i]
         let p = jtext(c, "path")
-        if p == "" || str_in(seen, p) || !flag_true(c, "ok") || !json.equal(jfield(c, "kei_cert_version"), json.int(1)) {
+        if p == "" || str_in(seen, p) || !flag_true(c, "ok") || !is_certificate(c) {
             return Certs { ok: false, err: "invalid or duplicate certificate in " + file + ": " + p, v: [] }
         }
         match jfield(c, "functions") {
@@ -460,12 +471,20 @@ fn rv_cert(io: Io, dir: Str, pkg: Str) -> MaybeJson {
     let r = os.run_io(io, ["sh", "-c", "cd \"$0\" && exec \"$1\" cert \"$2\" 2>/dev/null", dir, kei_bin(io), pkg], "")
     match json.parse(r.out) {
         Ok(v) => {
-            return MaybeJson { has: true, v: v }
+            // a package that does not load gives its diagnostics instead
+            if is_certificate(v) {
+                return MaybeJson { has: true, v: v }
+            }
+            return rv_none()
         }
         Err(_) => {
             return rv_none()
         }
     }
+}
+
+fn is_certificate(v: json.Json) -> Bool {
+    return json.equal(jfield(v, "kei_cert_version"), json.int(1))
 }
 
 // ---- reading certificates
@@ -495,17 +514,6 @@ fn flag_true(v: json.Json, key: Str) -> Bool {
     match jfield(v, key) {
         json.Bool(b) => {
             return b
-        }
-        _ => {
-            return false
-        }
-    }
-}
-
-fn flag_false(v: json.Json, key: Str) -> Bool {
-    match jfield(v, key) {
-        json.Bool(b) => {
-            return !b
         }
         _ => {
             return false
@@ -663,22 +671,6 @@ fn line_diff(a: [Str], b: [Str]) -> [Str] {
     return out
 }
 
-fn quoted_list(xs: [Str]) -> Str {
-    var s = ""
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i
-        decreases len(xs) - i
-    {
-        if i > 0 {
-            s = s + ", "
-        }
-        s = s + "`" + xs[i] + "`"
-        i = i + 1
-    }
-    return s
-}
-
 // ---- comparing two certificates
 
 struct Found2 {
@@ -686,244 +678,468 @@ struct Found2 {
     checked: [RvItem],
 }
 
-// What the comparison knows about one package.
-struct Pkg2 {
-    pkg: Str,
-    ofns: JMap,
-    nfns: JMap,
-    any_pub: Bool,
-}
-
-// A comparison generated from a type's structure (ADR 0052) is a helper;
-// with no `pub` anywhere, every function is interface.
-fn interface(c: Pkg2, f: json.Json) -> Bool {
-    return !flag_true(f, "generated") && (!c.any_pub || flag_true(f, "public"))
-}
-
-fn any_public(m: JMap) -> Bool
-    requires strmap.ok(m.idx)
-{
-    var i = 0
-    while i < len(m.vals)
-        invariant 0 <= i
-        decreases len(m.vals) - i
-    {
-        if flag_true(m.vals[i], "public") {
-            return true
-        }
-        i = i + 1
-    }
-    return false
-}
-
-fn rv_compare(pkg: Str, old: MaybeJson, new: MaybeJson) -> Found2 {
-    var read: [RvItem] = []
-    var checked: [RvItem] = []
+// What changed in one package; `gone` says that nothing of it is left.
+fn rv_compare(pkg: Str, old: MaybeJson, new: MaybeJson, olds: [decls.Decl], news: [decls.Decl], gone: Bool) -> Found2 {
     if !new.has {
-        if old.has {
-            read = push(read, rv_item("package_broken", "Package no longer loads", pkg, "", "", [], "`kei cert " + pkg + "` produced no certificate; run `kei check " + pkg + "`"))
+        var read: [RvItem] = []
+        if old.has && gone {
+            read = [removed_package(pkg, olds)]
+        } else if old.has {
+            read = [rv_item("package_broken", "Package no longer loads", pkg, "", "", [], "`kei cert " + pkg + "` produced no certificate; run `kei check " + pkg + "`")]
         }
-        return Found2 { read: read, checked: checked }
+        return Found2 { read: read, checked: [] }
     }
-    let ofns = by_name(old, "functions")
-    let nfns = by_name(new, "functions")
-    let odefs = by_name(old, "definitions")
-    let ndefs = by_name(new, "definitions")
-    let any_pub = any_public(nfns) || any_public(ofns) || any_public(ndefs) || any_public(odefs)
-    let c = Pkg2 { pkg: pkg, ofns: ofns, nfns: nfns, any_pub: any_pub }
-    let d = definition_items(c, odefs, ndefs)
-    read = rv_items(read, d.read)
-    checked = rv_items(checked, d.checked)
-    let names = sorted_names(nfns)
-    var i = 0
-    while i < len(names)
-        invariant 0 <= i
-        decreases len(names) - i
-    {
-        let f = function_items(c, names[i])
-        read = rv_items(read, f.read)
-        checked = rv_items(checked, f.checked)
-        i = i + 1
+    // nobody relied on a package that did not load
+    var before: [decls.Decl] = []
+    if old.has {
+        before = olds
     }
-    let onames = sorted_names(ofns)
-    var k = 0
-    while k < len(onames)
-        invariant 0 <= k
-        decreases len(onames) - k
-    {
-        let n = onames[k]
-        if !jhas(nfns, n) {
-            let o = jat(ofns, n)
-            let level = jtext(o, "level")
-            if interface(c, o) {
-                read = push(read, rv_item("removed", "Function removed", pkg, n, level, minus(jstrs(jfield(o, "contract"), "text")), ""))
-            } else {
-                checked = push(checked, rv_item("removed", "helper removed (callers re-proved)", pkg, n, level, [], ""))
-            }
-        }
-        k = k + 1
-    }
-    read = rv_items(read, package_items(pkg, old, new))
-    return Found2 { read: read, checked: checked }
+    let s = sources(before, news, by_name(old, "functions"), by_name(new, "functions"))
+    let f = change_items(pkg, s)
+    return Found2 { read: rv_items(rv_items(f.read, assurance_items(pkg, s)), package_items(pkg, old, new)), checked: f.checked }
 }
 
-// Which interface contracts rely on the definition `d`, in name order of
-// the new functions, then of the old ones.
-fn users_of(c: Pkg2, d: Str) -> [Str]
-    requires strmap.ok(c.nfns.idx) && strmap.ok(c.ofns.idx)
-{
-    var out = array(0, "")
-    let a = sorted_names(c.nfns)
-    var i = 0
-    while i < len(a)
-        invariant 0 <= i
-        decreases len(a) - i
-    {
-        let f = jat(c.nfns, a[i])
-        if interface(c, f) && str_in(jstrs(jfield(f, "contract"), "uses"), d) && !str_in(out, a[i]) {
-            out = push(out, a[i])
+fn removed_package(pkg: Str, olds: [decls.Decl]) -> RvItem {
+    let any_pub = has_public(olds)
+    var names = array(0, "")
+    for i in 0..len(olds) {
+        if is_interface(olds[i], any_pub) {
+            names = push(names, olds[i].name)
         }
-        i = i + 1
     }
-    let b = sorted_names(c.ofns)
-    var j = 0
-    while j < len(b)
-        invariant 0 <= j
-        decreases len(b) - j
-    {
-        let f = jat(c.ofns, b[j])
-        if interface(c, f) && str_in(jstrs(jfield(f, "contract"), "uses"), d) && !str_in(out, b[j]) {
-            out = push(out, b[j])
-        }
-        j = j + 1
-    }
-    return out
+    var it = rv_item("removed", "Package removed", pkg, "", "", [], if len(names) == 0 { "" } else { "it had " + name_list(names) })
+    it.approval = "public_contract"
+    return it
 }
 
-fn definition_items(c: Pkg2, odefs: JMap, ndefs: JMap) -> Found2
-    requires strmap.ok(odefs.idx) && strmap.ok(ndefs.idx) && strmap.ok(c.nfns.idx) && strmap.ok(c.ofns.idx)
+// ---- the item of each change
+
+// Whether a person has to read a change: someone who uses the package may
+// see it, or nothing has proved it (changes.kei).
+fn needs_reading(ch: Changed) -> Bool {
+    return ch.promised || !ch.proved || len(ch.reached) > 0
+}
+
+// Whether an item is about the declaration `key`.
+spec fn told(xs: [RvItem], key: Str) -> Bool {
+    return exists k in 0..len(xs): xs[k].of == key
+}
+
+spec fn told_right(ch: Changed, read: [RvItem], checked: [RvItem]) -> Bool {
+    return if needs_reading(ch) { told(read, ch.key) } else { told(checked, ch.key) }
+}
+
+// One item for each change, in the order in which they are best read:
+// first the types, then the definitions, then what the package does. A
+// change that a person has to read is always among the items to read,
+// whatever its item says.
+fn change_items(pkg: Str, s: Sources) -> Found2
+    requires complete(s)
+    ensures forall c in 0..len(s.changes): told_right(s.changes[c], result.read, result.checked)
 {
     var read: [RvItem] = []
     var checked: [RvItem] = []
-    let names = sorted_names(ndefs)
-    var i = 0
-    while i < len(names)
-        invariant 0 <= i
-        decreases len(names) - i
+    for part in 0..3
+        invariant forall a in 0..len(s.changes): part_of(kind_of(s, s.changes[a])) < part ==> told_right(s.changes[a], read, checked)
     {
-        let n = names[i]
-        let d = jat(ndefs, n)
-        let text = jstrs(d, "text")
-        if jhas(odefs, n) {
-            let o = jat(odefs, n)
-            if !json.equal(jfield(o, "hash"), jfield(d, "hash")) {
-                let used = users_of(c, n)
-                let diff = line_diff(jstrs(o, "text"), text)
-                if interface(c, d) && c.any_pub || len(used) > 0 {
-                    var note = "public definition"
-                    if len(used) > 0 {
-                        note = "gives meaning to the contract of " + quoted_list(used)
-                    }
-                    read = push(read, rv_item("definition_changed", "Definition changed", c.pkg, n, "", diff, note))
+        for c in 0..len(s.changes)
+            invariant forall a in 0..len(s.changes): part_of(kind_of(s, s.changes[a])) < part ==> told_right(s.changes[a], read, checked)
+            invariant forall a in 0..c: part_of(kind_of(s, s.changes[a])) == part ==> told_right(s.changes[a], read, checked)
+        {
+            let ch = s.changes[c]
+            if part_of(kind_of(s, ch)) == part {
+                let it = change_item(pkg, s, ch)
+                if needs_reading(ch) {
+                    read = push(read, it)
                 } else {
-                    checked = push(checked, rv_item("definition_changed", "helper definition changed (no interface contract uses it)", c.pkg, n, "", diff, ""))
+                    checked = push(checked, it)
                 }
             }
-        } else if interface(c, d) && c.any_pub {
-            read = push(read, rv_item("definition_added", "New public definition", c.pkg, n, "", plus(text), ""))
         }
-        i = i + 1
-    }
-    let onames = sorted_names(odefs)
-    var k = 0
-    while k < len(onames)
-        invariant 0 <= k
-        decreases len(onames) - k
-    {
-        let o = jat(odefs, onames[k])
-        if !jhas(ndefs, onames[k]) && interface(c, o) && c.any_pub {
-            read = push(read, rv_item("definition_removed", "Public definition removed", c.pkg, onames[k], "", minus(jstrs(o, "text")), ""))
-        }
-        k = k + 1
     }
     return Found2 { read: read, checked: checked }
 }
 
-// The interface functions whose contracts leave the outcome open that reach
-// `helper` through calls (ADR 0053), sorted.
-fn open_users(c: Pkg2, helper: Str) -> [Str]
-    requires strmap.ok(c.nfns.idx)
+fn kind_of(s: Sources, ch: Changed) -> Str {
+    return if 0 <= ch.new && ch.new < len(s.news) { s.news[ch.new].kind } else if 0 <= ch.old && ch.old < len(s.olds) { s.olds[ch.old].kind } else { "" }
+}
+
+fn part_of(kind: Str) -> Int
+    ensures 0 <= result && result < 3
 {
-    let names = sorted_names(c.nfns)
-    var seen = array(0, "")
-    var todo = [helper]
-    var steps = 0
-    while len(todo) > 0 && steps < 1000000
-        invariant 0 <= steps
-        decreases 1000000 - steps
-    {
-        let x = todo[len(todo) - 1]
-        var rest = array(0, "")
-        var t = 0
-        while t < len(todo) - 1
-            invariant 0 <= t
-            decreases len(todo) - t
-        {
-            rest = push(rest, todo[t])
-            t = t + 1
-        }
-        todo = rest
-        var i = 0
-        while i < len(names)
-            invariant 0 <= i
-            decreases len(names) - i
-        {
-            if str_in(jstrs(jat(c.nfns, names[i]), "calls"), x) && !str_in(seen, names[i]) {
-                seen = push(seen, names[i])
-                todo = push(todo, names[i])
-            }
-            i = i + 1
-        }
-        steps = steps + 1
+    return if decls.is_type(kind) { 0 } else if kind == "spec" || kind == "opaque" { 1 } else { 2 }
+}
+
+// What a kind of declaration is called.
+fn kind_word(kind: Str) -> Str {
+    if kind == "spec" || kind == "opaque" {
+        return "definition"
     }
-    let s = sort_strs(seen)
-    var out = array(0, "")
-    var k = 0
-    while k < len(s)
-        invariant 0 <= k
-        decreases len(s) - k
-    {
-        let f = jat(c.nfns, s[k])
-        if jhas(c.nfns, s[k]) && interface(c, f) && flag_false(f, "determined") {
-            out = push(out, s[k])
+    if kind == "struct" || kind == "enum" || kind == "capability" {
+        return "type"
+    }
+    return kind
+}
+
+// The word with a capital letter.
+fn capital(w: Str) -> Str {
+    if len(w) == 0 || w[0] < 'a' || w[0] > 'z' {
+        return w
+    }
+    return from_byte(w[0] - 32) + substr(w, 1, len(w))
+}
+
+fn change_item(pkg: Str, s: Sources, ch: Changed) -> RvItem
+    requires complete(s) && placed(s, ch)
+    ensures result.of == ch.key
+{
+    var it = rv_item("", "", pkg, "", "", [], "")
+    if ch.new < 0 {
+        it = removed_item(pkg, s.olds[ch.old], ch.promised)
+    } else if ch.old < 0 {
+        it = added_item(pkg, s, ch)
+    } else if ch.promised {
+        it = promised_item(pkg, s, ch)
+    } else {
+        it = changed_item(pkg, s, ch)
+    }
+    if ch.rebound {
+        it.note = also_note(it.note, "code that did not change uses a name declared here: the name means something else there now")
+    }
+    it.of = ch.key
+    it.unproved = !ch.proved
+    if it.unproved && it.level == "" {
+        it.note = also_note(it.note, "nothing uses it with concrete types, so nothing has checked it: read the body, or use it in an example")
+    }
+    return it
+}
+
+fn removed_item(pkg: Str, d: decls.Decl, promised: Bool) -> RvItem {
+    let w = kind_word(d.kind)
+    if !promised {
+        let title = if w == "function" { "helper removed (callers re-proved)" } else { w + " removed, used only inside the package" }
+        return rv_item("removed", title, pkg, d.name, "", [], "")
+    }
+    var it = rv_item("removed", capital(w) + " removed", pkg, d.name, "", minus(d.lines), "")
+    it.approval = "public_contract"
+    return it
+}
+
+fn added_item(pkg: Str, s: Sources, ch: Changed) -> RvItem
+    requires complete(s) && placed(s, ch) && ch.new >= 0
+{
+    let d = s.news[ch.new]
+    let w = kind_word(d.kind)
+    let level = level_of(s.now, ch.new)
+    if d.kind == "extern" {
+        return rv_item("extern_added", "New trusted extern", pkg, d.name, "", plus(d.lines), "its contract is trusted, not proved")
+    }
+    if ch.promised {
+        var it = rv_item("added", "New " + w + ": " + how_to_read(d.kind), pkg, d.name, level, plus(d.lines), meaning_note(s, ch))
+        if d.kind == "function" && !is_interface(d, s.any_pub) {
+            it.title = "New definition: " + how_to_read("spec")
         }
-        k = k + 1
+        return it
+    }
+    if !ch.proved {
+        return rv_item("not_proved", "New " + (if w == "function" { "helper" } else { w }) + " is not proved", pkg, d.name, level, plus(d.lines), "")
+    }
+    if decls.is_type(d.kind) || w == "definition" {
+        return rv_item("added", "new " + w + ", used only inside the package", pkg, d.name, level, [], "")
+    }
+    return rv_item("added", "new " + (if w == "function" { "helper" } else { w }) + ", proved", pkg, d.name, level, [], "")
+}
+
+fn how_to_read(kind: Str) -> Str {
+    if kind == "function" {
+        return "read its contract"
+    }
+    if kind == "example" {
+        return "check it states what you intend"
+    }
+    if kind == "lemma" || kind == "property" || kind == "protocol" {
+        return "read what it states"
+    }
+    if kind == "spec" || kind == "opaque" {
+        return "read what it says"
+    }
+    return "read its definition"
+}
+
+// A change of something that the interface rests on.
+fn promised_item(pkg: Str, s: Sources, ch: Changed) -> RvItem
+    requires complete(s) && placed(s, ch) && ch.new >= 0 && ch.old >= 0
+{
+    let o = s.olds[ch.old]
+    let d = s.news[ch.new]
+    let level = level_of(s.now, ch.new)
+    if d.public && !o.public {
+        return rv_item("added", "Now public: " + how_to_read(d.kind), pkg, d.name, level, plus(d.lines), also_note(meaning_note(s, ch), reached_note(s, ch)))
+    }
+    let code = d.kind == "function" && d.head == o.head
+    var it = rv_item("contract_changed", "Contract changed", pkg, d.name, level, near(line_diff(o.lines, d.lines)), also_note(meaning_note(s, ch), reached_note(s, ch)))
+    if code && len(ch.reached) > 0 {
+        // its body gives others their meaning, and it does something else too
+        it = open_item(pkg, s, ch)
+        it.note = also_note(meaning_note(s, ch), it.note)
+    }
+    it.approval = "public_contract"
+    if o.public && !d.public {
+        it.kind = "removed"
+        it.title = "No longer public"
+    } else if code && holds_int(ch.reached, ch.new) {
+        return it
+    } else if code || decls.is_type(d.kind) || kind_word(d.kind) == "definition" {
+        it.kind = "definition_changed"
+        it.title = (if d.kind == "function" { "Definition" } else { capital(kind_word(d.kind)) }) + " changed"
+    } else if d.kind == "function" {
+        if !is_interface(d, s.any_pub) {
+            it.title = "Helper contract changed"
+        } else if holds_int(ch.reached, ch.new) && d.text != o.text {
+            it.note = also_note(it.note, "the contract does not decide everything it does: read the body too")
+        }
+    } else {
+        it.title = capital(d.kind) + " changed"
+    }
+    return it
+}
+
+// The interface declarations whose promises rest on what changed.
+fn meaning_note(s: Sources, ch: Changed) -> Str {
+    let users = names_at(s.news, ch.gives)
+    return if len(users) == 0 { "" } else { "gives meaning to " + name_list(users) }
+}
+
+fn also_note(a: Str, b: Str) -> Str {
+    return if a == "" { b } else if b == "" { a } else { a + "; " + b }
+}
+
+// A change of what a declaration does, or of what only its own package
+// can see.
+fn changed_item(pkg: Str, s: Sources, ch: Changed) -> RvItem
+    requires complete(s) && placed(s, ch) && ch.new >= 0 && ch.old >= 0
+{
+    let o = s.olds[ch.old]
+    let d = s.news[ch.new]
+    let level = level_of(s.now, ch.new)
+    if !ch.proved {
+        return rv_item("not_proved", "Implementation changed and is not proved", pkg, d.name, level, seen_diff(o, d), "")
+    }
+    if len(ch.reached) > 0 {
+        return open_item(pkg, s, ch)
+    }
+    if decls.is_type(d.kind) {
+        return rv_item("definition_changed", kind_word(d.kind) + " changed inside the package (what uses it re-proved)", pkg, d.name, level, seen_diff(o, d), "")
+    }
+    if kind_word(d.kind) == "definition" {
+        return rv_item("definition_changed", "helper definition changed (no interface contract uses it)", pkg, d.name, "", seen_diff(o, d), "")
+    }
+    if promise(o) != promise(d) {
+        return rv_item("contract_changed", "helper contract changed, callers re-proved", pkg, d.name, level, seen_diff(o, d), "")
+    }
+    return rv_item("body_changed", "implementation changed, contract unchanged", pkg, d.name, level, [], "")
+}
+
+// The other interface functions that run what changed, and may do
+// something else now.
+fn reached_note(s: Sources, ch: Changed) -> Str {
+    var others = array(0, 0)
+    for i in 0..len(ch.reached) {
+        if ch.reached[i] != ch.new {
+            others = push(others, ch.reached[i])
+        }
+    }
+    return if len(others) == 0 { "" } else { "reached from " + name_list(names_at(s.news, others)) + ", whose contracts allow other behaviour" }
+}
+
+// What changed in what a declaration says, as lines of the source.
+fn seen_diff(o: decls.Decl, d: decls.Decl) -> [Str] {
+    return if decls.meaning(o) == decls.meaning(d) { [] } else { near(line_diff(o.lines, d.lines)) }
+}
+
+// A proved change that someone may still see, since the contracts leave
+// it open. The old and the new version run on the same inputs, by the
+// function itself and by those it is reached from (`compare_outputs`).
+fn open_item(pkg: Str, s: Sources, ch: Changed) -> RvItem
+    requires complete(s) && placed(s, ch) && ch.new >= 0 && ch.old >= 0
+{
+    let o = s.olds[ch.old]
+    let d = s.news[ch.new]
+    let level = level_of(s.now, ch.new)
+    if !holds_int(ch.reached, ch.new) {
+        let w = if d.kind == "function" { "Helper" } else { capital(kind_word(d.kind)) }
+        let it = rv_item("helper_open", w + " changed under contracts that do not decide the outcome", pkg, d.name, level, seen_diff(o, d), reached_note(s, ch) + ": read what changed")
+        return with_runs(it, entry_names(s.now, ch.new), s, ch.reached)
+    }
+    let caps = capabilities_at(s.now, ch.new)
+    if len(caps) > 0 {
+        return rv_item("io_changed", "Implementation changed where it acts on the outside world", pkg, d.name, level, seen_diff(o, d), also_note("it takes " + joined(caps, ", ") + "; no contract describes what it does with them: read the body", reached_note(s, ch)))
+    }
+    let it = rv_item("behavior_open", "Implementation changed where the contract does not decide the result", pkg, d.name, level, seen_diff(o, d), also_note("the contract allows more than one outcome for some input: read the body, or strengthen the ensures", reached_note(s, ch)))
+    return with_runs(it, entry_names(s.now, ch.new), s, [])
+}
+
+// The item with what to run for it: its own entries, the first one for
+// itself, and those of the declarations `ks`.
+fn with_runs(it0: RvItem, own: [Str], s: Sources, ks: [Int]) -> RvItem
+    requires complete(s)
+{
+    var it = it0
+    for i in 0..len(own) {
+        if i == 0 {
+            it.own = own[i]
+        } else {
+            it.reached = push(it.reached, own[i])
+        }
+    }
+    for i in 0..len(ks) {
+        it.reached = rv_concat(it.reached, entry_names(s.now, ks[i]))
+    }
+    return it
+}
+
+// The entries of declaration k that can be called: not the function values
+// written in it.
+fn entry_names(es: Entries, k: Int) -> [Str]
+    requires aligned(es)
+{
+    var out = array(0, "")
+    for i in 0..len(es.own) {
+        if es.own[i] == k && lambda_line(es.names[i]) < 0 {
+            out = push(out, es.names[i])
+        }
     }
     return out
 }
 
-// A proved helper whose change reaches no open interface function is
-// machine-checked; otherwise a human reads what changed.
-fn helper_item(c: Pkg2, kind: Str, done: Str, n: Str, level: Str, diff: [Str]) -> Found2
-    requires strmap.ok(c.nfns.idx)
+// The weakest level of what comes from declaration k, or "".
+fn level_of(es: Entries, k: Int) -> Str
+    requires aligned(es)
 {
-    let users = open_users(c, n)
-    if len(users) == 0 {
-        return Found2 { read: [], checked: [rv_item(kind, done, c.pkg, n, level, diff, "")] }
+    var lowest = ""
+    for i in 0..len(es.own) {
+        if es.own[i] == k {
+            let l = jtext(es.vals[i], "level")
+            if lowest == "" || level_rank(l) < level_rank(lowest) {
+                lowest = l
+            }
+        }
     }
-    var it = rv_item("helper_open", "Helper changed under contracts that do not decide the outcome", c.pkg, n, level, diff, "reached from " + quoted_list(users) + ", whose contracts allow other behaviour: read what changed")
-    it.reached = users
-    return Found2 { read: [it], checked: [] }
+    return lowest
+}
+
+fn capabilities_at(es: Entries, k: Int) -> [Str]
+    requires aligned(es)
+{
+    var out = array(0, "")
+    for i in 0..len(es.own) {
+        if es.own[i] == k && lambda_line(es.names[i]) < 0 {
+            out = rv_concat(out, jstrs(es.vals[i], "capabilities"))
+        }
+    }
+    return rv_unique(out)
+}
+
+// The names of the declarations `ks`, sorted.
+fn names_at(ds: [decls.Decl], ks: [Int]) -> [Str] {
+    var out = array(0, "")
+    for i in 0..len(ks) {
+        if 0 <= ks[i] && ks[i] < len(ds) {
+            out = push(out, ds[ks[i]].name)
+        }
+    }
+    return rv_unique(out)
+}
+
+// Names as a list that stays readable when there are many.
+fn name_list(xs: [Str]) -> Str {
+    var quoted = array(0, "")
+    for i in 0..len(xs) {
+        quoted = push(quoted, "`" + xs[i] + "`")
+    }
+    return first_names(quoted)
+}
+
+fn first_names(xs: [Str]) -> Str {
+    if len(xs) <= 8 {
+        return joined(xs, ", ")
+    }
+    var some = array(0, "")
+    for i in 0..6 {
+        some = push(some, xs[i])
+    }
+    return joined(some, ", ") + " and " + to_str(len(xs) - 6) + " more"
+}
+
+// The changed lines of a diff, and two lines around each.
+fn near(diff: [Str]) -> [Str] {
+    var out = array(0, "")
+    var skipped = false
+    for i in 0..len(diff) {
+        let from = if i >= 2 { i - 2 } else { 0 }
+        let to = if len(diff) - i > 2 { i + 3 } else { len(diff) }
+        var keep = false
+        for j in from..to {
+            if !starts(diff[j], " ") {
+                keep = true
+            }
+        }
+        if keep {
+            if skipped {
+                out = push(out, " ...")
+            }
+            out = push(out, diff[i])
+        }
+        skipped = !keep
+    }
+    return out
+}
+
+// ---- what the certificates say besides
+
+// What a person has to read about the functions of the new certificate
+// whether they changed or not: a secret made public, a lower level, more
+// capabilities, a type now shown, and an instance that is not proved.
+fn assurance_items(pkg: Str, s: Sources) -> [RvItem]
+    requires complete(s)
+{
+    var out: [RvItem] = []
+    for i in 0..len(s.now.names) {
+        let n = s.now.names[i]
+        let e = s.now.vals[i]
+        let k = s.now.own[i]
+        let j = index_in(s.before.names, n)
+        // what an unchanged declaration does is as it was
+        let same = 0 <= k && k < len(s.changed) && !s.changed[k]
+        if 0 <= j && j < len(s.before.vals) {
+            let o = s.before.vals[j]
+            out = rv_items(out, declassify_items(pkg, n, e, len(declassify_lines(o)), !same))
+            out = rv_items(out, lowered_items(pkg, n, e, o))
+            out = rv_items(out, capability_items(pkg, n, e, o))
+            if k < 0 && !is_proved(jtext(e, "level")) && !json.equal(jfield(o, "body_hash"), jfield(e, "body_hash")) {
+                out = push(out, unproved_instance(pkg, n, e))
+            }
+        } else {
+            out = rv_items(out, declassify_items(pkg, n, e, 0, false))
+            if starts(n, "__showc<") {
+                out = push(out, rv_item("shown", "A type is now shown with `to_str`: check that it holds no secret", pkg, n, jtext(e, "level"), [], ""))
+            }
+            if (k < 0 || same) && !is_proved(jtext(e, "level")) {
+                out = push(out, unproved_instance(pkg, n, e))
+            }
+        }
+    }
+    return out
+}
+
+fn unproved_instance(pkg: Str, n: Str, e: json.Json) -> RvItem {
+    return rv_item("not_proved", "Not proved, and in no declaration that changed", pkg, n, jtext(e, "level"), [], "")
 }
 
 fn declassify_lines(f: json.Json) -> [Int] {
     var out = array(0, 0)
     let xs = items(f, "declassifies")
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i
-        decreases len(xs) - i
-    {
+    for i in 0..len(xs) {
         match json.as_int(xs[i]) {
             Some(v) => {
                 if v >= 0 {
@@ -932,167 +1148,60 @@ fn declassify_lines(f: json.Json) -> [Int] {
             }
             None => {}
         }
-        i = i + 1
     }
     return out
 }
 
 fn at_lines(ls: [Int]) -> Str {
     var s = ""
-    var i = 0
-    while i < len(ls)
-        invariant 0 <= i
-        decreases len(ls) - i
-    {
+    for i in 0..len(ls) {
         if i > 0 {
             s = s + ", "
         }
         s = s + "line " + to_str(ls[i])
-        i = i + 1
     }
     return s
 }
 
-// What a reader must check, and what the machine checked, about function
-// `n`. Each kind of change is its own function: in one function, the
-// verifier would follow every combination of the branches below.
-fn function_items(c: Pkg2, n: Str) -> Found2
-    requires strmap.ok(c.nfns.idx) && strmap.ok(c.ofns.idx)
-{
-    let f = jat(c.nfns, n)
-    let had = jhas(c.ofns, n)
-    let o = jat(c.ofns, n)
-    let read = declassify_items(c, n, f, o, had)
-    if !had {
-        let a = added_items(c, n, f)
-        return Found2 { read: rv_items(read, a.read), checked: a.checked }
-    }
-    let ch = changed_items(c, n, f, o)
-    return Found2 { read: rv_items(read, ch.read), checked: ch.checked }
-}
-
-// `declassify` added, or in a changed function.
-fn declassify_items(c: Pkg2, n: Str, f: json.Json, o: json.Json, had: Bool) -> [RvItem] {
+// `declassify` added, or in a changed function; there were `before` of
+// them.
+fn declassify_items(pkg: Str, n: Str, f: json.Json, before: Int, changed: Bool) -> [RvItem] {
     let level = jtext(f, "level")
-    let nd = declassify_lines(f)
-    var od = array(0, 0)
-    if had {
-        od = declassify_lines(o)
+    let at = declassify_lines(f)
+    if len(at) > before {
+        return [rv_item("declassify_added", "Makes a secret value public", pkg, n, level, [], "`declassify` at " + at_lines(at) + ": check that each value is public by design")]
     }
-    if len(nd) > len(od) {
-        return [rv_item("declassify_added", "Makes a secret value public", c.pkg, n, level, [], "`declassify` at " + at_lines(nd) + ": check that each value is public by design")]
-    }
-    if len(nd) > 0 && had && !json.equal(jfield(o, "body_hash"), jfield(f, "body_hash")) {
-        return [rv_item("declassify_changed", "Changed a function that makes a secret value public", c.pkg, n, level, [], "`declassify` at " + at_lines(nd) + ": check that each value is still public by design")]
+    if len(at) > 0 && changed {
+        return [rv_item("declassify_changed", "Changed a function that makes a secret value public", pkg, n, level, [], "`declassify` at " + at_lines(at) + ": check that each value is still public by design")]
     }
     return []
 }
 
-// A function the base does not have.
-fn added_items(c: Pkg2, n: Str, f: json.Json) -> Found2 {
-    let level = jtext(f, "level")
-    let text = jstrs(jfield(f, "contract"), "text")
-    if jtext(f, "kind") == "example" {
-        return Found2 { read: [rv_item("added", "New example: check it states what you intend", c.pkg, n, level, plus(text), "")], checked: [] }
-    }
-    if starts(n, "__showc<") {
-        return Found2 { read: [rv_item("shown", "A type is now shown with `to_str`: check that it holds no secret", c.pkg, n, level, [], "")], checked: [] }
-    }
-    if interface(c, f) {
-        return Found2 { read: [rv_item("added", "New function: read its contract", c.pkg, n, level, plus(text), "")], checked: [] }
-    }
-    if is_proved(level) {
-        return Found2 { read: [], checked: [rv_item("added", "new helper, proved", c.pkg, n, level, [], "")] }
-    }
-    return Found2 { read: [rv_item("not_proved", "New helper is not proved", c.pkg, n, level, plus(text), "")], checked: [] }
-}
-
-// A function both trees have: its level, capabilities, contract and body.
-fn changed_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> Found2
-    requires strmap.ok(c.nfns.idx)
-{
-    let read = rv_items(lowered_items(c, n, f, o), capability_items(c, n, f, o))
-    let ct = contract_items(c, n, f, o)
-    let bd = body_items(c, n, f, o)
-    return Found2 { read: rv_items(rv_items(read, ct.read), bd.read), checked: rv_items(ct.checked, bd.checked) }
-}
-
-fn lowered_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> [RvItem] {
+fn lowered_items(pkg: Str, n: Str, f: json.Json, o: json.Json) -> [RvItem] {
     let level = jtext(f, "level")
     let olevel = jtext(o, "level")
     if level_rank(level) < level_rank(olevel) {
-        return [rv_item("level_lowered", "Assurance lowered: " + olevel + " -> " + level, c.pkg, n, level, [], "")]
+        return [rv_item("level_lowered", "Assurance lowered: " + olevel + " -> " + level, pkg, n, level, [], "")]
     }
     return []
 }
 
 // more capabilities: the function can touch more of the outside world
-fn capability_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> [RvItem] {
+fn capability_items(pkg: Str, n: Str, f: json.Json, o: json.Json) -> [RvItem] {
     let ocaps = jstrs(o, "capabilities")
     let ncaps = jstrs(f, "capabilities")
     var added = array(0, "")
-    var k = 0
-    while k < len(ncaps)
-        invariant 0 <= k
-        decreases len(ncaps) - k
-    {
+    for k in 0..len(ncaps) {
         if !str_in(ocaps, ncaps[k]) && !str_in(ocaps, "Io") {
             added = push(added, ncaps[k])
         }
-        k = k + 1
     }
-    if !json.is_null(jfield(o, "capabilities")) && len(added) > 0 {
-        return [rv_item("capabilities_added", "Capabilities added: " + joined(added, ", "), c.pkg, n, jtext(f, "level"), [], "")]
+    if json.is_null(jfield(o, "capabilities")) || len(added) == 0 {
+        return []
     }
-    return []
-}
-
-fn contract_changed(f: json.Json, o: json.Json) -> Bool {
-    return !json.equal(jfield(jfield(o, "contract"), "hash"), jfield(jfield(f, "contract"), "hash"))
-}
-
-fn contract_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> Found2
-    requires strmap.ok(c.nfns.idx)
-{
-    if !contract_changed(f, o) {
-        return Found2 { read: [], checked: [] }
-    }
-    let level = jtext(f, "level")
-    let diff = line_diff(jstrs(jfield(o, "contract"), "text"), jstrs(jfield(f, "contract"), "text"))
-    if jtext(f, "kind") == "example" {
-        return Found2 { read: [rv_item("contract_changed", "Example changed", c.pkg, n, level, diff, "")], checked: [] }
-    }
-    if interface(c, f) {
-        return Found2 { read: [rv_item("contract_changed", "Contract changed", c.pkg, n, level, diff, "")], checked: [] }
-    }
-    if is_proved(level) {
-        return helper_item(c, "contract_changed", "helper contract changed, callers re-proved", n, level, diff)
-    }
-    return Found2 { read: [rv_item("contract_changed", "Helper contract changed and the helper is not proved", c.pkg, n, level, diff, "")], checked: [] }
-}
-
-// a new implementation under the same contract
-fn body_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> Found2
-    requires strmap.ok(c.nfns.idx)
-{
-    if json.equal(jfield(o, "body_hash"), jfield(f, "body_hash")) || contract_changed(f, o) {
-        return Found2 { read: [], checked: [] }
-    }
-    let level = jtext(f, "level")
-    let ncaps = jstrs(f, "capabilities")
-    if !is_proved(level) {
-        return Found2 { read: [rv_item("not_proved", "Implementation changed and is not proved", c.pkg, n, level, [], "")], checked: [] }
-    }
-    if !interface(c, f) {
-        return helper_item(c, "body_changed", "implementation changed, contract unchanged", n, level, [])
-    }
-    if len(ncaps) > 0 {
-        return Found2 { read: [rv_item("io_changed", "Implementation changed where it acts on the outside world", c.pkg, n, level, [], "it takes " + joined(ncaps, ", ") + "; no contract describes what it does with them: read the body")], checked: [] }
-    }
-    if flag_false(f, "determined") {
-        return Found2 { read: [rv_item("behavior_open", "Implementation changed where the contract does not decide the result", c.pkg, n, level, [], "the contract allows more than one outcome for some input: read the body, or strengthen the ensures")], checked: [] }
-    }
-    return Found2 { read: [], checked: [rv_item("body_changed", "implementation changed, contract unchanged", c.pkg, n, level, [], "")] }
+    var it = rv_item("capabilities_added", "Capabilities added: " + joined(added, ", "), pkg, n, jtext(f, "level"), [], "")
+    it.approval = "capability"
+    return [it]
 }
 
 fn escape_keys(c: MaybeJson) -> [Str] {
@@ -1193,6 +1302,23 @@ fn package_items(pkg: Str, old: MaybeJson, new: MaybeJson) -> [RvItem] {
     return read
 }
 
+// ---- the modules the packages use
+
+// A changed `kei.mod` or `kei.sum`: another version of a module is another
+// program, and its change is not in this one.
+fn module_files(io: Io, root: Str, base: Str, files: [Str], r0: RvReport) -> RvReport {
+    var r = r0
+    for i in 0..len(files) {
+        let name = file_name(files[i])
+        if name == "kei.mod" || name == "kei.sum" {
+            let old = git(io, ["show", base + ":" + files[i]], root)
+            let diff = near(line_diff(lines(if old.ok { old.out } else { "" }), lines(file_text(io, path_join(root, files[i])))))
+            r.read = push(r.read, rv_item("dependencies_changed", "Module file changed", files[i], "", "", diff, "what a module it names does is not compared here: read what changed in that module"))
+        }
+    }
+    return r
+}
+
 // ---- frozen contracts (roadmap X5, ADR 0042)
 
 // A changed `kei spec-lock` record: `kei verify` accepts whatever contracts
@@ -1238,7 +1364,9 @@ fn spec_locks(io: Io, root: Str, base: Str, files: [Str], r0: RvReport) -> RvRep
                 } else if new == "" {
                     note = "`" + f + "` was removed: the contracts are no longer frozen"
                 }
-                r.read = push(r.read, rv_item("spec_lock_changed", "Frozen contracts changed", pkg, "", "", record_diff(old, new), note))
+                var it = rv_item("spec_lock_changed", "Frozen contracts changed", pkg, "", "", record_diff(old, new), note)
+                it.approval = "frozen_spec"
+                r.read = push(r.read, it)
                 if !str_in(r.packages, pkg) {
                     r.packages = push(r.packages, pkg)
                 }
@@ -1375,130 +1503,133 @@ fn json_items(v: json.Json) -> [json.Json] {
 
 // ---- running the old and the new body (roadmap X9)
 
-// Run the old and the new body of each open item (from `start`) on the same
-// inputs; the first input where they differ goes in the item's note.
-// Finding no difference is not a proof, so the item stays for a human.
-fn compare_outputs(io: Io, root: Str, old_dir: Str, pkg: Str, items0: [RvItem], start: Int) -> [RvItem] {
+// Run the old and the new body of each open item on the same inputs; the
+// first input where they differ goes in the item's note. Finding no
+// difference is not a proof, so the item stays for a human.
+fn compare_outputs(io: Io, root: Str, old_dir: Str, pkg: Str, items0: [RvItem]) -> [RvItem] {
     var its = items0
     var names = array(0, "")
-    var any = false
-    var k = start
-    if k < 0 {
-        k = 0
-    }
-    while k < len(its)
-        invariant 0 <= k
-        decreases len(its) - k
-    {
-        if its[k].kind == "behavior_open" || its[k].kind == "helper_open" {
-            any = true
-            if !str_in(names, its[k].name) {
-                names = push(names, its[k].name)
-            }
-            var u = 0
-            while u < len(its[k].reached)
-                invariant 0 <= u
-                decreases len(its[k].reached) - u
-            {
-                if !str_in(names, its[k].reached[u]) {
-                    names = push(names, its[k].reached[u])
-                }
-                u = u + 1
+    for i in 0..len(its) {
+        if is_run(its[i]) {
+            names = with_name(names, its[i].own)
+            for j in 0..len(its[i].reached) {
+                names = with_name(names, its[i].reached[j])
             }
         }
-        k = k + 1
     }
-    if !any {
+    if len(names) == 0 {
         return its
     }
-    let new = output_rows(io, root, pkg, "", names)
-    var seeds = json.Null
-    var has_seeds = false
-    var i = 0
-    while i < len(new) && !has_seeds
-        invariant 0 <= i
-        decreases len(new) - i
+    let results = compared_all(io, root, old_dir, pkg, names)
+    for i in 0..len(items0)
+        invariant len(its) == len(items0)
     {
-        match json.get(new[i], "seeds") {
-            Some(s) => {
-                seeds = s
-                has_seeds = true
-            }
-            None => {}
-        }
-        i = i + 1
-    }
-    var old: [json.Json] = []
-    let seed_file = path_join(old_dir, ".kei-review-seeds.json")
-    if has_seeds {
-        match fs.write(io, seed_file, compact(seeds)) {
-            Ok(_) => {
-                old = output_rows(io, old_dir, pkg, seed_file, names)
-            }
-            Err(_) => {}
+        if is_run(its[i]) {
+            its[i] = with_outputs(its[i], names, results)
         }
     }
-    match fs.remove(io, seed_file) {
-        Ok(_) => {}
-        Err(_) => {}
+    return its
+}
+
+// Whether the old and the new body of anything are run for the item.
+fn is_run(it: RvItem) -> Bool {
+    return it.own != "" || len(it.reached) > 0
+}
+
+fn with_name(xs: [Str], x: Str) -> [Str] {
+    if x == "" || str_in(xs, x) {
+        return xs
     }
+    return push(xs, x)
+}
+
+// Each function of `names` in the package at `root` and in the one at
+// `old_dir`, run on the same inputs.
+fn compared_all(io: Io, root: Str, old_dir: Str, pkg: Str, names: [Str]) -> [Compared] {
+    let b = rows_of_both(io, root, old_dir, pkg, names)
     var examples = false
-    match seeds {
+    match b.seeds {
         json.Obj(ms) => {
             examples = len(ms) > 0
         }
         _ => {}
     }
-    var results: [Compared] = []
-    var r = 0
-    while r < len(names)
-        invariant 0 <= r
-        decreases len(names) - r
-    {
-        results = push(results, compare_rows(names[r], new, old, examples))
-        r = r + 1
+    var out: [Compared] = []
+    for i in 0..len(names) {
+        out = push(out, compare_rows(names[i], b.new, b.old, examples))
     }
-    var j = start
-    if j < 0 {
-        j = 0
+    return out
+}
+
+// What `kei __outputs` printed for both versions, and the inputs that the
+// examples of the new one gave.
+struct BothRows {
+    new: [json.Json],
+    old: [json.Json],
+    seeds: json.Json,
+}
+
+// Both versions load and compile side by side. The old one runs on the
+// inputs of the new one's examples: the new one prints these before it
+// compiles, and the old one waits for them once it is loaded.
+fn rows_of_both(io: Io, root: Str, old_dir: Str, pkg: Str, names: [Str]) -> BothRows {
+    let new = os.start(io, outputs_argv(io, root, pkg, false, names))
+    let old = os.start(io, outputs_argv(io, old_dir, pkg, true, names))
+    let first = json_lines(told_until(io, new, "", "@@first"))
+    let seeds = if len(first) > 0 { jfield(first[0], "seeds") } else { json.Null }
+    var b = BothRows { new: [], old: [], seeds: seeds }
+    if json.is_null(seeds) {
+        // the end of its input ends the old one too
+        let status = os.stop(io, old)
+    } else {
+        b.old = rest_of(io, old, compact(seeds) + "\n")
     }
-    while j < len(its)
-        invariant 0 <= j
-        decreases len(its) - j
-    {
-        if its[j].kind == "behavior_open" || its[j].kind == "helper_open" {
-            let own = index_in(names, its[j].name)
-            if 0 <= own && own < len(results) {
-                var notes = [results[own].note]
-                var reached: [json.Member] = []
-                var u = 0
-                while u < len(its[j].reached)
-                    invariant 0 <= u
-                    decreases len(its[j].reached) - u
-                {
-                    let x = index_in(names, its[j].reached[u])
-                    if 0 <= x && x < len(results) {
-                        notes = push(notes, "through `" + short_name(its[j].reached[u]) + "`: " + results[x].note)
-                        reached = push(reached, member(its[j].reached[u], results[x].v))
-                    }
-                    u = u + 1
-                }
-                var outputs = results[own].v
-                if len(reached) > 0 {
-                    outputs = with_member(outputs, "reached", json.Obj(reached))
-                }
-                its[j].outputs = outputs
-                let found = joined(notes, "; ")
-                if its[j].note == "" {
-                    its[j].note = found
-                } else {
-                    its[j].note = its[j].note + "; " + found
-                }
-            }
+    b.new = rest_of(io, new, "")
+    return b
+}
+
+// What a child that is given `input` prints up to a line, or to its end.
+fn told_until(io: Io, c: os.Child, input: Str, line: Str) -> Str {
+    match os.exchange(io, c, input, line) {
+        os.Answer(t) => {
+            return t
         }
-        j = j + 1
+        os.Ended(t) => {
+            return t
+        }
     }
-    return its
+}
+
+fn rest_of(io: Io, c: os.Child, input: Str) -> [json.Json] {
+    let t = told_until(io, c, input, "@@end")
+    let status = os.stop(io, c)
+    return json_lines(t)
+}
+
+// The item with what running it, and what it reaches, showed.
+fn with_outputs(it0: RvItem, names: [Str], results: [Compared]) -> RvItem {
+    var it = it0
+    var notes = array(0, "")
+    var outputs = json.Obj([])
+    let own = index_in(names, it.own)
+    if 0 <= own && own < len(results) {
+        notes = [results[own].note]
+        outputs = results[own].v
+    }
+    var reached: [json.Member] = []
+    for i in 0..len(it.reached) {
+        let x = index_in(names, it.reached[i])
+        if 0 <= x && x < len(results) {
+            notes = push(notes, "through `" + it.reached[i] + "`: " + results[x].note)
+            reached = push(reached, member(it.reached[i], results[x].v))
+        }
+    }
+    if len(reached) > 0 {
+        outputs = with_member(outputs, "reached", json.Obj(reached))
+    }
+    it.outputs = outputs
+    it.note = also_note(it.note, joined(notes, "; "))
+    return it
 }
 
 fn index_in(xs: [Str], x: Str) -> Int {
@@ -1539,30 +1670,28 @@ fn with_member(v: json.Json, k: Str, x: json.Json) -> json.Json {
     }
 }
 
-// The lines of `kei __outputs PKG [--seeds FILE] NAME...` run in `dir`,
-// with numbers as serde_json writes them.
-fn output_rows(io: Io, dir: Str, pkg: Str, seeds: Str, names: [Str]) -> [json.Json] {
-    var argv = ["sh", "-c", "d=\"$0\"; cd \"$d\" && exec \"$@\" 2>/dev/null", dir, kei_bin(io), "__outputs", pkg]
-    if seeds != "" {
+// The command that runs `names` in the package `pkg` of the tree at `dir`
+// (`kei __outputs`), with the line `@@first` after its first. If `given`,
+// it reads the inputs of the examples from its standard input.
+fn outputs_argv(io: Io, dir: Str, pkg: Str, given: Bool, names: [Str]) -> [Str] {
+    var argv = ["sh", "-c", "cd \"$0\" && \"$@\" 2>/dev/null | { IFS= read -r l; printf '%s\\n@@first\\n' \"$l\"; cat; }", dir, kei_bin(io), "__outputs", pkg]
+    if given {
         argv = push(argv, "--seeds")
-        argv = push(argv, seeds)
     }
-    argv = rv_concat(argv, names)
-    let r = os.run_io(io, argv, "")
-    let ls = lines(r.out)
+    return rv_concat(argv, names)
+}
+
+// The lines of `t` that are JSON, with numbers as serde_json writes them.
+fn json_lines(t: Str) -> [json.Json] {
+    let ls = lines(t)
     var out: [json.Json] = []
-    var i = 0
-    while i < len(ls)
-        invariant 0 <= i
-        decreases len(ls) - i
-    {
+    for i in 0..len(ls) {
         match json.parse(ls[i]) {
             Ok(v) => {
                 out = push(out, serde_number(v, 64))
             }
             Err(_) => {}
         }
-        i = i + 1
     }
     return out
 }
@@ -2128,7 +2257,8 @@ fn extern_before(io: Io, root: Str, tmp: Str, pkg: Str, name: Str) -> Str {
 // must approve: frozen contracts, public contracts and examples, trusted
 // externs (any change to a file that declares one, before or after), new
 // capabilities, and the files the proofs trust (the verifier, the runtime,
-// the seed and the bootstrap) or that decide what CI checks.
+// the seed and the bootstrap) or that decide what CI checks. A public
+// contract changes with what gives it its meaning too: a definition, a type.
 fn approvals(io: Io, root: Str, base: Str, read: [RvItem], files: [Str], vouched: [Str]) -> [Approval] {
     var out: [Approval] = []
     var i = 0
@@ -2137,20 +2267,12 @@ fn approvals(io: Io, root: Str, base: Str, read: [RvItem], files: [Str], vouched
         decreases len(read) - i
     {
         let it = read[i]
-        var kind = ""
-        if it.kind == "spec_lock_changed" {
-            kind = "frozen_spec"
-        } else if it.kind == "contract_changed" && (it.title == "Contract changed" || it.title == "Example changed") {
-            kind = "public_contract"
-        } else if it.kind == "capabilities_added" {
-            kind = "capability"
-        }
-        if kind != "" {
+        if it.approval != "" {
             var what = it.pkg
             if it.name != "" {
                 what = it.name + " in " + it.pkg
             }
-            out = push(out, Approval { kind: kind, what: what })
+            out = push(out, Approval { kind: it.approval, what: what })
         }
         i = i + 1
     }
@@ -2254,7 +2376,7 @@ fn file_approval(f: Str) -> Str {
     // the code that writes the certificates, brings the base's to CI and
     // decides from them what a person reads (roadmap X17): a change to it
     // would judge itself
-    if f == "compiler/cli/review.kei" || f == "compiler/cli/cert.kei" || f == "compiler/cli/certdiff.kei" || f == "tools/base-certs.sh" {
+    if f == "compiler/cli/review.kei" || f == "compiler/cli/changes.kei" || starts(f, "compiler/decls/") || f == "compiler/cli/cert.kei" || f == "compiler/cli/certdiff.kei" || f == "tools/base-certs.sh" {
         return "ci"
     }
     if starts(f, "compiler/verify/") || starts(f, "runtime/") || starts(f, "compiler/genrt/") || starts(f, "compiler/seed/") || f == "tools/bootstrap.sh" {
@@ -2944,20 +3066,20 @@ fn review_blockers(r: RvReport) -> [Str] {
     for j in 0..len(r.read) {
         let it = r.read[j]
         let k = it.kind
-        if k == "not_proved" || (k == "level_lowered" && !is_proved(it.level)) {
+        if it.unproved || k == "not_proved" || (k == "level_lowered" && !is_proved(it.level)) {
             out = push(out, "unproved_obligation")
-        } else if k == "added" {
+        }
+        if k == "added" {
             out = push(out, "contract_added")
-        } else if k == "contract_changed" || k == "behavior_open" || k == "helper_open" || k == "io_changed" {
+        } else if k == "contract_changed" || k == "definition_changed" || k == "removed" {
+            out = push(out, "contract_changed")
+        } else if k == "behavior_open" || k == "helper_open" || k == "io_changed" {
             out = push(out, k)
         } else if k == "extern_added" {
             out = push(out, "extern")
-        } else if k != "spec_lock_changed" && k != "capabilities_added" {
+        } else if k != "spec_lock_changed" && k != "capabilities_added" && k != "not_proved" && (k != "level_lowered" || is_proved(it.level)) {
             // Frozen specs and capability additions already have an approval.
             out = push(out, "read_item")
-        }
-        if (k == "contract_changed" || k == "added") && !is_proved(it.level) {
-            out = push(out, "unproved_obligation")
         }
     }
     return out
@@ -2967,6 +3089,21 @@ struct Level {
     level: Str,
     reasons: [Str],
     blockers: [Str],
+}
+
+// The files that no approval names already.
+fn not_approved(files: [Str], xs: [Approval]) -> [Str] {
+    var named = array(0, "")
+    for i in 0..len(xs) {
+        named = push(named, xs[i].what)
+    }
+    var out = array(0, "")
+    for i in 0..len(files) {
+        if !str_in(named, files[i]) {
+            out = push(out, files[i])
+        }
+    }
+    return out
 }
 
 // The level a change needs: the highest level of the files it changes,
@@ -2988,7 +3125,7 @@ fn review_level(c: ReviewConfig, r: RvReport, files: [Str], vouched: [Str], own:
             rs = push(rs, f + " is at level " + fl)
         }
         lv = higher(lv, fl)
-        if !in_packages(r.packages, f) && !has_rule(c, f) && f != "kei.review" && !str_in(vouched, f) {
+        if !in_packages(r.covered, f) && !has_rule(c, f) && f != "kei.review" && !str_in(vouched, f) {
             uncovered = push(uncovered, f)
         }
         i = i + 1
@@ -3003,25 +3140,24 @@ fn review_level(c: ReviewConfig, r: RvReport, files: [Str], vouched: [Str], own:
     if len(uncovered) > 0 {
         blockers = push(blockers, "uncovered_file")
     }
-    if len(r.approval) > 0 && rv_rank(lv) < 1 {
+    if len(r.approval) > 0 {
         rs = push(rs, "changes need a person's approval")
-        lv = "normal"
+        lv = higher(lv, "normal")
     }
-    if len(r.read) > 0 && rv_rank(lv) < 1 {
+    if len(r.read) > 0 {
         if len(r.read) == 1 {
             rs = push(rs, "1 item for a person to read")
         } else {
             rs = push(rs, to_str(len(r.read)) + " items for a person to read")
         }
-        lv = "normal"
+        lv = higher(lv, "normal")
     }
-    if len(uncovered) > 0 && rv_rank(lv) < 1 {
-        var shown = uncovered[0]
-        if len(uncovered) > 1 {
-            shown = shown + " and " + to_str(len(uncovered) - 1) + " more"
+    if len(uncovered) > 0 {
+        let others = not_approved(uncovered, r.approval)
+        if len(others) > 0 {
+            rs = push(rs, "files no proof covers: " + first_names(others))
         }
-        rs = push(rs, "files no proof covers: " + shown)
-        lv = "normal"
+        lv = higher(lv, "normal")
     }
     if rv_rank(own) > rv_rank(lv) {
         rs = push(rs, "KEI_REVIEW_LEVEL asks for " + own)

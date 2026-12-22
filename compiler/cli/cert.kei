@@ -1512,9 +1512,10 @@ fn decided_json(d: Decided, name: Str) -> json.Json {
     return json.Null
 }
 
-// A function that takes a capability is never decided; one with no
-// `ensures` only when it returns nothing to observe; otherwise the solver
-// must prove that two results the contract allows are equal.
+// A function that takes a capability, or the end of a channel, is never
+// decided; one with no `ensures` only when it returns nothing to observe;
+// otherwise the solver must prove that two results the contract allows are
+// equal.
 fn decided(io: Io, argv: [Str], g: Prog, tab: Tab, targets: [verify.SpecFn], cores: Int) -> Decided {
     var names = array(0, "")
     var values = array(0, false)
@@ -1540,7 +1541,7 @@ fn decided(io: Io, argv: [Str], g: Prog, tab: Tab, targets: [verify.SpecFn], cor
                 decreases len(ps.kids) - j
             {
                 let ty = sx_word(c, ps.kids[j], 1)
-                if is_capability(ty) {
+                if is_capability(ty) || is_chan_type(ty) {
                     cap = true
                 } else if sx_word(c, ps.kids[j], 2) == "inout" {
                     observable = true

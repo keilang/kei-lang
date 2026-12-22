@@ -1,0 +1,645 @@
+// What changed in a package, declaration by declaration, and what each
+// change touches (roadmap X17, ADR 0098).
+//
+// A certificate says how far each function is assured, but it has no entry
+// for much of what a change can touch: the definition of a type, a generic
+// function that nothing instantiates, a function that is only passed as a
+// value, an example that is gone. So what changed and what it touches comes
+// from the sources, and the certificates say how far it is assured
+// (review.kei puts the two together).
+//
+// Nobody who uses the package can tell a change apart unless
+// - it changes what a declaration means, and the interface rests on it
+//   (`promised`), or
+// - it may change what a declaration does, and an interface function whose
+//   contract leaves its result open runs it (`reached`), or
+// - nothing has proved it (`proved`).
+
+import "std/fs"
+import "std/json"
+import "std/strings"
+import "std/strmap"
+import "github.com/keilang/kei-lang/compiler/decls"
+
+// A declaration that is not the same in both versions.
+struct Changed {
+    key: Str,
+    // where it was and where it is, or -1
+    old: Int,
+    new: Int,
+    // it changes what the interface promises
+    promised: Bool,
+    // the interface declarations, other than itself, whose promises rest on
+    // what it means, when that changed
+    gives: [Int],
+    // a name in code that did not change means something else now
+    rebound: Bool,
+    // all that comes from it is proved
+    proved: Bool,
+    // the interface functions that run it and whose contracts leave their
+    // results open; none when its own contract settles what it does
+    reached: [Int],
+}
+
+// The declarations of both versions of a package and what changed.
+struct Sources {
+    olds: [decls.Decl],
+    news: [decls.Decl],
+    // the functions of the certificates
+    before: Entries,
+    now: Entries,
+    changes: [Changed],
+    // for each declaration of `news`, whether it is among them
+    changed: [Bool],
+    // whether something is public, before the change and after it
+    any_pub: Bool,
+}
+
+// Whether a change names a declaration of the versions it is between.
+spec fn placed(s: Sources, ch: Changed) -> Bool {
+    return ch.old < len(s.olds) && ch.new < len(s.news) && (ch.old >= 0 || ch.new >= 0)
+}
+
+spec fn complete(s: Sources) -> Bool {
+    return aligned(s.before) && aligned(s.now) && (forall c in 0..len(s.changes): placed(s, s.changes[c]))
+}
+
+// The entries of a certificate in name order, and for each the index of
+// the declaration it comes from, or -1.
+struct Entries {
+    names: [Str],
+    vals: [json.Json],
+    own: [Int],
+}
+
+spec fn aligned(es: Entries) -> Bool {
+    return len(es.names) == len(es.vals) && len(es.names) == len(es.own)
+}
+
+// ---- reading the two versions
+
+// The files of the package `pkg` (a directory, or one file) below `dir`.
+fn source_files(io: Io, dir: Str, pkg: Str) -> [Str] {
+    let path = path_join(dir, pkg)
+    if !ends(pkg, ".kei") {
+        return package_kei_files(io, path)
+    }
+    return if path_exists(io, path) { [path] } else { [] }
+}
+
+// The declarations of the package `pkg` below `dir`, with the file names
+// that its certificate uses.
+fn source_decls(io: Io, dir: Str, pkg: Str) -> [decls.Decl] {
+    let paths = source_files(io, dir, pkg)
+    var out: [decls.Decl] = []
+    for i in 0..len(paths) {
+        let file = if ends(pkg, ".kei") { pkg } else { path_join(pkg, file_name(paths[i])) }
+        let ds = file_decls(io, paths[i], file)
+        for k in 0..len(ds) {
+            out = push(out, ds[k])
+        }
+    }
+    return out
+}
+
+// The declarations of the source at `path`, or none when it cannot be read
+// or does not lex.
+fn file_decls(io: Io, path: Str, file: Str) -> [decls.Decl] {
+    match fs.read(io, path) {
+        Ok(t) => {
+            if len(t) <= 4611686018427387904 {
+                match decls.decls(file, t) {
+                    Some(ds) => {
+                        return ds
+                    }
+                    None => {}
+                }
+            }
+        }
+        Err(_) => {}
+    }
+    return []
+}
+
+fn entries_of(m: JMap, ds: [decls.Decl]) -> Entries
+    requires strmap.ok(m.idx)
+    ensures aligned(result)
+{
+    let names = sorted_names(m)
+    var vals: [json.Json] = []
+    var own = array(0, 0)
+    for i in 0..len(names)
+        invariant len(vals) == i && len(own) == i
+    {
+        let e = jat(m, names[i])
+        vals = push(vals, e)
+        own = push(own, source_of(ds, e))
+    }
+    return Entries { names: names, vals: vals, own: own }
+}
+
+// The index of the declaration that an entry of a certificate comes from,
+// or -1: an instance `f<Int>` and a copy for a function value `f@g` come
+// from `f`, the parts of a protocol or an actor `P@init` from `P`, and a
+// function value `lambda_LINE_COL` from the declaration it is written in. A
+// comparison generated from the structure of a type comes from none: it
+// follows the type.
+fn source_of(ds: [decls.Decl], e: json.Json) -> Int
+    ensures -1 <= result && result < len(ds)
+{
+    if flag_true(e, "generated") {
+        return -1
+    }
+    let n = jtext(e, "name")
+    let own = decls.keyed(ds, n)
+    if own >= 0 {
+        return own
+    }
+    let base = up_to(up_to(n, "@"), "<")
+    let part = decls.keyed(ds, "type " + base)
+    if contains(n, "@") && part >= 0 && (ds[part].kind == "protocol" || ds[part].kind == "actor") {
+        return part
+    }
+    let line = lambda_line(n)
+    if line >= 0 {
+        return written_at(ds, jtext(e, "file"), line)
+    }
+    return decls.keyed(ds, base)
+}
+
+// The text before the first `sep`, or all of it.
+fn up_to(s: Str, sep: Str) -> Str {
+    let i = find(s, sep)
+    return if 0 <= i && i <= len(s) { substr(s, 0, i) } else { s }
+}
+
+// The line of a function value named `lambda_LINE_COL`, or -1.
+fn lambda_line(n: Str) -> Int {
+    if !starts(n, "lambda_") {
+        return -1
+    }
+    let parts = strings.split(n, "_")
+    return if len(parts) >= 3 { decimal(parts[1]) } else { -1 }
+}
+
+// The only declaration on this line of the file, or -1.
+fn written_at(ds: [decls.Decl], file: Str, line: Int) -> Int
+    ensures -1 <= result && result < len(ds)
+{
+    var found = -1
+    for k in 0..len(ds)
+        invariant -1 <= found && found < k
+    {
+        if ds[k].file == file && ds[k].first <= line && line <= ds[k].last {
+            if found >= 0 {
+                return -1
+            }
+            found = k
+        }
+    }
+    return found
+}
+
+// ---- what the certificates say of a declaration
+
+// Whether one of this kind has something of its own to prove. What a type
+// demands is proved where its values are made, and an extern is trusted.
+fn has_proof(kind: Str) -> Bool {
+    return kind == "function" || kind == "lemma" || kind == "property" || kind == "example" || kind == "protocol" || kind == "actor"
+}
+
+// Whether all that comes from declaration k is proved, and something does:
+// nothing has checked a generic function that is never used.
+fn all_proved(es: Entries, k: Int) -> Bool
+    requires aligned(es)
+{
+    var any = false
+    for i in 0..len(es.own) {
+        if es.own[i] == k {
+            if !is_proved(jtext(es.vals[i], "level")) {
+                return false
+            }
+            any = true
+        }
+    }
+    return any
+}
+
+// Whether the contract of function k decides what a caller can observe of
+// it: all that comes from it is proved, it takes no capability, and any two
+// results that the contract allows are equal (ADR 0053).
+//
+// A generic function must be decided where its type parameters are `Int` or
+// `Str`: a contract tells values apart only by comparing them, so what it
+// decides for values that are many and ordered it decides for any type,
+// while a type with a single value leaves nothing open. A function that
+// takes functions is decided for those it was used with, which says nothing
+// about others.
+fn decides(es: Entries, k: Int) -> Bool
+    requires aligned(es)
+{
+    if !all_proved(es, k) {
+        return false
+    }
+    var general = false
+    for i in 0..len(es.own) {
+        if es.own[i] == k && lambda_line(es.names[i]) < 0 {
+            let e = es.vals[i]
+            if contains(es.names[i], "@") || !flag_true(e, "determined") || len(jstrs(e, "capabilities")) > 0 {
+                return false
+            }
+            general = general || plain_args(es.names[i])
+        }
+    }
+    return general
+}
+
+// Whether the type arguments of `f<A,B>` are all `Int` or `Str`.
+fn plain_args(n: Str) -> Bool {
+    let from = find(n, "<")
+    if from < 0 || from > len(n) - 2 {
+        return true
+    }
+    let args = strings.split(substr(n, from + 1, len(n) - 1), ",")
+    for i in 0..len(args) {
+        if args[i] != "Int" && args[i] != "Str" {
+            return false
+        }
+    }
+    return true
+}
+
+// ---- what a change touches
+
+// The new version of a package, as the questions below need it.
+struct Graph {
+    olds: [decls.Decl],
+    news: [decls.Decl],
+    now: Entries,
+    any_pub: Bool,
+    // for each declaration of `news`: whether it is part of the interface
+    // on its own, whether what it means is new or changed, and whether
+    // anything in it is
+    roots: [Bool],
+    altered: [Bool],
+    changed: [Bool],
+    // those whose meaning rests on it, and those that run it
+    means: [decls.Links],
+    runs: [decls.Links],
+}
+
+spec fn whole_graph(g: Graph) -> Bool {
+    return aligned(g.now) && len(g.roots) == len(g.news) && len(g.altered) == len(g.news) && len(g.changed) == len(g.news)
+        && len(g.means) == len(g.news) && len(g.runs) == len(g.news)
+}
+
+// What changed between two versions of a package, from their sources and
+// the functions of their certificates.
+fn sources(olds0: [decls.Decl], news0: [decls.Decl], ofns: JMap, nfns: JMap) -> Sources
+    requires strmap.ok(ofns.idx) && strmap.ok(nfns.idx)
+    ensures complete(result)
+{
+    let before = entries_of(ofns, olds0)
+    let now = entries_of(nfns, news0)
+    let keys = decided_keys(olds0, news0, before, now)
+    let olds = by_contract(olds0, keys)
+    let news = by_contract(news0, keys)
+    let any_pub = (len(olds) == 0 || has_public(olds)) && (len(news) == 0 || has_public(news))
+    let cs = decls.changes(olds, news)
+    let g = Graph {
+        olds: olds,
+        news: news,
+        now: now,
+        any_pub: any_pub,
+        roots: roots_of(olds, news, any_pub),
+        altered: altered_in(olds, news),
+        changed: changed_in(cs, news),
+        means: decls.links(news, true),
+        runs: decls.links(news, false),
+    }
+    let vague = vague_in(g)
+    let firm = firm_in(g, keys, vague, unsure_in(olds, before, decls.links(olds, false)))
+    let open = open_in(g, vague)
+    var out: [Changed] = []
+    for c in 0..len(cs)
+        invariant forall a in 0..len(out): out[a].old < len(olds) && out[a].new < len(news) && (out[a].old >= 0 || out[a].new >= 0)
+    {
+        let j = cs[c].old
+        let k = cs[c].new
+        let rebound = rebinds(g, j, k)
+        if k >= 0 {
+            let gives = if g.altered[k] { resting_on(g, k) } else { [] }
+            let proved = !has_proof(news[k].kind) || all_proved(now, k)
+            out = push(out, Changed { key: news[k].key, old: j, new: k, promised: len(gives) > 0 || rebound || is_promised(g, j, k), gives: gives, rebound: rebound, proved: proved, reached: reached_from(g, j, k, firm, open) })
+        } else if j >= 0 {
+            // what named it changed too, or it was interface itself
+            out = push(out, Changed { key: olds[j].key, old: j, new: k, promised: is_interface(olds[j], any_pub) || rebound, gives: [], rebound: rebound, proved: true, reached: [] })
+        }
+    }
+    return Sources { olds: olds, news: news, before: before, now: now, changes: out, changed: g.changed, any_pub: any_pub }
+}
+
+// The keys of the functions whose contract decides what they do in both
+// versions. Such a contract says all that the function means, even when
+// the body is one `return`: a contract may call a function only where its
+// `requires` holds.
+fn decided_keys(olds: [decls.Decl], news: [decls.Decl], before: Entries, now: Entries) -> [Str]
+    requires aligned(before) && aligned(now)
+{
+    var out = array(0, "")
+    for k in 0..len(news) {
+        if news[k].kind == "function" {
+            let j = decls.keyed(olds, news[k].key)
+            if j >= 0 && decides(before, j) && decides(now, k) {
+                out = push(out, news[k].key)
+            }
+        }
+    }
+    return out
+}
+
+// `ds` where each function among `keys` means what its contract says.
+fn by_contract(ds: [decls.Decl], keys: [Str]) -> [decls.Decl]
+    ensures len(result) == len(ds)
+{
+    var out = ds
+    for k in 0..len(ds)
+        invariant len(out) == len(ds)
+    {
+        if out[k].kind == "function" && str_in(keys, out[k].key) {
+            out[k].whole = false
+        }
+    }
+    return out
+}
+
+fn has_public(ds: [decls.Decl]) -> Bool {
+    for i in 0..len(ds) {
+        if ds[i].public && !decls.is_type(ds[i].kind) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a declaration is part of the interface on its own. Everything is
+// when nothing is public; a version without declarations says neither.
+fn is_interface(d: decls.Decl, any_pub: Bool) -> Bool {
+    return decls.promises(d) || !any_pub
+}
+
+fn roots_of(olds: [decls.Decl], news: [decls.Decl], any_pub: Bool) -> [Bool]
+    ensures len(result) == len(news)
+{
+    var out = array(len(news), false)
+    for i in 0..len(news)
+        invariant len(out) == len(news)
+    {
+        // a new property claims more: it is proved, or reported as not
+        out[i] = is_interface(news[i], any_pub) && !(news[i].kind == "property" && decls.keyed(olds, news[i].key) < 0)
+    }
+    return out
+}
+
+fn changed_in(cs: [decls.Change], news: [decls.Decl]) -> [Bool]
+    ensures len(result) == len(news)
+{
+    var out = nobody(news)
+    for c in 0..len(cs)
+        invariant len(out) == len(news)
+    {
+        if 0 <= cs[c].new && cs[c].new < len(out) {
+            out[cs[c].new] = true
+        }
+    }
+    return out
+}
+
+fn altered_in(olds: [decls.Decl], news: [decls.Decl]) -> [Bool]
+    ensures len(result) == len(news)
+{
+    var out = array(len(news), true)
+    for i in 0..len(news)
+        invariant len(out) == len(news)
+    {
+        let j = decls.keyed(olds, news[i].key)
+        if j >= 0 {
+            out[i] = meaning_inside(olds[j]) != meaning_inside(news[i])
+        }
+    }
+    return out
+}
+
+// What a declaration means to the rest of its package, where `pub` makes
+// no difference.
+fn meaning_inside(d: decls.Decl) -> Str {
+    let m = decls.meaning(d)
+    return if starts(m, "pub ") && len(m) >= 4 { substr(m, 4, len(m)) } else { m }
+}
+
+// No declaration of `ds` is marked.
+fn nobody(ds: [decls.Decl]) -> [Bool]
+    ensures len(result) == len(ds)
+{
+    return array(len(ds), false)
+}
+
+// The declarations whose meaning depends on what some function leaves
+// open: a contract may say `result == f(x)` where `f` returns what an open
+// function does.
+fn vague_in(g: Graph) -> [Bool]
+    requires whole_graph(g)
+    ensures len(result) == len(g.news)
+{
+    var from = nobody(g.news)
+    for k in 0..len(g.news)
+        invariant len(from) == len(g.news)
+    {
+        from[k] = g.news[k].kind == "function" && !g.news[k].whole && !decides(g.now, k)
+    }
+    return decls.reach(g.means, nobody(g.news), from)
+}
+
+// The declarations that run something nothing has proved, so that what
+// they do may not be what their contracts say.
+fn unsure_in(ds: [decls.Decl], es: Entries, runs: [decls.Links]) -> [Bool]
+    requires aligned(es) && len(runs) == len(ds)
+    ensures len(result) == len(ds)
+{
+    var from = nobody(ds)
+    for k in 0..len(ds)
+        invariant len(from) == len(ds)
+    {
+        from[k] = has_proof(ds[k].kind) && !decls.is_ghost(ds[k].kind) && !all_proved(es, k)
+    }
+    return decls.reach(runs, nobody(ds), from)
+}
+
+// The functions that do what they did, whatever changed in them or below
+// them: in both versions the contract decides the result and all that runs
+// is proved, and the contract says and means what it did.
+fn firm_in(g: Graph, keys: [Str], vague: [Bool], unsure_before: [Bool]) -> [Bool]
+    requires whole_graph(g) && len(vague) == len(g.news) && len(unsure_before) == len(g.olds)
+    ensures len(result) == len(g.news)
+{
+    let unsure = unsure_in(g.news, g.now, g.runs)
+    let moved = decls.reach(g.means, nobody(g.news), g.altered)
+    var out = nobody(g.news)
+    for k in 0..len(g.news)
+        invariant len(out) == len(g.news)
+    {
+        let j = decls.keyed(g.olds, g.news[k].key)
+        out[k] = str_in(keys, g.news[k].key) && !moved[k] && !vague[k] && !unsure[k] && j >= 0 && !unsure_before[j]
+    }
+    return out
+}
+
+// The interface functions whose contracts leave what they do open.
+fn open_in(g: Graph, vague: [Bool]) -> [Bool]
+    requires whole_graph(g) && len(vague) == len(g.news)
+    ensures len(result) == len(g.news)
+{
+    var out = nobody(g.news)
+    for k in 0..len(g.news)
+        invariant len(out) == len(g.news)
+    {
+        let d = g.news[k]
+        out[k] = (d.kind == "function" || d.kind == "actor") && is_interface(d, g.any_pub) && (vague[k] || !decides(g.now, k))
+    }
+    return out
+}
+
+// Whether the change of declaration k (j before) is one of what it promises
+// itself.
+fn is_promised(g: Graph, j: Int, k: Int) -> Bool
+    requires whole_graph(g) && j < len(g.olds) && 0 <= k && k < len(g.news)
+{
+    if j < 0 {
+        return g.roots[k]
+    }
+    return g.olds[j].public != g.news[k].public || (g.roots[k] && promise(g.olds[j]) != promise(g.news[k]))
+}
+
+// What a declaration of the interface promises: a function, what its
+// contract says and not how the body comes to it.
+fn promise(d: decls.Decl) -> Str {
+    return if d.kind == "function" { d.head } else { decls.meaning(d) }
+}
+
+// The interface declarations, other than k itself, whose promises rest on
+// what declaration k means.
+fn resting_on(g: Graph, k: Int) -> [Int]
+    requires whole_graph(g) && 0 <= k && k < len(g.news)
+{
+    var from = nobody(g.news)
+    from[k] = true
+    let on = decls.reach(g.means, nobody(g.news), from)
+    var out = array(0, 0)
+    for r in 0..len(g.news) {
+        if r != k && g.roots[r] && on[r] && rests(g, r, on) {
+            out = push(out, r)
+        }
+    }
+    return out
+}
+
+// Whether what r promises names one of `on`; r is one of them, since its
+// text does. The two differ for a function whose body is one `return`,
+// which gives its meaning to those who name it but is no promise, and for
+// an example or a property: what it claims of the interface's own
+// functions is about them, and any other function it names is a definition
+// that gives the claim its meaning.
+fn rests(g: Graph, r: Int, on: [Bool]) -> Bool
+    requires whole_graph(g) && 0 <= r && r < len(g.news) && len(on) == len(g.news)
+{
+    let d = g.news[r]
+    let claim = d.kind == "example" || d.kind == "property"
+    if !claim && d.kind != "function" {
+        return true
+    }
+    for m in 0..len(g.news) {
+        let b = g.news[m]
+        let subject = claim && b.kind == "function" && (!b.whole || g.roots[m])
+        if on[m] && !subject && decls.has_declared(b, if claim { d.in_text } else { d.in_head }) {
+            return true
+        }
+    }
+    return false
+}
+
+// Where both are true.
+fn both_marked(xs: [Bool], ys: [Bool]) -> [Int]
+    requires len(xs) == len(ys)
+    ensures forall r in 0..len(result): 0 <= result[r] && result[r] < len(xs)
+{
+    var out = array(0, 0)
+    for i in 0..len(xs)
+        invariant forall r in 0..len(out): 0 <= out[r] && out[r] < len(xs)
+    {
+        if xs[i] && ys[i] {
+            out = push(out, i)
+        }
+    }
+    return out
+}
+
+// The open interface functions that run declaration k, and so may do
+// something else since it changed. A declaration that was not there before
+// (j is -1) is run only by what changed too; a definition, a proof or a
+// claim never runs; and past a firm function nothing changes.
+fn reached_from(g: Graph, j: Int, k: Int, firm: [Bool], open: [Bool]) -> [Int]
+    requires whole_graph(g) && 0 <= k && k < len(g.news) && len(firm) == len(g.news) && len(open) == len(g.news)
+{
+    if j < 0 || firm[k] || decls.is_ghost(g.news[k].kind) {
+        return []
+    }
+    var from = nobody(g.news)
+    from[k] = true
+    return both_marked(decls.reach(g.runs, firm, from), open)
+}
+
+// Whether a change gives a name another meaning in code that did not
+// change. A package may declare `Option`, `Some` or `U64` itself, so code
+// that uses such a name means something else once a declaration of it comes
+// or goes. The other names that the language defines cannot be declared,
+// and these all start with a capital letter.
+fn rebinds(g: Graph, j: Int, k: Int) -> Bool
+    requires whole_graph(g) && j < len(g.olds) && k < len(g.news)
+{
+    var old = array(0, "")
+    var new = array(0, "")
+    if j >= 0 {
+        old = push(g.olds[j].also, g.olds[j].name)
+    }
+    if k >= 0 {
+        new = push(g.news[k].also, g.news[k].name)
+    }
+    return used_unchanged(g, without(old, new)) || used_unchanged(g, without(new, old))
+}
+
+fn without(xs: [Str], ys: [Str]) -> [Str] {
+    var out = array(0, "")
+    for i in 0..len(xs) {
+        if !str_in(ys, xs[i]) {
+            out = push(out, xs[i])
+        }
+    }
+    return out
+}
+
+// Whether a declaration that did not change uses one of the names `ws`
+// that start with a capital letter.
+fn used_unchanged(g: Graph, ws: [Str]) -> Bool
+    requires whole_graph(g)
+{
+    for w in 0..len(ws) {
+        if len(ws[w]) > 0 && 'A' <= ws[w][0] && ws[w][0] <= 'Z' {
+            for i in 0..len(g.news) {
+                if !g.changed[i] && str_in(g.news[i].in_text, ws[w]) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
