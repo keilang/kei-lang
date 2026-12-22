@@ -1,0 +1,58 @@
+// Inputs of every shape that takes memory: `kei test` gives all of them
+// back, whether the function ran or its `requires` did not hold.
+pub struct Row {
+    name: Str,
+    tags: [Str],
+    n: Int,
+}
+
+pub enum Shape {
+    Dot,
+    Line(Str),
+    Group([Row]),
+}
+
+pub enum Tree {
+    Leaf,
+    Node(Tree, Str, Tree),
+}
+
+// No input is this long: every one is discarded.
+pub fn picky(rows: [Row], shape: Shape, tree: Tree) -> Int
+    requires len(rows) > 1000
+{
+    return len(rows)
+}
+
+pub fn same_rows(rows: [Row], keep: Bool) -> [Row]
+    ensures len(result) <= len(rows)
+{
+    if keep {
+        return rows
+    }
+    return []
+}
+
+pub fn same_shape(shape: Shape) -> Shape
+    ensures true
+{
+    return shape
+}
+
+pub fn same_tree(tree: Tree) -> Tree
+    ensures true
+{
+    return Node(tree, "x", tree)
+}
+
+pub fn label(row: Row, rest: Option<Str>) -> Option<Str>
+    ensures true
+{
+    if row.n > 0 {
+        return Some(row.name + "!")
+    }
+    return rest
+}
+
+fn main() {
+}

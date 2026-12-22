@@ -1,0 +1,753 @@
+// Package decls: the declarations of a source file as runs of its tokens,
+// which of them differ between two versions, and which of them rest on
+// which others.
+//
+// `kei review` compares two versions of a package declaration by
+// declaration (roadmap X17, ADR 0098). Every token of a file belongs to
+// exactly one run (see `starts`), so whatever a change does to the tokens,
+// it changes the text of some declaration, and a declaration whose text is
+// in only one of the versions is a change (see `changes`). Comments and
+// white space are not tokens, so they are not changes.
+//
+// What a declaration means and what it does depend only on what it names,
+// step by step, so whatever a change can affect is found by following the
+// names back from it (see `links` and `reach`). A name is read almost
+// without its scope: a local variable called like a function counts as a
+// use of it, which finds too much, never too little.
+//
+// Every function is proved free of out-of-bounds accesses and overflow, and
+// every loop terminates.
+import "std/strings"
+import "github.com/keilang/kei-lang/compiler/lex"
+
+// One declaration.
+pub struct Decl {
+    // "function", "spec", "opaque", "lemma", "extern", "property",
+    // "example", "type", "capability", "struct", "enum", "protocol" or
+    // "actor"
+    kind: Str,
+    name: Str,
+    // what tells it from the others of its package: types and functions
+    // have names of their own, so a type's is `type NAME`
+    key: Str,
+    public: Bool,
+    // a function up to its body, anything else in full: its tokens, one
+    // space apart, with the alias of an import replaced by its path
+    head: Str,
+    // the same for all of its tokens
+    text: Str,
+    // whether the text and not only the head says what the declaration
+    // means to those who name it: a definition, or a function whose body is
+    // one `return`
+    whole: Bool,
+    // the other names it declares: the variants of an enum
+    also: [Str],
+    // the names in the head and in all of the text, each once; its own
+    // only when it names itself
+    in_head: [Str],
+    in_text: [Str],
+    // where it is: its file and its lines, first to last, from 1
+    file: Str,
+    first: Int,
+    last: Int,
+    // what it means as it is written: the lines of the text when it is
+    // `whole`, else those of the head
+    lines: [Str],
+}
+
+// The keyword or symbol at a position, or "".
+fn sym(toks: [lex.Token], i: Int) -> Str {
+    if i < 0 || i >= len(toks) {
+        return ""
+    }
+    match toks[i].tok {
+        lex.Sym(w) => {
+            return w
+        }
+        _ => {
+            return ""
+        }
+    }
+}
+
+// The identifier at a position, or "".
+fn ident(toks: [lex.Token], i: Int) -> Str {
+    if i < 0 || i >= len(toks) {
+        return ""
+    }
+    match toks[i].tok {
+        lex.Ident(w) => {
+            return w
+        }
+        _ => {
+            return ""
+        }
+    }
+}
+
+// How deep in brackets the token after one at depth d is.
+fn deeper(d: Int, w: Str) -> Int
+    requires 0 <= d && d < 4611686018427387904
+    ensures 0 <= result && result <= d + 1
+{
+    if w == "(" || w == "[" || w == "{" {
+        return d + 1
+    }
+    if (w == ")" || w == "]" || w == "}") && d > 0 {
+        return d - 1
+    }
+    return d
+}
+
+// Whether the token at i, outside all brackets, begins a declaration: a
+// keyword that starts one and does not continue one (`pub fn`, `spec fn`).
+// `fn` of a function type has no name after it.
+fn begins(toks: [lex.Token], i: Int) -> Bool
+    requires 0 <= i && i < len(toks)
+{
+    let before = sym(toks, i - 1)
+    if before == "pub" || before == "spec" || before == "opaque" || before == "lemma" || before == "extern" {
+        return false
+    }
+    let w = sym(toks, i)
+    if w == "fn" {
+        return ident(toks, i + 1) != ""
+    }
+    return w == "pub" || w == "import" || w == "spec" || w == "opaque" || w == "lemma" || w == "extern" || w == "property"
+        || w == "example" || w == "type" || w == "capability" || w == "struct" || w == "enum" || w == "protocol" || w == "actor"
+}
+
+// Where the declarations start. The first one starts at the first token and
+// each reaches to the next (the last to the end of the file), so every
+// token but the final Eof belongs to exactly one declaration.
+fn starts(toks: [lex.Token]) -> [Int]
+    requires 1 <= len(toks) && len(toks) <= 4611686018427387904
+    ensures len(toks) > 1 ==> len(result) > 0 && result[0] == 0
+    ensures forall i in 0..len(result): 0 <= result[i] && result[i] < len(toks) - 1
+    ensures forall i in 0..len(result) - 1: result[i] < result[i + 1]
+{
+    var out = array(0, 0)
+    var depth = 0
+    var i = 0
+    while i < len(toks) - 1
+        invariant 0 <= i && i <= len(toks) - 1 && 0 <= depth && depth <= i
+        invariant i > 0 ==> len(out) > 0 && out[0] == 0
+        invariant i == 0 ==> len(out) == 0
+        invariant forall k in 0..len(out): 0 <= out[k] && out[k] < i
+        invariant forall k in 0..len(out) - 1: out[k] < out[k + 1]
+        decreases len(toks) - i
+    {
+        if i == 0 || (depth == 0 && begins(toks, i)) {
+            out = push(out, i)
+        }
+        depth = deeper(depth, sym(toks, i))
+        i = i + 1
+    }
+    return out
+}
+
+// The imports of a file: each alias and the path it stands for.
+struct Imports {
+    aliases: [Str],
+    paths: [Str],
+}
+
+fn imports(toks: [lex.Token], from: [Int]) -> Imports
+    requires len(toks) <= 4611686018427387904
+    requires forall i in 0..len(from): 0 <= from[i] && from[i] < len(toks)
+    ensures len(result.aliases) == len(result.paths)
+{
+    var aliases = array(0, "")
+    var paths = array(0, "")
+    for i in 0..len(from)
+        invariant len(aliases) == len(paths)
+    {
+        let k = from[i]
+        if sym(toks, k) == "import" {
+            var alias = ident(toks, k + 1)
+            var at = k + 1
+            if alias != "" {
+                at = k + 2
+            }
+            let path = string(toks, at)
+            if alias == "" {
+                alias = last_part(path)
+            }
+            aliases = push(aliases, alias)
+            paths = push(paths, path)
+        }
+    }
+    return Imports { aliases: aliases, paths: paths }
+}
+
+// The string literal at a position, or "".
+fn string(toks: [lex.Token], i: Int) -> Str {
+    if i < 0 || i >= len(toks) {
+        return ""
+    }
+    match toks[i].tok {
+        lex.StrLit(s) => {
+            return s
+        }
+        _ => {
+            return ""
+        }
+    }
+}
+
+// The part of a path after its last `/`.
+fn last_part(path: Str) -> Str {
+    var from = 0
+    var i = 0
+    while i < len(path)
+        invariant 0 <= i && i <= len(path) && 0 <= from && from <= i
+        decreases len(path) - i
+    {
+        if path[i] == '/' {
+            from = i + 1
+        }
+        i = i + 1
+    }
+    return substr(path, from, len(path))
+}
+
+// The tokens lo..hi, one space apart. `alias.name` shows the path of the
+// import, so the text changes when the alias comes to mean another package.
+fn shown(toks: [lex.Token], lo: Int, hi: Int, im: Imports) -> Str
+    requires 0 <= lo && hi <= len(toks) && len(im.aliases) == len(im.paths)
+{
+    var o = ""
+    var i = lo
+    while i < hi
+        invariant lo <= i
+        decreases hi - i
+    {
+        if i > lo {
+            o = o + " "
+        }
+        match toks[i].tok {
+            lex.Ident(w) => {
+                var s = w
+                if sym(toks, i + 1) == "." && sym(toks, i - 1) != "." {
+                    s = resolved(w, im)
+                }
+                o = o + s
+            }
+            lex.IntLit(v) => {
+                o = o + to_str(v)
+            }
+            lex.FloatLit(t) => {
+                o = o + t
+            }
+            lex.StrLit(s) => {
+                o = o + to_str(s)
+            }
+            lex.Sym(w) => {
+                o = o + w
+            }
+            lex.Eof => {}
+        }
+        i = i + 1
+    }
+    return o
+}
+
+fn resolved(w: Str, im: Imports) -> Str
+    requires len(im.aliases) == len(im.paths)
+{
+    for i in 0..len(im.aliases) {
+        if im.aliases[i] == w {
+            return to_str(im.paths[i])
+        }
+    }
+    return w
+}
+
+// The names in the tokens lo..hi that can stand for a declaration, each
+// once, in the order they appear. What follows a `.` is a field or a name
+// of another package; what comes before a `:` is a field, a label or a
+// variable; and the name of a parameter stands for the parameter, except
+// where it is called: `count(count)` calls the function.
+fn mentioned(toks: [lex.Token], lo: Int, hi: Int, params: [Str]) -> [Str]
+    requires 0 <= lo && hi <= len(toks)
+{
+    var out = array(0, "")
+    var i = lo
+    while i < hi
+        invariant lo <= i
+        decreases hi - i
+    {
+        let w = ident(toks, i)
+        let after = sym(toks, i + 1)
+        if w != "" && sym(toks, i - 1) != "." && after != ":" && (after == "(" || !has(params, w)) && !has(out, w) {
+            out = push(out, w)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn has(xs: [Str], x: Str) -> Bool {
+    for i in 0..len(xs) {
+        if xs[i] == x {
+            return true
+        }
+    }
+    return false
+}
+
+// ---- one declaration
+
+// The `{` of the last group outside brackets in lo..hi, or -1. In a
+// function it opens the body: a contract may hold braces too
+// (`ensures if a { b } else { c }`), but the body comes last.
+fn last_block(toks: [lex.Token], lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(toks) && len(toks) <= 4611686018427387904
+    ensures result == -1 || (lo <= result && result < hi)
+{
+    var found = -1
+    var depth = 0
+    var i = lo
+    while i < hi
+        invariant lo <= i && i <= hi && 0 <= depth && depth <= i - lo
+        invariant found == -1 || (lo <= found && found < i)
+        decreases hi - i
+    {
+        let w = sym(toks, i)
+        if depth == 0 && w == "{" {
+            found = i
+        }
+        depth = deeper(depth, w)
+        i = i + 1
+    }
+    return found
+}
+
+// The variants of an enum: the names that come first in its braces or
+// after a comma there.
+fn variants(toks: [lex.Token], lo: Int, hi: Int) -> [Str]
+    requires 0 <= lo && lo <= hi && hi <= len(toks) && len(toks) <= 4611686018427387904
+{
+    var out = array(0, "")
+    var depth = 0
+    var i = lo
+    while i < hi
+        invariant lo <= i && i <= hi && 0 <= depth && depth <= i - lo
+        decreases hi - i
+    {
+        let before = sym(toks, i - 1)
+        let w = ident(toks, i)
+        if depth == 1 && w != "" && (before == "{" || before == ",") {
+            out = push(out, w)
+        }
+        depth = deeper(depth, sym(toks, i))
+        i = i + 1
+    }
+    return out
+}
+
+// The parameters of a function: the names before a `:` in its first
+// brackets.
+fn parameters(toks: [lex.Token], lo: Int, hi: Int) -> [Str]
+    requires 0 <= lo && lo <= hi && hi <= len(toks) && len(toks) <= 4611686018427387904
+{
+    var out = array(0, "")
+    var depth = 0
+    var i = lo
+    while i < hi
+        invariant lo <= i && i <= hi && 0 <= depth && depth <= i - lo
+        decreases hi - i
+    {
+        let w = sym(toks, i)
+        if depth == 1 && w == ")" {
+            return out
+        }
+        if depth == 1 && ident(toks, i) != "" && sym(toks, i + 1) == ":" {
+            out = push(out, ident(toks, i))
+        }
+        depth = deeper(depth, w)
+        i = i + 1
+    }
+    return out
+}
+
+// The declaration of the tokens lo..hi.
+fn declaration(file: Str, toks: [lex.Token], lo: Int, hi: Int, im: Imports, ls: [Str]) -> Decl
+    requires 0 <= lo && lo < hi && hi <= len(toks) && len(toks) <= 4611686018427387904
+    requires len(im.aliases) == len(im.paths)
+{
+    var at = lo
+    let public = sym(toks, lo) == "pub"
+    if public {
+        at = lo + 1
+    }
+    var kind = sym(toks, at)
+    var name_at = at + 1
+    if kind == "fn" {
+        kind = "function"
+    } else if kind == "spec" || kind == "lemma" || kind == "extern" {
+        name_at = at + 2
+    } else if kind == "opaque" {
+        name_at = at + 3
+    }
+    // a function's head ends where its body opens
+    var end = hi
+    var whole = true
+    if kind == "function" || kind == "lemma" {
+        let b = last_block(toks, lo, hi)
+        if b >= 0 {
+            end = b
+        }
+        whole = kind == "function" && b >= 0 && sym(toks, b + 1) == "return"
+    }
+    var also = array(0, "")
+    if kind == "enum" {
+        also = variants(toks, lo, hi)
+    }
+    var params = array(0, "")
+    if !is_type(kind) && kind != "example" {
+        params = parameters(toks, lo, hi)
+    }
+    let name = ident(toks, name_at)
+    let first = toks[lo].line
+    let last = toks[hi - 1].line
+    var meant = last
+    if !whole && end > lo {
+        meant = toks[end - 1].line
+    }
+    return Decl {
+        kind: kind,
+        name: name,
+        key: if is_type(kind) { "type " + name } else { name },
+        public: public,
+        head: shown(toks, lo, end, im),
+        text: shown(toks, lo, hi, im),
+        whole: whole,
+        also: also,
+        in_head: mentioned(toks, name_at + 1, end, params),
+        in_text: mentioned(toks, name_at + 1, hi, params),
+        file: file,
+        first: first,
+        last: last,
+        lines: lines_between(ls, first, meant),
+    }
+}
+
+// Lines `first` to `last` of a source, counting from 1.
+fn lines_between(ls: [Str], first: Int, last: Int) -> [Str] {
+    var out = array(0, "")
+    for i in 0..len(ls) {
+        if first <= i + 1 && i + 1 <= last {
+            out = push(out, ls[i])
+        }
+    }
+    return out
+}
+
+// The declarations of a source file, in order, or None when it does not
+// lex. An import is not one: where a declaration uses it, its text shows
+// the path.
+pub fn decls(file: Str, text: Str) -> Option<[Decl]>
+    requires lex.small(text)
+{
+    match lex.lex(text) {
+        lex.Tokens(toks) => {
+            if len(toks) < 1 || len(toks) > 4611686018427387904 {
+                return None
+            }
+            let ls = strings.split(text, "\n")
+            let from = starts(toks)
+            let im = imports(toks, from)
+            var out: [Decl] = []
+            for i in 0..len(from) {
+                var hi = len(toks) - 1
+                if i + 1 < len(from) {
+                    hi = from[i + 1]
+                }
+                if sym(toks, from[i]) != "import" {
+                    out = push(out, declaration(file, toks, from[i], hi, im, ls))
+                }
+            }
+            return Some(out)
+        }
+        _ => {
+            return None
+        }
+    }
+}
+
+// ---- what differs between two versions
+
+// A declaration that is not the same in both versions: where it was and
+// where it is, -1 when it was added or removed.
+pub struct Change {
+    old: Int,
+    new: Int,
+}
+
+// Whether a declaration with the text of `d` is among `ds`.
+pub spec fn kept(d: Decl, ds: [Decl]) -> Bool {
+    return exists k in 0..len(ds): ds[k].text == d.text
+}
+
+fn is_kept(d: Decl, ds: [Decl]) -> Bool
+    ensures result == kept(d, ds)
+{
+    for k in 0..len(ds)
+        invariant forall j in 0..k: ds[j].text != d.text
+    {
+        if ds[k].text == d.text {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a declaration of this kind is a type.
+pub fn is_type(kind: Str) -> Bool {
+    return kind == "type" || kind == "capability" || kind == "struct" || kind == "enum" || kind == "protocol" || kind == "actor"
+}
+
+// Whether one of this kind never runs: a definition for contracts, a proof
+// or a claim.
+pub fn is_ghost(kind: Str) -> Bool {
+    return kind == "spec" || kind == "opaque" || kind == "lemma" || kind == "property" || kind == "example"
+}
+
+// The declaration of `ds` with this key, or -1.
+pub fn keyed(ds: [Decl], key: Str) -> Int
+    ensures -1 <= result && result < len(ds)
+    ensures result >= 0 ==> ds[result].key == key
+{
+    for k in 0..len(ds) {
+        if ds[k].key == key {
+            return k
+        }
+    }
+    return -1
+}
+
+// Whether some change is about old declaration j.
+fn about_old(cs: [Change], j: Int) -> Bool
+    ensures result == (exists c in 0..len(cs): cs[c].old == j)
+{
+    for c in 0..len(cs)
+        invariant forall b in 0..c: cs[b].old != j
+    {
+        if cs[c].old == j {
+            return true
+        }
+    }
+    return false
+}
+
+// What changed from the declarations `olds` to `news`. Nothing is left
+// out: a declaration that no change is about has the same text in the
+// other version.
+pub fn changes(olds: [Decl], news: [Decl]) -> [Change]
+    ensures forall c in 0..len(result): -1 <= result[c].old && result[c].old < len(olds) && -1 <= result[c].new && result[c].new < len(news)
+    ensures forall i in 0..len(news): kept(news[i], olds) || (exists c in 0..len(result): result[c].new == i)
+    ensures forall j in 0..len(olds): kept(olds[j], news) || (exists c in 0..len(result): result[c].old == j)
+{
+    var out: [Change] = []
+    for i in 0..len(news)
+        invariant forall c in 0..len(out): -1 <= out[c].old && out[c].old < len(olds) && 0 <= out[c].new && out[c].new < i
+        invariant forall a in 0..i: kept(news[a], olds) || (exists c in 0..len(out): out[c].new == a)
+    {
+        if !is_kept(news[i], olds) {
+            out = push(out, Change { old: keyed(olds, news[i].key), new: i })
+        }
+    }
+    for j in 0..len(olds)
+        invariant forall c in 0..len(out): -1 <= out[c].old && out[c].old < len(olds) && -1 <= out[c].new && out[c].new < len(news)
+        invariant forall a in 0..len(news): kept(news[a], olds) || (exists c in 0..len(out): out[c].new == a)
+        invariant forall b in 0..j: kept(olds[b], news) || (exists c in 0..len(out): out[c].old == b)
+    {
+        if !is_kept(olds[j], news) && !about_old(out, j) {
+            out = push(out, Change { old: j, new: -1 })
+        }
+    }
+    return out
+}
+
+// ---- what rests on what
+
+// Whether `w` is a name that `d` declares.
+pub spec fn declares(d: Decl, w: Str) -> Bool {
+    return d.name == w || (exists v in 0..len(d.also): d.also[v] == w)
+}
+
+pub spec fn any_declared(d: Decl, ws: [Str]) -> Bool {
+    return exists r in 0..len(ws): declares(d, ws[r])
+}
+
+// Whether `a` rests on `b`. In what it means (`meaning`), `a` names `b` in
+// its head, or in all of its text when that is a definition; an example or
+// a property claims something about the functions it calls, so those do not
+// give the claim its meaning unless their body is a definition. In what it
+// does, `a` names `b` anywhere, unless `a` never runs.
+pub opaque spec fn rests_on(a: Decl, b: Decl, meaning: Bool) -> Bool {
+    return if meaning {
+        any_declared(b, if a.whole { a.in_text } else { a.in_head }) && (b.whole || (a.kind != "example" && a.kind != "property"))
+    } else {
+        any_declared(b, a.in_text) && !is_ghost(a.kind)
+    }
+}
+
+pub fn has_declared(d: Decl, ws: [Str]) -> Bool
+    ensures result == any_declared(d, ws)
+{
+    for r in 0..len(ws)
+        invariant forall q in 0..r: !declares(d, ws[q])
+    {
+        if d.name == ws[r] {
+            return true
+        }
+        for v in 0..len(d.also)
+            invariant forall u in 0..v: d.also[u] != ws[r]
+        {
+            if d.also[v] == ws[r] {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+fn is_resting(a: Decl, b: Decl, meaning: Bool) -> Bool
+    ensures result == rests_on(a, b, meaning)
+{
+    reveal rests_on
+    if !meaning {
+        return !is_ghost(a.kind) && has_declared(b, a.in_text)
+    }
+    if !b.whole && (a.kind == "example" || a.kind == "property") {
+        return false
+    }
+    if a.whole {
+        return has_declared(b, a.in_text)
+    }
+    return has_declared(b, a.in_head)
+}
+
+// The declarations that rest on one directly.
+pub struct Links {
+    by: [Int],
+}
+
+pub spec fn linked(l: Links, i: Int) -> Bool {
+    return exists j in 0..len(l.by): l.by[j] == i
+}
+
+// For each declaration, those that rest on it.
+pub fn links(ds: [Decl], meaning: Bool) -> [Links]
+    ensures len(result) == len(ds)
+    ensures forall k in 0..len(ds): forall i in 0..len(ds): rests_on(ds[i], ds[k], meaning) ==> linked(result[k], i)
+{
+    var out: [Links] = []
+    for k in 0..len(ds)
+        invariant len(out) == k
+        invariant forall b in 0..k: forall i in 0..len(ds): rests_on(ds[i], ds[b], meaning) ==> linked(out[b], i)
+    {
+        var by = array(0, 0)
+        for i in 0..len(ds)
+            invariant forall a in 0..i: rests_on(ds[a], ds[k], meaning) ==> (exists j in 0..len(by): by[j] == a)
+        {
+            if is_resting(ds[i], ds[k], meaning) {
+                by = push(by, i)
+            }
+        }
+        out = push(out, Links { by: by })
+    }
+    return out
+}
+
+// Whether what `on` holds takes with it whatever is linked to it, except
+// where the way `ends`.
+pub spec fn closed(ls: [Links], ends: [Bool], on: [Bool]) -> Bool {
+    return len(on) == len(ls) && len(ends) == len(ls)
+        && (forall k in 0..len(ls): forall j in 0..len(ls[k].by): on[k] && 0 <= ls[k].by[j] && ls[k].by[j] < len(ls) ==> on[ls[k].by[j]] || ends[ls[k].by[j]])
+}
+
+fn is_closed(ls: [Links], ends: [Bool], on: [Bool]) -> Bool
+    requires len(on) == len(ls) && len(ends) == len(ls)
+    ensures result ==> closed(ls, ends, on)
+{
+    for k in 0..len(ls)
+        invariant forall a in 0..k: forall j in 0..len(ls[a].by): on[a] && 0 <= ls[a].by[j] && ls[a].by[j] < len(ls) ==> on[ls[a].by[j]] || ends[ls[a].by[j]]
+    {
+        for j in 0..len(ls[k].by)
+            invariant forall b in 0..j: on[k] && 0 <= ls[k].by[b] && ls[k].by[b] < len(ls) ==> on[ls[k].by[b]] || ends[ls[k].by[b]]
+        {
+            let i = ls[k].by[j]
+            if on[k] && 0 <= i && i < len(ls) && !on[i] && !ends[i] {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn holds(on: [Bool], from: [Bool]) -> Bool
+    requires len(on) == len(from)
+    ensures result ==> (forall i in 0..len(from): from[i] ==> on[i])
+{
+    for i in 0..len(from)
+        invariant forall a in 0..i: from[a] ==> on[a]
+    {
+        if from[i] && !on[i] {
+            return false
+        }
+    }
+    return true
+}
+
+// The declarations `from` and all that rest on them, step by step, but not
+// what `ends` marks nor what is reached only through it. The search is
+// checked before it is returned; had it stopped short, everything would be
+// marked.
+pub fn reach(ls: [Links], ends: [Bool], from: [Bool]) -> [Bool]
+    requires len(ends) == len(ls) && len(from) == len(ls)
+    ensures closed(ls, ends, result)
+    ensures forall i in 0..len(from): from[i] ==> result[i]
+{
+    var on = from
+    var todo = array(0, 0)
+    for i in 0..len(from) {
+        if from[i] {
+            todo = push(todo, i)
+        }
+    }
+    // each declaration is put in `todo` once
+    for at in 0..len(ls)
+        invariant len(on) == len(ls)
+    {
+        if at < len(todo) && 0 <= todo[at] && todo[at] < len(ls) {
+            let by = ls[todo[at]].by
+            for j in 0..len(by)
+                invariant len(on) == len(ls)
+            {
+                if 0 <= by[j] && by[j] < len(ls) && !on[by[j]] && !ends[by[j]] {
+                    on[by[j]] = true
+                    todo = push(todo, by[j])
+                }
+            }
+        }
+    }
+    if is_closed(ls, ends, on) && holds(on, from) {
+        return on
+    }
+    return array(len(ls), true)
+}
+
+// What a package promises on its own: what is public, the program's entry,
+// what a person states in it (an example, a property, a protocol) and what
+// it asks to be trusted (an extern).
+pub fn promises(d: Decl) -> Bool {
+    return d.public || (d.kind == "function" && d.name == "main") || d.kind == "example" || d.kind == "property" || d.kind == "protocol" || d.kind == "extern"
+}
+
+// What `d` means to those who name it.
+pub fn meaning(d: Decl) -> Str {
+    return if d.whole { d.text } else { d.head }
+}

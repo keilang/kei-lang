@@ -100,6 +100,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0095](0095-faster-assurance-ci.md) | CI の assurance ジョブから重複した作業を除く | 採用 |
 | [0096](0096-trust-rate.md) | trust で通る変更の割合を測る | 採用 |
 | [0097](0097-settled-without-a-reader.md) | 証明以外の根拠で確かめた変更を、人が読む項目から外す | 採用 |
+| [0098](0098-review-reads-the-sources.md) | 何が変わったかはソースから、どこまで確かめたかは証明書から読む | 採用 |
 | [0099](0099-harness-in-parts.md) | 大きなテストハーネスを、いくつかのプログラムに分けて同時にコンパイルする | 採用 |
 | [0100](0100-one-c-library-per-target.md) | zig の C ライブラリを、対象と CPU の水準ごとに 1 回だけ作る | 採用 |
 

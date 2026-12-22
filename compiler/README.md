@@ -19,6 +19,7 @@ file in the repository.
 | `gen` | the C backend (checked and trusted modes), the property-based test harness and the protocol explorer |
 | `migrate` | the table of functions removed from Kei and what replaces each one: the type checker reports a call with `K0201` and `kei fix` rewrites it from the same row; also the language version from the `kei X.Y` line in `kei.mod` ([ADR 0075](../docs/adr/0075-language-freeze-and-compatibility.md)) |
 | `fmt` | `kei fmt`: lays out tokens (comments included), changing only white space ([ADR 0009](../docs/adr/0009-kei-fmt-token-layout.md)) |
+| `decls` | the declarations of a package as its text gives them, without parsing it: what differs between two versions (proved to miss nothing), which names each one uses, and what that reaches. `kei review` asks it what changed ([ADR 0098](../docs/adr/0098-review-reads-the-sources.md)) |
 | `doc` | `kei doc`: API pages in Markdown or HTML ([ADR 0049](../docs/adr/0049-kei-doc.md)) |
 | `cli` | the commands of `kei`: reading arguments (`driver.kei`), the proof scheduler and cache, `test`, `build`, `cert`, `review`, `lsp`, `mcp` and the rest ([ADR 0071](../docs/adr/0071-cli-in-keifront.md)) |
 | `keifront` | the `kei` program: `kei ARGS` runs the command; `keifront --vcs`, `--c`, `--prove` and the other `--` modes run the stages on their own |
