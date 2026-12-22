@@ -1,0 +1,16 @@
+fn same(n: Int) -> Int
+    ensures result == n
+{
+    return n
+}
+
+lemma fn in_a_task(n: Int)
+    ensures n == n
+{
+    scope s {
+        let t = s.spawn(same, n)
+        let v = t.await
+    }
+}
+
+fn main() {}

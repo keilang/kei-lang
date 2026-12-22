@@ -1,0 +1,202 @@
+// What a call ensures is known where the call has run and ended, and nowhere
+// else: not after a branch, a loop or a match arm that was not taken. `full`
+// never returns, so it could be proved to ensure anything; each `wrong_`
+// function has a call of it that does not run, and a contract that is false.
+
+type Small = Int where 0 <= self && self <= 100
+
+fn full(n: Int) -> Int
+    ensures 1 == 2
+{
+    let xs = push(array(9223372036854775807, 0), n)
+    return len(xs)
+}
+
+fn full_text(n: Int) -> Str
+    ensures len(result) == 3 && len(result) == 4
+{
+    let k = full(n)
+    return "abc"
+}
+
+fn full_list(n: Int) -> [Small]
+    ensures len(result) == 1 && (forall i in 0..len(result): result[i] == 200)
+{
+    let k = full(n)
+    return [1]
+}
+
+fn wrong_if(b: Bool) -> Int
+    ensures result == 5
+{
+    var r = 7
+    if b {
+        r = full(1)
+    }
+    return r
+}
+
+fn wrong_if_text(b: Bool) -> Int
+    ensures result == 5
+{
+    var s = "ab"
+    if b {
+        s = full_text(1)
+    }
+    return if len(s) == 2 { 7 } else { 5 }
+}
+
+fn wrong_if_list(b: Bool) -> Int
+    ensures result == 5
+{
+    var xs = array(0, 0)
+    if b {
+        let ys = full_list(1)
+        xs = push(xs, ys[0])
+    }
+    return if len(xs) == 0 { 7 } else { 5 }
+}
+
+fn wrong_else(b: Bool) -> Int
+    ensures result == 5
+{
+    let r = if b { 7 } else { full(1) }
+    return r
+}
+
+fn wrong_else_text(b: Bool) -> Int
+    ensures result == 5
+{
+    let s = if b { "ab" } else { full_text(1) }
+    return if len(s) == 2 { 7 } else { 5 }
+}
+
+fn wrong_and(b: Bool) -> Int
+    ensures result == 5
+{
+    let c = b && full(1) == 1
+    return if c { 5 } else { 7 }
+}
+
+fn wrong_or(b: Bool) -> Int
+    ensures result == 5
+{
+    if b || full(1) == 1 {
+        return 7
+    }
+    return 5
+}
+
+fn wrong_match(o: Option<Int>) -> Int
+    ensures result == 5
+{
+    return match o { Some(n) => full(n), None => 7 }
+}
+
+fn wrong_match_text(o: Option<Int>) -> Int
+    ensures result == 5
+{
+    var s = "ab"
+    match o {
+        Some(n) => { s = full_text(n) }
+        None => {}
+    }
+    return if len(s) == 2 { 7 } else { 5 }
+}
+
+fn wrong_while(n: Int) -> Int
+    requires n >= 0
+    ensures result == 5
+{
+    var i = n
+    var s = "ab"
+    while i > 0
+        invariant i >= 0
+        decreases i
+    {
+        s = full_text(i)
+        i = i - 1
+    }
+    return if len(s) == 2 { 7 } else { 5 }
+}
+
+fn wrong_for(n: Int) -> Int
+    ensures result == 5
+{
+    var r = 7
+    for i in 0..n {
+        let k = full(i)
+        r = k
+    }
+    return r
+}
+
+fn wrong_return(b: Bool) -> Int
+    ensures result == 5
+{
+    if b {
+        return 7
+    }
+    return full(1)
+}
+
+fn wrong_try(o: Option<Int>) -> Option<Int>
+    ensures result == Some(5)
+{
+    let n = o?
+    let k = full(n)
+    return Some(k)
+}
+
+fn wrong_value(xs: [Int]) -> Int
+    ensures result == 5
+{
+    let ys = each(xs, fn(n: Int) -> Int { return full(n) })
+    return if len(ys) == 0 { 7 } else { 5 }
+}
+
+fn each(xs: [Int], f: fn(Int) -> Int) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out = array(0, 0)
+    for i in 0..len(xs)
+        invariant len(out) == i
+    {
+        out = push(out, f(xs[i]))
+    }
+    return out
+}
+
+fn wrong_task(n: Int) -> Int
+    ensures result == 5
+{
+    var r = 7
+    scope s {
+        if n > 0 {
+            let t = s.spawn(full, n)
+            r = t.await
+        }
+    }
+    return r
+}
+
+fn wrong_select(c: Clock, n: Int) -> Int
+    ensures result == 5
+{
+    var r = 7
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        s.spawn(sender, ch, c)
+        select {
+            let v = ch.recv() => { r = full(1) }
+            after_millis(c, 0) => { r = 7 }
+        }
+    }
+    return r
+}
+
+fn sender(tx: Send<Int>, c: Clock) {
+    let ok = tx.send(1)
+}
+
+fn main() {}

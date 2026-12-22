@@ -1,0 +1,116 @@
+// `reveal` tells the definition of an opaque spec fn wherever it is applied,
+// also to a variable that a quantifier or a recursive definition binds.
+
+opaque spec fn weight(n: Int) -> Int {
+    return n * 2
+}
+
+opaque spec fn heavy(n: Int) -> Bool {
+    return weight(n) > 10
+}
+
+opaque spec fn even(n: Int) -> Bool {
+    return n % 2 == 0
+}
+
+opaque spec fn short(s: Str) -> Bool {
+    return len(s) < 10
+}
+
+type Even = Int where even(self)
+
+enum Evens { End, More(Even, Evens) }
+
+// ---- under a quantifier
+
+fn weights(n: Int) -> [Int]
+    requires 0 <= n && n < 1000
+    ensures len(result) == n && (forall i in 0..n: result[i] == weight(i))
+{
+    reveal weight
+    var out = array(n, 0)
+    for i in 0..n
+        invariant len(out) == n && (forall j in 0..i: out[j] == weight(j))
+    {
+        out[i] = 2 * i
+    }
+    return out
+}
+
+// what the quantifier says was read before the definition was told
+fn fourth(xs: [Int]) -> Int
+    requires len(xs) > 3 && (forall i in 0..len(xs): xs[i] == weight(i))
+    ensures result == 6
+{
+    reveal weight
+    return xs[3]
+}
+
+fn length(xs: [Str]) -> Int
+    requires len(xs) > 0 && (forall i in 0..len(xs): short(xs[i]))
+    ensures result < 10
+{
+    reveal short
+    return len(xs[0])
+}
+
+// one hidden function in another
+fn from_six(n: Int) -> Bool
+    ensures forall i in 6..n: heavy(i)
+{
+    reveal heavy
+    reveal weight
+    return true
+}
+
+// ---- in a recursive definition
+
+spec fn total(n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 { 0 } else { weight(n) + total(n - 1) }
+}
+
+fn total_of_three() -> Int
+    ensures result == total(3)
+{
+    reveal weight
+    return 12
+}
+
+spec fn sum(xs: Evens) -> Int
+    decreases xs
+{
+    return match xs {
+        End => 0,
+        More(n, rest) => n + sum(rest),
+    }
+}
+
+fn one(n: Int) -> Evens
+    requires 0 <= n && n < 1000
+    ensures sum(result) == n * 2
+{
+    reveal even
+    return More(n * 2, End)
+}
+
+fn first(xs: Evens) -> Int
+    ensures result % 2 == 0
+{
+    reveal even
+    return match xs {
+        End => 0,
+        More(n, _) => n,
+    }
+}
+
+fn main(io: Io) {
+    reveal short
+    let xs = weights(5)
+    println(io, fourth(xs))
+    println(io, total_of_three())
+    println(io, length(["one", "two"]))
+    println(io, from_six(9))
+    println(io, first(one(4)))
+}

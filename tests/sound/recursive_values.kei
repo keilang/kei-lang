@@ -1,0 +1,138 @@
+// What the code never holds can be deep inside a value: in a specification an
+// Int, or a byte, that does not fit may be an element of an array inside a
+// recursive type. The contracts of the `wrong_` functions are false, and all
+// of them followed from what was proved for the values of the code (ADR 0105).
+
+enum Json { Num(Int), Text(Str), Ints([Int]), List([Json]) }
+
+fn first(js: [Json]) -> Int
+    requires len(js) > 0
+    ensures match js[0] { Num(n) => n <= 9223372036854775807, _ => true }
+{
+    match js[0] {
+        Num(n) => {
+            assert n <= 9223372036854775807
+            return 1
+        }
+        _ => {
+            return 0
+        }
+    }
+}
+
+fn first_in(j: Json) -> Int
+    ensures match j {
+        List(js) => if len(js) == 0 { true } else {
+            match js[0] { Num(n) => n <= 9223372036854775807, _ => true }
+        },
+        _ => true,
+    }
+{
+    match j {
+        List(js) => {
+            if len(js) > 0 {
+                let n = first(js)
+                return n
+            }
+            return 0
+        }
+        _ => {
+            return 0
+        }
+    }
+}
+
+fn small(xs: [Int]) -> Bool
+    ensures len(xs) > 0 ==> xs[0] <= 9223372036854775807
+{
+    return true
+}
+
+fn small_in(j: Json) -> Bool
+    ensures match j { Ints(xs) => len(xs) > 0 ==> xs[0] <= 9223372036854775807, _ => true }
+{
+    match j {
+        Ints(xs) => {
+            let b = small(xs)
+            return b
+        }
+        _ => {
+            return true
+        }
+    }
+}
+
+fn bytes(s: Str) -> Bool
+    ensures len(s) > 0 ==> s[0] <= 255
+{
+    return true
+}
+
+fn bytes_in(j: Json) -> Bool
+    ensures match j { Text(s) => len(s) > 0 ==> s[0] <= 255, _ => true }
+{
+    match j {
+        Text(s) => {
+            let b = bytes(s)
+            return b
+        }
+        _ => {
+            return true
+        }
+    }
+}
+
+lemma fn wrong_element(n: Int)
+    ensures n <= 9223372036854775807
+{
+    let m = first([Num(n)])
+}
+
+lemma fn wrong_inside(n: Int)
+    ensures n <= 9223372036854775807
+{
+    assert first_in(List([Num(n)])) == first_in(List([Num(n)]))
+}
+
+lemma fn wrong_ints(n: Int)
+    ensures n <= 9223372036854775807
+{
+    assert small_in(Ints([n])) == small_in(Ints([n]))
+}
+
+lemma fn wrong_bytes(s: Str)
+    ensures len(s) > 0 ==> s[0] <= 255
+{
+    assert bytes_in(Text(s)) == bytes_in(Text(s))
+}
+
+fn wrong_in_code(n: Int) -> Int
+    ensures result == 5
+{
+    if n == 9223372036854775807 {
+        assert small_in(Ints([n + 1])) == small_in(Ints([n + 1]))
+        return 7
+    }
+    return 5
+}
+
+fn wrong_inside_in_code(n: Int) -> Int
+    ensures result == 5
+{
+    if n == 9223372036854775807 {
+        assert first_in(List([Num(n + 1)])) == first_in(List([Num(n + 1)]))
+        return 7
+    }
+    return 5
+}
+
+// what is built of values of the code, or fits, is known
+fn built(j: Json, js: [Json], n: Int)
+    requires 0 <= n && n < 100 && len(js) > 0
+{
+    assert small_in(j) == small_in(j)
+    assert first_in(List([j, Num(n + 1)])) == first_in(List([j, Num(n + 1)]))
+    assert first(push(js, Num(n + 1))) == first(push(js, Num(n + 1)))
+}
+
+fn main() {}

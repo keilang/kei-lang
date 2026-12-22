@@ -207,6 +207,8 @@ pub struct Prog {
     eix: Ix,
     // the recursion group of each function (an index of one of its members), -1 if none
     grp: [Int],
+    // what running each function can do
+    runs: [Runs],
     rec_types: [Str],
     rec_specs: Bool,
     // while writing the equality of a recursive type: an F64 that is not a
@@ -322,7 +324,7 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1 }), fix: ix_new(),
         types: array(0, TDecl { name: "", base: "", unit: 0, pred: -1 }), tix: ix_new(), variants: ix_new(),
         structs: array(0, SDecl { name: "", smt: "", fields: array(0, Param { name: "", ty: "", byref: false }) }), six: ix_new(),
-        enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), grp: array(0, 0),
+        enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), grp: array(0, 0), runs: array(0, no_runs()),
         rec_types: array(0, ""), rec_specs: false, nan_equal: false,
         steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }),
         s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), seed: 0 }
@@ -417,6 +419,7 @@ pub fn program_of(units: [load.Unit]) -> Prog {
     short_names(&g)
     g.rec_types = data_order(g, recursive_types(trefs))
     g.grp = groups(g)
+    g.runs = running(g)
     var f = 0
     while f < len(g.fns) && f < len(g.grp)
         invariant 0 <= f
@@ -782,6 +785,11 @@ fn reach(adj: [Adj], s: Int) -> [Bool]
     return seen
 }
 
+// A `spec fn`, opaque or not: a definition for contracts.
+fn is_spec(f: FDecl) -> Bool {
+    return f.kind == "spec" || f.kind == "opaque"
+}
+
 // The recursion group of each function: the first function of its strongly
 // connected component of the call graph, or -1 if it is not recursive.
 fn groups(g: Prog) -> [Int] {
@@ -890,6 +898,212 @@ fn has_int(xs: [Int], x: Int) -> Bool {
         i = i + 1
     }
     return false
+}
+
+// ---- what running a function can do (ADR 0105)
+
+// The functions that a body calls, and what running it can do.
+//
+// grows: it makes a string or an array longer than those it is given: it
+// pushes an element, joins strings, or calls a function that does. A machine
+// has no memory for more than an Int can count, so the proofs of code take
+// every length to fit 64 bits: where one does not, the code ended before.
+// Nothing ends a specification that applies the function, and there it need
+// not have a value that meets its `ensures`.
+//
+// timed: it awaits a task that may be cancelled before it starts. Its value
+// depends on what the other tasks did in time, so two calls with the same
+// arguments need not return the same.
+struct Runs { calls: [Int], grows: Bool, timed: Bool }
+
+fn no_runs() -> Runs {
+    return Runs { calls: array(0, 0), grows: false, timed: false }
+}
+
+// What running each function can do.
+fn running(g: Prog) -> [Runs] {
+    var out = array(0, no_runs())
+    for i in 0..len(g.fns) {
+        let f = g.fns[i]
+        var runs = no_runs()
+        if f.kind == "extern" {
+            runs.grows = holds_text_or_array(g, f.ret)
+        } else if !is_spec(f) {
+            let p = unit_p(g, f.unit)
+            var names = array(0, Bind { name: "", t: "", ty: "" })
+            for j in 0..len(f.params) {
+                names = push(names, Bind { name: f.params[j].name, t: "", ty: f.params[j].ty })
+            }
+            let t = value_type(g, p, f.body, &names, &runs, len(p.nodes))
+        }
+        out = push(out, runs)
+    }
+    var changed = true
+    var pass = 0
+    while changed && pass < len(g.fns)
+        invariant 0 <= pass
+        decreases if pass < len(g.fns) { len(g.fns) - pass } else { 0 }
+    {
+        let before = out
+        changed = false
+        for i in 0..len(before) {
+            let r = with_callees(before, before[i])
+            if i < len(out) && (r.grows != before[i].grows || r.timed != before[i].timed) {
+                out[i] = r
+                changed = true
+            }
+        }
+        pass = pass + 1
+    }
+    return out
+}
+
+// `r` with what the functions that it calls do.
+fn with_callees(all: [Runs], r: Runs) -> Runs {
+    var out = r
+    for i in 0..len(r.calls) {
+        let c = r.calls[i]
+        if 0 <= c && c < len(all) {
+            out.grows = out.grows || all[c].grows
+            out.timed = out.timed || all[c].timed
+        }
+    }
+    return out
+}
+
+fn holds_text_or_array(g: Prog, t: Str) -> Bool {
+    let ps = parts(g, t)
+    for i in 0..len(ps) {
+        if ps[i] == "Str" || is_arr(ps[i]) {
+            return true
+        }
+    }
+    return len(ps) > 100000
+}
+
+// The type of the value of node k of a checked body, or "" where it has none
+// or is not known here. `names` are the names in scope with their types. What
+// running the node does is added to `runs`: `+` joins strings unless what it
+// adds is known to be a number.
+fn value_type(g: Prog, p: parse.P, k: Int, inout names: [Bind], inout runs: Runs, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 || k >= len(p.nodes) {
+        return ""
+    }
+    let n = p.nodes[k]
+    if n.kind == "assert" {
+        return ""
+    }
+    if n.kind == "forall" || n.kind == "exists" {
+        env_set(&names, n.text, "", "Int")
+    }
+    var ts = array(0, "")
+    for i in 0..len(n.kids) {
+        // the invariants and the measure of a loop are not run
+        if n.kind != "while" || i == 0 || i == 3 {
+            let t = value_type(g, p, n.kids[i], &names, &runs, fuel - 1)
+            ts = push(ts, t)
+        }
+    }
+    let first = if len(ts) > 0 { ts[0] } else { "" }
+    let second = if len(ts) > 1 { ts[1] } else { "" }
+    if n.kind == "let" || (n.kind == "var" && len(n.kids) > 0) {
+        env_set(&names, n.text, "", if kid(n, 0) >= 0 { tstr(p, kid(n, 0)) } else { second })
+        return ""
+    }
+    if n.kind == "pat" {
+        let fs = variant_of(g, n.text).vd.fields
+        for i in 0..len(n.kids) {
+            if i < len(fs) {
+                env_set(&names, parse.node(p, n.kids[i]).text, "", fs[i])
+            }
+        }
+        return ""
+    }
+    if n.kind == "call" {
+        let f = ix_get(g.fix, n.text)
+        if 0 <= f && f < len(g.fns) {
+            runs.calls = push(runs.calls, f)
+            return g.fns[f].ret
+        }
+        if n.text == "push" {
+            runs.grows = true
+        }
+    }
+    if n.kind == "bin" && n.text == "+" {
+        let t = tbase(g, if first == "" { second } else { first })
+        runs.grows = runs.grows || t == "Str" || t == ""
+    }
+    runs.timed = runs.timed || (n.kind == "await" && n.text != "")
+    return node_type(g, n, names, first, second)
+}
+
+// The type of an expression whose first two parts have the types `first` and
+// `second` (see `value_type`).
+fn node_type(g: Prog, n: parse.Node, names: [Bind], first: Str, second: Str) -> Str {
+    if n.kind == "int" {
+        return "Int"
+    }
+    if n.kind == "float" {
+        return "F64"
+    }
+    if n.kind == "str" {
+        return "Str"
+    }
+    if n.kind == "var" || n.kind == "inout" {
+        let i = env_get(names, n.text)
+        return if i >= 0 { names[i].ty } else { variant_of(g, n.text).ename }
+    }
+    if n.kind == "bin" {
+        let sum = n.text == "+" || n.text == "-" || n.text == "*" || n.text == "/" || n.text == "%"
+        return if !sum { "Bool" } else if first == "" { second } else { first }
+    }
+    if n.kind == "neg" || n.kind == "with" {
+        return first
+    }
+    if n.kind == "match" || n.kind == "arm" || n.kind == "spawn" {
+        return second
+    }
+    if n.kind == "lit" || n.kind == "recv" {
+        return n.text
+    }
+    if n.kind == "await" {
+        return if n.text == "" { first } else { n.text }
+    }
+    if n.kind == "array" {
+        return "[" + first + "]"
+    }
+    if n.kind == "index" {
+        let t = tbase(g, first)
+        return if t == "Str" { "Int" } else if is_arr(t) { arr_elem(t) } else { "" }
+    }
+    if n.kind == "field" {
+        let i = struct_of(g, tbase(g, first))
+        let fs = if i >= 0 { g.structs[i].fields } else { array(0, Param { name: "", ty: "", byref: false }) }
+        for j in 0..len(fs) {
+            if fs[j].name == n.text {
+                return fs[j].ty
+            }
+        }
+        return ""
+    }
+    if n.kind == "call" {
+        if n.text == "len" {
+            return "Int"
+        }
+        if n.text == "to_str" || n.text == "from_byte" || n.text == "substr" {
+            return "Str"
+        }
+        if n.text == "array" {
+            return "[" + second + "]"
+        }
+        // no other built-in returns a string, unless it is given one
+        let variant = variant_of(g, n.text).ename
+        return if variant == "" { first } else { variant }
+    }
+    return if n.kind == "bool" || n.kind == "not" || n.kind == "is" || n.kind == "forall" || n.kind == "exists" { "Bool" } else { "" }
 }
 
 // ---- types
@@ -1183,6 +1397,97 @@ fn refined(g: Prog, t: Str) -> Bool {
     return refined_n(g, t, 64)
 }
 
+// The types of the parts of a value of type t: t itself, those of its fields
+// and its elements, those of their parts and so on, each of them once.
+fn parts(g: Prog, t: Str) -> [Str] {
+    var out = [t]
+    var i = 0
+    while i < len(out) && i < 100000
+        invariant 0 <= i
+        decreases 100000 - i
+    {
+        let x = out[i]
+        var ps = array(0, "")
+        if is_arr(x) {
+            ps = push(ps, arr_elem(x))
+        }
+        let ti = ix_get(g.tix, x)
+        if 0 <= ti && ti < len(g.types) {
+            let b = g.types[ti].base
+            // the array of a box is no part of the program's value
+            ps = push(ps, if is_box(x) { arr_elem(b) } else { b })
+        }
+        let si = struct_of(g, x)
+        if si >= 0 {
+            let fs = g.structs[si].fields
+            for j in 0..len(fs) {
+                ps = push(ps, fs[j].ty)
+            }
+        }
+        let ei = enum_of(g, x)
+        if ei >= 0 {
+            let vs = g.enums[ei].vars
+            for j in 0..len(vs) {
+                ps = append_strs(ps, vs[j].fields)
+            }
+        }
+        for j in 0..len(ps) {
+            if !has(out, ps[j]) {
+                out = push(out, ps[j])
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Whether a `where` says something of a value of type t or of a part of it.
+// (`refined` also holds of every recursive type.) If there are too many parts
+// to look at, assume so.
+fn has_where(g: Prog, t: Str) -> Bool {
+    let ps = parts(g, t)
+    for i in 0..len(ps) {
+        if is_refinement(g, ps[i]) {
+            return true
+        }
+    }
+    return len(ps) > 100000
+}
+
+// Whether the code is told less than everything that makes a value one of
+// type t: `wf_T` of a recursive part leaves out what its arrays and strings
+// hold (see G.whole).
+fn deep(g: Prog, t: Str) -> Bool {
+    let ps = parts(g, t)
+    for i in 0..len(ps) {
+        if has(g.rec_types, ps[i]) {
+            let qs = parts(g, ps[i])
+            for j in 0..len(qs) {
+                if qs[j] == "Str" || is_arr(qs[j]) || is_refinement(g, qs[j]) {
+                    return true
+                }
+            }
+        }
+    }
+    return len(ps) > 100000
+}
+
+// Whether a value of type t has a part of a recursive type.
+fn recursive_part(g: Prog, t: Str) -> Bool {
+    let ps = parts(g, t)
+    for i in 0..len(ps) {
+        if has(g.rec_types, ps[i]) {
+            return true
+        }
+    }
+    return len(ps) > 100000
+}
+
+// Whether t is a type with a `where`.
+fn is_refinement(g: Prog, t: Str) -> Bool {
+    return ix_get(g.tix, t) >= 0 && !is_box(t)
+}
+
 // ---- the generator
 
 // A fact: `lhs` is the constant a definition defines (-1 if none), `tf` marks
@@ -1228,6 +1533,9 @@ struct G {
     slit_names: [Str],
     // each long literal's constant and the facts of its length and its bytes
     slit_facts: [SlitF],
+    // the long literals in the definitions, as indices in slit_names: the
+    // solver gets their constants before the definitions
+    def_lits: [Int],
     vcs: [Vc],
     // the variables in scope at the statement being evaluated
     cur_vars: [Var],
@@ -1247,6 +1555,39 @@ struct G {
     // the recursion group and the measure of the function being verified
     mgrp: Int,
     mterm: Str,
+    // whether it is a recursive `spec fn`, being checked to end
+    defining: Bool,
+    // whether it is a `spec fn` or a `lemma fn`, whose values are those of
+    // mathematics: an Int is any integer
+    ghost: Bool,
+    // the facts of a type are those of such values: its `where` predicates
+    // and that no length is negative, not that an Int is in range
+    math: Bool,
+    // the facts of a type say everything that makes a value one of it, as
+    // those of mathematics always do. Code is told less of a recursive value:
+    // it learns of the elements of the arrays in it where it reads them.
+    whole: Bool,
+    // whether `mw_T` and `cw_T` are used (see `fits_name`)
+    math_used: Bool,
+    whole_used: Bool,
+    // recursive `spec fn`s that are also defined for arguments outside the
+    // `where` of their types, because `domain` leaves that predicate out
+    wide: [Str],
+    // constants for the result of a function applied in a specification to
+    // what it may not be defined for: they need not fit their type
+    loose: [Int],
+    // constants for the result of any function applied in a specification: no
+    // code made those values, so their strings and arrays can be of any length
+    stated: [Int],
+    // while a specification is read for a call: the terms of its arguments
+    // that satisfy a type wherever what is read is used
+    valid: [T2],
+    // whether what is read as a specification is the body of a function that
+    // code called: the calls in it were run, and ended
+    ran: Bool,
+    // the functions of which more is known for that reason than where a
+    // specification applies them (see `Runs`)
+    told: [Str],
     // new values of `&x` arguments, applied once the statement is evaluated
     pending: [Bind],
     // pure functions applied as SMT functions: name -> declaration
@@ -1256,18 +1597,22 @@ struct G {
     // unfolded one level (`unfold`), and elements carry none (`wf_body`)
     unfold: Bool,
     wf_body: Bool,
+    // while a definition is read (see `prepare_rec`)
+    in_def: Bool,
     // the definitions of recursive types and spec fns, and those for the proof-only pass, where a spec fn with
     // a Bool parameter is a function with its defining equation as an axiom
     rec_defs: Str,
     rec_defs_proof: Str,
+    // opaque spec fns whose definition is told for all arguments, by name
+    told_all: [Str],
     // opaque spec fns revealed so far, by declaration name; applications not
     // revealed yet; the definitions of revealed applications, given to every
     // later obligation
     revealed: [Str],
     oapps: [OApp],
     reveal_facts: [Int],
-    // the facts a `spawn` call produced, and those of each task by name:
-    // what a task ensures is known only at its `await`
+    // the facts a `spawn` call produced, and those of each task by the term
+    // of its value: what a task ensures is known only at its `await`
     spawn_facts: [Int],
     tasks: [TaskF],
     // why this function is not ported yet ("" if it is)
@@ -1276,16 +1621,18 @@ struct G {
 
 struct State { env: [Bind], assume: [Int], returned: Bool }
 // An application of an opaque spec fn not revealed yet.
-struct OApp { decl: Str, app: Str, name: Str, env: [Bind] }
-struct TaskF { name: Str, facts: [Int] }
+// `open`: a variable that a quantifier or a definition binds is among its
+// arguments.
+struct OApp { decl: Str, app: Str, name: Str, env: [Bind], open: Bool }
+struct TaskF { t: Str, facts: [Int] }
 struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "",
-        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "", rec_defs_proof: "",
-        revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
-        spawn_facts: array(0, 0), tasks: array(0, TaskF { name: "", facts: array(0, 0) }), skip: "", vunit: 0 }
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, ghost: false, math: false, whole: false, math_used: false, whole_used: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "",
+        told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), reveal_facts: array(0, 0),
+        spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
 
 fn unported(inout g: G, why: Str) {
@@ -2213,6 +2560,16 @@ fn group_of(g: Prog, n: Str) -> Int {
     return -1
 }
 
+// What running the function n can do.
+fn runs_of(g: Prog, n: Str) -> Runs {
+    let i = find_fn(g, n)
+    return if 0 <= i && i < len(g.runs) { g.runs[i] } else { no_runs() }
+}
+
+fn grows(g: Prog, n: Str) -> Bool {
+    return runs_of(g, n).grows
+}
+
 fn unit_p(g: Prog, u: Int) -> parse.P {
     if 0 <= u && u < len(g.units) {
         return g.units[u].p
@@ -2251,6 +2608,21 @@ fn measure(inout g: G, t: Str, ty: Str) -> Str {
     return t
 }
 
+// The predicate that a value of recursive type n satisfies its type: `wf_n`
+// is what code is told, `cw_n` everything (see G.whole), and `mw_n` everything
+// about a value of mathematics (see G.math).
+fn fits_name(inout g: G, n: Str) -> Str {
+    if g.math {
+        g.math_used = true
+        return "|mw_" + n + "|"
+    }
+    if g.whole && deep(g.prog, n) {
+        g.whole_used = true
+        return "|cw_" + n + "|"
+    }
+    return wf_name(n)
+}
+
 fn wf_name(n: Str) -> Str {
     return "|wf_" + n + "|"
 }
@@ -2269,7 +2641,6 @@ fn is_box(n: Str) -> Bool {
 
 // ---- type facts
 
-// The predicates a value t of type ty satisfies.
 // The bytewise order of strings. `str_fd a b` is the first place where they
 // differ, or the length of the shorter one. The solver's `Str` also has values
 // with a negative length, for which there is no such place: said of them too,
@@ -2325,25 +2696,21 @@ fn str_bytes_fact(qdepth: Int, t: Str) -> Str {
 // The SMT term of a string literal: short ones inline, longer ones bound
 // once per function to a constant.
 fn str_lit_term(inout g: G, text: Str) -> Str {
-    var data = "((as const (Array Int Int)) 0)"
     if len(text) <= 32 {
-        var i = 0
-        while i < len(text)
-            invariant 0 <= i && i <= len(text)
-            decreases len(text) - i
-        {
-            data = "(store " + data + " " + to_str(i) + " " + to_str(text[i]) + ")"
-            i = i + 1
-        }
-        return "(mk_Str " + data + " " + to_str(len(text)) + ")"
+        return literal(text)
     }
-    let j = ix_get(g.slits, text)
-    if 0 <= j && j < len(g.slit_names) {
-        return g.slit_names[j]
+    var j = ix_get(g.slits, text)
+    if j < 0 {
+        j = new_literal(&g, text)
     }
-    let cid = next_id(g)
-    let c = fresh_const(&g, "slit", "Str")
-    let lenf = intern(&g, "(= (ln_Str " + c + ") " + to_str(len(text)) + ")", -1, true, false, array(0, ""))
+    if g.in_def && !has_int(g.def_lits, j) {
+        g.def_lits = push(g.def_lits, j)
+    }
+    return if 0 <= j && j < len(g.slit_names) { g.slit_names[j] } else { literal(text) }
+}
+
+// A string's value, as a term that says its bytes and its length.
+fn literal(text: Str) -> Str {
     var opens = ""
     var tail = ""
     var i = 0
@@ -2355,16 +2722,40 @@ fn str_lit_term(inout g: G, text: Str) -> Str {
         tail = tail + " " + to_str(i) + " " + to_str(text[i]) + ")"
         i = i + 1
     }
-    let full = intern(&g, "(= " + c + " (mk_Str " + opens + data + tail + " " + to_str(len(text)) + "))", -1, true, false, array(1, "dat_Str"))
-    g.slit_facts = push(g.slit_facts, SlitF { cid: cid, lenf: lenf, full: full })
-    var sx = g.slits
-    g.slits = ix_none()
-    ix_put(&sx, text, len(g.slit_names))
-    g.slits = sx
-    g.slit_names = push(g.slit_names, c)
-    return c
+    return "(mk_Str " + opens + "((as const (Array Int Int)) 0)" + tail + " " + to_str(len(text)) + ")"
 }
 
+// A constant for the string literal `text`: its index in slit_names.
+fn new_literal(inout g: G, text: Str) -> Int {
+    let j = len(g.slit_names)
+    let cid = next_id(g)
+    let c = fresh_const(&g, "slit", "Str")
+    let lenf = intern(&g, "(= (ln_Str " + c + ") " + to_str(len(text)) + ")", -1, true, false, array(0, ""))
+    let full = intern(&g, "(= " + c + " " + literal(text) + ")", -1, true, false, array(1, "dat_Str"))
+    g.slit_facts = push(g.slit_facts, SlitF { cid: cid, lenf: lenf, full: full })
+    g.slit_names = push(g.slit_names, c)
+    var sx = g.slits
+    g.slits = ix_none()
+    ix_put(&sx, text, j)
+    g.slits = sx
+    return j
+}
+
+// That t, a string (`an` is "Str") or an array of sort `an`, has a length:
+// it is not negative and, for a value of the code, an Int.
+fn length_fact(math: Bool, an: Str, t: Str) -> Str {
+    var len_t = "(ln_"
+    len_t = len_t + an
+    len_t = len_t + " "
+    len_t = len_t + t
+    len_t = len_t + ")"
+    if math {
+        return "(<= 0 " + len_t + ")"
+    }
+    return "(and (<= 0 " + len_t + ") (<= " + len_t + " 9223372036854775807))"
+}
+
+// The facts that a value t of type ty satisfies (see G.math and G.whole).
 fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
     requires fuel >= 0
     decreases fuel
@@ -2375,7 +2766,9 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         return out
     }
     if ty == "Int" {
-        out = push(out, in_range(t))
+        if !g.math {
+            out = push(out, in_range(t))
+        }
         return out
     }
     if ty == "F64" {
@@ -2383,8 +2776,8 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         return out
     }
     if ty == "Str" {
-        out = push(out, "(and (<= 0 (ln_Str " + t + ")) (<= (ln_Str " + t + ") 9223372036854775807))")
-        if g.wf_body {
+        out = push(out, length_fact(g.math, "Str", t))
+        if g.math || (g.wf_body && !g.whole) {
             return out
         }
         out = push(out, str_bytes_fact(g.qdepth, t))
@@ -2393,13 +2786,13 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
     if is_arr(ty) {
         let e = arr_elem(ty)
         let a = arr_name(g.prog, e)
-        out = push(out, "(and (<= 0 (ln_" + a + " " + t + ")) (<= (ln_" + a + " " + t + ") 9223372036854775807))")
-        if g.wf_body {
+        out = push(out, length_fact(g.math, a, t))
+        if g.wf_body && !g.whole {
             return out
         }
         // the elements of an array of a recursive type carry no facts:
         // `wf_T` of the enclosing value cannot speak of them
-        if has(g.prog.rec_types, tbase(g.prog, e)) {
+        if has(g.prog.rec_types, tbase(g.prog, e)) && !g.whole {
             return out
         }
         let q = g.qdepth
@@ -2426,7 +2819,8 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         return out
     }
     if has(g.prog.rec_types, ty) && !g.unfold {
-        out = push(out, "(" + wf_name(ty) + " " + t + ")")
+        let fits = fits_name(&g, ty)
+        out = push(out, "(" + fits + " " + t + ")")
         return out
     }
     g.unfold = false
@@ -2454,7 +2848,7 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         var env = array(0, Bind { name: "", t: "", ty: "" })
         env = push(env, Bind { name: "self", t: t, ty: a.base })
         var scratch = array(0, 0)
-        if !g.wf_body {
+        if !g.wf_body || g.whole {
             let w = spec_wf(&g, a.unit, a.pred, env, &scratch, array(0, ""), fuel - 1)
             if w != "true" {
                 out = push(out, w)
@@ -2523,7 +2917,9 @@ fn type_facts_plain(inout g: G, ty: Str, t: Str, base_sels: [Str], inout out: [T
         return false
     }
     if ty == "Int" {
-        out = push(out, TF { text: in_range(t), sels: base_sels, ok: true })
+        if !g.math {
+            out = push(out, TF { text: in_range(t), sels: base_sels, ok: true })
+        }
         return true
     }
     if ty == "F64" {
@@ -2533,13 +2929,8 @@ fn type_facts_plain(inout g: G, ty: Str, t: Str, base_sels: [Str], inout out: [T
     if ty == "Str" {
         var ls = base_sels
         insert_str_in(&ls, "ln_Str")
-        var s = "(and (<= 0 (ln_Str "
-        s = s + t
-        s = s + ")) (<= (ln_Str "
-        s = s + t
-        s = s + ") 9223372036854775807))"
-        out = push(out, TF { text: s, sels: ls, ok: true })
-        if g.wf_body {
+        out = push(out, TF { text: length_fact(g.math, "Str", t), sels: ls, ok: true })
+        if g.math || (g.wf_body && !g.whole) {
             return true
         }
         var ds = base_sels
@@ -2553,17 +2944,8 @@ fn type_facts_plain(inout g: G, ty: Str, t: Str, base_sels: [Str], inout out: [T
         let lna = "ln_" + a
         var ls = base_sels
         insert_str_in(&ls, lna)
-        var s = "(and (<= 0 ("
-        s = s + lna
-        s = s + " "
-        s = s + t
-        s = s + ")) (<= ("
-        s = s + lna
-        s = s + " "
-        s = s + t
-        s = s + ") 9223372036854775807))"
-        out = push(out, TF { text: s, sels: ls, ok: true })
-        if g.wf_body {
+        out = push(out, TF { text: length_fact(g.math, a, t), sels: ls, ok: true })
+        if g.wf_body && !g.whole {
             return true
         }
         if has(g.prog.rec_types, tbase(g.prog, e)) {
@@ -2662,7 +3044,7 @@ fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [I
         unported(&g, "nesting too deep")
         return
     }
-    if ty == "Bool" || ty == "()" || is_cap(ty) {
+    if ty == "Bool" || ty == "()" || is_cap(ty) || (g.math && ty == "Int") {
         return
     }
     if ty == "Int" {
@@ -2687,6 +3069,9 @@ fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [I
         b1 = b1 + t
         b1 = b1 + "))"
         push_sel_bound_with(&g, &assume, b1, syms, ls, dat)
+        if g.math {
+            return
+        }
         var b2 = "(<= (ln_Str "
         b2 = b2 + t
         b2 = b2 + ") 9223372036854775807)"
@@ -2709,12 +3094,14 @@ fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [I
         b1 = b1 + t
         b1 = b1 + "))"
         push_sel_bound_with(&g, &assume, b1, syms, ls, dat)
-        var b2 = "(<= ("
-        b2 = b2 + lna
-        b2 = b2 + " "
-        b2 = b2 + t
-        b2 = b2 + ") 9223372036854775807)"
-        push_sel_bound_with(&g, &assume, b2, syms, ls, dat)
+        if !g.math {
+            var b2 = "(<= ("
+            b2 = b2 + lna
+            b2 = b2 + " "
+            b2 = b2 + t
+            b2 = b2 + ") 9223372036854775807)"
+            push_sel_bound_with(&g, &assume, b2, syms, ls, dat)
+        }
         let q = g.qdepth
         if q < 0 || q >= 1000000 {
             unported(&g, "nesting too deep")
@@ -2798,7 +3185,8 @@ fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [I
         return
     }
     if has(g.prog.rec_types, ty) {
-        push_type_fact(&g, &assume, "(" + wf_name(ty) + " " + t + ")")
+        let fits = fits_name(&g, ty)
+        push_type_fact(&g, &assume, "(" + fits + " " + t + ")")
         return
     }
     let i = ix_get(g.prog.tix, ty)
@@ -2893,6 +3281,66 @@ fn push_type_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
     }
     let et = extract(t, len(g.decls), true)
     push_type_facts_ex(&g, &assume, ty, t, et.syms, et.sels, et.dat, fuel - 1)
+}
+
+// Tells that t, a value that the code returned, satisfies type ty. If a
+// specification has it, also what `push_type_facts` leaves out: that is told
+// here or never.
+fn push_code_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, inspec: Bool, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    let math = g.math
+    let whole = g.whole
+    g.math = false
+    g.whole = false
+    push_type_facts(&g, &assume, ty, t, fuel - 1)
+    if inspec {
+        g.whole = true
+        push_rest(&g, &assume, ty, t, fuel - 1)
+        if g.ghost {
+            g.math = true
+            push_rest(&g, &assume, ty, t, fuel - 1)
+        }
+    }
+    g.math = math
+    g.whole = whole
+}
+
+// The facts of the current mode (G.whole, G.math) about t, a value of the
+// code, if they say more than what code is told.
+fn push_rest(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let more = if g.math { recursive_part(g.prog, ty) } else { deep(g.prog, ty) }
+    if more && fuel > 0 {
+        push_type_facts(&g, &assume, ty, t, fuel - 1)
+    }
+}
+
+// push_rest for every value of the code in the term t: a specification may
+// build t from those, and has to show that t satisfies a type.
+fn push_rest_of(inout g: G, inout assume: [Int], t: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if g.ghost || fuel == 0 {
+        // no variable of a lemma is one
+        return
+    }
+    let syms = extract(t, len(g.decls), false).syms
+    for i in 0..len(syms) {
+        let c = syms[i]
+        if 0 < c && c < len(g.decls) && !has_int(g.loose, c) {
+            let d = g.decls[c]
+            push_rest(&g, &assume, d.ty, d.name, fuel - 1)
+        }
+    }
 }
 
 fn check_refinement(inout g: G, want: Str, term: Str, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
@@ -2996,7 +3444,7 @@ fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards:
                     decreases len(f.params) - j
                 {
                     let pt = f.params[j].ty
-                    if !is_cap(pt) && refined(g.prog, pt) {
+                    if !is_cap(pt) && has_where(g.prog, pt) {
                         let fs = type_facts_strings(&g, pt, targs[j].t, fuel - 1)
                         var m = 0
                         while m < len(fs)
@@ -3379,7 +3827,8 @@ fn lift_guarded(inout g: G, inout assume: [Int], guard: Str, inner: [Int], from:
     }
 }
 
-// The definition of one application of a revealed opaque spec fn.
+// The definition of one application of a revealed opaque spec fn. For one
+// that is applied to a bound variable it is told for all arguments.
 fn reveal_app(inout g: G, oa: OApp, inout assume: [Int], fuel: Int)
     requires fuel >= 0
     decreases fuel
@@ -3388,20 +3837,82 @@ fn reveal_app(inout g: G, oa: OApp, inout assume: [Int], fuel: Int)
         unported(&g, "nesting too deep")
         return
     }
-    let fi = find_fn(g.prog, oa.name)
-    if fi < 0 {
+    if oa.open {
+        reveal_all(&g, oa.name, fuel - 1)
         return
+    }
+    var fs = array(0, 0)
+    let x = opaque_body(&g, oa.name, oa.env, &fs, fuel - 1)
+    if x.ty != "" {
+        push_fact(&g, &fs, "(= " + oa.app + " " + x.t + ")")
+        g.reveal_facts = append(g.reveal_facts, fs)
+        assume = append(assume, fs)
+    }
+}
+
+// Tells every later obligation the definition of the opaque spec fn `name`
+// for all arguments. Where the arguments are known, that of the application
+// is enough, and the solver finds counterexamples more easily without
+// quantifiers.
+fn reveal_all(inout g: G, name: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let fi = find_fn(g.prog, name)
+    if fuel == 0 || fi < 0 || has(g.told_all, name) {
+        return
+    }
+    g.told_all = push(g.told_all, name)
+    let f = g.prog.fns[fi]
+    var env = array(0, Bind { name: "", t: "", ty: "" })
+    var vars = ""
+    var bound = ""
+    for j in 0..len(f.params) {
+        let v = "a$" + to_str(j)
+        env_set(&env, f.params[j].name, v, f.params[j].ty)
+        vars = vars + " " + v
+        bound = bound + "(" + v + " " + sort(g.prog, f.params[j].ty) + ")"
+    }
+    let depth = g.qdepth
+    g.qdepth = 1
+    var fs = array(0, 0)
+    let x = opaque_body(&g, name, env, &fs, fuel - 1)
+    g.qdepth = depth
+    if x.ty != "" {
+        let app = "(|op_" + name + "|" + vars + ")"
+        let what = "(and" + fact_texts(g, fs) + " (= " + app + " " + x.t + "))"
+        var told = array(0, 0)
+        push_fact(&g, &told, "(forall (" + bound + ") (! " + what + " :pattern (" + app + ")))")
+        g.reveal_facts = append(g.reveal_facts, told)
+    }
+}
+
+// The body of the opaque spec fn `name` for the arguments in `env`, with what
+// is known of it in `fs`; of type "" if there is none.
+fn opaque_body(inout g: G, name: Str, env: [Bind], inout fs: [Int], fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    let fi = find_fn(g.prog, name)
+    if fuel == 0 || fi < 0 {
+        return t2("", "")
     }
     let f = g.prog.fns[fi]
     let b = expr_body(g.prog, f)
     if b < 0 {
-        return
+        return t2("", "")
     }
-    var fs = array(0, 0)
-    let x = eval(&g, f.unit, b, oa.env, &fs, true, fuel - 1)
-    push_fact(&g, &fs, "(= " + oa.app + " " + x.t + ")")
-    g.reveal_facts = append(g.reveal_facts, fs)
-    assume = append(assume, fs)
+    // the facts are given to every later obligation, also on paths where the
+    // arguments of the call being read were not checked, and nothing has run
+    // what the definition applies
+    let outer = g.valid
+    let ran = g.ran
+    g.valid = array(0, t2("", ""))
+    g.ran = false
+    let x = eval(&g, f.unit, b, env, &fs, true, fuel - 1)
+    g.valid = outer
+    g.ran = ran
+    return t2(x.t, f.ret)
 }
 
 // `b with { p = v, ... }` (V14): the term of b with each place replaced in
@@ -3924,21 +4435,28 @@ fn task_expr(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
     }
     if n.kind == "await" {
         let tn = parse.node(p, kid(n, 0))
-        task_known(&g, &assume, tn.text)
         let ti = env_get(env, tn.text)
         if n.text == "" {
+            task_known(&g, &assume, task_term(env, tn.text))
             if ti >= 0 {
                 return t2(env[ti].t, env[ti].ty)
             }
             return t2("0", "Int")
         }
         // in a scope that can cancel, the task may not have run: Some(its
-        // value) or None, either may happen
+        // value) or None, either may happen, and only if it ran is what it
+        // ensures true
         var tv = t2("0", "Int")
         if ti >= 0 {
             tv = t2(env[ti].t, env[ti].ty)
         }
-        let x = cancellable(&g, n, tv, assume, inspec, fuel - 1)
+        let ran = fresh_const(&g, "ran", "Bool")
+        var facts = assume
+        let from = len(facts)
+        task_known(&g, &facts, task_term(env, tn.text))
+        lift_guarded(&g, &assume, ran, facts, from)
+        push_fact(&g, &facts, ran)
+        let x = cancellable(&g, n, tv, ran, facts, inspec, fuel - 1)
         return x
     }
     if n.kind == "channel" {
@@ -3975,8 +4493,8 @@ fn task_expr(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
 }
 
 // The value of a cancellable `t.await`: (ite ran Some(t) None) in the
-// Option instance that the await names.
-fn cancellable(inout g: G, n: parse.Node, tv: T2, assume: [Int], inspec: Bool, fuel: Int) -> T2
+// Option instance that the await names. `assume`: what is known if it ran.
+fn cancellable(inout g: G, n: parse.Node, tv: T2, ran: Str, assume: [Int], inspec: Bool, fuel: Int) -> T2
     requires fuel >= 0
     decreases fuel
 {
@@ -4007,18 +4525,24 @@ fn cancellable(inout g: G, n: parse.Node, tv: T2, assume: [Int], inspec: Bool, f
     if len(none.fields) > 0 {
         nt = "(V_" + none.name + ")"
     }
-    let ran = fresh_const(&g, "ran", "Bool")
     return t2("(ite " + ran + " " + st + " " + nt + ")", ename)
 }
 
-// What the task t ensures, once it is awaited.
+// The term of the task t: its value on the path that env belongs to, which has
+// started the task with arguments of its own.
+fn task_term(env: [Bind], t: Str) -> Str {
+    let i = env_get(env, t)
+    return if i >= 0 { env[i].t } else { "" }
+}
+
+// What the task whose value is t ensures, once it is awaited.
 fn task_known(inout g: G, inout assume: [Int], t: Str) {
     var i = 0
     while i < len(g.tasks)
         invariant 0 <= i && i <= len(g.tasks)
         decreases len(g.tasks) - i
     {
-        if g.tasks[i].name == t {
+        if g.tasks[i].t == t {
             let fs = g.tasks[i].facts
             var j = 0
             while j < len(fs)
@@ -4036,7 +4560,8 @@ fn task_known(inout g: G, inout assume: [Int], t: Str) {
     }
 }
 
-// Remember the facts of the spawn just evaluated as those of the task t.
+// Remember the facts of the spawn just evaluated as those of the task whose
+// value is t.
 fn bind_task(inout g: G, t: Str) {
     let fs = g.spawn_facts
     g.spawn_facts = array(0, 0)
@@ -4045,15 +4570,15 @@ fn bind_task(inout g: G, t: Str) {
         invariant 0 <= i && i <= len(g.tasks)
         decreases len(g.tasks) - i
     {
-        if g.tasks[i].name == t {
+        if g.tasks[i].t == t {
             var ts = g.tasks
-            ts[i] = TaskF { name: t, facts: fs }
+            ts[i] = TaskF { t: t, facts: fs }
             g.tasks = ts
             return
         }
         i = i + 1
     }
-    g.tasks = push(g.tasks, TaskF { name: t, facts: fs })
+    g.tasks = push(g.tasks, TaskF { t: t, facts: fs })
 }
 
 // ---- F64 (ADR 0033)
@@ -5515,6 +6040,348 @@ fn add_fapp(inout g: G, key: Str, decl: Str) {
     }
 }
 
+// Where what was proved about a function holds: `ok` is false if it cannot be
+// used at all, and else it holds where all of `conds` do.
+struct Known { ok: Bool, conds: [Str] }
+
+// Where what was proved about `f` (its result fits its type, and `ensures`)
+// holds in a specification that applies it to `args`, nodes of unit u whose
+// terms are `targs`; `fit` are those known to fit. It was proved for
+// values of the parameters' types that meet `requires`, and a specification
+// can also apply `f` to others, such as `x + 1` for the largest Int. Within
+// the recursion group being checked it holds only where the measure gets
+// smaller, and a recursive `spec fn` must be well defined whatever the
+// functions of its group do. It was proved of runs that end, and one that
+// makes ever longer strings does not (see `Runs`). `asserting`:
+// G.in_assert where the arguments were read.
+fn known_for(inout g: G, f: FDecl, u: Int, args: [Int], env: [Bind], targs: [T2], fit: [T2], cenv: [Bind], asserting: Bool, inout assume: [Int], fuel: Int) -> Known
+    requires fuel >= 0
+    decreases fuel
+{
+    var conds = array(0, "")
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return Known { ok: false, conds: conds }
+    }
+    let mine = g.mgrp >= 0 && group_of(g.prog, f.name) == g.mgrp
+    if grows(g.prog, f.name) || (mine && (g.defining || f.dec < 0)) {
+        return Known { ok: false, conds: conds }
+    }
+    var i = 0
+    while i < len(f.params) && i < len(targs) && i < len(args)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let pt = f.params[i].ty
+        let t = targs[i].t
+        if !is_cap(pt) && !has_t2(fit, t, pt) {
+            // the values that have to satisfy their types
+            var vals = [t2(t, pt)]
+            if !has_where(g.prog, pt) {
+                vals = array(0, t2("", ""))
+                var reads = false
+                let ks = unmade(g, u, args[i], env, &reads, fuel - 1)
+                for j in 0..len(ks) {
+                    var x = targs[i]
+                    if ks[j] != args[i] {
+                        g.in_assert = asserting
+                        x = eval(&g, u, ks[j], env, &assume, true, fuel - 1)
+                        g.in_assert = false
+                    }
+                    vals = push(vals, x)
+                }
+                if reads {
+                    let w = spec_wf(&g, u, args[i], env, &assume, array(0, ""), fuel - 1)
+                    unless_known(g, assume, w, &conds)
+                }
+            }
+            for j in 0..len(vals) {
+                // the facts of a term without bound variables are written as
+                // they were where the term was made
+                let depth = g.qdepth
+                if !contains(vals[j].t, "$") {
+                    g.qdepth = 0
+                }
+                push_rest_of(&g, &assume, vals[j].t, fuel - 1)
+                let fs = type_facts_strings(&g, vals[j].ty, vals[j].t, fuel - 1)
+                g.qdepth = depth
+                for m in 0..len(fs) {
+                    unless_known(g, assume, fs[m], &conds)
+                }
+            }
+        }
+        i = i + 1
+    }
+    for j in 0..len(f.pres) {
+        let x = read_for(&g, f, f.pres[j], cenv, fit, false, &assume, fuel - 1)
+        unless_known(g, assume, x.t, &conds)
+    }
+    if mine {
+        let d = read_for(&g, f, f.dec, cenv, fit, false, &assume, fuel - 1)
+        let m = measure(&g, d.t, d.ty)
+        conds = push(conds, "(<= 0 " + g.mterm + ")")
+        conds = push(conds, "(< " + m + " " + g.mterm + ")")
+    }
+    return Known { ok: true, conds: conds }
+}
+
+// The obligation that `decreases` gets smaller at a call of f, whose
+// parameters are bound in cenv, if f is in the recursion group being checked.
+fn smaller(inout g: G, f: FDecl, cenv: [Bind], fit: [T2], line: Int, col: Int, assume: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if g.mgrp < 0 || f.dec < 0 || group_of(g.prog, f.name) != g.mgrp {
+        return
+    }
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    var a = assume
+    let d = read_for(&g, f, f.dec, cenv, fit, false, &a, fuel - 1)
+    let callee = measure(&g, d.t, d.ty)
+    let m = g.mterm
+    vc(&g, "termination: `decreases` of `" + f.name + "` gets smaller", line, col, a, "(and (<= 0 " + m + ") (< " + callee + " " + m + "))")
+}
+
+// The term of node k of f, a part of its contract or its body, read for a call
+// whose arguments are bound in cenv. `valid`: the arguments known to satisfy a
+// type wherever the term, and the facts that reading it adds to `assume`, are
+// used. `ran`: code called f, and k is its body.
+fn read_for(inout g: G, f: FDecl, k: Int, cenv: [Bind], valid: [T2], ran: Bool, inout assume: [Int], fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    let outer = g.valid
+    let was = g.ran
+    for i in 0..len(valid) {
+        g.valid = push(g.valid, valid[i])
+    }
+    g.ran = ran
+    var facts = array(0, 0)
+    let x = eval(&g, f.unit, k, cenv, &facts, true, fuel - 1)
+    g.valid = outer
+    g.ran = was
+    assume = append(assume, facts)
+    return x
+}
+
+// The arguments of a call of f, each with its parameter's type.
+fn arguments(f: FDecl, targs: [T2]) -> [T2] {
+    var out = array(0, t2("", ""))
+    var i = 0
+    while i < len(f.params) && i < len(targs)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        out = push(out, t2(targs[i].t, f.params[i].ty))
+        i = i + 1
+    }
+    return out
+}
+
+// Those of them that satisfy the parameter's type in a specification, whatever
+// the values of the variables in them are. `args` are their nodes in unit u.
+fn fitting(g: G, f: FDecl, u: Int, args: [Int], env: [Bind], targs: [T2], fuel: Int) -> [T2] {
+    var out = array(0, t2("", ""))
+    var i = 0
+    while i < len(f.params) && i < len(targs) && i < len(args)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let pt = f.params[i].ty
+        let t = targs[i].t
+        let made = known_type(g, t)
+        var fits = made == pt || has_t2(g.valid, t, pt)
+        if !fits && !is_cap(pt) && !has_where(g.prog, pt) {
+            fits = made != ""
+            if !fits && fuel > 0 {
+                var reads = false
+                let ks = unmade(g, u, args[i], env, &reads, fuel - 1)
+                fits = len(ks) == 0 && !reads
+            }
+        }
+        if fits {
+            out = push(out, t2(t, pt))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn has_t2(xs: [T2], t: Str, ty: Str) -> Bool {
+    for i in 0..len(xs) {
+        if xs[i].t == t && xs[i].ty == ty {
+            return true
+        }
+    }
+    return false
+}
+
+// A type that the value of the term t satisfies as a value of the code, or ""
+// if none is known: the type of a constant that the code made (a value is
+// checked where it is made), or of an argument in G.valid. A lemma's own
+// constants are values of mathematics.
+fn known_type(g: G, t: Str) -> Str {
+    if is_literal(t) {
+        return "Int"
+    }
+    let i = tok_at_id(t, 0, len(t))
+    if !g.ghost && i >= 1 && i < len(g.decls) && g.decls[i].name == t && !has_int(g.loose, i) {
+        return g.decls[i].ty
+    }
+    for j in 0..len(g.valid) {
+        if g.valid[j].t == t {
+            return g.valid[j].ty
+        }
+    }
+    return ""
+}
+
+// The parts of node k of a specification whose values the code need not be
+// able to make: where those satisfy their types, so does the value of k, as a
+// type without a `where`. There are none if k is built, without arithmetic,
+// from values that satisfy their types. (To join strings that the code holds
+// is no arithmetic: no memory holds as many as an Int can count. See
+// `held`.) `reads` is set if what it reads, such as `xs[i]`, has to be within
+// bounds too.
+fn unmade(g: G, u: Int, k: Int, env: [Bind], inout reads: Bool, fuel: Int) -> [Int]
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return [k]
+    }
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    if n.kind == "int" || n.kind == "bool" || n.kind == "float" || n.kind == "str" {
+        return array(0, 0)
+    }
+    if n.kind == "var" {
+        let i = env_get(env, n.text)
+        // a name without a value is a variant without fields
+        return if i < 0 || known_type(g, env[i].t) != "" { array(0, 0) } else { [k] }
+    }
+    let bounded = n.kind == "index" || (n.kind == "call" && n.text == "substr")
+    if bounded || n.kind == "field" || (n.kind == "call" && n.text == "len") {
+        // a part of a value, or the length of one
+        var inside = false
+        let ks = unmade(g, u, kid(n, 0), env, &inside, fuel - 1)
+        if len(ks) > 0 {
+            return [k]
+        }
+        reads = reads || inside || bounded
+        return ks
+    }
+    var joins = false
+    if n.kind == "bin" && n.text == "+" {
+        var names = env
+        var runs = no_runs()
+        let t = value_type(g.prog, p, k, &names, &runs, fuel - 1)
+        joins = tbase(g.prog, t) == "Str"
+    }
+    let pushes = n.kind == "call" && n.text == "push"
+    if (joins || pushes) && !held(g, p, k, env, fuel - 1) {
+        return [k]
+    }
+    let builds = pushes || (n.kind == "call" && (n.text == "old" || variant_of(g.prog, n.text).e >= 0))
+    if !joins && !builds && n.kind != "array" && n.kind != "lit" && n.kind != "with" {
+        return [k]
+    }
+    var out = array(0, 0)
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        var v = n.kids[i]
+        // the value of a field, or the last part of `place = value`
+        if n.kind == "lit" || (n.kind == "with" && i > 0) {
+            let part = parse.node(p, v)
+            v = kid(part, len(part.kids) - 1)
+        }
+        let ks = unmade(g, u, v, env, &reads, fuel - 1)
+        out = append(out, ks)
+        i = i + 1
+    }
+    return out
+}
+
+// Whether the string or array that is the value of node k is plainly made of a
+// few that the code holds at this point, so that its length fits 64 bits. One
+// that only a specification speaks of, such as `array(n, 0)` or a variable of
+// a lemma, can be longer than any memory.
+fn held(g: G, p: parse.P, k: Int, env: [Bind], fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    if n.kind == "str" || n.kind == "array" || (n.kind == "call" && (n.text == "to_str" || n.text == "from_byte")) {
+        return true
+    }
+    if n.kind == "var" {
+        let i = env_get(env, n.text)
+        if g.ghost || i < 0 {
+            return false
+        }
+        let t = env[i].t
+        let c = tok_at_id(t, 0, len(t))
+        return c >= 1 && c < len(g.decls) && g.decls[c].name == t && !has_int(g.stated, c)
+    }
+    if n.kind == "bin" {
+        return n.text == "+" && held(g, p, kid(n, 0), env, fuel - 1) && held(g, p, kid(n, 1), env, fuel - 1)
+    }
+    let first = n.kind == "field" || n.kind == "index" || (n.kind == "call" && (n.text == "push" || n.text == "old" || n.text == "substr"))
+    return first && held(g, p, kid(n, 0), env, fuel - 1)
+}
+
+// Whether t is the term of an Int literal: `5` or `(- 5)`.
+fn is_literal(t: Str) -> Bool {
+    var a = 0
+    var b = len(t)
+    if starts(t, "(- ") && b > 4 {
+        a = 3
+        b = b - 1
+    }
+    if a >= b {
+        return false
+    }
+    for i in a..b {
+        if t[i] < '0' || t[i] > '9' {
+            return false
+        }
+    }
+    return true
+}
+
+// Adds to `out` the conjuncts of `text` that are not assumed.
+fn unless_known(g: G, assume: [Int], text: Str, inout out: [Str]) {
+    var parts = array(0, "")
+    split_and(text, &parts, len(text))
+    for i in 0..len(parts) {
+        let p = parts[i]
+        if p != "true" && !fact_in_assume(g, assume, p) && !forall_in_assume(g, assume, p) {
+            out = push(out, p)
+        }
+    }
+}
+
+// The quantified type fact `text` is assumed.
+fn forall_in_assume(g: G, assume: [Int], text: Str) -> Bool {
+    let th = str_hash(text)
+    let a = ix_get_h(g.fcache, text, th)
+    let b = ix_get_h(g.fcache_f, text, th)
+    return (a >= 0 && has_int(assume, a)) || (b >= 0 && has_int(assume, b))
+}
+
 fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
     requires fuel >= 0
     decreases fuel
@@ -5726,9 +6593,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             invariant 0 <= j && j <= len(f.pres)
             decreases len(f.pres) - j
         {
-            var scratch = array(0, 0)
-            let r = eval(&g, f.unit, f.pres[j], cenv, &scratch, true, fuel - 1)
-            assume = append(assume, scratch)
+            let r = read_for(&g, f, f.pres[j], cenv, arguments(f, targs), false, &assume, fuel - 1)
             push_fact(&g, &assume, r.t)
             j = j + 1
         }
@@ -5768,7 +6633,8 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         }
         // no facts of the return type: the body is mathematics, never
         // checked against that type
-        let oa = OApp { decl: decl_name(name), app: app, name: name, env: cenv }
+        let open = (g.qdepth > 0 || g.in_def) && contains(app, "$")
+        let oa = OApp { decl: decl_name(name), app: app, name: name, env: cenv, open: open }
         if has(g.revealed, oa.decl) {
             reveal_app(&g, oa, &assume, fuel - 1)
         } else {
@@ -5776,12 +6642,21 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         }
         return t2(app, f.ret)
     }
-    let is_spec = f.kind == "spec"
+    let definition = f.kind == "spec"
     let body = expr_body(g.prog, f)
+    // whether nothing says that this call was run
+    let unrun = inspec && !g.ran
+    // the arguments that satisfy a type wherever this call is: code checks
+    // all of them (below)
+    var fit = arguments(f, targs)
+    if unrun {
+        fit = fitting(g, f, u, n.kids, env, targs, fuel - 1)
+    }
     // definitions are unfolded inside specifications
-    if inspec && !recursive && (is_spec || !g.in_assert) && body >= 0 {
+    if inspec && !recursive && (definition || (unrun && !g.in_assert)) && body >= 0 {
+        // what the functions it applies return is not told
         var scratch = array(0, 0)
-        let r = eval(&g, f.unit, body, cenv, &scratch, true, fuel - 1)
+        let r = read_for(&g, f, body, cenv, fit, false, &scratch, fuel - 1)
         return t2(r.t, f.ret)
     }
     // safety obligations belong to executable calls
@@ -5802,32 +6677,18 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             invariant 0 <= j && j <= len(f.pres)
             decreases len(f.pres) - j
         {
+            // what the functions it applies return is not told
             var scratch = array(0, 0)
-            let r = eval(&g, f.unit, f.pres[j], cenv, &scratch, true, fuel - 1)
+            let r = read_for(&g, f, f.pres[j], cenv, fit, false, &scratch, fuel - 1)
             vc(&g, "precondition of `" + name + "`", n.line, n.col, assume, r.t)
             j = j + 1
         }
-        // termination: the measure decreases at every call within the recursion group
-        if g.mgrp >= 0 && f.dec >= 0 && group_of(g.prog, name) == g.mgrp {
-            var scratch = array(0, 0)
-            let d = eval(&g, f.unit, f.dec, cenv, &scratch, true, fuel - 1)
-            let callee = measure(&g, d.t, d.ty)
-            let a = append(assume, scratch)
-            let m = g.mterm
-            vc(&g, "termination: `decreases` of `" + name + "` gets smaller", n.line, n.col, a, "(and (<= 0 " + m + ") (< " + callee + " " + m + "))")
-        }
+        smaller(&g, f, cenv, fit, n.line, n.col, assume, fuel - 1)
     }
     // a recursive spec is an SMT function (defined in `rec_defs`); while
     // verifying its group, each call must decrease the measure
-    if is_spec && recursive {
-        if inspec && g.mgrp >= 0 && f.dec >= 0 && group_of(g.prog, name) == g.mgrp {
-            var scratch = array(0, 0)
-            let d = eval(&g, f.unit, f.dec, cenv, &scratch, true, fuel - 1)
-            let callee = measure(&g, d.t, d.ty)
-            let a = append(assume, scratch)
-            let m = g.mterm
-            vc(&g, "termination: `decreases` of `" + name + "` gets smaller", n.line, n.col, a, "(and (<= 0 " + m + ") (< " + callee + " " + m + "))")
-        }
+    if definition && recursive {
+        smaller(&g, f, cenv, fit, n.line, n.col, assume, fuel - 1)
         // a string is passed as the representative of its contents (a
         // parameter of a recursive definition already is one)
         var args = ""
@@ -5845,11 +6706,34 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             }
             j = j + 1
         }
-        if args == "" {
-            return t2(sf_name(name), f.ret)
+        var app = sf_name(name)
+        if args != "" {
+            app = "(" + app + args + ")"
         }
-        return t2("(" + sf_name(name) + args + ")", f.ret)
+        return t2(app, f.ret)
     }
+    // code calls a function only where its arguments were checked (above, or
+    // in the function whose body is read); a specification can apply it to
+    // anything. What the types and `requires` say is unfolded, as it is
+    // everywhere else, and the types are the code's.
+    var known = Known { ok: true, conds: array(0, "") }
+    let asserting = g.in_assert
+    let math = g.math
+    let whole = g.whole
+    g.in_assert = false
+    g.math = false
+    g.whole = true
+    var typed = false
+    if unrun {
+        known = known_for(&g, f, u, n.kids, env, targs, fit, cenv, asserting, &assume, fuel - 1)
+        // where nothing else is told of its value, it can be any of its type
+        typed = !known.ok && (body < 0 || recursive) && !has_where(g.prog, f.ret)
+    } else if inspec && grows(g.prog, name) && !has(g.told, name) {
+        g.told = push(g.told, name)
+    }
+    g.whole = false
+    var facts = assume
+    let from = len(facts)
     // `inout` arguments: the callee leaves an unknown value of the parameter's type
     var j = 0
     while j < len(f.params) && j < len(n.kids)
@@ -5863,7 +6747,9 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             if e >= 0 {
                 let entry = cenv[e]
                 let c = fresh_const(&g, a.text, f.params[j].ty)
-                push_type_facts(&g, &assume, f.params[j].ty, c, fuel - 1)
+                if known.ok {
+                    push_code_facts(&g, &facts, f.params[j].ty, c, unrun, fuel - 1)
+                }
                 env_set(&cenv, old_key(pn), entry.t, entry.ty)
                 env_set(&cenv, pn, c, f.params[j].ty)
                 g.pending = push(g.pending, Bind { name: a.text, t: c, ty: "" })
@@ -5920,59 +6806,50 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     // `result` is what the function returns in its postconditions alone: in
     // its preconditions and its body the name can be a parameter's
     var post_env = cenv
-    if f.ret == "()" {
-        r = "0"
-    } else if inspec && pure_app {
-        push_type_facts(&g, &assume, f.ret, app, fuel - 1)
-        env_set(&post_env, "result", app, f.ret)
-        r = app
-    } else {
-        rid = next_id(g)
-        r = fresh_const(&g, name + "_result", f.ret)
-        push_type_facts(&g, &assume, f.ret, r, fuel - 1)
+    if f.ret != "()" {
+        if inspec && pure_app {
+            r = app
+        } else {
+            rid = next_id(g)
+            r = fresh_const(&g, name + "_result", f.ret)
+            if !(known.ok || typed) || len(known.conds) > 0 {
+                g.loose = push(g.loose, rid)
+            }
+            if unrun {
+                g.stated = push(g.stated, rid)
+            }
+        }
+        if known.ok || typed {
+            push_code_facts(&g, &facts, f.ret, r, unrun, fuel - 1)
+        }
         env_set(&post_env, "result", r, f.ret)
     }
-    // in specifications the precondition was not checked: the
-    // postcondition holds where it does
-    var pre = ""
-    if inspec && len(f.pres) > 0 {
-        var scratch = array(0, 0)
-        var gs = ""
-        j = 0
-        while j < len(f.pres)
-            invariant 0 <= j && j <= len(f.pres)
-            decreases len(f.pres) - j
-        {
-            let x = eval(&g, f.unit, f.pres[j], cenv, &scratch, true, fuel - 1)
-            gs = gs + " " + x.t
-            j = j + 1
-        }
-        assume = append(assume, scratch)
-        pre = "(and true" + gs + ")"
-    }
+    g.in_assert = asserting
+    g.math = math
+    g.whole = whole
     j = 0
-    while j < len(f.posts)
+    while known.ok && j < len(f.posts)
         invariant 0 <= j && j <= len(f.posts)
         decreases len(f.posts) - j
     {
-        var scratch = array(0, 0)
-        let x = eval(&g, f.unit, f.posts[j], post_env, &scratch, true, fuel - 1)
-        assume = append(assume, scratch)
-        if pre != "" {
-            push_fact(&g, &assume, "(=> " + pre + " " + x.t + ")")
-        } else {
-            push_fact(&g, &assume, x.t)
-        }
+        // it is told only where the arguments satisfy their types
+        let x = read_for(&g, f, f.posts[j], post_env, arguments(f, targs), false, &facts, fuel - 1)
+        push_fact(&g, &facts, x.t)
         j = j + 1
+    }
+    if len(known.conds) > 0 {
+        lift_guarded(&g, &assume, all_of(known.conds), facts, from)
+    } else {
+        assume = facts
     }
     if f.ret == "()" {
         return t2(r, "()")
     }
-    // a call to an expression function also yields its definition
-    if body >= 0 && !recursive {
-        var scratch = array(0, 0)
-        let x = eval(&g, f.unit, body, cenv, &scratch, true, fuel - 1)
-        assume = append(assume, scratch)
+    // a call to an expression function also yields its definition, which is
+    // mathematics and holds of every argument, unless its value depends on
+    // more than its arguments
+    if body >= 0 && !recursive && !runs_of(g.prog, name).timed {
+        let x = read_for(&g, f, body, cenv, fit, !unrun, &assume, fuel - 1)
         if rid >= 0 {
             push_def(&g, &assume, rid, "(= " + r + " " + x.t + ")")
         } else {
@@ -5982,29 +6859,328 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     return t2(r, f.ret)
 }
 
-// ---- statements
+// ---- lemmas (ADR 0036, ADR 0105)
 
-fn apply_pending(inout g: G, inout st: State) {
+// The value of expression k of a statement: what the code computes, with the
+// obligations that it can, or in a `lemma fn` a value of mathematics.
+fn value(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    if g.ghost {
+        let x = stated(&g, u, k, env, &assume, fuel - 1)
+        return x
+    }
+    let x = eval(&g, u, k, env, &assume, false, fuel - 1)
+    return x
+}
+
+// The value of expression k of a specification that stands in a body, as in
+// an `assert`: pure functions are applied, not unfolded as in a contract.
+fn stated(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    spec_wf_vc(&g, u, k, env, assume, fuel - 1)
+    g.in_assert = true
+    let x = eval(&g, u, k, env, &assume, true, fuel - 1)
+    g.in_assert = false
+    return x
+}
+
+// The call at node k of the lemma f, a statement. Its arguments are values of
+// mathematics that satisfy the parameters' types, and need no more: f was
+// proved for all of those.
+fn lemma_call(inout g: G, f: FDecl, u: Int, k: Int, env: [Bind], inout assume: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    let n = parse.node(unit_p(g.prog, u), k)
+    var targs = array(0, t2("", ""))
+    for i in 0..len(n.kids) {
+        let x = stated(&g, u, n.kids[i], env, &assume, fuel - 1)
+        targs = push(targs, x)
+    }
     var i = 0
-    while i < len(g.pending)
-        invariant 0 <= i && i <= len(g.pending)
-        decreases len(g.pending) - i
+    while i < len(f.params) && i < len(targs) && i < len(n.kids)
+        invariant 0 <= i
+        decreases len(f.params) - i
     {
-        let x = g.pending[i]
-        let j = env_get(st.env, x.name)
-        if j >= 0 {
-            st.env[j] = Bind { name: x.name, t: x.t, ty: st.env[j].ty }
+        let what = "argument `" + f.params[i].name + "` of `" + f.name + "` satisfies its type"
+        settle(&g, u, n.kids[i], env, f.params[i].ty, targs[i], what, n.line, n.col, assume, fuel - 1)
+        i = i + 1
+    }
+    let cenv = callee_env(f, targs)
+    let fit = fitting(g, f, u, n.kids, env, targs, fuel - 1)
+    for j in 0..len(f.pres) {
+        // what the functions it applies return is not told
+        var scratch = array(0, 0)
+        let r = read_for(&g, f, f.pres[j], cenv, fit, false, &scratch, fuel - 1)
+        vc(&g, "precondition of `" + f.name + "`", n.line, n.col, assume, r.t)
+    }
+    smaller(&g, f, cenv, fit, n.line, n.col, assume, fuel - 1)
+    for j in 0..len(f.posts) {
+        let r = read_for(&g, f, f.posts[j], cenv, fit, false, &assume, fuel - 1)
+        push_fact(&g, &assume, r.t)
+    }
+}
+
+// The obligation that x, the value of node k that a statement gives to a
+// variable, a field or a parameter of type ty, satisfies that type.
+fn check_place(inout g: G, u: Int, k: Int, env: [Bind], ty: Str, x: T2, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+    } else if g.ghost {
+        settle(&g, u, k, env, ty, x, what, line, col, assume, fuel - 1)
+    } else {
+        check_refinement(&g, ty, x.t, what, line, col, assume, fuel - 1)
+    }
+}
+
+// check_place for a value of mathematics. The definition of a `spec fn` is not
+// checked against its type, so a `where` may not hold of its value; an F64 has
+// to be finite; and no length may be negative: a string of the solver can have
+// such a length, but most values plainly do not (`proper`).
+fn settle(inout g: G, u: Int, k: Int, env: [Bind], ty: Str, x: T2, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    if x.ty == ty && names_value(g, unit_p(g.prog, u), k, env, fuel - 1) {
+        return
+    }
+    if !has_where(g.prog, ty) && !has(parts(g.prog, ty), "F64") {
+        var fns = array(0, "")
+        let sound = proper(g, u, k, env, true, &fns, fuel - 1)
+        if sound {
+            return
+        }
+    }
+    let math = g.math
+    let whole = g.whole
+    g.math = true
+    g.whole = true
+    var a = assume
+    push_rest_of(&g, &a, x.t, fuel - 1)
+    let facts = type_facts_strings(&g, ty, x.t, fuel - 1)
+    g.math = math
+    g.whole = whole
+    for i in 0..len(facts) {
+        vc(&g, what, line, col, a, facts[i])
+    }
+}
+
+// Whether node k is a variable of the function being verified or a part of
+// one, such as `t.left` or `xs[i]`: every value that a statement gives to a
+// variable satisfies its type (`check_place`).
+fn names_value(g: G, p: parse.P, k: Int, env: [Bind], fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    if n.kind == "field" || n.kind == "index" {
+        return names_value(g, p, kid(n, 0), env, fuel - 1)
+    }
+    let i = env_get(env, n.text)
+    if n.kind != "var" || i < 0 {
+        return false
+    }
+    let t = env[i].t
+    let c = tok_at_id(t, 0, len(t))
+    return c >= 1 && c < len(g.decls) && g.decls[c].name == t && !has_int(g.loose, c)
+}
+
+// Whether no string or array in the value of node k can have a negative
+// length (nor a box other than one element), whatever the values of its
+// variables are, which have none either. No operation makes one, except
+// `array(n, x)`, as long as what it reads is within bounds, and that is an
+// obligation wherever a specification stands. `fns`: the `spec fn`s whose
+// bodies were looked at; those may call each other. `top`: k stands in the
+// function being verified, whose variables are in env.
+fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, inout fns: [Str], fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    // the parts that the value is made of
+    var parts = array(0, 0)
+    if n.kind == "field" || n.kind == "index" || (n.kind == "call" && n.text == "substr") {
+        parts = push(parts, kid(n, 0))
+    } else if n.kind == "array" || (n.kind == "bin" && n.text == "+") {
+        parts = n.kids
+    } else if n.kind == "lit" || n.kind == "with" || n.kind == "match" {
+        for i in 0..len(n.kids) {
+            // the value of a field, the last part of `place = value` or of
+            // `pattern => value`
+            let part = parse.node(p, n.kids[i])
+            if n.kind != "lit" && i == 0 {
+                parts = push(parts, n.kids[i])
+            } else {
+                parts = push(parts, kid(part, len(part.kids) - 1))
+            }
+        }
+    } else if n.kind == "call" && n.text == "array" {
+        // `[]` is `array(0, x)`, whose x is no part of the value
+        let count = parse.node(p, kid(n, 0))
+        if count.kind != "int" || count.num < 0 {
+            return false
+        }
+        if count.num > 0 {
+            parts = push(parts, kid(n, 1))
+        }
+    } else if n.kind == "call" && find_fn(g.prog, n.text) >= 0 {
+        let ok = proper_call(g, u, n, env, top, &fns, fuel - 1)
+        return ok
+    } else if n.kind == "call" && (n.text == "push" || n.text == "declassify" || variant_of(g.prog, n.text).e >= 0) {
+        parts = n.kids
+    }
+    // else it is a variable, a literal, a number, a truth value or the text
+    // of a value
+    for i in 0..len(parts) {
+        let ok = proper(g, u, parts[i], env, top, &fns, fuel - 1)
+        if !ok {
+            return false
+        }
+    }
+    return true
+}
+
+// `proper` for the call n of a declared function.
+fn proper_call(g: G, u: Int, n: parse.Node, env: [Bind], top: Bool, inout fns: [Str], fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    let fi = find_fn(g.prog, n.text)
+    if fuel == 0 || fi < 0 {
+        return false
+    }
+    let f = g.prog.fns[fi]
+    if !sized(g.prog, f.ret) {
+        return true
+    }
+    if !is_spec(f) {
+        // what it returns fits its type if its arguments do, and that is an
+        // obligation for those of a type with a `where` (`spec_wf`), except
+        // what code is not told of a recursive value
+        if !top || g.ghost || (g.mgrp >= 0 && group_of(g.prog, f.name) == g.mgrp) {
+            return false
+        }
+        var i = 0
+        while i < len(f.params) && i < len(n.kids)
+            invariant 0 <= i
+            decreases len(f.params) - i
+        {
+            let pt = f.params[i].ty
+            if !has_where(g.prog, pt) || deep(g.prog, pt) {
+                var fits = names_value(g, unit_p(g.prog, u), n.kids[i], env, fuel - 1)
+                if !fits && !has_where(g.prog, pt) {
+                    var reads = false
+                    let ks = unmade(g, u, n.kids[i], env, &reads, fuel - 1)
+                    fits = len(ks) == 0
+                }
+                if !fits {
+                    return false
+                }
+            }
+            i = i + 1
+        }
+        return true
+    }
+    // what a recursive one reads was shown to be within bounds only for
+    // arguments that satisfy their types
+    if has(g.wide, f.name) {
+        return false
+    }
+    var i = 0
+    while i < len(f.params) && i < len(n.kids)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        if sized(g.prog, f.params[i].ty) {
+            let ok = proper(g, u, n.kids[i], env, top, &fns, fuel - 1)
+            if !ok {
+                return false
+            }
         }
         i = i + 1
     }
-    g.pending = array(0, Bind { name: "", t: "", ty: "" })
+    let body = expr_body(g.prog, f)
+    if has(fns, f.name) || body < 0 {
+        return body >= 0
+    }
+    fns = push(fns, f.name)
+    let ok = proper(g, f.unit, body, array(0, Bind { name: "", t: "", ty: "" }), false, &fns, fuel - 1)
+    return ok
 }
 
-fn bind(inout g: G, inout st: State, name: Str, ty: Str, term: Str) {
+// Whether a value of type t can hold a string or an array.
+fn sized(g: Prog, t: Str) -> Bool {
+    let so = sort(g, t)
+    return so != "Int" && so != "Bool" && so != "Float64"
+}
+
+// ---- statements
+
+// The variables that the statement at hand changed through `&x`.
+fn apply_pending(inout g: G, inout st: State, fuel: Int)
+    requires fuel >= 0
+{
+    let changed = g.pending
+    g.pending = array(0, Bind { name: "", t: "", ty: "" })
+    for i in 0..len(changed) {
+        let x = changed[i]
+        let j = env_get(st.env, x.name)
+        if j >= 0 {
+            let ty = st.env[j].ty
+            st.env[j] = Bind { name: x.name, t: x.t, ty: ty }
+            if g.ghost {
+                // outside of what was proved the value is unknown, but it
+                // still is one of its type
+                var a = st.assume
+                push_type_facts(&g, &a, ty, x.t, fuel)
+                st.assume = a
+            }
+        }
+    }
+}
+
+// Gives the variable `name` the value `term`, of type ty.
+fn bind(inout g: G, inout st: State, name: Str, ty: Str, term: Str, fuel: Int)
+    requires fuel >= 0
+{
     let cid = next_id(g)
     let c = fresh_const(&g, name, ty)
     var a = st.assume
     push_def(&g, &a, cid, "(= " + c + " " + term + ")")
+    if g.ghost {
+        // code tells this where the value is made
+        push_type_facts(&g, &a, ty, c, fuel)
+    }
     st.assume = a
     var env = st.env
     env_set(&env, name, c, ty)
@@ -6739,13 +7915,10 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
     let s = parse.node(p, k)
     if s.kind == "let" || s.kind == "var" {
         var a = st.assume
-        let x = eval(&g, u, kid(s, 1), st.env, &a, false, fuel - 1)
+        let x = value(&g, u, kid(s, 1), st.env, &a, fuel - 1)
         st.assume = a
         let task = parse.node(p, kid(s, 1)).kind == "spawn"
-        if task {
-            bind_task(&g, s.text)
-        }
-        apply_pending(&g, &st)
+        apply_pending(&g, &st, fuel - 1)
         var ty = x.ty
         if kid(s, 0) >= 0 {
             ty = tstr(p, kid(s, 0))
@@ -6754,14 +7927,17 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             unported(&g, "values of type " + ty)
         }
         if !task {
-            check_refinement(&g, ty, x.t, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+            check_place(&g, u, kid(s, 1), st.env, ty, x, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
         }
-        bind(&g, &st, s.text, ty, x.t)
+        bind(&g, &st, s.text, ty, x.t, fuel - 1)
+        if task {
+            bind_task(&g, task_term(st.env, s.text))
+        }
         return one(st)
     }
     if s.kind == "assign-field" {
         var a = st.assume
-        let xv = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+        let xv = value(&g, u, kid(s, 0), st.env, &a, fuel - 1)
         st.assume = a
         let j = env_get(st.env, s.text)
         if j < 0 {
@@ -6785,7 +7961,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             if sd.fields[m].name == s.aux {
                 vals = vals + " " + xv.t
                 let a_snap = st.assume
-                check_refinement(&g, sd.fields[m].ty, xv.t, "field `" + s.aux + "` satisfies its type", s.line, s.col, a_snap, fuel - 1)
+                check_place(&g, u, kid(s, 0), st.env, sd.fields[m].ty, xv, "field `" + s.aux + "` satisfies its type", s.line, s.col, a_snap, fuel - 1)
             } else {
                 vals = vals + " (" + sd.smt + "__" + sd.fields[m].name + " " + ts + ")"
             }
@@ -6809,7 +7985,11 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         let ftxt = "(= " + c + " (mk_" + sd.smt + vals + "))"
         let fid = len(g.facts)
         g.facts = push(g.facts, Fact { text: ftxt, th: str_hash(ftxt), lhs: cid, tf: false, br: false, sb: false, sels: array(0, ""), syms: syms, tsels: ev.sels, imp: false, dat: ev.dat, gated: false })
-        st.assume = push(st.assume, fid)
+        var sa = push(st.assume, fid)
+        if g.ghost {
+            push_type_facts(&g, &sa, ty, c, fuel - 1)
+        }
+        st.assume = sa
         var env = st.env
         env_set(&env, s.text, c, ty)
         st.env = env
@@ -6817,8 +7997,8 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
     }
     if s.kind == "assign-index" {
         var a = st.assume
-        let xi = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
-        let xv = eval(&g, u, kid(s, 1), st.env, &a, false, fuel - 1)
+        let xi = value(&g, u, kid(s, 0), st.env, &a, fuel - 1)
+        let xv = value(&g, u, kid(s, 1), st.env, &a, fuel - 1)
         st.assume = a
         let j = env_get(st.env, s.text)
         if j < 0 {
@@ -6836,28 +8016,28 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         let an = arr_name(g.prog, elem)
         let a_snap = st.assume
         vc(&g, "array index in bounds", s.line, s.col, a_snap, "(and (<= 0 " + xi.t + ") (< " + xi.t + " (ln_" + an + " " + ta + ")))")
-        check_refinement(&g, elem, xv.t, "element of `" + s.text + "` satisfies its type", s.line, s.col, a_snap, fuel - 1)
+        check_place(&g, u, kid(s, 1), st.env, elem, xv, "element of `" + s.text + "` satisfies its type", s.line, s.col, a_snap, fuel - 1)
         let nt = "(mk_" + an + " (store (dat_" + an + " " + ta + ") " + xi.t + " " + xv.t + ") (ln_" + an + " " + ta + "))"
-        bind(&g, &st, s.text, ty, nt)
+        bind(&g, &st, s.text, ty, nt, fuel - 1)
         return one(st)
     }
     if s.kind == "assign" {
         var a = st.assume
-        let x = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+        let x = value(&g, u, kid(s, 0), st.env, &a, fuel - 1)
         st.assume = a
-        apply_pending(&g, &st)
+        apply_pending(&g, &st, fuel - 1)
         var ty = "Int"
         let j = env_get(st.env, s.text)
         if j >= 0 {
             ty = st.env[j].ty
         }
-        check_refinement(&g, ty, x.t, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
-        bind(&g, &st, s.text, ty, x.t)
+        check_place(&g, u, kid(s, 0), st.env, ty, x, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        bind(&g, &st, s.text, ty, x.t, fuel - 1)
         return one(st)
     }
     if s.kind == "if" {
         var a = st.assume
-        let c = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+        let c = value(&g, u, kid(s, 0), st.env, &a, fuel - 1)
         st.assume = a
         let base = Base { assume_len: len(st.assume), const_id: next_id(g), decls_len: len(g.decls), env: st.env }
         var ts = st
@@ -6892,7 +8072,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         if !has(g.revealed, d) {
             g.revealed = push(g.revealed, d)
         }
-        var later = array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) })
+        var later = array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false })
         var now = later
         var j = 0
         while j < len(g.oapps)
@@ -6921,8 +8101,12 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
     }
     if s.kind == "smatch" {
         var a = st.assume
-        let sx = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+        let sx = value(&g, u, kid(s, 0), st.env, &a, fuel - 1)
         st.assume = a
+        if g.ghost {
+            // the variables of the patterns are parts of it
+            settle(&g, u, kid(s, 0), st.env, sx.ty, sx, "the value of this `match` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        }
         let e = enum_of(g.prog, tbase(g.prog, sx.ty))
         var out = no_states()
         var prior = array(0, "")
@@ -6950,7 +8134,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             {
                 let bi = env_get(pt.env, pt.binds[m])
                 if bi >= 0 {
-                    bind(&g, &arm, pt.binds[m], pt.env[bi].ty, pt.env[bi].t)
+                    bind(&g, &arm, pt.binds[m], pt.env[bi].ty, pt.env[bi].t, fuel - 1)
                 }
                 m = m + 1
             }
@@ -6970,7 +8154,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         let has_r = kid(s, 0) >= 0
         if has_r {
             var a = st.assume
-            let x = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+            let x = value(&g, u, kid(s, 0), st.env, &a, fuel - 1)
             st.assume = a
             r = x.t
         }
@@ -6980,11 +8164,8 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
     }
     if s.kind == "assert" {
         let e = kid(s, 0)
-        spec_wf_vc(&g, u, e, st.env, st.assume, fuel - 1)
         var a = st.assume
-        g.in_assert = true
-        let x = eval(&g, u, e, st.env, &a, true, fuel - 1)
-        g.in_assert = false
+        let x = stated(&g, u, e, st.env, &a, fuel - 1)
         let en = parse.node(p, e)
         vc(&g, "assertion", en.line, en.col, a, x.t)
         push_fact(&g, &a, x.t)
@@ -6992,13 +8173,21 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         return one(st)
     }
     if s.kind == "expr" {
+        let e = kid(s, 0)
+        let en = parse.node(p, e)
+        let fi = if en.kind == "call" { find_fn(g.prog, en.text) } else { -1 }
         var a = st.assume
-        let x = eval(&g, u, kid(s, 0), st.env, &a, false, fuel - 1)
+        if fi >= 0 && g.prog.fns[fi].kind == "lemma" {
+            let callee = g.prog.fns[fi]
+            lemma_call(&g, callee, u, e, st.env, &a, fuel - 1)
+        } else {
+            value(&g, u, e, st.env, &a, fuel - 1)
+        }
         st.assume = a
         // a task started without a handle: nothing is ever known of what
         // it ensures
         g.spawn_facts = array(0, 0)
-        apply_pending(&g, &st)
+        apply_pending(&g, &st, fuel - 1)
         return one(st)
     }
     // tasks run pure functions on values moved to them, so running them in
@@ -7049,11 +8238,11 @@ fn select_stmt(inout g: G, f: FDecl, s: parse.Node, st0: State, fuel: Int) -> [S
         let h = parse.node(p, kid(parse.node(p, after), 0))
         let msk = kid(h, 1)
         var a = st.assume
-        let ms = eval(&g, u, msk, st.env, &a, false, fuel - 1)
+        let ms = value(&g, u, msk, st.env, &a, fuel - 1)
         st.assume = a
         let mn = parse.node(p, msk)
         vc(&g, "waiting time is not negative", mn.line, mn.col, st.assume, "(>= " + ms.t + " 0)")
-        apply_pending(&g, &st)
+        apply_pending(&g, &st, fuel - 1)
     }
     var out = no_states()
     i = 0
@@ -7133,7 +8322,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         i = i + 1
     }
     var ha = h.assume
-    let c = eval(&g, u, kid(s, 0), h.env, &ha, false, fuel - 1)
+    let c = value(&g, u, kid(s, 0), h.env, &ha, fuel - 1)
     h.assume = ha
     var b = h
     var ba = b.assume
@@ -7378,16 +8567,131 @@ fn rec_spec_names(g: Prog) -> [Str] {
     return out
 }
 
+// What the definition of a recursive spec fn speaks of (ADR 0105): the
+// arguments that satisfy these facts. Its `decreases` is checked for them
+// and nothing else is assumed there (gen_probe), and for other arguments
+// the function is some value that nobody knows (prepare_rec). A definition
+// that held of arguments for which it does not end could contradict itself.
+//
+// The facts are the `where` predicates of the parameters' types, and that
+// the lengths `decreases` speaks of are not negative. The solver also has
+// integers beyond 64 bits and strings of any numbers; a `decreases` has to
+// hold for those too, so that a proof that uses the definition does not have
+// to show that its arguments are none of them.
+fn domain(inout g: G, f: FDecl, env: [Bind], fuel: Int) -> [Str]
+    requires fuel >= 0
+{
+    var out = array(0, "")
+    if f.dec < 0 {
+        return out
+    }
+    var scratch = array(0, 0)
+    let d = eval(&g, f.unit, f.dec, env, &scratch, true, fuel)
+    let lens = contains(d.t, "(ln_")
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i && i <= len(f.params)
+        decreases len(f.params) - i
+    {
+        let e = env_get(env, f.params[i].name)
+        if e >= 0 {
+            var whole = true
+            let facts = domain_facts(&g, f.params[i].ty, env[e].t, lens, &whole, fuel)
+            out = append_strs(out, facts)
+            if !whole && !has(g.wide, f.name) {
+                g.wide = push(g.wide, f.name)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The part of `domain` that the type ty says of t. A predicate that needs a
+// quantifier or another recursive definition is left out, and `whole` cleared:
+// proofs would have to show it wherever they use the function.
+fn domain_facts(inout g: G, ty: Str, t: Str, lens: Bool, inout whole: Bool, fuel: Int) -> [Str]
+    requires fuel >= 0
+    decreases fuel
+{
+    var out = array(0, "")
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return out
+    }
+    if ty == "Str" || is_arr(ty) {
+        if lens {
+            let a = if ty == "Str" { "Str" } else { arr_name(g.prog, arr_elem(ty)) }
+            out = push(out, "(<= 0 (ln_" + a + " " + t + "))")
+        }
+        whole = whole && !has_where(g.prog, ty) && !has(parts(g.prog, ty), "F64")
+        return out
+    }
+    if ty == "F64" || has(g.prog.rec_types, ty) || enum_of(g.prog, ty) >= 0 {
+        whole = whole && !has_where(g.prog, ty) && !has(parts(g.prog, ty), "F64")
+        return out
+    }
+    let i = ix_get(g.prog.tix, ty)
+    if 0 <= i && i < len(g.prog.types) {
+        let a = g.prog.types[i]
+        out = domain_facts(&g, a.base, t, lens, &whole, fuel - 1)
+        var env = array(0, Bind { name: "", t: "", ty: "" })
+        env = push(env, Bind { name: "self", t: t, ty: a.base })
+        var scratch = array(0, 0)
+        let pr = eval(&g, a.unit, a.pred, env, &scratch, true, fuel - 1)
+        if contains(pr.t, "(forall ") || contains(pr.t, "(exists ") || contains(pr.t, "|sf_") {
+            whole = false
+        } else {
+            out = push(out, pr.t)
+        }
+        return out
+    }
+    let si = struct_of(g.prog, ty)
+    if si >= 0 {
+        let sd = g.prog.structs[si]
+        var j = 0
+        while j < len(sd.fields)
+            invariant 0 <= j && j <= len(sd.fields)
+            decreases len(sd.fields) - j
+        {
+            let facts = domain_facts(&g, sd.fields[j].ty, "(" + sd.smt + "__" + sd.fields[j].name + " " + t + ")", lens, &whole, fuel - 1)
+            out = append_strs(out, facts)
+            j = j + 1
+        }
+    }
+    return out
+}
+
+// `(and ...)` of a list of facts.
+fn all_of(facts: [Str]) -> Str {
+    if len(facts) == 1 {
+        return facts[0]
+    }
+    var out = "(and"
+    var i = 0
+    while i < len(facts)
+        invariant 0 <= i && i <= len(facts)
+        decreases len(facts) - i
+    {
+        out = out + " " + facts[i]
+        i = i + 1
+    }
+    return out + ")"
+}
+
 // The definitions of recursive types and spec fns: `wf_T`, the type facts of a recursive type T unfolded one
 // level at a time; `ks_T`, the size of a T value; each recursive spec fn
-// as an SMT function.
-fn prepare_rec(inout g: G, fuel: Int)
+// as an SMT function, on its `domain`. The spec fns of the recursion group
+// `own` are only declared: their definitions may not help to show that they
+// end, because one that does not end can prove anything.
+fn prepare_rec(inout g: G, own: Int, fuel: Int)
     requires fuel >= 0
 {
     let specs = rec_spec_names(g.prog)
     if len(g.prog.rec_types) == 0 && len(specs) == 0 {
         return
     }
+    g.in_def = true
     var decls = ""
     var bodies = ""
     var axioms = ""
@@ -7399,26 +8703,9 @@ fn prepare_rec(inout g: G, fuel: Int)
     {
         let n = rts[i]
         let so = sort(g.prog, n)
-        g.unfold = true
-        g.wf_body = true
-        let facts = type_facts_strings(&g, n, "x$", fuel)
-        g.unfold = false
-        g.wf_body = false
+        let wf = unfolded(&g, n, fuel)
         decls = decls + " (" + wf_name(n) + " ((x$ " + so + ")) Bool)"
-        if len(facts) == 0 {
-            bodies = bodies + " true"
-        } else {
-            var fs = ""
-            var j = 0
-            while j < len(facts)
-                invariant 0 <= j && j <= len(facts)
-                decreases len(facts) - j
-            {
-                fs = fs + " " + facts[j]
-                j = j + 1
-            }
-            bodies = bodies + " (and true" + fs + ")"
-        }
+        bodies = bodies + " " + wf
         decls = decls + " (" + ks_name(n) + " ((x$ " + so + ")) Int)"
         bodies = bodies + " " + size_body(g, n, "x$")
         let ks = ks_name(n)
@@ -7433,6 +8720,7 @@ fn prepare_rec(inout g: G, fuel: Int)
     var pbodies = bodies
     var eq_decls = ""
     var eq_axioms = ""
+    var fn_decls = ""
     i = 0
     while i < len(specs)
         invariant 0 <= i && i <= len(specs)
@@ -7444,21 +8732,31 @@ fn prepare_rec(inout g: G, fuel: Int)
             let f = g.prog.fns[fi]
             var env = array(0, Bind { name: "", t: "", ty: "" })
             var ps = ""
+            var sorts = ""
+            var vars = ""
             var j = 0
             while j < len(f.params)
                 invariant 0 <= j && j <= len(f.params)
                 decreases len(f.params) - j
             {
                 let v = "a$" + to_str(j)
+                let so = sort(g.prog, f.params[j].ty)
                 if j > 0 {
                     ps = ps + " "
+                    sorts = sorts + " "
                 }
-                ps = ps + "(" + v + " " + sort(g.prog, f.params[j].ty) + ")"
+                ps = ps + "(" + v + " " + so + ")"
+                sorts = sorts + so
+                vars = vars + " " + v
                 env_set(&env, f.params[j].name, v, f.params[j].ty)
                 j = j + 1
             }
+            let sf = sf_name(name)
+            let signature = " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n"
             let b = expr_body(g.prog, f)
-            if b >= 0 {
+            if own >= 0 && group_of(g.prog, name) == own {
+                fn_decls = fn_decls + "(declare-fun " + sf + signature
+            } else if b >= 0 {
                 var scratch = array(0, 0)
                 let equality = len(f.params) == 2 && (starts(name, "__eq<") || starts(name, "__ne<"))
                 // no F64 of a program is not a number (NaN), but the solver's
@@ -7467,7 +8765,6 @@ fn prepare_rec(inout g: G, fuel: Int)
                 g.prog.nan_equal = equality
                 let body = eval(&g, f.unit, b, env, &scratch, true, fuel)
                 g.prog.nan_equal = false
-                let sf = sf_name(name)
                 // a generated structural equality is reflexive; Z3 cannot see
                 // that through a recursive definition without induction
                 if equality {
@@ -7479,40 +8776,90 @@ fn prepare_rec(inout g: G, fuel: Int)
                     axioms = axioms + "(assert (forall ((x$ " + so + ")) (! " + fact + " :pattern ((" + sf + " x$ x$)))))\n"
                 }
                 let decl = " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")"
+                let facts = domain(&g, f, env, fuel)
+                var def = body.t
+                if len(facts) > 0 {
+                    // the exception first: Z3 tries the cases of a
+                    // definition in turn, and in this order it proved
+                    // `count` of std/strings with a thirtieth of the work
+                    let un = "|un_" + name + "|"
+                    fn_decls = fn_decls + "(declare-fun " + un + signature
+                    def = "(ite (not " + all_of(facts) + ") (" + un + vars + ") " + body.t + ")"
+                }
                 if bool_param(g.prog, f.params) {
-                    var sorts = ""
-                    var vars = ""
-                    var k = 0
-                    while k < len(f.params)
-                        invariant 0 <= k && k <= len(f.params)
-                        decreases len(f.params) - k
-                    {
-                        if k > 0 {
-                            sorts = sorts + " "
-                        }
-                        sorts = sorts + sort(g.prog, f.params[k].ty)
-                        vars = vars + " a$" + to_str(k)
-                        k = k + 1
-                    }
                     let app = "(" + sf + vars + ")"
-                    eq_decls = eq_decls + "(declare-fun " + sf + " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n"
-                    eq_axioms = eq_axioms + "(assert (forall (" + ps + ") (! (= " + app + " " + body.t + ") :pattern (" + app + "))))\n"
+                    eq_decls = eq_decls + "(declare-fun " + sf + signature
+                    eq_axioms = eq_axioms + "(assert (forall (" + ps + ") (! (= " + app + " " + def + ") :pattern (" + app + "))))\n"
                 } else {
                     pdecls = pdecls + decl
-                    pbodies = pbodies + " " + body.t
+                    pbodies = pbodies + " " + def
                 }
                 decls = decls + decl
-                bodies = bodies + " " + body.t
+                bodies = bodies + " " + def
             }
         }
         i = i + 1
     }
-    g.rec_defs = "(define-funs-rec (" + substr_from(decls, 1) + ") (" + substr_from(bodies, 1) + "))\n" + axioms
-    var rec = ""
-    if pdecls != "" {
-        rec = "(define-funs-rec (" + substr_from(pdecls, 1) + ") (" + substr_from(pbodies, 1) + "))\n"
+    g.in_def = false
+    g.rec_defs = fn_decls + rec_block(decls, bodies) + axioms
+    g.rec_defs_proof = fn_decls + eq_decls + rec_block(pdecls, pbodies) + eq_axioms + axioms
+}
+
+// What `wf_n`, `cw_n` or `mw_n` says of x$ (see `fits_name`): the facts of the
+// recursive type n unfolded one level.
+fn unfolded(inout g: G, n: Str, fuel: Int) -> Str
+    requires fuel >= 0
+{
+    g.unfold = true
+    g.wf_body = true
+    let facts = type_facts_strings(&g, n, "x$", fuel)
+    g.unfold = false
+    g.wf_body = false
+    if len(facts) == 0 {
+        return "true"
     }
-    g.rec_defs_proof = eq_decls + rec + eq_axioms + axioms
+    var fs = ""
+    for i in 0..len(facts) {
+        fs = fs + " " + facts[i]
+    }
+    return "(and true" + fs + ")"
+}
+
+// The definitions of `mw_T` (`math`) or `cw_T` for the recursive types.
+// Unlike `wf_T` they say everything that makes x$ a T, also of the elements
+// of its arrays: a value that a specification makes is checked against them,
+// and not part by part as in code.
+fn whole_defs(inout g: G, math: Bool, fuel: Int) -> Str
+    requires fuel >= 0
+{
+    let outer = g.math
+    let whole = g.whole
+    g.math = math
+    g.whole = true
+    g.in_def = true
+    var decls = ""
+    var bodies = ""
+    let rts = g.prog.rec_types
+    for i in 0..len(rts) {
+        if math || deep(g.prog, rts[i]) {
+            let fits = fits_name(&g, rts[i])
+            let body = unfolded(&g, rts[i], fuel)
+            decls = decls + " (" + fits + " ((x$ " + sort(g.prog, rts[i]) + ")) Bool)"
+            bodies = bodies + " " + body
+        }
+    }
+    g.math = outer
+    g.whole = whole
+    g.in_def = false
+    return rec_block(decls, bodies)
+}
+
+// The definitions of functions that may call each other.
+fn rec_block(decls: Str, bodies: Str) -> Str {
+    if decls == "" {
+        return ""
+    }
+    return "(define-funs-rec (" + substr_from(decls, 1) + ") (" + substr_from(bodies, 1) + "))\n"
 }
 
 fn bool_param(g: Prog, ps: [Param]) -> Bool {
@@ -7548,42 +8895,80 @@ fn gen_fn(prog: Prog, fi: Int) -> G {
 // equal), or "restates" (the assertions of an example hold whatever its
 // calls pass: see G.forget_args).
 fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
+    let fuel = 1000000
     var g = new_gen(prog)
+    obligations(&g, fi, probe, k, fuel)
+    var defs = ""
+    if g.math_used {
+        defs = whole_defs(&g, true, fuel)
+    }
+    if g.whole_used {
+        let code = whole_defs(&g, false, fuel)
+        defs = defs + code
+    }
+    g.rec_defs = g.rec_defs + defs
+    g.rec_defs_proof = g.rec_defs_proof + defs
+    return g
+}
+
+// The obligations of gen_probe.
+fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
+    requires fuel >= 0
+{
+    let prog = g.prog
     if fi < 0 || fi >= len(prog.fns) {
         unported(&g, "no such function")
-        return g
+        return
     }
     let f = prog.fns[fi]
     g.vunit = f.unit
     if !ported(prog, f.ret) {
         unported(&g, "values of type " + f.ret)
-        return g
+        return
     }
-    let fuel = 1000000
-    prepare_rec(&g, fuel)
+    let group = if fi < len(prog.grp) { prog.grp[fi] } else { -1 }
+    g.defining = group >= 0 && is_spec(f)
+    let own = if g.defining { group } else { -1 }
+    prepare_rec(&g, own, fuel)
+    g.ghost = is_spec(f) || f.kind == "lemma"
+    g.math = g.ghost
+    g.whole = g.ghost
     let st = entry_state(&g, f, fuel)
-    if fi < len(prog.grp) && prog.grp[fi] >= 0 && f.dec >= 0 {
+    if group >= 0 && f.dec >= 0 {
         var scratch = array(0, 0)
         let d = eval(&g, f.unit, f.dec, st.env, &scratch, true, fuel)
         let m = measure(&g, d.t, d.ty)
-        g.mgrp = prog.grp[fi]
+        g.mgrp = group
         g.mterm = m
     }
     if probe != "" && probe != "restates" {
         probe_vc(&g, f, st, probe, k, fuel)
-        return g
+        return
     }
     g.forget_args = probe == "restates"
     // a recursive spec is only checked to terminate: its body is
-    // mathematics, but the definition must be well founded
-    if f.kind == "spec" || f.kind == "opaque" {
+    // mathematics, but the definition must be well founded for every
+    // argument that it speaks of (`domain`)
+    if is_spec(f) {
         let b = expr_body(prog, f)
         if b >= 0 {
             spec_wf_vc(&g, f.unit, b, st.env, st.assume, fuel)
             var a = st.assume
+            if g.defining {
+                a = array(0, 0)
+                let facts = domain(&g, f, st.env, fuel)
+                var j = 0
+                while j < len(facts)
+                    invariant 0 <= j && j <= len(facts)
+                    decreases len(facts) - j
+                {
+                    push_fact(&g, &a, facts[j])
+                    j = j + 1
+                }
+            }
             eval(&g, f.unit, b, st.env, &a, true, fuel)
         }
-        return g
+        return
     }
     let ends = exec(&g, f, f.body, one(st), fuel)
     if g.forget_args {
@@ -7600,7 +8985,7 @@ fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
             i = i + 1
         }
         g.vcs = keep
-        return g
+        return
     }
     if f.ret == "()" {
         var i = 0
@@ -7615,7 +9000,6 @@ fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
             i = i + 1
         }
     }
-    return g
 }
 
 // The obligation of a contract probe (see gen_probe), built from the entry

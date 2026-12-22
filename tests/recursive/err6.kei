@@ -1,0 +1,14 @@
+// The same through the contract of another function.
+fn even(n: Int) -> Bool
+    ensures result == !odd(n)
+{
+    return true
+}
+
+fn odd(n: Int) -> Bool
+    ensures result == !even(n)
+{
+    return true
+}
+
+fn main() {}

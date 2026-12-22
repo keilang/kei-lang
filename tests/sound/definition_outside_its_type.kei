@@ -1,0 +1,18 @@
+// Soundness: `decreases n` is checked for the values of Nat alone, so it says
+// nothing of the call below for a negative n, which never ends: with
+// `f(-1) == 1 + f(-1)` anything could be proved. A definition holds for the
+// arguments that its `decreases` was checked for (ADR 0105).
+type Nat = Int where self >= 0
+
+spec fn f(n: Nat) -> Int
+    decreases n
+{
+    return if n == 0 { 0 } else { 1 + f(if n < 0 { n } else { n - 1 }) }
+}
+
+fn bad(m: Int) -> Int
+    requires f(m) < 10
+    ensures result >= 0
+{
+    return m
+}

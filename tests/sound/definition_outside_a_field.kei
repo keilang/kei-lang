@@ -1,0 +1,20 @@
+// Soundness: as definition_outside_its_type.kei, for the type of a field.
+type Nat = Int where self >= 0
+
+struct Reader {
+    text: Str,
+    at: Nat,
+}
+
+spec fn left(r: Reader) -> Int
+    decreases r.at
+{
+    return if r.at == 0 { 0 } else { 1 + left(if r.at < 0 { r } else { r with { at = r.at - 1 } }) }
+}
+
+fn bad(m: Int) -> Int
+    requires left(Reader { text: "", at: m }) < 10
+    ensures result >= 0
+{
+    return m
+}
