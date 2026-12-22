@@ -8,14 +8,11 @@ fn squares(n: Int) -> [Int]
     ensures forall i in 0..n: result[i] == i * i
 {
     var out: [Int] = []
-    var i = 0
-    while i < n
-        invariant 0 <= i && i <= n && len(out) == i
+    for i in 0..n
+        invariant len(out) == i
         invariant forall j in 0..i: out[j] == j * j
-        decreases n - i
     {
         out = push(out, i * i)
-        i = i + 1
     }
     return out
 }
@@ -27,16 +24,13 @@ fn positives(xs: [Int]) -> [Int]
     ensures forall i in 0..len(result): result[i] > 0
 {
     var out: [Int] = []
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i && i <= len(xs) && len(out) <= i
+    for i in 0..len(xs)
+        invariant len(out) <= i
         invariant forall j in 0..len(out): out[j] > 0
-        decreases len(xs) - i
     {
         if xs[i] > 0 {
             out = push(out, xs[i])
         }
-        i = i + 1
     }
     return out
 }

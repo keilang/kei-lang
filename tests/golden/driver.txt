@@ -59,9 +59,9 @@ build and check:
   kei explain <CODE>                          explain a diagnostic code
   kei spec   [--skill] [--json]               the language reference for models and worked proof
                                               patterns (--skill prints an agent skill file)
-  kei mcp                                     MCP server on stdio for AI agents (tools: check, verify,
-                                              test, cert, build, fmt, review, explain;
-                                              paths stay inside the cwd)
+  kei mcp                                     MCP server on stdio for AI agents (tools: check, fix,
+                                              verify, test, check_protocol, cert, build, fmt,
+                                              review, explain, doc; paths stay inside the cwd)
   kei lsp                                     Language Server Protocol on stdio for editors
                                               (diagnostics and counterexamples on save, hover,
                                               go to definition, quick fixes)

@@ -16,8 +16,9 @@ description: Summarize what a person must read in a Kei pull request (kei review
 2. Write the summary in plain words, in the language the person uses with you, short enough that they can decide from the card alone without opening the pull request. Lead with each approval line: what changed and why it is safe (or what they should check). Then, a few sentences to one short paragraph per topic:
    - what the change does and why, as far as the items show it;
    - for each approval line and each item, what the reader should look at, citing it by id in brackets, such as `[A1]` or `[R3]`;
+   - what changes in the files that no proof covers and `kei.review` does not mark as trust, such as `AGENTS.md`, a script or a test (`git diff --name-only BASE...HEAD` lists every changed file). `kei review` gives them no id, so read their diff and name them in a sentence or two;
    - what the machine already checked (`machine_checked`), in one sentence.
-   Every sentence must rest on an item; do not claim anything the items do not show. If you cannot explain an item, say so and cite it: the person reads it themselves.
+   Every sentence must rest on an item, or on the diff of a file that has none; do not claim anything they do not show. If you cannot explain an item, say so and cite it: the person reads it themselves.
 3. Save the summary to a file and run `kei review --summary FILE --require-summary`. Exit status 4 means it leaves out an id or cites one the review does not have: fix it until the status is 0 or 3.
 4. Put the summary in the pull request description between `<!-- kei-summary -->` and `<!-- /kei-summary -->`. CI then shows it first in its `kei review` comment, with whether it cites every item.
 5. Show the person a confirmation card: the summary, the approval lines (`A...`), and a link to the pull request. Offer three choices: approve (adds the label `human-approved`), read the diff themselves first, or ask for changes. Where there is no card, ask in chat with the same three choices.
