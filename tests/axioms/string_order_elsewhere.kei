@@ -1,0 +1,15 @@
+// A recursive spec fn is defined for every function of the program, with the
+// axioms it uses: here those of the order of strings.
+spec fn all_below(xs: [Str], s: Str, n: Int) -> Bool
+    decreases n
+{
+    return if n <= 0 || n > len(xs) { true } else { xs[n - 1] < s && all_below(xs, s, n - 1) }
+}
+
+fn wrong(n: Int) -> Int
+    ensures result < 3
+{
+    return n
+}
+
+fn main() {}

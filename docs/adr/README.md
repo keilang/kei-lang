@@ -54,7 +54,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0048](0048-light-tasks.md) | I/O をするタスクを、少数の OS スレッドの上の軽量タスクとして動かす | 採用 |
 | [0049](0049-kei-doc.md) | `kei doc` は宣言を書かれたとおりに示し、Kei 製のフロントエンドで作る | 採用 |
 | [0051](0051-release-archives.md) | 配布物に Z3 と Zig を同梱し、`install.sh` で 1 行でインストールする | 採用 |
-| [0052](0052-built-in-constraints-eq-ord.md) | 制約は組み込みの `Eq` と `Ord` だけとし、型の構造から決める | 採用 |
+| [0052](0052-built-in-constraints-eq-ord.md) | 制約は組み込みの `Eq` と `Ord` だけとし、型の構造から決める | 採用（`Str` の順序の公理は 0104 で訂正） |
 | [0053](0053-review-reads-what-contracts-leave-open.md) | `kei review` は、契約が決めていない挙動の変更を人に読ませる | 採用 |
 | [0054](0054-inductive-protocol-invariants.md) | プロトコルの不変条件を帰納法で証明し、できなければ探索した範囲までの保証として示す | 採用 |
 | [0055](0055-unsatisfiable-ensures.md) | どの結果も満たせない `ensures` を仕様品質の検査で報告し、`extern` では証拠の失敗とする | 採用 |
@@ -103,6 +103,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0098](0098-review-reads-the-sources.md) | 何が変わったかはソースから、どこまで確かめたかは証明書から読む | 採用 |
 | [0099](0099-harness-in-parts.md) | 大きなテストハーネスを、いくつかのプログラムに分けて同時にコンパイルする | 採用 |
 | [0100](0100-one-c-library-per-target.md) | zig の C ライブラリを、対象と CPU の水準ごとに 1 回だけ作る | 採用 |
+| [0104](0104-axioms-hold-of-every-value.md) | 検証器の公理は、ソルバーの中にしかない値についても成り立つように書く | 採用 |
 | [0106](0106-unoptimized-harness.md) | テストのプログラムは最適化せず、C のライブラリだけを最適化する | 採用 |
 | [0107](0107-certificates-together.md) | いくつものパッケージの証明書を 1 回で作り、共通の関数の証明を分け合う | 採用 |
 

@@ -403,7 +403,7 @@ fn mask(k: Secret<Str>, c: Byte) -> Secret<Str>
 ```kei fragment
 fn name(a: Int, b: Bool) -> Int
     requires <Bool式>      // 呼び出し側の証明義務
-    ensures  <Bool式>      // `result` で戻り値を参照。本体の証明義務
+    ensures  <Bool式>      // `result` で戻り値を参照（引数の名前にはできない）。本体の証明義務
 { ... }
 ```
 

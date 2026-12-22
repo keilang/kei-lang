@@ -2236,6 +2236,20 @@ fn check_measure(inout c: Ck, k: Int, fuel: Int)
     err(&c, "K0202", k, "`decreases` needs an Int or a struct or enum value, found " + t)
 }
 
+// In an `ensures`, `result` is what the function returns: a parameter of a
+// function that has one cannot take the name.
+fn result_param(inout c: Ck, f: FDecl) {
+    if len(f.posts) == 0 {
+        return
+    }
+    for i in 0..len(f.params) {
+        if f.params[i].name == "result" {
+            errh(&c, "K0205", f.params[i].node, "parameter `result` has the name of the return value in `ensures`",
+                "choose another name for the parameter")
+        }
+    }
+}
+
 fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
     requires fuel >= 0
 {
@@ -2258,6 +2272,7 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
     }
     if f.ret != "()" {
         c.result_ty = f.ret
+        result_param(&c, f)
     }
     c.in_ensures = true
     i = 0

@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用
+採用（`Str` の順序の公理は [0104](0104-axioms-hold-of-every-value.md) で訂正）
 
 ## 背景
 

@@ -272,7 +272,7 @@ fn u64_arg(s: Str) -> Str {
         j = j + 1
     }
     while i < len(s) - 1 && s[i] == '0'
-        invariant 0 <= i
+        invariant 0 <= i && i < len(s)
         decreases len(s) - i
     {
         i = i + 1

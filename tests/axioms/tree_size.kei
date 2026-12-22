@@ -1,0 +1,21 @@
+// The size of a recursive value, which `decreases t` goes by, is never
+// negative.
+enum Tree {
+    Leaf(Str, [Int]),
+    Node(Tree, Tree),
+}
+
+spec fn depth(t: Tree) -> Int
+    decreases t
+{
+    return match t { Leaf(s, xs) => len(s) + len(xs), Node(a, b) => 1 + depth(a) + depth(b) }
+}
+
+fn wrong(t: Tree, n: Int) -> Int
+    requires depth(t) <= depth(t)
+    ensures result < 3
+{
+    return n
+}
+
+fn main() {}

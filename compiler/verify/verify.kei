@@ -209,6 +209,9 @@ pub struct Prog {
     grp: [Int],
     rec_types: [Str],
     rec_specs: Bool,
+    // while writing the equality of a recursive type: an F64 that is not a
+    // number equals itself, so that the equality is reflexive (`prepare_rec`)
+    nan_equal: Bool,
     // the actions of actors (roadmap V8): each must do to its view what the
     // protocol's action does to the protocol's state
     steps: [Step],
@@ -320,7 +323,7 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         types: array(0, TDecl { name: "", base: "", unit: 0, pred: -1 }), tix: ix_new(), variants: ix_new(),
         structs: array(0, SDecl { name: "", smt: "", fields: array(0, Param { name: "", ty: "", byref: false }) }), six: ix_new(),
         enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), grp: array(0, 0),
-        rec_types: array(0, ""), rec_specs: false,
+        rec_types: array(0, ""), rec_specs: false, nan_equal: false,
         steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }),
         s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), seed: 0 }
     var actors = array(0, UK { u: 0, k: 0 })
@@ -2267,9 +2270,19 @@ fn is_box(n: Str) -> Bool {
 // ---- type facts
 
 // The predicates a value t of type ty satisfies.
-// The bytewise order of strings.
+// The bytewise order of strings. `str_fd a b` is the first place where they
+// differ, or the length of the shorter one. The solver's `Str` also has values
+// with a negative length, for which there is no such place: said of them too,
+// the axiom would contradict itself and prove anything (ADR 0104).
+//
+// Two strings each at most the other are equal. That takes the extensionality
+// of arrays, which the solver does not try here, so `str_ext a b` names a
+// place, outside of what the order compares, where two values with the same
+// length and the same characters still differ: `str_canon` leaves no such place.
 fn str_order() -> Str {
-    return "(declare-fun str_fd (Str Str) Int)\n(assert (forall ((a Str) (b Str)) (! (let ((k (str_fd a b))) (and (<= 0 k) (<= k (ln_Str a)) (<= k (ln_Str b)) (or (= k (ln_Str a)) (= k (ln_Str b)) (not (= (select (dat_Str a) k) (select (dat_Str b) k)))))) :pattern ((str_fd a b)))))\n(assert (forall ((a Str) (b Str) (i Int)) (! (=> (and (<= 0 i) (< i (str_fd a b))) (= (select (dat_Str a) i) (select (dat_Str b) i))) :pattern ((str_fd a b) (select (dat_Str a) i)) :pattern ((str_fd a b) (select (dat_Str b) i)))))\n(define-fun str_le ((a Str) (b Str)) Bool (let ((k (str_fd a b))) (or (= k (ln_Str a)) (and (< k (ln_Str b)) (< (select (dat_Str a) k) (select (dat_Str b) k))))))\n"
+    let bounds = "(<= 0 k) (<= k (ln_Str a)) (<= k (ln_Str b)) (or (= k (ln_Str a)) (= k (ln_Str b)) (not (= (select (dat_Str a) k) (select (dat_Str b) k))))"
+    let same = "(or (= a b) (not (= (ln_Str a) (ln_Str b))) (and (not (= (select (dat_Str a) e) (select (dat_Str b) e))) (or (< e 0) (<= k e))))"
+    return "(declare-fun str_fd (Str Str) Int)\n(declare-fun str_ext (Str Str) Int)\n(assert (forall ((a Str) (b Str)) (! (=> (and (<= 0 (ln_Str a)) (<= 0 (ln_Str b))) (let ((k (str_fd a b)) (e (str_ext a b))) (and " + bounds + " " + same + "))) :pattern ((str_fd a b)))))\n(assert (forall ((a Str) (b Str) (i Int)) (! (=> (and (<= 0 i) (< i (str_fd a b))) (= (select (dat_Str a) i) (select (dat_Str b) i))) :pattern ((str_fd a b) (select (dat_Str a) i)) :pattern ((str_fd a b) (select (dat_Str b) i)))))\n(define-fun str_le ((a Str) (b Str)) Bool (let ((k (str_fd a b))) (or (= k (ln_Str a)) (and (< k (ln_Str b)) (< (select (dat_Str a) k) (select (dat_Str b) k))))))\n"
 }
 
 // A value of type t.
@@ -4050,6 +4063,15 @@ fn finite(t: Str) -> Str {
     return "(not (or (fp.isNaN " + t + ") (fp.isInfinite " + t + ")))"
 }
 
+// `==` of two F64: IEEE 754 equality.
+fn f64_eq(g: Prog, a: Str, b: Str) -> Str {
+    let e = "(fp.eq " + a + " " + b + ")"
+    if g.nan_equal {
+        return "(or (= " + a + " " + b + ") " + e + ")"
+    }
+    return e
+}
+
 fn is_f64_builtin(name: Str) -> Bool {
     return name == "f64_from" || name == "f64_to_int" || name == "f64_floor" || name == "f64_ceil" || name == "f64_sqrt" || name == "f64_abs"
 }
@@ -4075,9 +4097,9 @@ fn f64_bin(inout g: G, op: Str, ta: Str, tb: Str, line: Int, col: Int, inout ass
     } else if op == ">=" {
         return t2("(fp.geq " + ta + " " + tb + ")", "Bool")
     } else if op == "==" {
-        return t2("(fp.eq " + ta + " " + tb + ")", "Bool")
+        return t2(f64_eq(g.prog, ta, tb), "Bool")
     } else {
-        return t2("(not (fp.eq " + ta + " " + tb + "))", "Bool")
+        return t2("(not " + f64_eq(g.prog, ta, tb) + ")", "Bool")
     }
     if inspec {
         return t2(t, "F64")
@@ -5895,17 +5917,20 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     }
     var r = "0"
     var rid = -1
+    // `result` is what the function returns in its postconditions alone: in
+    // its preconditions and its body the name can be a parameter's
+    var post_env = cenv
     if f.ret == "()" {
         r = "0"
     } else if inspec && pure_app {
         push_type_facts(&g, &assume, f.ret, app, fuel - 1)
-        env_set(&cenv, "result", app, f.ret)
+        env_set(&post_env, "result", app, f.ret)
         r = app
     } else {
         rid = next_id(g)
         r = fresh_const(&g, name + "_result", f.ret)
         push_type_facts(&g, &assume, f.ret, r, fuel - 1)
-        env_set(&cenv, "result", r, f.ret)
+        env_set(&post_env, "result", r, f.ret)
     }
     // in specifications the precondition was not checked: the
     // postcondition holds where it does
@@ -5931,7 +5956,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         decreases len(f.posts) - j
     {
         var scratch = array(0, 0)
-        let x = eval(&g, f.unit, f.posts[j], cenv, &scratch, true, fuel - 1)
+        let x = eval(&g, f.unit, f.posts[j], post_env, &scratch, true, fuel - 1)
         assume = append(assume, scratch)
         if pre != "" {
             push_fact(&g, &assume, "(=> " + pre + " " + x.t + ")")
@@ -6274,7 +6299,7 @@ fn value_eq(g: Prog, a: Str, b: Str, t: Str, depth: Int, fuel: Int) -> Str
         return "(= " + a + " " + b + ")"
     }
     if bt == "F64" {
-        return "(fp.eq " + a + " " + b + ")"
+        return f64_eq(g, a, b)
     }
     if bt == "Str" {
         return "(= (str_canon " + a + ") (str_canon " + b + "))"
@@ -7435,11 +7460,17 @@ fn prepare_rec(inout g: G, fuel: Int)
             let b = expr_body(g.prog, f)
             if b >= 0 {
                 var scratch = array(0, 0)
+                let equality = len(f.params) == 2 && (starts(name, "__eq<") || starts(name, "__ne<"))
+                // no F64 of a program is not a number (NaN), but the solver's
+                // values of the type can hold one, which `fp.eq` keeps apart
+                // from itself: the axiom below would be false of them (ADR 0104)
+                g.prog.nan_equal = equality
                 let body = eval(&g, f.unit, b, env, &scratch, true, fuel)
+                g.prog.nan_equal = false
                 let sf = sf_name(name)
                 // a generated structural equality is reflexive; Z3 cannot see
                 // that through a recursive definition without induction
-                if len(f.params) == 2 && (starts(name, "__eq<") || starts(name, "__ne<")) {
+                if equality {
                     let so = sort(g.prog, f.params[0].ty)
                     var fact = "(" + sf + " x$ x$)"
                     if starts(name, "__ne<") {

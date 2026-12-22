@@ -90,6 +90,8 @@ fn sort_levels(io: Io) {
 }
 
 fn sort_scores(io: Io) {
+    // the sum below fits: the elements are the ones sorted
+    reveal arrays.is_permutation
     let scores = arrays.sort([Score { points: 3, name: "b", done: true }, Score { points: 3, name: "b", done: false }, Score { points: 1, name: "z", done: true }])
     println(io, scores[0].points + scores[1].points)
     println(io, scores[1].done)
