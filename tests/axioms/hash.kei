@@ -1,0 +1,14 @@
+// A hash is in 0..2^31, and equal values have equal ones.
+struct Key {
+    name: Str,
+    n: Int,
+}
+
+fn wrong(a: Key, b: Key, n: Int) -> Int
+    requires hash_of(a) <= hash_of(b)
+    ensures result < 3
+{
+    return n
+}
+
+fn main() {}

@@ -32,7 +32,7 @@ pub fn explanation(code: Str) -> Str {
         return "Wrong number of arguments in a call."
     }
     if code == "K0205" {
-        return "Duplicate definition: two declarations of the same name, or a function with the name of a built-in (`push`, `len`, `to_str` and the like). A call by a built-in's name always means the built-in, so rename the function; until then its body and the calls to it are not checked."
+        return "Duplicate definition: two declarations of the same name, a function with the name of a built-in (`push`, `len`, `to_str` and the like), or a parameter named `result` in a function with an `ensures`. A call by a built-in's name always means the built-in, so rename the function; until then its body and the calls to it are not checked. In an `ensures`, `result` always means the return value, so rename the parameter."
     }
     if code == "K0206" {
         return "Not all paths return a value. Every path of a function with a return type must end in `return`."

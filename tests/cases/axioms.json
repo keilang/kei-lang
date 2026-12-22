@@ -1,0 +1,3 @@
+[
+  {"name": "what the solver is told of every program proves nothing false", "sh": "n=0\nfor f in tests/axioms/*.kei; do\n    KEI_NO_CACHE=1 $KEI verify --json --timeout 100 --no-replay --no-suggest \"$f\" > $T/v.json 2> /dev/null\n    s=$(tr -d ' \\n' < $T/v.json | grep -o '\"name\":\"wrong\",\"kind\":\"function\",\"status\":\"[a-z]*\"')\n    case \"$s\" in\n    *failed* | *unknown*) n=$((n + 1)) ;;\n    *) echo \"$f: ${s:-no result}\" ;;\n    esac\ndone\necho \"$n programs\"", "exit": 0, "stdout": "6 programs\n"}
+]

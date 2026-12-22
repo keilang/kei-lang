@@ -1,0 +1,20 @@
+// A value of a recursive type equals itself, whatever F64 it holds. Arithmetic
+// in a specification can make one that is not a number (here infinity -
+// infinity), which IEEE 754 keeps apart from itself.
+enum Tree {
+    Leaf(F64),
+    Node(Tree, Tree),
+}
+
+spec fn no_number() -> F64 {
+    return 1.0e308 * 10.0 - 1.0e308 * 10.0
+}
+
+fn wrong(n: Int) -> Int
+    requires Leaf(no_number()) == Leaf(no_number())
+    ensures result < 3
+{
+    return n
+}
+
+fn main() {}
