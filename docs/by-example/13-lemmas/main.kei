@@ -2,8 +2,10 @@
 //
 // Some facts need a proof of their own, typically by induction. A
 // `lemma fn` is that proof written as a function: its `ensures` is the
-// fact, and recursion with `decreases` is induction. Calling it as a
-// statement gives the caller the fact. Lemmas are erased from the binary.
+// fact, and recursion with `decreases` is induction. It speaks of
+// mathematics: `n` is any integer, and `n * (n + 1)` cannot overflow. Calling
+// it as a statement gives the caller the fact. Lemmas are erased from the
+// binary.
 
 spec fn sum_to(n: Int) -> Int
     decreases if n > 0 { n } else { 0 }
@@ -12,7 +14,7 @@ spec fn sum_to(n: Int) -> Int
 }
 
 lemma fn sum_formula(n: Int)
-    requires 0 <= n && n <= 1000000
+    requires 0 <= n
     ensures 2 * sum_to(n) == n * (n + 1)
     decreases n
 {

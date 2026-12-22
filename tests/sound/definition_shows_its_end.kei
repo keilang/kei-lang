@@ -1,0 +1,10 @@
+// A definition cannot help to show that it ends. One with a `Bool` parameter
+// is given to the solver as an axiom, and this one contradicts itself: it
+// proved that `decreases` gets smaller, and any contract (ADR 0105).
+spec fn flip(b: Bool, n: Int) -> Int
+    decreases n
+{
+    return if flip(b, n) == 0 { 1 } else { 0 }
+}
+
+fn main() {}

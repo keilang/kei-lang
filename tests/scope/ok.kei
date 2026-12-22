@@ -122,6 +122,49 @@ fn sq(x: Int) -> Int
     return x * x
 }
 
+type Percent = Int where 0 <= self && self <= 100
+
+fn half(n: Int) -> Int
+    requires n >= 0
+    ensures 0 <= result && result <= n
+{
+    let h = n / 2
+    return h
+}
+
+// What a task ensures is known on the path that started it.
+fn half_of(n: Int, all: Bool) -> Int
+    requires 0 <= n && n <= 100
+    ensures 0 <= result && result <= 100
+{
+    scope s {
+        var m = n
+        if all {
+            let p: Percent = 100
+            m = p
+        }
+        let t = s.spawn(half, m)
+        return t.await
+    }
+}
+
+// It is known of the value, where there is one.
+fn half_if(n: Int, all: Bool) -> Int
+    requires 0 <= n && n <= 100
+    ensures -1 <= result && result <= 100
+{
+    scope s {
+        var m = n
+        if all {
+            let p: Percent = 100
+            m = p
+        }
+        let t = s.spawn(half, m)
+        s.cancel()
+        return match t.await { Some(h) => h, None => -1 }
+    }
+}
+
 fn main(io: Io) {
     println(io, total([1, 2, 3, 4, 5]))
     println(io, labels("n"))
@@ -129,4 +172,6 @@ fn main(io: Io) {
     println(io, first_error(3, 2))
     println(io, cancelled(5))
     println(io, arrays.par_map([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], sq, 2))
+    println(io, half_of(7, false) + half_of(7, true))
+    println(io, half_if(7, true) <= 50)
 }

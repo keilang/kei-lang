@@ -56,13 +56,13 @@ pub fn explanation(code: Str) -> Str {
         return "A type with no finite value: every way to build it needs another value of a type that contains it. Make the recursion go through an enum variant that does not recurse, such as `Option` (an empty array does not end the recursion)."
     }
     if code == "K0213" {
-        return "Malformed `spec fn` or `lemma fn`: a spec fn must have a return type and a body `{ return <expr> }`, and no contracts; a lemma fn takes data only (no capabilities, no `inout`) and returns nothing."
+        return "Malformed `spec fn` or `lemma fn`: a spec fn must have a return type and a body `{ return <expr> }`, and no contracts; a lemma fn takes data only (no capabilities, no `inout`), returns nothing and starts no tasks."
     }
     if code == "K0214" {
         return "Invalid `match`: every variant must be covered exactly once (or use `_`)."
     }
     if code == "K0215" {
-        return "Recursive function or `spec fn` without `decreases`. Add a termination measure: an Int expression over the parameters that is non-negative and strictly smaller at every recursive call, or a value of a recursive type whose parts are passed to every recursive call."
+        return "Recursive function or `spec fn` without `decreases`. Add a termination measure: an Int expression over the parameters that is non-negative and strictly smaller at every recursive call, or a value of a recursive type whose parts are passed to every recursive call. Also a contract that calls its own function, directly or through other contracts: say what the function returns with a `spec fn` instead."
     }
     if code == "K0216" {
         return "`extern fn` outside the standard library. Extern functions are implemented by the runtime and only std packages may declare them."
@@ -92,7 +92,7 @@ pub fn explanation(code: Str) -> Str {
         return "`==` in a specification on a type whose equality recurses through an array (an enum holding an array of itself). Its termination cannot be shown yet; compare the parts you need with a recursive spec fn of your own."
     }
     if code == "K0227" {
-        return "Misused function value. A function type `fn(A) -> R` can only be the type of a parameter of an ordinary function or spec fn; a function literal `fn(x: A) -> R { return e }` or a function's name can only be passed as an argument for such a parameter, and a parameter of function type can only be called or passed on. Function literals are pure: they cannot use `Io` or another function value. Generic functions and functions with `inout` parameters cannot be passed; wrap the call in a function literal."
+        return "Misused function value. A function type `fn(A) -> R` can only be the type of a parameter of an ordinary function or spec fn; a function literal `fn(x: A) -> R { return e }` or a function's name can only be passed as an argument for such a parameter, and a parameter of function type can only be called or passed on. Function literals are pure: they cannot use `Io` or another function value, nor call a function whose result depends on whether a task was cancelled in time. Generic functions and functions with `inout` parameters cannot be passed; wrap the call in a function literal."
     }
     if code == "K0229" {
         return "Misused scope, task or channel: inside `scope s { ... }`, `let t = s.spawn(f, x)` starts a task whose `f` returns a value, and the statement `s.spawn(f, x)` starts a task without a handle whose `f` returns nothing; `f` must name a function without `inout` parameters (it may take capabilities the spawner holds), and a channel given to a task without a handle must be made directly in the scope's body or outside it; a task can only be awaited (`t.await`) and a scope only used as `s.spawn(...)` or `s.cancel()`: neither can be stored, returned, passed or captured, so no task outlives its scope. Tasks and scopes cannot appear in specifications."
@@ -155,7 +155,7 @@ pub fn explanation(code: Str) -> Str {
         return "Verification failed: the SMT solver found a counterexample to a proof obligation."
     }
     if code == "K0302" {
-        return "Verification inconclusive: the SMT solver used up its resource limit or returned unknown. The limit is counted in the solver's own steps, not in time (1000 per millisecond of `--timeout MS`, so 10,000,000 by default, and 30 times that for queries with floating-point terms), so the same Z3 gives the same verdict on every machine. Strengthen invariants or split the function. Raising `--timeout` also raises the limit, and `kei cert` records it as an escape hatch."
+        return "Verification inconclusive: the SMT solver used up its resource limit or returned unknown. The limit is counted in the solver's own steps, not in time (1000 per millisecond of `--timeout MS`, so 10,000,000 by default, and 30 times that for queries with floating-point terms), so the same Z3 gives the same verdict on every machine. Strengthen invariants or split the function. Raising `--timeout` also raises the limit, and `kei cert` records it as an escape hatch. If the message shows an error of the solver instead, `kei` asked it something malformed: that is a defect of `kei`, not of the program, so please report it."
     }
     if code == "K0303" {
         return "SMT solver not found. Install z3 or set KEI_Z3."
@@ -206,7 +206,7 @@ pub struct Reason {
 pub fn reasons() -> [Reason] {
     var rs = array(0, Reason { code: "", name: "", meaning: "" })
     rs = push(rs, Reason { code: "K0208", name: "spec_only_in_code", meaning: "a specification-only construct (`spec fn`, `pre`) used in code" })
-    rs = push(rs, Reason { code: "K0208", name: "impure_in_spec", meaning: "a function that takes a capability, `println`, or a function that changes its `inout` arguments, used in a specification" })
+    rs = push(rs, Reason { code: "K0208", name: "impure_in_spec", meaning: "a function that takes a capability, `println`, a function that changes its `inout` arguments, or one whose result depends on whether a task was cancelled in time, used in a specification" })
     rs = push(rs, Reason { code: "K0208", name: "not_expression_body", meaning: "a function whose body is not `{ return <expr> }` used in a specification, which cannot unfold it" })
     rs = push(rs, Reason { code: "K0208", name: "lemma_call", meaning: "a lemma called inside an expression instead of as a statement" })
     rs = push(rs, Reason { code: "K0229", name: "binding", meaning: "a scope, task or channel bound the wrong way (`var` instead of `let`, a spawn or `channel` not in a `let` of its own, `cancel()` not a statement)" })

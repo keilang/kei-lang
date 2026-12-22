@@ -717,7 +717,7 @@ fn flat_ty(nodes: [parse.Node], c: Int) -> Str
 // Mark the nodes of the subtrees rooted at `roots`. (After `?` is lowered a
 // block can refer to later nodes, so this walks the edges instead of
 // relying on children coming first.)
-fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
+pub fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
     var marked = array(len(p.nodes), false)
     // the marked nodes, in the order they were found
     var found = array(0, 0)

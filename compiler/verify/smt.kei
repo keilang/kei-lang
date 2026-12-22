@@ -749,7 +749,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         invariant 1 <= i
         decreases len(g.decls) - i
     {
-        if i < len(used) && used[i] {
+        if i < len(used) && used[i] && !in_definitions(g, i) {
             mark_type(g.prog, g.decls[i].ty, &nd, 1000000)
             decl_buf = decl_buf + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
         }
@@ -836,7 +836,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
     if need_str {
         hdr = hdr + str_prelude_proof()
     }
-    hdr = hdr + rec_proof + decl_buf
+    hdr = hdr + definition_literals(g, false) + rec_proof + decl_buf
     if len(pvs0) == 1 {
         var one = hdr
         // under a seed, in the order of its keys (any order is as good)
@@ -996,16 +996,43 @@ fn exact_header(g: G, timeout_ms: Int) -> Str {
     all.all = true
     var h = "(reset)\n(set-option :produce-models true)\n" + perturb_options(g.prog.seed) + limits(timeout_ms, uses_fp(g))
     h = h + "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional false)\n"
-    h = h + datatypes(g.prog, all) + prelude() + str_prelude() + fapp_decls(g) + g.rec_defs
+    h = h + datatypes(g.prog, all) + prelude() + str_prelude() + definition_literals(g, true) + fapp_decls(g) + g.rec_defs
     var i = 1
     while i < len(g.decls)
         invariant 1 <= i
         decreases len(g.decls) - i
     {
-        h = h + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
+        if !in_definitions(g, i) {
+            h = h + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
+        }
         i = i + 1
     }
     return h
+}
+
+// The constants of the long string literals in the definitions, which have to
+// come before them, with the length of each or, if `full`, its bytes.
+fn definition_literals(g: G, full: Bool) -> Str {
+    var o = ""
+    for i in 0..len(g.def_lits) {
+        let j = g.def_lits[i]
+        if 0 <= j && j < len(g.slit_facts) && j < len(g.slit_names) {
+            let fact = if full { g.slit_facts[j].full } else { g.slit_facts[j].lenf }
+            o = o + "(declare-const " + g.slit_names[j] + " Str)\n(assert " + fact_text(g, fact) + ")\n"
+        }
+    }
+    return o
+}
+
+// Whether constant i is declared there.
+fn in_definitions(g: G, i: Int) -> Bool {
+    for k in 0..len(g.def_lits) {
+        let j = g.def_lits[k]
+        if 0 <= j && j < len(g.slit_facts) && g.slit_facts[j].cid == i {
+            return true
+        }
+    }
+    return false
 }
 
 fn append_exact_assumptions(g: G, v: Vc, inout out: Str) {

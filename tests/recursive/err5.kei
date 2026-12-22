@@ -1,0 +1,9 @@
+// A contract that depends on itself says nothing (ADR 0105).
+fn next(n: Int) -> Int
+    ensures result == next(n) + 1
+    decreases 0
+{
+    return 5
+}
+
+fn main() {}
