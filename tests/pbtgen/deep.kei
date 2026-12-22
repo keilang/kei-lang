@@ -1,0 +1,19 @@
+// `down` recurses as deep as its input says, further than any stack goes;
+// `flat` is tested all the same.
+fn down(n: Int) -> Int
+    requires 0 <= n && n <= 1000000000
+    ensures result == n
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return down(n - 1) + 1
+}
+
+fn flat(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == n + 1
+{
+    return n + 1
+}

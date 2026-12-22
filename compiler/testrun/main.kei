@@ -8,8 +8,9 @@
 // KEI is the `kei` to test (default: `kei` in PATH), DIR the root of the
 // repository (default: the current directory), N how many cases run at
 // once (default 4). --timings prints per-case milliseconds to stderr.
-// --shard I/N selects one of N disjoint slices (1-based), before any
-// FILTERs, which match substrings of a file or case name. It prints one line per
+// --shard I/N selects one of N disjoint slices (1-based), each with its share
+// of the long cases, before any FILTERs, which match substrings of a file or
+// case name. It prints one line per
 // failed case with what differed, then the counts, and exits with status 1
 // if a case failed or no case ran.
 //
@@ -27,8 +28,8 @@
 //    "stdout_has": ["..."], "stdout_lacks": ["..."],
 //    "stderr_has": ["..."], "stderr_lacks": ["..."],
 //    "json": {...},                    standard output is JSON matching this
-//    "alone": true}                    run it after the others, with nothing
-//                                      beside it (a proof near its time limit)
+//    "long": true}                     it takes minutes: start it before the
+//                                      others, which then run beside it
 //
 // A JSON pattern matches a value when they are equal, except that an object
 // pattern only names the members it cares about, and an object
@@ -572,9 +573,10 @@ struct Report {
     text: Str,
 }
 
-// Whether a case runs alone, after the others.
-fn alone(c: Case) -> Bool {
-    match json.get(c.expect, "alone") {
+// Whether a case takes minutes. Such cases start before the others: one that
+// started near the end would keep the runner waiting with idle workers.
+fn long(c: Case) -> Bool {
+    match json.get(c.expect, "long") {
         Some(v) => {
             return json.as_bool(v) == Some(true)
         }
@@ -594,7 +596,7 @@ fn report_text(c: Case, r: Ran) -> Str {
 }
 
 // Every worker pulls the next index as soon as its previous case ends.
-// Only the coordinator prints failures, in the original order.
+// Only the coordinator prints failures, in the order the cases started.
 fn feed(tx: Send<Int>, n: Int) {
     var i = 0
     while i < n
@@ -740,10 +742,12 @@ fn main(io: Io) {
     }
     var todo = array(0, Case { file: "", name: "", args: [], script: "", env: [], input: "", expect: json.Null })
     todo = []
-    var solo = todo
+    var short = todo
     // fs.list is sorted. Stripe individual cases across runners, so even
-    // adjacent slow cases in one file can be worked on at the same time.
+    // adjacent slow cases in one file can be worked on at the same time; the
+    // long ones on their own, so that no runner gets most of them.
     var slot = 1
+    var long_slot = 1
     var failed = 0
     var k = 0
     while k < len(names)
@@ -764,14 +768,17 @@ fn main(io: Io) {
                         invariant 0 <= j
                         decreases len(cs.cases) - j
                     {
-                        if slot == shard && selected(cs.cases[j], filters) {
-                            if alone(cs.cases[j]) {
-                                solo = push(solo, cs.cases[j])
-                            } else {
+                        if long(cs.cases[j]) {
+                            if long_slot == shard && selected(cs.cases[j], filters) {
                                 todo = push(todo, cs.cases[j])
                             }
+                            long_slot = if long_slot < shards { long_slot + 1 } else { 1 }
+                        } else {
+                            if slot == shard && selected(cs.cases[j], filters) {
+                                short = push(short, cs.cases[j])
+                            }
+                            slot = if slot < shards { slot + 1 } else { 1 }
                         }
-                        slot = if slot < shards { slot + 1 } else { 1 }
                         j = j + 1
                     }
                 }
@@ -783,10 +790,18 @@ fn main(io: Io) {
         }
         k = k + 1
     }
+    k = 0
+    while k < len(short)
+        invariant 0 <= k
+        decreases len(short) - k
+    {
+        todo = push(todo, short[k])
+        k = k + 1
+    }
     // zig builds its C library the first time it compiles for a set of
     // flags and says so on standard error: let that happen here, before
     // the cases compare their output
-    if len(todo) > 0 || len(solo) > 0 {
+    if len(todo) > 0 {
         let warm = os.run_io(io, ["sh", "-c", warm_script(), "warm", kei], "")
     }
     let ran = len(todo)
@@ -826,19 +841,6 @@ fn main(io: Io) {
                 got = got + 1
             }
         }
-    }
-    // the cases that run alone, one after another
-    k = 0
-    while k < len(solo)
-        invariant 0 <= k
-        decreases len(solo) - k
-    {
-        let r = timed_case(io, kei, root, root + "/target/testrun-stderr-0", solo[k], k)
-        if timings {
-            timing(io, solo[k], r.ms)
-        }
-        reports = push(reports, r.text)
-        k = k + 1
     }
     k = 0
     while k < len(reports)

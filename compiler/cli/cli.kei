@@ -28,7 +28,7 @@ pub fn front(io: Io, path: Str) -> Front {
     var notes = array(0, "")
     let res = resolve(io, path)
     if !res.ok {
-        return Front { ok: false, core: "", notes: notes, diags: [res.diag], units: [], warns: none }
+        return no_front(res.diag)
     }
     match load.load_with(io, path, res.deps, res.in_module) {
         load.Loaded(units) => {
@@ -54,6 +54,11 @@ pub fn front(io: Io, path: Str) -> Front {
             return Front { ok: false, core: "", notes: notes, diags: ds, units: [], warns: none }
         }
     }
+}
+
+// What a program that could not be loaded gives: `d` says why.
+fn no_front(d: load.Diag) -> Front {
+    return Front { ok: false, core: "", notes: array(0, ""), diags: [d], units: [], warns: [] }
 }
 
 // The diagnostics with their source lines and repairs.

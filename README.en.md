@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | 
 
 `install.sh` downloads the archive for your system from [Releases](https://github.com/keilang/kei-lang/releases), checks its SHA-256, unpacks it into `~/.kei/install` and links `~/.local/bin/kei` (change these with `KEI_INSTALL`, `KEI_BIN` and `KEI_VERSION`). Each release also carries a Homebrew formula, `kei.rb`. `kei` uses the Z3 and Zig beside it before any on the PATH (`KEI_Z3` and `KEI_CC` override them).
 
-The first time Zig compiles for a target and set of flags, it builds the C library (musl on Linux) into its cache. On a 4-core Linux machine, the first `kei verify` in a new environment (running a counterexample included) took about 22 s, nearly all of it for this; later runs take 0.4 s. `install.sh` does this step at the end (`KEI_NO_WARM=1` skips it), and `kei` prints `note: zig is building the C library ...` on standard error whenever the step is needed.
+The first time Zig compiles for a target and CPU level, it builds the C library (musl on Linux) into its cache. `kei build` and `kei test` share it, and on Linux a kernel update does not make Zig build it again. On a 4-core Linux machine, the first `kei verify` in a new environment (running a counterexample included) took about 22 s, nearly all of it for this; later runs take 0.4 s. `install.sh` does this step at the end (`KEI_NO_WARM=1` skips it), and `kei` prints `note: zig is building the C library ...` on standard error whenever the step is needed.
 
 Release archives are reproducible: building the same tag twice produces the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3) and attestations of its build provenance and SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; releases after v0.3.0). With the GitHub CLI, you can check that a downloaded archive was built by this repository's release workflow:
 
@@ -154,7 +154,7 @@ kei spec-lock lib                  # freeze the public contracts in lib/kei.spec
 | `kei get <module>[@version]` | add, upgrade or downgrade a dependency |
 | `kei mod tidy` / `download` / `verify` / `graph` | tidy, download, verify checksums, print the graph |
 
-`path` is a `.kei` file or a package directory; `./...` covers every package below. Every command supports `--json`.
+`path` is a `.kei` file or a package directory. `check`, `verify`, `test` and `cert` take any number of them, and `./...` covers every package below. Every command supports `--json`.
 
 ## Using Kei from AI agents (MCP)
 
@@ -505,7 +505,7 @@ kei build compiler/testrun -o target/testrun && target/testrun   # every case in
 kei --smt examples/verified.kei                    # show the generated SMT scripts
 KEI_TRACE=1 kei verify compiler/gen               # show proof time per function and verification cache hits
 KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratch without the verification cache
-kei verify std/strmap --stability 5 --timeout 3000 # prove 5 times with different seeds and fact orders; report unstable functions
+kei verify std/strmap --stability 5 --timeout 3000 # prove 5 times with different seeds and fact orders; report unstable functions (--shard 1/2 and 2/2 split the functions between two runs)
 kei verify examples/bugs.kei --save-regressions    # run each counterexample and save confirmed failing inputs as regression tests
 kei verify examples/search.kei --spec-check        # report contradictory requires, trivial ensures and mutants that still verify
 kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/fuzz-run  # check the compiler and the verifier on 1,000 random programs (fuzzing)

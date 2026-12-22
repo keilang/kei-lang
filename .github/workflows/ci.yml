@@ -18,12 +18,14 @@ jobs:
   test-linux:
     name: Linux cases (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    permissions:
+    permissions: &read
       contents: read
+      # for the image of ./.github/actions/tools
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        shard: [1/3, 2/3, 3/3]
     steps: &test-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,26 +36,25 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - name: Install z3 and zig
-        run: |
-          python -m pip install z3-solver==5.5.0.0 ziglang
-          # Avoid starting Python for every zig env and zig cc.
-          python -c 'import sysconfig; print(sysconfig.get_path("scripts"))' >> "$GITHUB_PATH"
-          python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
-      - run: z3 --version && zig version
+      - uses: ./.github/actions/tools
       # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
-      # version matches lean::TOOLCHAIN
-      - name: Install Lean 4
-        if: runner.os == 'Linux'
+      # version matches lean::TOOLCHAIN. It is fetched while kei is built.
+      - name: Bootstrap kei from the seed, and install Lean 4
+        shell: bash
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/lean.zip" https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.zip
-          unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
-          rm "$RUNNER_TEMP/lean.zip"
-          echo "KEI_LEAN=$RUNNER_TEMP/lean-4.36.0-linux" >> "$GITHUB_ENV"
-          echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/lean-4.36.0-linux/bin/lean" --version
-      - name: Bootstrap kei from the seed
-        run: sh tools/bootstrap.sh target/kei
+          lean="$RUNNER_TEMP/lean-4.36.0-linux"
+          if [ "$RUNNER_OS" = Linux ]; then
+            (
+              curl -sSfL -o "$RUNNER_TEMP/lean.zip" https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.zip
+              unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
+              rm "$RUNNER_TEMP/lean.zip"
+              "$lean/bin/lean" --version
+            ) &
+            echo "KEI_LEAN=$lean" >> "$GITHUB_ENV"
+            echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
+          fi
+          sh tools/bootstrap.sh target/kei
+          [ "$RUNNER_OS" != Linux ] || wait "$!"
       # the kei built from the seed writes the seed again, byte for byte, on
       # Linux and on macOS: the seed is up to date and the C is the same
       - name: The seed is a fixed point
@@ -81,8 +82,7 @@ jobs:
   test-macos:
     name: macOS cases (${{ matrix.shard }})
     runs-on: macos-latest
-    permissions:
-      contents: read
+    permissions: *read
     strategy:
       fail-fast: false
       matrix:
@@ -114,20 +114,14 @@ jobs:
   # verify; .github/workflows/fuzz.yml runs 100,000 new ones every night
   fuzz:
     runs-on: ubuntu-latest
+    permissions: *read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install z3 and zig
-        run: |
-          python -m pip install z3-solver==5.5.0.0 ziglang
-          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
-          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/tools
+        id: tools
       - run: sh tools/bootstrap.sh target/kei
       - name: Fuzz the compiler (1,000 programs)
         run: |
@@ -146,6 +140,22 @@ jobs:
         with:
           name: fuzz-run
           path: target/fuzz-run
+      # Here because no other job waits for this one, and it uses every C
+      # library that CI needs. A pull request makes the image only to try the
+      # script, when main has none for it; nothing uses what it made.
+      - name: Make the image of z3, zig and its C libraries
+        id: image
+        if: github.event_name == 'push' || steps.tools.outputs.image != 'true'
+        run: sh .github/actions/tools/tools.sh make target/kei "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && steps.image.outputs.name != ''
+        with:
+          name: ${{ steps.image.outputs.name }}
+          path: ${{ runner.temp }}/kei-tools.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
 
   # Assurance gate (roadmap V10): strict verification of the standard library
   # and the self-hosted compiler, and on pull requests a certificate diff
@@ -155,8 +165,7 @@ jobs:
   # Build once so every shard and the final manifest use the same kei.
   assurance-build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: *read
     steps:
       - &assurance-checkout
         uses: actions/checkout@v4
@@ -168,15 +177,7 @@ jobs:
         with:
           python-version: "3.12"
       - &assurance-tools
-        name: Install z3 and zig
-        run: |
-          python -m pip install z3-solver==5.5.0.0 ziglang==0.17.1
-          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
-          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/tools
       - run: sh tools/bootstrap.sh target/kei
       - name: Formatting
         run: ./target/kei fmt --check .
@@ -191,12 +192,11 @@ jobs:
   assurance-cert:
     needs: assurance-build
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: *read
     strategy:
       fail-fast: false
       matrix:
-        shard: [cli, front, compiler, std]
+        shard: [cli, compiler, std]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -220,21 +220,38 @@ jobs:
           overwrite: true
           retention-days: 2
 
-  # Runs beside the certificate shards so that it does not delay them.
+  # Runs beside the certificate shards so that it does not delay them. Each
+  # part proves its half of the functions of every changed package.
   assurance-stability:
     needs: assurance-build
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: *read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
     steps:
       - *assurance-checkout
       - *assurance-python
       - *assurance-tools
       - *assurance-kei
+      # The checkout is GitHub's merge of the pull request into the base
+      # branch, so its first parent is the commit to compare with. The
+      # event's base.sha is an older commit when the base branch has moved
+      # since the pull request last took it in.
+      - &pull-request-base
+        name: The commit this pull request is merged into
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"
+          git merge-base --is-ancestor HEAD^1 "origin/$GITHUB_BASE_REF"
+          echo "BASE_SHA=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"
       - name: Stability of the changed packages
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PART: ${{ matrix.part }}
         run: |
           chmod +x target/kei
           git diff --name-only "$BASE_SHA...HEAD" -- 'std/*.kei' 'compiler/*.kei' |
@@ -244,7 +261,7 @@ jobs:
               [ -d "$p" ] || continue
               # Packages with OS calls are checked through their importers.
               if grep -qE '^[[:space:]]*(pub[[:space:]]+)?extern[[:space:]]+fn' "$p"/*.kei; then continue; fi
-              ./target/kei verify "$p" --stability 3 --no-replay
+              ./target/kei verify "$p" --stability 3 --shard "$PART" --no-replay
             done
         shell: bash
 
@@ -257,18 +274,16 @@ jobs:
   seed:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: *read
     outputs:
       rebuilt: ${{ steps.rebuild.outputs.rebuilt }}
     steps:
       - *assurance-checkout
       - *assurance-python
       - *assurance-tools
+      - *pull-request-base
       - name: Rebuild the seed from the seed of the base
         id: rebuild
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           seed=compiler/seed/keifront.c
           if git diff --quiet "$BASE_SHA" HEAD -- "$seed"; then
@@ -298,8 +313,6 @@ jobs:
       actions: read
       pull-requests: write
       statuses: write
-    env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
       - name: Require all shards
         if: ${{ always() && (needs.assurance-build.result != 'success' || needs.assurance-cert.result != 'success' ||
@@ -330,11 +343,10 @@ jobs:
           overwrite: true
           retention-days: 30
       - *assurance-tools
-      - name: Pin the base of the merge checkout
+      - *pull-request-base
+      - name: Check out the base
         if: github.event_name == 'pull_request'
         run: |
-          test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
-          test "$(git merge-base HEAD "$BASE_SHA")" = "$BASE_SHA"
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           mkdir "$RUNNER_TEMP/base-certs"
       - name: Look up certificates from the push to main
@@ -406,6 +418,7 @@ jobs:
   install:
     name: install (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions: *read
     env:
       KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
     strategy:
@@ -420,13 +433,7 @@ jobs:
         with:
           python-version: "3.12"
       # zig makes the static musl binary on Linux
-      - name: Install zig
-        run: |
-          python -m pip install ziglang==0.17.1
-          mkdir -p "$HOME/.local/bin"
-          printf '#!/bin/sh\nexec %s -m ziglang "$@"\n' "$(command -v python)" > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/tools
       - run: sh tools/bootstrap.sh target/kei
       - run: python3 tools/package.py ${{ matrix.target }} v0.0.0-ci target/kei dist
       # roadmap R4: a second build from a fresh checkout gives the same

@@ -20,6 +20,12 @@ struct SeedAsk {
     types: [Str],
 }
 
+// Whether a text names a recursive definition: a recursive spec fn, or the
+// facts or the size of a recursive type.
+fn names_rec(t: Str) -> Bool {
+    return contains(t, "|sf_") || contains(t, "|wf_") || contains(t, "|ks_")
+}
+
 fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
     var types = array(0, "")
     let fi = find_fn(prog, name)
@@ -46,19 +52,21 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
     if len(g.params) == 0 {
         return SeedAsk { script: "", types: types }
     }
-    prepare_rec(&g, fuel)
-    var all = need_none(prog)
-    all.all = true
-    var s = "(set-option :produce-models true)\n(set-option :timeout 1500)\n"
-    s = s + datatypes(prog, all) + prelude() + str_prelude() + fapp_decls(g) + g.rec_defs
-    i = 1
-    while i < len(g.decls)
-        invariant 1 <= i
-        decreases len(g.decls) - i
+    // what the solver is told of each question: what `requires` and the
+    // parameters' types say
+    var facts = ""
+    i = 0
+    while i < len(st.assume)
+        invariant 0 <= i
+        decreases len(st.assume) - i
     {
-        s = s + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
+        let fid = st.assume[i]
+        if 0 <= fid && fid < len(g.facts) {
+            facts = facts + "(assert " + g.facts[fid].text + ")\n"
+        }
         i = i + 1
     }
+    var lits = ""
     i = 0
     while i < len(g.slit_facts)
         invariant 0 <= i
@@ -66,10 +74,36 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
     {
         let fid = g.slit_facts[i].full
         if 0 <= fid && fid < len(g.facts) {
-            s = s + "(assert " + g.facts[fid].text + ")\n"
+            lits = lits + "(assert " + g.facts[fid].text + ")\n"
         }
         i = i + 1
     }
+    // and only the definitions that takes: the solver reads the script of
+    // most functions many times as fast without the types and the recursive
+    // functions of the whole program
+    if names_rec(facts + lits + fapp_decls(g)) {
+        prepare_rec(&g, fuel)
+    }
+    let defs = fapp_decls(g) + g.rec_defs
+    var consts = ""
+    var nd = need_none(prog)
+    i = 1
+    while i < len(g.decls)
+        invariant 1 <= i
+        decreases len(g.decls) - i
+    {
+        mark_type(prog, g.decls[i].ty, &nd, fuel)
+        consts = consts + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
+        i = i + 1
+    }
+    mark_text(prog, facts, &nd)
+    mark_text(prog, lits, &nd)
+    mark_text(prog, defs, &nd)
+    var s = "(set-option :produce-models true)\n(set-option :timeout 1500)\n" + datatypes(prog, nd) + prelude()
+    if nd.str {
+        s = s + str_prelude()
+    }
+    s = s + defs + consts + lits
     var names = ""
     i = 0
     while i < len(g.params)
@@ -87,20 +121,9 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
         invariant 0 <= t
         decreases len(targets) - t
     {
-        s = s + "(push 1)\n"
-        var k = 0
-        while k < len(st.assume)
-            invariant 0 <= k
-            decreases len(st.assume) - k
-        {
-            let fid = st.assume[k]
-            if 0 <= fid && fid < len(g.facts) {
-                s = s + "(assert " + g.facts[fid].text + ")\n"
-            }
-            k = k + 1
-        }
+        s = s + "(push 1)\n" + facts
         var dist = ""
-        k = 0
+        var k = 0
         while k < len(g.params) && k < len(targets[t].vs)
             invariant 0 <= k
             decreases len(g.params) - k

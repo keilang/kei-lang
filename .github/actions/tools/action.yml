@@ -1,0 +1,21 @@
+name: Z3 and zig
+description: >-
+  Puts z3 and zig on the PATH: on Linux from the image that CI made on main,
+  with the C libraries zig has built for kei (see tools.sh). The job needs the
+  permission `actions: read` to fetch it; without an image, both tools come
+  from PyPI.
+outputs:
+  image:
+    description: "`true` when the tools come from an image"
+    value: ${{ steps.get.outputs.image }}
+runs:
+  using: composite
+  steps:
+    - name: Z3 and zig
+      id: get
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: sh .github/actions/tools/tools.sh get
+    - shell: bash
+      run: z3 --version && zig version

@@ -16,7 +16,7 @@ static int kei_mldsa_level(int64_t level) {
 }
 /* The public key followed by the secret key, from a 32-byte seed (the xi of
    ML-DSA.KeyGen_internal). */
-static kei_arr *kei_x_crypto_mldsa_keygen(int64_t level, kei_arr *seed) {
+KEI_LINKED kei_arr *kei_x_crypto_mldsa_keygen(int64_t level, kei_arr *seed) {
     int l = kei_mldsa_level(level);
     if (seed->len != 32) kei_fail("mldsa: bad seed length", 0);
     uint8_t pk[2592], sk[4896];
@@ -25,7 +25,7 @@ static kei_arr *kei_x_crypto_mldsa_keygen(int64_t level, kei_arr *seed) {
                    : kei_mldsa87_keypair_internal(pk, sk, seed->data);
     if (r != 0) kei_fail("mldsa: key generation failed", 0);
     int64_t np = kei_mldsa_pk_len[l], ns = kei_mldsa_sk_len[l];
-    kei_arr *o = kei_crypto_out(np + ns);
+    kei_arr *o = kei_arr_alloc(np + ns, 1, 0);
     memcpy(o->data, pk, (size_t)np);
     memcpy(o->data + np, sk, (size_t)ns);
     kei_mldsa_wipe(sk, sizeof sk);
@@ -36,7 +36,7 @@ static kei_arr *kei_x_crypto_mldsa_keygen(int64_t level, kei_arr *seed) {
    astronomically unlikely case that the rejection loop runs out of
    attempts, or "" for a secret key of the wrong length.
    M' = 0 || len(ctx) || ctx || msg, as in ML-DSA.Sign. */
-static kei_arr *kei_x_crypto_mldsa_sign(int64_t level, kei_arr *sk, kei_arr *msg, kei_arr *ctx, kei_arr *rnd) {
+KEI_LINKED kei_arr *kei_x_crypto_mldsa_sign(int64_t level, kei_arr *sk, kei_arr *msg, kei_arr *ctx, kei_arr *rnd) {
     int l = kei_mldsa_level(level);
     if (ctx->len > 255 || rnd->len != 32) kei_fail("mldsa: bad context or randomness length", 0);
     if (sk->len != kei_mldsa_sk_len[l]) return kei_str_lit("", 0);
@@ -51,14 +51,14 @@ static kei_arr *kei_x_crypto_mldsa_sign(int64_t level, kei_arr *sk, kei_arr *msg
                    : kei_mldsa87_signature_internal(sig, msg->data, mlen, pre, prelen, rnd->data, sk->data, 0);
     if (r != 0) return kei_str_lit("", 0);
     int64_t n = kei_mldsa_sig_len[l];
-    kei_arr *o = kei_crypto_out(n);
+    kei_arr *o = kei_arr_alloc(n, 1, 0);
     memcpy(o->data, sig, (size_t)n);
     return o;
 }
 /* The public key that belongs to the secret key `sk`, or "" when `sk` is
    not a well-formed secret key of this level (wrong length, coefficients
    out of range, or a public-key hash tr that does not match). */
-static kei_arr *kei_x_crypto_mldsa_public_of(int64_t level, kei_arr *sk) {
+KEI_LINKED kei_arr *kei_x_crypto_mldsa_public_of(int64_t level, kei_arr *sk) {
     int l = kei_mldsa_level(level);
     if (sk->len != kei_mldsa_sk_len[l]) return kei_str_lit("", 0);
     uint8_t pk[2592];
@@ -67,13 +67,13 @@ static kei_arr *kei_x_crypto_mldsa_public_of(int64_t level, kei_arr *sk) {
                    : kei_mldsa87_pk_from_sk(pk, sk->data);
     if (r != 0) return kei_str_lit("", 0);
     int64_t n = kei_mldsa_pk_len[l];
-    kei_arr *o = kei_crypto_out(n);
+    kei_arr *o = kei_arr_alloc(n, 1, 0);
     memcpy(o->data, pk, (size_t)n);
     return o;
 }
 /* Whether `sig` is a valid signature of `msg` under context `ctx` and the
    public key `pk`. Anything of the wrong length is simply invalid. */
-static bool kei_x_crypto_mldsa_verify(int64_t level, kei_arr *pk, kei_arr *msg, kei_arr *ctx, kei_arr *sig) {
+KEI_LINKED bool kei_x_crypto_mldsa_verify(int64_t level, kei_arr *pk, kei_arr *msg, kei_arr *ctx, kei_arr *sig) {
     int l = kei_mldsa_level(level);
     if (pk->len != kei_mldsa_pk_len[l] || sig->len != kei_mldsa_sig_len[l] || ctx->len > 255) return false;
     size_t mlen = (size_t)msg->len, clen = (size_t)ctx->len;

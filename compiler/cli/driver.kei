@@ -134,7 +134,7 @@ fn usage() -> Str {
     u = u + "\n"
     u = u + "usage: kei <command> [path] [flags]\n"
     u = u + "  path is a .kei file or a package directory (default: .);\n"
-    u = u + "  `dir/...` runs check/verify/test/cert on every package below dir\n"
+    u = u + "  check, verify, test and cert take several, and `dir/...` for every package below dir\n"
     u = u + "\n"
     u = u + "build and check:\n"
     u = u + "  kei check  [path] [--json]                  parse and type-check\n"
@@ -144,6 +144,7 @@ fn usage() -> Str {
     u = u + "                                              failing loops get proved invariant candidates, --no-suggest skips)\n"
     u = u + "  kei verify [path] --stability N [--json]    prove N times under different solver seeds and fact\n"
     u = u + "                                              orders; fails when a result changes between runs\n"
+    u = u + "                                              (--shard I/N: only part I of N of the functions)\n"
     u = u + "  kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,\n"
     u = u + "                                              ensures that ask nothing, body mutations that still verify\n"
     u = u + "  kei test   [path] [--json] [-n N] [--seed S]\n"
@@ -230,6 +231,7 @@ struct Opts {
     seed: Str,
     strict: Bool,
     stability: Int,
+    shard: Str,
     spec_check: Bool,
     no_replay: Bool,
     no_suggest: Bool,
@@ -246,7 +248,7 @@ struct Opts {
 // (ADR 0054), refused by --strict.
 fn default_opts(io: Io) -> Opts {
     let s = os.env(io, "KEI_STRICT")
-    return Opts { json: false, timeout: "10000", out: "", no_verify: false, allow_tested: false, target: "", emit_c: false, cpu: "", n: "1000", seed: "42", strict: s != "" && s != "0", stability: 0, spec_check: false, no_replay: false, no_suggest: false, save_regressions: false, dry_run: false, depth: "10", max_states: "1000000", sequences: "10000", steps: "20", simulate: false }
+    return Opts { json: false, timeout: "10000", out: "", no_verify: false, allow_tested: false, target: "", emit_c: false, cpu: "", n: "1000", seed: "42", strict: s != "" && s != "0", stability: 0, shard: "", spec_check: false, no_replay: false, no_suggest: false, save_regressions: false, dry_run: false, depth: "10", max_states: "1000000", sequences: "10000", steps: "20", simulate: false }
 }
 
 // A `u64` in decimal as Rust reads it (an optional `+`, then digits, at most
@@ -400,7 +402,7 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
     if cmd == "mod" {
         return mod_cmd(io, rest)
     }
-    var path = ""
+    var paths = array(0, "")
     var o = default_opts(io)
     var i = 0
     while i < len(rest)
@@ -409,7 +411,7 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
     {
         let a = rest[i]
         var v = ""
-        let takes = a == "--timeout" || a == "--stability" || a == "-o" || a == "--target" || a == "--cpu" || a == "-n" || a == "--seed" || a == "--depth" || a == "--max-states" || a == "--sequences" || a == "--steps"
+        let takes = a == "--timeout" || a == "--stability" || a == "--shard" || a == "-o" || a == "--target" || a == "--cpu" || a == "-n" || a == "--seed" || a == "--depth" || a == "--max-states" || a == "--sequences" || a == "--steps"
         if takes {
             if i + 1 >= len(rest) {
                 os.eprint(io, "missing value for " + a + "\n")
@@ -446,6 +448,12 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
                     o.stability = 1
                 }
             }
+        } else if a == "--shard" {
+            if shard_text(shard_arg(v)) != v {
+                os.eprint(io, "--shard takes I/N, part I of N (1 <= I <= N)\n")
+                return 2
+            }
+            o.shard = v
         } else if a == "-o" {
             o.out = v
         } else if a == "--no-verify" {
@@ -484,12 +492,12 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
             os.eprint(io, "unknown flag " + a + "\n\n" + usage() + "\n")
             return 2
         } else {
-            path = a
+            paths = push(paths, a)
         }
         i = i + 1
     }
-    if path == "" {
-        path = "."
+    if len(paths) == 0 {
+        paths = ["."]
     }
     if o.strict {
         var refused = array(0, "")
@@ -513,57 +521,38 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
             return 1
         }
     }
-    // `dir/...` runs check/verify/test/cert on every package under dir (like Go)
-    var root = ""
-    var many = false
-    if path == "..." {
-        root = "."
-        many = true
-    } else if len(path) >= 4 && substr(path, len(path) - 4, len(path)) == "/..." {
-        root = substr(path, 0, len(path) - 4)
-        if root == "" {
-            root = "."
-        }
-        many = true
+    if o.shard != "" && (cmd != "verify" || o.stability == 0) {
+        os.eprint(io, "--shard goes with `kei verify --stability`\n")
+        return 2
     }
-    if many {
+    // check, verify, test and cert take any number of packages, and
+    // `dir/...` is every package under dir (like Go)
+    let path = paths[0]
+    if len(paths) > 1 || tree_root(path) != "" {
         if cmd != "check" && cmd != "verify" && cmd != "test" && cmd != "cert" {
-            os.eprint(io, "`" + cmd + "` takes a single package, not `" + path + "`\n")
+            os.eprint(io, "`" + cmd + "` takes a single package, not `" + joined(paths, " ") + "`\n")
             return 2
         }
-        let pkgs = package_dirs(io, root)
-        if len(pkgs) == 0 {
-            os.eprint(io, "no packages under " + root + "\n")
-            return 1
-        }
-        if cmd == "verify" && o.stability == 0 && !o.spec_check {
-            return verify_paths(io, pkgs, true, o)
-        }
-        var code = 0
+        var pkgs = array(0, "")
         var p = 0
-        while p < len(pkgs)
+        while p < len(paths)
             invariant 0 <= p
-            decreases len(pkgs) - p
+            decreases len(paths) - p
         {
-            if !o.json {
-                os.eprint(io, "== " + pkgs[p] + "\n")
-            }
-            var c = 0
-            if cmd == "check" {
-                c = check_one(io, pkgs[p], o)
-            } else if cmd == "verify" {
-                c = verify_one(io, pkgs[p], o)
-            } else if cmd == "test" {
-                c = test_one(io, pkgs[p], o)
+            let root = tree_root(paths[p])
+            if root == "" {
+                pkgs = push(pkgs, paths[p])
             } else {
-                c = cert_one(io, pkgs[p], o)
-            }
-            if c > code {
-                code = c
+                let found = package_dirs(io, root)
+                if len(found) == 0 {
+                    os.eprint(io, "no packages under " + root + "\n")
+                    return 1
+                }
+                pkgs = plus_args(pkgs, found)
             }
             p = p + 1
         }
-        return code
+        return run_many(io, cmd, pkgs, o)
     }
     if cmd == "check" {
         return check_one(io, path, o)
@@ -599,7 +588,7 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
         return build_cmd(io, push(a, path))
     }
     if cmd == "cert" {
-        return cert_one(io, path, o)
+        return cert_paths(io, [path], o)
     }
     if cmd == "fix" {
         var a = array(0, "")
@@ -626,6 +615,52 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
     return 2
 }
 
+// The directory of `dir/...` ("" when the path is not of that form).
+fn tree_root(path: Str) -> Str {
+    if path == "..." || path == "/..." {
+        return "."
+    }
+    if len(path) > 4 && substr(path, len(path) - 4, len(path)) == "/..." {
+        return substr(path, 0, len(path) - 4)
+    }
+    return ""
+}
+
+// check, verify, test or cert on each of the packages; the worst exit
+// status. verify and cert take them together, so that a function several
+// packages share is proved once.
+fn run_many(io: Io, cmd: Str, pkgs: [Str], o: Opts) -> Int {
+    if cmd == "verify" && o.stability == 0 && !o.spec_check {
+        return verify_paths(io, pkgs, true, o)
+    }
+    if cmd == "cert" {
+        return cert_paths(io, pkgs, o)
+    }
+    var code = 0
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        if !o.json {
+            os.eprint(io, "== " + pkgs[p] + "\n")
+        }
+        var c = 0
+        if cmd == "check" {
+            c = check_one(io, pkgs[p], o)
+        } else if cmd == "verify" {
+            c = verify_one(io, pkgs[p], o)
+        } else {
+            c = test_one(io, pkgs[p], o)
+        }
+        if c > code {
+            code = c
+        }
+        p = p + 1
+    }
+    return code
+}
+
 fn check_one(io: Io, path: Str, o: Opts) -> Int {
     return check_cmd(io, path, o.json)
 }
@@ -635,6 +670,9 @@ fn verify_one(io: Io, path: Str, o: Opts) -> Int {
         var a = ["--runs", to_str(o.stability)]
         a = flag(a, o.json, "--json")
         a = plus_args(a, ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io))])
+        if o.shard != "" {
+            a = plus_args(a, ["--shard", o.shard])
+        }
         return stability_cmd(io, push(a, path))
     }
     if o.spec_check {
@@ -667,7 +705,7 @@ fn test_one(io: Io, path: Str, o: Opts) -> Int {
     return test_cmd(io, push(a, path))
 }
 
-fn cert_one(io: Io, path: Str, o: Opts) -> Int {
+fn cert_paths(io: Io, paths: [Str], o: Opts) -> Int {
     var solver = z3_path(io)
     if os.env(io, "KEI_Z3") == "" && bundled(io, "z3") != "" {
         solver = "z3 (bundled)"
@@ -676,7 +714,7 @@ fn cert_one(io: Io, path: Str, o: Opts) -> Int {
     a = plus_args(a, salt(io))
     a = flag(a, o.json, "--json")
     a = flag(a, o.spec_check, "--spec-check")
-    return cert_cmd(io, push(a, path))
+    return cert_cmd(io, plus_args(a, paths))
 }
 
 // The directories under `root` that hold `.kei` files, in name order,

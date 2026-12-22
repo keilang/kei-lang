@@ -35,7 +35,20 @@ static void kei_write_i64(FILE *fp, int64_t v) {
     fwrite(p, 1, (size_t)(e - p), fp);
 }
 
-static KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
+/* A program is one C file with everything in it static. The test harness
+   compiles the C libraries it calls (std/crypto's) on their own, each with
+   this runtime and the functions `kei_x_*` over it (KEI_LIBRARY), and is
+   linked with them (KEI_APART): only what they call of each other is not
+   static then. */
+#if defined(KEI_LIBRARY) || defined(KEI_APART)
+#define KEI_LINKED
+#else
+#define KEI_LINKED static
+#endif
+#ifdef KEI_LIBRARY
+_Noreturn void kei_fail(const char *msg, int line);
+#else
+KEI_LINKED KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
     if (kei_testing) { kei_fail_msg = msg; kei_fail_line = line; longjmp(kei_jb, 1); }
     fputs("kei: runtime check failed at line ", stderr);
     kei_write_i64(stderr, (int64_t)line);
@@ -44,6 +57,7 @@ static KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
     fputc('\n', stderr);
     exit(101);
 }
+#endif
 
 static inline int64_t kei_ck_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
