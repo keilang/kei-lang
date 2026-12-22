@@ -18,8 +18,8 @@ permissions:
   actions: read
 
 # A new push to a pull request cancels the checks of the push before it,
-# which frees runners (macOS ones are scarce). Every push to main runs to
-# the end: pull requests use the certificates and results it leaves.
+# which frees runners. Every push to main runs to the end: pull requests use
+# the certificates and results it leaves.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -38,7 +38,8 @@ jobs:
       - &checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          # a pull request is compared with the first parent of its merge
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: ${{ github.event_name == 'push' }}
       - &python
         uses: actions/setup-python@v5
@@ -50,9 +51,12 @@ jobs:
           cache: false
       - &tools
         uses: ./.github/actions/tools
-      # The same sources give the same kei.
+      # The same sources give the same kei. Those of the base are on main,
+      # where CI has left the kei it built from them.
       - &kei
         name: Build kei (this commit and the base)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event_name }}" = pull_request ]; then
             # the commit of the base branch that GitHub merged this one into
@@ -64,12 +68,12 @@ jobs:
           echo "base: $base"
           git worktree add --detach ../base "$base"
           if git diff --quiet "$base" HEAD -- compiler std runtime VERSION tools/bootstrap.sh; then
-            sh tools/bootstrap.sh target/kei
+            sh .github/actions/tools/tools.sh kei .
             mkdir -p ../base/target
             cp target/kei ../base/target/kei
           else
-            sh ../base/tools/bootstrap.sh ../base/target/kei &
-            sh tools/bootstrap.sh target/kei
+            sh .github/actions/tools/tools.sh kei ../base &
+            sh .github/actions/tools/tools.sh kei .
             wait "$!"
           fi
       - name: Run benchmarks
@@ -85,14 +89,12 @@ jobs:
           fi
           python bench/bench.py --base ../base/target/kei \
             --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY" "${extra[@]}"
+      # bench-refresh on main, bench-programs and bench-verify on a pull request
       - &result
-        id: result
-        if: always() && github.event_name == 'pull_request' && hashFiles('bench.json') != ''
-        run: echo "json=$(jq -c . bench.json)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: bench
+          name: bench-${{ github.job }}
           path: bench.json
           if-no-files-found: ignore
       - name: Commit the results
@@ -117,16 +119,12 @@ jobs:
   programs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    outputs:
-      result: ${{ steps.result.outputs.json }}
     steps: *measure
 
   # Compare both compilers on the same runner, isolated from program timings.
   verify:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    outputs:
-      result: ${{ steps.result.outputs.json }}
     steps:
       - *checkout
       - *python
@@ -137,53 +135,3 @@ jobs:
           python bench/bench.py --base ../base/target/kei --pr-verify \
             --json bench.json --markdown "$GITHUB_STEP_SUMMARY"
       - *result
-
-  # Keep the required check and a single bench.json, even for regressions.
-  bench:
-    needs: [refresh, programs, verify]
-    if: always()
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - name: Combine PR measurements
-        if: github.event_name == 'pull_request'
-        env:
-          PROGRAMS: ${{ needs.programs.outputs.result }}
-          VERIFY: ${{ needs.verify.outputs.result }}
-        run: |
-          jq -ne '
-            (env.VERIFY | fromjson) as $v |
-            (env.PROGRAMS | fromjson) |
-            .verify_s = $v.verify_s |
-            .problems += $v.problems |
-            .notes = ((.notes // []) + ($v.notes // [])) |
-            if .notes == [] then del(.notes) else . end
-          ' > bench.json
-          {
-            echo '## Benchmarks (all jobs)'
-            echo
-            if jq -e '.problems == []' bench.json > /dev/null; then
-              echo 'No regression against the base.'
-            else
-              echo '**Regressions:**'
-              jq -r '.problems[] | "- " + .' bench.json
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'pull_request'
-        with:
-          name: bench
-          path: bench.json
-          if-no-files-found: error
-      - name: Require all measurements
-        env:
-          REFRESH: ${{ needs.refresh.result }}
-          PROGRAMS: ${{ needs.programs.result }}
-          VERIFY: ${{ needs.verify.result }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            test "$PROGRAMS" = success
-            test "$VERIFY" = success
-          else
-            test "$REFRESH" = success
-          fi

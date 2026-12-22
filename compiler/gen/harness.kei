@@ -1017,7 +1017,7 @@ fn fn_outputs(g: Prog, f: FDecl, args: Str) -> Str {
     let r = held_result(g, f)
     var o = "KR_PLAIN static int kout_" + name + "(const ka_" + name + " *a, uint64_t it) {\n"
     o = o + "    (void)a;\n"
-    o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; kr_disarm(); kr_out_open = 0; printf(\",\\\"fail\\\":\"); kr_json_str(kei_fail_msg); printf(\"}\\n\"); return 1; }\n"
+    o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; kr_disarm(); kr_out_open = 0; printf(\"\\t,\\\"fail\\\":\"); kr_json_str(kei_fail_msg); printf(\"}\\n\"); return 1; }\n"
     o = o + "    kr_arm();\n"
     o = o + "    if (!k_" + name + "__pre(" + args + ")) { kr_disarm(); printf(\"{\\\"fn\\\":\\\"" + name
         + "\\\",\\\"i\\\":%llu,\\\"discard\\\":true}\\n\", (unsigned long long)it); return 2; }\n"
@@ -1031,7 +1031,7 @@ fn fn_outputs(g: Prog, f: FDecl, args: Str) -> Str {
     o = o + "    kei_testing = 0;\n"
     o = o + "    kr_disarm();\n"
     o = o + "    kr_out_open = 0;\n"
-    o = o + "    printf(\",\\\"out\\\":\"); " + r.show + " printf(\"}\\n\");\n"
+    o = o + "    printf(\"\\t,\\\"out\\\":\"); " + r.show + " printf(\"}\\n\");\n"
     o = o + "    " + r.done + "return 0;\n}\n"
     return o
 }

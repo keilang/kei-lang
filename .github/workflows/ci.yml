@@ -6,10 +6,13 @@ on:
   pull_request:
 
 # kei is built from the seed, the C that keifront made of itself, with
-# tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072).
+# tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072);
+# or it comes from main, when CI built it there from the same sources (ADR
+# 0116).
 # A new push to a pull request cancels the checks of the push before it,
-# which frees runners (macOS ones are scarce). Every push to main runs to
-# the end: pull requests use the certificates and results it leaves.
+# which frees runners. Every push to main runs to the end: pull requests use
+# the certificates and results it leaves. What is checked on macOS is in
+# macos.yml.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -25,8 +28,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/3, 2/3, 3/3]
-    steps: &test-steps
+        shard: [1/4, 2/4, 3/4, 4/4]
+    steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -37,76 +40,29 @@ jobs:
           go-version: stable
           cache: false
       - uses: ./.github/actions/tools
+      - &kei
+        name: Build kei
+        id: kei
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/actions/tools/tools.sh kei .
       # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
-      # version matches lean::TOOLCHAIN. It is fetched while kei is built.
-      - name: Bootstrap kei from the seed, and install Lean 4
-        shell: bash
-        run: |
-          lean="$RUNNER_TEMP/lean-4.36.0-linux"
-          if [ "$RUNNER_OS" = Linux ]; then
-            (
-              curl -sSfL -o "$RUNNER_TEMP/lean.zip" https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.zip
-              unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
-              rm "$RUNNER_TEMP/lean.zip"
-              "$lean/bin/lean" --version
-            ) &
-            echo "KEI_LEAN=$lean" >> "$GITHUB_ENV"
-            echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
-          fi
-          sh tools/bootstrap.sh target/kei
-          [ "$RUNNER_OS" != Linux ] || wait "$!"
-      # the kei built from the seed writes the seed again, byte for byte, on
-      # Linux and on macOS: the seed is up to date and the C is the same
-      - name: The seed is a fixed point
-        if: startsWith(matrix.shard, '1/')
-        run: |
-          ./target/kei __seed > seed.c
-          cmp seed.c compiler/seed/keifront.c || { echo "compiler/seed/keifront.c is stale: run kei __seed > compiler/seed/keifront.c"; exit 1; }
-          ./target/kei __regen --check
-      - name: Test cases (tests/cases)
-        shell: bash
+      # version matches lean::TOOLCHAIN. Only one part has those cases, and
+      # they fail in a part that has no Lean.
+      - name: Install Lean 4 where its cases run
         env:
           SHARD: ${{ matrix.shard }}
         run: |
+          echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
           ./target/kei build compiler/testrun -o target/testrun
-          status=0
-          ./target/testrun --kei target/kei --jobs 4 --shard "$SHARD" --timings 2> >(tee "$RUNNER_TEMP/cases.log" >&2) || status=$?
-          {
-            echo "### Slowest cases ($RUNNER_OS $SHARD), milliseconds"
-            echo '```'
-            { grep '^case-ms' "$RUNNER_TEMP/cases.log" || true; } | sort -k2,2nr | sed -n '1,15p'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
-
-  test-macos:
-    name: macOS cases (${{ matrix.shard }})
-    runs-on: macos-latest
-    permissions: *read
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/3, 2/3, 3/3]
-    steps: *test-steps
-
-  # Preserve both required check names and propagate failed matrix jobs.
-  test-linux-result:
-    name: test (ubuntu-latest)
-    needs: test-linux
-    if: always()
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - run: test "${{ needs.test-linux.result }}" = success
-
-  test-macos-result:
-    name: test (macos-latest)
-    needs: test-macos
-    if: always()
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - run: test "${{ needs.test-macos.result }}" = success
+          if ./target/testrun --shard "$SHARD" --list | grep -q '^tests/cases/lean.json: '; then
+            curl -sSfL https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst | tar -x --zstd -C "$RUNNER_TEMP"
+            "$RUNNER_TEMP/lean-4.36.0-linux/bin/lean" --version
+            echo "KEI_LEAN=$RUNNER_TEMP/lean-4.36.0-linux" >> "$GITHUB_ENV"
+          fi
+      - uses: ./.github/actions/cases
+        with:
+          shard: ${{ matrix.shard }}
 
   # roadmap R3 (ADR 0073): 1,000 generated programs, the same ones every
   # time (seeds 1..1000), built with and without verification, verified,
@@ -122,7 +78,7 @@ jobs:
           python-version: "3.12"
       - uses: ./.github/actions/tools
         id: tools
-      - run: sh tools/bootstrap.sh target/kei
+      - *kei
       - name: Fuzz the compiler (1,000 programs)
         run: |
           ./target/kei build tests/fuzz -o target/fuzz
@@ -162,35 +118,10 @@ jobs:
   # against the base branch. A lowered assurance level, a removed function, a
   # new escape (unproven property, `decreases *`, raised timeout) or a new
   # trusted extern fails the job; contract changes are listed for review.
-  # Build once so every shard and the final manifest use the same kei.
-  assurance-build:
-    runs-on: ubuntu-latest
-    permissions: *read
-    steps:
-      - &assurance-checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - &assurance-python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - &assurance-tools
-        uses: ./.github/actions/tools
-      - run: sh tools/bootstrap.sh target/kei
-      - name: Formatting
-        run: ./target/kei fmt --check .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: assurance-kei
-          path: target/kei
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 2
-
+  # Each shard builds its own kei, which takes less time than waiting for a
+  # job that builds it for all; the job assurance checks that they are the
+  # same, byte for byte.
   assurance-cert:
-    needs: assurance-build
     runs-on: ubuntu-latest
     permissions: *read
     strategy:
@@ -201,17 +132,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - *assurance-python
-      - *assurance-tools
-      - &assurance-kei
-        uses: actions/download-artifact@v4
+      - &assurance-python
+        uses: actions/setup-python@v5
         with:
-          name: assurance-kei
-          path: target
+          python-version: "3.12"
+      - &assurance-tools
+        uses: ./.github/actions/tools
+      - *kei
+      # Pull requests from here take it, if their sources are the same
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && matrix.shard == 'compiler' && steps.kei.outputs.built != ''
+        with:
+          name: ${{ steps.kei.outputs.built }}
+          path: target/kei
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
       - name: Certify packages and collect imported proofs
-        run: |
-          chmod +x target/kei
-          python3 tools/assurance.py --kei target/kei --shard ${{ matrix.shard }} --certs "$RUNNER_TEMP/part"
+        run: python3 tools/assurance.py --kei target/kei --shard ${{ matrix.shard }} --certs "$RUNNER_TEMP/part"
       - uses: actions/upload-artifact@v4
         with:
           name: assurance-part-${{ matrix.shard }}
@@ -219,11 +157,19 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 2
+      # Here because this is the shortest of the shards
+      - name: Formatting
+        if: matrix.shard == 'compiler'
+        run: ./target/kei fmt --check .
 
-  # Runs beside the certificate shards so that it does not delay them. Each
-  # part proves its third of the functions of every changed package.
+  # A proof that holds only by luck fails later, in someone else's pull
+  # request. So each function whose proof this pull request may affect is
+  # proved five times, with other seeds and with its facts in another order
+  # (docs/adr/0112-stability-of-what-changed.md). kei sums up in a key all
+  # the sources a proof depends on; the functions whose keys the base does not
+  # have are few enough for one part. When the pull request changes how
+  # functions are proved, every function is measured, a third in each part.
   assurance-stability:
-    needs: assurance-build
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions: *read
@@ -232,10 +178,78 @@ jobs:
       matrix:
         part: [1/3, 2/3, 3/3]
     steps:
-      - *assurance-checkout
+      # The checkout is GitHub's merge of the pull request into the base
+      # branch: its first parent is the commit to compare with.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Whether this changes how functions are proved
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- .github/actions/tools compiler/cli/prover.kei compiler/cli/vkey.kei \
+             compiler/lex compiler/parse compiler/load compiler/migrate compiler/check compiler/mono compiler/verify; then
+            echo "MEASURE=$([ "$PART" = 1/3 ] && echo affected || echo nothing)" >> "$GITHUB_ENV"
+          else
+            echo "MEASURE=all" >> "$GITHUB_ENV"
+          fi
+        env:
+          PART: ${{ matrix.part }}
+      - uses: actions/setup-python@v5
+        if: env.MEASURE != 'nothing'
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/tools
+        if: env.MEASURE != 'nothing'
+      - name: Build kei
+        if: env.MEASURE != 'nothing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/actions/tools/tools.sh kei .
+      - name: The keys of the base
+        if: env.MEASURE == 'affected'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # kei embeds std, so the base needs its own
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          sh .github/actions/tools/tools.sh kei "$RUNNER_TEMP/base"
+          cd "$RUNNER_TEMP/base"
+          for p in $(python3 tools/assurance.py --list); do
+            ./target/kei --cli cache-keys "$p"
+          done > "$RUNNER_TEMP/base-keys"
+      - name: Prove them five times
+        if: env.MEASURE != 'nothing'
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          pkgs=$(python3 tools/assurance.py --list)
+          if [ "$MEASURE" = all ]; then
+            ./target/kei verify $pkgs --stability 5 --shard "$PART"
+          else
+            ./target/kei --cli stability --runs 5 --timeout 10000 --jobs "$(nproc)" --known "$RUNNER_TEMP/base-keys" $pkgs
+          fi
+
+  # Roadmap X17 (ADR 0097): the seed of a pull request needs no person's
+  # approval when the approved seed of the base rebuilds it byte for byte.
+  # bootstrap.sh builds kei from the base's seed, that kei writes the C of
+  # the pull request's compiler and kei is built again from it, and this kei
+  # must write the pull request's seed. It runs beside the certificates, so
+  # it adds no time; when it cannot rebuild the seed, a person approves it.
+  seed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: *read
+    steps:
+      - &assurance-checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # the history, without the files of its commits: git fetches the
+          # few that are asked for
+          filter: blob:none
+          persist-credentials: false
       - *assurance-python
       - *assurance-tools
-      - *assurance-kei
       # The checkout is GitHub's merge of the pull request into the base
       # branch, so its first parent is the commit to compare with. The
       # event's base.sha is an older commit when the base branch has moved
@@ -249,45 +263,11 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"
           git merge-base --is-ancestor HEAD^1 "origin/$GITHUB_BASE_REF"
           echo "BASE_SHA=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"
-      - name: Stability of the changed packages
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          chmod +x target/kei
-          git diff --name-only "$BASE_SHA...HEAD" -- 'std/*.kei' 'compiler/*.kei' |
-            sed -E 's#^((std|compiler)/[^/]+)/.*#\1#' | sort -u |
-            while IFS= read -r p; do
-              case "$p" in compiler/seed|compiler/stdlib|compiler/specdoc|compiler/genrt) continue ;; esac
-              [ -d "$p" ] || continue
-              # Packages with OS calls are checked through their importers.
-              if grep -qE '^[[:space:]]*(pub[[:space:]]+)?extern[[:space:]]+fn' "$p"/*.kei; then continue; fi
-              ./target/kei verify "$p" --stability 3 --shard "$PART" --no-replay
-            done
-        shell: bash
-
-  # Roadmap X17 (ADR 0097): the seed of a pull request needs no person's
-  # approval when the approved seed of the base rebuilds it byte for byte.
-  # bootstrap.sh builds kei from the base's seed, that kei writes the C of
-  # the pull request's compiler and kei is built again from it, and this kei
-  # must write the pull request's seed. It runs beside the certificates, so
-  # it adds no time; when it cannot rebuild the seed, a person approves it.
-  seed:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions: *read
-    outputs:
-      rebuilt: ${{ steps.rebuild.outputs.rebuilt }}
-    steps:
-      - *assurance-checkout
-      - *assurance-python
-      - *assurance-tools
-      - *pull-request-base
       - name: Rebuild the seed from the seed of the base
-        id: rebuild
         run: |
           seed=compiler/seed/keifront.c
           if git diff --quiet "$BASE_SHA" HEAD -- "$seed"; then
-            echo "rebuilt=unchanged" >> "$GITHUB_OUTPUT"
+            echo unchanged > "$RUNNER_TEMP/seed-rebuilt"
             exit 0
           fi
           # any failure leaves rebuilt=false: a person approves the seed
@@ -299,14 +279,24 @@ jobs:
              cmp "$RUNNER_TEMP/rebuilt.c" "$RUNNER_TEMP/seed.c"; then
             rebuilt=true
           fi
-          echo "rebuilt=$rebuilt" >> "$GITHUB_OUTPUT"
+          echo "$rebuilt" > "$RUNNER_TEMP/seed-rebuilt"
           echo "Seed rebuilt from the base, byte for byte: $rebuilt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assurance-part-seed
+          path: ${{ runner.temp }}/seed-rebuilt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
 
-  # Keep the required check named assurance. A failed dependency must
-  # fail this check too, instead of leaving a skipped job on the PR.
+  # Checks the certificates of all shards together, compares them with those
+  # of the base and writes the guide for the reader (`kei review`). A job with
+  # `needs:` would ask for a machine, its tools and the sources only when the
+  # last shard has ended. This one starts beside the shards, makes what only
+  # `kei review` needs, and then waits for them (.github/await-jobs.sh). A
+  # failed shard fails it too. It does not wait for assurance-stability,
+  # which is a check of its own.
   assurance:
-    needs: [assurance-build, assurance-cert, assurance-stability, seed]
-    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -314,41 +304,20 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - name: Require all shards
-        if: ${{ always() && (needs.assurance-build.result != 'success' || needs.assurance-cert.result != 'success' ||
-          (github.event_name == 'pull_request' && needs.assurance-stability.result != 'success')) }}
-        run: exit 1
       - *assurance-checkout
       - *assurance-python
-      - *assurance-kei
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: assurance-part-*
-          path: ${{ runner.temp }}/parts
-          merge-multiple: true
-      - name: Check all packages and proofs through importers
-        run: |
-          chmod +x target/kei
-          python3 tools/assurance.py --collect "$RUNNER_TEMP/parts" --certs "$RUNNER_TEMP/head-certs" --summary "$GITHUB_STEP_SUMMARY"
-      - name: Name the certificates
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          { echo "commit $GITHUB_SHA"; echo "kei $(sha256sum target/kei | cut -d' ' -f1)"; } > "$RUNNER_TEMP/head-certs/manifest.txt"
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          name: assurance-certs
-          path: ${{ runner.temp }}/head-certs/
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 30
       - *assurance-tools
+      - *kei
       - *pull-request-base
       - name: Check out the base
         if: github.event_name == 'pull_request'
         run: |
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           mkdir "$RUNNER_TEMP/base-certs"
+      # test programs and examples, before and after
+      - name: Certify the changed packages outside the assurance scope
+        if: github.event_name == 'pull_request'
+        run: python3 tools/assurance.py --kei target/kei --changed "$RUNNER_TEMP/base" --certs "$RUNNER_TEMP/parts"
       - name: Look up certificates from the push to main
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
@@ -368,6 +337,30 @@ jobs:
               python3 tools/assurance.py --kei target/kei --certs "$certs")
             python3 tools/assurance.py --root "$RUNNER_TEMP/base" --check-base "$certs/all.json"
           fi
+      - name: Wait for the shards
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEED: ${{ github.event_name == 'pull_request' && 'seed' || '' }}
+        run: sh .github/await-jobs.sh "assurance-cert (cli)" "assurance-cert (compiler)" "assurance-cert (std)" $SEED
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: assurance-part-*
+          path: ${{ runner.temp }}/parts
+          merge-multiple: true
+      - name: Check all packages and proofs through importers
+        run: python3 tools/assurance.py --kei target/kei --collect "$RUNNER_TEMP/parts" --certs "$RUNNER_TEMP/head-certs" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Name the certificates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          { echo "commit $GITHUB_SHA"; echo "kei $(sha256sum target/kei | cut -d' ' -f1)"; } > "$RUNNER_TEMP/head-certs/manifest.txt"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: assurance-certs
+          path: ${{ runner.temp }}/head-certs/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
       # Roadmap X15: a summary for the reader in the pull request
       # description, between <!-- kei-summary --> and <!-- /kei-summary -->,
       # goes first, with whether it cites every item.
@@ -376,16 +369,19 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          SEED_REBUILT: ${{ needs.seed.outputs.rebuilt }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
           summary=""
           if grep -qx '[[:space:]]*<!-- kei-summary -->[[:space:]]*' "$RUNNER_TEMP/pr-body.md"; then summary="--summary $RUNNER_TEMP/pr-body.md"; fi
           seed=""
-          if [ "$SEED_REBUILT" = true ]; then seed="--seed-rebuilt"; fi
+          if [ "$(cat "$RUNNER_TEMP/parts/seed-rebuilt")" = true ]; then seed="--seed-rebuilt"; fi
+          for tree in head base; do
+            mkdir "$RUNNER_TEMP/review-$tree"
+            cat "$RUNNER_TEMP/$tree-certs/all.json" "$RUNNER_TEMP/parts/changed-$tree.json" > "$RUNNER_TEMP/review-$tree/all.json"
+          done
           st=0
-          ./target/kei review --base "$BASE_SHA" --head-certs "$RUNNER_TEMP/head-certs" \
-            --base-certs "$RUNNER_TEMP/base-certs" --markdown --require-approval $summary $seed > "$RUNNER_TEMP/review.md" || st=$?
+          ./target/kei review --base "$BASE_SHA" --head-certs "$RUNNER_TEMP/review-head" \
+            --base-certs "$RUNNER_TEMP/review-base" --markdown --require-approval $summary $seed > "$RUNNER_TEMP/review.md" || st=$?
           [ "$st" = 0 ] || [ "$st" = 3 ] || exit "$st"
           cat "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Certificate diff against the base branch
@@ -416,46 +412,16 @@ jobs:
   # install.sh on a bare system and proves and runs programs there; roadmap
   # R4: building it twice gives the same bytes
   install:
-    name: install (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     permissions: *read
-    env:
-      KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
-          - { os: macos-latest, target: aarch64-apple-darwin }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # zig makes the static musl binary on Linux
+      # zig makes the static musl binary
       - uses: ./.github/actions/tools
-      - run: sh tools/bootstrap.sh target/kei
-      - run: python3 tools/package.py ${{ matrix.target }} v0.0.0-ci target/kei dist
-      # roadmap R4: a second build from a fresh checkout gives the same
-      # archive and SBOM, byte for byte
-      - name: The archive is reproducible
-        run: sh tools/reproduce.sh ${{ matrix.target }} v0.0.0-ci dist
-      - name: Install the archive in a bare system and use it
-        run: |
-          archive="dist/kei-v0.0.0-ci-${{ matrix.target }}.tar.gz"
-          if [ "$RUNNER_OS" = Linux ]; then
-            docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 sh /src/tools/try-install.sh "/src/$archive" /src
-          else
-            mkdir -p "$RUNNER_TEMP/home"
-            env -i HOME="$RUNNER_TEMP/home" PATH=/usr/bin:/bin sh tools/try-install.sh "$archive" .
-          fi
-      - name: Homebrew formula
-        run: |
-          cp dist/*.sha256 "$RUNNER_TEMP/"
-          for t in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
-            f="$RUNNER_TEMP/kei-v0.0.0-ci-$t.tar.gz.sha256"
-            [ -f "$f" ] || echo "0000  kei-v0.0.0-ci-$t.tar.gz" > "$f"
-          done
-          python3 tools/homebrew.py v0.0.0-ci "$RUNNER_TEMP" > kei.rb
-          ruby -c kei.rb
-
+      - *kei
+      - uses: ./.github/actions/package
+        with:
+          target: x86_64-unknown-linux-musl

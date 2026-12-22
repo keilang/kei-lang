@@ -1,8 +1,12 @@
 #!/bin/sh
-# Z3 and zig for the jobs of CI, with the C libraries zig builds for kei.
+# Z3 and zig for the jobs of CI, with the C libraries zig builds for kei,
+# and kei itself.
 #
 #     sh .github/actions/tools/tools.sh get
 #         puts z3 and zig on the PATH of the job's next steps
+#     sh .github/actions/tools/tools.sh kei DIR
+#         puts the kei of the checkout DIR in DIR/target/kei: the one that a
+#         push to main built from the same sources, or else a new one
 #     sh .github/actions/tools/tools.sh make KEI DIR
 #         writes DIR/kei-tools.tar.zst, the image that `get` fetches, unless
 #         the image in use has all that this job needed
@@ -21,6 +25,12 @@
 # (as in tools/base-certs.sh). Its name has the hash of this file, so a
 # change here makes a new one. Without an image, `get` installs both tools
 # from PyPI and zig builds the libraries as the job needs them.
+#
+# The kei of a push to main is left in the same way. The same sources give
+# the same kei, byte for byte (the jobs `seed` and `assurance` see to that),
+# and its name has the hash of all that it is made of. So neither a pull
+# request that leaves those alone nor the base that another one is compared
+# with has to wait for a C compiler.
 set -eu
 
 z3=5.5.0.0
@@ -43,20 +53,20 @@ unpack() {
         "$home/bin/z3" --version > /dev/null
 }
 
-# Downloads the newest image made on main, and unpacks it
+# Downloads the newest artifact $1 that was made on main into the directory $2
 fetch() {
     [ "$(uname -s)" = Linux ] || return 1
-    id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq \
+    id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq \
         '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main"
             and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].id // empty') || return 1
     [ -n "$id" ] || return 1
-    gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$1/image.zip" &&
-        unzip -q "$1/image.zip" -d "$1" && unpack "$1/kei-tools.tar.zst"
+    gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$2/$1.zip" &&
+        unzip -q "$2/$1.zip" -d "$2"
 }
 
 get() {
     tmp=$(mktemp -d)
-    if fetch "$tmp"; then
+    if fetch "$name" "$tmp" && unpack "$tmp/kei-tools.tar.zst"; then
         echo "z3 and zig: $name" >&2
         printf '%s\n' "$home/bin" "$home/zig" >> "$GITHUB_PATH"
         echo "ZIG_GLOBAL_CACHE_DIR=$home/cache" >> "$GITHUB_ENV"
@@ -68,6 +78,22 @@ get() {
         python -c 'import sysconfig; print(sysconfig.get_path("scripts"))' >> "$GITHUB_PATH"
         python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
         echo "image=false" >> "$GITHUB_OUTPUT"
+    fi
+    rm -rf "$tmp"
+}
+
+kei() {
+    parts=$(git -C "$1" rev-parse HEAD:compiler HEAD:std HEAD:runtime HEAD:VERSION HEAD:tools/bootstrap.sh)
+    # and this file, for the version of zig
+    built=kei-$(uname -m)-$(echo "$parts" | cat - "$0" | sha256sum | cut -c 1-40)
+    tmp=$(mktemp -d)
+    if fetch "$built" "$tmp"; then
+        echo "kei: $built" >&2
+        mkdir -p "$1/target"
+        install -m 755 "$tmp/kei" "$1/target/kei"
+    else
+        sh "$1/tools/bootstrap.sh" "$1/target/kei"
+        echo "built=$built" >> "$GITHUB_OUTPUT"
     fi
     rm -rf "$tmp"
 }
@@ -108,7 +134,7 @@ make() {
     # where every job has it: zig keeps the paths of its files as well
     sudo mkdir -p "$home/zig"
     sudo mount -o loop,ro "$work/zig.img" "$home/zig"
-    PATH="$home/zig:$PATH" ZIG_GLOBAL_CACHE_DIR="$work/cache" build_all "$kei" "$work/out"
+    PATH="$work/bin:$home/zig:$PATH" ZIG_GLOBAL_CACHE_DIR="$work/cache" build_all "$kei" "$work/out"
     sudo umount "$home/zig"
     built=$(libraries "$work/cache")
     echo "$built" > "$work/libraries"
@@ -118,7 +144,7 @@ make() {
     # as another job gets it: nothing is left to build
     unpack "$image"
     rm -rf "$work/out" && mkdir "$work/out"
-    PATH="$home/zig:$PATH" ZIG_GLOBAL_CACHE_DIR="$home/cache" build_all "$kei" "$work/out"
+    PATH="$home/bin:$home/zig:$PATH" ZIG_GLOBAL_CACHE_DIR="$home/cache" build_all "$kei" "$work/out"
     if [ "$(libraries "$home/cache")" != "$built" ]; then
         echo "zig built libraries again from the unpacked image" >&2
         exit 1
@@ -129,9 +155,10 @@ make() {
 
 case "${1:-}" in
     get) get ;;
+    kei) kei "$2" ;;
     make) make "$2" "$3" ;;
     *)
-        echo "usage: tools.sh get | make KEI DIR" >&2
+        echo "usage: tools.sh get | kei DIR | make KEI DIR" >&2
         exit 2
         ;;
 esac

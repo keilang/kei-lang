@@ -56,14 +56,16 @@ cc() {
 # machine that builds it. (An older seed does not come in parts: CI builds
 # kei from the seed of the base branch with this script.)
 compile() {
-    set -- "$1" "$2" -O2 -DKEI_NO_FIBERS -std=gnu11 -fwrapv -ffp-contract=off -w -fno-asynchronous-unwind-tables -fno-unwind-tables
+    # -s for the parts as well: zig would make debug information for them,
+    # which takes a sixth of the time and is not in the kei that is linked
+    set -- "$1" "$2" -O2 -s -DKEI_NO_FIBERS -std=gnu11 -fwrapv -ffp-contract=off -w -fno-asynchronous-unwind-tables -fno-unwind-tables
     [ -n "$darwin" ] || set -- "$@" -ffunction-sections -fdata-sections
     c=$1
     o=$2
     shift 2
     if [ -n "$darwin" ]; then unused=-Wl,-dead_strip; else unused=-Wl,--gc-sections; fi
     if ! grep -q '^#if KEI_CHUNK(' "$c"; then
-        cc "$@" -s "$unused" -o "$o" "$c"
+        cc "$@" "$unused" -o "$o" "$c"
         return
     fi
     pids=

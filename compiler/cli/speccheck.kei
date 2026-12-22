@@ -4,15 +4,18 @@
 // --serve` processes, one for each core, which keep the program loaded and
 // their solver running.
 
+import "std/fs"
 import "std/os"
 import "std/time"
 import "std/json"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/verify"
 
-// A request to a serving process: `setup` (a `?seed` line, or "") is sent
-// first when the process has not had it yet; `line` is the request.
+// A request to the process that serves package `pkg`: `setup` (a `?seed`
+// line, or "") is sent first when the process has not had it yet; `line` is
+// the request.
 struct Ask {
+    pkg: Int,
     key: Int,
     setup: Str,
     line: Str,
@@ -26,11 +29,13 @@ struct Heard {
     ms: Int,
 }
 
-// Answers the requests from `asks` with one process started with `argv`,
-// started again when it ends.
-fn asker(io: Io, argv: [Str], asks: Recv<Ask>, done: Send<Heard>) {
+// Answers the requests from `asks` with one process at a time, started with
+// the command of the package (`cmds`), and again when it ends. A process
+// holds its whole package, so the one of the package before is stopped.
+fn asker(io: Io, cmds: [Strs], asks: Recv<Ask>, done: Send<Heard>) {
     var child = os.Child { id: -1 }
     var running = false
+    var pkg = -1
     var setup = ""
     var go = true
     while go
@@ -39,9 +44,14 @@ fn asker(io: Io, argv: [Str], asks: Recv<Ask>, done: Send<Heard>) {
     {
         match asks.recv() {
             Some(a) => {
-                if !running {
-                    child = os.start(io, argv)
+                if running && a.pkg != pkg {
+                    let st = os.stop(io, child)
+                    running = false
+                }
+                if !running && 0 <= a.pkg && a.pkg < len(cmds) {
+                    child = os.start(io, cmds[a.pkg].v)
                     running = child.id >= 0
+                    pkg = a.pkg
                     setup = ""
                 }
                 if running && a.setup != "" && a.setup != setup {
@@ -97,7 +107,7 @@ fn feed_asks(tx: Send<Ask>, asks: [Ask]) {
 
 // The replies to the requests, by key (0 to n - 1), from `cores` processes;
 // a request whose process ended without an answer is asked once more.
-fn ask_all(io: Io, argv: [Str], asks: [Ask], n: Int, cores: Int) -> [Heard]
+fn ask_all(io: Io, cmds: [Strs], asks: [Ask], n: Int, cores: Int) -> [Heard]
     requires 0 <= n && n <= 1000000000
     ensures len(result) == n
 {
@@ -128,7 +138,7 @@ fn ask_all(io: Io, argv: [Str], asks: [Ask], n: Int, cores: Int) -> [Heard]
                 invariant 0 <= k
                 decreases w - k
             {
-                s.spawn(asker, io, argv, q, back)
+                s.spawn(asker, io, cmds, q, back)
                 k = k + 1
             }
             s.spawn(feed_asks, q, todo)
@@ -147,7 +157,7 @@ fn ask_all(io: Io, argv: [Str], asks: [Ask], n: Int, cores: Int) -> [Heard]
                 }
             }
         }
-        var again = array(0, Ask { key: 0, setup: "", line: "" })
+        var again = array(0, Ask { pkg: 0, key: 0, setup: "", line: "" })
         again = []
         var i = 0
         while i < len(got)
@@ -180,18 +190,33 @@ fn ask_all(io: Io, argv: [Str], asks: [Ask], n: Int, cores: Int) -> [Heard]
 
 // ---- `kei verify --stability N`
 
-// `keifront --cli stability [--json] --runs N --timeout MS --jobs N
-// [--shard I/N] PATH`: prove every function N times with different solver
-// seeds and fact orders (`?seed`), without the cache, and report the
-// functions whose result changes between runs. With `--shard I/N`, only
-// part I of N of the functions (`part_of_goals`).
-pub fn stability_cmd(io: Io, args: [Str]) -> Int {
+// How the stability is measured: `--runs N` proofs of each function,
+// `--timeout MS` per obligation, `--jobs N` processes at once; only part I
+// of N of the functions with `--shard I/N`, and only those whose key FILE
+// (what `cache-keys` printed) does not hold with `--known FILE`. The other
+// words are the packages.
+struct StabilityArgs {
+    as_json: Bool,
+    runs: Int,
+    timeout: Int,
+    cores: Int,
+    part: Shard,
+    known: Str,
+    paths: [Str],
+}
+
+fn stability_args(args: [Str]) -> StabilityArgs
+    ensures 1 <= result.runs && result.runs <= 100
+    ensures 1 <= result.cores && result.cores <= 256
+    ensures 1 <= result.part.at && result.part.at <= result.part.of
+{
     var as_json = false
     var runs = 5
     var timeout = 10000
     var cores = 1
-    var path = ""
     var part = Shard { at: 1, of: 1 }
+    var known = ""
+    var paths = array(0, "")
     var i = 0
     while i < len(args)
         invariant 0 <= i && 1 <= runs && runs <= 100 && 1 <= cores && cores <= 256
@@ -204,6 +229,9 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
         } else if a == "--shard" && i < len(args) - 1 {
             part = shard_arg(args[i + 1])
             i = i + 1
+        } else if a == "--known" && i < len(args) - 1 {
+            known = args[i + 1]
+            i = i + 1
         } else if (a == "--runs" || a == "--timeout" || a == "--jobs") && i < len(args) - 1 {
             let v = decimal(args[i + 1])
             if a == "--runs" && 1 <= v && v <= 100 {
@@ -215,31 +243,275 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
             }
             i = i + 1
         } else {
-            path = a
+            paths = push(paths, a)
         }
         i = i + 1
     }
-    var z3 = z3_path(io)
-    let only = commas(os.env(io, "KEI_ONLY"))
-    let pk = package(io, path, Setup { z3: z3, timeout: timeout, salt_v: "", salt_f: "", version: "", only: only, lock: true })
-    print_notes(io, pk.notes)
-    if !pk.ok {
-        emit(io, notes_of(io, pk.diags), as_json, false)
+    return StabilityArgs { as_json: as_json, runs: runs, timeout: timeout, cores: cores, part: part, known: known, paths: paths }
+}
+
+// `keifront --cli stability` with `StabilityArgs`: prove every function
+// several times with different solver seeds and fact orders (`?seed`),
+// without the cache, and report the functions whose result changes between
+// runs. A function that several of the packages share is measured once, in
+// the smallest of them.
+pub fn stability_cmd(io: Io, args: [Str]) -> Int {
+    let a = stability_args(args)
+    let z3 = z3_path(io)
+    var known = tab_new()
+    if a.known != "" {
+        match fs.read(io, a.known) {
+            Ok(t) => {
+                known = key_table(t)
+            }
+            Err(e) => {
+                os.eprint(io, "error: cannot read " + a.known + ": " + fs.describe(e) + "\n")
+                return 1
+            }
+        }
+    }
+    // the keys as `cache-keys` writes them
+    let st = Setup { z3: z3, timeout: a.timeout, salt_v: "V", salt_f: "F", version: "Z", only: commas(os.env(io, "KEI_ONLY")), lock: true }
+    let pkgs = packages(io, a.paths, st, a.cores)
+    var ok = true
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        print_notes(io, pkgs[p].notes)
+        if !pkgs[p].ok {
+            emit(io, notes_of(io, pkgs[p].diags), a.as_json, false)
+            ok = false
+        }
+        p = p + 1
+    }
+    if !ok && len(pkgs) == 1 {
         return 1
     }
     if solver_version(io, z3) == "" {
-        os.eprint(io, "error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3\n")
+        os.eprint(io, no_solver())
         return 1
     }
-    let gs = part_of_goals(pk.goals, part)
-    let ng = len(gs)
-    if ng > 1000000 {
-        return 1
-    }
-    // each function alone, so that it is timed; the costly first
-    let order = by_cost(gs)
-    var asks = array(0, Ask { key: 0, setup: "", line: "" })
+    let left = part_of_goals(pkgs, in_smallest(pkgs, not_known(pkgs, known)), a.part)
+    // the costliest package first, so that a process reads a package once
+    // and serves it to the end; the replies of a package follow each other
+    let turns = by_cost(package_costs(pkgs, left))
+    var asks = array(0, Ask { pkg: 0, key: 0, setup: "", line: "" })
     asks = []
+    var from = array(len(pkgs), 0)
+    var cmds = array(len(pkgs), Strs { v: [] })
+    var total = 0
+    var t = 0
+    while t < len(turns)
+        invariant 0 <= t && 0 <= total && total <= 1000000000 && len(from) == len(pkgs) && len(cmds) == len(pkgs)
+        decreases len(turns) - t
+    {
+        let q = turns[t]
+        if 0 <= q && q < len(pkgs) && q < len(left) && q < len(from) && q < len(cmds) {
+            let gs = goals_at(pkgs[q], left[q].v)
+            let ng = len(gs)
+            cmds[q] = Strs { v: pkgs[q].argv }
+            from[q] = total
+            if ng <= 1000000 && total + a.runs * ng <= 1000000000 {
+                asks = plus_asks(asks, q, total, gs, a.runs)
+                total = total + a.runs * ng
+            }
+        }
+        t = t + 1
+    }
+    let replies = ask_all(io, cmds, asks, total, a.cores)
+    var measured = 0
+    p = 0
+    while p < len(pkgs) && p < len(left) && p < len(from)
+        invariant 0 <= p && 0 <= measured
+        decreases len(pkgs) - p
+    {
+        let at = from[p]
+        if pkgs[p].ok && 0 <= at && at <= 1000000000 {
+            let gs = goals_at(pkgs[p], left[p].v)
+            let r = measured_package(pkgs[p], gs, replies, at, a)
+            if r.missing {
+                os.eprint(io, no_solver())
+                return 1
+            }
+            if !r.ok {
+                ok = false
+            }
+            if a.as_json {
+                os.print(io, r.text)
+            } else if len(pkgs) == 1 {
+                os.eprint(io, r.text)
+            } else if len(gs) > 0 {
+                os.eprint(io, "== " + pkgs[p].path + "\n" + r.text)
+            }
+            if measured < 1000000000 && len(gs) <= 1000000 {
+                measured = measured + len(gs)
+            }
+        }
+        p = p + 1
+    }
+    if !a.as_json && len(pkgs) > 1 {
+        os.eprint(io, to_str(measured) + " functions of " + to_str(len(pkgs)) + " packages measured\n")
+    }
+    if ok {
+        return 0
+    }
+    return 1
+}
+
+fn no_solver() -> Str {
+    return "error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3\n"
+}
+
+// The keys in what `cache-keys` printed: the last word of each line.
+fn key_table(text: Str) -> Tab {
+    var t = tab_new()
+    let ls = text_lines(text)
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        let ws = words_of(ls[i])
+        if len(ws) > 1 {
+            tab_put(&t, ws[len(ws) - 1], 1)
+        }
+        i = i + 1
+    }
+    return t
+}
+
+// The functions of each package whose key is not in `known`.
+fn not_known(pkgs: [Pkg], known: Tab) -> [Ints] {
+    var out = array(0, Ints { v: array(0, 0) })
+    out = []
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        var ids = array(0, 0)
+        var j = 0
+        while j < len(pkgs[p].goals)
+            invariant 0 <= j
+            decreases len(pkgs[p].goals) - j
+        {
+            if tab_get(known, pkgs[p].goals[j].key) < 0 {
+                ids = push(ids, j)
+            }
+            j = j + 1
+        }
+        out = push(out, Ints { v: ids })
+        p = p + 1
+    }
+    return out
+}
+
+// The functions `todo` of each package, with one that several packages
+// share (its key is the same) left only in the package with the fewest
+// functions: the solver reads the least there with each question.
+fn in_smallest(pkgs: [Pkg], todo: [Ints]) -> [Ints] {
+    var sizes = array(0, 0)
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        sizes = push(sizes, 0 - len(pkgs[p].goals))
+        p = p + 1
+    }
+    let order = by_slowest(sizes)
+    var out = array(len(pkgs), Ints { v: [] })
+    // the package that has a key
+    var home = tab_new()
+    var i = 0
+    while i < len(order)
+        invariant 0 <= i && len(out) == len(pkgs)
+        decreases len(order) - i
+    {
+        let q = order[i]
+        if 0 <= q && q < len(pkgs) && q < len(todo) && q < len(out) {
+            var ids = array(0, 0)
+            var j = 0
+            while j < len(todo[q].v)
+                invariant 0 <= j
+                decreases len(todo[q].v) - j
+            {
+                let g = todo[q].v[j]
+                if 0 <= g && g < len(pkgs[q].goals) {
+                    let at = tab_get(home, pkgs[q].goals[g].key)
+                    if at < 0 {
+                        tab_put(&home, pkgs[q].goals[g].key, q)
+                    }
+                    if at < 0 || at == q {
+                        ids = push(ids, g)
+                    }
+                }
+                j = j + 1
+            }
+            out[q] = Ints { v: ids }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The goals of `p` at the indexes `ids`, all of them in range.
+fn goals_at(p: Pkg, ids: [Int]) -> [Goal] {
+    var out = array(0, Goal { name: "", kind: "", cost: 0, key: "" })
+    out = []
+    var i = 0
+    while i < len(ids)
+        invariant 0 <= i
+        decreases len(ids) - i
+    {
+        let g = ids[i]
+        if 0 <= g && g < len(p.goals) {
+            out = push(out, p.goals[g])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// A goal for each package that costs as much as its functions `left`.
+fn package_costs(pkgs: [Pkg], left: [Ints]) -> [Goal] {
+    var out = array(0, Goal { name: "", kind: "", cost: 0, key: "" })
+    out = []
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        var sum = 0
+        if p < len(left) {
+            var i = 0
+            while i < len(left[p].v)
+                invariant 0 <= i && 0 <= sum && sum <= 1001000000000
+                decreases len(left[p].v) - i
+            {
+                if sum < 1000000000000 {
+                    sum = sum + goal_cost(pkgs[p], left[p].v[i])
+                }
+                i = i + 1
+            }
+        }
+        out = push(out, Goal { name: pkgs[p].path, kind: "", cost: sum, key: "" })
+        p = p + 1
+    }
+    return out
+}
+
+// `asks` and the runs of the functions `gs` of package `pkg`, each function
+// alone, so that it is timed, and the costly ones first. The reply on
+// function g in run r has the key `from` + r * len(gs) + g.
+fn plus_asks(asks: [Ask], pkg: Int, from: Int, gs: [Goal], runs: Int) -> [Ask]
+    requires 0 <= from && from <= 1000000000 && 0 <= runs && runs <= 100 && len(gs) <= 1000000
+{
+    let ng = len(gs)
+    let order = by_cost(gs)
+    var out = asks
     var r = 0
     while r < runs
         invariant 0 <= r && r <= 100
@@ -252,18 +524,40 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
         {
             let g = order[j]
             if 0 <= g && g < ng {
-                asks = push(asks, Ask { key: r * ng + g, setup: "?seed\t" + to_str(r + 1), line: gs[g].name })
+                out = push(out, Ask { pkg: pkg, key: from + r * ng + g, setup: "?seed\t" + to_str(r + 1), line: gs[g].name })
             }
             j = j + 1
         }
         r = r + 1
     }
-    let replies = ask_all(io, pk.argv, asks, runs * ng, cores)
+    return out
+}
+
+// What the runs of a package's functions said: `missing` when the solver
+// could not be run, else whether no result changed (and none failed), and
+// the report.
+struct Measured {
+    ok: Bool,
+    missing: Bool,
+    text: Str,
+}
+
+// The report on the functions `gs` of `pk`, whose replies start at `from`
+// (`plus_asks`).
+fn measured_package(pk: Pkg, gs: [Goal], replies: [Heard], from: Int, a: StabilityArgs) -> Measured
+    requires 1 <= a.runs && a.runs <= 100 && 0 <= from && from <= 1000000000
+    requires 1 <= a.part.at && a.part.at <= a.part.of
+{
+    let runs = a.runs
+    let ng = len(gs)
     var proved = array(ng, 0)
     var lo = array(ng, -1)
     var hi = array(ng, 0)
+    if ng > 1000000 {
+        return Measured { ok: false, missing: false, text: "" }
+    }
     var missing = false
-    r = 0
+    var r = 0
     while r < runs
         invariant 0 <= r && len(proved) == ng && len(lo) == ng && len(hi) == ng
         decreases runs - r
@@ -274,13 +568,13 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
             invariant 0 <= g && len(texts) == ng
             decreases ng - g
         {
-            let k = r * ng + g
+            let k = from + r * ng + g
             if 0 <= k && k < len(replies) && replies[k].ok {
                 texts[g] = block_of(replies[k].out, gs[g].name)
             }
             g = g + 1
         }
-        let v = read_verdicts(gs, texts, [path])
+        let v = read_verdicts(gs, texts, [pk.path])
         var d = 0
         while d < len(v.notes)
             invariant 0 <= d
@@ -296,7 +590,7 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
             invariant 0 <= g && len(proved) == ng && len(lo) == ng && len(hi) == ng
             decreases ng - g
         {
-            let k = r * ng + g
+            let k = from + r * ng + g
             var t = 0
             if 0 <= k && k < len(replies) {
                 t = replies[k].ms
@@ -316,10 +610,6 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
             g = g + 1
         }
         r = r + 1
-    }
-    if missing {
-        os.eprint(io, "error[K0303]: z3 could not be run; install z3 (e.g. `pip install z3-solver`) or set KEI_Z3\n")
-        return 1
     }
     var ok = true
     var unstable = 0
@@ -360,40 +650,40 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
         }
         g = g + 1
     }
-    if as_json {
-        var ms = [member("runs", json.int(runs))]
-        ms = push(ms, member("timeout_ms", json.int(timeout)))
+    if a.as_json {
+        var ms = [member("path", text(pk.path))]
+        ms = push(ms, member("runs", json.int(runs)))
+        ms = push(ms, member("timeout_ms", json.int(a.timeout)))
         ms = push(ms, member("functions", json.Arr(rows)))
         ms = push(ms, member("ok", json.Bool(ok)))
-        os.print(io, compact(json.Obj(ms)) + "\n")
-    } else {
-        // the slowest three, from half a second up
-        let slow = by_slowest(hi)
-        var s = 0
-        while s < len(slow) && s < 3
-            invariant 0 <= s
-            decreases len(slow) - s
-        {
-            let k = slow[s]
-            if 0 <= k && k < ng && k < len(hi) && hi[k] >= 500 && hi[k] <= 1000000000000 {
-                lines = lines + "  slowest  `" + gs[k].name + "`: up to " + centis(hi[k]) + "s of solver time\n"
-            }
-            s = s + 1
-        }
-        var tail = "every result was the same in every run"
-        if !ok {
-            tail = to_str(unstable) + " unstable"
-        }
-        var which = " functions, "
-        if part.of > 1 {
-            which = " of " + to_str(len(pk.goals)) + " functions (part " + to_str(part.at) + " of " + to_str(part.of) + "), "
-        }
-        os.eprint(io, lines + to_str(ng) + which + to_str(runs) + " runs each (timeout " + to_str(timeout) + " ms): " + tail + "\n")
+        return Measured { ok: ok, missing: missing, text: compact(json.Obj(ms)) + "\n" }
     }
-    if ok {
-        return 0
+    // the slowest three, from half a second up
+    let slow = by_slowest(hi)
+    var s = 0
+    while s < len(slow) && s < 3
+        invariant 0 <= s
+        decreases len(slow) - s
+    {
+        let k = slow[s]
+        if 0 <= k && k < ng && k < len(hi) && hi[k] >= 500 && hi[k] <= 1000000000000 {
+            lines = lines + "  slowest  `" + gs[k].name + "`: up to " + centis(hi[k]) + "s of solver time\n"
+        }
+        s = s + 1
     }
-    return 1
+    var tail = "every result was the same in every run"
+    if !ok {
+        tail = to_str(unstable) + " unstable"
+    }
+    var which = to_str(ng)
+    if a.part.of > 1 || ng != len(pk.goals) {
+        which = which + " of " + to_str(len(pk.goals))
+    }
+    which = which + " functions"
+    if a.part.of > 1 {
+        which = which + " (part " + to_str(a.part.at) + " of " + to_str(a.part.of) + ")"
+    }
+    return Measured { ok: ok, missing: missing, text: lines + which + ", " + to_str(runs) + " runs each (timeout " + to_str(a.timeout) + " ms): " + tail + "\n" }
 }
 
 // Part `at` of `of` parts.
@@ -421,11 +711,25 @@ fn shard_text(p: Shard) -> Str {
     return to_str(p.at) + "/" + to_str(p.of)
 }
 
-// The goals of one part, in their order. The parts take turns by cost, so
-// that each has its share of the costly ones, and leave none out.
-fn part_of_goals(gs: [Goal], part: Shard) -> [Goal]
+// The functions of one part, of those `todo` of each package. The parts
+// take turns by cost, so that each has its share of the costly ones, and
+// leave none out.
+fn part_of_goals(pkgs: [Pkg], todo: [Ints], part: Shard) -> [Ints]
     requires 1 <= part.at && part.at <= part.of
 {
+    if part.of == 1 {
+        return todo
+    }
+    var gs = array(0, Goal { name: "", kind: "", cost: 0, key: "" })
+    gs = []
+    var p = 0
+    while p < len(pkgs) && p < len(todo)
+        invariant 0 <= p
+        decreases len(pkgs) - p
+    {
+        gs = plus_goals(gs, goals_at(pkgs[p], todo[p].v))
+        p = p + 1
+    }
     let order = by_cost(gs)
     var mine = array(len(gs), false)
     var j = 0
@@ -439,16 +743,46 @@ fn part_of_goals(gs: [Goal], part: Shard) -> [Goal]
         }
         j = j + 1
     }
-    var out = array(0, Goal { name: "", kind: "", cost: 0, key: "" })
+    var out = array(0, Ints { v: array(0, 0) })
     out = []
-    var i = 0
-    while i < len(gs)
-        invariant 0 <= i && len(mine) == len(gs)
-        decreases len(gs) - i
+    // the position in gs
+    var k = 0
+    p = 0
+    while p < len(pkgs) && p < len(todo)
+        invariant 0 <= p && 0 <= k
+        decreases len(pkgs) - p
     {
-        if mine[i] {
-            out = push(out, gs[i])
+        var ids = array(0, 0)
+        var i = 0
+        while i < len(todo[p].v)
+            invariant 0 <= i && 0 <= k
+            decreases len(todo[p].v) - i
+        {
+            let g = todo[p].v[i]
+            if 0 <= g && g < len(pkgs[p].goals) {
+                if k < len(mine) && mine[k] {
+                    ids = push(ids, g)
+                }
+                if k < len(mine) {
+                    k = k + 1
+                }
+            }
+            i = i + 1
         }
+        out = push(out, Ints { v: ids })
+        p = p + 1
+    }
+    return out
+}
+
+fn plus_goals(xs: [Goal], ys: [Goal]) -> [Goal] {
+    var out = xs
+    var i = 0
+    while i < len(ys)
+        invariant 0 <= i
+        decreases len(ys) - i
+    {
+        out = push(out, ys[i])
         i = i + 1
     }
     return out
@@ -1064,7 +1398,7 @@ fn probe_answers(io: Io, argv: [Str], probes: [Probe], cores: Int) -> [ProbeAnsw
         }
         at = j
     }
-    var asks = array(0, Ask { key: 0, setup: "", line: "" })
+    var asks = array(0, Ask { pkg: 0, key: 0, setup: "", line: "" })
     asks = []
     var b = 0
     while b < len(batches)
@@ -1083,14 +1417,14 @@ fn probe_answers(io: Io, argv: [Str], probes: [Probe], cores: Int) -> [ProbeAnsw
             }
             j = j + 1
         }
-        asks = push(asks, Ask { key: b, setup: "", line: line })
+        asks = push(asks, Ask { pkg: 0, key: b, setup: "", line: line })
         b = b + 1
     }
     var out = array(len(probes), ProbeAnswer { has: false, status: "", refuted: [] })
     if len(batches) > 1000000000 {
         return out
     }
-    let replies = ask_all(io, argv, asks, len(batches), cores)
+    let replies = ask_all(io, [Strs { v: argv }], asks, len(batches), cores)
     b = 0
     while b < len(batches) && b < len(replies)
         invariant 0 <= b && len(out) == len(probes)

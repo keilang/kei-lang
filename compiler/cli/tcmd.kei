@@ -196,12 +196,14 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
     var handed = ""
     var smt = array(0, 0)
     var saved = array(0, 0)
+    var names = array(0, "")
     var t = 0
     while t < len(ts)
         invariant 0 <= t
         decreases len(ts) - t
     {
         let te = ts[t]
+        names = push(names, te.name)
         var s = 0
         var r = 0
         if te.params > 0 {
@@ -240,7 +242,7 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
         t = t + 1
     }
     let p = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""), true)
-    let run = run_harness(io, p, n, harness_parts(len(p.c), cpu_count(io)), false, array(0, ""), handed)
+    let run = run_harness(io, p, n, sharing_of(len(p.c), names, cpu_count(io)), false, array(0, ""), handed)
     var res = array(0, json.Null)
     res = []
     if !run.ok {
@@ -673,21 +675,44 @@ fn ran_err(e: Str) -> Ran {
     return Ran { ok: false, err: e, res: none }
 }
 
-// How many programs a harness of `size` bytes of C is compiled and run as,
-// side by side: a large one is split between up to `jobs`.
-fn harness_parts(size: Int, jobs: Int) -> Int
-    ensures result == 1 || 1 < result && result <= jobs
+// How a harness is shared out: it is compiled as `parts` programs, side by
+// side, and each of them runs `each` times, for other functions every time;
+// `jobs` runs are at work at once. Of the `parts * each` runs, run r tests
+// the functions r, r + parts * each and so on, so that neighbours, which
+// often take as long as each other, are spread out; its program is number
+// r % parts. `names` are the functions of the harness (C names), in order;
+// they may be missing when there is only one run.
+struct Sharing {
+    parts: Share,
+    each: Share,
+    jobs: Share,
+    names: [Str],
+}
+
+type Share = Int where 1 <= self && self <= 4096
+
+// One program that runs once.
+fn unshared() -> Sharing {
+    return Sharing { parts: 1, each: 1, jobs: 1, names: array(0, "") }
+}
+
+// How to share out a harness of `size` bytes of C between `jobs` processors.
+fn sharing_of(size: Int, names: [Str], jobs: Int) -> Sharing
+    requires 0 <= size && 1 <= jobs && jobs <= 256
 {
     // each program compiles the runtime and the functions that several
     // tests reach once more, which does not pay for a small harness
-    let n = size / 2500000 + 1
-    if n < 2 || jobs < 2 {
-        return 1
+    let parts = min(size / 2500000 + 1, jobs)
+    // A function whose case never ends takes as long as hundreds of others.
+    // With many short runs for each processor, few functions wait for one
+    // like that. (Those of a small package are done soon, and are not worth
+    // the memory of several runs at once: it may be 800 MB for each.)
+    var each = 1
+    let runs = min(len(names) / 8, jobs * 16)
+    if len(names) >= 64 && parts < runs {
+        each = runs / parts
     }
-    if jobs < n {
-        return jobs
-    }
-    return n
+    return Sharing { parts: parts, each: each, jobs: jobs, names: names }
 }
 
 // How to compile a harness that runs `n` cases of each function. The
@@ -798,43 +823,42 @@ fn compile_library(io: Io, tx: Send<Compiled>, cc: CcCommand, c: Str, dir: Str, 
 struct Harness {
     dir: Str,
     files: HarnessFiles,
+    by: Sharing,
     replay: Bool,
     skip: [Str],
     inputs: Str,
 }
 
-// Compile the harness `p` of n cases per function as `parts` programs (see
-// `harness_parts`), and run each until every function has a result: a case
-// that runs too long, or out of stack, ends its program with 124 after
-// reporting "timeout" for its function, and the next run skips the functions
-// that already have one, and those of `skip` (C names). With `replay`, the
-// harness first runs each seed on its own (`kei verify`, roadmap X2).
-// `inputs` goes to the harness's standard input (counterexamples it reads as
-// text, roadmap X10).
-fn run_harness(io: Io, p: gen.CProgram, n: Int, parts: Int, replay: Bool, skip: [Str], inputs: Str) -> Ran {
+// Compile the harness `p` of n cases per function and run it, shared out as
+// `by` says, until every function has a result: a case that runs too long,
+// or out of stack, ends its run with 124 after reporting "timeout" for its
+// function, and the next one skips the functions that already have a result,
+// and those of `skip` (C names). With `replay`, the harness first runs each
+// seed on its own (`kei verify`, roadmap X2). `inputs` goes to the harness's
+// standard input (counterexamples it reads as text, roadmap X10).
+fn run_harness(io: Io, p: gen.CProgram, n: Int, by: Sharing, replay: Bool, skip: [Str], inputs: Str) -> Ran {
     // the system's directory for temporary files, as Rust's temp_dir
     var tmp = os.env(io, "TMPDIR")
     if tmp == "" {
         tmp = "/tmp"
     }
     let dir = path_join(tmp, "kei-test-" + encoding.hex_encode(rand.bytes(io, 8)))
-    let h = Harness { dir: dir, files: harness_files(io, dir, p, n), replay: replay, skip: skip, inputs: inputs }
-    if h.files.err != "" {
-        remove_all(io, dir, 4)
-        return ran_err(h.files.err)
+    let h = Harness { dir: dir, files: harness_files(io, dir, p, n), by: by, replay: replay, skip: skip, inputs: inputs }
+    var err = h.files.err
+    if err == "" {
+        err = harness_programs(io, h)
     }
-    if parts < 2 {
-        let one = run_part(io, h, "", 0)
+    if err != "" {
         remove_all(io, dir, 4)
-        return one
+        return ran_err(err)
     }
-    let runs = run_parts(io, h, parts)
+    let runs = run_shares(io, h)
     remove_all(io, dir, 4)
     return in_turn(runs)
 }
 
-// The results of the programs of a harness in the order of its functions,
-// which they took in turn.
+// The results of the runs of a harness in the order of its functions, which
+// they took in turn.
 fn in_turn(runs: [Ran]) -> Ran {
     var rows = 0
     var k = 0
@@ -872,33 +896,66 @@ fn in_turn(runs: [Ran]) -> Ran {
     return Ran { ok: true, err: "", res: res }
 }
 
-// What program `at` of the harness gave.
-struct PartRun {
+// Program k of the harness.
+fn harness_exe(h: Harness, k: Int) -> Str {
+    return path_join(h.dir, "harness" + to_str(k))
+}
+
+// Compiles the programs of the harness side by side: why one of them could
+// not be, or "".
+fn harness_programs(io: Io, h: Harness) -> Str {
+    var err = ""
+    scope s {
+        let done: Chan<Str> = s.channel(capacity(h.by.parts))
+        for k in 0..h.by.parts {
+            s.spawn(harness_program, io, done, h, k)
+        }
+        for k in 0..h.by.parts {
+            match done.recv() {
+                Some(e) => {
+                    if err == "" {
+                        err = e
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    return err
+}
+
+fn harness_program(io: Io, tx: Send<Str>, h: Harness, k: Int) {
+    var flags = h.files.flags
+    if h.by.parts > 1 {
+        flags = push(flags, "-DKR_TEST(i)=((i)%" + to_str(h.by.parts) + "==" + to_str(k) + ")")
+    }
+    let exe = harness_exe(h, k)
+    let sent = tx.send(cc_error(cc_run(io, h.files.cc, flags, h.files.c, exe, exe + ".err")))
+}
+
+// What run `at` of the harness gave.
+struct ShareRun {
     at: Int,
     run: Ran,
 }
 
-// What each of the `parts` programs of the harness gave, all of them at
-// work at once: program k tests functions k, k + parts and so on, so that
-// neighbours, which often take as long as each other, are spread out.
-fn run_parts(io: Io, h: Harness, parts: Int) -> [Ran]
-    requires 0 <= parts
-{
-    var runs = array(parts, ran_err("a part of the test harness did not run"))
+// What each run of the harness gave.
+fn run_shares(io: Io, h: Harness) -> [Ran] {
+    let n = h.by.parts * h.by.each
+    var runs = array(n, ran_err("a part of the test harness did not run"))
+    var all = array(0, 0)
+    for r in 0..n {
+        all = push(all, r)
+    }
     scope s {
-        let done: Chan<PartRun> = s.channel(capacity(parts))
-        var k = 0
-        while k < parts
-            invariant 0 <= k
-            decreases parts - k
-        {
-            s.spawn(send_part, io, done, h, "-DKR_TEST(i)=((i)%" + to_str(parts) + "==" + to_str(k) + ")", k)
-            k = k + 1
+        let todo: Chan<Int> = s.channel(capacity(n))
+        let done: Chan<ShareRun> = s.channel(capacity(n))
+        for k in 0..min(h.by.jobs, n) {
+            s.spawn(run_some, io, todo, done, h)
         }
-        k = 0
-        while k < parts
-            invariant 0 <= k && len(runs) == parts
-            decreases parts - k
+        s.spawn(send_ints, todo, all)
+        for k in 0..n
+            invariant len(runs) == n
         {
             match done.recv() {
                 Some(d) => {
@@ -908,28 +965,44 @@ fn run_parts(io: Io, h: Harness, parts: Int) -> [Ran]
                 }
                 None => {}
             }
-            k = k + 1
         }
     }
     return runs
 }
 
-fn send_part(io: Io, tx: Send<PartRun>, h: Harness, only: Str, at: Int) {
-    let sent = tx.send(PartRun { at: at, run: run_part(io, h, only, at) })
+// Does the runs it is given, until there are none.
+fn run_some(io: Io, todo: Recv<Int>, done: Send<ShareRun>, h: Harness) {
+    var left = h.by.parts * h.by.each
+    while left > 0
+        decreases left
+    {
+        match todo.recv() {
+            Some(r) => {
+                let sent = done.send(ShareRun { at: r, run: run_share(io, h, r) })
+            }
+            None => {
+                left = 1
+            }
+        }
+        left = left - 1
+    }
 }
 
-// Compiles and runs one program of the harness; `only` is the compiler's
-// flag that says which functions it tests ("" for all).
-fn run_part(io: Io, h: Harness, only: Str, at: Int) -> Ran {
-    let exe = path_join(h.dir, "harness" + to_str(at))
-    var flags = h.files.flags
-    if only != "" {
-        flags = push(flags, only)
+// The functions that the program of run r tests in its other runs.
+fn others(by: Sharing, r: Int) -> [Str] {
+    var out = array(0, "")
+    for i in 0..len(by.names) {
+        if i % by.parts == r % by.parts && i % (by.parts * by.each) != r {
+            out = push(out, by.names[i])
+        }
     }
-    let err = cc_error(cc_run(io, h.files.cc, flags, h.files.c, exe, exe + ".err"))
-    if err != "" {
-        return ran_err(err)
-    }
+    return out
+}
+
+// Run r of the harness: the results of the functions that are its share.
+fn run_share(io: Io, h: Harness, r: Int) -> Ran {
+    let exe = harness_exe(h, r % h.by.parts)
+    let skip = append(h.skip, others(h.by, r))
     var res = array(0, json.Null)
     res = []
     var rounds = 0
@@ -959,15 +1032,7 @@ fn run_part(io: Io, h: Harness, only: Str, at: Int) -> Ran {
             }
             k = k + 1
         }
-        k = 0
-        while k < len(h.skip)
-            invariant 0 <= k
-            decreases len(h.skip) - k
-        {
-            argv = push(argv, h.skip[k])
-            k = k + 1
-        }
-        let o = os.run_io(io, argv, h.inputs)
+        let o = os.run_io(io, append(argv, skip), h.inputs)
         let before = finished(res)
         let ls = lines(o.out)
         var j = 0

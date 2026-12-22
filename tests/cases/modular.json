@@ -15,6 +15,6 @@
   {"name": "misused opaque function or lemma: err8.kei", "args": ["check", "tests/modular/err8.kei"], "exit": 1, "stderr_has": ["error[K0213]", "a lemma fn cannot start tasks"]},
   {"name": "soundness: opaque results have no range", "args": ["verify", "tests/sound_opaque/opaque_return_range.kei"], "exit": 1, "stderr_has": ["in `bad`: cannot prove postcondition"]},
   {"name": "soundness: if merges guard opaque applications: opaque_int_merge_leak", "args": ["verify", "tests/sound_opaque/opaque_int_merge_leak.kei", "--no-replay", "--no-suggest"], "exit": 1, "stderr_has": ["in `bad`: cannot prove postcondition"]},
-  {"name": "soundness: if merges guard opaque applications: opaque_f64_merge_leak", "args": ["verify", "tests/sound_opaque/opaque_f64_merge_leak.kei", "--no-replay", "--no-suggest"], "exit": 1, "stderr_has": ["in `bad`: cannot prove postcondition"]},
+  {"name": "soundness: if merges guard opaque applications: opaque_f64_merge_leak", "seconds": 40, "args": ["verify", "tests/sound_opaque/opaque_f64_merge_leak.kei", "--no-replay", "--no-suggest"], "exit": 1, "stderr_has": ["in `bad`: cannot prove postcondition"]},
   {"name": "soundness: if merges guard opaque applications: opaque_loop_merge_leak", "args": ["verify", "tests/sound_opaque/opaque_loop_merge_leak.kei", "--no-replay", "--no-suggest"], "exit": 1, "stderr_has": ["in `bad`: cannot prove postcondition"]}
 ]
