@@ -108,6 +108,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0106](0106-unoptimized-harness.md) | テストのプログラムは最適化せず、C のライブラリだけを最適化する | 採用 |
 | [0107](0107-certificates-together.md) | いくつものパッケージの証明書を 1 回で作り、共通の関数の証明を分け合う | 採用 |
 | [0110](0110-answers-after-an-error.md) | ソルバーがエラーを出したら、その後の答えは使わない | 採用 |
+| [0119](0119-running-models-on-the-benchmark.md) | AI ベンチは Claude Code の CLI でモデルを動かし、道具は証明器だけを渡す | 採用 |
 
 ## 書き方
 

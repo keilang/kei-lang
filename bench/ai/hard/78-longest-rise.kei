@@ -15,34 +15,57 @@ pub fn longest_rise(xs: [Int]) -> Rise
     ensures forall i in 0..len(xs): 0 <= result.pile[i] && result.pile[i] < len(result.pick)
     ensures forall i in 0..len(xs): forall j in i + 1..len(xs): result.pile[i] == result.pile[j] ==> xs[i] >= xs[j]
 {
-    var pile: [Int] = []
-    var before: [Int] = []
-    var last = -1
-    for j in 0..len(xs) {
-        var p = 0
-        var b = -1
-        for i in 0..j {
-            if xs[i] < xs[j] && pile[i] + 1 > p {
-                p = pile[i] + 1
-                b = i
+    let n = len(xs)
+    // lv[a]: length of the longest rise ending at a, minus one (its pile)
+    var lv: [Int] = []
+    // prev[a]: the index before a on such a rise, or -1
+    var prev: [Int] = []
+    var m = 0
+    var best = 0
+    for j in 0..n
+        invariant len(lv) == j && len(prev) == j
+        invariant 0 <= m && m <= j
+        invariant forall a in 0..j: 0 <= lv[a] && lv[a] < m
+        invariant forall a in 0..j: forall b in a + 1..j: xs[a] < xs[b] ==> lv[a] < lv[b]
+        invariant forall a in 0..j: (prev[a] == -1 && lv[a] == 0) || (0 <= prev[a] && prev[a] < a && xs[prev[a]] < xs[a] && lv[prev[a]] == lv[a] - 1)
+        invariant j > 0 ==> 0 <= best && best < j && lv[best] == m - 1
+    {
+        var cur = 0
+        var p = -1
+        for i in 0..j
+            invariant 0 <= cur && cur <= m
+            invariant forall a in 0..i: xs[a] < xs[j] ==> lv[a] < cur
+            invariant (p == -1 && cur == 0) || (0 <= p && p < i && xs[p] < xs[j] && lv[p] == cur - 1)
+        {
+            if xs[i] < xs[j] && lv[i] + 1 > cur {
+                cur = lv[i] + 1
+                p = i
             }
         }
-        pile = push(pile, p)
-        before = push(before, b)
-        if last < 0 || p > pile[last] {
-            last = j
+        lv = push(lv, cur)
+        prev = push(prev, p)
+        if cur + 1 > m {
+            m = cur + 1
+            best = j
         }
     }
-    var back: [Int] = []
-    while last >= 0
-        decreases last + 1
+    var pick: [Int] = array(m, 0)
+    var k = m
+    var c = best
+    while k > 0
+        invariant 0 <= k && k <= m
+        invariant len(pick) == m
+        invariant k > 0 ==> 0 <= c && c < n && lv[c] == k - 1
+        invariant forall t in k..m: 0 <= pick[t] && pick[t] < n
+        invariant k > 0 && k < m ==> c < pick[k] && xs[c] < xs[pick[k]]
+        invariant forall t in k..m - 1: pick[t] < pick[t + 1] && xs[pick[t]] < xs[pick[t + 1]]
+        decreases k
     {
-        back = push(back, last)
-        last = before[last]
+        k = k - 1
+        pick[k] = c
+        if k > 0 {
+            c = prev[c]
+        }
     }
-    var pick: [Int] = []
-    for i in 0..len(back) {
-        pick = push(pick, back[len(back) - 1 - i])
-    }
-    return Rise { pick: pick, pile: pile }
+    return Rise { pick: pick, pile: lv }
 }

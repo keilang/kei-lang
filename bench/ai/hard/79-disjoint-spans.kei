@@ -13,24 +13,54 @@ pub fn choose(lo: [Int], hi: [Int]) -> Choice
     ensures len(result.points) == len(result.chosen)
     ensures forall i in 0..len(lo): exists k in 0..len(result.points): lo[i] <= result.points[k] && result.points[k] <= hi[i]
 {
+    // Take the span that ends first, put a point at its end, and repeat with
+    // the spans that start after that point. A span without a point never ends
+    // before `next` does, so the point at the end of `next` lies in it unless
+    // it starts later, and then it is still a candidate for the next round.
     var chosen: [Int] = []
     var points: [Int] = []
-    var more = true
-    while more
-        decreases len(lo) - len(chosen)
+    var next = next_span(lo, hi, points)
+    while next >= 0
+        invariant -1 <= next && next < len(lo)
+        invariant len(points) == len(chosen)
+        invariant forall k in 0..len(chosen): 0 <= chosen[k] && chosen[k] < len(lo)
+        invariant forall i in 0..len(chosen): forall j in i + 1..len(chosen): hi[chosen[i]] < lo[chosen[j]]
+        invariant next >= 0 ==> forall k in 0..len(chosen): hi[chosen[k]] < lo[next]
+        invariant forall i in 0..len(lo): (next >= 0 && hi[next] <= hi[i]) || exists k in 0..len(points): lo[i] <= points[k] && points[k] <= hi[i]
+        decreases if next >= 0 { 9223372036854775807 - hi[next] + 1 } else { 0 }
     {
-        var best = -1
-        for i in 0..len(lo) {
-            if (len(points) == 0 || points[len(points) - 1] < lo[i]) && (best < 0 || hi[i] < hi[best]) {
-                best = i
-            }
-        }
-        if best < 0 {
-            more = false
-        } else {
-            chosen = push(chosen, best)
-            points = push(points, hi[best])
-        }
+        chosen = push(chosen, next)
+        points = push(points, hi[next])
+        next = next_span(lo, hi, points)
     }
     return Choice { chosen: chosen, points: points }
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// whether x lies to the right of the last point (points are added from left to
+// right, so x is then to the right of all of them)
+fn is_after(points: [Int], x: Int) -> Bool {
+    return len(points) == 0 || points[len(points) - 1] < x
+}
+
+// the span that ends first among those that start after the last point, or -1
+// when no span starts after it
+fn next_span(lo: [Int], hi: [Int], points: [Int]) -> Int
+    requires len(lo) == len(hi)
+    ensures -1 <= result && result < len(lo)
+    ensures result >= 0 ==> is_after(points, lo[result])
+    ensures forall i in 0..len(lo): is_after(points, lo[i]) ==> result >= 0 && hi[result] <= hi[i]
+{
+    var best = -1
+    for i in 0..len(lo)
+        invariant -1 <= best && best < len(lo)
+        invariant best >= 0 ==> is_after(points, lo[best])
+        invariant forall j in 0..i: is_after(points, lo[j]) ==> best >= 0 && hi[best] <= hi[j]
+    {
+        if is_after(points, lo[i]) && (best < 0 || hi[i] < hi[best]) {
+            best = i
+        }
+    }
+    return best
 }

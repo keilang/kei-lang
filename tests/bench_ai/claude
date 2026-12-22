@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Stands in for the Claude Code CLI in the test of bench/ai/run.py: a model
+that passes a broken file to `check`, then the right one, then one too many."""
+
+import json
+import os
+import subprocess
+import sys
+
+with open(os.environ["REFERENCE"]) as f:
+    right = f.read()
+prompt = sys.stdin.read()
+assert "write the body" in prompt and "c = c + 1" not in prompt
+
+with open(sys.argv[sys.argv.index("--mcp-config") + 1]) as f:
+    server = json.load(f)["mcpServers"]["kei"]
+tool = subprocess.Popen([server["command"]] + server["args"], env=server["env"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def ask(method, params):
+    tool.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}) + "\n")
+    tool.stdin.flush()
+    return json.loads(tool.stdout.readline())["result"]
+
+
+def check(source):
+    return ask("tools/call", {"name": "check", "arguments": {"source": source}})["content"][0]["text"]
+
+
+assert [t["name"] for t in ask("tools/list", {})["tools"]] == ["check"]
+assert "K0110" in check("pub fn count(")
+assert "No errors" in check(right)
+assert "No calls are left" in check("")
+tool.stdin.close()
+print(json.dumps({"type": "assistant", "message": {"model": "stub"}}))
+print(json.dumps({"type": "result", "usage": {"output_tokens": 7}, "duration_api_ms": 1000}))

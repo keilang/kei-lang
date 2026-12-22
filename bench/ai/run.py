@@ -227,13 +227,16 @@ def summary(d, model, effort, task, rep, checks, seconds, late):
     result, models, limit = read_stream(os.path.join(d, "stream.jsonl"))
     if not late and (result is None or result.get("is_error")):
         return None, limit, (result or {}).get("result")
+    # a run stopped after RUN_SECONDS has no totals: they come with the result
     usage = (result or {}).get("usage") or {}
+    api_ms = (result or {}).get("duration_api_ms")
+    cost = (result or {}).get("total_cost_usd")
     row = {
         "model": model, "effort": effort, "task": os.path.basename(task)[:-4], "path": os.path.relpath(task, HERE), "rep": rep, "checks_allowed": checks,
         "served": models, "late": late, "stop_reason": (result or {}).get("stop_reason"), "turns": (result or {}).get("num_turns"),
-        "seconds": round(seconds, 1), "api_seconds": round((result or {}).get("duration_api_ms", 0) / 1000, 1),
+        "seconds": round(seconds, 1), "api_seconds": None if api_ms is None else round(api_ms / 1000, 1),
         "output_tokens": usage.get("output_tokens"), "thinking_tokens": (usage.get("output_tokens_details") or {}).get("thinking_tokens"),
-        "cost_usd": (result or {}).get("total_cost_usd"), "limit": limit,
+        "cost_usd": None if cost is None else round(cost, 4), "limit": limit,
     }
     row.update(score_run(d, task))
     return row, limit, None
@@ -289,50 +292,15 @@ def run(args):
 
 # --- scoring -----------------------------------------------------------------
 
-NEEDED = {}
-NEEDED_LOCK = threading.Lock()
-
-
-def needed(task):
-    """What an answer must reproduce. A task in hard/ has no proof yet, so its
-    file is only read for its contracts and definitions."""
-    with NEEDED_LOCK:
-        if task not in NEEDED:
-            r = subprocess.run([scorer.kei(), "cert", "--timeout", "1", task], capture_output=True, text=True)
-            NEEDED[task] = scorer.required(json.loads(r.stdout))
-        return NEEDED[task]
-
-
-def problems(task, answer):
-    """Why an answer does not pass; the same rules as score.py's."""
-    fns, given, defs = needed(task)
-    got = scorer.cert(answer, KEI_SECONDS)
-    out = []
-    if not got.get("ok"):
-        out.append("kei cert --strict is not ok: " + "; ".join(d.get("message", "") for d in got.get("diagnostics", [])[:3]))
-    out += [f"{k}: {got[k]}" for k in ("escapes", "assumed", "trusted_externs") if got.get(k)]
-    have = {f["name"]: f for f in got.get("functions", [])}
-    for name, (contract, _) in fns.items():
-        f = have.get(name)
-        if f is None or not f.get("public"):
-            out.append(f"missing pub fn {name}")
-        elif scorer.contract_key(f["contract"]) != contract:
-            out.append(f"contract of {name} changed")
-        elif not f["level"].startswith("proved") or f.get("diverges"):
-            out.append(f"{name} is {f['level']}")
-    out += [f"given function {n} changed" for n, h in given.items() if n not in have or have[n].get("body_hash") != h]
-    have = {d["name"]: d["hash"] for d in got.get("definitions", [])}
-    out += [f"given definition {n} changed" for n, h in defs.items() if have.get(n) != h]
-    return out
-
 
 def score_run(d, task):
+    def problems(n):
+        return scorer.score(task, os.path.join(d, f"attempt-{n}", "answer.kei"), seconds=KEI_SECONDS)["problems"]
+
     checks = [json.loads(l) for l in open(os.path.join(d, "checks.jsonl"))] if os.path.exists(os.path.join(d, "checks.jsonl")) else []
     clean = [c["clean"] for c in checks]
-    why = ["no answer"]
-    if checks:
-        why = problems(task, os.path.join(d, f"attempt-{len(checks)}", "answer.kei"))
-    first = bool(clean and clean[0]) and (len(clean) == 1 and not why or not problems(task, os.path.join(d, "attempt-1", "answer.kei")))
+    why = problems(len(checks)) if checks else ["no answer"]
+    first = bool(clean and clean[0]) and not (why if len(clean) == 1 else problems(1))
     return {"pass": not why, "problems": why, "first": first, "clean": clean, "kei_seconds": round(sum(c["seconds"] for c in checks), 1)}
 
 
@@ -419,15 +387,18 @@ def report(out):
         def line(name, f):
             print(f"| {name} | " + " | ".join(f(by[m]) for m in models) + " |")
 
-        def mean(key):
-            return lambda rs: f"{sum(r[key] or 0 for r in rs) / len(rs):,.1f}" if key.endswith(("seconds", "usd")) else f"{sum(r[key] or 0 for r in rs) / len(rs):,.0f}"
+        def mean(key, digits):
+            def of(rs):
+                known = [r[key] for r in rs if r[key] is not None]
+                return f"{sum(known) / len(known):,.{digits}f}" if known else "–"
+            return of
 
         line("passed", lambda rs: f"{sum(r['pass'] for r in rs)}/{len(rs)}")
         line("passed on the first check", lambda rs: f"{sum(r['first'] for r in rs)}/{len(rs)}")
         line("checks per run", lambda rs: f"{sum(len(r['clean']) for r in rs) / len(rs):.2f}")
-        line("output tokens per run", mean("output_tokens"))
-        line("API seconds per run", mean("api_seconds"))
-        line("cost per run (USD)", lambda rs: f"{sum(r['cost_usd'] or 0 for r in rs) / len(rs):.3f}")
+        line("output tokens per run", mean("output_tokens", 0))
+        line("API seconds per run", mean("api_seconds", 1))
+        line("cost per run (USD)", mean("cost_usd", 3))
         if len(models) == 2:
             print(f"\nA gap at least this large between two equally good models: {by_chance(rows, *models, 'pass'):.1%} (passed), {by_chance(rows, *models, 'first'):.1%} (on the first check).")
         print("\n| Task | " + " | ".join(models) + " |\n|---|" + "---|" * len(models))

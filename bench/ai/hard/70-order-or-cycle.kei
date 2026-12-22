@@ -22,37 +22,141 @@ pub fn order(n: Int, tail: [Int], head: [Int]) -> Answer
     requires 1 <= n && n <= 100 && graph(n, tail, head)
     ensures match result { Numbers(number) => len(number) == n && forall e in 0..len(tail): number[tail[e]] < number[head[e]], Cycle(cycle) => closes(tail, head, cycle) }
 {
-    var number = array(n, 0)
-    var via = array(n, -1)
-    var last = 0
-    for round in 0..n + 1 {
-        var changed = false
-        for e in 0..len(tail) {
-            if number[tail[e]] >= number[head[e]] {
-                number[head[e]] = number[tail[e]] + 1
-                via[head[e]] = e
-                last = head[e]
-                changed = true
-            }
-        }
-        if !changed {
-            return Numbers(number)
-        }
-    }
-    for k in 0..n {
-        last = tail[via[last]]
-    }
-    var back = [via[last]]
-    var at = tail[via[last]]
-    while at != last
-        decreases n - len(back)
+    var at: [Int] = []
+    for i in 0..n
+        invariant len(at) == i
+        invariant forall v in 0..i: at[v] == v
     {
-        back = push(back, via[at])
-        at = tail[via[at]]
+        at = push(at, i)
     }
+    var pos = at
+    var k = n
+    while k > 0
+        invariant 0 <= k && k <= n
+        invariant line(n, at, pos)
+        invariant settled(tail, head, pos, k)
+        decreases k
+    {
+        let cycle = settle(n, tail, head, &at, &pos, k)
+        if len(cycle) > 0 {
+            return Cycle(cycle)
+        }
+        k = k - 1
+    }
+    return Numbers(pos)
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// The nodes stand in a line: at[p] is the node at position p, and pos[v] is
+// the position of node v.
+spec fn line(n: Int, at: [Int], pos: [Int]) -> Bool {
+    return len(at) == n && len(pos) == n
+        && (forall p in 0..n: 0 <= at[p] && at[p] < n && pos[at[p]] == p)
+        && (forall v in 0..n: 0 <= pos[v] && pos[v] < n && at[pos[v]] == v)
+}
+
+// The nodes from position k on are settled: their edges all lead to later
+// positions.
+spec fn settled(tail: [Int], head: [Int], pos: [Int], k: Int) -> Bool {
+    return forall e in 0..len(tail): pos[tail[e]] >= k ==> pos[tail[e]] < pos[head[e]]
+}
+
+// Where position p goes when the positions i and j change places.
+spec fn swapped(p: Int, i: Int, j: Int) -> Int {
+    return if p == i { j } else if p == j { i } else { p }
+}
+
+// The nodes at the positions i and j change places.
+fn swap(n: Int, inout at: [Int], inout pos: [Int], i: Int, j: Int)
+    requires line(n, at, pos)
+    requires 0 <= i && i < n && 0 <= j && j < n
+    ensures line(n, at, pos)
+    ensures at[i] == old(at)[j]
+    ensures forall p in 0..n: p != i && p != j ==> at[p] == old(at)[p]
+    ensures forall u in 0..n: pos[u] == swapped(old(pos)[u], i, j)
+{
+    let a = at[i]
+    let b = at[j]
+    at[i] = b
+    at[j] = a
+    pos[b] = i
+    pos[a] = j
+}
+
+// An edge from the node at position j to a node before position k, or -1 if
+// there is none.
+fn way_on(n: Int, tail: [Int], head: [Int], pos: [Int], j: Int, k: Int) -> Int
+    requires graph(n, tail, head) && len(pos) == n
+    ensures -1 <= result && result < len(tail)
+    ensures result >= 0 ==> pos[tail[result]] == j && pos[head[result]] < k
+    ensures result == -1 ==> forall e in 0..len(tail): pos[tail[e]] == j ==> pos[head[e]] >= k
+{
+    for i in 0..len(tail)
+        invariant forall e in 0..i: pos[tail[e]] == j ==> pos[head[e]] >= k
+    {
+        if pos[tail[i]] == j && pos[head[i]] < k {
+            return i
+        }
+    }
+    return -1
+}
+
+// The edges of a walk from step p on, when the last one leads back to where
+// step p starts.
+fn round_from(tail: [Int], head: [Int], via: [Int], p: Int) -> [Int]
+    requires len(tail) == len(head) && 0 <= p && p < len(via)
+    requires forall i in 0..len(via): 0 <= via[i] && via[i] < len(tail)
+    requires forall i in 0..len(via) - 1: head[via[i]] == tail[via[i + 1]]
+    requires head[via[len(via) - 1]] == tail[via[p]]
+    ensures closes(tail, head, result)
+{
     var cycle: [Int] = []
-    for i in 0..len(back) {
-        cycle = push(cycle, back[len(back) - 1 - i])
+    for i in p..len(via)
+        invariant len(cycle) == i - p
+        invariant forall c in 0..i - p: cycle[c] == via[p + c]
+    {
+        cycle = push(cycle, via[i])
     }
-    return Cycle(cycle)
+    return cycle
+}
+
+// Settles one more of the first k nodes, at position k - 1, and returns [],
+// or returns a cycle. It walks from the node at position 0 along edges between
+// the first k nodes and keeps the walk at the front of the line: via[i] is the
+// edge from at[i] to at[i + 1]. The walk ends at a node that can be settled,
+// or comes back to a node it has visited.
+fn settle(n: Int, tail: [Int], head: [Int], inout at: [Int], inout pos: [Int], k: Int) -> [Int]
+    requires graph(n, tail, head) && line(n, at, pos)
+    requires 0 < k && k <= n && settled(tail, head, pos, k)
+    ensures line(n, at, pos)
+    ensures len(result) > 0 ==> closes(tail, head, result)
+    ensures len(result) == 0 ==> settled(tail, head, pos, k - 1)
+{
+    var via: [Int] = []
+    var j = 0
+    var e = way_on(n, tail, head, pos, 0, k)
+    while e >= 0
+        invariant 0 <= j && j < k && len(via) == j
+        invariant line(n, at, pos)
+        invariant settled(tail, head, pos, k)
+        invariant forall i in 0..j: 0 <= via[i] && via[i] < len(tail)
+        invariant forall i in 0..j: tail[via[i]] == at[i] && head[via[i]] == at[i + 1]
+        invariant -1 <= e && e < len(tail)
+        invariant e >= 0 ==> pos[tail[e]] == j && pos[head[e]] < k
+        invariant e == -1 ==> forall f in 0..len(tail): pos[tail[f]] == j ==> pos[head[f]] >= k
+        decreases k - j
+    {
+        let p = pos[head[e]]
+        assert at[j] == tail[e] && at[p] == head[e]
+        via = push(via, e)
+        if p <= j {
+            return round_from(tail, head, via, p)
+        }
+        j = j + 1
+        swap(n, &at, &pos, j, p)
+        e = way_on(n, tail, head, pos, j, k)
+    }
+    swap(n, &at, &pos, j, k - 1)
+    return []
 }

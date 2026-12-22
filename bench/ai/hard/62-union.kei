@@ -19,13 +19,23 @@ pub fn union(a: [Int], b: [Int]) -> [Int]
     var out: [Int] = []
     var i = 0
     var j = 0
+    // Merge: out holds exactly the values of a[0..i] and b[0..j], and every
+    // value in out is below everything that is left of a and of b.
     while i < len(a) || j < len(b)
-        decreases len(a) - i + (len(b) - j)
+        invariant 0 <= i && i <= len(a)
+        invariant 0 <= j && j <= len(b)
+        invariant increasing(out)
+        invariant i < len(a) ==> forall k in 0..len(out): out[k] < a[i]
+        invariant j < len(b) ==> forall k in 0..len(out): out[k] < b[j]
+        invariant forall k in 0..i: has(out, a[k])
+        invariant forall k in 0..j: has(out, b[k])
+        invariant forall k in 0..len(out): has(a, out[k]) || has(b, out[k])
+        decreases len(a) - i + len(b) - j
     {
-        if j >= len(b) || i < len(a) && a[i] < b[j] {
+        if j == len(b) || (i < len(a) && a[i] < b[j]) {
             out = push(out, a[i])
             i = i + 1
-        } else if i >= len(a) || b[j] < a[i] {
+        } else if i == len(a) || b[j] < a[i] {
             out = push(out, b[j])
             j = j + 1
         } else {

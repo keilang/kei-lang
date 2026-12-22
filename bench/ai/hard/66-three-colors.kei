@@ -13,13 +13,61 @@ pub fn sort_colors(xs: [Int]) -> [Int]
     ensures forall i in 1..len(result): result[i - 1] <= result[i]
     ensures forall v in 0..3: count(result, v, len(result)) == count(xs, v, len(xs))
 {
-    var out: [Int] = []
-    for v in 0..3 {
-        for i in 0..len(xs) {
-            if xs[i] == v {
-                out = push(out, v)
-            }
+    // count the zeros and the ones; the remaining numbers are twos
+    var zeros = 0
+    var ones = 0
+    for i in 0..len(xs)
+        invariant 0 <= zeros && 0 <= ones && zeros + ones <= i
+        invariant zeros == count(xs, 0, i)
+        invariant ones == count(xs, 1, i)
+        invariant i - zeros - ones == count(xs, 2, i)
+    {
+        if xs[i] == 0 {
+            zeros = zeros + 1
+        } else if xs[i] == 1 {
+            ones = ones + 1
         }
     }
+
+    // write the three blocks in order
+    let twos_from = zeros + ones
+    var out: [Int] = []
+    for k in 0..len(xs)
+        invariant len(out) == k
+        invariant forall j in 0..k: out[j] == if j < zeros { 0 } else if j < twos_from { 1 } else { 2 }
+    {
+        if k < zeros {
+            out = push(out, 0)
+        } else if k < twos_from {
+            out = push(out, 1)
+        } else {
+            out = push(out, 2)
+        }
+    }
+
+    count_block(out, 0, 0, zeros, len(out))
+    count_block(out, 1, zeros, twos_from, len(out))
+    count_block(out, 2, twos_from, len(out), len(out))
+    assert count(out, 0, len(out)) == count(xs, 0, len(xs))
+    assert count(out, 1, len(out)) == count(xs, 1, len(xs))
+    assert count(out, 2, len(out)) == count(xs, 2, len(xs))
     return out
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// When v is at exactly the indexes lo..hi, the first n numbers hold as many
+// v as there are indexes below n in that block. By induction on n.
+lemma fn count_block(xs: [Int], v: Int, lo: Int, hi: Int, n: Int)
+    requires 0 <= lo && lo <= hi && hi <= len(xs)
+    requires 0 <= n && n <= len(xs)
+    requires forall i in 0..len(xs): (xs[i] == v) == (lo <= i && i < hi)
+    ensures count(xs, v, n) == if n <= lo { 0 } else if n <= hi { n - lo } else { hi - lo }
+    decreases n
+{
+    if n > 0 {
+        count_block(xs, v, lo, hi, n - 1)
+        assert (xs[n - 1] == v) == (lo <= n - 1 && n - 1 < hi)
+        assert count(xs, v, n) == count(xs, v, n - 1) + if xs[n - 1] == v { 1 } else { 0 }
+    }
 }

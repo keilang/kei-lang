@@ -16,18 +16,102 @@ pub fn factorize(n: Int) -> [Int]
     ensures forall i in 0..len(result): is_prime(result[i])
     ensures product(result, len(result)) == n
 {
-    var out: [Int] = []
     var m = n
     var d = 2
-    while m > 1
-        decreases 2 * n - d
+    var out: [Int] = []
+    while d <= m
+        invariant 1 <= m && m <= n && 2 <= d && d <= n + 1
+        invariant forall k in 2..d: m % k != 0
+        invariant forall i in 0..len(out): is_prime(out[i])
+        invariant product(out, len(out)) * m == n
+        decreases n + 1 - d
     {
-        if m % d == 0 {
-            out = push(out, d)
-            m = m / d
-        } else {
-            d = d + 1
+        while m % d == 0
+            invariant 1 <= m && m <= n && 2 <= d && d <= n
+            invariant forall k in 2..d: m % k != 0
+            invariant forall i in 0..len(out): is_prime(out[i])
+            invariant product(out, len(out)) * m == n
+            decreases m
+        {
+            prime_of(m, d)
+            let q = m / d
+            assert m == d * q
+            assert 1 <= q && q < m
+            let old_len = len(out)
+            let out2 = push(out, d)
+            prefix(out, out2, old_len)
+            assert product(out2, old_len + 1) == product(out, old_len) * d
+            assert product(out2, old_len + 1) * q == product(out, old_len) * m
+            keep(m, d)
+            out = out2
+            m = q
+        }
+        d = d + 1
+    }
+    if m > 1 {
+        assert m % m == 0
+    }
+    assert m == 1
+    return out
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+lemma fn mult_mod(k: Int, t: Int, y: Int)
+    requires k >= 1
+    ensures (k * (t * y)) % k == 0
+{
+}
+
+lemma fn mul_div(x: Int, y: Int, k: Int)
+    requires k >= 1 && x % k == 0
+    ensures (x * y) % k == 0
+{
+    let t = x / k
+    assert x == k * t
+    assert x * y == k * (t * y)
+    mult_mod(k, t, y)
+}
+
+lemma fn prime_of(m: Int, d: Int)
+    requires m >= 1 && d >= 2 && m % d == 0
+    requires forall k in 2..d: m % k != 0
+    ensures is_prime(d)
+{
+    for k in 2..d
+        invariant forall j in 2..k: d % j != 0
+    {
+        if d % k == 0 {
+            mul_div(d, m / d, k)
+            assert m == d * (m / d)
+            assert m % k == 0
         }
     }
-    return out
+}
+
+lemma fn keep(m: Int, d: Int)
+    requires m >= 1 && d >= 2 && m % d == 0
+    requires forall k in 2..d: m % k != 0
+    ensures forall k in 2..d: (m / d) % k != 0
+{
+    for k in 2..d
+        invariant forall j in 2..k: (m / d) % j != 0
+    {
+        if (m / d) % k == 0 {
+            mul_div(m / d, d, k)
+            assert m == (m / d) * d
+            assert m % k == 0
+        }
+    }
+}
+
+lemma fn prefix(xs: [Int], ys: [Int], k: Int)
+    requires 0 <= k && k <= len(xs) && k <= len(ys)
+    requires forall i in 0..k: xs[i] == ys[i]
+    ensures product(xs, k) == product(ys, k)
+    decreases k
+{
+    if k > 0 {
+        prefix(xs, ys, k - 1)
+    }
 }

@@ -6,12 +6,59 @@ pub fn duplicate(xs: [Int]) -> Int
     requires forall i in 0..len(xs): 1 <= xs[i] && xs[i] < len(xs)
     ensures exists i in 0..len(xs): exists j in i + 1..len(xs): xs[i] == result && xs[j] == result
 {
-    var seen = array(len(xs), false)
-    for i in 0..len(xs) {
-        if seen[xs[i]] {
-            return xs[i]
+    let n = len(xs)
+    // pos[v] is an index at which xs holds v, or -1 while v has not been seen
+    var pos = array(n, -1)
+    placed_below(pos, n)
+    for i in 0..n
+        invariant len(pos) == n && pos[0] < 0
+        invariant forall v in 0..n: pos[v] < i && (pos[v] >= 0 ==> xs[pos[v]] == v)
+        invariant placed(pos, n) >= i
+    {
+        let x = xs[i]
+        let p = pos[x]
+        if p >= 0 {
+            assert p < i && xs[p] == x
+            return x
         }
-        seen[xs[i]] = true
+        place_one(pos, x, i, n)
+        pos[x] = i
     }
+    // not reached: n different numbers do not fit in 1..n, which has n - 1
+    placed_below(pos, n)
+    assert false
     return 0
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// how many of the numbers 0..n have a position in pos (an entry that is not
+// negative)
+spec fn placed(pos: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(pos) { 0 } else { placed(pos, n - 1) + (if pos[n - 1] >= 0 { 1 } else { 0 }) }
+}
+
+// giving a position to a number that had none adds one to the count
+lemma fn place_one(pos: [Int], v: Int, i: Int, n: Int)
+    requires 0 <= n && n <= len(pos)
+    requires 0 <= v && v < len(pos) && pos[v] < 0 && 0 <= i
+    ensures placed(pos with { [v] = i }, n) == placed(pos, n) + (if v < n { 1 } else { 0 })
+    decreases n
+{
+    if n > 0 {
+        place_one(pos, v, i, n - 1)
+    }
+}
+
+// while 0 has no position, fewer than n of the numbers 0..n have one
+lemma fn placed_below(pos: [Int], n: Int)
+    requires 1 <= n && n <= len(pos) && pos[0] < 0
+    ensures 0 <= placed(pos, n) && placed(pos, n) < n
+    decreases n
+{
+    if n > 1 {
+        placed_below(pos, n - 1)
+    }
 }

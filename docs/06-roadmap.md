@@ -449,7 +449,7 @@ graph LR
 **X4 Kei 版 vericoding ベンチ**
 - 内容: 仕様（契約）だけを与えて実装と証明を AI に書かせる課題 50 問（配列・文字列・構造体・再帰・並行を含む）。採点は `kei verify` + `kei test`。
 - 完了条件: `bench/ai/` に課題と採点スクリプト。少なくとも 1 つのモデルで成功率を記録し、診断改善（D2・X2）の前後比較に使う。
-- 実装: 参照解つきの課題 50 問を `bench/ai/tasks/` に置き、すべて `kei verify --strict` で証明済み。`bench/ai/score.py` が参照解からプロンプト（本体・補助関数・補題を消したもの）を作り、答えを `kei cert --strict` の証明書で採点する。契約を弱めた答え、与えた定義を変えた答え、証明が通らない答えは落ちる。Claude Sonnet 5.5 による 10 問のパイロットは 10 問すべて合格（8 問は最初の検証で合格）で、結果は `bench/ai/results/` にある。50 問すべての計測と診断改善の前後比較は今後の課題（[ADR 0041](adr/0041-vericoding-benchmark.md)）。
+- 実装: 参照解つきの課題 50 問を `bench/ai/tasks/` に置き、すべて `kei verify --strict` で証明済み。`bench/ai/score.py` が参照解からプロンプト（本体・補助関数・補題を消したもの）を作り、答えを `kei cert --strict` の証明書で採点する。契約を弱めた答え、与えた定義を変えた答え、証明が通らない答えは落ちる。Claude Sonnet 5.5 による 10 問のパイロットは 10 問すべて合格（8 問は最初の検証で合格）で、結果は `bench/ai/results/` にある。その後、モデルを動かす `bench/ai/run.py` を加え、50 問すべてを Claude Opus 5.5 と 5.6 で計測した。どちらも全問合格し（49 問は最初の検証で合格）、易しすぎて差が測れなかったので、証明の長い 32 問を `bench/ai/hard/` に足した（[ADR 0119](adr/0119-running-models-on-the-benchmark.md)）。診断改善の前後比較は今後の課題（[ADR 0041](adr/0041-vericoding-benchmark.md)）。
 
 **X5 仕様凍結ワークフロー**
 - 内容: `kei spec-lock` が公開 API の契約・型・エフェクトのハッシュを `kei.spec` に記録。以後 `kei verify` は契約の変更を検出して「人間レビューが必要な差分」として出す。エージェントは実装だけを変えられる。

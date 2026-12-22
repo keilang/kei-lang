@@ -20,13 +20,41 @@ pub fn evaluate(cs: [Int], x: Int) -> Int
     requires forall i in 0..len(cs): -1000 <= cs[i] && cs[i] <= 1000
     ensures result == poly(cs, x, len(cs))
 {
-    var v = 0
-    var i = len(cs)
-    while i > 0
-        decreases i
+    var total = 0
+    var p = 1
+    for i in 0..len(cs)
+        invariant p == power(x, i)
+        invariant -power(100, i) <= p && p <= power(100, i)
+        invariant -2000 * power(100, i) <= total && total <= 2000 * power(100, i)
+        invariant total == poly(cs, x, i)
     {
-        i = i - 1
-        v = v * x + cs[i]
+        pow_bound(i)
+        pow_bound(i + 1)
+        let c = cs[i]
+        mul_bound(c, p, 1000, power(100, i))
+        total = total + c * p
+        mul_bound(x, p, 100, power(100, i))
+        p = p * x
     }
-    return v
+    return total
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+lemma fn pow_bound(n: Int)
+    requires 0 <= n && n <= 8
+    ensures 1 <= power(100, n) && power(100, n) <= 10000000000000000
+    ensures n <= 7 ==> power(100, n) <= 100000000000000
+    decreases n
+{
+    if n > 0 {
+        pow_bound(n - 1)
+    }
+}
+
+lemma fn mul_bound(a: Int, b: Int, ba: Int, bb: Int)
+    requires 0 <= ba && 0 <= bb
+    requires -ba <= a && a <= ba && -bb <= b && b <= bb
+    ensures -(ba * bb) <= a * b && a * b <= ba * bb
+{
 }

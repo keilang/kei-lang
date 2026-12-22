@@ -6,20 +6,62 @@ pub fn first_missing(xs: [Int]) -> Int
     ensures forall i in 0..len(xs): xs[i] != result
     ensures forall v in 1..result: exists i in 0..len(xs): xs[i] == v
 {
-    var v = 1
-    var found = true
-    while found
-        decreases len(xs) + 2 - v
+    var m = 1
+    count_bounds(xs, len(xs), m)
+    while has(xs, m)
+        invariant 1 <= m
+        invariant 0 <= count_from(xs, len(xs), m) && m + count_from(xs, len(xs), m) <= len(xs) + 1
+        invariant forall v in 1..m: exists i in 0..len(xs): xs[i] == v
+        decreases len(xs) + 1 - m
     {
-        found = false
-        for i in 0..len(xs) {
-            if xs[i] == v {
-                found = true
-            }
-        }
-        if found {
-            v = v + 1
+        count_drops(xs, len(xs), m)
+        count_bounds(xs, len(xs), m + 1)
+        m = m + 1
+    }
+    return m
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// the number of elements among the first n of xs that are at least v
+spec fn count_from(xs: [Int], n: Int, v: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else if xs[n - 1] >= v { count_from(xs, n - 1, v) + 1 } else { count_from(xs, n - 1, v) }
+}
+
+lemma fn count_bounds(xs: [Int], n: Int, v: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures 0 <= count_from(xs, n, v) && count_from(xs, n, v) <= n
+    decreases n
+{
+    if n > 0 {
+        count_bounds(xs, n - 1, v)
+    }
+}
+
+// when v is in xs, fewer elements are at least v + 1 than at least v
+lemma fn count_drops(xs: [Int], n: Int, v: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures count_from(xs, n, v + 1) <= count_from(xs, n, v)
+    ensures (exists i in 0..n: xs[i] == v) ==> count_from(xs, n, v + 1) < count_from(xs, n, v)
+    decreases n
+{
+    if n > 0 {
+        count_drops(xs, n - 1, v)
+    }
+}
+
+// whether v is in xs
+fn has(xs: [Int], v: Int) -> Bool
+    ensures result == (exists i in 0..len(xs): xs[i] == v)
+{
+    for k in 0..len(xs)
+        invariant forall i in 0..k: xs[i] != v
+    {
+        if xs[k] == v {
+            return true
         }
     }
-    return v
+    return false
 }

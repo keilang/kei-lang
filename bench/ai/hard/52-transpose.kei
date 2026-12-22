@@ -9,10 +9,20 @@ pub fn transpose(a: [Int], rows: Int, cols: Int) -> [Int]
     ensures forall i in 0..rows: forall j in 0..cols: result[j * rows + i] == a[i * cols + j]
 {
     var out: [Int] = []
-    for j in 0..cols {
-        for i in 0..rows {
+    for j in 0..cols
+        invariant len(out) == j * rows
+        invariant forall jj in 0..j: forall ii in 0..rows: out[jj * rows + ii] == a[ii * cols + jj]
+    {
+        for i in 0..rows
+            invariant len(out) == j * rows + i
+            invariant forall jj in 0..j: forall ii in 0..rows: out[jj * rows + ii] == a[ii * cols + jj]
+            invariant forall ii in 0..i: out[j * rows + ii] == a[ii * cols + j]
+        {
+            assert i * cols <= (rows - 1) * cols
             out = push(out, a[i * cols + j])
         }
+        assert len(out) == (j + 1) * rows
+        assert forall ii in 0..rows: out[j * rows + ii] == a[ii * cols + j]
     }
     return out
 }

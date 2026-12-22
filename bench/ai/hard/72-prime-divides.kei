@@ -11,5 +11,54 @@ pub fn divides_first(p: Int, a: Int, b: Int) -> Bool
     ensures result ==> a % p == 0
     ensures !result ==> b % p == 0
 {
-    return a % p == 0
+    if a % p == 0 {
+        return true
+    }
+    let q0 = a / p
+    let r = a % p
+    let ab = a * b
+    let k0 = ab / p
+    assert ab == p * k0
+    assert a == p * q0 + r
+    assert r * b == ab - p * (q0 * b)
+    assert r * b == p * (k0 - q0 * b)
+    euclid(p, r, b, k0 - q0 * b)
+    return false
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+lemma fn mult_mod(p: Int, k: Int, b: Int)
+    requires p >= 1 && b == p * k
+    ensures b % p == 0
+{
+    assert b == p * (b / p) + b % p
+    assert p * (k - b / p) == b % p
+    if k - b / p > 0 {
+        assert p * (k - b / p) >= p
+    }
+    if k - b / p < 0 {
+        assert p * (k - b / p) <= -p
+    }
+}
+
+lemma fn euclid(p: Int, r: Int, b: Int, k: Int)
+    requires is_prime(p) && 1 <= r && r < p && 0 <= b
+    requires r * b == p * k
+    ensures b % p == 0
+    decreases r
+{
+    if r == 1 {
+        mult_mod(p, k, b)
+    } else {
+        assert p % r != 0
+        let q = p / r
+        let s = p % r
+        assert p == q * r + s
+        assert 1 <= s && s < r
+        assert s * b == p * b - q * (r * b)
+        assert s * b == p * b - q * (p * k)
+        assert s * b == p * (b - q * k)
+        euclid(p, s, b, b - q * k)
+    }
 }

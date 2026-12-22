@@ -8,9 +8,64 @@ pub fn invert(p: [Int]) -> [Int]
     ensures len(result) == len(p)
     ensures forall v in 0..len(p): 0 <= result[v] && result[v] < len(p) && p[result[v]] == v
 {
-    var out = array(len(p), 0)
-    for i in 0..len(p) {
-        out[p[i]] = i
+    let n = len(p)
+    var r = array(n, -1)
+    filled_none(r, n)
+    for i in 0..n
+        invariant len(r) == n
+        invariant forall v in 0..n: r[v] == -1 || (0 <= r[v] && r[v] < i && p[r[v]] == v)
+        invariant filled(r, n) == i
+    {
+        let x = p[i]
+        assert r[x] == -1
+        filled_update(r, x, i, n)
+        r[x] = i
     }
-    return out
+    filled_full(r, n)
+    return r
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// the number of slots among the first k of r that are filled (>= 0)
+spec fn filled(r: [Int], k: Int) -> Int
+    decreases if k > 0 { k } else { 0 }
+{
+    return if k <= 0 || k > len(r) { 0 } else { filled(r, k - 1) + (if r[k - 1] >= 0 { 1 } else { 0 }) }
+}
+
+// an array with no filled slot counts zero
+lemma fn filled_none(r: [Int], k: Int)
+    requires 0 <= k && k <= len(r)
+    requires forall v in 0..len(r): r[v] < 0
+    ensures filled(r, k) == 0
+    decreases k
+{
+    if k > 0 {
+        filled_none(r, k - 1)
+    }
+}
+
+// filling one empty slot raises the count by one (when the slot is counted)
+lemma fn filled_update(r: [Int], x: Int, val: Int, k: Int)
+    requires 0 <= x && x < len(r) && r[x] < 0 && val >= 0
+    requires 0 <= k && k <= len(r)
+    ensures filled(r with { [x] = val }, k) == filled(r, k) + (if x < k { 1 } else { 0 })
+    decreases k
+{
+    if k > 0 {
+        filled_update(r, x, val, k - 1)
+    }
+}
+
+// the count is at most k, and a full count means every slot is filled
+lemma fn filled_full(r: [Int], k: Int)
+    requires 0 <= k && k <= len(r)
+    ensures filled(r, k) <= k
+    ensures filled(r, k) == k ==> forall v in 0..k: r[v] >= 0
+    decreases k
+{
+    if k > 0 {
+        filled_full(r, k - 1)
+    }
 }

@@ -24,22 +24,58 @@ pub fn add(a: [Int], b: [Int]) -> [Int]
     ensures digits(result)
     ensures value(result, len(result)) == value(a, len(a)) + value(b, len(b))
 {
+    let n = if len(a) > len(b) { len(a) } else { len(b) }
     var out: [Int] = []
     var carry = 0
-    var i = 0
-    while i < len(a) || i < len(b) || carry > 0
-        decreases 40 - i
+    for i in 0..n
+        invariant len(out) == i
+        invariant digits(out)
+        invariant 0 <= carry && carry <= 1
+        invariant value(out, i) + carry * pow10(i) == vmin(a, i) + vmin(b, i)
     {
-        var d = carry
-        if i < len(a) {
-            d = d + a[i]
-        }
-        if i < len(b) {
-            d = d + b[i]
-        }
-        out = push(out, d % 10)
-        carry = d / 10
-        i = i + 1
+        let da = if i < len(a) { a[i] } else { 0 }
+        let db = if i < len(b) { b[i] } else { 0 }
+        assert vmin(a, i + 1) == vmin(a, i) + da * pow10(i)
+        assert vmin(b, i + 1) == vmin(b, i) + db * pow10(i)
+        let s = da + db + carry
+        let d = s % 10
+        let c2 = s / 10
+        assert s == d + 10 * c2
+        distrib(d, c2, pow10(i))
+        assert pow10(i + 1) == 10 * pow10(i)
+        let old_out = out
+        out = push(out, d)
+        value_prefix(out, old_out, i)
+        assert value(out, i + 1) == value(old_out, i) + d * pow10(i)
+        carry = c2
+    }
+    if carry == 1 {
+        let old_out = out
+        out = push(out, 1)
+        value_prefix(out, old_out, n)
+        assert value(out, n + 1) == value(old_out, n) + pow10(n)
     }
     return out
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+spec fn vmin(ds: [Int], i: Int) -> Int {
+    return value(ds, if i <= len(ds) { i } else { len(ds) })
+}
+
+lemma fn value_prefix(xs: [Int], ys: [Int], k: Int)
+    requires 0 <= k && k <= len(xs) && k <= len(ys)
+    requires forall j in 0..k: xs[j] == ys[j]
+    ensures value(xs, k) == value(ys, k)
+    decreases k
+{
+    if k > 0 {
+        value_prefix(xs, ys, k - 1)
+    }
+}
+
+lemma fn distrib(d: Int, c: Int, p: Int)
+    ensures (d + 10 * c) * p == d * p + c * (10 * p)
+{
 }
