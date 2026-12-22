@@ -478,9 +478,9 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 
 ## 開発
 
-Kei は主に AI（Claude）が開発しています。コード・証明・テスト・ドキュメントの大半は AI が書き、人が確認するのは、設計判断と、証明の前提に触れる変更に絞っています。凍結した仕様、公開契約、`extern`、ケイパビリティ、検証器、ランタイム、seed、CI のいずれかを変える PR は、人がラベル `human-approved` を付けるまで CI が通りません（[ADR 0090](docs/adr/0090-changes-that-need-approval.md)）。人は、AI が `kei review` の項目をまとめた要約を確認カードで読んで承認します（[ADR 0093](docs/adr/0093-review-summary-card.md)）。どこまで人が見るかは `kei.review` で 3 段階から選べます。すべて証明済みで人が読む項目がない変更は人の確認なしで通し（trust）、そのことをラベル `human-review-skipped` とマージコミットに記録します。普通の変更はカードで承認し（normal）、大事な変更は差分を読んで承認します（strict）（[ADR 0094](docs/adr/0094-review-levels.md)）。
+Kei は主に AI（Claude）が開発しています。コード・証明・テスト・ドキュメントの大半は AI が書き、人が確認するのは、設計判断と、証明の前提に触れる変更に絞っています。凍結した仕様、公開契約、`extern`、ケイパビリティ、検証器、ランタイム、seed（CI が base の seed から作り直せたものを除く）、CI のいずれかを変える PR は、人がラベル `human-approved` を付けるまで CI が通りません（[ADR 0090](docs/adr/0090-changes-that-need-approval.md)）。人は、AI が `kei review` の項目をまとめた要約を確認カードで読んで承認します（[ADR 0093](docs/adr/0093-review-summary-card.md)）。どこまで人が見るかは `kei.review` で 3 段階から選べます。すべて証明済みで人が読む項目がない変更は人の確認なしで通し（trust）、そのことをラベル `human-review-skipped` とマージコミットに記録します。普通の変更はカードで承認し（normal）、大事な変更は差分を読んで承認します（strict）（[ADR 0094](docs/adr/0094-review-levels.md)）。
 
-マージ済み PR のうち `trust` で通せる割合と、条件から外れた理由を週次で集計しています。段階の記録がない PR は、承認要否と「Read these」の有無から推定しています。PR ごとの内訳は [docs/trust-rate.md](docs/trust-rate.md) にあります。
+マージ済み PR のうち `trust` で通せる割合と、条件から外れた理由を週次で集計しています。段階の記録がない PR は、承認要否と「Read these」の有無から推定しています。PR ごとの内訳は [docs/trust-rate.md](docs/trust-rate.md) にあります。証明以外の根拠で確かめられる変更は、人が読む項目に入れません。これに当たるのは、`kei __regen` が std・文書・ランタイムから作り直したパッケージの変更、CI が承認済みの base の seed から 1 バイトも違わずに作り直せた seed、承認済みの std の `extern` を新しく使うことです（[ADR 0097](docs/adr/0097-settled-without-a-reader.md)）。
 
 <!-- trust-rate:begin -->
 | Merged PRs with a CI review | Trust eligible |

@@ -99,6 +99,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0094](0094-review-levels.md) | レビューの段階（trust・normal・strict） | 採用 |
 | [0095](0095-faster-assurance-ci.md) | CI の assurance ジョブから重複した作業を除く | 採用 |
 | [0096](0096-trust-rate.md) | trust で通る変更の割合を測る | 採用 |
+| [0097](0097-settled-without-a-reader.md) | 証明以外の根拠で確かめた変更を、人が読む項目から外す | 採用 |
 
 ## 書き方
 
