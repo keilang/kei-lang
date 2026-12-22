@@ -1,0 +1,194 @@
+// A `lemma fn` is mathematics: it is proved for every value of its
+// parameters' types, where an Int is any integer. The contracts of the
+// `wrong_` functions are false. Most of them followed from taking a value of a
+// specification for one of the code, or for one that satisfies its type
+// (ADR 0105).
+
+type Nat = Int where self >= 0
+
+enum Slot { Empty, Item(Nat) }
+enum Tree { Leaf(Nat), Fork([Tree]) }
+type Ascii = Str where forall i in 0..len(self): self[i] < 128
+
+spec fn next(n: Int) -> Int {
+    return n + 1
+}
+
+fn same(n: Int) -> Int
+    ensures result == n
+{
+    return n
+}
+
+fn keep(inout n: Int)
+    ensures n == old(n)
+{
+}
+
+// an Int of a lemma need not fit 64 bits
+
+lemma fn wrong_fits(n: Int)
+    ensures n <= 9223372036854775807
+{
+}
+
+lemma fn wrong_loop(n: Int)
+    ensures n < 9223372036854775807
+{
+    var m = n
+    var i = 0
+    while i < 1
+        invariant 0 <= i && i <= 1 && (i == 1 ==> m == n + 1)
+        decreases 1 - i
+    {
+        m = next(n)
+        i = i + 1
+    }
+}
+
+// what is proved of a function holds of 64 bits
+
+lemma fn wrong_result(n: Int)
+    ensures n <= 9223372036854775807
+{
+    let m = same(n)
+}
+
+lemma fn wrong_inout(n: Int)
+    ensures n <= 9223372036854775807
+{
+    var m = n
+    keep(&m)
+}
+
+// the value of a definition need not satisfy a `where`
+
+spec fn item(n: Int) -> Slot {
+    return Item(n - 1)
+}
+
+spec fn fork(n: Int) -> Tree {
+    return Fork([Leaf(n - 1)])
+}
+
+lemma fn natural(n: Nat)
+    ensures n >= 0
+{
+}
+
+lemma fn slot_natural(h: Slot)
+    ensures match h { Empty => true, Item(n) => n >= 0 }
+{
+}
+
+lemma fn wrong_natural(n: Int)
+    ensures n >= 0
+{
+    natural(n)
+}
+
+lemma fn wrong_slot(m: Int)
+    ensures m == 5
+{
+    slot_natural(item(0))
+}
+
+lemma fn wrong_let(m: Int)
+    ensures m == 5
+{
+    let h = item(0)
+    match h {
+        Empty => {}
+        Item(n) => {
+            natural(n)
+        }
+    }
+}
+
+lemma fn wrong_match(m: Int)
+    ensures m == 5
+{
+    match fork(0) {
+        Leaf(n) => {}
+        Fork(ts) => {
+            match ts[0] {
+                Leaf(n) => {
+                    natural(n)
+                }
+                Fork(us) => {}
+            }
+        }
+    }
+}
+
+fn wrong_in_code(m: Int) -> Int
+    ensures result == 5
+{
+    slot_natural(item(0))
+    return m
+}
+
+// a specification can write strings and arrays whose length is negative
+
+spec fn zeros(n: Int) -> [Int] {
+    return array(n, 0)
+}
+
+spec fn cut(s: Ascii, n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n > 0 { cut(s, n - 1) } else if len(s) > 0 && s[0] >= 128 { substr(s, 2, 1) } else { "" }
+}
+
+lemma fn has_length(xs: [Int])
+    ensures len(xs) >= 0
+{
+}
+
+lemma fn text_has_length(s: Str)
+    ensures len(s) >= 0
+{
+}
+
+lemma fn wrong_length(m: Int)
+    ensures m == 5
+{
+    has_length(zeros(0 - 1))
+}
+
+lemma fn wrong_length_let(m: Int)
+    ensures m == 5
+{
+    let xs = array(0 - 1, 0)
+    has_length(xs)
+}
+
+lemma fn wrong_text(m: Int)
+    ensures m == 5
+{
+    assert len(cut(from_byte(200), 0)) == 0 - 1
+    text_has_length(cut(from_byte(200), 0))
+}
+
+fn wrong_length_in_code(m: Int) -> Int
+    ensures result == 5
+{
+    has_length(zeros(0 - 1))
+    return m
+}
+
+// an F64 is a finite number
+
+lemma fn finite(x: F64)
+    ensures x == x
+{
+}
+
+lemma fn wrong_float(x: F64)
+    requires x == 1.0e308
+    ensures 1 == 2
+{
+    finite(x * 10.0 - x * 10.0)
+}
+
+fn main() {}

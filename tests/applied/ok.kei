@@ -1,0 +1,189 @@
+// What was proved about a function can be used in an `assert` wherever its
+// arguments are ones that a call can pass (ADR 0105).
+
+type Nat = Int where self >= 0
+
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn twice(n: Int) -> Int
+    requires -1000 <= n && n <= 1000
+    ensures result == 2 * n
+{
+    let m = n + n
+    return m
+}
+
+fn half(n: Nat) -> Nat
+    ensures 2 * result <= n && n <= 2 * result + 1
+{
+    let m = n / 2
+    return m
+}
+
+fn length(xs: [Int]) -> Int
+    ensures result == len(xs)
+{
+    let n = len(xs)
+    return n
+}
+
+fn first(xs: [Int]) -> Int
+    requires len(xs) > 0
+    ensures result == xs[0]
+{
+    let x = xs[0]
+    return x
+}
+
+fn width(s: Str) -> Int
+    ensures result == len(s)
+{
+    let n = len(s)
+    return n
+}
+
+fn sum(p: Point) -> Int
+    requires -1000 <= p.x && p.x <= 1000 && -1000 <= p.y && p.y <= 1000
+    ensures result == p.x + p.y
+{
+    let s = p.x + p.y
+    return s
+}
+
+struct Order {
+    name: Str,
+    prices: [Int],
+    place: Point,
+}
+
+enum Step { Stay, Go(Int), Turn(Str, Int) }
+
+// adds numbers from a string, an array, a field and a variant; no string or
+// array gets longer
+fn weight(o: Order, s: Step) -> Int
+    requires len(o.name) == 2 && len(o.prices) == 2 && forall i in 0..2: 0 <= o.prices[i] && o.prices[i] < 1000
+    requires 0 <= o.place.x && o.place.x < 1000 && (s is Turn ==> 0 <= turned(s) && turned(s) < 1000)
+    ensures result == o.prices[0] + o.prices[1] + o.place.x + turned(s)
+{
+    var t = 0
+    for i in 0..len(o.prices)
+        invariant t == (if i > 0 { o.prices[0] } else { 0 }) + (if i > 1 { o.prices[1] } else { 0 })
+    {
+        t = t + o.prices[i]
+    }
+    let first = match s { Turn(_, n) => t + n, _ => t }
+    return o.place.x + first
+}
+
+fn turned(s: Step) -> Int {
+    return match s { Turn(_, n) => n, _ => 0 }
+}
+
+fn orders(o: Order) -> Int
+    requires len(o.name) == 2 && len(o.prices) == 2 && o.prices[0] == 3 && o.prices[1] == 4 && o.place.x == 5
+{
+    assert weight(o, Stay) == 12
+    assert weight(o, Go(7)) == 12
+    assert weight(o, Turn("left", 8)) == 20
+    return weight(o, Turn("left", 8))
+}
+
+fn numbers(n: Int) -> Int
+    requires 0 <= n && n < 100
+    ensures result == 2 * n + 2
+{
+    assert twice(n + 1) == 2 * n + 2
+    assert half(n + 1) <= n + 1
+    assert twice(half(n)) <= n
+    assert twice(7) == 14
+    return twice(n + 1)
+}
+
+fn arrays(xs: [Int], i: Int, x: Int) -> Int
+    requires 0 <= i && i < len(xs) && len(xs) < 1000
+{
+    assert length(xs) == len(xs)
+    assert length(push(xs, x)) == len(xs) + 1
+    assert first([x, 2]) == x
+    assert first(xs with { [i] = x }) == if i == 0 { x } else { xs[0] }
+    assert length(array(len(xs), x + 0)) == len(xs)
+    return length(push(xs, x))
+}
+
+fn strings(s: Str, t: Str) -> Int
+    requires 2 <= len(s) && len(s) < 1000 && len(t) < 1000
+{
+    assert width(s + t) == len(s) + len(t)
+    assert width(substr(s, 1, len(s))) == len(s) - 1
+    assert width("four") == 4
+    assert width(from_byte(s[0])) == 1
+    return width(s + t)
+}
+
+fn joined(s: Str, t: Str) -> Str
+    requires len(s) < 1000 && len(t) < 1000
+    ensures len(result) == len(s) + len(t)
+{
+    let r = s + t
+    return r
+}
+
+fn named(s: Str) -> Str
+    requires len(s) < 1000
+{
+    return joined("name: ", s)
+}
+
+fn marked(s: Str, mark: Bool) -> Str
+    requires len(s) < 900
+{
+    return if mark { joined(named(s), "!") } else { s }
+}
+
+// what `named` and `marked` call makes a string longer: where code calls them
+// it has run, so its `ensures` is known
+fn labels(s: Str) -> Int
+    requires len(s) == 2
+    ensures result == 11
+{
+    let a = named("abc")
+    let b = marked(s, true)
+    let c = marked(s, false)
+    assert len(c) == 2
+    return if len(a) == 9 && len(b) == 9 { 11 } else { 0 }
+}
+
+fn structs(a: Int, p: Point) -> Int
+    requires 0 <= a && a < 100 && p.x == 1 && p.y == 2
+{
+    assert sum(p) == 3
+    assert sum(Point { x: a, y: 1 }) == a + 1
+    assert sum(p with { x = a + 1 }) == a + 3
+    return sum(p)
+}
+
+// the measure gets smaller, so the function's own contract can be used
+fn count(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == n
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    assert count(n - 1) == n - 1
+    return count(n - 1) + 1
+}
+
+fn main(io: Io) {
+    println(io, numbers(3))
+    println(io, arrays([1, 2, 3], 0, 9))
+    println(io, strings("ab", "cde"))
+    println(io, structs(4, Point { x: 1, y: 2 }))
+    println(io, count(5))
+    println(io, orders(Order { name: "ab", prices: [3, 4], place: Point { x: 5, y: 0 } }))
+    println(io, labels("ab"))
+}

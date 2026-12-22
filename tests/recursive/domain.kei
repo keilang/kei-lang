@@ -1,0 +1,86 @@
+// Recursive definitions whose `decreases` needs the type of a parameter or of
+// a field, or that a length is not negative. They hold for the arguments that
+// satisfy these, and the proofs below use them there (ADR 0105).
+type Nat = Int where self >= 0
+
+type Digit = Nat where self < 10
+
+struct Reader {
+    text: Str,
+    at: Nat,
+}
+
+spec fn triangle(n: Nat) -> Int
+    decreases n
+{
+    return if n == 0 { 0 } else { n + triangle(n - 1) }
+}
+
+fn sum_up(n: Nat) -> Int
+    requires n <= 1000
+    ensures result == triangle(n)
+{
+    var s = 0
+    for i in 0..n
+        invariant s == triangle(i) && s <= i * 1000
+    {
+        s = s + i + 1
+    }
+    return s
+}
+
+spec fn letters(s: Str) -> Int
+    decreases len(s)
+{
+    return if len(s) == 0 { 0 } else { if s[0] == 'a' { 1 } else { 0 } + letters(substr(s, 1, len(s))) }
+}
+
+fn few(s: Str) -> Bool
+    requires letters(s) < 3
+    ensures result == (letters(s) < 3)
+{
+    return true
+}
+
+// the type of `by` is needed too: with 0 it would not end
+type Step = Int where self > 0
+
+spec fn steps(n: Int, by: Step) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { 1 + steps(n - by, by) }
+}
+
+fn steps_of(n: Digit) -> Int
+    ensures result == steps(n, 2)
+{
+    var left: Int = n
+    var k = 0
+    while left > 0
+        invariant left <= n && n - left == 2 * k && 0 <= k && k + steps(left, 2) == steps(n, 2)
+        decreases left
+    {
+        left = left - 2
+        k = k + 1
+    }
+    return k
+}
+
+spec fn unread(r: Reader) -> Int
+    decreases r.at
+{
+    return if r.at == 0 { 0 } else { 1 + unread(r with { at = r.at - 1 }) }
+}
+
+fn back(r: Reader) -> Int
+    ensures result == unread(r) && result == r.at
+    decreases r.at
+{
+    return if r.at == 0 { 0 } else { 1 + back(r with { at = r.at - 1 }) }
+}
+
+fn main(io: Io) {
+    println(io, sum_up(4))
+    println(io, steps_of(7))
+    println(io, back(Reader { text: "abc", at: 3 }))
+}

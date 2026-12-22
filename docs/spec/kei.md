@@ -1,6 +1,6 @@
 # The Kei language
 
-Kei is a programming language whose compiler proves programs correct. You write a contract for each function (`requires`: what callers guarantee; `ensures`: what the function promises). The compiler sends the proof obligations to the Z3 SMT solver, generates property-based tests from the same contracts, and builds a static binary through C only when every function is proved. This document is the complete language reference, written to be read in one pass by a model before it writes Kei. `kei spec` prints it, followed by worked proof patterns. Every code block tagged `kei` is a complete file that `kei verify` proves.
+Kei is a programming language whose compiler proves programs correct. You write a contract for each function (`requires`: what callers guarantee; `ensures`: what the function promises). The compiler sends the proof obligations to the Z3 SMT solver, generates property-based tests from the same contracts, and builds a static binary through C only when every function is proved. This is the complete language reference; `kei spec` prints it, followed by worked proof patterns. Every `kei` code block is a complete file that `kei verify` proves.
 
 ## How to work
 
@@ -443,7 +443,7 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
 - Specifications (`requires`, `ensures`, `invariant`, `assert`, `decreases` and `spec fn` bodies) may use `==>`, `forall i in lo..hi: P`, `exists i in lo..hi: P` (half-open ranges), `match`, `if`, `old`, `result` and structural `==`. Arithmetic in specifications is unbounded. Every index and `substr` range in `requires`, `ensures`, `invariant`, `assert` and a recursive `spec fn` body (for all its arguments) must be within its array or string; `&&`, `==>`, `||`, `if`, `match` and a quantifier's range guard it, as in code. A function called in a specification needs its `requires` and its parameter types, a `spec fn` that does not recurse is checked where it is applied, and a refinement predicate must read within bounds too. `ensures result[1] == 3` on `[3]` fails with `K0301` "specification reads within bounds".
 - Specifications can call `spec fn`s and pure functions whose body is exactly `{ return <expr> }`, whose definition is unfolded. Calling other code functions from a specification is `K0208`.
 - Calls in code are verified modularly: the caller proves the callee's `requires` and then knows only its `ensures` (plus the parameter and result types). Write each `ensures` in terms of the function's own parameters and `result`, so callers can use it.
-- `assert e` is an obligation at that point and a fact after it; use it to give the solver an intermediate step.
+- `assert e` is an obligation at that point and a fact after it; use it to give the solver an intermediate step. It may call any pure function; the function's `ensures` is known there if the arguments fit their types (`x + 1` may not fit 64 bits) and it makes no array or string longer (`push`, `Str` `+`). Call one that does in code and assert about its result.
 
 ### Recursion and termination
 
@@ -487,7 +487,7 @@ Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer 
 
 ### spec fn
 
-A definition for specifications only: a return type, a body `{ return <expr> }`, no contracts (`K0213`). It is not in the compiled binary. A recursive `spec fn` needs `decreases`.
+A definition for specifications only: a return type, a body `{ return <expr> }`, no contracts (`K0213`). It is not in the compiled binary. A recursive `spec fn` needs `decreases`, and is defined for the arguments its parameters' types allow: `decreases` may rely on their `where`, but not on an `Int` fitting 64 bits.
 
 ```kei
 spec fn sorted(xs: [Int]) -> Bool {
@@ -527,7 +527,7 @@ fn pass_on(xs: [Int]) -> Int
 
 ### lemma fn
 
-A lemma is a proof written as a function: it takes data, returns nothing, and takes no capabilities or `inout` parameters (`K0213`). Its body is verified like a function's and may call `spec fn`s. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact from then on; it cannot be called inside an expression (`K0208`). Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation; reports and certificates show the kind `lemma`.
+A lemma is a proof written as a function: it takes data (no capabilities, no `inout`), returns nothing and starts no tasks (`K0213`). It is mathematics, not code: an `Int` is any integer and nothing overflows, but what it binds or passes on must satisfy the `where` of its type. Its body may call `spec fn`s, and other functions as an `assert` does. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact from then on; it cannot be called inside an expression (`K0208`). Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation; reports and certificates show the kind `lemma`.
 
 ```kei
 spec fn sum_to(n: Int) -> Int
@@ -537,7 +537,7 @@ spec fn sum_to(n: Int) -> Int
 }
 
 lemma fn sum_formula(n: Int)
-    requires 0 <= n && n <= 1000
+    requires 0 <= n
     ensures 2 * sum_to(n) == n * (n + 1)
     decreases n
 {
@@ -627,7 +627,7 @@ fn main(io: Io) {
 
 ## Structured concurrency
 
-Inside `scope s { ... }`, `let t = s.spawn(f, x, ...)` runs `f(x, ...)` as a task and `t.await` gives its result; `f` must return a value. Written as a statement, `s.spawn(f, x)` starts a task without a handle, and `f` must not return a value. Every task has finished when the block ends. A task function has no `inout` parameters; it may take capabilities (the spawner must hold them), and such tasks and tasks without a handle run as light tasks on a few OS threads, while pure tasks run on a thread pool. Arguments are moved into the task (or deeply copied if shared), so tasks never share state and a pure task's result equals the sequential one. The prover treats `s.spawn(f, x)` as the call `f(x)`; for a task without a handle it proves the `requires` at the spawn and assumes nothing after it. A channel given to a task without a handle must be made directly in the scope's body or outside it. Tasks and scopes cannot be stored, returned, passed, captured or used in specifications (`K0229`). `s.cancel()` stops tasks that have not started, and a task returning `Err` cancels the scope's unstarted tasks; in a scope where that can happen, `t.await` is an `Option<R>` (`None` for a task that never ran). `std/arrays.par_map(xs, f, grain)` is a parallel `map`.
+Inside `scope s { ... }`, `let t = s.spawn(f, x, ...)` runs `f(x, ...)` as a task and `t.await` gives its result; `f` must return a value. Written as a statement, `s.spawn(f, x)` starts a task without a handle, and `f` must not return a value. Every task has finished when the block ends. A task function has no `inout` parameters; it may take capabilities (the spawner must hold them), and such tasks and tasks without a handle run as light tasks on a few OS threads, while pure tasks run on a thread pool. Arguments are moved into the task (or deeply copied if shared), so tasks never share state and a pure task's result equals the sequential one. The prover treats `s.spawn(f, x)` as the call `f(x)`; for a task without a handle it proves the `requires` at the spawn and assumes nothing after it. A channel given to a task without a handle must be made directly in the scope's body or outside it. Tasks and scopes cannot be stored, returned, passed, captured or used in specifications (`K0229`). `s.cancel()` stops tasks that have not started, and a task returning `Err` cancels the scope's unstarted tasks; in a scope where that can happen, `t.await` is an `Option<R>` (`None` for a task that never ran). What a function that awaits such a task returns depends on timing, so neither it nor its callers can be used in a specification (`K0208`) or as a function value (`K0227`). `std/arrays.par_map(xs, f, grain)` is a parallel `map`.
 
 ```kei
 fn sum(xs: [Int], lo: Int, hi: Int) -> Int
@@ -739,7 +739,7 @@ A `protocol` describes a state machine: its state is the variables declared with
 
 An action's parameters are `x in lo..hi` (an `Int` range whose bounds may use the state and earlier parameters) or have a type whose values can be tried one by one: `Bool`, or an enum without fields (`K0231` otherwise). Its `requires` are its guards: the action is taken only in states where they hold. In the body, the state variables are assigned like local variables. Each invariant has a name: `invariant name: expression`. An invariant is a specification, so `forall`, `==>` and structural `==` are allowed. A protocol needs at least one action (`K0231`).
 
-The protocol becomes ordinary declarations, which `kei verify` proves like any other code: the struct `P` of the state variables, the function `P@init` that returns the initial state, a function `P@a` per action whose `inout` parameters are the state variables, and a `spec fn P@i` per invariant. An action is proved assuming its guards and every invariant, so state the sizes of arrays in an invariant (`len(clients) == 2`) and the action can index them. The exploration is bounded: when it reaches every state before the depth runs out, `kei check-protocol` says so (`complete` in `--json`); otherwise the invariants are known to hold only for traces up to that depth. `kei check-protocol` also tries to prove the invariants by induction: `P@init` establishes every invariant, and every action, run from a state that satisfies the invariants and its guards, keeps them. When each step is proved, the invariants hold in every reachable state whatever the depth (`assurance: proved`); otherwise the assurance is `complete` (every state was explored) or `bounded`, and the warning `K0240` names the steps that are not proved to keep the invariants. Strengthen the invariants until every step keeps them: state what every reachable state satisfies, such as how the variables relate (`examples/twophase.kei` does this). `kei cert --diff` fails when a protocol's assurance drops, and exploring or testing less than the defaults (`--depth`, `--max-states`, `--sequences`, `--steps`) is an escape that `--strict` refuses.
+The protocol becomes ordinary declarations, which `kei verify` proves like any other code: the struct `P` of the state variables, the function `P@init` that returns the initial state, a function `P@a` per action whose `inout` parameters are the state variables, and a `spec fn P@i` per invariant. An action is proved assuming its guards and every invariant, so state the sizes of arrays in an invariant (`len(clients) == 2`) and the action can index them. The exploration is bounded, so `kei check-protocol` also tries to prove the invariants by induction: `P@init` establishes every invariant, and every action, run from a state that satisfies the invariants and its guards, keeps them. When each step is proved, the invariants hold in every reachable state (`assurance: proved` in `--json`). Otherwise the assurance is `complete` (every state was explored before the depth ran out) or `bounded` (the invariants are known to hold only up to that depth), and the warning `K0240` names the steps that are not proved. Strengthen the invariants until every step keeps them: state what every reachable state satisfies, such as how the variables relate (`examples/twophase.kei` does this). `kei cert --diff` fails when a protocol's assurance drops, and exploring or testing less than the defaults (`--depth`, `--max-states`, `--sequences`, `--steps`) is an escape that `--strict` refuses.
 
 ### Actors
 
@@ -832,10 +832,8 @@ Integer overflow of `+ - *` and unary `-`; division and remainder by zero and `M
 | `array(n, v)` | `n` copies of `v` |
 | `push(xs, v)` | `xs` with `v` appended |
 | `to_str(x)`, `from_byte(b)`, `substr(s, lo, hi)` | string construction (`to_str` takes any type with `Show`) |
-| `old(p)` | entry value of `inout` parameter `p` (in `ensures`) |
 | `pre(f, x)` | `f`'s `requires` holds for `x` (in specifications) |
-| `declassify(x)` | the value of a `Secret<T>`, made public on purpose (listed by `kei cert`) |
-| fixed-width, `U64` and `F64` functions | listed in the sections above |
+| `old`, `declassify`, and the fixed-width, `U64` and `F64` functions | see the sections above |
 
 ## Standard library
 
@@ -872,8 +870,8 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei fix [path] [--dry-run]` | apply fixes one at a time, keeping only those that reduce errors |
 | `kei verify [path]` | prove; `--spec-check` checks the contracts, `--stability N` proves N times with different solver seeds, `--save-regressions` keeps reproduced counterexamples (run first by `kei test`), `--no-replay` skips running counterexamples, `--no-suggest` skips the loop invariant search |
 | `kei test [path] [-n N] [--seed S]` | property-based tests: saved regressions, solver-found inputs, every small input in order (arrays up to length 3 of values such as `0`, `1`, `-1`, `2`; at most half the cases), then random inputs, shrunk on failure; inputs that fail `requires` are counted apart from the cases; also explores each protocol and tests each actor |
-| `kei test [path] --simulate [-n N] [--seed S]` | runs `main` once per seed (default 1000 seeds) on a deterministic single-threaded scheduler: seeded task order, virtual clock, in-memory network; a failing seed is `K0402` with the command that replays it |
-| `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N]` | explore each `protocol`: violated invariants and failing actions with the shortest trace, actions never taken, guards no invariant needs; run random action sequences on each `actor` beside its protocol |
+| `kei test [path] --simulate [-n N] [--seed S]` | run `main` once per seed on a deterministic scheduler (see Simulation) |
+| `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N]` | explore each `protocol` (see Protocols); run random action sequences on each `actor` beside its protocol |
 | `kei build [path] [-o OUT] [--target T] [--cpu C]` | static binary; refused unless every function is proved (`--allow-tested` and `--no-verify` are escape hatches) |
 | `kei run [path]` | build and run |
 | `kei cert [path]` | JSON certificate: each function's level (`proved+tested`, `proved`, `proved(lean)+tested`, `proved(lean)`, `tested`, `failed`, `unverified`), contract, capabilities, escapes, and trusted externs with their evidence: `tested(n, seed)` when property-based tests checked the contract against the C implementation (externs that take no capability, or only `Rand` or `Clock`), `failed: ...` when they found a violation, otherwise `untested: reason` |

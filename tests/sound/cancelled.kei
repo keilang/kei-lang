@@ -1,0 +1,69 @@
+// `s.cancel()` stops the tasks that have not started, so a task whose function
+// never returns may be awaited, and the program goes on: the value is None.
+// What the function ensures holds only if the task ran, but the proof knew it
+// after every `await` (ADR 0105). The contracts of the `wrong_` functions are
+// false.
+
+type Never = Int where self != self
+
+// no memory holds so many elements
+fn full(n: Int) -> Int
+    ensures 1 == 2
+{
+    let xs = push(array(9223372036854775807, 0), n)
+    return len(xs)
+}
+
+fn full_once(n: Int) -> Int {
+    return full(n)
+}
+
+fn never(n: Int) -> Never {
+    let m = full(n)
+    return m
+}
+
+fn wrong_value() -> Int
+    ensures result == 5
+{
+    scope s {
+        let t = s.spawn(full, 1)
+        s.cancel()
+        return match t.await { Some(_) => 5, None => 7 }
+    }
+}
+
+fn wrong_after() -> Int
+    ensures result == 5
+{
+    var r = 7
+    scope s {
+        let t = s.spawn(full, 1)
+        s.cancel()
+        let v = t.await
+        r = match v { Some(_) => 8, None => 7 }
+    }
+    return r
+}
+
+fn wrong_once() -> Int
+    ensures result == 5
+{
+    scope s {
+        let t = s.spawn(full_once, 1)
+        s.cancel()
+        return match t.await { Some(_) => 5, None => 7 }
+    }
+}
+
+fn wrong_type() -> Int
+    ensures result == 5
+{
+    scope s {
+        let t = s.spawn(never, 1)
+        s.cancel()
+        return match t.await { Some(_) => 5, None => 7 }
+    }
+}
+
+fn main() {}

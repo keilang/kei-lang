@@ -1,0 +1,72 @@
+// A string literal of more than 32 bytes is a constant for the solver, which
+// has to know it before a definition that mentions it (ADR 0110). It came
+// after the definitions. The solver reported that and went on without them,
+// `kei` did not look at the error, and whatever a contract said about the
+// function was proved.
+
+spec fn lines(n: Int) -> Str
+    decreases n
+{
+    return if n <= 0 { "" } else { lines(n - 1) + "a line that is longer than thirty-two bytes\n" }
+}
+
+fn wrong_lines() -> Str
+    ensures result == lines(0)
+{
+    return "a line"
+}
+
+fn wrong_line() -> Str
+    ensures result == lines(1)
+{
+    return "a line that is longer than thirty-two byte\n"
+}
+
+// The `where` of a type is in the definition of a recursive type.
+type Kind = Str where self == "a kind with a name longer than thirty-two bytes" || self == "other"
+
+enum Doc {
+    End,
+    Item(Kind, Doc),
+}
+
+spec fn items(d: Doc) -> Int
+    decreases d
+{
+    return match d {
+        End => 0,
+        Item(k, rest) => 1 + items(rest),
+    }
+}
+
+fn wrong_items() -> Int
+    ensures result == items(End)
+{
+    return 1
+}
+
+fn wrong_kind(d: Doc) -> Bool
+    ensures result
+{
+    return match d {
+        End => true,
+        Item(k, rest) => k == "other",
+    }
+}
+
+fn right_line() -> Str
+    ensures result == lines(1)
+{
+    return "a line that is longer than thirty-two bytes\n"
+}
+
+fn right_kind(d: Doc) -> Bool
+    ensures result
+{
+    return match d {
+        End => true,
+        Item(k, rest) => k == "other" || k == "a kind with a name longer than thirty-two bytes",
+    }
+}
+
+fn main() {}

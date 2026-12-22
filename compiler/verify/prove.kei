@@ -99,22 +99,23 @@ fn lines_of(s: Str) -> [Str] {
     return out
 }
 
-// The first answer of the solver: its first line that is not empty and not
-// an error.
+// The solver's answer in its output: the first line that says anything. An
+// error counts, too: what follows it answers another question than the one
+// that was asked (ADR 0110). A solver that runs out of its budget while it
+// reads the question does not know.
 fn first_answer(out: Str) -> Str {
-    let ls = lines_of(out)
-    var i = 0
-    while i < len(ls)
-        invariant 0 <= i && i <= len(ls)
-        decreases len(ls) - i
-    {
-        let t = trim(ls[i])
-        if t != "" && !starts(t, "(error") {
-            return t
+    let ls = lines_trimmed(out)
+    for i in 0..len(ls) {
+        if ls[i] != "" {
+            return if gave_up(ls[i]) { "unknown" } else { ls[i] }
         }
-        i = i + 1
     }
     return ""
+}
+
+// Whether the line l is the error of a solver that ran out of its budget.
+fn gave_up(l: Str) -> Bool {
+    return starts(l, "(error") && (contains(l, "canceled") || contains(l, "resource limit") || contains(l, "memory") || contains(l, "timeout"))
 }
 
 // The decimal number s, or -1.
@@ -139,7 +140,10 @@ fn number(s: Str) -> Int {
 }
 
 // Records the fast pass's answers: each `@@VC i` line is followed by the
-// answer to obligation i.
+// answer to obligation i. They end at the first error. After a `(push 1)`
+// that ran out of the solver's budget, for one, what is assumed for an
+// obligation stays for those that follow, its negated goal included. The
+// exact pass asks for the rest, each on its own.
 fn read_fast(out: Str, inout st: [Str]) {
     let ls = lines_of(out)
     var cur = -1
@@ -149,6 +153,9 @@ fn read_fast(out: Str, inout st: [Str]) {
         decreases len(ls) - i
     {
         let l = ls[i]
+        if starts(l, "(error") {
+            return
+        }
         if starts(l, "@@VC ") {
             cur = number(trim(substr(l, 5, len(l))))
         } else if cur >= 0 {
@@ -373,7 +380,7 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
             if res != "unsat" {
                 var contradicts = false
                 if res == "sat" && k2 < len(contra) {
-                    contradicts = has(lines_trimmed(contra[k2]), "unsat")
+                    contradicts = first_answer(contra[k2]) == "unsat"
                 }
                 let jb = jobs[qk.j]
                 cexs[qk.j] = cexs[qk.j] + diagnostic(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, res, contradicts, values_text(outs[k2]))
@@ -594,7 +601,15 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, v
         file = g.prog.units[vc.unit].file
     }
     let at = sev + " " + file + " " + to_str(vc.line) + ":" + to_str(vc.col) + " "
-    let ohint = opaque_hint(opaque_context(g, vc), g.revealed)
+    let context = opaque_context(g, vc)
+    var ohint = opaque_hint(context, g.revealed)
+    if ohint == "" {
+        ohint = unrun_hint(g, context)
+    }
+    if starts(res, "(error") {
+        // the solver could not read what it was asked, which kei writes
+        return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + error_text(res) + "))\n(hint this is a defect of kei, not of your code: please report it, with the function, at https://github.com/keilang/kei-lang/issues)\n"
+    }
     if res != "sat" {
         var why = res
         if why == "" {
@@ -625,8 +640,24 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, v
     return counterexample(g, vc, name, kind, contradicts, vals, at, ohint)
 }
 
+// What the solver's line `(error "line L column C: TEXT")` says: TEXT.
+fn error_text(l: Str) -> Str {
+    var a = 0
+    while a < len(l) && l[a] != ':'
+        invariant 0 <= a && a <= len(l)
+        decreases len(l) - a
+    {
+        a = a + 1
+    }
+    let end = len(l) - 2
+    if a < end && substr(l, end, len(l)) == "\")" {
+        return trim(substr(l, a + 1, end))
+    }
+    return l
+}
+
 // The K0301 diagnostic of a failed obligation (at: its severity, file and
-// position; ohint: the opaque hint, if any), its counterexample's values
+// position; ohint: what a function hides, if any), its counterexample's values
 // and the inputs that replay it.
 fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: Str, at: Str, ohint: Str) -> Str {
     let is_ex = kind == "example" && vc.kind == "assertion"
@@ -649,8 +680,8 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
         }
     } else if hint == "" && !vc.in_loop && group_of(g.prog, name) >= 0 && (contains(vc.kind, "overflow") || contains(vc.kind, "postcondition")) {
         hint = rec_hint()
-    } else if hint == "" {
-        hint = hint_for(vc.kind, vc.in_loop)
+    } else if hint == "" && kind == "spec" && starts(vc.kind, "termination") {
+        hint = "a `spec fn` is defined for every argument that its parameters' types allow, and its integers are not limited to 64 bits: for all of them the `decreases` measure must be >= 0 and strictly smaller at each recursive call"
     }
     let vs = parse_values(vals)
     let sv = shown_vars(g, vc)
@@ -660,8 +691,15 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
         invariant 0 <= k && k <= len(sv)
         decreases len(sv) - k
     {
-        shows = shows + "(show " + sv[k].user + " " + value_at(g.prog, vs, 0, k, sv[k].ty) + ")\n"
+        let v = value_at(g.prog, vs, 0, k, sv[k].ty)
+        shows = shows + "(show " + sv[k].user + " " + v + ")\n"
+        if hint == "" && kind == "lemma" && beyond_int(v) {
+            hint = "an Int in a `lemma fn` is any integer, not only one of 64 bits, and what is proved of a function that is not a `spec fn` holds only for arguments that fit their types: add a `requires` that bounds `" + sv[k].user + "`"
+        }
         k = k + 1
+    }
+    if hint == "" {
+        hint = hint_for(vc.kind, vc.in_loop)
     }
     var inputs = ""
     if len(vc.vars) == 0 {
@@ -725,8 +763,8 @@ fn report_kind(kind: Str) -> Str {
     return "function"
 }
 
-// The goal of an obligation, then its assumptions: where an unrevealed
-// opaque spec fn may hide what the proof needs.
+// The goal of an obligation, then its assumptions: where a function may be
+// applied without what the proof needs to know of it.
 fn opaque_context(g: G, vc: Vc) -> Str {
     var s = vc.goal
     var i = 0
@@ -743,26 +781,39 @@ fn opaque_context(g: G, vc: Vc) -> Str {
     return s
 }
 
-// The pieces of s between the occurrences of `|op_` (the first one before
-// the first occurrence).
+// The opaque spec fns that the SMT text s applies.
 fn op_parts(s: Str) -> [Str] {
+    return applied(s, "|op_")
+}
+
+// The functions that the SMT text s applies whose symbols start with `mark`
+// (`|op_` or `|fa_`), each of them once.
+fn applied(s: Str, mark: Str) -> [Str]
+    requires len(mark) == 4
+{
     var out = array(0, "")
-    var from = 0
     var i = 0
     while i < len(s) - 3
-        invariant 0 <= from && from <= i
+        invariant 0 <= i
         decreases len(s) - i
     {
-        if s[i] == '|' && substr(s, i, i + 4) == "|op_" {
-            out = push(out, substr(s, from, i))
-            from = i + 4
-            i = i + 4
-        } else {
+        if s[i] == '|' && substr(s, i, i + 4) == mark {
+            let from = i + 4
+            i = from
+            while i < len(s) && s[i] != '|'
+                invariant from <= i && i <= len(s)
+                decreases len(s) - i
+            {
+                i = i + 1
+            }
+            let name = substr(s, from, i)
+            if !has(out, name) {
+                out = push(out, name)
+            }
+        }
+        if i < len(s) {
             i = i + 1
         }
-    }
-    if from <= len(s) {
-        out = push(out, substr(s, from, len(s)))
     }
     return out
 }
@@ -782,32 +833,42 @@ fn short_name(n: Str) -> Str {
     return n
 }
 
+// Whether the value v, as Kei source, has an integer beyond 64 bits (before
+// any string in it).
+fn beyond_int(v: Str) -> Bool {
+    var i = 0
+    while i < len(v) && v[i] != '"'
+        invariant 0 <= i && i <= len(v)
+        decreases len(v) - i
+    {
+        let start = i
+        while i < len(v) && '0' <= v[i] && v[i] <= '9'
+            invariant start <= i && i <= len(v)
+            decreases len(v) - i
+        {
+            i = i + 1
+        }
+        let limit = if start > 0 && v[start - 1] == '-' { "9223372036854775808" } else { "9223372036854775807" }
+        if i - start > 19 || (i - start == 19 && substr(v, start, i) > limit) {
+            return true
+        }
+        if i < len(v) {
+            i = i + 1
+        }
+    }
+    return false
+}
+
 // A goal that speaks of an opaque spec fn that was not revealed may need
 // its definition (roadmap V5); "" when it speaks of none.
 fn opaque_hint(goal: Str, revealed: [Str]) -> Str {
-    let parts = op_parts(goal)
+    let names = op_parts(goal)
     var hidden = array(0, "")
-    var k = 1
-    while k < len(parts)
-        invariant 1 <= k
-        decreases len(parts) - k
-    {
-        let p = parts[k]
-        var j = 0
-        while j < len(p) && p[j] != '|'
-            invariant 0 <= j && j <= len(p)
-            decreases len(p) - j
-        {
-            j = j + 1
-        }
-        if j >= len(p) {
-            return ""
-        }
-        let name = decl_name(substr(p, 0, j))
+    for k in 0..len(names) {
+        let name = decl_name(names[k])
         if !has(revealed, name) && !has(hidden, name) {
             hidden = push(hidden, name)
         }
-        k = k + 1
     }
     if len(hidden) == 0 {
         return ""
@@ -825,6 +886,20 @@ fn opaque_hint(goal: Str, revealed: [Str]) -> Str {
         i = i + 1
     }
     return "the definition of the opaque spec fn " + shown + " is hidden here; if the proof needs it, add `reveal " + short_name(hidden[0]) + "` before this point"
+}
+
+// What was proved of a function that makes strings or arrays longer is not
+// told where a specification applies it (see `Runs`); "" when the
+// obligation speaks of none.
+fn unrun_hint(g: G, context: Str) -> Str {
+    let names = applied(context, "|fa_")
+    for i in 0..len(names) {
+        if grows(g.prog, names[i]) && !has(g.told, names[i]) {
+            let f = short_name(names[i])
+            return "the `ensures` of `" + f + "` is not known here: `" + f + "` makes a string or an array longer, which ends the program if there is no memory for it, and a specification only speaks of the call. Call `" + f + "` in code and state the fact about its result, or describe the result with a `spec fn`"
+        }
+    }
+    return ""
 }
 
 // The hint for a recursive function, whose own recursive calls the proof
