@@ -108,7 +108,7 @@ make() {
     # where every job has it: zig keeps the paths of its files as well
     sudo mkdir -p "$home/zig"
     sudo mount -o loop,ro "$work/zig.img" "$home/zig"
-    PATH="$home/zig:$PATH" ZIG_GLOBAL_CACHE_DIR="$work/cache" build_all "$kei" "$work/out"
+    PATH="$work/bin:$home/zig:$PATH" ZIG_GLOBAL_CACHE_DIR="$work/cache" build_all "$kei" "$work/out"
     sudo umount "$home/zig"
     built=$(libraries "$work/cache")
     echo "$built" > "$work/libraries"
@@ -118,7 +118,7 @@ make() {
     # as another job gets it: nothing is left to build
     unpack "$image"
     rm -rf "$work/out" && mkdir "$work/out"
-    PATH="$home/zig:$PATH" ZIG_GLOBAL_CACHE_DIR="$home/cache" build_all "$kei" "$work/out"
+    PATH="$home/bin:$home/zig:$PATH" ZIG_GLOBAL_CACHE_DIR="$home/cache" build_all "$kei" "$work/out"
     if [ "$(libraries "$home/cache")" != "$built" ]; then
         echo "zig built libraries again from the unpacked image" >&2
         exit 1
