@@ -18,6 +18,7 @@ decides whether that passes.
   run.py score OUT        score the answers again
   run.py report OUT       summarize as Markdown
   run.py rows OUT         one line per run, tab-separated
+  run.py errors OUT       what `check` reported each time it was not clean
   run.py serve DIR N      the server of `check`, started by the CLI
 
 `claude` must be on PATH and signed in; KEI names the kei to use (default:
@@ -352,6 +353,26 @@ def rows(out):
         print("\t".join(str(row[c]) for c in COLUMNS))
 
 
+def errors(out):
+    """The diagnostics of every check that was not clean, to see what the
+    models trip over: a place where both do is a problem of the language."""
+    for d, row in records(out):
+        for n, clean in enumerate(row["clean"], 1):
+            if clean:
+                continue
+            with open(os.path.join(d, f"attempt-{n}", "output.txt")) as f:
+                text = f.read()
+            seen = defaultdict(int)
+            for part in re.split(r"^kei (?:verify|test) --strict --json answer.kei\n", text, flags=re.M)[1:]:
+                try:
+                    found = json.loads(part).get("diagnostics", [])
+                except json.JSONDecodeError:
+                    found = [{"code": "-", "message": part.strip()}]
+                for g in found:
+                    seen[f"{g.get('code')} {g.get('message', '')[:110]}"] += 1
+            print(f"{row['effort']} {row['path']} {row['model']} r{row['rep']} check {n}: " + "; ".join(k + (f" (x{v})" if v > 1 else "") for k, v in seen.items()))
+
+
 def report(out):
     groups = defaultdict(list)
     for _, row in records(out):
@@ -401,12 +422,12 @@ def main():
     r.add_argument("--jobs", type=int, default=4)
     r.add_argument("--usage", type=float, default=0.85)
     r.add_argument("--kei-home", help="HOME for kei, to keep its caches apart")
-    for name in ("score", "report", "rows"):
+    for name in ("score", "report", "rows", "errors"):
         sub.add_parser(name).add_argument("out")
     args = p.parse_args()
     if args.command == "run":
         return run(args)
-    return {"score": rescore, "report": report, "rows": rows}[args.command](args.out)
+    return {"score": rescore, "report": report, "rows": rows, "errors": errors}[args.command](args.out)
 
 
 if __name__ == "__main__":
