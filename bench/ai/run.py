@@ -75,11 +75,11 @@ UNSET = ("CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_EFFORT", "ANTHROPIC_MODEL", "MAX_TH
 def kei_json(args, cwd):
     """Run kei and return (its JSON report or None, its output, seconds)."""
     start = time.time()
-    try:
-        r = subprocess.run([scorer.kei()] + args, cwd=cwd, capture_output=True, text=True, timeout=KEI_SECONDS)
-        out = r.stdout if r.stdout.strip() else r.stderr
-    except subprocess.TimeoutExpired:
+    done = scorer.run_kei(args, cwd, KEI_SECONDS)
+    if done is None:
         out = f"kei {args[0]} did not finish in {KEI_SECONDS} seconds: some proof is far too slow"
+    else:
+        out = done[0] if done[0].strip() else done[1]
     try:
         report = json.loads(out)
     except json.JSONDecodeError:
@@ -306,7 +306,7 @@ def needed(task):
 def problems(task, answer):
     """Why an answer does not pass; the same rules as score.py's."""
     fns, given, defs = needed(task)
-    got = scorer.cert(answer)
+    got = scorer.cert(answer, KEI_SECONDS)
     out = []
     if not got.get("ok"):
         out.append("kei cert --strict is not ok: " + "; ".join(d.get("message", "") for d in got.get("diagnostics", [])[:3]))

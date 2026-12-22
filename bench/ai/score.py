@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -140,12 +141,26 @@ def prompt_text(path, with_spec=False):
 # --- scoring ---------------------------------------------------------------
 
 
-def cert(path):
-    r = subprocess.run([kei(), "cert", "--strict", path], capture_output=True, text=True)
+def run_kei(args, cwd=None, seconds=None):
+    """kei's standard output and standard error, or None if it did not finish
+    in time. The solvers it starts outlive it when it alone is killed, so
+    this stops the whole group."""
+    p = subprocess.Popen([kei()] + args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
-        return json.loads(r.stdout)
+        return p.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        return None
+
+
+def cert(path, seconds=None):
+    done = run_kei(["cert", "--strict", path], seconds=seconds)
+    try:
+        return json.loads(done[0] if done else "")
     except json.JSONDecodeError:
-        return {"ok": False, "functions": [], "definitions": [], "diagnostics": [{"message": (r.stdout + r.stderr).strip()[-2000:]}]}
+        why = "".join(done).strip()[-2000:] if done else f"not finished in {seconds} seconds"
+        return {"ok": False, "functions": [], "definitions": [], "diagnostics": [{"message": why}]}
 
 
 def same_file(a, b):
