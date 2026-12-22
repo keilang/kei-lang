@@ -9,10 +9,13 @@
 # certificates can be had; the caller then certifies the base itself. Only
 # an artifact of a `push` run of ci.yml on BRANCH of REPO counts: a pull
 # request's run cannot stand in for the base, whatever its artifacts are
-# called. Commits that only update the benchmark results (bench.yml pushes
-# them, and a push by a workflow starts no CI) are skipped back to the
-# commit they were made on. When the run for the commit is still going, it
-# is waited for (up to KEI_BASE_WAIT seconds, 1500 by default).
+# called. A push made by a workflow starts no CI (bench.yml and
+# spec-strength.yml commit their results to main), so the certificates of
+# an earlier commit stand for the base when nothing that goes into them
+# changed in between: the certified sources, the kei that certifies them,
+# and how it is built and run. When the run for the commit is still going and
+# has no artifact yet, it is waited for (up to KEI_BASE_WAIT seconds, 1500
+# by default).
 set -eu
 
 repo=$1
@@ -22,11 +25,13 @@ out=$4
 wait_max=${KEI_BASE_WAIT:-1500}
 name=assurance-certs
 
-# only these files may differ between the base and the commit whose
-# certificates stand for it: what bench.yml commits
-only_results() {
-    git diff --name-only "$1" "$2" | grep -Ev '^(bench/README\.md|site/.*)$' > /dev/null && return 1
-    return 0
+# what the certificates are made of
+inputs="std compiler runtime VERSION tools/assurance.py tools/assurance-scope.txt tools/bootstrap.sh .github/workflows/ci.yml"
+
+# whether commits $1 and $2 have the same certificates
+same_inputs() {
+    # shellcheck disable=SC2086
+    git diff --quiet "$1" "$2" -- $inputs
 }
 
 # The id of the push run of ci.yml for commit $1, and its status: "ID
@@ -56,16 +61,18 @@ fetch() {
 c=$sha
 steps=0
 while [ "$steps" -lt 10 ]; do
-    only_results "$c" "$sha" || break
+    same_inputs "$c" "$sha" || break
     waited=0
     while :; do
         found=$(runs_of "$c") || found=
         [ -n "$found" ] || break
-        # a finished run with the artifact
-        for id in $(echo "$found" | awk '$2 == "completed" { print $1 }'); do
+        # The assurance job uploads the artifact once its checks pass, so
+        # a run that is still going (the macOS tests take longest) may
+        # already have it.
+        for id in $(echo "$found" | awk '{ print $1 }'); do
             fetch "$id" "$c" && exit 0
         done
-        # a run still going: wait for it
+        # a run still going: wait for its artifact
         if echo "$found" | awk '$2 != "completed"' | grep -q . && [ "$waited" -lt "$wait_max" ]; then
             sleep 30
             waited=$((waited + 30))

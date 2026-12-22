@@ -7,15 +7,24 @@ on:
 
 # kei is built from the seed, the C that keifront made of itself, with
 # tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072).
+# A new push to a pull request cancels the checks of the push before it,
+# which frees runners (macOS ones are scarce). Every push to main runs to
+# the end: pull requests use the certificates and results it leaves.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  test-linux:
+    name: Linux cases (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
+        shard: [1/2, 2/2]
+    steps: &test-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -28,12 +37,9 @@ jobs:
       - name: Install z3 and zig
         run: |
           python -m pip install z3-solver==5.5.0.0 ziglang
-          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
-          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # Avoid starting Python for every zig env and zig cc.
+          python -c 'import sysconfig; print(sysconfig.get_path("scripts"))' >> "$GITHUB_PATH"
+          python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
       - run: z3 --version && zig version
       # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
       # version matches lean::TOOLCHAIN
@@ -51,21 +57,56 @@ jobs:
       # the kei built from the seed writes the seed again, byte for byte, on
       # Linux and on macOS: the seed is up to date and the C is the same
       - name: The seed is a fixed point
+        if: startsWith(matrix.shard, '1/')
         run: |
           ./target/kei __seed > seed.c
           cmp seed.c compiler/seed/keifront.c || { echo "compiler/seed/keifront.c is stale: run kei __seed > compiler/seed/keifront.c"; exit 1; }
           ./target/kei __regen --check
       - name: Test cases (tests/cases)
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           ./target/kei build compiler/testrun -o target/testrun
-          ./target/testrun --kei target/kei --jobs 4
-      - name: Cross-compile a verified example
-        if: runner.os == 'Linux'
-        run: |
-          ./target/kei build examples/verified.kei -o verified-arm64 --target aarch64-linux-musl
-          ./target/kei build examples/verified.kei -o verified.exe --target x86_64-windows-gnu
-          ./target/kei build compiler/keic -o keic.exe --target x86_64-windows-gnu
-          ls -l verified-arm64 verified.exe keic.exe
+          status=0
+          ./target/testrun --kei target/kei --jobs 4 --shard "$SHARD" --timings 2> >(tee "$RUNNER_TEMP/cases.log" >&2) || status=$?
+          {
+            echo "### Slowest cases ($RUNNER_OS $SHARD), milliseconds"
+            echo '```'
+            { grep '^case-ms' "$RUNNER_TEMP/cases.log" || true; } | sort -k2,2nr | sed -n '1,15p'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  test-macos:
+    name: macOS cases (${{ matrix.shard }})
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    steps: *test-steps
+
+  # Preserve both required check names and propagate failed matrix jobs.
+  test-linux-result:
+    name: test (ubuntu-latest)
+    needs: test-linux
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: test "${{ needs.test-linux.result }}" = success
+
+  test-macos-result:
+    name: test (macos-latest)
+    needs: test-macos
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: test "${{ needs.test-macos.result }}" = success
 
   # roadmap R3 (ADR 0073): 1,000 generated programs, the same ones every
   # time (seeds 1..1000), built with and without verification, verified,
@@ -92,6 +133,13 @@ jobs:
         run: |
           ./target/kei build tests/fuzz -o target/fuzz
           ./target/fuzz run --kei "$PWD/target/kei" --jobs 4 1 1000 target/fuzz-run
+      # Here because this is the shortest of the jobs that have z3 and zig
+      - name: Cross-compile a verified example
+        run: |
+          ./target/kei build examples/verified.kei -o verified-arm64 --target aarch64-linux-musl
+          ./target/kei build examples/verified.kei -o verified.exe --target x86_64-windows-gnu
+          ./target/kei build compiler/keic -o keic.exe --target x86_64-windows-gnu
+          ls -l verified-arm64 verified.exe keic.exe
       - name: Keep the batches that found problems
         if: failure()
         uses: actions/upload-artifact@v4
@@ -132,21 +180,6 @@ jobs:
       - run: sh tools/bootstrap.sh target/kei
       - name: Formatting
         run: ./target/kei fmt --check .
-      - name: Stability of the changed packages
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git diff --name-only "$BASE_SHA...HEAD" -- 'std/*.kei' 'compiler/*.kei' |
-            sed -E 's#^((std|compiler)/[^/]+)/.*#\1#' | sort -u |
-            while IFS= read -r p; do
-              case "$p" in compiler/seed|compiler/stdlib|compiler/specdoc|compiler/genrt) continue ;; esac
-              [ -d "$p" ] || continue
-              # Packages with OS calls are checked through their importers.
-              if grep -q "extern fn" "$p"/*.kei; then continue; fi
-              ./target/kei verify "$p" --stability 3 --no-replay
-            done
-        shell: bash
       - uses: actions/upload-artifact@v4
         with:
           name: assurance-kei
@@ -187,11 +220,78 @@ jobs:
           overwrite: true
           retention-days: 2
 
+  # Runs beside the certificate shards so that it does not delay them.
+  assurance-stability:
+    needs: assurance-build
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - *assurance-checkout
+      - *assurance-python
+      - *assurance-tools
+      - *assurance-kei
+      - name: Stability of the changed packages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          chmod +x target/kei
+          git diff --name-only "$BASE_SHA...HEAD" -- 'std/*.kei' 'compiler/*.kei' |
+            sed -E 's#^((std|compiler)/[^/]+)/.*#\1#' | sort -u |
+            while IFS= read -r p; do
+              case "$p" in compiler/seed|compiler/stdlib|compiler/specdoc|compiler/genrt) continue ;; esac
+              [ -d "$p" ] || continue
+              # Packages with OS calls are checked through their importers.
+              if grep -qE '^[[:space:]]*(pub[[:space:]]+)?extern[[:space:]]+fn' "$p"/*.kei; then continue; fi
+              ./target/kei verify "$p" --stability 3 --no-replay
+            done
+        shell: bash
+
+  # Roadmap X17 (ADR 0097): the seed of a pull request needs no person's
+  # approval when the approved seed of the base rebuilds it byte for byte.
+  # bootstrap.sh builds kei from the base's seed, that kei writes the C of
+  # the pull request's compiler and kei is built again from it, and this kei
+  # must write the pull request's seed. It runs beside the certificates, so
+  # it adds no time; when it cannot rebuild the seed, a person approves it.
+  seed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      rebuilt: ${{ steps.rebuild.outputs.rebuilt }}
+    steps:
+      - *assurance-checkout
+      - *assurance-python
+      - *assurance-tools
+      - name: Rebuild the seed from the seed of the base
+        id: rebuild
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          seed=compiler/seed/keifront.c
+          if git diff --quiet "$BASE_SHA" HEAD -- "$seed"; then
+            echo "rebuilt=unchanged" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # any failure leaves rebuilt=false: a person approves the seed
+          rebuilt=false
+          if cp "$seed" "$RUNNER_TEMP/seed.c" &&
+             git show "$BASE_SHA:$seed" > "$seed" &&
+             sh tools/bootstrap.sh "$RUNNER_TEMP/kei" &&
+             "$RUNNER_TEMP/kei" __seed > "$RUNNER_TEMP/rebuilt.c" &&
+             cmp "$RUNNER_TEMP/rebuilt.c" "$RUNNER_TEMP/seed.c"; then
+            rebuilt=true
+          fi
+          echo "rebuilt=$rebuilt" >> "$GITHUB_OUTPUT"
+          echo "Seed rebuilt from the base, byte for byte: $rebuilt" >> "$GITHUB_STEP_SUMMARY"
+
   # Keep the required check named assurance. A failed dependency must
   # fail this check too, instead of leaving a skipped job on the PR.
   assurance:
-    needs: [assurance-build, assurance-cert]
-    if: ${{ !cancelled() }}
+    needs: [assurance-build, assurance-cert, assurance-stability, seed]
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -202,7 +302,8 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
       - name: Require all shards
-        if: ${{ !cancelled() && (needs.assurance-build.result != 'success' || needs.assurance-cert.result != 'success') }}
+        if: ${{ always() && (needs.assurance-build.result != 'success' || needs.assurance-cert.result != 'success' ||
+          (github.event_name == 'pull_request' && needs.assurance-stability.result != 'success')) }}
         run: exit 1
       - *assurance-checkout
       - *assurance-python
@@ -263,13 +364,16 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          SEED_REBUILT: ${{ needs.seed.outputs.rebuilt }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
           summary=""
           if grep -qx '[[:space:]]*<!-- kei-summary -->[[:space:]]*' "$RUNNER_TEMP/pr-body.md"; then summary="--summary $RUNNER_TEMP/pr-body.md"; fi
+          seed=""
+          if [ "$SEED_REBUILT" = true ]; then seed="--seed-rebuilt"; fi
           st=0
           ./target/kei review --base "$BASE_SHA" --head-certs "$RUNNER_TEMP/head-certs" \
-            --base-certs "$RUNNER_TEMP/base-certs" --markdown --require-approval $summary > "$RUNNER_TEMP/review.md" || st=$?
+            --base-certs "$RUNNER_TEMP/base-certs" --markdown --require-approval $summary $seed > "$RUNNER_TEMP/review.md" || st=$?
           [ "$st" = 0 ] || [ "$st" = 3 ] || exit "$st"
           cat "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Certificate diff against the base branch

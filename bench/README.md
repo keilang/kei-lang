@@ -34,9 +34,16 @@ the same runner so the comparison does not depend on runner speed. If the base
 compiler cannot build a newly added benchmark (or verify `compiler/...`), base
 comparison is skipped for that item rather than failing the job. All compared
 timings are measured with `KEI_NO_CACHE=1`, so the verification and C caches
-cannot hide a slower verifier or compiler; the warm-cache `kei verify` time is
-reported separately for reference only. The job fails when the new compiler
-regresses against the base by more than:
+cannot hide a slower verifier or compiler.
+
+On PRs a separate runner times one cold `kei verify compiler/...` per compiler
+(`--pr-verify --base OLD_KEI`), in parallel with the program benchmarks. If
+the new compiler is more than 25% slower, it measures two more pairs in
+alternating order and uses both medians. A single sample cannot fail the
+timing check. On pushes to `main` and with `--verify`, comparisons always
+use three pairs and also report the warm-cache time for information.
+
+The job fails when the new compiler regresses against the base by more than:
 
 | metric | threshold |
 |---|---|

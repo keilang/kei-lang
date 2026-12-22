@@ -14,10 +14,16 @@ for a proof whose solver time is near its limit (the `F64` proofs in
 ```bash
 kei build compiler/testrun -o target/testrun
 target/testrun                 # every case, with `kei` from PATH
+target/testrun --shard 2/3 --timings  # second of three shards, per-case times on stderr
 target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 ```
 
-CI builds `target/kei` with `tools/bootstrap.sh` and runs every case with it.
+CI builds `target/kei` with `tools/bootstrap.sh` and runs every case once per OS.
+Shards take every Nth case in filename and declaration order, starting at I
+(1-based), before applying filters. Workers on each runner pull the next case
+as they finish. Failures are still printed in declaration order. Use separate
+checkouts for simultaneous shards, since cases use files in `target/` and
+some bind fixed ports on localhost.
 
 ## Where the Rust tests went
 

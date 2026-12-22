@@ -647,20 +647,88 @@ fn not_testable(units: [load.Unit], infos: [verify.FnInfo], ns: [Note]) -> [Note
 }
 
 fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int, seed_text: Str) -> Replayed {
+    let ts = gen.testees(units)
+    let w = wanted(ts, infos, ns)
+    if len(w.targets) == 0 {
+        return Replayed { notes: ns, confirmed: [] }
+    }
+    var seeds = ""
+    var skip = array(0, "")
+    var i = 0
+    while i < len(w.seed_fns) && i < len(w.seed_rows)
+        invariant 0 <= i
+        decreases len(w.seed_fns) - i
+    {
+        seeds = seeds + w.seed_fns[i] + " " + w.seed_rows[i] + "\n"
+        i = i + 1
+    }
+    i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        if !has_text(w.targets, ts[i].kname) {
+            skip = push(skip, ts[i].name)
+        }
+        i = i + 1
+    }
+    let c = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
+    let run = run_harness(io, c, true, skip, w.handed)
+    // the results by Kei name
+    var res = array(0, json.Null)
+    res = []
+    i = 0
+    while i < len(run.res)
+        invariant 0 <= i
+        decreases len(run.res) - i
+    {
+        res = push(res, kei_named(run.res[i], ts))
+        i = i + 1
+    }
     var confirmed = array(0, json.Null)
     confirmed = []
-    let ts = gen.testees(units)
-    var targets = array(0, "")
-    // the seeds, as `NAME V...` lines, and each note's own among its
-    // function's seeds (-1 if none)
-    var seed_fns = array(0, "")
-    var seed_rows = array(0, "")
-    var seed_of = array(0, 0)
-    var obj_of = array(0, "")
-    // the counterexamples the harness reads as text (arrays, structs,
-    // strings: roadmap X10), as `NAME {..}` lines; a function's n-th one
-    // is reported after its seeds, which such a function has none of
-    var handed = ""
+    var out = ns
+    i = 0
+    while i < len(out) && i < len(w.seed_of)
+        invariant 0 <= i
+        decreases len(out) - i
+    {
+        var nt = out[i]
+        let name = fn_of(nt.d.msg)
+        if name != "" && has_text(w.targets, name) {
+            var obj = ""
+            if i < len(w.obj_of) {
+                obj = w.obj_of[i]
+            }
+            let v = replay_verdict(nt, name, run, res, w.seed_of[i], obj, infos, confirmed)
+            confirmed = v.confirmed
+            nt.proof.has_replay = true
+            nt.proof.replay = v.rp
+            nt.proof.replay_note = member_text(v.rp, "note")
+            out[i] = nt
+        }
+        i = i + 1
+    }
+    return Replayed { notes: out, confirmed: confirmed }
+}
+
+// The functions whose counterexamples are run, and the inputs to run them
+// on: the seeds, as `NAME V...` lines, and each note's own among its
+// function's seeds (-1 if none); the counterexamples the harness reads as
+// text (arrays, structs, strings: roadmap X10), as `NAME {..}` lines, a
+// function's n-th one reported after its seeds, which such a function has
+// none of.
+struct Wanted {
+    targets: [Str],
+    seed_fns: [Str],
+    seed_rows: [Str],
+    seed_of: [Int],
+    obj_of: [Str],
+    handed: Str,
+}
+
+fn wanted(ts: [gen.Testee], infos: [verify.FnInfo], ns: [Note]) -> Wanted {
+    var w = Wanted { targets: array(0, ""), seed_fns: array(0, ""), seed_rows: array(0, ""), seed_of: array(0, 0), obj_of: array(0, ""), handed: "" }
     var in_fns = array(0, "")
     var in_rows = array(0, "")
     var i = 0
@@ -678,245 +746,216 @@ fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n:
             && (infos[fi].kind == "function" || infos[fi].kind == "example")
         {
             let f = infos[fi]
-            if !has_text(targets, name) {
-                targets = push(targets, name)
+            if !has_text(w.targets, name) {
+                w.targets = push(w.targets, name)
             }
+            let cname = ts[t].name
             let row = input_row(f, nt.proof.inputs)
             if row != "" {
-                let cname = ts[t].name
-                var k = 0
-                var found = -1
-                var j = 0
-                while j < len(seed_fns) && j < len(seed_rows)
-                    invariant 0 <= j && 0 <= k && k <= j
-                    decreases len(seed_fns) - j
-                {
-                    if seed_fns[j] == cname {
-                        if seed_rows[j] == row && found < 0 {
-                            found = k
-                        }
-                        k = k + 1
-                    }
-                    j = j + 1
+                own = seed_index(w.seed_fns, w.seed_rows, cname, row)
+                if own < 0 {
+                    own = seed_count(w.seed_fns, w.seed_rows, cname)
+                    w.seed_fns = push(w.seed_fns, cname)
+                    w.seed_rows = push(w.seed_rows, row)
                 }
-                if found < 0 {
-                    seed_fns = push(seed_fns, cname)
-                    seed_rows = push(seed_rows, row)
-                    found = k
-                }
-                own = found
             } else {
                 let obj = input_obj(f, nt.proof.test_inputs)
                 if obj != "" {
-                    let cname = ts[t].name
-                    var k = 0
-                    var found = -1
-                    var j = 0
-                    while j < len(in_fns) && j < len(in_rows)
-                        invariant 0 <= j && 0 <= k && k <= j
-                        decreases len(in_fns) - j
-                    {
-                        if in_fns[j] == cname {
-                            if in_rows[j] == obj && found < 0 {
-                                found = k
-                            }
-                            k = k + 1
-                        }
-                        j = j + 1
-                    }
-                    if found < 0 {
+                    own = seed_index(in_fns, in_rows, cname, obj)
+                    if own < 0 {
+                        own = seed_count(in_fns, in_rows, cname)
                         in_fns = push(in_fns, cname)
                         in_rows = push(in_rows, obj)
-                        handed = handed + cname + " " + obj + "\n"
-                        found = k
+                        w.handed = w.handed + cname + " " + obj + "\n"
                     }
-                    own = found
                     own_obj = obj
                 }
             }
         }
-        seed_of = push(seed_of, own)
-        obj_of = push(obj_of, own_obj)
+        w.seed_of = push(w.seed_of, own)
+        w.obj_of = push(w.obj_of, own_obj)
         i = i + 1
     }
-    if len(targets) == 0 {
-        return Replayed { notes: ns, confirmed: confirmed }
-    }
-    var seeds = ""
-    var skip = array(0, "")
-    i = 0
-    while i < len(seed_fns) && i < len(seed_rows)
-        invariant 0 <= i
-        decreases len(seed_fns) - i
+    return w
+}
+
+// How many of the rows are function `name`'s.
+fn seed_count(fns: [Str], rows: [Str], name: Str) -> Int
+    ensures result >= 0
+{
+    var k = 0
+    var j = 0
+    while j < len(fns) && j < len(rows)
+        invariant 0 <= j && 0 <= k && k <= j
+        decreases len(fns) - j
     {
-        seeds = seeds + seed_fns[i] + " " + seed_rows[i] + "\n"
-        i = i + 1
-    }
-    i = 0
-    while i < len(ts)
-        invariant 0 <= i
-        decreases len(ts) - i
-    {
-        if !has_text(targets, ts[i].kname) {
-            skip = push(skip, ts[i].name)
+        if fns[j] == name {
+            k = k + 1
         }
-        i = i + 1
+        j = j + 1
     }
-    let c = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
-    let run = run_harness(io, c, true, skip, handed)
-    // the results by Kei name
-    var res = array(0, json.Null)
-    res = []
-    i = 0
-    while i < len(run.res)
-        invariant 0 <= i
-        decreases len(run.res) - i
+    return k
+}
+
+// Where `row` is among function `name`'s rows (counting only its rows), or
+// -1.
+fn seed_index(fns: [Str], rows: [Str], name: Str, row: Str) -> Int
+    ensures result >= -1
+{
+    var k = 0
+    var j = 0
+    while j < len(fns) && j < len(rows)
+        invariant 0 <= j && 0 <= k && k <= j
+        decreases len(fns) - j
     {
-        res = push(res, kei_named(run.res[i], ts))
-        i = i + 1
-    }
-    var out = ns
-    i = 0
-    while i < len(out) && i < len(seed_of)
-        invariant 0 <= i
-        decreases len(out) - i
-    {
-        var nt = out[i]
-        let name = fn_of(nt.d.msg)
-        if name != "" && has_text(targets, name) {
-            var rp = json.Null
-            if !run.ok {
-                var reason = first_line(run.err)
-                if reason == "" {
-                    reason = "the test harness could not be built"
-                }
-                rp = obj3("status", text("not_run"), "reason", text(reason), "note",
-                    text("the counterexample was not run: the test harness could not be built"))
-            } else {
-                var own = -1
-                if seed_of[i] >= 0 {
-                    own = result_of(res, name, seed_of[i])
-                }
-                // an input the harness could not read was not run
-                if own >= 0 && own < len(res) && member_text(res[own], "status") == "unreadable" {
-                    own = -1
-                }
-                let pbt = result_of(res, name, -1)
-                let inputs = nt.proof.inputs
-                let shown = pairs_text(inputs)
-                let dline = to_str(nt.d.line)
-                var input = inputs_json(inputs)
-                if i < len(obj_of) && obj_of[i] != "" {
-                    match json.parse(obj_of[i]) {
-                        Ok(v) => {
-                            input = v
-                        }
-                        Err(e) => {}
-                    }
-                }
-                let own_fail = own >= 0 && own < len(res) && member_text(res[own], "status") == "fail"
-                let pbt_fail = pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "fail"
-                // a run that stopped at another check says nothing yet about
-                // this one
-                let post = contains(nt.d.msg, "cannot prove postcondition")
-                let own_here = own_fail && same_check(res[own], dline, post)
-                let pbt_here = pbt_fail && same_check(res[pbt], dline, post)
-                if own_here && own >= 0 && own < len(res) {
-                    let r = res[own]
-                    confirmed = confirm(confirmed, name, input, r)
-                    var ms = [member("status", text("reproduced"))]
-                    ms = push(ms, member("by", text("counterexample")))
-                    ms = push(ms, member("input", input))
-                    ms = push(ms, member("line", value_of(r, "line")))
-                    ms = push(ms, member("message", value_of(r, "message")))
-                    var note = "confirmed by running it: `" + name + "(" + shown + ")` fails at line " + field_shown(r, "line") + ": " + member_text(r, "message")
-                    if field_shown(r, "line") != dline {
-                        // the run checks the `ensures` in order and stops at
-                        // the first one broken
-                        note = "confirmed by running it: `" + name + "(" + shown + ")` breaks the contract, first at line " + field_shown(r, "line") + ": "
-                            + member_text(r, "message") + " (the run stops at the first `ensures` broken; fix that one, then verify again for line " + dline + ")"
-                    }
-                    ms = push(ms, member("note", text(note)))
-                    rp = json.Obj(ms)
-                } else if pbt_here && pbt >= 0 && pbt < len(res) {
-                    let v = res[pbt]
-                    confirmed = confirm(confirmed, name, value_of(v, "input"), v)
-                    var what = "this counterexample could not be run"
-                    if own_fail {
-                        what = "this counterexample failed at another line when run"
-                    } else if own >= 0 {
-                        what = "this counterexample did not fail when run"
-                    }
-                    var ms = [member("status", text("reproduced"))]
-                    ms = push(ms, member("by", text("testing")))
-                    ms = push(ms, member("input", value_of(v, "input")))
-                    ms = push(ms, member("line", value_of(v, "line")))
-                    ms = push(ms, member("message", value_of(v, "message")))
-                    ms = push(ms, member("counterexample_run", json.Bool(own >= 0)))
-                    ms = push(ms, member("note", text(what + ", but testing found `" + name + "(" + input_text(value_of(v, "input"))
-                        + ")` failing at line " + field_shown(v, "line") + ": " + member_text(v, "message"))))
-                    rp = json.Obj(ms)
-                } else if own_fail && own >= 0 && own < len(res) {
-                    let r = res[own]
-                    confirmed = confirm(confirmed, name, input, r)
-                    rp = elsewhere("counterexample", input, r, "`" + name + "(" + shown + ")`", dline)
-                } else if pbt_fail && pbt >= 0 && pbt < len(res) {
-                    let v = res[pbt]
-                    confirmed = confirm(confirmed, name, value_of(v, "input"), v)
-                    rp = elsewhere("testing", value_of(v, "input"), v, "`" + name + "(" + input_text(value_of(v, "input")) + ")`", dline)
-                } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "timeout" {
-                    rp = obj3("status", text("not_run"), "reason", text("a test case ran too long"), "note",
-                        text("the counterexample could not be confirmed: a test case ran too long"))
-                } else if pbt >= 0 && pbt < len(res) && own < 0 && takes_args(infos, name) {
-                    // the counterexample itself was not run: generated inputs
-                    // passing says nothing about whether it breaks the code
-                    let v = res[pbt]
-                    var ms = [member("status", text("not_run"))]
-                    ms = push(ms, member("reason", text("the counterexample's arguments could not be made into a test input")))
-                    ms = push(ms, member("tests", value_of(v, "tests")))
-                    ms = push(ms, member("counterexample_run", json.Bool(false)))
-                    var tested = field_shown(v, "tests") + " generated inputs did not break the contract"
-                    if field_shown(v, "tests") == "0" {
-                        tested = "no generated input met the `requires`"
-                    }
-                    ms = push(ms, member("note", text("not run: the counterexample's arguments could not be made into a test input, and " + tested
-                        + "; run the body by hand on the counterexample to tell a bug in the code from a missing fact in the proof")))
-                    rp = json.Obj(ms)
-                } else if pbt >= 0 && pbt < len(res) {
-                    let v = res[pbt]
-                    var and = ""
-                    if own >= 0 {
-                        and = "the counterexample and "
-                    }
-                    var ms = [member("status", text("not_reproduced"))]
-                    ms = push(ms, member("tests", value_of(v, "tests")))
-                    ms = push(ms, member("counterexample_run", json.Bool(own >= 0)))
-                    ms = push(ms, member("note", text("not reproduced: " + and + field_shown(v, "tests")
-                        + " generated inputs ran without breaking the contract; the proof may be missing a fact (often in a loop invariant) rather than the code being wrong")))
-                    rp = json.Obj(ms)
-                } else {
-                    rp = obj3("status", text("not_run"), "reason", text("no test result"), "note", text("the counterexample was not run"))
-                }
+        if fns[j] == name {
+            if rows[j] == row {
+                return k
             }
-            let fi = info_index(infos, name)
-            if 0 <= fi && fi < len(infos) && infos[fi].kind == "example" {
-                // an example has no inputs: running it asks whether the code
-                // agrees with it
-                let st = member_text(rp, "status")
-                if st == "reproduced" {
-                    rp = with_note(rp, "running the example fails too, at line " + field_shown(rp, "line") + ": " + member_text(rp, "message"))
-                } else if st == "not_reproduced" {
-                    rp = with_note(rp, "running the example passes: the code agrees with the example, and only the contracts do not say so")
-                }
-            }
-            nt.proof.has_replay = true
-            nt.proof.replay = rp
-            nt.proof.replay_note = member_text(rp, "note")
-            out[i] = nt
+            k = k + 1
         }
-        i = i + 1
+        j = j + 1
     }
-    return Replayed { notes: out, confirmed: confirmed }
+    return -1
+}
+
+// What running function `name` showed about note `nt`: `seed` is the
+// note's own among the function's seeds (-1 if none), `obj` its
+// counterexample as the harness reads it ("" if none). The failing inputs
+// confirmed are added to `confirmed`.
+struct Verdict {
+    rp: json.Json,
+    confirmed: [json.Json],
+}
+
+fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, obj: Str, infos: [verify.FnInfo], confirmed0: [json.Json]) -> Verdict {
+    var confirmed = confirmed0
+    var rp = json.Null
+    if !run.ok {
+        var reason = first_line(run.err)
+        if reason == "" {
+            reason = "the test harness could not be built"
+        }
+        rp = obj3("status", text("not_run"), "reason", text(reason), "note",
+            text("the counterexample was not run: the test harness could not be built"))
+        return Verdict { rp: rp, confirmed: confirmed }
+    }
+    var own = -1
+    if seed >= 0 {
+        own = result_of(res, name, seed)
+    }
+    // an input the harness could not read was not run
+    if own >= 0 && own < len(res) && member_text(res[own], "status") == "unreadable" {
+        own = -1
+    }
+    let pbt = result_of(res, name, -1)
+    let inputs = nt.proof.inputs
+    let shown = pairs_text(inputs)
+    let dline = to_str(nt.d.line)
+    var input = inputs_json(inputs)
+    if obj != "" {
+        match json.parse(obj) {
+            Ok(v) => {
+                input = v
+            }
+            Err(e) => {}
+        }
+    }
+    let own_fail = own >= 0 && own < len(res) && member_text(res[own], "status") == "fail"
+    let pbt_fail = pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "fail"
+    // a run that stopped at another check says nothing yet about
+    // this one
+    let post = contains(nt.d.msg, "cannot prove postcondition")
+    let own_here = own_fail && same_check(res[own], dline, post)
+    let pbt_here = pbt_fail && same_check(res[pbt], dline, post)
+    if own_here && own >= 0 && own < len(res) {
+        let r = res[own]
+        confirmed = confirm(confirmed, name, input, r)
+        var ms = [member("status", text("reproduced"))]
+        ms = push(ms, member("by", text("counterexample")))
+        ms = push(ms, member("input", input))
+        ms = push(ms, member("line", value_of(r, "line")))
+        ms = push(ms, member("message", value_of(r, "message")))
+        var note = "confirmed by running it: `" + name + "(" + shown + ")` fails at line " + field_shown(r, "line") + ": " + member_text(r, "message")
+        if field_shown(r, "line") != dline {
+            // the run checks the `ensures` in order and stops at
+            // the first one broken
+            note = "confirmed by running it: `" + name + "(" + shown + ")` breaks the contract, first at line " + field_shown(r, "line") + ": "
+                + member_text(r, "message") + " (the run stops at the first `ensures` broken; fix that one, then verify again for line " + dline + ")"
+        }
+        ms = push(ms, member("note", text(note)))
+        rp = json.Obj(ms)
+    } else if pbt_here && pbt >= 0 && pbt < len(res) {
+        let v = res[pbt]
+        confirmed = confirm(confirmed, name, value_of(v, "input"), v)
+        var what = "this counterexample could not be run"
+        if own_fail {
+            what = "this counterexample failed at another line when run"
+        } else if own >= 0 {
+            what = "this counterexample did not fail when run"
+        }
+        var ms = [member("status", text("reproduced"))]
+        ms = push(ms, member("by", text("testing")))
+        ms = push(ms, member("input", value_of(v, "input")))
+        ms = push(ms, member("line", value_of(v, "line")))
+        ms = push(ms, member("message", value_of(v, "message")))
+        ms = push(ms, member("counterexample_run", json.Bool(own >= 0)))
+        ms = push(ms, member("note", text(what + ", but testing found `" + name + "(" + input_text(value_of(v, "input"))
+            + ")` failing at line " + field_shown(v, "line") + ": " + member_text(v, "message"))))
+        rp = json.Obj(ms)
+    } else if own_fail && own >= 0 && own < len(res) {
+        let r = res[own]
+        confirmed = confirm(confirmed, name, input, r)
+        rp = elsewhere("counterexample", input, r, "`" + name + "(" + shown + ")`", dline)
+    } else if pbt_fail && pbt >= 0 && pbt < len(res) {
+        let v = res[pbt]
+        confirmed = confirm(confirmed, name, value_of(v, "input"), v)
+        rp = elsewhere("testing", value_of(v, "input"), v, "`" + name + "(" + input_text(value_of(v, "input")) + ")`", dline)
+    } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "timeout" {
+        rp = obj3("status", text("not_run"), "reason", text("a test case ran too long"), "note",
+            text("the counterexample could not be confirmed: a test case ran too long"))
+    } else if pbt >= 0 && pbt < len(res) && own < 0 && takes_args(infos, name) {
+        // the counterexample itself was not run: generated inputs
+        // passing says nothing about whether it breaks the code
+        let v = res[pbt]
+        var ms = [member("status", text("not_run"))]
+        ms = push(ms, member("reason", text("the counterexample's arguments could not be made into a test input")))
+        ms = push(ms, member("tests", value_of(v, "tests")))
+        ms = push(ms, member("counterexample_run", json.Bool(false)))
+        var tested = field_shown(v, "tests") + " generated inputs did not break the contract"
+        if field_shown(v, "tests") == "0" {
+            tested = "no generated input met the `requires`"
+        }
+        ms = push(ms, member("note", text("not run: the counterexample's arguments could not be made into a test input, and " + tested
+            + "; run the body by hand on the counterexample to tell a bug in the code from a missing fact in the proof")))
+        rp = json.Obj(ms)
+    } else if pbt >= 0 && pbt < len(res) {
+        let v = res[pbt]
+        var and = ""
+        if own >= 0 {
+            and = "the counterexample and "
+        }
+        var ms = [member("status", text("not_reproduced"))]
+        ms = push(ms, member("tests", value_of(v, "tests")))
+        ms = push(ms, member("counterexample_run", json.Bool(own >= 0)))
+        ms = push(ms, member("note", text("not reproduced: " + and + field_shown(v, "tests")
+            + " generated inputs ran without breaking the contract; the proof may be missing a fact (often in a loop invariant) rather than the code being wrong")))
+        rp = json.Obj(ms)
+    } else {
+        rp = obj3("status", text("not_run"), "reason", text("no test result"), "note", text("the counterexample was not run"))
+    }
+    let fi = info_index(infos, name)
+    if 0 <= fi && fi < len(infos) && infos[fi].kind == "example" {
+        // an example has no inputs: running it asks whether the code
+        // agrees with it
+        let st = member_text(rp, "status")
+        if st == "reproduced" {
+            rp = with_note(rp, "running the example fails too, at line " + field_shown(rp, "line") + ": " + member_text(rp, "message"))
+        } else if st == "not_reproduced" {
+            rp = with_note(rp, "running the example passes: the code agrees with the example, and only the contracts do not say so")
+        }
+    }
+    return Verdict { rp: rp, confirmed: confirmed }
 }
 
 // Whether a failed run r stopped at the diagnostic's check: at its line,

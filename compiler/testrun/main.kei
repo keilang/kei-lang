@@ -3,12 +3,13 @@
 // `kei` with some arguments in the repository and compares what it did
 // with what the case expects.
 //
-//   testrun [--kei KEI] [--root DIR] [--jobs N] [FILTER...]
+//   testrun [--kei KEI] [--root DIR] [--jobs N] [--shard I/N] [--timings] [FILTER...]
 //
 // KEI is the `kei` to test (default: `kei` in PATH), DIR the root of the
 // repository (default: the current directory), N how many cases run at
-// once (default 4). With FILTERs, only the cases
-// whose file or name contains one of them run. It prints one line per
+// once (default 4). --timings prints per-case milliseconds to stderr.
+// --shard I/N selects one of N disjoint slices (1-based), before any
+// FILTERs, which match substrings of a file or case name. It prints one line per
 // failed case with what differed, then the counts, and exits with status 1
 // if a case failed or no case ran.
 //
@@ -43,6 +44,7 @@ import "std/fs"
 import "std/json"
 import "std/strings"
 import "std/strconv"
+import "std/time"
 
 // One case, as read from its file.
 struct Case {
@@ -63,7 +65,7 @@ struct Ran {
 }
 
 fn usage() -> Str {
-    return "usage: testrun [--kei KEI] [--root DIR] [--jobs N] [FILTER...]"
+    return "usage: testrun [--kei KEI] [--root DIR] [--jobs N] [--shard I/N] [--timings] [FILTER...]"
 }
 
 fn str_member(v: json.Json, key: Str) -> Option<Str> {
@@ -566,6 +568,7 @@ fn more(n: Int) -> Int
 // The report of one case: "" if it passed.
 struct Report {
     at: Int,
+    ms: Int,
     text: Str,
 }
 
@@ -590,23 +593,47 @@ fn report_text(c: Case, r: Ran) -> Str {
     return "FAIL " + c.file + ": " + c.name + "\n  " + strings.join(ps, "\n  ") + "\n  stderr:\n" + shown(r.err) + "\n"
 }
 
-// Runs the cases `w`, `w + jobs`, `w + 2 * jobs`, ... of `todo`.
-fn worker(io: Io, done: Send<Report>, kei: Str, root: Str, todo: [Case], w: Int, jobs: Int)
-    requires 1 <= jobs
-{
-    let errfile = root + "/target/testrun-stderr-" + to_str(w)
-    var i = w
-    while 0 <= i && i < len(todo)
-        decreases len(todo) - i
+// Every worker pulls the next index as soon as its previous case ends.
+// Only the coordinator prints failures, in the original order.
+fn feed(tx: Send<Int>, n: Int) {
+    var i = 0
+    while i < n
+        invariant 0 <= i
+        decreases n - i
     {
-        let c = todo[i]
-        let r = run_case(io, kei, root, errfile, c)
-        let sent = done.send(Report { at: i, text: report_text(c, r) })
-        if len(todo) - i <= jobs {
-            i = len(todo)
-        } else {
-            i = i + jobs
+        let sent = tx.send(i)
+        i = i + 1
+    }
+}
+
+fn timed_case(io: Io, kei: Str, root: Str, errfile: Str, c: Case, at: Int) -> Report {
+    let start = time.monotonic_millis(io)
+    let r = run_case(io, kei, root, errfile, c)
+    let ms = time.monotonic_millis(io) - start
+    return Report { at: at, text: report_text(c, r), ms: ms }
+}
+
+fn timing(io: Console, c: Case, ms: Int) {
+    os.eprint(io, "case-ms\t" + to_str(ms) + "\t" + c.file + "\t" + c.name + "\n")
+}
+
+fn worker(io: Io, queue: Recv<Int>, done: Send<Report>, kei: Str, root: Str, todo: [Case], w: Int) {
+    let errfile = root + "/target/testrun-stderr-" + to_str(w)
+    var remaining = len(todo)
+    while remaining > 0
+        decreases remaining
+    {
+        match queue.recv() {
+            Some(i) => {
+                if 0 <= i && i < len(todo) {
+                    let sent = done.send(timed_case(io, kei, root, errfile, todo[i], i))
+                }
+            }
+            None => {
+                return
+            }
         }
+        remaining = remaining - 1
     }
 }
 
@@ -620,11 +647,25 @@ fn warm_script() -> Str {
     return o + "rm -rf \"$T\"\n"
 }
 
+fn shard_number(s: Str) -> Int {
+    match strconv.parse_int(s) {
+        Ok(n) => {
+            return n
+        }
+        Err(_) => {
+            return 0
+        }
+    }
+}
+
 fn main(io: Io) {
     let argv = os.args(io)
     var kei = "kei"
     var root = "."
     var filters = array(0, "")
+    var shard = 1
+    var shards = 1
+    var timings = false
     var jobs = 4
     var i = 0
     while i < len(argv)
@@ -649,6 +690,24 @@ fn main(io: Io) {
                 root = argv[i + 1]
             }
             i = i + 2
+        } else if argv[i] == "--shard" && i + 1 < len(argv) {
+            let parts = strings.split(argv[i + 1], "/")
+            if len(parts) != 2 {
+                os.eprint(io, usage() + "\n")
+                os.exit(io, 2)
+                return
+            }
+            shard = shard_number(parts[0])
+            shards = shard_number(parts[1])
+            if shard < 1 || shard > shards {
+                os.eprint(io, usage() + "\n")
+                os.exit(io, 2)
+                return
+            }
+            i = i + 2
+        } else if argv[i] == "--timings" {
+            timings = true
+            i = i + 1
         } else if strings.has_prefix(argv[i], "-") {
             os.eprint(io, usage() + "\n")
             os.exit(io, 2)
@@ -682,6 +741,9 @@ fn main(io: Io) {
     var todo = array(0, Case { file: "", name: "", args: [], script: "", env: [], input: "", expect: json.Null })
     todo = []
     var solo = todo
+    // fs.list is sorted. Stripe individual cases across runners, so even
+    // adjacent slow cases in one file can be worked on at the same time.
+    var slot = 1
     var failed = 0
     var k = 0
     while k < len(names)
@@ -702,13 +764,14 @@ fn main(io: Io) {
                         invariant 0 <= j
                         decreases len(cs.cases) - j
                     {
-                        if selected(cs.cases[j], filters) {
+                        if slot == shard && selected(cs.cases[j], filters) {
                             if alone(cs.cases[j]) {
                                 solo = push(solo, cs.cases[j])
                             } else {
                                 todo = push(todo, cs.cases[j])
                             }
                         }
+                        slot = if slot < shards { slot + 1 } else { 1 }
                         j = j + 1
                     }
                 }
@@ -733,15 +796,17 @@ fn main(io: Io) {
     }
     if ran > 0 {
         scope s {
+            let queue: Chan<Int> = s.channel(capacity(ran))
             let done: Chan<Report> = s.channel(capacity(ran))
             var w = 0
             while w < jobs
                 invariant 0 <= w && 1 <= jobs
                 decreases jobs - w
             {
-                s.spawn(worker, io, done, kei, root, todo, w, jobs)
+                s.spawn(worker, io, queue, done, kei, root, todo, w)
                 w = w + 1
             }
+            s.spawn(feed, queue, ran)
             var got = 0
             while got < ran
                 invariant 0 <= got
@@ -749,6 +814,9 @@ fn main(io: Io) {
             {
                 match done.recv() {
                     Some(r) => {
+                        if timings && 0 <= r.at && r.at < len(todo) {
+                            timing(io, todo[r.at], r.ms)
+                        }
                         if 0 <= r.at && r.at < len(reports) {
                             reports[r.at] = r.text
                         }
@@ -765,7 +833,11 @@ fn main(io: Io) {
         invariant 0 <= k
         decreases len(solo) - k
     {
-        reports = push(reports, report_text(solo[k], run_case(io, kei, root, root + "/target/testrun-stderr-0", solo[k])))
+        let r = timed_case(io, kei, root, root + "/target/testrun-stderr-0", solo[k], k)
+        if timings {
+            timing(io, solo[k], r.ms)
+        }
+        reports = push(reports, r.text)
         k = k + 1
     }
     k = 0

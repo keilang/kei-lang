@@ -1,0 +1,7 @@
+[
+  {"name": "facts about / and % are proved for every combination of signs", "args": ["verify", "tests/divmod/ok.kei", "--timeout", "1000"], "exit": 0},
+  {"name": "the facts about / and % hold when the functions run", "args": ["test", "tests/divmod/ok.kei"], "exit": 0},
+  {"name": "/ and % truncate toward zero when the program runs", "args": ["run", "tests/divmod/ok.kei"], "exit": 0, "stdout": "-1 -1 1 2 -3\n-1 9 0 -3\n"},
+  {"name": "what does not hold of / and % has a counterexample", "args": ["verify", "tests/divmod/bad.kei", "--json", "--no-replay", "--no-suggest"], "exit": 1, "json": {"functions": {"$each": {"$any": [{"name": {"$has": "bad"}, "status": "failed"}, {"name": "main", "status": "proved"}]}}}},
+  {"name": "remainders by a variable are compared without a long search", "args": ["verify", "bench/ai/tasks/33-gcd.kei", "--timeout", "300"], "env": {"KEI_NO_CACHE": "1"}, "exit": 0}
+]

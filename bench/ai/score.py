@@ -148,6 +148,13 @@ def cert(path):
         return {"ok": False, "functions": [], "definitions": [], "diagnostics": [{"message": (r.stdout + r.stderr).strip()[-2000:]}]}
 
 
+def same_file(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def contract_key(c):
     """A contract without its `decreases` clause, which an answer may add:
     a recursive body needs one, and termination is proved either way."""
@@ -195,7 +202,8 @@ def score_with(task, answer, frozen):
     if not ref.get("ok"):
         return {"task": os.path.basename(task), "pass": False, "problems": ["reference does not pass: " + json.dumps(ref.get("diagnostics"))[:500]]}
     fns, given, defs = required(ref)
-    got = cert(answer)
+    # a reference scored as its own answer (selftest) has one certificate
+    got = ref if same_file(task, answer) else cert(answer)
     problems = []
     if not got.get("ok"):
         msgs = [d.get("message", "") for d in got.get("diagnostics", [])][:5]
