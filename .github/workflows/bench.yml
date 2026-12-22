@@ -56,11 +56,9 @@ jobs:
           printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
           chmod +x "$HOME/.local/bin/zig"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - &head
-        name: Build kei (this commit)
-        run: sh tools/bootstrap.sh target/kei
-      - &base
-        name: Build kei (base)
+      # Two C compilers, on one core each. The same sources give the same kei.
+      - &kei
+        name: Build kei (this commit and the base)
         run: |
           if [ "${{ github.event_name }}" = pull_request ]; then
             base=${{ github.event.pull_request.base.sha }}
@@ -70,14 +68,27 @@ jobs:
           git cat-file -e "$base^{commit}" 2>/dev/null || base=HEAD^
           echo "base: $base"
           git worktree add --detach ../base "$base"
-          sh ../base/tools/bootstrap.sh ../base/target/kei
+          if git diff --quiet "$base" HEAD -- compiler std runtime VERSION tools/bootstrap.sh; then
+            sh tools/bootstrap.sh target/kei
+            mkdir -p ../base/target
+            cp target/kei ../base/target/kei
+          else
+            sh ../base/tools/bootstrap.sh ../base/target/kei &
+            sh tools/bootstrap.sh target/kei
+            wait "$!"
+          fi
       - name: Run benchmarks
         run: |
-          extra=()
           if [ "${{ github.event_name }}" = push ]; then
-            extra=(--verify --readme bench/README.md --site site/index.html --site site/en/index.html)
+            extra=(--refs --verify --readme bench/README.md --site site/index.html --site site/en/index.html)
+          elif git diff --quiet "$(git -C ../base rev-parse HEAD)" HEAD -- bench; then
+            # The programs of the base print what the references print: that
+            # was checked when this bench/ was pushed to main.
+            extra=(--pr)
+          else
+            extra=(--pr --refs)
           fi
-          python bench/bench.py --base ../base/target/kei --refs \
+          python bench/bench.py --base ../base/target/kei \
             --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY" "${extra[@]}"
       - &result
         id: result
@@ -125,8 +136,7 @@ jobs:
       - *checkout
       - *python
       - *tools
-      - *head
-      - *base
+      - *kei
       - name: Compare cold verification times
         run: |
           python bench/bench.py --base ../base/target/kei --pr-verify \

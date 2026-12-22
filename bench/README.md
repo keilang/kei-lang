@@ -13,6 +13,7 @@ sh tools/bootstrap.sh             # target/kei
 bench/bench.py                    # Kei only
 bench/bench.py --refs             # with the C / Go / Rust / Zig references
 bench/bench.py --base OLD_KEI     # compare with another kei; exit 1 on regression
+bench/bench.py --base OLD_KEI --pr   # the same, measuring only what can differ
 bench/bench.py --verify           # also time `kei verify compiler/...`
 bench/bench.py --refs --readme bench/README.md   # rewrite the results table below
 ```
@@ -36,12 +37,22 @@ comparison is skipped for that item rather than failing the job. All compared
 timings are measured with `KEI_NO_CACHE=1`, so the verification and C caches
 cannot hide a slower verifier or compiler.
 
-On PRs a separate runner times one cold `kei verify compiler/...` per compiler
-(`--pr-verify --base OLD_KEI`), in parallel with the program benchmarks. If
-the new compiler is more than 25% slower, it measures two more pairs in
-alternating order and uses both medians. A single sample cannot fail the
-timing check. On pushes to `main` and with `--verify`, comparisons always
-use three pairs and also report the warm-cache time for information.
+On PRs, the job measures only what can differ (`--pr`):
+
+- A benchmark that both compilers build to the same bytes runs once, for its
+  output. If the two `kei` are the same bytes, no timing is compared.
+- Each compiler builds each benchmark once. If the new build is more than 25%
+  slower, two more pairs follow in alternating order, and the medians decide.
+  A single sample cannot fail the timing check.
+- The references are built only if the PR changes `bench/`. Otherwise the
+  output must match that of the base's program, which the run on `main` has
+  compared with the references.
+
+A separate runner times one cold `kei verify compiler/...` per compiler
+(`--pr-verify --base OLD_KEI`), in parallel with the program benchmarks, and
+measures two more pairs by the same rule. On pushes to `main` and with
+`--verify`, comparisons always use three pairs and also report the warm-cache
+time for information.
 
 The job fails when the new compiler regresses against the base by more than:
 
