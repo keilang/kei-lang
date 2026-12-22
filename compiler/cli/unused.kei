@@ -5,6 +5,7 @@
 
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/parse"
+import "std/strmap"
 
 // A declaration that may be unused: its unit, node and name.
 struct Private { u: Int, k: Int, name: Str, what: Str }
@@ -44,11 +45,11 @@ pub fn unused_decls(path: Str, units: [load.Unit]) -> [load.Diag] {
     out = []
     var i = 0
     while i < len(cands)
-        invariant 0 <= i
+        invariant 0 <= i && strmap.set_ok(used)
         decreases len(cands) - i
     {
         let c = cands[i]
-        if !has(used, c.name) && !enum_used(units, c, used) && 0 <= c.u && c.u < len(units) {
+        if !strmap.set_has(used, c.name) && !enum_used(units, c, used) && 0 <= c.u && c.u < len(units) {
             let n = parse.node(units[c.u].p, c.k)
             out = push(out, load.Diag { code: "K0242", file: units[c.u].file, line: n.line, col: n.col,
                 msg: c.what + " `" + c.name + "` is never used",
@@ -106,23 +107,24 @@ fn candidate(n: parse.Node) -> Str {
 
 // The names that nodes refer to: calls, values, types, struct literals,
 // variants and patterns. A declaration's own name is not a reference.
-fn used_names(units: [load.Unit]) -> [Str] {
-    var out = array(0, "")
+fn used_names(units: [load.Unit]) -> strmap.Set
+    ensures strmap.set_ok(result)
+{
+    var out = strmap.new_set()
     var u = 0
     while u < len(units)
-        invariant 0 <= u
+        invariant 0 <= u && strmap.set_ok(out)
         decreases len(units) - u
     {
         let p = units[u].p
         let decls = variant_decls(p)
         var k = 0
         while k < len(p.nodes)
-            invariant 0 <= k
+            invariant 0 <= k && strmap.set_ok(out)
             decreases len(p.nodes) - k
         {
-            let n = p.nodes[k]
-            if is_reference(n.kind) && !(n.kind == "variant" && has_int(decls, k)) && !has(out, n.text) {
-                out = push(out, n.text)
+            if is_reference(p.nodes[k].kind) && !(p.nodes[k].kind == "variant" && has_int(decls, k)) {
+                let new = strmap.set_add(&out, p.nodes[k].text)
             }
             k = k + 1
         }
@@ -161,7 +163,9 @@ fn variant_decls(p: parse.P) -> [Int] {
 }
 
 // Whether c is an enum one of whose variants is used.
-fn enum_used(units: [load.Unit], c: Private, used: [Str]) -> Bool {
+fn enum_used(units: [load.Unit], c: Private, used: strmap.Set) -> Bool
+    requires strmap.set_ok(used)
+{
     if c.u < 0 || c.u >= len(units) {
         return false
     }
@@ -172,10 +176,10 @@ fn enum_used(units: [load.Unit], c: Private, used: [Str]) -> Bool {
     }
     var i = 0
     while i < len(n.kids)
-        invariant 0 <= i
+        invariant 0 <= i && strmap.set_ok(used)
         decreases len(n.kids) - i
     {
-        if has(used, parse.node(p, n.kids[i]).text) {
+        if strmap.set_has(used, parse.node(p, n.kids[i]).text) {
             return true
         }
         i = i + 1

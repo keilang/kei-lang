@@ -69,8 +69,9 @@ fn unalias(units: [load.Unit], t0: Str) -> Str {
         decreases 100 - steps
     {
         steps = steps + 1
-        // `U64` is a base type of its own, though declared over Int (ADR 0030)
-        if t == "std/core.U64" {
+        // most types are not looked for among the declarations (`U64` is a base
+        // type of its own, though declared over Int, ADR 0030)
+        if simple(t) || is_array(t) {
             return t
         }
         let w = find_decl(units, t)

@@ -145,8 +145,11 @@ fn fill_at(inout g: Gen2, units: [load.Unit], k: Int) {
     if k < 0 || k >= len(g.nodes) {
         return
     }
+    if g.nodes[k].kind != "array" {
+        return
+    }
     let n = g.nodes[k]
-    if n.kind != "array" || len(n.kids) != 0 || !is_array(n.text) || len(n.text) < 2 {
+    if len(n.kids) != 0 || !is_array(n.text) || len(n.text) < 2 {
         return
     }
     g.line = n.line

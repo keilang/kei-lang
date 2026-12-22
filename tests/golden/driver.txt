@@ -3,7 +3,7 @@ kei - a verifiable, single-binary language (prototype)
 
 usage: kei <command> [path] [flags]
   path is a .kei file or a package directory (default: .);
-  `dir/...` runs check/verify/test/cert on every package below dir
+  check, verify, test and cert take several, and `dir/...` for every package below dir
 
 build and check:
   kei check  [path] [--json]                  parse and type-check

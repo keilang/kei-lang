@@ -506,7 +506,7 @@ fn main(io: Io) {
                 j = j + 1
             }
             if harness {
-                os.print(io, gen.generate_harness(m.units, iterations, seed, seeds, trace))
+                os.print(io, gen.generate_harness(m.units, iterations, seed, seeds, trace, false).c)
             } else if c && explore {
                 let e = gen.generate_explorer(m.units)
                 if e.err != "" {

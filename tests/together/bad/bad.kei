@@ -1,0 +1,8 @@
+import "example.com/together/lib"
+
+pub fn thrice(x: Int) -> Int
+    requires -500 <= x && x <= 500
+    ensures result == 3 * x
+{
+    return lib.twice(x)
+}

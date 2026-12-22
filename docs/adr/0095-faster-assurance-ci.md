@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。関連: [ADR 0091](0091-assurance-scope.md)、[ADR 0084](0084-first-run-and-long-counterexamples.md)、[ADR 0099](0099-harness-in-parts.md)（ハーネスのコンパイルと `--stability` をさらに分ける）、[ADR 0100](0100-one-c-library-per-target.md)（zig の C ライブラリをジョブごとに作らない）
+採用。関連: [ADR 0091](0091-assurance-scope.md)、[ADR 0084](0084-first-run-and-long-counterexamples.md)、[ADR 0099](0099-harness-in-parts.md)（ハーネスのコンパイルと `--stability` をさらに分ける）、[ADR 0100](0100-one-c-library-per-target.md)（zig の C ライブラリをジョブごとに作らない）、[ADR 0106](0106-unoptimized-harness.md)（ハーネスを最適化しない）、[ADR 0107](0107-certificates-together.md)（証明書をまとめて作る）
 
 ## 背景
 
@@ -21,7 +21,7 @@ PR の CI は全体で 70〜80 分かかり、そのほとんどが assurance �
 ## 決定
 
 - ハーネスの `main` だけを最適化しない（clang は `optnone`、GCC は `optimize("O0")`）。テストする関数とその契約の検査は、これまでどおり `-O1` でコンパイルする。4 コアの Linux で測ると、`kei test compiler/cli -n 1000` 全体は 687 秒から 119 秒になった。805 関数の結果（状態・試行数・捨てた入力の数）はすべて一致した。
-  - ハーネス全体を `-O0` にする案も試した。`compiler/cli` では 81 秒で、結果も一致した。しかし CI では ML-KEM の既知解テストが 1 件 2 秒を超えて打ち切られた。また、深い再帰（`docs/by-example/13-lemmas` の `sum_to(1000000)`）がスタックをあふれさせた。`-O1` ではループに変わるものである。テストする関数の速さや振る舞いを変えるため、この案は採らなかった。
+  - ハーネス全体を `-O0` にする案も試した。`compiler/cli` では 81 秒で、結果も一致した。しかし CI では ML-KEM の既知解テストが 1 件 2 秒を超えて打ち切られた。また、深い再帰（`docs/by-example/13-lemmas` の `sum_to(1000000)`）がスタックをあふれさせた。`-O1` ではループに変わるものである。テストする関数の速さや振る舞いを変えるため、この案は採らなかった。（その後、この 2 つの問題を別の方法で解決し、ハーネスは最適化しないことにした。[ADR 0106](0106-unoptimized-harness.md)）
 - `kei cert` は証明を `--refresh` で行う。キャッシュは読まないが、証明できた関数は `kei verify` と同じ鍵でキャッシュに書く。鍵には kei の実行ファイルの SHA-256 が入るので、証明器が変われば使われない。証明書の証明は、これまでどおり毎回すべてやり直したものである。
 - main への push の CI は、証明書を artifact `assurance-certs` として残す。証明したコミットと kei の SHA-256 を `manifest.txt` に書く。
 - PR の CI は、base のコミットの証明書を `tools/base-certs.sh` で取ってくる。使うのは、このリポジトリの main への `push` で起きた ci.yml の実行の artifact だけである。PR の実行の artifact は、名前が同じでも使わない。bench.yml や spec-strength.yml が結果を main にコミットした場合、GitHub の仕様で、そのコミットでは CI が動かない。そのときは、証明書の材料が変わっていない祖先のコミット（第 1 親をたどる）の証明書を使う。材料とは、`std/`・`compiler/`・`runtime/`・`VERSION`・`tools/assurance.py`・`tools/assurance-scope.txt`・`tools/bootstrap.sh`・ci.yml である。artifact は集約するジョブが検査を終えてから上げるので、main の実行全体の終わりは待たない。artifact がまだなければ、最大 25 分待つ。取れなければ、これまでどおり base の証明書をその場で作る。
@@ -29,7 +29,7 @@ PR の CI は全体で 70〜80 分かかり、そのほとんどが assurance �
 
 ## 証明書の作成の分割と kei review
 
-- `assurance-build` ジョブで kei を一度だけ作り、同じ実行の中で共有する。`assurance-cert` ジョブは 4 組に分けて並列に動く。組は `compiler/cli`、`compiler/keifront` と `compiler/verify`、残りの `compiler/`、`std/` である。新しいパッケージは、置いたディレクトリで組が決まる。各組は `kei cert --strict` に続けて `kei verify --json` を実行し、証明書と import した関数の証明結果を組ごとに残す。検証キャッシュはジョブの間で共有しない。
+- `assurance-build` ジョブで kei を一度だけ作り、同じ実行の中で共有する。`assurance-cert` ジョブは組に分けて並列に動く（組の分け方は [ADR 0107](0107-certificates-together.md)）。新しいパッケージは、置いたディレクトリで組が決まる。各組は `kei cert --strict` に続けて `kei verify --json` を実行し、証明書と import した関数の証明結果を組ごとに残す。検証キャッシュはジョブの間で共有しない。
 - 最後の `assurance` ジョブは、checkout から対象のパッケージを列挙し直し、欠け・重複・別の組への混入を見つける。全組の import 先の結果を合わせて、ADR 0091 の `via` の判定を行い、これまでと同じ順で `all.json` を書く。計算するジョブの権限は `contents: read` だけにする。PR へのコメントと承認ステータスの更新は、集約するジョブだけが行う。
 - 比べる base は、GitHub が作るマージコミットの第 1 親、つまり PR を取り込む先のコミットにする。イベントの `base.sha` は使わない。PR が最後に main を取り込んだあとで main が進むと、古いコミットを指すからである（前は、このとき必ず失敗していた）。第 2 親が PR の head であることと、第 1 親が base のブランチにあることは、比べる前に確かめる。取ってきた base の証明書は、base のツリーと突き合わせて検査する。取れない場合や欠けがある場合は、base の kei で作り直す。作り直しに失敗したら比較しない。
 - `kei review --head-certs DIR --base-certs DIR` は、各ディレクトリの `all.json` を読み、`kei cert --diff` と同じ証明書を使う。どちらか一方だけでも使える。どの証明書がどの作業ツリーとマージベースに当たるかは、呼び出す側が保証する。証明書のあるディレクトリは、文字列やコメントに `fn main(` があっても 1 つのパッケージとして扱う（これまでは `compiler/cli` のファイルを別々のプログラムと見なし、証明書が作れずに比較が空になっていた）。例や単独のプログラムなど証明書のない対象は、これまでどおりその場で証明書を作る。契約が結果を決めない関数の出力比較には、引き続き両方のツリーが要る。

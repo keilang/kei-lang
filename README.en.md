@@ -154,7 +154,7 @@ kei spec-lock lib                  # freeze the public contracts in lib/kei.spec
 | `kei get <module>[@version]` | add, upgrade or downgrade a dependency |
 | `kei mod tidy` / `download` / `verify` / `graph` | tidy, download, verify checksums, print the graph |
 
-`path` is a `.kei` file or a package directory; `./...` covers every package below. Every command supports `--json`.
+`path` is a `.kei` file or a package directory. `check`, `verify`, `test` and `cert` take any number of them, and `./...` covers every package below. Every command supports `--json`.
 
 ## Using Kei from AI agents (MCP)
 

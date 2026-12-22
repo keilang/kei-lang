@@ -1,0 +1,8 @@
+import "example.com/together/lib"
+
+pub fn even(x: Int) -> Int
+    requires -500 <= x && x <= 500
+    ensures result == 2 * x + 2
+{
+    return lib.twice(x + 1)
+}

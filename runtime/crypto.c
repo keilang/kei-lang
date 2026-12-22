@@ -11,26 +11,26 @@ static kei_arr *kei_crypto_out(int64_t n) {
 static void kei_crypto_len(kei_arr *m) {
     if ((uint64_t)m->len > 0xffffffffu) kei_fail("crypto: input longer than 4 GiB", 0);
 }
-static kei_arr *kei_x_crypto_sha256(kei_arr *m) {
+KEI_LINKED kei_arr *kei_x_crypto_sha256(kei_arr *m) {
     kei_crypto_len(m);
     kei_arr *o = kei_crypto_out(32);
     Hacl_Hash_SHA2_hash_256(o->data, m->data, (uint32_t)m->len);
     return o;
 }
-static kei_arr *kei_x_crypto_sha384(kei_arr *m) {
+KEI_LINKED kei_arr *kei_x_crypto_sha384(kei_arr *m) {
     kei_crypto_len(m);
     kei_arr *o = kei_crypto_out(48);
     Hacl_Hash_SHA2_hash_384(o->data, m->data, (uint32_t)m->len);
     return o;
 }
-static kei_arr *kei_x_crypto_sha512(kei_arr *m) {
+KEI_LINKED kei_arr *kei_x_crypto_sha512(kei_arr *m) {
     kei_crypto_len(m);
     kei_arr *o = kei_crypto_out(64);
     Hacl_Hash_SHA2_hash_512(o->data, m->data, (uint32_t)m->len);
     return o;
 }
 /* ChaCha20-Poly1305 (RFC 8439): ciphertext followed by the 16-byte tag. */
-static kei_arr *kei_x_crypto_chacha20poly1305_seal(kei_arr *key, kei_arr *nonce, kei_arr *aad, kei_arr *pt) {
+KEI_LINKED kei_arr *kei_x_crypto_chacha20poly1305_seal(kei_arr *key, kei_arr *nonce, kei_arr *aad, kei_arr *pt) {
     if (key->len != 32 || nonce->len != 12) kei_fail("chacha20poly1305: bad key or nonce length", 0);
     kei_crypto_len(aad); kei_crypto_len(pt);
     kei_arr *o = kei_crypto_out(pt->len + 16);
@@ -40,7 +40,7 @@ static kei_arr *kei_x_crypto_chacha20poly1305_seal(kei_arr *key, kei_arr *nonce,
 /* A flag byte followed by the plaintext: 1 and the plaintext when the tag
    is valid, a lone 0 otherwise. The unauthenticated plaintext is wiped and
    never returned. Kei turns this into Option<Str>, so no global status. */
-static kei_arr *kei_x_crypto_chacha20poly1305_open(kei_arr *key, kei_arr *nonce, kei_arr *aad, kei_arr *ct) {
+KEI_LINKED kei_arr *kei_x_crypto_chacha20poly1305_open(kei_arr *key, kei_arr *nonce, kei_arr *aad, kei_arr *ct) {
     kei_crypto_len(aad); kei_crypto_len(ct);
     if (key->len != 32 || nonce->len != 12 || ct->len < 16) return kei_str_lit("\0", 1);
     int64_t n = ct->len - 16;
@@ -54,14 +54,14 @@ static kei_arr *kei_x_crypto_chacha20poly1305_open(kei_arr *key, kei_arr *nonce,
     o->data[0] = 1;
     return o;
 }
-static kei_arr *kei_x_crypto_x25519_public(kei_arr *sk) {
+KEI_LINKED kei_arr *kei_x_crypto_x25519_public(kei_arr *sk) {
     if (sk->len != 32) kei_fail("x25519: bad key length", 0);
     kei_arr *o = kei_crypto_out(32);
     Hacl_Curve25519_51_secret_to_public(o->data, sk->data);
     return o;
 }
 /* The shared secret; empty when it is all zero (a low-order public key). */
-static kei_arr *kei_x_crypto_x25519(kei_arr *sk, kei_arr *pk) {
+KEI_LINKED kei_arr *kei_x_crypto_x25519(kei_arr *sk, kei_arr *pk) {
     if (sk->len != 32 || pk->len != 32) kei_fail("x25519: bad key length", 0);
     kei_arr *o = kei_crypto_out(32);
     if (!Hacl_Curve25519_51_ecdh(o->data, sk->data, pk->data)) {
@@ -70,25 +70,25 @@ static kei_arr *kei_x_crypto_x25519(kei_arr *sk, kei_arr *pk) {
     }
     return o;
 }
-static kei_arr *kei_x_crypto_ed25519_public(kei_arr *sk) {
+KEI_LINKED kei_arr *kei_x_crypto_ed25519_public(kei_arr *sk) {
     if (sk->len != 32) kei_fail("ed25519: bad key length", 0);
     kei_arr *o = kei_crypto_out(32);
     Hacl_Ed25519_secret_to_public(o->data, sk->data);
     return o;
 }
-static kei_arr *kei_x_crypto_ed25519_sign(kei_arr *sk, kei_arr *m) {
+KEI_LINKED kei_arr *kei_x_crypto_ed25519_sign(kei_arr *sk, kei_arr *m) {
     if (sk->len != 32) kei_fail("ed25519: bad key length", 0);
     kei_crypto_len(m);
     kei_arr *o = kei_crypto_out(64);
     Hacl_Ed25519_sign(o->data, sk->data, (uint32_t)m->len, m->data);
     return o;
 }
-static bool kei_x_crypto_ed25519_verify(kei_arr *pk, kei_arr *m, kei_arr *sig) {
+KEI_LINKED bool kei_x_crypto_ed25519_verify(kei_arr *pk, kei_arr *m, kei_arr *sig) {
     if (pk->len != 32 || sig->len != 64 || (uint64_t)m->len > 0xffffffffu) return false;
     return Hacl_Ed25519_verify(pk->data, (uint32_t)m->len, m->data, sig->data);
 }
 /* Constant-time equality: the time depends only on the lengths. */
-static bool kei_x_crypto_equal(kei_arr *a, kei_arr *b) {
+KEI_LINKED bool kei_x_crypto_equal(kei_arr *a, kei_arr *b) {
     if (a->len != b->len) return false;
     unsigned char d = 0;
     for (int64_t i = 0; i < a->len; i++) d |= (unsigned char)(a->data[i] ^ b->data[i]);
@@ -97,10 +97,11 @@ static bool kei_x_crypto_equal(kei_arr *a, kei_arr *b) {
 #if defined(_WIN32)
 errno_t rand_s(unsigned int *r);
 #elif defined(__linux__)
+#include <errno.h>
 #include <sys/random.h>
 #endif
 /* n bytes from the operating system's CSPRNG; empty if it fails. */
-static kei_arr *kei_x_crypto_random(int64_t n) {
+KEI_LINKED kei_arr *kei_x_crypto_random(int64_t n) {
     if (n <= 0) return kei_str_lit("", 0);
     kei_arr *o = kei_crypto_out(n);
 #if defined(KEI_SIM)
@@ -132,7 +133,7 @@ static kei_arr *kei_x_crypto_random(int64_t n) {
    indices of std/crypto's `Hash`: 0 SHA-256, 1 SHA-384, 2 SHA-512. */
 /* ECDSA P-256: `pk` is x||y (64 bytes), `sig` is r||s (64 bytes). HACL*
    checks that the key is a point on the curve and that 0 < r, s < order. */
-static bool kei_x_crypto_p256_verify(int64_t h, kei_arr *pk, kei_arr *m, kei_arr *sig) {
+KEI_LINKED bool kei_x_crypto_p256_verify(int64_t h, kei_arr *pk, kei_arr *m, kei_arr *sig) {
     if (pk->len != 64 || sig->len != 64 || (uint64_t)m->len > 0xffffffffu) return false;
     uint8_t *r = (uint8_t *)sig->data, *s = (uint8_t *)sig->data + 32;
     uint32_t n = (uint32_t)m->len;
@@ -155,7 +156,7 @@ static Spec_Hash_Definitions_hash_alg kei_crypto_alg(int64_t h) {
 }
 /* RSASSA-PSS with MGF1 over the same hash. `n` and `e` are big-endian with
    no leading zero byte; the Kei side bounds their sizes. */
-static bool kei_x_crypto_rsa_pss_verify(int64_t h, kei_arr *n, kei_arr *e, int64_t salt, kei_arr *sig, kei_arr *m) {
+KEI_LINKED bool kei_x_crypto_rsa_pss_verify(int64_t h, kei_arr *n, kei_arr *e, int64_t salt, kei_arr *sig, kei_arr *m) {
     if (h < 0 || h > 2 || n->len < 1 || n->len > 2048 || e->len < 1 || e->len > n->len) return false;
     if (salt < 0 || salt > n->len || sig->len != n->len || (uint64_t)m->len > 0xffffffffu) return false;
     if (n->data[0] == 0 || e->data[0] == 0) return false;
@@ -168,7 +169,7 @@ static bool kei_x_crypto_rsa_pss_verify(int64_t h, kei_arr *n, kei_arr *e, int64
    malformed or signing fails. HACL* exponentiates in constant time and
    checks the signature before returning it. d is passed padded to len(n)
    bytes so that its bit length does not leak through dBits. */
-static kei_arr *kei_x_crypto_rsa_pss_sign(int64_t h, kei_arr *n, kei_arr *e, kei_arr *d, kei_arr *salt, kei_arr *m) {
+KEI_LINKED kei_arr *kei_x_crypto_rsa_pss_sign(int64_t h, kei_arr *n, kei_arr *e, kei_arr *d, kei_arr *salt, kei_arr *m) {
     if (h < 0 || h > 2 || n->len < 1 || n->len > 2048 || e->len < 1 || e->len > n->len || d->len < 1 || d->len > n->len)
         return kei_str_lit("", 0);
     if (salt->len > n->len || (uint64_t)m->len > 0xffffffffu || n->data[0] == 0 || e->data[0] == 0)
@@ -191,7 +192,7 @@ static kei_arr *kei_x_crypto_rsa_pss_sign(int64_t h, kei_arr *n, kei_arr *e, kei
 /* The raw RSA public operation s^e mod n, as len(n) big-endian bytes, or ""
    when s >= n, n is even or the sizes are out of range. PKCS#1 v1.5 padding
    is checked in Kei. */
-static kei_arr *kei_x_crypto_rsa_public(kei_arr *n, kei_arr *e, kei_arr *s) {
+KEI_LINKED kei_arr *kei_x_crypto_rsa_public(kei_arr *n, kei_arr *e, kei_arr *s) {
     if (n->len < 1 || n->len > 2048 || e->len < 1 || e->len > n->len || s->len != n->len) return kei_str_lit("", 0);
     if (n->data[0] == 0 || e->data[0] == 0) return kei_str_lit("", 0);
     uint32_t nb = (uint32_t)n->len, limbs = (nb + 7) / 8, ebits = kei_crypto_bits(e);

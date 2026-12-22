@@ -1050,7 +1050,7 @@ fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], ou
     // `main` calls every test function in turn and is as long as all of
     // them together (55,000 lines for compiler/cli): it is not optimized
     // (KR_PLAIN), and nothing in it is run often enough to gain from it.
-    var main = "KR_PLAIN int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
+    var main = "KR_PLAIN int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    kr_watch_stack();\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
     if outputs_only {
         // `--outputs NAME...`: the seeds and then the random inputs of each
         // named function, one line each with what it returned (roadmap X9)
@@ -1237,6 +1237,15 @@ pub struct Testee {
 pub fn testees(units: [load.Unit]) -> [Testee] {
     let g = with_extern_tests(program_of(units))
     let knames = verify.fn_names(verify.program_of(units))
+    var cnames = array(0, "")
+    var n = 0
+    while n < len(knames)
+        invariant 0 <= n && n <= len(knames) && len(cnames) == n
+        decreases len(knames) - n
+    {
+        cnames = push(cnames, c_ident(knames[n]))
+        n = n + 1
+    }
     let sfx = extern_test_suffix()
     let ts = testable(g)
     var out = array(0, Testee { name: "", kname: "", params: 0, of: "" })
@@ -1257,10 +1266,10 @@ pub fn testees(units: [load.Unit]) -> [Testee] {
             var kname = ""
             var k = 0
             while k < len(knames) && kname == ""
-                invariant 0 <= k
+                invariant 0 <= k && len(cnames) == len(knames)
                 decreases len(knames) - k
             {
-                if c_ident(knames[k]) == of {
+                if cnames[k] == of {
                     kname = knames[k]
                 }
                 k = k + 1

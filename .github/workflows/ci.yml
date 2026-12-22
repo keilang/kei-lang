@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [cli, front, compiler, std]
+        shard: [cli, compiler, std]
     steps:
       - uses: actions/checkout@v4
         with:

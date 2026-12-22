@@ -1019,7 +1019,7 @@ fn probe_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], time
                 // (a request holds a few probes of a few obligations each)
                 // (an example without assertions restates nothing)
                 if g.skip == "" && len(g.vcs) <= 1000000 && q <= 1000000000000 && (kind != "restates" || len(g.vcs) > 0) {
-                    script = script + probe_queries(g, q, timeout)
+                    script = script + probe_queries(g, q, probe_limit(kind, timeout))
                     n = len(g.vcs)
                     q = q + n
                 }
@@ -1061,6 +1061,17 @@ fn probe_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], time
         c = c + 1
     }
     return o
+}
+
+// The solver time limit of a contract probe. Where a contract decides its
+// result, the proof of that is short (a fifth of this is enough for all of
+// std/ and compiler/), and where it does not, the solver often finds no
+// answer however long it looks.
+fn probe_limit(kind: Str, timeout: Int) -> Int {
+    if kind == "determined" && timeout > 500 {
+        return 500
+    }
+    return timeout
 }
 
 // A mutant being proved: its obligations, what is left of them after

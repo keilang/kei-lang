@@ -567,7 +567,9 @@ fn upper(st: Str) -> Str {
     return "STABLE"
 }
 
-fn pad_to(s: Str, n: Int) -> Str {
+fn pad_to(s: Str, n: Int) -> Str
+    requires n <= 100
+{
     var o = s
     var k = len(s)
     while k < n

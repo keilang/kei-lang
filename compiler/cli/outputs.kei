@@ -3,7 +3,6 @@
 // new tree to compare their bodies (roadmap X9).
 
 import "std/os"
-import "std/fs"
 import "std/json"
 import "std/encoding"
 import "std/rand"
@@ -157,8 +156,7 @@ pub fn outputs_cmd(io: Io, args: [Str]) -> Int {
         }
         c = c + 1
     }
-    let code = gen.generate_outputs(f.units, output_inputs(), gen.parse_seeds(seeds), ts)
-    return run_outputs(io, code, ts)
+    return run_outputs(io, gen.generate_outputs(f.units, output_inputs(), gen.parse_seeds(seeds), ts), ts)
 }
 
 struct JRows {
@@ -275,31 +273,21 @@ fn testee_named(ts: [gen.Testee], n: Str) -> Bool {
 // Build the harness and run it in `--outputs` mode. A function that runs
 // too long ends the harness (status 124) on its `timeout` row; it is run
 // again for the functions that have no rows yet.
-fn run_outputs(io: Io, code: Str, ts: [gen.Testee]) -> Int {
+fn run_outputs(io: Io, p: gen.CProgram, ts: [gen.Testee]) -> Int {
     var tmp = os.env(io, "TMPDIR")
     if tmp == "" {
         tmp = "/tmp"
     }
     let dir = path_join(tmp, "kei-outputs-" + encoding.hex_encode(rand.bytes(io, 8)))
-    match fs.mkdir_all(io, dir) {
-        Ok(_) => {}
-        Err(e) => {
-            return error_line(io, "the test harness does not build: cannot create " + dir + ": " + fs.describe(e))
-        }
-    }
-    let cpath = path_join(dir, "outputs.c")
     let exe = path_join(dir, "outputs")
-    match fs.write(io, cpath, code) {
-        Ok(_) => {}
-        Err(e) => {
-            remove_all(io, dir, 4)
-            return error_line(io, "the test harness does not build: " + fs.describe(e))
-        }
+    let h = harness_files(io, dir, p, output_inputs())
+    var err = h.err
+    if err == "" {
+        err = cc_error(cc_run(io, h.cc, h.flags, h.c, exe, path_join(dir, "cc.err")))
     }
-    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"))
-    if built != "" {
+    if err != "" {
         remove_all(io, dir, 4)
-        return error_line(io, "the test harness does not build: " + built)
+        return error_line(io, "the test harness does not build: " + err)
     }
     var todo = array(0, "")
     var t = 0
