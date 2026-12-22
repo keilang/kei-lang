@@ -951,7 +951,7 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
             }
         }
     }
-    if d.code == "K0215" {
+    if d.code == "K0215" && contains(d.msg, " needs a `decreases` clause") {
         let sig = signature(ls, l)
         let ps = params(sig.text)
         var k = 0

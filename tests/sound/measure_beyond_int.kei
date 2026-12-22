@@ -1,0 +1,8 @@
+// Soundness: a specification has integers beyond 64 bits. `decreases` must
+// not take for granted that `n` is within them, because the definition holds
+// for every integer (ADR 0105).
+spec fn f(n: Int) -> Int
+    decreases 9223372036854775807 - n
+{
+    return if n < 0 { 0 } else { f(n + 1) }
+}

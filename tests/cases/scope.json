@@ -1,6 +1,6 @@
 [
   {"name": "tasks are proved as calls", "sh": "exec $KEI verify tests/scope/ok.kei --strict 2>&1", "exit": 0, "stdout_has": ["proved   function `total`", "proved   function `first_error`", "proved   function `cancelled`", "proved   function `std/arrays.par_map<Int,Int>@sq`"]},
-  {"name": "tasks run in parallel", "args": ["run", "tests/scope/ok.kei", "--strict"], "exit": 0, "stdout": "15\nn:0 n:1 n:2 \nok 2 4\nbad 3\ntrue\n[1, 4, 9, 16, 25, 36, 49, 64, 81, 100]\n"},
+  {"name": "tasks run in parallel", "args": ["run", "tests/scope/ok.kei", "--strict"], "exit": 0, "stdout": "15\nn:0 n:1 n:2 \nok 2 4\nbad 3\ntrue\n[1, 4, 9, 16, 25, 36, 49, 64, 81, 100]\n53\ntrue\n"},
   {"name": "property tests run the tasks where they are awaited", "args": ["test", "tests/scope/ok.kei", "--strict", "-n", "100"], "exit": 0},
   {"name": "injected failures cancel and every scope ends", "sh": "$KEI run tests/scope/inject.kei --strict | head -1", "exit": 0, "stdout": "tasks 20000 errors 4000 wrong 0\n"},
   {"name": "misused scope: err1.kei", "args": ["check", "tests/scope/err1.kei"], "exit": 1, "stderr_has": ["K0229", "`s.spawn(...)` must be the value of a `let` or a statement of its own"]},
@@ -12,5 +12,6 @@
   {"name": "misused scope: err7.kei", "args": ["check", "tests/scope/err7.kei"], "exit": 1, "stderr_has": ["K0229", "a task is bound with `let`, not `var`"]},
   {"name": "misused scope: err8.kei", "args": ["check", "tests/scope/err8.kei"], "exit": 1, "stderr_has": ["K0229", "`spawn` needs a scope"]},
   {"name": "misused scope: err9.kei", "args": ["check", "tests/scope/err9.kei"], "exit": 1, "stderr_has": ["K0229", "`count` returns a value: a task started without a handle returns nothing"]},
-  {"name": "misused scope: err10.kei", "args": ["check", "tests/scope/err10.kei"], "exit": 1, "stderr_has": ["K0229", "`log` returns nothing: a task bound with `let` must return a value"]}
+  {"name": "misused scope: err10.kei", "args": ["check", "tests/scope/err10.kei"], "exit": 1, "stderr_has": ["K0229", "`log` returns nothing: a task bound with `let` must return a value"]},
+  {"name": "a value that depends on timing: err11.kei", "args": ["check", "tests/scope/err11.kei"], "exit": 1, "stderr_has": ["err11.kei:26:23: error[K0208]: what `twice` returns depends on whether a task was cancelled before it started, not only on the arguments: it cannot be used in a specification", "err11.kei:28:12: error[K0208]: what `both` returns", "err11.kei:33:27: error[K0227]: what `twice` returns", "err11.kei:37:54: error[K0227]: what `twice` returns"]}
 ]

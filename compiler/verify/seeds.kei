@@ -82,7 +82,7 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
     // most functions many times as fast without the types and the recursive
     // functions of the whole program
     if names_rec(facts + lits + fapp_decls(g)) {
-        prepare_rec(&g, fuel)
+        prepare_rec(&g, -1, fuel)
     }
     let defs = fapp_decls(g) + g.rec_defs
     var consts = ""

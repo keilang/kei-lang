@@ -10,6 +10,8 @@
   {"name": "misused opaque function or lemma: err4.kei", "args": ["check", "tests/modular/err4.kei"], "exit": 1, "stderr_has": ["error[K0213]", "lemma fn `answer` must take data only and return nothing"]},
   {"name": "misused opaque function or lemma: err5.kei", "args": ["check", "tests/modular/err5.kei"], "exit": 1, "stderr_has": ["error[K0215]", "recursive function `forever` needs a `decreases` clause"]},
   {"name": "misused opaque function or lemma: err6.kei", "args": ["check", "tests/modular/err6.kei"], "exit": 1, "stderr_has": ["error[K0209]", "must be pure and cannot take capabilities"]},
+  {"name": "misused opaque function or lemma: err7.kei", "args": ["check", "tests/modular/err7.kei"], "exit": 1, "stderr_has": ["error[K0215]", "opaque spec fn `down` cannot be recursive"]},
+  {"name": "misused opaque function or lemma: err8.kei", "args": ["check", "tests/modular/err8.kei"], "exit": 1, "stderr_has": ["error[K0213]", "a lemma fn cannot start tasks"]},
   {"name": "soundness: opaque results have no range", "args": ["verify", "tests/sound_opaque/opaque_return_range.kei"], "exit": 1, "stderr_has": ["in `bad`: cannot prove postcondition"]},
   {"name": "soundness: if merges guard opaque applications: opaque_int_merge_leak", "args": ["verify", "tests/sound_opaque/opaque_int_merge_leak.kei", "--no-replay", "--no-suggest"], "exit": 1, "stderr_has": ["in `bad`: cannot prove postcondition"]},
   {"name": "soundness: if merges guard opaque applications: opaque_f64_merge_leak", "args": ["verify", "tests/sound_opaque/opaque_f64_merge_leak.kei", "--no-replay", "--no-suggest"], "exit": 1, "stderr_has": ["in `bad`: cannot prove postcondition"]},

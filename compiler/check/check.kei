@@ -129,7 +129,15 @@ struct Ck {
     // number as its scope)
     ch_depths: [Int],
     scope_depths: [Int],
+    // the functions that await a task which may be cancelled before it starts
+    timed: [Str],
+    // where a function has to return the same for the same arguments
+    pure_uses: [PureUse],
 }
+
+// Node `node` of a unit uses the function `name` in a specification, or as a
+// function value.
+struct PureUse { unit: Int, node: Int, name: Str, in_spec: Bool }
 
 fn kid(n: parse.Node, i: Int) -> Int {
     if 0 <= i && i < len(n.kids) {
@@ -1387,41 +1395,73 @@ fn call_graph(g: Prog) -> [Adj] {
         decreases len(g.fns) - i
     {
         let f = g.fns[i]
-        var roots = [f.body, f.dec]
-        var r = 0
-        while r < len(f.pres)
-            invariant 0 <= r && r <= len(f.pres)
-            decreases len(f.pres) - r
-        {
-            roots = push(roots, f.pres[r])
-            r = r + 1
-        }
-        r = 0
-        while r < len(f.posts)
-            invariant 0 <= r && r <= len(f.posts)
-            decreases len(f.posts) - r
-        {
-            roots = push(roots, f.posts[r])
-            r = r + 1
-        }
-        let names = calls_of(g, roots, f.unit)
-        var to = array(0, 0)
-        var j = 0
-        while j < len(names)
-            invariant 0 <= j && j <= len(names)
-            decreases len(names) - j
-        {
-            // a call by a built-in's name means the built-in
-            let t = last_fn(g, names[j])
-            if t >= 0 && !builtin_fn(names[j]) {
-                to = push(to, t)
-            }
-            j = j + 1
-        }
-        adj = push(adj, Adj { to: to })
+        let roots = push(contract_of(f), f.body)
+        adj = push(adj, Adj { to: callees(g, roots, f.unit) })
         i = i + 1
     }
     return adj
+}
+
+// The expressions of `requires`, `ensures` and `decreases`.
+fn contract_of(f: FDecl) -> [Int] {
+    var out = f.pres
+    for i in 0..len(f.posts) {
+        out = push(out, f.posts[i])
+    }
+    return push(out, f.dec)
+}
+
+// The functions called in the subtrees at `roots`.
+fn callees(g: Prog, roots: [Int], u: Int) -> [Int] {
+    let names = calls_of(g, roots, u)
+    var to = array(0, 0)
+    for i in 0..len(names) {
+        // a call by a built-in's name means the built-in
+        let t = last_fn(g, names[i])
+        if t >= 0 && !builtin_fn(names[i]) {
+            to = push(to, t)
+        }
+    }
+    return to
+}
+
+// Whether the contract of function `s`, which is recursive, cannot be read
+// without reading it already: it calls `s`, directly, through a function that
+// specifications unfold (a single `return`, not recursive), or through the
+// contract of another function.
+fn circular_contract(g: Prog, adj: [Adj], s: Int) -> Bool {
+    let n = len(g.fns)
+    var seen = array(n, false)
+    var queue = [s]
+    var i = 0
+    while i < len(queue) && i <= n
+        invariant 0 <= i && len(seen) == n
+        decreases n + 1 - i
+    {
+        let v = queue[i]
+        if 0 <= v && v < n {
+            let f = g.fns[v]
+            var roots = contract_of(f)
+            if !cyclic(adj, v) {
+                roots = push(roots, f.ebody)
+            }
+            let to = callees(g, roots, f.unit)
+            for j in 0..len(to)
+                invariant len(seen) == n
+            {
+                let w = to[j]
+                if w == s {
+                    return true
+                }
+                if 0 <= w && w < n && !seen[w] {
+                    seen[w] = true
+                    queue = push(queue, w)
+                }
+            }
+        }
+        i = i + 1
+    }
+    return false
 }
 
 // ---- declarations
@@ -2261,11 +2301,11 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
         bool_expr(&c, f.pres[i], 1, fuel)
         i = i + 1
     }
-    if f.dec >= 0 {
-        check_measure(&c, f.dec, fuel)
-    } else if f.kind == "opaque" && recursive {
+    if f.kind == "opaque" && recursive {
         errh(&c, "K0215", f.node, "opaque spec fn " + q(f.name) + " cannot be recursive",
             "write it as a recursive `spec fn`, or make the recursive part a separate `spec fn` that this one calls")
+    } else if f.dec >= 0 {
+        check_measure(&c, f.dec, fuel)
     } else if (f.kind == "function" || f.kind == "spec" || f.kind == "lemma") && recursive {
         errh(&c, "K0215", f.node, "recursive function " + q(f.name) + " needs a `decreases` clause",
             "add `decreases <expression>` after the contracts: an Int that is non-negative and smaller at every recursive call, or a value of a recursive type that is a part of the parameter at every recursive call")
@@ -2788,6 +2828,10 @@ fn stmt_scope(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     requires h >= 1
     decreases h * 8 + 9
 {
+    if c.ghost {
+        errh(&c, "K0213", k, "a lemma fn cannot start tasks",
+            "a lemma is a proof that the prover checks and the compiler erases, so nothing in it runs: call the function itself to use what it ensures")
+    }
     push_frame(&c)
     declare(&c, s.text, "Scope", false, k)
     var cancels = 0
@@ -3022,6 +3066,7 @@ fn expr_await(inout c: Ck, k: Int, t: Str, md: Int) -> Str {
         // the annotation names the Option instance for compiler/mono
         let opt = "std/core.Option<" + substr(t, 6, len(t) - 1) + ">"
         record(&c, k, opt)
+        c.timed = push(c.timed, c.fname)
         return opt
     }
     return substr(t, 5, len(t) - 1)
@@ -3795,7 +3840,67 @@ fn named_fn_value(inout c: Ck, k: Int, f: FDecl) -> Str {
         ps = push(ps, f.params[i].ty)
         i = i + 1
     }
+    c.pure_uses = push(c.pure_uses, PureUse { unit: c.cur, node: k, name: name, in_spec: false })
     return fn_type(ps, f.ret)
+}
+
+// A specification speaks of a function as mathematics does: it returns the
+// same for the same arguments. One that awaits a task which may be cancelled
+// before it starts does not, nor does one that calls it (ADR 0105).
+fn check_pure_uses(inout c: Ck, adj: [Adj]) {
+    if len(c.timed) == 0 {
+        return
+    }
+    let g = c.prog
+    var timed = array(0, false)
+    for i in 0..len(g.fns) {
+        timed = push(timed, contains(c.timed, g.fns[i].name))
+    }
+    var changed = true
+    var pass = 0
+    while changed && pass < len(g.fns)
+        invariant 0 <= pass
+        decreases if pass < len(g.fns) { len(g.fns) - pass } else { 0 }
+    {
+        changed = false
+        for i in 0..len(adj) {
+            if i < len(timed) && !timed[i] && any_of(timed, adj[i].to) {
+                timed[i] = true
+                changed = true
+            }
+        }
+        pass = pass + 1
+    }
+    let uses = c.pure_uses
+    var told = array(0, "")
+    for i in 0..len(uses) {
+        let u = uses[i]
+        // an argument can be looked at twice, for its type and as a value
+        let at = to_str(u.unit) + ":" + to_str(u.node)
+        if any_of(timed, [last_fn(g, u.name)]) && !contains(told, at) {
+            told = push(told, at)
+            c.cur = u.unit
+            let why = "what " + q(u.name) + " returns depends on whether a task was cancelled before it started, not only on the arguments"
+            if u.in_spec {
+                errr(&c, "K0208", "impure_in_spec", u.node, why + ": it cannot be used in a specification",
+                    "call it in code and state the fact about the result: its `ensures` holds whichever tasks ran")
+            } else {
+                errh(&c, "K0227", u.node, why + ": it cannot be used in a function value",
+                    "a function value returns the same for the same arguments: await the tasks in a scope that cannot cancel them")
+            }
+        }
+    }
+}
+
+// Whether one of `ks` is marked.
+fn any_of(marks: [Bool], ks: [Int]) -> Bool {
+    for i in 0..len(ks) {
+        let k = ks[i]
+        if 0 <= k && k < len(marks) && marks[k] {
+            return true
+        }
+    }
+    return false
 }
 
 // `fn(x: T, ...) -> R requires <expr> { return <expr> }`: allowed only as the
@@ -5584,6 +5689,10 @@ fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
     } else if !pure {
         err(&c, "K0209", k, "assertions may only call pure functions")
     }
+    let in_literal = md == 0 && len(c.lam_base) > 0
+    if f.kind == "function" && pure && (in_literal || md == 2 || (md == 1 && f.ebody >= 0)) {
+        c.pure_uses = push(c.pure_uses, PureUse { unit: c.cur, node: k, name: name, in_spec: md != 0 })
+    }
     if len(f.params) != nargs {
         err(&c, "K0204", k, q(name) + " expects " + to_str(len(f.params)) + " arguments, got " + to_str(nargs))
     }
@@ -5969,7 +6078,8 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
-        chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0) }
+        chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
+        timed: array(0, ""), pure_uses: array(0, PureUse { unit: 0, node: 0, name: "", in_spec: false }) }
     check_type_names(&c)
     check_generics(&c)
     check_constraints(&c)
@@ -5994,8 +6104,16 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     {
         let f = fns[i]
         var recursive = false
-        if (f.kind == "function" || is_spec(f.kind) || f.kind == "lemma") && f.dec < 0 {
-            recursive = cyclic(adj, last_fn(g, f.name))
+        if f.kind == "function" || is_spec(f.kind) || f.kind == "lemma" {
+            let k = last_fn(g, f.name)
+            recursive = cyclic(adj, k)
+            if recursive && circular_contract(g, adj, k) {
+                // no `decreases` would help
+                recursive = false
+                c.cur = f.unit
+                errh(&c, "K0215", f.node, "the contract of " + q(f.name) + " depends on itself: it calls " + q(f.name),
+                    "say what " + q(f.name) + " returns with a `spec fn`, which contracts can call also when it is recursive")
+            }
         }
         // a function named like a built-in has its one error (K0205): its
         // body, which reads its own name as the built-in, is not checked
@@ -6005,5 +6123,6 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         i = i + 1
     }
     check_array_args(&c)
+    check_pure_uses(&c, adj)
     return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
 }

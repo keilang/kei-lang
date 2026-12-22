@@ -1,0 +1,55 @@
+// A function that awaits a task which may be cancelled before it starts can
+// return different values for the same arguments. A function with one `return`
+// is what it returns, but not if that is the value of such a function: here
+// two calls can differ, although the proof knew `once(n)` as one number
+// (ADR 0105). The contracts of the `wrong_` functions are false.
+
+fn double(n: Int) -> Int
+    requires 0 <= n && n < 1000
+{
+    return 2 * n
+}
+
+// 1 if the task ran before it was cancelled, 2 if it did not
+fn race(n: Int) -> Int
+    requires 0 <= n && n < 1000
+    ensures result == 1 || result == 2
+{
+    scope s {
+        let t = s.spawn(double, n)
+        s.cancel()
+        return match t.await { Some(_) => 1, None => 2 }
+    }
+}
+
+fn once(n: Int) -> Int
+    requires 0 <= n && n < 1000
+    ensures result == 1 || result == 2
+{
+    return race(n)
+}
+
+fn sum(n: Int) -> Int
+    requires 0 <= n && n < 1000
+    ensures 2 <= result && result <= 4
+{
+    return once(n) + once(n)
+}
+
+fn wrong_same(n: Int) -> Bool
+    requires 0 <= n && n < 1000
+    ensures result
+{
+    let a = once(n)
+    let b = once(n)
+    return a == b
+}
+
+fn wrong_even(n: Int) -> Int
+    requires 0 <= n && n < 1000
+    ensures result % 2 == 0
+{
+    return sum(n)
+}
+
+fn main() {}

@@ -1,0 +1,201 @@
+// A specification can apply a function to what no call can pass: an Int above
+// 64 bits, an array with a negative length, a byte above 255, a value that a
+// `where` or `requires` excludes. What was proved about the function says
+// nothing there. The contracts of the `wrong_` functions are false, and nearly
+// all of them followed from it (ADR 0105).
+
+type Nat = Int where self >= 0
+
+type Never = Int where self > 0 && self < 0
+
+fn same(n: Int) -> Int
+    ensures result == n && n <= 9223372036854775807
+{
+    let m = n
+    return m
+}
+
+fn larger(a: Int, b: Int) -> Int {
+    return if a > b { a } else { b }
+}
+
+fn natural(n: Nat) -> Int
+    ensures result == n && n >= 0
+{
+    let m = n
+    return m
+}
+
+fn length(xs: [Int]) -> Int
+    ensures result == len(xs) && result >= 0
+{
+    let n = len(xs)
+    return n
+}
+
+fn first(xs: [Int]) -> Int
+    requires len(xs) > 0
+    ensures result == xs[0] && xs[0] <= 9223372036854775807
+{
+    let x = xs[0]
+    return x
+}
+
+fn byte(s: Str) -> Int
+    requires len(s) > 0
+    ensures result == s[0] && s[0] <= 255
+{
+    let b = s[0]
+    return b
+}
+
+fn never() -> Never
+    requires 1 > 2
+{
+    return 0
+}
+
+// a single `return`, so that contracts can call it too
+fn down(n: Int) -> Int
+    ensures n <= 9223372036854775807
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { down(n - 1) }
+}
+
+opaque spec fn hidden(n: Int) -> Int {
+    return down(n)
+}
+
+fn echo(n: Int) -> Int
+    ensures result == n && hidden(n) == hidden(n)
+{
+    return n
+}
+
+fn wrong_int(m: Int) -> Int
+    ensures result == 5
+{
+    if m == 9223372036854775807 {
+        assert same(m + 1) == same(m + 1)
+        return 7
+    }
+    return 5
+}
+
+// the assertion holds, and the sum does not fit
+fn wrong_overflow(x: Int) -> Int {
+    assert larger(x + 1, 0) >= 0
+    return x + 1
+}
+
+fn wrong_type(m: Int) -> Int
+    ensures result == 5
+{
+    if m < 0 {
+        assert same(natural(m)) == same(natural(m))
+        return 7
+    }
+    return 5
+}
+
+fn wrong_length(m: Int) -> Int
+    ensures result == 5
+{
+    if m < 0 {
+        assert length(array(m, 0)) == length(array(m, 0))
+        return 7
+    }
+    return 5
+}
+
+fn wrong_element(m: Int) -> Int
+    ensures result == 5
+{
+    if m == 9223372036854775807 {
+        assert first([m + 1]) == first([m + 1])
+        return 7
+    }
+    return 5
+}
+
+fn wrong_byte(m: Int) -> Int
+    ensures result == 5
+{
+    if m > 255 {
+        assert byte(from_byte(m)) == byte(from_byte(m))
+        return 7
+    }
+    return 5
+}
+
+fn wrong_precondition(m: Int) -> Int
+    ensures result == 5
+{
+    assert same(never()) == same(never())
+    return m
+}
+
+fn wrong_match(m: Int) -> Int
+    ensures result == 5
+{
+    if m == 9223372036854775807 {
+        assert match Some(m + 1) {
+            Some(n) => down(n) == down(n),
+            None => true,
+        }
+        return 7
+    }
+    return 5
+}
+
+// what a contract requires of every Int in a range says nothing of `down`
+fn wrong_requires(m: Int) -> Int
+    requires forall i in m..m + 2: down(i) == down(i)
+    ensures result == 5
+{
+    if m == 9223372036854775807 {
+        return 7
+    }
+    return 5
+}
+
+// what the call says of `m + 1` holds only on its path, although a revealed
+// definition is known on all of them
+fn wrong_path(m: Int) -> Int
+    ensures result == 5
+{
+    reveal hidden
+    if m < 9223372036854775807 {
+        let n = echo(m + 1)
+        return 5
+    }
+    return 7
+}
+
+// what is being proved cannot be used for the same arguments
+fn wrong_own(x: Int) -> Int
+    ensures result != result
+    decreases 0
+{
+    assert wrong_own(x) == wrong_own(x)
+    return 5
+}
+
+fn wrong_even(n: Int) -> Bool
+    ensures result != result
+    decreases 0
+{
+    assert wrong_odd(n) == wrong_odd(n)
+    return true
+}
+
+fn wrong_odd(n: Int) -> Bool
+    ensures result != result
+    decreases 0
+{
+    assert wrong_even(n) == wrong_even(n)
+    return false
+}
+
+fn main() {}

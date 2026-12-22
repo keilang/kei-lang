@@ -1,0 +1,221 @@
+// Lemmas as one writes them: an Int is any integer, and a definition is given
+// to a lemma as it is (ADR 0105).
+
+type Nat = Int where self >= 0
+
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+enum Heap { Empty, Item(Nat, Heap) }
+enum Json { Number(Int), Text(Str), List([Json]) }
+
+// ---- integers
+
+spec fn pow(b: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { b * pow(b, n - 1) }
+}
+
+lemma fn product_positive(a: Int, b: Int)
+    requires a > 0 && b > 0
+    ensures a * b > 0
+{
+}
+
+lemma fn pow_positive(b: Int, n: Int)
+    requires b > 0
+    ensures pow(b, n) > 0
+    decreases if n > 0 { n } else { 0 }
+{
+    if n > 0 {
+        pow_positive(b, n - 1)
+        product_positive(b, pow(b, n - 1))
+    }
+}
+
+// ---- recursive types
+
+spec fn size(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => size(l) + 1 + size(r),
+    }
+}
+
+spec fn mirror(t: Tree) -> Tree
+    decreases t
+{
+    return match t {
+        Leaf => Leaf,
+        Node(l, v, r) => Node(mirror(r), v, mirror(l)),
+    }
+}
+
+lemma fn mirror_size(t: Tree)
+    ensures size(mirror(t)) == size(t)
+    decreases t
+{
+    match t {
+        Leaf => {}
+        Node(l, v, r) => {
+            mirror_size(l)
+            mirror_size(r)
+        }
+    }
+}
+
+lemma fn mirror_twice_size(t: Tree)
+    ensures size(mirror(mirror(t))) == size(t)
+{
+    mirror_size(t)
+    mirror_size(mirror(t))
+}
+
+spec fn total(h: Heap) -> Int
+    decreases h
+{
+    return match h {
+        Empty => 0,
+        Item(n, rest) => n + total(rest),
+    }
+}
+
+lemma fn total_natural(h: Heap)
+    ensures total(h) >= 0
+    decreases h
+{
+    match h {
+        Empty => {}
+        Item(n, rest) => {
+            total_natural(rest)
+        }
+    }
+}
+
+lemma fn total_grows(h: Heap, n: Nat)
+    ensures total(Item(n, h)) >= n
+{
+    total_natural(h)
+}
+
+// ---- strings and arrays
+
+spec fn greeting(name: Str) -> Str {
+    return "hi " + name
+}
+
+lemma fn longer(s: Str)
+    ensures len(s + "!") > len(s)
+{
+}
+
+spec fn front(xs: [Int], n: Int) -> [Int]
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { array(0, 0) } else { push(front(xs, n - 1), xs[n - 1]) }
+}
+
+lemma fn front_length(xs: [Int], n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures len(front(xs, n)) == n
+    decreases n
+{
+    if n > 0 {
+        front_length(xs, n - 1)
+    }
+}
+
+lemma fn front_twice_length(xs: [Int], n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures len(front(front(xs, n), n)) == n
+{
+    front_length(xs, n)
+    front_length(front(xs, n), n)
+}
+
+// ---- what is proved of a function, for arguments of 64 bits
+
+fn next(n: Int) -> Int
+    requires n < 1000
+    ensures result == n + 1
+{
+    return n + 1
+}
+
+fn step(inout n: Int)
+    requires n < 1000
+    ensures n == old(n) + 1
+{
+    n = n + 1
+}
+
+lemma fn next_twice(n: Int)
+    requires 0 <= n && n < 999
+    ensures next(next(n)) == n + 2
+{
+    let m = next(n)
+    assert next(m) == n + 2
+    var k = m
+    step(&k)
+    assert k == n + 2
+}
+
+fn depth(j: Json) -> Int
+    ensures 1 <= result && result <= 1000
+{
+    return match j {
+        Number(n) => 1,
+        Text(s) => 1,
+        List(js) => if len(js) < 1000 { len(js) + 1 } else { 1000 },
+    }
+}
+
+fn wrap(j: Json, n: Int) -> Json
+    requires 0 <= n
+    ensures result is List
+{
+    return List([j, Number(n)])
+}
+
+fn depths(j: Json, js: [Json], n: Int, name: Str) -> Int
+    requires 0 <= n && n < 100 && len(js) > 0
+    ensures result == depth(j)
+{
+    assert depth(List([j, Number(n + 1)])) >= 1
+    assert depth(List(push(js, Number(n + 1)))) >= 1
+    assert depth(List([js[0], Text(name + "!")])) >= 1
+    assert depth(wrap(j, n + 1)) >= 1
+    match j {
+        List(ks) => {
+            assert depth(List(push(ks, Number(n + 1)))) >= 1
+        }
+        _ => {}
+    }
+    return depth(j)
+}
+
+// ---- in code
+
+fn used(t: Tree, h: Heap, xs: [Int], name: Str) -> Int
+    requires len(name) < 100
+    ensures result == len(greeting(name)) + 1
+{
+    pow_positive(3, 100)
+    assert pow(3, 100) > 0
+    mirror_twice_size(t)
+    assert size(mirror(mirror(t))) == size(t)
+    total_grows(h, 7)
+    assert total(Item(7, h)) >= 7
+    front_twice_length(xs, len(xs))
+    longer(greeting(name))
+    assert len(greeting(name) + "!") > len(name)
+    next_twice(5)
+    assert next(next(5)) == 7
+    return len(name) + 4
+}
+
+fn main(io: Io) {
+    println(io, used(Node(Leaf, 1, Leaf), Empty, [1, 2], "kei"))
+    println(io, depths(Number(1), [Number(2)], 3, "kei"))
+}
