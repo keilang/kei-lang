@@ -103,7 +103,9 @@ void kei_ctx_switch(void **save, void *to);
 #else
 #define KEI_SYM(n) #n
 #endif
-#if defined(__x86_64__)
+#if !KEI_CHUNK(0)
+/* another part has it */
+#elif defined(__x86_64__)
 __asm__(".text\n.globl " KEI_SYM(kei_ctx_switch) "\n" KEI_SYM(kei_ctx_switch) ":\n"
         "pushq %rbp\npushq %rbx\npushq %r12\npushq %r13\npushq %r14\npushq %r15\n"
         "movq %rsp, (%rdi)\nmovq %rsi, %rsp\n"
@@ -170,15 +172,15 @@ struct kei_sched {
     void *tsan;
 #endif
 };
-static kei_sched *kei_scheds = 0;
-static int kei_nscheds = 0;
+KEI_STATE(kei_sched *kei_scheds, 0);
+KEI_STATE(int kei_nscheds, 0);
 /* How many processes share the CPUs: net.workers sets it before it forks,
    so each worker starts CPUs / workers schedulers (at least one). */
-static int64_t kei_sched_share = 1;
-static unsigned kei_sched_next = 0;
-static pthread_once_t kei_sched_once = PTHREAD_ONCE_INIT;
-static KEI_TLS kei_fiber *kei_cur_fiber = 0;
-static KEI_TLS kei_sched *kei_cur_sched = 0;
+KEI_STATE(int64_t kei_sched_share, 1);
+KEI_STATE(unsigned kei_sched_next, 0);
+KEI_STATE(pthread_once_t kei_sched_once, PTHREAD_ONCE_INIT);
+KEI_STATE(KEI_TLS kei_fiber *kei_cur_fiber, 0);
+KEI_STATE(KEI_TLS kei_sched *kei_cur_sched, 0);
 #ifdef KEI_SIM
 /* ---- deterministic simulation (roadmap C4, `kei test --simulate`): every
    task, the program's main included, is a fiber on one scheduler that runs
@@ -189,11 +191,14 @@ static KEI_TLS kei_sched *kei_cur_sched = 0;
    it stands still while a fiber can run and jumps to the next deadline when
    none can. Sockets are an in-memory network (see std/net), std/rand reads
    a seeded generator, and std/time reads the virtual clock. */
-static uint64_t kei_sim_seed = 0, kei_sim_sched_rng = 0, kei_sim_rand_rng = 0;
-static uint64_t kei_sim_steps = 0, kei_sim_limit = 1000000;
-static uint64_t kei_sim_hash = UINT64_C(1469598103934665603);
-static int64_t kei_sim_now = 0;
-static uint32_t kei_sim_fibers = 0;
+KEI_STATE(uint64_t kei_sim_seed, 0);
+KEI_STATE(uint64_t kei_sim_sched_rng, 0);
+KEI_STATE(uint64_t kei_sim_rand_rng, 0);
+KEI_STATE(uint64_t kei_sim_steps, 0);
+KEI_STATE(uint64_t kei_sim_limit, 1000000);
+KEI_STATE(uint64_t kei_sim_hash, UINT64_C(1469598103934665603));
+KEI_STATE(int64_t kei_sim_now, 0);
+KEI_STATE(uint32_t kei_sim_fibers, 0);
 /* splitmix64 */
 static uint64_t kei_sim_next(uint64_t *s) {
     uint64_t z = (*s += UINT64_C(0x9e3779b97f4a7c15));
@@ -412,9 +417,9 @@ static int kei_cond_timedwait(kei_cond *c, pthread_mutex_t *m, const struct time
    so until the next edge another read would find nothing either. The entry
    is cleared when the runtime closes the descriptor. */
 typedef struct { kei_sched *s; uint32_t gen; uint8_t rd, wr, empty; kei_fiber *rf, *wf; } kei_fdw;
-static pthread_mutex_t kei_fdw_mu = PTHREAD_MUTEX_INITIALIZER;
-static kei_fdw *kei_fdws = 0;
-static int kei_nfdws = 0;
+KEI_STATE(pthread_mutex_t kei_fdw_mu, PTHREAD_MUTEX_INITIALIZER);
+KEI_STATE(kei_fdw *kei_fdws, 0);
+KEI_STATE(int kei_nfdws, 0);
 static kei_fdw *kei_fdw_at(int fd) {
     if (fd >= kei_nfdws) {
         int n = kei_nfdws ? kei_nfdws : 1024;
@@ -821,11 +826,12 @@ static int kei_task_wait(kei_task *t) {
 static void kei_scope_cancel(kei_scope *s) { __atomic_store_n(&s->cancelled, 1, __ATOMIC_SEQ_CST); }
 #else
 #include <unistd.h>
-static pthread_mutex_t kei_tq_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t kei_tq_work = PTHREAD_COND_INITIALIZER;
-static kei_cond kei_tq_done = KEI_COND_INIT;
-static kei_task *kei_tq_head = 0, *kei_tq_tail = 0;
-static pthread_once_t kei_tq_once = PTHREAD_ONCE_INIT;
+KEI_STATE(pthread_mutex_t kei_tq_mu, PTHREAD_MUTEX_INITIALIZER);
+KEI_STATE(pthread_cond_t kei_tq_work, PTHREAD_COND_INITIALIZER);
+KEI_STATE(kei_cond kei_tq_done, KEI_COND_INIT);
+KEI_STATE(kei_task *kei_tq_head, 0);
+KEI_STATE(kei_task *kei_tq_tail, 0);
+KEI_STATE(pthread_once_t kei_tq_once, PTHREAD_ONCE_INIT);
 /* Runs `t`, which the caller took off the queue (state 1). */
 static void kei_task_run_taken(kei_task *t) {
     int cancelled;
@@ -935,8 +941,8 @@ static void kei_scope_cancel(kei_scope *s) {
    when the last such thread starts to wait and no waiting thread could go
    on, the program stops with exit status 105 instead of hanging. Pool
    tasks never wait on channels and always finish, so they do not count. */
-static pthread_mutex_t kei_ch_mu = PTHREAD_MUTEX_INITIALIZER;
-static kei_cond kei_own_exit = KEI_COND_INIT;
+KEI_STATE(pthread_mutex_t kei_ch_mu, PTHREAD_MUTEX_INITIALIZER);
+KEI_STATE(kei_cond kei_own_exit, KEI_COND_INIT);
 typedef struct kei_chan {
     int64_t cap, head, len, esz;
     unsigned char *buf;
@@ -951,16 +957,17 @@ typedef struct kei_chan {
 /* A thread waiting for a task on a thread of its own to finish (t), or for
    the tasks a scope started without a handle (s). */
 typedef struct kei_jwait { kei_task *t; kei_scope *s; struct kei_jwait *next; } kei_jwait;
-static kei_chan *kei_chans = 0;
-static kei_jwait *kei_jwaits = 0;
+KEI_STATE(kei_chan *kei_chans, 0);
+KEI_STATE(kei_jwait *kei_jwaits, 0);
 /* threads waiting in a `select` sleep on one condition, woken whenever a
    channel changes */
-static kei_cond kei_sel_cv;
-static int kei_sel_waiting = 0;
+KEI_STATE(kei_cond kei_sel_cv, {0});
+KEI_STATE(int kei_sel_waiting, 0);
 static void kei_sel_wake(void) { if (kei_sel_waiting) kei_cond_broadcast(&kei_sel_cv); }
 /* threads that may wait on a channel or a task (the main thread and the
    tasks with channel ends), and how many of them are waiting */
-static int kei_dl_live = 1, kei_dl_blocked = 0;
+KEI_STATE(int kei_dl_live, 1);
+KEI_STATE(int kei_dl_blocked, 0);
 static void kei_dl_check(void) {
     if (kei_dl_blocked < kei_dl_live) return;
     for (kei_chan *c = kei_chans; c; c = c->next) {
@@ -1087,7 +1094,7 @@ static bool kei_chan_recv(kei_chan *c, void *out) {
 #else
 #define KEI_SEL_CLOCK CLOCK_MONOTONIC
 #endif
-static pthread_once_t kei_sel_once = PTHREAD_ONCE_INIT;
+KEI_STATE(pthread_once_t kei_sel_once, PTHREAD_ONCE_INIT);
 static void kei_sel_init(void) {
     pthread_condattr_t at;
     pthread_condattr_init(&at);
@@ -1124,6 +1131,9 @@ static bool kei_sel_try(kei_sel_arm *a) {
     a->ok = true;
     return true;
 }
+#ifndef KEI_SIM
+KEI_STATE(KEI_TLS uint64_t kei_sel_seed, 0);
+#endif
 /* Waits until one of the n arms can go on and takes it, starting from a
    random arm so that no channel is always preferred; returns its index, or
    n once ms milliseconds have passed (ms < 0: no time limit). A select
@@ -1134,10 +1144,9 @@ static int kei_select(kei_sel_arm *a, int n, int64_t ms) {
     KEI_SIM_POINT();
     int start = (int)(kei_sim_next(&kei_sim_sched_rng) % (uint64_t)n);
 #else
-    static KEI_TLS uint64_t seed;
-    if (!seed) seed = (uint64_t)(uintptr_t)&seed | 1;
-    seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
-    int start = (int)(seed % (uint64_t)n);
+    if (!kei_sel_seed) kei_sel_seed = (uint64_t)(uintptr_t)&kei_sel_seed | 1;
+    kei_sel_seed ^= kei_sel_seed << 13; kei_sel_seed ^= kei_sel_seed >> 7; kei_sel_seed ^= kei_sel_seed << 17;
+    int start = (int)(kei_sel_seed % (uint64_t)n);
 #endif
     pthread_once(&kei_sel_once, kei_sel_init);
     struct timespec until;
@@ -1194,7 +1203,7 @@ static void kei_chan_free(kei_chan *c) {
     kei_cond_destroy(&c->can_recv);
     kei_cond_destroy(&c->can_send);
 }
-static pthread_once_t kei_own_once = PTHREAD_ONCE_INIT;
+KEI_STATE(pthread_once_t kei_own_once, PTHREAD_ONCE_INIT);
 static void kei_own_init(void) {
     /* as for the pool: the immortal one-byte strings exist before a second
        thread does */
@@ -1224,9 +1233,11 @@ static void kei_pool_drain(void) {
    threads), so a program that runs many short tasks does not start a
    thread for each. */
 #define KEI_OWN_IDLE 64
-static kei_task *kei_own_head = 0, *kei_own_tail = 0;
-static int kei_own_idle = 0, kei_own_queued = 0;
-static pthread_cond_t kei_own_work = PTHREAD_COND_INITIALIZER;
+KEI_STATE(kei_task *kei_own_head, 0);
+KEI_STATE(kei_task *kei_own_tail, 0);
+KEI_STATE(int kei_own_idle, 0);
+KEI_STATE(int kei_own_queued, 0);
+KEI_STATE(pthread_cond_t kei_own_work, PTHREAD_COND_INITIALIZER);
 /* A task with a thread (or fiber) of its own has returned (kei_ch_mu held). */
 static void kei_task_finished_locked(kei_task *t) {
     if (t->detached) {
@@ -1427,6 +1438,8 @@ static void kei_sim_report(void) {
     fprintf(stderr, "\nkei-sim: seed=%llu steps=%llu time_ms=%lld schedule=%016llx\n", (unsigned long long)kei_sim_seed,
             (unsigned long long)kei_sim_steps, (long long)kei_sim_now, (unsigned long long)kei_sim_hash);
 }
+KEI_STATE(kei_scope kei_sim_scope, {0});
+KEI_STATE(kei_task kei_sim_task, {0});
 /* Runs the program's main (run) as the first fiber of a simulation. */
 static void kei_sim_run(void (*run)(kei_task *)) {
     const char *e = getenv("KEI_SIM_SEED");
@@ -1438,13 +1451,11 @@ static void kei_sim_run(void (*run)(kei_task *)) {
     atexit(kei_sim_report);
     pthread_once(&kei_sched_once, kei_scheds_init);
     kei_cur_sched = &kei_scheds[0];
-    static kei_scope sc;
-    static kei_task t;
-    t.run = run;
-    t.scope = &sc;
-    t.own = 1;
-    t.state = 1;
-    kei_fiber_start(&t);
+    kei_sim_task.run = run;
+    kei_sim_task.scope = &kei_sim_scope;
+    kei_sim_task.own = 1;
+    kei_sim_task.state = 1;
+    kei_fiber_start(&kei_sim_task);
     kei_sim_sched_main(&kei_scheds[0]);
 }
 #endif

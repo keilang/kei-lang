@@ -3379,6 +3379,8 @@ fn fuel_of(g: Cg) -> Int
     return 1000000000
 }
 
+// Writes the definition of a function to g.out. Its prototype says how it is
+// linked (`add_function`).
 fn function(inout g: Cg, fi: Int) {
     let f = get_fn(g, fi)
     g.cur = f.unit
@@ -3387,7 +3389,7 @@ fn function(inout g: Cg, fi: Int) {
     let params = params_c(g.prog, f)
     let sc = param_scope(f)
     if f.kind == "spec" {
-        g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
+        g.out = g.out + ret + " k_" + f.name + "(" + params + ") {\n"
         push_scope(&g, sc)
         g.no_hoist = deeper(g.no_hoist, 1)
         let body = nd(g, f.body)
@@ -3415,7 +3417,7 @@ fn function(inout g: Cg, fi: Int) {
         checked_wrapper(&g, fi, f, sc, ret, params, fuel)
         return
     }
-    g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
+    g.out = g.out + ret + " k_" + f.name + "(" + params + ") {\n"
     inout_entry(&g, f)
     push_scope(&g, sc)
     stmts(&g, fi, f.body, 1, fuel)
@@ -3470,7 +3472,7 @@ fn pre_conds(inout g: Cg, f: FDecl, sc: Frame, fuel: Int) -> Str
 fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: Str, fuel: Int)
     requires fuel >= 0
 {
-    g.out = g.out + "static " + ret + " k_" + f.name + "(" + params + ") {\n"
+    g.out = g.out + ret + " k_" + f.name + "(" + params + ") {\n"
     let a1821_3 = fn_line(g, fi)
     check(&g, 1, "k_" + f.name + "__pre(" + args_c(f, true) + ")", "precondition of `" + f.name + "`", a1821_3)
     var olds = frame()
@@ -3901,7 +3903,7 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
     if len(short) <= len(f.name) {
         pkg = substr(f.name, 0, len(f.name) - len(short))
     }
-    let head = "static " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ")"
+    let head = cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ")"
     let rt = cty(g.prog, f.ret)
     // any other extern calls the runtime function `kei_x_<name>` with the
     // non-capability arguments (std/net is implemented this way)
@@ -4107,7 +4109,14 @@ fn reachable_from(prog: Prog, checked: Bool, roots: [Int]) -> [Bool]
 
 // C source for a linked program; `checked` selects run-time checks.
 pub fn generate(units: [load.Unit], checked: Bool) -> Str {
-    return emit_program(program_of(units), Emit { checked: checked, prune: true, simulate: false, apart: false, trace: array(0, "") })
+    return generate_program(units, checked, false).c
+}
+
+// The same program. With `apart`, the C libraries are files of their own:
+// they are the same for every program, so a compiler that keeps what it made
+// (zig) compiles them once.
+pub fn generate_program(units: [load.Unit], checked: Bool, apart: Bool) -> CProgram {
+    return emit_program(program_of(units), Emit { checked: checked, prune: true, simulate: false, apart: apart, trace: array(0, "") })
 }
 
 // Whether the program has a `main` function in its main package.
@@ -4117,9 +4126,9 @@ pub fn has_main(units: [load.Unit]) -> Bool {
 
 // The C program that `kei test --simulate` runs (roadmap C4): the checked
 // program, with every task, main included, run by the deterministic
-// scheduler of the runtime (KEI_SIM).
-pub fn generate_simulation(units: [load.Unit]) -> Str {
-    return emit_program(program_of(units), Emit { checked: true, prune: true, simulate: true, apart: false, trace: array(0, "") })
+// scheduler of the runtime (KEI_SIM); `apart` as for `generate_program`.
+pub fn generate_simulation(units: [load.Unit], apart: Bool) -> CProgram {
+    return emit_program(program_of(units), Emit { checked: true, prune: true, simulate: true, apart: apart, trace: array(0, "") })
 }
 
 // A program in C: its own file, and the C libraries it calls that are
@@ -4129,18 +4138,14 @@ pub struct CProgram { c: Str, libs: [Str] }
 // The C program of the property-based test harness (roadmap R6b): the
 // functions it tests, the extern test wrappers included, and what these
 // call, all in checked mode, then the harness with `iterations` cases per
-// function from `seed`, each function's seeds first. With `apart`, the C
-// libraries are files of their own: they are the same for every program, so
-// a compiler that keeps what it made (zig) compiles them once.
+// function from `seed`, each function's seeds first; `apart` as for
+// `generate_program`.
 pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: Seeds, trace: [Str], apart: Bool) -> CProgram {
     let prog = with_extern_tests(program_of(units))
-    let reach = reachable_from(prog, true, testable(prog))
-    var libs = array(0, "")
-    if apart {
-        libs = library_files(needs(prog, reach))
-    }
     let how = Emit { checked: true, prune: false, simulate: false, apart: apart, trace: trace }
-    return CProgram { c: emit_reached(prog, how, reach) + harness(prog, iterations, seed, seeds), libs: libs }
+    var p = emit_reached(prog, how, reachable_from(prog, true, testable(prog)))
+    p.c = p.c + harness(prog, iterations, seed, seeds)
+    return p
 }
 
 // The caller selected these testees in harness order. Keep that order for
@@ -4162,9 +4167,10 @@ pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [
         roots = push(roots, fi)
         i = i + 1
     }
-    let reach = reachable_from(prog, true, roots)
     let how = Emit { checked: true, prune: false, simulate: false, apart: true, trace: array(0, "") }
-    return CProgram { c: emit_reached(prog, how, reach) + harness_for(prog, iterations, 1, seeds, roots, true), libs: library_files(needs(prog, reach)) }
+    var p = emit_reached(prog, how, reachable_from(prog, true, roots))
+    p.c = p.c + harness_for(prog, iterations, 1, seeds, roots, true)
+    return p
 }
 
 // The C program of the protocol explorer (roadmap V7, R6b): every function
@@ -4175,14 +4181,14 @@ pub fn generate_explorer(units: [load.Unit]) -> Out {
     if e.err != "" {
         return e
     }
-    let c = emit_program(prog, Emit { checked: true, prune: false, simulate: false, apart: false, trace: array(0, "") })
-    return Out { c: c + genrt.harness_prelude() + harness_types(prog) + e.c, err: "" }
+    let p = emit_program(prog, Emit { checked: true, prune: false, simulate: false, apart: false, trace: array(0, "") })
+    return Out { c: p.c + genrt.harness_prelude() + harness_types(prog) + e.c, err: "" }
 }
 
 // How to emit a program: checked or trusted; with prune only the functions
 // reachable from `main`, and a C `main` that calls the program's; for a
-// simulation; without the C libraries, which are compiled apart; and the
-// functions whose loops print their states.
+// simulation; with the C libraries in files of their own; and the functions
+// whose loops print their states.
 struct Emit {
     checked: Bool,
     prune: Bool,
@@ -4203,17 +4209,24 @@ struct Needs {
 // A C library in the program's file, its functions internal to that file:
 // the C compiler drops those the program does not call before it optimizes
 // them (they have external linkage in the library's source, so it would
-// compile them all, and leave the linker to drop them).
+// compile them all, and leave the linker to drop them). With what calls it
+// (`externs`), it is in only one part of a program compiled in parts.
 fn own_library(c: Str) -> Str {
-    return "#if defined(__clang__)\n#pragma clang attribute push(__attribute__((internal_linkage)), apply_to = function)\n#endif\n" + c
-        + "\n#if defined(__clang__)\n#pragma clang attribute pop\n#endif\n"
+    return "#if KEI_CHUNK(0)\n#if defined(__clang__)\n#pragma clang attribute push(__attribute__((internal_linkage)), apply_to = function)\n#endif\n" + c
+        + "\n#if defined(__clang__)\n#pragma clang attribute pop\n#endif\n#endif\n"
 }
 
-fn emit_program(prog: Prog, how: Emit) -> Str {
+fn emit_program(prog: Prog, how: Emit) -> CProgram {
     if how.prune {
         return emit_reached(prog, how, reachable_fns(prog, how.checked))
     }
     return emit_reached(prog, how, array(len(prog.fns), true))
+}
+
+// Whether the extern named `short` calls a C library: those of std/crypto
+// do, but for its random bytes, which are the operating system's.
+fn in_library(short: Str) -> Bool {
+    return has_prefix(short, "crypto_") && short != "crypto_random"
 }
 
 // What the externs among the functions `reach` call.
@@ -4229,17 +4242,10 @@ fn needs(prog: Prog, reach: [Bool]) -> Needs
         if prog.fns[ri].kind == "extern" && reach[ri] {
             let short = after_last(prog.fns[ri].name, "_x2e_")
             if short == "print" || short == "eprint" || short == "args" || short == "exit" {
-            } else if short == "read_file" || short == "write_file" || short == "read_stdin"
-                || short == "list_dir" || short == "real_path" || short == "run" || short == "env"
-            {
-                need.os = true
-            } else if has_prefix(short, "fs_") || has_prefix(short, "time_") || has_prefix(short, "rand_") {
-                // std/fs, std/time and std/rand live in the OS runtime
-                need.os = true
-            } else if has_prefix(short, "crypto_") {
-                // std/crypto: HACL*, and libcrux's ML-KEM and SHA-3 or
-                // mldsa-native's ML-DSA only for programs that call them
-                // (they are large and add seconds to every C build)
+            } else if in_library(short) {
+                // HACL*, and libcrux's ML-KEM and SHA-3 or mldsa-native's
+                // ML-DSA only for programs that call them (they are large
+                // and add seconds to every C build)
                 need.os = true
                 need.crypto = true
                 if has_prefix(short, "crypto_mlkem") || has_prefix(short, "crypto_sha3") {
@@ -4248,6 +4254,14 @@ fn needs(prog: Prog, reach: [Bool]) -> Needs
                 if has_prefix(short, "crypto_mldsa") {
                     need.mldsa = true
                 }
+            } else if short == "read_file" || short == "write_file" || short == "read_stdin"
+                || short == "list_dir" || short == "real_path" || short == "run" || short == "env"
+            {
+                need.os = true
+            } else if has_prefix(short, "fs_") || has_prefix(short, "time_") || has_prefix(short, "rand_") || short == "crypto_random" {
+                // std/fs, std/time, std/rand and the random bytes of
+                // std/crypto live in the OS runtime
+                need.os = true
             } else {
                 need.os = true
                 need.net = true
@@ -4274,18 +4288,22 @@ fn c_libraries(need: Needs) -> [Str] {
 }
 
 // The C libraries a program needs as files of their own, for a program
-// compiled with KEI_APART (see runtime/core.c). They are the same files for
-// programs with tasks and without: with KEI_THREADS each thread has free
-// lists of its own, and what is shared is not written to.
-fn library_files(need: Needs) -> [Str] {
+// compiled with KEI_APART (see runtime/core.c). They use the variables of the
+// program's runtime, some of which are per thread in a program with
+// `threads`: each library is one of two files.
+fn library_files(need: Needs, threads: Bool) -> [Str] {
     let own = c_libraries(need)
+    var kind = "#define KEI_LIBRARY 1\n"
+    if threads {
+        kind = kind + "#define KEI_THREADS 1\n"
+    }
     var libs = array(0, "")
     var i = 0
     while i < len(own)
         invariant 0 <= i
         decreases len(own) - i
     {
-        libs = push(libs, "#define KEI_LIBRARY 1\n#define KEI_THREADS 1\n" + genrt.runtime() + "\n" + own[i])
+        libs = push(libs, kind + genrt.runtime() + "\n" + own[i])
         i = i + 1
     }
     return libs
@@ -4313,7 +4331,7 @@ fn library_decl(g: Cg, f: FDecl) -> Str {
     return cty(g.prog, f.ret) + " kei_x_" + after_last(f.name, "_x2e_") + "(" + params + ");\n"
 }
 
-fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
+fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     requires len(reach) == len(prog.fns)
 {
     let checked = how.checked
@@ -4321,6 +4339,8 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
     let simulate = how.simulate
     let trace = how.trace
     let need = needs(prog, reach)
+    // a program that calls no C library is one file, all of it static
+    let apart = how.apart && need.crypto
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
         tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", taking: "", stale: array(0, "") }
     // functions that run as tasks (roadmap C1): only programs with tasks or
@@ -4358,7 +4378,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
     if simulate {
         g.out = "#define KEI_SIM 1\n"
     }
-    if how.apart {
+    if apart {
         g.out = g.out + "#define KEI_APART 1\n"
     }
     if threads {
@@ -4372,14 +4392,17 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
     if need.net {
         g.out = g.out + genrt.runtime_net()
     }
-    if !how.apart {
-        let libs = c_libraries(need)
+    var libs = array(0, "")
+    if apart {
+        libs = library_files(need, threads)
+    } else {
+        let own = c_libraries(need)
         var li = 0
-        while li < len(libs)
+        while li < len(own)
             invariant 0 <= li
-            decreases len(libs) - li
+            decreases len(own) - li
         {
-            g.out = g.out + own_library(libs[li])
+            g.out = g.out + own_library(own[li])
             li = li + 1
         }
     }
@@ -4388,30 +4411,11 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
     if threads {
         unshare_decls(&g)
     }
-    var e = 0
-    while e < len(g.prog.fns) && e < len(reach)
-        invariant 0 <= e
-        decreases len(g.prog.fns) - e
-    {
-        if g.prog.fns[e].kind == "extern" && reach[e] {
-            if how.apart && has_prefix(after_last(g.prog.fns[e].name, "_x2e_"), "crypto_") {
-                g.out = g.out + library_decl(g, g.prog.fns[e])
-            }
-            g.out = g.out + extern_impl(g, g.prog.fns[e])
-        }
-        e = e + 1
-    }
-    var j = 0
-    while j < len(g.prog.fns) && j < len(reach)
-        invariant 0 <= j
-        decreases len(g.prog.fns) - j
-    {
-        let f = g.prog.fns[j]
-        if include_fn(g, f) && reach[j] {
-            g.out = g.out + "static " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ");\n"
-        }
-        j = j + 1
-    }
+    let ex = externs(g, reach, apart)
+    // the prototypes of the functions come next, but how they are linked is
+    // only known once the functions are written
+    let before = g.out + ex.protos + ex.bodies
+    g.out = ""
     var ti = 0
     while ti < len(spawned)
         invariant 0 <= ti
@@ -4450,21 +4454,11 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
         g.out = g.out + "static bool kt_" + t.name + "(" + bt + " k_self) { return " + parent + p.c + "; }\n"
         i = i + 1
     }
-    let chan_at = len(g.out)
-    g.out = g.out + "\n"
-    let fns = g.prog.fns
-    var k = 0
-    while k < len(fns) && k < len(reach)
-        invariant 0 <= k
-        decreases len(fns) - k
-    {
-        if include_fn(g, fns[k]) && reach[k] {
-            function(&g, k)
-        }
-        k = k + 1
-    }
+    let after = g.out
+    let fs = functions(&g, reach)
+    let program = before + fs.protos + after + g.chan_out + fs.bodies
     if !prune {
-        return with_chan_helpers(g, chan_at)
+        return CProgram { c: program, libs: libs }
     }
     // C main
     let mi = find_fn(g.prog, "main")
@@ -4472,21 +4466,121 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
     if mi >= 0 && len(g.prog.fns[mi].params) > 0 {
         call_s = "kei_io io = {0}; k_main(io);"
     }
+    var first = ""
     if simulate {
-        g.out = g.out + "static void kei_sim_main(kei_task *t) { (void)t; " + call_s + " exit(0); }\n"
-            + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; kei_sim_run(kei_sim_main); return 0; }\n"
-    } else {
-        g.out = g.out + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; " + call_s + " return 0; }\n"
+        first = "static void kei_sim_main(kei_task *t) { (void)t; " + call_s + " exit(0); }\n"
+        call_s = "kei_sim_run(kei_sim_main);"
     }
-    return with_chan_helpers(g, chan_at)
+    let start = "#if KEI_CHUNK(0)\n" + first + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; " + call_s + " return 0; }\n#endif\n"
+    return CProgram { c: program + start, libs: libs }
 }
 
-// The output with the channel helpers inserted at chan_at.
-fn with_chan_helpers(g: Cg, chan_at: Int) -> Str {
-    if g.chan_out != "" && 0 <= chan_at && chan_at <= len(g.out) {
-        return substr(g.out, 0, chan_at) + g.chan_out + substr(g.out, chan_at, len(g.out))
+// Functions in C: their prototypes and their definitions.
+struct Functions {
+    protos: Str,
+    bodies: Str,
+}
+
+// Adds the function `f`, defined by `def`. How it is linked, its prototype
+// says. When a program is compiled in parts, it is in only the one that has
+// `chunk` (KEI_CHUNK in runtime/core.c), or in all if that is negative.
+fn add_function(inout fs: Functions, g: Cg, f: FDecl, def: Str, chunk: Int) {
+    var linkage = "static"
+    if chunk < 0 {
+        fs.bodies = fs.bodies + def
+    } else {
+        linkage = "KEI_SHARED"
+        fs.bodies = fs.bodies + "#if KEI_CHUNK(" + to_str(chunk) + ")\n" + def + "#endif\n"
     }
-    return g.out
+    fs.protos = fs.protos + linkage + " " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ");\n"
+}
+
+// The externs `reach`. Those that call a C library are in the part that has
+// it, or, if it is a file of its own (`apart`), declare what they call.
+fn externs(g: Cg, reach: [Bool], apart: Bool) -> Functions {
+    var fs = Functions { protos: "", bodies: "" }
+    var e = 0
+    while e < len(g.prog.fns) && e < len(reach)
+        invariant 0 <= e
+        decreases len(g.prog.fns) - e
+    {
+        let f = g.prog.fns[e]
+        if f.kind == "extern" && reach[e] {
+            var chunk = -1
+            if in_library(after_last(f.name, "_x2e_")) {
+                if apart {
+                    fs.protos = fs.protos + library_decl(g, f)
+                } else {
+                    chunk = 0
+                }
+            }
+            add_function(&fs, g, f, extern_impl(g, f), chunk)
+        }
+        e = e + 1
+    }
+    return fs
+}
+
+// The functions `reach` that are written in Kei. A long one is in only one of
+// the parts that a large program is compiled in; a short one is in all, so
+// that it can be inlined wherever it is called. The parts take the chunks in
+// turn: with 40,000 bytes of code in each, they are about as long as each
+// other, and functions that stand together mostly stay together.
+fn functions(inout g: Cg, reach: [Bool]) -> Functions {
+    let fns = g.prog.fns
+    var fs = Functions { protos: "", bodies: "\n" }
+    var chunk = 0
+    var room = 40000
+    var k = 0
+    while k < len(fns) && k < len(reach)
+        invariant 0 <= k && 0 <= chunk && chunk <= k && room <= 40000
+        decreases len(fns) - k
+    {
+        if include_fn(g, fns[k]) && reach[k] {
+            g.out = ""
+            function(&g, k)
+            let n = code_len(g.out)
+            if n < 1000 {
+                add_function(&fs, g, fns[k], g.out, -1)
+            } else {
+                if room <= 0 {
+                    chunk = chunk + 1
+                    room = 40000
+                }
+                room = room - n
+                add_function(&fs, g, fns[k], g.out, chunk)
+            }
+        }
+        k = k + 1
+    }
+    return fs
+}
+
+// The length of the C text `c` without what is between double quotes, which
+// costs the C compiler next to nothing.
+fn code_len(c: Str) -> Int
+    ensures 0 <= result && result <= len(c)
+{
+    var n = 0
+    var quoted = false
+    var escaped = false
+    var i = 0
+    while i < len(c)
+        invariant 0 <= n && n <= i && i <= len(c)
+        decreases len(c) - i
+    {
+        if escaped {
+            escaped = false
+        } else if quoted && c[i] == 92 {
+            escaped = true
+        } else if c[i] == 34 {
+            quoted = !quoted
+        } else if !quoted {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
 }
 
 // ---- structured concurrency (roadmap C1-C3)

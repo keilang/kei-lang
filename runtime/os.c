@@ -131,7 +131,7 @@ static int kei_pipe(int fd[2]) {
    exit status (-1 if it could not be run or was killed) is kept for the
    next sys_run_status call. Input is written while output is read, so a
    program that answers before it has read everything does not deadlock. */
-static KEI_TLS int64_t kei_run_status;
+KEI_STATE(KEI_TLS int64_t kei_run_status, 0);
 static int64_t kei_x_sys_run_status(void) { return kei_run_status; }
 static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     kei_run_status = -1;
@@ -232,7 +232,7 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
 /* std/os read_line: one line of standard input without its line break,
    after flushing standard output; at the end of input kei_stdin_ended is 1
    (a last line without a line break is still a line). */
-static KEI_TLS int64_t kei_stdin_ended;
+KEI_STATE(KEI_TLS int64_t kei_stdin_ended, 0);
 static int64_t kei_x_sys_stdin_ended(void) { return kei_stdin_ended; }
 static kei_arr *kei_x_sys_read_line(void) {
     fflush(stdout);
@@ -311,9 +311,9 @@ static kei_arr *kei_x_self_path(void) {
    follows for the next call. If the child closes its output first, it
    returns all that is left and the child is over (kei_child_answered = 0). */
 typedef struct { int pid; int in; int out; unsigned char *buf; size_t len, cap; int over; } kei_child;
-static KEI_TLS kei_child *kei_children;
-static KEI_TLS int64_t kei_nchildren;
-static KEI_TLS int64_t kei_child_answered;
+KEI_STATE(KEI_TLS kei_child *kei_children, 0);
+KEI_STATE(KEI_TLS int64_t kei_nchildren, 0);
+KEI_STATE(KEI_TLS int64_t kei_child_answered, 0);
 static int64_t kei_x_sys_child_answered(void) { return kei_child_answered; }
 static int64_t kei_x_sys_child_start(kei_arr *argv) {
 #ifdef _WIN32
@@ -358,20 +358,21 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
 }
 #ifndef _WIN32
 /* The length of the output before the line `until` and the length with it
-   (both -1 if the buffer has no such line yet). */
-static void kei_child_find(kei_child *c, kei_arr *until, int64_t *before, int64_t *after) {
+   (both -1 if the buffer has no such line yet). The lines before *line are
+   not it, and the one that starts there has no end before *seen, so that the
+   next search, after more output, goes on from there. */
+static void kei_child_find(kei_child *c, kei_arr *until, size_t *line, size_t *seen, int64_t *before, int64_t *after) {
     size_t u = (size_t)until->len;
     *before = -1; *after = -1;
-    size_t start = 0;
-    while (start < c->len) {
-        unsigned char *nl = (unsigned char *)memchr(c->buf + start, '\n', c->len - start);
-        if (!nl) return;
-        size_t end = (size_t)(nl - c->buf);
+    while (*seen < c->len) {
+        unsigned char *nl = (unsigned char *)memchr(c->buf + *seen, '\n', c->len - *seen);
+        if (!nl) { *seen = c->len; return; }
+        size_t start = *line, end = (size_t)(nl - c->buf);
+        *line = end + 1; *seen = end + 1;
         if (end - start == u && memcmp(c->buf + start, until->data, u) == 0) {
             *before = (int64_t)start; *after = (int64_t)end + 1;
             return;
         }
-        start = end + 1;
     }
 }
 #endif
@@ -389,8 +390,9 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
     sigemptyset(&ign.sa_mask);
     sigaction(SIGPIPE, &ign, &prev);
     int64_t sent = 0, before = -1, after = -1;
+    size_t line = 0, seen = 0;
     int writing = !c->over && c->in >= 0 && input->len > 0;
-    kei_child_find(c, until, &before, &after);
+    kei_child_find(c, until, &line, &seen, &before, &after);
     while (before < 0 && !c->over) {
         struct pollfd fds[2];
         int k = 0;
@@ -411,7 +413,7 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
                 c->buf = nb; c->cap = nc;
             }
             ssize_t r = read(c->out, c->buf + c->len, c->cap - c->len);
-            if (r > 0) { c->len += (size_t)r; kei_child_find(c, until, &before, &after); }
+            if (r > 0) { c->len += (size_t)r; kei_child_find(c, until, &line, &seen, &before, &after); }
             else if (r == 0 || (errno != EINTR && errno != EAGAIN)) c->over = 1;
         }
     }
@@ -462,7 +464,7 @@ errno_t rand_s(unsigned int *r);
 #include <sys/random.h>
 #endif
 #endif
-static KEI_TLS int kei_fs_err;
+KEI_STATE(KEI_TLS int kei_fs_err, 0);
 static int64_t kei_x_fs_error(void) { return kei_fs_err; }
 /* The kind of an errno value, as the index of std/fs's `ErrorKind`. */
 static int64_t kei_x_fs_kind(int64_t e) {
@@ -600,34 +602,44 @@ static void kei_x_time_sleep_ms(int64_t ms) {
     while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
 #endif
 }
-/* n bytes from the operating system's CSPRNG. Randomness never degrades
-   silently: if the generator fails, the program stops. */
-static kei_arr *kei_x_rand_bytes(int64_t n) {
-    kei_arr *o = kei_arr_alloc(n, 1, 0);
-    int ok = 1;
+/* n bytes from the operating system's CSPRNG; whether it gave them. */
+static bool kei_random(unsigned char *p, int64_t n) {
 #if defined(KEI_SIM)
     /* under simulation the bytes come from the run's seed */
-    for (int64_t i = 0; i < n; i++) o->data[i] = (unsigned char)(kei_sim_next(&kei_sim_rand_rng) >> 56);
+    for (int64_t i = 0; i < n; i++) p[i] = (unsigned char)(kei_sim_next(&kei_sim_rand_rng) >> 56);
 #elif defined(_WIN32)
-    for (int64_t i = 0; i < n && ok; i++) {
+    for (int64_t i = 0; i < n; i++) {
         unsigned int r;
-        if (rand_s(&r) != 0) ok = 0;
-        else o->data[i] = (unsigned char)r;
+        if (rand_s(&r) != 0) return false;
+        p[i] = (unsigned char)r;
     }
 #elif defined(__linux__)
     int64_t got = 0;
     while (got < n) {
-        ssize_t k = getrandom(o->data + got, (size_t)(n - got), 0);
+        ssize_t k = getrandom(p + got, (size_t)(n - got), 0);
         if (k < 0) {
             if (errno == EINTR) continue;
-            ok = 0;
-            break;
+            return false;
         }
         got += k;
     }
 #else
-    if (n > 0) arc4random_buf(o->data, (size_t)n);
+    if (n > 0) arc4random_buf(p, (size_t)n);
 #endif
-    if (!ok) { fputs("kei: the operating system's random number generator failed\n", stderr); exit(103); }
+    return true;
+}
+/* std/rand: randomness never degrades silently; if the generator fails, the
+   program stops. */
+static kei_arr *kei_x_rand_bytes(int64_t n) {
+    kei_arr *o = kei_arr_alloc(n, 1, 0);
+    if (!kei_random(o->data, n)) { fputs("kei: the operating system's random number generator failed\n", stderr); exit(103); }
     return o;
+}
+/* std/crypto: empty if the generator fails, or n is not positive. */
+static kei_arr *kei_x_crypto_random(int64_t n) {
+    if (n <= 0) return kei_str_lit("", 0);
+    kei_arr *o = kei_arr_alloc(n, 1, 0);
+    if (kei_random(o->data, n)) return o;
+    kei_release(o, 0);
+    return kei_str_lit("", 0);
 }
