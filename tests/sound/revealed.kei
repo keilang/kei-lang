@@ -1,0 +1,84 @@
+// The definition that `reveal` tells is that of the function, for all
+// arguments, and nothing more (ADR 0036). Every function that starts with
+// `wrong_` has a false contract.
+
+opaque spec fn weight(n: Int) -> Int {
+    return n * 2
+}
+
+spec fn total(n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 { 0 } else { weight(n) + total(n - 1) }
+}
+
+fn wrong_all(n: Int) -> Int
+    requires 0 <= n && n < 1000
+    ensures forall i in 0..n: weight(i) > 0
+{
+    reveal weight
+    return n
+}
+
+fn wrong_some(n: Int) -> Int
+    requires 0 <= n && n < 1000
+    ensures exists i in 0..n: weight(i) == 3
+{
+    reveal weight
+    return n
+}
+
+fn wrong_total() -> Int
+    ensures result == total(3)
+{
+    reveal weight
+    return 13
+}
+
+// `full` never returns: what it ensures is not known in a specification that
+// applies it, also not where a hidden definition does.
+
+fn full(xs: [Int]) -> [Int]
+    requires len(xs) == 9223372036854775807
+    ensures 1 == 2
+{
+    return push(xs, 0)
+}
+
+opaque spec fn hidden(n: Int) -> Int {
+    return len(full(array(n, 0)))
+}
+
+fn wrong_hidden(n: Int) -> Int
+    requires n == 9223372036854775807
+    ensures 1 == 2
+{
+    reveal hidden
+    assert hidden(n) == hidden(n)
+    return n
+}
+
+fn wrong_hidden_all(n: Int) -> Int
+    requires n == 1
+    ensures 1 == 2
+{
+    reveal hidden
+    assert forall i in 0..n: hidden(i + 9223372036854775807) == hidden(i + 9223372036854775807)
+    return n
+}
+
+// A hidden definition divides by zero, which is no number.
+opaque spec fn ratio(n: Int) -> Int {
+    return 10 / n
+}
+
+fn wrong_ratio(n: Int) -> Int
+    requires n == 1
+    ensures 1 == 2
+{
+    reveal ratio
+    assert forall i in 0..n: ratio(i) == ratio(i)
+    return n
+}
+
+fn main() {}

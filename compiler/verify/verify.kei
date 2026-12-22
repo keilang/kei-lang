@@ -1603,6 +1603,8 @@ struct G {
     // a Bool parameter is a function with its defining equation as an axiom
     rec_defs: Str,
     rec_defs_proof: Str,
+    // opaque spec fns whose definition is told for all arguments, by name
+    told_all: [Str],
     // opaque spec fns revealed so far, by declaration name; applications not
     // revealed yet; the definitions of revealed applications, given to every
     // later obligation
@@ -1619,7 +1621,9 @@ struct G {
 
 struct State { env: [Bind], assume: [Int], returned: Bool }
 // An application of an opaque spec fn not revealed yet.
-struct OApp { decl: Str, app: Str, name: Str, env: [Bind] }
+// `open`: a variable that a quantifier or a definition binds is among its
+// arguments.
+struct OApp { decl: Str, app: Str, name: Str, env: [Bind], open: Bool }
 struct TaskF { t: Str, facts: [Int] }
 struct SlitF { cid: Int, lenf: Int, full: Int }
 
@@ -1627,7 +1631,7 @@ fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
         cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, ghost: false, math: false, whole: false, math_used: false, whole_used: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "",
-        revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
+        told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
 
@@ -3823,7 +3827,8 @@ fn lift_guarded(inout g: G, inout assume: [Int], guard: Str, inner: [Int], from:
     }
 }
 
-// The definition of one application of a revealed opaque spec fn.
+// The definition of one application of a revealed opaque spec fn. For one
+// that is applied to a bound variable it is told for all arguments.
 fn reveal_app(inout g: G, oa: OApp, inout assume: [Int], fuel: Int)
     requires fuel >= 0
     decreases fuel
@@ -3832,14 +3837,70 @@ fn reveal_app(inout g: G, oa: OApp, inout assume: [Int], fuel: Int)
         unported(&g, "nesting too deep")
         return
     }
-    let fi = find_fn(g.prog, oa.name)
-    if fi < 0 {
+    if oa.open {
+        reveal_all(&g, oa.name, fuel - 1)
         return
+    }
+    var fs = array(0, 0)
+    let x = opaque_body(&g, oa.name, oa.env, &fs, fuel - 1)
+    if x.ty != "" {
+        push_fact(&g, &fs, "(= " + oa.app + " " + x.t + ")")
+        g.reveal_facts = append(g.reveal_facts, fs)
+        assume = append(assume, fs)
+    }
+}
+
+// Tells every later obligation the definition of the opaque spec fn `name`
+// for all arguments. Where the arguments are known, that of the application
+// is enough, and the solver finds counterexamples more easily without
+// quantifiers.
+fn reveal_all(inout g: G, name: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let fi = find_fn(g.prog, name)
+    if fuel == 0 || fi < 0 || has(g.told_all, name) {
+        return
+    }
+    g.told_all = push(g.told_all, name)
+    let f = g.prog.fns[fi]
+    var env = array(0, Bind { name: "", t: "", ty: "" })
+    var vars = ""
+    var bound = ""
+    for j in 0..len(f.params) {
+        let v = "a$" + to_str(j)
+        env_set(&env, f.params[j].name, v, f.params[j].ty)
+        vars = vars + " " + v
+        bound = bound + "(" + v + " " + sort(g.prog, f.params[j].ty) + ")"
+    }
+    let depth = g.qdepth
+    g.qdepth = 1
+    var fs = array(0, 0)
+    let x = opaque_body(&g, name, env, &fs, fuel - 1)
+    g.qdepth = depth
+    if x.ty != "" {
+        let app = "(|op_" + name + "|" + vars + ")"
+        let what = "(and" + fact_texts(g, fs) + " (= " + app + " " + x.t + "))"
+        var told = array(0, 0)
+        push_fact(&g, &told, "(forall (" + bound + ") (! " + what + " :pattern (" + app + ")))")
+        g.reveal_facts = append(g.reveal_facts, told)
+    }
+}
+
+// The body of the opaque spec fn `name` for the arguments in `env`, with what
+// is known of it in `fs`; of type "" if there is none.
+fn opaque_body(inout g: G, name: Str, env: [Bind], inout fs: [Int], fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    let fi = find_fn(g.prog, name)
+    if fuel == 0 || fi < 0 {
+        return t2("", "")
     }
     let f = g.prog.fns[fi]
     let b = expr_body(g.prog, f)
     if b < 0 {
-        return
+        return t2("", "")
     }
     // the facts are given to every later obligation, also on paths where the
     // arguments of the call being read were not checked, and nothing has run
@@ -3848,13 +3909,10 @@ fn reveal_app(inout g: G, oa: OApp, inout assume: [Int], fuel: Int)
     let ran = g.ran
     g.valid = array(0, t2("", ""))
     g.ran = false
-    var fs = array(0, 0)
-    let x = eval(&g, f.unit, b, oa.env, &fs, true, fuel - 1)
+    let x = eval(&g, f.unit, b, env, &fs, true, fuel - 1)
     g.valid = outer
     g.ran = ran
-    push_fact(&g, &fs, "(= " + oa.app + " " + x.t + ")")
-    g.reveal_facts = append(g.reveal_facts, fs)
-    assume = append(assume, fs)
+    return t2(x.t, f.ret)
 }
 
 // `b with { p = v, ... }` (V14): the term of b with each place replaced in
@@ -6575,7 +6633,8 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         }
         // no facts of the return type: the body is mathematics, never
         // checked against that type
-        let oa = OApp { decl: decl_name(name), app: app, name: name, env: cenv }
+        let open = (g.qdepth > 0 || g.in_def) && contains(app, "$")
+        let oa = OApp { decl: decl_name(name), app: app, name: name, env: cenv, open: open }
         if has(g.revealed, oa.decl) {
             reveal_app(&g, oa, &assume, fuel - 1)
         } else {
@@ -8013,7 +8072,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         if !has(g.revealed, d) {
             g.revealed = push(g.revealed, d)
         }
-        var later = array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) })
+        var later = array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false })
         var now = later
         var j = 0
         while j < len(g.oapps)

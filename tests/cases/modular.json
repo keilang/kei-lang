@@ -2,6 +2,7 @@
   {"name": "opaque functions and lemmas are proved", "sh": "exec $KEI verify tests/modular/ok.kei --strict 2>&1", "exit": 0, "stdout_has": ["proved   function `first_is_smallest`", "proved   function `pass_on`", "proved   function `triangle`", "proved   function `main`", "proved   lemma `sum_formula`"]},
   {"name": "opaque functions and lemmas run", "args": ["run", "tests/modular/ok.kei", "--strict"], "exit": 0, "stdout": "1\n55\n"},
   {"name": "opaque functions and lemmas are tested", "args": ["test", "tests/modular/ok.kei", "--strict", "-n", "100"], "exit": 0},
+  {"name": "reveal tells a definition under quantifiers and in recursive definitions", "args": ["run", "tests/modular/reveal.kei", "--strict"], "exit": 0, "stdout": "6\n12\n3\ntrue\n8\n"},
   {"name": "lemmas and reveals leave no trace in the program", "sh": "$KEI build tests/modular/ok.kei --emit-c -o $T/m >/dev/null 2>&1 || exit 1\ngrep -c triangle $T/m.c >/dev/null && echo kept\ngrep -c sum_formula $T/m.c || true", "exit": 0, "stdout": "kept\n0\n"},
   {"name": "a hidden definition is named in the hint", "sh": "exec $KEI verify tests/modular/hidden.kei 2>&1", "exit": 1, "stdout_has": ["in `hidden`: cannot prove postcondition", "hint: the definition of the opaque spec fn `strict` is hidden here; if the proof needs it, add `reveal strict` before this point"]},
   {"name": "misused opaque function or lemma: err1.kei", "args": ["check", "tests/modular/err1.kei"], "exit": 1, "stderr_has": ["error[K0209]", "cannot bind a value of type () to a variable"]},
