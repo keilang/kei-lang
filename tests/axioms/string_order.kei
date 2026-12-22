@@ -1,0 +1,11 @@
+// Comparing strings says nothing about n. The axioms of the order used to
+// speak of strings of negative length too, which only the solver has: they
+// contradicted themselves and proved every claim (ADR 0104).
+fn wrong(a: Str, b: Str, n: Int) -> Int
+    requires a <= b
+    ensures result < 3
+{
+    return n
+}
+
+fn main() {}
