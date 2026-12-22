@@ -158,7 +158,11 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
     if cpu == "" {
         cpu = os.env(io, "KEI_CPU")
     }
-    let built = cc(io, cpath, out, errf, ["-O2", "-s"], b.target, cpu)
+    let call = cc_command(io, ["-O2"], b.target, cpu)
+    let built = cc_run(io, call, array(0, ""), cpath, out, errf)
+    if built.ok && call.strip && !b.run {
+        let st = os.run_io(io, ["sh", "-c", "exec strip \"$0\" >/dev/null 2>&1", out], "")
+    }
     if work == "" {
         match fs.remove(io, errf) {
             Ok(_) => {}

@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | 
 
 `install.sh` は OS と CPU に合った配布物を [Releases](https://github.com/keilang/kei-lang/releases) から取得し、SHA-256 を確かめてから `~/.kei/install` に展開し、`~/.local/bin/kei` にリンクします（`KEI_INSTALL`・`KEI_BIN`・`KEI_VERSION` で変更できます）。Homebrew 用の formula `kei.rb` もリリースに添付しています。`kei` は自分の隣にある Z3 と Zig を、PATH にあるものより先に使います（`KEI_Z3`・`KEI_CC` で上書きできます）。
 
-Zig は、対象とフラグの組ごとに初めてコンパイルするときに C ライブラリ（Linux では musl）をビルドしてキャッシュに置きます。4 コアの Linux で測ると、新しい環境での最初の `kei verify`（反例の実行を含む）は約 22 秒で、そのほぼすべてがこの準備でした。2 回目以降は 0.4 秒です。`install.sh` は最後にこの準備を済ませます（`KEI_NO_WARM=1` で省けます）。準備が要るときは、`kei` が標準エラーに `note: zig is building the C library ...` と表示します。
+Zig は、対象と CPU の水準ごとに、初めてコンパイルするときに C ライブラリ（Linux では musl）をビルドしてキャッシュに置きます。`kei build` と `kei test` は同じものを使います。Linux のカーネルを更新しても、作り直しは起きません。4 コアの Linux で測ると、新しい環境での最初の `kei verify`（反例の実行を含む）は約 22 秒で、そのほぼすべてがこの準備でした。2 回目以降は 0.4 秒です。`install.sh` は最後にこの準備を済ませます（`KEI_NO_WARM=1` で省けます）。準備が要るときは、`kei` が標準エラーに `note: zig is building the C library ...` と表示します。
 
 配布物は再現可能です。同じタグから 2 回ビルドすると、バイト単位で同じアーカイブができます（リリースのたびに確かめています）。各配布物には、中身を記した SBOM（`kei-VERSION-TARGET.spdx.json`、SPDX 2.3）を添付し、ビルドの来歴と SBOM を Sigstore で署名した証明を付けています（ロードマップ R4、[ADR 0074](docs/adr/0074-reproducible-signed-releases.md)。v0.3.0 より後のリリースから）。GitHub CLI があれば、ダウンロードした配布物がこのリポジトリのリリース用ワークフローで作られたものかを確かめられます。
 

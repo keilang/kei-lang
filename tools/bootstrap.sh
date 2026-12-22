@@ -45,7 +45,7 @@ compile() {
         if [ -n "$target" ]; then
             zig cc -target "$target" "$@" -o "$o" "$c"
         elif [ "$os" = Linux ]; then
-            zig cc -target native-native-musl -mcpu=baseline "$@" -o "$o" "$c"
+            zig cc -target native-linux-musl -mcpu=baseline "$@" -o "$o" "$c"
         else
             zig cc -mcpu=baseline "$@" -o "$o" "$c"
         fi

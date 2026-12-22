@@ -18,8 +18,10 @@ jobs:
   test-linux:
     name: Linux cases (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    permissions:
+    permissions: &read
       contents: read
+      # for the image of ./.github/actions/tools
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -34,13 +36,7 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - name: Install z3 and zig
-        run: |
-          python -m pip install z3-solver==5.5.0.0 ziglang
-          # Avoid starting Python for every zig env and zig cc.
-          python -c 'import sysconfig; print(sysconfig.get_path("scripts"))' >> "$GITHUB_PATH"
-          python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
-      - run: z3 --version && zig version
+      - uses: ./.github/actions/tools
       # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
       # version matches lean::TOOLCHAIN. It is fetched while kei is built.
       - name: Bootstrap kei from the seed, and install Lean 4
@@ -86,8 +82,7 @@ jobs:
   test-macos:
     name: macOS cases (${{ matrix.shard }})
     runs-on: macos-latest
-    permissions:
-      contents: read
+    permissions: *read
     strategy:
       fail-fast: false
       matrix:
@@ -119,20 +114,14 @@ jobs:
   # verify; .github/workflows/fuzz.yml runs 100,000 new ones every night
   fuzz:
     runs-on: ubuntu-latest
+    permissions: *read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install z3 and zig
-        run: |
-          python -m pip install z3-solver==5.5.0.0 ziglang
-          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
-          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/tools
+        id: tools
       - run: sh tools/bootstrap.sh target/kei
       - name: Fuzz the compiler (1,000 programs)
         run: |
@@ -151,6 +140,22 @@ jobs:
         with:
           name: fuzz-run
           path: target/fuzz-run
+      # Here because no other job waits for this one, and it uses every C
+      # library that CI needs. A pull request makes the image only to try the
+      # script, when main has none for it; nothing uses what it made.
+      - name: Make the image of z3, zig and its C libraries
+        id: image
+        if: github.event_name == 'push' || steps.tools.outputs.image != 'true'
+        run: sh .github/actions/tools/tools.sh make target/kei "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && steps.image.outputs.name != ''
+        with:
+          name: ${{ steps.image.outputs.name }}
+          path: ${{ runner.temp }}/kei-tools.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
 
   # Assurance gate (roadmap V10): strict verification of the standard library
   # and the self-hosted compiler, and on pull requests a certificate diff
@@ -160,8 +165,7 @@ jobs:
   # Build once so every shard and the final manifest use the same kei.
   assurance-build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: *read
     steps:
       - &assurance-checkout
         uses: actions/checkout@v4
@@ -173,15 +177,7 @@ jobs:
         with:
           python-version: "3.12"
       - &assurance-tools
-        name: Install z3 and zig
-        run: |
-          python -m pip install z3-solver==5.5.0.0 ziglang==0.17.1
-          bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
-          mkdir -p "$HOME/.local/bin"
-          ln -sf "$bindir/z3" "$HOME/.local/bin/z3" 2>/dev/null || true
-          printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/tools
       - run: sh tools/bootstrap.sh target/kei
       - name: Formatting
         run: ./target/kei fmt --check .
@@ -196,8 +192,7 @@ jobs:
   assurance-cert:
     needs: assurance-build
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: *read
     strategy:
       fail-fast: false
       matrix:
@@ -231,8 +226,7 @@ jobs:
     needs: assurance-build
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: *read
     strategy:
       fail-fast: false
       matrix:
@@ -268,8 +262,7 @@ jobs:
   seed:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: *read
     outputs:
       rebuilt: ${{ steps.rebuild.outputs.rebuilt }}
     steps:
@@ -417,6 +410,7 @@ jobs:
   install:
     name: install (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions: *read
     env:
       KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
     strategy:
@@ -431,13 +425,7 @@ jobs:
         with:
           python-version: "3.12"
       # zig makes the static musl binary on Linux
-      - name: Install zig
-        run: |
-          python -m pip install ziglang==0.17.1
-          mkdir -p "$HOME/.local/bin"
-          printf '#!/bin/sh\nexec %s -m ziglang "$@"\n' "$(command -v python)" > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/tools
       - run: sh tools/bootstrap.sh target/kei
       - run: python3 tools/package.py ${{ matrix.target }} v0.0.0-ci target/kei dist
       # roadmap R4: a second build from a fresh checkout gives the same

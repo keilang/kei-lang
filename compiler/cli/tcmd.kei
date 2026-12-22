@@ -1049,8 +1049,8 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
 
 // How to call the C compiler for one target: its words but for the files,
 // the file that marks that zig has built its C library ("" when there is
-// none), whether to strip the program afterwards, and why it cannot be
-// called ("" when it can).
+// none), whether its linker keeps local symbols that `strip` can remove,
+// and why it cannot be called ("" when it can).
 struct CcCommand {
     words: [Str],
     mark: Str,
@@ -1095,7 +1095,10 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
             if target != "" {
                 argv = push(argv, target)
             } else if linux {
-                argv = push(argv, "native-native-musl")
+                // The OS is named, so that nothing depends on the kernel of
+                // this machine: with a native OS zig builds its C library
+                // again after every kernel update.
+                argv = push(argv, "native-linux-musl")
             } else {
                 argv = push(argv, "native")
             }
@@ -1120,8 +1123,9 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
             }
         }
     }
-    var flags = opt
-    flags = push(flags, "-std=gnu11")
+    // Tests need no symbols either: zig builds its C library once more for
+    // programs that keep them.
+    var flags = ["-s", "-std=gnu11"]
     flags = push(flags, "-fwrapv")
     // every F64 operation rounds on its own (as the verifier assumes): no
     // fused multiply-add, which CPUs with FMA would otherwise get
@@ -1138,17 +1142,10 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
         flags = push(flags, "-fdata-sections")
         flags = push(flags, "-Wl,--gc-sections")
     }
-    var i = 0
-    while i < len(flags)
-        invariant 0 <= i
-        decreases len(flags) - i
-    {
-        argv = push(argv, flags[i])
-        i = i + 1
-    }
+    argv = append(argv, flags)
     // zig builds the C library for each target and set of flags the first
     // time it needs it, which takes from seconds to minutes: say so then
-    // (roadmap D8)
+    // (roadmap D8). It is the same library at -O1 and -O2.
     var mark = ""
     if zig != "" {
         mark = zig_mark(io, zig, argv)
@@ -1156,10 +1153,9 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
             os.eprint(io, "note: zig is building the C library for this target (only the first time; this can take a minute or two)\n")
         }
     }
-    // ld64 ignores `-s`: strip a native stripped build on macOS to trim its
-    // local symbols
-    let strip = contains(sys, "Darwin") && target == "" && has_flag(opt, "-s") && on_path(io, "strip")
-    return CcCommand { words: argv, mark: mark, strip: strip, refused: "" }
+    // the linkers for macOS keep local symbols despite `-s`
+    let strip = contains(sys, "Darwin") && target == "" && on_path(io, "strip")
+    return CcCommand { words: append(argv, opt), mark: mark, strip: strip, refused: "" }
 }
 
 // Calls the C compiler with the words of `cc`, then `more`.
@@ -1178,9 +1174,6 @@ fn cc_run(io: Io, cc: CcCommand, more: [Str], c: Str, out: Str, errf: Str) -> Co
                 Ok(_) => {}
                 Err(e) => {}
             }
-        }
-        if cc.strip {
-            let st = os.run_io(io, ["sh", "-c", "exec strip \"$0\" >/dev/null 2>&1", out], "")
         }
         return Compiled { ok: true, status: 0, err: "" }
     }
@@ -1258,20 +1251,6 @@ fn file_exists(io: Io, p: Str) -> Bool {
             return true
         }
         Err(e) => {}
-    }
-    return false
-}
-
-fn has_flag(xs: [Str], x: Str) -> Bool {
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i
-        decreases len(xs) - i
-    {
-        if xs[i] == x {
-            return true
-        }
-        i = i + 1
     }
     return false
 }

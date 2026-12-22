@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。関連: [ADR 0091](0091-assurance-scope.md)、[ADR 0084](0084-first-run-and-long-counterexamples.md)、[ADR 0099](0099-harness-in-parts.md)（ハーネスのコンパイルと `--stability` をさらに分ける）
+採用。関連: [ADR 0091](0091-assurance-scope.md)、[ADR 0084](0084-first-run-and-long-counterexamples.md)、[ADR 0099](0099-harness-in-parts.md)（ハーネスのコンパイルと `--stability` をさらに分ける）、[ADR 0100](0100-one-c-library-per-target.md)（zig の C ライブラリをジョブごとに作らない）
 
 ## 背景
 
