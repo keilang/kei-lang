@@ -25,38 +25,58 @@ else
     [ "$os" = Darwin ] && darwin=1 || darwin=
 fi
 
-# compile C OUT OPT...: the flags of `kei build` for keifront: OS threads for
-# its tasks (KEI_NO_FIBERS: they block in calls to child processes and
-# standard input), no unused sections
-compile() {
-    c=$1
-    o=$2
-    shift 2
-    set -- "$@" -DKEI_NO_FIBERS -std=gnu11 -fwrapv -ffp-contract=off -w -fno-asynchronous-unwind-tables -fno-unwind-tables
-    if [ -n "$darwin" ]; then
-        set -- "$@" -Wl,-dead_strip
-    else
-        set -- "$@" -ffunction-sections -fdata-sections -Wl,--gc-sections
-    fi
+# cc ARG...: the C compiler for the target
+cc() {
     if [ -n "${KEI_CC:-}" ]; then
         # shellcheck disable=SC2086
-        $KEI_CC ${target:+-target "$target"} "$@" -o "$o" "$c"
+        $KEI_CC ${target:+-target "$target"} "$@"
     elif command -v zig > /dev/null; then
         if [ -n "$target" ]; then
-            zig cc -target "$target" "$@" -o "$o" "$c"
+            zig cc -target "$target" "$@"
         elif [ "$os" = Linux ]; then
-            zig cc -target native-linux-musl -mcpu=baseline "$@" -o "$o" "$c"
+            zig cc -target native-linux-musl -mcpu=baseline "$@"
         else
-            zig cc -mcpu=baseline "$@" -o "$o" "$c"
+            zig cc -mcpu=baseline "$@"
         fi
     elif [ -n "$target" ]; then
         echo "bootstrap: a target needs zig" >&2
         exit 1
     elif [ "$os" = Linux ]; then
-        cc -static "$@" -o "$o" "$c"
+        command cc -static "$@"
     else
-        cc "$@" -o "$o" "$c"
+        command cc "$@"
     fi
+}
+
+# compile C OUT: the flags of `kei build` for keifront: OS threads for its
+# tasks (KEI_NO_FIBERS: they block in calls to child processes and standard
+# input), no unused sections. A C compiler takes a minute for the C of kei on
+# one core, so it is compiled in four parts side by side (KEI_PARTS in
+# runtime/core.c). They are always four, for kei must not depend on the
+# machine that builds it. (An older seed does not come in parts: CI builds
+# kei from the seed of the base branch with this script.)
+compile() {
+    set -- "$1" "$2" -O2 -DKEI_NO_FIBERS -std=gnu11 -fwrapv -ffp-contract=off -w -fno-asynchronous-unwind-tables -fno-unwind-tables
+    [ -n "$darwin" ] || set -- "$@" -ffunction-sections -fdata-sections
+    c=$1
+    o=$2
+    shift 2
+    if [ -n "$darwin" ]; then unused=-Wl,-dead_strip; else unused=-Wl,--gc-sections; fi
+    if ! grep -q '^#if KEI_CHUNK(' "$c"; then
+        cc "$@" -s "$unused" -o "$o" "$c"
+        return
+    fi
+    pids=
+    for part in 0 1 2 3; do
+        cc "$@" -DKEI_PARTS=4 -DKEI_PART=$part -c -o "$o.$part.o" "$c" &
+        pids="$pids $!"
+    done
+    failed=
+    for pid in $pids; do
+        wait "$pid" || failed=1
+    done
+    [ -z "$failed" ] || exit 1
+    cc -O2 -s "$unused" -o "$o" "$o.0.o" "$o.1.o" "$o.2.o" "$o.3.o"
 }
 
 work=$(mktemp -d)
@@ -64,11 +84,11 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$(dirname "$out")"
 cd "$root"
 seed=compiler/seed/keifront.c
-compile "$seed" "$work/kei" -O2 -s
+compile "$seed" "$work/kei"
 if [ -z "$target" ] && ! "$work/kei" __seed --check; then
     echo "bootstrap: the seed is older than compiler/; building from the C of the current sources" >&2
     "$work/kei" __seed > "$work/current.c"
-    compile "$work/current.c" "$work/kei" -O2 -s
+    compile "$work/current.c" "$work/kei"
 fi
 # macOS's linker keeps local symbols despite -s
 if [ -n "$darwin" ] && [ -z "$target" ] && command -v strip > /dev/null; then

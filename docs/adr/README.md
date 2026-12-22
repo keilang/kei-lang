@@ -103,10 +103,13 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0098](0098-review-reads-the-sources.md) | 何が変わったかはソースから、どこまで確かめたかは証明書から読む | 採用 |
 | [0099](0099-harness-in-parts.md) | 大きなテストハーネスを、いくつかのプログラムに分けて同時にコンパイルする | 採用 |
 | [0100](0100-one-c-library-per-target.md) | zig の C ライブラリを、対象と CPU の水準ごとに 1 回だけ作る | 採用 |
+| [0101](0101-functions-that-are-gone.md) | 消えた関数は、保証が失われるときだけ失敗にする | 採用 |
 | [0104](0104-axioms-hold-of-every-value.md) | 検証器の公理は、ソルバーの中にしかない値についても成り立つように書く | 採用 |
 | [0105](0105-proved-facts-where-they-were-proved.md) | 関数について証明したことは、証明した範囲でだけ使う | 採用 |
 | [0106](0106-unoptimized-harness.md) | テストのプログラムは最適化せず、C のライブラリだけを最適化する | 採用 |
 | [0107](0107-certificates-together.md) | いくつものパッケージの証明書を 1 回で作り、共通の関数の証明を分け合う | 採用 |
+| [0108](0108-programs-in-parts.md) | 大きなプログラムの C は、4 つに分けて同時にコンパイルする | 採用 |
+| [0109](0109-c-libraries-apart.md) | 暗号の C ライブラリは、プログラムとは別に 1 回だけコンパイルする | 採用 |
 | [0110](0110-answers-after-an-error.md) | ソルバーがエラーを出したら、その後の答えは使わない | 採用 |
 | [0119](0119-running-models-on-the-benchmark.md) | AI ベンチは Claude Code の CLI でモデルを動かし、道具は証明器だけを渡す | 採用 |
 

@@ -71,6 +71,11 @@ fn main(io: Io) {
         }
     }
     os.print(io, "stop " + to_str(os.stop(io, c)) + "\n")
+    // the line comes in two pieces, after two that only look like it
+    let p = os.start(io, ["sh", "-c", "read x; printf 'ENDS\\nxEND\\nEN'; sleep 0.1; printf 'D\\nrest'"])
+    show(io, "pieces", os.exchange(io, p, "go\n", "END"))
+    show(io, "rest", os.exchange(io, p, "", "END"))
+    os.print(io, "stop " + to_str(os.stop(io, p)) + "\n")
     // a child that ends before the line comes
     let d = os.start(io, ["sh", "-c", "read x; echo got $x; exit 4"])
     show(io, "early", os.exchange(io, d, "hi\n", "END"))

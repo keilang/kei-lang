@@ -94,41 +94,6 @@ KEI_LINKED bool kei_x_crypto_equal(kei_arr *a, kei_arr *b) {
     for (int64_t i = 0; i < a->len; i++) d |= (unsigned char)(a->data[i] ^ b->data[i]);
     return d == 0;
 }
-#if defined(_WIN32)
-errno_t rand_s(unsigned int *r);
-#elif defined(__linux__)
-#include <errno.h>
-#include <sys/random.h>
-#endif
-/* n bytes from the operating system's CSPRNG; empty if it fails. */
-KEI_LINKED kei_arr *kei_x_crypto_random(int64_t n) {
-    if (n <= 0) return kei_str_lit("", 0);
-    kei_arr *o = kei_crypto_out(n);
-#if defined(KEI_SIM)
-    /* under `kei test --simulate` the bytes come from the run's seed */
-    for (int64_t i = 0; i < n; i++) o->data[i] = (unsigned char)(kei_sim_next(&kei_sim_rand_rng) >> 56);
-#elif defined(_WIN32)
-    for (int64_t i = 0; i < n; i++) {
-        unsigned int r;
-        if (rand_s(&r) != 0) { kei_release(o, 0); return kei_str_lit("", 0); }
-        o->data[i] = (unsigned char)r;
-    }
-#elif defined(__linux__)
-    int64_t got = 0;
-    while (got < n) {
-        ssize_t k = getrandom(o->data + got, (size_t)(n - got), 0);
-        if (k < 0) {
-            if (errno == EINTR) continue;
-            kei_release(o, 0);
-            return kei_str_lit("", 0);
-        }
-        got += k;
-    }
-#else
-    arc4random_buf(o->data, (size_t)n);
-#endif
-    return o;
-}
 /* ---- signatures used by WebPKI certificates (ADR 0019). Hash kinds are the
    indices of std/crypto's `Hash`: 0 SHA-256, 1 SHA-384, 2 SHA-512. */
 /* ECDSA P-256: `pk` is x||y (64 bytes), `sig` is r||s (64 bytes). HACL*

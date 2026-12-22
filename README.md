@@ -107,6 +107,8 @@ curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | 
 
 Zig は、対象と CPU の水準ごとに、初めてコンパイルするときに C ライブラリ（Linux では musl）をビルドしてキャッシュに置きます。`kei build` と `kei test` は同じものを使います。Linux のカーネルを更新しても、作り直しは起きません。4 コアの Linux で測ると、新しい環境での最初の `kei verify`（反例の実行を含む）は約 22 秒で、そのほぼすべてがこの準備でした。2 回目以降は 0.4 秒です。`install.sh` は最後にこの準備を済ませます（`KEI_NO_WARM=1` で省けます）。準備が要るときは、`kei` が標準エラーに `note: zig is building the C library ...` と表示します。
 
+`std/crypto` を使うプログラムでは、暗号の C ライブラリも 1 回だけコンパイルし、次からは使い回します。4 コアの Linux で、TLS のサーバー `examples/webserver` の C のコンパイルは、初回が約 9 秒、2 回目からは約 2 秒です（[ADR 0109](docs/adr/0109-c-libraries-apart.md)）。
+
 配布物は再現可能です。同じタグから 2 回ビルドすると、バイト単位で同じアーカイブができます（リリースのたびに確かめています）。各配布物には、中身を記した SBOM（`kei-VERSION-TARGET.spdx.json`、SPDX 2.3）を添付し、ビルドの来歴と SBOM を Sigstore で署名した証明を付けています（ロードマップ R4、[ADR 0074](docs/adr/0074-reproducible-signed-releases.md)。v0.3.0 より後のリリースから）。GitHub CLI があれば、ダウンロードした配布物がこのリポジトリのリリース用ワークフローで作られたものかを確かめられます。
 
 ```bash
@@ -115,7 +117,7 @@ gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo keilang/kei
   --predicate-type https://spdx.dev/Document/v2.3   # SBOM の証明
 ```
 
-ソースからビルドする場合は、Z3 と C コンパイラ（Zig 推奨）を用意します。Rust は要りません。`kei` は、Kei 製のコンパイラが自分自身から生成した C の seed（`compiler/seed/keifront.c`）から作ります。
+ソースからビルドする場合は、Z3 と C コンパイラ（Zig 推奨）を用意します。Rust は要りません。`kei` は、Kei 製のコンパイラが自分自身から生成した C の seed（`compiler/seed/keifront.c`）から作ります。C を 4 つに分けて同時にコンパイルするので、4 コアのマシンなら 30 秒ほどです（[ADR 0108](docs/adr/0108-programs-in-parts.md)）。
 
 ```bash
 pip install z3-solver ziglang      # z3 と zig を用意（zig は `python -m ziglang` でも可）

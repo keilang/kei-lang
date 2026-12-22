@@ -1050,7 +1050,7 @@ fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], ou
     // `kr_main` calls every test function in turn and is as long as all of
     // them together (55,000 lines for compiler/cli): it is not optimized
     // (KR_PLAIN), and nothing in it is run often enough to gain from it.
-    var main = "KR_PLAIN static int kr_main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
+    var main = "KR_PLAIN static int kr_main(int argc, char **argv) {\n    static char lines[65536];\n    setvbuf(stdout, lines, _IOLBF, sizeof lines);\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
     if outputs_only {
         // `--outputs NAME...`: the seeds and then the random inputs of each
         // named function, one line each with what it returned (roadmap X9)

@@ -4,7 +4,9 @@ name: Rerun
 # was not acquired by Runner"), which happens to macOS jobs when it runs short
 # of them (ADR 0095). The run then fails though nothing in it did. This runs
 # those jobs again, at most nine times; the jobs that passed keep their
-# results. When a job that got a machine failed, nothing is run again.
+# results. When a job that got a machine failed, nothing is run again, but for
+# `assurance`: it also fails when a person has to accept a change of the
+# certificates, which says nothing about the tests that still wait.
 on:
   workflow_run:
     workflows: [CI]
@@ -37,7 +39,7 @@ jobs:
           failed=$(jq -r ".jobs[]
             | select(.conclusion != \"success\" and .conclusion != \"skipped\" and ($no_machine | not))
             | .name
-            | select(. != \"test (macos-latest)\" and . != \"test (ubuntu-latest)\")" jobs.json)
+            | select(. != \"test (macos-latest)\" and . != \"test (ubuntu-latest)\" and . != \"assurance\")" jobs.json)
           if [ "$waited" = 0 ] || [ -n "$failed" ]; then
             echo "Not run again: $waited jobs got no machine; failed: ${failed:-none}"
             exit 0

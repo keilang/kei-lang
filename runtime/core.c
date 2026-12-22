@@ -8,14 +8,59 @@
 #include <string.h>
 #include <setjmp.h>
 
-typedef struct { int _unused; } kei_io;
-static int kei_argc = 0;
-static char **kei_argv = 0;
+/* A program is one C file with everything in it static. But the C compiler
+   uses one core for a file, so a large program is compiled in KEI_PARTS parts
+   side by side, each from this same file with its own number KEI_PART, and
+   linked. The long functions of the program come in chunks, KEI_CHUNK(c),
+   and each chunk is in one part; everything else is in every part that needs
+   it. Chunk 0 has what there must be only one of: `main`, the C libraries,
+   and the variables of the runtime. KEI_SHARED is for what one part defines
+   and the others use.
+   The C libraries (std/crypto's) are the same in every program that calls
+   them. For a compiler that keeps what it made (zig), each is a file of its
+   own with this runtime (KEI_LIBRARY), and the program only declares what it
+   calls of them (KEI_APART). */
+#define KEI_HIDDEN __attribute__((visibility("hidden")))
+#if defined(KEI_PARTS)
+#define KEI_CHUNK(c) ((c) % KEI_PARTS == KEI_PART)
+#define KEI_SHARED KEI_HIDDEN
+#elif defined(KEI_LIBRARY)
+#define KEI_CHUNK(c) 0
+#define KEI_SHARED KEI_HIDDEN
+#else
+#define KEI_CHUNK(c) 1
+#define KEI_SHARED static
+#endif
+/* KEI_ONE is for what the parts and the libraries have one of together:
+   chunk 0 defines it. Every variable of the runtime that is written to is
+   one of those, KEI_STATE(variable, initial value). */
+#if defined(KEI_PARTS) || defined(KEI_LIBRARY) || defined(KEI_APART)
+#define KEI_ONE KEI_HIDDEN
+#else
+#define KEI_ONE static
+#endif
+#if KEI_CHUNK(0)
+#define KEI_STATE(variable, ...) KEI_ONE variable = __VA_ARGS__
+#else
+#define KEI_STATE(variable, ...) extern KEI_ONE variable
+#endif
+/* KEI_LINKED is for the functions of a C library that a program calls,
+   `kei_x_*`. In the program's own file they are static: the C compiler drops
+   those that are not called, and with them most of the library. */
+#ifdef KEI_LIBRARY
+#define KEI_LINKED KEI_HIDDEN
+#else
+#define KEI_LINKED static
+#endif
 
-static jmp_buf kei_jb;
-static int kei_testing = 0;
-static const char *kei_fail_msg = 0;
-static int kei_fail_line = 0;
+typedef struct { int _unused; } kei_io;
+KEI_STATE(int kei_argc, 0);
+KEI_STATE(char **kei_argv, 0);
+
+KEI_STATE(jmp_buf kei_jb, {0});
+KEI_STATE(int kei_testing, 0);
+KEI_STATE(const char *kei_fail_msg, 0);
+KEI_STATE(int kei_fail_line, 0);
 
 #if defined(__GNUC__) || defined(__clang__)
 #define KEI_NOINLINE __attribute__((noinline))
@@ -35,20 +80,10 @@ static void kei_write_i64(FILE *fp, int64_t v) {
     fwrite(p, 1, (size_t)(e - p), fp);
 }
 
-/* A program is one C file with everything in it static. The test harness
-   compiles the C libraries it calls (std/crypto's) on their own, each with
-   this runtime and the functions `kei_x_*` over it (KEI_LIBRARY), and is
-   linked with them (KEI_APART): only what they call of each other is not
-   static then. */
-#if defined(KEI_LIBRARY) || defined(KEI_APART)
-#define KEI_LINKED
+#if !KEI_CHUNK(0)
+KEI_ONE _Noreturn void kei_fail(const char *msg, int line);
 #else
-#define KEI_LINKED static
-#endif
-#ifdef KEI_LIBRARY
-_Noreturn void kei_fail(const char *msg, int line);
-#else
-KEI_LINKED KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
+KEI_ONE KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
     if (kei_testing) { kei_fail_msg = msg; kei_fail_line = line; longjmp(kei_jb, 1); }
     fputs("kei: runtime check failed at line ", stderr);
     kei_write_i64(stderr, (int64_t)line);
@@ -68,7 +103,7 @@ static inline int64_t kei_ck_mul(int64_t a, int64_t b, int line) { int64_t r; if
 #else
 #define KEI_TLS
 #endif
-static KEI_TLS int kei_spec_ovf;
+KEI_STATE(KEI_TLS int kei_spec_ovf, 0);
 static inline int64_t kei_sp_add(int64_t a, int64_t b) { int64_t r; if (__builtin_add_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
@@ -91,7 +126,7 @@ static inline int64_t kei_ck_mod(int64_t a, int64_t b, int line) { if (b == 0) k
 typedef struct kei_arr { union { int64_t rc; struct kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[]; } kei_arr;
 typedef struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[16]; } kei_static_str;
 #define KEI_IMMORTAL_RC (INT64_C(1) << 60)
-static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
+KEI_STATE(kei_static_str kei_empty_str, { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} });
 #define KEI_EMPTY_ARR(esz_) ({ static kei_static_str kei_ea_ = { { KEI_IMMORTAL_RC }, 0, 0, (int64_t)(esz_), {0} }; (kei_arr *)&kei_ea_; })
 /* An array literal whose elements are known when compiling: one immortal
    buffer in static storage, laid out like kei_arr. */
@@ -115,8 +150,8 @@ static kei_static_str kei_empty_str = { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} };
 #ifdef KEI_RC_STATS
 /* Measurement aid: count reference count operations, buffer allocations and
    copy-on-write copies, and report them at exit (`KEI_CC="cc -DKEI_RC_STATS"`). */
-static int64_t kei_rcs[4];
-static int kei_rcs_reg = 0;
+KEI_STATE(int64_t kei_rcs[4], {0});
+KEI_STATE(int kei_rcs_reg, 0);
 static void kei_rcs_report(void) {
     static const char *names[4] = { "kei-rc: inc=", " dec=", " alloc=", " copy=" };
     for (int i = 0; i < 4; i++) { fputs(names[i], stderr); kei_write_i64(stderr, kei_rcs[i]); }
@@ -143,9 +178,9 @@ static inline void kei_rcs_add(int i) {
 
 #ifdef KEI_TRACK_ALLOC
 /* Debug aid: count live buffers and report them at exit (used by the test suite). */
-static int64_t kei_live = 0;
+KEI_STATE(int64_t kei_live, 0);
 static void kei_report_live(void) { fputs("kei-alloc: live=", stderr); kei_write_i64(stderr, kei_live); fputc('\n', stderr); }
-static int kei_live_reg = 0;
+KEI_STATE(int kei_live_reg, 0);
 #ifdef KEI_THREADS
 #define KEI_ALLOCATED() do { if (!__atomic_exchange_n(&kei_live_reg, 1, __ATOMIC_RELAXED)) atexit(kei_report_live); __atomic_add_fetch(&kei_live, 1, __ATOMIC_RELAXED); } while (0)
 #define KEI_FREED() (__atomic_sub_fetch(&kei_live, 1, __ATOMIC_RELAXED))
@@ -157,7 +192,7 @@ static int kei_live_reg = 0;
 #define KEI_ALLOCATED() ((void)0)
 #define KEI_FREED() ((void)0)
 #endif
-static _Alignas(16) unsigned char kei_byte_strs[256][sizeof(kei_static_str)];
+KEI_STATE(_Alignas(16) unsigned char kei_byte_strs[256][sizeof(kei_static_str)], {0});
 static KEI_NOINLINE kei_arr *kei_byte_str_init(unsigned char b) {
     kei_arr *a = (kei_arr *)kei_byte_strs[b];
     a->rc = KEI_IMMORTAL_RC; a->len = 1; a->cap = 1; a->esz = 1; a->data[0] = b;
@@ -178,8 +213,8 @@ static inline kei_arr *kei_byte_str(unsigned char b) {
    buffers instead of going back to malloc, which is slow in musl. */
 #define KEI_POOL_CLASSES 8
 #define KEI_POOL_KEEP (INT64_C(8) << 20)
-static KEI_TLS kei_arr *kei_pool[KEI_POOL_CLASSES] = {0};
-static KEI_TLS int kei_pool_n[KEI_POOL_CLASSES] = {0};
+KEI_STATE(KEI_TLS kei_arr *kei_pool[KEI_POOL_CLASSES], {0});
+KEI_STATE(KEI_TLS int kei_pool_n[KEI_POOL_CLASSES], {0});
 static inline int kei_pool_cls(int64_t need) {
     if (need <= 32) return 0;
 #if defined(__GNUC__) || defined(__clang__)
@@ -264,8 +299,8 @@ static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
 typedef struct kei_box { union { int64_t rc; struct kei_box *next; }; _Alignas(8) unsigned char data[]; } kei_box;
 #define KEI_CONST_BOX(T, ...) ({ static struct { union { int64_t rc; kei_box *next; }; T data; } kei_cb_ = { { KEI_IMMORTAL_RC }, __VA_ARGS__ }; (kei_box *)&kei_cb_; })
 #define KEI_BOX_CLASSES 16
-static KEI_TLS kei_box *kei_box_pool[KEI_BOX_CLASSES] = {0};
-static KEI_TLS int64_t kei_box_n[KEI_BOX_CLASSES] = {0};
+KEI_STATE(KEI_TLS kei_box *kei_box_pool[KEI_BOX_CLASSES], {0});
+KEI_STATE(KEI_TLS int64_t kei_box_n[KEI_BOX_CLASSES], {0});
 static inline int64_t kei_box_cls(int64_t esz) { return ((int64_t)sizeof(kei_box) + esz + 15) / 16 - 1; }
 static inline kei_box *kei_box_alloc(int64_t esz) {
     int64_t cls = kei_box_cls(esz);

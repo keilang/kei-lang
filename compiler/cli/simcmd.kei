@@ -84,7 +84,8 @@ pub fn simulate_cmd(io: Io, args: [Str]) -> Int {
         emit_plain(io, notes_of(io, [load.Diag { code: "K0211", file: path, line: 0, col: 0, msg: "no `main` function in the main package", hint: hint, reason: "" }]), as_json)
         return 1
     }
-    let c = gen.generate_simulation(f.units)
+    let call = cc_command(io, ["-O2"], "", "")
+    let p = gen.generate_simulation(f.units, call.zig)
     let stem = stem_of(io, path) + "-sim"
     let work = path_join(temp_dir(io), "kei-sim-" + encoding.hex_encode(rand.bytes(io, 8)))
     match fs.mkdir_all(io, work) {
@@ -94,14 +95,14 @@ pub fn simulate_cmd(io: Io, args: [Str]) -> Int {
             return 1
         }
     }
-    let cpath = c_file(io, c, stem, work)
+    let cpath = c_file(io, p.c, stem, work)
     if cpath == "" {
         remove_all(io, work, 2)
         emit_plain(io, notes_of(io, [k0501(path, "cannot write the C program")]), as_json)
         return 1
     }
     let bin = path_join(work, stem)
-    let built = cc(io, cpath, bin, path_join(work, "cc.err"), ["-O2"], "", "")
+    let built = cc_program(io, call, cpath, p, bin, path_join(work, "cc.err"))
     if !built.ok {
         remove_all(io, work, 2)
         emit_plain(io, notes_of(io, [k0501(path, "C compiler failed:\n" + built.err)]), as_json)
