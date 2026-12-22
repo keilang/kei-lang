@@ -155,7 +155,7 @@ fn source_of(ds: [decls.Decl], e: json.Json) -> Int
     if own >= 0 {
         return own
     }
-    let base = up_to(up_to(n, "@"), "<")
+    let base = written_name(n)
     let part = decls.keyed(ds, "type " + base)
     if contains(n, "@") && part >= 0 && (ds[part].kind == "protocol" || ds[part].kind == "actor") {
         return part
@@ -165,6 +165,12 @@ fn source_of(ds: [decls.Decl], e: json.Json) -> Int
         return written_at(ds, jtext(e, "file"), line)
     }
     return decls.keyed(ds, base)
+}
+
+// The name in the source of a function that a certificate lists as n: `f`
+// for an instance `f<Int>` and for a copy for a function value `f@g`.
+fn written_name(n: Str) -> Str {
+    return up_to(up_to(n, "@"), "<")
 }
 
 // The text before the first `sep`, or all of it.
