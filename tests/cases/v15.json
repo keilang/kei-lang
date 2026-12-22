@@ -4,5 +4,5 @@
   {"name": "only the example that restates the contracts is flagged", "sh": "$KEI verify tests/spec_quality/restates.kei --spec-check --json | grep -c '\"code\": \"K0309\"'", "exit": 0, "stdout": "1\n"},
   {"name": "plain verify does not look at examples this way", "args": ["verify", "tests/spec_quality/restates.kei", "--json"], "exit": 0, "stdout_lacks": ["K0309"]},
   {"name": "kei explain K0309", "args": ["explain", "K0309"], "exit": 0, "stdout_has": ["restates the contracts", "exact result"]},
-  {"name": "known wrong implementations of std functions do not prove", "sh": "sh tests/wrong/check.sh $KEI tests/wrong/*.wrong", "exit": 0}
+  {"name": "known wrong implementations of std functions do not prove", "seconds": 35, "sh": "sh tests/wrong/check.sh $KEI tests/wrong/*.wrong", "exit": 0}
 ]
