@@ -1,0 +1,237 @@
+// Task: insert a key into a balanced binary search tree (an AVL tree): at
+// every node the heights of the two sides differ by at most 1, and the
+// result keeps that.
+
+pub enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+spec fn height(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => 1 + if height(l) > height(r) { height(l) } else { height(r) },
+    }
+}
+
+spec fn balanced(t: Tree) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => -1 <= height(l) - height(r) && height(l) - height(r) <= 1 && balanced(l) && balanced(r),
+    }
+}
+
+// Every key of t is strictly between lo and hi, and the keys are in order.
+spec fn within(t: Tree, lo: Int, hi: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => lo < v && v < hi && within(l, lo, v) && within(r, v, hi),
+    }
+}
+
+spec fn has(t: Tree, x: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+pub fn insert(t: Tree, x: Int, lo: Int, hi: Int) -> Tree
+    requires -1000 <= lo && hi <= 1000
+    requires within(t, lo, hi) && balanced(t) && height(t) <= 60
+    requires lo < x && x < hi
+    ensures within(result, lo, hi) && balanced(result)
+    ensures forall y in lo + 1..hi: has(result, y) == (has(t, y) || y == x)
+    decreases t
+{
+    return add(t, x, lo, hi)
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// h is one more than the larger of a and b, as plain inequalities.
+spec fn above(h: Int, a: Int, b: Int) -> Bool {
+    return a < h && b < h && (h == a + 1 || h == b + 1)
+}
+
+lemma fn larger(h: Int, a: Int, b: Int)
+    requires h == 1 + if a > b { a } else { b }
+    ensures above(h, a, b)
+{
+}
+
+// One step of the definition of height.
+lemma fn sides_of(l: Tree, v: Int, r: Tree)
+    ensures above(height(Node(l, v, r)), height(l), height(r))
+{
+    assert height(Node(l, v, r)) == 1 + if height(l) > height(r) { height(l) } else { height(r) }
+    larger(height(Node(l, v, r)), height(l), height(r))
+}
+
+lemma fn sides(t: Tree)
+    ensures match t { Leaf => true, Node(l, v, r) => above(height(t), height(l), height(r)) }
+{
+    match t {
+        Leaf => {}
+        Node(l, v, r) => { sides_of(l, v, r) }
+    }
+}
+
+// A tree of height h has sides a and b. Side a becomes a2, at most one
+// higher, and the rebuilt tree has height h2: it is at most one higher too.
+lemma fn grown(h: Int, a: Int, b: Int, a2: Int, h2: Int)
+    requires above(h, a, b) && a - b <= 1 && a <= a2 && a2 <= a + 1
+    requires a2 - b <= 1 ==> above(h2, a2, b)
+    requires a2 - b == 2 ==> a2 <= h2 && h2 <= a2 + 1
+    ensures h <= h2 && h2 <= h + 1
+{
+}
+
+// The height of t, computed.
+fn measure(t: Tree) -> Int
+    requires height(t) <= 100
+    ensures result == height(t) && 0 <= result
+    decreases t
+{
+    match t {
+        Leaf => { return 0 }
+        Node(l, v, r) => {
+            sides(t)
+            let a = measure(l)
+            let b = measure(r)
+            if a > b {
+                return 1 + a
+            }
+            return 1 + b
+        }
+    }
+}
+
+// A node whose sides are already balanced against each other.
+fn node(l: Tree, v: Int, r: Tree, lo: Int, hi: Int) -> Tree
+    requires lo < v && v < hi && within(l, lo, v) && within(r, v, hi)
+    requires balanced(l) && balanced(r)
+    requires -1 <= height(l) - height(r) && height(l) - height(r) <= 1
+    ensures within(result, lo, hi) && balanced(result)
+    ensures above(height(result), height(l), height(r))
+    ensures forall y in -1000..1001: has(result, y) == (y == v || has(l, y) || has(r, y))
+{
+    sides_of(l, v, r)
+    return Node(l, v, r)
+}
+
+// A node whose left side may be too high by one.
+fn fix_left(l: Tree, v: Int, r: Tree, lo: Int, hi: Int) -> Tree
+    requires lo < v && v < hi && within(l, lo, v) && within(r, v, hi)
+    requires balanced(l) && balanced(r) && height(l) <= 90 && height(r) <= 90
+    requires -1 <= height(l) - height(r) && height(l) - height(r) <= 2
+    ensures within(result, lo, hi) && balanced(result)
+    ensures height(l) - height(r) <= 1 ==> above(height(result), height(l), height(r))
+    ensures height(l) - height(r) == 2 ==> height(l) <= height(result) && height(result) <= height(l) + 1
+    ensures forall y in -1000..1001: has(result, y) == (y == v || has(l, y) || has(r, y))
+{
+    let hl = measure(l)
+    let hr = measure(r)
+    if hl - hr <= 1 {
+        return node(l, v, r, lo, hi)
+    }
+    match l {
+        Leaf => { return l }
+        Node(ll, lv, lr) => {
+            sides(l)
+            let a = measure(ll)
+            let b = measure(lr)
+            assert forall y in -1000..1001: has(l, y) == (y == lv || has(ll, y) || has(lr, y))
+            if a >= b {
+                let right = node(lr, v, r, lv, hi)
+                return node(ll, lv, right, lo, hi)
+            }
+            match lr {
+                Leaf => { return l }
+                Node(m, mv, n) => {
+                    sides(lr)
+                    assert forall y in -1000..1001: has(lr, y) == (y == mv || has(m, y) || has(n, y))
+                    let left = node(ll, lv, m, lo, mv)
+                    let right = node(n, v, r, mv, hi)
+                    return node(left, mv, right, lo, hi)
+                }
+            }
+        }
+    }
+}
+
+// A node whose right side may be too high by one.
+fn fix_right(l: Tree, v: Int, r: Tree, lo: Int, hi: Int) -> Tree
+    requires lo < v && v < hi && within(l, lo, v) && within(r, v, hi)
+    requires balanced(l) && balanced(r) && height(l) <= 90 && height(r) <= 90
+    requires -1 <= height(r) - height(l) && height(r) - height(l) <= 2
+    ensures within(result, lo, hi) && balanced(result)
+    ensures height(r) - height(l) <= 1 ==> above(height(result), height(r), height(l))
+    ensures height(r) - height(l) == 2 ==> height(r) <= height(result) && height(result) <= height(r) + 1
+    ensures forall y in -1000..1001: has(result, y) == (y == v || has(l, y) || has(r, y))
+{
+    let hl = measure(l)
+    let hr = measure(r)
+    if hr - hl <= 1 {
+        return node(l, v, r, lo, hi)
+    }
+    match r {
+        Leaf => { return r }
+        Node(rl, rv, rr) => {
+            sides(r)
+            let a = measure(rl)
+            let b = measure(rr)
+            assert forall y in -1000..1001: has(r, y) == (y == rv || has(rl, y) || has(rr, y))
+            if b >= a {
+                let left = node(l, v, rl, lo, rv)
+                return node(left, rv, rr, lo, hi)
+            }
+            match rl {
+                Leaf => { return r }
+                Node(m, mv, n) => {
+                    sides(rl)
+                    assert forall y in -1000..1001: has(rl, y) == (y == mv || has(m, y) || has(n, y))
+                    let left = node(l, v, m, lo, mv)
+                    let right = node(n, rv, rr, mv, hi)
+                    return node(left, mv, right, lo, hi)
+                }
+            }
+        }
+    }
+}
+
+// insert, also saying how the height changes. The keys are compared over a
+// fixed range, so the facts about a side hold for the whole tree.
+fn add(t: Tree, x: Int, lo: Int, hi: Int) -> Tree
+    requires within(t, lo, hi) && balanced(t) && height(t) <= 60
+    requires lo < x && x < hi
+    ensures within(result, lo, hi) && balanced(result)
+    ensures height(t) <= height(result) && height(result) <= height(t) + 1
+    ensures forall y in -1000..1001: has(result, y) == (has(t, y) || y == x)
+    decreases t
+{
+    match t {
+        Leaf => { return node(Leaf, x, Leaf, lo, hi) }
+        Node(l, v, r) => {
+            sides(t)
+            if x < v {
+                let l2 = add(l, x, lo, v)
+                let t2 = fix_left(l2, v, r, lo, hi)
+                grown(height(t), height(l), height(r), height(l2), height(t2))
+                return t2
+            }
+            if x > v {
+                let r2 = add(r, x, v, hi)
+                let t2 = fix_right(l, v, r2, lo, hi)
+                grown(height(t), height(r), height(l), height(r2), height(t2))
+                return t2
+            }
+            return t
+        }
+    }
+}

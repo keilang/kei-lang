@@ -1,0 +1,250 @@
+// Task: pair n workers with n jobs so that nobody wants to change: no worker
+// likes the job of another worker better than their own while that job likes
+// them better than the worker it has.
+
+// place[x] is the place of x in this one's order of preference; a smaller
+// place is better.
+pub struct Order { place: [Int] }
+
+spec fn sized(xs: [Order], n: Int) -> Bool {
+    return len(xs) == n && forall i in 0..len(xs): len(xs[i].place) == n
+}
+
+pub fn pair_up(workers: [Order], jobs: [Order]) -> [Int]
+    requires len(workers) <= 50
+    requires sized(workers, len(workers)) && sized(jobs, len(workers))
+    ensures len(result) == len(workers)
+    ensures forall w in 0..len(result): 0 <= result[w] && result[w] < len(result)
+    ensures forall w in 0..len(result): forall v in w + 1..len(result): result[w] != result[v]
+    ensures forall w in 0..len(result): forall v in 0..len(result): !(workers[w].place[result[v]] < workers[w].place[result[w]] && jobs[result[v]].place[w] < jobs[result[v]].place[v])
+{
+    let n = len(workers)
+    var s = State { holder: array(n, -1), mine: array(n, -1), k: 0, cur: 0 }
+    held_none(s.holder, n)
+    room_positive(jobs, s.holder, n)
+    while s.k < n
+        invariant good(workers, jobs, s)
+        invariant 0 <= total_room(jobs, s.holder, n)
+        decreases total_room(jobs, s.holder, n)
+    {
+        s = step(workers, jobs, s)
+    }
+    return s.mine
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// Workers come in one by one. The one without a job takes the job it likes
+// best of those that want it; the worker that loses that job looks again.
+//
+// holder[j] is the worker job j has (negative: none), mine[v] the job worker v
+// has. Workers 0 to k have come in, and each of them but cur has a job.
+struct State { holder: [Int], mine: [Int], k: Int, cur: Int }
+
+// job j does not want worker w: it has one it likes at least as much
+spec fn refuses(jobs: [Order], holder: [Int], j: Int, w: Int) -> Bool {
+    return holder[j] >= 0 && jobs[j].place[holder[j]] <= jobs[j].place[w]
+}
+
+spec fn shaped(s: State, n: Int) -> Bool {
+    return len(s.holder) == n && len(s.mine) == n && 0 <= s.cur && s.cur <= s.k && s.k <= n && (s.k == n ==> s.cur == n)
+}
+
+// holder and mine agree
+spec fn linked(s: State, n: Int) -> Bool {
+    return (forall i in 0..n: s.holder[i] < n && s.holder[i] <= s.k) && (forall v in 0..n: v <= s.k && v != s.cur ==> 0 <= s.mine[v] && s.mine[v] < n && s.holder[s.mine[v]] == v)
+}
+
+// the jobs a worker likes better than its own do not want it
+spec fn calm(workers: [Order], jobs: [Order], s: State, n: Int) -> Bool {
+    return forall v in 0..n: forall i in 0..n: v <= s.k && v != s.cur && workers[v].place[i] < workers[v].place[s.mine[v]] ==> refuses(jobs, s.holder, i, v)
+}
+
+spec fn good(workers: [Order], jobs: [Order], s: State) -> Bool {
+    return len(workers) <= 50 && sized(workers, len(workers)) && sized(jobs, len(workers)) && shaped(s, len(workers)) && linked(s, len(workers)) && calm(workers, jobs, s, len(workers)) && held(s.holder, len(workers)) == s.k
+}
+
+spec fn one(h: Int) -> Int {
+    return if h >= 0 { 1 } else { 0 }
+}
+
+// how many of the first m jobs have a worker
+spec fn held(holder: [Int], m: Int) -> Int
+    decreases if m > 0 { m } else { 0 }
+{
+    return if m <= 0 || m > len(holder) { 0 } else { held(holder, m - 1) + one(holder[m - 1]) }
+}
+
+lemma fn held_none(holder: [Int], m: Int)
+    requires 0 <= m && m <= len(holder)
+    requires forall i in 0..len(holder): holder[i] < 0
+    ensures held(holder, m) == 0
+    decreases m
+{
+    if m > 0 {
+        held_none(holder, m - 1)
+    }
+}
+
+lemma fn held_all(holder: [Int], m: Int)
+    requires 0 <= m && m <= len(holder)
+    requires forall i in 0..len(holder): holder[i] >= 0
+    ensures held(holder, m) == m
+    decreases m
+{
+    if m > 0 {
+        held_all(holder, m - 1)
+    }
+}
+
+// a and b differ only at j
+lemma fn held_update(a: [Int], b: [Int], j: Int, m: Int)
+    requires len(a) == len(b) && 0 <= m && m <= len(a) && 0 <= j && j < len(a)
+    requires forall i in 0..len(a): i != j ==> a[i] == b[i]
+    ensures held(b, m) == held(a, m) + (if j < m { one(b[j]) - one(a[j]) } else { 0 })
+    decreases m
+{
+    if m > 0 {
+        held_update(a, b, j, m - 1)
+        if m - 1 != j {
+            assert a[m - 1] == b[m - 1]
+        }
+    }
+}
+
+// how many of the first m numbers in p are below x
+spec fn below(p: [Int], x: Int, m: Int) -> Int
+    decreases if m > 0 { m } else { 0 }
+{
+    return if m <= 0 || m > len(p) { 0 } else { below(p, x, m - 1) + (if p[m - 1] < x { 1 } else { 0 }) }
+}
+
+lemma fn below_bounds(p: [Int], x: Int, m: Int)
+    requires 0 <= m && m <= len(p)
+    ensures 0 <= below(p, x, m) && below(p, x, m) <= m
+    decreases m
+{
+    if m > 0 {
+        below_bounds(p, x, m - 1)
+    }
+}
+
+lemma fn below_less(p: [Int], a: Int, y: Int, m: Int)
+    requires 0 <= m && m <= len(p) && 0 <= a && a < len(p) && p[a] < y
+    ensures below(p, p[a], m) <= below(p, y, m)
+    ensures a < m ==> below(p, p[a], m) < below(p, y, m)
+    decreases m
+{
+    if m > 0 {
+        below_less(p, a, y, m - 1)
+    }
+}
+
+// how often a job with order o and worker h can still change
+spec fn room(o: Order, h: Int) -> Int {
+    return if 0 <= h && h < len(o.place) { below(o.place, o.place[h], len(o.place)) } else { len(o.place) + 1 }
+}
+
+lemma fn room_falls(o: Order, w: Int, h: Int)
+    requires 0 <= w && w < len(o.place) && h < len(o.place)
+    requires h < 0 || o.place[w] < o.place[h]
+    ensures room(o, w) < room(o, h)
+{
+    if h < 0 {
+        below_bounds(o.place, o.place[w], len(o.place))
+    } else {
+        below_less(o.place, w, o.place[h], len(o.place))
+    }
+}
+
+// the room of the first m jobs together
+spec fn total_room(jobs: [Order], holder: [Int], m: Int) -> Int
+    decreases if m > 0 { m } else { 0 }
+{
+    return if m <= 0 || m > len(jobs) || m > len(holder) { 0 } else { total_room(jobs, holder, m - 1) + room(jobs[m - 1], holder[m - 1]) }
+}
+
+lemma fn room_positive(jobs: [Order], holder: [Int], m: Int)
+    requires 0 <= m && m <= len(jobs) && m <= len(holder)
+    ensures 0 <= total_room(jobs, holder, m)
+    decreases m
+{
+    if m > 0 {
+        room_positive(jobs, holder, m - 1)
+        let o = jobs[m - 1]
+        let h = holder[m - 1]
+        if 0 <= h && h < len(o.place) {
+            below_bounds(o.place, o.place[h], len(o.place))
+        }
+    }
+}
+
+// a and b differ only at j
+lemma fn room_update(jobs: [Order], a: [Int], b: [Int], j: Int, m: Int)
+    requires len(a) == len(jobs) && len(b) == len(jobs) && 0 <= m && m <= len(jobs) && 0 <= j && j < len(jobs)
+    requires forall i in 0..len(a): i != j ==> a[i] == b[i]
+    ensures total_room(jobs, b, m) == total_room(jobs, a, m) + (if j < m { room(jobs[j], b[j]) - room(jobs[j], a[j]) } else { 0 })
+    decreases m
+{
+    if m > 0 {
+        room_update(jobs, a, b, j, m - 1)
+        if m - 1 != j {
+            assert a[m - 1] == b[m - 1]
+        }
+    }
+}
+
+// the job that worker w, with order o, likes best of those that want it
+fn best(o: Order, jobs: [Order], holder: [Int], w: Int) -> Int
+    requires sized(jobs, len(jobs)) && len(holder) == len(jobs) && len(o.place) == len(jobs)
+    requires 0 <= w && w < len(jobs)
+    requires forall i in 0..len(holder): holder[i] < len(jobs)
+    requires held(holder, len(holder)) < len(holder)
+    ensures 0 <= result && result < len(jobs)
+    ensures !refuses(jobs, holder, result, w)
+    ensures forall i in 0..len(jobs): o.place[i] < o.place[result] ==> refuses(jobs, holder, i, w)
+{
+    var b = -1
+    for j in 0..len(jobs)
+        invariant -1 <= b && b < j
+        invariant b >= 0 ==> !refuses(jobs, holder, b, w)
+        invariant forall i in 0..j: refuses(jobs, holder, i, w) || (b >= 0 && o.place[b] <= o.place[i])
+    {
+        let h = holder[j]
+        if h < 0 || jobs[j].place[w] < jobs[j].place[h] {
+            if b < 0 || o.place[j] < o.place[b] {
+                b = j
+            }
+        }
+    }
+    if b < 0 {
+        held_all(holder, len(holder))
+    }
+    return b
+}
+
+// cur takes its best job; the next cur is the worker that loses that job, or
+// the next one to come in when the job was free
+fn step(workers: [Order], jobs: [Order], s: State) -> State
+    requires good(workers, jobs, s) && s.k < len(workers)
+    ensures good(workers, jobs, result)
+    ensures 0 <= total_room(jobs, result.holder, len(workers))
+    ensures total_room(jobs, result.holder, len(workers)) < total_room(jobs, s.holder, len(workers))
+{
+    let n = len(workers)
+    let w = s.cur
+    let j = best(workers[w], jobs, s.holder, w)
+    let out = s.holder[j]
+    var holder = s.holder
+    var mine = s.mine
+    holder[j] = w
+    mine[w] = j
+    held_update(s.holder, holder, j, n)
+    room_update(jobs, s.holder, holder, j, n)
+    room_falls(jobs[j], w, out)
+    room_positive(jobs, holder, n)
+    if out < 0 {
+        return State { holder: holder, mine: mine, k: s.k + 1, cur: s.k + 1 }
+    }
+    return State { holder: holder, mine: mine, k: s.k, cur: out }
+}

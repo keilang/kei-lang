@@ -1,0 +1,119 @@
+// Task: find the k-th smallest number of an array, counting from 0: at most
+// k numbers are below it, and more than k numbers are not above it.
+
+// How many of the first n numbers are below v.
+spec fn below(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { below(xs, v, n - 1) + if xs[n - 1] < v { 1 } else { 0 } }
+}
+
+// How many of the first n numbers are not above v.
+spec fn up_to(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { up_to(xs, v, n - 1) + if xs[n - 1] <= v { 1 } else { 0 } }
+}
+
+pub fn kth_smallest(xs: [Int], k: Int) -> Int
+    requires len(xs) <= 1000
+    requires 0 <= k && k < len(xs)
+    ensures exists i in 0..len(xs): xs[i] == result
+    ensures below(xs, result, len(xs)) <= k && k < up_to(xs, result, len(xs))
+{
+    let n = len(xs)
+    // the index of a smallest number
+    var ci = 0
+    for i in 0..n
+        invariant 0 <= ci && ci < n && (forall t in 0..i: xs[ci] <= xs[t])
+    {
+        if xs[i] < xs[ci] {
+            ci = i
+        }
+    }
+    below_min(xs, xs[ci], n)
+    // walk up through the distinct values; b counts the numbers below xs[ci]
+    var b = 0
+    while true
+        invariant 0 <= ci && ci < n && 0 <= b && b <= k && b == below(xs, xs[ci], n)
+        decreases n - b
+    {
+        let cur = xs[ci]
+        var u = 0
+        var found = false
+        var ni = 0
+        for j in 0..n
+            invariant 0 <= u && u <= j && u == up_to(xs, cur, j)
+            invariant !found ==> u == j && (forall t in 0..j: xs[t] <= cur)
+            invariant 0 <= ni && ni < n && (found ==> xs[ni] > cur && (forall t in 0..j: xs[t] > cur ==> xs[t] >= xs[ni]))
+        {
+            if xs[j] <= cur {
+                u = u + 1
+            } else if !found || xs[j] < xs[ni] {
+                found = true
+                ni = j
+            }
+        }
+        if k < u {
+            return cur
+        }
+        below_succ(xs, cur, xs[ni], n)
+        below_lt_up(xs, cur, n, ci)
+        b = u
+        ci = ni
+    }
+    return xs[ci]
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// Nothing is below the smallest number.
+lemma fn below_min(xs: [Int], v: Int, n: Int)
+    requires 0 <= n && n <= len(xs)
+    requires forall t in 0..len(xs): v <= xs[t]
+    ensures below(xs, v, n) == 0
+    decreases n
+{
+    if n > 0 {
+        below_min(xs, v, n - 1)
+    }
+}
+
+// When no number lies strictly between cur and nxt, the numbers below nxt
+// are exactly the numbers not above cur.
+lemma fn below_succ(xs: [Int], cur: Int, nxt: Int, n: Int)
+    requires 0 <= n && n <= len(xs)
+    requires cur < nxt
+    requires forall t in 0..len(xs): xs[t] > cur ==> xs[t] >= nxt
+    ensures below(xs, nxt, n) == up_to(xs, cur, n)
+    decreases n
+{
+    if n > 0 {
+        below_succ(xs, cur, nxt, n - 1)
+    }
+}
+
+// Every number below v is also not above v.
+lemma fn below_le_up(xs: [Int], v: Int, n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures below(xs, v, n) <= up_to(xs, v, n)
+    decreases n
+{
+    if n > 0 {
+        below_le_up(xs, v, n - 1)
+    }
+}
+
+// A number that occurs among the first n counts as not above itself but not
+// as below itself.
+lemma fn below_lt_up(xs: [Int], v: Int, n: Int, c: Int)
+    requires 0 <= c && c < n && n <= len(xs) && xs[c] == v
+    ensures below(xs, v, n) < up_to(xs, v, n)
+    decreases n
+{
+    if c < n - 1 {
+        below_lt_up(xs, v, n - 1, c)
+    } else {
+        below_le_up(xs, v, n - 1)
+    }
+}

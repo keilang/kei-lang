@@ -1,0 +1,117 @@
+// Task: delete a key from a binary search tree. The keys are distinct and
+// strictly between lo and hi.
+
+pub enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+spec fn within(t: Tree, lo: Int, hi: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => lo < v && v < hi && within(l, lo, v) && within(r, v, hi),
+    }
+}
+
+spec fn has(t: Tree, x: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+pub fn delete(t: Tree, x: Int, lo: Int, hi: Int) -> Tree
+    requires -1000 <= lo && hi <= 1000
+    requires within(t, lo, hi)
+    ensures within(result, lo, hi)
+    ensures !has(result, x)
+    ensures forall y in lo + 1..hi: y != x ==> has(result, y) == has(t, y)
+    decreases t
+{
+    match t {
+        Leaf => { return Leaf }
+        Node(l, v, r) => {
+            if x < v {
+                let d = delete(l, x, lo, v)
+                outside(r, v, hi, x)
+                outside_all(l, lo, v)
+                outside_all(d, lo, v)
+                return Node(d, v, r)
+            } else if x > v {
+                let d = delete(r, x, v, hi)
+                outside(l, lo, v, x)
+                outside_all(r, v, hi)
+                outside_all(d, v, hi)
+                return Node(l, v, d)
+            }
+            outside(l, lo, v, x)
+            outside(r, v, hi, x)
+            return join(l, r, lo, v, hi)
+        }
+    }
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// A key outside (lo, hi) is not in a tree within (lo, hi).
+lemma fn outside(t: Tree, lo: Int, hi: Int, x: Int)
+    requires within(t, lo, hi) && (x <= lo || x >= hi)
+    ensures !has(t, x)
+    decreases t
+{
+    match t {
+        Leaf => {}
+        Node(l, v, r) => {
+            outside(l, lo, v, x)
+            outside(r, v, hi, x)
+        }
+    }
+}
+
+// The same for every key in the range the contracts talk about.
+lemma fn outside_all(t: Tree, lo: Int, hi: Int)
+    requires within(t, lo, hi)
+    ensures forall y in -1000..1001: y <= lo || y >= hi ==> !has(t, y)
+    decreases t
+{
+    match t {
+        Leaf => {}
+        Node(l, v, r) => {
+            outside_all(l, lo, v)
+            outside_all(r, v, hi)
+        }
+    }
+}
+
+// Lowering the lower bound keeps a tree within its bounds.
+lemma fn widen(t: Tree, lo: Int, hi: Int, lo2: Int)
+    requires within(t, lo, hi) && lo2 <= lo
+    ensures within(t, lo2, hi)
+    decreases t
+{
+    match t {
+        Leaf => {}
+        Node(l, v, r) => { widen(l, lo, v, lo2) }
+    }
+}
+
+// Joins two trees whose keys are separated by mid.
+fn join(a: Tree, b: Tree, lo: Int, mid: Int, hi: Int) -> Tree
+    requires lo < mid && mid < hi
+    requires within(a, lo, mid) && within(b, mid, hi)
+    ensures within(result, lo, hi)
+    ensures forall y in -1000..1001: has(result, y) == (has(a, y) || has(b, y))
+    decreases a
+{
+    match a {
+        Leaf => {
+            widen(b, mid, hi, lo)
+            return b
+        }
+        Node(l, v, r) => {
+            let j = join(r, b, v, mid, hi)
+            return Node(l, v, j)
+        }
+    }
+}

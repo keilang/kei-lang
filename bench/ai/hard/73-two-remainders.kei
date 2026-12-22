@@ -1,0 +1,110 @@
+// Task: find the number below a * b that leaves the remainder r when it is
+// divided by a, and s when it is divided by b, where a and b have no common
+// divisor.
+
+// No number above 1 divides both a and b.
+spec fn coprime(a: Int, b: Int) -> Bool {
+    return forall d in 2..a + 1: !(a % d == 0 && b % d == 0)
+}
+
+pub fn combine(a: Int, r: Int, b: Int, s: Int) -> Int
+    requires 1 <= a && a <= 1000 && 1 <= b && b <= 1000 && coprime(a, b)
+    requires 0 <= r && r < a && 0 <= s && s < b
+    ensures 0 <= result && result < a * b
+    ensures result % a == r && result % b == s
+{
+    let e = bezout(a, b)
+    remainder(a, e.g, e.p, 0)
+    remainder(b, e.g, e.q, 0)
+    assert e.g == 1
+    let h = s - r
+    mul_bound(h, e.u, 1000, 1000)
+    mul_bound(h, e.v, 1000, 1000)
+    let t = h * e.u
+    let k0 = t % b
+    let k = if k0 < 0 { k0 + b } else { k0 }
+    let w = if k0 < 0 { t / b - 1 } else { t / b }
+    assert t == b * w + k
+    assert 0 <= k && k < b
+    assert -1000001 <= w && w <= 1000001
+    mul_bound(a, w, 1000, 1000001)
+    mul_bound(a, k, 1000, 1000)
+    assert a * k >= 0
+    assert a * (b - 1 - k) >= 0
+    let x = r + a * k
+    let y = -(h * e.v) - a * w
+    assert a * k == a * t - a * (b * w)
+    assert a * t == h * (a * e.u)
+    assert a * e.u == 1 - b * e.v
+    assert h * (a * e.u) == h - h * (b * e.v)
+    assert b * y == -(h * (b * e.v)) - a * (b * w)
+    assert x == b * y + s
+    remainder(x, a, k, r)
+    remainder(x, b, y, s)
+    return x
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// g = a * u + b * v divides a = g * p and b = g * q.
+struct Bezout { g: Int, u: Int, v: Int, p: Int, q: Int }
+
+// |x| <= m and |y| <= n bound the product.
+lemma fn mul_bound(x: Int, y: Int, m: Int, n: Int)
+    requires -m <= x && x <= m && -n <= y && y <= n
+    ensures -(m * n) <= x * y && x * y <= m * n
+{
+    assert (m - x) * (n + y) >= 0
+    assert (m + x) * (n - y) >= 0
+    assert (m - x) * (n - y) >= 0
+    assert (m + x) * (n + y) >= 0
+}
+
+// The remainder is unique.
+lemma fn remainder(x: Int, n: Int, q: Int, m: Int)
+    requires 0 < n && 0 <= x && 0 <= m && m < n && x == n * q + m
+    ensures x % n == m
+{
+    assert x == n * (x / n) + x % n
+    assert n * (q - x / n) == x % n - m
+    if q > x / n {
+        assert n * (q - x / n - 1) >= 0
+        assert false
+    }
+    if q < x / n {
+        assert n * (x / n - q - 1) >= 0
+        assert false
+    }
+}
+
+fn bezout(a: Int, b: Int) -> Bezout
+    requires 1 <= a && a <= 1000 && 0 <= b && b <= 1000
+    ensures 1 <= result.g && result.g <= a
+    ensures a == result.g * result.p && b == result.g * result.q
+    ensures result.g == a * result.u + b * result.v
+    ensures 0 <= result.p && result.p <= a && 0 <= result.q && result.q <= b
+    ensures -a <= result.v && result.v <= a
+    ensures (-b <= result.u && result.u <= b) || (b == 0 && result.u == 1 && result.v == 0)
+    decreases b
+{
+    if b == 0 {
+        return Bezout { g: a, u: 1, v: 0, p: 1, q: 0 }
+    }
+    let c = a / b
+    let m = a % b
+    assert a == c * b + m
+    assert 0 <= c && c <= a
+    let d = bezout(b, m)
+    mul_bound(c, d.v, c, b)
+    mul_bound(c, d.p, c, b)
+    assert c * d.p >= 0
+    let v = d.u - c * d.v
+    let p = c * d.p + d.q
+    assert d.g * p == c * (d.g * d.p) + d.g * d.q
+    assert a == d.g * p
+    assert p >= 1
+    assert d.g * (p - 1) >= 0
+    assert a * d.v == c * b * d.v + m * d.v
+    assert b * v == b * d.u - c * b * d.v
+    return Bezout { g: d.g, u: d.v, v: v, p: p, q: d.p }
+}

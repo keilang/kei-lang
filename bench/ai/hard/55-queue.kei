@@ -1,0 +1,196 @@
+// Task: a queue made of two lists: numbers leave at the head of `front` and
+// enter at the head of `back`, so `back` holds the newest number first.
+
+pub enum List { Nil, Cons(Int, List) }
+
+pub struct Queue { front: List, back: List }
+
+pub struct Taken { first: Int, rest: Queue }
+
+spec fn append(a: List, b: List) -> List
+    decreases a
+{
+    return match a {
+        Nil => b,
+        Cons(x, t) => Cons(x, append(t, b)),
+    }
+}
+
+spec fn reversed(a: List) -> List
+    decreases a
+{
+    return match a {
+        Nil => Nil,
+        Cons(x, t) => append(reversed(t), Cons(x, Nil)),
+    }
+}
+
+// The numbers in the queue, the oldest first.
+spec fn items(q: Queue) -> List {
+    return append(q.front, reversed(q.back))
+}
+
+pub fn enqueue(q: Queue, x: Int) -> Queue
+    ensures items(result) == append(items(q), Cons(x, Nil))
+{
+    adds_all(q.front, q.back, x)
+    reveal adds
+    return Queue { front: q.front, back: Cons(x, q.back) }
+}
+
+pub fn dequeue(q: Queue) -> Option<Taken>
+    ensures match result { None => items(q) == Nil, Some(t) => items(q) == Cons(t.first, items(t.rest)) }
+{
+    reveal same
+    let r = take(q.front, q.back)
+    return r
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+opaque spec fn same(a: List, b: List) -> Bool {
+    return a == b
+}
+
+// `whole` is `l` with x added at the end.
+opaque spec fn adds(whole: List, l: List, x: Int) -> Bool {
+    return whole == append(l, Cons(x, Nil))
+}
+
+lemma fn adds_nil(b: List, x: Int)
+    ensures adds(reversed(Cons(x, b)), reversed(b), x)
+{
+    reveal adds
+}
+
+lemma fn adds_cons(y: Int, t: List, b: List, x: Int)
+    requires adds(append(t, reversed(Cons(x, b))), append(t, reversed(b)), x)
+    ensures adds(Cons(y, append(t, reversed(Cons(x, b)))), Cons(y, append(t, reversed(b))), x)
+{
+    reveal adds
+}
+
+// Adding x to the back list adds it at the end of the queue.
+lemma fn adds_all(f: List, b: List, x: Int)
+    ensures adds(append(f, reversed(Cons(x, b))), append(f, reversed(b)), x)
+    decreases f
+{
+    match f {
+        Nil => { adds_nil(b, x) }
+        Cons(y, t) => {
+            adds_all(t, b, x)
+            adds_cons(y, t, b, x)
+        }
+    }
+}
+
+// `l` followed by the numbers of `m`, added at the end one at a time.
+spec fn snoc_all(l: List, m: List) -> List
+    decreases m
+{
+    return match m {
+        Nil => l,
+        Cons(y, t) => snoc_all(append(l, Cons(y, Nil)), t),
+    }
+}
+
+// If `a` holds the numbers of `w`, then `b` holds z and the numbers of `w`.
+opaque spec fn heads(a: List, b: List, z: Int, w: List) -> Bool {
+    return a == append(w, Nil) ==> b == Cons(z, append(w, Nil))
+}
+
+lemma fn heads_nil(z: Int, q: List, w: List)
+    ensures heads(reversed(q), Cons(z, reversed(q)), z, w)
+{
+    reveal heads
+}
+
+// A head in front of the list stays in front.
+lemma fn heads_all(z: Int, q: List, m: List, w: List)
+    ensures heads(snoc_all(reversed(q), m), snoc_all(Cons(z, reversed(q)), m), z, w)
+    decreases m
+{
+    match m {
+        Nil => { heads_nil(z, q, w) }
+        Cons(y, t) => { heads_all(z, Cons(y, q), t, w) }
+    }
+}
+
+lemma fn snoc_nil()
+    ensures same(Nil, Nil)
+{
+    reveal same
+}
+
+lemma fn snoc_cons(y: Int, m: List)
+    requires same(snoc_all(Nil, m), append(m, Nil))
+    ensures same(snoc_all(Cons(y, Nil), m), Cons(y, append(m, Nil)))
+{
+    heads_all(y, Nil, m, m)
+    reveal heads
+    reveal same
+}
+
+lemma fn snoc_done(acc: List)
+    ensures same(snoc_all(Nil, acc), append(acc, Nil))
+    decreases acc
+{
+    match acc {
+        Nil => { snoc_nil() }
+        Cons(y, m) => {
+            snoc_done(m)
+            snoc_cons(y, m)
+        }
+    }
+}
+
+// The numbers of `a` in reverse order, followed by `acc`.
+fn reverse_onto(a: List, acc: List) -> List
+    ensures same(snoc_all(reversed(a), acc), append(result, Nil))
+    decreases a
+{
+    match a {
+        Nil => {
+            snoc_done(acc)
+            return acc
+        }
+        Cons(x, t) => {
+            let r = reverse_onto(t, Cons(x, acc))
+            return r
+        }
+    }
+}
+
+lemma fn same_front(x: Int, t: List, b: List)
+    ensures same(Cons(x, append(t, reversed(b))), Cons(x, append(t, reversed(b))))
+{
+    reveal same
+}
+
+// Takes the oldest number of a queue whose front list is empty.
+fn take_back(b: List) -> Option<Taken>
+    ensures match result { None => same(reversed(b), Nil), Some(t) => same(reversed(b), Cons(t.first, items(t.rest))) }
+{
+    let r = reverse_onto(b, Nil)
+    match r {
+        Nil => { return None }
+        Cons(y, u) => {
+            return Some(Taken { first: y, rest: Queue { front: u, back: Nil } })
+        }
+    }
+}
+
+fn take(f: List, b: List) -> Option<Taken>
+    ensures match result { None => same(append(f, reversed(b)), Nil), Some(t) => same(append(f, reversed(b)), Cons(t.first, items(t.rest))) }
+{
+    match f {
+        Nil => {
+            let r = take_back(b)
+            return r
+        }
+        Cons(x, t) => {
+            same_front(x, t, b)
+            return Some(Taken { first: x, rest: Queue { front: t, back: b } })
+        }
+    }
+}

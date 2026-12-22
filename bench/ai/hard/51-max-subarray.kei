@@ -1,0 +1,45 @@
+// Task: find the largest sum of a contiguous part of an array. The empty
+// part counts, with sum 0.
+
+spec fn sum(xs: [Int], lo: Int, hi: Int) -> Int
+    decreases if hi > lo { hi - lo } else { 0 }
+{
+    return if lo < 0 || hi <= lo || hi > len(xs) { 0 } else { sum(xs, lo, hi - 1) + xs[hi - 1] }
+}
+
+pub fn max_subarray(xs: [Int]) -> Int
+    requires len(xs) <= 1000
+    requires forall i in 0..len(xs): -1000000 <= xs[i] && xs[i] <= 1000000
+    ensures forall lo in 0..len(xs) + 1: forall hi in lo..len(xs) + 1: sum(xs, lo, hi) <= result
+    ensures exists lo in 0..len(xs) + 1: exists hi in lo..len(xs) + 1: sum(xs, lo, hi) == result
+{
+    // Kadane's algorithm: `cur` is the largest sum of a part ending at `i`
+    // (it starts at `start`), `best` the largest sum of any part of the
+    // first `i` elements (it is the part from `from` up to `to`).
+    var cur = 0
+    var start = 0
+    var best = 0
+    var from = 0
+    var to = 0
+    for i in 0..len(xs)
+        invariant 0 <= cur && cur <= best && best <= i * 1000000
+        invariant 0 <= start && start <= i && sum(xs, start, i) == cur
+        invariant 0 <= from && from <= to && to <= i && sum(xs, from, to) == best
+        invariant forall lo in 0..i + 1: sum(xs, lo, i) <= cur
+        invariant forall lo in 0..i + 1: forall hi in lo..i + 1: sum(xs, lo, hi) <= best
+    {
+        cur = cur + xs[i]
+        if cur < 0 {
+            cur = 0
+            start = i + 1
+        }
+        assert sum(xs, start, i + 1) == cur
+        assert forall lo in 0..i + 2: sum(xs, lo, i + 1) <= cur
+        if cur > best {
+            best = cur
+            from = start
+            to = i + 1
+        }
+    }
+    return best
+}

@@ -1,0 +1,139 @@
+// Task: find the lengths of the shortest paths from node 0. The graph has the
+// nodes 0..n and, for every e, an edge from tail[e] to head[e] of length
+// size[e]. The answer for a node that no path reaches is -1.
+
+spec fn graph(n: Int, tail: [Int], head: [Int], size: [Int]) -> Bool {
+    return len(tail) == len(head) && len(tail) == len(size)
+        && (forall e in 0..len(tail): 0 <= tail[e] && tail[e] < n)
+        && (forall e in 0..len(head): 0 <= head[e] && head[e] < n)
+        && (forall e in 0..len(size): 1 <= size[e] && size[e] <= 1000)
+}
+
+pub fn distances(n: Int, tail: [Int], head: [Int], size: [Int]) -> [Int]
+    requires 1 <= n && n <= 100 && len(tail) <= 1000
+    requires graph(n, tail, head, size)
+    ensures len(result) == n && result[0] == 0
+    ensures forall v in 0..n: result[v] >= -1
+    // no edge offers a shorter way
+    ensures forall e in 0..len(tail): result[tail[e]] >= 0 ==> 0 <= result[head[e]] && result[head[e]] <= result[tail[e]] + size[e]
+    // every other node that is reached has an edge its shortest path ends with
+    ensures forall v in 1..n: result[v] >= 0 ==> exists e in 0..len(tail): head[e] == v && result[tail[e]] >= 0 && result[v] == result[tail[e]] + size[e]
+{
+    // Dijkstra: nodes get their final distance in increasing order; top is the
+    // last one given, via[v] the edge that reached v.
+    var d = array(n, -1)
+    d[0] = 0
+    var via = array(n, 0)
+    var top = 0
+    var go = true
+    unset_range(d, n)
+    while go
+        invariant len(d) == n && len(via) == n && d[0] == 0
+        invariant 0 <= unset(d, n)
+        invariant 0 <= top && top <= 1000 * (n - unset(d, n))
+        invariant forall v in 0..n: -1 <= d[v] && d[v] <= top
+        invariant forall e in 0..len(tail): d[tail[e]] >= 0 && d[head[e]] >= 0 ==> d[head[e]] <= d[tail[e]] + size[e]
+        invariant forall e in 0..len(tail): d[tail[e]] >= 0 && d[head[e]] < 0 ==> top <= d[tail[e]] + size[e]
+        invariant forall v in 1..n: d[v] >= 0 ==> 0 <= via[v] && via[v] < len(tail) && head[via[v]] == v && d[tail[via[v]]] >= 0 && d[v] == d[tail[via[v]]] + size[via[v]]
+        invariant !go ==> forall e in 0..len(tail): d[tail[e]] >= 0 ==> d[head[e]] >= 0
+        decreases unset(d, n) + (if go { 1 } else { 0 })
+    {
+        let b = best(n, tail, head, size, d)
+        if b < 0 {
+            go = false
+        } else {
+            let before = d
+            let w = head[b]
+            let m = d[tail[b]] + size[b]
+            d[w] = m
+            via[w] = b
+            top = m
+            unset_drops(before, d, w, n)
+            unset_range(d, n)
+        }
+    }
+    witnesses(n, tail, head, size, d, via, n)
+    return d
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// the number of nodes below k without a distance
+spec fn unset(d: [Int], k: Int) -> Int
+    decreases if k > 0 { k } else { 0 }
+{
+    return if k <= 0 || k > len(d) { 0 } else { unset(d, k - 1) + (if d[k - 1] < 0 { 1 } else { 0 }) }
+}
+
+lemma fn unset_range(d: [Int], k: Int)
+    requires 0 <= k && k <= len(d)
+    ensures 0 <= unset(d, k) && unset(d, k) <= k
+    decreases k
+{
+    if k > 0 {
+        unset_range(d, k - 1)
+    }
+}
+
+// giving node w a distance lowers the count by one
+lemma fn unset_drops(a: [Int], b: [Int], w: Int, k: Int)
+    requires len(a) == len(b) && 0 <= k && k <= len(a) && 0 <= w && w < len(a)
+    requires a[w] < 0 && b[w] >= 0
+    requires forall i in 0..len(a): i != w ==> a[i] == b[i]
+    ensures unset(b, k) == unset(a, k) - (if w < k { 1 } else { 0 })
+    decreases k
+{
+    if k > 0 {
+        unset_drops(a, b, w, k - 1)
+    }
+}
+
+// edge e shows that v is reached through an edge
+lemma fn witness(n: Int, tail: [Int], head: [Int], size: [Int], d: [Int], v: Int, e: Int)
+    requires graph(n, tail, head, size) && len(d) == n && 0 <= v && v < n
+    requires 0 <= e && e < len(tail)
+    requires head[e] == v && d[tail[e]] >= 0 && d[v] == d[tail[e]] + size[e]
+    ensures exists i in 0..len(tail): head[i] == v && d[tail[i]] >= 0 && d[v] == d[tail[i]] + size[i]
+{
+}
+
+// the edges in via show it for every reached node below k
+lemma fn witnesses(n: Int, tail: [Int], head: [Int], size: [Int], d: [Int], via: [Int], k: Int)
+    requires graph(n, tail, head, size) && len(d) == n && len(via) == n && 1 <= k && k <= n
+    requires forall v in 1..n: d[v] >= 0 ==> 0 <= via[v] && via[v] < len(tail) && head[via[v]] == v && d[tail[via[v]]] >= 0 && d[v] == d[tail[via[v]]] + size[via[v]]
+    ensures forall v in 1..k: d[v] >= 0 ==> exists e in 0..len(tail): head[e] == v && d[tail[e]] >= 0 && d[v] == d[tail[e]] + size[e]
+    decreases k
+{
+    if k > 1 {
+        witnesses(n, tail, head, size, d, via, k - 1)
+        if d[k - 1] >= 0 {
+            witness(n, tail, head, size, d, k - 1, via[k - 1])
+        }
+    }
+}
+
+// the edge from a reached to an unreached node that gives the least distance,
+// or -1 if there is none
+fn best(n: Int, tail: [Int], head: [Int], size: [Int], d: [Int]) -> Int
+    requires graph(n, tail, head, size) && len(d) == n
+    requires forall v in 0..n: -1 <= d[v] && d[v] <= 1000000
+    ensures -1 <= result && result < len(tail)
+    ensures result >= 0 ==> d[tail[result]] >= 0 && d[head[result]] < 0
+    ensures result == -1 ==> forall e in 0..len(tail): d[tail[e]] >= 0 ==> d[head[e]] >= 0
+    ensures result >= 0 ==> forall e in 0..len(tail): d[tail[e]] >= 0 && d[head[e]] < 0 ==> d[tail[result]] + size[result] <= d[tail[e]] + size[e]
+{
+    var b = -1
+    for i in 0..len(tail)
+        invariant -1 <= b && b < i
+        invariant b >= 0 ==> d[tail[b]] >= 0 && d[head[b]] < 0
+        invariant b == -1 ==> forall e in 0..i: d[tail[e]] >= 0 ==> d[head[e]] >= 0
+        invariant b >= 0 ==> forall e in 0..i: d[tail[e]] >= 0 && d[head[e]] < 0 ==> d[tail[b]] + size[b] <= d[tail[e]] + size[e]
+    {
+        if d[tail[i]] >= 0 && d[head[i]] < 0 {
+            if b < 0 || d[tail[i]] + size[i] < d[tail[b]] + size[b] {
+                b = i
+            }
+        }
+    }
+    return b
+}

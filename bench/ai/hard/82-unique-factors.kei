@@ -1,0 +1,107 @@
+// Task: a number is a product of primes in only one way. Given two ascending
+// lists of primes with the same product, show that they are the same list.
+
+spec fn is_prime(p: Int) -> Bool {
+    return p >= 2 && forall d in 2..p: p % d != 0
+}
+
+spec fn primes(ps: [Int]) -> Bool {
+    return (forall i in 0..len(ps): is_prime(ps[i])) && forall i in 0..len(ps): forall j in i + 1..len(ps): ps[i] <= ps[j]
+}
+
+// The product of the first n numbers.
+spec fn product(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 1 } else { product(xs, n - 1) * xs[n - 1] }
+}
+
+pub fn same(ps: [Int], qs: [Int]) -> Bool
+    requires len(ps) <= 10 && len(qs) <= 10
+    requires forall i in 0..len(ps): ps[i] <= 1000
+    requires forall i in 0..len(qs): qs[i] <= 1000
+    requires primes(ps) && primes(qs) && product(ps, len(ps)) == product(qs, len(qs))
+    ensures result && len(ps) == len(qs) && forall i in 0..len(ps): ps[i] == qs[i]
+{
+    uniq(ps, len(ps), qs, len(qs))
+    return true
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// The witness of p dividing b, given a * b == p * c.
+spec fn wit(p: Int, a: Int, b: Int, c: Int) -> Int
+    decreases if a > 0 { a } else { 0 }
+{
+    return if a <= 1 { c } else { wit(p, p % a, b, b - (p / a) * c) }
+}
+
+lemma fn euclid(p: Int, a: Int, b: Int, c: Int)
+    requires is_prime(p) && 1 <= a && a < p && a * b == p * c
+    ensures b == p * wit(p, a, b, c)
+    decreases a
+{
+    if a > 1 {
+        assert p % a != 0
+        assert p == (p / a) * a + p % a
+        assert 0 < p % a && p % a < a
+        assert (p % a) * b == p * b - (p / a) * (a * b)
+        assert (p / a) * (a * b) == (p / a) * (p * c)
+        assert (p % a) * b == p * (b - (p / a) * c)
+        euclid(p, p % a, b, b - (p / a) * c)
+    }
+}
+
+lemma fn no_div(p: Int, qs: [Int], k: Int, c: Int)
+    requires is_prime(p) && 0 <= k && k <= len(qs)
+    requires forall j in 0..k: 1 <= qs[j] && qs[j] < p
+    requires product(qs, k) == p * c
+    ensures false
+    decreases k
+{
+    if k == 0 {
+        assert product(qs, 0) == 1
+        if c >= 1 {
+            assert p * c >= p
+        } else {
+            assert p * c <= 0
+        }
+    } else {
+        assert product(qs, k) == product(qs, k - 1) * qs[k - 1]
+        euclid(p, qs[k - 1], product(qs, k - 1), c)
+        no_div(p, qs, k - 1, wit(p, qs[k - 1], product(qs, k - 1), c))
+    }
+}
+
+lemma fn uniq(ps: [Int], n: Int, qs: [Int], m: Int)
+    requires primes(ps) && primes(qs)
+    requires 0 <= n && n <= len(ps) && 0 <= m && m <= len(qs)
+    requires product(ps, n) == product(qs, m)
+    ensures n == m && forall i in 0..n: ps[i] == qs[i]
+    decreases n + m
+{
+    if n == 0 && m == 0 {
+        return
+    }
+    if m == 0 || (n > 0 && ps[n - 1] > qs[m - 1]) {
+        assert is_prime(ps[n - 1])
+        assert forall j in 0..m: qs[j] <= qs[m - 1]
+        assert product(ps, n) == product(ps, n - 1) * ps[n - 1]
+        no_div(ps[n - 1], qs, m, product(ps, n - 1))
+        return
+    }
+    if n == 0 || qs[m - 1] > ps[n - 1] {
+        assert is_prime(qs[m - 1])
+        assert forall j in 0..n: ps[j] <= ps[n - 1]
+        assert product(qs, m) == product(qs, m - 1) * qs[m - 1]
+        no_div(qs[m - 1], ps, n, product(qs, m - 1))
+        return
+    }
+    assert ps[n - 1] == qs[m - 1]
+    assert ps[n - 1] >= 2
+    assert product(ps, n) == product(ps, n - 1) * ps[n - 1]
+    assert product(qs, m) == product(qs, m - 1) * ps[n - 1]
+    assert (product(ps, n - 1) - product(qs, m - 1)) * ps[n - 1] == 0
+    assert product(ps, n - 1) == product(qs, m - 1)
+    uniq(ps, n - 1, qs, m - 1)
+}

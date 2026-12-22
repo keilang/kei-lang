@@ -1,0 +1,92 @@
+// Task: write a number as a sum of Fibonacci numbers, no two of which are
+// next to each other in the Fibonacci sequence.
+
+spec fn fib(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else if n == 1 { 1 } else { fib(n - 1) + fib(n - 2) }
+}
+
+// The sum of the Fibonacci numbers with the first n of the given indexes.
+spec fn total(at: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(at) { 0 } else { total(at, n - 1) + fib(at[n - 1]) }
+}
+
+pub fn split(n: Int) -> [Int]
+    requires 0 <= n && n <= 10000
+    ensures forall i in 0..len(result): result[i] >= 2
+    ensures forall i in 0..len(result) - 1: result[i] >= result[i + 1] + 2
+    ensures total(result, len(result)) == n
+{
+    // a and b are fib(k) and fib(k + 1). Go up until b is larger than n.
+    var k = 1
+    var a = 1
+    var b = 1
+    while b <= n
+        invariant 1 <= k && k <= b
+        invariant a == fib(k) && b == fib(k + 1)
+        invariant 1 <= a && a <= b && b <= 20000
+        decreases 20000 - b
+    {
+        let next = a + b
+        a = b
+        b = next
+        k = k + 1
+    }
+
+    // Go back down and take each number that fits in the rest. What is left
+    // after taking fib(k) is less than fib(k - 1), so k - 1 is never taken.
+    var out: [Int] = []
+    var rest = n
+    while k >= 2
+        invariant 1 <= k
+        invariant a == fib(k) && b == fib(k + 1)
+        invariant 0 <= a && a <= b && b <= 20000
+        invariant 0 <= rest && rest < b
+        invariant total(out, len(out)) + rest == n
+        invariant forall i in 0..len(out): out[i] >= 2
+        invariant forall i in 0..len(out) - 1: out[i] >= out[i + 1] + 2
+        invariant len(out) > 0 ==> out[len(out) - 1] > k
+        invariant len(out) > 0 && a <= rest ==> out[len(out) - 1] > k + 1
+        decreases k
+    {
+        if a <= rest {
+            total_push(out, k, len(out))
+            out = push(out, k)
+            rest = rest - a
+        }
+        fib_nonneg(k - 2)
+        let prev = b - a
+        b = a
+        a = prev
+        k = k - 1
+    }
+    return out
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// No Fibonacci number is negative, so the sequence never goes down.
+lemma fn fib_nonneg(n: Int)
+    requires 0 <= n
+    ensures fib(n) >= 0
+    decreases n
+{
+    if n >= 2 {
+        fib_nonneg(n - 1)
+        fib_nonneg(n - 2)
+    }
+}
+
+// Appending an index leaves the sum of the first n as it was.
+lemma fn total_push(at: [Int], k: Int, n: Int)
+    requires 0 <= n && n <= len(at)
+    ensures total(push(at, k), n) == total(at, n)
+    decreases n
+{
+    if n > 0 {
+        total_push(at, k, n - 1)
+    }
+}

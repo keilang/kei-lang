@@ -1,0 +1,148 @@
+// Task: multiply two natural numbers that are given as decimal digits, least
+// significant digit first.
+
+spec fn pow10(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { 10 * pow10(n - 1) }
+}
+
+// The number that the first n digits stand for.
+spec fn value(ds: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(ds) { 0 } else { value(ds, n - 1) + ds[n - 1] * pow10(n - 1) }
+}
+
+spec fn digits(ds: [Int]) -> Bool {
+    return forall i in 0..len(ds): 0 <= ds[i] && ds[i] <= 9
+}
+
+pub fn multiply(a: [Int], b: [Int]) -> [Int]
+    requires len(a) <= 100 && len(b) <= 100
+    requires digits(a) && digits(b)
+    ensures digits(result)
+    ensures value(result, len(result)) == value(a, len(a)) * value(b, len(b))
+{
+    let la = len(a)
+    let lb = len(b)
+    let n = la + lb
+    var acc = array(n, 0)
+    value_zero(acc, n)
+    for j in 0..lb
+        invariant len(acc) == n
+        invariant forall k in 0..n: 0 <= acc[k] && acc[k] <= 9
+        invariant forall k in la + j..n: acc[k] == 0
+        invariant value(acc, n) == value(a, la) * value(b, j)
+    {
+        let d = b[j]
+        var carry = 0
+        for i in 0..la
+            invariant len(acc) == n
+            invariant forall k in 0..n: 0 <= acc[k] && acc[k] <= 9
+            invariant forall k in la + j..n: acc[k] == 0
+            invariant 0 <= carry && carry <= 9
+            invariant value(acc, n) + carry * pow10(i + j) == value(a, la) * value(b, j) + value(a, i) * d * pow10(j)
+        {
+            let t = acc[i + j] + a[i] * d + carry
+            let q = t / 10
+            let r = t % 10
+            inner_step(acc, a, n, i, j, d, carry, q, r)
+            acc[i + j] = r
+            carry = q
+        }
+        value_update(acc, n, la + j, carry)
+        outer_step(a, b, j)
+        acc[la + j] = carry
+    }
+    return acc
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+lemma fn arith_pow(x: Int, x0: Int, y: Int, z: Int, z0: Int)
+    requires x == 10 * x0
+    requires z == 10 * z0
+    requires x0 * y == z0
+    ensures x * y == z
+{
+}
+
+// 10^i * 10^j == 10^s where s == i + j
+lemma fn pow_add(i: Int, j: Int, s: Int)
+    requires 0 <= i && 0 <= j && s == i + j
+    ensures pow10(i) * pow10(j) == pow10(s)
+    decreases i
+{
+    if i > 0 {
+        pow_add(i - 1, j, s - 1)
+        assert pow10(i) == 10 * pow10(i - 1)
+        assert pow10(s) == 10 * pow10(s - 1)
+        arith_pow(pow10(i), pow10(i - 1), pow10(j), pow10(s), pow10(s - 1))
+    }
+}
+
+// Replacing digit k changes the value of the first n digits by (v - xs[k]) * 10^k.
+lemma fn value_update(xs: [Int], n: Int, k: Int, v: Int)
+    requires 0 <= k && k < len(xs) && 0 <= n && n <= len(xs)
+    ensures k < n ==> value(xs with { [k] = v }, n) + xs[k] * pow10(k) == value(xs, n) + v * pow10(k)
+    ensures k >= n ==> value(xs with { [k] = v }, n) == value(xs, n)
+    decreases n
+{
+    if n > 0 {
+        value_update(xs, n - 1, k, v)
+    }
+}
+
+// Zero digits stand for zero.
+lemma fn value_zero(xs: [Int], n: Int)
+    requires 0 <= n && n <= len(xs)
+    requires forall k in 0..n: xs[k] == 0
+    ensures value(xs, n) == 0
+    decreases n
+{
+    if n > 0 {
+        value_zero(xs, n - 1)
+    }
+}
+
+lemma fn arith_inner(v0: Int, v1: Int, x: Int, p: Int, p1: Int, w0: Int, w1: Int, ai: Int, pi: Int, pj: Int, d: Int, c: Int, q: Int, r: Int)
+    requires v1 + x * p == v0 + r * p
+    requires p1 == 10 * p
+    requires w1 == w0 + ai * pi
+    requires pi * pj == p
+    requires 10 * q + r == x + ai * d + c
+    ensures v1 + q * p1 - w1 * d * pj == v0 + c * p - w0 * d * pj
+{
+    assert q * p1 == 10 * (q * p)
+    assert w1 * d * pj == w0 * d * pj + ai * d * (pi * pj)
+    assert ai * d * (pi * pj) == ai * d * p
+    assert 10 * (q * p) + r * p == x * p + ai * d * p + c * p
+}
+
+// One step of adding a * d * 10^j into acc.
+lemma fn inner_step(acc: [Int], a: [Int], n: Int, i: Int, j: Int, d: Int, c: Int, q: Int, r: Int)
+    requires 0 <= i && i < len(a) && 0 <= j && i + j < n && n <= len(acc)
+    requires 10 * q + r == acc[i + j] + a[i] * d + c
+    ensures value(acc with { [i + j] = r }, n) + q * pow10(i + 1 + j) - value(a, i + 1) * d * pow10(j) == value(acc, n) + c * pow10(i + j) - value(a, i) * d * pow10(j)
+{
+    value_update(acc, n, i + j, r)
+    pow_add(i, j, i + j)
+    assert pow10(i + 1 + j) == 10 * pow10(i + j)
+    assert value(a, i + 1) == value(a, i) + a[i] * pow10(i)
+    arith_inner(value(acc, n), value(acc with { [i + j] = r }, n), acc[i + j], pow10(i + j), pow10(i + 1 + j), value(a, i), value(a, i + 1), a[i], pow10(i), pow10(j), d, c, q, r)
+}
+
+lemma fn arith_outer(x: Int, y1: Int, y0: Int, d: Int, p: Int)
+    requires y1 == y0 + d * p
+    ensures x * y1 == x * y0 + x * d * p
+{
+}
+
+lemma fn outer_step(a: [Int], b: [Int], j: Int)
+    requires 0 <= j && j < len(b)
+    ensures value(a, len(a)) * value(b, j + 1) == value(a, len(a)) * value(b, j) + value(a, len(a)) * b[j] * pow10(j)
+{
+    assert value(b, j + 1) == value(b, j) + b[j] * pow10(j)
+    arith_outer(value(a, len(a)), value(b, j + 1), value(b, j), b[j], pow10(j))
+}

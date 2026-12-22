@@ -1,0 +1,99 @@
+// Task: add a number to a binary heap that is stored in an array, where the
+// parent of position i is position (i - 1) / 2 and no number is smaller than
+// its parent.
+
+spec fn heap(xs: [Int]) -> Bool {
+    return forall i in 1..len(xs): xs[(i - 1) / 2] <= xs[i]
+}
+
+// How many of the first n numbers are v.
+spec fn count(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { count(xs, v, n - 1) + if xs[n - 1] == v { 1 } else { 0 } }
+}
+
+pub fn heap_push(xs: [Int], x: Int) -> [Int]
+    requires heap(xs)
+    ensures len(result) == len(xs) + 1
+    ensures heap(result)
+    ensures count(result, x, len(result)) == count(xs, x, len(xs)) + 1
+    ensures forall i in 0..len(xs): xs[i] != x ==> count(result, xs[i], len(result)) == count(xs, xs[i], len(xs))
+{
+    var a = push(xs, x)
+    push_one(xs, x, x, len(xs))
+    push_all(xs, x, len(xs))
+    var i = len(xs)
+    while i > 0 && a[(i - 1) / 2] > a[i]
+        invariant 0 <= i && i < len(a) && len(a) == len(xs) + 1
+        invariant forall j in 1..len(a): j != i ==> a[(j - 1) / 2] <= a[j]
+        invariant forall j in 1..len(a): i > 0 && (j - 1) / 2 == i ==> a[(i - 1) / 2] <= a[j]
+        invariant count(a, x, len(a)) == count(xs, x, len(xs)) + 1
+        invariant forall k in 0..len(xs): xs[k] != x ==> count(a, xs[k], len(a)) == count(xs, xs[k], len(xs))
+        decreases i
+    {
+        let p = (i - 1) / 2
+        let child = a[i]
+        let parent = a[p]
+        swap_one(a, a with { [p] = a[i], [i] = a[p] }, p, i, x, len(a))
+        swap_all(xs, len(xs), a, a with { [p] = a[i], [i] = a[p] }, p, i)
+        a[p] = child
+        a[i] = parent
+        i = p
+    }
+    return a
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+spec fn one(a: Int, v: Int) -> Int {
+    return if a == v { 1 } else { 0 }
+}
+
+// Appending x does not change the counts of a prefix.
+lemma fn push_one(xs: [Int], x: Int, v: Int, n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures count(push(xs, x), v, n) == count(xs, v, n)
+    decreases n
+{
+    if n > 0 {
+        push_one(xs, x, v, n - 1)
+    }
+}
+
+lemma fn push_all(xs: [Int], x: Int, m: Int)
+    requires 0 <= m && m <= len(xs)
+    ensures forall k in 0..m: count(push(xs, x), xs[k], len(xs)) == count(xs, xs[k], len(xs))
+    decreases m
+{
+    if m > 0 {
+        push_all(xs, x, m - 1)
+        push_one(xs, x, xs[m - 1], len(xs))
+    }
+}
+
+// The counts of a prefix when b is a with positions p and i swapped.
+lemma fn swap_one(a: [Int], b: [Int], p: Int, i: Int, v: Int, n: Int)
+    requires 0 <= p && p < i && i < len(a) && 0 <= n && n <= len(a)
+    requires len(b) == len(a) && b[p] == a[i] && b[i] == a[p]
+    requires forall k in 0..len(a): k != p && k != i ==> b[k] == a[k]
+    ensures count(b, v, n) == count(a, v, n) + (if p < n && n <= i { one(a[i], v) - one(a[p], v) } else { 0 })
+    decreases n
+{
+    if n > 0 {
+        swap_one(a, b, p, i, v, n - 1)
+    }
+}
+
+lemma fn swap_all(vs: [Int], m: Int, a: [Int], b: [Int], p: Int, i: Int)
+    requires 0 <= p && p < i && i < len(a) && 0 <= m && m <= len(vs)
+    requires len(b) == len(a) && b[p] == a[i] && b[i] == a[p]
+    requires forall k in 0..len(a): k != p && k != i ==> b[k] == a[k]
+    ensures forall k in 0..m: count(b, vs[k], len(b)) == count(a, vs[k], len(a))
+    decreases m
+{
+    if m > 0 {
+        swap_all(vs, m - 1, a, b, p, i)
+        swap_one(a, b, p, i, vs[m - 1], len(a))
+    }
+}

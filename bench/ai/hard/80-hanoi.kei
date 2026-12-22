@@ -1,0 +1,189 @@
+// Task: the tower of Hanoi. Move n disks from the first of three pegs to the
+// last one, one disk at a time, and never put a disk on a smaller one.
+
+// The disks on a peg from top to bottom, each given by its size.
+pub enum Peg { Empty, Disk(Int, Peg) }
+
+pub struct Pegs { a: Peg, b: Peg, c: Peg }
+
+// Moves of the top disk of one peg to another one; the pegs are 0, 1 and 2.
+pub enum Moves { Done, Move(Int, Int, Moves) }
+
+spec fn peg(s: Pegs, i: Int) -> Peg {
+    return if i == 0 { s.a } else if i == 1 { s.b } else { s.c }
+}
+
+spec fn put(s: Pegs, i: Int, p: Peg) -> Pegs {
+    return if i == 0 { Pegs { a: p, b: s.b, c: s.c } } else if i == 1 { Pegs { a: s.a, b: p, c: s.c } } else { Pegs { a: s.a, b: s.b, c: p } }
+}
+
+spec fn fits(size: Int, p: Peg) -> Bool {
+    return match p {
+        Empty => true,
+        Disk(top, rest) => size < top,
+    }
+}
+
+spec fn move(s: Pegs, from: Int, to: Int) -> Option<Pegs> {
+    return match peg(s, from) {
+        Disk(size, rest) => if from != to && 0 <= from && from <= 2 && 0 <= to && to <= 2 && fits(size, peg(s, to)) { Some(put(put(s, from, rest), to, Disk(size, peg(s, to)))) } else { None },
+        Empty => None,
+    }
+}
+
+// The pegs after all moves, or None if one of them is not allowed.
+spec fn run(m: Moves, s: Pegs) -> Option<Pegs>
+    decreases m
+{
+    return match m {
+        Done => Some(s),
+        Move(from, to, rest) => match move(s, from, to) {
+            Some(t) => run(rest, t),
+            None => None,
+        },
+    }
+}
+
+// The disks 1 to n, the smallest on top, on the disks of `under`.
+spec fn tower(n: Int, under: Peg) -> Peg
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { under } else { tower(n - 1, Disk(n, under)) }
+}
+
+pub fn solve(n: Int) -> Moves
+    requires 0 <= n && n <= 10
+    ensures run(result, Pegs { a: tower(n, Empty), b: Empty, c: Empty }) == Some(Pegs { a: Empty, b: Empty, c: tower(n, Empty) })
+{
+    let all = steps(n, 0, 2, Done)
+    same_end(all, moves(n, 0, 2, Done), arrange(0, 2, tower(n, Empty), Empty, Empty), n)
+    brings(n, 0, 2, Done, Empty, Empty, Empty, n)
+    assert solves(Done, arrange(0, 2, Empty, tower(n, Empty), Empty), n)
+    return all
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// The moves that bring the disks 1 to n from peg `from` to peg `to`, followed
+// by the moves `next`.
+spec fn moves(n: Int, from: Int, to: Int, next: Moves) -> Moves
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { next } else { moves(n - 1, from, 3 - from - to, Move(from, to, moves(n - 1, 3 - from - to, to, next))) }
+}
+
+fn steps(n: Int, from: Int, to: Int, next: Moves) -> Moves
+    requires 0 <= n && n <= 10
+    requires 0 <= from && from <= 2 && 0 <= to && to <= 2 && from != to
+    ensures result == moves(n, from, to, next)
+    decreases n
+{
+    if n == 0 {
+        return next
+    }
+    let via = 3 - from - to
+    let last = steps(n - 1, via, to, next)
+    let all = steps(n - 1, from, via, Move(from, to, last))
+    same_next(all, n - 1, from, via, Move(from, to, last), Move(from, to, moves(n - 1, via, to, next)))
+    return all
+}
+
+// `==` on a recursive type compares the values part by part, so a proof does
+// not know by itself that it is transitive or that equal moves have equal ends.
+lemma fn transitive(a: Moves, b: Moves, c: Moves)
+    requires a == b && b == c
+    ensures a == c
+    decreases a
+{
+    match a {
+        Done => {}
+        Move(i, j, x) => {
+            match b {
+                Done => {}
+                Move(k, l, y) => {
+                    match c {
+                        Done => {}
+                        Move(m, n, z) => {
+                            transitive(x, y, z)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+lemma fn same_next(m: Moves, n: Int, from: Int, to: Int, a: Moves, b: Moves)
+    requires m == moves(n, from, to, a) && a == b
+    ensures m == moves(n, from, to, b)
+    decreases if n > 0 { n } else { 0 }
+{
+    if n <= 0 {
+        transitive(m, a, b)
+    } else {
+        let via = 3 - from - to
+        same_next(moves(n - 1, via, to, a), n - 1, via, to, a, b)
+        same_next(m, n - 1, from, via, Move(from, to, moves(n - 1, via, to, a)), Move(from, to, moves(n - 1, via, to, b)))
+    }
+}
+
+// The pegs with `f` on peg `from`, `t` on peg `to` and `v` on the third one.
+spec fn arrange(from: Int, to: Int, f: Peg, t: Peg, v: Peg) -> Pegs {
+    return Pegs {
+        a: if from == 0 { f } else if to == 0 { t } else { v },
+        b: if from == 1 { f } else if to == 1 { t } else { v },
+        c: if from == 2 { f } else if to == 2 { t } else { v },
+    }
+}
+
+// The moves `m` are allowed on the pegs `s` and end with nothing but the disks
+// 1 to goal on the last peg.
+spec fn solves(m: Moves, s: Pegs, goal: Int) -> Bool {
+    return run(m, s) == Some(Pegs { a: Empty, b: Empty, c: tower(goal, Empty) })
+}
+
+lemma fn same_end(a: Moves, b: Moves, s: Pegs, goal: Int)
+    requires a == b
+    ensures solves(a, s, goal) == solves(b, s, goal)
+    decreases a
+{
+    match a {
+        Done => {}
+        Move(from, to, x) => {
+            match b {
+                Done => {}
+                Move(i, j, y) => {
+                    match move(s, from, to) {
+                        Some(t) => {
+                            assert solves(a, s, goal) == solves(x, t, goal)
+                            assert solves(b, s, goal) == solves(y, t, goal)
+                            same_end(x, y, t, goal)
+                        }
+                        None => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+// `f`, `t` and `v` are the larger disks that lie on `from`, `to` and the third
+// peg. From there, `moves` solves the puzzle of `goal` disks exactly if `next`
+// does once the disks 1 to n are on `to`.
+lemma fn brings(n: Int, from: Int, to: Int, next: Moves, f: Peg, t: Peg, v: Peg, goal: Int)
+    requires 0 <= n
+    requires 0 <= from && from <= 2 && 0 <= to && to <= 2 && from != to
+    requires fits(n, f) && fits(n, t) && fits(n, v)
+    ensures solves(moves(n, from, to, next), arrange(from, to, tower(n, f), t, v), goal) == solves(next, arrange(from, to, f, tower(n, t), v), goal)
+    decreases n
+{
+    if n > 0 {
+        let via = 3 - from - to
+        // disk n is on `to` already while the smaller disks follow it from `via`
+        let last = moves(n - 1, via, to, next)
+        brings(n - 1, via, to, next, v, Disk(n, t), f, goal)
+        assert solves(Move(from, to, last), arrange(from, via, Disk(n, f), tower(n - 1, v), t), goal) == solves(last, arrange(via, to, tower(n - 1, v), Disk(n, t), f), goal)
+        // disk n is still on `from` while the smaller disks go to `via`
+        brings(n - 1, from, via, Move(from, to, last), Disk(n, f), v, t, goal)
+    }
+}

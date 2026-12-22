@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Kei vericoding benchmark: make prompts from the tasks and score answers.
 
-A task is a Kei file under bench/ai/tasks/ with a reference solution. The
-prompt keeps its comments, types, imports, spec fns and the signature and
-contract of every `pub fn`, and drops every body the model has to write
-(plus private helpers and lemmas, which are part of the reference proof).
+A task is a Kei file under bench/ai/tasks/ or bench/ai/hard/ with a reference
+solution. The prompt keeps its comments, types, imports, spec fns and the
+signature and contract of every `pub fn`, and drops every body the model has
+to write (plus private helpers and lemmas, which are part of the reference
+proof). Definitions that only the reference proof uses follow the line PROOF
+below.
 
 An answer passes when `kei cert --strict` on it reports `ok`, and every
 public function the task asks for
 
   * exists with the same signature, requires and ensures (a `decreases`
     clause may be added),
-  * reaches the level the reference reaches (normally "proved+tested"),
+  * reaches at least the level of the reference (normally "proved+tested"),
 
 and every spec fn, type and contract-free public function the task gives
 is unchanged, with no escapes, assumptions or externs.
@@ -21,16 +23,19 @@ is unchanged, with no escapes, assumptions or externs.
                                        score an answer file; --frozen leaves
                                        contract checks to `kei spec-lock`
   score.py selftest [TASK...] [--frozen]
-                                       check every reference scores as passing;
+                                       check that every reference scores as
+                                       passing (by default those in tasks/);
                                        --frozen: also against its own frozen
                                        contracts
-  score.py list                        list the task names
+  score.py list                        list the task names in tasks/
 """
 
+import functools
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -38,7 +43,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TASKS = os.path.join(HERE, "tasks")
+HARD = os.path.join(HERE, "hard")
 ROOT = os.path.dirname(os.path.dirname(HERE))
+PROOF = "// The rest belongs to the reference proof: a prompt leaves it out."
+# the levels of a certificate, from the weakest to the strongest
+LEVELS = ("failed", "unverified", "tested", "proved(lean)", "proved(lean)+tested", "proved", "proved+tested")
 
 
 def kei():
@@ -52,9 +61,10 @@ def kei():
 def task_path(name):
     if os.path.exists(name):
         return name
-    for f in sorted(os.listdir(TASKS)):
-        if f == name or f == name + ".kei" or f.startswith(name + "-"):
-            return os.path.join(TASKS, f)
+    for folder in (TASKS, HARD):
+        for f in sorted(os.listdir(folder)):
+            if f == name or f == name + ".kei" or f.startswith(name + "-"):
+                return os.path.join(folder, f)
     sys.exit(f"no task {name!r}")
 
 
@@ -94,6 +104,13 @@ def items(src):
     return out
 
 
+def split_reference(path):
+    """A reference: what the task gives, and what only its proof needs."""
+    with open(path) as f:
+        given, _, proof = f.read().partition(PROOF)
+    return given, proof
+
+
 def has_contract(lines):
     return any(re.match(r"\s+(requires|ensures)\b", l) for l in lines)
 
@@ -109,9 +126,8 @@ def strip_body(lines):
 
 
 def prompt_text(path, with_spec=False):
-    src = open(path).read()
     kept = []
-    for kind, pub, lines in items(src):
+    for kind, pub, lines in items(split_reference(path)[0]):
         if kind in ("lemma fn", "example"):
             continue
         if kind == "fn":
@@ -142,12 +158,31 @@ def prompt_text(path, with_spec=False):
 # --- scoring ---------------------------------------------------------------
 
 
-def cert(path):
-    r = subprocess.run([kei(), "cert", "--strict", path], capture_output=True, text=True)
+def run_kei(args, cwd=None, seconds=None):
+    """kei's standard output and standard error, or None if it did not finish
+    in time. The solvers it starts outlive it when it alone is killed, so
+    this stops the whole group."""
+    p = subprocess.Popen([kei()] + args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
-        return json.loads(r.stdout)
+        return p.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        return None
+
+
+def cert(path, seconds=None):
+    done = run_kei(["cert", "--strict", path], seconds=seconds)
+    try:
+        return json.loads(done[0] if done else "")
     except json.JSONDecodeError:
-        return {"ok": False, "functions": [], "definitions": [], "diagnostics": [{"message": (r.stdout + r.stderr).strip()[-2000:]}]}
+        why = "".join(done).strip()[-2000:] if done else f"not finished in {seconds} seconds"
+        return {"ok": False, "functions": [], "definitions": [], "diagnostics": [{"message": why}]}
+
+
+@functools.lru_cache(maxsize=None)
+def reference(task):
+    return cert(task)
 
 
 def same_file(a, b):
@@ -163,19 +198,21 @@ def contract_key(c):
     return [l.strip() for l in c["text"] if not l.strip().startswith("decreases")]
 
 
-def required(ref):
+def required(task, ref):
     """What an answer must reproduce, read from the reference certificate."""
+    own = re.findall(r"^(?:pub )?(?:opaque )?(?:spec fn|fn|struct|enum|type) (\w+)", split_reference(task)[1], re.M)
     fns = {}
     given = {}
     for f in ref["functions"]:
-        if not f.get("public") or f.get("kind") not in ("function",):
+        if not f.get("public") or f.get("kind") not in ("function",) or f["name"] in own:
             continue
         c = f["contract"]
         if c["requires"] == 0 and c["ensures"] == 0:
             given[f["name"]] = f["body_hash"]
         else:
             fns[f["name"]] = (contract_key(c), f["level"])
-    defs = {d["name"]: d["hash"] for d in ref.get("definitions", [])}
+    # function literals are named after their place, and only bodies have them
+    defs = {d["name"]: d["hash"] for d in ref.get("definitions", []) if d["name"] not in own and not re.match(r"(pre_of_)?lambda_\d", d["name"])}
     return fns, given, defs
 
 
@@ -192,25 +229,26 @@ def frozen_copy(task, answer, tmp):
     return dst
 
 
-def score(task, answer, frozen=False, ref=None):
-    """Scores an answer. `ref` is the reference's certificate, if it is at hand."""
+def score(task, answer, frozen=False, seconds=None):
     if frozen:
         with tempfile.TemporaryDirectory() as tmp:
-            return score_with(task, frozen_copy(task, answer, tmp), True, ref)
-    return score_with(task, answer, False, ref)
+            return score_with(task, frozen_copy(task, answer, tmp), True, seconds)
+    return score_with(task, answer, False, seconds)
 
 
-def score_with(task, answer, frozen, ref):
-    ref = ref or cert(task)
+def score_with(task, answer, frozen, seconds):
+    ref = reference(task)
     if not ref.get("ok"):
         return {"task": os.path.basename(task), "pass": False, "problems": ["reference does not pass: " + json.dumps(ref.get("diagnostics"))[:500]]}
-    fns, given, defs = required(ref)
+    fns, given, defs = required(task, ref)
     # a reference scored as its own answer (selftest) has one certificate
-    got = ref if same_file(task, answer) else cert(answer)
+    got = ref if same_file(task, answer) else cert(answer, seconds)
     problems = []
     if not got.get("ok"):
         msgs = [d.get("message", "") for d in got.get("diagnostics", [])][:5]
         problems.append("kei cert --strict is not ok: " + "; ".join(msgs))
+        if not got.get("functions"):  # it does not compile, or kei did not finish
+            return {"task": os.path.basename(task), "pass": False, "problems": problems}
     for key in ("escapes", "assumed", "trusted_externs"):
         if got.get(key):
             problems.append(f"{key}: {got[key]}")
@@ -222,7 +260,8 @@ def score_with(task, answer, frozen, ref):
             continue
         if not frozen and contract_key(f["contract"]) != h:
             problems.append(f"contract of {name} changed")
-        if f["level"] != level:
+        # tests that take too long leave a reference at "proved": more is welcome
+        if LEVELS.index(f["level"]) < LEVELS.index(level):
             problems.append(f"{name} is {f['level']}, needs {level}")
         if f.get("diverges"):
             problems.append(f"{name} may not terminate")
@@ -243,8 +282,7 @@ def selftest(names, frozen=False):
     paths = [task_path(n) for n in (names or task_names())]
 
     def results_of(path):
-        ref = cert(path)
-        return [score(path, path, f, ref) for f in ([False, True] if frozen else [False])]
+        return [score(path, path, f) for f in ([False, True] if frozen else [False])]
 
     # half the cores: each `kei cert` runs the solver in parallel itself
     with ThreadPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) // 2)) as ex:

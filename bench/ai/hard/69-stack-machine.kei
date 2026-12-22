@@ -1,0 +1,137 @@
+// Task: compile an expression to code for a machine with a stack, so that
+// running the code leaves the value of the expression on the empty stack.
+
+pub enum Expr { Num(Int), Least(Expr, Expr), Most(Expr, Expr) }
+
+// A list of instructions: push a number, or replace the two numbers on top
+// of the stack by the smaller or the larger one.
+pub enum Code { End, Push(Int, Code), Min(Code), Max(Code) }
+
+pub enum Stack { Empty, Cell(Int, Stack) }
+
+spec fn lesser(a: Int, b: Int) -> Int {
+    return if a < b { a } else { b }
+}
+
+spec fn greater(a: Int, b: Int) -> Int {
+    return if a < b { b } else { a }
+}
+
+spec fn eval(e: Expr) -> Int
+    decreases e
+{
+    return match e {
+        Num(n) => n,
+        Least(a, b) => lesser(eval(a), eval(b)),
+        Most(a, b) => greater(eval(a), eval(b)),
+    }
+}
+
+// The stack with its two top numbers replaced by one: the smaller one if
+// `least`, else the larger one. A stack with fewer numbers stays as it is.
+spec fn combine(s: Stack, least: Bool) -> Stack {
+    return match s {
+        Empty => Empty,
+        Cell(b, t) => match t {
+            Empty => s,
+            Cell(a, u) => Cell(if least { lesser(a, b) } else { greater(a, b) }, u),
+        },
+    }
+}
+
+spec fn run(c: Code, s: Stack) -> Stack
+    decreases c
+{
+    return match c {
+        End => s,
+        Push(n, rest) => run(rest, Cell(n, s)),
+        Min(rest) => run(rest, combine(s, true)),
+        Max(rest) => run(rest, combine(s, false)),
+    }
+}
+
+pub fn compile(e: Expr) -> Code
+    ensures run(result, Empty) == Cell(eval(e), Empty)
+{
+    var todo = Least(Num(0), e)
+    var code = End
+    weight_positive(todo)
+    while !(todo is Num)
+        invariant run(code, values(todo)) == Cell(eval(e), Empty)
+        invariant 0 < weight(todo)
+        decreases weight(todo)
+    {
+        match todo {
+            Num(n) => {}
+            Least(under, top) => {
+                match top {
+                    Num(n) => {
+                        code = Push(n, code)
+                        todo = under
+                    }
+                    Least(a, b) => {
+                        assert eval(top) == lesser(eval(a), eval(b))
+                        weight_positive(b)
+                        code = Min(code)
+                        todo = Least(Least(under, a), b)
+                    }
+                    Most(a, b) => {
+                        assert eval(top) == greater(eval(a), eval(b))
+                        weight_positive(b)
+                        code = Max(code)
+                        todo = Least(Least(under, a), b)
+                    }
+                }
+            }
+            // the loop never builds this node, and it means the same
+            Most(under, top) => { todo = Least(under, top) }
+        }
+        weight_positive(todo)
+    }
+    return code
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// `compile` keeps the expressions it still has to compile in one tree, as
+// the right operands of the nodes down its left side. This is the stack of
+// their values, with the right operand of the root on top. The operators of
+// these nodes and the number at the end of the left side do not matter.
+spec fn values(todo: Expr) -> Stack
+    decreases todo
+{
+    return match todo {
+        Num(n) => Empty,
+        Least(under, top) => Cell(eval(top), values(under)),
+        Most(under, top) => Cell(eval(top), values(under)),
+    }
+}
+
+// A bound on the steps `compile` still has to take. A right operand counts
+// twice, so moving a part of it to the left makes the tree lighter.
+spec fn weight(e: Expr) -> Int
+    decreases e
+{
+    return match e {
+        Num(n) => 1,
+        Least(a, b) => weight(a) + 2 * weight(b),
+        Most(a, b) => 1 + weight(a) + 2 * weight(b),
+    }
+}
+
+lemma fn weight_positive(e: Expr)
+    ensures 0 < weight(e)
+    decreases e
+{
+    match e {
+        Num(n) => {}
+        Least(a, b) => {
+            weight_positive(a)
+            weight_positive(b)
+        }
+        Most(a, b) => {
+            weight_positive(a)
+            weight_positive(b)
+        }
+    }
+}

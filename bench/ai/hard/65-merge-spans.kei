@@ -1,0 +1,105 @@
+// Task: merge spans of numbers that are sorted by their start. The result
+// covers the same numbers with spans that are in order and neither overlap
+// nor touch.
+
+// The numbers x with lo <= x && x < hi.
+pub struct Span { lo: Int, hi: Int }
+
+spec fn covers(spans: [Span], x: Int) -> Bool {
+    return exists i in 0..len(spans): spans[i].lo <= x && x < spans[i].hi
+}
+
+pub fn merge(spans: [Span]) -> [Span]
+    requires len(spans) <= 1000
+    requires forall i in 0..len(spans): 0 <= spans[i].lo && spans[i].lo < spans[i].hi && spans[i].hi <= 1000
+    requires forall i in 1..len(spans): spans[i - 1].lo <= spans[i].lo
+    ensures forall i in 0..len(result): result[i].lo < result[i].hi
+    ensures forall i in 1..len(result): result[i - 1].hi < result[i].lo
+    ensures forall x in 0..1000: covers(result, x) == covers(spans, x)
+{
+    var out: [Span] = []
+    if len(spans) == 0 {
+        return out
+    }
+    // the last span of the result so far; the next spans may still extend it
+    var cur = spans[0]
+    for i in 1..len(spans)
+        invariant cur.lo < cur.hi && cur.lo <= spans[i - 1].lo
+        invariant forall j in 0..len(out): out[j].lo < out[j].hi
+        invariant forall j in 1..len(out): out[j - 1].hi < out[j].lo
+        invariant len(out) > 0 ==> out[len(out) - 1].hi < cur.lo
+        invariant forall x in 0..1000: (covered_by(out, len(out), x) || (cur.lo <= x && x < cur.hi)) == covered_by(spans, i, x)
+    {
+        let s = spans[i]
+        if s.lo > cur.hi {
+            push_keeps(out, cur, len(out))
+            out = push(out, cur)
+            cur = s
+        } else if s.hi > cur.hi {
+            cur.hi = s.hi
+        }
+    }
+    push_keeps(out, cur, len(out))
+    out = push(out, cur)
+    same_cover(out, spans, 1000)
+    return out
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// x is in one of the first n spans: `covers` for a prefix, as a recursion.
+// Unlike `covers`, it gives the prover a term with x in it to look for.
+spec fn covered_by(spans: [Span], n: Int, x: Int) -> Bool
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(spans) { false } else { covered_by(spans, n - 1, x) || (spans[n - 1].lo <= x && x < spans[n - 1].hi) }
+}
+
+// Appending a span leaves what the first n spans cover unchanged.
+lemma fn push_keeps(spans: [Span], s: Span, n: Int)
+    requires 0 <= n && n <= len(spans)
+    ensures forall x in 0..1000: covered_by(push(spans, s), n, x) == covered_by(spans, n, x)
+    decreases n
+{
+    if n > 0 {
+        push_keeps(spans, s, n - 1)
+    }
+}
+
+// The recursion agrees with the quantifier on every prefix.
+lemma fn prefix_covers(spans: [Span], n: Int)
+    requires 0 <= n && n <= len(spans)
+    ensures forall x in 0..1000: covered_by(spans, n, x) == (exists i in 0..n: spans[i].lo <= x && x < spans[i].hi)
+    decreases n
+{
+    if n > 0 {
+        prefix_covers(spans, n - 1)
+    }
+}
+
+// The induction step of `same_cover`. It is a lemma of its own because the
+// solver decides it only when `covered_by` is not around.
+lemma fn one_more(a: [Span], b: [Span], k: Int)
+    requires 0 < k && k <= 1000
+    requires forall x in 0..k - 1: covers(a, x) == covers(b, x)
+    requires covers(a, k - 1) == covers(b, k - 1)
+    ensures forall x in 0..k: covers(a, x) == covers(b, x)
+{
+}
+
+// Arrays that agree on the recursion agree on `covers`, for the numbers
+// below k.
+lemma fn same_cover(a: [Span], b: [Span], k: Int)
+    requires 0 <= k && k <= 1000
+    requires forall x in 0..1000: covered_by(a, len(a), x) == covered_by(b, len(b), x)
+    ensures forall x in 0..k: covers(a, x) == covers(b, x)
+    decreases k
+{
+    if k > 0 {
+        same_cover(a, b, k - 1)
+        prefix_covers(a, len(a))
+        prefix_covers(b, len(b))
+        assert covered_by(a, len(a), k - 1) == covered_by(b, len(b), k - 1)
+        one_more(a, b, k)
+    }
+}

@@ -1,0 +1,74 @@
+// Task: compute the greatest common divisor g of a and b together with
+// numbers x and y such that a * x + b * y == g. (A common divisor of this
+// form is the greatest one.)
+
+pub struct Bezout { g: Int, x: Int, y: Int }
+
+pub fn bezout(a: Int, b: Int) -> Bezout
+    requires 0 <= a && a <= 1000000 && 0 <= b && b <= 1000000
+    requires a + b > 0
+    ensures result.g > 0 && a % result.g == 0 && b % result.g == 0
+    ensures a * result.x + b * result.y == result.g
+    decreases b
+{
+    return ext(a, b)
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+lemma fn div_comb(a: Int, b: Int, r: Int, q: Int, g: Int)
+    requires g > 0 && 0 <= b && 0 <= r && 0 <= q && a == q * b + r
+    requires b % g == 0 && r % g == 0
+    ensures a % g == 0
+{
+    let k1 = b / g
+    let k2 = r / g
+    assert b == g * k1
+    assert r == g * k2
+    assert a == g * (q * k1 + k2)
+}
+
+lemma fn bound(q: Int, y: Int, b: Int, x: Int, r: Int)
+    requires 0 <= q && 0 <= b && -b <= y && y <= b && 0 <= r && -r <= x && x <= r
+    ensures -(q * b + r) <= x - q * y && x - q * y <= q * b + r
+{
+    assert q * y <= q * b
+    assert -(q * b) <= q * y
+}
+
+fn ext(a: Int, b: Int) -> Bezout
+    requires 0 <= a && a <= 1000000 && 0 <= b && b <= 1000000
+    requires a + b > 0
+    ensures result.g > 0 && a % result.g == 0 && b % result.g == 0
+    ensures a * result.x + b * result.y == result.g
+    ensures b == 0 ==> result.x == 1 && result.y == 0
+    ensures -1000000 <= result.x && result.x <= 1000000
+    ensures -1000000 <= result.y && result.y <= 1000000
+    ensures b > 0 ==> -b <= result.x && result.x <= b
+    ensures a > 0 ==> -a <= result.y && result.y <= a
+    ensures a == 0 ==> -1 <= result.y && result.y <= 1
+    decreases b
+{
+    if b == 0 {
+        return Bezout { g: a, x: 1, y: 0 }
+    }
+    let q = a / b
+    let r = a % b
+    assert a == q * b + r
+    assert 0 <= r && r < b
+    assert 0 <= q && q <= a
+    let s = ext(b, r)
+    div_comb(a, b, r, q, s.g)
+    var ny = 0
+    if r == 0 {
+        assert s.x == 1 && s.y == 0
+        ny = 1
+    } else {
+        bound(q, s.y, b, s.x, r)
+        assert -a <= s.x - q * s.y && s.x - q * s.y <= a
+        ny = s.x - q * s.y
+    }
+    assert ny == s.x - q * s.y
+    assert a * s.y + b * ny == b * s.x + r * s.y
+    return Bezout { g: s.g, x: s.y, y: ny }
+}

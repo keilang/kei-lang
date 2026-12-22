@@ -1,0 +1,263 @@
+// Task: every pair of a[e] and b[e] joins two of the nodes 0..n. Either give
+// each node one of two colors so that no pair joins nodes of the same color,
+// or find a closed walk with an odd number of steps, which shows that there
+// are no such colors.
+
+pub enum Answer { Colors([Bool]), Walk([Int]) }
+
+spec fn pairs(n: Int, a: [Int], b: [Int]) -> Bool {
+    return len(a) == len(b)
+        && (forall e in 0..len(a): 0 <= a[e] && a[e] < n)
+        && (forall e in 0..len(b): 0 <= b[e] && b[e] < n)
+}
+
+spec fn joined(a: [Int], b: [Int], x: Int, y: Int) -> Bool {
+    return exists e in 0..len(a): a[e] == x && b[e] == y || a[e] == y && b[e] == x
+}
+
+// Each node is joined to the next one, and the last one to the first.
+spec fn odd_walk(a: [Int], b: [Int], walk: [Int]) -> Bool {
+    return len(walk) % 2 == 1
+        && (forall i in 0..len(walk) - 1: joined(a, b, walk[i], walk[i + 1]))
+        && joined(a, b, walk[len(walk) - 1], walk[0])
+}
+
+pub fn color(n: Int, a: [Int], b: [Int]) -> Answer
+    requires 1 <= n && n <= 100 && pairs(n, a, b)
+    ensures match result { Colors(c) => len(c) == n && forall e in 0..len(a): c[a[e]] != c[b[e]], Walk(walk) => odd_walk(a, b, walk) }
+{
+    let start = Forest { d: array(n, -1), p: array(n, 0), r: array(n, 0) }
+    unv_range(start.d, n)
+    let f = grow(n, a, b, start, 0)
+    for e in 0..len(a)
+        invariant forall j in 0..e: f.d[a[j]] % 2 != f.d[b[j]] % 2
+    {
+        if f.d[a[e]] % 2 == f.d[b[e]] % 2 {
+            return Walk(make_walk(n, a, b, f, e))
+        }
+    }
+    var c: [Bool] = []
+    for i in 0..n
+        invariant len(c) == i
+        invariant forall j in 0..i: c[j] == (f.d[j] % 2 == 1)
+    {
+        c = push(c, f.d[i] % 2 == 1)
+    }
+    return Colors(c)
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// `joined` as a plain name, to keep its quantifier out of most proofs.
+opaque spec fn link(a: [Int], b: [Int], x: Int, y: Int) -> Bool {
+    return len(a) == len(b) && joined(a, b, x, y)
+}
+
+lemma fn link_edge(a: [Int], b: [Int], e: Int)
+    requires len(a) == len(b) && 0 <= e && e < len(a)
+    ensures link(a, b, a[e], b[e]) && link(a, b, b[e], a[e])
+{
+    reveal link
+}
+
+lemma fn link_sym(a: [Int], b: [Int], x: Int, y: Int)
+    requires link(a, b, x, y)
+    ensures link(a, b, y, x)
+{
+    reveal link
+}
+
+lemma fn link_joined(a: [Int], b: [Int], x: Int, y: Int)
+    requires len(a) == len(b) && link(a, b, x, y)
+    ensures joined(a, b, x, y)
+{
+    reveal link
+}
+
+// the first k steps of the walk, by induction
+lemma fn steps_joined(a: [Int], b: [Int], w: [Int], k: Int)
+    requires len(a) == len(b) && 0 <= k && k < len(w)
+    requires forall i in 0..len(w) - 1: link(a, b, w[i], w[i + 1])
+    ensures forall i in 0..k: joined(a, b, w[i], w[i + 1])
+    decreases k
+{
+    if k > 0 {
+        steps_joined(a, b, w, k - 1)
+        let m = k - 1
+        assert link(a, b, w[m], w[m + 1])
+        link_joined(a, b, w[m], w[m + 1])
+    }
+}
+
+lemma fn walk_done(a: [Int], b: [Int], w: [Int])
+    requires len(a) == len(b) && len(w) % 2 == 1
+    requires forall i in 0..len(w) - 1: link(a, b, w[i], w[i + 1])
+    requires link(a, b, w[len(w) - 1], w[0])
+    ensures odd_walk(a, b, w)
+{
+    steps_joined(a, b, w, len(w) - 1)
+    link_joined(a, b, w[len(w) - 1], w[0])
+}
+
+// A forest over the visited nodes: depth (-1 if not visited), parent, root.
+struct Forest { d: [Int], p: [Int], r: [Int] }
+
+// the number of nodes below k that are not visited
+spec fn unv(d: [Int], k: Int) -> Int
+    decreases if k > 0 { k } else { 0 }
+{
+    return if k <= 0 || k > len(d) { 0 } else { unv(d, k - 1) + (if d[k - 1] < 0 { 1 } else { 0 }) }
+}
+
+lemma fn unv_range(d: [Int], k: Int)
+    requires 0 <= k && k <= len(d)
+    ensures 0 <= unv(d, k) && unv(d, k) <= k
+    decreases k
+{
+    if k > 0 {
+        unv_range(d, k - 1)
+    }
+}
+
+lemma fn unv_set(d: [Int], v: Int, x: Int, k: Int)
+    requires 0 <= v && v < len(d) && d[v] < 0 && x >= 0
+    requires 0 <= k && k <= len(d)
+    ensures unv(d with { [v] = x }, k) == unv(d, k) - (if v < k { 1 } else { 0 })
+    decreases k
+{
+    if k > 0 {
+        unv_set(d, v, x, k - 1)
+    }
+}
+
+spec fn tree_ok(n: Int, a: [Int], b: [Int], f: Forest) -> Bool {
+    return len(f.d) == n && len(f.p) == n && len(f.r) == n
+        && (forall v in 0..n: -1 <= f.d[v] && f.d[v] <= n - unv(f.d, n))
+        && (forall v in 0..n: f.d[v] == 0 ==> f.r[v] == v)
+        && (forall v in 0..n: f.d[v] > 0 ==> 0 <= f.p[v] && f.p[v] < n && f.d[f.p[v]] == f.d[v] - 1 && f.r[f.p[v]] == f.r[v] && link(a, b, v, f.p[v]))
+}
+
+// Joined visited nodes share a root; a visited node joined to one that is
+// not visited belongs to the current root.
+spec fn edges_ok(n: Int, a: [Int], b: [Int], f: Forest, cur: Int) -> Bool {
+    return pairs(n, a, b) && len(f.d) == n && len(f.r) == n
+        && (forall e in 0..len(a): (f.d[a[e]] >= 0 && f.d[b[e]] >= 0 ==> f.r[a[e]] == f.r[b[e]])
+            && (f.d[a[e]] >= 0 && f.d[b[e]] < 0 ==> f.r[a[e]] == cur)
+            && (f.d[a[e]] < 0 && f.d[b[e]] >= 0 ==> f.r[b[e]] == cur))
+}
+
+fn add_child(n: Int, a: [Int], b: [Int], f: Forest, cur: Int, u: Int, v: Int) -> Forest
+    requires 1 <= n && n <= 100 && tree_ok(n, a, b, f) && edges_ok(n, a, b, f, cur)
+    requires 0 <= u && u < n && 0 <= v && v < n
+    requires f.d[u] >= 0 && f.d[v] < 0 && f.r[u] == cur && link(a, b, v, u)
+    ensures tree_ok(n, a, b, result) && edges_ok(n, a, b, result, cur)
+    ensures unv(result.d, n) == unv(f.d, n) - 1
+{
+    unv_range(f.d, n)
+    let x = f.d[u] + 1
+    unv_set(f.d, v, x, n)
+    return Forest { d: f.d with { [v] = x }, p: f.p with { [v] = u }, r: f.r with { [v] = cur } }
+}
+
+fn add_root(n: Int, a: [Int], b: [Int], f: Forest, cur: Int, v: Int) -> Forest
+    requires 1 <= n && n <= 100 && tree_ok(n, a, b, f) && edges_ok(n, a, b, f, cur)
+    requires 0 <= v && v < n && f.d[v] < 0
+    requires forall e in 0..len(a): (f.d[a[e]] >= 0) == (f.d[b[e]] >= 0)
+    ensures tree_ok(n, a, b, result) && edges_ok(n, a, b, result, v)
+    ensures unv(result.d, n) == unv(f.d, n) - 1
+{
+    unv_range(f.d, n)
+    unv_set(f.d, v, 0, n)
+    return Forest { d: f.d with { [v] = 0 }, p: f.p, r: f.r with { [v] = v } }
+}
+
+// visits all remaining nodes
+fn grow(n: Int, a: [Int], b: [Int], f: Forest, cur: Int) -> Forest
+    requires 1 <= n && n <= 100 && tree_ok(n, a, b, f) && edges_ok(n, a, b, f, cur)
+    ensures tree_ok(n, a, b, result)
+    ensures forall v in 0..n: result.d[v] >= 0
+    ensures forall e in 0..len(a): result.r[a[e]] == result.r[b[e]]
+    decreases unv(f.d, n)
+{
+    unv_range(f.d, n)
+    for e in 0..len(a)
+        invariant forall j in 0..e: (f.d[a[j]] >= 0) == (f.d[b[j]] >= 0)
+    {
+        let x = a[e]
+        let y = b[e]
+        if f.d[x] >= 0 && f.d[y] < 0 {
+            link_edge(a, b, e)
+            let g = add_child(n, a, b, f, cur, x, y)
+            unv_range(g.d, n)
+            return grow(n, a, b, g, cur)
+        }
+        if f.d[x] < 0 && f.d[y] >= 0 {
+            link_edge(a, b, e)
+            let h = add_child(n, a, b, f, cur, y, x)
+            unv_range(h.d, n)
+            return grow(n, a, b, h, cur)
+        }
+    }
+    for s in 0..n
+        invariant forall j in 0..s: f.d[j] >= 0
+    {
+        if f.d[s] < 0 {
+            let k = add_root(n, a, b, f, cur, s)
+            unv_range(k.d, n)
+            return grow(n, a, b, k, s)
+        }
+    }
+    return f
+}
+
+// the path from v up to its root
+fn climb(n: Int, a: [Int], b: [Int], f: Forest, v: Int) -> [Int]
+    requires 1 <= n && n <= 100 && tree_ok(n, a, b, f)
+    requires 0 <= v && v < n && f.d[v] >= 0
+    ensures len(result) == f.d[v] + 1
+    ensures result[0] == v && result[f.d[v]] == f.r[v]
+    ensures forall i in 0..len(result) - 1: link(a, b, result[i], result[i + 1])
+{
+    var out = [v]
+    var x = v
+    while f.d[x] > 0
+        invariant 0 <= x && x < n && 0 <= f.d[x] && f.d[x] <= f.d[v]
+        invariant len(out) == f.d[v] - f.d[x] + 1
+        invariant out[0] == v && out[len(out) - 1] == x
+        invariant f.r[x] == f.r[v]
+        invariant forall i in 0..len(out) - 1: link(a, b, out[i], out[i + 1])
+        decreases f.d[x]
+    {
+        x = f.p[x]
+        out = push(out, x)
+    }
+    return out
+}
+
+// up from a[e] to the root, down to b[e], and back over the pair e
+fn make_walk(n: Int, a: [Int], b: [Int], f: Forest, e: Int) -> [Int]
+    requires 1 <= n && n <= 100 && pairs(n, a, b) && tree_ok(n, a, b, f)
+    requires 0 <= e && e < len(a)
+    requires f.d[a[e]] >= 0 && f.d[b[e]] >= 0 && f.r[a[e]] == f.r[b[e]]
+    requires f.d[a[e]] % 2 == f.d[b[e]] % 2
+    ensures odd_walk(a, b, result)
+{
+    unv_range(f.d, n)
+    let py = climb(n, a, b, f, b[e])
+    let dx = f.d[a[e]]
+    let dy = f.d[b[e]]
+    var w = climb(n, a, b, f, a[e])
+    for j in 0..dy
+        invariant len(w) == dx + 1 + j
+        invariant w[0] == a[e] && w[len(w) - 1] == py[dy - j]
+        invariant forall i in 0..len(w) - 1: link(a, b, w[i], w[i + 1])
+    {
+        let k = dy - 1 - j
+        assert link(a, b, py[k], py[k + 1])
+        link_sym(a, b, py[k], py[k + 1])
+        w = push(w, py[k])
+    }
+    link_edge(a, b, e)
+    walk_done(a, b, w)
+    return w
+}

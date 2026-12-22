@@ -1,0 +1,82 @@
+// Task: start at 0 and replace the current number x by next[x] again and
+// again. Find when the numbers start to repeat: the first `start` steps are
+// taken once, and after them the same `length` numbers come back for ever.
+
+spec fn after(next: [Int], x: Int) -> Int {
+    return if 0 <= x && x < len(next) { next[x] } else { 0 }
+}
+
+// The number after k steps.
+spec fn at(next: [Int], k: Int) -> Int
+    decreases if k > 0 { k } else { 0 }
+{
+    return if k <= 0 { 0 } else { after(next, at(next, k - 1)) }
+}
+
+pub struct Loop { start: Int, length: Int }
+
+pub fn find_loop(next: [Int]) -> Loop
+    requires 1 <= len(next) && len(next) <= 200
+    requires forall i in 0..len(next): 0 <= next[i] && next[i] < len(next)
+    ensures 0 <= result.start && 0 < result.length && result.start + result.length <= len(next)
+    ensures at(next, result.start + result.length) == at(next, result.start)
+    ensures forall i in 0..result.start + result.length: forall j in i + 1..result.start + result.length: at(next, i) != at(next, j)
+{
+    // seen[v] is the step at which the number v came up, or -1 before that
+    var seen = array(len(next), -1)
+    var x = 0
+    var k = 0
+    none_marked(seen, len(seen))
+    while seen[x] < 0
+        invariant len(seen) == len(next)
+        invariant 0 <= x && x < len(next)
+        invariant 0 <= k && k <= len(next)
+        invariant x == at(next, k)
+        invariant marked(seen, len(seen)) == k
+        invariant forall v in 0..len(seen): seen[v] < k && (seen[v] >= 0 ==> at(next, seen[v]) == v)
+        invariant forall i in 0..k: 0 <= at(next, i) && at(next, i) < len(seen) && seen[at(next, i)] == i
+        decreases len(next) - k
+    {
+        mark_one(seen, len(seen), x, k)
+        seen[x] = k
+        x = next[x]
+        k = k + 1
+    }
+    let start = seen[x]
+    return Loop { start: start, length: k - start }
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// How many of the first n entries of `seen` hold a step (a number >= 0).
+spec fn marked(seen: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(seen) { 0 } else { marked(seen, n - 1) + (if seen[n - 1] >= 0 { 1 } else { 0 }) }
+}
+
+// While every entry is negative, the count is 0.
+lemma fn none_marked(seen: [Int], n: Int)
+    requires 0 <= n && n <= len(seen)
+    requires forall i in 0..len(seen): seen[i] < 0
+    ensures marked(seen, n) == 0
+    decreases n
+{
+    if n > 0 {
+        none_marked(seen, n - 1)
+    }
+}
+
+// Marking the unmarked entry x adds one to the count, and the count of the
+// first n entries never exceeds n. So there are at most len(seen) marks.
+lemma fn mark_one(seen: [Int], n: Int, x: Int, k: Int)
+    requires 0 <= n && n <= len(seen)
+    requires 0 <= x && x < len(seen) && seen[x] < 0 && 0 <= k
+    ensures marked(seen with { [x] = k }, n) == marked(seen, n) + (if x < n { 1 } else { 0 })
+    ensures marked(seen with { [x] = k }, n) <= n
+    decreases n
+{
+    if n > 0 {
+        mark_one(seen, n - 1, x, k)
+    }
+}

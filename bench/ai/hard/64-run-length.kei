@@ -1,0 +1,122 @@
+// Task: run-length encode a string: neighbouring equal bytes become one run,
+// and decoding the runs gives the string back.
+
+pub struct Run { byte: Byte, count: Int }
+
+// n copies of one byte.
+spec fn copies(b: Byte, n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { "" } else { copies(b, n - 1) + from_byte(b) }
+}
+
+// The text that the first n runs stand for.
+spec fn decode(runs: [Run], n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(runs) { "" } else { decode(runs, n - 1) + copies(runs[n - 1].byte, runs[n - 1].count) }
+}
+
+pub fn encode(s: Str) -> [Run]
+    ensures decode(result, len(result)) == s
+    ensures forall i in 0..len(result): result[i].count >= 1
+    ensures forall i in 1..len(result): result[i - 1].byte != result[i].byte
+{
+    var runs: [Run] = []
+    var pos = 0
+    while pos < len(s)
+        invariant 0 <= pos && pos <= len(s)
+        invariant decode(runs, len(runs)) == substr(s, 0, pos)
+        invariant forall k in 0..len(runs): runs[k].count >= 1
+        invariant forall k in 1..len(runs): runs[k - 1].byte != runs[k].byte
+        invariant pos < len(s) && len(runs) > 0 ==> runs[len(runs) - 1].byte != s[pos]
+        decreases len(s) - pos
+    {
+        let c: Byte = s[pos]
+        let j = run_end(s, pos)
+        substr_split(s, pos, j)
+        add_run(&runs, c, j - pos)
+        pos = j
+    }
+    substr_all(s)
+    return runs
+}
+
+// The rest belongs to the reference proof: a prompt leaves it out.
+
+// decode of the first n runs depends only on those runs.
+lemma fn decode_same(a: [Run], b: [Run], n: Int)
+    requires 0 <= n && n <= len(a) && n <= len(b)
+    requires forall j in 0..n: a[j] == b[j]
+    ensures decode(a, n) == decode(b, n)
+    decreases n
+{
+    if n > 0 {
+        decode_same(a, b, n - 1)
+    }
+}
+
+// the byte at i on its own.
+lemma fn substr_one(s: Str, i: Int)
+    requires 0 <= i && i < len(s)
+    ensures substr(s, i, i + 1) == from_byte(s[i])
+{
+}
+
+// one more byte at the end of a slice.
+lemma fn substr_step(s: Str, lo: Int, k: Int)
+    requires 0 <= lo && lo <= k && k < len(s)
+    ensures substr(s, lo, k + 1) == substr(s, lo, k) + from_byte(s[k])
+{
+}
+
+// a prefix split in two.
+lemma fn substr_split(s: Str, i: Int, j: Int)
+    requires 0 <= i && i <= j && j <= len(s)
+    ensures substr(s, 0, j) == substr(s, 0, i) + substr(s, i, j)
+{
+}
+
+// the whole string.
+lemma fn substr_all(s: Str)
+    ensures substr(s, 0, len(s)) == s
+{
+}
+
+// the end of the run of equal bytes that starts at i.
+fn run_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i < len(s)
+    ensures i < result && result <= len(s)
+    ensures result < len(s) ==> s[result] != s[i]
+    ensures copies(s[i], result - i) == substr(s, i, result)
+{
+    let c: Byte = s[i]
+    substr_one(s, i)
+    assert copies(c, 1) == from_byte(c)
+    var k = i + 1
+    while k < len(s) && s[k] == c
+        invariant i < k && k <= len(s)
+        invariant copies(c, k - i) == substr(s, i, k)
+        decreases len(s) - k
+    {
+        substr_step(s, i, k)
+        assert copies(c, k + 1 - i) == copies(c, k - i) + from_byte(c)
+        k = k + 1
+    }
+    return k
+}
+
+// append a run of m copies of c.
+fn add_run(inout runs: [Run], c: Byte, m: Int)
+    requires m >= 1
+    ensures len(runs) == len(old(runs)) + 1
+    ensures decode(runs, len(runs)) == decode(old(runs), len(old(runs))) + copies(c, m)
+    ensures forall k in 0..len(old(runs)): runs[k] == old(runs)[k]
+    ensures runs[len(old(runs))].byte == c && runs[len(old(runs))].count == m
+{
+    let before = runs
+    let n = len(runs)
+    runs = push(runs, Run { byte: c, count: m })
+    decode_same(before, runs, n)
+    assert decode(runs, n + 1) == decode(runs, n) + copies(c, m)
+}

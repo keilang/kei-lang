@@ -1,0 +1,28 @@
+// Task: transpose a matrix that is stored row by row in one array. `a` has
+// `rows` rows of `cols` numbers; the result has `cols` rows of `rows`
+// numbers.
+
+pub fn transpose(a: [Int], rows: Int, cols: Int) -> [Int]
+    requires 1 <= rows && rows <= 100 && 1 <= cols && cols <= 100
+    requires len(a) == rows * cols
+    ensures len(result) == rows * cols
+    ensures forall i in 0..rows: forall j in 0..cols: result[j * rows + i] == a[i * cols + j]
+{
+    var out: [Int] = []
+    for j in 0..cols
+        invariant len(out) == j * rows
+        invariant forall jj in 0..j: forall ii in 0..rows: out[jj * rows + ii] == a[ii * cols + jj]
+    {
+        for i in 0..rows
+            invariant len(out) == j * rows + i
+            invariant forall jj in 0..j: forall ii in 0..rows: out[jj * rows + ii] == a[ii * cols + jj]
+            invariant forall ii in 0..i: out[j * rows + ii] == a[ii * cols + j]
+        {
+            assert i * cols <= (rows - 1) * cols
+            out = push(out, a[i * cols + j])
+        }
+        assert len(out) == (j + 1) * rows
+        assert forall ii in 0..rows: out[j * rows + ii] == a[ii * cols + j]
+    }
+    return out
+}

@@ -1,0 +1,71 @@
+// Task: pick as many numbers of an array as possible, from left to right, so
+// that each one is larger than the one picked before it. To show that nothing
+// longer exists, also put every number on one of len(pick) piles, so that the
+// numbers on one pile never rise from left to right.
+
+// The numbers picked are xs[pick[0]], xs[pick[1]] and so on; xs[i] is on the
+// pile pile[i].
+pub struct Rise { pick: [Int], pile: [Int] }
+
+pub fn longest_rise(xs: [Int]) -> Rise
+    requires len(xs) <= 200
+    ensures forall i in 0..len(result.pick): 0 <= result.pick[i] && result.pick[i] < len(xs)
+    ensures forall i in 0..len(result.pick) - 1: result.pick[i] < result.pick[i + 1] && xs[result.pick[i]] < xs[result.pick[i + 1]]
+    ensures len(result.pile) == len(xs)
+    ensures forall i in 0..len(xs): 0 <= result.pile[i] && result.pile[i] < len(result.pick)
+    ensures forall i in 0..len(xs): forall j in i + 1..len(xs): result.pile[i] == result.pile[j] ==> xs[i] >= xs[j]
+{
+    let n = len(xs)
+    // lv[a]: length of the longest rise ending at a, minus one (its pile)
+    var lv: [Int] = []
+    // prev[a]: the index before a on such a rise, or -1
+    var prev: [Int] = []
+    var m = 0
+    var best = 0
+    for j in 0..n
+        invariant len(lv) == j && len(prev) == j
+        invariant 0 <= m && m <= j
+        invariant forall a in 0..j: 0 <= lv[a] && lv[a] < m
+        invariant forall a in 0..j: forall b in a + 1..j: xs[a] < xs[b] ==> lv[a] < lv[b]
+        invariant forall a in 0..j: (prev[a] == -1 && lv[a] == 0) || (0 <= prev[a] && prev[a] < a && xs[prev[a]] < xs[a] && lv[prev[a]] == lv[a] - 1)
+        invariant j > 0 ==> 0 <= best && best < j && lv[best] == m - 1
+    {
+        var cur = 0
+        var p = -1
+        for i in 0..j
+            invariant 0 <= cur && cur <= m
+            invariant forall a in 0..i: xs[a] < xs[j] ==> lv[a] < cur
+            invariant (p == -1 && cur == 0) || (0 <= p && p < i && xs[p] < xs[j] && lv[p] == cur - 1)
+        {
+            if xs[i] < xs[j] && lv[i] + 1 > cur {
+                cur = lv[i] + 1
+                p = i
+            }
+        }
+        lv = push(lv, cur)
+        prev = push(prev, p)
+        if cur + 1 > m {
+            m = cur + 1
+            best = j
+        }
+    }
+    var pick: [Int] = array(m, 0)
+    var k = m
+    var c = best
+    while k > 0
+        invariant 0 <= k && k <= m
+        invariant len(pick) == m
+        invariant k > 0 ==> 0 <= c && c < n && lv[c] == k - 1
+        invariant forall t in k..m: 0 <= pick[t] && pick[t] < n
+        invariant k > 0 && k < m ==> c < pick[k] && xs[c] < xs[pick[k]]
+        invariant forall t in k..m - 1: pick[t] < pick[t + 1] && xs[pick[t]] < xs[pick[t + 1]]
+        decreases k
+    {
+        k = k - 1
+        pick[k] = c
+        if k > 0 {
+            c = prev[c]
+        }
+    }
+    return Rise { pick: pick, pile: lv }
+}

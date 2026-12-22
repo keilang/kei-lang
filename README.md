@@ -168,7 +168,7 @@ claude mcp add kei -- kei mcp       # Claude Code の例。プロジェクトの
 
 `kei spec` は、モデルが一度に読める英語の言語仕様（約 2 万トークン）と、証明が通る書き方のパターン集を出力します。MCP ではリソース `kei://spec` として読めます。仕様のコード片はすべて CI で証明しているので、モデルが例を真似ても通らないコードにはなりません。`kei spec --skill` はエージェント用の skill を出力します（例: `mkdir -p .claude/skills/kei && kei spec --skill > .claude/skills/kei/SKILL.md`）。skill は `kei spec` を読むよう指示するだけなので、コンパイラを更新しても内容がずれません（[ADR 0037](docs/adr/0037-kei-spec-for-models.md)）。
 
-[bench/ai](bench/ai) は、契約だけを渡して実装と証明を書かせる課題 50 問と採点スクリプトです。採点は `kei cert --strict` の証明書で行い、契約を弱めた答えや、契約が使う定義を書き換えた答えは落とします。Claude Sonnet 5.5 による 10 問のパイロットでは 10 問すべてが合格しました（[結果](bench/ai/results/README.md)、[ADR 0041](docs/adr/0041-vericoding-benchmark.md)）。
+[bench/ai](bench/ai) は、契約だけを渡して実装と証明を書かせる課題（基本の 50 問と、証明が長くなる 32 問）と、モデルに解かせて採点するスクリプトです。採点は `kei cert --strict` の証明書で行い、契約を弱めた答えや、契約が使う定義を書き換えた答えは落とします。Claude Opus 5.5 と 5.6 は基本の 50 問すべてに合格し、うち 49 問は最初の検証で通りました（[結果](bench/ai/results/README.md)、[ADR 0041](docs/adr/0041-vericoding-benchmark.md)、[ADR 0119](docs/adr/0119-running-models-on-the-benchmark.md)）。
 
 `kei verify` がループを含む関数を証明できないときは、足りないループ不変条件の候補を探して診断に添えます。変数の上下関係や配列の先頭部分についての性質などのひな型から候補を作り、テスト実行で観察したループ先頭の状態に反するものを捨て、残りを検証器で確かめます。示すのは成り立つことが証明できた不変条件だけで、それで関数が証明できるときは、不変条件を挿入する `fix` も付きます。examples/ の 10 関数で不変条件を外して試すと、10 関数すべてで元の証明を取り戻せる候補が出ます（[ADR 0043](docs/adr/0043-invariant-candidates.md)）。
 
