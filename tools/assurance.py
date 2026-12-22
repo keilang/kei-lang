@@ -90,6 +90,10 @@ def shard_for(pkg):
     # (compiler/keifront is compiler/cli and a main function)
     if pkg in ("compiler/cli", "compiler/keifront"):
         return "cli"
+    # the C generator goes with std, which leaves the shards about as long
+    # as each other
+    if pkg in ("compiler/gen", "compiler/genrt", "compiler/keic", "compiler/keigen"):
+        return "std"
     return pkg.split("/")[0]
 
 

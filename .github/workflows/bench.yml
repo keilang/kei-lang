@@ -38,7 +38,8 @@ jobs:
       - &checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          # a pull request is compared with the first parent of its merge
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: ${{ github.event_name == 'push' }}
       - &python
         uses: actions/setup-python@v5
@@ -50,9 +51,12 @@ jobs:
           cache: false
       - &tools
         uses: ./.github/actions/tools
-      # The same sources give the same kei.
+      # The same sources give the same kei. Those of the base are on main,
+      # where CI has left the kei it built from them.
       - &kei
         name: Build kei (this commit and the base)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event_name }}" = pull_request ]; then
             # the commit of the base branch that GitHub merged this one into
@@ -64,12 +68,12 @@ jobs:
           echo "base: $base"
           git worktree add --detach ../base "$base"
           if git diff --quiet "$base" HEAD -- compiler std runtime VERSION tools/bootstrap.sh; then
-            sh tools/bootstrap.sh target/kei
+            sh .github/actions/tools/tools.sh kei .
             mkdir -p ../base/target
             cp target/kei ../base/target/kei
           else
-            sh ../base/tools/bootstrap.sh ../base/target/kei &
-            sh tools/bootstrap.sh target/kei
+            sh .github/actions/tools/tools.sh kei ../base &
+            sh .github/actions/tools/tools.sh kei .
             wait "$!"
           fi
       - name: Run benchmarks

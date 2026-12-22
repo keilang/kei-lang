@@ -6,7 +6,9 @@ on:
   pull_request:
 
 # kei is built from the seed, the C that keifront made of itself, with
-# tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072).
+# tools/bootstrap.sh and nothing but a C compiler (roadmap R6e5, ADR 0072);
+# or it comes from main, when CI built it there from the same sources (ADR
+# 0116).
 # A new push to a pull request cancels the checks of the push before it,
 # which frees runners. Every push to main runs to the end: pull requests use
 # the certificates and results it leaves. What is checked on macOS is in
@@ -40,7 +42,9 @@ jobs:
       - uses: ./.github/actions/tools
       # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
       # version matches lean::TOOLCHAIN. It is fetched while kei is built.
-      - name: Bootstrap kei from the seed, and install Lean 4
+      - name: Build kei, and install Lean 4
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           lean="$RUNNER_TEMP/lean-4.36.0-linux"
           (
@@ -51,7 +55,7 @@ jobs:
           ) &
           echo "KEI_LEAN=$lean" >> "$GITHUB_ENV"
           echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
-          sh tools/bootstrap.sh target/kei
+          sh .github/actions/tools/tools.sh kei .
           wait "$!"
       - uses: ./.github/actions/cases
         with:
@@ -71,7 +75,12 @@ jobs:
           python-version: "3.12"
       - uses: ./.github/actions/tools
         id: tools
-      - run: sh tools/bootstrap.sh target/kei
+      - &kei
+        name: Build kei
+        id: kei
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/actions/tools/tools.sh kei .
       - name: Fuzz the compiler (1,000 programs)
         run: |
           ./target/kei build tests/fuzz -o target/fuzz
@@ -131,7 +140,16 @@ jobs:
           python-version: "3.12"
       - &assurance-tools
         uses: ./.github/actions/tools
-      - run: sh tools/bootstrap.sh target/kei
+      - *kei
+      # Pull requests from here take it, if their sources are the same
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && matrix.shard == 'compiler' && steps.kei.outputs.built != ''
+        with:
+          name: ${{ steps.kei.outputs.built }}
+          path: target/kei
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
       - name: Certify packages and collect imported proofs
         run: python3 tools/assurance.py --kei target/kei --shard ${{ matrix.shard }} --certs "$RUNNER_TEMP/part"
       - uses: actions/upload-artifact@v4
@@ -143,10 +161,10 @@ jobs:
           retention-days: 2
       # Here because this is the shortest of the shards
       - name: Formatting
-        if: matrix.shard == 'std'
+        if: matrix.shard == 'compiler'
         run: ./target/kei fmt --check .
       - uses: actions/upload-artifact@v4
-        if: matrix.shard == 'std'
+        if: matrix.shard == 'compiler'
         with:
           name: assurance-kei
           path: target/kei
@@ -172,7 +190,7 @@ jobs:
           persist-credentials: false
       - *assurance-python
       - *assurance-tools
-      - run: sh tools/bootstrap.sh target/kei
+      - *kei
       - name: Certify the changed packages outside the assurance scope
         run: |
           git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
@@ -220,14 +238,18 @@ jobs:
         if: env.MEASURE != 'nothing'
       - name: Build kei
         if: env.MEASURE != 'nothing'
-        run: sh tools/bootstrap.sh target/kei
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/actions/tools/tools.sh kei .
       - name: The keys of the base
         if: env.MEASURE == 'affected'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # kei embeds std, so the base needs its own
           git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          sh .github/actions/tools/tools.sh kei "$RUNNER_TEMP/base"
           cd "$RUNNER_TEMP/base"
-          sh tools/bootstrap.sh target/kei
           for p in $(python3 tools/assurance.py --list); do
             ./target/kei --cli cache-keys "$p"
           done > "$RUNNER_TEMP/base-keys"
@@ -427,7 +449,7 @@ jobs:
           python-version: "3.12"
       # zig makes the static musl binary
       - uses: ./.github/actions/tools
-      - run: sh tools/bootstrap.sh target/kei
+      - *kei
       - uses: ./.github/actions/package
         with:
           target: x86_64-unknown-linux-musl
