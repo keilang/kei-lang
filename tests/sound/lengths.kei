@@ -1,0 +1,117 @@
+// No string or array of a program has a negative length, but a definition
+// makes one if it is applied to values that violate the types of its
+// parameters: what it reads is within bounds only for those that satisfy them
+// (ADR 0105). The contracts of the `wrong_` functions are false.
+
+type Nat = Int where self >= 0
+
+struct Mark { at: Nat }
+struct Box { xs: [Int] }
+
+lemma fn string(t: Str)
+    ensures len(t) >= 0
+{
+}
+
+lemma fn numbers(xs: [Int])
+    ensures len(xs) >= 0
+{
+}
+
+spec fn mark(n: Int) -> [Mark] {
+    return [Mark { at: n }]
+}
+
+// a part of a string
+
+spec fn cut(s: Str, marks: [Mark], n: Nat) -> Str
+    decreases n
+{
+    return if n == 0 || n > len(marks) { "" } else if marks[n - 1].at <= len(s) { substr(s, 0, marks[n - 1].at) } else { cut(s, marks, n - 1) }
+}
+
+lemma fn wrong_cut(s: Str)
+    ensures 1 == 2
+{
+    assert len(cut(s, mark(-1), 1)) == -1
+    string(cut(s, mark(-1), 1))
+}
+
+fn wrong_cut_in_code(s: Str)
+    ensures 1 == 2
+{
+    assert len(cut(s, mark(-1), 1)) == -1
+    string(cut(s, mark(-1), 1))
+}
+
+// the same by way of other definitions
+
+spec fn start(s: Str, n: Nat) -> Str {
+    return if n <= len(s) { substr(s, 0, n) } else { s }
+}
+
+spec fn starts(s: Str, marks: [Mark], n: Nat) -> Str
+    decreases n
+{
+    return if n == 0 || n > len(marks) { "" } else if marks[n - 1].at < 9 { start(s, marks[n - 1].at) } else { starts(s, marks, n - 1) }
+}
+
+spec fn later(s: Str, marks: [Mark], n: Nat) -> Str
+    decreases n
+{
+    return if n == 0 { cut(s, marks, 1) } else { later(s, marks, n - 1) }
+}
+
+lemma fn wrong_start(s: Str)
+    ensures 1 == 2
+{
+    assert len(starts(s, mark(-1), 1)) == -1
+    string(starts(s, mark(-1), 1))
+}
+
+lemma fn wrong_later(s: Str, marks: [Mark])
+    ensures 1 == 2
+{
+    string(later(s, marks, 0))
+    assert len(later(s, mark(-1), 0)) == -1
+    string(later(s, mark(-1), 0))
+}
+
+// an array that is read outside its bounds
+
+spec fn boxes(n: Int) -> [Box] {
+    return array(0, Box { xs: array(n, 0) })
+}
+
+spec fn pick(bs: [Box], marks: [Mark], n: Nat) -> [Int]
+    decreases n
+{
+    return if n == 0 || n > len(marks) { array(0, 0) } else if marks[n - 1].at < len(bs) { bs[marks[n - 1].at].xs } else { pick(bs, marks, n - 1) }
+}
+
+lemma fn wrong_pick()
+    ensures 1 == 2
+{
+    assert len(pick(boxes(-1), mark(-1), 1)) == -1
+    numbers(pick(boxes(-1), mark(-1), 1))
+}
+
+// variables that are parts of a value outside its type
+
+enum Marks { End, More(Int, [Mark], Marks) }
+
+spec fn cut_first(s: Str, ms: Marks, n: Nat) -> Str
+    decreases n
+{
+    return match ms {
+        End => "",
+        More(k, marks, rest) => if n == 0 { cut(s, marks, 1) } else { cut_first(s, rest, n - 1) },
+    }
+}
+
+lemma fn wrong_part(s: Str)
+    ensures 1 == 2
+{
+    assert len(cut_first(s, More(0, mark(-1), End), 0)) == -1
+    string(cut_first(s, More(0, mark(-1), End), 0))
+}

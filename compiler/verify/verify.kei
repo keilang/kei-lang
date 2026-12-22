@@ -1570,8 +1570,9 @@ struct G {
     // whether `mw_T` and `cw_T` are used (see `fits_name`)
     math_used: Bool,
     whole_used: Bool,
-    // recursive `spec fn`s that are also defined for arguments outside the
-    // `where` of their types, because `domain` leaves that predicate out
+    // parameters of recursive `spec fn`s (`wide_name`) that `domain` does not
+    // hold to their types: the function is also defined where the argument
+    // violates a `where`
     wide: [Str],
     // constants for the result of a function applied in a specification to
     // what it may not be defined for: they need not fit their type
@@ -6969,7 +6970,7 @@ fn settle(inout g: G, u: Int, k: Int, env: [Bind], ty: Str, x: T2, what: Str, li
     }
     if !has_where(g.prog, ty) && !has(parts(g.prog, ty), "F64") {
         var fns = array(0, "")
-        let sound = proper(g, u, k, env, true, &fns, fuel - 1)
+        let sound = proper(g, u, k, env, true, false, &fns, fuel - 1)
         if sound {
             return
         }
@@ -6993,32 +6994,46 @@ fn settle(inout g: G, u: Int, k: Int, env: [Bind], ty: Str, x: T2, what: Str, li
 // variable satisfies its type (`check_place`).
 fn names_value(g: G, p: parse.P, k: Int, env: [Bind], fuel: Int) -> Bool
     requires fuel >= 0
+{
+    return part_of(g, p, k, env, fuel) != ""
+}
+
+// The constant for the variable that node k names or names a part of, or "" if
+// there is none or its value need not satisfy its type.
+fn part_of(g: G, p: parse.P, k: Int, env: [Bind], fuel: Int) -> Str
+    requires fuel >= 0
     decreases fuel
 {
     if fuel == 0 {
-        return false
+        return ""
     }
     let n = parse.node(p, k)
     if n.kind == "field" || n.kind == "index" {
-        return names_value(g, p, kid(n, 0), env, fuel - 1)
+        return part_of(g, p, kid(n, 0), env, fuel - 1)
     }
     let i = env_get(env, n.text)
     if n.kind != "var" || i < 0 {
-        return false
+        return ""
     }
     let t = env[i].t
     let c = tok_at_id(t, 0, len(t))
-    return c >= 1 && c < len(g.decls) && g.decls[c].name == t && !has_int(g.loose, c)
+    let known = c >= 1 && c < len(g.decls) && g.decls[c].name == t && !has_int(g.loose, c)
+    return if known { t } else { "" }
 }
 
 // Whether no string or array in the value of node k can have a negative
-// length (nor a box other than one element), whatever the values of its
-// variables are, which have none either. No operation makes one, except
-// `array(n, x)`, as long as what it reads is within bounds, and that is an
-// obligation wherever a specification stands. `fns`: the `spec fn`s whose
-// bodies were looked at; those may call each other. `top`: k stands in the
-// function being verified, whose variables are in env.
-fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, inout fns: [Str], fuel: Int) -> Bool
+// length, whatever the values of its variables are, which have none either. No
+// operation makes one, except `array(n, x)`, as long as what it reads is within
+// bounds. That is an obligation wherever a specification stands, but in the
+// body of a recursive `spec fn` it was shown only of arguments that satisfy
+// their types. `astray`: k stands in such a body, and the arguments may not:
+// what is read there can be anything.
+//
+// `top`: k stands in the function being verified, whose variables are in env.
+// In the body of a `spec fn`, env has its parameters, each with the constant
+// that its argument is a part of, or "" (`part_of`). `fns`: the bodies that
+// were looked at; those may call each other.
+fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, astray: Bool, inout fns: [Str], fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
 {
@@ -7027,18 +7042,51 @@ fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, inout fns: [Str], fuel: 
     }
     let p = unit_p(g.prog, u)
     let n = parse.node(p, k)
+    if astray {
+        var names = env
+        var runs = no_runs()
+        let t = value_type(g.prog, p, k, &names, &runs, fuel - 1)
+        if t != "" && !sized(g.prog, t) {
+            return true
+        }
+        if n.kind == "index" || (n.kind == "call" && n.text == "substr") {
+            return false
+        }
+    }
+    if n.kind == "match" {
+        let read = proper(g, u, kid(n, 0), env, top, astray, &fns, fuel - 1)
+        if !read {
+            return false
+        }
+        let whose = part_of(g, p, kid(n, 0), env, fuel - 1)
+        for i in 1..len(n.kids) {
+            let arm = parse.node(p, n.kids[i])
+            let pat = parse.node(p, kid(arm, 0))
+            let types = variant_of(g.prog, pat.text).vd.fields
+            var names = env
+            for j in 0..len(pat.kids) {
+                if j < len(types) {
+                    env_set(&names, parse.node(p, pat.kids[j]).text, whose, types[j])
+                }
+            }
+            let ok = proper(g, u, kid(arm, 1), names, top, astray, &fns, fuel - 1)
+            if !ok {
+                return false
+            }
+        }
+        return true
+    }
     // the parts that the value is made of
     var parts = array(0, 0)
     if n.kind == "field" || n.kind == "index" || (n.kind == "call" && n.text == "substr") {
         parts = push(parts, kid(n, 0))
     } else if n.kind == "array" || (n.kind == "bin" && n.text == "+") {
         parts = n.kids
-    } else if n.kind == "lit" || n.kind == "with" || n.kind == "match" {
+    } else if n.kind == "lit" || n.kind == "with" {
         for i in 0..len(n.kids) {
-            // the value of a field, the last part of `place = value` or of
-            // `pattern => value`
+            // the value of a field, or the last part of `place = value`
             let part = parse.node(p, n.kids[i])
-            if n.kind != "lit" && i == 0 {
+            if n.kind == "with" && i == 0 {
                 parts = push(parts, n.kids[i])
             } else {
                 parts = push(parts, kid(part, len(part.kids) - 1))
@@ -7054,7 +7102,7 @@ fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, inout fns: [Str], fuel: 
             parts = push(parts, kid(n, 1))
         }
     } else if n.kind == "call" && find_fn(g.prog, n.text) >= 0 {
-        let ok = proper_call(g, u, n, env, top, &fns, fuel - 1)
+        let ok = proper_call(g, u, n, env, top, astray, &fns, fuel - 1)
         return ok
     } else if n.kind == "call" && (n.text == "push" || n.text == "declassify" || variant_of(g.prog, n.text).e >= 0) {
         parts = n.kids
@@ -7062,7 +7110,7 @@ fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, inout fns: [Str], fuel: 
     // else it is a variable, a literal, a number, a truth value or the text
     // of a value
     for i in 0..len(parts) {
-        let ok = proper(g, u, parts[i], env, top, &fns, fuel - 1)
+        let ok = proper(g, u, parts[i], env, top, astray, &fns, fuel - 1)
         if !ok {
             return false
         }
@@ -7071,7 +7119,7 @@ fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, inout fns: [Str], fuel: 
 }
 
 // `proper` for the call n of a declared function.
-fn proper_call(g: G, u: Int, n: parse.Node, env: [Bind], top: Bool, inout fns: [Str], fuel: Int) -> Bool
+fn proper_call(g: G, u: Int, n: parse.Node, env: [Bind], top: Bool, astray: Bool, inout fns: [Str], fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
 {
@@ -7111,30 +7159,40 @@ fn proper_call(g: G, u: Int, n: parse.Node, env: [Bind], top: Bool, inout fns: [
         }
         return true
     }
-    // what a recursive one reads was shown to be within bounds only for
-    // arguments that satisfy their types
-    if has(g.wide, f.name) {
-        return false
-    }
-    var i = 0
-    while i < len(f.params) && i < len(n.kids)
-        invariant 0 <= i
-        decreases len(f.params) - i
-    {
-        if sized(g.prog, f.params[i].ty) {
-            let ok = proper(g, u, n.kids[i], env, top, &fns, fuel - 1)
+    // a recursive one is some value that nobody knows where its arguments
+    // violate what `domain` says: it may as well be a proper one
+    var lost = astray && group_of(g.prog, f.name) < 0
+    var inner = array(0, Bind { name: "", t: "", ty: "" })
+    var seen = f.name
+    for i in 0..len(f.params) {
+        let pt = f.params[i].ty
+        let k = kid(n, i)
+        if sized(g.prog, pt) {
+            let ok = proper(g, u, k, env, top, astray, &fns, fuel - 1)
             if !ok {
                 return false
             }
         }
-        i = i + 1
+        var names = env
+        var runs = no_runs()
+        let t = value_type(g.prog, unit_p(g.prog, u), k, &names, &runs, fuel - 1)
+        let whose = if t == pt && !astray { part_of(g, unit_p(g.prog, u), k, env, fuel - 1) } else { "" }
+        lost = lost || (whose == "" && has(g.wide, wide_name(f, i)))
+        inner = push(inner, Bind { name: f.params[i].name, t: whose, ty: pt })
+        seen = seen + if whose == "" { " -" } else { " +" }
     }
     let body = expr_body(g.prog, f)
-    if has(fns, f.name) || body < 0 {
-        return body >= 0
+    if body < 0 {
+        return false
     }
-    fns = push(fns, f.name)
-    let ok = proper(g, f.unit, body, array(0, Bind { name: "", t: "", ty: "" }), false, &fns, fuel - 1)
+    if lost {
+        seen = seen + " astray"
+    }
+    if has(fns, seen) {
+        return true
+    }
+    fns = push(fns, seen)
+    let ok = proper(g, f.unit, body, inner, false, lost, &fns, fuel - 1)
     return ok
 }
 
@@ -8598,13 +8656,19 @@ fn domain(inout g: G, f: FDecl, env: [Bind], fuel: Int) -> [Str]
             var whole = true
             let facts = domain_facts(&g, f.params[i].ty, env[e].t, lens, &whole, fuel)
             out = append_strs(out, facts)
-            if !whole && !has(g.wide, f.name) {
-                g.wide = push(g.wide, f.name)
+            let p = wide_name(f, i)
+            if !whole && !has(g.wide, p) {
+                g.wide = push(g.wide, p)
             }
         }
         i = i + 1
     }
     return out
+}
+
+// Parameter i of f in G.wide.
+fn wide_name(f: FDecl, i: Int) -> Str {
+    return f.name + " " + to_str(i)
 }
 
 // The part of `domain` that the type ty says of t. A predicate that needs a
