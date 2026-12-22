@@ -107,6 +107,8 @@ curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | 
 
 The first time Zig compiles for a target and CPU level, it builds the C library (musl on Linux) into its cache. `kei build` and `kei test` share it, and on Linux a kernel update does not make Zig build it again. On a 4-core Linux machine, the first `kei verify` in a new environment (running a counterexample included) took about 22 s, nearly all of it for this; later runs take 0.4 s. `install.sh` does this step at the end (`KEI_NO_WARM=1` skips it), and `kei` prints `note: zig is building the C library ...` on standard error whenever the step is needed.
 
+In programs that use `std/crypto`, the cryptographic C libraries are also compiled only once and then reused. On a 4-core Linux machine, compiling the C of the TLS server `examples/webserver` takes about 9 s the first time and about 2 s afterwards ([ADR 0109](docs/adr/0109-c-libraries-apart.md), Japanese).
+
 Release archives are reproducible: building the same tag twice produces the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3) and attestations of its build provenance and SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; releases after v0.3.0). With the GitHub CLI, you can check that a downloaded archive was built by this repository's release workflow:
 
 ```bash
@@ -115,7 +117,7 @@ gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo keilang/kei
   --predicate-type https://spdx.dev/Document/v2.3   # the SBOM attestation
 ```
 
-To build from source, you need Z3 and a C compiler (Zig recommended), but no Rust: `kei` is built from the seed (`compiler/seed/keifront.c`), the C that the Kei compiler generated from itself.
+To build from source, you need Z3 and a C compiler (Zig recommended), but no Rust: `kei` is built from the seed (`compiler/seed/keifront.c`), the C that the Kei compiler generated from itself. That C is compiled in four parts side by side, which takes about 30 s on four cores ([ADR 0108](docs/adr/0108-programs-in-parts.md), Japanese).
 
 ```bash
 pip install z3-solver ziglang      # z3 and zig (zig also works as `python -m ziglang`)
