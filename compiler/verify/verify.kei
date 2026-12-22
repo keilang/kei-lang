@@ -1533,6 +1533,9 @@ struct G {
     slit_names: [Str],
     // each long literal's constant and the facts of its length and its bytes
     slit_facts: [SlitF],
+    // the long literals in the definitions, as indices in slit_names: the
+    // solver gets their constants before the definitions
+    def_lits: [Int],
     vcs: [Vc],
     // the variables in scope at the statement being evaluated
     cur_vars: [Var],
@@ -1594,6 +1597,8 @@ struct G {
     // unfolded one level (`unfold`), and elements carry none (`wf_body`)
     unfold: Bool,
     wf_body: Bool,
+    // while a definition is read (see `prepare_rec`)
+    in_def: Bool,
     // the definitions of recursive types and spec fns, and those for the proof-only pass, where a spec fn with
     // a Bool parameter is a function with its defining equation as an axiom
     rec_defs: Str,
@@ -1621,7 +1626,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
         cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, ghost: false, math: false, whole: false, math_used: false, whole_used: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
-        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, rec_defs: "", rec_defs_proof: "",
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "",
         revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }) }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
@@ -2687,25 +2692,21 @@ fn str_bytes_fact(qdepth: Int, t: Str) -> Str {
 // The SMT term of a string literal: short ones inline, longer ones bound
 // once per function to a constant.
 fn str_lit_term(inout g: G, text: Str) -> Str {
-    var data = "((as const (Array Int Int)) 0)"
     if len(text) <= 32 {
-        var i = 0
-        while i < len(text)
-            invariant 0 <= i && i <= len(text)
-            decreases len(text) - i
-        {
-            data = "(store " + data + " " + to_str(i) + " " + to_str(text[i]) + ")"
-            i = i + 1
-        }
-        return "(mk_Str " + data + " " + to_str(len(text)) + ")"
+        return literal(text)
     }
-    let j = ix_get(g.slits, text)
-    if 0 <= j && j < len(g.slit_names) {
-        return g.slit_names[j]
+    var j = ix_get(g.slits, text)
+    if j < 0 {
+        j = new_literal(&g, text)
     }
-    let cid = next_id(g)
-    let c = fresh_const(&g, "slit", "Str")
-    let lenf = intern(&g, "(= (ln_Str " + c + ") " + to_str(len(text)) + ")", -1, true, false, array(0, ""))
+    if g.in_def && !has_int(g.def_lits, j) {
+        g.def_lits = push(g.def_lits, j)
+    }
+    return if 0 <= j && j < len(g.slit_names) { g.slit_names[j] } else { literal(text) }
+}
+
+// A string's value, as a term that says its bytes and its length.
+fn literal(text: Str) -> Str {
     var opens = ""
     var tail = ""
     var i = 0
@@ -2717,14 +2718,23 @@ fn str_lit_term(inout g: G, text: Str) -> Str {
         tail = tail + " " + to_str(i) + " " + to_str(text[i]) + ")"
         i = i + 1
     }
-    let full = intern(&g, "(= " + c + " (mk_Str " + opens + data + tail + " " + to_str(len(text)) + "))", -1, true, false, array(1, "dat_Str"))
+    return "(mk_Str " + opens + "((as const (Array Int Int)) 0)" + tail + " " + to_str(len(text)) + ")"
+}
+
+// A constant for the string literal `text`: its index in slit_names.
+fn new_literal(inout g: G, text: Str) -> Int {
+    let j = len(g.slit_names)
+    let cid = next_id(g)
+    let c = fresh_const(&g, "slit", "Str")
+    let lenf = intern(&g, "(= (ln_Str " + c + ") " + to_str(len(text)) + ")", -1, true, false, array(0, ""))
+    let full = intern(&g, "(= " + c + " " + literal(text) + ")", -1, true, false, array(1, "dat_Str"))
     g.slit_facts = push(g.slit_facts, SlitF { cid: cid, lenf: lenf, full: full })
+    g.slit_names = push(g.slit_names, c)
     var sx = g.slits
     g.slits = ix_none()
-    ix_put(&sx, text, len(g.slit_names))
+    ix_put(&sx, text, j)
     g.slits = sx
-    g.slit_names = push(g.slit_names, c)
-    return c
+    return j
 }
 
 // That t, a string (`an` is "Str") or an array of sort `an`, has a length:
@@ -8622,6 +8632,7 @@ fn prepare_rec(inout g: G, own: Int, fuel: Int)
     if len(g.prog.rec_types) == 0 && len(specs) == 0 {
         return
     }
+    g.in_def = true
     var decls = ""
     var bodies = ""
     var axioms = ""
@@ -8730,6 +8741,7 @@ fn prepare_rec(inout g: G, own: Int, fuel: Int)
         }
         i = i + 1
     }
+    g.in_def = false
     g.rec_defs = fn_decls + rec_block(decls, bodies) + axioms
     g.rec_defs_proof = fn_decls + eq_decls + rec_block(pdecls, pbodies) + eq_axioms + axioms
 }
@@ -8765,6 +8777,7 @@ fn whole_defs(inout g: G, math: Bool, fuel: Int) -> Str
     let whole = g.whole
     g.math = math
     g.whole = true
+    g.in_def = true
     var decls = ""
     var bodies = ""
     let rts = g.prog.rec_types
@@ -8778,6 +8791,7 @@ fn whole_defs(inout g: G, math: Bool, fuel: Int) -> Str
     }
     g.math = outer
     g.whole = whole
+    g.in_def = false
     return rec_block(decls, bodies)
 }
 

@@ -99,22 +99,23 @@ fn lines_of(s: Str) -> [Str] {
     return out
 }
 
-// The first answer of the solver: its first line that is not empty and not
-// an error.
+// The solver's answer in its output: the first line that says anything. An
+// error counts, too: what follows it answers another question than the one
+// that was asked (ADR 0110). A solver that runs out of its budget while it
+// reads the question does not know.
 fn first_answer(out: Str) -> Str {
-    let ls = lines_of(out)
-    var i = 0
-    while i < len(ls)
-        invariant 0 <= i && i <= len(ls)
-        decreases len(ls) - i
-    {
-        let t = trim(ls[i])
-        if t != "" && !starts(t, "(error") {
-            return t
+    let ls = lines_trimmed(out)
+    for i in 0..len(ls) {
+        if ls[i] != "" {
+            return if gave_up(ls[i]) { "unknown" } else { ls[i] }
         }
-        i = i + 1
     }
     return ""
+}
+
+// Whether the line l is the error of a solver that ran out of its budget.
+fn gave_up(l: Str) -> Bool {
+    return starts(l, "(error") && (contains(l, "canceled") || contains(l, "resource limit") || contains(l, "memory") || contains(l, "timeout"))
 }
 
 // The decimal number s, or -1.
@@ -139,7 +140,10 @@ fn number(s: Str) -> Int {
 }
 
 // Records the fast pass's answers: each `@@VC i` line is followed by the
-// answer to obligation i.
+// answer to obligation i. They end at the first error. After a `(push 1)`
+// that ran out of the solver's budget, for one, what is assumed for an
+// obligation stays for those that follow, its negated goal included. The
+// exact pass asks for the rest, each on its own.
 fn read_fast(out: Str, inout st: [Str]) {
     let ls = lines_of(out)
     var cur = -1
@@ -149,6 +153,9 @@ fn read_fast(out: Str, inout st: [Str]) {
         decreases len(ls) - i
     {
         let l = ls[i]
+        if starts(l, "(error") {
+            return
+        }
         if starts(l, "@@VC ") {
             cur = number(trim(substr(l, 5, len(l))))
         } else if cur >= 0 {
@@ -373,7 +380,7 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
             if res != "unsat" {
                 var contradicts = false
                 if res == "sat" && k2 < len(contra) {
-                    contradicts = has(lines_trimmed(contra[k2]), "unsat")
+                    contradicts = first_answer(contra[k2]) == "unsat"
                 }
                 let jb = jobs[qk.j]
                 cexs[qk.j] = cexs[qk.j] + diagnostic(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, res, contradicts, values_text(outs[k2]))
@@ -594,10 +601,14 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, v
         file = g.prog.units[vc.unit].file
     }
     let at = sev + " " + file + " " + to_str(vc.line) + ":" + to_str(vc.col) + " "
-    let context = goal_and_facts(g, vc)
+    let context = opaque_context(g, vc)
     var ohint = opaque_hint(context, g.revealed)
     if ohint == "" {
         ohint = unrun_hint(g, context)
+    }
+    if starts(res, "(error") {
+        // the solver could not read what it was asked, which kei writes
+        return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + error_text(res) + "))\n(hint this is a defect of kei, not of your code: please report it, with the function, at https://github.com/keilang/kei-lang/issues)\n"
     }
     if res != "sat" {
         var why = res
@@ -627,6 +638,22 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, v
         return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + why + "))\n(hint " + hint + ")\n" + lean
     }
     return counterexample(g, vc, name, kind, contradicts, vals, at, ohint)
+}
+
+// What the solver's line `(error "line L column C: TEXT")` says: TEXT.
+fn error_text(l: Str) -> Str {
+    var a = 0
+    while a < len(l) && l[a] != ':'
+        invariant 0 <= a && a <= len(l)
+        decreases len(l) - a
+    {
+        a = a + 1
+    }
+    let end = len(l) - 2
+    if a < end && substr(l, end, len(l)) == "\")" {
+        return trim(substr(l, a + 1, end))
+    }
+    return l
 }
 
 // The K0301 diagnostic of a failed obligation (at: its severity, file and
@@ -738,7 +765,7 @@ fn report_kind(kind: Str) -> Str {
 
 // The goal of an obligation, then its assumptions: where a function may be
 // applied without what the proof needs to know of it.
-fn goal_and_facts(g: G, vc: Vc) -> Str {
+fn opaque_context(g: G, vc: Vc) -> Str {
     var s = vc.goal
     var i = 0
     while i < len(vc.assume)
@@ -752,6 +779,11 @@ fn goal_and_facts(g: G, vc: Vc) -> Str {
         i = i + 1
     }
     return s
+}
+
+// The opaque spec fns that the SMT text s applies.
+fn op_parts(s: Str) -> [Str] {
+    return applied(s, "|op_")
 }
 
 // The functions that the SMT text s applies whose symbols start with `mark`
@@ -830,7 +862,7 @@ fn beyond_int(v: Str) -> Bool {
 // A goal that speaks of an opaque spec fn that was not revealed may need
 // its definition (roadmap V5); "" when it speaks of none.
 fn opaque_hint(goal: Str, revealed: [Str]) -> Str {
-    let names = applied(goal, "|op_")
+    let names = op_parts(goal)
     var hidden = array(0, "")
     for k in 0..len(names) {
         let name = decl_name(names[k])

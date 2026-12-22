@@ -2835,7 +2835,7 @@ fn stmt_scope(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     push_frame(&c)
     declare(&c, s.text, "Scope", false, k)
     var cancels = 0
-    if scope_cancels(c, cur_p(c), kid(s, 0), s.text, fuel_of(c)) {
+    if scope_cancels(c, cur_p(c), kid(s, 0), s.text) {
         cancels = 1
     }
     c.scopes = push(c.scopes, s.text)
@@ -2861,41 +2861,29 @@ fn is_result(c: Ck, t: Str) -> Bool {
 // Can the scope `name` (whose block is at k) cancel its tasks? It can when
 // it calls `name.cancel()` or spawns a function that returns a Result (an
 // Err cancels the tasks that have not started).
-fn scope_cancels(c: Ck, p: parse.P, k: Int, name: Str, fuel: Int) -> Bool
-    requires fuel >= 0
-    decreases fuel
-{
-    if k < 0 || fuel == 0 {
-        return false
-    }
-    let n = parse.node(p, k)
-    let recv = parse.node(p, kid(n, 0))
-    let mine = recv.kind == "var" && recv.text == name
-    if n.kind == "cancel" && mine {
-        return true
-    }
-    if n.kind == "spawn" && mine && len(n.kids) > 1 {
-        let f = parse.node(p, n.kids[1])
-        let v = lookup(c, f.text)
-        if v.found && is_fn_type(v.ty) && is_result(c, fn_result(v.ty)) {
-            return true
-        }
-        if !v.found {
-            let fi = fn_value(c, f.text)
-            if fi >= 0 && is_result(c, c.prog.fns[fi].ret) {
+fn scope_cancels(c: Ck, p: parse.P, k: Int, name: Str) -> Bool {
+    let inside = mono.subtrees(p, [k])
+    for i in 0..len(inside) {
+        let n = parse.node(p, i)
+        let recv = parse.node(p, kid(n, 0))
+        if inside[i] && recv.kind == "var" && recv.text == name {
+            if n.kind == "cancel" {
                 return true
             }
+            if n.kind == "spawn" && len(n.kids) > 1 {
+                let f = parse.node(p, n.kids[1])
+                let v = lookup(c, f.text)
+                if v.found && is_fn_type(v.ty) && is_result(c, fn_result(v.ty)) {
+                    return true
+                }
+                if !v.found {
+                    let fi = fn_value(c, f.text)
+                    if fi >= 0 && is_result(c, c.prog.fns[fi].ret) {
+                        return true
+                    }
+                }
+            }
         }
-    }
-    var i = 0
-    while i < len(n.kids)
-        invariant 0 <= i && i <= len(n.kids)
-        decreases len(n.kids) - i
-    {
-        if scope_cancels(c, p, n.kids[i], name, fuel - 1) {
-            return true
-        }
-        i = i + 1
     }
     return false
 }
@@ -3163,7 +3151,7 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
             has_after = true
             select_clock(&c, kid(hd, 0))
             expect_ty(&c, kid(hd, 1), "Int", 0, h)
-            if waits_in(c, cur_p(c), kid(hd, 1), fuel_of(c)) {
+            if waits_in(c, cur_p(c), kid(hd, 1)) {
                 errq(&c, "K0229", "select_arm", kid(hd, 1), "the waiting time of `select` cannot use a channel or a task")
             }
         } else {
@@ -3179,7 +3167,7 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
             } else {
                 has_op = true
                 let t = expr(&c, op, 0, h)
-                if opk == "send" && waits_in(c, cur_p(c), kid(nd(c, op), 1), fuel_of(c)) {
+                if opk == "send" && waits_in(c, cur_p(c), kid(nd(c, op), 1)) {
                     errr(&c, "K0229", "select_arm", op, "a value sent by `select` cannot use a channel or a task",
                         "every value is made before the select waits, also for the arms that do not run; receive or await before the select")
                 }
@@ -3210,32 +3198,21 @@ fn stmt_select(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
 
 // Does the expression at k use a channel or a task (and so may wait or
 // change a channel when it is evaluated)?
-fn waits_in(c: Ck, p: parse.P, k: Int, fuel: Int) -> Bool
-    requires fuel >= 0
-    decreases fuel
-{
-    if k < 0 || fuel == 0 {
-        return false
-    }
-    let n = parse.node(p, k)
-    if n.kind == "send" || n.kind == "recv" || n.kind == "await" || n.kind == "spawn" || n.kind == "channel" {
-        return true
-    }
-    if n.kind == "var" {
-        let v = lookup(c, n.text)
-        if v.found && (is_chan(v.ty) || is_chan_end(v.ty) || is_task(v.ty)) {
-            return true
+fn waits_in(c: Ck, p: parse.P, k: Int) -> Bool {
+    let inside = mono.subtrees(p, [k])
+    for i in 0..len(inside) {
+        if inside[i] {
+            let n = parse.node(p, i)
+            if n.kind == "send" || n.kind == "recv" || n.kind == "await" || n.kind == "spawn" || n.kind == "channel" {
+                return true
+            }
+            if n.kind == "var" {
+                let v = lookup(c, n.text)
+                if v.found && (is_chan(v.ty) || is_chan_end(v.ty) || is_task(v.ty)) {
+                    return true
+                }
+            }
         }
-    }
-    var i = 0
-    while i < len(n.kids)
-        invariant 0 <= i
-        decreases len(n.kids) - i
-    {
-        if waits_in(c, p, n.kids[i], fuel - 1) {
-            return true
-        }
-        i = i + 1
     }
     return false
 }

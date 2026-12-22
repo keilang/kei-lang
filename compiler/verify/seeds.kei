@@ -66,6 +66,12 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
         }
         i = i + 1
     }
+    // and only the definitions that takes: the solver reads the script of
+    // most functions many times as fast without the types and the recursive
+    // functions of the whole program
+    if names_rec(facts + fapp_decls(g)) {
+        prepare_rec(&g, -1, fuel)
+    }
     var lits = ""
     i = 0
     while i < len(g.slit_facts)
@@ -77,12 +83,6 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
             lits = lits + "(assert " + g.facts[fid].text + ")\n"
         }
         i = i + 1
-    }
-    // and only the definitions that takes: the solver reads the script of
-    // most functions many times as fast without the types and the recursive
-    // functions of the whole program
-    if names_rec(facts + lits + fapp_decls(g)) {
-        prepare_rec(&g, -1, fuel)
     }
     let defs = fapp_decls(g) + g.rec_defs
     var consts = ""
@@ -103,7 +103,7 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
     if nd.str {
         s = s + str_prelude()
     }
-    s = s + defs + consts + lits
+    s = s + consts + defs + lits
     var names = ""
     i = 0
     while i < len(g.params)

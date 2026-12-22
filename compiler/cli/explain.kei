@@ -155,7 +155,7 @@ pub fn explanation(code: Str) -> Str {
         return "Verification failed: the SMT solver found a counterexample to a proof obligation."
     }
     if code == "K0302" {
-        return "Verification inconclusive: the SMT solver used up its resource limit or returned unknown. The limit is counted in the solver's own steps, not in time (1000 per millisecond of `--timeout MS`, so 10,000,000 by default, and 30 times that for queries with floating-point terms), so the same Z3 gives the same verdict on every machine. Strengthen invariants or split the function. Raising `--timeout` also raises the limit, and `kei cert` records it as an escape hatch."
+        return "Verification inconclusive: the SMT solver used up its resource limit or returned unknown. The limit is counted in the solver's own steps, not in time (1000 per millisecond of `--timeout MS`, so 10,000,000 by default, and 30 times that for queries with floating-point terms), so the same Z3 gives the same verdict on every machine. Strengthen invariants or split the function. Raising `--timeout` also raises the limit, and `kei cert` records it as an escape hatch. If the message shows an error of the solver instead, `kei` asked it something malformed: that is a defect of `kei`, not of the program, so please report it."
     }
     if code == "K0303" {
         return "SMT solver not found. Install z3 or set KEI_Z3."
