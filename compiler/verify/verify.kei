@@ -5895,17 +5895,20 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     }
     var r = "0"
     var rid = -1
+    // `result` is what the function returns in its postconditions alone: in
+    // its preconditions and its body the name can be a parameter's
+    var post_env = cenv
     if f.ret == "()" {
         r = "0"
     } else if inspec && pure_app {
         push_type_facts(&g, &assume, f.ret, app, fuel - 1)
-        env_set(&cenv, "result", app, f.ret)
+        env_set(&post_env, "result", app, f.ret)
         r = app
     } else {
         rid = next_id(g)
         r = fresh_const(&g, name + "_result", f.ret)
         push_type_facts(&g, &assume, f.ret, r, fuel - 1)
-        env_set(&cenv, "result", r, f.ret)
+        env_set(&post_env, "result", r, f.ret)
     }
     // in specifications the precondition was not checked: the
     // postcondition holds where it does
@@ -5931,7 +5934,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         decreases len(f.posts) - j
     {
         var scratch = array(0, 0)
-        let x = eval(&g, f.unit, f.posts[j], cenv, &scratch, true, fuel - 1)
+        let x = eval(&g, f.unit, f.posts[j], post_env, &scratch, true, fuel - 1)
         assume = append(assume, scratch)
         if pre != "" {
             push_fact(&g, &assume, "(=> " + pre + " " + x.t + ")")

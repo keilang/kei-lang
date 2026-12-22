@@ -1,0 +1,13 @@
+// Soundness: `result` is the return value in `ensures` alone. In the body of
+// `inc` it is the parameter, whose value must not become what `inc` returns:
+// `inc(x) == inc(x) + 1` would prove anything.
+fn inc(result: Int) -> Int {
+    return if result < 100 { result + 1 } else { result - 1 }
+}
+
+fn bad(x: Int) -> Int
+    ensures result == 12345
+{
+    assert inc(x) == inc(x)
+    return 1
+}
