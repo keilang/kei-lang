@@ -161,7 +161,7 @@ pub fn outputs_cmd(io: Io, args: [Str]) -> Int {
         }
         c = c + 1
     }
-    let code = gen.generate_harness(f.units, output_inputs(), 1, gen.parse_seeds(seeds), array(0, ""))
+    let code = gen.generate_outputs(f.units, output_inputs(), gen.parse_seeds(seeds), ts)
     return run_outputs(io, code, ts)
 }
 

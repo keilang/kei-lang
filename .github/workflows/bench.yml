@@ -15,8 +15,16 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the checks of the push before it,
+# which frees runners (macOS ones are scarce). Every push to main runs to
+# the end: pull requests use the certificates and results it leaves.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  bench:
+  refresh:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       # to commit the refreshed results on a push to main
@@ -24,18 +32,22 @@ jobs:
       # to publish the project page again (a commit made with the job's token
       # does not start other workflows)
       actions: write
-    steps:
-      - uses: actions/checkout@v4
+    steps: &measure
+      - &checkout
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+          persist-credentials: ${{ github.event_name == 'push' }}
+      - &python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - uses: actions/setup-go@v5
         with:
           go-version: stable
           cache: false
-      - name: Install z3 and zig
+      - &tools
+        name: Install z3 and zig
         run: |
           python -m pip install z3-solver==5.5.0.0 ziglang
           bindir="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
@@ -44,9 +56,11 @@ jobs:
           printf '#!/bin/sh\nexec python -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
           chmod +x "$HOME/.local/bin/zig"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Build kei (this commit)
+      - &head
+        name: Build kei (this commit)
         run: sh tools/bootstrap.sh target/kei
-      - name: Build kei (base)
+      - &base
+        name: Build kei (base)
         run: |
           if [ "${{ github.event_name }}" = pull_request ]; then
             base=${{ github.event.pull_request.base.sha }}
@@ -59,12 +73,18 @@ jobs:
           sh ../base/tools/bootstrap.sh ../base/target/kei
       - name: Run benchmarks
         run: |
-          readme=
-          if [ "${{ github.event_name }}" = push ]; then readme="--readme bench/README.md --site site/index.html --site site/en/index.html"; fi
-          python bench/bench.py --base ../base/target/kei --refs --verify \
-            --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY" $readme
+          extra=()
+          if [ "${{ github.event_name }}" = push ]; then
+            extra=(--verify --readme bench/README.md --site site/index.html --site site/en/index.html)
+          fi
+          python bench/bench.py --base ../base/target/kei --refs \
+            --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY" "${extra[@]}"
+      - &result
+        id: result
+        if: always() && github.event_name == 'pull_request' && hashFiles('bench.json') != ''
+        run: echo "json=$(jq -c . bench.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event_name == 'push'
         with:
           name: bench
           path: bench.json
@@ -86,3 +106,79 @@ jobs:
           gh workflow run pages.yml --ref main
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # PR runners inherit contents: read. Only refresh can publish.
+  programs:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      result: ${{ steps.result.outputs.json }}
+    steps: *measure
+
+  # Compare both compilers on the same runner, isolated from program timings.
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      result: ${{ steps.result.outputs.json }}
+    steps:
+      - *checkout
+      - *python
+      - *tools
+      - *head
+      - *base
+      - name: Compare cold verification times
+        run: |
+          python bench/bench.py --base ../base/target/kei --pr-verify \
+            --json bench.json --markdown "$GITHUB_STEP_SUMMARY"
+      - *result
+
+  # Keep the required check and a single bench.json, even for regressions.
+  bench:
+    needs: [refresh, programs, verify]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Combine PR measurements
+        if: github.event_name == 'pull_request'
+        env:
+          PROGRAMS: ${{ needs.programs.outputs.result }}
+          VERIFY: ${{ needs.verify.outputs.result }}
+        run: |
+          jq -ne '
+            (env.VERIFY | fromjson) as $v |
+            (env.PROGRAMS | fromjson) |
+            .verify_s = $v.verify_s |
+            .problems += $v.problems |
+            .notes = ((.notes // []) + ($v.notes // [])) |
+            if .notes == [] then del(.notes) else . end
+          ' > bench.json
+          {
+            echo '## Benchmarks (all jobs)'
+            echo
+            if jq -e '.problems == []' bench.json > /dev/null; then
+              echo 'No regression against the base.'
+            else
+              echo '**Regressions:**'
+              jq -r '.problems[] | "- " + .' bench.json
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: bench
+          path: bench.json
+          if-no-files-found: error
+      - name: Require all measurements
+        env:
+          REFRESH: ${{ needs.refresh.result }}
+          PROGRAMS: ${{ needs.programs.result }}
+          VERIFY: ${{ needs.verify.result }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$PROGRAMS" = success
+            test "$VERIFY" = success
+          else
+            test "$REFRESH" = success
+          fi

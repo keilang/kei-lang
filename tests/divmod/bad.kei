@@ -1,0 +1,33 @@
+// What does not hold of `/` and `%` has a counterexample.
+
+// the remainder has the sign of the dividend
+fn bad_never_negative(a: Int) -> Int
+    ensures result >= 0
+{
+    return a % 3
+}
+
+fn bad_sign_of_divisor(a: Int, b: Int) -> Int
+    requires b < 0 && b > -100 && a > 0
+    ensures result <= 0
+{
+    return a % b
+}
+
+// the quotient rounds toward zero, not down
+fn bad_rounds_down(a: Int) -> Int
+    ensures result * 2 <= a
+{
+    return a / 2
+}
+
+// nothing is known of a remainder by zero in a contract
+fn bad_by_zero(a: Int) -> Int
+    ensures a % 0 == a
+{
+    return 0
+}
+
+fn main(io: Io) {
+    println(io, bad_never_negative(1) + bad_sign_of_divisor(1, -2) + bad_rounds_down(1) + bad_by_zero(1))
+}

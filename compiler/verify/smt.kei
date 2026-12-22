@@ -11,8 +11,15 @@
 import "std/os"
 import "github.com/keilang/kei-lang/compiler/load"
 
+// `/` and `%` truncate toward zero, as in C. SMT's `div` and `mod` keep the
+// remainder in `0..|b|`, which is the same for `a >= 0`, whatever the sign of
+// `b`; a negative `a` is negated first. `%` is not written as
+// `a - b * (a / b)`: with a variable divisor that is a product, and Z3 can
+// take minutes to see that two such remainders are equal. The axiom Z3 has,
+// `a = b * (div a b) + (mod a b)`, ties the two functions together because
+// they apply `div` and `mod` to the same operands. By zero, both are unknown.
 fn prelude() -> Str {
-    return "(define-fun tdiv ((a Int) (b Int)) Int (ite (>= a 0) (ite (> b 0) (div a b) (- (div a (- b)))) (ite (> b 0) (- (div (- a) b)) (div (- a) (- b)))))\n(define-fun tmod ((a Int) (b Int)) Int (- a (* b (tdiv a b))))\n"
+    return "(define-fun tdiv ((a Int) (b Int)) Int (ite (>= a 0) (div a b) (- (div (- a) b))))\n(define-fun tmod ((a Int) (b Int)) Int (ite (>= a 0) (mod a b) (- (mod (- a) b))))\n"
 }
 
 // The string operations shared by both passes.

@@ -93,5 +93,174 @@
   "stderr_has": [
    "OK"
   ]
+ },
+ {
+  "name": "a word in a comment or a string declares no extern",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\nprintf '// extern fn f() in a comment\\npub fn f() -> Str {\\n    return \"extern fn g()\"\\n}\\n' > lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf '// extern fn f() in a comment, changed\\npub fn f() -> Str {\\n    return \"extern fn h()\"\\n}\\n' > lib/lib.kei\n\"$KEI\" review --base HEAD --json --require-approval",
+  "exit": 0,
+  "json": {
+   "needs_approval": []
+  }
+ },
+ {
+  "name": "an extern split over two lines is still an extern",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p std/sys\nprintf 'pub extern\\nfn now(clock: Clock) -> Int\\n' > std/sys/sys.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'pub extern\\nfn now(clock: Clock) -> Int\\n    ensures result >= 0\\n' > std/sys/sys.kei\n\"$KEI\" review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$some": {
+     "kind": "extern",
+     "what": "std/sys/sys.kei"
+    }
+   }
+  }
+ },
+ {
+  "name": "a new user of kei's standard library externs trusts nothing new",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir lib\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nmkdir app\nprintf 'import \"std/os\"\\n\\npub fn hello(io: Io) {\\n    os.print(io, \"hi\")\\n}\\n' > app/app.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "read": {
+    "$not": {
+     "$some": {
+      "kind": "extern_added"
+     }
+    }
+   },
+   "machine_checked": {
+    "$some": {
+     "kind": "extern_added",
+     "name": "std/os.print",
+     "title": {
+      "$has": "standard library"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "an extern the base declares is not new, one it does not declare is",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib std/os\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'pub extern fn print(io: Io, s: Str)\\n' > std/os/os.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nmkdir app\nprintf 'import \"std/os\"\\n\\npub fn hello(io: Io) {\\n    os.print(io, \"hi\")\\n}\\n' > app/app.kei\n\"$KEI\" review --base HEAD --json",
+  "exit": 0,
+  "json": {
+   "machine_checked": {
+    "$some": {
+     "kind": "extern_added",
+     "name": "std/os.print",
+     "title": {
+      "$has": "declared in std/os"
+     }
+    }
+   },
+   "read": {
+    "$some": {
+     "kind": "extern_added",
+     "name": "std/os.read_file"
+    }
+   }
+  }
+ },
+ {
+  "name": "a seed rebuilt from the base needs no approval",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib compiler/seed\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\n' > kei.review\nprintf 'int seed;\\n' > compiler/seed/keifront.c\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'int seed2;\\n' > compiler/seed/keifront.c\n\"$KEI\" review --base HEAD --json --require-approval --seed-rebuilt",
+  "exit": 0,
+  "json": {
+   "needs_approval": [],
+   "trust_blockers": [],
+   "review_level": {
+    "level": "trust"
+   },
+   "machine_checked": {
+    "$some": {
+     "kind": "seed_rebuilt"
+    }
+   }
+  }
+ },
+ {
+  "name": "a seed nobody rebuilt needs approval",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p lib compiler/seed\ncp \"$R/tests/x13/base.kei\" lib/lib.kei\nprintf 'level trust\\n' > kei.review\nprintf 'int seed;\\n' > compiler/seed/keifront.c\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'int seed2;\\n' > compiler/seed/keifront.c\n\"$KEI\" review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$some": {
+     "kind": "trusted_base",
+     "what": "compiler/seed/keifront.c"
+    }
+   },
+   "trust_blockers": {
+    "$all": [
+     {
+      "$some": "trusted_base"
+     },
+     {
+      "$some": "uncovered_file"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "a change to the code that judges a change needs approval",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/cli tools\nprintf 'pub fn f() -> Int {\\n    return 1\\n}\\n' > compiler/cli/review.kei\necho 'echo 1' > tools/base-certs.sh\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'pub fn f() -> Int {\\n    return 2\\n}\\n' > compiler/cli/review.kei\necho 'echo 2' > tools/base-certs.sh\n\"$KEI\" review --base HEAD --json --require-approval",
+  "exit": 3,
+  "json": {
+   "needs_approval": {
+    "$all": [
+     {
+      "$some": {
+       "kind": "ci",
+       "what": "compiler/cli/review.kei"
+      }
+     },
+     {
+      "$some": {
+       "kind": "ci",
+       "what": "tools/base-certs.sh"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "a package regenerated from the documents is machine-checked",
+  "sh": "R=$PWD\ngit clone -q \"$R\" \"$T/r\" || exit 1\ncd \"$T/r\" || exit 1\nprintf '\\nA line added by a test of kei review.\\n' >> docs/04-packages.md\n\"$KEI\" __regen > /dev/null || exit 1\n\"$KEI\" review --base HEAD --json compiler/specdoc",
+  "exit": 0,
+  "json": {
+   "read": [],
+   "needs_approval": [],
+   "machine_checked": {
+    "$some": {
+     "name": "doc",
+     "title": {
+      "$has": "regenerated"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "another file in a generated package is read as usual",
+  "sh": "R=$PWD\ngit clone -q \"$R\" \"$T/r\" || exit 1\ncd \"$T/r\" || exit 1\nprintf 'pub fn extra(x: Int) -> Int {\\n    return 1\\n}\\n' > compiler/specdoc/extra.kei\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base || exit 1\nsed 's/return 1$/return 2/' compiler/specdoc/extra.kei > \"$T/x\" && cp \"$T/x\" compiler/specdoc/extra.kei\nprintf '\\nA line added by a test of kei review.\\n' >> docs/04-packages.md\n\"$KEI\" __regen > /dev/null || exit 1\n\"$KEI\" review --base HEAD --json compiler/specdoc",
+  "exit": 0,
+  "json": {
+   "read": {
+    "$all": [
+     {
+      "$some": {
+       "name": "extra",
+       "kind": "behavior_open"
+      }
+     },
+     {
+      "$some": {
+       "name": "doc",
+       "kind": "behavior_open"
+      }
+     }
+    ]
+   }
+  }
  }
 ]

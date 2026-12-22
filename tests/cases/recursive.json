@@ -9,5 +9,5 @@
   {"name": "recursive mistake: err1.kei", "args": ["check", "tests/recursive/err1.kei"], "exit": 1, "stderr_has": ["error[K0212]", "type `Dir` has no finite value"]},
   {"name": "recursive mistake: err2.kei", "args": ["check", "tests/recursive/err2.kei"], "exit": 1, "stderr_has": ["error[K0215]", "recursive function `len_of` needs a `decreases` clause"]},
   {"name": "recursive mistake: err4.kei", "args": ["check", "tests/recursive/err4.kei"], "exit": 1, "stderr_has": ["error[K0212]", "type `Loop` has no finite value"]},
-  {"name": "a recursive call on a value that is not smaller does not verify", "args": ["verify", "tests/recursive/err3.kei"], "exit": 1, "stderr_has": ["`decreases` of `walk` gets smaller", "verification failed"]}
+  {"name": "a recursive call on a value that is not smaller does not verify", "args": ["verify", "tests/recursive/err3.kei", "--timeout", "1000"], "exit": 1, "stderr_has": ["`decreases` of `walk` gets smaller", "verification failed"]}
 ]
