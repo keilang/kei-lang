@@ -702,30 +702,46 @@ fn recursive_types(ts: [TRefs]) -> [Str] {
 
 struct Adj { to: [Int] }
 
-// Calls in the subtree of node k of unit u (a `declassify` is its
-// argument).
-fn calls_in(g: Prog, p: parse.P, k: Int, inout out: [Int], fuel: Int)
-    requires fuel >= 0
-    decreases fuel
-{
-    if fuel == 0 || k < 0 || k >= len(p.nodes) {
-        return
-    }
-    let n = p.nodes[k]
-    if n.kind == "call" {
-        let t = ix_get(g.fix, n.text)
-        if t >= 0 {
-            out = push(out, t)
-        }
-    }
+// The functions called in the subtrees at `roots` (a `declassify` is its
+// argument), in no particular order. `seen` holds, for each node, the last
+// walk that has been there: this one is `f`. So each node is visited once,
+// and a malformed tree that shares nodes cannot make the walk exponential.
+fn calls_in(g: Prog, p: parse.P, roots: [Int], f: Int, inout seen: [Int]) -> [Int] {
+    var out = array(0, 0)
+    // the nodes in the order of the walk, and the next of them
+    var walk = array(0, 0)
     var i = 0
-    while i < len(n.kids)
-        invariant 0 <= i && i <= len(n.kids)
-        decreases len(n.kids) - i
+    var kids = roots
+    while i <= len(p.nodes)
+        invariant 0 <= i
+        decreases len(p.nodes) + 1 - i
     {
-        calls_in(g, p, n.kids[i], &out, fuel - 1)
+        var j = 0
+        while j < len(kids)
+            invariant 0 <= j && j <= len(kids)
+            decreases len(kids) - j
+        {
+            let kid = kids[j]
+            if 0 <= kid && kid < len(seen) && seen[kid] != f {
+                seen[kid] = f
+                walk = push(walk, kid)
+            }
+            j = j + 1
+        }
+        if i >= len(walk) {
+            return out
+        }
+        let n = parse.node(p, walk[i])
+        if n.kind == "call" {
+            let t = ix_get(g.fix, n.text)
+            if t >= 0 {
+                out = push(out, t)
+            }
+        }
+        kids = n.kids
         i = i + 1
     }
+    return out
 }
 
 fn reach(adj: [Adj], s: Int) -> [Bool]
@@ -767,6 +783,9 @@ fn reach(adj: [Adj], s: Int) -> [Bool]
 // connected component of the call graph, or -1 if it is not recursive.
 fn groups(g: Prog) -> [Int] {
     var adj = array(0, Adj { to: array(0, 0) })
+    // the unit of `seen`
+    var unit = -1
+    var seen = array(0, 0)
     var i = 0
     while i < len(g.fns)
         invariant 0 <= i && i <= len(g.fns)
@@ -776,15 +795,17 @@ fn groups(g: Prog) -> [Int] {
         var to = array(0, 0)
         if 0 <= f.unit && f.unit < len(g.units) {
             let p = g.units[f.unit].p
-            let fuel = len(p.nodes)
-            calls_in(g, p, f.body, &to, fuel)
-            calls_in(g, p, f.dec, &to, fuel)
+            if f.unit != unit {
+                unit = f.unit
+                seen = array(len(p.nodes), -1)
+            }
+            var roots = [f.body, f.dec]
             var r = 0
             while r < len(f.pres)
                 invariant 0 <= r && r <= len(f.pres)
                 decreases len(f.pres) - r
             {
-                calls_in(g, p, f.pres[r], &to, fuel)
+                roots = push(roots, f.pres[r])
                 r = r + 1
             }
             r = 0
@@ -792,9 +813,10 @@ fn groups(g: Prog) -> [Int] {
                 invariant 0 <= r && r <= len(f.posts)
                 decreases len(f.posts) - r
             {
-                calls_in(g, p, f.posts[r], &to, fuel)
+                roots = push(roots, f.posts[r])
                 r = r + 1
             }
+            to = calls_in(g, p, roots, i, &seen)
         }
         adj = push(adj, Adj { to: to })
         i = i + 1
