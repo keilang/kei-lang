@@ -1,0 +1,49 @@
+name: Release archive
+description: >-
+  Makes the release archive of target/kei with its Z3 and Zig (roadmap D5)
+  and checks it: a second build gives the same bytes (roadmap R4), it
+  installs with install.sh on a bare system and proves and runs programs
+  there, and its Homebrew formula is Ruby.
+inputs:
+  target:
+    description: "The target triple of the archive"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Package
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        # the tools it downloads, kept for the second build
+        KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
+      run: python3 tools/package.py "$TARGET" v0.0.0-ci target/kei dist
+    # from a fresh checkout, byte for byte, archive and SBOM
+    - name: The archive is reproducible
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
+      run: sh tools/reproduce.sh "$TARGET" v0.0.0-ci dist
+    - name: Install the archive in a bare system and use it
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        archive="dist/kei-v0.0.0-ci-$TARGET.tar.gz"
+        if [ "$RUNNER_OS" = Linux ]; then
+          docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 sh /src/tools/try-install.sh "/src/$archive" /src
+        else
+          mkdir -p "$RUNNER_TEMP/home"
+          env -i HOME="$RUNNER_TEMP/home" PATH=/usr/bin:/bin sh tools/try-install.sh "$archive" .
+        fi
+    - name: Homebrew formula
+      shell: bash
+      run: |
+        cp dist/*.sha256 "$RUNNER_TEMP/"
+        for t in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+          f="$RUNNER_TEMP/kei-v0.0.0-ci-$t.tar.gz.sha256"
+          [ -f "$f" ] || echo "0000  kei-v0.0.0-ci-$t.tar.gz" > "$f"
+        done
+        python3 tools/homebrew.py v0.0.0-ci "$RUNNER_TEMP" > kei.rb
+        ruby -c kei.rb

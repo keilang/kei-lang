@@ -1,0 +1,36 @@
+name: Test cases
+description: >-
+  Runs the test cases of tests/cases, or one part of them, with target/kei,
+  and lists the slowest in the summary of the job. The first part also checks
+  that the seed is up to date.
+inputs:
+  shard:
+    description: "The part to run, I/N"
+    default: 1/1
+runs:
+  using: composite
+  steps:
+    # the kei built from the seed writes the seed again, byte for byte, on
+    # Linux and on macOS: the seed is up to date and the C is the same
+    - name: The seed is a fixed point
+      if: startsWith(inputs.shard, '1/')
+      shell: bash
+      run: |
+        ./target/kei __seed > "$RUNNER_TEMP/seed.c"
+        cmp "$RUNNER_TEMP/seed.c" compiler/seed/keifront.c || { echo "compiler/seed/keifront.c is stale: run kei __seed > compiler/seed/keifront.c"; exit 1; }
+        ./target/kei __regen --check
+    - name: Test cases (tests/cases)
+      shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
+      run: |
+        ./target/kei build compiler/testrun -o target/testrun
+        status=0
+        ./target/testrun --kei target/kei --jobs 4 --shard "$SHARD" --timings 2> >(tee "$RUNNER_TEMP/cases.log" >&2) || status=$?
+        {
+          echo "### Slowest cases ($RUNNER_OS $SHARD), milliseconds"
+          echo '```'
+          { grep '^case-ms' "$RUNNER_TEMP/cases.log" || true; } | sort -k2,2nr | sed -n '1,15p'
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"
