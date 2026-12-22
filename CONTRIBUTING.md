@@ -25,6 +25,7 @@ target/testrun --kei target/kei      # 例題の証明・PBT・ビルド・パ�
   ```
 
 - CI の `assurance` ジョブは、`std/` と `compiler/` を `--strict` で検証し、PR では base ブランチとの証明書差分（`kei cert --diff`）を取ります。保証レベルの低下、公開関数・`property`・`example` の削除、逃げ道（証明されていない `property`・`decreases *`・タイムアウト延長）や信頼する `extern` の追加があると失敗します（契約の変更もレビュー対象として一覧に出ます）。意図した変更であれば、PR の説明に理由を明記してレビューを受けてください。base の証明書は、そのコミットが main に push されたときの CI の結果（artifact）を使い、なければその場で作ります（[ADR 0095](docs/adr/0095-faster-assurance-ci.md)）。
+- macOS のチェックは、main への push のたびに動きます。PR で動くのは、実行時の C や C の生成のように、macOS と Linux で違いが出うるものを変えたときだけです（対象は `.github/workflows/macos.yml` の `paths`、理由は [ADR 0114](docs/adr/0114-macos-where-it-matters.md)）。
 - 言語の振る舞いを変えるときは、`examples/` か `tests/` に回帰テストを追加してください。
   - 新しい診断を追加したら、`compiler/cli/explain.kei` の `explain()` にエラーコードの説明を、`tests/ui/` に最小の再現例を追加します。
   - 証明器の変更では、**通るべきもの**と**落ちるべきもの（反例が出るもの）**の両方をテストしてください。健全性（証明できてはいけないものが証明できてしまう）のバグは最優先で扱います。

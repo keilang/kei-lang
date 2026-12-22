@@ -69,7 +69,7 @@ static void kr_put(char *b, int *n, const char *s) { while (*s && *n < 480) b[(*
 static void kr_put_u(char *b, int *n, uint64_t v) { char t[24]; int k = 0; do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v); while (k && *n < 480) b[(*n)++] = t[--k]; }
 /* The case at hand ended without a result, for the reason `limit`. */
 static void kr_give_up(const char *limit) {
-    if (kr_out_open) { ssize_t w = write(1, ",\"timeout\":true}\n", 17); (void)w; _exit(124); }
+    if (kr_out_open) { ssize_t w = write(1, "\t,\"timeout\":true}\n", 18); (void)w; _exit(124); }
     char b[512]; int n = 0;
     kr_put(b, &n, "{\"fn\":\""); kr_put(b, &n, kr_cur_fn); kr_put(b, &n, "\",\"status\":\"timeout\",\"tests\":");
     kr_put_u(b, &n, kr_cur_tests); kr_put(b, &n, ",\"discarded\":"); kr_put_u(b, &n, kr_cur_discarded);
@@ -143,5 +143,23 @@ static void kr_disarm(void) { }
 #endif
 static int kr_skipped(int argc, char **argv, const char *fn) { for (int i = 1; i < argc; i++) if (strcmp(argv[i], fn) == 0) return 1; return 0; }
 /* `--outputs NAME...` (roadmap X9): the named functions print what they
-   return for each input instead of being tested */
-static int kr_outputs(int argc, char **argv) { return argc > 1 && strcmp(argv[1], "--outputs") == 0; }
+   return for each input instead of being tested, one row of JSON for each
+   with a tab between the input and what came of it. In this mode a string of
+   more than KR_LONG bytes prints as {"@long":"its first KR_LONG bytes",
+   "bytes":N,"hash":"H"}: `kei review` only asks whether two of them are the
+   same, and a function that writes a program returns megabytes. Two strings
+   of the same length that differ in at most 8 bytes in a row, aligned, never
+   have the same hash. */
+#define KR_LONG 1024
+static int kr_out_mode = 0;
+static int kr_outputs(int argc, char **argv) { return kr_out_mode = argc > 1 && strcmp(argv[1], "--outputs") == 0; }
+static uint64_t kr_hash(const unsigned char *s, int64_t n) {
+    uint64_t h = 0, w;
+    for (int64_t i = 0; i < n; i += 8) {
+        w = 0;
+        memcpy(&w, s + i, n - i < 8 ? (size_t)(n - i) : 8);
+        h = (h ^ w) * 0x9E3779B97F4A7C15ULL;
+        h ^= h >> 32;
+    }
+    return h;
+}

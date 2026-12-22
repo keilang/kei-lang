@@ -26,20 +26,35 @@ ways (the weekly stability check).
 
 --shard NAME --certs DIR writes DIR/NAME.json with the certificates and the
 imported functions reported by verify. --collect DIR checks all the shards
-against the checkout and runs the same policy and summary as an unsharded run.
---check-base FILE checks an all.json stream against the base checkout.
+against the checkout, and that the same kei made them (--kei), and runs the
+same policy and summary as an unsharded run. --check-base FILE checks an
+all.json stream against the base checkout.
+
+--changed BASE --certs DIR certifies what `kei review` needs besides the
+assurance scope: the packages outside it (test programs, examples, packages
+with `extern fn`s) that differ from the checkout BASE, in both trees. It
+writes DIR/changed-head.json and DIR/changed-base.json, one certificate on
+each line; a package that does not load has none.
 """
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 SCOPE = "tools/assurance-scope.txt"
+
+
+def certified(root):
+    """The packages of the assurance scope."""
+    rules = scope(root)
+    return [p for p in packages(root) if p not in rules]
 
 
 def packages(root):
@@ -75,6 +90,10 @@ def shard_for(pkg):
     # (compiler/keifront is compiler/cli and a main function)
     if pkg in ("compiler/cli", "compiler/keifront"):
         return "cli"
+    # the C generator goes with std, which leaves the shards about as long
+    # as each other
+    if pkg in ("compiler/gen", "compiler/genrt", "compiler/keic", "compiler/keigen"):
+        return "std"
     return pkg.split("/")[0]
 
 
@@ -129,14 +148,22 @@ def certify(kei, root, pkgs, problems):
     return {pkg: (certs.get(pkg), imported[pkg]) for pkg in pkgs}
 
 
-def collect(directory, expected):
-    results = {}
+def digest(kei):
+    with open(kei, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def collect(kei, directory, expected):
+    # each shard builds its own kei from the seed, the same bytes everywhere
+    results, ours = {}, digest(kei)
     for name in SHARDS:
         with open(Path(directory) / (name + ".json")) as f:
-            records = json.load(f)
-        if not isinstance(records, list):
+            part = json.load(f)
+        if part["kei"] != ours:
+            sys.exit(f"{name}: made by another kei: {part['kei']}, not {ours}")
+        if not isinstance(part["packages"], list):
             sys.exit(f"{name}: expected a list of package results")
-        for record in records:
+        for record in part["packages"]:
             pkg = record["certificate"]["path"]
             if pkg in results or pkg not in expected or shard_for(pkg) != name:
                 sys.exit(f"{name}: duplicate or unexpected package: {pkg}")
@@ -148,6 +175,29 @@ def collect(directory, expected):
     if set(results) != expected:
         sys.exit("missing certificates: " + ", ".join(sorted(expected - set(results))))
     return results
+
+
+def certify_changed(kei, root, base, out):
+    """Writes the certificates of the changed packages outside the assurance
+    scope, those of the tree at root and those of the one at base."""
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=base, check=True,
+                            capture_output=True, text=True).stdout.strip()
+    changed = subprocess.run([kei, "review", "--packages", "--base", commit], cwd=root,
+                             check=True, capture_output=True, text=True).stdout.splitlines()
+    runs = []
+    for name, tree in (("head", root), ("base", base)):
+        todo = [p for p in changed if p not in certified(tree) and os.path.exists(os.path.join(tree, p))]
+        print(f"{name}: {', '.join(todo) or 'nothing to certify'}", file=sys.stderr)
+        # as `kei review` would: with the same kei, and whatever the
+        # certificate says (test programs may be meant to fail)
+        runs.append((name, todo and subprocess.Popen([kei, "cert", *todo], cwd=tree, stdout=subprocess.PIPE,
+                                                     stderr=subprocess.DEVNULL, text=True)))
+    os.makedirs(out, exist_ok=True)
+    for name, p in runs:
+        with open(Path(out) / f"changed-{name}.json", "w") as f:
+            for c in documents(p.communicate()[0]) if p else []:
+                if c.get("kei_cert_version") == 1:
+                    f.write(json.dumps(c) + "\n")
 
 
 def check_base(path, expected):
@@ -206,20 +256,23 @@ def main():
     mode.add_argument("--shard", choices=SHARDS)
     mode.add_argument("--collect", metavar="DIR")
     mode.add_argument("--check-base", metavar="FILE")
+    mode.add_argument("--changed", metavar="BASE")
     mode.add_argument("--list", action="store_true",
                       help="print the packages to certify, one per line, and stop")
     ap.add_argument("only", nargs="*")
     a = ap.parse_args()
-    if (a.shard or a.collect or a.check_base) and a.only:
-        ap.error("shard, collect and check-base require the full package list")
-    if a.shard and not a.certs:
-        ap.error("--shard requires --certs")
-    kei = os.path.abspath(a.kei) if os.sep in a.kei else a.kei
+    if (a.shard or a.collect or a.check_base or a.changed) and a.only:
+        ap.error("shard, collect, check-base and changed require the full package list")
+    if (a.shard or a.changed) and not a.certs:
+        ap.error("--shard and --changed require --certs")
+    kei = os.path.abspath(a.kei) if os.sep in a.kei else shutil.which(a.kei) or a.kei
+    if a.list:
+        print("\n".join(certified(a.root)))
+        return
+    if a.changed:
+        return certify_changed(kei, a.root, a.changed, a.certs)
     rules = scope(a.root)
     pkgs = packages(a.root)
-    if a.list:
-        print("\n".join(p for p in pkgs if p not in rules))
-        return
     problems, rows, all_certs, imported = [], [], [], []
     for name in rules:
         if name not in pkgs:
@@ -232,7 +285,7 @@ def main():
     try:
         if a.check_base:
             return check_base(a.check_base, expected)
-        results = collect(a.collect, expected) if a.collect else {}
+        results = collect(kei, a.collect, expected) if a.collect else {}
     except (OSError, KeyError, TypeError, ValueError) as e:
         sys.exit(f"cannot read certificates from {a.check_base or a.collect}: {e}")
     todo = [pkg for pkg in pkgs if pkg not in rules and (not a.only or pkg in a.only)
@@ -269,7 +322,7 @@ def main():
         if problems:
             sys.exit("\n".join(problems))
         with open(Path(a.certs) / (a.shard + ".json"), "w") as f:
-            json.dump(records, f)
+            json.dump({"kei": digest(kei), "packages": records}, f)
         return
     # each declared function must be proved somewhere: in its own package's
     # certificate, or where a certified package imports it (generic

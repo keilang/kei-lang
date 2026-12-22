@@ -364,37 +364,56 @@ fn run_rows(io: Io, exe: Str, todo: [Str], ts: [gen.Testee]) -> HarnessRun {
     let o = os.run_io(io, rv_concat(["sh", "-c", "\"$0\" \"$@\" 2>/dev/null", exe, "--outputs"], todo), "")
     var seen = array(0, "")
     var rows = array(0, "")
+    // the function of the row before, which most rows share
+    var cname = ""
+    var name = ""
     let ls = lines(o.out)
-    var j = 0
-    while j < len(ls)
-        invariant 0 <= j
-        decreases len(ls) - j
-    {
-        match json.parse(ls[j]) {
-            Ok(v0) => {
-                var v = serde_number(v0, 64)
-                let cname = member_text(v, "fn")
-                if cname != "" {
-                    if has_key(v, "status") {
-                        // the timeout of a precondition: no row to
-                        // attach it to
-                        v = json.Obj([member("fn", text(cname)), member("not_run", text("its precondition ran too long"))])
-                    }
-                    let k = c_index(ts, cname)
-                    if 0 <= k && k < len(ts) {
-                        v = with_member(v, "fn", text(ts[k].kname))
-                    }
-                    if !str_in(seen, cname) {
-                        seen = push(seen, cname)
-                    }
-                    rows = push(rows, compact(v) + "\n")
+    for j in 0..len(ls) {
+        let c = row_function(ls[j])
+        if c != "" {
+            if c != cname {
+                cname = c
+                let k = c_index(ts, c)
+                name = compact(text(if 0 <= k && k < len(ts) { ts[k].kname } else { c }))
+                if !str_in(seen, c) {
+                    seen = push(seen, c)
                 }
             }
-            Err(_) => {}
+            let rest = row_rest(ls[j], c)
+            if starts(rest, ",\"status\":") {
+                // the timeout of a precondition: no row to attach it to
+                rows = push(rows, "{\"fn\":" + name + ",\"not_run\":\"its precondition ran too long\"}\n")
+            } else if ends(rest, "}") && (contains(rest, "\t") || ends(rest, "\"discard\":true}")) {
+                rows = push(rows, "{\"fn\":" + name + rest + "\n")
+            }
         }
-        j = j + 1
     }
     return HarnessRun { status: o.status, seen: seen, rows: rows }
+}
+
+// The C name in a row of the harness, `{"fn":"NAME",...`, or "".
+fn row_function(l: Str) -> Str {
+    let start = "{\"fn\":\""
+    if !starts(l, start) {
+        return ""
+    }
+    var end = len(start)
+    while end < len(l) && l[end] != '"'
+        invariant len(start) <= end && end <= len(l)
+        decreases len(l) - end
+    {
+        end = end + 1
+    }
+    return substr(l, len(start), end)
+}
+
+// The row l of the harness after its name c.
+fn row_rest(l: Str, c: Str) -> Str {
+    let at = len("{\"fn\":\"\"")
+    if len(l) < at || len(c) > len(l) - at {
+        return ""
+    }
+    return substr(l, at + len(c), len(l))
 }
 
 // Runs each function of `todo` in a harness of its own. A function whose

@@ -2,14 +2,12 @@ name: Rerun
 
 # GitHub cancels a job that has waited about 15 minutes for a machine ("The job
 # was not acquired by Runner"), which happens to macOS jobs when it runs short
-# of them (ADR 0095). The run then fails though nothing in it did. This runs
-# those jobs again, at most nine times; the jobs that passed keep their
-# results. When a job that got a machine failed, nothing is run again, but for
-# `assurance`: it also fails when a person has to accept a change of the
-# certificates, which says nothing about the tests that still wait.
+# of them (ADR 0095). The run then fails though nothing in it did. This asks
+# for a machine again, at most nine times. When the job got a machine and
+# failed, it is not run again.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [macOS]
     types: [completed]
 
 permissions: {}
@@ -23,7 +21,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Run the jobs that got no machine again
+      - name: Ask for a machine again
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
@@ -32,26 +30,21 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           api="repos/$GITHUB_REPOSITORY"
-          gh api "$api/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" > jobs.json
-          no_machine='.conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0'
-          waited=$(jq "[.jobs[] | select($no_machine)] | length" jobs.json)
-          # the two that only sum up the shards fail along with them
-          failed=$(jq -r ".jobs[]
-            | select(.conclusion != \"success\" and .conclusion != \"skipped\" and ($no_machine | not))
-            | .name
-            | select(. != \"test (macos-latest)\" and . != \"test (ubuntu-latest)\" and . != \"assurance\")" jobs.json)
-          if [ "$waited" = 0 ] || [ -n "$failed" ]; then
-            echo "Not run again: $waited jobs got no machine; failed: ${failed:-none}"
+          ran=$(gh api "$api/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --jq '[.jobs[]
+            | select((.conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0) | not)
+            | .name] | join(", ")')
+          if [ -n "$ran" ]; then
+            echo "Not run again: $ran got a machine"
             exit 0
           fi
           # Only for the newest commit of an open pull request, or the newest
-          # one CI ran on main (workflows commit their results to main without
-          # starting CI). Running an older one again would cancel the newest
+          # one tested on main (workflows commit their results to main without
+          # starting others). Running an older one again would cancel the newest
           # run of its pull request, and machines are scarce.
           if [ "$EVENT" = pull_request ]; then
             newest=$(gh api "$api/commits/$SHA/pulls" --jq "[.[] | select(.state == \"open\") | .head.sha] | join(\" \")")
           else
-            newest=$(gh api "$api/actions/workflows/ci.yml/runs?event=push&branch=main&per_page=1" --jq ".workflow_runs[0].head_sha")
+            newest=$(gh api "$api/actions/workflows/macos.yml/runs?event=push&branch=main&per_page=1" --jq ".workflow_runs[0].head_sha")
           fi
           case " $newest " in
             *" $SHA "*) ;;
@@ -61,4 +54,4 @@ jobs:
               ;;
           esac
           gh api -X POST "$api/actions/runs/$RUN/rerun-failed-jobs"
-          echo "Running $waited jobs again that got no machine (attempt $ATTEMPT)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Asked for a machine again (attempt $ATTEMPT got none)" >> "$GITHUB_STEP_SUMMARY"

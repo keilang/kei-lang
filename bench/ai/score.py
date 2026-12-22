@@ -24,7 +24,9 @@ is unchanged, with no escapes, assumptions or externs.
                                        contract checks to `kei spec-lock`
   score.py selftest [TASK...] [--frozen]
                                        check that every reference scores as
-                                       passing (by default those in tasks/)
+                                       passing (by default those in tasks/);
+                                       --frozen: also against its own frozen
+                                       contracts
   score.py list                        list the task names in tasks/
 """
 
@@ -275,15 +277,24 @@ def score_with(task, answer, frozen, seconds):
 
 
 def selftest(names, frozen=False):
+    """Scores every reference as an answer to its own task and, with `frozen`,
+    to its own frozen contracts. Its certificate is made once for both."""
     paths = [task_path(n) for n in (names or task_names())]
+
+    def results_of(path):
+        return [score(path, path, f) for f in ([False, True] if frozen else [False])]
+
     # half the cores: each `kei cert` runs the solver in parallel itself
     with ThreadPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) // 2)) as ex:
-        results = list(ex.map(lambda p: score(p, p, frozen), paths))
-    bad = [r for r in results if not r["pass"]]
-    for r in bad:
-        print(f"FAIL {r['task']}: {'; '.join(r['problems'])}")
-    print(f"{len(results) - len(bad)}/{len(results)} references pass")
-    return 1 if bad else 0
+        rows = list(ex.map(results_of, paths))
+    failed = 0
+    for what, results in zip(("", " with frozen contracts"), zip(*rows)):
+        bad = [r for r in results if not r["pass"]]
+        failed += len(bad)
+        for r in bad:
+            print(f"FAIL {r['task']}{what}: {'; '.join(r['problems'])}")
+        print(f"{len(results) - len(bad)}/{len(results)} references pass{what}")
+    return 1 if failed else 0
 
 
 def main(argv):

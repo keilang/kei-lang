@@ -1,7 +1,18 @@
 // Verification errors: a result must be finite, and conversions must fit.
-fn f(x: F64, y: F64) -> Int {
-    let a = x * y
-    let b = x / y
-    let c = f64_sqrt(x)
+// (A product or a quotient of two unknown numbers would say no more, and
+// takes the solver ten times as long.)
+fn product(x: F64) -> F64 {
+    return x * 1.0e300
+}
+
+fn quotient(x: F64) -> F64 {
+    return x / 0.0
+}
+
+fn root(x: F64) -> F64 {
+    return f64_sqrt(x)
+}
+
+fn whole(x: F64) -> Int {
     return f64_to_int(x)
 }

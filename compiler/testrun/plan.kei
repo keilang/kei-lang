@@ -1,0 +1,252 @@
+// Which cases a shard runs, and in what order.
+//
+// Cases about one program (`kei verify`, `run` and `test` of the same file,
+// say) need the same proofs and the same C. They go to one shard, one round
+// after another: the first case of every program, then the second, and so
+// on. By the time a case starts, the one before it has usually ended, and
+// its results are in the cache. The cases that say how many seconds they
+// take start before the others, the longest first: one that started near the
+// end would keep the runner waiting with idle workers.
+
+import "std/json"
+import "std/strings"
+
+// The directories of the repository that hold programs.
+fn program_dirs() -> [Str] {
+    return ["tests/", "examples/", "std/", "compiler/", "bench/", "docs/"]
+}
+
+// A byte that cannot stand in the path of a program: white space, a quote,
+// or what the shell gives a meaning to.
+fn ends_path(c: Int) -> Bool {
+    return strings.is_space(c) || c == '"' || c == '\'' || c == '$' || c == '*' || c == ';' || c == '&' || c == '|' || c == '<' || c == '>'
+        || c == '(' || c == ')'
+}
+
+// The path that starts at byte i of s.
+fn path_at(s: Str, i: Int) -> Str
+    requires 0 <= i && i <= len(s)
+{
+    var j = i
+    while j < len(s) && !ends_path(s[j])
+        invariant i <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    return substr(s, i, j)
+}
+
+// The first program that a command names, or "".
+fn program_in(command: Str) -> Str {
+    let dirs = program_dirs()
+    for i in 0..len(command) {
+        if i == 0 || ends_path(command[i - 1]) {
+            for d in 0..len(dirs) {
+                if strings.at(command, dirs[d], i) {
+                    return path_at(command, i)
+                }
+            }
+        }
+    }
+    return ""
+}
+
+// The program a case is about; a case that names none is on its own.
+fn program_of(c: Case) -> Str {
+    let p = program_in(strings.join(c.args, " ") + " " + c.script)
+    if p == "" {
+        return c.file + ": " + c.name
+    }
+    return p
+}
+
+// About how many seconds a case takes: what it says, or 1. The shards are
+// balanced by this.
+fn seconds(c: Case) -> Int
+    ensures 1 <= result && result <= 1000
+{
+    match json.get(c.expect, "seconds") {
+        Some(v) => {
+            match json.as_int(v) {
+                Some(n) => {
+                    return if 1 <= n && n <= 1000 { n } else { 1 }
+                }
+                None => {
+                    return 1
+                }
+            }
+        }
+        None => {
+            return 1
+        }
+    }
+}
+
+// a + b, up to a bound no list of cases reaches.
+fn plus(a: Int, b: Int) -> Int
+    requires 0 <= a && 0 <= b
+    ensures 0 <= result
+{
+    if a >= 1000000000 || b >= 1000000000 {
+        return 1000000000
+    }
+    return a + b
+}
+
+// The cases by program: the group of each case, how many of its group come
+// before it, and what each group weighs.
+struct Groups {
+    of: [Int],
+    round: [Int],
+    weight: [Int],
+}
+
+fn index_of(xs: [Str], x: Str) -> Int
+    ensures -1 <= result && result < len(xs)
+{
+    for i in 0..len(xs) {
+        if xs[i] == x {
+            return i
+        }
+    }
+    return -1
+}
+
+fn groups(cs: [Case]) -> Groups
+    ensures len(result.of) == len(cs) && len(result.round) == len(cs)
+    ensures forall q in 0..len(result.of): 0 <= result.of[q] && result.of[q] < len(result.weight)
+    ensures forall q in 0..len(result.weight): 0 <= result.weight[q]
+{
+    var names = array(0, "")
+    var sizes = array(0, 0)
+    var g = Groups { of: [], round: [], weight: [] }
+    for i in 0..len(cs)
+        invariant len(g.of) == i && len(g.round) == i && len(names) == len(sizes) && len(names) == len(g.weight)
+        invariant forall q in 0..len(sizes): 0 <= sizes[q] && 0 <= g.weight[q]
+        invariant forall q in 0..len(g.of): 0 <= g.of[q] && g.of[q] < len(g.weight)
+    {
+        let name = program_of(cs[i])
+        var k = index_of(names, name)
+        if k < 0 {
+            k = len(names)
+            names = push(names, name)
+            sizes = push(sizes, 0)
+            g.weight = push(g.weight, 0)
+        }
+        g.of = push(g.of, k)
+        g.round = push(g.round, sizes[k])
+        sizes[k] = plus(sizes[k], 1)
+        g.weight[k] = plus(g.weight[k], seconds(cs[i]))
+    }
+    return g
+}
+
+// The indexes of xs, those of the largest values first (equal ones in their
+// order).
+fn largest_first(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+    ensures forall q in 0..len(result): 0 <= result[q] && result[q] < len(xs)
+{
+    var out: [Int] = []
+    for i in 0..len(xs)
+        invariant len(out) == i
+        invariant forall q in 0..len(out): 0 <= out[q] && out[q] < i
+    {
+        out = push(out, i)
+        // up to its place
+        var k = i
+        while 0 < k && xs[out[k - 1]] < xs[i]
+            invariant 0 <= k && k <= i && len(out) == i + 1
+            invariant forall q in 0..len(out): 0 <= out[q] && out[q] <= i
+            decreases k
+        {
+            out[k] = out[k - 1]
+            out[k - 1] = i
+            k = k - 1
+        }
+    }
+    return out
+}
+
+// The shard of each group, from 1: the heaviest group that is left goes to
+// the shard that has the least.
+fn shards_of(weight: [Int], shards: Int) -> [Int]
+    requires 1 <= shards && shards <= 100 && forall q in 0..len(weight): 0 <= weight[q]
+    ensures len(result) == len(weight)
+    ensures forall q in 0..len(result): 1 <= result[q] && result[q] <= shards
+{
+    var load = array(shards, 0)
+    var out = array(len(weight), 1)
+    let order = largest_first(weight)
+    for n in 0..len(order)
+        invariant len(load) == shards && len(out) == len(weight)
+        invariant forall q in 0..len(load): 0 <= load[q]
+        invariant forall q in 0..len(out): 1 <= out[q] && out[q] <= shards
+    {
+        var s = 0
+        for j in 0..shards
+            invariant 0 <= s && s < shards
+        {
+            if load[j] < load[s] {
+                s = j
+            }
+        }
+        load[s] = plus(load[s], weight[order[n]])
+        out[order[n]] = s + 1
+    }
+    return out
+}
+
+// How many rounds the cases take: one more than the last of theirs.
+fn rounds(round: [Int]) -> Int
+    ensures 0 <= result
+{
+    var n = 0
+    for i in 0..len(round)
+        invariant 0 <= n
+    {
+        if round[i] >= n {
+            n = more(round[i])
+        }
+    }
+    return n
+}
+
+// The cases that shard `shard` of `shards` runs, as indexes in the order
+// they start: those that say how long they take, then round after round.
+fn plan(cs: [Case], shard: Int, shards: Int) -> [Int]
+    requires 1 <= shards && shards <= 100
+    ensures forall q in 0..len(result): 0 <= result[q] && result[q] < len(cs)
+{
+    let g = groups(cs)
+    let at = shards_of(g.weight, shards)
+    var takes: [Int] = []
+    for i in 0..len(cs)
+        invariant len(takes) == i
+    {
+        takes = push(takes, seconds(cs[i]))
+    }
+    var out: [Int] = []
+    let order = largest_first(takes)
+    for n in 0..len(order)
+        invariant forall q in 0..len(out): 0 <= out[q] && out[q] < len(cs)
+    {
+        let i = order[n]
+        if takes[i] > 1 && at[g.of[i]] == shard {
+            out = push(out, i)
+        }
+    }
+    for round in 0..rounds(g.round)
+        invariant forall q in 0..len(out): 0 <= out[q] && out[q] < len(cs)
+    {
+        for i in 0..len(cs)
+            invariant forall q in 0..len(out): 0 <= out[q] && out[q] < len(cs)
+        {
+            if g.round[i] == round && takes[i] <= 1 && at[g.of[i]] == shard {
+                out = push(out, i)
+            }
+        }
+    }
+    return out
+}

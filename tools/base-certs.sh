@@ -26,7 +26,7 @@ wait_max=${KEI_BASE_WAIT:-1500}
 name=assurance-certs
 
 # what the certificates are made of
-inputs="std compiler runtime VERSION tools/assurance.py tools/assurance-scope.txt tools/bootstrap.sh .github/workflows/ci.yml"
+inputs="std compiler runtime VERSION tools/assurance.py tools/assurance-scope.txt tools/bootstrap.sh .github/actions/tools .github/workflows/ci.yml"
 
 # whether commits $1 and $2 have the same certificates
 same_inputs() {
@@ -67,15 +67,14 @@ while [ "$steps" -lt 10 ]; do
         found=$(runs_of "$c") || found=
         [ -n "$found" ] || break
         # The assurance job uploads the artifact once its checks pass, so
-        # a run that is still going (the macOS tests take longest) may
-        # already have it.
+        # a run that is still going may already have it.
         for id in $(echo "$found" | awk '{ print $1 }'); do
             fetch "$id" "$c" && exit 0
         done
         # a run still going: wait for its artifact
         if echo "$found" | awk '$2 != "completed"' | grep -q . && [ "$waited" -lt "$wait_max" ]; then
-            sleep 30
-            waited=$((waited + 30))
+            sleep 10
+            waited=$((waited + 10))
             continue
         fi
         break

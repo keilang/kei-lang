@@ -1,0 +1,67 @@
+name: macOS
+
+# Everything that CI checks on macOS, in one job. GitHub has few macOS
+# machines: each job waits for one of its own, and is cancelled when none has
+# come in about 15 minutes; rerun.yml then asks again (ADR 0114).
+#
+# Every push to main runs it. A pull request runs it when it changes
+# something that may differ between macOS and Linux: the C of the runtime,
+# how kei generates C and calls the C compiler, the packages of std with C of
+# their own, what runs the test cases, and what builds, packs and installs
+# kei. Whatever else changes is the same program on both.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - runtime/**
+      - compiler/gen/**
+      - compiler/cli/bcmd.kei
+      - compiler/cli/tcmd.kei
+      - compiler/testrun/**
+      - std/crypto/**
+      - std/fs/**
+      - std/net/**
+      - std/os/**
+      - std/rand/**
+      - std/time/**
+      - tools/bootstrap.sh
+      - tools/homebrew.py
+      - tools/package.py
+      - tools/reproduce.sh
+      - tools/try-install.sh
+      - install.sh
+      - .github/actions/**
+      - .github/workflows/macos.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      # for ./.github/actions/tools
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Go's crypto/tls is the peer of the std/tls interoperability test
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - uses: ./.github/actions/tools
+      - id: kei
+        run: sh tools/bootstrap.sh target/kei
+      - uses: ./.github/actions/cases
+      # also when a case failed: the next machine may be an hour away
+      - uses: ./.github/actions/package
+        if: ${{ !cancelled() && steps.kei.outcome == 'success' }}
+        with:
+          target: aarch64-apple-darwin

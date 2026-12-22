@@ -205,24 +205,24 @@ pub fn record_cmd(io: Io, path: Str) -> Int {
     return 0
 }
 
-// The verification cache keys of every function of the program at `path`,
-// with a fixed version, fingerprint, solver and time limit.
+// The functions `kei verify` proves for the program at `path`, each with
+// its verification cache key for a fixed version, fingerprint, solver and
+// time limit. A key that another version of the program has too means that
+// everything the proof depends on is the same (`stability --known`).
 pub fn keys_cmd(io: Io, path: Str) -> Int {
-    let f = front(io, path)
-    if !f.ok {
-        emit(io, notes_of(io, f.diags), false, false)
+    let p = package(io, path, Setup { z3: "", timeout: 10000, salt_v: "V", salt_f: "F", version: "Z", only: [], lock: false })
+    print_notes(io, p.notes)
+    if !p.ok {
+        emit(io, notes_of(io, p.diags), false, false)
         return 1
     }
-    print_notes(io, f.notes)
-    let g = key_prog(read(f.core))
     var o = ""
     var i = 0
-    while i < len(g.fns)
+    while i < len(p.goals)
         invariant 0 <= i
-        decreases len(g.fns) - i
+        decreases len(p.goals) - i
     {
-        let name = sx_word(g.c, g.fns[i], 3)
-        o = o + name + " " + fn_key(g, name, "V", "F", "Z", 10000) + "\n"
+        o = o + p.goals[i].name + " " + p.goals[i].key + "\n"
         i = i + 1
     }
     os.print(io, o)

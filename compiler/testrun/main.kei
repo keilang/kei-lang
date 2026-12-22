@@ -3,16 +3,16 @@
 // `kei` with some arguments in the repository and compares what it did
 // with what the case expects.
 //
-//   testrun [--kei KEI] [--root DIR] [--jobs N] [--shard I/N] [--timings] [FILTER...]
+//   testrun [--kei KEI] [--root DIR] [--jobs N] [--shard I/N] [--timings] [--list] [FILTER...]
 //
 // KEI is the `kei` to test (default: `kei` in PATH), DIR the root of the
 // repository (default: the current directory), N how many cases run at
 // once (default 4). --timings prints per-case milliseconds to stderr.
-// --shard I/N selects one of N disjoint slices (1-based), each with its share
-// of the long cases, before any FILTERs, which match substrings of a file or
-// case name. It prints one line per
-// failed case with what differed, then the counts, and exits with status 1
-// if a case failed or no case ran.
+// --shard I/N selects one of N disjoint slices (1-based) that take about as
+// long as each other (plan.kei), before any FILTERs, which match substrings of
+// a file or case name. --list prints the cases in the order they would start
+// and runs none. It prints one line per failed case with what differed, then
+// the counts, and exits with status 1 if a case failed or no case ran.
 //
 // A case is an object:
 //
@@ -28,8 +28,9 @@
 //    "stdout_has": ["..."], "stdout_lacks": ["..."],
 //    "stderr_has": ["..."], "stderr_lacks": ["..."],
 //    "json": {...},                    standard output is JSON matching this
-//    "long": true}                     it takes minutes: start it before the
-//                                      others, which then run beside it
+//    "seconds": 60}                    about how long it takes, for a case of
+//                                      ten seconds or more: it starts before
+//                                      the others, and shards are balanced
 //
 // A JSON pattern matches a value when they are equal, except that an object
 // pattern only names the members it cares about, and an object
@@ -66,7 +67,7 @@ struct Ran {
 }
 
 fn usage() -> Str {
-    return "usage: testrun [--kei KEI] [--root DIR] [--jobs N] [--shard I/N] [--timings] [FILTER...]"
+    return "usage: testrun [--kei KEI] [--root DIR] [--jobs N] [--shard I/N] [--timings] [--list] [FILTER...]"
 }
 
 fn str_member(v: json.Json, key: Str) -> Option<Str> {
@@ -573,19 +574,6 @@ struct Report {
     text: Str,
 }
 
-// Whether a case takes minutes. Such cases start before the others: one that
-// started near the end would keep the runner waiting with idle workers.
-fn long(c: Case) -> Bool {
-    match json.get(c.expect, "long") {
-        Some(v) => {
-            return json.as_bool(v) == Some(true)
-        }
-        None => {
-            return false
-        }
-    }
-}
-
 // The report of case `c` that gave `r`: "" if it passed.
 fn report_text(c: Case, r: Ran) -> Str {
     let ps = problems(c, r)
@@ -668,10 +656,11 @@ fn main(io: Io) {
     var shard = 1
     var shards = 1
     var timings = false
+    var list = false
     var jobs = 4
     var i = 0
     while i < len(argv)
-        invariant 0 <= i && 1 <= jobs
+        invariant 0 <= i && 1 <= jobs && 1 <= shards && shards <= 100
         decreases len(argv) - i
     {
         if (argv[i] == "--kei" || argv[i] == "--root" || argv[i] == "--jobs") && i + 1 < len(argv) {
@@ -701,7 +690,7 @@ fn main(io: Io) {
             }
             shard = shard_number(parts[0])
             shards = shard_number(parts[1])
-            if shard < 1 || shard > shards {
+            if shard < 1 || shard > shards || shards > 100 {
                 os.eprint(io, usage() + "\n")
                 os.exit(io, 2)
                 return
@@ -709,6 +698,9 @@ fn main(io: Io) {
             i = i + 2
         } else if argv[i] == "--timings" {
             timings = true
+            i = i + 1
+        } else if argv[i] == "--list" {
+            list = true
             i = i + 1
         } else if strings.has_prefix(argv[i], "-") {
             os.eprint(io, usage() + "\n")
@@ -740,14 +732,7 @@ fn main(io: Io) {
             return
         }
     }
-    var todo = array(0, Case { file: "", name: "", args: [], script: "", env: [], input: "", expect: json.Null })
-    todo = []
-    var short = todo
-    // fs.list is sorted. Stripe individual cases across runners, so even
-    // adjacent slow cases in one file can be worked on at the same time; the
-    // long ones on their own, so that no runner gets most of them.
-    var slot = 1
-    var long_slot = 1
+    var all: [Case] = []
     var failed = 0
     var k = 0
     while k < len(names)
@@ -763,23 +748,8 @@ fn main(io: Io) {
                         os.eprint(io, "FAIL " + cs.err + "\n")
                         failed = more(failed)
                     }
-                    var j = 0
-                    while j < len(cs.cases)
-                        invariant 0 <= j
-                        decreases len(cs.cases) - j
-                    {
-                        if long(cs.cases[j]) {
-                            if long_slot == shard && selected(cs.cases[j], filters) {
-                                todo = push(todo, cs.cases[j])
-                            }
-                            long_slot = if long_slot < shards { long_slot + 1 } else { 1 }
-                        } else {
-                            if slot == shard && selected(cs.cases[j], filters) {
-                                short = push(short, cs.cases[j])
-                            }
-                            slot = if slot < shards { slot + 1 } else { 1 }
-                        }
-                        j = j + 1
+                    for j in 0..len(cs.cases) {
+                        all = push(all, cs.cases[j])
                     }
                 }
                 _ => {
@@ -790,13 +760,18 @@ fn main(io: Io) {
         }
         k = k + 1
     }
-    k = 0
-    while k < len(short)
-        invariant 0 <= k
-        decreases len(short) - k
-    {
-        todo = push(todo, short[k])
-        k = k + 1
+    let order = plan(all, shard, shards)
+    var todo: [Case] = []
+    for j in 0..len(order) {
+        if selected(all[order[j]], filters) {
+            todo = push(todo, all[order[j]])
+        }
+    }
+    if list {
+        for j in 0..len(todo) {
+            os.print(io, todo[j].file + ": " + todo[j].name + "\n")
+        }
+        return
     }
     // zig builds its C library the first time it compiles for a set of
     // flags and says so on standard error: let that happen here, before

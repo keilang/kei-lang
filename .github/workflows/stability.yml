@@ -3,7 +3,7 @@ name: Proof stability
 # Roadmap V1: prove the standard library and the self-hosted compiler five
 # times under different Z3 seeds and fact orders, with a third of the default
 # timeout as a margin for slower machines. A function whose result changes
-# between runs fails the job; the JSON reports are kept as artifacts.
+# between runs fails the job; the JSON reports are kept as an artifact.
 on:
   schedule:
     - cron: "17 3 * * 1"
@@ -29,18 +29,18 @@ jobs:
       - run: sh tools/bootstrap.sh target/kei
       - name: Measure
         run: |
-          # the packages CI certifies (roadmap V16, tools/assurance-scope.txt)
+          # the packages CI certifies (roadmap V16, tools/assurance-scope.txt),
+          # with a line of JSON for each; a function that several of them share
+          # is measured once
           status=0
-          for p in $(python3 tools/assurance.py --list); do
-            out="stability-$(echo "$p" | tr '/.' '--').json"
-            ./target/kei verify "$p" --stability 5 --timeout 3000 --json > "$out" || status=1
-          done
+          ./target/kei verify $(python3 tools/assurance.py --list) --stability 5 --timeout 3000 --json > stability.jsonl || status=1
+          jq -r '.path as $path | .functions[] | select(.status != "stable") | "\($path) \(.name): \(.status), proved in \(.proved_runs) of \(.runs) runs"' stability.jsonl
           exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: stability
-          path: stability-*.json
+          path: stability.jsonl
 
   # `kei test` and `kei cert` compile the tests without optimization
   # (docs/adr/0106-unoptimized-harness.md), except for more than 5,000 cases a

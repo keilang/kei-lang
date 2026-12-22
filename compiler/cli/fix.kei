@@ -361,41 +361,53 @@ fn declared_after(src: Str, kw: Str) -> [Str]
     requires len(src) <= big() && len(kw) <= big()
 {
     let ls = lines(src)
-    let k = width(kw)
     var out = array(0, "")
     var i = 0
     while i < len(ls)
         invariant 0 <= i
         decreases len(ls) - i
     {
-        let cols = word_cols(ls[i], kw)
-        let cs = chars(ls[i])
-        var j = 0
-        while j < len(cols)
-            invariant 0 <= j
-            decreases len(cols) - j
-        {
-            var from = cols[j] + k - 1
-            if from < 0 {
-                from = 0
-            }
-            if from > len(cs) {
-                from = len(cs)
-            }
-            let rest = chars(trim_start(drop(ls[i], from)))
-            var e = 0
-            while e < len(rest) && is_word(rest[e])
-                invariant 0 <= e && e <= len(rest)
-                decreases len(rest) - e
-            {
-                e = e + 1
-            }
-            if e > 0 {
-                out = push(out, join(rest, 0, e))
-            }
-            j = j + 1
+        // few lines have the word: only those are cut into characters
+        if contains(ls[i], kw) {
+            out = append(out, names_after(ls[i], kw))
         }
         i = i + 1
+    }
+    return out
+}
+
+// The name after each `kw` on a line.
+fn names_after(line: Str, kw: Str) -> [Str]
+    requires len(line) <= big() && len(kw) <= big()
+{
+    let cols = word_cols(line, kw)
+    let k = width(kw)
+    let cs = chars(line)
+    var out = array(0, "")
+    var j = 0
+    while j < len(cols)
+        invariant 0 <= j
+        decreases len(cols) - j
+    {
+        var from = cols[j] + k - 1
+        if from < 0 {
+            from = 0
+        }
+        if from > len(cs) {
+            from = len(cs)
+        }
+        let rest = chars(trim_start(drop(line, from)))
+        var e = 0
+        while e < len(rest) && is_word(rest[e])
+            invariant 0 <= e && e <= len(rest)
+            decreases len(rest) - e
+        {
+            e = e + 1
+        }
+        if e > 0 {
+            out = push(out, join(rest, 0, e))
+        }
+        j = j + 1
     }
     return out
 }
