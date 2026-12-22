@@ -307,23 +307,23 @@ Contract strength: every proved function of std and `compiler/...` is put throug
 | `std/math` | 6 | 1 | 0 | 1 | 4 | 0 | 0 |
 | `std/path` | 18 | 7 | 3 | 1 | 1 | 0 | 6 |
 | `std/strconv` | 10 | 1 | 0 | 2 | 1 | 0 | 6 |
-| `std/strings` | 25 | 13 | 1 | 2 | 0 | 2 | 7 |
+| `std/strings` | 25 | 11 | 1 | 2 | 0 | 4 | 7 |
 | `std/strmap` | 30 | 6 | 0 | 1 | 7 | 4 | 12 |
 | `std/tls` | 112 | 4 | 3 | 5 | 46 | 0 | 54 |
 | `std/x509` | 48 | 1 | 0 | 4 | 4 | 0 | 39 |
-| `compiler/check` | 252 | 1 | 4 | 5 | 5 | 0 | 237 |
-| `compiler/cli` | 1012 | 1 | 5 | 20 | 58 | 0 | 928 |
+| `compiler/check` | 253 | 1 | 4 | 5 | 5 | 0 | 238 |
+| `compiler/cli` | 1048 | 1 | 5 | 20 | 58 | 0 | 964 |
 | `compiler/doc` | 46 | 0 | 1 | 0 | 1 | 0 | 44 |
 | `compiler/fmt` | 22 | 0 | 0 | 1 | 6 | 0 | 15 |
-| `compiler/gen` | 252 | 0 | 4 | 3 | 12 | 0 | 233 |
+| `compiler/gen` | 255 | 0 | 4 | 3 | 12 | 0 | 236 |
 | `compiler/lex` | 19 | 1 | 0 | 2 | 7 | 0 | 9 |
 | `compiler/load` | 56 | 0 | 1 | 4 | 3 | 0 | 48 |
 | `compiler/migrate` | 18 | 0 | 0 | 1 | 0 | 0 | 17 |
 | `compiler/mono` | 169 | 0 | 3 | 3 | 11 | 0 | 152 |
-| `compiler/parse` | 124 | 7 | 4 | 21 | 48 | 0 | 44 |
-| `compiler/verify` | 406 | 1 | 1 | 8 | 16 | 0 | 380 |
+| `compiler/parse` | 127 | 8 | 3 | 17 | 55 | 0 | 44 |
+| `compiler/verify` | 408 | 1 | 1 | 8 | 16 | 0 | 382 |
 | `compiler/testrun` | 19 | 0 | 0 | 1 | 1 | 0 | 17 |
-| all | 2904 | 74 | 41 | 94 | 297 | 9 | 2389 |
+| all | 2949 | 73 | 40 | 90 | 304 | 11 | 2431 |
 <!-- spec-strength:end -->
 
 ## Web server
@@ -477,6 +477,28 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 ## Development
 
 Kei is developed mostly by AI (Claude). AI writes most of the code, proofs, tests and documentation; people review design decisions and the changes that touch what the proofs rest on. A pull request that changes the frozen spec, a public contract, an `extern`, a capability, the verifier, the runtime, the seed or CI does not pass CI until a person adds the label `human-approved` ([ADR 0090](docs/adr/0090-changes-that-need-approval.md)). The person reads an AI-written summary of the `kei review` items on a confirmation card and approves there ([ADR 0093](docs/adr/0093-review-summary-card.md)). `kei.review` chooses how much a person sees, at one of three levels: a change that is fully proved and leaves nothing for a person to read passes without a person (trust), recorded with the label `human-review-skipped` and in the merge commit; an ordinary change is approved on the card (normal); and an important one is approved after reading the diff (strict) ([ADR 0094](docs/adr/0094-review-levels.md)).
+
+We track the share of merged PRs eligible for `trust` each week. For reviews without a recorded level, we estimate eligibility from approval requirements and the presence of a “Read these” section. See the [per-PR breakdown](docs/trust-rate.md).
+
+<!-- trust-rate:begin -->
+| Merged PRs with a CI review | Trust eligible |
+|---|---:|
+| Recorded (review-level) | 0/1 (0.0%) |
+| Estimated (no review-level) | 26/138 (18.8%) |
+
+| Blocker (PRs, may overlap) | Recorded level | Estimated level |
+|---|---:|---:|
+| `contract_added` | 0 | 91 |
+| `behavior_open` | 1 | 47 |
+| `helper_open` | 0 | 43 |
+| `read_item` | 0 | 37 |
+| `extern` | 1 | 31 |
+| `io_changed` | 0 | 25 |
+| `contract_changed` | 0 | 17 |
+| `trusted_base` | 1 | 4 |
+| `ci` | 1 | 2 |
+| `unproved_obligation` | 0 | 1 |
+<!-- trust-rate:end -->
 
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)

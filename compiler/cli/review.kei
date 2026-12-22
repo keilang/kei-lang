@@ -51,6 +51,7 @@ struct RvReport {
     // or "strict", or "" when the repository has no `kei.review`
     level: Str,
     reasons: [Str],
+    blockers: [Str],
 }
 
 // A change that needs a person's approval: its kind and what it touches.
@@ -64,7 +65,7 @@ fn rv_item(kind: Str, title: Str, pkg: Str, name: Str, level: Str, diff: [Str], 
 }
 
 fn rv_failed(e: Str) -> RvReport {
-    return RvReport { ok: false, err: e, base_ref: "", base: "", packages: [], read: [], checked: [], approval: [], level: "", reasons: [] }
+    return RvReport { ok: false, err: e, base_ref: "", base: "", packages: [], read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
 }
 
 // `keifront --cli review [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json] [PATH...]`.
@@ -222,7 +223,7 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str)
     if len(short) > 12 {
         short = substr(short, 0, 12)
     }
-    var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, read: [], checked: [], approval: [], level: "", reasons: [] }
+    var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
     var k = 0
     while k < len(pkgs)
         invariant 0 <= k
@@ -245,6 +246,7 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str)
     }
     r = spec_locks(io, root, base, files, r)
     r.approval = approvals(io, root, base, r.read, files)
+    r.blockers = review_blockers(r)
     match fs.read(io, path_join(root, "kei.review")) {
         Ok(t) => {
             let cfg = review_config(t)
@@ -254,9 +256,11 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str)
             let lv = review_level(cfg, r, files, os.env(io, "KEI_REVIEW_LEVEL"))
             r.level = lv.level
             r.reasons = lv.reasons
+            r.blockers = lv.blockers
         }
         Err(_) => {}
     }
+    r.blockers = rv_unique(r.blockers)
     if !git(io, ["worktree", "remove", "--force", tmp], root).ok {
         remove_all(io, tmp, 64)
     }
@@ -2157,6 +2161,7 @@ fn review_json(r: RvReport, sm: RvSummary) -> json.Json {
     if r.level != "" {
         ms = push(ms, member("review_level", json.Obj([member("level", text(r.level)), member("reasons", strs_json(r.reasons))])))
     }
+    ms = push(ms, member("trust_blockers", strs_json(r.blockers)))
     ms = push(ms, member("needs_approval", approvals_json(r.approval)))
     ms = push(ms, member("read", items_json(r.read, "R")))
     ms = push(ms, member("machine_checked", items_json(r.checked, "")))
@@ -2179,6 +2184,20 @@ fn review_summary(r: RvReport) -> Str {
     } else if n == 1 {
         head = "1 item needs a human"
     }
+    // a review that needs a person's approval must not open with
+    // "Nothing needs a human"
+    let a = len(r.approval)
+    if a > 0 {
+        var ap = to_str(a) + " approvals"
+        if a == 1 {
+            ap = "1 approval"
+        }
+        if n == 0 {
+            head = "A person's approval is needed (" + ap + ")"
+        } else {
+            head = head + ", plus " + ap
+        }
+    }
     var are = "s are"
     if len(r.checked) == 1 {
         are = " is"
@@ -2191,7 +2210,11 @@ fn review_summary(r: RvReport) -> Str {
 }
 
 fn review_markdown(r: RvReport, sm: RvSummary) -> Str {
-    var o = "## kei review\n\n**" + review_summary(r) + ".**\n\n" + level_markdown(r) + summary_markdown(r, sm) + approvals_text(r.approval, true)
+    var o = "## kei review\n\n**" + review_summary(r) + ".**\n\n" + level_markdown(r)
+    if len(r.blockers) > 0 {
+        o = o + "<!-- trust-blockers: " + joined(r.blockers, " ") + " -->\n"
+    }
+    o = o + summary_markdown(r, sm) + approvals_text(r.approval, true)
     if len(r.read) > 0 {
         o = o + "### Read these\n\n"
         var k = 0
@@ -2701,9 +2724,46 @@ fn in_packages(pkgs: [Str], f: Str) -> Bool {
     return false
 }
 
+// X17: count every independent obstacle, even when another one already
+// raised the level. Use the item kinds, never the wording of the reasons.
+fn review_blockers(r: RvReport) -> [Str] {
+    var out: [Str] = []
+    for i in 0..len(r.approval) {
+        let k = r.approval[i].kind
+        if k == "public_contract" {
+            out = push(out, "contract_changed")
+        } else if k == "capability" {
+            out = push(out, "capability_added")
+        } else {
+            out = push(out, k)
+        }
+    }
+    for j in 0..len(r.read) {
+        let it = r.read[j]
+        let k = it.kind
+        if k == "not_proved" || (k == "level_lowered" && !is_proved(it.level)) {
+            out = push(out, "unproved_obligation")
+        } else if k == "added" {
+            out = push(out, "contract_added")
+        } else if k == "contract_changed" || k == "behavior_open" || k == "helper_open" || k == "io_changed" {
+            out = push(out, k)
+        } else if k == "extern_added" {
+            out = push(out, "extern")
+        } else if k != "spec_lock_changed" && k != "capabilities_added" {
+            // Frozen specs and capability additions already have an approval.
+            out = push(out, "read_item")
+        }
+        if (k == "contract_changed" || k == "added") && !is_proved(it.level) {
+            out = push(out, "unproved_obligation")
+        }
+    }
+    return out
+}
+
 struct Level {
     level: Str,
     reasons: [Str],
+    blockers: [Str],
 }
 
 // The level a change needs: the highest level of the files it changes,
@@ -2733,6 +2793,13 @@ fn review_level(c: ReviewConfig, r: RvReport, files: [Str], own: Str) -> Level {
     if len(files) == 0 {
         lv = c.level
     }
+    var blockers = r.blockers
+    if lv != "trust" {
+        blockers = push(blockers, "policy_level")
+    }
+    if len(uncovered) > 0 {
+        blockers = push(blockers, "uncovered_file")
+    }
     if len(r.approval) > 0 && rv_rank(lv) < 1 {
         rs = push(rs, "changes need a person's approval")
         lv = "normal"
@@ -2751,9 +2818,10 @@ fn review_level(c: ReviewConfig, r: RvReport, files: [Str], own: Str) -> Level {
     }
     if rv_rank(own) > rv_rank(lv) {
         rs = push(rs, "KEI_REVIEW_LEVEL asks for " + own)
+        blockers = push(blockers, "personal_level")
         lv = own
     }
-    return Level { level: lv, reasons: rs }
+    return Level { level: lv, reasons: rs, blockers: blockers }
 }
 
 fn level_meaning(l: Str) -> Str {

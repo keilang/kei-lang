@@ -307,23 +307,23 @@ Kei を順を追って学ぶには、証明と実行を CI で確かめている
 | `std/math` | 6 | 1 | 0 | 1 | 4 | 0 | 0 |
 | `std/path` | 18 | 7 | 3 | 1 | 1 | 0 | 6 |
 | `std/strconv` | 10 | 1 | 0 | 2 | 1 | 0 | 6 |
-| `std/strings` | 25 | 13 | 1 | 2 | 0 | 2 | 7 |
+| `std/strings` | 25 | 11 | 1 | 2 | 0 | 4 | 7 |
 | `std/strmap` | 30 | 6 | 0 | 1 | 7 | 4 | 12 |
 | `std/tls` | 112 | 4 | 3 | 5 | 46 | 0 | 54 |
 | `std/x509` | 48 | 1 | 0 | 4 | 4 | 0 | 39 |
-| `compiler/check` | 252 | 1 | 4 | 5 | 5 | 0 | 237 |
-| `compiler/cli` | 1012 | 1 | 5 | 20 | 58 | 0 | 928 |
+| `compiler/check` | 253 | 1 | 4 | 5 | 5 | 0 | 238 |
+| `compiler/cli` | 1048 | 1 | 5 | 20 | 58 | 0 | 964 |
 | `compiler/doc` | 46 | 0 | 1 | 0 | 1 | 0 | 44 |
 | `compiler/fmt` | 22 | 0 | 0 | 1 | 6 | 0 | 15 |
-| `compiler/gen` | 252 | 0 | 4 | 3 | 12 | 0 | 233 |
+| `compiler/gen` | 255 | 0 | 4 | 3 | 12 | 0 | 236 |
 | `compiler/lex` | 19 | 1 | 0 | 2 | 7 | 0 | 9 |
 | `compiler/load` | 56 | 0 | 1 | 4 | 3 | 0 | 48 |
 | `compiler/migrate` | 18 | 0 | 0 | 1 | 0 | 0 | 17 |
 | `compiler/mono` | 169 | 0 | 3 | 3 | 11 | 0 | 152 |
-| `compiler/parse` | 124 | 7 | 4 | 21 | 48 | 0 | 44 |
-| `compiler/verify` | 406 | 1 | 1 | 8 | 16 | 0 | 380 |
+| `compiler/parse` | 127 | 8 | 3 | 17 | 55 | 0 | 44 |
+| `compiler/verify` | 408 | 1 | 1 | 8 | 16 | 0 | 382 |
 | `compiler/testrun` | 19 | 0 | 0 | 1 | 1 | 0 | 17 |
-| all | 2904 | 74 | 41 | 94 | 297 | 9 | 2389 |
+| all | 2949 | 73 | 40 | 90 | 304 | 11 | 2431 |
 <!-- spec-strength:end -->
 
 ## Web サーバー
@@ -479,6 +479,28 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 ## 開発
 
 Kei は主に AI（Claude）が開発しています。コード・証明・テスト・ドキュメントの大半は AI が書き、人が確認するのは、設計判断と、証明の前提に触れる変更に絞っています。凍結した仕様、公開契約、`extern`、ケイパビリティ、検証器、ランタイム、seed、CI のいずれかを変える PR は、人がラベル `human-approved` を付けるまで CI が通りません（[ADR 0090](docs/adr/0090-changes-that-need-approval.md)）。人は、AI が `kei review` の項目をまとめた要約を確認カードで読んで承認します（[ADR 0093](docs/adr/0093-review-summary-card.md)）。どこまで人が見るかは `kei.review` で 3 段階から選べます。すべて証明済みで人が読む項目がない変更は人の確認なしで通し（trust）、そのことをラベル `human-review-skipped` とマージコミットに記録します。普通の変更はカードで承認し（normal）、大事な変更は差分を読んで承認します（strict）（[ADR 0094](docs/adr/0094-review-levels.md)）。
+
+マージ済み PR のうち `trust` で通せる割合と、条件から外れた理由を週次で集計しています。段階の記録がない PR は、承認要否と「Read these」の有無から推定しています。PR ごとの内訳は [docs/trust-rate.md](docs/trust-rate.md) にあります。
+
+<!-- trust-rate:begin -->
+| Merged PRs with a CI review | Trust eligible |
+|---|---:|
+| Recorded (review-level) | 0/1 (0.0%) |
+| Estimated (no review-level) | 26/138 (18.8%) |
+
+| Blocker (PRs, may overlap) | Recorded level | Estimated level |
+|---|---:|---:|
+| `contract_added` | 0 | 91 |
+| `behavior_open` | 1 | 47 |
+| `helper_open` | 0 | 43 |
+| `read_item` | 0 | 37 |
+| `extern` | 1 | 31 |
+| `io_changed` | 0 | 25 |
+| `contract_changed` | 0 | 17 |
+| `trusted_base` | 1 | 4 |
+| `ci` | 1 | 2 |
+| `unproved_obligation` | 0 | 1 |
+<!-- trust-rate:end -->
 
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*.json の全ケース（例題の証明・PBT・ビルド・エラーコード・セルフホスト）
