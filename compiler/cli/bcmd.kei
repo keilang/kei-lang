@@ -40,182 +40,236 @@ struct Build {
 // build's, or with --run the program's.
 pub fn build_cmd(io: Io, args: [Str]) -> Int {
     let b = build_flags(args)
-    let path = b.path
     let t0 = time.monotonic_millis(io)
-    let f = front(io, path)
+    let f = front(io, b.path)
     if !f.ok {
         emit(io, notes_of(io, f.diags), b.as_json, false)
         return 1
     }
     print_notes(io, f.notes)
-    let lds = check_core(io, path, f.core)
+    let lds = check_core(io, b.path, f.core)
     if len(lds) > 0 {
         emit(io, notes_of(io, lds), b.as_json, false)
         return 1
     }
     let t1 = time.monotonic_millis(io)
     if !gen.has_main(f.units) {
-        let d = load.Diag { code: "K0211", file: path, line: 0, col: 0, msg: "no `main` function in the main package", hint: "", reason: "" }
+        let d = load.Diag { code: "K0211", file: b.path, line: 0, col: 0, msg: "no `main` function in the main package", hint: "", reason: "" }
         emit_plain(io, notes_of(io, [d]), b.as_json)
         return 1
     }
-    var checked = true
-    if !b.no_verify {
-        let pv = proved(io, b.prove, b.path, f.units, true)
-        if pv.ok {
-            checked = false
-            var warn = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
-            warn = []
-            var i = 0
-            while i < len(pv.notes)
-                invariant 0 <= i
-                decreases len(pv.notes) - i
-            {
-                if pv.notes[i].severity == "warning" {
-                    warn = push(warn, pv.notes[i])
-                }
-                i = i + 1
-            }
-            if len(warn) > 0 && !b.as_json {
-                emit_plain(io, with_sources(io, warn), false)
-            }
-        } else if b.allow_tested {
-            let tr = tested(io, path, f.units, b.n, b.seed)
-            var failed = !tr.ok
-            var i = 0
-            while i < len(tr.res)
-                invariant 0 <= i
-                decreases len(tr.res) - i
-            {
-                // an extern's test that did not finish (timeout, too many
-                // discards) says nothing about this program's code; a
-                // failure does
-                let st = member_text(tr.res[i], "status")
-                if st != "pass" && (member_text(tr.res[i], "kind") != "extern" || st == "fail") {
-                    failed = true
-                }
-                i = i + 1
-            }
-            if failed {
-                emit_plain(io, with_sources(io, pv.notes), b.as_json)
-                os.eprint(io, "build refused: unproven functions also failed property-based tests, or ran fewer cases than asked\n")
-                return 1
-            }
-            if !b.as_json {
-                os.eprint(io, "note: some contracts are unproven; they passed property-based tests and remain checked at run time\n")
-            }
-        } else {
-            emit_plain(io, with_sources(io, pv.notes), b.as_json)
-            os.eprint(io, "build refused: verification failed (use --allow-tested to accept test-only evidence, or --no-verify)\n")
+    match keeps_checks(io, b, f.units) {
+        None => {
             return 1
         }
+        Some(checked) => {
+            let t2 = time.monotonic_millis(io)
+            return build_program(io, b, f.units, checked, Began { front: t0, proofs: t1, program: t2 })
+        }
     }
-    let t2 = time.monotonic_millis(io)
+}
+
+// What `time.monotonic_millis` gives.
+type Moment = Int where 0 <= self && self <= 4611686018427387903
+
+// When the steps of a build began.
+struct Began {
+    front: Moment,
+    proofs: Moment,
+    program: Moment,
+}
+
+// Whether the program keeps its runtime checks: not when all of it is
+// proved. None when the build is refused, which this explains to the user.
+fn keeps_checks(io: Io, b: Build, units: [load.Unit]) -> Option<Bool> {
+    if b.no_verify {
+        return Some(true)
+    }
+    let pv = proved(io, b.prove, b.path, units, true)
+    if pv.ok {
+        let warn = warnings(pv.notes)
+        if len(warn) > 0 && !b.as_json {
+            emit_plain(io, with_sources(io, warn), false)
+        }
+        return Some(false)
+    }
+    if !b.allow_tested {
+        emit_plain(io, with_sources(io, pv.notes), b.as_json)
+        os.eprint(io, "build refused: verification failed (use --allow-tested to accept test-only evidence, or --no-verify)\n")
+        return None
+    }
+    if !tests_passed(tested(io, b.path, units, b.n, b.seed)) {
+        emit_plain(io, with_sources(io, pv.notes), b.as_json)
+        os.eprint(io, "build refused: unproven functions also failed property-based tests, or ran fewer cases than asked\n")
+        return None
+    }
+    if !b.as_json {
+        os.eprint(io, "note: some contracts are unproven; they passed property-based tests and remain checked at run time\n")
+    }
+    return Some(true)
+}
+
+fn warnings(ns: [Note]) -> [Note] {
+    var out: [Note] = []
+    for i in 0..len(ns) {
+        if ns[i].severity == "warning" {
+            out = push(out, ns[i])
+        }
+    }
+    return out
+}
+
+fn tests_passed(t: Tested) -> Bool {
+    if !t.ok {
+        return false
+    }
+    for i in 0..len(t.res) {
+        // an extern's test that did not finish (timeout, too many
+        // discards) says nothing about this program's code; a failure does
+        let st = member_text(t.res[i], "status")
+        if st != "pass" && (member_text(t.res[i], "kind") != "extern" || st == "fail") {
+            return false
+        }
+    }
+    return true
+}
+
+// Makes the program and, for `kei run`, runs it.
+fn build_program(io: Io, b: Build, units: [load.Unit], checked: Bool, began: Began) -> Int {
     var cpu = b.cpu
     if cpu == "" {
         cpu = os.env(io, "KEI_CPU")
     }
     let call = cc_command(io, ["-O2"], b.target, cpu)
     let t3 = time.monotonic_millis(io)
-    let p = gen.generate_program(f.units, checked, call.zig && !b.emit_c)
+    let p = gen.generate_program(units, checked, call.zig && !b.emit_c)
     let t4 = time.monotonic_millis(io)
-    let stem = stem_of(io, path)
-    // where `kei run` puts the program it runs, and removes afterwards
-    var work = ""
-    var out = b.out
-    if out == "" && b.run {
-        work = path_join(temp_dir(io), "kei-run-" + encoding.hex_encode(rand.bytes(io, 8)))
-        match fs.mkdir_all(io, work) {
-            Ok(_) => {}
-            Err(e) => {
-                emit_plain(io, notes_of(io, [k0501(path, "cannot create " + work + ": " + fs.describe(e))]), b.as_json)
-                return 1
-            }
+    match compile_program(io, b, call, p) {
+        Err(msg) => {
+            emit_plain(io, notes_of(io, [k0501(b.path, msg)]), b.as_json)
+            return 1
         }
-        out = path_join(work, stem)
-    } else if out == "" {
-        out = stem
-    }
-    var cpath = ""
-    if b.emit_c {
-        cpath = out + ".c"
-    } else {
-        cpath = c_file(io, p.c, stem, work)
-    }
-    if !b.emit_c && cpath == "" {
-        emit_plain(io, notes_of(io, [k0501(path, "cannot write the C program")]), b.as_json)
-        return 1
-    }
-    if b.emit_c {
-        match fs.write(io, cpath, p.c) {
-            Ok(_) => {}
-            Err(e) => {
-                emit_plain(io, notes_of(io, [k0501(path, "cannot write " + cpath + ": " + fs.describe(e))]), b.as_json)
-                return 1
+        Ok(at) => {
+            let t5 = time.monotonic_millis(io)
+            if os.env(io, "KEI_TRACE") != "" {
+                os.eprint(io,
+                    "trace build " + b.path + ": front " + to_str(began.proofs - began.front) + "ms, verify " + to_str(began.program - began.proofs) + "ms, codegen " + to_str(t4 - t3) + "ms ("
+                    + to_str(len(p.c) / 1024) + " KB), cc " + to_str(t3 - began.program + (t5 - t4)) + "ms, total " + to_str(t5 - began.front) + "ms\n")
             }
+            if b.run {
+                return run_program(io, at)
+            }
+            if !b.as_json {
+                report_built(io, at.out, checked)
+            }
+            return 0
         }
     }
+}
+
+// Where a build puts the program, and the directory made for `kei run`
+// alone, which it removes afterwards ("" when there is none).
+struct Place {
+    out: Str,
+    work: Str,
+}
+
+fn place_of(io: Io, b: Build, stem: Str) -> Result<Place, Str> {
+    if b.out != "" {
+        return Ok(Place { out: b.out, work: "" })
+    }
+    if !b.run {
+        return Ok(Place { out: stem, work: "" })
+    }
+    let work = path_join(temp_dir(io), "kei-run-" + encoding.hex_encode(rand.bytes(io, 8)))
+    match fs.mkdir_all(io, work) {
+        Ok(_) => {
+            return Ok(Place { out: path_join(work, stem), work: work })
+        }
+        Err(e) => {
+            return Err("cannot create " + work + ": " + fs.describe(e))
+        }
+    }
+}
+
+// Writes the C of the program and gives its file: OUT.c with --emit-c, else
+// one for the C compiler alone.
+fn write_c(io: Io, b: Build, c: Str, stem: Str, at: Place) -> Result<Str, Str> {
+    if !b.emit_c {
+        let path = c_file(io, c, stem, at.work)
+        if path == "" {
+            return Err("cannot write the C program")
+        }
+        return Ok(path)
+    }
+    let path = at.out + ".c"
+    match fs.write(io, path, c) {
+        Ok(_) => {
+            return Ok(path)
+        }
+        Err(e) => {
+            return Err("cannot write " + path + ": " + fs.describe(e))
+        }
+    }
+}
+
+// Compiles the C of the program. The error says what went wrong.
+fn compile_program(io: Io, b: Build, call: CcCommand, p: gen.CProgram) -> Result<Place, Str> {
+    let stem = stem_of(io, b.path)
+    let at = place_of(io, b, stem)?
+    let c = write_c(io, b, p.c, stem, at)?
     // what the C compiler writes to standard error
     var errf = path_join(temp_dir(io), "kei-cc-" + encoding.hex_encode(rand.bytes(io, 8)) + ".err")
-    if work != "" {
-        errf = path_join(work, "cc.err")
+    if at.work != "" {
+        errf = path_join(at.work, "cc.err")
     }
-    let built = cc_program(io, call, cpath, p, out, errf)
-    if built.ok && call.strip && !b.run {
-        let st = os.run_io(io, ["sh", "-c", "exec strip \"$0\" >/dev/null 2>&1", out], "")
-    }
-    if work == "" {
+    let built = cc_program(io, call, c, p, at.out, errf)
+    if at.work == "" {
         match fs.remove(io, errf) {
             Ok(_) => {}
             Err(e) => {}
         }
     }
     if !built.ok {
-        emit_plain(io, notes_of(io, [k0501(path, "C compiler failed:\n" + built.err)]), b.as_json)
-        if work != "" {
-            remove_all(io, work, 2)
+        if at.work != "" {
+            remove_all(io, at.work, 2)
         }
-        return 1
+        return Err("C compiler failed:\n" + built.err)
     }
-    let t5 = time.monotonic_millis(io)
-    if os.env(io, "KEI_TRACE") != "" {
-        os.eprint(io,
-            "trace build " + path + ": front " + to_str(t1 - t0) + "ms, verify " + to_str(t2 - t1) + "ms, codegen " + to_str(t4 - t3) + "ms (" + to_str(len(p.c) / 1024)
-            + " KB), cc " + to_str(t3 - t2 + (t5 - t4)) + "ms, total " + to_str(t5 - t0) + "ms\n")
+    if call.strip && !b.run {
+        let st = os.run_io(io, ["sh", "-c", "exec strip \"$0\" >/dev/null 2>&1", at.out], "")
     }
-    if !b.as_json && !b.run {
-        var size = 0
-        match fs.stat(io, out) {
-            Ok(st) => {
-                size = st.size
-            }
-            Err(e) => {}
+    return Ok(at)
+}
+
+fn report_built(io: Io, out: Str, checked: Bool) {
+    var size = 0
+    match fs.stat(io, out) {
+        Ok(st) => {
+            size = st.size
         }
-        var how = "runtime checks enabled"
-        if !checked {
-            how = "fully verified: runtime checks erased"
-        }
-        os.eprint(io, "built " + out + " (" + to_str(size) + " bytes, " + how + ")\n")
+        Err(e) => {}
     }
-    if !b.run {
-        return 0
+    var how = "runtime checks enabled"
+    if !checked {
+        how = "fully verified: runtime checks erased"
     }
-    var exe = out
-    if !starts(out, "/") && find(out, "/") < 0 {
-        exe = "./" + out
+    os.eprint(io, "built " + out + " (" + to_str(size) + " bytes, " + how + ")\n")
+}
+
+// Runs the program that `kei run` built, and removes the directory made for
+// it. Gives the program's exit status.
+fn run_program(io: Io, at: Place) -> Int {
+    var exe = at.out
+    if !starts(exe, "/") && find(exe, "/") < 0 {
+        exe = "./" + exe
     }
     var st = os.run(io, [exe])
     if st < 0 {
         st = 1
     }
-    if b.out == "" {
-        match fs.remove(io, out) {
-            Ok(_) => {}
-            Err(e) => {}
-        }
-    }
-    if work != "" {
-        remove_all(io, work, 2)
+    if at.work != "" {
+        remove_all(io, at.work, 2)
     }
     return st
 }
