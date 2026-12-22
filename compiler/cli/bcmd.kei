@@ -111,8 +111,14 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
         }
     }
     let t2 = time.monotonic_millis(io)
-    let c = gen.generate(f.units, checked)
+    var cpu = b.cpu
+    if cpu == "" {
+        cpu = os.env(io, "KEI_CPU")
+    }
+    let call = cc_command(io, ["-O2"], b.target, cpu)
     let t3 = time.monotonic_millis(io)
+    let p = gen.generate_program(f.units, checked, call.zig && !b.emit_c)
+    let t4 = time.monotonic_millis(io)
     let stem = stem_of(io, path)
     // where `kei run` puts the program it runs, and removes afterwards
     var work = ""
@@ -134,14 +140,14 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
     if b.emit_c {
         cpath = out + ".c"
     } else {
-        cpath = c_file(io, c, stem, work)
+        cpath = c_file(io, p.c, stem, work)
     }
     if !b.emit_c && cpath == "" {
         emit_plain(io, notes_of(io, [k0501(path, "cannot write the C program")]), b.as_json)
         return 1
     }
     if b.emit_c {
-        match fs.write(io, cpath, c) {
+        match fs.write(io, cpath, p.c) {
             Ok(_) => {}
             Err(e) => {
                 emit_plain(io, notes_of(io, [k0501(path, "cannot write " + cpath + ": " + fs.describe(e))]), b.as_json)
@@ -154,12 +160,7 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
     if work != "" {
         errf = path_join(work, "cc.err")
     }
-    var cpu = b.cpu
-    if cpu == "" {
-        cpu = os.env(io, "KEI_CPU")
-    }
-    let call = cc_command(io, ["-O2"], b.target, cpu)
-    let built = cc_run(io, call, array(0, ""), cpath, out, errf)
+    let built = cc_program(io, call, cpath, p, out, errf)
     if built.ok && call.strip && !b.run {
         let st = os.run_io(io, ["sh", "-c", "exec strip \"$0\" >/dev/null 2>&1", out], "")
     }
@@ -176,9 +177,11 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
         }
         return 1
     }
-    let t4 = time.monotonic_millis(io)
+    let t5 = time.monotonic_millis(io)
     if os.env(io, "KEI_TRACE") != "" {
-        os.eprint(io, "trace build " + path + ": front " + to_str(t1 - t0) + "ms, verify " + to_str(t2 - t1) + "ms, codegen " + to_str(t3 - t2) + "ms (" + to_str(len(c) / 1024) + " KB), cc " + to_str(t4 - t3) + "ms, total " + to_str(t4 - t0) + "ms\n")
+        os.eprint(io,
+            "trace build " + path + ": front " + to_str(t1 - t0) + "ms, verify " + to_str(t2 - t1) + "ms, codegen " + to_str(t4 - t3) + "ms (" + to_str(len(p.c) / 1024)
+            + " KB), cc " + to_str(t3 - t2 + (t5 - t4)) + "ms, total " + to_str(t5 - t0) + "ms\n")
     }
     if !b.as_json && !b.run {
         var size = 0
@@ -424,6 +427,95 @@ fn stem_of(io: Io, path: Str) -> Str {
         return "main"
     }
     return name
+}
+
+// How many parts a program is compiled in, whose C is `size` bytes long: one
+// more for every 400,000 bytes, which take the C compiler 2 to 3 seconds. It
+// does not depend on the machine, because the program made would.
+fn parts_of(size: Int) -> Int
+    ensures 1 <= result && result <= 4
+{
+    let n = size / 400000 + 1
+    if n < 1 {
+        return 1
+    }
+    if n > 4 {
+        return 4
+    }
+    return n
+}
+
+// Makes the program `out` from the C program `p`, whose own C is in the file
+// `c`. The C compiler uses one core for a file, so a large program is
+// compiled in parts, side by side with each other and with the C libraries
+// it calls, and linked (KEI_PARTS and KEI_LIBRARY in runtime/core.c).
+fn cc_program(io: Io, cc: CcCommand, c: Str, p: gen.CProgram, out: Str, errf: Str) -> Compiled {
+    let parts = parts_of(len(p.c))
+    let libs = len(p.libs)
+    if parts == 1 && libs == 0 {
+        return cc_run(io, cc, array(0, ""), c, out, errf)
+    }
+    let dir = path_join(temp_dir(io), "kei-parts-" + encoding.hex_encode(rand.bytes(io, 8)))
+    match fs.mkdir_all(io, dir) {
+        Ok(_) => {}
+        Err(e) => {
+            return Compiled { ok: false, status: -1, err: "cannot create " + dir + ": " + fs.describe(e) }
+        }
+    }
+    var objects = array(0, "")
+    var made = Compiled { ok: true, status: 0, err: "" }
+    scope s {
+        let done: Chan<Compiled> = s.channel(capacity(libs))
+        var k = 0
+        while k < parts
+            invariant 0 <= k && parts <= 4
+            decreases parts - k
+        {
+            let o = path_join(dir, to_str(k) + ".o")
+            objects = push(objects, o)
+            var part = array(0, "")
+            if parts > 1 {
+                part = ["-DKEI_PARTS=" + to_str(parts), "-DKEI_PART=" + to_str(k)]
+            }
+            s.spawn(compile_part, io, done, cc, c, part, o)
+            k = k + 1
+        }
+        k = 0
+        while k < libs
+            invariant 0 <= k && libs == len(p.libs)
+            decreases libs - k
+        {
+            let name = "library" + to_str(k)
+            objects = push(objects, path_join(dir, name + ".o"))
+            s.spawn(compile_library, io, done, cc, p.libs[k], dir, name)
+            k = k + 1
+        }
+        k = 0
+        while k < len(objects)
+            invariant 0 <= k
+            decreases len(objects) - k
+        {
+            match done.recv() {
+                Some(r) => {
+                    if made.ok {
+                        made = r
+                    }
+                }
+                None => {}
+            }
+            k = k + 1
+        }
+    }
+    if made.ok {
+        made = cc_link(io, cc, objects, out, errf)
+    }
+    remove_all(io, dir, 1)
+    return made
+}
+
+// Compiles one part of the program and sends how it went.
+fn compile_part(io: Io, tx: Send<Compiled>, cc: CcCommand, c: Str, part: [Str], out: Str) {
+    let sent = tx.send(cc_object(io, cc, part, c, out, out + ".err"))
 }
 
 // The system's directory for temporary files, as Rust's temp_dir.

@@ -238,9 +238,7 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str,
     let short = if len(base) > 12 { substr(base, 0, 12) } else { base }
     var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, covered: [], read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
     let fresh = regen_fresh(io, root)
-    for i in 0..len(pkgs) {
-        r = with_package(io, root, tmp, pkgs[i], head_certs.v, base_certs.v, str_in(fresh, pkgs[i]), r)
-    }
+    r = with_packages(io, root, tmp, head_certs.v, base_certs.v, fresh, r)
     r = spec_locks(io, root, base, files, r)
     r = module_files(io, root, base, files, r)
     // roadmap X17 (ADR 0097): what is settled by other means than a proof
@@ -278,6 +276,74 @@ fn with_level(io: Io, root: Str, files: [Str], vouched: [Str], r0: RvReport) -> 
     }
     r.blockers = rv_unique(r.blockers)
     return r
+}
+
+// What the report says of its package `at`.
+struct PkgReport {
+    at: Int,
+    r: RvReport,
+}
+
+// The report with what changed in each of its packages (`with_package`).
+// They are compared side by side, half as many at once as there are cores,
+// for each compiles and runs two programs, the old and the new functions.
+// Those of `fresh` are generated.
+fn with_packages(io: Io, root: Str, tmp: Str, heads: [json.Json], bases: [json.Json], fresh: [Str], r0: RvReport) -> RvReport {
+    var r = r0
+    let n = len(r.packages)
+    var w = cpu_count(io) / 2
+    if w > n {
+        w = n
+    }
+    if w < 1 {
+        w = 1
+    }
+    var got = array(n, r)
+    scope s {
+        let todo: Chan<Int> = s.channel(capacity(n))
+        let done: Chan<PkgReport> = s.channel(capacity(n))
+        for i in 0..w {
+            s.spawn(package_reviewer, io, todo, done, root, tmp, heads, bases, fresh, r)
+        }
+        s.spawn(count_to, todo, n)
+        for i in 0..n
+            invariant len(got) == n
+        {
+            match done.recv() {
+                Some(p) => {
+                    if 0 <= p.at && p.at < len(got) {
+                        got[p.at] = p.r
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    for i in 0..len(got) {
+        r.covered = rv_concat(r.covered, got[i].covered)
+        r.read = rv_items(r.read, got[i].read)
+        r.checked = rv_items(r.checked, got[i].checked)
+    }
+    return r
+}
+
+// Adds to the report `r0`, which has nothing yet, what changed in each of
+// the packages it is given, until there are none.
+fn package_reviewer(io: Io, todo: Recv<Int>, done: Send<PkgReport>, root: Str, tmp: Str, heads: [json.Json], bases: [json.Json], fresh: [Str], r0: RvReport) {
+    let pkgs = r0.packages
+    for i in 0..len(pkgs) {
+        match todo.recv() {
+            Some(at) => {
+                if 0 <= at && at < len(pkgs) {
+                    let r = with_package(io, root, tmp, pkgs[at], heads, bases, str_in(fresh, pkgs[at]), r0)
+                    let sent = done.send(PkgReport { at: at, r: r })
+                }
+            }
+            None => {
+                return
+            }
+        }
+    }
 }
 
 // The report with what changed in package p between the tree at `tmp` and

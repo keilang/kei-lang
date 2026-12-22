@@ -749,7 +749,7 @@ fn harness_files(io: Io, dir: Str, p: gen.CProgram, n: Int) -> HarnessFiles {
         return h
     }
     scope s {
-        let done: Chan<Str> = s.channel(capacity(libs))
+        let done: Chan<Compiled> = s.channel(capacity(libs))
         var k = 0
         while k < libs
             invariant 0 <= k && libs == len(p.libs)
@@ -766,9 +766,9 @@ fn harness_files(io: Io, dir: Str, p: gen.CProgram, n: Int) -> HarnessFiles {
             decreases libs - k
         {
             match done.recv() {
-                Some(e) => {
+                Some(r) => {
                     if h.err == "" {
-                        h.err = e
+                        h.err = cc_error(r)
                     }
                 }
                 None => {}
@@ -779,18 +779,18 @@ fn harness_files(io: Io, dir: Str, p: gen.CProgram, n: Int) -> HarnessFiles {
     return h
 }
 
-// Compiles the C library `c` to `name`.o in `dir` and sends "" or what went
-// wrong. The compiler reads it from the cache (`c_file`): it is the same for
-// every program, and zig keeps the object file it made of a C file with the
-// same path and contents.
-fn compile_library(io: Io, tx: Send<Str>, cc: CcCommand, c: Str, dir: Str, name: Str) {
+// Compiles the C library `c` to `name`.o in `dir` and sends how it went. The
+// compiler reads it from the cache (`c_file`): it is the same for every
+// program, and zig keeps the object file it made of a C file with the same
+// path and contents.
+fn compile_library(io: Io, tx: Send<Compiled>, cc: CcCommand, c: Str, dir: Str, name: Str) {
     let l = path_join(dir, name)
     let from = c_file(io, c, name, dir)
-    var err = "cannot write a C library of the test harness"
+    var made = Compiled { ok: false, status: -1, err: "cannot write a C library" }
     if from != "" {
-        err = cc_error(cc_object(io, cc, from, l + ".o", l + ".err"))
+        made = cc_object(io, cc, array(0, ""), from, l + ".o", l + ".err")
     }
-    let sent = tx.send(err)
+    let sent = tx.send(made)
 }
 
 // What the programs of a harness share: its files, all in `dir`, and how to
@@ -1236,24 +1236,30 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
 // Makes the program `out` from the C file `c`, with the flags and object
 // files `more`.
 fn cc_run(io: Io, cc: CcCommand, more: [Str], c: Str, out: Str, errf: Str) -> Compiled {
-    return cc_call(io, cc, append(cc.link, more), c, out, errf)
+    return cc_call(io, cc, append(append(cc.link, more), [c]), out, errf)
 }
 
-// Makes the object file `out` from the C file `c`, optimized as `kei build`
-// does. (Told to drop what nothing calls, zig would leave nothing in it.)
-fn cc_object(io: Io, cc: CcCommand, c: Str, out: Str, errf: Str) -> Compiled {
-    return cc_call(io, cc, ["-O2", "-c"], c, out, errf)
+// Makes the program `out` from object files.
+fn cc_link(io: Io, cc: CcCommand, objects: [Str], out: Str, errf: Str) -> Compiled {
+    return cc_call(io, cc, append(cc.link, objects), out, errf)
 }
 
-// Calls the C compiler with the words of `cc`, then `more`.
-fn cc_call(io: Io, cc: CcCommand, more: [Str], c: Str, out: Str, errf: Str) -> Compiled {
+// Makes the object file `out` from the C file `c` with the flags `more`,
+// optimized as `kei build` does. (Told to drop what nothing calls, zig would
+// leave nothing in it.)
+fn cc_object(io: Io, cc: CcCommand, more: [Str], c: Str, out: Str, errf: Str) -> Compiled {
+    return cc_call(io, cc, append(append(["-O2", "-c"], more), [c]), out, errf)
+}
+
+// Calls the C compiler with the words of `cc`, then `more`, to make `out`.
+fn cc_call(io: Io, cc: CcCommand, more: [Str], out: Str, errf: Str) -> Compiled {
     if cc.refused != "" {
         return Compiled { ok: false, status: -1, err: cc.refused }
     }
     var argv = ["sh", "-c", "exec \"$@\" 2>\"$0\"", errf]
     argv = append(argv, cc.words)
     argv = append(argv, more)
-    argv = append(argv, ["-o", out, c])
+    argv = append(argv, ["-o", out])
     let r = os.run_io(io, argv, "")
     if r.status == 0 {
         if cc.mark != "" {

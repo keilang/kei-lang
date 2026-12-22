@@ -516,7 +516,7 @@ fn main(io: Io) {
                 }
                 os.print(io, e.c)
             } else if c && simulate {
-                os.print(io, gen.generate_simulation(m.units))
+                os.print(io, gen.generate_simulation(m.units, false).c)
             } else if c {
                 os.print(io, gen.generate(m.units, !trusted))
             } else if vcs {

@@ -50,7 +50,7 @@ jobs:
           cache: false
       - &tools
         uses: ./.github/actions/tools
-      # Two C compilers, on one core each. The same sources give the same kei.
+      # The same sources give the same kei.
       - &kei
         name: Build kei (this commit and the base)
         run: |

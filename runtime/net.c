@@ -16,36 +16,36 @@
 #else
 #include <sys/event.h>
 #endif
-static uint32_t *kei_net_gen = 0;
-static uint8_t *kei_net_cur = 0;
-static uint8_t *kei_net_want = 0;
-static uint8_t *kei_net_in_dirty = 0;
-static uint8_t *kei_net_isconn = 0;
+KEI_STATE(uint32_t *kei_net_gen, 0);
+KEI_STATE(uint8_t *kei_net_cur, 0);
+KEI_STATE(uint8_t *kei_net_want, 0);
+KEI_STATE(uint8_t *kei_net_in_dirty, 0);
+KEI_STATE(uint8_t *kei_net_isconn, 0);
 /* calls in progress on each descriptor, and whether its handle was closed
    meanwhile (the descriptor is then closed when the last call ends) */
-static uint32_t *kei_net_busy = 0;
-static uint8_t *kei_net_closing = 0;
+KEI_STATE(uint32_t *kei_net_busy, 0);
+KEI_STATE(uint8_t *kei_net_closing, 0);
 /* the receive timeout set on a descriptor read by sys_recv_wait (0: none,
    the descriptor is still non-blocking) */
-static int32_t *kei_net_rcvto = 0;
-static int64_t kei_net_nconn = 0;
-static int *kei_net_dirty = 0;
-static int kei_net_ndirty = 0;
-static int kei_net_capdirty = 0;
-static int kei_net_ngen = 0;
-static int kei_net_q = -1;
-static KEI_TLS int64_t kei_net_status = 0;
+KEI_STATE(int32_t *kei_net_rcvto, 0);
+KEI_STATE(int64_t kei_net_nconn, 0);
+KEI_STATE(int *kei_net_dirty, 0);
+KEI_STATE(int kei_net_ndirty, 0);
+KEI_STATE(int kei_net_capdirty, 0);
+KEI_STATE(int kei_net_ngen, 0);
+KEI_STATE(int kei_net_q, -1);
+KEI_STATE(KEI_TLS int64_t kei_net_status, 0);
 /* With tasks (roadmap C3) several threads use sockets: the handle table and
    the poller's bookkeeping are guarded by one lock. */
 #ifdef KEI_THREADS
-static pthread_mutex_t kei_net_mu = PTHREAD_MUTEX_INITIALIZER;
+KEI_STATE(pthread_mutex_t kei_net_mu, PTHREAD_MUTEX_INITIALIZER);
 #define KEI_NET_LOCK() pthread_mutex_lock(&kei_net_mu)
 #define KEI_NET_UNLOCK() pthread_mutex_unlock(&kei_net_mu)
 #else
 #define KEI_NET_LOCK() ((void)0)
 #define KEI_NET_UNLOCK() ((void)0)
 #endif
-static volatile sig_atomic_t kei_net_stop = 0;
+KEI_STATE(volatile sig_atomic_t kei_net_stop, 0);
 static void kei_net_on_stop(int s) { (void)s; __atomic_store_n(&kei_net_stop, 1, __ATOMIC_SEQ_CST); }
 static int64_t kei_net_handle_locked(int fd) {
     if (fd >= kei_net_ngen) {
@@ -136,9 +136,9 @@ static void kei_net_release(int fd) {
     }
     KEI_NET_UNLOCK();
 }
+KEI_STATE(int kei_net_ready, 0);
 static void kei_net_init(void) {
-    static int done = 0;
-    if (__atomic_exchange_n(&done, 1, __ATOMIC_SEQ_CST)) return;
+    if (__atomic_exchange_n(&kei_net_ready, 1, __ATOMIC_SEQ_CST)) return;
     signal(SIGPIPE, SIG_IGN);
 }
 static void kei_fmt_u32(char *out, int v) {
@@ -213,13 +213,13 @@ static int64_t kei_x_sys_accept(int64_t l) {
 }
 /* Up to max bytes; when the result is empty, sys_status says why:
    1 = nothing to read yet, 2 = end of stream, 3 = error. */
+KEI_STATE(KEI_TLS unsigned char kei_net_buf[65536], {0});
 static kei_arr *kei_net_recv_fd(int fd, int64_t max, int flags) {
-    static KEI_TLS unsigned char buf[65536];
-    if (max > (int64_t)sizeof buf) max = (int64_t)sizeof buf;
+    if (max > (int64_t)sizeof kei_net_buf) max = (int64_t)sizeof kei_net_buf;
     if (max < 1) max = 1;
     for (;;) {
-        ssize_t n = recv(fd, buf, (size_t)max, flags);
-        if (n > 0) { kei_net_status = 0; return kei_str_lit((const char *)buf, (int64_t)n); }
+        ssize_t n = recv(fd, kei_net_buf, (size_t)max, flags);
+        if (n > 0) { kei_net_status = 0; return kei_str_lit((const char *)kei_net_buf, (int64_t)n); }
         if (n == 0) { kei_net_status = 2; return kei_str_lit("", 0); }
         if (errno == EINTR) continue;
         kei_net_status = (errno == EAGAIN || errno == EWOULDBLOCK) ? 1 : 3;
@@ -658,11 +658,13 @@ typedef struct {
     unsigned char *buf;
     int64_t len;
 } kei_sn_sock;
-static kei_sn_sock *kei_sn = 0;
-static int64_t kei_sn_n = 0, kei_sn_cap = 0, kei_sn_conns = 0;
-static pthread_mutex_t kei_sn_mu = PTHREAD_MUTEX_INITIALIZER;
-static kei_cond kei_sn_cv = KEI_COND_INIT;
-static KEI_TLS int64_t kei_net_status = 0;
+KEI_STATE(kei_sn_sock *kei_sn, 0);
+KEI_STATE(int64_t kei_sn_n, 0);
+KEI_STATE(int64_t kei_sn_cap, 0);
+KEI_STATE(int64_t kei_sn_conns, 0);
+KEI_STATE(pthread_mutex_t kei_sn_mu, PTHREAD_MUTEX_INITIALIZER);
+KEI_STATE(kei_cond kei_sn_cv, KEI_COND_INIT);
+KEI_STATE(KEI_TLS int64_t kei_net_status, 0);
 static int64_t kei_sn_new(uint8_t kind) {
     if (kei_sn_n == kei_sn_cap) {
         int64_t n = kei_sn_cap ? kei_sn_cap * 2 : 64;
@@ -900,7 +902,7 @@ static int64_t kei_x_sys_workers(int64_t n) { (void)n; return 0; }
 #else
 /* Windows: networking is not supported yet; every call fails. */
 #include <time.h>
-static int64_t kei_net_status = 3;
+KEI_STATE(int64_t kei_net_status, 3);
 static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bool reuseport) { (void)host; (void)port; (void)backlog; (void)reuseport; return -ENOSYS; }
 static int64_t kei_x_sys_accept(int64_t l) { (void)l; return -ENOSYS; }
 static kei_arr *kei_x_sys_recv(int64_t h, int64_t max) { (void)h; (void)max; return kei_str_lit("", 0); }

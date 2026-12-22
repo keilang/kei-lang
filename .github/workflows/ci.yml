@@ -221,7 +221,7 @@ jobs:
           retention-days: 2
 
   # Runs beside the certificate shards so that it does not delay them. Each
-  # part proves its half of the functions of every changed package.
+  # part proves its third of the functions of every changed package.
   assurance-stability:
     needs: assurance-build
     if: github.event_name == 'pull_request'
@@ -230,7 +230,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1/2, 2/2]
+        part: [1/3, 2/3, 3/3]
     steps:
       - *assurance-checkout
       - *assurance-python

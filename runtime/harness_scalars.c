@@ -55,13 +55,17 @@ static kei_arr *kg_str_len(int64_t n) {
     return a;
 }
 static void kp_str_(kei_arr *s) {
+    int64_t from = 0; /* the bytes from here to i are printed as they are */
     putchar('"');
     for (int64_t i = 0; i < s->len; i++) {
         unsigned char c = s->data[i];
+        if (c >= 32 && c < 127 && c != '"' && c != '\\') continue;
+        fwrite(s->data + from, 1, (size_t)(i - from), stdout);
+        from = i + 1;
         if (c == '"' || c == '\\') printf("\\%c", c);
-        else if (c >= 32 && c < 127) putchar(c);
         else printf("\\u%04x", c);
     }
+    fwrite(s->data + from, 1, (size_t)(s->len - from), stdout);
     putchar('"');
 }
 static int ks_str_(kei_arr *s, int k, kei_arr **out) {
