@@ -1,0 +1,10 @@
+// A package that shares `half` with tests/stability/low.
+
+import "example.com/stability/low"
+
+pub fn quarter(n: Int) -> Int
+    requires 0 <= n
+    ensures 0 <= result && result <= n
+{
+    return low.half(low.half(n))
+}

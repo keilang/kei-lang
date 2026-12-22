@@ -630,7 +630,10 @@ fn tree_root(path: Str) -> Str {
 // status. verify and cert take them together, so that a function several
 // packages share is proved once.
 fn run_many(io: Io, cmd: Str, pkgs: [Str], o: Opts) -> Int {
-    if cmd == "verify" && o.stability == 0 && !o.spec_check {
+    if cmd == "verify" && o.stability > 0 {
+        return stability_paths(io, pkgs, o)
+    }
+    if cmd == "verify" && !o.spec_check {
         return verify_paths(io, pkgs, true, o)
     }
     if cmd == "cert" {
@@ -665,15 +668,20 @@ fn check_one(io: Io, path: Str, o: Opts) -> Int {
     return check_cmd(io, path, o.json)
 }
 
+// `kei verify --stability` on the packages.
+fn stability_paths(io: Io, paths: [Str], o: Opts) -> Int {
+    var a = ["--runs", to_str(o.stability)]
+    a = flag(a, o.json, "--json")
+    a = plus_args(a, ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io))])
+    if o.shard != "" {
+        a = plus_args(a, ["--shard", o.shard])
+    }
+    return stability_cmd(io, plus_args(a, paths))
+}
+
 fn verify_one(io: Io, path: Str, o: Opts) -> Int {
     if o.stability > 0 {
-        var a = ["--runs", to_str(o.stability)]
-        a = flag(a, o.json, "--json")
-        a = plus_args(a, ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io))])
-        if o.shard != "" {
-            a = plus_args(a, ["--shard", o.shard])
-        }
-        return stability_cmd(io, push(a, path))
+        return stability_paths(io, [path], o)
     }
     if o.spec_check {
         var a = array(0, "")

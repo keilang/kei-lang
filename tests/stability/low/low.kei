@@ -1,0 +1,16 @@
+// Two functions of which tests/stability/high uses one.
+
+pub fn half(n: Int) -> Int
+    requires 0 <= n
+    ensures 0 <= result && result <= n
+{
+    let h = n / 2
+    return h
+}
+
+pub fn twice(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+    ensures result == 2 * n
+{
+    return n + n
+}
