@@ -55,7 +55,8 @@ jobs:
         name: Build kei (this commit and the base)
         run: |
           if [ "${{ github.event_name }}" = pull_request ]; then
-            base=${{ github.event.pull_request.base.sha }}
+            # the commit of the base branch that GitHub merged this one into
+            base=$(git rev-parse HEAD^1)
           else
             base=${{ github.event.before }}
           fi

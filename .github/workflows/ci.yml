@@ -236,9 +236,21 @@ jobs:
       - *assurance-python
       - *assurance-tools
       - *assurance-kei
+      # The checkout is GitHub's merge of the pull request into the base
+      # branch, so its first parent is the commit to compare with. The
+      # event's base.sha is an older commit when the base branch has moved
+      # since the pull request last took it in.
+      - &pull-request-base
+        name: The commit this pull request is merged into
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"
+          git merge-base --is-ancestor HEAD^1 "origin/$GITHUB_BASE_REF"
+          echo "BASE_SHA=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"
       - name: Stability of the changed packages
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PART: ${{ matrix.part }}
         run: |
           chmod +x target/kei
@@ -269,10 +281,9 @@ jobs:
       - *assurance-checkout
       - *assurance-python
       - *assurance-tools
+      - *pull-request-base
       - name: Rebuild the seed from the seed of the base
         id: rebuild
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           seed=compiler/seed/keifront.c
           if git diff --quiet "$BASE_SHA" HEAD -- "$seed"; then
@@ -302,8 +313,6 @@ jobs:
       actions: read
       pull-requests: write
       statuses: write
-    env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
       - name: Require all shards
         if: ${{ always() && (needs.assurance-build.result != 'success' || needs.assurance-cert.result != 'success' ||
@@ -334,11 +343,10 @@ jobs:
           overwrite: true
           retention-days: 30
       - *assurance-tools
-      - name: Pin the base of the merge checkout
+      - *pull-request-base
+      - name: Check out the base
         if: github.event_name == 'pull_request'
         run: |
-          test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
-          test "$(git merge-base HEAD "$BASE_SHA")" = "$BASE_SHA"
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           mkdir "$RUNNER_TEMP/base-certs"
       - name: Look up certificates from the push to main
