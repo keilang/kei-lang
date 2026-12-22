@@ -15,6 +15,7 @@ decides whether that passes.
                           measurement continues where it stopped
   run.py score OUT        score the answers again
   run.py report OUT       summarize as Markdown
+  run.py rows OUT         one line per run, tab-separated
   run.py serve DIR N      the server of `check`, started by the CLI
 
 `claude` must be on PATH and signed in; KEI names the kei to use (default:
@@ -23,6 +24,7 @@ target/kei). DIR is `tasks` (the default) or `hard`.
 
 import argparse
 import json
+import math
 import os
 import random
 import re
@@ -319,6 +321,34 @@ def rescore(out):
     print(f"{bad} results changed")
 
 
+def by_chance(rows, a, b, key):
+    """How likely two models that are equally good at every task are to end up
+    at least as far apart as these: the exact test of Cochran, Mantel and
+    Haenszel, with the runs of one task as a stratum."""
+    chances, seen = {0: 1.0}, 0
+    for task in sorted({r["task"] for r in rows}):
+        x, y = ([bool(r[key]) for r in rows if r["task"] == task and r["model"] == m] for m in (a, b))
+        yes, both = sum(x) + sum(y), len(x) + len(y)
+        seen += sum(y)
+        after = defaultdict(float)
+        for total, p in chances.items():
+            for k in range(max(0, yes - len(x)), min(yes, len(y)) + 1):
+                after[total + k] += p * math.comb(len(y), k) * math.comb(len(x), yes - k) / math.comb(both, yes)
+        chances = after
+    middle = sum(total * p for total, p in chances.items())
+    return sum(p for total, p in chances.items() if abs(total - middle) >= abs(seen - middle) - 1e-9)
+
+
+COLUMNS = ("effort", "path", "rep", "model", "pass", "first", "checks", "late", "output_tokens", "thinking_tokens", "api_seconds", "seconds", "kei_seconds", "cost_usd")
+
+
+def rows(out):
+    print("\t".join(COLUMNS))
+    for _, row in records(out):
+        row["checks"] = "".join("+" if c else "-" for c in row["clean"])
+        print("\t".join(str(row[c]) for c in COLUMNS))
+
+
 def report(out):
     groups = defaultdict(list)
     for _, row in records(out):
@@ -341,6 +371,8 @@ def report(out):
         line("output tokens per run", mean("output_tokens"))
         line("API seconds per run", mean("api_seconds"))
         line("cost per run (USD)", lambda rs: f"{sum(r['cost_usd'] or 0 for r in rs) / len(rs):.3f}")
+        if len(models) == 2:
+            print(f"\nA gap at least this large between two equally good models: {by_chance(rows, *models, 'pass'):.1%} (passed), {by_chance(rows, *models, 'first'):.1%} (on the first check).")
         print("\n| Task | " + " | ".join(models) + " |\n|---|" + "---|" * len(models))
         for task in sorted({r["task"] for r in rows}):
             cells = []
@@ -365,14 +397,12 @@ def main():
     r.add_argument("--checks", type=int, default=6)
     r.add_argument("--jobs", type=int, default=4)
     r.add_argument("--kei-home", help="HOME for kei, to keep its caches apart")
-    for name in ("score", "report"):
+    for name in ("score", "report", "rows"):
         sub.add_parser(name).add_argument("out")
     args = p.parse_args()
     if args.command == "run":
         return run(args)
-    if args.command == "score":
-        return rescore(args.out)
-    return report(args.out)
+    return {"score": rescore, "report": report, "rows": rows}[args.command](args.out)
 
 
 if __name__ == "__main__":
