@@ -191,7 +191,7 @@ pub fn explanation(code: Str) -> Str {
         return "Frozen contract changed (`kei spec-lock`): the package has a `kei.spec` record (`NAME.spec` for a single file), and something it froze differs: a public function's signature (parameter names included), `requires`, `ensures` or single-`return` body, a public spec fn or type, a `property` or `example`, a protocol, or a definition or type any of these use; or a frozen item disappeared, or a new one appeared. A record that cannot be read, and one file of a frozen package checked on its own, are errors too. Every command that loads the package stops. Change the implementation or the proof instead; if the contract itself must change, a human reviews the change and runs `kei spec-lock` again. A `decreases` clause and private helpers are not frozen."
     }
     if code == "K0603" {
-        return "Assurance lowered (`kei cert --diff`): a function's level dropped (for example proved -> tested), a function disappeared, or a new escape (unproven property, `decreases *`, raised timeout) or trusted extern appeared. Such a change needs human review."
+        return "Assurance lowered (`kei cert --diff`): a function's level dropped (for example proved -> tested), a public function, a `property` or an `example` disappeared, another function disappeared while something new or rewritten is proved less than it was, or a new escape (unproven property, `decreases *`, raised timeout) or trusted extern appeared. Such a change needs human review."
     }
     return ""
 }

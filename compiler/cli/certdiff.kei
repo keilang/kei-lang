@@ -1,6 +1,7 @@
 // `kei cert --diff OLD NEW` (ADR 0071, roadmap R6d13): what changed in
-// assurance between two certificate streams. Lowered levels, removed functions, new escapes and new
-// trusted externs fail (K0603); contract changes are listed for review.
+// assurance between two certificate streams. Lowered levels, functions that
+// are missed (ADR 0101), new escapes and new trusted externs fail (K0603);
+// contract changes are listed for review.
 
 import "std/os"
 import "std/fs"
@@ -96,11 +97,16 @@ fn fails(c: json.Json) -> Bool {
     }
 }
 
-// `error[K0603]: KIND NAME (FROM -> TO)` or `note: ...`.
+// `error[K0603]: KIND NAME (FROM -> TO): WHY` or `note: ...`.
 fn change_line(c: json.Json) -> Str {
     var mark = "note"
+    var why = ""
     if fails(c) {
         mark = "error[K0603]"
+        why = member_text(c, "note")
+        if why != "" {
+            why = ": " + why
+        }
     }
     let from = json.get(c, "from")
     let to = json.get(c, "to")
@@ -125,7 +131,7 @@ fn change_line(c: json.Json) -> Str {
             }
         }
     }
-    return mark + ": " + member_text(c, "kind") + " " + member_text(c, "name") + detail
+    return mark + ": " + member_text(c, "kind") + " " + member_text(c, "name") + detail + why
 }
 
 fn str_or_empty(v: json.Json) -> Str {
@@ -539,6 +545,7 @@ fn function_changes(ofns: JMap, nfns: JMap) -> [json.Json]
 {
     var out = array(0, json.Null)
     out = []
+    let rest = what_is_left(ofns, nfns)
     let keys = sorted_keys(ofns, nfns)
     var i = 0
     while i < len(keys)
@@ -553,7 +560,7 @@ fn function_changes(ofns: JMap, nfns: JMap) -> [json.Json]
                         out = append_all(out, compared(k, a, b))
                     }
                     None => {
-                        out = push(out, made("removed", k, some_json(value_of(a, "level")), no_json(), true, ""))
+                        out = push(out, removed(k, a, rest))
                     }
                 }
             }
@@ -575,6 +582,96 @@ fn function_changes(ofns: JMap, nfns: JMap) -> [json.Json]
         i = i + 1
     }
     return out
+}
+
+// What the new certificates have where a function is gone.
+struct Rest {
+    // the functions that are listed only as instances `f<Int>` or as copies
+    // `f@g` for a function value, each named `PATH::f`
+    instantiated: strmap.Map<Bool>,
+    // the least proved function that is new or rewritten, "" when every one
+    // is proved
+    weakest: Str,
+    level: Str,
+}
+
+fn what_is_left(ofns: JMap, nfns: JMap) -> Rest
+    requires strmap.ok(ofns.idx) && strmap.ok(nfns.idx)
+    ensures strmap.ok(result.instantiated)
+{
+    var instantiated: strmap.Map<Bool> = strmap.new()
+    var weakest = ""
+    var level = "proved"
+    let ks = keys_of(nfns)
+    for i in 0..len(ks)
+        invariant strmap.ok(instantiated)
+    {
+        match jget(nfns, ks[i]) {
+            Some(f) => {
+                let source = source_key(ks[i], f)
+                if source != ks[i] {
+                    strmap.put(&instantiated, source, true)
+                }
+                let l = member_text(f, "level")
+                if member_text(f, "kind") == "function" && proof_rank(l) < proof_rank(level) && is_rewritten(ofns, ks[i], f) {
+                    weakest = ks[i]
+                    level = l
+                }
+            }
+            None => {}
+        }
+    }
+    return Rest { instantiated: instantiated, weakest: weakest, level: level }
+}
+
+// The key of the function as it is written, for the entry f under k.
+fn source_key(k: Str, f: json.Json) -> Str {
+    let n = member_text(f, "name")
+    return if len(n) <= len(k) { substr(k, 0, len(k) - len(n)) + written_name(n) } else { k }
+}
+
+// How strong the proof in a level is, whether or not the function also ran.
+fn proof_rank(level: Str) -> Int {
+    return level_rank(up_to(level, "+"))
+}
+
+// Whether the old certificates list no function k, or one with another body.
+fn is_rewritten(ofns: JMap, k: Str, f: json.Json) -> Bool
+    requires strmap.ok(ofns.idx)
+{
+    let h = value_of(f, "body_hash")
+    match jget(ofns, k) {
+        Some(o) => {
+            return json.is_null(h) || !json.equal(value_of(o, "body_hash"), h)
+        }
+        None => {
+            return true
+        }
+    }
+}
+
+// A function that is gone (ADR 0101). Others may rely on a public function,
+// a property or an example, so losing one fails. Anything else served only
+// its own package, and what called it is proved again without it. Its code
+// may have moved, though: it fails when something new or rewritten is
+// proved less than the function was.
+fn removed(k: Str, f: json.Json, rest: Rest) -> json.Json
+    requires strmap.ok(rest.instantiated)
+{
+    let level = value_of(f, "level")
+    let kind = member_text(f, "kind")
+    let source = source_key(k, f)
+    let still_there = source != k && strmap.contains(rest.instantiated, source)
+    var why = ""
+    if kind == "property" || kind == "example" {
+        why = "the package no longer promises what it states"
+    } else if !json.equal(value_of(f, "public"), json.Bool(false)) && !still_there {
+        why = "others may rely on it"
+    } else if proof_rank(rest.level) < proof_rank(str_or_empty(level)) {
+        why = "what it did may have moved to `" + rest.weakest + "`, whose level is only `" + rest.level + "`"
+    }
+    let note = if why == "" { "what called it is proved again" } else { why }
+    return made("removed", k, some_json(level), no_json(), why != "", note)
 }
 
 // What changed in a function that both certificates list.
