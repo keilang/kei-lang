@@ -47,8 +47,9 @@ fn read_or(io: Io, p: Str) -> Generated {
     }
 }
 
-// `if KEY == "NAME" { return TEXT }` for each name and the text of its file.
-fn returns_for(io: Io, key: Str, names: [Str], paths: [Str]) -> Generated
+// `if KEY == "NAME" { return TEXT }` for each name and the text of its file
+// (paths are relative to `root`, "" for the current directory).
+fn returns_for(io: Io, root: Str, key: Str, names: [Str], paths: [Str]) -> Generated
     requires len(names) == len(paths)
 {
     var parts = array(0, "")
@@ -57,7 +58,7 @@ fn returns_for(io: Io, key: Str, names: [Str], paths: [Str]) -> Generated
         invariant 0 <= i
         decreases len(names) - i
     {
-        let r = read_or(io, paths[i])
+        let r = read_or(io, path_join(root, paths[i]))
         if !r.ok {
             return r
         }
@@ -96,7 +97,7 @@ fn std_file(pkg: Str) -> Str {
 }
 
 // compiler/stdlib/stdlib.kei.
-fn stdlib_text(io: Io) -> Generated {
+fn stdlib_text(io: Io, root: Str) -> Generated {
     let pkgs = std_packages()
     var files = array(0, "")
     var paths = array(0, "")
@@ -118,7 +119,7 @@ fn stdlib_text(io: Io) -> Generated {
         parts = push(parts, "    if pkg == \"" + pkgs[i] + "\" {\n        return \"" + files[i] + "\"\n    }\n")
         i = i + 1
     }
-    let sources = returns_for(io, "pkg", pkgs, paths)
+    let sources = returns_for(io, root, "pkg", pkgs, paths)
     if !sources.ok {
         return sources
     }
@@ -134,9 +135,9 @@ fn stdlib_text(io: Io) -> Generated {
 }
 
 // The proof patterns: the .kei files of docs/spec/patterns, sorted.
-fn pattern_names(io: Io) -> [Str] {
+fn pattern_names(io: Io, root: Str) -> [Str] {
     var out = array(0, "")
-    match fs.list(io, "docs/spec/patterns") {
+    match fs.list(io, path_join(root, "docs/spec/patterns")) {
         Ok(xs) => {
             var i = 0
             while i < len(xs)
@@ -157,16 +158,16 @@ fn pattern_names(io: Io) -> [Str] {
 }
 
 // compiler/specdoc/specdoc.kei.
-fn specdoc_text(io: Io) -> Generated {
-    let lang = read_or(io, "docs/spec/kei.md")
+fn specdoc_text(io: Io, root: Str) -> Generated {
+    let lang = read_or(io, path_join(root, "docs/spec/kei.md"))
     if !lang.ok {
         return lang
     }
-    let skill = read_or(io, "docs/spec/SKILL.md")
+    let skill = read_or(io, path_join(root, "docs/spec/SKILL.md"))
     if !skill.ok {
         return skill
     }
-    let names = pattern_names(io)
+    let names = pattern_names(io, root)
     if len(names) == 0 {
         return gen_failed("no proof patterns in docs/spec/patterns")
     }
@@ -182,11 +183,11 @@ fn specdoc_text(io: Io) -> Generated {
     if len(paths) != len(names) {
         return gen_failed("internal: pattern paths")
     }
-    let pats = returns_for(io, "name", names, paths)
+    let pats = returns_for(io, root, "name", names, paths)
     if !pats.ok {
         return pats
     }
-    let ver = read_or(io, "VERSION")
+    let ver = read_or(io, path_join(root, "VERSION"))
     if !ver.ok {
         return ver
     }
@@ -194,7 +195,7 @@ fn specdoc_text(io: Io) -> Generated {
     if len(version) == 0 {
         return gen_failed("VERSION is empty")
     }
-    let docs = returns_for(io, "name", ["agents", "language", "packages", "concept"], ["AGENTS.md", "docs/03-language.md", "docs/04-packages.md", "docs/02-concept.md"])
+    let docs = returns_for(io, root, "name", ["agents", "language", "packages", "concept"], ["AGENTS.md", "docs/03-language.md", "docs/04-packages.md", "docs/02-concept.md"])
     if !docs.ok {
         return docs
     }
@@ -213,14 +214,14 @@ fn specdoc_text(io: Io) -> Generated {
 }
 
 // One function of genrt returning the files of `paths`, joined.
-fn runtime_fn(io: Io, name: Str, paths: [Str]) -> Generated {
+fn runtime_fn(io: Io, root: Str, name: Str, paths: [Str]) -> Generated {
     var parts = array(0, "")
     var i = 0
     while i < len(paths)
         invariant 0 <= i
         decreases len(paths) - i
     {
-        let r = read_or(io, paths[i])
+        let r = read_or(io, path_join(root, paths[i]))
         if !r.ok {
             return r
         }
@@ -231,7 +232,7 @@ fn runtime_fn(io: Io, name: Str, paths: [Str]) -> Generated {
 }
 
 // compiler/genrt/genrt.kei.
-fn genrt_text(io: Io) -> Generated {
+fn genrt_text(io: Io, root: Str) -> Generated {
     let names = ["runtime", "runtime_os", "runtime_net", "harness_prelude", "harness_scalars", "runtime_threads", "runtime_crypto", "runtime_mlkem", "runtime_mldsa"]
     // the files of each function, joined; "+" separates two files
     let files = ["core.c", "os.c", "net.c", "harness_prelude.c", "harness_scalars.c", "threads.c", "hacl/hacl.c+crypto.c", "libcrux/mlkem.c+crypto_mlkem.c", "mldsa/mldsa.c+crypto_mldsa.c"]
@@ -251,7 +252,7 @@ fn genrt_text(io: Io) -> Generated {
             paths = push(paths, "runtime/" + ps[k])
             k = k + 1
         }
-        let r = runtime_fn(io, names[i], paths)
+        let r = runtime_fn(io, root, names[i], paths)
         if !r.ok {
             return r
         }
@@ -261,6 +262,22 @@ fn genrt_text(io: Io) -> Generated {
     var u = "// Package genrt: the C runtime that generated programs start with.\n"
     u = u + "// Generated from runtime/ by `kei __regen`; do not edit.\n\n"
     return Generated { ok: true, text: u + strings.join(parts, "\n"), err: "" }
+}
+
+// The files that `kei __regen` writes.
+fn regen_targets() -> [Str] {
+    return ["compiler/stdlib/stdlib.kei", "compiler/specdoc/specdoc.kei", "compiler/genrt/genrt.kei"]
+}
+
+// The text of the k-th target, made from the sources under root.
+fn regen_text(io: Io, root: Str, k: Int) -> Generated {
+    if k == 0 {
+        return stdlib_text(io, root)
+    }
+    if k == 1 {
+        return specdoc_text(io, root)
+    }
+    return genrt_text(io, root)
 }
 
 // `keifront --cli regen [--check]`.
@@ -279,21 +296,14 @@ pub fn regen_cmd(io: Io, args: [Str]) -> Int {
         }
         i = i + 1
     }
-    let targets = ["compiler/stdlib/stdlib.kei", "compiler/specdoc/specdoc.kei", "compiler/genrt/genrt.kei"]
+    let targets = regen_targets()
     var stale = 0
     var k = 0
     while k < len(targets)
         invariant 0 <= k && 0 <= stale && stale <= k
         decreases len(targets) - k
     {
-        var g = gen_failed("")
-        if k == 0 {
-            g = stdlib_text(io)
-        } else if k == 1 {
-            g = specdoc_text(io)
-        } else {
-            g = genrt_text(io)
-        }
+        let g = regen_text(io, "", k)
         if !g.ok {
             os.eprint(io, "kei __regen: " + g.err + " (run it at the root of the repository)\n")
             return 1

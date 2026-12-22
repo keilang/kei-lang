@@ -248,10 +248,49 @@ jobs:
             done
         shell: bash
 
+  # Roadmap X17 (ADR 0097): the seed of a pull request needs no person's
+  # approval when the approved seed of the base rebuilds it byte for byte.
+  # bootstrap.sh builds kei from the base's seed, that kei writes the C of
+  # the pull request's compiler and kei is built again from it, and this kei
+  # must write the pull request's seed. It runs beside the certificates, so
+  # it adds no time; when it cannot rebuild the seed, a person approves it.
+  seed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      rebuilt: ${{ steps.rebuild.outputs.rebuilt }}
+    steps:
+      - *assurance-checkout
+      - *assurance-python
+      - *assurance-tools
+      - name: Rebuild the seed from the seed of the base
+        id: rebuild
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          seed=compiler/seed/keifront.c
+          if git diff --quiet "$BASE_SHA" HEAD -- "$seed"; then
+            echo "rebuilt=unchanged" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # any failure leaves rebuilt=false: a person approves the seed
+          rebuilt=false
+          if cp "$seed" "$RUNNER_TEMP/seed.c" &&
+             git show "$BASE_SHA:$seed" > "$seed" &&
+             sh tools/bootstrap.sh "$RUNNER_TEMP/kei" &&
+             "$RUNNER_TEMP/kei" __seed > "$RUNNER_TEMP/rebuilt.c" &&
+             cmp "$RUNNER_TEMP/rebuilt.c" "$RUNNER_TEMP/seed.c"; then
+            rebuilt=true
+          fi
+          echo "rebuilt=$rebuilt" >> "$GITHUB_OUTPUT"
+          echo "Seed rebuilt from the base, byte for byte: $rebuilt" >> "$GITHUB_STEP_SUMMARY"
+
   # Keep the required check named assurance. A failed dependency must
   # fail this check too, instead of leaving a skipped job on the PR.
   assurance:
-    needs: [assurance-build, assurance-cert, assurance-stability]
+    needs: [assurance-build, assurance-cert, assurance-stability, seed]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -325,13 +364,16 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          SEED_REBUILT: ${{ needs.seed.outputs.rebuilt }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
           summary=""
           if grep -qx '[[:space:]]*<!-- kei-summary -->[[:space:]]*' "$RUNNER_TEMP/pr-body.md"; then summary="--summary $RUNNER_TEMP/pr-body.md"; fi
+          seed=""
+          if [ "$SEED_REBUILT" = true ]; then seed="--seed-rebuilt"; fi
           st=0
           ./target/kei review --base "$BASE_SHA" --head-certs "$RUNNER_TEMP/head-certs" \
-            --base-certs "$RUNNER_TEMP/base-certs" --markdown --require-approval $summary > "$RUNNER_TEMP/review.md" || st=$?
+            --base-certs "$RUNNER_TEMP/base-certs" --markdown --require-approval $summary $seed > "$RUNNER_TEMP/review.md" || st=$?
           [ "$st" = 0 ] || [ "$st" = 3 ] || exit "$st"
           cat "$RUNNER_TEMP/review.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Certificate diff against the base branch
