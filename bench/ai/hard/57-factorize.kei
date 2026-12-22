@@ -1,0 +1,33 @@
+// Task: write a positive number as a product of primes.
+
+spec fn is_prime(p: Int) -> Bool {
+    return p >= 2 && forall d in 2..p: p % d != 0
+}
+
+// The product of the first n numbers.
+spec fn product(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 1 } else { product(xs, n - 1) * xs[n - 1] }
+}
+
+pub fn factorize(n: Int) -> [Int]
+    requires 1 <= n && n <= 10000
+    ensures forall i in 0..len(result): is_prime(result[i])
+    ensures product(result, len(result)) == n
+{
+    var out: [Int] = []
+    var m = n
+    var d = 2
+    while m > 1
+        decreases 2 * n - d
+    {
+        if m % d == 0 {
+            out = push(out, d)
+            m = m / d
+        } else {
+            d = d + 1
+        }
+    }
+    return out
+}

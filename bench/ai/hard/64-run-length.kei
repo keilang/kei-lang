@@ -1,0 +1,40 @@
+// Task: run-length encode a string: neighbouring equal bytes become one run,
+// and decoding the runs gives the string back.
+
+pub struct Run { byte: Byte, count: Int }
+
+// n copies of one byte.
+spec fn copies(b: Byte, n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { "" } else { copies(b, n - 1) + from_byte(b) }
+}
+
+// The text that the first n runs stand for.
+spec fn decode(runs: [Run], n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(runs) { "" } else { decode(runs, n - 1) + copies(runs[n - 1].byte, runs[n - 1].count) }
+}
+
+pub fn encode(s: Str) -> [Run]
+    ensures decode(result, len(result)) == s
+    ensures forall i in 0..len(result): result[i].count >= 1
+    ensures forall i in 1..len(result): result[i - 1].byte != result[i].byte
+{
+    var out: [Run] = []
+    var i = 0
+    while i < len(s)
+        decreases len(s) - i
+    {
+        var j = i
+        while j < len(s) && s[j] == s[i]
+            decreases len(s) - j
+        {
+            j = j + 1
+        }
+        out = push(out, Run { byte: s[i], count: j - i })
+        i = j
+    }
+    return out
+}

@@ -1,0 +1,33 @@
+// Task: merge spans of numbers that are sorted by their start. The result
+// covers the same numbers with spans that are in order and neither overlap
+// nor touch.
+
+// The numbers x with lo <= x && x < hi.
+pub struct Span { lo: Int, hi: Int }
+
+spec fn covers(spans: [Span], x: Int) -> Bool {
+    return exists i in 0..len(spans): spans[i].lo <= x && x < spans[i].hi
+}
+
+pub fn merge(spans: [Span]) -> [Span]
+    requires len(spans) <= 1000
+    requires forall i in 0..len(spans): 0 <= spans[i].lo && spans[i].lo < spans[i].hi && spans[i].hi <= 1000
+    requires forall i in 1..len(spans): spans[i - 1].lo <= spans[i].lo
+    ensures forall i in 0..len(result): result[i].lo < result[i].hi
+    ensures forall i in 1..len(result): result[i - 1].hi < result[i].lo
+    ensures forall x in 0..1000: covers(result, x) == covers(spans, x)
+{
+    var out: [Span] = []
+    for i in 0..len(spans) {
+        let s = spans[i]
+        let n = len(out)
+        if n > 0 && s.lo <= out[n - 1].hi {
+            if s.hi > out[n - 1].hi {
+                out[n - 1].hi = s.hi
+            }
+        } else {
+            out = push(out, s)
+        }
+    }
+    return out
+}

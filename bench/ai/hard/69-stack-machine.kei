@@ -1,0 +1,67 @@
+// Task: compile an expression to code for a machine with a stack, so that
+// running the code leaves the value of the expression on the empty stack.
+
+pub enum Expr { Num(Int), Least(Expr, Expr), Most(Expr, Expr) }
+
+// A list of instructions: push a number, or replace the two numbers on top
+// of the stack by the smaller or the larger one.
+pub enum Code { End, Push(Int, Code), Min(Code), Max(Code) }
+
+pub enum Stack { Empty, Cell(Int, Stack) }
+
+spec fn lesser(a: Int, b: Int) -> Int {
+    return if a < b { a } else { b }
+}
+
+spec fn greater(a: Int, b: Int) -> Int {
+    return if a < b { b } else { a }
+}
+
+spec fn eval(e: Expr) -> Int
+    decreases e
+{
+    return match e {
+        Num(n) => n,
+        Least(a, b) => lesser(eval(a), eval(b)),
+        Most(a, b) => greater(eval(a), eval(b)),
+    }
+}
+
+// The stack with its two top numbers replaced by one: the smaller one if
+// `least`, else the larger one. A stack with fewer numbers stays as it is.
+spec fn combine(s: Stack, least: Bool) -> Stack {
+    return match s {
+        Empty => Empty,
+        Cell(b, t) => match t {
+            Empty => s,
+            Cell(a, u) => Cell(if least { lesser(a, b) } else { greater(a, b) }, u),
+        },
+    }
+}
+
+spec fn run(c: Code, s: Stack) -> Stack
+    decreases c
+{
+    return match c {
+        End => s,
+        Push(n, rest) => run(rest, Cell(n, s)),
+        Min(rest) => run(rest, combine(s, true)),
+        Max(rest) => run(rest, combine(s, false)),
+    }
+}
+
+pub fn compile(e: Expr) -> Code
+    ensures run(result, Empty) == Cell(eval(e), Empty)
+{
+    return onto(e, End)
+}
+
+fn onto(e: Expr, rest: Code) -> Code
+    decreases e
+{
+    return match e {
+        Num(n) => Push(n, rest),
+        Least(a, b) => onto(a, onto(b, Min(rest))),
+        Most(a, b) => onto(a, onto(b, Max(rest))),
+    }
+}

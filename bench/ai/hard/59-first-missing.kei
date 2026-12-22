@@ -1,0 +1,25 @@
+// Task: find the smallest positive number that is not in an array.
+
+pub fn first_missing(xs: [Int]) -> Int
+    requires len(xs) <= 1000
+    ensures result >= 1
+    ensures forall i in 0..len(xs): xs[i] != result
+    ensures forall v in 1..result: exists i in 0..len(xs): xs[i] == v
+{
+    var v = 1
+    var found = true
+    while found
+        decreases len(xs) + 2 - v
+    {
+        found = false
+        for i in 0..len(xs) {
+            if xs[i] == v {
+                found = true
+            }
+        }
+        if found {
+            v = v + 1
+        }
+    }
+    return v
+}

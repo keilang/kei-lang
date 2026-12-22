@@ -1,0 +1,27 @@
+// Task: find the largest sum of a contiguous part of an array. The empty
+// part counts, with sum 0.
+
+spec fn sum(xs: [Int], lo: Int, hi: Int) -> Int
+    decreases if hi > lo { hi - lo } else { 0 }
+{
+    return if lo < 0 || hi <= lo || hi > len(xs) { 0 } else { sum(xs, lo, hi - 1) + xs[hi - 1] }
+}
+
+pub fn max_subarray(xs: [Int]) -> Int
+    requires len(xs) <= 1000
+    requires forall i in 0..len(xs): -1000000 <= xs[i] && xs[i] <= 1000000
+    ensures forall lo in 0..len(xs) + 1: forall hi in lo..len(xs) + 1: sum(xs, lo, hi) <= result
+    ensures exists lo in 0..len(xs) + 1: exists hi in lo..len(xs) + 1: sum(xs, lo, hi) == result
+{
+    var best = 0
+    for lo in 0..len(xs) {
+        var s = 0
+        for hi in lo..len(xs) {
+            s = s + xs[hi]
+            if s > best {
+                best = s
+            }
+        }
+    }
+    return best
+}

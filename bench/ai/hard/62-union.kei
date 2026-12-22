@@ -1,0 +1,38 @@
+// Task: compute the union of two sets that are given as strictly increasing
+// arrays, as a strictly increasing array.
+
+spec fn increasing(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): forall j in i + 1..len(xs): xs[i] < xs[j]
+}
+
+spec fn has(xs: [Int], v: Int) -> Bool {
+    return exists i in 0..len(xs): xs[i] == v
+}
+
+pub fn union(a: [Int], b: [Int]) -> [Int]
+    requires increasing(a) && increasing(b)
+    ensures increasing(result)
+    ensures forall i in 0..len(a): has(result, a[i])
+    ensures forall i in 0..len(b): has(result, b[i])
+    ensures forall i in 0..len(result): has(a, result[i]) || has(b, result[i])
+{
+    var out: [Int] = []
+    var i = 0
+    var j = 0
+    while i < len(a) || j < len(b)
+        decreases len(a) - i + (len(b) - j)
+    {
+        if j >= len(b) || i < len(a) && a[i] < b[j] {
+            out = push(out, a[i])
+            i = i + 1
+        } else if i >= len(a) || b[j] < a[i] {
+            out = push(out, b[j])
+            j = j + 1
+        } else {
+            out = push(out, a[i])
+            i = i + 1
+            j = j + 1
+        }
+    }
+    return out
+}

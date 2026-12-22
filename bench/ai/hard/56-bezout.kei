@@ -1,0 +1,19 @@
+// Task: compute the greatest common divisor g of a and b together with
+// numbers x and y such that a * x + b * y == g. (A common divisor of this
+// form is the greatest one.)
+
+pub struct Bezout { g: Int, x: Int, y: Int }
+
+pub fn bezout(a: Int, b: Int) -> Bezout
+    requires 0 <= a && a <= 1000000 && 0 <= b && b <= 1000000
+    requires a + b > 0
+    ensures result.g > 0 && a % result.g == 0 && b % result.g == 0
+    ensures a * result.x + b * result.y == result.g
+    decreases b
+{
+    if b == 0 {
+        return Bezout { g: a, x: 1, y: 0 }
+    }
+    let r = bezout(b, a % b)
+    return Bezout { g: r.g, x: r.y, y: r.x - a / b * r.y }
+}

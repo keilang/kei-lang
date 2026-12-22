@@ -1,0 +1,59 @@
+// Task: a queue made of two lists: numbers leave at the head of `front` and
+// enter at the head of `back`, so `back` holds the newest number first.
+
+pub enum List { Nil, Cons(Int, List) }
+
+pub struct Queue { front: List, back: List }
+
+pub struct Taken { first: Int, rest: Queue }
+
+spec fn append(a: List, b: List) -> List
+    decreases a
+{
+    return match a {
+        Nil => b,
+        Cons(x, t) => Cons(x, append(t, b)),
+    }
+}
+
+spec fn reversed(a: List) -> List
+    decreases a
+{
+    return match a {
+        Nil => Nil,
+        Cons(x, t) => append(reversed(t), Cons(x, Nil)),
+    }
+}
+
+// The numbers in the queue, the oldest first.
+spec fn items(q: Queue) -> List {
+    return append(q.front, reversed(q.back))
+}
+
+pub fn enqueue(q: Queue, x: Int) -> Queue
+    ensures items(result) == append(items(q), Cons(x, Nil))
+{
+    return Queue { front: q.front, back: Cons(x, q.back) }
+}
+
+pub fn dequeue(q: Queue) -> Option<Taken>
+    ensures match result { None => items(q) == Nil, Some(t) => items(q) == Cons(t.first, items(t.rest)) }
+{
+    match q.front {
+        Cons(x, t) => { return Some(Taken { first: x, rest: Queue { front: t, back: q.back } }) }
+        Nil => {}
+    }
+    match turn(q.back, Nil) {
+        Cons(x, t) => { return Some(Taken { first: x, rest: Queue { front: t, back: Nil } }) }
+        Nil => { return None }
+    }
+}
+
+fn turn(a: List, onto: List) -> List
+    decreases a
+{
+    return match a {
+        Nil => onto,
+        Cons(x, t) => turn(t, Cons(x, onto)),
+    }
+}

@@ -1,0 +1,105 @@
+// Task: insert a key into a balanced binary search tree (an AVL tree): at
+// every node the heights of the two sides differ by at most 1, and the
+// result keeps that.
+
+pub enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+spec fn height(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => 1 + if height(l) > height(r) { height(l) } else { height(r) },
+    }
+}
+
+spec fn balanced(t: Tree) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => -1 <= height(l) - height(r) && height(l) - height(r) <= 1 && balanced(l) && balanced(r),
+    }
+}
+
+// Every key of t is strictly between lo and hi, and the keys are in order.
+spec fn within(t: Tree, lo: Int, hi: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => lo < v && v < hi && within(l, lo, v) && within(r, v, hi),
+    }
+}
+
+spec fn has(t: Tree, x: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+pub fn insert(t: Tree, x: Int, lo: Int, hi: Int) -> Tree
+    requires -1000 <= lo && hi <= 1000
+    requires within(t, lo, hi) && balanced(t) && height(t) <= 60
+    requires lo < x && x < hi
+    ensures within(result, lo, hi) && balanced(result)
+    ensures forall y in lo + 1..hi: has(result, y) == (has(t, y) || y == x)
+    decreases t
+{
+    match t {
+        Leaf => { return Node(Leaf, x, Leaf) }
+        Node(l, v, r) => {
+            if x < v {
+                return rebalance(insert(l, x, lo, v), v, r)
+            }
+            if x > v {
+                return rebalance(l, v, insert(r, x, v, hi))
+            }
+            return t
+        }
+    }
+}
+
+fn tall(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => 1 + if tall(l) > tall(r) { tall(l) } else { tall(r) },
+    }
+}
+
+fn rebalance(l: Tree, v: Int, r: Tree) -> Tree {
+    if tall(l) > tall(r) + 1 {
+        match l {
+            Leaf => {}
+            Node(ll, lv, lr) => {
+                if tall(ll) >= tall(lr) {
+                    return Node(ll, lv, Node(lr, v, r))
+                }
+                match lr {
+                    Leaf => {}
+                    Node(a, m, b) => { return Node(Node(ll, lv, a), m, Node(b, v, r)) }
+                }
+            }
+        }
+    }
+    if tall(r) > tall(l) + 1 {
+        match r {
+            Leaf => {}
+            Node(rl, rv, rr) => {
+                if tall(rr) >= tall(rl) {
+                    return Node(Node(l, v, rl), rv, rr)
+                }
+                match rl {
+                    Leaf => {}
+                    Node(a, m, b) => { return Node(Node(l, v, a), m, Node(b, rv, rr)) }
+                }
+            }
+        }
+    }
+    return Node(l, v, r)
+}

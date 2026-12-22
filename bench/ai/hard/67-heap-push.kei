@@ -1,0 +1,35 @@
+// Task: add a number to a binary heap that is stored in an array, where the
+// parent of position i is position (i - 1) / 2 and no number is smaller than
+// its parent.
+
+spec fn heap(xs: [Int]) -> Bool {
+    return forall i in 1..len(xs): xs[(i - 1) / 2] <= xs[i]
+}
+
+// How many of the first n numbers are v.
+spec fn count(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { count(xs, v, n - 1) + if xs[n - 1] == v { 1 } else { 0 } }
+}
+
+pub fn heap_push(xs: [Int], x: Int) -> [Int]
+    requires heap(xs)
+    ensures len(result) == len(xs) + 1
+    ensures heap(result)
+    ensures count(result, x, len(result)) == count(xs, x, len(xs)) + 1
+    ensures forall i in 0..len(xs): xs[i] != x ==> count(result, xs[i], len(result)) == count(xs, xs[i], len(xs))
+{
+    var out = push(xs, x)
+    var i = len(xs)
+    while i > 0 && out[(i - 1) / 2] > out[i]
+        decreases i
+    {
+        let p = (i - 1) / 2
+        let t = out[p]
+        out[p] = out[i]
+        out[i] = t
+        i = p
+    }
+    return out
+}

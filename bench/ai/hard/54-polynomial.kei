@@ -1,0 +1,32 @@
+// Task: evaluate a polynomial at x. cs[i] is the coefficient of x to the
+// power i.
+
+spec fn power(x: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { x * power(x, n - 1) }
+}
+
+// The sum of the first n terms.
+spec fn poly(cs: [Int], x: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(cs) { 0 } else { poly(cs, x, n - 1) + cs[n - 1] * power(x, n - 1) }
+}
+
+pub fn evaluate(cs: [Int], x: Int) -> Int
+    requires len(cs) <= 8
+    requires -100 <= x && x <= 100
+    requires forall i in 0..len(cs): -1000 <= cs[i] && cs[i] <= 1000
+    ensures result == poly(cs, x, len(cs))
+{
+    var v = 0
+    var i = len(cs)
+    while i > 0
+        decreases i
+    {
+        i = i - 1
+        v = v * x + cs[i]
+    }
+    return v
+}

@@ -1,0 +1,45 @@
+// Task: add two natural numbers that are given as decimal digits, least
+// significant digit first.
+
+spec fn pow10(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { 10 * pow10(n - 1) }
+}
+
+// The number that the first n digits stand for.
+spec fn value(ds: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(ds) { 0 } else { value(ds, n - 1) + ds[n - 1] * pow10(n - 1) }
+}
+
+spec fn digits(ds: [Int]) -> Bool {
+    return forall i in 0..len(ds): 0 <= ds[i] && ds[i] <= 9
+}
+
+pub fn add(a: [Int], b: [Int]) -> [Int]
+    requires len(a) <= 15 && len(b) <= 15
+    requires digits(a) && digits(b)
+    ensures digits(result)
+    ensures value(result, len(result)) == value(a, len(a)) + value(b, len(b))
+{
+    var out: [Int] = []
+    var carry = 0
+    var i = 0
+    while i < len(a) || i < len(b) || carry > 0
+        decreases 40 - i
+    {
+        var d = carry
+        if i < len(a) {
+            d = d + a[i]
+        }
+        if i < len(b) {
+            d = d + b[i]
+        }
+        out = push(out, d % 10)
+        carry = d / 10
+        i = i + 1
+    }
+    return out
+}

@@ -1,0 +1,17 @@
+// Task: find a number that occurs twice in an array whose numbers are all
+// between 1 and its length minus 1. (Some number must occur twice.)
+
+pub fn duplicate(xs: [Int]) -> Int
+    requires 2 <= len(xs) && len(xs) <= 1000
+    requires forall i in 0..len(xs): 1 <= xs[i] && xs[i] < len(xs)
+    ensures exists i in 0..len(xs): exists j in i + 1..len(xs): xs[i] == result && xs[j] == result
+{
+    var seen = array(len(xs), false)
+    for i in 0..len(xs) {
+        if seen[xs[i]] {
+            return xs[i]
+        }
+        seen[xs[i]] = true
+    }
+    return 0
+}

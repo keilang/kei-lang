@@ -1,0 +1,59 @@
+// Task: delete a key from a binary search tree. The keys are distinct and
+// strictly between lo and hi.
+
+pub enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+spec fn within(t: Tree, lo: Int, hi: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => lo < v && v < hi && within(l, lo, v) && within(r, v, hi),
+    }
+}
+
+spec fn has(t: Tree, x: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+pub fn delete(t: Tree, x: Int, lo: Int, hi: Int) -> Tree
+    requires -1000 <= lo && hi <= 1000
+    requires within(t, lo, hi)
+    ensures within(result, lo, hi)
+    ensures !has(result, x)
+    ensures forall y in lo + 1..hi: y != x ==> has(result, y) == has(t, y)
+    decreases t
+{
+    match t {
+        Leaf => { return Leaf }
+        Node(l, v, r) => {
+            if x < v {
+                return Node(delete(l, x, lo, v), v, r)
+            }
+            if x > v {
+                return Node(l, v, delete(r, x, v, hi))
+            }
+            match r {
+                Leaf => { return l }
+                Node(rl, rv, rr) => {
+                    let m = least(r, rv)
+                    return Node(l, m, delete(r, m, v, hi))
+                }
+            }
+        }
+    }
+}
+
+fn least(t: Tree, d: Int) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => d,
+        Node(l, v, r) => least(l, v),
+    }
+}

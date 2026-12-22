@@ -1,0 +1,25 @@
+// Task: sort an array that holds only the numbers 0, 1 and 2.
+
+// How many of the first n numbers are v.
+spec fn count(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { count(xs, v, n - 1) + if xs[n - 1] == v { 1 } else { 0 } }
+}
+
+pub fn sort_colors(xs: [Int]) -> [Int]
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 2
+    ensures len(result) == len(xs)
+    ensures forall i in 1..len(result): result[i - 1] <= result[i]
+    ensures forall v in 0..3: count(result, v, len(result)) == count(xs, v, len(xs))
+{
+    var out: [Int] = []
+    for v in 0..3 {
+        for i in 0..len(xs) {
+            if xs[i] == v {
+                out = push(out, v)
+            }
+        }
+    }
+    return out
+}

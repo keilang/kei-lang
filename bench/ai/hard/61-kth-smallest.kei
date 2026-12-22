@@ -1,0 +1,40 @@
+// Task: find the k-th smallest number of an array, counting from 0: at most
+// k numbers are below it, and more than k numbers are not above it.
+
+// How many of the first n numbers are below v.
+spec fn below(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { below(xs, v, n - 1) + if xs[n - 1] < v { 1 } else { 0 } }
+}
+
+// How many of the first n numbers are not above v.
+spec fn up_to(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { up_to(xs, v, n - 1) + if xs[n - 1] <= v { 1 } else { 0 } }
+}
+
+pub fn kth_smallest(xs: [Int], k: Int) -> Int
+    requires len(xs) <= 1000
+    requires 0 <= k && k < len(xs)
+    ensures exists i in 0..len(xs): xs[i] == result
+    ensures below(xs, result, len(xs)) <= k && k < up_to(xs, result, len(xs))
+{
+    for i in 0..len(xs) {
+        var b = 0
+        var u = 0
+        for j in 0..len(xs) {
+            if xs[j] < xs[i] {
+                b = b + 1
+            }
+            if xs[j] <= xs[i] {
+                u = u + 1
+            }
+        }
+        if b <= k && k < u {
+            return xs[i]
+        }
+    }
+    return 0
+}

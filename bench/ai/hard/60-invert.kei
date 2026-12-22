@@ -1,0 +1,16 @@
+// Task: invert a permutation of 0..len(p). The result says for each value
+// where it stands in p, so every value must be shown to occur.
+
+pub fn invert(p: [Int]) -> [Int]
+    requires len(p) <= 1000
+    requires forall i in 0..len(p): 0 <= p[i] && p[i] < len(p)
+    requires forall i in 0..len(p): forall j in i + 1..len(p): p[i] != p[j]
+    ensures len(result) == len(p)
+    ensures forall v in 0..len(p): 0 <= result[v] && result[v] < len(p) && p[result[v]] == v
+{
+    var out = array(len(p), 0)
+    for i in 0..len(p) {
+        out[p[i]] = i
+    }
+    return out
+}
