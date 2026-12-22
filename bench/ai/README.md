@@ -18,7 +18,7 @@ bench/ai/score.py prompt 19-parse-nat           # the prompt for one task
 bench/ai/score.py prompt 19 --with-spec         # with `kei spec` in front
 bench/ai/score.py score 19 answer.kei           # PASS or FAIL with reasons
 bench/ai/score.py selftest                      # every reference in tasks/ passes
-bench/ai/score.py selftest bench/ai/hard/*.kei  # and in hard/ (two minutes)
+bench/ai/score.py selftest bench/ai/hard/*.kei  # and in hard/ (a minute)
 ```
 
 The prompt keeps the comments, imports, types, `spec fn`s, contract-free
@@ -40,8 +40,8 @@ An answer passes only if all of these hold:
 So an answer cannot pass by weakening a contract, changing a definition
 that a contract uses, or skipping the proof. `tests/cases/bench_ai.json` checks that
 every reference in `tasks/` passes and that answers which change the task
-fail. CI does not prove `hard/`, which would add two minutes to it, so run
-that selftest after a change to the prover.
+fail. CI does not prove `hard/`, which would add most of a minute to it, so
+run that selftest after a change to the prover.
 
 ## Running models
 
