@@ -4107,7 +4107,7 @@ fn reachable_from(prog: Prog, checked: Bool, roots: [Int]) -> [Bool]
 
 // C source for a linked program; `checked` selects run-time checks.
 pub fn generate(units: [load.Unit], checked: Bool) -> Str {
-    return emit_program(program_of(units), Emit { checked: checked, prune: true, simulate: false, trace: array(0, "") })
+    return emit_program(program_of(units), Emit { checked: checked, prune: true, simulate: false, apart: false, trace: array(0, "") })
 }
 
 // Whether the program has a `main` function in its main package.
@@ -4119,22 +4119,34 @@ pub fn has_main(units: [load.Unit]) -> Bool {
 // program, with every task, main included, run by the deterministic
 // scheduler of the runtime (KEI_SIM).
 pub fn generate_simulation(units: [load.Unit]) -> Str {
-    return emit_program(program_of(units), Emit { checked: true, prune: true, simulate: true, trace: array(0, "") })
+    return emit_program(program_of(units), Emit { checked: true, prune: true, simulate: true, apart: false, trace: array(0, "") })
 }
 
-// The C program of the property-based test harness (roadmap R6b): every
-// function in checked mode, the extern test wrappers included, then the
-// harness with `iterations` cases per function from `seed`, each function's
-// seeds first.
-pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: Seeds, trace: [Str]) -> Str {
+// A program in C: its own file, and the C libraries it calls that are
+// compiled apart from it, each a file of its own.
+pub struct CProgram { c: Str, libs: [Str] }
+
+// The C program of the property-based test harness (roadmap R6b): the
+// functions it tests, the extern test wrappers included, and what these
+// call, all in checked mode, then the harness with `iterations` cases per
+// function from `seed`, each function's seeds first. With `apart`, the C
+// libraries are files of their own: they are the same for every program, so
+// a compiler that keeps what it made (zig) compiles them once.
+pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: Seeds, trace: [Str], apart: Bool) -> CProgram {
     let prog = with_extern_tests(program_of(units))
-    return emit_program(prog, Emit { checked: true, prune: false, simulate: false, trace: trace }) + harness(prog, iterations, seed, seeds)
+    let reach = reachable_from(prog, true, testable(prog))
+    var libs = array(0, "")
+    if apart {
+        libs = library_files(needs(prog, reach))
+    }
+    let how = Emit { checked: true, prune: false, simulate: false, apart: apart, trace: trace }
+    return CProgram { c: emit_reached(prog, how, reach) + harness(prog, iterations, seed, seeds), libs: libs }
 }
 
 // The caller selected these testees in harness order. Keep that order for
 // the rows, but emit only their checked call graph and their input loops.
 // A testee missing from the program fails the C compilation.
-pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [Testee]) -> Str {
+pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [Testee]) -> CProgram {
     let prog = with_extern_tests(program_of(units))
     var roots = array(0, 0)
     var i = 0
@@ -4145,13 +4157,14 @@ pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [
         let fi = find_fn(prog, ts[i].name)
         if fi < 0 {
             // A testee must never drop out of the comparison silently.
-            return "#error \"kei outputs: no function " + ts[i].name + "\"\n"
+            return CProgram { c: "#error \"kei outputs: no function " + ts[i].name + "\"\n", libs: array(0, "") }
         }
         roots = push(roots, fi)
         i = i + 1
     }
-    let how = Emit { checked: true, prune: false, simulate: false, trace: array(0, "") }
-    return emit_reached(prog, how, reachable_from(prog, true, roots)) + harness_for(prog, iterations, 1, seeds, roots, true)
+    let reach = reachable_from(prog, true, roots)
+    let how = Emit { checked: true, prune: false, simulate: false, apart: true, trace: array(0, "") }
+    return CProgram { c: emit_reached(prog, how, reach) + harness_for(prog, iterations, 1, seeds, roots, true), libs: library_files(needs(prog, reach)) }
 }
 
 // The C program of the protocol explorer (roadmap V7, R6b): every function
@@ -4162,18 +4175,38 @@ pub fn generate_explorer(units: [load.Unit]) -> Out {
     if e.err != "" {
         return e
     }
-    let c = emit_program(prog, Emit { checked: true, prune: false, simulate: false, trace: array(0, "") })
+    let c = emit_program(prog, Emit { checked: true, prune: false, simulate: false, apart: false, trace: array(0, "") })
     return Out { c: c + genrt.harness_prelude() + harness_types(prog) + e.c, err: "" }
 }
 
 // How to emit a program: checked or trusted; with prune only the functions
 // reachable from `main`, and a C `main` that calls the program's; for a
-// simulation; and the functions whose loops print their states.
+// simulation; without the C libraries, which are compiled apart; and the
+// functions whose loops print their states.
 struct Emit {
     checked: Bool,
     prune: Bool,
     simulate: Bool,
+    apart: Bool,
     trace: [Str],
+}
+
+// The parts of the runtime a program needs besides the core.
+struct Needs {
+    os: Bool,
+    net: Bool,
+    crypto: Bool,
+    mlkem: Bool,
+    mldsa: Bool,
+}
+
+// A C library in the program's file, its functions internal to that file:
+// the C compiler drops those the program does not call before it optimizes
+// them (they have external linkage in the library's source, so it would
+// compile them all, and leave the linker to drop them).
+fn own_library(c: Str) -> Str {
+    return "#if defined(__clang__)\n#pragma clang attribute push(__attribute__((internal_linkage)), apply_to = function)\n#endif\n" + c
+        + "\n#if defined(__clang__)\n#pragma clang attribute pop\n#endif\n"
 }
 
 fn emit_program(prog: Prog, how: Emit) -> Str {
@@ -4183,18 +4216,11 @@ fn emit_program(prog: Prog, how: Emit) -> Str {
     return emit_reached(prog, how, array(len(prog.fns), true))
 }
 
-fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
+// What the externs among the functions `reach` call.
+fn needs(prog: Prog, reach: [Bool]) -> Needs
     requires len(reach) == len(prog.fns)
 {
-    let checked = how.checked
-    let prune = how.prune
-    let simulate = how.simulate
-    let trace = how.trace
-    var need_os = false
-    var need_net = false
-    var need_crypto = false
-    var need_mlkem = false
-    var need_mldsa = false
+    var need = Needs { os: false, net: false, crypto: false, mlkem: false, mldsa: false }
     var ri = 0
     while ri < len(prog.fns)
         invariant 0 <= ri && ri <= len(prog.fns)
@@ -4206,29 +4232,95 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
             } else if short == "read_file" || short == "write_file" || short == "read_stdin"
                 || short == "list_dir" || short == "real_path" || short == "run" || short == "env"
             {
-                need_os = true
+                need.os = true
             } else if has_prefix(short, "fs_") || has_prefix(short, "time_") || has_prefix(short, "rand_") {
                 // std/fs, std/time and std/rand live in the OS runtime
-                need_os = true
+                need.os = true
             } else if has_prefix(short, "crypto_") {
                 // std/crypto: HACL*, and libcrux's ML-KEM and SHA-3 or
                 // mldsa-native's ML-DSA only for programs that call them
                 // (they are large and add seconds to every C build)
-                need_os = true
-                need_crypto = true
+                need.os = true
+                need.crypto = true
                 if has_prefix(short, "crypto_mlkem") || has_prefix(short, "crypto_sha3") {
-                    need_mlkem = true
+                    need.mlkem = true
                 }
                 if has_prefix(short, "crypto_mldsa") {
-                    need_mldsa = true
+                    need.mldsa = true
                 }
             } else {
-                need_os = true
-                need_net = true
+                need.os = true
+                need.net = true
             }
         }
         ri = ri + 1
     }
+    return need
+}
+
+// The C libraries a program needs.
+fn c_libraries(need: Needs) -> [Str] {
+    var libs = array(0, "")
+    if need.crypto {
+        libs = push(libs, genrt.runtime_crypto())
+    }
+    if need.mlkem {
+        libs = push(libs, genrt.runtime_mlkem())
+    }
+    if need.mldsa {
+        libs = push(libs, genrt.runtime_mldsa())
+    }
+    return libs
+}
+
+// The C libraries a program needs as files of their own, for a program
+// compiled with KEI_APART (see runtime/core.c). They are the same files for
+// programs with tasks and without: with KEI_THREADS each thread has free
+// lists of its own, and what is shared is not written to.
+fn library_files(need: Needs) -> [Str] {
+    let own = c_libraries(need)
+    var libs = array(0, "")
+    var i = 0
+    while i < len(own)
+        invariant 0 <= i
+        decreases len(own) - i
+    {
+        libs = push(libs, "#define KEI_LIBRARY 1\n#define KEI_THREADS 1\n" + genrt.runtime() + "\n" + own[i])
+        i = i + 1
+    }
+    return libs
+}
+
+// The declaration of the function of a C library that an extern calls.
+fn library_decl(g: Cg, f: FDecl) -> Str {
+    var params = ""
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        if !is_cap(f.params[i].ty) {
+            if params != "" {
+                params = params + ", "
+            }
+            params = params + cty(g.prog, f.params[i].ty)
+        }
+        i = i + 1
+    }
+    if params == "" {
+        params = "void"
+    }
+    return cty(g.prog, f.ret) + " kei_x_" + after_last(f.name, "_x2e_") + "(" + params + ");\n"
+}
+
+fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
+    requires len(reach) == len(prog.fns)
+{
+    let checked = how.checked
+    let prune = how.prune
+    let simulate = how.simulate
+    let trace = how.trace
+    let need = needs(prog, reach)
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
         tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", taking: "", stale: array(0, "") }
     // functions that run as tasks (roadmap C1): only programs with tasks or
@@ -4266,25 +4358,30 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
     if simulate {
         g.out = "#define KEI_SIM 1\n"
     }
+    if how.apart {
+        g.out = g.out + "#define KEI_APART 1\n"
+    }
     if threads {
         g.out = g.out + "#define KEI_THREADS 1\n" + genrt.runtime() + genrt.runtime_threads()
     } else {
-        g.out = genrt.runtime()
+        g.out = g.out + genrt.runtime()
     }
-    if need_os {
+    if need.os {
         g.out = g.out + genrt.runtime_os()
     }
-    if need_net {
+    if need.net {
         g.out = g.out + genrt.runtime_net()
     }
-    if need_crypto {
-        g.out = g.out + genrt.runtime_crypto()
-    }
-    if need_mlkem {
-        g.out = g.out + genrt.runtime_mlkem()
-    }
-    if need_mldsa {
-        g.out = g.out + genrt.runtime_mldsa()
+    if !how.apart {
+        let libs = c_libraries(need)
+        var li = 0
+        while li < len(libs)
+            invariant 0 <= li
+            decreases len(libs) - li
+        {
+            g.out = g.out + own_library(libs[li])
+            li = li + 1
+        }
     }
     g.out = g.out + "\n"
     type_decls(&g)
@@ -4297,6 +4394,9 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
         decreases len(g.prog.fns) - e
     {
         if g.prog.fns[e].kind == "extern" && reach[e] {
+            if how.apart && has_prefix(after_last(g.prog.fns[e].name, "_x2e_"), "crypto_") {
+                g.out = g.out + library_decl(g, g.prog.fns[e])
+            }
             g.out = g.out + extern_impl(g, g.prog.fns[e])
         }
         e = e + 1

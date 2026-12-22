@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | 
 
 `install.sh` は OS と CPU に合った配布物を [Releases](https://github.com/keilang/kei-lang/releases) から取得し、SHA-256 を確かめてから `~/.kei/install` に展開し、`~/.local/bin/kei` にリンクします（`KEI_INSTALL`・`KEI_BIN`・`KEI_VERSION` で変更できます）。Homebrew 用の formula `kei.rb` もリリースに添付しています。`kei` は自分の隣にある Z3 と Zig を、PATH にあるものより先に使います（`KEI_Z3`・`KEI_CC` で上書きできます）。
 
-Zig は、対象とフラグの組ごとに初めてコンパイルするときに C ライブラリ（Linux では musl）をビルドしてキャッシュに置きます。4 コアの Linux で測ると、新しい環境での最初の `kei verify`（反例の実行を含む）は約 22 秒で、そのほぼすべてがこの準備でした。2 回目以降は 0.4 秒です。`install.sh` は最後にこの準備を済ませます（`KEI_NO_WARM=1` で省けます）。準備が要るときは、`kei` が標準エラーに `note: zig is building the C library ...` と表示します。
+Zig は、対象と CPU の水準ごとに、初めてコンパイルするときに C ライブラリ（Linux では musl）をビルドしてキャッシュに置きます。`kei build` と `kei test` は同じものを使います。Linux のカーネルを更新しても、作り直しは起きません。4 コアの Linux で測ると、新しい環境での最初の `kei verify`（反例の実行を含む）は約 22 秒で、そのほぼすべてがこの準備でした。2 回目以降は 0.4 秒です。`install.sh` は最後にこの準備を済ませます（`KEI_NO_WARM=1` で省けます）。準備が要るときは、`kei` が標準エラーに `note: zig is building the C library ...` と表示します。
 
 配布物は再現可能です。同じタグから 2 回ビルドすると、バイト単位で同じアーカイブができます（リリースのたびに確かめています）。各配布物には、中身を記した SBOM（`kei-VERSION-TARGET.spdx.json`、SPDX 2.3）を添付し、ビルドの来歴と SBOM を Sigstore で署名した証明を付けています（ロードマップ R4、[ADR 0074](docs/adr/0074-reproducible-signed-releases.md)。v0.3.0 より後のリリースから）。GitHub CLI があれば、ダウンロードした配布物がこのリポジトリのリリース用ワークフローで作られたものかを確かめられます。
 
@@ -154,7 +154,7 @@ kei spec-lock lib                  # 公開の契約を lib/kei.spec に凍結�
 | `kei get <module>[@version]` | 依存の追加・アップグレード/ダウングレード |
 | `kei mod tidy` / `download` / `verify` / `graph` | 依存の整理・取得・チェックサム検証・グラフ表示 |
 
-`path` は `.kei` ファイルかパッケージのディレクトリで、`./...` で配下の全パッケージを対象にできます。すべてのコマンドが `--json` に対応しています。
+`path` は `.kei` ファイルかパッケージのディレクトリです。`check`・`verify`・`test`・`cert` にはいくつでも渡せ、`./...` で配下の全パッケージを対象にできます。すべてのコマンドが `--json` に対応しています。
 
 ## AI エージェントから使う（MCP）
 
@@ -507,7 +507,7 @@ kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*
 kei --smt examples/verified.kei                    # 生成された SMT スクリプトを見る
 KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
 KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す
-kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する
+kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する（--shard 1/2 と 2/2 で、関数を 2 つの実行に分けられる）
 kei verify examples/bugs.kei --save-regressions    # 反例を実行して確かめ、再現した入力を回帰テストとして保存する
 kei verify examples/search.kei --spec-check        # 矛盾した requires・自明な ensures・変異しても証明が通る箇所を報告する
 kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/fuzz-run  # ランダムなプログラム 1,000 本でコンパイラと検証器を確かめる（ファズ）

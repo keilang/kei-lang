@@ -459,7 +459,9 @@ fn find_member(ms: [json.Member], key: Str) -> Int {
     return -1
 }
 
-fn pad_right(s: Str, w: Int) -> Str {
+fn pad_right(s: Str, w: Int) -> Str
+    requires w <= 100
+{
     var o = s
     var n = len(chars(s))
     while n < w
@@ -471,7 +473,9 @@ fn pad_right(s: Str, w: Int) -> Str {
     return o
 }
 
-fn pad_left(s: Str, w: Int) -> Str {
+fn pad_left(s: Str, w: Int) -> Str
+    requires w <= 100
+{
     var o = s
     var n = len(s)
     while n < w

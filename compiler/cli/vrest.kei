@@ -672,8 +672,8 @@ fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n:
         }
         i = i + 1
     }
-    let c = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
-    let run = run_harness(io, c, true, skip, w.handed)
+    let p = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""), true)
+    let run = run_harness(io, p, n, 1, true, skip, w.handed)
     // the results by Kei name
     var res = array(0, json.Null)
     res = []

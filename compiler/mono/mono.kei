@@ -719,7 +719,8 @@ fn flat_ty(nodes: [parse.Node], c: Int) -> Str
 // relying on children coming first.)
 fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
     var marked = array(len(p.nodes), false)
-    var stack = array(0, 0)
+    // the marked nodes, in the order they were found
+    var found = array(0, 0)
     var i = 0
     while i < len(roots)
         invariant 0 <= i && i <= len(roots) && len(marked) == len(p.nodes)
@@ -728,20 +729,19 @@ fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
         let r = roots[i]
         if 0 <= r && r < len(marked) && !marked[r] {
             marked[r] = true
-            stack = push(stack, r)
+            found = push(found, r)
         }
         i = i + 1
     }
-    // every node is pushed at most once
+    // every node is found at most once
     let bound = small(len(p.nodes)) + 1
-    var steps = 0
-    while len(stack) > 0 && steps < bound
-        invariant 0 <= steps && len(marked) == len(p.nodes)
-        decreases bound - steps
+    var at = 0
+    while at < len(found) && at < bound
+        invariant 0 <= at && len(marked) == len(p.nodes)
+        decreases bound - at
     {
-        steps = steps + 1
-        let k = stack[len(stack) - 1]
-        stack = pop(stack)
+        let k = found[at]
+        at = at + 1
         if 0 <= k && k < len(p.nodes) {
             let n = p.nodes[k]
             var j = 0
@@ -752,7 +752,7 @@ fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
                 let c = n.kids[j]
                 if 0 <= c && c < len(marked) && !marked[c] {
                     marked[c] = true
-                    stack = push(stack, c)
+                    found = push(found, c)
                 }
                 j = j + 1
             }

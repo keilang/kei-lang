@@ -69,8 +69,9 @@ fn unalias(units: [load.Unit], t0: Str) -> Str {
         decreases 100 - steps
     {
         steps = steps + 1
-        // `U64` is a base type of its own, though declared over Int (ADR 0030)
-        if t == "std/core.U64" {
+        // most types are not looked for among the declarations (`U64` is a base
+        // type of its own, though declared over Int, ADR 0030)
+        if simple(t) || is_array(t) {
             return t
         }
         let w = find_decl(units, t)
@@ -95,8 +96,10 @@ fn simple(t: Str) -> Bool {
 struct Gen2 { nodes: [parse.Node], line: Int }
 
 fn nd(inout g: Gen2, kind: Str, text: Str, kids: [Int]) -> Int {
+    let n = mk_node(kind, text, g.line, 0, kids)
+    // g is not named until its nodes are back, so they are extended in place
     var ns = g.nodes
-    let k = add_node(&ns, mk_node(kind, text, g.line, 0, kids))
+    let k = add_node(&ns, n)
     g.nodes = ns
     return k
 }

@@ -452,7 +452,7 @@ fn tag(inout h: H, t: Int) {
 
 // The n low bytes of v >= 0, least significant first.
 fn le_bytes(v: Int, n: Int) -> Str
-    requires v >= 0
+    requires v >= 0 && n <= 8
 {
     var o = ""
     var x = v

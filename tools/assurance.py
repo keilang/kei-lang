@@ -67,43 +67,66 @@ def scope(root):
     return rules
 
 
-SHARDS = ("cli", "front", "compiler", "std")
+SHARDS = ("cli", "compiler", "std")
 
 
 def shard_for(pkg):
-    if pkg == "compiler/cli":
+    # packages that share most of their functions are proved together
+    # (compiler/keifront is compiler/cli and a main function)
+    if pkg in ("compiler/cli", "compiler/keifront"):
         return "cli"
-    if pkg in ("compiler/keifront", "compiler/verify"):
-        return "front"
     return pkg.split("/")[0]
 
 
-def certify(kei, root, pkg, problems):
-    p = subprocess.run([kei, "cert", pkg, "--strict"], cwd=root,
+def documents(text):
+    """The JSON values that a command printed one after another."""
+    decoder, out, at = json.JSONDecoder(), [], 0
+    while text[at:].strip():
+        at += len(text[at:]) - len(text[at:].lstrip())
+        value, at = decoder.raw_decode(text, at)
+        out.append(value)
+    return out
+
+
+def certify(kei, root, pkgs, problems):
+    """For each package, its certificate and the imported functions that
+    `kei verify` reports. The packages go to one command, which proves a
+    function that several of them share once."""
+    p = subprocess.run([kei, "cert", *pkgs, "--strict"], cwd=root,
                        capture_output=True, text=True)
+    certs = {}
     try:
-        cert = json.loads(p.stdout)
-    except ValueError:
-        problems.append(f"`{pkg}`: no certificate (exit {p.returncode}); if it cannot be"
-                        f" certified on its own, say why in {SCOPE}")
-        print(p.stderr[-2000:], file=sys.stderr)
-        return None, []
+        for c in documents(p.stdout):
+            certs[c["path"]] = c
+    except (KeyError, TypeError, ValueError):
+        problems.append("`kei cert` printed something other than certificates")
+    for pkg in pkgs:
+        if pkg not in certs:
+            problems.append(f"`{pkg}`: no certificate; if it cannot be"
+                            f" certified on its own, say why in {SCOPE}")
+    if p.returncode and all(c.get("ok") is True for c in certs.values()) and len(certs) == len(pkgs):
+        problems.append(f"`kei cert` exited with {p.returncode}")
     if p.returncode:
-        problems.append(f"`{pkg}`: cert exited with {p.returncode}")
+        print(p.stderr[-4000:], file=sys.stderr)
     # Only this worker has the proofs written by cert --refresh. Keep the
     # qualified names and verdicts for the cross-package check in collect.
-    v = subprocess.run([kei, "verify", pkg, "--json"], cwd=root,
+    v = subprocess.run([kei, "verify", *pkgs, "--json"], cwd=root,
                        capture_output=True, text=True)
+    imported = {pkg: [] for pkg in pkgs}
     try:
-        report = json.loads(v.stdout)
-        if v.returncode or report["ok"] is not True:
-            problems.append(f"`{pkg}`: verification failed")
-        imported = [f for f in report["functions"] if split(f["name"])[0]]
+        reports = documents(v.stdout)
+        if len(reports) != len(pkgs):
+            raise ValueError
+        for pkg, report in zip(pkgs, reports):
+            if report["ok"] is not True:
+                problems.append(f"`{pkg}`: verification failed")
+            imported[pkg] = [f for f in report["functions"] if split(f["name"])[0]]
+        if v.returncode and all(r["ok"] is True for r in reports):
+            problems.append(f"`kei verify` exited with {v.returncode}")
     except (KeyError, TypeError, ValueError):
-        problems.append(f"`{pkg}`: no verification report")
-        print(v.stderr[-2000:], file=sys.stderr)
-        imported = []
-    return cert, imported
+        problems.append("no verification report")
+        print(v.stderr[-4000:], file=sys.stderr)
+    return {pkg: (certs.get(pkg), imported[pkg]) for pkg in pkgs}
 
 
 def collect(directory, expected):
@@ -212,13 +235,15 @@ def main():
         results = collect(a.collect, expected) if a.collect else {}
     except (OSError, KeyError, TypeError, ValueError) as e:
         sys.exit(f"cannot read certificates from {a.check_base or a.collect}: {e}")
+    todo = [pkg for pkg in pkgs if pkg not in rules and (not a.only or pkg in a.only)
+            and (not a.shard or shard_for(pkg) == a.shard)]
+    if todo and not a.collect:
+        results = certify(kei, a.root, todo, problems)
     records = []
     if a.certs:
         os.makedirs(a.certs, exist_ok=True)
-    for pkg in pkgs:
-        if pkg in rules or (a.only and pkg not in a.only) or (a.shard and shard_for(pkg) != a.shard):
-            continue
-        c, imports = results[pkg] if a.collect else certify(kei, a.root, pkg, problems)
+    for pkg in todo:
+        c, imports = results[pkg]
         if c is None:
             rows.append((pkg, None))
             continue

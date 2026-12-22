@@ -61,7 +61,7 @@
  },
  {
   "name": "shards preserve all certificates and proofs through importers",
-  "sh": "set -e\nR=$PWD\ncd \"$T\"\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/cli compiler/b compiler/keifront compiler/new std/a tools\ncp \"$R/tests/v16/lib.kei\" compiler/b/b.kei\nprintf 'compiler/b via imported\\n' > tools/assurance-scope.txt\nfor d in compiler/cli compiler/keifront compiler/new std/a; do\n  cp \"$R/tests/v16/user.kei\" \"$d/a.kei\"\ndone\nfor part in cli front compiler std; do\n  python3 \"$R/tools/assurance.py\" --kei \"$KEI\" --shard \"$part\" --certs parts\ndone\npython3 \"$R/tools/assurance.py\" --kei \"$KEI\" --certs serial > serial.md\npython3 \"$R/tools/assurance.py\" --kei unavailable --collect parts --certs merged > merged.md\ncmp serial.md merged.md\ncmp serial/all.json merged/all.json\npython3 \"$R/tools/assurance.py\" --check-base merged/all.json\ngrep 'proved where imported' merged.md\n# One bad importing instance must win over good instances in other shards.\nsed 's/\"status\": \"proved\"/\"status\": \"failed\"/g' parts/cli.json > changed\nmv changed parts/cli.json\nexec python3 \"$R/tools/assurance.py\" --collect parts",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/cli compiler/b compiler/keifront compiler/new std/a tools\ncp \"$R/tests/v16/lib.kei\" compiler/b/b.kei\nprintf 'compiler/b via imported\\n' > tools/assurance-scope.txt\nfor d in compiler/cli compiler/keifront compiler/new std/a; do\n  cp \"$R/tests/v16/user.kei\" \"$d/a.kei\"\ndone\nfor part in cli compiler std; do\n  python3 \"$R/tools/assurance.py\" --kei \"$KEI\" --shard \"$part\" --certs parts\ndone\npython3 \"$R/tools/assurance.py\" --kei \"$KEI\" --certs serial > serial.md\npython3 \"$R/tools/assurance.py\" --kei unavailable --collect parts --certs merged > merged.md\ncmp serial.md merged.md\ncmp serial/all.json merged/all.json\npython3 \"$R/tools/assurance.py\" --check-base merged/all.json\ngrep 'proved where imported' merged.md\n# One bad importing instance must win over good instances in other shards.\nsed 's/\"status\": \"proved\"/\"status\": \"failed\"/g' parts/cli.json > changed\nmv changed parts/cli.json\nexec python3 \"$R/tools/assurance.py\" --collect parts",
   "exit": 1,
   "stdout_has": [
    "`compiler/b`: 1 functions proved where imported",
@@ -70,7 +70,7 @@
  },
  {
   "name": "collect rejects missing packages and duplicate shard records",
-  "sh": "set -e\nR=$PWD\ncd \"$T\"\nmkdir -p compiler/cli parts\ncp \"$R/tests/v16/good.kei\" compiler/cli/a.kei\nfor part in cli front compiler std; do echo '[]' > \"parts/$part.json\"; done\nif python3 \"$R/tools/assurance.py\" --collect parts; then exit 2; fi\nr='{\"certificate\":{\"path\":\"compiler/cli\"},\"imported\":[]}'\necho \"[$r,$r]\" > parts/cli.json\nexec python3 \"$R/tools/assurance.py\" --collect parts",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\nmkdir -p compiler/cli parts\ncp \"$R/tests/v16/good.kei\" compiler/cli/a.kei\nfor part in cli compiler std; do echo '[]' > \"parts/$part.json\"; done\nif python3 \"$R/tools/assurance.py\" --collect parts; then exit 2; fi\nr='{\"certificate\":{\"path\":\"compiler/cli\"},\"imported\":[]}'\necho \"[$r,$r]\" > parts/cli.json\nexec python3 \"$R/tools/assurance.py\" --collect parts",
   "exit": 1,
   "stderr_has": [
    "missing certificates: compiler/cli",

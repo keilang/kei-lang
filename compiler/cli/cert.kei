@@ -9,6 +9,7 @@ import "std/fs"
 import "std/json"
 import "std/crypto"
 import "std/encoding"
+import "std/rand"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/verify"
 
@@ -27,11 +28,16 @@ struct CertArgs {
     // are recorded in the verification cache under the same keys
     salt_v: Str,
     salt_f: Str,
+    // the packages, and the one being certified
+    paths: [Str],
     path: Str,
+    // `--proofs FILE`: the package's verdicts, which another process has
+    // just made (see `certify_all`)
+    proofs: Str,
 }
 
 fn cert_args(args: [Str]) -> CertArgs {
-    var a = CertArgs { as_json: false, spec_check: false, timeout: 10000, cores: 1, n: 1000, seed: "42", b: default_bounds(), version: "", solver: "z3", salt_v: "", salt_f: "", path: "" }
+    var a = CertArgs { as_json: false, spec_check: false, timeout: 10000, cores: 1, n: 1000, seed: "42", b: default_bounds(), version: "", solver: "z3", salt_v: "", salt_f: "", paths: array(0, ""), path: "", proofs: "" }
     var i = 0
     while i < len(args)
         invariant 0 <= i
@@ -46,7 +52,7 @@ fn cert_args(args: [Str]) -> CertArgs {
             i = i + 2
         } else if x == "--spec-check" {
             a.spec_check = true
-        } else if i < len(args) - 1 && (x == "--timeout" || x == "--jobs" || x == "-n" || x == "--seed" || x == "--depth" || x == "--max-states" || x == "--sequences" || x == "--steps" || x == "--kei-version" || x == "--solver") {
+        } else if i < len(args) - 1 && (x == "--timeout" || x == "--jobs" || x == "-n" || x == "--seed" || x == "--depth" || x == "--max-states" || x == "--sequences" || x == "--steps" || x == "--kei-version" || x == "--solver" || x == "--proofs") {
             let v = args[i + 1]
             if x == "--timeout" {
                 let t = decimal(v)
@@ -73,12 +79,14 @@ fn cert_args(args: [Str]) -> CertArgs {
                 a.b.steps = small_count(v)
             } else if x == "--kei-version" {
                 a.version = v
+            } else if x == "--proofs" {
+                a.proofs = v
             } else {
                 a.solver = v
             }
             i = i + 1
         } else {
-            a.path = x
+            a.paths = push(a.paths, x)
         }
         i = i + 1
     }
@@ -87,24 +95,46 @@ fn cert_args(args: [Str]) -> CertArgs {
 
 // `keifront --cli cert [--json] [--spec-check] --timeout MS --jobs N -n N
 // --seed S --depth D --max-states M --sequences S --steps T --kei-version V
-// --solver S PATH`: the certificate on standard output; the exit status
-// says whether every function has evidence.
+// --solver S [--proofs FILE] PATH...`: the certificates of the packages on
+// standard output; the exit status says whether every function has evidence.
 pub fn cert_cmd(io: Io, args: [Str]) -> Int {
-    let a = cert_args(args)
-    let f = front(io, a.path)
+    var a = cert_args(args)
+    if a.proofs != "" && len(a.paths) == 1 {
+        a.path = a.paths[0]
+        let o = opened(io, a.path, Setup { z3: z3_path(io), timeout: a.timeout, salt_v: "", salt_f: "", version: "", only: commas(os.env(io, "KEI_ONLY")), lock: true })
+        return certify(io, a, o, handed_proofs(io, a.proofs, o.pkg))
+    }
+    // without reading the cache; the proofs are recorded in it, so a
+    // `kei verify` after this one does not prove them again
+    var pa = ["--fresh", "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores)]
+    if a.salt_f != "" {
+        pa = ["--refresh", "--salt", a.salt_v, a.salt_f, "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores)]
+    }
+    let pr = prove_all(io, prove_args(plus_args(pa, a.paths)), true)
+    if len(pr.pkgs) == 1 && len(pr.texts) == 1 {
+        a.path = pr.pkgs[0].path
+        return certify(io, a, Opened { pkg: pr.pkgs[0], f: front(io, a.path) }, pr.texts[0].v)
+    }
+    return certify_all(io, args, a, pr)
+}
+
+// The certificate of the package `o` at a.path, printed, from what its
+// proofs gave (`texts`, one for each of its functions); the exit status.
+fn certify(io: Io, a: CertArgs, o: Opened, texts: [Str]) -> Int {
+    let pk = o.pkg
+    let f = o.f
+    if !pk.ok {
+        emit(io, notes_of(io, pk.diags), a.as_json, false)
+        return 1
+    }
     if !f.ok {
         emit(io, notes_of(io, f.diags), a.as_json, false)
         return 1
     }
     print_notes(io, f.notes)
-    let locked = check_core(io, a.path, f.core)
-    if len(locked) > 0 {
-        emit(io, notes_of(io, locked), a.as_json, false)
-        return 1
-    }
     let g = program(f.core)
     let tab = decl_tab(g)
-    let ev = evidence(io, a, f, g, tab)
+    let ev = evidence(io, a, f, g, tab, pk, texts)
     let fe = fn_entries(io, a, g, tab, ev)
     let xs = extern_rows(g, ev, a.seed)
     // the exit status and the certificate's `ok` are one value (ADR 0081)
@@ -114,6 +144,231 @@ pub fn cert_cmd(io: Io, args: [Str]) -> Int {
         return 0
     }
     return 1
+}
+
+// The proofs of package pk as `certify_all` wrote them to `file`; a function
+// the file does not have is not proved.
+fn handed_proofs(io: Fs, file: Str, pk: Pkg) -> [Str] {
+    var ps = Answers { names: array(0, ""), texts: array(0, "") }
+    match fs.read(io, file) {
+        Ok(t) => {
+            let bs = blocks(t)
+            var i = 0
+            while i < len(bs)
+                invariant 0 <= i
+                decreases len(bs) - i
+            {
+                ps.names = push(ps.names, bs[i].name)
+                ps.texts = push(ps.texts, bs[i].text)
+                i = i + 1
+            }
+        }
+        Err(e) => {}
+    }
+    var out = array(0, "")
+    var j = 0
+    while j < len(pk.goals)
+        invariant 0 <= j
+        decreases len(pk.goals) - j
+    {
+        out = push(out, answer(ps, pk.goals[j].name).text)
+        j = j + 1
+    }
+    return out
+}
+
+// ---- several packages
+
+// What the process that certified package `at` printed.
+struct Certified {
+    at: Int,
+    status: Int,
+    out: Str,
+    err: Str,
+}
+
+// The certificates of several packages, printed in their order. The
+// functions they share have been proved once (`pr`); each package is then
+// tested and written up by a process of its own, given its proofs, as many
+// at once as there are cores and the costliest first.
+fn certify_all(io: Io, args: [Str], a: CertArgs, pr: Proved) -> Int {
+    // a new directory that only this user reads and writes: the proofs in it
+    // are evidence
+    let dir = path_join(temp_dir(io), "kei-cert-" + encoding.hex_encode(rand.bytes(io, 8)))
+    let made = os.run_io(io, ["sh", "-c", "umask 077 && mkdir \"$0\"", dir], "")
+    if made.status != 0 {
+        os.eprint(io, "cannot create " + dir + "\n")
+        return 1
+    }
+    let n = len(pr.pkgs)
+    var i = 0
+    while i < n && i < len(pr.texts)
+        invariant 0 <= i
+        decreases n - i
+    {
+        match fs.write(io, path_join(dir, "proofs" + to_str(i)), joined(pr.texts[i].v, "")) {
+            // a process without its proofs reports the functions as unproved
+            Ok(_) => {}
+            Err(e) => {}
+        }
+        i = i + 1
+    }
+    var w = a.cores
+    if w > n {
+        w = n
+    }
+    if w > 256 {
+        w = 256
+    }
+    let cmd = plus_args([front_bin(io), "--cli", "cert"], take(args, len(args) - len(a.paths)))
+    var got = array(n, Certified { at: -1, status: 1, out: "", err: "" })
+    var code = 0
+    var next = 0
+    scope s {
+        let todo: Chan<Int> = s.channel(capacity(n))
+        let done: Chan<Certified> = s.channel(capacity(n))
+        var k = 0
+        while k < w
+            invariant 0 <= k
+            decreases w - k
+        {
+            s.spawn(certifier, io, todo, done, cmd, dir, a.paths)
+            k = k + 1
+        }
+        s.spawn(send_ints, todo, costly_first(pr.pkgs))
+        var left = n
+        while left > 0
+            invariant 0 <= next && 0 <= code && code <= 255 && len(got) == n
+            decreases left
+        {
+            match done.recv() {
+                Some(c) => {
+                    if 0 <= c.at && c.at < len(got) {
+                        got[c.at] = c
+                    }
+                    // those whose turn has come
+                    while next < len(got) && got[next].at >= 0
+                        invariant 0 <= next && 0 <= code && code <= 255 && len(got) == n
+                        decreases len(got) - next
+                    {
+                        let g = got[next]
+                        got[next].out = ""
+                        if !a.as_json && next < len(a.paths) {
+                            os.eprint(io, "== " + a.paths[next] + "\n")
+                        }
+                        os.eprint(io, g.err)
+                        os.print(io, g.out)
+                        if g.status != 0 {
+                            code = 1
+                        }
+                        next = next + 1
+                    }
+                }
+                None => {
+                    left = 1
+                }
+            }
+            left = left - 1
+        }
+    }
+    remove_all(io, dir, 1)
+    if next < n {
+        return 1
+    }
+    return code
+}
+
+// Certifies the packages it is given (`cmd`, with the proofs that
+// `certify_all` wrote in `dir`), until there are none.
+fn certifier(io: Io, todo: Recv<Int>, done: Send<Certified>, cmd: [Str], dir: Str, paths: [Str]) {
+    var left = len(paths)
+    while left > 0
+        decreases left
+    {
+        match todo.recv() {
+            Some(p) => {
+                if 0 <= p && p < len(paths) {
+                    let errf = path_join(dir, "err" + to_str(p))
+                    var argv = plus_args(["sh", "-c", "exec \"$@\" 2>\"$0\"", errf], cmd)
+                    argv = plus_args(argv, ["--proofs", path_join(dir, "proofs" + to_str(p)), paths[p]])
+                    let o = os.run_io(io, argv, "")
+                    var err = ""
+                    match fs.read(io, errf) {
+                        Ok(t) => {
+                            err = t
+                        }
+                        Err(e) => {}
+                    }
+                    if o.status != 0 && o.out == "" && err == "" {
+                        err = "error: no certificate of " + paths[p] + " (exit status " + to_str(o.status) + ")\n"
+                    }
+                    let sent = done.send(Certified { at: p, status: o.status, out: o.out, err: err })
+                }
+            }
+            None => {
+                left = 1
+            }
+        }
+        left = left - 1
+    }
+}
+
+fn send_ints(tx: Send<Int>, xs: [Int]) {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i
+        decreases len(xs) - i
+    {
+        let sent = tx.send(xs[i])
+        i = i + 1
+    }
+}
+
+// The packages by the cost of their own functions (the ones that are
+// tested), the costliest first.
+fn costly_first(pkgs: [Pkg]) -> [Int] {
+    var order = array(0, 0)
+    var costs = array(0, 0)
+    var p = 0
+    while p < len(pkgs)
+        invariant 0 <= p && len(order) == len(costs)
+        decreases len(pkgs) - p
+    {
+        let c = own_cost(pkgs[p])
+        order = push(order, p)
+        costs = push(costs, c)
+        // before those that cost less
+        var k = len(order) - 1
+        while 0 < k && k < len(order) && costs[k - 1] < c
+            invariant 0 <= k && len(order) == len(costs)
+            decreases k
+        {
+            order[k] = order[k - 1]
+            costs[k] = costs[k - 1]
+            order[k - 1] = p
+            costs[k - 1] = c
+            k = k - 1
+        }
+        p = p + 1
+    }
+    return order
+}
+
+fn own_cost(pk: Pkg) -> Int {
+    var c = 0
+    var j = 0
+    while j < len(pk.goals)
+        invariant 0 <= j && 0 <= c && c <= 2000000000000000000
+        decreases len(pk.goals) - j
+    {
+        let g = pk.goals[j]
+        // (the bounds only keep the sum an Int)
+        if !has_byte(g.name, '.') && 0 <= g.cost && g.cost <= 1000000000 && c <= 1000000000000000000 {
+            c = c + g.cost
+        }
+        j = j + 1
+    }
+    return c
 }
 
 // What the certificate rests on: the proofs, the tests, the protocols
@@ -130,7 +385,7 @@ struct Evidence {
     declass: [Ints],
 }
 
-fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: Tab) -> Evidence {
+fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: Tab, pk: Pkg, texts: [Str]) -> Evidence {
     let path = a.path
     var files = array(0, "")
     var u = 0
@@ -143,63 +398,85 @@ fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: Tab) -> Evidence {
     }
     // Each kind of evidence is its own function: in one function, the
     // verifier would follow every combination of their branches.
-    let pf = cert_proofs(io, a, files)
-    let t = cert_tests(io, a, f, pf.ns)
-    let e = cert_protocols(io, a, f, t.ns)
+    let pf = cert_proofs(io, a, files, pk, texts)
     let targets = verify.spec_fns(f.units, commas(os.env(io, "KEI_ONLY")))
     let probe_argv = server_argv(pf.argv, probe_timeout(a.timeout))
-    // `--spec-check`: each function's spec quality
-    let sq = cert_spec(io, a, probe_argv, targets, pf.reps, e.ns)
     // whether each contract decides what a caller can observe (ADR 0053),
     // and which extern contracts no result can meet (ADR 0055)
-    let dec = decided(io, probe_argv, g, tab, targets, a.cores)
-    let impossible = unmeetable(io, probe_argv, g, a.cores)
+    let dq = decided_asked(g, tab, targets)
+    let uq = unmeetable_asked(g)
+    let t = tests_and_answers(io, a, f, pf.ns, probe_argv, plus_probes(dq.probes, uq.probes))
+    let e = cert_protocols(io, a, f, t.ns)
+    // `--spec-check`: each function's spec quality
+    let sq = cert_spec(io, a, probe_argv, targets, pf.reps, e.ns)
     let declass = declassified_by_decl(read(f.core))
-    return Evidence { files: files, ns: sq.ns, reps: pf.reps, rows: t.rows, e: e.e, sq: sq.sq, dec: dec, impossible: impossible, declass: declass }
+    return Evidence { files: files, ns: sq.ns, reps: pf.reps, rows: t.rows, e: e.e, sq: sq.sq, dec: decided(dq, t.answers), impossible: unmeetable(uq, t.answers, len(dq.probes)), declass: declass }
 }
 
-// The proofs, without reading the cache (they are recorded in it, so a
-// `kei verify` after this one does not prove them again), with what Lean
-// proves; and how to start the solver server on the package.
+fn plus_probes(a: [Probe], b: [Probe]) -> [Probe] {
+    var out = a
+    var i = 0
+    while i < len(b)
+        invariant 0 <= i
+        decreases len(b) - i
+    {
+        out = push(out, b[i])
+        i = i + 1
+    }
+    return out
+}
+
+// The proofs, with what Lean proves; and how to start the solver server on
+// the package.
 struct CertProofs {
     ns: [Note],
     reps: [Rep],
     argv: [Str],
 }
 
-fn cert_proofs(io: Io, a: CertArgs, files: [Str]) -> CertProofs {
-    let path = a.path
-    var pa = ["--fresh", "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]
-    if a.salt_f != "" {
-        pa = ["--refresh", "--salt", a.salt_v, a.salt_f, "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]
-    }
-    let pr = prove_all(io, prove_args(pa), false)
-    if len(pr.pkgs) == 0 || !pr.pkgs[0].ok {
-        return CertProofs { ns: [], reps: [], argv: [] }
-    }
-    let pk = pr.pkgs[0]
-    var texts = array(0, "")
-    if len(pr.texts) > 0 {
-        texts = pr.texts[0].v
-    }
-    let v = read_verdicts(pk.goals, texts, with_path(path, files))
-    let dis = lean_discharge(io, path, path, v.notes, v.reps)
+fn cert_proofs(io: Io, a: CertArgs, files: [Str], pk: Pkg, texts: [Str]) -> CertProofs {
+    let v = read_verdicts(pk.goals, texts, with_path(a.path, files))
+    let dis = lean_discharge(io, a.path, a.path, v.notes, v.reps)
     return CertProofs { ns: dis.notes, reps: dis.reps, argv: pk.argv }
 }
 
-// The tests: a harness that cannot be built must not look like "no tests
-// to run".
+// The tests, and what the solver answered to the questions about the
+// contracts.
 struct CertTests {
     rows: [json.Json],
     ns: [Note],
+    answers: [ProbeAnswer],
 }
 
+// The solver (`argv`) is asked `probes` while the tests are built and run,
+// which leaves cores idle.
+fn tests_and_answers(io: Io, a: CertArgs, f: Front, ns: [Note], argv: [Str], probes: [Probe]) -> CertTests {
+    var t = CertTests { rows: [], ns: ns, answers: [] }
+    scope s {
+        let answers: Chan<[ProbeAnswer]> = s.channel(1)
+        s.spawn(send_answers, io, answers, argv, probes, a.cores)
+        t = cert_tests(io, a, f, ns)
+        match answers.recv() {
+            Some(x) => {
+                t.answers = x
+            }
+            None => {}
+        }
+    }
+    return t
+}
+
+fn send_answers(io: Io, tx: Send<[ProbeAnswer]>, argv: [Str], probes: [Probe], cores: Int) {
+    let sent = tx.send(probe_answers(io, argv, probes, cores))
+}
+
+// A harness that cannot be built must not look like "no tests to run".
 fn cert_tests(io: Io, a: CertArgs, f: Front, ns: [Note]) -> CertTests {
     let t = tested(io, a.path, f.units, a.n, a.seed)
     if t.ok {
-        return CertTests { rows: t.res, ns: ns }
+        return CertTests { rows: t.res, ns: ns, answers: [] }
     }
-    return CertTests { rows: [], ns: push(ns, note(load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: "property-based tests could not be built:\n" + t.err, hint: "", reason: "" })) }
+    return CertTests { rows: [], ns: push(ns, note(load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: "property-based tests could not be built:\n" + t.err, hint: "", reason: "" })), answers: [] }
 }
 
 // The protocols, explored to the bounds with their guard mutants, and the
@@ -1516,7 +1793,7 @@ fn decided_json(d: Decided, name: Str) -> json.Json {
 // decided; one with no `ensures` only when it returns nothing to observe;
 // otherwise the solver must prove that two results the contract allows are
 // equal.
-fn decided(io: Io, argv: [Str], g: Prog, tab: Tab, targets: [verify.SpecFn], cores: Int) -> Decided {
+fn decided_asked(g: Prog, tab: Tab, targets: [verify.SpecFn]) -> DecidedAsked {
     var names = array(0, "")
     var values = array(0, false)
     var probes = array(0, Probe { fi: 0, kind: 0, k: 0, item: "" })
@@ -1563,23 +1840,41 @@ fn decided(io: Io, argv: [Str], g: Prog, tab: Tab, targets: [verify.SpecFn], cor
         }
         i = i + 1
     }
-    let ans = probe_answers(io, argv, probes, cores)
+    return DecidedAsked { known: Decided { names: names, values: values }, at: at, probes: probes }
+}
+
+// What is known of each target without the solver, and the questions for
+// it: probe i is about function at[i] of `known`.
+struct DecidedAsked {
+    known: Decided,
+    at: [Int],
+    probes: [Probe],
+}
+
+fn decided(q: DecidedAsked, ans: [ProbeAnswer]) -> Decided {
+    var d = q.known
     var p = 0
-    while p < len(at) && p < len(ans)
-        invariant 0 <= p && len(names) == len(values)
-        decreases len(at) - p
+    while p < len(q.at) && p < len(ans)
+        invariant 0 <= p
+        decreases len(q.at) - p
     {
-        let x = at[p]
-        if 0 <= x && x < len(values) {
-            values[x] = ans[p].has && ans[p].status == "proved"
+        let x = q.at[p]
+        if 0 <= x && x < len(d.values) {
+            d.values[x] = ans[p].has && ans[p].status == "proved"
         }
         p = p + 1
     }
-    return Decided { names: names, values: values }
+    return d
 }
 
-// The externs whose `ensures` no result can meet (ADR 0055).
-fn unmeetable(io: Io, argv: [Str], g: Prog, cores: Int) -> [Str] {
+// The externs with an `ensures`, and for each the question whether no
+// result can meet it (ADR 0055).
+struct UnmeetableAsked {
+    names: [Str],
+    probes: [Probe],
+}
+
+fn unmeetable_asked(g: Prog) -> UnmeetableAsked {
     var names = array(0, "")
     var probes = array(0, Probe { fi: 0, kind: 0, k: 0, item: "" })
     probes = []
@@ -1595,18 +1890,22 @@ fn unmeetable(io: Io, argv: [Str], g: Prog, cores: Int) -> [Str] {
         }
         i = i + 1
     }
+    return UnmeetableAsked { names: names, probes: probes }
+}
+
+// The externs whose `ensures` no result can meet; the answers to `q` start
+// at `from`.
+fn unmeetable(q: UnmeetableAsked, ans: [ProbeAnswer], from: Int) -> [Str]
+    requires 0 <= from
+{
     var out = array(0, "")
-    if len(probes) == 0 {
-        return out
-    }
-    let ans = probe_answers(io, argv, probes, cores)
     var p = 0
-    while p < len(names) && p < len(ans)
+    while p < len(q.names) && p < len(ans) - from
         invariant 0 <= p
-        decreases len(names) - p
+        decreases len(q.names) - p
     {
-        if ans[p].has && ans[p].status == "proved" {
-            out = push(out, names[p])
+        if ans[from + p].has && ans[from + p].status == "proved" {
+            out = push(out, q.names[p])
         }
         p = p + 1
     }

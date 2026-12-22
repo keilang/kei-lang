@@ -4,6 +4,7 @@
     bench/bench.py                         # measure ./target/kei
     bench/bench.py --refs                  # also C / Go / Rust / Zig references
     bench/bench.py --base /path/to/kei     # compare with another kei; exit 1 on regression
+    bench/bench.py --base /path/to/kei --refs --pr   # the same, for a pull request: measure only what can differ
     bench/bench.py --refs --readme bench/README.md   # rewrite the results table
     bench/bench.py --refs --site site/index.html --site site/en/index.html   # and the project page
 
@@ -17,6 +18,8 @@ the job summary and as a GitHub annotation but does not fail the run.
 """
 
 import argparse
+import concurrent.futures
+import filecmp
 import json
 import os
 import shutil
@@ -90,7 +93,14 @@ def timed(cmd):
     return dt, out
 
 
-def build_benches(kei, base_kei, out, notes):
+def far_from_regression(new_s, base_s):
+    """Whether one pair of build or verify times is enough: the new one is not
+    even halfway to the threshold. Otherwise two more pairs are measured, so
+    that one noisy sample never fails a pull request."""
+    return new_s <= base_s * (1 + BUILD_REL / 2)
+
+
+def build_benches(kei, base_kei, out, notes, *, adaptive=False):
     """Build every bench with `kei` (and `base_kei`, interleaved).
 
     Returns (new, base) where each maps bench -> (exe_path, median_build_s, size).
@@ -131,6 +141,8 @@ def build_benches(kei, base_kei, out, notes):
                         base_dts.append(dt)
             if not base_ok:
                 break
+            if adaptive and r == 0 and base_dts and far_from_regression(new_dts[0], base_dts[0]):
+                break
         new[b] = (new_exe, statistics.median(new_dts), os.path.getsize(new_exe))
         if base is not None and base_ok:
             base[b] = (base_exe, statistics.median(base_dts), os.path.getsize(base_exe))
@@ -148,15 +160,18 @@ def build_refs(out):
     }
     tools = {"c": "cc", "go": "go", "rust": "rustc", "zig": "zig"}
     ext = {"c": "c", "go": "go", "rust": "rs", "zig": "zig"}
+    todo = [(b, lang) for lang in cmds if shutil.which(tools[lang])
+            for b in BENCHES if os.path.exists(f"{ref}/{b}.{ext[lang]}")]
+
+    def build(item):
+        b, lang = item
+        exe = os.path.join(out, f"{b}-{lang}")
+        return exe, subprocess.run(cmds[lang](b, exe), cwd=out, capture_output=True, text=True)
+
     res = {}
-    for lang, mk in cmds.items():
-        if not shutil.which(tools[lang]):
-            continue
-        for b in BENCHES:
-            if not os.path.exists(f"{ref}/{b}.{ext[lang]}"):
-                continue
-            exe = os.path.join(out, f"{b}-{lang}")
-            p = subprocess.run(mk(b, exe), cwd=out, capture_output=True, text=True)
+    # one on each core: these builds are not timed
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        for (b, lang), (exe, p) in zip(todo, pool.map(build, todo)):
             if p.returncode == 0:
                 res[(b, lang)] = (exe, os.path.getsize(exe))
             else:
@@ -164,12 +179,18 @@ def build_refs(out):
     return res
 
 
-def measure_bench(items, runs):
-    """Run one benchmark's executables interleaved with alternating order."""
+def measure_bench(items, runs, once=()):
+    """Run one benchmark's executables interleaved with alternating order.
+
+    Those in `once` run a single time, for their output.
+    """
     times = {who: [] for who, _ in items}
     outs = {}
     for who, exe in items:  # warm-up, and capture output
-        _, outs[who] = timed([exe])
+        dt, outs[who] = timed([exe])
+        if who in once:
+            times[who].append(dt)
+    items = [(who, exe) for who, exe in items if who not in once]
     for r in range(runs):
         seq = items if r % 2 == 0 else list(reversed(items))
         for who, exe in seq:
@@ -202,9 +223,7 @@ def measure_verify(kei, base_kei, notes, *, adaptive=False):
                     base_dts.append(dt)
         if not base_ok:
             break
-        # A PR pays for two more pairs if the first is even halfway to
-        # the regression threshold. Never fail a PR on one noisy sample.
-        if adaptive and r == 0 and new_dts[0] <= base_dts[0] * (1 + BUILD_REL / 2):
+        if adaptive and r == 0 and far_from_regression(new_dts[0], base_dts[0]):
             break
     vt = {"new": statistics.median(new_dts)}
     if base_ok:
@@ -349,6 +368,9 @@ def main():
     ap.add_argument("--base", help="base kei binary to compare against")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--refs", action="store_true", help="also run C/Go/Rust/Zig references")
+    ap.add_argument("--pr", action="store_true",
+                    help="with --base, measure only what can differ: a program that both compilers build to the same "
+                         "bytes and the references run once, for their output, and builds repeat near a regression")
     verify = ap.add_mutually_exclusive_group()
     verify.add_argument("--pr-verify", action="store_true",
                         help="only compare cold verification times, repeating near a regression")
@@ -361,28 +383,37 @@ def main():
 
     kei = os.path.abspath(a.kei)
     base_kei = os.path.abspath(a.base) if a.base else None
+    if not base_kei and (a.pr or a.pr_verify):
+        ap.error("--pr and --pr-verify require --base")
     notes = []
+    if (a.pr or a.pr_verify) and filecmp.cmp(kei, base_kei, shallow=False):
+        notes.append("this commit's kei is the base's, byte for byte: there is nothing to compare")
+        base_kei = None
     if a.pr_verify:
-        if not base_kei:
-            ap.error("--pr-verify requires --base")
-        vt = measure_verify(kei, base_kei, notes, adaptive=True)
+        vt = measure_verify(kei, base_kei, notes, adaptive=True) if base_kei else {}
         problems = []
         finish(a, verify_report(vt, problems).strip(), [], vt, problems, [], notes)
 
     with tempfile.TemporaryDirectory(prefix="kei-bench-") as tmp:
-        new, base = build_benches(kei, base_kei, tmp, notes)
+        new, base = build_benches(kei, base_kei, tmp, notes, adaptive=a.pr)
         refs = build_refs(tmp) if a.refs else {}
+        same = {b for b in base or {} if a.pr and filecmp.cmp(new[b][0], base[b][0], shallow=False)}
+        if same:
+            notes.append(f"the same program from both compilers, byte for byte (run once): {', '.join(sorted(same))}")
 
         med = {}
         outs = {}
         for b in BENCHES:
             items = [("new", new[b][0])]
-            if base and b in base:
+            if base and b in base and b not in same:
                 items.append(("base", base[b][0]))
             for (bb, lang), v in sorted(refs.items()):
                 if bb == b:
                     items.append((lang, v[0]))
-            b_med, b_outs = measure_bench(items, a.runs)
+            once = {who for who, _ in items if a.pr and (who not in ("new", "base") or b in same or not base_kei)}
+            b_med, b_outs = measure_bench(items, a.runs, once)
+            if b in same:
+                b_med["base"] = b_med["new"]
             for who, val in b_med.items():
                 med[(who, b)] = val
             for who, val in b_outs.items():
@@ -443,7 +474,8 @@ def main():
         lines.append("| " + " | ".join(c) + " |")
     report = "\n".join(lines)
     report += verify_report(vt, problems)
-    report += f"\n\nProgram run times are medians of {a.runs} interleaved runs on the same machine.\n"
+    report += f"\n\nProgram run times are medians of {a.runs} interleaved runs on the same machine"
+    report += "; the references ran once, for their output.\n" if a.pr and refs else ".\n"
     if a.readme:
         write_readme(a.readme, rows, langs, a.runs)
     for page in a.site:
