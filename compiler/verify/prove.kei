@@ -249,26 +249,53 @@ fn tried_all(out: Str) -> Bool {
     return false
 }
 
-// How far a query has come: what the solver wrote for it, and whether it is
-// likely to have a counterexample that the solver cannot confirm.
-struct Answer { out: Str, doubtful: Bool }
+// How far a query has come: what the solver wrote for it, whether it is
+// likely to have a counterexample that the solver cannot confirm, and whether
+// it was asked only briefly because another one of its function failed.
+struct Answer { out: Str, doubtful: Bool, brief: Bool }
+
+// Which of the jobs cannot be proved any more: one of the queries for it has
+// an answer other than a proof, or none and likely a counterexample.
+fn failing(jobs: [Job], qs: [Query], answers: [Answer]) -> [Bool]
+    ensures len(result) == len(jobs)
+{
+    var failed = array(len(jobs), false)
+    for k in 0..len(qs)
+        invariant len(failed) == len(jobs)
+    {
+        let j = qs[k].j
+        if k < len(answers) && 0 <= j && j < len(failed) {
+            let a = answers[k]
+            if (a.doubtful || settled(a.out)) && first_answer(a.out) != "unsat" {
+                failed[j] = true
+            }
+        }
+    }
+    return failed
+}
 
 // The answers to the queries qs, each asked in one way after another until it
 // is settled. A search for models that tried all it could has found one in
 // which the goal is false, as far as it can tell: no longer search is worth
-// its time after that.
+// its time after that. The function has to change then, as it does after a
+// counterexample, so its other queries are not searched for long either.
 fn exact_answers(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], timeout: Int) -> [Answer] {
     let ws = ways()
-    var answers = array(len(qs), Answer { out: "", doubtful: false })
+    var answers = array(len(qs), Answer { out: "", doubtful: false, brief: false })
     for w in 0..len(ws) {
         let way = ws[w]
+        let failed = failing(jobs, qs, answers)
         var script = ""
         for k in 0..len(qs) {
             let q = qs[k]
-            if k < len(answers) && !settled(answers[k].out) && !(answers[k].doubtful && way.share > 1) && 0 <= q.j && q.j < len(jobs) && 1 <= way.share && way.share <= 100 {
-                let asked = question(jobs[q.j], q, way, w, timeout)
-                if asked != "" {
-                    script = script + marker("@@Q", k) + asked
+            if k < len(answers) && !settled(answers[k].out) && 0 <= q.j && q.j < len(jobs) && 1 <= way.share && way.share <= 100 {
+                if way.share > 1 && failed[q.j] {
+                    answers[k].brief = !answers[k].doubtful
+                } else {
+                    let asked = question(jobs[q.j], q, way, w, timeout)
+                    if asked != "" {
+                        script = script + marker("@@Q", k) + asked
+                    }
                 }
             }
         }
@@ -428,7 +455,7 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
                     contradicts = first_answer(contra[k2]) == "unsat"
                 }
                 let jb = jobs[qk.j]
-                cexs[qk.j] = cexs[qk.j] + diagnostic(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, res, answers[k2].doubtful, contradicts, values_text(answers[k2].out))
+                cexs[qk.j] = cexs[qk.j] + diagnostic(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, answers[k2], contradicts)
             }
         }
         k2 = k2 + 1
@@ -632,12 +659,11 @@ fn from_symbols(s: Str) -> Str {
     return out + substr(s, start, len(s))
 }
 
-// The diagnostics of an obligation the solver did not prove (answer res; see
-// Answer for `doubtful`), as `kei verify` reports them: `(diag CODE SEVERITY
-// FILE LINE:COL MESSAGE)` and `(hint TEXT)`, then for a counterexample the
-// values shown (`(show NAME VALUE)`) and the inputs that replay it (`(input
-// NAME VALUE)`).
-fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, doubtful: Bool, contradicts: Bool, vals: Str) -> Str {
+// The diagnostics of an obligation the solver did not prove, as `kei verify`
+// reports them: `(diag CODE SEVERITY FILE LINE:COL MESSAGE)` and `(hint
+// TEXT)`, then for a counterexample the values shown (`(show NAME VALUE)`)
+// and the inputs that replay it (`(input NAME VALUE)`).
+fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, answer: Answer, contradicts: Bool) -> Str {
     var sev = "error"
     if kind == "property" {
         sev = "warning"
@@ -652,6 +678,7 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, doubtful: Bool, cont
     if ohint == "" {
         ohint = unrun_hint(g, context)
     }
+    let res = first_answer(answer.out)
     if starts(res, "(error") {
         // the solver could not read what it was asked, which kei writes
         return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + error_text(res) + "))\n(hint this is a defect of kei, not of your code: please report it, with the function, at https://github.com/keilang/kei-lang/issues)\n"
@@ -663,9 +690,11 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, doubtful: Bool, cont
         }
         let rec = group_of(g.prog, name) >= 0
         var hint = ohint
-        if hint == "" && rec {
+        if hint == "" && answer.brief {
+            hint = "another obligation of `" + name + "` failed, so this one was tried only briefly: settle that one first"
+        } else if hint == "" && rec {
             hint = rec_hint()
-        } else if hint == "" && doubtful {
+        } else if hint == "" && answer.doubtful {
             hint = "as far as the solver can tell, the facts it has here allow this to be false: state the one that is missing in an `assert`, an invariant or the contract of what is called, or correct the claim"
         } else if hint == "" && fn_has_loop(g.prog, name) {
             hint = "add an intermediate `assert`, strengthen a loop invariant, or split the function"
@@ -674,10 +703,11 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, doubtful: Bool, cont
         }
         // the obligation as a Lean 4 statement, when it translates exactly;
         // not for a recursive function, where the statement usually treats
-        // the recursive call's result as unknown and so is false as stated
+        // the recursive call's result as unknown and so is false as stated,
+        // nor where the solver may need only more time
         var lean = ""
         var st = ""
-        if !rec {
+        if !rec && !answer.brief {
             st = lean_statement(g, vc)
         }
         if st != "" {
@@ -685,7 +715,7 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, doubtful: Bool, cont
         }
         return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + why + "))\n(hint " + hint + ")\n" + lean
     }
-    return counterexample(g, vc, name, kind, contradicts, vals, at, ohint)
+    return counterexample(g, vc, name, kind, contradicts, values_text(answer.out), at, ohint)
 }
 
 // What the solver's line `(error "line L column C: TEXT")` says: TEXT.

@@ -862,7 +862,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, share: Int, limi
 {
     let texts = asked_texts(g, pvs0)
     let fp = any_fp(texts)
-    let start = fast_start(g, texts, used, limits(timeout_ms, fp, share, 0), 0, fp)
+    let start = fast_start(g, texts, used, fast_limits(timeout_ms, fp, share), 0, fp)
     if len(pvs0) == 1 {
         return [start.text + alone(g, pvs0[0]) + "(echo \"@@VC " + to_str(pvs0[0].i) + "\")\n" + start.ask]
     }
@@ -932,6 +932,16 @@ fn limits(timeout_ms: Int, fp: Bool, share: Int, extra: Int) -> Str
         r = r * 30
     }
     return "(set-option :rlimit " + to_str(r + extra) + ")\n(set-option :timeout " + to_str(clamp_ms(timeout_ms) * 10) + ")\n(set-option :memory_high_watermark_mb 2000)\n"
+}
+
+// The limits of a check in the fast pass, which shares one solver among a
+// function's obligations and leaves what it cannot decide to the exact ways:
+// `share` hundredths of the resource limit, and nothing on top for bit
+// operations.
+fn fast_limits(timeout_ms: Int, fp: Bool, share: Int) -> Str
+    requires 1 <= share && share <= 100
+{
+    return limits(timeout_ms, fp, share, 0)
 }
 
 // The command that checks an obligation of the fast pass. Its obligations
