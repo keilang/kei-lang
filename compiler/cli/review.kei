@@ -936,48 +936,81 @@ fn at_lines(ls: [Int]) -> Str {
     return s
 }
 
+// What a reader must check, and what the machine checked, about function
+// `n`. Each kind of change is its own function: in one function, the
+// verifier would follow every combination of the branches below.
 fn function_items(c: Pkg2, n: Str) -> Found2
     requires strmap.ok(c.nfns.idx) && strmap.ok(c.ofns.idx)
 {
-    var read: [RvItem] = []
-    var checked: [RvItem] = []
     let f = jat(c.nfns, n)
-    let level = jtext(f, "level")
-    let text = jstrs(jfield(f, "contract"), "text")
-    let is_example = jtext(f, "kind") == "example"
     let had = jhas(c.ofns, n)
     let o = jat(c.ofns, n)
+    let read = declassify_items(c, n, f, o, had)
+    if !had {
+        let a = added_items(c, n, f)
+        return Found2 { read: rv_items(read, a.read), checked: a.checked }
+    }
+    let ch = changed_items(c, n, f, o)
+    return Found2 { read: rv_items(read, ch.read), checked: ch.checked }
+}
+
+// `declassify` added, or in a changed function.
+fn declassify_items(c: Pkg2, n: Str, f: json.Json, o: json.Json, had: Bool) -> [RvItem] {
+    let level = jtext(f, "level")
     let nd = declassify_lines(f)
     var od = array(0, 0)
     if had {
         od = declassify_lines(o)
     }
     if len(nd) > len(od) {
-        read = push(read, rv_item("declassify_added", "Makes a secret value public", c.pkg, n, level, [], "`declassify` at " + at_lines(nd) + ": check that each value is public by design"))
-    } else if len(nd) > 0 && had && !json.equal(jfield(o, "body_hash"), jfield(f, "body_hash")) {
-        read = push(read, rv_item("declassify_changed", "Changed a function that makes a secret value public", c.pkg, n, level, [], "`declassify` at " + at_lines(nd) + ": check that each value is still public by design"))
+        return [rv_item("declassify_added", "Makes a secret value public", c.pkg, n, level, [], "`declassify` at " + at_lines(nd) + ": check that each value is public by design")]
     }
-    if !had {
-        if is_example {
-            read = push(read, rv_item("added", "New example: check it states what you intend", c.pkg, n, level, plus(text), ""))
-        } else if starts(n, "__showc<") {
-            read = push(read, rv_item("shown", "A type is now shown with `to_str`: check that it holds no secret", c.pkg, n, level, [], ""))
-        } else if interface(c, f) {
-            read = push(read, rv_item("added", "New function: read its contract", c.pkg, n, level, plus(text), ""))
-        } else if is_proved(level) {
-            checked = push(checked, rv_item("added", "new helper, proved", c.pkg, n, level, [], ""))
-        } else {
-            read = push(read, rv_item("not_proved", "New helper is not proved", c.pkg, n, level, plus(text), ""))
-        }
-        return Found2 { read: read, checked: checked }
+    if len(nd) > 0 && had && !json.equal(jfield(o, "body_hash"), jfield(f, "body_hash")) {
+        return [rv_item("declassify_changed", "Changed a function that makes a secret value public", c.pkg, n, level, [], "`declassify` at " + at_lines(nd) + ": check that each value is still public by design")]
     }
+    return []
+}
+
+// A function the base does not have.
+fn added_items(c: Pkg2, n: Str, f: json.Json) -> Found2 {
+    let level = jtext(f, "level")
+    let text = jstrs(jfield(f, "contract"), "text")
+    if jtext(f, "kind") == "example" {
+        return Found2 { read: [rv_item("added", "New example: check it states what you intend", c.pkg, n, level, plus(text), "")], checked: [] }
+    }
+    if starts(n, "__showc<") {
+        return Found2 { read: [rv_item("shown", "A type is now shown with `to_str`: check that it holds no secret", c.pkg, n, level, [], "")], checked: [] }
+    }
+    if interface(c, f) {
+        return Found2 { read: [rv_item("added", "New function: read its contract", c.pkg, n, level, plus(text), "")], checked: [] }
+    }
+    if is_proved(level) {
+        return Found2 { read: [], checked: [rv_item("added", "new helper, proved", c.pkg, n, level, [], "")] }
+    }
+    return Found2 { read: [rv_item("not_proved", "New helper is not proved", c.pkg, n, level, plus(text), "")], checked: [] }
+}
+
+// A function both trees have: its level, capabilities, contract and body.
+fn changed_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> Found2
+    requires strmap.ok(c.nfns.idx)
+{
+    let read = rv_items(lowered_items(c, n, f, o), capability_items(c, n, f, o))
+    let ct = contract_items(c, n, f, o)
+    let bd = body_items(c, n, f, o)
+    return Found2 { read: rv_items(rv_items(read, ct.read), bd.read), checked: rv_items(ct.checked, bd.checked) }
+}
+
+fn lowered_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> [RvItem] {
+    let level = jtext(f, "level")
     let olevel = jtext(o, "level")
-    let contract_changed = !json.equal(jfield(jfield(o, "contract"), "hash"), jfield(jfield(f, "contract"), "hash"))
-    let body_changed = !json.equal(jfield(o, "body_hash"), jfield(f, "body_hash"))
     if level_rank(level) < level_rank(olevel) {
-        read = push(read, rv_item("level_lowered", "Assurance lowered: " + olevel + " -> " + level, c.pkg, n, level, [], ""))
+        return [rv_item("level_lowered", "Assurance lowered: " + olevel + " -> " + level, c.pkg, n, level, [], "")]
     }
-    // more capabilities: the function can touch more of the outside world
+    return []
+}
+
+// more capabilities: the function can touch more of the outside world
+fn capability_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> [RvItem] {
     let ocaps = jstrs(o, "capabilities")
     let ncaps = jstrs(f, "capabilities")
     var added = array(0, "")
@@ -992,38 +1025,57 @@ fn function_items(c: Pkg2, n: Str) -> Found2
         k = k + 1
     }
     if !json.is_null(jfield(o, "capabilities")) && len(added) > 0 {
-        read = push(read, rv_item("capabilities_added", "Capabilities added: " + joined(added, ", "), c.pkg, n, level, [], ""))
+        return [rv_item("capabilities_added", "Capabilities added: " + joined(added, ", "), c.pkg, n, jtext(f, "level"), [], "")]
     }
-    if contract_changed {
-        let diff = line_diff(jstrs(jfield(o, "contract"), "text"), text)
-        if is_example {
-            read = push(read, rv_item("contract_changed", "Example changed", c.pkg, n, level, diff, ""))
-        } else if interface(c, f) {
-            read = push(read, rv_item("contract_changed", "Contract changed", c.pkg, n, level, diff, ""))
-        } else if is_proved(level) {
-            let h = helper_item(c, "contract_changed", "helper contract changed, callers re-proved", n, level, diff)
-            read = rv_items(read, h.read)
-            checked = rv_items(checked, h.checked)
-        } else {
-            read = push(read, rv_item("contract_changed", "Helper contract changed and the helper is not proved", c.pkg, n, level, diff, ""))
-        }
+    return []
+}
+
+fn contract_changed(f: json.Json, o: json.Json) -> Bool {
+    return !json.equal(jfield(jfield(o, "contract"), "hash"), jfield(jfield(f, "contract"), "hash"))
+}
+
+fn contract_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> Found2
+    requires strmap.ok(c.nfns.idx)
+{
+    if !contract_changed(f, o) {
+        return Found2 { read: [], checked: [] }
     }
-    if body_changed && !contract_changed {
-        if !is_proved(level) {
-            read = push(read, rv_item("not_proved", "Implementation changed and is not proved", c.pkg, n, level, [], ""))
-        } else if !interface(c, f) {
-            let h = helper_item(c, "body_changed", "implementation changed, contract unchanged", n, level, [])
-            read = rv_items(read, h.read)
-            checked = rv_items(checked, h.checked)
-        } else if len(ncaps) > 0 {
-            read = push(read, rv_item("io_changed", "Implementation changed where it acts on the outside world", c.pkg, n, level, [], "it takes " + joined(ncaps, ", ") + "; no contract describes what it does with them: read the body"))
-        } else if flag_false(f, "determined") {
-            read = push(read, rv_item("behavior_open", "Implementation changed where the contract does not decide the result", c.pkg, n, level, [], "the contract allows more than one outcome for some input: read the body, or strengthen the ensures"))
-        } else {
-            checked = push(checked, rv_item("body_changed", "implementation changed, contract unchanged", c.pkg, n, level, [], ""))
-        }
+    let level = jtext(f, "level")
+    let diff = line_diff(jstrs(jfield(o, "contract"), "text"), jstrs(jfield(f, "contract"), "text"))
+    if jtext(f, "kind") == "example" {
+        return Found2 { read: [rv_item("contract_changed", "Example changed", c.pkg, n, level, diff, "")], checked: [] }
     }
-    return Found2 { read: read, checked: checked }
+    if interface(c, f) {
+        return Found2 { read: [rv_item("contract_changed", "Contract changed", c.pkg, n, level, diff, "")], checked: [] }
+    }
+    if is_proved(level) {
+        return helper_item(c, "contract_changed", "helper contract changed, callers re-proved", n, level, diff)
+    }
+    return Found2 { read: [rv_item("contract_changed", "Helper contract changed and the helper is not proved", c.pkg, n, level, diff, "")], checked: [] }
+}
+
+// a new implementation under the same contract
+fn body_items(c: Pkg2, n: Str, f: json.Json, o: json.Json) -> Found2
+    requires strmap.ok(c.nfns.idx)
+{
+    if json.equal(jfield(o, "body_hash"), jfield(f, "body_hash")) || contract_changed(f, o) {
+        return Found2 { read: [], checked: [] }
+    }
+    let level = jtext(f, "level")
+    let ncaps = jstrs(f, "capabilities")
+    if !is_proved(level) {
+        return Found2 { read: [rv_item("not_proved", "Implementation changed and is not proved", c.pkg, n, level, [], "")], checked: [] }
+    }
+    if !interface(c, f) {
+        return helper_item(c, "body_changed", "implementation changed, contract unchanged", n, level, [])
+    }
+    if len(ncaps) > 0 {
+        return Found2 { read: [rv_item("io_changed", "Implementation changed where it acts on the outside world", c.pkg, n, level, [], "it takes " + joined(ncaps, ", ") + "; no contract describes what it does with them: read the body")], checked: [] }
+    }
+    if flag_false(f, "determined") {
+        return Found2 { read: [rv_item("behavior_open", "Implementation changed where the contract does not decide the result", c.pkg, n, level, [], "the contract allows more than one outcome for some input: read the body, or strengthen the ensures")], checked: [] }
+    }
+    return Found2 { read: [], checked: [rv_item("body_changed", "implementation changed, contract unchanged", c.pkg, n, level, [], "")] }
 }
 
 fn escape_keys(c: MaybeJson) -> [Str] {

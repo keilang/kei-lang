@@ -141,74 +141,107 @@ fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: Tab) -> Evidence {
         files = push(files, f.units[u].file)
         u = u + 1
     }
-    // the proofs, without reading the cache (they are recorded in it, so a
-    // `kei verify` after this one does not prove them again), with what Lean
-    // proves
-    var pa = ["--fresh", "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]
-    if a.salt_f != "" {
-        pa = ["--refresh", "--salt", a.salt_v, a.salt_f, "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]
-    }
-    let pr = prove_all(io, prove_args(pa), false)
-    var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
-    ns = []
-    var reps = array(0, Rep { name: "", kind: "", status: "", obligations: 0, proved: 0, lean: 0 })
-    reps = []
-    var argv = array(0, "")
-    if len(pr.pkgs) > 0 && pr.pkgs[0].ok {
-        let pk = pr.pkgs[0]
-        argv = pk.argv
-        var texts = array(0, "")
-        if len(pr.texts) > 0 {
-            texts = pr.texts[0].v
-        }
-        let v = read_verdicts(pk.goals, texts, with_path(path, files))
-        let dis = lean_discharge(io, path, path, v.notes, v.reps)
-        ns = dis.notes
-        reps = dis.reps
-    }
-    // the tests: a harness that cannot be built must not look like "no
-    // tests to run"
-    let t = tested(io, path, f.units, a.n, a.seed)
-    var rows = array(0, json.Null)
-    rows = []
-    if t.ok {
-        rows = t.res
-    } else {
-        ns = push(ns, note(load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: "property-based tests could not be built:\n" + t.err, hint: "", reason: "" }))
-    }
-    // the protocols, explored to the bounds with their guard mutants, and
-    // the actors, tested with random action sequences
-    var e = explore_all(io, path, f.units, a.b)
-    if !e.ok {
-        ns = push(ns, note(load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: "the protocol explorer could not be built:\n" + e.err, hint: "", reason: "" }))
-        e = explored_err("")
-    } else {
-        let pn = protocol_notes(e, a.b)
-        var k = 0
-        while k < len(pn)
-            invariant 0 <= k
-            decreases len(pn) - k
-        {
-            ns = push(ns, pn[k])
-            k = k + 1
-        }
-    }
+    // Each kind of evidence is its own function: in one function, the
+    // verifier would follow every combination of their branches.
+    let pf = cert_proofs(io, a, files)
+    let t = cert_tests(io, a, f, pf.ns)
+    let e = cert_protocols(io, a, f, t.ns)
     let targets = verify.spec_fns(f.units, commas(os.env(io, "KEI_ONLY")))
-    let probe_argv = server_argv(argv, probe_timeout(a.timeout))
+    let probe_argv = server_argv(pf.argv, probe_timeout(a.timeout))
     // `--spec-check`: each function's spec quality
-    var sq = SpecReports { reps: [], missing: false }
-    if a.spec_check {
-        sq = spec_reports(io, probe_argv, targets, reps, a.cores)
-        if sq.missing {
-            ns = push(ns, note(load.Diag { code: "K0303", file: "", line: 0, col: 0, msg: "z3 could not be run for the spec check", hint: "", reason: "" }))
-        }
-    }
+    let sq = cert_spec(io, a, probe_argv, targets, pf.reps, e.ns)
     // whether each contract decides what a caller can observe (ADR 0053),
     // and which extern contracts no result can meet (ADR 0055)
     let dec = decided(io, probe_argv, g, tab, targets, a.cores)
     let impossible = unmeetable(io, probe_argv, g, a.cores)
     let declass = declassified_by_decl(read(f.core))
-    return Evidence { files: files, ns: ns, reps: reps, rows: rows, e: e, sq: sq, dec: dec, impossible: impossible, declass: declass }
+    return Evidence { files: files, ns: sq.ns, reps: pf.reps, rows: t.rows, e: e.e, sq: sq.sq, dec: dec, impossible: impossible, declass: declass }
+}
+
+// The proofs, without reading the cache (they are recorded in it, so a
+// `kei verify` after this one does not prove them again), with what Lean
+// proves; and how to start the solver server on the package.
+struct CertProofs {
+    ns: [Note],
+    reps: [Rep],
+    argv: [Str],
+}
+
+fn cert_proofs(io: Io, a: CertArgs, files: [Str]) -> CertProofs {
+    let path = a.path
+    var pa = ["--fresh", "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]
+    if a.salt_f != "" {
+        pa = ["--refresh", "--salt", a.salt_v, a.salt_f, "--timeout", to_str(a.timeout), "--jobs", to_str(a.cores), path]
+    }
+    let pr = prove_all(io, prove_args(pa), false)
+    if len(pr.pkgs) == 0 || !pr.pkgs[0].ok {
+        return CertProofs { ns: [], reps: [], argv: [] }
+    }
+    let pk = pr.pkgs[0]
+    var texts = array(0, "")
+    if len(pr.texts) > 0 {
+        texts = pr.texts[0].v
+    }
+    let v = read_verdicts(pk.goals, texts, with_path(path, files))
+    let dis = lean_discharge(io, path, path, v.notes, v.reps)
+    return CertProofs { ns: dis.notes, reps: dis.reps, argv: pk.argv }
+}
+
+// The tests: a harness that cannot be built must not look like "no tests
+// to run".
+struct CertTests {
+    rows: [json.Json],
+    ns: [Note],
+}
+
+fn cert_tests(io: Io, a: CertArgs, f: Front, ns: [Note]) -> CertTests {
+    let t = tested(io, a.path, f.units, a.n, a.seed)
+    if t.ok {
+        return CertTests { rows: t.res, ns: ns }
+    }
+    return CertTests { rows: [], ns: push(ns, note(load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: "property-based tests could not be built:\n" + t.err, hint: "", reason: "" })) }
+}
+
+// The protocols, explored to the bounds with their guard mutants, and the
+// actors, tested with random action sequences.
+struct CertProtocols {
+    e: Explored,
+    ns: [Note],
+}
+
+fn cert_protocols(io: Io, a: CertArgs, f: Front, ns0: [Note]) -> CertProtocols {
+    let e = explore_all(io, a.path, f.units, a.b)
+    if !e.ok {
+        return CertProtocols { e: explored_err(""), ns: push(ns0, note(load.Diag { code: "K0501", file: "", line: 0, col: 0, msg: "the protocol explorer could not be built:\n" + e.err, hint: "", reason: "" })) }
+    }
+    var ns = ns0
+    let pn = protocol_notes(e, a.b)
+    var k = 0
+    while k < len(pn)
+        invariant 0 <= k
+        decreases len(pn) - k
+    {
+        ns = push(ns, pn[k])
+        k = k + 1
+    }
+    return CertProtocols { e: e, ns: ns }
+}
+
+// `--spec-check`: each function's spec quality.
+struct CertSpec {
+    sq: SpecReports,
+    ns: [Note],
+}
+
+fn cert_spec(io: Io, a: CertArgs, probe_argv: [Str], targets: [verify.SpecFn], reps: [Rep], ns: [Note]) -> CertSpec {
+    if !a.spec_check {
+        return CertSpec { sq: SpecReports { reps: [], missing: false }, ns: ns }
+    }
+    let sq = spec_reports(io, probe_argv, targets, reps, a.cores)
+    if sq.missing {
+        return CertSpec { sq: sq, ns: push(ns, note(load.Diag { code: "K0303", file: "", line: 0, col: 0, msg: "z3 could not be run for the spec check", hint: "", reason: "" })) }
+    }
+    return CertSpec { sq: sq, ns: ns }
 }
 
 // The functions' entries, the escapes found on the way, and whether every
