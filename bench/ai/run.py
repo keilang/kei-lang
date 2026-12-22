@@ -9,10 +9,12 @@ solution. Its answer is the last file it passed to `check`, and score.py
 decides whether that passes.
 
   run.py run OUT --models A,B [--dir DIR] [--tasks T,U] [--effort LEVEL]
-                 [--reps N] [--checks N] [--jobs N]
+                 [--reps N] [--checks N] [--jobs N] [--usage SHARE]
                           run every task with every model; a run that is
                           already in OUT is kept, so an interrupted
-                          measurement continues where it stopped
+                          measurement continues where it stopped (it also
+                          stops by itself once SHARE of the five-hour usage
+                          limit is spent)
   run.py score OUT        score the answers again
   run.py report OUT       summarize as Markdown
   run.py rows OUT         one line per run, tab-separated
@@ -198,7 +200,8 @@ def run_one(job, args, system, stop):
         except subprocess.TimeoutExpired:
             late = True
     result, models, limit = read_stream(stream)
-    if limit and limit.get("status") not in (None, "allowed"):
+    used = (((limit or {}).get("unifiedWindows") or {}).get("five_hour") or {}).get("utilization") or 0
+    if limit and (limit.get("status") not in (None, "allowed") or used >= args.usage):
         print(f"usage limit: {json.dumps(limit)}", flush=True)
         stop.set()
     # a run that the API cut short says nothing about the model: leave it to be run again
@@ -218,7 +221,7 @@ def run_one(job, args, system, stop):
     row.update(score_run(d, task))
     with open(record, "w") as f:
         json.dump(row, f, indent=1)
-    print(f"{'PASS' if row['pass'] else 'fail'} {model} {args.effort} {row['task']} r{rep}: {len(row['clean'])} checks, {row['output_tokens']} tokens, {row['seconds']:.0f} s", flush=True)
+    print(f"{'PASS' if row['pass'] else 'fail'} {model} {args.effort} {row['task']} r{rep}: {len(row['clean'])} checks, {row['output_tokens']} tokens, {row['seconds']:.0f} s, {used:.0%} of the limit", flush=True)
 
 
 def run(args):
@@ -396,6 +399,7 @@ def main():
     r.add_argument("--reps", type=int, default=1)
     r.add_argument("--checks", type=int, default=6)
     r.add_argument("--jobs", type=int, default=4)
+    r.add_argument("--usage", type=float, default=0.85)
     r.add_argument("--kei-home", help="HOME for kei, to keep its caches apart")
     for name in ("score", "report", "rows"):
         sub.add_parser(name).add_argument("out")
