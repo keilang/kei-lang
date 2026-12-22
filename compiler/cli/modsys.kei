@@ -859,15 +859,16 @@ fn hashed_files(io: Fs, base: Str, d: Str, rel: Str, depth: Int) -> [HashedFile]
 pub fn hash_dir(io: Fs, dir: Str) -> Str {
     var fs0 = hashed_files(io, dir, dir, "", 64)
     // sorted by path, then contents
+    let n = len(fs0)
     var i = 1
-    while i < len(fs0)
-        invariant 1 <= i
-        decreases len(fs0) - i
+    while i < n
+        invariant 1 <= i && len(fs0) == n
+        decreases n - i
     {
         var j = i
-        while j > 0 && j < len(fs0)
+        while j > 0
             && (fs0[j].rel < fs0[j - 1].rel || (fs0[j].rel == fs0[j - 1].rel && fs0[j].data < fs0[j - 1].data))
-            invariant 0 <= j
+            invariant 0 <= j && j <= i && len(fs0) == n
             decreases j
         {
             let t = fs0[j]

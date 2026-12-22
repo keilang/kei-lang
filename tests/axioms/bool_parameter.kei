@@ -1,0 +1,16 @@
+// A recursive spec fn with a Bool parameter is given to the solver as a
+// function and an axiom that defines it.
+spec fn count(s: Str, upto: Int, spaces: Bool) -> Int
+    decreases upto
+{
+    return if upto <= 0 || upto > len(s) { 0 } else { count(s, upto - 1, spaces) + if (s[upto - 1] == ' ') == spaces { 1 } else { 0 } }
+}
+
+fn wrong(s: Str, n: Int) -> Int
+    requires count(s, len(s), true) >= count(s, len(s), true)
+    ensures result < 3
+{
+    return n
+}
+
+fn main() {}
