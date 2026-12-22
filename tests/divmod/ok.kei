@@ -1,0 +1,73 @@
+// `/` and `%` truncate toward zero, as in C. What programs rely on is proved
+// for every combination of signs, also when the divisor is a variable.
+
+fn rest(a: Int, b: Int) -> Int
+    requires b != 0 && !(a == -9223372036854775808 && b == -1)
+    ensures a / b * b + result == a
+    ensures result == a - b * (a / b)
+{
+    return a % b
+}
+
+fn sign(a: Int, b: Int) -> Int
+    requires b != 0 && !(a == -9223372036854775808 && b == -1)
+    ensures a < 0 || result >= 0
+    ensures a > 0 || result <= 0
+{
+    return a % b
+}
+
+fn bound(a: Int, b: Int) -> Int
+    requires b != 0 && a > -9223372036854775808 && b > -9223372036854775808
+    ensures if b > 0 { -b < result && result < b } else { b < result && result < -b }
+{
+    return a % b
+}
+
+fn small(a: Int, b: Int) -> Int
+    requires 0 <= a && a < b
+    ensures result == a
+    ensures a / b == 0
+{
+    return a % b
+}
+
+fn last_digit(x: Int) -> Int
+    ensures x / 10 * 10 + result == x
+    ensures -9 <= result && result <= 9
+{
+    return x % 10
+}
+
+fn by_minus_seven(x: Int) -> Int
+    ensures x / -7 * -7 + result == x
+    ensures -6 <= result && result <= 6
+{
+    return x % -7
+}
+
+fn wrap(x: Int, w: Int) -> Int
+    requires 0 < w && w < 1000000
+    ensures 0 <= result && result < w
+{
+    return (x % w + w) % w
+}
+
+fn next(i: Int, n: Int) -> Int
+    requires 0 <= i && i < n && n < 1000000
+    ensures result == (if i + 1 == n { 0 } else { i + 1 })
+{
+    return (i + 1) % n
+}
+
+fn half(x: Int) -> Int
+    ensures result * 2 + x % 2 == x
+    ensures x <= 0 || result < x
+{
+    return x / 2
+}
+
+fn main(io: Io) {
+    println(io, to_str(rest(-7, 3)) + " " + to_str(sign(-7, -3)) + " " + to_str(bound(7, -3)) + " " + to_str(small(2, 5)) + " " + to_str(last_digit(-123)))
+    println(io, to_str(by_minus_seven(-15)) + " " + to_str(wrap(-1, 10)) + " " + to_str(next(4, 5)) + " " + to_str(half(-7)))
+}
