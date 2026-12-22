@@ -40,34 +40,13 @@ fn last_part(w: Str) -> Str {
     return substr(w, i, len(w))
 }
 
-// The name a pattern binder had before the front end boxed it (`l__box0` -> `l`).
+// The name a pattern binder had before the front end boxed it (`l$box0` -> `l`).
 pub fn unbox(n: Str) -> Str {
-    // the last `__box`
-    var at = -1
-    var i = 0
-    while i <= len(n) - 5
-        invariant 0 <= i && at < i && (at == -1 || at <= len(n) - 5)
-        decreases len(n) - i
-    {
-        if substr(n, i, i + 5) == "__box" {
-            at = i
-        }
-        i = i + 1
+    let c = cut(n, "$box")
+    if c.found {
+        return c.before
     }
-    if at <= 0 || at >= len(n) - 5 {
-        return n
-    }
-    var j = at + 5
-    while j < len(n)
-        invariant at + 5 <= j && j <= len(n)
-        decreases len(n) - j
-    {
-        if !('0' <= n[j] && n[j] <= '9') {
-            return n
-        }
-        j = j + 1
-    }
-    return substr(n, 0, at)
+    return n
 }
 
 fn prec(op: Str) -> Int

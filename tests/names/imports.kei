@@ -1,0 +1,51 @@
+// What a program declares means nothing to the packages it imports: the
+// names below are those of parameters, type parameters and locals of std
+// (ADR 0103).
+import "std/arrays"
+import "std/strings"
+
+struct T {
+    n: Int,
+    s: Str,
+}
+
+enum E {
+    A,
+    K(Int),
+    U,
+    V,
+}
+
+fn f(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == x + 1
+{
+    return x + 1
+}
+
+fn p(x: Int) -> Bool {
+    return x > 1
+}
+
+fn key(x: Int) -> Int {
+    return if x < 0 { 0 } else { x }
+}
+
+fn keep(e: E) -> Bool {
+    return e is K
+}
+
+fn xs(t: T) -> Int {
+    return if t.n < 100 { t.n } else { 100 }
+}
+
+fn main(io: Io) {
+    let ys = arrays.sort_by_key(arrays.map([3, 1, 2], key), key)
+    for i in 0..len(ys) {
+        println(io, ys[i])
+    }
+    println(io, len(arrays.filter(ys, p)))
+    println(io, if keep(K(1)) && !keep(A) && !keep(U) && !keep(V) { f(1) } else { 0 })
+    println(io, xs(T { n: 7, s: "t" }))
+    println(io, strings.join(strings.split("b,a", ","), "+"))
+}

@@ -1,0 +1,39 @@
+// The payload of a recursive type is kept in a box that the compiler
+// makes: no name of the program can look like one (ADR 0103).
+enum Tree {
+    leaf,
+    EOF(Int),
+    node(Tree, Int, Tree),
+}
+
+// not a box
+struct Tree__box<T> {
+    v: T,
+    x__box1: Int,
+}
+
+fn weigh(t: Tree, x__box1: Int) -> Int
+    ensures t is leaf ==> result == 0
+    decreases t
+{
+    match t {
+        leaf => {
+            return 0
+        }
+        EOF(errno) => {
+            return errno
+        }
+        node(l, x, r) => {
+            return larger(weigh(l, x), larger(x__box1, weigh(r, x)))
+        }
+    }
+}
+
+fn larger(a: Int, b: Int) -> Int {
+    return if a < b { b } else { a }
+}
+
+fn main(io: Io) {
+    let b = Tree__box { v: node(EOF(3), 5, node(leaf, 1, leaf)), x__box1: 2 }
+    println(io, weigh(b.v, b.x__box1))
+}

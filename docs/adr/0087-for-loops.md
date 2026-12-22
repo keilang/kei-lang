@@ -15,13 +15,13 @@
 
   ```
   if true {
-      let __for_lo_L_C = lo
-      let __for_hi_L_C = hi
-      var i = __for_lo_L_C
-      while i < __for_hi_L_C
-          invariant __for_lo_L_C <= i && (i <= __for_hi_L_C || i == __for_lo_L_C)
+      let $lo_L_C = lo
+      let $hi_L_C = hi
+      var i = $lo_L_C
+      while i < $hi_L_C
+          invariant $lo_L_C <= i && (i <= $hi_L_C || i == $lo_L_C)
           invariant ...
-          decreases __for_hi_L_C - i
+          decreases $hi_L_C - i
       { body; i = i + 1 }
   }
   ```
@@ -30,7 +30,7 @@
 - 範囲の不変条件は、範囲が空（`lo >= hi`）でも入口で成り立つ形にする。ループの後は、範囲が空でなければ `i == hi` まで回ったことが不変条件から分かる。
 - `i` は本体で書き換えられない。本体の `i = ...` と `&i` は `K0203`（`let` への代入と同じコード）。`decreases` を書くのは構文エラーにする（測度は自動で、別の測度を書く理由がない）。
 - `if true { ... }` は、`i` と境界の変数のスコープをループの中に限るためのもの。同じ名前の `for` を続けて書ける。入れ子の `for` で同じ名前を使うと、シャドーイングの禁止（`K0205`）でエラーになる。
-- 境界の変数は `__for_lo_行_列` の形で、利用者のコードと衝突しない。反例の表示からは外す。
+- 境界の変数の名前は `$lo_行_列` の形で、利用者は書けない（[ADR 0103](0103-names-of-the-compiler.md)）。反例の表示からは外す。
 - `for` は文の先頭で `for 名前 in` と続くときだけ特別扱いする語で、予約語は増やさない（[互換性の約束](../07-compatibility.md)）。
 - 逆順や刻み幅のある範囲、配列の要素を直接回す形は入れない。要るときは `while` で書く。
 

@@ -1,0 +1,23 @@
+// A name in the generated C can be read back, so no two names share one
+// spelling (ADR 0103).
+import "github.com/keilang/kei-lang/compiler/gen"
+
+property reads_back(s: Str) {
+    assert gen.kei_ident(gen.c_ident(s)) == s
+}
+
+// the same for names with many `_`, `x` and digits in them
+property reads_back_escapes(ds: [Int]) {
+    let s = spell(ds)
+    assert gen.kei_ident(gen.c_ident(s)) == s
+}
+
+fn spell(ds: [Int]) -> Str {
+    let parts = ["_", "x", "5", "f", "_x5f_", "_x2e_", ".", "@", "<", "a"]
+    var s = ""
+    for i in 0..len(ds) {
+        let k = ds[i] % 10
+        s = s + parts[if k < 0 { 0 - k } else { k }]
+    }
+    return s
+}

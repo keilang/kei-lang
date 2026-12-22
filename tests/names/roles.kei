@@ -1,0 +1,347 @@
+// Names that mean something in C, in the runtime or in what the compiler
+// makes up, in every role a program can give a name: none of them may
+// change what the program does (ADR 0103).
+import "std/arrays"
+
+// ---- locals and parameters
+
+fn locals(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == x + 12
+{
+    let int = x + 1
+    let NULL = int + 1
+    let linux = NULL + 1
+    let errno = linux + 1
+    let result = errno + 1
+    let self = result + 1
+    let __try1 = self + 1
+    let __place1 = __try1 + 1
+    let v_x = __place1 + 1
+    let kl_result = v_x + 1
+    let a_x2e_b = kl_result + 1
+    let _ = a_x2e_b + 1
+    return _
+}
+
+fn params(static: Int, EOF: Int, self: Int, v_static: Int, a_x2e_b: Int, x__box1: Int) -> Int
+    requires 0 <= static && static < 10 && 0 <= EOF && EOF < 10 && 0 <= self && self < 10
+    requires 0 <= v_static && v_static < 10 && 0 <= a_x2e_b && a_x2e_b < 10 && 0 <= x__box1 && x__box1 < 10
+    ensures result == static + EOF + self + v_static + a_x2e_b + x__box1
+{
+    return static + EOF + self + v_static + a_x2e_b + x__box1
+}
+
+fn vars(n: Int) -> Int
+    requires 0 <= n && n < 100
+    ensures result == 3 * n
+{
+    var double = 0
+    var stdin = 0
+    var __for_i = 0
+    for register in 0..n
+        invariant double == register && stdin == register && __for_i == register
+    {
+        double = double + 1
+        stdin = stdin + 1
+        __for_i = __for_i + 1
+    }
+    return double + stdin + __for_i
+}
+
+// `p.xs[i] = v` keeps `p.xs` in a local that the compiler makes
+struct Box { xs: [Int] }
+
+fn arrays_of(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == x + 9
+{
+    var free = Box { xs: [0, 1] }
+    var __place1 = [2]
+    free.xs[0] = x
+    __place1[0] = 9
+    let __place2 = free.xs[0]
+    free.xs[1] = __place2
+    return free.xs[1] + __place1[0]
+}
+
+// a copy that is read after the array it was made of has changed
+fn kept(n: Int) -> Int
+    requires 0 <= n && n < 100
+    ensures result == n
+{
+    var b = Box { xs: [n, 2, 3] }
+    let __placeholder = b.xs
+    b.xs[0] = 9
+    b.xs = push(b.xs, 5)
+    return __placeholder[0]
+}
+
+// `result` is the return value in `ensures` only
+fn bump(inout result: Int)
+    requires result < 100
+    ensures result == old(result) + 1
+{
+    result = result + 1
+}
+
+fn take(inout old_x: Int, inout pp_x: Int) -> Int
+    requires 0 <= old_x && old_x < 100 && 0 <= pp_x && pp_x < 100
+    ensures old_x == old(pp_x) && pp_x == old(old_x) && result == old(old_x) + old(pp_x)
+{
+    let vo_x = old_x
+    old_x = pp_x
+    pp_x = vo_x
+    return old_x + pp_x
+}
+
+// ---- quantifiers, patterns, captured values
+
+fn all_small(xs: [Int]) -> Bool
+    ensures result == (forall int in 0..len(xs): xs[int] < 10)
+{
+    for i in 0..len(xs)
+        invariant forall __q in 0..i: xs[__q] < 10
+    {
+        if xs[i] >= 10 {
+            return false
+        }
+    }
+    return true
+}
+
+fn unwrap(o: Option<Int>, p: Option<Int>) -> Int
+    ensures result == (match o { Some(NULL) => NULL, None => match p { Some(linux) => linux, None => 0 } })
+{
+    match o {
+        Some(int) => {
+            return int
+        }
+        None => {
+            match p {
+                Some(__try1) => {
+                    return __try1
+                }
+                None => {
+                    return 0
+                }
+            }
+        }
+    }
+}
+
+fn first(xs: [Int]) -> Option<Int>
+    ensures len(xs) == 0 ==> result is None
+{
+    return if len(xs) > 0 { Some(xs[0]) } else { None }
+}
+
+fn sum_of(xs: [Int], ys: [Int]) -> Option<Int> {
+    let __try1 = first(xs)?
+    let __try2 = first(ys)?
+    if __try1 < -1000 || __try1 > 1000 || __try2 < -1000 || __try2 > 1000 {
+        return None
+    }
+    return Some(__try1 * 10 + __try2)
+}
+
+fn capped(xs: [Int], double: Int, f__c0: Int) -> [Int]
+    ensures len(result) == len(xs)
+{
+    let ys = arrays.map(xs, fn(int: Int) -> Int { return if int < double { int } else { double } })
+    return arrays.map(ys, fn(result: Int) -> Int { return if result < f__c0 { f__c0 } else { result } })
+}
+
+// ---- fields, variants, types and functions
+
+struct NULL {
+    int: Int,
+    NULL: Int,
+    tag: Int,
+    result: Int,
+}
+
+struct T_x2e_b {
+    default: NULL,
+    list: [Int],
+}
+
+enum Shape {
+    leaf,
+    EOF(size_t),
+    k_leaf(size_t, Int),
+    node__0(Option<Int>, size_t),
+}
+
+type size_t = Int where 0 <= self && self < 1000
+
+type Even = Int where exists self in 0..self: self == 2
+
+type Word = Str where forall self in 0..len(self): self < 8
+
+fn fields(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == 4 * x + 6
+{
+    var r = T_x2e_b { default: NULL { int: x, NULL: x, tag: x, result: x }, list: [0, 5] }
+    r.default.NULL = x + 1
+    r.list[0] = r.default.int
+    let s = r.default with { tag = x }
+    return r.list[0] + r.list[1] + s.NULL + s.tag + s.result
+}
+
+fn weigh(t: Shape) -> Int
+    ensures t is leaf ==> result == 0
+{
+    match t {
+        leaf => {
+            return 0
+        }
+        EOF(errno) => {
+            return errno
+        }
+        k_leaf(int, stdin) => {
+            return if stdin == 3 { int } else { 0 }
+        }
+        node__0(o, w) => {
+            return unwrap(o, Some(w))
+        }
+    }
+}
+
+// a function and a type may share a name
+fn NULL(x: size_t) -> size_t
+    requires x < 999
+    ensures result == x + 1
+{
+    return x + 1
+}
+
+fn f(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == x + 1
+{
+    return x + 1
+}
+
+fn f__body(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == f(x) + 1
+{
+    return f(x) + 1
+}
+
+fn f__pre(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == f__body(x) + 1
+{
+    return f__body(x) + 1
+}
+
+fn malloc(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == f__pre(x) + 1
+{
+    return f__pre(x) + 1
+}
+
+fn a_x2e_b(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == malloc(x) + 1
+{
+    return malloc(x) + 1
+}
+
+// functions taken as values: the compiler makes `pre_of_half` of `half`
+fn half(x: Int) -> Int
+    requires x % 2 == 0
+    ensures result * 2 == x
+{
+    return x / 2
+}
+
+fn pre_of_half(x: Int) -> Bool {
+    return x == 7
+}
+
+fn app(g: fn(Int) -> Int, x: Int) -> Int
+    requires pre(g, x)
+    ensures result == g(x)
+{
+    return g(x)
+}
+
+fn values(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == x
+{
+    return app(half, 2 * x)
+}
+
+fn lambda_0_0(x: Int) -> Int {
+    return if x < 5 { x } else { 5 }
+}
+
+struct Pair<int> {
+    int: int,
+    void: int,
+}
+
+fn swap<Int_>(p: Pair<Int_>) -> Pair<Int_>
+    ensures result.int == p.void && result.void == p.int
+{
+    return Pair { int: p.void, void: p.int }
+}
+
+fn spawned(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == x + 1
+{
+    var out = 0
+    scope int {
+        let main = int.spawn(f, x)
+        out = main.await
+    }
+    return out
+}
+
+example shown {
+    let int = locals(1)
+    assert int == 13
+}
+
+property doubled(__x: Int) {
+    assert app(lambda_0_0, __x) <= 5
+}
+
+fn main(io: Io) {
+    println(io, locals(1))
+    println(io, params(1, 2, 3, 4, 5, 6))
+    println(io, vars(3) + arrays_of(1))
+    println(io, kept(1))
+    var a = 5
+    var b = 7
+    bump(&a)
+    let sum = take(&a, &b)
+    println(io, a * 100 + b * 10 + sum)
+    println(io, if all_small([1, 2]) && !all_small([1, 20]) { 1 } else { 0 })
+    println(io, unwrap(Some(3), None) + unwrap(None, Some(4)))
+    println(io, unwrap(sum_of([1], [2]), None))
+    let ys = capped([1, 5, 9], 7, 2)
+    for i in 0..len(ys) {
+        println(io, ys[i])
+    }
+    println(io, fields(3))
+    println(io, weigh(node__0(Some(8), 1)))
+    println(io, weigh(EOF(9)))
+    println(io, weigh(k_leaf(2, 3)))
+    println(io, weigh(leaf))
+    println(io, NULL(3) + a_x2e_b(1))
+    println(io, values(4) + (if pre_of_half(7) { 1 } else { 0 }) + lambda_0_0(9))
+    let p = swap(Pair { int: 1, void: 2 })
+    println(io, p.int * 10 + p.void)
+    println(io, spawned(3))
+    let e: Even = 4
+    let w: Word = "word"
+    println(io, w + to_str(e))
+}

@@ -2095,7 +2095,7 @@ fn outcome_text(o: json.Json) -> Str {
         }
         None => {}
     }
-    return demangle(compact(jfield(o, "returned")))
+    return compact(jfield(o, "returned"))
 }
 
 // `{"x": 1, "y": true}` as `x = 1, y = true`.
@@ -2111,76 +2111,15 @@ fn args_text(v: json.Json) -> Str {
                 if i > 0 {
                     s = s + ", "
                 }
-                s = s + ms[i].key + " = " + demangle(compact(ms[i].value))
+                s = s + ms[i].key + " = " + compact(ms[i].value)
                 i = i + 1
             }
             return s
         }
         _ => {
-            return demangle(compact(v))
+            return compact(v)
         }
     }
-}
-
-fn hex_digit_value(c: Int) -> Int
-    ensures -1 <= result && result <= 15
-{
-    if '0' <= c && c <= '9' {
-        return c - '0'
-    }
-    if 'a' <= c && c <= 'f' {
-        return c - 'a' + 10
-    }
-    if 'A' <= c && c <= 'F' {
-        return c - 'A' + 10
-    }
-    return -1
-}
-
-// Variant and type names as Kei writes them: the test harness prints C
-// identifiers (`std_x2f_core_x2e_Some_x3c_Int_x3e_` is `std/core.Some<Int>`).
-fn demangle(s: Str) -> Str {
-    if len(s) >= big() {
-        return s
-    }
-    var out = ""
-    var run = 0
-    var i = 0
-    while i < len(s)
-        invariant 0 <= run && run <= i
-        decreases len(s) - i
-    {
-        if s[i] == '_' && i + 5 <= len(s) && s[i + 1] == 'x' && s[i + 4] == '_' {
-            let h = hex_digit_value(s[i + 2])
-            let l = hex_digit_value(s[i + 3])
-            if h >= 0 && l >= 0 && 33 <= h * 16 + l && h * 16 + l <= 126 {
-                out = out + substr(s, run, i) + chr_of(h * 16 + l)
-                i = i + 5
-                run = i
-            } else {
-                i = i + 1
-            }
-        } else {
-            i = i + 1
-        }
-    }
-    if run >= len(s) {
-        return out
-    }
-    return out + substr(s, run, len(s))
-}
-
-// The one-character text of a printable ASCII code.
-fn chr_of(c: Int) -> Str {
-    let table = "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
-    if c < 33 || c > 126 {
-        return ""
-    }
-    let k = c - 33
-    if 0 <= k && k < len(table) {
-        return substr(table, k, k + 1)
-    }
-    return ""
 }
 
 // The first n characters of s (UTF-8) and whether that is all of it.
@@ -2212,55 +2151,13 @@ fn clip(s0: Str) -> Str {
     return head + "…"
 }
 
-// A value for JSON, with names as Kei writes them: kept when short, else
-// its text cut to 1000 characters.
+// A value for JSON: kept when short, else its text cut to 1000 characters.
 fn clip_json(v: json.Json) -> json.Json {
     let t = compact(v)
     if len(t) <= 1000 {
-        return kei_names(v, 64)
-    }
-    return json.Obj([member("truncated", text(demangle(first_chars(t, 1000))))])
-}
-
-fn kei_names(v: json.Json, fuel: Int) -> json.Json
-    requires 0 <= fuel
-    decreases fuel
-{
-    if fuel == 0 {
         return v
     }
-    match v {
-        json.Text(s) => {
-            return json.Text(demangle(s))
-        }
-        json.Arr(xs) => {
-            var out = xs
-            var i = 0
-            while i < len(out)
-                invariant 0 <= i
-                decreases len(out) - i
-            {
-                out[i] = kei_names(out[i], fuel - 1)
-                i = i + 1
-            }
-            return json.Arr(out)
-        }
-        json.Obj(ms) => {
-            var out = ms
-            var i = 0
-            while i < len(out)
-                invariant 0 <= i
-                decreases len(out) - i
-            {
-                out[i] = member(demangle(out[i].key), kei_names(out[i].value, fuel - 1))
-                i = i + 1
-            }
-            return json.Obj(out)
-        }
-        _ => {
-            return v
-        }
-    }
+    return json.Obj([member("truncated", text(first_chars(t, 1000)))])
 }
 
 // A function's name without its package.

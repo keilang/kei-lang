@@ -61,10 +61,10 @@ pub struct Cg {
     cur: Int,
     // array variables hoisted to unique (rc == 1) for an enclosing while loop
     unique_vars: [Str],
-    // `x.f[i] = v` is written `var __placeN = x.f; __placeN[i] = v; x.f =
-    // __placeN` (parse assign_target): __placeN takes over the reference x.f
-    // holds until it is written back, so the element is set in place
-    // instead of in a copy of the array. Each entry is "PLACE=X.F".
+    // `x.f[i] = v` is written `var $placeN = x.f; $placeN[i] = v;
+    // x.f = $placeN` (parse assign_path): $placeN takes over the
+    // reference x.f holds until it is written back, so the element is set in
+    // place instead of in a copy of the array. Each entry is "PLACE=X.F".
     taken: [Str],
     // the result types of the tasks in scope (by name)
     tasks: Frame,
@@ -102,162 +102,6 @@ fn ce(c: Str, t: Str) -> CE {
 
 fn frame() -> Frame {
     return Frame { names: array(0, ""), tys: array(0, "") }
-}
-
-// ---- names
-
-// A byte that may appear in a C identifier.
-spec fn ident_byte(c: Int) -> Bool {
-    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '_'
-}
-
-// Every byte of s may appear in a C identifier.
-pub spec fn c_safe(s: Str) -> Bool {
-    return forall i in 0..len(s): ident_byte(s[i])
-}
-
-fn hex_digit(d: Int) -> Str
-    ensures len(result) == 1 && c_safe(result)
-{
-    if 0 <= d && d < 10 {
-        return from_byte('0' + d)
-    }
-    if 10 <= d && d < 16 {
-        return from_byte('a' + d - 10)
-    }
-    return "0"
-}
-
-// The hex digits of a non-negative number, without leading zeros.
-fn hex(v: Int) -> Str
-    ensures c_safe(result)
-{
-    if v <= 0 {
-        return "0"
-    }
-    var o = ""
-    var x = v
-    while x > 0
-        invariant x >= 0 && c_safe(o)
-        decreases x
-    {
-        o = hex_digit(x % 16) + o
-        x = x / 16
-    }
-    return o
-}
-
-// A (possibly package-qualified) name as a C identifier fragment, like
-// names::c_ident: other characters become `_x<hex code point>_`.
-pub fn c_ident(s: Str) -> Str
-    ensures c_safe(result)
-{
-    var o = ""
-    var i = 0
-    while i < len(s)
-        invariant 0 <= i && i <= len(s) && c_safe(o)
-        decreases len(s) - i
-    {
-        let b = s[i]
-        if ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9') || b == '_' {
-            o = o + from_byte(b)
-            i = i + 1
-        } else {
-            // decode one UTF-8 character
-            var cp = b
-            var n = 1
-            if b >= 240 {
-                cp = b - 240
-                n = 4
-            } else if b >= 224 {
-                cp = b - 224
-                n = 3
-            } else if b >= 192 {
-                cp = b - 192
-                n = 2
-            }
-            var k = 1
-            while k < n && i + k < len(s)
-                invariant 1 <= k && k <= 4 && i + k <= len(s) && cp >= 0 && cp < 1073741824
-                decreases n - k
-            {
-                if cp < 1000000 {
-                    cp = cp * 64 + s[i + k] % 64
-                }
-                k = k + 1
-            }
-            o = o + "_x" + hex(cp) + "_"
-            i = i + k
-        }
-    }
-    return o
-}
-
-// Rename every global name to its C identifier fragment, like c_program.
-fn c_names(p: parse.P) -> parse.P {
-    var q = p
-    var nodes = q.nodes
-    q.nodes = array(0, parse.node(p, -1))
-    var k = 0
-    while k < len(nodes)
-        invariant 0 <= k
-        decreases len(nodes) - k
-    {
-        let n = nodes[k]
-        if global_name(n.kind, n.text) {
-            var c = c_ident(n.text)
-            if n.kind == "ty" {
-                c = c_type(n.text, len(n.text))
-            }
-            if c != n.text {
-                var m = n
-                m.text = c
-                nodes[k] = m
-            }
-        }
-        k = k + 1
-    }
-    // `Secret<T>` is erased: `declassify(x)` is the value itself
-    var d = 0
-    while d < len(nodes)
-        invariant 0 <= d
-        decreases len(nodes) - d
-    {
-        let n = nodes[d]
-        if n.kind == "call" && n.text == "declassify" && len(n.kids) == 1 && 0 <= n.kids[0] && n.kids[0] < len(nodes) {
-            nodes[d] = nodes[n.kids[0]]
-        }
-        d = d + 1
-    }
-    q.nodes = nodes
-    return q
-}
-
-// A type written as text (a monomorphized instance writes its type
-// arguments so, as in `Option<[Int]>`'s payload `[Int]`) with the names in
-// it made C identifiers: an array type stays one.
-fn c_type(t: Str, fuel: Int) -> Str
-    requires fuel >= 0
-    decreases fuel
-{
-    if is_array(t) && fuel > 0 {
-        return "[" + c_type(substr(t, 1, len(t) - 1), fuel - 1) + "]"
-    }
-    if is_chan(t) && len(t) >= 6 && fuel > 0 {
-        return substr(t, 0, 5) + c_type(chan_elem(t), fuel - 1) + ">"
-    }
-    if !global_name("ty", t) {
-        return t
-    }
-    return c_ident(t)
-}
-
-fn global_name(kind: Str, text: Str) -> Bool {
-    if kind == "ty" {
-        return !(text == "Int" || text == "Bool" || is_cap(text) || text == "Str" || text == "()")
-    }
-    return kind == "fn" || kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "variant" || kind == "is"
-        || kind == "pat" || kind == "var" || kind == "inout" || kind == "call" || kind == "recv" || kind == "await"
 }
 
 // ---- building the program
@@ -487,15 +331,14 @@ fn elem(t: Str) -> Str {
 }
 
 // A box (ADR 0010, 0079): the payload of a recursive type is the alias
-// `__box<T>` of a one-element array, which `base` resolves to `^T`. It is
+// `$box<T>` of a one-element array, which `base` resolves to `^T`. It is
 // laid out apart from arrays, as a reference count and the value alone.
 fn is_box(t: Str) -> Bool {
     return len(t) >= 2 && t[0] == '^'
 }
 
 fn is_box_alias(n: Str, b: Str) -> Bool {
-    // `__box<` as a C identifier fragment (c_names)
-    return is_array(b) && has_sub(n, "__box_x3c_")
+    return is_array(b) && has_sub(n, c_ident("$box<"))
 }
 
 // Resolve refinement aliases (structurally), at most `fuel` steps. A loop,
@@ -655,19 +498,22 @@ fn tid_f(g: Prog, t: Str, fuel: Int) -> Str
     }
     if is_array(b) {
         if fuel == 0 {
-            return "arr_"
+            return "a_"
         }
-        return "arr_" + tid_f(g, elem(b), fuel - 1)
+        return "a_" + tid_f(g, elem(b), fuel - 1)
     }
     if is_box(b) {
         if fuel == 0 {
-            return "box_"
+            return "b_"
         }
-        return "box_" + tid_f(g, elem(b), fuel - 1)
+        return "b_" + tid_f(g, elem(b), fuel - 1)
     }
-    return b
+    return "n_" + b
 }
 
+// The id of a type in the names of what handles its values: `int`, `bool`,
+// `str`, `f64` or `unit`, `a_ID` for an array of the type ID, `b_ID` for a
+// box, and `n_X` for the struct or enum X. No two types share one.
 fn tid(g: Prog, t: Str) -> Str {
     return tid_f(g, t, len(t))
 }
@@ -698,7 +544,7 @@ pub fn cty(g: Prog, t: Str) -> Str {
     if is_chan(b) {
         return "kei_chan *"
     }
-    return "k_" + b
+    return "kt_" + b
 }
 
 fn field_type(g: Prog, t: Str, f: Str) -> Str {
@@ -880,7 +726,7 @@ fn share(g: Prog, code: Str, t: Str) -> Str {
     if b == "Int" || b == "Bool" || b == "Io" || b == "()" {
         return code
     }
-    return "ks_" + b + "(" + code + ")"
+    return "ks_" + tid(g, b) + "(" + code + ")"
 }
 
 // The C statement that drops one reference held by `code`, or "".
@@ -911,7 +757,7 @@ fn release(g: Prog, code: Str, t: Str) -> Str {
     if b == "Int" || b == "Bool" || b == "Io" || b == "()" {
         return ""
     }
-    return "kr_" + b + "(" + code + ");"
+    return "kr_" + tid(g, b) + "(" + code + ");"
 }
 
 fn is_place(n: parse.Node) -> Bool {
@@ -996,7 +842,7 @@ fn borrow(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     if g.no_hoist > 0 || is_place(n) || !has_rc(g.prog, r.t) || n.kind == "var" || n.kind == "inout" || n.kind == "str" {
         return r
     }
-    let name = fresh(&g, "k_t")
+    let name = fresh(&g, "kl_t")
     g.temps = add(g.temps, name, r.t)
     return ce("(" + name + " = " + r.c + ")", r.t)
 }
@@ -1205,12 +1051,6 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         return ce("KEI_LIT(" + c_str(n.text) + ", " + to_str(len(n.text)) + ")", "Str")
     }
     if n.kind == "var" {
-        if n.text == "result" {
-            return ce("k_result", lookup(g, "result"))
-        }
-        if n.text == "self" {
-            return ce("k_self", lookup(g, "self"))
-        }
         if !in_scope(g, n.text) && variant_enum(g.prog, n.text) >= 0 {
             let r = call(&g, k, n.text, array(0, 0), inspec, fuel)
             return r
@@ -1271,7 +1111,9 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         return ce(binop_c(op, a.c, b.c, !inspec && g.checked, ln), t)
     }
     if n.kind == "forall" || n.kind == "exists" {
-        let ok = fresh(&g, "k_q")
+        let ok = fresh(&g, "kl_q")
+        let at = fresh(&g, "kl_i")
+        let end = fresh(&g, "kl_n")
         let lo = expr(&g, x, true, f)
         let hi = expr(&g, kid(n, 1), true, f)
         let v = n.text
@@ -1280,15 +1122,15 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         let body = expr(&g, kid(n, 2), true, f)
         g.no_hoist = shallower(g.no_hoist)
         pop_scope(&g)
-        if n.kind == "forall" {
-            return ce("({ bool " + ok + " = true; for (int64_t v_" + v + " = " + lo.c + "; " + ok + " && v_" + v + " < " + hi.c + "; v_" + v
-                + "++) { if (!" + body.c + ") " + ok + " = false; } " + ok + "; })", "Bool")
-        }
-        return ce("({ bool " + ok + " = false; for (int64_t v_" + v + " = " + lo.c + "; !" + ok + " && v_" + v + " < " + hi.c + "; v_" + v
-            + "++) { if (" + body.c + ") " + ok + " = true; } " + ok + "; })", "Bool")
+        // the bounds are outside the scope of the variable, which may have
+        // the name of one that they read
+        let all = n.kind == "forall"
+        let loop = "for (int64_t " + at + " = " + lo.c + ", " + end + " = " + hi.c + "; " + (if all { "" } else { "!" }) + ok + " && " + at + " < " + end + "; " + at
+            + "++) { int64_t v_" + v + " = " + at + "; if (" + (if all { "!" } else { "" }) + body.c + ") " + ok + " = " + (if all { "false" } else { "true" }) + "; } "
+        return ce("({ bool " + ok + " = " + (if all { "true" } else { "false" }) + "; " + loop + ok + "; })", "Bool")
     }
     if n.kind == "array" {
-        let t = fresh(&g, "k_a")
+        let t = fresh(&g, "kl_a")
         var parts = array(0, "")
         var et = "Int"
         var i = 0
@@ -1369,7 +1211,7 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     }
     if n.kind == "field" {
         let a = borrow(&g, x, inspec, f)
-        return ce("(" + a.c + ")." + n.text, field_type(g.prog, a.t, n.text))
+        return ce("(" + a.c + ").f_" + n.text, field_type(g.prog, a.t, n.text))
     }
     if n.kind == "with" {
         let r = expr_with(&g, n, inspec, f)
@@ -1401,14 +1243,14 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
                 if parts != "" {
                     parts = parts + ", "
                 }
-                parts = parts + "." + fs[i].name + " = " + r.c
+                parts = parts + ".f_" + fs[i].name + " = " + r.c
                 i = i + 1
             }
         }
         if parts == "" {
             parts = "._dummy = 0"
         }
-        return ce("((k_" + n.text + "){ " + parts + " })", n.text)
+        return ce("((kt_" + n.text + "){ " + parts + " })", n.text)
     }
     if n.kind == "is" {
         let a = borrow(&g, x, inspec, f)
@@ -1422,8 +1264,8 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     if n.kind == "match" {
         let s = borrow(&g, x, inspec, f)
         let ei = find_enum(g.prog, base(g.prog, s.t))
-        let m = fresh(&g, "k_m")
-        let r = fresh(&g, "k_r")
+        let m = fresh(&g, "kl_m")
+        let r = fresh(&g, "kl_r")
         var conds = array(0, "")
         var bodies = array(0, "")
         var out_t = "Int"
@@ -1513,7 +1355,7 @@ fn pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
         decreases len(p.kids) - i
     {
         out.binds = add(out.binds, nd(g, p.kids[i]).text, v.fields[i])
-        out.srcs = push(out.srcs, m + "." + p.text + "__" + to_str(i))
+        out.srcs = push(out.srcs, m + "." + payload(p.text, i))
         i = i + 1
     }
     return out
@@ -1521,7 +1363,7 @@ fn pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
 
 // A fixed-width integer builtin (ADR 0017, 0030): the operation and the
 // kind, or "" for none. Names are C identifiers here: `rotr<U32>` arrives
-// as `rotr_x3c_U32_x3e_`.
+// as c_ident writes it.
 struct Fixed { op: Str, kind: Str }
 
 fn fixed_builtin(name: Str) -> Fixed {
@@ -1537,6 +1379,10 @@ fn fixed_builtin(name: Str) -> Fixed {
     if name == "wrap_i32" {
         return Fixed { op: "wrap", kind: "I32" }
     }
+    // the others are instances: their names end in `>`
+    if !has_suffix(name, c_ident(">")) {
+        return Fixed { op: "", kind: "" }
+    }
     let ops = ["wrapping_add", "wrapping_sub", "wrapping_mul", "bit_and", "bit_or", "bit_xor", "bit_not", "shl", "shr", "rotl", "rotr"]
     let kinds = ["Byte", "U16", "U32", "I32", "U64"]
     var i = 0
@@ -1549,7 +1395,7 @@ fn fixed_builtin(name: Str) -> Fixed {
             invariant 0 <= j && j <= len(kinds)
             decreases len(kinds) - j
         {
-            if name == ops[i] + "_x3c_" + kinds[j] + "_x3e_" {
+            if name == c_ident(ops[i] + "<" + kinds[j] + ">") {
                 return Fixed { op: ops[i], kind: kinds[j] }
             }
             j = j + 1
@@ -1738,7 +1584,7 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         let r = expr(&g, a0, inspec, f)
         let an = nd(g, a0)
         if an.kind == "var" {
-            return ce("kei_old_" + an.text, r.t)
+            return ce("vo_" + an.text, r.t)
         }
     }
     let fx = fixed_builtin(name)
@@ -1760,13 +1606,13 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         // a hash of a base type (L7b), as std/intmap and std/strmap hash
         let x = borrow(&g, a0, inspec, f)
         if name == "__hash_str" {
-            return ce("({ kei_arr *k_hs = " + x.c
-                + "; uint64_t k_h = 0; for (int64_t k_i = 0; k_i < k_hs->len; k_i++) k_h = k_h * 1000003u + k_hs->data[k_i] + 1u; (int64_t)(k_h % 2147483647u); })", "Int")
+            return ce("({ kei_arr *kl_hs = " + x.c
+                + "; uint64_t kl_h = 0; for (int64_t kl_i = 0; kl_i < kl_hs->len; kl_i++) kl_h = kl_h * 1000003u + kl_hs->data[kl_i] + 1u; (int64_t)(kl_h % 2147483647u); })", "Int")
         }
         if name == "__hash_bool" {
             return ce("((" + x.c + ") ? INT64_C(1) : INT64_C(0))", "Int")
         }
-        return ce("({ int64_t k_m = (" + x.c + ") % INT64_C(2147483647); if (k_m < 0) k_m += INT64_C(2147483647); k_m * INT64_C(48271) % INT64_C(2147483647); })", "Int")
+        return ce("({ int64_t kl_m = (" + x.c + ") % INT64_C(2147483647); if (kl_m < 0) kl_m += INT64_C(2147483647); kl_m * INT64_C(48271) % INT64_C(2147483647); })", "Int")
     }
     if name == "__show_str" || name == "__show_bool" || name == "__show_f64" || name == "__show_u64" {
         // `to_str` of a base type other than Int (L7b)
@@ -1781,9 +1627,9 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         if name == "__str_le" {
             last = "<="
         }
-        return ce("({ kei_arr *k_x = " + x.c + ", *k_y = " + y.c
-            + "; int64_t k_n = k_x->len < k_y->len ? k_x->len : k_y->len; int k_c = k_n ? memcmp(k_x->data, k_y->data, (size_t)k_n) : 0; k_c < 0 || (k_c == 0 && k_x->len "
-            + last + " k_y->len); })", "Bool")
+        return ce("({ kei_arr *kl_x = " + x.c + ", *kl_y = " + y.c
+            + "; int64_t kl_n = kl_x->len < kl_y->len ? kl_x->len : kl_y->len; int kl_c = kl_n ? memcmp(kl_x->data, kl_y->data, (size_t)kl_n) : 0; kl_c < 0 || (kl_c == 0 && kl_x->len "
+            + last + " kl_y->len); })", "Bool")
     }
     if is_f64_builtin(name) {
         let checked = !inspec && g.checked
@@ -1835,7 +1681,7 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
     if name == "push" {
         let a = borrow(&g, a0, inspec, f)
         let v = owned(&g, a1, inspec, f)
-        let tv = fresh(&g, "k_v")
+        let tv = fresh(&g, "kl_v")
         var se = "0"
         if has_rc(g.prog, v.t) {
             se = "kse_" + tid(g.prog, v.t)
@@ -1867,10 +1713,10 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         let nn0 = borrow(&g, a0, inspec, f)
         let v = owned(&g, a1, inspec, f)
         let ct = cty(g.prog, v.t)
-        let t = fresh(&g, "k_a")
-        let nn = fresh(&g, "k_n")
-        let vv = fresh(&g, "k_v")
-        let i = fresh(&g, "k_i")
+        let t = fresh(&g, "kl_a")
+        let nn = fresh(&g, "kl_n")
+        let vv = fresh(&g, "kl_v")
+        let i = fresh(&g, "kl_i")
         let shared = share(g.prog, vv, v.t)
         var drop = ""
         let r = release(g.prog, vv, v.t)
@@ -1909,10 +1755,10 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
                 let r = owned(&g, args[i], inspec, f)
                 c = r.c
             }
-            parts = parts + ", ." + name + "__" + to_str(i) + " = " + c
+            parts = parts + ", ." + payload(name, i) + " = " + c
             i = i + 1
         }
-        return ce("((k_" + e.name + "){ " + parts + " })", e.name)
+        return ce("((kt_" + e.name + "){ " + parts + " })", e.name)
     }
     let fi = find_fn(g.prog, name)
     var cargs = ""
@@ -1947,7 +1793,7 @@ fn box_lit(inout g: Cg, k: Int, e: Str, inspec: Bool, f: Int) -> Str
     if init != "" {
         return "KEI_CONST_BOX(" + ct + ", " + init + ")"
     }
-    let t = fresh(&g, "k_b")
+    let t = fresh(&g, "kl_b")
     return "({ kei_box *" + t + " = kei_box_alloc(sizeof(" + ct + ")); *(" + ct + " *)" + t + "->data = " + r.c + "; " + t + "; })"
 }
 
@@ -1967,7 +1813,7 @@ fn check(inout g: Cg, ind: Int, cond: Str, what: Str, ln: Int) {
 // The refinement predicate of a type, or "".
 fn refinement_check(g: Prog, t: Str) -> Str {
     if find_type(g, t) >= 0 && !is_box(base(g, t)) {
-        return "kt_" + t
+        return "kok_" + t
     }
     return ""
 }
@@ -1981,7 +1827,7 @@ fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
 {
     let ln = to_str(n.line)
     let b = owned(&g, kid(n, 0), inspec, f)
-    let t = fresh(&g, "k_w")
+    let t = fresh(&g, "kl_w")
     var s = "({ " + cty(g.prog, b.t) + " " + t + " = " + b.c + "; "
     var i = 1
     while i < len(n.kids)
@@ -1999,7 +1845,7 @@ fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
             let pn = nd(g, sn.kids[j])
             if pn.kind == "istep" {
                 let iv = borrow(&g, kid(pn, 0), inspec, f)
-                let ti = fresh(&g, "k_i")
+                let ti = fresh(&g, "kl_i")
                 s = s + "int64_t " + ti + " = " + iv.c + "; "
                 tis = push(tis, ti)
             } else {
@@ -2009,7 +1855,7 @@ fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
         }
         if m >= 0 {
             let v = owned(&g, sn.kids[m], inspec, f)
-            let tv = fresh(&g, "k_v")
+            let tv = fresh(&g, "kl_v")
             var lv = t
             var ty = b.t
             j = 0
@@ -2019,7 +1865,7 @@ fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
             {
                 let pn = nd(g, sn.kids[j])
                 if pn.kind == "fstep" {
-                    lv = "(" + lv + ")." + pn.text
+                    lv = "(" + lv + ").f_" + pn.text
                     ty = field_type(g.prog, ty, pn.text)
                 } else {
                     let e = elem(base(g.prog, ty))
@@ -2157,7 +2003,7 @@ fn stmts(inout g: Cg, fi: Int, block: Int, ind: Int, fuel: Int)
             decreases len(ends) - e
         {
             if ends[e] == i {
-                line(&g, ind, "kei_chan_body_done(&k_chs_" + chans[e] + ");")
+                line(&g, ind, "kei_chan_body_done(&kchs_" + chans[e] + ");")
             }
             e = e + 1
         }
@@ -2176,7 +2022,7 @@ fn spawned_lines(inout g: Cg, ind: Int, cs: [Str]) {
         invariant 0 <= i
         decreases len(cs) - i
     {
-        line(&g, ind, "kei_chan_body_spawned(&k_chs_" + cs[i] + ");")
+        line(&g, ind, "kei_chan_body_spawned(&kchs_" + cs[i] + ");")
         i = i + 1
     }
 }
@@ -2329,7 +2175,7 @@ fn push_code(inout g: Cg, place: Str, e: Str, arg: Int, ln: Int, fuel: Int) -> S
     requires fuel >= 0
 {
     let v = owned(&g, arg, false, fuel)
-    let tv = fresh(&g, "k_v")
+    let tv = fresh(&g, "kl_v")
     var se = "0"
     if has_rc(g.prog, e) {
         se = "kse_" + tid(g.prog, e)
@@ -2369,7 +2215,7 @@ fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
     }
     if s.kind == "scope" {
         line(&g, ind, "{")
-        line(&g, deeper(ind, 1), "kei_scope k_sc_" + s.text + " = {0};")
+        line(&g, deeper(ind, 1), "kei_scope ksc_" + s.text + " = {0};")
         let sf = len(cur_p(g).nodes)
         if starts_in(g, kid(s, 0), s.text, sf) {
             g.scope_body = s.text
@@ -2379,7 +2225,7 @@ fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
         return
     }
     if s.kind == "cancel" {
-        let sc_line = "kei_scope_cancel(&k_sc_" + nd(g, kid(s, 0)).text + ");"
+        let sc_line = "kei_scope_cancel(&ksc_" + nd(g, kid(s, 0)).text + ");"
         line(&g, ind, sc_line)
         return
     }
@@ -2432,12 +2278,12 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let x = kid(s, 0)
     let name = s.text
     let init = nd(g, kid(s, 1))
-    if has_prefix(name, "__place") && init.kind == "field" {
+    if is_place_local(name) && init.kind == "field" {
         let b = nd(g, kid(init, 0))
-        if b.kind == "var" && !has_prefix(b.text, "__place") {
+        if b.kind == "var" && !is_place_local(b.text) {
             let ft = field_type(g.prog, lookup(g, b.text), init.text)
             if is_array(base(g.prog, ft)) {
-                let decl = cty(g.prog, ft) + " v_" + name + " = v_" + b.text + "." + init.text + ";"
+                let decl = cty(g.prog, ft) + " v_" + name + " = v_" + b.text + ".f_" + init.text + ";"
                 emit(&g, ind, decl)
                 bind(&g, name, ft)
                 g.taken = push(g.taken, name + "=" + b.text + "." + init.text)
@@ -2460,7 +2306,7 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     }
     let a1382_1 = cty(g.prog, t) + " v_" + name + " = " + v.c + ";"
     emit(&g, ind, a1382_1)
-    type_checks(&g, ind, t, "v_" + name, "`" + name + "` satisfies its type", ln)
+    type_checks(&g, ind, t, "v_" + name, "`" + kei_ident(name) + "` satisfies its type", ln)
     bind(&g, name, t)
     own_local(&g, name, t)
     return
@@ -2516,19 +2362,19 @@ fn stmt_assign(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
             emit_str_append(&g, ind, "v_" + name, ops[i], ln, f)
             i = i + 1
         }
-        type_checks(&g, ind, t, "v_" + name, "`" + name + "` satisfies its type", ln)
+        type_checks(&g, ind, t, "v_" + name, "`" + kei_ident(name) + "` satisfies its type", ln)
         return
     }
     let v = owned(&g, x, false, f)
     let r = release(g.prog, "v_" + name, t)
     if r != "" {
-        let tv = fresh(&g, "k_v")
+        let tv = fresh(&g, "kl_v")
         let a1407_1 = "{ " + cty(g.prog, t) + " " + tv + " = " + v.c + "; " + r + " v_" + name + " = " + tv + "; }"
         emit(&g, ind, a1407_1)
     } else {
         emit(&g, ind, "v_" + name + " = " + v.c + ";")
     }
-    type_checks(&g, ind, t, "v_" + name, "`" + name + "` satisfies its type", ln)
+    type_checks(&g, ind, t, "v_" + name, "`" + kei_ident(name) + "` satisfies its type", ln)
     return
 }
 
@@ -2543,12 +2389,12 @@ fn stmt_assign_index(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let t = lookup(g, name)
     let e = elem(base(g.prog, t))
     let ct = cty(g.prog, e)
-    let ti = fresh(&g, "k_i")
-    let tv = fresh(&g, "k_v")
+    let ti = fresh(&g, "kl_i")
+    let tv = fresh(&g, "kl_v")
     let temps = declare_temps(&g, ind)
     line(&g, ind, "{ int64_t " + ti + " = " + i.c + "; " + ct + " " + tv + " = " + v.c + ";")
     release_list(&g, deeper(ind, 1), temps)
-    type_checks(&g, deeper(ind, 1), e, tv, "element of `" + name + "` satisfies its type", ln)
+    type_checks(&g, deeper(ind, 1), e, tv, "element of `" + kei_ident(name) + "` satisfies its type", ln)
     var se = "0"
     if has_rc(g.prog, e) {
         se = "kse_" + tid(g.prog, e)
@@ -2574,7 +2420,7 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let field = s.aux
     let fk = field_append_kind(g, name, field, x)
     let ft = field_type(g.prog, lookup(g, name), field)
-    let place = "v_" + name + "." + field
+    let place = "v_" + name + ".f_" + field
     if fk == 1 {
         let arg = kid(nd(g, x), 1)
         let a1446_1 = elem(base(g.prog, ft))
@@ -2616,7 +2462,7 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         r = ""
     }
     if r != "" {
-        let tv = fresh(&g, "k_v")
+        let tv = fresh(&g, "kl_v")
         let a1461_1 = "{ " + cty(g.prog, ft) + " " + tv + " = " + v.c + "; " + r + " " + place + " = " + tv + "; }"
         emit(&g, ind, a1461_1)
     } else {
@@ -2634,7 +2480,7 @@ fn stmt_if(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let x = kid(s, 0)
     let name = s.text
     let c = borrow(&g, x, false, f)
-    let kc = fresh(&g, "k_c")
+    let kc = fresh(&g, "kl_c")
     line(&g, ind, "{")
     let temps = declare_temps(&g, deeper(ind, 1))
     line(&g, deeper(ind, 1), "bool " + kc + " = " + c.c + ";")
@@ -2661,7 +2507,7 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let name = s.text
     let sc = expr(&g, x, false, f)
     let ei = find_enum(g.prog, base(g.prog, sc.t))
-    let m = fresh(&g, "k_m")
+    let m = fresh(&g, "kl_m")
     let temps = declare_temps(&g, ind)
     let a1492_1 = "{ " + cty(g.prog, sc.t) + " " + m + " = " + sc.c + ";"
     line(&g, ind, a1492_1)
@@ -2956,7 +2802,7 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     }
     line(&g, ind, "for (;;) {")
     let fname = get_fn(g, fi).name
-    if has_str(g.trace, fname) {
+    if has_str(g.trace, kei_ident(fname)) {
         trace_loop(&g, deeper(ind, 1), fname, s)
     }
     if g.checked {
@@ -2973,7 +2819,7 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         }
     }
     let c = borrow(&g, x, false, f)
-    let kc = fresh(&g, "k_c")
+    let kc = fresh(&g, "kl_c")
     let temps = declare_temps(&g, deeper(ind, 1))
     line(&g, deeper(ind, 1), "bool " + kc + " = " + c.c + ";")
     release_list(&g, deeper(ind, 1), temps)
@@ -2991,7 +2837,7 @@ fn trace_printer(g: Cg, t: Str) -> Str {
     if is_array(b) {
         let e = scalar_printer(base(g.prog, elem(b)))
         if e != "" {
-            return "arr_" + e
+            return "a_" + e
         }
         return ""
     }
@@ -3031,7 +2877,7 @@ fn trace_loop(inout g: Cg, ind: Int, fname: Str, s: parse.Node) {
         {
             let n = fr.names[i]
             let p = trace_printer(g, fr.tys[i])
-            if p != "" && n != "result" && n != "self" && !has_str(seen, n) {
+            if p != "" && !has_str(seen, n) {
                 vars = push(vars, n + " " + p)
             }
             seen = push(seen, n)
@@ -3040,7 +2886,7 @@ fn trace_loop(inout g: Cg, ind: Int, fname: Str, s: parse.Node) {
         k = k + 1
     }
     vars = sorted_strs(vars)
-    var c = "{ static long kr_n; if (kei_testing && kr_n < 2000) { kr_n++; printf(\"{\\\"loop_trace\\\":\\\"" + c_ident(fname)
+    var c = "{ static long kl_n; if (kei_testing && kl_n < 2000) { kl_n++; printf(\"{\\\"loop_trace\\\":\\\"" + kei_ident(fname)
         + "\\\",\\\"line\\\":" + to_str(s.line) + ",\\\"col\\\":" + to_str(s.col) + ",\\\"vars\\\":{\\\"_\\\":0\");"
     var j = 0
     while j < len(vars)
@@ -3050,7 +2896,7 @@ fn trace_loop(inout g: Cg, ind: Int, fname: Str, s: parse.Node) {
         let p = after_last(vars[j], " ")
         if len(p) < len(vars[j]) {
             let n = substr(vars[j], 0, len(vars[j]) - len(p) - 1)
-            let print = "printf(\",\\\"" + n + "\\\":\"); kp_" + p + "_(v_" + n + ");"
+            let print = "printf(\",\\\"" + kei_ident(n) + "\\\":\"); kp_" + p + "(v_" + n + ");"
             if p == "int" || p == "bool" {
                 c = c + " " + print
             } else {
@@ -3100,7 +2946,7 @@ fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     } else {
         v = owned(&g, x, false, f)
     }
-    let r = fresh(&g, "k_ret")
+    let r = fresh(&g, "kl_ret")
     let a1596_1 = cty(g.prog, v.t) + " " + r + " = " + v.c + ";"
     emit(&g, ind, a1596_1)
     drop_list(&g, ind, all)
@@ -3146,7 +2992,7 @@ fn take_window(g: Cg, b: parse.Node, i: Int, fuel: Int) -> Str
     requires 0 <= i && i < len(b.kids) && fuel >= 0
 {
     let s = nd(g, b.kids[i])
-    if (s.kind != "let" && s.kind != "var") || has_prefix(s.text, "__place") {
+    if (s.kind != "let" && s.kind != "var") || is_place_local(s.text) {
         return ""
     }
     let init = nd(g, kid(s, 1))
@@ -3406,8 +3252,8 @@ fn function(inout g: Cg, fi: Int) {
         if conds == "" {
             conds = "true"
         }
-        g.out = g.out + "static bool k_" + f.name + "__pre(" + pre_params_c(g.prog, f) + ") { kei_spec_ovf = 0; bool ok = " + conds + "; return ok && !kei_spec_ovf; }\n"
-        g.out = g.out + "static " + ret + " k_" + f.name + "__body(" + params + ") {\n"
+        g.out = g.out + "static bool kpre_" + f.name + "(" + pre_params_c(g.prog, f) + ") { kei_spec_ovf = 0; bool ok = " + conds + "; return ok && !kei_spec_ovf; }\n"
+        g.out = g.out + "static " + ret + " kbody_" + f.name + "(" + params + ") {\n"
         inout_entry(&g, f)
         push_scope(&g, sc)
         stmts(&g, fi, f.body, 1, fuel)
@@ -3474,7 +3320,7 @@ fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: 
 {
     g.out = g.out + ret + " k_" + f.name + "(" + params + ") {\n"
     let a1821_3 = fn_line(g, fi)
-    check(&g, 1, "k_" + f.name + "__pre(" + args_c(f, true) + ")", "precondition of `" + f.name + "`", a1821_3)
+    check(&g, 1, "kpre_" + f.name + "(" + args_c(f, true) + ")", "precondition of `" + kei_ident(f.name) + "`", a1821_3)
     var olds = frame()
     var m = 0
     while m < len(f.params)
@@ -3483,21 +3329,25 @@ fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: 
     {
         let p = f.params[m]
         if p.byref {
-            let o = "kei_old_" + p.name
+            let o = "vo_" + p.name
             let a1831_1 = cty(g.prog, p.ty) + " " + o + " = " + share(g.prog, "*pp_" + p.name, p.ty) + ";"
             line(&g, 1, a1831_1)
             olds = add(olds, o, p.ty)
         }
         m = m + 1
     }
-    let call_s = "k_" + f.name + "__body(" + args_c(f, false) + ")"
-    push_scope(&g, add(sc, "result", f.ret))
+    let call_s = "kbody_" + f.name + "(" + args_c(f, false) + ")"
+    // without a return value, `result` can be a parameter's name
+    push_scope(&g, if f.ret == "()" { sc } else { add(sc, "result", f.ret) })
     if f.ret == "()" {
         line(&g, 1, call_s + ";")
     } else {
-        line(&g, 1, ret + " k_result = " + call_s + ";")
+        line(&g, 1, ret + " kl_result = " + call_s + ";")
         let a1842_4 = fn_line(g, fi)
-        type_checks(&g, 1, f.ret, "k_result", "return value satisfies its type", a1842_4)
+        type_checks(&g, 1, f.ret, "kl_result", "return value satisfies its type", a1842_4)
+        if len(f.posts) > 0 {
+            line(&g, 1, ret + " v_result = kl_result; (void)v_result;")
+        }
     }
     var q = 0
     while q < len(f.params)
@@ -3518,13 +3368,13 @@ fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: 
     {
         let c = expr(&g, f.posts[e], true, fuel)
         let a1861_3 = nd(g, f.posts[e]).line
-        check(&g, 1, c.c, "postcondition of `" + f.name + "`", a1861_3)
+        check(&g, 1, c.c, "postcondition of `" + kei_ident(f.name) + "`", a1861_3)
         e = e + 1
     }
     release_list(&g, 1, olds)
     pop_scope(&g)
     if f.ret != "()" {
-        line(&g, 1, "return k_result;")
+        line(&g, 1, "return kl_result;")
     }
     g.out = g.out + "}\n\n"
 }
@@ -3708,7 +3558,7 @@ fn type_decls(inout g: Cg) {
                 invariant 0 <= j
                 decreases len(fs) - j
             {
-                s = s + " " + cty(g.prog, fs[j].ty) + " " + fs[j].name + ";"
+                s = s + " " + cty(g.prog, fs[j].ty) + " f_" + fs[j].name + ";"
                 j = j + 1
             }
             if len(fs) == 0 {
@@ -3727,13 +3577,13 @@ fn type_decls(inout g: Cg) {
                     invariant 0 <= m
                     decreases len(vs[j].fields) - m
                 {
-                    s = s + " " + cty(g.prog, vs[j].fields[m]) + " " + vs[j].name + "__" + to_str(m) + ";"
+                    s = s + " " + cty(g.prog, vs[j].fields[m]) + " " + payload(vs[j].name, m) + ";"
                     m = m + 1
                 }
                 j = j + 1
             }
         }
-        g.out = g.out + s + " } k_" + n + ";\n"
+        g.out = g.out + s + " } kt_" + n + ";\n"
         i = i + 1
     }
     var a = 0
@@ -3743,8 +3593,10 @@ fn type_decls(inout g: Cg) {
     {
         let n = order[a]
         if has_rc(g.prog, n) {
-            g.out = g.out + "static KEI_NOINLINE k_" + n + " ks_" + n + "(k_" + n + " v); static void kse_" + n + "(void *p); static KEI_NOINLINE void kr_" + n + "(k_" + n
-                + " v); static void kre_" + n + "(void *p);\n"
+            let ct = cty(g.prog, n)
+            let id = tid(g.prog, n)
+            g.out = g.out + "static KEI_NOINLINE " + ct + " ks_" + id + "(" + ct + " v); static void kse_" + id + "(void *p); static KEI_NOINLINE void kr_" + id + "(" + ct
+                + " v); static void kre_" + id + "(void *p);\n"
         }
         a = a + 1
     }
@@ -3762,7 +3614,9 @@ fn type_decls(inout g: Cg) {
 }
 
 fn rc_helpers(g: Prog, n: Str) -> Str {
-    var s = "static KEI_NOINLINE k_" + n + " ks_" + n + "(k_" + n + " v) { "
+    let ct = cty(g, n)
+    let id = tid(g, n)
+    var s = "static KEI_NOINLINE " + ct + " ks_" + id + "(" + ct + " v) { "
     let si = find_struct(g, n)
     let ei = find_enum(g, n)
     if si >= 0 {
@@ -3773,7 +3627,7 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
             decreases len(fs) - j
         {
             if has_rc(g, fs[j].ty) {
-                s = s + "v." + fs[j].name + " = " + share(g, "v." + fs[j].name, fs[j].ty) + "; "
+                s = s + "v.f_" + fs[j].name + " = " + share(g, "v.f_" + fs[j].name, fs[j].ty) + "; "
             }
             j = j + 1
         }
@@ -3791,7 +3645,7 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
             {
                 let ft = vs[vi].fields[m]
                 if has_rc(g, ft) {
-                    let fld = "v." + vs[vi].name + "__" + to_str(m)
+                    let fld = "v." + payload(vs[vi].name, m)
                     s = s + "if (v.tag == " + to_str(vi) + ") " + fld + " = " + share(g, fld, ft) + "; "
                 }
                 m = m + 1
@@ -3800,8 +3654,8 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
         }
     }
     s = s + "return v; }\n"
-    s = s + "static void kse_" + n + "(void *p) { *(k_" + n + " *)p = ks_" + n + "(*(k_" + n + " *)p); }\n"
-    s = s + "static KEI_NOINLINE void kr_" + n + "(k_" + n + " v) { "
+    s = s + "static void kse_" + id + "(void *p) { *(" + ct + " *)p = ks_" + id + "(*(" + ct + " *)p); }\n"
+    s = s + "static KEI_NOINLINE void kr_" + id + "(" + ct + " v) { "
     if si >= 0 {
         let fs = g.structs[si].fields
         var j = 0
@@ -3809,7 +3663,7 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
             invariant 0 <= j
             decreases len(fs) - j
         {
-            let r = release(g, "v." + fs[j].name, fs[j].ty)
+            let r = release(g, "v.f_" + fs[j].name, fs[j].ty)
             if r != "" {
                 s = s + r + " "
             }
@@ -3827,7 +3681,7 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
                 invariant 0 <= m
                 decreases len(vs[vi].fields) - m
             {
-                let r = release(g, "v." + vs[vi].name + "__" + to_str(m), vs[vi].fields[m])
+                let r = release(g, "v." + payload(vs[vi].name, m), vs[vi].fields[m])
                 if r != "" {
                     s = s + "if (v.tag == " + to_str(vi) + ") { " + r + " } "
                 }
@@ -3837,7 +3691,7 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
         }
     }
     s = s + "}\n"
-    s = s + "static void kre_" + n + "(void *p) { kr_" + n + "(*(k_" + n + " *)p); }\n"
+    s = s + "static void kre_" + id + "(void *p) { kr_" + id + "(*(" + ct + " *)p); }\n"
     return s
 }
 
@@ -3897,12 +3751,25 @@ fn after_last(s: Str, sep: Str) -> Str
     return substr(s, start, len(s))
 }
 
-fn extern_impl(g: Cg, f: FDecl) -> Str {
-    let short = after_last(f.name, "_x2e_")
-    var pkg = ""
-    if len(short) <= len(f.name) {
-        pkg = substr(f.name, 0, len(f.name) - len(short))
+// The name of the extern function `name` (a C identifier) without its
+// package.
+fn extern_name(name: Str) -> Str {
+    return after_last(kei_ident(name), ".")
+}
+
+// The payload of the variant v of the package that declares the extern
+// function `name` (a C identifier).
+fn extern_payload(name: Str, v: Str) -> Str {
+    let whole = kei_ident(name)
+    let short = after_last(whole, ".")
+    if len(short) > len(whole) {
+        return ""
     }
+    return payload(c_ident(substr(whole, 0, len(whole) - len(short)) + v), 0)
+}
+
+fn extern_impl(g: Cg, f: FDecl) -> Str {
+    let short = extern_name(f.name)
     let head = cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ")"
     let rt = cty(g.prog, f.ret)
     // any other extern calls the runtime function `kei_x_<name>` with the
@@ -3927,9 +3794,10 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
         body = "{ kei_x_" + short + "(" + args + "); }"
     }
     if short == "read_file" {
-        body = "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"rb\"); free(p);\nif (!fp) return (" + rt + "){ .tag = 1, ." + pkg
-            + "ReadError__0 = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) };\nkei_arr *a = kei_read_all(fp); fclose(fp);\nif (!a) return ("
-            + rt + "){ .tag = 1, ." + pkg + "ReadError__0 = kei_str_lit(\"read error\", 10) };\nreturn (" + rt + "){ .tag = 0, ." + pkg + "Content__0 = a }; }"
+        let failed = "return (" + rt + "){ .tag = 1, ." + extern_payload(f.name, "ReadError") + " = kei_str_lit("
+        body = "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"rb\"); free(p);\nif (!fp) " + failed
+            + "strerror(errno), (int64_t)strlen(strerror(errno))) };\nkei_arr *a = kei_read_all(fp); fclose(fp);\nif (!a) " + failed
+            + "\"read error\", 10) };\nreturn (" + rt + "){ .tag = 0, ." + extern_payload(f.name, "Content") + " = a }; }"
     } else if short == "write_file" {
         body = "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"wb\"); free(p); if (!fp) return false;\nbool ok = fwrite(v_data->data, 1, (size_t)v_data->len, fp) == (size_t)v_data->len; return fclose(fp) == 0 && ok; }"
     } else if short == "read_stdin" {
@@ -3943,8 +3811,8 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
     } else if short == "exit" {
         body = "{ fflush(stdout); exit((int)v_code); }"
     } else if short == "list_dir" {
-        body = "{ kei_arr *a = kei_list_dir(v_path);\nif (!a) return (" + rt + "){ .tag = 1, ." + pkg
-            + "DirError__0 = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) };\nreturn (" + rt + "){ .tag = 0, ." + pkg + "Entries__0 = a }; }"
+        body = "{ kei_arr *a = kei_list_dir(v_path);\nif (!a) return (" + rt + "){ .tag = 1, ." + extern_payload(f.name, "DirError")
+            + " = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) };\nreturn (" + rt + "){ .tag = 0, ." + extern_payload(f.name, "Entries") + " = a }; }"
     } else if short == "real_path" {
         body = "{ return kei_real_path(v_path); }"
     } else if short == "run" {
@@ -4240,7 +4108,7 @@ fn needs(prog: Prog, reach: [Bool]) -> Needs
         decreases len(prog.fns) - ri
     {
         if prog.fns[ri].kind == "extern" && reach[ri] {
-            let short = after_last(prog.fns[ri].name, "_x2e_")
+            let short = extern_name(prog.fns[ri].name)
             if short == "print" || short == "eprint" || short == "args" || short == "exit" {
             } else if in_library(short) {
                 // HACL*, and libcrux's ML-KEM and SHA-3 or mldsa-native's
@@ -4328,7 +4196,7 @@ fn library_decl(g: Cg, f: FDecl) -> Str {
     if params == "" {
         params = "void"
     }
-    return cty(g.prog, f.ret) + " kei_x_" + after_last(f.name, "_x2e_") + "(" + params + ");\n"
+    return cty(g.prog, f.ret) + " kei_x_" + extern_name(f.name) + "(" + params + ");\n"
 }
 
 fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
@@ -4426,8 +4294,8 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     }
     if len(g.trace) > 0 {
         // the printers come with the harness (see `harness_types`)
-        g.out = g.out + "static void kp_int_(int64_t v); static void kp_bool_(bool v); static void kp_str_(kei_arr *v);\n"
-            + "static void kp_arr_int_(kei_arr *v); static void kp_arr_bool_(kei_arr *v); static void kp_arr_str_(kei_arr *v);\n"
+        g.out = g.out + "static void kp_int(int64_t v); static void kp_bool(bool v); static void kp_str(kei_arr *v);\n"
+            + "static void kp_a_int(kei_arr *v); static void kp_a_bool(kei_arr *v); static void kp_a_str(kei_arr *v);\n"
     }
     // refinement predicates, after the prototypes because they may call
     // functions (only checked code tests them; in trusted code they
@@ -4449,9 +4317,9 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
         pop_scope(&g)
         var parent = ""
         if !is_array(t.base) && t.base != "Int" && t.base != "F64" && t.base != "Bool" && t.base != "Str" && !is_cap(t.base) && t.base != "()" {
-            parent = "kt_" + t.base + "(k_self) && "
+            parent = "kok_" + t.base + "(v_self) && "
         }
-        g.out = g.out + "static bool kt_" + t.name + "(" + bt + " k_self) { return " + parent + p.c + "; }\n"
+        g.out = g.out + "static bool kok_" + t.name + "(" + bt + " v_self) { return " + parent + p.c + "; }\n"
         i = i + 1
     }
     let after = g.out
@@ -4507,7 +4375,7 @@ fn externs(g: Cg, reach: [Bool], apart: Bool) -> Functions {
         let f = g.prog.fns[e]
         if f.kind == "extern" && reach[e] {
             var chunk = -1
-            if in_library(after_last(f.name, "_x2e_")) {
+            if in_library(extern_name(f.name)) {
                 if apart {
                     fs.protos = fs.protos + library_decl(g, f)
                 } else {
@@ -4654,7 +4522,7 @@ fn drop_list(inout g: Cg, ind: Int, fr: Frame) {
         let n = fr.names[j]
         let t = fr.tys[j]
         if t == "#started" {
-            line(&g, ind, "kei_scope_join(&k_sc_" + n + ");")
+            line(&g, ind, "kei_scope_join(&ksc_" + n + ");")
         } else if task_result(t) != "" {
             let r = release(g.prog, n + ".r", task_result(t))
             if r != "" {
@@ -4706,7 +4574,7 @@ fn unshare(g: Prog, code: Str, t: Str) -> Str {
         }
         return "kei_box_unshare(" + code + ", sizeof(" + cty(g, e) + "), 0, 0)"
     }
-    return "kd_" + b + "(" + code + ")"
+    return "kd_" + tid(g, b) + "(" + code + ")"
 }
 
 // Does the tree at k name the variable `name` (names are never shadowed)?
@@ -5021,8 +4889,8 @@ fn chan_recv_fn(inout g: Cg, e: Str, o: Str) -> Str {
     if !has_str(g.chan_done, n) {
         g.chan_done = push(g.chan_done, n)
         let t = option_tags(g.prog, o)
-        g.chan_out = g.chan_out + "static k_" + o + " " + n + "(kei_chan *c) { " + cty(g.prog, e) + " v; if (kei_chan_recv(c, &v)) return (k_" + o
-            + "){ .tag = " + t.ts + ", ." + t.some + "__0 = v }; return (k_" + o + "){ .tag = " + t.tn + " }; }\n"
+        g.chan_out = g.chan_out + "static kt_" + o + " " + n + "(kei_chan *c) { " + cty(g.prog, e) + " v; if (kei_chan_recv(c, &v)) return (kt_" + o
+            + "){ .tag = " + t.ts + ", ." + payload(t.some, 0) + " = v }; return (kt_" + o + "){ .tag = " + t.tn + " }; }\n"
     }
     return n
 }
@@ -5034,7 +4902,7 @@ struct TaskArgs { fields: Str, joins: Str }
 fn task_args(inout g: Cg, scope: Str, gname: Str, fd: FDecl, args: [Int], f: Int) -> TaskArgs
     requires f >= 0
 {
-    var fields = ".t = { .run = k_tkrun_" + gname + ", .scope = &k_sc_" + scope + " }"
+    var fields = ".t = { .run = ktkrun_" + gname + ", .scope = &ksc_" + scope + " }"
     var joins = ""
     var i = 0
     while i < len(args) && i < len(fd.params)
@@ -5080,7 +4948,7 @@ fn spawn_let(inout g: Cg, ind: Int, name: Str, k: Int, f: Int)
         }
         i = i + 1
     }
-    let s = "k_tk_" + call_n.text + " v_" + name + " = { " + a.fields + " }; " + a.joins + start + "(&v_" + name + ".t);"
+    let s = "ktk_" + call_n.text + " v_" + name + " = { " + a.fields + " }; " + a.joins + start + "(&v_" + name + ".t);"
     emit(&g, ind, s)
     g.tasks = add(g.tasks, name, fd.ret)
     own_entry(&g, "v_" + name, "#task:" + fd.ret)
@@ -5100,9 +4968,9 @@ fn start_task(inout g: Cg, ind: Int, k: Int, f: Int)
         return
     }
     let fd = g.prog.fns[fi]
-    let p = fresh(&g, "k_st")
+    let p = fresh(&g, "kl_st")
     let a = task_args(&g, scope, call_n.text, fd, call_n.kids, f)
-    let tk = "k_tk_" + call_n.text
+    let tk = "ktk_" + call_n.text
     let s = "{ " + tk + " *" + p + " = (" + tk + " *)kei_task_alloc(sizeof(" + tk + ")); *" + p + " = (" + tk + "){ " + a.fields + " }; " + a.joins
         + "kei_task_start(&" + p + "->t); }"
     emit(&g, ind, s)
@@ -5122,9 +4990,9 @@ fn chan_let(inout g: Cg, ind: Int, s: parse.Node, f: Int)
     let e = base(g.prog, chan_elem(t))
     let drop = chan_drop(&g, e)
     let ec = cty(g.prog, e)
-    let st = "k_chs_" + name
+    let st = "kchs_" + name
     if g.checked {
-        let k = fresh(&g, "k_cap")
+        let k = fresh(&g, "kl_cap")
         emit(&g, ind, "int64_t " + k + " = " + n.c + ";")
         check(&g, ind, k + " >= 1", "channel capacity is at least 1", s.line)
         line(&g, ind, "kei_chan " + st + "; kei_chan_init(&" + st + ", " + k + ", sizeof(" + ec + "), " + drop + ");")
@@ -5162,7 +5030,7 @@ fn task_expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         let o = n.text
         let tg = option_tags(g.prog, o)
         let shared = share(g.prog, "v_" + c + ".r", rt)
-        return ce("(kei_task_wait(&v_" + c + ".t) ? ((k_" + o + "){ .tag = " + tg.ts + ", ." + tg.some + "__0 = " + shared + " }) : ((k_" + o + "){ .tag = "
+        return ce("(kei_task_wait(&v_" + c + ".t) ? ((kt_" + o + "){ .tag = " + tg.ts + ", ." + payload(tg.some, 0) + " = " + shared + " }) : ((kt_" + o + "){ .tag = "
             + tg.tn + " }))", o)
     }
     if n.kind == "send" {
@@ -5194,7 +5062,7 @@ fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
     decreases f * 4 + 3
 {
-    let ks = fresh(&g, "k_sel")
+    let ks = fresh(&g, "kl_sel")
     line(&g, ind, "{")
     var arms = array(0, 0)
     var after = -1
@@ -5234,7 +5102,7 @@ fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
             let declared = chan_elem(lookup(g, c))
             let e = base(g.prog, declared)
             let ct = cty(g.prog, e)
-            let sv = fresh(&g, "k_sv")
+            let sv = fresh(&g, "kl_sv")
             if on.kind == "send" {
                 let x = owned(&g, kid(on, 1), false, f)
                 var xc = unshare(g.prog, x.c, e)
@@ -5258,7 +5126,7 @@ fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     if after >= 0 {
         let ah = nd(g, kid(nd(g, after), 0))
         let m = borrow(&g, kid(ah, 1), false, f)
-        let k = fresh(&g, "k_ms")
+        let k = fresh(&g, "kl_ms")
         emit(&g, deeper(ind, 1), "int64_t " + k + " = " + m.c + ";")
         if g.checked {
             check(&g, deeper(ind, 1), k + " >= 0", "waiting time is not negative", s.line)
@@ -5330,13 +5198,13 @@ fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
                     t = init_n.text
                 }
                 let ct = cty(g.prog, t)
-                v = ks + "[" + si + "].ok ? (" + ct + "){ .tag = " + tg.ts + ", ." + tg.some + "__0 = " + svs[b] + " } : (" + ct + "){ .tag = " + tg.tn + " }"
+                v = ks + "[" + si + "].ok ? (" + ct + "){ .tag = " + tg.ts + ", ." + payload(tg.some, 0) + " = " + svs[b] + " } : (" + ct + "){ .tag = " + tg.tn + " }"
             } else if t == "" {
                 t = "Bool"
             }
             let decl = cty(g.prog, t) + " v_" + h.text + " = " + v + ";"
             line(&g, deeper(ind, 2), decl)
-            type_checks(&g, deeper(ind, 2), t, "v_" + h.text, "`" + h.text + "` satisfies its type", h.line)
+            type_checks(&g, deeper(ind, 2), t, "v_" + h.text, "`" + kei_ident(h.text) + "` satisfies its type", h.line)
             if has_rc(g.prog, t) {
                 fr = add(fr, "v_" + h.text, t)
             }
@@ -5488,8 +5356,9 @@ fn unshare_decls(inout g: Cg) {
         invariant 0 <= j
         decreases len(rc) - j
     {
-        let n = rc[j]
-        g.out = g.out + "static k_" + n + " kd_" + n + "(k_" + n + " v); static void kdu_" + n + "(void *p);\n"
+        let ct = cty(g.prog, rc[j])
+        let id = tid(g.prog, rc[j])
+        g.out = g.out + "static " + ct + " kd_" + id + "(" + ct + " v); static void kdu_" + id + "(void *p);\n"
         j = j + 1
     }
     var k = 0
@@ -5498,7 +5367,9 @@ fn unshare_decls(inout g: Cg) {
         decreases len(rc) - k
     {
         let n = rc[k]
-        var s = "static k_" + n + " kd_" + n + "(k_" + n + " v) { "
+        let ct = cty(g.prog, n)
+        let id = tid(g.prog, n)
+        var s = "static " + ct + " kd_" + id + "(" + ct + " v) { "
         let si = find_struct(g.prog, n)
         let ei = find_enum(g.prog, n)
         if si >= 0 && si < len(g.prog.structs) {
@@ -5509,7 +5380,7 @@ fn unshare_decls(inout g: Cg) {
                 decreases len(fs) - m
             {
                 if has_rc(g.prog, fs[m].ty) {
-                    s = s + "v." + fs[m].name + " = " + unshare(g.prog, "v." + fs[m].name, fs[m].ty) + "; "
+                    s = s + "v.f_" + fs[m].name + " = " + unshare(g.prog, "v.f_" + fs[m].name, fs[m].ty) + "; "
                 }
                 m = m + 1
             }
@@ -5527,7 +5398,7 @@ fn unshare_decls(inout g: Cg) {
                 {
                     let ft = vs[vi].fields[m]
                     if has_rc(g.prog, ft) {
-                        let fld = "v." + vs[vi].name + "__" + to_str(m)
+                        let fld = "v." + payload(vs[vi].name, m)
                         s = s + "if (v.tag == " + to_str(vi) + ") " + fld + " = " + unshare(g.prog, fld, ft) + "; "
                     }
                     m = m + 1
@@ -5536,7 +5407,7 @@ fn unshare_decls(inout g: Cg) {
             }
         }
         s = s + "return v; }\n"
-        s = s + "static void kdu_" + n + "(void *p) { *(k_" + n + " *)p = kd_" + n + "(*(k_" + n + " *)p); }\n"
+        s = s + "static void kdu_" + id + "(void *p) { *(" + ct + " *)p = kd_" + id + "(*(" + ct + " *)p); }\n"
         g.out = g.out + s
         k = k + 1
     }
@@ -5568,12 +5439,12 @@ fn task_decl(inout g: Cg, name: Str) {
     let unit = fd.ret == "()"
     var set = "x->r = "
     if unit {
-        s = s + " } k_tk_" + name + ";\n"
+        s = s + " } ktk_" + name + ";\n"
         set = ""
     } else {
-        s = s + " " + cty(g.prog, fd.ret) + " r; } k_tk_" + name + ";\n"
+        s = s + " " + cty(g.prog, fd.ret) + " r; } ktk_" + name + ";\n"
     }
-    s = s + "static void k_tkrun_" + name + "(kei_task *tp) { k_tk_" + name + " *x = (k_tk_" + name + " *)tp; " + set + "k_" + name + "(" + args + "); "
+    s = s + "static void ktkrun_" + name + "(kei_task *tp) { ktk_" + name + " *x = (ktk_" + name + " *)tp; " + set + "k_" + name + "(" + args + "); "
     var j = 0
     while j < len(fd.params)
         invariant 0 <= j

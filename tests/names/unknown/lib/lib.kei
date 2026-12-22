@@ -1,0 +1,22 @@
+// Names that nothing declares, in a package that is imported: the messages
+// have them as they are written here.
+import "std/os"
+
+pub enum Kind {
+    None,
+    Many(Ghost1),
+}
+
+pub fn size(k: Kind) -> Int {
+    let a = ghost2(3)
+    let b = Ghost3 { n: 1 }
+    let c: os.Ghost4 = 1
+    match k {
+        Ghost5(n) => {
+            return n
+        }
+        _ => {
+            return 0
+        }
+    }
+}
