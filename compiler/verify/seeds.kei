@@ -99,7 +99,7 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
     mark_text(prog, facts, &nd)
     mark_text(prog, lits, &nd)
     mark_text(prog, defs, &nd)
-    var s = "(set-option :produce-models true)\n(set-option :timeout 1500)\n" + datatypes(prog, nd) + prelude()
+    var s = "(set-option :produce-models true)\n(set-option :timeout 1500)\n" + datatypes(prog, nd) + prelude(false)
     if nd.str {
         s = s + str_prelude()
     }

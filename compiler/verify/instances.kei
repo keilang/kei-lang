@@ -1,0 +1,153 @@
+// ---- what the facts say of the goal's own values (ADR 0123)
+//
+// `forall i in 0..n: P(i)` holds if P(i) does for an i that could be any. What
+// proves that is often a fact of the same form, taken for the same i: the
+// loop's invariant before its last step, say. Z3 takes a fact for a value only
+// when a term of the question matches a term of the fact, and does not see
+// that they match when an index is calculated, as in
+// `cells[row * width + column]`. So a question can name the goal's values,
+// `v$0`, `v$1` and so on, and state each `forall` among the facts for them,
+// too.
+
+// A text without the binders of its outermost `forall`s, and the number of
+// variables it names without binding them: `q$0` for the outermost, `q$1` for
+// the one inside it, and so on.
+struct Bare { text: Str, n: Int }
+
+// `(forall ((q$K Int)) BODY)`, as `forall` in a program is written; k is -1
+// for any other text.
+struct Forall { k: Int, body: Str }
+
+fn top_forall(s: Str) -> Forall {
+    let start = "(forall ((q$"
+    let sort = " Int)) "
+    if starts(s, start) && s[len(s) - 1] == ')' {
+        var e = len(start)
+        while e < len(s) && '0' <= s[e] && s[e] <= '9'
+            invariant len(start) <= e && e <= len(s)
+            decreases len(s) - e
+        {
+            e = e + 1
+        }
+        if e < len(s) - len(sort) && substr(s, e, e + len(sort)) == sort {
+            return Forall { k: number(substr(s, len(start), e)), body: substr(s, e + len(sort), len(s) - 1) }
+        }
+    }
+    return Forall { k: -1, body: "" }
+}
+
+// The text s without the binders of `q$0` to `q$(limit - 1)`, where nothing but
+// conjunctions and what they follow from is around them.
+fn bare(s: Str, limit: Int, fuel: Int) -> Bare
+    requires fuel >= 0
+    ensures result.n >= 0
+    decreases fuel
+{
+    let as_it_is = Bare { text: s, n: 0 }
+    if fuel == 0 {
+        return as_it_is
+    }
+    let q = top_forall(s)
+    if 0 <= q.k && q.k < limit {
+        let b = bare(q.body, limit, fuel - 1)
+        return Bare { text: b.text, n: if b.n > q.k { b.n } else { q.k + 1 } }
+    }
+    let im = top_implies(s)
+    if im.ok && 0 <= im.a0 && im.a0 <= im.a1 && im.a1 <= len(s) && 0 <= im.b0 && im.b0 <= im.b1 && im.b1 <= len(s) {
+        let b = bare(substr(s, im.b0, im.b1), limit, fuel - 1)
+        return if b.n == 0 { as_it_is } else { Bare { text: "(=> " + substr(s, im.a0, im.a1) + " " + b.text + ")", n: b.n } }
+    }
+    var parts = array(0, "")
+    split_and(s, &parts, 1)
+    if len(parts) < 2 {
+        return as_it_is
+    }
+    var text = "(and"
+    var n = 0
+    for i in 0..len(parts)
+        invariant n >= 0
+    {
+        let b = bare(parts[i], limit, fuel - 1)
+        text = text + " " + b.text
+        if b.n > n {
+            n = b.n
+        }
+    }
+    return if n == 0 { as_it_is } else { Bare { text: text + ")", n: n } }
+}
+
+// The text s with the value `v$c` for the variable `q$k`.
+fn at_value(s: Str, k: Int, c: Int) -> Str {
+    let name = "q$" + to_str(k)
+    let value = "v$" + to_str(c)
+    var out = ""
+    // out is s up to here
+    var from = 0
+    var i = 0
+    while i < len(s)
+        invariant 0 <= from && from <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let end = if i <= len(s) - len(name) { i + len(name) } else { i }
+        if i < end && s[i] == 'q' && (i == 0 || ws(s[i - 1]) || s[i - 1] == '(') && (end == len(s) || ws(s[end]) || s[end] == ')') && substr(s, i, end) == name {
+            out = out + substr(s, from, i) + value
+            from = end
+            i = end
+        } else {
+            i = i + 1
+        }
+    }
+    return out + substr(s, from, len(s))
+}
+
+// How many times a fact is stated at most: often enough for the three values
+// of a goal in any order.
+fn most_statements() -> Int {
+    return 6
+}
+
+// Adds to `out` the text s, which has values for the variables before `q$k`,
+// with every choice of different ones among `v$0` to `v$(n - 1)` for `q$k` to
+// `q$(m - 1)`. Different ones, because a variable that an `exists` inside s
+// binds takes such a name as well, and must not come to mean a value.
+fn state(s: Str, k: Int, m: Int, n: Int, taken: [Bool], inout out: [Str])
+    requires 0 <= k && k <= m
+    decreases m - k
+{
+    if k == m {
+        out = push(out, s)
+        return
+    }
+    for c in 0..n {
+        if c < len(taken) && !taken[c] && len(out) < most_statements() {
+            state(at_value(s, k, c), k + 1, m, n, taken with { [c] = true }, &out)
+        }
+    }
+}
+
+// What a question asserts after the facts to prove `goal` from them: the
+// goal's values, what the facts say of them, and that the goal does not hold
+// for them. The parts of the goal can share the values, because the goal is
+// false as soon as one of its parts is false for some value.
+fn refuting(g: G, facts: [Int], goal: Str) -> Str {
+    let bg = bare(goal, 1000, 1000)
+    var not_goal = bg.text
+    var o = ""
+    for k in 0..bg.n {
+        o = o + "(declare-const v$" + to_str(k) + " Int)\n"
+        not_goal = at_value(not_goal, k, k)
+    }
+    if 0 < bg.n && bg.n <= 1000 {
+        for i in 0..len(facts) {
+            let bf = bare(fact_text(g, facts[i]), bg.n, 1000)
+            if bf.n > 0 {
+                var said = array(0, "")
+                state(bf.text, 0, bf.n, bg.n, array(bg.n, false), &said)
+                for j in 0..len(said) {
+                    o = o + "(assert " + said[j] + ")\n"
+                }
+            }
+        }
+    }
+    return o + "(assert (not " + not_goal + "))\n"
+}

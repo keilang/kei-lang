@@ -1,0 +1,143 @@
+// A lemma takes what a recursive definition makes of values whose types have a
+// `where` (ADR 0105). What it makes is a string or an array like any other,
+// although nothing was shown of the values that it is made of.
+
+type Nat = Int where self >= 0
+
+struct Run { byte: Byte, count: Nat }
+struct Token { text: Str, line: Nat }
+enum Tree { Leaf, Node(Tree, Byte, Tree) }
+enum Doc { Empty, Line(Str, Nat, Doc) }
+
+lemma fn joined(a: Str, b: Str, c: Str)
+    ensures (a + b) + c == a + (b + c)
+{
+}
+
+lemma fn grown(xs: [Int], x: Int)
+    ensures len(push(xs, x)) > 0
+{
+}
+
+// numbers read from an array
+
+spec fn copies(b: Byte, n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { "" } else { copies(b, n - 1) + from_byte(b) }
+}
+
+spec fn decoded(runs: [Run], n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(runs) { "" } else { decoded(runs, n - 1) + copies(runs[n - 1].byte, runs[n - 1].count) }
+}
+
+spec fn runs_of(s: Str, n: Nat) -> [Run]
+    decreases n
+{
+    return if n == 0 || n > len(s) { array(0, Run { byte: 0, count: 0 }) } else { push(runs_of(s, n - 1), Run { byte: s[n - 1], count: 1 }) }
+}
+
+fn decode_two(a: [Run], b: [Run], s: Str)
+    ensures (decoded(a, len(a)) + decoded(b, len(b))) + s == decoded(a, len(a)) + (decoded(b, len(b)) + s)
+{
+    joined(decoded(a, len(a)), decoded(b, len(b)), s)
+}
+
+fn decode_made(s: Str)
+    ensures (decoded(runs_of(s, len(s)), 1) + s) + s == decoded(runs_of(s, len(s)), 1) + (s + s)
+{
+    joined(decoded(runs_of(s, len(s)), 1), s, s)
+}
+
+// strings read from an array, and parts of a string
+
+spec fn texts(ts: [Token], n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(ts) { "" } else { texts(ts, n - 1) + ts[n - 1].text }
+}
+
+spec fn all_texts(ts: [Token]) -> Str {
+    return texts(ts, len(ts))
+}
+
+spec fn cuts(s: Str, at: [Nat], n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(at) || at[n - 1] > len(s) { "" } else { cuts(s, at, n - 1) + substr(s, 0, at[n - 1]) }
+}
+
+struct Page { tokens: [Token], breaks: [Nat] }
+
+fn print(p: Page, end: Str)
+    ensures (all_texts(p.tokens) + cuts(end, p.breaks, 1)) + end == all_texts(p.tokens) + (cuts(end, p.breaks, 1) + end)
+{
+    joined(all_texts(p.tokens), cuts(end, p.breaks, 1), end)
+}
+
+lemma fn first_text(ts: [Token], s: Str)
+    ensures (texts(ts, 1) + s) + s == texts(ts, 1) + (s + s)
+{
+    joined(texts(ts, 1), s, s)
+}
+
+// recursive types
+
+spec fn letters(t: Tree) -> Str
+    decreases t
+{
+    return match t {
+        Leaf => "",
+        Node(l, b, r) => letters(l) + from_byte(b) + letters(r),
+    }
+}
+
+spec fn bytes(t: Tree) -> [Int]
+    decreases t
+{
+    return match t {
+        Leaf => array(0, 0),
+        Node(l, b, r) => push(bytes(l), b),
+    }
+}
+
+spec fn lines(d: Doc) -> Str
+    decreases d
+{
+    return match d {
+        Empty => "",
+        Line(s, n, rest) => s + lines(rest),
+    }
+}
+
+// the lines of d, of which the first ends after its first n letters
+spec fn short(d: Doc) -> Str
+    decreases d
+{
+    return match d {
+        Empty => "",
+        Line(s, n, rest) => if n <= len(s) { substr(s, 0, n) + lines(rest) } else { short(rest) },
+    }
+}
+
+fn walk(t: Tree, d: Doc, s: Str)
+    ensures (letters(t) + lines(d)) + s == letters(t) + (lines(d) + s)
+    ensures (short(d) + s) + s == short(d) + (s + s)
+    ensures len(push(bytes(t), 0)) > 0
+{
+    joined(letters(t), lines(d), s)
+    joined(short(d), s, s)
+    grown(bytes(t), 0)
+}
+
+fn main(io: Io) {
+    let runs = [Run { byte: 'a', count: 2 }]
+    decode_two(runs, runs, "b")
+    decode_made("cd")
+    let page = Page { tokens: [Token { text: "x", line: 1 }], breaks: [1] }
+    print(page, "yz")
+    walk(Node(Leaf, 'e', Leaf), Line("fg", 1, Empty), "h")
+    println(io, to_str(len(page.tokens)))
+}

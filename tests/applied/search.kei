@@ -1,0 +1,124 @@
+// Proofs that Z3 finds only if it is asked in the right way (ADR 0122). Each of
+// these was undecided, or took minutes, with one way of asking or another.
+
+pub enum List { Nil, Cons(Int, List) }
+
+spec fn append(a: List, b: List) -> List
+    decreases a
+{
+    return match a {
+        Nil => b,
+        Cons(x, t) => Cons(x, append(t, b)),
+    }
+}
+
+lemma fn append_assoc(a: List, b: List, c: List)
+    ensures append(append(a, b), c) == append(a, append(b, c))
+    decreases a
+{
+    match a {
+        Nil => {}
+        Cons(x, t) => {
+            append_assoc(t, b, c)
+        }
+    }
+}
+
+lemma fn append_assoc_from_the_right(a: List, b: List, c: List)
+    ensures append(a, append(b, c)) == append(append(a, b), c)
+    decreases a
+{
+    match a {
+        Nil => { return }
+        Cons(x, t) => {
+            append_assoc_from_the_right(t, b, c)
+            match append(t, b) {
+                Nil => { return }
+                Cons(y, u) => { return }
+            }
+        }
+    }
+}
+
+spec fn size(l: List) -> Int
+    decreases l
+{
+    return match l {
+        Nil => 0,
+        Cons(x, t) => 1 + size(t),
+    }
+}
+
+// Each step of the search for a model makes the list longer by one.
+fn length(l: List) -> Int
+    requires size(l) <= 1000000
+    ensures result == size(l)
+    decreases l
+{
+    match l {
+        Nil => { return 0 }
+        Cons(x, t) => {
+            let n = length(t)
+            return 1 + n
+        }
+    }
+}
+
+lemma fn multiple(d: Int, k: Int)
+    requires d >= 1
+    ensures d * k % d == 0
+{
+}
+
+// `(w - e) % b` and `b * (0 - k) % b` are equal because what is divided is.
+lemma fn remainder_of_the_difference(e: Int, b: Int, w: Int)
+    requires 1 <= b && b <= 1000 && -10000000 <= e && e <= 10000000
+    requires w == e % b || w == e % b + b
+    ensures (w - e) % b == 0
+{
+    let k = e / b
+    assert e == b * k + e % b
+    if w == e % b {
+        assert w - e == b * (0 - k)
+        multiple(b, 0 - k)
+    } else {
+        assert w - e == b * (1 - k)
+        multiple(b, 1 - k)
+    }
+}
+
+// The facts say of the same row and column what the goal says, but the index
+// is a calculation, which Z3 does not match by itself (ADR 0123).
+lemma fn cell(row: Int, column: Int, rows: Int, columns: Int)
+    requires 0 <= row && row < rows && 0 <= column && column < columns
+    ensures 0 <= row * columns + column && row * columns + column < rows * columns
+{
+    assert row * columns + columns <= rows * columns
+}
+
+fn transpose(a: [Int], rows: Int, columns: Int) -> [Int]
+    requires 1 <= rows && rows <= 100 && 1 <= columns && columns <= 100
+    requires len(a) == rows * columns
+    ensures len(result) == rows * columns
+    ensures forall r in 0..rows: forall c in 0..columns: result[c * rows + r] == a[r * columns + c]
+{
+    var out: [Int] = []
+    for c in 0..columns
+        invariant len(out) == c * rows
+        invariant forall d in 0..c: forall r in 0..rows: out[d * rows + r] == a[r * columns + d]
+    {
+        for r in 0..rows
+            invariant len(out) == c * rows + r
+            invariant forall d in 0..c + 1: forall s in 0..rows: (d < c || (d == c && s < r)) ==> out[d * rows + s] == a[s * columns + d]
+        {
+            cell(r, c, rows, columns)
+            out = push(out, a[r * columns + c])
+        }
+    }
+    return out
+}
+
+fn main(io: Io) {
+    println(io, length(Cons(1, Cons(2, Nil))))
+    println(io, transpose([1, 2, 3, 4, 5, 6], 2, 3))
+}

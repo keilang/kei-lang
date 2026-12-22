@@ -457,6 +457,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **X13** changes to specs, public contracts, `extern`s, capabilities, the verifier, the runtime, the seed or CI fail a CI status until a person adds the label `human-approved`
 - [x] **X16** review levels chosen in `kei.review`: trust (automatic when everything is proved and nothing is left for a person to read), normal (approve on a confirmation card), strict (approve after reading the diff)
 - [x] **X15** an AI agent summarizes the `kei review` items, and a person approves on a confirmation card (`kei review --summary` checks that the summary cites every item)
+- [x] **V20** an obligation that the solver leaves open is asked again in other ways, so that finding a proof depends less on luck (264 programs written by AIs are proved in a seventh of the time)
 - [x] **V16** CI finds the packages to prove under `std/` and `compiler/` by itself and fails when any certificate is missing (exceptions are listed with a reason)
 - [x] **V14** The update expression `b with { accounts[i].balance = v }` replaces parts of a value, in contracts and in code, so one `ensures` says what changes and that nothing else does
 - [x] **V13** proofs stop at a Z3 resource limit instead of a time limit, so the same Z3 version gives the same verdict on every machine
