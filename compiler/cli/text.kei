@@ -217,7 +217,8 @@ pub fn find(s: Str, p: Str) -> Int
         invariant 0 <= i
         decreases len(s) - i
     {
-        if substr(s, i, i + len(p)) == p {
+        // the first byte tells most places apart without cutting a string
+        if (len(p) == 0 || s[i] == p[0]) && substr(s, i, i + len(p)) == p {
             return i
         }
         i = i + 1
