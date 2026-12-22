@@ -13,7 +13,7 @@ public function the task asks for
 
   * exists with the same signature, requires and ensures (a `decreases`
     clause may be added),
-  * reaches the level the reference reaches (normally "proved+tested"),
+  * reaches at least the level of the reference (normally "proved+tested"),
 
 and every spec fn, type and contract-free public function the task gives
 is unchanged, with no escapes, assumptions or externs.
@@ -44,6 +44,8 @@ TASKS = os.path.join(HERE, "tasks")
 HARD = os.path.join(HERE, "hard")
 ROOT = os.path.dirname(os.path.dirname(HERE))
 PROOF = "// The rest belongs to the reference proof: a prompt leaves it out."
+# the levels of a certificate, from the weakest to the strongest
+LEVELS = ("failed", "unverified", "tested", "proved(lean)", "proved(lean)+tested", "proved", "proved+tested")
 
 
 def kei():
@@ -256,7 +258,8 @@ def score_with(task, answer, frozen, seconds):
             continue
         if not frozen and contract_key(f["contract"]) != h:
             problems.append(f"contract of {name} changed")
-        if f["level"] != level:
+        # tests that take too long leave a reference at "proved": more is welcome
+        if LEVELS.index(f["level"]) < LEVELS.index(level):
             problems.append(f"{name} is {f['level']}, needs {level}")
         if f.get("diverges"):
             problems.append(f"{name} may not terminate")
