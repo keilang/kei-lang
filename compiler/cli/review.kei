@@ -21,7 +21,7 @@ import "github.com/keilang/kei-lang/compiler/decls"
 import "github.com/keilang/kei-lang/compiler/lex"
 
 fn review_usage() -> Str {
-    return "usage: kei review [--base REF] [--head-certs DIR] [--base-certs DIR] [--markdown | --json] [--require-approval] [--summary FILE [--require-summary]] [--seed-rebuilt] [PATH...]\n  compares the changed packages (or PATH...) with the merge base of REF (default\n  origin/main, else main), their sources and their certificates, and lists what a\n  human has to read;\n  --head-certs and --base-certs reuse DIR/all.json from assurance for each tree;\n  with --require-approval, exits with 3 when a change needs a person's approval;\n  --summary FILE puts a summary written for the reader first (the text between\n  <!-- kei-summary --> and <!-- /kei-summary -->, or the whole file) and checks that it\n  cites every item by its id ([A1], [R1]); with --require-summary, exits with 4 when\n  it does not; --seed-rebuilt says that compiler/seed/keifront.c was rebuilt from the seed\n  of the merge base and came out the same, byte for byte (CI checks it), so the seed\n  needs no approval"
+    return "usage: kei review [--base REF] [--packages] [--head-certs DIR] [--base-certs DIR] [--markdown | --json] [--require-approval] [--summary FILE [--require-summary]] [--seed-rebuilt] [PATH...]\n  compares the changed packages (or PATH...) with the merge base of REF (default\n  origin/main, else main), their sources and their certificates, and lists what a\n  human has to read;\n  --head-certs and --base-certs reuse the certificates in DIR/all.json for each tree;\n  --packages prints the changed packages, one on each line, and stops;\n  with --require-approval, exits with 3 when a change needs a person's approval;\n  --summary FILE puts a summary written for the reader first (the text between\n  <!-- kei-summary --> and <!-- /kei-summary -->, or the whole file) and checks that it\n  cites every item by its id ([A1], [R1]); with --require-summary, exits with 4 when\n  it does not; --seed-rebuilt says that compiler/seed/keifront.c was rebuilt from the seed\n  of the merge base and came out the same, byte for byte (CI checks it), so the seed\n  needs no approval"
 }
 
 struct RvItem {
@@ -92,6 +92,7 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
     var sfile = ""
     var need_summary = false
     var seed_rebuilt = false
+    var only_packages = false
     var paths = array(0, "")
     var i = 0
     while i < len(args)
@@ -129,6 +130,8 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
             need_summary = true
         } else if a == "--seed-rebuilt" {
             seed_rebuilt = true
+        } else if a == "--packages" {
+            only_packages = true
         } else if a == "-h" || a == "--help" {
             os.eprint(io, review_usage() + "\n")
             return 0
@@ -162,6 +165,17 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
             }
         }
     }
+    if only_packages {
+        let sc = review_scope(io, base, paths, [], [])
+        if sc.err != "" {
+            os.eprint(io, "error: " + sc.err + "\n")
+            return 1
+        }
+        for p in 0..len(sc.packages) {
+            os.print(io, sc.packages[p] + "\n")
+        }
+        return 0
+    }
     let r = review_run(io, base, paths, head_certs, base_certs, seed_rebuilt)
     if !r.ok {
         os.eprint(io, "error: " + r.err + "\n")
@@ -184,14 +198,30 @@ pub fn review_cmd(io: Io, args: [Str]) -> Int {
     return 0
 }
 
-fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str, seed_rebuilt: Bool) -> RvReport {
+// What a review compares: the tree at `root` with that of the commit `base`,
+// the merge base of `base_ref`; `files` differ, and `packages` hold them.
+// `err` says why there is nothing to compare.
+struct ReviewScope {
+    err: Str,
+    root: Str,
+    base_ref: Str,
+    base: Str,
+    files: [Str],
+    packages: [Str],
+}
+
+fn no_scope(err: Str) -> ReviewScope {
+    return ReviewScope { err: err, root: "", base_ref: "", base: "", files: [], packages: [] }
+}
+
+fn review_scope(io: Io, base_arg: Str, paths: [Str], heads: [json.Json], bases: [json.Json]) -> ReviewScope {
     let top = git(io, ["rev-parse", "--show-toplevel"], "")
     if !top.ok {
-        return rv_failed(top.err)
+        return no_scope(top.err)
     }
     let root = trim(top.out)
     if os.real_path(io, root) != os.real_path(io, ".") {
-        return rv_failed("run kei review from the top of the repository (" + root + ")")
+        return no_scope("run kei review from the top of the repository (" + root + ")")
     }
     var base_ref = base_arg
     if base_ref == "" {
@@ -203,9 +233,26 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str,
     }
     let mb = git(io, ["merge-base", "HEAD", base_ref], root)
     if !mb.ok {
-        return rv_failed(mb.err)
+        return no_scope(mb.err)
     }
     let base = trim(mb.out)
+    let diffed = git(io, ["diff", "--name-only", base], root)
+    if !diffed.ok {
+        return no_scope(diffed.err)
+    }
+    let others = git(io, ["ls-files", "--others", "--exclude-standard"], root)
+    if !others.ok {
+        return no_scope(others.err)
+    }
+    let files = rv_unique(rv_concat(lines(diffed.out), lines(others.out)))
+    var pkgs = paths
+    if len(paths) == 0 {
+        pkgs = changed_packages(io, root, files, heads, bases)
+    }
+    return ReviewScope { err: "", root: root, base_ref: base_ref, base: base, files: files, packages: pkgs }
+}
+
+fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str, seed_rebuilt: Bool) -> RvReport {
     // Read both streams before creating the worktree. CI checks coverage
     // against each checkout and pins --base to the certified merge base.
     let head_certs = rv_certs(io, head_dir)
@@ -216,19 +263,13 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str,
     if !base_certs.ok {
         return rv_failed(base_certs.err)
     }
-    let diffed = git(io, ["diff", "--name-only", base], root)
-    if !diffed.ok {
-        return rv_failed(diffed.err)
+    let sc = review_scope(io, base_arg, paths, head_certs.v, base_certs.v)
+    if sc.err != "" {
+        return rv_failed(sc.err)
     }
-    let others = git(io, ["ls-files", "--others", "--exclude-standard"], root)
-    if !others.ok {
-        return rv_failed(others.err)
-    }
-    let files = rv_unique(rv_concat(lines(diffed.out), lines(others.out)))
-    var pkgs = paths
-    if len(paths) == 0 {
-        pkgs = changed_packages(io, root, files, head_certs.v, base_certs.v)
-    }
+    let root = sc.root
+    let base = sc.base
+    let files = sc.files
     let tmp = path_join(temp_dir(io), "kei-review-" + encoding.hex_encode(rand.bytes(io, 6)))
     remove_all(io, tmp, 64)
     let added = git(io, ["worktree", "add", "--detach", "--quiet", tmp, base], root)
@@ -236,9 +277,13 @@ fn review_run(io: Io, base_arg: Str, paths: [Str], head_dir: Str, base_dir: Str,
         return rv_failed(added.err)
     }
     let short = if len(base) > 12 { substr(base, 0, 12) } else { base }
-    var r = RvReport { ok: true, err: "", base_ref: base_ref, base: short, packages: pkgs, covered: [], read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
+    var r = RvReport { ok: true, err: "", base_ref: sc.base_ref, base: short, packages: sc.packages, covered: [], read: [], checked: [], approval: [], level: "", reasons: [], blockers: [] }
     let fresh = regen_fresh(io, root)
-    r = with_packages(io, root, tmp, head_certs.v, base_certs.v, fresh, r)
+    scope s {
+        let old = s.spawn(with_missing, io, tmp, sc.packages, base_certs.v)
+        let new = with_missing(io, root, sc.packages, head_certs.v)
+        r = with_packages(io, root, tmp, new, old.await, fresh, r)
+    }
     r = spec_locks(io, root, base, files, r)
     r = module_files(io, root, base, files, r)
     // roadmap X17 (ADR 0097): what is settled by other means than a proof
@@ -493,7 +538,7 @@ fn rv_certs(io: Fs, dir: Str) -> Certs {
     {
         let c = cs.v[i]
         let p = jtext(c, "path")
-        if p == "" || str_in(seen, p) || !flag_true(c, "ok") || !is_certificate(c) {
+        if p == "" || str_in(seen, p) || !is_certificate(c) {
             return Certs { ok: false, err: "invalid or duplicate certificate in " + file + ": " + p, v: [] }
         }
         match jfield(c, "functions") {
@@ -508,8 +553,40 @@ fn rv_certs(io: Fs, dir: Str) -> Certs {
     return cs
 }
 
-// Examples, individual programs and packages outside the assurance
-// scope still need a certificate from the corresponding working tree.
+// The certificates `given`, and those of the packages of `pkgs` it has none
+// for: examples, single programs and packages outside the assurance scope.
+// One command makes them all in the tree at `dir`: it proves what they
+// share once and tests them side by side. A package that does not load has
+// none.
+fn with_missing(io: Io, dir: Str, pkgs: [Str], given: [json.Json]) -> [json.Json] {
+    var argv = ["sh", "-c", "cd \"$0\" && exec \"$@\" 2>/dev/null", dir, kei_bin(io), "cert"]
+    let options = len(argv)
+    for i in 0..len(pkgs) {
+        if !rv_saved(given, pkgs[i]).has && path_exists(io, path_join(dir, pkgs[i])) {
+            argv = push(argv, pkgs[i])
+        }
+    }
+    if len(argv) == options {
+        return given
+    }
+    var out = given
+    let made = stream_values(os.run_io(io, argv, "").out)
+    for i in 0..len(made) {
+        match json.parse(made[i].text) {
+            Ok(v) => {
+                // one that does not load gives its diagnostics instead
+                if is_certificate(v) {
+                    out = push(out, v)
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    return out
+}
+
+// The certificate of `pkg`: the one in `certs`, or else one made on its
+// own, should the command for all of them have failed as a whole.
 fn rv_cert_for(io: Io, dir: Str, pkg: Str, certs: [json.Json]) -> MaybeJson {
     let saved = rv_saved(certs, pkg)
     if saved.has {
@@ -1630,8 +1707,8 @@ fn compared_all(io: Io, root: Str, old_dir: Str, pkg: Str, names: [Str]) -> [Com
 // What `kei __outputs` printed for both versions, and the inputs that the
 // examples of the new one gave.
 struct BothRows {
-    new: [json.Json],
-    old: [json.Json],
+    new: [Str],
+    old: [Str],
     seeds: json.Json,
 }
 
@@ -1641,8 +1718,7 @@ struct BothRows {
 fn rows_of_both(io: Io, root: Str, old_dir: Str, pkg: Str, names: [Str]) -> BothRows {
     let new = os.start(io, outputs_argv(io, root, pkg, false, names))
     let old = os.start(io, outputs_argv(io, old_dir, pkg, true, names))
-    let first = json_lines(told_until(io, new, "", "@@first"))
-    let seeds = if len(first) > 0 { jfield(first[0], "seeds") } else { json.Null }
+    let seeds = jfield(row_json(first_line(told_until(io, new, "", "@@first"))), "seeds")
     var b = BothRows { new: [], old: [], seeds: seeds }
     if json.is_null(seeds) {
         // the end of its input ends the old one too
@@ -1666,10 +1742,10 @@ fn told_until(io: Io, c: os.Child, input: Str, line: Str) -> Str {
     }
 }
 
-fn rest_of(io: Io, c: os.Child, input: Str) -> [json.Json] {
+fn rest_of(io: Io, c: os.Child, input: Str) -> [Str] {
     let t = told_until(io, c, input, "@@end")
     let status = os.stop(io, c)
-    return json_lines(t)
+    return lines(t)
 }
 
 // The item with what running it, and what it reaches, showed.
@@ -1698,7 +1774,10 @@ fn with_outputs(it0: RvItem, names: [Str], results: [Compared]) -> RvItem {
     return it
 }
 
-fn index_in(xs: [Str], x: Str) -> Int {
+// The first place of x in `xs`, or -1.
+fn index_in(xs: [Str], x: Str) -> Int
+    ensures -1 <= result && result < len(xs)
+{
     var i = 0
     while i < len(xs)
         invariant 0 <= i
@@ -1747,19 +1826,17 @@ fn outputs_argv(io: Io, dir: Str, pkg: Str, given: Bool, names: [Str]) -> [Str] 
     return rv_concat(argv, names)
 }
 
-// The lines of `t` that are JSON, with numbers as serde_json writes them.
-fn json_lines(t: Str) -> [json.Json] {
-    let ls = lines(t)
-    var out: [json.Json] = []
-    for i in 0..len(ls) {
-        match json.parse(ls[i]) {
-            Ok(v) => {
-                out = push(out, serde_number(v, 64))
-            }
-            Err(_) => {}
+// The text t as JSON, with numbers as serde_json writes them; null when it
+// is not JSON.
+fn row_json(t: Str) -> json.Json {
+    match json.parse(t) {
+        Ok(v) => {
+            return serde_number(v, 64)
+        }
+        Err(_) => {
+            return json.Null
         }
     }
-    return out
 }
 
 // What the comparison of one function found: a note for people and the
@@ -1773,95 +1850,124 @@ fn not_run(why: Str) -> Compared {
     return Compared { note: "not run old against new: " + why, v: json.Obj([member("status", text("not_run")), member("reason", text(why))]) }
 }
 
-fn rows_of(rows: [json.Json], name: Str) -> [json.Json] {
-    var out: [json.Json] = []
-    var i = 0
-    while i < len(rows)
-        invariant 0 <= i
-        decreases len(rows) - i
-    {
-        if json.equal(jfield(rows[i], "fn"), json.Text(name)) {
-            out = push(out, rows[i])
+// A row of `kei __outputs`: the arguments, `{"x":1}`, and what came of
+// them, `{"out":2}`, both as the harness printed them; both "" when the
+// function does not accept the input.
+struct OutRow {
+    input: Str,
+    got: Str,
+}
+
+// The rows of a function, which begin with `start`. They stay text: most of
+// them are the same in both trees, and reading megabytes of JSON takes longer
+// than running the functions.
+fn rows_of(rows: [Str], start: Str) -> [OutRow] {
+    var out: [OutRow] = []
+    for i in 0..len(rows) {
+        let l = rows[i]
+        if starts(l, start) {
+            let from = find(l, "\"input\":")
+            let tab = find(l, "\t")
+            if from >= 0 && from + 8 <= tab && tab <= len(l) - 2 {
+                out = push(out, OutRow { input: substr(l, from + 8, tab), got: "{" + substr(l, tab + 2, len(l)) })
+            } else {
+                out = push(out, OutRow { input: "", got: "" })
+            }
         }
-        i = i + 1
     }
     return out
 }
 
-// The first string field `key` among the rows.
-fn first_text(rows: [json.Json], key: Str) -> Str {
-    var i = 0
-    while i < len(rows)
-        invariant 0 <= i
-        decreases len(rows) - i
-    {
-        match json.as_str(jfield(rows[i], key)) {
-            Some(s) => {
-                return s
-            }
-            None => {}
+// What the first of the rows that begins with `start` says under `key`, or
+// "".
+fn said(rows: [Str], start: Str, key: Str) -> Str {
+    for i in 0..len(rows) {
+        if starts(rows[i], start) {
+            return jtext(row_json(rows[i]), key)
         }
-        i = i + 1
     }
     return ""
 }
 
-fn rows_have(rows: [json.Json], key: Str) -> Bool {
-    var i = 0
-    while i < len(rows)
-        invariant 0 <= i
-        decreases len(rows) - i
-    {
-        match json.as_str(jfield(rows[i], key)) {
-            Some(_) => {
-                return true
-            }
-            None => {}
+// The arguments of each row, in parameter order, as text. The names of the
+// parameters stand in it too, unless `by_value`.
+fn row_args(rows: [OutRow], by_value: Bool) -> [Str] {
+    var out = array(0, "")
+    for i in 0..len(rows) {
+        if by_value {
+            out = push(out, joined(values_of(row_json(rows[i].input)), ","))
+        } else {
+            out = push(out, rows[i].input)
         }
-        i = i + 1
     }
-    return false
+    return out
 }
 
-// The argument values of a row, in parameter order.
-struct Args {
-    ok: Bool,
-    v: json.Json,
-}
-
-fn row_args(x: json.Json) -> Args {
-    match jfield(x, "input") {
+// The values of an object's members as text.
+fn values_of(v: json.Json) -> [Str] {
+    var out = array(0, "")
+    match v {
         json.Obj(ms) => {
-            var vs: [json.Json] = []
-            var i = 0
-            while i < len(ms)
-                invariant 0 <= i
-                decreases len(ms) - i
-            {
-                vs = push(vs, ms[i].value)
-                i = i + 1
+            for i in 0..len(ms) {
+                out = push(out, compact(ms[i].value))
             }
-            return Args { ok: true, v: json.Arr(vs) }
         }
-        _ => {
-            return Args { ok: false, v: json.Null }
+        _ => {}
+    }
+    return out
+}
+
+// The names of the parameters, from the first row that has arguments.
+fn row_names(rows: [OutRow]) -> Str {
+    for i in 0..len(rows) {
+        if rows[i].input != "" {
+            var out = ""
+            match row_json(rows[i].input) {
+                json.Obj(ms) => {
+                    for k in 0..len(ms) {
+                        out = out + ms[k].key + ","
+                    }
+                }
+                _ => {}
+            }
+            return out
         }
     }
+    return ""
+}
+
+// The place of x in `xs`: the first at or after `from`, or else the first
+// before it; -1 when it is nowhere.
+fn place_from(xs: [Str], x: Str, from: Int) -> Int
+    requires 0 <= from
+    ensures -1 <= result && result < len(xs)
+{
+    for i in from..len(xs) {
+        if xs[i] == x {
+            return i
+        }
+    }
+    return index_in(xs, x)
 }
 
 // Rows match by their arguments, and only when both bodies accepted the
 // input.
-fn compare_rows(name: Str, new: [json.Json], old: [json.Json], examples: Bool) -> Compared {
-    let n = rows_of(new, name)
-    let o = rows_of(old, name)
-    let both = rv_rows(n, o)
-    if rows_have(both, "not_run") {
-        return not_run(first_text(both, "not_run"))
+fn compare_rows(name: Str, new: [Str], old: [Str], examples: Bool) -> Compared {
+    let start = "{\"fn\":" + compact(text(name)) + ","
+    for i in 0..2 {
+        let why = said(if i == 0 { new } else { old }, start + "\"not_run\":", "not_run")
+        if why != "" {
+            return not_run(why)
+        }
     }
-    let all = rv_rows(new, old)
-    if rows_have(all, "error") {
-        return not_run(first_text(all, "error"))
+    for i in 0..2 {
+        let why = said(if i == 0 { new } else { old }, "{\"error\":", "error")
+        if why != "" {
+            return not_run(why)
+        }
     }
+    let n = rows_of(new, start)
+    let o = rows_of(old, start)
     if len(n) == 0 || len(o) == 0 {
         var which = "old"
         if len(n) == 0 {
@@ -1869,55 +1975,48 @@ fn compare_rows(name: Str, new: [json.Json], old: [json.Json], examples: Bool) -
         }
         return not_run("no result from the " + which + " tree")
     }
+    let by_value = row_names(n) != row_names(o)
+    let ours = row_args(n, by_value)
+    let theirs = row_args(o, by_value)
     var compared = 0
     var differ = 0
-    var found = false
     var first_input = json.Null
     var first_was = json.Null
     var first_now = json.Null
-    var i = 0
-    while i < len(n)
-        invariant 0 <= i && 0 <= differ && differ <= compared && compared <= i
-        decreases len(n) - i
+    // the old rows come in the same order, but for the inputs that only
+    // one of the bodies accepts
+    var next = 0
+    for i in 0..len(n)
+        invariant 0 <= differ && differ <= compared && compared <= i && 0 <= next
     {
-        let a = row_args(n[i])
-        if a.ok {
-            var j = 0
-            var match_at = -1
-            while j < len(o) && match_at < 0
-                invariant 0 <= j
-                decreases len(o) - j
-            {
-                let b = row_args(o[j])
-                if b.ok && json.equal(a.v, b.v) {
-                    match_at = j
-                }
-                j = j + 1
-            }
-            if 0 <= match_at && match_at < len(o) {
+        if n[i].got != "" && i < len(ours) {
+            let at = place_from(theirs, ours[i], next)
+            if 0 <= at && at < len(o) {
+                next = at + 1
                 compared = compared + 1
-                let was = outcome(o[match_at])
-                let now = outcome(n[i])
-                if !json.equal(was, now) {
-                    differ = differ + 1
-                    if !found {
-                        found = true
-                        first_input = jfield(n[i], "input")
-                        first_was = was
-                        first_now = now
+                if n[i].got != o[at].got {
+                    let was = outcome(row_json(o[at].got))
+                    let now = outcome(row_json(n[i].got))
+                    if !json.equal(was, now) {
+                        if differ == 0 {
+                            first_input = row_json(n[i].input)
+                            first_was = was
+                            first_now = now
+                        }
+                        differ = differ + 1
                     }
                 }
             }
         }
-        i = i + 1
     }
     var from = "random ones"
     if examples {
         from = "the examples' calls and random ones"
     }
-    if found {
-        let note = "old and new differ on " + to_str(differ) + " of " + to_str(compared) + " inputs; first: `" + short_name(name) + "(" + clip(args_text(first_input)) + ")`: `" + clip(outcome_text(first_was)) + "` -> `" + clip(outcome_text(first_now)) + "`"
-        let first = json.Obj([member("input", clip_json(first_input)), member("old", clip_json(first_was)), member("new", clip_json(first_now))])
+    if differ > 0 {
+        let call = short_name(name) + "(" + clip(args_text(with_texts(first_input, 50, 64))) + ")"
+        let note = "old and new differ on " + to_str(differ) + " of " + to_str(compared) + " inputs; first: `" + call + "`: `" + clip(outcome_text(with_texts(first_was, 50, 64))) + "` -> `" + clip(outcome_text(with_texts(first_now, 50, 64))) + "`"
+        let first = json.Obj([member("input", clip_json(with_texts(first_input, 400, 64))), member("old", clip_json(with_texts(first_was, 400, 64))), member("new", clip_json(with_texts(first_now, 400, 64)))])
         return Compared { note: note, v: json.Obj([member("status", text("differ")), member("compared", json.int(compared)), member("differ", json.int(differ)), member("first_difference", first)]) }
     }
     if compared > 0 {
@@ -1926,17 +2025,43 @@ fn compare_rows(name: Str, new: [json.Json], old: [json.Json], examples: Bool) -
     return not_run("no input that both bodies accept")
 }
 
-fn rv_rows(a: [json.Json], b: [json.Json]) -> [json.Json] {
-    var out = a
-    var i = 0
-    while i < len(b)
-        invariant 0 <= i
-        decreases len(b) - i
-    {
-        out = push(out, b[i])
-        i = i + 1
+// The value v with each long text as people read it. `kei __outputs` gives
+// the start of such a text, its size and a hash (`kp_str_`,
+// runtime/harness_scalars.c); this gives its first n characters, its size
+// and the first digits of the hash.
+fn with_texts(v: json.Json, n: Int, fuel: Int) -> json.Json
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return v
     }
-    return out
+    match v {
+        json.Arr(xs) => {
+            var out = xs
+            for i in 0..len(xs)
+                invariant len(out) == len(xs)
+            {
+                out[i] = with_texts(xs[i], n, fuel - 1)
+            }
+            return json.Arr(out)
+        }
+        json.Obj(ms) => {
+            if has_key(v, "@long") {
+                return text(first_chars(jtext(v, "@long"), n) + "… (" + compact(jfield(v, "bytes")) + " bytes, hash " + first_chars(jtext(v, "hash"), 8) + ")")
+            }
+            var out = ms
+            for i in 0..len(ms)
+                invariant len(out) == len(ms)
+            {
+                out[i] = member(ms[i].key, with_texts(ms[i].value, n, fuel - 1))
+            }
+            return json.Obj(out)
+        }
+        _ => {
+            return v
+        }
+    }
 }
 
 // How a call ended: returned a value, failed with a message, or did not

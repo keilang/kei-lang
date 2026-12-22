@@ -1,0 +1,26 @@
+// Functions whose inputs `kei review` has to pair between two versions: a
+// parameter gets another name, and an input is no longer accepted.
+
+fn cheap(price: Int, count: Int) -> Bool {
+    return price < count
+}
+
+pub fn orders(price: Int, count: Int) -> Int
+    ensures result >= 0
+{
+    if cheap(price, count) {
+        return 1
+    }
+    return 0
+}
+
+pub fn fits(x: Int) -> Bool {
+    return x >= 0
+}
+
+pub fn share(sum: Int) -> Int
+    requires fits(sum)
+    ensures result <= sum
+{
+    return sum / 2
+}

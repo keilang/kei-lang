@@ -1,0 +1,12 @@
+// A function that writes a text longer than `kei review` compares in full.
+
+pub fn page(n: Int) -> Str
+    requires 0 <= n && n <= 9
+    ensures len(result) > 0
+{
+    var s = "page " + to_str(n)
+    for i in 0..300 {
+        s = s + "\n" + "line"
+    }
+    return s + "\nend."
+}

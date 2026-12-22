@@ -54,10 +54,11 @@ static kei_arr *kg_str_len(int64_t n) {
     for (int64_t i = 0; i < n; i++) a->data[i] = (unsigned char)(kr_enum ? 'a' + kr_below(2) : kr_next() % 256);
     return a;
 }
-static void kp_str_(kei_arr *s) {
+/* the first n bytes of s in quotes */
+static void kp_text(kei_arr *s, int64_t n) {
     int64_t from = 0; /* the bytes from here to i are printed as they are */
     putchar('"');
-    for (int64_t i = 0; i < s->len; i++) {
+    for (int64_t i = 0; i < n; i++) {
         unsigned char c = s->data[i];
         if (c >= 32 && c < 127 && c != '"' && c != '\\') continue;
         fwrite(s->data + from, 1, (size_t)(i - from), stdout);
@@ -65,8 +66,14 @@ static void kp_str_(kei_arr *s) {
         if (c == '"' || c == '\\') printf("\\%c", c);
         else printf("\\u%04x", c);
     }
-    fwrite(s->data + from, 1, (size_t)(s->len - from), stdout);
+    fwrite(s->data + from, 1, (size_t)(n - from), stdout);
     putchar('"');
+}
+static void kp_str_(kei_arr *s) {
+    if (!kr_out_mode || s->len <= KR_LONG) { kp_text(s, s->len); return; }
+    printf("{\"@long\":");
+    kp_text(s, KR_LONG);
+    printf(",\"bytes\":%lld,\"hash\":\"%016llx\"}", (long long)s->len, (unsigned long long)kr_hash(s->data, s->len));
 }
 static int ks_str_(kei_arr *s, int k, kei_arr **out) {
     if (k < s->len) { /* drop byte k */
