@@ -15,6 +15,7 @@ decides whether that passes.
                           measurement continues where it stopped (it also
                           stops by itself once SHARE of the five-hour usage
                           limit is spent)
+  run.py collect OUT      record the runs that went on after `run` was killed
   run.py score OUT        score the answers again
   run.py report OUT       summarize as Markdown
   run.py rows OUT         one line per run, tab-separated
@@ -26,6 +27,7 @@ target/kei). DIR is `tasks` (the default) or `hard`.
 """
 
 import argparse
+import glob
 import json
 import math
 import os
@@ -200,29 +202,60 @@ def run_one(job, args, system, stop):
             late = False
         except subprocess.TimeoutExpired:
             late = True
-    result, models, limit = read_stream(stream)
+    seconds = time.time() - start
+    row, limit, why = summary(d, model, args.effort, task, rep, args.checks, seconds, late)
     used = (((limit or {}).get("unifiedWindows") or {}).get("five_hour") or {}).get("utilization") or 0
     if limit and (limit.get("status") not in (None, "allowed") or used >= args.usage):
         print(f"usage limit: {json.dumps(limit)}", flush=True)
         stop.set()
-    # a run that the API cut short says nothing about the model: leave it to be run again
-    if not late and (result is None or result.get("is_error")):
-        print(f"not counted: {model} {task} r{rep}: {(result or {}).get('result')}", flush=True)
-        if limit and limit.get("status") == "rejected":
-            stop.set()
+    if row is None:
+        print(f"not counted: {model} {task} r{rep}: {why}", flush=True)
         return
+    with open(record, "w") as f:
+        json.dump(row, f, indent=1)
+    print(f"{line_of(row)}, {used:.0%} of the limit", flush=True)
+
+
+def line_of(row):
+    return f"{'PASS' if row['pass'] else 'fail'} {row['model']} {row['effort']} {row['task']} r{row['rep']}: {len(row['clean'])} checks, {row['output_tokens']} tokens, {row['seconds']:.0f} s"
+
+
+def summary(d, model, effort, task, rep, checks, seconds, late):
+    """The record of a run that has ended, the last word on the usage limit,
+    and why there is no record: a run that the API cut short says nothing
+    about the model, so it is left to be run again."""
+    result, models, limit = read_stream(os.path.join(d, "stream.jsonl"))
+    if not late and (result is None or result.get("is_error")):
+        return None, limit, (result or {}).get("result")
     usage = (result or {}).get("usage") or {}
     row = {
-        "model": model, "effort": args.effort, "task": os.path.basename(task)[:-4], "path": os.path.relpath(task, HERE), "rep": rep, "checks_allowed": args.checks,
+        "model": model, "effort": effort, "task": os.path.basename(task)[:-4], "path": os.path.relpath(task, HERE), "rep": rep, "checks_allowed": checks,
         "served": models, "late": late, "stop_reason": (result or {}).get("stop_reason"), "turns": (result or {}).get("num_turns"),
-        "seconds": round(time.time() - start, 1), "api_seconds": round((result or {}).get("duration_api_ms", 0) / 1000, 1),
+        "seconds": round(seconds, 1), "api_seconds": round((result or {}).get("duration_api_ms", 0) / 1000, 1),
         "output_tokens": usage.get("output_tokens"), "thinking_tokens": (usage.get("output_tokens_details") or {}).get("thinking_tokens"),
         "cost_usd": (result or {}).get("total_cost_usd"), "limit": limit,
     }
     row.update(score_run(d, task))
-    with open(record, "w") as f:
-        json.dump(row, f, indent=1)
-    print(f"{'PASS' if row['pass'] else 'fail'} {model} {args.effort} {row['task']} r{rep}: {len(row['clean'])} checks, {row['output_tokens']} tokens, {row['seconds']:.0f} s, {used:.0%} of the limit", flush=True)
+    return row, limit, None
+
+
+def collect(out):
+    for d in sorted(glob.glob(os.path.join(os.path.abspath(out), "*", "*", "*", "r*"))):
+        config = os.path.join(d, "mcp.json")
+        if ".incomplete" in d or os.path.exists(os.path.join(d, "run.json")) or not os.path.exists(config):
+            continue
+        effort, model, name, rep = d.split(os.sep)[-4:]
+        task = next(p for p in (os.path.join(HERE, f, name + ".kei") for f in ("tasks", "hard")) if os.path.exists(p))
+        with open(config) as f:
+            checks = int(json.load(f)["mcpServers"]["kei"]["args"][-1])
+        seconds = os.path.getmtime(os.path.join(d, "stream.jsonl")) - os.path.getmtime(config)
+        row, _, why = summary(d, model, effort, task, int(rep[1:]), checks, seconds, False)
+        if row is None:
+            print(f"no result yet: {effort} {model} {name} {rep}: {why}")
+            continue
+        with open(os.path.join(d, "run.json"), "w") as f:
+            json.dump(row, f, indent=1)
+        print(line_of(row), flush=True)
 
 
 def run(args):
@@ -422,12 +455,12 @@ def main():
     r.add_argument("--jobs", type=int, default=4)
     r.add_argument("--usage", type=float, default=0.85)
     r.add_argument("--kei-home", help="HOME for kei, to keep its caches apart")
-    for name in ("score", "report", "rows", "errors"):
+    for name in ("collect", "score", "report", "rows", "errors"):
         sub.add_parser(name).add_argument("out")
     args = p.parse_args()
     if args.command == "run":
         return run(args)
-    return {"score": rescore, "report": report, "rows": rows, "errors": errors}[args.command](args.out)
+    return {"collect": collect, "score": rescore, "report": report, "rows": rows, "errors": errors}[args.command](args.out)
 
 
 if __name__ == "__main__":
