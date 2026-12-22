@@ -24,6 +24,8 @@ same bytes. Every entry has the time SOURCE_DATE_EPOCH (else the time of the
 last commit), owner 0, a mode of 755 or 644, and entries come in sorted order;
 the gzip header has no name and no time. KEI_PACKAGE_CACHE names a folder that
 keeps the downloads, so a second build needs no network (tools/reproduce.sh).
+KEI_PACKAGE_LEVEL is the level of gzip, 9 (the smallest archive) if not set:
+level 1 takes a quarter of the time, for an archive that is only checked.
 
 The SBOM is an SPDX 2.3 document: kei at its commit, the archive, the files
 that run (kei, z3, zig) with their checksums, Z3 and Zig with the wheels they
@@ -141,7 +143,8 @@ def commit():
 def archive_tree(root, name, path, mtime):
     """root as a tar.gz at path whose bytes depend only on the files' contents
     and executable bits."""
-    with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as gz, \
+    level = int(os.environ.get("KEI_PACKAGE_LEVEL", "9"))
+    with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=level) as gz, \
             tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as t:
 
         def add(rel):

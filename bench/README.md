@@ -74,7 +74,8 @@ Kei is slower than a reference. The runner is a shared machine, so compare
 numbers within one table rather than across commits.
 
 The Markdown table is shown in the job summary, and the JSON results are
-uploaded as the `bench` artifact. Reference timings are measured for
+uploaded as the artifact `bench-refresh` (on a pull request, `bench-programs`
+and `bench-verify`, one for each runner). Reference timings are measured for
 comparison only and never fail the job (output mismatches still fail).
 
 ## Counting reference-count operations

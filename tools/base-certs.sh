@@ -73,8 +73,8 @@ while [ "$steps" -lt 10 ]; do
         done
         # a run still going: wait for its artifact
         if echo "$found" | awk '$2 != "completed"' | grep -q . && [ "$waited" -lt "$wait_max" ]; then
-            sleep 30
-            waited=$((waited + 30))
+            sleep 10
+            waited=$((waited + 10))
             continue
         fi
         break

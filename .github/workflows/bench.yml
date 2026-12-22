@@ -89,14 +89,12 @@ jobs:
           fi
           python bench/bench.py --base ../base/target/kei \
             --runs 7 --json bench.json --markdown "$GITHUB_STEP_SUMMARY" "${extra[@]}"
+      # bench-refresh on main, bench-programs and bench-verify on a pull request
       - &result
-        id: result
-        if: always() && github.event_name == 'pull_request' && hashFiles('bench.json') != ''
-        run: echo "json=$(jq -c . bench.json)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: bench
+          name: bench-${{ github.job }}
           path: bench.json
           if-no-files-found: ignore
       - name: Commit the results
@@ -121,16 +119,12 @@ jobs:
   programs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    outputs:
-      result: ${{ steps.result.outputs.json }}
     steps: *measure
 
   # Compare both compilers on the same runner, isolated from program timings.
   verify:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    outputs:
-      result: ${{ steps.result.outputs.json }}
     steps:
       - *checkout
       - *python
@@ -141,53 +135,3 @@ jobs:
           python bench/bench.py --base ../base/target/kei --pr-verify \
             --json bench.json --markdown "$GITHUB_STEP_SUMMARY"
       - *result
-
-  # Keep the required check and a single bench.json, even for regressions.
-  bench:
-    needs: [refresh, programs, verify]
-    if: always()
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - name: Combine PR measurements
-        if: github.event_name == 'pull_request'
-        env:
-          PROGRAMS: ${{ needs.programs.outputs.result }}
-          VERIFY: ${{ needs.verify.outputs.result }}
-        run: |
-          jq -ne '
-            (env.VERIFY | fromjson) as $v |
-            (env.PROGRAMS | fromjson) |
-            .verify_s = $v.verify_s |
-            .problems += $v.problems |
-            .notes = ((.notes // []) + ($v.notes // [])) |
-            if .notes == [] then del(.notes) else . end
-          ' > bench.json
-          {
-            echo '## Benchmarks (all jobs)'
-            echo
-            if jq -e '.problems == []' bench.json > /dev/null; then
-              echo 'No regression against the base.'
-            else
-              echo '**Regressions:**'
-              jq -r '.problems[] | "- " + .' bench.json
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'pull_request'
-        with:
-          name: bench
-          path: bench.json
-          if-no-files-found: error
-      - name: Require all measurements
-        env:
-          REFRESH: ${{ needs.refresh.result }}
-          PROGRAMS: ${{ needs.programs.result }}
-          VERIFY: ${{ needs.verify.result }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            test "$PROGRAMS" = success
-            test "$VERIFY" = success
-          else
-            test "$REFRESH" = success
-          fi

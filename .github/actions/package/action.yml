@@ -17,6 +17,8 @@ runs:
         TARGET: ${{ inputs.target }}
         # the tools it downloads, kept for the second build
         KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
+        # these archives are thrown away: the fastest level of gzip
+        KEI_PACKAGE_LEVEL: "1"
       run: python3 tools/package.py "$TARGET" v0.0.0-ci target/kei dist
     # from a fresh checkout, byte for byte, archive and SBOM
     - name: The archive is reproducible
@@ -24,6 +26,7 @@ runs:
       env:
         TARGET: ${{ inputs.target }}
         KEI_PACKAGE_CACHE: ${{ github.workspace }}/../package-cache
+        KEI_PACKAGE_LEVEL: "1"
       run: sh tools/reproduce.sh "$TARGET" v0.0.0-ci dist
     - name: Install the archive in a bare system and use it
       shell: bash
