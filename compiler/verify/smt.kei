@@ -18,8 +18,17 @@ import "github.com/keilang/kei-lang/compiler/load"
 // take minutes to see that two such remainders are equal. The axiom Z3 has,
 // `a = b * (div a b) + (mod a b)`, ties the two functions together because
 // they apply `div` and `mod` to the same operands. By zero, both are unknown.
-fn prelude() -> Str {
-    return "(define-fun tdiv ((a Int) (b Int)) Int (ite (>= a 0) (div a b) (- (div (- a) b))))\n(define-fun tmod ((a Int) (b Int)) Int (ite (>= a 0) (mod a b) (- (mod (- a) b))))\n"
+//
+// By `patterns` (see `search_options`) the two are functions that Z3 knows
+// nothing of but these definitions: then `x % b` and `y % b` are equal as soon
+// as x and y are, which it may otherwise have to find out by calculating.
+fn prelude(patterns: Bool) -> Str {
+    let quotient = "(ite (>= a 0) (div a b) (- (div (- a) b)))"
+    let rest = "(ite (>= a 0) (mod a b) (- (mod (- a) b)))"
+    if patterns {
+        return "(declare-fun tdiv (Int Int) Int)\n(assert (forall ((a Int) (b Int)) (! (= (tdiv a b) " + quotient + ") :pattern ((tdiv a b)))))\n(declare-fun tmod (Int Int) Int)\n(assert (forall ((a Int) (b Int)) (! (= (tmod a b) " + rest + ") :pattern ((tmod a b)))))\n"
+    }
+    return "(define-fun tdiv ((a Int) (b Int)) Int " + quotient + ")\n(define-fun tmod ((a Int) (b Int)) Int " + rest + ")\n"
 }
 
 // The string operations shared by both passes.
@@ -412,13 +421,19 @@ fn mark_text(g: Prog, text: Str, inout nd: Need) {
     }
 }
 
-// An obligation for the fast pass: its index, pruned facts and goal.
-struct PV { i: Int, facts: [Int], goal: Str }
+// An obligation for the fast pass: its index, pruned facts and goal, and what
+// is asserted after the facts to prove it (see `refuting`).
+struct PV { i: Int, facts: [Int], goal: Str, refuting: Str }
 
 // What is left for the fast pass: the obligations
 // whose simplified goal is trivial, the others with their pruned facts
 // (each distinct one once), and the constants they use.
 struct Pruning { trivial: [Bool], pruned: [PV], dup_of: [Int], used: [Bool] }
+
+// What is left of no obligations.
+fn no_pruning() -> Pruning {
+    return Pruning { trivial: array(0, false), pruned: array(0, PV { i: 0, facts: array(0, 0), goal: "", refuting: "" }), dup_of: array(0, 0), used: array(0, false) }
+}
 
 fn same_ints(a: [Int], b: [Int]) -> Bool {
     if len(a) != len(b) {
@@ -442,7 +457,7 @@ fn pruning(g: G) -> Pruning {
     var trivial = array(n, false)
     var dup_of = array(n, -1)
     var used = array(len(g.decls), false)
-    var pruned = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+    var pruned = array(0, PV { i: 0, facts: array(0, 0), goal: "", refuting: "" })
     // the obligations kept so far, by goal
     var by_goal = ix_new()
     var i = 0
@@ -489,7 +504,7 @@ fn pruning(g: G) -> Pruning {
                 if k < 0 {
                     ix_put(&by_goal, sg.goal, len(pruned))
                 }
-                pruned = push(pruned, PV { i: i, facts: pr.facts, goal: sg.goal })
+                pruned = push(pruned, PV { i: i, facts: pr.facts, goal: sg.goal, refuting: refuting(g, pr.facts, sg.goal) })
             }
         }
         i = i + 1
@@ -530,15 +545,6 @@ fn fact_before(freq: [Int], a: Int, b: Int, seed: Int) -> Bool {
         return mix(seed, a) < mix(seed, b)
     }
     return a < b
-}
-
-// The options a perturbation seed sets.
-fn perturb_options(seed: Int) -> Str {
-    if seed <= 0 {
-        return ""
-    }
-    let s = to_str(seed % 1000000007)
-    return "(set-option :smt.random_seed " + s + ")\n(set-option :sat.random_seed " + s + ")\n"
 }
 
 // A fixed pseudo-random key for reordering facts under a seed
@@ -626,7 +632,7 @@ fn pv_before(a: PV, b: PV) -> Bool {
 }
 
 fn sort_pvs(xs: [PV]) -> [PV] {
-    var out = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+    var out = array(0, PV { i: 0, facts: array(0, 0), goal: "", refuting: "" })
     var i = 0
     while i < len(xs)
         invariant 0 <= i && i <= len(xs)
@@ -708,7 +714,7 @@ fn emit_trie(g: G, pvs: [PV], lo: Int, hi: Int, depth: Int, root: Bool, inout c:
         invariant lo <= pos && pos <= hi
         decreases hi - pos
     {
-        c.cur = c.cur + "(push 1)\n(assert (not " + pvs[pos].goal + "))\n(echo \"@@VC " + to_str(pvs[pos].i) + "\")\n" + c.ask + "(pop 1)\n"
+        c.cur = c.cur + "(push 1)\n" + pvs[pos].refuting + "(echo \"@@VC " + to_str(pvs[pos].i) + "\")\n" + c.ask + "(pop 1)\n"
         if c.asked < 1000000000 {
             c.asked = c.asked + 1
         }
@@ -739,9 +745,33 @@ fn emit_trie(g: G, pvs: [PV], lo: Int, hi: Int, depth: Int, root: Bool, inout c:
     }
 }
 
-// The fast pass's scripts for the pruned obligations, in the chunks they
-// are sent in.
-fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [Str] {
+// What a script of the fast pass begins with, and the command that checks an
+// obligation in it.
+struct FastStart { text: Str, ask: Str }
+
+// The goals of the obligations pvs of g and their facts, each once.
+fn asked_texts(g: G, pvs: [PV]) -> [Str] {
+    var seen = array(len(g.facts), false)
+    var texts = array(0, "")
+    for k in 0..len(pvs) {
+        texts = push(texts, pvs[k].goal)
+        let fs = pvs[k].facts
+        for j in 0..len(fs) {
+            let fid = fs[j]
+            if 0 <= fid && fid < len(seen) && !seen[fid] {
+                seen[fid] = true
+                texts = push(texts, fact_text(g, fid))
+            }
+        }
+    }
+    return texts
+}
+
+// What a script of the fast pass begins with for obligations of g that
+// consist of `texts`: its options, the `limit` it sets, and the types,
+// definitions and constants (those `used`) that they need; fp: whether they
+// are to be solved by the strategy for floating-point terms.
+fn fast_start(g: G, texts: [Str], used: [Bool], limit: Str, seed: Int, fp: Bool) -> FastStart {
     var nd = need_none(g.prog)
     var decl_buf = ""
     var i = 1
@@ -757,70 +787,26 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
     }
     var need_prelude = false
     var need_str = false
-    var seen = array(len(g.facts), false)
-    var freq = array(len(g.facts), 0)
-    var texts = array(0, "")
-    i = 0
-    while i < len(pvs0)
-        invariant 0 <= i && i <= len(pvs0) && len(seen) == len(g.facts) && len(freq) == len(g.facts)
-        decreases len(pvs0) - i
-    {
-        let goal = pvs0[i].goal
-        texts = push(texts, goal)
-        if !need_prelude && (contains(goal, "tdiv") || contains(goal, "tmod")) {
+    for k in 0..len(texts) {
+        if !need_prelude && (contains(texts[k], "tdiv") || contains(texts[k], "tmod")) {
             need_prelude = true
         }
-        if !need_str && uses_str_ops(goal) {
+        if !need_str && uses_str_ops(texts[k]) {
             need_str = true
         }
-        let fs = pvs0[i].facts
-        var j = 0
-        while j < len(fs)
-            invariant 0 <= j && j <= len(fs) && len(seen) == len(g.facts) && len(freq) == len(g.facts)
-            decreases len(fs) - j
-        {
-            let fid = fs[j]
-            if 0 <= fid && fid < len(seen) {
-                if freq[fid] < 1000000000 {
-                    freq[fid] = freq[fid] + 1
-                }
-                if !seen[fid] {
-                    seen[fid] = true
-                    let t = fact_text(g, fid)
-                    texts = push(texts, t)
-                    if !need_prelude && (contains(t, "tdiv") || contains(t, "tmod")) {
-                        need_prelude = true
-                    }
-                    if !need_str && uses_str_ops(t) {
-                        need_str = true
-                    }
-                }
-            }
-            j = j + 1
-        }
-        i = i + 1
     }
-    let fp = any_fp(texts)
-    let ask = fast_check(fp)
-    var hdr = "(reset)\n(set-option :produce-models false)\n" + perturb_options(g.prog.seed) + fast_limits(timeout_ms, fp)
-    let has_str_ops = need_str
-    // z3 keeps these across `(reset)`: every script sets them
-    if has_str_ops {
+    var hdr = "(reset)\n(set-option :produce-models false)\n" + limit + search_options(false, seed_of(g, seed))
+    if need_str {
         hdr = hdr + "(set-option :smt.mbqi false)\n(set-option :smt.array.extensional false)\n"
     } else {
-        hdr = hdr + "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional true)\n"
+        hdr = hdr + "(set-option :smt.array.extensional true)\n"
     }
     let rec_proof = fapp_decls(g) + g.rec_defs_proof
     let rec_full = fapp_decls(g) + g.rec_defs
     if rec_full == "" {
         nd.str = nd.str || need_str
-        i = 0
-        while i < len(texts)
-            invariant 0 <= i && i <= len(texts)
-            decreases len(texts) - i
-        {
-            mark_text(g.prog, texts[i], &nd)
-            i = i + 1
+        for k in 0..len(texts) {
+            mark_text(g.prog, texts[k], &nd)
         }
         hdr = hdr + datatypes(g.prog, nd)
     } else {
@@ -831,33 +817,59 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         need_str = true
     }
     if need_prelude {
-        hdr = hdr + prelude()
+        hdr = hdr + prelude(false)
     }
     if need_str {
         hdr = hdr + str_prelude_proof()
     }
-    hdr = hdr + definition_literals(g, false) + rec_proof + decl_buf
-    if len(pvs0) == 1 {
-        var one = hdr
-        // under a seed, in the order of its keys (any order is as good)
-        var fs = pvs0[0].facts
-        if g.prog.seed != 0 {
-            fs = sort_facts(fs, array(0, 0), g.prog.seed)
+    return FastStart { text: hdr + definition_literals(g, false) + rec_proof + decl_buf, ask: fast_check(fp) }
+}
+
+// For each fact of g, how many of the obligations pvs use it.
+fn frequencies(g: G, pvs: [PV]) -> [Int] {
+    var freq = array(len(g.facts), 0)
+    for k in 0..len(pvs) {
+        let fs = pvs[k].facts
+        for j in 0..len(fs) {
+            let fid = fs[j]
+            if 0 <= fid && fid < len(freq) && freq[fid] < 1000000000 {
+                freq[fid] = freq[fid] + 1
+            }
         }
-        var j = 0
-        while j < len(fs)
-            invariant 0 <= j && j <= len(fs)
-            decreases len(fs) - j
-        {
-            one = one + "(assert " + fact_text(g, fs[j]) + ")\n"
-            j = j + 1
-        }
-        one = one + "(assert (not " + pvs0[0].goal + "))\n(echo \"@@VC " + to_str(pvs0[0].i) + "\")\n" + ask
-        return [one]
     }
-    var pvs = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+    return freq
+}
+
+// The assertions for an obligation of the fast pass that has a script of its
+// own: its facts, under a seed in the order of its keys (any order is as
+// good), and what refutes its goal.
+fn alone(g: G, pv: PV) -> Str {
+    var fs = pv.facts
+    if g.prog.seed != 0 {
+        fs = sort_facts(fs, array(0, 0), g.prog.seed)
+    }
+    var out = ""
+    for j in 0..len(fs) {
+        out = out + "(assert " + fact_text(g, fs[j]) + ")\n"
+    }
+    return out + pv.refuting
+}
+
+// The fast pass's scripts for the pruned obligations, in the chunks they
+// are sent in; each check may spend `share` hundredths of the limit.
+fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, share: Int, limit: Int) -> [Str]
+    requires 1 <= share && share <= 100
+{
+    let texts = asked_texts(g, pvs0)
+    let fp = any_fp(texts)
+    let start = fast_start(g, texts, used, limits(timeout_ms, fp, share, 0), 0, fp)
+    if len(pvs0) == 1 {
+        return [start.text + alone(g, pvs0[0]) + "(echo \"@@VC " + to_str(pvs0[0].i) + "\")\n" + start.ask]
+    }
+    let freq = frequencies(g, pvs0)
+    var pvs = array(0, PV { i: 0, facts: array(0, 0), goal: "", refuting: "" })
     var maxlen = 0
-    i = 0
+    var i = 0
     while i < len(pvs0)
         invariant 0 <= i && i <= len(pvs0) && 0 <= maxlen
         decreases len(pvs0) - i
@@ -866,11 +878,11 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         if len(fs) > maxlen {
             maxlen = len(fs)
         }
-        pvs = push(pvs, PV { i: pvs0[i].i, facts: fs, goal: pvs0[i].goal })
+        pvs = push(pvs, PV { i: pvs0[i].i, facts: fs, goal: pvs0[i].goal, refuting: pvs0[i].refuting })
         i = i + 1
     }
     let sorted = sort_pvs(pvs)
-    var c = Chunks { cur: hdr, ask: ask, asked: 0, limit: limit, done: array(0, "") }
+    var c = Chunks { cur: start.text, ask: start.ask, asked: 0, limit: limit, done: array(0, "") }
     // each level of the trie shares at least one more fact
     var fuel = 1000000000
     if maxlen < fuel {
@@ -884,33 +896,42 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
     return out
 }
 
+// What the fast pass asks for obligation i of g, on its own and in the way
+// `way` (see `ways`), or "" if it asks nothing for it; fp: whether g has
+// floating-point terms.
+fn first_question(g: G, p: Pruning, i: Int, way: Way, seed: Int, timeout_ms: Int, fp: Bool) -> Str
+    requires 1 <= way.share && way.share <= 100
+{
+    let original = if 0 <= i && i < len(p.dup_of) && p.dup_of[i] >= 0 { p.dup_of[i] } else { i }
+    for k in 0..len(p.pruned) {
+        let pv = p.pruned[k]
+        if pv.i == original {
+            let asserted = alone(g, pv)
+            let limit = limits(timeout_ms, fp, way.share, bit_work(asserted))
+            let start = fast_start(g, asked_texts(g, [pv]), p.used, limit, seed, fp)
+            return start.text + scope(way) + asserted + start.ask + "(get-info :reason-unknown)\n"
+        }
+    }
+    return ""
+}
+
 // The limits of every check (roadmap V13, ADR 0088): the solver's resource
 // limit decides when it gives up, so the verdict is the same on a fast
 // machine and a slow one with the same Z3. `--timeout MS` sets it at 1000
 // units per millisecond (10,000,000 by default); a check with
 // floating-point terms, which Z3 bit-blasts and counts in many cheap steps,
 // gets 30 times as many. The clock stops a check only at ten times MS,
-// against a runaway.
-pub fn limits(timeout_ms: Int, fp: Bool) -> Str {
-    var r = rlimit_of(timeout_ms)
+// against a runaway, and so does the memory it takes, two gigabytes: some of
+// Z3's steps take a lot. A check may spend `share` hundredths of the resource
+// limit (see `ways`), and `extra` units on top (see `bit_work`).
+fn limits(timeout_ms: Int, fp: Bool, share: Int, extra: Int) -> Str
+    requires 1 <= share && share <= 100 && 0 <= extra && extra <= 2000000000
+{
+    var r = rlimit_of(timeout_ms) / 100 * share
     if fp {
         r = r * 30
     }
-    return "(set-option :rlimit " + to_str(r) + ")\n(set-option :timeout " + to_str(clamp_ms(timeout_ms) * 10) + ")\n"
-}
-
-// The limits of a check in the fast pass, which shares one solver among a
-// function's obligations and leaves what it cannot decide to the exact
-// pass: a tenth of the resource limit, so that an obligation it cannot
-// decide (a recursive spec fn it keeps unfolding, say) does not spend the
-// whole limit before the exact pass gets it. Proved obligations use at most
-// about 700,000 units in std and the compiler.
-pub fn fast_limits(timeout_ms: Int, fp: Bool) -> Str {
-    var r = rlimit_of(timeout_ms) / 10
-    if fp {
-        r = r * 30
-    }
-    return "(set-option :rlimit " + to_str(r) + ")\n(set-option :timeout " + to_str(clamp_ms(timeout_ms) * 10) + ")\n"
+    return "(set-option :rlimit " + to_str(r + extra) + ")\n(set-option :timeout " + to_str(clamp_ms(timeout_ms) * 10) + ")\n(set-option :memory_high_watermark_mb 2000)\n"
 }
 
 // The command that checks an obligation of the fast pass. Its obligations
@@ -947,6 +968,27 @@ fn clamp_ms(ms: Int) -> Int
 // Whether a text has floating-point terms.
 fn has_fp(t: Str) -> Bool {
     return contains(t, "fp.") || contains(t, "Float64")
+}
+
+// About how many units of the resource limit Z3 spends on only the bits of the
+// numbers in the question t: a number of w bits that a bitwise operation takes
+// is a sum of w terms to its arithmetic, at some 50 units for each pair of
+// them. The limit is meant for the search: this comes on top of it.
+fn bit_work(t: Str) -> Int
+    ensures 0 <= result && result <= 2000000000
+{
+    var work = 0
+    if contains(t, "int2bv ") {
+        for i in 3..len(t) - 3
+            invariant 0 <= work && work <= 1000204800
+        {
+            // at the space of `(_ int2bv w)`
+            if t[i] == ' ' && t[i - 1] == 'v' && t[i - 2] == 'b' && t[i - 3] == '2' && work < 1000000000 {
+                work = work + (if t[i + 2] == ')' { 3200 } else if t[i + 1] == '1' { 12800 } else if t[i + 1] == '3' { 51200 } else { 204800 })
+            }
+        }
+    }
+    return work
 }
 
 // Whether any of the texts has floating-point terms.
@@ -989,14 +1031,84 @@ fn uses_fp(g: G) -> Bool {
     return false
 }
 
-// The exact pass's header: every datatype, both preludes, the recursive
-// definitions and every constant, with models on.
+// How Z3 searches for a proof. It keeps its options across `(reset)`: every
+// script sets them all. By `patterns`, it uses a fact with a quantifier only
+// for the terms that match the fact's pattern, as other verifiers of programs
+// have it; otherwise it also looks for a model of all the facts, from which a
+// counterexample is made. The two have different solvers for arithmetic, too.
+fn search_options(patterns: Bool, seed: Int) -> Str {
+    let r = to_str(if seed > 0 { seed % 1000000007 } else { 0 })
+    let how = if patterns {
+        "(set-option :smt.auto_config false)\n(set-option :smt.mbqi false)\n(set-option :smt.case_split 3)\n(set-option :smt.arith.solver 2)\n"
+    } else {
+        "(set-option :smt.auto_config true)\n(set-option :smt.mbqi true)\n(set-option :smt.case_split 1)\n(set-option :smt.arith.solver 6)\n"
+    }
+    return how + "(set-option :smt.random_seed " + r + ")\n(set-option :sat.random_seed " + r + ")\n"
+}
+
+// What the exact pass asks for an obligation, and how Z3 searches (see
+// `search_options`): with every fact, looking for a model as well (`Models`) or
+// only by the patterns (`Patterns`); or `First`, what the fast pass asks for
+// it, which has only the facts that it finds for the goal (see `pruning`).
+enum Search { First, Models, Patterns }
+
+// One way to ask for an obligation on its own: the search; inside `(push 1)`,
+// where Z3 does not rewrite the question as a whole before it searches, or
+// not; and how many hundredths of the limit it may spend.
+struct Way { by: Search, inside: Bool, share: Int }
+
+// The ways in which the exact pass asks for an obligation, one after another
+// until it is settled, each with a seed of its own (ADR 0122). Whether Z3
+// finds a proof depends on how it searches and on what it happens to try
+// first. A proof that one search misses another mostly finds at once, and it
+// seldom helps to search on: so short searches come first, then longer ones of
+// every kind, and the whole limit last.
+fn ways() -> [Way] {
+    return [
+        Way { by: Models, inside: false, share: 1 },
+        Way { by: Patterns, inside: false, share: 1 },
+        Way { by: Models, inside: true, share: 1 },
+        Way { by: First, inside: true, share: 10 },
+        Way { by: Patterns, inside: false, share: 10 },
+        Way { by: Models, inside: false, share: 10 },
+        Way { by: Models, inside: true, share: 10 },
+        Way { by: First, inside: false, share: 10 },
+        Way { by: Models, inside: false, share: 30 },
+        Way { by: Models, inside: true, share: 100 },
+    ]
+}
+
+// What opens the scope of a way that asks inside one.
+fn scope(way: Way) -> Str {
+    return if way.inside { "(push 1)\n" } else { "" }
+}
+
+// The seed of a search: its own, or in a run of `kei verify --stability` (see
+// Prog.seed) another one for each run.
+fn seed_of(g: G, seed: Int) -> Int {
+    return g.prog.seed % 1000000007 * 16 + seed % 16
+}
+
+// How a question of the exact pass begins: its options, with models on, and
+// the functions for `/` and `%`; fp: whether it has floating-point terms.
+fn exact_start(g: G, patterns: Bool, seed: Int, share: Int, extra: Int, timeout_ms: Int, fp: Bool) -> Str
+    requires 1 <= share && share <= 100 && 0 <= extra && extra <= 2000000000
+{
+    return "(reset)\n(set-option :produce-models true)\n" + limits(timeout_ms, fp, share, extra) + search_options(patterns, seed_of(g, seed)) + "(set-option :smt.array.extensional false)\n" + prelude(patterns)
+}
+
+// What a question of the exact pass begins with, when it is asked once, with
+// the whole limit.
 fn exact_header(g: G, timeout_ms: Int) -> Str {
+    return exact_start(g, false, 0, 100, 0, timeout_ms, uses_fp(g)) + exact_context(g)
+}
+
+// What every question of the exact pass about g needs: every datatype, the
+// functions on strings, the recursive definitions and every constant.
+fn exact_context(g: G) -> Str {
     var all = need_none(g.prog)
     all.all = true
-    var h = "(reset)\n(set-option :produce-models true)\n" + perturb_options(g.prog.seed) + limits(timeout_ms, uses_fp(g))
-    h = h + "(set-option :smt.mbqi true)\n(set-option :smt.array.extensional false)\n"
-    h = h + datatypes(g.prog, all) + prelude() + str_prelude() + definition_literals(g, true) + fapp_decls(g) + g.rec_defs
+    var h = datatypes(g.prog, all) + str_prelude() + definition_literals(g, true) + fapp_decls(g) + g.rec_defs
     var i = 1
     while i < len(g.decls)
         invariant 1 <= i
@@ -1098,7 +1210,7 @@ fn append_smt_fn(g: G, name: Str, inout o: Str) {
     }
     let p = pruning(g)
     if len(p.pruned) > 0 {
-        let chunks = fast_chunks(g, p.pruned, p.used, 10000, 64)
+        let chunks = fast_chunks(g, p.pruned, p.used, 10000, 1, 64)
         var c = 0
         while c < len(chunks)
             invariant 0 <= c && c <= len(chunks)

@@ -8870,23 +8870,40 @@ fn prepare_rec(inout g: G, own: Int, fuel: Int)
 }
 
 // What `wf_n`, `cw_n` or `mw_n` says of x$ (see `fits_name`): the facts of the
-// recursive type n unfolded one level.
+// recursive type n unfolded one level. Those of an enum are told case by case.
+// Z3 unfolds a definition level by level only if the calls in it stand in the
+// branches of an `ite`: one without an `ite` it unfolds for each part of a
+// value at once, and for the parts of that part, and may never get to anything
+// else.
 fn unfolded(inout g: G, n: Str, fuel: Int) -> Str
     requires fuel >= 0
 {
-    g.unfold = true
+    var out = "true"
+    let ei = enum_of(g.prog, n)
     g.wf_body = true
-    let facts = type_facts_strings(&g, n, "x$", fuel)
-    g.unfold = false
+    if ei >= 0 {
+        let vs = g.prog.enums[ei].vars
+        for i in 0..len(vs) {
+            let v = vs[len(vs) - 1 - i]
+            var facts = array(0, "")
+            for m in 0..len(v.fields) {
+                let inner = type_facts_strings(&g, v.fields[m], "(V_" + v.name + "__" + to_str(m) + " x$)", fuel)
+                facts = append_strs(facts, inner)
+            }
+            if len(facts) > 0 {
+                out = "(ite ((_ is V_" + v.name + ") x$) " + all_of(facts) + " " + out + ")"
+            }
+        }
+    } else {
+        g.unfold = true
+        let facts = type_facts_strings(&g, n, "x$", fuel)
+        g.unfold = false
+        if len(facts) > 0 {
+            out = all_of(facts)
+        }
+    }
     g.wf_body = false
-    if len(facts) == 0 {
-        return "true"
-    }
-    var fs = ""
-    for i in 0..len(facts) {
-        fs = fs + " " + facts[i]
-    }
-    return "(and true" + fs + ")"
+    return out
 }
 
 // The definitions of `mw_T` (`math`) or `cw_T` for the recursive types.

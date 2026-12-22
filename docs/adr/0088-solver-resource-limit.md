@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ V13）。関連: [ADR 0020](0020-proof-stability.md)、[ADR 0005](0005-ai-friendly-accident-resistant.md)
+採用（ロードマップ V13）。高速パスの上限の割合、厳密パスが 1 つの義務を問う回数、ビット演算を含む義務の上限は、[ADR 0122](0122-ask-in-other-ways.md) で変更。関連: [ADR 0020](0020-proof-stability.md)、[ADR 0005](0005-ai-friendly-accident-resistant.md)
 
 ## 背景
 

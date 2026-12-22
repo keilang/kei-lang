@@ -117,6 +117,8 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0115](0115-assurance-jobs-side-by-side.md) | assurance は、証明書の組と同時に始めて、組が終わるのを中で待つ | 採用 |
 | [0116](0116-kei-from-main.md) | 同じソースの kei は、CI で作り直さずに main が作ったものを使う | 採用 |
 | [0119](0119-running-models-on-the-benchmark.md) | AI ベンチは Claude Code の CLI でモデルを動かし、道具は証明器だけを渡す | 採用 |
+| [0122](0122-ask-in-other-ways.md) | 解けない義務は、探し方を変えて短く聞き直す | 採用 |
+| [0123](0123-facts-for-the-goals-own-values.md) | ゴールの値について、前提の `forall` が言うことを書き出す | 採用 |
 
 ## 書き方
 

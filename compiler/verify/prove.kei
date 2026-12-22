@@ -1,13 +1,10 @@
 // ---- driving the solver (roadmap R2e)
 //
-// The scripts of smt.kei are given to Z3 like this: the
-// fast pass's chunks one after another in one process, then each obligation
-// it did not prove in an exact query of its own, asked once more inside
-// `(push 1)` (Z3's incremental solver) when the first answer is `unknown`
-// for a reason other than array lambdas. Every script goes to a new Z3
-// process that is kept running from script to script (std/os start and
-// exchange, ADR 0069); each script starts
-// with `(reset)`.
+// The scripts of smt.kei are given to Z3 like this: the fast pass's chunks one
+// after another, then each obligation it did not prove in an exact query of
+// its own, asked in one way after another until it is settled (ADR 0122).
+// All go to one Z3 process that is kept running from script to script
+// (std/os start and exchange, ADR 0069); each script starts with `(reset)`.
 
 import "std/os"
 import "github.com/keilang/kei-lang/compiler/load"
@@ -201,21 +198,104 @@ fn marker(tag: Str, k: Int) -> Str {
     return "(echo \"" + tag + " " + to_str(k) + "\")\n"
 }
 
-// A function being proved: its obligations, what the solver answered for
-// each, and its exact-pass header once one is needed.
-struct Job { name: Str, kind: Str, g: G, st: [Str], hdr: Str }
+// A function being proved: its obligations, what the fast pass makes of them,
+// what the solver answered for each, and what its exact queries begin with,
+// once there is one.
+struct Job { name: Str, kind: Str, g: G, p: Pruning, st: [Str], context: Str, fp: Bool }
 
 // An exact-pass query: obligation i of job j, the query without its
 // header, and what asking for the values adds.
 struct Query { j: Int, i: Int, q: Str, values: Str }
 
-// The verdicts on the functions fis, in order: each function's fast pass, then an exact query for each
-// obligation it leaves open, asked once more inside `(push 1)` when the
-// answer is `unknown` for a reason other than array lambdas. All the
-// functions' scripts of a pass go to one Z3 process, which starts each
-// script with `(reset)`.
+// What is asked for the query q of the job jb in the w-th way, `way`, or "" if
+// that way says nothing about it.
+fn question(jb: Job, q: Query, way: Way, w: Int, timeout: Int) -> Str
+    requires 1 <= way.share && way.share <= 100
+{
+    // Z3's strategy for floating-point terms does not work inside a scope:
+    // they are asked for outside one, which needs only the last of those ways
+    if way.inside && jb.fp && way.share < 100 {
+        return ""
+    }
+    if way.by == First {
+        // the fast pass may know already that these facts do not prove it
+        if 0 <= q.i && q.i < len(jb.st) && jb.st[q.i] == "sat" {
+            return ""
+        }
+        return first_question(jb.g, jb.p, q.i, way, w, timeout, jb.fp)
+    }
+    let inner = if jb.fp { "" } else { scope(way) }
+    // nor does it work by patterns, whose steps are no cheaper than elsewhere
+    let fp = jb.fp && way.by != Patterns
+    return exact_start(jb.g, way.by == Patterns, w, way.share, bit_work(q.q), timeout, fp) + jb.context + inner + q.q + "(get-info :reason-unknown)\n" + q.values
+}
+
+// Whether what the solver wrote settles an obligation: a proof, a
+// counterexample or an error in the question.
+fn settled(out: Str) -> Bool {
+    let a = first_answer(out)
+    return a != "" && a != "unknown"
+}
+
+// Whether a search that ended without an answer had nothing left to try,
+// rather than no more of its limit.
+fn tried_all(out: Str) -> Bool {
+    let ls = lines_of(out)
+    for i in 0..len(ls) {
+        if starts(ls[i], "(:reason-unknown") {
+            return contains(ls[i], "incomplete")
+        }
+    }
+    return false
+}
+
+// How far a query has come: what the solver wrote for it, and whether it is
+// likely to have a counterexample that the solver cannot confirm.
+struct Answer { out: Str, doubtful: Bool }
+
+// The answers to the queries qs, each asked in one way after another until it
+// is settled. A search for models that tried all it could has found one in
+// which the goal is false, as far as it can tell: no longer search is worth
+// its time after that.
+fn exact_answers(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], timeout: Int) -> [Answer] {
+    let ws = ways()
+    var answers = array(len(qs), Answer { out: "", doubtful: false })
+    for w in 0..len(ws) {
+        let way = ws[w]
+        var script = ""
+        for k in 0..len(qs) {
+            let q = qs[k]
+            if k < len(answers) && !settled(answers[k].out) && !(answers[k].doubtful && way.share > 1) && 0 <= q.j && q.j < len(jobs) && 1 <= way.share && way.share <= 100 {
+                let asked = question(jobs[q.j], q, way, w, timeout)
+                if asked != "" {
+                    script = script + marker("@@Q", k) + asked
+                }
+            }
+        }
+        if script != "" {
+            let out = ask_solver(proc, &solver, script)
+            let segs = segments(out, "@@Q", len(qs))
+            for k in 0..len(segs) {
+                if k < len(answers) && segs[k] != "" {
+                    if way.by == Models && tried_all(segs[k]) {
+                        answers[k].doubtful = true
+                    }
+                    // without some of the facts, only a proof says anything
+                    if way.by != First || first_answer(segs[k]) == "unsat" {
+                        answers[k].out = segs[k]
+                    }
+                }
+            }
+        }
+    }
+    return answers
+}
+
+// The verdicts on the functions fis, in order: each function's fast pass, then
+// exact queries for the obligations it leaves open. The scripts of all the
+// functions go to the solver together.
 fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
-    var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), st: array(0, ""), hdr: "" })
+    var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), p: no_pruning(), st: array(0, ""), context: "", fp: false })
     var fast = ""
     var k = 0
     while k < len(fis)
@@ -239,9 +319,9 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
                 i = i + 1
             }
             if len(p.pruned) > 0 {
-                fast = fast + marker("@@FN", len(jobs)) + join_all(fast_chunks(g, p.pruned, p.used, timeout, 64))
+                fast = fast + marker("@@FN", len(jobs)) + join_all(fast_chunks(g, p.pruned, p.used, timeout, 1, 64))
             }
-            jobs = push(jobs, Job { name: prog.fns[fi].name, kind: prog.fns[fi].kind, g: g, st: st, hdr: "" })
+            jobs = push(jobs, Job { name: prog.fns[fi].name, kind: prog.fns[fi].kind, g: g, p: p, st: st, context: "", fp: false })
         }
         k = k + 1
     }
@@ -262,14 +342,13 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
     }
     // the exact pass
     var qs = array(0, Query { j: 0, i: 0, q: "", values: "" })
-    var first = ""
     var j = 0
     while j < len(jobs)
         invariant 0 <= j && j <= len(jobs)
         decreases len(jobs) - j
     {
         let g = jobs[j].g
-        let p = pruning(g)
+        let p = jobs[j].p
         var st = jobs[j].st
         // a duplicate is proved with the obligation it repeats
         var i = 0
@@ -284,15 +363,15 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
             i = i + 1
         }
         jobs[j].st = st
-        var hdr = ""
+        var context = ""
         i = 0
         while i < len(st) && i < len(g.vcs)
             invariant 0 <= i
             decreases len(st) - i
         {
             if st[i] != "unsat" {
-                if hdr == "" {
-                    hdr = exact_header(g, timeout)
+                if context == "" {
+                    context = exact_context(g)
                 }
                 let vc = g.vcs[i]
                 let q = exact_assumptions(g, vc) + "(assert (not " + vc.goal + "))\n(check-sat)\n"
@@ -302,61 +381,27 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
                 if terms != "" {
                     values = "(echo \"@@VAL\")\n(get-value (" + terms + "))\n"
                 }
-                first = first + marker("@@Q", len(qs)) + hdr + q + "(get-info :reason-unknown)\n" + values
                 qs = push(qs, Query { j: j, i: i, q: q, values: values })
             }
             i = i + 1
         }
-        jobs[j].hdr = hdr
+        jobs[j].context = context
+        jobs[j].fp = context != "" && uses_fp(g)
         j = j + 1
     }
-    var outs = array(len(qs), "")
-    if first != "" {
-        let first_out = ask_solver(proc, &solver, first)
-        outs = segments(first_out, "@@Q", len(qs))
-    }
-    // the incremental solver decides some queries the other gives up on,
-    // except when arrays defined by lambdas are the reason
-    var again = ""
-    var k2 = 0
-    while k2 < len(qs) && k2 < len(outs)
-        invariant 0 <= k2
-        decreases len(qs) - k2
-    {
-        if first_answer(outs[k2]) == "unknown" && !contains(outs[k2], "incomplete (theory array)") {
-            let qk = qs[k2]
-            if 0 <= qk.j && qk.j < len(jobs) {
-                again = again + marker("@@Q", k2) + jobs[qk.j].hdr + "(push 1)\n" + qk.q + qk.values
-            }
-        }
-        k2 = k2 + 1
-    }
-    if again != "" {
-        let again_out = ask_solver(proc, &solver, again)
-        let segs = segments(again_out, "@@Q", len(qs))
-        k2 = 0
-        while k2 < len(segs) && k2 < len(outs)
-            invariant 0 <= k2
-            decreases len(segs) - k2
-        {
-            if segs[k2] != "" {
-                outs[k2] = segs[k2]
-            }
-            k2 = k2 + 1
-        }
-    }
+    let answers = exact_answers(proc, &solver, jobs, qs, timeout)
     // an example's assertion the contracts leave open: do they allow it at all?
     var ex = ""
-    k2 = 0
-    while k2 < len(qs) && k2 < len(outs)
+    var k2 = 0
+    while k2 < len(qs) && k2 < len(answers)
         invariant 0 <= k2
         decreases len(qs) - k2
     {
         let qk = qs[k2]
-        if first_answer(outs[k2]) == "sat" && 0 <= qk.j && qk.j < len(jobs) && 0 <= qk.i && qk.i < len(jobs[qk.j].g.vcs) {
+        if first_answer(answers[k2].out) == "sat" && 0 <= qk.j && qk.j < len(jobs) && 0 <= qk.i && qk.i < len(jobs[qk.j].g.vcs) {
             let vc = jobs[qk.j].g.vcs[qk.i]
             if jobs[qk.j].kind == "example" && vc.kind == "assertion" {
-                ex = ex + marker("@@Q", k2) + jobs[qk.j].hdr + exact_assumptions(jobs[qk.j].g, vc) + "(assert " + vc.goal + ")\n(check-sat)\n"
+                ex = ex + marker("@@Q", k2) + exact_header(jobs[qk.j].g, timeout) + exact_assumptions(jobs[qk.j].g, vc) + "(assert " + vc.goal + ")\n(check-sat)\n"
             }
         }
         k2 = k2 + 1
@@ -369,12 +414,12 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
     // the verdicts, each with its counterexamples
     var cexs = array(len(jobs), "")
     k2 = 0
-    while k2 < len(qs) && k2 < len(outs)
+    while k2 < len(qs) && k2 < len(answers)
         invariant 0 <= k2
         decreases len(qs) - k2
     {
         let qk = qs[k2]
-        let res = first_answer(outs[k2])
+        let res = first_answer(answers[k2].out)
         if 0 <= qk.j && qk.j < len(jobs) && 0 <= qk.i && qk.i < len(jobs[qk.j].st) && qk.i < len(jobs[qk.j].g.vcs) && qk.j < len(cexs) {
             jobs[qk.j].st[qk.i] = res
             if res != "unsat" {
@@ -383,7 +428,7 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
                     contradicts = first_answer(contra[k2]) == "unsat"
                 }
                 let jb = jobs[qk.j]
-                cexs[qk.j] = cexs[qk.j] + diagnostic(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, res, contradicts, values_text(outs[k2]))
+                cexs[qk.j] = cexs[qk.j] + diagnostic(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, res, answers[k2].doubtful, contradicts, values_text(answers[k2].out))
             }
         }
         k2 = k2 + 1
@@ -587,11 +632,12 @@ fn from_symbols(s: Str) -> Str {
     return out + substr(s, start, len(s))
 }
 
-// The diagnostics of an obligation the solver did not prove (answer res),
-// as `kei verify` reports them: `(diag CODE SEVERITY FILE LINE:COL
-// MESSAGE)` and `(hint TEXT)`, then for a counterexample the values shown
-// (`(show NAME VALUE)`) and the inputs that replay it (`(input NAME VALUE)`).
-fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, vals: Str) -> Str {
+// The diagnostics of an obligation the solver did not prove (answer res; see
+// Answer for `doubtful`), as `kei verify` reports them: `(diag CODE SEVERITY
+// FILE LINE:COL MESSAGE)` and `(hint TEXT)`, then for a counterexample the
+// values shown (`(show NAME VALUE)`) and the inputs that replay it (`(input
+// NAME VALUE)`).
+fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, doubtful: Bool, contradicts: Bool, vals: Str) -> Str {
     var sev = "error"
     if kind == "property" {
         sev = "warning"
@@ -619,6 +665,8 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, res: Str, contradicts: Bool, v
         var hint = ohint
         if hint == "" && rec {
             hint = rec_hint()
+        } else if hint == "" && doubtful {
+            hint = "as far as the solver can tell, the facts it has here allow this to be false: state the one that is missing in an `assert`, an invariant or the contract of what is called, or correct the claim"
         } else if hint == "" && fn_has_loop(g.prog, name) {
             hint = "add an intermediate `assert`, strengthen a loop invariant, or split the function"
         } else if hint == "" {
@@ -1159,7 +1207,7 @@ struct MJob { r: Int, g: G, p: Pruning, st: [Str] }
 // undecided get an exact pass (see mutant_exact).
 fn mutant_verdicts(proc: Proc, inout solver: Solver, prog: Prog, req: [Str], timeout: Int) -> [Str] {
     var out = array(len(req), "")
-    var jobs = array(0, MJob { r: 0, g: new_gen(prog), p: Pruning { trivial: array(0, false), pruned: array(0, PV { i: 0, facts: array(0, 0), goal: "" }), dup_of: array(0, 0), used: array(0, false) }, st: array(0, "") })
+    var jobs = array(0, MJob { r: 0, g: new_gen(prog), p: no_pruning(), st: array(0, "") })
     var r = 0
     while r < len(req)
         invariant 0 <= r && r <= len(req)
@@ -1254,7 +1302,7 @@ fn mutant_pass(proc: Proc, inout solver: Solver, g: G, p: Pruning, inout st: [St
         decreases 2 - phase
     {
         if phase == 0 || !has(st, "sat") {
-            var pvs = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
+            var pvs = array(0, PV { i: 0, facts: array(0, 0), goal: "", refuting: "" })
             var k = 0
             while k < len(p.pruned)
                 invariant 0 <= k && k <= len(p.pruned)
@@ -1267,7 +1315,7 @@ fn mutant_pass(proc: Proc, inout solver: Solver, g: G, p: Pruning, inout st: [St
                 k = k + 1
             }
             if len(pvs) > 0 {
-                let answer = ask_solver(proc, &solver, join_all(fast_chunks(g, pvs, p.used, timeout, 8)))
+                let answer = ask_solver(proc, &solver, join_all(fast_chunks(g, pvs, p.used, timeout, 10, 8)))
                 read_fast(answer, &st)
             }
         }
