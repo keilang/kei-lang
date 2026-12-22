@@ -882,12 +882,14 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
     let name = f.name
     var fields = ""
     var args = ""
+    var drop = ""
     var i = 0
     while i < len(f.params)
         invariant 0 <= i
         decreases len(f.params) - i
     {
         fields = fields + " " + cty(g, f.params[i].ty) + " v_" + f.params[i].name + ";"
+        drop = drop + release(g, "a->v_" + f.params[i].name, f.params[i].ty) + " "
         if i > 0 {
             args = args + ", "
         }
@@ -967,12 +969,14 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
         }
         i = i + 1
     }
-    // what the function returns, printed (`--outputs`)
+    // what the function returns: printed (`--outputs`), then given back
     var keep = "(void)"
     var show = "printf(\"null\");"
+    var done = ""
     if base(g, f.ret) != "()" {
         keep = cty(g, f.ret) + " r = "
         show = "kp_" + gname(g, f.ret) + "(r);"
+        done = release(g, "r", f.ret) + " "
     }
     o = o + "static ka_" + name + " kgen_" + name + "(void) { ka_" + name + " a; memset(&a, 0, sizeof a); " + gen + "return a; }\n"
     o = o + "static int krun_" + name + "(const ka_" + name + " *a) {\n"
@@ -981,10 +985,13 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
     o = o + "    kr_arm();\n"
     o = o + "    if (!k_" + name + "__pre(" + args + ")) { kr_disarm(); return 2; }\n"
     o = o + "    kei_testing = 1;\n"
-    o = o + "    (void)k_" + name + "(" + args + ");\n"
+    o = o + "    " + keep + "k_" + name + "(" + args + ");\n"
     o = o + "    kei_testing = 0;\n"
     o = o + "    kr_disarm();\n"
-    o = o + "    return 0;\n}\n"
+    o = o + "    " + done + "return 0;\n}\n"
+    // gives back the memory of an input that `kgen_` made: thousands of
+    // large inputs do not fit in memory together
+    o = o + "static void kdrop_" + name + "(ka_" + name + " *a) { (void)a; " + drop + "}\n"
     o = o + "static void kprint_" + name + "(const ka_" + name + " *a) { (void)a; printf(\"{\"); " + print + "printf(\"}\"); }\n"
     o = o + "static int kout_" + name + "(const ka_" + name + " *a, uint64_t it) {\n"
     o = o + "    (void)a;\n"
@@ -1003,7 +1010,7 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
     o = o + "    kr_disarm();\n"
     o = o + "    kr_out_open = 0;\n"
     o = o + "    printf(\",\\\"out\\\":\"); " + show + " printf(\"}\\n\");\n"
-    o = o + "    return 0;\n}\n"
+    o = o + "    " + done + "return 0;\n}\n"
     // a counterexample handed over as text (roadmap X10)
     o = o + "static int kread_" + name + "(const char *s, ka_" + name + " *a) { memset(a, 0, sizeof *a); kq_at = s; if (!kq_lit(\"{\")) return 0; " + read
         + "return kq_lit(\"}\"); }\n"
@@ -1062,6 +1069,7 @@ fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], ou
             o = o + "            for (uint64_t it = 0, ran = 0; ran < " + iters + "ULL && it < " + iters + "ULL * 20; it++) {\n"
             o = o + "                ka_" + name + " a = it < (uint64_t)knseeds_" + name + " ? kseeds_" + name + "[it] : kgen_" + name + "();\n"
             o = o + "                if (kout_" + name + "(&a, it) != 2) ran++;\n"
+            o = o + "                if (it >= (uint64_t)knseeds_" + name + ") kdrop_" + name + "(&a);\n"
             o = o + "            }\n        }\n"
         }
         i = i + 1
@@ -1135,15 +1143,16 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
     o = o + "                kr_enum = 1; kr_code = code++; kr_enum_bad = 0; idle++;\n"
     o = o + "                a = kgen_" + name + "();\n"
     o = o + "                kr_enum = 0;\n"
-    o = o + "                if (kr_code || kr_enum_bad) continue;\n"
+    o = o + "                if (kr_code || kr_enum_bad) { kdrop_" + name + "(&a); continue; }\n"
     o = o + "                small = 1;\n"
     o = o + "            } else {\n"
     o = o + "                if (!rnd) { rnd = 1; dbase = discarded; }\n"
     o = o + "                if (discarded - dbase >= kiters * 20) break;\n"
     o = o + "                a = kgen_" + name + "();\n"
     o = o + "            }\n"
-    o = o + case_body(name, "it < knfirst ? (long long)it : -1LL")
+    o = o + case_body(name)
     o = o + "            if (small) { enumerated++; idle = 0; }\n"
+    o = o + "            if (it >= knfirst) kdrop_" + name + "(&a);\n"
     o = o + "        }\n"
     o = o + "        free(kin);\n"
     o = o + "        if (!failed) {\n"
@@ -1154,12 +1163,12 @@ fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
     return o
 }
 
-// One case of `main`'s loops: run the input `a`, count it, and on a failure
-// shrink it and report it (`idx` is the seed's index, or -1).
-fn case_body(name: Str, idx: Str) -> Str {
+// One case of `main`'s loop: run the input `a`, count it, and on a failure
+// shrink it and report it.
+fn case_body(name: Str) -> Str {
     var o = "            kr_cur_tests = tests; kr_cur_discarded = discarded;\n"
     o = o + "            int r = krun_" + name + "(&a);\n"
-    o = o + "            if (r == 2) { discarded++; continue; }\n"
+    o = o + "            if (r == 2) { discarded++; if (it >= knfirst) kdrop_" + name + "(&a); continue; }\n"
     o = o + "            tests++;\n"
     o = o + "            if (r == 1) {\n"
     o = o + "                const char *msg = kei_fail_msg; int line = kei_fail_line;\n"
@@ -1167,8 +1176,7 @@ fn case_body(name: Str, idx: Str) -> Str {
     o = o + "                krun_" + name + "(&a);\n"
     o = o + "                if (kei_fail_msg) { msg = kei_fail_msg; line = kei_fail_line; }\n"
     o = o + "                printf(\"{\\\"fn\\\":\\\"" + name
-        + "\\\",\\\"status\\\":\\\"fail\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu,\\\"seed_index\\\":%lld,\\\"line\\\":%d,\\\"message\\\":\", (unsigned long long)tests, (unsigned long long)discarded, "
-        + idx + ", line);\n"
+        + "\\\",\\\"status\\\":\\\"fail\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu,\\\"seed_index\\\":%lld,\\\"line\\\":%d,\\\"message\\\":\", (unsigned long long)tests, (unsigned long long)discarded, it < knfirst ? (long long)it : -1LL, line);\n"
     o = o + "                kr_json_str(msg); printf(\",\\\"input\\\":\"); kprint_" + name + "(&a); printf(\"}\\n\");\n"
     o = o + "                failed = 1; failures++; break;\n"
     o = o + "            }\n"

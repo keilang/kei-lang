@@ -313,7 +313,7 @@ fn sources(olds0: [decls.Decl], news0: [decls.Decl], ofns: JMap, nfns: JMap) -> 
         any_pub: any_pub,
         roots: roots_of(olds, news, any_pub),
         altered: altered_in(olds, news),
-        changed: changed_in(cs, len(news)),
+        changed: changed_in(cs, news),
         means: decls.links(news, true),
         runs: decls.links(news, false),
     }
@@ -401,15 +401,14 @@ fn roots_of(olds: [decls.Decl], news: [decls.Decl], any_pub: Bool) -> [Bool]
     return out
 }
 
-fn changed_in(cs: [decls.Change], n: Int) -> [Bool]
-    requires n >= 0
-    ensures len(result) == n
+fn changed_in(cs: [decls.Change], news: [decls.Decl]) -> [Bool]
+    ensures len(result) == len(news)
 {
-    var out = array(n, false)
+    var out = nobody(news)
     for c in 0..len(cs)
-        invariant len(out) == n
+        invariant len(out) == len(news)
     {
-        if 0 <= cs[c].new && cs[c].new < n {
+        if 0 <= cs[c].new && cs[c].new < len(out) {
             out[cs[c].new] = true
         }
     }
@@ -438,11 +437,11 @@ fn meaning_inside(d: decls.Decl) -> Str {
     return if starts(m, "pub ") && len(m) >= 4 { substr(m, 4, len(m)) } else { m }
 }
 
-fn nobody(n: Int) -> [Bool]
-    requires n >= 0
-    ensures len(result) == n
+// No declaration of `ds` is marked.
+fn nobody(ds: [decls.Decl]) -> [Bool]
+    ensures len(result) == len(ds)
 {
-    return array(n, false)
+    return array(len(ds), false)
 }
 
 // The declarations whose meaning depends on what some function leaves
@@ -452,13 +451,13 @@ fn vague_in(g: Graph) -> [Bool]
     requires whole_graph(g)
     ensures len(result) == len(g.news)
 {
-    var from = nobody(len(g.news))
+    var from = nobody(g.news)
     for k in 0..len(g.news)
         invariant len(from) == len(g.news)
     {
         from[k] = g.news[k].kind == "function" && !g.news[k].whole && !decides(g.now, k)
     }
-    return decls.reach(g.means, nobody(len(g.news)), from)
+    return decls.reach(g.means, nobody(g.news), from)
 }
 
 // The declarations that run something nothing has proved, so that what
@@ -467,13 +466,13 @@ fn unsure_in(ds: [decls.Decl], es: Entries, runs: [decls.Links]) -> [Bool]
     requires aligned(es) && len(runs) == len(ds)
     ensures len(result) == len(ds)
 {
-    var from = nobody(len(ds))
+    var from = nobody(ds)
     for k in 0..len(ds)
         invariant len(from) == len(ds)
     {
         from[k] = has_proof(ds[k].kind) && !decls.is_ghost(ds[k].kind) && !all_proved(es, k)
     }
-    return decls.reach(runs, nobody(len(ds)), from)
+    return decls.reach(runs, nobody(ds), from)
 }
 
 // The functions that do what they did, whatever changed in them or below
@@ -484,8 +483,8 @@ fn firm_in(g: Graph, keys: [Str], vague: [Bool], unsure_before: [Bool]) -> [Bool
     ensures len(result) == len(g.news)
 {
     let unsure = unsure_in(g.news, g.now, g.runs)
-    let moved = decls.reach(g.means, nobody(len(g.news)), g.altered)
-    var out = nobody(len(g.news))
+    let moved = decls.reach(g.means, nobody(g.news), g.altered)
+    var out = nobody(g.news)
     for k in 0..len(g.news)
         invariant len(out) == len(g.news)
     {
@@ -500,7 +499,7 @@ fn open_in(g: Graph, vague: [Bool]) -> [Bool]
     requires whole_graph(g) && len(vague) == len(g.news)
     ensures len(result) == len(g.news)
 {
-    var out = nobody(len(g.news))
+    var out = nobody(g.news)
     for k in 0..len(g.news)
         invariant len(out) == len(g.news)
     {
@@ -532,9 +531,9 @@ fn promise(d: decls.Decl) -> Str {
 fn resting_on(g: Graph, k: Int) -> [Int]
     requires whole_graph(g) && 0 <= k && k < len(g.news)
 {
-    var from = nobody(len(g.news))
+    var from = nobody(g.news)
     from[k] = true
-    let on = decls.reach(g.means, nobody(len(g.news)), from)
+    let on = decls.reach(g.means, nobody(g.news), from)
     var out = array(0, 0)
     for r in 0..len(g.news) {
         if r != k && g.roots[r] && on[r] && rests(g, r, on) {
@@ -594,7 +593,7 @@ fn reached_from(g: Graph, j: Int, k: Int, firm: [Bool], open: [Bool]) -> [Int]
     if j < 0 || firm[k] || decls.is_ghost(g.news[k].kind) {
         return []
     }
-    var from = nobody(len(g.news))
+    var from = nobody(g.news)
     from[k] = true
     return both_marked(decls.reach(g.runs, firm, from), open)
 }
