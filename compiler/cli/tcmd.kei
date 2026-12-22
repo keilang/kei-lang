@@ -696,13 +696,18 @@ fn harness_parts(size: Int, jobs: Int) -> Int
 // would make of undefined behaviour does not show without it, so zig's
 // compiler is asked for checks that stop the program there instead.
 fn harness_flags(zig: Bool, n: Int) -> [Str] {
+    var level = "-O0"
     if n > 5000 {
-        return ["-O1"]
+        level = "-O1"
     }
-    if zig {
-        return ["-O0", "-fsanitize=undefined", "-fsanitize-trap=undefined"]
+    if !zig {
+        // the tests run in a thread of their own, which zig needs no flag for
+        return [level, "-pthread"]
     }
-    return ["-O0"]
+    if n > 5000 {
+        return [level]
+    }
+    return [level, "-fsanitize=undefined", "-fsanitize-trap=undefined"]
 }
 
 // A harness in a directory of its own, ready to be compiled: its C, how to
@@ -937,9 +942,6 @@ fn run_part(io: Io, h: Harness, only: Str, at: Int) -> Ran {
         if h.replay {
             script = "KEI_REPLAY=1 \"$0\" \"$@\" 2>/dev/null"
         }
-        // the frames of unoptimized code are larger: 64 MiB of stack, what
-        // a task has, where the system allows it
-        script = "ulimit -s 65520 2>/dev/null; " + script
         if h.inputs != "" {
             script = "export KEI_INPUTS=1; " + script
         } else {

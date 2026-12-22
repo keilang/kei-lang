@@ -236,10 +236,10 @@ fn certify_all(io: Io, args: [Str], a: CertArgs, pr: Proved) -> Int {
             k = k + 1
         }
         s.spawn(send_ints, todo, costly_first(pr.pkgs))
-        var go = true
-        while go
+        var left = n
+        while left > 0
             invariant 0 <= next && 0 <= code && code <= 255 && len(got) == n
-            decreases *
+            decreases left
         {
             match done.recv() {
                 Some(c) => {
@@ -265,9 +265,10 @@ fn certify_all(io: Io, args: [Str], a: CertArgs, pr: Proved) -> Int {
                     }
                 }
                 None => {
-                    go = false
+                    left = 1
                 }
             }
+            left = left - 1
         }
     }
     remove_all(io, dir, 1)
@@ -280,10 +281,9 @@ fn certify_all(io: Io, args: [Str], a: CertArgs, pr: Proved) -> Int {
 // Certifies the packages it is given (`cmd`, with the proofs that
 // `certify_all` wrote in `dir`), until there are none.
 fn certifier(io: Io, todo: Recv<Int>, done: Send<Certified>, cmd: [Str], dir: Str, paths: [Str]) {
-    var go = true
-    while go
-        invariant true
-        decreases *
+    var left = len(paths)
+    while left > 0
+        decreases left
     {
         match todo.recv() {
             Some(p) => {
@@ -306,9 +306,10 @@ fn certifier(io: Io, todo: Recv<Int>, done: Send<Certified>, cmd: [Str], dir: St
                 }
             }
             None => {
-                go = false
+                left = 1
             }
         }
+        left = left - 1
     }
 }
 

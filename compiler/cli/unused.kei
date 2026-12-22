@@ -41,15 +41,16 @@ pub fn unused_decls(path: Str, units: [load.Unit]) -> [load.Diag] {
         return []
     }
     let used = used_names(units)
+    let known = set_of(used)
     var out = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" })
     out = []
     var i = 0
     while i < len(cands)
-        invariant 0 <= i && strmap.set_ok(used)
+        invariant 0 <= i && strmap.set_ok(known)
         decreases len(cands) - i
     {
         let c = cands[i]
-        if !strmap.set_has(used, c.name) && !enum_used(units, c, used) && 0 <= c.u && c.u < len(units) {
+        if !strmap.set_has(known, c.name) && !enum_used(units, c, used) && 0 <= c.u && c.u < len(units) {
             let n = parse.node(units[c.u].p, c.k)
             out = push(out, load.Diag { code: "K0242", file: units[c.u].file, line: n.line, col: n.col,
                 msg: c.what + " `" + c.name + "` is never used",
@@ -105,30 +106,46 @@ fn candidate(n: parse.Node) -> Str {
     return ""
 }
 
-// The names that nodes refer to: calls, values, types, struct literals,
-// variants and patterns. A declaration's own name is not a reference.
-fn used_names(units: [load.Unit]) -> strmap.Set
-    ensures strmap.set_ok(result)
-{
-    var out = strmap.new_set()
+// The names that nodes refer to, each once: calls, values, types, struct
+// literals, variants and patterns. A declaration's own name is not a
+// reference.
+fn used_names(units: [load.Unit]) -> [Str] {
+    var out = array(0, "")
+    var seen = strmap.new_set()
     var u = 0
     while u < len(units)
-        invariant 0 <= u && strmap.set_ok(out)
+        invariant 0 <= u && strmap.set_ok(seen)
         decreases len(units) - u
     {
         let p = units[u].p
         let decls = variant_decls(p)
         var k = 0
         while k < len(p.nodes)
-            invariant 0 <= k && strmap.set_ok(out)
+            invariant 0 <= k && strmap.set_ok(seen)
             decreases len(p.nodes) - k
         {
-            if is_reference(p.nodes[k].kind) && !(p.nodes[k].kind == "variant" && has_int(decls, k)) {
-                let new = strmap.set_add(&out, p.nodes[k].text)
+            if is_reference(p.nodes[k].kind) && !(p.nodes[k].kind == "variant" && has_int(decls, k)) && !strmap.set_has(seen, p.nodes[k].text) {
+                let new = strmap.set_add(&seen, p.nodes[k].text)
+                out = push(out, p.nodes[k].text)
             }
             k = k + 1
         }
         u = u + 1
+    }
+    return out
+}
+
+fn set_of(xs: [Str]) -> strmap.Set
+    ensures strmap.set_ok(result)
+{
+    var out = strmap.new_set()
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && strmap.set_ok(out)
+        decreases len(xs) - i
+    {
+        let new = strmap.set_add(&out, xs[i])
+        i = i + 1
     }
     return out
 }
@@ -163,9 +180,7 @@ fn variant_decls(p: parse.P) -> [Int] {
 }
 
 // Whether c is an enum one of whose variants is used.
-fn enum_used(units: [load.Unit], c: Private, used: strmap.Set) -> Bool
-    requires strmap.set_ok(used)
-{
+fn enum_used(units: [load.Unit], c: Private, used: [Str]) -> Bool {
     if c.u < 0 || c.u >= len(units) {
         return false
     }
@@ -176,10 +191,10 @@ fn enum_used(units: [load.Unit], c: Private, used: strmap.Set) -> Bool
     }
     var i = 0
     while i < len(n.kids)
-        invariant 0 <= i && strmap.set_ok(used)
+        invariant 0 <= i
         decreases len(n.kids) - i
     {
-        if strmap.set_has(used, parse.node(p, n.kids[i]).text) {
+        if has(used, parse.node(p, n.kids[i]).text) {
             return true
         }
         i = i + 1

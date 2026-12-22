@@ -1037,7 +1037,7 @@ fn fn_outputs(g: Prog, f: FDecl, args: Str) -> Str {
 }
 
 // The harness: the prelude, the types' generators, each testable
-// function's test functions and `main`, which runs `iterations` cases of
+// function's test functions and `kr_main`, which runs `iterations` cases of
 // each from `seed`. What tests function i of `testees` is inside
 // `#if KR_TEST(i)`, so that a large harness can be compiled in parts.
 pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
@@ -1047,10 +1047,10 @@ pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
 fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], outputs_only: Bool) -> Str {
     let ss = unsigned_text(seed)
     var o = genrt.harness_prelude() + harness_types(g)
-    // `main` calls every test function in turn and is as long as all of
+    // `kr_main` calls every test function in turn and is as long as all of
     // them together (55,000 lines for compiler/cli): it is not optimized
     // (KR_PLAIN), and nothing in it is run often enough to gain from it.
-    var main = "KR_PLAIN int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    kr_watch_stack();\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
+    var main = "KR_PLAIN static int kr_main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
     if outputs_only {
         // `--outputs NAME...`: the seeds and then the random inputs of each
         // named function, one line each with what it returned (roadmap X9)
@@ -1079,10 +1079,10 @@ fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], ou
         }
         i = i + 1
     }
-    return o + main + "    return failures ? 1 : 0;\n}\n"
+    return o + main + "    return failures ? 1 : 0;\n}\nint main(int argc, char **argv) { return kr_run(argc, argv); }\n"
 }
 
-// The block of `main` that prints what one function returns, if it is
+// The block of `kr_main` that prints what one function returns, if it is
 // named on the command line.
 fn outputs_main(name: Str, iters: Str, ss: Str) -> Str {
     var o = "    if (kr_skipped(argc, argv, \"" + name + "\")) {\n"
@@ -1095,7 +1095,7 @@ fn outputs_main(name: Str, iters: Str, ss: Str) -> Str {
     return o + "        }\n    }\n"
 }
 
-// The block of `main` that tests one function.
+// The block of `kr_main` that tests one function.
 fn fn_main(name: Str, iters: Str, ss: Str) -> Str {
     var o = "    {\n"
     o = o + "        const uint64_t kiters = " + iters + "ULL;\n"
@@ -1161,7 +1161,7 @@ fn fn_main(name: Str, iters: Str, ss: Str) -> Str {
     return o
 }
 
-// One case of `main`'s loop: run the input `a`, count it, and on a failure
+// One case of `kr_main`'s loop: run the input `a`, count it, and on a failure
 // shrink it and report it.
 fn case_body(name: Str) -> Str {
     var o = "            kr_cur_tests = tests; kr_cur_discarded = discarded;\n"

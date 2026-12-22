@@ -6,7 +6,7 @@
 #define KR_TEST(i) 1
 #endif
 /* for the functions that make, read, print and shrink inputs, and for
-   `main`, in a harness that is optimized (`kei test -n` with many cases):
+   `kr_main`, in a harness that is optimized (`kei test -n` with many cases):
    optimizing them takes longer than running them */
 #if defined(__clang__)
 #define KR_PLAIN __attribute__((optnone))
@@ -46,16 +46,20 @@ static void kr_json_str(const char *s) { putchar('"'); for (; s && *s; s++) { if
    case may have been interrupted inside malloc or stdio. POSIX only.
    What counts is the time the processor gave the case: one that had to wait
    for other programs goes on, for KR_CASE_WAITS seconds at most, so that the
-   results do not depend on how busy the machine is. */
-#define KR_CASE_SECONDS 2
+   results do not depend on how busy the machine is. Nor should they depend
+   on how fast it is: of the cases of std and the compiler that end at all,
+   the longest takes less than half of KR_CASE_SECONDS, without optimization
+   (an array of the 100,000,000 elements that `std/arrays.fill` allows). */
+#define KR_CASE_SECONDS 5
 #define KR_CASE_WAITS 8
 static const char *kr_cur_fn = "";
 /* outputs mode (roadmap X9): a row is open between its input and its result */
 static int kr_out_open = 0;
 static uint64_t kr_cur_tests = 0, kr_cur_discarded = 0;
 #if defined(__unix__) || defined(__APPLE__)
+#include <pthread.h>
 #include <signal.h>
-#include <sys/resource.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 static int64_t kr_case_cpu = 0;
@@ -80,27 +84,48 @@ static void kr_on_alarm(int sig) {
     kr_put(b, &n, ",\"seconds\":"); kr_put_u(b, &n, KR_CASE_SECONDS); b[n] = 0;
     kr_give_up(b);
 }
-/* A case that recurses until the stack is used up stops the harness in the
-   same way, with "stack" in place of "seconds": without optimization even a
-   call in tail position takes stack. Any other bad access is a crash. */
-#define KR_STACK_NEAR ((uintptr_t)4 << 20)
-static uintptr_t kr_stack_end = 0;
+/* The tests run in a thread of their own, for the sake of its stack: KR_STACK
+   bytes on every system, where that of the first thread depends on the
+   system's limits and the linker. A case that recurses until it is used up
+   stops the harness in the same way, with "stack" in place of "seconds":
+   without optimization even a call in tail position takes stack. Any other
+   bad access is a crash. */
+#define KR_STACK ((size_t)64 << 20)
+#define KR_GUARD ((size_t)1 << 20) /* the bytes below it, which nothing may touch */
+static char *kr_guard = 0;
 static void kr_on_segv(int sig, siginfo_t *si, void *context) {
     (void)context;
-    uintptr_t at = (uintptr_t)si->si_addr;
-    if (at > kr_stack_end - KR_STACK_NEAR && at < kr_stack_end + KR_STACK_NEAR) kr_give_up(",\"stack\":true");
+    char *at = (char *)si->si_addr;
+    if (at >= kr_guard && at < kr_guard + KR_GUARD) kr_give_up(",\"stack\":true");
     signal(sig, SIG_DFL); /* the access happens again */
 }
-static void kr_watch_stack(void) {
+struct kr_start { int argc; char **argv; int status; };
+static int kr_main(int argc, char **argv);
+static void *kr_thread(void *p) {
     static char own[1 << 16]; /* the handler's stack */
-    char here;
-    struct rlimit r;
-    if (getrlimit(RLIMIT_STACK, &r) != 0 || r.rlim_cur == RLIM_INFINITY || (uintptr_t)&here < r.rlim_cur) return;
-    kr_stack_end = (uintptr_t)&here - (uintptr_t)r.rlim_cur;
     stack_t st; memset(&st, 0, sizeof st); st.ss_sp = own; st.ss_size = sizeof own;
-    if (sigaltstack(&st, 0) != 0) return;
-    struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = kr_on_segv; sa.sa_flags = SA_SIGINFO | SA_ONSTACK; sigemptyset(&sa.sa_mask);
-    sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0);
+    if (sigaltstack(&st, 0) == 0) {
+        struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = kr_on_segv; sa.sa_flags = SA_SIGINFO | SA_ONSTACK; sigemptyset(&sa.sa_mask);
+        sigaction(SIGSEGV, &sa, 0); sigaction(SIGBUS, &sa, 0);
+    }
+    struct kr_start *s = p;
+    s->status = kr_main(s->argc, s->argv);
+    return 0;
+}
+/* Runs the tests; the program's exit status. Without the memory or the
+   thread, they run in the first thread, on the stack that it has. */
+static int kr_run(int argc, char **argv) {
+    struct kr_start s = { argc, argv, 0 };
+    pthread_attr_t a; pthread_t t; sigset_t alarms;
+    char *m = mmap(0, KR_GUARD + KR_STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (m == MAP_FAILED || mprotect(m, KR_GUARD, PROT_NONE) != 0) return kr_main(argc, argv);
+    kr_guard = m;
+    if (pthread_attr_init(&a) != 0 || pthread_attr_setstack(&a, m + KR_GUARD, KR_STACK) != 0 || pthread_create(&t, &a, kr_thread, &s) != 0) return kr_main(argc, argv);
+    /* the alarm of a case is for the thread that runs it: what the handler
+       reports would otherwise change while it reads it */
+    sigemptyset(&alarms); sigaddset(&alarms, SIGALRM); pthread_sigmask(SIG_BLOCK, &alarms, 0);
+    pthread_join(t, 0);
+    return s.status;
 }
 static void kr_arm(void) {
     static int installed = 0;
@@ -111,7 +136,8 @@ static void kr_arm(void) {
 }
 static void kr_disarm(void) { alarm(0); }
 #else
-static void kr_watch_stack(void) { }
+static int kr_main(int argc, char **argv);
+static int kr_run(int argc, char **argv) { return kr_main(argc, argv); }
 static void kr_arm(void) { }
 static void kr_disarm(void) { }
 #endif
