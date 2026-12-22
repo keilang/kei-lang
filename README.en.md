@@ -478,6 +478,28 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 
 Kei is developed mostly by AI (Claude). AI writes most of the code, proofs, tests and documentation; people review design decisions and the changes that touch what the proofs rest on. A pull request that changes the frozen spec, a public contract, an `extern`, a capability, the verifier, the runtime, the seed or CI does not pass CI until a person adds the label `human-approved` ([ADR 0090](docs/adr/0090-changes-that-need-approval.md)). The person reads an AI-written summary of the `kei review` items on a confirmation card and approves there ([ADR 0093](docs/adr/0093-review-summary-card.md)). `kei.review` chooses how much a person sees, at one of three levels: a change that is fully proved and leaves nothing for a person to read passes without a person (trust), recorded with the label `human-review-skipped` and in the merge commit; an ordinary change is approved on the card (normal); and an important one is approved after reading the diff (strict) ([ADR 0094](docs/adr/0094-review-levels.md)).
 
+We track the share of merged PRs eligible for `trust` each week. For reviews without a recorded level, we estimate eligibility from approval requirements and the presence of a “Read these” section. See the [per-PR breakdown](docs/trust-rate.md).
+
+<!-- trust-rate:begin -->
+| Merged PRs with a CI review | Trust eligible |
+|---|---:|
+| Recorded (review-level) | 0/1 (0.0%) |
+| Estimated (no review-level) | 26/138 (18.8%) |
+
+| Blocker (PRs, may overlap) | Recorded level | Estimated level |
+|---|---:|---:|
+| `contract_added` | 0 | 91 |
+| `behavior_open` | 1 | 47 |
+| `helper_open` | 0 | 43 |
+| `read_item` | 0 | 37 |
+| `extern` | 1 | 31 |
+| `io_changed` | 0 | 25 |
+| `contract_changed` | 0 | 17 |
+| `trusted_base` | 1 | 4 |
+| `ci` | 1 | 2 |
+| `unproved_obligation` | 0 | 1 |
+<!-- trust-rate:end -->
+
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)
 kei --smt examples/verified.kei                    # show the generated SMT scripts
