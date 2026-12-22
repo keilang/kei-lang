@@ -141,11 +141,11 @@ fn fill_empty_arrays(inout units: [load.Unit]) {
 }
 
 fn fill_at(inout g: Gen2, units: [load.Unit], k: Int) {
-    let ns0 = g.nodes
-    if k < 0 || k >= len(ns0) {
+    // g.nodes gets no other name here, so nd extends it in place
+    if k < 0 || k >= len(g.nodes) {
         return
     }
-    let n = ns0[k]
+    let n = g.nodes[k]
     if n.kind != "array" || len(n.kids) != 0 || !is_array(n.text) || len(n.text) < 2 {
         return
     }

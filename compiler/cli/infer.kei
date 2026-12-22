@@ -2806,7 +2806,7 @@ fn loop_traces(io: Io, units: [load.Unit], ts: [gen.Testee], names: [Str], n: In
         iters = 300
     }
     let c = gen.generate_harness(units, iters, seed_bits(seed_text), gen.parse_seeds(""), trace)
-    let run = run_harness(io, c, false, skip, "")
+    let run = run_harness(io, c, [0, len(ts)], false, skip, "")
     if !run.ok {
         return none
     }

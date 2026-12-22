@@ -670,8 +670,8 @@ fn int_at(xs: [Int], i: Int) -> Int {
 }
 
 // The chunks being written: the current one, how many obligations it
-// asks, and those already full.
-struct Chunks { cur: Str, asked: Int, limit: Int, done: [Str] }
+// asks (each with the command `ask`), and those already full.
+struct Chunks { cur: Str, ask: Str, asked: Int, limit: Int, done: [Str] }
 
 // Writes the obligations pvs[lo..hi], which share their first `depth`
 // facts, as a trie of scopes.
@@ -708,7 +708,7 @@ fn emit_trie(g: G, pvs: [PV], lo: Int, hi: Int, depth: Int, root: Bool, inout c:
         invariant lo <= pos && pos <= hi
         decreases hi - pos
     {
-        c.cur = c.cur + "(push 1)\n(assert (not " + pvs[pos].goal + "))\n(echo \"@@VC " + to_str(pvs[pos].i) + "\")\n(check-sat)\n(pop 1)\n"
+        c.cur = c.cur + "(push 1)\n(assert (not " + pvs[pos].goal + "))\n(echo \"@@VC " + to_str(pvs[pos].i) + "\")\n" + c.ask + "(pop 1)\n"
         if c.asked < 1000000000 {
             c.asked = c.asked + 1
         }
@@ -800,7 +800,9 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         }
         i = i + 1
     }
-    var hdr = "(reset)\n(set-option :produce-models false)\n" + perturb_options(g.prog.seed) + fast_limits(timeout_ms, any_fp(texts))
+    let fp = any_fp(texts)
+    let ask = fast_check(fp)
+    var hdr = "(reset)\n(set-option :produce-models false)\n" + perturb_options(g.prog.seed) + fast_limits(timeout_ms, fp)
     let has_str_ops = need_str
     // z3 keeps these across `(reset)`: every script sets them
     if has_str_ops {
@@ -850,7 +852,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
             one = one + "(assert " + fact_text(g, fs[j]) + ")\n"
             j = j + 1
         }
-        one = one + "(assert (not " + pvs0[0].goal + "))\n(echo \"@@VC " + to_str(pvs0[0].i) + "\")\n(check-sat)\n"
+        one = one + "(assert (not " + pvs0[0].goal + "))\n(echo \"@@VC " + to_str(pvs0[0].i) + "\")\n" + ask
         return [one]
     }
     var pvs = array(0, PV { i: 0, facts: array(0, 0), goal: "" })
@@ -868,7 +870,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, limit: Int) -> [
         i = i + 1
     }
     let sorted = sort_pvs(pvs)
-    var c = Chunks { cur: hdr, asked: 0, limit: limit, done: array(0, "") }
+    var c = Chunks { cur: hdr, ask: ask, asked: 0, limit: limit, done: array(0, "") }
     // each level of the trie shares at least one more fact
     var fuel = 1000000000
     if maxlen < fuel {
@@ -909,6 +911,17 @@ pub fn fast_limits(timeout_ms: Int, fp: Bool) -> Str {
         r = r * 30
     }
     return "(set-option :rlimit " + to_str(r) + ")\n(set-option :timeout " + to_str(clamp_ms(timeout_ms) * 10) + ")\n"
+}
+
+// The command that checks an obligation of the fast pass. Its obligations
+// share their facts in Z3's incremental solver, which takes many times as
+// long as Z3's own strategy for floating-point terms: with such terms, each
+// obligation is solved from its facts by that strategy.
+fn fast_check(fp: Bool) -> Str {
+    if fp {
+        return "(check-sat-using default)\n"
+    }
+    return "(check-sat)\n"
 }
 
 // The resource limit of a check without floating-point terms for

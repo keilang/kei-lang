@@ -1,4 +1,20 @@
 
+/* `kei test` compiles a large harness as several programs side by side:
+   KR_TEST(i) says whether this one tests function i (every one, unless the
+   compiler's command line defines it) */
+#ifndef KR_TEST
+#define KR_TEST(i) 1
+#endif
+/* for the functions that make, read, print and shrink inputs, and for
+   `main`: optimizing them takes longer than running them. The functions
+   under test and their checks are optimized. */
+#if defined(__clang__)
+#define KR_PLAIN __attribute__((optnone))
+#elif defined(__GNUC__)
+#define KR_PLAIN __attribute__((optimize("O0")))
+#else
+#define KR_PLAIN
+#endif
 static uint64_t kr_state;
 static uint64_t kr_next(void) { uint64_t x = kr_state; x ^= x << 13; x ^= x >> 7; x ^= x << 17; kr_state = x; return x; }
 static const int64_t kr_edges[] = { 0, 1, -1, 2, -2, INT64_MAX, INT64_MIN, INT64_MAX - 1, INT64_MIN + 1, 255, 256, 65535, 65536, 2147483647, -2147483648LL };

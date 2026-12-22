@@ -240,11 +240,15 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
         t = t + 1
     }
     let c = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""))
-    let run = run_harness(io, c, false, array(0, ""), handed)
+    let run = run_harness(io, c, harness_cuts(ts, len(c), cpu_count(io)), false, array(0, ""), handed)
     var res = array(0, json.Null)
     res = []
     if !run.ok {
         return Tested { ok: false, err: run.err, res: res, infos: infos }
+    }
+    let left = untested(ts, run.res)
+    if left != "" {
+        return Tested { ok: false, err: "the property-based test harness gave no result for `" + left + "`", res: res, infos: infos }
     }
     var k = 0
     while k < len(run.res)
@@ -255,6 +259,31 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
         k = k + 1
     }
     return Tested { ok: true, err: "", res: res, infos: infos }
+}
+
+// The first function of `ts` without a result in `res`, which must not
+// read as passed ("" when there is none).
+fn untested(ts: [gen.Testee], res: [json.Json]) -> Str {
+    var names = array(0, "")
+    var i = 0
+    while i < len(res)
+        invariant 0 <= i
+        decreases len(res) - i
+    {
+        names = push(names, member_text(res[i], "fn"))
+        i = i + 1
+    }
+    i = 0
+    while i < len(ts)
+        invariant 0 <= i
+        decreases len(ts) - i
+    {
+        if !has_text(names, ts[i].name) {
+            return ts[i].kname
+        }
+        i = i + 1
+    }
+    return ""
 }
 
 // `-n`'s value as the Rust command reads it (1000 when it is not a number).
@@ -644,14 +673,87 @@ fn ran_err(e: Str) -> Ran {
     return Ran { ok: false, err: e, res: none }
 }
 
-// Compile the harness `c` and run it until every function has a result: a
-// case that runs too long ends the harness with 124 after reporting
-// "timeout" for its function, and the next run skips the functions that
-// already have one, and those of `skip` (C names). With `replay`, the
-// harness first runs each seed on its own (`kei verify`, roadmap X2).
-// `inputs` goes to the harness's standard input (counterexamples it reads
-// as text, roadmap X10).
-fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
+// Where to cut the harness of the functions `ts`, `size` bytes of C: a large
+// one is compiled and run as up to `jobs` programs side by side, program p
+// testing the functions result[p] to result[p + 1] - 1.
+fn harness_cuts(ts: [gen.Testee], size: Int, jobs: Int) -> [Int]
+    ensures len(result) >= 2
+    ensures result[0] == 0 && result[len(result) - 1] == len(ts)
+    ensures forall k in 1..len(result): result[k - 1] <= result[k]
+{
+    // each program compiles the runtime and the functions that several
+    // tests reach once more, which does not pay for a small harness
+    var n = jobs
+    if size / 2500000 < n {
+        n = size / 2500000 + 1
+    }
+    if n < 2 {
+        return [0, len(ts)]
+    }
+    var total = 0
+    var i = 0
+    while i < len(ts)
+        invariant 0 <= i && 0 <= total && total <= 1000000000
+        decreases len(ts) - i
+    {
+        // (the bound only keeps the sum an Int)
+        if total < 999999990 {
+            total = total + test_weight(ts[i])
+        }
+        i = i + 1
+    }
+    let share = total / n + 1
+    var cuts = [0]
+    var load = 0
+    i = 0
+    while i < len(ts)
+        invariant 0 <= i && i <= len(ts) && 0 <= load && load < share
+        invariant len(cuts) >= 1 && cuts[0] == 0 && cuts[len(cuts) - 1] <= i
+        invariant forall k in 1..len(cuts): cuts[k - 1] <= cuts[k]
+        decreases len(ts) - i
+    {
+        load = load + test_weight(ts[i])
+        i = i + 1
+        if load >= share && i < len(ts) {
+            cuts = push(cuts, i)
+            load = 0
+        } else if load >= share {
+            load = 0
+        }
+    }
+    return push(cuts, len(ts))
+}
+
+// How long the test of a function takes to compile next to others: the test
+// of an extern of std/crypto brings in what it calls of the C library.
+fn test_weight(t: gen.Testee) -> Int
+    ensures 1 <= result && result <= 10
+{
+    if ends_with(t.kname, "@extern") && contains(t.kname, "crypto_") {
+        return 10
+    }
+    return 1
+}
+
+// What the programs of a harness share: its C in `dir`, how to compile it,
+// and how to run them.
+struct Harness {
+    dir: Str,
+    c: Str,
+    cc: CcCommand,
+    replay: Bool,
+    skip: [Str],
+    inputs: Str,
+}
+
+// Compile the harness `c`, cut into programs at `cuts` (see `harness_cuts`),
+// and run each until every function has a result: a case that runs too long
+// ends its program with 124 after reporting "timeout" for its function, and
+// the next run skips the functions that already have one, and those of
+// `skip` (C names). With `replay`, the harness first runs each seed on its
+// own (`kei verify`, roadmap X2). `inputs` goes to the harness's standard
+// input (counterexamples it reads as text, roadmap X10).
+fn run_harness(io: Io, c: Str, cuts: [Int], replay: Bool, skip: [Str], inputs: Str) -> Ran {
     // the system's directory for temporary files, as Rust's temp_dir
     var tmp = os.env(io, "TMPDIR")
     if tmp == "" {
@@ -665,7 +767,6 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
         }
     }
     let cpath = path_join(dir, "harness.c")
-    let exe = path_join(dir, "harness")
     match fs.write(io, cpath, c) {
         Ok(_) => {}
         Err(e) => {
@@ -673,10 +774,90 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
             return ran_err("cannot write " + cpath + ": " + fs.describe(e))
         }
     }
-    let built = compile_c(io, cpath, exe, path_join(dir, "cc.err"))
-    if built != "" {
-        remove_all(io, dir, 4)
-        return ran_err(built)
+    let h = Harness { dir: dir, c: cpath, cc: cc_command(io, ["-O1"], "", ""), replay: replay, skip: skip, inputs: inputs }
+    let runs = run_parts(io, h, cuts)
+    remove_all(io, dir, 4)
+    // the results in the order of the functions
+    var res = array(0, json.Null)
+    res = []
+    var p = 0
+    while p < len(runs)
+        invariant 0 <= p
+        decreases len(runs) - p
+    {
+        if !runs[p].ok {
+            return runs[p]
+        }
+        var k = 0
+        while k < len(runs[p].res)
+            invariant 0 <= k
+            decreases len(runs[p].res) - k
+        {
+            res = push(res, runs[p].res[k])
+            k = k + 1
+        }
+        p = p + 1
+    }
+    return Ran { ok: true, err: "", res: res }
+}
+
+// What program `at` of the harness gave.
+struct PartRun {
+    at: Int,
+    run: Ran,
+}
+
+// What each program of the harness gave, all of them at work at once.
+fn run_parts(io: Io, h: Harness, cuts: [Int]) -> [Ran] {
+    var n = len(cuts) - 1
+    if n < 2 {
+        return [run_part(io, h, "", 0)]
+    }
+    var runs = array(n, ran_err("a part of the test harness did not run"))
+    scope s {
+        let done: Chan<PartRun> = s.channel(capacity(n))
+        var k = 0
+        while k < n
+            invariant 0 <= k && n == len(cuts) - 1
+            decreases n - k
+        {
+            s.spawn(send_part, io, done, h, "-DKR_TEST(i)=(" + to_str(cuts[k]) + "<=(i)&&(i)<" + to_str(cuts[k + 1]) + ")", k)
+            k = k + 1
+        }
+        k = 0
+        while k < n
+            invariant 0 <= k && len(runs) == n
+            decreases n - k
+        {
+            match done.recv() {
+                Some(d) => {
+                    if 0 <= d.at && d.at < len(runs) {
+                        runs[d.at] = d.run
+                    }
+                }
+                None => {}
+            }
+            k = k + 1
+        }
+    }
+    return runs
+}
+
+fn send_part(io: Io, tx: Send<PartRun>, h: Harness, only: Str, at: Int) {
+    let sent = tx.send(PartRun { at: at, run: run_part(io, h, only, at) })
+}
+
+// Compiles and runs one program of the harness; `only` is the compiler's
+// flag that says which functions it tests ("" for all).
+fn run_part(io: Io, h: Harness, only: Str, at: Int) -> Ran {
+    let exe = path_join(h.dir, "harness" + to_str(at))
+    var flags = array(0, "")
+    if only != "" {
+        flags = push(flags, only)
+    }
+    let err = cc_error(cc_run(io, h.cc, flags, h.c, exe, exe + ".err"))
+    if err != "" {
+        return ran_err(err)
     }
     var res = array(0, json.Null)
     res = []
@@ -687,10 +868,10 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
     {
         // stderr is dropped
         var script = "unset KEI_REPLAY; \"$0\" \"$@\" 2>/dev/null"
-        if replay {
+        if h.replay {
             script = "KEI_REPLAY=1 \"$0\" \"$@\" 2>/dev/null"
         }
-        if inputs != "" {
+        if h.inputs != "" {
             script = "export KEI_INPUTS=1; " + script
         } else {
             script = "unset KEI_INPUTS; " + script
@@ -708,14 +889,14 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
             k = k + 1
         }
         k = 0
-        while k < len(skip)
+        while k < len(h.skip)
             invariant 0 <= k
-            decreases len(skip) - k
+            decreases len(h.skip) - k
         {
-            argv = push(argv, skip[k])
+            argv = push(argv, h.skip[k])
             k = k + 1
         }
-        let o = os.run_io(io, argv, inputs)
+        let o = os.run_io(io, argv, h.inputs)
         let before = finished(res)
         let ls = lines(o.out)
         var j = 0
@@ -735,17 +916,14 @@ fn run_harness(io: Io, c: Str, replay: Bool, skip: [Str], inputs: Str) -> Ran {
         // passed, 1 for a failure and 124 for a timeout, such as the runtime
         // giving up on an allocation) must not read as "all passed"
         if o.status != 0 && o.status != 1 && o.status != 124 {
-            remove_all(io, dir, 4)
             return ran_err("the property-based test harness crashed (" + exit_text(o.status) + ") after " + to_str(len(res))
                 + " result(s); not every function was tested")
         }
         if o.status != 124 || finished(res) == before {
-            remove_all(io, dir, 4)
             return Ran { ok: true, err: "", res: res }
         }
         rounds = rounds + 1
     }
-    remove_all(io, dir, 4)
     return Ran { ok: true, err: "", res: res }
 }
 
@@ -839,7 +1017,11 @@ fn field_shown(v: json.Json, key: Str) -> Str {
 // Compile `c` to `out`, as `kei build` would for this machine at -O1: ""
 // on success, otherwise what the compiler wrote to standard error.
 fn compile_c(io: Io, c: Str, out: Str, errf: Str) -> Str {
-    let r = cc(io, c, out, errf, ["-O1"], "", "")
+    return cc_error(cc(io, c, out, errf, ["-O1"], "", ""))
+}
+
+// Why the C compiler gave no program ("" when it did).
+fn cc_error(r: Compiled) -> Str {
     if r.ok {
         return ""
     }
@@ -862,6 +1044,21 @@ struct Compiled {
 // Linux), else the system's cc; `errf` is the file that keeps what it
 // writes to standard error.
 fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) -> Compiled {
+    return cc_run(io, cc_command(io, opt, target, cpu), array(0, ""), c, out, errf)
+}
+
+// How to call the C compiler for one target: its words but for the files,
+// the file that marks that zig has built its C library ("" when there is
+// none), whether to strip the program afterwards, and why it cannot be
+// called ("" when it can).
+struct CcCommand {
+    words: [Str],
+    mark: Str,
+    strip: Bool,
+    refused: Str,
+}
+
+fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
     let uname = os.run_io(io, ["uname", "-s", "-m"], "")
     let sys = uname.out
     let linux = contains(sys, "Linux")
@@ -872,7 +1069,7 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
         windows = contains(target, "windows")
     }
     let msvc = contains(target, "msvc")
-    var argv = ["sh", "-c", "exec \"$@\" 2>\"$0\"", errf]
+    var argv = array(0, "")
     let kcc = os.env(io, "KEI_CC")
     var zig = ""
     if kcc != "" {
@@ -915,7 +1112,7 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
             }
         } else {
             if target != "" {
-                return Compiled { ok: false, status: -1, err: "--target requires zig (install with `pip install ziglang`)" }
+                return CcCommand { words: argv, mark: "", strip: false, refused: "--target requires zig (install with `pip install ziglang`)" }
             }
             argv = push(argv, "cc")
             if linux {
@@ -949,9 +1146,6 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
         argv = push(argv, flags[i])
         i = i + 1
     }
-    argv = push(argv, "-o")
-    argv = push(argv, out)
-    argv = push(argv, c)
     // zig builds the C library for each target and set of flags the first
     // time it needs it, which takes from seconds to minutes: say so then
     // (roadmap D8)
@@ -962,17 +1156,30 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
             os.eprint(io, "note: zig is building the C library for this target (only the first time; this can take a minute or two)\n")
         }
     }
-    let r = os.run_io(io, argv, "")
-    if r.status == 0 && mark != "" {
-        match fs.write(io, mark, "") {
-            Ok(_) => {}
-            Err(e) => {}
-        }
+    // ld64 ignores `-s`: strip a native stripped build on macOS to trim its
+    // local symbols
+    let strip = contains(sys, "Darwin") && target == "" && has_flag(opt, "-s") && on_path(io, "strip")
+    return CcCommand { words: argv, mark: mark, strip: strip, refused: "" }
+}
+
+// Calls the C compiler with the words of `cc`, then `more`.
+fn cc_run(io: Io, cc: CcCommand, more: [Str], c: Str, out: Str, errf: Str) -> Compiled {
+    if cc.refused != "" {
+        return Compiled { ok: false, status: -1, err: cc.refused }
     }
+    var argv = ["sh", "-c", "exec \"$@\" 2>\"$0\"", errf]
+    argv = append(argv, cc.words)
+    argv = append(argv, more)
+    argv = append(argv, ["-o", out, c])
+    let r = os.run_io(io, argv, "")
     if r.status == 0 {
-        // ld64 ignores `-s`: strip a native stripped build on macOS to trim
-        // its local symbols
-        if contains(sys, "Darwin") && target == "" && has_flag(opt, "-s") && on_path(io, "strip") {
+        if cc.mark != "" {
+            match fs.write(io, cc.mark, "") {
+                Ok(_) => {}
+                Err(e) => {}
+            }
+        }
+        if cc.strip {
             let st = os.run_io(io, ["sh", "-c", "exec strip \"$0\" >/dev/null 2>&1", out], "")
         }
         return Compiled { ok: true, status: 0, err: "" }
@@ -1002,8 +1209,8 @@ fn zig_mark(io: Io, zig: Str, argv: [Str]) -> Str {
         return ""
     }
     var key = version
-    var i = 5
-    while i < len(argv) - 3
+    var i = 1
+    while i < len(argv)
         invariant 0 <= i
         decreases len(argv) - i
     {

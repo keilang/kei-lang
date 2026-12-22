@@ -13,6 +13,7 @@ build and check:
                                               failing loops get proved invariant candidates, --no-suggest skips)
   kei verify [path] --stability N [--json]    prove N times under different solver seeds and fact
                                               orders; fails when a result changes between runs
+                                              (--shard I/N: only part I of N of the functions)
   kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,
                                               ensures that ask nothing, body mutations that still verify
   kei test   [path] [--json] [-n N] [--seed S]
@@ -253,6 +254,30 @@ exit 0
 --- stdout
 --- stderr
 examples/verified.kei: ok
+
+$ kei verify --shard
+exit 2
+--- stdout
+--- stderr
+missing value for --shard
+
+$ kei verify --stability 2 --shard 3/2 examples/verified.kei
+exit 2
+--- stdout
+--- stderr
+--shard takes I/N, part I of N (1 <= I <= N)
+
+$ kei verify --stability 2 --shard 01/2 examples/verified.kei
+exit 2
+--- stdout
+--- stderr
+--shard takes I/N, part I of N (1 <= I <= N)
+
+$ kei verify --shard 1/2 examples/verified.kei
+exit 2
+--- stdout
+--- stderr
+--shard goes with `kei verify --stability`
 
 $ kei check examples/...
 exit 1

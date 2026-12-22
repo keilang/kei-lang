@@ -877,8 +877,9 @@ fn sorted_ints(xs: [Int]) -> [Int] {
 }
 
 // The test functions of one testable function: its argument record, the
-// generator, the run, the printer, the outputs mode and the shrinker.
-fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
+// generator, the run, the printer, the outputs mode (with `outputs`) and
+// the shrinker.
+fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, outputs: Bool) -> Str {
     let name = f.name
     var fields = ""
     var args = ""
@@ -967,14 +968,7 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
         }
         i = i + 1
     }
-    // what the function returns, printed (`--outputs`)
-    var keep = "(void)"
-    var show = "printf(\"null\");"
-    if base(g, f.ret) != "()" {
-        keep = cty(g, f.ret) + " r = "
-        show = "kp_" + gname(g, f.ret) + "(r);"
-    }
-    o = o + "static ka_" + name + " kgen_" + name + "(void) { ka_" + name + " a; memset(&a, 0, sizeof a); " + gen + "return a; }\n"
+    o = o + "KR_PLAIN static ka_" + name + " kgen_" + name + "(void) { ka_" + name + " a; memset(&a, 0, sizeof a); " + gen + "return a; }\n"
     o = o + "static int krun_" + name + "(const ka_" + name + " *a) {\n"
     o = o + "    (void)a;\n"
     o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; kr_disarm(); return 1; }\n"
@@ -985,8 +979,31 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
     o = o + "    kei_testing = 0;\n"
     o = o + "    kr_disarm();\n"
     o = o + "    return 0;\n}\n"
-    o = o + "static void kprint_" + name + "(const ka_" + name + " *a) { (void)a; printf(\"{\"); " + print + "printf(\"}\"); }\n"
-    o = o + "static int kout_" + name + "(const ka_" + name + " *a, uint64_t it) {\n"
+    o = o + "KR_PLAIN static void kprint_" + name + "(const ka_" + name + " *a) { (void)a; printf(\"{\"); " + print + "printf(\"}\"); }\n"
+    if outputs {
+        o = o + fn_outputs(g, f, args)
+    }
+    // a counterexample handed over as text (roadmap X10)
+    o = o + "KR_PLAIN static int kread_" + name + "(const char *s, ka_" + name + " *a) { memset(a, 0, sizeof *a); kq_at = s; if (!kq_lit(\"{\")) return 0; " + read
+        + "return kq_lit(\"}\"); }\n"
+    o = o + "KR_PLAIN static int kshrink_" + name + "(ka_" + name + " *a) {\n" + shrink + "    return 0;\n}\n"
+    // solver seeds (scalar-only functions) and saved regressions
+    let rows = seed_rows(g, f, seeds)
+    o = o + "static const ka_" + name + " kseeds_" + name + "[] = { " + rows.text + " };\nstatic const int knseeds_" + name + " = " + to_str(rows.n) + ";\n"
+    return o
+}
+
+// The function that prints what one testable function returns for an input
+// (`--outputs`, roadmap X9); `args` are the arguments of the call.
+fn fn_outputs(g: Prog, f: FDecl, args: Str) -> Str {
+    let name = f.name
+    var keep = "(void)"
+    var show = "printf(\"null\");"
+    if base(g, f.ret) != "()" {
+        keep = cty(g, f.ret) + " r = "
+        show = "kp_" + gname(g, f.ret) + "(r);"
+    }
+    var o = "KR_PLAIN static int kout_" + name + "(const ka_" + name + " *a, uint64_t it) {\n"
     o = o + "    (void)a;\n"
     o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; kr_disarm(); kr_out_open = 0; printf(\",\\\"fail\\\":\"); kr_json_str(kei_fail_msg); printf(\"}\\n\"); return 1; }\n"
     o = o + "    kr_arm();\n"
@@ -1004,93 +1021,69 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds) -> Str {
     o = o + "    kr_out_open = 0;\n"
     o = o + "    printf(\",\\\"out\\\":\"); " + show + " printf(\"}\\n\");\n"
     o = o + "    return 0;\n}\n"
-    // a counterexample handed over as text (roadmap X10)
-    o = o + "static int kread_" + name + "(const char *s, ka_" + name + " *a) { memset(a, 0, sizeof *a); kq_at = s; if (!kq_lit(\"{\")) return 0; " + read
-        + "return kq_lit(\"}\"); }\n"
-    o = o + "static int kshrink_" + name + "(ka_" + name + " *a) {\n" + shrink + "    return 0;\n}\n"
-    // solver seeds (scalar-only functions) and saved regressions
-    let rows = seed_rows(g, f, seeds)
-    o = o + "static const ka_" + name + " kseeds_" + name + "[] = { " + rows.text + " };\nstatic const int knseeds_" + name + " = " + to_str(rows.n) + ";\n"
     return o
 }
 
 // The harness: the prelude, the types' generators, each testable
 // function's test functions and `main`, which runs `iterations` cases of
-// each from `seed`.
+// each from `seed`. What tests function i of `testees` is inside
+// `#if KR_TEST(i)`, so that a large harness can be compiled in parts.
 pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
     return harness_for(g, iterations, seed, seeds, testable(g), false)
 }
 
 fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], outputs_only: Bool) -> Str {
+    let ss = unsigned_text(seed)
     var o = genrt.harness_prelude() + harness_types(g)
+    // `main` calls every test function in turn and is as long as all of
+    // them together (55,000 lines for compiler/cli): it is not optimized
+    // (KR_PLAIN), and nothing in it is run often enough to gain from it.
+    var main = "KR_PLAIN int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
+    if outputs_only {
+        // `--outputs NAME...`: the seeds and then the random inputs of each
+        // named function, one line each with what it returned (roadmap X9)
+        main = main + "    if (!kr_outputs(argc, argv)) return 0;\n"
+    }
     var i = 0
     while i < len(fns)
         invariant 0 <= i
         decreases len(fns) - i
     {
         if 0 <= fns[i] && fns[i] < len(g.fns) {
-            o = o + fn_harness(g, g.fns[fns[i]], seeds)
-        }
-        i = i + 1
-    }
-    let ss = unsigned_text(seed)
-    // `main` calls every test function in turn and is as long as all of
-    // them together (55,000 lines for compiler/cli); optimizing it took most
-    // of the ten minutes -O1 spent on such a harness, and nothing in it is
-    // run often enough to gain from it. The functions under test and their
-    // checks are still compiled at -O1.
-    o = o + "#if defined(__clang__)\n__attribute__((optnone))\n#elif defined(__GNUC__)\n__attribute__((optimize(\"O0\")))\n#endif\n"
-    o = o + "int main(int argc, char **argv) {\n    setvbuf(stdout, NULL, _IOLBF, 0);\n    kr_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
-    // `--outputs NAME...`: the seeds and then the random inputs of each named
-    // function, one line each with what it returned (roadmap X9)
-    o = o + "    if (kr_outputs(argc, argv)) {\n"
-    i = 0
-    while i < len(fns)
-        invariant 0 <= i
-        decreases len(fns) - i
-    {
-        if 0 <= fns[i] && fns[i] < len(g.fns) {
             let f = g.fns[fns[i]]
-            let name = f.name
+            let only = "#if KR_TEST(" + to_str(i) + ")\n"
+            o = o + only + fn_harness(g, f, seeds, outputs_only) + "#endif\n"
+            // a function without parameters (an `example`, say) behaves the
+            // same every run
             var iters = to_str(iterations)
             if len(f.params) == 0 {
                 iters = "1"
             }
-            o = o + "        if (kr_skipped(argc, argv, \"" + name + "\")) {\n"
-            o = o + "            kr_state = " + ss + "ULL ^ 0x9E3779B97F4A7C15ULL;\n"
-            o = o + "            kr_cur_fn = \"" + name + "\";\n"
-            o = o + "            for (uint64_t it = 0, ran = 0; ran < " + iters + "ULL && it < " + iters + "ULL * 20; it++) {\n"
-            o = o + "                ka_" + name + " a = it < (uint64_t)knseeds_" + name + " ? kseeds_" + name + "[it] : kgen_" + name + "();\n"
-            o = o + "                if (kout_" + name + "(&a, it) != 2) ran++;\n"
-            o = o + "            }\n        }\n"
+            if outputs_only {
+                main = main + only + outputs_main(f.name, iters, ss) + "#endif\n"
+            } else {
+                main = main + only + fn_main(f.name, iters, ss) + "#endif\n"
+            }
         }
         i = i + 1
     }
-    o = o + "        return 0;\n    }\n"
-    if outputs_only {
-        return o + "    return 0;\n}\n"
-    }
-    i = 0
-    while i < len(fns)
-        invariant 0 <= i
-        decreases len(fns) - i
-    {
-        if 0 <= fns[i] && fns[i] < len(g.fns) {
-            let f = g.fns[fns[i]]
-            o = o + fn_main(f.name, len(f.params) == 0, iterations, ss)
-        }
-        i = i + 1
-    }
-    return o + "    return failures ? 1 : 0;\n}\n"
+    return o + main + "    return failures ? 1 : 0;\n}\n"
+}
+
+// The block of `main` that prints what one function returns, if it is
+// named on the command line.
+fn outputs_main(name: Str, iters: Str, ss: Str) -> Str {
+    var o = "    if (kr_skipped(argc, argv, \"" + name + "\")) {\n"
+    o = o + "        kr_state = " + ss + "ULL ^ 0x9E3779B97F4A7C15ULL;\n"
+    o = o + "        kr_cur_fn = \"" + name + "\";\n"
+    o = o + "        for (uint64_t it = 0, ran = 0; ran < " + iters + "ULL && it < " + iters + "ULL * 20; it++) {\n"
+    o = o + "            ka_" + name + " a = it < (uint64_t)knseeds_" + name + " ? kseeds_" + name + "[it] : kgen_" + name + "();\n"
+    o = o + "            if (kout_" + name + "(&a, it) != 2) ran++;\n"
+    return o + "        }\n    }\n"
 }
 
 // The block of `main` that tests one function.
-fn fn_main(name: Str, no_params: Bool, iterations: Int, ss: Str) -> Str {
-    // a function without parameters (an `example`, say) behaves the same every run
-    var iters = to_str(iterations)
-    if no_params {
-        iters = "1"
-    }
+fn fn_main(name: Str, iters: Str, ss: Str) -> Str {
     var o = "    {\n"
     o = o + "        const uint64_t kiters = " + iters + "ULL;\n"
     o = o + "        kr_state = " + ss + "ULL ^ 0x9E3779B97F4A7C15ULL;\n"

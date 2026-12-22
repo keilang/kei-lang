@@ -4176,6 +4176,15 @@ struct Emit {
     trace: [Str],
 }
 
+// A C library in the program's file, its functions internal to that file:
+// the C compiler drops those the program does not call before it optimizes
+// them (they have external linkage in the library's source, so it would
+// compile them all, and leave the linker to drop them).
+fn own_library(c: Str) -> Str {
+    return "#if defined(__clang__)\n#pragma clang attribute push(__attribute__((internal_linkage)), apply_to = function)\n#endif\n" + c
+        + "\n#if defined(__clang__)\n#pragma clang attribute pop\n#endif\n"
+}
+
 fn emit_program(prog: Prog, how: Emit) -> Str {
     if how.prune {
         return emit_reached(prog, how, reachable_fns(prog, how.checked))
@@ -4278,13 +4287,13 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> Str
         g.out = g.out + genrt.runtime_net()
     }
     if need_crypto {
-        g.out = g.out + genrt.runtime_crypto()
+        g.out = g.out + own_library(genrt.runtime_crypto())
     }
     if need_mlkem {
-        g.out = g.out + genrt.runtime_mlkem()
+        g.out = g.out + own_library(genrt.runtime_mlkem())
     }
     if need_mldsa {
-        g.out = g.out + genrt.runtime_mldsa()
+        g.out = g.out + own_library(genrt.runtime_mldsa())
     }
     g.out = g.out + "\n"
     type_decls(&g)

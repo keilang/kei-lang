@@ -507,7 +507,7 @@ kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*
 kei --smt examples/verified.kei                    # 生成された SMT スクリプトを見る
 KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
 KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す
-kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する
+kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する（--shard 1/2 と 2/2 で、関数を 2 つの実行に分けられる）
 kei verify examples/bugs.kei --save-regressions    # 反例を実行して確かめ、再現した入力を回帰テストとして保存する
 kei verify examples/search.kei --spec-check        # 矛盾した requires・自明な ensures・変異しても証明が通る箇所を報告する
 kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/fuzz-run  # ランダムなプログラム 1,000 本でコンパイラと検証器を確かめる（ファズ）

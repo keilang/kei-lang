@@ -7,9 +7,8 @@ the `kei` under test in `$KEI` and a temporary directory in `$T`) and
 compares the exit status, standard output, standard error, and JSON output with
 what it expects; the format is described at the top of
 [`compiler/testrun/main.kei`](../../compiler/testrun/main.kei). Cases run
-in parallel; a case with `"alone": true` runs after the others on its own,
-for a proof whose solver time is near its limit (the `F64` proofs in
-`float.json`).
+in parallel; those with `"long": true` take minutes and start before the
+others, which then fill the other workers beside them.
 
 ```bash
 kei build compiler/testrun -o target/testrun
@@ -20,8 +19,9 @@ target/testrun --kei ./kei wc  # cases whose file or name contains "wc"
 
 CI builds `target/kei` with `tools/bootstrap.sh` and runs every case once per OS.
 Shards take every Nth case in filename and declaration order, starting at I
-(1-based), before applying filters. Workers on each runner pull the next case
-as they finish. Failures are still printed in declaration order. Use separate
+(1-based), before applying filters; the long cases are dealt out in the same
+way on their own. Workers on each runner pull the next case as they finish.
+Failures are printed in the order the cases started. Use separate
 checkouts for simultaneous shards, since cases use files in `target/` and
 some bind fixed ports on localhost.
 

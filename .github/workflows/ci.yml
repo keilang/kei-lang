@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        shard: [1/3, 2/3, 3/3]
     steps: &test-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,18 +42,23 @@ jobs:
           python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
       - run: z3 --version && zig version
       # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
-      # version matches lean::TOOLCHAIN
-      - name: Install Lean 4
-        if: runner.os == 'Linux'
+      # version matches lean::TOOLCHAIN. It is fetched while kei is built.
+      - name: Bootstrap kei from the seed, and install Lean 4
+        shell: bash
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/lean.zip" https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.zip
-          unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
-          rm "$RUNNER_TEMP/lean.zip"
-          echo "KEI_LEAN=$RUNNER_TEMP/lean-4.36.0-linux" >> "$GITHUB_ENV"
-          echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/lean-4.36.0-linux/bin/lean" --version
-      - name: Bootstrap kei from the seed
-        run: sh tools/bootstrap.sh target/kei
+          lean="$RUNNER_TEMP/lean-4.36.0-linux"
+          if [ "$RUNNER_OS" = Linux ]; then
+            (
+              curl -sSfL -o "$RUNNER_TEMP/lean.zip" https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.zip
+              unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
+              rm "$RUNNER_TEMP/lean.zip"
+              "$lean/bin/lean" --version
+            ) &
+            echo "KEI_LEAN=$lean" >> "$GITHUB_ENV"
+            echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
+          fi
+          sh tools/bootstrap.sh target/kei
+          [ "$RUNNER_OS" != Linux ] || wait "$!"
       # the kei built from the seed writes the seed again, byte for byte, on
       # Linux and on macOS: the seed is up to date and the C is the same
       - name: The seed is a fixed point
@@ -220,13 +225,18 @@ jobs:
           overwrite: true
           retention-days: 2
 
-  # Runs beside the certificate shards so that it does not delay them.
+  # Runs beside the certificate shards so that it does not delay them. Each
+  # part proves its half of the functions of every changed package.
   assurance-stability:
     needs: assurance-build
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
     steps:
       - *assurance-checkout
       - *assurance-python
@@ -235,6 +245,7 @@ jobs:
       - name: Stability of the changed packages
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PART: ${{ matrix.part }}
         run: |
           chmod +x target/kei
           git diff --name-only "$BASE_SHA...HEAD" -- 'std/*.kei' 'compiler/*.kei' |
@@ -244,7 +255,7 @@ jobs:
               [ -d "$p" ] || continue
               # Packages with OS calls are checked through their importers.
               if grep -qE '^[[:space:]]*(pub[[:space:]]+)?extern[[:space:]]+fn' "$p"/*.kei; then continue; fi
-              ./target/kei verify "$p" --stability 3 --no-replay
+              ./target/kei verify "$p" --stability 3 --shard "$PART" --no-replay
             done
         shell: bash
 
