@@ -40,23 +40,26 @@ jobs:
           go-version: stable
           cache: false
       - uses: ./.github/actions/tools
-      # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
-      # version matches lean::TOOLCHAIN. It is fetched while kei is built.
-      - name: Build kei, and install Lean 4
+      - &kei
+        name: Build kei
+        id: kei
         env:
           GH_TOKEN: ${{ github.token }}
+        run: sh .github/actions/tools/tools.sh kei .
+      # Lean 4 checks the proofs of tests/lean (roadmap V6, ADR 0044); the
+      # version matches lean::TOOLCHAIN. Only one part has those cases, and
+      # they fail in a part that has no Lean.
+      - name: Install Lean 4 where its cases run
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          lean="$RUNNER_TEMP/lean-4.36.0-linux"
-          (
-            curl -sSfL -o "$RUNNER_TEMP/lean.zip" https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.zip
-            unzip -q "$RUNNER_TEMP/lean.zip" -d "$RUNNER_TEMP"
-            rm "$RUNNER_TEMP/lean.zip"
-            "$lean/bin/lean" --version
-          ) &
-          echo "KEI_LEAN=$lean" >> "$GITHUB_ENV"
           echo "KEI_REQUIRE_LEAN=1" >> "$GITHUB_ENV"
-          sh .github/actions/tools/tools.sh kei .
-          wait "$!"
+          ./target/kei build compiler/testrun -o target/testrun
+          if ./target/testrun --shard "$SHARD" --list | grep -q '^tests/cases/lean.json: '; then
+            curl -sSfL https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst | tar -x --zstd -C "$RUNNER_TEMP"
+            "$RUNNER_TEMP/lean-4.36.0-linux/bin/lean" --version
+            echo "KEI_LEAN=$RUNNER_TEMP/lean-4.36.0-linux" >> "$GITHUB_ENV"
+          fi
       - uses: ./.github/actions/cases
         with:
           shard: ${{ matrix.shard }}
@@ -75,12 +78,7 @@ jobs:
           python-version: "3.12"
       - uses: ./.github/actions/tools
         id: tools
-      - &kei
-        name: Build kei
-        id: kei
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: sh .github/actions/tools/tools.sh kei .
+      - *kei
       - name: Fuzz the compiler (1,000 programs)
         run: |
           ./target/kei build tests/fuzz -o target/fuzz
@@ -163,45 +161,6 @@ jobs:
       - name: Formatting
         if: matrix.shard == 'compiler'
         run: ./target/kei fmt --check .
-      - uses: actions/upload-artifact@v4
-        if: matrix.shard == 'compiler'
-        with:
-          name: assurance-kei
-          path: target/kei
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 2
-
-  # The certificates that `kei review` needs besides those: the changed
-  # packages outside the assurance scope, such as test programs, before and
-  # after. A test program may take a minute, so the job assurance, which
-  # waits for all the others, does not make them.
-  assurance-changed:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions: *read
-    steps:
-      # The checkout is GitHub's merge of the pull request into the base
-      # branch: its first parent is the commit to compare with.
-      - &merge-checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - *assurance-python
-      - *assurance-tools
-      - *kei
-      - name: Certify the changed packages outside the assurance scope
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
-          python3 tools/assurance.py --kei target/kei --changed "$RUNNER_TEMP/base" --certs "$RUNNER_TEMP/part"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: assurance-part-changed
-          path: ${{ runner.temp }}/part/
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 2
 
   # A proof that holds only by luck fails later, in someone else's pull
   # request. So each function whose proof this pull request may affect is
@@ -219,7 +178,12 @@ jobs:
       matrix:
         part: [1/3, 2/3, 3/3]
     steps:
-      - *merge-checkout
+      # The checkout is GitHub's merge of the pull request into the base
+      # branch: its first parent is the commit to compare with.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - name: Whether this changes how functions are proved
         run: |
           if git diff --quiet HEAD^1 HEAD -- .github/actions/tools compiler/cli/prover.kei compiler/cli/vkey.kei \
@@ -275,8 +239,6 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions: *read
-    outputs:
-      rebuilt: ${{ steps.rebuild.outputs.rebuilt }}
     steps:
       - &assurance-checkout
         uses: actions/checkout@v4
@@ -302,11 +264,10 @@ jobs:
           git merge-base --is-ancestor HEAD^1 "origin/$GITHUB_BASE_REF"
           echo "BASE_SHA=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"
       - name: Rebuild the seed from the seed of the base
-        id: rebuild
         run: |
           seed=compiler/seed/keifront.c
           if git diff --quiet "$BASE_SHA" HEAD -- "$seed"; then
-            echo "rebuilt=unchanged" >> "$GITHUB_OUTPUT"
+            echo unchanged > "$RUNNER_TEMP/seed-rebuilt"
             exit 0
           fi
           # any failure leaves rebuilt=false: a person approves the seed
@@ -318,14 +279,24 @@ jobs:
              cmp "$RUNNER_TEMP/rebuilt.c" "$RUNNER_TEMP/seed.c"; then
             rebuilt=true
           fi
-          echo "rebuilt=$rebuilt" >> "$GITHUB_OUTPUT"
+          echo "$rebuilt" > "$RUNNER_TEMP/seed-rebuilt"
           echo "Seed rebuilt from the base, byte for byte: $rebuilt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assurance-part-seed
+          path: ${{ runner.temp }}/seed-rebuilt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
 
-  # A failed shard fails this job too, instead of leaving it skipped. It does
-  # not wait for assurance-stability, which is a check of its own.
+  # Checks the certificates of all shards together, compares them with those
+  # of the base and writes the guide for the reader (`kei review`). A job with
+  # `needs:` would ask for a machine, its tools and the sources only when the
+  # last shard has ended. This one starts beside the shards, makes what only
+  # `kei review` needs, and then waits for them (.github/await-jobs.sh). A
+  # failed shard fails it too. It does not wait for assurance-stability,
+  # which is a check of its own.
   assurance:
-    needs: [assurance-cert, assurance-changed, seed]
-    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -333,45 +304,20 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - name: Require all shards
-        if: >-
-          ${{ needs.assurance-cert.result != 'success' ||
-          (github.event_name == 'pull_request' && needs.assurance-changed.result != 'success') }}
-        run: exit 1
       - *assurance-checkout
       - *assurance-python
-      - uses: actions/download-artifact@v4
-        with:
-          name: assurance-kei
-          path: target
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: assurance-part-*
-          path: ${{ runner.temp }}/parts
-          merge-multiple: true
-      - name: Check all packages and proofs through importers
-        run: |
-          chmod +x target/kei
-          python3 tools/assurance.py --kei target/kei --collect "$RUNNER_TEMP/parts" --certs "$RUNNER_TEMP/head-certs" --summary "$GITHUB_STEP_SUMMARY"
-      - name: Name the certificates
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          { echo "commit $GITHUB_SHA"; echo "kei $(sha256sum target/kei | cut -d' ' -f1)"; } > "$RUNNER_TEMP/head-certs/manifest.txt"
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          name: assurance-certs
-          path: ${{ runner.temp }}/head-certs/
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 30
       - *assurance-tools
+      - *kei
       - *pull-request-base
       - name: Check out the base
         if: github.event_name == 'pull_request'
         run: |
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           mkdir "$RUNNER_TEMP/base-certs"
+      # test programs and examples, before and after
+      - name: Certify the changed packages outside the assurance scope
+        if: github.event_name == 'pull_request'
+        run: python3 tools/assurance.py --kei target/kei --changed "$RUNNER_TEMP/base" --certs "$RUNNER_TEMP/parts"
       - name: Look up certificates from the push to main
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
@@ -391,6 +337,30 @@ jobs:
               python3 tools/assurance.py --kei target/kei --certs "$certs")
             python3 tools/assurance.py --root "$RUNNER_TEMP/base" --check-base "$certs/all.json"
           fi
+      - name: Wait for the shards
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEED: ${{ github.event_name == 'pull_request' && 'seed' || '' }}
+        run: sh .github/await-jobs.sh "assurance-cert (cli)" "assurance-cert (compiler)" "assurance-cert (std)" $SEED
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: assurance-part-*
+          path: ${{ runner.temp }}/parts
+          merge-multiple: true
+      - name: Check all packages and proofs through importers
+        run: python3 tools/assurance.py --kei target/kei --collect "$RUNNER_TEMP/parts" --certs "$RUNNER_TEMP/head-certs" --summary "$GITHUB_STEP_SUMMARY"
+      - name: Name the certificates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          { echo "commit $GITHUB_SHA"; echo "kei $(sha256sum target/kei | cut -d' ' -f1)"; } > "$RUNNER_TEMP/head-certs/manifest.txt"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: assurance-certs
+          path: ${{ runner.temp }}/head-certs/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
       # Roadmap X15: a summary for the reader in the pull request
       # description, between <!-- kei-summary --> and <!-- /kei-summary -->,
       # goes first, with whether it cites every item.
@@ -399,13 +369,12 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          SEED_REBUILT: ${{ needs.seed.outputs.rebuilt }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
           summary=""
           if grep -qx '[[:space:]]*<!-- kei-summary -->[[:space:]]*' "$RUNNER_TEMP/pr-body.md"; then summary="--summary $RUNNER_TEMP/pr-body.md"; fi
           seed=""
-          if [ "$SEED_REBUILT" = true ]; then seed="--seed-rebuilt"; fi
+          if [ "$(cat "$RUNNER_TEMP/parts/seed-rebuilt")" = true ]; then seed="--seed-rebuilt"; fi
           for tree in head base; do
             mkdir "$RUNNER_TEMP/review-$tree"
             cat "$RUNNER_TEMP/$tree-certs/all.json" "$RUNNER_TEMP/parts/changed-$tree.json" > "$RUNNER_TEMP/review-$tree/all.json"

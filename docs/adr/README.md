@@ -114,7 +114,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0112](0112-stability-of-what-changed.md) | 証明の安定性は、証明が変わりうる関数だけを、5 回ずつ測る | 採用 |
 | [0113](0113-long-outputs-in-review.md) | `kei review` の出力の比較は、長い文字列を要約し、行を文字列のまま比べる | 採用 |
 | [0114](0114-macos-where-it-matters.md) | macOS のチェックは 1 台のマシンで済ませ、macOS に関わる PR と main で動かす | 採用 |
-| [0115](0115-assurance-jobs-side-by-side.md) | assurance の最後のジョブでは、比べることだけをする | 採用 |
+| [0115](0115-assurance-jobs-side-by-side.md) | assurance は、証明書の組と同時に始めて、組が終わるのを中で待つ | 採用 |
 | [0116](0116-kei-from-main.md) | 同じソースの kei は、CI で作り直さずに main が作ったものを使う | 採用 |
 
 ## 書き方
