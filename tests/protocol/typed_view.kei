@@ -1,0 +1,33 @@
+// The state of the protocol has a type with a `where`, and the view of the
+// actor satisfies it only where the actor's invariant holds. That is proved of
+// each action, not of the view for every state (ADR 0126).
+
+type Nat = Int where self >= 0
+
+protocol Counter {
+    var count: Nat = 0
+
+    action up() {
+        count = if count < 1000 { count + 1 } else { count }
+    }
+
+    invariant small: count <= 1000
+}
+
+actor Twice implements Counter {
+    var half: Int = 0
+
+    refines {
+        count: half,
+    }
+
+    action up() {
+        if half < 1000 {
+            half = half + 1
+        }
+    }
+
+    invariant range: 0 <= half && half <= 1000
+}
+
+fn main() {}

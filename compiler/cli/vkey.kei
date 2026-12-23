@@ -599,6 +599,11 @@ fn is_cap(s: Str) -> Bool {
     return true
 }
 
+// Whether t is a type with a `where`.
+pub fn refined(g: KeyProg, t: Str) -> Bool {
+    return tab_get(g.alias_tab, t) >= 0
+}
+
 // A type written as the core format writes it.
 fn hty(g: KeyProg, inout h: H, t: Str, fuel: Int)
     requires fuel >= 0

@@ -487,17 +487,17 @@ Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer 
 
 ### spec fn
 
-A definition for specifications only: a return type, a body `{ return <expr> }`, no contracts (`K0213`). It is not in the compiled binary. A recursive `spec fn` needs `decreases`, and is defined for the arguments its parameters' types allow: `decreases` may rely on their `where`, but not on an `Int` fitting 64 bits.
+A definition for specifications only, not in the compiled binary: a return type, a body `{ return <expr> }`, no contracts (`K0213`). A recursive `spec fn` needs `decreases`, and is defined for the arguments its parameters' types allow: `decreases` may rely on their `where`, but not on an `Int` fitting 64 bits. A result type with a `where` is proved of the definition and known at every use: a size or a count that returns `Nat` needs no lemma to say that it is not negative.
 
 ```kei
-spec fn sorted(xs: [Int]) -> Bool {
-    return forall i in 0..len(xs): forall j in i..len(xs): xs[i] <= xs[j]
-}
+type Nat = Int where self >= 0
 
-spec fn total(xs: [Int], n: Int) -> Int
-    decreases if n > 0 { n } else { 0 }
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+spec fn size(t: Tree) -> Nat
+    decreases t
 {
-    return if n <= 0 || n > len(xs) { 0 } else { total(xs, n - 1) + xs[n - 1] }
+    return match t { Leaf => 0, Node(l, v, r) => 1 + size(l) + size(r) }
 }
 ```
 

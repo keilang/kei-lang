@@ -205,6 +205,8 @@ pub struct Prog {
     six: Ix,
     enums: [EDecl],
     eix: Ix,
+    // the functions that each function calls, in its body and its contract
+    calls: [Adj],
     // the recursion group of each function (an index of one of its members), -1 if none
     grp: [Int],
     // what running each function can do
@@ -328,7 +330,7 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
         ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1 }), fix: ix_new(),
         types: array(0, TDecl { name: "", base: "", unit: 0, pred: -1 }), tix: ix_new(), variants: ix_new(),
         structs: array(0, SDecl { name: "", smt: "", fields: array(0, Param { name: "", ty: "", byref: false }) }), six: ix_new(),
-        enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), grp: array(0, 0), runs: array(0, no_runs()),
+        enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), calls: [], grp: array(0, 0), runs: array(0, no_runs()),
         rec_types: array(0, ""), rec_specs: false, nan_equal: false,
         steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }),
         s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), s_where: array(0, false), e_where: array(0, false), seed: 0 }
@@ -422,7 +424,8 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
     g.eix = eix
     short_names(&g)
     g.rec_types = data_order(g, recursive_types(trefs))
-    g.grp = groups(g)
+    g.calls = call_graph(g)
+    g.grp = groups(g.calls)
     g.runs = running(g)
     var f = 0
     while f < len(g.fns) && f < len(g.grp)
@@ -790,9 +793,8 @@ fn is_spec(f: FDecl) -> Bool {
     return f.kind == "spec" || f.kind == "opaque"
 }
 
-// The recursion group of each function: the first function of its strongly
-// connected component of the call graph, or -1 if it is not recursive.
-fn groups(g: Prog) -> [Int] {
+// The functions that each function of g calls, in its body and its contract.
+fn call_graph(g: Prog) -> [Adj] {
     var adj = array(0, Adj { to: array(0, 0) })
     // the unit of `seen`
     var unit = -1
@@ -832,6 +834,12 @@ fn groups(g: Prog) -> [Int] {
         adj = push(adj, Adj { to: to })
         i = i + 1
     }
+    return adj
+}
+
+// The recursion group of each function: the first function of its strongly
+// connected component of the call graph, or -1 if it is not recursive.
+fn groups(adj: [Adj]) -> [Int] {
     let n = len(adj)
     var rs = array(0, Adj { to: array(0, 0) })
     var cyc = array(0, false)
@@ -1598,6 +1606,9 @@ struct G {
     mterm: Str,
     // whether it is a recursive `spec fn`, being checked to end
     defining: Bool,
+    // while a `spec fn` is verified: whether each function is one that it
+    // calls, directly or not; empty for any other function (see `promised`)
+    below: [Bool],
     // whether it is a `spec fn` or a `lemma fn`, whose values are those of
     // mathematics: an Int is any integer
     ghost: Bool,
@@ -1671,7 +1682,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
@@ -6682,8 +6693,8 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         if args != "" {
             app = "(" + op + args + ")"
         }
-        // no facts of the return type: the body is mathematics, never
-        // checked against that type
+        // what the type says of the value is told with the definitions
+        // (`define`)
         let open = (g.qdepth > 0 || g.in_def) && contains(app, "$")
         let oa = OApp { decl: decl_name(name), app: app, name: name, env: cenv, open: open }
         if has(g.revealed, oa.decl) {
@@ -6708,6 +6719,12 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         // what the functions it applies return is not told
         var scratch = array(0, 0)
         let r = read_for(&g, f, body, cenv, fit, false, &scratch, fuel - 1)
+        // its own type is, except of each value that a quantifier or a
+        // definition speaks of: the solver has only the definition there
+        if g.qdepth == 0 && !g.in_def && promised(g, fi) {
+            let law = promise_of(&g, f, cenv, r.t, "", fuel - 1)
+            push_fact(&g, &assume, law)
+        }
         return t2(r.t, f.ret)
     }
     // safety obligations belong to executable calls
@@ -8900,8 +8917,8 @@ struct Def {
     equation: Str,
 }
 
-// Adds to `out` the names of recursive definitions in t, a text for the
-// solver. Each is a quoted name, such as `|sf_total|`.
+// Adds to `out` the names in t, a text for the solver, of recursive definitions
+// and of opaque spec fns. Each is a quoted name, such as `|sf_total|`.
 fn rec_names(t: Str, inout out: [Str]) {
     var i = 0
     while i < len(t)
@@ -8921,7 +8938,7 @@ fn rec_names(t: Str, inout out: [Str]) {
                 if j - i > 4 && t[i + 3] == '_' {
                     let kind = substr(t, i + 1, i + 3)
                     let n = substr(t, i, j)
-                    if (kind == "wf" || kind == "cw" || kind == "mw" || kind == "ks" || kind == "sf") && !has(out, n) {
+                    if (kind == "wf" || kind == "cw" || kind == "mw" || kind == "ks" || kind == "sf" || kind == "op") && !has(out, n) {
                         out = push(out, n)
                     }
                 }
@@ -8942,9 +8959,10 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
 {
     let rts = g.prog.rec_types
     let specs = rec_spec_names(g.prog)
+    let hidden = hidden_promises(g.prog)
     g.rec_defs = ""
     g.rec_defs_proof = ""
-    if len(rts) == 0 && len(specs) == 0 {
+    if len(rts) == 0 && len(specs) == 0 && len(hidden) == 0 {
         return
     }
     var names = array(0, "")
@@ -8968,6 +8986,7 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
         let told = len(g.reveal_facts)
         let d = define(&g, own, names[len(defs)], fuel)
         rec_names(d.body, &names)
+        rec_names(d.axioms, &names)
         defs = push(defs, d)
         // the opaque spec fns that the definition applies, if `reveal` told
         // theirs
@@ -8999,6 +9018,7 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
     for i in 0..len(rts) {
         order = push(push(order, "|mw_" + rts[i] + "|"), "|cw_" + rts[i] + "|")
     }
+    order = append_strs(order, hidden)
     var before = ""
     var heads = ""
     var bodies = ""
@@ -9023,6 +9043,18 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
     }
     g.rec_defs = before + rec_block(heads, bodies) + axioms
     g.rec_defs_proof = before + declared + rec_block(heads_proof, bodies_proof) + equations + axioms
+}
+
+// The opaque spec fns that promise something of their values, each by the name
+// of the function that stands for it.
+fn hidden_promises(g: Prog) -> [Str] {
+    var out = array(0, "")
+    for i in 0..len(g.fns) {
+        if g.fns[i].kind == "opaque" && promises(g, g.fns[i]) {
+            out = push(out, "|op_" + g.fns[i].name + "|")
+        }
+    }
+    return out
 }
 
 fn no_def() -> Def {
@@ -9050,6 +9082,16 @@ fn define(inout g: G, own: Int, name: Str, fuel: Int) -> Def
     if kind == "sf" {
         let d = define_spec(&g, own, n, fuel)
         return d
+    }
+    if kind == "op" {
+        // its definition is told where it is revealed, and its type always
+        let fi = find_fn(g.prog, n)
+        if fi < 0 || !promised(g, fi) {
+            return no_def()
+        }
+        let f = g.prog.fns[fi]
+        let law = promise(&g, f, name, "", fuel)
+        return Def { name: name, head: "", body: "", before: "", axioms: "(assert " + law + ")\n", declared: "", equation: "" }
     }
     let x = " ((x$ " + sort(g.prog, n) + "))"
     if kind == "ks" {
@@ -9092,6 +9134,89 @@ fn note_wide(inout g: G, fuel: Int)
     }
     // a `reveal` has nothing to say of the parameters of a definition
     g.oapps = outer
+}
+
+// Whether the type of the spec fn f promises something of its values: whether
+// it is one with a `where`, such as `Nat`. The definition is checked to keep
+// the promise for all arguments that satisfy their types (`kept`), and every
+// proof that uses f can rely on it (ADR 0126). An array, a struct or an enum
+// with such a type inside promises nothing: what holds of each part is not
+// what the author of the definition thinks of, and hard to prove. Nor does the
+// view of an actor, `A@abs`: it is the view of a state of the protocol only
+// where the actor's invariants hold, which is proved of each action.
+fn promises(g: Prog, f: FDecl) -> Bool {
+    return is_spec(f) && ix_get(g.tix, f.ret) >= 0 && !has_byte(f.name, '@')
+}
+
+// Whether what is being verified can rely on the promise of function fi, a
+// spec fn. The proof that a spec fn ends and keeps its own promise relies only
+// on those of the functions that it calls: they do not call it, so that no
+// promise is proved with itself. A `where` can speak of any other, also of one
+// that has a parameter of that very type. (For the functions of its own
+// recursion group see `kept`.)
+fn promised(g: G, fi: Int) -> Bool {
+    if fi < 0 || fi >= len(g.prog.fns) || !promises(g.prog, g.prog.fns[fi]) {
+        return false
+    }
+    let mine = g.mgrp >= 0 && fi < len(g.prog.grp) && g.prog.grp[fi] == g.mgrp
+    return len(g.below) == 0 || (fi < len(g.below) && g.below[fi] && !mine)
+}
+
+// The promise of f for the arguments in env, where its value is `value`:
+// if they satisfy their types, so does the value. `most`, if it is set, is the
+// measure that theirs has to be smaller than.
+fn promise_of(inout g: G, f: FDecl, env: [Bind], value: Str, most: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return "true"
+    }
+    let math = g.math
+    let whole = g.whole
+    g.math = true
+    g.whole = true
+    var given = array(0, "")
+    for i in 0..len(f.params) {
+        let e = env_get(env, f.params[i].name)
+        if e >= 0 {
+            let fits = type_facts_strings(&g, f.params[i].ty, env[e].t, fuel - 1)
+            given = append_strs(given, fits)
+        }
+    }
+    if most != "" {
+        var scratch = array(0, 0)
+        let d = eval(&g, f.unit, f.dec, env, &scratch, true, fuel - 1)
+        let m = measure(&g, d.t, d.ty)
+        given = push(push(given, "(<= 0 " + most + ")"), "(< " + m + " " + most + ")")
+    }
+    let fits = type_facts_strings(&g, f.ret, value, fuel - 1)
+    g.math = math
+    g.whole = whole
+    return if len(given) == 0 { all_of(fits) } else { "(=> " + all_of(given) + " " + all_of(fits) + ")" }
+}
+
+// The promise of f for all arguments: `name` is the function of the solver
+// that stands for f.
+fn promise(inout g: G, f: FDecl, name: Str, most: Str, fuel: Int) -> Str
+    requires fuel >= 0
+{
+    let env = def_env(f)
+    if len(env) == 0 {
+        let law = promise_of(&g, f, env, name, most, fuel)
+        return law
+    }
+    var binders = ""
+    var app = "(" + name
+    for j in 0..len(f.params) {
+        let v = "a$" + to_str(j)
+        binders = binders + (if j > 0 { " (" } else { "(" }) + v + " " + sort(g.prog, f.params[j].ty) + ")"
+        app = app + " " + v
+    }
+    app = app + ")"
+    let law = promise_of(&g, f, env, app, most, fuel)
+    return "(forall (" + binders + ") (! " + law + " :pattern (" + app + ")))"
 }
 
 // The definition of the recursive spec fn n.
@@ -9140,6 +9265,10 @@ fn define_spec(inout g: G, own: Int, n: Str, fuel: Int) -> Def
     var axioms = ""
     if equality {
         axioms = equality_laws(sf, sort(g.prog, f.params[0].ty), starts(n, "__eq<"))
+    }
+    if promised(g, fi) {
+        let law = promise(&g, f, sf, "", fuel)
+        axioms = axioms + "(assert " + law + ")\n"
     }
     let facts = domain(&g, f, env, fuel)
     var def = body.t
@@ -9302,6 +9431,9 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
     let group = if fi < len(prog.grp) { prog.grp[fi] } else { -1 }
     note_wide(&g, fuel)
     g.defining = group >= 0 && is_spec(f)
+    if is_spec(f) {
+        g.below = reach(prog.calls, fi)
+    }
     g.ghost = is_spec(f) || f.kind == "lemma"
     g.math = g.ghost
     g.whole = g.ghost
@@ -9338,7 +9470,15 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
                     j = j + 1
                 }
             }
-            eval(&g, f.unit, b, st.env, &a, true, fuel)
+            let from = len(a)
+            let value = eval(&g, f.unit, b, st.env, &a, true, fuel)
+            if promises(prog, f) {
+                var known = st.assume
+                for j in from..len(a) {
+                    known = push(known, a[j])
+                }
+                kept(&g, f, value, known, fuel)
+            }
         }
         return
     }
@@ -9371,6 +9511,32 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
             }
             i = i + 1
         }
+    }
+}
+
+// The obligations that `value`, the definition of the spec fn f, keeps the
+// promise of f's type, for arguments of which `known` says that they satisfy
+// theirs. This is a proof by induction: the functions of f's recursion group
+// keep their promises for the arguments that `decreases` allows a call with.
+fn kept(inout g: G, f: FDecl, value: T2, known: [Int], fuel: Int)
+    requires fuel >= 0
+{
+    let prog = g.prog
+    let most = g.mterm
+    var assume = known
+    if g.mgrp >= 0 && most != "" {
+        for i in 0..len(prog.fns) {
+            let h = prog.fns[i]
+            if i < len(prog.grp) && prog.grp[i] == g.mgrp && h.dec >= 0 && promises(prog, h) {
+                let law = promise(&g, h, sf_name(h.name), most, fuel)
+                push_fact(&g, &assume, law)
+            }
+        }
+    }
+    let facts = type_facts_strings(&g, f.ret, value.t, fuel)
+    let at = parse.node(unit_p(prog, f.unit), expr_body(prog, f))
+    for i in 0..len(facts) {
+        vc(&g, "value of `" + f.name + "` satisfies its type", at.line, at.col, assume, facts[i])
     }
 }
 
@@ -9815,8 +9981,7 @@ pub fn vcs(units: [load.Unit]) -> Str {
         decreases len(prog.fns) - i
     {
         let f = prog.fns[i]
-        let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
-        if (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec {
+        if provable(prog, i) {
             o = o + dump_fn(gen_fn(prog, i), f.name)
         }
         i = i + 1

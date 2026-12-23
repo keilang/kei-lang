@@ -367,8 +367,10 @@ fn opened(io: Io, path: Str, st: Setup) -> Opened {
         let k = g.fns[i]
         let kind = sx_word(g.c, k, 2)
         let name = sx_word(g.c, k, 3)
-        let specf = kind == "spec" || kind == "opaque"
-        if ((!specf && kind != "extern") || (specf && group_of(g, name) >= 0)) && only_has(st.only, name) {
+        // of a `spec fn` it is proved that it ends, and that its value satisfies
+        // a type with a `where` (`provable` of compiler/verify)
+        let owes = if kind == "spec" || kind == "opaque" { group_of(g, name) >= 0 || (refined(g, sx_word(g.c, k, 5)) && !has_byte(name, '@')) } else { kind != "extern" }
+        if owes && only_has(st.only, name) {
             var key = ""
             if st.version != "" {
                 key = fn_key(g, name, st.salt_v, st.salt_f, st.version, st.timeout)

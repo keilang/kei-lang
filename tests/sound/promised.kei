@@ -1,0 +1,154 @@
+// The type of a `spec fn`'s result is a promise about its values (ADR 0126):
+// the definition is checked to keep it, and every proof that uses the function
+// can rely on it. The definitions called `wrong_` break theirs, and the lemmas
+// called `wrong_` rely on more than was promised.
+
+type Nat = Int where self >= 0
+
+type Never = Int where self < self
+
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+spec fn wrong_sum(t: Tree) -> Nat
+    decreases t
+{
+    return match t { Leaf => 0, Node(l, v, r) => v + wrong_sum(l) + wrong_sum(r) }
+}
+
+spec fn wrong_at_the_end(n: Int) -> Nat
+    decreases n
+{
+    return if n <= 0 { n } else { wrong_at_the_end(n - 1) }
+}
+
+spec fn wrong_on_the_way(n: Nat) -> Nat
+    decreases n
+{
+    return if n == 0 { 0 } else { wrong_on_the_way(n - 1) - 1 }
+}
+
+spec fn wrong_unfolded(n: Int) -> Nat {
+    return n * n * n
+}
+
+opaque spec fn wrong_hidden(n: Int) -> Nat {
+    return n + 1
+}
+
+// no function of a group relies on a promise for the arguments it has itself
+
+spec fn wrong_here(n: Nat) -> Never
+    decreases n
+{
+    return if n == 0 { 0 } else { wrong_there(n - 1) }
+}
+
+spec fn wrong_there(n: Nat) -> Never
+    decreases n
+{
+    return if n == 0 { 0 } else { wrong_here(n - 1) }
+}
+
+// a promise does not help to show that the function ends
+
+spec fn wrong_endless(n: Int) -> Never
+    decreases n
+{
+    return wrong_endless(n - 1)
+}
+
+// each `where` speaks of a function that has a parameter of the other type:
+// neither promise may be used to prove the other
+
+type A = Int where wrong_of_b(self) < 0 || wrong_of_b(self) >= 0
+
+type B = Int where wrong_of_a(self) < 0 || wrong_of_a(self) >= 0
+
+spec fn wrong_of_a(x: A) -> Nat
+    decreases x
+{
+    return if x <= 0 { 0 - 1 } else { wrong_of_a(x - 1) }
+}
+
+spec fn wrong_of_b(x: B) -> Nat
+    decreases x
+{
+    return if x <= 0 { 0 - 1 } else { wrong_of_b(x - 1) }
+}
+
+type C = Int where wrong_of_d(self) < 0 || self == 5
+
+type D = Int where wrong_of_c(self) < 0 || self == 7
+
+spec fn wrong_of_c(x: C) -> Nat {
+    return if x == 5 { 1 } else { 0 - 1 }
+}
+
+spec fn wrong_of_d(x: D) -> Nat {
+    return if x == 7 { 1 } else { 0 - 1 }
+}
+
+type E = Int where wrong_of_f(self) < 0 || self == 5
+
+type F = Int where wrong_of_e(self) < 0 || self == 7
+
+opaque spec fn wrong_of_e(x: E) -> Nat {
+    return if x == 5 { 1 } else { 0 - 1 }
+}
+
+opaque spec fn wrong_of_f(x: F) -> Nat {
+    return if x == 7 { 1 } else { 0 - 1 }
+}
+
+type G = Int where of_g(self) >= 0 || of_g(self) < 0
+
+fn wrong_run(x: G) -> Nat {
+    return 0 - 1
+}
+
+spec fn of_g(x: Int) -> Int {
+    return wrong_run(x)
+}
+
+// a promise is about arguments that satisfy their types
+
+spec fn half(n: Nat) -> Nat
+    decreases n
+{
+    return if n <= 1 { 0 } else { half(n - 2) + 1 }
+}
+
+opaque spec fn next(n: Nat) -> Nat {
+    return n + 1
+}
+
+lemma fn wrong_outside(n: Int)
+    ensures half(n) >= 0
+{
+}
+
+lemma fn wrong_outside_hidden(n: Int)
+    ensures next(n) >= 0
+{
+}
+
+lemma fn wrong_more_than_promised(n: Nat)
+    ensures next(n) > 0
+{
+}
+
+lemma fn wrong_in_all(n: Int)
+    ensures forall i in n..n + 3: half(i) >= 0
+{
+}
+
+// and these hold
+
+lemma fn inside(n: Nat)
+    ensures half(n) >= 0
+    ensures next(n) >= 0
+    ensures forall i in n..n + 3: half(i) >= 0 && next(i) >= 0
+{
+}
+
+fn main() {}

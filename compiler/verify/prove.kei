@@ -697,6 +697,9 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, answer: Answer, contradicts: B
         if hint == "" && answer.brief {
             hint = "another obligation of `" + name + "` failed, so this one was tried only briefly: settle that one first"
         }
+        if hint == "" {
+            hint = definition_hint(kind, vc.kind)
+        }
         if hint == "" && !rec {
             hint = equality_hint(g, vc.goal, context)
         }
@@ -768,8 +771,9 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
         }
     } else if hint == "" && !vc.in_loop && group_of(g.prog, name) >= 0 && (contains(vc.kind, "overflow") || contains(vc.kind, "postcondition")) {
         hint = rec_hint()
-    } else if hint == "" && kind == "spec" && starts(vc.kind, "termination") {
-        hint = "a `spec fn` is defined for every argument that its parameters' types allow, and its integers are not limited to 64 bits: for all of them the `decreases` measure must be >= 0 and strictly smaller at each recursive call"
+    }
+    if hint == "" && !is_ex {
+        hint = definition_hint(kind, vc.kind)
     }
     let vs = parse_values(vals)
     let sv = shown_vars(g, vc)
@@ -967,6 +971,19 @@ fn opaque_hint(goal: Str, revealed: [Str]) -> Str {
     return "the definition of the opaque spec fn " + shown + " is hidden here; if the proof needs it, add `reveal " + short_name(hidden[0]) + "` before this point"
 }
 
+// The hint for the obligation `what` of a `spec fn`, whose definition is
+// mathematics; "" for one of another function (`kind`).
+fn definition_hint(kind: Str, what: Str) -> Str {
+    let all = "for every argument that its parameters' types allow, and its integers are not limited to 64 bits: "
+    if kind == "spec" && starts(what, "termination") {
+        return "a `spec fn` is defined " + all + "for all of them the `decreases` measure must be >= 0 and strictly smaller at each recursive call"
+    }
+    if (kind == "spec" || kind == "opaque") && starts(what, "value of `") {
+        return "the definition of a `spec fn` has to give a value of its result type " + all + "limit a parameter with a type (such as `type Nat = Int where self >= 0`), correct the definition, or return the type without the `where` and prove what holds in a `lemma fn`"
+    }
+    return ""
+}
+
 // What was proved of a function that makes strings or arrays longer is not
 // told where a specification applies it (see `Runs`); "" when the
 // obligation speaks of none.
@@ -1078,14 +1095,17 @@ pub fn prove(proc: Proc, z3: Str, units: [load.Unit], part: Int, parts: Int, tim
 }
 
 // Function i has obligations of its own: it is not a specification or an
-// extern, except a recursive spec fn, whose termination is proved.
+// extern, except a recursive spec fn, whose termination is proved, and one
+// whose value has to satisfy its type (`promises`).
 fn provable(prog: Prog, i: Int) -> Bool {
     if i < 0 || i >= len(prog.fns) {
         return false
     }
     let f = prog.fns[i]
-    let rec_spec = (f.kind == "spec" || f.kind == "opaque") && i < len(prog.grp) && prog.grp[i] >= 0
-    return (f.kind != "spec" && f.kind != "opaque" && f.kind != "extern") || rec_spec
+    if is_spec(f) {
+        return (i < len(prog.grp) && prog.grp[i] >= 0) || promises(prog, f)
+    }
+    return f.kind != "extern"
 }
 
 // Proves the functions named in requests, one request to a line of
