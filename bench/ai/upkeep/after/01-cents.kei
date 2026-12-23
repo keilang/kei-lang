@@ -1,0 +1,79 @@
+// Task: amounts below zero are printed wrong. `money(-50)` gives "0.-50"
+// and `money(-5)` gives "0.-5"; they should give "-0.50" and "-0.05". Other
+// amounts below zero must come out right too: `money(-1234)` is "-12.34".
+// Do not change what the functions promise.
+
+// Amounts are in cents.
+type Cents = Int where -1000000000000 <= self && self <= 1000000000000
+
+struct Line { name: Str, price: Cents }
+
+fn two_digits(n: Int) -> Str
+    ensures len(result) >= 2
+{
+    if 0 <= n && n < 10 {
+        return "0" + to_str(n)
+    }
+    let s = to_str(n)
+    if len(s) < 2 {
+        return "0" + s
+    }
+    return s
+}
+
+// An amount as people write it: "12.34".
+pub fn money(c: Cents) -> Str
+    ensures len(result) >= 4
+{
+    if c < 0 {
+        return "-" + to_str(-c / 100) + "." + two_digits(-c % 100)
+    }
+    return to_str(c / 100) + "." + two_digits(c % 100)
+}
+
+// Text on the left and an amount on the right of a line of `width` bytes.
+pub fn row(left: Str, c: Cents, width: Int) -> Str
+    requires 0 <= width && width <= 200 && len(left) <= 1000000
+    ensures len(result) >= width
+{
+    let right = money(c)
+    var gap = ""
+    while len(left) + len(gap) < width - len(right)
+        invariant len(gap) <= 200
+        decreases width - len(gap)
+    {
+        gap = gap + " "
+    }
+    return left + gap + right
+}
+
+pub fn receipt(lines: [Line], width: Int) -> [Str]
+    requires 0 <= width && width <= 200
+    requires forall i in 0..len(lines): len(lines[i].name) <= 1000
+    ensures len(result) == len(lines)
+{
+    var out: [Str] = []
+    for i in 0..len(lines)
+        invariant len(out) == i
+    {
+        out = push(out, row(lines[i].name, lines[i].price, width))
+    }
+    return out
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+fn main(io: Io) {
+    println(io, money(-50))
+    println(io, money(-5))
+    println(io, money(-1234))
+    println(io, money(-100))
+    println(io, money(-1000000000000))
+    println(io, money(0))
+    println(io, money(7))
+    println(io, money(99))
+    println(io, money(123456))
+    println(io, row("tea", -250, 12) + "|")
+    println(io, row("coffee", 1050, 12) + "|")
+    println(io, row("a long name", 1050, 12) + "|")
+}

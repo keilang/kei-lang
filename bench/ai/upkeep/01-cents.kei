@@ -1,0 +1,60 @@
+// Task: amounts below zero are printed wrong. `money(-50)` gives "0.-50"
+// and `money(-5)` gives "0.-5"; they should give "-0.50" and "-0.05". Other
+// amounts below zero must come out right too: `money(-1234)` is "-12.34".
+// Do not change what the functions promise.
+
+// Amounts are in cents.
+type Cents = Int where -1000000000000 <= self && self <= 1000000000000
+
+struct Line { name: Str, price: Cents }
+
+fn two_digits(n: Int) -> Str
+    ensures len(result) >= 2
+{
+    if 0 <= n && n < 10 {
+        return "0" + to_str(n)
+    }
+    let s = to_str(n)
+    if len(s) < 2 {
+        return "0" + s
+    }
+    return s
+}
+
+// An amount as people write it: "12.34".
+pub fn money(c: Cents) -> Str
+    ensures len(result) >= 4
+{
+    let whole = to_str(c / 100)
+    return whole + "." + two_digits(c % 100)
+}
+
+// Text on the left and an amount on the right of a line of `width` bytes.
+pub fn row(left: Str, c: Cents, width: Int) -> Str
+    requires 0 <= width && width <= 200 && len(left) <= 1000000
+    ensures len(result) >= width
+{
+    let right = money(c)
+    var gap = ""
+    while len(left) + len(gap) < width - len(right)
+        invariant len(gap) <= 200
+        decreases width - len(gap)
+    {
+        gap = gap + " "
+    }
+    return left + gap + right
+}
+
+pub fn receipt(lines: [Line], width: Int) -> [Str]
+    requires 0 <= width && width <= 200
+    requires forall i in 0..len(lines): len(lines[i].name) <= 1000
+    ensures len(result) == len(lines)
+{
+    var out: [Str] = []
+    for i in 0..len(lines)
+        invariant len(out) == i
+    {
+        out = push(out, row(lines[i].name, lines[i].price, width))
+    }
+    return out
+}

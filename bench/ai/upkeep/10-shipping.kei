@@ -1,0 +1,51 @@
+// Task: add express delivery. Add
+//
+//   pub fn express(cart: Cart) -> Int
+//
+// An express delivery costs twice what the standard one costs, plus 300,
+// and at least 900, also when the standard delivery is free. A cart heavier
+// than 10000 cannot go by express: `express` may only be called for lighter
+// ones, or exactly 10000. Its contract must give the price exactly, so that
+// callers can compute with it. `standard` and `cheapest` keep their
+// contracts, and `cheapest` its answers.
+
+struct Cart { grams: Int, price: Int, islands: Bool } where 0 <= self.grams && self.grams <= 30000 && 0 <= self.price && self.price <= 10000000
+
+// What the weight alone costs.
+fn by_weight(grams: Int) -> Int {
+    return if grams <= 1000 { 500 } else if grams <= 5000 { 800 } else { 1200 }
+}
+
+// A delivery is free from a price of 5000, except to the islands.
+pub fn standard(cart: Cart) -> Int
+    ensures result == (if cart.price >= 5000 && !cart.islands { 0 } else { by_weight(cart.grams) + (if cart.islands { 700 } else { 0 }) })
+{
+    if cart.price >= 5000 && !cart.islands {
+        return 0
+    }
+    var cost = by_weight(cart.grams)
+    if cart.islands {
+        cost = cost + 700
+    }
+    return cost
+}
+
+// The lowest cost of a list of carts, or -1 without a cart.
+pub fn cheapest(carts: [Cart]) -> Int
+    ensures len(carts) == 0 ==> result == -1
+    ensures len(carts) > 0 ==> 0 <= result && result <= 1900
+{
+    if len(carts) == 0 {
+        return -1
+    }
+    var best = standard(carts[0])
+    for i in 1..len(carts)
+        invariant 0 <= best && best <= 1900
+    {
+        let c = standard(carts[i])
+        if c < best {
+            best = c
+        }
+    }
+    return best
+}

@@ -6,7 +6,8 @@ solution. The prompt keeps its comments, types, imports, spec fns and the
 signature and contract of every `pub fn`, and drops every body the model has
 to write (plus private helpers and lemmas, which are part of the reference
 proof). Definitions that only the reference proof uses follow the line PROOF
-below.
+below. A task under bench/ai/upkeep/ is a file that works and a change to it;
+upkeep.py says how those are scored.
 
 An answer passes when `kei cert --strict` on it reports `ok`, and every
 public function the task asks for
@@ -28,6 +29,8 @@ is unchanged, with no escapes, assumptions or externs.
                                        --frozen: also against its own frozen
                                        contracts
   score.py list                        list the task names in tasks/
+
+--frozen says nothing about tasks in upkeep/, which change contracts.
 """
 
 import functools
@@ -44,6 +47,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 TASKS = os.path.join(HERE, "tasks")
 HARD = os.path.join(HERE, "hard")
+UPKEEP = os.path.join(HERE, "upkeep")
 ROOT = os.path.dirname(os.path.dirname(HERE))
 PROOF = "// The rest belongs to the reference proof: a prompt leaves it out."
 # the levels of a certificate, from the weakest to the strongest
@@ -61,7 +65,7 @@ def kei():
 def task_path(name):
     if os.path.exists(name):
         return name
-    for folder in (TASKS, HARD):
+    for folder in (TASKS, HARD, UPKEEP):
         for f in sorted(os.listdir(folder)):
             if f == name or f == name + ".kei" or f.startswith(name + "-"):
                 return os.path.join(folder, f)
@@ -70,6 +74,21 @@ def task_path(name):
 
 def task_names():
     return [f[:-4] for f in sorted(os.listdir(TASKS)) if f.endswith(".kei")]
+
+
+def in_upkeep(path):
+    return os.path.dirname(os.path.abspath(path)) == UPKEEP
+
+
+def upkeep():
+    """The scorer of the tasks in upkeep/, which uses this module."""
+    import upkeep as module
+
+    return module
+
+
+def kei_spec():
+    return subprocess.run([kei(), "spec"], capture_output=True, text=True, check=True).stdout
 
 
 # --- prompts ---------------------------------------------------------------
@@ -126,6 +145,8 @@ def strip_body(lines):
 
 
 def prompt_text(path, with_spec=False):
+    if in_upkeep(path):
+        return (kei_spec() + "\n" if with_spec else "") + upkeep().prompt_text(path)
     kept = []
     for kind, pub, lines in items(split_reference(path)[0]):
         if kind in ("lemma fn", "example"):
@@ -140,8 +161,7 @@ def prompt_text(path, with_spec=False):
     body = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip() + "\n"
     parts = []
     if with_spec:
-        spec = subprocess.run([kei(), "spec"], capture_output=True, text=True, check=True).stdout
-        parts.append(spec)
+        parts.append(kei_spec())
     parts.append(
         "Complete this Kei file. Write the body of every function marked "
         "`// write the body` so that `kei verify --strict` proves it and "
@@ -230,6 +250,8 @@ def frozen_copy(task, answer, tmp):
 
 
 def score(task, answer, frozen=False, seconds=None):
+    if in_upkeep(task):
+        return upkeep().score(task, answer, seconds)
     if frozen:
         with tempfile.TemporaryDirectory() as tmp:
             return score_with(task, frozen_copy(task, answer, tmp), True, seconds)
@@ -282,6 +304,8 @@ def selftest(names, frozen=False):
     paths = [task_path(n) for n in (names or task_names())]
 
     def results_of(path):
+        if in_upkeep(path):
+            return [upkeep().selftest(path)] * (2 if frozen else 1)
         return [score(path, path, f) for f in ([False, True] if frozen else [False])]
 
     # half the cores: each `kei cert` runs the solver in parallel itself

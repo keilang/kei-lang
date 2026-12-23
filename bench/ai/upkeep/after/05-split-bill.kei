@@ -1,0 +1,94 @@
+// Task: when a bill does not divide evenly, `split` loses the rest: 100
+// among 3 gives [33, 33, 33]. The parts must add up to the bill, and no two
+// of them may differ by more than 1. Say so in the contract of `split` too,
+// with the given `sum_to`, so that callers can rely on it. What `split`
+// promises today must still hold.
+
+type Amount = Int where 0 <= self && self <= 1000000000
+
+spec fn sum_to(xs: [Amount], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+
+// The parts of a bill for `n` people.
+pub fn split(bill: Amount, n: Int) -> [Amount]
+    requires 1 <= n && n <= 100
+    ensures len(result) == n
+    ensures sum_to(result, n) == bill
+    ensures forall i in 0..n: bill / n <= result[i] && result[i] <= bill / n + 1
+{
+    return shares(bill / n, bill % n, n)
+}
+
+// `rest` times `each + 1`, then `each` up to `n` parts.
+fn shares(each: Amount, rest: Int, n: Int) -> [Amount]
+    requires 1 <= n && n <= 100 && 0 <= rest && rest < n && each * n + rest <= 1000000000
+    ensures len(result) == n && sum_to(result, n) == each * n + rest
+    ensures forall i in 0..n: each <= result[i] && result[i] <= each + 1
+{
+    var out: [Amount] = []
+    for i in 0..n
+        invariant len(out) == i
+        invariant sum_to(out, i) == each * i + (if i < rest { i } else { rest })
+        invariant forall k in 0..i: each <= out[k] && out[k] <= each + 1
+    {
+        let part = if i < rest { each + 1 } else { each }
+        let more = push(out, part)
+        same_sum(out, more, i)
+        out = more
+    }
+    return out
+}
+
+lemma fn same_sum(a: [Amount], b: [Amount], n: Int)
+    requires 0 <= n && n <= len(a) && n <= len(b) && forall i in 0..n: a[i] == b[i]
+    ensures sum_to(a, n) == sum_to(b, n)
+    decreases n
+{
+    if n > 0 {
+        same_sum(a, b, n - 1)
+    }
+}
+
+// What each of `n` people pays when everyone also gives a tip.
+pub fn with_tip(bill: Amount, tip: Amount, n: Int) -> [Amount]
+    requires 1 <= n && n <= 100 && bill + tip <= 1000000000
+    ensures len(result) == n
+{
+    return split(bill + tip, n)
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+fn check_sum(bill: Amount, n: Int) -> [Amount]
+    requires 1 <= n && n <= 100
+    ensures len(result) == n && sum_to(result, len(result)) == bill
+{
+    return split(bill, n)
+}
+
+fn check_near(bill: Amount, n: Int, i: Int, k: Int) -> Int
+    requires 1 <= n && n <= 100 && 0 <= i && i < n && 0 <= k && k < n
+    ensures -1 <= result && result <= 1
+{
+    let parts = split(bill, n)
+    return parts[i] - parts[k]
+}
+
+fn main(io: Io) {
+    var least = 1000000000
+    var most = 0
+    for part in split(100, 7) {
+        if part < least {
+            least = part
+        }
+        if part > most {
+            most = part
+        }
+    }
+    println(io, least)
+    println(io, most)
+    println(io, split(90, 3))
+}

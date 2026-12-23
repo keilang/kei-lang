@@ -1,0 +1,162 @@
+// Task: `apply` has grown too long to read. Split it so that no function of
+// the file has more than 24 lines, counted from the line with its name to
+// its closing brace. The program must do exactly what it does now, the
+// contract of `apply` stays, and the new functions are not `pub`.
+
+type Coins = Int where 0 <= self && self <= 1000000000
+
+struct Player { coins: Coins, health: Int, level: Int } where 0 <= self.health && self.health <= 100 && 1 <= self.level && self.level <= 50
+
+enum Event { Earn(Coins), Buy(Coins), Hit(Int), Heal(Int), Train, Rest }
+
+enum Outcome { Fine(Player), Refused(Str), Defeated }
+
+spec fn alive(p: Player) -> Bool {
+    return p.health > 0
+}
+
+pub fn start() -> Player
+    ensures alive(result) && result.coins == 0 && result.level == 1
+{
+    return Player { coins: 0, health: 100, level: 1 }
+}
+
+// An extra tenth of `n` from level 10, and a quarter from level 25.
+fn share(level: Int, n: Int) -> Int
+    requires 0 <= n
+    ensures 0 <= result && result <= n
+{
+    return if level >= 25 { n / 4 } else if level >= 10 { n / 10 } else { 0 }
+}
+
+fn earn(p: Player, n: Coins) -> Outcome
+    requires alive(p)
+    ensures match result { Fine(q) => alive(q) && q.level == p.level, Refused(why) => len(why) > 0, Defeated => false }
+{
+    let sum = p.coins + n + share(p.level, n)
+    if sum > 1000000000 {
+        return Fine(p with { coins = 1000000000 })
+    }
+    return Fine(p with { coins = sum })
+}
+
+fn buy(p: Player, price: Coins) -> Outcome
+    requires alive(p)
+    ensures match result { Fine(q) => alive(q) && q.level == p.level, Refused(why) => len(why) > 0, Defeated => false }
+    ensures price > p.coins ==> result is Refused
+{
+    if price == 0 {
+        return Refused("nothing to buy")
+    }
+    if price > p.coins {
+        return Refused("too expensive")
+    }
+    return Fine(p with { coins = p.coins - price })
+}
+
+fn hit(p: Player, n: Int) -> Outcome
+    requires alive(p)
+    ensures match result { Fine(q) => alive(q) && q.level == p.level, Refused(why) => len(why) > 0, Defeated => true }
+{
+    if n < 0 {
+        return Refused("a hit below zero")
+    }
+    let damage = n - share(p.level, n)
+    if damage >= p.health {
+        return Defeated
+    }
+    return Fine(p with { health = p.health - damage })
+}
+
+fn heal(p: Player, n: Int) -> Outcome
+    requires alive(p)
+    ensures match result { Fine(q) => alive(q) && q.level == p.level, Refused(why) => len(why) > 0, Defeated => false }
+{
+    if n < 0 {
+        return Refused("healing below zero")
+    }
+    if n > 100 - p.health {
+        return Fine(p with { health = 100 })
+    }
+    return Fine(p with { health = p.health + n })
+}
+
+fn train(p: Player) -> Outcome
+    requires alive(p)
+    ensures match result { Fine(q) => alive(q) && q.level == p.level + 1, Refused(why) => len(why) > 0, Defeated => false }
+{
+    let price = p.level * 100
+    if p.level == 50 {
+        return Refused("already at the top")
+    }
+    if p.coins < price {
+        return Refused("training costs more")
+    }
+    if p.health <= 10 {
+        return Refused("too tired")
+    }
+    return Fine(p with { coins = p.coins - price, health = p.health - 10, level = p.level + 1 })
+}
+
+// What an event does to a player.
+pub fn apply(p: Player, e: Event) -> Outcome
+    requires alive(p)
+    ensures match result { Fine(q) => alive(q) && q.level >= p.level, Refused(why) => len(why) > 0, Defeated => e is Hit }
+    ensures match e { Buy(price) => price > p.coins ==> result is Refused, _ => true }
+{
+    match e {
+        Earn(n) => { return earn(p, n) }
+        Buy(price) => { return buy(p, price) }
+        Hit(n) => { return hit(p, n) }
+        Heal(n) => { return heal(p, n) }
+        Train => { return train(p) }
+        Rest => { return heal(p, 20) }
+    }
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+// longest: 24
+
+fn check_say(o: Outcome) -> Str {
+    return match o {
+        Fine(p) => to_str(p.coins) + " " + to_str(p.health) + " " + to_str(p.level),
+        Refused(why) => why,
+        Defeated => "defeated",
+    }
+}
+
+fn main(io: Io) {
+    let numbers = [0, 1, 7, 10, 19, 20, 21, 80, 81, 99, 100, 101, 133, 4999, 5000, 1000000000]
+    let levels = [1, 9, 10, 24, 25, 49, 50]
+    var sum = 7
+    for level in levels
+        invariant 0 <= sum && sum < 1000003
+    {
+        for a in numbers
+            invariant 0 <= sum && sum < 1000003
+        {
+            for b in numbers
+                invariant 0 <= sum && sum < 1000003
+            {
+                if 1 <= level && level <= 50 && 0 <= a && a <= 1000000000 && 0 <= b && b <= 1000000000 {
+                    let p = Player { coins: a, health: if b % 101 == 0 { 100 } else { b % 101 }, level: level }
+                    let events = [Earn(b), Buy(b), Hit(b), Hit(-1), Heal(b), Heal(-b), Train, Rest]
+                    for e in events
+                        invariant 0 <= sum && sum < 1000003
+                    {
+                        let words = check_say(apply(p, e))
+                        for c in 0..len(words)
+                            invariant 0 <= sum && sum < 1000003
+                        {
+                            sum = (sum * 31 + words[c]) % 1000003
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println(io, sum)
+    println(io, check_say(apply(start(), Earn(1000000000))))
+    println(io, check_say(apply(start(), Train)))
+}

@@ -1,0 +1,43 @@
+// Task: `moving_sums` takes half a minute for a list of 1000000 values and a
+// window of 500000, because it adds up every window from the start. Make its
+// time grow with the length of the list only, whatever the window: it has to
+// take well under a second for that list. The contracts stay as they are.
+
+type Level = Int where 0 <= self && self <= 1000000
+
+spec fn sum_of(xs: [Level], lo: Int, hi: Int) -> Int
+    decreases if hi > lo { hi - lo } else { 0 }
+{
+    return if hi <= lo || lo < 0 || hi > len(xs) { 0 } else { sum_of(xs, lo, hi - 1) + xs[hi - 1] }
+}
+
+fn add_up(xs: [Level], lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(xs) && len(xs) <= 1000000
+    ensures result == sum_of(xs, lo, hi)
+    ensures 0 <= result && result <= (hi - lo) * 1000000
+{
+    var sum = 0
+    for i in lo..hi
+        invariant sum == sum_of(xs, lo, i)
+        invariant 0 <= sum && sum <= (i - lo) * 1000000
+    {
+        sum = sum + xs[i]
+    }
+    return sum
+}
+
+// The sum of every `window` values in a row.
+pub fn moving_sums(xs: [Level], window: Int) -> [Int]
+    requires 1 <= window && window <= len(xs) && len(xs) <= 1000000
+    ensures len(result) == len(xs) - window + 1
+    ensures forall i in 0..len(result): result[i] == sum_of(xs, i, i + window)
+{
+    var out: [Int] = []
+    for i in 0..len(xs) - window + 1
+        invariant len(out) == i
+        invariant forall k in 0..i: out[k] == sum_of(xs, k, k + window)
+    {
+        out = push(out, add_up(xs, i, i + window))
+    }
+    return out
+}

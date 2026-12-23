@@ -1,0 +1,95 @@
+// Task: `find` promises only that the place it gives is inside the table, so
+// callers cannot tell what a missing key means. Make its contract say that
+// `Some(i)` is the first entry with the key and that `None` means that no
+// entry has it. Then make `value_or` promise to give the value of the first
+// entry with the key, or `d` if there is none; use the given `first`.
+// Everything the functions promise today must still hold.
+
+struct Entry { key: Int, value: Int }
+
+// Whether entry `i` is the first with the key.
+spec fn first(table: [Entry], key: Int, i: Int) -> Bool {
+    return 0 <= i && i < len(table) && table[i].key == key && forall k in 0..i: table[k].key != key
+}
+
+pub fn find(table: [Entry], key: Int) -> Option<Int>
+    ensures match result { Some(i) => first(table, key, i), None => forall k in 0..len(table): table[k].key != key }
+{
+    var i = 0
+    while i < len(table)
+        invariant 0 <= i && i <= len(table)
+        invariant forall k in 0..i: table[k].key != key
+        decreases len(table) - i
+    {
+        if table[i].key == key {
+            return Some(i)
+        }
+        i = i + 1
+    }
+    return None
+}
+
+pub fn value_or(table: [Entry], key: Int, d: Int) -> Int
+    ensures forall i in 0..len(table): first(table, key, i) ==> result == table[i].value
+    ensures (forall i in 0..len(table): table[i].key != key) ==> result == d
+{
+    return match find(table, key) {
+        Some(i) => table[i].value,
+        None => d,
+    }
+}
+
+// Changes the entry with the key, or adds one.
+pub fn set(inout table: [Entry], key: Int, value: Int)
+    ensures len(table) == len(old(table)) || len(table) == len(old(table)) + 1
+    ensures forall i in 0..len(old(table)): table[i].key == old(table)[i].key
+{
+    match find(table, key) {
+        Some(i) => { table[i].value = value }
+        None => { table = push(table, Entry { key: key, value: value }) }
+    }
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+fn check_found(table: [Entry], key: Int, at: Int) -> Int
+    requires first(table, key, at)
+    ensures result == at
+{
+    return match find(table, key) {
+        Some(i) => i,
+        None => -1,
+    }
+}
+
+fn check_missing(table: [Entry], key: Int) -> Bool
+    requires forall i in 0..len(table): table[i].key != key
+    ensures result
+{
+    return find(table, key) is None
+}
+
+fn check_value(table: [Entry], key: Int, at: Int) -> Int
+    requires first(table, key, at)
+    ensures result == table[at].value
+{
+    return value_or(table, key, -1)
+}
+
+fn check_default(table: [Entry], key: Int) -> Int
+    requires forall i in 0..len(table): table[i].key != key
+    ensures result == 7
+{
+    return value_or(table, key, 7)
+}
+
+fn main(io: Io) {
+    var table: [Entry] = []
+    set(&table, 5, 50)
+    set(&table, 6, 60)
+    set(&table, 5, 55)
+    println(io, len(table))
+    println(io, value_or(table, 5, 0))
+    println(io, value_or(table, 6, 0))
+    println(io, value_or(table, 7, -1))
+}

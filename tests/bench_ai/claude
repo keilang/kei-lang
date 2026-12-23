@@ -10,7 +10,7 @@ import sys
 with open(os.environ["REFERENCE"]) as f:
     right = f.read()
 prompt = sys.stdin.read()
-assert "write the body" in prompt and "c = c + 1" not in prompt
+assert ("write the body" in prompt and "c = c + 1" not in prompt) or ("as its first comment asks" in prompt and "check_answer" not in prompt)
 
 with open(sys.argv[sys.argv.index("--mcp-config") + 1]) as f:
     server = json.load(f)["mcpServers"]["kei"]

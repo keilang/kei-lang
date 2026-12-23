@@ -1,0 +1,58 @@
+// Task: `wrap` loses the last line of a text. `wrap("one two three", 7)`
+// gives ["one two"] and should give ["one two", "three"]. A text without a
+// word still gives no lines. Do not change what the functions promise.
+
+import "std/strings"
+
+// Whether every line fits.
+spec fn fit(lines: [Str], width: Int) -> Bool {
+    return forall i in 0..len(lines): len(lines[i]) <= width
+}
+
+// Cuts a word that is longer than a line into pieces.
+pub fn pieces(word: Str, width: Int) -> [Str]
+    requires 1 <= width && width <= 1000
+    ensures fit(result, width)
+    ensures len(word) > 0 ==> len(result) > 0
+{
+    var out: [Str] = []
+    var i = 0
+    while i < len(word)
+        invariant 0 <= i && i <= len(word) && fit(out, width)
+        invariant i > 0 ==> len(out) > 0
+        decreases len(word) - i
+    {
+        let end = if len(word) - i > width { i + width } else { len(word) }
+        out = push(out, substr(word, i, end))
+        i = end
+    }
+    return out
+}
+
+// Breaks a text into lines of at most `width` bytes, between words.
+pub fn wrap(text: Str, width: Int) -> [Str]
+    requires 1 <= width && width <= 1000
+    ensures fit(result, width)
+{
+    let words = strings.fields(text)
+    var lines: [Str] = []
+    var line = ""
+    for i in 0..len(words)
+        invariant fit(lines, width) && len(line) <= width
+    {
+        let parts = pieces(words[i], width)
+        for k in 0..len(parts)
+            invariant fit(lines, width) && len(line) <= width
+        {
+            if line == "" {
+                line = parts[k]
+            } else if len(line) + 1 + len(parts[k]) <= width {
+                line = line + " " + parts[k]
+            } else {
+                lines = push(lines, line)
+                line = parts[k]
+            }
+        }
+    }
+    return lines
+}
